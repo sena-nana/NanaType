@@ -15,8 +15,9 @@ use serde_json::Value;
 
 pub use general::{
     AccessibilitySettings, AssetSettings, Character, ChromeMode, ContrastMode, DiagnosticsSettings,
-    General, InputMode, InputPresence, MAX_CHARACTERS, ONBOARDING_STEPS, PerformanceSettings,
-    QuickPhrase, STICKER_SCALE, StreamRoute, TelegramSettings, UI_SCALE, UpdateSettings,
+    General, InputMode, InputPresence, MAX_CHARACTERS, MAX_MATCH_WORD_CHARS, MAX_MATCH_WORDS,
+    ONBOARDING_STEPS, PerformanceSettings, QuickPhrase, STICKER_SCALE, StreamRoute,
+    TelegramSettings, TextMatchSettings, UI_SCALE, UpdateSettings,
 };
 pub use hotkeys::{Hotkey, HotkeySettings, InputKey, InputKeys, ProfileHotkey, Refusal};
 pub use integrations::{
@@ -90,6 +91,7 @@ pub struct Settings {
     pub diagnostics: DiagnosticsSettings,
     pub performance: PerformanceSettings,
     pub accessibility: AccessibilitySettings,
+    pub text_match: TextMatchSettings,
     /// Fields from a newer build, preserved verbatim.
     #[serde(flatten)]
     pub unknown: BTreeMap<String, Value>,
@@ -118,6 +120,7 @@ impl Default for Settings {
             diagnostics: DiagnosticsSettings::default(),
             performance: PerformanceSettings::default(),
             accessibility: AccessibilitySettings::default(),
+            text_match: TextMatchSettings::default(),
             unknown: BTreeMap::new(),
         }
     }
@@ -187,6 +190,7 @@ impl Settings {
         dirty |= self.general.sanitize();
         dirty |= self.update.sanitize();
         dirty |= self.assets.sanitize();
+        dirty |= self.text_match.sanitize();
         dirty
     }
 

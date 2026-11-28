@@ -1175,3 +1175,20 @@ tts-hint = 系统语音在系统设置中安装和管理；安装后点「刷新
 tts-refresh = 刷新语音
 tts-test = 试听
 tts-sample = 你好，这是朗读的试听。
+
+## 文本匹配
+text-match = 敏感词提示
+text-match-alert = 输入时提示敏感词
+text-match-alert-hint = 草稿里出现列表中的词时，输入框底部会标出来；只是提示，仍可照常发送
+text-match-skip-symbols = 忽略夹杂的符号
+text-match-skip-symbols-hint = 词语中间插入空格或标点（如「敏*感」）也能认出
+text-match-add = 添加词语
+text-match-add-hint = 可一次添加多个，用逗号、顿号分隔或每行一个；英文词按整词匹配，不区分大小写和全半角
+text-match-add-placeholder = 输入词语后按回车
+text-match-add-button = 添加
+text-match-empty = 列表还是空的
+text-match-remove = 移除
+text-match-count = 共 { $count } 个词
+text-match-clear = 清空列表
+text-match-clear-confirm = 清空全部敏感词？
+text-match-alert-chip = 含敏感词：{ $words }

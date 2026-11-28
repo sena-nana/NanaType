@@ -1,0 +1,10 @@
+[package]
+name = "nanatype-textmatch"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "NanaType text matching: find a word list in text, folding width, case and stray symbols"
+
+[dependencies]
+aho-corasick = "1.1"

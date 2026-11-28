@@ -312,6 +312,9 @@ pub struct Ui {
     pub chat: Signal<Arc<Vec<Arc<crate::chat::ChatMessage>>>>,
     /// O(1) index of `chat` messages by `seq`.
     pub chat_index: Computed<Arc<HashMap<u64, usize>>>,
+    /// The sensitive words in the draft, as the list spells them; empty
+    /// while the alert is off.
+    pub draft_alerts: Computed<Arc<Vec<String>>>,
     /// The chat message the next sent line answers.
     pub reply: Signal<Option<ChatRef>>,
     /// The sidebar chat's width, so its rows can lay text out to it.
@@ -367,6 +370,7 @@ impl Ui {
         let chat_index = computed(move || {
             Arc::new(chat.with(|rows| rows.iter().enumerate().map(|(i, m)| (m.seq, i)).collect()))
         });
+        let draft_alerts = draft_alerts(stage.settings, stage.draft);
         Self {
             stage,
             packages: signal(Arc::new(Vec::new())),
@@ -414,6 +418,7 @@ impl Ui {
             settings_pulse_ms: signal(0),
             chat,
             chat_index,
+            draft_alerts,
             reply: signal(None),
             chat_width: signal(400.0),
             chat_target: signal(None),
@@ -749,4 +754,47 @@ pub fn retire_skin_urls(ui: Ui, previous: impl IntoIterator<Item = String>) {
         }
     }
     media.retire_urls(previous, &keep);
+}
+
+/// The sensitive words in `draft`. The word list compiles again only when
+/// it (or how it matches) changes, not on every other settings edit.
+fn draft_alerts(
+    settings: Signal<Arc<Settings>>,
+    draft: Signal<Arc<nanatype_model::Document>>,
+) -> Computed<Arc<Vec<String>>> {
+    use nanatype_textmatch::{Matcher, Options};
+    // Settings change often (every slider step); the list itself rarely.
+    let list = computed(move || {
+        settings.with(|s| {
+            let t = &s.text_match;
+            t.alert
+                .then(|| (t.alert_words.clone(), t.skip_symbols))
+                .filter(|(words, _)| !words.is_empty())
+        })
+    });
+    let matcher = computed(move || {
+        Arc::new(list.with(|list| match list {
+            Some((words, skip_symbols)) => Matcher::new(
+                words,
+                Options {
+                    skip_symbols: *skip_symbols,
+                },
+            ),
+            None => Matcher::default(),
+        }))
+    });
+    computed(move || {
+        let matcher = matcher.get();
+        if matcher.is_empty() {
+            return Arc::new(Vec::new());
+        }
+        let text = draft.with(|d| d.plain_text());
+        Arc::new(
+            matcher
+                .found_words(&text)
+                .into_iter()
+                .map(str::to_owned)
+                .collect(),
+        )
+    })
 }

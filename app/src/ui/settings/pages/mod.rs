@@ -29,6 +29,7 @@ mod profiles;
 mod skin_grid;
 mod skins;
 mod speech;
+mod text_match;
 mod windows;
 
 pub use self::about::font_licence_panel;
@@ -77,6 +78,7 @@ pub fn page(ui: Ui, page: Page) -> AnyView {
         Page::Input => widget(Stack::column(0.0).gap_step(gap::step::SECTION))
             .children((
                 general::input_page(ui),
+                text_match::text_match(ui),
                 general::characters_page(ui),
                 hotkeys::hotkeys(ui),
             ))

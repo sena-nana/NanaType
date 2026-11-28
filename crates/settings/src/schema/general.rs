@@ -408,3 +408,55 @@ pub struct TelegramSettings {
     /// users to prefer an unauthenticated local proxy.
     pub proxy: String,
 }
+
+/// Most words one list holds; an imported list is cut off past this.
+pub const MAX_MATCH_WORDS: usize = 5000;
+/// Longest a listed word can be, in characters.
+pub const MAX_MATCH_WORD_CHARS: usize = 64;
+
+/// Word lists the text matcher looks for (`nanatype-textmatch`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TextMatchSettings {
+    /// Point out sensitive words in the draft while typing.
+    pub alert: bool,
+    /// The sensitive words, one per entry, as the user wrote them.
+    pub alert_words: Vec<String>,
+    /// Look through spaces and punctuation typed between a word's characters.
+    pub skip_symbols: bool,
+}
+
+impl Default for TextMatchSettings {
+    fn default() -> Self {
+        Self {
+            alert: true,
+            alert_words: Vec::new(),
+            skip_symbols: true,
+        }
+    }
+}
+
+impl TextMatchSettings {
+    /// Add `words`, trimmed and without repeats; returns how many were new.
+    pub fn add_words<'a>(&mut self, words: impl IntoIterator<Item = &'a str>) -> usize {
+        let mut added = 0;
+        for word in words {
+            let word: String = word.trim().chars().take(MAX_MATCH_WORD_CHARS).collect();
+            if word.is_empty()
+                || self.alert_words.len() >= MAX_MATCH_WORDS
+                || self.alert_words.contains(&word)
+            {
+                continue;
+            }
+            self.alert_words.push(word);
+            added += 1;
+        }
+        added
+    }
+
+    pub(crate) fn sanitize(&mut self) -> bool {
+        let before = std::mem::take(&mut self.alert_words);
+        self.add_words(before.iter().map(String::as_str));
+        self.alert_words != before
+    }
+}

@@ -9,6 +9,7 @@ const REPLY_AVATAR: f32 = 18.0;
 pub(super) fn status_content(ui: Ui) -> AnyView {
     enum Line {
         Error(String),
+        Alert(String),
         Queued(String),
         Empty,
     }
@@ -16,12 +17,20 @@ pub(super) fn status_content(ui: Ui) -> AnyView {
     let key = move || {
         let queued = ui.queued.get();
         let diag = ui.diagnostics.with(|d| d.first().cloned());
-        (diag, queued, ui.locale.get())
+        (diag, ui.draft_alerts.get(), queued, ui.locale.get())
     };
     let line = dynamic(key, move |k| {
-        let (diag, queued, locale) = k.clone();
+        let (diag, alerts, queued, locale) = k.clone();
         let line = if let Some(d) = diag {
             Line::Error(d)
+        } else if !alerts.is_empty() {
+            // A few words name it; the rest are only counted.
+            const SHOWN: usize = 3;
+            let mut words = alerts[..alerts.len().min(SHOWN)].join(" · ");
+            if alerts.len() > SHOWN {
+                words.push_str(&format!(" +{}", alerts.len() - SHOWN));
+            }
+            Line::Alert(I18N.tr_in(locale, "text-match-alert-chip", &[("words", words.into())]))
         } else if queued > 0 {
             Line::Queued(I18N.tr_in(locale, "status-queued-chip", &[("position", queued.into())]))
         } else {
@@ -35,6 +44,8 @@ pub(super) fn status_content(ui: Ui) -> AnyView {
                     .color(SemanticColorRole::Danger),
             )
             .into_any(),
+            // Only a hint: the line can still be sent as it is.
+            Line::Alert(text) => crate::ui::kit::badge(text, Tone::Warning),
             // Live and attention states take the highlight, not the accent.
             Line::Queued(text) => crate::ui::kit::badge(text, Tone::Accent),
             Line::Empty => widget(Stack::row(0.0)).into_any(),

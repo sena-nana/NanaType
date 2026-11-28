@@ -35,6 +35,10 @@ Both editing modes support scrolling with the wheel / trackpad and PageUp / Page
 - **Compose & send**: finish writing, then send; the display plays it back at typewriter pace.
 - **Live mirror**: the display follows your typing in real time; when you send, the line goes into history.
 
+### Sensitive words
+
+Add words under **Settings › Input › Sensitive words** (several at once, separated by commas or one per line). When the draft holds one, the input window's bottom bar names it; it is only a hint, and the line can still be sent. Matching ignores case and full-width forms; with **Look through inserted symbols** on, a word with spaces or punctuation typed inside it is caught too, and English words match whole words only, so they never fire inside a longer word.
+
 ### Twitch chat and sending lines
 
 1. Open **Settings › Twitch**, enter a channel name or `https://www.twitch.tv/channelname`, and turn on **Receive chat**. Reading chat does not require signing in.

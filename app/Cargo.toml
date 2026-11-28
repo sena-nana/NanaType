@@ -49,6 +49,7 @@ nanatype-update = { workspace = true, optional = true }
 nanatype-frame.workspace = true
 nanatype-diag.workspace = true
 nanatype-scheduling.workspace = true
+nanatype-textmatch.workspace = true
 # Spout and Syphon output of the broadcast windows.
 nana-ui = { workspace = true, features = ["native-export"] }
 nana-text.workspace = true

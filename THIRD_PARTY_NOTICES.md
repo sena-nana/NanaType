@@ -167,7 +167,7 @@ which NanaUI uses to compile its DirectX 12 shaders.
 
 ## Rust crates
 
-The 470 crates below are compiled into `nanatype.exe` (Windows, `x86_64-pc-windows-msvc`), as
+The 471 crates below are compiled into `nanatype.exe` (Windows, `x86_64-pc-windows-msvc`), as
 locked in `Cargo.lock`; NanaType's own crates are left out. Each crate's
 licence files ship in the `rust-crates.txt` section of `THIRD_PARTY_LICENSES.txt`.
 
@@ -668,8 +668,9 @@ licence files ship in the `rust-crates.txt` section of `THIRD_PARTY_LICENSES.txt
 - zip 9.1.3 — <https://github.com/zip-rs/zip2>
 - zmij 1.0.23 — <https://github.com/dtolnay/zmij>
 
-### MIT OR Unlicense (12)
+### MIT OR Unlicense (13)
 
+- aho-corasick 1.1.5 — <https://github.com/BurntSushi/aho-corasick>
 - byteorder 1.5.0 — <https://github.com/BurntSushi/byteorder>
 - byteorder-lite 0.1.0 — <https://github.com/image-rs/byteorder-lite>
 - jiff 0.2.38 — <https://github.com/BurntSushi/jiff>

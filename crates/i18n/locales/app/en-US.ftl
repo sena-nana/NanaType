@@ -1184,3 +1184,23 @@ tts-hint = Voices are installed and managed in the system settings; choose Refre
 tts-refresh = Refresh voices
 tts-test = Test
 tts-sample = Hello, this is how lines will sound.
+
+## Text matching
+text-match = Sensitive words
+text-match-alert = Point out sensitive words while typing
+text-match-alert-hint = When the draft holds a word from the list, the input window's bottom bar names it. It is only a hint: the line can still be sent
+text-match-skip-symbols = Look through inserted symbols
+text-match-skip-symbols-hint = Also catches a word with spaces or punctuation typed inside it, such as "b*d"
+text-match-add = Add words
+text-match-add-hint = Add several at once, separated by commas or one per line. English words match whole words, ignoring case and full-width forms
+text-match-add-placeholder = Type a word, then Enter
+text-match-add-button = Add
+text-match-empty = The list is empty
+text-match-remove = Remove
+text-match-count = { $count ->
+    [one] { $count } word
+   *[other] { $count } words
+}
+text-match-clear = Clear the list
+text-match-clear-confirm = Remove every sensitive word?
+text-match-alert-chip = Sensitive: { $words }

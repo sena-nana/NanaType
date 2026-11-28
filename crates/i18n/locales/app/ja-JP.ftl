@@ -1175,3 +1175,20 @@ tts-hint = 音声はシステム設定でインストール・管理します。
 tts-refresh = 音声を更新
 tts-test = 試聴
 tts-sample = こんにちは、読み上げの試聴です。
+
+## テキスト照合
+text-match = NG ワード
+text-match-alert = 入力中に NG ワードを知らせる
+text-match-alert-hint = 下書きにリストの語が含まれると、入力ウィンドウ下部に表示します。お知らせだけで、そのまま送信もできます
+text-match-skip-symbols = 間に挟んだ記号を無視
+text-match-skip-symbols-hint = 語の途中に空白や記号を入れた形（「N*G」など）も見つけます
+text-match-add = 語を追加
+text-match-add-hint = カンマや読点で区切るか 1 行に 1 語で、まとめて追加できます。英単語は単語単位で照合し、大文字小文字と全角半角は区別しません
+text-match-add-placeholder = 語を入力して Enter
+text-match-add-button = 追加
+text-match-empty = リストは空です
+text-match-remove = 削除
+text-match-count = { $count } 語
+text-match-clear = リストを空にする
+text-match-clear-confirm = NG ワードをすべて削除しますか？
+text-match-alert-chip = NG ワード：{ $words }
