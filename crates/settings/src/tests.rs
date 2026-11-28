@@ -2027,3 +2027,33 @@ fn profile_part_scales_are_kept_in_range_and_dropped_at_the_skins_size() {
     let json = serde_json::to_value(SkinPersonalization::default()).unwrap();
     assert!(json.get("name_visible").is_none());
 }
+
+#[test]
+fn another_editions_bilibili_source_loads_and_is_written_back() {
+    // The Steam edition shares this settings folder and has a source this
+    // build lacks: the file must load, not be quarantined, and keep it.
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("settings.json");
+    let mut file = serde_json::to_value(Settings::default()).unwrap();
+    file["general"]["characters"][0]["name"] = "kept".into();
+    file["integrations"]["bilibili"] = serde_json::json!({"enabled": true, "source": "nana"});
+    fs::write(&path, file.to_string()).unwrap();
+
+    let loaded = load_settings(&path, None);
+    assert!(matches!(loaded.note, LoadNote::Loaded), "{:?}", loaded.note);
+    let s = loaded.value;
+    assert_eq!(s.general.characters[0].name, "kept");
+    let b = &s.integrations.bilibili;
+    assert_eq!(b.source, BilibiliSource::Other("nana".into()));
+    // This build reads no chat from it.
+    assert!(!s.integrations.blivechat_on() && !s.integrations.laplace_on());
+    assert!(!s.integrations.comet_rooms().bilibili);
+
+    save_json(&path, &s).unwrap();
+    let saved: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(saved["integrations"]["bilibili"]["source"], "nana");
+    // Its own sources still read as before.
+    let comet: BilibiliSource = serde_json::from_str(r#""comet""#).unwrap();
+    assert_eq!(comet, BilibiliSource::Comet);
+}

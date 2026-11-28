@@ -116,9 +116,11 @@ fn source_choice(ui: Ui) -> AnyView {
                 ("comet", "int-bili-source-comet"),
             ],
         ),
-        |s| match s.integrations.bilibili.source {
+        // Another edition's source selects neither until one is picked.
+        |s| match &s.integrations.bilibili.source {
             BilibiliSource::Link => "link".into(),
             BilibiliSource::Comet => "comet".into(),
+            BilibiliSource::Other(other) => other.clone(),
         },
         |s, v| {
             s.integrations.bilibili.source = match v {

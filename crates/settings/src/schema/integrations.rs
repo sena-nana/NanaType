@@ -156,7 +156,7 @@ pub struct TwitchSettings {
 }
 
 /// Where Bilibili chat comes from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BilibiliSource {
     /// The danmaku page's OBS link: a blivechat room or a LAPLACE bridge.
@@ -164,6 +164,12 @@ pub enum BilibiliSource {
     Link,
     /// The 彗星号 client's Bilibili rooms.
     Comet,
+    /// A source this build does not offer, written by another edition that
+    /// shares the settings folder (the Steam edition's relay). Kept as written
+    /// so the file still loads and saving does not replace it; this build
+    /// reads no Bilibili chat while it is chosen.
+    #[serde(untagged)]
+    Other(String),
 }
 
 /// Which kind of link the user last pasted.
@@ -178,7 +184,7 @@ pub enum BilibiliLink {
 }
 
 /// Bilibili live chat.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct BilibiliSettings {
     pub enabled: bool,

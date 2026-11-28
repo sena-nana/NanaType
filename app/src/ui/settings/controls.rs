@@ -149,9 +149,9 @@ pub fn state_badge(ui: Ui, read: impl Fn() -> LinkState + Send + Sync + Copy + '
 pub fn bilibili_badge(ui: Ui) -> AnyView {
     chat_badge(ui, move || {
         use nanatype_settings::{BilibiliLink, BilibiliSource};
-        let b = ui.settings.with(|s| s.integrations.bilibili);
+        let b = ui.settings.with(|s| s.integrations.bilibili.clone());
         ui.chat_source.with(|cs| {
-            let slot = match (b.source, b.link) {
+            let slot = match (&b.source, b.link) {
                 (BilibiliSource::Comet, _) => cs.get(BliveFeedKind::Comet),
                 (_, BilibiliLink::Laplace) => cs.get(BliveFeedKind::Laplace),
                 (_, BilibiliLink::Blivechat) => cs.get(BliveFeedKind::Blivechat),
