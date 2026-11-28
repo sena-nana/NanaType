@@ -152,6 +152,7 @@ pub struct Tray {
     mode: Submenu,
     compose: CheckMenuItem,
     mirror: CheckMenuItem,
+    script: CheckMenuItem,
     skins_menu: Submenu,
     skins: Vec<(String, CheckMenuItem)>,
     characters_menu: Submenu,
@@ -374,8 +375,9 @@ impl Tray {
         let sample = item(MenuAction::PlaySample);
         let compose = check(MenuAction::InputMode(InputMode::Compose));
         let mirror = check(MenuAction::InputMode(InputMode::Mirror));
+        let script = check(MenuAction::InputMode(InputMode::Script));
         let mode = Submenu::new("", true);
-        mode.append_items(&[&compose, &mirror])
+        mode.append_items(&[&compose, &mirror, &script])
             .map_err(|e| e.to_string())?;
         let skins_menu = Submenu::new("", true);
         let characters_menu = Submenu::new("", true);
@@ -446,6 +448,7 @@ impl Tray {
             mode,
             compose,
             mirror,
+            script,
             skins_menu,
             skins: Vec::new(),
             characters_menu,
@@ -469,6 +472,7 @@ impl Tray {
         self.mode.set_text(t("tray-mode"));
         self.compose.set_text(t("mode-compose"));
         self.mirror.set_text(t("mode-mirror"));
+        self.script.set_text(t("mode-script"));
         self.skins_menu.set_text(t("tray-skin"));
         self.settings.set_text(t("tray-action-settings"));
         self.obs.set_text(t("tray-action-obs"));
@@ -483,6 +487,8 @@ impl Tray {
             .set_checked(s.general.input_mode == InputMode::Compose);
         self.mirror
             .set_checked(s.general.input_mode == InputMode::Mirror);
+        self.script
+            .set_checked(s.general.input_mode == InputMode::Script);
         for (id, item) in &self.skins {
             item.set_checked(*id == s.skin.id);
         }
@@ -657,6 +663,7 @@ pub fn tooltip(
         match mode {
             InputMode::Compose => "mode-compose",
             InputMode::Mirror => "mode-mirror",
+            InputMode::Script => "mode-script",
         },
     );
     let mut out = i18n.tr_in(

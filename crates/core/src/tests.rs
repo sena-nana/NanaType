@@ -1416,3 +1416,21 @@ fn toggling_separate_danmaku_migrates_rows_and_preserves_keys() {
         .collect();
     assert_eq!(history_texts, ["host-1", "chat-1", "host-2"]);
 }
+
+#[test]
+fn script_mode_sends_like_compose_and_switching_to_it_keeps_the_line_on_screen() {
+    let mut core = core_with(|s| s.general.input_mode = InputMode::Script);
+    // Loading the next line does not mirror it onto the display.
+    core.handle(Cmd::DraftChanged(parse("下一句。").doc), 0);
+    assert!(core.display().empty);
+    type_and_send(&mut core, "第一句。", 10);
+    assert_eq!(core.display().doc.plain_text(), "第一句。");
+    let mut settings = Settings::default();
+    settings.playback.punctuation_pauses = false;
+    settings.general.input_mode = InputMode::Compose;
+    core.handle(Cmd::SetConfig(Box::new(CoreConfig::from(&settings))), 20);
+    assert_eq!(core.display().doc.plain_text(), "第一句。");
+    settings.general.input_mode = InputMode::Script;
+    core.handle(Cmd::SetConfig(Box::new(CoreConfig::from(&settings))), 30);
+    assert_eq!(core.display().doc.plain_text(), "第一句。");
+}

@@ -211,6 +211,7 @@ pub fn input_window(ui: Ui) -> WithRefs<impl IntoView, (EditorRef, SourceRef, To
         l.flex_shrink = Some(1.0);
     }))
     .key("input-preview-scroll")
+    .visible(move || super::script::editor_shown(ui))
     .bind(move |s: &mut ScrollView| {
         s.scrollbars = Some(if is_preview() {
             nana_ui_core::ScrollbarVisibility::Always
@@ -316,7 +317,10 @@ pub fn input_window(ui: Ui) -> WithRefs<impl IntoView, (EditorRef, SourceRef, To
             .children((
                 toolbar(ui),
                 crate::ui::kit::rule(),
+                super::script::bar(ui),
                 preview,
+                super::script::import_pane(ui),
+                super::script::upcoming(ui),
                 super::super::plugins::mounted(ui, nanatype_plugins::Mount::Input),
             )),
         ),

@@ -41,6 +41,7 @@ pub mod completion;
 mod controls;
 mod panels;
 mod preview_stage;
+mod script;
 mod stickers;
 mod toolbar;
 mod workspace;

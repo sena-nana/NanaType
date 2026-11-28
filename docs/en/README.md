@@ -10,6 +10,7 @@ Choose a task below. Start with **User guide** if you are new to NanaType; creat
 
 ## User features
 
+- [Script mode](script-mode.md)
 - [Voice input](voice-input.md)
 - [Twitch](twitch.md)
 - [Comet (彗星号)](comet.md) and [LAPLACE](laplace.md)

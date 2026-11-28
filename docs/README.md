@@ -13,6 +13,7 @@
 
 | 我想…… | 阅读 |
 | --- | --- |
+| 按句读提前写好的长文 | [台本模式](script-mode.md) |
 | 使用语音输入 | [语音输入](voice-input.md) |
 | 读取或发送 Twitch 聊天 | [Twitch](twitch.md) |
 | 接入 blivechat、彗星号或 LAPLACE | [彗星号](comet.md) · [LAPLACE](laplace.md) |

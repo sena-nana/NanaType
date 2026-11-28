@@ -243,6 +243,10 @@ pub const META_LABEL: &str = if cfg!(target_os = "macos") {
 #[derive(Clone, Copy)]
 pub struct Ui {
     pub speech: Signal<Arc<crate::app::speech::State>>,
+    /// The script being read; `None` without one.
+    pub script: Signal<Option<Arc<crate::app::script::View>>>,
+    /// The script import form, while it is open.
+    pub script_form: Signal<Option<Arc<crate::app::script::Form>>>,
     /// The system's voices for reading aloud, once listed.
     pub tts_voices: Signal<Arc<Vec<nanatype_tts::Voice>>>,
     pub stage: Stage,
@@ -380,6 +384,8 @@ impl Ui {
             plugin_activation_busy: signal(false),
             plugin_activation_error: signal(None),
             speech: signal(Arc::new(crate::app::speech::State::default())),
+            script: signal(None),
+            script_form: signal(None),
             tts_voices: signal(Arc::new(Vec::new())),
             twitch: signal(Arc::new(crate::app::twitch::State::default())),
             chat_source: signal(Arc::new(ChatSourceUi::default())),

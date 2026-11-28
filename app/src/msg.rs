@@ -288,6 +288,8 @@ impl Shortcut {
                 InputKey::ToggleChat => "hotkeys-toggle-chat",
                 InputKey::Phrases => "hotkeys-phrases-panel",
                 InputKey::Stickers => "hotkeys-stickers-panel",
+                InputKey::ScriptPrev => "hotkeys-script-prev",
+                InputKey::ScriptNext => "hotkeys-script-next",
             },
         }
     }
@@ -374,6 +376,8 @@ pub fn input_message(key: InputKey) -> Msg {
         InputKey::ToggleChat => Msg::Chat(ChatMsg::Toggle),
         InputKey::Phrases => Msg::Chat(ChatMsg::DockTab(InputDockTab::Phrases)),
         InputKey::Stickers => Msg::Chat(ChatMsg::DockTab(InputDockTab::Stickers)),
+        InputKey::ScriptPrev => Msg::Script(ScriptMsg::Back),
+        InputKey::ScriptNext => Msg::Script(ScriptMsg::Skip),
     }
 }
 
@@ -390,6 +394,8 @@ pub enum FileTarget {
     ExportHistory(crate::archive::Format),
     ExportSettings,
     ImportSettings,
+    /// A text file to import as a script.
+    ScriptFile,
 }
 
 /// Messages intercepted and handled directly by [`crate::host::Host`] before
@@ -543,6 +549,7 @@ define_messages! {
     Quit,
     // Each domain's messages, handled by its own module in `app/`.
     Speech(SpeechMsg),
+    Script(ScriptMsg),
     Tts(TtsMsg),
     Package(PackageMsg),
     Editor(EditorMsg),
@@ -570,6 +577,28 @@ pub enum SpeechMsg {
     Inventory(nanatype_speech::Inventory),
     /// Forget the chosen offline model; the file itself stays.
     ModelClear,
+}
+
+/// Script mode: import a script and move through its lines.
+pub enum ScriptMsg {
+    /// Open the import form, empty or (`edit`) with the current script.
+    OpenImport {
+        edit: bool,
+    },
+    CancelImport,
+    /// Fill the import form from a text file.
+    PickFile,
+    /// Cut the form's text into lines and hold the first.
+    Start,
+    /// Drop the script and go back to compose mode.
+    Close,
+    /// Hold the line before the current one again.
+    Back,
+    /// Pass over the current line without sending it.
+    Skip,
+    Jump(usize),
+    /// Read it again from the first line.
+    Restart,
 }
 
 pub enum TtsMsg {

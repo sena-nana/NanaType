@@ -32,6 +32,8 @@ pub enum InputDockTab {
     Controls,
     Stickers,
     Phrases,
+    /// The script being read, line by line.
+    Script,
     /// Live chat, when it is not pinned above the others.
     Chat,
     #[serde(other)]
@@ -40,7 +42,7 @@ pub enum InputDockTab {
 
 impl InputDockTab {
     /// The panels that share the lower area beside pinned chat.
-    pub const INSERTS: [Self; 3] = [Self::Controls, Self::Stickers, Self::Phrases];
+    pub const INSERTS: [Self; 4] = [Self::Controls, Self::Stickers, Self::Phrases, Self::Script];
 }
 
 /// The input sidebar: which panel shows, whether live chat sits pinned above

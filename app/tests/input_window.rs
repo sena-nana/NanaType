@@ -277,7 +277,7 @@ fn the_rail_reaches_every_panel_at_the_narrowest_sidebar_and_folds_it() {
             (sidebar.width - nanatype_settings::INPUT_SIDEBAR_MIN).abs() < 1.0,
             "{locale:?}: {sidebar:?}"
         );
-        for tab in ["controls", "stickers", "phrases", "chat"] {
+        for tab in ["controls", "stickers", "phrases", "script", "chat"] {
             let icon = keyed(&session, &format!("input-dock-rail-{tab}")).bounds;
             assert!(
                 icon.width > 0.0
@@ -286,7 +286,7 @@ fn the_rail_reaches_every_panel_at_the_narrowest_sidebar_and_folds_it() {
                 "{locale:?}: {tab} {icon:?} lies outside the sidebar {sidebar:?}"
             );
             open_panel(&mut session, tab);
-            for other in ["controls", "stickers", "phrases", "chat"] {
+            for other in ["controls", "stickers", "phrases", "script", "chat"] {
                 assert_eq!(
                     shown(&session, &format!("input-dock-{other}-panel")),
                     other == tab,
@@ -1384,4 +1384,127 @@ fn the_footer_mode_switch_changes_the_input_mode() {
         }
         assert_eq!(settings.general.input_mode, to, "{label}");
     }
+}
+
+/// Set to a folder to save the script mode frames there.
+const SCRIPT_CAPTURES: &str = "NANATYPE_SCRIPT_CAPTURES";
+
+fn script_view(cursor: usize) -> Arc<nanatype::app::script::View> {
+    use nanatype::app::script::{LineView, View};
+    use nanatype_core::script::LineState;
+    let lines = [
+        "第一句。",
+        "第二句。",
+        "第三句。",
+        "第四句。",
+        "第五句。",
+        "第六句。",
+        "第七句。",
+        "第八句。",
+    ];
+    Arc::new(View {
+        title: "开场".into(),
+        lines: lines
+            .iter()
+            .enumerate()
+            .map(|(i, text)| LineView {
+                text: (*text).into(),
+                paragraph: false,
+                state: if i < cursor {
+                    LineState::Sent
+                } else {
+                    LineState::Pending
+                },
+            })
+            .collect(),
+        cursor,
+        sent: cursor,
+        loaded: true,
+    })
+}
+
+#[test]
+fn script_mode_shows_the_bar_the_next_lines_the_outline_and_the_import_form() {
+    let mut settings = Settings::default();
+    settings.general.input_mode = nanatype_settings::InputMode::Script;
+    let ui = Ui::new(
+        Arc::new(settings),
+        common::skin("nanatype.halo"),
+        Locale::ZhCn,
+    );
+    ui.script.set(Some(script_view(2)));
+    let (mut session, _) =
+        common::session().mount_output(1100, 640, move || input::input_window(ui));
+    settle(&mut session);
+    common::frame(&mut session, ui, 0, 0, "script-reading", SCRIPT_CAPTURES);
+    assert!(shown(&session, "input-script-bar"));
+    assert!(shown(&session, "input-script-upcoming"));
+    // The editor holds line 3; lines 4 to 8 follow, nothing before them.
+    for i in 3..8 {
+        assert!(
+            shown(&session, &format!("input-script-next-{i}")),
+            "line {i}"
+        );
+    }
+    assert!(!shown(&session, "input-script-next-2"));
+    // With something typed in between, the current line waits at the top.
+    ui.script.set(Some(Arc::new(nanatype::app::script::View {
+        loaded: false,
+        ..(*script_view(2)).clone()
+    })));
+    settle(&mut session);
+    assert!(shown(&session, "input-script-next-2"));
+    ui.script.set(Some(script_view(2)));
+    settle(&mut session);
+    // The upcoming list leaves the editor its room.
+    let port = keyed(&session, "input-preview-scroll").bounds;
+    let list = keyed(&session, "input-script-upcoming").bounds;
+    assert!(
+        port.height > 120.0 && list.y >= port.y + port.height - 0.5,
+        "{port:?} {list:?}"
+    );
+
+    // The outline folds what was read except the line before the current.
+    open_panel(&mut session, "script");
+    assert!(shown(&session, "input-script-outline-read"));
+    assert!(!shown(&session, "input-script-line-0"));
+    for i in 1..8 {
+        assert!(
+            shown(&session, &format!("input-script-line-{i}")),
+            "outline {i}"
+        );
+    }
+    common::frame(&mut session, ui, 0, 0, "script-outline", SCRIPT_CAPTURES);
+    click_keyed(&mut session, "input-script-outline-read");
+    assert!(shown(&session, "input-script-line-0"));
+
+    // The import form takes the editor's place and previews the cut.
+    ui.script_form
+        .set(Some(Arc::new(nanatype::app::script::Form {
+            source: "一。二！三？\n\n四。".into(),
+            revision: 1,
+            ..Default::default()
+        })));
+    settle(&mut session);
+    common::frame(&mut session, ui, 0, 0, "script-import", SCRIPT_CAPTURES);
+    assert!(shown(&session, "input-script-import"));
+    assert!(!shown(&session, "input-preview-scroll"));
+    assert!(!shown(&session, "input-script-bar"));
+    for i in 0..4 {
+        assert!(
+            shown(&session, &format!("input-script-preview-{i}")),
+            "preview {i}"
+        );
+    }
+    assert!(!shown(&session, "input-script-preview-4"));
+    ui.script_form.set(None);
+    settle(&mut session);
+    assert!(shown(&session, "input-preview-scroll"));
+
+    // Other modes keep the script in the sidebar only.
+    ui.settings
+        .update(|s| Arc::make_mut(s).general.input_mode = nanatype_settings::InputMode::Compose);
+    settle(&mut session);
+    assert!(!shown(&session, "input-script-bar"));
+    assert!(!shown(&session, "input-script-upcoming"));
 }

@@ -210,6 +210,7 @@ fn panels(ui: Ui, with_chat: bool) -> AnyView {
         panel(Tab::Controls, controls::panel(ui)),
         panel(Tab::Stickers, stickers::panel(ui)),
         panel(Tab::Phrases, phrases(ui)),
+        panel(Tab::Script, super::script::outline(ui)),
         with_chat.then(|| {
             widget(Stack::fill_column(0.0).with_layout(|l| {
                 l.height = Some(LengthSpec::Px(0.0));
@@ -230,6 +231,7 @@ fn tab_key(tab: Tab) -> &'static str {
         Tab::Controls | Tab::Unknown => "controls",
         Tab::Stickers => "stickers",
         Tab::Phrases => "phrases",
+        Tab::Script => "script",
         Tab::Chat => "chat",
     }
 }
@@ -239,6 +241,7 @@ fn tab_meta(tab: Tab) -> (&'static str, nana_ui::runtime::Icon) {
         Tab::Controls | Tab::Unknown => ("dock-tab-controls", ti::ADJUSTMENTS_HORIZONTAL),
         Tab::Stickers => ("dock-stickers", ti::STICKER),
         Tab::Phrases => ("tb-phrases", ti::QUOTE),
+        Tab::Script => ("dock-tab-script", ti::FILE_TEXT),
         Tab::Chat => ("dock-tab-chat", ti::MESSAGES),
     }
 }
@@ -500,7 +503,7 @@ fn phrases(ui: Ui) -> AnyView {
     .into_any()
 }
 
-/// Compose or mirror. Each option hears its own [`SegmentedOptionChosen`]:
+/// Compose, mirror or script. Each option hears its own [`SegmentedOptionChosen`]:
 /// `SegmentedSelectionRequested` goes to the control, never to an option, so
 /// a handler for it on an option never runs.
 ///
@@ -524,6 +527,13 @@ fn modes(ui: Ui, mode: InputMode) -> AnyView {
             .on_cx(|_, _: &nana_ui::runtime::SegmentedOptionChosen, cx| {
                 cx.dispatch_program_all(Msg::Edit(Box::new(|s: &mut Settings| {
                     s.general.input_mode = InputMode::Mirror
+                })))
+            }),
+        segmented_option(ui.now_t("mode-script-short"))
+            .selected(mode == InputMode::Script)
+            .on_cx(|_, _: &nana_ui::runtime::SegmentedOptionChosen, cx| {
+                cx.dispatch_program_all(Msg::Edit(Box::new(|s: &mut Settings| {
+                    s.general.input_mode = InputMode::Script
                 })))
             }),
     ))

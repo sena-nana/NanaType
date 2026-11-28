@@ -27,6 +27,7 @@ pub struct SessionController {
     pub(super) live_chat: super::live::LiveChat,
     /// Live chat, oldest first, capped at the panel's size.
     pub chat: VecDeque<Arc<ChatMessage>>,
+    pub(super) script: super::script::ScriptSession,
 }
 
 impl super::App {
@@ -123,7 +124,14 @@ impl super::App {
         if matches!(cmd, Cmd::Skip | Cmd::ClearDisplay) {
             self.session.tts.silence();
         }
+        self.script_before(&cmd);
         let is_send = matches!(cmd, Cmd::Send);
+        // Read before sending empties the editor.
+        let script_line = if is_send {
+            self.script_line_in_editor()
+        } else {
+            None
+        };
         let fx = match super::chat::handle_command(
             &mut self.session.core,
             cmd,
@@ -145,6 +153,8 @@ impl super::App {
             self.speech_user_edit();
         }
         if sent {
+            // The next line is in the editor before dictation picks it up.
+            self.script_sent(script_line);
             self.speech_sent(automatic);
             self.ui.chat_target.set(None);
             let count = self.session.core.queued();

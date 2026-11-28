@@ -10,6 +10,7 @@
 
 ## ユーザー向け機能
 
+- [台本モード](script-mode.md)
 - [音声入力](voice-input.md)
 - [Twitch](twitch.md)
 - [コメット（彗星号）](comet.md) と [LAPLACE](laplace.md)

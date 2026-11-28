@@ -405,7 +405,9 @@ impl Core {
             return;
         }
         let prev = std::mem::replace(&mut self.config, next);
-        let mode_changed = self.config.input_mode != prev.input_mode;
+        // Script mode sends like compose: only mirroring changes the display.
+        let mode_changed =
+            (self.config.input_mode == InputMode::Mirror) != (prev.input_mode == InputMode::Mirror);
         self.refresh_params();
 
         if self.config.history_cap != prev.history_cap

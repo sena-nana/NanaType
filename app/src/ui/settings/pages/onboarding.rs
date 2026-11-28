@@ -849,7 +849,7 @@ pub(super) fn mode_diagram(mode: InputMode) -> AnyView {
     };
     let (link, shown, typing) = match mode {
         // Written in full, then sent: the box shows the whole line.
-        InputMode::Compose => (ti::SEND, vec![40.0, 26.0], false),
+        InputMode::Compose | InputMode::Script => (ti::SEND, vec![40.0, 26.0], false),
         // Followed live: the box shows what is typed so far.
         InputMode::Mirror => (ti::ARROW_NARROW_RIGHT, vec![40.0, 14.0], true),
     };
@@ -865,7 +865,7 @@ pub(super) fn mode_diagram(mode: InputMode) -> AnyView {
     .children((
         window(60.0, vec![40.0, 14.0], true, false),
         widget(IconGlyph::new(link).size(icon::MD).role(match mode {
-            InputMode::Compose => SemanticColorRole::Accent,
+            InputMode::Compose | InputMode::Script => SemanticColorRole::Accent,
             InputMode::Mirror => SemanticColorRole::Highlight,
         })),
         window(76.0, shown, typing, true),
@@ -879,6 +879,7 @@ pub(super) fn mode_card(ui: Ui, mode: InputMode) -> AnyView {
     let (name, about) = match mode {
         InputMode::Compose => ("mode-compose", "mode-compose-hint"),
         InputMode::Mirror => ("mode-mirror", "mode-mirror-hint"),
+        InputMode::Script => ("mode-script", "mode-script-hint"),
     };
     pick_card(
         ui.now_t(name),

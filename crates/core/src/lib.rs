@@ -13,6 +13,7 @@ mod config;
 mod core;
 mod draft;
 mod feed;
+pub mod script;
 mod view;
 
 #[cfg(test)]

@@ -360,7 +360,7 @@ macro_rules! define_input_keys {
 }
 
 define_input_keys!(
-    16;
+    18;
     Send => send: Some(Hotkey::bare("Enter")),
     Newline => newline: Some(Hotkey::shift("Enter")),
     RecallPrev => recall_prev: Some(Hotkey::ctrl("ArrowUp")),
@@ -383,6 +383,10 @@ define_input_keys!(
     /// Open the sidebar's quick phrases, or fold them away.
     Phrases => phrases: None,
     Stickers => stickers: None,
+    /// In script mode, hold the line before the current one again.
+    ScriptPrev => script_prev: Some(Hotkey::alt("PageUp")),
+    /// In script mode, pass over the current line without sending it.
+    ScriptNext => script_next: Some(Hotkey::alt("PageDown")),
 );
 
 impl InputKeys {

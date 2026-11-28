@@ -510,17 +510,22 @@ pub(super) fn input_page(ui: Ui) -> AnyView {
                             ui,
                             select_keys(
                                 ui,
-                                &[("compose", "mode-compose"), ("mirror", "mode-mirror")],
+                                &[
+                                    ("compose", "mode-compose"),
+                                    ("mirror", "mode-mirror"),
+                                    ("script", "mode-script"),
+                                ],
                             ),
                             |s| match s.general.input_mode {
                                 InputMode::Compose => "compose".into(),
                                 InputMode::Mirror => "mirror".into(),
+                                InputMode::Script => "script".into(),
                             },
                             |s, v| {
-                                s.general.input_mode = if v == "mirror" {
-                                    InputMode::Mirror
-                                } else {
-                                    InputMode::Compose
+                                s.general.input_mode = match v {
+                                    "mirror" => InputMode::Mirror,
+                                    "script" => InputMode::Script,
+                                    _ => InputMode::Compose,
                                 }
                             },
                         ),

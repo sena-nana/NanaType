@@ -43,6 +43,9 @@ pub enum InputMode {
     Compose,
     /// The display mirrors the draft as it is typed.
     Mirror,
+    /// Send a script line by line: the editor holds the next line, and each
+    /// send loads the one after it. Sending works as in [`Self::Compose`].
+    Script,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

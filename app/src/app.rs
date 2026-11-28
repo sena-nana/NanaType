@@ -12,6 +12,7 @@ mod live;
 pub mod media;
 pub mod obs;
 mod packages;
+pub mod script;
 mod secret;
 pub mod session;
 pub mod shell;
@@ -228,6 +229,7 @@ impl App {
             archive: Default::default(),
             live_chat: Default::default(),
             chat: VecDeque::new(),
+            script: Default::default(),
         };
         let blive = workers.blive;
         let integrations = IntegrationsHub {
@@ -287,6 +289,7 @@ impl App {
             settings,
         };
         app.publish_speech();
+        app.restore_script();
         app.apply_performance(None);
         app.startup_notices(loaded_settings.note, fallback.is_some(), locale);
         match Tray::build(post) {
@@ -798,6 +801,9 @@ impl App {
         {
             self.speech_user_edit();
         }
+        if prev.general.input_mode != self.settings.general.input_mode {
+            self.script_mode_changed(prev.general.input_mode);
+        }
         self.save_settings();
     }
 
@@ -902,6 +908,9 @@ impl App {
             FileTarget::ImportSettings => FileDialogRequest::new(id, FileDialogKind::OpenFile)
                 .title(t("backup-import"))
                 .filters([FileFilter::new("JSON", ["json"])]),
+            FileTarget::ScriptFile => FileDialogRequest::new(id, FileDialogKind::OpenFile)
+                .title(t("script-open-file"))
+                .filters([FileFilter::new(t("script-file-filter"), ["txt", "md"])]),
         };
         let window = [WindowKind::Settings, WindowKind::Input]
             .into_iter()
@@ -960,6 +969,7 @@ impl App {
             FileTarget::ExportHistory(format) => self.archive_export(format, path),
             FileTarget::ExportSettings => self.settings_export(path),
             FileTarget::ImportSettings => self.settings_import(path),
+            FileTarget::ScriptFile => self.script_file_chosen(&path),
         }
     }
 
@@ -1029,6 +1039,7 @@ impl App {
     pub fn update(&mut self, msg: AppMsg) {
         match msg {
             AppMsg::Speech(m) => self.speech_msg(m),
+            AppMsg::Script(m) => self.script_msg(m),
             AppMsg::Tts(m) => self.tts_msg(m),
             AppMsg::Package(m) => self.package_msg(m),
             AppMsg::Sticker(m) => self.sticker_msg(m),
@@ -1313,7 +1324,9 @@ impl App {
             GlobalAction::ToggleMode => self.edit(|s| {
                 s.general.input_mode = match s.general.input_mode {
                     nanatype_settings::InputMode::Compose => nanatype_settings::InputMode::Mirror,
-                    nanatype_settings::InputMode::Mirror => nanatype_settings::InputMode::Compose,
+                    nanatype_settings::InputMode::Mirror | nanatype_settings::InputMode::Script => {
+                        nanatype_settings::InputMode::Compose
+                    }
                 }
             }),
             GlobalAction::ToggleOverlays => {
