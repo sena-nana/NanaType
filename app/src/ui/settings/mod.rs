@@ -345,7 +345,7 @@ fn sidebar(ui: Ui) -> AnyView {
 /// back button to it.
 fn page_header(ui: Ui, page: Page) -> AnyView {
     let sub = pages::subpage(ui, page);
-    let title = sub.map_or(page.label_key(), |(title, _)| title);
+    let title = sub.map_or_else(|| pages::title_key(ui, page), |(title, _)| title);
     let back = sub.map(|(_, back)| {
         let label = ui.now_t(back);
         widget(
@@ -399,9 +399,17 @@ pub fn settings_window(ui: Ui) -> impl IntoView {
         widget(Stack::fill_column(0.0)).children(
             dynamic(
                 // A newly opened page starts at its top, regardless of how far
-                // the previous page was scrolled.
-                move || (ui.page.get(), ui.locale.get(), ui.skins_library.get()),
-                move |(page, _, _)| {
+                // the previous page was scrolled. Finishing the first-run
+                // guide retitles General, so it rebuilds too.
+                move || {
+                    (
+                        ui.page.get(),
+                        ui.locale.get(),
+                        ui.skins_library.get(),
+                        ui.settings.with(|s| s.general.onboarding_done),
+                    )
+                },
+                move |(page, _, _, _)| {
                     widget(Stack::fill_column(0.0))
                         .children((
                             page_header(ui, *page),

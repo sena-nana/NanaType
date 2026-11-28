@@ -632,6 +632,7 @@ about-licenses = 開源許可證
 
 ## 首次啟動
 onboard-welcome = 歡迎使用 NanaType
+onboard-title = 新手教學
 onboard-language = 選擇語言
 onboard-speaker = 你的角色名
 onboard-skin = 選擇皮膚

@@ -632,6 +632,7 @@ about-licenses = オープンソースライセンス
 
 ## 初回起動
 onboard-welcome = NanaType へようこそ
+onboard-title = チュートリアル
 onboard-language = 言語を選択
 onboard-speaker = キャラクター名
 onboard-skin = スキンを選択

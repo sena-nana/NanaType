@@ -638,6 +638,7 @@ about-licenses = Open-source licences
 
 ## Onboarding
 onboard-welcome = Welcome to NanaType
+onboard-title = Getting started
 onboard-language = Choose a language
 onboard-speaker = Your character name
 onboard-skin = Choose a skin

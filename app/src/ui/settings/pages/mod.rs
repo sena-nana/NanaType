@@ -100,6 +100,16 @@ pub fn page(ui: Ui, page: Page) -> AnyView {
         .into_any()
 }
 
+/// The open page's title key: the first-run guide's while it stands in for
+/// General.
+pub fn title_key(ui: Ui, page: Page) -> &'static str {
+    if page == Page::General && !ui.settings.with_untracked(|s| s.general.onboarding_done) {
+        "onboard-title"
+    } else {
+        page.label_key()
+    }
+}
+
 /// The page under `page` that is open in its place, if one is: its title
 /// key and its back button's label key.
 pub fn subpage(ui: Ui, page: Page) -> Option<(&'static str, &'static str)> {
