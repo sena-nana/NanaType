@@ -298,6 +298,37 @@ fn the_rail_reaches_every_panel_at_the_narrowest_sidebar_and_folds_it() {
 }
 
 #[test]
+fn each_control_group_folds_to_its_heading_and_the_dock_keeps_it() {
+    let registry = common::registry();
+    let ui = Ui::new(
+        Arc::new(Settings::default()),
+        registry.load("nanatype.halo").unwrap().skin,
+        Locale::ZhCn,
+    );
+    let (mut session, _) =
+        common::session().mount_output(720, 480, move || input::input_window(ui));
+    open_panel(&mut session, "controls");
+    let page = ui.now_t("tb-page");
+    let tile = |session: &RuntimeAgentSession| {
+        session
+            .accessibility_dump()
+            .iter()
+            .any(|n| n.role == "button" && n.label.as_deref() == Some(page.as_str()))
+    };
+    assert!(tile(&session));
+    click_keyed(&mut session, "input-controls-group-0");
+    settle(&mut session);
+    assert!(!tile(&session), "the rhythm group folds");
+    assert!(ui.input_dock.with_untracked(|d| d.control_group_folded(0)));
+    assert!(!ui.input_dock.with_untracked(|d| d.control_group_folded(1)));
+    assert!(shown(&session, "input-controls-group-1"));
+    click_keyed(&mut session, "input-controls-group-0");
+    settle(&mut session);
+    assert!(tile(&session), "and opens again");
+    assert_eq!(ui.input_dock.with_untracked(|d| d.folded_controls), 0);
+}
+
+#[test]
 fn pinned_chat_sits_above_the_insert_panels_and_unpins_into_its_own_panel() {
     let ui = Ui::new(
         Arc::new(preview_settings()),

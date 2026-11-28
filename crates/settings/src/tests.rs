@@ -628,7 +628,11 @@ fn input_dock_tab_and_chat_placement_survive_disk_roundtrip() {
         chat_pinned: true,
         chat_height: 180.0,
         collapsed: true,
-    };
+        folded_controls: 0,
+    }
+    .toggle_control_group(2);
+    assert!(layout.control_group_folded(2) && !layout.control_group_folded(0));
+    assert!(!layout.toggle_control_group(2).control_group_folded(2));
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("geometry.json");
     let monitors = [monitor("A", 0.0, true)];

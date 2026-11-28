@@ -244,7 +244,7 @@ fn tab_meta(tab: Tab) -> (&'static str, nana_ui::runtime::Icon) {
 }
 
 /// Show `layout` at once; the message has the app keep it.
-fn dock_to(ui: Ui, layout: InputDockLayout) -> Msg {
+pub(super) fn dock_to(ui: Ui, layout: InputDockLayout) -> Msg {
     let layout = layout.normalized();
     if ui.input_dock.get_untracked() != layout {
         ui.input_dock.set(layout);

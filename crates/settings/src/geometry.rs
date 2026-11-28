@@ -52,6 +52,9 @@ pub struct InputDockLayout {
     pub chat_pinned: bool,
     pub chat_height: f32,
     pub collapsed: bool,
+    /// The control palette's groups folded to their heading, one bit each
+    /// (see [`Self::control_group_folded`]).
+    pub folded_controls: u8,
 }
 
 impl Default for InputDockLayout {
@@ -61,6 +64,7 @@ impl Default for InputDockLayout {
             chat_pinned: false,
             chat_height: INPUT_CHAT_DEFAULT,
             collapsed: false,
+            folded_controls: 0,
         }
     }
 }
@@ -77,6 +81,19 @@ impl InputDockLayout {
         } else {
             INPUT_CHAT_DEFAULT
         };
+        self
+    }
+
+    /// The control palette's group `index` shows only its heading.
+    pub fn control_group_folded(&self, index: u8) -> bool {
+        index < 8 && self.folded_controls & (1 << index) != 0
+    }
+
+    /// Fold the control palette's group `index`, or open it again.
+    pub fn toggle_control_group(mut self, index: u8) -> Self {
+        if index < 8 {
+            self.folded_controls ^= 1 << index;
+        }
         self
     }
 

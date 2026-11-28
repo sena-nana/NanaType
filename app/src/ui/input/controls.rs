@@ -2,6 +2,7 @@
 //! grouped list, one control per row. Markers that go in at the caret are drawn as the chip the
 //! editor shows for them; effects that wrap the selection say so in their
 //! group's heading. Hovering a tile names what it does and its markup.
+//! Each heading folds its group; the sidebar layout keeps which are folded.
 use super::cheat_sheet::marker_chip;
 use super::*;
 use crate::ui::kit::{Type, gap, inset};
@@ -359,21 +360,37 @@ fn tile_view(ui: Ui, tile: Tile, query: Signal<String>, hint: Signal<Option<Stri
     .into_any()
 }
 
-/// A group's heading: its name, and a bracket mark where it wraps the
-/// selection rather than going in at the caret.
-fn heading(ui: Ui, group: &Group) -> AnyView {
+/// A group's heading: a chevron that folds the group to it, its name, and a
+/// bracket mark where it wraps the selection rather than going in at the
+/// caret. A search shows the matching tiles of folded groups too.
+fn heading(ui: Ui, group: &Group, index: u8, query: Signal<String>) -> AnyView {
     let mode = if group.wraps {
         "dock-mode-wrap"
     } else {
         "dock-mode-caret"
     };
-    widget(
+    let open = move || {
+        query.with(|q| !q.is_empty()) || !ui.input_dock.with(|d| d.control_group_folded(index))
+    };
+    let mut chevron = IconGlyph::new(ti::CHEVRON_DOWN).size(icon::SM).decorative();
+    chevron.style.foreground = Some(SemanticColorRole::Muted);
+    let row = widget(
         Stack::row(0.0)
             .gap_step(gap::step::TIGHT)
             .align(AlignSpec::Center)
             .width(LengthSpec::Fill),
     )
     .children((
+        widget(chevron).bind(move |g: &mut IconGlyph| {
+            let icon = if open() {
+                ti::CHEVRON_DOWN
+            } else {
+                ti::CHEVRON_RIGHT
+            };
+            if g.icon != icon {
+                g.icon = icon;
+            }
+        }),
         caption(group.title.clone()),
         widget(Stack::spacer()),
         group.wraps.then(|| {
@@ -382,7 +399,27 @@ fn heading(ui: Ui, group: &Group) -> AnyView {
             widget(glyph)
         }),
         caption(ui.now_t(mode)),
-    ))
+    ));
+    let mut st = NodeStyle::default();
+    {
+        let l = Arc::make_mut(&mut st.layout);
+        l.width = Some(LengthSpec::Fill);
+        l.padding_left = Some(LengthSpec::Px(0.0));
+        l.padding_right = Some(LengthSpec::Px(0.0));
+    }
+    widget(
+        Button::new("")
+            .accessible_name(group.title.clone())
+            .kind(ButtonKind::Text)
+            .size(ControlSize::Small)
+            .style(st),
+    )
+    .key(format!("input-controls-group-{index}"))
+    .children(row)
+    .on_cx(move |_, _: &Activate, cx| {
+        let layout = ui.input_dock.get_untracked().toggle_control_group(index);
+        cx.dispatch_program_all(super::workspace::dock_to(ui, layout));
+    })
     .into_any()
 }
 
@@ -406,7 +443,9 @@ pub(super) fn panel(ui: Ui) -> AnyView {
         move |_| {
             let sections: Vec<AnyView> = groups(ui)
                 .into_iter()
-                .map(|group| {
+                .enumerate()
+                .map(|(index, group)| {
+                    let index = index as u8;
                     let tiles = group.tiles.clone();
                     let shown =
                         move || query.with(|q| tiles.iter().any(|t| t.matches_normalized(q)));
@@ -423,12 +462,16 @@ pub(super) fn panel(ui: Ui) -> AnyView {
                     )
                     .visible(shown)
                     .children((
-                        heading(ui, &group),
+                        heading(ui, &group, index, query),
                         widget(
                             Stack::column(0.0)
                                 .gap_step(gap::step::HAIR)
                                 .width(LengthSpec::Fill),
                         )
+                        .visible(move || {
+                            query.with(|q| !q.is_empty())
+                                || !ui.input_dock.with(|d| d.control_group_folded(index))
+                        })
                         .children(cells),
                     ))
                     .into_any()
