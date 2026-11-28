@@ -302,7 +302,185 @@ fn obs_link_fields(ui: Ui) -> Vec<Row> {
             Some("obs-password-hint"),
             obs_password_field(ui),
         ),
+        row(
+            ui,
+            "obs-captions",
+            Some("obs-captions-hint"),
+            switch(
+                ui,
+                |s| s.output.obs.captions,
+                |s, v| s.output.obs.captions = v,
+            ),
+        ),
+        row(
+            ui,
+            "obs-scene-profiles",
+            Some("obs-scene-profiles-hint"),
+            add_scene_profile(ui),
+        ),
+        scene_profiles(ui),
     ]
+}
+
+/// "Add a rule": the scene on air now (else OBS's first) and the profile in
+/// use (else the first). Off until there are profiles to switch to.
+fn add_scene_profile(ui: Ui) -> AnyView {
+    widget(
+        Button::new(ui.now_t("obs-scene-profile-add"))
+            .icon(ti::PLUS)
+            .size(ControlSize::Small),
+    )
+    .bind(move |b: &mut Button| {
+        let none = ui.backup.with(|b| b.profiles.is_empty());
+        if b.disabled != none {
+            b.disabled = none;
+        }
+    })
+    .on_cx(move |_, _: &Activate, cx| {
+        let obs = ui.obs.get_untracked();
+        let scene = obs
+            .scene
+            .as_ref()
+            .map(|s| s.name.clone())
+            .or_else(|| obs.scenes.first().cloned())
+            .unwrap_or_default();
+        let first = ui
+            .backup
+            .with_untracked(|b| b.profiles.first().map(|(id, _)| id.clone()));
+        cx.dispatch_program_all(edit(move |s| {
+            let Some(profile) = s.general.profile.clone().or(first) else {
+                return;
+            };
+            if s.output.obs.scene_profiles.len() < nanatype_settings::MAX_SCENE_PROFILES {
+                s.output
+                    .obs
+                    .scene_profiles
+                    .push(nanatype_settings::SceneProfile { scene, profile });
+            }
+        }))
+    })
+    .into_any()
+}
+
+/// The rules, one line each: scene → profile, and a way to drop it. A scene
+/// OBS no longer lists, or a profile since deleted, still shows (marked) so
+/// the rule can be fixed rather than silently lost.
+fn scene_profiles(ui: Ui) -> Row {
+    let rules = move || ui.settings.with(|s| s.output.obs.scene_profiles.len());
+    Row::inset(dynamic(
+        move || {
+            (
+                rules(),
+                ui.obs.with(|o| o.scenes.clone()),
+                ui.backup.with(|b| b.profiles.clone()),
+                ui.locale.get(),
+            )
+        },
+        move |(count, scenes, profiles, locale)| {
+            let lines: Vec<AnyView> = (0..*count)
+                .map(|i| scene_profile_line(ui, i, scenes, profiles, *locale))
+                .collect();
+            widget(Stack::column(0.0).padding_step(inset::step::CARD, inset::step::ROW_Y))
+                .visible(move || rules() > 0)
+                .children(widget(Stack::column(0.0).gap_step(gap::step::TIGHT)).children(lines))
+                .into_any()
+        },
+    ))
+}
+
+fn scene_profile_line(
+    ui: Ui,
+    i: usize,
+    scenes: &[String],
+    profiles: &[(String, String)],
+    locale: Locale,
+) -> AnyView {
+    let rule = ui
+        .settings
+        .with_untracked(|s| s.output.obs.scene_profiles.get(i).cloned())
+        .unwrap_or_default();
+    let mut scene_options: Vec<(String, String)> =
+        scenes.iter().map(|n| (n.clone(), n.clone())).collect();
+    if !scenes.contains(&rule.scene) {
+        let label = if rule.scene.is_empty() {
+            I18N.tr_in(locale, "obs-scene-profile-pick", &[])
+        } else if scenes.is_empty() {
+            rule.scene.clone()
+        } else {
+            I18N.tr_in(
+                locale,
+                "obs-scene-profile-missing-scene",
+                &[("name", rule.scene.as_str().into())],
+            )
+        };
+        scene_options.insert(0, (rule.scene.clone(), label));
+    }
+    let mut profile_options: Vec<(String, String)> = profiles.to_vec();
+    if !profiles.iter().any(|(id, _)| *id == rule.profile) {
+        profile_options.insert(
+            0,
+            (
+                rule.profile.clone(),
+                I18N.tr_in(locale, "obs-scene-profile-missing-profile", &[]),
+            ),
+        );
+    }
+    widget(
+        Stack::row(0.0)
+            .gap_step(gap::step::TIGHT)
+            .align(AlignSpec::Center)
+            .wrap(true),
+    )
+    .children((
+        select(
+            ui,
+            scene_options,
+            move |s| {
+                s.output
+                    .obs
+                    .scene_profiles
+                    .get(i)
+                    .map(|r| r.scene.clone())
+                    .unwrap_or_default()
+            },
+            move |s, v| {
+                if let Some(r) = s.output.obs.scene_profiles.get_mut(i) {
+                    r.scene = v.to_owned();
+                }
+            },
+        ),
+        widget(
+            IconGlyph::new(ti::ARROW_RIGHT)
+                .size(icon::SM)
+                .role(SemanticColorRole::Muted)
+                .decorative(),
+        ),
+        select(
+            ui,
+            profile_options,
+            move |s| {
+                s.output
+                    .obs
+                    .scene_profiles
+                    .get(i)
+                    .map(|r| r.profile.clone())
+                    .unwrap_or_default()
+            },
+            move |s, v| {
+                if let Some(r) = s.output.obs.scene_profiles.get_mut(i) {
+                    r.profile = v.to_owned();
+                }
+            },
+        ),
+        icon_action(ui, "obs-scene-profile-remove", ti::TRASH, move || {
+            edit(move |s| {
+                if i < s.output.obs.scene_profiles.len() {
+                    s.output.obs.scene_profiles.remove(i);
+                }
+            })
+        }),
+    ))
+    .into_any()
 }
 
 /// The obs-websocket address, as `host : port`.

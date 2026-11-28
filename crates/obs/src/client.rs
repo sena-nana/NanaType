@@ -65,6 +65,9 @@ pub enum ObsUpdate {
     Status(ObsStatus),
     /// The program scene as it now stands; `None` while not connected.
     Scene(Option<Arc<ObsScene>>),
+    /// Every scene's name, top first as OBS lists them; empty while not
+    /// connected.
+    Scenes(Vec<String>),
     /// OBS refused a request, in its own words.
     Refused(String),
 }
@@ -78,6 +81,7 @@ pub struct ObsEvent {
 
 enum Command {
     SetBounds { source: String, size: [u32; 2] },
+    Caption(String),
 }
 
 type DeliverFn = Arc<dyn Fn(ObsEvent) + Send + Sync>;
@@ -178,6 +182,7 @@ impl ObsHandle {
         let emit: EmitFn = Box::new(move |update| deliver(ObsEvent { epoch, update }));
         let Some(config) = config else {
             emit(ObsUpdate::Scene(None));
+            emit(ObsUpdate::Scenes(Vec::new()));
             emit(ObsUpdate::Status(ObsStatus::Off));
             return;
         };
@@ -194,6 +199,14 @@ impl ObsHandle {
             commands: tx,
             stop,
         });
+    }
+
+    /// Send `text` as a stream caption. Ignored while not connected; OBS
+    /// itself drops it while it is not streaming.
+    pub fn send_caption(&self, text: &str) {
+        if let Some(r) = &self.running {
+            let _ = r.commands.send(Command::Caption(text.to_owned()));
+        }
     }
 
     /// Give `source` in the program scene a bounding box of `size`. Ignored
@@ -223,6 +236,7 @@ fn run(config: ObsConfig, commands: Receiver<Command>, stop: Arc<StopSignal>, em
         emit(ObsUpdate::Status(ObsStatus::Connecting));
         let ended = session(&config, &commands, &stop, &emit);
         emit(ObsUpdate::Scene(None));
+        emit(ObsUpdate::Scenes(Vec::new()));
         match ended {
             Ended::Stopped => return,
             Ended::Fatal(status) => {
@@ -248,7 +262,10 @@ fn run(config: ObsConfig, commands: Receiver<Command>, stop: Arc<StopSignal>, em
 enum Pending {
     Program,
     Items(String),
+    SceneList,
     Bounds,
+    /// A refusal is not news: OBS refuses captions while it isn't live.
+    Caption,
 }
 
 struct Session<'a> {
@@ -279,7 +296,12 @@ impl Session<'_> {
     }
 
     fn refresh(&mut self) -> Result<(), LinkFault> {
+        self.scene_list()?;
         self.request("GetCurrentProgramScene", json!({}), Pending::Program)
+    }
+
+    fn scene_list(&mut self) -> Result<(), LinkFault> {
+        self.request("GetSceneList", json!({}), Pending::SceneList)
     }
 
     fn items(&mut self, scene: String) -> Result<(), LinkFault> {
@@ -316,6 +338,11 @@ impl Session<'_> {
                 self.pending.insert(rid.clone(), Pending::Bounds);
                 self.send(protocol::set_bounds(&rid, &scene, id, size))
             }
+            Command::Caption(text) => self.request(
+                "SendStreamCaption",
+                json!({ "captionText": text }),
+                Pending::Caption,
+            ),
         }
     }
 
@@ -343,6 +370,10 @@ impl Session<'_> {
                     });
                     self.report_now();
                 }
+                Some(Pending::SceneList) if ok => {
+                    (self.emit)(ObsUpdate::Scenes(protocol::scene_names(&data)));
+                }
+                Some(Pending::Caption) => {}
                 Some(_) if !ok => (self.emit)(ObsUpdate::Refused(comment)),
                 _ => {}
             },
@@ -379,6 +410,7 @@ impl Session<'_> {
                 }
             }
             "SceneNameChanged" | "InputNameChanged" | "SceneRemoved" => self.refresh()?,
+            "SceneCreated" | "SceneListChanged" => self.scene_list()?,
             _ => {}
         }
         Ok(())

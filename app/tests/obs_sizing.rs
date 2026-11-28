@@ -35,6 +35,7 @@ fn connected(items: Vec<ObsItem>) -> State {
             name: "Live".into(),
             items,
         })),
+        scenes: vec!["Live".into()],
         password_saved: false,
     }
 }

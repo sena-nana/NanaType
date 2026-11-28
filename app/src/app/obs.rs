@@ -21,6 +21,8 @@ pub struct State {
     pub status: ObsStatus,
     /// The program scene, while connected.
     pub scene: Option<Arc<ObsScene>>,
+    /// Every scene's name, top first, while connected.
+    pub scenes: Vec<String>,
     /// A password is kept in the secret store.
     pub password_saved: bool,
 }
@@ -91,6 +93,29 @@ pub fn box_size(item: &ObsItem, out: &SpoutOutput, window: Option<[f32; 2]>) -> 
 }
 
 impl App {
+    /// OBS went to `scene` (or was found there on connecting): switch to
+    /// the profile a rule gives it, unless it is the one in use.
+    fn obs_scene_profile(&mut self, scene: &str) {
+        let Some(id) = self.settings.output.obs.profile_for(scene) else {
+            return;
+        };
+        if self.settings.general.profile.as_deref() != Some(id) {
+            self.switch_profile(id.to_owned());
+        }
+    }
+
+    /// A line starts playing: with captions on, send its words as OBS's
+    /// stream caption, read the way the voice would read them.
+    pub(super) fn obs_caption(&mut self, doc: &nanatype_model::Document) {
+        let obs = &self.settings.output.obs;
+        if obs.enabled
+            && obs.captions
+            && let Some(text) = nanatype_tts::speakable(doc)
+        {
+            self.integrations.obs.send_caption(&text);
+        }
+    }
+
     pub(super) fn obs_msg(&mut self, msg: ObsMsg) {
         match msg {
             ObsMsg::Event(event) => self.obs_event(event),
@@ -166,11 +191,22 @@ impl App {
                 self.ui.links.edit(|s| s.obs = link);
             }
             ObsUpdate::Scene(scene) => {
+                let before = self
+                    .ui
+                    .obs
+                    .with_untracked(|s| s.scene.as_ref().map(|s| s.name.clone()));
+                let now = scene.as_ref().map(|s| s.name.clone());
                 self.ui.obs.edit(|s| s.scene = scene);
+                if let Some(name) = now
+                    && before.as_ref() != Some(&name)
+                {
+                    self.obs_scene_profile(&name);
+                }
                 let link = self.obs_link_state();
                 self.ui.links.edit(|s| s.obs = link);
                 self.publish_obs_sizes();
             }
+            ObsUpdate::Scenes(scenes) => self.ui.obs.edit(|s| s.scenes = scenes),
             ObsUpdate::Refused(comment) => {
                 nanatype_diag::report!(crate::diag::OBS_ERROR; "refused: {comment}");
                 let text = self.ui.tr("obs-refused", &[("reason", comment.into())]);

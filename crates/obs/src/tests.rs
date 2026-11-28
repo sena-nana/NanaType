@@ -132,6 +132,10 @@ fn fake_obs(password: &'static str, seen: Sender<Value>, events: Receiver<Value>
             let d = &v["d"];
             let data = match d["requestType"].as_str().unwrap() {
                 "GetCurrentProgramScene" => json!({ "currentProgramSceneName": "Live" }),
+                "GetSceneList" => json!({ "scenes": [
+                    { "sceneName": "BRB", "sceneIndex": 0 },
+                    { "sceneName": "Live", "sceneIndex": 1 },
+                ]}),
                 "GetSceneItemList" => json!({ "sceneItems": [
                     { "sceneItemId": 3, "sourceName": "NanaType", "inputKind": "spout_capture",
                       "isGroup": false, "sceneItemTransform": transform(None, [960.0, 320.0]) },
@@ -139,9 +143,15 @@ fn fake_obs(password: &'static str, seen: Sender<Value>, events: Receiver<Value>
                 _ => json!({}),
             };
             let _ = seen.send(d.clone());
+            // Not streaming: OBS has no output to caption.
+            let status = if d["requestType"] == "SendStreamCaption" {
+                json!({ "result": false, "code": 501, "comment": "Output not running." })
+            } else {
+                json!({ "result": true, "code": 100 })
+            };
             let reply = json!({ "op": 7, "d": {
                 "requestType": d["requestType"], "requestId": d["requestId"],
-                "requestStatus": { "result": true, "code": 100 }, "responseData": data } });
+                "requestStatus": status, "responseData": data } });
             ws.send(Message::text(reply.to_string())).unwrap();
         }
     });
@@ -174,6 +184,12 @@ fn follows_the_program_scene_and_sets_bounds() {
         password: Some("pw".into()),
     }));
     next(&rx, |u| *u == ObsUpdate::Status(ObsStatus::Connected));
+    // The scene list is asked for first.
+    assert_eq!(
+        next(&rx, |u| matches!(u, ObsUpdate::Scenes(_))),
+        ObsUpdate::Scenes(vec!["Live".into(), "BRB".into()]),
+        "the scene list, top first"
+    );
     let ObsUpdate::Scene(Some(scene)) = next(&rx, |u| matches!(u, ObsUpdate::Scene(Some(_))))
     else {
         unreachable!()
@@ -237,6 +253,39 @@ fn follows_the_program_scene_and_sets_bounds() {
     let epoch = obs.epoch();
     let off = rx.recv_timeout(Duration::from_secs(1)).unwrap();
     assert_eq!(off.epoch, epoch);
+}
+
+#[test]
+fn captions_go_to_the_stream_and_an_idle_stream_refuses_them_quietly() {
+    let (seen_tx, seen) = unbounded();
+    let (_events_tx, events) = unbounded();
+    let port = fake_obs("pw", seen_tx, events);
+    let (tx, rx) = unbounded();
+    let mut obs = ObsHandle::new(move |e| {
+        let _ = tx.send(e);
+    });
+    obs.send_caption("not connected yet");
+    obs.set(Some(ObsConfig {
+        host: "127.0.0.1".into(),
+        port,
+        password: Some("pw".into()),
+    }));
+    next(&rx, |u| matches!(u, ObsUpdate::Scene(Some(_))));
+    obs.send_caption("Hello, chat!");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let request = loop {
+        let d = seen.recv_timeout(deadline - Instant::now()).unwrap();
+        if d["requestType"] == "SendStreamCaption" {
+            break d;
+        }
+    };
+    assert_eq!(request["requestData"]["captionText"], "Hello, chat!");
+    assert!(
+        rx.recv_timeout(Duration::from_millis(400))
+            .map(|e| !matches!(e.update, ObsUpdate::Refused(_)))
+            .unwrap_or(true),
+        "a caption refused while not live became a notice"
+    );
 }
 
 #[test]

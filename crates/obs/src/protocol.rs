@@ -200,6 +200,26 @@ pub fn scene_items(data: &Value) -> Vec<ObsItem> {
 
 /// `GetCurrentProgramScene`'s `responseData`, or a
 /// `CurrentProgramSceneChanged` event's data.
+/// The scenes of a `GetSceneList` response, top first as OBS lists them
+/// (the response counts `sceneIndex` from the bottom).
+pub fn scene_names(data: &Value) -> Vec<String> {
+    let mut scenes: Vec<(i64, String)> = data
+        .get("scenes")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|s| {
+            let name = s.get("sceneName")?.as_str()?.to_owned();
+            Some((
+                s.get("sceneIndex").and_then(Value::as_i64).unwrap_or(0),
+                name,
+            ))
+        })
+        .collect();
+    scenes.sort_by_key(|(index, _)| std::cmp::Reverse(*index));
+    scenes.into_iter().map(|(_, name)| name).collect()
+}
+
 pub fn program_scene(data: &Value) -> Option<String> {
     ["currentProgramSceneName", "sceneName"]
         .into_iter()

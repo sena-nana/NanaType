@@ -225,6 +225,7 @@ impl super::App {
         for event in &fx.events {
             if let nanatype_core::Event::LineStarted(line) = event {
                 self.tts_line(line);
+                self.obs_caption(&line.doc);
             }
             self.twitch_submitted(event);
             self.bridge_event(event);

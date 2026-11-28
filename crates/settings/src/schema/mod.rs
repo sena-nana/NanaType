@@ -38,6 +38,7 @@ pub use skin::{
     partner_output_name,
 };
 
+pub use skin::{MAX_SCENE_PROFILES, SceneProfile};
 pub const SETTINGS_SCHEMA: u32 = 11;
 /// Raised whenever scripts gain data or host interfaces: 1 granted events and
 /// views, 2 adds declared data reads. Older approvals must be reviewed again.

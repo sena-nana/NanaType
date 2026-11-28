@@ -472,7 +472,7 @@ impl App {
         }
     }
 
-    fn switch_profile(&mut self, id: String) {
+    pub(super) fn switch_profile(&mut self, id: String) {
         if self.refuse_readonly() {
             return;
         }

@@ -438,6 +438,35 @@ pub struct ObsLink {
     pub enabled: bool,
     pub host: String,
     pub port: u16,
+    /// Send each line as it starts playing to OBS's own stream captions
+    /// (CEA-608, sent with the stream while it is live).
+    pub captions: bool,
+    /// Switch to a profile when OBS's program scene changes to a scene named
+    /// here; other scenes leave the profile as it is.
+    pub scene_profiles: Vec<SceneProfile>,
+}
+
+/// Most scene rules kept.
+pub const MAX_SCENE_PROFILES: usize = 64;
+
+/// One OBS scene and the profile it brings.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SceneProfile {
+    /// The scene's name in OBS.
+    pub scene: String,
+    /// The profile's id (`profiles/<id>.json`).
+    pub profile: String,
+}
+
+impl ObsLink {
+    /// The profile `scene` brings, if a rule names it.
+    pub fn profile_for(&self, scene: &str) -> Option<&str> {
+        self.scene_profiles
+            .iter()
+            .find(|r| r.scene == scene && !r.profile.is_empty())
+            .map(|r| r.profile.as_str())
+    }
 }
 
 impl Default for ObsLink {
@@ -446,6 +475,8 @@ impl Default for ObsLink {
             enabled: false,
             host: "127.0.0.1".into(),
             port: 4455,
+            captions: false,
+            scene_profiles: Vec::new(),
         }
     }
 }
@@ -536,6 +567,18 @@ impl OutputSettings {
             dirty = true;
         }
         super::trim_take(&mut self.obs.host, 255, &mut dirty);
+        if self.obs.scene_profiles.len() > MAX_SCENE_PROFILES {
+            self.obs.scene_profiles.truncate(MAX_SCENE_PROFILES);
+            dirty = true;
+        }
+        for rule in &mut self.obs.scene_profiles {
+            // Scene names keep their spaces: OBS matches them exactly.
+            if rule.scene.chars().count() > 255 {
+                rule.scene = rule.scene.chars().take(255).collect();
+                dirty = true;
+            }
+            super::trim_take(&mut rule.profile, 64, &mut dirty);
+        }
         if self.obs.port == 0 {
             self.obs.port = ObsLink::default().port;
             dirty = true;
