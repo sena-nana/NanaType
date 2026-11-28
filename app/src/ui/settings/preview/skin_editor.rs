@@ -222,6 +222,31 @@ pub(super) fn line_marks(default: f64) -> Vec<RangeMarker> {
         .collect()
 }
 
+/// A slider row's label, drawn like a [`kit::dense_row`]'s: the caption's
+/// size in the text colour, so the column's labels read alike.
+fn slider_label(text: String) -> AnyView {
+    widget(nana_ui::runtime::Text::new(text).style(kit::Type::Caption.style())).into_any()
+}
+
+/// The row a slider runs across beside its label. Its thumb is shorter than
+/// a small control, so the row keeps a small control's height: it then
+/// stands as tall as the [`kit::dense_row`]s around it.
+fn slider_row() -> nana_ui::runtime::view::El<Stack> {
+    widget(
+        Stack::row(0.0)
+            .gap_step(gap::step::GROUP)
+            .align(AlignSpec::Center)
+            .width(LengthSpec::Fill)
+            .padding_xy(0.0, gap::HAIR)
+            .with_layout(|l| {
+                // Border box: the floor takes in the padding.
+                l.min_height = Some(LengthSpec::Px(
+                    nana_ui_core::UI_METRICS.small_control_height() + 2.0 * gap::HAIR,
+                ));
+            }),
+    )
+}
+
 /// The line height: a slider across the row with its reading in the
 /// thumb, marks it snaps to as it is dragged, and the skin's own line
 /// height to go back to.
@@ -253,36 +278,30 @@ fn line_slider(ui: Ui, id: &str, history: bool, default: f32) -> AnyView {
     let l = Arc::make_mut(&mut range.style.layout);
     l.flex_grow = Some(1.0);
     l.min_width = Some(LengthSpec::Px(0.0));
-    widget(
-        Stack::row(0.0)
-            .gap_step(gap::step::GROUP)
-            .align(AlignSpec::Center)
-            .width(LengthSpec::Fill)
-            .padding_xy(0.0, gap::HAIR),
-    )
-    .children((
-        kit::Type::Caption.view(ui.now_t("skin-edit-line")),
-        widget(range)
-            .key(surface_key("skin-edit-line", history))
-            .bind(move |r: &mut RangeField| {
-                let v = value();
-                if (r.value - v).abs() > f64::EPSILON {
-                    r.value = v;
-                }
-            })
-            .on(move |e: &RangeInput| {
-                // The skin's own mark may sit off the step; it stays exact.
-                let v = if (e.value - skin_value).abs() < 1e-6 {
-                    skin_value
-                } else {
-                    ((e.value / LINE_STEP).round() * LINE_STEP).clamp(min, max)
-                };
-                change(ui, &write_id, |d| {
-                    d.pane_mut(history).line_height = unless_default(v as f32, default)
-                });
-            }),
-    ))
-    .into_any()
+    slider_row()
+        .children((
+            slider_label(ui.now_t("skin-edit-line")),
+            widget(range)
+                .key(surface_key("skin-edit-line", history))
+                .bind(move |r: &mut RangeField| {
+                    let v = value();
+                    if (r.value - v).abs() > f64::EPSILON {
+                        r.value = v;
+                    }
+                })
+                .on(move |e: &RangeInput| {
+                    // The skin's own mark may sit off the step; it stays exact.
+                    let v = if (e.value - skin_value).abs() < 1e-6 {
+                        skin_value
+                    } else {
+                        ((e.value / LINE_STEP).round() * LINE_STEP).clamp(min, max)
+                    };
+                    change(ui, &write_id, |d| {
+                        d.pane_mut(history).line_height = unless_default(v as f32, default)
+                    });
+                }),
+        ))
+        .into_any()
 }
 
 /// The text colour: a picker, the skin's colour while the draft has none.
@@ -395,6 +414,11 @@ fn part_fields(ui: Ui, id: &str) -> AnyView {
     let read_id = id.to_owned();
     let write_id = id.to_owned();
     let shown = move || draft(ui, &read_id).name_visible != Some(false);
+    // A small control's height, like the fields above. Set on the field:
+    // `Switch::size` also writes a control inset, which a switch with no
+    // label spends from its track.
+    let mut switch = Switch::new("", shown());
+    switch.size = ControlSize::Small;
     widget(
         Stack::column(0.0)
             .gap_step(gap::step::TIGHT)
@@ -403,7 +427,7 @@ fn part_fields(ui: Ui, id: &str) -> AnyView {
     .children((
         kit::dense_row(
             ui.now_t("skins-override-name-visible"),
-            widget(Switch::new("", shown()))
+            widget(switch)
                 .key("skin-part-name-visible")
                 .bind(move |s: &mut Switch| {
                     let v = shown();
@@ -463,30 +487,24 @@ fn part_scale_slider(
     let l = Arc::make_mut(&mut range.style.layout);
     l.flex_grow = Some(1.0);
     l.min_width = Some(LengthSpec::Px(0.0));
-    widget(
-        Stack::row(0.0)
-            .gap_step(gap::step::GROUP)
-            .align(AlignSpec::Center)
-            .width(LengthSpec::Fill)
-            .padding_xy(0.0, gap::HAIR),
-    )
-    .children((
-        kit::Type::Caption.view(ui.now_t(label_key)),
-        widget(range)
-            .key(key.to_owned())
-            .bind(move |r: &mut RangeField| {
-                let v = value();
-                if (r.value - v).abs() > f64::EPSILON {
-                    r.value = v;
-                }
-            })
-            .on(move |e: &RangeInput| {
-                let v = ((e.value / step).round() * step).clamp(min, max);
-                let kept = ((v - 1.0).abs() > 1e-3).then_some(v as f32);
-                change(ui, &write_id, |d| set(d, kept));
-            }),
-    ))
-    .into_any()
+    slider_row()
+        .children((
+            slider_label(ui.now_t(label_key)),
+            widget(range)
+                .key(key.to_owned())
+                .bind(move |r: &mut RangeField| {
+                    let v = value();
+                    if (r.value - v).abs() > f64::EPSILON {
+                        r.value = v;
+                    }
+                })
+                .on(move |e: &RangeInput| {
+                    let v = ((e.value / step).round() * step).clamp(min, max);
+                    let kept = ((v - 1.0).abs() > 1e-3).then_some(v as f32);
+                    change(ui, &write_id, |d| set(d, kept));
+                }),
+        ))
+        .into_any()
 }
 
 fn font_missing(font: &str, fallback_font: bool) -> bool {
