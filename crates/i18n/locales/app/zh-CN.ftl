@@ -345,6 +345,9 @@ windows-lock-interactive = 可交互
 windows-on-top = 置顶
 windows-cell-name = { $setting }：{ $window }
 windows-vertical-text = 竖排文字
+windows-name-side = 竖排姓名框
+windows-name-side-right = 右侧
+windows-name-side-left = 左侧
 windows-background = 捕获背景
 windows-background-transparent = 透明
 windows-background-chroma = 色键
@@ -835,6 +838,7 @@ skins-view-list = 列表
 windows-lock-locked-short = 锁定
 windows-lock-tip = 可交互：拖动移动，滚轮缩放。锁定：鼠标穿透到下层窗口
 windows-vertical-text-tip = 只改变文字方向，不改变皮肤布局
+windows-name-side-tip = 放在右侧时先读到名字，放在左侧时名字跟在正文之后
 windows-background-tip = 色键用绿色填满窗口，供不支持透明的捕获方式抠像
 
 ## wave4-onboarding

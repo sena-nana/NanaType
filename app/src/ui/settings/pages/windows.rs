@@ -100,7 +100,8 @@ pub(super) fn overlay_select(
 }
 
 /// One overlay window's settings as a group: shown, interaction, capture
-/// background, on top, vertical text (the displays only) and its size.
+/// background, on top, vertical text and its name side (the displays only)
+/// and its size.
 /// A setting that does not apply to the window is left out.
 fn window_group(ui: Ui, kind: WindowKind) -> AnyView {
     let overlay = kind != WindowKind::Input;
@@ -197,8 +198,43 @@ fn window_group(ui: Ui, kind: WindowKind) -> AnyView {
             ),
         ));
     }
-    rows.push(row(ui, "windows-size", None, size_control(ui, kind)));
-    section(ui, title_key(kind), rows)
+    let mut rows: Vec<(Row, Shown)> = rows.into_iter().map(|r| (r, None)).collect();
+    if display {
+        // Only vertical text has a side to choose; the row folds away with it.
+        rows.push(shown_if(
+            row(
+                ui,
+                "windows-name-side",
+                Some("windows-name-side-tip"),
+                overlay_select(
+                    ui,
+                    kind,
+                    "windows-name-side",
+                    &[
+                        ("right", "windows-name-side-right"),
+                        ("left", "windows-name-side-left"),
+                    ],
+                    |o| match o.vertical_name_side {
+                        NameSide::Right => "right",
+                        NameSide::Left => "left",
+                    },
+                    |o, v| {
+                        o.vertical_name_side = if v == "left" {
+                            NameSide::Left
+                        } else {
+                            NameSide::Right
+                        }
+                    },
+                ),
+            ),
+            move || {
+                ui.settings
+                    .with(|s| kind.overlay(s).is_some_and(|o| o.vertical_text))
+            },
+        ));
+    }
+    rows.push((row(ui, "windows-size", None, size_control(ui, kind)), None));
+    section_with(ui, title_key(kind), rows)
 }
 
 /// The size the window was dragged to ("Follow skin" until it is), and the

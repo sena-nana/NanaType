@@ -1,7 +1,7 @@
 //! The broadcast canvases a skin draws on and their logical sizes, apart from
 //! the native windows that show them.
 
-use nanatype_settings::{OverlaySettings, Settings};
+use nanatype_settings::{NameSide, OverlaySettings, Settings};
 use nanatype_theme::Skin;
 
 /// A surface the skin renderer lays out: the dialogue box, the history panel,
@@ -26,6 +26,12 @@ impl Canvas {
     /// Vertical writing is the window's own switch; the skin only has to support it.
     pub fn vertical_text(self, s: &Settings, skin: &Skin) -> bool {
         skin.dialogue.responsive.is_some() && self.overlay(s).vertical_text
+    }
+
+    /// Whether the name plate closes vertical text on the left instead of
+    /// heading it on the right.
+    pub fn name_on_left(self, s: &Settings, skin: &Skin) -> bool {
+        self.vertical_text(s, skin) && self.overlay(s).vertical_name_side == NameSide::Left
     }
 }
 

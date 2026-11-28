@@ -345,6 +345,9 @@ windows-lock-interactive = 操作可能
 windows-on-top = 最前面に表示
 windows-cell-name = { $setting }：{ $window }
 windows-vertical-text = 縦書き
+windows-name-side = 縦書きの名前欄
+windows-name-side-right = 右
+windows-name-side-left = 左
 windows-background = キャプチャ背景
 windows-background-transparent = 透明
 windows-background-chroma = クロマキー
@@ -835,6 +838,7 @@ skins-view-list = リスト
 windows-lock-locked-short = ロック
 windows-lock-tip = 操作可能：ドラッグで移動、ホイールで拡大縮小。ロック：クリックが下に透過します
 windows-vertical-text-tip = 文字の向きだけを変え、スキンのレイアウトは変えません
+windows-name-side-tip = 右に置くと名前を先に、左に置くと本文の後に読みます
 windows-background-tip = クロマキーはアルファのないキャプチャ向けに緑で塗りつぶします
 
 ## wave4-onboarding

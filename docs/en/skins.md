@@ -1030,6 +1030,8 @@ A nine-slice's `fill` defaults to `true` for compatibility with existing skins; 
 
 Inline name tags in vertical text are still a single playback unit, with glyphs using the same font engine's registered fonts and fallbacks. Static tags, images and animated stickers keep their physical aspect ratio; the input editor and history keep the original tag layout.
 
+In vertical text the name plate stands on the right, ahead of the first column, by default; Settings › Windows › Display › "Name plate side" moves it to the left, after the last column. A plate the skin pins to the right edge (such as the `anchor = "top_right"` portrait layouts often use) is pinned to the left edge instead: the anchor flips sides, `offset` is negated horizontally and the text's left and right `padding` swap. Any other plate already stands in the columns and only moves to the other end.
+
 Portrait and narrow windows use each skin's original materials, contours and decoration assets: Parchment keeps its pulp fibers and corner acanthus, Ink Wash keeps its xuan paper, bamboo and seal, Sakura keeps its original branch, and Terminal, Night and Pocket Pixel keep their own state primitives.
 
 Generic patterns, sidebars and orbits the skins never had aren't used as substitutes; Citrus's portrait keeps only the slant-cut packaging at the bottom and no longer repeats the landscape's left color band.

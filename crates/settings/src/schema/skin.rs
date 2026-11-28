@@ -293,6 +293,18 @@ pub struct OverlaySettings {
     /// Write the dialogue top to bottom. The skin's portrait layout still
     /// follows the window's shape.
     pub vertical_text: bool,
+    /// Which side of vertical text the name plate stands on.
+    pub vertical_name_side: NameSide,
+}
+
+/// Where the name plate goes beside vertical text: heading the columns on
+/// the right (where reading starts), or closing them on the left.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NameSide {
+    #[default]
+    Right,
+    Left,
 }
 
 impl Default for OverlaySettings {
@@ -304,6 +316,7 @@ impl Default for OverlaySettings {
             background: CaptureBackground::Transparent,
             size: None,
             vertical_text: false,
+            vertical_name_side: NameSide::Right,
         }
     }
 }

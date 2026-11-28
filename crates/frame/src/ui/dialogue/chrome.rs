@@ -248,8 +248,38 @@ fn resolve_ctx_dialogue(ui: Stage, ctx: &BoxCtx) -> ResolvedDialogue {
         };
     }
     let [w, h] = canvas_size(ui, &ctx.skin);
-    ui.settings
-        .with(|s| crate::skin_theme::resolve_dialogue(&ctx.skin, (w, h), &s.skin.overrides))
+    let (mut resolved, left) = ui.settings.with(|s| {
+        (
+            crate::skin_theme::resolve_dialogue(&ctx.skin, (w, h), &s.skin.overrides),
+            ui.canvas().name_on_left(s, &ctx.skin),
+        )
+    });
+    if left {
+        mirror_plate(&mut resolved.dialogue);
+    }
+    resolved
+}
+
+/// Moves the name plate across to the left of vertical text. A plate the
+/// skin pins to the right edge is pinned to the left one instead, and the
+/// text gives up its left margin for it in place of the right; any other
+/// plate already stands in the columns and only changes ends.
+fn mirror_plate(d: &mut Dialogue) {
+    let p = &mut d.nameplate;
+    let pinned = anchor_frac(p.anchor)[0] >= 1.0;
+    p.anchor = match p.anchor {
+        Anchor::TopLeft => Anchor::TopRight,
+        Anchor::TopRight => Anchor::TopLeft,
+        Anchor::Left => Anchor::Right,
+        Anchor::Right => Anchor::Left,
+        Anchor::BottomLeft => Anchor::BottomRight,
+        Anchor::BottomRight => Anchor::BottomLeft,
+        a @ (Anchor::Top | Anchor::Center | Anchor::Bottom) => a,
+    };
+    p.offset[0] = -p.offset[0];
+    if pinned {
+        d.padding.swap(0, 2);
+    }
 }
 
 /// A complete dialogue box filling its parent (region + overscan). In the
@@ -615,9 +645,10 @@ fn box_view(ui: Stage, ctx: BoxCtx, content: AnyView) -> impl IntoView {
                 });
             })
             .children((
-                column_nameplate(ui, &ctx, resolved),
+                column_nameplate(ui, &ctx, resolved, false),
                 (source == Source::Display).then(|| reply_quote(ui)),
                 text,
+                column_nameplate(ui, &ctx, resolved, true),
             ))
             .into_any()
     };
@@ -847,8 +878,14 @@ fn input_skin_layer(
         let ctx = ctx.clone();
         let skin = ctx.skin.clone();
         let key = move || {
-            let vertical = ui.settings.with(|s| ui.canvas().vertical_text(s, &skin));
-            (ui.display_size.get(), vertical)
+            let sides = ui.settings.with(|s| {
+                let canvas = ui.canvas();
+                (
+                    canvas.vertical_text(s, &skin),
+                    canvas.name_on_left(s, &skin),
+                )
+            });
+            (ui.display_size.get(), sides)
         };
         return dynamic(key, move |_| build(ui, &ctx, &nana_ui::runtime::view::untrack(|| resolved.get())))
             .css(nana_ui::runtime::view::css! { position: absolute; inset: 0; pointer-events: none; overflow: visible; })
@@ -1133,8 +1170,12 @@ fn has_speaker(ui: Stage, ctx: &BoxCtx) -> impl Fn() -> bool + Send + 'static {
     }
 }
 
-fn plate_in_column(p: &NameplateSpec, vertical: bool) -> bool {
-    vertical && anchor_frac(p.anchor)[0] < 1.0
+/// Whether the plate stands in the vertical columns rather than at its
+/// anchor: only a plate pinned to the side the name stands on keeps its
+/// place (after [`mirror_plate`], the left one when `left`).
+fn plate_in_column(p: &NameplateSpec, vertical: bool, left: bool) -> bool {
+    let x = anchor_frac(p.anchor)[0];
+    vertical && if left { x > 0.0 } else { x < 1.0 }
 }
 
 fn plate_label_style(ui: Stage, skin: &Skin, d: &Dialogue) -> NodeStyle {
@@ -1210,21 +1251,36 @@ fn build_nameplate_rich(
     b.build()
 }
 
-fn column_nameplate(ui: Stage, ctx: &BoxCtx, resolved: Computed<Arc<ResolvedDialogue>>) -> AnyView {
+/// The name plate as a column of its own beside vertical text: the box
+/// holds one at each end, `left` closing the columns, and shows the one on
+/// the side the settings choose.
+fn column_nameplate(
+    ui: Stage,
+    ctx: &BoxCtx,
+    resolved: Computed<Arc<ResolvedDialogue>>,
+    left: bool,
+) -> AnyView {
     let ctx = ctx.clone();
     let label_ctx = ctx.clone();
     let named = has_speaker(ui, &ctx);
     let name = speaker(ui, &ctx);
     let color = speaker_color(ui, &ctx);
     let spec = move |skin: &Skin| {
-        let vertical = ui.settings.with(|s| ui.canvas().vertical_text(s, skin));
+        let (vertical, on_left) = ui.settings.with(|s| {
+            let canvas = ui.canvas();
+            (canvas.vertical_text(s, skin), canvas.name_on_left(s, skin))
+        });
         let r = resolved.get();
         let p = &r.dialogue.nameplate;
-        let shown = plate_in_column(p, vertical) && p.visible;
+        let shown = on_left == left && plate_in_column(p, vertical, on_left) && p.visible;
         (r, shown)
     };
     widget(Stack::column(0.0))
-        .key("dialogue-nameplate-column")
+        .key(if left {
+            "dialogue-nameplate-column-left"
+        } else {
+            "dialogue-nameplate-column"
+        })
         .bind(move |s: &mut Stack| {
             let (r, shown) = spec(&ctx.skin);
             let shown = shown && named();
@@ -1254,7 +1310,12 @@ fn column_nameplate(ui: Stage, ctx: &BoxCtx, resolved: Computed<Arc<ResolvedDial
                     l.flex_shrink = Some(0.0);
                     l.min_height = Some(LengthSpec::Px(0.0));
                     l.max_height = Some(LengthSpec::Percent(100.0));
-                    l.margin_left = Some(LengthSpec::Px(gap));
+                    // The gap faces the text: the columns run on to the left.
+                    if left {
+                        l.margin_right = Some(LengthSpec::Px(gap));
+                    } else {
+                        l.margin_left = Some(LengthSpec::Px(gap));
+                    }
                     l.pointer_events = Some(PointerEventsSpec::None);
                     l.transforms.transform = (rotate != 0.0).then(|| affine(0.0, 0.0, rotate, 1.0));
                 });
@@ -1331,11 +1392,15 @@ pub(super) fn nameplate(ui: Stage, ctx: &BoxCtx, resolved: &ResolvedDialogue) ->
     let d = &resolved.dialogue;
     let source = ctx.source;
     let p = &d.nameplate;
-    let vertical = source != Source::Draft
-        && ui
-            .settings
-            .with_untracked(|s| ui.canvas().vertical_text(s, skin));
-    if plate_in_column(p, vertical) {
+    let (vertical, left) = if source == Source::Draft {
+        (false, false)
+    } else {
+        ui.settings.with_untracked(|s| {
+            let canvas = ui.canvas();
+            (canvas.vertical_text(s, skin), canvas.name_on_left(s, skin))
+        })
+    };
+    if plate_in_column(p, vertical, left) {
         return None::<AnyView>.into_any();
     }
     let artwork_clearance = if resolved.has_dialogue_artwork() || d.responsive.is_some() {

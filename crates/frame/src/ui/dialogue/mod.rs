@@ -157,19 +157,30 @@ mod decor_tests {
 
     /// Vertical-rl text starts at the top right: the name plate heads the
     /// first column there, whole and upright beside the body, and goes back
-    /// over the first line when the switch is off.
+    /// over the first line when the switch is off. Set to the left, it
+    /// closes the last column instead, a plate pinned to the right edge
+    /// included.
     #[test]
     fn vertical_text_heads_its_first_column_with_the_name_plate() {
         use nana_ui::runtime::{DocumentId, RuntimeDocument};
         use nana_ui_devtools::agent::RuntimeAgentSession;
         let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         let mut failures = Vec::new();
-        for entry in registry.entries() {
+        for (entry, portrait) in registry
+            .entries()
+            .iter()
+            .flat_map(|e| [(e, false), (e, true)])
+        {
             let skin = registry.load(&entry.id).unwrap().skin;
-            let [w, h] = skin
-                .dialogue
-                .region
-                .map(|v| (v + 2.0 * skin.dialogue.overscan) as u32);
+            // The skin's own size, or a tall window where its portrait
+            // layout usually pins the plate to the right edge.
+            let [w, h] = if portrait {
+                [400, 720]
+            } else {
+                skin.dialogue
+                    .region
+                    .map(|v| (v + 2.0 * skin.dialogue.overscan) as u32)
+            };
             let ui = Stage::new(
                 Arc::new(nanatype_settings::Settings::default()),
                 skin.clone(),
@@ -183,15 +194,28 @@ mod decor_tests {
                 v.doc = Arc::new(text);
                 v.speaker.name = "奈奈".into();
             });
+            if portrait {
+                ui.display_size.set([w as f32, h as f32]);
+            }
             let id = DocumentId::new(1).unwrap();
             let mut doc = RuntimeDocument::new(id);
             doc.context_mut()
                 .mount_view_root(id, move || dialogue_box(ui, Source::Display, None))
                 .unwrap();
             let mut session = RuntimeAgentSession::new(doc, w, h).unwrap();
-            for vertical in [true, false, true] {
-                ui.settings
-                    .update(|s| Arc::make_mut(s).overlays.display.vertical_text = vertical);
+            // A pinned plate's gap to the text on the right, which the left
+            // side mirrors.
+            let mut right_gap = None;
+            for (vertical, left) in [(true, false), (false, false), (true, true), (true, false)] {
+                ui.settings.update(|s| {
+                    let o = &mut Arc::make_mut(s).overlays.display;
+                    o.vertical_text = vertical;
+                    o.vertical_name_side = if left {
+                        nanatype_settings::NameSide::Left
+                    } else {
+                        nanatype_settings::NameSide::Right
+                    };
+                });
                 session.flush().unwrap();
                 let resolved = skin.resolve_dialogue((w as f32, h as f32)).dialogue;
                 let p = &resolved.nameplate;
@@ -214,29 +238,48 @@ mod decor_tests {
                 let mut check = |ok: bool, what: &str| {
                     if !ok {
                         failures.push(format!(
-                            "{} vertical={vertical}: {what}: name={name:?} body={port:?}",
+                            "{} {w}x{h} vertical={vertical} left={left}: {what}: name={name:?} body={port:?}",
                             entry.id
                         ));
                     }
                 };
                 if !vertical {
+                    // A portrait layout may pin the plate beside the text.
                     check(
-                        name.y + name.height <= port.y + 2.,
+                        portrait || name.y + name.height <= port.y + 2.,
                         "a horizontal plate stays over the first line",
                     );
                     continue;
                 }
                 if anchor_frac(p.anchor)[0] >= 1.0 {
+                    if left {
+                        // A one-sided box border stays where it is.
+                        let gap = port.x - (name.x + name.width);
+                        check(
+                            right_gap.is_some_and(|g: f32| (g - gap).abs() <= p.size * 0.5),
+                            &format!("a pinned plate mirrors its right gap {right_gap:?}"),
+                        );
+                    } else {
+                        right_gap = Some(name.x - (port.x + port.width));
+                    }
                     continue;
+                }
+                if left {
+                    check(
+                        name.x + name.width <= port.x + 1.,
+                        "the plate closes the columns on the left",
+                    );
                 }
                 check(
                     name.height >= p.size * 1.8 && name.width < p.size * 1.6,
                     "the whole name runs down the plate",
                 );
-                check(
-                    name.x >= port.x + port.width - 1.,
-                    "the plate heads the columns from the right",
-                );
+                if !left {
+                    check(
+                        name.x >= port.x + port.width - 1.,
+                        "the plate heads the columns from the right",
+                    );
+                }
                 check(
                     (name.y - port.y).abs() <= p.padding[0] + p.size * 0.5 + 2.,
                     "the name starts level with the columns",

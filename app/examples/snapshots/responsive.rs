@@ -60,13 +60,21 @@ pub fn audit(
             ("portrait-boundary", [400, 401]),
             ("default-vertical", default),
             ("portrait-vertical", [300, 1200]),
+            ("default-vertical-left", default),
+            ("portrait-vertical-left", [300, 1200]),
         ] {
             let name = format!("responsive-{state}-{case}");
             if !requested(&name) {
                 continue;
             }
             ui.settings.update(|s| {
-                Arc::make_mut(s).overlays.display.vertical_text = case.ends_with("-vertical")
+                let o = &mut Arc::make_mut(s).overlays.display;
+                o.vertical_text = case.contains("-vertical");
+                o.vertical_name_side = if case.ends_with("-left") {
+                    nanatype_settings::NameSide::Left
+                } else {
+                    nanatype_settings::NameSide::Right
+                };
             });
             let scale = (1080. / w.max(h) as f32).min(1.);
             if !Arc::ptr_eq(&ui.display.get_untracked(), &page) {

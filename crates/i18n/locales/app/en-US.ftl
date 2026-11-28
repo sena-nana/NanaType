@@ -348,6 +348,9 @@ windows-lock-interactive = Interactive
 windows-on-top = Always on top
 windows-cell-name = { $setting }: { $window }
 windows-vertical-text = Vertical text
+windows-name-side = Name plate side
+windows-name-side-right = Right
+windows-name-side-left = Left
 windows-background = Capture background
 windows-background-transparent = Transparent
 windows-background-chroma = Chroma key
@@ -844,6 +847,7 @@ skins-view-list = List
 windows-lock-locked-short = Locked
 windows-lock-tip = Interactive: drag to move, scroll to scale. Locked: clicks pass through
 windows-vertical-text-tip = Changes the writing direction only, not the skin layout
+windows-name-side-tip = On the right the name is read first; on the left it follows the text
 windows-background-tip = Chroma key fills the window green for captures without alpha
 
 ## wave4-onboarding

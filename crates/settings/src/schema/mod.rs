@@ -31,10 +31,11 @@ pub use playback::{
     TTS_RATE, TtsSettings,
 };
 pub use skin::{
-    CaptureBackground, DEFAULT_SKIN, Lock, MAX_SKIN_PARAMS, OUTPUT_MAX_LONG, OUTPUT_MAX_SHORT,
-    OUTPUT_MIN, ObsLink, OutputSettings, OverlaySettings, Overlays, PARTNER_SEATS,
-    SKIN_FRAME_RATES, SKIN_PART_SCALE, SkinOverrides, SkinPersonalization, SkinSettings,
-    SpoutOutput, SurfacePersonalization, fit_output_size, partner_output, partner_output_name,
+    CaptureBackground, DEFAULT_SKIN, Lock, MAX_SKIN_PARAMS, NameSide, OUTPUT_MAX_LONG,
+    OUTPUT_MAX_SHORT, OUTPUT_MIN, ObsLink, OutputSettings, OverlaySettings, Overlays,
+    PARTNER_SEATS, SKIN_FRAME_RATES, SKIN_PART_SCALE, SkinOverrides, SkinPersonalization,
+    SkinSettings, SpoutOutput, SurfacePersonalization, fit_output_size, partner_output,
+    partner_output_name,
 };
 
 pub const SETTINGS_SCHEMA: u32 = 11;
