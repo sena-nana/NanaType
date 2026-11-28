@@ -7,7 +7,6 @@ mod native;
 mod worker;
 
 use nanatype_settings::SpeechSettings;
-use std::path::{Path, PathBuf};
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, Ordering},
@@ -64,15 +63,13 @@ pub struct Activity {
 pub(crate) type Deliver = Arc<dyn Fn(u64, Event) + Send + Sync>;
 
 pub struct Service {
-    directory: PathBuf,
     deliver: Deliver,
     cancel: Arc<AtomicBool>,
     activity: Arc<Mutex<Activity>>,
 }
 impl Service {
-    pub fn new(directory: PathBuf, deliver: impl Fn(u64, Event) + Send + Sync + 'static) -> Self {
+    pub fn new(deliver: impl Fn(u64, Event) + Send + Sync + 'static) -> Self {
         Self {
-            directory,
             deliver: Arc::new(deliver),
             cancel: Arc::new(AtomicBool::new(false)),
             activity: Arc::new(Mutex::new(Activity::default())),
@@ -84,15 +81,14 @@ impl Service {
         self.activity = Arc::new(Mutex::new(Activity::default()));
         let cancel = self.cancel.clone();
         let activity = self.activity.clone();
-        let directory = self.directory.clone();
         let deliver = self.deliver.clone();
         let failure = deliver.clone();
         if let Err(e) = std::thread::Builder::new()
             .name("nanatype-speech".into())
             .spawn(move || {
-                if let Err(e) = worker::run(
-                    settings, language, &directory, generation, &cancel, &activity, &deliver,
-                ) && !cancel.load(Ordering::Acquire)
+                if let Err(e) =
+                    worker::run(settings, language, generation, &cancel, &activity, &deliver)
+                    && !cancel.load(Ordering::Acquire)
                 {
                     if e.detail.is_empty() {
                         nanatype_diag::report!(diag::ERROR, has_detail = false; "{}", e.key);
@@ -119,12 +115,6 @@ impl Service {
     }
     pub fn activity(&self) -> Activity {
         *self.activity.lock().unwrap_or_else(|e| e.into_inner())
-    }
-    pub fn model_path(&self) -> PathBuf {
-        model::path(&self.directory)
-    }
-    pub fn directory(&self) -> &Path {
-        &self.directory
     }
 }
 impl Drop for Service {

@@ -401,6 +401,12 @@ pub(super) fn document_on(
     if !materials_enabled {
         Arc::make_mut(&mut text_style.layout).paint.text_material = None;
     }
+    if ui.skin.with_untracked(|s| s.dialogue.overflow.unwrapped()) {
+        // A ticker's line runs on past the box; only explicit breaks start
+        // another. The editor keeps wrapping, as one long line is no way to
+        // write.
+        Arc::make_mut(&mut text_style.layout).white_space = nana_ui_core::WhiteSpaceSpec::Pre;
+    }
     let mut view = RichTextView::new(rich)
         .decorative()
         .style(text_style)

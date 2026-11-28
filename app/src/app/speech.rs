@@ -4,13 +4,10 @@ use crate::msg::{Msg, SpeechMsg};
 use nanatype_speech::{
     Backend, Event, Inventory, Service,
     controller::{Controller, Phase},
-    model::{self, ModelState},
+    model,
 };
-use std::path::PathBuf;
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
-};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -20,7 +17,8 @@ pub struct State {
     pub remaining: u32,
     pub backend: Option<Backend>,
     pub error: Option<nanatype_speech::Error>,
-    pub model: ModelState,
+    /// The chosen model failed to load; cleared when another is chosen.
+    pub model_error: Option<nanatype_speech::Error>,
     pub inventory: Inventory,
 }
 impl State {
@@ -60,35 +58,24 @@ pub struct Speech {
     pub service: Service,
     pub(super) state: State,
     pub(crate) session_draft_version: u64,
-    model_cancel: Option<Arc<AtomicBool>>,
 }
 impl Speech {
-    pub fn new(directory: PathBuf, post: impl Fn(Msg) + Send + Sync + 'static) -> Self {
-        let state = State {
-            model: if model::path(&directory).is_file() {
-                ModelState::Ready
-            } else {
-                ModelState::Missing
-            },
-            ..Default::default()
-        };
+    pub fn new(post: impl Fn(Msg) + Send + Sync + 'static) -> Self {
         Self {
             controller: Controller::default(),
-            service: Service::new(directory, move |g, e| {
-                post(Msg::Speech(SpeechMsg::Event(g, e)))
-            }),
-            state,
+            service: Service::new(move |g, e| post(Msg::Speech(SpeechMsg::Event(g, e)))),
+            state: State::default(),
             session_draft_version: 0,
-            model_cancel: None,
         }
     }
 }
-impl Drop for Speech {
-    fn drop(&mut self) {
-        self.service.stop();
-        if let Some(cancel) = &self.model_cancel {
-            cancel.store(true, Ordering::Release);
-        }
+
+/// Earlier versions downloaded their one model into `directory`; whoever
+/// has it keeps using it until they choose another.
+pub(crate) fn adopt_legacy_model(settings: &mut nanatype_settings::Settings, directory: &Path) {
+    let legacy = model::legacy(directory);
+    if settings.speech.model.is_none() && legacy.is_file() {
+        settings.speech.model = Some(legacy.display().to_string());
     }
 }
 impl App {
@@ -183,28 +170,20 @@ impl App {
             Msg::Speech(SpeechMsg::Inventory(nanatype_speech::inventory()))
         });
     }
-    pub(crate) fn install_speech_model(&mut self, source: Option<PathBuf>) {
-        // A cancelled operation keeps this slot until it finishes removing its staging file.
-        if self.session.speech.model_cancel.is_some() {
+    /// A model file the user picked: only its header is checked here, the
+    /// rest when recognition loads it.
+    pub(crate) fn choose_speech_model(&mut self, path: PathBuf) {
+        if let Err(key) = model::check(&path) {
+            let text = format!("{}: {}", self.ui.now_t(key), path.display());
+            self.notice(text, true);
             return;
         }
+        self.set_speech_model(Some(path.display().to_string()));
+    }
+    fn set_speech_model(&mut self, model: Option<String>) {
         self.speech_user_edit();
-        let cancel = Arc::new(AtomicBool::new(false));
-        self.session.speech.model_cancel = Some(cancel.clone());
-        self.session.speech.state.model = ModelState::Working(0);
-        let directory = self.session.speech.service.directory().to_owned();
-        let progress = self.ctx.clone();
-        if let Err(e) =
-            crate::plugins::try_background("nanatype-speech-model", &self.ctx, move || {
-                let result = model::install(&directory, source.as_deref(), &cancel, |percent| {
-                    progress.dispatch(Msg::Speech(SpeechMsg::ModelProgress(percent)));
-                });
-                Msg::Speech(SpeechMsg::ModelDone(result))
-            })
-        {
-            self.ctx
-                .dispatch(Msg::Speech(SpeechMsg::ModelDone(Err(e.to_string()))));
-        }
+        self.session.speech.state.model_error = None;
+        self.edit(|s| s.speech.model = model);
         self.publish_speech();
     }
     pub(super) fn speech_msg(&mut self, msg: SpeechMsg) {
@@ -261,9 +240,13 @@ impl App {
                         self.session.speech.session_draft_version = self.draft.version();
                     }
                     Event::Error(error) => {
-                        if error.key == "speech-model-invalid" {
-                            self.session.speech.state.model =
-                                ModelState::Error("speech-model-invalid".into());
+                        if matches!(
+                            error.key,
+                            "speech-model-invalid"
+                                | "speech-model-not-found"
+                                | "speech-model-english-only"
+                        ) {
+                            self.session.speech.state.model_error = Some(error.clone());
                         }
                         self.session.speech.service.stop();
                         self.session.speech.controller.fail();
@@ -310,41 +293,7 @@ impl App {
                     self.schedule_speech_tick(generation);
                 }
             }
-            SpeechMsg::ModelDownload => self.install_speech_model(None),
-            SpeechMsg::ModelCancel => {
-                if let Some(cancel) = &self.session.speech.model_cancel {
-                    cancel.store(true, Ordering::Release);
-                }
-            }
-            SpeechMsg::ModelDelete => {
-                if self.session.speech.model_cancel.is_some() {
-                    return;
-                }
-                self.speech_user_edit();
-                self.session.speech.state.model =
-                    match std::fs::remove_file(self.session.speech.service.model_path()) {
-                        Ok(()) => ModelState::Missing,
-                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => ModelState::Missing,
-                        Err(e) => ModelState::Error(e.to_string()),
-                    };
-            }
-            SpeechMsg::ModelProgress(percent) => {
-                self.session.speech.state.model = ModelState::Working(percent);
-            }
-            SpeechMsg::ModelDone(result) => {
-                self.session.speech.model_cancel = None;
-                self.session.speech.state.model = match result {
-                    Ok(()) => ModelState::Ready,
-                    Err(e) if e == "speech-cancelled" => {
-                        if self.session.speech.service.model_path().is_file() {
-                            ModelState::Ready
-                        } else {
-                            ModelState::Missing
-                        }
-                    }
-                    Err(e) => ModelState::Error(e),
-                };
-            }
+            SpeechMsg::ModelClear => self.set_speech_model(None),
         }
         self.publish_speech();
     }

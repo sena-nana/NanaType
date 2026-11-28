@@ -220,7 +220,10 @@ fn love_letter_retains_font_geometry_writes_overlapping_strokes_and_dissolves_to
             );
             let maps = pipeline::builds();
             let layout = session.document().context().world().layout_generation();
-            ui.text_scroll.set(60.);
+            ui.text_scroll.set(nanatype::ui::overflow::Scroll {
+                block: 60.,
+                inline: 0.,
+            });
             frame(
                 &mut session,
                 ui,

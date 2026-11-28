@@ -3790,9 +3790,7 @@ dependencies = [
  "nanatype-diag",
  "nanatype-settings",
  "rubato",
- "sha2 0.10.9",
  "tempfile",
- "ureq",
  "webrtc-vad",
  "whisper-rs",
 ]

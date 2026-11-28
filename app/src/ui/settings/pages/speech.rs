@@ -2,7 +2,6 @@ use super::*;
 use crate::msg::{SpeechMsg, TtsMsg};
 use crate::ui::kit;
 use nanatype_settings::SpeechBackend;
-use nanatype_speech::model::ModelState;
 use nanatype_tts::Voice;
 
 pub(super) fn settings(ui: Ui) -> AnyView {
@@ -155,71 +154,59 @@ pub(super) fn settings(ui: Ui) -> AnyView {
                 .map(|r| (r, None))
                 .collect(),
             ),
-            dynamic(
-                move || (ui.locale.get(), ui.speech.with(|s| s.model.clone())),
-                move |(_, state)| {
-                    let status = match state {
-                        ModelState::Missing => ui.now_t("speech-model-missing"),
-                        ModelState::Ready => ui.now_t("speech-model-ready"),
-                        ModelState::Working(percent) => ui.tr(
-                            "speech-model-progress",
-                            &[("percent", (*percent as u32).into())],
-                        ),
-                        ModelState::Error(e) => format!(
-                            "{}: {}",
-                            ui.now_t("speech-model-error"),
-                            if e == "speech-model-invalid" {
-                                ui.now_t("speech-model-invalid")
-                            } else {
-                                e.clone()
-                            }
-                        ),
-                    };
-                    let working = matches!(state, ModelState::Working(_));
-                    let ready = matches!(state, ModelState::Ready);
-                    section(
-                        ui,
-                        "speech-model",
-                        vec![kit::row_marked(
-                            status,
-                            ui.now_t("speech-model-hint"),
-                            controls(
-                                vec![
-                                    (!working && !ready).then(|| {
-                                        icon_action(
-                                            ui,
-                                            "speech-model-download",
-                                            ti::CLOUD_DOWNLOAD,
-                                            || Msg::Speech(SpeechMsg::ModelDownload),
-                                        )
-                                    }),
-                                    (!working).then(|| {
-                                        icon_action(ui, "speech-model-import", ti::DOWNLOAD, || {
-                                            Msg::PickFile(FileTarget::SpeechModel)
-                                        })
-                                    }),
-                                    working.then(|| {
-                                        icon_action(ui, "speech-model-cancel", ti::X, || {
-                                            Msg::Speech(SpeechMsg::ModelCancel)
-                                        })
-                                    }),
-                                    (!working && ready).then(|| {
-                                        icon_action(ui, "speech-model-delete", ti::TRASH, || {
-                                            Msg::Speech(SpeechMsg::ModelDelete)
-                                        })
-                                    }),
-                                ]
-                                .into_iter()
-                                .flatten()
-                                .collect(),
-                            ),
-                        )],
-                    )
-                },
-            ),
             tts(ui),
+            advanced(ui),
         ))
         .into_any()
+}
+
+/// The offline model, a file the user already has: the path is shown and can
+/// be replaced or forgotten, never downloaded.
+fn advanced(ui: Ui) -> AnyView {
+    dynamic(
+        move || {
+            (
+                ui.locale.get(),
+                ui.settings.with(|s| s.speech.model.clone()),
+                ui.speech.with(|s| s.model_error.clone()),
+            )
+        },
+        move |(_, path, error)| {
+            let status = match (path, error) {
+                (None, _) => ui.now_t("speech-model-missing"),
+                (Some(_), Some(e)) if e.detail.is_empty() => ui.now_t(e.key),
+                (Some(_), Some(e)) => format!("{}: {}", ui.now_t(e.key), e.detail),
+                (Some(p), None) if !std::path::Path::new(p).is_file() => {
+                    ui.now_t("speech-model-not-found")
+                }
+                (Some(p), None) => ui.tr("speech-model-ready", &[("path", p.clone().into())]),
+            };
+            let row = kit::row_marked(
+                ui.now_t("speech-model"),
+                ui.now_t("speech-model-hint"),
+                controls(
+                    [
+                        Some(icon_action(
+                            ui,
+                            "speech-model-choose",
+                            ti::FOLDER_OPEN,
+                            || Msg::PickFile(FileTarget::SpeechModel),
+                        )),
+                        path.is_some().then(|| {
+                            icon_action(ui, "speech-model-clear", ti::X, || {
+                                Msg::Speech(SpeechMsg::ModelClear)
+                            })
+                        }),
+                    ]
+                    .into_iter()
+                    .flatten()
+                    .collect(),
+                ),
+            );
+            section(ui, "speech-advanced", vec![row, block(hint(status))])
+        },
+    )
+    .into_any()
 }
 
 /// Reading sent lines aloud: the switch, then the voices (a default one and

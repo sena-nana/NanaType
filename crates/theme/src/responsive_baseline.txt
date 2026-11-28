@@ -26,3 +26,4 @@ nanatype.echo_vanilla 75692b1345fb2194
 nanatype.echo_glass a119feadc581d336
 nanatype.echo_bubble 996d954beb9da9df
 nanatype.echo_void f100bee8e55865bb
+nanatype.ticker 3434ae8a6c979b58

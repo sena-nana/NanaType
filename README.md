@@ -33,7 +33,7 @@ NanaType 是为虚拟主播做的直播打字机。你在输入框里打字，�
 <p align="center">
   <img src=".github/readme/skins.png" alt="内置皮肤一览" width="100%">
   <br>
-  <sub>28 套内置皮肤中的 12 套，均为实际 GPU 渲染</sub>
+  <sub>29 套内置皮肤中的 12 套，均为实际 GPU 渲染</sub>
 </p>
 
 ## ✨ 功能
@@ -44,11 +44,11 @@ NanaType 是为虚拟主播做的直播打字机。你在输入框里打字，�
     <td width="50%" valign="top"><h4>🎬 打字机展示框</h4>透明叠加窗口逐字揭示台词，支持停顿、翻页、震屏、音效和立绘差分。可选“编辑后发送”，或让展示框实时镜像正在输入的字。</td>
   </tr>
   <tr>
-    <td valign="top"><h4>🎨 28 套内置皮肤</h4>从情书、蜡笔画、羊皮纸到终端、掌机像素和 Echo-Live 样式。皮肤是统一格式的 <code>.ntpkg</code> 包，也可以制作自己的皮肤和插件。</td>
+    <td valign="top"><h4>🎨 29 套内置皮肤</h4>从情书、蜡笔画、羊皮纸到终端、掌机像素和 Echo-Live 样式。皮肤是统一格式的 <code>.ntpkg</code> 包，也可以制作自己的皮肤和插件。</td>
     <td valign="top"><h4>📺 直接接入 OBS</h4>Windows 用 Spout2，macOS 用 Syphon，共享 GPU 纹理。展示框、历史记录和独立弹幕可分别输出，也可以捕获透明窗口。</td>
   </tr>
   <tr>
-    <td valign="top"><h4>🎙️ 语音输入</h4>优先使用系统识别，也可下载小型多语言离线模型；停顿后自动发送，编辑时自动让出。</td>
+    <td valign="top"><h4>🎙️ 语音输入</h4>优先使用系统识别，也可加载本机已有的 Whisper 离线模型；停顿后自动发送，编辑时自动让出。</td>
     <td valign="top"><h4>🔗 主播工具联动</h4>VTube Studio 与 NanaLive 的表情、热键、参数与口型同步，标记按打字位置触发；另有 OSC 与本地 WebSocket 广播。</td>
   </tr>
   <tr>

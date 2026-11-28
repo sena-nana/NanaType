@@ -162,6 +162,7 @@ pub(super) fn skins(ui: Ui) -> AnyView {
                                     ("clip", "skins-override-overflow-clip"),
                                     ("scroll", "skins-override-overflow-scroll"),
                                     ("page", "skins-override-overflow-page"),
+                                    ("ticker", "skins-override-overflow-ticker"),
                                 ],
                             ),
                             |s| s.skin.overrides.overflow.map_or("skin", |o| o.key()).into(),

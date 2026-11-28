@@ -62,7 +62,7 @@ fn local_worker(
     // print_realtime is false. Never forward native logs containing dictation.
     static LOGS: std::sync::Once = std::sync::Once::new();
     LOGS.call_once(whisper_rs::install_logging_hooks);
-    model::verify(model_file).map_err(|_| Error::key("speech-model-invalid"))?;
+    model::check(model_file).map_err(Error::key)?;
     let params = WhisperContextParameters {
         use_gpu: false,
         ..Default::default()
@@ -77,6 +77,14 @@ fn local_worker(
             return Err(Error::key("speech-language-unavailable"));
         }
         Some(short.to_string())
+    };
+    // An `.en` model has no language tokens: it can only be told English.
+    let language = if context.is_multilingual() {
+        language
+    } else if language.as_deref().is_none_or(|l| l == "en") {
+        Some("en".to_string())
+    } else {
+        return Err(Error::key("speech-model-english-only"));
     };
     let (tx, rx) = bounded::<Chunk>(1);
     let queued = rx.clone();
@@ -144,7 +152,6 @@ fn local_worker(
 pub(crate) fn run(
     settings: SpeechSettings,
     language: String,
-    directory: &std::path::Path,
     generation: u64,
     cancel: &Arc<AtomicBool>,
     activity: &Arc<Mutex<Activity>>,
@@ -153,7 +160,11 @@ pub(crate) fn run(
     if cancel.load(Ordering::Acquire) {
         return Ok(());
     }
-    let model_file = model::path(directory);
+    let model_file = settings
+        .model
+        .as_deref()
+        .map(std::path::Path::new)
+        .filter(|f| f.is_file());
     let system_language = if language.contains('-') {
         language.clone()
     } else {
@@ -176,7 +187,7 @@ pub(crate) fn run(
                 .err()
                 .unwrap_or_else(|| Error::key("speech-system-unavailable")));
         }
-        if !model_file.is_file() {
+        if model_file.is_none() {
             return Err(system_permission
                 .err()
                 .filter(|e| e.key == "speech-permission")
@@ -185,15 +196,14 @@ pub(crate) fn run(
         Backend::Local
     };
     let (result_tx, results) = bounded::<NativeEvent>(64);
-    let local = if backend == Backend::Local {
-        Some(local_worker(
-            &model_file,
+    let local = match model_file.filter(|_| backend == Backend::Local) {
+        Some(file) => Some(local_worker(
+            file,
             &language,
             cancel.clone(),
             result_tx.clone(),
-        )?)
-    } else {
-        None
+        )?),
+        None => None,
     };
     if cancel.load(Ordering::Acquire) {
         return Ok(());
@@ -475,7 +485,7 @@ mod tests {
     /// Opt-in, real model test. Fixtures and model are deliberately not shipped.
     /// NANATYPE_SPEECH_FIXTURES=<directory> cargo test -p nanatype-speech offline_fixtures -- --ignored --nocapture
     #[test]
-    #[ignore = "requires the pinned model and 16 kHz mono PCM16 en/zh/ja WAV fixtures"]
+    #[ignore = "requires a multilingual GGML model (ggml-base-q5_1.bin) and 16 kHz mono PCM16 en/zh/ja WAV fixtures"]
     fn offline_fixtures() {
         let directory = std::path::PathBuf::from(
             std::env::var_os("NANATYPE_SPEECH_FIXTURES").expect("fixture directory"),
@@ -491,7 +501,7 @@ mod tests {
             let cancel = Arc::new(AtomicBool::new(false));
             let (tx, rx) = bounded(2);
             let load = Instant::now();
-            let worker = local_worker(&model::path(&directory), language, cancel, tx).unwrap();
+            let worker = local_worker(&model::legacy(&directory), language, cancel, tx).unwrap();
             let load_ms = load.elapsed().as_secs_f64() * 1000.0;
             let provisional = Instant::now();
             worker

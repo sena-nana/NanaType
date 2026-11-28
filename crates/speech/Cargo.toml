@@ -14,8 +14,6 @@ crossbeam-channel.workspace = true
 whisper-rs = "0.16"
 webrtc-vad = "0.4"
 rubato = "0.16"
-sha2.workspace = true
-ureq.workspace = true
 
 [build-dependencies]
 cc = "1"

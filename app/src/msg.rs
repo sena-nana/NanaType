@@ -568,11 +568,8 @@ pub enum SpeechMsg {
     Tick(u64, u64),
     Refresh,
     Inventory(nanatype_speech::Inventory),
-    ModelDownload,
-    ModelCancel,
-    ModelDelete,
-    ModelProgress(u8),
-    ModelDone(Result<(), String>),
+    /// Forget the chosen offline model; the file itself stays.
+    ModelClear,
 }
 
 pub enum TtsMsg {

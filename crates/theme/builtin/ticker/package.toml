@@ -1,0 +1,24 @@
+format = 1
+capabilities = ["skin"]
+catalogue_order = 28
+
+schema = 3
+id = "nanatype.ticker"
+version = "1.0.0"
+min_app = "0.1.0"
+author = "NanaType"
+license = "CC0-1.0"
+tags = [
+    "streaming",
+    "minimal",
+]
+
+[name]
+en-US = "Ticker"
+ja-JP = "テロップ"
+zh-CN = "单行字幕条"
+
+[description]
+en-US = "A slim lower-third bar that keeps to one line: long lines slide along it as you type, with the name on a tab above"
+ja-JP = "一行だけの細いテロップ帯。長い台詞は打つそばから横へ流れ、名前は帯の上のタブに"
+zh-CN = "只占一行的细长下三分之一字幕条：长句随打字横向推进，名字在条上方的小标签里"

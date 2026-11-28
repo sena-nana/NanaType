@@ -5,7 +5,8 @@
 //! page's text publishes each grapheme's reveal time here when it is built;
 //! the host pairs those with the text layout's line boxes
 //! ([`crate::host`]) to scroll along with the typing, or to work out where a
-//! full box should turn the page.
+//! full box should turn the page. A ticker's lines don't wrap, so it also
+//! slides the typed line back along itself as typing reaches the box's end.
 
 use std::ops::Range;
 use std::sync::{Arc, Mutex};
@@ -138,6 +139,45 @@ fn unit_from(glyphs: &[Glyph], byte: usize) -> Option<&Glyph> {
         .find(|g| g.unit.is_some())
 }
 
+/// The byte just after the last glyph revealed by `now` (`text_len` past
+/// the page's last glyph); `None` while nothing is revealed.
+pub fn revealed_end(glyphs: &[Glyph], now: u64, text_len: usize) -> Option<usize> {
+    let last = glyphs
+        .iter()
+        .rposition(|g| g.unit.is_some() && g.at.is_some_and(|t| t <= now))?;
+    Some(glyphs.get(last + 1).map_or(text_len, |g| g.byte))
+}
+
+/// Where `page`'s typing stands along its line on a ticker, laid out as
+/// `layout` (whose [`line_spans`] are `lines`) in a text area `viewport` long
+/// along a line.
+pub fn inline_measure(
+    layout: &nana_text::TextLayout,
+    lines: &[LineSpan],
+    page: &PageText,
+    now: u64,
+    viewport: f32,
+) -> Option<InlineMeasure> {
+    let line = layout.lines.get(frontier_line(lines, &page.glyphs, now))?;
+    let start = line.bounds.x;
+    let end = start + line.bounds.width;
+    let frontier = match revealed_end(&page.glyphs, now, page.text_len) {
+        None => start,
+        Some(byte) => {
+            let byte = byte.clamp(line.source.start, line.source.end);
+            let caret =
+                nana_text::CaretPosition::new(byte, nana_text::Affinity::Upstream, line.index);
+            layout.caret_geometry(caret)?.x_px
+        }
+    };
+    Some(InlineMeasure {
+        viewport,
+        start,
+        end,
+        frontier,
+    })
+}
+
 /// The line holding the last glyph revealed by `now`.
 pub fn frontier_line(lines: &[LineSpan], glyphs: &[Glyph], now: u64) -> usize {
     glyphs
@@ -192,18 +232,71 @@ pub struct Measure<'a> {
     pub lines: Vec<LineSpan>,
     pub viewport: f32,
     pub glyphs: &'a [Glyph],
+    /// The typed line along itself, for a ticker; `None` for wrapped text.
+    pub inline: Option<InlineMeasure>,
+}
+
+/// The line being typed on a ticker, in the layout's line-relative
+/// coordinates: across a horizontal line, down a vertical column.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct InlineMeasure {
+    /// The text area's extent along a line.
+    pub viewport: f32,
+    /// The line's two ends; a centred line wider than the box starts before 0.
+    pub start: f32,
+    pub end: f32,
+    /// Just past the last revealed glyph.
+    pub frontier: f32,
+}
+
+impl InlineMeasure {
+    fn overflowing(&self) -> bool {
+        !fits(self.start, self.end, self.viewport)
+    }
+
+    /// The slide that keeps the frontier inside the box's end edge, never
+    /// showing past either end of the line; 0 while the line fits, so the
+    /// skin's alignment stands.
+    pub fn target(&self) -> f32 {
+        if !self.overflowing() {
+            return 0.0;
+        }
+        (self.frontier - self.viewport).clamp(self.start, self.end - self.viewport)
+    }
 }
 
 const EASE_MS: u64 = 180;
 
 #[derive(Debug, Clone, Copy)]
 struct Ease {
-    from: f32,
+    from: Scroll,
     start: u64,
 }
 
+/// Where the typewriter's text is moved to: `block` up past lines (left past
+/// vertical columns), `inline` back along a ticker's line.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Scroll {
+    pub block: f32,
+    pub inline: f32,
+}
+
+impl Scroll {
+    fn near(self, other: Self) -> bool {
+        (self.block - other.block).abs() <= 0.01 && (self.inline - other.inline).abs() <= 0.01
+    }
+
+    fn lerp(self, to: Self, k: f32) -> Self {
+        Self {
+            block: self.block + (to.block - self.block) * k,
+            inline: self.inline + (to.inline - self.inline) * k,
+        }
+    }
+}
+
 /// The typewriter's scroll: eases a line up as typing reaches the bottom,
-/// and starts every page at its own top.
+/// slides a ticker's line along as typing reaches its end, and starts every
+/// page at its own top.
 #[derive(Debug, Default)]
 pub struct Follow {
     vertical: bool,
@@ -211,10 +304,11 @@ pub struct Follow {
     /// A layout of this page has been read.
     measured: bool,
     /// When typing first reaches the line below the frontier, while the
-    /// page is taller than the box.
+    /// page is taller than the box, or the next glyph of a ticker line wider
+    /// than the box.
     next_line_at: Option<u64>,
-    target: f32,
-    current: f32,
+    target: Scroll,
+    current: Scroll,
     ease: Option<Ease>,
 }
 
@@ -227,7 +321,7 @@ impl Follow {
         measure: Option<&Measure<'_>>,
         now: u64,
         reduced: bool,
-    ) -> f32 {
+    ) -> Scroll {
         if key != self.key {
             *self = Self {
                 key,
@@ -235,7 +329,7 @@ impl Follow {
             };
         }
         if key.is_none() {
-            return 0.0;
+            return Scroll::default();
         }
         if let Some(m) = measure {
             let axis_changed = self.vertical != m.vertical;
@@ -244,7 +338,7 @@ impl Follow {
                 .lines
                 .last()
                 .is_some_and(|l| !fits(m.lines[0].top, l.bottom, m.viewport));
-            let (target, next) = if overflowing {
+            let (block, next_line) = if overflowing {
                 let frontier = frontier_line(&m.lines, m.glyphs, now);
                 let next = m
                     .lines
@@ -255,12 +349,28 @@ impl Follow {
             } else {
                 (0.0, None)
             };
-            self.next_line_at = next;
+            let (inline, next_glyph) = match m.inline {
+                Some(i) if i.overflowing() => (
+                    i.target(),
+                    m.glyphs
+                        .iter()
+                        .filter(|g| g.unit.is_some())
+                        .filter_map(|g| g.at)
+                        .filter(|t| *t > now)
+                        .min(),
+                ),
+                _ => (0.0, None),
+            };
+            self.next_line_at = match (next_line, next_glyph) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (a, b) => a.or(b),
+            };
+            let target = Scroll { block, inline };
             if !self.measured || reduced || axis_changed {
                 self.measured = true;
                 self.current = target;
                 self.ease = None;
-            } else if (target - self.target).abs() > 0.01 {
+            } else if !target.near(self.target) {
                 self.ease = Some(Ease {
                     from: self.current,
                     start: now,
@@ -271,7 +381,7 @@ impl Follow {
         if let Some(e) = self.ease {
             let t = (now.saturating_sub(e.start) as f32 / EASE_MS as f32).clamp(0.0, 1.0);
             let k = 1.0 - (1.0 - t).powi(3);
-            self.current = e.from + (self.target - e.from) * k;
+            self.current = e.from.lerp(self.target, k);
             if t >= 1.0 {
                 self.ease = None;
             }
@@ -284,7 +394,8 @@ impl Follow {
         self.key.is_some() && (!self.measured || self.ease.is_some())
     }
 
-    /// Otherwise the next look is due when typing reaches the next line.
+    /// Otherwise the next look is due when typing reaches the next line (or,
+    /// on a ticker line wider than the box, the next glyph).
     pub fn next_line_at(&self) -> Option<u64> {
         self.next_line_at
     }
@@ -418,12 +529,13 @@ mod tests {
             lines: l,
             viewport: 120.0,
             glyphs: &g,
+            inline: None,
         };
         let m = Some(&m);
         let mut f = Follow::default();
-        assert_eq!(f.frame(key, None, 0, false), 0.0);
+        assert_eq!(f.frame(key, None, 0, false).block, 0.0);
         assert!(f.wants_frame(), "measure the new page");
-        assert_eq!(f.frame(key, m, 1000, false), 0.0);
+        assert_eq!(f.frame(key, m, 1000, false).block, 0.0);
         assert!(!f.wants_frame());
         // The next look is due when typing reaches the second line.
         assert_eq!(f.next_line_at(), Some(1000 + 10 * 100));
@@ -431,9 +543,9 @@ mod tests {
         let t = 1000 + 31 * 100;
         f.frame(key, m, t, false);
         assert!(f.wants_frame());
-        let mid = f.frame(key, m, t + EASE_MS / 2, false);
+        let mid = f.frame(key, m, t + EASE_MS / 2, false).block;
         assert!(mid > 0.0 && mid < 40.0, "{mid}");
-        assert_eq!(f.frame(key, m, t + EASE_MS, false), 40.0);
+        assert_eq!(f.frame(key, m, t + EASE_MS, false).block, 40.0);
         // Everything typed: nothing more to look for once settled.
         let end = 1000 + 50 * 100 + EASE_MS * 2;
         f.frame(key, m, end, false);
@@ -445,7 +557,7 @@ mod tests {
             line: None,
             visible_from: 9,
         });
-        assert_eq!(f.frame(next, None, end, false), 0.0);
+        assert_eq!(f.frame(next, None, end, false).block, 0.0);
     }
 
     #[test]
@@ -457,6 +569,7 @@ mod tests {
             lines: l,
             viewport: 120.0,
             glyphs: &g,
+            inline: None,
         };
         let key = Some(PageKey {
             line: None,
@@ -485,6 +598,7 @@ mod tests {
             lines: lines(7, 10),
             viewport: 120.,
             glyphs: &g,
+            inline: None,
         };
         assert_eq!(pager.frame(key, Some(&m)), Some(vec![30, 60]));
         m.lines = lines(14, 5);
@@ -505,11 +619,12 @@ mod tests {
             lines: lines(5, 10),
             viewport: 120.,
             glyphs: &g,
+            inline: None,
         };
-        assert_eq!(follow.frame(key, Some(&m), 10000, false), 80.);
+        assert_eq!(follow.frame(key, Some(&m), 10000, false).block, 80.);
         m.vertical = true;
         m.viewport = 80.;
-        assert_eq!(follow.frame(key, Some(&m), 10001, false), 120.);
+        assert_eq!(follow.frame(key, Some(&m), 10001, false).block, 120.);
         assert!(
             !follow.wants_frame(),
             "the old axis must not ease into the new one"
@@ -531,8 +646,91 @@ mod tests {
             lines: l,
             viewport: 120.0,
             glyphs: &g,
+            inline: None,
         };
         f.frame(key, Some(&m), 1000, true);
-        assert_eq!(f.frame(key, Some(&m), 1000 + 45 * 100, true), 80.0);
+        assert_eq!(f.frame(key, Some(&m), 1000 + 45 * 100, true).block, 80.0);
+    }
+
+    #[test]
+    fn revealed_end_is_the_byte_after_the_last_revealed_glyph() {
+        let g = typed(10);
+        assert_eq!(revealed_end(&g, 0, 10), None);
+        assert_eq!(revealed_end(&g, 1000, 10), Some(1));
+        assert_eq!(revealed_end(&g, 1000 + 4 * 100, 10), Some(5));
+        assert_eq!(revealed_end(&g, u64::MAX, 10), Some(10));
+    }
+
+    #[test]
+    fn a_ticker_line_slides_only_once_it_outgrows_the_box() {
+        let line = |frontier| InlineMeasure {
+            viewport: 300.0,
+            start: 0.0,
+            end: 800.0,
+            frontier,
+        };
+        assert_eq!(line(120.0).target(), 0.0, "still inside the box");
+        assert_eq!(line(450.0).target(), 150.0, "frontier held at the end edge");
+        assert_eq!(line(800.0).target(), 500.0, "never past the line's end");
+        // A short line keeps the skin's alignment, even centred.
+        let short = InlineMeasure {
+            viewport: 300.0,
+            start: 50.0,
+            end: 250.0,
+            frontier: 250.0,
+        };
+        assert_eq!(short.target(), 0.0);
+        // A centred line wider than the box starts before 0, and shows its
+        // start until typing reaches the far edge.
+        let centred = InlineMeasure {
+            viewport: 300.0,
+            start: -250.0,
+            end: 550.0,
+            frontier: -200.0,
+        };
+        assert_eq!(centred.target(), -250.0);
+    }
+
+    #[test]
+    fn follow_slides_a_ticker_line_glyph_by_glyph() {
+        let key = Some(PageKey {
+            line: None,
+            visible_from: 0,
+        });
+        let g = typed(40);
+        // One 40 px line, 20 px per glyph: 800 px in a 300 px box.
+        let at = |now: u64| Measure {
+            vertical: false,
+            lines: lines(1, 40),
+            viewport: 40.0,
+            glyphs: &g,
+            inline: Some(InlineMeasure {
+                viewport: 300.0,
+                start: 0.0,
+                end: 800.0,
+                frontier: revealed_end(&g, now, 40).map_or(0.0, |b| b as f32 * 20.0),
+            }),
+        };
+        let mut f = Follow::default();
+        let t0 = 1000;
+        assert_eq!(f.frame(key, Some(&at(t0)), t0, false), Scroll::default());
+        // The next glyph is due while the line is wider than the box.
+        assert_eq!(f.next_line_at(), Some(t0 + 100));
+        // The 20th glyph ends at 400 px: ease 100 px along, never up.
+        let t = t0 + 19 * 100;
+        f.frame(key, Some(&at(t)), t, false);
+        let settled = f.frame(key, Some(&at(t)), t + EASE_MS, false);
+        assert_eq!(
+            settled,
+            Scroll {
+                block: 0.0,
+                inline: 100.0
+            }
+        );
+        // Reduced motion jumps straight to the end of the line.
+        let end = t0 + 40 * 100;
+        let mut r = Follow::default();
+        assert_eq!(r.frame(key, Some(&at(end)), end, true).inline, 500.0);
+        assert_eq!(r.next_line_at(), None, "nothing left to type");
     }
 }

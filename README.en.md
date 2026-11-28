@@ -32,7 +32,7 @@ NanaType is a streaming typewriter built for VTubers. You type in the input box,
 <p align="center">
   <img src=".github/readme/skins.png" alt="Built-in skins" width="100%">
   <br>
-  <sub>12 of the 28 built-in skins, all real GPU renders</sub>
+  <sub>12 of the 29 built-in skins, all real GPU renders</sub>
 </p>
 
 ## ✨ Features
@@ -50,7 +50,7 @@ NanaType is a streaming typewriter built for VTubers. You type in the input box,
   </tr>
   <tr>
     <td valign="top">
-      <h4>🎨 28 built-in skins</h4>
+      <h4>🎨 29 built-in skins</h4>
       From Love Letter, Crayon and Parchment to Terminal, Pocket Pixel and the Echo-Live styles. Skins are <code>.ntpkg</code> packages in a single unified format: they can inherit from each other, hot-reload, and use sandboxed WGSL effects and sandboxed Lua / Wasm plugins.
     </td>
     <td valign="top">
@@ -61,7 +61,7 @@ NanaType is a streaming typewriter built for VTubers. You type in the input box,
   <tr>
     <td valign="top">
       <h4>🎙️ Voice input</h4>
-      Uses the system recogniser first, with an optional small multilingual offline model. Sends automatically after you pause, and steps aside while you edit.
+      Uses the system recogniser first, or a Whisper model you already have for offline recognition. Sends automatically after you pause, and steps aside while you edit.
     </td>
     <td valign="top">
       <h4>🔗 Streaming tool integration</h4>

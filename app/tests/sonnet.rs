@@ -236,7 +236,10 @@ fn sonnet_scrolling_reuses_glyph_masks_and_layout_during_retirement() {
     let masks = text_light::cache_counts_for(*ui);
     assert!(masks.0 > 0, "retiring text must have cached glyph masks");
     let generation = session.document().context().world().layout_generation();
-    ui.text_scroll.set(140.);
+    ui.text_scroll.set(nanatype::ui::overflow::Scroll {
+        block: 140.,
+        inline: 0.,
+    });
     frame(&mut session, ui, 101_260, 1259, "scroll-shifted", CAPTURES);
     assert_eq!(
         session.document().context().world().layout_generation(),

@@ -80,7 +80,7 @@ pub fn audit(
             if !Arc::ptr_eq(&ui.display.get_untracked(), &page) {
                 ui.display.set(page.clone());
             }
-            ui.text_scroll.set(0.);
+            ui.text_scroll.set(Default::default());
             session.set_viewport(w, h, scale).unwrap();
             session.flush().unwrap();
             if std::env::var_os("NANATYPE_RESPONSIVE_LONG_TEXT").is_some()
@@ -254,15 +254,23 @@ fn follow_typing(ui: Ui, skin: &nanatype_theme::Skin, session: &RuntimeAgentSess
         return;
     };
     let vertical = layout.is_vertical();
+    let lines = overflow::line_spans(layout);
+    let inline = (skin.dialogue.overflow == nanatype_model::Overflow::Ticker)
+        .then(|| {
+            let along = if vertical { port.height } else { port.width };
+            overflow::inline_measure(layout, &lines, &page, u64::MAX, along)
+        })
+        .flatten();
     let measure = Measure {
         vertical,
-        lines: overflow::line_spans(layout),
+        lines,
         viewport: if vertical { port.width } else { port.height },
         glyphs: &page.glyphs,
+        inline,
     };
     match skin.dialogue.overflow {
         nanatype_model::Overflow::Clip => {}
-        nanatype_model::Overflow::Scroll => {
+        nanatype_model::Overflow::Scroll | nanatype_model::Overflow::Ticker => {
             ui.text_scroll
                 .set(Follow::default().frame(Some(key), Some(&measure), u64::MAX, true));
         }

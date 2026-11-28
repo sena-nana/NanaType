@@ -141,6 +141,7 @@ impl App {
         crate::services::retired::start(&loaded_settings.note, paths.config.clone(), paths.blobs());
         let mut settings = loaded_settings.value;
         settings.sanitize();
+        speech::adopt_legacy_model(&mut settings, &paths.data.join("speech"));
         let geometry: GeometryStore = nanatype_settings::load_json(&paths.geometry()).value;
 
         let post = {
@@ -217,7 +218,7 @@ impl App {
         let session = SessionController {
             core,
             scheduler: workers.scheduler,
-            speech: speech::Speech::new(paths.data.join("speech"), post.clone()),
+            speech: speech::Speech::new(post.clone()),
             tts: tts::Narrator::new(tts::Lazy::new(post.clone(), workers.audio.clone())),
             audio: workers.audio,
             bank: Vec::new(),
@@ -863,8 +864,8 @@ impl App {
         let skin_filter = FileFilter::new("NanaType package", ["ntpkg", "zip"]);
         let request = match target {
             FileTarget::SpeechModel => FileDialogRequest::new(id, FileDialogKind::OpenFile)
-                .title(t("speech-model-import"))
-                .filters([FileFilter::new("Whisper base Q5_1", ["bin"])]),
+                .title(t("speech-model-choose"))
+                .filters([FileFilter::new("Whisper GGML", ["bin"])]),
             FileTarget::Avatar(_) => FileDialogRequest::new(id, FileDialogKind::OpenFile)
                 .title(t("general-avatar-pick"))
                 .filters([images]),
@@ -920,7 +921,7 @@ impl App {
             return;
         };
         match target {
-            FileTarget::SpeechModel => self.install_speech_model(Some(path)),
+            FileTarget::SpeechModel => self.choose_speech_model(path),
             FileTarget::Avatar(i) => {
                 let p = path.display().to_string();
                 self.edit(|s| {

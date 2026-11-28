@@ -177,8 +177,9 @@ pub struct Stage {
     /// the host to follow long text.
     pub text_node: NodeRef,
     pub text_port: NodeRef,
-    /// How far the typewriter's text is scrolled up (logical px).
-    pub text_scroll: Signal<f32>,
+    /// How far the typewriter's text is scrolled up, and slid back along a
+    /// ticker's line (logical px).
+    pub text_scroll: Signal<overflow::Scroll>,
     pub display_size: Signal<[f32; 2]>,
     pub text_area_height: Signal<f32>,
     /// Views the running plugins mount on the display and history.
@@ -263,7 +264,7 @@ impl Stage {
             layout_epoch: signal(0),
             text_node: node_ref(),
             text_port: node_ref(),
-            text_scroll: signal(0.0),
+            text_scroll: signal(overflow::Scroll::default()),
             display_size: signal([0.0; 2]),
             text_area_height: signal(0.),
             plugin_views: signal(Arc::new(HashMap::new())),

@@ -4,7 +4,7 @@
 
 皮肤是统一包体系的一种能力。每个目录包以 `package.toml` 声明身份、版本、能力和依赖，以 `skin.toml` 描述样式，并携带图片、着色器、字体、音效及授权文件。压缩分发格式为 `.ntpkg`；旧 `.ntskin` 格式不再支持。设置 › 插件与资源包 可以管理全部包，皮肤页只显示提供皮肤能力的包。
 
-框架默认值是透明无框、系统字体、黑色正文和静态表现，不携带具体皮肤设计。全部 28 套内置皮肤都是独立包；光环只是应用默认选择的普通包。
+框架默认值是透明无框、系统字体、黑色正文和静态表现，不携带具体皮肤设计。全部 29 套内置皮肤都是独立包；光环只是应用默认选择的普通包。
 
 ## 快速开始
 
@@ -66,6 +66,7 @@ base = "nanatype.halo"           # 可选，只继承配置
 | `nanatype.subtitle` | 字幕 | streaming, minimal | 无框，居中粗描边白字；姓名为金色描边字，不加底板 |
 | `nanatype.livechat` | 直播弹幕 | streaming | 圆形头像、纯文字姓名、圆角评论气泡与 LIVE 标识 |
 | `nanatype.comic` | 漫画 | game, cute | 黑白印刷加印刷黄：粗细变化的墨线、尖尾巴、两角网点、速度线与倾斜黄色说明框 |
+| `nanatype.ticker` | 单行字幕条 | streaming, minimal | 只占一行的细长下三分之一字幕条，名字在条上方的小标签里；参数「超出一行时」可选横向推进或竖向滚行 |
 | `nanatype.terminal` | 终端 | retro, minimal | 琥珀荧光屏、标题栏路径与忙碌符号、极淡扫描线、空心光标 |
 | `nanatype.pixel` | 掌机像素 | game, retro | 四阶绿色、阶梯框与像素凹槽、像素字 |
 | `nanatype.sakura` | 樱花 | cute | 半透明粉色毛玻璃、无尾巴，花枝越出右上角、框外几片落瓣，小樱花引出姓名 |
@@ -157,6 +158,7 @@ overscan = 18                     # 四周透明边距，防止跳动 / 描边�
 padding = [20, 22, 20, 14]        # 文字内边距：左 上 右 下
 background = "images/bg.png"      # 可选
 overflow = "scroll"               # 长文本：clip 裁掉 / scroll 跟随滚动（默认）/ page 满页后等待并清空
+                                  # / ticker 不自动换行，打到框尾时整行横向推进（竖排时沿列推进），显式换行仍按 scroll 上滚
 overflow_auto_ms = 1500           # page 模式下满页自动翻页的等待时间；省略则等继续键
 
 [dialogue.box]

@@ -1283,6 +1283,7 @@ mod tests {
             ],
             viewport: 40.0,
             glyphs: &glyphs,
+            inline: None,
         };
         follow.frame(Some(key), Some(&measure), now, false);
         let policy = frame_policy(ui, Some(WindowKind::Display), now, &follow, &pager);

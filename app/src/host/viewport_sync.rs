@@ -63,14 +63,20 @@ fn apply_follow(
         if end < page.text_trimmed || end > page.text_len {
             return None;
         }
+        let port = world.layout_box(ui.text_port.get_untracked()?)?;
+        let lines = overflow::line_spans(layout);
+        let inline = (mode == Overflow::Ticker)
+            .then(|| {
+                let along = if vertical { port.height } else { port.width };
+                overflow::inline_measure(layout, &lines, page, now, along)
+            })
+            .flatten();
         Some(Measure {
             vertical,
-            lines: overflow::line_spans(layout),
-            viewport: {
-                let port = world.layout_box(ui.text_port.get_untracked()?)?;
-                if vertical { port.width } else { port.height }
-            },
+            lines,
+            viewport: if vertical { port.width } else { port.height },
             glyphs: &page.glyphs,
+            inline,
         })
     });
     let reduced = ui.reduced_motion.get_untracked();

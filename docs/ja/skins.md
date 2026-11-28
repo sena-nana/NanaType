@@ -61,6 +61,7 @@ base = "nanatype.halo"           # 任意。設定だけを継承
 | `nanatype.subtitle` | 字幕 | streaming, minimal | 枠なし。中央揃えで太い縁取りの白文字。名前は金色の縁取り文字で、下地なし |
 | `nanatype.livechat` | ライブチャット | streaming | 丸いアバター、テキストだけの名前、角丸のコメント吹き出しと LIVE マーク |
 | `nanatype.comic` | コミック | game, cute | モノクロ印刷に印刷イエロー。強弱のある墨線、尖ったしっぽ、二隅の網点、集中線と傾いた黄色のナレーション枠 |
+| `nanatype.ticker` | テロップ | streaming, minimal | 一行だけの細いテロップ帯。名前は帯の上のタブに。パラメーター「一行を超えたら」で横に流すか上へ送るかを選べる |
 | `nanatype.terminal` | ターミナル | retro, minimal | 琥珀色の蛍光スクリーン、タイトルバーのパスとビジー記号、ごく淡い走査線、中抜きのカーソル |
 | `nanatype.pixel` | ポケットピクセル | game, retro | 四階調のグリーン、階段状の枠とピクセルの溝、ピクセルフォント |
 | `nanatype.sakura` | さくら | cute | 半透明ピンクのすりガラス、しっぽなし。花枝が右上からはみ出し、枠の外に花びらが数枚舞い、小さな桜が名前を導く |
@@ -154,6 +155,7 @@ overscan = 18                     # 四方の透明な余白。揺れ／縁取�
 padding = [20, 22, 20, 14]        # 文字の内側余白：左 上 右 下
 background = "images/bg.png"      # 任意
 overflow = "scroll"               # 長文：clip 切り捨て / scroll スクロールで追従（既定）/ page 満杯で待機してクリア
+                                  # / ticker 折り返さず、枠の端まで打つと行ごと横に流す（縦書きでは列に沿って）。明示的な改行は scroll と同じく上へ送る
 overflow_auto_ms = 1500           # page モードで満杯時に自動でページ送りするまでの待ち時間。省略すると続行キーを待つ
 
 [dialogue.box]

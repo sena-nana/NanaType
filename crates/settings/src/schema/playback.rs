@@ -35,6 +35,9 @@ pub struct SpeechSettings {
     /// None follows the interface language; "auto" uses local language detection.
     pub language: Option<String>,
     pub silence_seconds: u32,
+    /// A GGML Whisper model file the user already has; None leaves only
+    /// system recognition.
+    pub model: Option<String>,
 }
 
 impl Default for SpeechSettings {
@@ -45,6 +48,7 @@ impl Default for SpeechSettings {
             device: None,
             language: None,
             silence_seconds: 3,
+            model: None,
         }
     }
 }
@@ -59,6 +63,10 @@ impl SpeechSettings {
                 || !v.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
         }) {
             self.language = None;
+            dirty = true;
+        }
+        if self.model.as_ref().is_some_and(|p| p.trim().is_empty()) {
+            self.model = None;
             dirty = true;
         }
         dirty

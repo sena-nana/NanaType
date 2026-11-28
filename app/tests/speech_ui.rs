@@ -8,7 +8,7 @@ use nanatype::{
 use nanatype_i18n::Locale;
 use nanatype_model::Document;
 use nanatype_settings::{InputMode, Settings};
-use nanatype_speech::{controller::Phase, model::ModelState};
+use nanatype_speech::controller::Phase;
 use std::sync::Arc;
 
 fn settle(session: &mut RuntimeAgentSession) {
@@ -86,17 +86,15 @@ fn speech_controls_fit_the_footer_and_interim_text_stays_out_of_the_draft() {
     }
 }
 #[test]
-fn speech_settings_show_model_progress_and_edit_takeover_recovery_in_all_locales() {
+fn speech_settings_show_the_chosen_model_and_edit_takeover_recovery_in_all_locales() {
     for locale in [Locale::ZhCn, Locale::EnUs, Locale::JaJp] {
-        let ui = Ui::new(
-            Arc::new(Settings::default()),
-            common::skin("nanatype.halo"),
-            locale,
-        );
+        let mut settings = Settings::default();
+        settings.speech.model = Some("ggml-large-v3-turbo-q5_0.bin".into());
+        let ui = Ui::new(Arc::new(settings), common::skin("nanatype.halo"), locale);
         ui.page.set(settings::Page::Speech);
         ui.speech.set(Arc::new(State {
             phase: Phase::Paused,
-            model: ModelState::Working(42),
+            model_error: Some(nanatype_speech::Error::key("speech-model-english-only")),
             ..Default::default()
         }));
         let mut session =
@@ -114,7 +112,12 @@ fn speech_settings_show_model_progress_and_edit_takeover_recovery_in_all_locales
                 .unwrap();
         }
         let nodes = session.accessibility_dump();
-        for key in ["speech-resume", "speech-stop", "speech-model-cancel"] {
+        for key in [
+            "speech-resume",
+            "speech-stop",
+            "speech-model-choose",
+            "speech-model-clear",
+        ] {
             assert!(
                 nodes
                     .iter()
@@ -122,9 +125,12 @@ fn speech_settings_show_model_progress_and_edit_takeover_recovery_in_all_locales
                 "{locale:?} {key}"
             );
         }
+        let error = ui.now_t("speech-model-english-only");
         assert!(
-            !nodes.iter().any(|n| n.role == "button"
-                && n.label.as_deref() == Some(&ui.now_t("speech-model-delete")))
+            nodes
+                .iter()
+                .any(|n| n.label.as_deref() == Some(error.as_str())),
+            "{locale:?} model error"
         );
     }
 }

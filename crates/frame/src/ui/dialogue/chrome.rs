@@ -1059,15 +1059,16 @@ fn text_port(ui: Stage, source: Source, content: AnyView) -> AnyView {
         l.flex_shrink = Some(0.0);
     }))
     .bind(move |s: &mut Stack| {
-        let y = ui.text_scroll.get();
+        let scroll = ui.text_scroll.get();
         let vertical = vertical_text(ui);
         restyle(s, |l| {
             l.height = vertical.then_some(LengthSpec::Percent(100.0));
-            l.transforms.transform = (y != 0.0).then(|| {
+            l.transforms.transform = (scroll != overflow::Scroll::default()).then(|| {
+                // Vertical columns stack right to left and run down.
                 if vertical {
-                    affine(y, 0.0, 0.0, 1.0)
+                    affine(scroll.block, -scroll.inline, 0.0, 1.0)
                 } else {
-                    affine(0.0, -y, 0.0, 1.0)
+                    affine(-scroll.inline, -scroll.block, 0.0, 1.0)
                 }
             });
         });

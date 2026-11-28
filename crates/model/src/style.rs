@@ -191,17 +191,28 @@ pub enum Overflow {
     /// Stop when the box is full, then clear it and go on (an automatic
     /// page break).
     Page,
+    /// Never wrap: a line runs on past the box's end edge and slides back
+    /// along itself as typing reaches that edge, like a news ticker. Explicit
+    /// line breaks still start a new line, which scrolls up as in
+    /// [`Self::Scroll`].
+    Ticker,
 }
 
 impl Overflow {
-    pub const ALL: [Self; 3] = [Self::Clip, Self::Scroll, Self::Page];
+    pub const ALL: [Self; 4] = [Self::Clip, Self::Scroll, Self::Page, Self::Ticker];
 
     pub fn key(self) -> &'static str {
         match self {
             Self::Clip => "clip",
             Self::Scroll => "scroll",
             Self::Page => "page",
+            Self::Ticker => "ticker",
         }
+    }
+
+    /// Lines run on unwrapped instead of wrapping at the box's edge.
+    pub fn unwrapped(self) -> bool {
+        self == Self::Ticker
     }
 
     pub fn from_key(key: &str) -> Option<Self> {
