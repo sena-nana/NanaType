@@ -14,6 +14,8 @@ const UPCOMING: usize = 5;
 const UPCOMING_H: f32 = 200.0;
 /// Lines the import preview lists; the count above it is always whole.
 const PREVIEW_MAX: usize = 200;
+/// The column of line numbers, wide enough for three digits.
+const NUMBER_W: f32 = 28.0;
 /// Sent lines the outline keeps in view above the current one.
 const OUTLINE_CONTEXT: usize = 1;
 
@@ -107,7 +109,7 @@ fn line_row(
             )
             .bind(|t: &mut Text| {
                 let l = Arc::make_mut(&mut t.style.layout);
-                l.min_width = Some(LengthSpec::Px(24.0));
+                l.min_width = Some(LengthSpec::Px(NUMBER_W));
                 l.flex_shrink = Some(0.0);
             }),
             widget(Stack::row(0.0).with_layout(grow_shrink)).children(widget(
@@ -595,7 +597,7 @@ fn preview(ui: Ui) -> AnyView {
                         )
                         .bind(|t: &mut Text| {
                             let l = Arc::make_mut(&mut t.style.layout);
-                            l.min_width = Some(LengthSpec::Px(28.0));
+                            l.min_width = Some(LengthSpec::Px(NUMBER_W));
                             l.flex_shrink = Some(0.0);
                         }),
                         widget(Stack::row(0.0).with_layout(grow_shrink))
