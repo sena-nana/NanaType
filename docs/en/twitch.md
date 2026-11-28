@@ -36,6 +36,10 @@ The app sends a PING every 60 seconds and reconnects if nothing at all arrives f
 
 Author IDs are namespaced with a `twitch:` prefix. Broadcaster and moderator badges share the same display as on other platforms. IRC does not provide avatars, so Twitch messages show no viewer avatar. Bits are controlled by the **Super Chats** filter, and subscription events by the **Memberships** filter.
 
+### Third-party emotes
+
+With **Show third-party emotes** on (the default), joining a channel fetches its BetterTTV, FrankerFaceZ and 7TV emote lists, global and the channel's own, from those services by the channel's id (the `room-id` Twitch reports). A whole word of a message that exactly matches an emote name is drawn as that emote; Twitch's own emotes come first. When two lists share a name, the channel's own emote wins over a global one, and within each 7TV over BTTV over FFZ. A service that fails or does not know the channel adds nothing; the failure is logged as `chat.twitch_emotes_failed`. Pictures are saved like other chat pictures, as still images. The ignored test `the_services_answer_in_the_formats_read` (`cargo test -p nanatype-twitch -- --ignored`) checks the three services still answer in the formats read.
+
 ## Signing in
 
 1. Click **Sign in with Twitch**. The app requests a device code from `id.twitch.tv/oauth2/device`, asking only for the `user:write:chat` scope.

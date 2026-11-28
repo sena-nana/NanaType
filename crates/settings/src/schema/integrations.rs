@@ -147,12 +147,25 @@ impl Default for ChatSettings {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TwitchSettings {
     pub enabled: bool,
     /// A channel login or its twitch.tv address.
     pub channel: String,
+    /// Draw the channel's BetterTTV, FrankerFaceZ and 7TV emotes; their
+    /// lists are fetched from those services by the channel's id.
+    pub third_party_emotes: bool,
+}
+
+impl Default for TwitchSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            channel: String::new(),
+            third_party_emotes: true,
+        }
+    }
 }
 
 /// Where Bilibili chat comes from.

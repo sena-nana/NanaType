@@ -4,6 +4,7 @@ mod api;
 mod auth;
 mod credentials;
 pub mod diag;
+pub mod emotes;
 mod handle;
 mod irc;
 mod reader;

@@ -22,6 +22,10 @@ Twitch 连接通过本机 Event Bridge 将直播事件交给 NanaType；应用�
 
 事件队列有界；重复事件应使用事件 ID 去重，超时或无效 schema 只丢弃该事件并写脱敏诊断。插件不能凭 Twitch 事件取得网络、文件或系统权限。
 
+## 第三方表情
+
+“显示第三方表情”打开时（默认打开），加入频道后会用频道 ID（Twitch 通知的 `room-id`）向 BetterTTV、FrankerFaceZ 和 7TV 获取全局和该频道自己的表情列表。消息里与表情名完全相同的整词显示成该表情，Twitch 自带的表情优先。多个列表有同名表情时，频道自己的优先于全局的，同类之中按 7TV、BTTV、FFZ 的顺序。某家服务失败或不认识该频道时不添加任何表情，失败记为 `chat.twitch_emotes_failed` 日志事件。图片和其他弹幕图片一样以静态图保存。默认忽略的测试 `the_services_answer_in_the_formats_read`（`cargo test -p nanatype-twitch -- --ignored`）可检查三家接口格式是否仍然可读。
+
 ## 调试
 
 ```powershell

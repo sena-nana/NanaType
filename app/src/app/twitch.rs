@@ -162,6 +162,20 @@ impl App {
         if self.integrations.twitch.epoch() != epoch {
             self.twitch_disable_send();
         }
+        self.twitch_emotes_sync();
+    }
+
+    /// Fetch the third-party emotes of the channel being read, or drop them
+    /// when it is left or they are turned off.
+    fn twitch_emotes_sync(&self) {
+        let wanted = self.settings.integrations.twitch.third_party_emotes;
+        let room = self.ui.twitch.with_untracked(|s| match &s.connection {
+            ConnectionState::Connected(room) if wanted && !room.id.is_empty() => {
+                Some(room.id.clone())
+            }
+            _ => None,
+        });
+        self.integrations.chat_assets.twitch_emotes(room.as_deref());
     }
     fn twitch_event(&mut self, session: SessionEvent) {
         // Receipts are kept even from an old epoch: the lines were sent.
@@ -215,6 +229,7 @@ impl App {
                     self.twitch_disable_send();
                 }
                 self.ui.twitch.edit(|s| s.connection = connection);
+                self.twitch_emotes_sync();
             }
             Event::Chat { channel, event } => {
                 crate::diag::TWITCH_LIVE.chat();

@@ -254,6 +254,16 @@ pub fn settings_page(ui: Ui) -> AnyView {
                             },
                         ),
                     ),
+                    row(
+                        ui,
+                        "tw-third-party-emotes",
+                        Some("tw-third-party-emotes-hint"),
+                        switch(
+                            ui,
+                            |s| s.integrations.twitch.third_party_emotes,
+                            |s, v| s.integrations.twitch.third_party_emotes = v,
+                        ),
+                    ),
                 ],
             ),
             section(ui, "tw-account", vec![account_card(ui)]),

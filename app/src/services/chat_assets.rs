@@ -10,6 +10,7 @@ use crate::chat::{ChatMessage, Platform};
 use crossbeam_channel::{Sender, bounded, unbounded};
 use nanatype_blive::chat::ChatEvent;
 use nanatype_model::AssetRef;
+use nanatype_twitch::emotes::{EmoteSet, Provider};
 
 const AVATAR_TTL: Duration = Duration::from_secs(3 * 24 * 3600);
 const RETRY_AFTER: Duration = Duration::from_secs(10 * 60);
@@ -127,6 +128,58 @@ pub fn cache_profile_avatar(
 
 pub struct ChatAssets {
     tx: Sender<(u64, String, Incoming)>,
+    twitch_emotes: TwitchEmotes,
+}
+
+/// The third-party emotes (BTTV, FFZ, 7TV) of the Twitch channel being read.
+#[derive(Clone, Default)]
+struct TwitchEmotes {
+    /// The channel id they are for (empty: none wanted), the set once
+    /// fetched, and a count that makes a fetch overtaken by another drop its
+    /// result.
+    state: Arc<Mutex<(String, Arc<EmoteSet>, u64)>>,
+}
+
+impl TwitchEmotes {
+    fn current(&self) -> Arc<EmoteSet> {
+        self.state.lock().unwrap().1.clone()
+    }
+
+    fn want(&self, room: Option<&str>) {
+        let room = room.unwrap_or_default();
+        let generation = {
+            let mut state = self.state.lock().unwrap();
+            if state.0 == room {
+                return;
+            }
+            state.0 = room.to_owned();
+            state.1 = Arc::default();
+            state.2 += 1;
+            state.2
+        };
+        if room.is_empty() {
+            return;
+        }
+        let state = self.state.clone();
+        let room = room.to_owned();
+        let _ = thread::Builder::new()
+            .name("nanatype-twitch-emotes".into())
+            .spawn(move || {
+                let (set, failed) = nanatype_twitch::emotes::fetch(&room);
+                for provider in failed {
+                    let code = match provider {
+                        Provider::SevenTv => 0u64,
+                        Provider::Bttv => 1,
+                        Provider::Ffz => 2,
+                    };
+                    nanatype_diag::event!(crate::diag::TWITCH_EMOTES_FAILED, provider = code);
+                }
+                let mut state = state.lock().unwrap();
+                if state.2 == generation {
+                    state.1 = Arc::new(set);
+                }
+            });
+    }
 }
 enum Incoming {
     /// Events in the shared chat shape, including blivechat's feed.
@@ -248,6 +301,8 @@ impl ChatAssets {
         ready: impl Fn(AssetRef) + Send + Sync + 'static,
     ) -> Self {
         let (tx, rx) = unbounded::<(u64, String, Incoming)>();
+        let twitch_emotes = TwitchEmotes::default();
+        let third_party = twitch_emotes.clone();
         let (jobs, work) = bounded::<Job>(512);
         let requests = Arc::new(Mutex::new(Requests::default()));
         let ready = Arc::new(ready);
@@ -329,7 +384,7 @@ impl ChatAssets {
                         )
                         .map(|m| ChatMessage { platform, ..m }),
                         Incoming::Twitch(event) => Some(ChatMessage::from_twitch(
-                            event,
+                            third_party.current().apply_event(event),
                             &mut |url| emote(&mut emotes, Platform::Twitch, url),
                             next,
                         )),
@@ -350,7 +405,13 @@ impl ChatAssets {
                 }
             })
             .expect("spawn chat ingest");
-        Self { tx }
+        Self { tx, twitch_emotes }
+    }
+
+    /// Draw the third-party emotes of Twitch channel `room` (its user id) in
+    /// its chat from now on, fetching them once; `None` drops them.
+    pub fn twitch_emotes(&self, room: Option<&str>) {
+        self.twitch_emotes.want(room);
     }
     /// blivechat-shaped chat (blivechat, 彗星号, LAPLACE) has no room of its
     /// own: a 彗星号 feed can mix rooms.
