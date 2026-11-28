@@ -1,6 +1,7 @@
 //! Microphone lifetime and recognition are independent of application windows.
 mod capture;
 pub mod controller;
+pub mod diag;
 pub mod model;
 mod native;
 mod worker;
@@ -93,6 +94,11 @@ impl Service {
                     settings, language, &directory, generation, &cancel, &activity, &deliver,
                 ) && !cancel.load(Ordering::Acquire)
                 {
+                    if e.detail.is_empty() {
+                        nanatype_diag::report!(diag::ERROR, has_detail = false; "{}", e.key);
+                    } else {
+                        nanatype_diag::report!(diag::ERROR, has_detail = true; "{}: {}", e.key, e.detail);
+                    }
                     cancel.store(true, Ordering::Release);
                     deliver(generation, Event::Error(e));
                 }
@@ -128,9 +134,17 @@ impl Drop for Service {
 }
 
 pub fn inventory() -> Inventory {
+    let (devices, skipped) = capture::devices();
+    let system_languages = native::languages();
+    nanatype_diag::event!(
+        diag::INVENTORY,
+        devices = devices.len() as u64,
+        languages = system_languages.len() as u64,
+        skipped = skipped as u64
+    );
     Inventory {
-        devices: capture::devices(),
-        system_languages: native::languages(),
+        devices,
+        system_languages,
     }
 }
 pub fn local_languages() -> Vec<(String, String)> {

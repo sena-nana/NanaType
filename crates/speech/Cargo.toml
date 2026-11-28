@@ -7,6 +7,7 @@ rust-version.workspace = true
 description = "Microphone dictation, native speech and bounded offline recognition"
 
 [dependencies]
+nanatype-diag.workspace = true
 nanatype-settings.workspace = true
 cpal.workspace = true
 crossbeam-channel.workspace = true

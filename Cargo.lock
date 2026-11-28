@@ -3787,6 +3787,7 @@ dependencies = [
  "cc",
  "cpal",
  "crossbeam-channel",
+ "nanatype-diag",
  "nanatype-settings",
  "rubato",
  "sha2 0.10.9",

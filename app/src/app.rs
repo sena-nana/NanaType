@@ -1026,13 +1026,6 @@ impl App {
     // ---- update ---------------------------------------------------------------
 
     pub fn update(&mut self, msg: AppMsg) {
-        if matches!(
-            msg,
-            AppMsg::Window(WindowMsg::SettingsPage(crate::ui::settings::Page::Speech))
-        ) {
-            self.speech_inventory();
-            self.session.tts.engine.request_voices();
-        }
         match msg {
             AppMsg::Speech(m) => self.speech_msg(m),
             AppMsg::Tts(m) => self.tts_msg(m),
@@ -1358,6 +1351,10 @@ impl App {
     }
 
     pub fn open_settings(&mut self) {
+        if self.ui.page.get_untracked() == crate::ui::settings::Page::Speech {
+            self.speech_inventory();
+            self.session.tts.engine.request_voices();
+        }
         self.shell.windows.request_settings();
         if self.shell.windows.is_open(WindowKind::Settings) {
             self.shell

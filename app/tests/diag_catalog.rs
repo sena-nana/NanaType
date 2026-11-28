@@ -12,6 +12,7 @@ fn catalog() -> Vec<&'static EventDescriptor> {
         nanatype_frame::diag::EVENTS,
         nanatype_twitch::diag::EVENTS,
         nanatype_plugins::diag::EVENTS,
+        nanatype_speech::diag::EVENTS,
     ] {
         all.extend_from_slice(events);
     }

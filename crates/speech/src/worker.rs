@@ -226,9 +226,14 @@ pub(crate) fn run(
     let mut voiced = 0;
     deliver(generation, Event::Ready(backend));
     while !cancel.load(Ordering::Acquire) {
-        if capture.failed.load(Ordering::Acquire) || last_capture.elapsed() > Duration::from_secs(5)
-        {
-            return Err(Error::key("speech-device-error"));
+        if let Ok(detail) = capture.errors.try_recv() {
+            return Err(Error::detail("speech-device-error", detail));
+        }
+        if last_capture.elapsed() > Duration::from_secs(5) {
+            return Err(Error::detail(
+                "speech-device-error",
+                "no audio samples received",
+            ));
         }
         if overflow.load(Ordering::Acquire) {
             return Err(Error::key("speech-overloaded"));
@@ -295,9 +300,13 @@ pub(crate) fn run(
                 }
                 continue;
             }
+            recv(capture.errors) -> res => match res {
+                Ok(detail) => return Err(Error::detail("speech-device-error", detail)),
+                Err(_) => return Err(Error::detail("speech-device-error", "capture stream closed")),
+            },
             recv(capture.samples) -> res => match res {
                 Ok(samples) => samples,
-                Err(_) => return Err(Error::key("speech-device-error")),
+                Err(_) => return Err(Error::detail("speech-device-error", "capture stream closed")),
             },
             recv(after(watchdog)) -> _ => continue,
         };
