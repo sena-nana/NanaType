@@ -54,11 +54,9 @@ pub enum Page {
     General,
     Profiles,
     Input,
-    Characters,
     Assets,
     Speech,
     ChatPanel,
-    Hotkeys,
     Skins,
     Playback,
     Windows,
@@ -72,15 +70,13 @@ pub enum Page {
 
 impl Page {
     /// Every page, in sidebar order.
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 15] = [
         Self::General,
         Self::Profiles,
         Self::Input,
-        Self::Characters,
         Self::Assets,
         Self::Speech,
         Self::ChatPanel,
-        Self::Hotkeys,
         Self::Skins,
         Self::Playback,
         Self::Windows,
@@ -97,11 +93,9 @@ impl Page {
             Self::General => "settings-general",
             Self::Profiles => "settings-profiles",
             Self::Input => "settings-input",
-            Self::Characters => "settings-characters",
             Self::Assets => "settings-assets",
             Self::Speech => "settings-voice",
             Self::ChatPanel => "settings-chat-panel",
-            Self::Hotkeys => "settings-hotkeys",
             Self::Skins => "settings-skins",
             Self::Playback => "settings-playback",
             Self::Windows => "settings-windows",
@@ -123,11 +117,9 @@ impl Page {
             Self::General => ti::ADJUSTMENTS,
             Self::Profiles => ti::BOOKMARKS,
             Self::Input => ti::FORMS,
-            Self::Characters => ti::USER_CIRCLE,
             Self::Assets => ti::STICKER,
             Self::Speech => ti::MICROPHONE,
             Self::ChatPanel => ti::MESSAGE_2,
-            Self::Hotkeys => ti::KEYBOARD,
             Self::Skins => ti::PALETTE,
             Self::Playback => ti::PLAYER_PLAY,
             Self::Windows => ti::APP_WINDOW,
@@ -147,14 +139,7 @@ const GROUPS: &[(&str, &[Page])] = &[
     ("settings-group-basic", &[Page::General, Page::Profiles]),
     (
         "settings-group-compose",
-        &[
-            Page::Input,
-            Page::Characters,
-            Page::Assets,
-            Page::Speech,
-            Page::ChatPanel,
-            Page::Hotkeys,
-        ],
+        &[Page::Input, Page::Assets, Page::Speech, Page::ChatPanel],
     ),
     (
         "settings-group-look",

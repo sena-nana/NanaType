@@ -180,7 +180,7 @@ fn speaker_hints_remain_readable_in_all_locales_and_window_sizes() {
                 if onboarding {
                     Page::General
                 } else {
-                    Page::Characters
+                    Page::Input
                 },
             );
             for (w, h) in [(720, 480), (920, 660)] {
@@ -209,7 +209,7 @@ fn the_empty_speaker_field_takes_a_click_typing_and_backspace() {
             if onboarding {
                 Page::General
             } else {
-                Page::Characters
+                Page::Input
             },
         );
         // The page lists characters; the first one's name is the field.

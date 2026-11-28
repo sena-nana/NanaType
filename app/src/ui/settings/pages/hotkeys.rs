@@ -362,7 +362,7 @@ fn phrase_rows(ui: Ui) -> Row {
 }
 
 /// Switching characters: next and previous, then one row per character;
-/// renaming or adding one in Settings › Characters rebuilds the list.
+/// renaming or adding one above, on the same page, rebuilds the list.
 fn character_rows(ui: Ui) -> Row {
     Row::inset(dynamic(
         move || {
@@ -462,13 +462,8 @@ pub(super) fn hotkeys(ui: Ui) -> AnyView {
                 Page::Assets,
                 phrase_rows(ui),
             ),
-            jump_section(
-                ui,
-                "hotkeys-characters",
-                "hotkeys-edit-characters",
-                Page::Characters,
-                character_rows(ui),
-            ),
+            // The characters themselves are edited higher up the same page.
+            section(ui, "hotkeys-characters", vec![character_rows(ui)]),
             jump_section(
                 ui,
                 "hotkeys-profiles",

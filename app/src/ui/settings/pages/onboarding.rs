@@ -256,7 +256,7 @@ fn guide_column(children: impl IntoView) -> Row {
 }
 
 /// The common hotkeys, recorded in place, in a framed group that links to
-/// the Hotkeys page for the rest.
+/// the Input page, where the rest are.
 fn hotkeys_step(ui: Ui) -> Vec<Row> {
     let more = widget(
         Button::new(ui.now_t("onboard-hotkeys-more"))
@@ -265,7 +265,7 @@ fn hotkeys_step(ui: Ui) -> Vec<Row> {
             .icon(ti::KEYBOARD),
     )
     .on_cx(|_, _: &Activate, cx| {
-        cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsPage(Page::Hotkeys)))
+        cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsPage(Page::Input)))
     })
     .into_any();
     vec![guide_column(group(

@@ -73,12 +73,17 @@ pub fn page(ui: Ui, page: Page) -> AnyView {
     let body = match page {
         Page::General => general::general(ui),
         Page::Profiles => general::profiles_page(ui),
-        Page::Input => general::input_page(ui),
-        Page::Characters => general::characters_page(ui),
+        // How lines are typed, who says them and the keys for both.
+        Page::Input => widget(Stack::column(0.0).gap_step(gap::step::SECTION))
+            .children((
+                general::input_page(ui),
+                general::characters_page(ui),
+                hotkeys::hotkeys(ui),
+            ))
+            .into_any(),
         Page::Assets => assets::assets(ui),
         Page::Speech => speech::settings(ui),
         Page::ChatPanel => chat_panel::chat_panel(ui),
-        Page::Hotkeys => hotkeys::hotkeys(ui),
         Page::Skins if ui.skins_library.get_untracked() => skins::library(ui),
         Page::Skins => skins::skins(ui),
         Page::Playback => playback::playback(ui),

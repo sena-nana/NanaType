@@ -26,7 +26,7 @@ fn hotkeys_page_gathers_every_shortcut() {
             }),
         });
         let ui = Ui::new(Arc::new(s), skin.clone(), locale);
-        ui.page.set(settings::Page::Hotkeys);
+        ui.page.set(settings::Page::Input);
         let mut session = common::session()
             .themed(false)
             .mount(920, 1600, move || settings::settings_window(ui));
