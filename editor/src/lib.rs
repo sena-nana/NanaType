@@ -32,6 +32,7 @@ use std::process::ExitCode;
 use nana_ui::NanaApplication;
 use nanatype_frame::instance::{self, Product};
 use nanatype_frame::paths::Paths;
+use nanatype_frame::pipeline_cache::DiskPipelineCache;
 
 /// What the command line asked for: `nanatype-editor [--data <dir>] [file.ntpkg]`.
 #[derive(Debug, Default, PartialEq)]
@@ -97,8 +98,10 @@ pub fn run() -> ExitCode {
     primary.icon = icon();
     // One "Detailed logs" switch, in NanaType's settings, covers both programs.
     let logging = nanatype_settings::peek_diagnostics(&launch.paths().settings());
+    let pipeline_cache = DiskPipelineCache::new(launch.paths().editor_pipeline_cache());
     match NanaApplication::builder(identity)
         .diagnostics(nanatype_diag::config(logging.verbose))
+        .pipeline_cache(std::sync::Arc::new(pipeline_cache))
         .run::<host::Host>(primary)
     {
         Ok(()) => ExitCode::SUCCESS,

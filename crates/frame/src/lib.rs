@@ -17,6 +17,7 @@ pub mod localtime;
 pub mod media;
 pub mod packages;
 pub mod paths;
+pub mod pipeline_cache;
 pub mod plugin_host;
 pub mod shell;
 pub mod skin_fonts;

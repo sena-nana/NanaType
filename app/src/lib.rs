@@ -29,8 +29,10 @@ pub mod windows;
 pub use nanatype_frame::{clock, localtime, paths, skin_fonts, skin_theme};
 
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use nana_ui::NanaApplication;
+use nanatype_frame::pipeline_cache::DiskPipelineCache;
 
 use crate::services::instance::{self, Product};
 use crate::windows::WindowKind;
@@ -71,8 +73,10 @@ pub fn run() -> ExitCode {
     let primary = windows::descriptor(WindowKind::Input, "NanaType", &skin, &defaults);
     // The session log starts with the runtime, before settings load.
     let logging = nanatype_settings::peek_diagnostics(&paths::Paths::of_app().settings());
+    let pipeline_cache = DiskPipelineCache::new(paths::Paths::of_app().pipeline_cache());
     match NanaApplication::builder(identity)
         .diagnostics(nanatype_diag::config(logging.verbose))
+        .pipeline_cache(Arc::new(pipeline_cache))
         .run::<host::Host>(primary)
     {
         Ok(()) => ExitCode::SUCCESS,

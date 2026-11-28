@@ -85,6 +85,18 @@ impl Paths {
         self.cache.join("images")
     }
 
+    /// NanaType's GPU shader and pipeline cache, one file per backend or
+    /// adapter.
+    pub fn pipeline_cache(&self) -> PathBuf {
+        self.cache.join("gpu")
+    }
+
+    /// NanaType Editor's, kept apart so the two programs, which build
+    /// different pipelines, do not keep replacing each other's file.
+    pub fn editor_pipeline_cache(&self) -> PathBuf {
+        self.pipeline_cache().join("editor")
+    }
+
     /// Settings written by the first NanaType build.
     pub fn legacy_settings() -> Option<PathBuf> {
         std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("NanaType").join("settings.json"))
