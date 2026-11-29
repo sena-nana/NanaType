@@ -657,7 +657,7 @@ pub(crate) fn qualify_resources(table: &mut toml::Table, owner: &str) {
         qualify_str_field(dialogue, "background", owner);
         qualify_dialogue_layout(dialogue, owner);
         if let Some(toml::Value::Table(responsive)) = dialogue.get_mut("responsive") {
-            for key in ["landscape", "portrait"] {
+            for key in ["landscape", "portrait", "single_line"] {
                 if let Some(toml::Value::Table(layout)) = responsive.get_mut(key) {
                     qualify_dialogue_layout(layout, owner);
                 }

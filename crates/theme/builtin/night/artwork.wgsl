@@ -18,17 +18,20 @@ fn dip(t:f32,a:f32,b:f32)->f32 { return smoothstep(a-.02,a+.02,t)*(1.-smoothstep
 fn effect(i:EffectInput)->vec4<f32> {
  let p=i.uv*i.size; let s=i.size;
  // params0.x: 1 portrait, 2 compact; compact plates keep only tube and core.
+ let single=i.params0.x>2.5;
  let small=i.params0.x>.5;
- let board=rect(p-s*.5,s*.5-vec2(.5),select(22.,14.,small));
+ let br=min(select(22.,14.,small),min(s.x,s.y)*.5-1.);
+ let board=rect(p-s*.5,s*.5-vec2(.5),br);
  var c=mix(rgb(27.,17.,40.),rgb(18.,11.,28.),i.uv.y);
  // Light spilled from the tube onto the board, strongest top-left.
  let spill=exp(-length((p-vec2(s.x*.12,0.))/vec2(s.x*.75,s.y*3.))*2.5);
  c=mix(c,rgb(255.,79.,184.),.16*spill*select(1.,.5,small));
  c=mix(c,rgb(58.,38.,80.),(1.-smoothstep(.0,1.5,abs(board+1.)))*select(1.,0.,small));
  // Tube centre line: a rounded rectangle inset from the board.
- let inset=select(vec4(16.,12.,12.,12.),vec4(12.,8.,8.,8.),small);
+ let inset=select(select(vec4(16.,12.,12.,12.),vec4(12.,8.,8.,8.),small),vec4(6.,6.,6.,6.),single);
  let lo=vec2(inset.w,inset.x); let hi=s-vec2(inset.y,inset.z);
- let d=abs(rect(p-(lo+hi)*.5,(hi-lo)*.5,select(16.,10.,small)));
+ let tr=min(select(16.,10.,small),min(hi.x-lo.x,hi.y-lo.y)*.5);
+ let d=abs(rect(p-(lo+hi)*.5,(hi-lo)*.5,tr));
  // Two stutters in the first 0.6 s of a line; steady afterwards.
  let t=i.line_age;
  let lit=1.-.8*max(dip(t,.06,.16),dip(t,.30,.40));

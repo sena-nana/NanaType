@@ -427,6 +427,44 @@ fn anchor_layer(anchor: Anchor, z: i32) -> Stack {
         })
 }
 
+struct SingleLineBounds {
+    avail_h: f32,
+    max_frame_w: f32,
+    pad: [f32; 4],
+    port_max_w: f32,
+    port_max_h: f32,
+}
+
+fn single_line_bounds(
+    [cw, ch]: [f32; 2],
+    overscan: f32,
+    d: &Dialogue,
+    material_padding: bool,
+) -> SingleLineBounds {
+    let [mt, mr, mb, ml] = d.box_.margin;
+    let outer_pad_t = (overscan + mt).min(ch * 0.20);
+    let outer_pad_r = (overscan + mr).min(cw * 0.20);
+    let outer_pad_b = (overscan + mb).min(ch * 0.20);
+    let outer_pad_l = (overscan + ml).min(cw * 0.20);
+    let avail_w = (cw - outer_pad_l - outer_pad_r).max(1.0);
+    let avail_h = (ch - outer_pad_t - outer_pad_b).max(1.0);
+    let max_frame_w = (avail_w * d.box_.width_fraction).max(1.0);
+    let right_cap = if material_padding { 0.18 } else { 0.25 };
+    let pad = [
+        d.padding[0].min(cw * 0.25),
+        d.padding[1].min(ch * 0.20),
+        d.padding[2].min(cw * right_cap),
+        d.padding[3].min(ch * 0.20),
+    ];
+    SingleLineBounds {
+        avail_h,
+        max_frame_w,
+        pad,
+        port_max_w: (max_frame_w - pad[0] - pad[2]).max(1.0),
+        port_max_h: (avail_h - pad[1] - pad[3]).max(1.0),
+    }
+}
+
 /// The box and everything around it:
 ///
 /// ```text
@@ -438,7 +476,9 @@ fn anchor_layer(anchor: Anchor, z: i32) -> Stack {
 /// ```
 fn box_view(ui: Stage, ctx: BoxCtx, content: AnyView) -> impl IntoView {
     let source = ctx.source;
+    let single_line = source != Source::Draft && ctx.skin.dialogue.overflow.unwrapped();
     let overscan = ctx.skin.dialogue.overscan;
+    let material_padding = ctx.skin.dialogue.box_.shape.material.is_some();
     let resolved_ctx = ctx.clone();
     let resolved: Computed<Arc<ResolvedDialogue>> =
         computed(move || Arc::new(resolve_ctx_dialogue(ui, &resolved_ctx)));
@@ -468,6 +508,13 @@ fn box_view(ui: Stage, ctx: BoxCtx, content: AnyView) -> impl IntoView {
         l.padding_top = Some(cap(top));
         l.padding_bottom = Some(cap(bottom));
         l.align_items = AlignSpec::Center;
+        if single_line {
+            l.justify_content = if !plain() && !vertical_text(ui) {
+                JustifySpec::Center
+            } else {
+                JustifySpec::Start
+            };
+        }
     };
     let mut outer =
         widget(Stack::fill_column(0.0).with_layout(outer_layout)).on(move |e: &SizeChanged| {
@@ -481,26 +528,55 @@ fn box_view(ui: Stage, ctx: BoxCtx, content: AnyView) -> impl IntoView {
         && ui
             .settings
             .with_untracked(|s| ui.canvas().overlay(s).lock != nanatype_settings::Lock::Locked);
-    let frame_layout = move |l: &mut LayoutStyle| {
-        let fraction = if plain() {
-            1.0
-        } else if source == Source::Draft {
-            ui.skin.with(|s| s.dialogue.box_.width_fraction)
-        } else {
-            resolved.with(|r| r.dialogue.box_.width_fraction)
-        };
-        l.width = Some(LengthSpec::Percent(fraction * 100.0));
-        l.min_width = Some(LengthSpec::Px(0.0));
-        l.min_height = Some(LengthSpec::Px(0.0));
-        l.position = PositionSpec::Relative;
-        l.overflow_x = OverflowSpec::Visible;
-        l.overflow_y = OverflowSpec::Visible;
-        if drag_window {
-            l.pointer_events = Some(PointerEventsSpec::None);
-        }
+    let frame_layout = {
+        let frame_skin = ctx.skin.clone();
+        Arc::new(move |l: &mut LayoutStyle| {
+            let fraction = if plain() {
+                1.0
+            } else if source == Source::Draft {
+                ui.skin.with(|s| s.dialogue.box_.width_fraction)
+            } else {
+                resolved.with(|r| r.dialogue.box_.width_fraction)
+            };
+            if single_line && !plain() {
+                if !vertical_text(ui) {
+                    let bounds = resolved.with(|r| {
+                        single_line_bounds(
+                            canvas_size(ui, &frame_skin),
+                            overscan,
+                            &r.dialogue,
+                            material_padding,
+                        )
+                    });
+                    l.width = Some(LengthSpec::Shrink);
+                    l.max_width = Some(LengthSpec::Px(bounds.max_frame_w));
+                    l.height = Some(LengthSpec::Shrink);
+                    l.max_height = Some(LengthSpec::Px(bounds.avail_h));
+                    l.flex_grow = Some(0.0);
+                    l.flex_shrink = Some(1.0);
+                } else {
+                    l.width = Some(LengthSpec::Percent(fraction * 100.0));
+                    l.max_width = None;
+                    l.height = Some(LengthSpec::Percent(100.0));
+                    l.max_height = None;
+                    l.flex_grow = Some(1.0);
+                    l.flex_shrink = Some(1.0);
+                }
+            } else {
+                l.width = Some(LengthSpec::Percent(fraction * 100.0));
+            }
+            l.min_width = Some(LengthSpec::Px(0.0));
+            l.min_height = Some(LengthSpec::Px(0.0));
+            l.position = PositionSpec::Relative;
+            l.overflow_x = OverflowSpec::Visible;
+            l.overflow_y = OverflowSpec::Visible;
+            if drag_window {
+                l.pointer_events = Some(PointerEventsSpec::None);
+            }
+        })
     };
-    let mut frame = widget(Stack::fill_column(0.0).with_layout(frame_layout));
-    frame = frame.bind(move |s: &mut Stack| restyle(s, frame_layout));
+    let mut frame = widget(Stack::fill_column(0.0).with_layout(&*frame_layout));
+    frame = frame.bind(move |s: &mut Stack| restyle(s, &*frame_layout));
     if source == Source::Display {
         frame = frame.bind(move |s: &mut Stack| {
             // Entrance and exit, whole-box fade and screen shake.
@@ -560,10 +636,32 @@ fn box_view(ui: Stage, ctx: BoxCtx, content: AnyView) -> impl IntoView {
                 r.dialogue.padding,
             )
         };
+        let horizontal_single = single_line && !plain() && !vertical_text(ui);
+        let bounds = horizontal_single.then(|| {
+            resolved.with(|r| {
+                single_line_bounds(
+                    canvas_size(ui, &box_ctx.skin),
+                    overscan,
+                    &r.dialogue,
+                    material_padding,
+                )
+            })
+        });
         surface
             .materials(materials_enabled)
-            .stack(Stack::fill_column(0.0))
+            .stack(if horizontal_single {
+                Stack::column(0.0)
+            } else {
+                Stack::fill_column(0.0)
+            })
             .with_layout(move |l| {
+                if let Some(bounds) = &bounds {
+                    l.width = Some(LengthSpec::Shrink);
+                    l.height = Some(LengthSpec::Shrink);
+                    l.max_width = Some(LengthSpec::Px(bounds.max_frame_w));
+                    l.max_height = Some(LengthSpec::Px(bounds.avail_h));
+                    l.flex_grow = Some(0.0);
+                }
                 l.min_width = Some(LengthSpec::Px(0.0));
                 l.min_height = Some(LengthSpec::Px(0.0));
                 l.position = PositionSpec::Relative;
@@ -588,21 +686,46 @@ fn box_view(ui: Stage, ctx: BoxCtx, content: AnyView) -> impl IntoView {
                 l.padding_bottom = Some(LengthSpec::Px(p[3]));
             })
     };
-    let mut the_box = widget(box_stack());
+    let mut the_box = widget(box_stack()).key("dialogue-box");
     the_box = the_box.bind(move |s: &mut Stack| *s = box_stack());
-    let material_padding = ctx.skin.dialogue.box_.shape.material.is_some();
-    let text = text_port(ui, source, content);
+    let text = text_port(ui, source, single_line, &ctx.skin, resolved, content);
     let text_skin = ctx.skin.clone();
     let text = if source == Source::Draft {
         text
     } else {
         widget(Stack::fill_column(0.))
             .bind(move |s: &mut Stack| {
-                let padding = resolved.with(|r| r.dialogue.padding);
                 let vertical = ui
                     .settings
                     .with(|s| ui.canvas().vertical_text(s, &text_skin));
+                let horizontal_single = single_line && !vertical;
+                let (padding, bounds) = resolved.with(|r| {
+                    (
+                        r.dialogue.padding,
+                        horizontal_single.then(|| {
+                            single_line_bounds(
+                                canvas_size(ui, &text_skin),
+                                overscan,
+                                &r.dialogue,
+                                material_padding,
+                            )
+                        }),
+                    )
+                });
                 restyle(s, |l| {
+                    if let Some(bounds) = &bounds {
+                        l.width = Some(LengthSpec::Shrink);
+                        l.height = Some(LengthSpec::Shrink);
+                        l.max_width = Some(LengthSpec::Px(bounds.max_frame_w));
+                        l.max_height = Some(LengthSpec::Px(bounds.avail_h));
+                        l.flex_grow = Some(0.0);
+                    } else if single_line {
+                        l.width = Some(LengthSpec::Percent(100.0));
+                        l.height = Some(LengthSpec::Percent(100.0));
+                        l.max_width = None;
+                        l.max_height = None;
+                        l.flex_grow = Some(1.0);
+                    }
                     l.direction = Some(if vertical {
                         nana_ui_core::FlexDirection::Row
                     } else {
@@ -617,16 +740,22 @@ fn box_view(ui: Stage, ctx: BoxCtx, content: AnyView) -> impl IntoView {
                     };
                     l.padding_left = Some(if vertical {
                         LengthSpec::Px(padding[0])
+                    } else if let Some(bounds) = &bounds {
+                        LengthSpec::Px(bounds.pad[0])
                     } else {
                         cap(padding[0], 25.0)
                     });
                     l.padding_top = Some(if vertical {
                         LengthSpec::Px(padding[1])
+                    } else if let Some(bounds) = &bounds {
+                        LengthSpec::Px(bounds.pad[1])
                     } else {
                         cap(padding[1], 20.0)
                     });
                     l.padding_right = Some(if vertical {
                         LengthSpec::Px(padding[2])
+                    } else if let Some(bounds) = &bounds {
+                        LengthSpec::Px(bounds.pad[2])
                     } else if material_padding {
                         LengthSpec::min2(
                             nana_ui_core::LengthAtom::Px(padding[2]),
@@ -637,6 +766,8 @@ fn box_view(ui: Stage, ctx: BoxCtx, content: AnyView) -> impl IntoView {
                     });
                     l.padding_bottom = Some(if vertical {
                         LengthSpec::Px(padding[3])
+                    } else if let Some(bounds) = &bounds {
+                        LengthSpec::Px(bounds.pad[3])
                     } else {
                         cap(padding[3], 20.0)
                     });
@@ -979,6 +1110,7 @@ fn reply_quote(ui: Stage) -> AnyView {
             let skin = ui.skin.get_untracked();
             let view = drawn_untracked_for(ui, Source::Display);
             let shown = !view.empty
+                && !skin.dialogue.overflow.unwrapped()
                 && skin.dialogue.reply.visible
                 && ui
                     .settings
@@ -1005,6 +1137,7 @@ fn reply_quote(ui: Stage) -> AnyView {
             let view = drawn(ui);
             let shown = !view.empty
                 && view.reply.is_some()
+                && !skin.dialogue.overflow.unwrapped()
                 && skin.dialogue.reply.visible
                 && ui.settings.with(|s| s.integrations.chat.quote_on_display);
             let vertical = ui.settings.with(|s| ui.canvas().vertical_text(s, &skin));
@@ -1037,43 +1170,103 @@ fn reply_quote(ui: Stage) -> AnyView {
 
 /// The text area: clips at the box's padding edge. On the typewriter the
 /// text sits in a column the host scrolls up as typing passes the bottom.
-fn text_port(ui: Stage, source: Source, content: AnyView) -> AnyView {
-    let port = widget(Stack::fill_column(0.0).with_layout(|l| {
-        l.position = PositionSpec::Relative;
-        l.min_width = Some(LengthSpec::Px(0.0));
-        l.min_height = Some(LengthSpec::Px(0.0));
-        l.overflow_y = OverflowSpec::Hidden;
-        l.overflow_x = OverflowSpec::Hidden;
-    }))
-    .on(move |e: &SizeChanged| {
+fn text_port(
+    ui: Stage,
+    source: Source,
+    single_line: bool,
+    skin: &Arc<Skin>,
+    resolved: Computed<Arc<ResolvedDialogue>>,
+    content: AnyView,
+) -> AnyView {
+    let port_skin = skin.clone();
+    let overscan = skin.dialogue.overscan;
+    let material_padding = skin.dialogue.box_.shape.material.is_some();
+    let port_stack = move || {
+        if single_line && !vertical_text(ui) {
+            let bounds = resolved.with(|r| {
+                single_line_bounds(
+                    canvas_size(ui, &port_skin),
+                    overscan,
+                    &r.dialogue,
+                    material_padding,
+                )
+            });
+            Stack::column(0.0).with_layout(move |l| {
+                l.position = PositionSpec::Relative;
+                l.align_items = AlignSpec::Start;
+                l.width = Some(LengthSpec::Shrink);
+                l.height = Some(LengthSpec::Shrink);
+                l.max_width = Some(LengthSpec::Px(bounds.port_max_w));
+                l.max_height = Some(LengthSpec::Px(bounds.port_max_h));
+                l.min_width = Some(LengthSpec::Px(0.0));
+                l.min_height = Some(LengthSpec::Px(0.0));
+                l.flex_grow = Some(0.0);
+                l.flex_shrink = Some(1.0);
+                l.overflow_y = OverflowSpec::Hidden;
+                l.overflow_x = OverflowSpec::Hidden;
+            })
+        } else {
+            Stack::fill_column(0.0).with_layout(|l| {
+                l.position = PositionSpec::Relative;
+                l.min_width = Some(LengthSpec::Px(0.0));
+                l.min_height = Some(LengthSpec::Px(0.0));
+                l.overflow_y = OverflowSpec::Hidden;
+                l.overflow_x = OverflowSpec::Hidden;
+            })
+        }
+    };
+    let mut port = widget(port_stack()).on(move |e: &SizeChanged| {
         if source != Source::Draft {
             ui.text_area_height.set_if_changed(e.height);
         }
     });
+    if single_line {
+        port = port.bind(move |s: &mut Stack| *s = port_stack());
+    }
     if source != Source::Display {
         return port.children(content).into_any();
     }
-    let scroller = widget(Stack::column(0.0).width(LengthSpec::Fill).with_layout(|l| {
-        l.position = PositionSpec::Relative;
-        l.min_width = Some(LengthSpec::Px(0.0));
-        l.flex_shrink = Some(0.0);
-    }))
-    .bind(move |s: &mut Stack| {
-        let scroll = ui.text_scroll.get();
-        let vertical = vertical_text(ui);
-        restyle(s, |l| {
-            l.height = vertical.then_some(LengthSpec::Percent(100.0));
-            l.transforms.transform = (scroll != overflow::Scroll::default()).then(|| {
-                // Vertical columns stack right to left and run down.
-                if vertical {
-                    affine(scroll.block, -scroll.inline, 0.0, 1.0)
-                } else {
-                    affine(-scroll.inline, -scroll.block, 0.0, 1.0)
+    let scroller_base = if single_line {
+        Stack::column(0.0)
+            .width(LengthSpec::Shrink)
+            .with_layout(|l| {
+                l.position = PositionSpec::Relative;
+                l.min_width = Some(LengthSpec::Px(0.0));
+                l.flex_shrink = Some(0.0);
+            })
+    } else {
+        Stack::column(0.0)
+            .width(LengthSpec::Fill)
+            .with_layout(|l| {
+                l.position = PositionSpec::Relative;
+                l.min_width = Some(LengthSpec::Px(0.0));
+                l.flex_shrink = Some(0.0);
+            })
+    };
+    let scroller = widget(scroller_base)
+        .bind(move |s: &mut Stack| {
+            let scroll = ui.text_scroll.get();
+            let vertical = vertical_text(ui);
+            restyle(s, |l| {
+                if single_line {
+                    l.width = Some(if vertical {
+                        LengthSpec::Fill
+                    } else {
+                        LengthSpec::Shrink
+                    });
                 }
+                l.height = vertical.then_some(LengthSpec::Percent(100.0));
+                l.transforms.transform = (scroll != overflow::Scroll::default()).then(|| {
+                    // Vertical columns stack right to left and run down.
+                    if vertical {
+                        affine(scroll.block, -scroll.inline, 0.0, 1.0)
+                    } else {
+                        affine(-scroll.inline, -scroll.block, 0.0, 1.0)
+                    }
+                });
             });
-        });
-    })
-    .children(content);
+        })
+        .children(content);
     port.node_ref(ui.text_port).children(scroller).into_any()
 }
 
@@ -1525,6 +1718,7 @@ pub(super) fn nameplate(ui: Stage, ctx: &BoxCtx, resolved: &ResolvedDialogue) ->
 
 fn portrait(ui: Stage, ctx: &BoxCtx, d: &Dialogue) -> impl IntoView + use<> {
     let p = d.portrait.clone();
+    let p_visible = p.visible;
     let source = ctx.source;
     let [w, h] = p.size;
     let show_in_preview = ui.preview_options.show_portrait;
@@ -1545,8 +1739,9 @@ fn portrait(ui: Stage, ctx: &BoxCtx, d: &Dialogue) -> impl IntoView + use<> {
     .key("dialogue-portrait")
     .editor_part(ui, "portrait")
     .visible(move || {
-        (source != Source::Preview || show_in_preview)
-            && ui.skin.with(|s| s.dialogue.portrait.visible)
+        p_visible
+            && (source != Source::Preview || show_in_preview)
+            && ui.skin.with(|s| !s.dialogue.overflow.unwrapped() && s.dialogue.portrait.visible)
             && !(source == Source::Display && drawn(ui).empty)
     })
     .bind(move |s: &mut Stack| {

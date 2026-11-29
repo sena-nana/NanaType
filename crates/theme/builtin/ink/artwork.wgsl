@@ -29,7 +29,8 @@ fn effect(i:EffectInput)->vec4<f32> {
  let p=i.uv*i.size; let s=i.size;
  // params: x 0 = full plate, 1 = portrait, 2 = compact; y 1 = minimal.
  let portrait=i.params0.x>.5 && i.params0.x<1.5;
- let compact=i.params0.x>1.5;
+ let compact=i.params0.x>1.5 && i.params0.x<2.5;
+ let single_line=i.params0.x>2.5;
  let details=i.params0.y<.5;
  let q=p-s*.5;
  let edge=rect(q,s*.5-vec2(1.),2.);
@@ -43,10 +44,11 @@ fn effect(i:EffectInput)->vec4<f32> {
  c*=.992+.012*hash(floor(p));
  c=mix(c,rgb(205.,199.,186.),aa(edge+1.2)*.18);
  if details {
-  var x0=22.; var x1=s.x*.55; var w=6.5;
-  if compact { x0=16.; x1=min(s.x*.47,260.); w=3.6; }
+  var x0=22.; var x1=s.x*.55; var w=6.5; var y=s.y-14.;
+  if compact { x0=16.; x1=min(s.x*.47,260.); w=3.6; y=s.y-9.; }
+  if single_line { x0=14.; x1=min(s.x-16.,clamp(s.x*.38,48.,220.)); w=1.5; y=s.y-4.5; }
   if portrait { x0=s.x*.38; x1=s.x-22.; w=4.2; }
-  let b=brush(p,x0,x1,s.y-select(14.,9.,compact),w);
+  let b=brush(p,x0,x1,y,w);
   c=mix(c,rgb(20.,20.,20.),b.x*b.y);
  }
  return vec4(c,aa(edge));

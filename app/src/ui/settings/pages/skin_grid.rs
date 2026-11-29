@@ -129,6 +129,14 @@ impl Thumb {
     pub fn of(skin: &Skin, urls: &HashMap<String, String>) -> Self {
         let mut static_skin = skin.clone();
         static_skin.material_programs.clear();
+        if static_skin.dialogue.overflow.unwrapped() {
+            let resolved = static_skin.resolve_dialogue((
+                static_skin.dialogue.region[0],
+                static_skin.dialogue.region[1],
+            ));
+            static_skin.dialogue = resolved.dialogue;
+            static_skin.decor_indices = resolved.decor_indices;
+        }
         let skin = &static_skin;
         let d = &skin.dialogue;
         let url = |path: &str| urls.get(&format!("skin:{path}")).cloned();

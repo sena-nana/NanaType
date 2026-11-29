@@ -307,7 +307,7 @@ fn responsive_layouts(dialogue: &mut Table) -> Vec<&mut Table> {
     let mut out = Vec::new();
     for (key, value) in responsive.iter_mut() {
         match (key.as_str(), value) {
-            ("landscape" | "portrait", Value::Table(layout)) => out.push(layout),
+            ("landscape" | "portrait" | "single_line", Value::Table(layout)) => out.push(layout),
             ("rules", Value::Array(rules)) => out.extend(rules.iter_mut().filter_map(|rule| {
                 match rule.as_table_mut()?.get_mut("layout")? {
                     Value::Table(layout) => Some(layout),
@@ -476,6 +476,12 @@ pub fn authored_layout(table: &Table, [w, h]: [f32; 2]) -> Table {
             }
         }
     };
+    if dialogue.get("overflow").and_then(Value::as_str) == Some("ticker") {
+        if let Some(layout) = responsive.get("single_line").and_then(Value::as_table) {
+            apply(dialogue, layout);
+        }
+        return table;
+    }
     if let Some(layout) = responsive
         .get(if portrait { "portrait" } else { "landscape" })
         .and_then(Value::as_table)

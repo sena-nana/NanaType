@@ -21,12 +21,18 @@ fn effect(i:EffectInput)->vec4<f32> {
  let p=i.uv*i.size; let s=i.size; let t=i.phase*6.283185;
  // Portrait/compact instances reuse the original ink and material in logical pixels.
  let portrait=i.params0.x>.5 && i.params0.x<1.5;
+ let single_line=i.params0.x>2.5;
  let details=i.params0.y<.5;
  let q=p-s*.5; let b=s*.5-vec2(1.);
  let opening=exp(-i.line_age*3.); let speaker=exp(-i.speaker_age*3.);
 // Broadcast card: a shared cyan header rail joins avatar, name and on-air badge.
  let edge=rect(q,b,17.);
  var c=rgb(255.,255.,255.);
+ if single_line {
+  c=mix(c,rgb(240.,250.,254.),smoothstep(.2,1.,i.uv.y));
+  c=mix(c,rgb(203.,224.,239.),line(edge+1.,.65)*.95);
+  return vec4(c,aa(edge));
+ }
  c=mix(c,rgb(224.,243.,250.),line(edge+1.,.6)*.9);
  c=mix(c,rgb(238.,249.,252.),select(aa(p.y-37.),aa(s.y-58.-p.y),portrait));
  let rail_y=select(38.,s.y-58.,portrait);

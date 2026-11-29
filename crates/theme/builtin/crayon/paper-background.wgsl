@@ -26,16 +26,20 @@ fn effect(i: EffectInput) -> vec4<f32> {
     var c=ink(255.,251.,239.) * (.974+.026*grain(p*.7));
     c=mix(c,ink(227.,210.,182.),.035*(1.-fibres));
     // Imperfect, overlapping wax edges leave the paper visible between strokes.
-    let top=stroke(p,vec2(18.,12.),vec2(s.x-23.,10.),2.5);
-    let left=stroke(p,vec2(11.,22.),vec2(13.,s.y-20.),2.7);
-    let bottom=stroke(p,vec2(21.,s.y-12.),vec2(s.x-19.,s.y-10.),2.8);
-    let right=stroke(p,vec2(s.x-12.,19.),vec2(s.x-10.,s.y-22.),2.5);
+    let low=s.y<80.;
+    let top=select(stroke(p,vec2(18.,12.),vec2(s.x-23.,10.),2.5),stroke(p,vec2(14.,7.),vec2(s.x-16.,6.),1.9),low);
+    let left=select(stroke(p,vec2(11.,22.),vec2(13.,s.y-20.),2.7),stroke(p,vec2(7.,14.),vec2(8.,s.y-13.),2.0),low);
+    let bottom=select(stroke(p,vec2(21.,s.y-12.),vec2(s.x-19.,s.y-10.),2.8),stroke(p,vec2(16.,s.y-7.),vec2(s.x-14.,s.y-6.),2.0),low);
+    let right=select(stroke(p,vec2(s.x-12.,19.),vec2(s.x-10.,s.y-22.),2.5),stroke(p,vec2(s.x-8.,13.),vec2(s.x-7.,s.y-14.),1.9),low);
     c=mix(c,ink(224.,170.,89.),top*wax*.8);
     c=mix(c,ink(121.,160.,135.),left*wax*.83);
     c=mix(c,ink(202.,120.,108.),bottom*wax*.8);
     c=mix(c,ink(126.,164.,186.),right*wax*.8);
-    let corner=stroke(p,vec2(9.,16.),vec2(40.,8.),1.2)
-        +stroke(p,vec2(s.x-43.,s.y-7.),vec2(s.x-8.,s.y-18.),1.1);
+    let corner=select(
+        stroke(p,vec2(9.,16.),vec2(40.,8.),1.2)+stroke(p,vec2(s.x-43.,s.y-7.),vec2(s.x-8.,s.y-18.),1.1),
+        stroke(p,vec2(7.,12.),vec2(28.,5.),1.0)+stroke(p,vec2(s.x-30.,s.y-5.),vec2(s.x-6.,s.y-12.),1.0),
+        low
+    );
     c=mix(c,ink(178.,139.,113.),clamp(corner,0.,1.)*wax*.48);
     let portrait=s.y>s.x;
     if !compact && (narrow || portrait || s.x > 420.) {

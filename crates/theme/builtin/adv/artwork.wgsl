@@ -5,12 +5,17 @@ fn effect(i:EffectInput)->vec4<f32> {
  let p=i.uv*i.size; let s=i.size;
  // params0.x: 1 portrait, 2 compact. Small layouts put the rule through
  // their name tab and start the scrim darker so the tab never floats.
+ let single=i.params0.x>2.5;
  let small=i.params0.x>.5;
  let y=p.y;
  var a=0.;
  var rule_y=66.;
  var fade=.06;
- if(small) {
+ if(single) {
+  rule_y=2.;
+  fade=.06;
+  a=mix(.78,.92,smoothstep(0.,s.y,y));
+ } else if(small) {
   rule_y=24.;
   fade=.08;
   a=mix(.35,.82,smoothstep(0.,.3*s.y,y));

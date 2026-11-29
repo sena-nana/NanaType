@@ -401,7 +401,8 @@ pub(super) fn document_on(
     if !materials_enabled {
         Arc::make_mut(&mut text_style.layout).paint.text_material = None;
     }
-    if ui.skin.with_untracked(|s| s.dialogue.overflow.unwrapped()) {
+    let unwrapped = ui.skin.with_untracked(|s| s.dialogue.overflow.unwrapped());
+    if unwrapped {
         // A ticker's line runs on past the box; only explicit breaks start
         // another. The editor keeps wrapping, as one long line is no way to
         // write.
@@ -410,7 +411,11 @@ pub(super) fn document_on(
     let mut view = RichTextView::new(rich)
         .decorative()
         .style(text_style)
-        .width(LengthSpec::Fill);
+        .width(if unwrapped {
+            LengthSpec::Shrink
+        } else {
+            LengthSpec::Fill
+        });
     if reveal.is_some() || has_effects(doc) {
         // The framework stamps `reveal.start` with the compositor clock taken
         // before this flush. Offsets use this frame's anchor; an exit keeps
@@ -471,7 +476,11 @@ pub(super) fn document_on(
             });
             l.text_ext.text_orientation = Some(nana_ui_core::TextOrientationSpec::Mixed);
             l.height = vertical.then(|| LengthSpec::Px(ui.text_area_height.get().max(1.)));
-            l.width = Some(LengthSpec::Fill);
+            l.width = Some(if unwrapped && !vertical {
+                LengthSpec::Shrink
+            } else {
+                LengthSpec::Fill
+            });
             l.flex_shrink = Some(0.0);
         }
         let urls = ui.asset_urls.get();
@@ -502,7 +511,14 @@ pub(super) fn document_on(
                 )
             });
             let l = Arc::make_mut(&mut v.style.layout);
-            l.width = Some(width.map_or(LengthSpec::Fill, LengthSpec::Px));
+            l.width = Some(width.map_or(
+                if unwrapped {
+                    LengthSpec::Shrink
+                } else {
+                    LengthSpec::Fill
+                },
+                LengthSpec::Px,
+            ));
             l.position = if vertical {
                 PositionSpec::Absolute
             } else {

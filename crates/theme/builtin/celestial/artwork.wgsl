@@ -50,14 +50,18 @@ fn field(p: vec2<f32>) -> f32 {
 // Narrow, short and portrait layouts: a quiet plate with a corner arc.
 fn responsive_print(i: EffectInput) -> vec4<f32> {
     let p = i.uv*i.size; let s = i.size;
-    let d = rect(p - s*.5, s*.5 - vec2(4.), 12.);
+    let single = i.params0.w > .5;
+    let margin = select(4., 3., single);
+    let d = rect(p - s*.5, s*.5 - vec2(margin), 12.);
     var c = mix(ink(27.,22.,56.), ink(42.,30.,82.), clamp((i.uv.x + i.uv.y)*.5, 0., 1.));
     c = mix(c, ink(244.,238.,255.), field(p)*.35);
-    let v = p - (s - vec2(4.));
+    let v = p - (s - vec2(margin));
     let inside = aa(d);
-    c = mix(c, i.accent.rgb, ring(v, 54., .75)*.55*inside);
-    let dash = step(fract(atan2(v.y, v.x)*46./5.5), .3);
-    c = mix(c, i.accent.rgb, ring(v, 46., .5)*.35*dash*inside);
+    let r0 = select(54., 34., single);
+    let r1 = select(46., 27., single);
+    c = mix(c, i.accent.rgb, ring(v, r0, .75)*.55*inside);
+    let dash = step(fract(atan2(v.y, v.x)*r1/5.5), .3);
+    c = mix(c, i.accent.rgb, ring(v, r1, .5)*.35*dash*inside);
     c = mix(c, i.accent.rgb, line(d + .75, .75)*.55);
     return vec4(c, aa(d));
 }

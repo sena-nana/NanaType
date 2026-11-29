@@ -39,16 +39,18 @@ fn fizz(p:vec2<f32>, s:vec2<f32>, phase:f32, x:f32, r:f32, wobble:f32) -> vec2<f
 // Compact plate: same label and halftone, no fruit; portrait cuts the bottom.
 fn responsive_print(i: EffectInput) -> vec4<f32> {
     let p=i.uv*i.size; let s=i.size; let compact=i.params0.z > .5;
+    let single=i.params0.w > .5;
     let k=clamp(min(s.x,s.y)/160.,.6,1.);
-    let can=rect(p-s*.5, s*.5-vec2(4.*k), 10.*k);
+    let can=rect(p-s*.5, s*.5-vec2(select(4.*k, 3., single)), select(10.*k, 9., single));
     let mint=ink(124.,196.,174.);
     var c=vec4(mint, aa(can));
     c=vec4(mix(c.rgb, ink(79.,164.,138.), dots(p,7.,1.4)*.45), c.a);
-    let box=rect(p-s*.5, s*.5-vec2(10.*k), 4.*k);
+    let box=rect(p-s*.5, s*.5-vec2(select(10.*k, 6., single)), select(4.*k, 5., single));
     // Landscape: the right edge is cut on the diagonal. Portrait: the bottom
     // edge is, leaving a strip of can for the fruit decoration.
     let n=select(vec2(0.2425,.9701), vec2(.9701,.2425), compact);
-    let cut_at=select(vec2(0., s.y-min(150.,s.y*.3)), vec2(s.x-24.*k, 0.), compact);
+    let cut_x=select(s.x-24.*k, s.x-15., single);
+    let cut_at=select(vec2(0., s.y-min(150.,s.y*.3)), vec2(cut_x, 0.), compact);
     let cut=dot(p-cut_at, n);
     c=vec4(mix(c.rgb, ink(255.,201.,60.), aa(max(box, cut-6.*k))*step(0.,cut)), c.a);
     c=vec4(mix(c.rgb, ink(255.,246.,214.), aa(max(box, cut))), c.a);

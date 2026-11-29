@@ -571,6 +571,7 @@ fn links(scene: &Scene, out: &std::path::Path) {
                 obs("NanaType History", None),
             ],
         })),
+        scenes: vec!["直播".into()],
         password_saved: true,
     };
     let mut links = (*ui.links.get_untracked()).clone();

@@ -74,6 +74,24 @@ when = "always"
 anchor = "top_right"
 offset = [-18.0, 14.0]
 
+[dialogue.responsive.single_line]
+decor = []
+padding = [20.0, 6.0, 34.0, 6.0]
+
+[dialogue.responsive.single_line.box]
+margin = [0.0, 0.0, 0.0, 0.0]
+
+[dialogue.responsive.single_line.continue]
+anchor = "right"
+offset = [-10.0, 0.0]
+size = 18.0
+
+[dialogue.responsive.single_line.nameplate]
+visible = false
+
+[dialogue.responsive.single_line.portrait]
+visible = false
+
 [[dialogue.responsive.rules]]
 max_height = 8192.0
 max_width = 600.0

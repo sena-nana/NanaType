@@ -350,14 +350,38 @@ pub(super) fn wrap_text_overlay(
     objects: Option<AnyView>,
     layer: AnyView,
 ) -> AnyView {
-    widget(Stack::column(0.).width(LengthSpec::Fill).with_layout(|l| {
-        l.position = PositionSpec::Relative;
-        l.min_width = Some(LengthSpec::Px(0.));
-    }))
+    let initial_shrink = ui.skin.with_untracked(|s| {
+        s.dialogue.overflow.unwrapped()
+            && !ui
+                .settings
+                .with_untracked(|settings| ui.canvas().vertical_text(settings, s))
+    });
+    widget(
+        Stack::column(0.)
+            .width(if initial_shrink {
+                LengthSpec::Shrink
+            } else {
+                LengthSpec::Fill
+            })
+            .with_layout(|l| {
+                l.position = PositionSpec::Relative;
+                l.min_width = Some(LengthSpec::Px(0.));
+            }),
+    )
     .bind(move |v: &mut Stack| {
         let [w, h] = ui.display_size.get();
-        let height = (h > w && w > 0.).then(|| LengthSpec::Px(ui.text_area_height.get().max(1.)));
-        super::restyle(v, |l| l.height = height);
+        let shrink_width =
+            ui.skin.with(|s| s.dialogue.overflow.unwrapped()) && !super::dialogue::vertical_text(ui);
+        let height = (!shrink_width && h > w && w > 0.)
+            .then(|| LengthSpec::Px(ui.text_area_height.get().max(1.)));
+        super::restyle(v, |l| {
+            l.width = Some(if shrink_width {
+                LengthSpec::Shrink
+            } else {
+                LengthSpec::Fill
+            });
+            l.height = height;
+        });
     })
     .children((text, objects, layer))
     .into_any()

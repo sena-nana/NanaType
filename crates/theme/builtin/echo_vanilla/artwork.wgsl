@@ -28,7 +28,7 @@ fn effect(i:EffectInput)->vec4<f32> {
  let edge=max(abs(q.x)-b.x,abs(q.y)-b.y);
  var c=rgb(255.,255.,255.);
  c=mix(c,rgb(198.,200.,204.),line(p.y-1.,.55));
- let rule=segment(p,vec2(18.,5.),vec2(96.,5.),.3);
+ let rule=segment(p,vec2(18.,5.),vec2(min(96.,max(18.,s.x-18.)),5.),.3);
  c=mix(c,rgb(171.,175.,181.),rule*.32);
  return vec4(c,aa(edge));
 }

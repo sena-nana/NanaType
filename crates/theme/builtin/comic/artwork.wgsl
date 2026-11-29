@@ -20,10 +20,11 @@ fn tri(p:vec2<f32>,a:vec2<f32>,b:vec2<f32>,c:vec2<f32>)->f32 {
 }
 // Panel silhouette with gently bowed edges, plus the tail when it has one.
 fn panel(p:vec2<f32>,lo:vec2<f32>,hi:vec2<f32>,tail:bool)->f32 {
- let c=(lo+hi)*.5; let h=(hi-lo)*.5; let q=p-c;
+ let c=(lo+hi)*.5; let h=max((hi-lo)*.5,vec2(4.)); let q=p-c;
  let bow=1.8*(1.-pow(clamp(q.x/h.x,-1.,1.),2.))*smoothstep(.5,1.,abs(q.y)/h.y)
   +1.2*(1.-pow(clamp(q.y/h.y,-1.,1.),2.))*smoothstep(.7,1.,abs(q.x)/h.x);
- var d=rect(q,h-vec2(2.),9.)-bow;
+ let r=min(9.,min(h.x,h.y)-2.);
+ var d=rect(q,h-vec2(2.),r)-bow;
  if tail {
   let t=tri(p,vec2(lo.x+92.,hi.y-6.),vec2(lo.x+152.,hi.y-6.),vec2(lo.x+76.,hi.y+26.));
   d=min(d,t);
@@ -46,16 +47,23 @@ fn effect(i:EffectInput)->vec4<f32> {
  let p=i.uv*i.size; let s=i.size;
  let main=i.params0.x<.5;
  let portrait=i.params0.x>.5 && i.params0.x<1.5;
+ let single=i.params0.x>2.5;
  let details=i.params0.y<.5 && (main || portrait);
  let ink=rgb(17.,17.,17.);
- let lo=select(vec2(3.),vec2(4.,2.),main);
- let hi=select(s-vec2(9.),vec2(s.x-64.,s.y-36.),main);
- let off=select(vec2(6.),vec2(8.),main);
+ var lo=select(vec2(3.),vec2(4.,2.),main);
+ var hi=select(s-vec2(9.),vec2(s.x-64.,s.y-36.),main);
+ var off=select(vec2(6.),vec2(8.),main);
+ if single {
+  lo=vec2(2.,2.);
+  hi=s-vec2(6.,6.);
+  off=vec2(4.,4.);
+ }
  let d=panel(p,lo,hi,main);
  let ds=panel(p-off,lo,hi,main);
  // Line weight: thin on the top-left, heavy toward the bottom-right.
- let c0=(lo+hi)*.5; let n=normalize((p-c0)/max((hi-lo)*.5,vec2(1.)));
- let w=2.4+3.6*clamp(dot(n,vec2(.6,.8)),0.,1.);
+ let c0=(lo+hi)*.5; let dv=(p-c0)/max((hi-lo)*.5,vec2(1.));
+ let n=select(vec2(0.,1.),normalize(dv),dot(dv,dv)>.0001);
+ let w=select(2.4,2.0,single)+select(3.6,2.2,single)*clamp(dot(n,vec2(.6,.8)),0.,1.);
  let inside=aa(d);
  var col=vec3(1.);
  var a=max(inside,aa(ds));

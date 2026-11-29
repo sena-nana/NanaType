@@ -28,7 +28,7 @@ fn effect(i:EffectInput)->vec4<f32> {
 // The hard shadow is the box's own (radius 20), painted only outside the
 // box, so the plate fills the box to its edge with that radius and the
 // keyline runs out to it: no ring of the window between keyline and shadow.
- let edge=rect(q,s*.5,20.);
+ let edge=rect(q,s*.5,min(20.,min(s.x,s.y)*.5));
  var c=rgb(255.,255.,255.);
  c=mix(c,rgb(136.,136.,136.),1.-aa(edge+5.6));
  c=mix(c,rgb(237.,238.,240.),line(edge+7.5,.45)*.8);

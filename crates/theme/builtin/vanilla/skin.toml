@@ -80,6 +80,29 @@ padding = [4.0, 4.0]
 shader = "responsive_print"
 target = "artwork"
 
+[dialogue.responsive.single_line]
+decor = []
+padding = [20.0, 8.0, 32.0, 8.0]
+unset = ["box.frame"]
+
+[dialogue.responsive.single_line.box]
+margin = [0.0, 0.0, 0.0, 0.0]
+
+[dialogue.responsive.single_line.continue]
+anchor = "right"
+offset = [-10.0, 0.0]
+size = 16.0
+
+[dialogue.responsive.single_line.nameplate]
+visible = false
+
+[dialogue.responsive.single_line.portrait]
+visible = false
+
+[[dialogue.responsive.single_line.shader_effects]]
+shader = "compact_print"
+target = "artwork"
+
 [[dialogue.responsive.rules]]
 max_height = 8192.0
 max_width = 600.0

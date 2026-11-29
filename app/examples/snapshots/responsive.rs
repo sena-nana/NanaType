@@ -189,6 +189,66 @@ pub fn audit(
             windows += 1;
         }
     }
+    let mut ticker_skin = skin.clone();
+    ticker_skin.dialogue.overflow = nanatype_model::Overflow::Ticker;
+    let ticker_skin = Arc::new(ticker_skin);
+    ui.skin.set(ticker_skin.clone());
+    ui.settings.update(|s| {
+        let s = Arc::make_mut(s);
+        s.skin.advanced_effects = true;
+        s.overlays.display.vertical_text = false;
+        s.overlays.display.vertical_name_side = nanatype_settings::NameSide::Right;
+    });
+    ui.reduced_motion.set(false);
+    for (name, line) in [
+        ("single-line-short", "你好"),
+        ("single-line-medium", "晚上好！今天也谢谢你来直播间～"),
+        (
+            "single-line-long",
+            "这是一段非常长非常长的单行字幕测试文本，用来验证当文字超出窗口宽度上限之后会通过横向滚动继续推进显示，不会换行也不会裁切出界。Hello 2026!",
+        ),
+    ] {
+        if !requested(name) {
+            continue;
+        }
+        let parsed = Arc::new(parse(line).doc);
+        ui.display.update(|view| {
+            let view = Arc::make_mut(view);
+            view.empty = false;
+            view.line = Some(nanatype_model::LineId(view.revision + 1));
+            view.reveal = nanatype_core::Reveal::full(parsed.unit_count() as u32);
+            view.doc = parsed;
+            view.reply = None;
+            view.revision += 1;
+        });
+        ui.text_scroll.set(Default::default());
+        session.set_viewport(1200, 160, 1.0).unwrap();
+        session.flush().unwrap();
+        follow_typing(ui, &ticker_skin, &session);
+        session.flush().unwrap();
+        let started = std::time::Instant::now();
+        loop {
+            let refused = nanatype::ui::shader_effects::cache_stats().refused;
+            let _ = session.screenshot_rgba().unwrap();
+            while nanatype::ui::shader_effects::cache_stats().pending > 0
+                && started.elapsed().as_secs() < 10
+            {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            if nanatype::ui::shader_effects::cache_stats().refused == refused
+                || started.elapsed().as_secs() >= 10
+            {
+                break;
+            }
+        }
+        session
+            .screenshot_png(out.join(format!("{name}.png")))
+            .unwrap();
+        windows += 1;
+    }
+    ui.skin.set(Arc::new(skin.clone()));
+    ui.display.set(page.clone());
+    ui.text_scroll.set(Default::default());
     ui.page.set(settings::Page::Skins);
     ui.skins.update(|rows| {
         if let Some(row) = Arc::make_mut(rows)

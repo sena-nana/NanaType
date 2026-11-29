@@ -63,6 +63,28 @@ padding = [22.0, 50.0, 52.0, 26.0]
 anchor = "top_right"
 offset = [-22.0, 14.0]
 
+[dialogue.responsive.single_line]
+decor = []
+padding = [20.0, 8.0, 34.0, 8.0]
+
+[dialogue.responsive.single_line.box]
+margin = [0.0, 0.0, 0.0, 0.0]
+
+[dialogue.responsive.single_line.continue]
+anchor = "right"
+offset = [-10.0, 0.0]
+size = 16.0
+
+[dialogue.responsive.single_line.nameplate]
+visible = false
+
+[dialogue.responsive.single_line.portrait]
+visible = false
+
+[[dialogue.responsive.single_line.shader_effects]]
+shader = "network"
+target = "background"
+
 [[dialogue.responsive.rules]]
 max_height = 8192.0
 max_width = 600.0

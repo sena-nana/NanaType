@@ -774,7 +774,7 @@ exit_ms = 400           # 随后在剩余 320ms 内全文随机消失
 
 继承皮肤同样需要显式声明才能启用此行为：`dialogue.responsive = {}` 可直接继承基础皮肤的两套布局和资源；省略该声明的旧子皮肤继续使用自己的原有布局。
 
-`landscape`、`portrait` 是布局覆盖，支持 `padding`、`box`、`nameplate`、`continue`、`portrait`（头像）、`decor`、`shader_effects`。其中 `box`、`nameplate`、`continue`、`portrait` 是局部覆盖：只写与基础展示框不同的字段，加载时深度合并到 `[dialogue]` 的同名部分（嵌套表逐字段合并）。数组不逐项合并而是整体替换，包括 `padding`、`decor`、`shader_effects` 以及各部分内部的 `shadows`、`stops`、`polygon` 等。基础中有、布局中要去掉的可选字段写进 `unset`，用点分路径列出，例如 `unset = ["box.frame", "nameplate.gradient"]`；它在合并之后执行，只作用于该布局写出的部分（可以是空表），路径不存在时给出警告。
+`landscape`、`portrait`、`single_line` 是布局覆盖，支持 `padding`、`box`、`nameplate`、`continue`、`portrait`（头像）、`decor`、`shader_effects`。其中 `dialogue.responsive.single_line` 仅在单行滚动（`overflow = "ticker"`）时启用，替代 `landscape`/`portrait`/`rules`，并始终隐藏姓名牌、头像、回复引用与 `when = "speaker"` 装饰，呈现自适应文本宽度的单行字幕条。其中 `box`、`nameplate`、`continue`、`portrait` 是局部覆盖：只写与基础展示框不同的字段，加载时深度合并到 `[dialogue]` 的同名部分（嵌套表逐字段合并）。数组不逐项合并而是整体替换，包括 `padding`、`decor`、`shader_effects` 以及各部分内部的 `shadows`、`stops`、`polygon` 等。基础中有、布局中要去掉的可选字段写进 `unset`，用点分路径列出，例如 `unset = ["box.frame", "nameplate.gradient"]`；它在合并之后执行，只作用于该布局写出的部分（可以是空表），路径不存在时给出警告。
 
 布局只要出现某个部分（哪怕是空表 `box = {}`），匹配时就用“基础展示框 + 该布局的差异”整体替换这一部分，同时覆盖方向布局或更早规则对它的设置；未出现的部分保持前一层的结果。正文排版参数仍来自用户个性化设置。早期写法中完整写出的部分仍是合法覆盖，只是其中省略的可选字段（如 `frame`）现在沿用基础值，需要去掉时改写进 `unset`。装饰应分层使用原生边框、九宫格与独立图片，不能用一张横版整图拉伸代替竖版构图。
 

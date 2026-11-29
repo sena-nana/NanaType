@@ -39,25 +39,28 @@ fn link(p:vec2<f32>,a:vec4<f32>,b:vec4<f32>,keep:f32,ph:f32)->f32 {
 fn blob(p:vec2<f32>,a:vec4<f32>)->f32 {
  return (1.-smoothstep(-.6,.6,length(p-a.xy)-(1.4+2.5*a.z)))*a.z;
 }
-fn bracket(p:vec2<f32>,corner:vec2<f32>,dir:vec2<f32>)->f32 {
+fn bracket(p:vec2<f32>,corner:vec2<f32>,dir:vec2<f32>,arm_len:f32)->f32 {
  let q=(p-corner)*dir;
- let arm=max(step(0.,q.x)*step(q.x,16.)*step(0.,q.y)*step(q.y,2.),step(0.,q.y)*step(q.y,16.)*step(0.,q.x)*step(q.x,2.));
+ let arm=max(step(0.,q.x)*step(q.x,arm_len)*step(0.,q.y)*step(q.y,2.),step(0.,q.y)*step(q.y,arm_len)*step(0.,q.x)*step(q.x,2.));
  return arm;
 }
 fn effect(i:EffectInput)->vec4<f32> {
  let p=i.uv*i.size; let s=i.size;
  let portrait=s.y>s.x;
  let small=s.x<500.;
+ let low=s.y<80.;
  // A vertical nameplate owns the right rail in portrait composition.
  let x1=select(s.x,s.x-60.,portrait);
  let x0=x1*select(.3,select(.6,.4,portrait),small || portrait);
  let cell=30.;
  // Soft lavender haze around the dense cluster.
- let haze=.05*(1.-smoothstep(0.,min(240.,s.x*.5),length(p-vec2(x1-90.,s.y*.5))));
+ let haze=.05*(1.-smoothstep(0.,min(240.,s.x*.5),length(p-vec2(x1-min(90.,x1*.25),s.y*.5))));
  var a=haze;
  if(!small) {
-  var b=max(bracket(p,vec2(8.,8.),vec2(1.,1.)),max(bracket(p,s-vec2(8.),vec2(-1.,-1.)),bracket(p,vec2(8.,s.y-8.),vec2(1.,-1.))));
-  if(!portrait) { b=max(b,bracket(p,vec2(s.x-8.,8.),vec2(-1.,1.))); }
+  let bi=select(8.,6.,low);
+  let arm=select(16.,9.,low);
+  var b=max(bracket(p,vec2(bi,bi),vec2(1.,1.),arm),max(bracket(p,s-vec2(bi),vec2(-1.,-1.),arm),bracket(p,vec2(bi,s.y-bi),vec2(1.,-1.),arm)));
+  if(!portrait) { b=max(b,bracket(p,vec2(s.x-bi,bi),vec2(-1.,1.),arm)); }
   a=max(a,b*.7);
  }
  let col=pow(vec3(169.,155.,255.)/255.,vec3(2.2));

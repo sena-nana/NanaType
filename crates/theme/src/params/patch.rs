@@ -572,6 +572,7 @@ impl_patch_struct!(DialogueLayoutRule {
 impl_patch_struct!(ResponsiveDialogue {
     "landscape" => landscape,
     "portrait" => portrait,
+    "single_line" => single_line,
     "rules" => rules,
 });
 

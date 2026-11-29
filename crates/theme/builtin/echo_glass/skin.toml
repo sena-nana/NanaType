@@ -389,6 +389,20 @@ padding = [4.0, 4.0]
 
 [dialogue.responsive.portrait.portrait]
 
+[dialogue.responsive.single_line]
+decor = []
+padding = [20.0, 8.0, 20.0, 8.0]
+shader_effects = []
+
+[dialogue.responsive.single_line.box]
+margin = [0.0, 0.0, 0.0, 0.0]
+
+[dialogue.responsive.single_line.nameplate]
+visible = false
+
+[dialogue.responsive.single_line.portrait]
+visible = false
+
 [[dialogue.responsive.rules]]
 max_height = 8192.0
 max_width = 600.0

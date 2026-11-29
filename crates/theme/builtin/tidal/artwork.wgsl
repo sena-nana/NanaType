@@ -35,7 +35,20 @@ fn responsive_print(i: EffectInput) -> vec4<f32> {
     c = mix(c, i.accent.rgb, line(p.y - surface, 1.)*aa(abs(p.x - s.x*.5) - s.x*.5 + 4.));
     return vec4(c, max(aa(d), line(p.y - surface, 1.)*aa(abs(p.x - s.x*.5) - s.x*.5 + 4.)));
 }
+// Single-line pill: top rippling waterline without the 22px nameplate headroom.
+fn single_line_print(i: EffectInput) -> vec4<f32> {
+    let p = i.uv*i.size; let s = i.size;
+    let surface = 5.5 + 1.4*sin((p.x - 4.)*.0872665);
+    let body = vessel(p, 4., s.x - 4., s.y - 4., 12.);
+    let d = max(body, surface - p.y);
+    var c = mix(ink(14.,58.,68.), ink(7.,38.,48.), clamp((p.y - 4.)/max(s.y - 8., 1.), 0., 1.));
+    c = mix(c, i.accent.rgb, .18*(1. - smoothstep(0., 22., p.y - surface)));
+    c = mix(c, i.accent.rgb, line(body, .75)*.55*step(surface, p.y));
+    c = mix(c, i.accent.rgb, line(p.y - surface, 1.)*aa(abs(p.x - s.x*.5) - s.x*.5 + 4.));
+    return vec4(c, max(aa(d), line(p.y - surface, 1.)*aa(abs(p.x - s.x*.5) - s.x*.5 + 4.)));
+}
 fn effect(i: EffectInput) -> vec4<f32> {
+    if (i.params0.w > .5) { return single_line_print(i); }
     if (i.params0.y > .5 || i.params0.z > .5) { return responsive_print(i); }
     let p = i.uv*i.size; let s = i.size; let t = i.phase*6.283185;
     let teal = i.accent.rgb; let foam = ink(189.,240.,235.);

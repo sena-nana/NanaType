@@ -383,7 +383,13 @@ fn shader_packages_roundtrip_and_inherit_validated_program_bytes() {
         let id = format!("nanatype.{name}");
         let original = registry.load(&id).unwrap();
         assert_eq!(original.skin.meta.schema, SKIN_SCHEMA);
-        assert_eq!(original.skin.shader_programs.len(), 3);
+        let expected_programs =
+            3 + usize::from(original.skin.shaders.contains_key("single_line_print"));
+        assert_eq!(
+            original.skin.shader_programs.len(),
+            expected_programs,
+            "{name}"
+        );
         assert_eq!(original.skin.dialogue.shader_effects.len(), 1);
         assert_eq!(
             original.skin.dialogue.shader_effects[0].target,
@@ -482,8 +488,14 @@ fn shader_packages_roundtrip_and_inherit_validated_program_bytes() {
     let loaded = registry.load("my.detached").unwrap();
     assert!(loaded.skin.meta.base.is_none());
     // Halo has static responsive print variants; the example contributes the only active base effect.
+    let halo_shaders = registry
+        .load("nanatype.halo")
+        .unwrap()
+        .skin
+        .shader_programs
+        .len();
     assert!(loaded.skin.shader_programs.contains_key("aurora"));
-    assert_eq!(loaded.skin.shader_programs.len(), 4);
+    assert_eq!(loaded.skin.shader_programs.len(), halo_shaders + 1);
     assert_eq!(loaded.skin.dialogue.shader_effects.len(), 1);
     assert_eq!(loaded.skin.dialogue.shader_effects[0].shader, "aurora");
     registry.install(&file).unwrap();
@@ -494,10 +506,16 @@ fn shader_packages_roundtrip_and_inherit_validated_program_bytes() {
             .skin
             .shader_programs
             .len(),
-        4
+        halo_shaders + 1
     );
     // Exercise named-table merging using an actually animated base, rather
     // than requiring the default minimal skin to carry an unrelated effect.
+    let night_shaders = registry
+        .load("nanatype.night")
+        .unwrap()
+        .skin
+        .shader_programs
+        .len();
     write_skin(
         &tmp.path().join("skins/my.merge"),
         "[meta]\nschema=3\nid='my.merge'\nbase='nanatype.night'\n[dialogue]\nshader_effects=[{shader='extra',target='background'}]\n[shaders.extra]\nsource='extra.wgsl'\n",
@@ -508,7 +526,7 @@ fn shader_packages_roundtrip_and_inherit_validated_program_bytes() {
     );
     registry.rescan();
     let merged = registry.load("my.merge").unwrap();
-    assert_eq!(merged.skin.shader_programs.len(), 5);
+    assert_eq!(merged.skin.shader_programs.len(), night_shaders + 1);
     assert_eq!(merged.skin.dialogue.shader_effects.len(), 1);
     let archive = tmp.path().join("merged.ntpkg");
     registry.export("my.merge", &archive).unwrap();
@@ -547,11 +565,24 @@ fn classic_artwork_exports_its_complete_static_fallback_and_keeps_special_layout
             "night", "rpg", "bubble", "livechat", "terminal", "pixel", "sakura",
         ]
         .contains(&name);
+        let static_prints = if name == "echo_glass" {
+            0
+        } else if skin.shaders.contains_key("single_line_print") {
+            4
+        } else {
+            3
+        };
         assert_eq!(
             skin.shader_programs.len(),
-            usize::from(animated) + if name == "echo_glass" { 0 } else { 3 },
+            usize::from(animated) + static_prints,
             "{name}"
         );
+        if let Some(single_line_print) = skin.shaders.get("single_line_print") {
+            assert!(
+                single_line_print.static_fallback && !single_line_print.animated,
+                "{name}: single_line_print must be static fallback and non-animated"
+            );
+        }
         assert_eq!(
             skin.dialogue.shader_effects.len(),
             usize::from(animated),

@@ -493,6 +493,274 @@ mod decor_tests {
         );
         assert!(lines[last].bottom - scroll <= port.height + 0.5);
     }
+
+    #[test]
+    fn single_line_mode_hides_chrome_and_keeps_compact_height_across_all_builtins() {
+        use nana_ui::runtime::{DocumentId, RuntimeDocument};
+        use nana_ui_devtools::agent::RuntimeAgentSession;
+
+        let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        assert!(registry.entries().len() >= 25);
+        for entry in registry.entries() {
+            let mut skin = (*registry.load(&entry.id).unwrap().skin).clone();
+            skin.dialogue.overflow = Overflow::Ticker;
+            let ui = Stage::new(
+                Arc::new(nanatype_settings::Settings::default()),
+                Arc::new(skin),
+                nanatype_i18n::Locale::ZhCn,
+            );
+            let text = nanatype_markup::parse("你好，世界！").doc;
+            ui.display.update(|v| {
+                let v = Arc::make_mut(v);
+                v.empty = false;
+                v.reveal = Reveal::full(text.unit_count() as u32);
+                v.doc = Arc::new(text);
+                v.speaker.name = "奈奈".into();
+                v.speaker.avatar = Some("blob:avatar-1".into());
+                v.reply = Some(nanatype_model::ChatRef::new(
+                    nanatype_model::ChatUser {
+                        name: "观众".into(),
+                        ..Default::default()
+                    },
+                    "回复内容",
+                    nanatype_model::SourceKind::Chat,
+                ));
+            });
+            let id = DocumentId::new(1).unwrap();
+            let mut doc = RuntimeDocument::new(id);
+            doc.context_mut()
+                .mount_view_root(id, move || dialogue_box(ui, Source::Display, None))
+                .unwrap();
+            let mut session = RuntimeAgentSession::new(doc, 920, 230).unwrap();
+            session.flush().unwrap();
+
+            let dump = session.accessibility_dump();
+            assert!(
+                !dump.iter().any(|n| n.label.as_deref() == Some("奈奈")),
+                "{}: nameplate text must be absent in single-line mode",
+                entry.id
+            );
+            assert!(
+                !dump.iter().any(|n| {
+                    n.agent_path.as_deref().is_some_and(|p| {
+                        p.ends_with("dialogue-nameplate")
+                            || p.ends_with("dialogue-portrait")
+                            || p.ends_with("reply-quote-name")
+                            || p.ends_with("reply-quote-text")
+                    })
+                }),
+                "{}: nameplate, portrait, and reply quote must be hidden",
+                entry.id
+            );
+
+            let world = session.document().context().world();
+            let port = world
+                .layout_box(ui.text_port.get_untracked().unwrap())
+                .unwrap();
+            let resolved = ui
+                .skin
+                .with_untracked(|s| s.resolve_dialogue((920.0, 230.0)));
+            let line_h = resolved.dialogue.text.size * resolved.dialogue.text.line_height;
+            let expected_h = line_h + resolved.dialogue.padding[1] + resolved.dialogue.padding[3];
+            assert!(
+                port.height <= line_h + 12.0 && expected_h <= 110.0,
+                "{}: compact single-line height exceeded (port={port:?}, line_h={line_h}, pad={:?})",
+                entry.id,
+                resolved.dialogue.padding
+            );
+        }
+    }
+
+    #[test]
+    fn single_line_mode_adapts_width_centers_and_scrolls_overflow_on_ticker() {
+        use nana_ui::runtime::{DocumentId, RuntimeDocument};
+        use nana_ui_devtools::agent::{AgentSession, RuntimeAgentSession};
+
+        let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        let mut skin = (*registry.load("nanatype.halo").unwrap().skin).clone();
+        skin.dialogue.overflow = Overflow::Ticker;
+        let ui = Stage::new(
+            Arc::new(nanatype_settings::Settings::default()),
+            Arc::new(skin),
+            nanatype_i18n::Locale::ZhCn,
+        );
+        let id = DocumentId::new(1).unwrap();
+        let mut doc = RuntimeDocument::new(id);
+        doc.context_mut()
+            .mount_view_root(id, move || dialogue_box(ui, Source::Display, None))
+            .unwrap();
+        let mut session = RuntimeAgentSession::new(doc, 920, 230).unwrap();
+
+        let set_line = |line: &str| {
+            let parsed = nanatype_markup::parse(line).doc;
+            let units = parsed.unit_count() as u32;
+            ui.display.update(|v| {
+                let v = Arc::make_mut(v);
+                v.empty = false;
+                v.line = Some(nanatype_model::LineId(v.revision + 1));
+                v.reveal = Reveal::full(units);
+                v.doc = Arc::new(parsed);
+                v.revision += 1;
+            });
+        };
+
+        let measure_port = |session: &mut RuntimeAgentSession| {
+            session.flush().unwrap();
+            let world = session.document().context().world();
+            world
+                .layout_box(ui.text_port.get_untracked().unwrap())
+                .unwrap()
+        };
+
+        set_line("嗨");
+        let short = measure_port(&mut session);
+
+        set_line("晚上好！今天也谢谢你来直播间～");
+        let medium = measure_port(&mut session);
+
+        let long_text = "这是一段非常长非常长的单行字幕测试文本，用来验证当文字超出窗口宽度上限之后会通过横向滚动继续推进显示，不会换行也不会裁切出界，并且可以随时回到短句宽度。";
+        set_line(long_text);
+        let long = measure_port(&mut session);
+
+        assert!(
+            short.width > 0.0 && short.width < medium.width,
+            "short={short:?} must be narrower than medium={medium:?}"
+        );
+        assert!(
+            medium.width <= long.width && long.width <= 920.0,
+            "medium={medium:?} must not exceed overflowing long={long:?}"
+        );
+
+        let resolved = ui
+            .skin
+            .with_untracked(|s| s.resolve_dialogue((920.0, 230.0)));
+        let pad_bias = (resolved.dialogue.padding[0] - resolved.dialogue.padding[2]) * 0.5;
+        let short_center = short.x + short.width * 0.5 - pad_bias;
+        let medium_center = medium.x + medium.width * 0.5 - pad_bias;
+        assert!(
+            (short_center - 460.0).abs() < 4.0,
+            "short box must be horizontally centered: port={short:?}, center={short_center}"
+        );
+        assert!(
+            (medium_center - 460.0).abs() < 4.0,
+            "medium box must be horizontally centered: port={medium:?}, center={medium_center}"
+        );
+        assert!(
+            ((short.y + short.height * 0.5) - 115.0).abs() < 8.0,
+            "short box must be vertically centered: port={short:?}"
+        );
+
+        // Long overflowing text triggers overflow::inline_measure with target() > 0.0.
+        let view = ui.display.get_untracked();
+        let at_ms = vec![
+            Some(0);
+            unicode_segmentation::UnicodeSegmentation::graphemes(long_text, true).count()
+        ];
+        let page = overflow::PageText {
+            key: overflow::PageKey::of(&view),
+            text_len: long_text.len(),
+            text_trimmed: long_text.trim_end().len(),
+            glyphs: overflow::glyphs(long_text, &at_ms),
+        };
+        let world = session.document().context().world();
+        let (_, layout) = world
+            .text_layout(ui.text_node.get_untracked().unwrap())
+            .unwrap();
+        let lines = overflow::line_spans(layout);
+        assert_eq!(lines.len(), 1, "ticker text stays on a single line");
+        let inline = overflow::inline_measure(layout, &lines, &page, u64::MAX, long.width)
+            .expect("inline measure available");
+        assert!(
+            inline.target() > 0.0,
+            "overflowing ticker line must scroll horizontally: {inline:?}"
+        );
+
+        // Resizing display viewport and returning from overflowing to short shrinks back cleanly.
+        session.set_viewport(640, 200, 1.0).unwrap();
+        set_line("嗨");
+        let shrunk = measure_port(&mut session);
+        assert!(
+            (shrunk.width - short.width).abs() < 2.0,
+            "returning to short text must shrink back: short={short:?}, shrunk={shrunk:?}"
+        );
+
+        // Toggling vertical_text keeps a non-collapsed vertical layout.
+        ui.settings
+            .update(|s| Arc::make_mut(s).overlays.display.vertical_text = true);
+        let vertical_port = measure_port(&mut session);
+        assert!(
+            vertical_port.height > 100.0 && vertical_port.width > 0.0,
+            "vertical_text in ticker mode must not collapse: {vertical_port:?}"
+        );
+    }
+
+    #[test]
+    fn single_line_mode_shrinks_and_centers_text_light_and_scramble_overlays() {
+        use nana_ui::runtime::{DocumentId, RuntimeDocument};
+        use nana_ui_devtools::agent::RuntimeAgentSession;
+
+        let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        for skin_id in ["nanatype.machine_learning", "nanatype.sonnet"] {
+            let mut skin = (*registry.load(skin_id).unwrap().skin).clone();
+            skin.dialogue.overflow = Overflow::Ticker;
+            let mut settings = nanatype_settings::Settings::default();
+            settings.skin.advanced_effects = true;
+            let ui = Stage::new(
+                Arc::new(settings),
+                Arc::new(skin),
+                nanatype_i18n::Locale::ZhCn,
+            );
+            ui.reduced_motion.set(false);
+            let id = DocumentId::new(1).unwrap();
+            let mut doc = RuntimeDocument::new(id);
+            doc.context_mut()
+                .mount_view_root(id, move || dialogue_box(ui, Source::Display, None))
+                .unwrap();
+            let mut session = RuntimeAgentSession::new(doc, 920, 230).unwrap();
+
+            let mut measure = |line: &str| {
+                let parsed = nanatype_markup::parse(line).doc;
+                let units = parsed.unit_count() as u32;
+                ui.display.update(|v| {
+                    let v = Arc::make_mut(v);
+                    v.empty = false;
+                    v.line = Some(nanatype_model::LineId(v.revision + 1));
+                    v.reveal = Reveal::full(units);
+                    v.doc = Arc::new(parsed);
+                    v.revision += 1;
+                });
+                session.flush().unwrap();
+                session
+                    .document()
+                    .context()
+                    .world()
+                    .layout_box(ui.text_port.get_untracked().unwrap())
+                    .unwrap()
+            };
+
+            let short = measure("你好");
+            let medium = measure("晚上好！今天也谢谢你来直播间～");
+            assert!(
+                short.width > 0.0 && short.width < medium.width && medium.width < 800.0,
+                "{skin_id}: overlay must shrink-wrap text (short={short:?}, medium={medium:?})"
+            );
+
+            let resolved = ui
+                .skin
+                .with_untracked(|s| s.resolve_dialogue((920.0, 230.0)));
+            let pad_bias = (resolved.dialogue.padding[0] - resolved.dialogue.padding[2]) * 0.5;
+            let short_center = short.x + short.width * 0.5 - pad_bias;
+            let medium_center = medium.x + medium.width * 0.5 - pad_bias;
+            assert!(
+                (short_center - 460.0).abs() < 4.0,
+                "{skin_id}: short box must be horizontally centered: port={short:?}, center={short_center}"
+            );
+            assert!(
+                (medium_center - 460.0).abs() < 4.0,
+                "{skin_id}: medium box must be horizontally centered: port={medium:?}, center={medium_center}"
+            );
+        }
+    }
 }
 
 #[cfg(test)]

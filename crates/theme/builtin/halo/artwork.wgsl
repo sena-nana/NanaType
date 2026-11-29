@@ -26,7 +26,8 @@ fn effect(i:EffectInput)->vec4<f32> {
  let opening=exp(-i.line_age*3.); let speaker=exp(-i.speaker_age*3.);
 // Clean capsule card: air, soft blue-white and one sky-blue name pill.
 // No orbit, brackets, side rail or autonomous decoration.
- let edge=rect(q,b,30.);
+ let r=min(30.,min(b.x,b.y));
+ let edge=rect(q,b,r);
  var c=mix(rgb(255.,255.,255.),rgb(239.,249.,255.),i.uv.y*.8);
  c=mix(c,rgb(208.,233.,249.),line(edge+1.,.55)*.70);
  return vec4(c,aa(edge));

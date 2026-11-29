@@ -80,7 +80,11 @@ pub fn resolve_dialogue(
     o: &SkinOverrides,
 ) -> nanatype_theme::ResolvedDialogue {
     let mut resolved = skin.resolve_dialogue(size);
+    let single_line = skin.dialogue.overflow.unwrapped();
     let nameplate_from_responsive = skin.dialogue.responsive.as_ref().is_some_and(|spec| {
+        if single_line {
+            return spec.single_line.nameplate.is_some();
+        }
         let portrait = nanatype_theme::dialogue_is_portrait(skin, [size.0, size.1]);
         let variant = if portrait {
             &spec.portrait
@@ -116,6 +120,11 @@ pub fn resolve_dialogue(
     }
     if nameplate_from_responsive && let Some(k) = skin.name_scale {
         scale_nameplate(&mut d.nameplate, k);
+    }
+    if single_line {
+        d.nameplate.visible = false;
+        d.portrait.visible = false;
+        d.reply.visible = false;
     }
     resolved
 }

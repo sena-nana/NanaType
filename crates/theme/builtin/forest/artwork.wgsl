@@ -38,6 +38,9 @@ fn effect(i: EffectInput) -> vec4<f32> {
     let p=i.uv*i.size; let s=i.size; let t=i.phase*6.283185;
     // Responsive instances: mount + sheet only, in logical pixels.
     if(i.params0.y > .5 || i.params0.z > .5) {
+        if(i.params0.w > .5) {
+            return card(p, vec2(2.), s - vec2(2., 4.), vec2(7., 5.));
+        }
         let compact = i.params0.z > .5;
         let inset = select(vec2(14., 12.), vec2(7., 8.), compact);
         return card(p, vec2(2.), s - vec2(2., 4.), inset);

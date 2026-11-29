@@ -22,7 +22,7 @@ fn tri(p:vec2<f32>,a:vec2<f32>,b:vec2<f32>,c:vec2<f32>)->f32 {
  return -sqrt(d.x)*sign(d.y);
 }
 fn bubble(p:vec2<f32>,lo:vec2<f32>,hi:vec2<f32>,tail:bool)->f32 {
- let r=select(20.,30.,tail);
+ let r=min(select(20.,30.,tail),min(hi.x-lo.x,hi.y-lo.y)*.5);
  var d=rect(p-(lo+hi)*.5,(hi-lo)*.5,r);
  if tail {
   // A short rounded tail sweeping down to the left.
@@ -34,7 +34,8 @@ fn bubble(p:vec2<f32>,lo:vec2<f32>,hi:vec2<f32>,tail:bool)->f32 {
 // moved by `off` would leave the dark between the tail and its own block;
 // sweep the tail along `off` instead, so its shadow stays attached.
 fn shadow(p:vec2<f32>,lo:vec2<f32>,hi:vec2<f32>,tail:bool,off:vec2<f32>)->f32 {
- var d=rect(p-off-(lo+hi)*.5,(hi-lo)*.5,select(20.,30.,tail));
+ let r=min(select(20.,30.,tail),min(hi.x-lo.x,hi.y-lo.y)*.5);
+ var d=rect(p-off-(lo+hi)*.5,(hi-lo)*.5,r);
  if tail {
   let a=vec2(lo.x+86.,hi.y-8.); let b=vec2(lo.x+132.,hi.y-8.); let c=vec2(lo.x+64.,hi.y+17.);
   // Start a quarter of the way along, so no sliver shows past the tail's
@@ -52,12 +53,19 @@ fn effect(i:EffectInput)->vec4<f32> {
  let p=i.uv*i.size; let s=i.size; let t=i.phase*6.283185;
  let main=i.params0.x<.5;
  let portrait=i.params0.x>.5 && i.params0.x<1.5;
+ let single=i.params0.x>2.5;
  let details=i.params0.y<.5 && (main || portrait);
  let plum=rgb(122.,46.,89.);
- let lo=select(vec2(3.),vec2(18.,22.),main);
- let hi=select(s-vec2(9.),vec2(s.x-36.,s.y-28.),main);
- let off=select(vec2(5.),vec2(8.),main);
- let lw=select(3.,4.5,main);
+ var lo=select(vec2(3.),vec2(18.,22.),main);
+ var hi=select(s-vec2(9.),vec2(s.x-36.,s.y-28.),main);
+ var off=select(vec2(5.),vec2(8.),main);
+ var lw=select(3.,4.5,main);
+ if single {
+  lo=vec2(3.,2.);
+  hi=s-vec2(7.,6.);
+  off=vec2(4.,4.);
+  lw=2.5;
+ }
  let d=bubble(p,lo,hi,main);
  let ds=shadow(p,lo,hi,main,off);
  let inside=aa(d);

@@ -122,7 +122,27 @@ fn responsive_print(i: EffectInput, glow: f32) -> vec4<f32> {
     }
     return vec4(c, alpha);
 }
+// Single-line pill: chamfered lacquer plate with pewter trim, no gable or rose.
+fn single_line_print(p: vec2<f32>, s: vec2<f32>, border: vec3<f32>) -> vec4<f32> {
+    let c0 = s * .5;
+    let hb = s * .5 - vec2(3., 3.);
+    let q = abs(p - c0) - hb;
+    let d = max(max(q.x, q.y), (q.x + q.y + 7.) * .7071);
+    var c = mix(ink(42.,20.,32.), ink(23.,17.,26.), clamp(p.y/max(s.y, 1.), 0., 1.));
+    let mx = min(p.x, s.x - p.x);
+    c = mix(c, ink(47.,77.,168.), .22*max(0., 1. - length((vec2(mx, p.y) - vec2(12., s.y*.5))/vec2(48., 32.))));
+    c *= .987 + .025*grain(p);
+    c = mix(c, border, line(d + 3.5, .55)*.35);
+    c = mix(c, pewter((p.x/max(s.x, 1.) + p.y/max(s.y, 1.))*.5), line(d, 1.));
+    let alpha = aa(d - 1.);
+    let qsh = abs(p - vec2(c0.x, c0.y + 2.5)) - hb;
+    let dsh = max(max(qsh.x, qsh.y), (qsh.x + qsh.y + 7.) * .7071);
+    let sh = .32*(1. - smoothstep(-2., 5., dsh));
+    let total = alpha + (1. - alpha)*sh;
+    return vec4(c*alpha/max(total, 1e-4), total);
+}
 fn effect(i: EffectInput) -> vec4<f32> {
+    if (i.params0.w > .5) { return single_line_print(i.uv*i.size, i.size, i.border.rgb); }
     let t = i.phase*6.283185;
     // The glass breathes over the 16s cycle and brightens as a line starts.
     let glow = .9 + .16*(.5 - .5*cos(t)) + .32*exp(-i.line_age*2.5);

@@ -84,6 +84,29 @@ padding = [4.0, 4.0]
 shader = "responsive_print"
 target = "artwork"
 
+[dialogue.responsive.single_line]
+decor = []
+padding = [22.0, 11.0, 34.0, 11.0]
+unset = ["box.frame"]
+
+[dialogue.responsive.single_line.box]
+margin = [0.0, 0.0, 0.0, 0.0]
+
+[dialogue.responsive.single_line.continue]
+anchor = "right"
+offset = [-14.0, 0.0]
+size = 14.0
+
+[dialogue.responsive.single_line.nameplate]
+visible = false
+
+[dialogue.responsive.single_line.portrait]
+visible = false
+
+[[dialogue.responsive.single_line.shader_effects]]
+shader = "single_line_print"
+target = "artwork"
+
 [[dialogue.responsive.rules]]
 max_height = 8192.0
 max_width = 600.0
@@ -351,6 +374,15 @@ animated = true
 cadence = 0.75
 intensity = 1.0
 params = [1.0]
+period_s = 16.0
+source = "artwork.wgsl"
+static_fallback = true
+textures = []
+
+[shaders.single_line_print]
+animated = false
+intensity = 1.0
+params = [3.0, 1.0]
 period_s = 16.0
 source = "artwork.wgsl"
 static_fallback = true

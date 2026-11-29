@@ -49,14 +49,23 @@ fn effect(i:EffectInput)->vec4<f32> {
  // Main sheets carry the bound-book double rule further in; compact and
  // portrait instances keep the original tight fillets.
  let main=i.params0.x<.5;
+ let single=i.params0.x>2.5;
  let r1=select(1.8,9.,main); let r2=select(8.,14.,main);
  c=mix(c,rgb(180.,138.,85.),line(edge+.8,.5)*.45*select(0.,1.,main));
  c=mix(c,rgb(138.,90.,43.),line(edge+r1,.6)*.75*impression);
  c=mix(c,rgb(255.,246.,226.),line(edge+r1-1.1,.4)*.5);
- c=mix(c,rgb(138.,90.,43.),line(edge+r2,.45)*.6*impression);
- c=mix(c,rgb(255.,246.,226.),line(edge+r2-.9,.35)*.45);
- let sprig=select(vec2(144.,56.),vec2(min(144.,s.x*.42),min(144.,s.x*.42)*56./144.),i.params0.x>.5);
- let at=select(vec2(4.,2.),vec2(14.,10.),main);
+ if !single {
+  c=mix(c,rgb(138.,90.,43.),line(edge+r2,.45)*.6*impression);
+  c=mix(c,rgb(255.,246.,226.),line(edge+r2-.9,.35)*.45);
+ }
+ var sprig=select(vec2(144.,56.),vec2(min(144.,s.x*.42),min(144.,s.x*.42)*56./144.),i.params0.x>.5);
+ var at=select(vec2(4.,2.),vec2(14.,10.),main);
+ if single {
+  let sh=min(16.,s.y*.3);
+  let sw=min(sh*144./56.,s.x*.28);
+  sprig=vec2(sw,sw*56./144.);
+  at=vec2(3.,2.);
+ }
  let tl=decal(p,at,sprig);
  let tr=decal(vec2(s.x-p.x,p.y),at,sprig);
  let bl=decal(vec2(p.x,s.y-p.y),at,sprig);
