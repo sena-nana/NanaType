@@ -2,7 +2,7 @@ mod common;
 use nana_ui_devtools::agent::RuntimeAgentSession;
 use nanatype::{
     app::speech::State,
-    msg::Msg,
+    msg::{Msg, SpeechMsg},
     ui::{Ui, input, settings},
 };
 use nanatype_i18n::Locale;
@@ -132,5 +132,90 @@ fn speech_settings_show_the_chosen_model_and_edit_takeover_recovery_in_all_local
                 .any(|n| n.label.as_deref() == Some(error.as_str())),
             "{locale:?} model error"
         );
+    }
+}
+
+#[test]
+fn clicking_speech_toggle_and_stepping_through_phases_never_panics() {
+    let ui = Ui::new(
+        Arc::new(Settings::default()),
+        common::skin("nanatype.halo"),
+        Locale::ZhCn,
+    );
+    let mut input_session = common::session()
+        .themed(false)
+        .locale(Locale::ZhCn)
+        .mount(920, 360, move || input::input_window(ui));
+    settle(&mut input_session);
+
+    let mic_id = input_session
+        .accessibility_dump()
+        .iter()
+        .find(|n| n.role == "button" && n.label.as_deref() == Some(&ui.now_t("settings-speech")))
+        .unwrap()
+        .id;
+    assert!(input_session.click_node(mic_id).unwrap());
+    assert!(
+        input_session
+            .document_mut()
+            .context_mut()
+            .take_program_messages()
+            .into_iter()
+            .filter_map(|m| m.downcast::<Msg>().ok())
+            .any(|m| matches!(*m, Msg::Speech(SpeechMsg::Toggle)))
+    );
+
+    let settings_ui = Ui::new(
+        Arc::new(Settings::default()),
+        common::skin("nanatype.halo"),
+        Locale::ZhCn,
+    );
+    settings_ui.page.set(settings::Page::Speech);
+    let mut settings_session = common::session()
+        .themed(false)
+        .locale(Locale::ZhCn)
+        .mount(1000, 900, move || settings::settings_window(settings_ui));
+    settle(&mut settings_session);
+
+    let start_id = settings_session
+        .accessibility_dump()
+        .iter()
+        .find(|n| n.role == "button" && n.label.as_deref() == Some(&ui.now_t("speech-start")))
+        .unwrap()
+        .id;
+    assert!(settings_session.click_node(start_id).unwrap());
+    assert!(
+        settings_session
+            .document_mut()
+            .context_mut()
+            .take_program_messages()
+            .into_iter()
+            .filter_map(|m| m.downcast::<Msg>().ok())
+            .any(|m| matches!(*m, Msg::Speech(SpeechMsg::Toggle)))
+    );
+
+    for (phase, error) in [
+        (Phase::Off, None),
+        (Phase::Starting, None),
+        (Phase::Listening, None),
+        (Phase::Paused, None),
+        (
+            Phase::Error,
+            Some(nanatype_speech::Error {
+                key: "speech-device-error",
+                detail: "simulated error".into(),
+            }),
+        ),
+        (Phase::Off, None),
+    ] {
+        let next = Arc::new(State {
+            phase,
+            error,
+            ..Default::default()
+        });
+        ui.speech.set(next.clone());
+        settings_ui.speech.set(next);
+        settle(&mut input_session);
+        settle(&mut settings_session);
     }
 }

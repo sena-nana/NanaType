@@ -50,7 +50,13 @@ impl LocalWorker {
 }
 
 unsafe extern "C" fn abort(data: *mut std::ffi::c_void) -> bool {
-    unsafe { &*data.cast::<AtomicBool>() }.load(Ordering::Acquire)
+    if data.is_null() {
+        return true;
+    }
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        unsafe { &*data.cast::<AtomicBool>() }.load(Ordering::Acquire)
+    }))
+    .unwrap_or(true)
 }
 fn local_worker(
     model_file: &std::path::Path,
@@ -91,57 +97,75 @@ fn local_worker(
     std::thread::Builder::new()
         .name("nanatype-speech-inference".into())
         .spawn(move || {
-            while let Ok(mut chunk) = rx.recv() {
-                if cancel.load(Ordering::Acquire) {
-                    break;
+            let current_id = std::sync::atomic::AtomicU64::new(0);
+            let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                while let Ok(mut chunk) = rx.recv() {
+                    current_id.store(chunk.id, Ordering::Relaxed);
+                    if cancel.load(Ordering::Acquire) {
+                        break;
+                    }
+                    let result = (|| {
+                        let mut state = context.create_state()?;
+                        let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
+                        params.set_language(language.as_deref());
+                        params.set_translate(false);
+                        params.set_no_context(true);
+                        params.set_no_timestamps(true);
+                        params.set_print_special(false);
+                        params.set_print_progress(false);
+                        params.set_print_realtime(false);
+                        params.set_print_timestamps(false);
+                        params.set_n_threads(
+                            std::thread::available_parallelism()
+                                .map_or(2, |n| n.get().clamp(1, 4))
+                                as i32,
+                        );
+                        // The Arc outlives full(); abort runs synchronously on the inference threads.
+                        unsafe {
+                            params.set_abort_callback(Some(abort));
+                            params.set_abort_callback_user_data(
+                                Arc::as_ptr(&cancel).cast_mut().cast(),
+                            );
+                        }
+                        if chunk.audio.len() < RATE {
+                            chunk.audio.resize(RATE, 0.0);
+                        }
+                        state.full(params, &chunk.audio)?;
+                        let mut text = String::new();
+                        for segment in state.as_iter() {
+                            text.push_str(segment.to_str()?);
+                        }
+                        Ok::<_, whisper_rs::WhisperError>(text.trim().to_string())
+                    })();
+                    if cancel.load(Ordering::Acquire) {
+                        break;
+                    }
+                    let event = match result {
+                        Ok(text) => NativeEvent {
+                            id: chunk.id,
+                            kind: if chunk.finalized { 1 } else { 0 },
+                            text,
+                        },
+                        Err(_) => NativeEvent {
+                            id: chunk.id,
+                            kind: 2,
+                            text: String::new(),
+                        },
+                    };
+                    if results.send(event).is_err() {
+                        break;
+                    }
                 }
-                let result = (|| {
-                    let mut state = context.create_state()?;
-                    let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
-                    params.set_language(language.as_deref());
-                    params.set_translate(false);
-                    params.set_no_context(true);
-                    params.set_no_timestamps(true);
-                    params.set_print_special(false);
-                    params.set_print_progress(false);
-                    params.set_print_realtime(false);
-                    params.set_print_timestamps(false);
-                    params.set_n_threads(
-                        std::thread::available_parallelism().map_or(2, |n| n.get().clamp(1, 4))
-                            as i32,
-                    );
-                    // The Arc outlives full(); abort runs synchronously on the inference threads.
-                    unsafe {
-                        params.set_abort_callback(Some(abort));
-                        params.set_abort_callback_user_data(Arc::as_ptr(&cancel).cast_mut().cast());
-                    }
-                    if chunk.audio.len() < RATE {
-                        chunk.audio.resize(RATE, 0.0);
-                    }
-                    state.full(params, &chunk.audio)?;
-                    let mut text = String::new();
-                    for segment in state.as_iter() {
-                        text.push_str(segment.to_str()?);
-                    }
-                    Ok::<_, whisper_rs::WhisperError>(text.trim().to_string())
-                })();
-                if cancel.load(Ordering::Acquire) {
-                    break;
-                }
-                let event = match result {
-                    Ok(text) => NativeEvent {
-                        id: chunk.id,
-                        kind: if chunk.finalized { 1 } else { 0 },
-                        text,
-                    },
-                    Err(_) => NativeEvent {
-                        id: chunk.id,
+            }))
+            .is_err();
+            if panicked {
+                let id = current_id.load(Ordering::Relaxed);
+                if id != 0 {
+                    let _ = results.send(NativeEvent {
+                        id,
                         kind: 2,
                         text: String::new(),
-                    },
-                };
-                if results.send(event).is_err() {
-                    break;
+                    });
                 }
             }
         })

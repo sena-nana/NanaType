@@ -1,14 +1,28 @@
-use crate::{Error, Result};
+use crate::Result;
+#[cfg(not(windows))]
+use crate::Error;
+#[cfg(not(windows))]
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use crossbeam_channel::{Receiver, Sender, bounded};
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
-};
+#[cfg(not(windows))]
+use crossbeam_channel::{Sender, bounded};
+use crossbeam_channel::Receiver;
+#[cfg(not(windows))]
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, atomic::AtomicBool};
 use std::time::Instant;
+
+#[cfg(windows)]
+#[path = "capture_wasapi.rs"]
+mod wasapi;
 
 type Samples = (Vec<f32>, Instant);
 
+#[cfg(windows)]
+pub fn devices() -> (Vec<String>, usize) {
+    wasapi::devices()
+}
+
+#[cfg(not(windows))]
 pub fn devices() -> (Vec<String>, usize) {
     let devices = match cpal::default_host().input_devices() {
         Ok(devices) => devices,
@@ -39,6 +53,28 @@ pub fn devices() -> (Vec<String>, usize) {
     (names, skipped)
 }
 
+#[cfg(windows)]
+pub struct Capture {
+    pub samples: Receiver<Samples>,
+    pub errors: Receiver<String>,
+    pub rate: u32,
+    _inner: wasapi::Capture,
+}
+
+#[cfg(windows)]
+impl Capture {
+    pub fn open(name: Option<&str>, overflow: Arc<AtomicBool>) -> Result<Self> {
+        let inner = wasapi::Capture::open(name, overflow)?;
+        Ok(Self {
+            samples: inner.samples.clone(),
+            errors: inner.errors.clone(),
+            rate: inner.rate,
+            _inner: inner,
+        })
+    }
+}
+
+#[cfg(not(windows))]
 pub struct Capture {
     pub samples: Receiver<Samples>,
     pub errors: Receiver<String>,
@@ -46,6 +82,7 @@ pub struct Capture {
     _stream: cpal::Stream,
 }
 
+#[cfg(not(windows))]
 impl Capture {
     pub fn open(name: Option<&str>, overflow: Arc<AtomicBool>) -> Result<Self> {
         let host = cpal::default_host();
@@ -123,6 +160,7 @@ impl Capture {
     }
 }
 
+#[cfg_attr(windows, allow(dead_code))]
 fn is_recoverable_error(e: &cpal::Error) -> bool {
     matches!(
         e.kind(),
@@ -130,6 +168,7 @@ fn is_recoverable_error(e: &cpal::Error) -> bool {
     )
 }
 
+#[cfg_attr(windows, allow(dead_code))]
 fn downmix_to_mono<T: cpal::Sample + Copy>(values: &[T], channels: usize) -> Vec<f32>
 where
     f32: cpal::FromSample<T>,
@@ -143,6 +182,7 @@ where
         .collect()
 }
 
+#[cfg(not(windows))]
 fn build<T: cpal::SizedSample + Copy>(
     device: &cpal::Device,
     config: &cpal::StreamConfig,

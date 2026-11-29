@@ -67,6 +67,15 @@ pub struct Service {
     cancel: Arc<AtomicBool>,
     activity: Arc<Mutex<Activity>>,
 }
+fn panic_detail(payload: Box<dyn std::any::Any + Send>) -> String {
+    payload
+        .downcast_ref::<&str>()
+        .copied()
+        .map(ToOwned::to_owned)
+        .or_else(|| payload.downcast::<String>().ok().map(|s| *s))
+        .unwrap_or_else(|| "speech worker panicked".to_owned())
+}
+
 impl Service {
     pub fn new(deliver: impl Fn(u64, Event) + Send + Sync + 'static) -> Self {
         Self {
@@ -86,8 +95,13 @@ impl Service {
         if let Err(e) = std::thread::Builder::new()
             .name("nanatype-speech".into())
             .spawn(move || {
-                if let Err(e) =
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     worker::run(settings, language, generation, &cancel, &activity, &deliver)
+                }))
+                .unwrap_or_else(|payload| {
+                    Err(Error::detail("speech-system-error", panic_detail(payload)))
+                });
+                if let Err(e) = result
                     && !cancel.load(Ordering::Acquire)
                 {
                     if e.detail.is_empty() {
@@ -124,7 +138,10 @@ impl Drop for Service {
 }
 
 pub fn inventory() -> Inventory {
-    let (devices, skipped) = capture::devices();
+    let (devices, skipped) = std::panic::catch_unwind(capture::devices).unwrap_or_else(|payload| {
+        nanatype_diag::report!(diag::INVENTORY_FAILED; "{}", panic_detail(payload));
+        (Vec::new(), 0)
+    });
     let system_languages = native::languages();
     nanatype_diag::event!(
         diag::INVENTORY,

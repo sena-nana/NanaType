@@ -14,37 +14,47 @@ struct Delivery {
 }
 
 unsafe extern "C" fn deliver(context: *mut c_void, kind: c_int, text: *const c_char) {
-    // Native code keeps Delivery alive until every retained callback is released.
-    let delivery = unsafe { &*context.cast::<Delivery>() };
-    if !text.is_null() && unsafe { CStr::from_ptr(text) }.to_bytes().len() > 65536 {
-        delivery
-            .overflow
-            .store(true, std::sync::atomic::Ordering::Release);
+    if context.is_null() {
         return;
     }
-    let text = if text.is_null() {
-        String::new()
-    } else {
-        unsafe { CStr::from_ptr(text) }
-            .to_string_lossy()
-            .into_owned()
-    };
-    if delivery
-        .tx
-        .try_send(NativeEvent {
-            id: delivery.id,
-            kind,
-            text,
-        })
-        .is_err()
-    {
-        delivery
-            .overflow
-            .store(true, std::sync::atomic::Ordering::Release);
-    }
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        // Native code keeps Delivery alive until every retained callback is released.
+        let delivery = unsafe { &*context.cast::<Delivery>() };
+        if !text.is_null() && unsafe { CStr::from_ptr(text) }.to_bytes().len() > 65536 {
+            delivery
+                .overflow
+                .store(true, std::sync::atomic::Ordering::Release);
+            return;
+        }
+        let text = if text.is_null() {
+            String::new()
+        } else {
+            unsafe { CStr::from_ptr(text) }
+                .to_string_lossy()
+                .into_owned()
+        };
+        if delivery
+            .tx
+            .try_send(NativeEvent {
+                id: delivery.id,
+                kind,
+                text,
+            })
+            .is_err()
+        {
+            delivery
+                .overflow
+                .store(true, std::sync::atomic::Ordering::Release);
+        }
+    }));
 }
 unsafe extern "C" fn release(context: *mut c_void) {
-    drop(unsafe { Box::from_raw(context.cast::<Delivery>()) });
+    if context.is_null() {
+        return;
+    }
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        drop(unsafe { Box::from_raw(context.cast::<Delivery>()) });
+    }));
 }
 
 #[cfg(any(target_os = "macos", windows))]

@@ -66,6 +66,7 @@ public:
     ULONG STDMETHODCALLTYPE AddRef() override { return ++refs; }
     ULONG STDMETHODCALLTYPE Release() override { ULONG n = --refs; if (!n) delete this; return n; }
     HRESULT STDMETHODCALLTYPE Read(void *out, ULONG length, ULONG *read) override {
+        if (!out && length > 0) return E_POINTER;
         std::unique_lock<std::mutex> lock(mutex);
         ready.wait(lock, [&] { return ended || bytes.size() >= length; });
         ULONG n = static_cast<ULONG>((std::min)(static_cast<size_t>(length), bytes.size()));
@@ -111,7 +112,7 @@ static HRESULT find_token(const char *language, ISpObjectToken **out) {
     swprintf_s(attributes, L"Language=%x", static_cast<unsigned>(LANGIDFROMLCID(id)));
     ComPtr<IEnumSpObjectTokens> tokens;
     HRESULT hr = SpEnumTokens(SPCAT_RECOGNIZERS, attributes, nullptr, &tokens);
-    if (FAILED(hr)) return hr;
+    if (FAILED(hr) || !tokens) return FAILED(hr) ? hr : E_FAIL;
     return tokens->Next(1, out, nullptr) == S_OK ? S_OK : E_FAIL;
 }
 struct Recognition {
@@ -129,8 +130,17 @@ struct Recognition {
     Recognition(void *d, NTCallback c, NTRelease r) : delivery(d), callback(c), releaseContext(r) {}
     ~Recognition() {
         audio->end();
-        if (recognizer) recognizer->SetRecoState(SPRST_INACTIVE_WITH_PURGE);
-        audio->Release(); releaseContext(delivery);
+        if (grammar) grammar->SetDictationState(SPRS_INACTIVE);
+        if (recognizer) {
+            recognizer->SetRecoState(SPRST_INACTIVE_WITH_PURGE);
+            recognizer->SetInput(nullptr, FALSE);
+        }
+        grammar.Reset();
+        context.Reset();
+        stream.Reset();
+        recognizer.Reset();
+        audio->Release();
+        if (releaseContext && delivery) releaseContext(delivery);
     }
 };
 extern "C" {
@@ -140,16 +150,18 @@ size_t nt_system_languages(char *buffer, size_t length) {
     Apartment apartment;
     ComPtr<IEnumSpObjectTokens> tokens;
     std::string text;
-    if (SUCCEEDED(SpEnumTokens(SPCAT_RECOGNIZERS, nullptr, nullptr, &tokens))) {
+    if (SUCCEEDED(SpEnumTokens(SPCAT_RECOGNIZERS, nullptr, nullptr, &tokens)) && tokens) {
         ComPtr<ISpObjectToken> token;
         while (tokens->Next(1, &token, nullptr) == S_OK) {
             ComPtr<ISpDataKey> attributes;
             LPWSTR value = nullptr;
             if (SUCCEEDED(token->OpenKey(L"Attributes", &attributes)) && SUCCEEDED(attributes->GetStringValue(L"Language", &value))) {
-                wchar_t tag[LOCALE_NAME_MAX_LENGTH] = {};
-                LCID id = static_cast<LCID>(wcstoul(value, nullptr, 16));
-                if (LCIDToLocaleName(id, tag, LOCALE_NAME_MAX_LENGTH, 0)) { text += utf8(tag); text += '\n'; }
-                CoTaskMemFree(value);
+                if (value) {
+                    wchar_t tag[LOCALE_NAME_MAX_LENGTH] = {};
+                    LCID id = static_cast<LCID>(wcstoul(value, nullptr, 16));
+                    if (LCIDToLocaleName(id, tag, LOCALE_NAME_MAX_LENGTH, 0)) { text += utf8(tag); text += '\n'; }
+                    CoTaskMemFree(value);
+                }
             }
             token.Reset();
         }
@@ -183,14 +195,18 @@ void *nt_system_create(const char *language, void *delivery, NTCallback callback
     return session;
 }
 int nt_system_append(void *handle, const float *samples, size_t length) {
+    if (!handle || (!samples && length > 0)) return 0;
     return static_cast<Recognition *>(handle)->audio->append(samples, length) ? 1 : 0;
 }
 void nt_system_end(void *handle) {
+    if (!handle) return;
     auto session = static_cast<Recognition *>(handle);
     session->audio->end();
 }
 void nt_system_poll(void *handle) {
+    if (!handle) return;
     auto session = static_cast<Recognition *>(handle);
+    if (!session->context) return;
     for (;;) {
         Event event{};
         ULONG count = 0;
@@ -200,8 +216,10 @@ void nt_system_poll(void *handle) {
         }
         if (!count) break;
         if (event.eEventId == SPEI_RECOGNITION || event.eEventId == SPEI_HYPOTHESIS) {
+            auto *reco_result = reinterpret_cast<ISpRecoResult *>(event.lParam);
+            if (!reco_result) continue;
             LPWSTR value = nullptr;
-            if (SUCCEEDED(reinterpret_cast<ISpRecoResult *>(event.lParam)->GetText(SP_GETWHOLEPHRASE, SP_GETWHOLEPHRASE, TRUE, &value, nullptr))) {
+            if (SUCCEEDED(reco_result->GetText(SP_GETWHOLEPHRASE, SP_GETWHOLEPHRASE, TRUE, &value, nullptr)) && value) {
                 std::string text = utf8(value);
                 CoTaskMemFree(value);
                 if (event.eEventId == SPEI_RECOGNITION) {
@@ -219,5 +237,8 @@ void nt_system_poll(void *handle) {
         }
     }
 }
-void nt_system_close(void *handle) { delete static_cast<Recognition *>(handle); }
+void nt_system_close(void *handle) {
+    if (!handle) return;
+    delete static_cast<Recognition *>(handle);
+}
 }
