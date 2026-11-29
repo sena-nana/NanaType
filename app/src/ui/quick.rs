@@ -8,7 +8,7 @@ use nana_ui::icons_tabler as ti;
 use nana_ui::runtime::view::{EntityRef, IntoView, WithRefs, entity_ref, widget, with_refs};
 use nana_ui::runtime::{IconGlyph, Stack, TextChanged, TextInput, TextSubmitted};
 use nana_ui_core::ControlSize;
-use nana_ui_core::{AlignSpec, SemanticColorRole};
+use nana_ui_core::{AlignSpec, RadiusTier, SemanticColorRole};
 use nanatype_settings::Hotkey;
 
 use super::Ui;
@@ -33,7 +33,9 @@ pub fn quick_window(ui: Ui) -> WithRefs<impl IntoView, QuickRef> {
             .gap_step(gap::step::CONTROL)
             .padding_step(inset::step::BAR_X, inset::step::BAR_Y)
             .align(AlignSpec::Center)
-            .surface(SemanticColorRole::Background),
+            .surface(SemanticColorRole::Surface)
+            .border(SemanticColorRole::Border, kit::HAIRLINE)
+            .radius(RadiusTier::Full),
     )
     .key("quick-window")
     .bind(move |bar: &mut Stack| {
@@ -48,7 +50,7 @@ pub fn quick_window(ui: Ui) -> WithRefs<impl IntoView, QuickRef> {
     .children((
         widget(IconGlyph::new(ti::MESSAGE).size(icon::LG).decorative()).bind(
             |g: &mut IconGlyph| {
-                g.style.foreground = Some(SemanticColorRole::Muted);
+                g.style.foreground = Some(SemanticColorRole::Accent);
             },
         ),
         widget(input)

@@ -419,6 +419,7 @@ impl super::App {
         self.appearance.theme = theme;
         self.appearance.output_theme = output;
         self.ui.chrome_dark.set(chrome.dark);
+        self.ui.chrome_accent.set(chrome.accent);
         self.ui.chrome_contrast.set(chrome.high_contrast);
         self.tint_captions();
     }

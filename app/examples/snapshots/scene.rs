@@ -94,6 +94,12 @@ impl Scene {
         } else {
             nanatype_settings::ChromeMode::Light
         };
+        let accent = if std::env::var("NANATYPE_SNAPSHOT_ACCENT").is_ok_and(|v| v == "pink") {
+            nanatype_settings::ChromeAccent::Pink
+        } else {
+            nanatype_settings::ChromeAccent::Blue
+        };
+        settings.accessibility.accent = accent;
         if std::env::var_os("NANATYPE_SNAPSHOT_MATERIALS_OFF").is_some() {
             settings.skin.advanced_effects = false;
         }
@@ -106,10 +112,12 @@ impl Scene {
         }
         let theme = nanatype::ui::kit::theme::compile(nanatype::ui::kit::theme::Chrome {
             dark,
+            accent,
             high_contrast,
         });
         let ui = Ui::new(Arc::new(settings.clone()), skin.clone(), locale);
         ui.chrome_dark.set(dark);
+        ui.chrome_accent.set(accent);
         ui.chrome_contrast.set(high_contrast);
         if std::env::var_os("NANATYPE_SNAPSHOT_STATIC").is_some() {
             ui.reduced_motion.set(true);

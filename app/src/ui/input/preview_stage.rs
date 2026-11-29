@@ -98,6 +98,9 @@ fn reply_bar(ui: Ui) -> AnyView {
             widget(
                 Stack::row(0.0)
                     .gap_step(gap::step::TIGHT)
+                    .surface(SemanticColorRole::Selected)
+                    .radius(nana_ui_core::RadiusTier::Full)
+                    .padding_xy(inset::CHIP_X, inset::CHIP_Y)
                     .align(AlignSpec::Center)
                     .width(LengthSpec::Fill),
             )

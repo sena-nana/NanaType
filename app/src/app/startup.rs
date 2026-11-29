@@ -124,6 +124,7 @@ pub(super) fn ui(
         settings.accessibility.chrome,
         system_dark,
     ));
+    ui.chrome_accent.set(settings.accessibility.accent);
     ui.chrome_contrast
         .set(settings.accessibility.high_contrast(ctx.high_contrast()));
     ui.system_reduced_motion.set(ctx.reduced_motion());

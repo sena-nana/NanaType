@@ -20,7 +20,7 @@ fn image_tile(ui: Ui) -> AnyView {
         l.padding_left = Some(LengthSpec::Px(0.0));
         l.padding_right = Some(LengthSpec::Px(0.0));
     }
-    st.radius = Some(nana_ui_core::RadiusTier::Sm);
+    st.radius = Some(nana_ui_core::RadiusTier::Md);
     st.border = Some(SemanticColorRole::BorderStrong);
     st.foreground = Some(SemanticColorRole::Muted);
     widget(
@@ -196,7 +196,7 @@ pub(super) fn panel(ui: Ui) -> AnyView {
             }
         }),
     );
-    let mut search = kit::text_input("").placeholder(ui.now_t("tb-sticker-search"));
+    let mut search = kit::search_input("").placeholder(ui.now_t("tb-sticker-search"));
     let layout = Arc::make_mut(&mut search.style.layout);
     layout.width = Some(LengthSpec::Fill);
     layout.min_width = Some(LengthSpec::Px(0.0));

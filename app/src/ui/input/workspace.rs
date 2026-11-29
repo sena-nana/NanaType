@@ -380,10 +380,11 @@ fn phrase_card(index: usize, phrase: &nanatype_settings::QuickPhrase) -> AnyView
         l.padding_top = Some(LengthSpec::Px(gap::TIGHT));
         l.padding_bottom = Some(LengthSpec::Px(gap::TIGHT));
     }
-    st.radius = Some(nana_ui_core::RadiusTier::Sm);
-    st.border = Some(SemanticColorRole::Border);
+    st.radius = Some(nana_ui_core::RadiusTier::Md);
+    st.border = Some(SemanticColorRole::BorderSoft);
     st.background = Some(SemanticColorRole::Surface);
-    st.interaction.hovered.border = Some(SemanticColorRole::BorderStrong);
+    st.interaction.hovered.border = Some(SemanticColorRole::Accent);
+    st.interaction.hovered.background = Some(SemanticColorRole::Selected);
     let preview = phrase.markup.replace(['\r', '\n'], " ");
     widget(
         Button::new("")
@@ -615,17 +616,19 @@ pub(super) fn footer(ui: Ui) -> AnyView {
             } else {
                 modes(ui, mode)
             };
-            widget(
+            let bar = widget(
                 Stack::bar(0.0)
                     .gap_step(gap::step::CONTROL)
                     .width(LengthSpec::Fill)
-                    .height(LengthSpec::Px(crate::windows::INPUT_ACTIONS_H))
                     .padding_step(inset::step::BAR_X, inset::step::BAR_Y)
-                    .surface(SemanticColorRole::Subtle)
                     .align(AlignSpec::Center)
-                    .with_layout(|l| l.flex_shrink = Some(0.0)),
+                    .with_layout(|l| {
+                        l.height = Some(LengthSpec::Px(0.0));
+                        l.min_height = Some(LengthSpec::Px(0.0));
+                        l.flex_grow = Some(1.0);
+                        l.flex_shrink = Some(1.0);
+                    }),
             )
-            .key("input-actions")
             .children((
                 mode_control,
                 character_picker(ui),
@@ -663,7 +666,16 @@ pub(super) fn footer(ui: Ui) -> AnyView {
                     super::super::motion::press(cx, ui.reduced_motion.get_untracked());
                     cx.dispatch_program_all(Msg::Core(Cmd::Send));
                 }),
-            ))
+            ));
+            widget(
+                Stack::column(0.0)
+                    .width(LengthSpec::Fill)
+                    .height(LengthSpec::Px(crate::windows::INPUT_ACTIONS_H))
+                    .surface(SemanticColorRole::Surface)
+                    .with_layout(|l| l.flex_shrink = Some(0.0)),
+            )
+            .key("input-actions")
+            .children((crate::ui::kit::rule(), bar))
             .into_any()
         },
     )

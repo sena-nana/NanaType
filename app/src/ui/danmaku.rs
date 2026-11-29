@@ -838,12 +838,13 @@ pub fn chat_panel(ui: Ui) -> AnyView {
             (
                 ui.chat_width.get().round() as i32,
                 ui.chrome_dark.get(),
+                ui.chrome_accent.get(),
                 ui.chrome_contrast.get(),
                 ui.locale.get(),
                 ui.reduced_motion.get(),
             )
         },
-        move |(width, _, _, _, _)| {
+        move |(width, _, _, _, _, _)| {
             let width = *width as f32;
             widget(
                 Stack::column(0.0)

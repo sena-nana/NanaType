@@ -250,6 +250,7 @@ fn scaled_settings(page: settings::Page, percent: u32, high_contrast: bool) -> R
     let cx = doc.context_mut();
     cx.set_theme_tokens(compile(Chrome {
         dark: false,
+        accent: nanatype_settings::ChromeAccent::Blue,
         high_contrast,
     }))
     .unwrap();

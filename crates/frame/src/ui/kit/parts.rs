@@ -119,7 +119,7 @@ pub fn callout(tone: Tone, text: impl Into<String>) -> AnyView {
     nana_ui::runtime::view::callout(glyph, tone.status(), text.into()).into_any()
 }
 
-/// An icon on a tinted square: a list entry's lead mark.
+/// An icon on a tinted circle: a list entry's lead mark.
 pub fn icon_tile(glyph: Icon, size: f32, tone: Tone) -> AnyView {
     widget(
         Stack::row(0.0)
@@ -127,7 +127,7 @@ pub fn icon_tile(glyph: Icon, size: f32, tone: Tone) -> AnyView {
             .height(LengthSpec::Px(size))
             .align(AlignSpec::Center)
             .justify(JustifySpec::Center)
-            .radius(RadiusTier::Sm)
+            .radius(RadiusTier::Full)
             .surface_mix(SemanticColorMix::alpha(tone.role(), 0.12))
             .with_layout(|l| l.flex_shrink = Some(0.0)),
     )
@@ -166,7 +166,7 @@ pub fn empty_state<M: Send + 'static>(
             .action(
                 widget(
                     Button::new(label)
-                        .kind(ButtonKind::Text)
+                        .kind(ButtonKind::Subtle)
                         .size(ControlSize::Small),
                 )
                 .on_cx(move |_, _: &Activate, cx| cx.dispatch_program_all(msg())),
@@ -178,9 +178,13 @@ pub fn empty_state<M: Send + 'static>(
 
 /// A small button that sends `msg`.
 pub fn button<M: Send + 'static>(label: String, msg: impl Fn() -> M + Send + 'static) -> AnyView {
-    widget(Button::new(label).size(ControlSize::Small))
-        .on_cx(move |_, _: &Activate, cx| cx.dispatch_program_all(msg()))
-        .into_any()
+    widget(
+        Button::new(label)
+            .kind(ButtonKind::Subtle)
+            .size(ControlSize::Small),
+    )
+    .on_cx(move |_, _: &Activate, cx| cx.dispatch_program_all(msg()))
+    .into_any()
 }
 
 /// What a text field the caret is in paints: NanaUI's focus fill (its
@@ -198,6 +202,42 @@ pub fn text_input(value: impl Into<String>) -> TextInput {
     let mut input = TextInput::new(value);
     input.style.interaction.focused = FIELD_FOCUS;
     input
+}
+
+/// A capsule-shaped search field holding `value`, focused with [`FIELD_FOCUS`].
+pub fn search_input(value: impl Into<String>) -> TextInput {
+    let mut input = text_input(value);
+    input.style.radius = Some(RadiusTier::Full);
+    input
+}
+
+/// Style a [`ListItem`](nana_ui::runtime::ListItem) as a capsule navigation
+/// pill whose selected state uses the accent fill and `AccentText` foreground.
+pub fn accent_nav_item(item: &mut nana_ui::runtime::ListItem) {
+    item.style.radius = Some(RadiusTier::Full);
+    item.style.interaction.selected = SemanticPaint {
+        background: Some(SemanticColorRole::Accent),
+        foreground: Some(SemanticColorRole::AccentText),
+        ..SemanticPaint::default()
+    };
+    item.style.interaction.selected_hovered = SemanticPaint {
+        background: Some(SemanticColorRole::AccentStrong),
+        foreground: Some(SemanticColorRole::AccentText),
+        ..SemanticPaint::default()
+    };
+    item.style.interaction.selected_pressed = SemanticPaint {
+        background: Some(SemanticColorRole::AccentOnSoft),
+        foreground: Some(SemanticColorRole::AccentText),
+        ..SemanticPaint::default()
+    };
+    item.style.interaction.hovered = SemanticPaint {
+        background: Some(SemanticColorRole::Hover),
+        ..SemanticPaint::default()
+    };
+    item.style.interaction.pressed = SemanticPaint {
+        background: Some(SemanticColorRole::Active),
+        ..SemanticPaint::default()
+    };
 }
 
 /// A multi-line text field holding `value`, focused with [`FIELD_FOCUS`].

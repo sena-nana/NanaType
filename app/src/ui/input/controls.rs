@@ -337,10 +337,10 @@ fn tile_view(ui: Ui, tile: Tile, query: Signal<String>, hint: Signal<Option<Stri
         l.width = Some(LengthSpec::Fill);
         l.flex_shrink = Some(0.0);
     }
-    st.radius = Some(nana_ui_core::RadiusTier::Sm);
-    st.border = Some(SemanticColorRole::Border);
+    st.radius = Some(nana_ui_core::RadiusTier::Md);
+    st.border = Some(SemanticColorRole::BorderSoft);
     st.background = Some(SemanticColorRole::Surface);
-    st.interaction.hovered.border = Some(SemanticColorRole::BorderStrong);
+    st.interaction.hovered.border = Some(SemanticColorRole::Accent);
     widget(
         Button::new("")
             .accessible_name(tile.label)
@@ -427,7 +427,7 @@ fn heading(ui: Ui, group: &Group, index: u8, query: Signal<String>) -> AnyView {
 pub(super) fn panel(ui: Ui) -> AnyView {
     let query = signal(String::new());
     let hint = signal(None::<String>);
-    let mut search = kit::text_input("")
+    let mut search = kit::search_input("")
         .placeholder(ui.now_t("dock-controls-search"))
         .label(ui.now_t("dock-controls-search"));
     Arc::make_mut(&mut search.style.layout).width = Some(LengthSpec::Fill);
@@ -436,6 +436,7 @@ pub(super) fn panel(ui: Ui) -> AnyView {
             (
                 ui.locale.get(),
                 ui.chrome_dark.get(),
+                ui.chrome_accent.get(),
                 ui.chrome_contrast.get(),
                 ui.skin.with(|s| Arc::as_ptr(s) as usize),
             )

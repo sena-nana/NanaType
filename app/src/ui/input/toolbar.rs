@@ -282,13 +282,14 @@ pub(super) fn toolbar(ui: Ui) -> AnyView {
         (
             ui.locale.get(),
             ui.chrome_dark.get(),
+            ui.chrome_accent.get(),
             ui.chrome_contrast.get(),
             available_width.get() < COMPACT_BELOW,
             ui.skin.with(|s| Arc::as_ptr(s) as usize),
             ui.settings.with(|s| s.hotkeys.input.clone()),
         )
     };
-    dynamic(key, move |(_, _, _, compact, _, _)| {
+    dynamic(key, move |(_, _, _, _, compact, _, _)| {
         let compact = *compact;
         let [
             color_open,
@@ -454,6 +455,7 @@ pub(super) fn toolbar(ui: Ui) -> AnyView {
                 .gap_step(gap::step::HAIR)
                 .height(LengthSpec::Px(TOOLBAR_H))
                 .padding_step(inset::step::BAR_Y, nana_ui_core::SpacingStep::Sm)
+                .surface(SemanticColorRole::Surface)
                 .align(AlignSpec::Center)
                 .with_layout(|l| l.flex_shrink = Some(0.0)),
         )

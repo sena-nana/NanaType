@@ -59,6 +59,17 @@ pub enum ChromeMode {
     Dark,
 }
 
+/// Accent colour palette of the application's own windows (never the skins).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChromeAccent {
+    /// Lively clear azure blue.
+    #[default]
+    Blue,
+    /// Lively sakura / rose pink.
+    Pink,
+}
+
 /// High contrast for the application's own windows (never the skins).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -76,6 +87,7 @@ pub enum ContrastMode {
 #[serde(default)]
 pub struct AccessibilitySettings {
     pub chrome: ChromeMode,
+    pub accent: ChromeAccent,
     pub contrast: ContrastMode,
     /// Everything the windows draw, in percent of its size, on top of the
     /// system's display scale ([`UI_SCALE`]).
@@ -89,6 +101,7 @@ impl Default for AccessibilitySettings {
     fn default() -> Self {
         Self {
             chrome: ChromeMode::System,
+            accent: ChromeAccent::Blue,
             contrast: ContrastMode::System,
             ui_scale: 100,
             ui_scale_follows_system: false,

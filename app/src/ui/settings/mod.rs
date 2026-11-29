@@ -157,6 +157,7 @@ const GROUPS: &[(&str, &[Page])] = &[
 fn nav_row(ui: Ui, page: Page) -> AnyView {
     let selected = move || ui.page.get() == page;
     let mut item = ListItem::new("").size(nana_ui_core::ControlSize::Small);
+    crate::ui::kit::accent_nav_item(&mut item);
     if page == Page::About {
         let layout = Arc::make_mut(&mut item.style.layout);
         layout.flex_grow = Some(1.0);
@@ -174,7 +175,7 @@ fn nav_row(ui: Ui, page: Page) -> AnyView {
             widget(nana_ui::runtime::IconGlyph::new(page.icon()).size(icon::MD)).bind(
                 move |g: &mut nana_ui::runtime::IconGlyph| {
                     g.style.foreground = Some(if selected() {
-                        SemanticColorRole::Accent
+                        SemanticColorRole::AccentText
                     } else {
                         SemanticColorRole::Muted
                     });
@@ -210,6 +211,7 @@ fn theme_toggle(ui: Ui) -> AnyView {
     };
     widget(
         IconButton::new(if dark { ti::SUN } else { ti::MOON }, ui.now_t(key))
+            .kind(nana_ui::ButtonKind::Subtle)
             .size(ControlSize::Small)
             .with_tooltip(ui.now_t(key)),
     )
@@ -350,12 +352,17 @@ fn page_header(ui: Ui, page: Page) -> AnyView {
         let label = ui.now_t(back);
         widget(
             IconButton::new(ti::ARROW_LEFT, label.clone())
+                .kind(nana_ui::ButtonKind::Subtle)
                 .size(ControlSize::Small)
                 .with_tooltip(label),
         )
         .on(move |_: &Activate| pages::close_subpage(ui, page))
     });
-    widget(Stack::column(0.0).with_layout(|l| l.flex_shrink = Some(0.0)))
+    widget(
+        Stack::column(0.0)
+            .surface(SemanticColorRole::Surface)
+            .with_layout(|l| l.flex_shrink = Some(0.0)),
+    )
         .children((
             widget(
                 Stack::row(0.0)

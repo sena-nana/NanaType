@@ -382,8 +382,9 @@ fn quick_preview(ui: Ui) -> AnyView {
             .gap_step(gap::step::CONTROL)
             .padding_step(inset::step::BAR_X, inset::step::BAR_Y)
             .align(AlignSpec::Center)
-            .surface(SemanticColorRole::Background)
-            .radius(RadiusTier::Sm)
+            .surface(SemanticColorRole::Surface)
+            .border(SemanticColorRole::Border, crate::ui::kit::HAIRLINE)
+            .radius(RadiusTier::Full)
             .with_layout(|l| {
                 l.height = Some(LengthSpec::Px(crate::windows::QUICK_SIZE.1));
             }),
@@ -398,7 +399,7 @@ fn quick_preview(ui: Ui) -> AnyView {
     .children((
         widget(IconGlyph::new(ti::MESSAGE).size(icon::LG).decorative()).bind(
             |g: &mut IconGlyph| {
-                g.style.foreground = Some(SemanticColorRole::Muted);
+                g.style.foreground = Some(SemanticColorRole::Accent);
             },
         ),
         widget(Text::new(ui.now_t("general-quick-preview-text")).style(Type::Body.style())),
@@ -438,6 +439,31 @@ fn settings_body(ui: Ui) -> AnyView {
                                     "light" => ChromeMode::Light,
                                     "dark" => ChromeMode::Dark,
                                     _ => ChromeMode::System,
+                                }
+                            },
+                        ),
+                    ),
+                    row(
+                        ui,
+                        "general-accent",
+                        None,
+                        segmented(
+                            ui,
+                            select_keys(
+                                ui,
+                                &[
+                                    ("blue", "general-accent-blue"),
+                                    ("pink", "general-accent-pink"),
+                                ],
+                            ),
+                            |s| match s.accessibility.accent {
+                                nanatype_settings::ChromeAccent::Blue => "blue".into(),
+                                nanatype_settings::ChromeAccent::Pink => "pink".into(),
+                            },
+                            |s, v| {
+                                s.accessibility.accent = match v {
+                                    "pink" => nanatype_settings::ChromeAccent::Pink,
+                                    _ => nanatype_settings::ChromeAccent::Blue,
                                 }
                             },
                         ),

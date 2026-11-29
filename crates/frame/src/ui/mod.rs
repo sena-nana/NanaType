@@ -108,6 +108,8 @@ pub struct Stage {
     pub skin: Signal<Arc<Skin>>,
     /// Resolved application appearance, independent of the selected skin.
     pub chrome_dark: Signal<bool>,
+    /// Accent colour palette of the application's own windows.
+    pub chrome_accent: Signal<nanatype_settings::ChromeAccent>,
     /// The application's own windows paint in high contrast (never a skin).
     pub chrome_contrast: Signal<bool>,
     pub display: Signal<Arc<DisplayView>>,
@@ -217,6 +219,7 @@ impl Stage {
                 settings.accessibility.chrome,
                 false,
             )),
+            chrome_accent: signal(settings.accessibility.accent),
             chrome_contrast: signal(settings.accessibility.high_contrast(false)),
             locale: signal(locale),
             settings: signal(settings),
@@ -295,6 +298,7 @@ impl Stage {
     pub fn chrome(self) -> kit::theme::Chrome {
         kit::theme::Chrome {
             dark: self.chrome_dark.get(),
+            accent: self.chrome_accent.get(),
             high_contrast: self.chrome_contrast.get(),
         }
     }
@@ -303,6 +307,7 @@ impl Stage {
     pub fn chrome_untracked(self) -> kit::theme::Chrome {
         kit::theme::Chrome {
             dark: self.chrome_dark.get_untracked(),
+            accent: self.chrome_accent.get_untracked(),
             high_contrast: self.chrome_contrast.get_untracked(),
         }
     }
