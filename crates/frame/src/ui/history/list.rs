@@ -44,18 +44,22 @@ fn entry_view(
     let rule = (!first && !follows)
         .then(|| separator_view(&skin, gap))
         .flatten();
-    let message = message_view(ui, row_sig, follows, skin.clone(), settings, col_w);
+    let message = message_view(ui, row_sig, follows, skin.clone(), settings.clone(), col_w);
     // Older rows step back as new ones arrive; a search shows what it found
     // at full strength.
+    let direction = settings.history.direction;
     let message = match skin.history.recede {
         Some(recede) => widget(Stack::column(0.0).width(LengthSpec::Fill))
             .bind(move |s: &mut Stack| {
-                let rank = items.with(|shown| {
-                    shown
+                let rank = items.with(|shown| match direction {
+                    nanatype_settings::HistoryDirection::TopToBottom => {
+                        shown.iter().position(|k| *k == key).unwrap_or_default()
+                    }
+                    nanatype_settings::HistoryDirection::BottomToTop => shown
                         .iter()
                         .rev()
                         .position(|k| *k == key)
-                        .unwrap_or_default()
+                        .unwrap_or_default(),
                 });
                 let opacity = if query(ui).is_some() {
                     1.0
@@ -98,37 +102,44 @@ fn entry_view(
 /// already on screen moved.
 #[derive(Default)]
 struct SlideState {
+    direction: nanatype_settings::HistoryDirection,
     /// Each row's laid-out height, its gap included.
     heights: HashMap<u64, f32>,
+    /// Each row's height as of the previous settled pass.
+    laid_heights: HashMap<u64, f32>,
     /// The gap each row was last built with.
     gaps: HashMap<u64, f32>,
     /// The rows, and their gaps, as last laid out.
     order: Vec<u64>,
     laid_gaps: HashMap<u64, f32>,
-    /// The list's height, the viewport's and the scroll offset they made.
+    /// The list's height and the viewport's.
     content: f32,
     viewport: f32,
-    offset: Option<f32>,
+    ready: bool,
 }
 
 /// Rows already on screen glide to their new place instead of jumping
-/// there. `follow_end` scrolls to a new row at once, and the list's own
-/// FLIP sees no scroll; so the list's outer layer jumps back by each move
-/// and its inner layer eases the same distance back out. Each layout event
-/// adds only its own part of the move, so they may arrive in any order.
+/// there. `follow_end` scrolls to a new row at once (in `BottomToTop`), and
+/// the list's own FLIP sees no scroll; so the list's outer layer jumps back
+/// by each move and its inner layer eases the same distance back out. Each
+/// layout event adds only its own part of the move, so they may arrive in
+/// any order.
 #[derive(Clone)]
 struct Slide {
     state: Arc<Mutex<SlideState>>,
-    /// The sum of all moves so far: the outer layer sits this far down, the
-    /// inner layer eases to as far up.
+    /// The sum of all moves so far: the outer layer sits this far away, the
+    /// inner layer eases to as far back.
     travel: Signal<f32>,
     items: Computed<Vec<u64>>,
 }
 
 impl Slide {
-    fn new(items: Computed<Vec<u64>>) -> Self {
+    fn new(items: Computed<Vec<u64>>, direction: nanatype_settings::HistoryDirection) -> Self {
         Self {
-            state: Arc::default(),
+            state: Arc::new(Mutex::new(SlideState {
+                direction,
+                ..SlideState::default()
+            })),
             travel: signal(0.0),
             items,
         }
@@ -149,9 +160,17 @@ impl Slide {
     }
 
     fn viewport_laid_out(&self, height: f32) {
-        // Resizing the window changes `viewport` and therefore `(content - viewport)`,
-        // which should snap immediately without animating existing rows.
-        self.state.lock().unwrap().rebase_viewport(height);
+        // Resizing the window should snap immediately without animating existing rows.
+        let mut state = self.state.lock().unwrap();
+        if (state.viewport - height).abs() <= 0.01 {
+            return;
+        }
+        state.viewport = height;
+        let should_init = !state.ready;
+        drop(state);
+        if should_init {
+            self.settle();
+        }
     }
 
     fn settle(&self) {
@@ -164,40 +183,51 @@ impl Slide {
 }
 
 impl SlideState {
-    fn rebase_viewport(&mut self, height: f32) {
-        if (self.viewport - height).abs() <= 0.01 {
-            return;
-        }
-        self.viewport = height;
-        if self.content > 0.0 && self.viewport > 0.0 {
-            self.offset = Some((self.content - self.viewport).max(0.0));
-        }
-    }
-
-    /// How far the rows still shown moved down on screen since the last
-    /// call, which now lays out `order`.
+    /// How far the rows still shown moved up on screen since the last
+    /// call, which now lays out `order` (negative means down).
     fn moved(&mut self, order: Vec<u64>) -> f32 {
         if self.content <= 0.0 || self.viewport <= 0.0 {
             return 0.0;
         }
-        // `follow_end` keeps the list scrolled to its end.
-        let offset = (self.content - self.viewport).max(0.0);
-        let Some(was) = self.offset.replace(offset) else {
+        if !self.ready {
+            if !order.iter().all(|k| self.heights.contains_key(k)) {
+                return 0.0;
+            }
             self.remember(order);
+            self.ready = true;
             return 0.0;
-        };
-        // The first row still shown rose by the rows dropped above it and by
-        // the gap it no longer has.
-        let first = order
-            .iter()
-            .find_map(|key| Some((*key, self.order.iter().position(|k| k == key)?)));
-        let moved = first.map(|(key, at)| {
-            let dropped: f32 = self.order[..at]
-                .iter()
-                .map(|k| self.heights.get(k).copied().unwrap_or(0.0))
-                .sum();
+        }
+        // Pick the first row already laid out before and still shown now.
+        let first = order.iter().enumerate().find_map(|(new_at, key)| {
+            if !self.laid_heights.contains_key(key) {
+                return None;
+            }
+            let old_at = self.order.iter().position(|k| k == key)?;
+            Some((*key, old_at, new_at))
+        });
+        let moved = first.map(|(key, old_at, new_at)| {
+            let sum = |slice: &[u64], heights: &HashMap<u64, f32>| -> f32 {
+                slice
+                    .iter()
+                    .map(|k| heights.get(k).copied().unwrap_or(0.0))
+                    .sum()
+            };
             let gap = |gaps: &HashMap<u64, f32>| gaps.get(&key).copied().unwrap_or(0.0);
-            dropped + gap(&self.laid_gaps) - gap(&self.gaps) + offset - was
+            match self.direction {
+                nanatype_settings::HistoryDirection::TopToBottom => {
+                    let old_y = sum(&self.order[..old_at], &self.laid_heights)
+                        + gap(&self.laid_gaps);
+                    let new_y = sum(&order[..new_at], &self.heights) + gap(&self.gaps);
+                    old_y - new_y
+                }
+                nanatype_settings::HistoryDirection::BottomToTop => {
+                    let old_from_bottom = sum(&self.order[old_at..], &self.laid_heights)
+                        - gap(&self.laid_gaps);
+                    let new_from_bottom =
+                        sum(&order[new_at..], &self.heights) - gap(&self.gaps);
+                    new_from_bottom - old_from_bottom
+                }
+            }
         });
         self.remember(order);
         moved.unwrap_or(0.0)
@@ -205,6 +235,7 @@ impl SlideState {
 
     fn remember(&mut self, order: Vec<u64>) {
         self.heights.retain(|k, _| order.contains(k));
+        self.laid_heights.clone_from(&self.heights);
         self.gaps.retain(|k, _| order.contains(k));
         self.laid_gaps.clone_from(&self.gaps);
         self.order = order;
@@ -213,19 +244,16 @@ impl SlideState {
 
 /// Keep one `Signal<HistoryRow>` per visible key so individual row reveal ticks
 /// update only that row without forcing all other rows to inspect `ui.history`.
+/// Signals are created in each `each` item's own scope (`row_signal_for`) so
+/// `watch_effect` re-runs never dispose live row signals.
 fn sync_row_signals(map: &Mutex<HashMap<u64, Signal<HistoryRow>>>, rows: &[HistoryRow]) {
     let mut map = map.lock().unwrap();
     for row in rows {
-        match map.get(&row.key).copied() {
-            Some(sig) => {
-                sig.set_if_changed(row.clone());
-            }
-            None => {
-                map.insert(row.key, signal(row.clone()));
-            }
+        if let Some(sig) = map.get(&row.key).copied() {
+            sig.try_set_if_changed(row.clone());
         }
     }
-    map.retain(|k, _| rows.iter().any(|r| r.key == *k));
+    map.retain(|k, sig| sig.defined_at().is_some() && rows.iter().any(|r| r.key == *k));
 }
 
 fn row_signal_for(
@@ -233,14 +261,30 @@ fn row_signal_for(
     visible: Computed<Arc<Vec<HistoryRow>>>,
     key: u64,
 ) -> Option<Signal<HistoryRow>> {
-    if let Some(sig) = map.lock().unwrap().get(&key).copied() {
+    if let Some(sig) = map
+        .lock()
+        .unwrap()
+        .get(&key)
+        .copied()
+        .filter(|sig| sig.defined_at().is_some())
+    {
         return Some(sig);
     }
     let found = nana_ui::runtime::view::untrack(|| {
         visible.with(|rows| rows.iter().find(|r| r.key == key).cloned())
     })?;
     let mut guard = map.lock().unwrap();
-    Some(*guard.entry(key).or_insert_with(|| signal(found)))
+    let entry = guard.entry(key);
+    let sig = match entry {
+        std::collections::hash_map::Entry::Occupied(mut o) => {
+            if o.get().defined_at().is_none() {
+                *o.get_mut() = signal(found);
+            }
+            *o.get()
+        }
+        std::collections::hash_map::Entry::Vacant(v) => *v.insert(signal(found)),
+    };
+    Some(sig)
 }
 
 /// The settings the history window reads while it builds its rows; the
@@ -294,7 +338,8 @@ pub fn history_window_with(
         if ui.skin.with(|s| !s.history.group_speakers) {
             return Vec::new();
         }
-        shown_rows.with(|rows| follow_ups(rows))
+        let dir = ui.settings.with(|s| s.history.direction);
+        shown_rows.with(|rows| follow_ups(rows, dir))
     });
     // Rebuilding mounts every row anew, so only what the log is drawn from
     // rebuilds it: not every edit, which replaces the whole settings value,
@@ -316,7 +361,9 @@ pub fn history_window_with(
         let ms = std::time::Duration::from_millis(u64::from(skin.history.entrance_ms.min(2000)));
         let glide = glide_ease(&skin.history);
         let transition = entrance(&skin.history, reduced).map(|(transition, _)| transition);
-        let slide = transition.is_some().then(|| Slide::new(items));
+        let direction = settings.history.direction;
+        let bottom_to_top = direction == nanatype_settings::HistoryDirection::BottomToTop;
+        let slide = transition.is_some().then(|| Slide::new(items, direction));
         let col_w = computed({
             let skin = skin.clone();
             let settings = settings.clone();
@@ -330,9 +377,6 @@ pub fn history_window_with(
         let is_compact = computed(move || vp_h.get() < 180.0);
 
         let row_signals: Arc<Mutex<HashMap<u64, Signal<HistoryRow>>>> = Arc::default();
-        nana_ui::runtime::view::untrack(|| {
-            shown_rows.with(|rows| sync_row_signals(&row_signals, rows));
-        });
         let row_signals_effect = row_signals.clone();
         watch_effect(move || {
             shown_rows.with(|rows| sync_row_signals(&row_signals_effect, rows));
@@ -346,10 +390,12 @@ pub fn history_window_with(
             items,
             |k: &u64| *k,
             move |k: u64| {
+                let Some(row_sig) = row_signal_for(&row_signals, shown_rows, k) else {
+                    return widget(Stack::row(0.0)).into_any();
+                };
                 let slide = row_slide.clone();
                 let skin = row_skin.clone();
                 let settings = row_settings.clone();
-                let row_signals = row_signals.clone();
                 let h_for_key = skin.history.clone();
                 dynamic(
                     move || {
@@ -364,9 +410,6 @@ pub fn history_window_with(
                         )
                     },
                     move |(first, f, _)| {
-                        let Some(row_sig) = row_signal_for(&row_signals, shown_rows, k) else {
-                            return widget(Stack::row(0.0)).into_any();
-                        };
                         entry_view(
                             ui,
                             row_sig,
@@ -381,6 +424,7 @@ pub fn history_window_with(
                         )
                     },
                 )
+                .into_any()
             },
         );
         let list = match transition {
@@ -517,7 +561,7 @@ pub fn history_window_with(
                     {
                         let scroll = widget(
                             ScrollView::new(ScrollAxes::Vertical)
-                                .follow_end(true)
+                                .follow_end(bottom_to_top)
                                 .with_layout(|l| {
                                     l.flex_grow = Some(1.0);
                                     l.flex_shrink = Some(1.0);
@@ -525,11 +569,17 @@ pub fn history_window_with(
                                 }),
                         );
                         let travel_sig = slide.as_ref().map(|s| s.travel);
-                        let content = widget(Stack::column(0.0).with_layout(|l| {
-                            // A short log always starts at its content area's top;
-                            // follow_end still scrolls overflowing logs to the newest row.
+                        let justify = if bottom_to_top {
+                            nana_ui_core::JustifySpec::End
+                        } else {
+                            nana_ui_core::JustifySpec::Start
+                        };
+                        let content = widget(Stack::column(0.0).with_layout(move |l| {
+                            // `TopToBottom` starts at the top and puts the newest row first;
+                            // `BottomToTop` anchors short logs to the bottom and `follow_end`
+                            // keeps overflowing logs scrolled to the newest row at the end.
                             l.min_height = Some(LengthSpec::Percent(100.0));
-                            l.justify_content = nana_ui_core::JustifySpec::Start;
+                            l.justify_content = justify;
                         }))
                         .bind(move |s: &mut Stack| {
                             let compact = is_compact.get();

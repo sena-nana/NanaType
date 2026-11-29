@@ -2,10 +2,15 @@ use std::sync::Arc;
 
 use nanatype_core::HistoryRow;
 use nanatype_model::{HistoryItem, LineId};
+use nanatype_settings::HistoryDirection;
 
 use super::super::dialogue;
 use super::super::{SceneFrameDemand, Stage};
 use super::row::{FADE_FRAME_SLACK_MS, ROW_FADE_MS};
+
+pub(super) fn direction(ui: Stage) -> HistoryDirection {
+    ui.settings.with(|s| s.history.direction)
+}
 
 /// The visible suffix, excluding the line still on the dialogue box.
 #[derive(Clone, Copy)]
@@ -86,49 +91,68 @@ pub(super) fn continues(prev: &HistoryItem, row: &HistoryItem) -> bool {
 }
 
 /// The shown rows that continue the row above them.
-pub(super) fn follow_ups(shown: &[HistoryRow]) -> Vec<u64> {
+pub(super) fn follow_ups(shown: &[HistoryRow], direction: HistoryDirection) -> Vec<u64> {
     shown
         .windows(2)
-        .filter(|w| continues(&w[0].item, &w[1].item))
+        .filter(|w| match direction {
+            HistoryDirection::BottomToTop => continues(&w[0].item, &w[1].item),
+            HistoryDirection::TopToBottom => continues(&w[1].item, &w[0].item),
+        })
         .map(|w| w[1].key)
         .collect()
 }
 
-/// Visible rows in display order (oldest to newest within the visible window,
-/// or every matching row across the kept log during a search).
+/// Visible rows in display order (newest first in `TopToBottom`, oldest first
+/// in `BottomToTop`, across the whole kept log during a search).
 pub(super) fn visible_rows(ui: Stage) -> Arc<Vec<HistoryRow>> {
     let selection = selection(ui);
+    let dir = direction(ui);
     // A search looks through the whole kept log, not just the shown rows.
     if let Some(q) = query(ui) {
         return Arc::new(ui.history_rows.with(|rows| {
-            rows.iter()
-                .filter(|row| row.item.line.is_none() || row.item.line != selection.hidden)
-                .filter(|row| row_matches(row, &q))
-                .cloned()
-                .collect()
+            let matches = |row: &&HistoryRow| {
+                (row.item.line.is_none() || row.item.line != selection.hidden)
+                    && row_matches(row, &q)
+            };
+            match dir {
+                HistoryDirection::TopToBottom => rows.iter().rev().filter(matches).cloned().collect(),
+                HistoryDirection::BottomToTop => rows.iter().filter(matches).cloned().collect(),
+            }
         }));
     }
     Arc::new(ui.history_rows.with(|rows| {
         let mut shown: Vec<HistoryRow> = selected_rows(rows, selection).cloned().collect();
-        shown.reverse();
+        if dir == HistoryDirection::BottomToTop {
+            shown.reverse();
+        }
         shown
     }))
 }
 
 pub(super) fn visible_keys(ui: Stage) -> Vec<u64> {
     let selection = selection(ui);
+    let dir = direction(ui);
     if let Some(q) = query(ui) {
         return ui.history_rows.with(|rows| {
-            rows.iter()
-                .filter(|row| row.item.line.is_none() || row.item.line != selection.hidden)
-                .filter(|row| row_matches(row, &q))
-                .map(|row| row.key)
-                .collect()
+            let matches = |row: &&HistoryRow| {
+                (row.item.line.is_none() || row.item.line != selection.hidden)
+                    && row_matches(row, &q)
+            };
+            match dir {
+                HistoryDirection::TopToBottom => {
+                    rows.iter().rev().filter(matches).map(|r| r.key).collect()
+                }
+                HistoryDirection::BottomToTop => {
+                    rows.iter().filter(matches).map(|r| r.key).collect()
+                }
+            }
         });
     }
     ui.history_rows.with(|rows| {
         let mut keys: Vec<_> = selected_rows(rows, selection).map(|r| r.key).collect();
-        keys.reverse();
+        if dir == HistoryDirection::BottomToTop {
+            keys.reverse();
+        }
         keys
     })
 }

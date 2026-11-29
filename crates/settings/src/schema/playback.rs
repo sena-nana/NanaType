@@ -237,6 +237,17 @@ pub enum HistorySync {
     OnComplete,
 }
 
+/// Which end of the history list new rows enter from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HistoryDirection {
+    /// Newest row at the top; older rows flow downward.
+    #[default]
+    TopToBottom,
+    /// Newest row at the bottom; older rows rise upward from the bottom edge.
+    BottomToTop,
+}
+
 /// Whether the history leaves out the line still on the dialogue box, until
 /// the box clears or the next line replaces it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -341,6 +352,7 @@ pub struct HistorySettings {
     pub show_avatar: bool,
     pub show_name: bool,
     pub show_time: bool,
+    pub direction: HistoryDirection,
     pub sync: HistorySync,
     pub hide_latest: HideLatest,
     /// Live chat rows mixed into the list.
@@ -360,6 +372,7 @@ impl Default for HistorySettings {
             show_avatar: true,
             show_name: true,
             show_time: false,
+            direction: HistoryDirection::TopToBottom,
             sync: HistorySync::Reveal,
             hide_latest: HideLatest::Skin,
             chat: HistoryChat::default(),

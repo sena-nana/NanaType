@@ -85,8 +85,16 @@ mod tests {
         let shown = settings.history.visible_items as usize;
         assert_eq!(visible_keys(ui).len(), shown);
         // Found rows come from the whole kept log, by text or name, in any case.
+        // Default `TopToBottom` puts the newest match first.
         ui.history_search.set(Some(" NANA ".into()));
+        assert_eq!(visible_keys(ui), [3, 1]);
+        ui.settings.update(|s| {
+            let mut next = (**s).clone();
+            next.history.direction = nanatype_settings::HistoryDirection::BottomToTop;
+            *s = Arc::new(next);
+        });
         assert_eq!(visible_keys(ui), [1, 3]);
+        ui.settings.set(Arc::new(settings.clone()));
         ui.history_search.set(Some("NIGHT".into()));
         assert_eq!(visible_keys(ui), [2]);
         ui.history_search.set(Some(String::new()));
@@ -290,7 +298,7 @@ mod tests {
         assert_eq!(fade_schedule(ui, 5701), FadeSchedule::default());
         ui.settings
             .update(|s| Arc::make_mut(s).history.visible_items = 2);
-        assert_eq!(visible_keys(ui), [1, 2]);
+        assert_eq!(visible_keys(ui), [2, 1]);
         assert!(fade_schedule(ui, 2000).animating);
         ui.settings
             .update(|s| Arc::make_mut(s).history.visible_items = 0);
@@ -432,6 +440,25 @@ mod tests {
         visible: u32,
         dress: impl FnOnce(&mut nanatype_theme::History),
     ) -> (Stage, nana_ui_devtools::agent::RuntimeAgentSession) {
+        motion_log_dir(
+            w,
+            h,
+            rows,
+            visible,
+            nanatype_settings::HistoryDirection::TopToBottom,
+            dress,
+        )
+    }
+
+    /// [`motion_log`] with explicit `direction` and `dress`.
+    fn motion_log_dir(
+        w: u32,
+        h: u32,
+        rows: u64,
+        visible: u32,
+        direction: nanatype_settings::HistoryDirection,
+        dress: impl FnOnce(&mut nanatype_theme::History),
+    ) -> (Stage, nana_ui_devtools::agent::RuntimeAgentSession) {
         use nana_ui::runtime::{DocumentId, RuntimeDocument};
         use nana_ui_devtools::agent::{AgentSession, RuntimeAgentSession};
         let mut skin = Skin::default();
@@ -440,6 +467,7 @@ mod tests {
         skin.history.group_speakers = false;
         dress(&mut skin.history);
         let mut settings = nanatype_settings::Settings::default();
+        settings.history.direction = direction;
         settings.history.show_avatar = false;
         settings.history.show_name = false;
         settings.history.show_time = false;
@@ -518,7 +546,14 @@ mod tests {
 
     #[test]
     fn a_new_row_rises_and_fades_in() {
-        let (ui, mut session) = motion_log(300, 480, 1, 30);
+        let (ui, mut session) = motion_log_dir(
+            300,
+            480,
+            1,
+            30,
+            nanatype_settings::HistoryDirection::BottomToTop,
+            |_| {},
+        );
         let before = bubbles(&mut session, 5_000);
         assert_eq!(before.len(), 1, "{before:?}");
         push_row(ui, &mut session, 2, 5_000);
@@ -532,6 +567,29 @@ mod tests {
             entering.0 > done[1].0,
             "the new row rises into place: {mid:?} -> {done:?}"
         );
+    }
+
+    #[test]
+    fn a_new_row_enters_at_top_and_slides_older_rows_down() {
+        let (ui, mut session) = motion_log(300, 480, 1, 30);
+        let before = bubbles(&mut session, 5_000);
+        assert_eq!(before.len(), 1, "{before:?}");
+        push_row(ui, &mut session, 2, 5_000);
+        let mid = bubbles(&mut session, 5_060);
+        let done = bubbles(&mut session, 5_600);
+        assert_eq!(done.len(), 2, "{done:?}");
+        assert!(done[0].2 && done[1].2, "both rows settle opaque: {done:?}");
+        assert!(
+            done[1].0 > before[0].0,
+            "older row sits below the new row: {before:?} -> {done:?}"
+        );
+        let moving_old = mid.iter().find(|b| b.2).unwrap();
+        assert!(
+            before[0].0 < moving_old.0 && moving_old.0 < done[1].0,
+            "the old row slides down rather than jumping: {before:?} -> {mid:?} -> {done:?}"
+        );
+        let entering = mid.first().unwrap();
+        assert!(!entering.2, "the new row is still fading in: {mid:?}");
     }
 
     #[test]
@@ -563,11 +621,22 @@ mod tests {
                 assert_ne!(mid, done, "{entrance:?} {ease:?} does not play");
             }
         }
+        // Check pure entrance direction on the first row (without list slide).
+        let solo = |entrance| {
+            let (ui, mut session) = motion_log_with(300, 480, 0, 30, |h| {
+                h.entrance = entrance;
+                h.entrance_ease = HistoryEase::Smooth;
+                h.entrance_ms = 400;
+            });
+            bubbles(&mut session, 5_000);
+            push_row(ui, &mut session, 1, 5_000);
+            (bubbles(&mut session, 5_100), bubbles(&mut session, 6_000))
+        };
         // A dropped row comes from above, an unfolding one grows downwards.
-        let (mid, done) = rest(Drop, HistoryEase::Smooth);
-        assert!(mid[1].0 < done[1].0, "{mid:?} -> {done:?}");
-        let (mid, done) = rest(Unfold, HistoryEase::Smooth);
-        assert!(mid[1].1 < done[1].1, "{mid:?} -> {done:?}");
+        let (mid, done) = solo(Drop);
+        assert!(mid[0].0 < done[0].0, "{mid:?} -> {done:?}");
+        let (mid, done) = solo(Unfold);
+        assert!(mid[0].1 < done[0].1, "{mid:?} -> {done:?}");
     }
 
     #[test]
@@ -576,7 +645,7 @@ mod tests {
             let (ui, mut session) = motion_log_with(300, 480, 1, 30, |h| h.entrance_ms = ms);
             bubbles(&mut session, 5_000);
             push_row(ui, &mut session, 2, 5_000);
-            !bubbles(&mut session, 5_000 + at).last().unwrap().2
+            !bubbles(&mut session, 5_000 + at).first().unwrap().2
         };
         assert!(!playing(80, 150), "an 80ms entrance is over by 150ms");
         assert!(
@@ -587,25 +656,38 @@ mod tests {
 
     #[test]
     fn older_rows_step_back_behind_the_newest() {
-        let (ui, mut session) = motion_log_with(300, 480, 2, 30, |h| {
-            h.recede = Some(nanatype_theme::HistoryRecede {
-                step: 0.3,
-                floor: 0.2,
+        for (dir, before_want, after_want) in [
+            (
+                nanatype_settings::HistoryDirection::TopToBottom,
+                vec![true, false],
+                vec![true, false, false],
+            ),
+            (
+                nanatype_settings::HistoryDirection::BottomToTop,
+                vec![false, true],
+                vec![false, false, true],
+            ),
+        ] {
+            let (ui, mut session) = motion_log_dir(300, 480, 2, 30, dir, |h| {
+                h.recede = Some(nanatype_theme::HistoryRecede {
+                    step: 0.3,
+                    floor: 0.2,
+                });
             });
-        });
-        let before = bubbles(&mut session, 5_000);
-        assert_eq!(
-            before.iter().map(|b| b.2).collect::<Vec<_>>(),
-            [false, true],
-            "only the newest row is at full strength: {before:?}"
-        );
-        push_row(ui, &mut session, 3, 5_000);
-        let done = bubbles(&mut session, 6_000);
-        assert_eq!(
-            done.iter().map(|b| b.2).collect::<Vec<_>>(),
-            [false, false, true],
-            "the row that was newest stepped back: {done:?}"
-        );
+            let before = bubbles(&mut session, 5_000);
+            assert_eq!(
+                before.iter().map(|b| b.2).collect::<Vec<_>>(),
+                before_want,
+                "{dir:?}: only the newest row is at full strength: {before:?}"
+            );
+            push_row(ui, &mut session, 3, 5_000);
+            let done = bubbles(&mut session, 6_000);
+            assert_eq!(
+                done.iter().map(|b| b.2).collect::<Vec<_>>(),
+                after_want,
+                "{dir:?}: the row that was newest stepped back: {done:?}"
+            );
+        }
     }
 
     #[test]
@@ -631,7 +713,14 @@ mod tests {
 
     #[test]
     fn rows_slide_up_when_a_new_row_overflows_the_log() {
-        let (ui, mut session) = motion_log(300, 200, 3, 30);
+        let (ui, mut session) = motion_log_dir(
+            300,
+            200,
+            3,
+            30,
+            nanatype_settings::HistoryDirection::BottomToTop,
+            |_| {},
+        );
         let before = bubbles(&mut session, 5_000);
         push_row(ui, &mut session, 4, 5_000);
         let mid = bubbles(&mut session, 5_060);
@@ -656,14 +745,21 @@ mod tests {
 
     #[test]
     fn rows_close_the_gap_when_the_oldest_row_drops_out() {
-        let (ui, mut session) = motion_log(300, 480, 2, 2);
+        // BottomToTop: row 2 moves up from second place to first.
+        let (ui, mut session) = motion_log_dir(
+            300,
+            480,
+            2,
+            2,
+            nanatype_settings::HistoryDirection::BottomToTop,
+            |_| {},
+        );
         let before = bubbles(&mut session, 5_000);
         assert_eq!(before.len(), 2, "{before:?}");
         push_row(ui, &mut session, 3, 5_000);
         let mid = bubbles(&mut session, 5_060);
         let done = bubbles(&mut session, 5_600);
         assert_eq!(done.len(), 2, "{done:?}");
-        // Row 2 moves from the second place to the first.
         let (from, to) = (before[1].0, done[0].0);
         let moving = mid.iter().find(|b| b.2).unwrap().0;
         // Part of the way: not a jump to the end, nor just the lost gap.
@@ -672,80 +768,140 @@ mod tests {
             (0.3..0.97).contains(&progress),
             "row 2 slides up into the gap: {from} -> {moving} -> {to}"
         );
+
+        // TopToBottom: row 2 moves down from first place to second while row 1 drops.
+        let (ui, mut session) = motion_log(300, 480, 2, 2);
+        let before = bubbles(&mut session, 5_000);
+        assert_eq!(before.len(), 2, "{before:?}");
+        push_row(ui, &mut session, 3, 5_000);
+        let mid = bubbles(&mut session, 5_060);
+        let done = bubbles(&mut session, 5_600);
+        assert_eq!(done.len(), 2, "{done:?}");
+        let (from, to) = (before[0].0, done[1].0);
+        let moving = mid.iter().find(|b| b.2).unwrap().0;
+        let progress = (moving - from) as f32 / (to - from) as f32;
+        assert!(
+            (0.3..0.97).contains(&progress),
+            "row 2 slides down as row 3 enters: {from} -> {moving} -> {to}"
+        );
     }
 
     #[test]
     fn resizing_the_window_does_not_slide_the_log() {
         use nana_ui_devtools::agent::AgentSession;
-        let (_, mut session) = motion_log(300, 200, 4, 30);
-        bubbles(&mut session, 5_000);
-        let built = ROWS_BUILT.get();
-        session.set_viewport(300, 260, 1.0).unwrap();
-        let t = std::time::Duration::from_millis(5_000);
-        session.document_mut().context_mut().advance_animations(t);
-        crate::clock::capture_at(5_000, || session.flush().unwrap());
-        let mid = bubbles(&mut session, 5_060);
-        let done = bubbles(&mut session, 5_600);
-        assert_eq!(mid, done, "a resize lands at once");
-        session.set_viewport(360, 260, 1.0).unwrap();
-        crate::clock::capture_at(5_600, || session.flush().unwrap());
-        assert_eq!(
-            ROWS_BUILT.get(),
-            built,
-            "resizing the history window must not remount rows"
-        );
+        for dir in [
+            nanatype_settings::HistoryDirection::TopToBottom,
+            nanatype_settings::HistoryDirection::BottomToTop,
+        ] {
+            let (_, mut session) = motion_log_dir(300, 200, 4, 30, dir, |_| {});
+            bubbles(&mut session, 5_000);
+            let built = ROWS_BUILT.get();
+            session.set_viewport(300, 260, 1.0).unwrap();
+            let t = std::time::Duration::from_millis(5_000);
+            session.document_mut().context_mut().advance_animations(t);
+            crate::clock::capture_at(5_000, || session.flush().unwrap());
+            let mid = bubbles(&mut session, 5_060);
+            let done = bubbles(&mut session, 5_600);
+            assert_eq!(mid, done, "{dir:?}: a resize lands at once");
+            session.set_viewport(360, 260, 1.0).unwrap();
+            crate::clock::capture_at(5_600, || session.flush().unwrap());
+            assert_eq!(
+                ROWS_BUILT.get(),
+                built,
+                "{dir:?}: resizing the history window must not remount rows"
+            );
+        }
     }
 
     #[test]
     fn changing_a_setting_keeps_the_rows_on_screen() {
-        // The log overflows and has slid up for new rows a few times.
-        let (ui, mut session) = motion_log(300, 200, 3, 30);
-        bubbles(&mut session, 1_000);
-        for (key, at) in [(4, 1_000), (5, 2_000), (6, 3_000)] {
-            push_row(ui, &mut session, key, at);
-            bubbles(&mut session, at + 600);
-        }
-        let before = bubbles(&mut session, 5_000);
-        // The app replaces the whole settings value on every edit.
-        let edit = |session: &mut nana_ui_devtools::agent::RuntimeAgentSession,
-                    at: u64,
-                    change: fn(&mut nanatype_settings::Settings)| {
-            ui.settings.update(|s| {
-                let mut next = (**s).clone();
-                change(&mut next);
-                *s = Arc::new(next);
+        for dir in [
+            nanatype_settings::HistoryDirection::TopToBottom,
+            nanatype_settings::HistoryDirection::BottomToTop,
+        ] {
+            // The log overflows and has slid for new rows a few times.
+            let (ui, mut session) = motion_log_dir(300, 200, 3, 30, dir, |_| {});
+            bubbles(&mut session, 1_000);
+            for (key, at) in [(4, 1_000), (5, 2_000), (6, 3_000)] {
+                push_row(ui, &mut session, key, at);
+                bubbles(&mut session, at + 600);
+            }
+            let before = bubbles(&mut session, 5_000);
+            // The app replaces the whole settings value on every edit.
+            let edit = |session: &mut nana_ui_devtools::agent::RuntimeAgentSession,
+                        at: u64,
+                        change: fn(&mut nanatype_settings::Settings)| {
+                ui.settings.update(|s| {
+                    let mut next = (**s).clone();
+                    change(&mut next);
+                    *s = Arc::new(next);
+                });
+                let t = std::time::Duration::from_millis(at);
+                session.document_mut().context_mut().advance_animations(t);
+                crate::clock::capture_at(at, || session.flush().unwrap());
+            };
+            // A setting the log does not draw from neither rebuilds its rows
+            // (every row would mount anew) nor moves them.
+            let built = ROWS_BUILT.get();
+            edit(&mut session, 5_000, |s| s.sound.master = 0.5);
+            edit(&mut session, 5_000, |s| {
+                s.overlays.display.always_on_top ^= true
             });
-            let t = std::time::Duration::from_millis(at);
-            session.document_mut().context_mut().advance_animations(t);
-            crate::clock::capture_at(at, || session.flush().unwrap());
-        };
-        // A setting the log does not draw from neither rebuilds its rows
-        // (every row would mount anew) nor moves them.
-        let built = ROWS_BUILT.get();
-        edit(&mut session, 5_000, |s| s.sound.master = 0.5);
-        edit(&mut session, 5_000, |s| {
-            s.overlays.display.always_on_top ^= true
-        });
-        assert_eq!(
-            ROWS_BUILT.get(),
-            built,
-            "unrelated settings rebuilt the rows"
+            assert_eq!(
+                ROWS_BUILT.get(),
+                built,
+                "{dir:?}: unrelated settings rebuilt the rows"
+            );
+            let mid = bubbles(&mut session, 5_060);
+            let done = bubbles(&mut session, 5_600);
+            assert_eq!(
+                mid, before,
+                "{dir:?}: rows on screen stay put: {before:?} -> {mid:?}"
+            );
+            assert_eq!(done, before);
+            // One it does draw from still reaches the rows.
+            edit(&mut session, 6_000, |s| s.history.show_time = true);
+            assert!(
+                ROWS_BUILT.get() > built,
+                "{dir:?}: the log ignored its own setting"
+            );
+        }
+    }
+
+    #[test]
+    fn history_direction_anchors_short_logs_at_top_or_bottom() {
+        let (_, mut top_session) = motion_log_dir(
+            300,
+            480,
+            2,
+            30,
+            nanatype_settings::HistoryDirection::TopToBottom,
+            |_| {},
         );
-        let mid = bubbles(&mut session, 5_060);
-        let done = bubbles(&mut session, 5_600);
-        assert_eq!(
-            mid, before,
-            "rows on screen stay put: {before:?} -> {mid:?}"
+        let top = bubbles(&mut top_session, 5_000);
+        assert_eq!(top.len(), 2, "{top:?}");
+        assert!(top[0].0 < 100, "top-to-bottom starts near top: {top:?}");
+
+        let (_, mut bottom_session) = motion_log_dir(
+            300,
+            480,
+            2,
+            30,
+            nanatype_settings::HistoryDirection::BottomToTop,
+            |_| {},
         );
-        assert_eq!(done, before);
-        // One it does draw from still reaches the rows.
-        edit(&mut session, 6_000, |s| s.history.show_time = true);
-        assert!(ROWS_BUILT.get() > built, "the log ignored its own setting");
+        let bottom = bubbles(&mut bottom_session, 5_000);
+        assert_eq!(bottom.len(), 2, "{bottom:?}");
+        assert!(
+            bottom[1].1 > 400,
+            "bottom-to-top anchors near bottom: {bottom:?}"
+        );
     }
 
     #[test]
     fn rows_of_one_speaker_close_together_group() {
         use SourceKind::{Chat, Typewriter};
+        use nanatype_settings::HistoryDirection::{BottomToTop, TopToBottom};
         let rows: Vec<HistoryRow> = [
             item("Nana", Typewriter, 0),
             item("Nana", Typewriter, 30),
@@ -764,9 +920,14 @@ mod tests {
         .collect();
         // A chat row with the streamer's name, a two-minute pause and a new
         // speaker each start a group.
-        assert_eq!(follow_ups(&rows), [1]);
+        assert_eq!(follow_ups(&rows, BottomToTop), [1]);
         // The first shown row always has its header.
-        assert_eq!(follow_ups(&rows[1..]), Vec::<u64>::new());
+        assert_eq!(follow_ups(&rows[1..], BottomToTop), Vec::<u64>::new());
+        // In `TopToBottom`, the newer row sits above and keeps the header; the
+        // older row below it continues the group.
+        let mut top_rows = rows.clone();
+        top_rows.reverse();
+        assert_eq!(follow_ups(&top_rows, TopToBottom), [0]);
     }
 
     #[test]

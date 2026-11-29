@@ -14,9 +14,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub use general::{
-    AccessibilitySettings, AssetSettings, Character, ChromeMode, ContrastMode, DiagnosticsSettings,
-    General, InputMode, InputPresence, MAX_CHARACTERS, MAX_MATCH_WORD_CHARS, MAX_MATCH_WORDS,
-    ONBOARDING_STEPS, PerformanceSettings, QuickPhrase, STICKER_SCALE, StreamRoute,
+    AccessibilitySettings, AssetSettings, Character, ChromeAccent, ChromeMode, ContrastMode,
+    DiagnosticsSettings, General, InputMode, InputPresence, MAX_CHARACTERS, MAX_MATCH_WORD_CHARS,
+    MAX_MATCH_WORDS, ONBOARDING_STEPS, PerformanceSettings, QuickPhrase, STICKER_SCALE, StreamRoute,
     TelegramSettings, TextMatchSettings, UI_SCALE, UpdateSettings,
 };
 pub use hotkeys::{Hotkey, HotkeySettings, InputKey, InputKeys, ProfileHotkey, Refusal};
@@ -27,9 +27,9 @@ pub use integrations::{
     OscSettings, TwitchSettings, VtsSettings, WsSettings,
 };
 pub use playback::{
-    ChatFilter, HideLatest, HistoryArchive, HistoryChat, HistorySettings, HistorySync,
-    KeystrokeScheme, PlaybackSettings, SoundSettings, SpeechBackend, SpeechMode, SpeechSettings,
-    TTS_RATE, TtsSettings,
+    ChatFilter, HideLatest, HistoryArchive, HistoryChat, HistoryDirection, HistorySettings,
+    HistorySync, KeystrokeScheme, PlaybackSettings, SoundSettings, SpeechBackend, SpeechMode,
+    SpeechSettings, TTS_RATE, TtsSettings,
 };
 pub use skin::{
     CaptureBackground, DEFAULT_SKIN, Lock, MAX_SKIN_PARAMS, NameSide, OUTPUT_MAX_LONG,

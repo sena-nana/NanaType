@@ -2061,3 +2061,26 @@ fn another_editions_bilibili_source_loads_and_is_written_back() {
     let comet: BilibiliSource = serde_json::from_str(r#""comet""#).unwrap();
     assert_eq!(comet, BilibiliSource::Comet);
 }
+
+#[test]
+fn history_direction_defaults_to_top_to_bottom_and_round_trips() {
+    assert_eq!(
+        Settings::default().history.direction,
+        HistoryDirection::TopToBottom
+    );
+    let legacy: Settings = serde_json::from_str(r#"{"history":{"visible_items":10}}"#).unwrap();
+    assert_eq!(legacy.history.direction, HistoryDirection::TopToBottom);
+    assert_eq!(legacy.history.visible_items, 10);
+
+    for (dir, wire) in [
+        (HistoryDirection::TopToBottom, "top_to_bottom"),
+        (HistoryDirection::BottomToTop, "bottom_to_top"),
+    ] {
+        let mut s = Settings::default();
+        s.history.direction = dir;
+        let json = serde_json::to_value(&s).unwrap();
+        assert_eq!(json["history"]["direction"], wire);
+        let restored: Settings = serde_json::from_value(json).unwrap();
+        assert_eq!(restored.history.direction, dir);
+    }
+}

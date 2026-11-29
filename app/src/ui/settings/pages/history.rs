@@ -14,6 +14,32 @@ pub(super) fn history(ui: Ui) -> AnyView {
                 ui,
                 "",
                 vec![
+                    row_tip(
+                        ui,
+                        "history-direction",
+                        "history-direction-hint",
+                        segmented(
+                            ui,
+                            select_keys(
+                                ui,
+                                &[
+                                    ("top", "history-direction-top"),
+                                    ("bottom", "history-direction-bottom"),
+                                ],
+                            ),
+                            |s| match s.history.direction {
+                                HistoryDirection::TopToBottom => "top".into(),
+                                HistoryDirection::BottomToTop => "bottom".into(),
+                            },
+                            |s, v| {
+                                s.history.direction = if v == "bottom" {
+                                    HistoryDirection::BottomToTop
+                                } else {
+                                    HistoryDirection::TopToBottom
+                                }
+                            },
+                        ),
+                    ),
                     row(
                         ui,
                         "history-sync",
