@@ -1,10 +1,9 @@
-//! The framework NanaType and NanaType Editor share: the skin renderer
-//! (dialogue box, history, input box), the UI kit, the isolated skin preview,
-//! the plugin worker host, the media server and where files live.
+//! NanaType application framework: the skin renderer (dialogue box, history,
+//! input box), the UI kit, the isolated skin preview, the plugin worker host,
+//! the media server and where files live.
 //!
-//! Neither product's features live here: live chat, P2P, stickers, outputs
-//! and hotkeys stay in `nanatype`; drafts, signing and the debugger stay in
-//! `nanatype-editor`.
+//! Application-specific features (live chat, stickers, outputs and hotkeys)
+//! stay in `nanatype`.
 
 #![recursion_limit = "512"]
 
@@ -24,10 +23,9 @@ pub mod skin_fonts;
 pub mod skin_theme;
 pub mod ui;
 
-/// Run as a plugin worker when this process was started as one. Both products
-/// call this first in `main`: the host re-launches its own executable with
-/// [`nanatype_plugins::WORKER_ARG`], so live plugins and the debugger need no
-/// extra binary.
+/// Run as a plugin worker when this process was started as one. The app calls
+/// this first in `main`: the host re-launches its own executable with
+/// [`nanatype_plugins::WORKER_ARG`], so plugins need no extra binary.
 pub fn worker_entry() -> bool {
     if std::env::args().nth(1).as_deref() == Some(nanatype_plugins::WORKER_ARG) {
         nanatype_plugins::run_worker();

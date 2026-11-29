@@ -1,6 +1,6 @@
 # 统一包整体设计（项目记录）
 
-总任务：[NanaType #4](https://github.com/sena-nana/NanaType/issues/4)；分阶段验收见[分阶段计划](package-roadmap.md)，编辑器使用见 [package-editor.md](package-editor.md)。本文是目标格式与安全边界；未合并阶段不应当作当前稳定接口。
+总任务：[NanaType #4](https://github.com/sena-nana/NanaType/issues/4)；分阶段验收见[分阶段计划](package-roadmap.md)。本文是目标格式与安全边界；未合并阶段不应当作当前稳定接口。
 
 ## 结论与边界
 

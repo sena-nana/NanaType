@@ -3626,37 +3626,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "nanatype-editor"
-version = "0.5.0-pre.1"
-dependencies = [
- "blake3",
- "embed-resource",
- "image",
- "nana-ui",
- "nana-ui-core",
- "nana-ui-devtools",
- "nana-ui-platform",
- "nanatype-audio",
- "nanatype-diag",
- "nanatype-frame",
- "nanatype-i18n",
- "nanatype-markup",
- "nanatype-model",
- "nanatype-plugins",
- "nanatype-secrets",
- "nanatype-settings",
- "nanatype-theme",
- "notify",
- "objc2 0.6.4",
- "objc2-app-kit 0.3.2",
- "objc2-foundation 0.3.2",
- "serde",
- "serde_json",
- "tempfile",
- "zip",
-]
-
-[[package]]
 name = "nanatype-frame"
 version = "0.5.0-pre.1"
 dependencies = [
@@ -3822,7 +3791,6 @@ dependencies = [
  "serde_json",
  "tempfile",
  "toml",
- "toml_edit",
  "ttf-parser",
  "unicode-segmentation",
  "zip",
@@ -5982,7 +5950,6 @@ dependencies = [
  "indexmap",
  "toml_datetime",
  "toml_parser",
- "toml_writer",
  "winnow",
 ]
 

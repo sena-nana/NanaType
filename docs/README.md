@@ -25,7 +25,6 @@
 
 ## 制作者
 
-- [NanaType Editor 包编辑器](package-editor.md)：创建、预览、签名和调试包。
 - [皮肤格式](skins.md)：制作皮肤、音效包和响应式布局。
 - [插件与包接口](plugins.md)：Lua 插件、声明式数据和安全边界。
 - [字体](fonts.md)：安装与引用字体。

@@ -1,5 +1,4 @@
-//! Plugin worker processes, shared by live plugins and the package editor's
-//! debugger, and short background jobs that post one message back.
+//! Plugin worker processes and short background jobs that post one message back.
 use nana_ui::RuntimeProgramContext;
 use nanatype_plugins::{PluginProcess, WorkerResponse};
 use std::sync::{
@@ -28,8 +27,8 @@ enum WorkerState {
     Stopped,
 }
 
-/// Creates and reaps the OS process off the UI thread, shared by live plugins
-/// and the editor debugger. Pending events share the production queue budget.
+/// Creates and reaps the OS process off the UI thread. Pending events share
+/// the production queue budget.
 pub struct Worker {
     state: Arc<Mutex<WorkerState>>,
     cancelled: Arc<AtomicBool>,

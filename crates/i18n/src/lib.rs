@@ -1,9 +1,8 @@
 //! UI strings.
 //!
 //! Strings live in Fluent files under `locales/`, one per language, compiled
-//! into the binary: `locales/<locale>.ftl` holds what both products show,
-//! `locales/app/` only NanaType's (feature `app`) and `locales/editor/` only
-//! NanaType Editor's (feature `editor`), so neither ships the other's strings.
+//! into the binary: `locales/<locale>.ftl` holds shared strings and
+//! `locales/app/` holds NanaType's strings (feature `app`).
 //! zh-CN is the source of truth (zh-TW is converted from it): tests require every other locale to define
 //! exactly its keys with the same variables. Lookups fall back from the active
 //! locale to en-US to the key itself, so a missing string is visible rather
@@ -70,7 +69,7 @@ impl Locale {
     /// strings, then each enabled product's.
     fn sources(self) -> Vec<&'static str> {
         // Without a product feature nothing is pushed.
-        #[cfg_attr(not(any(feature = "app", feature = "editor")), allow(unused_mut))]
+        #[cfg_attr(not(feature = "app"), allow(unused_mut))]
         let mut sources = vec![match self {
             Self::ZhCn => include_str!("../locales/zh-CN.ftl"),
             Self::ZhTw => include_str!("../locales/zh-TW.ftl"),
@@ -83,13 +82,6 @@ impl Locale {
             Self::ZhTw => include_str!("../locales/app/zh-TW.ftl"),
             Self::EnUs => include_str!("../locales/app/en-US.ftl"),
             Self::JaJp => include_str!("../locales/app/ja-JP.ftl"),
-        });
-        #[cfg(feature = "editor")]
-        sources.push(match self {
-            Self::ZhCn => include_str!("../locales/editor/zh-CN.ftl"),
-            Self::ZhTw => include_str!("../locales/editor/zh-TW.ftl"),
-            Self::EnUs => include_str!("../locales/editor/en-US.ftl"),
-            Self::JaJp => include_str!("../locales/editor/ja-JP.ftl"),
         });
         sources
     }
@@ -423,7 +415,6 @@ mod tests {
     fn product_strings_follow_features() {
         let i18n = I18n::new(Locale::EnUs);
         assert_eq!(i18n.has("app-name"), cfg!(feature = "app"));
-        assert_eq!(i18n.has("pkgedit-title"), cfg!(feature = "editor"));
     }
 
     #[cfg(feature = "app")]

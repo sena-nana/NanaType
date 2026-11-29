@@ -1,11 +1,10 @@
-//! Views both products draw. Every skin surface reads the same [`Stage`]
+//! Shared skin and dialogue views. Every skin surface reads the same [`Stage`]
 //! signals, so the input preview, the typewriter and the history list always
 //! agree on how a line looks.
 
 pub mod avatar;
 pub mod controls;
 pub mod dialogue;
-pub mod editor_geometry;
 pub mod editor_view;
 mod effect_uniforms;
 mod effects;
@@ -70,12 +69,11 @@ pub struct Source {
     pub revision: u64,
 }
 
-/// Explicit preview capabilities replacing implicit `editor_nodes.is_some()` checks.
+/// Explicit preview capabilities for isolated skin previews.
 #[derive(Clone, Copy, Default)]
 pub struct PreviewOptions {
     pub custom_speaker_name: bool,
     pub show_portrait: bool,
-    pub geometry_capture: Option<editor_geometry::Nodes>,
 }
 
 /// Frame scheduling demand reported by a scene (`dialogue` or `history`).

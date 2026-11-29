@@ -55,9 +55,6 @@ NanaType 是为虚拟主播做的直播打字机。你在输入框里打字，�
     <td valign="top"><h4>💬 弹幕与聊天</h4>收发 Twitch 聊天，也能接入 <a href="https://github.com/xfgryujk/blivechat">blivechat</a>、<a href="https://huixinghao.cn/">彗星号</a> 和 <a href="https://github.com/laplace-live/event-bridge">LAPLACE Event Bridge</a>。</td>
     <td valign="top"><h4>😺 表情包与贴纸</h4>导入本地文件夹、Echo-Live 表情或 Telegram 贴纸包；GIF / WebP / TGS / WebM 动图在展示框和 OBS 输出中都会播放。</td>
   </tr>
-  <tr>
-    <td colspan="2" valign="top"><h4>🧰 NanaType Editor</h4>独立的包编辑器，用来制作、签名、预览和隔离调试皮肤包与插件。</td>
-  </tr>
 </table>
 
 <p align="center">
@@ -88,7 +85,7 @@ NanaType 是为虚拟主播做的直播打字机。你在输入框里打字，�
 | 读者 | 从这里开始 |
 | --- | --- |
 | **用户** | [使用指南](docs/usage.md) · [语音输入](docs/voice-input.md) · [OBS / Spout 输出](docs/obs-spout.md) · [检查更新](docs/updates.md) |
-| **创作者** | [台词标记](docs/markup.md) · [皮肤格式](docs/skins.md) · [包编辑器](docs/package-editor.md) · [插件与包接口](docs/plugins.md) · [字体](docs/fonts.md) |
+| **创作者** | [台词标记](docs/markup.md) · [皮肤格式](docs/skins.md) · [插件与包接口](docs/plugins.md) · [字体](docs/fonts.md) |
 | **开发者** | [从源码构建](docs/building.md) · [渲染管线](docs/rendering-pipeline.md) · [日志](docs/logging.md) |
 
 完整索引见[文档](docs/README.md)。
@@ -110,8 +107,7 @@ NanaType 是为虚拟主播做的直播打字机。你在输入框里打字，�
 需要 Rust 1.98+。依赖会在首次构建时自动拉取。
 
 ```bash
-cargo run -p nanatype          # NanaType
-cargo run -p nanatype-editor   # NanaType Editor
+cargo run -p nanatype
 cargo test --workspace --exclude nanatype
 ```
 

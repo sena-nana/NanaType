@@ -19,7 +19,6 @@ use nanatype_settings::{Settings, SkinPersonalization, SurfacePersonalization};
 use nanatype_theme::Skin;
 
 use super::controls::hint;
-use super::editor_geometry::Capture;
 use super::kit::{gap, inset};
 use super::{Stage, dialogue, history};
 
@@ -1128,7 +1127,6 @@ pub fn stage_placeholder(
                     .justify(nana_ui_core::JustifySpec::Center),
             )
             .key(key)
-            .editor_part(ui, "canvas")
             .children(hint(ui.now_t("skin-preview-loading")));
             framed(*dark, content.into_any(), size_caption(size, scale))
         },
@@ -1211,7 +1209,6 @@ pub fn stage_view_options(
                     }),
             )
             .key(key)
-            .editor_part(ui, "canvas")
             .children(
                 widget(
                     Stack::column(0.0)

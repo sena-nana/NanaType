@@ -10,12 +10,9 @@
 
 ```bash
 cargo run -p nanatype
-cargo run -p nanatype-editor
 cargo check -p nanatype
 cargo test --workspace --exclude nanatype
 ```
-
-`nanatype-editor` 是独立的 NanaType Editor，与应用共享 `crates/frame`，不会把编辑器代码或文案带进 NanaType。
 
 WebM 使用固定版本 libvpx：Windows 与 Apple Silicon 首次构建下载并校验预编译库；Intel Mac 需要 `brew install nasm` 和 `rustup component add llvm-tools`。其他源码构建平台可启用 `shiguredo_libvpx/source-build`。
 
@@ -31,7 +28,6 @@ Windows 需要 `nana-packager` 与 Inno Setup 6：
 
 ```powershell
 pwsh scripts/package.ps1
-pwsh scripts/package.ps1 -Product editor
 pwsh scripts/package.ps1 -Portable -Profile dist-small
 ```
 
@@ -39,10 +35,9 @@ macOS 产出 `.app`、zip 和 dmg（未签名）：
 
 ```bash
 scripts/package-macos.sh
-scripts/package-macos.sh --product editor
 ```
 
-`-Product editor` 只构建编辑器；脚本固定使用锁文件、关闭发布增量编译，并在编译、许可或发布自检失败时停止。便携包不携带自检生成的 `data/` 用户数据，字体、解码器、GPU 后备渲染和异常恢复仍保留。macOS 的 Syphon 由 `nanalive-syphon` 静态编译；许可文本写入 `Contents/Resources/THIRD_PARTY_LICENSES.txt`。
+脚本固定使用锁文件、关闭发布增量编译，并在编译、许可或发布自检失败时停止。便携包不携带自检生成的 `data/` 用户数据，字体、解码器、GPU 后备渲染和异常恢复仍保留。macOS 的 Syphon 由 `nanalive-syphon` 静态编译；许可文本写入 `Contents/Resources/THIRD_PARTY_LICENSES.txt`。
 
 推送 `vX.Y.Z` 标签后，CI 会在 Windows 和 macOS 执行打包脚本，生成签名更新清单并创建草稿 Release；见 [检查更新](updates.md)。
 
@@ -63,6 +58,6 @@ scripts/package-macos.sh --product editor
 
 ## 代码地图
 
-`crates/model` 台词模型；`crates/markup` 标记；`crates/playback` 时间线；`crates/theme` 皮肤包；`crates/i18n` 文案；`crates/settings` 设置；`crates/audio` 音频；`crates/bridge` VTube Studio/OSC/WebSocket；`crates/twitch` Twitch；`crates/blive` 弹幕接入；`crates/core` 会话逻辑；`crates/update` 更新；`crates/frame` 两个程序共用的渲染与插件宿主；`app` 应用；`editor` 编辑器。纯逻辑 crate 不依赖界面框架，可单独测试。
+`crates/model` 台词模型；`crates/markup` 标记；`crates/playback` 时间线；`crates/theme` 皮肤包；`crates/i18n` 文案；`crates/settings` 设置；`crates/audio` 音频；`crates/bridge` VTube Studio/OSC/WebSocket；`crates/twitch` Twitch；`crates/blive` 弹幕接入；`crates/core` 会话逻辑；`crates/update` 更新；`crates/frame` 共享的渲染与插件宿主；`app` 应用。纯逻辑 crate 不依赖界面框架，可单独测试。
 
 渲染流程、GPU 测量与发布配置属于项目记录，不是跨设备性能承诺；对应报告保留固定 revision、命令和限制。

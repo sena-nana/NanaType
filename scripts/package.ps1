@@ -1,11 +1,8 @@
-# Build a release of NanaType or NanaType Editor and package it.
-#   pwsh scripts/package.ps1 [-Product app|editor] [-Portable] [-SkipBuild] [-Profile dist|dist-small]
-# Each product builds only its own crate, so neither package contains the
-# other's code, strings or assets.
+# Build a release of NanaType and package it.
+#   pwsh scripts/package.ps1 [-Portable] [-SkipBuild] [-Profile dist|dist-small]
 # Needs: nana-packager on PATH (cargo install --path <NanaUI>/crates/nana-packager),
 # Inno Setup 6 (iscc) for the installer. This script produces unsigned artifacts.
 param(
-    [ValidateSet("app", "editor")][string]$Product = "app",
     [switch]$Portable,
     [switch]$SkipBuild,
     [ValidateSet("dist", "dist-small")][string]$Profile = "dist"
@@ -13,15 +10,9 @@ param(
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
-if ($Product -eq "editor") {
-    $package = "nanatype-editor"; $binary = "nanatype-editor.exe"; $folder = "NanaTypeEditor"
-    $display = "NanaType Editor"; $config = Join-Path $root "packaging\editor\nana-package.toml"
-    $installer = Join-Path $root "packaging\nanatype-editor.iss"
-} else {
-    $package = "nanatype"; $binary = "nanatype.exe"; $folder = "NanaType"
-    $display = "NanaType"; $config = Join-Path $root "packaging\nana-package.toml"
-    $installer = Join-Path $root "packaging\nanatype.iss"
-}
+$package = "nanatype"; $binary = "nanatype.exe"; $folder = "NanaType"
+$display = "NanaType"; $config = Join-Path $root "packaging\nana-package.toml"
+$installer = Join-Path $root "packaging\nanatype.iss"
 
 $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches.Groups[1].Value
 if (-not $env:NANATYPE_BUILD_ID) { $env:NANATYPE_BUILD_ID = (git rev-parse --short HEAD) }
@@ -76,7 +67,7 @@ if ($env:DXC_DLL) {
     New-Item -ItemType Directory -Force (Join-Path $staged "dxc") | Out-Null
     Copy-Item $dxcLicenses (Join-Path $staged "dxc")
 }
-& (Join-Path $PSScriptRoot "package-licenses.ps1") -Staged $staged -Product $Product
+& (Join-Path $PSScriptRoot "package-licenses.ps1") -Staged $staged
 # The built-in skins ship as a folder in the runtime resources, not in the
 # executable (which keeps only the default skin, as a fallback). The SVG design
 # masters and dotfiles stay in the repository: skins load only rendered PNGs.
@@ -99,7 +90,7 @@ New-Item -ItemType Directory -Force $out | Out-Null
 if ($Portable) {
     # As deep below the repository as the original, so its relative sources resolve,
     # and outside dist/: nana-packager only writes into an empty directory.
-    $portableDir = Join-Path $root $(if ($Product -eq "editor") { "target\editor" } else { "target" })
+    $portableDir = Join-Path $root "target"
     New-Item -ItemType Directory -Force $portableDir | Out-Null
     # Not $portable: PowerShell names are case-insensitive, so that is the -Portable switch.
     $portableConfig = Join-Path $portableDir "nana-package.toml"
@@ -112,11 +103,6 @@ $app = Join-Path $out "app\$folder"
 nana-packager validate $app --run
 if ($LASTEXITCODE -ne 0) { throw "Package validation failed ($LASTEXITCODE)" }
 
-if ($Steam) {
-    # scripts/steam-upload.ps1 uploads the depot with SteamPipe.
-    Write-Host "Packaged the Steam depot of $display $version into $out (see $(Join-Path $out 'steam'))"
-    exit 0
-}
 if ($Portable) {
     # The startup self-check creates portable user data, including diagnostics.
     # A fresh release carries the application payload and creates its own data.

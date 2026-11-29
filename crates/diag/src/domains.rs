@@ -14,11 +14,10 @@ pub const PLUGINS: Domain = Domain(0x0109);
 /// What plugins write with `nana.log`.
 pub const PLUGIN_LOG: Domain = Domain(0x010A);
 pub const UPDATE: Domain = Domain(0x010B);
-// 0x0108 (`p2p.`) and 0x010C (`steam.`) are reserved for the Steam edition.
+// 0x0108 (`p2p.`), 0x010C (`steam.`) and 0x0110 (`editor.`) are reserved.
 pub const STICKERS: Domain = Domain(0x010D);
 pub const SKIN: Domain = Domain(0x010E);
 pub const AUDIO: Domain = Domain(0x010F);
-pub const EDITOR: Domain = Domain(0x0110);
 pub const SPEECH: Domain = Domain(0x0111);
 /// Dependencies' `log` / `tracing` output.
 pub const EXTERNAL: Domain = Domain(0x01F0);
@@ -36,7 +35,6 @@ pub const ALL: &[(Domain, &str)] = &[
     (STICKERS, "stickers."),
     (SKIN, "skin."),
     (AUDIO, "audio."),
-    (EDITOR, "editor."),
     (SPEECH, "speech."),
     (EXTERNAL, "external."),
 ];

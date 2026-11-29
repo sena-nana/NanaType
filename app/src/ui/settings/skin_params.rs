@@ -1,4 +1,4 @@
-//! Skin parameter controls shared with NanaType Editor.
+//! Skin parameter controls.
 use crate::ui::Ui;
 use nana_ui::runtime::view::AnyView;
 use nanatype_theme::Skin;

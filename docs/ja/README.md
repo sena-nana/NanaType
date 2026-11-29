@@ -19,7 +19,6 @@
 ## クリエイター向け
 
 - [スキン形式](skins.md)
-- [NanaType Editor](package-editor.md)
 - [プラグインとパッケージ API](plugins.md)
 - [フォント](fonts.md)
 

@@ -90,8 +90,6 @@ Lines are written as `[plugin ID] message` and redacted just like the app's own 
 
 Diagnostic bundles exported by users include these lines, so never log chat content, accounts or other personal information.
 
-NanaType Editor's debugger shows all levels.
-
 See [Logging](logging.md) for the overall design.
 
 A complete installable example lives in `docs/examples/counter-plugin/`; the packaged [counter-plugin.ntpkg](../examples/counter-plugin.ntpkg) can be imported and enabled under "Plugins & packages".
@@ -138,7 +136,7 @@ Stripping a signature does not keep a "valid signature" state, and the content f
 
 This mechanism is neither encryption nor unbreakable DRM.
 
-Authors choose which files to protect and sign them in the [package editor](package-editor.md) (the standalone NanaType Editor); the private key is kept only in the system's protected storage.
+Authors choose which files to protect and sign them before publishing; the private key is kept only in the system's protected storage.
 
 The official app ships a fixed Lua interpreter compiled to Wasm; authors distribute only UTF-8 Lua source. Each enabled plugin runs in its own worker process; importing or referencing resources never runs a script automatically. Disabling terminates the worker process and unmounts its views, and reloading creates a fresh instance; Lua memory state is not persisted.
 
@@ -177,16 +175,6 @@ UI restrictions such as desktop and clipboard are currently only checked at the 
 AppContainer is not implemented yet, and the job object does not isolate files or network.
 
 See [Plugin performance and isolation](../plugin-performance.md) for the current budgets, measurement methods and verification scope.
-
-## Debugging
-
-The [package editor](package-editor.md) can debug draft scripts in the same kind of isolated worker process used by real plugins.
-
-Debugging requires a separate confirmation that you trust the current content, and any edit stops the instance and revokes that confirmation.
-
-Test events are sent manually by the user, and returned views appear only in the debug panel.
-
-Debug confirmation is not activation consent: after exporting and importing, the plugin must still be reviewed and enabled under "Plugins & packages".
 
 ## Verification
 

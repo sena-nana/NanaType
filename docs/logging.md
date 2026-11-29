@@ -2,7 +2,7 @@
 
 # 日志与诊断包
 
-NanaType 与 NanaType Editor 共用 NanaUI 的 `nana-diagnostics` 管道。生产者只写线程本地环形缓冲，不做文件 I/O、不等待；后台线程负责 60 秒飞行记录器、`.nlog` 批量写入、轮转、崩溃快照和导出。
+NanaType 使用 NanaUI 的 `nana-diagnostics` 管道。生产者只写线程本地环形缓冲，不做文件 I/O、不等待；后台线程负责 60 秒飞行记录器、`.nlog` 批量写入、轮转、崩溃快照和导出。
 
 ## 查找与查看
 
@@ -13,7 +13,7 @@ NanaType 与 NanaType Editor 共用 NanaUI 的 `nana-diagnostics` 管道。生�
 | Linux | `$XDG_STATE_HOME/dev.sena-nana.nanatype/logs` | `…/crash` |
 | 便携版 | `<程序目录>/data/logs` | `<程序目录>/data/crash` |
 
-编辑器使用 `dev.sena-nana.nanatype-editor`。单文件超过 16 MiB 轮转；日志目录最多 128 MiB、32 文件、14 天，崩溃快照最多 16 个。**设置 › 关于 › 日志文件夹**可直接打开目录。
+单文件超过 16 MiB 轮转；日志目录最多 128 MiB、32 文件、14 天，崩溃快照最多 16 个。**设置 › 关于 › 日志文件夹**可直接打开目录。
 
 `.nlog` 是二进制格式，可安装查看器并脱敏主目录：
 

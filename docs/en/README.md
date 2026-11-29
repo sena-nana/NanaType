@@ -19,7 +19,6 @@ Choose a task below. Start with **User guide** if you are new to NanaType; creat
 ## Creators
 
 - [Skin format](skins.md)
-- [NanaType Editor](package-editor.md)
 - [Plugins and package API](plugins.md)
 - [Fonts](fonts.md)
 

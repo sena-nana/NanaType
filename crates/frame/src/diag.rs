@@ -1,4 +1,4 @@
-//! Events of the framework NanaType and NanaType Editor share
+//! Events of the application framework (`nanatype-frame`).
 //! (docs/logging.md). The `app` domain's codes 100 and up are the
 //! framework's; the app's own start at 1.
 

@@ -139,7 +139,7 @@ Windows 也可以使用 *Window Capture*，捕获方式选择 *Windows 10 (1903 
 
 ### 皮肤
 
-皮肤可以是含 `skin.toml` 的文件夹或 `.ntpkg` 包。可以在设置中切换，也可以用独立的 [NanaType Editor](package-editor.md) 制作和预览。
+皮肤可以是含 `skin.toml` 的文件夹或 `.ntpkg` 包，可以在设置中切换。
 
 ## 角色、快捷键与第三方输出
 

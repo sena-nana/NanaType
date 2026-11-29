@@ -1,4 +1,4 @@
-# Strings both NanaType and NanaType Editor show (nanatype-frame).
+# Shared UI strings (nanatype-frame).
 
 ## 编辑器
 editor-placeholder = 在这里输入台词… 输入 @ 提及观众，输入 / 插入标记与动效

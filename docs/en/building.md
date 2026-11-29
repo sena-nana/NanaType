@@ -2,7 +2,7 @@
 
 # Building from source
 
-> **Purpose:** Build, test, package, and develop NanaType and NanaType Editor from source.
+> **Purpose:** Build, test, package, and develop NanaType from source.
 >
 > **On this page:** [Requirements](#requirements) · [Checks and snapshots](#requirements) · [Packaging](#requirements) · [Project layout](#project-layout)
 
@@ -17,12 +17,6 @@ WebM decoding uses a pinned libvpx: on Windows and Apple Silicon the first build
 
 ```bash
 cargo run -p nanatype
-```
-
-The package editor is a separate program, NanaType Editor ([guide](package-editor.md)). It shares `crates/frame` with NanaType, but each is built and packaged on its own and neither contains the other's code or strings:
-
-```bash
-cargo run -p nanatype-editor
 ```
 
 Development builds keep full debug info for workspace code but only line numbers for third-party dependencies, to cut debug data during compiling and linking. This doesn't affect app behavior, but debugging third-party dependencies won't show variables or types.
@@ -45,16 +39,14 @@ Packaging (requires `nana-packager` and Inno Setup 6):
 
 ```bash
 pwsh scripts/package.ps1
-pwsh scripts/package.ps1 -Product editor
 ```
 
-`-Product editor` packages NanaType Editor (`NanaTypeEditor-<version>-setup.exe` / `-portable.zip`) and only builds `nanatype-editor`. `sh scripts/check-product-split.sh` checks that the two programs' dependencies and features don't cross over (it runs in CI). For a smaller portable package use `pwsh scripts/package.ps1 -Portable -Profile dist-small`. The packaging script always disables incremental compilation for release builds and uses the lockfile; it stops if compiling, licensing or the release self-check fails. The portable package excludes the `data/` user data produced by the self-check — the app creates it on first run — while bundled fonts, decoders, the GPU fallback renderer and crash recovery are all kept.
+`sh scripts/check-product-split.sh` checks that prohibited crates and features are not linked (it runs in CI). For a smaller portable package use `pwsh scripts/package.ps1 -Portable -Profile dist-small`. The packaging script always disables incremental compilation for release builds and uses the lockfile; it stops if compiling, licensing or the release self-check fails. The portable package excludes the `data/` user data produced by the self-check — the app creates it on first run — while bundled fonts, decoders, the GPU fallback renderer and crash recovery are all kept.
 
 On macOS, package `NanaType.app`, a zip and a dmg (requires `nana-packager`; the output is unsigned):
 
 ```bash
 scripts/package-macos.sh
-scripts/package-macos.sh --product editor
 ```
 
 Syphon comes from the `nanalive-syphon` crate in the nanalive-spout repository and is statically linked into the program, so no `Syphon.framework` needs to ship alongside; the first build requires the Xcode Command Line Tools.
@@ -92,8 +84,7 @@ For the render flow, frame scheduling and surface branches, see [Rendering pipel
 | `crates/blive` | blivechat, LAPLACE Event Bridge and Comet (彗星号) clients (protocol parsing, decryption, connect and reconnect) |
 | `crates/core` | Session logic: drafts, sending, continue, queue, history, rewind |
 | `crates/update` | Update checks: signed Release manifest, file proxies, verified downloads |
-| `crates/frame` | Framework shared by both programs: skin rendering (display, history, input), UI components, skin preview, plugin host, media services and paths |
+| `crates/frame` | Application framework: skin rendering (display, history, input), UI components, skin preview, plugin host, media services and paths |
 | `app` | NanaType: NanaUI host, windows, views, hotkeys, tray, Spout |
-| `editor` | NanaType Editor: package editor, signing and isolated debugging |
 
 The pure-logic crates don't depend on the UI framework and can be tested on their own.

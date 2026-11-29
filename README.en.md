@@ -78,12 +78,6 @@ NanaType is a streaming typewriter built for VTubers. You type in the input box,
       Import a local folder, Echo-Live emotes or Telegram sticker packs. Animated GIF / WebP / TGS / WebM stickers play both in the display box and in the OBS output.
     </td>
   </tr>
-  <tr>
-    <td colspan="2" valign="top">
-      <h4>🧰 Package editor</h4>
-      The standalone <a href="docs/en/package-editor.md">NanaType Editor</a> is for building, signing and debugging skin packages and plugins in isolation.
-    </td>
-  </tr>
 </table>
 
 <p align="center">
@@ -128,7 +122,7 @@ See [Dialogue markup](docs/en/markup.md) for the full syntax.
 | | |
 | --- | --- |
 | **Users** | [User guide](docs/en/usage.md) · [Voice input](docs/en/voice-input.md) · [Twitch](docs/en/twitch.md) · [Comet](docs/en/comet.md) · [LAPLACE](docs/en/laplace.md) · [OBS / Spout output](docs/en/obs-spout.md) · [Checking for updates](docs/en/updates.md) |
-| **Creators** | [Dialogue markup](docs/en/markup.md) · [Skin format](docs/en/skins.md) · [Plugins and package API](docs/en/plugins.md) · [Package editor](docs/en/package-editor.md) · [Fonts](docs/en/fonts.md) |
+| **Creators** | [Dialogue markup](docs/en/markup.md) · [Skin format](docs/en/skins.md) · [Plugins and package API](docs/en/plugins.md) · [Fonts](docs/en/fonts.md) |
 | **Developers** | [Building from source](docs/en/building.md) · [Rendering pipeline](docs/rendering-pipeline.md) (Chinese) · [Logging](docs/en/logging.md) |
 
 ## 🛠️ Building from source
@@ -136,8 +130,7 @@ See [Dialogue markup](docs/en/markup.md) for the full syntax.
 Requires Rust 1.98+. Dependencies are fetched automatically on the first build.
 
 ```bash
-cargo run -p nanatype          # NanaType
-cargo run -p nanatype-editor   # NanaType Editor
+cargo run -p nanatype
 cargo test --workspace --exclude nanatype
 ```
 

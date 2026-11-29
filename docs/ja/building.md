@@ -18,12 +18,6 @@ WebM のデコードには固定バージョンの libvpx を使います。Wind
 cargo run -p nanatype
 ```
 
-パッケージエディタは独立したプログラム NanaType Editor（[説明](package-editor.md)）です。NanaType と `crates/frame` を共有しますが、それぞれ別にビルド・パッケージングされ、互いのコードや文言は含みません。
-
-```bash
-cargo run -p nanatype-editor
-```
-
 開発ビルドでは、ワークスペースのコードは完全なデバッグ情報を保持し、サードパーティ依存は行番号のみを保持して、コンパイルとリンク時のデバッグデータを減らしています。アプリの機能には影響しませんが、サードパーティ依存をデバッグするときは変数や型の情報がありません。
 
 リリースは既定で `dist` を使います：`opt-level = "s"`、thin LTO、単一 codegen unit、PDB は別途生成。`dist-small` は `z` を使い、機能は同じです。[性能比較](../release-profile-performance.md)ではポータブル版がさらに約 2 MiB 小さくなる一方、主要シナリオの CPU 時間が約 16%〜27% 増えるため、オプション扱いのままです。
@@ -46,16 +40,14 @@ cargo run -p nanatype --example snapshots -- target/snapshots nanatype.night ja-
 
 ```bash
 pwsh scripts/package.ps1
-pwsh scripts/package.ps1 -Product editor
 ```
 
-`-Product editor` は NanaType Editor（`NanaTypeEditor-<バージョン>-setup.exe`／`-portable.zip`）をパッケージングし、`nanatype-editor` だけをビルドします。`sh scripts/check-product-split.sh` は 2 つのプログラムの依存とフィーチャーが越境していないかを確認します（CI で実行）。より小さいポータブル版は `pwsh scripts/package.ps1 -Portable -Profile dist-small` で作れます。パッケージングスクリプトはリリースビルドのインクリメンタルコンパイルを常に無効にし、ロックファイルを使います。コンパイル、ライセンス、リリースの自己チェックのいずれかに失敗すると停止します。ポータブル版には自己チェックで生成された `data/` のユーザーデータは含まれず、初回起動時にアプリが作成します。内蔵フォント、デコーダー、GPU フォールバック描画、クラッシュからの復旧はすべて含まれます。
+`sh scripts/check-product-split.sh` は禁止されたクレートやフィーチャーがリンクされていないかを確認します（CI で実行）。より小さいポータブル版は `pwsh scripts/package.ps1 -Portable -Profile dist-small` で作れます。パッケージングスクリプトはリリースビルドのインクリメンタルコンパイルを常に無効にし、ロックファイルを使います。コンパイル、ライセンス、リリースの自己チェックのいずれかに失敗すると停止します。ポータブル版には自己チェックで生成された `data/` のユーザーデータは含まれず、初回起動時にアプリが作成します。内蔵フォント、デコーダー、GPU フォールバック描画、クラッシュからの復旧はすべて含まれます。
 
 macOS では `NanaType.app`、zip、dmg を作ります（`nana-packager` が必要、成果物は未署名）。
 
 ```bash
 scripts/package-macos.sh
-scripts/package-macos.sh --product editor
 ```
 
 Syphon は nanalive-spout リポジトリの `nanalive-syphon` をプログラムに静的リンクしているため、`Syphon.framework` を同梱する必要はありません。初回ビルドには Xcode Command Line Tools が必要です。ライセンス全文（Syphon Metal サーバーの表記を含む）は `Contents/Resources/THIRD_PARTY_LICENSES.txt` にあり、`scripts/macos-licenses.py` が macOS ターゲットの依存から生成します。
@@ -91,8 +83,7 @@ Syphon は nanalive-spout リポジトリの `nanalive-syphon` をプログラ�
 | `crates/blive` | blivechat・LAPLACE Event Bridge・彗星号のクライアント（プロトコル解析、復号、接続と再接続） |
 | `crates/core` | セッションロジック：下書き、送信、続行、キュー、履歴、巻き戻し |
 | `crates/update` | アップデートの確認：署名付き Release マニフェスト、ファイルプロキシ、検証付きダウンロード |
-| `crates/frame` | 2 つのプログラムで共有するフレームワーク：スキン描画（表示ウィンドウ、履歴、入力ウィンドウ）、UI コンポーネント、スキンプレビュー、プラグインホスト、メディアサービスとパス |
+| `crates/frame` | アプリケーションフレームワーク：スキン描画（表示ウィンドウ、履歴、入力ウィンドウ）、UI コンポーネント、スキンプレビュー、プラグインホスト、メディアサービスとパス |
 | `app` | NanaType：NanaUI ホスト、ウィンドウ、ビュー、ホットキー、トレイ、Spout |
-| `editor` | NanaType Editor：パッケージエディタ、署名と隔離デバッグ |
 
 純粋なロジックの crate は UI フレームワークに依存せず、単独でテストできます。

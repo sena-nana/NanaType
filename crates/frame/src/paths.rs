@@ -45,9 +45,8 @@ impl Paths {
         }
     }
 
-    /// NanaType's own locations, from any process: NanaType Editor reads and
-    /// writes the installed packages, drafts and signing key there. A portable
-    /// editor keeps its own `data` folder, as a portable NanaType does.
+    /// NanaType's own locations, from any process. A portable build keeps its
+    /// own `data` folder.
     pub fn of_app() -> Self {
         let identity = nana_ui_platform::ApplicationIdentity::new(APP_ID, "NanaType", "0");
         nana_ui_platform::ApplicationPaths::resolve(&identity)
@@ -76,11 +75,6 @@ impl Paths {
         self.data.join("packages")
     }
 
-    /// Unfinished package editor projects.
-    pub fn package_drafts(&self) -> PathBuf {
-        self.data.join("package-drafts")
-    }
-
     pub fn blobs(&self) -> PathBuf {
         self.cache.join("images")
     }
@@ -89,12 +83,6 @@ impl Paths {
     /// adapter.
     pub fn pipeline_cache(&self) -> PathBuf {
         self.cache.join("gpu")
-    }
-
-    /// NanaType Editor's, kept apart so the two programs, which build
-    /// different pipelines, do not keep replacing each other's file.
-    pub fn editor_pipeline_cache(&self) -> PathBuf {
-        self.pipeline_cache().join("editor")
     }
 
     /// Settings written by the first NanaType build.

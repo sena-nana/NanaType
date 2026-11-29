@@ -26,7 +26,6 @@ use nanatype_theme::{
 };
 use unicode_segmentation::UnicodeSegmentation;
 
-use super::super::editor_geometry::Capture;
 use super::super::overflow;
 use super::super::surface::{self, Border, Surface, affine, calc, len};
 use super::super::{I18N, Stage, c, restyle};
@@ -981,18 +980,10 @@ fn shader_art(ui: Stage, ctx: &BoxCtx, resolved: &ResolvedDialogue, layer: Decor
         .dialogue
         .decor
         .iter()
-        .enumerate()
-        .filter(|(_, d)| {
+        .filter(|d| {
             d.layer == layer && d.shader.is_some() && decor_shown(&ctx.skin, d, ctx.source)
         })
-        .map(|(index, d)| {
-            decor_view(
-                ui,
-                ctx,
-                d,
-                resolved.decor_indices.get(index).copied().unwrap_or(index),
-            )
-        })
+        .map(|d| decor_view(ui, ctx, d))
         .collect();
     (art, layers).into_any()
 }
@@ -1669,7 +1660,6 @@ pub(super) fn nameplate(ui: Stage, ctx: &BoxCtx, resolved: &ResolvedDialogue) ->
                     }),
             )
             .key("dialogue-nameplate")
-            .editor_part(ui, "nameplate")
             .children(if let Some(typo) = p.typography.clone() {
                 let skin_for_rich = skin.clone();
                 let plate_spec = p.clone();
@@ -1737,7 +1727,6 @@ fn portrait(ui: Stage, ctx: &BoxCtx, d: &Dialogue) -> impl IntoView + use<> {
             }),
     )
     .key("dialogue-portrait")
-    .editor_part(ui, "portrait")
     .visible(move || {
         p_visible
             && (source != Source::Preview || show_in_preview)
@@ -1769,7 +1758,7 @@ fn portrait(ui: Stage, ctx: &BoxCtx, d: &Dialogue) -> impl IntoView + use<> {
     })
 }
 
-fn decor_view(ui: Stage, ctx: &BoxCtx, dec: &DecorSpec, index: usize) -> AnyView {
+fn decor_view(ui: Stage, ctx: &BoxCtx, dec: &DecorSpec) -> AnyView {
     let ctx = ctx.clone();
     let dec = dec.clone();
     let source = ctx.source;
@@ -1799,7 +1788,6 @@ fn decor_view(ui: Stage, ctx: &BoxCtx, dec: &DecorSpec, index: usize) -> AnyView
                 speaker,
                 dec.image.as_ref().and_then(|path| ctx.url(path)),
                 *animate,
-                Some((ui, index)),
                 super::super::materials::enabled(ui),
             )
         },
@@ -1828,15 +1816,7 @@ pub(crate) fn decor<F>(
 where
     F: Fn() -> bool + Send + 'static,
 {
-    decor_on(
-        skin,
-        dec,
-        visible,
-        image_url,
-        false,
-        None,
-        materials_enabled,
-    )
+    decor_on(skin, dec, visible, image_url, false, materials_enabled)
 }
 
 fn decor_on<F>(
@@ -1845,7 +1825,6 @@ fn decor_on<F>(
     visible: Option<F>,
     image_url: Option<String>,
     animate: bool,
-    edit: Option<(Stage, usize)>,
     materials_enabled: bool,
 ) -> AnyView
 where
@@ -1880,7 +1859,6 @@ where
                 }
             }),
     );
-    let mut motion_ref = None;
     if let Some(visible) = visible {
         el = el.visible(visible);
     }
@@ -1893,14 +1871,6 @@ where
             (affine(0.0, dy, rotate, 1.0), opacity * alpha)
         });
         el = el.node_ref(node);
-        motion_ref = Some(node);
-    }
-    if let Some((ui, index)) = edit {
-        if let Some(node) = motion_ref {
-            super::super::editor_geometry::track(ui, format!("decor.{index}"), node);
-        } else {
-            el = el.editor_part(ui, format!("decor.{index}"));
-        }
     }
     if dec.text.is_empty() {
         return el.into_any();
@@ -1934,18 +1904,10 @@ fn decor_views(
         .dialogue
         .decor
         .iter()
-        .enumerate()
-        .filter(|(_, d)| {
+        .filter(|d| {
             d.layer == layer && d.shader.is_none() && decor_shown(&ctx.skin, d, ctx.source)
         })
-        .map(|(index, d)| {
-            decor_view(
-                ui,
-                ctx,
-                d,
-                resolved.decor_indices.get(index).copied().unwrap_or(index),
-            )
-        })
+        .map(|d| decor_view(ui, ctx, d))
         .collect()
 }
 
@@ -2070,9 +2032,7 @@ fn continue_indicator_on(
                     }
                 });
             }
-            el.key("dialogue-continue-image")
-                .editor_part(ui, "continue")
-                .into_any()
+            el.key("dialogue-continue-image").into_any()
         }
         None => {
             let mut st = NodeStyle::default();
@@ -2084,7 +2044,6 @@ fn continue_indicator_on(
             }
             widget(Text::new(cs.glyph.clone()).decorative().style(st))
                 .key("dialogue-continue-glyph")
-                .editor_part(ui, "continue")
                 .into_any()
         }
     };

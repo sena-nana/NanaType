@@ -7,9 +7,8 @@ rust-version.workspace = true
 description = "NanaType UI strings: Fluent bundles for zh-CN, zh-TW, en-US and ja-JP"
 
 [features]
-# Each product compiles in its own strings beside the shared ones.
+# Compile NanaType's strings beside the shared ones.
 app = []
-editor = []
 
 [dependencies]
 fluent-bundle = "0.16"

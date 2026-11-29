@@ -1,14 +1,12 @@
 #!/usr/bin/env python3
 """Collect the macOS package's complete licence texts into one file.
 
-    python3 scripts/macos-licenses.py <target-triple> <out-file> [nanatype|nanatype-editor]
+    python3 scripts/macos-licenses.py <target-triple> <out-file> [nanatype]
 
 The macOS counterpart of scripts/package-licenses.ps1 plus the crate part of
 scripts/third-party-notices.ps1 -Texts: the same sections in the same form,
 with the Rust crates that <target-triple> links (from `cargo metadata
---offline`), including the statically linked Syphon server's notices. The
-package (default `nanatype`) picks the product: NanaType Editor leaves out
-what only NanaType ships (live chat sources, libvpx, Syphon).
+--offline`), including the statically linked Syphon server's notices.
 """
 
 import json
@@ -88,21 +86,12 @@ def rust_crates(target: str, package: str, product: str) -> str:
     return "\n".join(out) + "\n"
 
 
-# packaging/licenses files only NanaType ships, by package.
-APP_ONLY = {
-    "nanatype": set(),
-    "nanatype-editor": {"libvpx-BSD.txt", "KeySounds-CC0.txt",
-                        "KeySounds-Bubble-CC-BY-3.0.txt", "WhisperCpp-MIT.txt", "WhisperModel-MIT.txt",
-                        "WebRTC-VAD-BSD.txt"},
-}
-
-
 def main() -> None:
     target, destination = sys.argv[1], Path(sys.argv[2])
     package = sys.argv[3] if len(sys.argv) > 3 else "nanatype"
-    if package not in APP_ONLY:
+    if package != "nanatype":
         sys.exit(f"unknown package {package}")
-    product = "NanaType Editor" if package == "nanatype-editor" else "NanaType"
+    product = "NanaType"
     sections: dict[str, str] = {}
 
     def add(name: str, text: str, category: str) -> None:
@@ -132,7 +121,7 @@ def main() -> None:
             add("skins/" + path.relative_to(builtin).as_posix(), read(path), "skins")
     for path in sorted((ROOT / "packaging/licenses").rglob("*")):
         name = path.relative_to(ROOT / "packaging/licenses").as_posix()
-        if path.is_file() and name not in APP_ONLY[package]:
+        if path.is_file():
             add(name, read(path), "packaging")
     add("rust-crates.txt", rust_crates(target, package, product), "packaging")
 

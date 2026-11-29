@@ -1,4 +1,4 @@
-# Strings both NanaType and NanaType Editor show (nanatype-frame).
+# Shared UI strings (nanatype-frame).
 
 ## エディター
 editor-placeholder = ここにセリフを入力… @ で視聴者、/ でマーカーと演出

@@ -7,7 +7,7 @@
 > **On this page:** [File locations](#file-locations) · [Levels](#levels-and-switches) · [Privacy](#privacy-rules) · [Events](#event-catalogue) · [Diagnostics package](#diagnostics-package)
 
 
-NanaType and NanaType Editor have a single logging pipeline: NanaUI's `nana-diagnostics`. It handles collection, buffering, writing to disk, rotation, crash snapshots and export; NanaType decides in `crates/diag` (`nanatype-diag`) what to record, how much to keep, and what must never be written.
+NanaType uses a single logging pipeline: NanaUI's `nana-diagnostics`. It handles collection, buffering, writing to disk, rotation, crash snapshots and export; NanaType decides in `crates/diag` (`nanatype-diag`) what to record, how much to keep, and what must never be written.
 
 ```text
 任意线程 ──event!/report!/metric!──▶ 线程本地环形缓冲（满了就丢，不阻塞）
@@ -38,7 +38,7 @@ The producer path does no file I/O, takes no locks and never waits; where no run
 | Linux | `$XDG_STATE_HOME/dev.sena-nana.nanatype/logs` | `…/crash` |
 | Portable | `<程序目录>/data/logs` | `<程序目录>/data/crash` |
 
-(`<程序目录>` is the program directory.) The editor uses its own app ID (`dev.sena-nana.nanatype-editor`). A single file rotates past 16 MiB; the log directory is capped at 128 MiB, 32 files and 14 days in total, and at most 16 crash snapshots are kept. **Settings › About › Logs folder** opens the directory directly.
+(`<程序目录>` is the program directory.) A single file rotates past 16 MiB; the log directory is capped at 128 MiB, 32 files and 14 days in total, and at most 16 crash snapshots are kept. **Settings › About › Logs folder** opens the directory directly.
 
 `.nlog` is a binary format; view it with NanaUI's `nana-nlog`:
 

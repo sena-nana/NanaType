@@ -1,4 +1,4 @@
-# Strings both NanaType and NanaType Editor show (nanatype-frame).
+# Shared UI strings (nanatype-frame).
 
 ## Editor
 editor-placeholder = Type your line here… @ for a viewer, / for a marker or effect

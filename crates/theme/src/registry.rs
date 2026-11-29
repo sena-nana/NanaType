@@ -740,8 +740,6 @@ impl SkinRegistry {
                     Arc::new(resolved)
                 };
                 Ok(LoadedSkin {
-                    #[cfg(feature = "editor")]
-                    authored: Arc::new(read_skin_table(&*files).unwrap_or_default()),
                     skin,
                     files,
                     origin: entry.origin.clone(),
