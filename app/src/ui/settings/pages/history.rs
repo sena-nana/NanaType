@@ -353,21 +353,32 @@ fn saved_body(ui: Ui, record: &archive::Record) -> AnyView {
     );
     base.sticker_scale = ui.settings.with_untracked(|s| s.assets.sticker_scale);
     let look = base.look();
-    let urls = ui.asset_urls.get_untracked();
-    let rich = crate::ui::rich::to_rich(
-        &doc,
-        &crate::ui::rich::Env {
-            look: &look,
-            urls: &urls,
-            editor: false,
-            locale: ui.locale.get_untracked(),
-        },
-    );
+    let build = move |urls: &std::collections::HashMap<String, String>, locale| {
+        crate::ui::rich::to_rich(
+            &doc,
+            &crate::ui::rich::Env {
+                look: &look,
+                urls,
+                editor: false,
+                locale,
+            },
+        )
+    };
+    let initial = ui
+        .asset_urls
+        .with_untracked(|urls| build(urls, ui.locale.get_untracked()));
     widget(
-        RichTextView::new(rich)
+        RichTextView::new(initial)
             .style(base.node_style())
             .width(LengthSpec::Fill),
     )
+    .bind(move |v: &mut RichTextView| {
+        let urls = ui.asset_urls.get();
+        let next = build(&urls, ui.locale.get());
+        if v.value != next {
+            v.value = next;
+        }
+    })
     .into_any()
 }
 

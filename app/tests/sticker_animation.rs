@@ -316,3 +316,66 @@ fn catalog_publish_registers_slots_for_all_existing_windows() {
     cache::publish(std::iter::empty::<Arc<cache::CachedImage>>());
     let _ = std::fs::remove_dir_all(&base);
 }
+
+#[test]
+fn prepare_reports_gpu_uploads_only_when_painted_frames_advance() {
+    let _guard = CACHE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    cache::publish(std::iter::empty::<Arc<cache::CachedImage>>());
+
+    let base = std::env::temp_dir().join(format!(
+        "nanatype-sticker-upload-flag-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).unwrap();
+
+    let gif = base.join("anim.gif");
+    write_test_gif(&gif, [[255, 0, 0, 255], [0, 255, 0, 255]]);
+    let cached = cache::prepare(&gif, &base.join("cache"), &AtomicBool::new(false)).unwrap();
+    let slot = cached.slot();
+    cache::publish([cached].into_iter());
+
+    let mut painter = OffscreenSnapshots::new().unwrap();
+    let renderers = painter.default_gpu_renderers();
+    let size = Size {
+        width: 120,
+        height: 120,
+    };
+
+    let mut playback = Playback::default();
+    let display = WindowKind::Display.id();
+    playback.ensure_window(display, &painter.gpu, false);
+    let registry = playback.registry(display).unwrap();
+    assert!(registry.get(&slot).is_some());
+
+    // Nothing painted yet: prepare must not upload any frame.
+    assert!(!playback.prepare(display, &painter.gpu, 1000, false));
+
+    let slot_name = slot.clone();
+    let session = common::session().mount(120, 120, move || {
+        widget(Stack::column(0.0).width(LengthSpec::Fill))
+            .children(widget(Thumbnail::new(slot_name).size(ControlSize::Large)))
+    });
+    painter
+        .paint(
+            session.document().scene(),
+            size,
+            [0.0; 4],
+            Some(&registry),
+            Some(&renderers),
+        )
+        .unwrap();
+
+    // Frame 0 is already resident from sync_catalog, so t=1000 does not upload.
+    assert!(!playback.prepare(display, &painter.gpu, 1000, false));
+    // Advancing to frame 1 uploads new pixels and returns true.
+    assert!(playback.prepare(display, &painter.gpu, 1040, false));
+    // Calling prepare again at the same frame timestamp does not re-upload.
+    assert!(!playback.prepare(display, &painter.gpu, 1040, false));
+    // ensure_window syncs the window/catalog without advancing painted frames.
+    playback.ensure_window(display, &painter.gpu, false);
+    assert_eq!(playback.next_at(display, 1040, false), Some(1080));
+
+    cache::publish(std::iter::empty::<Arc<cache::CachedImage>>());
+    let _ = std::fs::remove_dir_all(&base);
+}

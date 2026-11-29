@@ -310,7 +310,7 @@ impl Playback {
         }
     }
 
-    pub fn prepare(&mut self, id: WindowId, gpu: &GpuContext, now: u64, reduced: bool) {
+    pub fn ensure_window(&mut self, id: WindowId, gpu: &GpuContext, reduced: bool) {
         self.sync_catalog(gpu, reduced);
 
         if let std::collections::hash_map::Entry::Vacant(entry) = self.windows.entry(id) {
@@ -318,6 +318,10 @@ impl Playback {
             register_slots(&registry, &self.slots);
             entry.insert(registry);
         }
+    }
+
+    pub fn prepare(&mut self, id: WindowId, gpu: &GpuContext, now: u64, reduced: bool) -> bool {
+        self.ensure_window(id, gpu, reduced);
 
         // Idle slots keep the frame they last showed: it is what a returning
         // consumer paints first. Park the ones past the idle budget.
@@ -341,8 +345,9 @@ impl Playback {
         // is hidden or reusing a frame; advancing for it would queue uploads
         // that no submission of this window carries.
         let Some(registry) = self.windows.get(&id) else {
-            return;
+            return false;
         };
+        let mut uploaded = false;
         let mut used: u64 = self.slots.values().map(|p| p.bytes).sum();
         for (slot, playing) in &mut self.slots {
             if !is_painted(registry, slot) || playing.failed {
@@ -420,6 +425,7 @@ impl Playback {
             }
             playing.host.invalidate();
             playing.frame = Some(frame);
+            uploaded = true;
 
             if let Some(next) = next_frame
                 && next != frame
@@ -433,6 +439,7 @@ impl Playback {
                 playing.inflight = Some(next);
             }
         }
+        uploaded
     }
 }
 

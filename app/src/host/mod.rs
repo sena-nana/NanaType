@@ -7,7 +7,7 @@ mod overlay;
 mod theme_env;
 mod viewport_sync;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::time::Instant;
@@ -44,7 +44,80 @@ pub struct Host {
     history_search_open: bool,
     danmaku_search_open: bool,
     stickers: crate::stickers::playback::Playback,
+    sticker_gate: StickerGate,
     last_keystroke: Option<(Instant, bool)>,
+}
+
+/// Tracks per-window visibility, minimization, and unsubmitted GPU uploads so
+/// sticker animations do not enqueue `write_texture` work for windows that are
+/// not currently presenting or producing an active background output.
+#[derive(Default)]
+struct StickerGate {
+    hidden: HashSet<WindowId>,
+    minimized: HashSet<WindowId>,
+    submit_pending: HashSet<WindowId>,
+}
+
+impl StickerGate {
+    fn can_advance(
+        &self,
+        id: WindowId,
+        input_hidden: bool,
+        while_hidden_output: bool,
+    ) -> bool {
+        if self.submit_pending.contains(&id) {
+            return false;
+        }
+        let hidden = self.hidden.contains(&id) || input_hidden;
+        let minimized = self.minimized.contains(&id);
+        if hidden || minimized {
+            while_hidden_output
+        } else {
+            true
+        }
+    }
+
+    fn update_minimized(&mut self, id: WindowId, physical_size: (u32, u32)) {
+        let minimized = physical_size.0 == 0 || physical_size.1 == 0;
+        if minimized {
+            self.minimized.insert(id);
+        } else if self.minimized.remove(&id) {
+            self.submit_pending.remove(&id);
+        }
+    }
+
+    fn set_visibility(&mut self, id: WindowId, hidden: bool) {
+        if hidden {
+            self.hidden.insert(id);
+        } else {
+            self.hidden.remove(&id);
+            self.submit_pending.remove(&id);
+        }
+    }
+
+    fn mark_uploaded(&mut self, id: WindowId) {
+        self.submit_pending.insert(id);
+    }
+
+    fn mark_presented(&mut self, id: WindowId) {
+        self.submit_pending.remove(&id);
+        self.hidden.remove(&id);
+        self.minimized.remove(&id);
+    }
+
+    fn mark_output_frame(&mut self, id: WindowId) {
+        self.submit_pending.remove(&id);
+    }
+
+    fn clear_window(&mut self, id: WindowId) {
+        self.hidden.remove(&id);
+        self.minimized.remove(&id);
+        self.submit_pending.remove(&id);
+    }
+
+    fn clear_pending(&mut self) {
+        self.submit_pending.clear();
+    }
 }
 
 /// Application-clock work is separate from rendering-only work (GPU sweep,
@@ -250,6 +323,16 @@ impl Host {
         let _ = cx.focus_node(document, field.stable_id());
     }
 
+    fn sticker_can_advance(&self, id: WindowId) -> bool {
+        let input_hidden =
+            WindowKind::from_id(id) == Some(WindowKind::Input) && !self.app.input_visible();
+        let while_hidden_output = self
+            .window_output(id)
+            .is_some_and(|config| config.while_hidden && !config.suspended);
+        self.sticker_gate
+            .can_advance(id, input_hidden, while_hidden_output)
+    }
+
     fn mount(&mut self, id: WindowId, kind: WindowKind) -> Result<(), String> {
         let doc_id = DocumentId::new(id.0 + 1).ok_or("document id")?;
         let mut doc = RuntimeDocument::new(doc_id);
@@ -361,12 +444,12 @@ impl RuntimeProgram for Host {
             history_search_open: false,
             danmaku_search_open: false,
             stickers: Default::default(),
+            sticker_gate: StickerGate::default(),
             last_keystroke: None,
         };
-        host.stickers.prepare(
+        host.stickers.ensure_window(
             WindowKind::Input.id(),
             context.gpu(),
-            clock::now_ms(),
             host.app.ui.reduced_motion.get_untracked(),
         );
         host.mount(WindowKind::Input.id(), WindowKind::Input)?;
@@ -460,16 +543,16 @@ impl RuntimeProgram for Host {
         if self.docs.contains_key(&id) {
             return Ok(());
         }
-        self.stickers.prepare(
+        self.stickers.ensure_window(
             id,
             context.gpu(),
-            clock::now_ms(),
             self.app.ui.reduced_motion.get_untracked(),
         );
         self.mount(id, kind)
     }
 
     fn discard_window(&mut self, id: WindowId) {
+        self.sticker_gate.clear_window(id);
         self.stickers.discard(id);
         self.docs.remove(&id);
         self.theme_env.remove_window(id);
@@ -483,6 +566,8 @@ impl RuntimeProgram for Host {
     ) -> RuntimeProgramUpdate {
         match event {
             WindowEvent::Ready { id, geometry } => {
+                self.sticker_gate
+                    .update_minimized(id, geometry.physical_size);
                 if let Some(kind) = WindowKind::from_id(id) {
                     let handle = context.window();
                     self.app.shell.windows.ready(kind, handle.clone());
@@ -528,10 +613,20 @@ impl RuntimeProgram for Host {
                     self.app.update(msg);
                 }
             }
-            WindowEvent::Moved { id, geometry } | WindowEvent::Resized { id, geometry } => {
+            WindowEvent::Moved { id, geometry } => {
                 if let Some(kind) = WindowKind::from_id(id) {
                     viewport_sync::record_overlay_move_or_resize(&mut self.app, kind, geometry);
                 }
+            }
+            WindowEvent::Resized { id, geometry } => {
+                self.sticker_gate
+                    .update_minimized(id, geometry.physical_size);
+                if let Some(kind) = WindowKind::from_id(id) {
+                    viewport_sync::record_overlay_move_or_resize(&mut self.app, kind, geometry);
+                }
+            }
+            WindowEvent::VisibilityChanged { id, hidden } => {
+                self.sticker_gate.set_visibility(id, hidden);
             }
             WindowEvent::CloseRequested { id } => match WindowKind::from_id(id) {
                 Some(WindowKind::Settings) | None => {
@@ -560,6 +655,7 @@ impl RuntimeProgram for Host {
                 }),
             },
             WindowEvent::Closed { id } => {
+                self.sticker_gate.clear_window(id);
                 if id == WindowKind::Settings.id() {
                     self.app.ui.skin_drafts.set(HashMap::new());
                 }
@@ -702,6 +798,7 @@ impl RuntimeProgram for Host {
         id: WindowId,
         context: &RuntimeProgramContext<Msg>,
     ) -> RuntimeProgramUpdate {
+        self.sticker_gate.mark_presented(id);
         crate::ui::collect_effect_garbage();
         if let Some(perf) = &mut self.perf {
             perf.frame(id, false, self.docs.get(&id), context.presentation_work());
@@ -715,6 +812,7 @@ impl RuntimeProgram for Host {
         frame: &nana_ui::WindowOutputFrame,
         context: &RuntimeProgramContext<Msg>,
     ) {
+        self.sticker_gate.mark_output_frame(id);
         let Some(kind) = WindowKind::from_id(id) else {
             return;
         };
@@ -821,14 +919,17 @@ impl RuntimeProgram for Host {
             }
             demand => demand,
         };
-        match (
-            demand,
-            self.stickers.next_at(
-                id,
-                clock::now_ms(),
-                self.app.ui.reduced_motion.get_untracked(),
-            ),
-        ) {
+        let sticker = self
+            .sticker_can_advance(id)
+            .then(|| {
+                self.stickers.next_at(
+                    id,
+                    clock::now_ms(),
+                    self.app.ui.reduced_motion.get_untracked(),
+                )
+            })
+            .flatten();
+        match (demand, sticker) {
             (FrameDemand::Continuous(fps), _) => FrameDemand::Continuous(fps),
             (FrameDemand::At(at), Some(sticker)) => {
                 FrameDemand::At(at.min(clock::instant(sticker)))
@@ -859,12 +960,14 @@ impl RuntimeProgram for Host {
         }
         let now = clock::now_ms();
         clock::begin_frame(now);
-        self.stickers.prepare(
-            id,
-            context.gpu(),
-            now,
-            self.app.ui.reduced_motion.get_untracked(),
-        );
+        let reduced = self.app.ui.reduced_motion.get_untracked();
+        if self.sticker_can_advance(id) {
+            if self.stickers.prepare(id, context.gpu(), now, reduced) {
+                self.sticker_gate.mark_uploaded(id);
+            }
+        } else {
+            self.stickers.ensure_window(id, context.gpu(), reduced);
+        }
         if self.stickers.take_rebuild() {
             context.dispatch(Msg::Sticker(StickerMsg::AssetsChanged));
         }
@@ -895,6 +998,7 @@ impl RuntimeProgram for Host {
     }
 
     fn rebuild_gpu(&mut self, context: &RuntimeProgramContext<Msg>) {
+        self.sticker_gate.clear_pending();
         self.stickers
             .sync_catalog(context.gpu(), self.app.ui.reduced_motion.get_untracked());
         if self.stickers.take_rebuild() {
@@ -1418,5 +1522,46 @@ mod tests {
             pending_redraw(&docs),
             nana_ui::RuntimeRedraw::Windows(vec![WindowId(1), WindowId(2)])
         );
+    }
+
+    #[test]
+    fn sticker_gate_blocks_hidden_minimized_and_unsubmitted_windows() {
+        let mut gate = StickerGate::default();
+        let display = WindowKind::Display.id();
+        let input = WindowKind::Input.id();
+
+        assert!(gate.can_advance(display, false, false));
+
+        // After a GPU upload, further advances pause until presented or output submitted.
+        gate.mark_uploaded(display);
+        assert!(!gate.can_advance(display, false, false));
+        gate.mark_presented(display);
+        assert!(gate.can_advance(display, false, false));
+
+        gate.mark_uploaded(display);
+        gate.mark_output_frame(display);
+        assert!(gate.can_advance(display, false, false));
+
+        // Hidden windows stop unless they have an active while_hidden output.
+        gate.set_visibility(display, true);
+        assert!(!gate.can_advance(display, false, false));
+        assert!(gate.can_advance(display, false, true));
+
+        // Restoring visibility clears hidden and any stale submit_pending.
+        gate.mark_uploaded(display);
+        gate.set_visibility(display, false);
+        assert!(gate.can_advance(display, false, false));
+
+        // Minimizing to zero physical size blocks until restored to non-zero size.
+        gate.update_minimized(display, (0, 0));
+        assert!(!gate.can_advance(display, false, false));
+        assert!(gate.can_advance(display, false, true));
+        gate.mark_uploaded(display);
+        gate.update_minimized(display, (640, 360));
+        assert!(gate.can_advance(display, false, false));
+
+        // Input window respects input_hidden even without VisibilityChanged.
+        assert!(!gate.can_advance(input, true, false));
+        assert!(gate.can_advance(input, false, false));
     }
 }
