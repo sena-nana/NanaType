@@ -392,7 +392,7 @@ impl RuntimeProgram for Host {
     fn update(
         &mut self,
         message: Msg,
-        _context: &RuntimeProgramContext<Msg>,
+        context: &RuntimeProgramContext<Msg>,
     ) -> RuntimeProgramUpdate {
         self.editor
             .capture_source_selection(self.app.ui, &self.docs);
@@ -421,7 +421,12 @@ impl RuntimeProgram for Host {
             Ok(app_msg) => self.app.update(app_msg),
         }
         #[cfg(windows)]
-        self.prepare_outputs(_context);
+        self.prepare_outputs(context);
+        self.stickers
+            .sync_catalog(context.gpu(), self.app.ui.reduced_motion.get_untracked());
+        if self.stickers.take_rebuild() {
+            context.dispatch(Msg::Sticker(StickerMsg::AssetsChanged));
+        }
         self.finish()
     }
 
@@ -887,6 +892,14 @@ impl RuntimeProgram for Host {
             cx.has_pending_reactive() || cx.world().has_pending_work()
         });
         policy.advance(now, changed);
+    }
+
+    fn rebuild_gpu(&mut self, context: &RuntimeProgramContext<Msg>) {
+        self.stickers
+            .sync_catalog(context.gpu(), self.app.ui.reduced_motion.get_untracked());
+        if self.stickers.take_rebuild() {
+            context.dispatch(Msg::Sticker(StickerMsg::AssetsChanged));
+        }
     }
 }
 

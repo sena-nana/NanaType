@@ -186,7 +186,7 @@ impl Playback {
             .min()
     }
 
-    pub fn prepare(&mut self, id: WindowId, gpu: &GpuContext, now: u64, reduced: bool) {
+    pub fn sync_catalog(&mut self, gpu: &GpuContext, reduced: bool) {
         if self.generation != Some(gpu.generation()) {
             for registry in self.windows.values() {
                 for slot in self.slots.keys() {
@@ -203,8 +203,7 @@ impl Playback {
         }
 
         let current_catalog = cache::catalog_version();
-        let new_window = !self.windows.contains_key(&id);
-        if self.catalog_version != Some(current_catalog) || new_window {
+        if self.catalog_version != Some(current_catalog) {
             let images = cache::animations();
             let wanted: HashSet<String> = images.iter().map(|c| c.slot()).collect();
             for (slot, _) in self.slots.iter().filter(|(s, _)| !wanted.contains(*s)) {
@@ -223,7 +222,7 @@ impl Playback {
                 .map(|(_, p)| p.bytes)
                 .sum();
             let mut used: u64 = self.slots.values().map(|p| p.bytes).sum();
-            let registry = self.windows.entry(id).or_default();
+            let mut complete = true;
 
             for cache in images {
                 let slot = cache.slot();
@@ -232,7 +231,7 @@ impl Playback {
                     // content and a visible static sticker never uploads twice.
                     let bytes = frame_bytes(&cache);
                     let admitted = idle + bytes <= MAX_IDLE_GPU && used + bytes <= MAX_GPU;
-                    let (pixels, failed) = if admitted {
+                    let (mut pixels, mut failed) = if admitted {
                         match cache::read_premultiplied_frame(&cache, 0) {
                             Ok(px) => (Some(px), false),
                             Err(e) => {
@@ -245,10 +244,19 @@ impl Playback {
                         (None, false)
                     };
                     let uploaded = match &pixels {
-                        Some(px) => texture(gpu, cache.width, cache.height, px),
+                        Some(px) => match texture(gpu, cache.width, cache.height, px) {
+                            Ok(tex) => Ok(tex),
+                            Err(e) => {
+                                nanatype_diag::report!(crate::diag::STICKER_UPLOAD_FAILED; "{e}");
+                                pixels = None;
+                                failed = true;
+                                placeholder(gpu)
+                            }
+                        },
                         None => placeholder(gpu),
                     };
                     let Ok(texture) = uploaded else {
+                        complete = false;
                         continue;
                     };
                     let bytes = if pixels.is_some() {
@@ -292,16 +300,23 @@ impl Playback {
                     playing.prefetched = None;
                     playing.inflight = None;
                 }
-                let playing = &self.slots[&slot];
-                registry.register(
-                    slot,
-                    playing.host.clone(),
-                    cache.width,
-                    cache.height,
-                    HostTextureAlphaMode::Premultiplied,
-                );
             }
-            self.catalog_version = Some(current_catalog);
+            for registry in self.windows.values() {
+                register_slots(registry, &self.slots);
+            }
+            if complete {
+                self.catalog_version = Some(current_catalog);
+            }
+        }
+    }
+
+    pub fn prepare(&mut self, id: WindowId, gpu: &GpuContext, now: u64, reduced: bool) {
+        self.sync_catalog(gpu, reduced);
+
+        if let std::collections::hash_map::Entry::Vacant(entry) = self.windows.entry(id) {
+            let registry = HostTextureRegistry::default();
+            register_slots(&registry, &self.slots);
+            entry.insert(registry);
         }
 
         // Idle slots keep the frame they last showed: it is what a returning
@@ -418,6 +433,18 @@ impl Playback {
                 playing.inflight = Some(next);
             }
         }
+    }
+}
+
+fn register_slots(registry: &HostTextureRegistry, slots: &HashMap<String, Playing>) {
+    for (slot, playing) in slots {
+        registry.register(
+            slot.clone(),
+            playing.host.clone(),
+            playing.cache.width,
+            playing.cache.height,
+            HostTextureAlphaMode::Premultiplied,
+        );
     }
 }
 

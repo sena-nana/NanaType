@@ -3,16 +3,18 @@
 mod common;
 
 use std::collections::HashMap;
-use std::sync::{Arc, atomic::AtomicBool};
+use std::sync::{Arc, Mutex, atomic::AtomicBool};
 
 use nana_ui::runtime::view::widget;
-use nana_ui::runtime::{RichTextView, Stack};
+use nana_ui::runtime::{ControlSize, RichTextView, Stack, Thumbnail};
 use nana_ui_core::{LengthSpec, RichObjectContent};
 use nana_ui_devtools::offscreen::{OffscreenSnapshots, Size, write_painter_png};
 use nanatype::stickers::{cache, playback::Playback};
 use nanatype::ui::{dialogue::Base, rich};
 use nanatype::windows::WindowKind;
 use nanatype_i18n::Locale;
+
+static CACHE_LOCK: Mutex<()> = Mutex::new(());
 
 #[test]
 fn collab_presets_sit_with_packages_and_local_folders_stay_in_assets() {
@@ -84,6 +86,7 @@ fn collab_presets_sit_with_packages_and_local_folders_stay_in_assets() {
 
 #[test]
 fn cached_animation_changes_pixels_without_relayout_and_respects_motion_and_visibility() {
+    let _guard = CACHE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let out = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../target/sticker-animation-acceptance");
     std::fs::create_dir_all(&out).unwrap();
@@ -219,4 +222,97 @@ fn cached_animation_changes_pixels_without_relayout_and_respects_motion_and_visi
         "a hidden animation does not request frames"
     );
     cache::publish(std::iter::empty::<Arc<cache::CachedImage>>());
+}
+
+fn write_test_gif(path: &std::path::Path, colors: [[u8; 4]; 2]) {
+    let mut writer = image::codecs::gif::GifEncoder::new(std::fs::File::create(path).unwrap());
+    writer
+        .set_repeat(image::codecs::gif::Repeat::Infinite)
+        .unwrap();
+    for color in colors {
+        writer
+            .encode_frame(image::Frame::from_parts(
+                image::RgbaImage::from_pixel(32, 32, image::Rgba(color)),
+                0,
+                0,
+                image::Delay::from_numer_denom_ms(40, 1),
+            ))
+            .unwrap();
+    }
+}
+
+#[test]
+fn catalog_publish_registers_slots_for_all_existing_windows() {
+    let _guard = CACHE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    cache::publish(std::iter::empty::<Arc<cache::CachedImage>>());
+
+    let base = std::env::temp_dir().join(format!(
+        "nanatype-sticker-multiwindow-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).unwrap();
+
+    let mut painter = OffscreenSnapshots::new().unwrap();
+    let renderers = painter.default_gpu_renderers();
+    let size = Size {
+        width: 120,
+        height: 120,
+    };
+
+    let mut playback = Playback::default();
+    let input = WindowKind::Input.id();
+    let display = WindowKind::Display.id();
+    playback.prepare(input, &painter.gpu, 1000, false);
+    playback.prepare(display, &painter.gpu, 1000, false);
+
+    let gif1 = base.join("one.gif");
+    write_test_gif(&gif1, [[255, 0, 0, 255], [0, 255, 0, 255]]);
+    let cached1 = cache::prepare(&gif1, &base.join("cache"), &AtomicBool::new(false)).unwrap();
+    cache::publish([cached1.clone()].into_iter());
+
+    // Another window prepares first after background catalog publication.
+    playback.prepare(display, &painter.gpu, 1010, false);
+
+    let input_registry = playback.registry(input).unwrap();
+    assert!(
+        input_registry.get(&cached1.slot()).is_some(),
+        "already-open Input window must receive newly published sticker slots"
+    );
+
+    playback.prepare(input, &painter.gpu, 1010, false);
+    let slot = cached1.slot();
+    let session = common::session().mount(120, 120, move || {
+        widget(Stack::column(0.0).width(LengthSpec::Fill))
+            .children(widget(Thumbnail::new(slot).size(ControlSize::Large)))
+    });
+    let pixels = painter
+        .paint(
+            session.document().scene(),
+            size,
+            [0.0; 4],
+            Some(&input_registry),
+            Some(&renderers),
+        )
+        .unwrap();
+    assert!(
+        pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|p| p[0] > 200 && p[1] < 20 && p[3] > 200),
+        "Thumbnail on Input window must render frame 0 pixels"
+    );
+
+    let gif2 = base.join("two.gif");
+    write_test_gif(&gif2, [[0, 0, 255, 255], [255, 255, 0, 255]]);
+    let cached2 = cache::prepare(&gif2, &base.join("cache"), &AtomicBool::new(false)).unwrap();
+    cache::publish([cached1, cached2.clone()].into_iter());
+
+    playback.sync_catalog(&painter.gpu, false);
+    assert!(playback.registry(input).unwrap().get(&cached2.slot()).is_some());
+    assert!(playback.registry(display).unwrap().get(&cached2.slot()).is_some());
+
+    cache::publish(std::iter::empty::<Arc<cache::CachedImage>>());
+    let _ = std::fs::remove_dir_all(&base);
 }

@@ -153,6 +153,9 @@ impl RuntimeProgram for Probe {
     fn prepare_window_frame(&mut self, id: WindowId, context: &RuntimeProgramContext<Msg>) {
         self.inner.prepare_window_frame(id, context)
     }
+    fn rebuild_gpu(&mut self, context: &RuntimeProgramContext<Msg>) {
+        self.inner.rebuild_gpu(context)
+    }
 }
 impl Drop for Probe {
     fn drop(&mut self) {
