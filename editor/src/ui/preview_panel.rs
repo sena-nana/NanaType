@@ -1,6 +1,7 @@
-//! What the stage shows and how: the toolbar's view and size choices, the
-//! canvas strip's motion, zoom and background, the sample text, and the
-//! stage itself, drawn through the skin renderer on a private [`Stage`].
+//! What the stage shows and how: the toolbar's view, scenario and size
+//! choices, the canvas strip's motion, zoom and background (including OBS green
+//! screen), the sample text, and the stage itself, drawn through the skin
+//! renderer on a private [`Stage`].
 //!
 //! [`Stage`]: super::Stage
 use super::{ProjectUi, Ui, controls::hint, kit, preview};
@@ -10,8 +11,11 @@ use nana_ui::runtime::{
     Activate, Checkbox, Popover, PopoverClosed, PopoverToggled, Select, SelectChanged,
     SelectOption, Stack, TextChanged, ToggleChanged,
 };
-use nana_ui_core::{AlignSpec, LengthSpec, SemanticColorRole};
-use nana_ui_core::{ControlSize, PopoverPlacement};
+use nana_ui_core::{
+    AlignSpec, ControlSize, LengthSpec, OverflowSpec, PaintColor, PaintTransform, PointerEventsSpec,
+    PopoverPlacement, PositionSpec, SemanticColorRole, TransformOrigin,
+};
+use nanatype_frame::ui::editor_geometry::Capture;
 use std::sync::Arc;
 
 /// The size presets the toolbar offers: label and logical width × height.
@@ -26,6 +30,17 @@ const DIMENSION_W: f32 = 88.0;
 const COMPACT_SELECT_W: f32 = 120.0;
 /// The sample text under the stage.
 const SAMPLE_H: f32 = 52.0;
+/// OBS Green Screen (#00b140) in normalized sRGB.
+const OBS_GREEN_SCREEN: [f32; 4] = [0.0, 177.0 / 255.0, 64.0 / 255.0, 1.0];
+
+fn tr(ui: Ui, key: &str) -> String {
+    let v = ui.now_t(key);
+    if v == key {
+        super::schema::fallback_t(key).unwrap_or(key).to_owned()
+    } else {
+        v
+    }
+}
 
 fn bound_select(
     key: &'static str,
@@ -79,6 +94,130 @@ pub fn surface(ui: Ui) -> AnyView {
             }
         },
     )
+}
+
+/// Scenario preset indices (`0..=6` fixed, `7..` declared portrait variants).
+pub const SCENARIO_STANDARD: usize = 0;
+pub const SCENARIO_LONG: usize = 1;
+pub const SCENARIO_NO_SPEAKER: usize = 2;
+pub const SCENARIO_REPLY: usize = 3;
+pub const SCENARIO_PORTRAIT: usize = 4;
+pub const SCENARIO_HISTORY: usize = 5;
+pub const SCENARIO_CUSTOM: usize = 6;
+const SCENARIO_VARIANT_BASE: usize = 7;
+
+fn scenario_options(ui: Ui) -> Vec<SelectOption> {
+    let mut opts = vec![
+        SelectOption::new("0", tr(ui, "pkgedit-scenario-standard")),
+        SelectOption::new("1", tr(ui, "pkgedit-scenario-long")),
+        SelectOption::new("2", tr(ui, "pkgedit-scenario-no-speaker")),
+        SelectOption::new("3", tr(ui, "pkgedit-scenario-reply")),
+        SelectOption::new("4", tr(ui, "pkgedit-scenario-portrait")),
+        SelectOption::new("5", tr(ui, "pkgedit-scenario-history")),
+        SelectOption::new("6", tr(ui, "pkgedit-scenario-custom")),
+    ];
+    ui.proj().package_editor.with(|v| {
+        if let Some(view) = v
+            && let Some(skin) = &view.report.skin
+        {
+            for (i, name) in skin.dialogue.portrait.variants.keys().enumerate() {
+                opts.push(SelectOption::new(
+                    (SCENARIO_VARIANT_BASE + i).to_string(),
+                    format!("{} · {name}", tr(ui, "pkgedit-scenario-portrait")),
+                ));
+            }
+        }
+    });
+    opts
+}
+
+fn apply_scenario(ui: Ui, id: usize) {
+    let proj = ui.proj();
+    proj.preview_scenario.set(id);
+    match id {
+        SCENARIO_STANDARD => {
+            proj.package_editor_surface.set(preview::Surface::Display);
+            proj.preview_speaker.set(ui.now_t("skins-preview-name"));
+            proj.preview_text.set(ui.now_t("skin-edit-sample"));
+        }
+        SCENARIO_LONG => {
+            proj.package_editor_surface.set(preview::Surface::Display);
+            proj.preview_speaker.set(ui.now_t("skin-edit-long-name"));
+            proj.preview_text.set(format!(
+                "{}\n{}",
+                ui.now_t("skin-edit-history-long"),
+                ui.now_t("skin-edit-history-long-body")
+            ));
+        }
+        SCENARIO_NO_SPEAKER => {
+            proj.package_editor_surface.set(preview::Surface::Display);
+            proj.preview_speaker.set(String::new());
+            proj.preview_text.set(ui.now_t("skin-edit-sample"));
+        }
+        SCENARIO_REPLY => {
+            proj.package_editor_surface.set(preview::Surface::Display);
+            proj.preview_speaker.set(ui.now_t("skins-preview-name"));
+            proj.preview_text
+                .set(ui.now_t("skin-edit-history-host-more"));
+        }
+        SCENARIO_PORTRAIT => {
+            proj.package_editor_surface.set(preview::Surface::Display);
+            proj.preview_speaker.set(ui.now_t("skins-preview-name"));
+            let variant = proj.package_editor.with_untracked(|v| {
+                v.as_ref()
+                    .and_then(|v| v.report.skin.as_ref())
+                    .and_then(|s| s.dialogue.portrait.variants.keys().next().cloned())
+            });
+            if let Some(var) = variant {
+                proj.preview_text
+                    .set(format!("[expr={var}] {}", ui.now_t("skin-edit-sample")));
+            } else {
+                proj.preview_text.set(ui.now_t("skin-edit-sample"));
+            }
+        }
+        SCENARIO_HISTORY => {
+            proj.package_editor_surface.set(preview::Surface::History);
+        }
+        SCENARIO_CUSTOM => {}
+        other if other >= SCENARIO_VARIANT_BASE => {
+            proj.package_editor_surface.set(preview::Surface::Display);
+            proj.preview_speaker.set(ui.now_t("skins-preview-name"));
+            let idx = other - SCENARIO_VARIANT_BASE;
+            let variant = proj.package_editor.with_untracked(|v| {
+                v.as_ref()
+                    .and_then(|v| v.report.skin.as_ref())
+                    .and_then(|s| s.dialogue.portrait.variants.keys().nth(idx).cloned())
+            });
+            if let Some(var) = variant {
+                proj.preview_text
+                    .set(format!("[expr={var}] {}", ui.now_t("skin-edit-sample")));
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Test scenario presets dropdown wired to `proj.preview_scenario`.
+pub fn scenario(ui: Ui) -> AnyView {
+    let proj = ui.proj();
+    widget(Select::new(Some("0")).size(ControlSize::Small))
+        .key("editor-preview-scenario")
+        .bind(move |s: &mut Select| {
+            let options = scenario_options(ui);
+            if s.options != options {
+                s.options = options;
+            }
+            let value = Some(Arc::<str>::from(proj.preview_scenario.get().to_string()));
+            if s.value != value {
+                s.value = value;
+            }
+        })
+        .on(move |e: &SelectChanged| {
+            if let Ok(id) = e.value.parse::<usize>() {
+                apply_scenario(ui, id);
+            }
+        })
+        .into_any()
 }
 
 /// Landscape, portrait, narrow, the skin's own size, or what was typed.
@@ -225,16 +364,21 @@ pub fn zoom(ui: Ui) -> AnyView {
     )
 }
 
-/// Checkerboard, white or dark behind the skin.
+/// Checkerboard, white, dark or OBS green screen (`#00b140`) behind the skin.
 fn background(ui: Ui) -> AnyView {
     let proj = ui.proj();
     bound_select(
         "editor-preview-background",
-        ["pkgedit-checker", "pkgedit-white", "pkgedit-dark"]
-            .iter()
-            .enumerate()
-            .map(|(i, k)| SelectOption::new(i.to_string(), ui.now_t(k)))
-            .collect(),
+        [
+            "pkgedit-checker",
+            "pkgedit-white",
+            "pkgedit-dark",
+            "pkgedit-greenscreen",
+        ]
+        .iter()
+        .enumerate()
+        .map(|(i, k)| SelectOption::new(i.to_string(), tr(ui, k)))
+        .collect(),
         move || proj.preview_viewport.get().background.to_string(),
         move |value| {
             proj.preview_viewport
@@ -243,8 +387,8 @@ fn background(ui: Ui) -> AnyView {
     )
 }
 
-/// Less-used stage options behind one button: a typed size, what is behind
-/// the skin, the sample line and the personal NanaType settings.
+/// Less-used stage options behind one button: scenario preset, typed size,
+/// what is behind the skin, sample line and personal NanaType settings.
 pub fn settings(ui: Ui) -> AnyView {
     let proj = ui.proj();
     let open = signal(false);
@@ -263,6 +407,8 @@ pub fn settings(ui: Ui) -> AnyView {
     .on(move |_: &PopoverClosed| open.set(false))
     .children(
         widget(Stack::column(0.).gap_step(kit::gap::step::CONTROL)).children((
+            hint(tr(ui, "pkgedit-stage-scenario")),
+            scenario(ui),
             hint(ui.now_t("pkgedit-stage-size")),
             dimensions(ui),
             size_error(ui),
@@ -297,13 +443,30 @@ fn sample(ui: Ui) -> AnyView {
         widget(
             kit::text_input(proj.preview_speaker.get_untracked())
                 .placeholder(ui.now_t("pkgedit-speaker"))
+                .label(ui.now_t("pkgedit-speaker"))
                 .size(ControlSize::Small),
         )
         .key("editor-preview-speaker")
-        .on(move |e: &TextChanged| proj.preview_speaker.set(e.value.to_string())),
-        widget(kit::text_area(proj.preview_text.get_untracked()).height(SAMPLE_H))
-            .key("editor-preview-text")
-            .on(move |e: &TextChanged| proj.preview_text.set(e.value.to_string())),
+        .bind(move |input: &mut nana_ui::runtime::TextInput| {
+            super::views::sync_text(&mut input.state, proj.preview_speaker.get());
+        })
+        .on(move |e: &TextChanged| {
+            proj.preview_scenario.set(SCENARIO_CUSTOM);
+            proj.preview_speaker.set(e.value.to_string());
+        }),
+        widget(
+            kit::text_area(proj.preview_text.get_untracked())
+                .height(SAMPLE_H)
+                .label(ui.now_t("pkgedit-stage-sample")),
+        )
+        .key("editor-preview-text")
+        .bind(move |area: &mut nana_ui::runtime::TextArea| {
+            super::views::sync_text(&mut area.state, proj.preview_text.get());
+        })
+        .on(move |e: &TextChanged| {
+            proj.preview_scenario.set(SCENARIO_CUSTOM);
+            proj.preview_text.set(e.value.to_string());
+        }),
     ))
     .into_any()
 }
@@ -432,6 +595,86 @@ fn sync_preview_host(ui: Ui, proj: ProjectUi, base: &nanatype_theme::Skin) {
     }
 }
 
+fn green_screen_stage(
+    ui: Ui,
+    host: super::Stage,
+    assets: Arc<preview::StageAssets>,
+    urls: Arc<std::collections::HashMap<String, String>>,
+    surface: preview::Surface,
+    width: nana_ui::runtime::view::Signal<f32>,
+    options: preview::Viewport,
+) -> AnyView {
+    let available = width.get();
+    let draft = preview::draft(host, &assets.base.meta.id, Some(assets.base.dialogue.overscan));
+    assets.pick_family(&draft.pane(surface == preview::Surface::History).font);
+    let Some((view, [w, h])) = preview::sample(
+        host,
+        &assets.base,
+        &assets.base.meta.id,
+        &draft,
+        surface,
+        urls,
+    ) else {
+        return hint(ui.now_t("skin-edit-invalid"));
+    };
+    let scale = options
+        .zoom
+        .unwrap_or_else(|| ((available - 24.0).max(1.0) / w).min(340.0 / h).min(1.0));
+    let stage = widget(
+        Stack::column(0.0)
+            .width(LengthSpec::Px(w * scale))
+            .height(LengthSpec::Px(h * scale))
+            .with_layout(|l| {
+                l.position = PositionSpec::Relative;
+                l.overflow_x = OverflowSpec::Hidden;
+                l.overflow_y = OverflowSpec::Hidden;
+            }),
+    )
+    .key("skin-preview-box")
+    .editor_part(host, "canvas")
+    .children(
+        widget(
+            Stack::column(0.0)
+                .width(LengthSpec::Px(w))
+                .height(LengthSpec::Px(h))
+                .with_layout(move |l| {
+                    l.position = PositionSpec::Absolute;
+                    l.offset_left = Some(LengthSpec::Px(0.0));
+                    l.offset_top = Some(LengthSpec::Px(0.0));
+                    l.pointer_events = Some(PointerEventsSpec::None);
+                    l.transforms.transform = Some(PaintTransform {
+                        a: scale,
+                        b: 0.0,
+                        c: 0.0,
+                        d: scale,
+                        e: 0.0,
+                        f: 0.0,
+                    });
+                    l.transforms.origin = Some(TransformOrigin {
+                        x: LengthSpec::Px(0.0),
+                        y: LengthSpec::Px(0.0),
+                    });
+                }),
+        )
+        .key("skin-preview-canvas")
+        .children(view),
+    );
+    let caption = format!("{} × {} px · {:.0}%", w.round(), h.round(), scale * 100.0);
+    widget(Stack::column(0.).gap_step(kit::gap::step::CONTROL))
+        .children((
+            widget(
+                Stack::column(0.)
+                    .padding_xy(12., 12.)
+                    .with_layout(move |l| {
+                        l.paint_colors.background = Some(PaintColor::srgb(OBS_GREEN_SCREEN));
+                    }),
+            )
+            .children(stage),
+            hint(caption),
+        ))
+        .into_any()
+}
+
 /// The draft skin on its private stage, `width` wide.
 pub fn stage(ui: Ui) -> AnyView {
     let proj = ui.proj();
@@ -451,12 +694,12 @@ pub fn stage(ui: Ui) -> AnyView {
                 ui.settings.with(|s| Arc::as_ptr(s) as usize),
                 proj.preview_mode.get(),
                 proj.preview_size.get(),
-                proj.preview_text.get(),
-                proj.preview_speaker.get(),
+                (proj.preview_text.get(), proj.preview_speaker.get()),
+                (proj.preview_scenario.get(), proj.preview_viewport.get()),
                 ui.reduced_motion.get(),
             )
         },
-        move |(_, _, surface, ..)| {
+        move |(_, _, surface, _, _, _, _, _, _, (scenario_id, viewport), _)| {
             let Some(view) = proj.package_editor.get_untracked() else {
                 return widget(Stack::column(0.)).into_any();
             };
@@ -479,21 +722,45 @@ pub fn stage(ui: Ui) -> AnyView {
                 prepared.set(Some((key, locale, assets.clone())));
                 assets
             });
-            let assets = proj
+            let mut assets = proj
                 .canvas_preview
                 .get_untracked()
                 .map(|skin| Arc::new(assets.with_dialogue(skin.dialogue.clone())))
                 .unwrap_or(assets);
+
+            // When previewing a portrait variant scenario, temporarily swap portrait image in preview.
+            if *scenario_id == SCENARIO_PORTRAIT || *scenario_id >= SCENARIO_VARIANT_BASE {
+                let idx = scenario_id.saturating_sub(SCENARIO_VARIANT_BASE);
+                if let Some((_, img)) = assets.base.dialogue.portrait.variants.iter().nth(idx) {
+                    let mut d = assets.base.dialogue.clone();
+                    d.portrait.visible = true;
+                    d.portrait.image = Some(img.clone());
+                    assets = Arc::new(assets.with_dialogue(d));
+                }
+            }
+
             sync_preview_host(ui, proj, &assets.base);
-            preview::stage_view_options(
-                host,
-                assets,
-                view.report.urls.clone(),
-                *surface,
-                width,
-                "skin-preview-box",
-                Some(proj.preview_viewport),
-            )
+            if viewport.background == 3 {
+                green_screen_stage(
+                    ui,
+                    host,
+                    assets,
+                    view.report.urls.clone(),
+                    *surface,
+                    width,
+                    *viewport,
+                )
+            } else {
+                preview::stage_view_options(
+                    host,
+                    assets,
+                    view.report.urls.clone(),
+                    *surface,
+                    width,
+                    "skin-preview-box",
+                    Some(proj.preview_viewport),
+                )
+            }
         },
     );
     widget(
@@ -524,6 +791,7 @@ pub fn compact(ui: Ui) -> AnyView {
         )
         .children((
             super::shell::sized(COMPACT_SELECT_W, surface(ui)),
+            super::shell::sized(COMPACT_SELECT_W, scenario(ui)),
             super::shell::sized(COMPACT_SELECT_W, motion(ui)),
             replay(ui),
             super::shell::sized(COMPACT_SELECT_W, zoom(ui)),

@@ -17,6 +17,8 @@ pub enum FileTarget {
     ExportProject,
     /// A file to import into the open project.
     ImportProjectAsset,
+    /// A file to import and immediately bind to a schema declaration path.
+    ImportAssetFor,
     ReplaceProjectAsset,
     SaveConflict,
 }
@@ -27,6 +29,12 @@ pub enum Msg {
     /// The package editor itself (`crate::session`).
     PackageEditor(Action),
     PickFile(FileTarget),
+    /// Open a filtered file picker, import the chosen asset, and bind its path to `file`/`path`.
+    ImportAssetAndBind {
+        file: String,
+        path: Vec<String>,
+        filter: crate::ui::schema::AssetKindFilter,
+    },
     /// Show a notice as a toast.
     Notice {
         text: String,

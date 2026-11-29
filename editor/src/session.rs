@@ -276,6 +276,21 @@ pub fn create(kind: ProjectKind, id: &str) -> Result<Session, String> {
     Ok(Session::new(id, DraftOrigin::New, project, true))
 }
 
+pub fn create_skin(
+    registry: &SkinRegistry,
+    start: editor::SkinStart,
+    display_name: &str,
+    author: &str,
+    license: &str,
+    id_override: Option<&str>,
+) -> Result<Session, String> {
+    let project =
+        editor::create_skin_project(registry, start, display_name, author, license, id_override)
+            .map_err(|e| e.to_string())?;
+    let id = project.manifest().map_err(|e| e.to_string())?.meta.id;
+    Ok(Session::new(&id, DraftOrigin::New, project, true))
+}
+
 pub fn open_draft(dir: &Path, id: &str) -> Result<Session, String> {
     let (info, project) = editor::load_draft(dir, id).map_err(|e| e.to_string())?;
     let mut session = Session::new(&info.package, info.origin.clone(), project, false);
@@ -1232,6 +1247,48 @@ pub enum Action {
         value: Option<String>,
         unbind: bool,
     },
+    /// Apply multiple `set_declaration` edits in one atomic transaction & Undo step.
+    BatchDeclarations {
+        file: String,
+        ops: Vec<(Vec<String>, Option<String>, bool)>,
+    },
+    AddDecorPreset {
+        target: Vec<String>,
+        preset: nanatype_theme::editor::DecorPresetKind,
+    },
+    SetDecorLayer {
+        target: Vec<String>,
+        index: usize,
+        layer: nanatype_theme::DecorLayer,
+    },
+    CreateSkinProject {
+        start: nanatype_theme::editor::SkinStart,
+        display_name: String,
+        author: String,
+        license: String,
+        id_override: Option<String>,
+    },
+    SetBaseWithDep {
+        base_id: Option<String>,
+    },
+    ApplyPresetEffect {
+        preset_id: String,
+        target: nanatype_theme::ShaderTarget,
+    },
+    ApplyPresetMaterial {
+        preset_id: String,
+        apply_to_path: Vec<String>,
+    },
+    ApplyParam {
+        id: String,
+        spec: nanatype_theme::ParamSpec,
+    },
+    ApplyPreset {
+        id: String,
+        name_map: nanatype_theme::Localized,
+        values: std::collections::BTreeMap<String, nanatype_theme::editor::ParamValue>,
+    },
+    CaptureCover,
     TxFinished {
         session: u64,
         tx_id: u64,
@@ -1268,6 +1325,14 @@ pub enum Action {
         session: u64,
         folder: String,
         name: String,
+        result: Result<Vec<u8>, String>,
+    },
+    ImportedAndBind {
+        session: u64,
+        folder: String,
+        name: String,
+        file: String,
+        path: Vec<String>,
         result: Result<Vec<u8>, String>,
     },
     New {

@@ -396,6 +396,95 @@ pub enum DecorListOp {
     MoveDown(usize),
 }
 
+/// Curated starter kinds for adding a new decoration entry in `skin.toml`.
+#[derive(Debug, Clone, PartialEq)]
+pub enum DecorPresetKind {
+    Image { path: String, size: [f32; 2] },
+    Motif { motif: crate::MotifPreset },
+    Text { text: String },
+    Shape,
+}
+
+fn num_property(v: f32) -> Result<PropertyValue, FileError> {
+    if !v.is_finite() {
+        return Err(error("numeric value must be finite"));
+    }
+    if v.fract() == 0.0 && v >= -9_007_199_254_740_992.0 && v <= 9_007_199_254_740_992.0 {
+        Ok(PropertyValue::Integer(v as i64))
+    } else {
+        Ok(PropertyValue::Float(f64::from(v)))
+    }
+}
+
+fn resolve_decor_values(
+    project: &PackageProject,
+    target: &[String],
+    inherited: Option<&toml::Table>,
+    fallback_size: [f32; 2],
+) -> (Vec<PropertyValue>, bool) {
+    let mut path = target.to_vec();
+    path.push("decor".into());
+    let local = project
+        .text(MANIFEST)
+        .ok()
+        .and_then(|t| parse_document(t).ok());
+    if let Some(arr) = local
+        .as_ref()
+        .and_then(|t| value_at(t, &path))
+        .or_else(|| inherited.and_then(|t| value_at(t, &path)))
+        .and_then(PropertyValue::as_array)
+    {
+        return (arr.clone(), true);
+    }
+    let values = if target.first().map(String::as_str) == Some("dialogue") {
+        let props = inherited
+            .map(|p| super::authored_layout(p, fallback_size))
+            .or_else(|| {
+                local
+                    .as_ref()
+                    .map(|p| super::authored_layout(p, fallback_size))
+            });
+        props
+            .as_ref()
+            .and_then(|p| value_at(p, &["dialogue".into(), "decor".into()]))
+            .and_then(PropertyValue::as_array)
+            .cloned()
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    (values, false)
+}
+
+fn write_decor_values(
+    project: &mut PackageProject,
+    target: &[String],
+    values: Vec<PropertyValue>,
+    inherited: Option<&toml::Table>,
+) -> Result<(), FileError> {
+    let mut path = target.to_vec();
+    path.push("decor".into());
+    set_declaration(
+        project,
+        MANIFEST,
+        &path,
+        Some(&literal(&PropertyValue::Array(values))),
+        inherited,
+        true,
+    )
+}
+
+fn shape_decor_entry() -> toml::Table {
+    let mut entry = toml::Table::new();
+    entry.insert(
+        "size".into(),
+        PropertyValue::Array(vec![PropertyValue::Integer(48), PropertyValue::Integer(48)]),
+    );
+    entry.insert("color".into(), PropertyValue::String("#85a8ff".into()));
+    entry.insert("radius".into(), PropertyValue::Integer(8));
+    entry
+}
+
 /// Apply `op` to `<target>.decor` in `skin.toml`, returning `Ok(true)` if the
 /// document changed or `Ok(false)` when an index was out of range.
 pub fn apply_decor_list(
@@ -405,44 +494,9 @@ pub fn apply_decor_list(
     fallback_size: [f32; 2],
     op: DecorListOp,
 ) -> Result<bool, FileError> {
-    let mut path = target.to_vec();
-    path.push("decor".into());
-    let local = project
-        .text(MANIFEST)
-        .ok()
-        .and_then(|t| parse_document(t).ok());
-    let mut values = local
-        .as_ref()
-        .and_then(|t| value_at(t, &path))
-        .or_else(|| inherited.and_then(|t| value_at(t, &path)))
-        .and_then(PropertyValue::as_array)
-        .cloned()
-        .unwrap_or_else(|| {
-            let props = inherited
-                .map(|p| super::authored_layout(p, fallback_size))
-                .or_else(|| {
-                    local
-                        .as_ref()
-                        .map(|p| super::authored_layout(p, fallback_size))
-                });
-            props
-                .as_ref()
-                .and_then(|p| value_at(p, &["dialogue".into(), "decor".into()]))
-                .and_then(PropertyValue::as_array)
-                .cloned()
-                .unwrap_or_default()
-        });
+    let (mut values, _) = resolve_decor_values(project, target, inherited, fallback_size);
     match op {
-        DecorListOp::Add => {
-            let mut entry = toml::Table::new();
-            entry.insert(
-                "size".into(),
-                PropertyValue::Array(vec![PropertyValue::Integer(48), PropertyValue::Integer(48)]),
-            );
-            entry.insert("color".into(), PropertyValue::String("#85a8ff".into()));
-            entry.insert("radius".into(), PropertyValue::Integer(8));
-            values.push(PropertyValue::Table(entry));
-        }
+        DecorListOp::Add => values.push(PropertyValue::Table(shape_decor_entry())),
         DecorListOp::Duplicate(i) if i < values.len() => values.insert(i + 1, values[i].clone()),
         DecorListOp::Remove(i) if i < values.len() => {
             values.remove(i);
@@ -451,15 +505,150 @@ pub fn apply_decor_list(
         DecorListOp::MoveDown(i) if i > 0 && i < values.len() => values.swap(i, i - 1),
         _ => return Ok(false),
     }
-    set_declaration(
-        project,
-        MANIFEST,
-        &path,
-        Some(&literal(&PropertyValue::Array(values))),
-        inherited,
-        true,
-    )?;
+    write_decor_values(project, target, values, inherited)?;
     Ok(true)
+}
+
+/// Append a curated decoration preset (`Image`, `Motif`, `Text`, or `Shape`) to
+/// `<target>.decor` in `skin.toml` and return the new entry's index.
+pub fn add_decor_preset(
+    project: &mut PackageProject,
+    target: &[String],
+    inherited: Option<&toml::Table>,
+    fallback_size: [f32; 2],
+    preset: DecorPresetKind,
+) -> Result<usize, FileError> {
+    if target.is_empty() || target.len() > 30 {
+        return Err(error("select a decor target table"));
+    }
+    let (mut values, _) = resolve_decor_values(project, target, inherited, fallback_size);
+    if values.len() >= crate::MAX_DECOR {
+        return Err(error(format!("at most {} decorations", crate::MAX_DECOR)));
+    }
+    let entry = match preset {
+        DecorPresetKind::Image { path, size } => {
+            let clean = crate::clean_resource_path(&path)?;
+            if !size.iter().all(|v| v.is_finite() && *v > 0.0 && *v <= 4096.0) {
+                return Err(error("decor image size must be finite and within 1–4096"));
+            }
+            let mut t = toml::Table::new();
+            t.insert("image".into(), PropertyValue::String(clean));
+            t.insert("layer".into(), PropertyValue::String("above".into()));
+            t.insert("anchor".into(), PropertyValue::String("top_left".into()));
+            t.insert(
+                "offset".into(),
+                PropertyValue::Array(vec![PropertyValue::Integer(0), PropertyValue::Integer(0)]),
+            );
+            t.insert(
+                "size".into(),
+                PropertyValue::Array(vec![num_property(size[0])?, num_property(size[1])?]),
+            );
+            t
+        }
+        DecorPresetKind::Motif { motif } => {
+            let motif_val = PropertyValue::try_from(motif).map_err(error)?;
+            let mut t = toml::Table::new();
+            t.insert("motif".into(), motif_val);
+            t.insert("layer".into(), PropertyValue::String("above".into()));
+            t.insert("anchor".into(), PropertyValue::String("top_left".into()));
+            t.insert(
+                "offset".into(),
+                PropertyValue::Array(vec![PropertyValue::Integer(16), PropertyValue::Integer(16)]),
+            );
+            t.insert(
+                "size".into(),
+                PropertyValue::Array(vec![PropertyValue::Integer(32), PropertyValue::Integer(32)]),
+            );
+            t.insert("color".into(), PropertyValue::String("accent".into()));
+            t
+        }
+        DecorPresetKind::Text { text } => {
+            if text.chars().count() > 8 {
+                return Err(error("decor text allows at most 8 characters"));
+            }
+            let mut t = toml::Table::new();
+            t.insert("text".into(), PropertyValue::String(text));
+            t.insert("text_color".into(), PropertyValue::String("accent".into()));
+            t.insert("text_size".into(), PropertyValue::Integer(20));
+            t.insert("layer".into(), PropertyValue::String("above".into()));
+            t.insert("anchor".into(), PropertyValue::String("top_left".into()));
+            t.insert(
+                "offset".into(),
+                PropertyValue::Array(vec![PropertyValue::Integer(0), PropertyValue::Integer(0)]),
+            );
+            t.insert(
+                "size".into(),
+                PropertyValue::Array(vec![PropertyValue::Integer(36), PropertyValue::Integer(36)]),
+            );
+            t
+        }
+        DecorPresetKind::Shape => {
+            let mut t = shape_decor_entry();
+            t.insert("layer".into(), PropertyValue::String("above".into()));
+            t
+        }
+    };
+    values.push(PropertyValue::Table(entry));
+    let index = values.len() - 1;
+    write_decor_values(project, target, values, inherited)?;
+    Ok(index)
+}
+
+/// Set the paint `layer` (`above` or `below`) of decoration `index` under
+/// `<target>.decor` in `skin.toml`, preserving existing comments and siblings.
+/// Returns `Ok(false)` when `index` is out of range.
+pub fn set_decor_layer(
+    project: &mut PackageProject,
+    target: &[String],
+    index: usize,
+    layer: crate::DecorLayer,
+    inherited: Option<&toml::Table>,
+    fallback_size: [f32; 2],
+) -> Result<bool, FileError> {
+    let (mut values, direct) = resolve_decor_values(project, target, inherited, fallback_size);
+    if index >= values.len() {
+        return Ok(false);
+    }
+    let layer_val = PropertyValue::try_from(layer).map_err(error)?;
+    if direct {
+        let mut path = target.to_vec();
+        path.push("decor".into());
+        path.push(index.to_string());
+        path.push("layer".into());
+        set_declaration(
+            project,
+            MANIFEST,
+            &path,
+            Some(&literal(&layer_val)),
+            inherited,
+            true,
+        )?;
+    } else {
+        let entry = values[index]
+            .as_table_mut()
+            .ok_or_else(|| error("decor entry must be a table"))?;
+        entry.insert("layer".into(), layer_val);
+        write_decor_values(project, target, values, inherited)?;
+    }
+    Ok(true)
+}
+
+/// Recompute an element's `offset` so switching its [`crate::Anchor`] from
+/// `from` to `to` preserves its exact visual position inside a box of
+/// `box_size`.
+pub fn anchor_offset_preserve_position(
+    from: crate::Anchor,
+    to: crate::Anchor,
+    current_offset: [f32; 2],
+    box_size: [f32; 2],
+    elem_size: [f32; 2],
+) -> [f32; 2] {
+    let f_from = crate::anchor_frac(from);
+    let f_to = crate::anchor_frac(to);
+    [
+        current_offset[0] + (f_from[0] - f_to[0]) * (box_size[0] - elem_size[0]),
+        current_offset[1] + (f_from[1] - f_to[1]) * (box_size[1] - elem_size[1]),
+    ]
 }
 
 /// Every declared pipeline in the skin, parsed one by one so a malformed
@@ -488,11 +677,47 @@ pub fn pipelines(project: &PackageProject) -> Vec<(String, Result<PipelineSpec, 
 }
 
 /// Set `key` to `value`, keeping the comment and spacing the old value had.
-fn set_kept(table: &mut toml_edit::Table, key: &str, mut value: toml_edit::Value) {
+pub(super) fn set_kept(table: &mut toml_edit::Table, key: &str, mut value: toml_edit::Value) {
     if let Some(old) = table.get(key).and_then(toml_edit::Item::as_value) {
         *value.decor_mut() = old.decor().clone();
     }
     table[key] = toml_edit::Item::Value(value);
+}
+
+pub(super) fn manifest_doc_of_skin(
+    project: &PackageProject,
+) -> Result<toml_edit::DocumentMut, FileError> {
+    project.text(MANIFEST)?.parse().map_err(error)
+}
+
+/// Find or create `[<parent>.<name>]`, preserving existing comments and keys.
+pub(super) fn upsert_entry_table<'a>(
+    doc: &'a mut toml_edit::DocumentMut,
+    parent: &str,
+    name: &str,
+) -> Result<&'a mut toml_edit::Table, FileError> {
+    if !doc.contains_key(parent) {
+        let mut table = toml_edit::Table::new();
+        table.set_implicit(true);
+        doc[parent] = toml_edit::Item::Table(table);
+    }
+    let parent_table = doc[parent]
+        .as_table_mut()
+        .ok_or_else(|| error(format!("`{parent}` must be a table")))?;
+    if !parent_table.contains_key(name) {
+        parent_table.insert(name, toml_edit::Item::Table(toml_edit::Table::new()));
+    } else if let Some(inline) = parent_table
+        .get(name)
+        .and_then(toml_edit::Item::as_value)
+        .and_then(toml_edit::Value::as_inline_table)
+        .cloned()
+    {
+        parent_table.insert(name, toml_edit::Item::Table(inline.into_table()));
+    }
+    parent_table
+        .get_mut(name)
+        .and_then(toml_edit::Item::as_table_mut)
+        .ok_or_else(|| error(format!("`{parent}.{name}` must be a table")))
 }
 
 /// The `[<parent>.<name>]` tables: `previous` is renamed to (or replaced by)
@@ -746,4 +971,412 @@ pub fn apply_pipeline(
     next.set(MANIFEST, text.into_bytes())?;
     *project = next;
     Ok(())
+}
+
+fn param_value_to_edit(value: &ParamValue, whole: bool) -> Result<toml_edit::Value, FileError> {
+    Ok(match value {
+        ParamValue::Bool(b) => (*b).into(),
+        ParamValue::Number(n) => {
+            if !n.is_finite() {
+                return Err(error("param number must be finite"));
+            }
+            if whole
+                && n.fract() == 0.0
+                && *n >= i64::MIN as f64
+                && *n <= i64::MAX as f64
+            {
+                (*n as i64).into()
+            } else {
+                (*n).into()
+            }
+        }
+        ParamValue::Text(s) => s.as_str().into(),
+    })
+}
+
+fn f64_to_edit(n: f64) -> Result<toml_edit::Value, FileError> {
+    if !n.is_finite() {
+        return Err(error("numeric value must be finite"));
+    }
+    if n.fract() == 0.0 && n >= -9_007_199_254_740_992.0 && n <= 9_007_199_254_740_992.0 {
+        Ok((n as i64).into())
+    } else {
+        Ok(n.into())
+    }
+}
+
+fn localized_inline_table(map: &crate::Localized) -> toml_edit::InlineTable {
+    let mut t = toml_edit::InlineTable::new();
+    for (k, v) in map {
+        t.insert(k, v.as_str().into());
+    }
+    t
+}
+
+fn validate_param_spec(id: &str, spec: &crate::ParamSpec) -> Result<bool, FileError> {
+    if !nanatype_model::valid_param_id(id) {
+        return Err(error(
+            "param id must be 1–32 characters of a-z, 0-9 or `_`",
+        ));
+    }
+    match spec.kind {
+        crate::ParamType::Number => {
+            let (Some(min), Some(max)) = (spec.min, spec.max) else {
+                return Err(error("a number param needs `min` and `max`"));
+            };
+            if !min.is_finite() || !max.is_finite() || min >= max {
+                return Err(error("`min` must be finite and below `max`"));
+            }
+            if let Some(step) = spec.step
+                && (!step.is_finite() || step <= 0.0 || step > max - min)
+            {
+                return Err(error("`step` must be above 0 and at most max − min"));
+            }
+        }
+        crate::ParamType::Enum => {
+            if spec.options.is_empty() || spec.options.len() > 16 {
+                return Err(error("enum param requires 1–16 options"));
+            }
+            for (i, option) in spec.options.iter().enumerate() {
+                if !nanatype_model::valid_param_id(&option.id) {
+                    return Err(error(
+                        "option id must be 1–32 characters of a-z, 0-9 or `_`",
+                    ));
+                }
+                if spec.options[..i].iter().any(|o| o.id == option.id) {
+                    return Err(error(format!("duplicate option `{}`", option.id)));
+                }
+            }
+        }
+        crate::ParamType::Text => {
+            if let Some(n) = spec.max_len
+                && !(1..=crate::params::MAX_TEXT_GRAPHEMES).contains(&n)
+            {
+                return Err(error(format!(
+                    "max_len must be 1–{}",
+                    crate::params::MAX_TEXT_GRAPHEMES
+                )));
+            }
+        }
+        crate::ParamType::Color | crate::ParamType::Bool => {}
+    }
+    let default = spec
+        .default
+        .as_ref()
+        .ok_or_else(|| error("param default is required"))?;
+    let resolved = spec.coerce(default).map_err(error)?;
+    if let crate::Resolved::Number(d) = resolved
+        && let (Some(step), Some(min)) = (spec.step, spec.min)
+    {
+        let k = (f64::from(d) - min) / step;
+        if (k - k.round()).abs() > 1e-4 {
+            return Err(error("default is not on the `step` grid"));
+        }
+    }
+    let whole = spec.kind == crate::ParamType::Number
+        && [spec.min, spec.max, Some(spec.step.unwrap_or(1.0))]
+            .iter()
+            .flatten()
+            .all(|v| v.fract() == 0.0);
+    Ok(whole)
+}
+
+/// Declare or update `[params.<id>]` in `skin.toml`, preserving existing
+/// comments and surrounding keys.
+pub fn apply_param(
+    project: &mut PackageProject,
+    id: &str,
+    spec: &crate::ParamSpec,
+) -> Result<(), FileError> {
+    let whole = validate_param_spec(id, spec)?;
+    let mut doc = manifest_doc_of_skin(project)?;
+    let existing_count = doc
+        .get("params")
+        .and_then(Item::as_table_like)
+        .map(|t| t.len())
+        .unwrap_or(0);
+    let already_exists = doc
+        .get("params")
+        .and_then(Item::as_table_like)
+        .is_some_and(|t| t.contains_key(id));
+    if !already_exists && existing_count >= crate::MAX_PARAMS {
+        return Err(error(format!("at most {} params", crate::MAX_PARAMS)));
+    }
+
+    let table = upsert_entry_table(&mut doc, "params", id)?;
+    let kind_str = match spec.kind {
+        crate::ParamType::Number => "number",
+        crate::ParamType::Color => "color",
+        crate::ParamType::Bool => "bool",
+        crate::ParamType::Enum => "enum",
+        crate::ParamType::Text => "text",
+    };
+    set_kept(table, "type", kind_str.into());
+    if let Some(default) = &spec.default {
+        set_kept(table, "default", param_value_to_edit(default, whole)?);
+    }
+    for (key, map) in [("name", &spec.name), ("description", &spec.description)] {
+        if map.is_empty() {
+            table.remove(key);
+        } else {
+            set_kept(table, key, Value::InlineTable(localized_inline_table(map)));
+        }
+    }
+    match &spec.group {
+        Some(g) if !g.is_empty() => set_kept(table, "group", g.as_str().into()),
+        _ => {
+            table.remove("group");
+        }
+    }
+    match spec.order {
+        Some(o) => set_kept(table, "order", i64::from(o).into()),
+        None => {
+            table.remove("order");
+        }
+    }
+    for (key, val) in [("min", spec.min), ("max", spec.max), ("step", spec.step)] {
+        match val {
+            Some(v) => set_kept(table, key, f64_to_edit(v)?),
+            None => {
+                table.remove(key);
+            }
+        }
+    }
+    match &spec.unit {
+        Some(u) if !u.is_empty() => set_kept(table, "unit", u.as_str().into()),
+        _ => {
+            table.remove("unit");
+        }
+    }
+    match spec.alpha {
+        Some(a) => set_kept(table, "alpha", a.into()),
+        None => {
+            table.remove("alpha");
+        }
+    }
+    if spec.options.is_empty() {
+        table.remove("options");
+    } else {
+        let mut opts = toml_edit::Array::new();
+        for option in &spec.options {
+            let mut item = toml_edit::InlineTable::new();
+            item.insert("id", option.id.as_str().into());
+            if !option.name.is_empty() {
+                item.insert("name", Value::InlineTable(localized_inline_table(&option.name)));
+            }
+            opts.push(Value::InlineTable(item));
+        }
+        set_kept(table, "options", Value::Array(opts));
+    }
+    match spec.max_len {
+        Some(n) => set_kept(table, "max_len", i64::from(n).into()),
+        None => {
+            table.remove("max_len");
+        }
+    }
+    match spec.allow_empty {
+        Some(b) => set_kept(table, "allow_empty", b.into()),
+        None => {
+            table.remove("allow_empty");
+        }
+    }
+
+    let mut next = project.clone();
+    next.set(MANIFEST, doc.to_string().into_bytes())?;
+    *project = next;
+    Ok(())
+}
+
+/// Declare or update `[presets.<id>]` in `skin.toml` with localized `name_map`
+/// and parameter `values`, preserving existing comments and any existing `order`.
+pub fn apply_preset(
+    project: &mut PackageProject,
+    id: &str,
+    name_map: &crate::Localized,
+    values: &BTreeMap<String, ParamValue>,
+) -> Result<(), FileError> {
+    if !nanatype_model::valid_param_id(id) {
+        return Err(error(
+            "preset id must be 1–32 characters of a-z, 0-9 or `_`",
+        ));
+    }
+    let skin_text = project.text(MANIFEST)?;
+    let local_table = parse_document(skin_text)?;
+    let local_params: BTreeMap<String, crate::ParamSpec> = local_table
+        .get("params")
+        .cloned()
+        .and_then(|v| v.try_into().ok())
+        .unwrap_or_default();
+
+    let mut values_inline = toml_edit::InlineTable::new();
+    for (key, value) in values {
+        if !nanatype_model::valid_param_id(key) {
+            return Err(error(format!("invalid param id `{key}` in preset")));
+        }
+        if let ParamValue::Number(n) = value
+            && !n.is_finite()
+        {
+            return Err(error(format!("preset value `{key}` must be finite")));
+        }
+        let whole = if let Some(spec) = local_params.get(key) {
+            spec.coerce(value)
+                .map_err(|e| error(format!("presets.{id}.values.{key}: {e}")))?;
+            spec.kind == crate::ParamType::Number
+                && [spec.min, spec.max, Some(spec.step.unwrap_or(1.0))]
+                    .iter()
+                    .flatten()
+                    .all(|v| v.fract() == 0.0)
+        } else {
+            false
+        };
+        values_inline.insert(key, param_value_to_edit(value, whole)?);
+    }
+
+    let mut doc = manifest_doc_of_skin(project)?;
+    let existing_count = doc
+        .get("presets")
+        .and_then(Item::as_table_like)
+        .map(|t| t.len())
+        .unwrap_or(0);
+    let already_exists = doc
+        .get("presets")
+        .and_then(Item::as_table_like)
+        .is_some_and(|t| t.contains_key(id));
+    if !already_exists && existing_count >= 32 {
+        return Err(error("at most 32 presets"));
+    }
+
+    let table = upsert_entry_table(&mut doc, "presets", id)?;
+    if name_map.is_empty() {
+        table.remove("name");
+    } else {
+        set_kept(
+            table,
+            "name",
+            Value::InlineTable(localized_inline_table(name_map)),
+        );
+    }
+    set_kept(table, "values", Value::InlineTable(values_inline));
+
+    let mut next = project.clone();
+    next.set(MANIFEST, doc.to_string().into_bytes())?;
+    *project = next;
+    Ok(())
+}
+
+fn param_default_property(
+    id: &str,
+    local: &toml::Table,
+    inherited: Option<&toml::Table>,
+) -> Option<PropertyValue> {
+    let spec_val = local
+        .get("params")
+        .and_then(PropertyValue::as_table)
+        .and_then(|t| t.get(id))
+        .or_else(|| {
+            inherited
+                .and_then(|t| t.get("params"))
+                .and_then(PropertyValue::as_table)
+                .and_then(|t| t.get(id))
+        })?;
+    let spec: crate::ParamSpec = spec_val.clone().try_into().ok()?;
+    let default = spec.default.as_ref()?;
+    let resolved = spec.coerce(default).ok()?;
+    let whole = spec.kind == crate::ParamType::Number
+        && [spec.min, spec.max, Some(spec.step.unwrap_or(1.0))]
+            .iter()
+            .flatten()
+            .all(|v| v.fract() == 0.0);
+    Some(match resolved {
+        crate::Resolved::Number(v) if whole => PropertyValue::Integer(v.round() as i64),
+        crate::Resolved::Number(v) => PropertyValue::Float(f64::from(v)),
+        crate::Resolved::Bool(b) => PropertyValue::Boolean(b),
+        crate::Resolved::Color(c) => PropertyValue::String(c.to_hex()),
+        crate::Resolved::Enum { id, .. } | crate::Resolved::Text(id) => PropertyValue::String(id),
+    })
+}
+
+fn resolve_param_placeholders(
+    value: &PropertyValue,
+    local: &toml::Table,
+    inherited: Option<&toml::Table>,
+) -> Result<(PropertyValue, bool), FileError> {
+    match value {
+        PropertyValue::Table(t)
+            if t.len() == 1 && t.get("param").and_then(PropertyValue::as_str).is_some() =>
+        {
+            let id = t["param"].as_str().unwrap();
+            let resolved = param_default_property(id, local, inherited)
+                .ok_or_else(|| error(format!("param `{id}` has no valid declared default")))?;
+            Ok((resolved, true))
+        }
+        PropertyValue::Array(items) => {
+            let mut changed = false;
+            let mut out = Vec::with_capacity(items.len());
+            for item in items {
+                let (next, c) = resolve_param_placeholders(item, local, inherited)?;
+                changed |= c;
+                out.push(next);
+            }
+            Ok((PropertyValue::Array(out), changed))
+        }
+        PropertyValue::Table(map) => {
+            let mut changed = false;
+            let mut out = toml::Table::new();
+            for (k, v) in map {
+                let (next, c) = resolve_param_placeholders(v, local, inherited)?;
+                changed |= c;
+                out.insert(k.clone(), next);
+            }
+            Ok((PropertyValue::Table(out), changed))
+        }
+        other => Ok((other.clone(), false)),
+    }
+}
+
+/// Replace any `{ param = "<id>" }` binding at `path` in `file` with the
+/// parameter's resolved literal default value, preserving comments and never
+/// leaving a `{ param = ... }` placeholder behind.
+pub fn unbind_declaration(
+    project: &mut PackageProject,
+    file: &str,
+    path: &[String],
+    inherited: Option<&toml::Table>,
+) -> Result<(), FileError> {
+    if path.is_empty() || path.len() > 32 {
+        return Err(error("select a declaration field"));
+    }
+    let text = project.text(file)?;
+    let local = parse_document(text)?;
+    let local_val = value_at(&local, path);
+    let inherited_val = inherited.and_then(|t| value_at(t, path));
+    let Some(current) = local_val.or(inherited_val) else {
+        return Ok(());
+    };
+    if !bound_at(&local, path) && !inherited.is_some_and(|t| bound_at(t, path)) {
+        return Ok(());
+    }
+    match resolve_param_placeholders(current, &local, inherited) {
+        Ok((resolved, true)) => set_declaration(
+            project,
+            file,
+            path,
+            Some(&literal(&resolved)),
+            inherited,
+            true,
+        ),
+        Ok((_, false)) => Ok(()),
+        Err(err) => {
+            if let Some(fallback) = inherited_val
+                && !inherited.is_some_and(|t| bound_at(t, path))
+            {
+                let mut found = BTreeMap::new();
+                bindings(fallback, &mut found);
+                if found.is_empty() {
+                    return set_declaration(project, file, path, None, inherited, true);
+                }
+            }
+            Err(err)
+        }
+    }
 }

@@ -1,15 +1,21 @@
-//! The files workspace: the package tree, tabbed sources and asset previews.
+//! The files workspace: Artist mode renders the visual Assets Library (with
+//! a quick toggle to Files & Code); Developer mode renders the full package
+//! tree, tabbed source editor, find/replace, and asset preview.
 use crate::msg::{FileTarget, Msg};
 use crate::session::{Action, EditorView};
 use crate::shortcuts::hinted;
 use crate::ui::Ui;
+use crate::ui::assets::{self, AssetFilter, LibraryHandles};
 use crate::ui::controls::{confirm, hint};
 use crate::ui::kit::{self, Type, field, gap};
 use crate::ui::rows;
+use crate::ui::schema::{self, ViewMode};
 use crate::ui::shell::{panel_header, tool};
 use crate::ui::views::*;
 use nana_ui::runtime::IconButton;
-use nana_ui::runtime::view::{AnyView, IntoView, Signal, dynamic, signal, watch_effect, widget};
+use nana_ui::runtime::view::{
+    AnyView, IntoView, Signal, dynamic, on_cleanup, signal, watch_effect, widget,
+};
 use nana_ui::runtime::{
     Activate, Button, CodeEditing, FocusWithinChanged, ScrollAxes, ScrollView, Stack, Text,
     TextArea, TextChanged, TextDiagnosticSeverity, TextDiagnosticSpan, TextMatchSpan,
@@ -18,10 +24,110 @@ use nana_ui::runtime::{
 use nana_ui::{ButtonKind, icons_tabler as ti};
 use nana_ui_core::ControlSize;
 use nana_ui_core::{AlignSpec, LengthSpec, TreeNode};
-use nanatype_theme::PACKAGE_MANIFEST;
 use nanatype_theme::editor::{AssetKind, DraftOrigin, FileInfo, Level};
-use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Arc, Mutex};
+use nanatype_theme::{PACKAGE_MANIFEST, PackageCapability};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+
+#[derive(Default, Clone)]
+struct FilesPrefs {
+    show_code: bool,
+    filter: AssetFilter,
+    unused_only: bool,
+    query: String,
+    listeners: Vec<(u64, Signal<u64>)>,
+}
+
+static NEXT_LISTENER: AtomicU64 = AtomicU64::new(1);
+static FILES_PREFS: OnceLock<Mutex<HashMap<u64, FilesPrefs>>> = OnceLock::new();
+
+fn read_prefs<R>(proj_id: u64, f: impl FnOnce(&FilesPrefs) -> R) -> R {
+    let map = FILES_PREFS.get_or_init(|| Mutex::new(HashMap::new()));
+    let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
+    if guard.len() > 32 {
+        guard.retain(|_, p| !p.listeners.is_empty());
+    }
+    let entry = guard.entry(proj_id).or_default();
+    f(entry)
+}
+
+fn update_prefs(proj_id: u64, f: impl FnOnce(&mut FilesPrefs)) {
+    let listeners = {
+        let map = FILES_PREFS.get_or_init(|| Mutex::new(HashMap::new()));
+        let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
+        let entry = guard.entry(proj_id).or_default();
+        f(entry);
+        entry.listeners.iter().map(|(_, s)| *s).collect::<Vec<_>>()
+    };
+    for sig in listeners {
+        sig.update(|n| *n = n.wrapping_add(1));
+    }
+}
+
+fn scoped_files_handles(proj_id: u64) -> (Signal<u64>, LibraryHandles) {
+    let rev = signal(0_u64);
+    let token = NEXT_LISTENER.fetch_add(1, Ordering::Relaxed);
+    {
+        let map = FILES_PREFS.get_or_init(|| Mutex::new(HashMap::new()));
+        let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
+        guard
+            .entry(proj_id)
+            .or_default()
+            .listeners
+            .push((token, rev));
+    }
+    on_cleanup(move || {
+        let map = FILES_PREFS.get_or_init(|| Mutex::new(HashMap::new()));
+        let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(entry) = guard.get_mut(&proj_id) {
+            entry.listeners.retain(|(t, _)| *t != token);
+        }
+    });
+    let handles = LibraryHandles {
+        read_filter: Arc::new(move || read_prefs(proj_id, |p| p.filter)),
+        set_filter: Arc::new(move |v| update_prefs(proj_id, |p| p.filter = v)),
+        read_unused: Arc::new(move || read_prefs(proj_id, |p| p.unused_only)),
+        set_unused: Arc::new(move |v| update_prefs(proj_id, |p| p.unused_only = v)),
+        read_query: Arc::new(move || read_prefs(proj_id, |p| p.query.clone())),
+        set_query: Arc::new(move |v| update_prefs(proj_id, |p| p.query = v)),
+        set_show_code: Arc::new(move |v| update_prefs(proj_id, |p| p.show_code = v)),
+        rev,
+    };
+    (rev, handles)
+}
+
+fn is_developer_mode(ui: Ui, view: &EditorView) -> bool {
+    let proj = ui.proj();
+    let has_lua = view
+        .metadata
+        .as_ref()
+        .is_some_and(|m| m.capabilities.contains(&PackageCapability::Lua));
+    proj.view_mode
+        .get()
+        .unwrap_or_else(|| schema::effective_view_mode(proj.id, has_lua))
+        == ViewMode::Developer
+}
+
+/// True when the Files workspace should display the Developer File Tree &
+/// Code Editor rather than the Artist Assets Library.
+fn show_code_editor(ui: Ui, view: &EditorView) -> bool {
+    let proj_id = ui.proj().id;
+    if is_developer_mode(ui, view) || read_prefs(proj_id, |p| p.show_code) || view.jump.is_some()
+    {
+        return true;
+    }
+    // Preserve direct source editing when a non-manifest text/code file is selected
+    // (e.g. from Problems reveal or test `session.select("assets/words.txt")`).
+    view.selected.as_deref().is_some_and(|path| {
+        path != PACKAGE_MANIFEST
+            && view
+                .files
+                .iter()
+                .find(|f| f.path == path)
+                .is_some_and(|f| f.kind.text())
+    })
+}
 
 /// Cached search matches keyed by `(Arc<str> pointer, revision, query)` so
 /// search counters, step buttons, and `TextArea` bindings never re-scan
@@ -189,10 +295,30 @@ fn folder_of(ui: Ui) -> String {
     })
 }
 
-/// The package's files under their tools: import, new, rename or move,
-/// replace and remove. New and rename ask for the path in one row, written
-/// with Enter.
+/// The side panel: Assets filter summary in Artist mode, or File Tree in
+/// Developer mode / when Files & Code is toggled.
 pub fn side(ui: Ui) -> AnyView {
+    let proj = ui.proj();
+    let (rev, handles) = scoped_files_handles(proj.id);
+    dynamic(
+        move || {
+            let _ = rev.get();
+            let view = proj.package_editor.get();
+            view.as_ref()
+                .map(|v| show_code_editor(ui, v))
+                .unwrap_or(true)
+        },
+        move |code_mode| {
+            if !*code_mode {
+                return assets::library_side(ui, handles.clone());
+            }
+            developer_side(ui, handles.set_show_code.clone())
+        },
+    )
+    .into_any()
+}
+
+fn developer_side(ui: Ui, set_show_code: Arc<dyn Fn(bool) + Send + Sync>) -> AnyView {
     let proj = ui.proj();
     let naming = signal(None::<Naming>);
     let target = proj.file_target;
@@ -201,21 +327,40 @@ pub fn side(ui: Ui) -> AnyView {
             (
                 removable(ui),
                 proj.package_editor.with(|v| {
-                    v.as_ref()
-                        .map(|v| matches!(v.origin, DraftOrigin::Directory { .. }))
+                    v.as_ref().map(|v| {
+                        (
+                            matches!(v.origin, DraftOrigin::Directory { .. }),
+                            !is_developer_mode(ui, v),
+                        )
+                    })
                 }),
             )
         },
-        move |(path, directory)| {
+        move |(path, flags)| {
             let selected = path.clone();
             let rename = selected.clone();
+            let (directory, artist) = flags.unwrap_or((false, false));
             widget(
                 Stack::row(0.)
                     .gap_step(gap::step::HAIR)
                     .align(AlignSpec::Center),
             )
             .children((
-                (*directory == Some(true)).then(|| {
+                artist.then(|| {
+                    let set_code = set_show_code.clone();
+                    widget(tool(
+                        ti::PHOTO,
+                        tr_or(ui, "pkgedit-files-view-assets", "Assets"),
+                    ))
+                    .key("editor-files-back-to-assets")
+                    .on_cx(move |_, _: &Activate, cx| {
+                        set_code(false);
+                        cx.dispatch_program_all(Msg::PackageEditor(Action::Select(
+                            PACKAGE_MANIFEST.into(),
+                        )));
+                    })
+                }),
+                directory.then(|| {
                     widget(tool(ti::RELOAD, ui.now_t("pkgedit-reload-directory")))
                         .key("package-editor-reload")
                         .on_cx(send(|| Action::ReloadDirectory))
@@ -457,23 +602,69 @@ fn tabs(ui: Ui) -> AnyView {
     .into_any()
 }
 
-/// The selected file: the open tabs, its path bar, find and replace when
-/// asked for, and the source or the binary file's facts.
+/// The center pane: Assets Library in Artist mode (unless viewing code), or
+/// Tabbed Source Editor + Find/Replace + Asset Preview in Developer mode.
 pub fn center(ui: Ui) -> AnyView {
     let proj = ui.proj();
-    let search: Search = (proj.search_query, proj.search_index);
-    let match_cache: SharedMatchCache = Arc::new(Mutex::new(MatchCache::default()));
-    widget(
-        Stack::fill_column(0.)
-            .gap_step(gap::step::TIGHT)
-            .padding_xy(gap::CONTROL, gap::TIGHT),
+    let (rev, handles) = scoped_files_handles(proj.id);
+    dynamic(
+        move || {
+            let _ = rev.get();
+            let view = proj.package_editor.get();
+            view.as_ref()
+                .map(|v| (show_code_editor(ui, v), is_developer_mode(ui, v)))
+                .unwrap_or((true, true))
+        },
+        move |(code_mode, dev_mode)| {
+            if !*code_mode {
+                return assets::library_center(ui, handles.clone());
+            }
+            let search: Search = (proj.search_query, proj.search_index);
+            let match_cache: SharedMatchCache = Arc::new(Mutex::new(MatchCache::default()));
+            let set_code = handles.set_show_code.clone();
+            let back_to_assets = (!*dev_mode).then(|| {
+                widget(
+                    Stack::row(0.)
+                        .gap_step(gap::step::TIGHT)
+                        .align(AlignSpec::Center)
+                        .width(LengthSpec::Fill),
+                )
+                .children((
+                    widget(
+                        Button::new(tr_or(
+                            ui,
+                            "pkgedit-files-view-assets",
+                            "Assets",
+                        ))
+                        .icon(ti::ARROW_LEFT)
+                        .kind(ButtonKind::Ghost)
+                        .size(ControlSize::Small),
+                    )
+                    .key("editor-files-switch-assets")
+                    .on_cx(move |_, _: &Activate, cx| {
+                        set_code(false);
+                        cx.dispatch_program_all(Msg::PackageEditor(Action::Select(
+                            PACKAGE_MANIFEST.into(),
+                        )));
+                    }),
+                    kit::spacer(),
+                ))
+            });
+            widget(
+                Stack::fill_column(0.)
+                    .gap_step(gap::step::TIGHT)
+                    .padding_xy(gap::CONTROL, gap::TIGHT),
+            )
+            .key("package-editor-source-pane")
+            .children((
+                back_to_assets,
+                tabs(ui),
+                toolbar(ui, search, match_cache.clone()),
+                source(ui, search, match_cache),
+            ))
+            .into_any()
+        },
     )
-    .key("package-editor-source-pane")
-    .children((
-        tabs(ui),
-        toolbar(ui, search, match_cache.clone()),
-        source(ui, search, match_cache),
-    ))
     .into_any()
 }
 

@@ -16,6 +16,7 @@ pub use nanatype_frame::ui::{
     I18N, Stage, controls, feedback, kit, mono, plugin_view, preview, shader_effects, text_light,
     text_scramble,
 };
+pub use properties::{nine_slice, schema};
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{
@@ -129,6 +130,16 @@ pub struct ProjectUi {
     pub derive_open: Signal<bool>,
     /// What the data workspace's centre shows.
     pub data_target: Signal<Option<DataTarget>>,
+    /// Per-session Artist vs Developer view mode (`None` defaults by capability).
+    pub view_mode: Signal<Option<schema::ViewMode>>,
+    /// Active 9-slice editor target (`None` when closed).
+    pub nine_slice_target: Signal<Option<schema::NineSliceTarget>>,
+    /// Preserve visual position when switching element anchor.
+    pub anchor_keep_pos: Signal<bool>,
+    /// Automatically match the active responsive breakpoint rule on canvas edits.
+    pub canvas_auto_target: Signal<bool>,
+    /// Active canvas preview test scenario index (`0` = default).
+    pub preview_scenario: Signal<usize>,
 }
 
 impl ProjectUi {
@@ -201,8 +212,27 @@ impl ProjectUi {
             protect: signal(BTreeSet::new()),
             derive_open: signal(false),
             data_target: signal(None),
+            view_mode: signal(None),
+            nine_slice_target: signal(None),
+            anchor_keep_pos: signal(true),
+            canvas_auto_target: signal(true),
+            preview_scenario: signal(0),
         }
     }
+}
+
+/// Update both the reactive [`ProjectUi::view_mode`] signal and [`schema::session_prefs`].
+pub fn set_view_mode(ui: Ui, mode: Option<schema::ViewMode>) {
+    let proj = ui.proj();
+    proj.view_mode.set(mode);
+    schema::update_session_prefs(proj.id, |p| p.view_mode = mode);
+}
+
+/// Update both [`ProjectUi::nine_slice_target`] and [`schema::session_prefs`].
+pub fn set_nine_slice_target(ui: Ui, target: Option<schema::NineSliceTarget>) {
+    let proj = ui.proj();
+    proj.nine_slice_target.set(target.clone());
+    schema::update_session_prefs(proj.id, |p| p.nine_slice_target = target);
 }
 
 /// Shared reactive state: window-lifetime [`GlobalUi`] plus an atomically

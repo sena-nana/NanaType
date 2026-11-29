@@ -452,3 +452,253 @@ pub fn run_validation(app: &App, ticket: u64, project: PackageProject) {
         })
     });
 }
+
+fn block_on<F: std::future::Future>(fut: F) -> F::Output {
+    use std::task::{Context, Poll, Wake, Waker};
+    struct ThreadWake(std::thread::Thread);
+    impl Wake for ThreadWake {
+        fn wake(self: Arc<Self>) {
+            self.0.unpark();
+        }
+    }
+    let waker = Waker::from(Arc::new(ThreadWake(std::thread::current())));
+    let mut cx = Context::from_waker(&waker);
+    let mut fut = std::pin::pin!(fut);
+    loop {
+        match fut.as_mut().poll(&mut cx) {
+            Poll::Ready(out) => return out,
+            Poll::Pending => std::thread::park(),
+        }
+    }
+}
+
+fn offscreen_gpu() -> Result<nana_ui::GpuContext, String> {
+    use nana_ui::wgpu;
+    static GPU: std::sync::OnceLock<Result<nana_ui::GpuContext, String>> =
+        std::sync::OnceLock::new();
+    GPU.get_or_init(|| {
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::from_env().unwrap_or_default(),
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
+        });
+        let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            compatible_surface: None,
+            force_fallback_adapter: false,
+            apply_limit_buckets: false,
+        }))
+        .map_err(|e| e.to_string())?;
+        let (device, queue) = block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            label: Some("nanatype-editor cover"),
+            required_features: wgpu::Features::empty(),
+            required_limits: wgpu::Limits::default(),
+            memory_hints: wgpu::MemoryHints::MemoryUsage,
+            trace: wgpu::Trace::Off,
+            experimental_features: wgpu::ExperimentalFeatures::disabled(),
+        }))
+        .map_err(|e| e.to_string())?;
+        Ok(nana_ui::GpuContext::from_wgpu(adapter, device, queue))
+    })
+    .clone()
+}
+
+fn srgb_to_linear(c: f32) -> f32 {
+    if c <= 0.04045 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+fn linear_to_srgb_u8(c: f32) -> u8 {
+    let clamped = c.clamp(0.0, 1.0);
+    let srgb = if clamped <= 0.003_130_8 {
+        clamped * 12.92
+    } else {
+        1.055 * clamped.powf(1.0 / 2.4) - 0.055
+    };
+    (srgb * 255.0).round().clamp(0.0, 255.0) as u8
+}
+
+/// Snapshot the skin preview stage offscreen as straight-alpha sRGB PNG bytes.
+#[allow(clippy::too_many_arguments)]
+pub fn capture_cover_png(
+    skin: Arc<nanatype_theme::Skin>,
+    files: Arc<dyn nanatype_theme::SkinFiles>,
+    urls: Arc<std::collections::HashMap<String, String>>,
+    draft: nanatype_frame::ui::preview::Draft,
+    settings: Arc<nanatype_settings::Settings>,
+    theme: Arc<nana_ui::CompiledTheme>,
+    locale: nanatype_i18n::Locale,
+    chrome_dark: bool,
+    speaker: String,
+) -> Result<Vec<u8>, String> {
+    use image::{ExtendedColorType, ImageEncoder, codecs::png::PngEncoder};
+    use nana_ui::wgpu;
+    use nana_ui::{
+        GpuTextureDescriptor, GpuTextureFormat, GpuTextureUsages, NanaTextShaper,
+        ScenePaintViewport, SceneWgpuPainter,
+    };
+    use nana_ui::runtime::{DocumentId, LayoutViewport, RuntimeDocument};
+    use nanatype_frame::ui::{Stage, preview};
+
+    let stage = Stage::new(settings, skin.clone(), locale);
+    stage.chrome_dark.set(chrome_dark);
+    stage.preview_name.set(speaker);
+    stage.shader_preview.set(false);
+    stage.reduced_motion.set(true);
+
+    let assets = preview::StageAssets::prepare(
+        (*skin).clone(),
+        move |p| files.read(p).ok(),
+        locale.tag(),
+    );
+    assets.pick_family(&draft.display.font);
+    let (view, [logical_w, logical_h]) = preview::sample(
+        stage,
+        &assets.base,
+        &assets.base.meta.id,
+        &draft,
+        preview::Surface::Display,
+        urls,
+    )
+    .ok_or_else(|| "cannot build skin preview".to_owned())?;
+
+    let width = (logical_w.ceil() as u32).clamp(64, 2048);
+    let height = (logical_h.ceil() as u32).clamp(64, 2048);
+
+    let doc_id = DocumentId::new(9_001).ok_or("invalid document id")?;
+    let mut doc = RuntimeDocument::new(doc_id);
+    let _ = doc.context_mut().set_theme_tokens(theme);
+    nanatype_frame::apply_locale(doc.context_mut(), locale);
+    doc.context_mut()
+        .mount_view_root(doc_id, move || view)
+        .map_err(|e| e.to_string())?;
+    let mut shaper = NanaTextShaper::default();
+    doc.flush(LayoutViewport::new(width as f32, height as f32), &mut shaper)
+        .map_err(|e| e.to_string())?;
+
+    let gpu = offscreen_gpu()?;
+    let format = GpuTextureFormat::BGRA8_UNORM_SRGB;
+    let mut painter = SceneWgpuPainter::new(&gpu, format);
+    let (wake, image_ready) = std::sync::mpsc::sync_channel(1);
+    painter.set_image_waker(Arc::new(move || {
+        let _ = wake.try_send(());
+    }));
+
+    let texture = gpu
+        .create_texture(&GpuTextureDescriptor {
+            label: Some("nanatype-editor cover"),
+            width,
+            height,
+            format,
+            usage: GpuTextureUsages::RENDER_TARGET | GpuTextureUsages::COPY_SRC,
+        })
+        .map_err(|e| e.to_string())?;
+    let target = texture.render_target().map_err(|e| e.to_string())?;
+    let renderers = nanatype_frame::ui::sweep::renderers();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+
+    loop {
+        let rev = painter.image_revision();
+        let mut frame = gpu.begin_frame("nanatype-editor cover");
+        let viewport = ScenePaintViewport {
+            logical_size: [width as f32, height as f32],
+            physical_size: [width, height],
+            scale_factor: 1.0,
+            scene_origin: [0.0, 0.0],
+            target_origin: [0.0, 0.0],
+            clear_color: [0.0, 0.0, 0.0, 0.0],
+            clear: true,
+        };
+        painter
+            .paint(doc.scene(), &mut frame, &target, viewport, None, Some(&renderers))
+            .map_err(|e| format!("{e:?}"))?;
+        let submission = frame.submit();
+        gpu.wgpu()
+            .device()
+            .poll(wgpu::PollType::Wait {
+                submission_index: Some(submission.wgpu_index().clone()),
+                timeout: Some(std::time::Duration::from_secs(10)),
+            })
+            .map_err(|e| format!("cover GPU poll failed: {e:?}"))?;
+        if rev != painter.image_revision() {
+            continue;
+        }
+        if !painter.has_pending_images() || std::time::Instant::now() >= deadline {
+            break;
+        }
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        let _ = image_ready.recv_timeout(remaining);
+    }
+
+    let unpadded = (width as usize) * 4;
+    let alignment = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT as usize;
+    let padded = unpadded.div_ceil(alignment) * alignment;
+    let buffer_size = (padded * height as usize) as u64;
+    let device = gpu.wgpu().device();
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("nanatype-editor cover readback"),
+        size: buffer_size,
+        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let mut frame = gpu.begin_frame("nanatype-editor cover readback");
+    frame.wgpu_encoder().copy_texture_to_buffer(
+        texture.wgpu().as_image_copy(),
+        wgpu::TexelCopyBufferInfo {
+            buffer: &buffer,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(padded as u32),
+                rows_per_image: Some(height),
+            },
+        },
+        wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+    );
+    let submission = frame.submit();
+    let slice = buffer.slice(..);
+    let (map_tx, map_rx) = std::sync::mpsc::channel();
+    slice.map_async(wgpu::MapMode::Read, move |res| {
+        let _ = map_tx.send(res);
+    });
+    device
+        .poll(wgpu::PollType::Wait {
+            submission_index: Some(submission.wgpu_index().clone()),
+            timeout: Some(std::time::Duration::from_secs(10)),
+        })
+        .map_err(|e| format!("cover readback poll failed: {e:?}"))?;
+    map_rx
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("cover readback map failed: {e:?}"))?;
+
+    let mapped = slice.get_mapped_range().map_err(|e| e.to_string())?;
+    let mut pixels = Vec::with_capacity(unpadded * height as usize);
+    for row in mapped.chunks_exact(padded) {
+        for bgra in row[..unpadded].chunks_exact(4) {
+            let a = bgra[3];
+            if a == 0 {
+                pixels.extend_from_slice(&[0, 0, 0, 0]);
+            } else {
+                let alpha = f32::from(a) / 255.0;
+                let r = linear_to_srgb_u8(srgb_to_linear(f32::from(bgra[2]) / 255.0) / alpha);
+                let g = linear_to_srgb_u8(srgb_to_linear(f32::from(bgra[1]) / 255.0) / alpha);
+                let b = linear_to_srgb_u8(srgb_to_linear(f32::from(bgra[0]) / 255.0) / alpha);
+                pixels.extend_from_slice(&[r, g, b, a]);
+            }
+        }
+    }
+    drop(mapped);
+    buffer.unmap();
+
+    let mut png = Vec::new();
+    PngEncoder::new(&mut png)
+        .write_image(&pixels, width, height, ExtendedColorType::Rgba8)
+        .map_err(|e| e.to_string())?;
+    Ok(png)
+}

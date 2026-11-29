@@ -51,6 +51,8 @@ pub struct App {
     audio: Option<nanatype_audio::AudioHandle>,
     conflict_copy: Option<(u64, u64, String, Vec<u8>)>,
     replace_path: Option<(u64, u64, String)>,
+    import_bind: Option<(u64, String, Vec<String>, crate::ui::schema::AssetKindFilter)>,
+    pending_sign: Option<(u64, std::collections::BTreeSet<String>)>,
     watch: Option<crate::directory::Watch>,
     tx_queue: TransactionQueue,
     /// The sound to play once its preview is decoded.
@@ -120,6 +122,8 @@ impl App {
             audio: None,
             conflict_copy: None,
             replace_path: None,
+            import_bind: None,
+            pending_sign: None,
             watch: None,
             tx_queue: TransactionQueue::default(),
             audition: None,
@@ -136,6 +140,12 @@ impl App {
         match msg {
             Msg::PackageEditor(action) => self.package_editor_msg(action),
             Msg::PickFile(target) => dialogs::pick(self, target),
+            Msg::ImportAssetAndBind { file, path, filter } => {
+                if let Some(s) = &self.package_editor.session {
+                    self.import_bind = Some((s.id, file, path, filter));
+                    dialogs::pick(self, FileTarget::ImportAssetFor);
+                }
+            }
             Msg::Notice { text, error } => self.notice(text, error),
             Msg::RefreshPackages => {
                 self.registry.rescan();
@@ -512,6 +522,274 @@ impl App {
                     }),
                 });
             }
+            Action::BatchDeclarations { file, ops } => {
+                let Some(s) = &self.package_editor.session else {
+                    return;
+                };
+                let inherited = s.view(None, false).properties;
+                self.enqueue_edit(EditTx {
+                    name: "editor-batch-declarations",
+                    prefix: format!("properties.{file}"),
+                    rename: None,
+                    refresh_asset: false,
+                    apply: Box::new(move |project, registry| {
+                        for (path, value, unbind) in ops {
+                            nanatype_theme::editor::set_declaration(
+                                project,
+                                &file,
+                                &path,
+                                value.as_deref(),
+                                Some(&inherited),
+                                unbind,
+                            )
+                            .map_err(|e| e.to_string())?;
+                        }
+                        worker::inspect_strict(registry, project)
+                    }),
+                });
+            }
+            Action::AddDecorPreset { target, preset } => {
+                let Some(s) = &self.package_editor.session else {
+                    return;
+                };
+                let view = s.view(None, false);
+                if view.validating || view.preview_stale || view.report.skin.is_none() {
+                    return;
+                }
+                let inherited = view.properties;
+                let size = self.ui.proj().preview_size.get_untracked();
+                let fallback_size = [
+                    size[0].parse().unwrap_or(800.),
+                    size[1].parse().unwrap_or(240.),
+                ];
+                self.enqueue_edit(EditTx {
+                    name: "editor-add-decor-preset",
+                    prefix: "canvas.".into(),
+                    rename: None,
+                    refresh_asset: false,
+                    apply: Box::new(move |project, registry| {
+                        nanatype_theme::editor::add_decor_preset(
+                            project,
+                            &target,
+                            Some(&inherited),
+                            fallback_size,
+                            preset,
+                        )
+                        .map_err(|e| e.to_string())?;
+                        worker::inspect_strict(registry, project)
+                    }),
+                });
+            }
+            Action::SetDecorLayer {
+                target,
+                index,
+                layer,
+            } => {
+                let Some(s) = &self.package_editor.session else {
+                    return;
+                };
+                let view = s.view(None, false);
+                if view.validating || view.preview_stale || view.report.skin.is_none() {
+                    return;
+                }
+                let inherited = view.properties;
+                let size = self.ui.proj().preview_size.get_untracked();
+                let fallback_size = [
+                    size[0].parse().unwrap_or(800.),
+                    size[1].parse().unwrap_or(240.),
+                ];
+                self.enqueue_edit(EditTx {
+                    name: "editor-set-decor-layer",
+                    prefix: "canvas.".into(),
+                    rename: None,
+                    refresh_asset: false,
+                    apply: Box::new(move |project, registry| {
+                        let changed = nanatype_theme::editor::set_decor_layer(
+                            project,
+                            &target,
+                            index,
+                            layer,
+                            Some(&inherited),
+                            fallback_size,
+                        )
+                        .map_err(|e| e.to_string())?;
+                        if changed {
+                            worker::inspect_strict(registry, project)?;
+                        }
+                        Ok(())
+                    }),
+                });
+            }
+            Action::CreateSkinProject {
+                start,
+                display_name,
+                author,
+                license,
+                id_override,
+            } => {
+                let registry = self.registry.clone();
+                worker::open_session(self, move || {
+                    pe::create_skin(
+                        &registry,
+                        start,
+                        &display_name,
+                        &author,
+                        &license,
+                        id_override.as_deref(),
+                    )
+                });
+            }
+            Action::SetBaseWithDep { base_id } => {
+                self.enqueue_edit(EditTx {
+                    name: "editor-set-base",
+                    prefix: "metadata.".into(),
+                    rename: None,
+                    refresh_asset: false,
+                    apply: Box::new(move |project, registry| {
+                        nanatype_theme::editor::set_base_with_dependency(
+                            project,
+                            registry,
+                            base_id.as_deref(),
+                        )
+                        .map_err(|e| e.to_string())?;
+                        let _ = nanatype_theme::editor::bundle_dependencies(project, registry);
+                        Ok(())
+                    }),
+                });
+            }
+            Action::ApplyPresetEffect { preset_id, target } => {
+                self.enqueue_edit(EditTx {
+                    name: "editor-preset-effect",
+                    prefix: "properties.".into(),
+                    rename: None,
+                    refresh_asset: false,
+                    apply: Box::new(move |project, registry| {
+                        nanatype_theme::editor::apply_preset_effect(project, &preset_id, target)
+                            .map_err(|e| e.to_string())?;
+                        worker::inspect_strict(registry, project)
+                    }),
+                });
+            }
+            Action::ApplyPresetMaterial {
+                preset_id,
+                apply_to_path,
+            } => {
+                self.enqueue_edit(EditTx {
+                    name: "editor-preset-material",
+                    prefix: "properties.".into(),
+                    rename: None,
+                    refresh_asset: false,
+                    apply: Box::new(move |project, registry| {
+                        nanatype_theme::editor::apply_preset_material(
+                            project,
+                            &preset_id,
+                            &apply_to_path,
+                        )
+                        .map_err(|e| e.to_string())?;
+                        worker::inspect_strict(registry, project)
+                    }),
+                });
+            }
+            Action::ApplyParam { id, spec } => {
+                self.enqueue_edit(EditTx {
+                    name: "editor-apply-param",
+                    prefix: "properties.".into(),
+                    rename: None,
+                    refresh_asset: false,
+                    apply: Box::new(move |project, registry| {
+                        nanatype_theme::editor::apply_param(project, &id, &spec)
+                            .map_err(|e| e.to_string())?;
+                        worker::inspect_strict(registry, project)
+                    }),
+                });
+            }
+            Action::ApplyPreset {
+                id,
+                name_map,
+                values,
+            } => {
+                self.enqueue_edit(EditTx {
+                    name: "editor-apply-preset",
+                    prefix: "properties.".into(),
+                    rename: None,
+                    refresh_asset: false,
+                    apply: Box::new(move |project, registry| {
+                        nanatype_theme::editor::apply_preset(project, &id, &name_map, &values)
+                            .map_err(|e| e.to_string())?;
+                        worker::inspect_strict(registry, project)
+                    }),
+                });
+            }
+            Action::CaptureCover => {
+                let Some(s) = &self.package_editor.session else {
+                    return;
+                };
+                let view = s.view(None, false);
+                let (Some(skin), Some(files)) =
+                    (view.report.skin.clone(), view.report.files.clone())
+                else {
+                    self.notice(self.ui.now_t("pkgedit-preview-none"), true);
+                    return;
+                };
+                let urls = view.report.urls.clone();
+                let proj = self.ui.proj();
+                let host = proj.preview_host;
+                let mut draft = nanatype_frame::ui::preview::draft(
+                    host,
+                    &skin.meta.id,
+                    Some(skin.dialogue.overscan),
+                );
+                let text = proj.preview_text.get_untracked();
+                draft.display.text = text.clone();
+                draft.history.text = text;
+                let settings = host.settings.get_untracked();
+                let theme = self.theme.clone();
+                let locale = self.ui.locale.get_untracked();
+                let chrome_dark = self.ui.chrome_dark.get_untracked();
+                let speaker = proj.preview_speaker.get_untracked();
+                self.enqueue_edit(EditTx {
+                    name: "editor-capture-cover",
+                    prefix: "metadata.preview".into(),
+                    rename: None,
+                    refresh_asset: true,
+                    apply: Box::new(move |project, registry| {
+                        let png = worker::capture_cover_png(
+                            skin,
+                            files,
+                            urls,
+                            draft,
+                            settings,
+                            theme,
+                            locale,
+                            chrome_dark,
+                            speaker,
+                        )?;
+                        let cover_path = "assets/preview.png";
+                        if project.files.contains_key(cover_path) {
+                            nanatype_theme::editor::replace_asset(project, cover_path, png)
+                                .map_err(|e| e.to_string())?;
+                        } else {
+                            nanatype_theme::editor::import_asset(
+                                project,
+                                "assets",
+                                "preview.png",
+                                png,
+                            )
+                            .map_err(|e| e.to_string())?;
+                        }
+                        nanatype_theme::editor::set_declaration(
+                            project,
+                            nanatype_theme::PACKAGE_MANIFEST,
+                            &["preview".into()],
+                            Some(&format!("\"{cover_path}\"")),
+                            None,
+                            false,
+                        )
+                        .map_err(|e| e.to_string())?;
+                        worker::inspect_strict(registry, project)
+                    }),
+                });
+            }
             Action::TxFinished {
                 session,
                 tx_id,
@@ -663,8 +941,21 @@ impl App {
             }
             Action::KeyLoaded(result) => {
                 self.key_loading = false;
+                let pending = self.pending_sign.take();
                 match result {
-                    Ok(key) => self.package_editor.key = key,
+                    Ok(key) => {
+                        self.package_editor.key = key;
+                        if let (Some((session, protected)), Some(key)) =
+                            (pending, self.package_editor.key.clone())
+                            && self
+                                .package_editor
+                                .session
+                                .as_ref()
+                                .is_some_and(|s| s.id == session)
+                        {
+                            self.editor_try(|s| s.sign(&key, &protected));
+                        }
+                    }
                     Err(e) => self.notice(e, true),
                 }
                 self.package_editor.key_checked = true;
@@ -687,6 +978,52 @@ impl App {
                 match result {
                     Ok(bytes) => {
                         self.editor_try(|s| s.import_into(&folder, &name, bytes).map(|_| ()))
+                    }
+                    Err(e) => self.notice(e, true),
+                }
+            }
+            Action::ImportedAndBind {
+                session,
+                folder,
+                name,
+                file,
+                path,
+                result,
+            } => {
+                let Some(s) = &self.package_editor.session else {
+                    return;
+                };
+                if s.id != session {
+                    return;
+                }
+                match result {
+                    Ok(bytes) => {
+                        let inherited = s.view(None, false).properties;
+                        let prefix = format!("properties.{file}:{path:?}");
+                        self.enqueue_edit(EditTx {
+                            name: "editor-import-bind",
+                            prefix,
+                            rename: None,
+                            refresh_asset: true,
+                            apply: Box::new(move |project, registry| {
+                                let imported_path = nanatype_theme::editor::import_asset(
+                                    project, &folder, &name, bytes,
+                                )
+                                .map_err(|e| e.to_string())?;
+                                let raw = serde_json::to_string(&imported_path)
+                                    .map_err(|e| e.to_string())?;
+                                nanatype_theme::editor::set_declaration(
+                                    project,
+                                    &file,
+                                    &path,
+                                    Some(&raw),
+                                    Some(&inherited),
+                                    false,
+                                )
+                                .map_err(|e| e.to_string())?;
+                                worker::inspect_strict(registry, project)
+                            }),
+                        });
                     }
                     Err(e) => self.notice(e, true),
                 }
@@ -882,6 +1219,10 @@ impl App {
             Action::CreateKey => worker::load_key(self, true),
             Action::Sign(protected) => {
                 let Some(key) = self.package_editor.key.clone() else {
+                    if let Some(s) = &self.package_editor.session {
+                        self.pending_sign = Some((s.id, protected));
+                        worker::load_key(self, true);
+                    }
                     return;
                 };
                 self.editor_try(|s| s.sign(&key, &protected));
@@ -943,6 +1284,8 @@ impl App {
         self.dialogs.clear();
         self.conflict_copy = None;
         self.replace_path = None;
+        self.import_bind = None;
+        self.pending_sign = None;
         self.tx_queue.clear();
         if let Some(audio) = self.audio.take() {
             audio.stop();

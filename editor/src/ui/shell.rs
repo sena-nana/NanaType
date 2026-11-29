@@ -3,6 +3,7 @@
 //! log, and the status bar. Only the draft changes; installed packages, the
 //! active skin and running plugins never do.
 use super::modes;
+use super::schema::{self, ViewMode};
 use super::{Drawer, Ui};
 use crate::msg::Msg;
 use crate::session::{Action, EditorView, Mode};
@@ -18,7 +19,7 @@ use nana_ui::runtime::{
 use nana_ui::{ButtonKind, icons_tabler as ti};
 use nana_ui_core::ControlSize;
 use nana_ui_core::{AlignSpec, LengthSpec, SemanticColorRole, SplitAxis, SplitPaneModel};
-use nanatype_theme::editor::{AssetKind, DraftOrigin, Level};
+use nanatype_theme::editor::{AssetKind, DraftOrigin, Level, SourceDiagnostic};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -51,6 +52,42 @@ pub fn current(ui: Ui) -> Mode {
     let mode = proj.mode.get();
     proj.package_editor
         .with(|v| v.as_ref().map_or(mode, |v| mode.effective(v)))
+}
+
+/// Resolved presentation mode for the active session (`Artist` unless `Lua`
+/// capability is present or explicitly toggled by the user).
+pub fn view_mode(ui: Ui) -> ViewMode {
+    let proj = ui.proj();
+    if let Some(explicit) = proj.view_mode.get() {
+        return explicit;
+    }
+    let has_lua = proj.package_editor.with(|v| {
+        v.as_ref().is_some_and(|v| {
+            v.metadata
+                .as_ref()
+                .is_some_and(|m| m.capabilities.contains(&nanatype_theme::PackageCapability::Lua))
+        })
+    });
+    if let Some(pref) = schema::session_prefs(proj.id).view_mode {
+        return pref;
+    }
+    if has_lua {
+        ViewMode::Developer
+    } else {
+        ViewMode::Artist
+    }
+}
+
+pub fn is_developer(ui: Ui) -> bool {
+    view_mode(ui) == ViewMode::Developer
+}
+
+fn project_display_name(ui: Ui, view: &EditorView) -> String {
+    let tag = ui.locale.get().tag();
+    view.metadata
+        .as_ref()
+        .map(|m| nanatype_theme::localized(&m.name, tag, &view.package))
+        .unwrap_or_else(|| view.package.clone())
 }
 
 fn mode_key(mode: Mode) -> &'static str {
@@ -211,17 +248,24 @@ fn toolbar(ui: Ui) -> AnyView {
         move || {
             (
                 current(ui),
+                is_developer(ui),
+                ui.locale.get(),
                 proj.package_editor.with(|v| {
-                    v.as_ref()
-                        .map(|v| (v.package.clone(), v.kind, v.dirty && v.can_revert))
+                    v.as_ref().map(|v| {
+                        (
+                            project_display_name(ui, v),
+                            v.kind,
+                            v.dirty && v.can_revert,
+                        )
+                    })
                 }),
             )
         },
-        move |(mode, state)| {
+        move |(mode, dev, _, state)| {
             let Some((package, kind, revertible)) = state.clone() else {
                 return widget(Stack::row(0.)).into_any();
             };
-            toolbar_row(ui, *mode, package, kind, revertible)
+            toolbar_row(ui, *mode, *dev, package, kind, revertible)
         },
     )
     .into_any()
@@ -232,6 +276,7 @@ fn toolbar(ui: Ui) -> AnyView {
 fn toolbar_row(
     ui: Ui,
     mode: Mode,
+    developer: bool,
     package: String,
     kind: nanatype_theme::editor::ProjectKind,
     revertible: bool,
@@ -345,6 +390,29 @@ fn toolbar_row(
         ),
         _ => None,
     };
+    let view_mode_toggle = widget(
+        Button::new(ui.now_t(if developer {
+            "pkgedit-mode-developer"
+        } else {
+            "pkgedit-mode-artist"
+        }))
+        .icon(if developer { ti::CODE } else { ti::PALETTE })
+        .kind(if developer {
+            ButtonKind::Selected
+        } else {
+            ButtonKind::Ghost
+        })
+        .size(ControlSize::Small),
+    )
+    .key("editor-view-mode-toggle")
+    .on(move |_: &Activate| {
+        let next = if is_developer(ui) {
+            ViewMode::Artist
+        } else {
+            ViewMode::Developer
+        };
+        crate::ui::set_view_mode(ui, Some(next));
+    });
     widget(
         Toolbar::new()
             .label(ui.now_t("pkgedit-toolbar"))
@@ -357,6 +425,7 @@ fn toolbar_row(
         kit::vrule(),
         history,
         kit::spacer(),
+        view_mode_toggle,
         layout,
         widget(tool(
             ti::LAYOUT_SIDEBAR,
@@ -533,22 +602,54 @@ fn rail(ui: Ui) -> AnyView {
             .iter()
             .position(|m| *m == mode)
             .map_or(0, |i| i + 1);
+        let initial_label = hinted(
+            ui.now_t(if mode == Mode::Files && !is_developer(ui) {
+                "pkgedit-tab-assets"
+            } else {
+                mode_key(mode)
+            }),
+            &format!("Mod+{number}"),
+        );
         widget(
-            tool(
-                mode_icon(mode),
-                hinted(ui.now_t(mode_key(mode)), &format!("Mod+{number}")),
-            )
-            .size(ControlSize::Medium),
+            tool(mode_icon(mode), initial_label).size(ControlSize::Medium),
         )
         .key(format!("package-editor-mode:{}", mode_key(mode)))
         .visible(move || {
-            proj.package_editor
-                .with(|v| v.as_ref().is_some_and(|v| mode.available(v)))
+            let dev = is_developer(ui);
+            proj.package_editor.with(|v| {
+                v.as_ref().is_some_and(|v| {
+                    if !mode.available(v) {
+                        return false;
+                    }
+                    if mode == Mode::Data && !dev {
+                        !v.data.is_empty() || !v.pipelines.is_empty()
+                    } else {
+                        true
+                    }
+                })
+            })
         })
         .bind(move |b: &mut IconButton| {
             let on = current(ui) == mode;
             if b.selected != on {
                 b.selected = on;
+            }
+            if mode == Mode::Files {
+                let label = hinted(
+                    ui.now_t(if is_developer(ui) {
+                        "pkgedit-tab-files"
+                    } else {
+                        "pkgedit-tab-assets"
+                    }),
+                    &format!("Mod+{number}"),
+                );
+                if b.label.as_ref() != label {
+                    let arc = Arc::<str>::from(label);
+                    b.label = arc.clone();
+                    if let Some(tip) = &mut b.tooltip {
+                        tip.label = arc;
+                    }
+                }
             }
         })
         .on_cx(move |_, _: &Activate, cx| {
@@ -649,12 +750,13 @@ fn workspace(ui: Ui) -> AnyView {
             move || {
                 (
                     current(ui),
+                    is_developer(ui),
                     proj.side_open.get(),
                     proj.files_preview.get(),
                     proj.package_editor.with(Option::is_some),
                 )
             },
-            move |(mode, side, preview, open)| {
+            move |(mode, _, side, preview, open)| {
                 if !*open {
                     return widget(Stack::column(0.)).into_any();
                 }
@@ -884,22 +986,143 @@ fn drawer(ui: Ui) -> AnyView {
     .into_any()
 }
 
+fn artist_problem_message(ui: Ui, d: &SourceDiagnostic) -> String {
+    let lower = d.message.to_ascii_lowercase();
+    let key = if lower.contains("missing")
+        || lower.contains("not found")
+        || lower.contains("not a file")
+        || lower.contains("does not exist")
+    {
+        Some("pkgedit-diag-missing-asset")
+    } else if lower.contains("color") || lower.contains("hex") || lower.contains("rgba") {
+        Some("pkgedit-diag-invalid-color")
+    } else if lower.contains("font") {
+        Some("pkgedit-diag-font-error")
+    } else if lower.contains("nine_slice") || lower.contains("slice") {
+        Some("pkgedit-diag-nine-slice")
+    } else if lower.contains("wgsl") || lower.contains("shader") || lower.contains("material") {
+        Some("pkgedit-diag-shader")
+    } else if lower.contains("base") || lower.contains("dependency") || lower.contains("version") {
+        Some("pkgedit-diag-dependency")
+    } else if lower.contains("range")
+        || lower.contains("finite")
+        || lower.contains("exceed")
+        || lower.contains("at most")
+        || lower.contains("must be >")
+        || lower.contains("must be between")
+    {
+        Some("pkgedit-diag-out-of-range")
+    } else if lower.contains("toml") || lower.contains("expected") || lower.contains("parse") {
+        Some("pkgedit-diag-syntax")
+    } else {
+        None
+    };
+    match key {
+        Some(k) => {
+            let hint = ui.now_t(k);
+            if hint == k {
+                d.message.clone()
+            } else {
+                format!("{hint} ({})", d.message)
+            }
+        }
+        None => d.message.clone(),
+    }
+}
+
+fn infer_skin_path_for_diagnostic(text: &str, d: &SourceDiagnostic) -> Vec<String> {
+    let prefix = text.get(..d.offset.min(text.len())).unwrap_or(text);
+    for line in prefix.lines().rev() {
+        let trimmed = line.trim();
+        if let Some(inner) = trimmed.strip_prefix("[[").and_then(|s| s.strip_suffix("]]")) {
+            let mut path: Vec<String> = inner.split('.').map(|s| s.trim().to_owned()).collect();
+            if path.last().is_some_and(|last| last == "decor") {
+                path.push("0".into());
+            }
+            if !path.is_empty() {
+                return path;
+            }
+        } else if let Some(inner) = trimmed.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+            let path: Vec<String> = inner
+                .split('.')
+                .map(|s| s.trim().to_owned())
+                .filter(|s| !s.is_empty())
+                .collect();
+            if !path.is_empty() {
+                return path;
+            }
+        }
+    }
+    let msg = d.message.to_ascii_lowercase();
+    for (needle, path) in [
+        ("nameplate", &["dialogue", "nameplate"][..]),
+        ("portrait", &["dialogue", "portrait"]),
+        ("continue", &["dialogue", "continue"]),
+        ("decor", &["dialogue", "decor"]),
+        ("dialogue.text", &["dialogue", "text"]),
+        ("dialogue.box", &["dialogue", "box"]),
+        ("dialogue", &["dialogue"]),
+        ("history", &["history"]),
+        ("chrome", &["chrome"]),
+        ("fonts", &["fonts"]),
+        ("shaders", &["shaders"]),
+        ("materials", &["materials"]),
+        ("params", &["params"]),
+        ("presets", &["presets"]),
+    ] {
+        if msg.contains(needle) {
+            return path.iter().map(|s| (*s).to_owned()).collect();
+        }
+    }
+    vec!["dialogue".into()]
+}
+
+fn artist_target_for_diagnostic(
+    d: &SourceDiagnostic,
+    view: &EditorView,
+) -> (Mode, Option<(&'static str, Vec<String>)>) {
+    if d.path == nanatype_theme::PACKAGE_MANIFEST {
+        return (Mode::Package, None);
+    }
+    if d.path == nanatype_theme::SOUNDS_MANIFEST {
+        return (
+            Mode::Sounds,
+            Some((nanatype_theme::SOUNDS_MANIFEST, vec!["sounds".into()])),
+        );
+    }
+    if d.path == nanatype_theme::MANIFEST {
+        let path = view
+            .documents
+            .get(nanatype_theme::MANIFEST)
+            .map(|text| infer_skin_path_for_diagnostic(text, d))
+            .unwrap_or_else(|| vec!["dialogue".into()]);
+        return (Mode::Design, Some((nanatype_theme::MANIFEST, path)));
+    }
+    if d.path.ends_with(".lua") {
+        return (Mode::Lua, None);
+    }
+    (Mode::Files, None)
+}
+
 /// Located diagnostics; each jumps to its file and line.
 pub(crate) fn problems(ui: Ui) -> AnyView {
     let proj = ui.proj();
     dynamic(
         move || {
-            proj.package_editor.with(|v| {
-                v.as_ref().map(|v| {
-                    (
-                        Arc::as_ptr(&v.report) as usize,
-                        Arc::as_ptr(&v.syntax) as usize,
-                        v.validating,
-                    )
-                })
-            })
+            (
+                is_developer(ui),
+                proj.package_editor.with(|v| {
+                    v.as_ref().map(|v| {
+                        (
+                            Arc::as_ptr(&v.report) as usize,
+                            Arc::as_ptr(&v.syntax) as usize,
+                            v.validating,
+                        )
+                    })
+                }),
+            )
         },
-        move |_| {
+        move |(developer, _)| {
             let Some(view) = view_of(ui) else {
                 return widget(Stack::column(0.)).into_any();
             };
@@ -916,7 +1139,11 @@ pub(crate) fn problems(ui: Ui) -> AnyView {
                             "package-editor-problem",
                             &format!("{}:{}:{i}", d.path, d.offset),
                         );
-                        let message = d.message.clone();
+                        let message = if *developer {
+                            d.message.clone()
+                        } else {
+                            artist_problem_message(ui, &d)
+                        };
                         // The mark says error or warning by shape and by name.
                         let mark = if error {
                             ti::ALERT_CIRCLE
@@ -981,10 +1208,24 @@ pub(crate) fn problems(ui: Ui) -> AnyView {
     .into_any()
 }
 
-/// Show a located diagnostic's source: beside the canvas when it is split,
-/// otherwise in the files workspace.
-pub(crate) fn reveal(ui: Ui, at: nanatype_theme::editor::SourceDiagnostic) -> Msg {
+/// Show a located diagnostic's source in Developer mode, or jump to the
+/// corresponding visual layer / workspace in Artist mode.
+pub(crate) fn reveal(ui: Ui, at: SourceDiagnostic) -> Msg {
     let proj = ui.proj();
+    if !is_developer(ui)
+        && let Some(view) = proj.package_editor.get_untracked()
+    {
+        let (target_mode, target_props) = artist_target_for_diagnostic(&at, &view);
+        if target_mode.available(&view) {
+            proj.mode.set(target_mode);
+            if let Some((file, path)) = target_props {
+                proj.properties_file.set(file.into());
+                proj.properties_path.set(path.clone());
+                proj.canvas_selection.set(modes::design::part_of(&path));
+            }
+            return Msg::PackageEditor(Action::Reveal(at));
+        }
+    }
     if !(current(ui) == Mode::Design && proj.split_source.get_untracked()) {
         proj.mode.set(Mode::Files);
     }

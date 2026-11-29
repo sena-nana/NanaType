@@ -665,3 +665,503 @@ fn decor_list_operations_add_duplicate_reorder_and_remove() {
         .unwrap();
     assert_eq!(arr.len(), 1);
 }
+
+#[test]
+fn decor_presets_and_layers_preserve_comments_and_validate() {
+    let dir = tempfile::tempdir().unwrap();
+    let registry = registry(dir.path());
+    let mut project = template(ProjectKind::Skin, "editor.decor-presets").unwrap();
+    let png = {
+        let mut out = Vec::new();
+        image::RgbaImage::new(4, 4)
+            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+            .unwrap();
+        out
+    };
+    let img_path = import_asset(&mut project, "images", "orb.png", png).unwrap();
+    let target = vec!["dialogue".to_owned()];
+
+    let i0 = add_decor_preset(
+        &mut project,
+        &target,
+        None,
+        [760., 180.],
+        DecorPresetKind::Image {
+            path: img_path,
+            size: [32., 32.],
+        },
+    )
+    .unwrap();
+    let i1 = add_decor_preset(
+        &mut project,
+        &target,
+        None,
+        [760., 180.],
+        DecorPresetKind::Motif {
+            motif: crate::MotifPreset::Blossom,
+        },
+    )
+    .unwrap();
+    let i2 = add_decor_preset(
+        &mut project,
+        &target,
+        None,
+        [760., 180.],
+        DecorPresetKind::Text {
+            text: "✦".into(),
+        },
+    )
+    .unwrap();
+    let i3 = add_decor_preset(
+        &mut project,
+        &target,
+        None,
+        [760., 180.],
+        DecorPresetKind::Shape,
+    )
+    .unwrap();
+    assert_eq!((i0, i1, i2, i3), (0, 1, 2, 3));
+
+    let (_, loaded) = registry.inspect_project(&project).unwrap();
+    let skin = loaded.unwrap();
+    assert!(skin.warnings.is_empty(), "{:?}", skin.warnings);
+    assert_eq!(skin.skin.dialogue.decor.len(), 4);
+    assert_eq!(skin.skin.dialogue.decor[1].motif, Some(crate::MotifPreset::Blossom));
+    assert_eq!(skin.skin.dialogue.decor[2].text, "✦");
+
+    // Comment-preserving layer update on [[dialogue.decor]]
+    project
+        .set(
+            MANIFEST,
+            b"# decor header\n[[dialogue.decor]]\n# keep comment\nsize = [32, 32]\ncolor = \"#85a8ff\"\n"
+                .to_vec(),
+        )
+        .unwrap();
+    assert!(
+        set_decor_layer(
+            &mut project,
+            &target,
+            0,
+            crate::DecorLayer::Below,
+            None,
+            [760., 180.]
+        )
+        .unwrap()
+    );
+    assert!(
+        !set_decor_layer(
+            &mut project,
+            &target,
+            9,
+            crate::DecorLayer::Below,
+            None,
+            [760., 180.]
+        )
+        .unwrap()
+    );
+    let skin_text = project.text(MANIFEST).unwrap();
+    assert!(skin_text.contains("# keep comment\n"), "{skin_text}");
+    let (_, loaded) = registry.inspect_project(&project).unwrap();
+    assert_eq!(loaded.unwrap().skin.dialogue.decor[0].layer, crate::DecorLayer::Below);
+
+    // Reject bad preset arguments without mutating project.
+    let before = project.files.clone();
+    assert!(
+        add_decor_preset(
+            &mut project,
+            &target,
+            None,
+            [760., 180.],
+            DecorPresetKind::Image {
+                path: "../evil.png".into(),
+                size: [16., 16.]
+            }
+        )
+        .is_err()
+    );
+    assert!(
+        add_decor_preset(
+            &mut project,
+            &target,
+            None,
+            [760., 180.],
+            DecorPresetKind::Text {
+                text: "123456789".into()
+            }
+        )
+        .is_err()
+    );
+    assert_eq!(project.files, before);
+}
+
+#[test]
+fn set_base_with_dependency_syncs_and_prunes_orphaned_dependencies() {
+    let dir = tempfile::tempdir().unwrap();
+    let registry = registry(dir.path());
+    let mut project = template(ProjectKind::Skin, "editor.child-base").unwrap();
+    let manifest_with_comment = format!(
+        "# top comment\n{}",
+        project.text(PACKAGE_MANIFEST).unwrap()
+    );
+    project
+        .set(PACKAGE_MANIFEST, manifest_with_comment.into_bytes())
+        .unwrap();
+
+    set_base_with_dependency(&mut project, &registry, Some("nanatype.halo")).unwrap();
+    let text = project.text(PACKAGE_MANIFEST).unwrap();
+    assert!(text.starts_with("# top comment\n"), "{text}");
+    let m = project.manifest().unwrap();
+    let halo_ver = PackageManifest::read(&*registry.package_files("nanatype.halo").unwrap())
+        .unwrap()
+        .meta
+        .version;
+    assert_eq!(m.meta.base.as_deref(), Some("nanatype.halo"));
+    assert_eq!(m.dependencies.get("nanatype.halo"), Some(&halo_ver));
+
+    // Switch base: orphaned nanatype.halo is removed.
+    set_base_with_dependency(&mut project, &registry, Some("nanatype.sakura")).unwrap();
+    let m = project.manifest().unwrap();
+    assert_eq!(m.meta.base.as_deref(), Some("nanatype.sakura"));
+    assert!(!m.dependencies.contains_key("nanatype.halo"));
+    assert!(m.dependencies.contains_key("nanatype.sakura"));
+
+    // If skin.toml references pkg:nanatype.sakura/..., switching away keeps nanatype.sakura in [dependencies].
+    project
+        .set(
+            MANIFEST,
+            b"[dialogue]\nbackground = \"pkg:nanatype.sakura/still.png\"\n".to_vec(),
+        )
+        .unwrap();
+    set_base_with_dependency(&mut project, &registry, Some("nanatype.halo")).unwrap();
+    let m = project.manifest().unwrap();
+    assert_eq!(m.meta.base.as_deref(), Some("nanatype.halo"));
+    assert!(m.dependencies.contains_key("nanatype.sakura"));
+    assert!(m.dependencies.contains_key("nanatype.halo"));
+
+    // Remove the pkg: reference and clear base -> both dependencies are gone.
+    project
+        .set(MANIFEST, b"[chrome]\naccent = \"#7c6cf0\"\n".to_vec())
+        .unwrap();
+    set_base_with_dependency(&mut project, &registry, Some("nanatype.sakura")).unwrap();
+    set_base_with_dependency(&mut project, &registry, None).unwrap();
+    let m = project.manifest().unwrap();
+    assert!(m.meta.base.is_none());
+    assert!(m.dependencies.is_empty());
+
+    // Invalid base leaves project unchanged.
+    let before = project.files.clone();
+    assert!(set_base_with_dependency(&mut project, &registry, Some("missing.skin")).is_err());
+    assert!(set_base_with_dependency(&mut project, &registry, Some("editor.child-base")).is_err());
+    assert!(set_base_with_dependency(&mut project, &registry, Some("Bad ID")).is_err());
+    assert_eq!(project.files, before);
+}
+
+#[test]
+fn wizard_templates_id_generation_and_create_skin_project_modes() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut registry = registry(dir.path());
+    assert_eq!(CURATED_SKIN_TEMPLATES.len(), 8);
+    for id in CURATED_SKIN_TEMPLATES {
+        assert!(registry.entry(id).is_some(), "missing curated template {id}");
+    }
+
+    for (name, author) in [
+        ("My Cool Skin", "Alice"),
+        ("樱花之梦", "小明"),
+        ("", ""),
+        ("Very Long Skin Name That Exceeds Sixty Four Characters Easily When Repeated", "AuthorWithLongHandleName"),
+        ("Skin", "CON"),
+        ("Test", "NUL"),
+    ] {
+        let id = generate_package_id(name, author);
+        assert!(id.len() <= 64, "{id}");
+        assert!(crate::package::valid_id(&id), "invalid generated id: {id}");
+    }
+    assert_ne!(
+        generate_package_id("樱花", "小明"),
+        generate_package_id("夜空", "小明")
+    );
+
+    // 1. Blank mode produces a visible box & text with zero warnings.
+    let blank = create_skin_project(
+        &registry,
+        SkinStart::Blank,
+        "Blank Test",
+        "Tester",
+        "MIT",
+        None,
+    )
+    .unwrap();
+    let (_, loaded) = registry.inspect_project(&blank).unwrap();
+    let loaded = loaded.unwrap();
+    assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+    assert!(loaded.skin.dialogue.box_.color.a > 0);
+    assert!(loaded.skin.dialogue.box_.radius > 0.0);
+    assert!(loaded.skin.dialogue.box_.border_width > 0.0);
+    assert!(loaded.skin.dialogue.text.color.a > 0);
+
+    // 2. Inherit mode sets base + exact dependency and preserves base accent.
+    let inherited = create_skin_project(
+        &registry,
+        SkinStart::Inherit {
+            base_id: "nanatype.sakura".into(),
+        },
+        "Sakura Remix",
+        "Alice",
+        "MIT",
+        Some("alice.sakura-remix"),
+    )
+    .unwrap();
+    let m = inherited.manifest().unwrap();
+    assert_eq!(m.meta.id, "alice.sakura-remix");
+    assert_eq!(m.meta.base.as_deref(), Some("nanatype.sakura"));
+    assert!(m.dependencies.contains_key("nanatype.sakura"));
+    let (_, loaded_inh) = registry.inspect_project(&inherited).unwrap();
+    assert_eq!(
+        loaded_inh.unwrap().skin.chrome.accent,
+        registry.load("nanatype.sakura").unwrap().skin.chrome.accent
+    );
+
+    // 3. Copy mode produces a standalone package with no base or dependency.
+    let copied = create_skin_project(
+        &registry,
+        SkinStart::Copy {
+            base_id: "nanatype.halo".into(),
+        },
+        "Halo Copy",
+        "Bob",
+        "CC0-1.0",
+        None,
+    )
+    .unwrap();
+    let m = copied.manifest().unwrap();
+    assert_eq!(m.meta.id, "bob.halo-copy");
+    assert!(m.meta.base.is_none());
+    assert!(m.dependencies.is_empty());
+    assert!(!copied.files.contains_key(INTEGRITY_FILE));
+    assert!(copied.files.contains_key("still.png"));
+
+    // 4. Copy of a skin that itself inherits from a base flattens cleanly without base dependency.
+    let archive = dir.path().join("inherited.ntpkg");
+    inherited.export(&archive).unwrap();
+    registry.install(&archive).unwrap();
+    let flattened = create_skin_project(
+        &registry,
+        SkinStart::Copy {
+            base_id: "alice.sakura-remix".into(),
+        },
+        "Flattened Sakura",
+        "Carol",
+        "MIT",
+        None,
+    )
+    .unwrap();
+    let fm = flattened.manifest().unwrap();
+    assert!(fm.meta.base.is_none());
+    assert!(fm.dependencies.is_empty());
+    registry.inspect_project(&flattened).unwrap();
+}
+
+#[test]
+fn anchor_offset_preserve_position_keeps_visual_coordinates_across_all_anchors() {
+    let anchors = [
+        crate::Anchor::TopLeft,
+        crate::Anchor::Top,
+        crate::Anchor::TopRight,
+        crate::Anchor::Left,
+        crate::Anchor::Center,
+        crate::Anchor::Right,
+        crate::Anchor::BottomLeft,
+        crate::Anchor::Bottom,
+        crate::Anchor::BottomRight,
+    ];
+    let box_size = [760.0_f32, 200.0_f32];
+    let elem_size = [120.0_f32, 44.0_f32];
+    let initial_offset = [34.5_f32, -12.25_f32];
+
+    let resolve_top_left = |anchor: crate::Anchor, offset: [f32; 2]| -> [f32; 2] {
+        let p = crate::place(
+            anchor,
+            offset,
+            [crate::Len::Px(elem_size[0]), crate::Len::Px(elem_size[1])],
+        );
+        [
+            p.left.percent / 100.0 * box_size[0] + p.left.px,
+            p.top.percent / 100.0 * box_size[1] + p.top.px,
+        ]
+    };
+
+    let expected = resolve_top_left(crate::Anchor::TopLeft, initial_offset);
+    for &to in &anchors {
+        let shifted = anchor_offset_preserve_position(
+            crate::Anchor::TopLeft,
+            to,
+            initial_offset,
+            box_size,
+            elem_size,
+        );
+        let actual = resolve_top_left(to, shifted);
+        assert!(
+            (actual[0] - expected[0]).abs() < 1e-3 && (actual[1] - expected[1]).abs() < 1e-3,
+            "anchor {to:?}: expected {expected:?}, got {actual:?}"
+        );
+        let back = anchor_offset_preserve_position(
+            to,
+            crate::Anchor::TopLeft,
+            shifted,
+            box_size,
+            elem_size,
+        );
+        assert!(
+            (back[0] - initial_offset[0]).abs() < 1e-3
+                && (back[1] - initial_offset[1]).abs() < 1e-3
+        );
+    }
+}
+
+#[test]
+fn curated_wgsl_presets_pass_sandbox_and_apply_without_warnings() {
+    let dir = tempfile::tempdir().unwrap();
+    let registry = registry(dir.path());
+    assert!(!PRESET_EFFECTS.is_empty());
+    assert!(!PRESET_MATERIALS.is_empty());
+
+    for preset in PRESET_EFFECTS {
+        crate::validate_shader(preset.wgsl)
+            .unwrap_or_else(|e| panic!("effect `{}` failed validation: {e}", preset.id));
+        let mut project = template(ProjectKind::Skin, "editor.fx-test").unwrap();
+        project
+            .set(
+                MANIFEST,
+                b"# keep comment\n[chrome]\naccent = \"#7c6cf0\"\n".to_vec(),
+            )
+            .unwrap();
+        apply_preset_effect(&mut project, preset.id, preset.default_target).unwrap();
+        // Idempotent second call does not duplicate [[dialogue.shader_effects]].
+        apply_preset_effect(&mut project, preset.id, preset.default_target).unwrap();
+        assert!(project.text(MANIFEST).unwrap().contains("# keep comment"));
+        assert!(
+            project
+                .files
+                .contains_key(&format!("effects/{}.wgsl", preset.id))
+        );
+        let (_, loaded) = registry.inspect_project(&project).unwrap();
+        let loaded = loaded.unwrap();
+        assert!(
+            loaded.warnings.is_empty(),
+            "effect `{}` warnings: {:?}",
+            preset.id,
+            loaded.warnings
+        );
+        assert_eq!(loaded.skin.dialogue.shader_effects.len(), 1);
+    }
+
+    for preset in PRESET_MATERIALS {
+        crate::validate_material(preset.wgsl)
+            .unwrap_or_else(|e| panic!("material `{}` failed validation: {e}", preset.id));
+        let mut project = template(ProjectKind::Skin, "editor.mat-test").unwrap();
+        let target_path: Vec<String> = match preset.kind {
+            PresetMaterialKind::Surface => vec!["dialogue".into(), "box".into(), "material".into()],
+            PresetMaterialKind::Text => vec!["dialogue".into(), "text".into(), "material".into()],
+            PresetMaterialKind::Reveal => vec![
+                "dialogue".into(),
+                "reveal".into(),
+                "entrance".into(),
+                "material".into(),
+            ],
+        };
+        apply_preset_material(&mut project, preset.id, &target_path).unwrap();
+        assert!(
+            project
+                .files
+                .contains_key(&format!("materials/{}.wgsl", preset.id))
+        );
+        let (_, loaded) = registry.inspect_project(&project).unwrap();
+        let loaded = loaded.unwrap();
+        assert!(
+            loaded.warnings.is_empty(),
+            "material `{}` warnings: {:?}",
+            preset.id,
+            loaded.warnings
+        );
+        assert!(loaded.skin.material_programs.contains_key(preset.id));
+    }
+}
+
+#[test]
+fn params_presets_and_unbind_declaration_preserve_comments_and_resolve_defaults() {
+    let dir = tempfile::tempdir().unwrap();
+    let registry = registry(dir.path());
+    let mut project = template(ProjectKind::Skin, "editor.params-test").unwrap();
+    project
+        .set(
+            MANIFEST,
+            b"# skin header\n[chrome]\naccent = \"#7c6cf0\"\n\n[dialogue.box]\n# box fill\ncolor = { param = \"box_bg\" }\nradius = { param = \"corner\" }\n"
+                .to_vec(),
+        )
+        .unwrap();
+
+    let color_spec = crate::ParamSpec {
+        kind: crate::ParamType::Color,
+        default: Some(ParamValue::Text("#1a2b3c".into())),
+        name: BTreeMap::from([("en-US".into(), "Box Color".into())]),
+        alpha: Some(false),
+        ..Default::default()
+    };
+    let radius_spec = crate::ParamSpec {
+        kind: crate::ParamType::Number,
+        default: Some(ParamValue::Number(14.0)),
+        min: Some(0.0),
+        max: Some(32.0),
+        step: Some(2.0),
+        unit: Some("px".into()),
+        ..Default::default()
+    };
+    apply_param(&mut project, "box_bg", &color_spec).unwrap();
+    apply_param(&mut project, "corner", &radius_spec).unwrap();
+
+    // Update [presets.dark] while preserving any existing order field.
+    let text_with_preset = format!(
+        "{}\n[presets.dark]\n# dark mode\norder = 1\nvalues = {{ box_bg = \"#000000\" }}\n",
+        project.text(MANIFEST).unwrap()
+    );
+    project.set(MANIFEST, text_with_preset.into_bytes()).unwrap();
+    apply_preset(
+        &mut project,
+        "dark",
+        &BTreeMap::from([("zh-CN".into(), "暗夜".into()), ("en-US".into(), "Dark".into())]),
+        &BTreeMap::from([
+            ("box_bg".into(), ParamValue::Text("#111111".into())),
+            ("corner".into(), ParamValue::Number(8.0)),
+        ]),
+    )
+    .unwrap();
+
+    let (_, loaded) = registry.inspect_project(&project).unwrap();
+    let skin = loaded.unwrap().skin;
+    assert_eq!(skin.presets["dark"].order, Some(1));
+    assert_eq!(skin.dialogue.box_.radius, 14.0);
+
+    // Unbind both fields: literal defaults restored, comments kept, no { param = ... } left.
+    let color_path = vec!["dialogue".into(), "box".into(), "color".into()];
+    let radius_path = vec!["dialogue".into(), "box".into(), "radius".into()];
+    unbind_declaration(&mut project, MANIFEST, &color_path, None).unwrap();
+    unbind_declaration(&mut project, MANIFEST, &radius_path, None).unwrap();
+
+    let skin_text = project.text(MANIFEST).unwrap();
+    assert!(skin_text.contains("# skin header\n"), "{skin_text}");
+    assert!(skin_text.contains("# box fill\n"), "{skin_text}");
+    assert!(skin_text.contains("# dark mode\n"), "{skin_text}");
+    let doc = parse_document(skin_text).unwrap();
+    assert!(!bound_at(&doc, &color_path));
+    assert!(!bound_at(&doc, &radius_path));
+    assert_eq!(
+        value_at(&doc, &color_path).and_then(PropertyValue::as_str),
+        Some("#1a2b3c")
+    );
+    assert_eq!(
+        value_at(&doc, &radius_path).and_then(PropertyValue::as_integer),
+        Some(14)
+    );
+    registry.inspect_project(&project).unwrap();
+}

@@ -8,6 +8,7 @@ use nanatype_frame::plugin_host::background;
 
 use crate::msg::{FileTarget, Msg};
 use crate::session::Action;
+use crate::ui::schema::AssetKindFilter;
 
 use super::App;
 use super::worker::EditTx;
@@ -62,6 +63,18 @@ pub(super) fn pick(app: &mut App, target: FileTarget) {
             t("pkgedit-import"),
             nanatype_theme::editor::IMPORT_EXTENSIONS.iter().copied(),
         )]),
+        FileTarget::ImportAssetFor => {
+            let exts: &[&str] = match app.import_bind.as_ref().map(|(_, _, _, f)| *f) {
+                Some(AssetKindFilter::Font) => &["ttf", "otf", "ttc"],
+                Some(AssetKindFilter::Image | AssetKindFilter::NineSlice) => {
+                    &["png", "jpg", "jpeg", "webp", "gif"]
+                }
+                None => nanatype_theme::editor::IMPORT_EXTENSIONS,
+            };
+            FileDialogRequest::new(id, FileDialogKind::OpenFile)
+                .title(t("pkgedit-import"))
+                .filters([FileFilter::new(t("pkgedit-import"), exts.iter().copied())])
+        }
     };
     app.commands.push(WindowCommand::OpenFileDialog {
         id: WindowId::PRIMARY,
@@ -85,6 +98,9 @@ pub(super) fn file_chosen(app: &mut App, request: u64, paths: Vec<PathBuf>) {
         }
         if target == FileTarget::ReplaceProjectAsset {
             app.replace_path = None;
+        }
+        if target == FileTarget::ImportAssetFor {
+            app.import_bind = None;
         }
         return;
     };
@@ -130,6 +146,11 @@ pub(super) fn file_chosen(app: &mut App, request: u64, paths: Vec<PathBuf>) {
         FileTarget::OpenDirectory | FileTarget::EditPackage => app.editor_open_archive(path),
         FileTarget::ExportProject => super::worker::export_project(app, path),
         FileTarget::ImportProjectAsset => import(app, path),
+        FileTarget::ImportAssetFor => {
+            if let Some((session, file, decl_path, _)) = app.import_bind.take() {
+                import_and_bind(app, session, path, file, decl_path);
+            }
+        }
         FileTarget::ReplaceProjectAsset => {
             if let Some((session, version, target)) = app.replace_path.take() {
                 let Some(s) = &app.package_editor.session else {
@@ -169,6 +190,39 @@ pub(super) fn import(app: &App, path: PathBuf) {
             session,
             folder,
             name,
+            result,
+        })
+    });
+}
+
+fn import_and_bind(
+    app: &App,
+    session: u64,
+    path: PathBuf,
+    file: String,
+    decl_path: Vec<String>,
+) {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let Some(s) = app
+        .package_editor
+        .session
+        .as_ref()
+        .filter(|s| s.id == session)
+    else {
+        return;
+    };
+    let folder = s.import_folder(&name);
+    background("editor-import-bind", &app.ctx, move || {
+        let result = read_asset(path);
+        Msg::PackageEditor(Action::ImportedAndBind {
+            session,
+            folder,
+            name,
+            file,
+            path: decl_path,
             result,
         })
     });
