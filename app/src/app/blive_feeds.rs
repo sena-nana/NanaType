@@ -78,7 +78,7 @@ impl BliveFeedManager {
                     room.map(|room| BliveConfig {
                         host: b.host.clone(),
                         port: b.port,
-                        join: Join::Blivechat(room),
+                        join: Join::Blivechat { room, tls: b.tls },
                     })
                 } else {
                     None
@@ -222,6 +222,7 @@ impl App {
                     let b = &mut s.integrations.blivechat;
                     b.host = room.host;
                     b.port = room.port;
+                    b.tls = room.tls;
                     b.room_kind = room_kind;
                     if let RoomKey::RoomId(id) = room.room {
                         b.room_id = id.to_string();

@@ -44,7 +44,7 @@ impl ObsLink {
             if path.starts_with("/room/") || path.ends_with("/loader.html") {
                 return Err(ObsLinkError::Invalid);
             }
-            if url.scheme() == "http"
+            if matches!(url.scheme(), "http" | "https")
                 && url.port() == Some(crate::room_link::BLIVECHAT_PORT)
                 && path.trim_end_matches('/').is_empty()
             {

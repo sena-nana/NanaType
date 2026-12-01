@@ -220,6 +220,7 @@ pub enum BliveRoomKind {
 pub struct BlivechatSettings {
     pub host: String,
     pub port: u16,
+    pub tls: bool,
     pub room_kind: BliveRoomKind,
     /// The room number when `room_kind` is `RoomId`. An auth code is never
     /// written here.
@@ -231,6 +232,7 @@ impl Default for BlivechatSettings {
         Self {
             host: "127.0.0.1".into(),
             port: BLIVECHAT_PORT,
+            tls: false,
             room_kind: BliveRoomKind::default(),
             room_id: String::new(),
         }
@@ -390,7 +392,11 @@ impl Integrations {
             dirty = true;
         }
         if self.blivechat.port == 0 {
-            self.blivechat.port = BLIVECHAT_PORT;
+            self.blivechat.port = if self.blivechat.tls {
+                443
+            } else {
+                BLIVECHAT_PORT
+            };
             dirty = true;
         }
         trim_take(&mut self.blivechat.room_id, 20, &mut dirty);

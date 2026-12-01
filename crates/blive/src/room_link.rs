@@ -1,10 +1,10 @@
 //! A blivechat room link, as blivechat's home page gives it for OBS, read
 //! into the server and room NanaType joins.
 //!
-//! The page's link is `http://host:port/room/<key>?roomKeyType=…&…`, where
-//! `roomKeyType` 1 (or none) is a room number and 2 a 身份码. A server set
-//! up with a loader (the release's default, `file:///…/loader.html`) wraps
-//! that link as the loader's `url` parameter instead.
+//! The page's link is `http(s)://host[:port]/room/<key>?roomKeyType=…&…`,
+//! where `roomKeyType` 1 (or none) is a room number and 2 a 身份码. A server
+//! set up with a loader (the release's default, `file:///…/loader.html`)
+//! wraps that link as the loader's `url` parameter instead.
 
 use crate::protocol::RoomKey;
 
@@ -13,13 +13,14 @@ use crate::protocol::RoomKey;
 pub struct RoomLink {
     pub host: String,
     pub port: u16,
+    pub tls: bool,
     pub room: RoomKey,
 }
 
 /// Why a pasted link names no room NanaType can join.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RoomLinkError {
-    /// Not an `http://` link to a blivechat room.
+    /// Not an `http://` or `https://` link to a blivechat room.
     Invalid,
     /// A room on blivechat's public server (blive.chat), which NanaType does
     /// not connect to: its relay runs on the author's server.
@@ -43,15 +44,18 @@ impl RoomLink {
         if host == PUBLIC_HOST || host.ends_with(".blive.chat") {
             return Err(RoomLinkError::PublicServer);
         }
-        // Only plain blivechat servers are reached; one behind TLS is not.
-        let key = (url.scheme() == "http")
-            .then(|| {
-                url.path()
-                    .strip_prefix("/room/")
-                    .filter(|k| !k.is_empty() && !k.contains('/'))
-            })
-            .flatten();
-        let Some(key) = key else {
+        let tls = match url.scheme() {
+            "http" => Some(false),
+            "https" => Some(true),
+            _ => None,
+        };
+        let key = tls.and_then(|tls| {
+            url.path()
+                .strip_prefix("/room/")
+                .filter(|k| !k.is_empty() && !k.contains('/'))
+                .map(|k| (tls, k))
+        });
+        let Some((tls, key)) = key else {
             // A loader page carries the room's own link.
             let inner = url
                 .query_pairs()
@@ -81,6 +85,7 @@ impl RoomLink {
                 .trim_end_matches(']')
                 .to_owned(),
             port: url.port_or_known_default().ok_or(RoomLinkError::Invalid)?,
+            tls,
             room,
         })
     }

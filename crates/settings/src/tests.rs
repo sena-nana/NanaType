@@ -1067,9 +1067,31 @@ fn third_party_chat_values_are_repaired() {
     let b = &s.integrations.blivechat;
     assert_eq!(b.host, "127.0.0.1");
     assert_eq!(b.port, BLIVECHAT_PORT);
+    assert!(!b.tls);
     assert_eq!(s.integrations.comet.port, COMET_PORT);
     assert_eq!(b.room_id, "42");
     assert_eq!(s.integrations.laplace.url, LAPLACE_URL);
+
+    let mut tls_settings = Settings::default();
+    tls_settings.integrations.blivechat.tls = true;
+    tls_settings.integrations.blivechat.port = 0;
+    assert!(tls_settings.sanitize());
+    assert_eq!(tls_settings.integrations.blivechat.port, 443);
+
+    let legacy: Settings = serde_json::from_value(serde_json::json!({
+        "integrations": {
+            "blivechat": { "host": "chat.lan", "port": 12450 }
+        }
+    }))
+    .unwrap();
+    assert!(!legacy.integrations.blivechat.tls);
+
+    let round_trip: Settings = serde_json::from_value(
+        serde_json::to_value(&tls_settings).expect("serialize settings"),
+    )
+    .unwrap();
+    assert!(round_trip.integrations.blivechat.tls);
+    assert_eq!(round_trip.integrations.blivechat.port, 443);
 }
 
 #[test]

@@ -219,7 +219,23 @@ fn saved_link_text(s: &Settings, auth: Option<&str>, token_saved: bool) -> Optio
                 BliveRoomKind::RoomId if !b.room_id.is_empty() => b.room_id.clone(),
                 _ => return None,
             };
-            Some(format!("blivechat · {}:{} · {room}", b.host, b.port))
+            if b.tls {
+                let host_part = if b.host.contains(':') && !b.host.starts_with('[') {
+                    format!("[{}]", b.host)
+                } else {
+                    b.host.clone()
+                };
+                if b.port == 443 {
+                    Some(format!("blivechat · https://{host_part} · {room}"))
+                } else {
+                    Some(format!(
+                        "blivechat · https://{host_part}:{} · {room}",
+                        b.port
+                    ))
+                }
+            } else {
+                Some(format!("blivechat · {}:{} · {room}", b.host, b.port))
+            }
         }
         BilibiliLink::Laplace => {
             let address = &i.laplace.url;
@@ -240,5 +256,46 @@ fn laplace_guide(locale: nanatype_i18n::Locale) -> &'static str {
         Locale::JaJp => "https://github.com/sena-nana/NanaType/blob/main/docs/ja/laplace.md",
         Locale::EnUs => "https://github.com/sena-nana/NanaType/blob/main/docs/en/laplace.md",
         _ => "https://github.com/sena-nana/NanaType/blob/main/docs/laplace.md",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn saved_link_text_formats_plain_and_tls_blivechat() {
+        let mut s = Settings::default();
+        s.integrations.bilibili.link = BilibiliLink::Blivechat;
+        s.integrations.blivechat.room_kind = BliveRoomKind::RoomId;
+        s.integrations.blivechat.room_id = "21452505".into();
+        s.integrations.blivechat.host = "127.0.0.1".into();
+        s.integrations.blivechat.port = 12450;
+        s.integrations.blivechat.tls = false;
+        assert_eq!(
+            saved_link_text(&s, None, false).as_deref(),
+            Some("blivechat · 127.0.0.1:12450 · 21452505")
+        );
+
+        s.integrations.blivechat.host = "chat.example".into();
+        s.integrations.blivechat.port = 443;
+        s.integrations.blivechat.tls = true;
+        assert_eq!(
+            saved_link_text(&s, None, false).as_deref(),
+            Some("blivechat · https://chat.example · 21452505")
+        );
+
+        s.integrations.blivechat.port = 8443;
+        assert_eq!(
+            saved_link_text(&s, None, false).as_deref(),
+            Some("blivechat · https://chat.example:8443 · 21452505")
+        );
+
+        s.integrations.blivechat.host = "::1".into();
+        s.integrations.blivechat.port = 443;
+        assert_eq!(
+            saved_link_text(&s, None, false).as_deref(),
+            Some("blivechat · https://[::1] · 21452505")
+        );
     }
 }

@@ -216,7 +216,10 @@ fn the_client_joins_answers_heartbeats_and_delivers_messages() {
     handle.set(Some(BliveConfig {
         host: "127.0.0.1".into(),
         port,
-        join: Join::Blivechat(RoomKey::AuthCode("CODE".into())),
+        join: Join::Blivechat {
+            room: RoomKey::AuthCode("CODE".into()),
+            tls: false,
+        },
     }));
     let join: Value =
         serde_json::from_str(&joined_rx.recv_timeout(Duration::from_secs(5)).unwrap()).unwrap();
@@ -780,29 +783,52 @@ fn laplace_links_read_as_pasted() {
 fn a_blivechat_room_link_names_its_server_and_room() {
     use crate::room_link::{RoomLink, RoomLinkError};
     let room = |text: &str| RoomLink::parse(text);
-    let at = |host: &str, port: u16, room: RoomKey| {
+    let at = |host: &str, port: u16, tls: bool, room: RoomKey| {
         Ok(RoomLink {
             host: host.into(),
             port,
+            tls,
             room,
         })
     };
     assert_eq!(
         room("  http://localhost:12450/room/ABC123DEF?roomKeyType=2&lang=zh&templateUrl=x  "),
-        at("localhost", 12450, RoomKey::AuthCode("ABC123DEF".into()))
+        at(
+            "localhost",
+            12450,
+            false,
+            RoomKey::AuthCode("ABC123DEF".into())
+        )
     );
     assert_eq!(
         room("http://192.168.1.5:8080/room/5146751?roomKeyType=1"),
-        at("192.168.1.5", 8080, RoomKey::RoomId(5146751))
+        at("192.168.1.5", 8080, false, RoomKey::RoomId(5146751))
     );
     // blivechat reads a missing type as a room number; port 80 is implied.
     assert_eq!(
         room("http://chat.lan/room/42"),
-        at("chat.lan", 80, RoomKey::RoomId(42))
+        at("chat.lan", 80, false, RoomKey::RoomId(42))
     );
     assert_eq!(
         room("http://[::1]:12450/room/a%20b?roomKeyType=2"),
-        at("::1", 12450, RoomKey::AuthCode("a b".into()))
+        at("::1", 12450, false, RoomKey::AuthCode("a b".into()))
+    );
+    assert_eq!(
+        room("https://chat.example/room/1"),
+        at("chat.example", 443, true, RoomKey::RoomId(1))
+    );
+    assert_eq!(
+        room("https://chat.example:8443/room/CODE9?roomKeyType=2"),
+        at(
+            "chat.example",
+            8443,
+            true,
+            RoomKey::AuthCode("CODE9".into())
+        )
+    );
+    assert_eq!(
+        room("https://[::1]:8443/room/42"),
+        at("::1", 8443, true, RoomKey::RoomId(42))
     );
     // The release's loader wraps the room's link.
     let wrapped = url::Url::parse_with_params(
@@ -815,7 +841,18 @@ fn a_blivechat_room_link_names_its_server_and_room() {
     .unwrap();
     assert_eq!(
         room(wrapped.as_str()),
-        at("127.0.0.1", 12450, RoomKey::AuthCode("CODE9".into()))
+        at("127.0.0.1", 12450, false, RoomKey::AuthCode("CODE9".into()))
+    );
+    assert_eq!(
+        room(
+            "file:///C:/blivechat/data/loader.html?url=https%3A%2F%2Fchat.example%2Froom%2FCODE9%3FroomKeyType%3D2"
+        ),
+        at(
+            "chat.example",
+            443,
+            true,
+            RoomKey::AuthCode("CODE9".into())
+        )
     );
     // Windows release loader URL with percent-encoded non-ASCII path segments and localhost.
     assert_eq!(
@@ -825,12 +862,13 @@ fn a_blivechat_room_link_names_its_server_and_room() {
         at(
             "localhost",
             12450,
+            false,
             RoomKey::AuthCode("AUTH123456789".into())
         )
     );
     assert_eq!(
         room("file:///room/loader.html?url=http%3A%2F%2Flocalhost%3A12450%2Froom%2F42"),
-        at("localhost", 12450, RoomKey::RoomId(42))
+        at("localhost", 12450, false, RoomKey::RoomId(42))
     );
 
     for public in [
@@ -849,7 +887,6 @@ fn a_blivechat_room_link_names_its_server_and_room() {
         "http://localhost:12450/room/x/y",
         "http://localhost:12450/room/abc",
         "http://localhost:12450/room/0",
-        "https://chat.example/room/1",
         "ws://localhost:12450/room/1",
         "file:///C:/blivechat/data/loader.html",
     ] {
@@ -906,12 +943,22 @@ fn an_obs_link_reads_as_blivechat_or_laplace() {
         Ok(ObsLink::Blivechat(_))
     ));
     assert_eq!(
+        parse("https://chat.example/room/CODE?roomKeyType=2"),
+        Ok(ObsLink::Blivechat(RoomLink {
+            host: "chat.example".into(),
+            port: 443,
+            tls: true,
+            room: RoomKey::AuthCode("CODE".into()),
+        }))
+    );
+    assert_eq!(
         parse(
             "file:///C:/Users/Administrator/Videos/%E7%9B%B4%E6%92%AD%E7%B4%A0%E6%9D%90/blivechat-1.10.4-windows-x64/blivechat/data/loader.html?url=http%3A%2F%2Flocalhost%3A12450%2Froom%2FAUTH123456789%3FroomKeyType%3D2%26showGiftName%3Dtrue%26showDebugMessages%3Dtrue%26lang%3Dzh"
         ),
         Ok(ObsLink::Blivechat(RoomLink {
             host: "localhost".into(),
             port: 12450,
+            tls: false,
             room: RoomKey::AuthCode("AUTH123456789".into()),
         }))
     );
@@ -926,6 +973,7 @@ fn an_obs_link_reads_as_blivechat_or_laplace() {
         "ws://localhost:9696",
         "localhost",
         "wss://bridge.example.com/",
+        "https://bridge.example.com/",
     ] {
         assert!(matches!(parse(bridge), Ok(ObsLink::Laplace(_))), "{bridge}");
     }
@@ -934,6 +982,7 @@ fn an_obs_link_reads_as_blivechat_or_laplace() {
         ("  ", ObsLinkError::Invalid),
         ("ftp://example.com", ObsLinkError::Invalid),
         ("http://localhost:12450/room/abc", ObsLinkError::Invalid),
+        ("https://chat.example/room/abc", ObsLinkError::Invalid),
         ("AUTH123456789", ObsLinkError::Invalid),
         ("21452505", ObsLinkError::Invalid),
         (
@@ -942,6 +991,7 @@ fn an_obs_link_reads_as_blivechat_or_laplace() {
         ),
         ("http://127.0.0.1:12450/", ObsLinkError::BlivechatHome),
         ("http://localhost:12450", ObsLinkError::BlivechatHome),
+        ("https://chat.example:12450/", ObsLinkError::BlivechatHome),
         (
             "https://blive.chat/room/X?roomKeyType=2",
             ObsLinkError::BlivechatPublic,
@@ -957,4 +1007,68 @@ fn an_obs_link_reads_as_blivechat_or_laplace() {
     ] {
         assert_eq!(parse(text), Err(why), "{text:?}");
     }
+}
+
+#[test]
+fn blivechat_ws_url_formats_scheme_host_and_port() {
+    use crate::client::blivechat_ws_url;
+    assert_eq!(
+        blivechat_ws_url("chat.lan", 80, false),
+        "ws://chat.lan/api/chat"
+    );
+    assert_eq!(
+        blivechat_ws_url("127.0.0.1", 12450, false),
+        "ws://127.0.0.1:12450/api/chat"
+    );
+    assert_eq!(
+        blivechat_ws_url("chat.example", 443, true),
+        "wss://chat.example/api/chat"
+    );
+    assert_eq!(
+        blivechat_ws_url("chat.example", 8443, true),
+        "wss://chat.example:8443/api/chat"
+    );
+    assert_eq!(
+        blivechat_ws_url("::1", 8443, true),
+        "wss://[::1]:8443/api/chat"
+    );
+    assert_eq!(
+        blivechat_ws_url("[::1]", 443, true),
+        "wss://[::1]/api/chat"
+    );
+}
+
+#[test]
+fn blivechat_with_tls_initiates_tls_handshake() {
+    use std::io::Read;
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut head = [0u8; 2];
+        stream.read_exact(&mut head).unwrap();
+        // TLS ClientHello starts with content type 0x16 (handshake).
+        assert_eq!(head[0], 0x16, "expected TLS handshake record");
+    });
+    let (status_tx, status_rx) = mpsc::channel();
+    let mut handle = BliveHandle::new(move |e: BliveEvent| {
+        if let BliveUpdate::Status(s) = e.update {
+            let _ = status_tx.send(s);
+        }
+    });
+    handle.set(Some(BliveConfig {
+        host: "127.0.0.1".into(),
+        port,
+        join: Join::Blivechat {
+            room: RoomKey::RoomId(1),
+            tls: true,
+        },
+    }));
+    assert_eq!(status_rx.recv().unwrap(), BliveStatus::Connecting);
+    assert!(matches!(
+        status_rx.recv_timeout(Duration::from_secs(5)).unwrap(),
+        BliveStatus::Error(_)
+    ));
+    handle.set(None);
+    server.join().unwrap();
 }

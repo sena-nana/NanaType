@@ -34,7 +34,7 @@ const RETRY_AFTER_FATAL: Duration = Duration::from_secs(30);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Join {
     /// A room on a blivechat server.
-    Blivechat(RoomKey),
+    Blivechat { room: RoomKey, tls: bool },
     /// The rooms the 彗星号 client at `host:port` listens to, on the
     /// platforms asked for.
     Comet(comet::Rooms),
@@ -295,14 +295,8 @@ impl SocketTcp for MaybeTlsStream<TcpStream> {
 
 fn session(config: &BliveConfig, stop: &StopSignal, emit: &EmitFn) -> Ended {
     match &config.join {
-        Join::Blivechat(room) => {
-            match ws_connect(
-                &config.host,
-                config.port,
-                "/api/chat",
-                None,
-                HANDSHAKE_READ_TIMEOUT,
-            ) {
+        Join::Blivechat { room, tls } => {
+            match blivechat_connect(&config.host, config.port, *tls) {
                 Ok(socket) => Session {
                     feed: Feed::Blivechat,
                     join: Some(protocol::join_message(room)),
@@ -342,9 +336,37 @@ fn session(config: &BliveConfig, stop: &StopSignal, emit: &EmitFn) -> Ended {
     }
 }
 
+/// Build the WebSocket URL for a blivechat server, omitting the default port
+/// (`80` for `ws://`, `443` for `wss://`) so reverse proxies see standard
+/// `Host` headers.
+pub(crate) fn blivechat_ws_url(host: &str, port: u16, tls: bool) -> String {
+    let scheme = if tls { "wss" } else { "ws" };
+    let bare_host = host.trim_start_matches('[').trim_end_matches(']');
+    let host_part = if bare_host.contains(':') {
+        format!("[{bare_host}]")
+    } else {
+        bare_host.to_owned()
+    };
+    let default_port = if tls { 443 } else { 80 };
+    if port == default_port {
+        format!("{scheme}://{host_part}/api/chat")
+    } else {
+        format!("{scheme}://{host_part}:{port}/api/chat")
+    }
+}
+
+fn blivechat_connect(
+    host: &str,
+    port: u16,
+    tls: bool,
+) -> Result<WebSocket<MaybeTlsStream<TcpStream>>, LinkFault> {
+    let url = blivechat_ws_url(host, port, tls);
+    let tcp_host = host.trim_start_matches('[').trim_end_matches(']');
+    tls_ws_connect(&url, tcp_host, port)
+}
+
 /// Open a LAPLACE bridge's `ws://` or `wss://` link.
 fn laplace_connect(url: &str) -> Result<WebSocket<MaybeTlsStream<TcpStream>>, LinkFault> {
-    let io = |e: std::io::Error| LinkFault::from_io(&e);
     let parsed = url::Url::parse(url).map_err(|e| LinkFault::Other(e.to_string()))?;
     let host = parsed
         .host_str()
@@ -354,6 +376,17 @@ fn laplace_connect(url: &str) -> Result<WebSocket<MaybeTlsStream<TcpStream>>, Li
     let port = parsed
         .port_or_known_default()
         .unwrap_or(laplace::DEFAULT_PORT);
+    tls_ws_connect(url, host, port)
+}
+
+/// Open a `ws://` or `wss://` connection with a 5 s TCP connect timeout and
+/// a 10 s TLS/WebSocket handshake read timeout.
+fn tls_ws_connect(
+    url: &str,
+    host: &str,
+    port: u16,
+) -> Result<WebSocket<MaybeTlsStream<TcpStream>>, LinkFault> {
+    let io = |e: std::io::Error| LinkFault::from_io(&e);
     let stream = tcp_connect_timeout(host, port, Duration::from_secs(5))?;
     stream
         .set_read_timeout(Some(Duration::from_secs(10)))
