@@ -699,10 +699,6 @@ impl RuntimeProgram for Host {
                     self.app.refresh_theme();
                 }
             }
-            WindowEvent::ReducedMotionChanged { reduced, .. } => {
-                self.app.ui.system_reduced_motion.set(reduced);
-                self.app.sync_reduced_motion();
-            }
             WindowEvent::TextScaleChanged { scale, .. }
                 if self.app.ui.system_text_scale.get_untracked() != Some(scale) =>
             {

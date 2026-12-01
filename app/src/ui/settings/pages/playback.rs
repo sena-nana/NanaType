@@ -251,16 +251,10 @@ pub(super) fn playback(ui: Ui) -> AnyView {
                         None,
                     ),
                     (
-                        // When the system already asks for less motion, say so:
-                        // either one reduces it.
-                        row_live_hint(
+                        row(
                             ui,
                             "playback-reduced",
-                            move || {
-                                ui.system_reduced_motion.get().then(|| {
-                                    I18N.t_in(ui.locale.get(), "playback-reduced-system-on")
-                                })
-                            },
+                            None,
                             switch(
                                 ui,
                                 |s| s.playback.reduced_motion,

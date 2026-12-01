@@ -723,7 +723,7 @@ Motion stacks on top of the existing rotation and opacity and only changes drawi
 
 Only your own display box and the partner's display box play it; the editing area, history, skin preview and thumbnails use the resting pose.
 
-When the system or app enables reduced motion, the resting pose is used too.
+When reduced motion is enabled in the app, the resting pose is used too.
 
 An empty display box doesn't keep requesting frames for decorations; a hidden window still draws as usual while it has OBS output.
 

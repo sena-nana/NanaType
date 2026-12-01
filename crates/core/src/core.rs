@@ -62,7 +62,7 @@ pub enum Cmd {
     /// A timed cue reached its moment (portrait, shake, expression, speaking).
     CueFired(CueKind),
     SetConfig(Box<CoreConfig>),
-    /// Effective accessibility preference, including the operating system.
+    /// Effective reduce-motion preference from the app's settings.
     SetReducedMotion(bool),
     SetSkin(Box<SkinCapabilities>),
     SetSpeaker(Option<Speaker>),

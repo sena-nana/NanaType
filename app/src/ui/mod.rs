@@ -312,8 +312,6 @@ pub struct Ui {
     pub telegram: Signal<Arc<crate::stickers::telegram::State>>,
     pub recording: Signal<Option<Shortcut>>,
     pub hotkeys: Signal<Arc<HashMap<GlobalAction, HotkeyState>>>,
-    /// The system's own reduce-motion preference, as last reported.
-    pub system_reduced_motion: Signal<bool>,
     /// The system's text size as a factor, as last reported; `None` where it
     /// has none (macOS, Linux), which hides "Follow system" for the UI scale.
     pub system_text_scale: Signal<Option<f32>>,
@@ -428,7 +426,6 @@ impl Ui {
             telegram: signal(Arc::new(Default::default())),
             recording: signal(None),
             hotkeys: signal(Arc::new(HashMap::new())),
-            system_reduced_motion: signal(false),
             system_text_scale: signal(None),
             input_shown: signal(true),
             onboard_step,

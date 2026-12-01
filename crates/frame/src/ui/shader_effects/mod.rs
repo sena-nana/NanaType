@@ -46,8 +46,8 @@ fn runnable(skin: &Skin, id: &str) -> bool {
             .is_some_and(|p| !stopped(&p.hash))
 }
 
-/// Skin backgrounds may move: skin motion is on and the system does not ask
-/// for reduced motion. Off, each program is drawn once at rest and reused.
+/// Skin backgrounds may move: skin motion is on and reduced motion is off.
+/// Off, each program is drawn once at rest and reused.
 pub fn motion(ui: Stage) -> bool {
     !ui.reduced_motion.get_untracked() && ui.settings.with_untracked(|s| s.skin.motion)
 }

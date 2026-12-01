@@ -130,8 +130,8 @@ impl CoreConfig {
         }
     }
 
-    pub(crate) fn transitions_enabled(&self, system_reduced: bool) -> bool {
-        self.advanced_effects && !self.playback.reduced_motion && !system_reduced
+    pub(crate) fn transitions_enabled(&self, reduced_motion: bool) -> bool {
+        self.advanced_effects && !self.playback.reduced_motion && !reduced_motion
     }
 
     pub(crate) fn intro_ms(
@@ -139,13 +139,13 @@ impl CoreConfig {
         doc: &Document,
         entrance: Entrance,
         skin: &SkinCapabilities,
-        system_reduced: bool,
+        reduced_motion: bool,
     ) -> u32 {
-        if self.playback.reduced_motion || system_reduced {
+        if self.playback.reduced_motion || reduced_motion {
             return 0;
         }
         let mut ms = u32::from(entrance.ms);
-        if self.transitions_enabled(system_reduced)
+        if self.transitions_enabled(reduced_motion)
             && self.playback.entrance.is_none()
             && doc.entrance().is_none()
             && let Some(scramble_ms) = skin.scramble_intro_ms
@@ -156,8 +156,8 @@ impl CoreConfig {
         ms
     }
 
-    pub(crate) fn exit_style(&self, skin: &SkinCapabilities, system_reduced: bool) -> ExitStyle {
-        if self.transitions_enabled(system_reduced)
+    pub(crate) fn exit_style(&self, skin: &SkinCapabilities, reduced_motion: bool) -> ExitStyle {
+        if self.transitions_enabled(reduced_motion)
             && let Some(ms) = skin.exit_ms
             && ms > 0
         {
@@ -173,11 +173,11 @@ impl CoreConfig {
         doc: &Document,
         entrance: Entrance,
         skin: &SkinCapabilities,
-        system_reduced: bool,
+        reduced_motion: bool,
     ) -> PlaybackProfile {
         PlaybackProfile {
-            intro_ms: self.intro_ms(doc, entrance, skin, system_reduced),
-            exit: self.exit_style(skin, system_reduced),
+            intro_ms: self.intro_ms(doc, entrance, skin, reduced_motion),
+            exit: self.exit_style(skin, reduced_motion),
             after: meta.after.unwrap_or(self.playback.after),
             auto_advance_ms: meta.auto_advance_ms,
         }

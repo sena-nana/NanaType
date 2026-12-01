@@ -919,7 +919,6 @@ windows-background-tip = Chroma key fills the window green for captures without 
 
 ## wave4-onboarding
 about-setup-guide = Setup guide
-playback-reduced-system-on = System setting: on
 
 ## wave5-fonts
 skins-fallback-font = Fallback font

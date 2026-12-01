@@ -189,7 +189,7 @@ impl App {
         let workers = startup::Workers::start(&paths, &settings, post.clone());
         let mut core = Core::from_settings(&settings, &skin);
         core.handle(
-            Cmd::SetReducedMotion(settings.playback.reduced_motion || ctx.reduced_motion()),
+            Cmd::SetReducedMotion(settings.playback.reduced_motion),
             clock::now_ms(),
         );
         let obs_password = secret::LazySecret::new(

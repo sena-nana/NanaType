@@ -910,7 +910,6 @@ windows-background-tip = 色键用绿色填满窗口，供不支持透明的捕�
 
 ## wave4-onboarding
 about-setup-guide = 新手引导
-playback-reduced-system-on = 系统设置：开
 
 ## wave5-fonts
 skins-fallback-font = 替代字体

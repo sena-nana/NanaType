@@ -910,7 +910,6 @@ windows-background-tip = クロマキーはアルファのないキャプチャ�
 
 ## wave4-onboarding
 about-setup-guide = セットアップガイド
-playback-reduced-system-on = システム設定：オン
 
 ## wave5-fonts
 skins-fallback-font = 代替フォント

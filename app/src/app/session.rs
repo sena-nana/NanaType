@@ -98,10 +98,9 @@ impl super::App {
             .set_bus(nanatype_audio::Bus::Keys, s.keystroke_volume);
     }
 
-    /// Motion is reduced when the setting or the system asks for it.
+    /// Motion is reduced only when the app's own setting asks for it.
     pub fn sync_reduced_motion(&mut self) {
-        let reduced =
-            self.settings.playback.reduced_motion || self.ui.system_reduced_motion.get_untracked();
+        let reduced = self.settings.playback.reduced_motion;
         if self.ui.reduced_motion.get_untracked() != reduced {
             self.ui.reduced_motion.set(reduced);
         }

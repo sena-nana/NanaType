@@ -165,7 +165,7 @@ pub struct Stage {
     pub asset_urls: Signal<Arc<HashMap<String, String>>>,
     /// Portrait variant → `file://` URL for the active skin.
     pub portraits: Signal<Arc<HashMap<String, String>>>,
-    /// Motion is reduced: the setting, or the system preference.
+    /// Motion is reduced by the app's reduce-motion setting.
     pub reduced_motion: Signal<bool>,
     pub shader_preview: Signal<bool>,
     /// Skin previews are on screen, so their effects may animate. A product

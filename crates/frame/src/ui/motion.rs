@@ -7,7 +7,7 @@
 //!   into place on a small settle (`cubic-bezier(.34, 1.4, .64, 1)`).
 //! - `press` 80ms: a call to action dips to 96% and back.
 //!
-//! Reduced motion (the setting or the system's) lands every view-layer
+//! Reduced motion (the app's setting) lands every view-layer
 //! transition at once: the host hands the effective preference to each
 //! window's runtime, and [`press`] checks it itself. The dialogue box does
 //! not use these: it keeps its own eased fade, with no settle.

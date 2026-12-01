@@ -17,7 +17,7 @@ use crate::windows::WindowKind;
 #[derive(Default)]
 pub(super) struct ThemeEnv {
     toasts: HashMap<WindowId, Entity<ToastStack>>,
-    /// Language and forced reduced motion each document was last given;
+    /// Language and reduced motion each document was last given;
     /// re-sent only when they change (or to a new window), not per message.
     doc_env: HashMap<WindowId, (nanatype_i18n::Locale, bool)>,
     /// The app theme each output window last held back from: an output
@@ -53,14 +53,14 @@ impl ThemeEnv {
         doc: &mut RuntimeDocument,
         app: &App,
     ) {
-        let _ = doc
-            .context_mut()
-            .set_theme_tokens(if kind.canvas().is_some() {
-                self.output_held.insert(id, app.appearance.theme.clone());
-                app.appearance.output_theme.clone()
-            } else {
-                app.appearance.theme.clone()
-            });
+        let cx = doc.context_mut();
+        cx.set_reduced_motion(app.settings.playback.reduced_motion);
+        let _ = cx.set_theme_tokens(if kind.canvas().is_some() {
+            self.output_held.insert(id, app.appearance.theme.clone());
+            app.appearance.output_theme.clone()
+        } else {
+            app.appearance.theme.clone()
+        });
     }
 
     /// A new app theme reaches every window's document (the scene host
@@ -93,26 +93,16 @@ impl ThemeEnv {
 
     pub fn sync_doc_env(&mut self, docs: &mut HashMap<WindowId, RuntimeDocument>, app: &App) {
         let locale = app.ui.locale.get_untracked();
-        // The app's reduce-motion setting wins over the system's in every
-        // window's runtime, so view transitions and toasts land at once too.
-        let forced = app.settings.playback.reduced_motion;
+        // Reduced motion is controlled solely by the app's own setting,
+        // never by the OS preference.
+        let reduced = app.settings.playback.reduced_motion;
         self.doc_env.retain(|id, _| docs.contains_key(id));
         for (id, doc) in docs {
-            if self.doc_env.get(id) == Some(&(locale, forced)) {
+            if self.doc_env.get(id) == Some(&(locale, reduced)) {
                 continue;
             }
-            self.doc_env.insert(*id, (locale, forced));
-            let cx = doc.context_mut();
-            nanatype_frame::apply_locale(cx, locale);
-            if forced {
-                cx.set_reduced_motion(true);
-            } else {
-                cx.follow_system_reduced_motion();
-            }
-            // The app paints its own high contrast (`AppearanceState::theme`), honouring
-            // the setting over the system's; NanaUI's overlay would replace
-            // it in every window, the broadcast ones too.
-            cx.set_high_contrast(false);
+            self.doc_env.insert(*id, (locale, reduced));
+            apply_doc_env(doc.context_mut(), locale, reduced);
         }
     }
 
@@ -169,5 +159,42 @@ impl ThemeEnv {
         if let (Some(stack), Some(doc)) = (self.toasts.get(&id).copied(), docs.get_mut(&id)) {
             let _ = doc.context_mut().remove_toast(stack, toast);
         }
+    }
+}
+
+fn apply_doc_env(
+    cx: &mut nana_ui::runtime::AppContext,
+    locale: nanatype_i18n::Locale,
+    reduced: bool,
+) {
+    nanatype_frame::apply_locale(cx, locale);
+    cx.set_reduced_motion(reduced);
+    // The app paints its own high contrast (`AppearanceState::theme`), honouring
+    // the setting over the system's; NanaUI's overlay would replace
+    // it in every window, the broadcast ones too.
+    cx.set_high_contrast(false);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::apply_doc_env;
+    use nana_ui::runtime::{DocumentId, RuntimeDocument};
+    use nanatype_i18n::Locale;
+
+    #[test]
+    fn doc_env_ignores_system_reduced_motion() {
+        let mut doc = RuntimeDocument::new(DocumentId::new(1).unwrap());
+        doc.context_mut().set_system_reduced_motion(true);
+        assert!(doc.context().reduced_motion());
+
+        apply_doc_env(doc.context_mut(), Locale::EnUs, false);
+        assert!(!doc.context().reduced_motion());
+
+        // Subsequent OS reduced-motion updates do not override the app setting.
+        doc.context_mut().set_system_reduced_motion(true);
+        assert!(!doc.context().reduced_motion());
+
+        apply_doc_env(doc.context_mut(), Locale::EnUs, true);
+        assert!(doc.context().reduced_motion());
     }
 }
