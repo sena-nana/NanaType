@@ -315,6 +315,10 @@ pub(super) fn handle_window_key(
                 app.ui.danmaku_search.set(None);
                 return Some(true);
             }
+            Some(WindowKind::TrayHint) => {
+                app.shell.windows.dismiss_tray_hint();
+                return Some(true);
+            }
             _ => {}
         }
     }

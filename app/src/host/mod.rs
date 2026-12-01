@@ -26,7 +26,7 @@ use crate::app::App;
 use crate::clock;
 use crate::msg::{EditorMsg, HostMsg, Msg, StickerMsg, WindowMsg};
 use crate::ui::overflow;
-use crate::ui::{dialogue, history, input, quick, settings};
+use crate::ui::{dialogue, history, input, quick, settings, tray_hint};
 use crate::windows::WindowKind;
 
 use editor_bridge::EditorBridge;
@@ -388,6 +388,11 @@ impl Host {
                     .map_err(err)?;
                 self.quick_field = Some(field);
             }
+            WindowKind::TrayHint => {
+                context
+                    .mount_view_root(doc_id, move || tray_hint::tray_hint_window(ui))
+                    .map_err(err)?;
+            }
             WindowKind::Input => {
                 let (_, (editor, source, stack)) = context
                     .mount_view_root(doc_id, move || input::input_window(ui))
@@ -529,7 +534,9 @@ impl RuntimeProgram for Host {
 
     fn appearance_backdrop_opacity_for(&self, id: WindowId) -> f32 {
         match WindowKind::from_id(id) {
-            Some(WindowKind::Input | WindowKind::Settings | WindowKind::Quick) => 1.0,
+            Some(
+                WindowKind::Input | WindowKind::Settings | WindowKind::Quick | WindowKind::TrayHint,
+            ) => 1.0,
             _ => 0.0,
         }
     }
@@ -581,6 +588,7 @@ impl RuntimeProgram for Host {
                             | WindowKind::History
                             | WindowKind::Danmaku
                             | WindowKind::Quick
+                            | WindowKind::TrayHint
                     ) {
                         self.app.shell.commands.push(
                             WindowCommand::SetNativeWindowControlsVisible {
@@ -599,6 +607,8 @@ impl RuntimeProgram for Host {
                         post_native_handle(handle, &self.app.ctx, Msg::InputHwnd);
                     } else if kind == WindowKind::Quick {
                         post_native_handle(handle, &self.app.ctx, Msg::QuickHwnd);
+                    } else if kind == WindowKind::TrayHint && self.app.shell.windows.tray_hint_wanted() {
+                        self.app.schedule_tray_hint_dismiss();
                     }
                 }
             }
@@ -631,6 +641,13 @@ impl RuntimeProgram for Host {
             WindowEvent::CloseRequested { id } => match WindowKind::from_id(id) {
                 Some(WindowKind::Settings) | None => {
                     self.app.shell.windows.close_settings();
+                    return RuntimeProgramUpdate {
+                        window_commands: vec![WindowCommand::Close(id)],
+                        ..RuntimeProgramUpdate::default()
+                    };
+                }
+                Some(WindowKind::TrayHint) => {
+                    self.app.shell.windows.dismiss_tray_hint();
                     return RuntimeProgramUpdate {
                         window_commands: vec![WindowCommand::Close(id)],
                         ..RuntimeProgramUpdate::default()

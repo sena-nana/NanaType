@@ -26,6 +26,8 @@ pub enum WindowKind {
     Settings,
     /// The summon hotkey's one-line plain-text bar.
     Quick,
+    /// Startup guide in the bottom-right corner pointing to the system tray.
+    TrayHint,
 }
 
 /// Height of the input window's toolbar.
@@ -35,6 +37,9 @@ pub const INPUT_ACTIONS_H: f32 = 56.0;
 pub const INPUT_MIN: (f64, f64) = (720.0, 360.0);
 /// The quick input bar: one line, no chrome.
 pub const QUICK_SIZE: (f32, f32) = (640.0, 56.0);
+/// The startup tray guide popup.
+pub const TRAY_HINT_SIZE: (f32, f32) = (404.0, 116.0);
+const TRAY_HINT_MARGIN: f64 = 16.0;
 /// Smallest a broadcast window may be dragged to.
 pub const OVERLAY_MIN: (f64, f64) = (160.0, 96.0);
 
@@ -97,6 +102,14 @@ const QUICK_META: WindowMeta = WindowMeta {
     diag_code: 5,
     canvas: None,
 };
+const TRAY_HINT_META: WindowMeta = WindowMeta {
+    id: WindowId(15),
+    tag: "nt.tray_hint",
+    key: "tray_hint",
+    title_key: "window-tray-hint",
+    diag_code: 13,
+    canvas: None,
+};
 
 impl WindowKind {
     pub const OVERLAYS: [Self; 4] = [Self::Input, Self::Display, Self::History, Self::Danmaku];
@@ -109,6 +122,7 @@ impl WindowKind {
             Self::Danmaku => DANMAKU_META,
             Self::Settings => SETTINGS_META,
             Self::Quick => QUICK_META,
+            Self::TrayHint => TRAY_HINT_META,
         }
     }
 
@@ -117,13 +131,14 @@ impl WindowKind {
     }
 
     /// Windows the app manages, in reconcile order.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Input,
         Self::Display,
         Self::History,
         Self::Danmaku,
         Self::Settings,
         Self::Quick,
+        Self::TrayHint,
     ];
 
     pub fn from_id(id: WindowId) -> Option<Self> {
@@ -158,7 +173,7 @@ impl WindowKind {
     pub fn overlay(self, s: &Settings) -> Option<&OverlaySettings> {
         match self {
             Self::Input => Some(&s.overlays.input),
-            Self::Settings | Self::Quick => None,
+            Self::Settings | Self::Quick | Self::TrayHint => None,
             _ => self.canvas().map(|c| c.overlay(s)),
         }
     }
@@ -169,7 +184,7 @@ impl WindowKind {
             Self::Display => Some(&mut s.overlays.display),
             Self::History => Some(&mut s.overlays.history),
             Self::Danmaku => Some(&mut s.overlays.danmaku),
-            Self::Settings | Self::Quick => None,
+            Self::Settings | Self::Quick | Self::TrayHint => None,
         }
     }
 
@@ -226,8 +241,8 @@ impl WindowKind {
     pub fn material(self) -> MaterialEffect {
         match self {
             Self::Input | Self::Settings => MaterialEffect::Solid,
-            Self::Quick if debug_opaque() => MaterialEffect::Solid,
-            Self::Quick => MaterialEffect::Transparent,
+            Self::Quick | Self::TrayHint if debug_opaque() => MaterialEffect::Solid,
+            Self::Quick | Self::TrayHint => MaterialEffect::Transparent,
             _ if debug_opaque() => MaterialEffect::Solid,
             _ => MaterialEffect::Transparent,
         }
@@ -262,6 +277,7 @@ pub fn minimum_size(kind: WindowKind, zoom: f32) -> Option<(f64, f64)> {
         WindowKind::Input => INPUT_MIN,
         WindowKind::Settings => SETTINGS_MIN,
         WindowKind::Quick => (f64::from(QUICK_SIZE.0), f64::from(QUICK_SIZE.1)),
+        WindowKind::TrayHint => (f64::from(TRAY_HINT_SIZE.0), f64::from(TRAY_HINT_SIZE.1)),
         _ => return None,
     };
     let zoom = f64::from(zoom);
@@ -275,6 +291,7 @@ pub fn own_size(kind: WindowKind, zoom: f32) -> Option<(f32, f32)> {
         WindowKind::Input => INPUT_SIZE,
         WindowKind::Settings => SETTINGS_SIZE,
         WindowKind::Quick => QUICK_SIZE,
+        WindowKind::TrayHint => TRAY_HINT_SIZE,
         _ => return None,
     };
     let (w, h) = minimum_size(kind, zoom)?;
@@ -341,6 +358,18 @@ pub fn descriptor(kind: WindowKind, title: &str, skin: &Skin, s: &Settings) -> W
             d.visible = false;
             d.transparent = !debug_opaque();
             // Transparent windows otherwise get a dark companion shadow.
+            d.shadow = nana_ui::WindowShadow::None;
+        }
+        WindowKind::TrayHint => {
+            d.system_caption = false;
+            d.resizable = false;
+            d.minimum_size = (f64::from(w), f64::from(h));
+            d.skip_taskbar = true;
+            d.always_on_top = true;
+            d.focus_on_show = false;
+            d.role = WindowRole::Tool;
+            d.visible = false;
+            d.transparent = !debug_opaque();
             d.shadow = nana_ui::WindowShadow::None;
         }
         _ => {
@@ -458,15 +487,16 @@ pub fn desired(kind: WindowKind, skin: &Skin, s: &Settings, input_summoned: bool
                 && (s.general.input_presence == InputPresence::Resident || input_summoned)
         }
         WindowKind::Settings => true,
-        // Shown by [`QuickBarState`].
-        WindowKind::Quick => false,
+        // Shown by [`QuickBarState`] / [`WindowManager::tray_hint_wanted`].
+        WindowKind::Quick | WindowKind::TrayHint => false,
         _ => o.is_some_and(|o| o.visible),
     };
     let lock = o.map(|o| o.lock).unwrap_or(Lock::Interactive);
     Desired {
         visible,
         passthrough: kind != WindowKind::Input && lock == Lock::Locked,
-        on_top: kind == WindowKind::Quick || o.is_some_and(|o| o.always_on_top),
+        on_top: matches!(kind, WindowKind::Quick | WindowKind::TrayHint)
+            || o.is_some_and(|o| o.always_on_top),
         resizable: matches!(kind, WindowKind::Input | WindowKind::Settings)
             || matches!(
                 kind,
@@ -490,6 +520,8 @@ pub fn pins_size(kind: WindowKind, resizable: bool) -> bool {
 struct Slot {
     /// An open was asked for and the window is not ready yet.
     opening: bool,
+    ready: bool,
+    closing: bool,
     handle: Option<WindowHandle>,
     applied: Option<Desired>,
     /// Logical top-left and size last reported by the window.
@@ -505,12 +537,14 @@ pub struct WindowManager {
     pub geometry_dirty: bool,
     /// Declarative open/focus intent for windows opened on demand (`Settings`).
     settings_wanted: bool,
+    /// Startup system-tray guide popup visibility.
+    tray_hint_wanted: bool,
     focus_requests: Vec<WindowKind>,
 }
 
 impl WindowManager {
     pub fn is_open(&self, kind: WindowKind) -> bool {
-        self.slots.get(&kind).is_some_and(|s| s.handle.is_some())
+        self.slots.get(&kind).is_some_and(|s| s.ready)
     }
 
     pub fn request_settings(&mut self) {
@@ -522,6 +556,18 @@ impl WindowManager {
 
     pub fn close_settings(&mut self) {
         self.settings_wanted = false;
+    }
+
+    pub fn show_tray_hint(&mut self) {
+        self.tray_hint_wanted = true;
+    }
+
+    pub fn dismiss_tray_hint(&mut self) {
+        self.tray_hint_wanted = false;
+    }
+
+    pub fn tray_hint_wanted(&self) -> bool {
+        self.tray_hint_wanted
     }
 
     pub fn request_focus(&mut self, kind: WindowKind) {
@@ -538,7 +584,7 @@ impl WindowManager {
     /// Asking once more before it is ready would open it twice.
     pub fn should_open(&mut self, kind: WindowKind) -> bool {
         let slot = self.slots.entry(kind).or_default();
-        let open = slot.handle.is_none() && !slot.opening;
+        let open = !slot.ready && !slot.opening;
         slot.opening = true;
         open
     }
@@ -549,8 +595,21 @@ impl WindowManager {
 
     pub fn ready(&mut self, kind: WindowKind, handle: WindowHandle) {
         let slot = self.slots.entry(kind).or_default();
+        slot.ready = true;
         slot.handle = Some(handle);
         slot.opening = false;
+        slot.closing = false;
+        slot.applied = None;
+        slot.placed = false;
+    }
+
+    #[cfg(test)]
+    fn ready_for_test(&mut self, kind: WindowKind) {
+        let slot = self.slots.entry(kind).or_default();
+        slot.ready = true;
+        slot.handle = None;
+        slot.opening = false;
+        slot.closing = false;
         slot.applied = None;
         slot.placed = false;
     }
@@ -559,6 +618,8 @@ impl WindowManager {
         self.slots.remove(&kind);
         if kind == WindowKind::Settings {
             self.settings_wanted = false;
+        } else if kind == WindowKind::TrayHint {
+            self.tray_hint_wanted = false;
         }
     }
 
@@ -599,7 +660,10 @@ impl WindowManager {
         slot.frame = Some(frame);
         if slot.placed
             && prev != Some(frame)
-            && !matches!(kind, WindowKind::Settings | WindowKind::Quick)
+            && !matches!(
+                kind,
+                WindowKind::Settings | WindowKind::Quick | WindowKind::TrayHint
+            )
             && !self.monitors.is_empty()
         {
             self.geometry.remember(&self.monitors, kind.key(), frame);
@@ -625,6 +689,7 @@ impl WindowManager {
             WindowKind::Danmaku => (x + margin, y + (h - sh) / 2.0),
             WindowKind::Settings => (x + (w - sw) / 2.0, y + (h - sh) / 2.0),
             WindowKind::Quick => (x + (w - sw) / 2.0, y + h * 0.25),
+            WindowKind::TrayHint => (x + w - sw - TRAY_HINT_MARGIN, y + h - sh - TRAY_HINT_MARGIN),
         };
         Some((px.max(x) as f32, py.max(y) as f32))
     }
@@ -677,6 +742,19 @@ impl WindowManager {
             if kind == WindowKind::Quick {
                 d.visible = quick_visible;
             }
+            if kind == WindowKind::TrayHint {
+                if !self.tray_hint_wanted {
+                    if let Some(slot) = self.slots.get_mut(&kind)
+                        && slot.ready
+                        && !slot.closing
+                    {
+                        slot.closing = true;
+                        out.push(WindowCommand::Close(kind.id()));
+                    }
+                    continue;
+                }
+                d.visible = true;
+            }
 
             let wants_open = match kind {
                 WindowKind::Input => false, // Primary window opens at startup.
@@ -688,6 +766,7 @@ impl WindowManager {
                             || quick_visible)
                 }
                 WindowKind::Settings => self.settings_wanted,
+                WindowKind::TrayHint => input_open && monitors_known && self.tray_hint_wanted,
             };
 
             if wants_open && self.should_open(kind) {
@@ -703,9 +782,10 @@ impl WindowManager {
             let Some(slot) = self.slots.get_mut(&kind) else {
                 continue;
             };
-            let Some(handle) = slot.handle.clone() else {
+            if !slot.ready {
                 continue;
-            };
+            }
+            let handle = slot.handle.clone();
             let id = kind.id();
             let prev = slot.applied.clone();
             // The quick bar opens centred each time, wherever it was left.
@@ -762,7 +842,9 @@ impl WindowManager {
                     always_on_top: d.on_top,
                 });
             }
-            if prev.as_ref().map(|p| p.resizable) != Some(d.resizable) {
+            if prev.as_ref().map(|p| p.resizable) != Some(d.resizable)
+                && let Some(handle) = handle.as_ref()
+            {
                 drop(handle.set_resizable(d.resizable));
             }
             let visible = d.visible && (slot.placed || !monitors_known);
@@ -774,7 +856,9 @@ impl WindowManager {
                     placed = slot.placed,
                     monitors_known = monitors_known,
                 );
-                drop(handle.set_visible(visible));
+                if let Some(handle) = handle.as_ref() {
+                    drop(handle.set_visible(visible));
+                }
             }
             if focus_requests.contains(&kind) {
                 out.push(WindowCommand::Focus(id));
@@ -845,7 +929,12 @@ mod tests {
     fn only_the_apps_own_windows_zoom_and_their_minimum_grows_with_it() {
         let mut s = Settings::default();
         s.accessibility.ui_scale = 150;
-        for kind in [WindowKind::Input, WindowKind::Settings, WindowKind::Quick] {
+        for kind in [
+            WindowKind::Input,
+            WindowKind::Settings,
+            WindowKind::Quick,
+            WindowKind::TrayHint,
+        ] {
             assert_eq!(zoom(kind, &s, None), 1.5);
         }
         for kind in [
@@ -1092,5 +1181,129 @@ mod tests {
                 OVERLAY_MIN
             );
         }
+    }
+
+    #[test]
+    fn tray_hint_is_bottom_right_non_focusing_and_closes_when_dismissed() {
+        use nanatype_settings::MonitorKey;
+
+        let skin = skin();
+        let s = Settings::default();
+        let d = descriptor(WindowKind::TrayHint, "tray_hint", &skin, &s);
+        assert!(!d.system_caption && !d.resizable && !d.visible);
+        assert!(d.skip_taskbar && d.always_on_top && !d.focus_on_show);
+        assert_eq!(d.role, WindowRole::Tool);
+        assert_eq!(d.transparent, !debug_opaque());
+        assert_eq!(d.shadow, nana_ui::WindowShadow::None);
+        assert_eq!(
+            WindowKind::TrayHint.material(),
+            if debug_opaque() {
+                MaterialEffect::Solid
+            } else {
+                MaterialEffect::Transparent
+            }
+        );
+        let want = desired(WindowKind::TrayHint, &skin, &s, true);
+        assert!(!want.visible && want.on_top && !want.resizable && !want.passthrough);
+        assert_eq!(want.size, TRAY_HINT_SIZE);
+        assert!(!WindowKind::OVERLAYS.contains(&WindowKind::TrayHint));
+
+        let mut manager = WindowManager::default();
+        manager.show_tray_hint();
+        // Does not open before Input is ready and monitors are known.
+        let before = manager.reconcile(
+            &skin,
+            &s,
+            nanatype_i18n::Locale::ZhCn,
+            None,
+            false,
+            false,
+        );
+        assert!(before.is_empty());
+
+        manager.monitors.push(MonitorInfo {
+            key: MonitorKey("test".into()),
+            work_area: [0.0, 0.0, 1920.0, 1032.0],
+            primary: true,
+        });
+        let (x, y) = manager
+            .default_place(WindowKind::TrayHint, TRAY_HINT_SIZE)
+            .unwrap();
+        assert_eq!(
+            (x, y),
+            (
+                (1920.0 - f64::from(TRAY_HINT_SIZE.0) - TRAY_HINT_MARGIN) as f32,
+                (1032.0 - f64::from(TRAY_HINT_SIZE.1) - TRAY_HINT_MARGIN) as f32,
+            )
+        );
+        manager.slots.entry(WindowKind::TrayHint).or_default().placed = true;
+        manager.moved(WindowKind::TrayHint, Some((x, y)), TRAY_HINT_SIZE);
+        assert!(!manager.geometry_dirty);
+        assert_eq!(
+            manager.geometry.restore(&manager.monitors, "tray_hint"),
+            None
+        );
+
+        let mut ready_manager = WindowManager::default();
+        ready_manager.monitors = manager.monitors.clone();
+        ready_manager.ready_for_test(WindowKind::Input);
+        ready_manager.show_tray_hint();
+        let opened = ready_manager.reconcile(
+            &skin,
+            &s,
+            nanatype_i18n::Locale::ZhCn,
+            None,
+            false,
+            false,
+        );
+        assert!(opened.iter().any(|cmd| matches!(
+            cmd,
+            WindowCommand::Open { id, .. } if *id == WindowKind::TrayHint.id()
+        )));
+
+        // Dismissing before Ready arrives still closes the window once Ready runs.
+        ready_manager.dismiss_tray_hint();
+        let pending = ready_manager.reconcile(
+            &skin,
+            &s,
+            nanatype_i18n::Locale::ZhCn,
+            None,
+            false,
+            false,
+        );
+        assert!(
+            !pending
+                .iter()
+                .any(|cmd| matches!(cmd, WindowCommand::Close(id) if *id == WindowKind::TrayHint.id()))
+        );
+        ready_manager.ready_for_test(WindowKind::TrayHint);
+        let closed_once = ready_manager.reconcile(
+            &skin,
+            &s,
+            nanatype_i18n::Locale::ZhCn,
+            None,
+            false,
+            false,
+        );
+        assert_eq!(
+            closed_once
+                .iter()
+                .filter(|cmd| matches!(cmd, WindowCommand::Close(id) if *id == WindowKind::TrayHint.id()))
+                .count(),
+            1
+        );
+        let closed_again = ready_manager.reconcile(
+            &skin,
+            &s,
+            nanatype_i18n::Locale::ZhCn,
+            None,
+            false,
+            false,
+        );
+        assert!(
+            !closed_again
+                .iter()
+                .any(|cmd| matches!(cmd, WindowCommand::Close(id) if *id == WindowKind::TrayHint.id()))
+        );
     }
 }

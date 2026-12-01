@@ -35,9 +35,13 @@ window-danmaku = Live chat
 windows-danmaku = Live chat
 window-settings = Settings
 window-quick = Quick input
+window-tray-hint = Tray tip
 quick-placeholder = Type a line to send
 
 ## Tray
+tray-hint-title = NanaType is running in the tray
+tray-hint-body = Find NanaType in the taskbar tray (click ^ if hidden). Left-click for input, right-click for menu.
+tray-hint-close = Dismiss tip
 tray-mode = Input mode
 tray-skin = Skin
 tray-character = Character

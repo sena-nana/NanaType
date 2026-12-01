@@ -707,6 +707,8 @@ pub enum WindowMsg {
     SecondInstance,
     /// The monitor layout was read.
     Displays(Vec<nanatype_settings::MonitorInfo>),
+    /// Close the startup system-tray guide popup.
+    DismissTrayHint,
 }
 
 pub enum SkinMsg {

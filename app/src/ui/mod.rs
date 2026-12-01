@@ -14,6 +14,7 @@ pub mod quick;
 pub mod settings;
 pub mod sources;
 pub(crate) mod speech;
+pub mod tray_hint;
 pub mod twitch;
 
 pub use nanatype_frame::ui::{

@@ -73,6 +73,8 @@ pub use shell::{SettingsSections, ShellState};
 const CHAT_CAP: usize = 500;
 /// How long an error stays in the tray tooltip.
 const TRAY_ERROR_SECS: u64 = 30;
+/// How long the startup system-tray guide stays visible.
+const TRAY_HINT_MS: u64 = 8_000;
 
 /// Editor operations applied by the host without replacing its editing state.
 // RichEditCommand is intentionally kept inline: the command queue owns these
@@ -293,7 +295,10 @@ impl App {
         app.apply_performance(None);
         app.startup_notices(loaded_settings.note, fallback.is_some(), locale);
         match Tray::build(post) {
-            Ok(tray) => app.shell.tray = Some(tray),
+            Ok(tray) => {
+                app.shell.tray = Some(tray);
+                app.shell.windows.show_tray_hint();
+            }
             Err(e) => {
                 let text = app.ui.tr("err-tray", &[("message", e.as_str().into())]);
                 app.notice(text, true);
@@ -317,6 +322,13 @@ impl App {
 
     pub fn post(&self, msg: Msg) {
         self.ctx.dispatch(msg);
+    }
+
+    pub(crate) fn schedule_tray_hint_dismiss(&self) {
+        self.session.scheduler.post_after(
+            Duration::from_millis(TRAY_HINT_MS),
+            Msg::Window(WindowMsg::DismissTrayHint),
+        );
     }
 
     pub fn notice(&mut self, text: String, error: bool) {

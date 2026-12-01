@@ -34,7 +34,10 @@ impl App {
                 }),
             },
             WindowMsg::Show(kind) => match kind {
-                WindowKind::Input => self.show_input_window(),
+                WindowKind::Input => {
+                    self.shell.windows.dismiss_tray_hint();
+                    self.show_input_window();
+                }
                 WindowKind::Settings => self.open_settings(),
                 kind => self.edit(|s| {
                     if let Some(o) = kind.overlay_mut(s) {
@@ -56,11 +59,15 @@ impl App {
                 self.open_settings_page(page);
             }
             WindowMsg::SecondInstance => {
+                self.shell.windows.dismiss_tray_hint();
                 self.show_input_window();
                 self.open_settings();
             }
             WindowMsg::Displays(monitors) => {
                 self.shell.windows.monitors = monitors;
+            }
+            WindowMsg::DismissTrayHint => {
+                self.shell.windows.dismiss_tray_hint();
             }
         }
     }

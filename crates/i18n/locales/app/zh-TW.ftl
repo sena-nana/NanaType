@@ -32,9 +32,13 @@ window-danmaku = 彈幕
 windows-danmaku = 彈幕
 window-settings = 設定
 window-quick = 快速輸入
+window-tray-hint = 托盤提示
 quick-placeholder = 輸入內容，然後按傳送快捷鍵
 
 ## 托盤
+tray-hint-title = NanaType 已進入托盤執行
+tray-hint-body = 在工作列右下角找到圖示（折疊時點 ^ 展開），左鍵開啟輸入框，右鍵開啟選單。
+tray-hint-close = 關閉提示
 tray-mode = 輸入模式
 tray-skin = 皮膚
 tray-character = 角色

@@ -32,9 +32,13 @@ window-danmaku = コメント
 windows-danmaku = コメント
 window-settings = 設定
 window-quick = クイック入力
+window-tray-hint = トレイの案内
 quick-placeholder = 入力して送信
 
 ## トレイ
+tray-hint-title = NanaType はトレイで実行中です
+tray-hint-body = タスクバー右下のアイコン（隠れている場合は ^）を左クリックで入力欄、右クリックでメニューを開きます。
+tray-hint-close = 案内を閉じる
 tray-mode = 入力モード
 tray-skin = スキン
 tray-character = キャラクター
