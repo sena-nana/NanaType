@@ -169,6 +169,16 @@ pub struct Performance {
     pub gpu: nanatype_scheduling::GpuChoice,
     /// The GPU the renderer is on, once it has a device.
     pub gpu_running: Option<String>,
+    /// Whether the active renderer GPU is an integrated GPU.
+    pub gpu_integrated: bool,
+}
+
+impl Performance {
+    /// Multi-GPU device running on integrated graphics: Spout2 cannot share
+    /// textures across adapters if OBS runs on the discrete GPU.
+    pub fn multi_gpu_integrated(&self) -> bool {
+        self.gpu_integrated && self.gpu.adapters.len() > 1
+    }
 }
 
 /// Why a CPU preference is not in effect, in the UI's language.
@@ -804,4 +814,29 @@ fn draft_alerts(
                 .collect(),
         )
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Performance;
+    use nanatype_scheduling::GpuChoice;
+
+    #[test]
+    fn multi_gpu_integrated_requires_integrated_and_multiple_adapters() {
+        let mut perf = Performance {
+            gpu_integrated: true,
+            gpu: GpuChoice {
+                adapters: vec!["Intel(R) UHD Graphics".into()],
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        assert!(!perf.multi_gpu_integrated());
+
+        perf.gpu.adapters.push("NVIDIA GeForce RTX 4060".into());
+        assert!(perf.multi_gpu_integrated());
+
+        perf.gpu_integrated = false;
+        assert!(!perf.multi_gpu_integrated());
+    }
 }

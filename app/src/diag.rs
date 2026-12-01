@@ -399,6 +399,16 @@ pub fn window(kind: WindowKind) -> u64 {
     kind.diag_code()
 }
 
+fn gpu_adapter_source(choice: &nanatype_scheduling::GpuChoice) -> &'static str {
+    if choice.external {
+        "env"
+    } else if choice.applied.is_some() {
+        "setting"
+    } else {
+        "auto"
+    }
+}
+
 /// The facts every session log starts with. Called once settings are
 /// loaded; nothing here identifies the user.
 pub fn session_info(settings: &nanatype_settings::Settings, locale: &str) {
@@ -412,4 +422,51 @@ pub fn session_info(settings: &nanatype_settings::Settings, locale: &str) {
     nanatype_diag::set_session_info("locale", locale);
     nanatype_diag::set_session_info("skin", settings.skin.id.as_str());
     nanatype_diag::set_session_info("verbose", nanatype_diag::verbose().to_string());
+    if cfg!(windows) {
+        let choice = nanatype_scheduling::gpu_choice();
+        nanatype_diag::set_session_info(
+            "gpu.adapters",
+            if choice.adapters.is_empty() {
+                "none".to_owned()
+            } else {
+                choice.adapters.join(", ")
+            },
+        );
+        nanatype_diag::set_session_info(
+            "gpu.adapter_setting",
+            settings
+                .performance
+                .gpu_adapter
+                .as_deref()
+                .unwrap_or("auto"),
+        );
+        nanatype_diag::set_session_info("gpu.adapter_source", gpu_adapter_source(&choice));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::gpu_adapter_source;
+    use nanatype_scheduling::GpuChoice;
+
+    #[test]
+    fn gpu_adapter_source_distinguishes_env_setting_and_auto() {
+        assert_eq!(
+            gpu_adapter_source(&GpuChoice {
+                adapters: vec!["GPU A".into()],
+                applied: Some("GPU A".into()),
+                external: true,
+            }),
+            "env"
+        );
+        assert_eq!(
+            gpu_adapter_source(&GpuChoice {
+                adapters: vec!["GPU A".into()],
+                applied: Some("GPU A".into()),
+                external: false,
+            }),
+            "setting"
+        );
+        assert_eq!(gpu_adapter_source(&GpuChoice::default()), "auto");
+    }
 }

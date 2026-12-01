@@ -33,6 +33,49 @@ fn spout_error_key(e: &nanalive_spout::SpoutOutputError) -> &'static str {
 }
 
 #[cfg(windows)]
+fn publish_status_error_key(status: nanalive_spout::SpoutPublishStatus) -> &'static str {
+    use nanalive_spout::SpoutPublishStatus as S;
+    match status {
+        S::BackendUnavailable => SPOUT_ERROR_KEYS[1],
+        S::InvalidFrame => SPOUT_ERROR_KEYS[3],
+        S::Failed | S::Sent | S::SkippedAccessTimeout => SPOUT_ERROR_KEYS[4],
+    }
+}
+
+#[cfg(windows)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum PublishStatusOutcome {
+    Sent,
+    SkippedTimeout,
+    Failed {
+        key: &'static str,
+        detail: String,
+    },
+}
+
+#[cfg(windows)]
+fn classify_publish_status(
+    status: nanalive_spout::SpoutPublishStatus,
+    backend_error: Option<&str>,
+) -> PublishStatusOutcome {
+    use nanalive_spout::SpoutPublishStatus as S;
+    match status {
+        S::Sent => PublishStatusOutcome::Sent,
+        S::SkippedAccessTimeout => PublishStatusOutcome::SkippedTimeout,
+        S::BackendUnavailable | S::InvalidFrame | S::Failed => {
+            let detail = match backend_error.filter(|err| !err.is_empty()) {
+                Some(err) => format!("publish: {status:?}: {err}"),
+                None => format!("publish: {status:?}"),
+            };
+            PublishStatusOutcome::Failed {
+                key: publish_status_error_key(status),
+                detail,
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
 struct Sender {
     lease: SenderLease,
     device: nana_ui::DeviceGeneration,
@@ -446,7 +489,10 @@ impl OutputTransport for SpoutTransport {
                     );
                     match prepared {
                         Ok(r) if r.status == nanalive_spout::SpoutPublishStatus::Sent => None,
-                        Ok(r) => Some((SPOUT_ERROR_KEYS[4], format!("prepare: {:?}", r.status))),
+                        Ok(r) => Some((
+                            publish_status_error_key(r.status),
+                            format!("prepare: {:?}", r.status),
+                        )),
                         Err(e) => Some((spout_error_key(&e), e.to_string())),
                     }
                 }),
@@ -540,6 +586,7 @@ impl OutputTransport for SpoutTransport {
                 .sender
                 .send(&shared, nanalive_spout::GpuDx11SharedOptions::default())
         };
+        let paused = sender.lease.expires.is_some();
         #[cfg(all(windows, debug_assertions))]
         super::probe::observe(
             kind,
@@ -547,26 +594,46 @@ impl OutputTransport for SpoutTransport {
             &shared,
             &sender.sender,
             &result,
-            sender.lease.expires.is_some(),
+            paused,
         );
-        let paused_failed = sender.lease.expires.is_some()
-            && !matches!(
-                &result, Ok(r) if r.status == nanalive_spout::SpoutPublishStatus::Sent
-            );
-        if paused_failed {
-            self.senders.remove(&kind);
-        }
+        let ms = start.elapsed().as_secs_f64() * 1000.0;
         let mut outcome = PublishOutcome::default();
-        if let Ok(report) = &result {
-            let sent = report.status == nanalive_spout::SpoutPublishStatus::Sent;
-            let ms = start.elapsed().as_secs_f64() * 1000.0;
-            outcome.perf = Some((sent, ms));
-            if !sent {
-                frame.request_resend();
+        match &result {
+            Ok(report) => {
+                let backend_err = sender.sender.status().error;
+                match classify_publish_status(report.status, backend_err.as_deref()) {
+                    PublishStatusOutcome::Sent => {
+                        outcome.perf = Some((true, ms));
+                        self.sender_recovered(kind);
+                    }
+                    PublishStatusOutcome::SkippedTimeout => {
+                        if paused {
+                            self.senders.remove(&kind);
+                        } else {
+                            outcome.perf = Some((false, ms));
+                            frame.request_resend();
+                        }
+                    }
+                    PublishStatusOutcome::Failed { key, detail } => {
+                        if paused {
+                            self.senders.remove(&kind);
+                        } else {
+                            self.sender_failed(kind, out, runtime_size, generation, key, now);
+                            outcome.error = Some((key, detail));
+                        }
+                    }
+                }
             }
-            self.sender_recovered(kind);
+            Err(e) => {
+                if paused {
+                    self.senders.remove(&kind);
+                } else {
+                    let key = spout_error_key(e);
+                    self.sender_failed(kind, out, runtime_size, generation, key, now);
+                    outcome.error = Some((key, e.to_string()));
+                }
+            }
         }
-        outcome.error = result.err().map(|e| (spout_error_key(&e), e.to_string()));
         outcome
     }
 
@@ -703,5 +770,47 @@ mod tests {
             expires: None,
         };
         assert!(!lease.reconcile(None, None, false, 0));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn classify_publish_status_maps_all_variants() {
+        use nanalive_spout::SpoutPublishStatus as S;
+        assert_eq!(
+            classify_publish_status(S::Sent, Some("ignored")),
+            PublishStatusOutcome::Sent
+        );
+        assert_eq!(
+            classify_publish_status(S::SkippedAccessTimeout, None),
+            PublishStatusOutcome::SkippedTimeout
+        );
+        assert_eq!(
+            classify_publish_status(S::Failed, None),
+            PublishStatusOutcome::Failed {
+                key: SPOUT_ERROR_KEYS[4],
+                detail: "publish: Failed".into(),
+            }
+        );
+        assert_eq!(
+            classify_publish_status(S::Failed, Some("The picture could not be sent")),
+            PublishStatusOutcome::Failed {
+                key: SPOUT_ERROR_KEYS[4],
+                detail: "publish: Failed: The picture could not be sent".into(),
+            }
+        );
+        assert_eq!(
+            classify_publish_status(S::BackendUnavailable, Some("")),
+            PublishStatusOutcome::Failed {
+                key: SPOUT_ERROR_KEYS[1],
+                detail: "publish: BackendUnavailable".into(),
+            }
+        );
+        assert_eq!(
+            classify_publish_status(S::InvalidFrame, Some("bad dimensions")),
+            PublishStatusOutcome::Failed {
+                key: SPOUT_ERROR_KEYS[3],
+                detail: "publish: InvalidFrame: bad dimensions".into(),
+            }
+        );
     }
 }

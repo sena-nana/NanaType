@@ -220,6 +220,30 @@ pub(super) fn spout_plugin(ui: Ui) -> AnyView {
         .into_any()
 }
 
+pub(super) fn igpu_warning_row(ui: Ui) -> (Row, Shown) {
+    let body = widget(Stack::column(0.0).padding_step(inset::step::CARD, inset::step::ROW_Y))
+        .children(dynamic(
+            move || {
+                (
+                    ui.locale.get(),
+                    ui.performance.with(|p| p.gpu_running.clone()),
+                )
+            },
+            move |(locale, running)| {
+                let name = running.clone().unwrap_or_else(|| "…".into());
+                nana_ui::runtime::view::callout(
+                    ti::ALERT_TRIANGLE,
+                    StatusTone::Warning,
+                    I18N.tr_in(*locale, "output-spout-igpu-warning", &[("name", name.into())]),
+                )
+                .into_any()
+            },
+        ));
+    shown_if(Row::inset(body), move || {
+        cfg!(windows) && ui.performance.with(|p| p.multi_gpu_integrated())
+    })
+}
+
 pub(super) fn spout_rows(
     ui: Ui,
     kind: WindowKind,

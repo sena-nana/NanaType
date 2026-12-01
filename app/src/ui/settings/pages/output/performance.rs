@@ -90,9 +90,13 @@ fn gpu_adapter(ui: Ui) -> Row {
         },
         move || {
             let saved = ui.settings.with(|s| s.performance.gpu_adapter.clone());
-            let (choice, running) = ui
-                .performance
-                .with(|p| (p.gpu.clone(), p.gpu_running.clone()));
+            let (choice, running, multi_gpu_integrated) = ui.performance.with(|p| {
+                (
+                    p.gpu.clone(),
+                    p.gpu_running.clone(),
+                    p.multi_gpu_integrated(),
+                )
+            });
             let name = running.unwrap_or_else(|| "…".into());
             let args = [("name", name.into())];
             if choice.external {
@@ -104,6 +108,8 @@ fn gpu_adapter(ui: Ui) -> Row {
                 Some(ui.tr("output-gpu-adapter-missing", &args))
             } else if saved != choice.applied {
                 Some(ui.tr("output-gpu-adapter-restart", &[]))
+            } else if multi_gpu_integrated {
+                Some(ui.tr("output-gpu-adapter-igpu-warning", &args))
             } else {
                 None
             }

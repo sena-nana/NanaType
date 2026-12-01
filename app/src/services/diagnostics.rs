@@ -63,6 +63,7 @@ fn zip_dir(dir: &Path, archive: &Path) -> io::Result<()> {
 pub fn summary(settings: &nanatype_settings::Settings, locale: &str) -> serde_json::Value {
     use crate::distribution::UPDATES;
     let i = &settings.integrations;
+    let gpu = nanatype_scheduling::gpu_choice();
     serde_json::json!({
         "version": env!("CARGO_PKG_VERSION"),
         "build": env!("NANATYPE_BUILD_ID"),
@@ -73,6 +74,12 @@ pub fn summary(settings: &nanatype_settings::Settings, locale: &str) -> serde_js
         "locale": locale,
         "skin": settings.skin.id,
         "advanced_effects": settings.skin.advanced_effects,
+        "gpu": {
+            "adapters": gpu.adapters,
+            "setting": settings.performance.gpu_adapter.as_deref().unwrap_or("auto"),
+            "applied": gpu.applied,
+            "external": gpu.external,
+        },
         "platforms": {
             "blivechat": i.blivechat_on(),
             "laplace": i.laplace_on(),
@@ -93,4 +100,23 @@ pub fn summary(settings: &nanatype_settings::Settings, locale: &str) -> serde_js
 /// A crash newer than the one already pointed out, as its Unix time.
 pub fn unseen_crash(settings: &nanatype_settings::Settings) -> Option<u64> {
     nanatype_diag::package::last_crash().filter(|&at| at > settings.diagnostics.crash_seen)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::summary;
+
+    #[test]
+    fn summary_records_gpu_list_and_setting() {
+        let mut settings = nanatype_settings::Settings::default();
+        let default_gpu = summary(&settings, "zh-CN")["gpu"].clone();
+        assert!(default_gpu["adapters"].is_array());
+        assert_eq!(default_gpu["setting"], "auto");
+        assert!(default_gpu["applied"].is_null());
+        assert_eq!(default_gpu["external"], false);
+
+        settings.performance.gpu_adapter = Some("NVIDIA GeForce RTX 4060".into());
+        let custom_gpu = summary(&settings, "zh-CN")["gpu"].clone();
+        assert_eq!(custom_gpu["setting"], "NVIDIA GeForce RTX 4060");
+    }
 }

@@ -28,15 +28,16 @@ impl App {
     /// system refused is also reported as a notice.
     pub(super) fn apply_performance(&mut self, prev: Option<&PerformanceSettings>) {
         let wanted = self.settings.performance.clone();
-        let gpu_running = self
+        let (gpu_running, gpu_integrated) = self
             .ui
             .performance
-            .with_untracked(|p| p.gpu_running.clone());
+            .with_untracked(|p| (p.gpu_running.clone(), p.gpu_integrated));
         let performance = Performance {
             gpu_high: nanatype_scheduling::apply_gpu(wanted.gpu_high),
             cpu: nanatype_scheduling::apply(wanted.cpu_high, wanted.cpu_performance_cores),
             gpu: nanatype_scheduling::gpu_choice(),
             gpu_running,
+            gpu_integrated,
         };
         self.ui.performance.set(Arc::new(performance.clone()));
         let Some(prev) = prev else {
@@ -62,19 +63,25 @@ impl App {
         }
     }
 
-    /// Names the renderer's GPU for the Output page, once. Returns whether
-    /// it was new.
+    /// Names the renderer's GPU for the Output page, once per adapter/type
+    /// change. Returns whether anything changed.
     #[cfg(windows)]
     pub(crate) fn note_gpu(&self, gpu: &nana_ui::GpuContext) -> bool {
-        if self
-            .ui
-            .performance
-            .with_untracked(|p| p.gpu_running.is_some())
-        {
+        let info = gpu.wgpu().adapter_info();
+        let integrated = matches!(
+            info.device_type,
+            nana_ui::wgpu::DeviceType::IntegratedGpu
+        );
+        if self.ui.performance.with_untracked(|p| {
+            p.gpu_running.as_deref() == Some(info.name.as_str()) && p.gpu_integrated == integrated
+        }) {
             return false;
         }
-        let name = gpu.wgpu().adapter_info().name.clone();
-        self.ui.performance.edit(|p| p.gpu_running = Some(name));
+        let name = info.name.clone();
+        self.ui.performance.edit(|p| {
+            p.gpu_running = Some(name);
+            p.gpu_integrated = integrated;
+        });
         true
     }
 
