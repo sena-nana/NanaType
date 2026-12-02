@@ -155,14 +155,13 @@ pub(super) fn settings(ui: Ui) -> AnyView {
                 .collect(),
             ),
             tts(ui),
-            advanced(ui),
         ))
         .into_any()
 }
 
 /// The offline model, a file the user already has: the path is shown and can
 /// be replaced or forgotten, never downloaded.
-fn advanced(ui: Ui) -> AnyView {
+pub(super) fn advanced(ui: Ui) -> AnyView {
     dynamic(
         move || {
             (

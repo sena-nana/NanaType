@@ -288,11 +288,6 @@ pub(super) fn hotkey_issue_line(ui: Ui, action: Shortcut) -> AnyView {
     issue_line(ui, action, true)
 }
 
-/// [`hotkey_issue_line`] without the row's inset, under a compact recorder.
-pub(super) fn hotkey_issue_caption(ui: Ui, action: Shortcut) -> AnyView {
-    issue_line(ui, action, false)
-}
-
 fn issue_line(ui: Ui, action: Shortcut, inset_row: bool) -> AnyView {
     let issue = move || {
         let states = ui.hotkeys.get();
@@ -459,16 +454,24 @@ pub(super) fn hotkeys(ui: Ui) -> AnyView {
                 ui,
                 "hotkeys-phrases",
                 "hotkeys-edit-phrases",
-                Page::Assets,
+                Page::AssetsVoice,
+                0,
                 phrase_rows(ui),
             ),
-            // The characters themselves are edited higher up the same page.
-            section(ui, "hotkeys-characters", vec![character_rows(ui)]),
+            jump_section(
+                ui,
+                "hotkeys-characters",
+                "general-character-add",
+                Page::RolesProfiles,
+                0,
+                character_rows(ui),
+            ),
             jump_section(
                 ui,
                 "hotkeys-profiles",
                 "hotkeys-edit-profiles",
-                Page::Profiles,
+                Page::RolesProfiles,
+                0,
                 profile_rows(ui),
             ),
         ))
@@ -477,12 +480,23 @@ pub(super) fn hotkeys(ui: Ui) -> AnyView {
 
 /// A group of hotkeys for things edited on another page: Edit on its title
 /// opens that page.
-fn jump_section(ui: Ui, title_key: &str, edit_key: &str, page: Page, rows: Row) -> AnyView {
+fn jump_section(
+    ui: Ui,
+    title_key: &str,
+    edit_key: &str,
+    page: Page,
+    subtab: usize,
+    rows: Row,
+) -> AnyView {
     section_tools(
         ui,
         title_key,
         vec![tool(ui, ti::EDIT, edit_key, move || {
-            Msg::Window(WindowMsg::SettingsPage(page))
+            Msg::Window(WindowMsg::SettingsTarget {
+                page,
+                subtab,
+                advanced: false,
+            })
         })],
         vec![(rows, None)],
     )

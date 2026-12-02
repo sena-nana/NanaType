@@ -15,6 +15,9 @@ fn referenced(code: &str, key: &str) -> bool {
 }
 
 fn sources(dir: &Path, out: &mut String) {
+    if !dir.exists() {
+        return;
+    }
     for entry in std::fs::read_dir(dir).unwrap().flatten() {
         let path = entry.path();
         if path.is_dir() {
@@ -52,8 +55,11 @@ fn app_code() -> String {
 
 /// The keys of one locale file (`crates/i18n/locales/<sub>en-US.ftl`).
 fn keys(sub: &str) -> Vec<String> {
-    let ftl = std::fs::read_to_string(root().join(format!("crates/i18n/locales/{sub}en-US.ftl")))
-        .unwrap();
+    let path = root().join(format!("crates/i18n/locales/{sub}en-US.ftl"));
+    if !path.exists() {
+        return Vec::new();
+    }
+    let ftl = std::fs::read_to_string(path).unwrap();
     ftl.lines()
         .filter_map(|line| line.split_once(" = ").map(|(k, _)| k.trim()))
         .filter(|k| !k.is_empty() && !k.starts_with('#') && !k.starts_with(' '))

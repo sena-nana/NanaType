@@ -259,13 +259,17 @@ pub(super) fn assets(ui: Ui) -> AnyView {
                 vec![add_folder(ui)],
                 vec![(sticker_size(ui), None), (Row::inset(dirs), None)],
             ),
-            crate::ui::settings::telegram::panel(ui),
             section_tools(
                 ui,
                 "assets-phrases",
                 vec![add_phrase(ui)],
                 vec![(Row::inset(phrases), None)],
             ),
+            crate::ui::settings::telegram::panel(ui),
         ))
         .into_any()
+}
+
+pub(super) fn assets_advanced(ui: Ui) -> AnyView {
+    crate::ui::settings::telegram::advanced_section(ui)
 }

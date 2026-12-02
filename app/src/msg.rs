@@ -701,14 +701,36 @@ pub enum WindowMsg {
     Reset(WindowKind),
     OpenSettings,
     SettingsPage(crate::ui::settings::Page),
+    /// Jump directly to a Settings page, sub-tab, and optional Advanced drawer.
+    SettingsTarget {
+        page: crate::ui::settings::Page,
+        subtab: usize,
+        advanced: bool,
+    },
     /// The live-platforms page, open at this platform.
     SettingsPlatform(crate::ui::sources::PlatformTab),
     /// A second instance asked us to come forward.
     SecondInstance,
     /// The monitor layout was read.
     Displays(Vec<nanatype_settings::MonitorInfo>),
-    /// Close the startup system-tray guide popup.
+    /// Close the system-tray guide popup.
     DismissTrayHint,
+    /// User chose an action in the in-window Input close confirmation prompt.
+    ConfirmClose { quit: bool, remember: bool },
+    /// User dismissed the close confirmation prompt without closing or quitting.
+    CancelClose,
+    /// Dismiss the "no display output enabled" hint banner in Input.
+    DismissNoOutputHint,
+    /// Temporarily expand or restore Input window height for overlays/drawers.
+    SetInputExtraHeight(f32),
+    /// Show or close the independent floating popup window above Input.
+    SetInputPopup(crate::ui::InputPopupPanel),
+    /// Delayed blur check to dismiss non-onboarding floating popup when focus leaves the app.
+    CheckInputPopupFocus(u64),
+    /// Expand or collapse the QQ-style live chat pane inside Input.
+    ToggleInputChat,
+    /// Explicitly open or close the QQ-style live chat pane inside Input.
+    SetInputChat(bool),
 }
 
 pub enum SkinMsg {

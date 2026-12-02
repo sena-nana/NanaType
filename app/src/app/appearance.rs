@@ -61,6 +61,7 @@ impl super::App {
     pub fn tint_captions(&self) {
         for kind in [
             crate::windows::WindowKind::Input,
+            crate::windows::WindowKind::Script,
             crate::windows::WindowKind::Settings,
         ] {
             if let Some(handle) = self.shell.windows.handle(kind) {
@@ -88,33 +89,6 @@ impl super::App {
         if self.sync_sound_pack() {
             self.apply_skin();
             self.load_sounds();
-        }
-    }
-
-    pub(super) fn sync_tray_skins(&mut self) {
-        let skins: Vec<(String, String)> = self
-            .ui
-            .skins
-            .get_untracked()
-            .iter()
-            .filter(|r| r.error.is_none())
-            .map(|r| (r.id.clone(), r.name.clone()))
-            .collect();
-        if let Some(tray) = &mut self.shell.tray {
-            tray.set_skins(&skins, &self.settings.skin.id);
-        }
-    }
-
-    pub(super) fn sync_tray_characters(&mut self) {
-        let g = &self.settings.general;
-        let names: Vec<String> = g
-            .characters
-            .iter()
-            .enumerate()
-            .map(|(i, c)| crate::ui::character_name(self.ui, i, c))
-            .collect();
-        if let Some(tray) = &mut self.shell.tray {
-            tray.set_characters(&names, g.character);
         }
     }
 

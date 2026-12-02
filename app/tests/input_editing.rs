@@ -23,10 +23,11 @@ fn both_editors_keep_a_bounded_scrollable_viewport_across_skin_scale_and_mode_ch
         }) {
             let skin = registry.load(skin_id).unwrap().skin;
             let mut settings = Settings::default();
+            settings.general.onboarding_done = true;
             settings.general.input_skin_preview = true;
             settings.skin.overrides.region = Some([width as f32, 200.0]);
             let client_width = (width + 32).max(720);
-            let height = nanatype::windows::INPUT_SIZE.1 as u32;
+            let height = 420;
             let ui = Ui::new(Arc::new(settings), skin, Locale::ZhCn);
             ui.chrome_dark.set(dark);
             let value = "输入框滚动测试 hello 👨‍👩‍👧‍👦\n".repeat(60);
@@ -73,7 +74,7 @@ fn both_editors_keep_a_bounded_scrollable_viewport_across_skin_scale_and_mode_ch
                 assert!(
                     left >= 16.0 - 0.5
                         && top >= 0.0
-                        && right <= client_width as f32 - 300.0 - 8.0 - 16.0 + 0.5
+                        && right <= client_width as f32 - 16.0 + 0.5
                         && bottom <= height as f32 + 0.5,
                     "editor outside window: {skin_id} width={width} dark={dark} scale={scale}: {bounds:?}"
                 );

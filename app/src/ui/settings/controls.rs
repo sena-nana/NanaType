@@ -8,7 +8,8 @@ use nana_ui::runtime::view::{AnyView, IntoView, segmented_option, signal, widget
 use nana_ui::runtime::{
     Activate, Button, Chip, ColorChanged, ColorField, FocusWithinChanged, NumberChanged,
     NumberInput, RangeField, RangeInput, SegmentedControl, SegmentedOptionChosen, Select,
-    SelectChanged, SelectOption, Stack, StatusBadge, Switch, TextChanged, TextInput, ToggleChanged,
+    SelectChanged, SelectOption, Stack, StatusBadge, Switch, Text, TextChanged, TextInput,
+    ToggleChanged,
 };
 use nana_ui_core::{AlignSpec, JustifySpec, LengthSpec};
 use nana_ui_core::{ControlSize, StatusTone};
@@ -87,23 +88,120 @@ pub fn toggled_section<M: IntoView, V: IntoView>(
     )
 }
 
+/// An expandable Advanced settings section card, collapsed by default and
+/// automatically expanded when `ui.settings_advanced_open` is set (e.g. from search).
+pub fn collapsible_advanced(ui: Ui, title_key: &str, body: impl IntoView) -> AnyView {
+    let local_open = signal(ui.settings_advanced_open.get_untracked());
+    let expanded = move || local_open.get() || ui.settings_advanced_open.get();
+    let label = ui.now_t(title_key);
+    let chevron = widget(
+        nana_ui::runtime::IconGlyph::new(if expanded() {
+            nana_ui::icons_tabler::CHEVRON_DOWN
+        } else {
+            nana_ui::icons_tabler::CHEVRON_RIGHT
+        })
+        .size(icon::MD)
+        .role(nana_ui_core::SemanticColorRole::Muted)
+        .decorative(),
+    )
+    .bind(move |g: &mut nana_ui::runtime::IconGlyph| {
+        let icon = if expanded() {
+            nana_ui::icons_tabler::CHEVRON_DOWN
+        } else {
+            nana_ui::icons_tabler::CHEVRON_RIGHT
+        };
+        if g.icon != icon {
+            g.icon = icon;
+        }
+    });
+    let mut btn_style = Button::new("")
+        .kind(ButtonKind::Text)
+        .size(ControlSize::Small)
+        .style;
+    btn_style.control_padding_x = None;
+    {
+        let l = Arc::make_mut(&mut btn_style.layout);
+        l.width = Some(LengthSpec::Fill);
+        l.padding_left = Some(LengthSpec::Px(0.0));
+        l.padding_right = Some(LengthSpec::Px(0.0));
+    }
+    let toggle_btn = widget(
+        Button::new("")
+            .accessible_name(label.clone())
+            .kind(ButtonKind::Text)
+            .size(ControlSize::Small)
+            .style(btn_style),
+    )
+    .key("settings-advanced-toggle")
+    .children(
+        widget(
+            Stack::row(0.0)
+                .gap_step(gap::step::CONTROL)
+                .align(AlignSpec::Center)
+                .width(LengthSpec::Fill),
+        )
+        .children((
+            chevron,
+            widget(Text::new(label).style(Type::Strong.style())),
+            kit::spacer(),
+            widget(
+                Text::new(ui.now_t("settings-advanced-expand"))
+                    .style(Type::Caption.style())
+                    .color(nana_ui_core::SemanticColorRole::Muted),
+            )
+            .bind(move |t: &mut Text| {
+                let k = if expanded() {
+                    "settings-advanced-collapse"
+                } else {
+                    "settings-advanced-expand"
+                };
+                let next = I18N.t_in(ui.locale.get(), k);
+                if t.value != next {
+                    t.value = next;
+                }
+            }),
+        )),
+    )
+    .on(move |_: &Activate| {
+        let next = !(local_open.get_untracked() || ui.settings_advanced_open.get_untracked());
+        local_open.set(next);
+        ui.settings_advanced_open.set(next);
+    });
+
+    let header_card =
+        widget(kit::card_frame(nana_ui_core::RadiusTier::Lg).width(LengthSpec::Fill))
+            .children(block(toggle_btn));
+
+    let content = widget(
+        Stack::column(0.0)
+            .gap_step(gap::step::SECTION)
+            .width(LengthSpec::Fill),
+    )
+    .key("settings-advanced-body")
+    .visible(expanded)
+    .children(body);
+
+    widget(
+        Stack::column(0.0)
+            .gap_step(gap::step::CONTROL)
+            .width(LengthSpec::Fill),
+    )
+    .key("settings-advanced-section")
+    .children((header_card, content))
+    .into_any()
+}
+
 /// Period of a connecting badge's breath (ms).
 const PULSE_MS: u64 = 1200;
 
 /// Whether any link badge on the visible page is breathing, so the settings
-/// window needs frames for it. The first-run guide's last step shows the
-/// display output's and OBS's.
+/// window needs frames for it.
 pub fn links_pulsing(ui: Ui) -> bool {
-    let guide_links = || {
-        ui.onboard_step.get_untracked() + 1 >= nanatype_settings::ONBOARDING_STEPS
-            && !ui.settings.with_untracked(|s| s.general.onboarding_done)
-    };
     !ui.reduced_motion.get_untracked()
-        && match ui.page.get_untracked() {
-            super::Page::Integrations | super::Page::Output | super::Page::Platforms => true,
-            super::Page::General => guide_links(),
-            _ => false,
-        }
+        && matches!(
+            ui.page.get_untracked(),
+            super::Page::DanmakuHistory | super::Page::StreamExtend
+        )
         && (ui.links.with_untracked(|l| l.any_connecting())
             || ui.output_status.with_untracked(|o| o.any_connecting())
             || ui.chat_source.with_untracked(|c| c.any_connecting()))

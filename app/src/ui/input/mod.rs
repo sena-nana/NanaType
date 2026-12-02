@@ -7,15 +7,13 @@ use std::sync::Arc;
 use nana_ui::ButtonKind;
 use nana_ui::icons_tabler as ti;
 use nana_ui::runtime::view::{
-    AnyView, EntityRef, IntoView, Signal, WithRefs, dynamic, entity_ref, segmented_option, signal,
-    widget, with_refs,
+    AnyView, EntityRef, IntoView, Signal, WithRefs, dynamic, entity_ref, signal, widget, with_refs,
 };
 use nana_ui::runtime::{
     ActionMenu, ActionMenuItem, Activate, Button, ColorChanged, ColorField, Divider, IconButton,
     IconGlyph, NodeStyle, NumberChanged, NumberInput, Popover, PopoverClosed, PopoverToggled,
     RichAttrMask, RichSelectionAttrs, RichTextEditor, ScrollAxes, ScrollView,
-    ScrollViewportChanged, SegmentedControl, SizeChanged, Stack, Text, TextArea, TextChanged,
-    TextSubmitted,
+    ScrollViewportChanged, SizeChanged, Stack, Text, TextArea, TextChanged, TextSubmitted,
 };
 use nana_ui::theme::space;
 use nana_ui_core::{
@@ -37,24 +35,30 @@ use crate::msg::{ChatMsg, EditorMsg, FileTarget, MarkupEdit, Msg, Tool};
 use crate::ui::kit::{self, Tone, Type, gap, icon, inset};
 
 mod cheat_sheet;
+mod close_dialog;
 pub mod completion;
 mod controls;
+pub mod onboarding;
 mod panels;
+mod popup;
 mod preview_stage;
+mod quick_settings;
 mod script;
 mod stickers;
 mod toolbar;
+mod top_bar;
 mod workspace;
 
 use nanatype_frame::ui::editor_view::{self, EditorEvent};
 pub use nanatype_frame::ui::editor_view::{marker_label, preview_editor};
 
 pub use self::cheat_sheet::cheat_sheet;
+pub use self::popup::popup_window;
 pub use self::preview_stage::input_window;
 
 use self::panels::{PICTURE_SWATCH, caption, image_button};
 use self::preview_stage::status_content;
-pub(super) use self::toolbar::{Tip, popover, pressed_tool};
+pub(super) use self::toolbar::{Tip, popover};
 
 fn act(tool: Tool) -> Msg {
     Msg::Editor(EditorMsg::Tool(tool))
@@ -63,6 +67,16 @@ fn act(tool: Tool) -> Msg {
 /// The sidebar's sticker panel.
 pub fn sticker_panel(ui: Ui) -> AnyView {
     stickers::panel(ui)
+}
+
+/// The standalone Script companion window.
+pub fn script_window(ui: Ui) -> AnyView {
+    script::window(ui)
+}
+
+/// Total extra height requested for expanding Input vertically (upper QQ-style live chat pane).
+pub fn desired_extra_height(ui: Ui) -> f32 {
+    workspace::desired_extra_height(ui)
 }
 
 /// The sidebar's control palette.
@@ -101,22 +115,6 @@ pub fn editor_context_menu(
                     .disabled(!enabled[i])
             }),
     )
-}
-
-/// Read the split model after native pointer/keyboard routing, before layout.
-pub(crate) fn changed_sidebar_width(ui: Ui, cx: &nana_ui::runtime::AppContext) -> Option<f32> {
-    workspace::changed_width(ui, cx)
-}
-
-/// The folded sidebar's width: its rail alone.
-#[cfg(test)]
-pub(crate) fn workspace_rail_width() -> f32 {
-    workspace::RAIL_W
-}
-
-/// Read pinned chat's split the same way, after routing.
-pub(crate) fn changed_chat_height(ui: Ui, cx: &nana_ui::runtime::AppContext) -> Option<f32> {
-    workspace::changed_chat_height(ui, cx)
 }
 
 /// Mirror the editor's IME composition after routing: preedit never reaches

@@ -6,9 +6,11 @@
 pub mod bilibili;
 pub mod danmaku;
 pub mod dialogue;
+pub mod empty_state;
 pub mod history;
 pub mod input;
 pub mod link_text;
+pub mod playbook;
 pub mod plugins;
 pub mod quick;
 pub mod settings;
@@ -30,7 +32,7 @@ use nana_ui::runtime::view::{Computed, NodeRef, Signal, computed, node_ref, sign
 use nanatype_blive::BliveStatus;
 use nanatype_i18n::Locale;
 use nanatype_model::ChatRef;
-use nanatype_settings::Settings;
+use nanatype_settings::{CloseAction, Settings};
 use nanatype_theme::Skin;
 
 use crate::msg::{GlobalAction, Shortcut};
@@ -249,6 +251,82 @@ pub const META_LABEL: &str = if cfg!(target_os = "macos") {
     "Win"
 };
 
+/// Floating popup panel hosted inside the independent `WindowKind::InputPopup`
+/// above (or below) the Input Workbench.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum InputPopupPanel {
+    #[default]
+    None,
+    Stickers,
+    Phrases,
+    Effects,
+    Windows,
+    Appearance,
+    Output,
+    QuickSettings,
+    Playbook,
+}
+
+impl InputPopupPanel {
+    pub const fn is_open(self) -> bool {
+        !matches!(self, Self::None)
+    }
+
+    /// Logical `(width, height)` for each floating popup mode at `1.0x` zoom.
+    pub const fn size(self) -> (f32, f32) {
+        match self {
+            Self::Stickers | Self::Phrases | Self::Effects | Self::None => (460.0, 320.0),
+            Self::Windows => (360.0, 310.0),
+            Self::Appearance => (600.0, 460.0),
+            Self::Output => (400.0, 320.0),
+            Self::QuickSettings => (480.0, 400.0),
+            Self::Playbook => (540.0, 420.0),
+        }
+    }
+}
+
+/// Active panel for `WindowKind::InputPopup`.
+pub fn effective_input_popup(ui: Ui) -> InputPopupPanel {
+    ui.input_popup.get()
+}
+
+/// Untracked variant of [`effective_input_popup`] for host/window sync.
+pub fn effective_input_popup_untracked(ui: Ui) -> InputPopupPanel {
+    ui.input_popup.get_untracked()
+}
+
+/// Localized copy for the in-window Input close confirmation card.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClosePromptCopy {
+    pub title: String,
+    pub body: String,
+    pub quit: String,
+    pub tray: String,
+    pub remember: String,
+    pub cancel: String,
+}
+
+/// Read localized copy for the in-window close confirmation card.
+pub fn close_prompt_copy(ui: Ui) -> ClosePromptCopy {
+    ClosePromptCopy {
+        title: ui.now_t("close-prompt-title"),
+        body: ui.now_t("close-prompt-body"),
+        quit: ui.now_t("close-prompt-quit"),
+        tray: ui.now_t("close-prompt-tray"),
+        remember: ui.now_t("close-prompt-remember"),
+        cancel: ui.now_t("close-prompt-cancel"),
+    }
+}
+
+/// Locale key describing a [`CloseAction`] choice in Settings.
+pub fn close_action_label_key(action: CloseAction) -> &'static str {
+    match action {
+        CloseAction::Ask => "close-action-ask",
+        CloseAction::MinimizeToTray => "close-action-tray",
+        CloseAction::Quit => "close-action-quit",
+    }
+}
+
 /// Shared reactive state. `Copy`: views capture it freely. The skin
 /// renderer's part is the [`Stage`] it derefs to.
 #[derive(Clone, Copy)]
@@ -283,12 +361,8 @@ pub struct Ui {
     pub platform_tab: Signal<sources::PlatformTab>,
     /// Actual input client width, published by its layout (also in headless views).
     pub input_width: Signal<f32>,
-    pub(crate) input_sidebar_width: Signal<f32>,
     /// The sidebar's panel, pinned chat and fold state.
     pub input_dock: Signal<nanatype_settings::InputDockLayout>,
-    pub(crate) input_split: NodeRef,
-    /// The split between pinned chat and the insert panels.
-    pub(crate) input_chat_split: NodeRef,
     pub diagnostics: Signal<Arc<Vec<String>>>,
     /// Monotonic draft mutation & IME composition fence shared across routing,
     /// `DraftController`, and speech dictation.
@@ -357,6 +431,24 @@ pub struct Ui {
     pub archive: Signal<Arc<crate::archive::View>>,
     /// Settings export, import, backup and profiles.
     pub backup: Signal<Arc<crate::app::backup::View>>,
+    /// Active floating panel inside `WindowKind::InputPopup`.
+    pub input_popup: Signal<InputPopupPanel>,
+    /// Whether the QQ-style live chat pane is expanded above the Input composer.
+    pub input_chat_open: Signal<bool>,
+    /// Whether the in-window close confirmation card is open on Input.
+    pub close_prompt_open: Signal<bool>,
+    /// Shown when `Cmd::Send` runs while both display overlay and display output are off.
+    pub input_no_output_hint: Signal<bool>,
+    /// Search query in the Settings window.
+    pub settings_search: Signal<String>,
+    /// Active sub-tab index within a Settings section.
+    pub settings_subtab: Signal<usize>,
+    /// Whether the advanced settings section/drawer is expanded.
+    pub settings_advanced_open: Signal<bool>,
+    /// Whether the OBS/stream playbook sheet is open.
+    pub playbook_open: Signal<bool>,
+    /// Whether the standalone Script companion window is currently wanted open.
+    pub script_window_open: Signal<bool>,
 }
 
 impl std::ops::Deref for Ui {
@@ -371,13 +463,16 @@ impl Ui {
         let page = signal(settings::Page::General);
         // The guide reopens on the step it was left at.
         let onboard_step = signal(settings.general.onboarding_step);
+        let settings_search = signal(String::new());
+        let settings_subtab = signal(0);
+        let settings_advanced_open = signal(false);
+        let playbook_open = signal(false);
         let mut stage = Stage::new(settings, skin, locale);
-        let stage_settings = stage.settings;
         stage.live_preview = computed(move || {
-            page.get() == settings::Page::Skins
-                || (page.get() == settings::Page::General
-                    && !stage_settings.with(|s| s.general.onboarding_done)
-                    && onboard_step.get() == 1)
+            page.get() == settings::Page::LookPlayback
+                && settings_subtab.get() == 0
+                && !playbook_open.get()
+                && settings_search.with(String::is_empty)
         });
         let chat = signal(Arc::new(Vec::<Arc<crate::chat::ChatMessage>>::new()));
         let chat_index = computed(move || {
@@ -404,10 +499,7 @@ impl Ui {
             #[cfg(feature = "updates")]
             update: signal(Arc::new(crate::app::update::State::default())),
             input_width: signal(crate::windows::INPUT_SIZE.0),
-            input_sidebar_width: signal(nanatype_settings::INPUT_SIDEBAR_DEFAULT),
             input_dock: signal(nanatype_settings::InputDockLayout::default()),
-            input_split: node_ref(),
-            input_chat_split: node_ref(),
             platform_tab: signal(sources::PlatformTab::ALL[0]),
             diagnostics: signal(Arc::new(Vec::new())),
             draft_fence: signal(crate::app::draft::DraftFence::default()),
@@ -446,6 +538,15 @@ impl Ui {
             quick_text: signal(String::new()),
             archive: signal(Arc::new(crate::archive::View::default())),
             backup: signal(Arc::new(crate::app::backup::View::default())),
+            input_popup: signal(InputPopupPanel::None),
+            input_chat_open: signal(false),
+            close_prompt_open: signal(false),
+            input_no_output_hint: signal(false),
+            settings_search,
+            settings_subtab,
+            settings_advanced_open,
+            playbook_open,
+            script_window_open: signal(false),
         }
     }
 }

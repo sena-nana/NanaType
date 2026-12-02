@@ -11,7 +11,7 @@ use nanatype_model::Overflow;
 use crate::app::App;
 use crate::msg::Msg;
 use crate::ui::overflow::{self, Measure, PageKey};
-use crate::ui::{Ui, input};
+use crate::ui::Ui;
 use crate::windows::WindowKind;
 
 #[derive(Default)]
@@ -92,29 +92,6 @@ fn apply_follow(
     }
     if ui.text_scroll.get_untracked() != y {
         ui.text_scroll.set(y);
-    }
-}
-
-pub(super) fn sync_input_splits(
-    app: &mut App,
-    id: WindowId,
-    docs: &HashMap<WindowId, RuntimeDocument>,
-) {
-    if WindowKind::from_id(id) != Some(WindowKind::Input) {
-        return;
-    }
-    let Some(doc) = docs.get(&id) else {
-        return;
-    };
-    if let Some(width) = input::changed_sidebar_width(app.ui, doc.context()) {
-        app.ui.input_sidebar_width.set(width);
-        app.shell.windows.geometry.input_sidebar_width = Some(width);
-        app.shell.windows.geometry_dirty = true;
-        app.save_geometry();
-    }
-    if let Some(height) = input::changed_chat_height(app.ui, doc.context()) {
-        app.ui.input_dock.update(|d| d.chat_height = height);
-        app.save_geometry();
     }
 }
 

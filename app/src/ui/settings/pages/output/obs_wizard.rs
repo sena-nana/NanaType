@@ -63,56 +63,6 @@ pub(in crate::ui::settings::pages) fn step_text(ui: Ui, key: &str) -> AnyView {
     .into_any()
 }
 
-/// Step `n`: the `key` words, then a button that plays a sample line to see
-/// it arrive.
-pub(in crate::ui::settings::pages) fn sample_step(ui: Ui, n: u8, key: &str) -> AnyView {
-    step(
-        n,
-        (
-            step_text(ui, key),
-            widget(
-                Button::new(ui.now_t("output-sample"))
-                    .icon(ti::PLAYER_PLAY)
-                    .size(ControlSize::Small),
-            )
-            .on_cx(|_, _: &Activate, cx| cx.dispatch_program_all(Msg::PlaySample)),
-        ),
-    )
-}
-
-/// The first-run guide's Spout2 (Syphon on macOS) steps into OBS. Choosing
-/// that route turns the display output on, so they start on OBS's side and
-/// end on a sample line.
-pub(in crate::ui::settings::pages) fn shared_steps(ui: Ui) -> Vec<AnyView> {
-    let first = if cfg!(target_os = "macos") {
-        [
-            step(1, step_text(ui, "output-obs-step-syphon")),
-            step(
-                2,
-                (
-                    step_text(ui, "output-obs-step-syphon-source"),
-                    sender_tag(ui),
-                ),
-            ),
-        ]
-    } else {
-        [
-            step(
-                1,
-                (step_text(ui, "output-obs-step-plugin"), spout_plugin(ui)),
-            ),
-            step(2, (step_text(ui, "output-obs-step-source"), sender_tag(ui))),
-        ]
-    };
-    first
-        .into_iter()
-        .chain([
-            step(3, step_text(ui, "output-obs-step-alpha")),
-            sample_step(ui, 4, "output-obs-step-check"),
-        ])
-        .collect()
-}
-
 /// The display's sender name, live, with a button that copies it.
 fn sender_tag(ui: Ui) -> AnyView {
     widget(crate::ui::kit::tag_action_frame())

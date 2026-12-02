@@ -1,0 +1,585 @@
+//! Live Settings Search index and result view.
+
+use nana_ui::icons_tabler as ti;
+use nana_ui::runtime::view::{AnyView, IntoView, widget};
+use nana_ui::runtime::{Activate, IconGlyph, ListItem, Stack, StatusBadge, Text};
+use nana_ui_core::{AlignSpec, LengthSpec, RadiusTier, SemanticColorRole, StatusTone};
+
+use super::Page;
+use crate::msg::{Msg, WindowMsg};
+use crate::ui::kit::{self, Type, gap, icon};
+use crate::ui::{I18N, Ui};
+
+#[derive(Clone, Copy)]
+struct Entry {
+    id: &'static str,
+    title_key: &'static str,
+    hint_key: Option<&'static str>,
+    subtab_key: Option<&'static str>,
+    aliases: &'static str,
+    page: Page,
+    subtab: usize,
+    advanced: bool,
+}
+
+const ENTRIES: &[Entry] = &[
+    // General
+    Entry {
+        id: "general-language",
+        title_key: "general-language",
+        hint_key: None,
+        subtab_key: None,
+        aliases: "language locale 中文 繁體 English 日本語 语言 語言 言語",
+        page: Page::General,
+        subtab: 0,
+        advanced: false,
+    },
+    Entry {
+        id: "general-appearance",
+        title_key: "general-appearance",
+        hint_key: None,
+        subtab_key: None,
+        aliases: "theme chrome light dark system 主题 外观 深色 浅色 外観 ダーク ライト",
+        page: Page::General,
+        subtab: 0,
+        advanced: false,
+    },
+    Entry {
+        id: "general-accent",
+        title_key: "general-accent",
+        hint_key: None,
+        subtab_key: None,
+        aliases: "accent blue pink color 主题色 配色 晴空蓝 樱花粉 アクセント",
+        page: Page::General,
+        subtab: 0,
+        advanced: false,
+    },
+    Entry {
+        id: "close-action",
+        title_key: "wb-close-action",
+        hint_key: None,
+        subtab_key: None,
+        aliases: "close quit exit tray minimize 关闭 退出 最小化 托盘 關閉 最小化 トレイ 終了",
+        page: Page::General,
+        subtab: 0,
+        advanced: false,
+    },
+    Entry {
+        id: "general-accessibility",
+        title_key: "general-accessibility",
+        hint_key: Some("general-ui-scale-hint"),
+        subtab_key: None,
+        aliases: "accessibility contrast ui scale zoom 无障碍 高对比度 界面大小 缩放 アクセシビリティ",
+        page: Page::General,
+        subtab: 0,
+        advanced: false,
+    },
+    Entry {
+        id: "general-updates",
+        title_key: "general-updates",
+        hint_key: Some("general-update-proxy-hint"),
+        subtab_key: None,
+        aliases: "update check proxy github 更新 检查更新 代理 アップデート プロキシ",
+        page: Page::General,
+        subtab: 0,
+        advanced: true,
+    },
+    // Roles & Profiles
+    Entry {
+        id: "general-characters",
+        title_key: "general-characters",
+        hint_key: Some("general-speaker-hint"),
+        subtab_key: None,
+        aliases: "character speaker avatar color name 角色 说话人 名字 头像 颜色 キャラクター",
+        page: Page::RolesProfiles,
+        subtab: 0,
+        advanced: false,
+    },
+    Entry {
+        id: "general-profiles",
+        title_key: "general-profiles",
+        hint_key: Some("profile-hint"),
+        subtab_key: None,
+        aliases: "profile preset switch save 配置方案 方案 预设 プロファイル",
+        page: Page::RolesProfiles,
+        subtab: 0,
+        advanced: false,
+    },
+    Entry {
+        id: "general-backup",
+        title_key: "general-backup",
+        hint_key: Some("backup-export-hint"),
+        subtab_key: None,
+        aliases: "backup export import restore reset migration 备份 迁移 导出 导入 恢复 默认 バックアップ",
+        page: Page::RolesProfiles,
+        subtab: 0,
+        advanced: false,
+    },
+    // Typing & Hotkeys
+    Entry {
+        id: "general-presence",
+        title_key: "general-presence",
+        hint_key: None,
+        subtab_key: Some("settings-subtab-typing"),
+        aliases: "presence resident summon 常驻 唤出 出現方法",
+        page: Page::TypingHotkeys,
+        subtab: 0,
+        advanced: false,
+    },
+    Entry {
+        id: "general-mode",
+        title_key: "general-mode",
+        hint_key: Some("mode-script-hint"),
+        subtab_key: Some("settings-subtab-typing"),
+        aliases: "input mode compose mirror script 输入模式 编辑 镜像 台本 脚本 入力モード 台本",
+        page: Page::TypingHotkeys,
+        subtab: 0,
+        advanced: false,
+    },
+    Entry {
+        id: "general-quick-opacity",
+        title_key: "general-quick-opacity",
+        hint_key: Some("general-quick-opacity-hint"),
+        subtab_key: Some("settings-subtab-typing"),
+        aliases: "quick input bar opacity 快捷输入 透明度 クイック入力",
+        page: Page::TypingHotkeys,
+        subtab: 0,
+        advanced: false,
+    },
+    Entry {
+        id: "text-match",
+        title_key: "text-match",
+        hint_key: Some("text-match-alert-hint"),
+        subtab_key: Some("settings-subtab-typing"),
+        aliases: "sensitive word alert filter 敏感词 提示 过滤 NGワード",
+        page: Page::TypingHotkeys,
+        subtab: 0,
+        advanced: false,
+    },
+    Entry {
+        id: "playback-stagger",
+        title_key: "playback-stagger",
+        hint_key: None,
+        subtab_key: Some("settings-subtab-typing"),
+        aliases: "mirror stagger delay ms 镜像 字间隔 延迟 ミラー",
+        page: Page::TypingHotkeys,
+        subtab: 0,
+        advanced: true,
+    },
+    Entry {
+        id: "text-match-skip-symbols",
+        title_key: "text-match-skip-symbols",
+        hint_key: Some("text-match-skip-symbols-hint"),
+        subtab_key: Some("settings-subtab-typing"),
+        aliases: "sensitive skip symbols punctuation 敏感词 忽略符号 夹杂符号 NGワード",
+        page: Page::TypingHotkeys,
+        subtab: 0,
+        advanced: true,
+    },
+    Entry {
+        id: "hotkeys-global",
+        title_key: "hotkeys-global",
+        hint_key: None,
+        subtab_key: Some("settings-subtab-hotkeys"),
+        aliases: "hotkey shortcut keybind f9 summon 快捷键 全局热键 ショートカット",
+        page: Page::TypingHotkeys,
+        subtab: 1,
+        advanced: false,
+    },
+    Entry {
+        id: "hotkeys-local",
+        title_key: "hotkeys-local",
+        hint_key: None,
+        subtab_key: Some("settings-subtab-hotkeys"),
+        aliases: "input shortcut enter send newline chat reply 输入框快捷键 发送 换行 弹幕快捷键",
+        page: Page::TypingHotkeys,
+        subtab: 1,
+        advanced: false,
+    },
+    // Look & Playback
+    Entry {
+        id: "skins",
+        title_key: "settings-subtab-skins",
+        hint_key: None,
+        subtab_key: Some("settings-subtab-skins"),
+        aliases: "skin theme library override color overflow 皮肤 皮肤库 个性化 スキン",
+        page: Page::LookPlayback,
+        subtab: 0,
+        advanced: false,
+    },
+    Entry {
+        id: "skins-hot-reload",
+        title_key: "skins-hot-reload",
+        hint_key: None,
+        subtab_key: Some("settings-subtab-skins"),
+        aliases: "skin hot reload watch 皮肤 自动重载 热重载 ホットリロード",
+        page: Page::LookPlayback,
+        subtab: 0,
+        advanced: true,
+    },
+    Entry {
+        id: "skins-advanced-effects",
+        title_key: "skins-advanced-effects",
+        hint_key: Some("skins-motion-hint"),
+        subtab_key: Some("settings-subtab-skins"),
+        aliases: "skin shader effects motion fps 30 60 皮肤 高级效果 动态 刷新率 シェーダー FPS",
+        page: Page::LookPlayback,
+        subtab: 0,
+        advanced: true,
+    },
+    Entry {
+        id: "playback",
+        title_key: "settings-subtab-playback",
+        hint_key: None,
+        subtab_key: Some("settings-subtab-playback"),
+        aliases: "playback typing speed entrance sound pack volume keystroke 播放 打字机 速度 音效 音量 按键音 再生 効果音",
+        page: Page::LookPlayback,
+        subtab: 1,
+        advanced: false,
+    },
+    Entry {
+        id: "windows",
+        title_key: "settings-subtab-windows",
+        hint_key: Some("windows-lock-tip"),
+        subtab_key: Some("settings-subtab-windows"),
+        aliases: "window display history danmaku lock on top size reset 窗口 展示框 锁定 穿透 置顶 尺寸 ウィンドウ ロック",
+        page: Page::LookPlayback,
+        subtab: 2,
+        advanced: false,
+    },
+    Entry {
+        id: "windows-background",
+        title_key: "windows-background",
+        hint_key: Some("windows-background-tip"),
+        subtab_key: Some("settings-subtab-windows"),
+        aliases: "chroma green background transparent capture 捕获背景 色键 绿幕 透明 クロマキー",
+        page: Page::LookPlayback,
+        subtab: 2,
+        advanced: true,
+    },
+    Entry {
+        id: "windows-vertical-text",
+        title_key: "windows-vertical-text",
+        hint_key: Some("windows-vertical-text-tip"),
+        subtab_key: Some("settings-subtab-windows"),
+        aliases: "vertical text name side 竖排文字 竖排姓名框 縦書き",
+        page: Page::LookPlayback,
+        subtab: 2,
+        advanced: true,
+    },
+    // Assets & Voice
+    Entry {
+        id: "assets-stickers",
+        title_key: "assets-stickers",
+        hint_key: Some("assets-sticker-size-hint"),
+        subtab_key: Some("settings-subtab-assets"),
+        aliases: "sticker emote gif webp lottie 表情 贴纸 表情包 スタンプ",
+        page: Page::AssetsVoice,
+        subtab: 0,
+        advanced: false,
+    },
+    Entry {
+        id: "assets-phrases",
+        title_key: "assets-phrases",
+        hint_key: None,
+        subtab_key: Some("settings-subtab-assets"),
+        aliases: "phrase quick phrases macro 短语 快捷短语 定型文",
+        page: Page::AssetsVoice,
+        subtab: 0,
+        advanced: false,
+    },
+    Entry {
+        id: "telegram-stickers",
+        title_key: "telegram-stickers",
+        hint_key: None,
+        subtab_key: Some("settings-subtab-assets"),
+        aliases: "telegram t.me stickers 贴纸 スタンプ",
+        page: Page::AssetsVoice,
+        subtab: 0,
+        advanced: false,
+    },
+    Entry {
+        id: "telegram-api-proxy",
+        title_key: "telegram-api-id",
+        hint_key: Some("telegram-proxy-hint"),
+        subtab_key: Some("settings-subtab-assets"),
+        aliases: "telegram api id socks5 proxy 代理 プロキシ",
+        page: Page::AssetsVoice,
+        subtab: 0,
+        advanced: true,
+    },
+    Entry {
+        id: "speech-input",
+        title_key: "speech-input",
+        hint_key: Some("speech-background-hint"),
+        subtab_key: Some("settings-subtab-voice"),
+        aliases: "voice speech dictation mic tts read aloud 语音 语音输入 麦克风 朗读 音声 読み上げ",
+        page: Page::AssetsVoice,
+        subtab: 1,
+        advanced: false,
+    },
+    Entry {
+        id: "speech-model",
+        title_key: "speech-model",
+        hint_key: Some("speech-model-hint"),
+        subtab_key: Some("settings-subtab-voice"),
+        aliases: "whisper ggml offline model 离线模型 模型文件 音声モデル",
+        page: Page::AssetsVoice,
+        subtab: 1,
+        advanced: true,
+    },
+    // Danmaku & History
+    Entry {
+        id: "platforms",
+        title_key: "settings-subtab-platforms",
+        hint_key: None,
+        subtab_key: Some("settings-subtab-platforms"),
+        aliases: "bilibili twitch blivechat laplace comet danmaku 直播平台 b站 弹幕 弹幕姬 彗星号 配信 コメント",
+        page: Page::DanmakuHistory,
+        subtab: 0,
+        advanced: false,
+    },
+    Entry {
+        id: "comet-port",
+        title_key: "int-comet-port",
+        hint_key: Some("int-comet-port-hint"),
+        subtab_key: Some("settings-subtab-platforms"),
+        aliases: "comet port 19400 彗星号 端口 ポート",
+        page: Page::DanmakuHistory,
+        subtab: 0,
+        advanced: true,
+    },
+    Entry {
+        id: "chat-panel",
+        title_key: "settings-subtab-chat-panel",
+        hint_key: None,
+        subtab_key: Some("settings-subtab-chat-panel"),
+        aliases: "chat panel danmaku filter style 弹幕面板 弹幕姬 筛选 样式 コメント",
+        page: Page::DanmakuHistory,
+        subtab: 1,
+        advanced: false,
+    },
+    Entry {
+        id: "history",
+        title_key: "settings-subtab-history",
+        hint_key: Some("history-archive-enabled-hint"),
+        subtab_key: Some("settings-subtab-history"),
+        aliases: "history archive export txt srt danmaku 历史记录 存档 导出 弹幕 履歴",
+        page: Page::DanmakuHistory,
+        subtab: 2,
+        advanced: false,
+    },
+    Entry {
+        id: "history-advanced",
+        title_key: "history-sync",
+        hint_key: Some("history-archive-keep-hint"),
+        subtab_key: Some("settings-subtab-history"),
+        aliases: "history sync hide latest archive keep days chat 出现时机 保留期限 保存弹幕 保持期間",
+        page: Page::DanmakuHistory,
+        subtab: 2,
+        advanced: true,
+    },
+    // Stream & Extend
+    Entry {
+        id: "output-obs",
+        title_key: "output-obs-title",
+        hint_key: Some("output-spout-name-hint"),
+        subtab_key: Some("settings-subtab-output"),
+        aliases: "obs spout spout2 syphon output capture 推流 输出 透明 配信出力",
+        page: Page::StreamExtend,
+        subtab: 0,
+        advanced: false,
+    },
+    Entry {
+        id: "obs-link",
+        title_key: "obs-link",
+        hint_key: Some("obs-link-hint"),
+        subtab_key: Some("settings-subtab-output"),
+        aliases: "obs websocket auto size scene profile captions 自动大小 场景 字幕",
+        page: Page::StreamExtend,
+        subtab: 0,
+        advanced: true,
+    },
+    Entry {
+        id: "output-performance",
+        title_key: "output-performance",
+        hint_key: Some("output-gpu-high-hint"),
+        subtab_key: Some("settings-subtab-output"),
+        aliases: "gpu cpu priority affinity performance 性能 显卡 处理器 親和性",
+        page: Page::StreamExtend,
+        subtab: 0,
+        advanced: true,
+    },
+    Entry {
+        id: "integrations-avatar",
+        title_key: "settings-subtab-integrations",
+        hint_key: Some("int-vts-hint"),
+        subtab_key: Some("settings-subtab-integrations"),
+        aliases: "vtube studio vts nanalive avatar lipsync expr 口型 表情 主播联动 連携",
+        page: Page::StreamExtend,
+        subtab: 1,
+        advanced: false,
+    },
+    Entry {
+        id: "integrations-osc-ws",
+        title_key: "int-osc",
+        hint_key: Some("int-ws-hint"),
+        subtab_key: Some("settings-subtab-integrations"),
+        aliases: "osc websocket ws vnyan warudo vseeface 广播 端口",
+        page: Page::StreamExtend,
+        subtab: 1,
+        advanced: true,
+    },
+    Entry {
+        id: "packages",
+        title_key: "settings-subtab-packages",
+        hint_key: None,
+        subtab_key: Some("settings-subtab-packages"),
+        aliases: "plugin package lua ntpkg 插件 资源包 プラグイン",
+        page: Page::StreamExtend,
+        subtab: 2,
+        advanced: false,
+    },
+    // About
+    Entry {
+        id: "about",
+        title_key: "settings-about",
+        hint_key: Some("about-logs-hint"),
+        subtab_key: None,
+        aliases: "about version logs diagnostics onboarding 关于 版本 日志 诊断 新手引导 バージョン",
+        page: Page::About,
+        subtab: 0,
+        advanced: false,
+    },
+];
+
+fn matches(ui: Ui, entry: &Entry, tokens: &[&str]) -> bool {
+    let locale = ui.locale.get_untracked();
+    let title = I18N.t_in(locale, entry.title_key).to_lowercase();
+    let hint = entry
+        .hint_key
+        .map(|k| I18N.t_in(locale, k).to_lowercase())
+        .unwrap_or_default();
+    let page = I18N.t_in(locale, entry.page.label_key()).to_lowercase();
+    let subtab = entry
+        .subtab_key
+        .map(|k| I18N.t_in(locale, k).to_lowercase())
+        .unwrap_or_default();
+    let aliases = entry.aliases.to_lowercase();
+    tokens.iter().all(|tok| {
+        title.contains(tok)
+            || hint.contains(tok)
+            || page.contains(tok)
+            || subtab.contains(tok)
+            || aliases.contains(tok)
+    })
+}
+
+pub(super) fn results_page(ui: Ui, query: &str) -> AnyView {
+    let lower = query.trim().to_lowercase();
+    let tokens: Vec<&str> = lower.split_whitespace().collect();
+    let hits: Vec<&Entry> = ENTRIES
+        .iter()
+        .filter(|e| tokens.is_empty() || matches(ui, e, &tokens))
+        .collect();
+
+    if hits.is_empty() {
+        return crate::ui::empty_state::card(
+            ui,
+            ti::ZOOM_IN,
+            "settings-search-empty-title",
+            "settings-search-empty-body",
+        );
+    }
+
+    let items: Vec<AnyView> = hits
+        .into_iter()
+        .map(|entry| {
+            let page_label = ui.now_t(entry.page.label_key());
+            let breadcrumb = match entry.subtab_key {
+                Some(sub_key) => format!("{page_label} › {}", ui.now_t(sub_key)),
+                None => page_label,
+            };
+            let title = ui.now_t(entry.title_key);
+            let hint_line = entry.hint_key.map(|k| ui.now_t(k));
+            let adv_badge = entry.advanced.then(|| {
+                widget(
+                    StatusBadge::new(ui.now_t("settings-advanced-title"), StatusTone::Info)
+                        .compact(true),
+                )
+                .into_any()
+            });
+            let mut item = ListItem::new(title.clone()).auto_height(true);
+            {
+                let l = std::sync::Arc::make_mut(&mut item.style.layout);
+                l.padding_left = Some(LengthSpec::Px(kit::inset::CARD));
+                l.padding_right = Some(LengthSpec::Px(kit::inset::CARD));
+                l.padding_top = Some(LengthSpec::Px(kit::inset::ROW_Y));
+                l.padding_bottom = Some(LengthSpec::Px(kit::inset::ROW_Y));
+            }
+            let page = entry.page;
+            let subtab = entry.subtab;
+            let advanced = entry.advanced;
+            widget(item)
+                .key(format!("settings-search-result-{}", entry.id))
+                .leading(
+                    widget(IconGlyph::new(page.icon()).size(icon::MD))
+                        .bind(|g: &mut IconGlyph| {
+                            g.style.foreground = Some(SemanticColorRole::Accent);
+                        }),
+                )
+                .content(
+                    widget(kit::grow_column(gap::HAIR)).children((
+                        widget(
+                            Stack::row(0.0)
+                                .gap_step(gap::step::TIGHT)
+                                .align(AlignSpec::Center)
+                                .wrap(true)
+                                .width(LengthSpec::Fill),
+                        )
+                        .children((
+                            widget(Text::new(title).style(Type::Strong.style())),
+                            adv_badge,
+                        )),
+                        widget(
+                            Text::new(breadcrumb)
+                                .style(Type::Caption.style())
+                                .color(SemanticColorRole::AccentOnSoft),
+                        ),
+                        hint_line.map(|h| {
+                            widget(
+                                Text::new(h)
+                                    .style(Type::Caption.style())
+                                    .color(SemanticColorRole::Muted),
+                            )
+                        }),
+                    )),
+                )
+                .trailing(widget(
+                    IconGlyph::new(ti::CHEVRON_RIGHT)
+                        .size(icon::MD)
+                        .role(SemanticColorRole::Muted)
+                        .decorative(),
+                ))
+                .on_cx(move |_, _: &Activate, cx| {
+                    ui.page.set(page);
+                    ui.settings_subtab.set(subtab);
+                    ui.settings_advanced_open.set(advanced);
+                    ui.playbook_open.set(false);
+                    ui.settings_search.set(String::new());
+                    ui.skins_library.set(false);
+                    cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
+                        page,
+                        subtab,
+                        advanced,
+                    }));
+                })
+                .into_any()
+        })
+        .collect();
+
+    widget(kit::card_frame(RadiusTier::Lg).width(LengthSpec::Fill))
+        .key("settings-search-results")
+        .children(kit::divided(items))
+        .into_any()
+}

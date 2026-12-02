@@ -26,6 +26,7 @@ pub use self::preview_session::load_draft;
 pub(in crate::ui::settings) use self::preview_session::select;
 #[cfg(test)]
 pub(in crate::ui::settings) use self::preview_session::{change, draft};
+#[cfg(test)]
 pub(in crate::ui::settings) use self::skin_editor::{guide_save, guide_tools};
 
 /// The stage and the fields side by side: each column's basis and the

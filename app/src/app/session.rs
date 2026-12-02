@@ -152,6 +152,9 @@ impl super::App {
             self.speech_user_edit();
         }
         if sent {
+            if !self.settings.overlays.display.visible && !self.settings.output.display.enabled {
+                self.ui.input_no_output_hint.set_if_changed(true);
+            }
             // The next line is in the editor before dictation picks it up.
             self.script_sent(script_line);
             self.speech_sent(automatic);

@@ -25,7 +25,8 @@ fn blivechat(scene: &Scene, out: &std::path::Path) {
     let before_chat = ui.chat_source.get_untracked();
     let before_page = ui.page.get_untracked();
     let before_tab = ui.platform_tab.get_untracked();
-    ui.page.set(settings::Page::Platforms);
+    ui.page.set(settings::Page::DanmakuHistory);
+    ui.settings_subtab.set(0);
     let locale = ui.locale.get_untracked();
     let shoot = |name: &'static str| {
         shot(name, out, 920, 1100, theme.clone(), |doc, id| {
@@ -232,30 +233,6 @@ fn settings_pages(scene: &Scene, out: &std::path::Path) {
             },
         );
     }
-    // The first-run guide, one shot per step.
-    ui.page.set(settings::Page::General);
-    // The skin step shows its fields once the stage is ready; the app
-    // prepares it after the first frame, the snapshot before it.
-    let builtin = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
-    let active = ui.settings.with_untracked(|s| s.skin.id.clone());
-    let _ = nanatype::ui::prepare_skin_preview(ui, &builtin, &active, false);
-    for n in 0..nanatype_settings::ONBOARDING_STEPS {
-        ui.onboard_step.set(n);
-        shot(
-            &format!("settings-General-onboard-{}", n + 1),
-            out,
-            920,
-            760,
-            theme.clone(),
-            |doc, id| {
-                doc.context_mut()
-                    .mount_view_root(id, move || settings::settings_window(ui))
-                    .unwrap();
-            },
-        );
-    }
-    ui.onboard_step.set(0);
-
     // About's "Open-source fonts" panel, as it opens under its row.
     shot(
         "settings-About-fonts",
@@ -278,12 +255,13 @@ fn settings_pages(scene: &Scene, out: &std::path::Path) {
 
     // Pages taller than the window, whole: the skin grid and the history
     // page's last row.
-    for (page, h) in [
-        (settings::Page::Skins, 1700),
-        (settings::Page::History, 1100),
-        (settings::Page::About, 1600),
+    for (page, subtab, h) in [
+        (settings::Page::LookPlayback, 0, 1700),
+        (settings::Page::DanmakuHistory, 2, 1100),
+        (settings::Page::About, 0, 1600),
     ] {
         ui.page.set(page);
+        ui.settings_subtab.set(subtab);
         shot(
             &format!("settings-{page:?}-full"),
             out,
@@ -297,8 +275,8 @@ fn settings_pages(scene: &Scene, out: &std::path::Path) {
             },
         );
     }
-    // With `NANATYPE_SNAPSHOT_TALL=1`, every page whole, General past the
-    // first-run guide: for reviewing a page's layout top to bottom.
+    ui.settings_subtab.set(0);
+    // With `NANATYPE_SNAPSHOT_TALL=1`, every page whole: for reviewing a page's layout top to bottom.
     if std::env::var_os("NANATYPE_SNAPSHOT_TALL").is_some() {
         let mut done = settings.clone();
         done.general.onboarding_done = true;
@@ -320,9 +298,10 @@ fn settings_pages(scene: &Scene, out: &std::path::Path) {
         }
         ui.settings.set(Arc::new(settings.clone()));
     }
-    // The skin library, the page under Skins: as cards whole, then as a
+    // The skin library, the page under LookPlayback: as cards whole, then as a
     // list (the view switch's other state), in the window and whole.
-    ui.page.set(settings::Page::Skins);
+    ui.page.set(settings::Page::LookPlayback);
+    ui.settings_subtab.set(0);
     ui.skins_library.set(true);
     shot(
         "settings-SkinsLibrary-full",
@@ -529,10 +508,11 @@ fn links(scene: &Scene, out: &std::path::Path) {
     ui.settings.set(Arc::new(on));
     ui.links.set(Arc::new(links));
     ui.output_status.set(Arc::new(outputs));
-    for page in [settings::Page::Integrations, settings::Page::Output] {
+    for (page, subtab) in [(settings::Page::StreamExtend, 1), (settings::Page::StreamExtend, 0)] {
         ui.page.set(page);
+        ui.settings_subtab.set(subtab);
         shot(
-            &format!("settings-{page:?}-on"),
+            &format!("settings-{page:?}-{subtab}-on"),
             out,
             920,
             1100,
@@ -583,7 +563,8 @@ fn links(scene: &Scene, out: &std::path::Path) {
     ui.obs.set(Arc::new(state));
     ui.settings.set(Arc::new(on));
     ui.links.set(Arc::new(links));
-    ui.page.set(settings::Page::Output);
+    ui.page.set(settings::Page::StreamExtend);
+    ui.settings_subtab.set(0);
     shot(
         "settings-Output-obs",
         out,
@@ -658,10 +639,11 @@ fn links(scene: &Scene, out: &std::path::Path) {
     ui.settings.set(Arc::new(on));
     ui.links.set(Arc::new(links));
     ui.output_status.set(Arc::new(outputs));
-    for page in [settings::Page::Integrations, settings::Page::Assets] {
+    for (page, subtab) in [(settings::Page::StreamExtend, 1), (settings::Page::AssetsVoice, 0)] {
         ui.page.set(page);
+        ui.settings_subtab.set(subtab);
         shot(
-            &format!("settings-{page:?}-filled"),
+            &format!("settings-{page:?}-{subtab}-filled"),
             out,
             920,
             1100,
@@ -673,4 +655,5 @@ fn links(scene: &Scene, out: &std::path::Path) {
             },
         );
     }
+    ui.settings_subtab.set(0);
 }

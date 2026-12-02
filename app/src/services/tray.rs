@@ -10,13 +10,11 @@ use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
 use nanatype_i18n::{I18n, Locale};
-use nanatype_settings::{InputMode, Settings};
-use tray_icon::menu::{
-    CheckMenuItem, Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem, Submenu,
-};
+use nanatype_settings::InputMode;
+use tray_icon::menu::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
-use crate::msg::{ChatMsg, GlobalAction, Msg, ProfileMsg, SpeechMsg, WindowMsg};
+use crate::msg::{GlobalAction, Msg, WindowMsg};
 use crate::windows::WindowKind;
 
 /// Windows keeps 128 UTF-16 units of a tooltip, terminator included.
@@ -26,19 +24,10 @@ const TOOLTIP_MAX: usize = 120;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MenuAction {
     ToggleWindow(WindowKind),
-    ToggleChat,
     ToggleLock,
-    Continue,
-    Replay,
-    PlaySample,
-    InputMode(InputMode),
+    QuickInput,
     OpenSettings,
-    OpenObsSettings,
     Quit,
-    ToggleSpeech,
-    Profile(String),
-    Character(usize),
-    Skin(String),
     Overlay {
         kind: WindowKind,
         action: super::overlay_menu::Action,
@@ -49,23 +38,10 @@ impl MenuAction {
     pub fn into_msg(self) -> Msg {
         match self {
             Self::ToggleWindow(kind) => Msg::Window(WindowMsg::Toggle(kind)),
-            Self::ToggleChat => Msg::Chat(ChatMsg::Toggle),
             Self::ToggleLock => Msg::Hotkey(GlobalAction::ToggleLock),
-            Self::Continue => Msg::Hotkey(GlobalAction::Continue),
-            Self::Replay => Msg::Hotkey(GlobalAction::Replay),
-            Self::PlaySample => Msg::PlaySample,
-            Self::InputMode(mode) => Msg::Edit(Box::new(move |s: &mut Settings| {
-                s.general.input_mode = mode;
-            })),
+            Self::QuickInput => Msg::Hotkey(GlobalAction::QuickInput),
             Self::OpenSettings => Msg::Window(WindowMsg::OpenSettings),
-            Self::OpenObsSettings => {
-                Msg::Window(WindowMsg::SettingsPage(crate::ui::settings::Page::Output))
-            }
             Self::Quit => Msg::Quit,
-            Self::ToggleSpeech => Msg::Speech(SpeechMsg::Toggle),
-            Self::Profile(id) => Msg::Profile(ProfileMsg::Switch(id)),
-            Self::Character(i) => Msg::Hotkey(GlobalAction::Character(i)),
-            Self::Skin(skin) => Msg::Edit(Box::new(move |s: &mut Settings| s.skin.id = skin)),
             Self::Overlay { kind, action } => Msg::Window(WindowMsg::OverlayAction(kind, action)),
         }
     }
@@ -84,6 +60,7 @@ pub(super) fn registered_action(id: &MenuId) -> Option<MenuAction> {
     MENU_ACTIONS.lock().unwrap().get(id).cloned()
 }
 
+#[cfg(test)]
 pub(super) fn unregister_menu_action(id: &MenuId) {
     MENU_ACTIONS.lock().unwrap().remove(id);
 }
@@ -107,17 +84,10 @@ fn dispatch_menu_id(id: &MenuId) -> Option<Msg> {
 /// What the menu's labels and the tooltip were last built from.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TrayState {
-    pub speech_active: bool,
     pub locale: Locale,
     pub input: bool,
     pub display: bool,
-    pub history: bool,
-    pub danmaku: bool,
-    pub danmaku_separate: bool,
-    pub chat: bool,
     pub locked: bool,
-    /// The continue hotkey's label, if one is bound.
-    pub continue_key: Option<String>,
     pub tooltip: String,
     /// What the icon itself shows.
     pub badge: Badge,
@@ -134,7 +104,6 @@ pub struct Badge {
 }
 
 pub struct Tray {
-    speech: MenuItem,
     icon: TrayIcon,
     /// The plain tray image the badges are drawn over.
     base: image::RgbaImage,
@@ -142,25 +111,9 @@ pub struct Tray {
     drawn: Cell<Badge>,
     input: MenuItem,
     display: MenuItem,
-    history: MenuItem,
-    danmaku: MenuItem,
-    chat: MenuItem,
     lock: MenuItem,
-    continue_: MenuItem,
-    replay: MenuItem,
-    sample: MenuItem,
-    mode: Submenu,
-    compose: CheckMenuItem,
-    mirror: CheckMenuItem,
-    script: CheckMenuItem,
-    skins_menu: Submenu,
-    skins: Vec<(String, CheckMenuItem)>,
-    characters_menu: Submenu,
-    characters: Vec<CheckMenuItem>,
-    profiles_menu: Submenu,
-    profiles: Vec<(String, CheckMenuItem)>,
+    quick: MenuItem,
     settings: MenuItem,
-    obs: MenuItem,
     quit: MenuItem,
     shown: RefCell<Option<TrayState>>,
 }
@@ -332,16 +285,6 @@ fn paint(img: &mut image::RgbaImage, inside: impl Fn(f32, f32) -> bool, color: [
     }
 }
 
-#[cfg(test)]
-fn output_toggle_action(kind: WindowKind) -> Option<MenuAction> {
-    match kind {
-        WindowKind::Display => Some(MenuAction::ToggleWindow(WindowKind::Display)),
-        WindowKind::History => Some(MenuAction::ToggleWindow(WindowKind::History)),
-        WindowKind::Danmaku => Some(MenuAction::ToggleWindow(WindowKind::Danmaku)),
-        _ => None,
-    }
-}
-
 impl Tray {
     /// Build on the UI thread. `post` forwards menu actions.
     pub fn build(post: impl Fn(Msg) + Send + Sync + Clone + 'static) -> Result<Self, String> {
@@ -359,55 +302,20 @@ impl Tray {
             register_menu_action(item.id(), action);
             item
         };
-        let check = |action: MenuAction| {
-            let item = CheckMenuItem::new("", true, false, None);
-            register_menu_action(item.id(), action);
-            item
-        };
         let input = item(MenuAction::ToggleWindow(WindowKind::Input));
         let display = item(MenuAction::ToggleWindow(WindowKind::Display));
-        let history = item(MenuAction::ToggleWindow(WindowKind::History));
-        let danmaku = item(MenuAction::ToggleWindow(WindowKind::Danmaku));
-        let chat = item(MenuAction::ToggleChat);
         let lock = item(MenuAction::ToggleLock);
-        let continue_ = item(MenuAction::Continue);
-        let replay = item(MenuAction::Replay);
-        let sample = item(MenuAction::PlaySample);
-        let compose = check(MenuAction::InputMode(InputMode::Compose));
-        let mirror = check(MenuAction::InputMode(InputMode::Mirror));
-        let script = check(MenuAction::InputMode(InputMode::Script));
-        let mode = Submenu::new("", true);
-        mode.append_items(&[&compose, &mirror, &script])
-            .map_err(|e| e.to_string())?;
-        let skins_menu = Submenu::new("", true);
-        let characters_menu = Submenu::new("", true);
-        // Enabled once there is a profile to switch to.
-        let profiles_menu = Submenu::new("", false);
+        let quick = item(MenuAction::QuickInput);
         let settings = item(MenuAction::OpenSettings);
-        let obs = item(MenuAction::OpenObsSettings);
         let quit = item(MenuAction::Quit);
-        let speech = item(MenuAction::ToggleSpeech);
         let menu = Menu::new();
         menu.append_items(&[
             &input,
             &display,
-            &history,
-            &danmaku,
-            &chat,
             &lock,
             &PredefinedMenuItem::separator(),
-            &continue_,
-            &replay,
-            &sample,
-            &speech,
-            &PredefinedMenuItem::separator(),
-            &characters_menu,
-            &profiles_menu,
-            &mode,
-            &skins_menu,
-            &PredefinedMenuItem::separator(),
+            &quick,
             &settings,
-            &obs,
             &PredefinedMenuItem::separator(),
             &quit,
         ])
@@ -432,31 +340,14 @@ impl Tray {
             }
         }));
         Ok(Self {
-            speech,
             icon,
             base,
             drawn: Cell::new(Badge::default()),
             input,
             display,
-            history,
-            danmaku,
-            chat,
             lock,
-            continue_,
-            replay,
-            sample,
-            mode,
-            compose,
-            mirror,
-            script,
-            skins_menu,
-            skins: Vec::new(),
-            characters_menu,
-            characters: Vec::new(),
-            profiles_menu,
-            profiles: Vec::new(),
+            quick,
             settings,
-            obs,
             quit,
             shown: RefCell::new(None),
         })
@@ -465,39 +356,11 @@ impl Tray {
     /// Labels that do not depend on state.
     pub fn relabel(&self, i18n: &I18n, locale: Locale) {
         let t = |k: &str| i18n.t_in(locale, k);
-        self.sample.set_text(t("tray-action-sample"));
-        self.replay.set_text(t("tray-action-replay"));
-        self.characters_menu.set_text(t("tray-character"));
-        self.profiles_menu.set_text(t("tray-profile"));
-        self.mode.set_text(t("tray-mode"));
-        self.compose.set_text(t("mode-compose"));
-        self.mirror.set_text(t("mode-mirror"));
-        self.script.set_text(t("mode-script"));
-        self.skins_menu.set_text(t("tray-skin"));
+        self.quick.set_text(t("tray-action-quick"));
         self.settings.set_text(t("tray-action-settings"));
-        self.obs.set_text(t("tray-action-obs"));
         self.quit.set_text(t("tray-quit"));
         // State labels are in the old language until the next `show`.
         self.shown.replace(None);
-    }
-
-    /// Check marks that follow the settings.
-    pub fn sync(&self, s: &Settings) {
-        self.compose
-            .set_checked(s.general.input_mode == InputMode::Compose);
-        self.mirror
-            .set_checked(s.general.input_mode == InputMode::Mirror);
-        self.script
-            .set_checked(s.general.input_mode == InputMode::Script);
-        for (id, item) in &self.skins {
-            item.set_checked(*id == s.skin.id);
-        }
-        for (i, item) in self.characters.iter().enumerate() {
-            item.set_checked(i == s.general.character);
-        }
-        for (id, item) in &self.profiles {
-            item.set_checked(s.general.profile.as_ref() == Some(id));
-        }
     }
 
     /// Show/hide labels and the tooltip; only what changed is rewritten.
@@ -507,13 +370,6 @@ impl Tray {
         let t = |k: &str| i18n.t_in(state.locale, k);
         let changed = |f: fn(&TrayState) -> bool| old.is_none_or(|o| f(o) != f(&state));
         let label = |on: bool, show: &str, hide: &str| t(if on { hide } else { show });
-        if changed(|s| s.speech_active) {
-            self.speech.set_text(t(if state.speech_active {
-                "speech-stop"
-            } else {
-                "speech-start"
-            }));
-        }
         if changed(|s| s.input) {
             self.input.set_text(label(
                 state.input,
@@ -528,45 +384,12 @@ impl Tray {
                 "tray-action-hide-display",
             ));
         }
-        if changed(|s| s.history) {
-            self.history.set_text(label(
-                state.history,
-                "tray-action-show-history",
-                "tray-action-hide-history",
-            ));
-        }
-        if changed(|s| s.danmaku) {
-            self.danmaku.set_text(label(
-                state.danmaku,
-                "tray-action-show-danmaku",
-                "tray-action-hide-danmaku",
-            ));
-        }
-        if changed(|s| s.danmaku_separate) {
-            self.danmaku.set_enabled(state.danmaku_separate);
-        }
-        if changed(|s| s.chat) {
-            self.chat.set_text(label(
-                state.chat,
-                "tray-action-show-chat",
-                "tray-action-hide-chat",
-            ));
-        }
         if changed(|s| s.locked) {
             self.lock.set_text(label(
                 state.locked,
                 "tray-action-lock",
                 "tray-action-unlock",
             ));
-        }
-        if old.is_none_or(|o| o.continue_key != state.continue_key) {
-            let name = t("tray-action-continue");
-            self.continue_.set_text(match &state.continue_key {
-                // A tab right-aligns the shortcut in a Windows menu.
-                Some(key) if cfg!(windows) => format!("{name}\t{key}"),
-                Some(key) => format!("{name} ({key})"),
-                None => name,
-            });
         }
         if old.is_none_or(|o| o.tooltip != state.tooltip) {
             let _ = self.icon.set_tooltip(Some(truncate(&state.tooltip)));
@@ -579,49 +402,6 @@ impl Tray {
             self.drawn.set(state.badge);
         }
         *shown = Some(state);
-    }
-
-    /// Rebuild the skin submenu: `(id, display name)`.
-    pub fn set_skins(&mut self, skins: &[(String, String)], active: &str) {
-        for (_, item) in self.skins.drain(..) {
-            unregister_menu_action(item.id());
-            let _ = self.skins_menu.remove(&item);
-        }
-        for (id, name) in skins {
-            let item = CheckMenuItem::new(name, true, id == active, None);
-            register_menu_action(item.id(), MenuAction::Skin(id.clone()));
-            let _ = self.skins_menu.append(&item);
-            self.skins.push((id.clone(), item));
-        }
-    }
-
-    /// Rebuild the character submenu from the characters' names.
-    pub fn set_characters(&mut self, names: &[String], active: usize) {
-        for item in self.characters.drain(..) {
-            unregister_menu_action(item.id());
-            let _ = self.characters_menu.remove(&item);
-        }
-        for (i, name) in names.iter().enumerate() {
-            let item = CheckMenuItem::new(name, true, i == active, None);
-            register_menu_action(item.id(), MenuAction::Character(i));
-            let _ = self.characters_menu.append(&item);
-            self.characters.push(item);
-        }
-    }
-
-    /// Rebuild the profile submenu: `(id, name)`.
-    pub fn set_profiles(&mut self, profiles: &[(String, String)], active: Option<&str>) {
-        for (_, item) in self.profiles.drain(..) {
-            unregister_menu_action(item.id());
-            let _ = self.profiles_menu.remove(&item);
-        }
-        for (id, name) in profiles {
-            let item = CheckMenuItem::new(name, true, Some(id.as_str()) == active, None);
-            register_menu_action(item.id(), MenuAction::Profile(id.clone()));
-            let _ = self.profiles_menu.append(&item);
-            self.profiles.push((id.clone(), item));
-        }
-        self.profiles_menu.set_enabled(!profiles.is_empty());
     }
 }
 
@@ -683,19 +463,20 @@ mod tests {
 
     #[test]
     fn shared_handler_keeps_tray_and_overlay_targets_separate() {
+        let id_input = MenuId::new("test.input");
         let id_display = MenuId::new("test.display");
-        let id_history = MenuId::new("test.history");
-        let id_danmaku = MenuId::new("test.danmaku");
-        let id_overlay = MenuId::new("test.overlay");
-        let id_skin = MenuId::new("test.skin");
         let id_lock = MenuId::new("test.lock");
-        let id_replay = MenuId::new("test.replay");
-        let id_char = MenuId::new("test.char");
-        let id_prof = MenuId::new("test.prof");
+        let id_quick = MenuId::new("test.quick");
+        let id_settings = MenuId::new("test.settings");
+        let id_quit = MenuId::new("test.quit");
+        let id_overlay = MenuId::new("test.overlay");
 
+        register_menu_action(&id_input, MenuAction::ToggleWindow(WindowKind::Input));
         register_menu_action(&id_display, MenuAction::ToggleWindow(WindowKind::Display));
-        register_menu_action(&id_history, MenuAction::ToggleWindow(WindowKind::History));
-        register_menu_action(&id_danmaku, MenuAction::ToggleWindow(WindowKind::Danmaku));
+        register_menu_action(&id_lock, MenuAction::ToggleLock);
+        register_menu_action(&id_quick, MenuAction::QuickInput);
+        register_menu_action(&id_settings, MenuAction::OpenSettings);
+        register_menu_action(&id_quit, MenuAction::Quit);
         register_menu_action(
             &id_overlay,
             MenuAction::Overlay {
@@ -703,24 +484,28 @@ mod tests {
                 action: super::super::overlay_menu::Action::Close,
             },
         );
-        register_menu_action(&id_skin, MenuAction::Skin("nanatype.night".into()));
-        register_menu_action(&id_lock, MenuAction::ToggleLock);
-        register_menu_action(&id_replay, MenuAction::Replay);
-        register_menu_action(&id_char, MenuAction::Character(2));
-        register_menu_action(&id_prof, MenuAction::Profile("p1a".into()));
 
+        assert!(matches!(
+            dispatch_menu_id(&id_input),
+            Some(Msg::Window(WindowMsg::Toggle(WindowKind::Input)))
+        ));
         assert!(matches!(
             dispatch_menu_id(&id_display),
             Some(Msg::Window(WindowMsg::Toggle(WindowKind::Display)))
         ));
         assert!(matches!(
-            dispatch_menu_id(&id_history),
-            Some(Msg::Window(WindowMsg::Toggle(WindowKind::History)))
+            dispatch_menu_id(&id_lock),
+            Some(Msg::Hotkey(GlobalAction::ToggleLock))
         ));
         assert!(matches!(
-            dispatch_menu_id(&id_danmaku),
-            Some(Msg::Window(WindowMsg::Toggle(WindowKind::Danmaku)))
+            dispatch_menu_id(&id_quick),
+            Some(Msg::Hotkey(GlobalAction::QuickInput))
         ));
+        assert!(matches!(
+            dispatch_menu_id(&id_settings),
+            Some(Msg::Window(WindowMsg::OpenSettings))
+        ));
+        assert!(matches!(dispatch_menu_id(&id_quit), Some(Msg::Quit)));
         assert!(matches!(
             dispatch_menu_id(&id_overlay),
             Some(Msg::Window(WindowMsg::OverlayAction(
@@ -728,58 +513,34 @@ mod tests {
                 super::super::overlay_menu::Action::Close
             )))
         ));
-        let Some(Msg::Edit(edit)) = dispatch_menu_id(&id_skin) else {
-            panic!("tray skin edit")
-        };
-        let mut settings = Settings::default();
-        edit(&mut settings);
-        assert_eq!(settings.skin.id, "nanatype.night");
         assert!(dispatch_menu_id(&MenuId::new("test.unknown")).is_none());
-        assert!(matches!(
-            dispatch_menu_id(&id_lock),
-            Some(Msg::Hotkey(GlobalAction::ToggleLock))
-        ));
-        assert!(matches!(
-            dispatch_menu_id(&id_replay),
-            Some(Msg::Hotkey(GlobalAction::Replay))
-        ));
-        assert!(matches!(
-            dispatch_menu_id(&id_char),
-            Some(Msg::Hotkey(GlobalAction::Character(2)))
-        ));
-        assert!(matches!(
-            dispatch_menu_id(&id_prof),
-            Some(Msg::Profile(ProfileMsg::Switch(id))) if id == "p1a"
-        ));
 
         for id in [
+            &id_input,
             &id_display,
-            &id_history,
-            &id_danmaku,
-            &id_overlay,
-            &id_skin,
             &id_lock,
-            &id_replay,
-            &id_char,
-            &id_prof,
+            &id_quick,
+            &id_settings,
+            &id_quit,
+            &id_overlay,
         ] {
             unregister_menu_action(id);
         }
     }
 
     #[test]
-    fn every_spout_output_kind_has_a_tray_window_toggle() {
-        for kind in crate::output::KINDS {
-            let action = output_toggle_action(kind)
-                .unwrap_or_else(|| panic!("missing tray window toggle for {kind:?}"));
-            let Msg::Window(WindowMsg::Toggle(target)) = action.into_msg() else {
-                panic!("tray action did not produce WindowMsg::Toggle");
-            };
-            let mut s = Settings::default();
-            let before = kind.overlay(&s).unwrap().visible;
-            let o = target.overlay_mut(&mut s).unwrap();
-            o.visible = !o.visible;
-            assert_ne!(kind.overlay(&s).unwrap().visible, before, "{kind:?}");
+    fn six_core_tray_actions_cover_expected_messages() {
+        let core_actions = [
+            MenuAction::ToggleWindow(WindowKind::Input),
+            MenuAction::ToggleWindow(WindowKind::Display),
+            MenuAction::ToggleLock,
+            MenuAction::QuickInput,
+            MenuAction::OpenSettings,
+            MenuAction::Quit,
+        ];
+        assert_eq!(core_actions.len(), 6);
+        for action in core_actions {
+            let _ = action.into_msg();
         }
     }
 

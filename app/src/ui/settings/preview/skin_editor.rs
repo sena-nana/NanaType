@@ -571,6 +571,7 @@ fn guide_group(title: Option<(Icon, String)>, body: impl IntoView) -> AnyView {
 /// The guide's undo for the active skin, beside its picker: back to the
 /// skin's own values, and away with what has not been saved. Each is
 /// disabled while it would change nothing.
+#[cfg(test)]
 pub(in crate::ui::settings) fn guide_tools(ui: Ui) -> AnyView {
     let active = move || ui.settings.with(|s| s.skin.id.clone());
     widget(
@@ -621,6 +622,7 @@ pub(in crate::ui::settings) fn guide_tools(ui: Ui) -> AnyView {
 }
 
 /// Whether `d` sets nothing of its own, so every field follows the skin.
+#[cfg(test)]
 pub(super) fn follows_skin(d: &Draft) -> bool {
     let blank = |p: &Pane| {
         Pane {
@@ -646,6 +648,7 @@ fn clear_parts(d: &mut Draft) {
 /// What the guide's Next saves: the active skin's unsaved fields, `None`
 /// when there are none or they match what is saved, `Err` while they do
 /// not make a valid profile.
+#[cfg(test)]
 pub(in crate::ui::settings) fn guide_save(ui: Ui) -> Result<Option<Msg>, super::InvalidProfile> {
     let id = ui.settings.with(|s| s.skin.id.clone());
     let Some(d) = ui.skin_drafts.with(|m| m.get(&id).cloned()) else {

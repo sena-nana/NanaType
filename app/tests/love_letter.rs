@@ -261,7 +261,7 @@ fn love_letter_preview_and_interrupted_writing_have_finite_clocks() {
     settings.skin.id = skin.meta.id.clone();
     let ui = Ui::new(Arc::new(settings.clone()), skin.clone(), Locale::ZhCn);
     ui.shader_preview.set(true);
-    ui.page.set(nanatype::ui::settings::Page::Skins);
+    ui.page.set(nanatype::ui::settings::Page::LookPlayback);
     let doc = nanatype_markup::parse("情书 喜欢 心 永远 Love").doc;
     let mut session = common::session().mount_at(100_000, 932, 272, move || {
         dialogue::preview_box(

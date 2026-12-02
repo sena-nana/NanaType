@@ -10,7 +10,7 @@ pub(super) const GLYPH: f32 = 14.0;
 /// Icon-button hit target.
 pub(super) const TARGET: f32 = 28.0;
 /// Input windows narrower than this fold typography and outline tools into "…".
-const COMPACT_BELOW: f32 = 560.0;
+const COMPACT_BELOW: f32 = 610.0;
 
 /// The side of its button a tool's tooltip hangs on.
 ///
@@ -29,9 +29,6 @@ pub(in crate::ui) enum Tip {
     Below,
     /// Over the button: bars at the bottom of the window.
     Above,
-    /// To the button's left (right where there is no room): the rail at the
-    /// window's right edge.
-    Left,
 }
 
 impl Tip {
@@ -41,7 +38,6 @@ impl Tip {
             placement: match self {
                 Tip::Below => P::Bottom,
                 Tip::Above => P::Top,
-                Tip::Left => P::Left,
             },
             ..Default::default()
         }
@@ -273,9 +269,64 @@ pub(super) fn menu(
         .into_any()
 }
 
-/// How the text looks: weight and lines, then colour, size, font and
-/// alignment, then outline, ruby and clearing. Pacing, effects and anything
-/// inserted live in the sidebar.
+fn apply_coach_highlight(b: &mut IconButton, base: &NodeStyle, highlighted: bool) {
+    let next = if highlighted && !b.selected {
+        let mut st = base.clone();
+        {
+            let l = Arc::make_mut(&mut st.layout);
+            l.border_width = Some(crate::ui::kit::HAIRLINE);
+            l.border_style = Some(nana_ui_core::BorderStyle::Solid);
+        }
+        st.background = Some(SemanticColorRole::AccentSoft);
+        st.border = Some(SemanticColorRole::Accent);
+        st.foreground = Some(SemanticColorRole::AccentOnSoft);
+        st
+    } else {
+        base.clone()
+    };
+    if b.style != next {
+        b.style = next;
+    }
+}
+
+/// Toggles an independent floating [`crate::ui::InputPopupPanel`] above/below Input.
+fn popup_tool(
+    ui: Ui,
+    key: &'static str,
+    icon: nana_ui::runtime::Icon,
+    label_key: &'static str,
+    target: crate::ui::InputPopupPanel,
+) -> nana_ui::runtime::view::El<IconButton> {
+    let label = ui.now_t(label_key);
+    let btn = tool_button(icon, label.clone(), label, Tip::Below);
+    let base_style = btn.style.clone();
+    widget(btn)
+        .key(key)
+        .bind(move |b: &mut IconButton| {
+            let on = crate::ui::effective_input_popup(ui) == target;
+            if b.selected != on {
+                b.selected = on;
+            }
+            let hl = super::onboarding::is_target(
+                ui,
+                super::onboarding::CoachTarget::ToolsAndMore,
+            );
+            apply_coach_highlight(b, &base_style, hl);
+        })
+        .on_cx(move |_, _: &Activate, cx| {
+            let next = if ui.input_popup.get_untracked() == target {
+                crate::ui::InputPopupPanel::None
+            } else {
+                target
+            };
+            ui.input_popup.set(next);
+            cx.dispatch_program_all(Msg::Window(crate::msg::WindowMsg::SetInputPopup(next)));
+        })
+}
+
+/// How the text looks and inserts: Stickers, Phrases, Effects, Voice + options,
+/// divider, weight and lines, colour, size, font, alignment, outline, ruby, clear,
+/// and right-aligned preview/source/cheatsheet toggles.
 pub(super) fn toolbar(ui: Ui) -> AnyView {
     let available_width = signal(920.0_f32);
     let key = move || {
@@ -292,6 +343,7 @@ pub(super) fn toolbar(ui: Ui) -> AnyView {
     dynamic(key, move |(_, _, _, _, compact, _, _)| {
         let compact = *compact;
         let [
+            voice_open,
             color_open,
             size_open,
             font_open,
@@ -303,7 +355,84 @@ pub(super) fn toolbar(ui: Ui) -> AnyView {
         ] = std::array::from_fn(|_| signal(false));
         let t = |k: &str| ui.now_t(k);
         let divider = crate::ui::kit::vrule;
+
+        let stickers_drop = entity_ref::<Stack>();
+        nana_ui::runtime::view::on_mount(move |cx| {
+            if let Some(target) = stickers_drop.get() {
+                super::workspace::register_sticker_drop(ui, cx, target);
+            }
+        });
+        let stickers_btn = widget(Stack::row(0.0).with_layout(|l| l.flex_shrink = Some(0.0)))
+            .entity_ref(stickers_drop)
+            .children(popup_tool(
+                ui,
+                "input-tb-stickers",
+                ti::STICKER,
+                "dock-stickers",
+                crate::ui::InputPopupPanel::Stickers,
+            ))
+            .into_any();
+        let phrases_btn = popup_tool(
+            ui,
+            "input-tb-phrases",
+            ti::QUOTE,
+            "tb-phrases",
+            crate::ui::InputPopupPanel::Phrases,
+        )
+        .into_any();
+        let effects_btn = popup_tool(
+            ui,
+            "input-tb-effects",
+            ti::SPARKLES,
+            "wb-effects",
+            crate::ui::InputPopupPanel::Effects,
+        )
+        .into_any();
+        let voice_raw = tool_button(ti::MICROPHONE, t("wb-voice"), t("wb-voice"), Tip::Below);
+        let voice_base = voice_raw.style.clone();
+        let voice_btn = widget(voice_raw)
+            .key("input-tb-voice")
+            .bind(move |b: &mut IconButton| {
+                let on = ui.speech.with(|s| s.phase.active());
+                if b.selected != on {
+                    b.selected = on;
+                }
+                let hl = super::onboarding::is_target(
+                    ui,
+                    super::onboarding::CoachTarget::ToolsAndMore,
+                );
+                apply_coach_highlight(b, &voice_base, hl);
+            })
+            .on_cx(|_, _: &Activate, cx| {
+                cx.dispatch_program_all(Msg::Speech(crate::msg::SpeechMsg::Toggle))
+            })
+            .into_any();
+        let voice_options = popover(
+            ti::CHEVRON_DOWN,
+            t("speech-options"),
+            Tip::Below,
+            crate::ui::kit::popover::LG,
+            voice_open,
+            widget(Stack::column(0.0).gap_step(gap::step::CONTROL)).children((
+                crate::ui::speech::mode(ui),
+                crate::ui::speech::actions(ui),
+                crate::ui::settings::controls::button(ui, "speech-settings", || {
+                    Msg::Window(crate::msg::WindowMsg::SettingsTarget {
+                        page: crate::ui::settings::Page::AssetsVoice,
+                        subtab: 1,
+                        advanced: false,
+                    })
+                }),
+            )),
+        );
+
         let mut bar: Vec<AnyView> = vec![
+            stickers_btn,
+            phrases_btn,
+            effects_btn,
+            voice_btn,
+            voice_options,
+            divider(),
             toggle(
                 ui,
                 ti::BOLD,
@@ -454,7 +583,7 @@ pub(super) fn toolbar(ui: Ui) -> AnyView {
             Stack::bar(0.0)
                 .gap_step(gap::step::HAIR)
                 .height(LengthSpec::Px(TOOLBAR_H))
-                .padding_step(inset::step::BAR_Y, nana_ui_core::SpacingStep::Sm)
+                .padding_step(inset::step::CHIP_X, inset::step::CHIP_Y)
                 .surface(SemanticColorRole::Surface)
                 .align(AlignSpec::Center)
                 .with_layout(|l| l.flex_shrink = Some(0.0)),
@@ -485,7 +614,7 @@ mod tests {
             .unwrap()
             .skin;
         for locale in [Locale::ZhCn, Locale::EnUs, Locale::JaJp] {
-            for width in [480, 560, 720, 920, 1200] {
+            for width in [480, 560, 640, 720, 920, 1200] {
                 for mode in [InputMode::Compose, InputMode::Mirror] {
                     for scale in [1.0, 1.5, 2.0] {
                         let mut settings = Settings::default();
@@ -512,6 +641,10 @@ mod tests {
                         let nodes = session.accessibility_dump();
                         let expected: &[&str] = if (width as f32) < COMPACT_BELOW {
                             &[
+                                "dock-stickers",
+                                "tb-phrases",
+                                "wb-effects",
+                                "wb-voice",
                                 "tb-bold",
                                 "tb-strike",
                                 "tb-more",
@@ -520,6 +653,10 @@ mod tests {
                             ]
                         } else {
                             &[
+                                "dock-stickers",
+                                "tb-phrases",
+                                "wb-effects",
+                                "wb-voice",
                                 "tb-bold",
                                 "tb-italic",
                                 "tb-color",

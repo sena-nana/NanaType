@@ -425,6 +425,13 @@ pub(super) fn integrations(ui: Ui) -> AnyView {
                 ],
             ),
             nanalive_section(ui),
+        ))
+        .into_any()
+}
+
+pub(super) fn integrations_advanced(ui: Ui) -> AnyView {
+    widget(Stack::column(0.0).gap_step(gap::step::SECTION))
+        .children((
             toggled_section(
                 ui,
                 "",

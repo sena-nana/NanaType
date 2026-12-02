@@ -26,7 +26,6 @@ impl App {
         if on {
             self.edit(|s| s.disabled_packages.retain(|p| p != &id));
             self.refresh_skin_rows();
-            self.sync_tray_skins();
             if functional {
                 self.package_msg(PackageMsg::RequestActivation(id));
             }
@@ -48,7 +47,6 @@ impl App {
             }
         });
         self.refresh_skin_rows();
-        self.sync_tray_skins();
     }
 
     /// Plugin consent, package removal and plugin traffic.

@@ -576,7 +576,8 @@ fn complete(scene: Scene, core: Core, out: &Path, l: &Lines) {
 fn telegram(scene: Scene, core: Core, out: &Path, l: &Lines) {
     use nanatype::stickers::telegram::{Pack, Phase, State};
     let ui = scene.ui;
-    ui.page.set(settings::Page::Assets);
+    ui.page.set(settings::Page::AssetsVoice);
+    ui.settings_subtab.set(0);
     let (query, packs) = l.telegram;
     let state = |busy: bool, results: bool, progress: Option<(usize, usize)>| State {
         phase: Phase::Ready,

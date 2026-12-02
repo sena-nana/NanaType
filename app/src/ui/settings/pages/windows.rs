@@ -99,13 +99,9 @@ pub(super) fn overlay_select(
         .into_any()
 }
 
-/// One overlay window's settings as a group: shown, interaction, capture
-/// background, on top, vertical text and its name side (the displays only)
-/// and its size.
-/// A setting that does not apply to the window is left out.
+/// One overlay window's basic settings: shown, interaction, on top and its size.
 fn window_group(ui: Ui, kind: WindowKind) -> AnyView {
     let overlay = kind != WindowKind::Input;
-    let display = kind == WindowKind::Display;
     let mut rows = vec![row(
         ui,
         "windows-visible",
@@ -144,7 +140,27 @@ fn window_group(ui: Ui, kind: WindowKind) -> AnyView {
                 },
             ),
         ));
-        rows.push(row(
+    }
+    rows.push(row(
+        ui,
+        "windows-on-top",
+        None,
+        overlay_switch(
+            ui,
+            kind,
+            "windows-on-top",
+            |o| o.always_on_top,
+            |o, v| o.always_on_top = v,
+        ),
+    ));
+    rows.push(row(ui, "windows-size", None, size_control(ui, kind)));
+    section(ui, title_key(kind), rows)
+}
+
+fn window_advanced_group(ui: Ui, kind: WindowKind) -> AnyView {
+    let display = kind == WindowKind::Display;
+    let mut rows: Vec<(Row, Shown)> = vec![(
+        row(
             ui,
             "windows-background",
             Some("windows-background-tip"),
@@ -170,37 +186,25 @@ fn window_group(ui: Ui, kind: WindowKind) -> AnyView {
                     }
                 },
             ),
-        ));
-    }
-    rows.push(row(
-        ui,
-        "windows-on-top",
-        None,
-        overlay_switch(
-            ui,
-            kind,
-            "windows-on-top",
-            |o| o.always_on_top,
-            |o, v| o.always_on_top = v,
         ),
-    ));
+        None,
+    )];
     if display {
-        rows.push(row(
-            ui,
-            "windows-vertical-text",
-            Some("windows-vertical-text-tip"),
-            overlay_switch(
+        rows.push((
+            row(
                 ui,
-                kind,
                 "windows-vertical-text",
-                |o| o.vertical_text,
-                |o, v| o.vertical_text = v,
+                Some("windows-vertical-text-tip"),
+                overlay_switch(
+                    ui,
+                    kind,
+                    "windows-vertical-text",
+                    |o| o.vertical_text,
+                    |o, v| o.vertical_text = v,
+                ),
             ),
+            None,
         ));
-    }
-    let mut rows: Vec<(Row, Shown)> = rows.into_iter().map(|r| (r, None)).collect();
-    if display {
-        // Only vertical text has a side to choose; the row folds away with it.
         rows.push(shown_if(
             row(
                 ui,
@@ -233,8 +237,29 @@ fn window_group(ui: Ui, kind: WindowKind) -> AnyView {
             },
         ));
     }
-    rows.push((row(ui, "windows-size", None, size_control(ui, kind)), None));
     section_with(ui, title_key(kind), rows)
+}
+
+/// Advanced overlay settings: capture background (chroma) and vertical text.
+pub(super) fn windows_advanced(ui: Ui) -> AnyView {
+    widget(Stack::column(0.0).gap_step(gap::step::SECTION))
+        .children(
+            [WindowKind::Display, WindowKind::History, WindowKind::Danmaku]
+                .into_iter()
+                .map(|kind| {
+                    let group = window_advanced_group(ui, kind);
+                    if kind == WindowKind::Danmaku {
+                        widget(Stack::column(0.0))
+                            .visible(move || ui.settings.with(|s| s.history.chat.separate))
+                            .children(group)
+                            .into_any()
+                    } else {
+                        group
+                    }
+                })
+                .collect::<Vec<_>>(),
+        )
+        .into_any()
 }
 
 /// The size the window was dragged to ("Follow skin" until it is), and the

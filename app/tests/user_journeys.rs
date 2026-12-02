@@ -2,7 +2,7 @@
 
 mod common;
 
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 
 use nana_ui::runtime::{StableNodeId, TextInputGeometry};
 use nana_ui_devtools::agent::{
@@ -17,7 +17,7 @@ use nanatype::{
     },
 };
 use nanatype_i18n::Locale;
-use nanatype_settings::{ONBOARDING_STEPS, Settings, StreamRoute};
+use nanatype_settings::{CloseAction, Settings};
 
 struct Fixture {
     ui: Ui,
@@ -123,30 +123,6 @@ impl Fixture {
         self.session.flush().unwrap();
     }
 
-    /// The text field in the settings row labelled `key`.
-    fn field(&self, key: &str) -> AccessibilityDumpNode {
-        let filter = A11yFilter {
-            root: Some(self.find("generic", key).id),
-            role: Some("text-input".into()),
-            ..A11yFilter::default()
-        };
-        let (fields, _) = self.session.filtered_accessibility(&filter);
-        fields
-            .into_iter()
-            .next()
-            .unwrap_or_else(|| panic!("no text field in {key}"))
-    }
-
-    fn settle(&mut self, seconds: u64) {
-        let at = Duration::from_secs(seconds);
-        self.session
-            .document_mut()
-            .context_mut()
-            .advance_animations(at);
-        self.session.document_mut().sync_presentation_clock(at);
-        self.session.flush().unwrap();
-    }
-
     fn preview(&self, width: u32, skin: &nanatype_theme::Skin) -> f32 {
         let container = self.keyed("skin-preview").bounds;
         let column = self.keyed("skin-preview-stage-column").bounds;
@@ -173,247 +149,228 @@ impl Fixture {
 #[test]
 fn speaker_hints_remain_readable_in_all_locales_and_window_sizes() {
     for locale in Locale::ALL {
-        for onboarding in [true, false] {
-            let mut f = Fixture::new(
-                locale,
-                onboarding,
-                if onboarding {
-                    Page::General
-                } else {
-                    Page::Input
-                },
-            );
-            for (w, h) in [(720, 480), (920, 660)] {
-                f.session.set_viewport(w, h, 1.0).unwrap();
-                if onboarding {
-                    assert!(f.find("text", "general-speaker-hint").bounds.width >= 120.0);
-                } else {
-                    // On the page it is the characters' info mark, read on hover.
-                    assert!(f.find("button", "general-speaker-hint").bounds.width > 0.0);
-                }
-            }
+        let mut f = Fixture::new(locale, false, Page::RolesProfiles);
+        for (w, h) in [(720, 480), (920, 660)] {
+            f.session.set_viewport(w, h, 1.0).unwrap();
+            assert!(f.find("button", "general-speaker-hint").bounds.width > 0.0);
         }
     }
 }
 
-/// The empty speaker field, in the first-run guide and on the page: a click
-/// focuses it with a caret, the focus fill and a firmer neutral border (never
-/// the accent edge); typing and Backspace edit the setting.
+/// The empty speaker field: a click focuses it with a caret, the focus fill
+/// and a firmer neutral border (never the accent edge); typing and Backspace
+/// edit the setting.
 #[test]
 fn the_empty_speaker_field_takes_a_click_typing_and_backspace() {
     let palette = nanatype::ui::kit::theme::palette(false);
-    for onboarding in [true, false] {
-        let mut f = Fixture::new(
-            Locale::ZhCn,
-            onboarding,
-            if onboarding {
-                Page::General
-            } else {
-                Page::Input
-            },
-        );
-        // The page lists characters; the first one's name is the field.
-        let (key, field) = if onboarding {
-            ("onboard-speaker", f.field("onboard-speaker"))
-        } else {
-            // Below the fold at the window's smallest size.
-            let field = f.reach(650.0, 480.0, |f| f.find("text-input", "general-speaker"));
-            ("general-speaker", field)
-        };
-        f.click(&field);
-        let id = StableNodeId::new(field.id).unwrap();
-        let world = f.session.document().context().world();
-        assert_eq!(world.focused(f.session.document().document()), Some(id));
-        let Some(TextInputGeometry {
-            caret,
-            background,
-            border,
-            ..
-        }) = world.text_input_geometry(id)
-        else {
-            panic!("{key}: the focused field has no geometry");
-        };
-        assert!(caret.is_some_and(|c| c.height > 0.0), "{key}: no caret");
-        assert_eq!(border, Some(palette.border_strong.as_rgba_array()));
-        assert_ne!(border, Some(palette.focus_border.as_rgba_array()));
-        assert!(background.is_some_and(|b| b != palette.background.as_rgba_array()));
-        f.session.type_text("ab").unwrap();
-        f.session
-            .key_press("Backspace", "Backspace", InputModifiers::default())
-            .unwrap();
-        f.apply_edits();
-        assert_eq!(
-            f.ui.settings
-                .get_untracked()
-                .general
-                .active_character()
-                .name,
-            "a"
-        );
-    }
-}
-
-#[test]
-fn first_run_finishes_all_steps_by_pointer_at_minimum_size() {
-    for locale in Locale::ALL {
-        let mut f = Fixture::new(locale, true, Page::General);
-        for step in 0..ONBOARDING_STEPS {
-            assert_eq!(f.ui.onboard_step.get_untracked(), step);
-            f.settle(u64::from(step) * 2 + 1);
-            let key = if step + 1 == ONBOARDING_STEPS {
-                "onboard-done"
-            } else {
-                "onboard-next"
-            };
-            let next = f.reach(650.0, 480.0, |f| f.find("button", key));
-            assert!(next.bounds.x >= 196.0 && next.bounds.x + next.bounds.width <= 720.0);
-            f.click(&next);
-            f.apply_edits();
-        }
-        let general = f.ui.settings.get_untracked().general.clone();
-        assert!(general.onboarding_done);
-        assert_eq!(general.onboarding_step, 0);
-    }
-}
-
-/// A guide closed halfway remembers its step and reopens there.
-#[test]
-fn first_run_resumes_at_the_step_it_was_left_at() {
-    let mut f = Fixture::new(Locale::ZhCn, true, Page::General);
-    for step in [1, 2] {
-        f.settle(u64::from(step) * 2);
-        let next = f.reach(650.0, 480.0, |f| f.find("button", "onboard-next"));
-        f.click(&next);
-        f.apply_edits();
-        assert_eq!(f.ui.settings.get_untracked().general.onboarding_step, step);
-    }
-    let back = f.reach(650.0, 480.0, |f| f.find("button", "onboard-back"));
-    f.click(&back);
+    let mut f = Fixture::new(Locale::ZhCn, false, Page::RolesProfiles);
+    let field = f.reach(650.0, 480.0, |f| f.find("text-input", "general-speaker"));
+    f.click(&field);
+    let id = StableNodeId::new(field.id).unwrap();
+    let world = f.session.document().context().world();
+    assert_eq!(world.focused(f.session.document().document()), Some(id));
+    let Some(TextInputGeometry {
+        caret,
+        background,
+        border,
+        ..
+    }) = world.text_input_geometry(id)
+    else {
+        panic!("general-speaker: the focused field has no geometry");
+    };
+    assert!(caret.is_some_and(|c| c.height > 0.0), "general-speaker: no caret");
+    assert_eq!(border, Some(palette.border_strong.as_rgba_array()));
+    assert_ne!(border, Some(palette.focus_border.as_rgba_array()));
+    assert!(background.is_some_and(|b| b != palette.background.as_rgba_array()));
+    f.session.type_text("ab").unwrap();
+    f.session
+        .key_press("Backspace", "Backspace", InputModifiers::default())
+        .unwrap();
     f.apply_edits();
-    let saved = f.ui.settings.get_untracked();
-    assert_eq!(saved.general.onboarding_step, 1);
-    assert!(!saved.general.onboarding_done);
-
-    let skin = f.registry.load(nanatype_theme::DEFAULT_SKIN).unwrap().skin;
-    let reopened = Ui::new(saved, skin, Locale::ZhCn);
-    assert_eq!(reopened.onboard_step.get_untracked(), 1);
+    assert_eq!(
+        f.ui.settings
+            .get_untracked()
+            .general
+            .active_character()
+            .name,
+        "a"
+    );
 }
 
-/// The hotkeys step records the common hotkeys in place.
 #[test]
-fn first_run_hotkeys_step_records_in_place() {
-    use nanatype::msg::{GlobalAction, Shortcut};
-    let mut f = Fixture::new(Locale::ZhCn, true, Page::General);
-    f.ui.onboard_step.set(3);
-    f.settle(1);
-    let record = f.ui.now_t("hotkeys-record");
-    let recorders = f
-        .session
-        .accessibility_dump()
-        .into_iter()
-        .filter(|n| n.role == "button" && n.label.as_deref() == Some(record.as_str()))
-        .count();
-    assert_eq!(recorders, 2, "summon and quick input");
-    let summon = f.reach(650.0, 480.0, |f| {
+fn subtabs_switch_within_merged_pages() {
+    for (page, expected_tabs) in [
+        (Page::TypingHotkeys, 2),
+        (Page::LookPlayback, 3),
+        (Page::AssetsVoice, 2),
+        (Page::DanmakuHistory, 3),
+        (Page::StreamExtend, 3),
+    ] {
+        assert_eq!(page.subtabs().len(), expected_tabs);
+        let mut f = Fixture::new(Locale::ZhCn, false, page);
+        for (idx, &key) in page.subtabs().iter().enumerate() {
+            let tab = f.find("radio", key);
+            f.click(&tab);
+            f.session.flush().unwrap();
+            assert_eq!(f.ui.settings_subtab.get_untracked(), idx);
+            assert!(f.messages().iter().any(|m| matches!(
+                m,
+                Msg::Window(WindowMsg::SettingsTarget { page: p, subtab: s, advanced: false })
+                if *p == page && *s == idx
+            )));
+        }
+    }
+}
+
+#[test]
+fn collapsible_advanced_expands_and_collapses_on_click() {
+    let mut f = Fixture::new(Locale::EnUs, false, Page::General);
+    assert!(!f.ui.settings_advanced_open.get_untracked());
+    let has_proxy = |f: &Fixture| {
+        let label = f.ui.now_t("general-update-proxy");
         f.session
+            .accessibility_dump()
+            .iter()
+            .any(|n| n.label.as_deref() == Some(label.as_str()))
+    };
+    assert!(!has_proxy(&f), "Advanced starts collapsed");
+    let toggle = f.reach(650.0, 480.0, |f| f.keyed("settings-advanced-toggle"));
+    f.click(&toggle);
+    f.session.flush().unwrap();
+    assert!(f.ui.settings_advanced_open.get_untracked());
+    assert!(has_proxy(&f), "clicking toggle reveals Advanced settings");
+    let toggle = f.reach(650.0, 480.0, |f| f.keyed("settings-advanced-toggle"));
+    f.click(&toggle);
+    f.session.flush().unwrap();
+    assert!(!f.ui.settings_advanced_open.get_untracked());
+    assert!(!has_proxy(&f), "clicking toggle again collapses Advanced");
+}
+
+#[test]
+fn settings_search_matches_aliases_and_jumps_to_advanced_target() {
+    let mut f = Fixture::new(Locale::ZhCn, false, Page::General);
+    let search = f.keyed("settings-search-input");
+    f.click(&search);
+    f.session.type_text("OBS").unwrap();
+    f.session.flush().unwrap();
+    assert!(f.ui.settings_search.get_untracked().contains("OBS"));
+    let _ = f.keyed("settings-search-results");
+    let obs_hit = f.reach(650.0, 480.0, |f| f.keyed("settings-search-result-obs-link"));
+    f.click(&obs_hit);
+    f.session.flush().unwrap();
+    assert_eq!(f.ui.page.get_untracked(), Page::StreamExtend);
+    assert_eq!(f.ui.settings_subtab.get_untracked(), 0);
+    assert!(f.ui.settings_advanced_open.get_untracked());
+    assert!(f.ui.settings_search.get_untracked().is_empty());
+    let _ = f.find("switch", "obs-link");
+    assert!(f.messages().iter().any(|m| matches!(
+        m,
+        Msg::Window(WindowMsg::SettingsTarget {
+            page: Page::StreamExtend,
+            subtab: 0,
+            advanced: true
+        })
+    )));
+}
+
+#[test]
+fn playbook_nav_opens_guide_in_settings_and_clears_on_page_click() {
+    let mut f = Fixture::new(Locale::ZhCn, false, Page::General);
+    let nav_playbook = f.keyed("settings-nav-playbook");
+    f.click(&nav_playbook);
+    f.session.flush().unwrap();
+    assert!(f.ui.playbook_open.get_untracked());
+    let _ = f.keyed("playbook-settings-view");
+
+    let roles = f.find("list-item", Page::RolesProfiles.label_key());
+    f.click(&roles);
+    f.session.flush().unwrap();
+    assert!(!f.ui.playbook_open.get_untracked());
+}
+
+#[test]
+fn close_action_selector_updates_general_setting() {
+    for locale in Locale::ALL {
+        let mut f = Fixture::new(locale, false, Page::General);
+        let row = f.reach(650.0, 480.0, |f| f.find("generic", "wb-close-action"));
+        let filter = A11yFilter {
+            root: Some(row.id),
+            ..A11yFilter::default()
+        };
+        let combo = f
+            .session
+            .filtered_accessibility(&filter)
+            .0
+            .into_iter()
+            .find(|n| matches!(n.role.as_str(), "combo-box" | "combobox" | "button"))
+            .unwrap_or_else(|| {
+                let all: Vec<_> = f
+                    .session
+                    .filtered_accessibility(&filter)
+                    .0
+                    .into_iter()
+                    .map(|n| (n.role, n.label))
+                    .collect();
+                panic!("wb-close-action select not found inside row; children={all:?}")
+            });
+        f.click(&combo);
+        f.session.flush().unwrap();
+        let tray_label = f.ui.now_t(nanatype::ui::close_action_label_key(
+            CloseAction::MinimizeToTray,
+        ));
+        let option = f
+            .session
             .accessibility_dump()
             .into_iter()
-            .find(|n| n.role == "button" && n.label.as_deref() == Some(record.as_str()))
-            .unwrap()
-    });
-    f.click(&summon);
-    assert!(f.messages().iter().any(|m| matches!(
-        m,
-        Msg::RecordHotkey(Some(Shortcut::Global(GlobalAction::Summon)))
-    )));
-    let shown = |f: &Fixture, key: &str| {
-        let label = f.ui.now_t(key);
-        f.session
-            .accessibility_dump()
-            .iter()
-            .any(|n| n.label.as_deref() == Some(label.as_str()))
-    };
-    assert!(!shown(&f, "output-sample"), "OBS has a step of its own");
+            .find(|n| n.role == "option" && n.label.as_deref() == Some(tray_label.as_str()))
+            .unwrap_or_else(|| panic!("{locale:?}: missing close action option {tray_label:?}"));
+        f.click(&option);
+        f.apply_edits();
+        assert_eq!(
+            f.ui.settings.get_untracked().general.close_action,
+            CloseAction::MinimizeToTray
+        );
+    }
 }
 
-/// The last step asks which app the stream runs in and shows nothing more
-/// until it is answered. OBS starts on Spout2, which turns the display
-/// output on, plays a sample line and offers the obs-websocket link; window
-/// capture opens the display window and drops the link; another app gets
-/// window capture alone.
 #[test]
-fn first_run_stream_step_guides_the_chosen_route() {
-    let mut f = Fixture::new(Locale::ZhCn, true, Page::General);
-    f.ui.onboard_step.set(ONBOARDING_STEPS - 1);
-    f.settle(1);
-    let shown = |f: &Fixture, key: &str| {
-        let label = f.ui.now_t(key);
-        f.session
-            .accessibility_dump()
-            .iter()
-            .any(|n| n.label.as_deref() == Some(label.as_str()))
+fn about_reopen_onboarding_resets_state_and_shows_input_window() {
+    let mut f = Fixture::new(Locale::EnUs, false, Page::About);
+    let mut seeded = (*f.ui.settings.get_untracked()).clone();
+    seeded.general.onboarding_done = true;
+    seeded.general.onboarding_step = 2;
+    f.ui.settings.set(Arc::new(seeded));
+    f.ui.onboard_step.set(2);
+    f.session.flush().unwrap();
+
+    let row = f.reach(650.0, 480.0, |f| f.find("generic", "about-setup-guide"));
+    let filter = A11yFilter {
+        root: Some(row.id),
+        role: Some("button".into()),
+        ..A11yFilter::default()
     };
-    let route = |f: &Fixture| f.ui.settings.get_untracked().general.onboarding_route;
-    assert_eq!(route(&f), None);
-    for key in ["output-sample", "onboard-method", "obs-link"] {
-        assert!(!shown(&f, key), "{key} waits for an answer");
-    }
-
-    let obs = f.reach(650.0, 480.0, |f| f.find("list-item", "onboard-stream-obs"));
-    f.click(&obs);
-    f.apply_edits();
-    assert_eq!(route(&f), Some(StreamRoute::ObsShared));
-    assert!(f.ui.settings.get_untracked().output.display.enabled);
-    assert!(
-        !shown(&f, "output-obs-step-enable"),
-        "Spout2 needs no enable step"
-    );
-    let sample = f.reach(650.0, 480.0, |f| f.find("button", "output-sample"));
-    f.click(&sample);
-    assert!(f.messages().iter().any(|m| matches!(m, Msg::PlaySample)));
-    assert!(
-        !shown(&f, "obs-address"),
-        "the link's fields wait for its switch"
-    );
-    let link = f.reach(650.0, 480.0, |f| f.find("switch", "obs-link"));
-    f.click(&link);
-    f.apply_edits();
-    assert!(f.ui.settings.get_untracked().output.obs.enabled);
-    assert!(shown(&f, "obs-address"));
-    f.reach(650.0, 480.0, |f| f.find("text", "obs-source"));
-
-    let window = f.reach(650.0, 480.0, |f| {
-        f.find("list-item", "onboard-method-window")
-    });
-    f.click(&window);
-    f.apply_edits();
-    assert_eq!(route(&f), Some(StreamRoute::ObsWindow));
-    assert!(
-        !shown(&f, "obs-link"),
-        "window capture has no output to size"
-    );
-    let open = f.reach(650.0, 480.0, |f| f.find("button", "onboard-window-open"));
-    f.click(&open);
-    assert!(f.messages().iter().any(|m| matches!(
+    let btn = f
+        .session
+        .filtered_accessibility(&filter)
+        .0
+        .into_iter()
+        .next()
+        .expect("about-setup-guide button");
+    f.click(&btn);
+    let msgs = f.messages();
+    assert!(msgs.iter().any(|m| matches!(
         m,
-        Msg::Window(WindowMsg::Show(nanatype::windows::WindowKind::Display))
+        Msg::Window(WindowMsg::Show(nanatype::windows::WindowKind::Input))
     )));
-    let spout = f.reach(650.0, 480.0, |f| f.find("button", "onboard-use-spout"));
-    f.click(&spout);
-    f.apply_edits();
-    assert_eq!(route(&f), Some(StreamRoute::ObsShared));
-
-    let other = f.reach(650.0, 480.0, |f| {
-        f.find("list-item", "onboard-stream-other")
-    });
-    f.click(&other);
-    f.apply_edits();
-    assert_eq!(route(&f), Some(StreamRoute::OtherWindow));
-    for key in ["onboard-method", "obs-link"] {
-        assert!(!shown(&f, key), "{key} is for OBS");
+    let mut updated = (*f.ui.settings.get_untracked()).clone();
+    for m in msgs {
+        if let Msg::Edit(edit) = m {
+            edit(&mut updated);
+        }
     }
-    assert!(shown(&f, "onboard-window-other-source"));
-    assert!(shown(&f, "onboard-window-open"));
+    assert!(!updated.general.onboarding_done);
+    assert_eq!(updated.general.onboarding_step, 0);
+    assert_eq!(f.ui.onboard_step.get_untracked(), 0);
 }
 
 #[test]
@@ -423,11 +380,14 @@ fn sidebar_reaches_every_page_and_new_pages_start_at_the_top() {
         let draft = Arc::new(nanatype_model::Document::plain("保留草稿"));
         f.ui.draft.set(draft.clone());
         let about_y = f.find("list-item", "settings-about").bounds.y;
-        assert!(about_y > 400.0 && about_y < 480.0);
+        assert!(about_y > 380.0 && about_y < 480.0);
         for page in Page::ALL.into_iter().filter(|page| page.listed()) {
+            f.ui.playbook_open.set(true);
+            f.session.flush().unwrap();
             let bottom = if page == Page::About { 480.0 } else { about_y };
             let nav = f.reach(100.0, bottom, |f| f.find("list-item", page.label_key()));
             f.click(&nav);
+            assert!(!f.ui.playbook_open.get_untracked());
             assert!(
                 f.messages()
                     .iter()
@@ -451,8 +411,11 @@ fn sidebar_reaches_every_page_and_new_pages_start_at_the_top() {
 fn settings_body_scroll_reaches_and_operates_bottom_controls() {
     for locale in Locale::ALL {
         {
-            let (page, key) = (Page::History, "history-archive-chat");
+            let (page, key) = (Page::DanmakuHistory, "history-archive-chat");
             let mut f = Fixture::new(locale, false, page);
+            f.ui.settings_subtab.set(2);
+            f.ui.settings_advanced_open.set(true);
+            f.session.flush().unwrap();
             assert!(
                 f.find("text", key).bounds.y > 480.0,
                 "fixture must overflow"
@@ -487,7 +450,9 @@ fn saved_history_lists_sessions_and_acts_on_the_open_one() {
     use nanatype::archive::{Format, Record, Session, Source, View};
     use nanatype::msg::HistoryMsg;
     for locale in Locale::ALL {
-        let mut f = Fixture::new(locale, false, Page::History);
+        let mut f = Fixture::new(locale, false, Page::DanmakuHistory);
+        f.ui.settings_subtab.set(2);
+        f.session.flush().unwrap();
         let record = |at: u64, speaker: &str, text: &str| Record {
             at,
             speaker: speaker.into(),
@@ -568,7 +533,9 @@ fn saved_history_lists_sessions_and_acts_on_the_open_one() {
 fn saved_history_pages_back_through_a_long_session() {
     use nanatype::archive::{Record, Session, Source, View};
     use nanatype::msg::HistoryMsg;
-    let mut f = Fixture::new(Locale::EnUs, false, Page::History);
+    let mut f = Fixture::new(Locale::EnUs, false, Page::DanmakuHistory);
+    f.ui.settings_subtab.set(2);
+    f.session.flush().unwrap();
     let records: Vec<Record> = (0..View::PAGE as u64 + 30)
         .map(|i| Record {
             at: 1_762_000_000_000 + i * 1000,
@@ -629,7 +596,9 @@ fn saved_history_pages_back_through_a_long_session() {
 #[cfg(any(windows, target_os = "macos"))]
 fn obs_guide_enables_output_before_selecting_the_sender() {
     for locale in Locale::ALL {
-        let mut f = Fixture::new(locale, false, Page::Output);
+        let mut f = Fixture::new(locale, false, Page::StreamExtend);
+        f.ui.settings_subtab.set(0);
+        f.session.flush().unwrap();
         let enable = f.find("button", "output-obs-enable");
         let source = f.find(
             "text",
@@ -653,83 +622,56 @@ fn obs_guide_enables_output_before_selecting_the_sender() {
 }
 
 #[test]
-fn skin_preview_fits_first_run_and_settings_through_resizes() {
+fn skin_preview_fits_settings_through_resizes() {
     for locale in Locale::ALL {
-        for onboarding in [true, false] {
-            let mut f = Fixture::new(
-                locale,
-                onboarding,
-                if onboarding {
-                    Page::General
+        let mut f = Fixture::new(locale, false, Page::LookPlayback);
+        f.ui.settings_subtab.set(0);
+        f.session.flush().unwrap();
+        let skin = f.ui.skin.get_untracked();
+        let widths: Vec<_> = [(720, 480), (920, 660), (1280, 800), (720, 480)]
+            .into_iter()
+            .map(|(w, h)| {
+                f.session.set_viewport(w, h, 1.0).unwrap();
+                let sample_width = f.preview(w, &skin);
+                let preview = f.keyed("skin-preview-stage-column").bounds;
+                let controls = f.keyed("skin-preview-controls-column").bounds;
+                assert!(sample_width <= preview.width - 24.0 + 0.5);
+                if w == 720 {
+                    assert!((preview.x - controls.x).abs() < 1.0);
+                    assert!(controls.y >= preview.y + preview.height - 1.0);
                 } else {
-                    Page::Skins
-                },
-            );
-            f.ui.onboard_step.set(1);
-            let skin = f.ui.skin.get_untracked();
-            let widths: Vec<_> = [(720, 480), (920, 660), (1280, 800), (720, 480)]
-                .into_iter()
-                .map(|(w, h)| {
-                    f.session.set_viewport(w, h, 1.0).unwrap();
-                    let sample_width = f.preview(w, &skin);
-                    let preview = f.keyed("skin-preview-stage-column").bounds;
-                    let controls = f.keyed("skin-preview-controls-column").bounds;
-                    assert!(sample_width <= preview.width - 24.0 + 0.5);
-                    if w == 720 {
-                        assert!((preview.x - controls.x).abs() < 1.0);
-                        assert!(controls.y >= preview.y + preview.height - 1.0);
-                    } else {
-                        assert!(controls.x >= preview.x + preview.width - 1.0);
-                    }
-                    sample_width
-                })
-                .collect();
-            assert!(widths[1] < widths[2], "not responsive: {widths:?}");
-            assert!((widths[0] - widths[3]).abs() < 0.5);
-        }
+                    assert!(controls.x >= preview.x + preview.width - 1.0);
+                }
+                sample_width
+            })
+            .collect();
+        assert!(widths[1] < widths[2], "not responsive: {widths:?}");
+        assert!((widths[0] - widths[3]).abs() < 0.5);
     }
 }
 
 #[test]
-fn onboarding_skin_step_mounts_the_preview_without_deferral() {
-    let mut f = Fixture::new(Locale::ZhCn, true, Page::General);
-    let paths = |f: &Fixture| {
-        f.session
-            .accessibility_dump()
-            .into_iter()
-            .filter_map(|n| n.agent_path)
-            .collect::<Vec<_>>()
-    };
-    let step0 = paths(&f);
-    assert!(
-        step0.iter().all(|p| !p.ends_with("skin-preview")),
-        "{step0:?}"
-    );
-    f.ui.onboard_step.set(1);
-    f.session.flush().unwrap();
-    let shown = paths(&f);
-    assert!(
-        shown.iter().any(|p| p.ends_with("skin-preview")),
-        "{shown:?}"
-    );
-}
-
-#[test]
-fn onboarding_skin_step_enables_the_live_preview_clock() {
-    let f = Fixture::new(Locale::ZhCn, true, Page::General);
-    assert!(!f.ui.live_preview.get());
-    f.ui.onboard_step.set(1);
+fn live_preview_clock_runs_only_on_skins_subtab() {
+    let f = Fixture::new(Locale::ZhCn, false, Page::LookPlayback);
     assert!(f.ui.live_preview.get());
-    f.ui.onboard_step.set(2);
+    f.ui.settings_subtab.set(1);
     assert!(!f.ui.live_preview.get());
-    f.ui.page.set(Page::Skins);
+    f.ui.settings_subtab.set(0);
+    assert!(f.ui.live_preview.get());
+    f.ui.playbook_open.set(true);
+    assert!(!f.ui.live_preview.get());
+    f.ui.playbook_open.set(false);
+    f.ui.settings_search.set("OBS".into());
+    assert!(!f.ui.live_preview.get());
+    f.ui.settings_search.set(String::new());
     assert!(f.ui.live_preview.get());
 }
 
 #[test]
 fn builtin_skins_can_be_previewed_and_applied_in_a_narrow_window() {
     for locale in Locale::ALL {
-        let mut f = Fixture::new(locale, false, Page::Skins);
+        let mut f = Fixture::new(locale, false, Page::LookPlayback);
+        f.ui.settings_subtab.set(0);
         f.ui.skins_library.set(true);
         f.ui.skins_grid.set(false);
         let rows = f.ui.skins.get_untracked();

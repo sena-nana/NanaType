@@ -20,7 +20,6 @@ use nana_ui::{
 };
 use nana_ui_platform::host::WindowCommand;
 use nana_ui_platform::{WindowEvent, WindowId};
-use nanatype_settings::InputPresence;
 
 use crate::app::App;
 use crate::clock;
@@ -217,15 +216,31 @@ fn frame_policy(
         Some(WindowKind::Input) => {
             use crate::ui::shader_effects::Wake;
             let wake = crate::ui::shader_effects::input_wake(*ui);
+            let onboarding = !ui.settings.with_untracked(|s| s.general.onboarding_done);
+            let scene = if onboarding {
+                dialogue::frame_demand(*ui, now)
+            } else {
+                Default::default()
+            };
+            let tick_clock = scene.tick_clock;
+            let render_only = wake == Wake::Continuous
+                || crate::ui::sweep::input_animating(*ui)
+                || scene.render_only;
+            let next_at = match (wake, scene.next_at) {
+                (Wake::At(a), Some(b)) => Some(a.min(b)),
+                (Wake::At(a), None) => Some(a),
+                (_, b) => b,
+            };
             return FramePolicy {
-                demand: if wake == Wake::Continuous || crate::ui::sweep::input_animating(*ui) {
+                clock: onboarding.then_some(ui.now),
+                tick_clock,
+                demand: if tick_clock || render_only {
                     FrameDemand::Continuous(NonZeroU32::new(skin_fps).expect("non-zero"))
-                } else if let Wake::At(at) = wake {
-                    FrameDemand::At(clock::instant(at))
                 } else {
-                    FrameDemand::OnDemand
+                    next_at.map_or(FrameDemand::OnDemand, |at| {
+                        FrameDemand::At(clock::instant(at))
+                    })
                 },
-                ..FramePolicy::default()
             };
         }
         _ => return FramePolicy::default(),
@@ -282,10 +297,27 @@ impl Host {
         }
     }
 
+    fn sync_input_window_state(&mut self) -> bool {
+        let mut changed = false;
+        let desired_extra = input::desired_extra_height(self.app.ui);
+        let current_extra = self.app.shell.windows.input_extra_height();
+        if (current_extra - desired_extra).abs() > 0.5 {
+            self.app.shell.windows.set_input_extra_height(desired_extra);
+            changed = true;
+        }
+        let desired_popup = crate::ui::effective_input_popup_untracked(self.app.ui);
+        if self.app.shell.windows.input_popup() != desired_popup {
+            self.app.shell.windows.set_input_popup(desired_popup);
+            changed = true;
+        }
+        changed
+    }
+
     fn finish(&mut self) -> RuntimeProgramUpdate {
         for message in nanatype_frame::ui::settle_effects() {
             self.app.notice(message, true);
         }
+        self.sync_input_window_state();
         self.editor.drive(&mut self.app, &mut self.docs);
         self.focus_quick();
         if let Some(doc) = self.docs.get_mut(&WindowKind::History.id()) {
@@ -356,6 +388,16 @@ impl Host {
             WindowKind::Danmaku => {
                 context
                     .mount_view_root(doc_id, move || history::danmaku_window(ui))
+                    .map_err(err)?;
+            }
+            WindowKind::InputPopup => {
+                context
+                    .mount_view_root(doc_id, move || input::popup_window(ui))
+                    .map_err(err)?;
+            }
+            WindowKind::Script => {
+                context
+                    .mount_view_root(doc_id, move || input::script_window(ui))
                     .map_err(err)?;
             }
             WindowKind::Settings => {
@@ -452,6 +494,7 @@ impl RuntimeProgram for Host {
             sticker_gate: StickerGate::default(),
             last_keystroke: None,
         };
+        host.sync_input_window_state();
         host.stickers.ensure_window(
             WindowKind::Input.id(),
             context.gpu(),
@@ -535,7 +578,12 @@ impl RuntimeProgram for Host {
     fn appearance_backdrop_opacity_for(&self, id: WindowId) -> f32 {
         match WindowKind::from_id(id) {
             Some(
-                WindowKind::Input | WindowKind::Settings | WindowKind::Quick | WindowKind::TrayHint,
+                WindowKind::Input
+                | WindowKind::Settings
+                | WindowKind::Script
+                | WindowKind::Quick
+                | WindowKind::TrayHint
+                | WindowKind::InputPopup,
             ) => 1.0,
             _ => 0.0,
         }
@@ -578,7 +626,10 @@ impl RuntimeProgram for Host {
                 if let Some(kind) = WindowKind::from_id(id) {
                     let handle = context.window();
                     self.app.shell.windows.ready(kind, handle.clone());
-                    if matches!(kind, WindowKind::Input | WindowKind::Settings) {
+                    if matches!(
+                        kind,
+                        WindowKind::Input | WindowKind::Settings | WindowKind::Script
+                    ) {
                         self.app.tint_captions();
                     }
                     self.app.apply_zoom(kind);
@@ -589,6 +640,7 @@ impl RuntimeProgram for Host {
                             | WindowKind::Danmaku
                             | WindowKind::Quick
                             | WindowKind::TrayHint
+                            | WindowKind::InputPopup
                     ) {
                         self.app.shell.commands.push(
                             WindowCommand::SetNativeWindowControlsVisible {
@@ -612,15 +664,39 @@ impl RuntimeProgram for Host {
                     }
                 }
             }
-            WindowEvent::FocusChanged { id, focused: false }
-                if id == WindowKind::Quick.id()
+            WindowEvent::FocusChanged { id, focused } => {
+                if !focused
+                    && id == WindowKind::Quick.id()
                     && matches!(
                         self.app.shell.quick,
                         crate::windows::QuickBarState::Visible { .. }
-                    ) =>
-            {
-                if let Ok(msg) = Msg::QuickHide.into_domain() {
+                    )
+                    && let Ok(msg) = Msg::QuickHide.into_domain()
+                {
                     self.app.update(msg);
+                }
+                if id == WindowKind::Input.id() {
+                    self.app.shell.windows.input_focused = focused;
+                } else if id == WindowKind::InputPopup.id() {
+                    self.app.shell.windows.popup_focused = focused;
+                }
+                if matches!(
+                    WindowKind::from_id(id),
+                    Some(WindowKind::Input | WindowKind::InputPopup)
+                ) {
+                    self.app.shell.windows.popup_focus_seq =
+                        self.app.shell.windows.popup_focus_seq.wrapping_add(1);
+                    if !focused
+                        && !self.app.shell.windows.input_focused
+                        && !self.app.shell.windows.popup_focused
+                        && crate::ui::effective_input_popup_untracked(self.app.ui).is_open()
+                    {
+                        let seq = self.app.shell.windows.popup_focus_seq;
+                        self.app.session.scheduler.post_after(
+                            std::time::Duration::from_millis(60),
+                            Msg::Window(WindowMsg::CheckInputPopupFocus(seq)),
+                        );
+                    }
                 }
             }
             WindowEvent::Moved { id, geometry } => {
@@ -658,12 +734,16 @@ impl RuntimeProgram for Host {
                         self.app.update(msg);
                     }
                 }
-                Some(WindowKind::Input) => {
-                    if self.app.settings.general.input_presence == InputPresence::Summon {
-                        self.app.shell.summoned = false;
-                    } else {
-                        self.app.edit(|s| s.overlays.input.visible = false);
+                Some(WindowKind::InputPopup) => {
+                    if self.app.ui.input_popup.get_untracked().is_open() {
+                        self.app.set_input_popup(crate::ui::InputPopupPanel::None);
                     }
+                }
+                Some(WindowKind::Script) => {
+                    self.app.shell.windows.close_script();
+                }
+                Some(WindowKind::Input) => {
+                    self.app.request_input_close();
                 }
                 Some(kind) => self.app.edit(|s| {
                     if let Some(o) = kind.overlay_mut(s) {
@@ -723,7 +803,6 @@ impl RuntimeProgram for Host {
         input: RoutedInput<'_>,
         _: &RuntimeProgramContext<Msg>,
     ) -> Result<RuntimeProgramUpdate, FrameworkError> {
-        viewport_sync::sync_input_splits(&mut self.app, id, &self.docs);
         if let Some(kind) = WindowKind::from_id(id)
             && let Some(settings) = kind.overlay(&self.app.settings)
             && let Some(position) = overlay::menu_position(
@@ -756,11 +835,23 @@ impl RuntimeProgram for Host {
             self.app.shell.commands.push(command);
             return Ok(self.finish());
         }
+        let mut finish_needed = false;
         if WindowKind::from_id(id) == Some(WindowKind::Input) {
             let draft_focused = self
                 .docs
                 .get(&id)
                 .is_some_and(|doc| self.editor.draft_focused(doc));
+            if draft_focused
+                && matches!(
+                    &input.event.payload,
+                    nana_ui_platform::InputPayload::Pointer(p)
+                        if p.phase == nana_ui_platform::PointerPhase::Down
+                )
+                && self.app.ui.input_popup.get_untracked().is_open()
+            {
+                self.app.set_input_popup(crate::ui::InputPopupPanel::None);
+                finish_needed = true;
+            }
             if input_router::fence_speech_composition(
                 self.app.ui,
                 &input.event.payload,
@@ -783,6 +874,14 @@ impl RuntimeProgram for Host {
             input.disposition.handled,
             &input.event.payload,
         ) == Some(true)
+        {
+            return Ok(self.finish());
+        }
+        if (matches!(
+            WindowKind::from_id(id),
+            Some(WindowKind::Input | WindowKind::InputPopup)
+        ) && self.sync_input_window_state())
+            || finish_needed
         {
             return Ok(self.finish());
         }
@@ -1431,6 +1530,8 @@ mod tests {
         assert_eq!(rate(Some(WindowKind::Input)), Some(INPUT_FPS));
         assert_eq!(rate(Some(WindowKind::History)), Some(HISTORY_FPS));
         assert_eq!(rate(Some(WindowKind::Danmaku)), Some(HISTORY_FPS));
+        assert_eq!(rate(Some(WindowKind::InputPopup)), None);
+        assert_eq!(rate(Some(WindowKind::Script)), None);
         assert_eq!(rate(Some(WindowKind::Settings)), None);
         assert_eq!(rate(Some(WindowKind::Quick)), None);
         assert_eq!(rate(None), None);
@@ -1576,5 +1677,53 @@ mod tests {
         // Input window respects input_hidden even without VisibilityChanged.
         assert!(!gate.can_advance(input, true, false));
         assert!(gate.can_advance(input, false, false));
+    }
+
+    #[test]
+    fn input_frame_policy_ticks_ui_now_only_while_onboarding_animates() {
+        let mut settings = nanatype_settings::Settings::default();
+        settings.general.onboarding_done = false;
+        let ui = crate::ui::Ui::new(
+            Arc::new(settings),
+            Arc::new(nanatype_theme::Skin::default()),
+            nanatype_i18n::Locale::ZhCn,
+        );
+        let now: u64 = 10_000;
+        ui.now.set(100);
+        ui.display.update(|view| {
+            let v = Arc::make_mut(view);
+            v.empty = false;
+            v.entrance = nanatype_model::Entrance {
+                kind: nanatype_model::EntranceKind::Fade,
+                ms: 200,
+            };
+            v.doc = Arc::new(nanatype_model::Document::plain("hi"));
+            v.reveal = nanatype_core::Reveal {
+                visible_from: 0,
+                shown: 0,
+                segment: Some(nanatype_core::SegmentReveal {
+                    origin_ms: now,
+                    start: 0,
+                    reveal_ms: Arc::from([0, 100]),
+                }),
+                unit_times: None,
+                hidden_from: 2,
+            };
+        });
+        let follow = overflow::Follow::default();
+        let pager = overflow::Pager::default();
+        let policy = frame_policy(ui, Some(WindowKind::Input), now + 100, &follow, &pager);
+        assert!(policy.tick_clock);
+        assert!(matches!(policy.demand, FrameDemand::Continuous(_)));
+        policy.advance(now + 100, false);
+        assert_eq!(ui.now.get_untracked(), now + 100);
+
+        ui.settings
+            .update(|s| Arc::make_mut(s).general.onboarding_done = true);
+        ui.now.set(200);
+        let done_policy = frame_policy(ui, Some(WindowKind::Input), now + 110, &follow, &pager);
+        assert!(!done_policy.tick_clock);
+        done_policy.advance(now + 110, true);
+        assert_eq!(ui.now.get_untracked(), 200);
     }
 }

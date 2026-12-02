@@ -7,8 +7,8 @@ use nana_ui_core::PointerEventsSpec;
 use nana_ui_devtools::agent::{AccessibilityDumpNode, RuntimeAgentSession};
 use nanatype::{
     chat::{ChatKind, ChatMessage},
-    msg::{ChatMsg, Msg},
-    ui::{Ui, danmaku},
+    msg::{ChatMsg, Msg, WindowMsg},
+    ui::{Ui, danmaku, settings::Page},
 };
 use nanatype_i18n::Locale;
 use nanatype_model::{ChatUser, Document};
@@ -411,7 +411,7 @@ fn general_settings_keep_their_style_when_the_skin_changes() {
         session.flush().unwrap();
         assert_skin_independent(ui, &mut session);
     }
-    ui.page.set(settings::Page::Skins);
+    ui.page.set(settings::Page::LookPlayback);
     session.flush().unwrap();
     assert!(!has_label(&session, &ui.now_t("general-appearance")));
 }
@@ -433,5 +433,85 @@ fn assert_skin_independent(ui: Ui, session: &mut RuntimeAgentSession) {
             "{skin}, dark={}",
             ui.chrome_dark.get_untracked()
         );
+    }
+}
+
+#[test]
+fn chat_window_shows_friendly_empty_states_and_connect_action() {
+    for locale in Locale::ALL {
+        for dark in [false, true] {
+            let ui = Ui::new(
+                Arc::new(Settings::default()),
+                common::skin("nanatype.halo"),
+                locale,
+            );
+            ui.chrome_dark.set(dark);
+            let mut session = common::session()
+                .themed(dark)
+                .locale(locale)
+                .mount(380, 520, move || danmaku::chat_panel(ui));
+            session.flush().unwrap();
+
+            let connect = session
+                .accessibility_dump()
+                .into_iter()
+                .find(|n| {
+                    n.agent_path
+                        .as_deref()
+                        .is_some_and(|p| p.ends_with("chat-empty-connect"))
+                })
+                .expect("unconfigured chat_window shows 1-click platform connect button");
+            assert!(
+                connect.bounds.width > 0.0
+                    && connect.bounds.x >= 0.0
+                    && connect.bounds.x + connect.bounds.width <= 381.0,
+                "{locale:?} dark={dark}: {connect:?}"
+            );
+            assert!(session.click_node(connect.id).unwrap());
+            assert!(
+                session
+                    .document_mut()
+                    .context_mut()
+                    .take_program_messages()
+                    .into_iter()
+                    .any(|m| m.downcast::<Msg>().is_ok_and(|m| matches!(
+                        *m,
+                        Msg::Window(WindowMsg::SettingsTarget { page: Page::DanmakuHistory, subtab: 0, .. })
+                    ))),
+                "connect button jumps to Platforms settings"
+            );
+
+            // Configured but empty shows waiting empty-state card without the connect CTA.
+            ui.settings
+                .update(|s| Arc::make_mut(s).integrations.bilibili.enabled = true);
+            session.flush().unwrap();
+            assert!(
+                !session.accessibility_dump().iter().any(|n| n
+                    .agent_path
+                    .as_deref()
+                    .is_some_and(|p| p.ends_with("chat-empty-connect"))),
+                "configured chat_window hides unconfigured CTA"
+            );
+
+            // Messages render and the header clear button dispatches ChatMsg::Clear.
+            ui.chat.set(Arc::new(vec![message(1)]));
+            session.flush().unwrap();
+            assert!(
+                session
+                    .accessibility_dump()
+                    .iter()
+                    .any(|n| n.label.as_deref() == Some("观众 1 very long viewer name"))
+            );
+            let clear = button(&session, &ui.now_t("chat-clear"));
+            assert!(session.click_node(clear.id).unwrap());
+            assert!(
+                session
+                    .document_mut()
+                    .context_mut()
+                    .take_program_messages()
+                    .into_iter()
+                    .any(|m| m.downcast::<Msg>().is_ok_and(|m| matches!(*m, Msg::Chat(ChatMsg::Clear))))
+            );
+        }
     }
 }

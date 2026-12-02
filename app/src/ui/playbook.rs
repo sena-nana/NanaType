@@ -1,0 +1,531 @@
+//! Scenario-based Playbook (`玩法指南`) views: an in-workbench scrollable
+//! overlay panel and a Settings page card grid.
+
+use std::sync::Arc;
+
+use nana_ui::ButtonKind;
+use nana_ui::icons_tabler as ti;
+use nana_ui::runtime::view::{AnyView, IntoView, dynamic, widget};
+use nana_ui::runtime::{
+    Activate, Button, Icon, IconButton, IconGlyph, ScrollAxes, ScrollView, Stack, Text,
+};
+use nana_ui_core::{AlignSpec, ControlSize, LengthSpec, SemanticColorRole};
+use nanatype_core::Cmd;
+use nanatype_settings::InputMode;
+
+use super::{I18N, InputPopupPanel, Ui};
+use crate::msg::{ChatMsg, GlobalAction, Msg, ScriptMsg, SpeechMsg, WindowMsg};
+use crate::ui::kit::{self, Tone, Type, gap, icon, inset};
+use crate::windows::WindowKind;
+
+const PLAYBOOK_CARD_MIN_W: f32 = 280.0;
+const FALLBACK_EFFECTS_SAMPLE: &str = "[wave]大家好！[/wave][wait=400][shake]哇～[/shake]";
+
+#[derive(Clone, Copy)]
+enum SettingsTarget {
+    Assets,
+    Platforms,
+    Voice,
+    Integrations,
+    Profiles,
+}
+
+/// Isolated Settings target mapping so Wave 2B page consolidation routes directly.
+fn settings_target(target: SettingsTarget) -> WindowMsg {
+    use crate::ui::settings::Page;
+    let (page, subtab) = match target {
+        SettingsTarget::Assets => (Page::AssetsVoice, 0),
+        SettingsTarget::Platforms => (Page::DanmakuHistory, 0),
+        SettingsTarget::Voice => (Page::AssetsVoice, 1),
+        SettingsTarget::Integrations => (Page::StreamExtend, 1),
+        SettingsTarget::Profiles => (Page::RolesProfiles, 0),
+    };
+    WindowMsg::SettingsTarget {
+        page,
+        subtab,
+        advanced: false,
+    }
+}
+
+#[derive(Clone, Copy)]
+enum CardActionKind {
+    OpenStickersDrawer,
+    OpenAssetsSettings,
+    PlayEffectsSample,
+    OpenEffectsDrawer,
+    OpenChatWindow,
+    OpenPlatformsSettings,
+    ToggleSpeech,
+    OpenVoiceSettings,
+    OpenScriptWindow,
+    OpenScriptImport,
+    OpenIntegrationsSettings,
+    TriggerQuickInput,
+    OpenProfilesSettings,
+}
+
+#[derive(Clone, Copy)]
+struct ActionSpec {
+    key: &'static str,
+    label_key: &'static str,
+    primary: bool,
+    kind: CardActionKind,
+}
+
+#[derive(Clone, Copy)]
+struct CardSpec {
+    key: &'static str,
+    icon: Icon,
+    title_key: &'static str,
+    steps: [&'static str; 3],
+    actions: &'static [ActionSpec],
+}
+
+const CARDS: [CardSpec; 7] = [
+    CardSpec {
+        key: "playbook-card-stickers",
+        icon: ti::STICKER,
+        title_key: "playbook-stickers-title",
+        steps: [
+            "playbook-stickers-step-1",
+            "playbook-stickers-step-2",
+            "playbook-stickers-step-3",
+        ],
+        actions: &[
+            ActionSpec {
+                key: "playbook-action-stickers-drawer",
+                label_key: "playbook-stickers-action",
+                primary: true,
+                kind: CardActionKind::OpenStickersDrawer,
+            },
+            ActionSpec {
+                key: "playbook-action-stickers-settings",
+                label_key: "playbook-open-assets",
+                primary: false,
+                kind: CardActionKind::OpenAssetsSettings,
+            },
+        ],
+    },
+    CardSpec {
+        key: "playbook-card-effects",
+        icon: ti::SPARKLES,
+        title_key: "playbook-effects-title",
+        steps: [
+            "playbook-effects-step-1",
+            "playbook-effects-step-2",
+            "playbook-effects-step-3",
+        ],
+        actions: &[
+            ActionSpec {
+                key: "playbook-action-effects-sample",
+                label_key: "playbook-effects-action",
+                primary: true,
+                kind: CardActionKind::PlayEffectsSample,
+            },
+            ActionSpec {
+                key: "playbook-action-effects-drawer",
+                label_key: "playbook-effects-drawer",
+                primary: false,
+                kind: CardActionKind::OpenEffectsDrawer,
+            },
+        ],
+    },
+    CardSpec {
+        key: "playbook-card-danmaku",
+        icon: ti::MESSAGES,
+        title_key: "playbook-danmaku-title",
+        steps: [
+            "playbook-danmaku-step-1",
+            "playbook-danmaku-step-2",
+            "playbook-danmaku-step-3",
+        ],
+        actions: &[
+            ActionSpec {
+                key: "playbook-action-danmaku-window",
+                label_key: "playbook-danmaku-action",
+                primary: true,
+                kind: CardActionKind::OpenChatWindow,
+            },
+            ActionSpec {
+                key: "playbook-action-danmaku-settings",
+                label_key: "playbook-open-platforms",
+                primary: false,
+                kind: CardActionKind::OpenPlatformsSettings,
+            },
+        ],
+    },
+    CardSpec {
+        key: "playbook-card-voice",
+        icon: ti::MICROPHONE,
+        title_key: "playbook-voice-title",
+        steps: [
+            "playbook-voice-step-1",
+            "playbook-voice-step-2",
+            "playbook-voice-step-3",
+        ],
+        actions: &[
+            ActionSpec {
+                key: "playbook-action-voice-toggle",
+                label_key: "playbook-voice-action",
+                primary: true,
+                kind: CardActionKind::ToggleSpeech,
+            },
+            ActionSpec {
+                key: "playbook-action-voice-settings",
+                label_key: "playbook-open-voice",
+                primary: false,
+                kind: CardActionKind::OpenVoiceSettings,
+            },
+        ],
+    },
+    CardSpec {
+        key: "playbook-card-script",
+        icon: ti::FILE_TEXT,
+        title_key: "playbook-script-title",
+        steps: [
+            "playbook-script-step-1",
+            "playbook-script-step-2",
+            "playbook-script-step-3",
+        ],
+        actions: &[
+            ActionSpec {
+                key: "playbook-action-script-window",
+                label_key: "playbook-script-action",
+                primary: true,
+                kind: CardActionKind::OpenScriptWindow,
+            },
+            ActionSpec {
+                key: "playbook-action-script-import",
+                label_key: "playbook-script-import",
+                primary: false,
+                kind: CardActionKind::OpenScriptImport,
+            },
+        ],
+    },
+    CardSpec {
+        key: "playbook-card-avatar",
+        icon: ti::LINK,
+        title_key: "playbook-avatar-title",
+        steps: [
+            "playbook-avatar-step-1",
+            "playbook-avatar-step-2",
+            "playbook-avatar-step-3",
+        ],
+        actions: &[ActionSpec {
+            key: "playbook-action-avatar-settings",
+            label_key: "playbook-avatar-action",
+            primary: true,
+            kind: CardActionKind::OpenIntegrationsSettings,
+        }],
+    },
+    CardSpec {
+        key: "playbook-card-profiles",
+        icon: ti::BOLT,
+        title_key: "playbook-profiles-title",
+        steps: [
+            "playbook-profiles-step-1",
+            "playbook-profiles-step-2",
+            "playbook-profiles-step-3",
+        ],
+        actions: &[
+            ActionSpec {
+                key: "playbook-action-quick-summon",
+                label_key: "playbook-profiles-action",
+                primary: true,
+                kind: CardActionKind::TriggerQuickInput,
+            },
+            ActionSpec {
+                key: "playbook-action-profiles-settings",
+                label_key: "playbook-open-profiles",
+                primary: false,
+                kind: CardActionKind::OpenProfilesSettings,
+            },
+        ],
+    },
+];
+
+/// Playbook overlay panel inside the Input Workbench.
+pub fn overlay_panel(ui: Ui) -> AnyView {
+    dynamic(
+        move || ui.locale.get(),
+        move |_| {
+            let header = widget(
+                Stack::bar(0.0)
+                    .gap_step(gap::step::CONTROL)
+                    .padding_step(inset::step::BAR_X, inset::step::BAR_Y)
+                    .surface(SemanticColorRole::Surface)
+                    .align(AlignSpec::Center)
+                    .width(LengthSpec::Fill)
+                    .with_layout(|l| l.flex_shrink = Some(0.0)),
+            )
+            .children((
+                widget(
+                    IconGlyph::new(ti::COMPASS)
+                        .size(icon::MD)
+                        .role(SemanticColorRole::Accent),
+                ),
+                widget(Text::new(ui.now_t("playbook-title")).style(Type::Title.style())),
+                kit::spacer(),
+                widget(
+                    IconButton::new(ti::X, ui.now_t("playbook-close"))
+                        .kind(ButtonKind::Ghost)
+                        .size(ControlSize::Small)
+                        .with_tooltip(ui.now_t("playbook-close")),
+                )
+                .key("playbook-close")
+                .on_cx(move |_, _: &Activate, cx| {
+                    ui.input_popup.set(InputPopupPanel::None);
+                    cx.dispatch_program_all(Msg::Window(WindowMsg::SetInputPopup(
+                        InputPopupPanel::None,
+                    )));
+                }),
+            ));
+
+            let cards: Vec<AnyView> = CARDS
+                .iter()
+                .map(|spec| scenario_card(ui, *spec, true))
+                .collect();
+
+            let body = widget(
+                ScrollView::new(ScrollAxes::Vertical).with_layout(|l| {
+                    l.width = Some(LengthSpec::Fill);
+                    l.height = Some(LengthSpec::Px(0.0));
+                    l.min_width = Some(LengthSpec::Px(0.0));
+                    l.min_height = Some(LengthSpec::Px(0.0));
+                    l.flex_grow = Some(1.0);
+                    l.flex_shrink = Some(1.0);
+                }),
+            )
+            .key("playbook-overlay-scroll")
+            .children(
+                widget(
+                    Stack::column(0.0)
+                        .gap_step(gap::step::CONTROL)
+                        .padding_step(inset::step::PANEL, inset::step::PANEL)
+                        .width(LengthSpec::Fill),
+                )
+                .children((Type::Caption.view(ui.now_t("playbook-subtitle")), cards)),
+            );
+
+            widget(
+                Stack::fill_column(0.0)
+                    .surface(SemanticColorRole::Background)
+                    .with_layout(|l| {
+                        l.min_width = Some(LengthSpec::Px(0.0));
+                        l.min_height = Some(LengthSpec::Px(0.0));
+                    }),
+            )
+            .key("playbook-overlay-panel")
+            .children((header, kit::rule(), body))
+            .into_any()
+        },
+    )
+    .into_any()
+}
+
+/// Playbook section/view inside the Settings window.
+pub fn settings_view(ui: Ui) -> AnyView {
+    dynamic(
+        move || ui.locale.get(),
+        move |_| {
+            let cards: Vec<AnyView> = CARDS
+                .iter()
+                .map(|spec| scenario_card(ui, *spec, false))
+                .collect();
+            widget(
+                Stack::column(0.0)
+                    .gap_step(gap::step::CONTROL)
+                    .width(LengthSpec::Fill),
+            )
+            .key("playbook-settings-view")
+            .children((
+                Type::Lead.view(ui.now_t("playbook-subtitle")),
+                widget(
+                    Stack::row(0.0)
+                        .gap_step(gap::step::CONTROL)
+                        .align(AlignSpec::Stretch)
+                        .wrap(true)
+                        .width(LengthSpec::Fill),
+                )
+                .children(cards),
+            ))
+            .into_any()
+        },
+    )
+    .into_any()
+}
+
+fn scenario_card(ui: Ui, spec: CardSpec, in_overlay: bool) -> AnyView {
+    let header = widget(
+        Stack::row(0.0)
+            .gap_step(gap::step::CONTROL)
+            .align(AlignSpec::Center)
+            .width(LengthSpec::Fill),
+    )
+    .children((
+        kit::icon_tile(spec.icon, icon::LG, Tone::Accent),
+        widget(Text::new(ui.now_t(spec.title_key)).style(Type::Strong.style())),
+    ));
+
+    let steps: Vec<AnyView> = spec
+        .steps
+        .iter()
+        .enumerate()
+        .map(|(i, key)| {
+            let mut style = Type::Caption.style();
+            Arc::make_mut(&mut style.layout).min_width = Some(LengthSpec::Px(0.0));
+            widget(
+                Text::new(format!("{}. {}", i + 1, ui.now_t(key)))
+                    .style(style)
+                    .color(SemanticColorRole::Muted),
+            )
+            .into_any()
+        })
+        .collect();
+
+    let buttons: Vec<AnyView> = spec
+        .actions
+        .iter()
+        .map(|action| {
+            let kind = action.kind;
+            let button_kind = if action.primary {
+                ButtonKind::Primary
+            } else {
+                ButtonKind::Subtle
+            };
+            widget(
+                Button::new(ui.now_t(action.label_key))
+                    .kind(button_kind)
+                    .size(ControlSize::Small),
+            )
+            .key(action.key)
+            .on_cx(move |_, _: &Activate, cx| {
+                dispatch_card_action(ui, kind, in_overlay, cx);
+            })
+            .into_any()
+        })
+        .collect();
+
+    let mut card = kit::panel();
+    if in_overlay {
+        card = card.width(LengthSpec::Fill);
+    } else {
+        card = card
+            .width(LengthSpec::Px(PLAYBOOK_CARD_MIN_W))
+            .grow(1.0)
+            .shrink(1.0)
+            .with_layout(|l| l.min_width = Some(LengthSpec::Px(PLAYBOOK_CARD_MIN_W)));
+    }
+
+    widget(card)
+        .key(spec.key)
+        .children((
+            header,
+            widget(Stack::column(0.0).gap_step(gap::step::HAIR)).children(steps),
+            widget(
+                Stack::row(0.0)
+                    .gap_step(gap::step::TIGHT)
+                    .wrap(true)
+                    .width(LengthSpec::Fill),
+            )
+            .children(buttons),
+        ))
+        .into_any()
+}
+
+fn dispatch_card_action(
+    ui: Ui,
+    kind: CardActionKind,
+    in_overlay: bool,
+    cx: &mut nana_ui::runtime::ViewContext<'_, Button>,
+) {
+    let mut close_overlay = || {
+        if in_overlay {
+            ui.input_popup.set(InputPopupPanel::None);
+            cx.dispatch_program_all(Msg::Window(WindowMsg::SetInputPopup(
+                InputPopupPanel::None,
+            )));
+        }
+    };
+    match kind {
+        CardActionKind::OpenStickersDrawer => {
+            ui.input_popup.set(InputPopupPanel::Stickers);
+            let next = nanatype_settings::InputDockLayout {
+                tab: nanatype_settings::InputDockTab::Stickers,
+                collapsed: false,
+                ..ui.input_dock.get_untracked()
+            };
+            cx.dispatch_program_all(Msg::Chat(ChatMsg::Dock(next)));
+            cx.dispatch_program_all(Msg::Window(WindowMsg::SetInputPopup(
+                InputPopupPanel::Stickers,
+            )));
+            if !in_overlay {
+                cx.dispatch_program_all(Msg::Window(WindowMsg::Show(WindowKind::Input)));
+            }
+        }
+        CardActionKind::OpenAssetsSettings => {
+            cx.dispatch_program_all(Msg::Window(settings_target(SettingsTarget::Assets)));
+        }
+        CardActionKind::PlayEffectsSample => {
+            let line = if I18N.has("playbook-effects-sample-line") {
+                ui.now_t("playbook-effects-sample-line")
+            } else {
+                FALLBACK_EFFECTS_SAMPLE.to_owned()
+            };
+            cx.dispatch_program_all(Msg::Core(Cmd::SendMarkup(line)));
+        }
+        CardActionKind::OpenEffectsDrawer => {
+            ui.input_popup.set(InputPopupPanel::Effects);
+            let next = nanatype_settings::InputDockLayout {
+                tab: nanatype_settings::InputDockTab::Controls,
+                collapsed: false,
+                ..ui.input_dock.get_untracked()
+            };
+            cx.dispatch_program_all(Msg::Chat(ChatMsg::Dock(next)));
+            cx.dispatch_program_all(Msg::Window(WindowMsg::SetInputPopup(
+                InputPopupPanel::Effects,
+            )));
+            if !in_overlay {
+                cx.dispatch_program_all(Msg::Window(WindowMsg::Show(WindowKind::Input)));
+            }
+        }
+        CardActionKind::OpenChatWindow => {
+            close_overlay();
+            cx.dispatch_program_all(Msg::Chat(ChatMsg::Show));
+        }
+        CardActionKind::OpenPlatformsSettings => {
+            cx.dispatch_program_all(Msg::Window(settings_target(SettingsTarget::Platforms)));
+        }
+        CardActionKind::ToggleSpeech => {
+            cx.dispatch_program_all(Msg::Speech(SpeechMsg::Toggle));
+        }
+        CardActionKind::OpenVoiceSettings => {
+            cx.dispatch_program_all(Msg::Window(settings_target(SettingsTarget::Voice)));
+        }
+        CardActionKind::OpenScriptWindow => {
+            close_overlay();
+            cx.dispatch_program_all(Msg::Edit(Box::new(|s| {
+                s.general.input_mode = InputMode::Script;
+            })));
+            cx.dispatch_program_all(Msg::Window(WindowMsg::Show(WindowKind::Script)));
+        }
+        CardActionKind::OpenScriptImport => {
+            close_overlay();
+            cx.dispatch_program_all(Msg::Edit(Box::new(|s| {
+                s.general.input_mode = InputMode::Script;
+            })));
+            cx.dispatch_program_all(Msg::Window(WindowMsg::Show(WindowKind::Script)));
+            cx.dispatch_program_all(Msg::Script(ScriptMsg::OpenImport { edit: false }));
+        }
+        CardActionKind::OpenIntegrationsSettings => {
+            cx.dispatch_program_all(Msg::Window(settings_target(SettingsTarget::Integrations)));
+        }
+        CardActionKind::TriggerQuickInput => {
+            close_overlay();
+            cx.dispatch_program_all(Msg::Hotkey(GlobalAction::QuickInput));
+        }
+        CardActionKind::OpenProfilesSettings => {
+            cx.dispatch_program_all(Msg::Window(settings_target(SettingsTarget::Profiles)));
+        }
+    }
+}

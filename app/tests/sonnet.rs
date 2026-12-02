@@ -176,7 +176,7 @@ fn sonnet_renders_finite_glyph_light_and_synchronized_retirement() {
 fn sonnet_preview_plays_once_and_stops_its_clock() {
     let skin = common::skin("nanatype.sonnet");
     let ui = Ui::new(Arc::new(Settings::default()), skin.clone(), Locale::ZhCn);
-    ui.page.set(nanatype::ui::settings::Page::Skins);
+    ui.page.set(nanatype::ui::settings::Page::LookPlayback);
     ui.shader_preview.set(true);
     let doc = nanatype_markup::parse("十四行诗 Sonnet").doc;
     let mut session = common::session().mount_at(100_000, 992, 222, move || {

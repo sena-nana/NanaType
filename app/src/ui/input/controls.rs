@@ -344,7 +344,7 @@ fn tile_view(ui: Ui, tile: Tile, query: Signal<String>, hint: Signal<Option<Stri
     widget(
         Button::new("")
             .accessible_name(tile.label)
-            .kind(ButtonKind::Text)
+            .kind(ButtonKind::Ghost)
             .style(st),
     )
     .children(row)
@@ -410,7 +410,7 @@ fn heading(ui: Ui, group: &Group, index: u8, query: Signal<String>) -> AnyView {
     widget(
         Button::new("")
             .accessible_name(group.title.clone())
-            .kind(ButtonKind::Text)
+            .kind(ButtonKind::Ghost)
             .size(ControlSize::Small)
             .style(st),
     )

@@ -220,7 +220,7 @@ fn local(ui: Ui) -> Vec<Row> {
             Some("about-diagnostics-hint"),
             icon_action(ui, "about-export", ti::UPLOAD, || Msg::ExportDiagnostics),
         ),
-        // The first-run guide again, from its first step, on General.
+        // Reopen the 3-step onboarding inside the Input Workbench.
         row(
             ui,
             "about-setup-guide",
@@ -236,7 +236,7 @@ fn local(ui: Ui) -> Vec<Row> {
                     s.general.onboarding_done = false;
                     s.general.onboarding_step = 0;
                 }));
-                cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsPage(Page::General)));
+                cx.dispatch_program_all(Msg::Window(WindowMsg::Show(WindowKind::Input)));
             })
             .into_any(),
         ),

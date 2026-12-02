@@ -5,11 +5,6 @@ mod spout;
 
 use super::*;
 
-pub(super) use self::capture::display_source;
-pub(super) use self::obs_wizard::{
-    obs_address, obs_password_field, sample_step, shared_steps, step, step_text,
-};
-
 /// How an output's settings are read and written.
 type Read = fn(&Settings) -> &nanatype_settings::SpoutOutput;
 type Write = fn(&mut Settings) -> &mut nanatype_settings::SpoutOutput;
@@ -33,7 +28,6 @@ pub(super) fn output(ui: Ui) -> AnyView {
     widget(Stack::column(0.0).gap_step(gap::step::SECTION))
         .children((
             section(ui, "output-obs-title", vec![obs_wizard::obs_guide(ui)]),
-            obs_wizard::obs_link(ui),
             section_with(
                 ui,
                 if cfg!(target_os = "macos") {
@@ -43,6 +37,14 @@ pub(super) fn output(ui: Ui) -> AnyView {
                 },
                 senders,
             ),
+        ))
+        .into_any()
+}
+
+pub(super) fn output_advanced(ui: Ui) -> AnyView {
+    widget(Stack::column(0.0).gap_step(gap::step::SECTION))
+        .children((
+            obs_wizard::obs_link(ui),
             // GPU and CPU scheduling are Windows controls.
             cfg!(windows).then(|| section(ui, "output-performance", performance::performance(ui))),
         ))

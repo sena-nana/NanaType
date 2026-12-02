@@ -233,12 +233,14 @@ impl App {
 
     pub(super) fn script_mode_changed(&mut self, previous: InputMode) {
         if self.script_mode() {
+            self.shell.windows.open_script();
             if self.session.script.script.is_none() {
                 self.open_script_form(false);
             } else if self.session.core.draft().is_blank() {
                 self.script_load_current();
             }
         } else if previous == InputMode::Script {
+            self.shell.windows.close_script();
             // Leaving: an untouched line goes; anything typed stays.
             let unchanged = self.session.script.loaded
                 && self

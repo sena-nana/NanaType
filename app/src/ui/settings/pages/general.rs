@@ -1,20 +1,8 @@
 use super::assets::remove_button;
 use super::*;
 
-/// While the first-run guide is open it asks for the language and name
-/// itself; the settings wait until it is done.
 pub(super) fn general(ui: Ui) -> AnyView {
-    dynamic(
-        move || ui.settings.with(|s| s.general.onboarding_done),
-        move |done| {
-            if *done {
-                settings_body(ui)
-            } else {
-                super::onboarding::onboarding(ui)
-            }
-        },
-    )
-    .into_any()
+    settings_body(ui)
 }
 
 /// Edit character `i`, if it is still there.
@@ -408,6 +396,18 @@ fn quick_preview(ui: Ui) -> AnyView {
 }
 
 fn settings_body(ui: Ui) -> AnyView {
+    use nanatype_settings::CloseAction;
+    let close_options = select_keys(
+        ui,
+        &[
+            ("ask", crate::ui::close_action_label_key(CloseAction::Ask)),
+            (
+                "tray",
+                crate::ui::close_action_label_key(CloseAction::MinimizeToTray),
+            ),
+            ("quit", crate::ui::close_action_label_key(CloseAction::Quit)),
+        ],
+    );
     widget(Stack::column(0.0).gap_step(gap::step::SECTION))
         .children((
             section(
@@ -468,23 +468,46 @@ fn settings_body(ui: Ui) -> AnyView {
                             },
                         ),
                     ),
+                    row(
+                        ui,
+                        "wb-close-action",
+                        None,
+                        select(
+                            ui,
+                            close_options,
+                            |s| match s.general.close_action {
+                                CloseAction::Ask => "ask".into(),
+                                CloseAction::MinimizeToTray => "tray".into(),
+                                CloseAction::Quit => "quit".into(),
+                            },
+                            |s, v| {
+                                s.general.close_action = match v {
+                                    "tray" => CloseAction::MinimizeToTray,
+                                    "quit" => CloseAction::Quit,
+                                    _ => CloseAction::Ask,
+                                }
+                            },
+                        ),
+                    ),
                 ],
             ),
             accessibility(ui),
-            crate::distribution::UPDATES.then(|| section_with(ui, "general-updates", updates(ui))),
+            crate::distribution::UPDATES.then(|| {
+                collapsible_advanced(
+                    ui,
+                    "settings-advanced-title",
+                    section_with(ui, "general-updates", updates(ui)),
+                )
+            }),
         ))
         .into_any()
 }
 
-/// The characters lines can be said by.
-pub(super) fn characters_page(ui: Ui) -> AnyView {
-    characters_section(ui)
-}
-
 /// Profiles, and carrying the settings to another machine.
-pub(super) fn profiles_page(ui: Ui) -> AnyView {
+pub(super) fn roles_profiles_page(ui: Ui) -> AnyView {
     widget(Stack::column(0.0).gap_step(gap::step::SECTION))
         .children((
+            characters_section(ui),
             section(ui, "general-profiles", super::profiles::profiles(ui)),
             section_with(ui, "general-backup", super::profiles::backup(ui)),
         ))
@@ -493,103 +516,92 @@ pub(super) fn profiles_page(ui: Ui) -> AnyView {
 
 /// How the input window is there and how it sends, and the quick bar.
 pub(super) fn input_page(ui: Ui) -> AnyView {
-    widget(Stack::column(0.0).gap_step(gap::step::SECTION))
-        .children((section_with(
+    section(
+        ui,
+        "",
+        vec![
+            row(
+                ui,
+                "general-presence",
+                None,
+                segmented(
+                    ui,
+                    select_keys(
+                        ui,
+                        &[
+                            ("resident", "general-presence-resident"),
+                            ("summon", "general-presence-summon"),
+                        ],
+                    ),
+                    |s| match s.general.input_presence {
+                        InputPresence::Resident => "resident".into(),
+                        InputPresence::Summon => "summon".into(),
+                    },
+                    |s, v| {
+                        s.general.input_presence = if v == "summon" {
+                            InputPresence::Summon
+                        } else {
+                            InputPresence::Resident
+                        }
+                    },
+                ),
+            ),
+            row(
+                ui,
+                "general-mode",
+                None,
+                segmented(
+                    ui,
+                    select_keys(
+                        ui,
+                        &[
+                            ("compose", "mode-compose"),
+                            ("mirror", "mode-mirror"),
+                            ("script", "mode-script"),
+                        ],
+                    ),
+                    |s| match s.general.input_mode {
+                        InputMode::Compose => "compose".into(),
+                        InputMode::Mirror => "mirror".into(),
+                        InputMode::Script => "script".into(),
+                    },
+                    |s, v| {
+                        s.general.input_mode = match v {
+                            "mirror" => InputMode::Mirror,
+                            "script" => InputMode::Script,
+                            _ => InputMode::Compose,
+                        }
+                    },
+                ),
+            ),
+            row(
+                ui,
+                "general-quick-opacity",
+                Some("general-quick-opacity-hint"),
+                percent(
+                    ui,
+                    |s| f64::from(s.general.quick_opacity),
+                    |s, v| s.general.quick_opacity = v as f32,
+                ),
+            ),
+            quick_preview_row(ui),
+        ],
+    )
+}
+
+pub(super) fn mirror_stagger_row(ui: Ui) -> Row {
+    row(
+        ui,
+        "playback-stagger",
+        None,
+        slider(
             ui,
-            "",
-            vec![
-                (
-                    row(
-                        ui,
-                        "general-presence",
-                        None,
-                        segmented(
-                            ui,
-                            select_keys(
-                                ui,
-                                &[
-                                    ("resident", "general-presence-resident"),
-                                    ("summon", "general-presence-summon"),
-                                ],
-                            ),
-                            |s| match s.general.input_presence {
-                                InputPresence::Resident => "resident".into(),
-                                InputPresence::Summon => "summon".into(),
-                            },
-                            |s, v| {
-                                s.general.input_presence = if v == "summon" {
-                                    InputPresence::Summon
-                                } else {
-                                    InputPresence::Resident
-                                }
-                            },
-                        ),
-                    ),
-                    None,
-                ),
-                (
-                    row(
-                        ui,
-                        "general-mode",
-                        None,
-                        segmented(
-                            ui,
-                            select_keys(
-                                ui,
-                                &[
-                                    ("compose", "mode-compose"),
-                                    ("mirror", "mode-mirror"),
-                                    ("script", "mode-script"),
-                                ],
-                            ),
-                            |s| match s.general.input_mode {
-                                InputMode::Compose => "compose".into(),
-                                InputMode::Mirror => "mirror".into(),
-                                InputMode::Script => "script".into(),
-                            },
-                            |s, v| {
-                                s.general.input_mode = match v {
-                                    "mirror" => InputMode::Mirror,
-                                    "script" => InputMode::Script,
-                                    _ => InputMode::Compose,
-                                }
-                            },
-                        ),
-                    ),
-                    None,
-                ),
-                shown_if(
-                    row(
-                        ui,
-                        "playback-stagger",
-                        None,
-                        slider(
-                            ui,
-                            (0.0, 120.0, 5.0),
-                            "ms",
-                            |s| f64::from(s.playback.mirror_stagger_ms),
-                            |s, v| s.playback.mirror_stagger_ms = v as u32,
-                        ),
-                    ),
-                    move || mirror(ui),
-                ),
-                (
-                    row(
-                        ui,
-                        "general-quick-opacity",
-                        Some("general-quick-opacity-hint"),
-                        percent(
-                            ui,
-                            |s| f64::from(s.general.quick_opacity),
-                            |s, v| s.general.quick_opacity = v as f32,
-                        ),
-                    ),
-                    None,
-                ),
-                (quick_preview_row(ui), None),
-            ],
-        ),))
-        .into_any()
+            (0.0, 120.0, 5.0),
+            "ms",
+            |s| f64::from(s.playback.mirror_stagger_ms),
+            |s, v| s.playback.mirror_stagger_ms = v as u32,
+        ),
+    )
 }
 
 /// Automatic checks, and an extra proxy for reaching GitHub.

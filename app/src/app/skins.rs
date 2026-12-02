@@ -15,7 +15,6 @@ impl App {
                     self.notice(text, true);
                 }
                 self.refresh_skin_rows();
-                self.sync_tray_skins();
                 if id == self.settings.skin.id {
                     self.edit(|s| s.skin.id = nanatype_theme::DEFAULT_SKIN.into());
                 }
@@ -232,7 +231,6 @@ impl App {
         match self.appearance.registry.duplicate(base, &id, &name, &over) {
             Ok(dir) => {
                 self.refresh_skin_rows();
-                self.sync_tray_skins();
                 self.edit(|s| {
                     if let Some(profile) = profile {
                         s.skin.personalizations.insert(id.clone(), profile);

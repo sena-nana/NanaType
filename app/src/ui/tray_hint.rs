@@ -6,7 +6,7 @@ use std::sync::Arc;
 use nana_ui::ButtonKind;
 use nana_ui::icons_tabler as ti;
 use nana_ui::runtime::view::{IntoView, widget};
-use nana_ui::runtime::{Activate, IconButton, Stack, Text};
+use nana_ui::runtime::{Activate, Button, IconButton, Stack, Text};
 use nana_ui_core::{
     AlignSpec, BackgroundImage, BackgroundImageFit, ControlSize, LengthSpec, RadiusTier,
     SemanticColorRole,
@@ -16,6 +16,7 @@ use super::{I18N, Ui};
 use crate::msg::{Msg, WindowMsg};
 use crate::ui::kit::theme::{Chrome, palette};
 use crate::ui::kit::{self, Type, gap, inset};
+use crate::windows::WindowKind;
 
 const ILLUSTRATION_W: f32 = 112.0;
 const ILLUSTRATION_H: f32 = 80.0;
@@ -152,6 +153,42 @@ pub fn tray_hint_window(ui: Ui) -> impl IntoView {
         }
     });
 
+    let reopen = widget(
+        Button::new(ui.now_t("tray-hint-reopen"))
+            .kind(ButtonKind::Primary)
+            .size(ControlSize::Small),
+    )
+    .key("tray-hint-reopen")
+    .bind(move |b: &mut Button| {
+        let next = I18N.t_in(ui.locale.get(), "tray-hint-reopen");
+        if b.label != next {
+            b.label = next;
+        }
+    })
+    .on_cx(move |_, _: &Activate, cx| {
+        cx.dispatch_program_all(Msg::Window(WindowMsg::Show(WindowKind::Input)));
+    });
+
+    let quit = widget(Button::new(ui.now_t("tray-hint-quit")).size(ControlSize::Small))
+        .key("tray-hint-quit")
+        .bind(move |b: &mut Button| {
+            let next = I18N.t_in(ui.locale.get(), "tray-hint-quit");
+            if b.label != next {
+                b.label = next;
+            }
+        })
+        .on_cx(move |_, _: &Activate, cx| {
+            cx.dispatch_program_all(Msg::Quit);
+        });
+
+    let actions = widget(
+        Stack::row(0.0)
+            .gap_step(gap::step::CONTROL)
+            .align(AlignSpec::Center)
+            .width(LengthSpec::Fill),
+    )
+    .children((reopen, quit));
+
     let illustration = widget(
         Stack::row(0.0)
             .width(LengthSpec::Px(ILLUSTRATION_W))
@@ -178,6 +215,7 @@ pub fn tray_hint_window(ui: Ui) -> impl IntoView {
 
     widget(
         Stack::fill_row(0.0)
+            .height(LengthSpec::Fill)
             .gap_step(gap::step::GROUP)
             .padding_step(inset::step::PANEL, inset::step::PANEL)
             .align(AlignSpec::Center)
@@ -188,7 +226,7 @@ pub fn tray_hint_window(ui: Ui) -> impl IntoView {
     .key("tray-hint-window")
     .children((
         illustration,
-        widget(kit::grow_column(gap::TIGHT)).children((header, body)),
+        widget(kit::grow_column(gap::TIGHT)).children((header, body, actions)),
     ))
 }
 
@@ -225,7 +263,7 @@ mod tests {
     }
 
     #[test]
-    fn tray_hint_window_paints_svg_keeps_bounds_and_dismisses_on_close() {
+    fn tray_hint_window_paints_svg_keeps_bounds_and_dispatches_actions() {
         let skin = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"))
             .load(nanatype_theme::DEFAULT_SKIN)
             .unwrap()
@@ -233,78 +271,137 @@ mod tests {
         let (w, h) = crate::windows::TRAY_HINT_SIZE;
 
         for locale in Locale::ALL {
-            let ui = Ui::new(Arc::new(Settings::default()), skin.clone(), locale);
-            let id = DocumentId::new(1).unwrap();
-            let mut doc = RuntimeDocument::new(id);
-            doc.context_mut()
-                .set_theme_tokens(crate::ui::kit::theme::compile(false))
-                .unwrap();
-            nanatype_frame::apply_locale(doc.context_mut(), locale);
-            doc.context_mut()
-                .mount_view_root(id, move || tray_hint_window(ui))
-                .unwrap();
-            let mut session = RuntimeAgentSession::new(doc, w as u32, h as u32).unwrap();
-            for _ in 0..4 {
-                session.flush().unwrap();
-            }
+            for dark in [false, true] {
+                for scale in [1.0f32, 1.5, 2.0] {
+                    let ui = Ui::new(Arc::new(Settings::default()), skin.clone(), locale);
+                    ui.chrome_dark.set(dark);
+                    let id = DocumentId::new(1).unwrap();
+                    let mut doc = RuntimeDocument::new(id);
+                    doc.context_mut()
+                        .set_theme_tokens(crate::ui::kit::theme::compile(dark))
+                        .unwrap();
+                    nanatype_frame::apply_locale(doc.context_mut(), locale);
+                    doc.context_mut()
+                        .mount_view_root(id, move || tray_hint_window(ui))
+                        .unwrap();
+                    let mut session =
+                        RuntimeAgentSession::new_scaled(doc, w as u32, h as u32, scale).unwrap();
+                    for _ in 0..4 {
+                        session.flush().unwrap();
+                    }
 
-            let dump = session.accessibility_dump();
-            let close = dump
-                .iter()
-                .find(|n| n.role == "button")
-                .expect("close button in tray hint");
-            let expected_close = I18N.t_in(locale, "tray-hint-close");
-            assert_eq!(close.label.as_deref(), Some(expected_close.as_str()));
-            assert!(close.bounds.x >= 0.0 && close.bounds.x + close.bounds.width <= w + 0.5);
-            assert!(close.bounds.y >= 0.0 && close.bounds.y + close.bounds.height <= h + 0.5);
+                    let dump = session.accessibility_dump();
+                    let find_btn = |key: &str| {
+                        let expected = I18N.t_in(locale, key);
+                        dump.iter()
+                            .find(|n| {
+                                n.role == "button" && n.label.as_deref() == Some(expected.as_str())
+                            })
+                            .cloned()
+                            .unwrap_or_else(|| {
+                                panic!("missing {key} ({expected}) in {locale:?}@{scale}")
+                            })
+                    };
+                    let close = find_btn("tray-hint-close");
+                    let reopen = find_btn("tray-hint-reopen");
+                    let quit = find_btn("tray-hint-quit");
 
-            // Check that all text nodes stay inside the window bounds without clipping.
-            for node in &dump {
-                if node.role == "text" && node.bounds.width > 0.0 {
-                    assert!(
-                        node.bounds.x >= 0.0 && node.bounds.x + node.bounds.width <= w + 0.5,
-                        "{locale:?} text horizontal overflow: {:?}",
-                        node
-                    );
-                    assert!(
-                        node.bounds.y >= 0.0 && node.bounds.y + node.bounds.height <= h + 0.5,
-                        "{locale:?} text vertical overflow: {:?}",
-                        node
-                    );
+                    for btn in [&close, &reopen, &quit] {
+                        assert!(
+                            btn.bounds.x >= 0.0 && btn.bounds.x + btn.bounds.width <= w + 0.5,
+                            "{locale:?}@{scale} button horizontal overflow: {btn:?}"
+                        );
+                        assert!(
+                            btn.bounds.y >= 0.0 && btn.bounds.y + btn.bounds.height <= h + 0.5,
+                            "{locale:?}@{scale} button vertical overflow: {btn:?}"
+                        );
+                    }
+
+                    // Check that all text nodes stay inside the window bounds without clipping.
+                    for node in &dump {
+                        if node.role == "text" && node.bounds.width > 0.0 {
+                            assert!(
+                                node.bounds.x >= 0.0
+                                    && node.bounds.x + node.bounds.width <= w + 0.5,
+                                "{locale:?}@{scale} text horizontal overflow: {:?}",
+                                node
+                            );
+                            assert!(
+                                node.bounds.y >= 0.0
+                                    && node.bounds.y + node.bounds.height <= h + 0.5,
+                                "{locale:?}@{scale} text vertical overflow: {:?}",
+                                node
+                            );
+                        }
+                    }
+
+                    // Confirm resvg decoded and painted the SVG illustration on the left side
+                    // and that the card surface fills the entire window height (no dead bottom gap).
+                    if scale == 1.0 && !dark {
+                        let (size, rgba) = session.screenshot_rgba().unwrap();
+                        let bottom_idx = (((size.height - 4) * size.width + size.width / 2) * 4) as usize;
+                        assert_eq!(
+                            rgba[bottom_idx + 3],
+                            255,
+                            "{locale:?}: tray-hint-window surface must fill bottom of {w}x{h}"
+                        );
+                        let mut unique_colors = std::collections::HashSet::new();
+                        for py in 24..size.height.saturating_sub(24) {
+                            for px in 20..120.min(size.width) {
+                                let idx = ((py * size.width + px) * 4) as usize;
+                                unique_colors.insert([
+                                    rgba[idx],
+                                    rgba[idx + 1],
+                                    rgba[idx + 2],
+                                    rgba[idx + 3],
+                                ]);
+                            }
+                        }
+                        assert!(
+                            unique_colors.len() > 8,
+                            "{locale:?}: expected non-uniform SVG pixels, got {}",
+                            unique_colors.len()
+                        );
+                    }
+
+                    if scale == 1.0 && !dark {
+                        let click = |s: &mut RuntimeAgentSession,
+                                     btn: &nana_ui_devtools::agent::AccessibilityDumpNode| {
+                            s.click_xy(
+                                btn.bounds.x + btn.bounds.width / 2.0,
+                                btn.bounds.y + btn.bounds.height / 2.0,
+                            )
+                            .unwrap();
+                            s.flush().unwrap();
+                            s.document_mut().context_mut().take_program_messages()
+                        };
+
+                        let msgs = click(&mut session, &close);
+                        assert!(
+                            msgs.into_iter().any(|m| m
+                                .downcast::<Msg>()
+                                .is_ok_and(|msg| matches!(*msg, Msg::Window(WindowMsg::DismissTrayHint)))),
+                            "{locale:?}: close click must emit DismissTrayHint"
+                        );
+
+                        let msgs = click(&mut session, &reopen);
+                        assert!(
+                            msgs.into_iter().any(|m| m.downcast::<Msg>().is_ok_and(|msg| matches!(
+                                *msg,
+                                Msg::Window(WindowMsg::Show(WindowKind::Input))
+                            ))),
+                            "{locale:?}: reopen click must emit Show(Input)"
+                        );
+
+                        let msgs = click(&mut session, &quit);
+                        assert!(
+                            msgs.into_iter()
+                                .any(|m| m.downcast::<Msg>().is_ok_and(|msg| matches!(*msg, Msg::Quit))),
+                            "{locale:?}: quit click must emit Quit"
+                        );
+                    }
                 }
             }
-
-            // Confirm resvg decoded and painted the SVG illustration on the left side.
-            let (size, rgba) = session.screenshot_rgba().unwrap();
-            let mut unique_colors = std::collections::HashSet::new();
-            for py in 24..size.height.saturating_sub(24) {
-                for px in 20..120.min(size.width) {
-                    let idx = ((py * size.width + px) * 4) as usize;
-                    unique_colors.insert([rgba[idx], rgba[idx + 1], rgba[idx + 2], rgba[idx + 3]]);
-                }
-            }
-            assert!(
-                unique_colors.len() > 8,
-                "{locale:?}: expected non-uniform SVG pixels, got {}",
-                unique_colors.len()
-            );
-
-            // Clicking the close button dispatches DismissTrayHint.
-            let cx = close.bounds.x + close.bounds.width / 2.0;
-            let cy = close.bounds.y + close.bounds.height / 2.0;
-            session.click_xy(cx, cy).unwrap();
-            session.flush().unwrap();
-            let msgs = session
-                .document_mut()
-                .context_mut()
-                .take_program_messages();
-            assert!(
-                msgs.into_iter().any(|m| {
-                    m.downcast::<Msg>()
-                        .is_ok_and(|msg| matches!(*msg, Msg::Window(WindowMsg::DismissTrayHint)))
-                }),
-                "{locale:?}: close click must emit DismissTrayHint"
-            );
         }
     }
 }

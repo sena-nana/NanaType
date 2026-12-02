@@ -60,9 +60,11 @@ impl Action {
     pub(crate) fn message(self, kind: WindowKind) -> Msg {
         match self {
             Self::Skin(id) => Msg::Edit(Box::new(move |s| s.skin.id = id)),
-            Self::AdjustSkin => {
-                Msg::Window(WindowMsg::SettingsPage(crate::ui::settings::Page::Skins))
-            }
+            Self::AdjustSkin => Msg::Window(WindowMsg::SettingsTarget {
+                page: crate::ui::settings::Page::LookPlayback,
+                subtab: 0,
+                advanced: false,
+            }),
             Self::VerticalText => Msg::Edit(Box::new(move |s| {
                 let o = kind.overlay_mut(s).expect("broadcast overlay");
                 o.vertical_text = !o.vertical_text;

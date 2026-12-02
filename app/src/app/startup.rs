@@ -116,10 +116,6 @@ pub(super) fn ui(
         ..Default::default()
     });
     ui.input_dock.set(input_dock.normalized());
-    ui.input_sidebar_width
-        .set(nanatype_settings::input_sidebar_width(
-            geometry.input_sidebar_width,
-        ));
     ui.chrome_dark.set(skin_theme::dark_mode(
         settings.accessibility.chrome,
         system_dark,

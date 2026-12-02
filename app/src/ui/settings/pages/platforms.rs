@@ -27,14 +27,45 @@ pub(super) fn tabs(ui: Ui) -> AnyView {
             .size(ControlSize::Small)
             .label(ui.now_t("settings-platforms")),
     )
+    .key("settings-platform-tabs")
     .children(options)
     .into_any()
 }
 
 pub(super) fn platforms(ui: Ui) -> AnyView {
-    dynamic(
-        move || ui.platform_tab.get(),
-        move |platform| crate::ui::sources::platform_page(ui, *platform),
-    )
-    .into_any()
+    widget(Stack::column(0.0).gap_step(gap::step::SECTION))
+        .children((
+            tabs(ui),
+            dynamic(
+                move || ui.platform_tab.get(),
+                move |platform| {
+                    let body = crate::ui::sources::platform_page(ui, *platform);
+                    let plat = *platform;
+                    let comet_on = move || {
+                        ui.settings.with(|s| match plat {
+                            PlatformTab::Bilibili => {
+                                s.integrations.bilibili.enabled
+                                    && s.integrations.bilibili.source
+                                        == nanatype_settings::BilibiliSource::Comet
+                            }
+                            PlatformTab::Other => s.integrations.comet.other_platforms,
+                            PlatformTab::Twitch => false,
+                        })
+                    };
+                    let adv = (plat != PlatformTab::Twitch).then(|| {
+                        widget(Stack::column(0.0))
+                            .visible(comet_on)
+                            .children(collapsible_advanced(
+                                ui,
+                                "settings-advanced-title",
+                                crate::ui::bilibili::comet_advanced(ui),
+                            ))
+                    });
+                    widget(Stack::column(0.0).gap_step(gap::step::SECTION))
+                        .children((body, adv))
+                        .into_any()
+                },
+            ),
+        ))
+        .into_any()
 }

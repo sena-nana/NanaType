@@ -155,6 +155,9 @@ fn violations(code: &str) -> Vec<String> {
 }
 
 fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
+    if !dir.exists() {
+        return;
+    }
     for entry in std::fs::read_dir(dir).unwrap().flatten() {
         let path = entry.path();
         if path.is_dir() {

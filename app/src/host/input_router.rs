@@ -10,8 +10,21 @@ use nanatype_settings::{Hotkey, InputKey, InputKeys};
 use crate::app::App;
 use crate::msg::{EditorMsg, Msg, Shortcut, SpeechMsg, WindowMsg, input_message};
 use crate::services::sounds::Keystroke;
-use crate::ui::Ui;
+use crate::ui::{InputPopupPanel, Ui};
 use crate::windows::WindowKind;
+
+/// Dismiss the topmost Input layer (`close_prompt` -> `input_popup`).
+fn dismiss_input_layer(ui: Ui) -> bool {
+    if ui.close_prompt_open.get_untracked() {
+        ui.close_prompt_open.set(false);
+        return true;
+    }
+    if ui.input_popup.get_untracked().is_open() {
+        ui.input_popup.set(InputPopupPanel::None);
+        return true;
+    }
+    false
+}
 
 const KEYSTROKE_DEDUP: Duration = Duration::from_millis(40);
 
@@ -73,10 +86,17 @@ pub(super) fn key_policy(
             if ui.speech.with_untracked(|s| s.phase.active()) {
                 post.dispatch(Msg::Speech(SpeechMsg::Edit));
             }
+            if ui.input_popup.get_untracked().is_open() {
+                post.dispatch(Msg::Window(WindowMsg::SetInputPopup(InputPopupPanel::None)));
+            }
         }
         let Some((message, consumed)) = action else {
             return false;
         };
+        if matches!(message, Msg::Window(WindowMsg::HideInput)) && dismiss_input_layer(ui) {
+            post.dispatch(Msg::Window(WindowMsg::SetInputPopup(ui.input_popup.get_untracked())));
+            return true;
+        }
         post.dispatch(message);
         consumed
     }
@@ -319,6 +339,18 @@ pub(super) fn handle_window_key(
                 app.shell.windows.dismiss_tray_hint();
                 return Some(true);
             }
+            Some(WindowKind::Input) if app.ui.close_prompt_open.get_untracked() => {
+                app.ui.close_prompt_open.set(false);
+                return Some(true);
+            }
+            Some(WindowKind::Input) if !handled && dismiss_input_layer(app.ui) => {
+                app.set_input_popup(app.ui.input_popup.get_untracked());
+                return Some(true);
+            }
+            Some(WindowKind::InputPopup) if dismiss_input_layer(app.ui) => {
+                app.set_input_popup(app.ui.input_popup.get_untracked());
+                return Some(true);
+            }
             _ => {}
         }
     }
@@ -365,4 +397,35 @@ pub(super) fn handle_window_key(
         return Some(true);
     }
     Some(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::dismiss_input_layer;
+    use crate::ui::{InputPopupPanel, Ui};
+    use nanatype_i18n::Locale;
+    use nanatype_settings::Settings;
+    use std::sync::Arc;
+
+    #[test]
+    fn esc_dismisses_close_prompt_then_input_popup() {
+        let mut settings = Settings::default();
+        settings.general.onboarding_done = true;
+        let ui = Ui::new(
+            Arc::new(settings),
+            Arc::new(nanatype_theme::Skin::default()),
+            Locale::ZhCn,
+        );
+        ui.close_prompt_open.set(true);
+        ui.input_popup.set(InputPopupPanel::Windows);
+
+        assert!(dismiss_input_layer(ui));
+        assert!(!ui.close_prompt_open.get_untracked());
+        assert_eq!(ui.input_popup.get_untracked(), InputPopupPanel::Windows);
+
+        assert!(dismiss_input_layer(ui));
+        assert_eq!(ui.input_popup.get_untracked(), InputPopupPanel::None);
+
+        assert!(!dismiss_input_layer(ui));
+    }
 }

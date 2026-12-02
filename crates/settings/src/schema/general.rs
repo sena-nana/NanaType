@@ -6,7 +6,7 @@ use super::{Hotkey, clamp_f32, clamp_ord, set_if, trim_take};
 /// Most characters a profile keeps.
 pub const MAX_CHARACTERS: usize = 32;
 /// How many steps the first-run guide has.
-pub const ONBOARDING_STEPS: u8 = 5;
+pub const ONBOARDING_STEPS: u8 = 4;
 /// The smallest and largest UI scale, in percent, and its step.
 pub const UI_SCALE: (u32, u32, u32) = (80, 200, 10);
 /// Heights [`AssetSettings::sticker_scale`] keeps, in line heights.
@@ -23,6 +23,15 @@ pub enum StreamRoute {
     ObsWindow,
     /// Another streaming app, capturing the display window.
     OtherWindow,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CloseAction {
+    #[default]
+    Ask,
+    MinimizeToTray,
+    Quit,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -198,6 +207,8 @@ pub struct General {
     pub character: usize,
     pub input_presence: InputPresence,
     pub input_mode: InputMode,
+    /// What happens when closing the main input window (`X`).
+    pub close_action: CloseAction,
     /// Show the draft inside the skin's stream canvas instead of a full editor.
     pub input_skin_preview: bool,
     /// Opacity of the summon hotkey's one-line quick input bar.
@@ -223,6 +234,7 @@ impl Default for General {
             character: 0,
             input_presence: InputPresence::Resident,
             input_mode: InputMode::Compose,
+            close_action: CloseAction::default(),
             input_skin_preview: false,
             quick_opacity: 1.0,
             onboarding_done: false,

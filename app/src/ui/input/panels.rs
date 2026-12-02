@@ -32,7 +32,7 @@ fn swatch_button(label: String, color: [f32; 4]) -> Button {
     }
     Button::new("")
         .accessible_name(label)
-        .kind(ButtonKind::Text)
+        .kind(ButtonKind::Ghost)
         .style(st)
 }
 
@@ -51,7 +51,7 @@ pub(super) fn image_button(label: String, url: String) -> Button {
     st.radius = Some(nana_ui_core::RadiusTier::Sm);
     Button::new("")
         .accessible_name(label)
-        .kind(ButtonKind::Text)
+        .kind(ButtonKind::Ghost)
         .style(st)
 }
 

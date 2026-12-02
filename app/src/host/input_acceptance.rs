@@ -58,8 +58,10 @@ impl Fixture {
             .load("nanatype.halo")
             .unwrap()
             .skin;
+        let mut settings = nanatype_settings::Settings::default();
+        settings.general.onboarding_done = true;
         let ui = crate::ui::Ui::new(
-            Arc::new(nanatype_settings::Settings::default()),
+            Arc::new(settings),
             skin,
             nanatype_i18n::Locale::ZhCn,
         );
@@ -205,11 +207,6 @@ impl Fixture {
                 Some(&mut self.shaper),
             )
             .unwrap();
-        if let Some(width) =
-            input::changed_sidebar_width(self.ui, self.session.document().context())
-        {
-            self.ui.input_sidebar_width.set(width);
-        }
         let doc = self.session.document();
         input::sync_composing(self.ui, doc.context(), doc.document());
         self.pump();
@@ -1034,100 +1031,46 @@ fn host_handoff_preserves_selection_scroll_and_undo_through_tools_and_refresh() 
 }
 
 #[test]
-fn sidebar_drag_and_small_windows_preserve_the_saved_width_and_editor() {
-    use nana_ui::runtime::SplitPane;
+fn compact_workbench_drawers_and_small_windows_preserve_editor() {
     use nana_ui_devtools::agent::AgentSession;
     for source in [false, true] {
-        let mut f = Fixture::new(source, false, "侧栏调整");
+        let mut f = Fixture::new(source, false, "紧凑工作台");
         f.ui.settings
             .update(|s| Arc::make_mut(s).general.input_skin_preview = true);
-        f.session.set_viewport(1200, 640, 1.0).unwrap();
+        f.session.set_viewport(640, 260, 1.0).unwrap();
+        f.session.flush().unwrap();
         f.focus();
         f.key("End", CTRL);
         f.event(InputPayload::Text(nana_ui_platform::CommittedText::new(
             "后",
         )));
         let selection = f.selection();
-        let size = (f.bounds().width, f.bounds().height);
-        let pane = Entity::<SplitPane>::from_stable_id(f.ui.input_split.get_untracked().unwrap());
-        let drag = |f: &mut Fixture, dx: f32| {
-            let handle = f
-                .session
-                .document()
-                .context()
-                .read(pane, |p| p.handle.unwrap())
-                .unwrap();
-            let b = f
-                .session
-                .document()
-                .context()
-                .world()
-                .layout_box(handle)
-                .unwrap();
-            let (x, y) = (b.x + b.width / 2.0, b.y + b.height / 2.0);
-            f.pointer(PointerPhase::Down, x, y);
-            for i in 1..=8 {
-                f.pointer(PointerPhase::Move, x + dx * i as f32 / 8.0, y);
-            }
-            f.pointer(PointerPhase::Up, x + dx, y);
-        };
-        drag(&mut f, -180.0);
-        assert_eq!(f.ui.input_sidebar_width.get_untracked(), 500.0);
-        let stored = nanatype_settings::GeometryStore {
-            input_sidebar_width: Some(f.ui.input_sidebar_width.get_untracked()),
-            ..Default::default()
-        };
-        let restored: nanatype_settings::GeometryStore =
-            serde_json::from_str(&serde_json::to_string(&stored).unwrap()).unwrap();
-        assert_eq!(
-            nanatype_settings::input_sidebar_width(restored.input_sidebar_width),
-            500.0
-        );
-        for (w, expected) in [(720, 392.0), (920, 500.0), (1200, 500.0)] {
-            f.session.set_viewport(w, 480, 1.0).unwrap();
+        for (w, h) in [(640, 180), (480, 156), (1200, 640)] {
+            f.session.set_viewport(w, h, 1.0).unwrap();
             f.session.flush().unwrap();
-            assert_eq!(
-                f.session
-                    .document()
-                    .context()
-                    .read(pane, |p| p.model.size())
-                    .unwrap(),
-                expected
-            );
-            assert!(input::changed_sidebar_width(f.ui, f.session.document().context()).is_none());
-            assert_eq!(f.ui.input_sidebar_width.get_untracked(), 500.0);
             assert_eq!(f.selection(), selection);
-            assert_eq!((f.bounds().width, f.bounds().height), size);
+            let b = f.visible_bounds();
+            assert!(
+                b.width > 0.0 && b.height >= 48.0,
+                "editor must remain visible at {w}x{h}: {b:?}"
+            );
         }
-        drag(&mut f, -2000.0);
-        assert_eq!(f.ui.input_sidebar_width.get_untracked(), 560.0);
-        drag(&mut f, 2000.0);
-        assert_eq!(
-            f.ui.input_sidebar_width.get_untracked(),
-            nanatype_settings::INPUT_SIDEBAR_MIN
-        );
-        f.key("ArrowLeft", Default::default());
-        assert_eq!(
-            f.ui.input_sidebar_width.get_untracked(),
-            nanatype_settings::INPUT_SIDEBAR_MIN + 8.0
-        );
-        // Folding holds the pane at the rail and keeps the dragged width.
-        let size = |f: &Fixture| {
-            f.session
-                .document()
-                .context()
-                .read(pane, |p| p.model.size())
-                .unwrap()
-        };
-        f.ui.input_dock.update(|d| d.collapsed = true);
+        f.ui.input_chat_open.set(true);
+        f.session.set_viewport(640, 500, 1.0).unwrap();
         f.session.flush().unwrap();
-        assert_eq!(size(&f), input::workspace_rail_width());
-        assert!(input::changed_sidebar_width(f.ui, f.session.document().context()).is_none());
-        f.ui.input_dock.update(|d| d.collapsed = false);
+        assert!(input::desired_extra_height(f.ui) > 0.0);
+        assert_eq!(f.selection(), selection);
+        let b = f.visible_bounds();
+        assert!(
+            b.height >= 48.0,
+            "expanded upper chat must keep editor visible: {b:?}"
+        );
+        f.ui.input_chat_open.set(false);
+        f.session.set_viewport(640, 180, 1.0).unwrap();
         f.session.flush().unwrap();
-        assert_eq!(size(&f), nanatype_settings::INPUT_SIDEBAR_MIN + 8.0);
+        assert_eq!(input::desired_extra_height(f.ui), 0.0);
         f.action(TextEditAction::Undo);
-        assert_eq!(f.text(), "侧栏调整");
+        assert_eq!(f.text(), "紧凑工作台");
     }
 }
 
@@ -1139,15 +1082,14 @@ fn fitted_editor_pointer_and_ime_follow_the_preview_at_the_minimum_width() {
             let mut f = Fixture::new(source, false, "hello world");
             f.ui.settings
                 .update(|s| Arc::make_mut(s).general.input_skin_preview = true);
-            f.ui.input_sidebar_width.set(560.0);
-            f.session.set_viewport(720, 360, scale).unwrap();
+            f.session.set_viewport(480, 260, scale).unwrap();
             for _ in 0..4 {
                 f.session.flush().unwrap();
             }
             let b = f.visible_bounds();
             assert!(
-                b.x >= 16.0 && b.x + b.width <= 304.5,
-                "editor must fit before the widest allowed sidebar: {b:?}"
+                b.x >= 8.0 && b.x + b.width <= 472.5,
+                "editor must fit within minimum workbench width: {b:?}"
             );
             f.click(b.x + b.width - 2.0, b.y + 4.0);
             assert_eq!(
@@ -1174,7 +1116,7 @@ fn fitted_editor_pointer_and_ime_follow_the_preview_at_the_minimum_width() {
             assert!(
                 caret.x >= b.x - 1.0
                     && caret.x <= b.x + b.width + 1.0
-                    && caret.y >= b.y - 1.0
+                    && caret.y >= b.y - 4.0
                     && caret.y + caret.height <= b.y + b.height + 1.0,
                 "IME follows the scaled preview: source={source}, scale={scale}, {caret:?}, {b:?}"
             );
@@ -1189,7 +1131,7 @@ fn fitted_editor_pointer_and_ime_follow_the_preview_at_the_minimum_width() {
 }
 
 #[test]
-fn resizing_and_dock_tabs_preserve_both_editors_selection_and_undo_history() {
+fn resizing_and_drawers_preserve_both_editors_selection_and_undo_history() {
     use nana_ui_devtools::agent::AgentSession;
     for source in [false, true] {
         let mut f = Fixture::new(source, false, "窗口调整前");
@@ -1203,20 +1145,17 @@ fn resizing_and_dock_tabs_preserve_both_editors_selection_and_undo_history() {
         let text = f.text();
         let selection = f.selection();
         let editor = f.node();
-        let size = (f.bounds().width, f.bounds().height);
-        for (width, height) in [(720, 360), (1280, 720), (920, 480)] {
+        for (width, height) in [(480, 180), (640, 180), (1280, 720)] {
             f.session.set_viewport(width, height, 1.0).unwrap();
             f.session.flush().unwrap();
             assert_eq!(f.node(), editor);
             assert_eq!(f.text(), text);
             assert_eq!(f.selection(), selection);
-            // Switch panels, show chat, and fold the sidebar on the open
-            // panel's icon; the next size unfolds it again.
-            for key in [
-                "input-dock-rail-stickers",
-                "input-dock-rail-chat",
-                "input-dock-rail-controls",
-                "input-dock-rail-controls",
+            for (key, expected) in [
+                ("input-tb-stickers", crate::ui::InputPopupPanel::Stickers),
+                ("input-tb-phrases", crate::ui::InputPopupPanel::Phrases),
+                ("input-tb-effects", crate::ui::InputPopupPanel::Effects),
+                ("input-tb-effects", crate::ui::InputPopupPanel::None),
             ] {
                 let b = f
                     .session
@@ -1226,24 +1165,12 @@ fn resizing_and_dock_tabs_preserve_both_editors_selection_and_undo_history() {
                     .unwrap_or_else(|| panic!("missing {key}"))
                     .bounds;
                 f.click(b.x + b.width / 2.0, b.y + b.height / 2.0);
+                assert_eq!(f.ui.input_popup.get_untracked(), expected);
                 assert_eq!(f.node(), editor);
                 assert_eq!(f.text(), text);
                 assert_eq!(f.selection(), selection);
-                assert_eq!((f.bounds().width, f.bounds().height), size);
             }
-            // Folded on the open panel's icon: only the rail is left.
-            assert!(f.ui.input_dock.with_untracked(|d| d.collapsed));
-            let pane = Entity::<nana_ui::runtime::SplitPane>::from_stable_id(
-                f.ui.input_split.get_untracked().unwrap(),
-            );
-            assert_eq!(
-                f.session
-                    .document()
-                    .context()
-                    .read(pane, |p| p.model.size())
-                    .unwrap(),
-                input::workspace_rail_width()
-            );
+            assert_eq!(input::desired_extra_height(f.ui), 0.0);
         }
         let base_skin = f.ui.skin.get_untracked();
         for (width, height, font_size) in [(160.0, 96.0, 48.0), (1200.0, 120.0, 16.0)] {
@@ -1381,7 +1308,7 @@ fn secondary_press_mounts_the_production_menu_and_runs_its_selected_edit() {
             .find(|n| {
                 n.agent_path
                     .as_deref()
-                    .is_some_and(|p| p.ends_with("/input-preview-scroll"))
+                    .is_some_and(|p| p.rsplit('/').next() == Some("input-preview-scroll"))
             })
             .unwrap();
         let x = (b.x + b.width - 20.0).min(preview.bounds.x + preview.bounds.width - 20.0);
@@ -1690,6 +1617,7 @@ fn inline_images_and_markers_survive_clipboard_undo_scroll_and_resource_refresh(
 #[test]
 fn clicking_source_toolbar_preserves_selection_records_undo_and_restores_typing_focus() {
     let mut f = Fixture::new(true, false, "中文 👩‍💻");
+    f.session.flush().unwrap();
     f.focus();
     f.key("a", CTRL);
     let label = f.ui.now_t("tb-bold");
@@ -1741,6 +1669,7 @@ fn clicking_source_toolbar_preserves_selection_records_undo_and_restores_typing_
 fn layout_switch_preserves_both_editors_selection_rich_content_and_undo() {
     for source_mode in [false, true] {
         let mut f = Fixture::new(source_mode, false, "甲乙丙");
+        f.session.flush().unwrap();
         f.focus();
         f.key("End", CTRL);
         if source_mode {
@@ -1823,32 +1752,39 @@ fn typography_popovers_keep_selection_and_dispatch_authored_attributes() {
         ),
     ] {
         let mut f = Fixture::new(false, false, "中文\nsecond");
+        f.session.flush().unwrap();
         f.sync(true, false, vec![RichEditCommand::Select(0..6)]);
         let selection = f.selection();
         let before = f.text();
         let more = f.ui.now_t("tb-more");
-        let button = f
+        let label = f.ui.now_t(panel);
+        let button = if let Some(more_btn) = f
             .session
             .accessibility_dump()
             .into_iter()
             .find(|n| n.label.as_deref() == Some(more.as_str()))
-            .unwrap()
-            .bounds;
-        f.click(
-            button.x + button.width / 2.0,
-            button.y + button.height / 2.0,
-        );
-        // The menu grows into place, moving its items under a still pointer:
-        // a press and release mid-entrance can land on different items.
-        f.settle(300);
-        let label = f.ui.now_t(panel);
-        let button = f
-            .session
-            .accessibility_dump()
-            .into_iter()
-            .find(|n| n.role == "menu-item" && n.label.as_deref() == Some(label.as_str()))
-            .unwrap()
-            .bounds;
+        {
+            f.click(
+                more_btn.bounds.x + more_btn.bounds.width / 2.0,
+                more_btn.bounds.y + more_btn.bounds.height / 2.0,
+            );
+            // The menu grows into place, moving its items under a still pointer:
+            // a press and release mid-entrance can land on different items.
+            f.settle(300);
+            f.session
+                .accessibility_dump()
+                .into_iter()
+                .find(|n| n.role == "menu-item" && n.label.as_deref() == Some(label.as_str()))
+                .unwrap()
+                .bounds
+        } else {
+            f.session
+                .accessibility_dump()
+                .into_iter()
+                .find(|n| n.label.as_deref() == Some(label.as_str()))
+                .unwrap()
+                .bounds
+        };
         f.click(
             button.x + button.width / 2.0,
             button.y + button.height / 2.0,

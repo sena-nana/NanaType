@@ -61,28 +61,16 @@ pub fn settings_page(ui: Ui) -> AnyView {
                         block(saved_link(ui)),
                     ],
                 )),
-            widget(Stack::column(0.0))
-                .visible(source_is(ui, BilibiliSource::Comet))
-                .children(section(
-                    ui,
-                    "",
-                    vec![row(
-                        ui,
-                        "int-comet-port",
-                        Some("int-comet-bili-hint"),
-                        comet_port(ui),
-                    )],
-                )),
         ))
         .into_any()
 }
 
-/// 彗星号's rooms on the other platforms: its switch and port.
+/// 彗星号's rooms on the other platforms: its switch.
 pub fn other_platforms_page(ui: Ui) -> AnyView {
-    toggled_section(
+    section(
         ui,
         "",
-        row_status(
+        vec![row_status(
             ui,
             "int-comet-other",
             Some("int-comet-other-hint"),
@@ -95,8 +83,15 @@ pub fn other_platforms_page(ui: Ui) -> AnyView {
                         .set_chat_source(ChatSource::OtherPlatforms, v)
                 },
             ),
-        ),
-        |s| s.integrations.comet.other_platforms,
+        )],
+    )
+}
+
+/// 彗星号 custom port setting (shown inside Advanced on Bilibili / Other tabs).
+pub fn comet_advanced(ui: Ui) -> AnyView {
+    section(
+        ui,
+        "settings-comet",
         vec![row(
             ui,
             "int-comet-port",

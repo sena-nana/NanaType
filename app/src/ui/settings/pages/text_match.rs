@@ -5,7 +5,7 @@ use nana_ui::runtime::{ChipDismissed, TextInput, TextSubmitted};
 
 use super::*;
 
-/// The alert's card: the switch, how forgiving matching is, and the list.
+/// The alert's card: the switch and the list.
 pub(super) fn text_match(ui: Ui) -> AnyView {
     toggled_section(
         ui,
@@ -13,7 +13,6 @@ pub(super) fn text_match(ui: Ui) -> AnyView {
         toggle_row!(ui, "text-match-alert", text_match.alert),
         |s| s.text_match.alert,
         vec![
-            toggle_row!(ui, "text-match-skip-symbols", text_match.skip_symbols),
             row(
                 ui,
                 "text-match-add",
@@ -23,6 +22,10 @@ pub(super) fn text_match(ui: Ui) -> AnyView {
             words(ui),
         ],
     )
+}
+
+pub(super) fn skip_symbols_row(ui: Ui) -> Row {
+    toggle_row!(ui, "text-match-skip-symbols", text_match.skip_symbols)
 }
 
 /// Split what was typed into words: one per line, or separated by commas

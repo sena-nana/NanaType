@@ -4,38 +4,27 @@
 use super::toolbar::{Tip, menu, tool};
 use super::*;
 use crate::app::script::{Form, View};
-use crate::msg::ScriptMsg;
+use crate::msg::{ScriptMsg, WindowMsg};
+use crate::windows::WindowKind;
 use nana_ui::runtime::{Checkbox, IconGlyph, ToggleChanged};
 use nanatype_core::script::{LONG_LINE_CHARS, LineState, SplitRules, split};
 
-/// Lines listed under the editor.
-const UPCOMING: usize = 5;
-/// The list under the editor: its caption and [`UPCOMING`] rows.
-const UPCOMING_H: f32 = 200.0;
 /// Lines the import preview lists; the count above it is always whole.
 const PREVIEW_MAX: usize = 200;
 /// The column of line numbers, wide enough for three digits.
 const NUMBER_W: f32 = 28.0;
 /// Sent lines the outline keeps in view above the current one.
 const OUTLINE_CONTEXT: usize = 1;
+/// Width below which the script import form stacks editor and preview vertically.
+const IMPORT_STACK_BELOW: f32 = 520.0;
 
-fn script_mode(ui: Ui) -> bool {
+pub(super) fn script_mode(ui: Ui) -> bool {
     ui.settings
         .with(|s| s.general.input_mode == InputMode::Script)
 }
 
-fn form_open(ui: Ui) -> bool {
+pub(super) fn form_open(ui: Ui) -> bool {
     ui.script_form.with(Option::is_some)
-}
-
-/// The script's bar and list show: script mode, a script, no import form.
-fn reading(ui: Ui) -> bool {
-    script_mode(ui) && ui.script.with(Option::is_some) && !form_open(ui)
-}
-
-/// The editor shows unless the import form takes its place.
-pub(super) fn editor_shown(ui: Ui) -> bool {
-    !form_open(ui)
 }
 
 fn msg(m: ScriptMsg) -> Msg {
@@ -84,7 +73,7 @@ fn line_row(
     widget(
         Button::new("")
             .accessible_name(text.clone())
-            .kind(ButtonKind::Text)
+            .kind(ButtonKind::Ghost)
             .style(st),
     )
     .key(key)
@@ -146,14 +135,53 @@ fn progress(ui: Ui, view: &View) -> String {
     }
 }
 
-/// Over the editor: the script's name, how far it has been read, and the
-/// ways to move through it.
+/// Compact 1-line script bar above the editor in `InputMode::Script`.
 pub(super) fn bar(ui: Ui) -> AnyView {
+    let open_script_btn = move || {
+        widget(
+            Button::new(ui.now_t("wb-open-script-window"))
+                .icon(ti::EXTERNAL_LINK)
+                .icon_size(icon::SM)
+                .kind(ButtonKind::Subtle)
+                .size(ControlSize::Small),
+        )
+        .key("input-script-open-window")
+        .on_cx(|_, _: &Activate, cx| {
+            cx.dispatch_program_all(Msg::Window(WindowMsg::Show(WindowKind::Script)));
+        })
+    };
+
     let content = dynamic(
         move || (ui.locale.get(), ui.script.get()),
         move |(_, view)| {
             let Some(view) = view else {
-                return widget(Stack::row(0.0)).into_any();
+                return widget(
+                    Stack::bar(0.0)
+                        .gap_step(gap::step::CONTROL)
+                        .align(AlignSpec::Center)
+                        .width(LengthSpec::Fill)
+                        .padding_step(inset::step::BAR_X, gap::step::TIGHT)
+                        .surface(SemanticColorRole::AccentSoft),
+                )
+                .key("input-script-bar")
+                .children((
+                    widget(IconGlyph::new(ti::FILE_TEXT).size(icon::MD).decorative()).bind(
+                        |g: &mut IconGlyph| {
+                            g.style.foreground = Some(SemanticColorRole::AccentOnSoft);
+                        },
+                    ),
+                    widget(Stack::row(0.0).with_layout(grow_shrink)).children(widget(
+                        Text::new(ui.now_t("script-empty-title"))
+                            .style(Type::Small.style())
+                            .color(SemanticColorRole::AccentOnSoft)
+                            .truncating(),
+                    )),
+                    crate::ui::kit::button(ui.now_t("script-import"), || {
+                        msg(ScriptMsg::OpenImport { edit: false })
+                    }),
+                    open_script_btn(),
+                ))
+                .into_any();
             };
             let open = signal(false);
             let items = vec![
@@ -168,7 +196,7 @@ pub(super) fn bar(ui: Ui) -> AnyView {
             ];
             widget(
                 Stack::bar(0.0)
-                    .gap_step(gap::step::CONTROL)
+                    .gap_step(gap::step::TIGHT)
                     .align(AlignSpec::Center)
                     .width(LengthSpec::Fill)
                     .padding_step(inset::step::BAR_X, gap::step::TIGHT)
@@ -197,160 +225,140 @@ pub(super) fn bar(ui: Ui) -> AnyView {
                     msg(ScriptMsg::Skip)
                 }),
                 menu(ti::DOTS, ui.now_t("script-menu"), Tip::Below, open, items),
+                open_script_btn(),
             ))
             .into_any()
         },
     );
     widget(Stack::column(0.0).width(LengthSpec::Fill))
         .key("input-script-bar-slot")
-        .visible(move || reading(ui))
+        .visible(move || script_mode(ui) && !form_open(ui))
         .children(content)
         .into_any()
 }
 
-/// Under the editor: the lines after the one it holds.
-pub(super) fn upcoming(ui: Ui) -> AnyView {
-    let list = dynamic(
+/// The standalone Script companion window (`WindowKind::Script`).
+pub(super) fn window(ui: Ui) -> AnyView {
+    let width = signal(crate::windows::SCRIPT_SIZE.0);
+    let show_read = signal(false);
+
+    let header = dynamic(
         move || (ui.locale.get(), ui.script.get()),
         move |(_, view)| {
-            let Some(view) = view else {
-                return widget(Stack::row(0.0)).into_any();
-            };
-            if view.finished() {
-                return widget(
-                    Stack::column(0.0)
-                        .gap_step(gap::step::CONTROL)
-                        .width(LengthSpec::Fill),
+            let count = view.as_ref().map(|view| {
+                crate::ui::kit::badge(
+                    ui.tr(
+                        "script-outline-count",
+                        &[
+                            ("total", view.lines.len().into()),
+                            ("sent", view.sent.into()),
+                        ],
+                    ),
+                    Tone::Accent,
+                )
+            });
+            let controls_bar = view.as_ref().map(|view| {
+                let title = widget(Stack::row(0.0).with_layout(grow_shrink)).children(widget(
+                    Text::new(view.title.clone())
+                        .style(Type::Strong.style())
+                        .truncating(),
+                ));
+                let step_controls = widget(
+                    Stack::row(0.0)
+                        .gap_step(gap::step::TIGHT)
+                        .align(AlignSpec::Center),
                 )
                 .children((
-                    label(
-                        ui.tr("script-finished", &[("total", view.lines.len().into())]),
-                        Type::Strong,
-                        SemanticColorRole::Text,
-                    ),
-                    widget(Stack::row(0.0).gap_step(gap::step::CONTROL)).children((
-                        crate::ui::kit::button(ui.now_t("script-restart"), || {
-                            msg(ScriptMsg::Restart)
-                        }),
-                        crate::ui::kit::button(ui.now_t("script-close"), || msg(ScriptMsg::Close)),
-                    )),
-                ))
-                .into_any();
-            }
-            // An editor holding something typed in between shows the
-            // current line here, as the one that loads after it.
-            let next = view.cursor + usize::from(view.loaded);
-            let rows: Vec<AnyView> = view
-                .lines
-                .iter()
-                .enumerate()
-                .skip(next)
-                .take(UPCOMING)
-                .map(|(i, line)| {
-                    let tone = if i == next {
-                        SemanticColorRole::Text
-                    } else {
-                        SemanticColorRole::Muted
-                    };
-                    line_row(
-                        format!("input-script-next-{i}"),
-                        (i + 1).to_string(),
-                        line.text.clone(),
-                        tone,
-                        false,
-                        move || msg(ScriptMsg::Jump(i)),
-                    )
-                })
-                .collect();
-            let empty = rows.is_empty();
+                    title,
+                    label(progress(ui, view), Type::Small, SemanticColorRole::Muted),
+                    tool(ui, ti::ARROW_UP, "script-back", Tip::Below, || {
+                        msg(ScriptMsg::Back)
+                    }),
+                    tool(ui, ti::ARROW_DOWN, "script-skip", Tip::Below, || {
+                        msg(ScriptMsg::Skip)
+                    }),
+                    tool(ui, ti::REFRESH, "script-restart", Tip::Below, || {
+                        msg(ScriptMsg::Restart)
+                    }),
+                ));
+                widget(
+                    Stack::column(0.0)
+                        .gap_step(gap::step::TIGHT)
+                        .width(LengthSpec::Fill),
+                )
+                .children((crate::ui::kit::rule(), step_controls))
+                .into_any()
+            });
+
             widget(
                 Stack::column(0.0)
-                    .gap_step(gap::step::HAIR)
-                    .width(LengthSpec::Fill),
+                    .gap_step(gap::step::TIGHT)
+                    .padding_step(inset::step::BAR_X, inset::step::BAR_Y)
+                    .surface(SemanticColorRole::Surface)
+                    .width(LengthSpec::Fill)
+                    .with_layout(|l| l.flex_shrink = Some(0.0)),
             )
             .children((
                 widget(
                     Stack::row(0.0)
-                        .gap_step(gap::step::CONTROL)
+                        .gap_step(gap::step::TIGHT)
                         .align(AlignSpec::Center)
                         .width(LengthSpec::Fill),
                 )
                 .children((
-                    label(
-                        ui.tr(
-                            if view.loaded {
-                                "script-current"
-                            } else {
-                                "script-holding"
-                            },
-                            &[("index", (view.cursor + 1).into())],
-                        ),
-                        Type::Overline,
-                        SemanticColorRole::AccentOnSoft,
-                    ),
-                    label(
-                        ui.now_t("script-next"),
-                        Type::Overline,
-                        SemanticColorRole::Muted,
-                    ),
+                    widget(IconGlyph::new(ti::FILE_TEXT).size(icon::LG).decorative()),
+                    widget(Text::new(ui.now_t("window-script")).style(Type::Title.style())),
                     widget(Stack::spacer()),
-                    widget(
-                        Text::new(ui.now_t("script-next-hint"))
-                            .style(Type::Caption.style())
-                            .truncating(),
-                    ),
+                    count,
                 )),
-                empty.then(|| {
-                    label(
-                        ui.now_t("script-last-line"),
-                        Type::Caption,
-                        SemanticColorRole::Muted,
-                    )
-                }),
-                rows,
+                controls_bar,
             ))
             .into_any()
         },
     );
-    widget(
-        Stack::column(0.0)
-            .width(LengthSpec::Fill)
-            .height(LengthSpec::Px(UPCOMING_H))
-            .surface(SemanticColorRole::Subtle)
-            .with_layout(|l| {
-                l.flex_shrink = Some(0.0);
-                l.overflow_y = OverflowSpec::Hidden;
-            }),
-    )
-    .key("input-script-upcoming")
-    .visible(move || reading(ui))
-    .children((
-        crate::ui::kit::rule(),
-        widget(
-            Stack::column(0.0)
-                .padding_step(inset::step::BAR_X, inset::step::BAR_Y)
-                .width(LengthSpec::Fill),
-        )
-        .children(list),
-    ))
-    .into_any()
-}
 
-/// The sidebar panel: every line, the current one marked, and the way to
-/// import or edit the script.
-pub(super) fn outline(ui: Ui) -> AnyView {
-    let show_read = signal(false);
+    let empty_center = dynamic(
+        move || ui.locale.get(),
+        move |_| {
+            let import_btn = widget(
+                Button::new(ui.now_t("script-import"))
+                    .icon(ti::FILE_IMPORT)
+                    .kind(ButtonKind::Primary)
+                    .size(ControlSize::Small),
+            )
+            .key("script-window-empty-import")
+            .on_cx(|_, _: &Activate, cx| {
+                cx.dispatch_program_all(msg(ScriptMsg::OpenImport { edit: false }));
+            })
+            .into_any();
+            widget(
+                Stack::fill_column(0.0)
+                    .padding_step(inset::step::CARD, inset::step::CARD)
+                    .align(AlignSpec::Center)
+                    .justify(JustifySpec::Center)
+                    .with_layout(|l| {
+                        l.flex_grow = Some(1.0);
+                        l.min_height = Some(LengthSpec::Px(0.0));
+                    }),
+            )
+            .key("script-window-empty-center")
+            .children(crate::ui::empty_state::card_with_action_view(
+                ui,
+                ti::FILE_TEXT,
+                "script-empty-title",
+                "script-empty",
+                import_btn,
+            ))
+            .into_any()
+        },
+    )
+    .visible(move || ui.script.with(Option::is_none));
+
     let body = dynamic(
         move || (ui.locale.get(), ui.script.get(), show_read.get()),
         move |(_, view, show_read_now)| {
             let Some(view) = view else {
-                return crate::ui::kit::empty_state(
-                    ui.now_t("script-empty"),
-                    Some((
-                        ui.now_t("script-import"),
-                        Box::new(|| msg(ScriptMsg::OpenImport { edit: false })),
-                    )),
-                );
+                return widget(Stack::row(0.0)).into_any();
             };
             let first = if *show_read_now {
                 0
@@ -364,7 +372,7 @@ pub(super) fn outline(ui: Ui) -> AnyView {
                 rows.push(
                     widget(
                         Button::new(label)
-                            .kind(ButtonKind::Text)
+                            .kind(ButtonKind::Ghost)
                             .size(ControlSize::Small),
                     )
                     .key("input-script-outline-read")
@@ -406,71 +414,66 @@ pub(super) fn outline(ui: Ui) -> AnyView {
             .into_any()
         },
     );
-    let count = dynamic(
-        move || (ui.locale.get(), ui.script.get()),
-        move |(_, view)| match view {
-            Some(view) => widget(
-                Text::new(ui.tr(
-                    "script-outline-count",
-                    &[
-                        ("total", view.lines.len().into()),
-                        ("sent", view.sent.into()),
-                    ],
-                ))
-                .style(Type::Caption.style()),
-            )
-            .into_any(),
-            None => widget(Stack::row(0.0)).into_any(),
-        },
-    );
+
     let actions = dynamic(
-        move || (ui.locale.get(), ui.script.with(Option::is_some)),
-        move |(_, has)| {
+        move || {
+            (
+                ui.locale.get(),
+                ui.script.with(Option::is_some),
+                script_mode(ui),
+            )
+        },
+        move |(_, has, in_script_mode)| {
+            if !*has {
+                return widget(Stack::row(0.0)).into_any();
+            }
             widget(
-                Stack::row(0.0)
-                    .gap_step(gap::step::CONTROL)
-                    .wrap(true)
-                    .width(LengthSpec::Fill),
+                Stack::column(0.0)
+                    .width(LengthSpec::Fill)
+                    .surface(SemanticColorRole::Surface)
+                    .with_layout(|l| l.flex_shrink = Some(0.0)),
             )
             .children((
-                crate::ui::kit::button(ui.now_t("script-import"), || {
-                    msg(ScriptMsg::OpenImport { edit: false })
-                }),
-                has.then(|| {
+                crate::ui::kit::rule(),
+                widget(
+                    Stack::row(0.0)
+                        .gap_step(gap::step::TIGHT)
+                        .padding_step(inset::step::BAR_X, inset::step::BAR_Y)
+                        .wrap(true)
+                        .width(LengthSpec::Fill),
+                )
+                .children((
+                    crate::ui::kit::button(ui.now_t("script-import-new"), || {
+                        msg(ScriptMsg::OpenImport { edit: false })
+                    }),
                     crate::ui::kit::button(ui.now_t("script-edit-source"), || {
                         msg(ScriptMsg::OpenImport { edit: true })
-                    })
-                }),
-                (*has && !script_mode(ui)).then(|| {
-                    crate::ui::kit::button(ui.now_t("script-resume"), || {
-                        Msg::Edit(Box::new(|s: &mut Settings| {
-                            s.general.input_mode = InputMode::Script
-                        }))
-                    })
-                }),
+                    }),
+                    crate::ui::kit::button(ui.now_t("script-close"), || msg(ScriptMsg::Close)),
+                    (!*in_script_mode).then(|| {
+                        crate::ui::kit::button(ui.now_t("script-resume"), || {
+                            Msg::Edit(Box::new(|s: &mut Settings| {
+                                s.general.input_mode = InputMode::Script;
+                            }))
+                        })
+                    }),
+                )),
             ))
             .into_any()
         },
     );
-    widget(
-        Stack::fill_column(0.0)
-            .gap_step(gap::step::CONTROL)
-            .with_layout(|l| {
-                l.min_height = Some(LengthSpec::Px(0.0));
-                l.min_width = Some(LengthSpec::Px(0.0));
-            }),
+
+    let outline_pane = widget(
+        Stack::fill_column(0.0).with_layout(|l| {
+            l.min_height = Some(LengthSpec::Px(0.0));
+            l.min_width = Some(LengthSpec::Px(0.0));
+        }),
     )
+    .visible(move || !form_open(ui))
     .children((
-        widget(
-            Stack::row(0.0)
-                .align(AlignSpec::Center)
-                .width(LengthSpec::Fill),
-        )
-        .children((
-            caption(ui.now_t("script-outline")),
-            widget(Stack::spacer()),
-            count,
-        )),
+        header,
+        crate::ui::kit::rule(),
+        empty_center,
         widget(ScrollView::new(ScrollAxes::Vertical).with_layout(|l| {
             l.width = Some(LengthSpec::Fill);
             l.height = Some(LengthSpec::Px(0.0));
@@ -479,9 +482,31 @@ pub(super) fn outline(ui: Ui) -> AnyView {
             l.flex_shrink = Some(1.0);
         }))
         .key("input-script-outline-scroll")
-        .children(body),
+        .visible(move || ui.script.with(Option::is_some))
+        .children(widget(
+            Stack::column(0.0)
+                .padding_step(inset::step::PANEL, inset::step::PANEL)
+                .width(LengthSpec::Fill),
+        )
+        .children(body)),
         actions,
-    ))
+    ));
+
+    widget(
+        Stack::fill_column(0.0)
+            .surface(SemanticColorRole::Background)
+            .with_layout(|l| {
+                l.min_width = Some(LengthSpec::Px(0.0));
+                l.min_height = Some(LengthSpec::Px(0.0));
+            }),
+    )
+    .key("script-window")
+    .on(move |e: &SizeChanged| {
+        if (width.get_untracked() - e.width).abs() >= 4.0 {
+            width.set(e.width);
+        }
+    })
+    .children((outline_pane, import_pane_for(ui, Some(width))))
     .into_any()
 }
 
@@ -726,8 +751,8 @@ fn form_fields(ui: Ui) -> AnyView {
     .into_any()
 }
 
-/// The import form, in the editor's place.
-pub(super) fn import_pane(ui: Ui) -> AnyView {
+/// The import form, inside Input when the Script companion window is not open.
+pub(super) fn import_pane_in_input(ui: Ui) -> AnyView {
     widget(
         Stack::fill_column(0.0)
             .gap_step(gap::step::GROUP)
@@ -739,12 +764,38 @@ pub(super) fn import_pane(ui: Ui) -> AnyView {
             }),
     )
     .key("input-script-import")
-    .visible(move || form_open(ui))
-    .children(dynamic(move || ui.locale.get(), move |_| import_body(ui)))
+    .visible(move || form_open(ui) && !ui.script_window_open.get())
+    .children(dynamic(
+        move || (ui.locale.get(), ui.input_width.get() < IMPORT_STACK_BELOW),
+        move |(_, stacked)| import_body(ui, *stacked),
+    ))
     .into_any()
 }
 
-fn import_body(ui: Ui) -> AnyView {
+fn import_pane_for(ui: Ui, width: Option<Signal<f32>>) -> AnyView {
+    widget(
+        Stack::fill_column(0.0)
+            .gap_step(gap::step::GROUP)
+            .padding_step(inset::step::PANEL, inset::step::PANEL)
+            .surface(SemanticColorRole::Background)
+            .with_layout(|l| {
+                l.min_height = Some(LengthSpec::Px(0.0));
+                l.min_width = Some(LengthSpec::Px(0.0));
+            }),
+    )
+    .key("script-window-import")
+    .visible(move || form_open(ui))
+    .children(dynamic(
+        move || {
+            let w = width.map_or_else(|| ui.input_width.get(), |s| s.get());
+            (ui.locale.get(), w < IMPORT_STACK_BELOW)
+        },
+        move |(_, stacked)| import_body(ui, *stacked),
+    ))
+    .into_any()
+}
+
+fn import_body(ui: Ui, stacked: bool) -> AnyView {
     let fields = dynamic(
         move || ui.script_form.with(|f| f.as_ref().map(|f| f.revision)),
         move |revision| match revision {
@@ -765,13 +816,23 @@ fn import_body(ui: Ui) -> AnyView {
         })
         .on_cx(|_, _: &Activate, cx| cx.dispatch_program_all(msg(ScriptMsg::Start)));
     let column = |gap_step| {
-        widget(Stack::fill_column(0.0).gap_step(gap_step).with_layout(|l| {
-            l.width = Some(LengthSpec::Px(0.0));
+        widget(Stack::fill_column(0.0).gap_step(gap_step).with_layout(move |l| {
+            if stacked {
+                l.width = Some(LengthSpec::Fill);
+                l.height = Some(LengthSpec::Px(0.0));
+            } else {
+                l.width = Some(LengthSpec::Px(0.0));
+            }
             l.flex_grow = Some(1.0);
             l.flex_shrink = Some(1.0);
             l.min_width = Some(LengthSpec::Px(0.0));
             l.min_height = Some(LengthSpec::Px(0.0));
         }))
+    };
+    let split_container = if stacked {
+        Stack::column(0.0)
+    } else {
+        Stack::row(0.0)
     };
     widget(
         Stack::fill_column(0.0)
@@ -798,7 +859,7 @@ fn import_body(ui: Ui) -> AnyView {
             crate::ui::kit::button(ui.now_t("script-open-file"), || msg(ScriptMsg::PickFile)),
         )),
         widget(
-            Stack::row(0.0)
+            split_container
                 .gap_step(gap::step::GROUP)
                 .width(LengthSpec::Fill)
                 .with_layout(|l| {

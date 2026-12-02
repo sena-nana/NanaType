@@ -48,8 +48,12 @@ fn collab_presets_sit_with_packages_and_local_folders_stay_in_assets() {
             phase: Phase::Ready,
         });
         ui.sticker_packs.set(Arc::new(rows));
-        for page in [settings::Page::Packages, settings::Page::Assets] {
+        for (page, subtab) in [
+            (settings::Page::StreamExtend, 2),
+            (settings::Page::AssetsVoice, 0),
+        ] {
             ui.page.set(page);
+            ui.settings_subtab.set(subtab);
             let mut session = common::session()
                 .themed(dark)
                 .mount(1040, 800, move || settings::settings_window(ui));
@@ -61,7 +65,7 @@ fn collab_presets_sit_with_packages_and_local_folders_stay_in_assets() {
                 .unwrap();
             let nodes = session.accessibility_dump();
             let has = |label: &str| nodes.iter().any(|n| n.label.as_deref() == Some(label));
-            if page == settings::Page::Packages {
+            if page == settings::Page::StreamExtend {
                 for label in presets.into_iter().chain(["联动", "表情包", "下载"]) {
                     assert!(has(label), "missing {label}");
                 }
@@ -276,7 +280,7 @@ fn catalog_publish_registers_slots_for_all_existing_windows() {
 
     let input_registry = playback.registry(input).unwrap();
     assert!(
-        input_registry.get(&cached1.slot()).is_some(),
+        input_registry.get(cached1.slot()).is_some(),
         "already-open Input window must receive newly published sticker slots"
     );
 
@@ -310,8 +314,8 @@ fn catalog_publish_registers_slots_for_all_existing_windows() {
     cache::publish([cached1, cached2.clone()].into_iter());
 
     playback.sync_catalog(&painter.gpu, false);
-    assert!(playback.registry(input).unwrap().get(&cached2.slot()).is_some());
-    assert!(playback.registry(display).unwrap().get(&cached2.slot()).is_some());
+    assert!(playback.registry(input).unwrap().get(cached2.slot()).is_some());
+    assert!(playback.registry(display).unwrap().get(cached2.slot()).is_some());
 
     cache::publish(std::iter::empty::<Arc<cache::CachedImage>>());
     let _ = std::fs::remove_dir_all(&base);

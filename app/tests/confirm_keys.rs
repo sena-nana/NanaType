@@ -30,6 +30,9 @@ impl Fixture {
         settings.general.onboarding_done = true;
         let ui = Ui::new(Arc::new(settings), skin, Locale::EnUs);
         ui.page.set(page);
+        if page == Page::DanmakuHistory {
+            ui.settings_subtab.set(2);
+        }
         let mut session = common::session()
             .themed(false)
             .mount(720, 1600, move || settings::settings_window(ui));
@@ -168,7 +171,7 @@ fn focus(f: &mut Fixture, key: &str) {
 /// Enter on the confirming button goes ahead; on Cancel it backs out.
 fn inline(page: Page, trigger: &str, confirm: &str, expect: impl Fn(&Msg) -> bool) {
     let mut f = Fixture::new(page);
-    if page == Page::History {
+    if page == Page::DanmakuHistory {
         let mut view = nanatype::archive::View {
             sessions: vec![nanatype::archive::Session {
                 name: "2026-11-02_213005".into(),
@@ -194,7 +197,7 @@ fn inline(page: Page, trigger: &str, confirm: &str, expect: impl Fn(&Msg) -> boo
 
 #[test]
 fn clearing_the_history_confirms_from_the_keyboard() {
-    inline(Page::History, "history-clear", "history-clear", |m| {
+    inline(Page::DanmakuHistory, "history-clear", "history-clear", |m| {
         matches!(m, Msg::Core(nanatype_core::Cmd::ClearHistory))
     });
 }
@@ -202,7 +205,7 @@ fn clearing_the_history_confirms_from_the_keyboard() {
 #[test]
 fn deleting_a_saved_session_confirms_from_the_keyboard() {
     inline(
-        Page::History,
+        Page::DanmakuHistory,
         "history-saved-delete",
         "history-saved-delete",
         |m| matches!(m, Msg::History(HistoryMsg::Delete(_))),
@@ -212,7 +215,7 @@ fn deleting_a_saved_session_confirms_from_the_keyboard() {
 #[test]
 fn resetting_confirms_from_the_keyboard() {
     inline(
-        Page::Profiles,
+        Page::RolesProfiles,
         "backup-reset-button",
         "backup-reset-button",
         |m| matches!(m, Msg::Backup(BackupMsg::Reset)),
@@ -226,11 +229,11 @@ fn resetting_confirms_from_the_keyboard() {
 fn an_armed_confirmation_backs_out_on_esc_and_confirms_on_enter() {
     for (page, trigger, expect) in [
         (
-            Page::Profiles,
+            Page::RolesProfiles,
             "backup-reset-button",
             (|m: &Msg| matches!(m, Msg::Backup(BackupMsg::Reset))) as fn(&Msg) -> bool,
         ),
-        (Page::History, "history-clear", |m| {
+        (Page::DanmakuHistory, "history-clear", |m| {
             matches!(m, Msg::Core(nanatype_core::Cmd::ClearHistory))
         }),
     ] {

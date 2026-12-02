@@ -2106,3 +2106,33 @@ fn history_direction_defaults_to_top_to_bottom_and_round_trips() {
         assert_eq!(restored.history.direction, dir);
     }
 }
+
+#[test]
+fn close_action_defaults_to_ask_and_round_trips_and_onboarding_is_four_steps() {
+    assert_eq!(ONBOARDING_STEPS, 4);
+    let mut s = Settings::default();
+    assert_eq!(s.general.close_action, CloseAction::Ask);
+    assert!(!s.overlays.display.visible);
+    assert!(!s.general.input_skin_preview);
+
+    s.general.onboarding_step = 4;
+    assert!(s.sanitize());
+    assert_eq!(s.general.onboarding_step, 0);
+
+    let legacy: Settings = serde_json::from_str(r#"{"general":{"onboarding_done":true}}"#).unwrap();
+    assert_eq!(legacy.general.close_action, CloseAction::Ask);
+    assert!(legacy.general.onboarding_done);
+
+    for (action, wire) in [
+        (CloseAction::Ask, "ask"),
+        (CloseAction::MinimizeToTray, "minimize_to_tray"),
+        (CloseAction::Quit, "quit"),
+    ] {
+        let mut cfg = Settings::default();
+        cfg.general.close_action = action;
+        let json = serde_json::to_value(&cfg).unwrap();
+        assert_eq!(json["general"]["close_action"], wire);
+        let restored: Settings = serde_json::from_value(json).unwrap();
+        assert_eq!(restored.general.close_action, action);
+    }
+}

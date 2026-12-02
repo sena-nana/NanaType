@@ -121,16 +121,3 @@ pub(super) fn bounds_notice(ui: Ui, kind: WindowKind, read: Read) -> AnyView {
         )
         .into_any()
 }
-
-/// The display's OBS source: its select, what sizes it now, and the notice
-/// for a source without a bounding box.
-pub(in crate::ui::settings::pages) fn display_source(
-    ui: Ui,
-) -> (AnyView, impl Fn() -> Option<String> + Send + Copy, AnyView) {
-    let read: Read = |s| &s.output.display;
-    (
-        source_select(ui, read, |s| &mut s.output.display),
-        move || sizing_hint(ui, read),
-        bounds_notice(ui, WindowKind::Display, read),
-    )
-}

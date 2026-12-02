@@ -42,62 +42,6 @@ pub(super) fn history(ui: Ui) -> AnyView {
                     ),
                     row(
                         ui,
-                        "history-sync",
-                        None,
-                        select(
-                            ui,
-                            select_keys(
-                                ui,
-                                &[
-                                    ("submit", "history-sync-submit"),
-                                    ("reveal", "history-sync-reveal"),
-                                    ("complete", "history-sync-complete"),
-                                ],
-                            ),
-                            |s| match s.history.sync {
-                                HistorySync::OnSubmit => "submit".into(),
-                                HistorySync::Reveal => "reveal".into(),
-                                HistorySync::OnComplete => "complete".into(),
-                            },
-                            |s, v| {
-                                s.history.sync = match v {
-                                    "submit" => HistorySync::OnSubmit,
-                                    "complete" => HistorySync::OnComplete,
-                                    _ => HistorySync::Reveal,
-                                }
-                            },
-                        ),
-                    ),
-                    row_tip(
-                        ui,
-                        "history-hide-latest",
-                        "history-hide-latest-hint",
-                        select(
-                            ui,
-                            select_keys(
-                                ui,
-                                &[
-                                    ("skin", "history-hide-latest-skin"),
-                                    ("always", "history-hide-latest-always"),
-                                    ("never", "history-hide-latest-never"),
-                                ],
-                            ),
-                            |s| match s.history.hide_latest {
-                                HideLatest::Skin => "skin".into(),
-                                HideLatest::Always => "always".into(),
-                                HideLatest::Never => "never".into(),
-                            },
-                            |s, v| {
-                                s.history.hide_latest = match v {
-                                    "always" => HideLatest::Always,
-                                    "never" => HideLatest::Never,
-                                    _ => HideLatest::Skin,
-                                }
-                            },
-                        ),
-                    ),
-                    row(
-                        ui,
                         "history-visible",
                         None,
                         number(
@@ -250,15 +194,85 @@ pub(super) fn history(ui: Ui) -> AnyView {
         .into_any()
 }
 
-/// Whether sent lines are saved to disk, viewer chat with them, and for how
-/// long. Retention applies even while saving is off, to what is already there.
+/// Whether sent lines are saved to disk.
 fn archive_settings(ui: Ui) -> AnyView {
-    section_with(
+    section(
         ui,
         "history-archive",
+        vec![toggle_row!(
+            ui,
+            "history-archive-enabled",
+            history.archive.enabled
+        )],
+    )
+}
+
+/// Advanced sync and archive retention details.
+pub(super) fn history_advanced(ui: Ui) -> AnyView {
+    section_with(
+        ui,
+        "",
         vec![
             (
-                toggle_row!(ui, "history-archive-enabled", history.archive.enabled),
+                row(
+                    ui,
+                    "history-sync",
+                    None,
+                    select(
+                        ui,
+                        select_keys(
+                            ui,
+                            &[
+                                ("submit", "history-sync-submit"),
+                                ("reveal", "history-sync-reveal"),
+                                ("complete", "history-sync-complete"),
+                            ],
+                        ),
+                        |s| match s.history.sync {
+                            HistorySync::OnSubmit => "submit".into(),
+                            HistorySync::Reveal => "reveal".into(),
+                            HistorySync::OnComplete => "complete".into(),
+                        },
+                        |s, v| {
+                            s.history.sync = match v {
+                                "submit" => HistorySync::OnSubmit,
+                                "complete" => HistorySync::OnComplete,
+                                _ => HistorySync::Reveal,
+                            }
+                        },
+                    ),
+                ),
+                None,
+            ),
+            (
+                row_tip(
+                    ui,
+                    "history-hide-latest",
+                    "history-hide-latest-hint",
+                    select(
+                        ui,
+                        select_keys(
+                            ui,
+                            &[
+                                ("skin", "history-hide-latest-skin"),
+                                ("always", "history-hide-latest-always"),
+                                ("never", "history-hide-latest-never"),
+                            ],
+                        ),
+                        |s| match s.history.hide_latest {
+                            HideLatest::Skin => "skin".into(),
+                            HideLatest::Always => "always".into(),
+                            HideLatest::Never => "never".into(),
+                        },
+                        |s, v| {
+                            s.history.hide_latest = match v {
+                                "always" => HideLatest::Always,
+                                "never" => HideLatest::Never,
+                                _ => HideLatest::Skin,
+                            }
+                        },
+                    ),
+                ),
                 None,
             ),
             when_on(
@@ -475,16 +489,21 @@ fn viewer(ui: Ui, view: &archive::View, name: &str) -> Row {
     ))
 }
 
-/// "Windows →": a quiet button that opens another settings page (the page
-/// header's, where the window itself and its capture are set).
-pub(super) fn page_link(ui: Ui, page: Page) -> AnyView {
+/// "Windows →": a quiet button that opens another settings target.
+pub(super) fn page_link(ui: Ui, page: Page, subtab: usize, label_key: &str) -> AnyView {
     widget(
-        Button::new(format!("{} →", ui.now_t(page.label_key())))
+        Button::new(format!("{} →", ui.now_t(label_key)))
             .kind(ButtonKind::Ghost)
             .size(ControlSize::Small),
     )
     .on_cx(move |_, _: &Activate, cx| {
-        cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsPage(page)))
+        ui.settings_subtab.set(subtab);
+        ui.settings_advanced_open.set(false);
+        cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
+            page,
+            subtab,
+            advanced: false,
+        }))
     })
     .into_any()
 }

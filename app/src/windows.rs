@@ -23,23 +23,39 @@ pub enum WindowKind {
     History,
     /// Viewer danmaku & events log shown when `history.chat.separate` is on.
     Danmaku,
+    /// Independent frameless popup floating above/below Input.
+    InputPopup,
+    /// Companion script outline window.
+    Script,
     Settings,
     /// The summon hotkey's one-line plain-text bar.
     Quick,
-    /// Startup guide in the bottom-right corner pointing to the system tray.
+    /// System-tray guide in the bottom-right corner.
     TrayHint,
 }
 
 /// Height of the input window's toolbar.
-pub const TOOLBAR_H: f32 = 48.0;
-pub const INPUT_SIZE: (f32, f32) = (960.0, 480.0);
-pub const INPUT_ACTIONS_H: f32 = 56.0;
-pub const INPUT_MIN: (f64, f64) = (720.0, 360.0);
+pub const TOOLBAR_H: f32 = 40.0;
+pub const INPUT_SIZE: (f32, f32) = (640.0, 180.0);
+pub const INPUT_ACTIONS_H: f32 = 44.0;
+pub const INPUT_MIN: (f64, f64) = (480.0, 156.0);
+/// Height added upward to Input when expanding the QQ-style upper live chat pane.
+pub const CHAT_PANE_H: f32 = 320.0;
+/// Height added upward to Input while the in-window onboarding coach strip is open.
+pub const ONBOARDING_BAR_H: f32 = 126.0;
+/// Default logical size for `WindowKind::InputPopup` (tailored per panel on open/reconcile).
+pub const INPUT_POPUP_SIZE: (f32, f32) = (460.0, 320.0);
+const POPUP_GAP: f64 = 8.0;
+const POPUP_EDGE_MARGIN: f64 = 8.0;
+/// Companion script outline window default and minimum size.
+pub const SCRIPT_SIZE: (f32, f32) = (400.0, 520.0);
+pub const SCRIPT_MIN: (f64, f64) = (320.0, 360.0);
 /// The quick input bar: one line, no chrome.
 pub const QUICK_SIZE: (f32, f32) = (640.0, 56.0);
-/// The startup tray guide popup.
-pub const TRAY_HINT_SIZE: (f32, f32) = (404.0, 116.0);
+/// The tray guide popup.
+pub const TRAY_HINT_SIZE: (f32, f32) = (460.0, 164.0);
 const TRAY_HINT_MARGIN: f64 = 16.0;
+const COMPANION_GAP: f64 = 12.0;
 /// Smallest a broadcast window may be dragged to.
 pub const OVERLAY_MIN: (f64, f64) = (160.0, 96.0);
 
@@ -86,6 +102,22 @@ const DANMAKU_META: WindowMeta = WindowMeta {
     diag_code: 12,
     canvas: Some(Canvas::Danmaku),
 };
+const INPUT_POPUP_META: WindowMeta = WindowMeta {
+    id: WindowId(18),
+    tag: "nt.input_popup",
+    key: "input_popup",
+    title_key: "window-input-popup",
+    diag_code: 16,
+    canvas: None,
+};
+const SCRIPT_META: WindowMeta = WindowMeta {
+    id: WindowId(17),
+    tag: "nt.script",
+    key: "script",
+    title_key: "window-script",
+    diag_code: 15,
+    canvas: None,
+};
 const SETTINGS_META: WindowMeta = WindowMeta {
     id: WindowId(4),
     tag: "nt.settings",
@@ -120,6 +152,8 @@ impl WindowKind {
             Self::Display => DISPLAY_META,
             Self::History => HISTORY_META,
             Self::Danmaku => DANMAKU_META,
+            Self::InputPopup => INPUT_POPUP_META,
+            Self::Script => SCRIPT_META,
             Self::Settings => SETTINGS_META,
             Self::Quick => QUICK_META,
             Self::TrayHint => TRAY_HINT_META,
@@ -131,11 +165,13 @@ impl WindowKind {
     }
 
     /// Windows the app manages, in reconcile order.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 9] = [
         Self::Input,
         Self::Display,
         Self::History,
         Self::Danmaku,
+        Self::InputPopup,
+        Self::Script,
         Self::Settings,
         Self::Quick,
         Self::TrayHint,
@@ -173,7 +209,9 @@ impl WindowKind {
     pub fn overlay(self, s: &Settings) -> Option<&OverlaySettings> {
         match self {
             Self::Input => Some(&s.overlays.input),
-            Self::Settings | Self::Quick | Self::TrayHint => None,
+            Self::InputPopup | Self::Script | Self::Settings | Self::Quick | Self::TrayHint => {
+                None
+            }
             _ => self.canvas().map(|c| c.overlay(s)),
         }
     }
@@ -184,7 +222,9 @@ impl WindowKind {
             Self::Display => Some(&mut s.overlays.display),
             Self::History => Some(&mut s.overlays.history),
             Self::Danmaku => Some(&mut s.overlays.danmaku),
-            Self::Settings | Self::Quick | Self::TrayHint => None,
+            Self::InputPopup | Self::Script | Self::Settings | Self::Quick | Self::TrayHint => {
+                None
+            }
         }
     }
 
@@ -240,9 +280,11 @@ impl WindowKind {
 
     pub fn material(self) -> MaterialEffect {
         match self {
-            Self::Input | Self::Settings => MaterialEffect::Solid,
-            Self::Quick | Self::TrayHint if debug_opaque() => MaterialEffect::Solid,
-            Self::Quick | Self::TrayHint => MaterialEffect::Transparent,
+            Self::Input | Self::Settings | Self::Script => MaterialEffect::Solid,
+            Self::Quick | Self::TrayHint | Self::InputPopup if debug_opaque() => {
+                MaterialEffect::Solid
+            }
+            Self::Quick | Self::TrayHint | Self::InputPopup => MaterialEffect::Transparent,
             _ if debug_opaque() => MaterialEffect::Solid,
             _ => MaterialEffect::Transparent,
         }
@@ -275,6 +317,8 @@ pub fn zoom(kind: WindowKind, s: &Settings, system_text: Option<f32>) -> f32 {
 pub fn minimum_size(kind: WindowKind, zoom: f32) -> Option<(f64, f64)> {
     let base = match kind {
         WindowKind::Input => INPUT_MIN,
+        WindowKind::InputPopup => OVERLAY_MIN,
+        WindowKind::Script => SCRIPT_MIN,
         WindowKind::Settings => SETTINGS_MIN,
         WindowKind::Quick => (f64::from(QUICK_SIZE.0), f64::from(QUICK_SIZE.1)),
         WindowKind::TrayHint => (f64::from(TRAY_HINT_SIZE.0), f64::from(TRAY_HINT_SIZE.1)),
@@ -289,6 +333,11 @@ pub fn minimum_size(kind: WindowKind, zoom: f32) -> Option<(f64, f64)> {
 pub fn own_size(kind: WindowKind, zoom: f32) -> Option<(f32, f32)> {
     let size = match kind {
         WindowKind::Input => INPUT_SIZE,
+        WindowKind::InputPopup => (
+            (f64::from(INPUT_POPUP_SIZE.0) * f64::from(zoom)).round() as f32,
+            (f64::from(INPUT_POPUP_SIZE.1) * f64::from(zoom)).round() as f32,
+        ),
+        WindowKind::Script => SCRIPT_SIZE,
         WindowKind::Settings => SETTINGS_SIZE,
         WindowKind::Quick => QUICK_SIZE,
         WindowKind::TrayHint => TRAY_HINT_SIZE,
@@ -335,6 +384,28 @@ pub fn descriptor(kind: WindowKind, title: &str, skin: &Skin, s: &Settings) -> W
             d.role = WindowRole::Main;
             // Restore the frame before showing it, like the chat panel.
             d.visible = false;
+        }
+        WindowKind::Script => {
+            d.minimum_size = minimum_size(kind, zoom(kind, s, None)).unwrap_or(SCRIPT_MIN);
+            d.constrain_to_work_area = true;
+            d.system_caption = true;
+            d.resizable = true;
+            d.visible = false;
+            d.focus_on_show = true;
+            d.role = WindowRole::Main;
+        }
+        WindowKind::InputPopup => {
+            d.minimum_size = OVERLAY_MIN;
+            d.system_caption = false;
+            d.resizable = false;
+            d.skip_taskbar = true;
+            d.always_on_top = true;
+            d.focus_on_show = false;
+            d.constrain_to_work_area = true;
+            d.role = WindowRole::Tool;
+            d.visible = false;
+            d.transparent = !debug_opaque();
+            d.shadow = nana_ui::WindowShadow::None;
         }
         WindowKind::Settings => {
             d.minimum_size = minimum_size(kind, zoom(kind, s, None)).unwrap_or(SETTINGS_MIN);
@@ -486,7 +557,7 @@ pub fn desired(kind: WindowKind, skin: &Skin, s: &Settings, input_summoned: bool
             s.overlays.input.visible
                 && (s.general.input_presence == InputPresence::Resident || input_summoned)
         }
-        WindowKind::Settings => true,
+        WindowKind::Settings | WindowKind::Script | WindowKind::InputPopup => true,
         // Shown by [`QuickBarState`] / [`WindowManager::tray_hint_wanted`].
         WindowKind::Quick | WindowKind::TrayHint => false,
         _ => o.is_some_and(|o| o.visible),
@@ -495,13 +566,17 @@ pub fn desired(kind: WindowKind, skin: &Skin, s: &Settings, input_summoned: bool
     Desired {
         visible,
         passthrough: kind != WindowKind::Input && lock == Lock::Locked,
-        on_top: matches!(kind, WindowKind::Quick | WindowKind::TrayHint)
-            || o.is_some_and(|o| o.always_on_top),
-        resizable: matches!(kind, WindowKind::Input | WindowKind::Settings)
-            || matches!(
-                kind,
-                WindowKind::History | WindowKind::Danmaku | WindowKind::Display
-            ) && lock != Lock::Locked,
+        on_top: matches!(
+            kind,
+            WindowKind::Quick | WindowKind::TrayHint | WindowKind::InputPopup
+        ) || o.is_some_and(|o| o.always_on_top),
+        resizable: matches!(
+            kind,
+            WindowKind::Input | WindowKind::Settings | WindowKind::Script
+        ) || matches!(
+            kind,
+            WindowKind::History | WindowKind::Danmaku | WindowKind::Display
+        ) && lock != Lock::Locked,
         size: size_of(kind, skin, s),
     }
 }
@@ -510,7 +585,9 @@ pub fn desired(kind: WindowKind, skin: &Skin, s: &Settings, input_summoned: bool
 /// Ordinary windows and unlocked broadcast windows keep the user's size.
 pub fn pins_size(kind: WindowKind, resizable: bool) -> bool {
     match kind {
-        WindowKind::Input | WindowKind::Settings => false,
+        WindowKind::Input | WindowKind::Settings | WindowKind::Script | WindowKind::InputPopup => {
+            false
+        }
         WindowKind::Display | WindowKind::History | WindowKind::Danmaku if resizable => false,
         _ => true,
     }
@@ -537,14 +614,183 @@ pub struct WindowManager {
     pub geometry_dirty: bool,
     /// Declarative open/focus intent for windows opened on demand (`Settings`).
     settings_wanted: bool,
-    /// Startup system-tray guide popup visibility.
+    /// Active floating panel requested for `WindowKind::InputPopup`.
+    input_popup: crate::ui::InputPopupPanel,
+    /// Last bounds emitted for `WindowKind::InputPopup` to track Input moves/panel changes.
+    applied_popup_bounds: Option<Placement>,
+    /// Monotonic token to debounce blur dismissal across `Input` and `InputPopup`.
+    pub popup_focus_seq: u64,
+    /// Whether `WindowKind::Input` currently holds OS focus.
+    pub input_focused: bool,
+    /// Whether `WindowKind::InputPopup` currently holds OS focus.
+    pub popup_focused: bool,
+    /// Companion script outline window open intent.
+    pub script_wanted: bool,
+    /// System-tray guide popup visibility.
     tray_hint_wanted: bool,
+    /// Temporary extra height requested for `WindowKind::Input` upper live chat pane.
+    input_extra_height: f32,
+    /// Extra height currently applied to `WindowKind::Input`.
+    applied_input_extra: f32,
+    /// Saved compact frame of `WindowKind::Input` before upward chat expansion.
+    input_base_frame: Option<Placement>,
+    /// Last expanded bounds emitted for `WindowKind::Input` to filter echo moves/resizes.
+    applied_input_bounds: Option<Placement>,
     focus_requests: Vec<WindowKind>,
+}
+
+fn approx_eq_frame(a: Placement, b: Placement) -> bool {
+    (a.x - b.x).abs() <= 1.5
+        && (a.y - b.y).abs() <= 1.5
+        && (a.w - b.w).abs() <= 1.5
+        && (a.h - b.h).abs() <= 1.5
+}
+
+fn overlaps(a: Placement, b: Placement) -> bool {
+    a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y
+}
+
+fn expanded_input_frame(base: Placement, extra: f32, monitors: &[MonitorInfo]) -> Placement {
+    let mut target_h = base.h + f64::from(extra);
+    let mut target_y = base.y - f64::from(extra);
+    if let Some(m) = nanatype_settings::monitor_for(monitors, base)
+        .or_else(|| monitors.iter().find(|m| m.primary))
+        .or_else(|| monitors.first())
+    {
+        let [_, my, _, mh] = m.work_area;
+        target_h = target_h.min(mh.max(1.0));
+        let bottom = (base.y + base.h).min(my + mh);
+        target_y = (bottom - target_h).max(my);
+    }
+    Placement {
+        x: base.x,
+        y: target_y,
+        w: base.w,
+        h: target_h,
+    }
 }
 
 impl WindowManager {
     pub fn is_open(&self, kind: WindowKind) -> bool {
         self.slots.get(&kind).is_some_and(|s| s.ready)
+    }
+
+    pub fn set_input_popup(&mut self, panel: crate::ui::InputPopupPanel) {
+        self.input_popup = panel;
+    }
+
+    pub fn input_popup(&self) -> crate::ui::InputPopupPanel {
+        self.input_popup
+    }
+
+    fn effective_input_rect(&self) -> Option<Placement> {
+        if self.applied_input_extra > 0.0 {
+            self.applied_input_bounds
+                .or_else(|| self.frame(WindowKind::Input))
+                .or(self.input_base_frame)
+        } else {
+            self.frame(WindowKind::Input)
+                .or(self.input_base_frame)
+                .or_else(|| self.geometry.restore(&self.monitors, WindowKind::Input.key()))
+        }
+    }
+
+    /// Position `WindowKind::InputPopup` above `WindowKind::Input` (flipping below
+    /// if vertical room above is insufficient), clamped to the active monitor work area.
+    pub fn place_input_popup(
+        &self,
+        panel: crate::ui::InputPopupPanel,
+        zoom: f32,
+    ) -> Option<Placement> {
+        let primary = self
+            .monitors
+            .iter()
+            .find(|m| m.primary)
+            .or_else(|| self.monitors.first())?;
+        let [px, py, pw_mon, ph_mon] = primary.work_area;
+        let anchor = self.effective_input_rect().unwrap_or_else(|| {
+            let iw = f64::from(INPUT_SIZE.0);
+            let ih = f64::from(INPUT_SIZE.1);
+            Placement {
+                x: px + (pw_mon - iw) / 2.0,
+                y: py + ph_mon - ih - 24.0,
+                w: iw,
+                h: ih,
+            }
+        });
+        let mon = nanatype_settings::monitor_for(&self.monitors, anchor).unwrap_or(primary);
+        let [mx, my, mw, mh] = mon.work_area;
+        let (base_w, base_h) = panel.size();
+        let zoom = f64::from(zoom);
+        let pw = (f64::from(base_w) * zoom)
+            .round()
+            .min((mw - POPUP_EDGE_MARGIN * 2.0).max(OVERLAY_MIN.0));
+        let ph = (f64::from(base_h) * zoom)
+            .round()
+            .min((mh - POPUP_EDGE_MARGIN * 2.0).max(OVERLAY_MIN.1));
+        let raw_x = match panel {
+            crate::ui::InputPopupPanel::QuickSettings | crate::ui::InputPopupPanel::Playbook => {
+                anchor.x + anchor.w - pw
+            }
+            _ => anchor.x,
+        };
+        let min_x = mx + POPUP_EDGE_MARGIN;
+        let max_x = (mx + mw - pw - POPUP_EDGE_MARGIN).max(min_x);
+        let x = raw_x.clamp(min_x, max_x);
+
+        let above_y = anchor.y - POPUP_GAP - ph;
+        let min_y = my + POPUP_EDGE_MARGIN;
+        let max_y = (my + mh - ph - POPUP_EDGE_MARGIN).max(min_y);
+        let y = if above_y >= min_y {
+            above_y
+        } else {
+            (anchor.y + anchor.h + POPUP_GAP).clamp(min_y, max_y)
+        };
+        Some(Placement {
+            x,
+            y,
+            w: pw,
+            h: ph,
+        })
+    }
+
+    pub fn open_script(&mut self) {
+        self.script_wanted = true;
+        if self.is_open(WindowKind::Script) {
+            self.request_focus(WindowKind::Script);
+        }
+    }
+
+    pub fn close_script(&mut self) {
+        self.script_wanted = false;
+    }
+
+    pub fn toggle_script(&mut self) {
+        if self.script_wanted {
+            self.close_script();
+        } else {
+            self.open_script();
+        }
+    }
+
+    pub fn script_wanted(&self) -> bool {
+        self.script_wanted
+    }
+
+    pub fn is_script_open(&self) -> bool {
+        self.is_open(WindowKind::Script)
+    }
+
+    pub fn set_input_extra_height(&mut self, extra: f32) {
+        self.input_extra_height = if extra.is_finite() && extra > 0.0 {
+            extra
+        } else {
+            0.0
+        };
+    }
+
+    pub fn input_extra_height(&self) -> f32 {
+        self.input_extra_height
     }
 
     pub fn request_settings(&mut self) {
@@ -616,10 +862,17 @@ impl WindowManager {
 
     pub fn closed(&mut self, kind: WindowKind) {
         self.slots.remove(&kind);
-        if kind == WindowKind::Settings {
-            self.settings_wanted = false;
-        } else if kind == WindowKind::TrayHint {
-            self.tray_hint_wanted = false;
+        match kind {
+            WindowKind::Settings => self.settings_wanted = false,
+            WindowKind::TrayHint => self.tray_hint_wanted = false,
+            WindowKind::InputPopup => self.applied_popup_bounds = None,
+            WindowKind::Script => self.script_wanted = false,
+            WindowKind::Input => {
+                self.applied_input_extra = 0.0;
+                self.applied_input_bounds = None;
+                self.input_base_frame = None;
+            }
+            _ => {}
         }
     }
 
@@ -645,8 +898,7 @@ impl WindowManager {
 
     /// The window moved or resized (logical coordinates).
     pub fn moved(&mut self, kind: WindowKind, position: Option<(f32, f32)>, size: (f32, f32)) {
-        let slot = self.slots.entry(kind).or_default();
-        let prev = slot.frame;
+        let prev = self.slots.get(&kind).and_then(|s| s.frame);
         let (x, y) = position
             .map(|(x, y)| (f64::from(x), f64::from(y)))
             .or_else(|| prev.map(|p| (p.x, p.y)))
@@ -657,12 +909,49 @@ impl WindowManager {
             w: f64::from(size.0),
             h: f64::from(size.1),
         };
+        if kind == WindowKind::Input && self.applied_input_extra > 0.0 {
+            let slot = self.slots.entry(kind).or_default();
+            slot.frame = Some(frame);
+            if self
+                .applied_input_bounds
+                .is_some_and(|exp| approx_eq_frame(exp, frame))
+            {
+                return;
+            }
+            if let (Some(base), Some(exp)) =
+                (self.input_base_frame.as_mut(), self.applied_input_bounds)
+            {
+                let dx = frame.x - exp.x;
+                let dy_bottom = (frame.y + frame.h) - (exp.y + exp.h);
+                let dw = frame.w - exp.w;
+                if dx.abs() <= 0.5 && dy_bottom.abs() <= 0.5 && dw.abs() <= 0.5 {
+                    return;
+                }
+                base.x += dx;
+                base.y += dy_bottom;
+                base.w = (base.w + dw).max(INPUT_MIN.0);
+                self.applied_input_bounds = Some(frame);
+                if slot.placed && !self.monitors.is_empty() {
+                    let compact = *base;
+                    self.geometry.remember(&self.monitors, kind.key(), compact);
+                    self.geometry_dirty = true;
+                }
+            }
+            return;
+        }
+        let slot = self.slots.entry(kind).or_default();
         slot.frame = Some(frame);
+        if kind == WindowKind::Input && slot.placed {
+            self.input_base_frame = Some(frame);
+        }
         if slot.placed
             && prev != Some(frame)
             && !matches!(
                 kind,
-                WindowKind::Settings | WindowKind::Quick | WindowKind::TrayHint
+                WindowKind::Settings
+                    | WindowKind::Quick
+                    | WindowKind::TrayHint
+                    | WindowKind::InputPopup
             )
             && !self.monitors.is_empty()
         {
@@ -671,9 +960,83 @@ impl WindowManager {
         }
     }
 
+    fn place_companion(&self, size: (f32, f32)) -> Option<(f32, f32)> {
+        let primary = self
+            .monitors
+            .iter()
+            .find(|m| m.primary)
+            .or_else(|| self.monitors.first())?;
+        let [px, py, pw, ph] = primary.work_area;
+        let margin = 24.0;
+        let input_rect = self
+            .input_base_frame
+            .or_else(|| self.frame(WindowKind::Input))
+            .or_else(|| self.geometry.restore(&self.monitors, WindowKind::Input.key()))
+            .unwrap_or_else(|| {
+                let iw = f64::from(INPUT_SIZE.0);
+                let ih = f64::from(INPUT_SIZE.1);
+                Placement {
+                    x: px + (pw - iw) / 2.0,
+                    y: py + ph - ih - margin,
+                    w: iw,
+                    h: ih,
+                }
+            });
+        let mon = nanatype_settings::monitor_for(&self.monitors, input_rect).unwrap_or(primary);
+        let [mx, my, mw, mh] = mon.work_area;
+        let (sw, sh) = (f64::from(size.0), f64::from(size.1));
+        let target_y = (input_rect.y + input_rect.h - sh).clamp(my, my + (mh - sh).max(0.0));
+        let fits_clear = |cx: f64, cy: f64| -> bool {
+            let candidate = Placement {
+                x: cx,
+                y: cy,
+                w: sw,
+                h: sh,
+            };
+            cx >= mx
+                && cx + sw <= mx + mw
+                && cy >= my
+                && cy + sh <= my + mh
+                && !overlaps(candidate, input_rect)
+        };
+
+        // Prefer right side of Input, else left side, else clear work-area edge.
+        let right_x = input_rect.x + input_rect.w + COMPANION_GAP;
+        if fits_clear(right_x, target_y) {
+            return Some((right_x as f32, target_y as f32));
+        }
+        let left_x = input_rect.x - COMPANION_GAP - sw;
+        if fits_clear(left_x, target_y) {
+            return Some((left_x as f32, target_y as f32));
+        }
+        let right_edge = (mx + mw - sw - margin).max(mx);
+        if fits_clear(right_edge, target_y) {
+            return Some((right_edge as f32, target_y as f32));
+        }
+        let left_edge = (mx + margin).min(mx + (mw - sw).max(0.0));
+        if fits_clear(left_edge, target_y) {
+            return Some((left_edge as f32, target_y as f32));
+        }
+        let above_y = input_rect.y - COMPANION_GAP - sh;
+        if above_y >= my {
+            let above_x = right_edge.min(mx + (mw - sw).max(0.0));
+            if fits_clear(above_x, above_y) {
+                return Some((above_x as f32, above_y as f32));
+            }
+        }
+        Some((right_edge as f32, target_y as f32))
+    }
+
     /// Default spot: input bottom-centre of the primary work area, display
-    /// above it, history at the right edge.
+    /// above it, history at the right edge, Script beside Input.
     fn default_place(&self, kind: WindowKind, size: (f32, f32)) -> Option<(f32, f32)> {
+        if kind == WindowKind::Script {
+            return self.place_companion(size);
+        }
+        if kind == WindowKind::InputPopup {
+            let p = self.place_input_popup(self.input_popup, 1.0)?;
+            return Some((p.x as f32, p.y as f32));
+        }
         let m = self
             .monitors
             .iter()
@@ -690,6 +1053,7 @@ impl WindowManager {
             WindowKind::Settings => (x + (w - sw) / 2.0, y + (h - sh) / 2.0),
             WindowKind::Quick => (x + (w - sw) / 2.0, y + h * 0.25),
             WindowKind::TrayHint => (x + w - sw - TRAY_HINT_MARGIN, y + h - sh - TRAY_HINT_MARGIN),
+            WindowKind::InputPopup | WindowKind::Script => unreachable!("handled above"),
         };
         Some((px.max(x) as f32, py.max(y) as f32))
     }
@@ -697,6 +1061,11 @@ impl WindowManager {
     pub fn forget(&mut self, kind: WindowKind) {
         self.geometry.forget(kind.key());
         self.geometry_dirty = true;
+        if kind == WindowKind::Input {
+            self.input_base_frame = None;
+            self.applied_input_extra = 0.0;
+            self.applied_input_bounds = None;
+        }
         if let Some(slot) = self.slots.get_mut(&kind) {
             slot.placed = false;
             slot.applied = None;
@@ -708,6 +1077,9 @@ impl WindowManager {
     pub fn replace_geometry(&mut self, geometry: GeometryStore) {
         self.geometry = geometry;
         self.geometry_dirty = true;
+        self.input_base_frame = None;
+        self.applied_input_extra = 0.0;
+        self.applied_input_bounds = None;
         for slot in self.slots.values_mut() {
             slot.placed = false;
             slot.applied = None;
@@ -730,12 +1102,20 @@ impl WindowManager {
         let mut out = Vec::new();
         let monitors_known = !self.monitors.is_empty();
         let input_open = self.is_open(WindowKind::Input);
+        let input_visible =
+            input_open && desired(WindowKind::Input, skin, settings, input_summoned).visible;
         let focus_requests = self.take_focus_requests();
 
         for kind in WindowKind::ALL {
             let mut d = desired(kind, skin, settings, input_summoned);
-            d.size = own_size(kind, zoom(kind, settings, system_text))
-                .unwrap_or_else(|| size_of(kind, skin, settings));
+            d.size = if kind == WindowKind::InputPopup {
+                let (w, h) = self.input_popup.size();
+                let z = zoom(kind, settings, system_text);
+                ((w * z).round(), (h * z).round())
+            } else {
+                own_size(kind, zoom(kind, settings, system_text))
+                    .unwrap_or_else(|| size_of(kind, skin, settings))
+            };
             if kind == WindowKind::Danmaku && !settings.history.chat.separate {
                 d.visible = false;
             }
@@ -756,10 +1136,30 @@ impl WindowManager {
                 d.visible = true;
             }
 
+            if (kind == WindowKind::InputPopup && (!input_visible || !self.input_popup.is_open()))
+                || (kind == WindowKind::Script && !self.script_wanted)
+            {
+                if kind == WindowKind::InputPopup {
+                    self.applied_popup_bounds = None;
+                }
+                if let Some(slot) = self.slots.get_mut(&kind)
+                    && slot.ready
+                    && !slot.closing
+                {
+                    slot.closing = true;
+                    out.push(WindowCommand::Close(kind.id()));
+                }
+                continue;
+            }
+
             let wants_open = match kind {
                 WindowKind::Input => false, // Primary window opens at startup.
                 WindowKind::Display | WindowKind::History => input_open,
                 WindowKind::Danmaku => input_open && settings.history.chat.separate,
+                WindowKind::InputPopup => {
+                    input_visible && monitors_known && self.input_popup.is_open()
+                }
+                WindowKind::Script => input_open && self.script_wanted,
                 WindowKind::Quick => {
                     input_open
                         && (settings.general.input_presence == InputPresence::Summon
@@ -770,7 +1170,10 @@ impl WindowManager {
             };
 
             if wants_open && self.should_open(kind) {
-                let desc = descriptor(kind, &kind.title(locale), skin, settings);
+                let mut desc = descriptor(kind, &kind.title(locale), skin, settings);
+                if kind == WindowKind::InputPopup {
+                    desc = desc.initial_size(f64::from(d.size.0), f64::from(d.size.1));
+                }
                 out.push(WindowCommand::Open {
                     id: kind.id(),
                     settings: desc,
@@ -779,6 +1182,9 @@ impl WindowManager {
 
             let placement = self.geometry.restore(&self.monitors, kind.key());
             let default = self.default_place(kind, d.size);
+            let popup_target = (kind == WindowKind::InputPopup)
+                .then(|| self.place_input_popup(self.input_popup, zoom(kind, settings, system_text)))
+                .flatten();
             let Some(slot) = self.slots.get_mut(&kind) else {
                 continue;
             };
@@ -792,25 +1198,103 @@ impl WindowManager {
             if kind == WindowKind::Quick && d.visible && !prev.as_ref().is_some_and(|p| p.visible) {
                 slot.placed = false;
             }
-            if !slot.placed && monitors_known {
+            if kind == WindowKind::InputPopup {
+                if let Some(target) = popup_target
+                    && (!slot.placed
+                        || self
+                            .applied_popup_bounds
+                            .is_none_or(|b| !approx_eq_frame(b, target)))
+                {
+                    out.push(WindowCommand::SetBounds {
+                        id,
+                        position: (target.x as f32, target.y as f32),
+                        size: (target.w as f32, target.h as f32),
+                    });
+                    self.applied_popup_bounds = Some(target);
+                    if let Some(slot) = self.slots.get_mut(&kind) {
+                        slot.placed = true;
+                    }
+                }
+            } else if !slot.placed && monitors_known {
+                let min_size = minimum_size(kind, zoom(kind, settings, system_text));
                 let (pos, size) = match (kind, placement) {
-                    // Overlays whose size follows the skin keep that size.
-                    (WindowKind::Input, Some(p)) => {
+                    // Ordinary resizable windows restore their saved width & height too.
+                    (WindowKind::Input | WindowKind::Script, Some(p)) => {
+                        let (mw, mh) = min_size.unwrap_or(INPUT_MIN);
                         let size = (
-                            (p.w as f32).max(INPUT_MIN.0 as f32),
-                            (p.h as f32).max(INPUT_MIN.1 as f32),
+                            (p.w as f32).max(mw as f32),
+                            (p.h as f32).max(mh as f32),
                         );
                         ((p.x as f32, p.y as f32), size)
                     }
                     (_, Some(p)) => ((p.x as f32, p.y as f32), d.size),
                     (_, None) => (default.unwrap_or((100.0, 100.0)), d.size),
                 };
-                out.push(WindowCommand::SetBounds {
-                    id,
-                    position: pos,
-                    size,
-                });
-                slot.placed = true;
+                if kind == WindowKind::Input {
+                    let base = Placement {
+                        x: f64::from(pos.0),
+                        y: f64::from(pos.1),
+                        w: f64::from(size.0),
+                        h: f64::from(size.1),
+                    };
+                    self.input_base_frame = Some(base);
+                    if self.input_extra_height > 0.0 {
+                        let expanded =
+                            expanded_input_frame(base, self.input_extra_height, &self.monitors);
+                        self.applied_input_extra = self.input_extra_height;
+                        self.applied_input_bounds = Some(expanded);
+                        out.push(WindowCommand::SetBounds {
+                            id,
+                            position: (expanded.x as f32, expanded.y as f32),
+                            size: (expanded.w as f32, expanded.h as f32),
+                        });
+                    } else {
+                        self.applied_input_extra = 0.0;
+                        self.applied_input_bounds = None;
+                        out.push(WindowCommand::SetBounds {
+                            id,
+                            position: pos,
+                            size,
+                        });
+                    }
+                } else {
+                    out.push(WindowCommand::SetBounds {
+                        id,
+                        position: pos,
+                        size,
+                    });
+                }
+                if let Some(slot) = self.slots.get_mut(&kind) {
+                    slot.placed = true;
+                }
+            } else if kind == WindowKind::Input
+                && (self.input_extra_height - self.applied_input_extra).abs() > 0.5
+            {
+                let base = self.input_base_frame.or(slot.frame);
+                if let Some(base) = base {
+                    if self.input_base_frame.is_none() {
+                        self.input_base_frame = Some(base);
+                    }
+                    if self.input_extra_height > 0.0 {
+                        let expanded =
+                            expanded_input_frame(base, self.input_extra_height, &self.monitors);
+                        self.applied_input_extra = self.input_extra_height;
+                        self.applied_input_bounds = Some(expanded);
+                        out.push(WindowCommand::SetBounds {
+                            id,
+                            position: (expanded.x as f32, expanded.y as f32),
+                            size: (expanded.w as f32, expanded.h as f32),
+                        });
+                    } else {
+                        self.applied_input_extra = 0.0;
+                        self.applied_input_bounds = None;
+                        out.push(WindowCommand::SetBounds {
+                            id,
+                            position: (base.x as f32, base.y as f32),
+                            size: (base.w as f32, base.h as f32),
+                        });
+                    }
+                }
             } else if prev.as_ref().is_some_and(|p| p.size != d.size)
                 && prev.as_ref().is_some_and(|p| pins_size(kind, p.resizable))
                 && let Some(f) = slot.frame
@@ -828,6 +1312,9 @@ impl WindowManager {
                     size: d.size,
                 });
             }
+            let Some(slot) = self.slots.get_mut(&kind) else {
+                continue;
+            };
             if prev.as_ref().map(|p| p.passthrough) != Some(d.passthrough)
                 && kind != WindowKind::Settings
             {
@@ -931,6 +1418,8 @@ mod tests {
         s.accessibility.ui_scale = 150;
         for kind in [
             WindowKind::Input,
+            WindowKind::InputPopup,
+            WindowKind::Script,
             WindowKind::Settings,
             WindowKind::Quick,
             WindowKind::TrayHint,
@@ -945,7 +1434,12 @@ mod tests {
             assert_eq!(zoom(kind, &s, Some(2.0)), 1.0);
             assert_eq!(minimum_size(kind, 1.5), None);
         }
-        assert_eq!(minimum_size(WindowKind::Input, 1.5), Some((1080.0, 540.0)));
+        assert_eq!(minimum_size(WindowKind::Input, 1.5), Some((720.0, 234.0)));
+        assert_eq!(
+            minimum_size(WindowKind::InputPopup, 1.5),
+            Some((240.0, 144.0))
+        );
+        assert_eq!(minimum_size(WindowKind::Script, 1.5), Some((480.0, 540.0)));
         assert_eq!(own_size(WindowKind::Settings, 1.0), Some(SETTINGS_SIZE));
         assert_eq!(own_size(WindowKind::Settings, 2.0), Some((1440.0, 960.0)));
         // Following the system takes its text size where it has one.
@@ -1244,8 +1738,10 @@ mod tests {
             None
         );
 
-        let mut ready_manager = WindowManager::default();
-        ready_manager.monitors = manager.monitors.clone();
+        let mut ready_manager = WindowManager {
+            monitors: manager.monitors.clone(),
+            ..Default::default()
+        };
         ready_manager.ready_for_test(WindowKind::Input);
         ready_manager.show_tray_hint();
         let opened = ready_manager.reconcile(
@@ -1305,5 +1801,293 @@ mod tests {
                 .iter()
                 .any(|cmd| matches!(cmd, WindowCommand::Close(id) if *id == WindowKind::TrayHint.id()))
         );
+    }
+
+    #[test]
+    fn script_companion_and_input_popup_place_cleanly_around_input() {
+        use nanatype_settings::MonitorKey;
+        let skin = skin();
+        let s = Settings::default();
+
+        let script_d = descriptor(WindowKind::Script, WindowKind::Script.key(), &skin, &s);
+        assert!(script_d.system_caption && script_d.resizable && !script_d.transparent);
+        assert!(script_d.constrain_to_work_area && !script_d.skip_taskbar);
+        assert_eq!(script_d.role, WindowRole::Main);
+        assert_eq!(script_d.minimum_size, SCRIPT_MIN);
+        assert_eq!(WindowKind::Script.material(), MaterialEffect::Solid);
+        assert!(!pins_size(WindowKind::Script, true));
+        assert!(!WindowKind::OVERLAYS.contains(&WindowKind::Script));
+
+        let popup_d = descriptor(
+            WindowKind::InputPopup,
+            WindowKind::InputPopup.key(),
+            &skin,
+            &s,
+        );
+        assert!(!popup_d.system_caption && !popup_d.resizable && popup_d.skip_taskbar);
+        assert!(popup_d.always_on_top && !popup_d.focus_on_show && !popup_d.visible);
+        assert_eq!(popup_d.role, WindowRole::Tool);
+        assert_eq!(
+            WindowKind::InputPopup.material(),
+            if debug_opaque() {
+                MaterialEffect::Solid
+            } else {
+                MaterialEffect::Transparent
+            }
+        );
+
+        let mut manager = WindowManager::default();
+        manager.monitors.push(MonitorInfo {
+            key: MonitorKey("test".into()),
+            work_area: [0.0, 0.0, 1920.0, 1032.0],
+            primary: true,
+        });
+        manager.ready_for_test(WindowKind::Input);
+        manager.open_script();
+        assert!(manager.script_wanted());
+        manager.set_input_popup(crate::ui::InputPopupPanel::Stickers);
+
+        let cmds = manager.reconcile(
+            &skin,
+            &s,
+            nanatype_i18n::Locale::ZhCn,
+            None,
+            false,
+            false,
+        );
+        assert!(cmds.iter().any(|cmd| matches!(
+            cmd,
+            WindowCommand::Open { id, .. } if *id == WindowKind::Script.id()
+        )));
+        assert!(cmds.iter().any(|cmd| matches!(
+            cmd,
+            WindowCommand::Open { id, .. } if *id == WindowKind::InputPopup.id()
+        )));
+
+        manager.ready_for_test(WindowKind::Script);
+        manager.ready_for_test(WindowKind::InputPopup);
+        let _ = manager.reconcile(
+            &skin,
+            &s,
+            nanatype_i18n::Locale::ZhCn,
+            None,
+            false,
+            false,
+        );
+
+        let input_frame = manager.input_base_frame.unwrap();
+        let (script_x, script_y) = manager
+            .default_place(WindowKind::Script, SCRIPT_SIZE)
+            .unwrap();
+        assert!((f64::from(script_x) - (input_frame.x + input_frame.w + COMPANION_GAP)).abs() < 1.0);
+        assert!(!overlaps(
+            input_frame,
+            Placement {
+                x: f64::from(script_x),
+                y: f64::from(script_y),
+                w: f64::from(SCRIPT_SIZE.0),
+                h: f64::from(SCRIPT_SIZE.1),
+            }
+        ));
+
+        // Popup anchors above Input by default when space above is ample.
+        let (pw, ph) = crate::ui::InputPopupPanel::Stickers.size();
+        let above = manager
+            .place_input_popup(crate::ui::InputPopupPanel::Stickers, 1.0)
+            .unwrap();
+        assert!((above.x - input_frame.x).abs() < 1.0);
+        assert!((above.y - (input_frame.y - POPUP_GAP - f64::from(ph))).abs() < 1.0);
+        assert!((above.w - f64::from(pw)).abs() < 1.0);
+
+        // Moving Input near the top flips InputPopup below Input, clamped horizontally.
+        manager.moved(WindowKind::Input, Some((1600.0, 20.0)), INPUT_SIZE);
+        let flipped = manager
+            .place_input_popup(crate::ui::InputPopupPanel::Playbook, 1.0)
+            .unwrap();
+        assert!(flipped.y >= 20.0 + f64::from(INPUT_SIZE.1) + POPUP_GAP - 1.0);
+        assert!(flipped.x + flipped.w <= 1920.0 - POPUP_EDGE_MARGIN + 0.5);
+
+        // InputPopup moves never write to GeometryStore.
+        manager.geometry_dirty = false;
+        manager.slots.get_mut(&WindowKind::InputPopup).unwrap().placed = true;
+        manager.moved(WindowKind::InputPopup, Some((100.0, 100.0)), INPUT_POPUP_SIZE);
+        assert!(!manager.geometry_dirty);
+        assert_eq!(
+            manager.geometry.restore(&manager.monitors, WindowKind::InputPopup.key()),
+            None
+        );
+
+        // Closing InputPopup emits Close; toggling Script off emits Close.
+        manager.set_input_popup(crate::ui::InputPopupPanel::None);
+        manager.toggle_script();
+        let close_cmds = manager.reconcile(
+            &skin,
+            &s,
+            nanatype_i18n::Locale::ZhCn,
+            None,
+            false,
+            false,
+        );
+        assert!(close_cmds.iter().any(|cmd| matches!(
+            cmd,
+            WindowCommand::Close(id) if *id == WindowKind::InputPopup.id()
+        )));
+        assert!(close_cmds.iter().any(|cmd| matches!(
+            cmd,
+            WindowCommand::Close(id) if *id == WindowKind::Script.id()
+        )));
+    }
+
+    #[test]
+    fn input_extra_height_expands_upward_and_restores_without_corrupting_saved_geometry() {
+        use nana_ui_platform::WindowGeometry;
+        use nanatype_settings::MonitorKey;
+        let skin = skin();
+        let s = Settings::default();
+        let mut manager = WindowManager::default();
+        manager.monitors.push(MonitorInfo {
+            key: MonitorKey("test".into()),
+            work_area: [0.0, 0.0, 1920.0, 1032.0],
+            primary: true,
+        });
+        manager.ready_for_test(WindowKind::Input);
+        let _ = manager.reconcile(
+            &skin,
+            &s,
+            nanatype_i18n::Locale::ZhCn,
+            None,
+            false,
+            false,
+        );
+
+        // Save a custom compact frame near the bottom with plenty of room above.
+        manager.record_geometry(
+            WindowKind::Input,
+            WindowGeometry {
+                logical_position: Some((200.0, 700.0)),
+                logical_size: (640.0, 180.0),
+                ..Default::default()
+            },
+        );
+        manager.geometry_dirty = false;
+        let compact_saved = manager
+            .geometry
+            .restore(&manager.monitors, "input")
+            .unwrap();
+        assert_eq!(
+            (compact_saved.x, compact_saved.y, compact_saved.w, compact_saved.h),
+            (200.0, 700.0, 640.0, 180.0)
+        );
+
+        // Expanding by 320px expands UPWARD, anchoring bottom edge (700 + 180 = 880 -> y = 380).
+        manager.set_input_extra_height(320.0);
+        let expand_cmds = manager.reconcile(
+            &skin,
+            &s,
+            nanatype_i18n::Locale::ZhCn,
+            None,
+            false,
+            false,
+        );
+        assert!(expand_cmds.iter().any(|cmd| matches!(
+            cmd,
+            WindowCommand::SetBounds { id, position, size }
+                if *id == WindowKind::Input.id()
+                    && (*position == (200.0, 380.0))
+                    && (*size == (640.0, 500.0))
+        )));
+        // Platform echoes the expanded geometry; GeometryStore must NOT be overwritten.
+        manager.record_geometry(
+            WindowKind::Input,
+            WindowGeometry {
+                logical_position: Some((200.0, 380.0)),
+                logical_size: (640.0, 500.0),
+                ..Default::default()
+            },
+        );
+        assert!(!manager.geometry_dirty);
+        assert_eq!(
+            manager.geometry.restore(&manager.monitors, "input"),
+            Some(compact_saved)
+        );
+
+        // Restoring extra height to 0.0 restores exact saved compact bounds.
+        manager.set_input_extra_height(0.0);
+        let restore_cmds = manager.reconcile(
+            &skin,
+            &s,
+            nanatype_i18n::Locale::ZhCn,
+            None,
+            false,
+            false,
+        );
+        assert!(restore_cmds.iter().any(|cmd| matches!(
+            cmd,
+            WindowCommand::SetBounds { id, position, size }
+                if *id == WindowKind::Input.id()
+                    && (*position == (200.0, 700.0))
+                    && (*size == (640.0, 180.0))
+        )));
+
+        // When Input is near the top of work_area, upward expansion clamps at work_area top!
+        manager.record_geometry(
+            WindowKind::Input,
+            WindowGeometry {
+                logical_position: Some((200.0, 60.0)),
+                logical_size: (640.0, 180.0),
+                ..Default::default()
+            },
+        );
+        manager.geometry_dirty = false;
+        let near_top = manager
+            .geometry
+            .restore(&manager.monitors, "input")
+            .unwrap();
+        manager.set_input_extra_height(320.0);
+        let top_cmds = manager.reconcile(
+            &skin,
+            &s,
+            nanatype_i18n::Locale::ZhCn,
+            None,
+            false,
+            false,
+        );
+        // Bottom 240 - total 500 < 0 -> clamped to work_area y = 0.0.
+        assert!(top_cmds.iter().any(|cmd| matches!(
+            cmd,
+            WindowCommand::SetBounds { id, position, size }
+                if *id == WindowKind::Input.id()
+                    && (*position == (200.0, 0.0))
+                    && (*size == (640.0, 500.0))
+        )));
+        manager.record_geometry(
+            WindowKind::Input,
+            WindowGeometry {
+                logical_position: Some((200.0, 0.0)),
+                logical_size: (640.0, 500.0),
+                ..Default::default()
+            },
+        );
+        assert!(!manager.geometry_dirty);
+        assert_eq!(
+            manager.geometry.restore(&manager.monitors, "input"),
+            Some(near_top)
+        );
+        manager.set_input_extra_height(0.0);
+        let restored_top = manager.reconcile(
+            &skin,
+            &s,
+            nanatype_i18n::Locale::ZhCn,
+            None,
+            false,
+            false,
+        );
+        assert!(restored_top.iter().any(|cmd| matches!(
+            cmd,
+            WindowCommand::SetBounds { id, position, size }
+                if *id == WindowKind::Input.id()
+                    && (*position == (200.0, 60.0))
+                    && (*size == (640.0, 180.0))
+        )));
     }
 }

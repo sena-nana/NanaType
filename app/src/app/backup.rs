@@ -377,9 +377,6 @@ impl App {
         if keys != self.settings.hotkeys.profiles {
             self.edit(move |s| s.hotkeys.profiles = keys);
         }
-        if let Some(tray) = &mut self.shell.tray {
-            tray.set_profiles(&list, self.settings.general.profile.as_deref());
-        }
         self.edit_backup_view(|v| v.profiles = list);
     }
 

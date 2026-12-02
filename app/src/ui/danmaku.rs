@@ -26,7 +26,7 @@ use nanatype_settings::{ChatFilter, ChatPanelStyle, Settings};
 
 use super::history;
 use super::rich::{Env, Look, MentionLook, to_rich};
-use super::{I18N, Ui};
+use super::Ui;
 use crate::chat::ChatMessage;
 use crate::msg::{ChatMsg, Msg, WindowMsg};
 use crate::skin_theme::rgba8;
@@ -605,20 +605,24 @@ pub fn combined_link(links: &[Link]) -> Link {
         .unwrap_or(Link::Off)
 }
 
+/// Aggregate tone across all live chat sources (connected / connecting / error / off).
+pub(in crate::ui) fn chat_tone(ui: Ui) -> Tone {
+    let links = ui.chat_source.with(|cs| {
+        [
+            cs.get(crate::ui::BliveFeedKind::Blivechat).link,
+            cs.get(crate::ui::BliveFeedKind::Laplace).link,
+            cs.get(crate::ui::BliveFeedKind::Comet).link,
+            super::twitch::link(&ui.twitch.get().connection),
+        ]
+    });
+    combined_link(&links).tone()
+}
+
 /// One row: the link dot, "Chat" and what each source is doing, then the
 /// filter popover and the pin.
 fn header(ui: Ui) -> AnyView {
     let dot = widget(crate::ui::kit::dot_frame()).bind(move |s: &mut Stack| {
-        let links = ui.chat_source.with(|cs| {
-            [
-                cs.get(crate::ui::BliveFeedKind::Blivechat).link,
-                cs.get(crate::ui::BliveFeedKind::Laplace).link,
-                cs.get(crate::ui::BliveFeedKind::Comet).link,
-                super::twitch::link(&ui.twitch.get().connection),
-            ]
-        });
-        let link = combined_link(&links);
-        *s = crate::ui::kit::dot_frame().surface(link.tone().role());
+        *s = crate::ui::kit::dot_frame().surface(chat_tone(ui).role());
     });
     let status = widget(
         Text::new("")
@@ -696,19 +700,7 @@ fn header(ui: Ui) -> AnyView {
             signal(false),
             filters(ui),
         ),
-        super::input::pressed_tool(
-            ti::PINNED,
-            ui.now_t("chat-pin"),
-            super::input::Tip::Below,
-            move || ui.input_dock.with(|d| d.chat_pinned),
-            move || {
-                // Shown at once; the app keeps it.
-                let next = ui.input_dock.get_untracked().toggle_pin();
-                ui.input_dock.set(next);
-                Msg::Chat(ChatMsg::Dock(next))
-            },
-        )
-        .key("input-chat-pin"),
+        action(ui, ti::TRASH, "chat-clear", || Msg::Chat(ChatMsg::Clear)),
     ))
     .into_any()
 }
@@ -753,7 +745,11 @@ fn filters(ui: Ui) -> AnyView {
             widget(Stack::spacer()),
             action(ui, ti::TRASH, "chat-clear", || Msg::Chat(ChatMsg::Clear)),
             action(ui, ti::SETTINGS, "window-settings", || {
-                Msg::Window(WindowMsg::SettingsPage(super::settings::Page::ChatPanel))
+                Msg::Window(WindowMsg::SettingsTarget {
+                    page: super::settings::Page::DanmakuHistory,
+                    subtab: 1,
+                    advanced: false,
+                })
             }),
         )),
         super::settings::chat_panel_style(ui),
@@ -778,25 +774,41 @@ fn empty(ui: Ui) -> AnyView {
             .width(LengthSpec::Fill)
             .with_layout(|l| l.flex_grow = Some(1.0)),
     )
-    .children(
-        widget(
-            Text::new("")
-                .style(Type::Body.style())
-                .color(SemanticColorRole::Muted),
-        )
-        .bind(move |t: &mut Text| {
-            let configured = ui.settings.with(|s| chat_configured(s));
-            let key = if configured {
-                "chat-empty"
-            } else {
-                "chat-not-configured"
-            };
-            let v = I18N.t_in(ui.locale.get(), key);
-            if t.value != v {
-                t.value = v;
+    .children(dynamic(
+        move || (ui.locale.get(), ui.settings.with(|s| chat_configured(s))),
+        move |(_, configured)| {
+            if *configured {
+                return crate::ui::empty_state::card(
+                    ui,
+                    ti::MESSAGE_CIRCLE,
+                    "chat-empty",
+                    "chat-empty-waiting-body",
+                );
             }
-        }),
-    )
+            let connect_btn = widget(
+                Button::new(ui.now_t("wb-connect-platform"))
+                    .icon(ti::EXTERNAL_LINK)
+                    .kind(nana_ui::ButtonKind::Primary)
+                    .size(ControlSize::Small),
+            )
+            .key("chat-empty-connect")
+            .on_cx(|_, _: &Activate, cx| {
+                cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
+                    page: super::settings::Page::DanmakuHistory,
+                    subtab: 0,
+                    advanced: false,
+                }));
+            })
+            .into_any();
+            crate::ui::empty_state::card_with_action_view(
+                ui,
+                ti::MESSAGES,
+                "chat-empty-unconfigured-title",
+                "chat-not-configured",
+                connect_btn,
+            )
+        },
+    ))
     .into_any()
 }
 
@@ -808,7 +820,7 @@ pub fn shown(rows: &[Arc<ChatMessage>], filter: &ChatFilter) -> Vec<u64> {
         .collect()
 }
 
-/// Live chat in the input sidebar: the header and the feed, which follows
+/// Live chat panel: the header and the feed, which follows
 /// new messages until the reader scrolls back.
 pub fn chat_panel(ui: Ui) -> AnyView {
     let feed = Arc::new(Mutex::new(Feed::default()));

@@ -22,7 +22,8 @@ fn twitch_page_walks_through_the_device_code_sign_in_in_all_locales() {
         let ui = Ui::new(Arc::new(Settings::default()), skin.clone(), locale);
         ui.platform_tab
             .set(nanatype::ui::sources::PlatformTab::Twitch);
-        ui.page.set(settings::Page::Platforms);
+        ui.page.set(settings::Page::DanmakuHistory);
+        ui.settings_subtab.set(0);
         ui.twitch
             .update(|s| Arc::make_mut(s).account = AccountState::SignedOut);
         let mut session = common::session()

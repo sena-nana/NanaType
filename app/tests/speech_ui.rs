@@ -50,7 +50,9 @@ fn speech_controls_fit_the_footer_and_interim_text_stays_out_of_the_draft() {
                     send.bounds
                 );
                 let mic = nodes.iter().find(|n| {
-                    n.role == "button" && n.label.as_deref() == Some(&ui.now_t("settings-speech"))
+                    n.role == "button"
+                        && (n.label.as_deref() == Some(&ui.now_t("settings-speech"))
+                            || n.label.as_deref() == Some(&ui.now_t("wb-voice")))
                 });
                 assert!(mic.is_some());
                 assert_eq!(ui.draft.get_untracked().plain_text(), "confirmed");
@@ -91,7 +93,9 @@ fn speech_settings_show_the_chosen_model_and_edit_takeover_recovery_in_all_local
         let mut settings = Settings::default();
         settings.speech.model = Some("ggml-large-v3-turbo-q5_0.bin".into());
         let ui = Ui::new(Arc::new(settings), common::skin("nanatype.halo"), locale);
-        ui.page.set(settings::Page::Speech);
+        ui.page.set(settings::Page::AssetsVoice);
+        ui.settings_subtab.set(1);
+        ui.settings_advanced_open.set(true);
         ui.speech.set(Arc::new(State {
             phase: Phase::Paused,
             model_error: Some(nanatype_speech::Error::key("speech-model-english-only")),
@@ -151,7 +155,11 @@ fn clicking_speech_toggle_and_stepping_through_phases_never_panics() {
     let mic_id = input_session
         .accessibility_dump()
         .iter()
-        .find(|n| n.role == "button" && n.label.as_deref() == Some(&ui.now_t("settings-speech")))
+        .find(|n| {
+            n.role == "button"
+                && (n.label.as_deref() == Some(&ui.now_t("settings-speech"))
+                    || n.label.as_deref() == Some(&ui.now_t("wb-voice")))
+        })
         .unwrap()
         .id;
     assert!(input_session.click_node(mic_id).unwrap());
@@ -170,7 +178,8 @@ fn clicking_speech_toggle_and_stepping_through_phases_never_panics() {
         common::skin("nanatype.halo"),
         Locale::ZhCn,
     );
-    settings_ui.page.set(settings::Page::Speech);
+    settings_ui.page.set(settings::Page::AssetsVoice);
+    settings_ui.settings_subtab.set(1);
     let mut settings_session = common::session()
         .themed(false)
         .locale(Locale::ZhCn)

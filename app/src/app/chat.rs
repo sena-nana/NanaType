@@ -41,27 +41,58 @@ impl App {
                 self.ui.chat_target.set(None);
                 self.publish_chat();
             }
-            ChatMsg::Dock(layout) => self.dock(layout),
-            ChatMsg::Toggle => {
-                let layout = self.ui.input_dock.get_untracked().toggle_chat();
+            ChatMsg::Dock(layout) => {
                 self.dock(layout);
+                if !layout.collapsed && layout.tab == nanatype_settings::InputDockTab::Phrases {
+                    self.set_input_popup(crate::ui::InputPopupPanel::Phrases);
+                    self.show_input_window();
+                }
+            }
+            ChatMsg::Toggle => {
+                self.toggle_input_chat();
+                self.sync_tray();
             }
             ChatMsg::DockTab(tab) => {
-                let layout = self.ui.input_dock.get_untracked().rail(tab);
-                self.dock(layout);
+                use crate::ui::InputPopupPanel;
+                use nanatype_settings::InputDockTab as Tab;
+                match tab {
+                    Tab::Stickers | Tab::Phrases | Tab::Controls => {
+                        let target = match tab {
+                            Tab::Stickers => InputPopupPanel::Stickers,
+                            Tab::Phrases => InputPopupPanel::Phrases,
+                            Tab::Controls => InputPopupPanel::Effects,
+                            _ => unreachable!(),
+                        };
+                        let next = if self.ui.input_popup.get_untracked() == target {
+                            InputPopupPanel::None
+                        } else {
+                            target
+                        };
+                        self.set_input_popup(next);
+                        if next != InputPopupPanel::None {
+                            self.show_input_window();
+                        }
+                    }
+                    Tab::Chat => {
+                        self.toggle_input_chat();
+                        self.sync_tray();
+                    }
+                    Tab::Script => {
+                        self.shell.windows.toggle_script();
+                        self.sync_tray();
+                    }
+                    Tab::Unknown => {}
+                }
             }
             ChatMsg::Show => {
-                let layout = self.ui.input_dock.get_untracked();
-                if !layout.chat_visible() {
-                    self.dock(layout.toggle_chat());
-                }
-                self.show_input_window();
+                self.set_input_chat_open(true);
+                self.sync_tray();
             }
         }
     }
 
     /// Move the keyboard's chat selection, which the panel highlights, and
-    /// bring chat into view for it.
+    /// bring the expanded live chat pane into view for it.
     fn select_chat(&mut self, step: i32) {
         let shown = self.chat_shown();
         if shown.is_empty() {
@@ -69,9 +100,8 @@ impl App {
             return;
         }
         let next = step_selection(&shown, self.ui.chat_target.get_untracked(), step);
-        let layout = self.ui.input_dock.get_untracked();
-        if !layout.chat_visible() {
-            self.dock(layout.toggle_chat());
+        if !self.ui.input_chat_open.get_untracked() {
+            self.set_input_chat_open(true);
         }
         self.ui.chat_target.set(next);
     }

@@ -5,17 +5,21 @@
 pub(crate) mod controls;
 mod pages;
 pub mod preview;
+mod search;
 mod skin_params;
 mod telegram;
 
 pub use controls::{base64, links_pulsing};
 pub use pages::{action_name, font_licence_panel};
+pub(crate) use pages::skin_grid;
 
 use std::sync::Arc;
 
 use nana_ui::icons_tabler as ti;
 use nana_ui::runtime::view::{AnyView, IntoView, dynamic, widget};
-use nana_ui::runtime::{Activate, IconButton, ListItem, ScrollAxes, ScrollView, Stack, Text};
+use nana_ui::runtime::{
+    Activate, Button, IconButton, ListItem, ScrollAxes, ScrollView, Stack, TextChanged, TextInput,
+};
 use nana_ui_core::ControlSize;
 use nana_ui_core::{LengthSpec, SemanticColorRole};
 
@@ -52,58 +56,48 @@ pub(crate) fn chat_panel_style(ui: Ui) -> AnyView {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Page {
     General,
-    Profiles,
-    Input,
-    Assets,
-    Speech,
-    ChatPanel,
-    Skins,
-    Playback,
-    Windows,
-    History,
-    Platforms,
-    Output,
-    Integrations,
-    Packages,
+    RolesProfiles,
+    TypingHotkeys,
+    LookPlayback,
+    AssetsVoice,
+    DanmakuHistory,
+    StreamExtend,
     About,
 }
 
 impl Page {
-    /// Every page, in sidebar order.
-    pub const ALL: [Self; 15] = [
+    /// The 7 primary pages shown in the main sidebar list.
+    pub const MAIN: [Self; 7] = [
         Self::General,
-        Self::Profiles,
-        Self::Input,
-        Self::Assets,
-        Self::Speech,
-        Self::ChatPanel,
-        Self::Skins,
-        Self::Playback,
-        Self::Windows,
-        Self::History,
-        Self::Platforms,
-        Self::Output,
-        Self::Integrations,
-        Self::Packages,
+        Self::RolesProfiles,
+        Self::TypingHotkeys,
+        Self::LookPlayback,
+        Self::AssetsVoice,
+        Self::DanmakuHistory,
+        Self::StreamExtend,
+    ];
+
+    /// Every page, in sidebar order (including pinned About).
+    pub const ALL: [Self; 8] = [
+        Self::General,
+        Self::RolesProfiles,
+        Self::TypingHotkeys,
+        Self::LookPlayback,
+        Self::AssetsVoice,
+        Self::DanmakuHistory,
+        Self::StreamExtend,
         Self::About,
     ];
 
     pub fn label_key(self) -> &'static str {
         match self {
             Self::General => "settings-general",
-            Self::Profiles => "settings-profiles",
-            Self::Input => "settings-input",
-            Self::Assets => "settings-assets",
-            Self::Speech => "settings-voice",
-            Self::ChatPanel => "settings-chat-panel",
-            Self::Skins => "settings-skins",
-            Self::Playback => "settings-playback",
-            Self::Windows => "settings-windows",
-            Self::History => "settings-history",
-            Self::Platforms => "settings-platforms",
-            Self::Output => "settings-output",
-            Self::Integrations => "settings-integrations",
-            Self::Packages => "settings-packages",
+            Self::RolesProfiles => "settings-roles-profiles",
+            Self::TypingHotkeys => "settings-typing-hotkeys",
+            Self::LookPlayback => "settings-look-playback",
+            Self::AssetsVoice => "settings-assets-voice",
+            Self::DanmakuHistory => "settings-danmaku-history",
+            Self::StreamExtend => "settings-stream-extend",
             Self::About => "settings-about",
         }
     }
@@ -112,50 +106,52 @@ impl Page {
         true
     }
 
-    fn icon(self) -> nana_ui::runtime::Icon {
+    /// Sub-tab label keys shown at the top of `self` (empty when single-tabbed).
+    pub const fn subtabs(self) -> &'static [&'static str] {
+        match self {
+            Self::TypingHotkeys => &["settings-subtab-typing", "settings-subtab-hotkeys"],
+            Self::LookPlayback => &[
+                "settings-subtab-skins",
+                "settings-subtab-playback",
+                "settings-subtab-windows",
+            ],
+            Self::AssetsVoice => &["settings-subtab-assets", "settings-subtab-voice"],
+            Self::DanmakuHistory => &[
+                "settings-subtab-platforms",
+                "settings-subtab-chat-panel",
+                "settings-subtab-history",
+            ],
+            Self::StreamExtend => &[
+                "settings-subtab-output",
+                "settings-subtab-integrations",
+                "settings-subtab-packages",
+            ],
+            Self::General | Self::RolesProfiles | Self::About => &[],
+        }
+    }
+
+    pub(crate) fn icon(self) -> nana_ui::runtime::Icon {
         match self {
             Self::General => ti::ADJUSTMENTS,
-            Self::Profiles => ti::BOOKMARKS,
-            Self::Input => ti::FORMS,
-            Self::Assets => ti::STICKER,
-            Self::Speech => ti::MICROPHONE,
-            Self::ChatPanel => ti::MESSAGE_2,
-            Self::Skins => ti::PALETTE,
-            Self::Playback => ti::PLAYER_PLAY,
-            Self::Windows => ti::APP_WINDOW,
-            Self::History => ti::MESSAGES,
-            Self::Platforms => ti::LIVE_VIEW,
-            Self::Output => ti::BROADCAST,
-            Self::Integrations => ti::LINK,
-            Self::Packages => ti::PLUG_CONNECTED,
+            Self::RolesProfiles => ti::BOOKMARKS,
+            Self::TypingHotkeys => ti::KEYBOARD,
+            Self::LookPlayback => ti::PALETTE,
+            Self::AssetsVoice => ti::STICKER,
+            Self::DanmakuHistory => ti::MESSAGES,
+            Self::StreamExtend => ti::BROADCAST,
             Self::About => ti::INFO_CIRCLE,
         }
     }
 }
 
-/// The sidebar's groups, each one kind of thing: a caption key and its
-/// pages. About sits apart, at the foot.
-const GROUPS: &[(&str, &[Page])] = &[
-    ("settings-group-basic", &[Page::General, Page::Profiles]),
-    (
-        "settings-group-compose",
-        &[Page::Input, Page::Assets, Page::Speech, Page::ChatPanel],
-    ),
-    (
-        "settings-group-look",
-        &[Page::Skins, Page::Playback, Page::Windows, Page::History],
-    ),
-    (
-        "settings-group-stream",
-        &[Page::Platforms, Page::Output, Page::Integrations],
-    ),
-    ("settings-group-extend", &[Page::Packages]),
-];
-
 /// One page's row: an icon (muted, accent when selected) and its name, on
 /// the selected fill when it is the open page.
 fn nav_row(ui: Ui, page: Page) -> AnyView {
-    let selected = move || ui.page.get() == page;
+    let selected = move || {
+        !ui.playbook_open.get()
+            && ui.settings_search.with(|q| q.trim().is_empty())
+            && ui.page.get() == page
+    };
     let mut item = ListItem::new("").size(nana_ui_core::ControlSize::Small);
     crate::ui::kit::accent_nav_item(&mut item);
     if page == Page::About {
@@ -183,7 +179,12 @@ fn nav_row(ui: Ui, page: Page) -> AnyView {
             ),
         )
         .on_cx(move |_, _: &Activate, cx| {
-            cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsPage(page)))
+            ui.playbook_open.set(false);
+            ui.settings_search.set(String::new());
+            ui.settings_advanced_open.set(false);
+            ui.settings_subtab.set(0);
+            ui.skins_library.set(false);
+            cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsPage(page)));
         });
     if page == Page::About {
         widget(
@@ -197,6 +198,86 @@ fn nav_row(ui: Ui, page: Page) -> AnyView {
     } else {
         row.into_any()
     }
+}
+
+fn search_box(ui: Ui) -> AnyView {
+    let mut input = crate::ui::kit::search_input("")
+        .placeholder(ui.now_t("settings-search-placeholder"))
+        .label(ui.now_t("settings-search-placeholder"))
+        .size(ControlSize::Small);
+    {
+        let l = Arc::make_mut(&mut input.style.layout);
+        l.flex_grow = Some(1.0);
+        l.flex_shrink = Some(1.0);
+        l.min_width = Some(LengthSpec::Px(0.0));
+    }
+    let field = widget(input)
+        .key("settings-search-input")
+        .bind(move |t: &mut TextInput| {
+            let label = super::I18N.t_in(ui.locale.get(), "settings-search-placeholder");
+            let label_arc: Arc<str> = label.as_str().into();
+            if t.placeholder.as_ref() != label.as_str() {
+                t.placeholder = Arc::clone(&label_arc);
+            }
+            if t.label.as_ref() != Some(&label_arc) {
+                t.label = Some(label_arc);
+            }
+            let want = ui.settings_search.get();
+            if t.state.value.as_ref() != want.as_str() {
+                t.state.replace_value(want);
+            }
+        })
+        .on(move |e: &TextChanged| ui.settings_search.set(e.value.to_string()));
+    let clear = widget(
+        IconButton::new(ti::X, ui.now_t("settings-search-clear"))
+            .kind(nana_ui::ButtonKind::Subtle)
+            .size(ControlSize::Small)
+            .with_tooltip(ui.now_t("settings-search-clear")),
+    )
+    .key("settings-search-clear")
+    .visible(move || !ui.settings_search.with(|q| q.is_empty()))
+    .on(move |_: &Activate| ui.settings_search.set(String::new()));
+    widget(
+        Stack::row(0.0)
+            .gap_step(gap::step::HAIR)
+            .width(LengthSpec::Fill)
+            .align(nana_ui_core::AlignSpec::Center),
+    )
+    .children((field, clear))
+    .into_any()
+}
+
+fn nav_playbook(ui: Ui) -> AnyView {
+    let selected =
+        move || ui.playbook_open.get() && ui.settings_search.with(|q| q.trim().is_empty());
+    let mut item = ListItem::new("").size(ControlSize::Small);
+    crate::ui::kit::accent_nav_item(&mut item);
+    widget(item)
+        .key("settings-nav-playbook")
+        .bind(move |item: &mut ListItem| {
+            let label = super::I18N.t_in(ui.locale.get(), "playbook-title");
+            if item.label != label {
+                item.label = label;
+            }
+            item.selected = selected();
+        })
+        .leading(
+            widget(nana_ui::runtime::IconGlyph::new(ti::COMPASS).size(icon::MD)).bind(
+                move |g: &mut nana_ui::runtime::IconGlyph| {
+                    g.style.foreground = Some(if selected() {
+                        SemanticColorRole::AccentText
+                    } else {
+                        SemanticColorRole::Muted
+                    });
+                },
+            ),
+        )
+        .on(move |_: &Activate| {
+            ui.playbook_open.set(true);
+            ui.settings_search.set(String::new());
+            ui.skins_library.set(false);
+        })
+        .into_any()
 }
 
 /// A square icon action that switches the application chrome between light and
@@ -242,29 +323,6 @@ fn theme_toggle(ui: Ui) -> AnyView {
     .into_any()
 }
 
-/// A group's caption.
-fn nav_caption(ui: Ui, key: &'static str, first: bool) -> AnyView {
-    let mut st = Type::Overline.style();
-    {
-        let l = Arc::make_mut(&mut st.layout);
-        l.margin_top = Some(LengthSpec::Px(if first { 0.0 } else { gap::SECTION }));
-        l.margin_bottom = Some(LengthSpec::Px(gap::TIGHT));
-        l.padding_left = Some(LengthSpec::Px(inset::CHIP_X));
-    }
-    widget(
-        Text::new(super::I18N.t_in(ui.locale.get_untracked(), key))
-            .style(st)
-            .color(SemanticColorRole::Muted),
-    )
-    .bind(move |t: &mut Text| {
-        let text = super::I18N.t_in(ui.locale.get(), key);
-        if t.value != text {
-            t.value = text;
-        }
-    })
-    .into_any()
-}
-
 /// The app's logo at `size` px.
 pub(crate) fn logo(size: f32) -> AnyView {
     widget(
@@ -283,16 +341,11 @@ pub(crate) fn logo(size: f32) -> AnyView {
 }
 
 fn sidebar(ui: Ui) -> AnyView {
-    let mut items: Vec<AnyView> = Vec::new();
-    for (i, (caption, pages)) in GROUPS.iter().enumerate() {
-        items.push(nav_caption(ui, caption, i == 0));
-        items.extend(
-            pages
-                .iter()
-                .filter(|page| page.listed())
-                .map(|page| nav_row(ui, *page)),
-        );
-    }
+    let items: Vec<AnyView> = Page::MAIN
+        .into_iter()
+        .filter(|page| page.listed())
+        .map(|page| nav_row(ui, page))
+        .collect();
     widget(
         Stack::row(0.0)
             .width(LengthSpec::Px(SIDEBAR_W))
@@ -320,6 +373,9 @@ fn sidebar(ui: Ui) -> AnyView {
                     .with_layout(|l| l.flex_shrink = Some(0.0)),
             )
             .children((logo(icon::LG + gap::TIGHT), Type::Brand.view("NanaType"))),
+            search_box(ui),
+            nav_playbook(ui),
+            crate::ui::kit::rule(),
             // Run the scrollbar out into the sidebar's own padding, so it sits
             // beside the rows instead of over them.
             widget(scroll_view().gutter_theme(nana_ui_core::ThemeToken::Space(inset::step::BAR_X)))
@@ -338,6 +394,31 @@ fn sidebar(ui: Ui) -> AnyView {
                     l.flex_shrink = Some(0.0);
                 }),
         ),
+    ))
+    .into_any()
+}
+
+fn simple_header(ui: Ui, title_key: &str, right: Option<AnyView>) -> AnyView {
+    widget(
+        Stack::column(0.0)
+            .surface(SemanticColorRole::Surface)
+            .with_layout(|l| l.flex_shrink = Some(0.0)),
+    )
+    .children((
+        widget(
+            Stack::row(0.0)
+                .gap_step(gap::step::GROUP)
+                .width(LengthSpec::Fill)
+                .padding_step(inset::step::PAGE, inset::step::CARD)
+                .align(nana_ui_core::AlignSpec::Center)
+                .with_layout(|l| l.min_height = Some(LengthSpec::Px(PAGE_HEADER_H))),
+        )
+        .children((
+            widget(crate::ui::kit::grow_column(gap::HAIR))
+                .children(controls::heading(ui, title_key)),
+            right,
+        )),
+        crate::ui::kit::rule(),
     ))
     .into_any()
 }
@@ -406,20 +487,42 @@ pub fn settings_window(ui: Ui) -> impl IntoView {
         widget(Stack::fill_column(0.0)).children(
             dynamic(
                 // A newly opened page starts at its top, regardless of how far
-                // the previous page was scrolled. Finishing the first-run
-                // guide retitles General, so it rebuilds too.
+                // the previous page was scrolled.
                 move || {
                     (
                         ui.page.get(),
+                        ui.settings_subtab.get(),
                         ui.locale.get(),
                         ui.skins_library.get(),
-                        ui.settings.with(|s| s.general.onboarding_done),
+                        ui.playbook_open.get(),
+                        ui.settings_search.get(),
                     )
                 },
-                move |(page, _, _, _)| {
+                move |(page, _, _, _, playbook, query)| {
+                    let trimmed = query.trim();
+                    let (header, content) = if !trimmed.is_empty() {
+                        let clear = widget(
+                            Button::new(ui.now_t("settings-search-clear"))
+                                .kind(nana_ui::ButtonKind::Subtle)
+                                .size(ControlSize::Small),
+                        )
+                        .on(move |_: &Activate| ui.settings_search.set(String::new()))
+                        .into_any();
+                        (
+                            simple_header(ui, "settings-search-results", Some(clear)),
+                            search::results_page(ui, trimmed),
+                        )
+                    } else if *playbook {
+                        (
+                            simple_header(ui, "playbook-title", None),
+                            crate::ui::playbook::settings_view(ui),
+                        )
+                    } else {
+                        (page_header(ui, *page), pages::page(ui, *page))
+                    };
                     widget(Stack::fill_column(0.0))
                         .children((
-                            page_header(ui, *page),
+                            header,
                             widget(scroll_view()).children(
                                 widget(
                                     Stack::column(0.0)
@@ -433,7 +536,7 @@ pub fn settings_window(ui: Ui) -> impl IntoView {
                                             .max_width(PAGE_MAX_W)
                                             .width(LengthSpec::Fill),
                                     )
-                                    .children(pages::page(ui, *page)),
+                                    .children(content),
                                 ),
                             ),
                         ))

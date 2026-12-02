@@ -1,7 +1,14 @@
-use super::onboarding::accent_bar_layout;
 use super::*;
 use crate::msg::SkinMsg;
 use nana_ui::runtime::view::El;
+
+/// A 3px bar pinned down the left edge of a relatively positioned parent.
+fn accent_bar_layout(l: &mut nana_ui_core::LayoutStyle) {
+    l.position = PositionSpec::Absolute;
+    l.offset_left = Some(LengthSpec::Px(0.0));
+    l.offset_top = Some(LengthSpec::Px(0.0));
+    l.offset_bottom = Some(LengthSpec::Px(0.0));
+}
 
 /// The current skin's accent bar: its width, and how far it stays off a
 /// card's top and bottom.
@@ -193,37 +200,40 @@ pub(super) fn skins(ui: Ui) -> AnyView {
                     ),
                 ],
             ),
-            section(
-                ui,
-                "skins-interface",
-                vec![
-                    toggle_row!(ui, "skins-advanced-effects", skin.advanced_effects),
-                    toggle_row!(ui, "skins-motion", skin.motion),
-                    row(
-                        ui,
-                        "skins-frame-rate",
-                        None,
-                        select(
-                            ui,
-                            select_keys(
-                                ui,
-                                &[("30", "skins-frame-rate-30"), ("60", "skins-frame-rate-60")],
-                            ),
-                            |s| s.skin.frame_rate.to_string(),
-                            |s, v| {
-                                if let Ok(fps) = v.parse::<u32>()
-                                    && nanatype_settings::SKIN_FRAME_RATES.contains(&fps)
-                                {
-                                    s.skin.frame_rate = fps;
-                                }
-                            },
-                        ),
-                    ),
-                    toggle_row!(ui, "skins-hot-reload", skin.hot_reload),
-                ],
-            ),
         ))
         .into_any()
+}
+
+pub(super) fn skins_advanced(ui: Ui) -> AnyView {
+    section(
+        ui,
+        "skins-interface",
+        vec![
+            toggle_row!(ui, "skins-advanced-effects", skin.advanced_effects),
+            toggle_row!(ui, "skins-motion", skin.motion),
+            row(
+                ui,
+                "skins-frame-rate",
+                None,
+                select(
+                    ui,
+                    select_keys(
+                        ui,
+                        &[("30", "skins-frame-rate-30"), ("60", "skins-frame-rate-60")],
+                    ),
+                    |s| s.skin.frame_rate.to_string(),
+                    |s, v| {
+                        if let Ok(fps) = v.parse::<u32>()
+                            && nanatype_settings::SKIN_FRAME_RATES.contains(&fps)
+                        {
+                            s.skin.frame_rate = fps;
+                        }
+                    },
+                ),
+            ),
+            toggle_row!(ui, "skins-hot-reload", skin.hot_reload),
+        ],
+    )
 }
 
 /// A labelled menu entry that closes its menu and sends `msg()`.

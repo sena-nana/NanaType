@@ -297,7 +297,6 @@ impl App {
         match Tray::build(post) {
             Ok(tray) => {
                 app.shell.tray = Some(tray);
-                app.shell.windows.show_tray_hint();
             }
             Err(e) => {
                 let text = app.ui.tr("err-tray", &[("message", e.as_str().into())]);
@@ -377,10 +376,7 @@ impl App {
         self.audio_levels();
         if let Some(tray) = &mut self.shell.tray {
             tray.relabel(&I18N, locale);
-            tray.sync(&self.settings);
         }
-        self.sync_tray_skins();
-        self.sync_tray_characters();
         self.sync_tray();
         self.share_input_keys();
         self.request_displays();
@@ -389,9 +385,6 @@ impl App {
         self.notice_unseen_crash();
         self.archive_start();
         self.backup_start();
-        if !self.settings.general.onboarding_done {
-            self.open_settings();
-        }
     }
 
     fn share_input_keys(&self) {
@@ -482,17 +475,11 @@ impl App {
             tooltip.push_str(" · ");
             tooltip.push_str(&self.session.speech.state.status(self.ui));
         }
-        let meta = if cfg!(target_os = "macos") {
-            "⌘"
-        } else {
-            "Win"
-        };
         let danmaku_separate = s.history.chat.separate;
         tray.show(
             &I18N,
             crate::services::tray::TrayState {
                 locale,
-                speech_active: self.session.speech.controller.active(),
                 input: crate::windows::desired(
                     WindowKind::Input,
                     &self.appearance.skin,
@@ -501,12 +488,7 @@ impl App {
                 )
                 .visible,
                 display: s.overlays.display.visible,
-                history: s.overlays.history.visible,
-                danmaku: danmaku_separate && s.overlays.danmaku.visible,
-                danmaku_separate,
-                chat: self.ui.input_dock.with_untracked(|d| d.chat_visible()),
                 locked,
-                continue_key: GlobalAction::Continue.get(s).map(|h| h.label(meta)),
                 tooltip,
                 badge: crate::services::tray::Badge {
                     mirroring: s.general.input_mode == nanatype_settings::InputMode::Mirror,
@@ -712,9 +694,10 @@ impl App {
             self.refresh_skin_rows();
             // The font stack follows the language.
             self.apply_skin();
-            self.sync_tray_skins();
-            self.sync_tray_characters();
             for kind in [
+                WindowKind::Input,
+                WindowKind::InputPopup,
+                WindowKind::Script,
                 WindowKind::Display,
                 WindowKind::History,
                 WindowKind::Danmaku,
@@ -728,7 +711,6 @@ impl App {
         }
         if sections.contains(SettingsSections::SKIN) {
             self.reload_skin(false);
-            self.sync_tray_skins();
         } else if sections.contains(SettingsSections::SKIN_LOOK) {
             if sections.contains(SettingsSections::SKIN_PROFILE) {
                 self.register_fonts();
@@ -796,13 +778,8 @@ impl App {
                 .speaker
                 .set(self.settings.general.active_character().speaker());
         }
-        if sections.contains(SettingsSections::CHARACTERS)
-            && !sections.contains(SettingsSections::LOCALE)
-        {
-            self.sync_tray_characters();
-        }
-        if let Some(tray) = &self.shell.tray {
-            tray.sync(&self.settings);
+        if self.settings.overlays.display.visible || self.settings.output.display.enabled {
+            self.ui.input_no_output_hint.set_if_changed(false);
         }
         if sections.contains(SettingsSections::TTS_OFF) {
             self.session.tts.silence();
@@ -1002,7 +979,6 @@ impl App {
                 self.appearance.registry = *registry;
                 self.appearance.skin_reload.invalidate();
                 self.refresh_skin_rows();
-                self.sync_tray_skins();
                 let (id, text) = match outcome {
                     nanatype_theme::InstallOutcome::Installed { id } => {
                         let t = self
@@ -1185,9 +1161,6 @@ impl App {
             )));
         }
         self.ui.chat_target.set(Some(seq));
-        // Keep reply inside the resident input window, even when its chat
-        // rail is folded or another panel is open.
-        let show_chat = reply && !self.ui.input_dock.get_untracked().chat_visible();
         self.draft.focus_editor = true;
         let text = self.ui.tr(
             if reply {
@@ -1203,12 +1176,8 @@ impl App {
             1600,
             false,
         ));
-        if show_chat {
-            let layout = self.ui.input_dock.get_untracked();
-            if !layout.chat_visible() {
-                self.chat_msg(ChatMsg::Show);
-                return;
-            }
+        if reply && !self.ui.input_chat_open.get_untracked() {
+            self.set_input_chat_open(true);
         }
         self.show_input_window();
     }
@@ -1313,7 +1282,6 @@ impl App {
             }
             GlobalAction::ShowChat => {
                 self.chat_msg(ChatMsg::Show);
-                self.raise_input();
             }
             GlobalAction::ReplyLatest => {
                 if let Some(&seq) = self.chat_shown().last() {
@@ -1377,7 +1345,7 @@ impl App {
     }
 
     pub fn open_settings(&mut self) {
-        if self.ui.page.get_untracked() == crate::ui::settings::Page::Speech {
+        if self.ui.page.get_untracked() == crate::ui::settings::Page::AssetsVoice {
             self.speech_inventory();
             self.session.tts.engine.request_voices();
         }
@@ -1417,12 +1385,36 @@ impl App {
         out
     }
 
+    pub(crate) fn minimize_input_to_tray(&mut self) {
+        self.ui.close_prompt_open.set_if_changed(false);
+        self.set_input_visibility(false);
+        self.shell.windows.show_tray_hint();
+        self.schedule_tray_hint_dismiss();
+    }
+
+    pub(crate) fn request_input_close(&mut self) {
+        match self.settings.general.close_action {
+            nanatype_settings::CloseAction::Quit => self.quit(),
+            nanatype_settings::CloseAction::MinimizeToTray => self.minimize_input_to_tray(),
+            nanatype_settings::CloseAction::Ask => {
+                self.ui.close_prompt_open.set(true);
+                self.shell.windows.request_focus(WindowKind::Input);
+                if let Some(h) = self.shell.windows.handle(WindowKind::Input) {
+                    drop(h.focus());
+                }
+            }
+        }
+    }
+
     pub fn update_result(&mut self) -> RuntimeProgramUpdate {
         // Publish visibility independently of the native window's frame.
         let shown = self.input_visible();
         if self.ui.input_shown.get_untracked() != shown {
             self.ui.input_shown.set(shown);
         }
+        self.ui
+            .script_window_open
+            .set_if_changed(self.shell.windows.script_wanted());
         let window_commands = self.reconcile_windows();
         self.sync_tray();
         RuntimeProgramUpdate {

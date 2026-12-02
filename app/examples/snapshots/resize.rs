@@ -74,7 +74,7 @@ pub fn audit(
             },
         );
     }
-    ui.page.set(settings::Page::Skins);
+    ui.page.set(settings::Page::LookPlayback);
     shot("preview", out, 920, 1700, theme.clone(), |doc, id| {
         doc.context_mut()
             .mount_view_root(id, move || settings::settings_window(ui))

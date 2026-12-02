@@ -27,7 +27,7 @@ fn image_tile(ui: Ui) -> AnyView {
         Button::new("")
             .accessible_name(ui.now_t("tb-image"))
             .icon(ti::PHOTO_PLUS)
-            .kind(ButtonKind::Text)
+            .kind(ButtonKind::Ghost)
             .style(st),
     )
     .key("input-dock-sticker-image")
@@ -66,18 +66,20 @@ pub(super) fn panel(ui: Ui) -> AnyView {
         move |(q, series, _)| {
             let stickers = ui.stickers.get_untracked();
             if stickers.is_empty() {
-                // The app's empty state: the line and the way to settings
-                // under it, centred together.
-                return crate::ui::kit::empty_state(
-                    ui.now_t("empty-stickers"),
-                    Some((
-                        ui.now_t("window-settings"),
-                        Box::new(|| {
-                            Msg::Window(WindowMsg::SettingsPage(crate::ui::settings::Page::Assets))
-                        }),
-                    )),
-                )
-                .into_any();
+                let open_settings = crate::ui::kit::button(ui.now_t("window-settings"), || {
+                    Msg::Window(WindowMsg::SettingsTarget {
+                        page: crate::ui::settings::Page::AssetsVoice,
+                        subtab: 0,
+                        advanced: false,
+                    })
+                });
+                return crate::ui::empty_state::card_with_action_view(
+                    ui,
+                    ti::STICKER,
+                    "wb-stickers-empty-title",
+                    "tb-sticker-drop-hint",
+                    open_settings,
+                );
             }
             let q = q.to_lowercase();
             let series = effective_series(series, &stickers);
@@ -289,7 +291,5 @@ fn status(ui: Ui, hovered: bool) -> Option<String> {
     }) {
         return Some(ui.tr("stickers-failed", &[("message", error.clone().into())]));
     }
-    ui.stickers
-        .with(|rows| rows.is_empty())
-        .then(|| ui.now_t("tb-sticker-drop-hint"))
+    None
 }

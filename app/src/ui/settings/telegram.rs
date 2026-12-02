@@ -164,27 +164,6 @@ pub(super) fn panel(ui: Ui) -> AnyView {
         ui,
         "telegram-stickers",
         vec![
-            (
-                row_tip(
-                    ui,
-                    "telegram-api-id",
-                    "telegram-hint",
-                    text(
-                        ui,
-                        String::new(),
-                        field::MD,
-                        |s| {
-                            if s.assets.telegram.api_id > 0 {
-                                s.assets.telegram.api_id.to_string()
-                            } else {
-                                String::new()
-                            }
-                        },
-                        |s, value| s.assets.telegram.api_id = value.parse().unwrap_or(0),
-                    ),
-                ),
-                None,
-            ),
             shown_if(
                 field(ui, "telegram-api-hash", api_hash, true, ()),
                 at(ui, Phase::Offline),
@@ -192,21 +171,6 @@ pub(super) fn panel(ui: Ui) -> AnyView {
             shown_if(
                 field(ui, "telegram-phone", phone, true, ()),
                 at(ui, Phase::Offline),
-            ),
-            (
-                row_tip(
-                    ui,
-                    "telegram-proxy",
-                    "telegram-proxy-hint",
-                    text(
-                        ui,
-                        "socks5://127.0.0.1:7890".into(),
-                        field::MD,
-                        |s| s.assets.telegram.proxy.clone(),
-                        |s, value| s.assets.telegram.proxy = value,
-                    ),
-                ),
-                None,
             ),
             shown_if(
                 field(
@@ -261,6 +225,45 @@ pub(super) fn panel(ui: Ui) -> AnyView {
             shown_if(
                 block(widget(Type::Caption.text(ui.now_t("telegram-no-results")))),
                 move || at(ui, Phase::Ready)() && no_results(),
+            ),
+        ],
+    )
+}
+
+pub(super) fn advanced_section(ui: Ui) -> AnyView {
+    super::controls::section(
+        ui,
+        "telegram-stickers",
+        vec![
+            row_tip(
+                ui,
+                "telegram-api-id",
+                "telegram-hint",
+                text(
+                    ui,
+                    String::new(),
+                    field::MD,
+                    |s| {
+                        if s.assets.telegram.api_id > 0 {
+                            s.assets.telegram.api_id.to_string()
+                        } else {
+                            String::new()
+                        }
+                    },
+                    |s, value| s.assets.telegram.api_id = value.parse().unwrap_or(0),
+                ),
+            ),
+            row_tip(
+                ui,
+                "telegram-proxy",
+                "telegram-proxy-hint",
+                text(
+                    ui,
+                    "socks5://127.0.0.1:7890".into(),
+                    field::MD,
+                    |s| s.assets.telegram.proxy.clone(),
+                    |s, value| s.assets.telegram.proxy = value,
+                ),
             ),
         ],
     )

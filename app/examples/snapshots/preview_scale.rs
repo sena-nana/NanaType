@@ -3,7 +3,7 @@
 use super::*;
 
 pub fn audit(ui: Ui, out: &std::path::Path, theme: Arc<nana_ui::CompiledTheme>) {
-    ui.page.set(settings::Page::Skins);
+    ui.page.set(settings::Page::LookPlayback);
     let id = ui.settings.with_untracked(|s| s.skin.id.clone());
     for (name, [w, h], font) in [
         ("tall", [300, 1200], 48),
