@@ -417,11 +417,11 @@ mod tests {
             Locale::ZhCn,
         );
         ui.close_prompt_open.set(true);
-        ui.input_popup.set(InputPopupPanel::Windows);
+        ui.input_popup.set(InputPopupPanel::Output);
 
         assert!(dismiss_input_layer(ui));
         assert!(!ui.close_prompt_open.get_untracked());
-        assert_eq!(ui.input_popup.get_untracked(), InputPopupPanel::Windows);
+        assert_eq!(ui.input_popup.get_untracked(), InputPopupPanel::Output);
 
         assert!(dismiss_input_layer(ui));
         assert_eq!(ui.input_popup.get_untracked(), InputPopupPanel::None);

@@ -1681,34 +1681,61 @@ fn layout_switch_preserves_both_editors_selection_rich_content_and_undo() {
         }
         f.key("a", CTRL);
         let (text, draft, selection) = (f.text(), f.ui.draft.get_untracked(), f.selection());
+        let popup_id = DocumentId::new(2).unwrap();
+        let mut popup_doc = RuntimeDocument::new(popup_id);
+        popup_doc
+            .context_mut()
+            .set_theme_tokens(crate::ui::kit::theme::compile(false))
+            .unwrap();
+        let popup_ui = f.ui;
+        popup_ui.input_popup.set(crate::ui::InputPopupPanel::QuickSettings);
+        popup_doc
+            .context_mut()
+            .mount_view_root(popup_id, move || input::popup_window(popup_ui))
+            .unwrap();
+        let (pw, ph) = crate::ui::InputPopupPanel::QuickSettings.size();
+        let mut popup_session =
+            RuntimeAgentSession::new(popup_doc, pw as u32, ph as u32).unwrap();
+        popup_session.flush().unwrap();
+
         for preview in [true, false] {
-            let switch = f
-                .session
+            let switch = popup_session
                 .accessibility_dump()
                 .into_iter()
                 .find(|n| {
-                    n.role == "button"
-                        && n.label.as_deref() == Some(f.ui.now_t("input-skin-preview").as_str())
+                    n.agent_path
+                        .as_deref()
+                        .is_some_and(|p| p.rsplit('/').next() == Some("input-quick-skin-preview"))
                 })
                 .unwrap();
-            assert!(switch.bounds.width >= 28.0);
+            assert!(switch.bounds.width > 0.0);
             if preview {
-                f.click(
-                    switch.bounds.x + switch.bounds.width / 2.0,
-                    switch.bounds.y + switch.bounds.height / 2.0,
-                );
+                popup_session
+                    .click_xy(
+                        switch.bounds.x + switch.bounds.width / 2.0,
+                        switch.bounds.y + switch.bounds.height / 2.0,
+                    )
+                    .unwrap();
             } else {
-                let id = f.id();
-                f.session
+                popup_session
                     .document_mut()
                     .context_mut()
-                    .focus_node(id, nana_ui::runtime::StableNodeId::new(switch.id).unwrap())
+                    .focus_node(
+                        popup_id,
+                        nana_ui::runtime::StableNodeId::new(switch.id).unwrap(),
+                    )
                     .unwrap();
-                f.key(" ", Default::default());
+                popup_session
+                    .key_press(" ", " ", Default::default())
+                    .unwrap();
             }
-            let edit = f
-                .pending
-                .drain(..)
+            popup_session.flush().unwrap();
+            let edit = popup_session
+                .document_mut()
+                .context_mut()
+                .take_program_messages()
+                .into_iter()
+                .filter_map(|m| m.downcast::<Msg>().ok().map(|b| *b))
                 .find_map(|msg| match msg {
                     Msg::Edit(edit) => Some(edit),
                     _ => None,
@@ -1734,19 +1761,22 @@ fn layout_switch_preserves_both_editors_selection_rich_content_and_undo() {
 #[test]
 fn typography_popovers_keep_selection_and_dispatch_authored_attributes() {
     use nanatype_model::{FontSlot, ParagraphAlign, Size};
-    for (panel, choice, expected) in [
+    for (panel, expected_popup, choice, expected) in [
         (
             "tb-size",
+            crate::ui::InputPopupPanel::Size,
             "tb-apply-pixels",
             Tool::Size(Some(Size::Px(28.0))),
         ),
         (
             "tb-font",
+            crate::ui::InputPopupPanel::Font,
             "tb-font-accent",
             Tool::Font(Some(FontSlot::Accent)),
         ),
         (
             "tb-align",
+            crate::ui::InputPopupPanel::Align,
             "tb-align-center",
             Tool::Align(Some(ParagraphAlign::Center)),
         ),
@@ -1756,54 +1786,7 @@ fn typography_popovers_keep_selection_and_dispatch_authored_attributes() {
         f.sync(true, false, vec![RichEditCommand::Select(0..6)]);
         let selection = f.selection();
         let before = f.text();
-        let more = f.ui.now_t("tb-more");
         let label = f.ui.now_t(panel);
-        let button = if let Some(more_btn) = f
-            .session
-            .accessibility_dump()
-            .into_iter()
-            .find(|n| n.label.as_deref() == Some(more.as_str()))
-        {
-            f.click(
-                more_btn.bounds.x + more_btn.bounds.width / 2.0,
-                more_btn.bounds.y + more_btn.bounds.height / 2.0,
-            );
-            // The menu grows into place, moving its items under a still pointer:
-            // a press and release mid-entrance can land on different items.
-            f.settle(300);
-            f.session
-                .accessibility_dump()
-                .into_iter()
-                .find(|n| n.role == "menu-item" && n.label.as_deref() == Some(label.as_str()))
-                .unwrap()
-                .bounds
-        } else {
-            f.session
-                .accessibility_dump()
-                .into_iter()
-                .find(|n| n.label.as_deref() == Some(label.as_str()))
-                .unwrap()
-                .bounds
-        };
-        f.click(
-            button.x + button.width / 2.0,
-            button.y + button.height / 2.0,
-        );
-        assert_eq!(f.text(), before, "opening {panel} must not change text");
-        assert_eq!(
-            f.selection(),
-            selection,
-            "opening {panel} must retain selection"
-        );
-        f.settle(300);
-        if let Some(out) = std::env::var_os("NANATYPE_TYPOGRAPHY_CAPTURE_DIR") {
-            let out = std::path::PathBuf::from(out);
-            std::fs::create_dir_all(&out).unwrap();
-            f.session
-                .screenshot_png(out.join(format!("{panel}.png")))
-                .unwrap();
-        }
-        let label = f.ui.now_t(choice);
         let button = f
             .session
             .accessibility_dump()
@@ -1815,9 +1798,50 @@ fn typography_popovers_keep_selection_and_dispatch_authored_attributes() {
             button.x + button.width / 2.0,
             button.y + button.height / 2.0,
         );
-        let tool = f
-            .pending
-            .drain(..)
+        assert_eq!(f.text(), before, "opening {panel} must not change text");
+        assert_eq!(
+            f.selection(),
+            selection,
+            "opening {panel} must retain selection"
+        );
+        assert_eq!(f.ui.input_popup.get_untracked(), expected_popup);
+
+        let popup_id = DocumentId::new(2).unwrap();
+        let mut popup_doc = RuntimeDocument::new(popup_id);
+        popup_doc
+            .context_mut()
+            .set_theme_tokens(crate::ui::kit::theme::compile(false))
+            .unwrap();
+        let popup_ui = f.ui;
+        popup_doc
+            .context_mut()
+            .mount_view_root(popup_id, move || input::popup_window(popup_ui))
+            .unwrap();
+        let (pw, ph) = expected_popup.size();
+        let mut popup_session =
+            RuntimeAgentSession::new(popup_doc, pw as u32, ph as u32).unwrap();
+        popup_session.flush().unwrap();
+
+        let label = f.ui.now_t(choice);
+        let button = popup_session
+            .accessibility_dump()
+            .into_iter()
+            .find(|n| n.label.as_deref() == Some(label.as_str()))
+            .unwrap()
+            .bounds;
+        popup_session
+            .click_xy(
+                button.x + button.width / 2.0,
+                button.y + button.height / 2.0,
+            )
+            .unwrap();
+        popup_session.flush().unwrap();
+        let tool = popup_session
+            .document_mut()
+            .context_mut()
+            .take_program_messages()
+            .into_iter()
+            .filter_map(|m| m.downcast::<Msg>().ok().map(|b| *b))
             .find_map(|m| {
                 if let Msg::Editor(EditorMsg::Tool(t)) = m {
                     Some(t)
@@ -1835,6 +1859,10 @@ fn typography_popovers_keep_selection_and_dispatch_authored_attributes() {
             assert_eq!(tool, expected);
         }
         assert_eq!(f.selection(), selection);
+        assert_eq!(
+            f.ui.input_popup.get_untracked(),
+            crate::ui::InputPopupPanel::None
+        );
     }
 }
 

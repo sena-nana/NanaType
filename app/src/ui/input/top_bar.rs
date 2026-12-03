@@ -13,10 +13,10 @@ use nana_ui_core::{
     AlignSpec, BackgroundImage, ControlSize, JustifySpec, LengthSpec, OverflowSpec, PositionSpec,
     RadiusTier, SemanticColorRole, StatusTone,
 };
-use nanatype_settings::{Lock, Settings};
+use nanatype_settings::{InputMode, Lock, Settings};
 
 use super::Ui;
-use crate::msg::{ChatMsg, Msg, ProfileMsg, WindowMsg};
+use crate::msg::{GlobalAction, Msg, ProfileMsg, WindowMsg};
 use crate::ui::kit::{self, Tone, Type, gap, icon, inset};
 use crate::ui::settings::{Page, controls};
 use crate::ui::{I18N, InputPopupPanel, LinkState};
@@ -79,14 +79,23 @@ pub(super) fn output_tone(ui: Ui) -> Tone {
 }
 
 pub(super) fn unlock_badge_button(ui: Ui) -> AnyView {
-    let mut b = Button::new(ui.now_t("wb-locked-unlock"))
-        .icon(ti::LOCK)
-        .icon_size(icon::SM)
-        .kind(ButtonKind::Subtle)
-        .size(ControlSize::Small);
+    let label = ui.now_t("wb-locked-unlock");
+    let mut b = IconButton::new(ti::LOCK, label.clone())
+        .colors_from_style()
+        .size(ControlSize::Small)
+        .tooltip(label, super::toolbar::Tip::Above.config());
+    {
+        let l = Arc::make_mut(&mut b.style.layout);
+        l.border_width = Some(kit::HAIRLINE);
+        l.border_style = Some(nana_ui_core::BorderStyle::Solid);
+        l.flex_shrink = Some(0.0);
+    }
     b.style.radius = Some(RadiusTier::Full);
+    b.style.background = Some(SemanticColorRole::Subtle);
     b.style.foreground = Some(SemanticColorRole::Warning);
     b.style.border = Some(SemanticColorRole::Warning);
+    b.style.interaction.hovered.background = Some(SemanticColorRole::Hover);
+    b.style.interaction.hovered.border = Some(SemanticColorRole::Warning);
     widget(b)
         .key("input-status-unlock")
         .visible(move || ui.settings.with(|s| any_overlay_locked(s)))
@@ -230,15 +239,112 @@ fn switch_row(
     .into_any()
 }
 
-/// Overlay card ①: Windows toggles (Display, History, Danmaku, Chat, Script) + Lock/Unlock + Reset.
-pub(super) fn windows_card(ui: Ui) -> AnyView {
-    let rows = kit::divided(vec![
-        switch_row(
-            ui.now_t("window-display"),
-            "input-win-toggle-display",
-            move || ui.settings.with(|s| s.overlays.display.visible),
-            |v| controls::edit(move |s| s.overlays.display.visible = v),
-        ),
+/// Merged Live Output & Windows management overlay card (`InputPopupPanel::Output`).
+pub(super) fn live_windows_card(ui: Ui) -> AnyView {
+    let spout_label = ui.now_t("wb-spout-toggle");
+    let spout_switch = widget(
+        Switch::new(
+            "",
+            ui.settings.with_untracked(|s| s.output.display.enabled),
+        )
+        .accessible_name(spout_label.clone()),
+    )
+    .key("input-output-spout-toggle")
+    .bind(move |s: &mut Switch| s.checked = ui.settings.with(|c| c.output.display.enabled))
+    .on_cx(move |_, e: &ToggleChanged, cx| {
+        let checked = e.checked;
+        cx.dispatch_program_all(controls::edit(move |s| s.output.display.enabled = checked));
+    });
+
+    let statuses = widget(kit::card_frame(RadiusTier::Lg).width(LengthSpec::Fill)).children(
+        kit::divided(vec![
+            widget(
+                Stack::row(0.0)
+                    .gap_step(gap::step::CONTROL)
+                    .padding_step(inset::step::CARD, inset::step::BAR_Y)
+                    .align(AlignSpec::Center)
+                    .width(LengthSpec::Fill),
+            )
+            .children((
+                widget(Text::new(ui.now_t("output-obs-title")).style(Type::Label.style())),
+                widget(Stack::spacer()),
+                overlay_status_badge(ui, move || ui.links.with(|l| l.obs.clone())),
+            ))
+            .into_any(),
+            widget(
+                Stack::row(0.0)
+                    .gap_step(gap::step::CONTROL)
+                    .padding_step(inset::step::CARD, inset::step::CHIP_Y)
+                    .align(AlignSpec::Center)
+                    .width(LengthSpec::Fill),
+            )
+            .children((
+                widget(Text::new(spout_label).style(Type::Label.style())),
+                widget(Stack::spacer()),
+                overlay_status_badge(ui, move || ui.output_status.with(|o| o.display.clone())),
+                spout_switch,
+            ))
+            .into_any(),
+            switch_row(
+                ui.now_t("window-display"),
+                "input-output-display-toggle",
+                move || ui.settings.with(|s| s.overlays.display.visible),
+                |v| controls::edit(move |s| s.overlays.display.visible = v),
+            ),
+        ]),
+    );
+
+    let obs_steps = dynamic(
+        move || (ui.locale.get(), ui.settings.with(|s| s.output.display.enabled)),
+        move |(_, enabled)| {
+            if !*enabled {
+                return widget(Stack::row(0.0)).into_any();
+            }
+            let step1 = ui.now_t(if cfg!(target_os = "macos") {
+                "onboard-obs-step-1-mac"
+            } else {
+                "onboard-obs-step-1"
+            });
+            let step2 = ui.now_t("onboard-obs-step-2");
+            kit::callout(Tone::Accent, format!("{step1} · {step2}"))
+        },
+    );
+
+    let sample_btn = widget(
+        Button::new(ui.now_t("output-sample"))
+            .icon(ti::PLAYER_PLAY)
+            .kind(ButtonKind::Subtle)
+            .size(ControlSize::Small),
+    )
+    .key("input-output-play-sample")
+    .on_cx(|_, _: &Activate, cx| cx.dispatch_program_all(Msg::PlaySample));
+
+    let obs_btn = widget(
+        Button::new(ui.now_t("wb-open-output-settings"))
+            .icon(ti::EXTERNAL_LINK)
+            .kind(ButtonKind::Primary)
+            .size(ControlSize::Small),
+    )
+    .key("input-output-open-settings")
+    .on_cx(move |_, _: &Activate, cx| {
+        ui.input_popup.set(InputPopupPanel::None);
+        cx.dispatch_program_all(Msg::Window(WindowMsg::SetInputPopup(InputPopupPanel::None)));
+        cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
+            page: Page::StreamExtend,
+            subtab: 0,
+            advanced: false,
+        }));
+    });
+
+    let output_actions = widget(
+        Stack::row(0.0)
+            .gap_step(gap::step::CONTROL)
+            .wrap(true)
+            .width(LengthSpec::Fill),
+    )
+    .children((sample_btn, obs_btn));
+
+    let window_rows = kit::divided(vec![
         switch_row(
             ui.now_t("window-history"),
             "input-win-toggle-history",
@@ -259,12 +365,6 @@ pub(super) fn windows_card(ui: Ui) -> AnyView {
             },
         ),
         switch_row(
-            ui.now_t("window-chat"),
-            "input-win-toggle-chat",
-            move || ui.input_chat_open.get(),
-            |_| Msg::Chat(ChatMsg::Toggle),
-        ),
-        switch_row(
             ui.now_t("window-script"),
             "input-win-toggle-script",
             move || ui.script_window_open.get(),
@@ -272,47 +372,48 @@ pub(super) fn windows_card(ui: Ui) -> AnyView {
         ),
     ]);
 
-    let card = widget(kit::card_frame(RadiusTier::Lg).width(LengthSpec::Fill)).children(rows);
+    let windows_card =
+        widget(kit::card_frame(RadiusTier::Lg).width(LengthSpec::Fill)).children(window_rows);
 
     let lock_btn = widget(
         Button::new(ui.now_t("wb-lock-all"))
             .kind(ButtonKind::Subtle)
             .size(ControlSize::Small),
     )
-        .key("input-win-lock-toggle")
-        .bind(move |b: &mut Button| {
-            let locked = ui.settings.with(|s| any_overlay_locked(s));
-            let label = I18N.t_in(
-                ui.locale.get(),
-                if locked {
-                    "wb-unlock-all"
-                } else {
-                    "wb-lock-all"
-                },
-            );
-            if b.label != label {
-                b.label = label;
+    .key("input-win-lock-toggle")
+    .bind(move |b: &mut Button| {
+        let locked = ui.settings.with(|s| any_overlay_locked(s));
+        let label = I18N.t_in(
+            ui.locale.get(),
+            if locked {
+                "wb-unlock-all"
+            } else {
+                "wb-lock-all"
+            },
+        );
+        if b.label != label {
+            b.label = label;
+        }
+        b.icon = Some(if locked { ti::LOCK_OPEN } else { ti::LOCK });
+    })
+    .on_cx(move |_, _: &Activate, cx| {
+        let any_locked = ui.settings.with_untracked(|s| any_overlay_locked(s));
+        cx.dispatch_program_all(controls::edit(move |s| {
+            let target = if any_locked {
+                Lock::Interactive
+            } else {
+                Lock::Locked
+            };
+            for o in [
+                &mut s.overlays.display,
+                &mut s.overlays.peer_display,
+                &mut s.overlays.history,
+                &mut s.overlays.danmaku,
+            ] {
+                o.lock = target;
             }
-            b.icon = Some(if locked { ti::LOCK_OPEN } else { ti::LOCK });
-        })
-        .on_cx(move |_, _: &Activate, cx| {
-            let any_locked = ui.settings.with_untracked(|s| any_overlay_locked(s));
-            cx.dispatch_program_all(controls::edit(move |s| {
-                let target = if any_locked {
-                    Lock::Interactive
-                } else {
-                    Lock::Locked
-                };
-                for o in [
-                    &mut s.overlays.display,
-                    &mut s.overlays.peer_display,
-                    &mut s.overlays.history,
-                    &mut s.overlays.danmaku,
-                ] {
-                    o.lock = target;
-                }
-            }));
-        });
+        }));
+    });
 
     let reset_btn = widget(
         Button::new(ui.now_t("wb-reset-positions"))
@@ -332,7 +433,7 @@ pub(super) fn windows_card(ui: Ui) -> AnyView {
         }
     });
 
-    let actions = widget(
+    let footer_actions = widget(
         Stack::row(0.0)
             .gap_step(gap::step::CONTROL)
             .wrap(true)
@@ -340,14 +441,28 @@ pub(super) fn windows_card(ui: Ui) -> AnyView {
     )
     .children((lock_btn, reset_btn));
 
-    let body = card.into_any();
+    let body = widget(
+        Stack::column(0.0)
+            .gap_step(gap::step::CONTROL)
+            .width(LengthSpec::Fill),
+    )
+    .children((
+        Type::Overline.view(ui.now_t("wb-output-section")),
+        statuses,
+        obs_steps,
+        output_actions,
+        kit::rule(),
+        Type::Overline.view(ui.now_t("wb-windows-section")),
+        windows_card,
+    ))
+    .into_any();
 
     overlay_card_shell_with_footer(
         ui,
-        "input-overlay-windows",
-        ui.now_t("wb-windows-title"),
+        "input-overlay-output",
+        ui.now_t("wb-live-windows-title"),
         body,
-        Some(actions.into_any()),
+        Some(footer_actions.into_any()),
     )
 }
 
@@ -409,59 +524,8 @@ fn skin_thumb_card_style(active: bool) -> NodeStyle {
     st
 }
 
-/// Overlay card ②: Active character speaker name, Profile switching, and Quick Skin switching.
+/// Overlay card ②: Profile switching and Quick Skin switching.
 pub(super) fn appearance_card(ui: Ui) -> AnyView {
-    let speaker_focused = signal(false);
-    let initial_speaker = ui
-        .settings
-        .with_untracked(|s| s.general.active_character().name);
-    let speaker_row = widget(
-        Stack::row(0.0)
-            .gap_step(gap::step::CONTROL)
-            .align(AlignSpec::Center)
-            .width(LengthSpec::Fill),
-    )
-    .children((
-        Type::Overline.view(ui.now_t("onboard-speaker")),
-        widget(
-            Stack::row(0.0).with_layout(|l| {
-                l.width = Some(LengthSpec::Px(0.0));
-                l.min_width = Some(LengthSpec::Px(0.0));
-                l.flex_grow = Some(1.0);
-                l.flex_shrink = Some(1.0);
-            }),
-        )
-        .children(
-            widget(
-                kit::text_input(initial_speaker)
-                    .label(ui.now_t("onboard-speaker"))
-                    .placeholder(ui.now_t("general-speaker-hint"))
-                    .size(ControlSize::Small),
-            )
-            .key("input-appearance-speaker")
-            .on(move |e: &FocusWithinChanged| {
-                speaker_focused.set_if_changed(e.focused);
-            })
-            .bind(move |t: &mut nana_ui::runtime::TextInput| {
-                if !speaker_focused.get() {
-                    let next = ui.settings.with(|s| s.general.active_character().name);
-                    if t.state.value.as_ref() != next.as_str() {
-                        t.state.replace_value(next);
-                    }
-                }
-            })
-            .on_cx(|_, e: &TextChanged, cx| {
-                let v = e.value.to_string();
-                cx.dispatch_program_all(controls::edit(move |s| {
-                    let i = s.general.character;
-                    if let Some(c) = s.general.characters.get_mut(i) {
-                        c.name = v;
-                    }
-                }));
-            }),
-        ),
-    ));
-
     let skins_list = dynamic(
         move || {
             (
@@ -683,8 +747,6 @@ pub(super) fn appearance_card(ui: Ui) -> AnyView {
             .width(LengthSpec::Fill),
     )
     .children((
-        speaker_row,
-        kit::rule(),
         profiles_header,
         profiles_list,
         kit::rule(),
@@ -697,6 +759,287 @@ pub(super) fn appearance_card(ui: Ui) -> AnyView {
         ui,
         "input-overlay-appearance",
         ui.now_t("wb-appearance-title"),
+        body,
+    )
+}
+
+/// Overlay card ③: Active speaker name editing and multi-character switching.
+pub(super) fn character_card(ui: Ui) -> AnyView {
+    let speaker_focused = signal(false);
+    let initial_speaker = ui
+        .settings
+        .with_untracked(|s| s.general.active_character().name);
+    let speaker_row = widget(
+        Stack::column(0.0)
+            .gap_step(gap::step::TIGHT)
+            .width(LengthSpec::Fill),
+    )
+    .children((
+        Type::Overline.view(ui.now_t("onboard-speaker")),
+        widget(
+            kit::text_input(initial_speaker)
+                .label(ui.now_t("onboard-speaker"))
+                .placeholder(ui.now_t("general-speaker-hint"))
+                .size(ControlSize::Small),
+        )
+        .key("input-character-speaker")
+        .on(move |e: &FocusWithinChanged| {
+            speaker_focused.set_if_changed(e.focused);
+        })
+        .bind(move |t: &mut nana_ui::runtime::TextInput| {
+            if !speaker_focused.get() {
+                let next = ui.settings.with(|s| s.general.active_character().name);
+                if t.state.value.as_ref() != next.as_str() {
+                    t.state.replace_value(next);
+                }
+            }
+        })
+        .on_cx(|_, e: &TextChanged, cx| {
+            let v = e.value.to_string();
+            cx.dispatch_program_all(controls::edit(move |s| {
+                let i = s.general.character;
+                if let Some(c) = s.general.characters.get_mut(i) {
+                    c.name = v;
+                }
+            }));
+        }),
+    ));
+
+    let characters_list = dynamic(
+        move || {
+            (
+                ui.locale.get(),
+                ui.settings.with(|s| {
+                    let names: Vec<String> = s
+                        .general
+                        .characters
+                        .iter()
+                        .enumerate()
+                        .map(|(i, c)| crate::ui::character_name(ui, i, c))
+                        .collect();
+                    (names, s.general.character)
+                }),
+            )
+        },
+        move |(_, (names, active))| {
+            if names.len() < 2 {
+                return widget(Stack::row(0.0)).into_any();
+            }
+            let buttons: Vec<AnyView> = names
+                .iter()
+                .enumerate()
+                .map(|(i, name)| {
+                    let is_active = i == *active;
+                    let b = Button::new("")
+                        .accessible_name(name.clone())
+                        .kind(ButtonKind::Ghost)
+                        .size(ControlSize::Small)
+                        .style(choice_card_style(is_active));
+                    widget(b)
+                        .key(format!("input-character-choice-{i}"))
+                        .children(
+                            widget(
+                                Stack::row(0.0)
+                                    .gap_step(gap::step::TIGHT)
+                                    .align(AlignSpec::Center),
+                            )
+                            .children((
+                                widget(
+                                    Text::new(name.clone())
+                                        .decorative()
+                                        .style(Type::Small.style()),
+                                ),
+                                is_active.then(|| {
+                                    widget(
+                                        IconGlyph::new(ti::CHECK)
+                                            .size(icon::SM)
+                                            .role(SemanticColorRole::AccentOnSoft)
+                                            .decorative(),
+                                    )
+                                }),
+                            )),
+                        )
+                        .on_cx(move |_, _: &Activate, cx| {
+                            cx.dispatch_program_all(Msg::Hotkey(GlobalAction::Character(i)));
+                        })
+                        .into_any()
+                })
+                .collect();
+            widget(
+                Stack::column(0.0)
+                    .gap_step(gap::step::TIGHT)
+                    .width(LengthSpec::Fill),
+            )
+            .children((
+                kit::rule(),
+                Type::Overline.view(ui.now_t("settings-roles-profiles")),
+                widget(
+                    Stack::row(0.0)
+                        .gap_step(gap::step::TIGHT)
+                        .wrap(true)
+                        .width(LengthSpec::Fill),
+                )
+                .children(buttons),
+            ))
+            .into_any()
+        },
+    );
+
+    let footer = widget(
+        Stack::row(0.0)
+            .width(LengthSpec::Fill)
+            .align(AlignSpec::Center),
+    )
+    .children((
+        widget(Stack::spacer()),
+        widget(
+            Button::new(ui.now_t("wb-open-characters-settings"))
+                .kind(ButtonKind::Subtle)
+                .size(ControlSize::Small),
+        )
+        .key("input-character-open-settings")
+        .on_cx(move |_, _: &Activate, cx| {
+            ui.input_popup.set(InputPopupPanel::None);
+            cx.dispatch_program_all(Msg::Window(WindowMsg::SetInputPopup(InputPopupPanel::None)));
+            cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
+                page: Page::RolesProfiles,
+                subtab: 0,
+                advanced: false,
+            }));
+        }),
+    ))
+    .into_any();
+
+    let body = widget(
+        Stack::column(0.0)
+            .gap_step(gap::step::CONTROL)
+            .width(LengthSpec::Fill),
+    )
+    .children((speaker_row, characters_list))
+    .into_any();
+
+    overlay_card_shell_with_footer(
+        ui,
+        "input-overlay-character",
+        ui.now_t("wb-character-title"),
+        body,
+        Some(footer),
+    )
+}
+
+/// Overlay card ④: Input Mode switcher (Compose / Mirror / Script) with descriptions.
+pub(super) fn mode_card(ui: Ui) -> AnyView {
+    let body = dynamic(
+        move || (ui.locale.get(), ui.settings.with(|s| s.general.input_mode)),
+        move |(_, current)| {
+            let cards: Vec<AnyView> = [
+                (
+                    InputMode::Compose,
+                    "input-mode-choice-compose",
+                    ti::KEYBOARD,
+                    "mode-compose",
+                    "mode-compose-hint",
+                ),
+                (
+                    InputMode::Mirror,
+                    "input-mode-choice-mirror",
+                    ti::BOLT,
+                    "mode-mirror",
+                    "mode-mirror-hint",
+                ),
+                (
+                    InputMode::Script,
+                    "input-mode-choice-script",
+                    ti::FILE_TEXT,
+                    "mode-script",
+                    "mode-script-hint",
+                ),
+            ]
+            .into_iter()
+            .map(|(mode, key_id, glyph, title_key, hint_key)| {
+                let active = *current == mode;
+                let mut st = choice_card_style(active);
+                Arc::make_mut(&mut st.layout).width = Some(LengthSpec::Fill);
+                if active && mode == InputMode::Mirror {
+                    st.border = Some(SemanticColorRole::Warning);
+                    st.interaction.hovered.border = Some(SemanticColorRole::Warning);
+                }
+                let title = ui.now_t(title_key);
+                let hint = ui.now_t(hint_key);
+                widget(
+                    Button::new("")
+                        .accessible_name(title.clone())
+                        .kind(ButtonKind::Ghost)
+                        .size(ControlSize::Small)
+                        .style(st),
+                )
+                .key(key_id)
+                .children(
+                    widget(
+                        Stack::row(0.0)
+                            .gap_step(gap::step::CONTROL)
+                            .align(AlignSpec::Center)
+                            .width(LengthSpec::Fill),
+                    )
+                    .children((
+                        widget(IconGlyph::new(glyph).size(icon::MD).decorative()),
+                        widget(
+                            Stack::column(0.0)
+                                .gap_step(gap::step::HAIR)
+                                .with_layout(|l| {
+                                    l.flex_grow = Some(1.0);
+                                    l.flex_shrink = Some(1.0);
+                                    l.min_width = Some(LengthSpec::Px(0.0));
+                                }),
+                        )
+                        .children((
+                            widget(Text::new(title).decorative().style(Type::Strong.style())),
+                            widget(
+                                Text::new(hint)
+                                    .decorative()
+                                    .style(Type::Micro.style())
+                                    .color(SemanticColorRole::Muted),
+                            ),
+                        )),
+                        active.then(|| {
+                            widget(
+                                IconGlyph::new(ti::CHECK)
+                                    .size(icon::SM)
+                                    .role(SemanticColorRole::AccentOnSoft)
+                                    .decorative(),
+                            )
+                        }),
+                    )),
+                )
+                .on_cx(move |_, _: &Activate, cx| {
+                    ui.input_popup.set(InputPopupPanel::None);
+                    cx.dispatch_program_all(Msg::Window(WindowMsg::SetInputPopup(
+                        InputPopupPanel::None,
+                    )));
+                    cx.dispatch_program_all(controls::edit(move |s| s.general.input_mode = mode));
+                    if mode == InputMode::Script {
+                        cx.dispatch_program_all(Msg::Window(WindowMsg::Show(WindowKind::Script)));
+                    }
+                })
+                .into_any()
+            })
+            .collect();
+
+            widget(
+                Stack::column(0.0)
+                    .gap_step(gap::step::TIGHT)
+                    .width(LengthSpec::Fill),
+            )
+            .children(cards)
+            .into_any()
+        },
+    )
+    .into_any();
+
+    overlay_card_shell(
+        ui,
+        "input-overlay-mode",
+        ui.now_t("wb-mode-title"),
         body,
     )
 }
@@ -726,114 +1069,4 @@ fn overlay_status_badge(
             b.tone = tone;
         })
         .into_any()
-}
-
-/// Overlay card ③: Live Stream Output (Spout2/Syphon toggle, Play Sample, OBS Settings jump).
-pub(super) fn output_card(ui: Ui) -> AnyView {
-    let status_rows = kit::card_frame(RadiusTier::Lg).width(LengthSpec::Fill);
-    let statuses = widget(status_rows).children(kit::divided(vec![
-        widget(
-            Stack::row(0.0)
-                .gap_step(gap::step::CONTROL)
-                .padding_step(inset::step::CARD, inset::step::BAR_Y)
-                .align(AlignSpec::Center)
-                .width(LengthSpec::Fill),
-        )
-        .children((
-            widget(Text::new(ui.now_t("output-display")).style(Type::Label.style())),
-            widget(Stack::spacer()),
-            overlay_status_badge(ui, move || ui.output_status.with(|o| o.display.clone())),
-        ))
-        .into_any(),
-        widget(
-            Stack::row(0.0)
-                .gap_step(gap::step::CONTROL)
-                .padding_step(inset::step::CARD, inset::step::BAR_Y)
-                .align(AlignSpec::Center)
-                .width(LengthSpec::Fill),
-        )
-        .children((
-            widget(Text::new(ui.now_t("output-obs-title")).style(Type::Label.style())),
-            widget(Stack::spacer()),
-            overlay_status_badge(ui, move || ui.links.with(|l| l.obs.clone())),
-        ))
-        .into_any(),
-        switch_row(
-            ui.now_t("wb-spout-toggle"),
-            "input-output-spout-toggle",
-            move || ui.settings.with(|s| s.output.display.enabled),
-            |v| controls::edit(move |s| s.output.display.enabled = v),
-        ),
-        switch_row(
-            ui.now_t("window-display"),
-            "input-output-display-toggle",
-            move || ui.settings.with(|s| s.overlays.display.visible),
-            |v| controls::edit(move |s| s.overlays.display.visible = v),
-        ),
-    ]));
-
-    let obs_steps = dynamic(
-        move || (ui.locale.get(), ui.settings.with(|s| s.output.display.enabled)),
-        move |(_, enabled)| {
-            if !*enabled {
-                return widget(Stack::row(0.0)).into_any();
-            }
-            let step1 = ui.now_t(if cfg!(target_os = "macos") {
-                "onboard-obs-step-1-mac"
-            } else {
-                "onboard-obs-step-1"
-            });
-            let step2 = ui.now_t("onboard-obs-step-2");
-            kit::callout(Tone::Accent, format!("{step1} · {step2}"))
-        },
-    );
-
-    let sample_btn = widget(
-        Button::new(ui.now_t("output-sample"))
-            .icon(ti::PLAYER_PLAY)
-            .kind(ButtonKind::Subtle)
-            .size(ControlSize::Small),
-    )
-    .key("input-output-play-sample")
-    .on_cx(|_, _: &Activate, cx| cx.dispatch_program_all(Msg::PlaySample));
-
-    let obs_btn = widget(
-        Button::new(ui.now_t("wb-open-output-settings"))
-            .icon(ti::EXTERNAL_LINK)
-            .kind(ButtonKind::Primary)
-            .size(ControlSize::Small),
-    )
-    .key("input-output-open-settings")
-    .on_cx(move |_, _: &Activate, cx| {
-        ui.input_popup.set(InputPopupPanel::None);
-        cx.dispatch_program_all(Msg::Window(WindowMsg::SetInputPopup(InputPopupPanel::None)));
-        cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
-            page: Page::StreamExtend,
-            subtab: 0,
-            advanced: false,
-        }));
-    });
-
-    let actions = widget(
-        Stack::row(0.0)
-            .gap_step(gap::step::CONTROL)
-            .wrap(true)
-            .width(LengthSpec::Fill),
-    )
-    .children((sample_btn, obs_btn));
-
-    let body = widget(
-        Stack::column(0.0)
-            .gap_step(gap::step::CONTROL)
-            .width(LengthSpec::Fill),
-    )
-    .children((statuses, obs_steps, actions))
-    .into_any();
-
-    overlay_card_shell(
-        ui,
-        "input-overlay-output",
-        ui.now_t("wb-output-title"),
-        body,
-    )
 }

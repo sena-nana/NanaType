@@ -10,7 +10,7 @@ use nana_ui::runtime::view::{
     AnyView, EntityRef, IntoView, Signal, WithRefs, dynamic, entity_ref, signal, widget, with_refs,
 };
 use nana_ui::runtime::{
-    ActionMenu, ActionMenuItem, Activate, Button, ColorChanged, ColorField, Divider, IconButton,
+    ActionMenu, ActionMenuItem, Activate, Button, ColorChanged, ColorField, IconButton,
     IconGlyph, NodeStyle, NumberChanged, NumberInput, Popover, PopoverClosed, PopoverToggled,
     RichAttrMask, RichSelectionAttrs, RichTextEditor, ScrollAxes, ScrollView,
     ScrollViewportChanged, SizeChanged, Stack, Text, TextArea, TextChanged, TextSubmitted,

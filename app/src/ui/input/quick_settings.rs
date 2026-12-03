@@ -2,11 +2,10 @@
 
 use nana_ui::ButtonKind;
 use nana_ui::icons_tabler as ti;
-use nana_ui::runtime::view::{AnyView, IntoView, segmented_option, widget};
-use nana_ui::runtime::{Activate, Button, SegmentedControl, SegmentedOptionChosen, Stack, Text};
-use nana_ui_core::{AlignSpec, ControlSize, LengthSpec, RadiusTier, SemanticColorRole};
+use nana_ui::runtime::view::{AnyView, IntoView, widget};
+use nana_ui::runtime::{Activate, Button, Stack, Switch, Text, ToggleChanged};
+use nana_ui_core::{AlignSpec, ControlSize, LengthSpec, RadiusTier};
 use nanatype_core::Cmd;
-use nanatype_settings::{CloseAction, InputMode, InputPresence};
 
 use super::Ui;
 use super::top_bar::overlay_card_shell_with_footer;
@@ -14,7 +13,6 @@ use crate::msg::{Msg, WindowMsg};
 use crate::ui::InputPopupPanel;
 use crate::ui::kit::{self, gap, inset};
 use crate::ui::settings::controls;
-use crate::windows::WindowKind;
 
 fn quick_row(label: String, control: AnyView) -> AnyView {
     widget(
@@ -33,86 +31,7 @@ fn quick_row(label: String, control: AnyView) -> AnyView {
     .into_any()
 }
 
-fn input_mode_control(ui: Ui) -> AnyView {
-    let opts = [
-        (InputMode::Compose, "mode-compose-short"),
-        (InputMode::Mirror, "mode-mirror-short"),
-        (InputMode::Script, "mode-script-short"),
-    ]
-    .into_iter()
-    .map(|(mode, key)| {
-        segmented_option(ui.now_t(key))
-            .selected(move || ui.settings.with(|s| s.general.input_mode == mode))
-            .on_cx(move |_, _: &SegmentedOptionChosen, cx| {
-                cx.dispatch_program_all(controls::edit(move |s| s.general.input_mode = mode));
-                if mode == InputMode::Script {
-                    cx.dispatch_program_all(Msg::Window(WindowMsg::Show(WindowKind::Script)));
-                }
-            })
-            .into_any()
-    })
-    .collect::<Vec<_>>();
-    widget(
-        SegmentedControl::new()
-            .size(ControlSize::Small)
-            .label(ui.now_t("general-mode")),
-    )
-    .key("input-quick-mode")
-    .children(opts)
-    .into_any()
-}
-
-fn presence_control(ui: Ui) -> AnyView {
-    controls::segmented(
-        ui,
-        controls::select_keys(
-            ui,
-            &[
-                ("resident", "general-presence-resident"),
-                ("summon", "general-presence-summon"),
-            ],
-        ),
-        |s| match s.general.input_presence {
-            InputPresence::Resident => "resident".into(),
-            InputPresence::Summon => "summon".into(),
-        },
-        |s, v| {
-            s.general.input_presence = if v == "summon" {
-                InputPresence::Summon
-            } else {
-                InputPresence::Resident
-            };
-        },
-    )
-}
-
-fn close_action_control(ui: Ui) -> AnyView {
-    controls::segmented(
-        ui,
-        controls::select_keys(
-            ui,
-            &[
-                ("ask", "close-action-ask"),
-                ("tray", "close-action-tray"),
-                ("quit", "close-action-quit"),
-            ],
-        ),
-        |s| match s.general.close_action {
-            CloseAction::Ask => "ask".into(),
-            CloseAction::MinimizeToTray => "tray".into(),
-            CloseAction::Quit => "quit".into(),
-        },
-        |s, v| {
-            s.general.close_action = match v {
-                "tray" => CloseAction::MinimizeToTray,
-                "quit" => CloseAction::Quit,
-                _ => CloseAction::Ask,
-            };
-        },
-    )
-}
-
-/// Scrollable Quick Settings overlay card (`InputOverlayPanel::QuickSettings`).
+/// Scrollable Quick Settings overlay card (`InputPopupPanel::QuickSettings`).
 pub(super) fn card(ui: Ui) -> AnyView {
     let playback_actions = widget(
         Stack::row(0.0)
@@ -120,14 +39,6 @@ pub(super) fn card(ui: Ui) -> AnyView {
             .wrap(true),
     )
     .children((
-        widget(
-            Button::new(ui.now_t("output-sample"))
-                .icon(ti::PLAYER_PLAY)
-                .kind(ButtonKind::Subtle)
-                .size(ControlSize::Small),
-        )
-        .key("input-quick-sample")
-        .on_cx(|_, _: &Activate, cx| cx.dispatch_program_all(Msg::PlaySample)),
         widget(
             Button::new(ui.now_t("hotkeys-replay"))
                 .icon(ti::REPEAT)
@@ -164,16 +75,28 @@ pub(super) fn card(ui: Ui) -> AnyView {
         |s| s.sound.keystroke,
         |s, v| s.sound.keystroke = v,
     );
+    let preview_label = ui.now_t("input-skin-preview");
+    let preview_initial = ui
+        .settings
+        .with_untracked(|s| s.general.input_skin_preview);
+    let skin_preview_switch = widget(Switch::new("", preview_initial).accessible_name(preview_label.clone()))
+        .key("input-quick-skin-preview")
+        .bind(move |s: &mut Switch| {
+            s.checked = ui.settings.with(|cfg| cfg.general.input_skin_preview);
+        })
+        .on_cx(|_, e: &ToggleChanged, cx| {
+            let v = e.checked;
+            cx.dispatch_program_all(controls::edit(move |s| s.general.input_skin_preview = v));
+        })
+        .into_any();
 
     let main_card = widget(kit::card_frame(RadiusTier::Lg).width(LengthSpec::Fill)).children(
         kit::divided(vec![
-            quick_row(ui.now_t("general-mode"), input_mode_control(ui)),
-            quick_row(ui.now_t("wb-quick-playback"), playback_actions),
             quick_row(ui.now_t("playback-speed"), speed_slider),
             quick_row(ui.now_t("playback-volume"), volume_slider),
             quick_row(ui.now_t("playback-keystroke"), keystroke_switch),
-            quick_row(ui.now_t("general-presence"), presence_control(ui)),
-            quick_row(ui.now_t("wb-close-action"), close_action_control(ui)),
+            quick_row(preview_label, skin_preview_switch),
+            quick_row(ui.now_t("wb-quick-playback"), playback_actions),
         ]),
     );
 
@@ -191,33 +114,19 @@ pub(super) fn card(ui: Ui) -> AnyView {
         )));
     });
 
-    let onboarding_btn = widget(
-        Button::new(ui.now_t("wb-reopen-onboarding"))
-            .icon(ti::SPARKLES)
+    let cheatsheet_btn = widget(
+        Button::new(ui.now_t("tb-cheatsheet"))
+            .icon(ti::HELP)
             .kind(ButtonKind::Subtle)
             .size(ControlSize::Small),
     )
-    .key("input-quick-reopen-onboarding")
+    .key("input-quick-cheatsheet")
     .on_cx(move |_, _: &Activate, cx| {
-        ui.onboard_step.set(0);
-        ui.input_popup.set(InputPopupPanel::None);
-        cx.dispatch_program_all(controls::edit(|s| {
-            s.general.onboarding_done = false;
-            s.general.onboarding_step = 0;
-        }));
+        ui.input_popup.set(InputPopupPanel::CheatSheet);
         cx.dispatch_program_all(Msg::Window(WindowMsg::SetInputPopup(
-            InputPopupPanel::None,
+            InputPopupPanel::CheatSheet,
         )));
     });
-
-    let mut quit_b = Button::new(ui.now_t("tray-hint-quit"))
-        .icon(ti::POWER)
-        .kind(ButtonKind::Subtle)
-        .size(ControlSize::Small);
-    quit_b.style.foreground = Some(SemanticColorRole::Danger);
-    let quit_btn = widget(quit_b)
-        .key("input-quick-quit")
-        .on_cx(|_, _: &Activate, cx| cx.dispatch_program_all(Msg::Quit));
 
     let full_settings_btn = widget(
         Button::new(ui.now_t("wb-open-full-settings"))
@@ -240,9 +149,8 @@ pub(super) fn card(ui: Ui) -> AnyView {
     )
     .children((
         playbook_btn,
-        onboarding_btn,
+        cheatsheet_btn,
         widget(Stack::spacer()),
-        quit_btn,
         full_settings_btn,
     ))
     .into_any();

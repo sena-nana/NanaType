@@ -4,7 +4,7 @@
 use nana_ui::ButtonKind;
 use nana_ui::icons_tabler as ti;
 use nana_ui::runtime::view::{AnyView, IntoView, dynamic, widget};
-use nana_ui::runtime::{Activate, IconButton, Stack, Text};
+use nana_ui::runtime::{Activate, Button, IconButton, Stack, Text};
 use nana_ui_core::{
     AlignSpec, ControlSize, LengthSpec, OverflowSpec, RadiusTier, SemanticColorRole,
 };
@@ -95,10 +95,81 @@ pub fn popup_window(ui: Ui) -> AnyView {
                 "wb-drawer-effects",
                 super::controls::panel(ui),
             ),
-            InputPopupPanel::Windows => super::top_bar::windows_card(ui),
+            InputPopupPanel::VoiceOptions => super::top_bar::overlay_card_shell(
+                ui,
+                "input-popup-voice-options",
+                ui.now_t("wb-voice-options-title"),
+                widget(Stack::column(0.0).gap_step(gap::step::CONTROL))
+                    .children((
+                        crate::ui::speech::mode(ui),
+                        crate::ui::speech::resume_only_action(ui),
+                        widget(
+                            Button::new(ui.now_t("speech-settings"))
+                                .kind(ButtonKind::Subtle)
+                                .size(ControlSize::Small),
+                        )
+                        .on_cx(move |_, _: &Activate, cx| {
+                            ui.input_popup.set(InputPopupPanel::None);
+                            cx.dispatch_program_all(Msg::Window(WindowMsg::SetInputPopup(
+                                InputPopupPanel::None,
+                            )));
+                            cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
+                                page: crate::ui::settings::Page::AssetsVoice,
+                                subtab: 1,
+                                advanced: false,
+                            }));
+                        }),
+                    ))
+                    .into_any(),
+            ),
+            InputPopupPanel::Color => super::top_bar::overlay_card_shell(
+                ui,
+                "input-popup-color",
+                ui.now_t("tb-color"),
+                super::panels::color_panel(ui),
+            ),
+            InputPopupPanel::Size => super::top_bar::overlay_card_shell(
+                ui,
+                "input-popup-size",
+                ui.now_t("tb-size"),
+                super::panels::size_panel(ui),
+            ),
+            InputPopupPanel::Font => super::top_bar::overlay_card_shell(
+                ui,
+                "input-popup-font",
+                ui.now_t("tb-font"),
+                super::panels::font_panel(ui),
+            ),
+            InputPopupPanel::Align => super::top_bar::overlay_card_shell(
+                ui,
+                "input-popup-align",
+                ui.now_t("tb-align"),
+                super::panels::alignment_panel(ui),
+            ),
+            InputPopupPanel::Stroke => super::top_bar::overlay_card_shell(
+                ui,
+                "input-popup-stroke",
+                ui.now_t("tb-stroke"),
+                super::panels::stroke_panel(ui),
+            ),
+            InputPopupPanel::Ruby => super::top_bar::overlay_card_shell(
+                ui,
+                "input-popup-ruby",
+                ui.now_t("tb-ruby"),
+                super::panels::ruby_panel(ui),
+            ),
+            InputPopupPanel::CheatSheet => super::top_bar::overlay_card_shell(
+                ui,
+                "input-popup-cheatsheet",
+                ui.now_t("tb-cheatsheet"),
+                super::cheat_sheet::cheat_sheet(ui),
+            ),
+            InputPopupPanel::MoreTools => super::toolbar::more_tools_card(ui),
             InputPopupPanel::Appearance => super::top_bar::appearance_card(ui),
-            InputPopupPanel::Output => super::top_bar::output_card(ui),
+            InputPopupPanel::Output => super::top_bar::live_windows_card(ui),
             InputPopupPanel::QuickSettings => super::quick_settings::card(ui),
+            InputPopupPanel::Mode => super::top_bar::mode_card(ui),
+            InputPopupPanel::Character => super::top_bar::character_card(ui),
             InputPopupPanel::Playbook => crate::ui::playbook::overlay_panel(ui),
         },
     );

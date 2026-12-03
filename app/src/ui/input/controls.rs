@@ -131,6 +131,18 @@ fn groups(ui: Ui) -> Vec<Group> {
             ms: 300,
         }),
     )];
+    stage.extend(skin.dialogue.portrait.variants.keys().map(|name| {
+        Tile::new(
+            chip(ChipKind::Expression, ti::MOOD_SMILE),
+            name.clone(),
+            format!("[expr={name}]"),
+            t("cheat-expr"),
+            point(Marker::Expression {
+                name: name.clone(),
+                intensity: None,
+            }),
+        )
+    }));
     stage.extend(skin.sounds.se.keys().map(|name| {
         Tile::new(
             chip(ChipKind::Sound, ti::MUSIC),

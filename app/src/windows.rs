@@ -729,9 +729,17 @@ impl WindowManager {
             .round()
             .min((mh - POPUP_EDGE_MARGIN * 2.0).max(OVERLAY_MIN.1));
         let raw_x = match panel {
-            crate::ui::InputPopupPanel::QuickSettings | crate::ui::InputPopupPanel::Playbook => {
+            crate::ui::InputPopupPanel::Mode | crate::ui::InputPopupPanel::Character => {
                 anchor.x + anchor.w - pw
             }
+            crate::ui::InputPopupPanel::Color
+            | crate::ui::InputPopupPanel::Size
+            | crate::ui::InputPopupPanel::Font
+            | crate::ui::InputPopupPanel::Align
+            | crate::ui::InputPopupPanel::Stroke
+            | crate::ui::InputPopupPanel::Ruby
+            | crate::ui::InputPopupPanel::MoreTools
+            | crate::ui::InputPopupPanel::CheatSheet => anchor.x + (anchor.w - pw) / 2.0,
             _ => anchor.x,
         };
         let min_x = mx + POPUP_EDGE_MARGIN;
@@ -1890,7 +1898,8 @@ mod tests {
             }
         ));
 
-        // Popup anchors above Input by default when space above is ample.
+        // Popup anchors above Input by default when space above is ample,
+        // horizontally aligned near its trigger (left, center, or right).
         let (pw, ph) = crate::ui::InputPopupPanel::Stickers.size();
         let above = manager
             .place_input_popup(crate::ui::InputPopupPanel::Stickers, 1.0)
@@ -1899,10 +1908,29 @@ mod tests {
         assert!((above.y - (input_frame.y - POPUP_GAP - f64::from(ph))).abs() < 1.0);
         assert!((above.w - f64::from(pw)).abs() < 1.0);
 
+        let (qs_w, _) = crate::ui::InputPopupPanel::QuickSettings.size();
+        let qs_place = manager
+            .place_input_popup(crate::ui::InputPopupPanel::QuickSettings, 1.0)
+            .unwrap();
+        assert!((qs_place.x - input_frame.x).abs() < 1.0);
+        assert!((qs_place.w - f64::from(qs_w)).abs() < 1.0);
+
+        let (col_w, _) = crate::ui::InputPopupPanel::Color.size();
+        let col_place = manager
+            .place_input_popup(crate::ui::InputPopupPanel::Color, 1.0)
+            .unwrap();
+        assert!((col_place.x - (input_frame.x + (input_frame.w - f64::from(col_w)) / 2.0)).abs() < 1.0);
+
+        let (mode_w, _) = crate::ui::InputPopupPanel::Mode.size();
+        let mode_place = manager
+            .place_input_popup(crate::ui::InputPopupPanel::Mode, 1.0)
+            .unwrap();
+        assert!((mode_place.x - (input_frame.x + input_frame.w - f64::from(mode_w))).abs() < 1.0);
+
         // Moving Input near the top flips InputPopup below Input, clamped horizontally.
         manager.moved(WindowKind::Input, Some((1600.0, 20.0)), INPUT_SIZE);
         let flipped = manager
-            .place_input_popup(crate::ui::InputPopupPanel::Playbook, 1.0)
+            .place_input_popup(crate::ui::InputPopupPanel::Character, 1.0)
             .unwrap();
         assert!(flipped.y >= 20.0 + f64::from(INPUT_SIZE.1) + POPUP_GAP - 1.0);
         assert!(flipped.x + flipped.w <= 1920.0 - POPUP_EDGE_MARGIN + 0.5);

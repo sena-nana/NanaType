@@ -5,7 +5,8 @@ use super::*;
 const CHIP_STRIPE: f32 = 3.0;
 /// The cheat sheet's lead column: a marker chip, or a chord of keycaps.
 const SHEET_MARKERS_W: f32 = 116.0;
-const SHEET_KEYS_W: f32 = 136.0;
+const SHEET_MARKERS_COL_W: f32 = 248.0;
+const SHEET_KEYS_W: f32 = 184.0;
 
 /// A marker as the editor shows it, for the cheat sheet: the kind's stripe
 /// and glyph, then its markup, on the editor's chip fill.
@@ -59,13 +60,20 @@ pub(super) fn marker_chip(
 /// what it does.
 fn sheet_row(lead: AnyView, lead_w: f32, meaning: String) -> AnyView {
     let mut st = Type::Caption.style();
-    Arc::make_mut(&mut st.layout).white_space = nana_ui_core::WhiteSpaceSpec::Nowrap;
+    {
+        let l = Arc::make_mut(&mut st.layout);
+        l.width = Some(LengthSpec::Px(0.0));
+        l.flex_grow = Some(1.0);
+        l.flex_shrink = Some(1.0);
+        l.min_width = Some(LengthSpec::Px(0.0));
+    }
     widget(
         Stack::row(0.0)
             .gap_step(gap::step::CONTROL)
             .align(AlignSpec::Center)
+            .width(LengthSpec::Fill)
             .with_layout(|l| {
-                l.height = Some(LengthSpec::Px(crate::ui::kit::keycap::H));
+                l.min_height = Some(LengthSpec::Px(crate::ui::kit::keycap::H));
             }),
     )
     .children((
@@ -179,23 +187,33 @@ pub fn cheat_sheet(ui: Ui) -> AnyView {
     .into_iter()
     .flatten()
     .collect();
-    let column = |title: String, rows: Vec<AnyView>| {
-        widget(
-            Stack::column(0.0)
-                .gap_step(gap::step::TIGHT)
-                .width(LengthSpec::Shrink),
-        )
-        .children((caption(title), rows))
-        .into_any()
-    };
+    let markers_col = widget(
+        Stack::column(0.0)
+            .gap_step(gap::step::TIGHT)
+            .width(LengthSpec::Px(SHEET_MARKERS_COL_W))
+            .with_layout(|l| {
+                l.flex_shrink = Some(0.0);
+            }),
+    )
+    .children((caption(t("cheat-markers")), markers));
+    let keys_col = widget(
+        Stack::column(0.0)
+            .gap_step(gap::step::TIGHT)
+            .with_layout(|l| {
+                l.width = Some(LengthSpec::Px(0.0));
+                l.flex_grow = Some(1.0);
+                l.flex_shrink = Some(1.0);
+                l.min_width = Some(LengthSpec::Px(0.0));
+            }),
+    )
+    .children((caption(t("cheat-shortcuts")), keys));
     widget(
         Stack::row(0.0)
             .gap_step(gap::step::SECTION)
+            .align(AlignSpec::Start)
+            .width(LengthSpec::Fill)
             .padding_step(gap::step::TIGHT, gap::step::TIGHT),
     )
-    .children((
-        column(t("cheat-markers"), markers),
-        column(t("cheat-shortcuts"), keys),
-    ))
+    .children((markers_col, keys_col))
     .into_any()
 }

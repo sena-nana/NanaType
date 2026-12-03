@@ -66,6 +66,18 @@ pub(super) fn panel(ui: Ui) -> AnyView {
         move |(q, series, _)| {
             let stickers = ui.stickers.get_untracked();
             if stickers.is_empty() {
+                let insert_image = widget(
+                    Button::new(ui.now_t("wb-insert-image"))
+                        .icon(ti::PHOTO_PLUS)
+                        .kind(ButtonKind::Primary)
+                        .size(ControlSize::Small),
+                )
+                .key("input-dock-sticker-image")
+                .bind(move |b: &mut Button| b.disabled = crate::ui::sources::plain_text_only(ui))
+                .on_cx(|_, _: &Activate, cx| {
+                    cx.dispatch_program_all(Msg::PickFile(FileTarget::InsertImage))
+                })
+                .into_any();
                 let open_settings = crate::ui::kit::button(ui.now_t("window-settings"), || {
                     Msg::Window(WindowMsg::SettingsTarget {
                         page: crate::ui::settings::Page::AssetsVoice,
@@ -73,12 +85,20 @@ pub(super) fn panel(ui: Ui) -> AnyView {
                         advanced: false,
                     })
                 });
+                let actions = widget(
+                    Stack::row(0.0)
+                        .gap_step(gap::step::TIGHT)
+                        .wrap(true)
+                        .justify(JustifySpec::Center),
+                )
+                .children((insert_image, open_settings))
+                .into_any();
                 return crate::ui::empty_state::card_with_action_view(
                     ui,
                     ti::STICKER,
                     "wb-stickers-empty-title",
                     "tb-sticker-drop-hint",
-                    open_settings,
+                    actions,
                 );
             }
             let q = q.to_lowercase();

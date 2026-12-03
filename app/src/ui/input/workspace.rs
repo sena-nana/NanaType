@@ -1,18 +1,18 @@
 //! Bottom status-capsule & action bar, plus shared phrase list and sticker drop handler.
 
-use super::toolbar::{Tip, menu};
+use super::toolbar::Tip;
 use super::*;
 use crate::msg::{ChatMsg, EditorMsg, StickerMsg, WindowMsg};
 use crate::ui::InputPopupPanel;
 use crate::ui::kit::{gap, inset};
-use nanatype_settings::InputDockLayout;
+use nanatype_settings::{InputDockLayout, InputMode};
 
 /// Width below which the bottom status capsules fold labels into tooltips.
 const COMPACT_FOOTER_BELOW: f32 = 560.0;
 /// Horizontal padding inside a desktop status capsule.
 const CAPSULE_PAD_X: f32 = 6.0;
 /// Maximum width of the skin name inside the Appearance status capsule.
-const SKIN_LABEL_MAX_W: f32 = 84.0;
+const SKIN_LABEL_MAX_W: f32 = 68.0;
 
 pub(super) fn desired_extra_height(ui: Ui) -> f32 {
     let mut extra = 0.0;
@@ -184,11 +184,7 @@ pub(super) fn phrases(ui: Ui) -> AnyView {
                 .align(AlignSpec::Center)
                 .width(LengthSpec::Fill),
         )
-        .children((
-            caption(ui.now_t("tb-phrases")),
-            widget(Stack::spacer()),
-            manage(),
-        )),
+        .children((widget(Stack::spacer()), manage())),
         widget(ScrollView::new(ScrollAxes::Vertical).with_layout(|l| {
             l.width = Some(LengthSpec::Fill);
             l.height = Some(LengthSpec::Px(0.0));
@@ -202,92 +198,121 @@ pub(super) fn phrases(ui: Ui) -> AnyView {
     .into_any()
 }
 
-/// Who the next line is said by, when there is more than one character.
-fn character_picker(ui: Ui) -> AnyView {
-    let open = signal(false);
-    let picker = dynamic(
-        move || {
-            ui.settings.with(|s| {
-                let g = &s.general;
-                let names: Vec<String> = g
-                    .characters
-                    .iter()
-                    .enumerate()
-                    .map(|(i, c)| crate::ui::character_name(ui, i, c))
-                    .collect();
-                (names, g.character)
-            })
-        },
-        move |(names, active)| {
-            if names.len() < 2 {
-                return None::<AnyView>.into_any();
+/// Active speaker / character popover trigger in the bottom-right action group.
+fn character_button(ui: Ui) -> AnyView {
+    let tip_text = move || {
+        let name = ui
+            .settings
+            .with(|s| s.general.active_character().name);
+        if name.trim().is_empty() {
+            ui.now_t("wb-character-tooltip")
+        } else {
+            ui.tr("input-character", &[("name", name.into())])
+        }
+    };
+    let initial_tip = tip_text();
+    let btn = IconButton::new(ti::USER, initial_tip.clone())
+        .size(ControlSize::Small)
+        .tooltip(initial_tip, Tip::Above.config());
+    let base_style = btn.style.clone();
+    widget(btn)
+        .key("input-character-picker")
+        .bind(move |b: &mut IconButton| {
+            let on = crate::ui::effective_input_popup(ui) == InputPopupPanel::Character;
+            if b.selected != on {
+                b.selected = on;
             }
-            let items = names
-                .iter()
-                .enumerate()
-                .map(|(i, name)| {
-                    widget(ActionMenuItem::new(name.clone()).radio(i == *active))
-                        .on_cx(move |_, _: &Activate, cx| {
-                            open.set(false);
-                            cx.dispatch_program_all(Msg::Hotkey(
-                                crate::msg::GlobalAction::Character(i),
-                            ));
-                        })
-                        .into_any()
+            let tip_label = tip_text();
+            let arc: Arc<str> = tip_label.into();
+            if b.label != arc {
+                b.label = Arc::clone(&arc);
+            }
+            b.tooltip = if on {
+                None
+            } else {
+                Some(nana_ui::runtime::IconButtonTooltip {
+                    label: arc,
+                    config: Tip::Above.config(),
                 })
-                .collect();
-            let label = ui.tr(
-                "input-character",
-                &[("name", names[*active].clone().into())],
-            );
-            menu(ti::USER, label, Tip::Above, open, items)
-        },
-    );
-    // Takes no room in the bar while there is only one character.
-    widget(Stack::row(0.0).with_layout(|l| {
-        l.width = Some(LengthSpec::Shrink);
-        l.flex_grow = Some(0.0);
-        l.flex_shrink = Some(0.0);
-    }))
-    .key("input-character-picker")
-    .visible(move || ui.settings.with(|s| s.general.characters.len() > 1))
-    .children(picker)
-    .into_any()
+            };
+            let hl = super::onboarding::is_target(ui, super::onboarding::CoachTarget::Appearance);
+            let next = if hl && !b.selected {
+                let mut st = base_style.clone();
+                {
+                    let l = Arc::make_mut(&mut st.layout);
+                    l.border_width = Some(kit::HAIRLINE);
+                    l.border_style = Some(nana_ui_core::BorderStyle::Solid);
+                }
+                st.background = Some(SemanticColorRole::AccentSoft);
+                st.border = Some(SemanticColorRole::Accent);
+                st.foreground = Some(SemanticColorRole::AccentOnSoft);
+                st
+            } else {
+                base_style.clone()
+            };
+            if b.style != next {
+                b.style = next;
+            }
+        })
+        .on_cx(move |_, _: &Activate, cx| {
+            cx.dispatch_program_all(toggle_popup_msg(ui, InputPopupPanel::Character));
+        })
+        .into_any()
 }
 
-fn status_capsule_style(active: bool, highlighted: bool, compact: bool) -> NodeStyle {
-    let mut st = NodeStyle::default();
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CapsuleTone {
+    Normal,
+    Active,
+    Highlighted,
+    Warning,
+}
+
+fn apply_capsule_style(base: &NodeStyle, tone: CapsuleTone, compact: bool) -> NodeStyle {
+    let mut st = base.clone();
     {
         let l = Arc::make_mut(&mut st.layout);
         l.border_width = Some(kit::HAIRLINE);
         l.border_style = Some(nana_ui_core::BorderStyle::Solid);
-        let pad_x = if compact { inset::CHIP_Y } else { CAPSULE_PAD_X };
-        l.padding_left = Some(LengthSpec::Px(pad_x));
-        l.padding_right = Some(LengthSpec::Px(pad_x));
-        l.padding_top = Some(LengthSpec::Px(gap::HAIR));
-        l.padding_bottom = Some(LengthSpec::Px(gap::HAIR));
+        if !compact {
+            l.padding_left = Some(LengthSpec::Px(CAPSULE_PAD_X));
+            l.padding_right = Some(LengthSpec::Px(CAPSULE_PAD_X));
+            l.padding_top = Some(LengthSpec::Px(gap::HAIR));
+            l.padding_bottom = Some(LengthSpec::Px(gap::HAIR));
+        }
         l.flex_shrink = Some(0.0);
     }
     st.radius = Some(nana_ui_core::RadiusTier::Full);
-    if active {
-        st.background = Some(SemanticColorRole::AccentSoft);
-        st.border = Some(SemanticColorRole::Accent);
-        st.foreground = Some(SemanticColorRole::AccentOnSoft);
-        st.interaction.hovered.background = Some(SemanticColorRole::AccentSoft);
-        st.interaction.hovered.border = Some(SemanticColorRole::Accent);
-    } else if highlighted {
-        st.background = Some(SemanticColorRole::AccentSoft);
-        st.border = Some(SemanticColorRole::Accent);
-        st.foreground = Some(SemanticColorRole::AccentOnSoft);
-        st.interaction.hovered.background = Some(SemanticColorRole::AccentSoft);
-        st.interaction.hovered.border = Some(SemanticColorRole::Accent);
-        st = st.ring(SemanticColorRole::Accent, super::onboarding::COACH_RING);
-    } else {
-        st.background = Some(SemanticColorRole::Subtle);
-        st.border = Some(SemanticColorRole::BorderSoft);
-        st.foreground = Some(SemanticColorRole::Text);
-        st.interaction.hovered.background = Some(SemanticColorRole::Hover);
-        st.interaction.hovered.border = Some(SemanticColorRole::BorderStrong);
+    match tone {
+        CapsuleTone::Active => {
+            st.background = Some(SemanticColorRole::AccentSoft);
+            st.border = Some(SemanticColorRole::Accent);
+            st.foreground = Some(SemanticColorRole::AccentOnSoft);
+            st.interaction.hovered.background = Some(SemanticColorRole::AccentSoft);
+            st.interaction.hovered.border = Some(SemanticColorRole::Accent);
+        }
+        CapsuleTone::Highlighted => {
+            st.background = Some(SemanticColorRole::AccentSoft);
+            st.border = Some(SemanticColorRole::Accent);
+            st.foreground = Some(SemanticColorRole::AccentOnSoft);
+            st.interaction.hovered.background = Some(SemanticColorRole::AccentSoft);
+            st.interaction.hovered.border = Some(SemanticColorRole::Accent);
+            st = st.ring(SemanticColorRole::Accent, super::onboarding::COACH_RING);
+        }
+        CapsuleTone::Warning => {
+            st.background = Some(SemanticColorRole::Subtle);
+            st.border = Some(SemanticColorRole::Warning);
+            st.foreground = Some(SemanticColorRole::Warning);
+            st.interaction.hovered.background = Some(SemanticColorRole::Hover);
+            st.interaction.hovered.border = Some(SemanticColorRole::Warning);
+        }
+        CapsuleTone::Normal => {
+            st.background = Some(SemanticColorRole::Subtle);
+            st.border = Some(SemanticColorRole::BorderSoft);
+            st.foreground = Some(SemanticColorRole::Text);
+            st.interaction.hovered.background = Some(SemanticColorRole::Hover);
+            st.interaction.hovered.border = Some(SemanticColorRole::BorderStrong);
+        }
     }
     st
 }
@@ -303,16 +328,58 @@ fn status_capsule(
     accessible_label: String,
     compact: bool,
     content: CapsuleContent,
-    active: impl Fn() -> bool + Send + Sync + 'static,
-    highlighted: impl Fn() -> bool + Send + Sync + 'static,
+    tone: impl Fn() -> CapsuleTone + Send + Sync + 'static,
     on_press: impl Fn() -> Msg + Send + 'static,
 ) -> AnyView {
+    if compact {
+        let b = IconButton::new(content.glyph, accessible_label.clone())
+            .colors_from_style()
+            .size(ControlSize::Small)
+            .tooltip(accessible_label, Tip::Above.config());
+        let base = b.style.clone();
+        let tooltip = b.tooltip.clone();
+        let btn = widget(b)
+            .key(key)
+            .bind(move |b: &mut IconButton| {
+                let current_tone = tone();
+                let style = apply_capsule_style(&base, current_tone, true);
+                if b.style != style {
+                    b.style = style;
+                }
+                let tip = if current_tone == CapsuleTone::Active {
+                    None
+                } else {
+                    tooltip.clone()
+                };
+                if b.tooltip != tip {
+                    b.tooltip = tip;
+                }
+            })
+            .on_cx(move |_, _: &Activate, cx| cx.dispatch_program_all(on_press()));
+        if let Some(dot) = content.dot {
+            let badge = widget(Stack::row(0.0).with_layout(|l| {
+                l.position = PositionSpec::Absolute;
+                l.offset_right = Some(LengthSpec::Px(gap::HAIR));
+                l.offset_top = Some(LengthSpec::Px(gap::HAIR));
+                l.pointer_events = Some(PointerEventsSpec::None);
+            }))
+            .children(dot);
+            return widget(Stack::row(0.0).with_layout(|l| {
+                l.position = PositionSpec::Relative;
+                l.flex_shrink = Some(0.0);
+            }))
+            .children((btn, badge))
+            .into_any();
+        }
+        return btn.into_any();
+    }
+
     let mut row_items: Vec<AnyView> = Vec::new();
     if let Some(dot) = content.dot {
         row_items.push(dot);
     }
     row_items.push(widget(IconGlyph::new(content.glyph).size(icon::SM).decorative()).into_any());
-    if !compact && let Some(text) = content.text {
+    if let Some(text) = content.text {
         row_items.push(text);
     }
     let row = widget(
@@ -324,12 +391,12 @@ fn status_capsule(
     let b = Button::new("")
         .accessible_name(accessible_label)
         .kind(ButtonKind::Ghost)
-        .size(ControlSize::Small)
-        .style(status_capsule_style(false, false, compact));
-    widget(b)
+        .size(ControlSize::Small);
+    let base = b.style.clone();
+    widget(b.style(apply_capsule_style(&base, CapsuleTone::Normal, false)))
         .key(key)
         .bind(move |b: &mut Button| {
-            let style = status_capsule_style(active(), highlighted(), compact);
+            let style = apply_capsule_style(&base, tone(), false);
             if b.style != style {
                 b.style = style;
             }
@@ -371,8 +438,15 @@ fn popup_status_capsule(
             glyph,
             text,
         },
-        move || crate::ui::effective_input_popup(ui) == panel,
-        move || coach.is_some_and(|t| super::onboarding::is_target(ui, t)),
+        move || {
+            if crate::ui::effective_input_popup(ui) == panel {
+                CapsuleTone::Active
+            } else if coach.is_some_and(|t| super::onboarding::is_target(ui, t)) {
+                CapsuleTone::Highlighted
+            } else {
+                CapsuleTone::Normal
+            }
+        },
         move || toggle_popup_msg(ui, panel),
     )
 }
@@ -397,8 +471,16 @@ fn chat_status_capsule(ui: Ui, compact: bool) -> AnyView {
             glyph: ti::MESSAGES,
             text,
         },
-        move || ui.input_chat_open.get(),
-        move || super::onboarding::is_target(ui, super::onboarding::CoachTarget::ToolsAndMore),
+        move || {
+            if ui.input_chat_open.get() {
+                CapsuleTone::Active
+            } else if super::onboarding::is_target(ui, super::onboarding::CoachTarget::ToolsAndMore)
+            {
+                CapsuleTone::Highlighted
+            } else {
+                CapsuleTone::Normal
+            }
+        },
         || Msg::Chat(ChatMsg::Toggle),
     )
 }
@@ -431,9 +513,17 @@ fn appearance_status_capsule(ui: Ui, compact: bool) -> AnyView {
                     glyph: ti::PALETTE,
                     text,
                 },
-                move || crate::ui::effective_input_popup(ui) == InputPopupPanel::Appearance,
                 move || {
-                    super::onboarding::is_target(ui, super::onboarding::CoachTarget::Appearance)
+                    if crate::ui::effective_input_popup(ui) == InputPopupPanel::Appearance {
+                        CapsuleTone::Active
+                    } else if super::onboarding::is_target(
+                        ui,
+                        super::onboarding::CoachTarget::Appearance,
+                    ) {
+                        CapsuleTone::Highlighted
+                    } else {
+                        CapsuleTone::Normal
+                    }
                 },
                 move || toggle_popup_msg(ui, InputPopupPanel::Appearance),
             )
@@ -448,27 +538,76 @@ fn output_status_capsule(ui: Ui, compact: bool) -> AnyView {
             *s = kit::dot_frame().surface(super::top_bar::output_tone(ui).role());
         })
         .into_any();
-    let label = ui.now_t("wb-output");
+    let short_label = ui.now_t("wb-live");
+    let accessible = ui.now_t("wb-live-tooltip");
     let text = Some(
-        widget(Text::new(label.clone()).decorative().style(Type::Micro.style())).into_any(),
+        widget(Text::new(short_label).decorative().style(Type::Micro.style())).into_any(),
     );
     status_capsule(
         "input-status-output",
-        label,
+        accessible,
         compact,
         CapsuleContent {
             dot: Some(dot),
             glyph: ti::BROADCAST,
             text,
         },
-        move || crate::ui::effective_input_popup(ui) == InputPopupPanel::Output,
-        move || super::onboarding::is_target(ui, super::onboarding::CoachTarget::Output),
+        move || {
+            if crate::ui::effective_input_popup(ui) == InputPopupPanel::Output {
+                CapsuleTone::Active
+            } else if super::onboarding::is_target(ui, super::onboarding::CoachTarget::Output) {
+                CapsuleTone::Highlighted
+            } else {
+                CapsuleTone::Normal
+            }
+        },
         move || toggle_popup_msg(ui, InputPopupPanel::Output),
     )
 }
 
-/// Bottom status & action bar: bordered status capsules (`弹幕对话`, `窗口`,
-/// `外观`, `直播输出`, `设置`, `玩法指南`), status/reply bar, character picker, and Send.
+fn mode_status_capsule(ui: Ui, compact: bool) -> AnyView {
+    dynamic(
+        move || (ui.locale.get(), ui.settings.with(|s| s.general.input_mode)),
+        move |(_, mode)| {
+            let mode = *mode;
+            let (glyph, short_key, full_key) = match mode {
+                InputMode::Compose => (ti::KEYBOARD, "mode-compose-short", "mode-compose"),
+                InputMode::Mirror => (ti::BOLT, "mode-mirror-short", "mode-mirror"),
+                InputMode::Script => (ti::FILE_TEXT, "mode-script-short", "mode-script"),
+            };
+            let short_label = ui.now_t(short_key);
+            let accessible = format!("{} · {}", ui.now_t("wb-mode-title"), ui.now_t(full_key));
+            let text = Some(
+                widget(Text::new(short_label).decorative().style(Type::Micro.style())).into_any(),
+            );
+            status_capsule(
+                "input-status-mode",
+                accessible,
+                compact,
+                CapsuleContent {
+                    dot: None,
+                    glyph,
+                    text,
+                },
+                move || {
+                    if crate::ui::effective_input_popup(ui) == InputPopupPanel::Mode {
+                        CapsuleTone::Active
+                    } else if mode == InputMode::Mirror {
+                        CapsuleTone::Warning
+                    } else {
+                        CapsuleTone::Normal
+                    }
+                },
+                move || toggle_popup_msg(ui, InputPopupPanel::Mode),
+            )
+        },
+    )
+    .into_any()
+}
+
+/// Bottom status & action bar: 4 compact left status capsules (`弹幕`, `直播`,
+/// `外观`, `设置`) + conditional lock icon, generous center status/reply slot,
+/// and right-aligned mode capsule, character button, and Send.
 pub(super) fn footer(ui: Ui) -> AnyView {
     dynamic(
         move || (ui.locale.get(), ui.input_width.get() < COMPACT_FOOTER_BELOW),
@@ -509,18 +648,9 @@ pub(super) fn footer(ui: Ui) -> AnyView {
             )
             .children((
                 chat_status_capsule(ui, compact),
-                popup_status_capsule(
-                    ui,
-                    "input-status-windows",
-                    ti::APP_WINDOW,
-                    "wb-windows",
-                    InputPopupPanel::Windows,
-                    Some(super::onboarding::CoachTarget::Output),
-                    compact,
-                ),
+                output_status_capsule(ui, compact),
                 super::top_bar::unlock_badge_button(ui),
                 appearance_status_capsule(ui, compact),
-                output_status_capsule(ui, compact),
                 popup_status_capsule(
                     ui,
                     "input-status-settings",
@@ -528,15 +658,6 @@ pub(super) fn footer(ui: Ui) -> AnyView {
                     "wb-settings",
                     InputPopupPanel::QuickSettings,
                     None,
-                    compact,
-                ),
-                popup_status_capsule(
-                    ui,
-                    "input-status-playbook",
-                    ti::COMPASS,
-                    "wb-playbook",
-                    InputPopupPanel::Playbook,
-                    Some(super::onboarding::CoachTarget::ToolsAndMore),
                     compact,
                 ),
             ));
@@ -554,7 +675,13 @@ pub(super) fn footer(ui: Ui) -> AnyView {
                         l.flex_shrink = Some(1.0);
                     }),
             )
-            .children((left_group, status_content(ui), character_picker(ui), send_btn));
+            .children((
+                left_group,
+                status_content(ui),
+                mode_status_capsule(ui, compact),
+                character_button(ui),
+                send_btn,
+            ));
 
             widget(
                 Stack::column(0.0)

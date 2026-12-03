@@ -450,12 +450,6 @@ fn dispatch_card_action(
     match kind {
         CardActionKind::OpenStickersDrawer => {
             ui.input_popup.set(InputPopupPanel::Stickers);
-            let next = nanatype_settings::InputDockLayout {
-                tab: nanatype_settings::InputDockTab::Stickers,
-                collapsed: false,
-                ..ui.input_dock.get_untracked()
-            };
-            cx.dispatch_program_all(Msg::Chat(ChatMsg::Dock(next)));
             cx.dispatch_program_all(Msg::Window(WindowMsg::SetInputPopup(
                 InputPopupPanel::Stickers,
             )));
@@ -476,12 +470,6 @@ fn dispatch_card_action(
         }
         CardActionKind::OpenEffectsDrawer => {
             ui.input_popup.set(InputPopupPanel::Effects);
-            let next = nanatype_settings::InputDockLayout {
-                tab: nanatype_settings::InputDockTab::Controls,
-                collapsed: false,
-                ..ui.input_dock.get_untracked()
-            };
-            cx.dispatch_program_all(Msg::Chat(ChatMsg::Dock(next)));
             cx.dispatch_program_all(Msg::Window(WindowMsg::SetInputPopup(
                 InputPopupPanel::Effects,
             )));

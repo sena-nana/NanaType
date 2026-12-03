@@ -65,6 +65,7 @@ fn edit(f: impl FnOnce(&mut Settings) + Send + 'static) -> Msg {
 fn go_step(ui: Ui, n: u8) -> Msg {
     let clamped = n.min(ONBOARDING_STEPS.saturating_sub(1));
     ui.onboard_step.set(clamped);
+    ui.input_popup.set(InputPopupPanel::None);
     edit(move |s| s.general.onboarding_step = clamped)
 }
 
@@ -83,14 +84,16 @@ fn step_done_key(ui: Ui, step: u8) -> Option<&'static str> {
     let done = match step {
         0 => !ui.display.with(|d| d.empty),
         1 => {
-            popup == InputPopupPanel::Appearance
-                || ui.settings.with(|s| {
-                    s.skin.id != nanatype_theme::DEFAULT_SKIN
-                        || !s.general.active_character().name.trim().is_empty()
-                })
+            matches!(
+                popup,
+                InputPopupPanel::Appearance | InputPopupPanel::Character
+            ) || ui.settings.with(|s| {
+                s.skin.id != nanatype_theme::DEFAULT_SKIN
+                    || !s.general.active_character().name.trim().is_empty()
+            })
         }
         2 => {
-            matches!(popup, InputPopupPanel::Output | InputPopupPanel::Windows)
+            popup == InputPopupPanel::Output
                 || ui.settings
                     .with(|s| s.output.display.enabled || s.overlays.display.visible)
         }
@@ -413,6 +416,7 @@ fn coach_card(ui: Ui) -> AnyView {
     .on_cx(move |_, _: &Activate, cx| {
         let cur = ui.onboard_step.get_untracked();
         cx.dispatch_program_all(go_step(ui, cur.saturating_sub(1)));
+        cx.dispatch_program_all(Msg::Window(WindowMsg::SetInputPopup(InputPopupPanel::None)));
     });
 
     let next_btn = widget(
@@ -435,6 +439,7 @@ fn coach_card(ui: Ui) -> AnyView {
             cx.dispatch_program_all(Msg::Window(WindowMsg::SetInputPopup(InputPopupPanel::None)));
         } else {
             cx.dispatch_program_all(go_step(ui, cur + 1));
+            cx.dispatch_program_all(Msg::Window(WindowMsg::SetInputPopup(InputPopupPanel::None)));
         }
     });
 

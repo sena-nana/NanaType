@@ -247,23 +247,12 @@ fn onboarding_four_steps_guide_real_input_controls_and_popups() {
     assert!(h.maybe_keyed("input-onboarding").is_some());
     assert!(h.maybe_keyed("onboard-step-done-badge").is_some());
 
-    // Appearance popup edits real speaker name & skin directly.
+    // Appearance popup picks skin directly; Character popup edits speaker name directly.
     let (aw, ah) = InputPopupPanel::Appearance.size();
     let mut app_popup = Harness::new(Locale::EnUs, false, false, aw as u32, ah as u32, |ui| {
         ui.input_popup.set(InputPopupPanel::Appearance);
         input::popup_window(ui)
     });
-    let speaker = app_popup.keyed("input-appearance-speaker");
-    assert!(app_popup.session.click_node(speaker.id).unwrap());
-    app_popup.session.type_text("Miku").unwrap();
-    app_popup.apply_edits();
-    assert_eq!(
-        app_popup
-            .ui
-            .settings
-            .with_untracked(|s| s.general.active_character().name),
-        "Miku"
-    );
     for _ in 0..8 {
         let b = app_popup.keyed("input-skin-choice-nanatype.forest").bounds;
         if b.y >= 56.0 && b.y + b.height <= ah - 4.0 {
@@ -277,6 +266,23 @@ fn onboarding_four_steps_guide_real_input_controls_and_popups() {
     assert_eq!(
         app_popup.ui.settings.with_untracked(|s| s.skin.id.clone()),
         "nanatype.forest"
+    );
+
+    let (cw, ch) = InputPopupPanel::Character.size();
+    let mut char_popup = Harness::new(Locale::EnUs, false, false, cw as u32, ch as u32, |ui| {
+        ui.input_popup.set(InputPopupPanel::Character);
+        input::popup_window(ui)
+    });
+    let speaker = char_popup.keyed("input-character-speaker");
+    assert!(char_popup.session.click_node(speaker.id).unwrap());
+    char_popup.session.type_text("Miku").unwrap();
+    char_popup.apply_edits();
+    assert_eq!(
+        char_popup
+            .ui
+            .settings
+            .with_untracked(|s| s.general.active_character().name),
+        "Miku"
     );
 
     // Step 2 (Output): clicking real bottom `直播输出` capsule opens Output popup while keeping coach strip visible.
@@ -388,7 +394,10 @@ fn playbook_overlay_and_settings_render_all_seven_cards_and_dispatch_actions() {
     scroll_and_click(&mut h, "playbook-action-stickers-drawer");
     let msgs = h.apply_edits();
     assert_eq!(h.ui.input_popup.get_untracked(), InputPopupPanel::Stickers);
-    assert!(msgs.iter().any(|m| matches!(m, Msg::Chat(ChatMsg::Dock(_)))));
+    assert!(msgs.iter().any(|m| matches!(
+        m,
+        Msg::Window(WindowMsg::SetInputPopup(InputPopupPanel::Stickers))
+    )));
 
     h.ui.input_popup.set(InputPopupPanel::Playbook);
     settle(&mut h.session);
@@ -412,7 +421,10 @@ fn playbook_overlay_and_settings_render_all_seven_cards_and_dispatch_actions() {
     scroll_and_click(&mut h, "playbook-action-effects-drawer");
     let msgs = h.apply_edits();
     assert_eq!(h.ui.input_popup.get_untracked(), InputPopupPanel::Effects);
-    assert!(msgs.iter().any(|m| matches!(m, Msg::Chat(ChatMsg::Dock(_)))));
+    assert!(msgs.iter().any(|m| matches!(
+        m,
+        Msg::Window(WindowMsg::SetInputPopup(InputPopupPanel::Effects))
+    )));
 
     // Card 3: Danmaku Chat pane + Platforms settings
     h.ui.input_popup.set(InputPopupPanel::Playbook);

@@ -1,14 +1,15 @@
-use super::cheat_sheet::cheat_sheet;
-use super::panels::{
-    alignment_panel, color_face, color_panel, font_panel, ruby_panel, size_panel, stroke_panel,
-};
+use super::panels::color_face;
 use super::*;
+use crate::msg::WindowMsg;
+use crate::ui::InputPopupPanel;
 use crate::windows::TOOLBAR_H;
 
 /// Toolbar glyphs: one size for every tool, centred in a 28px target.
 pub(super) const GLYPH: f32 = 14.0;
 /// Icon-button hit target.
 pub(super) const TARGET: f32 = 28.0;
+/// Width of the voice options chevron half of the voice split button.
+const VOICE_OPTIONS_W: f32 = 18.0;
 /// Input windows narrower than this fold typography and outline tools into "…".
 const COMPACT_BELOW: f32 = 610.0;
 
@@ -32,7 +33,7 @@ pub(in crate::ui) enum Tip {
 }
 
 impl Tip {
-    fn config(self) -> nana_ui::TooltipConfig {
+    pub(super) fn config(self) -> nana_ui::TooltipConfig {
         use nana_ui::TooltipPlacement as P;
         nana_ui::TooltipConfig {
             placement: match self {
@@ -152,23 +153,7 @@ fn source_toggle(ui: Ui) -> AnyView {
         move || ui.source_mode.get(),
         || Msg::Editor(EditorMsg::ToggleSource),
     )
-    .into_any()
-}
-
-/// Shows the draft as the skin draws it, or as plain text.
-fn skin_preview_toggle(ui: Ui) -> AnyView {
-    let on = move || ui.settings.with(|s| s.general.input_skin_preview);
-    pressed_tool(
-        ti::EYE,
-        ui.now_t("input-skin-preview"),
-        Tip::Below,
-        on,
-        move || {
-            let on = !ui.settings.with_untracked(|s| s.general.input_skin_preview);
-            super::super::settings::controls::edit(move |s| s.general.input_skin_preview = on)
-        },
-    )
-    .key("input-skin-preview-toggle")
+    .key("input-tb-source")
     .into_any()
 }
 
@@ -240,16 +225,6 @@ fn popover_with(
     .into_any()
 }
 
-/// Menu item that sends `msg()` and closes its menu.
-fn item(label: String, open: Signal<bool>, msg: impl Fn() -> Msg + Send + 'static) -> AnyView {
-    widget(ActionMenuItem::new(label))
-        .on_cx(move |_, _: &Activate, cx| {
-            open.set(false);
-            cx.dispatch_program_all(msg());
-        })
-        .into_any()
-}
-
 /// An action menu behind a toolbar glyph.
 pub(super) fn menu(
     icon: nana_ui::runtime::Icon,
@@ -295,10 +270,12 @@ fn popup_tool(
     key: &'static str,
     icon: nana_ui::runtime::Icon,
     label_key: &'static str,
-    target: crate::ui::InputPopupPanel,
+    target: InputPopupPanel,
+    coach: Option<super::onboarding::CoachTarget>,
 ) -> nana_ui::runtime::view::El<IconButton> {
     let label = ui.now_t(label_key);
     let btn = tool_button(icon, label.clone(), label, Tip::Below);
+    let tooltip = btn.tooltip.clone();
     let base_style = btn.style.clone();
     widget(btn)
         .key(key)
@@ -307,26 +284,161 @@ fn popup_tool(
             if b.selected != on {
                 b.selected = on;
             }
-            let hl = super::onboarding::is_target(
-                ui,
-                super::onboarding::CoachTarget::ToolsAndMore,
-            );
+            let tip = if on { None } else { tooltip.clone() };
+            if b.tooltip != tip {
+                b.tooltip = tip;
+            }
+            let hl = coach.is_some_and(|c| super::onboarding::is_target(ui, c));
             apply_coach_highlight(b, &base_style, hl);
         })
         .on_cx(move |_, _: &Activate, cx| {
             let next = if ui.input_popup.get_untracked() == target {
-                crate::ui::InputPopupPanel::None
+                InputPopupPanel::None
             } else {
                 target
             };
             ui.input_popup.set(next);
-            cx.dispatch_program_all(Msg::Window(crate::msg::WindowMsg::SetInputPopup(next)));
+            cx.dispatch_program_all(Msg::Window(WindowMsg::SetInputPopup(next)));
         })
 }
 
-/// How the text looks and inserts: Stickers, Phrases, Effects, Voice + options,
-/// divider, weight and lines, colour, size, font, alignment, outline, ruby, clear,
-/// and right-aligned preview/source/cheatsheet toggles.
+/// Floating overflow card (`InputPopupPanel::MoreTools`) shown when `< COMPACT_BELOW`.
+pub(super) fn more_tools_card(ui: Ui) -> AnyView {
+    let toggle_row = |key_id: &'static str,
+                      icon: nana_ui::runtime::Icon,
+                      label_key: &'static str,
+                      active: fn(Ui) -> bool,
+                      msg: fn() -> Msg|
+     -> AnyView {
+        widget(
+            Button::new("")
+                .accessible_name(ui.now_t(label_key))
+                .kind(ButtonKind::Ghost)
+                .size(ControlSize::Small),
+        )
+        .key(key_id)
+        .children(
+            widget(
+                Stack::row(0.0)
+                    .gap_step(gap::step::TIGHT)
+                    .align(AlignSpec::Center)
+                    .width(LengthSpec::Fill),
+            )
+            .children((
+                widget(IconGlyph::new(icon).size(icon::SM).decorative()),
+                widget(Text::new(ui.now_t(label_key)).decorative().style(Type::Label.style())),
+                widget(Stack::spacer()),
+                widget(
+                    IconGlyph::new(ti::CHECK)
+                        .size(icon::SM)
+                        .role(SemanticColorRole::AccentOnSoft)
+                        .decorative(),
+                )
+                .visible(move || active(ui)),
+            )),
+        )
+        .on_cx(move |_, _: &Activate, cx| {
+            ui.input_popup.set(InputPopupPanel::None);
+            cx.dispatch_program_all(Msg::Window(WindowMsg::SetInputPopup(InputPopupPanel::None)));
+            cx.dispatch_program_all(msg());
+        })
+        .into_any()
+    };
+
+    let jump_row = |key_id: &'static str,
+                    icon: nana_ui::runtime::Icon,
+                    label_key: &'static str,
+                    target: InputPopupPanel|
+     -> AnyView {
+        widget(
+            Button::new("")
+                .accessible_name(ui.now_t(label_key))
+                .kind(ButtonKind::Ghost)
+                .size(ControlSize::Small),
+        )
+        .key(key_id)
+        .children(
+            widget(
+                Stack::row(0.0)
+                    .gap_step(gap::step::TIGHT)
+                    .align(AlignSpec::Center)
+                    .width(LengthSpec::Fill),
+            )
+            .children((
+                widget(IconGlyph::new(icon).size(icon::SM).decorative()),
+                widget(Text::new(ui.now_t(label_key)).decorative().style(Type::Label.style())),
+                widget(Stack::spacer()),
+                widget(
+                    IconGlyph::new(ti::CHEVRON_RIGHT)
+                        .size(icon::SM)
+                        .role(SemanticColorRole::Muted)
+                        .decorative(),
+                ),
+            )),
+        )
+        .on_cx(move |_, _: &Activate, cx| {
+            ui.input_popup.set(target);
+            cx.dispatch_program_all(Msg::Window(WindowMsg::SetInputPopup(target)));
+        })
+        .into_any()
+    };
+
+    let body = widget(
+        Stack::column(0.0)
+            .gap_step(gap::step::HAIR)
+            .width(LengthSpec::Fill),
+    )
+    .children((
+        toggle_row(
+            "input-more-italic",
+            ti::ITALIC,
+            "tb-italic",
+            |ui| !ui.source_mode.get() && ui.sel_attrs.with(is_italic),
+            || act(Tool::Italic),
+        ),
+        toggle_row(
+            "input-more-underline",
+            ti::UNDERLINE,
+            "tb-underline",
+            |ui| !ui.source_mode.get() && ui.sel_attrs.with(is_underline),
+            || act(Tool::Underline),
+        ),
+        toggle_row(
+            "input-more-strike",
+            ti::STRIKETHROUGH,
+            "tb-strike",
+            |ui| !ui.source_mode.get() && ui.sel_attrs.with(is_strike),
+            || act(Tool::Strike),
+        ),
+        kit::rule(),
+        jump_row("input-more-size", ti::TEXT_SIZE, "tb-size", InputPopupPanel::Size),
+        jump_row("input-more-font", ti::TYPOGRAPHY, "tb-font", InputPopupPanel::Font),
+        jump_row("input-more-align", ti::ALIGN_CENTER, "tb-align", InputPopupPanel::Align),
+        jump_row("input-more-stroke", ti::BORDER_OUTER, "tb-stroke", InputPopupPanel::Stroke),
+        jump_row("input-more-ruby", ti::LANGUAGE_HIRAGANA, "tb-ruby", InputPopupPanel::Ruby),
+        kit::rule(),
+        toggle_row(
+            "input-more-source",
+            ti::CODE,
+            "tb-source",
+            |ui| ui.source_mode.get(),
+            || Msg::Editor(EditorMsg::ToggleSource),
+        ),
+        jump_row("input-more-cheatsheet", ti::HELP, "tb-cheatsheet", InputPopupPanel::CheatSheet),
+    ))
+    .into_any();
+
+    super::top_bar::overlay_card_shell(
+        ui,
+        "input-popup-more-tools",
+        ui.now_t("wb-more-tools-title"),
+        body,
+    )
+}
+
+/// How the text looks and inserts: Stickers, Phrases, Effects, Voice split-button,
+/// divider, high-frequency formatting (Bold, Color, Clear), secondary typography/outline,
+/// and right-aligned source/cheatsheet (or overflow `…` when compact).
 pub(super) fn toolbar(ui: Ui) -> AnyView {
     let available_width = signal(920.0_f32);
     let key = move || {
@@ -342,18 +454,6 @@ pub(super) fn toolbar(ui: Ui) -> AnyView {
     };
     dynamic(key, move |(_, _, _, _, compact, _, _)| {
         let compact = *compact;
-        let [
-            voice_open,
-            color_open,
-            size_open,
-            font_open,
-            align_open,
-            ruby_open,
-            stroke_open,
-            help_open,
-            more_open,
-        ] = std::array::from_fn(|_| signal(false));
-        let t = |k: &str| ui.now_t(k);
         let divider = crate::ui::kit::vrule;
 
         let stickers_drop = entity_ref::<Stack>();
@@ -369,7 +469,8 @@ pub(super) fn toolbar(ui: Ui) -> AnyView {
                 "input-tb-stickers",
                 ti::STICKER,
                 "dock-stickers",
-                crate::ui::InputPopupPanel::Stickers,
+                InputPopupPanel::Stickers,
+                Some(super::onboarding::CoachTarget::ToolsAndMore),
             ))
             .into_any();
         let phrases_btn = popup_tool(
@@ -377,7 +478,8 @@ pub(super) fn toolbar(ui: Ui) -> AnyView {
             "input-tb-phrases",
             ti::QUOTE,
             "tb-phrases",
-            crate::ui::InputPopupPanel::Phrases,
+            InputPopupPanel::Phrases,
+            Some(super::onboarding::CoachTarget::ToolsAndMore),
         )
         .into_any();
         let effects_btn = popup_tool(
@@ -385,200 +487,197 @@ pub(super) fn toolbar(ui: Ui) -> AnyView {
             "input-tb-effects",
             ti::SPARKLES,
             "wb-effects",
-            crate::ui::InputPopupPanel::Effects,
+            InputPopupPanel::Effects,
+            Some(super::onboarding::CoachTarget::ToolsAndMore),
         )
         .into_any();
-        let voice_raw = tool_button(ti::MICROPHONE, t("wb-voice"), t("wb-voice"), Tip::Below);
-        let voice_base = voice_raw.style.clone();
-        let voice_btn = widget(voice_raw)
-            .key("input-tb-voice")
+        let voice_btn = pressed_tool(
+            ti::MICROPHONE,
+            ui.now_t("wb-voice"),
+            Tip::Below,
+            move || ui.speech.with(|s| s.phase.active()),
+            || Msg::Speech(crate::msg::SpeechMsg::Toggle),
+        )
+        .key("input-tb-voice")
+        .into_any();
+        let voice_opt_label = ui.now_t("speech-options");
+        let mut voice_opt_btn = IconButton::new(ti::CHEVRON_DOWN, voice_opt_label.clone())
+            .size(ControlSize::Small)
+            .icon_size(icon::SM)
+            .tooltip(voice_opt_label, Tip::Below.config());
+        {
+            let l = Arc::make_mut(&mut voice_opt_btn.style.layout);
+            l.width = Some(LengthSpec::Px(VOICE_OPTIONS_W));
+            l.min_width = Some(LengthSpec::Px(VOICE_OPTIONS_W));
+            l.height = Some(LengthSpec::Px(TARGET));
+            l.min_height = Some(LengthSpec::Px(TARGET));
+            l.padding_left = Some(LengthSpec::Px(0.0));
+            l.padding_right = Some(LengthSpec::Px(0.0));
+        }
+        let voice_opt_tip = voice_opt_btn.tooltip.clone();
+        let voice_options = widget(voice_opt_btn)
+            .key("input-tb-voice-options")
             .bind(move |b: &mut IconButton| {
-                let on = ui.speech.with(|s| s.phase.active());
+                let on = crate::ui::effective_input_popup(ui) == InputPopupPanel::VoiceOptions;
                 if b.selected != on {
                     b.selected = on;
                 }
-                let hl = super::onboarding::is_target(
-                    ui,
-                    super::onboarding::CoachTarget::ToolsAndMore,
-                );
-                apply_coach_highlight(b, &voice_base, hl);
+                let tip = if on { None } else { voice_opt_tip.clone() };
+                if b.tooltip != tip {
+                    b.tooltip = tip;
+                }
             })
-            .on_cx(|_, _: &Activate, cx| {
-                cx.dispatch_program_all(Msg::Speech(crate::msg::SpeechMsg::Toggle))
+            .on_cx(move |_, _: &Activate, cx| {
+                let next = if ui.input_popup.get_untracked() == InputPopupPanel::VoiceOptions {
+                    InputPopupPanel::None
+                } else {
+                    InputPopupPanel::VoiceOptions
+                };
+                ui.input_popup.set(next);
+                cx.dispatch_program_all(Msg::Window(WindowMsg::SetInputPopup(next)));
             })
             .into_any();
-        let voice_options = popover(
-            ti::CHEVRON_DOWN,
-            t("speech-options"),
+        let voice_split = widget(
+            Stack::row(0.0)
+                .align(AlignSpec::Center)
+                .radius(nana_ui_core::RadiusTier::Sm)
+                .border(SemanticColorRole::BorderSoft, kit::HAIRLINE)
+                .with_layout(|l| l.flex_shrink = Some(0.0)),
+        )
+        .children((voice_btn, voice_options))
+        .into_any();
+
+        let clear_btn = widget(tool_button(
+            ti::CLEAR_FORMATTING,
+            ui.now_t("tb-clear-format"),
+            ui.now_t("tb-clear-format"),
             Tip::Below,
-            crate::ui::kit::popover::LG,
-            voice_open,
-            widget(Stack::column(0.0).gap_step(gap::step::CONTROL)).children((
-                crate::ui::speech::mode(ui),
-                crate::ui::speech::actions(ui),
-                crate::ui::settings::controls::button(ui, "speech-settings", || {
-                    Msg::Window(crate::msg::WindowMsg::SettingsTarget {
-                        page: crate::ui::settings::Page::AssetsVoice,
-                        subtab: 1,
-                        advanced: false,
-                    })
-                }),
-            )),
+        ))
+        .key("input-tb-clear-format")
+        .on_cx(|_, _: &Activate, cx| cx.dispatch_program_all(act(Tool::ClearFormat)))
+        .into_any();
+
+        let bold_btn = toggle(
+            ui,
+            ti::BOLD,
+            "tb-bold",
+            Some("Ctrl+B"),
+            || Tool::Bold,
+            is_bold,
         );
+        let color_btn = color_face(ui);
 
         let mut bar: Vec<AnyView> = vec![
             stickers_btn,
             phrases_btn,
             effects_btn,
-            voice_btn,
-            voice_options,
+            voice_split,
             divider(),
-            toggle(
-                ui,
-                ti::BOLD,
-                "tb-bold",
-                Some("Ctrl+B"),
-                || Tool::Bold,
-                is_bold,
-            ),
-            toggle(
-                ui,
-                ti::ITALIC,
-                "tb-italic",
-                Some("Ctrl+I"),
-                || Tool::Italic,
-                is_italic,
-            ),
-            toggle(
-                ui,
-                ti::UNDERLINE,
-                "tb-underline",
-                Some("Ctrl+U"),
-                || Tool::Underline,
-                is_underline,
-            ),
-            toggle(
-                ui,
-                ti::STRIKETHROUGH,
-                "tb-strike",
-                None,
-                || Tool::Strike,
-                is_strike,
-            ),
-            divider(),
+            bold_btn,
         ];
-        let typography = vec![
-            popover_with(
-                color_face(ui, color_open),
-                t("tb-color"),
-                crate::ui::kit::popover::MD,
-                color_open,
-                color_panel(ui, color_open),
-            ),
-            popover(
-                ti::TEXT_SIZE,
-                t("tb-size"),
-                Tip::Below,
-                crate::ui::kit::popover::MD,
-                size_open,
-                size_panel(ui, size_open),
-            ),
-            popover(
-                ti::TYPOGRAPHY,
-                t("tb-font"),
-                Tip::Below,
-                crate::ui::kit::popover::LG,
-                font_open,
-                font_panel(ui, font_open),
-            ),
-            popover(
-                ti::ALIGN_CENTER,
-                t("tb-align"),
-                Tip::Below,
-                crate::ui::kit::popover::SM,
-                align_open,
-                alignment_panel(ui, align_open),
-            ),
-        ];
-        let outline = vec![
-            popover(
-                ti::BORDER_OUTER,
-                t("tb-stroke"),
-                Tip::Below,
-                crate::ui::kit::popover::MD,
-                stroke_open,
-                stroke_panel(ui, stroke_open),
-            ),
-            popover(
-                ti::LANGUAGE_HIRAGANA,
-                t("tb-ruby"),
-                Tip::Below,
-                crate::ui::kit::popover::MD,
-                ruby_open,
-                ruby_panel(ui, ruby_open),
-            ),
-        ];
-        let clear = || {
-            tool(
-                ui,
-                ti::CLEAR_FORMATTING,
-                "tb-clear-format",
-                Tip::Below,
-                || act(Tool::ClearFormat),
-            )
-        };
         if compact {
-            // The popovers of folded tools stay mounted, invisible and out of
-            // the flow, so the "…" menu can open them in place.
-            let open_item = |label: String, target: Signal<bool>| -> AnyView {
-                widget(ActionMenuItem::new(label))
-                    .on_cx(move |_, _: &Activate, _| {
-                        more_open.set(false);
-                        target.set(true);
-                    })
-                    .into_any()
-            };
-            let items = vec![
-                open_item(t("tb-color"), color_open),
-                open_item(t("tb-size"), size_open),
-                open_item(t("tb-font"), font_open),
-                open_item(t("tb-align"), align_open),
-                widget(Divider::horizontal()).into_any(),
-                open_item(t("tb-stroke"), stroke_open),
-                open_item(t("tb-ruby"), ruby_open),
-                item(t("tb-clear-format"), more_open, || act(Tool::ClearFormat)),
-            ];
-            bar.push(menu(ti::DOTS, t("tb-more"), Tip::Below, more_open, items));
-            bar.push(
-                widget(Stack::row(0.0).with_layout(|l| {
-                    l.width = Some(LengthSpec::Px(0.0));
-                    l.height = Some(LengthSpec::Px(0.0));
-                    l.flex_shrink = Some(0.0);
-                    l.overflow_x = OverflowSpec::Hidden;
-                    l.overflow_y = OverflowSpec::Hidden;
-                }))
-                .children((typography, outline))
+            bar.extend([
+                color_btn,
+                clear_btn,
+                widget(Stack::spacer()).into_any(),
+                popup_tool(
+                    ui,
+                    "input-tb-more",
+                    ti::DOTS,
+                    "tb-more",
+                    InputPopupPanel::MoreTools,
+                    None,
+                )
                 .into_any(),
-            );
+            ]);
         } else {
-            bar.extend(typography);
-            bar.push(divider());
-            bar.extend(outline);
-            bar.push(clear());
+            bar.extend([
+                toggle(
+                    ui,
+                    ti::ITALIC,
+                    "tb-italic",
+                    Some("Ctrl+I"),
+                    || Tool::Italic,
+                    is_italic,
+                ),
+                toggle(
+                    ui,
+                    ti::UNDERLINE,
+                    "tb-underline",
+                    Some("Ctrl+U"),
+                    || Tool::Underline,
+                    is_underline,
+                ),
+                toggle(
+                    ui,
+                    ti::STRIKETHROUGH,
+                    "tb-strike",
+                    None,
+                    || Tool::Strike,
+                    is_strike,
+                ),
+                divider(),
+                color_btn,
+                popup_tool(
+                    ui,
+                    "input-tb-size",
+                    ti::TEXT_SIZE,
+                    "tb-size",
+                    InputPopupPanel::Size,
+                    None,
+                )
+                .into_any(),
+                popup_tool(
+                    ui,
+                    "input-tb-font",
+                    ti::TYPOGRAPHY,
+                    "tb-font",
+                    InputPopupPanel::Font,
+                    None,
+                )
+                .into_any(),
+                popup_tool(
+                    ui,
+                    "input-tb-align",
+                    ti::ALIGN_CENTER,
+                    "tb-align",
+                    InputPopupPanel::Align,
+                    None,
+                )
+                .into_any(),
+                divider(),
+                popup_tool(
+                    ui,
+                    "input-tb-stroke",
+                    ti::BORDER_OUTER,
+                    "tb-stroke",
+                    InputPopupPanel::Stroke,
+                    None,
+                )
+                .into_any(),
+                popup_tool(
+                    ui,
+                    "input-tb-ruby",
+                    ti::LANGUAGE_HIRAGANA,
+                    "tb-ruby",
+                    InputPopupPanel::Ruby,
+                    None,
+                )
+                .into_any(),
+                clear_btn,
+                widget(Stack::spacer()).into_any(),
+                source_toggle(ui),
+                popup_tool(
+                    ui,
+                    "input-tb-cheatsheet",
+                    ti::HELP,
+                    "tb-cheatsheet",
+                    InputPopupPanel::CheatSheet,
+                    None,
+                )
+                .into_any(),
+            ]);
         }
-        bar.extend([
-            widget(Stack::spacer()).into_any(),
-            skin_preview_toggle(ui),
-            source_toggle(ui),
-            popover(
-                ti::HELP,
-                t("tb-cheatsheet"),
-                Tip::Below,
-                crate::ui::kit::popover::SHEET,
-                help_open,
-                cheat_sheet(ui),
-            ),
-        ]);
         widget(
             Stack::bar(0.0)
                 .gap_step(gap::step::HAIR)
@@ -645,11 +744,11 @@ mod tests {
                                 "tb-phrases",
                                 "wb-effects",
                                 "wb-voice",
+                                "speech-options",
                                 "tb-bold",
-                                "tb-strike",
+                                "tb-color",
+                                "tb-clear-format",
                                 "tb-more",
-                                "tb-source",
-                                "tb-cheatsheet",
                             ]
                         } else {
                             &[
@@ -657,8 +756,11 @@ mod tests {
                                 "tb-phrases",
                                 "wb-effects",
                                 "wb-voice",
+                                "speech-options",
                                 "tb-bold",
                                 "tb-italic",
+                                "tb-underline",
+                                "tb-strike",
                                 "tb-color",
                                 "tb-size",
                                 "tb-font",

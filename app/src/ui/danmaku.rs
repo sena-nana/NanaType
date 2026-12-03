@@ -743,7 +743,6 @@ fn filters(ui: Ui) -> AnyView {
                 |f, v| f.member = v,
             ),
             widget(Stack::spacer()),
-            action(ui, ti::TRASH, "chat-clear", || Msg::Chat(ChatMsg::Clear)),
             action(ui, ti::SETTINGS, "window-settings", || {
                 Msg::Window(WindowMsg::SettingsTarget {
                     page: super::settings::Page::DanmakuHistory,

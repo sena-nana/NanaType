@@ -76,31 +76,21 @@ pub(crate) fn status_text(ui: Ui) -> AnyView {
         })
         .into_any()
 }
-pub(crate) fn actions(ui: Ui) -> AnyView {
+/// Resume button shown only when speech recognition is paused or errored.
+pub(crate) fn resume_only_action(ui: Ui) -> AnyView {
     nana_ui::runtime::view::dynamic(
         move || (ui.locale.get(), ui.speech.with(|s| s.phase)),
         move |(_, phase)| {
-            let active = phase.active();
-            widget(Stack::row(0.0).gap_step(gap::step::CONTROL))
-                .children((
-                    button(
-                        ui,
-                        if active {
-                            "speech-stop"
-                        } else {
-                            "speech-start"
-                        },
-                        || Msg::Speech(SpeechMsg::Toggle),
-                    ),
-                    (active
-                        && matches!(
-                            phase,
-                            nanatype_speech::controller::Phase::Paused
-                                | nanatype_speech::controller::Phase::Error
-                        ))
-                    .then(|| button(ui, "speech-resume", || Msg::Speech(SpeechMsg::Resume))),
-                ))
-                .into_any()
+            let needs_resume = phase.active()
+                && matches!(
+                    phase,
+                    nanatype_speech::controller::Phase::Paused
+                        | nanatype_speech::controller::Phase::Error
+                );
+            if !needs_resume {
+                return widget(Stack::row(0.0)).into_any();
+            }
+            button(ui, "speech-resume", || Msg::Speech(SpeechMsg::Resume))
         },
     )
     .into_any()

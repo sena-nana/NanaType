@@ -78,9 +78,15 @@ pub(super) fn status_content(ui: Ui) -> AnyView {
         }))
         .visible(move || ui.reply.with(Option::is_none))
         .children(line),
-        widget(Stack::spacer())
-            .visible(move || ui.reply.with(Option::is_some))
-            .children(reply_bar(ui)),
+        widget(Stack::row(0.0).with_layout(|l| {
+            l.width = Some(LengthSpec::Px(0.0));
+            l.flex_grow = Some(1.0);
+            l.flex_shrink = Some(1.0);
+            l.min_width = Some(LengthSpec::Px(0.0));
+            l.overflow_x = nana_ui_core::OverflowSpec::Hidden;
+        }))
+        .visible(move || ui.reply.with(Option::is_some))
+        .children(reply_bar(ui)),
     ))
     .into_any()
 }
@@ -106,14 +112,22 @@ fn reply_bar(ui: Ui) -> AnyView {
             label.foreground = Some(SemanticColorRole::AccentOnSoft);
             let mut body = Type::Caption.style();
             body.foreground = Some(SemanticColorRole::Muted);
+            let mut cancel_btn = IconButton::new(ti::X, ui.now_t("chat-reply-cancel"))
+                .size(ControlSize::Small)
+                .with_tooltip(ui.now_t("chat-reply-cancel"));
+            Arc::make_mut(&mut cancel_btn.style.layout).flex_shrink = Some(0.0);
             widget(
                 Stack::row(0.0)
                     .gap_step(gap::step::TIGHT)
                     .surface(SemanticColorRole::Selected)
                     .radius(RadiusTier::Full)
-                    .padding_xy(inset::CHIP_X, inset::CHIP_Y)
+                    .padding_xy(inset::CHIP_X, 0.0)
                     .align(AlignSpec::Center)
-                    .width(LengthSpec::Fill),
+                    .width(LengthSpec::Fill)
+                    .with_layout(|l| {
+                        l.min_width = Some(LengthSpec::Px(0.0));
+                        l.overflow_x = nana_ui_core::OverflowSpec::Hidden;
+                    }),
             )
             .children((
                 widget(
@@ -135,21 +149,20 @@ fn reply_bar(ui: Ui) -> AnyView {
                         .as_rgba_array(),
                 ),
                 widget(Stack::row(0.0).with_layout(|l| {
+                    l.width = Some(LengthSpec::Px(0.0));
                     l.flex_grow = Some(1.0);
                     l.flex_shrink = Some(1.0);
                     l.min_width = Some(LengthSpec::Px(0.0));
+                    l.overflow_x = nana_ui_core::OverflowSpec::Hidden;
                 }))
                 .children(widget(
                     Text::new(reply.text.clone()).style(body).truncating(),
                 )),
-                widget(
-                    IconButton::new(ti::X, ui.now_t("chat-reply-cancel"))
-                        .size(ControlSize::Small)
-                        .with_tooltip(ui.now_t("chat-reply-cancel")),
-                )
-                .on_cx(|_, _: &Activate, cx| {
-                    cx.dispatch_program_all(Msg::Chat(ChatMsg::ClearReply))
-                }),
+                widget(cancel_btn)
+                    .key("input-reply-cancel")
+                    .on_cx(|_, _: &Activate, cx| {
+                        cx.dispatch_program_all(Msg::Chat(ChatMsg::ClearReply))
+                    }),
             ))
             .into_any()
         },
@@ -274,15 +287,17 @@ fn playback_pill(ui: Ui) -> AnyView {
                     )
                 }),
                 widget(Stack::spacer()),
-                widget(
-                    Button::new(ui.now_t("hotkeys-continue"))
-                        .icon(ti::PLAYER_PLAY)
-                        .icon_size(icon::SM)
-                        .kind(ButtonKind::Subtle)
-                        .size(ControlSize::Small),
-                )
-                .key("input-playback-continue")
-                .on_cx(|_, _: &Activate, cx| cx.dispatch_program_all(Msg::Core(Cmd::Continue))),
+                (*paused).then(|| {
+                    widget(
+                        Button::new(ui.now_t("hotkeys-continue"))
+                            .icon(ti::PLAYER_PLAY)
+                            .icon_size(icon::SM)
+                            .kind(ButtonKind::Subtle)
+                            .size(ControlSize::Small),
+                    )
+                    .key("input-playback-continue")
+                    .on_cx(|_, _: &Activate, cx| cx.dispatch_program_all(Msg::Core(Cmd::Continue)))
+                }),
                 widget(
                     Button::new(ui.now_t("hotkeys-skip"))
                         .icon(ti::PLAYER_SKIP_FORWARD)

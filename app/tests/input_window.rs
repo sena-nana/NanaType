@@ -209,7 +209,9 @@ fn slim_input_workbench_fits_default_and_minimum_sizes_with_single_top_toolbar()
                     "input-tb-phrases",
                     "input-tb-effects",
                     "input-tb-voice",
-                    "input-skin-preview-toggle",
+                    "input-tb-voice-options",
+                    "input-tb-color",
+                    "input-tb-clear-format",
                 ] {
                     let b = keyed(&session, key).bounds;
                     assert!(
@@ -221,6 +223,7 @@ fn slim_input_workbench_fits_default_and_minimum_sizes_with_single_top_toolbar()
                         "{locale:?} dark={dark} {w}x{h} {scale}x {key}: {b:?}"
                     );
                 }
+                assert!(!shown(&session, "input-skin-preview-toggle"));
 
                 let port = keyed(&session, "input-preview-scroll").bounds;
                 let footer = keyed(&session, "input-actions").bounds;
@@ -230,11 +233,11 @@ fn slim_input_workbench_fits_default_and_minimum_sizes_with_single_top_toolbar()
 
                 for key in [
                     "input-status-chat",
-                    "input-status-windows",
-                    "input-status-appearance",
                     "input-status-output",
+                    "input-status-appearance",
                     "input-status-settings",
-                    "input-status-playbook",
+                    "input-status-mode",
+                    "input-character-picker",
                     "input-footer-send",
                 ] {
                     let b = keyed(&session, key).bounds;
@@ -247,7 +250,8 @@ fn slim_input_workbench_fits_default_and_minimum_sizes_with_single_top_toolbar()
                         "{locale:?} dark={dark} {w}x{h} {scale}x {key}: {b:?}"
                     );
                 }
-                assert!(!shown(&session, "input-character-picker"));
+                assert!(!shown(&session, "input-status-windows"));
+                assert!(!shown(&session, "input-status-playbook"));
 
                 let ed_box = session
                     .document()
@@ -273,6 +277,7 @@ fn status_bar_lock_badge_and_multi_character_picker_reflect_state() {
         ..Default::default()
     });
     s.overlays.history.lock = Lock::Locked;
+    s.general.input_mode = InputMode::Mirror;
     let ui = Ui::new(Arc::new(s), common::skin("nanatype.halo"), Locale::ZhCn);
     let mut session = common::session()
         .themed(false)
@@ -283,6 +288,18 @@ fn status_bar_lock_badge_and_multi_character_picker_reflect_state() {
 
     assert!(shown(&session, "input-status-unlock"));
     assert!(shown(&session, "input-character-picker"));
+    let status_b = keyed(&session, "input-status").bounds;
+    assert!(
+        status_b.width >= 120.0,
+        "center status/reply slot keeps usable width when locked: {status_b:?}"
+    );
+    let mode_node = keyed(&session, "input-status-mode");
+    assert!(
+        mode_node
+            .label
+            .as_deref()
+            .is_some_and(|l| l.contains(&ui.now_t("mode-mirror")))
+    );
 
     click_keyed(&mut session, "input-status-unlock");
     let msgs = take_msgs(&mut session);
@@ -392,6 +409,7 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
 
     ui.stickers.set(Arc::new(Vec::new()));
     settle(&mut session);
+    assert!(shown(&session, "input-dock-sticker-image"));
     let port = keyed(&session, "input-dock-stickers-scroll").bounds;
     session
         .drop_files_xy(std::slice::from_ref(&folder), port.x + 8.0, port.y + 8.0)
@@ -425,16 +443,16 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
         )))
     )));
 
-    // 4. Windows popup
-    ui.input_popup.set(InputPopupPanel::Windows);
-    let (ww, wh) = InputPopupPanel::Windows.size();
-    session.set_viewport(ww as u32, wh as u32, 1.0).unwrap();
+    // 4. Merged Output & Windows popup
+    ui.input_popup.set(InputPopupPanel::Output);
+    let (ow, oh) = InputPopupPanel::Output.size();
+    session.set_viewport(ow as u32, oh as u32, 1.0).unwrap();
     settle(&mut session);
-    assert!(shown(&session, "input-overlay-windows"));
-    click_keyed(&mut session, "input-win-toggle-chat");
-    assert!(take_msgs(&mut session)
-        .into_iter()
-        .any(|m| matches!(m, Msg::Chat(ChatMsg::Toggle))));
+    assert!(shown(&session, "input-overlay-output"));
+    assert!(shown(&session, "input-output-spout-toggle"));
+    assert!(shown(&session, "input-output-display-toggle"));
+    assert!(shown(&session, "input-win-toggle-history"));
+    assert!(shown(&session, "input-win-toggle-danmaku"));
     click_keyed(&mut session, "input-win-toggle-script");
     assert!(take_msgs(&mut session)
         .into_iter()
@@ -445,8 +463,22 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
         .filter(|m| matches!(m, Msg::Window(WindowMsg::Reset(_))))
         .count();
     assert_eq!(reset_count, 4);
+    click_keyed(&mut session, "input-output-play-sample");
+    assert!(take_msgs(&mut session)
+        .into_iter()
+        .any(|m| matches!(m, Msg::PlaySample)));
+    click_keyed(&mut session, "input-output-open-settings");
+    assert_eq!(ui.input_popup.get_untracked(), InputPopupPanel::None);
+    assert!(take_msgs(&mut session).into_iter().any(|m| matches!(
+        m,
+        Msg::Window(WindowMsg::SettingsTarget {
+            page: Page::StreamExtend,
+            subtab: 0,
+            ..
+        })
+    )));
 
-    // 5. Appearance popup
+    // 5. Appearance popup (profiles + skins)
     ui.input_popup.set(InputPopupPanel::Appearance);
     let (aw, ah) = InputPopupPanel::Appearance.size();
     session.set_viewport(aw as u32, ah as u32, 1.0).unwrap();
@@ -481,33 +513,46 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
         Msg::Profile(ProfileMsg::Switch(ref id)) if id == "p1"
     )));
 
-    // 6. Output popup
-    ui.input_popup.set(InputPopupPanel::Output);
-    let (ow, oh) = InputPopupPanel::Output.size();
-    session.set_viewport(ow as u32, oh as u32, 1.0).unwrap();
+    // 6. Character popup (rename & switch)
+    ui.input_popup.set(InputPopupPanel::Character);
+    let (cw, ch) = InputPopupPanel::Character.size();
+    session.set_viewport(cw as u32, ch as u32, 1.0).unwrap();
     settle(&mut session);
-    assert!(shown(&session, "input-overlay-output"));
-    click_keyed(&mut session, "input-output-play-sample");
-    assert!(take_msgs(&mut session)
-        .into_iter()
-        .any(|m| matches!(m, Msg::PlaySample)));
-    click_keyed(&mut session, "input-output-open-settings");
-    assert_eq!(ui.input_popup.get_untracked(), InputPopupPanel::None);
-    assert!(take_msgs(&mut session).into_iter().any(|m| matches!(
-        m,
-        Msg::Window(WindowMsg::SettingsTarget {
-            page: Page::StreamExtend,
-            subtab: 0,
-            ..
-        })
-    )));
+    assert!(shown(&session, "input-overlay-character"));
+    let speaker = keyed(&session, "input-character-speaker");
+    assert!(session.click_node(speaker.id).unwrap());
+    session.type_text("Miku").unwrap();
+    for m in take_msgs(&mut session) {
+        if let Msg::Edit(edit) = m {
+            edit(&mut s);
+        }
+    }
+    assert_eq!(s.general.active_character().name, "Miku");
 
-    // 7. Quick Settings popup + close button
+    // 7. Mode popup (switch input mode)
+    ui.input_popup.set(InputPopupPanel::Mode);
+    let (mw, mh) = InputPopupPanel::Mode.size();
+    session.set_viewport(mw as u32, mh as u32, 1.0).unwrap();
+    settle(&mut session);
+    assert!(shown(&session, "input-overlay-mode"));
+    click_keyed(&mut session, "input-mode-choice-mirror");
+    for m in take_msgs(&mut session) {
+        if let Msg::Edit(edit) = m {
+            edit(&mut s);
+        }
+    }
+    assert_eq!(s.general.input_mode, InputMode::Mirror);
+    assert_eq!(ui.input_popup.get_untracked(), InputPopupPanel::None);
+
+    // 8. Quick Settings popup + close button
     ui.input_popup.set(InputPopupPanel::QuickSettings);
     let (qw, qh) = InputPopupPanel::QuickSettings.size();
     session.set_viewport(qw as u32, qh as u32, 1.0).unwrap();
     settle(&mut session);
     assert!(shown(&session, "input-overlay-quick-settings"));
+    assert!(shown(&session, "input-quick-skin-preview"));
+    assert!(shown(&session, "input-quick-playbook"));
+    assert!(shown(&session, "input-quick-cheatsheet"));
     click_keyed(&mut session, "input-quick-replay");
     assert!(take_msgs(&mut session)
         .into_iter()
@@ -518,6 +563,25 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
         m,
         Msg::Window(WindowMsg::SetInputPopup(InputPopupPanel::None))
     )));
+
+    // 9. Toolbar & overflow floating panels mount cleanly inside popup_window.
+    for (panel, key) in [
+        (InputPopupPanel::VoiceOptions, "input-popup-voice-options"),
+        (InputPopupPanel::Color, "input-popup-color"),
+        (InputPopupPanel::Size, "input-popup-size"),
+        (InputPopupPanel::Font, "input-popup-font"),
+        (InputPopupPanel::Align, "input-popup-align"),
+        (InputPopupPanel::Stroke, "input-popup-stroke"),
+        (InputPopupPanel::Ruby, "input-popup-ruby"),
+        (InputPopupPanel::CheatSheet, "input-popup-cheatsheet"),
+        (InputPopupPanel::MoreTools, "input-popup-more-tools"),
+    ] {
+        ui.input_popup.set(panel);
+        let (pw, ph) = panel.size();
+        session.set_viewport(pw as u32, ph as u32, 1.0).unwrap();
+        settle(&mut session);
+        assert!(shown(&session, key), "missing popup panel {key}");
+    }
 }
 
 #[test]
@@ -540,12 +604,16 @@ fn permanent_toolbar_authoring_triggers_and_popovers_work_above_editor() {
         .mount(640, 260, move || input::input_window(ui));
     settle(&mut session);
 
-    // Authoring popup triggers toggle ui.input_popup & emit SetInputPopup.
+    // Authoring & formatting popup triggers toggle ui.input_popup & emit SetInputPopup.
     for (key, expected) in [
         ("input-tb-stickers", InputPopupPanel::Stickers),
         ("input-tb-phrases", InputPopupPanel::Phrases),
         ("input-tb-effects", InputPopupPanel::Effects),
         ("input-tb-effects", InputPopupPanel::None),
+        ("input-tb-color", InputPopupPanel::Color),
+        ("input-tb-size", InputPopupPanel::Size),
+        ("input-tb-cheatsheet", InputPopupPanel::CheatSheet),
+        ("input-tb-cheatsheet", InputPopupPanel::None),
     ] {
         click_keyed(&mut session, key);
         assert_eq!(ui.input_popup.get_untracked(), expected);
@@ -569,34 +637,6 @@ fn permanent_toolbar_authoring_triggers_and_popovers_work_above_editor() {
         m,
         Msg::Sticker(StickerMsg::ImportFolders(_))
     )));
-
-    // Color popover opens over editor and applies color.
-    click_label(&mut session, &ui.now_t("tb-color"), "button");
-    click_label(&mut session, &ui.now_t("common-apply"), "button");
-    assert!(take_msgs(&mut session).into_iter().any(|m| matches!(
-        m,
-        Msg::Editor(EditorMsg::Tool(nanatype::msg::Tool::Color(_)))
-    )));
-
-    // Escape closes an open popover cleanly.
-    click_label(&mut session, &ui.now_t("tb-size"), "button");
-    let size_panel_label = ui.now_t("tb-apply-relative");
-    assert!(
-        session
-            .accessibility_dump()
-            .iter()
-            .any(|n| n.label.as_deref() == Some(size_panel_label.as_str()))
-    );
-    session
-        .key_press("Escape", "Escape", Default::default())
-        .unwrap();
-    settle(&mut session);
-    assert!(
-        !session
-            .accessibility_dump()
-            .iter()
-            .any(|n| n.label.as_deref() == Some(size_panel_label.as_str()))
-    );
 }
 
 #[test]
@@ -868,17 +908,16 @@ fn every_icon_in_the_toolbar_and_footer_has_a_tooltip() {
         "wb-voice",
         "speech-options",
         "tb-bold",
+        "tb-color",
+        "tb-clear-format",
         "tb-italic",
         "tb-underline",
         "tb-strike",
-        "tb-color",
         "tb-size",
         "tb-font",
         "tb-align",
         "tb-stroke",
         "tb-ruby",
-        "tb-clear-format",
-        "input-skin-preview",
         "tb-source",
         "tb-cheatsheet",
     ] {
@@ -892,5 +931,33 @@ fn every_icon_in_the_toolbar_and_footer_has_a_tooltip() {
         assert!(shown.iter().all(|&s| s), "{key}: {shown:?}");
         session.hover_xy(10.0, 200.0).unwrap();
         settle(&mut session);
+    }
+
+    // Compact footer (< 560px) collapses status capsules to icon-only buttons with tooltips.
+    let mut locked_settings = compact_settings();
+    locked_settings.overlays.display.lock = Lock::Locked;
+    let compact_ui = Ui::new(
+        Arc::new(locked_settings),
+        common::skin("nanatype.halo"),
+        Locale::ZhCn,
+    );
+    let mut compact_session = common::session()
+        .themed(false)
+        .mount(480, 180, move || input::input_window(compact_ui));
+    settle(&mut compact_session);
+    for key in [
+        "input-status-chat",
+        "input-status-output",
+        "input-status-unlock",
+        "input-status-appearance",
+        "input-status-settings",
+        "input-status-mode",
+        "input-character-picker",
+    ] {
+        let node = keyed(&compact_session, key);
+        let shown = tooltip_while_hovering(&mut compact_session, &node, 2);
+        assert!(shown.iter().all(|&s| s), "compact {key}: {shown:?}");
+        compact_session.hover_xy(10.0, 90.0).unwrap();
+        settle(&mut compact_session);
     }
 }
