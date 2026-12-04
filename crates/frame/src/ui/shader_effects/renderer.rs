@@ -19,8 +19,8 @@ use super::compiler::{
 };
 use super::policy::{MaterialGate, store};
 use super::{
-    CacheStats, DRAFT_EVENTS, MATERIALS, Material, RENDERER, REST_EVENTS, SLOT_BYTES, event_values,
-    playing, stepped,
+    CacheStats, DRAFT_EVENTS, DRAFT_IDLE, MATERIALS, Material, RENDERER, REST_EVENTS, REST_IDLE,
+    SLOT_BYTES, event_values_with_idle, playing, stepped,
 };
 
 type PipelineKey = (
@@ -140,9 +140,10 @@ fn effect_uniforms(
     opacity: f32,
     now: u64,
     events: [f32; 4],
-) -> [u8; 176] {
+    idle: [f32; 4],
+) -> [u8; 192] {
     let (cos, sin, draw_width, draw_height) = quad(m, width, height);
-    let mut values = [0f32; 44];
+    let mut values = [0f32; 48];
     values[..4].copy_from_slice(&[dest[0], dest[1], origin[0], origin[1]]);
     values[4..8].copy_from_slice(&[
         width / scale,
@@ -157,6 +158,7 @@ fn effect_uniforms(
     values[28..28 + m.spec.params.len()].copy_from_slice(&m.spec.params);
     values[36..40].copy_from_slice(&[draw_width, draw_height, opacity * m.spec.intensity, 0.]);
     values[40..44].copy_from_slice(&[cos, sin, width, height]);
+    values[44..48].copy_from_slice(&idle);
     f32_bytes(&values)
 }
 
@@ -395,7 +397,7 @@ impl State {
             || self.masks.values().map(Prepared::held).sum::<usize>()
                 + texture_used
                 + mask_bytes
-                + 8 * 176
+                + 8 * 192
                 + SLOT_BYTES
                 > MAX_SHADER_CACHE_BYTES
         {
@@ -697,12 +699,12 @@ impl Renderer {
             } else {
                 0
             };
-            let events = if !animated {
-                REST_EVENTS
+            let (events, idle) = if !animated {
+                (REST_EVENTS, REST_IDLE)
             } else if m.source == Source::Draft {
-                DRAFT_EVENTS
+                (DRAFT_EVENTS, DRAFT_IDLE)
             } else {
-                event_values(m.ui, m.source, now)
+                event_values_with_idle(m.ui, m.source, now)
             };
             let width = c.bounds.width as f32;
             let height = c.bounds.height as f32;
@@ -720,6 +722,7 @@ impl Renderer {
                 node.opacity,
                 stepped(&m.spec, now),
                 events,
+                idle,
             );
             let gpu = c.gpu.wgpu();
             let pipeline = &prepared.pipeline;
@@ -839,6 +842,7 @@ impl Renderer {
                 1.,
                 0,
                 REST_EVENTS,
+                REST_IDLE,
             );
             // Reuse the pooled bake_uniforms buffer & BindGroup instead of a throwaway Uniforms::default().
             let bake_key = [

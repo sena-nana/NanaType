@@ -147,7 +147,7 @@ fn gpu_proxy_samples_masks_and_disables_without_mutating_the_scene() {
                 "artwork resized its constant coverage texture"
             );
             assert!(
-                resized.bytes <= prepared.bytes + 3 * 176,
+                resized.bytes <= prepared.bytes + 3 * 192,
                 "resize grew more than the per-output parameter bindings"
             );
         }

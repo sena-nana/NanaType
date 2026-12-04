@@ -32,6 +32,9 @@ pub(super) const SLOT_BYTES: usize = SLOT_FLOATS * 4;
 pub(super) const REST_EVENTS: [f32; 4] = [2., 2., 1., 0.];
 /// The input box holds a shown line; no typing events.
 pub(super) const DRAFT_EVENTS: [f32; 4] = [2., 2., 1., 1.];
+/// Stillness values at rest / in the draft box (`idle_age`, `prev_idle_age`, `activity_age`, reserved).
+pub(super) const REST_IDLE: [f32; 4] = [0., 0., 10., 0.];
+pub(super) const DRAFT_IDLE: [f32; 4] = [0., 0., 10., 0.];
 
 pub(super) static MATERIALS: LazyLock<super::effects::Registry<Material>> =
     LazyLock::new(Default::default);
@@ -451,10 +454,17 @@ pub struct CacheStats {
 
 #[derive(Default)]
 struct EventState {
+    initialized: bool,
     line: Option<nanatype_model::LineId>,
     speaker: String,
+    last_doc: Option<Arc<nanatype_model::Document>>,
+    visible_from: u32,
+    hidden_from: u32,
     line_at: u64,
     speaker_at: u64,
+    idle_at: Option<u64>,
+    prev_idle_age: f32,
+    activity_at: u64,
 }
 
 struct EventEntry {
@@ -467,9 +477,14 @@ const MAX_EVENTS: usize = 32;
 static EVENTS: LazyLock<Mutex<Vec<EventEntry>>> = LazyLock::new(Default::default);
 
 /// Line age, speaker age, reveal progress and the continue flag.
+pub(super) fn event_values(ui: Stage, source: Source, now: u64) -> [f32; 4] {
+    event_values_with_idle(ui, source, now).0
+}
+
+/// Line/speaker events alongside `(idle_age, prev_idle_age, activity_age, 0)`.
 /// Keyed by `(source, display_signal)` so multiple `Source::Preview`
 /// stages do not collide, while outputs of the same track share ages.
-pub(super) fn event_values(ui: Stage, source: Source, now: u64) -> [f32; 4] {
+pub(super) fn event_values_with_idle(ui: Stage, source: Source, now: u64) -> ([f32; 4], [f32; 4]) {
     let signal = if source == Source::Preview {
         ui.preview_display
     } else {
@@ -493,40 +508,85 @@ pub(super) fn event_values(ui: Stage, source: Source, now: u64) -> [f32; 4] {
             state: EventState::default(),
         }
     };
+    let reveal = {
+        let total = v
+            .reveal
+            .hidden_from
+            .saturating_sub(v.reveal.visible_from)
+            .max(1);
+        let mut shown = v.reveal.shown;
+        if let Some(seg) = &v.reveal.segment {
+            shown = shown.max(
+                seg.start
+                    + seg
+                        .reveal_ms
+                        .partition_point(|offset| seg.origin_ms + u64::from(*offset) <= now)
+                        as u32,
+            );
+        }
+        (shown.saturating_sub(v.reveal.visible_from) as f32 / total as f32).clamp(0., 1.)
+    };
     let s = &mut entry.state;
-    if s.line != v.line {
+    let text_changed = s.line != v.line
+        || s.last_doc.as_ref().is_none_or(|d| !Arc::ptr_eq(d, &v.doc))
+        || s.visible_from != v.reveal.visible_from
+        || s.hidden_from != v.reveal.hidden_from;
+    if !s.initialized {
+        s.initialized = true;
         s.line = v.line;
-        s.line_at = now;
-    }
-    if s.speaker != v.speaker.name {
         s.speaker = v.speaker.name.clone();
+        s.last_doc = Some(v.doc.clone());
+        s.visible_from = v.reveal.visible_from;
+        s.hidden_from = v.reveal.hidden_from;
+        s.line_at = now;
         s.speaker_at = now;
+        s.prev_idle_age = 0.;
+        s.activity_at = now.saturating_sub(10_000);
+        s.idle_at = (reveal >= 1.).then_some(now);
+    } else {
+        if s.line != v.line {
+            s.line = v.line;
+            s.line_at = now;
+        }
+        if s.speaker != v.speaker.name {
+            s.speaker = v.speaker.name.clone();
+            s.speaker_at = now;
+        }
+        if text_changed || reveal < 1. {
+            if let Some(idle_start) = s.idle_at {
+                let cur_idle = now.saturating_sub(idle_start) as f32 / 1000.;
+                let elapsed_act = now.saturating_sub(s.activity_at) as f32 / 1000.;
+                // Preserve the active melt envelope across rapid back-to-back lines.
+                if cur_idle > 0. && (elapsed_act >= 2. || cur_idle >= s.prev_idle_age) {
+                    s.prev_idle_age = cur_idle;
+                    s.activity_at = now;
+                }
+            }
+            s.idle_at = (text_changed && reveal >= 1.).then_some(now);
+            s.last_doc = Some(v.doc.clone());
+            s.visible_from = v.reveal.visible_from;
+            s.hidden_from = v.reveal.hidden_from;
+        } else if s.idle_at.is_none() {
+            s.idle_at = Some(now);
+        }
     }
-    let out = [
+    let idle_age = s
+        .idle_at
+        .map_or(0., |t| now.saturating_sub(t) as f32 / 1000.);
+    let activity_age = if s.prev_idle_age > 0. {
+        now.saturating_sub(s.activity_at) as f32 / 1000.
+    } else {
+        10.
+    };
+    let events = [
         now.saturating_sub(s.line_at) as f32 / 1000.,
         now.saturating_sub(s.speaker_at) as f32 / 1000.,
-        {
-            let total = v
-                .reveal
-                .hidden_from
-                .saturating_sub(v.reveal.visible_from)
-                .max(1);
-            let mut shown = v.reveal.shown;
-            if let Some(seg) = &v.reveal.segment {
-                shown = shown.max(
-                    seg.start
-                        + seg
-                            .reveal_ms
-                            .partition_point(|offset| seg.origin_ms + u64::from(*offset) <= now)
-                            as u32,
-                );
-            }
-            (shown.saturating_sub(v.reveal.visible_from) as f32 / total as f32).clamp(0., 1.)
-        },
+        reveal,
         if v.continue_indicator { 1. } else { 0. },
     ];
+    let idle = [idle_age, s.prev_idle_age, activity_age, 0.];
     states.push(entry);
-    out
+    (events, idle)
 }
 
 #[cfg(test)]
@@ -616,6 +676,58 @@ mod tests {
             Arc::make_mut(v).line = Some(nanatype_model::LineId(8));
         });
         assert_eq!(event_values(ui, Source::Preview, 1_800)[0], 0.);
+    }
+
+    #[test]
+    fn idle_tracking_starts_after_reveal_and_captures_melt_on_new_text() {
+        let ui = ui();
+        ui.display.update(|v| {
+            let v = Arc::make_mut(v);
+            v.empty = false;
+            v.line = Some(nanatype_model::LineId(1));
+            v.reveal.hidden_from = 2;
+            v.reveal.shown = 1;
+        });
+        // While still revealing, idle_age stays 0.
+        assert_eq!(event_values_with_idle(ui, Source::Display, 1_000).1[0], 0.);
+        ui.display.update(|v| {
+            Arc::make_mut(v).reveal.shown = 2;
+        });
+        // Reveal finishes at t = 2_000: stillness starts at 0 and counts up.
+        assert_eq!(event_values_with_idle(ui, Source::Display, 2_000).1[0], 0.);
+        let (_, idle_15) = event_values_with_idle(ui, Source::Display, 17_000);
+        assert_eq!(idle_15[0], 15.);
+        // New line arrives: prev_idle_age = 15.0, idle_age = 0.0, activity_age = 0.0.
+        ui.display.update(|v| {
+            let v = Arc::make_mut(v);
+            v.line = Some(nanatype_model::LineId(2));
+            v.reveal.shown = 2;
+        });
+        let (_, melt_0) = event_values_with_idle(ui, Source::Display, 17_000);
+        assert_eq!(melt_0, [0., 15., 0., 0.]);
+        let (_, melt_3) = event_values_with_idle(ui, Source::Display, 17_300);
+        assert_eq!(melt_3[1], 15.);
+        assert!((melt_3[2] - 0.3).abs() < 1e-4);
+        // Rapid consecutive line at activity_age == 0.3s does not clobber prev_idle_age.
+        ui.display.update(|v| {
+            let v = Arc::make_mut(v);
+            v.line = Some(nanatype_model::LineId(3));
+            v.reveal.shown = 2;
+        });
+        let (_, melt_rapid) = event_values_with_idle(ui, Source::Display, 17_300);
+        assert_eq!(melt_rapid[1], 15.);
+        assert!((melt_rapid[2] - 0.3).abs() < 1e-4);
+        // Document replacement on the same LineId also breaks stillness.
+        let (_, settled) = event_values_with_idle(ui, Source::Display, 27_300);
+        assert!((settled[0] - 10.).abs() < 1e-4);
+        ui.display.update(|v| {
+            let v = Arc::make_mut(v);
+            v.doc = Arc::new(nanatype_model::Document::plain("updated"));
+        });
+        let (_, doc_melt) = event_values_with_idle(ui, Source::Display, 27_300);
+        assert_eq!(doc_melt[0], 0.);
+        assert!((doc_melt[1] - 10.).abs() < 1e-4);
+        assert_eq!(doc_melt[2], 0.);
     }
 
     #[test]

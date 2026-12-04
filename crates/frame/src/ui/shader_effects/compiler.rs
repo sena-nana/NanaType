@@ -92,7 +92,7 @@ fn compile(
                     ty: wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Uniform,
                         has_dynamic_offset: false,
-                        min_binding_size: std::num::NonZeroU64::new(176),
+                        min_binding_size: std::num::NonZeroU64::new(192),
                     },
                     count: None,
                 },

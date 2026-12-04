@@ -759,6 +759,9 @@ fn shader_inputs_record_the_fields_a_program_reads() {
         reads("fn effect(i:EffectInput)->vec4<f32>{var j=i;return vec4(j.seed);}"),
         u32::MAX
     );
+    let idle_reads =
+        reads("fn effect(i:EffectInput)->vec4<f32>{return vec4(i.idle_age,i.prev_idle_age,i.activity_age,1.);}");
+    assert_ne!(idle_reads & crate::wgsl::INPUT_EVENTS, 0);
 }
 
 #[test]

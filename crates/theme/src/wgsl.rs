@@ -12,7 +12,8 @@ use std::{
 };
 
 /// 2: `param(i)` reads skin-param slots bound at `@binding(5)`.
-pub const SHADER_ABI: u32 = 2;
+/// 3: `EffectInput` adds `idle_age`, `prev_idle_age`, `activity_age` at the end.
+pub const SHADER_ABI: u32 = 3;
 /// Slots a shader may bind through `bindings`, one `vec4` each.
 pub const MAX_SHADER_SLOTS: usize = 64;
 pub const SHADER_WRAPPER: &str = include_str!("shader_host.wgsl");
@@ -38,8 +39,8 @@ const MAX_CACHED_PROGRAMS: usize = 128;
 
 /// `EffectInput::phase`, the loop clock.
 pub const INPUT_PHASE: u32 = 1 << 2;
-/// `line_age`, `speaker_age`, `reveal` and `waiting`.
-pub const INPUT_EVENTS: u32 = 0b1111 << 4;
+/// `line_age`, `speaker_age`, `reveal`, `waiting`, `idle_age`, `prev_idle_age`, and `activity_age`.
+pub const INPUT_EVENTS: u32 = (0b1111 << 4) | (0b111 << 14);
 
 /// All bindings and helper bodies belong to the host. Authors may only call
 /// helpers; direct references to these globals are rejected in user functions.
@@ -49,6 +50,7 @@ struct EffectInput {
     line_age: f32, speaker_age: f32, reveal: f32, waiting: f32,
     base: vec4<f32>, accent: vec4<f32>, border: vec4<f32>, text: vec4<f32>,
     params0: vec4<f32>, params1: vec4<f32>,
+    idle_age: f32, prev_idle_age: f32, activity_age: f32,
 };
 @group(0) @binding(3) var fx_texture0: texture_2d<f32>;
 @group(0) @binding(4) var fx_texture1: texture_2d<f32>;
