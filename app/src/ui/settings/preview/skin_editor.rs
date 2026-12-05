@@ -7,8 +7,8 @@ use nana_ui::icons_tabler as ti;
 use nana_ui::runtime::view::{AnyView, IntoView, dynamic, signal, widget};
 use nana_ui::runtime::{
     Activate, Button, ColorChanged, ColorField, Icon, IconButton, NumberChanged, NumberInput,
-    RangeField, RangeInput, RangeMarker, Select, SelectChanged, SelectOption, SizeField,
-    SizeFieldChanged, SizePreset, Stack, Switch, ToggleChanged,
+    NumberScrubbing, RangeField, RangeInput, RangeMarker, Select, SelectChanged, SelectOption,
+    SizeField, SizeFieldChanged, SizeFieldScrubbing, SizePreset, Stack, Switch, ToggleChanged,
 };
 use nana_ui_core::ControlSize;
 use nana_ui_core::{AlignSpec, LengthSpec};
@@ -72,6 +72,11 @@ pub(super) fn action(ui: Ui, icon: Icon, key: &str) -> IconButton {
 fn size_field(ui: Ui, id: &str, history: bool, default: f32) -> AnyView {
     let read_id = id.to_owned();
     let write_id = id.to_owned();
+    let write = move |value: f64| {
+        change(ui, &write_id, |d| {
+            d.pane_mut(history).size = unless_default(value as f32, default)
+        });
+    };
     let read = move || {
         draft(ui, &read_id)
             .pane(history)
@@ -99,11 +104,12 @@ fn size_field(ui: Ui, id: &str, history: bool, default: f32) -> AnyView {
                     input.assign(f64::from(v));
                 }
             })
-            .on(move |e: &NumberChanged| {
-                change(ui, &write_id, |d| {
-                    d.pane_mut(history).size = unless_default(e.value as f32, default)
-                });
-            }),
+            // a drag previews as it goes, as the sliders do
+            .on({
+                let write = write.clone();
+                move |e: &NumberScrubbing| write(e.value)
+            })
+            .on(move |e: &NumberChanged| write(e.value)),
     )
 }
 
@@ -112,6 +118,14 @@ fn size_field(ui: Ui, id: &str, history: bool, default: f32) -> AnyView {
 fn resolution_field(ui: Ui, id: &str, history: bool, default: [f32; 2]) -> AnyView {
     let read_id = id.to_owned();
     let write_id = id.to_owned();
+    let write = move |value: [f64; 2]| {
+        let [w, h] = value.map(|side| side as f32);
+        change(ui, &write_id, |d| {
+            let pane = d.pane_mut(history);
+            pane.width = unless_default(w, default[0].round());
+            pane.height = unless_default(h, default[1].round());
+        });
+    };
     let read = move || {
         let d = draft(ui, &read_id);
         let pane = d.pane(history);
@@ -168,14 +182,12 @@ fn resolution_field(ui: Ui, id: &str, history: bool, default: [f32; 2]) -> AnyVi
                     f.value = v;
                 }
             })
-            .on(move |e: &SizeFieldChanged| {
-                let [w, h] = e.value.map(|side| side as f32);
-                change(ui, &write_id, |d| {
-                    let pane = d.pane_mut(history);
-                    pane.width = unless_default(w, default[0].round());
-                    pane.height = unless_default(h, default[1].round());
-                });
-            }),
+            // a drag previews as it goes, as the sliders do
+            .on({
+                let write = write.clone();
+                move |e: &SizeFieldScrubbing| write(e.value)
+            })
+            .on(move |e: &SizeFieldChanged| write(e.value)),
     )
 }
 
