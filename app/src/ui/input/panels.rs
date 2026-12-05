@@ -281,6 +281,66 @@ pub(super) fn size_panel(ui: Ui) -> AnyView {
     .into_any()
 }
 
+/// The most families the font panel lists for what is typed.
+const FONT_MATCHES: usize = 8;
+
+/// The families whose names hold what is typed into the font panel, each a
+/// button applying it: a search over every built-in, installed and imported
+/// family. Nothing while the field is blank or names one family exactly.
+fn font_matches(ui: Ui, typed: Signal<String>) -> AnyView {
+    dynamic(
+        move || (typed.get(), ui.font_catalog.get()),
+        move |(typed, catalog)| {
+            let query = typed.trim().to_owned();
+            let exact = catalog.iter().any(|f| f.name.eq_ignore_ascii_case(&query));
+            let found: Vec<_> = if query.is_empty() || exact {
+                Vec::new()
+            } else {
+                catalog
+                    .iter()
+                    .filter(|f| f.matches(&query))
+                    .take(FONT_MATCHES)
+                    .cloned()
+                    .collect()
+            };
+            if found.is_empty() {
+                return ().into_any();
+            }
+            let buttons: Vec<AnyView> = found
+                .into_iter()
+                .map(|f| {
+                    let label = match f.hint() {
+                        Some(hint) => format!("{} · {hint}", f.name),
+                        None => f.name.clone(),
+                    };
+                    let name = f.name;
+                    widget(
+                        Button::new(label)
+                            .size(ControlSize::Small)
+                            .kind(ButtonKind::Ghost),
+                    )
+                    .key(format!("font-match-{name}"))
+                    .on_cx(move |_, _: &Activate, cx| {
+                        close_popup(ui, cx);
+                        cx.dispatch_program_all(act(Tool::Font(Some(
+                            nanatype_model::FontSlot::Family(name.clone()),
+                        ))));
+                    })
+                    .into_any()
+                })
+                .collect();
+            widget(
+                Stack::column(0.0)
+                    .gap_step(gap::step::HAIR)
+                    .width(LengthSpec::Fill),
+            )
+            .children(buttons)
+            .into_any()
+        },
+    )
+    .into_any()
+}
+
 pub(super) fn font_panel(ui: Ui) -> AnyView {
     dynamic(
         move || (ui.input_popup.get(), ui.locale.get()),
@@ -338,7 +398,28 @@ pub(super) fn font_panel(ui: Ui) -> AnyView {
                             cx.dispatch_program_all(act(tool));
                         }
                     }),
-                panel_action(ui, ui.now_t("common-apply"), selected),
+                font_matches(ui, family),
+                widget(
+                    Stack::row(0.0)
+                        .gap_step(gap::step::CONTROL)
+                        .align(AlignSpec::Center),
+                )
+                .children((
+                    panel_action(ui, ui.now_t("common-apply"), selected),
+                    widget(
+                        Button::new(ui.now_t("font-import"))
+                            .icon(ti::UPLOAD)
+                            .size(ControlSize::Small)
+                            .kind(ButtonKind::Ghost),
+                    )
+                    .key("font-import")
+                    .on_cx(move |_, _: &Activate, cx| {
+                        close_popup(ui, cx);
+                        cx.dispatch_program_all(Msg::ImportFont(
+                            crate::msg::FontImportFor::Selection,
+                        ));
+                    }),
+                )),
             ))
             .into_any()
         },

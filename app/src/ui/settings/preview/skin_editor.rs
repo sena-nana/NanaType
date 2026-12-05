@@ -1,14 +1,14 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, LazyLock, Mutex, OnceLock};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use nana_ui::ButtonKind;
 use nana_ui::icons_tabler as ti;
-use nana_ui::runtime::view::{AnyView, IntoView, dynamic, widget};
+use nana_ui::runtime::view::{AnyView, IntoView, dynamic, signal, widget};
 use nana_ui::runtime::{
     Activate, Button, ColorChanged, ColorField, Icon, IconButton, NumberChanged, NumberInput,
     RangeField, RangeInput, RangeMarker, Select, SelectChanged, SelectOption, SizeField,
-    SizeFieldChanged, SizePreset, Stack, Switch, ToggleChanged,
+    SizeFieldChanged, SizePreset, Stack, Switch, TextChanged, ToggleChanged,
 };
 use nana_ui_core::ControlSize;
 use nana_ui_core::{AlignSpec, LengthSpec};
@@ -17,7 +17,7 @@ use nanatype_theme::Skin;
 
 use super::preview_session::{change, draft};
 use super::{Draft, Pane, default_size};
-use crate::msg::{Msg, SkinMsg};
+use crate::msg::{FontImportFor, Msg, SkinMsg};
 use crate::ui::Ui;
 use crate::ui::kit::{self, gap};
 use crate::ui::settings::controls::{hint, section};
@@ -36,36 +36,8 @@ const WINDOW_SCALES: [u32; 4] = [75, 125, 150, 200];
 /// the ends. The skin's own value joins them (see [`line_marks`]).
 const LINE_SNAPS: [f64; 6] = [1.0, 1.2, 1.5, 2.0, 2.5, 3.0];
 
-static FONT_FAMILIES: OnceLock<Vec<String>> = OnceLock::new();
 static FONT_AVAILABILITY: LazyLock<Mutex<HashMap<String, bool>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
-
-fn font_families() -> &'static [String] {
-    FONT_FAMILIES.get_or_init(|| {
-        let mut families: Vec<String> = nanatype_theme::BuiltinFonts::shipped()
-            .fonts()
-            .iter()
-            .filter_map(|f| f.family())
-            .collect();
-        families.extend(
-            [
-                "Microsoft YaHei UI",
-                "SimSun",
-                "Yu Gothic UI",
-                "Meiryo UI",
-                "PingFang SC",
-                "Noto Sans SC",
-                "Noto Sans JP",
-                "Arial",
-                "Consolas",
-            ]
-            .map(str::to_owned),
-        );
-        families.sort();
-        families.dedup();
-        families
-    })
-}
 
 fn surface_key(base: &str, history: bool) -> String {
     format!("{base}-{}", if history { "history" } else { "display" })
@@ -347,42 +319,100 @@ fn color_field(ui: Ui, id: &str, history: bool, default: Rgba8) -> AnyView {
     )
 }
 
-/// The body font: the skin's own, the built-in fonts and common system ones.
-fn font_select(ui: Ui, id: &str, history: bool) -> AnyView {
-    let mut fonts = vec![SelectOption::new("", ui.now_t("common-skin-default"))];
-    fonts.extend(
-        font_families()
+/// The font list for `query`: the skin's own first, then every built-in,
+/// installed and imported family any of whose names holds it, each with its
+/// localized name as a hint. `current` stays listed whatever the query, as
+/// does a family saved before the list offered it.
+fn font_options(ui: Ui, query: &str, current: &str) -> Vec<SelectOption> {
+    let catalog = ui.font_catalog.get();
+    let mut options = vec![SelectOption::new("", ui.now_t("common-skin-default"))];
+    for f in catalog.iter() {
+        if f.matches(query) || f.name.eq_ignore_ascii_case(current) {
+            let mut option = SelectOption::new(f.name.clone(), f.name.clone());
+            if let Some(hint) = f.hint() {
+                option = option.hint(hint.to_owned());
+            }
+            options.push(option);
+        }
+    }
+    if !current.is_empty()
+        && !options
             .iter()
-            .map(|f| SelectOption::new(f.clone(), f.clone())),
-    );
+            .any(|o| o.value.eq_ignore_ascii_case(current))
+    {
+        options.push(SelectOption::new(current.to_owned(), current.to_owned()));
+    }
+    options
+}
+
+/// The body font: a list of every family the app can draw, a search field
+/// narrowing it, and an import for a font file that is not installed.
+fn font_select(ui: Ui, id: &str, history: bool) -> AnyView {
+    let query = signal(String::new());
     let read_id = id.to_owned();
     let write_id = id.to_owned();
+    let import_id = id.to_owned();
     let mut select = Select::new(Some(String::new()))
-        .options(fonts)
         .label(ui.now_t("skin-edit-font"))
         .size(ControlSize::Small);
     dense_width(Arc::make_mut(&mut select.style.layout));
-    kit::dense_row(
-        ui.now_t("skin-edit-font"),
-        widget(select)
-            .key(surface_key("skin-edit-font", history))
-            .bind(move |s: &mut Select| {
-                let font: Arc<str> = draft(ui, &read_id).pane(history).font.trim().into();
-                // A family saved before the list offered it still shows.
-                if !s.options.iter().any(|o| o.value == font) {
-                    s.options
-                        .push(SelectOption::new(font.to_string(), font.to_string()));
-                }
-                if s.value.as_ref() != Some(&font) {
-                    s.value = Some(font);
-                }
-            })
-            .on(move |e: &SelectChanged| {
-                change(ui, &write_id, |d| {
-                    d.pane_mut(history).font = e.value.to_string()
-                });
-            }),
+    let mut search = kit::search_input("")
+        .placeholder(ui.now_t("font-search"))
+        .label(ui.now_t("font-search"))
+        .size(ControlSize::Small);
+    {
+        let l = Arc::make_mut(&mut search.style.layout);
+        l.width = Some(LengthSpec::Fill);
+        l.min_width = Some(LengthSpec::Px(0.0));
+        l.flex_grow = Some(1.0);
+    }
+    widget(
+        Stack::column(0.0)
+            .gap_step(gap::step::HAIR)
+            .width(LengthSpec::Fill),
     )
+    .children((
+        kit::dense_row(
+            ui.now_t("skin-edit-font"),
+            widget(select)
+                .key(surface_key("skin-edit-font", history))
+                .bind(move |s: &mut Select| {
+                    let font: Arc<str> = draft(ui, &read_id).pane(history).font.trim().into();
+                    let options = query.with(|q| font_options(ui, q, &font));
+                    if s.options != options {
+                        s.options = options;
+                    }
+                    if s.value.as_ref() != Some(&font) {
+                        s.value = Some(font);
+                    }
+                })
+                .on(move |e: &SelectChanged| {
+                    change(ui, &write_id, |d| {
+                        d.pane_mut(history).font = e.value.to_string()
+                    });
+                }),
+        ),
+        widget(
+            Stack::row(0.0)
+                .gap_step(gap::step::HAIR)
+                .align(AlignSpec::Center)
+                .width(LengthSpec::Fill),
+        )
+        .children((
+            widget(search)
+                .key(surface_key("skin-font-search", history))
+                .on(move |e: &TextChanged| query.set(e.value.to_string())),
+            widget(action(ui, ti::UPLOAD, "font-import"))
+                .key(surface_key("skin-font-import", history))
+                .on_cx(move |_, _: &Activate, cx| {
+                    cx.dispatch_program_all(Msg::ImportFont(FontImportFor::SkinPane {
+                        skin: import_id.clone(),
+                        history,
+                    }));
+                }),
+        )),
+    ))
+    .into_any()
 }
 
 /// Font, size, colour, line height and window size for one surface.
@@ -507,10 +537,17 @@ fn part_scale_slider(
         .into_any()
 }
 
-fn font_missing(font: &str, fallback_font: bool) -> bool {
+fn font_missing(font: &str, fallback_font: bool, imported: &[crate::fonts::Family]) -> bool {
     let trimmed = font.trim();
     if trimmed.is_empty() {
         return fallback_font;
+    }
+    // Imported after an earlier check may have cached it as missing.
+    if imported.iter().any(|f| {
+        f.name.eq_ignore_ascii_case(trimmed)
+            || f.aliases.iter().any(|a| a.eq_ignore_ascii_case(trimmed))
+    }) {
+        return false;
     }
     let key = trimmed.to_ascii_lowercase();
     if let Some(&cached) = FONT_AVAILABILITY.lock().unwrap().get(&key) {
@@ -720,9 +757,10 @@ pub(super) fn controls(
                 draft(ui, &status_id),
                 ui.settings
                     .with(|s| s.skin.personalizations.get(&status_id).cloned()),
+                ui.user_fonts.get(),
             )
         },
-        move |(d, saved)| {
+        move |(d, saved, imported)| {
             let Ok(profile) = d.profile(&base) else {
                 return hint(ui.now_t("skin-edit-invalid"));
             };
@@ -736,8 +774,8 @@ pub(super) fn controls(
                     }
                 });
             }
-            if font_missing(&d.display.font, fallback_font)
-                || font_missing(&d.history.font, fallback_font)
+            if font_missing(&d.display.font, fallback_font, imported)
+                || font_missing(&d.history.font, fallback_font, imported)
             {
                 notes.push(ui.now_t("skin-edit-font-missing"));
             }

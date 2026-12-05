@@ -7,6 +7,7 @@ pub mod blive_feeds;
 mod chat;
 pub mod draft;
 mod editor;
+mod fonts;
 pub mod integrations;
 mod live;
 pub mod media;
@@ -217,6 +218,10 @@ impl App {
             prepared_skin_urls: None,
             warned_skin_params: HashSet::new(),
             export_target: None,
+            user_fonts: nana_ui::HostFontScope::new(),
+            user_font_files: Default::default(),
+            installed_fonts: Default::default(),
+            font_import_for: None,
         };
         let session = SessionController {
             core,
@@ -364,6 +369,10 @@ impl App {
     /// Fonts, skin, assets, services and tray state for a newly built app.
     fn finish_startup(&mut self, locale: Locale) {
         self.sync_sound_pack();
+        crate::plugins::background("font-scan", &self.ctx, || {
+            Msg::FontsScanned(Arc::new(crate::fonts::scan_installed()))
+        });
+        self.load_user_fonts();
         self.register_fonts();
         self.apply_skin();
         self.refresh_skin_rows();
@@ -900,6 +909,12 @@ impl App {
             FileTarget::ScriptFile => FileDialogRequest::new(id, FileDialogKind::OpenFile)
                 .title(t("script-open-file"))
                 .filters([FileFilter::new(t("script-file-filter"), ["txt", "md"])]),
+            FileTarget::ImportFont => FileDialogRequest::new(id, FileDialogKind::OpenFile)
+                .title(t("font-import"))
+                .filters([FileFilter::new(
+                    t("font-import-filter"),
+                    crate::fonts::EXTENSIONS,
+                )]),
         };
         let window = [WindowKind::Settings, WindowKind::Input]
             .into_iter()
@@ -959,6 +974,7 @@ impl App {
             FileTarget::ExportSettings => self.settings_export(path),
             FileTarget::ImportSettings => self.settings_import(path),
             FileTarget::ScriptFile => self.script_file_chosen(&path),
+            FileTarget::ImportFont => self.import_font(&path),
         }
     }
 
@@ -1063,6 +1079,14 @@ impl App {
             AppMsg::QuickSend(text) => self.quick_send(&text),
             AppMsg::QuickHide => self.hide_quick(),
             AppMsg::PickFile(target) => self.pick(target),
+            AppMsg::FontsScanned(families) => {
+                self.appearance.installed_fonts = families;
+                self.publish_fonts();
+            }
+            AppMsg::ImportFont(target) => {
+                self.appearance.font_import_for = Some(target);
+                self.pick(FileTarget::ImportFont);
+            }
             AppMsg::OpenFolder(path) => crate::services::reveal(&path),
             AppMsg::ExportDiagnostics => self.export_diagnostics(),
             AppMsg::DiagnosticsExported(result) => self.diagnostics_exported(result),

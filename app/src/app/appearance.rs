@@ -27,6 +27,15 @@ pub struct AppearanceState {
     /// Saved skin param warnings already shown in this session.
     pub warned_skin_params: HashSet<String>,
     pub export_target: Option<String>,
+    /// The fonts imported into NanaType's font folder, registered for the
+    /// life of the app whatever the skin.
+    pub user_fonts: nana_ui::HostFontScope,
+    /// Each registered imported file and the families its faces name.
+    pub user_font_files: std::collections::BTreeMap<std::path::PathBuf, Vec<crate::fonts::Family>>,
+    /// The installed families, once the startup scan reports them.
+    pub installed_fonts: Arc<Vec<crate::fonts::Family>>,
+    /// Where the font being picked for import is used.
+    pub font_import_for: Option<crate::msg::FontImportFor>,
 }
 
 impl AppearanceState {

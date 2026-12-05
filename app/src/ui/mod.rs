@@ -358,6 +358,11 @@ pub struct Ui {
     pub script_form: Signal<Option<Arc<crate::app::script::Form>>>,
     /// The system's voices for reading aloud, once listed.
     pub tts_voices: Signal<Arc<Vec<nanatype_tts::Voice>>>,
+    /// The font families imported into NanaType's font folder.
+    pub user_fonts: Signal<Arc<Vec<crate::fonts::Family>>>,
+    /// Every family the font pickers offer: built-in, installed (once
+    /// scanned) and imported.
+    pub font_catalog: Signal<Arc<Vec<crate::fonts::Family>>>,
     pub stage: Stage,
     pub packages: Signal<Arc<Vec<crate::plugins::PackageRow>>>,
     pub plugin_errors: Signal<Arc<HashMap<String, String>>>,
@@ -511,6 +516,8 @@ impl Ui {
             script: signal(None),
             script_form: signal(None),
             tts_voices: signal(Arc::new(Vec::new())),
+            user_fonts: signal(Arc::new(Vec::new())),
+            font_catalog: signal(Arc::new(crate::fonts::catalog(&[], &[]))),
             twitch: signal(Arc::new(crate::app::twitch::State::default())),
             chat_source: signal(Arc::new(ChatSourceUi::default())),
             obs: signal(Arc::new(crate::app::obs::State::default())),

@@ -34,6 +34,12 @@ pub(in crate::ui::settings) use self::skin_editor::{guide_save, guide_tools};
 const COLUMN_W: f32 = 300.0;
 const COLUMN_MIN_W: f32 = 280.0;
 
+/// Set one surface's body font in skin `id`'s editor draft (a font imported
+/// from that surface's picker).
+pub fn set_font(ui: Ui, id: &str, history: bool, family: &str) {
+    preview_session::change(ui, id, |d| d.pane_mut(history).font = family.to_owned());
+}
+
 pub fn view(ui: Ui, previewing: Signal<Option<String>>) -> AnyView {
     view_in(ui, previewing, Host::Page)
 }

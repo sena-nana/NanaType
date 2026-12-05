@@ -15,6 +15,7 @@ pub mod chat;
 pub mod completion;
 pub mod diag;
 pub mod distribution;
+pub mod fonts;
 pub mod host;
 pub mod msg;
 pub mod output;

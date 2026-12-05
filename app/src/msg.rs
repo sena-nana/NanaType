@@ -396,6 +396,17 @@ pub enum FileTarget {
     ImportSettings,
     /// A text file to import as a script.
     ScriptFile,
+    /// A font file to import (see [`FontImportFor`]).
+    ImportFont,
+}
+
+/// Where an imported font's family is used once it is imported.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FontImportFor {
+    /// The editor's selection, like the toolbar's font panel.
+    Selection,
+    /// One surface's body font in skin `skin`'s editor draft.
+    SkinPane { skin: String, history: bool },
 }
 
 /// Messages intercepted and handled directly by [`crate::host::Host`] before
@@ -505,6 +516,10 @@ define_messages! {
     /// A chord was captured while recording.
     HotkeyCaptured(Hotkey),
     PickFile(FileTarget),
+    /// Pick a font file, import it and use its family where asked.
+    ImportFont(FontImportFor),
+    /// The installed font families, scanned in the background at startup.
+    FontsScanned(std::sync::Arc<Vec<crate::fonts::Family>>),
     OpenFolder(std::path::PathBuf),
     /// Package recent logs for a bug report (About page).
     ExportDiagnostics,
