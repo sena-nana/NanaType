@@ -306,8 +306,15 @@ impl Host {
             changed = true;
         }
         let desired_popup = crate::ui::effective_input_popup_untracked(self.app.ui);
-        if self.app.shell.windows.input_popup() != desired_popup {
+        let desired_anchor = self
+            .docs
+            .get(&WindowKind::Input.id())
+            .and_then(|doc| crate::ui::popup_button_anchor(doc, desired_popup));
+        if self.app.shell.windows.input_popup() != desired_popup
+            || self.app.shell.windows.input_popup_anchor() != desired_anchor
+        {
             self.app.shell.windows.set_input_popup(desired_popup);
+            self.app.shell.windows.set_input_popup_anchor(desired_anchor);
             changed = true;
         }
         changed
@@ -898,6 +905,12 @@ impl RuntimeProgram for Host {
         crate::ui::collect_effect_garbage();
         if let Some(perf) = &mut self.perf {
             perf.frame(id, false, self.docs.get(&id), context.presentation_work());
+        }
+        if id == WindowKind::Input.id()
+            && self.app.ui.input_popup.get_untracked().is_open()
+            && self.sync_input_window_state()
+        {
+            return self.finish();
         }
         RuntimeProgramUpdate::default()
     }

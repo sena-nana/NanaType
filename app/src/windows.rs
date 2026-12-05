@@ -55,6 +55,8 @@ pub const QUICK_SIZE: (f32, f32) = (640.0, 56.0);
 pub const TRAY_HINT_SIZE: (f32, f32) = (460.0, 164.0);
 const TRAY_HINT_MARGIN: f64 = 16.0;
 const COMPANION_GAP: f64 = 12.0;
+/// Vertical gap between a trigger button and its anchored `InputPopup` window.
+pub const POPUP_BUTTON_GAP: f64 = 6.0;
 /// Smallest a broadcast window may be dragged to.
 pub const OVERLAY_MIN: (f64, f64) = (160.0, 96.0);
 
@@ -367,11 +369,28 @@ pub fn icon() -> Option<nana_ui_platform::WindowIcon> {
     nana_ui_platform::WindowIcon::from_rgba(rgba, w, h).ok()
 }
 
-/// Where the popup hangs from Input: above it (the host flips it below
-/// when there is no room above), on the side of Input its trigger sits
-/// on. The host closes it when the focus leaves both windows, or on an
-/// Escape nothing else took.
-pub fn popup_anchor(panel: crate::ui::InputPopupPanel) -> PopupAnchor {
+/// Where the popup hangs from Input: directly above the trigger button
+/// (clamped horizontally inside Input's bounds; the host flips it below when
+/// there is no room above and keeps it within the monitor work area). Falls
+/// back to anchoring against Input itself if the button rect is unavailable.
+pub fn popup_anchor(
+    panel: crate::ui::InputPopupPanel,
+    button: Option<([f32; 4], f32)>,
+) -> PopupAnchor {
+    if let Some(([bx, by, bw, bh], input_w)) = button
+        && input_w > 0.0
+        && bw > 0.0
+        && bh > 0.0
+    {
+        let popup_w = panel.size().0.min(input_w).max(1.0);
+        let x = (bx + (bw - popup_w) * 0.5).clamp(0.0, (input_w - popup_w).max(0.0));
+        return PopupAnchor::owner_content(x, by, popup_w, bh)
+            .side(PopoverPlacement::Top)
+            .align(PopoverAlignment::Start)
+            .gap(POPUP_BUTTON_GAP)
+            .margin(0.0)
+            .light_dismiss(PopupLightDismiss::Close);
+    }
     use crate::ui::InputPopupPanel as P;
     let align = match panel {
         P::Mode | P::Character => PopoverAlignment::End,
@@ -642,8 +661,10 @@ pub struct WindowManager {
     settings_wanted: bool,
     /// Active floating panel requested for `WindowKind::InputPopup`.
     input_popup: crate::ui::InputPopupPanel,
-    /// The panel and size `WindowKind::InputPopup` was last anchored and sized for.
-    applied_popup: Option<(crate::ui::InputPopupPanel, (f32, f32))>,
+    /// Trigger `(button_rect, input_width)` used to anchor `WindowKind::InputPopup` inside `Input`.
+    input_popup_anchor: Option<([f32; 4], f32)>,
+    /// The panel, size and anchor `WindowKind::InputPopup` was last applied with.
+    applied_popup: Option<(crate::ui::InputPopupPanel, (f32, f32), PopupAnchor)>,
     /// Companion script outline window open intent.
     pub script_wanted: bool,
     /// System-tray guide popup visibility.
@@ -697,10 +718,21 @@ impl WindowManager {
 
     pub fn set_input_popup(&mut self, panel: crate::ui::InputPopupPanel) {
         self.input_popup = panel;
+        if !panel.is_open() {
+            self.input_popup_anchor = None;
+        }
     }
 
     pub fn input_popup(&self) -> crate::ui::InputPopupPanel {
         self.input_popup
+    }
+
+    pub fn set_input_popup_anchor(&mut self, anchor: Option<([f32; 4], f32)>) {
+        self.input_popup_anchor = anchor;
+    }
+
+    pub fn input_popup_anchor(&self) -> Option<([f32; 4], f32)> {
+        self.input_popup_anchor
     }
 
     pub fn open_script(&mut self) {
@@ -1059,8 +1091,9 @@ impl WindowManager {
             let mut d = desired(kind, skin, settings, input_summoned);
             d.size = if kind == WindowKind::InputPopup {
                 let (w, h) = self.input_popup.size();
+                let w = self.input_popup_anchor.map_or(w, |(_, iw)| w.min(iw).max(1.0));
                 let z = zoom(kind, settings, system_text);
-                ((w * z).round(), (h * z).round())
+                ((w * z).floor().max(1.0), (h * z).round().max(1.0))
             } else {
                 own_size(kind, zoom(kind, settings, system_text))
                     .unwrap_or_else(|| size_of(kind, skin, settings))
@@ -1121,9 +1154,10 @@ impl WindowManager {
             if wants_open && self.should_open(kind) {
                 let mut desc = descriptor(kind, &kind.title(locale), skin, settings);
                 if kind == WindowKind::InputPopup {
+                    let anchor = popup_anchor(self.input_popup, self.input_popup_anchor);
                     desc = desc.initial_size(f64::from(d.size.0), f64::from(d.size.1));
-                    desc.anchor = Some(popup_anchor(self.input_popup));
-                    self.applied_popup = Some((self.input_popup, d.size));
+                    desc.anchor = Some(anchor);
+                    self.applied_popup = Some((self.input_popup, d.size, anchor));
                 }
                 out.push(WindowCommand::Open {
                     id: kind.id(),
@@ -1147,15 +1181,15 @@ impl WindowManager {
                 slot.placed = false;
             }
             if kind == WindowKind::InputPopup {
-                // The host places the popup against Input and keeps it there.
-                // Another panel only changes the side of Input it lines up
-                // with and the size it asks for.
+                // The host places the popup against the trigger button (or Input)
+                // and keeps it there.
                 slot.placed = true;
-                let wanted = (self.input_popup, d.size);
+                let anchor = popup_anchor(self.input_popup, self.input_popup_anchor);
+                let wanted = (self.input_popup, d.size, anchor);
                 if self.applied_popup != Some(wanted) {
                     out.push(WindowCommand::SetPopupAnchor {
                         id,
-                        anchor: Some(popup_anchor(self.input_popup)),
+                        anchor: Some(anchor),
                     });
                     if let Some(handle) = handle.as_ref() {
                         drop(handle.set_size((f64::from(d.size.0), f64::from(d.size.1))));
@@ -1849,7 +1883,7 @@ mod tests {
         assert_eq!(opened.parent, Some(WindowKind::Input.id()));
         assert_eq!(
             opened.anchor,
-            Some(popup_anchor(crate::ui::InputPopupPanel::Stickers))
+            Some(popup_anchor(crate::ui::InputPopupPanel::Stickers, None))
         );
         {
             use crate::ui::InputPopupPanel as P;
@@ -1860,7 +1894,7 @@ mod tests {
                 (P::Mode, PopoverAlignment::End),
                 (P::Character, PopoverAlignment::End),
             ] {
-                let anchor = popup_anchor(panel);
+                let anchor = popup_anchor(panel, None);
                 assert_eq!(anchor.rect, nana_ui::PopupAnchorRect::Owner);
                 assert_eq!(anchor.side, PopoverPlacement::Top);
                 assert_eq!(anchor.align, align, "{panel:?}");
@@ -1875,7 +1909,7 @@ mod tests {
             c,
             WindowCommand::SetPopupAnchor { id, anchor }
                 if *id == WindowKind::InputPopup.id()
-                    && *anchor == Some(popup_anchor(crate::ui::InputPopupPanel::Mode))
+                    && *anchor == Some(popup_anchor(crate::ui::InputPopupPanel::Mode, None))
         )));
         assert!(!cmds.iter().any(|c| matches!(
             c,
@@ -2063,6 +2097,72 @@ mod tests {
                 if *id == WindowKind::Input.id()
                     && (*position == (200.0, 60.0))
                     && (*size == (640.0, 180.0))
+        )));
+    }
+
+    #[test]
+    fn input_popup_anchors_above_button_and_stays_within_input_width() {
+        use crate::ui::InputPopupPanel as P;
+        use nana_ui::PopupAnchorRect;
+        use nanatype_settings::MonitorKey;
+
+        let mid = ([300.0, 6.0, 28.0, 28.0], 640.0);
+        let a_mid = popup_anchor(P::Color, Some(mid));
+        assert_eq!(a_mid.side, PopoverPlacement::Top);
+        assert_eq!(a_mid.gap, POPUP_BUTTON_GAP);
+        assert_eq!(a_mid.margin, 0.0);
+        let PopupAnchorRect::OwnerContent { x, y, width, height } = a_mid.rect else {
+            panic!("expected OwnerContent");
+        };
+        assert!((x - (300.0 + (28.0 - P::Color.size().0) * 0.5)).abs() < 0.01);
+        assert_eq!((y, width, height), (6.0, P::Color.size().0, 28.0));
+
+        // Left & right edges clamp inside [0, input_width].
+        let PopupAnchorRect::OwnerContent { x, width, .. } =
+            popup_anchor(P::Stickers, Some(([6.0, 6.0, 28.0, 28.0], 640.0))).rect
+        else {
+            panic!("expected OwnerContent");
+        };
+        assert_eq!((x, width), (0.0, P::Stickers.size().0));
+
+        let PopupAnchorRect::OwnerContent { x, width, .. } =
+            popup_anchor(P::Character, Some(([580.0, 144.0, 28.0, 28.0], 640.0))).rect
+        else {
+            panic!("expected OwnerContent");
+        };
+        assert!((x + width - 640.0).abs() < 0.01);
+
+        // Wide panel caps width to input_width and sits at x = 0.0.
+        let PopupAnchorRect::OwnerContent { x, width, .. } = popup_anchor(P::CheatSheet, Some(mid)).rect
+        else {
+            panic!("expected OwnerContent");
+        };
+        assert_eq!((x, width), (0.0, 640.0));
+
+        // Updating button anchor while open emits SetPopupAnchor.
+        let skin = skin();
+        let s = Settings::default();
+        let mut manager = WindowManager::default();
+        manager.monitors.push(MonitorInfo {
+            key: MonitorKey("test".into()),
+            work_area: [0.0, 0.0, 1920.0, 1032.0],
+            primary: true,
+        });
+        manager.ready_for_test(WindowKind::Input);
+        manager.set_input_popup(P::Color);
+        manager.set_input_popup_anchor(Some(mid));
+        let _ = manager.reconcile(&skin, &s, nanatype_i18n::Locale::ZhCn, None, false, false);
+        manager.ready_for_test(WindowKind::InputPopup);
+        let _ = manager.reconcile(&skin, &s, nanatype_i18n::Locale::ZhCn, None, false, false);
+
+        let shifted = ([300.0, 326.0, 28.0, 28.0], 640.0);
+        manager.set_input_popup_anchor(Some(shifted));
+        let cmds = manager.reconcile(&skin, &s, nanatype_i18n::Locale::ZhCn, None, false, false);
+        assert!(cmds.iter().any(|c| matches!(
+            c,
+            WindowCommand::SetPopupAnchor { id, anchor }
+                if *id == WindowKind::InputPopup.id()
+                    && *anchor == Some(popup_anchor(P::Color, Some(shifted)))
         )));
     }
 }

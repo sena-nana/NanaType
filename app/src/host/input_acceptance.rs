@@ -2300,3 +2300,71 @@ fn speech_fence_is_set_during_real_editor_routing_before_any_text_commit() {
         }
     }
 }
+
+#[test]
+fn popup_triggers_anchor_above_clicked_button_and_clamp_inside_input() {
+    use nana_ui::PopupAnchorRect;
+    use nana_ui_devtools::agent::AgentSession;
+
+    let mut f = Fixture::new(false, false, "");
+    f.session.set_viewport(640, 180, 1.0).unwrap();
+    f.session.flush().unwrap();
+
+    for (key, panel) in [
+        ("input-tb-stickers", crate::ui::InputPopupPanel::Stickers),
+        ("input-tb-color", crate::ui::InputPopupPanel::Color),
+        ("input-tb-cheatsheet", crate::ui::InputPopupPanel::CheatSheet),
+        ("input-status-output", crate::ui::InputPopupPanel::Output),
+        ("input-status-appearance", crate::ui::InputPopupPanel::Appearance),
+        ("input-status-settings", crate::ui::InputPopupPanel::QuickSettings),
+        ("input-status-mode", crate::ui::InputPopupPanel::Mode),
+        ("input-character-picker", crate::ui::InputPopupPanel::Character),
+    ] {
+        let btn = f
+            .session
+            .accessibility_dump()
+            .into_iter()
+            .find(|n| n.agent_path.as_deref().is_some_and(|p| p.ends_with(key)))
+            .unwrap_or_else(|| panic!("missing {key}"))
+            .bounds;
+        f.ui.input_popup.set(crate::ui::InputPopupPanel::None);
+        f.click(btn.x + btn.width / 2.0, btn.y + btn.height / 2.0);
+        assert_eq!(f.ui.input_popup.get_untracked(), panel, "{key}");
+
+        let resolved = crate::ui::popup_button_anchor(f.session.document(), panel)
+            .unwrap_or_else(|| panic!("expected anchor for {key}"));
+        assert!((resolved.0[0] - btn.x).abs() <= 1.0 && (resolved.0[1] - btn.y).abs() <= 1.0, "{key}");
+        assert!((resolved.1 - 640.0).abs() <= 1.0, "{key}");
+        let PopupAnchorRect::OwnerContent { x, y, width, .. } =
+            crate::windows::popup_anchor(panel, Some(resolved)).rect
+        else {
+            panic!("expected OwnerContent for {key}");
+        };
+        assert!((y - resolved.0[1]).abs() <= 1.0, "{key}");
+        assert!(x >= 0.0 && x + width <= resolved.1 + 0.5, "{key}: x={x}, w={width}");
+    }
+
+    // Compact mode (480px): Size falls back to MoreTools button inside 480px.
+    f.ui.input_popup.set(crate::ui::InputPopupPanel::None);
+    f.session.set_viewport(480, 180, 1.0).unwrap();
+    f.session.flush().unwrap();
+    let more_btn = f
+        .session
+        .accessibility_dump()
+        .into_iter()
+        .find(|n| n.agent_path.as_deref().is_some_and(|p| p.ends_with("input-tb-more")))
+        .expect("missing input-tb-more")
+        .bounds;
+    let resolved = crate::ui::popup_button_anchor(
+        f.session.document(),
+        crate::ui::InputPopupPanel::Size,
+    )
+    .expect("Size should fall back to input-tb-more");
+    assert!((resolved.0[0] - more_btn.x).abs() <= 1.0 && (resolved.1 - 480.0).abs() <= 1.0);
+    let PopupAnchorRect::OwnerContent { x, width, .. } =
+        crate::windows::popup_anchor(crate::ui::InputPopupPanel::Size, Some(resolved)).rect
+    else {
+        panic!("expected OwnerContent");
+    };
+    assert!(x >= 0.0 && x + width <= 480.5);
+}

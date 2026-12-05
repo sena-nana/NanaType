@@ -203,7 +203,7 @@ pub fn cheat_sheet(ui: Ui) -> AnyView {
                 l.width = Some(LengthSpec::Px(0.0));
                 l.flex_grow = Some(1.0);
                 l.flex_shrink = Some(1.0);
-                l.min_width = Some(LengthSpec::Px(0.0));
+                l.min_width = Some(LengthSpec::Px(SHEET_KEYS_W + 80.0));
             }),
     )
     .children((caption(t("cheat-shortcuts")), keys));
@@ -211,8 +211,12 @@ pub fn cheat_sheet(ui: Ui) -> AnyView {
         Stack::row(0.0)
             .gap_step(gap::step::SECTION)
             .align(AlignSpec::Start)
+            .wrap(true)
             .width(LengthSpec::Fill)
-            .padding_step(gap::step::TIGHT, gap::step::TIGHT),
+            .padding_step(gap::step::TIGHT, gap::step::TIGHT)
+            .with_layout(|l| {
+                l.row_gap = Some(LengthSpec::Px(gap::CONTROL));
+            }),
     )
     .children((markers_col, keys_col))
     .into_any()
