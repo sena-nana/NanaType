@@ -115,3 +115,79 @@ options = [
     { id = "ticker", name = { zh-CN = "横向推进", en-US = "Slide along", ja-JP = "横に流す" } },
     { id = "scroll", name = { zh-CN = "竖向滚行", en-US = "Roll up", ja-JP = "上へ送る" } },
 ]
+
+# The history stacks the same bar: the gold edge on the left, the name on a
+# tab above it, no portraits. New lines come in from the side.
+[history]
+bubble_color = "#16161ce0"
+bubble_padding = [14.0, 7.0]
+bubble_radii = [0.0, 8.0, 8.0, 0.0]
+bubble_radius = 8.0
+entrance = "slide_left"
+entrance_ease = "smooth"
+entrance_ms = 200
+name_color = "#ffd27f"
+name_size = 13.0
+time_color = "#c8c8d0"
+
+[history.avatar]
+shape = "none"
+
+[[history.bubble_shadows]]
+blur = 0.0
+color = "#ffd27f"
+dx = 4.0
+dy = 0.0
+inset = true
+spread = 0.0
+
+[[history.bubble_shadows]]
+blur = 10.0
+color = "#00000059"
+dx = 0.0
+dy = 3.0
+inset = false
+spread = 0.0
+
+[history.name_plate]
+color = "#ffd27f"
+text_color = "#16161c"
+padding = [9.0, 3.0]
+radius = 6.0
+radii = [6.0, 6.0, 0.0, 0.0]
+
+[history.reply]
+color = "#c8c8d0"
+
+[history.text]
+color = "#f4f4f7"
+
+# Events are bars of their own, one line each: the ticker's dark strip with
+# its gold edge on the left.
+[history.event]
+layout = "notice"
+color = "#16161ce0"
+radius = 8.0
+radii = [0.0, 8.0, 8.0, 0.0]
+border_color = "#ffd27f"
+border_widths = [0, 0, 0, 4]
+padding = [14.0, 7.0]
+text_color = "#f4f4f7"
+name_color = "#ffd27f"
+icon = "▸"
+icon_color = "#ffd27f"
+badge = { color = "#ffd27f", text_color = "#16161c", radius = 6.0 }
+
+# The platform's price colour takes the edge.
+[history.event.super_chat]
+price_color = "border"
+
+# A membership turns the bar over: the name tab's gold, written in the dark.
+[history.event.member]
+color = "#ffd27f"
+border_color = "#16161c"
+text_color = "#16161c"
+name_color = "#16161c"
+icon = "★"
+icon_color = "#16161c"
+badge = { color = "#16161c", text_color = "#ffd27f", radius = 6.0 }
