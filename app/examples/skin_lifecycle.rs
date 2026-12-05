@@ -6,7 +6,7 @@ use common::distribution;
 use nana_ui::runtime::view::IntoView;
 use nana_ui::runtime::{DocumentId, RuntimeDocument};
 use nana_ui::{
-    GpuContext, GpuTexture, GpuTextureDescriptor, GpuTextureFormat, GpuTextureUsages,
+    GpuContext, GpuTexture, GpuTextureDescriptor, GpuTextureFormat, GpuTextureUsages, PaintRequest,
     RenderTargetId, ScenePaintViewport, SceneWgpuPainter, wgpu,
 };
 use nana_ui_devtools::agent::RuntimeAgentSession;
@@ -95,22 +95,23 @@ fn frame(
                 let size = [w, h];
                 let before = Instant::now();
                 painter
-                    .paint_target(
-                        RenderTargetId((i * 3 + o + 1) as u64),
-                        doc.document().scene(),
-                        &mut commands,
-                        &targets[i * 3 + o].render_target().unwrap(),
-                        ScenePaintViewport {
-                            logical_size: [960., 540.],
-                            physical_size: size,
-                            scale_factor: 1.,
-                            scene_origin: [0.; 2],
-                            target_origin: if o == 1 { [24., 18.] } else { [0.; 2] },
-                            clear_color: [0.; 4],
-                            clear: true,
-                        },
-                        None,
-                        Some(&sweep::renderers()),
+                    .paint(
+                        PaintRequest::new(
+                            doc.document().scene(),
+                            &mut commands,
+                            &targets[i * 3 + o].render_target().unwrap(),
+                            ScenePaintViewport {
+                                logical_size: [960., 540.],
+                                physical_size: size,
+                                scale_factor: 1.,
+                                scene_origin: [0.; 2],
+                                target_origin: if o == 1 { [24., 18.] } else { [0.; 2] },
+                                clear_color: [0.; 4],
+                                clear: true,
+                            },
+                        )
+                        .target_id(RenderTargetId((i * 3 + o + 1) as u64))
+                        .gpu_renderers(&sweep::renderers()),
                     )
                     .unwrap();
                 stages[i * 4 + o + 1] = before.elapsed().as_secs_f64() * 1000.;
@@ -277,22 +278,23 @@ fn output_isolation(g: &GpuContext) {
                 let mut frame = g.begin_frame("same-batch output isolation");
                 for (i, target) in textures.iter().enumerate() {
                     painter
-                        .paint_target(
-                            RenderTargetId(i as u64 + 1),
-                            session.document().scene(),
-                            &mut frame,
-                            &target.render_target().unwrap(),
-                            ScenePaintViewport {
-                                logical_size: [128.; 2],
-                                physical_size: if i == 0 { [128; 2] } else { [256; 2] },
-                                scale_factor: if i == 0 { 1. } else { 1.5 },
-                                scene_origin: [0.; 2],
-                                target_origin: if i == 0 { [0.; 2] } else { [32., 16.] },
-                                clear_color: [0.; 4],
-                                clear: true,
-                            },
-                            None,
-                            Some(&sweep::renderers()),
+                        .paint(
+                            PaintRequest::new(
+                                session.document().scene(),
+                                &mut frame,
+                                &target.render_target().unwrap(),
+                                ScenePaintViewport {
+                                    logical_size: [128.; 2],
+                                    physical_size: if i == 0 { [128; 2] } else { [256; 2] },
+                                    scale_factor: if i == 0 { 1. } else { 1.5 },
+                                    scene_origin: [0.; 2],
+                                    target_origin: if i == 0 { [0.; 2] } else { [32., 16.] },
+                                    clear_color: [0.; 4],
+                                    clear: true,
+                                },
+                            )
+                            .target_id(RenderTargetId(i as u64 + 1))
+                            .gpu_renderers(&sweep::renderers()),
                         )
                         .unwrap();
                 }

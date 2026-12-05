@@ -102,3 +102,4 @@ framework-settings-defaults-hint = Restore the default theme, material and corne
 framework-settings-restore = Restore defaults
 framework-settings-name = Name
 framework-settings-version = Version
+framework-dynamic-form-about = About this section

@@ -102,3 +102,4 @@ framework-settings-defaults-hint = テーマ、質感、角丸を既定に戻し
 framework-settings-restore = 既定に戻す
 framework-settings-name = 名前
 framework-settings-version = バージョン
+framework-dynamic-form-about = このセクションについて

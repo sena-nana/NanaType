@@ -6,8 +6,8 @@ use common::distribution;
 use nana_ui::runtime::view::IntoView;
 use nana_ui::runtime::{DocumentId, RuntimeDocument};
 use nana_ui::{
-    GpuContext, GpuTextureDescriptor, GpuTextureFormat, GpuTextureUsages, RenderTargetId,
-    ScenePaintViewport, SceneWgpuPainter, wgpu,
+    GpuContext, GpuTextureDescriptor, GpuTextureFormat, GpuTextureUsages, PaintRequest,
+    RenderTargetId, ScenePaintViewport, SceneWgpuPainter, wgpu,
 };
 use nana_ui_devtools::agent::RuntimeAgentSession;
 use nanatype::{
@@ -334,22 +334,23 @@ fn main() {
                             for (output, painter) in painters.iter_mut().enumerate().take(outputs) {
                                 let target = i * outputs + output;
                                 painter
-                                    .paint_target(
-                                        RenderTargetId(target as u64 + 1),
-                                        session.document().scene(),
-                                        &mut commands,
-                                        &textures[target].render_target().unwrap(),
-                                        ScenePaintViewport {
-                                            logical_size: [960.0, 540.0],
-                                            physical_size: [960, 540],
-                                            scale_factor: 1.0,
-                                            scene_origin: [0.0; 2],
-                                            target_origin: [0.0; 2],
-                                            clear_color: [0.0; 4],
-                                            clear: true,
-                                        },
-                                        None,
-                                        Some(&renderers),
+                                    .paint(
+                                        PaintRequest::new(
+                                            session.document().scene(),
+                                            &mut commands,
+                                            &textures[target].render_target().unwrap(),
+                                            ScenePaintViewport {
+                                                logical_size: [960.0, 540.0],
+                                                physical_size: [960, 540],
+                                                scale_factor: 1.0,
+                                                scene_origin: [0.0; 2],
+                                                target_origin: [0.0; 2],
+                                                clear_color: [0.0; 4],
+                                                clear: true,
+                                            },
+                                        )
+                                        .target_id(RenderTargetId(target as u64 + 1))
+                                        .gpu_renderers(&renderers),
                                     )
                                     .unwrap();
                                 if frame >= 60

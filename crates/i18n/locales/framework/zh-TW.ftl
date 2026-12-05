@@ -102,3 +102,4 @@ framework-settings-defaults-hint = 恢復主題、材質與圓角預設值。
 framework-settings-restore = 恢復預設
 framework-settings-name = 名稱
 framework-settings-version = 版本
+framework-dynamic-form-about = 說明
