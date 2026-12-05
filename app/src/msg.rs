@@ -389,7 +389,7 @@ pub enum FileTarget {
     ImportSkin,
     ExportSkin,
     StickerFolder,
-    SpeechModel,
+    SpeechModelArchive,
     /// Save the session open in Settings › History as this format.
     ExportHistory(crate::archive::Format),
     ExportSettings,
@@ -590,8 +590,24 @@ pub enum SpeechMsg {
     Tick(u64, u64),
     Refresh,
     Inventory(nanatype_speech::Inventory),
-    /// Forget the chosen offline model; the file itself stays.
-    ModelClear,
+    DownloadPreset(nanatype_settings::SpeechModelPreset),
+    DeletePreset(nanatype_settings::SpeechModelPreset),
+    CancelDownload,
+    DownloadProgress(u64, nanatype_speech::download::DownloadProgress),
+    DownloadFinished(
+        u64,
+        nanatype_settings::SpeechModelPreset,
+        std::result::Result<(), nanatype_speech::Error>,
+    ),
+    ImportFinished(
+        u64,
+        nanatype_settings::SpeechModelPreset,
+        std::result::Result<(), nanatype_speech::Error>,
+    ),
+    RefreshStyleFromHistory,
+    StyleMined(u64, nanatype_speech::style::SpeechStyleProfile),
+    ClearLearnedStyle,
+    OpenWebBridge,
 }
 
 /// Script mode: import a script and move through its lines.

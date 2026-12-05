@@ -61,7 +61,7 @@ NanaType is a streaming typewriter built for VTubers. You type in the input box,
   <tr>
     <td valign="top">
       <h4>🎙️ Voice input</h4>
-      Uses the system recogniser first, or a Whisper model you already have for offline recognition. Sends automatically after you pause, and steps aside while you edit.
+      Uses the system recogniser first, or a SenseVoice / Qwen3-ASR CPU model, downloaded in one click or imported offline. Sends automatically after you pause, and steps aside while you edit.
     </td>
     <td valign="top">
       <h4>🔗 Streaming tool integration</h4>

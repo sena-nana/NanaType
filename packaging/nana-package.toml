@@ -19,6 +19,8 @@ backend = "installer"
 # scripts/package.ps1 stages it here.
 root_exceptions = [
     { source = "../target/dxc/dxcompiler.dll", reason = "DX12 shader compiler: NanaUI loads it from the executable directory (startup about 2x faster than FXC)" },
+    { source = "../target/sherpa/sherpa-onnx-c-api.dll", reason = "sherpa-onnx C API shared library for local speech recognition (SenseVoice / Qwen3-ASR / Silero VAD)" },
+    { source = "../target/sherpa/onnxruntime.dll", reason = "ONNX Runtime shared library required by sherpa-onnx-c-api.dll" },
     { source = "../target/licenses/THIRD_PARTY_LICENSES.txt", reason = "Complete redistribution licences in a readable text file beside the application" },
 ]
 

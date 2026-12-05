@@ -1,6 +1,7 @@
 #import <Foundation/Foundation.h>
 #import <AVFoundation/AVFoundation.h>
 #import <Speech/Speech.h>
+#import <pthread/qos.h>
 
 typedef void (*NTCallback)(void *, int, const char *);
 typedef void (*NTRelease)(void *);
@@ -112,4 +113,7 @@ void nt_system_close(void *handle) {
         [session.task cancel];
         if (!session.ended) { session.ended = YES; [session.request endAudio]; }
     }
+}
+void nt_lower_thread_priority(void) {
+    pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);
 }

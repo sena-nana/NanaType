@@ -1,0 +1,235 @@
+//! Managed local speech model catalog and on-disk layout under `<data_dir>/speech/models/`.
+
+use std::path::{Path, PathBuf};
+
+use nanatype_settings::SpeechModelPreset;
+
+use crate::{Error, Result};
+
+pub const SILERO_VAD_FILENAME: &str = "silero_vad.onnx";
+pub const SILERO_VAD_URL: &str =
+    "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx";
+pub const SILERO_VAD_HF_MIRROR_URL: &str =
+    "https://hf-mirror.com/csukuangfj/sherpa-onnx-models/resolve/main/silero_vad.onnx";
+
+pub const SENSE_VOICE_ARCHIVE: &str =
+    "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2";
+pub const SENSE_VOICE_URL: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2";
+pub const SENSE_VOICE_MODELSCOPE_URL: &str = "https://modelscope.cn/models/zhaochaoqun/sherpa-onnx-asr-models/resolve/master/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2";
+
+pub const QWEN3_ASR_ARCHIVE: &str = "sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25.tar.bz2";
+pub const QWEN3_ASR_URL: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25.tar.bz2";
+
+pub const GITHUB_MIRRORS: &[(&str, &str)] = &[
+    ("gh-proxy.com", "https://gh-proxy.com/"),
+    ("ghfast.top", "https://ghfast.top/"),
+    ("ghproxy.net", "https://ghproxy.net/"),
+    ("gh-proxy.org", "https://gh-proxy.org/"),
+];
+
+pub const SILERO_VAD_ESTIMATED_BYTES: u64 = 2_300_000;
+pub const SENSE_VOICE_ESTIMATED_BYTES: u64 = 230_000_000;
+pub const QWEN3_ASR_ESTIMATED_BYTES: u64 = 990_000_000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AssetMirrors {
+    pub github_url: &'static str,
+    pub direct_china_mirrors: &'static [(&'static str, &'static str)],
+}
+
+pub fn silero_vad_mirrors() -> AssetMirrors {
+    AssetMirrors {
+        github_url: SILERO_VAD_URL,
+        direct_china_mirrors: &[("hf-mirror.com", SILERO_VAD_HF_MIRROR_URL)],
+    }
+}
+
+pub fn preset_mirrors(preset: SpeechModelPreset) -> AssetMirrors {
+    match preset {
+        SpeechModelPreset::SenseVoiceInt8 => AssetMirrors {
+            github_url: SENSE_VOICE_URL,
+            direct_china_mirrors: &[("modelscope.cn", SENSE_VOICE_MODELSCOPE_URL)],
+        },
+        SpeechModelPreset::Qwen3AsrInt8 => AssetMirrors {
+            github_url: QWEN3_ASR_URL,
+            direct_china_mirrors: &[],
+        },
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ModelPaths {
+    SenseVoice {
+        model: PathBuf,
+        tokens: PathBuf,
+    },
+    Qwen3Asr {
+        conv_frontend: PathBuf,
+        encoder: PathBuf,
+        decoder: PathBuf,
+        tokenizer: PathBuf,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ModelStatus {
+    Missing,
+    Ready(ModelPaths),
+}
+
+pub fn models_root(data_dir: &Path) -> PathBuf {
+    data_dir.join("speech").join("models")
+}
+
+pub fn silero_vad_path(data_dir: &Path) -> PathBuf {
+    models_root(data_dir)
+        .join("silero-vad")
+        .join(SILERO_VAD_FILENAME)
+}
+
+pub fn silero_vad_ready(data_dir: &Path) -> bool {
+    let p = silero_vad_path(data_dir);
+    p.is_file() && p.metadata().is_ok_and(|m| m.len() > 100_000)
+}
+
+pub fn preset_slug(preset: SpeechModelPreset) -> &'static str {
+    match preset {
+        SpeechModelPreset::SenseVoiceInt8 => "sense-voice-int8",
+        SpeechModelPreset::Qwen3AsrInt8 => "qwen3-asr-0.6b-int8",
+    }
+}
+
+pub fn preset_dir(data_dir: &Path, preset: SpeechModelPreset) -> PathBuf {
+    models_root(data_dir).join(preset_slug(preset))
+}
+
+pub fn preset_url(preset: SpeechModelPreset) -> &'static str {
+    preset_mirrors(preset).github_url
+}
+
+pub fn preset_estimated_bytes(preset: SpeechModelPreset) -> u64 {
+    match preset {
+        SpeechModelPreset::SenseVoiceInt8 => SENSE_VOICE_ESTIMATED_BYTES,
+        SpeechModelPreset::Qwen3AsrInt8 => QWEN3_ASR_ESTIMATED_BYTES,
+    }
+}
+
+pub fn validate_preset_dir(dir: &Path, preset: SpeechModelPreset) -> Option<ModelPaths> {
+    match preset {
+        SpeechModelPreset::SenseVoiceInt8 => {
+            let model = dir.join("model.int8.onnx");
+            let tokens = dir.join("tokens.txt");
+            if model.is_file() && tokens.is_file() {
+                Some(ModelPaths::SenseVoice { model, tokens })
+            } else {
+                None
+            }
+        }
+        SpeechModelPreset::Qwen3AsrInt8 => {
+            let conv_frontend = dir.join("conv_frontend.onnx");
+            let encoder = dir.join("encoder.int8.onnx");
+            let decoder = dir.join("decoder.int8.onnx");
+            let tokenizer = dir.join("tokenizer");
+            let has_tok = tokenizer.is_dir()
+                && std::fs::read_dir(&tokenizer)
+                    .ok()
+                    .is_some_and(|mut it| it.next().is_some());
+            if conv_frontend.is_file() && encoder.is_file() && decoder.is_file() && has_tok {
+                Some(ModelPaths::Qwen3Asr {
+                    conv_frontend,
+                    encoder,
+                    decoder,
+                    tokenizer,
+                })
+            } else {
+                None
+            }
+        }
+    }
+}
+
+pub fn preset_status(data_dir: &Path, preset: SpeechModelPreset) -> ModelStatus {
+    let dir = preset_dir(data_dir, preset);
+    match validate_preset_dir(&dir, preset) {
+        Some(paths) => ModelStatus::Ready(paths),
+        None => ModelStatus::Missing,
+    }
+}
+
+pub fn preset_disk_bytes(data_dir: &Path, preset: SpeechModelPreset) -> u64 {
+    dir_size(&preset_dir(data_dir, preset))
+}
+
+fn dir_size(dir: &Path) -> u64 {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    let mut total = 0u64;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            total = total.saturating_add(dir_size(&path));
+        } else if let Ok(meta) = entry.metadata() {
+            total = total.saturating_add(meta.len());
+        }
+    }
+    total
+}
+
+pub fn delete_preset(data_dir: &Path, preset: SpeechModelPreset) -> Result<()> {
+    let dir = preset_dir(data_dir, preset);
+    if dir.exists() {
+        std::fs::remove_dir_all(&dir).map_err(|e| Error::detail("speech-system-error", e))?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validates_sense_voice_and_qwen3_layouts() {
+        let tmp = tempfile::tempdir().unwrap();
+        let d = tmp.path();
+
+        assert_eq!(
+            preset_status(d, SpeechModelPreset::SenseVoiceInt8),
+            ModelStatus::Missing
+        );
+        let sv = preset_dir(d, SpeechModelPreset::SenseVoiceInt8);
+        std::fs::create_dir_all(&sv).unwrap();
+        std::fs::write(sv.join("model.int8.onnx"), b"onnx").unwrap();
+        assert_eq!(
+            preset_status(d, SpeechModelPreset::SenseVoiceInt8),
+            ModelStatus::Missing
+        );
+        std::fs::write(sv.join("tokens.txt"), b"tokens").unwrap();
+        assert!(matches!(
+            preset_status(d, SpeechModelPreset::SenseVoiceInt8),
+            ModelStatus::Ready(ModelPaths::SenseVoice { .. })
+        ));
+        assert_eq!(preset_disk_bytes(d, SpeechModelPreset::SenseVoiceInt8), 10);
+
+        let qw = preset_dir(d, SpeechModelPreset::Qwen3AsrInt8);
+        std::fs::create_dir_all(qw.join("tokenizer")).unwrap();
+        std::fs::write(qw.join("conv_frontend.onnx"), b"a").unwrap();
+        std::fs::write(qw.join("encoder.int8.onnx"), b"b").unwrap();
+        std::fs::write(qw.join("decoder.int8.onnx"), b"c").unwrap();
+        assert_eq!(
+            preset_status(d, SpeechModelPreset::Qwen3AsrInt8),
+            ModelStatus::Missing
+        );
+        std::fs::write(qw.join("tokenizer").join("vocab.json"), b"{}").unwrap();
+        assert!(matches!(
+            preset_status(d, SpeechModelPreset::Qwen3AsrInt8),
+            ModelStatus::Ready(ModelPaths::Qwen3Asr { .. })
+        ));
+
+        delete_preset(d, SpeechModelPreset::SenseVoiceInt8).unwrap();
+        assert_eq!(
+            preset_status(d, SpeechModelPreset::SenseVoiceInt8),
+            ModelStatus::Missing
+        );
+    }
+}

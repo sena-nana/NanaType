@@ -2,9 +2,26 @@ use crate::{Error, Result};
 use crossbeam_channel::Sender;
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NativeEventKind {
+    Partial,
+    Final,
+    Error,
+}
+
+impl NativeEventKind {
+    fn from_raw(kind: c_int) -> Self {
+        match kind {
+            0 => Self::Partial,
+            1 => Self::Final,
+            _ => Self::Error,
+        }
+    }
+}
+
 pub struct NativeEvent {
     pub id: u64,
-    pub kind: i32,
+    pub kind: NativeEventKind,
     pub text: String,
 }
 struct Delivery {
@@ -37,7 +54,7 @@ unsafe extern "C" fn deliver(context: *mut c_void, kind: c_int, text: *const c_c
             .tx
             .try_send(NativeEvent {
                 id: delivery.id,
-                kind,
+                kind: NativeEventKind::from_raw(kind),
                 text,
             })
             .is_err()

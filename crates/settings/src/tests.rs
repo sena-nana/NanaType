@@ -1086,10 +1086,9 @@ fn third_party_chat_values_are_repaired() {
     .unwrap();
     assert!(!legacy.integrations.blivechat.tls);
 
-    let round_trip: Settings = serde_json::from_value(
-        serde_json::to_value(&tls_settings).expect("serialize settings"),
-    )
-    .unwrap();
+    let round_trip: Settings =
+        serde_json::from_value(serde_json::to_value(&tls_settings).expect("serialize settings"))
+            .unwrap();
     assert!(round_trip.integrations.blivechat.tls);
     assert_eq!(round_trip.integrations.blivechat.port, 443);
 }
@@ -2135,4 +2134,104 @@ fn close_action_defaults_to_ask_and_round_trips_and_onboarding_is_four_steps() {
         let restored: Settings = serde_json::from_value(json).unwrap();
         assert_eq!(restored.general.close_action, action);
     }
+}
+
+#[test]
+fn speech_preset_load_and_style_settings_default_and_sanitize() {
+    let legacy: Settings =
+        serde_json::from_str(r#"{"speech":{"backend":"local","silence_seconds":4}}"#).unwrap();
+    assert_eq!(legacy.speech.backend, SpeechBackend::Local);
+    assert_eq!(legacy.speech.silence_seconds, 4);
+    assert_eq!(legacy.speech.preset, SpeechModelPreset::SenseVoiceInt8);
+    assert_eq!(legacy.speech.load_profile, SpeechLoadProfile::Eco);
+    assert!(legacy.speech.style.enabled);
+    assert!(legacy.speech.style.learn_from_edits);
+    assert!(legacy.speech.style.learn_from_history);
+    assert!(legacy.speech.style.clean_fillers);
+    assert_eq!(legacy.speech.style.strip_trailing_period, None);
+
+    let mut s = Settings::default();
+    s.speech.preset = SpeechModelPreset::Qwen3AsrInt8;
+    s.speech.load_profile = SpeechLoadProfile::Balanced;
+    s.speech.style.custom_hotwords = vec![
+        "  NanaType  ".into(),
+        "".into(),
+        "NanaType".into(),
+        "VTube Studio".into(),
+    ];
+    s.speech.style.custom_replacements = vec![
+        (" 同音 ".into(), "同音词".into()),
+        ("".into(), "ignored".into()),
+        ("same".into(), "same".into()),
+        ("同音".into(), "dup".into()),
+    ];
+    assert!(s.sanitize());
+    assert_eq!(
+        s.speech.style.custom_hotwords,
+        vec!["NanaType".to_string(), "VTube Studio".to_string()]
+    );
+    assert_eq!(
+        s.speech.style.custom_replacements,
+        vec![("同音".to_string(), "同音词".to_string())]
+    );
+    let json = serde_json::to_value(&s).unwrap();
+    let restored: Settings = serde_json::from_value(json).unwrap();
+    assert_eq!(restored.speech, s.speech);
+}
+
+#[test]
+fn speech_legacy_whisper_falls_back_and_download_network_settings_round_trip() {
+    let legacy: Settings = serde_json::from_str(
+        r#"{"speech":{"preset":"custom_whisper","model":"/old/ggml-base.bin"}}"#,
+    )
+    .unwrap();
+    assert_eq!(legacy.speech.preset, SpeechModelPreset::SenseVoiceInt8);
+
+    let mut s = Settings::default();
+    s.speech.download_source = SpeechDownloadSource::ChinaMirror;
+    s.speech.download_proxy = "  socks5://user:secret@127.0.0.1:7890  ".into();
+    assert!(s.sanitize());
+    assert_eq!(
+        s.speech.download_proxy,
+        "socks5://user:secret@127.0.0.1:7890"
+    );
+
+    let json = serde_json::to_value(&s).unwrap();
+    let restored: Settings = serde_json::from_value(json).unwrap();
+    assert_eq!(
+        restored.speech.download_source,
+        SpeechDownloadSource::ChinaMirror
+    );
+    assert_eq!(
+        restored.speech.download_proxy,
+        "socks5://user:secret@127.0.0.1:7890"
+    );
+
+    let exported = export(&s, "0.6.0", 0);
+    assert_eq!(
+        exported.envelope.settings["speech"]["download_proxy"],
+        "socks5://127.0.0.1:7890"
+    );
+}
+
+#[test]
+fn speech_web_backend_text_learning_and_vocab_limit_round_trip() {
+    let mut s = Settings::default();
+    assert!(s.speech.style.learn_from_text);
+    assert_eq!(s.speech.style.max_vocab_size, DEFAULT_SPEECH_VOCAB_LIMIT);
+
+    s.speech.backend = SpeechBackend::Web;
+    s.speech.style.learn_from_text = false;
+    s.speech.style.max_vocab_size = 5;
+    assert!(s.sanitize());
+    assert_eq!(s.speech.style.max_vocab_size, MIN_SPEECH_VOCAB_LIMIT);
+
+    s.speech.style.max_vocab_size = 9999;
+    assert!(s.sanitize());
+    assert_eq!(s.speech.style.max_vocab_size, MAX_SPEECH_VOCAB_LIMIT);
+
+    let json = serde_json::to_value(&s).unwrap();
+    assert_eq!(json["speech"]["backend"], "web");
+    let restored: Settings = serde_json::from_value(json).unwrap();
+    assert_eq!(restored.speech, s.speech);
 }

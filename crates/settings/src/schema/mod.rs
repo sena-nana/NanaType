@@ -27,9 +27,11 @@ pub use integrations::{
     OscSettings, TwitchSettings, VtsSettings, WsSettings,
 };
 pub use playback::{
-    ChatFilter, HideLatest, HistoryArchive, HistoryChat, HistoryDirection, HistorySettings,
-    HistorySync, KeystrokeScheme, PlaybackSettings, SoundSettings, SpeechBackend, SpeechMode,
-    SpeechSettings, TTS_RATE, TtsSettings,
+    ChatFilter, DEFAULT_SPEECH_VOCAB_LIMIT, HideLatest, HistoryArchive, HistoryChat,
+    HistoryDirection, HistorySettings, HistorySync, KeystrokeScheme, MAX_SPEECH_HOTWORDS,
+    MAX_SPEECH_REPLACEMENTS, MAX_SPEECH_VOCAB_LIMIT, MIN_SPEECH_VOCAB_LIMIT, PlaybackSettings,
+    SoundSettings, SpeechBackend, SpeechDownloadSource, SpeechLoadProfile, SpeechMode,
+    SpeechModelPreset, SpeechSettings, SpeechStyleSettings, TTS_RATE, TtsSettings,
 };
 pub use skin::{
     CaptureBackground, DEFAULT_SKIN, Lock, MAX_SKIN_PARAMS, NameSide, OUTPUT_MAX_LONG,

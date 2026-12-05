@@ -91,14 +91,14 @@ fn speech_controls_fit_the_footer_and_interim_text_stays_out_of_the_draft() {
 fn speech_settings_show_the_chosen_model_and_edit_takeover_recovery_in_all_locales() {
     for locale in [Locale::ZhCn, Locale::EnUs, Locale::JaJp] {
         let mut settings = Settings::default();
-        settings.speech.model = Some("ggml-large-v3-turbo-q5_0.bin".into());
+        settings.speech.preset = nanatype_settings::SpeechModelPreset::Qwen3AsrInt8;
         let ui = Ui::new(Arc::new(settings), common::skin("nanatype.halo"), locale);
         ui.page.set(settings::Page::AssetsVoice);
         ui.settings_subtab.set(1);
         ui.settings_advanced_open.set(true);
         ui.speech.set(Arc::new(State {
             phase: Phase::Paused,
-            model_error: Some(nanatype_speech::Error::key("speech-model-english-only")),
+            error: Some(nanatype_speech::Error::key("speech-model-invalid")),
             ..Default::default()
         }));
         let mut session =
@@ -119,8 +119,8 @@ fn speech_settings_show_the_chosen_model_and_edit_takeover_recovery_in_all_local
         for key in [
             "speech-resume",
             "speech-stop",
-            "speech-model-choose",
-            "speech-model-clear",
+            "speech-preset-download",
+            "speech-preset-import",
         ] {
             assert!(
                 nodes
@@ -129,7 +129,7 @@ fn speech_settings_show_the_chosen_model_and_edit_takeover_recovery_in_all_local
                 "{locale:?} {key}"
             );
         }
-        let error = ui.now_t("speech-model-english-only");
+        let error = ui.now_t("speech-model-invalid");
         assert!(
             nodes
                 .iter()
@@ -137,6 +137,30 @@ fn speech_settings_show_the_chosen_model_and_edit_takeover_recovery_in_all_local
             "{locale:?} model error"
         );
     }
+
+    // Verify the Web Speech API option renders its network warning clearly.
+    let mut web_settings = Settings::default();
+    web_settings.speech.backend = nanatype_settings::SpeechBackend::Web;
+    let web_ui = Ui::new(
+        Arc::new(web_settings),
+        common::skin("nanatype.halo"),
+        Locale::ZhCn,
+    );
+    web_ui.page.set(settings::Page::AssetsVoice);
+    web_ui.settings_subtab.set(1);
+    let mut web_session =
+        common::session()
+            .themed(false)
+            .locale(Locale::ZhCn)
+            .mount(1000, 900, move || settings::settings_window(web_ui));
+    settle(&mut web_session);
+    let warn = web_ui.now_t("speech-web-network-warning");
+    assert!(
+        web_session
+            .accessibility_dump()
+            .iter()
+            .any(|n| n.label.as_deref() == Some(warn.as_str()))
+    );
 }
 
 #[test]
@@ -146,10 +170,11 @@ fn clicking_speech_toggle_and_stepping_through_phases_never_panics() {
         common::skin("nanatype.halo"),
         Locale::ZhCn,
     );
-    let mut input_session = common::session()
-        .themed(false)
-        .locale(Locale::ZhCn)
-        .mount(920, 360, move || input::input_window(ui));
+    let mut input_session =
+        common::session()
+            .themed(false)
+            .locale(Locale::ZhCn)
+            .mount(920, 360, move || input::input_window(ui));
     settle(&mut input_session);
 
     let mic_id = input_session

@@ -173,13 +173,9 @@ pub fn page(ui: Ui, page: Page) -> AnyView {
             }
         }
         Page::AssetsVoice => {
+            // The speech page keeps its model and download options inline.
             let content = if sub == 1 {
-                widget(Stack::column(0.0).gap_step(gap::step::SECTION))
-                    .children((
-                        speech::settings(ui),
-                        collapsible_advanced(ui, "settings-advanced-title", speech::advanced(ui)),
-                    ))
-                    .into_any()
+                speech::settings(ui)
             } else {
                 widget(Stack::column(0.0).gap_step(gap::step::SECTION))
                     .children((

@@ -1,14 +1,22 @@
 //! Microphone lifetime and recognition are independent of application windows.
 mod capture;
+pub mod catalog;
 pub mod controller;
 pub mod diag;
-pub mod model;
+pub mod download;
+pub mod engine;
 mod native;
+pub mod perf;
+pub mod style;
+pub mod types;
+pub mod vad;
+pub mod web_bridge;
 mod worker;
 
-use nanatype_settings::SpeechSettings;
+use nanatype_settings::{SpeechModelPreset, SpeechSettings};
+use std::path::PathBuf;
 use std::sync::{
-    Arc, Mutex,
+    Arc, Mutex, RwLock,
     atomic::{AtomicBool, Ordering},
 };
 use std::time::Instant;
@@ -38,13 +46,17 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub enum Backend {
     System,
     Local,
+    Web,
 }
 #[derive(Debug, Clone)]
 pub enum Event {
+    Downloading(download::DownloadProgress),
+    WebBridge(String),
     Ready(Backend),
     Pending(u64),
     Partial(u64, String),
     Final(u64, String),
+    Stopped,
     Error(Error),
 }
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -84,7 +96,15 @@ impl Service {
             activity: Arc::new(Mutex::new(Activity::default())),
         }
     }
-    pub fn start(&mut self, settings: SpeechSettings, language: String, generation: u64) {
+    pub fn start(
+        &mut self,
+        settings: SpeechSettings,
+        fallback_proxy: String,
+        language: String,
+        data_dir: PathBuf,
+        style: Arc<RwLock<style::SpeechStyleProfile>>,
+        generation: u64,
+    ) {
         self.stop();
         self.cancel = Arc::new(AtomicBool::new(false));
         self.activity = Arc::new(Mutex::new(Activity::default()));
@@ -96,21 +116,39 @@ impl Service {
             .name("nanatype-speech".into())
             .spawn(move || {
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    worker::run(settings, language, generation, &cancel, &activity, &deliver)
+                    worker::run(worker::RunContext {
+                        settings,
+                        fallback_proxy,
+                        language,
+                        data_dir,
+                        style,
+                        generation,
+                        cancel: &cancel,
+                        activity: &activity,
+                        deliver: &deliver,
+                    })
                 }))
                 .unwrap_or_else(|payload| {
                     Err(Error::detail("speech-system-error", panic_detail(payload)))
                 });
-                if let Err(e) = result
-                    && !cancel.load(Ordering::Acquire)
-                {
-                    if e.detail.is_empty() {
-                        nanatype_diag::report!(diag::ERROR, has_detail = false; "{}", e.key);
-                    } else {
-                        nanatype_diag::report!(diag::ERROR, has_detail = true; "{}: {}", e.key, e.detail);
+                match result {
+                    Ok(()) => {
+                        if !cancel.load(Ordering::Acquire) {
+                            cancel.store(true, Ordering::Release);
+                            deliver(generation, Event::Stopped);
+                        }
                     }
-                    cancel.store(true, Ordering::Release);
-                    deliver(generation, Event::Error(e));
+                    Err(e) => {
+                        if !cancel.load(Ordering::Acquire) {
+                            if e.detail.is_empty() {
+                                nanatype_diag::report!(diag::ERROR, has_detail = false; "{}", e.key);
+                            } else {
+                                nanatype_diag::report!(diag::ERROR, has_detail = true; "{}: {}", e.key, e.detail);
+                            }
+                            cancel.store(true, Ordering::Release);
+                            deliver(generation, Event::Error(e));
+                        }
+                    }
                 }
             })
         {
@@ -154,13 +192,53 @@ pub fn inventory() -> Inventory {
         system_languages,
     }
 }
-pub fn local_languages() -> Vec<(String, String)> {
-    (0..=whisper_rs::get_lang_max_id())
-        .filter_map(|id| {
-            Some((
-                whisper_rs::get_lang_str(id)?.to_string(),
-                whisper_rs::get_lang_str_full(id)?.to_string(),
-            ))
-        })
-        .collect()
+
+pub fn local_languages_for(preset: SpeechModelPreset) -> Vec<(String, String)> {
+    match preset {
+        SpeechModelPreset::SenseVoiceInt8 => [
+            ("zh-CN", "中文"),
+            ("en-US", "English"),
+            ("ja-JP", "日本語"),
+            ("ko-KR", "한국어"),
+            ("yue", "粵語"),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_owned(), v.to_owned()))
+        .collect(),
+        SpeechModelPreset::Qwen3AsrInt8 => [
+            ("zh-CN", "中文 (普通话/方言)"),
+            ("en-US", "English"),
+            ("ja-JP", "日本語"),
+            ("ko-KR", "한국어"),
+            ("yue", "粵語"),
+            ("fr-FR", "Français"),
+            ("de-DE", "Deutsch"),
+            ("es-ES", "Español"),
+            ("ru-RU", "Русский"),
+            ("pt-PT", "Português"),
+            ("it-IT", "Italiano"),
+            ("ar", "العربية"),
+            ("hi", "हिन्दी"),
+            ("id", "Bahasa Indonesia"),
+            ("ms", "Bahasa Melayu"),
+            ("th", "ไทย"),
+            ("vi", "Tiếng Việt"),
+            ("tl", "Filipino"),
+            ("tr", "Türkçe"),
+            ("nl", "Nederlands"),
+            ("pl", "Polski"),
+            ("sv", "Svenska"),
+            ("da", "Dansk"),
+            ("fi", "Suomi"),
+            ("el", "Ελληνικά"),
+            ("cs", "Čeština"),
+            ("ro", "Română"),
+            ("hu", "Magyar"),
+            ("uk", "Українська"),
+            ("fa", "فارسی"),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_owned(), v.to_owned()))
+        .collect(),
+    }
 }

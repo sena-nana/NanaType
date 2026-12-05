@@ -145,7 +145,6 @@ impl App {
         crate::services::retired::start(&loaded_settings.note, paths.config.clone(), paths.blobs());
         let mut settings = loaded_settings.value;
         settings.sanitize();
-        speech::adopt_legacy_model(&mut settings, &paths.data.join("speech"));
         let geometry: GeometryStore = nanatype_settings::load_json(&paths.geometry()).value;
 
         let post = {
@@ -226,7 +225,7 @@ impl App {
         let session = SessionController {
             core,
             scheduler: workers.scheduler,
-            speech: speech::Speech::new(post.clone()),
+            speech: speech::Speech::new(&paths.data, post.clone()),
             tts: tts::Narrator::new(tts::Lazy::new(post.clone(), workers.audio.clone())),
             audio: workers.audio,
             bank: Vec::new(),
@@ -393,6 +392,7 @@ impl App {
         self.check_update_on_start();
         self.notice_unseen_crash();
         self.archive_start();
+        self.speech_start();
         self.backup_start();
     }
 
@@ -793,6 +793,9 @@ impl App {
         if sections.contains(SettingsSections::TTS_OFF) {
             self.session.tts.silence();
         }
+        if prev.speech.style.max_vocab_size != self.settings.speech.style.max_vocab_size {
+            self.enforce_speech_style_limits();
+        }
         if sections.contains(SettingsSections::SPEECH)
             || (sections.contains(SettingsSections::LOCALE)
                 && self.settings.speech.language.is_none())
@@ -867,9 +870,9 @@ impl App {
         );
         let skin_filter = FileFilter::new("NanaType package", ["ntpkg", "zip"]);
         let request = match target {
-            FileTarget::SpeechModel => FileDialogRequest::new(id, FileDialogKind::OpenFile)
-                .title(t("speech-model-choose"))
-                .filters([FileFilter::new("Whisper GGML", ["bin"])]),
+            FileTarget::SpeechModelArchive => FileDialogRequest::new(id, FileDialogKind::OpenFile)
+                .title(t("speech-preset-import"))
+                .filters([FileFilter::new("sherpa-onnx (*.tar.bz2)", ["bz2"])]),
             FileTarget::Avatar(_) => FileDialogRequest::new(id, FileDialogKind::OpenFile)
                 .title(t("general-avatar-pick"))
                 .filters([images]),
@@ -934,7 +937,7 @@ impl App {
             return;
         };
         match target {
-            FileTarget::SpeechModel => self.choose_speech_model(path),
+            FileTarget::SpeechModelArchive => self.import_speech_archive(path),
             FileTarget::Avatar(i) => {
                 let p = path.display().to_string();
                 self.edit(|s| {

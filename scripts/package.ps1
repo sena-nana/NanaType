@@ -18,11 +18,7 @@ $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select
 if (-not $env:NANATYPE_BUILD_ID) { $env:NANATYPE_BUILD_ID = (git rev-parse --short HEAD) }
 if (-not $SkipBuild) {
     $env:NANATYPE_REQUIRE_RESOURCES = "1"
-    # Keep the embedded recognizer portable across supported x64 PCs. The
-    # upstream default specializes to the build machine's CPU.
-    foreach ($flag in @("GGML_NATIVE", "GGML_SSE42", "GGML_AVX", "GGML_AVX2", "GGML_BMI2", "GGML_FMA", "GGML_F16C")) {
-        [Environment]::SetEnvironmentVariable($flag, "OFF", "Process")
-    }
+    $env:CARGO_TERM_PROGRESS_WHEN = "never"
     # Static C runtime: the package must not need the VC++ redistributable.
     $env:RUSTFLAGS = "-C target-feature=+crt-static"
     # A local build.incremental=true must not affect the release artifact.
@@ -52,6 +48,21 @@ if (-not $dxc) {
 }
 New-Item -ItemType Directory -Force (Join-Path $root "target\dxc") | Out-Null
 Copy-Item $dxc (Join-Path $root "target\dxc\dxcompiler.dll") -Force
+
+if ($Product -eq "app") {
+    $sherpaStage = Join-Path $root "target\sherpa"
+    New-Item -ItemType Directory -Force $sherpaStage | Out-Null
+    foreach ($dll in @("sherpa-onnx-c-api.dll", "onnxruntime.dll")) {
+        $src = Join-Path $root "target\$Profile\$dll"
+        if (-not (Test-Path -PathType Leaf $src)) {
+            $found = Get-ChildItem -Path (Join-Path $root "target\sherpa-onnx-prebuilt") -Recurse -Filter $dll -ErrorAction SilentlyContinue |
+                Select-Object -First 1 -ExpandProperty FullName
+            if (-not $found) { throw "Missing $dll for $package packaging" }
+            $src = $found
+        }
+        Copy-Item $src (Join-Path $sherpaStage $dll) -Force
+    }
+}
 
 # Licences, staged in target\licenses for the installer and the zip: the
 # notices (checked against Cargo.lock), each Rust crate's licence files, and

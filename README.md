@@ -48,7 +48,7 @@ NanaType 是为虚拟主播做的直播打字机。你在输入框里打字，�
     <td valign="top"><h4>📺 直接接入 OBS</h4>Windows 用 Spout2，macOS 用 Syphon，共享 GPU 纹理。展示框、历史记录和独立弹幕可分别输出，也可以捕获透明窗口。</td>
   </tr>
   <tr>
-    <td valign="top"><h4>🎙️ 语音输入</h4>优先使用系统识别，也可加载本机已有的 Whisper 离线模型；停顿后自动发送，编辑时自动让出。</td>
+    <td valign="top"><h4>🎙️ 语音输入</h4>优先使用系统识别，也可一键下载或离线导入 SenseVoice / Qwen3-ASR 纯 CPU 识别模型；停顿后自动发送，编辑时自动让出。</td>
     <td valign="top"><h4>🔗 主播工具联动</h4>VTube Studio 与 NanaLive 的表情、热键、参数与口型同步，标记按打字位置触发；另有 OSC 与本地 WebSocket 广播。</td>
   </tr>
   <tr>

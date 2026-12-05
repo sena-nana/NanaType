@@ -88,6 +88,9 @@ impl Controller {
     pub fn running(&self) -> bool {
         !matches!(self.phase, Phase::Paused | Phase::Error | Phase::Off)
     }
+    pub fn accepts_partial(&self, id: u64) -> bool {
+        self.running() && (self.pending.contains_key(&id) || id >= self.next)
+    }
     pub fn pending(&mut self, id: u64) {
         if self.running() && id >= self.next {
             self.pending.entry(id).or_insert(None);
@@ -292,8 +295,11 @@ mod tests {
         assert!(c.final_text(2, "duplicate".into()).is_empty());
         assert_eq!(c.final_text(1, "one".into()), ["one", "two"]);
         assert!(c.final_text(1, "again".into()).is_empty());
+        assert!(!c.accepts_partial(1));
+        assert!(c.accepts_partial(3));
         c.pause();
         assert!(c.final_text(3, "late".into()).is_empty());
+        assert!(!c.accepts_partial(3));
     }
     #[test]
     fn late_final_uses_audio_time_instead_of_result_time() {

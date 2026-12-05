@@ -131,6 +131,7 @@ impl super::App {
         } else {
             None
         };
+        let sent_plain = is_send.then(|| self.session.core.draft().plain_text());
         let fx = match super::chat::handle_command(
             &mut self.session.core,
             cmd,
@@ -157,7 +158,7 @@ impl super::App {
             }
             // The next line is in the editor before dictation picks it up.
             self.script_sent(script_line);
-            self.speech_sent(automatic);
+            self.speech_sent(automatic, sent_plain);
             self.ui.chat_target.set(None);
             let count = self.session.core.queued();
             let feedback = if count > 0 {

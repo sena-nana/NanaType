@@ -25,7 +25,7 @@ below identify those sections:
 | `NotoSansSC-OFL.txt` | NanaUI's interface font |
 | `KeySounds-CC0.txt`, `KeySounds-Bubble-CC-BY-3.0.txt` | The input window's keystroke sounds (mechanical keyboard, CC0 1.0; bubbles, CC BY 3.0), with their provenance |
 | `rust-crates.txt` | Every Rust crate's own licence files, written at packaging time, with the texts a crate's package leaves out from [packaging/crate-licenses](packaging/crate-licenses/README.md) (vendored Spout2 SDK, Tabler Icons, Symphonia's MPL-2.0, and upstream MIT texts) |
-| `WhisperCpp-MIT.txt`, `WhisperModel-MIT.txt`, `WebRTC-VAD-BSD.txt` | Offline speech inference, optional Whisper model and WebRTC/libfvad voice activity detection |
+| `WebRTC-VAD-BSD.txt` | WebRTC/libfvad fallback voice activity detection (`sherpa-onnx` / ONNX Runtime licences are included in `rust-crates.txt`) |
 | `libvpx-BSD.txt` | libvpx VP9 decoder, distributed through shiguredo_libvpx |
 | `dxc\` | The DirectX Shader Compiler's licence files, when the package was built from an official DXC release (see below) |
 
@@ -167,7 +167,7 @@ which NanaUI uses to compile its DirectX 12 shaders.
 
 ## Rust crates
 
-The 471 crates below are compiled into `nanatype.exe` (Windows, `x86_64-pc-windows-msvc`), as
+The 489 crates below are compiled into `nanatype.exe` (Windows, `x86_64-pc-windows-msvc`), as
 locked in `Cargo.lock`; NanaType's own crates are left out. Each crate's
 licence files ship in the `rust-crates.txt` section of `THIRD_PARTY_LICENSES.txt`.
 
@@ -187,11 +187,14 @@ licence files ship in the `rust-crates.txt` section of `THIRD_PARTY_LICENSES.txt
 
 - adler2 2.0.1 — <https://github.com/oyvindln/adler2>
 
-### Apache-2.0 (10)
+### Apache-2.0 (14)
 
 - codespan-reporting 0.13.1 — <https://github.com/brendanzab/codespan>
 - cpal 0.18.2 — <https://github.com/RustAudio/cpal>
 - glutin_wgl_sys 0.6.1 — <https://github.com/rust-windowing/glutin>
+- lzma-rust2 0.23.0 — <https://github.com/hasenbanck/lzma-rust2>
+- sherpa-onnx 2.0.3 — <https://github.com/k2-fsa/sherpa-onnx>
+- sherpa-onnx-sys 2.0.3 — <https://github.com/k2-fsa/sherpa-onnx>
 - shiguredo_libvpx 2026.2.0-canary.3 — <https://github.com/shiguredo/libvpx-rs>
 - spirv 0.4.0+sdk-1.4.341.0 — <https://github.com/gfx-rs/rspirv>
 - unicode-linebreak 0.1.5 — <https://github.com/axelf4/unicode-linebreak>
@@ -199,6 +202,7 @@ licence files ship in the `rust-crates.txt` section of `THIRD_PARTY_LICENSES.txt
 - winit-common 0.31.0-beta.4 — <https://github.com/rust-windowing/winit>
 - winit-core 0.31.0-beta.4 — <https://github.com/rust-windowing/winit>
 - winit-win32 0.31.0-beta.4 — <https://github.com/rust-windowing/winit>
+- zopfli 0.8.4 — <https://github.com/zopfli-rs/zopfli>
 
 ### Apache-2.0 AND ISC (1)
 
@@ -218,9 +222,10 @@ licence files ship in the `rust-crates.txt` section of `THIRD_PARTY_LICENSES.txt
 - moxcms 0.8.1 — <https://github.com/awxkee/moxcms>
 - pxfm 0.1.30 — <https://github.com/awxkee/pxfm>
 
-### Apache-2.0 OR CC0-1.0 OR MIT-0 (1)
+### Apache-2.0 OR CC0-1.0 OR MIT-0 (2)
 
 - constant_time_eq 0.4.2 — <https://github.com/cesarb/constant_time_eq>
+- constant_time_eq 0.6.2 — <https://codeberg.org/cesarb/constant_time_eq>
 
 ### Apache-2.0 OR GPL-2.0-only (1)
 
@@ -230,7 +235,7 @@ licence files ship in the `rust-crates.txt` section of `THIRD_PARTY_LICENSES.txt
 
 - rustls 0.23.46 — <https://github.com/rustls/rustls>
 
-### Apache-2.0 OR MIT (284)
+### Apache-2.0 OR MIT (293)
 
 - accesskit 0.25.2 — <https://github.com/AccessKit/accesskit>
 - accesskit_consumer 0.39.2 — <https://github.com/AccessKit/accesskit>
@@ -255,6 +260,7 @@ licence files ship in the `rust-crates.txt` section of `THIRD_PARTY_LICENSES.txt
 - block-buffer 0.12.1 — <https://github.com/RustCrypto/utils>
 - borsh 1.8.1 — <https://github.com/near/borsh-rs>
 - bumpalo 3.20.3 — <https://github.com/fitzgen/bumpalo>
+- bzip2 0.6.1 — <https://github.com/trifectatechfoundation/bzip2-rs>
 - cfg-if 1.0.4 — <https://github.com/rust-lang/cfg-if>
 - chacha20 0.10.2 — <https://github.com/RustCrypto/stream-ciphers>
 - chacha20poly1305 0.11.0 — <https://github.com/RustCrypto/AEADs>
@@ -284,6 +290,7 @@ licence files ship in the `rust-crates.txt` section of `THIRD_PARTY_LICENSES.txt
 - defmt 1.2.0 — <https://github.com/knurling-rs/defmt>
 - defmt-macros 1.2.0 — <https://github.com/knurling-rs/defmt>
 - defmt-parser 1.1.0 — <https://github.com/knurling-rs/defmt>
+- deranged 0.5.9 — <https://github.com/jhpratt/deranged>
 - digest 0.10.7 — <https://github.com/RustCrypto/traits>
 - digest 0.11.3 — <https://github.com/RustCrypto/traits>
 - displaydoc 0.2.7 — <https://github.com/yaahc/displaydoc>
@@ -297,6 +304,7 @@ licence files ship in the `rust-crates.txt` section of `THIRD_PARTY_LICENSES.txt
 - euclid 0.22.14 — <https://github.com/servo/euclid>
 - fastrand 2.5.0 — <https://github.com/smol-rs/fastrand>
 - fdeflate 0.3.7 — <https://github.com/image-rs/fdeflate>
+- filetime 0.2.30 — <https://github.com/alexcrichton/filetime>
 - flate2 1.1.10 — <https://github.com/rust-lang/flate2-rs>
 - fluent-bundle 0.16.0 — <https://github.com/projectfluent/fluent-rs>
 - fluent-langneg 0.13.1 — <https://github.com/projectfluent/fluent-langneg-rs>
@@ -397,6 +405,7 @@ licence files ship in the `rust-crates.txt` section of `THIRD_PARTY_LICENSES.txt
 - notify-types 2.1.0 — <https://github.com/notify-rs/notify>
 - num-bigint 0.5.1 — <https://github.com/rust-num/num-bigint>
 - num-complex 0.4.6 — <https://github.com/rust-num/num-complex>
+- num-conv 0.2.2 — <https://github.com/jhpratt/num-conv>
 - num-integer 0.1.47 — <https://github.com/rust-num/num-integer>
 - num-traits 0.2.19 — <https://github.com/rust-num/num-traits>
 - object 0.40.0 — <https://github.com/gimli-rs/object>
@@ -412,6 +421,7 @@ licence files ship in the `rust-crates.txt` section of `THIRD_PARTY_LICENSES.txt
 - polycool 0.4.0 — <https://github.com/linebender/kurbo>
 - portable-atomic 1.15.0 — <https://github.com/taiki-e/portable-atomic>
 - postcard 1.1.3 — <https://github.com/jamesmunns/postcard>
+- powerfmt 0.2.1 — <https://github.com/jhpratt/powerfmt>
 - prefix-trie 0.8.4 — <https://github.com/tiborschneider/prefix-trie>
 - presser 0.3.1 — <https://github.com/EmbarkStudios/presser>
 - primal-check 0.3.4 — <https://github.com/huonw/primal>
@@ -454,6 +464,7 @@ licence files ship in the `rust-crates.txt` section of `THIRD_PARTY_LICENSES.txt
 - smallvec 1.16.1 — <https://github.com/servo/rust-smallvec>
 - smol_str 0.3.6 — <https://github.com/rust-lang/rust-analyzer/tree/master/lib/smol_str>
 - socket2 0.6.5 — <https://github.com/rust-lang/socket2>
+- socks 0.3.4 — <https://github.com/sfackler/rust-socks>
 - stable_deref_trait 1.2.1 — <https://github.com/storyyeller/stable_deref_trait>
 - static_assertions 1.1.0 — <https://github.com/nvzqz/static-assertions-rs>
 - strength_reduce 0.2.4 — <http://github.com/ejmahler/strength_reduce>
@@ -463,11 +474,14 @@ licence files ship in the `rust-crates.txt` section of `THIRD_PARTY_LICENSES.txt
 - syn 3.0.6 — <https://github.com/dtolnay/syn>
 - sys-locale 0.3.2 — <https://github.com/1Password/sys-locale>
 - tagptr 0.2.0 — <https://github.com/oliver-giersch/tagptr>
+- tar 0.4.46 — <https://github.com/composefs/tar-rs>
 - tempfile 3.27.0 — <https://github.com/Stebalien/tempfile>
 - thiserror 1.0.69 — <https://github.com/dtolnay/thiserror>
 - thiserror 2.0.20 — <https://github.com/dtolnay/thiserror>
 - thiserror-impl 1.0.69 — <https://github.com/dtolnay/thiserror>
 - thiserror-impl 2.0.20 — <https://github.com/dtolnay/thiserror>
+- time 0.3.55 — <https://github.com/time-rs/time>
+- time-core 0.1.9 — <https://github.com/time-rs/time>
 - toml 1.1.7+spec-1.1.0 — <https://github.com/toml-rs/toml>
 - toml_datetime 1.1.2+spec-1.1.0 — <https://github.com/toml-rs/toml>
 - toml_edit 0.25.15+spec-1.1.0 — <https://github.com/toml-rs/toml>
@@ -574,13 +588,19 @@ licence files ship in the `rust-crates.txt` section of `THIRD_PARTY_LICENSES.txt
 - nanalive-spout 0.1.1 — <https://github.com/sena-nana/nanalive-spout>
 - nanalive-spout-sys 0.1.1 — <https://github.com/sena-nana/nanalive-spout>
 
-### BSD-3-Clause (5)
+### BSD-3-Clause (7)
 
 - curve25519-dalek 5.0.0 — <https://github.com/dalek-cryptography/curve25519-dalek/tree/main/curve25519-dalek>
 - ed25519-dalek 3.0.0 — <https://github.com/dalek-cryptography/curve25519-dalek/tree/main/ed25519-dalek>
 - subtle 2.6.1 — <https://github.com/dalek-cryptography/subtle>
 - tiny-skia 0.12.0 — <https://github.com/linebender/tiny-skia>
 - tiny-skia-path 0.12.0 — <https://github.com/linebender/tiny-skia/tree/master/path>
+- zstd 0.14.5 — <https://github.com/gyscos/zstd-rs>
+- zstd-safe 8.4.0 — <https://github.com/gyscos/zstd-rs>
+
+### BSD-3-Clause AND BSD-2-Clause (1)
+
+- zstd-sys 2.2.0+zstd.1.6.0 — <https://github.com/gyscos/zstd-rs>
 
 ### BSL-1.0 (2)
 
@@ -595,6 +615,10 @@ licence files ship in the `rust-crates.txt` section of `THIRD_PARTY_LICENSES.txt
 
 - blake3 1.8.7 — <https://github.com/BLAKE3-team/BLAKE3>
 
+### CC0-1.0 OR MIT-0 (1)
+
+- ppmd-rust 1.5.2 — <https://github.com/hasenbanck/ppmd-rust>
+
 ### CDLA-Permissive-2.0 (2)
 
 - webpki-roots 0.26.11 — <https://github.com/rustls/webpki-roots>
@@ -606,12 +630,13 @@ licence files ship in the `rust-crates.txt` section of `THIRD_PARTY_LICENSES.txt
 - rustls-webpki 0.103.15 — <https://github.com/rustls/webpki>
 - untrusted 0.9.0 — <https://github.com/briansmith/untrusted>
 
-### MIT (59)
+### MIT (60)
 
 - block2 0.6.2 — <https://github.com/madsmtm/objc2>
 - bytes 1.12.1 — <https://github.com/tokio-rs/bytes>
 - color_quant 1.1.0 — <https://github.com/image-rs/color_quant>
 - data-encoding 2.11.1 — <https://github.com/ia0/data-encoding>
+- deflate64 0.1.12 — <https://github.com/anatawa12/deflate64-rs>
 - dlib 0.5.3 — <https://github.com/elinorbgr/dlib>
 - ebml-iterable 0.7.1 — <https://github.com/austinleroy/ebml-iterable>
 - ebml-iterable-specification 0.4.0 — <https://github.com/austinleroy/ebml-iterable>
@@ -718,16 +743,15 @@ licence files ship in the `rust-crates.txt` section of `THIRD_PARTY_LICENSES.txt
 - zerovec 0.11.8 — <https://github.com/unicode-org/icu4x>
 - zerovec-derive 0.11.6 — <https://github.com/unicode-org/icu4x>
 
-### Unlicense (2)
-
-- whisper-rs 0.16.0 — <https://codeberg.org/tazz4843/whisper-rs>
-- whisper-rs-sys 0.15.0 — <https://codeberg.org/tazz4843/whisper-rs>
-
 ### Zlib (3)
 
 - foldhash 0.2.0 — <https://github.com/orlp/foldhash>
 - slotmap 1.1.1 — <https://github.com/orlp/slotmap>
 - zlib-rs 0.6.7 — <https://github.com/trifectatechfoundation/zlib-rs>
+
+### bzip2-1.0.6 (1)
+
+- libbz2-rs-sys 0.2.7 — <https://github.com/trifectatechfoundation/libbzip2-rs>
 
 <!-- END generated -->
 

@@ -7,7 +7,7 @@
 > **On this page:** [Voice modes](#voice-input) · [Recognition methods](#recognition-method-and-language) · [Model management](#recognition-method-and-language) · [Implementation and checks](#implementation-and-verification)
 
 
-The microphone button in the input window's bottom bar starts and stops voice input; the menu next to it switches the mode, resumes recognition and opens the settings. **Settings › Input › Voice** gathers the recognition method, microphone, language and pause length in one place, and chooses the local model under **Advanced** at the bottom of the page.
+The microphone button in the input window's bottom bar starts and stops voice input; the menu next to it switches the mode, resumes recognition and opens the settings. **Settings › Input › Voice** gathers the recognition method, microphone, language, offline model preset, network route, and style adaptation settings in one place.
 
 The voice mode is independent of the existing **Compose & send** / **Live mirror** modes:
 
@@ -38,17 +38,20 @@ Automatic sending goes through the normal send path, so it respects the playback
 
 - **macOS**: uses the Speech framework's `SFSpeechRecognizer`; the first run asks for microphone and speech recognition permission. When the system supports on-device recognition it is processed on the device; otherwise Apple's online service may be used. Permissions can be managed in System Settings.
 - **Windows**: uses the recognition engines installed for desktop SAPI; MSIX is not required. The available languages depend on the engines installed on the system. If no engine is available, pick the local model. If the microphone is unavailable, check Windows' microphone permission for desktop apps and the device connection.
-- **Local model**: a whisper.cpp Whisper model you choose, CPU inference, no Python or external recognition process needed. Audio never leaves the device. Chinese, English and Japanese are listed first; the other languages come from the backend's supported list. Automatic language detection is only available with the local model and never translates.
+- **Local model**: runs entirely on device CPU using `sherpa-onnx` (**SenseVoice INT8** or **Qwen3-ASR 0.6B INT8**) with Silero VAD segmentation (falling back to WebRTC VAD for offline-imported archives)—no Python, no external process, and zero GPU/VRAM usage. Audio never leaves your device. Automatic language detection is local and never translates.
+- **Browser online ASR (Web API)**: opens a loopback page in your default browser to use `SpeechRecognition` / `webkitSpeechRecognition`. Requires no local model download, though it relies on the browser vendor's online servers and may be blocked in restricted networks.
 
 The default recognition language follows the UI language. If a backend error occurs during recognition, NanaType does not silently carry on with another backend, to avoid mixed or duplicated results; the draft is kept and you can continue after changing the recognition method.
 
-NanaType no longer downloads a model; it loads one you have already downloaded. Under **Advanced** at the bottom of the page, click **Choose model file…**. **Stop using this model** only forgets the path; the file stays where it is.
+## Managed models, gaming load control, and style adaptation
 
-- Supported: whisper.cpp's GGML format (usually `ggml-*.bin`): every Whisper size from tiny to large and their quantized versions, and models of the same family converted to that format, such as distil-whisper, large-v3-turbo and fine-tunes.
-- English-only `.en` models recognize English only: they work with English or automatic detection, and report an error for any other language.
-- Choosing a file only checks its header; the model is fully loaded when recognition starts, and larger models take longer and use more memory.
-- A model that an earlier version downloaded to `speech/ggml-base-q5_1.bin` in the app data directory keeps being used until you choose another.
-- Models are available from [ggerganov/whisper.cpp](https://huggingface.co/ggerganov/whisper.cpp) among others; only use files from sources you trust, and follow the model's own license.
+No large models are bundled in the installer. On first use (or from **Settings › Input › Voice**), NanaType automatically downloads and unpacks the chosen preset into `<data_dir>/speech/models/`:
+
+- **SenseVoice Lightweight (Recommended, ~230 MB)**: default on-device engine supporting Chinese, English, Japanese, Korean, and Cantonese with minimal CPU and memory overhead.
+- **Qwen3-ASR 0.6B Multilingual (~990 MB)**: supports 52 languages and Chinese dialects, strong code-switching, and native context hotword biasing.
+- **Network-aware resumable downloads & offline import**: automatically detects update proxies, environment proxies, or Windows system proxies, probes direct/China mirrors in parallel when unproxied, resumes partial transfers over HTTP `Range`, and supports offline `.tar.bz2` archive import via **Import local archive…**.
+- **Steady CPU-only footprint**: local inference runs on low-priority CPU threads (Windows EcoQoS / macOS Utility QoS) with zero GPU/VRAM usage, avoiding frequent model reloads or quality degradation while displaying the estimated RAM, disk, and thread footprint right in Settings.
+- **Style adaptation & bounded vocabulary**: even when voice input and TTS are off, NanaType can continuously learn frequent terms, punctuation habits, and manual edit corrections (with an explicit on/off toggle and configurable vocabulary limit of 20–500 entries).
 
 The app does not keep recordings and never writes recognized text to the diagnostic logs. Third-party licenses ship with the app; see `THIRD_PARTY_NOTICES.md`.
 
@@ -75,4 +78,4 @@ NANATYPE_SPEECH_FIXTURES=/absolute/fixture/directory \
   cargo test -p nanatype-speech offline_fixtures -- --ignored --nocapture
 ```
 
-The directory contains a multilingual GGML model named `ggml-base-q5_1.bin` plus `jfk.wav`, `zh.wav` and `ja.wav` (16 kHz, mono PCM16). This test checks real local decoding and prints load time, inference time and real-time factor; it does not replace testing with a real microphone, permission prompts, system recognition quality or long live streams.
+The directory contains downloaded SenseVoice INT8 files under `speech/models/sense-voice-int8/` plus `jfk.wav`, `zh.wav` and `ja.wav` (16 kHz, mono PCM16). This test checks real local decoding and prints load time, inference time and real-time factor; it does not replace testing with a real microphone, permission prompts, system recognition quality or long live streams.

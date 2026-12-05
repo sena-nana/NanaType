@@ -28,9 +28,6 @@ target=$(rustc -vV | sed -n 's/^host: //p')
 export NANATYPE_BUILD_ID
 
 if [ "$build" = 1 ]; then
-    # The recognizer must not specialize to the packaging host's CPU.
-    GGML_NATIVE=OFF
-    export GGML_NATIVE
     # A local build.incremental=true must not affect the release artifact.
     NANATYPE_REQUIRE_RESOURCES=1 CARGO_INCREMENTAL=0 \
         cargo build --profile "$profile" -p "$package" --locked

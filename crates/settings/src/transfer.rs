@@ -60,7 +60,11 @@ const LOCAL: &[&str] = &[
 const INTEGRATIONS: &[&str] = &["/integrations", "/output/obs", "/assets/telegram"];
 
 /// Proxies whose `user:password@` is dropped from exports.
-const PROXIES: &[&str] = &["/update/proxy", "/assets/telegram/proxy"];
+const PROXIES: &[&str] = &[
+    "/update/proxy",
+    "/assets/telegram/proxy",
+    "/speech/download_proxy",
+];
 
 /// What a profile holds: how a stream looks, sounds and reads — the
 /// characters, playback, sounds, the skin and its adjustments, the overlay
