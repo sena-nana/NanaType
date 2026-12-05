@@ -40,8 +40,7 @@ fn authoring_popup_shell(
         )
         .key("input-popup-close")
         .on_cx(move |_, _: &Activate, cx| {
-            ui.input_popup.set(InputPopupPanel::None);
-            cx.dispatch_program_all(Msg::Window(WindowMsg::SetInputPopup(InputPopupPanel::None)));
+            InputPopupPanel::None.show(ui, cx);
         }),
     ));
 
@@ -109,10 +108,7 @@ pub fn popup_window(ui: Ui) -> AnyView {
                                 .size(ControlSize::Small),
                         )
                         .on_cx(move |_, _: &Activate, cx| {
-                            ui.input_popup.set(InputPopupPanel::None);
-                            cx.dispatch_program_all(Msg::Window(WindowMsg::SetInputPopup(
-                                InputPopupPanel::None,
-                            )));
+                            InputPopupPanel::None.show(ui, cx);
                             cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
                                 page: crate::ui::settings::Page::AssetsVoice,
                                 subtab: 1,

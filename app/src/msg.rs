@@ -740,8 +740,6 @@ pub enum WindowMsg {
     SetInputExtraHeight(f32),
     /// Show or close the independent floating popup window above Input.
     SetInputPopup(crate::ui::InputPopupPanel),
-    /// Delayed blur check to dismiss non-onboarding floating popup when focus leaves the app.
-    CheckInputPopupFocus(u64),
     /// Expand or collapse the QQ-style live chat pane inside Input.
     ToggleInputChat,
     /// Explicitly open or close the QQ-style live chat pane inside Input.

@@ -46,17 +46,11 @@ pub(super) fn register_sticker_drop(
         move |_, event: &nana_ui::runtime::FileDropEvent, cx| match event {
             nana_ui::runtime::FileDropEvent::Hovered { .. } => {
                 if ui.input_popup.get_untracked() != InputPopupPanel::Stickers {
-                    ui.input_popup.set(InputPopupPanel::Stickers);
-                    cx.dispatch_program_all(Msg::Window(WindowMsg::SetInputPopup(
-                        InputPopupPanel::Stickers,
-                    )));
+                    InputPopupPanel::Stickers.show(ui, cx);
                 }
             }
             nana_ui::runtime::FileDropEvent::Dropped { paths, .. } => {
-                ui.input_popup.set(InputPopupPanel::Stickers);
-                cx.dispatch_program_all(Msg::Window(WindowMsg::SetInputPopup(
-                    InputPopupPanel::Stickers,
-                )));
+                InputPopupPanel::Stickers.show(ui, cx);
                 cx.dispatch_program_all(Msg::Sticker(StickerMsg::ImportFolders(
                     paths.to_vec(),
                 )));
@@ -367,13 +361,7 @@ fn status_capsule(
 }
 
 fn toggle_popup_msg(ui: Ui, panel: InputPopupPanel) -> Msg {
-    let next = if ui.input_popup.get_untracked() == panel {
-        InputPopupPanel::None
-    } else {
-        panel
-    };
-    ui.input_popup.set(next);
-    Msg::Window(WindowMsg::SetInputPopup(next))
+    panel.toggled(ui).show_msg(ui)
 }
 
 fn popup_status_capsule(

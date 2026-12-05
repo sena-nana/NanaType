@@ -115,15 +115,6 @@ impl App {
             WindowMsg::SetInputPopup(panel) => {
                 self.set_input_popup(panel);
             }
-            WindowMsg::CheckInputPopupFocus(seq) => {
-                if seq == self.shell.windows.popup_focus_seq
-                    && !self.shell.windows.input_focused
-                    && !self.shell.windows.popup_focused
-                    && self.ui.input_popup.get_untracked().is_open()
-                {
-                    self.set_input_popup(crate::ui::InputPopupPanel::None);
-                }
-            }
             WindowMsg::ToggleInputChat => {
                 self.toggle_input_chat();
             }

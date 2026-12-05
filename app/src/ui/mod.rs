@@ -35,7 +35,7 @@ use nanatype_model::ChatRef;
 use nanatype_settings::{CloseAction, Settings};
 use nanatype_theme::Skin;
 
-use crate::msg::{GlobalAction, Shortcut};
+use crate::msg::{GlobalAction, Msg, Shortcut, WindowMsg};
 use crate::output::{OutputStatuses, RuntimeOutputSizes};
 use crate::services::hotkeys::HotkeyState;
 
@@ -280,6 +280,42 @@ pub enum InputPopupPanel {
 impl InputPopupPanel {
     pub const fn is_open(self) -> bool {
         !matches!(self, Self::None)
+    }
+
+    /// Show this panel in the popup window; [`Self::None`] closes it. The
+    /// views read the signal, which changes at once; the message has the
+    /// host open, place or hide the window.
+    pub fn show<V: nana_ui::runtime::View>(
+        self,
+        ui: Ui,
+        cx: &mut nana_ui::runtime::ViewContext<'_, V>,
+    ) {
+        cx.dispatch_program_all(self.show_msg(ui));
+    }
+
+    /// [`Self::show`] for a caller that sends the message itself.
+    pub fn show_msg(self, ui: Ui) -> Msg {
+        ui.input_popup.set(self);
+        Msg::Window(WindowMsg::SetInputPopup(self))
+    }
+
+    /// Show this panel, or close the popup when it is the one shown.
+    pub fn toggle<V: nana_ui::runtime::View>(
+        self,
+        ui: Ui,
+        cx: &mut nana_ui::runtime::ViewContext<'_, V>,
+    ) {
+        self.toggled(ui).show(ui, cx);
+    }
+
+    /// What toggling this panel shows: it, or nothing when it is the one
+    /// shown.
+    pub fn toggled(self, ui: Ui) -> Self {
+        if ui.input_popup.get_untracked() == self {
+            Self::None
+        } else {
+            self
+        }
     }
 
     /// Logical `(width, height)` for each floating popup mode at `1.0x` zoom.

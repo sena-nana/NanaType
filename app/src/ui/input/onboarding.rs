@@ -65,14 +65,12 @@ fn edit(f: impl FnOnce(&mut Settings) + Send + 'static) -> Msg {
 fn go_step(ui: Ui, n: u8) -> Msg {
     let clamped = n.min(ONBOARDING_STEPS.saturating_sub(1));
     ui.onboard_step.set(clamped);
-    ui.input_popup.set(InputPopupPanel::None);
     edit(move |s| s.general.onboarding_step = clamped)
 }
 
 fn finish_onboarding(ui: Ui) -> Msg {
     ui.shader_preview.set(false);
     ui.onboard_step.set(0);
-    ui.input_popup.set(InputPopupPanel::None);
     edit(|s| {
         s.general.onboarding_done = true;
         s.general.onboarding_step = 0;
@@ -190,7 +188,7 @@ fn header_row(ui: Ui) -> AnyView {
         .key("onboard-skip-button")
         .on_cx(move |_, _: &Activate, cx| {
             cx.dispatch_program_all(finish_onboarding(ui));
-            cx.dispatch_program_all(Msg::Window(WindowMsg::SetInputPopup(InputPopupPanel::None)));
+            InputPopupPanel::None.show(ui, cx);
         }),
     ))
     .into_any()
@@ -398,8 +396,7 @@ fn coach_card(ui: Ui) -> AnyView {
                 )
                 .key("onboard-open-target-btn")
                 .on_cx(move |_, _: &Activate, cx| {
-                    ui.input_popup.set(panel);
-                    cx.dispatch_program_all(Msg::Window(WindowMsg::SetInputPopup(panel)));
+                    panel.show(ui, cx);
                 })
                 .into_any()
             }
@@ -416,7 +413,7 @@ fn coach_card(ui: Ui) -> AnyView {
     .on_cx(move |_, _: &Activate, cx| {
         let cur = ui.onboard_step.get_untracked();
         cx.dispatch_program_all(go_step(ui, cur.saturating_sub(1)));
-        cx.dispatch_program_all(Msg::Window(WindowMsg::SetInputPopup(InputPopupPanel::None)));
+        InputPopupPanel::None.show(ui, cx);
     });
 
     let next_btn = widget(
@@ -436,10 +433,10 @@ fn coach_card(ui: Ui) -> AnyView {
         let cur = ui.onboard_step.get_untracked();
         if cur + 1 >= ONBOARDING_STEPS {
             cx.dispatch_program_all(finish_onboarding(ui));
-            cx.dispatch_program_all(Msg::Window(WindowMsg::SetInputPopup(InputPopupPanel::None)));
+            InputPopupPanel::None.show(ui, cx);
         } else {
             cx.dispatch_program_all(go_step(ui, cur + 1));
-            cx.dispatch_program_all(Msg::Window(WindowMsg::SetInputPopup(InputPopupPanel::None)));
+            InputPopupPanel::None.show(ui, cx);
         }
     });
 

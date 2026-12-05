@@ -131,8 +131,7 @@ pub(super) fn overlay_card_shell_with_footer(
     )
     .key("input-popup-close")
     .on_cx(move |_, _: &Activate, cx| {
-        ui.input_popup.set(InputPopupPanel::None);
-        cx.dispatch_program_all(Msg::Window(WindowMsg::SetInputPopup(InputPopupPanel::None)));
+        InputPopupPanel::None.show(ui, cx);
     });
 
     let header = widget(
@@ -318,8 +317,7 @@ pub(super) fn live_windows_card(ui: Ui) -> AnyView {
     )
     .key("input-output-open-settings")
     .on_cx(move |_, _: &Activate, cx| {
-        ui.input_popup.set(InputPopupPanel::None);
-        cx.dispatch_program_all(Msg::Window(WindowMsg::SetInputPopup(InputPopupPanel::None)));
+        InputPopupPanel::None.show(ui, cx);
         cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
             page: Page::StreamExtend,
             subtab: 0,
@@ -672,8 +670,7 @@ pub(super) fn appearance_card(ui: Ui) -> AnyView {
                 .size(ControlSize::Small),
         )
         .on_cx(move |_, _: &Activate, cx| {
-            ui.input_popup.set(InputPopupPanel::None);
-            cx.dispatch_program_all(Msg::Window(WindowMsg::SetInputPopup(InputPopupPanel::None)));
+            InputPopupPanel::None.show(ui, cx);
             cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
                 page: Page::LookPlayback,
                 subtab: 0,
@@ -696,8 +693,7 @@ pub(super) fn appearance_card(ui: Ui) -> AnyView {
                 .size(ControlSize::Small),
         )
         .on_cx(move |_, _: &Activate, cx| {
-            ui.input_popup.set(InputPopupPanel::None);
-            cx.dispatch_program_all(Msg::Window(WindowMsg::SetInputPopup(InputPopupPanel::None)));
+            InputPopupPanel::None.show(ui, cx);
             cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
                 page: Page::RolesProfiles,
                 subtab: 0,
@@ -864,8 +860,7 @@ pub(super) fn character_card(ui: Ui) -> AnyView {
         )
         .key("input-character-open-settings")
         .on_cx(move |_, _: &Activate, cx| {
-            ui.input_popup.set(InputPopupPanel::None);
-            cx.dispatch_program_all(Msg::Window(WindowMsg::SetInputPopup(InputPopupPanel::None)));
+            InputPopupPanel::None.show(ui, cx);
             cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
                 page: Page::RolesProfiles,
                 subtab: 0,
@@ -977,10 +972,7 @@ pub(super) fn mode_card(ui: Ui) -> AnyView {
                     )),
                 )
                 .on_cx(move |_, _: &Activate, cx| {
-                    ui.input_popup.set(InputPopupPanel::None);
-                    cx.dispatch_program_all(Msg::Window(WindowMsg::SetInputPopup(
-                        InputPopupPanel::None,
-                    )));
+                    InputPopupPanel::None.show(ui, cx);
                     cx.dispatch_program_all(controls::edit(move |s| s.general.input_mode = mode));
                     if mode == InputMode::Script {
                         cx.dispatch_program_all(Msg::Window(WindowMsg::Show(WindowKind::Script)));

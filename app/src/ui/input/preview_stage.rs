@@ -219,10 +219,7 @@ fn no_output_banner(ui: Ui) -> AnyView {
                 )
                 .key("input-no-output-connect-obs")
                 .on_cx(move |_, _: &Activate, cx| {
-                    ui.input_popup.set(InputPopupPanel::Output);
-                    cx.dispatch_program_all(Msg::Window(WindowMsg::SetInputPopup(
-                        InputPopupPanel::Output,
-                    )));
+                    InputPopupPanel::Output.show(ui, cx);
                     cx.dispatch_program_all(Msg::Window(WindowMsg::DismissNoOutputHint));
                 }),
                 widget(

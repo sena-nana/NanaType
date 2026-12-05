@@ -675,28 +675,12 @@ impl RuntimeProgram for Host {
                 {
                     self.app.update(msg);
                 }
-                if id == WindowKind::Input.id() {
-                    self.app.shell.windows.input_focused = focused;
-                } else if id == WindowKind::InputPopup.id() {
-                    self.app.shell.windows.popup_focused = focused;
-                }
-                if matches!(
-                    WindowKind::from_id(id),
-                    Some(WindowKind::Input | WindowKind::InputPopup)
-                ) {
-                    self.app.shell.windows.popup_focus_seq =
-                        self.app.shell.windows.popup_focus_seq.wrapping_add(1);
-                    if !focused
-                        && !self.app.shell.windows.input_focused
-                        && !self.app.shell.windows.popup_focused
-                        && crate::ui::effective_input_popup_untracked(self.app.ui).is_open()
-                    {
-                        let seq = self.app.shell.windows.popup_focus_seq;
-                        self.app.session.scheduler.post_after(
-                            std::time::Duration::from_millis(60),
-                            Msg::Window(WindowMsg::CheckInputPopupFocus(seq)),
-                        );
-                    }
+            }
+            // The host is closing the popup: the focus left it and Input, or
+            // an Escape nothing else took reached one of them.
+            WindowEvent::PopupDismissed { id, .. } => {
+                if id == WindowKind::InputPopup.id() {
+                    self.app.set_input_popup(crate::ui::InputPopupPanel::None);
                 }
             }
             WindowEvent::Moved { id, geometry } => {

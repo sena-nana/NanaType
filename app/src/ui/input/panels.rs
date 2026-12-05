@@ -1,12 +1,6 @@
 use super::toolbar::{GLYPH, TARGET, Tip, tool_button};
 use super::*;
-use crate::msg::WindowMsg;
 use crate::ui::InputPopupPanel;
-
-fn close_popup<C: nana_ui::runtime::View>(ui: Ui, cx: &mut nana_ui::runtime::ViewContext<'_, C>) {
-    ui.input_popup.set(InputPopupPanel::None);
-    cx.dispatch_program_all(Msg::Window(WindowMsg::SetInputPopup(InputPopupPanel::None)));
-}
 
 /// A colour swatch in the colour and outline panels.
 const SWATCH: f32 = 26.0;
@@ -91,13 +85,7 @@ pub(super) fn color_face(ui: Ui) -> AnyView {
             }
         })
         .on_cx(move |_, _: &Activate, cx| {
-            let next = if ui.input_popup.get_untracked() == InputPopupPanel::Color {
-                InputPopupPanel::None
-            } else {
-                InputPopupPanel::Color
-            };
-            ui.input_popup.set(next);
-            cx.dispatch_program_all(Msg::Window(WindowMsg::SetInputPopup(next)));
+            InputPopupPanel::Color.toggle(ui, cx);
         });
     widget(Stack::row(0.0).with_layout(|l| {
         l.position = PositionSpec::Relative;
@@ -144,7 +132,7 @@ pub(super) fn color_panel(ui: Ui) -> AnyView {
                     let color = c(rgba);
                     widget(swatch_button(hex.to_string(), color))
                         .on_cx(move |_, _: &Activate, cx| {
-                            close_popup(ui, cx);
+                            InputPopupPanel::None.show(ui, cx);
                             cx.dispatch_program_all(act(Tool::Color(rgba)));
                         })
                         .into_any()
@@ -174,7 +162,7 @@ pub(super) fn color_panel(ui: Ui) -> AnyView {
             let [r, g, b, a] = picked.get_untracked();
             let to = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
             let rgba = Rgba8::rgba(to(r), to(g), to(b), to(a)); // design-tokens: data
-            close_popup(ui, cx);
+            InputPopupPanel::None.show(ui, cx);
             cx.dispatch_program_all(act(Tool::Color(rgba)));
         }),)),
     ))
@@ -197,7 +185,7 @@ fn panel_action(
     widget(Button::new(label).size(ControlSize::Small))
         .on_cx(move |_, _: &Activate, cx| {
             if let Some(tool) = action() {
-                close_popup(ui, cx);
+                InputPopupPanel::None.show(ui, cx);
                 cx.dispatch_program_all(act(tool));
             }
         })
@@ -321,7 +309,7 @@ fn font_matches(ui: Ui, typed: Signal<String>) -> AnyView {
                     )
                     .key(format!("font-match-{name}"))
                     .on_cx(move |_, _: &Activate, cx| {
-                        close_popup(ui, cx);
+                        InputPopupPanel::None.show(ui, cx);
                         cx.dispatch_program_all(act(Tool::Font(Some(
                             nanatype_model::FontSlot::Family(name.clone()),
                         ))));
@@ -394,7 +382,7 @@ pub(super) fn font_panel(ui: Ui) -> AnyView {
                     .on(move |e: &TextChanged| family.set(e.value.to_string()))
                     .on_cx(move |_, _: &TextSubmitted, cx| {
                         if let Some(tool) = selected() {
-                            close_popup(ui, cx);
+                            InputPopupPanel::None.show(ui, cx);
                             cx.dispatch_program_all(act(tool));
                         }
                     }),
@@ -414,7 +402,7 @@ pub(super) fn font_panel(ui: Ui) -> AnyView {
                     )
                     .key("font-import")
                     .on_cx(move |_, _: &Activate, cx| {
-                        close_popup(ui, cx);
+                        InputPopupPanel::None.show(ui, cx);
                         cx.dispatch_program_all(Msg::ImportFont(
                             crate::msg::FontImportFor::Selection,
                         ));
@@ -482,7 +470,7 @@ pub(super) fn ruby_panel(ui: Ui) -> AnyView {
             .on_cx(move |_, _: &TextSubmitted, cx| {
                 let r = reading.get_untracked();
                 if !r.trim().is_empty() {
-                    close_popup(ui, cx);
+                    InputPopupPanel::None.show(ui, cx);
                     cx.dispatch_program_all(act(Tool::Ruby(r)));
                 }
             }),
@@ -495,13 +483,13 @@ pub(super) fn ruby_panel(ui: Ui) -> AnyView {
             .on_cx(move |_, _: &Activate, cx| {
                 let r = reading.get_untracked();
                 if !r.trim().is_empty() {
-                    close_popup(ui, cx);
+                    InputPopupPanel::None.show(ui, cx);
                     cx.dispatch_program_all(act(Tool::Ruby(r)));
                 }
             }),
             widget(Button::new(ui.now_t("tb-ruby-remove")).size(ControlSize::Small)).on_cx(
                 move |_, _: &Activate, cx| {
-                    close_popup(ui, cx);
+                    InputPopupPanel::None.show(ui, cx);
                     cx.dispatch_program_all(act(Tool::Ruby(String::new())));
                 },
             ),
@@ -524,7 +512,7 @@ pub(super) fn stroke_panel(ui: Ui) -> AnyView {
     let press = move |button: Button, tool: Tool| -> AnyView {
         widget(button)
             .on_cx(move |_, _: &Activate, cx| {
-                close_popup(ui, cx);
+                InputPopupPanel::None.show(ui, cx);
                 cx.dispatch_program_all(act(tool.clone()));
             })
             .into_any()

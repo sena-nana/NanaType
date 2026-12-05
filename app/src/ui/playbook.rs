@@ -274,10 +274,7 @@ pub fn overlay_panel(ui: Ui) -> AnyView {
                 )
                 .key("playbook-close")
                 .on_cx(move |_, _: &Activate, cx| {
-                    ui.input_popup.set(InputPopupPanel::None);
-                    cx.dispatch_program_all(Msg::Window(WindowMsg::SetInputPopup(
-                        InputPopupPanel::None,
-                    )));
+                    InputPopupPanel::None.show(ui, cx);
                 }),
             ));
 
@@ -441,18 +438,12 @@ fn dispatch_card_action(
 ) {
     let mut close_overlay = || {
         if in_overlay {
-            ui.input_popup.set(InputPopupPanel::None);
-            cx.dispatch_program_all(Msg::Window(WindowMsg::SetInputPopup(
-                InputPopupPanel::None,
-            )));
+            InputPopupPanel::None.show(ui, cx);
         }
     };
     match kind {
         CardActionKind::OpenStickersDrawer => {
-            ui.input_popup.set(InputPopupPanel::Stickers);
-            cx.dispatch_program_all(Msg::Window(WindowMsg::SetInputPopup(
-                InputPopupPanel::Stickers,
-            )));
+            InputPopupPanel::Stickers.show(ui, cx);
             if !in_overlay {
                 cx.dispatch_program_all(Msg::Window(WindowMsg::Show(WindowKind::Input)));
             }
@@ -469,10 +460,7 @@ fn dispatch_card_action(
             cx.dispatch_program_all(Msg::Core(Cmd::SendMarkup(line)));
         }
         CardActionKind::OpenEffectsDrawer => {
-            ui.input_popup.set(InputPopupPanel::Effects);
-            cx.dispatch_program_all(Msg::Window(WindowMsg::SetInputPopup(
-                InputPopupPanel::Effects,
-            )));
+            InputPopupPanel::Effects.show(ui, cx);
             if !in_overlay {
                 cx.dispatch_program_all(Msg::Window(WindowMsg::Show(WindowKind::Input)));
             }

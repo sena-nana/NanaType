@@ -108,10 +108,7 @@ pub(super) fn card(ui: Ui) -> AnyView {
     )
     .key("input-quick-playbook")
     .on_cx(move |_, _: &Activate, cx| {
-        ui.input_popup.set(InputPopupPanel::Playbook);
-        cx.dispatch_program_all(Msg::Window(WindowMsg::SetInputPopup(
-            InputPopupPanel::Playbook,
-        )));
+        InputPopupPanel::Playbook.show(ui, cx);
     });
 
     let cheatsheet_btn = widget(
@@ -122,10 +119,7 @@ pub(super) fn card(ui: Ui) -> AnyView {
     )
     .key("input-quick-cheatsheet")
     .on_cx(move |_, _: &Activate, cx| {
-        ui.input_popup.set(InputPopupPanel::CheatSheet);
-        cx.dispatch_program_all(Msg::Window(WindowMsg::SetInputPopup(
-            InputPopupPanel::CheatSheet,
-        )));
+        InputPopupPanel::CheatSheet.show(ui, cx);
     });
 
     let full_settings_btn = widget(
@@ -136,8 +130,7 @@ pub(super) fn card(ui: Ui) -> AnyView {
     )
     .key("input-quick-open-settings")
     .on_cx(move |_, _: &Activate, cx| {
-        ui.input_popup.set(InputPopupPanel::None);
-        cx.dispatch_program_all(Msg::Window(WindowMsg::SetInputPopup(InputPopupPanel::None)));
+        InputPopupPanel::None.show(ui, cx);
         cx.dispatch_program_all(Msg::Window(WindowMsg::OpenSettings));
     });
 

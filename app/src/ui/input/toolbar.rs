@@ -1,6 +1,5 @@
 use super::panels::color_face;
 use super::*;
-use crate::msg::WindowMsg;
 use crate::ui::InputPopupPanel;
 use crate::windows::TOOLBAR_H;
 
@@ -287,13 +286,7 @@ fn popup_tool(
             apply_coach_highlight(b, &base_style, hl);
         })
         .on_cx(move |_, _: &Activate, cx| {
-            let next = if ui.input_popup.get_untracked() == target {
-                InputPopupPanel::None
-            } else {
-                target
-            };
-            ui.input_popup.set(next);
-            cx.dispatch_program_all(Msg::Window(WindowMsg::SetInputPopup(next)));
+            target.toggle(ui, cx);
         })
 }
 
@@ -333,8 +326,7 @@ pub(super) fn more_tools_card(ui: Ui) -> AnyView {
             )),
         )
         .on_cx(move |_, _: &Activate, cx| {
-            ui.input_popup.set(InputPopupPanel::None);
-            cx.dispatch_program_all(Msg::Window(WindowMsg::SetInputPopup(InputPopupPanel::None)));
+            InputPopupPanel::None.show(ui, cx);
             cx.dispatch_program_all(msg());
         })
         .into_any()
@@ -372,8 +364,7 @@ pub(super) fn more_tools_card(ui: Ui) -> AnyView {
             )),
         )
         .on_cx(move |_, _: &Activate, cx| {
-            ui.input_popup.set(target);
-            cx.dispatch_program_all(Msg::Window(WindowMsg::SetInputPopup(target)));
+            target.show(ui, cx);
         })
         .into_any()
     };
@@ -523,13 +514,7 @@ pub(super) fn toolbar(ui: Ui) -> AnyView {
                 }
             })
             .on_cx(move |_, _: &Activate, cx| {
-                let next = if ui.input_popup.get_untracked() == InputPopupPanel::VoiceOptions {
-                    InputPopupPanel::None
-                } else {
-                    InputPopupPanel::VoiceOptions
-                };
-                ui.input_popup.set(next);
-                cx.dispatch_program_all(Msg::Window(WindowMsg::SetInputPopup(next)));
+                InputPopupPanel::VoiceOptions.toggle(ui, cx);
             })
             .into_any();
         let voice_split = widget(
