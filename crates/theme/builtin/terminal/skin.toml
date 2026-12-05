@@ -33,14 +33,6 @@ border_width = 1.5
 color = "#0d0a05f2"
 radius = 6.0
 
-[dialogue.box.frame]
-fill = true
-image = "still.png"
-layout_inset = false
-repeat = false
-scale = 1.0
-slice = [28, 28, 16, 72]
-
 [[dialogue.box.shadows]]
 blur = 8.0
 color = "#00000059"
@@ -79,7 +71,6 @@ size = 14.0
 [dialogue.responsive.portrait]
 decor = []
 padding = [20.0, 24.0, 56.0, 72.0]
-unset = ["box.frame"]
 
 [dialogue.responsive.portrait.box]
 
@@ -101,7 +92,6 @@ target = "artwork"
 [dialogue.responsive.single_line]
 decor = []
 padding = [20.0, 10.0, 32.0, 10.0]
-unset = ["box.frame"]
 
 [dialogue.responsive.single_line.box]
 margin = [0.0, 0.0, 0.0, 0.0]
@@ -130,7 +120,6 @@ portrait = false
 [dialogue.responsive.rules.layout]
 decor = []
 padding = [14.0, 38.0, 14.0, 14.0]
-unset = ["box.frame"]
 
 [dialogue.responsive.rules.layout.box]
 radius = 5.0
@@ -150,7 +139,6 @@ portrait = false
 [dialogue.responsive.rules.layout]
 decor = []
 padding = [14.0, 38.0, 14.0, 14.0]
-unset = ["box.frame"]
 
 [dialogue.responsive.rules.layout.box]
 radius = 5.0
@@ -195,7 +183,7 @@ max_width = 200.0
 [dialogue.responsive.rules.layout]
 decor = []
 padding = [10.0, 12.0, 10.0, 12.0]
-unset = ["box.frame", "nameplate.text_shadow"]
+unset = ["nameplate.text_shadow"]
 
 [dialogue.responsive.rules.layout.box]
 
@@ -338,7 +326,7 @@ intensity = 1.0
 params = []
 period_s = 16.0
 source = "artwork.wgsl"
-static_fallback = false
+static_fallback = true
 textures = []
 
 [shaders.compact_print]

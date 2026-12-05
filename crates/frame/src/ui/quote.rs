@@ -415,7 +415,7 @@ mod tests {
             let places = [
                 (
                     "display",
-                    backdrop(d.box_.color, d.box_.frame.is_some()),
+                    backdrop(d.box_.color, skin.has_dialogue_artwork()),
                     &d.reply,
                     d.text.color,
                 ),

@@ -18,6 +18,11 @@ static COST_BUDGET: AtomicU64 = AtomicU64::new(DEFAULT_COST_BUDGET);
 const BUDGET_WINDOW: Duration = Duration::from_secs(1);
 /// Programs drawn this close to a device's last draw share its loss.
 const LOSS_WINDOW: Duration = Duration::from_secs(2);
+static POLICY_EPOCH: AtomicU64 = AtomicU64::new(0);
+
+fn bump_policy_epoch() {
+    POLICY_EPOCH.fetch_add(1, Ordering::Relaxed);
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum DisableReason {
@@ -75,6 +80,7 @@ pub(super) fn short(hash: &str) -> &str {
 #[derive(Default)]
 pub(super) struct PolicyStore {
     states: HashMap<String, ShaderPolicyState>,
+    disable_reasons: HashMap<String, String>,
     device_losses: HashMap<String, u8>,
     guard: Guard,
     generations: DeviceGenerations,
@@ -117,6 +123,30 @@ impl PolicyStore {
         !self.notices.is_empty()
     }
 
+    pub fn disable_reason(&self, hash: &str) -> Option<&str> {
+        self.disable_reasons
+            .get(hash)
+            .map(String::as_str)
+            .or_else(|| match self.states.get(hash) {
+                Some(ShaderPolicyState::Disabled(DisableReason::OverBudget)) => {
+                    Some("over the GPU budget")
+                }
+                Some(ShaderPolicyState::Disabled(DisableReason::OverBudgetWhenFrozen)) => {
+                    Some("over the GPU budget even when frozen")
+                }
+                Some(ShaderPolicyState::Disabled(DisableReason::DeviceLostTwice)) => {
+                    Some("the GPU device was lost twice while it ran")
+                }
+                Some(ShaderPolicyState::Disabled(DisableReason::CompileFailed)) => {
+                    Some("shader compilation failed")
+                }
+                Some(ShaderPolicyState::Disabled(DisableReason::CrashGuard)) => {
+                    Some("blocked after an earlier GPU driver crash")
+                }
+                _ => None,
+            })
+    }
+
     pub fn take_notices(&mut self) -> Vec<String> {
         std::mem::take(&mut self.notices)
     }
@@ -125,12 +155,20 @@ impl PolicyStore {
         let losses = self.device_losses.entry(hash.to_owned()).or_default();
         *losses = (*losses).max(2);
         let was_disabled = self.is_disabled(hash);
-        self.states
-            .insert(hash.to_owned(), ShaderPolicyState::Disabled(reason));
-        if !was_disabled && let Some(why) = why {
-            nanatype_diag::report!(crate::diag::SHADER_DISABLED; "{}: {why}", short(hash));
-            self.notices
-                .push(format!("Skin shader {} disabled: {why}", short(hash)));
+        if self
+            .states
+            .insert(hash.to_owned(), ShaderPolicyState::Disabled(reason))
+            != Some(ShaderPolicyState::Disabled(reason))
+        {
+            bump_policy_epoch();
+        }
+        if let Some(why) = why {
+            self.disable_reasons.insert(hash.to_owned(), why.to_owned());
+            if !was_disabled {
+                nanatype_diag::report!(crate::diag::SHADER_DISABLED; "{}: {why}", short(hash));
+                self.notices
+                    .push(format!("Skin shader {} disabled: {why}", short(hash)));
+            }
         }
     }
 
@@ -138,11 +176,16 @@ impl PolicyStore {
         let losses = self.device_losses.entry(hash.to_owned()).or_default();
         *losses += 1;
         let was_disabled = self.is_disabled(hash);
-        self.states.insert(
+        if self.states.insert(
             hash.to_owned(),
             ShaderPolicyState::Disabled(DisableReason::CompileFailed),
-        );
+        ) != Some(ShaderPolicyState::Disabled(DisableReason::CompileFailed))
+        {
+            bump_policy_epoch();
+        }
+        self.disable_reasons.insert(hash.to_owned(), err.to_owned());
         if !was_disabled {
+            nanatype_diag::report!(crate::diag::SHADER_DISABLED; "{}: {err}", short(hash));
             self.notices
                 .push(format!("Skin shader {} disabled: {err}", short(hash)));
         }
@@ -171,7 +214,11 @@ impl PolicyStore {
 
     pub fn retry_disabled(&mut self) {
         self.guard.reset();
+        if !self.states.is_empty() {
+            bump_policy_epoch();
+        }
         self.states.clear();
+        self.disable_reasons.clear();
         self.device_losses.clear();
     }
 
@@ -201,10 +248,17 @@ impl PolicyStore {
             self.devices.retain(|(g, _)| *g != retired);
             self.last_drawn.retain(|(g, _), _| *g != retired);
         }
+        let before = self.states.len();
         self.states.retain(|hash, state| {
             !matches!(state, ShaderPolicyState::Disabled(_))
                 || self.device_losses.get(hash).copied().unwrap_or(0) >= 2
         });
+        self.disable_reasons.retain(|hash, _| {
+            matches!(self.states.get(hash), Some(ShaderPolicyState::Disabled(_)))
+        });
+        if self.states.len() != before {
+            bump_policy_epoch();
+        }
         retired
     }
 
@@ -248,8 +302,13 @@ impl PolicyStore {
                 .map(|(h, v)| (h.to_owned(), v));
             match verdict {
                 Some((hash, Verdict::Freeze)) if !self.is_throttled(&hash) => {
-                    self.states
-                        .insert(hash.clone(), ShaderPolicyState::Throttled);
+                    if self
+                        .states
+                        .insert(hash.clone(), ShaderPolicyState::Throttled)
+                        != Some(ShaderPolicyState::Throttled)
+                    {
+                        bump_policy_epoch();
+                    }
                     let why = "over the GPU budget, now frozen";
                     nanatype_diag::report!(crate::diag::SHADER_DISABLED; "{}: {why}", short(&hash));
                     self.notices
@@ -337,8 +396,16 @@ pub fn retry_disabled() {
     super::renderer::clear_reported();
 }
 
+pub fn has_notices() -> bool {
+    store().has_notices()
+}
+
 pub fn take_notices() -> Vec<String> {
     store().take_notices()
+}
+
+pub fn policy_epoch() -> u64 {
+    POLICY_EPOCH.load(Ordering::Relaxed)
 }
 
 pub(super) fn stopped(hash: &str) -> bool {
@@ -347,6 +414,21 @@ pub(super) fn stopped(hash: &str) -> bool {
 
 pub(super) fn throttled(hash: &str) -> bool {
     store().is_throttled(hash)
+}
+
+pub(super) fn disabled(hash: &str) -> bool {
+    store().is_disabled(hash)
+}
+
+pub(super) fn disable_reason(hash: &str) -> Option<String> {
+    store().disable_reason(hash).map(str::to_owned)
+}
+
+#[cfg(test)]
+pub(in crate::ui) fn disable_for_test(hash: &str, detail: &str) {
+    let mut s = store();
+    s.disable(hash, DisableReason::CompileFailed, None);
+    s.disable_reasons.insert(hash.to_owned(), detail.to_owned());
 }
 
 /// Put the material program keyed `key` under the effects' protection.

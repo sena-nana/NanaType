@@ -684,6 +684,9 @@ impl App {
         }
         if sections.contains(SettingsSections::EFFECTS_RETRY) {
             crate::ui::shader_effects::retry_disabled();
+            self.ui
+                .shader_epoch
+                .set_if_changed(crate::ui::shader_effects::policy_epoch());
         }
         if sections.contains(SettingsSections::REDUCED_MOTION) {
             self.sync_reduced_motion();

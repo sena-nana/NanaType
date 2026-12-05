@@ -99,3 +99,4 @@ skin-params-text-too-long = { $max } 文字以内で入力してください
 skin-params-text-empty = 空にはできません
 skin-params-text-control = 改行や制御文字は使えません
 skin-params-contrast = { $foreground } と { $background } のコントラスト比は { $ratio }:1 です。{ $min }:1 以上を推奨します
+skin-shader-failed = スキンシェーダーの描画に失敗しました：{ $detail }

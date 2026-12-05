@@ -99,3 +99,4 @@ skin-params-text-too-long = 最多 { $max } 個字
 skin-params-text-empty = 不能為空
 skin-params-text-control = 不能包含換行或控制字元
 skin-params-contrast = { $foreground }與{ $background }的對比度為 { $ratio }:1，建議不低於 { $min }:1
+skin-shader-failed = 皮膚著色器算繪失敗：{ $detail }

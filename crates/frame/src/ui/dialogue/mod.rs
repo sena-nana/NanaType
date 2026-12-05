@@ -35,29 +35,7 @@ mod decor_tests {
 
     use super::super::Stage;
     use super::super::overflow;
-    use super::chrome::{box_surface_for, nameplate};
-
-    #[test]
-    fn artwork_keeps_its_static_frame_as_a_runtime_fallback() {
-        let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
-        let skin = registry.load("nanatype.celestial").unwrap().skin;
-        let resolved = skin.resolve_dialogue((920.0, 220.0));
-        let surface = box_surface_for(
-            &skin,
-            &resolved,
-            resolved
-                .dialogue
-                .box_
-                .frame
-                .as_ref()
-                .map(|_| String::from("file:///still.png")),
-            true,
-        );
-        assert!(
-            surface.frame.is_some(),
-            "an artwork shader must keep its static frame underneath"
-        );
-    }
+    use super::chrome::nameplate;
 
     #[test]
     fn below_shader_decor_is_not_duplicated_across_decor_and_shader_art() {
@@ -760,6 +738,375 @@ mod decor_tests {
                 "{skin_id}: medium box must be horizontally centered: port={medium:?}, center={medium_center}"
             );
         }
+    }
+
+    #[test]
+    fn artwork_uses_shader_only_and_surfaces_explicit_error_on_failure() {
+        use nana_ui::runtime::{DocumentId, RuntimeDocument};
+        use nana_ui_devtools::agent::{AgentSession, RuntimeAgentSession};
+
+        let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        for name in [
+            "celestial",
+            "citrus",
+            "forest",
+            "gothic",
+            "lantern",
+            "tidal",
+            "bubble",
+            "livechat",
+            "night",
+            "pixel",
+            "rpg",
+            "sakura",
+            "terminal",
+        ] {
+            let skin = registry.load(&format!("nanatype.{name}")).unwrap().skin;
+            assert!(
+                skin.dialogue.box_.frame.is_none(),
+                "{name}: live-artwork skin must not define a static fallback box.frame"
+            );
+            assert!(
+                skin.shaders["artwork"].static_fallback,
+                "{name}: live-artwork skin must bake its frozen frame via static_fallback"
+            );
+            assert_eq!(
+                skin.meta.preview.as_deref(),
+                Some("preview.png"),
+                "{name}: live-artwork skin must publish preview.png via meta.preview"
+            );
+        }
+
+        let preview_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../theme/builtin/lantern/preview.png");
+        let preview_url = crate::assets::file_url(&preview_path);
+        let urls = Arc::new(HashMap::from([(
+            String::from("skin:preview.png"),
+            preview_url,
+        )]));
+
+        for skin_id in [
+            "nanatype.celestial",
+            "nanatype.tidal",
+            "nanatype.lantern",
+            "nanatype.pixel",
+            "nanatype.sakura",
+        ] {
+            let skin = registry.load(skin_id).unwrap().skin;
+            let mut settings = nanatype_settings::Settings::default();
+            settings.skin.advanced_effects = true;
+            settings.skin.motion = true;
+            let ui = Stage::new(
+                Arc::new(settings),
+                skin.clone(),
+                nanatype_i18n::Locale::ZhCn,
+            );
+            ui.asset_urls.set(urls.clone());
+            ui.reduced_motion.set(false);
+            let text = nanatype_markup::parse("测试文本").doc;
+            ui.display.update(|v| {
+                let v = Arc::make_mut(v);
+                v.empty = false;
+                v.doc = Arc::new(text);
+                v.reveal = Reveal::full(4);
+            });
+            let id = DocumentId::new(1).unwrap();
+            let mut doc = RuntimeDocument::new(id);
+            doc.context_mut()
+                .mount_view_root(id, move || dialogue_box(ui, Source::Display, None))
+                .unwrap();
+            let mut session = RuntimeAgentSession::new(doc, 920, 230).unwrap();
+
+            for (w, h) in [
+                (920, 230),
+                (700, 230),
+                (300, 240),
+                (1200, 120),
+                (300, 700),
+            ] {
+                session.set_viewport(w, h, 1.0).unwrap();
+                session.flush().unwrap();
+                let box_id = session
+                    .accessibility_dump()
+                    .into_iter()
+                    .find(|n| {
+                        n.agent_path
+                            .as_deref()
+                            .is_some_and(|p| p.ends_with("dialogue-box"))
+                    })
+                    .map(|n| nana_ui::runtime::StableNodeId::new(n.id).unwrap())
+                    .expect("dialogue-box mounted");
+                let style = &session
+                    .document()
+                    .context()
+                    .world()
+                    .node_style(box_id)
+                    .unwrap()
+                    .layout;
+                assert!(
+                    style.paint.border_image.is_none(),
+                    "{skin_id} {w}x{h}: artwork box must never paint border_image"
+                );
+                assert!(
+                    style.paint_colors.background.is_none(),
+                    "{skin_id} {w}x{h}: artwork box must never paint static background fill"
+                );
+                assert!(
+                    style.paint.background_layers.is_empty(),
+                    "{skin_id} {w}x{h}: artwork box must never paint background_layers"
+                );
+                assert_eq!(
+                    [
+                        style.border_sides.top_width,
+                        style.border_sides.right_width,
+                        style.border_sides.bottom_width,
+                        style.border_sides.left_width,
+                    ],
+                    [Some(0.0); 4],
+                    "{skin_id} {w}x{h}: artwork box must never paint static border widths"
+                );
+                assert!(
+                    style.paint.background_material.is_none(),
+                    "{skin_id} {w}x{h}: artwork box must never paint static background material"
+                );
+                if skin_id == "nanatype.pixel" && (w, h) == (920, 230) {
+                    assert!(
+                        !style.paint.box_shadows.is_empty()
+                            && style.paint.box_shadows.iter().all(|s| !s.inset),
+                        "pixel must keep its external drop shadow"
+                    );
+                }
+            }
+        }
+
+        // Sakura now sets static_fallback = true: disabling motion/effects
+        // freezes on its WGSL rest frame with no static fallback or error banner.
+        let sakura = registry.load("nanatype.sakura").unwrap().skin;
+        let mut settings = nanatype_settings::Settings::default();
+        settings.skin.advanced_effects = true;
+        settings.skin.motion = true;
+        let ui = Stage::new(Arc::new(settings), sakura, nanatype_i18n::Locale::ZhCn);
+        ui.asset_urls.set(urls.clone());
+        ui.reduced_motion.set(false);
+        ui.display.update(|v| {
+            let v = Arc::make_mut(v);
+            v.empty = false;
+            v.doc = Arc::new(nanatype_markup::parse("樱花").doc);
+            v.reveal = Reveal::full(2);
+        });
+        let id = DocumentId::new(1).unwrap();
+        let mut doc = RuntimeDocument::new(id);
+        doc.context_mut()
+            .mount_view_root(id, move || dialogue_box(ui, Source::Display, None))
+            .unwrap();
+        let mut session = RuntimeAgentSession::new(doc, 780, 210).unwrap();
+        session.flush().unwrap();
+        let find_box = |session: &RuntimeAgentSession| {
+            session
+                .accessibility_dump()
+                .into_iter()
+                .find(|n| {
+                    n.agent_path
+                        .as_deref()
+                        .is_some_and(|p| p.ends_with("dialogue-box"))
+                })
+                .map(|n| nana_ui::runtime::StableNodeId::new(n.id).unwrap())
+                .expect("dialogue-box mounted")
+        };
+        ui.settings
+            .update(|s| Arc::make_mut(s).skin.advanced_effects = false);
+        session.flush().unwrap();
+        let box_id = find_box(&session);
+        let style = &session
+            .document()
+            .context()
+            .world()
+            .node_style(box_id)
+            .unwrap()
+            .layout;
+        assert!(
+            style.paint.border_image.is_none() && style.paint_colors.background.is_none(),
+            "disabling effects on sakura must stay shader-only (frozen rest frame)"
+        );
+        assert!(
+            !session.accessibility_dump().into_iter().any(|n| {
+                n.agent_path
+                    .as_deref()
+                    .is_some_and(|p| p.ends_with("dialogue-shader-error"))
+            }),
+            "frozen static_fallback must not raise an error overlay"
+        );
+
+        // Policy/compile failure on a unique synthetic hash must NOT fall back
+        // to any static image or StyledBox; it must surface the explicit error overlay.
+        let mut custom = (*registry.load("nanatype.celestial").unwrap().skin).clone();
+        let test_hash = "test-only-artwork-disable-hash-e2c1";
+        let program = Arc::make_mut(custom.shader_programs.get_mut("artwork").unwrap());
+        program.hash = test_hash.to_owned();
+        let mut settings = nanatype_settings::Settings::default();
+        settings.skin.advanced_effects = true;
+        settings.skin.motion = true;
+        let ui = Stage::new(
+            Arc::new(settings),
+            Arc::new(custom),
+            nanatype_i18n::Locale::ZhCn,
+        );
+        ui.asset_urls.set(urls);
+        ui.reduced_motion.set(false);
+        ui.display.update(|v| {
+            let v = Arc::make_mut(v);
+            v.empty = false;
+            v.doc = Arc::new(nanatype_markup::parse("星象").doc);
+            v.reveal = Reveal::full(2);
+        });
+        let id = DocumentId::new(1).unwrap();
+        let mut doc = RuntimeDocument::new(id);
+        doc.context_mut()
+            .mount_view_root(id, move || dialogue_box(ui, Source::Display, None))
+            .unwrap();
+        let mut session = RuntimeAgentSession::new(doc, 920, 230).unwrap();
+        session.flush().unwrap();
+        assert!(
+            !session.accessibility_dump().into_iter().any(|n| {
+                n.agent_path
+                    .as_deref()
+                    .is_some_and(|p| p.ends_with("dialogue-shader-error"))
+            }),
+            "healthy artwork shader must not show error overlay"
+        );
+
+        super::super::shader_effects::disable_for_test(test_hash, "forced test compile error");
+        ui.shader_epoch
+            .set_if_changed(super::super::shader_effects::policy_epoch());
+        session.flush().unwrap();
+        let box_id = find_box(&session);
+        let style = &session
+            .document()
+            .context()
+            .world()
+            .node_style(box_id)
+            .unwrap()
+            .layout;
+        assert!(
+            style.paint.border_image.is_none() && style.paint_colors.background.is_none(),
+            "failed artwork shader must not silently paint a static fallback box"
+        );
+        let nodes = session.accessibility_dump();
+        assert!(
+            nodes.iter().any(|n| {
+                n.agent_path
+                    .as_deref()
+                    .is_some_and(|p| p.ends_with("dialogue-shader-error"))
+            }),
+            "failed artwork shader must mount explicit error overlay"
+        );
+        assert!(
+            nodes.iter().any(|n| {
+                n.label
+                    .as_deref()
+                    .is_some_and(|l| l.contains("forced test compile error"))
+            }),
+            "error overlay must show failure detail"
+        );
+
+        super::super::shader_effects::retry_disabled();
+        ui.shader_epoch
+            .set_if_changed(super::super::shader_effects::policy_epoch());
+        session.flush().unwrap();
+        assert!(
+            !session.accessibility_dump().into_iter().any(|n| {
+                n.agent_path
+                    .as_deref()
+                    .is_some_and(|p| p.ends_with("dialogue-shader-error"))
+            }),
+            "retrying disabled shaders must clear the error overlay"
+        );
+    }
+
+    #[test]
+    fn shrunk_artwork_renders_single_layer_without_static_bleed_through() {
+        use nana_ui::runtime::{DocumentId, RuntimeDocument};
+        use nana_ui_devtools::agent::{AgentSession, RuntimeAgentSession};
+
+        let render_skin = |skin_id: &str, w: u32, h: u32, with_preview: bool| -> Vec<u8> {
+            let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+            let skin = registry.load(skin_id).unwrap().skin;
+            let mut settings = nanatype_settings::Settings::default();
+            settings.skin.advanced_effects = true;
+            settings.skin.motion = true;
+            let ui = Stage::new(
+                Arc::new(settings),
+                skin.clone(),
+                nanatype_i18n::Locale::ZhCn,
+            );
+            if with_preview {
+                let short = skin_id.strip_prefix("nanatype.").unwrap_or(skin_id);
+                let preview_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join(format!("../theme/builtin/{short}/preview.png"));
+                ui.asset_urls.set(Arc::new(HashMap::from([(
+                    String::from("skin:preview.png"),
+                    crate::assets::file_url(&preview_path),
+                )])));
+            }
+            ui.reduced_motion.set(false);
+            let text = nanatype_markup::parse("你好").doc;
+            ui.display.update(|v| {
+                let v = Arc::make_mut(v);
+                v.empty = false;
+                v.line = Some(nanatype_model::LineId(1));
+                v.doc = Arc::new(text);
+                v.reveal = Reveal::full(2);
+            });
+            let id = DocumentId::new(1).unwrap();
+            let mut doc = RuntimeDocument::new(id);
+            doc.context_mut()
+                .mount_view_root(id, move || dialogue_box(ui, Source::Display, None))
+                .unwrap();
+            let mut session = RuntimeAgentSession::new(doc, w, h).unwrap();
+            session.set_gpu_renderers(super::super::sweep::renderers());
+            session.set_clear(Some([0.0; 4]));
+            session.flush().unwrap();
+            let start = std::time::Instant::now();
+            loop {
+                let refused = super::super::shader_effects::cache_stats().refused;
+                let _ = session.screenshot_rgba().unwrap();
+                while super::super::shader_effects::cache_stats().pending > 0 {
+                    assert!(start.elapsed().as_secs() < 15, "shader warmup timed out");
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                if super::super::shader_effects::cache_stats().refused == refused {
+                    break;
+                }
+            }
+            crate::clock::capture_at(0, || session.screenshot_rgba().unwrap().1)
+        };
+
+        // 1. Compact tidal (300x240): the headroom above the wavy waterline must
+        // stay transparent (no static StyledBox rectangle behind it).
+        let tidal = render_skin("nanatype.tidal", 300, 240, true);
+        let y = 20usize; // overscan (16) + 4px inside box, well above waterline (~22px)
+        for x in 150..250usize {
+            let alpha = tidal[(y * 300 + x) * 4 + 3];
+            assert_eq!(
+                alpha, 0,
+                "tidal compact leaked static box pixel at ({x},{y}): alpha={alpha}"
+            );
+        }
+
+        // 2. Shrunk landscape lantern (700x308): pixels with preview.png URL
+        // loaded must match pixels without it (only the live artwork layer renders).
+        let with_preview = render_skin("nanatype.lantern", 700, 308, true);
+        let without_preview = render_skin("nanatype.lantern", 700, 308, false);
+        let max_delta = with_preview
+            .iter()
+            .zip(&without_preview)
+            .map(|(a, b)| a.abs_diff(*b))
+            .max()
+            .unwrap_or(0);
+        assert!(
+            max_delta <= 2,
+            "lantern shrunk landscape differed when preview.png URL was present (max_delta={max_delta})"
+        );
     }
 }
 

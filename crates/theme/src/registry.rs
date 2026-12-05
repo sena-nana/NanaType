@@ -240,13 +240,18 @@ impl BaseResolver for ScopedResolver {
         });
         let mut table = read_skin_table(&*files).ok()?;
         if let Ok(Some(meta)) = read_package_meta(&*files)
-            && let Some(base) = meta.base
+            && (meta.base.is_some() || meta.preview.is_some())
         {
             let entry = table
                 .entry("meta")
                 .or_insert_with(|| toml::Value::Table(Table::new()));
             if let Some(m) = entry.as_table_mut() {
-                m.insert("base".into(), toml::Value::String(base));
+                if let Some(base) = meta.base {
+                    m.insert("base".into(), toml::Value::String(base));
+                }
+                if let Some(preview) = meta.preview {
+                    m.insert("preview".into(), toml::Value::String(preview));
+                }
             }
         }
         qualify_resources(&mut table, id);

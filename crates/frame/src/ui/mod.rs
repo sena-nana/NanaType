@@ -173,6 +173,8 @@ pub struct Stage {
     pub live_preview: Computed<bool>,
     /// Advances when background layout materials finish (stroke-time maps).
     pub layout_epoch: Signal<u64>,
+    /// Advances when shader policy state changes (disabled, throttled, retried).
+    pub shader_epoch: Signal<u64>,
     /// The typewriter's text node and the box it is clipped to, read back by
     /// the host to follow long text.
     pub text_node: NodeRef,
@@ -263,6 +265,7 @@ impl Stage {
             shader_preview: signal(false),
             live_preview: computed(|| false),
             layout_epoch: signal(0),
+            shader_epoch: signal(shader_effects::policy_epoch()),
             text_node: node_ref(),
             text_port: node_ref(),
             text_scroll: signal(overflow::Scroll::default()),

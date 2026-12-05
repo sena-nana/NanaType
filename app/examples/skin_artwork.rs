@@ -79,7 +79,8 @@ fn main() {
             };
             let folder = out.join(name);
             std::fs::create_dir_all(&folder).unwrap();
-            bake(skin.clone(), [w, h], 1., &folder.join("still.png"), name);
+            let preview = skin.meta.preview.as_deref().unwrap_or("still.png");
+            bake(skin.clone(), [w, h], 1., &folder.join(preview), name);
             if name == "gothic" {
                 // The original plate samples a two-cell atlas. Responsive
                 // native nodes need independent, aspect-preserving ornaments.
@@ -198,7 +199,7 @@ fn bake_package() {
     let preset = flag("--preset");
     let at = flag("--at").map_or(16_000, |v| v.parse().expect("--at <ms>"));
     let scale = flag("--scale").map_or(1., |v| v.parse().expect("--scale <x>"));
-    let out = flag("--out").map_or_else(|| dir.join("still.png"), PathBuf::from);
+    let out = flag("--out").map(PathBuf::from);
     nanatype::clock::capture_at(at, || {
         let files = Arc::new(PackageFiles {
             files: Arc::new(DirFiles::new(&dir)),
@@ -211,6 +212,9 @@ fn bake_package() {
         )
         .unwrap_or_else(|e| panic!("{e:?}"))
         .skin;
+        let out = out.unwrap_or_else(|| {
+            dir.join(skin.meta.preview.as_deref().unwrap_or("still.png"))
+        });
         if let Some(id) = &preset {
             let values = skin
                 .preset_values(id)
@@ -240,7 +244,8 @@ struct PackageFiles {
 impl nanatype_theme::SkinFiles for PackageFiles {
     fn read(&self, path: &str) -> Result<Vec<u8>, nanatype_theme::FileError> {
         match self.files.read(path) {
-            Err(nanatype_theme::FileError::Missing(_)) if path == "still.png" => {
+            Err(nanatype_theme::FileError::Missing(_))
+                if path == "still.png" || path == "preview.png" => {
                 let mut png = Vec::new();
                 image::RgbaImage::new(1, 1)
                     .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)

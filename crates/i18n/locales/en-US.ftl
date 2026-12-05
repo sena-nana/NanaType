@@ -99,3 +99,4 @@ skin-params-text-too-long = At most { $max } characters
 skin-params-text-empty = Can't be empty
 skin-params-text-control = Can't contain line breaks or control characters
 skin-params-contrast = { $foreground } on { $background } is { $ratio }:1; aim for at least { $min }:1
+skin-shader-failed = Skin shader failed: { $detail }

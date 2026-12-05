@@ -18,9 +18,11 @@ use std::sync::{
 };
 
 pub use policy::{
-    close_guard, flush_guard, guard_material, init_guard, retry_disabled, set_cost_budget,
-    take_notices,
+    close_guard, flush_guard, guard_material, has_notices, init_guard, policy_epoch,
+    retry_disabled, set_cost_budget, take_notices,
 };
+#[cfg(test)]
+pub(in crate::ui) use policy::disable_for_test;
 pub use renderer::{cache_stats, collect_garbage, register, set_rest_frames};
 
 use policy::{stopped, store, throttled};
@@ -292,6 +294,34 @@ fn pack_slots(
         }
     }
     out
+}
+
+/// Failure detail when a `ShaderTarget::Artwork` effect cannot render
+/// (disabled by GPU policy / compilation failure, or missing program).
+/// Returns `None` when the artwork shader is healthy (playing or frozen).
+pub fn artwork_error(
+    ui: Stage,
+    skin: &Skin,
+    resolved: &nanatype_theme::ResolvedDialogue,
+) -> Option<String> {
+    let _ = ui.shader_epoch.get();
+    for e in resolved
+        .dialogue
+        .shader_effects
+        .iter()
+        .filter(|e| e.target == ShaderTarget::Artwork)
+    {
+        let Some(program) = skin.shader_programs.get(&e.shader) else {
+            return Some(format!("missing shader program `{}`", e.shader));
+        };
+        if let Some(detail) = policy::disable_reason(&program.hash) {
+            return Some(detail);
+        }
+        if policy::disabled(&program.hash) {
+            return Some("shader disabled".into());
+        }
+    }
+    None
 }
 
 /// The artwork draws its own continue indicator right now: it declares

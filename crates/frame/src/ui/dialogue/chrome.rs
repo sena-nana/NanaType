@@ -624,16 +624,18 @@ fn box_view(ui: Stage, ctx: BoxCtx, content: AnyView) -> impl IntoView {
                 decor_indices: (0..skin.dialogue.decor.len()).collect(),
                 portrait: false,
             };
-            (
-                draft_ctx.box_surface_for(&draft_resolved, materials_enabled),
-                padding,
-            )
+            let mut surface = draft_ctx.box_surface_for(&draft_resolved, materials_enabled);
+            if draft_resolved.has_shader_artwork() {
+                surface = surface.artwork_shell();
+            }
+            (surface, padding)
         } else {
             let r = resolved.get();
-            (
-                box_ctx.box_surface_for(&r, materials_enabled),
-                r.dialogue.padding,
-            )
+            let mut surface = box_ctx.box_surface_for(&r, materials_enabled);
+            if r.has_shader_artwork() {
+                surface = surface.artwork_shell();
+            }
+            (surface, r.dialogue.padding)
         };
         let horizontal_single = single_line && !plain() && !vertical_text(ui);
         let bounds = horizontal_single.then(|| {
@@ -786,6 +788,7 @@ fn box_view(ui: Stage, ctx: BoxCtx, content: AnyView) -> impl IntoView {
         input_skin_layer(ui, &ctx, resolved, sweep_layer),
         shaders,
         text,
+        shader_error_overlay(ui, &ctx, resolved),
     ));
 
     let placeholder = drag_window.then(|| {
@@ -854,6 +857,67 @@ pub(crate) fn empty_placeholder(
             }
         }),
     )
+    .into_any()
+}
+
+/// Explicit error overlay rendered inside the dialogue box when its
+/// `ShaderTarget::Artwork` program failed or was disabled by GPU policy,
+/// instead of silently masking the error with a static image.
+fn shader_error_overlay(
+    ui: Stage,
+    ctx: &BoxCtx,
+    resolved: Computed<Arc<ResolvedDialogue>>,
+) -> AnyView {
+    let ctx = ctx.clone();
+    dynamic(
+        move || {
+            let err = if ctx.source == Source::Draft {
+                let draft_resolved = ResolvedDialogue {
+                    dialogue: ctx.skin.dialogue.clone(),
+                    decor_indices: (0..ctx.skin.dialogue.decor.len()).collect(),
+                    portrait: false,
+                };
+                super::super::shader_effects::artwork_error(ui, &ctx.skin, &draft_resolved)
+            } else {
+                let r = resolved.get();
+                super::super::shader_effects::artwork_error(ui, &ctx.skin, &r)
+            };
+            (err, ui.locale.get())
+        },
+        move |(err, locale)| {
+            let Some(detail) = err.as_deref() else {
+                return widget(Stack::column(0.)).into_any();
+            };
+            let msg = I18N.tr_in(*locale, "skin-shader-failed", &[("detail", detail.into())]);
+            let mut st = NodeStyle::default();
+            {
+                let l = Arc::make_mut(&mut st.layout);
+                l.font_size = Some(13.0);
+                l.paint_colors.color = Some(nana_ui_core::PaintColor::srgb(c(Rgba8::rgba(
+                    255, 240, 240, 255,
+                ))));
+                l.padding_left = Some(LengthSpec::Px(12.0));
+                l.padding_right = Some(LengthSpec::Px(12.0));
+            }
+            widget(Stack::column(0.).with_layout(|l| {
+                overlay(l);
+                l.paint_colors.background = Some(nana_ui_core::PaintColor::srgb(c(Rgba8::rgba(
+                    48, 12, 16, 228,
+                ))));
+            }))
+            .css(nana_ui::runtime::view::css! {
+                inset: 6px;
+                align-items: center;
+                justify-content: center;
+                border: 1.5px solid rgba(255, 110, 110, 0.9);
+                border-radius: 10px;
+            })
+            .key("dialogue-shader-error")
+            .children(widget(Text::new(msg).style(st)))
+            .into_any()
+        },
+    )
+    .css(nana_ui::runtime::view::css! { position: absolute; inset: 0; pointer-events: none; })
     .into_any()
 }
 
@@ -1115,7 +1179,7 @@ fn reply_quote(ui: Stage) -> AnyView {
                     &skin.dialogue.text,
                     super::super::quote::backdrop(
                         skin.dialogue.box_.color,
-                        skin.dialogue.box_.frame.is_some(),
+                        skin.has_dialogue_artwork(),
                     ),
                 ),
                 None => widget(Stack::column(0.0)).into_any(),

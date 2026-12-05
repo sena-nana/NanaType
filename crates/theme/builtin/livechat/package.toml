@@ -8,6 +8,7 @@ version = "2.1.0"
 min_app = "0.1.0"
 author = "NanaType"
 license = "CC0-1.0"
+preview = "preview.png"
 tags = ["streaming"]
 
 [name]

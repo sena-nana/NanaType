@@ -422,7 +422,16 @@ fn shader_packages_roundtrip_and_inherit_validated_program_bytes() {
                 original.files.read(texture).unwrap()
             );
         }
-        let fallback = &original.skin.dialogue.box_.frame.as_ref().unwrap().image;
+        assert!(
+            original.skin.dialogue.box_.frame.is_none(),
+            "{name}: live-artwork skin must not define a static fallback frame"
+        );
+        let fallback = original
+            .skin
+            .meta
+            .preview
+            .as_deref()
+            .expect("live-artwork skin preview thumbnail");
         assert_eq!(
             loaded.files.read(fallback).unwrap(),
             original.files.read(fallback).unwrap()
@@ -595,6 +604,10 @@ fn classic_artwork_exports_its_complete_static_fallback_and_keeps_special_layout
             );
             assert!(skin.shaders["artwork"].params.is_empty());
             assert!(skin.shaders["artwork"].textures.len() <= 1);
+            assert!(
+                skin.shaders["artwork"].static_fallback,
+                "{name}: animated artwork must bake its own static rest frame"
+            );
         } else {
             assert!(
                 skin.shaders
@@ -620,6 +633,30 @@ fn classic_artwork_exports_its_complete_static_fallback_and_keeps_special_layout
             assert!(skin.dialogue.box_.frame.is_none());
             assert!(skin.dialogue.box_.shape.gradient.is_some());
             assert_eq!(skin.dialogue.box_.color.a, 0);
+            continue;
+        }
+        if animated {
+            assert!(
+                skin.dialogue.box_.frame.is_none(),
+                "{name}: live-artwork skin must not carry a static box frame"
+            );
+            assert!(skin.has_dialogue_artwork());
+            let preview = skin
+                .meta
+                .preview
+                .as_deref()
+                .expect("live-artwork skin preview thumbnail");
+            let still = image::load_from_memory(&original.files.read(preview).unwrap())
+                .unwrap()
+                .to_rgba8();
+            assert!(
+                still.width() > 600 && still.height() > 90,
+                "{name}: placeholder preview"
+            );
+            assert!(
+                still.pixels().any(|p| p.0[3] > 100),
+                "{name}: empty preview"
+            );
             continue;
         }
         let frame = skin.dialogue.box_.frame.as_ref().unwrap();

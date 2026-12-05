@@ -388,6 +388,7 @@ fn sample_stage(
     // Background stroke maps announce themselves on the host's epoch; a
     // private one would leave the sample on the plain fade until it replays.
     preview.layout_epoch = ui.layout_epoch;
+    preview.shader_epoch = ui.shader_epoch;
     preview.preview_playback = ui.preview_playback;
     // The sample line lives on this signal, so the settings window can
     // restart it. The private stage would otherwise keep a clock nobody ticks.

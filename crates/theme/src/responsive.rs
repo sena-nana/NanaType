@@ -91,11 +91,15 @@ impl ResolvedDialogue {
             .frame
             .as_ref()
             .is_some_and(|f| !f.layout_inset)
-            || self
-                .dialogue
-                .shader_effects
-                .iter()
-                .any(|e| e.target == crate::ShaderTarget::Artwork)
+            || self.has_shader_artwork()
+    }
+
+    /// Whether a `ShaderTarget::Artwork` layer owns the dialogue box canvas.
+    pub fn has_shader_artwork(&self) -> bool {
+        self.dialogue
+            .shader_effects
+            .iter()
+            .any(|e| e.target == crate::ShaderTarget::Artwork)
     }
 }
 
@@ -369,7 +373,7 @@ mod tests {
                     entry.id,
                     d.padding
                 );
-                if skin.dialogue.box_.frame.is_some() {
+                if skin.has_dialogue_artwork() {
                     let has_static_artwork = d.shader_effects.iter().any(|e| {
                         e.target == ShaderTarget::Artwork
                             && skin
@@ -440,7 +444,7 @@ mod tests {
             let skin = registry.load(&entry.id).unwrap().skin;
             for size in [[300., 1200.], [300., 240.], [160., 96.]] {
                 let resolved = responsive_dialogue(&skin, size);
-                if skin.dialogue.box_.frame.is_some() {
+                if skin.has_dialogue_artwork() {
                     assert!(
                         resolved.dialogue.shader_effects.iter().any(|e| {
                             e.target == ShaderTarget::Artwork

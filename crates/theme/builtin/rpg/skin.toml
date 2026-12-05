@@ -16,14 +16,6 @@ color = "#14257e"
 margin = [22.0, 0.0, 0.0, 0.0]
 radius = 8.0
 
-[dialogue.box.frame]
-fill = true
-image = "still.png"
-layout_inset = false
-repeat = false
-scale = 1.0
-slice = [24, 24, 24, 24]
-
 [dialogue.box.gradient]
 angle = 180.0
 center = [50.0, 50.0]
@@ -97,7 +89,6 @@ decor = []
 [dialogue.responsive.portrait]
 decor = []
 padding = [20.0, 24.0, 56.0, 72.0]
-unset = ["box.frame"]
 
 [dialogue.responsive.portrait.box]
 margin = [0.0, 0.0, 0.0, 0.0]
@@ -120,7 +111,6 @@ target = "artwork"
 [dialogue.responsive.single_line]
 decor = []
 padding = [22.0, 11.0, 34.0, 11.0]
-unset = ["box.frame"]
 
 [dialogue.responsive.single_line.box]
 margin = [0.0, 0.0, 0.0, 0.0]
@@ -149,7 +139,7 @@ portrait = false
 [dialogue.responsive.rules.layout]
 decor = []
 padding = [16.0, 48.0, 16.0, 16.0]
-unset = ["box.frame", "nameplate.gradient"]
+unset = ["nameplate.gradient"]
 
 [dialogue.responsive.rules.layout.box]
 margin = [0.0, 0.0, 0.0, 0.0]
@@ -178,7 +168,7 @@ portrait = false
 [dialogue.responsive.rules.layout]
 decor = []
 padding = [16.0, 48.0, 16.0, 16.0]
-unset = ["box.frame", "nameplate.gradient"]
+unset = ["nameplate.gradient"]
 
 [dialogue.responsive.rules.layout.box]
 margin = [0.0, 0.0, 0.0, 0.0]
@@ -232,7 +222,7 @@ max_width = 200.0
 [dialogue.responsive.rules.layout]
 decor = []
 padding = [10.0, 12.0, 10.0, 12.0]
-unset = ["box.frame", "nameplate.border_color", "nameplate.gradient"]
+unset = ["nameplate.border_color", "nameplate.gradient"]
 
 [dialogue.responsive.rules.layout.box]
 margin = [0.0, 0.0, 0.0, 0.0]
@@ -379,7 +369,7 @@ intensity = 1.0
 params = []
 period_s = 16.0
 source = "artwork.wgsl"
-static_fallback = false
+static_fallback = true
 textures = []
 
 [shaders.compact_print]

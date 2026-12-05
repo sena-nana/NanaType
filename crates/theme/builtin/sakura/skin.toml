@@ -13,14 +13,6 @@ border_width = 0.0
 color = "#fff0f5d9"
 radius = 18.0
 
-[dialogue.box.frame]
-fill = true
-image = "still.png"
-layout_inset = false
-repeat = false
-scale = 1.0
-slice = [64, 150, 40, 40]
-
 [dialogue.continue]
 bob_px = 3.0
 color = "#c2416f"
@@ -69,7 +61,6 @@ when = "speaker"
 
 [dialogue.responsive.portrait]
 padding = [22.0, 48.0, 22.0, 40.0]
-unset = ["box.frame"]
 
 [dialogue.responsive.portrait.box]
 
@@ -103,7 +94,6 @@ target = "artwork"
 [dialogue.responsive.single_line]
 decor = []
 padding = [20.0, 9.0, 32.0, 9.0]
-unset = ["box.frame"]
 
 [dialogue.responsive.single_line.box]
 margin = [0.0, 0.0, 0.0, 0.0]
@@ -130,7 +120,6 @@ portrait = false
 
 [dialogue.responsive.rules.layout]
 padding = [18.0, 42.0, 18.0, 16.0]
-unset = ["box.frame"]
 
 [dialogue.responsive.rules.layout.box]
 
@@ -160,7 +149,6 @@ portrait = false
 
 [dialogue.responsive.rules.layout]
 padding = [18.0, 42.0, 18.0, 16.0]
-unset = ["box.frame"]
 
 [dialogue.responsive.rules.layout.box]
 
@@ -216,7 +204,6 @@ max_width = 200.0
 [dialogue.responsive.rules.layout]
 decor = []
 padding = [10.0, 12.0, 10.0, 12.0]
-unset = ["box.frame"]
 
 [dialogue.responsive.rules.layout.box]
 
@@ -349,7 +336,7 @@ intensity = 1.0
 params = []
 period_s = 16.0
 source = "artwork.wgsl"
-static_fallback = false
+static_fallback = true
 textures = ["ornament.png"]
 
 [shaders.compact_print]

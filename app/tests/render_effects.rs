@@ -116,6 +116,11 @@ fn ornaments_animate_without_runtime_work_and_stop_when_reduced_or_cleared() {
     ui.display.set(Arc::new(core.display().clone()));
     let mut session = common::session().mount_at(0, 796, 236, move || dialogue::display_window(ui));
     session.flush().unwrap();
+    session.set_gpu_renderers(sweep::renderers());
+    common::settle_shaders(|| {
+        let _ = session.screenshot_rgba().unwrap();
+    });
+    let _ = session.screenshot_rgba().unwrap();
     ui.now.set(1000);
     session
         .document_mut()

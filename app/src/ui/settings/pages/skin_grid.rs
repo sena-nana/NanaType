@@ -155,6 +155,23 @@ impl Thumb {
         let sx = bw / native_width.max(1.0);
         let mut box_surface =
             Surface::dialogue_box(skin, d.box_.frame.as_ref().and_then(|f| url(&f.image)));
+        if box_surface.frame.is_none()
+            && artwork
+            && let Some(preview_url) = skin.meta.preview.as_deref().and_then(url)
+        {
+            let preview_frame = nanatype_theme::NineSlice {
+                fill: true,
+                image: String::new(),
+                layout_inset: true,
+                repeat: false,
+                scale: 1.0,
+                slice: [0; 4],
+            };
+            box_surface = Surface {
+                frame: Some(crate::ui::surface::nine_slice(&preview_frame, preview_url)),
+                ..box_surface.artwork_shell()
+            };
+        }
         if box_surface.integrates_tail()
             && let Some(t) = &mut box_surface.tail
         {
@@ -650,6 +667,50 @@ mod tests {
                     entry.id
                 );
             }
+        }
+    }
+
+    #[test]
+    fn live_artwork_miniatures_render_preview_thumbnails_with_frame_surface() {
+        let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        for name in [
+            "celestial",
+            "citrus",
+            "forest",
+            "gothic",
+            "lantern",
+            "tidal",
+            "bubble",
+            "livechat",
+            "night",
+            "pixel",
+            "rpg",
+            "sakura",
+            "terminal",
+        ] {
+            let loaded = registry.load(&format!("nanatype.{name}")).unwrap();
+            let preview = loaded.skin.meta.preview.as_deref().expect(name);
+            assert!(
+                loaded
+                    .skin
+                    .referenced_files()
+                    .iter()
+                    .any(|(_, path, _)| *path == preview),
+                "{name}: meta.preview missing from referenced_files"
+            );
+            let urls = HashMap::from([(
+                format!("skin:{preview}"),
+                format!("file:///preview/{name}/{preview}"),
+            )]);
+            let t = Thumb::of(&loaded.skin, &urls);
+            assert!(
+                t.box_surface.frame.is_some(),
+                "{name}: live-artwork card thumbnail must use meta.preview"
+            );
+            assert!(
+                t.box_surface.fill.is_none(),
+                "{name}: preview thumbnail should not fall back to solid fill"
+            );
         }
     }
 }

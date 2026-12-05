@@ -324,6 +324,10 @@ impl Host {
         for message in nanatype_frame::ui::settle_effects() {
             self.app.notice(message, true);
         }
+        self.app
+            .ui
+            .shader_epoch
+            .set_if_changed(nanatype_frame::ui::shader_effects::policy_epoch());
         self.sync_input_window_state();
         self.editor.drive(&mut self.app, &mut self.docs);
         self.focus_quick();
@@ -906,6 +910,12 @@ impl RuntimeProgram for Host {
         if let Some(perf) = &mut self.perf {
             perf.frame(id, false, self.docs.get(&id), context.presentation_work());
         }
+        if crate::ui::shader_effects::has_notices()
+            || self.app.ui.shader_epoch.get_untracked()
+                != crate::ui::shader_effects::policy_epoch()
+        {
+            return self.finish();
+        }
         if id == WindowKind::Input.id()
             && self.app.ui.input_popup.get_untracked().is_open()
             && self.sync_input_window_state()
@@ -1057,6 +1067,10 @@ impl RuntimeProgram for Host {
     }
 
     fn prepare_window_frame(&mut self, id: WindowId, context: &RuntimeProgramContext<Msg>) {
+        self.app
+            .ui
+            .shader_epoch
+            .set_if_changed(nanatype_frame::ui::shader_effects::policy_epoch());
         if let Some(doc) = self.docs.get_mut(&id) {
             self.theme_env.wake_animation_clock(doc);
         }

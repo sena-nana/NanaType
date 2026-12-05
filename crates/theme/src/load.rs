@@ -559,7 +559,7 @@ fn load_impl(
             for (k, v) in base_meta {
                 if !matches!(
                     k.as_str(),
-                    "id" | "version" | "name" | "description" | "author" | "license" | "preview"
+                    "id" | "version" | "name" | "description" | "author" | "license"
                 ) {
                     own.entry(k.clone()).or_insert_with(|| v.clone());
                 }
@@ -575,7 +575,6 @@ fn load_impl(
             "description",
             "author",
             "license",
-            "preview",
         ] {
             match own.and_then(|m| m.get(key)) {
                 Some(v) => {

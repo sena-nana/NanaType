@@ -551,10 +551,18 @@ fn material_of(node: &SceneGpuNode) -> Option<Arc<Material>> {
 }
 
 /// Whether `m` draws anything: frozen programs only with a static fallback,
-/// and the display only while it shows a line.
-fn draws(m: &Material, animated: bool) -> bool {
-    (animated || m.spec.static_fallback)
-        && !(m.source == Source::Display && m.ui.display.with_untracked(|v| v.empty))
+/// and the display only while it shows a line (or is still fading out).
+fn draws(m: &Material, animated: bool, opacity: f32) -> bool {
+    if !(animated || m.spec.static_fallback) {
+        return false;
+    }
+    if m.source == Source::Display && m.ui.display.with_untracked(|v| v.empty) {
+        let moving_until = m.ui.track.moving_until();
+        return opacity > 0.0
+            && moving_until > 0
+            && crate::clock::frame_ms() <= moving_until.saturating_add(50);
+    }
+    true
 }
 
 /// The paint-only scale of `m` in this output.
@@ -634,7 +642,7 @@ impl Renderer {
             return true;
         };
         let animated = playing(&m);
-        if !draws(&m, animated) {
+        if !draws(&m, animated, node.opacity) {
             return true;
         }
         let (disabled, retired) = {
@@ -769,7 +777,7 @@ impl Renderer {
         let Some(m) = material_of(node) else {
             return;
         };
-        if playing(&m) || !draws(&m, false) || !REST_FRAMES.load(Ordering::Relaxed) {
+        if playing(&m) || !draws(&m, false, node.opacity) || !REST_FRAMES.load(Ordering::Relaxed) {
             return;
         }
         let (disabled, retired) = {

@@ -180,7 +180,7 @@ fn picker_reuses_embedded_urls_and_resolves_only_static_preview_images() {
     // An inherited resource keeps its owner. A local replacement is authored
     // explicitly instead of shadowing the parent's filename.
     let mut local_skin = (*loaded.skin).clone();
-    local_skin.dialogue.box_.frame.as_mut().unwrap().image = "local.png".into();
+    local_skin.meta.preview = Some("local.png".into());
     let frame_path = root.join("skins/user.forest/local.png");
     std::fs::create_dir_all(frame_path.parent().unwrap()).unwrap();
     let frame = |pixel| image::RgbaImage::from_pixel(2, 2, image::Rgba(pixel));

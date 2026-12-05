@@ -360,6 +360,23 @@ impl Surface {
         self
     }
 
+    /// Keep only external drop shadows (and their corner radii) when a
+    /// `ShaderTarget::Artwork` program owns the box canvas, clearing the static
+    /// frame, fill, gradient, border, contour, material, and inset shadows.
+    pub fn artwork_shell(self) -> Self {
+        let shadows: Vec<_> = self.shadows.into_iter().filter(|s| !s.inset).collect();
+        let radii = if shadows.is_empty() {
+            [0.0; 4]
+        } else {
+            self.radii
+        };
+        Self {
+            shadows,
+            radii,
+            ..Self::default()
+        }
+    }
+
     /// A frame image, when the skin names one and it resolved to a URL.
     fn framed(frame: Option<&NineSlice>, url: Option<String>) -> Option<Self> {
         Some(Self {

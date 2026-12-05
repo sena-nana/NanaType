@@ -14,14 +14,6 @@ border_width = 0.0
 color = "#c9d3b6"
 radius = 4.0
 
-[dialogue.box.frame]
-fill = true
-image = "still.png"
-layout_inset = true
-repeat = false
-scale = 1.0
-slice = [0, 0, 0, 0]
-
 [dialogue.continue]
 bob_px = 3.0
 color = "#2e4a36"
@@ -96,7 +88,6 @@ dy = 1.0
 
 [dialogue.responsive.portrait]
 padding = [20.0, 24.0, 56.0, 164.0]
-unset = ["box.frame"]
 
 [dialogue.responsive.portrait.box]
 
@@ -144,7 +135,6 @@ target = "artwork"
 [dialogue.responsive.single_line]
 decor = []
 padding = [20.0, 10.0, 34.0, 10.0]
-unset = ["box.frame"]
 
 [dialogue.responsive.single_line.box]
 margin = [0.0, 0.0, 0.0, 0.0]
@@ -172,7 +162,6 @@ portrait = false
 [dialogue.responsive.rules.layout]
 decor = []
 padding = [22.0, 44.0, 22.0, 18.0]
-unset = ["box.frame"]
 
 [dialogue.responsive.rules.layout.box]
 
@@ -193,7 +182,6 @@ portrait = false
 [dialogue.responsive.rules.layout]
 decor = []
 padding = [22.0, 44.0, 22.0, 16.0]
-unset = ["box.frame"]
 
 [dialogue.responsive.rules.layout.box]
 
@@ -312,7 +300,7 @@ max_width = 200.0
 [dialogue.responsive.rules.layout]
 decor = []
 padding = [10.0, 12.0, 10.0, 12.0]
-unset = ["box.frame", "nameplate.contour", "nameplate.shadows"]
+unset = ["nameplate.contour", "nameplate.shadows"]
 
 [dialogue.responsive.rules.layout.box]
 
