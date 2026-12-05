@@ -244,17 +244,12 @@ pub(super) fn menu(
         .into_any()
 }
 
-fn apply_coach_highlight(b: &mut IconButton, base: &NodeStyle, highlighted: bool) {
+/// Draw an icon button as the onboarding guide's current target (unless it
+/// is already shown pressed), or give it its own style back.
+pub(super) fn apply_coach_highlight(b: &mut IconButton, base: &NodeStyle, highlighted: bool) {
     let next = if highlighted && !b.selected {
         let mut st = base.clone();
-        {
-            let l = Arc::make_mut(&mut st.layout);
-            l.border_width = Some(crate::ui::kit::HAIRLINE);
-            l.border_style = Some(nana_ui_core::BorderStyle::Solid);
-        }
-        st.background = Some(SemanticColorRole::AccentSoft);
-        st.border = Some(SemanticColorRole::Accent);
-        st.foreground = Some(SemanticColorRole::AccentOnSoft);
+        kit::FramePaint::CHOSEN.apply(&mut st);
         st
     } else {
         base.clone()

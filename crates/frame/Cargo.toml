@@ -32,6 +32,7 @@ imagesize.workspace = true
 tiny-skia.workspace = true
 image = { workspace = true, features = ["png", "jpeg", "gif", "webp", "bmp"] }
 blake3.workspace = true
+base64.workspace = true
 pollster.workspace = true
 
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]

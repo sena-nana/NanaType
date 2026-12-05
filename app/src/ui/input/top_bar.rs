@@ -17,7 +17,7 @@ use nanatype_settings::{InputMode, Lock, Settings};
 
 use super::Ui;
 use crate::msg::{GlobalAction, Msg, ProfileMsg, WindowMsg};
-use crate::ui::kit::{self, Tone, Type, gap, icon, inset};
+use crate::ui::kit::{self, FramePaint, Tone, Type, gap, icon, inset};
 use crate::ui::settings::{Page, controls};
 use crate::ui::{I18N, InputPopupPanel, LinkState};
 use crate::windows::WindowKind;
@@ -84,18 +84,9 @@ pub(super) fn unlock_badge_button(ui: Ui) -> AnyView {
         .colors_from_style()
         .size(ControlSize::Small)
         .tooltip(label, super::toolbar::Tip::Above.config());
-    {
-        let l = Arc::make_mut(&mut b.style.layout);
-        l.border_width = Some(kit::HAIRLINE);
-        l.border_style = Some(nana_ui_core::BorderStyle::Solid);
-        l.flex_shrink = Some(0.0);
-    }
+    Arc::make_mut(&mut b.style.layout).flex_shrink = Some(0.0);
     b.style.radius = Some(RadiusTier::Full);
-    b.style.background = Some(SemanticColorRole::Subtle);
-    b.style.foreground = Some(SemanticColorRole::Warning);
-    b.style.border = Some(SemanticColorRole::Warning);
-    b.style.interaction.hovered.background = Some(SemanticColorRole::Hover);
-    b.style.interaction.hovered.border = Some(SemanticColorRole::Warning);
+    FramePaint::WARNING.apply(&mut b.style);
     widget(b)
         .key("input-status-unlock")
         .visible(move || ui.settings.with(|s| any_overlay_locked(s)))
@@ -470,27 +461,13 @@ fn choice_card_style(active: bool) -> NodeStyle {
     let mut st = NodeStyle::default();
     {
         let l = Arc::make_mut(&mut st.layout);
-        l.border_width = Some(kit::HAIRLINE);
-        l.border_style = Some(nana_ui_core::BorderStyle::Solid);
         l.padding_left = Some(LengthSpec::Px(inset::CHIP_X));
         l.padding_right = Some(LengthSpec::Px(inset::CHIP_X));
         l.padding_top = Some(LengthSpec::Px(inset::CHIP_Y));
         l.padding_bottom = Some(LengthSpec::Px(inset::CHIP_Y));
     }
     st.radius = Some(RadiusTier::Md);
-    if active {
-        st.background = Some(SemanticColorRole::AccentSoft);
-        st.border = Some(SemanticColorRole::Accent);
-        st.foreground = Some(SemanticColorRole::AccentOnSoft);
-        st.interaction.hovered.background = Some(SemanticColorRole::AccentSoft);
-        st.interaction.hovered.border = Some(SemanticColorRole::Accent);
-    } else {
-        st.background = Some(SemanticColorRole::Surface);
-        st.border = Some(SemanticColorRole::BorderSoft);
-        st.foreground = Some(SemanticColorRole::Text);
-        st.interaction.hovered.background = Some(SemanticColorRole::Hover);
-        st.interaction.hovered.border = Some(SemanticColorRole::BorderStrong);
-    }
+    FramePaint::chosen_or(active, FramePaint::CARD).apply(&mut st);
     st
 }
 
@@ -499,27 +476,15 @@ fn skin_thumb_card_style(active: bool) -> NodeStyle {
     {
         let l = Arc::make_mut(&mut st.layout);
         l.width = Some(LengthSpec::Fill);
-        l.border_width = Some(kit::HAIRLINE);
-        l.border_style = Some(nana_ui_core::BorderStyle::Solid);
         l.padding_left = Some(LengthSpec::Px(SKIN_CARD_PAD));
         l.padding_right = Some(LengthSpec::Px(SKIN_CARD_PAD));
         l.padding_top = Some(LengthSpec::Px(SKIN_CARD_PAD));
         l.padding_bottom = Some(LengthSpec::Px(SKIN_CARD_PAD));
     }
     st.radius = Some(RadiusTier::Md);
+    FramePaint::chosen_or(active, FramePaint::CARD).apply(&mut st);
     if active {
-        st.background = Some(SemanticColorRole::AccentSoft);
-        st.border = Some(SemanticColorRole::Accent);
-        st.foreground = Some(SemanticColorRole::AccentOnSoft);
-        st.interaction.hovered.background = Some(SemanticColorRole::AccentSoft);
-        st.interaction.hovered.border = Some(SemanticColorRole::Accent);
         st = st.ring(SemanticColorRole::Accent, kit::HAIRLINE);
-    } else {
-        st.background = Some(SemanticColorRole::Surface);
-        st.border = Some(SemanticColorRole::BorderSoft);
-        st.foreground = Some(SemanticColorRole::Text);
-        st.interaction.hovered.background = Some(SemanticColorRole::Hover);
-        st.interaction.hovered.border = Some(SemanticColorRole::BorderStrong);
     }
     st
 }

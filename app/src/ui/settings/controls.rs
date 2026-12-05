@@ -4,7 +4,9 @@
 use std::sync::{Arc, LazyLock};
 
 use nana_ui::ButtonKind;
-use nana_ui::runtime::view::{AnyView, IntoView, segmented_option, signal, widget};
+use nana_ui::runtime::view::{
+    AnyView, IntoView, collapse, disclosure_toggle, keyed, segmented_option, signal, widget,
+};
 use nana_ui::runtime::{
     Activate, Button, Chip, ColorChanged, ColorField, FocusWithinChanged, NumberChanged,
     NumberInput, RangeField, RangeInput, SegmentedControl, SegmentedOptionChosen, Select,
@@ -93,93 +95,51 @@ pub fn toggled_section<M: IntoView, V: IntoView>(
 pub fn collapsible_advanced(ui: Ui, title_key: &str, body: impl IntoView) -> AnyView {
     let local_open = signal(ui.settings_advanced_open.get_untracked());
     let expanded = move || local_open.get() || ui.settings_advanced_open.get();
-    let label = ui.now_t(title_key);
-    let chevron = widget(
-        nana_ui::runtime::IconGlyph::new(if expanded() {
-            nana_ui::icons_tabler::CHEVRON_DOWN
-        } else {
-            nana_ui::icons_tabler::CHEVRON_RIGHT
-        })
-        .size(icon::MD)
-        .role(nana_ui_core::SemanticColorRole::Muted)
-        .decorative(),
+    // What activating the header does next, at its far end.
+    let state = widget(
+        Text::new(ui.now_t("settings-advanced-expand"))
+            .style(Type::Caption.style())
+            .color(nana_ui_core::SemanticColorRole::Muted),
     )
-    .bind(move |g: &mut nana_ui::runtime::IconGlyph| {
-        let icon = if expanded() {
-            nana_ui::icons_tabler::CHEVRON_DOWN
+    .bind(move |t: &mut Text| {
+        let k = if expanded() {
+            "settings-advanced-collapse"
         } else {
-            nana_ui::icons_tabler::CHEVRON_RIGHT
+            "settings-advanced-expand"
         };
-        if g.icon != icon {
-            g.icon = icon;
+        let next = I18N.t_in(ui.locale.get(), k);
+        if t.value != next {
+            t.value = next;
         }
     });
-    let mut btn_style = Button::new("")
-        .kind(ButtonKind::Text)
-        .size(ControlSize::Small)
-        .style;
-    btn_style.control_padding_x = None;
-    {
-        let l = Arc::make_mut(&mut btn_style.layout);
-        l.width = Some(LengthSpec::Fill);
-        l.padding_left = Some(LengthSpec::Px(0.0));
-        l.padding_right = Some(LengthSpec::Px(0.0));
-    }
-    let toggle_btn = widget(
-        Button::new("")
-            .accessible_name(label.clone())
-            .kind(ButtonKind::Text)
-            .size(ControlSize::Small)
-            .style(btn_style),
-    )
-    .key("settings-advanced-toggle")
-    .children(
-        widget(
-            Stack::row(0.0)
-                .gap_step(gap::step::CONTROL)
-                .align(AlignSpec::Center)
-                .width(LengthSpec::Fill),
-        )
-        .children((
-            chevron,
-            widget(Text::new(label).style(Type::Strong.style())),
-            kit::spacer(),
-            widget(
-                Text::new(ui.now_t("settings-advanced-expand"))
-                    .style(Type::Caption.style())
-                    .color(nana_ui_core::SemanticColorRole::Muted),
-            )
-            .bind(move |t: &mut Text| {
-                let k = if expanded() {
-                    "settings-advanced-collapse"
-                } else {
-                    "settings-advanced-expand"
-                };
-                let next = I18N.t_in(ui.locale.get(), k);
-                if t.value != next {
-                    t.value = next;
-                }
+    // NanaUI's disclosure header: it carries the expanded state for
+    // assistive technology and turns its chevron as the body opens.
+    let toggle = keyed(
+        "settings-advanced-toggle",
+        disclosure_toggle(ui.now_t(title_key), expanded)
+            .trailing(state)
+            .on_toggle(move |next| {
+                local_open.set(next);
+                ui.settings_advanced_open.set(next);
             }),
-        )),
-    )
-    .on(move |_: &Activate| {
-        let next = !(local_open.get_untracked() || ui.settings_advanced_open.get_untracked());
-        local_open.set(next);
-        ui.settings_advanced_open.set(next);
-    });
+    );
 
     let header_card =
         widget(kit::card_frame(nana_ui_core::RadiusTier::Lg).width(LengthSpec::Fill))
-            .children(block(toggle_btn));
+            .children(block(toggle));
 
-    let content = widget(
-        Stack::column(0.0)
-            .gap_step(gap::step::SECTION)
-            .width(LengthSpec::Fill),
-    )
-    .key("settings-advanced-body")
-    .visible(expanded)
-    .children(body);
+    let content = keyed(
+        "settings-advanced-body",
+        collapse(
+            expanded,
+            widget(
+                Stack::column(0.0)
+                    .gap_step(gap::step::SECTION)
+                    .width(LengthSpec::Fill),
+            )
+            .children(body),
+        ),
+    );
 
     widget(
         Stack::column(0.0)

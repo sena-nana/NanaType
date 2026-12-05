@@ -236,23 +236,7 @@ fn character_button(ui: Ui) -> AnyView {
                 })
             };
             let hl = super::onboarding::is_target(ui, super::onboarding::CoachTarget::Appearance);
-            let next = if hl && !b.selected {
-                let mut st = base_style.clone();
-                {
-                    let l = Arc::make_mut(&mut st.layout);
-                    l.border_width = Some(kit::HAIRLINE);
-                    l.border_style = Some(nana_ui_core::BorderStyle::Solid);
-                }
-                st.background = Some(SemanticColorRole::AccentSoft);
-                st.border = Some(SemanticColorRole::Accent);
-                st.foreground = Some(SemanticColorRole::AccentOnSoft);
-                st
-            } else {
-                base_style.clone()
-            };
-            if b.style != next {
-                b.style = next;
-            }
+            super::toolbar::apply_coach_highlight(b, &base_style, hl);
         })
         .on_cx(move |_, _: &Activate, cx| {
             cx.dispatch_program_all(toggle_popup_msg(ui, InputPopupPanel::Character));
@@ -272,8 +256,6 @@ fn apply_capsule_style(base: &NodeStyle, tone: CapsuleTone, compact: bool) -> No
     let mut st = base.clone();
     {
         let l = Arc::make_mut(&mut st.layout);
-        l.border_width = Some(kit::HAIRLINE);
-        l.border_style = Some(nana_ui_core::BorderStyle::Solid);
         if !compact {
             l.padding_left = Some(LengthSpec::Px(CAPSULE_PAD_X));
             l.padding_right = Some(LengthSpec::Px(CAPSULE_PAD_X));
@@ -284,35 +266,13 @@ fn apply_capsule_style(base: &NodeStyle, tone: CapsuleTone, compact: bool) -> No
     }
     st.radius = Some(nana_ui_core::RadiusTier::Full);
     match tone {
-        CapsuleTone::Active => {
-            st.background = Some(SemanticColorRole::AccentSoft);
-            st.border = Some(SemanticColorRole::Accent);
-            st.foreground = Some(SemanticColorRole::AccentOnSoft);
-            st.interaction.hovered.background = Some(SemanticColorRole::AccentSoft);
-            st.interaction.hovered.border = Some(SemanticColorRole::Accent);
-        }
-        CapsuleTone::Highlighted => {
-            st.background = Some(SemanticColorRole::AccentSoft);
-            st.border = Some(SemanticColorRole::Accent);
-            st.foreground = Some(SemanticColorRole::AccentOnSoft);
-            st.interaction.hovered.background = Some(SemanticColorRole::AccentSoft);
-            st.interaction.hovered.border = Some(SemanticColorRole::Accent);
-            st = st.ring(SemanticColorRole::Accent, super::onboarding::COACH_RING);
-        }
-        CapsuleTone::Warning => {
-            st.background = Some(SemanticColorRole::Subtle);
-            st.border = Some(SemanticColorRole::Warning);
-            st.foreground = Some(SemanticColorRole::Warning);
-            st.interaction.hovered.background = Some(SemanticColorRole::Hover);
-            st.interaction.hovered.border = Some(SemanticColorRole::Warning);
-        }
-        CapsuleTone::Normal => {
-            st.background = Some(SemanticColorRole::Subtle);
-            st.border = Some(SemanticColorRole::BorderSoft);
-            st.foreground = Some(SemanticColorRole::Text);
-            st.interaction.hovered.background = Some(SemanticColorRole::Hover);
-            st.interaction.hovered.border = Some(SemanticColorRole::BorderStrong);
-        }
+        CapsuleTone::Active | CapsuleTone::Highlighted => kit::FramePaint::CHOSEN,
+        CapsuleTone::Warning => kit::FramePaint::WARNING,
+        CapsuleTone::Normal => kit::FramePaint::CAPSULE,
+    }
+    .apply(&mut st);
+    if tone == CapsuleTone::Highlighted {
+        st = st.ring(SemanticColorRole::Accent, super::onboarding::COACH_RING);
     }
     st
 }

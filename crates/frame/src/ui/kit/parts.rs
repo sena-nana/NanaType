@@ -205,10 +205,76 @@ pub fn text_input(value: impl Into<String>) -> TextInput {
 }
 
 /// A capsule-shaped search field holding `value`, focused with [`FIELD_FOCUS`].
+/// (NanaUI's `SearchInput` puts a framed field inside a framed shell at the
+/// small radius and takes no style or key, so under this theme it draws two
+/// borders and no capsule; the field stays a text input until it does.)
 pub fn search_input(value: impl Into<String>) -> TextInput {
     let mut input = text_input(value);
     input.style.radius = Some(RadiusTier::Full);
     input
+}
+
+/// The colours of a hairline-framed choice (a status capsule, a choice
+/// card, a highlighted tool): its fill, hairline and ink at rest, and its
+/// fill and hairline under the pointer. One name per state, so "chosen" is
+/// the same accent wash on a capsule, a card and a toolbar button.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FramePaint {
+    pub background: SemanticColorRole,
+    pub border: SemanticColorRole,
+    pub foreground: SemanticColorRole,
+    pub hovered_background: SemanticColorRole,
+    pub hovered_border: SemanticColorRole,
+}
+
+impl FramePaint {
+    /// The chosen one of several, or what a guide points at: the accent
+    /// wash, which the pointer does not change.
+    pub const CHOSEN: Self = Self {
+        background: SemanticColorRole::AccentSoft,
+        border: SemanticColorRole::Accent,
+        foreground: SemanticColorRole::AccentOnSoft,
+        hovered_background: SemanticColorRole::AccentSoft,
+        hovered_border: SemanticColorRole::Accent,
+    };
+    /// A choice not taken, on a panel's background: a card.
+    pub const CARD: Self = Self {
+        background: SemanticColorRole::Surface,
+        border: SemanticColorRole::BorderSoft,
+        foreground: SemanticColorRole::Text,
+        hovered_background: SemanticColorRole::Hover,
+        hovered_border: SemanticColorRole::BorderStrong,
+    };
+    /// A capsule at rest, on a bar.
+    pub const CAPSULE: Self = Self {
+        background: SemanticColorRole::Subtle,
+        ..Self::CARD
+    };
+    /// A capsule that wants attention (something is locked).
+    pub const WARNING: Self = Self {
+        background: SemanticColorRole::Subtle,
+        border: SemanticColorRole::Warning,
+        foreground: SemanticColorRole::Warning,
+        hovered_background: SemanticColorRole::Hover,
+        hovered_border: SemanticColorRole::Warning,
+    };
+
+    /// Draw `style` in these colours inside a solid hairline.
+    pub fn apply(self, style: &mut NodeStyle) {
+        let l = Arc::make_mut(&mut style.layout);
+        l.border_width = Some(super::tokens::HAIRLINE);
+        l.border_style = Some(nana_ui_core::BorderStyle::Solid);
+        style.background = Some(self.background);
+        style.border = Some(self.border);
+        style.foreground = Some(self.foreground);
+        style.interaction.hovered.background = Some(self.hovered_background);
+        style.interaction.hovered.border = Some(self.hovered_border);
+    }
+
+    /// [`Self::CHOSEN`] or `rest`, by whether the choice is taken.
+    pub const fn chosen_or(chosen: bool, rest: Self) -> Self {
+        if chosen { Self::CHOSEN } else { rest }
+    }
 }
 
 /// Style a [`ListItem`](nana_ui::runtime::ListItem) as a capsule navigation

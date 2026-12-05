@@ -4,12 +4,12 @@
 use nana_ui::ButtonKind;
 use nana_ui::icons_tabler as ti;
 use nana_ui::runtime::view::{AnyView, IntoView, widget};
-use nana_ui::runtime::{Activate, Button, Icon, Text};
-use nana_ui_core::{AlignSpec, ControlSize, JustifySpec, LengthSpec, SemanticColorRole};
+use nana_ui::runtime::{Activate, Button, EmptyState, Icon, NodeStyle};
+use nana_ui_core::{ControlSize, LengthSpec, RadiusTier};
 
 use super::Ui;
 use crate::msg::{Msg, ScriptMsg, WindowMsg};
-use crate::ui::kit::{self, Tone, Type, icon as icon_size};
+use crate::ui::kit::{self, inset};
 
 /// Framed empty-state card with an icon tile, localized title, and localized body.
 pub fn card(ui: Ui, icon: Icon, title_key: &str, body_key: &str) -> AnyView {
@@ -55,35 +55,33 @@ fn card_inner(
     body_key: &str,
     action: Option<AnyView>,
 ) -> AnyView {
-    let mut title_style = Type::Strong.style();
+    // NanaUI's empty state lays out the glyph, title, message and action;
+    // the card only frames it. Its padding is the card inset on every side,
+    // so a card in a narrow drawer stands no taller than its content needs.
+    let mut style = NodeStyle::default();
     {
-        let l = std::sync::Arc::make_mut(&mut title_style.layout);
-        l.min_width = Some(LengthSpec::Px(0.0));
+        let l = std::sync::Arc::make_mut(&mut style.layout);
+        l.padding_left = Some(LengthSpec::Px(inset::CARD));
+        l.padding_right = Some(LengthSpec::Px(inset::CARD));
+        l.padding_top = Some(LengthSpec::Px(inset::CARD));
+        l.padding_bottom = Some(LengthSpec::Px(inset::CARD));
     }
-    let mut body_style = Type::Caption.style();
-    {
-        let l = std::sync::Arc::make_mut(&mut body_style.layout);
-        l.min_width = Some(LengthSpec::Px(0.0));
-    }
-    let title = widget(Text::new(ui.now_t(title_key)).style(title_style));
-    let body = widget(
-        Text::new(ui.now_t(body_key))
-            .style(body_style)
-            .color(SemanticColorRole::Muted),
+    let empty = widget(
+        EmptyState::new(ui.now_t(title_key))
+            .message(ui.now_t(body_key))
+            .icon(icon)
+            .style(style),
     );
+    let empty = match action {
+        Some(action) => empty.action(action),
+        None => empty,
+    };
     widget(
-        kit::panel()
-            .align(AlignSpec::Center)
-            .justify(JustifySpec::Center)
+        kit::card_frame(RadiusTier::Lg)
             .width(LengthSpec::Fill)
             .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
     )
-    .children((
-        kit::icon_tile(icon, icon_size::LG, Tone::Accent),
-        title,
-        body,
-        action,
-    ))
+    .children(empty)
     .into_any()
 }
 
