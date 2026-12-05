@@ -30,6 +30,7 @@ pub enum SpeechMode {
 pub enum SpeechModelPreset {
     #[default]
     SenseVoiceInt8,
+    WhisperBaseInt8,
     Qwen3AsrInt8,
 }
 
@@ -48,6 +49,7 @@ where
 {
     let raw = Option::<String>::deserialize(deserializer)?;
     Ok(match raw.as_deref() {
+        Some("whisper_base_int8") => SpeechModelPreset::WhisperBaseInt8,
         Some("qwen3_asr_int8") => SpeechModelPreset::Qwen3AsrInt8,
         // Legacy "custom_whisper" and unknown presets fall back cleanly to the default preset.
         _ => SpeechModelPreset::SenseVoiceInt8,

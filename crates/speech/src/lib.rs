@@ -205,7 +205,7 @@ pub fn local_languages_for(preset: SpeechModelPreset) -> Vec<(String, String)> {
         .into_iter()
         .map(|(k, v)| (k.to_owned(), v.to_owned()))
         .collect(),
-        SpeechModelPreset::Qwen3AsrInt8 => [
+        SpeechModelPreset::WhisperBaseInt8 | SpeechModelPreset::Qwen3AsrInt8 => [
             ("zh-CN", "中文 (普通话/方言)"),
             ("en-US", "English"),
             ("ja-JP", "日本語"),

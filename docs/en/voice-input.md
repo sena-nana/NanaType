@@ -38,7 +38,7 @@ Automatic sending goes through the normal send path, so it respects the playback
 
 - **macOS**: uses the Speech framework's `SFSpeechRecognizer`; the first run asks for microphone and speech recognition permission. When the system supports on-device recognition it is processed on the device; otherwise Apple's online service may be used. Permissions can be managed in System Settings.
 - **Windows**: uses the recognition engines installed for desktop SAPI; MSIX is not required. The available languages depend on the engines installed on the system. If no engine is available, pick the local model. If the microphone is unavailable, check Windows' microphone permission for desktop apps and the device connection.
-- **Local model**: runs entirely on device CPU using `sherpa-onnx` (**SenseVoice INT8** or **Qwen3-ASR 0.6B INT8**) with Silero VAD segmentation (falling back to WebRTC VAD for offline-imported archives)—no Python, no external process, and zero GPU/VRAM usage. Audio never leaves your device. Automatic language detection is local and never translates.
+- **Local model**: runs entirely on device CPU using `sherpa-onnx` (**SenseVoice INT8**, **Whisper Base INT8**, or **Qwen3-ASR 0.6B INT8**) with Silero VAD segmentation (falling back to WebRTC VAD for offline-imported archives)—no Python, no external process, and zero GPU/VRAM usage. Audio never leaves your device. Automatic language detection is local and never translates.
 - **Browser online ASR (Web API)**: opens a loopback page in your default browser to use `SpeechRecognition` / `webkitSpeechRecognition`. Requires no local model download, though it relies on the browser vendor's online servers and may be blocked in restricted networks.
 
 The default recognition language follows the UI language. If a backend error occurs during recognition, NanaType does not silently carry on with another backend, to avoid mixed or duplicated results; the draft is kept and you can continue after changing the recognition method.
@@ -48,8 +48,9 @@ The default recognition language follows the UI language. If a backend error occ
 No large models are bundled in the installer. On first use (or from **Settings › Input › Voice**), NanaType automatically downloads and unpacks the chosen preset into `<data_dir>/speech/models/`:
 
 - **SenseVoice Lightweight (Recommended, ~230 MB)**: default on-device engine supporting Chinese, English, Japanese, Korean, and Cantonese with minimal CPU and memory overhead.
+- **Whisper Base Multilingual (99 languages, ~140 MB)**: compact 99-language preset (`whisper-base-int8`, ~240–320 MB RAM, 0 MB VRAM) for broad multilingual coverage on a tight footprint.
 - **Qwen3-ASR 0.6B Multilingual (~990 MB)**: supports 52 languages and Chinese dialects, strong code-switching, and native context hotword biasing.
-- **Network-aware resumable downloads & offline import**: automatically detects update proxies, environment proxies, or Windows system proxies, probes direct/China mirrors in parallel when unproxied, resumes partial transfers over HTTP `Range`, and supports offline `.tar.bz2` archive import via **Import local archive…**.
+- **Network-aware resumable downloads & offline import**: automatically detects update proxies, environment proxies, or Windows system proxies, probes direct/China mirrors in parallel when unproxied, resumes partial transfers over HTTP `Range`, and supports offline `.tar.bz2` archive import via **Import local archive…** (flat or nested layouts, such as `sherpa-onnx-whisper-base.tar.bz2`).
 - **Steady CPU-only footprint**: local inference runs on low-priority CPU threads (Windows EcoQoS / macOS Utility QoS) with zero GPU/VRAM usage, avoiding frequent model reloads or quality degradation while displaying the estimated RAM, disk, and thread footprint right in Settings.
 - **Style adaptation & bounded vocabulary**: even when voice input and TTS are off, NanaType can continuously learn frequent terms, punctuation habits, and manual edit corrections (with an explicit on/off toggle and configurable vocabulary limit of 20–500 entries).
 
@@ -61,7 +62,7 @@ Capture, resampling and voice activity detection are independent of the UI and o
 
 Input is mono 16 kHz, with 20 ms VAD frames and 200 ms of pre-roll audio; 500 ms of silence ends a recognition segment, and segments are cut at 20 seconds at most.
 
-During long sentences the local model tries to refresh the interim result every 3 seconds, and final results take precedence over interim refreshes.
+Re-decoding a growing sentence costs more the longer it gets, so by default (the `eco` load profile) the local model decodes each segment once, when it ends. With `"load_profile": "balanced"` in the settings file, sentences between 3 and 12 seconds long get an interim refresh every 3.5 seconds; final results take precedence over interim refreshes.
 
 After a normal send, the listener and model are reused, and a draft version number invalidates stale timer tasks.
 

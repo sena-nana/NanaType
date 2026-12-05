@@ -979,31 +979,35 @@ pub fn extract_tar_bz2_safe(
 }
 
 fn unwrap_single_root_dir(dest_dir: &Path) -> Result<()> {
-    let entries: Vec<_> = std::fs::read_dir(dest_dir)
-        .map_err(|e| Error::detail("speech-download-failed", e))?
-        .collect::<std::result::Result<Vec<_>, _>>()
-        .map_err(|e| Error::detail("speech-download-failed", e))?;
-    if entries.len() != 1 {
-        return Ok(());
-    }
-    let top_dir = entries[0].path();
-    if !top_dir.is_dir() {
-        return Ok(());
-    }
-    let staging = dest_dir.join(format!(
-        "__nt_unwrap_{}",
-        EXTRACT_SEQ.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::rename(&top_dir, &staging).map_err(|e| Error::detail("speech-download-failed", e))?;
-    for child_res in
-        std::fs::read_dir(&staging).map_err(|e| Error::detail("speech-download-failed", e))?
-    {
-        let child = child_res.map_err(|e| Error::detail("speech-download-failed", e))?;
-        let dst = dest_dir.join(child.file_name());
-        std::fs::rename(child.path(), dst)
+    // Unwrap up to 4 nested wrapper directories (e.g. `wrapper/sherpa-onnx-whisper-base/`).
+    for _ in 0..4 {
+        let entries: Vec<_> = std::fs::read_dir(dest_dir)
+            .map_err(|e| Error::detail("speech-download-failed", e))?
+            .collect::<std::result::Result<Vec<_>, _>>()
             .map_err(|e| Error::detail("speech-download-failed", e))?;
+        if entries.len() != 1 {
+            return Ok(());
+        }
+        let top_dir = entries[0].path();
+        if !top_dir.is_dir() {
+            return Ok(());
+        }
+        let staging = dest_dir.join(format!(
+            "__nt_unwrap_{}",
+            EXTRACT_SEQ.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::rename(&top_dir, &staging)
+            .map_err(|e| Error::detail("speech-download-failed", e))?;
+        for child_res in
+            std::fs::read_dir(&staging).map_err(|e| Error::detail("speech-download-failed", e))?
+        {
+            let child = child_res.map_err(|e| Error::detail("speech-download-failed", e))?;
+            let dst = dest_dir.join(child.file_name());
+            std::fs::rename(child.path(), dst)
+                .map_err(|e| Error::detail("speech-download-failed", e))?;
+        }
+        let _ = std::fs::remove_dir(&staging);
     }
-    let _ = std::fs::remove_dir(&staging);
     Ok(())
 }
 
@@ -1251,6 +1255,58 @@ mod tests {
             catalog::preset_status(data_dir, SpeechModelPreset::SenseVoiceInt8),
             ModelStatus::Ready(_)
         ));
+    }
+
+    #[test]
+    fn imports_whisper_base_from_both_flat_and_nested_archives() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data_flat = tmp.path().join("flat");
+        let data_nested = tmp.path().join("nested");
+        let cancel = Arc::new(AtomicBool::new(false));
+
+        let flat_archive = tmp.path().join("whisper-flat.tar.bz2");
+        std::fs::write(
+            &flat_archive,
+            build_tar_bz2(&[
+                ("base-encoder.int8.onnx", b"enc"),
+                ("base-decoder.int8.onnx", b"dec"),
+                ("base-tokens.txt", b"tok 0\n"),
+            ]),
+        )
+        .unwrap();
+        let flat_paths = import_preset_archive(
+            &flat_archive,
+            &data_flat,
+            SpeechModelPreset::WhisperBaseInt8,
+            &cancel,
+        )
+        .unwrap();
+        assert!(matches!(flat_paths, ModelPaths::Whisper { .. }));
+
+        let nested_archive = tmp.path().join("whisper-nested.tar.bz2");
+        std::fs::write(
+            &nested_archive,
+            build_tar_bz2(&[
+                (
+                    "outer/sherpa-onnx-whisper-base/base-encoder.int8.onnx",
+                    b"enc",
+                ),
+                (
+                    "outer/sherpa-onnx-whisper-base/base-decoder.int8.onnx",
+                    b"dec",
+                ),
+                ("outer/sherpa-onnx-whisper-base/base-tokens.txt", b"tok 0\n"),
+            ]),
+        )
+        .unwrap();
+        let nested_paths = import_preset_archive(
+            &nested_archive,
+            &data_nested,
+            SpeechModelPreset::WhisperBaseInt8,
+            &cancel,
+        )
+        .unwrap();
+        assert!(matches!(nested_paths, ModelPaths::Whisper { .. }));
     }
 
     #[test]

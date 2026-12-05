@@ -1,6 +1,6 @@
 //! Gaming-safe CPU load, OS thread priority controls, and resource footprint estimates.
 
-use nanatype_settings::SpeechModelPreset;
+use nanatype_settings::{SpeechLoadProfile, SpeechModelPreset};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ResourceEstimate {
@@ -54,10 +54,37 @@ pub fn inference_threads(_preset: SpeechModelPreset) -> i32 {
     (cores / 2).clamp(2, 4).min(cores.saturating_sub(1).max(1)) as i32
 }
 
-/// Interval in milliseconds for live mid-utterance provisional decoding.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProvisionalPolicy {
+    pub min_audio_ms: u64,
+    pub interval_ms: u64,
+    pub max_audio_ms: u64,
+}
+
+/// Live mid-utterance provisional decoding policy.
+///
+/// `Eco` disables mid-utterance full-buffer re-decoding (avoiding O(N^2) CPU work)
+/// and decodes cleanly once at VAD finalization. `Balanced` only decodes
+/// mid-utterance for longer utterances within `[min_audio_ms, max_audio_ms]`.
+pub fn provisional_policy(
+    _preset: SpeechModelPreset,
+    profile: SpeechLoadProfile,
+) -> Option<ProvisionalPolicy> {
+    match profile {
+        SpeechLoadProfile::Eco => None,
+        SpeechLoadProfile::Balanced => Some(ProvisionalPolicy {
+            min_audio_ms: 3000,
+            interval_ms: 3500,
+            max_audio_ms: 12000,
+        }),
+    }
+}
+
+/// Legacy interval in milliseconds for live mid-utterance provisional decoding.
 pub fn provisional_interval_ms(preset: SpeechModelPreset) -> u64 {
     match preset {
         SpeechModelPreset::SenseVoiceInt8 => 2000,
+        SpeechModelPreset::WhisperBaseInt8 => 2500,
         SpeechModelPreset::Qwen3AsrInt8 => 3000,
     }
 }
@@ -70,6 +97,13 @@ pub fn estimate_footprint(preset: SpeechModelPreset) -> ResourceEstimate {
             disk_mb: 230,
             ram_mb_min: 350,
             ram_mb_max: 450,
+            vram_mb: 0,
+            threads,
+        },
+        SpeechModelPreset::WhisperBaseInt8 => ResourceEstimate {
+            disk_mb: 140,
+            ram_mb_min: 240,
+            ram_mb_max: 320,
             vram_mb: 0,
             threads,
         },
@@ -92,8 +126,31 @@ mod tests {
         let threads = inference_threads(SpeechModelPreset::SenseVoiceInt8);
         assert!((1..=4).contains(&threads));
         assert_eq!(
+            provisional_policy(SpeechModelPreset::SenseVoiceInt8, SpeechLoadProfile::Eco),
+            None
+        );
+        assert_eq!(
+            provisional_policy(SpeechModelPreset::Qwen3AsrInt8, SpeechLoadProfile::Eco),
+            None
+        );
+        assert_eq!(
+            provisional_policy(
+                SpeechModelPreset::SenseVoiceInt8,
+                SpeechLoadProfile::Balanced
+            ),
+            Some(ProvisionalPolicy {
+                min_audio_ms: 3000,
+                interval_ms: 3500,
+                max_audio_ms: 12000,
+            })
+        );
+        assert_eq!(
             provisional_interval_ms(SpeechModelPreset::SenseVoiceInt8),
             2000
+        );
+        assert_eq!(
+            provisional_interval_ms(SpeechModelPreset::WhisperBaseInt8),
+            2500
         );
         assert_eq!(
             provisional_interval_ms(SpeechModelPreset::Qwen3AsrInt8),
@@ -104,6 +161,12 @@ mod tests {
         assert_eq!(sv.disk_mb, 230);
         assert_eq!(sv.vram_mb, 0);
         assert!(sv.ram_mb_min <= sv.ram_mb_max);
+
+        let wb = estimate_footprint(SpeechModelPreset::WhisperBaseInt8);
+        assert_eq!(wb.disk_mb, 140);
+        assert_eq!(wb.ram_mb_min, 240);
+        assert_eq!(wb.ram_mb_max, 320);
+        assert_eq!(wb.vram_mb, 0);
 
         let qw = estimate_footprint(SpeechModelPreset::Qwen3AsrInt8);
         assert_eq!(qw.disk_mb, 990);

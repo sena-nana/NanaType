@@ -1,5 +1,5 @@
-//! Unified local ASR engine wrapping SenseVoice (INT8) and Qwen3-ASR (0.6B INT8)
-//! behind a single CPU-bounded interface.
+//! Unified local ASR engine wrapping SenseVoice (INT8), Whisper Base (INT8),
+//! and Qwen3-ASR (0.6B INT8) behind a single CPU-bounded interface.
 
 use std::path::Path;
 use std::sync::{
@@ -9,7 +9,7 @@ use std::sync::{
 
 use sherpa_onnx::{
     OfflineModelConfig, OfflineQwen3ASRModelConfig, OfflineRecognizer, OfflineRecognizerConfig,
-    OfflineSenseVoiceModelConfig,
+    OfflineSenseVoiceModelConfig, OfflineWhisperModelConfig,
 };
 
 pub use crate::types::SAMPLE_RATE;
@@ -36,6 +36,7 @@ pub struct EngineSpec {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ModelKind {
     SenseVoice,
+    Whisper,
     Qwen3Asr,
 }
 
@@ -72,6 +73,36 @@ impl LocalRecognizer {
                     .ok_or_else(|| Error::key("speech-model-invalid"))?;
                 Ok(Self {
                     kind: ModelKind::SenseVoice,
+                    recognizer,
+                })
+            }
+            ModelPaths::Whisper {
+                encoder,
+                decoder,
+                tokens,
+            } => {
+                let whisper_lang = map_whisper_language(&spec.language);
+                let config = OfflineRecognizerConfig {
+                    model_config: OfflineModelConfig {
+                        whisper: OfflineWhisperModelConfig {
+                            encoder: Some(path_str(encoder)),
+                            decoder: Some(path_str(decoder)),
+                            language: (!whisper_lang.is_empty()).then_some(whisper_lang),
+                            task: Some("transcribe".into()),
+                            ..Default::default()
+                        },
+                        tokens: Some(path_str(tokens)),
+                        num_threads: spec.threads.max(1),
+                        provider: Some("cpu".into()),
+                        debug: false,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                };
+                let recognizer = OfflineRecognizer::create(&config)
+                    .ok_or_else(|| Error::key("speech-model-invalid"))?;
+                Ok(Self {
+                    kind: ModelKind::Whisper,
                     recognizer,
                 })
             }
@@ -194,6 +225,22 @@ pub fn map_sense_voice_language(tag: &str) -> &'static str {
         "ko" => "ko",
         "yue" => "yue",
         _ => "auto",
+    }
+}
+
+/// Whisper takes a bare ISO 639-1 code; empty means detect the language.
+pub fn map_whisper_language(tag: &str) -> String {
+    let lower = tag.trim().to_ascii_lowercase();
+    if lower == "auto" || lower.is_empty() {
+        return String::new();
+    }
+    if lower == "yue" || lower == "zh-hk" || lower == "zh-yue" {
+        return "zh".to_owned();
+    }
+    match lower.split(['-', '_']).next().unwrap_or("") {
+        "" | "auto" => String::new(),
+        code if code.len() <= 3 && code.bytes().all(|b| b.is_ascii_alphabetic()) => code.to_owned(),
+        _ => String::new(),
     }
 }
 
@@ -342,6 +389,13 @@ mod tests {
         assert_eq!(map_sense_voice_language("zh-HK"), "yue");
         assert_eq!(map_sense_voice_language("ja-JP"), "ja");
         assert_eq!(map_sense_voice_language("auto"), "auto");
+
+        assert_eq!(map_whisper_language("zh-CN"), "zh");
+        assert_eq!(map_whisper_language("en-US"), "en");
+        assert_eq!(map_whisper_language("ja-JP"), "ja");
+        assert_eq!(map_whisper_language("yue"), "zh");
+        assert_eq!(map_whisper_language("auto"), "");
+        assert_eq!(map_whisper_language(""), "");
 
         let words = synthesize_timed_words("Hello，世界!", 1000, 2000);
         assert_eq!(

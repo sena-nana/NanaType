@@ -17,6 +17,9 @@ pub const SENSE_VOICE_ARCHIVE: &str =
 pub const SENSE_VOICE_URL: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2";
 pub const SENSE_VOICE_MODELSCOPE_URL: &str = "https://modelscope.cn/models/zhaochaoqun/sherpa-onnx-asr-models/resolve/master/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2";
 
+pub const WHISPER_BASE_ARCHIVE: &str = "sherpa-onnx-whisper-base.tar.bz2";
+pub const WHISPER_BASE_URL: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-base.tar.bz2";
+
 pub const QWEN3_ASR_ARCHIVE: &str = "sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25.tar.bz2";
 pub const QWEN3_ASR_URL: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25.tar.bz2";
 
@@ -29,6 +32,7 @@ pub const GITHUB_MIRRORS: &[(&str, &str)] = &[
 
 pub const SILERO_VAD_ESTIMATED_BYTES: u64 = 2_300_000;
 pub const SENSE_VOICE_ESTIMATED_BYTES: u64 = 230_000_000;
+pub const WHISPER_BASE_ESTIMATED_BYTES: u64 = 140_000_000;
 pub const QWEN3_ASR_ESTIMATED_BYTES: u64 = 990_000_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,6 +54,10 @@ pub fn preset_mirrors(preset: SpeechModelPreset) -> AssetMirrors {
             github_url: SENSE_VOICE_URL,
             direct_china_mirrors: &[("modelscope.cn", SENSE_VOICE_MODELSCOPE_URL)],
         },
+        SpeechModelPreset::WhisperBaseInt8 => AssetMirrors {
+            github_url: WHISPER_BASE_URL,
+            direct_china_mirrors: &[],
+        },
         SpeechModelPreset::Qwen3AsrInt8 => AssetMirrors {
             github_url: QWEN3_ASR_URL,
             direct_china_mirrors: &[],
@@ -61,6 +69,11 @@ pub fn preset_mirrors(preset: SpeechModelPreset) -> AssetMirrors {
 pub enum ModelPaths {
     SenseVoice {
         model: PathBuf,
+        tokens: PathBuf,
+    },
+    Whisper {
+        encoder: PathBuf,
+        decoder: PathBuf,
         tokens: PathBuf,
     },
     Qwen3Asr {
@@ -95,6 +108,7 @@ pub fn silero_vad_ready(data_dir: &Path) -> bool {
 pub fn preset_slug(preset: SpeechModelPreset) -> &'static str {
     match preset {
         SpeechModelPreset::SenseVoiceInt8 => "sense-voice-int8",
+        SpeechModelPreset::WhisperBaseInt8 => "whisper-base-int8",
         SpeechModelPreset::Qwen3AsrInt8 => "qwen3-asr-0.6b-int8",
     }
 }
@@ -110,6 +124,7 @@ pub fn preset_url(preset: SpeechModelPreset) -> &'static str {
 pub fn preset_estimated_bytes(preset: SpeechModelPreset) -> u64 {
     match preset {
         SpeechModelPreset::SenseVoiceInt8 => SENSE_VOICE_ESTIMATED_BYTES,
+        SpeechModelPreset::WhisperBaseInt8 => WHISPER_BASE_ESTIMATED_BYTES,
         SpeechModelPreset::Qwen3AsrInt8 => QWEN3_ASR_ESTIMATED_BYTES,
     }
 }
@@ -121,6 +136,20 @@ pub fn validate_preset_dir(dir: &Path, preset: SpeechModelPreset) -> Option<Mode
             let tokens = dir.join("tokens.txt");
             if model.is_file() && tokens.is_file() {
                 Some(ModelPaths::SenseVoice { model, tokens })
+            } else {
+                None
+            }
+        }
+        SpeechModelPreset::WhisperBaseInt8 => {
+            let encoder = dir.join("base-encoder.int8.onnx");
+            let decoder = dir.join("base-decoder.int8.onnx");
+            let tokens = dir.join("base-tokens.txt");
+            if encoder.is_file() && decoder.is_file() && tokens.is_file() {
+                Some(ModelPaths::Whisper {
+                    encoder,
+                    decoder,
+                    tokens,
+                })
             } else {
                 None
             }
@@ -210,6 +239,20 @@ mod tests {
             ModelStatus::Ready(ModelPaths::SenseVoice { .. })
         ));
         assert_eq!(preset_disk_bytes(d, SpeechModelPreset::SenseVoiceInt8), 10);
+
+        let wb = preset_dir(d, SpeechModelPreset::WhisperBaseInt8);
+        std::fs::create_dir_all(&wb).unwrap();
+        std::fs::write(wb.join("base-encoder.int8.onnx"), b"enc").unwrap();
+        std::fs::write(wb.join("base-decoder.int8.onnx"), b"dec").unwrap();
+        assert_eq!(
+            preset_status(d, SpeechModelPreset::WhisperBaseInt8),
+            ModelStatus::Missing
+        );
+        std::fs::write(wb.join("base-tokens.txt"), b"tok").unwrap();
+        assert!(matches!(
+            preset_status(d, SpeechModelPreset::WhisperBaseInt8),
+            ModelStatus::Ready(ModelPaths::Whisper { .. })
+        ));
 
         let qw = preset_dir(d, SpeechModelPreset::Qwen3AsrInt8);
         std::fs::create_dir_all(qw.join("tokenizer")).unwrap();

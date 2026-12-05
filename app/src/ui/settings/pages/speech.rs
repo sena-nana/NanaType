@@ -113,18 +113,21 @@ pub(super) fn settings(ui: Ui) -> AnyView {
                                     ui,
                                     &[
                                         ("sense_voice_int8", "speech-preset-sensevoice"),
+                                        ("whisper_base_int8", "speech-preset-whisper"),
                                         ("qwen3_asr_int8", "speech-preset-qwen3"),
                                     ],
                                 ),
                                 |s| {
                                     match s.speech.preset {
                                         SpeechModelPreset::SenseVoiceInt8 => "sense_voice_int8",
+                                        SpeechModelPreset::WhisperBaseInt8 => "whisper_base_int8",
                                         SpeechModelPreset::Qwen3AsrInt8 => "qwen3_asr_int8",
                                     }
                                     .into()
                                 },
                                 |s, v| {
                                     s.speech.preset = match v {
+                                        "whisper_base_int8" => SpeechModelPreset::WhisperBaseInt8,
                                         "qwen3_asr_int8" => SpeechModelPreset::Qwen3AsrInt8,
                                         _ => SpeechModelPreset::SenseVoiceInt8,
                                     };

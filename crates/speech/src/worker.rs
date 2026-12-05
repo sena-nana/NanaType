@@ -244,7 +244,7 @@ pub(crate) fn run(ctx: RunContext<'_>) -> Result<()> {
     let silero_path =
         catalog::silero_vad_ready(&data_dir).then(|| catalog::silero_vad_path(&data_dir));
     let mut vad = LiveVad::new(silero_path.as_deref(), 20.0);
-    let provisional_ms = Some(perf::provisional_interval_ms(settings.preset));
+    let provisional_policy = perf::provisional_policy(settings.preset, settings.load_profile);
 
     let overflow = Arc::new(AtomicBool::new(false));
     let capture = Capture::open(settings.device.as_deref(), overflow.clone())?;
@@ -434,18 +434,22 @@ pub(crate) fn run(ctx: RunContext<'_>) -> Result<()> {
         }
 
         if let Some(id) = current_id
-            && let Some(interval_ms) = provisional_ms
-            && last_provisional.elapsed() >= Duration::from_millis(interval_ms)
+            && let Some(policy) = provisional_policy
+            && last_provisional.elapsed() >= Duration::from_millis(policy.interval_ms)
             && let Some(local) = &local
             && let Some(live) = vad.live_audio()
-            && live.len() >= RATE / 2
         {
-            local.submit(Chunk {
-                id,
-                audio: live.to_vec(),
-                finalized: false,
-            })?;
-            last_provisional = Instant::now();
+            // Re-decoding the whole utterance grows with its length: only
+            // mid-length utterances get a provisional pass.
+            let live_ms = ((live.len() as u128 * 1000) / RATE as u128) as u64;
+            if live_ms >= policy.min_audio_ms && live_ms <= policy.max_audio_ms {
+                local.submit(Chunk {
+                    id,
+                    audio: live.to_vec(),
+                    finalized: false,
+                })?;
+                last_provisional = Instant::now();
+            }
         }
     }
     Ok(())

@@ -26,7 +26,7 @@ pub struct State {
     pub error: Option<nanatype_speech::Error>,
     pub inventory: Inventory,
     pub downloading: Option<DownloadProgress>,
-    pub preset_ready: [bool; 2],
+    pub preset_ready: [bool; 3],
     pub learned_count: usize,
     pub vocab_count: usize,
     pub web_bridge_url: Option<String>,
@@ -36,7 +36,8 @@ impl State {
     pub fn preset_is_ready(&self, preset: SpeechModelPreset) -> bool {
         match preset {
             SpeechModelPreset::SenseVoiceInt8 => self.preset_ready[0],
-            SpeechModelPreset::Qwen3AsrInt8 => self.preset_ready[1],
+            SpeechModelPreset::WhisperBaseInt8 => self.preset_ready[1],
+            SpeechModelPreset::Qwen3AsrInt8 => self.preset_ready[2],
         }
     }
 
@@ -164,6 +165,10 @@ fn refresh_preset_flags(state: &mut State, data_dir: &Path) {
     state.preset_ready = [
         matches!(
             catalog::preset_status(data_dir, SpeechModelPreset::SenseVoiceInt8),
+            ModelStatus::Ready(_)
+        ),
+        matches!(
+            catalog::preset_status(data_dir, SpeechModelPreset::WhisperBaseInt8),
             ModelStatus::Ready(_)
         ),
         matches!(
@@ -825,6 +830,34 @@ mod tests {
         assert_eq!(
             append_plain(&nanatype_model::Document::plain("你好"), "世界\nこんにちは").plain_text(),
             "你好世界\nこんにちは"
+        );
+    }
+
+    #[test]
+    fn preset_ready_tracks_all_three_presets() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data_dir = tmp.path();
+        let wb_dir = catalog::preset_dir(data_dir, SpeechModelPreset::WhisperBaseInt8);
+        std::fs::create_dir_all(&wb_dir).unwrap();
+        std::fs::write(wb_dir.join("base-encoder.int8.onnx"), b"enc").unwrap();
+        std::fs::write(wb_dir.join("base-decoder.int8.onnx"), b"dec").unwrap();
+        std::fs::write(wb_dir.join("base-tokens.txt"), b"tok").unwrap();
+
+        let speech = Speech::new(data_dir, |_| {});
+        assert!(
+            !speech
+                .state
+                .preset_is_ready(SpeechModelPreset::SenseVoiceInt8)
+        );
+        assert!(
+            speech
+                .state
+                .preset_is_ready(SpeechModelPreset::WhisperBaseInt8)
+        );
+        assert!(
+            !speech
+                .state
+                .preset_is_ready(SpeechModelPreset::Qwen3AsrInt8)
         );
     }
 }

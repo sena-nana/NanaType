@@ -2180,6 +2180,24 @@ fn speech_preset_load_and_style_settings_default_and_sanitize() {
 }
 
 #[test]
+fn speech_whisper_base_preset_round_trips_and_legacy_custom_whisper_falls_back() {
+    let loaded: Settings =
+        serde_json::from_str(r#"{"speech":{"preset":"whisper_base_int8"}}"#).unwrap();
+    assert_eq!(loaded.speech.preset, SpeechModelPreset::WhisperBaseInt8);
+
+    let mut s = Settings::default();
+    s.speech.preset = SpeechModelPreset::WhisperBaseInt8;
+    let json = serde_json::to_value(&s).unwrap();
+    assert_eq!(json["speech"]["preset"], "whisper_base_int8");
+    let restored: Settings = serde_json::from_value(json).unwrap();
+    assert_eq!(restored.speech.preset, SpeechModelPreset::WhisperBaseInt8);
+
+    let legacy: Settings =
+        serde_json::from_str(r#"{"speech":{"preset":"custom_whisper"}}"#).unwrap();
+    assert_eq!(legacy.speech.preset, SpeechModelPreset::SenseVoiceInt8);
+}
+
+#[test]
 fn speech_legacy_whisper_falls_back_and_download_network_settings_round_trip() {
     let legacy: Settings = serde_json::from_str(
         r#"{"speech":{"preset":"custom_whisper","model":"/old/ggml-base.bin"}}"#,
