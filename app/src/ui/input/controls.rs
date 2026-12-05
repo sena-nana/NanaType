@@ -372,10 +372,12 @@ fn tile_view(ui: Ui, tile: Tile, query: Signal<String>, hint: Signal<Option<Stri
     .into_any()
 }
 
-/// A group's heading: a chevron that folds the group to it, its name, and a
-/// bracket mark where it wraps the selection rather than going in at the
-/// caret. A search shows the matching tiles of folded groups too.
+/// A group's heading: NanaUI's disclosure header (it tells assistive
+/// technology whether the group is open, and turns its chevron), with a
+/// bracket mark where the group wraps the selection rather than going in at
+/// the caret. A search shows the matching tiles of folded groups too.
 fn heading(ui: Ui, group: &Group, index: u8, query: Signal<String>) -> AnyView {
+    use nana_ui::runtime::view::{disclosure_toggle, keyed};
     let mode = if group.wraps {
         "dock-mode-wrap"
     } else {
@@ -384,27 +386,12 @@ fn heading(ui: Ui, group: &Group, index: u8, query: Signal<String>) -> AnyView {
     let open = move || {
         query.with(|q| !q.is_empty()) || !ui.input_dock.with(|d| d.control_group_folded(index))
     };
-    let mut chevron = IconGlyph::new(ti::CHEVRON_DOWN).size(icon::SM).decorative();
-    chevron.style.foreground = Some(SemanticColorRole::Muted);
-    let row = widget(
+    let how = widget(
         Stack::row(0.0)
             .gap_step(gap::step::TIGHT)
-            .align(AlignSpec::Center)
-            .width(LengthSpec::Fill),
+            .align(AlignSpec::Center),
     )
     .children((
-        widget(chevron).bind(move |g: &mut IconGlyph| {
-            let icon = if open() {
-                ti::CHEVRON_DOWN
-            } else {
-                ti::CHEVRON_RIGHT
-            };
-            if g.icon != icon {
-                g.icon = icon;
-            }
-        }),
-        caption(group.title.clone()),
-        widget(Stack::spacer()),
         group.wraps.then(|| {
             let mut glyph = IconGlyph::new(ti::BRACKETS).size(icon::SM).decorative();
             glyph.style.foreground = Some(SemanticColorRole::Faint);
@@ -412,26 +399,26 @@ fn heading(ui: Ui, group: &Group, index: u8, query: Signal<String>) -> AnyView {
         }),
         caption(ui.now_t(mode)),
     ));
-    let mut st = NodeStyle::default();
-    {
-        let l = Arc::make_mut(&mut st.layout);
-        l.width = Some(LengthSpec::Fill);
-        l.padding_left = Some(LengthSpec::Px(0.0));
-        l.padding_right = Some(LengthSpec::Px(0.0));
-    }
-    widget(
-        Button::new("")
-            .accessible_name(group.title.clone())
-            .kind(ButtonKind::Ghost)
-            .size(ControlSize::Small)
-            .style(st),
+    keyed(
+        format!("input-controls-group-{index}"),
+        disclosure_toggle(group.title.clone(), open)
+            .label_style(|text| {
+                // A caption like the tiles' own, still taking the row's
+                // spare width so the mark sits at its end.
+                let mut text = text
+                    .style(Type::Micro.style())
+                    .color(SemanticColorRole::Muted);
+                let l = Arc::make_mut(&mut text.style.layout);
+                l.flex_grow = Some(1.0);
+                l.min_width = Some(LengthSpec::Px(0.0));
+                text
+            })
+            .trailing(how)
+            .on_toggle_cx(move |_, cx| {
+                let layout = ui.input_dock.get_untracked().toggle_control_group(index);
+                cx.dispatch_program_all(super::workspace::dock_to(ui, layout));
+            }),
     )
-    .key(format!("input-controls-group-{index}"))
-    .children(row)
-    .on_cx(move |_, _: &Activate, cx| {
-        let layout = ui.input_dock.get_untracked().toggle_control_group(index);
-        cx.dispatch_program_all(super::workspace::dock_to(ui, layout));
-    })
     .into_any()
 }
 
@@ -439,10 +426,13 @@ fn heading(ui: Ui, group: &Group, index: u8, query: Signal<String>) -> AnyView {
 pub(super) fn panel(ui: Ui) -> AnyView {
     let query = signal(String::new());
     let hint = signal(None::<String>);
-    let mut search = kit::search_input("")
+    // What is typed; `query` is it trimmed and lowercased, as the tiles match.
+    let typed = signal(String::new());
+    let search = kit::search_input(typed)
         .placeholder(ui.now_t("dock-controls-search"))
-        .label(ui.now_t("dock-controls-search"));
-    Arc::make_mut(&mut search.style.layout).width = Some(LengthSpec::Fill);
+        .accessible_name(ui.now_t("dock-controls-search"))
+        .input_key("input-controls-search")
+        .on_change(move |text| query.set(text.trim().to_lowercase()));
     let body = dynamic(
         move || {
             (
@@ -510,9 +500,7 @@ pub(super) fn panel(ui: Ui) -> AnyView {
     )
     .key("input-controls")
     .children((
-        widget(search)
-            .key("input-controls-search")
-            .on(move |e: &TextChanged| query.set(e.value.trim().to_lowercase())),
+        search,
         widget(ScrollView::new(ScrollAxes::Vertical).with_layout(|l| {
             l.width = Some(LengthSpec::Fill);
             l.height = Some(LengthSpec::Px(0.0));

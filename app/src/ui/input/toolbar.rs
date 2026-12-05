@@ -12,50 +12,17 @@ const VOICE_OPTIONS_W: f32 = 18.0;
 /// Input windows narrower than this fold typography and outline tools into "…".
 const COMPACT_BELOW: f32 = 610.0;
 
-/// The side of its button a tool's tooltip hangs on.
-///
-/// Never NanaUI's default, which follows the cursor: the tip goes above the
-/// pointer, and flips below only when the flipped tip fits across as well as
-/// down. At the window's top-right corner (the rail's first icon, the chat
-/// pin) neither side fits across, so the tip stays above, and being clamped
-/// into the window puts it right under the pointer. The pointer is then over
-/// the tip, not the button: the tip closes, the button is hovered again, the
-/// tip reopens — it blinks on every move. A tip on a side of the button never
-/// covers the button, so it cannot take the pointer from it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::ui) enum Tip {
-    /// Under the button (above it where the window has no room): bars at the
-    /// top of the window.
-    Below,
-    /// Over the button: bars at the bottom of the window.
-    Above,
-}
-
-impl Tip {
-    pub(super) fn config(self) -> nana_ui::TooltipConfig {
-        use nana_ui::TooltipPlacement as P;
-        nana_ui::TooltipConfig {
-            placement: match self {
-                Tip::Below => P::Bottom,
-                Tip::Above => P::Top,
-            },
-            ..Default::default()
-        }
-    }
-}
-
 /// A toolbar icon button: the shared glyph size in a 28px square, in the
-/// toolbar ink, its tooltip on the `side` given.
+/// toolbar ink, with its tooltip.
 pub(super) fn tool_button(
     icon: nana_ui::runtime::Icon,
     label: String,
     tip: String,
-    side: Tip,
 ) -> IconButton {
     // Large is the size whose glyph is GLYPH; the square stays 28px.
     let mut b = IconButton::new(icon, label)
         .size(ControlSize::Large)
-        .tooltip(tip, side.config());
+        .with_tooltip(tip);
     b.style.square = Some(SquareSize::IconButton);
     b
 }
@@ -73,10 +40,9 @@ pub(super) fn tool(
     ui: Ui,
     icon: nana_ui::runtime::Icon,
     label: &'static str,
-    side: Tip,
     msg: impl Fn() -> Msg + Send + 'static,
 ) -> AnyView {
-    widget(tool_button(icon, ui.now_t(label), ui.now_t(label), side))
+    widget(tool_button(icon, ui.now_t(label), ui.now_t(label)))
         .on_cx(move |_, _: &Activate, cx| cx.dispatch_program_all(msg()))
         .into_any()
 }
@@ -95,7 +61,6 @@ fn toggle(
         icon,
         ui.now_t(label),
         with_shortcut(ui.now_t(label), keys),
-        Tip::Below,
     ))
     .bind(move |b: &mut IconButton| {
         let on = !ui.source_mode.get() && ui.sel_attrs.with(pressed);
@@ -129,11 +94,10 @@ fn is_strike(a: &RichSelectionAttrs) -> bool {
 pub(in crate::ui) fn pressed_tool(
     icon: nana_ui::runtime::Icon,
     label: String,
-    side: Tip,
     on: impl Fn() -> bool + Send + 'static,
     msg: impl Fn() -> Msg + Send + 'static,
 ) -> nana_ui::runtime::view::El<IconButton> {
-    widget(tool_button(icon, label.clone(), label, side))
+    widget(tool_button(icon, label.clone(), label))
         .bind(move |b: &mut IconButton| {
             let on = on();
             if b.selected != on {
@@ -148,7 +112,6 @@ fn source_toggle(ui: Ui) -> AnyView {
     pressed_tool(
         ti::CODE,
         ui.now_t("tb-source"),
-        Tip::Below,
         move || ui.source_mode.get(),
         || Msg::Editor(EditorMsg::ToggleSource),
     )
@@ -160,43 +123,31 @@ fn source_toggle(ui: Ui) -> AnyView {
 fn trigger_button(
     icon: nana_ui::runtime::Icon,
     label: String,
-    tip: Tip,
     open: Signal<bool>,
 ) -> nana_ui::runtime::view::El<IconButton> {
-    opens(tool_button(icon, label.clone(), label, tip), open)
+    opens(tool_button(icon, label.clone(), label), open)
 }
 
-/// `button` as the trigger of the popover `open` keeps. Its tooltip is put
-/// away while the popover is open: it would hang over the surface, and as
-/// the topmost overlay it would take the Escape meant to close the popover.
+/// `button` as the trigger of the popover `open` keeps.
 pub(super) fn opens(
     button: IconButton,
     open: Signal<bool>,
 ) -> nana_ui::runtime::view::El<IconButton> {
-    let tooltip = button.tooltip.clone();
-    widget(button)
-        .bind(move |b: &mut IconButton| {
-            let tip = if open.get() { None } else { tooltip.clone() };
-            if b.tooltip != tip {
-                b.tooltip = tip;
-            }
-        })
-        .on(move |_: &Activate| {
-            let next = !open.get_untracked();
-            open.set(next);
-        })
+    widget(button).on(move |_: &Activate| {
+        let next = !open.get_untracked();
+        open.set(next);
+    })
 }
 
 /// A popover whose open state the app keeps, so items can close it.
 pub(in crate::ui) fn popover(
     icon: nana_ui::runtime::Icon,
     label: String,
-    tip: Tip,
     width: f32,
     open: Signal<bool>,
     body: impl IntoView,
 ) -> AnyView {
-    let face = trigger_button(icon, label.clone(), tip, open).into_any();
+    let face = trigger_button(icon, label.clone(), open).into_any();
     popover_with(face, label, width, open, body)
 }
 
@@ -228,14 +179,13 @@ fn popover_with(
 pub(super) fn menu(
     icon: nana_ui::runtime::Icon,
     label: String,
-    tip: Tip,
     open: Signal<bool>,
     items: Vec<AnyView>,
 ) -> AnyView {
     let mut menu = ActionMenu::new().trigger(label.clone()).bare_trigger(true);
     menu.popover.compact_trigger = true;
     widget(menu)
-        .trigger(trigger_button(icon, label, tip, open))
+        .trigger(trigger_button(icon, label, open))
         .bind(move |m: &mut ActionMenu| m.popover.open = open.get())
         .on(move |e: &PopoverToggled| open.set(e.open))
         .on(move |_: &PopoverClosed| open.set(false))
@@ -268,7 +218,7 @@ fn popup_tool(
     coach: Option<super::onboarding::CoachTarget>,
 ) -> nana_ui::runtime::view::El<IconButton> {
     let label = ui.now_t(label_key);
-    let btn = tool_button(icon, label.clone(), label, Tip::Below);
+    let btn = tool_button(icon, label.clone(), label);
     let tooltip = btn.tooltip.clone();
     let base_style = btn.style.clone();
     widget(btn)
@@ -480,7 +430,6 @@ pub(super) fn toolbar(ui: Ui) -> AnyView {
         let voice_btn = pressed_tool(
             ti::MICROPHONE,
             ui.now_t("wb-voice"),
-            Tip::Below,
             move || ui.speech.with(|s| s.phase.active()),
             || Msg::Speech(crate::msg::SpeechMsg::Toggle),
         )
@@ -490,7 +439,7 @@ pub(super) fn toolbar(ui: Ui) -> AnyView {
         let mut voice_opt_btn = IconButton::new(ti::CHEVRON_DOWN, voice_opt_label.clone())
             .size(ControlSize::Small)
             .icon_size(icon::SM)
-            .tooltip(voice_opt_label, Tip::Below.config());
+            .with_tooltip(voice_opt_label);
         {
             let l = Arc::make_mut(&mut voice_opt_btn.style.layout);
             l.width = Some(LengthSpec::Px(VOICE_OPTIONS_W));
@@ -531,7 +480,6 @@ pub(super) fn toolbar(ui: Ui) -> AnyView {
             ti::CLEAR_FORMATTING,
             ui.now_t("tb-clear-format"),
             ui.now_t("tb-clear-format"),
-            Tip::Below,
         ))
         .key("input-tb-clear-format")
         .on_cx(|_, _: &Activate, cx| cx.dispatch_program_all(act(Tool::ClearFormat)))

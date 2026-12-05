@@ -8,7 +8,7 @@ use nana_ui::runtime::view::{AnyView, IntoView, dynamic, signal, widget};
 use nana_ui::runtime::{
     Activate, Button, ColorChanged, ColorField, Icon, IconButton, NumberChanged, NumberInput,
     RangeField, RangeInput, RangeMarker, Select, SelectChanged, SelectOption, SizeField,
-    SizeFieldChanged, SizePreset, Stack, Switch, TextChanged, ToggleChanged,
+    SizeFieldChanged, SizePreset, Stack, Switch, ToggleChanged,
 };
 use nana_ui_core::ControlSize;
 use nana_ui_core::{AlignSpec, LengthSpec};
@@ -356,16 +356,16 @@ fn font_select(ui: Ui, id: &str, history: bool) -> AnyView {
         .label(ui.now_t("skin-edit-font"))
         .size(ControlSize::Small);
     dense_width(Arc::make_mut(&mut select.style.layout));
-    let mut search = kit::search_input("")
+    let search = kit::search_input(query)
         .placeholder(ui.now_t("font-search"))
-        .label(ui.now_t("font-search"))
-        .size(ControlSize::Small);
-    {
-        let l = Arc::make_mut(&mut search.style.layout);
-        l.width = Some(LengthSpec::Fill);
-        l.min_width = Some(LengthSpec::Px(0.0));
-        l.flex_grow = Some(1.0);
-    }
+        .accessible_name(ui.now_t("font-search"))
+        .size(ControlSize::Small)
+        .input_key(surface_key("skin-font-search", history))
+        .shell_style(|style| {
+            let l = Arc::make_mut(&mut style.layout);
+            l.min_width = Some(LengthSpec::Px(0.0));
+            l.flex_grow = Some(1.0);
+        });
     widget(
         Stack::column(0.0)
             .gap_step(gap::step::HAIR)
@@ -399,9 +399,7 @@ fn font_select(ui: Ui, id: &str, history: bool) -> AnyView {
                 .width(LengthSpec::Fill),
         )
         .children((
-            widget(search)
-                .key(surface_key("skin-font-search", history))
-                .on(move |e: &TextChanged| query.set(e.value.to_string())),
+            search,
             widget(action(ui, ti::UPLOAD, "font-import"))
                 .key(surface_key("skin-font-import", history))
                 .on_cx(move |_, _: &Activate, cx| {

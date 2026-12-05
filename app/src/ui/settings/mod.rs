@@ -17,9 +17,7 @@ use std::sync::Arc;
 
 use nana_ui::icons_tabler as ti;
 use nana_ui::runtime::view::{AnyView, IntoView, dynamic, widget};
-use nana_ui::runtime::{
-    Activate, Button, IconButton, ListItem, ScrollAxes, ScrollView, Stack, TextChanged, TextInput,
-};
+use nana_ui::runtime::{Activate, Button, IconButton, ListItem, ScrollAxes, ScrollView, Stack};
 use nana_ui_core::ControlSize;
 use nana_ui_core::{LengthSpec, SemanticColorRole};
 
@@ -201,50 +199,17 @@ fn nav_row(ui: Ui, page: Page) -> AnyView {
 }
 
 fn search_box(ui: Ui) -> AnyView {
-    let mut input = crate::ui::kit::search_input("")
-        .placeholder(ui.now_t("settings-search-placeholder"))
-        .label(ui.now_t("settings-search-placeholder"))
-        .size(ControlSize::Small);
-    {
-        let l = Arc::make_mut(&mut input.style.layout);
-        l.flex_grow = Some(1.0);
-        l.flex_shrink = Some(1.0);
-        l.min_width = Some(LengthSpec::Px(0.0));
-    }
-    let field = widget(input)
-        .key("settings-search-input")
-        .bind(move |t: &mut TextInput| {
-            let label = super::I18N.t_in(ui.locale.get(), "settings-search-placeholder");
-            let label_arc: Arc<str> = label.as_str().into();
-            if t.placeholder.as_ref() != label.as_str() {
-                t.placeholder = Arc::clone(&label_arc);
-            }
-            if t.label.as_ref() != Some(&label_arc) {
-                t.label = Some(label_arc);
-            }
-            let want = ui.settings_search.get();
-            if t.state.value.as_ref() != want.as_str() {
-                t.state.replace_value(want);
-            }
-        })
-        .on(move |e: &TextChanged| ui.settings_search.set(e.value.to_string()));
-    let clear = widget(
-        IconButton::new(ti::X, ui.now_t("settings-search-clear"))
-            .kind(nana_ui::ButtonKind::Subtle)
-            .size(ControlSize::Small)
-            .with_tooltip(ui.now_t("settings-search-clear")),
-    )
-    .key("settings-search-clear")
-    .visible(move || !ui.settings_search.with(|q| q.is_empty()))
-    .on(move |_: &Activate| ui.settings_search.set(String::new()));
-    widget(
-        Stack::row(0.0)
-            .gap_step(gap::step::HAIR)
-            .width(LengthSpec::Fill)
-            .align(nana_ui_core::AlignSpec::Center),
-    )
-    .children((field, clear))
-    .into_any()
+    let text = move |key: &'static str| {
+        move || -> Arc<str> { super::I18N.t_in(ui.locale.get(), key).into() }
+    };
+    crate::ui::kit::search_input(ui.settings_search)
+        .placeholder(text("settings-search-placeholder"))
+        .accessible_name(text("settings-search-placeholder"))
+        .clear_label(text("settings-search-clear"))
+        .size(ControlSize::Small)
+        .input_key("settings-search-input")
+        .clear_key("settings-search-clear")
+        .into_any()
 }
 
 fn nav_playbook(ui: Ui) -> AnyView {

@@ -5,11 +5,9 @@
 use std::sync::Arc;
 
 use nana_ui::runtime::view::{
-    AnyView, IntoView, NodeRef, ViewBuilder, node_ref, on_mount, settings_row, widget,
+    AnyView, IntoView, NodeRef, ViewBuilder, on_mount, settings_row, widget,
 };
-use nana_ui::runtime::{
-    AppContext, Divider, Entity, HintPlacement, MutationQueue, SettingsRow, StableNodeId, Stack,
-};
+use nana_ui::runtime::{AppContext, Divider, HintPlacement, MutationQueue, StableNodeId, Stack};
 use nana_ui_core::{AlignSpec, JustifySpec, LengthSpec, RadiusTier, SemanticColorRole};
 
 use super::tokens::{gap, inset};
@@ -335,40 +333,17 @@ pub fn row_notice_fn(
 }
 
 /// The row's control, in a slot that spaces it from its neighbours. The row
-/// names the slot it is given for assistive technology; the control inside
-/// it is what a screen reader lands on, so it takes the row's label too.
+/// names the slot for assistive technology, and passes its label on to every
+/// unnamed control inside (a switch, a slider beside its readout, a field
+/// inside its width box): NanaUI's `SettingsRow` does both.
 fn control_slot(control: AnyView) -> AnyView {
-    let slot = node_ref();
-    on_mount(move |cx| name_slot_controls(cx, slot));
     widget(
         Stack::row(0.0)
             .gap_step(gap::step::CONTROL)
             .align(AlignSpec::Center),
     )
-    .node_ref(slot)
     .children(control)
     .into_any()
-}
-
-/// Let the row's label name every unnamed control under `slot`: a switch, a
-/// slider beside its readout, a field inside its width box.
-fn name_slot_controls(cx: &mut AppContext, slot: NodeRef) {
-    let Some(slot) = slot.get_untracked() else {
-        return;
-    };
-    let world = cx.world();
-    let label = world.labelled_by(slot).or_else(|| {
-        std::iter::successors(world.node(slot)?.parent, |&id| world.node(id)?.parent).find_map(
-            |row| {
-                cx.read(Entity::<SettingsRow>::from_stable_id(row), |r| r.label_slot)
-                    .ok()
-                    .flatten()
-            },
-        )
-    });
-    if let Some(label) = label {
-        name_controls(cx, slot, label);
-    }
 }
 
 /// Once mounted, let the first text under `caption` name every unnamed

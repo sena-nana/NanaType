@@ -1,7 +1,7 @@
 //! Script mode in the input window: the bar over the editor, the lines that
 //! follow under it, the sidebar's outline and the import form that takes the
 //! editor's place while it is open.
-use super::toolbar::{Tip, menu, tool};
+use super::toolbar::{menu, tool};
 use super::*;
 use crate::app::script::{Form, View};
 use crate::msg::{ScriptMsg, WindowMsg};
@@ -218,13 +218,9 @@ pub(super) fn bar(ui: Ui) -> AnyView {
                     Type::Small,
                     SemanticColorRole::AccentOnSoft,
                 ),
-                tool(ui, ti::ARROW_UP, "script-back", Tip::Below, || {
-                    msg(ScriptMsg::Back)
-                }),
-                tool(ui, ti::ARROW_DOWN, "script-skip", Tip::Below, || {
-                    msg(ScriptMsg::Skip)
-                }),
-                menu(ti::DOTS, ui.now_t("script-menu"), Tip::Below, open, items),
+                tool(ui, ti::ARROW_UP, "script-back", || msg(ScriptMsg::Back)),
+                tool(ui, ti::ARROW_DOWN, "script-skip", || msg(ScriptMsg::Skip)),
+                menu(ti::DOTS, ui.now_t("script-menu"), open, items),
                 open_script_btn(),
             ))
             .into_any()
@@ -271,13 +267,9 @@ pub(super) fn window(ui: Ui) -> AnyView {
                 .children((
                     title,
                     label(progress(ui, view), Type::Small, SemanticColorRole::Muted),
-                    tool(ui, ti::ARROW_UP, "script-back", Tip::Below, || {
-                        msg(ScriptMsg::Back)
-                    }),
-                    tool(ui, ti::ARROW_DOWN, "script-skip", Tip::Below, || {
-                        msg(ScriptMsg::Skip)
-                    }),
-                    tool(ui, ti::REFRESH, "script-restart", Tip::Below, || {
+                    tool(ui, ti::ARROW_UP, "script-back", || msg(ScriptMsg::Back)),
+                    tool(ui, ti::ARROW_DOWN, "script-skip", || msg(ScriptMsg::Skip)),
+                    tool(ui, ti::REFRESH, "script-restart", || {
                         msg(ScriptMsg::Restart)
                     }),
                 ));

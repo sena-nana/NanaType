@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use nana_ui::ButtonKind;
 use nana_ui::icons_tabler as ti;
-use nana_ui::runtime::view::{AnyView, IntoView, widget};
+use nana_ui::runtime::view::{AnyView, IntoView, SearchInput, Signal, widget};
 use nana_ui::runtime::{
     Activate, Button, EmptyState, Icon, IconGlyph, NodeStyle, NumberInput, SemanticPaint, Stack,
     StatusBadge, Text, TextArea, TextInput,
@@ -204,14 +204,10 @@ pub fn text_input(value: impl Into<String>) -> TextInput {
     input
 }
 
-/// A capsule-shaped search field holding `value`, focused with [`FIELD_FOCUS`].
-/// (NanaUI's `SearchInput` puts a framed field inside a framed shell at the
-/// small radius and takes no style or key, so under this theme it draws two
-/// borders and no capsule; the field stays a text input until it does.)
-pub fn search_input(value: impl Into<String>) -> TextInput {
-    let mut input = text_input(value);
-    input.style.radius = Some(RadiusTier::Full);
-    input
+/// NanaUI's search field as a capsule, bound to `query`: the search glyph,
+/// the field and a clear button in one frame. Escape clears it first.
+pub fn search_input(query: Signal<String>) -> SearchInput {
+    nana_ui::runtime::view::search_input(query).radius(RadiusTier::Full)
 }
 
 /// The colours of a hairline-framed choice (a status capsule, a choice

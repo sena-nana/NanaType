@@ -218,10 +218,10 @@ pub(super) fn panel(ui: Ui) -> AnyView {
             }
         }),
     );
-    let mut search = kit::search_input("").placeholder(ui.now_t("tb-sticker-search"));
-    let layout = Arc::make_mut(&mut search.style.layout);
-    layout.width = Some(LengthSpec::Fill);
-    layout.min_width = Some(LengthSpec::Px(0.0));
+    let search = kit::search_input(query)
+        .placeholder(ui.now_t("tb-sticker-search"))
+        .accessible_name(ui.now_t("tb-sticker-search"))
+        .input_key("input-dock-sticker-search");
     widget(
         Stack::column(0.0)
             .gap_step(gap::step::CONTROL)
@@ -243,14 +243,7 @@ pub(super) fn panel(ui: Ui) -> AnyView {
             cx.dispatch_program_all(Msg::Sticker(StickerMsg::ImportFolders(paths.to_vec())));
         }
     })
-    .children((
-        widget(search)
-            .key("input-dock-sticker-search")
-            .on(move |e: &TextChanged| query.set(e.value.to_string())),
-        packs,
-        grid,
-        note,
-    ))
+    .children((search, packs, grid, note))
     .into_any()
 }
 

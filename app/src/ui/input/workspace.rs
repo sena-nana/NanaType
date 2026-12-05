@@ -1,6 +1,5 @@
 //! Bottom status-capsule & action bar, plus shared phrase list and sticker drop handler.
 
-use super::toolbar::Tip;
 use super::*;
 use crate::msg::{ChatMsg, EditorMsg, StickerMsg, WindowMsg};
 use crate::ui::InputPopupPanel;
@@ -207,7 +206,7 @@ fn character_button(ui: Ui) -> AnyView {
     let initial_tip = tip_text();
     let btn = IconButton::new(ti::USER, initial_tip.clone())
         .size(ControlSize::Small)
-        .tooltip(initial_tip, Tip::Above.config());
+        .with_tooltip(initial_tip);
     let base_style = btn.style.clone();
     widget(btn)
         .key("input-character-picker")
@@ -226,7 +225,7 @@ fn character_button(ui: Ui) -> AnyView {
             } else {
                 Some(nana_ui::runtime::IconButtonTooltip {
                     label: arc,
-                    config: Tip::Above.config(),
+                    config: Default::default(),
                 })
             };
             let hl = super::onboarding::is_target(ui, super::onboarding::CoachTarget::Appearance);
@@ -289,7 +288,7 @@ fn status_capsule(
         let b = IconButton::new(content.glyph, accessible_label.clone())
             .colors_from_style()
             .size(ControlSize::Small)
-            .tooltip(accessible_label, Tip::Above.config());
+            .with_tooltip(accessible_label);
         let base = b.style.clone();
         let tooltip = b.tooltip.clone();
         let btn = widget(b)

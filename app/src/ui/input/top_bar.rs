@@ -83,7 +83,7 @@ pub(super) fn unlock_badge_button(ui: Ui) -> AnyView {
     let mut b = IconButton::new(ti::LOCK, label.clone())
         .colors_from_style()
         .size(ControlSize::Small)
-        .tooltip(label, super::toolbar::Tip::Above.config());
+        .with_tooltip(label);
     Arc::make_mut(&mut b.style.layout).flex_shrink = Some(0.0);
     b.style.radius = Some(RadiusTier::Full);
     FramePaint::WARNING.apply(&mut b.style);

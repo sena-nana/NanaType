@@ -1,4 +1,4 @@
-use super::toolbar::{GLYPH, TARGET, Tip, tool_button};
+use super::toolbar::{GLYPH, TARGET, tool_button};
 use super::*;
 use crate::ui::InputPopupPanel;
 
@@ -70,7 +70,7 @@ pub(super) fn caption(text: String) -> AnyView {
 pub(super) fn color_face(ui: Ui) -> AnyView {
     const BAR_H: f32 = 3.0;
     let label = ui.now_t("tb-color");
-    let btn = tool_button(ti::LETTER_A, label.clone(), label, Tip::Below).icon_size(GLYPH - BAR_H);
+    let btn = tool_button(ti::LETTER_A, label.clone(), label).icon_size(GLYPH - BAR_H);
     let tooltip = btn.tooltip.clone();
     let glyph = widget(btn)
         .key("input-tb-color")

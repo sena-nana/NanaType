@@ -2,7 +2,7 @@
 
 use nana_ui::ButtonKind;
 use nana_ui::runtime::view::{
-    AnyView, IntoView, NodeRef, Signal, entity_ref, node_ref, on_mount, signal, when, widget,
+    AnyView, IntoView, Signal, entity_ref, focus_first_in, node_ref, on_mount, signal, when, widget,
 };
 use nana_ui::runtime::{Activate, Button, Stack};
 use nana_ui_core::ControlSize;
@@ -117,46 +117,18 @@ pub fn confirm<M: Send + 'static>(
             // Nothing to see: each branch only moves the focus as it mounts.
             when(armed, move || {
                 returning.set(true);
-                focus_first(ok_ref);
+                focus_first_in(ok_ref);
                 widget(Stack::row(0.0))
             })
             .otherwise(move || {
                 if returning.get_untracked() {
-                    focus_first(trigger_ref);
+                    focus_first_in(trigger_ref);
                 }
                 widget(Stack::row(0.0))
             })
             .visible(false),
         ))
         .into_any()
-}
-
-/// Once mounted, move the focus to the first focusable node at or under
-/// `scope`.
-fn focus_first(scope: NodeRef) {
-    on_mount(move |cx| {
-        let Some(root) = scope.get_untracked() else {
-            return;
-        };
-        let world = cx.world();
-        let Some(document) = world.node(root).map(|n| n.document) else {
-            return;
-        };
-        let mut stack = vec![root];
-        let mut target = None;
-        while let Some(id) = stack.pop() {
-            if world.interaction(id).is_some_and(|i| i.focusable) {
-                target = Some(id);
-                break;
-            }
-            if let Some(node) = world.node(id) {
-                stack.extend(node.children.into_iter().rev());
-            }
-        }
-        if let Some(target) = target {
-            let _ = cx.focus_node(document, target);
-        }
-    });
 }
 
 #[cfg(test)]

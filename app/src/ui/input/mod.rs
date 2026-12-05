@@ -58,7 +58,7 @@ pub use self::preview_stage::input_window;
 
 use self::panels::{PICTURE_SWATCH, caption, image_button};
 use self::preview_stage::status_content;
-pub(super) use self::toolbar::{Tip, popover};
+pub(super) use self::toolbar::popover;
 
 fn act(tool: Tool) -> Msg {
     Msg::Editor(EditorMsg::Tool(tool))
