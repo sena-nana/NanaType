@@ -368,6 +368,12 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
         send: false,
         hotkey: None,
     });
+    s.assets.phrases.push(nanatype_settings::QuickPhrase {
+        label: "下播".into(),
+        markup: "今天就到这里！".into(),
+        send: true,
+        hotkey: Some(nanatype_settings::Hotkey::ctrl("Digit1")),
+    });
     let ui = Ui::new(
         Arc::new(s.clone()),
         registry.load("nanatype.halo").unwrap().skin,
@@ -425,6 +431,13 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
     assert!(shown(&session, "input-popup-phrases"));
     click_keyed(&mut session, "input-dock-phrase-0");
     assert_eq!(ui.input_popup.get_untracked(), InputPopupPanel::Phrases);
+    // A phrase that goes straight on stream, and its hotkey, say so.
+    let sends = keyed(&session, "input-dock-phrase-1");
+    let label = sends.label.clone().unwrap_or_default();
+    assert!(label.contains(&ui.now_t("dock-phrase-sends")), "{label}");
+    assert!(label.contains("Ctrl+1"), "{label}");
+    let plain = keyed(&session, "input-dock-phrase-0").label.unwrap_or_default();
+    assert!(!plain.contains(&ui.now_t("dock-phrase-sends")), "{plain}");
     assert!(take_msgs(&mut session).into_iter().any(|m| matches!(
         m,
         Msg::Editor(EditorMsg::InsertPhrase(0))
@@ -457,12 +470,16 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
     assert!(take_msgs(&mut session)
         .into_iter()
         .any(|m| matches!(m, Msg::Window(WindowMsg::Toggle(WindowKind::Script)))));
+    // Reset is asked twice: the first click only arms it.
     click_keyed(&mut session, "input-win-reset-positions");
-    let reset_count = take_msgs(&mut session)
+    assert!(!take_msgs(&mut session).into_iter().any(|m| matches!(
+        m,
+        Msg::Window(WindowMsg::Reset(_) | WindowMsg::ResetFloating)
+    )));
+    click_label(&mut session, &ui.now_t("wb-reset-positions"), "button");
+    assert!(take_msgs(&mut session)
         .into_iter()
-        .filter(|m| matches!(m, Msg::Window(WindowMsg::Reset(_))))
-        .count();
-    assert_eq!(reset_count, 4);
+        .any(|m| matches!(m, Msg::Window(WindowMsg::ResetFloating))));
     click_keyed(&mut session, "input-output-play-sample");
     assert!(take_msgs(&mut session)
         .into_iter()
@@ -499,19 +516,8 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
         }
     }
     assert_eq!(s.skin.id, "nanatype.night");
-    for _ in 0..8 {
-        let node = keyed(&session, "input-profile-choice-p1");
-        if node.bounds.y >= 56.0 && node.bounds.y + node.bounds.height <= ah - 4.0 {
-            click_node(&mut session, node);
-            break;
-        }
-        session.scroll_by(aw / 2.0, ah / 2.0, 0.0, 180.0).unwrap();
-        settle(&mut session);
-    }
-    assert!(take_msgs(&mut session).into_iter().any(|m| matches!(
-        m,
-        Msg::Profile(ProfileMsg::Switch(ref id)) if id == "p1"
-    )));
+    // Profiles moved to the character popup: they change characters too.
+    assert!(!shown(&session, "input-profile-choice-p1"));
 
     // 6. Character popup (rename & switch)
     ui.input_popup.set(InputPopupPanel::Character);
@@ -528,6 +534,30 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
         }
     }
     assert_eq!(s.general.active_character().name, "Miku");
+    ui.settings.set(Arc::new(s.clone()));
+    settle(&mut session);
+    assert!(shown(&session, "input-profiles-hint"));
+    for _ in 0..8 {
+        let node = keyed(&session, "input-profile-choice-p1");
+        if node.bounds.y >= 56.0 && node.bounds.y + node.bounds.height <= ch - 4.0 {
+            click_node(&mut session, node);
+            break;
+        }
+        session.scroll_by(cw / 2.0, ch / 2.0, 0.0, 180.0).unwrap();
+        settle(&mut session);
+    }
+    assert!(take_msgs(&mut session).into_iter().any(|m| matches!(
+        m,
+        Msg::Profile(ProfileMsg::Switch(ref id)) if id == "p1"
+    )));
+    // Opened again with a named character, the name sits behind Rename.
+    ui.input_popup.set(InputPopupPanel::None);
+    settle(&mut session);
+    ui.input_popup.set(InputPopupPanel::Character);
+    settle(&mut session);
+    assert!(!shown(&session, "input-character-speaker"));
+    click_keyed(&mut session, "input-character-rename");
+    assert!(shown(&session, "input-character-speaker"));
 
     // 7. Mode popup (switch input mode)
     ui.input_popup.set(InputPopupPanel::Mode);

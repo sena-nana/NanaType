@@ -374,7 +374,6 @@ fn journey_b_floating_popups_and_appearance_cards() {
         halo_thumb.width >= 140.0 && halo_thumb.height >= 84.0,
         "expected real skin thumbnail card (not pill), got {halo_thumb:?}"
     );
-    r.assert_in_viewport("input-profile-choice-p1");
     r.capture("review_popup_appearance_light");
 
     let mut app_dark = ReviewSession::new(
@@ -398,6 +397,7 @@ fn journey_b_floating_popups_and_appearance_cards() {
     r.ui.input_popup.set(InputPopupPanel::Character);
     r.sync_popup_viewport();
     r.assert_in_viewport("input-character-speaker");
+    r.assert_in_viewport("input-profiles-hint");
     r.capture("review_popup_character_light");
 
     r.ui.input_popup.set(InputPopupPanel::Mode);

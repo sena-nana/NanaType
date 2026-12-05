@@ -574,6 +574,9 @@ pub(super) fn input_page(ui: Ui) -> AnyView {
                     },
                 ),
             ),
+            // Also on the input window's quick settings; here so it can be
+            // found and searched like any other setting.
+            toggle_row!(ui, "input-skin-preview", general.input_skin_preview),
             row(
                 ui,
                 "general-quick-opacity",

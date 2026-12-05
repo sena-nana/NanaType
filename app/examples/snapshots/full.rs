@@ -398,6 +398,7 @@ fn completion(scene: &Scene, out: &std::path::Path, iw: u32, ih: u32) {
             first: 0,
             items: items.into_iter().take(completion::MAX_ITEMS).collect(),
             selected: 0,
+            chosen: false,
         })));
         if let Ok(views) = std::env::var("NANATYPE_SNAPSHOT_VIEWS")
             && !views.split(',').any(|view| view.trim() == name)

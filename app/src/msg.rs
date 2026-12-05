@@ -730,6 +730,9 @@ pub enum WindowMsg {
     OverlayAction(WindowKind, crate::services::overlay_menu::Action),
     HideInput,
     Reset(WindowKind),
+    /// [`Self::Reset`] for every floating window the input's Output card
+    /// lists: Display, History, Danmaku and Script.
+    ResetFloating,
     OpenSettings,
     SettingsPage(crate::ui::settings::Page),
     /// Jump directly to a Settings page, sub-tab, and optional Advanced drawer.

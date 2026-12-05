@@ -1222,7 +1222,7 @@ mod tests {
             ..plain
         };
         let keys = test_keys(false);
-        let complete = |k: &KeyInput, source| match input_key(k, source, true, &keys) {
+        let complete = |k: &KeyInput, source| match input_key(k, source, true, true, &keys) {
             Some((Msg::Editor(EditorMsg::Complete(c)), consumed)) => Some((c, consumed)),
             _ => None,
         };
@@ -1244,7 +1244,7 @@ mod tests {
         );
         for name in ["Enter", "Tab", "ArrowDown", "ArrowUp"] {
             assert!(
-                input_key(&key(name, plain), true, true, &keys).is_none(),
+                input_key(&key(name, plain), true, true, true, &keys).is_none(),
                 "{name}"
             );
         }
@@ -1254,20 +1254,31 @@ mod tests {
         );
         for source in [false, true] {
             assert!(matches!(
-                input_key(&key("ArrowUp", ctrl), source, true, &keys),
+                input_key(&key("ArrowUp", ctrl), source, true, true, &keys),
                 Some((Msg::Core(Cmd::Recall(-1)), true))
             ));
             assert!(matches!(
-                input_key(&key("Enter", plain), source, false, &keys),
+                input_key(&key("Enter", plain), source, false, false, &keys),
                 Some((Msg::Core(Cmd::Send), true))
             ));
-            assert!(input_key(&key("Tab", plain), source, false, &keys).is_none());
+            assert!(input_key(&key("Tab", plain), source, false, false, &keys).is_none());
         }
         assert_eq!(
             complete(&key("ArrowLeft", plain), true),
             Some((Complete::Dismiss, false))
         );
-        assert!(input_key(&key("ArrowLeft", plain), false, true, &keys).is_none());
+        assert!(input_key(&key("ArrowLeft", plain), false, true, true, &keys).is_none());
+        // A bare `/word` list that was not chosen from leaves Enter sending;
+        // Tab still fills in, and the markup popup keeps taking Enter.
+        assert!(matches!(
+            input_key(&key("Enter", plain), false, true, false, &keys),
+            Some((Msg::Core(Cmd::Send), true))
+        ));
+        assert!(matches!(
+            input_key(&key("Tab", plain), false, true, false, &keys),
+            Some((Msg::Editor(EditorMsg::Complete(Complete::Accept(None))), true))
+        ));
+        assert!(input_key(&key("Enter", plain), true, true, false, &keys).is_none());
     }
 
     #[test]

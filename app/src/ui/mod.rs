@@ -335,7 +335,7 @@ impl InputPopupPanel {
             Self::Output => (420.0, 460.0),
             Self::QuickSettings => (440.0, 310.0),
             Self::Mode => (340.0, 240.0),
-            Self::Character => (320.0, 280.0),
+            Self::Character => (340.0, 420.0),
             Self::Playbook => (540.0, 420.0),
         }
     }

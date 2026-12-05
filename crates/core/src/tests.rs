@@ -475,15 +475,57 @@ fn quick_phrases_send_markup_with_line_meta() {
     assert_eq!(core.draft().plain_text(), "keep me");
 }
 
-#[test]
-fn switching_modes_clears_the_queue_and_display() {
-    let mut core = core_with(|_| {});
-    type_and_send(&mut core, "x", 0);
+fn set_mode(core: &mut Core, mode: InputMode, now: Millis) -> Effects {
     let mut c = core.config().clone();
-    c.input_mode = InputMode::Mirror;
-    core.handle(Cmd::SetConfig(Box::new(c)), 5);
-    assert_eq!(core.phase(), None);
+    c.input_mode = mode;
+    core.handle(Cmd::SetConfig(Box::new(c)), now)
+}
+
+#[test]
+fn entering_mirror_keeps_the_playing_line_the_queue_and_the_draft_private() {
+    let mut core = core_with(|s| s.playback.queue = QueuePolicy::Queue);
+    type_and_send(&mut core, "正在播放的台词", 0);
+    type_and_send(&mut core, "排队", 1);
+    core.handle(Cmd::DraftChanged(Document::plain("还没检查的草稿")), 2);
+    set_mode(&mut core, InputMode::Mirror, 5);
+    assert_eq!(core.phase(), Some(Phase::Revealing));
+    assert_eq!(core.display().doc.plain_text(), "正在播放的台词");
+    assert_eq!(core.queued(), 1);
+    // Editing the draft is what puts it on screen.
+    core.handle(Cmd::DraftChanged(Document::plain("还没检查的草稿！")), 6);
+    assert_eq!(core.display().doc.plain_text(), "还没检查的草稿！");
+    assert!(core.display().line.is_none());
+}
+
+#[test]
+fn an_unseen_draft_sent_in_mirror_plays_like_a_composed_line() {
+    let mut core = core_with(|_| {});
+    core.handle(Cmd::DraftChanged(Document::plain("带过来的草稿")), 0);
+    set_mode(&mut core, InputMode::Mirror, 1);
     assert!(core.display().empty);
+    let fx = core.handle(Cmd::Send, 2);
+    assert!(
+        fx.events
+            .iter()
+            .any(|e| matches!(e, Event::LineSubmitted(l) if l.doc.plain_text() == "带过来的草稿"))
+    );
+    assert_eq!(core.phase(), Some(Phase::Revealing));
+    assert_eq!(core.history().len(), 1);
+}
+
+#[test]
+fn leaving_mirror_retires_only_the_uncommitted_draft() {
+    let mut core = core_with(|s| s.general.input_mode = InputMode::Mirror);
+    core.handle(Cmd::DraftChanged(Document::plain("镜像中")), 0);
+    assert!(!core.display().empty);
+    set_mode(&mut core, InputMode::Compose, 1);
+    assert!(core.display().empty || core.display().exit.is_some());
+    assert_eq!(core.draft().plain_text(), "镜像中");
+
+    let mut core = core_with(|s| s.general.input_mode = InputMode::Mirror);
+    type_and_send(&mut core, "已发送", 0);
+    set_mode(&mut core, InputMode::Compose, 1);
+    assert_eq!(core.display().doc.plain_text(), "已发送");
 }
 
 #[test]
@@ -553,9 +595,8 @@ fn mode_round_trips_and_edited_recall_preserve_sends_and_headers() {
         core.handle(Cmd::SetConfig(Box::new(c)), at as u64 + 1);
         assert_eq!(core.draft(), &original.doc);
         assert_eq!(core.draft_meta(), original.meta);
-        if mode == InputMode::Mirror {
-            assert_eq!(core.display().doc.as_ref(), &original.doc);
-        }
+        // The carried-over draft stays private until it is edited.
+        assert!(core.display().empty || core.display().exit.is_some());
     }
     let fx = core.handle(Cmd::Send, 4);
     assert!(fx.events.iter().any(|e| matches!(e, Event::LineSubmitted(line) if line.doc == original.doc && line.meta == original.meta)));

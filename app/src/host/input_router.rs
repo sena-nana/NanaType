@@ -69,10 +69,13 @@ pub(super) fn key_policy(
     source: bool,
 ) -> impl FnMut(&nana_ui::KeyInput) -> bool + Send + 'static {
     move |key| {
-        let completing = ui.completion.with_untracked(Option::is_some);
+        let (completing, enter_accepts) = ui.completion.with_untracked(|c| {
+            c.as_ref()
+                .map_or((false, false), |c| (true, c.enter_accepts()))
+        });
         let action = {
             let keys = input_keys.read().unwrap_or_else(|e| e.into_inner());
-            input_key(key, source, completing, &keys)
+            input_key(key, source, completing, enter_accepts, &keys)
         };
         let mutates_draft = match &action {
             Some((msg, _)) => !matches!(
@@ -174,10 +177,15 @@ pub(super) fn key_may_edit_draft(key: &nana_ui::KeyInput) -> bool {
     true
 }
 
+/// `enter_accepts`: plain Enter fills in the open list's row (see
+/// [`crate::completion::CompletionView::enter_accepts`]); otherwise it keeps
+/// its binding, so a line ending in a bare `/word` sends as typed. The
+/// markup source's own popup always takes it.
 pub(super) fn input_key(
     key: &nana_ui::KeyInput,
     source: bool,
     completing: bool,
+    enter_accepts: bool,
     keys: &InputKeys,
 ) -> Option<(Msg, bool)> {
     if completing {
@@ -198,6 +206,8 @@ pub(super) fn input_key(
             }
             // It chooses and fills in itself, ahead of the bindings.
             Some(_) if source => return None,
+            Some(Msg::Editor(EditorMsg::Complete(crate::msg::Complete::Accept(None))))
+                if !enter_accepts && chord_of(key) == Hotkey::bare("Enter") => {}
             Some(message) => return Some((message, true)),
             None => {}
         }

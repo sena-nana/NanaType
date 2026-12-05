@@ -184,6 +184,7 @@ impl Rig {
             first: 0,
             items: items.into_iter().take(completion::MAX_ITEMS).collect(),
             selected: 0,
+            chosen: false,
         })));
         let (i, _, editor, _) = self.input.as_ref().expect("an input window");
         let (i, editor) = (*i, editor.stable_id());

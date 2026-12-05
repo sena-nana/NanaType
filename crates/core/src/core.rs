@@ -417,18 +417,17 @@ impl Core {
                 .reconfigure(self.config.history_cap, self.config.separate_danmaku, fx);
         }
 
-        if mode_changed {
-            self.queue.clear();
-            self.pending_line = None;
-            self.stop_player(fx);
-            if self.mode() == InputMode::Mirror {
-                let draft = self.drafts.doc().clone();
-                self.show_mirror(draft, &Document::new(), now, fx);
-            } else {
-                self.owner = DisplayOwner::Empty;
-                self.blank_display(fx);
-            }
-            return;
+        // A mode switch can come from a stray hotkey mid-stream. Entering
+        // mirroring keeps the unsent draft private and lets the playing line
+        // and the queue go on: the draft shows once it is edited (or plays as
+        // sent). Leaving it retires only the uncommitted draft on screen.
+        if mode_changed
+            && self.mode() != InputMode::Mirror
+            && matches!(self.owner, DisplayOwner::MirrorDraft { .. })
+            && !self.begin_exit_on_display(now, fx)
+        {
+            self.owner = DisplayOwner::Empty;
+            self.blank_display(fx);
         }
 
         let new_entrance = self.entrance();
@@ -677,7 +676,11 @@ impl Core {
         line.meta = draft.meta;
         line.reply = self.reply.take().map(Box::new);
         fx.reply_changed |= line.reply.is_some();
-        if self.mode() == InputMode::Mirror {
+        // Only a draft already mirrored on screen commits in place; one
+        // carried into mirror mode unseen plays like a composed line.
+        if self.mode() == InputMode::Mirror
+            && matches!(self.owner, DisplayOwner::MirrorDraft { .. })
+        {
             self.commit_mirror(line, now, fx);
         } else {
             self.submit(line, now, fx);

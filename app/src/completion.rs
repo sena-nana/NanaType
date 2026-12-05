@@ -541,6 +541,9 @@ pub struct Completion {
     pub selected: usize,
     /// The first row shown.
     pub first: usize,
+    /// A row was chosen with the arrows: only then does Enter take a
+    /// command, so a line ending in `/w` still sends.
+    pub chosen: bool,
 }
 
 impl Completion {
@@ -592,6 +595,7 @@ impl Completion {
     /// Move the choice by `delta` rows, wrapping around; the rows shown
     /// follow it.
     pub fn move_by(&mut self, delta: i32) {
+        self.chosen = true;
         let n = self.items.len() as i64;
         if n > 0 {
             self.selected = (self.selected as i64 + delta as i64).rem_euclid(n) as usize;
@@ -633,6 +637,7 @@ impl Completer {
                 first,
                 items: shown.into(),
                 selected: c.selected,
+                chosen: c.chosen,
             })
         })
     }
@@ -651,6 +656,16 @@ pub struct CompletionView {
     pub items: Arc<[Item]>,
     /// The chosen row among those offered.
     pub selected: usize,
+    /// The row was chosen with the arrows (see [`Completion::chosen`]).
+    pub chosen: bool,
+}
+
+impl CompletionView {
+    /// Whether plain Enter fills in the chosen row rather than sending: a
+    /// mention always, a command only once a row was chosen.
+    pub fn enter_accepts(&self) -> bool {
+        self.trigger == Trigger::Mention || self.chosen
+    }
 }
 
 #[cfg(test)]
@@ -1019,6 +1034,7 @@ mod tests {
             items: items.into(),
             selected: 0,
             first: 0,
+            chosen: false,
         };
         let edit = c.text_completions("/wave 2")[0].edit.clone().unwrap();
         assert_eq!(edit.text, "[wave amp=2][/wave]");
@@ -1038,6 +1054,7 @@ mod tests {
             items: Arc::from(vec![item.clone(), item.clone(), item]),
             selected: 0,
             first: 0,
+            chosen: false,
         };
         c.move_by(-1);
         assert_eq!(c.selected, 2);
@@ -1054,6 +1071,7 @@ mod tests {
                 items: commands(&skin, Names::default(), "", Locale::EnUs).into(),
                 selected: 0,
                 first: 0,
+                chosen: false,
             }),
             ..Default::default()
         };

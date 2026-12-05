@@ -185,19 +185,27 @@ impl App {
                 if items.is_empty() {
                     return None;
                 }
-                // The choice holds while the rows stay the same.
-                let (selected, first) = self
+                let previous = self
                     .draft
                     .completer
                     .open
                     .as_ref()
-                    .filter(|c| c.token.range.start == token.range.start && c.items == items)
+                    .filter(|c| c.token.range.start == token.range.start);
+                // The choice holds while the rows stay the same.
+                let (selected, first) = previous
+                    .filter(|c| c.items == items)
                     .map_or((0, 0), |c| (c.selected, c.first));
+                // Enter takes a command once one was chosen on this token,
+                // or once its arguments are being typed (the name before
+                // them is a known command): not for a bare `/word`.
+                let chosen = previous.is_some_and(|c| c.chosen)
+                    || token.needle.contains(char::is_whitespace);
                 Some(completion::Completion {
                     token,
                     items,
                     selected,
                     first,
+                    chosen,
                 })
             });
         self.draft.completer.open = open;

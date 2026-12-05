@@ -127,6 +127,16 @@ const ENTRIES: &[Entry] = &[
         advanced: false,
     },
     Entry {
+        id: "input-skin-preview",
+        title_key: "input-skin-preview",
+        hint_key: Some("input-skin-preview-hint"),
+        subtab_key: Some("settings-subtab-typing"),
+        aliases: "skin preview wysiwyg editor 皮肤预览 所见即所得 预览 皮膚預覽 スキンプレビュー",
+        page: Page::TypingHotkeys,
+        subtab: 0,
+        advanced: false,
+    },
+    Entry {
         id: "general-mode",
         title_key: "general-mode",
         hint_key: Some("mode-script-hint"),

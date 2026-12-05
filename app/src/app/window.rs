@@ -61,6 +61,17 @@ impl App {
                 self.shell.windows.forget(kind);
                 self.edit(|s| kind.clear_saved_size(s));
             }
+            WindowMsg::ResetFloating => {
+                for kind in [
+                    WindowKind::Display,
+                    WindowKind::History,
+                    WindowKind::Danmaku,
+                    WindowKind::Script,
+                ] {
+                    self.shell.windows.forget(kind);
+                    self.edit(|s| kind.clear_saved_size(s));
+                }
+            }
             WindowMsg::OpenSettings => self.open_settings(),
             WindowMsg::SettingsPlatform(platform) => {
                 self.ui.platform_tab.set_if_changed(platform);

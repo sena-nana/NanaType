@@ -88,8 +88,11 @@ impl Fixture {
             // Same classifier and pre-editor callback phase as Host::mount.
             let keys = test_keys(ctrl_enter);
             let policy = move |key: &KeyInput| {
-                let completing = ui.completion.with_untracked(Option::is_some);
-                let action = input_key(key, source_mode, completing, &keys);
+                let (completing, enter_accepts) = ui.completion.with_untracked(|c| {
+                    c.as_ref()
+                        .map_or((false, false), |c| (true, c.enter_accepts()))
+                });
+                let action = input_key(key, source_mode, completing, enter_accepts, &keys);
                 let mutates = match &action {
                     Some((msg, _)) => !matches!(
                         msg,
@@ -1885,6 +1888,7 @@ fn open_mentions(f: &Fixture) {
             first: 0,
             items: items.into(),
             selected: 0,
+            chosen: false,
         })));
 }
 
@@ -1962,6 +1966,7 @@ fn open_commands(f: &Fixture, caret: usize) -> crate::completion::Completion {
         items: items.into(),
         selected: 0,
         first: 0,
+        chosen: false,
     };
     let completer = crate::completion::Completer {
         open: Some(open.clone()),

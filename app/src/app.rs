@@ -803,6 +803,10 @@ impl App {
             self.speech_user_edit();
         }
         if prev.general.input_mode != self.settings.general.input_mode {
+            if self.settings.general.input_mode == nanatype_settings::InputMode::Mirror {
+                // A hotkey or the tray can switch it unseen: say what changed.
+                self.notice(self.ui.now_t("mode-mirror-entered"), false);
+            }
             self.script_mode_changed(prev.general.input_mode);
         }
         self.save_settings();

@@ -59,8 +59,11 @@ pub(super) fn register_sticker_drop(
     );
 }
 
-/// A phrase as a card: its name, and the start of what it puts in.
-fn phrase_card(index: usize, phrase: &nanatype_settings::QuickPhrase) -> AnyView {
+/// A phrase as a card: its name, and the start of what it puts in. One that
+/// goes straight on stream says so, and a bound hotkey shows beside the name,
+/// so a click never sends what the streamer meant only to insert.
+fn phrase_card(ui: Ui, index: usize, phrase: &nanatype_settings::QuickPhrase) -> AnyView {
+    use crate::ui::kit::Tone;
     let mut st = NodeStyle::default();
     {
         let l = Arc::make_mut(&mut st.layout);
@@ -76,12 +79,54 @@ fn phrase_card(index: usize, phrase: &nanatype_settings::QuickPhrase) -> AnyView
     st.border = Some(SemanticColorRole::BorderSoft);
     st.background = Some(SemanticColorRole::Surface);
     st.foreground = Some(SemanticColorRole::Text);
-    st.interaction.hovered.border = Some(SemanticColorRole::Accent);
+    if phrase.send {
+        st.border = Some(SemanticColorRole::Warning);
+        st.interaction.hovered.border = Some(SemanticColorRole::Warning);
+    } else {
+        st.interaction.hovered.border = Some(SemanticColorRole::Accent);
+    }
     st.interaction.hovered.background = Some(SemanticColorRole::Selected);
     let preview = phrase.markup.replace(['\r', '\n'], " ");
+    let hotkey = phrase
+        .hotkey
+        .as_ref()
+        .map(|h| h.label(super::super::META_LABEL));
+    let send_label = ui.now_t("dock-phrase-sends");
+    let mut accessible = phrase.label.clone();
+    if phrase.send {
+        accessible.push_str(" · ");
+        accessible.push_str(&send_label);
+    }
+    if let Some(h) = &hotkey {
+        accessible.push_str(" · ");
+        accessible.push_str(h);
+    }
+    let mut name_style = crate::ui::kit::Type::Strong.style();
+    {
+        let l = Arc::make_mut(&mut name_style.layout);
+        l.flex_grow = Some(1.0);
+        l.flex_shrink = Some(1.0);
+        l.min_width = Some(LengthSpec::Px(0.0));
+    }
+    let header = widget(
+        Stack::row(0.0)
+            .gap_step(gap::step::TIGHT)
+            .align(AlignSpec::Center)
+            .width(LengthSpec::Fill),
+    )
+    .children((
+        widget(
+            Text::new(phrase.label.clone())
+                .decorative()
+                .style(name_style)
+                .truncating(),
+        ),
+        hotkey.map(|h| kit::badge(h, Tone::Neutral)),
+        phrase.send.then(|| kit::badge(send_label, Tone::Warning)),
+    ));
     widget(
         Button::new("")
-            .accessible_name(phrase.label.clone())
+            .accessible_name(accessible)
             .kind(ButtonKind::Ghost)
             .style(st),
     )
@@ -94,12 +139,7 @@ fn phrase_card(index: usize, phrase: &nanatype_settings::QuickPhrase) -> AnyView
                 .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
         )
         .children((
-            widget(
-                Text::new(phrase.label.clone())
-                    .decorative()
-                    .style(crate::ui::kit::Type::Strong.style())
-                    .truncating(),
-            ),
+            header,
             widget(
                 Text::new(preview)
                     .decorative()
@@ -157,7 +197,7 @@ pub(super) fn phrases(ui: Ui) -> AnyView {
                 phrases
                     .iter()
                     .enumerate()
-                    .map(|(i, p)| phrase_card(i, p))
+                    .map(|(i, p)| phrase_card(ui, i, p))
                     .collect::<Vec<_>>(),
             )
             .into_any()

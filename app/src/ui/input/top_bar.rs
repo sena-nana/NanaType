@@ -404,23 +404,25 @@ pub(super) fn live_windows_card(ui: Ui) -> AnyView {
         }));
     });
 
-    let reset_btn = widget(
-        Button::new(ui.now_t("wb-reset-positions"))
-            .icon(ti::REFRESH)
-            .kind(ButtonKind::Subtle)
-            .size(ControlSize::Small),
-    )
-    .key("input-win-reset-positions")
-    .on_cx(|_, _: &Activate, cx| {
-        for kind in [
-            WindowKind::Display,
-            WindowKind::History,
-            WindowKind::Danmaku,
-            WindowKind::Script,
-        ] {
-            cx.dispatch_program_all(Msg::Window(WindowMsg::Reset(kind)));
-        }
-    });
+    // Asked twice: mid-stream, moving every overlay back breaks a window
+    // capture in OBS.
+    let reset_btn = controls::confirm(
+        *ui,
+        ui.now_t("wb-reset-positions-confirm"),
+        ui.now_t("wb-reset-positions"),
+        move |armed| {
+            widget(
+                Button::new(ui.now_t("wb-reset-positions"))
+                    .icon(ti::REFRESH)
+                    .kind(ButtonKind::Subtle)
+                    .size(ControlSize::Small),
+            )
+            .key("input-win-reset-positions")
+            .on(move |_: &Activate| armed.set(true))
+            .into_any()
+        },
+        || Msg::Window(WindowMsg::ResetFloating),
+    );
 
     let footer_actions = widget(
         Stack::row(0.0)
@@ -487,7 +489,8 @@ fn skin_thumb_card_style(active: bool) -> NodeStyle {
     st
 }
 
-/// Overlay card ②: Profile switching and Quick Skin switching.
+/// Overlay card ②: Quick Skin switching. Profiles live with the characters:
+/// switching one changes characters and windows too, not only the look.
 pub(super) fn appearance_card(ui: Ui) -> AnyView {
     let skins_list = dynamic(
         move || {
@@ -588,6 +591,48 @@ pub(super) fn appearance_card(ui: Ui) -> AnyView {
         },
     );
 
+    let skins_header = widget(
+        Stack::row(0.0)
+            .align(AlignSpec::Center)
+            .width(LengthSpec::Fill),
+    )
+    .children((
+        Type::Overline.view(ui.now_t("settings-skins")),
+        widget(Stack::spacer()),
+        widget(
+            Button::new(ui.now_t("wb-open-skins-settings"))
+                .kind(ButtonKind::Ghost)
+                .size(ControlSize::Small),
+        )
+        .on_cx(move |_, _: &Activate, cx| {
+            InputPopupPanel::None.show(ui, cx);
+            cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
+                page: Page::LookPlayback,
+                subtab: 0,
+                advanced: false,
+            }));
+        }),
+    ));
+
+    let body = widget(
+        Stack::column(0.0)
+            .gap_step(gap::step::CONTROL)
+            .width(LengthSpec::Fill),
+    )
+    .children((skins_header, skins_list))
+    .into_any();
+
+    overlay_card_shell(
+        ui,
+        "input-overlay-appearance",
+        ui.now_t("wb-appearance-title"),
+        body,
+    )
+}
+
+/// Profile switching, with what switching changes: characters, skin and
+/// windows all come with the profile.
+fn profiles_section(ui: Ui) -> AnyView {
     let profiles_list = dynamic(
         move || {
             (
@@ -656,29 +701,6 @@ pub(super) fn appearance_card(ui: Ui) -> AnyView {
         },
     );
 
-    let skins_header = widget(
-        Stack::row(0.0)
-            .align(AlignSpec::Center)
-            .width(LengthSpec::Fill),
-    )
-    .children((
-        Type::Overline.view(ui.now_t("settings-skins")),
-        widget(Stack::spacer()),
-        widget(
-            Button::new(ui.now_t("wb-open-skins-settings"))
-                .kind(ButtonKind::Ghost)
-                .size(ControlSize::Small),
-        )
-        .on_cx(move |_, _: &Activate, cx| {
-            InputPopupPanel::None.show(ui, cx);
-            cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
-                page: Page::LookPlayback,
-                subtab: 0,
-                advanced: false,
-            }));
-        }),
-    ));
-
     let profiles_header = widget(
         Stack::row(0.0)
             .align(AlignSpec::Center)
@@ -702,41 +724,72 @@ pub(super) fn appearance_card(ui: Ui) -> AnyView {
         }),
     ));
 
-    let body = widget(
-        Stack::column(0.0)
-            .gap_step(gap::step::CONTROL)
-            .width(LengthSpec::Fill),
+    let hint = widget(
+        Text::new(ui.now_t("wb-profiles-switch-hint"))
+            .style(Type::Micro.style())
+            .color(SemanticColorRole::Muted),
     )
-    .children((
-        profiles_header,
-        profiles_list,
-        kit::rule(),
-        skins_header,
-        skins_list,
-    ))
-    .into_any();
-
-    overlay_card_shell(
-        ui,
-        "input-overlay-appearance",
-        ui.now_t("wb-appearance-title"),
-        body,
-    )
-}
-
-/// Overlay card ③: Active speaker name editing and multi-character switching.
-pub(super) fn character_card(ui: Ui) -> AnyView {
-    let speaker_focused = signal(false);
-    let initial_speaker = ui
-        .settings
-        .with_untracked(|s| s.general.active_character().name);
-    let speaker_row = widget(
+    .key("input-profiles-hint");
+    widget(
         Stack::column(0.0)
             .gap_step(gap::step::TIGHT)
             .width(LengthSpec::Fill),
     )
+    .children((profiles_header, hint, profiles_list))
+    .into_any()
+}
+
+/// Overlay card ③: Active speaker name editing and multi-character switching.
+pub(super) fn character_card(ui: Ui) -> AnyView {
+    // The name is edited behind a button: opened mid-stream to switch, a
+    // stray click must not rename the speaker on air. The first-run guide,
+    // or a character with no name yet, starts with the field open.
+    let renaming = signal(ui.settings.with_untracked(|s| {
+        !s.general.onboarding_done || s.general.active_character().name.trim().is_empty()
+    }));
+    let speaker_focused = signal(false);
+    let initial_speaker = ui
+        .settings
+        .with_untracked(|s| s.general.active_character().name);
+    let mut name_style = Type::Strong.style();
+    {
+        let l = Arc::make_mut(&mut name_style.layout);
+        l.flex_grow = Some(1.0);
+        l.flex_shrink = Some(1.0);
+        l.min_width = Some(LengthSpec::Px(0.0));
+    }
+    let name_line = widget(
+        Stack::row(0.0)
+            .gap_step(gap::step::TIGHT)
+            .align(AlignSpec::Center)
+            .width(LengthSpec::Fill),
+    )
+    .key("input-character-name-line")
+    .visible(move || !renaming.get())
     .children((
-        Type::Overline.view(ui.now_t("onboard-speaker")),
+        widget(Text::new("").style(name_style).truncating()).bind(move |t: &mut Text| {
+            let name = ui.settings.with(|s| s.general.active_character().name);
+            if t.value != name {
+                t.value = name;
+            }
+        }),
+        widget(
+            Button::new(ui.now_t("wb-character-rename"))
+                .icon(ti::PENCIL)
+                .icon_size(icon::SM)
+                .kind(ButtonKind::Subtle)
+                .size(ControlSize::Small),
+        )
+        .key("input-character-rename")
+        .on(move |_: &Activate| renaming.set(true)),
+    ));
+    let field = widget(
+        Stack::column(0.0)
+            .gap_step(gap::step::TIGHT)
+            .width(LengthSpec::Fill),
+    )
+    .visible(move || renaming.get())
+    .children((
         widget(
             kit::text_input(initial_speaker)
                 .label(ui.now_t("onboard-speaker"))
@@ -764,6 +817,31 @@ pub(super) fn character_card(ui: Ui) -> AnyView {
                 }
             }));
         }),
+        widget(
+            Stack::row(0.0)
+                .align(AlignSpec::Center)
+                .width(LengthSpec::Fill),
+        )
+        .children((
+            widget(Stack::spacer()),
+            widget(
+                Button::new(ui.now_t("wb-character-rename-done"))
+                    .kind(ButtonKind::Subtle)
+                    .size(ControlSize::Small),
+            )
+            .key("input-character-rename-done")
+            .on(move |_: &Activate| renaming.set(false)),
+        )),
+    ));
+    let speaker_row = widget(
+        Stack::column(0.0)
+            .gap_step(gap::step::TIGHT)
+            .width(LengthSpec::Fill),
+    )
+    .children((
+        Type::Overline.view(ui.now_t("onboard-speaker")),
+        name_line,
+        field,
     ));
 
     let characters_list = dynamic(
@@ -832,8 +910,7 @@ pub(super) fn character_card(ui: Ui) -> AnyView {
                     .width(LengthSpec::Fill),
             )
             .children((
-                kit::rule(),
-                Type::Overline.view(ui.now_t("settings-roles-profiles")),
+                Type::Overline.view(ui.now_t("wb-character-switch")),
                 widget(
                     Stack::row(0.0)
                         .gap_step(gap::step::TIGHT)
@@ -875,7 +952,12 @@ pub(super) fn character_card(ui: Ui) -> AnyView {
             .gap_step(gap::step::CONTROL)
             .width(LengthSpec::Fill),
     )
-    .children((speaker_row, characters_list))
+    .children((
+        characters_list,
+        speaker_row,
+        kit::rule(),
+        profiles_section(ui),
+    ))
     .into_any();
 
     overlay_card_shell_with_footer(
