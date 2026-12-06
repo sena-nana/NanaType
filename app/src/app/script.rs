@@ -204,12 +204,12 @@ impl App {
             .map(|l| l.markup.clone());
         match markup {
             Some(markup) => {
-                self.set_source(markup, true);
+                self.set_markup_draft(&markup);
                 self.session.script.loaded = true;
             }
             None => {
                 if self.session.script.loaded {
-                    self.set_source(String::new(), true);
+                    self.set_draft(nanatype_model::Document::new(), Default::default());
                 }
                 self.session.script.loaded = false;
             }
@@ -253,7 +253,7 @@ impl App {
                         nanatype_markup::parse(&l.markup).doc == *self.session.core.draft()
                     });
             if unchanged {
-                self.set_source(String::new(), true);
+                self.set_draft(nanatype_model::Document::new(), Default::default());
             }
             self.session.script.loaded = false;
             self.ui.script_form.set(None);
@@ -307,7 +307,7 @@ impl App {
 
     fn close_script(&mut self) {
         if self.editor_holds_unchanged_line() {
-            self.set_source(String::new(), true);
+            self.set_draft(nanatype_model::Document::new(), Default::default());
         }
         self.set_script(None);
         self.save_script();

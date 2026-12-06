@@ -254,10 +254,7 @@ impl super::App {
             self.bridge_event(event);
         }
         if let Some(draft) = &fx.replace_draft {
-            self.set_source(
-                nanatype_markup::serialize_line(&draft.doc, &draft.meta),
-                true,
-            );
+            self.set_draft(draft.doc.clone(), draft.meta.clone());
         }
         if fx.hide_input {
             self.shell.summoned = false;

@@ -288,8 +288,7 @@ fn playback_pill(ui: Ui) -> AnyView {
                         Text::new(ui.now_t(status_key))
                             .style({
                                 let mut st = Type::Small.style();
-                                Arc::make_mut(&mut st.layout).min_width =
-                                    Some(LengthSpec::Px(0.0));
+                                Arc::make_mut(&mut st.layout).min_width = Some(LengthSpec::Px(0.0));
                                 st
                             })
                             .color(SemanticColorRole::AccentOnSoft)
@@ -346,50 +345,31 @@ fn playback_pill(ui: Ui) -> AnyView {
 }
 
 /// The draft inside the composer card, its events sent to the session.
-fn editor_area(
-    ui: Ui,
-    editor: EntityRef<RichTextEditor>,
-    source: EntityRef<TextArea>,
-    inert: bool,
-) -> AnyView {
-    editor_view::editor_area(*ui, editor, source, inert, false, move |event| {
+fn editor_area(ui: Ui, editor: EntityRef<RichTextEditor>, inert: bool) -> AnyView {
+    editor_view::editor_area(*ui, editor, inert, false, move |event| {
         Some(match event {
-            EditorEvent::Context {
-                source,
-                x,
-                y,
-                keyboard,
-            } => Msg::Host(HostMsg::EditorContext {
-                source,
-                x,
-                y,
-                keyboard,
-            }),
+            EditorEvent::Context { x, y, keyboard } => {
+                Msg::Host(HostMsg::EditorContext { x, y, keyboard })
+            }
             EditorEvent::Changed(rich) => {
                 ui.draft_fence.with_untracked(|f| f.bump_version());
                 Msg::Editor(EditorMsg::Changed(rich))
             }
             EditorEvent::Selection(selection) => Msg::Editor(EditorMsg::Selection(selection)),
             EditorEvent::Paste => Msg::Editor(EditorMsg::Paste),
-            EditorEvent::Typed { text, selection } => {
-                ui.draft_fence.with_untracked(|f| f.bump_version());
-                Msg::Editor(EditorMsg::Markup(MarkupEdit::Typed { text, selection }))
-            }
         })
     })
 }
 
 /// The IM-style Input Workbench: custom 36px titlebar, always-visible danmaku
 /// feed, and floating rounded composer card with compact toolbar, auto-grow
-/// editor, and slim action row. Returns the editor and source field for key
-/// handling, and the stack the host shows toasts in.
-pub fn input_window(ui: Ui) -> WithRefs<impl IntoView, (EditorRef, SourceRef, ToastsRef)> {
+/// editor, and slim action row. Returns the editor for key handling and the
+/// stack the host shows toasts in.
+pub fn input_window(ui: Ui) -> WithRefs<impl IntoView, (EditorRef, ToastsRef)> {
     let editor = entity_ref::<RichTextEditor>();
-    let source = entity_ref::<TextArea>();
     let toasts = entity_ref::<nana_ui::runtime::ToastStack>();
     let editor_focused = signal(false);
-    let import_in_input =
-        move || super::script::form_open(ui) && !ui.script_window_open.get();
+    let import_in_input = move || super::script::form_open(ui) && !ui.script_window_open.get();
 
     let title_bar = widget(Stack::column(0.0).width(LengthSpec::Fill).with_layout(|l| {
         l.flex_shrink = Some(0.0);
@@ -400,19 +380,15 @@ pub fn input_window(ui: Ui) -> WithRefs<impl IntoView, (EditorRef, SourceRef, To
         .visible(move || !import_in_input())
         .children(super::onboarding::coach_strip(ui));
 
-    let chat_pane = widget(
-        Stack::column(0.0)
-            .width(LengthSpec::Fill)
-            .with_layout(|l| {
-                l.height = Some(LengthSpec::Px(0.0));
-                l.min_height = Some(LengthSpec::Px(MIN_CHAT_PANE_H));
-                l.min_width = Some(LengthSpec::Px(0.0));
-                l.flex_grow = Some(1.0);
-                l.flex_shrink = Some(1.0);
-                l.overflow_x = OverflowSpec::Hidden;
-                l.overflow_y = OverflowSpec::Hidden;
-            }),
-    )
+    let chat_pane = widget(Stack::column(0.0).width(LengthSpec::Fill).with_layout(|l| {
+        l.height = Some(LengthSpec::Px(0.0));
+        l.min_height = Some(LengthSpec::Px(MIN_CHAT_PANE_H));
+        l.min_width = Some(LengthSpec::Px(0.0));
+        l.flex_grow = Some(1.0);
+        l.flex_shrink = Some(1.0);
+        l.overflow_x = OverflowSpec::Hidden;
+        l.overflow_y = OverflowSpec::Hidden;
+    }))
     .key("input-chat-pane")
     .visible(move || !import_in_input())
     .children(super::super::danmaku::chat_feed_body(ui));
@@ -427,7 +403,7 @@ pub fn input_window(ui: Ui) -> WithRefs<impl IntoView, (EditorRef, SourceRef, To
             }),
     )
     .key("input-editor-frame")
-    .children(editor_area(ui, editor, source, false));
+    .children(editor_area(ui, editor, false));
 
     let composer_card = widget(
         Stack::column(0.0)
@@ -545,5 +521,5 @@ pub fn input_window(ui: Ui) -> WithRefs<impl IntoView, (EditorRef, SourceRef, To
             super::super::feedback::toast_stack(toasts, TOAST_BOTTOM_OFFSET, 2),
         ),
     ));
-    with_refs(view, (editor, source, toasts))
+    with_refs(view, (editor, toasts))
 }

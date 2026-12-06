@@ -59,16 +59,6 @@ pub fn mono(l: &mut nana_ui_core::LayoutStyle) {
     tnum(l);
 }
 
-/// The editor's markup source and selection.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct Source {
-    pub text: String,
-    /// Byte offsets.
-    pub selection: (usize, usize),
-    /// Bumps when the program (not the user) rewrites the text.
-    pub revision: u64,
-}
-
 /// Explicit preview capabilities for isolated skin previews.
 #[derive(Clone, Copy, Default)]
 pub struct PreviewOptions {
@@ -148,7 +138,6 @@ pub struct Stage {
     pub danmaku_index: Computed<Arc<HashMap<u64, usize>>>,
     /// The draft being typed, and the editor around it.
     pub draft: Signal<Arc<Document>>,
-    pub source: Signal<Source>,
     /// The rich editor's document, as the program last set or received it.
     pub editor_value: Signal<nana_ui_core::RichText>,
     /// Suppress the native text-only intermediate of a rich-fragment insertion.
@@ -157,10 +146,6 @@ pub struct Stage {
     pub composing: Signal<bool>,
     /// Attributes at the editor's selection (toolbar pressed states).
     pub sel_attrs: Signal<nana_ui::runtime::RichSelectionAttrs>,
-    /// The editor shows markup source instead of the rich text.
-    pub source_mode: Signal<bool>,
-    /// What the markup source offers to complete at its caret.
-    pub source_completions: Signal<Arc<[nana_ui::runtime::TextCompletion]>>,
     /// Asset reference → `file://` URL, for documents' atoms.
     pub asset_urls: Signal<Arc<HashMap<String, String>>>,
     /// Portrait variant → `file://` URL for the active skin.
@@ -252,13 +237,10 @@ impl Stage {
             danmaku_search_field: node_ref(),
             danmaku_index,
             draft: signal(Arc::new(Document::new())),
-            source: signal(Source::default()),
             editor_value: signal(nana_ui_core::RichText::new("")),
             editor_transaction: signal(false),
             composing: signal(false),
             sel_attrs: signal(nana_ui::runtime::RichSelectionAttrs::default()),
-            source_mode: signal(false),
-            source_completions: signal(Arc::from([])),
             asset_urls: signal(Arc::new(HashMap::new())),
             portraits: signal(Arc::new(HashMap::new())),
             reduced_motion: signal(false),

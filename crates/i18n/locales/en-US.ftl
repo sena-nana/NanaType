@@ -2,8 +2,6 @@
 
 ## Editor
 editor-placeholder = Type a line… @ viewer, / marker or effect
-editor-source-placeholder = Edit with [b]markup[/b], e.g. [shake]Whoa![/shake][wait=500]
-editor-source-label = Markup source
 editor-label = Line
 marker-wait = wait { $ms }ms
 marker-pause = continue

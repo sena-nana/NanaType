@@ -413,13 +413,11 @@ pub enum FontImportFor {
 /// domain dispatch.
 pub enum HostMsg {
     EditorContext {
-        source: bool,
         x: f32,
         y: f32,
         keyboard: bool,
     },
     EditorAction {
-        source: bool,
         action: nana_ui::runtime::TextEditAction,
     },
     /// A toast timed out or was closed; the host takes it out of its window.
@@ -697,8 +695,6 @@ pub enum PackageMsg {
 }
 
 pub enum EditorMsg {
-    /// Replace the editor's markup source (source mode).
-    Markup(MarkupEdit),
     /// A formatting action from the toolbar or a shortcut.
     Tool(Tool),
     /// A raw editor command (scripted demos; phrase insertion).
@@ -711,17 +707,9 @@ pub enum EditorMsg {
     Complete(Complete),
     /// The rich editor found no text to paste (try an image).
     Paste,
-    /// Switch between the rich editor and the markup source.
-    ToggleSource,
     InsertPhrase(usize),
     /// Break the line at the caret (the input window's newline key).
     InsertNewline,
-    /// An image pasted into the editor (straight RGBA).
-    PasteImage {
-        width: u32,
-        height: u32,
-        rgba: Vec<u8>,
-    },
 }
 
 pub enum WindowMsg {
@@ -747,7 +735,10 @@ pub enum WindowMsg {
     /// Close the system-tray guide popup.
     DismissTrayHint,
     /// User chose an action in the in-window Input close confirmation prompt.
-    ConfirmClose { quit: bool, remember: bool },
+    ConfirmClose {
+        quit: bool,
+        remember: bool,
+    },
     /// User dismissed the close confirmation prompt without closing or quitting.
     CancelClose,
     /// Dismiss the "no display output enabled" hint banner in Input.
@@ -951,8 +942,8 @@ pub enum ProfileMsg {
     Delete(String),
 }
 
-/// A toolbar or shortcut action on the draft. Applied to the rich editor's
-/// selection, or as markup in source mode.
+/// A toolbar or shortcut action on the draft, applied to the rich editor's
+/// selection.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Tool {
     Bold,
@@ -988,25 +979,6 @@ pub enum Complete {
     Move(i32),
     /// Close the list until another token starts.
     Dismiss,
-}
-
-/// Toolbar edits of the markup editor.
-pub enum MarkupEdit {
-    /// The user typed: the editor's whole text and selection (byte offsets).
-    Typed {
-        text: String,
-        selection: (usize, usize),
-    },
-    /// Wrap the selection in `open` … `close` (or insert both at the caret).
-    Wrap {
-        open: String,
-        close: String,
-    },
-    /// Insert at the caret, replacing the selection.
-    Insert(String),
-    /// Remove every tag inside the selection.
-    Align(Option<nanatype_model::ParagraphAlign>),
-    ClearFormat,
 }
 
 #[cfg(test)]

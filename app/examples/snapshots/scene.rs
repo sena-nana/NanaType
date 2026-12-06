@@ -189,9 +189,6 @@ impl Scene {
                 locale,
             },
         ));
-        let mut src = ui.source.get_untracked();
-        src.text = draft.into();
-        ui.source.set(src);
         ui.display.set(Arc::new(core.display().clone()));
         ui.history.set(Arc::new(
             core.history()

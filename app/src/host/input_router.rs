@@ -61,18 +61,17 @@ pub(super) fn quick_send_key(key: &nana_ui::KeyInput, ui: Ui) -> Option<Msg> {
     (send.as_ref() == Some(&chord)).then(|| Msg::QuickSend(ui.quick_text.get_untracked()))
 }
 
-/// Input window key handler registered on the rich editor and markup source.
+/// Input window key handler registered on the rich editor.
 pub(super) fn key_policy(
     post: RuntimeProgramContext<Msg>,
     ui: Ui,
     input_keys: Arc<RwLock<InputKeys>>,
-    source: bool,
 ) -> impl FnMut(&nana_ui::KeyInput) -> bool + Send + 'static {
     move |key| {
         let completing = ui.completion.with_untracked(Option::is_some);
         let action = {
             let keys = input_keys.read().unwrap_or_else(|e| e.into_inner());
-            input_key(key, source, completing, &keys)
+            input_key(key, completing, &keys)
         };
         let mutates_draft = match &action {
             Some((msg, _)) => !matches!(
@@ -94,7 +93,9 @@ pub(super) fn key_policy(
             return false;
         };
         if matches!(message, Msg::Window(WindowMsg::HideInput)) && dismiss_input_layer(ui) {
-            post.dispatch(Msg::Window(WindowMsg::SetInputPopup(ui.input_popup.get_untracked())));
+            post.dispatch(Msg::Window(WindowMsg::SetInputPopup(
+                ui.input_popup.get_untracked(),
+            )));
             return true;
         }
         post.dispatch(message);
@@ -176,33 +177,13 @@ pub(super) fn key_may_edit_draft(key: &nana_ui::KeyInput) -> bool {
 
 pub(super) fn input_key(
     key: &nana_ui::KeyInput,
-    source: bool,
     completing: bool,
     keys: &InputKeys,
 ) -> Option<(Msg, bool)> {
-    if completing {
-        if source && moves_caret(key) {
-            // The markup field reports no caret moves: close the list rather
-            // than leave it on a token the caret has left.
-            return Some((
-                Msg::Editor(EditorMsg::Complete(crate::msg::Complete::Dismiss)),
-                false,
-            ));
-        }
-        match completion_key(key) {
-            // The markup field's own popup closes too.
-            Some(message @ Msg::Editor(EditorMsg::Complete(crate::msg::Complete::Dismiss)))
-                if source =>
-            {
-                return Some((message, false));
-            }
-            // It chooses and fills in itself, ahead of the bindings.
-            Some(_) if source => return None,
-            Some(message) => return Some((message, true)),
-            None => {}
-        }
+    if completing && let Some(message) = completion_key(key) {
+        return Some((message, true));
     }
-    input_shortcut(key, source, keys).map(|m| (m, true))
+    input_shortcut(key, keys).map(|m| (m, true))
 }
 
 /// A key press as a chord.
@@ -246,19 +227,7 @@ fn completion_key(key: &nana_ui::KeyInput) -> Option<Msg> {
     Some(Msg::Editor(EditorMsg::Complete(action)))
 }
 
-fn moves_caret(key: &nana_ui::KeyInput) -> bool {
-    key.state == KeyState::Pressed
-        && matches!(
-            chord_of(key).key.as_str(),
-            "ArrowLeft" | "ArrowRight" | "Home" | "End" | "PageUp" | "PageDown"
-        )
-}
-
-pub(super) fn input_shortcut(
-    key: &nana_ui::KeyInput,
-    source: bool,
-    keys: &InputKeys,
-) -> Option<Msg> {
+pub(super) fn input_shortcut(key: &nana_ui::KeyInput, keys: &InputKeys) -> Option<Msg> {
     if key.state != KeyState::Pressed {
         return None;
     }
@@ -266,7 +235,6 @@ pub(super) fn input_shortcut(
     match keys.matching(&chord) {
         Some(InputKey::Newline) if editor_breaks_line(&chord) => None,
         Some(action) => Some(input_message(action)),
-        None if source && chord == Hotkey::ctrl("KeyV") => super::editor_bridge::clipboard_image(),
         None => None,
     }
 }

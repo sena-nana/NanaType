@@ -2,8 +2,6 @@
 
 ## 編輯器
 editor-placeholder = 輸入台詞… @ 提及觀眾，/ 插入標記與動效
-editor-source-placeholder = 使用 [b]標記[/b] 編輯，例如 [shake]哇！[/shake][wait=500]
-editor-source-label = 標記原始碼
 editor-label = 台詞
 marker-wait = 停 { $ms }ms
 marker-pause = 等待

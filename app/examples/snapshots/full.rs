@@ -409,7 +409,7 @@ fn completion(scene: &Scene, out: &std::path::Path, iw: u32, ih: u32) {
         let id = DocumentId::new(1).unwrap();
         let mut doc = crate::document(id);
         let _ = doc.context_mut().set_theme_tokens(theme.clone());
-        let (_, (editor, _, _)) = doc
+        let (_, (editor, _)) = doc
             .context_mut()
             .mount_view_root(id, move || input::input_window(ui))
             .unwrap();
@@ -508,7 +508,10 @@ fn links(scene: &Scene, out: &std::path::Path) {
     ui.settings.set(Arc::new(on));
     ui.links.set(Arc::new(links));
     ui.output_status.set(Arc::new(outputs));
-    for (page, subtab) in [(settings::Page::StreamExtend, 1), (settings::Page::StreamExtend, 0)] {
+    for (page, subtab) in [
+        (settings::Page::StreamExtend, 1),
+        (settings::Page::StreamExtend, 0),
+    ] {
         ui.page.set(page);
         ui.settings_subtab.set(subtab);
         shot(
@@ -639,7 +642,10 @@ fn links(scene: &Scene, out: &std::path::Path) {
     ui.settings.set(Arc::new(on));
     ui.links.set(Arc::new(links));
     ui.output_status.set(Arc::new(outputs));
-    for (page, subtab) in [(settings::Page::StreamExtend, 1), (settings::Page::AssetsVoice, 0)] {
+    for (page, subtab) in [
+        (settings::Page::StreamExtend, 1),
+        (settings::Page::AssetsVoice, 0),
+    ] {
         ui.page.set(page);
         ui.settings_subtab.set(subtab);
         shot(

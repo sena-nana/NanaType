@@ -228,7 +228,6 @@ mod tests {
     fn native_controls_edit_only_the_draft_and_save_the_browsed_skin_without_activation() {
         let (ui, base) = fixture();
         let active = ui.settings.get_untracked();
-        let source = ui.source.get_untracked();
         let history = ui.history.get_untracked();
         let id = "nanatype.night";
         let doc_id = DocumentId::new(1).unwrap();
@@ -265,7 +264,6 @@ mod tests {
             .unwrap();
         assert_eq!(draft(ui, id).display.size, "42");
         assert_eq!(ui.settings.get_untracked(), active);
-        assert_eq!(ui.source.get_untracked(), source);
         assert!(Arc::ptr_eq(&ui.history.get_untracked(), &history));
         assert!(
             session
@@ -843,10 +841,7 @@ align = { param = "align" }
         );
 
         for node in &fur_nodes {
-            assert!(
-                node.bounds.x >= -0.5,
-                "node left out of bounds: {node:?}"
-            );
+            assert!(node.bounds.x >= -0.5, "node left out of bounds: {node:?}");
             assert!(
                 node.bounds.x + node.bounds.width <= COLUMN_MIN_W + 0.5,
                 "node overflows column width {COLUMN_MIN_W}: {node:?}"
@@ -881,7 +876,6 @@ align = { param = "align" }
         let (ui, base) = fixture();
         let settings = ui.settings.get_untracked();
         let history = ui.history.get_untracked();
-        let source = ui.source.get_untracked();
         let draft = ui.draft.get_untracked();
         let mut edited = load_draft(&settings, &settings.skin.id, ui);
         edited.history.size = "56".into();
@@ -906,7 +900,6 @@ align = { param = "align" }
         assert_eq!(ui.settings.get_untracked(), settings);
         assert!(Arc::ptr_eq(&ui.history.get_untracked(), &history));
         assert!(Arc::ptr_eq(&ui.draft.get_untracked(), &draft));
-        assert_eq!(ui.source.get_untracked(), source);
         assert!(
             session
                 .document_mut()

@@ -152,7 +152,6 @@ tb-sticker-importing = { $name } を取り込み中…
 tb-image = 画像…
 tb-screenshake = 画面揺れ
 tb-phrases = 定型文
-tb-source = マークアップ
 tb-send = 送信
 tb-clear-format = 書式をクリア
 tb-more = その他

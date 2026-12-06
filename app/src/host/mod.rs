@@ -23,7 +23,7 @@ use nana_ui_platform::{WindowEvent, WindowId};
 
 use crate::app::App;
 use crate::clock;
-use crate::msg::{EditorMsg, HostMsg, Msg, StickerMsg, WindowMsg};
+use crate::msg::{HostMsg, Msg, StickerMsg, WindowMsg};
 use crate::ui::overflow;
 use crate::ui::{dialogue, history, input, quick, settings, tray_hint};
 use crate::windows::WindowKind;
@@ -58,12 +58,7 @@ struct StickerGate {
 }
 
 impl StickerGate {
-    fn can_advance(
-        &self,
-        id: WindowId,
-        input_hidden: bool,
-        while_hidden_output: bool,
-    ) -> bool {
+    fn can_advance(&self, id: WindowId, input_hidden: bool, while_hidden_output: bool) -> bool {
         if self.submit_pending.contains(&id) {
             return false;
         }
@@ -147,7 +142,6 @@ fn skin_fps(ui: crate::ui::Ui) -> u32 {
 
 fn max_frame_rate(kind: Option<WindowKind>) -> Option<NonZeroU32> {
     match kind {
-        Some(WindowKind::Input) => Some(NonZeroU32::new(INPUT_FPS).expect("non-zero")),
         Some(WindowKind::History | WindowKind::Danmaku) => {
             Some(NonZeroU32::new(HISTORY_FPS).expect("non-zero"))
         }
@@ -156,7 +150,6 @@ fn max_frame_rate(kind: Option<WindowKind>) -> Option<NonZeroU32> {
 }
 
 const HISTORY_FPS: u32 = 60;
-const INPUT_FPS: u32 = 60;
 
 fn frame_policy(
     ui: crate::ui::Ui,
@@ -428,7 +421,7 @@ impl Host {
                     .map_err(err)?;
             }
             WindowKind::Input => {
-                let (_, (editor, source, stack)) = context
+                let (_, (editor, stack)) = context
                     .mount_view_root(doc_id, move || input::input_window(ui))
                     .map_err(err)?;
                 context
@@ -438,22 +431,10 @@ impl Host {
                             self.app.ctx.clone(),
                             ui,
                             self.app.hotkey_input.clone(),
-                            false,
                         ),
                     )
                     .map_err(err)?;
-                context
-                    .on_key(
-                        source,
-                        input_router::key_policy(
-                            self.app.ctx.clone(),
-                            ui,
-                            self.app.hotkey_input.clone(),
-                            true,
-                        ),
-                    )
-                    .map_err(err)?;
-                self.editor.set_input_entities(editor, source);
+                self.editor.set_input_entities(editor);
                 self.theme_env.register_toasts(id, stack);
             }
         }
@@ -524,26 +505,17 @@ impl RuntimeProgram for Host {
             self.app.set_input_popup(*panel);
             return RuntimeProgramUpdate::redraw(WindowKind::Input.id());
         }
-        self.editor
-            .capture_source_selection(self.app.ui, &self.docs);
-        if matches!(
-            &message,
-            Msg::Editor(EditorMsg::ToggleSource) | Msg::Window(WindowMsg::HideInput)
-        ) {
+        if matches!(&message, Msg::Window(WindowMsg::HideInput)) {
             self.editor.clear_menu(&mut self.docs);
         }
         match message.into_domain() {
-            Err(HostMsg::EditorContext {
-                source,
-                x,
-                y,
-                keyboard,
-            }) => self
-                .editor
-                .open_menu(&mut self.docs, self.app.ui, source, x, y, keyboard),
-            Err(HostMsg::EditorAction { source, action }) => {
+            Err(HostMsg::EditorContext { x, y, keyboard }) => {
                 self.editor
-                    .handle_action(&mut self.app, &mut self.docs, source, action)
+                    .open_menu(&mut self.docs, self.app.ui, x, y, keyboard)
+            }
+            Err(HostMsg::EditorAction { action }) => {
+                self.editor
+                    .handle_action(&mut self.app, &mut self.docs, action)
             }
             Err(HostMsg::ToastDismissed(kind, toast)) => {
                 self.theme_env.dismiss_toast(&mut self.docs, kind, toast)
@@ -576,9 +548,7 @@ impl RuntimeProgram for Host {
 
     fn appearance_backdrop_opacity_for(&self, id: WindowId) -> f32 {
         match WindowKind::from_id(id) {
-            Some(WindowKind::Input)
-                if crate::windows::input_is_translucent(&self.app.settings) =>
-            {
+            Some(WindowKind::Input) if crate::windows::input_is_translucent(&self.app.settings) => {
                 0.0
             }
             Some(
@@ -662,7 +632,9 @@ impl RuntimeProgram for Host {
                         post_native_handle(handle, &self.app.ctx, Msg::InputHwnd);
                     } else if kind == WindowKind::Quick {
                         post_native_handle(handle, &self.app.ctx, Msg::QuickHwnd);
-                    } else if kind == WindowKind::TrayHint && self.app.shell.windows.tray_hint_wanted() {
+                    } else if kind == WindowKind::TrayHint
+                        && self.app.shell.windows.tray_hint_wanted()
+                    {
                         self.app.schedule_tray_hint_dismiss();
                     }
                 }
@@ -835,7 +807,8 @@ impl RuntimeProgram for Host {
                 &input.event.payload,
                 &mut self.last_keystroke,
             );
-            if let Some(doc) = self.docs.get(&id) {
+            if let Some(doc) = self.docs.get_mut(&id) {
+                self.theme_env.sync_input_animation_clock(doc);
                 input::sync_composing(self.app.ui, doc.context(), doc.document());
             }
         }
@@ -877,13 +850,17 @@ impl RuntimeProgram for Host {
         context: &RuntimeProgramContext<Msg>,
     ) -> RuntimeProgramUpdate {
         self.sticker_gate.mark_presented(id);
+        if WindowKind::from_id(id) == Some(WindowKind::Input)
+            && let Some(doc) = self.docs.get_mut(&id)
+        {
+            self.theme_env.rebase_frame_zero_animations(id, doc);
+        }
         crate::ui::collect_effect_garbage();
         if let Some(perf) = &mut self.perf {
             perf.frame(id, false, self.docs.get(&id), context.presentation_work());
         }
         if crate::ui::shader_effects::has_notices()
-            || self.app.ui.shader_epoch.get_untracked()
-                != crate::ui::shader_effects::policy_epoch()
+            || self.app.ui.shader_epoch.get_untracked() != crate::ui::shader_effects::policy_epoch()
         {
             return self.finish();
         }
@@ -1038,6 +1015,9 @@ impl RuntimeProgram for Host {
             .set_if_changed(nanatype_frame::ui::shader_effects::policy_epoch());
         if let Some(doc) = self.docs.get_mut(&id) {
             self.theme_env.wake_animation_clock(doc);
+            if WindowKind::from_id(id) == Some(WindowKind::Input) {
+                self.theme_env.capture_pre_flush_tracks(id, doc);
+            }
         }
         self.theme_env
             .hold_output_theme(id, &mut self.docs, &self.app);
@@ -1129,8 +1109,7 @@ mod quick_acceptance;
 mod tests {
     use super::input_router::{input_key, input_shortcut};
     use super::*;
-    use crate::msg::ChatMsg;
-    use crate::msg::Tool;
+    use crate::msg::{ChatMsg, EditorMsg, Tool};
     use crate::ui::overflow::{Measure, PageKey};
     use nana_ui::runtime::view::{signal, widget};
     use nana_ui::runtime::{LayoutViewport, Text};
@@ -1163,56 +1142,54 @@ mod tests {
         let enter = test_keys(false);
         let ctrl_enter = test_keys(true);
         assert!(matches!(
-            input_shortcut(&key("Enter", plain), false, &enter),
+            input_shortcut(&key("Enter", plain), &enter),
             Some(Msg::Core(Cmd::Send))
         ));
-        assert!(input_shortcut(&key("Enter", shift), false, &enter).is_none());
+        assert!(input_shortcut(&key("Enter", shift), &enter).is_none());
         assert!(matches!(
-            input_shortcut(&key("Enter", ctrl), false, &ctrl_enter),
+            input_shortcut(&key("Enter", ctrl), &ctrl_enter),
             Some(Msg::Core(Cmd::Send))
         ));
-        assert!(input_shortcut(&key("Enter", plain), false, &ctrl_enter).is_none());
+        assert!(input_shortcut(&key("Enter", plain), &ctrl_enter).is_none());
         assert!(matches!(
-            input_shortcut(&key("ArrowUp", ctrl), false, &enter),
+            input_shortcut(&key("ArrowUp", ctrl), &enter),
             Some(Msg::Core(Cmd::Recall(-1)))
         ));
         assert!(matches!(
-            input_shortcut(&key("B", ctrl), false, &enter),
+            input_shortcut(&key("B", ctrl), &enter),
             Some(Msg::Editor(EditorMsg::Tool(Tool::Bold)))
         ));
         let alt = InputModifiers { alt: true, ..plain };
         assert!(matches!(
-            input_shortcut(&key("ArrowUp", alt), false, &enter),
+            input_shortcut(&key("ArrowUp", alt), &enter),
             Some(Msg::Chat(ChatMsg::Select(-1)))
         ));
         assert!(matches!(
-            input_shortcut(&key("ArrowDown", alt), true, &enter),
+            input_shortcut(&key("ArrowDown", alt), &enter),
             Some(Msg::Chat(ChatMsg::Select(1)))
         ));
         assert!(matches!(
-            input_shortcut(&key("r", alt), false, &ctrl_enter),
+            input_shortcut(&key("r", alt), &ctrl_enter),
             Some(Msg::Chat(ChatMsg::MentionSelected { reply: true }))
         ));
         assert!(matches!(
-            input_shortcut(&key("m", alt), false, &enter),
+            input_shortcut(&key("m", alt), &enter),
             Some(Msg::Chat(ChatMsg::MentionSelected { reply: false }))
         ));
-        for source in [false, true] {
-            for keys in [&enter, &ctrl_enter] {
-                for modifiers in [
-                    InputModifiers {
-                        shift: true,
-                        ..ctrl
-                    },
-                    InputModifiers { alt: true, ..ctrl },
-                    InputModifiers { meta: true, ..ctrl },
-                ] {
-                    for name in ["ArrowUp", "ArrowDown", "Enter", "b", "i", "u"] {
-                        assert!(
-                            input_shortcut(&key(name, modifiers), source, keys).is_none(),
-                            "{name} {modifiers:?}"
-                        );
-                    }
+        for keys in [&enter, &ctrl_enter] {
+            for modifiers in [
+                InputModifiers {
+                    shift: true,
+                    ..ctrl
+                },
+                InputModifiers { alt: true, ..ctrl },
+                InputModifiers { meta: true, ..ctrl },
+            ] {
+                for name in ["ArrowUp", "ArrowDown", "Enter", "b", "i", "u"] {
+                    assert!(
+                        input_shortcut(&key(name, modifiers), keys).is_none(),
+                        "{name} {modifiers:?}"
+                    );
                 }
             }
         }
@@ -1230,52 +1207,36 @@ mod tests {
             ..plain
         };
         let keys = test_keys(false);
-        let complete = |k: &KeyInput, source| match input_key(k, source, true, &keys) {
+        let complete = |k: &KeyInput| match input_key(k, true, &keys) {
             Some((Msg::Editor(EditorMsg::Complete(c)), consumed)) => Some((c, consumed)),
             _ => None,
         };
         assert_eq!(
-            complete(&key("Enter", plain), false),
+            complete(&key("Enter", plain)),
             Some((Complete::Accept(None), true))
         );
         assert_eq!(
-            complete(&key("Tab", plain), false),
+            complete(&key("Tab", plain)),
             Some((Complete::Accept(None), true))
         );
         assert_eq!(
-            complete(&key("Escape", plain), false),
+            complete(&key("Escape", plain)),
             Some((Complete::Dismiss, true))
         );
         assert_eq!(
-            complete(&key("ArrowDown", plain), false),
+            complete(&key("ArrowDown", plain)),
             Some((Complete::Move(1), true))
         );
-        for name in ["Enter", "Tab", "ArrowDown", "ArrowUp"] {
-            assert!(
-                input_key(&key(name, plain), true, true, &keys).is_none(),
-                "{name}"
-            );
-        }
-        assert_eq!(
-            complete(&key("Escape", plain), true),
-            Some((Complete::Dismiss, false))
-        );
-        for source in [false, true] {
-            assert!(matches!(
-                input_key(&key("ArrowUp", ctrl), source, true, &keys),
-                Some((Msg::Core(Cmd::Recall(-1)), true))
-            ));
-            assert!(matches!(
-                input_key(&key("Enter", plain), source, false, &keys),
-                Some((Msg::Core(Cmd::Send), true))
-            ));
-            assert!(input_key(&key("Tab", plain), source, false, &keys).is_none());
-        }
-        assert_eq!(
-            complete(&key("ArrowLeft", plain), true),
-            Some((Complete::Dismiss, false))
-        );
-        assert!(input_key(&key("ArrowLeft", plain), false, true, &keys).is_none());
+        assert!(matches!(
+            input_key(&key("ArrowUp", ctrl), true, &keys),
+            Some((Msg::Core(Cmd::Recall(-1)), true))
+        ));
+        assert!(matches!(
+            input_key(&key("Enter", plain), false, &keys),
+            Some((Msg::Core(Cmd::Send), true))
+        ));
+        assert!(input_key(&key("Tab", plain), false, &keys).is_none());
+        assert!(input_key(&key("ArrowLeft", plain), true, &keys).is_none());
     }
 
     #[test]
@@ -1300,17 +1261,17 @@ mod tests {
         };
         let send = KeyInput::named("KeyS", "ß", KeyState::Pressed, alt);
         assert!(matches!(
-            input_shortcut(&send, false, &keys),
+            input_shortcut(&send, &keys),
             Some(Msg::Core(Cmd::Send))
         ));
         let enter = |m| KeyInput::named("Enter", "Enter", KeyState::Pressed, m);
-        assert!(input_shortcut(&enter(Default::default()), false, &keys).is_none());
+        assert!(input_shortcut(&enter(Default::default()), &keys).is_none());
         assert!(matches!(
-            input_shortcut(&enter(ctrl), false, &keys),
+            input_shortcut(&enter(ctrl), &keys),
             Some(Msg::Editor(EditorMsg::InsertNewline))
         ));
         let bold = KeyInput::named("KeyB", "b", KeyState::Pressed, ctrl);
-        assert!(input_shortcut(&bold, false, &keys).is_none());
+        assert!(input_shortcut(&bold, &keys).is_none());
     }
 
     #[test]
@@ -1519,7 +1480,7 @@ mod tests {
     fn glyph_motion_keeps_to_each_windows_frame_rate() {
         let rate = |kind| max_frame_rate(kind).map(NonZeroU32::get);
         assert_eq!(rate(Some(WindowKind::Display)), None);
-        assert_eq!(rate(Some(WindowKind::Input)), Some(INPUT_FPS));
+        assert_eq!(rate(Some(WindowKind::Input)), None);
         assert_eq!(rate(Some(WindowKind::History)), Some(HISTORY_FPS));
         assert_eq!(rate(Some(WindowKind::Danmaku)), Some(HISTORY_FPS));
         assert_eq!(rate(Some(WindowKind::Script)), None);

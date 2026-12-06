@@ -16,11 +16,7 @@ const COMPACT_BELOW: f32 = 610.0;
 
 /// A toolbar icon button: the shared glyph size in a 28px square, in the
 /// toolbar ink, with its tooltip.
-pub(super) fn tool_button(
-    icon: nana_ui::runtime::Icon,
-    label: String,
-    tip: String,
-) -> IconButton {
+pub(super) fn tool_button(icon: nana_ui::runtime::Icon, label: String, tip: String) -> IconButton {
     // Large is the size whose glyph is GLYPH; the square stays 28px.
     let mut b = IconButton::new(icon, label)
         .size(ControlSize::Large)
@@ -65,7 +61,7 @@ fn toggle(
         with_shortcut(ui.now_t(label), keys),
     ))
     .bind(move |b: &mut IconButton| {
-        let on = !ui.source_mode.get() && ui.sel_attrs.with(pressed);
+        let on = ui.sel_attrs.with(pressed);
         if b.selected != on {
             b.selected = on;
         }
@@ -109,18 +105,6 @@ pub(in crate::ui) fn pressed_tool(
         .on_cx(move |_, _: &Activate, cx| cx.dispatch_program_all(msg()))
 }
 
-/// Swaps the editor for the draft's markup source.
-fn source_toggle(ui: Ui) -> AnyView {
-    pressed_tool(
-        ti::CODE,
-        ui.now_t("tb-source"),
-        move || ui.source_mode.get(),
-        || Msg::Editor(EditorMsg::ToggleSource),
-    )
-    .key("input-tb-source")
-    .into_any()
-}
-
 /// A menu trigger's face: a [`tool_button`] that opens and closes `open`.
 fn trigger_button(
     icon: nana_ui::runtime::Icon,
@@ -131,10 +115,7 @@ fn trigger_button(
 }
 
 /// `button` as the trigger of the popover `open` keeps.
-fn opens(
-    button: IconButton,
-    open: Signal<bool>,
-) -> nana_ui::runtime::view::El<IconButton> {
+fn opens(button: IconButton, open: Signal<bool>) -> nana_ui::runtime::view::El<IconButton> {
     widget(button).on(move |_: &Activate| {
         let next = !open.get_untracked();
         open.set(next);
@@ -188,10 +169,12 @@ fn popup_tool(
     let btn = tool_button(icon, label.clone(), label.clone());
     let tooltip = btn.tooltip.clone();
     let base_style = btn.style.clone();
+    let selected =
+        nana_ui::runtime::view::computed(move || crate::ui::effective_input_popup(ui) == target);
     let face = widget(btn)
         .key(key)
         .bind(move |b: &mut IconButton| {
-            let on = crate::ui::effective_input_popup(ui) == target;
+            let on = selected.get();
             if b.selected != on {
                 b.selected = on;
             }
@@ -206,14 +189,7 @@ fn popup_tool(
             target.toggle(ui, cx);
         })
         .into_any();
-    super::popup::single_popover(
-        ui,
-        target,
-        label,
-        PopoverPlacement::Top,
-        alignment,
-        face,
-    )
+    super::popup::single_popover(ui, target, label, PopoverPlacement::Top, alignment, face)
 }
 
 /// Floating overflow card (`InputPopupPanel::MoreTools`) shown when `< COMPACT_BELOW`.
@@ -329,38 +305,61 @@ pub(super) fn more_tools_card(ui: Ui) -> AnyView {
             "input-more-italic",
             ti::ITALIC,
             "tb-italic",
-            |ui| !ui.source_mode.get() && ui.sel_attrs.with(is_italic),
+            |ui| ui.sel_attrs.with(is_italic),
             || act(Tool::Italic),
         ),
         toggle_row(
             "input-more-underline",
             ti::UNDERLINE,
             "tb-underline",
-            |ui| !ui.source_mode.get() && ui.sel_attrs.with(is_underline),
+            |ui| ui.sel_attrs.with(is_underline),
             || act(Tool::Underline),
         ),
         toggle_row(
             "input-more-strike",
             ti::STRIKETHROUGH,
             "tb-strike",
-            |ui| !ui.source_mode.get() && ui.sel_attrs.with(is_strike),
+            |ui| ui.sel_attrs.with(is_strike),
             || act(Tool::Strike),
         ),
         kit::rule(),
-        jump_row("input-more-size", ti::TEXT_SIZE, "tb-size", InputPopupPanel::Size),
-        jump_row("input-more-font", ti::TYPOGRAPHY, "tb-font", InputPopupPanel::Font),
-        jump_row("input-more-align", ti::ALIGN_CENTER, "tb-align", InputPopupPanel::Align),
-        jump_row("input-more-stroke", ti::BORDER_OUTER, "tb-stroke", InputPopupPanel::Stroke),
-        jump_row("input-more-ruby", ti::LANGUAGE_HIRAGANA, "tb-ruby", InputPopupPanel::Ruby),
-        kit::rule(),
-        toggle_row(
-            "input-more-source",
-            ti::CODE,
-            "tb-source",
-            |ui| ui.source_mode.get(),
-            || Msg::Editor(EditorMsg::ToggleSource),
+        jump_row(
+            "input-more-size",
+            ti::TEXT_SIZE,
+            "tb-size",
+            InputPopupPanel::Size,
         ),
-        jump_row("input-more-cheatsheet", ti::HELP, "tb-cheatsheet", InputPopupPanel::CheatSheet),
+        jump_row(
+            "input-more-font",
+            ti::TYPOGRAPHY,
+            "tb-font",
+            InputPopupPanel::Font,
+        ),
+        jump_row(
+            "input-more-align",
+            ti::ALIGN_CENTER,
+            "tb-align",
+            InputPopupPanel::Align,
+        ),
+        jump_row(
+            "input-more-stroke",
+            ti::BORDER_OUTER,
+            "tb-stroke",
+            InputPopupPanel::Stroke,
+        ),
+        jump_row(
+            "input-more-ruby",
+            ti::LANGUAGE_HIRAGANA,
+            "tb-ruby",
+            InputPopupPanel::Ruby,
+        ),
+        kit::rule(),
+        jump_row(
+            "input-more-cheatsheet",
+            ti::HELP,
+            "tb-cheatsheet",
+            InputPopupPanel::CheatSheet,
+        ),
     ))
     .into_any();
 
@@ -374,7 +373,7 @@ pub(super) fn more_tools_card(ui: Ui) -> AnyView {
 
 /// How the text looks and inserts: Stickers, Phrases, Effects, Voice split-button,
 /// divider, high-frequency formatting (Bold, Color, Clear), secondary typography/outline,
-/// and right-aligned source/cheatsheet (or overflow `…` when compact).
+/// and right-aligned cheatsheet (or overflow `…` when compact).
 pub(super) fn toolbar(ui: Ui) -> AnyView {
     let available_width = signal(crate::windows::INPUT_SIZE.0);
     let key = move || {
@@ -451,10 +450,13 @@ pub(super) fn toolbar(ui: Ui) -> AnyView {
             l.padding_right = Some(LengthSpec::Px(0.0));
         }
         let voice_opt_tip = voice_opt_btn.tooltip.clone();
+        let voice_options_selected = nana_ui::runtime::view::computed(move || {
+            crate::ui::effective_input_popup(ui) == InputPopupPanel::VoiceOptions
+        });
         let voice_options_face = widget(voice_opt_btn)
             .key("input-tb-voice-options")
             .bind(move |b: &mut IconButton| {
-                let on = crate::ui::effective_input_popup(ui) == InputPopupPanel::VoiceOptions;
+                let on = voice_options_selected.get();
                 if b.selected != on {
                     b.selected = on;
                 }
@@ -526,10 +528,13 @@ pub(super) fn toolbar(ui: Ui) -> AnyView {
                         | InputPopupPanel::CheatSheet
                 )
             };
+            let more_selected = nana_ui::runtime::view::computed(move || {
+                is_more_group(crate::ui::effective_input_popup(ui))
+            });
             let more_face = widget(more_btn_raw)
                 .key("input-tb-more")
                 .bind(move |b: &mut IconButton| {
-                    let on = is_more_group(crate::ui::effective_input_popup(ui));
+                    let on = more_selected.get();
                     if b.selected != on {
                         b.selected = on;
                     }
@@ -652,7 +657,6 @@ pub(super) fn toolbar(ui: Ui) -> AnyView {
                 ),
                 clear_btn,
                 widget(Stack::spacer()).into_any(),
-                source_toggle(ui),
                 popup_tool(
                     ui,
                     "input-tb-cheatsheet",
@@ -753,7 +757,6 @@ mod tests {
                                 "tb-stroke",
                                 "tb-ruby",
                                 "tb-clear-format",
-                                "tb-source",
                                 "tb-cheatsheet",
                             ]
                         };

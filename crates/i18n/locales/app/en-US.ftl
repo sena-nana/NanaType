@@ -155,7 +155,6 @@ tb-sticker-importing = Importing { $name }…
 tb-image = Image…
 tb-screenshake = Screen shake
 tb-phrases = Quick phrases
-tb-source = Markup source
 tb-send = Send
 tb-clear-format = Clear formatting
 tb-more = More

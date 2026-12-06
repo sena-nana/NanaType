@@ -61,10 +61,10 @@ use crate::ui::{I18N, Notice, Ui};
 use crate::windows::{QuickBarState, WindowKind, WindowManager};
 
 pub use appearance::AppearanceState;
-pub use draft::{DraftController, DraftFence, DraftPolicy};
+pub(crate) use draft::quote;
 #[cfg(test)]
-pub(crate) use draft::{apply_source_markup, sync_rich_draft};
-pub(crate) use draft::{markup_for, quote};
+pub(crate) use draft::sync_rich_draft;
+pub use draft::{DraftController, DraftFence, DraftPolicy};
 pub use integrations::IntegrationsHub;
 pub use media::MediaHub;
 pub use session::SessionController;

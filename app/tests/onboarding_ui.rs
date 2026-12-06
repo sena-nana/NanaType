@@ -11,8 +11,8 @@ use std::time::Duration;
 use nana_ui::icons_tabler as ti;
 use nana_ui::runtime::view::{IntoView, Mount, widget};
 use nana_ui::runtime::{ScrollAxes, ScrollView, Stack};
-use nana_ui_devtools::agent::{AccessibilityDumpNode, RuntimeAgentSession};
 use nana_ui_core::LengthSpec;
+use nana_ui_devtools::agent::{AccessibilityDumpNode, RuntimeAgentSession};
 use nanatype::msg::{ChatMsg, EditorMsg, GlobalAction, Msg, ScriptMsg, SpeechMsg, WindowMsg};
 use nanatype::ui::{InputPopupPanel, Ui, empty_state, input, playbook};
 use nanatype::windows::{INPUT_SIZE, WindowKind};
@@ -44,10 +44,11 @@ impl Harness {
         ui.chrome_dark.set(dark);
         ui.skins
             .set(Arc::new(nanatype::ui::skin_rows(&registry, locale)));
-        let mut session = common::session()
-            .themed(dark)
-            .locale(locale)
-            .mount(width, height, move || mount(ui));
+        let mut session =
+            common::session()
+                .themed(dark)
+                .locale(locale)
+                .mount(width, height, move || mount(ui));
         settle(&mut session);
         Self {
             ui,
@@ -57,18 +58,16 @@ impl Harness {
     }
 
     fn maybe_keyed(&self, key: &str) -> Option<AccessibilityDumpNode> {
-        self.session
-            .accessibility_dump()
-            .into_iter()
-            .find(|n| {
-                n.agent_path
-                    .as_deref()
-                    .is_some_and(|p| p.rsplit('/').next() == Some(key))
-            })
+        self.session.accessibility_dump().into_iter().find(|n| {
+            n.agent_path
+                .as_deref()
+                .is_some_and(|p| p.rsplit('/').next() == Some(key))
+        })
     }
 
     fn keyed(&self, key: &str) -> AccessibilityDumpNode {
-        self.maybe_keyed(key).unwrap_or_else(|| panic!("missing keyed node: {key}"))
+        self.maybe_keyed(key)
+            .unwrap_or_else(|| panic!("missing keyed node: {key}"))
     }
 
     fn find_by_label(&self, label: &str) -> AccessibilityDumpNode {
@@ -136,9 +135,10 @@ impl Harness {
             .unwrap_or(Locale::ZhCn);
         if self.ui.locale.get_untracked() != next_locale {
             self.ui.locale.set(next_locale);
-            self.ui
-                .skins
-                .set(Arc::new(nanatype::ui::skin_rows(&self.registry, next_locale)));
+            self.ui.skins.set(Arc::new(nanatype::ui::skin_rows(
+                &self.registry,
+                next_locale,
+            )));
         }
         if let Ok(loaded) = self.registry.load(&settings.skin.id) {
             self.ui.skin.set(loaded.skin);
@@ -177,9 +177,15 @@ fn onboarding_coach_strip_collapses_when_done() {
     h.apply_edits();
 
     assert!(h.ui.settings.with_untracked(|s| s.general.onboarding_done));
-    assert_eq!(h.ui.settings.with_untracked(|s| s.general.onboarding_step), 0);
+    assert_eq!(
+        h.ui.settings.with_untracked(|s| s.general.onboarding_step),
+        0
+    );
     assert_eq!(input::desired_extra_height(h.ui), 0.0);
-    assert_eq!(nanatype::ui::effective_input_popup(h.ui), InputPopupPanel::None);
+    assert_eq!(
+        nanatype::ui::effective_input_popup(h.ui),
+        InputPopupPanel::None
+    );
     assert!(h.maybe_keyed("input-onboarding").is_none());
 }
 
@@ -211,7 +217,7 @@ fn onboarding_four_steps_guide_real_input_controls_and_popups() {
     let msgs = h.apply_edits();
     assert!(
         msgs.iter()
-            .any(|m| matches!(m, Msg::Editor(EditorMsg::Command(_)) | Msg::Editor(EditorMsg::Markup(_)))),
+            .any(|m| matches!(m, Msg::Editor(EditorMsg::Command(_)))),
         "expected EditorMsg insert for sample fill"
     );
     assert!(
@@ -235,7 +241,10 @@ fn onboarding_four_steps_guide_real_input_controls_and_popups() {
     h.click_keyed("onboard-next-button");
     h.apply_edits();
     assert_eq!(h.ui.onboard_step.get_untracked(), 1);
-    assert_eq!(h.ui.settings.with_untracked(|s| s.general.onboarding_step), 1);
+    assert_eq!(
+        h.ui.settings.with_untracked(|s| s.general.onboarding_step),
+        1
+    );
     assert!(h.maybe_keyed("onboard-step-1").is_some());
     assert!(h.maybe_keyed("onboard-step-done-badge").is_none());
 
@@ -279,8 +288,7 @@ fn onboarding_four_steps_guide_real_input_controls_and_popups() {
     h.session.type_text("Miku").unwrap();
     h.apply_edits();
     assert_eq!(
-        h.ui
-            .settings
+        h.ui.settings
             .with_untracked(|s| s.general.active_character().name),
         "Miku"
     );
@@ -291,7 +299,10 @@ fn onboarding_four_steps_guide_real_input_controls_and_popups() {
     h.click_keyed("onboard-next-button");
     h.apply_edits();
     assert_eq!(h.ui.onboard_step.get_untracked(), 2);
-    assert_eq!(h.ui.settings.with_untracked(|s| s.general.onboarding_step), 2);
+    assert_eq!(
+        h.ui.settings.with_untracked(|s| s.general.onboarding_step),
+        2
+    );
     assert!(h.maybe_keyed("onboard-step-2").is_some());
     assert!(h.maybe_keyed("onboard-step-done-badge").is_none());
 
@@ -310,11 +321,7 @@ fn onboarding_four_steps_guide_real_input_controls_and_popups() {
     assert!(h.ui.settings.with_untracked(|s| s.output.display.enabled));
     h.click_keyed("input-output-display-toggle");
     h.apply_edits();
-    assert!(
-        h.ui
-            .settings
-            .with_untracked(|s| s.overlays.display.visible)
-    );
+    assert!(h.ui.settings.with_untracked(|s| s.overlays.display.visible));
 
     // Step 3 (Tools & More): clicking real top toolbar Stickers button sets completion badge.
     h.ui.input_popup.set(InputPopupPanel::None);
@@ -346,9 +353,15 @@ fn onboarding_four_steps_guide_real_input_controls_and_popups() {
     h.click_keyed("onboard-next-button");
     h.apply_edits();
     assert!(h.ui.settings.with_untracked(|s| s.general.onboarding_done));
-    assert_eq!(h.ui.settings.with_untracked(|s| s.general.onboarding_step), 0);
+    assert_eq!(
+        h.ui.settings.with_untracked(|s| s.general.onboarding_step),
+        0
+    );
     assert_eq!(input::desired_extra_height(h.ui), 0.0);
-    assert_eq!(nanatype::ui::effective_input_popup(h.ui), InputPopupPanel::None);
+    assert_eq!(
+        nanatype::ui::effective_input_popup(h.ui),
+        InputPopupPanel::None
+    );
     assert!(h.maybe_keyed("input-onboarding").is_none());
 }
 
@@ -401,9 +414,10 @@ fn playbook_overlay_and_settings_render_all_seven_cards_and_dispatch_actions() {
     settle(&mut h.session);
     scroll_and_click(&mut h, "playbook-action-stickers-settings");
     let msgs = h.apply_edits();
-    assert!(msgs
-        .iter()
-        .any(|m| matches!(m, Msg::Window(WindowMsg::SettingsTarget { .. }))));
+    assert!(
+        msgs.iter()
+            .any(|m| matches!(m, Msg::Window(WindowMsg::SettingsTarget { .. })))
+    );
 
     // Card 2: Play sample markup + Effects popup
     scroll_and_click(&mut h, "playbook-action-effects-sample");
@@ -433,22 +447,25 @@ fn playbook_overlay_and_settings_render_all_seven_cards_and_dispatch_actions() {
 
     scroll_and_click(&mut h, "playbook-action-danmaku-settings");
     let msgs = h.apply_edits();
-    assert!(msgs
-        .iter()
-        .any(|m| matches!(m, Msg::Window(WindowMsg::SettingsTarget { .. }))));
+    assert!(
+        msgs.iter()
+            .any(|m| matches!(m, Msg::Window(WindowMsg::SettingsTarget { .. })))
+    );
 
     // Card 4: Speech toggle + Voice settings
     scroll_and_click(&mut h, "playbook-action-voice-toggle");
     let msgs = h.apply_edits();
-    assert!(msgs
-        .iter()
-        .any(|m| matches!(m, Msg::Speech(SpeechMsg::Toggle))));
+    assert!(
+        msgs.iter()
+            .any(|m| matches!(m, Msg::Speech(SpeechMsg::Toggle)))
+    );
 
     scroll_and_click(&mut h, "playbook-action-voice-settings");
     let msgs = h.apply_edits();
-    assert!(msgs
-        .iter()
-        .any(|m| matches!(m, Msg::Window(WindowMsg::SettingsTarget { .. }))));
+    assert!(
+        msgs.iter()
+            .any(|m| matches!(m, Msg::Window(WindowMsg::SettingsTarget { .. })))
+    );
 
     // Card 5: Script window + Script import
     scroll_and_click(&mut h, "playbook-action-script-window");
@@ -457,35 +474,40 @@ fn playbook_overlay_and_settings_render_all_seven_cards_and_dispatch_actions() {
         h.ui.settings.with_untracked(|s| s.general.input_mode),
         InputMode::Script
     );
-    assert!(msgs
-        .iter()
-        .any(|m| matches!(m, Msg::Window(WindowMsg::Show(WindowKind::Script)))));
+    assert!(
+        msgs.iter()
+            .any(|m| matches!(m, Msg::Window(WindowMsg::Show(WindowKind::Script))))
+    );
 
     scroll_and_click(&mut h, "playbook-action-script-import");
     let msgs = h.apply_edits();
-    assert!(msgs
-        .iter()
-        .any(|m| matches!(m, Msg::Script(ScriptMsg::OpenImport { edit: false }))));
+    assert!(
+        msgs.iter()
+            .any(|m| matches!(m, Msg::Script(ScriptMsg::OpenImport { edit: false })))
+    );
 
     // Card 6: Avatar integrations settings
     scroll_and_click(&mut h, "playbook-action-avatar-settings");
     let msgs = h.apply_edits();
-    assert!(msgs
-        .iter()
-        .any(|m| matches!(m, Msg::Window(WindowMsg::SettingsTarget { .. }))));
+    assert!(
+        msgs.iter()
+            .any(|m| matches!(m, Msg::Window(WindowMsg::SettingsTarget { .. })))
+    );
 
     // Card 7: Quick summon + Profiles settings
     scroll_and_click(&mut h, "playbook-action-quick-summon");
     let msgs = h.apply_edits();
-    assert!(msgs
-        .iter()
-        .any(|m| matches!(m, Msg::Hotkey(GlobalAction::QuickInput))));
+    assert!(
+        msgs.iter()
+            .any(|m| matches!(m, Msg::Hotkey(GlobalAction::QuickInput)))
+    );
 
     scroll_and_click(&mut h, "playbook-action-profiles-settings");
     let msgs = h.apply_edits();
-    assert!(msgs
-        .iter()
-        .any(|m| matches!(m, Msg::Window(WindowMsg::SettingsTarget { .. }))));
+    assert!(
+        msgs.iter()
+            .any(|m| matches!(m, Msg::Window(WindowMsg::SettingsTarget { .. })))
+    );
 
     // Close button clears input_popup
     h.ui.input_popup.set(InputPopupPanel::Playbook);
@@ -494,7 +516,11 @@ fn playbook_overlay_and_settings_render_all_seven_cards_and_dispatch_actions() {
     assert_eq!(h.ui.input_popup.get_untracked(), InputPopupPanel::None);
 
     // Settings view card grid across themes/locales
-    for (locale, dark) in [(Locale::ZhCn, false), (Locale::EnUs, true), (Locale::JaJp, false)] {
+    for (locale, dark) in [
+        (Locale::ZhCn, false),
+        (Locale::EnUs, true),
+        (Locale::JaJp, false),
+    ] {
         let s = Harness::new(locale, dark, true, 720, 640, playbook::settings_view);
         let root = s.keyed("playbook-settings-view");
         assert!(root.bounds.width <= 720.5);
@@ -508,15 +534,18 @@ fn empty_state_cards_render_without_clipping_across_locales_and_themes() {
     for locale in Locale::ALL {
         for dark in [false, true] {
             let mut h = Harness::new(locale, dark, true, 360, 720, |ui| {
-                widget(
-                    ScrollView::new(ScrollAxes::Vertical).with_layout(|l| {
-                        l.width = Some(LengthSpec::Fill);
-                        l.height = Some(LengthSpec::Fill);
-                    }),
-                )
+                widget(ScrollView::new(ScrollAxes::Vertical).with_layout(|l| {
+                    l.width = Some(LengthSpec::Fill);
+                    l.height = Some(LengthSpec::Fill);
+                }))
                 .children(
                     widget(Stack::column(0.0).width(LengthSpec::Fill)).children((
-                        empty_state::card(ui, ti::INFO_CIRCLE, "empty-stickers-title", "empty-stickers-body"),
+                        empty_state::card(
+                            ui,
+                            ti::INFO_CIRCLE,
+                            "empty-stickers-title",
+                            "empty-stickers-body",
+                        ),
                         empty_state::card_with_action(
                             ui,
                             ti::SPARKLES,

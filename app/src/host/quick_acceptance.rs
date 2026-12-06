@@ -124,13 +124,7 @@ fn the_bar_is_one_focused_field_without_toolbar_or_panels() {
         Some(f.field.stable_id())
     );
     let nodes = f.session.accessibility_dump();
-    for key in [
-        "tb-bold",
-        "tb-source",
-        "tb-send",
-        "tb-cheatsheet",
-        "tray-mode",
-    ] {
+    for key in ["tb-bold", "tb-send", "tb-cheatsheet", "tray-mode"] {
         let label = f.ui.now_t(key);
         assert!(
             !nodes

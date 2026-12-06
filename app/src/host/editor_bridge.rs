@@ -1,5 +1,5 @@
-//! Isolation boundary for NanaUI rich-text / source editor bridging, context
-//! menus, clipboard caching, and completion popup placement.
+//! Isolation boundary for NanaUI rich-text editor bridging, context menus,
+//! clipboard caching, and completion popup placement.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -8,7 +8,7 @@ use nana_ui::runtime::{Entity, FrameworkError, RichTextEditor, RuntimeDocument};
 use nana_ui_platform::WindowId;
 
 use crate::app::{App, EditorCommand};
-use crate::msg::{EditorMsg, HostMsg, Msg};
+use crate::msg::{HostMsg, Msg};
 use crate::ui::input;
 use crate::windows::WindowKind;
 
@@ -60,23 +60,8 @@ impl nana_ui_platform::HostServices for EditorClipboard {
     }
 }
 
-/// An image on the clipboard with no text beside it (text pastes normally).
-pub(super) fn clipboard_image() -> Option<Msg> {
-    let mut clipboard = arboard::Clipboard::new().ok()?;
-    if clipboard.get_text().is_ok_and(|t| !t.is_empty()) {
-        return None;
-    }
-    let image = clipboard.get_image().ok()?;
-    Some(Msg::Editor(EditorMsg::PasteImage {
-        width: image.width as u32,
-        height: image.height as u32,
-        rgba: image.bytes.into_owned(),
-    }))
-}
-
 pub(super) struct EditorBridge {
     pub editor: Option<Entity<RichTextEditor>>,
-    pub source: Option<Entity<nana_ui::runtime::TextArea>>,
     pub editor_menu: Option<Entity<nana_ui::runtime::OverlayHost>>,
     pub completion_unsettled: bool,
     completion_retries: u8,
@@ -88,7 +73,6 @@ impl Default for EditorBridge {
     fn default() -> Self {
         Self {
             editor: None,
-            source: None,
             editor_menu: None,
             completion_unsettled: false,
             completion_retries: COMPLETION_RETRIES,
@@ -99,13 +83,8 @@ impl Default for EditorBridge {
 }
 
 impl EditorBridge {
-    pub fn set_input_entities(
-        &mut self,
-        editor: Entity<RichTextEditor>,
-        source: Entity<nana_ui::runtime::TextArea>,
-    ) {
+    pub fn set_input_entities(&mut self, editor: Entity<RichTextEditor>) {
         self.editor = Some(editor);
-        self.source = Some(source);
         self.editor_fx = None;
     }
 
@@ -119,39 +98,18 @@ impl EditorBridge {
 
     pub fn draft_focused(&self, doc: &RuntimeDocument) -> bool {
         let focused = doc.context().world().focused(doc.document());
-        focused.is_some()
-            && (focused == self.editor.map(|e| e.stable_id())
-                || focused == self.source.map(|e| e.stable_id()))
-    }
-
-    pub fn capture_source_selection(
-        &self,
-        ui: crate::ui::Ui,
-        docs: &HashMap<WindowId, RuntimeDocument>,
-    ) {
-        if let (Some(source), Some(doc)) = (self.source, docs.get(&WindowKind::Input.id())) {
-            input::capture_source_selection(ui, doc.context(), source);
-        }
-    }
-
-    fn editor_target(&self, source: bool) -> Option<nana_ui::runtime::StableNodeId> {
-        if source {
-            self.source.map(|e| e.stable_id())
-        } else {
-            self.editor.map(|e| e.stable_id())
-        }
+        focused.is_some() && focused == self.editor.map(|e| e.stable_id())
     }
 
     pub fn open_menu(
         &mut self,
         docs: &mut HashMap<WindowId, RuntimeDocument>,
         ui: crate::ui::Ui,
-        source: bool,
         x: f32,
         y: f32,
         keyboard: bool,
     ) {
-        let Some(target) = self.editor_target(source) else {
+        let Some(target) = self.editor.map(|e| e.stable_id()) else {
             return;
         };
         let paste_available = self.clipboard.paste_text_available();
@@ -162,19 +120,15 @@ impl EditorBridge {
             let _ = doc.context_mut().remove_view(menu);
         }
         self.editor_menu =
-            mount_editor_menu(doc, ui, target, source, (x, y, keyboard), paste_available).ok();
+            mount_editor_menu(doc, ui, target, (x, y, keyboard), paste_available).ok();
     }
 
     pub fn handle_action(
         &mut self,
         app: &mut App,
         docs: &mut HashMap<WindowId, RuntimeDocument>,
-        source: bool,
         action: nana_ui::runtime::TextEditAction,
     ) {
-        if source != app.ui.source_mode.get_untracked() {
-            return;
-        }
         if !matches!(
             action,
             nana_ui::runtime::TextEditAction::Copy | nana_ui::runtime::TextEditAction::SelectAll
@@ -182,20 +136,9 @@ impl EditorBridge {
             app.draft.bump_version();
             app.speech_user_edit();
         }
-        let Some(target) = self.editor_target(source) else {
+        let Some(target) = self.editor.map(|e| e.stable_id()) else {
             return;
         };
-        if source
-            && action == nana_ui::runtime::TextEditAction::Paste
-            && let Some(message) = clipboard_image()
-        {
-            self.clear_menu(docs);
-            if let Ok(app_msg) = message.into_domain() {
-                app.update(app_msg);
-            }
-            app.draft.focus_editor = true;
-            return;
-        }
         let Some(doc) = docs.get_mut(&WindowKind::Input.id()) else {
             return;
         };
@@ -211,19 +154,11 @@ impl EditorBridge {
 
     /// Apply pending editor commands and refresh per-glyph presentation chains.
     pub fn drive(&mut self, app: &mut App, docs: &mut HashMap<WindowId, RuntimeDocument>) {
-        let (commands, focus, source_undoable) = app.draft.take_bridge_state();
+        let (commands, focus) = app.draft.take_bridge_state();
         let (Some(editor), Some(doc)) = (self.editor, docs.get_mut(&WindowKind::Input.id())) else {
             return;
         };
-        sync_editor(
-            doc,
-            app.ui,
-            editor,
-            self.source,
-            commands,
-            focus,
-            source_undoable,
-        );
+        sync_editor(doc, app.ui, editor, commands, focus);
         let cx = doc.context_mut();
         let reduced = app.ui.reduced_motion.get_untracked();
         let key = (
@@ -242,17 +177,9 @@ impl EditorBridge {
         }
     }
 
-    /// Hang the rich editor's `@` / `/` list under the word it completes,
-    /// and close the app's list when the markup source's own popup was closed.
+    /// Hang the rich editor's `@` / `/` list under the word it completes.
     pub fn anchor_completion(&mut self, app: &App, docs: &HashMap<WindowId, RuntimeDocument>) {
         let ui = app.ui;
-        if let (Some(doc), Some(source)) = (docs.get(&WindowKind::Input.id()), self.source)
-            && input::completion::source_dismissed(ui, doc.context().world(), source.stable_id())
-        {
-            app.post(Msg::Editor(EditorMsg::Complete(
-                crate::msg::Complete::Dismiss,
-            )));
-        }
         let anchor = self.completion_anchor(app, docs);
         if anchor.is_some_and(|a| !a.settled) {
             self.completion_retries = self.completion_retries.saturating_sub(1);
@@ -281,7 +208,6 @@ pub(super) fn mount_editor_menu(
     doc: &mut RuntimeDocument,
     ui: crate::ui::Ui,
     target: nana_ui::runtime::StableNodeId,
-    source: bool,
     (x, y, keyboard): (f32, f32, bool),
     paste_available: bool,
 ) -> Result<Entity<nana_ui::runtime::OverlayHost>, FrameworkError> {
@@ -314,7 +240,7 @@ pub(super) fn mount_editor_menu(
                     .into_iter()
                     .find(|a| a.key() == key.as_ref())
             {
-                cx.dispatch_program_all(Msg::Host(HostMsg::EditorAction { source, action }));
+                cx.dispatch_program_all(Msg::Host(HostMsg::EditorAction { action }));
             }
         })?;
         Ok(overlay)
@@ -330,35 +256,16 @@ pub(super) fn sync_editor(
     doc: &mut RuntimeDocument,
     ui: crate::ui::Ui,
     editor: Entity<RichTextEditor>,
-    source: Option<Entity<nana_ui::runtime::TextArea>>,
     commands: Vec<EditorCommand>,
     focus: bool,
-    source_undoable: bool,
 ) {
     let document = doc.document();
     let cx = doc.context_mut();
-    if source_undoable && let Some(source) = source {
-        let value = ui.source.get_untracked();
-        if let Err(error) = cx.edit_text_area_value(
-            source,
-            value.text,
-            nana_ui::runtime::TextSelection::new(value.selection.0, value.selection.1),
-        ) {
-            nanatype_diag::report!(crate::diag::EDIT_FAILED, kind = 1u64; "{error}");
-        }
-    }
     if focus {
         if let Err(error) = cx.flush_reactive() {
             nanatype_diag::report!(crate::diag::EDIT_FAILED, kind = 2u64; "{error}");
         }
-        let target = if ui.source_mode.get_untracked() {
-            source.map(|s| s.stable_id())
-        } else {
-            Some(editor.stable_id())
-        };
-        if let Some(target) = target {
-            let _ = cx.focus_node(document, target);
-        }
+        let _ = cx.focus_node(document, editor.stable_id());
     }
     for command in commands {
         let result = match command {

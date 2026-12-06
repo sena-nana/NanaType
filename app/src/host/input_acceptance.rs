@@ -4,7 +4,7 @@ use super::input_router::{fence_speech_composition, input_key, key_may_edit_draf
 use super::*;
 use crate::msg::{EditorMsg, HostMsg, SpeechMsg, Tool, WindowMsg};
 use crate::ui::settings::base64;
-use nana_ui::runtime::{HeadlessInput, RichEditCommand, RichTextEditor, TextArea, TextEditAction};
+use nana_ui::runtime::{HeadlessInput, RichEditCommand, RichTextEditor, TextEditAction};
 use nana_ui::{NanaTextShaper, runtime::LayoutBox};
 use nana_ui_devtools::agent::RuntimeAgentSession;
 use nana_ui_platform::{
@@ -33,7 +33,6 @@ struct Fixture {
     ui: crate::ui::Ui,
     session: RuntimeAgentSession,
     editor: Entity<RichTextEditor>,
-    source: Entity<TextArea>,
     input: HeadlessInput,
     shaper: NanaTextShaper,
     messages: Arc<Mutex<Vec<Msg>>>,
@@ -50,7 +49,7 @@ fn test_keys(ctrl_enter: bool) -> InputKeys {
 }
 
 impl Fixture {
-    fn new(source_mode: bool, ctrl_enter: bool, text: &str) -> Self {
+    fn new(ctrl_enter: bool, text: &str) -> Self {
         let clipboard = EDITOR_CLIPBOARD
             .lock()
             .unwrap_or_else(|error| error.into_inner());
@@ -60,64 +59,47 @@ impl Fixture {
             .skin;
         let mut settings = nanatype_settings::Settings::default();
         settings.general.onboarding_done = true;
-        let ui = crate::ui::Ui::new(
-            Arc::new(settings),
-            skin,
-            nanatype_i18n::Locale::ZhCn,
-        );
-        ui.source_mode.set(source_mode);
+        let ui = crate::ui::Ui::new(Arc::new(settings), skin, nanatype_i18n::Locale::ZhCn);
         ui.draft
             .set(Arc::new(nanatype_model::Document::plain(text)));
-        ui.source.set(crate::ui::Source {
-            text: text.into(),
-            selection: (0, 0),
-            revision: 0,
-        });
         let id = DocumentId::new(1).unwrap();
         let mut doc = RuntimeDocument::new(id);
         doc.context_mut()
             .set_theme_tokens(crate::ui::kit::theme::compile(false))
             .unwrap();
-        let (_, (editor, source, _)) = doc
+        let (_, (editor, _)) = doc
             .context_mut()
             .mount_view_root(id, move || input::input_window(ui))
             .unwrap();
         let messages = Arc::new(Mutex::new(Vec::new()));
-        for source_mode in [false, true] {
-            let observed = messages.clone();
-            // Same classifier and pre-editor callback phase as Host::mount.
-            let keys = test_keys(ctrl_enter);
-            let policy = move |key: &KeyInput| {
-                let completing = ui.completion.with_untracked(Option::is_some);
-                let action = input_key(key, source_mode, completing, &keys);
-                let mutates = match &action {
-                    Some((msg, _)) => !matches!(
-                        msg,
-                        Msg::Editor(EditorMsg::Complete(_))
-                            | Msg::Chat(crate::msg::ChatMsg::Select(_))
-                    ),
-                    None => key_may_edit_draft(key),
-                };
-                if mutates {
-                    ui.draft_fence.with_untracked(|f| f.bump_version());
-                    if ui.speech.with_untracked(|s| s.phase.active()) {
-                        observed.lock().unwrap().push(Msg::Speech(SpeechMsg::Edit));
-                    }
-                }
-                match action {
-                    Some((msg, consumed)) => {
-                        observed.lock().unwrap().push(msg);
-                        consumed
-                    }
-                    None => false,
-                }
+        let observed = messages.clone();
+        // Same classifier and pre-editor callback phase as Host::mount.
+        let keys = test_keys(ctrl_enter);
+        let policy = move |key: &KeyInput| {
+            let completing = ui.completion.with_untracked(Option::is_some);
+            let action = input_key(key, completing, &keys);
+            let mutates = match &action {
+                Some((msg, _)) => !matches!(
+                    msg,
+                    Msg::Editor(EditorMsg::Complete(_)) | Msg::Chat(crate::msg::ChatMsg::Select(_))
+                ),
+                None => key_may_edit_draft(key),
             };
-            if source_mode {
-                doc.context_mut().on_key(source, policy).unwrap();
-            } else {
-                doc.context_mut().on_key(editor, policy).unwrap();
+            if mutates {
+                ui.draft_fence.with_untracked(|f| f.bump_version());
+                if ui.speech.with_untracked(|s| s.phase.active()) {
+                    observed.lock().unwrap().push(Msg::Speech(SpeechMsg::Edit));
+                }
             }
-        }
+            match action {
+                Some((msg, consumed)) => {
+                    observed.lock().unwrap().push(msg);
+                    consumed
+                }
+                None => false,
+            }
+        };
+        doc.context_mut().on_key(editor, policy).unwrap();
         let mut session = RuntimeAgentSession::new(doc, 796, 480).unwrap();
         let input = HeadlessInput::bind(session.document_mut().context_mut(), id);
         Self {
@@ -125,7 +107,6 @@ impl Fixture {
             ui,
             session,
             editor,
-            source,
             input,
             shaper: NanaTextShaper::default(),
             messages,
@@ -137,11 +118,7 @@ impl Fixture {
         self.session.document().document()
     }
     fn node(&self) -> nana_ui::runtime::StableNodeId {
-        if self.ui.source_mode.get_untracked() {
-            self.source.stable_id()
-        } else {
-            self.editor.stable_id()
-        }
+        self.editor.stable_id()
     }
     fn bounds(&self) -> LayoutBox {
         self.session
@@ -178,20 +155,11 @@ impl Fixture {
     }
     fn selection(&self) -> (usize, usize) {
         let cx = self.session.document().context();
-        if self.ui.source_mode.get_untracked() {
-            let sel = cx.world().text_input(self.node()).unwrap().selection;
-            (sel.anchor, sel.focus)
-        } else {
-            cx.read(self.editor, |e| e.selection()).unwrap()
-        }
+        cx.read(self.editor, |e| e.selection()).unwrap()
     }
     fn text(&self) -> String {
         let cx = self.session.document().context();
-        if self.ui.source_mode.get_untracked() {
-            cx.read(self.source, |e| e.state.value.to_string()).unwrap()
-        } else {
-            cx.read(self.editor, |e| e.value.text().to_owned()).unwrap()
-        }
+        cx.read(self.editor, |e| e.value.text().to_owned()).unwrap()
     }
     fn event(&mut self, payload: InputPayload) {
         let doc = self.session.document();
@@ -223,15 +191,6 @@ impl Fixture {
                 match *message {
                     Msg::Editor(EditorMsg::Changed(rich)) => {
                         crate::app::sync_rich_draft(self.ui, rich);
-                        self.edits += 1;
-                    }
-                    Msg::Editor(EditorMsg::Markup(edit)) => {
-                        let mut src = self.ui.source.get_untracked();
-                        crate::app::apply_source_markup(&mut src, edit);
-                        self.ui
-                            .draft
-                            .set(Arc::new(nanatype_markup::parse(&src.text).doc));
-                        self.ui.source.set(src);
                         self.edits += 1;
                     }
                     message => self.pending.push(message),
@@ -275,21 +234,19 @@ impl Fixture {
             modifiers: Default::default(),
         }));
     }
-    fn sync(&mut self, focus: bool, source_undoable: bool, commands: Vec<RichEditCommand>) {
+    fn sync(&mut self, focus: bool, commands: Vec<RichEditCommand>) {
         sync_editor(
             self.session.document_mut(),
             self.ui,
             self.editor,
-            Some(self.source),
             commands.into_iter().map(Into::into).collect(),
             focus,
-            source_undoable,
         );
         self.pump();
         self.session.flush().unwrap();
     }
     fn focus(&mut self) {
-        self.sync(true, false, Vec::new());
+        self.sync(true, Vec::new());
     }
     fn insert_phrase(&mut self, markup: &str) {
         let look = crate::ui::dialogue::Base::editor(&self.ui.skin.get_untracked()).look();
@@ -306,10 +263,8 @@ impl Fixture {
             self.session.document_mut(),
             self.ui,
             self.editor,
-            Some(self.source),
             vec![crate::app::EditorCommand::Insert(fragment)],
             true,
-            false,
         );
         self.pump();
         self.session.flush().unwrap();
@@ -334,13 +289,9 @@ impl Fixture {
 fn rich_phrases_insert_at_the_caret_or_selection_as_one_undo_step() {
     let phrase = "[b]加粗[/b][ruby=かな]字[/ruby][pause][sticker=cats/hello]";
     for selection in [3..3, 3..6] {
-        let mut f = Fixture::new(false, false, "甲乙丙");
+        let mut f = Fixture::new(false, "甲乙丙");
         f.focus();
-        f.sync(
-            true,
-            false,
-            vec![RichEditCommand::Select(selection.clone())],
-        );
+        f.sync(true, vec![RichEditCommand::Select(selection.clone())]);
         let edits = f.edits;
         f.insert_phrase(phrase);
         let suffix = if selection.is_empty() {
@@ -368,35 +319,27 @@ fn rich_phrases_insert_at_the_caret_or_selection_as_one_undo_step() {
 }
 
 #[test]
-fn same_text_phrases_replace_formatting_and_rich_edits_keep_line_headers() {
-    let mut f = Fixture::new(false, false, "word");
+fn same_text_phrases_replace_formatting_and_rich_edits_keep_document_valid() {
+    let mut f = Fixture::new(false, "word");
     f.focus();
-    let mut source = f.ui.source.get_untracked();
-    source.text = "[@auto=200 after=clear delay=100]word".into();
-    f.ui.source.set(source);
-    f.sync(true, false, vec![RichEditCommand::SelectAll]);
+    f.sync(true, vec![RichEditCommand::SelectAll]);
     f.insert_phrase("[b]word[/b]");
-    let parsed = nanatype_markup::parse(&f.ui.source.get_untracked().text);
-    assert_eq!(parsed.doc, nanatype_markup::parse("[b]word[/b]").doc);
-    assert_eq!(parsed.meta.auto_advance_ms, Some(200));
-    assert_eq!(
-        parsed.meta.after,
-        Some(nanatype_model::AfterLine::Clear { delay_ms: 100 })
-    );
+    let expected = nanatype_markup::parse("[b]word[/b]").doc;
+    assert_eq!(*f.ui.draft.get_untracked(), expected);
     f.action(TextEditAction::Undo);
     assert_eq!(
         *f.ui.draft.get_untracked(),
         nanatype_model::Document::plain("word")
     );
     f.action(TextEditAction::Redo);
-    assert_eq!(*f.ui.draft.get_untracked(), parsed.doc);
+    assert_eq!(*f.ui.draft.get_untracked(), expected);
 }
 
 #[test]
-fn recheck_phrase_then_typing_undo_redo_and_source_switch_keep_the_document() {
-    let mut f = Fixture::new(false, false, "甲👩‍💻乙");
+fn recheck_phrase_then_typing_undo_redo_keep_the_document() {
+    let mut f = Fixture::new(false, "甲👩‍💻乙");
     f.focus();
-    f.sync(true, false, vec![RichEditCommand::Select(3..3)]);
+    f.sync(true, vec![RichEditCommand::Select(3..3)]);
     f.insert_phrase("[b]你好[/b]\n[ruby=かな]字[/ruby][pause][sticker=cats/hello]");
     let inserted = f.ui.draft.get_untracked();
     f.event(InputPayload::Text(nana_ui_platform::CommittedText::new(
@@ -412,22 +355,14 @@ fn recheck_phrase_then_typing_undo_redo_and_source_switch_keep_the_document() {
     assert_eq!(f.ui.draft.get_untracked(), inserted);
     f.action(TextEditAction::Redo);
     assert_eq!(f.ui.draft.get_untracked(), typed);
-    let caret = f.selection();
-    f.ui.source_mode.set(true);
-    f.focus();
-    assert_eq!(nanatype_markup::parse(&f.text()).doc, *typed);
-    f.ui.source_mode.set(false);
-    f.focus();
-    assert_eq!(f.ui.draft.get_untracked(), typed);
-    assert_eq!(f.selection(), caret);
     assert!(!f.ui.editor_transaction.get_untracked());
 }
 
 #[test]
 fn recheck_repeated_phrases_replace_selected_objects_without_duplicate_edits() {
-    let mut f = Fixture::new(false, false, "左右");
+    let mut f = Fixture::new(false, "左右");
     f.focus();
-    f.sync(true, false, vec![RichEditCommand::Select(3..3)]);
+    f.sync(true, vec![RichEditCommand::Select(3..3)]);
     f.insert_phrase("[sticker=cats/hello][pause]");
     let first = f.ui.draft.get_untracked();
     f.insert_phrase("[sticker=cats/hello][pause]");
@@ -445,7 +380,6 @@ fn recheck_repeated_phrases_replace_selected_objects_without_duplicate_edits() {
     assert_eq!(f.ui.draft.get_untracked(), second);
     f.sync(
         true,
-        false,
         vec![RichEditCommand::Select(3..3 + 2 * '\u{fffc}'.len_utf8())],
     );
     let edits = f.edits;
@@ -461,7 +395,7 @@ fn recheck_repeated_phrases_replace_selected_objects_without_duplicate_edits() {
 
 #[test]
 fn empty_draft_hint_never_overlaps_ime_preedit() {
-    let mut f = Fixture::new(false, false, "");
+    let mut f = Fixture::new(false, "");
     let hint_visible = |f: &Fixture| {
         f.session.accessibility_dump().iter().any(|n| {
             n.agent_path
@@ -498,240 +432,196 @@ fn empty_draft_hint_never_overlaps_ime_preedit() {
 
 #[test]
 fn real_input_routes_send_settings_and_ime_before_application_shortcuts() {
-    for source in [false, true] {
-        for ctrl_enter in [false, true] {
-            let mut f = Fixture::new(source, ctrl_enter, "abc\n中文👩‍💻");
-            f.focus();
-            f.key("End", CTRL);
-            let before = f.text();
-            let selection = f.selection();
-            for composition in [
-                CompositionInput::Start,
-                CompositionInput::Update {
-                    text: "nihao".into(),
-                    selection: None,
-                },
-            ] {
-                f.event(InputPayload::Composition(composition));
+    for ctrl_enter in [false, true] {
+        let mut f = Fixture::new(ctrl_enter, "abc\n中文👩‍💻");
+        f.focus();
+        f.key("End", CTRL);
+        let before = f.text();
+        let selection = f.selection();
+        for composition in [
+            CompositionInput::Start,
+            CompositionInput::Update {
+                text: "nihao".into(),
+                selection: None,
+            },
+        ] {
+            f.event(InputPayload::Composition(composition));
+        }
+        assert!(f.session.document().context().editor_composing(f.id()));
+        for name in [
+            "Enter",
+            "Escape",
+            "ArrowUp",
+            "ArrowDown",
+            "ArrowLeft",
+            "ArrowRight",
+        ] {
+            for modifiers in [InputModifiers::default(), CTRL] {
+                f.key(name, modifiers);
             }
-            assert!(f.session.document().context().editor_composing(f.id()));
-            for name in [
-                "Enter",
-                "Escape",
-                "ArrowUp",
-                "ArrowDown",
-                "ArrowLeft",
-                "ArrowRight",
-            ] {
-                for modifiers in [InputModifiers::default(), CTRL] {
-                    f.key(name, modifiers);
-                }
-            }
-            assert!(
-                f.messages.lock().unwrap().is_empty(),
-                "IME key leaked to application"
-            );
-            assert_eq!(f.text(), before);
-            assert_eq!(f.selection(), selection);
-            f.event(InputPayload::Composition(CompositionInput::Commit(
-                "你好".into(),
-            )));
-            assert_eq!(f.text(), format!("{before}你好"));
-            assert!(!f.session.document().context().editor_composing(f.id()));
-            f.key("Enter", if ctrl_enter { CTRL } else { Default::default() });
-            assert!(matches!(
-                f.messages.lock().unwrap().pop(),
-                Some(Msg::Core(Cmd::Send))
-            ));
-            let sent = f.text();
+        }
+        assert!(
+            f.messages.lock().unwrap().is_empty(),
+            "IME key leaked to application"
+        );
+        assert_eq!(f.text(), before);
+        assert_eq!(f.selection(), selection);
+        f.event(InputPayload::Composition(CompositionInput::Commit(
+            "你好".into(),
+        )));
+        assert_eq!(f.text(), format!("{before}你好"));
+        assert!(!f.session.document().context().editor_composing(f.id()));
+        f.key("Enter", if ctrl_enter { CTRL } else { Default::default() });
+        assert!(matches!(
+            f.messages.lock().unwrap().pop(),
+            Some(Msg::Core(Cmd::Send))
+        ));
+        let sent = f.text();
+        f.key(
+            "Enter",
+            InputModifiers {
+                shift: true,
+                ..Default::default()
+            },
+        );
+        assert_eq!(f.text(), format!("{sent}\n"));
+        for name in ["ArrowUp", "ArrowDown"] {
             f.key(
-                "Enter",
+                name,
                 InputModifiers {
                     shift: true,
-                    ..Default::default()
+                    ..CTRL
                 },
             );
-            assert_eq!(f.text(), format!("{sent}\n"));
-            for name in ["ArrowUp", "ArrowDown"] {
-                f.key(
-                    name,
-                    InputModifiers {
-                        shift: true,
-                        ..CTRL
-                    },
-                );
-                assert!(
-                    f.messages.lock().unwrap().is_empty(),
-                    "selection recalled history"
-                );
-            }
-            f.key("ArrowUp", CTRL);
-            assert!(matches!(
-                f.messages.lock().unwrap().pop(),
-                Some(Msg::Core(Cmd::Recall(-1)))
-            ));
-            f.key("b", CTRL);
-            assert!(matches!(
-                f.messages.lock().unwrap().pop(),
-                Some(Msg::Editor(EditorMsg::Tool(Tool::Bold)))
-            ));
-            f.key("Escape", Default::default());
-            assert!(matches!(
-                f.messages.lock().unwrap().pop(),
-                Some(Msg::Window(WindowMsg::HideInput))
-            ));
+            assert!(
+                f.messages.lock().unwrap().is_empty(),
+                "selection recalled history"
+            );
         }
+        f.key("ArrowUp", CTRL);
+        assert!(matches!(
+            f.messages.lock().unwrap().pop(),
+            Some(Msg::Core(Cmd::Recall(-1)))
+        ));
+        f.key("b", CTRL);
+        assert!(matches!(
+            f.messages.lock().unwrap().pop(),
+            Some(Msg::Editor(EditorMsg::Tool(Tool::Bold)))
+        ));
+        f.key("Escape", Default::default());
+        assert!(matches!(
+            f.messages.lock().unwrap().pop(),
+            Some(Msg::Window(WindowMsg::HideInput))
+        ));
     }
 }
 
 #[test]
 fn unfocused_wheel_boundaries_hit_testing_caret_follow_and_edge_drag_use_one_viewport() {
-    for source in [false, true] {
-        let original = "hello 中文 👩‍💻 e\u{301}\n".repeat(100);
-        let mut f = Fixture::new(source, false, &original);
-        assert_eq!(f.session.document().context().world().focused(f.id()), None);
-        let selection = f.selection();
-        f.wheel(-80.0);
-        assert!(f.offset() > 0.0, "hover without focus must scroll");
-        assert_eq!(f.selection(), selection);
-        f.wheel(-1_000_000.0);
-        let bottom = f.offset();
-        f.wheel(-1_000_000.0);
-        assert_eq!(f.offset(), bottom);
-        f.wheel(1_000_000.0);
-        assert_eq!(f.offset(), 0.0);
-        f.wheel(-200.0);
-        let b = f.visible_bounds();
-        f.click(b.x + 15.0, b.y + 20.0);
-        assert!(f.selection().1 > 0, "click must account for scroll");
-        f.key("End", CTRL);
-        let bottom = f.offset();
-        f.wheel(80.0);
-        let read = f.offset();
-        assert!(read < bottom);
-        f.session.flush().unwrap();
-        assert_eq!(f.offset(), read);
-        f.key("ArrowLeft", Default::default());
-        assert!(f.offset() > read, "navigation must resume caret following");
-        f.event(InputPayload::Composition(CompositionInput::Start));
-        f.event(InputPayload::Composition(CompositionInput::Update {
-            text: "ni".into(),
-            selection: None,
-        }));
-        let caret = f
-            .input
-            .services()
-            .text_input()
-            .and_then(|c| c.cursor_area)
-            .expect("scrolled IME caret");
-        assert!(
-            caret.y >= b.y - 1.0 && caret.y <= b.y + b.height + 1.0,
-            "source={source}: caret={caret:?}, bounds={b:?}"
-        );
-        f.event(InputPayload::Composition(CompositionInput::End));
-        f.key("Home", CTRL);
-        f.key(
-            "PageDown",
-            InputModifiers {
-                shift: true,
-                ..Default::default()
-            },
-        );
-        let (anchor, focus) = f.selection();
-        assert_eq!(anchor, 0);
-        assert!(focus > 0);
-        f.key(
-            "PageUp",
-            InputModifiers {
-                shift: true,
-                ..Default::default()
-            },
-        );
-        assert_eq!(f.selection().0, 0);
-        f.key("Home", CTRL);
-        f.pointer(PointerPhase::Down, b.x + 15.0, b.y + 20.0);
-        f.pointer(PointerPhase::Move, b.x + 20.0, b.y + b.height + 80.0);
-        let scroll = f.offset();
-        for _ in 0..5 {
-            f.settle(20);
-        }
-        assert!(
-            f.offset() > scroll,
-            "stationary drag must continue scrolling: source={source}, before={scroll}, after={}, selection={:?}",
-            f.offset(),
-            f.selection()
-        );
-        f.pointer(PointerPhase::Up, b.x + 20.0, b.y + b.height + 80.0);
-        assert_eq!(f.text(), original);
-        assert_eq!(f.edits, 0);
-        assert!(
-            f.messages.lock().unwrap().is_empty(),
-            "scroll/navigation sent or recalled draft"
-        );
-        let messages = f
-            .session
-            .document_mut()
-            .context_mut()
-            .take_program_messages();
-        assert!(messages.iter().all(|m| !matches!(
-            m.downcast_ref::<Msg>(),
-            Some(
-                Msg::Editor(EditorMsg::Changed(_))
-                    | Msg::Editor(EditorMsg::Markup(_))
-                    | Msg::Core(Cmd::Send)
-            )
-        )));
+    let original = "hello 中文 👩‍💻 e\u{301}\n".repeat(100);
+    let mut f = Fixture::new(false, &original);
+    assert_eq!(f.session.document().context().world().focused(f.id()), None);
+    let selection = f.selection();
+    f.wheel(-80.0);
+    assert!(f.offset() > 0.0, "hover without focus must scroll");
+    assert_eq!(f.selection(), selection);
+    f.wheel(-1_000_000.0);
+    let bottom = f.offset();
+    f.wheel(-1_000_000.0);
+    assert_eq!(f.offset(), bottom);
+    f.wheel(1_000_000.0);
+    assert_eq!(f.offset(), 0.0);
+    f.wheel(-200.0);
+    let b = f.visible_bounds();
+    f.click(b.x + 15.0, b.y + 20.0);
+    assert!(f.selection().1 > 0, "click must account for scroll");
+    f.key("End", CTRL);
+    let bottom = f.offset();
+    f.wheel(80.0);
+    let read = f.offset();
+    assert!(read < bottom);
+    f.session.flush().unwrap();
+    assert_eq!(f.offset(), read);
+    f.key("ArrowLeft", Default::default());
+    assert!(f.offset() > read, "navigation must resume caret following");
+    f.event(InputPayload::Composition(CompositionInput::Start));
+    f.event(InputPayload::Composition(CompositionInput::Update {
+        text: "ni".into(),
+        selection: None,
+    }));
+    let caret = f
+        .input
+        .services()
+        .text_input()
+        .and_then(|c| c.cursor_area)
+        .expect("scrolled IME caret");
+    assert!(
+        caret.y >= b.y - 1.0 && caret.y <= b.y + b.height + 1.0,
+        "caret={caret:?}, bounds={b:?}"
+    );
+    f.event(InputPayload::Composition(CompositionInput::End));
+    f.key("Home", CTRL);
+    f.key(
+        "PageDown",
+        InputModifiers {
+            shift: true,
+            ..Default::default()
+        },
+    );
+    let (anchor, focus) = f.selection();
+    assert_eq!(anchor, 0);
+    assert!(focus > 0);
+    f.key(
+        "PageUp",
+        InputModifiers {
+            shift: true,
+            ..Default::default()
+        },
+    );
+    assert_eq!(f.selection().0, 0);
+    f.key("Home", CTRL);
+    f.pointer(PointerPhase::Down, b.x + 15.0, b.y + 20.0);
+    f.pointer(PointerPhase::Move, b.x + 20.0, b.y + b.height + 80.0);
+    let scroll = f.offset();
+    for _ in 0..5 {
+        f.settle(20);
     }
+    assert!(
+        f.offset() > scroll,
+        "stationary drag must continue scrolling: before={scroll}, after={}, selection={:?}",
+        f.offset(),
+        f.selection()
+    );
+    f.pointer(PointerPhase::Up, b.x + 20.0, b.y + b.height + 80.0);
+    assert_eq!(f.text(), original);
+    assert_eq!(f.edits, 0);
+    assert!(
+        f.messages.lock().unwrap().is_empty(),
+        "scroll/navigation sent or recalled draft"
+    );
+    let messages = f
+        .session
+        .document_mut()
+        .context_mut()
+        .take_program_messages();
+    assert!(messages.iter().all(|m| !matches!(
+        m.downcast_ref::<Msg>(),
+        Some(Msg::Editor(EditorMsg::Changed(_)) | Msg::Core(Cmd::Send))
+    )));
 }
 
 #[test]
 fn host_handoff_preserves_selection_scroll_and_undo_through_tools_and_refresh() {
-    let mut f = Fixture::new(true, false, "中文👩‍💻\n".repeat(80).as_str());
-    f.focus();
-    f.key("End", CTRL);
-    f.wheel(100.0);
-    let source_scroll = f.offset();
-    let source_selection = f.selection();
-    f.ui.source_mode.set(false);
+    let mut f = Fixture::new(false, "中文👩‍💻\n".repeat(80).as_str());
     f.focus();
     assert_eq!(
         f.session.document().context().world().focused(f.id()),
         Some(f.editor.stable_id())
     );
-    f.key("End", CTRL);
-    f.wheel(100.0);
-    let rich_scroll = f.offset();
-    let rich_selection = f.selection();
-    f.ui.source_mode.set(true);
-    f.focus();
-    assert_eq!(f.offset(), source_scroll);
-    assert_eq!(f.selection(), source_selection);
     let before = f.text();
-    input::capture_source_selection(f.ui, f.session.document().context(), f.source);
-    let mut src = f.ui.source.get_untracked();
-    crate::app::apply_source_markup(
-        &mut src,
-        crate::msg::MarkupEdit::Wrap {
-            open: "[b]".into(),
-            close: "[/b]".into(),
-        },
-    );
-    f.ui.source.set(src);
-    // This is the exact Host handoff order after an application structural edit.
-    f.sync(true, true, Vec::new());
-    assert!(f.text().contains("[b]"));
-    f.action(TextEditAction::Undo);
-    assert_eq!(f.text(), before);
-    f.action(TextEditAction::Redo);
-    assert!(f.text().contains("[b]"));
-    f.ui.source_mode.set(false);
-    f.focus();
-    assert_eq!(f.offset(), rich_scroll);
-    assert_eq!(f.selection(), rich_selection);
     f.key("a", CTRL);
     f.sync(
         true,
-        false,
         vec![RichEditCommand::SetAttrs(
             nana_ui_core::RichSpanStyle::new().weight(700),
         )],
@@ -781,335 +671,314 @@ fn host_handoff_preserves_selection_scroll_and_undo_through_tools_and_refresh() 
 #[test]
 fn compact_workbench_drawers_and_small_windows_preserve_editor() {
     use nana_ui_devtools::agent::AgentSession;
-    for source in [false, true] {
-        let mut f = Fixture::new(source, false, "紧凑工作台");
-        f.session.set_viewport(440, 520, 1.0).unwrap();
+    let mut f = Fixture::new(false, "紧凑工作台");
+    f.session.set_viewport(440, 520, 1.0).unwrap();
+    f.session.flush().unwrap();
+    f.focus();
+    f.key("End", CTRL);
+    f.event(InputPayload::Text(nana_ui_platform::CommittedText::new(
+        "后",
+    )));
+    let selection = f.selection();
+    for (w, h) in [(440, 520), (360, 380), (1200, 640)] {
+        f.session.set_viewport(w, h, 1.0).unwrap();
         f.session.flush().unwrap();
-        f.focus();
-        f.key("End", CTRL);
-        f.event(InputPayload::Text(nana_ui_platform::CommittedText::new(
-            "后",
-        )));
-        let selection = f.selection();
-        for (w, h) in [(440, 520), (360, 380), (1200, 640)] {
-            f.session.set_viewport(w, h, 1.0).unwrap();
-            f.session.flush().unwrap();
-            assert_eq!(f.selection(), selection);
-            let b = f.visible_bounds();
-            assert!(
-                b.width > 0.0 && b.height >= 32.0,
-                "editor must remain visible at {w}x{h}: {b:?}"
-            );
-            assert_eq!(input::desired_extra_height(f.ui), 0.0);
-        }
-        f.action(TextEditAction::Undo);
-        assert_eq!(f.text(), "紧凑工作台");
+        assert_eq!(f.selection(), selection);
+        let b = f.visible_bounds();
+        assert!(
+            b.width > 0.0 && b.height >= 32.0,
+            "editor must remain visible at {w}x{h}: {b:?}"
+        );
+        assert_eq!(input::desired_extra_height(f.ui), 0.0);
     }
+    f.action(TextEditAction::Undo);
+    assert_eq!(f.text(), "紧凑工作台");
 }
 
 #[test]
 fn fitted_editor_pointer_and_ime_follow_the_preview_at_the_minimum_width() {
     use nana_ui_devtools::agent::AgentSession;
-    for source in [false, true] {
-        for scale in [1.0, 1.5, 2.0] {
-            let mut f = Fixture::new(source, false, "hello world");
-            f.session.set_viewport(360, 380, scale).unwrap();
-            for _ in 0..4 {
-                f.session.flush().unwrap();
-            }
-            let b = f.visible_bounds();
-            assert!(
-                b.x >= 8.0 && b.x + b.width <= 352.5,
-                "editor must fit within minimum workbench width: {b:?}"
-            );
-            f.click(b.x + b.width - 2.0, b.y + 4.0);
-            assert_eq!(
-                f.session.document().context().world().focused(f.id()),
-                Some(f.node())
-            );
-            assert_eq!(
-                f.selection(),
-                (11, 11),
-                "far-right click reaches end of first line"
-            );
-            f.key("Home", CTRL);
-            f.event(InputPayload::Composition(CompositionInput::Start));
-            f.event(InputPayload::Composition(CompositionInput::Update {
-                text: "nihao".into(),
-                selection: None,
-            }));
-            let caret = f
-                .input
-                .services()
-                .text_input()
-                .and_then(|c| c.cursor_area)
-                .unwrap();
-            assert!(
-                caret.x >= b.x - 1.0
-                    && caret.x <= b.x + b.width + 1.0
-                    && caret.y >= b.y - 4.0
-                    && caret.y + caret.height <= b.y + b.height + 4.0,
-                "IME follows the composer editor: source={source}, scale={scale}, {caret:?}, {b:?}"
-            );
-            f.event(InputPayload::Composition(CompositionInput::Commit(
-                "你好".into(),
-            )));
-            assert_eq!(f.text(), "你好hello world");
-            f.action(TextEditAction::Undo);
-            assert_eq!(f.text(), "hello world");
-        }
-    }
-}
-
-#[test]
-fn resizing_and_drawers_preserve_both_editors_selection_and_undo_history() {
-    use nana_ui_devtools::agent::AgentSession;
-    for source in [false, true] {
-        let mut f = Fixture::new(source, false, "窗口调整前");
-        f.focus();
-        f.key("End", CTRL);
-        f.event(InputPayload::Text(nana_ui_platform::CommittedText::new(
-            "，草稿仍在",
-        )));
-        let text = f.text();
-        let selection = f.selection();
-        let editor = f.node();
-        for (width, height) in [(360, 380), (440, 520), (1280, 720)] {
-            f.session.set_viewport(width, height, 1.0).unwrap();
+    for scale in [1.0, 1.5, 2.0] {
+        let mut f = Fixture::new(false, "hello world");
+        f.session.set_viewport(360, 380, scale).unwrap();
+        for _ in 0..4 {
             f.session.flush().unwrap();
-            assert_eq!(f.node(), editor);
-            assert_eq!(f.text(), text);
-            assert_eq!(f.selection(), selection);
-            for (key, expected) in [
-                ("input-tb-stickers", crate::ui::InputPopupPanel::Stickers),
-                ("input-tb-stickers", crate::ui::InputPopupPanel::None),
-                ("input-tb-phrases", crate::ui::InputPopupPanel::Phrases),
-                ("input-tb-phrases", crate::ui::InputPopupPanel::None),
-                ("input-tb-effects", crate::ui::InputPopupPanel::Effects),
-                ("input-tb-effects", crate::ui::InputPopupPanel::None),
-            ] {
-                let b = f
-                    .session
-                    .accessibility_dump()
-                    .into_iter()
-                    .find(|n| n.agent_path.as_deref().is_some_and(|p| p.ends_with(key)))
-                    .unwrap_or_else(|| panic!("missing {key}"))
-                    .bounds;
-                f.click(b.x + b.width / 2.0, b.y + b.height / 2.0);
-                assert_eq!(f.ui.input_popup.get_untracked(), expected);
-                assert_eq!(f.node(), editor);
-                assert_eq!(f.text(), text);
-                assert_eq!(f.selection(), selection);
-            }
-            assert_eq!(input::desired_extra_height(f.ui), 0.0);
         }
-        let base_skin = f.ui.skin.get_untracked();
-        for (width, height, font_size) in [(160.0, 96.0, 48.0), (1200.0, 120.0, 16.0)] {
-            let mut settings = (*f.ui.settings.get_untracked()).clone();
-            let mut profile = nanatype_settings::SkinPersonalization::default();
-            profile.display.size = Some([width, height]);
-            profile.display.text_size = Some(font_size);
-            profile.display.line_height = Some(1.8);
-            profile.display.font_family = Some("Consolas".into());
-            settings
-                .skin
-                .personalizations
-                .insert(settings.skin.id.clone(), profile);
-            let skin = crate::skin_theme::personalized(&base_skin, &settings, &settings.skin.id);
-            f.ui.settings.set(Arc::new(settings));
-            f.ui.skin.set(Arc::new(skin));
-            f.sync(false, false, Vec::new());
-            assert_eq!(f.node(), editor);
-            assert_eq!(f.text(), text);
-            assert_eq!(f.selection(), selection);
-        }
-        f.action(TextEditAction::Undo);
-        assert_eq!(f.text(), "窗口调整前");
-        f.action(TextEditAction::Redo);
-        assert_eq!(f.text(), text);
-    }
-}
-
-#[test]
-fn secondary_press_mounts_the_production_menu_and_runs_its_selected_edit() {
-    for source in [false, true] {
-        let mut f = Fixture::new(source, false, "右键中文 👩‍💻");
-        f.focus();
-        f.key("a", CTRL);
-        let selection = f.selection();
         let b = f.visible_bounds();
-        let mut press = PointerInput::mouse(PointerPhase::Down, b.x + 20.0, b.y + 20.0);
-        press.button = 2;
-        press.buttons = 2;
-        f.event(InputPayload::Pointer(press));
-        assert_eq!(f.selection(), selection);
-        let (x, y, keyboard) = f
-            .pending
-            .drain(..)
-            .find_map(|m| match m {
-                Msg::Host(HostMsg::EditorContext {
-                    source: actual,
-                    x,
-                    y,
-                    keyboard,
-                }) => {
-                    assert_eq!(actual, source);
-                    Some((x, y, keyboard))
-                }
-                _ => None,
-            })
-            .expect("actual secondary press must dispatch menu request");
-        assert!(!keyboard);
-        assert!(x > b.x && y > b.y);
-        let node = f.node();
-        let overlay = mount_editor_menu(
-            f.session.document_mut(),
-            f.ui,
-            node,
-            source,
-            (790.0, 350.0, true),
-            false,
-        )
-        .unwrap();
-        f.session.flush().unwrap();
-        let menu_node = f
-            .session
-            .document()
-            .context()
-            .world()
-            .node(overlay.stable_id())
-            .unwrap()
-            .children[0];
-        let menu = Entity::<nana_ui::runtime::ContextMenu>::from_stable_id(menu_node);
-        let disabled = f
-            .session
-            .document()
-            .context()
-            .read(menu, |m| {
-                m.items.iter().map(|i| i.disabled).collect::<Vec<_>>()
-            })
-            .unwrap();
-        assert_eq!(disabled, vec![true, true, false, false, true, false]);
-        let bounds = f
-            .session
-            .document()
-            .context()
-            .world()
-            .layout_box(menu_node)
-            .unwrap();
         assert!(
-            bounds.x >= 0.0
-                && bounds.y >= 0.0
-                && bounds.x + bounds.width <= 796.5
-                && bounds.y + bounds.height <= 480.5
+            b.x >= 8.0 && b.x + b.width <= 352.5,
+            "editor must fit within minimum workbench width: {b:?}"
         );
-        f.key("Enter", Default::default());
-        assert!(
-            matches!(f.pending.pop(), Some(Msg::Host(HostMsg::EditorAction { source: actual, action: TextEditAction::Cut })) if actual == source)
-        );
-        assert!(
-            f.messages.lock().unwrap().is_empty(),
-            "menu Enter must not send draft"
-        );
-        f.session
-            .document_mut()
-            .context_mut()
-            .remove_view(overlay)
-            .unwrap();
-        f.action(TextEditAction::Cut);
-        assert_eq!(f.input.services().clipboard(), Some("右键中文 👩‍💻"));
-        assert!(f.text().is_empty());
+        f.click(b.x + b.width - 2.0, b.y + 4.0);
         assert_eq!(
             f.session.document().context().world().focused(f.id()),
-            Some(node)
+            Some(f.node())
         );
-        f.action(TextEditAction::Undo);
-        assert_eq!(f.text(), "右键中文 👩‍💻");
-        f.action(TextEditAction::Redo);
-        assert!(f.text().is_empty());
-        f.action(TextEditAction::Paste);
-        assert_eq!(f.text(), "右键中文 👩‍💻");
-        f.key("Home", CTRL);
-        let old = f.selection();
-        // Right-click the far edge of the editor inside the composer card.
-        let x = b.x + b.width - 20.0;
-        let mut press = PointerInput::mouse(PointerPhase::Down, x, b.y + 20.0);
-        press.button = 2;
-        press.buttons = 2;
-        f.event(InputPayload::Pointer(press));
-        assert_ne!(
-            f.selection(),
-            old,
-            "without a selection, secondary press must position caret"
-        );
-    }
-}
-
-#[test]
-fn unicode_navigation_deletion_multiclick_and_ime_geometry_follow_the_visible_caret() {
-    for source in [false, true] {
-        let mut f = Fixture::new(source, false, "甲👨‍👩‍👧‍👦e\u{301}乙\nabc def");
-        f.focus();
-        f.key("Home", CTRL);
-        f.key("End", Default::default());
-        assert_eq!(f.selection().1, "甲👨‍👩‍👧‍👦e\u{301}乙".len());
-        f.key("ArrowLeft", Default::default());
-        f.key("Backspace", Default::default());
-        f.key("Backspace", Default::default());
-        assert_eq!(f.text(), "甲乙\nabc def");
-        f.key("End", CTRL);
-        f.key("ArrowLeft", CTRL);
-        assert_eq!(f.selection().1, "甲乙\nabc ".len());
-        f.key("End", CTRL);
-        f.key("Backspace", CTRL);
-        assert_eq!(f.text(), "甲乙\nabc ");
-        f.action(TextEditAction::Undo);
-        assert_eq!(f.text(), "甲乙\nabc def");
-        f.key("a", CTRL);
-        f.event(InputPayload::Text(nana_ui_platform::CommittedText::new(
-            "hello world\n中文👩‍💻",
-        )));
-        f.key("Home", CTRL);
-        let b = f.visible_bounds();
-        f.click(b.x + 15.0, b.y + 10.0);
-        f.click(b.x + 15.0, b.y + 10.0);
         assert_eq!(
             f.selection(),
-            (0, 5),
-            "double click selects word: source={source}"
+            (11, 11),
+            "far-right click reaches end of first line"
         );
-        f.click(b.x + 15.0, b.y + 10.0);
-        let (start, end) = f.selection();
-        assert_eq!(start, 0);
-        assert_eq!(
-            &f.text()[start..end].trim_end_matches('\n'),
-            &"hello world",
-            "triple click selects paragraph: source={source}"
-        );
-        f.key("End", CTRL);
-        // HostServices receives the same scrolled logical caret used to paint.
+        f.key("Home", CTRL);
+        f.event(InputPayload::Composition(CompositionInput::Start));
+        f.event(InputPayload::Composition(CompositionInput::Update {
+            text: "nihao".into(),
+            selection: None,
+        }));
         let caret = f
             .input
             .services()
             .text_input()
             .and_then(|c| c.cursor_area)
-            .expect("IME caret geometry");
+            .unwrap();
         assert!(
             caret.x >= b.x - 1.0
-                && caret.y >= b.y - 1.0
                 && caret.x <= b.x + b.width + 1.0
-                && caret.y <= b.y + b.height + 1.0,
-            "source={source} caret={caret:?} bounds={b:?}"
+                && caret.y >= b.y - 4.0
+                && caret.y + caret.height <= b.y + b.height + 4.0,
+            "IME follows the composer editor: scale={scale}, {caret:?}, {b:?}"
         );
+        f.event(InputPayload::Composition(CompositionInput::Commit(
+            "你好".into(),
+        )));
+        assert_eq!(f.text(), "你好hello world");
+        f.action(TextEditAction::Undo);
+        assert_eq!(f.text(), "hello world");
     }
+}
+
+#[test]
+fn resizing_and_drawers_preserve_editor_selection_and_undo_history() {
+    use nana_ui_devtools::agent::AgentSession;
+    let mut f = Fixture::new(false, "窗口调整前");
+    f.focus();
+    f.key("End", CTRL);
+    f.event(InputPayload::Text(nana_ui_platform::CommittedText::new(
+        "，草稿仍在",
+    )));
+    let text = f.text();
+    let selection = f.selection();
+    let editor = f.node();
+    for (width, height) in [(360, 380), (440, 520), (1280, 720)] {
+        f.session.set_viewport(width, height, 1.0).unwrap();
+        f.session.flush().unwrap();
+        assert_eq!(f.node(), editor);
+        assert_eq!(f.text(), text);
+        assert_eq!(f.selection(), selection);
+        for (key, expected) in [
+            ("input-tb-stickers", crate::ui::InputPopupPanel::Stickers),
+            ("input-tb-stickers", crate::ui::InputPopupPanel::None),
+            ("input-tb-phrases", crate::ui::InputPopupPanel::Phrases),
+            ("input-tb-phrases", crate::ui::InputPopupPanel::None),
+            ("input-tb-effects", crate::ui::InputPopupPanel::Effects),
+            ("input-tb-effects", crate::ui::InputPopupPanel::None),
+        ] {
+            let b = f
+                .session
+                .accessibility_dump()
+                .into_iter()
+                .find(|n| n.agent_path.as_deref().is_some_and(|p| p.ends_with(key)))
+                .unwrap_or_else(|| panic!("missing {key}"))
+                .bounds;
+            f.click(b.x + b.width / 2.0, b.y + b.height / 2.0);
+            assert_eq!(f.ui.input_popup.get_untracked(), expected);
+            assert_eq!(f.node(), editor);
+            assert_eq!(f.text(), text);
+            assert_eq!(f.selection(), selection);
+        }
+        assert_eq!(input::desired_extra_height(f.ui), 0.0);
+    }
+    let base_skin = f.ui.skin.get_untracked();
+    for (width, height, font_size) in [(160.0, 96.0, 48.0), (1200.0, 120.0, 16.0)] {
+        let mut settings = (*f.ui.settings.get_untracked()).clone();
+        let mut profile = nanatype_settings::SkinPersonalization::default();
+        profile.display.size = Some([width, height]);
+        profile.display.text_size = Some(font_size);
+        profile.display.line_height = Some(1.8);
+        profile.display.font_family = Some("Consolas".into());
+        settings
+            .skin
+            .personalizations
+            .insert(settings.skin.id.clone(), profile);
+        let skin = crate::skin_theme::personalized(&base_skin, &settings, &settings.skin.id);
+        f.ui.settings.set(Arc::new(settings));
+        f.ui.skin.set(Arc::new(skin));
+        f.sync(false, Vec::new());
+        assert_eq!(f.node(), editor);
+        assert_eq!(f.text(), text);
+        assert_eq!(f.selection(), selection);
+    }
+    f.action(TextEditAction::Undo);
+    assert_eq!(f.text(), "窗口调整前");
+    f.action(TextEditAction::Redo);
+    assert_eq!(f.text(), text);
+}
+
+#[test]
+fn secondary_press_mounts_the_production_menu_and_runs_its_selected_edit() {
+    let mut f = Fixture::new(false, "右键中文 👩‍💻");
+    f.focus();
+    f.key("a", CTRL);
+    let selection = f.selection();
+    let b = f.visible_bounds();
+    let mut press = PointerInput::mouse(PointerPhase::Down, b.x + 20.0, b.y + 20.0);
+    press.button = 2;
+    press.buttons = 2;
+    f.event(InputPayload::Pointer(press));
+    assert_eq!(f.selection(), selection);
+    let (x, y, keyboard) = f
+        .pending
+        .drain(..)
+        .find_map(|m| match m {
+            Msg::Host(HostMsg::EditorContext { x, y, keyboard }) => Some((x, y, keyboard)),
+            _ => None,
+        })
+        .expect("actual secondary press must dispatch menu request");
+    assert!(!keyboard);
+    assert!(x > b.x && y > b.y);
+    let node = f.node();
+    let overlay = mount_editor_menu(
+        f.session.document_mut(),
+        f.ui,
+        node,
+        (790.0, 350.0, true),
+        false,
+    )
+    .unwrap();
+    f.session.flush().unwrap();
+    let menu_node = f
+        .session
+        .document()
+        .context()
+        .world()
+        .node(overlay.stable_id())
+        .unwrap()
+        .children[0];
+    let menu = Entity::<nana_ui::runtime::ContextMenu>::from_stable_id(menu_node);
+    let disabled = f
+        .session
+        .document()
+        .context()
+        .read(menu, |m| {
+            m.items.iter().map(|i| i.disabled).collect::<Vec<_>>()
+        })
+        .unwrap();
+    assert_eq!(disabled, vec![true, true, false, false, true, false]);
+    let bounds = f
+        .session
+        .document()
+        .context()
+        .world()
+        .layout_box(menu_node)
+        .unwrap();
+    assert!(
+        bounds.x >= 0.0
+            && bounds.y >= 0.0
+            && bounds.x + bounds.width <= 796.5
+            && bounds.y + bounds.height <= 480.5
+    );
+    f.key("Enter", Default::default());
+    assert!(matches!(
+        f.pending.pop(),
+        Some(Msg::Host(HostMsg::EditorAction {
+            action: TextEditAction::Cut
+        }))
+    ));
+    assert!(
+        f.messages.lock().unwrap().is_empty(),
+        "menu Enter must not send draft"
+    );
+    f.session
+        .document_mut()
+        .context_mut()
+        .remove_view(overlay)
+        .unwrap();
+    f.action(TextEditAction::Cut);
+    assert_eq!(f.input.services().clipboard(), Some("右键中文 👩‍💻"));
+    assert!(f.text().is_empty());
+    assert_eq!(
+        f.session.document().context().world().focused(f.id()),
+        Some(node)
+    );
+    f.action(TextEditAction::Undo);
+    assert_eq!(f.text(), "右键中文 👩‍💻");
+    f.action(TextEditAction::Redo);
+    assert!(f.text().is_empty());
+    f.action(TextEditAction::Paste);
+    assert_eq!(f.text(), "右键中文 👩‍💻");
+    f.key("Home", CTRL);
+    let old = f.selection();
+    // Right-click the far edge of the editor inside the composer card.
+    let x = b.x + b.width - 20.0;
+    let mut press = PointerInput::mouse(PointerPhase::Down, x, b.y + 20.0);
+    press.button = 2;
+    press.buttons = 2;
+    f.event(InputPayload::Pointer(press));
+    assert_ne!(
+        f.selection(),
+        old,
+        "without a selection, secondary press must position caret"
+    );
+}
+
+#[test]
+fn unicode_navigation_deletion_multiclick_and_ime_geometry_follow_the_visible_caret() {
+    let mut f = Fixture::new(false, "甲👨‍👩‍👧‍👦e\u{301}乙\nabc def");
+    f.focus();
+    f.key("Home", CTRL);
+    f.key("End", Default::default());
+    assert_eq!(f.selection().1, "甲👨‍👩‍👧‍👦e\u{301}乙".len());
+    f.key("ArrowLeft", Default::default());
+    f.key("Backspace", Default::default());
+    f.key("Backspace", Default::default());
+    assert_eq!(f.text(), "甲乙\nabc def");
+    f.key("End", CTRL);
+    f.key("ArrowLeft", CTRL);
+    assert_eq!(f.selection().1, "甲乙\nabc ".len());
+    f.key("End", CTRL);
+    f.key("Backspace", CTRL);
+    assert_eq!(f.text(), "甲乙\nabc ");
+    f.action(TextEditAction::Undo);
+    assert_eq!(f.text(), "甲乙\nabc def");
+    f.key("a", CTRL);
+    f.event(InputPayload::Text(nana_ui_platform::CommittedText::new(
+        "hello world\n中文👩‍💻",
+    )));
+    f.key("Home", CTRL);
+    let b = f.visible_bounds();
+    f.click(b.x + 15.0, b.y + 10.0);
+    f.click(b.x + 15.0, b.y + 10.0);
+    assert_eq!(f.selection(), (0, 5), "double click selects word");
+    f.click(b.x + 15.0, b.y + 10.0);
+    let (start, end) = f.selection();
+    assert_eq!(start, 0);
+    assert_eq!(
+        &f.text()[start..end].trim_end_matches('\n'),
+        &"hello world",
+        "triple click selects paragraph"
+    );
+    f.key("End", CTRL);
+    // HostServices receives the same scrolled logical caret used to paint.
+    let caret = f
+        .input
+        .services()
+        .text_input()
+        .and_then(|c| c.cursor_area)
+        .expect("IME caret geometry");
+    assert!(
+        caret.x >= b.x - 1.0
+            && caret.y >= b.y - 1.0
+            && caret.x <= b.x + b.width + 1.0
+            && caret.y <= b.y + b.height + 1.0,
+        "caret={caret:?} bounds={b:?}"
+    );
 }
 
 #[cfg(windows)]
 #[test]
 #[ignore = "explicit acceptance only: temporarily uses the system clipboard and restores it"]
 fn windows_system_clipboard_round_trip_and_image_fallback() {
-    use super::editor_bridge::{EditorClipboard, clipboard_image};
-    use super::input_router::input_shortcut;
+    use super::editor_bridge::EditorClipboard;
     use nana_ui_platform::HostServices;
     use windows::Win32::System::{Com::*, Ole::*};
     use windows::core::{GUID, Interface};
@@ -1154,39 +1023,37 @@ fn windows_system_clipboard_round_trip_and_image_fallback() {
         services.read_clipboard().unwrap().as_deref(),
         Some("NanaType 离屏验收 👩‍💻")
     );
-    for source in [false, true] {
-        let mut f = Fixture::new(source, false, "");
-        f.focus();
-        let id = f.id();
-        let node = f.node();
-        assert!(
-            f.session
-                .document_mut()
-                .context_mut()
-                .edit_text_action(id, node, TextEditAction::Paste, &mut services)
-                .unwrap()
-        );
-        f.pump();
-        f.session.flush().unwrap();
-        assert_eq!(f.text(), "NanaType 离屏验收 👩‍💻");
-        f.key("a", CTRL);
-        assert!(
-            f.session
-                .document_mut()
-                .context_mut()
-                .edit_text_action(id, node, TextEditAction::Cut, &mut services)
-                .unwrap()
-        );
-        f.pump();
-        f.session.flush().unwrap();
-        assert!(f.text().is_empty());
-        assert_eq!(
-            services.read_clipboard().unwrap().as_deref(),
-            Some("NanaType 离屏验收 👩‍💻")
-        );
-        f.action(TextEditAction::Undo);
-        assert_eq!(f.text(), "NanaType 离屏验收 👩‍💻");
-    }
+    let mut f = Fixture::new(false, "");
+    f.focus();
+    let id = f.id();
+    let node = f.node();
+    assert!(
+        f.session
+            .document_mut()
+            .context_mut()
+            .edit_text_action(id, node, TextEditAction::Paste, &mut services)
+            .unwrap()
+    );
+    f.pump();
+    f.session.flush().unwrap();
+    assert_eq!(f.text(), "NanaType 离屏验收 👩‍💻");
+    f.key("a", CTRL);
+    assert!(
+        f.session
+            .document_mut()
+            .context_mut()
+            .edit_text_action(id, node, TextEditAction::Cut, &mut services)
+            .unwrap()
+    );
+    f.pump();
+    f.session.flush().unwrap();
+    assert!(f.text().is_empty());
+    assert_eq!(
+        services.read_clipboard().unwrap().as_deref(),
+        Some("NanaType 离屏验收 👩‍💻")
+    );
+    f.action(TextEditAction::Undo);
+    assert_eq!(f.text(), "NanaType 离屏验收 👩‍💻");
     arboard::Clipboard::new()
         .unwrap()
         .set_image(arboard::ImageData {
@@ -1195,19 +1062,7 @@ fn windows_system_clipboard_round_trip_and_image_fallback() {
             bytes: std::borrow::Cow::Owned(vec![255, 0, 0, 255, 0, 255, 0, 255]),
         })
         .unwrap();
-    assert!(
-        matches!(clipboard_image(),Some(Msg::Editor(EditorMsg::PasteImage { width:2,height:1,rgba })) if rgba==[255,0,0,255,0,255,0,255])
-    );
-    let key = KeyInput::named("KeyV", "v", KeyState::Pressed, CTRL);
-    assert!(matches!(
-        input_shortcut(&key, true, &test_keys(false)),
-        Some(Msg::Editor(EditorMsg::PasteImage {
-            width: 2,
-            height: 1,
-            ..
-        }))
-    ));
-    let mut f = Fixture::new(false, false, "");
+    let mut f = Fixture::new(false, "");
     f.focus();
     let id = f.id();
     let node = f.node();
@@ -1228,7 +1083,7 @@ fn windows_system_clipboard_round_trip_and_image_fallback() {
 #[test]
 fn inline_images_and_markers_survive_clipboard_undo_scroll_and_resource_refresh() {
     use nanatype_model::{AssetRef, Atom, AtomKind, Document, Inline, Marker};
-    let mut f = Fixture::new(false, false, "");
+    let mut f = Fixture::new(false, "");
     let asset: AssetRef = "blob:acceptance-image".parse().unwrap();
     let mut doc = Document::from_inlines(vec![
         Inline::Atom(Atom {
@@ -1315,111 +1170,52 @@ fn inline_images_and_markers_survive_clipboard_undo_scroll_and_resource_refresh(
 }
 
 #[test]
-fn clicking_source_toolbar_preserves_selection_records_undo_and_restores_typing_focus() {
-    let mut f = Fixture::new(true, false, "中文 👩‍💻");
+fn layout_switch_preserves_editor_selection_rich_content_and_undo() {
+    let mut f = Fixture::new(false, "甲乙丙");
     f.session.flush().unwrap();
     f.focus();
+    f.key("End", CTRL);
+    f.insert_phrase("[b]中文[/b][size=1.5]大字[/size][pause][sticker=cats/hello]");
     f.key("a", CTRL);
-    let label = f.ui.now_t("tb-bold");
-    let button = f
+    let (text, draft, selection) = (f.text(), f.ui.draft.get_untracked(), f.selection());
+    let pin_btn = f
         .session
         .accessibility_dump()
         .into_iter()
-        .find(|n| n.label.as_deref() == Some(label.as_str()))
-        .unwrap()
-        .bounds;
+        .find(|n| {
+            n.agent_path
+                .as_deref()
+                .is_some_and(|p| p.rsplit('/').next() == Some("input-titlebar-pin"))
+        })
+        .unwrap();
+    assert!(pin_btn.bounds.width > 0.0);
+    f.pending.clear();
     f.click(
-        button.x + button.width / 2.0,
-        button.y + button.height / 2.0,
+        pin_btn.bounds.x + pin_btn.bounds.width / 2.0,
+        pin_btn.bounds.y + pin_btn.bounds.height / 2.0,
     );
-    let tool = f
+    let edit = f
         .pending
         .drain(..)
-        .find_map(|m| {
-            if let Msg::Editor(EditorMsg::Tool(t)) = m {
-                Some(t)
-            } else {
-                None
-            }
+        .find_map(|msg| match msg {
+            Msg::Edit(edit) => Some(edit),
+            _ => None,
         })
-        .expect("real toolbar click");
-    assert!(matches!(tool, Tool::Bold));
-    input::capture_source_selection(f.ui, f.session.document().context(), f.source);
-    let mut src = f.ui.source.get_untracked();
-    crate::app::apply_source_markup(&mut src, crate::app::markup_for(&tool).unwrap());
-    f.ui.source.set(src);
-    f.sync(true, true, Vec::new());
-    let formatted = f.text();
-    assert_eq!(formatted, "[b]中文 👩‍💻[/b]");
-    assert_eq!(
-        f.session.document().context().world().focused(f.id()),
-        Some(f.source.stable_id())
-    );
-    f.event(InputPayload::Text(nana_ui_platform::CommittedText::new(
-        "继续",
-    )));
-    assert_eq!(f.text(), format!("{formatted}继续"));
-    f.key("z", CTRL);
-    assert_eq!(f.text(), formatted);
-    f.key("z", CTRL);
-    assert_eq!(f.text(), "中文 👩‍💻");
-}
-
-#[test]
-fn layout_switch_preserves_both_editors_selection_rich_content_and_undo() {
-    for source_mode in [false, true] {
-        let mut f = Fixture::new(source_mode, false, "甲乙丙");
-        f.session.flush().unwrap();
-        f.focus();
-        f.key("End", CTRL);
-        if source_mode {
-            f.event(InputPayload::Text(nana_ui_platform::CommittedText::new(
-                "[b]中文[/b][pause]",
-            )));
-        } else {
-            f.insert_phrase("[b]中文[/b][size=1.5]大字[/size][pause][sticker=cats/hello]");
-        }
-        f.key("a", CTRL);
-        let (text, draft, selection) = (f.text(), f.ui.draft.get_untracked(), f.selection());
-        let pin_btn = f
-            .session
-            .accessibility_dump()
-            .into_iter()
-            .find(|n| {
-                n.agent_path
-                    .as_deref()
-                    .is_some_and(|p| p.rsplit('/').next() == Some("input-titlebar-pin"))
-            })
-            .unwrap();
-        assert!(pin_btn.bounds.width > 0.0);
-        f.pending.clear();
-        f.click(
-            pin_btn.bounds.x + pin_btn.bounds.width / 2.0,
-            pin_btn.bounds.y + pin_btn.bounds.height / 2.0,
-        );
-        let edit = f
-            .pending
-            .drain(..)
-            .find_map(|msg| match msg {
-                Msg::Edit(edit) => Some(edit),
-                _ => None,
-            })
-            .expect("pin button dispatches a settings edit");
-        let mut settings = (*f.ui.settings.get_untracked()).clone();
-        let initial_pin = settings.overlays.input.always_on_top;
-        edit(&mut settings);
-        assert_eq!(settings.overlays.input.always_on_top, !initial_pin);
-        f.ui.settings.set(Arc::new(settings));
-        f.sync(true, false, Vec::new());
-        assert_eq!(f.text(), text);
-        assert_eq!(f.ui.draft.get_untracked(), draft);
-        assert_eq!(f.selection(), selection);
-        f.action(TextEditAction::Undo);
-        assert_eq!(f.text(), "甲乙丙");
-        f.action(TextEditAction::Redo);
-        assert_eq!(f.text(), text);
-        assert_eq!(f.ui.draft.get_untracked(), draft);
-    }
+        .expect("pin button dispatches a settings edit");
+    let mut settings = (*f.ui.settings.get_untracked()).clone();
+    let initial_pin = settings.overlays.input.always_on_top;
+    edit(&mut settings);
+    assert_eq!(settings.overlays.input.always_on_top, !initial_pin);
+    f.ui.settings.set(Arc::new(settings));
+    f.sync(true, Vec::new());
+    assert_eq!(f.text(), text);
+    assert_eq!(f.ui.draft.get_untracked(), draft);
+    assert_eq!(f.selection(), selection);
+    f.action(TextEditAction::Undo);
+    assert_eq!(f.text(), "甲乙丙");
+    f.action(TextEditAction::Redo);
+    assert_eq!(f.text(), text);
+    assert_eq!(f.ui.draft.get_untracked(), draft);
 }
 
 #[test]
@@ -1445,9 +1241,9 @@ fn typography_popovers_keep_selection_and_dispatch_authored_attributes() {
             Tool::Align(Some(ParagraphAlign::Center)),
         ),
     ] {
-        let mut f = Fixture::new(false, false, "中文\nsecond");
+        let mut f = Fixture::new(false, "中文\nsecond");
         f.session.flush().unwrap();
-        f.sync(true, false, vec![RichEditCommand::Select(0..6)]);
+        f.sync(true, vec![RichEditCommand::Select(0..6)]);
         let selection = f.selection();
         let before = f.text();
         let label = f.ui.now_t(panel);
@@ -1535,7 +1331,7 @@ fn open_mentions(f: &Fixture) {
 #[test]
 fn an_open_completion_list_takes_tab_enter_arrows_and_escape_first() {
     use crate::msg::Complete;
-    let mut f = Fixture::new(false, false, "");
+    let mut f = Fixture::new(false, "");
     f.focus();
     f.event(InputPayload::Text(nana_ui_platform::CommittedText::new(
         "hi @",
@@ -1588,12 +1384,7 @@ fn an_open_completion_list_takes_tab_enter_arrows_and_escape_first() {
 
 /// The list as the app opens it for the text before the caret.
 fn open_commands(f: &Fixture, caret: usize) -> crate::completion::Completion {
-    let text = f.ui.source.get_untracked().text;
-    let text = if f.ui.source_mode.get_untracked() {
-        text
-    } else {
-        f.text()
-    };
+    let text = f.text();
     let token = crate::completion::token(&text, caret).unwrap();
     let items = crate::completion::commands(
         &f.ui.skin.get_untracked(),
@@ -1612,9 +1403,6 @@ fn open_commands(f: &Fixture, caret: usize) -> crate::completion::Completion {
         ..Default::default()
     };
     f.ui.completion.set(completer.view());
-    if f.ui.source_mode.get_untracked() {
-        f.ui.source_completions.set(open.text_completions(&text));
-    }
     open
 }
 
@@ -1630,7 +1418,7 @@ fn capture(f: &mut Fixture, name: &str) {
 
 #[test]
 fn the_rich_list_hangs_under_the_word_it_completes() {
-    let mut f = Fixture::new(false, false, "");
+    let mut f = Fixture::new(false, "");
     f.focus();
     f.event(InputPayload::Text(nana_ui_platform::CommittedText::new(
         "今天 /",
@@ -1680,115 +1468,26 @@ fn the_rich_list_hangs_under_the_word_it_completes() {
     capture(&mut f, "rich");
 }
 
-/// Types `text` as the host does: the app answers the edit (and opens
-/// its list) before the frame is laid out.
-fn type_and_complete(f: &mut Fixture, text: &str) {
-    f.input.advance(Duration::from_millis(16));
-    f.input
-        .route_shaped(
-            f.session.document_mut().context_mut(),
-            InputPayload::Text(nana_ui_platform::CommittedText::new(text)),
-            Some(&mut f.shaper),
-        )
-        .unwrap();
-    f.pump();
-    let caret = f.ui.source.get_untracked().selection.1;
-    open_commands(f, caret);
-    f.session.flush().unwrap();
-}
-
-#[test]
-fn the_markup_source_fills_in_from_its_own_popup() {
-    let mut f = Fixture::new(true, false, "");
-    f.focus();
-    type_and_complete(&mut f, "今天 /wa");
-    assert_eq!(f.ui.source.get_untracked().text, "今天 /wa");
-    let doc = f.id();
-    assert!(
-        f.session
-            .document()
-            .context()
-            .focused_text_completion_active(doc),
-        "popup not open"
-    );
-    // The app's list stays hidden; the field shows its own.
-    assert!(f.ui.completion_at.get_untracked().is_none());
-    capture(&mut f, "source");
-    f.messages.lock().unwrap().clear();
-    // Enter fills in instead of sending, and the binding never fires.
-    f.key("Enter", Default::default());
-    assert!(
-        f.messages.lock().unwrap().is_empty(),
-        "a binding took the key"
-    );
-    assert_eq!(f.text(), "今天 [wait=500]");
-    assert_eq!(f.ui.source.get_untracked().text, "今天 [wait=500]");
-
-    // Esc closes the field's popup and leaves the window shown; the host
-    // then sees it closed and closes the app's list too.
-    type_and_complete(&mut f, " /");
-    let source = f.source.stable_id();
-    let world = |f: &Fixture| {
-        crate::ui::input::completion::source_dismissed(
-            f.ui,
-            f.session.document().context().world(),
-            source,
-        )
-    };
-    assert!(!world(&f));
-    f.key("Escape", Default::default());
-    assert!(
-        !f.messages
-            .lock()
-            .unwrap()
-            .iter()
-            .any(|m| matches!(m, Msg::Window(WindowMsg::HideInput))),
-        "Esc hid the window"
-    );
-    assert!(world(&f), "dismissal not seen");
-}
-
 #[test]
 fn accepting_replaces_the_token_with_a_mention() {
     // Rich: select the token, then insert the mention as the app does.
-    let mut f = Fixture::new(false, false, "");
+    let mut f = Fixture::new(false, "");
     f.focus();
     f.event(InputPayload::Text(nana_ui_platform::CommittedText::new(
         "hi @Al",
     )));
     let token = crate::completion::token(&f.text(), 6).unwrap();
-    f.sync(true, false, vec![RichEditCommand::Select(token.range)]);
+    f.sync(true, vec![RichEditCommand::Select(token.range)]);
     f.insert_phrase("[at=1 name=\"Alice\"] ");
     let draft = f.ui.draft.get_untracked();
     assert!(draft.plain_text().starts_with("hi @Alice"), "{draft:?}");
     assert!(!f.text().contains('@'), "{:?}", f.text());
     assert!(crate::completion::token(&f.text(), f.text().len()).is_none());
-
-    // Source: the token's range becomes the tag.
-    let mut src = crate::ui::Source {
-        text: "hi @Al".into(),
-        selection: (3, 6),
-        revision: 0,
-    };
-    crate::app::apply_source_markup(
-        &mut src,
-        crate::msg::MarkupEdit::Insert(nanatype_markup::serialize(
-            &nanatype_model::Document::from_inlines(vec![nanatype_model::Inline::Mention(
-                nanatype_model::Mention::new(nanatype_model::ChatUser {
-                    uid: "1".into(),
-                    name: "Alice".into(),
-                    avatar: None,
-                }),
-            )]),
-        )),
-    );
-    assert!(src.text.starts_with("hi [at="), "{}", src.text);
-    assert!(!src.text.contains("@Al"));
 }
 
 #[test]
 fn accepting_an_effect_drops_the_token_and_styles_what_follows() {
-    let mut f = Fixture::new(false, false, "");
+    let mut f = Fixture::new(false, "");
     f.focus();
     f.event(InputPayload::Text(nana_ui_platform::CommittedText::new(
         "hi /wave",
@@ -1807,14 +1506,12 @@ fn accepting_an_effect_drops_the_token_and_styles_what_follows() {
         f.session.document_mut(),
         f.ui,
         f.editor,
-        Some(f.source),
         vec![
             RichEditCommand::Select(token.range).into(),
             crate::app::EditorCommand::Delete,
             RichEditCommand::SetAttrs(wave).into(),
         ],
         true,
-        false,
     );
     f.pump();
     f.session.flush().unwrap();
@@ -1837,34 +1534,32 @@ fn accepting_an_effect_drops_the_token_and_styles_what_follows() {
         "{draft:?}"
     );
     // Deleting the token was one undo step of its own.
-    f.sync(true, false, vec![RichEditCommand::Undo]);
-    f.sync(true, false, vec![RichEditCommand::Undo]);
+    f.sync(true, vec![RichEditCommand::Undo]);
+    f.sync(true, vec![RichEditCommand::Undo]);
     assert_eq!(f.text(), "hi /wave");
 }
 
 #[test]
 fn zz_probe_caret_geometry() {
-    for source in [false, true] {
-        let mut f = Fixture::new(source, false, "");
-        f.focus();
-        f.event(InputPayload::Text(nana_ui_platform::CommittedText::new(
-            "今天 /wa",
-        )));
-        let world = f.session.document().context().world();
-        let id = f.node();
-        let lb = world.layout_box(id);
-        let pb = world.presentation_input_bounds(id);
-        let so = world.scroll_offset(id);
-        let tl = world.text_layout(id).map(|(_, l)| {
-            let n = f.text().len();
-            (
-                l.is_vertical(),
-                nana_ui::runtime::internal::rich_editor_caret_box(l, n),
-                nana_ui::runtime::internal::rich_editor_caret_box(l, 0),
-            )
-        });
-        eprintln!("source={source} layout={lb:?} pres={pb:?} scroll={so:?} caret={tl:?}");
-    }
+    let mut f = Fixture::new(false, "");
+    f.focus();
+    f.event(InputPayload::Text(nana_ui_platform::CommittedText::new(
+        "今天 /wa",
+    )));
+    let world = f.session.document().context().world();
+    let id = f.node();
+    let lb = world.layout_box(id);
+    let pb = world.presentation_input_bounds(id);
+    let so = world.scroll_offset(id);
+    let tl = world.text_layout(id).map(|(_, l)| {
+        let n = f.text().len();
+        (
+            l.is_vertical(),
+            nana_ui::runtime::internal::rich_editor_caret_box(l, n),
+            nana_ui::runtime::internal::rich_editor_caret_box(l, 0),
+        )
+    });
+    eprintln!("layout={lb:?} pres={pb:?} scroll={so:?} caret={tl:?}");
 }
 
 #[test]
@@ -1900,48 +1595,46 @@ fn speech_edit_classifier_catches_mutations_but_leaves_navigation_and_send_alone
 
 #[test]
 fn speech_fence_is_set_during_real_editor_routing_before_any_text_commit() {
-    for source in [false, true] {
-        for composition in [false, true] {
-            let mut f = Fixture::new(source, false, "语音草稿");
-            f.focus();
-            f.ui.speech.set(Arc::new(crate::app::speech::State {
-                phase: nanatype_speech::controller::Phase::Countdown,
-                remaining: 1,
-                ..Default::default()
-            }));
-            let base_version = f.ui.draft_fence.with_untracked(|fence| fence.version());
-            f.key("ArrowLeft", Default::default());
+    for composition in [false, true] {
+        let mut f = Fixture::new(false, "语音草稿");
+        f.focus();
+        f.ui.speech.set(Arc::new(crate::app::speech::State {
+            phase: nanatype_speech::controller::Phase::Countdown,
+            remaining: 1,
+            ..Default::default()
+        }));
+        let base_version = f.ui.draft_fence.with_untracked(|fence| fence.version());
+        f.key("ArrowLeft", Default::default());
+        assert!(
+            f.ui.draft_fence
+                .with_untracked(|fence| fence.allows_dictation(base_version))
+        );
+        if composition {
+            f.event(InputPayload::Composition(CompositionInput::Start));
+            // Start arrives before preedit text; the fence must already exist.
+            assert_eq!(f.text(), "语音草稿");
             assert!(
                 f.ui.draft_fence
-                    .with_untracked(|fence| fence.allows_dictation(base_version))
+                    .with_untracked(|fence| fence.is_composing())
             );
-            if composition {
-                f.event(InputPayload::Composition(CompositionInput::Start));
-                // Start arrives before preedit text; the fence must already exist.
-                assert_eq!(f.text(), "语音草稿");
-                assert!(
-                    f.ui.draft_fence
-                        .with_untracked(|fence| fence.is_composing())
-                );
-            } else {
-                f.key("a", Default::default());
-            }
-            assert!(
-                !f.ui
-                    .draft_fence
-                    .with_untracked(|fence| fence.allows_dictation(base_version))
-            );
-            assert!(
-                f.pending
+        } else {
+            f.key("a", Default::default());
+        }
+        assert!(
+            !f.ui
+                .draft_fence
+                .with_untracked(|fence| fence.allows_dictation(base_version))
+        );
+        assert!(
+            f.pending
+                .iter()
+                .any(|m| matches!(m, Msg::Speech(SpeechMsg::Edit)))
+                || f.messages
+                    .lock()
+                    .unwrap()
                     .iter()
                     .any(|m| matches!(m, Msg::Speech(SpeechMsg::Edit)))
-                    || f.messages
-                        .lock()
-                        .unwrap()
-                        .iter()
-                        .any(|m| matches!(m, Msg::Speech(SpeechMsg::Edit)))
-            );
-        }
+        );
     }
 }
 
@@ -1950,7 +1643,7 @@ fn popup_triggers_anchor_above_clicked_button_and_clamp_inside_input() {
     use nana_ui::runtime::PopoverPlacement;
     use nana_ui_devtools::agent::AgentSession;
 
-    let mut f = Fixture::new(false, false, "");
+    let mut f = Fixture::new(false, "");
     f.session.set_viewport(640, 520, 1.0).unwrap();
     f.session.flush().unwrap();
 
@@ -2021,7 +1714,11 @@ fn popup_triggers_anchor_above_clicked_button_and_clamp_inside_input() {
             .session
             .accessibility_dump()
             .into_iter()
-            .find(|n| n.agent_path.as_deref().is_some_and(|p| p.ends_with(panel_key)))
+            .find(|n| {
+                n.agent_path
+                    .as_deref()
+                    .is_some_and(|p| p.ends_with(panel_key))
+            })
             .unwrap_or_else(|| panic!("missing {panel_key} for {key}"))
             .bounds;
         assert!(
@@ -2045,7 +1742,11 @@ fn popup_triggers_anchor_above_clicked_button_and_clamp_inside_input() {
         }
         // Toggle closed by clicking the trigger again.
         f.click(btn.x + btn.width / 2.0, btn.y + btn.height / 2.0);
-        assert_eq!(f.ui.input_popup.get_untracked(), crate::ui::InputPopupPanel::None, "{key}");
+        assert_eq!(
+            f.ui.input_popup.get_untracked(),
+            crate::ui::InputPopupPanel::None,
+            "{key}"
+        );
         f.settle(250);
     }
 
@@ -2057,7 +1758,11 @@ fn popup_triggers_anchor_above_clicked_button_and_clamp_inside_input() {
         .session
         .accessibility_dump()
         .into_iter()
-        .find(|n| n.agent_path.as_deref().is_some_and(|p| p.ends_with("input-tb-more")))
+        .find(|n| {
+            n.agent_path
+                .as_deref()
+                .is_some_and(|p| p.ends_with("input-tb-more"))
+        })
         .expect("missing input-tb-more")
         .bounds;
     f.click(
@@ -2073,17 +1778,31 @@ fn popup_triggers_anchor_above_clicked_button_and_clamp_inside_input() {
         .session
         .accessibility_dump()
         .into_iter()
-        .find(|n| n.agent_path.as_deref().is_some_and(|p| p.ends_with("input-more-size")))
+        .find(|n| {
+            n.agent_path
+                .as_deref()
+                .is_some_and(|p| p.ends_with("input-more-size"))
+        })
         .expect("missing input-more-size")
         .bounds;
-    f.click(size_row.x + size_row.width / 2.0, size_row.y + size_row.height / 2.0);
-    assert_eq!(f.ui.input_popup.get_untracked(), crate::ui::InputPopupPanel::Size);
+    f.click(
+        size_row.x + size_row.width / 2.0,
+        size_row.y + size_row.height / 2.0,
+    );
+    assert_eq!(
+        f.ui.input_popup.get_untracked(),
+        crate::ui::InputPopupPanel::Size
+    );
     f.settle(250);
     let size_b = f
         .session
         .accessibility_dump()
         .into_iter()
-        .find(|n| n.agent_path.as_deref().is_some_and(|p| p.ends_with("input-popup-size")))
+        .find(|n| {
+            n.agent_path
+                .as_deref()
+                .is_some_and(|p| p.ends_with("input-popup-size"))
+        })
         .expect("missing input-popup-size")
         .bounds;
     assert!(
@@ -2098,7 +1817,7 @@ fn popup_triggers_anchor_above_clicked_button_and_clamp_inside_input() {
 #[test]
 fn im_titlebar_and_script_titlebar_fit_cleanly_at_minimum_sizes() {
     use nana_ui_devtools::agent::AgentSession;
-    let mut f = Fixture::new(false, false, "hi");
+    let mut f = Fixture::new(false, "hi");
     for (w, h) in [(360u32, 380u32), (440, 520)] {
         f.session.set_viewport(w, h, 1.0).unwrap();
         f.session.flush().unwrap();
@@ -2116,7 +1835,11 @@ fn im_titlebar_and_script_titlebar_fit_cleanly_at_minimum_sizes() {
         ] {
             let n = nodes
                 .iter()
-                .find(|n| n.agent_path.as_deref().is_some_and(|p| p.rsplit('/').next() == Some(key)))
+                .find(|n| {
+                    n.agent_path
+                        .as_deref()
+                        .is_some_and(|p| p.rsplit('/').next() == Some(key))
+                })
                 .unwrap_or_else(|| panic!("missing {key} at {w}x{h}"));
             assert!(
                 n.bounds.width > 0.0
@@ -2132,12 +1855,20 @@ fn im_titlebar_and_script_titlebar_fit_cleanly_at_minimum_sizes() {
         // Check horizontal clearance between filter button and first trailing control.
         let filter_b = &nodes
             .iter()
-            .find(|n| n.agent_path.as_deref().is_some_and(|p| p.ends_with("input-chat-filter")))
+            .find(|n| {
+                n.agent_path
+                    .as_deref()
+                    .is_some_and(|p| p.ends_with("input-chat-filter"))
+            })
             .unwrap()
             .bounds;
         let pin_b = &nodes
             .iter()
-            .find(|n| n.agent_path.as_deref().is_some_and(|p| p.ends_with("input-titlebar-pin")))
+            .find(|n| {
+                n.agent_path
+                    .as_deref()
+                    .is_some_and(|p| p.ends_with("input-titlebar-pin"))
+            })
             .unwrap()
             .bounds;
         assert!(
@@ -2166,7 +1897,11 @@ fn im_titlebar_and_script_titlebar_fit_cleanly_at_minimum_sizes() {
         for key in ["script-title-bar", "script-window-empty-import"] {
             let n = nodes
                 .iter()
-                .find(|n| n.agent_path.as_deref().is_some_and(|p| p.rsplit('/').next() == Some(key)))
+                .find(|n| {
+                    n.agent_path
+                        .as_deref()
+                        .is_some_and(|p| p.rsplit('/').next() == Some(key))
+                })
                 .unwrap_or_else(|| panic!("missing {key} at {w}x{h}"));
             assert!(
                 n.bounds.width > 0.0
@@ -2185,65 +1920,57 @@ fn im_titlebar_and_script_titlebar_fit_cleanly_at_minimum_sizes() {
 #[test]
 fn im_composer_editor_autogrows_between_single_line_and_max_height() {
     use nana_ui_devtools::agent::AgentSession;
-    for source in [false, true] {
-        let mut f = Fixture::new(source, false, "单行草稿");
-        f.session.set_viewport(440, 520, 1.0).unwrap();
-        f.session.flush().unwrap();
-        let single = f.bounds();
-        assert!(
-            single.height >= 30.0 && single.height <= 56.0,
-            "single-line height out of range (source={source}): {single:?}"
-        );
+    let mut f = Fixture::new(false, "单行草稿");
+    f.session.set_viewport(440, 520, 1.0).unwrap();
+    f.session.flush().unwrap();
+    let single = f.bounds();
+    assert!(
+        single.height >= 30.0 && single.height <= 56.0,
+        "single-line height out of range: {single:?}"
+    );
 
-        let three_lines = "第一行\n第二行\n第三行";
-        f.ui.draft
-            .set(Arc::new(nanatype_model::Document::plain(three_lines)));
-        f.ui.source.set(crate::ui::Source {
-            text: three_lines.into(),
-            selection: (0, 0),
-            revision: 1,
-        });
-        f.session.flush().unwrap();
-        let multi = f.bounds();
-        assert!(
-            multi.height > single.height + 15.0 && multi.height <= 126.0,
-            "multi-line height should grow (source={source}): single={single:?}, multi={multi:?}"
-        );
+    let three_lines = "第一行\n第二行\n第三行";
+    f.ui.draft
+        .set(Arc::new(nanatype_model::Document::plain(three_lines)));
+    f.session.flush().unwrap();
+    let multi = f.bounds();
+    assert!(
+        multi.height > single.height + 15.0 && multi.height <= 126.0,
+        "multi-line height should grow: single={single:?}, multi={multi:?}"
+    );
 
-        let long_lines = (1..=20)
-            .map(|i| format!("第{i}行内容"))
-            .collect::<Vec<_>>()
-            .join("\n");
-        f.ui.draft
-            .set(Arc::new(nanatype_model::Document::plain(&long_lines)));
-        f.ui.source.set(crate::ui::Source {
-            text: long_lines,
-            selection: (0, 0),
-            revision: 2,
-        });
-        f.session.flush().unwrap();
-        let capped = f.bounds();
-        assert!(
-            capped.height >= multi.height && capped.height <= 132.0,
-            "long draft should cap near 120px (source={source}): {capped:?}"
-        );
-        let send_b = f
-            .session
-            .accessibility_dump()
-            .into_iter()
-            .find(|n| n.agent_path.as_deref().is_some_and(|p| p.ends_with("input-footer-send")))
-            .unwrap()
-            .bounds;
-        assert!(
-            send_b.y + send_b.height <= 520.5,
-            "footer must remain inside 520px viewport (source={source}): {send_b:?}"
-        );
-    }
+    let long_lines = (1..=20)
+        .map(|i| format!("第{i}行内容"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    f.ui.draft
+        .set(Arc::new(nanatype_model::Document::plain(&long_lines)));
+    f.session.flush().unwrap();
+    let capped = f.bounds();
+    assert!(
+        capped.height >= multi.height && capped.height <= 132.0,
+        "long draft should cap near 120px: {capped:?}"
+    );
+    let send_b = f
+        .session
+        .accessibility_dump()
+        .into_iter()
+        .find(|n| {
+            n.agent_path
+                .as_deref()
+                .is_some_and(|p| p.ends_with("input-footer-send"))
+        })
+        .unwrap()
+        .bounds;
+    assert!(
+        send_b.y + send_b.height <= 520.5,
+        "footer must remain inside 520px viewport: {send_b:?}"
+    );
 }
 
 #[test]
 fn configured_input_opacity_updates_root_node_opacity() {
-    let mut f = Fixture::new(false, false, "");
+    let mut f = Fixture::new(false, "");
     f.session.flush().unwrap();
 
     let root_opacity = |session: &RuntimeAgentSession| {

@@ -16,7 +16,7 @@ use nanatype_i18n::Locale;
 use nanatype_settings::{ONBOARDING_STEPS, Settings};
 
 use super::{I18N, Ui};
-use crate::msg::{EditorMsg, MarkupEdit, Msg, WindowMsg};
+use crate::msg::{EditorMsg, Msg, WindowMsg};
 use crate::ui::InputPopupPanel;
 use crate::ui::kit::{self, Type, gap, icon, inset};
 use crate::windows::WindowKind;
@@ -94,7 +94,8 @@ fn step_done_key(ui: Ui, step: u8) -> Option<&'static str> {
         }
         2 => {
             popup == InputPopupPanel::Output
-                || ui.settings
+                || ui
+                    .settings
                     .with(|s| s.output.display.enabled || s.overlays.display.visible)
         }
         _ => matches!(
@@ -116,7 +117,11 @@ fn step_done_key(ui: Ui, step: u8) -> Option<&'static str> {
 fn step_meta(step: u8) -> (nana_ui::runtime::Icon, &'static str, &'static str) {
     match step {
         0 => (ti::ARROW_DOWN, "onboard-step-try", "onboard-cue-type-below"),
-        1 => (ti::ARROW_UP, "onboard-step-appearance", "onboard-cue-appearance"),
+        1 => (
+            ti::ARROW_UP,
+            "onboard-step-appearance",
+            "onboard-cue-appearance",
+        ),
         2 => (ti::ARROW_UP, "onboard-step-stream", "onboard-cue-output"),
         _ => (ti::SPARKLES, "onboard-step-tools", "onboard-cue-tools"),
     }
@@ -125,10 +130,17 @@ fn step_meta(step: u8) -> (nana_ui::runtime::Icon, &'static str, &'static str) {
 /// Compact in-input coach strip mounted above the toolbar while onboarding is active.
 pub(super) fn coach_strip(ui: Ui) -> AnyView {
     dynamic(
-        move || (ui.settings.with(|s| s.general.onboarding_done), ui.locale.get()),
+        move || {
+            (
+                ui.settings.with(|s| s.general.onboarding_done),
+                ui.locale.get(),
+            )
+        },
         move |(done, _)| {
             if *done {
-                widget(Stack::row(0.0)).key("input-onboarding-done").into_any()
+                widget(Stack::row(0.0))
+                    .key("input-onboarding-done")
+                    .into_any()
             } else {
                 strip_body(ui)
             }
@@ -362,15 +374,9 @@ fn coach_card(ui: Ui) -> AnyView {
                 } else {
                     "大家好！欢迎来到直播间～".to_owned()
                 };
-                if ui.source_mode.get_untracked() {
-                    cx.dispatch_program_all(Msg::Editor(EditorMsg::Markup(MarkupEdit::Insert(
-                        sample,
-                    ))));
-                } else {
-                    cx.dispatch_program_all(Msg::Editor(EditorMsg::Command(
-                        RichEditCommand::InsertText(sample),
-                    )));
-                }
+                cx.dispatch_program_all(Msg::Editor(EditorMsg::Command(
+                    RichEditCommand::InsertText(sample),
+                )));
                 cx.dispatch_program_all(Msg::Window(WindowMsg::Show(WindowKind::Input)));
             })
             .into_any(),

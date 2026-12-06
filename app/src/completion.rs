@@ -4,15 +4,14 @@
 
 use std::{ops::Range, sync::Arc};
 
-use nana_ui::runtime::{TextCompletion, TextCompletionEdit};
 use nanatype_i18n::Locale;
 use nanatype_model::{
-    ChatUser, Continuous, ContinuousKind, Document, Emphasis, EntranceKind, Inline, Marker,
-    Mention, Pace, VtsAction,
+    ChatUser, Continuous, ContinuousKind, Emphasis, EntranceKind, Inline, Marker, Mention, Pace,
+    VtsAction,
 };
 
 use crate::chat::Platform;
-use crate::msg::{MarkupEdit, Tool};
+use crate::msg::Tool;
 use crate::ui::I18N;
 
 /// At most this many rows are shown; the list scrolls through the rest.
@@ -544,51 +543,6 @@ pub struct Completion {
 }
 
 impl Completion {
-    /// The rows as the markup source's own popup shows them: each replaces
-    /// the token in `source` with the tag it stands for.
-    pub fn text_completions(&self, source: &str) -> Arc<[TextCompletion]> {
-        let source: Arc<str> = source.into();
-        self.items
-            .iter()
-            .map(|item| {
-                let mut stops = Vec::new();
-                let text = match &item.insert {
-                    Insert::Inline(inline) => {
-                        let mut tag = nanatype_markup::serialize(&Document::from_inlines(vec![
-                            inline.clone(),
-                        ]));
-                        // A space after a mention, so typing goes on as text.
-                        if matches!(inline, Inline::Mention(_)) {
-                            tag.push(' ');
-                        }
-                        tag
-                    }
-                    Insert::Text(text) => text.clone(),
-                    // The pair of tags, the caret between them.
-                    Insert::Tool(tool) => match crate::app::markup_for(tool) {
-                        Some(MarkupEdit::Wrap { open, close }) => {
-                            stops.push(open.len()..open.len());
-                            open + &close
-                        }
-                        _ => String::new(),
-                    },
-                };
-                TextCompletion::new(item.label.clone(), item.detail.clone())
-                    .detail(item.note.clone())
-                    .edit(TextCompletionEdit {
-                        snippet: None,
-                        variables: Default::default(),
-                        source: source.clone(),
-                        caret: self.token.range.end,
-                        range: self.token.range.clone(),
-                        text,
-                        additional: Vec::new(),
-                        stops,
-                    })
-            })
-            .collect()
-    }
-
     /// Move the choice by `delta` rows, wrapping around; the rows shown
     /// follow it.
     pub fn move_by(&mut self, delta: i32) {
@@ -1008,21 +962,6 @@ mod tests {
                 hotkey: "Wave hand".into()
             })
         );
-    }
-
-    #[test]
-    fn the_source_popup_puts_the_caret_between_the_tags() {
-        let skin = skin();
-        let items = commands(&skin, Names::default(), "wave 2", Locale::EnUs);
-        let c = Completion {
-            token: at("/wave 2").unwrap(),
-            items: items.into(),
-            selected: 0,
-            first: 0,
-        };
-        let edit = c.text_completions("/wave 2")[0].edit.clone().unwrap();
-        assert_eq!(edit.text, "[wave amp=2][/wave]");
-        assert_eq!(edit.stops, vec![12..12]);
     }
 
     #[test]

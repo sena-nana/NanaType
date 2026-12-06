@@ -66,11 +66,6 @@ fn setup(
     ui.display.set(Arc::new(core.display().clone()));
     ui.draft.set(Arc::new(Document::default()));
     ui.editor_value.set(Default::default());
-    let mut src = ui.source.get_untracked();
-    src.text.clear();
-    src.selection = (0, 0);
-    src.revision += 1;
-    ui.source.set(src);
     ui.reply.set(None);
     ui.chat.set(Arc::new(Vec::new()));
     ui.chat_target.set(None);

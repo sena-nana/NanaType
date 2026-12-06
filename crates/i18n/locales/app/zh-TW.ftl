@@ -152,7 +152,6 @@ tb-sticker-importing = 正在匯入 { $name }…
 tb-image = 圖片…
 tb-screenshake = 震動畫面
 tb-phrases = 快捷短語
-tb-source = 標記原始碼
 tb-send = 傳送
 tb-clear-format = 清除格式
 tb-more = 更多

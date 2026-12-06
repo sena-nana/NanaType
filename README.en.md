@@ -41,7 +41,7 @@ NanaType is a streaming typewriter built for VTubers. You type in the input box,
   <tr>
     <td width="50%" valign="top">
       <h4>⌨️ WYSIWYG input box</h4>
-      Edit right inside the skin preview, with line breaks exactly as they'll appear on stream. Bold, colour, outline, ruby, motion effects and timing are all supported, and you can switch to the raw markup at any time. The side panel holds commands, stickers and saved phrases.
+      Edit right inside the skin preview, with line breaks exactly as they'll appear on stream. Bold, colour, outline, ruby, motion effects and timing are all supported. The side panel holds commands, stickers and saved phrases.
     </td>
     <td width="50%" valign="top">
       <h4>🎬 Typewriter display box</h4>
@@ -107,7 +107,7 @@ For Twitch, live chat, multiple OBS outputs, stickers and more, see the **[user 
 
 ## ✍️ Dialogue markup
 
-Every effect you apply from the toolbar is stored as BBCode-style markup, shared by source mode, quick phrases and templates:
+Every effect you apply from the toolbar is stored as BBCode-style markup, shared by quick phrases and templates:
 
 ```text
 [@auto=1500]大家好！[wait=400][b][color=#e86a92]今天[/color][/b]也来[wave]打字[/wave]啦～

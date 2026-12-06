@@ -2,7 +2,7 @@
 //! the capture clock, with every audible moment recorded as an event.
 
 use nana_ui::runtime::view::IntoView;
-use nana_ui::runtime::{DocumentId, Entity, RichTextEditor, RuntimeDocument, TextArea};
+use nana_ui::runtime::{DocumentId, Entity, RichTextEditor, RuntimeDocument};
 use nana_ui_devtools::agent::{AgentSession, RuntimeAgentSession};
 use nanatype::msg::{ChatMsg, EditorMsg, Msg, SkinMsg};
 use nanatype::ui::{self, Ui, dialogue};
@@ -32,7 +32,7 @@ pub struct Rig {
     pub core: Core,
     wakes: Vec<Wake>,
     pub surfaces: Vec<Surface>,
-    input: Option<(usize, DocumentId, Entity<RichTextEditor>, Entity<TextArea>)>,
+    input: Option<(usize, DocumentId, Entity<RichTextEditor>)>,
     theme: Arc<nana_ui::CompiledTheme>,
     scenario: &'static str,
     out: PathBuf,
@@ -147,7 +147,7 @@ impl Rig {
     pub fn input(&mut self, name: &'static str, scale: f32) -> usize {
         let (mut doc, id) = self.document();
         let ui = self.ui;
-        let (_, (editor, source, _)) = doc
+        let (_, (editor, _)) = doc
             .context_mut()
             .mount_view_root(id, move || ui::input::input_window(ui))
             .unwrap();
@@ -156,7 +156,7 @@ impl Rig {
             nanatype::windows::INPUT_SIZE.1 as u32,
         );
         let index = self.add(name, doc, size, scale, false);
-        self.input = Some((index, id, editor, source));
+        self.input = Some((index, id, editor));
         index
     }
 
@@ -185,7 +185,7 @@ impl Rig {
             items: items.into_iter().take(completion::MAX_ITEMS).collect(),
             selected: 0,
         })));
-        let (i, _, editor, _) = self.input.as_ref().expect("an input window");
+        let (i, _, editor) = self.input.as_ref().expect("an input window");
         let (i, editor) = (*i, editor.stable_id());
         // a second pass once the list knows its own size
         for _ in 0..2 {
@@ -255,11 +255,6 @@ impl Rig {
         }
         if let Some(draft) = fx.replace_draft {
             self.ui.draft.set(Arc::new(draft.doc.clone()));
-            let mut src = self.ui.source.get_untracked();
-            src.text = nanatype_markup::serialize_line(&draft.doc, &draft.meta);
-            src.selection = (src.text.len(), src.text.len());
-            src.revision += 1;
-            self.ui.source.set(src);
         }
         if fx.reply_changed {
             self.ui.reply.set(self.core.pending_reply().cloned());
@@ -280,30 +275,11 @@ impl Rig {
     }
 
     fn route(&mut self, message: Msg, now: u64) {
-        if let Some((i, _, _, source)) = self.input {
-            ui::input::capture_source_selection(
-                self.ui,
-                self.surfaces[i].session.document().context(),
-                source,
-            );
-        }
         match message {
             Msg::Editor(EditorMsg::Changed(rich)) => {
                 let look = dialogue::Base::editor(&self.ui.skin.get_untracked()).look();
                 let doc = ui::rich::from_rich(&rich, &look);
                 self.ui.editor_value.set(rich);
-                self.ui.draft.set(Arc::new(doc.clone()));
-                self.cmd(Cmd::DraftChanged(doc), now);
-            }
-            Msg::Editor(EditorMsg::Markup(nanatype::msg::MarkupEdit::Typed {
-                text,
-                selection,
-            })) => {
-                let mut src = self.ui.source.get_untracked();
-                src.text = text;
-                src.selection = selection;
-                let doc = nanatype_markup::parse(&src.text).doc;
-                self.ui.source.set(src);
                 self.ui.draft.set(Arc::new(doc.clone()));
                 self.cmd(Cmd::DraftChanged(doc), now);
             }
@@ -337,7 +313,7 @@ impl Rig {
     }
 
     fn focus_editor(&mut self) {
-        if let Some((i, root, editor, _)) = self.input {
+        if let Some((i, root, editor)) = self.input {
             let session = &mut self.surfaces[i].session;
             session.flush().unwrap();
             session

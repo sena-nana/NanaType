@@ -692,13 +692,7 @@ impl App {
                         for text in self.session.speech.controller.final_text(id, text) {
                             append_snapshot(&mut self.session.speech.dictated_snapshot, &text);
                             let doc = append_plain(self.session.core.draft(), &text);
-                            self.set_source(
-                                nanatype_markup::serialize_line(
-                                    &doc,
-                                    &self.session.core.draft_meta(),
-                                ),
-                                true,
-                            );
+                            self.set_draft(doc, self.session.core.draft_meta());
                         }
                         self.session.speech.session_draft_version = self.draft.version();
                     }

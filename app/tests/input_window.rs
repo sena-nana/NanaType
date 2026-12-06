@@ -161,7 +161,7 @@ fn slim_input_workbench_fits_default_and_minimum_sizes_with_single_top_toolbar()
                     locale,
                 );
                 ui.chrome_dark.set(dark);
-                let (mut session, (_, (editor, source, _))) = common::session()
+                let (mut session, (_, (editor, _))) = common::session()
                     .themed(dark)
                     .locale(locale)
                     .scale(scale)
@@ -257,7 +257,6 @@ fn slim_input_workbench_fits_default_and_minimum_sizes_with_single_top_toolbar()
                     ed_box.width > 100.0 && ed_box.height >= 32.0,
                     "editor too small at {w}x{h}: {ed_box:?}"
                 );
-                let _ = source;
             }
         }
     }
@@ -273,11 +272,11 @@ fn status_bar_lock_badge_and_multi_character_picker_reflect_state() {
     s.overlays.history.lock = Lock::Locked;
     s.general.input_mode = InputMode::Mirror;
     let ui = Ui::new(Arc::new(s), common::skin("nanatype.halo"), Locale::ZhCn);
-    let mut session = common::session()
-        .themed(false)
-        .mount(INPUT_SIZE.0 as u32, INPUT_SIZE.1 as u32, move || {
-            input::input_window(ui)
-        });
+    let mut session = common::session().themed(false).mount(
+        INPUT_SIZE.0 as u32,
+        INPUT_SIZE.1 as u32,
+        move || input::input_window(ui),
+    );
     settle(&mut session);
 
     assert!(shown(&session, "input-status-unlock"));
@@ -314,11 +313,11 @@ fn im_chat_pane_stacks_above_floating_composer_card() {
         common::skin("nanatype.halo"),
         Locale::ZhCn,
     );
-    let mut session = common::session()
-        .themed(false)
-        .mount(INPUT_SIZE.0 as u32, INPUT_SIZE.1 as u32, move || {
-            input::input_window(ui)
-        });
+    let mut session = common::session().themed(false).mount(
+        INPUT_SIZE.0 as u32,
+        INPUT_SIZE.1 as u32,
+        move || input::input_window(ui),
+    );
     settle(&mut session);
 
     assert!(shown(&session, "input-title-bar"));
@@ -413,10 +412,11 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
     assert!(shown(&session, "input-popup-phrases"));
     click_keyed(&mut session, "input-dock-phrase-0");
     assert_eq!(ui.input_popup.get_untracked(), InputPopupPanel::Phrases);
-    assert!(take_msgs(&mut session).into_iter().any(|m| matches!(
-        m,
-        Msg::Editor(EditorMsg::InsertPhrase(0))
-    )));
+    assert!(
+        take_msgs(&mut session)
+            .into_iter()
+            .any(|m| matches!(m, Msg::Editor(EditorMsg::InsertPhrase(0))))
+    );
 
     // 3. Effects popup inserts wait + page and stays open.
     ui.input_popup.set(InputPopupPanel::Effects);
@@ -440,9 +440,11 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
     assert!(shown(&session, "input-win-toggle-history"));
     assert!(shown(&session, "input-win-toggle-danmaku"));
     click_keyed(&mut session, "input-win-toggle-script");
-    assert!(take_msgs(&mut session)
-        .into_iter()
-        .any(|m| matches!(m, Msg::Window(WindowMsg::Toggle(WindowKind::Script)))));
+    assert!(
+        take_msgs(&mut session)
+            .into_iter()
+            .any(|m| matches!(m, Msg::Window(WindowMsg::Toggle(WindowKind::Script))))
+    );
     click_keyed(&mut session, "input-win-reset-positions");
     let reset_count = take_msgs(&mut session)
         .into_iter()
@@ -450,9 +452,11 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
         .count();
     assert_eq!(reset_count, 4);
     click_keyed(&mut session, "input-output-play-sample");
-    assert!(take_msgs(&mut session)
-        .into_iter()
-        .any(|m| matches!(m, Msg::PlaySample)));
+    assert!(
+        take_msgs(&mut session)
+            .into_iter()
+            .any(|m| matches!(m, Msg::PlaySample))
+    );
     click_keyed(&mut session, "input-output-open-settings");
     assert_eq!(ui.input_popup.get_untracked(), InputPopupPanel::None);
     assert!(take_msgs(&mut session).into_iter().any(|m| matches!(
@@ -550,9 +554,11 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
     assert!(shown(&session, "input-quick-playbook"));
     assert!(shown(&session, "input-quick-cheatsheet"));
     click_keyed(&mut session, "input-quick-replay");
-    assert!(take_msgs(&mut session)
-        .into_iter()
-        .any(|m| matches!(m, Msg::Core(Cmd::Replay))));
+    assert!(
+        take_msgs(&mut session)
+            .into_iter()
+            .any(|m| matches!(m, Msg::Core(Cmd::Replay)))
+    );
     click_keyed(&mut session, "input-popup-close");
     assert_eq!(ui.input_popup.get_untracked(), InputPopupPanel::None);
     assert!(take_msgs(&mut session).into_iter().any(|m| matches!(
@@ -642,10 +648,11 @@ fn permanent_toolbar_authoring_triggers_and_popovers_work_above_editor() {
         )
         .unwrap();
     assert_eq!(ui.input_popup.get_untracked(), InputPopupPanel::Stickers);
-    assert!(take_msgs(&mut session).into_iter().any(|m| matches!(
-        m,
-        Msg::Sticker(StickerMsg::ImportFolders(_))
-    )));
+    assert!(
+        take_msgs(&mut session)
+            .into_iter()
+            .any(|m| matches!(m, Msg::Sticker(StickerMsg::ImportFolders(_))))
+    );
 }
 
 #[test]
@@ -876,7 +883,6 @@ fn every_icon_in_the_toolbar_and_footer_has_a_tooltip() {
         "tb-align",
         "tb-stroke",
         "tb-ruby",
-        "tb-source",
         "tb-cheatsheet",
     ] {
         let label = ui.now_t(key);
@@ -930,10 +936,11 @@ fn quick_settings_open_full_settings_closes_popup_and_opens_settings() {
             Locale::ZhCn,
         );
         ui.input_popup.set(InputPopupPanel::QuickSettings);
-        let mut session = common::session()
-            .themed(false)
-            .locale(Locale::ZhCn)
-            .mount(width, height, move || input::input_window(ui));
+        let mut session =
+            common::session()
+                .themed(false)
+                .locale(Locale::ZhCn)
+                .mount(width, height, move || input::input_window(ui));
         settle(&mut session);
 
         assert!(
@@ -948,8 +955,10 @@ fn quick_settings_open_full_settings_closes_popup_and_opens_settings() {
         );
         let msgs = take_msgs(&mut session);
         assert!(
-            msgs.iter()
-                .any(|m| matches!(m, Msg::Window(WindowMsg::SetInputPopup(InputPopupPanel::None)))),
+            msgs.iter().any(|m| matches!(
+                m,
+                Msg::Window(WindowMsg::SetInputPopup(InputPopupPanel::None))
+            )),
             "missing SetInputPopup(None) at width {width} (got {} messages)",
             msgs.len()
         );
@@ -959,5 +968,176 @@ fn quick_settings_open_full_settings_closes_popup_and_opens_settings() {
             "missing OpenSettings at width {width} (got {} messages)",
             msgs.len()
         );
+    }
+}
+
+#[test]
+fn anchored_popover_keeps_continuous_border_around_all_four_corners() {
+    fn rgb_dist(a: [u8; 4], b: [u8; 4]) -> i32 {
+        (a[0] as i32 - b[0] as i32).abs()
+            + (a[1] as i32 - b[1] as i32).abs()
+            + (a[2] as i32 - b[2] as i32).abs()
+    }
+
+    fn sample_physical(rgba: &[u8], w: u32, h: u32, lx: f32, ly: f32, scale: f32) -> [u8; 4] {
+        let px = ((lx * scale).floor() as i32).clamp(0, w as i32 - 1) as u32;
+        let py = ((ly * scale).floor() as i32).clamp(0, h as i32 - 1) as u32;
+        common::pixel(rgba, w, px, py)
+    }
+
+    let r = nanatype_frame::ui::kit::theme::RADIUS_MD;
+
+    for dark in [false, true] {
+        for scale in [1.0_f32, 2.0_f32] {
+            let ui = Ui::new(
+                Arc::new(compact_settings()),
+                common::skin("nanatype.halo"),
+                Locale::ZhCn,
+            );
+            ui.chrome_dark.set(dark);
+            ui.input_popup.set(InputPopupPanel::QuickSettings);
+            let mut session = common::session()
+                .themed(dark)
+                .locale(Locale::ZhCn)
+                .scale(scale)
+                .mount(INPUT_SIZE.0 as u32, INPUT_SIZE.1 as u32, move || {
+                    input::input_window(ui)
+                });
+            settle(&mut session);
+
+            let content = keyed(&session, "input-overlay-quick-settings").bounds;
+            let (ox, oy, ow, oh) = (
+                content.x - 1.0,
+                content.y - 1.0,
+                content.width + 2.0,
+                content.height + 2.0,
+            );
+            let (size, rgba) = session.screenshot_rgba().unwrap();
+
+            let top_interior = sample_physical(
+                &rgba,
+                size.width,
+                size.height,
+                ox + ow * 0.5,
+                oy + 8.0,
+                scale,
+            );
+            let bot_interior = sample_physical(
+                &rgba,
+                size.width,
+                size.height,
+                ox + ow * 0.5,
+                oy + oh - 8.0,
+                scale,
+            );
+
+            // Best border-colored pixel on the straight top and bottom edges.
+            let straight_top_border = (0..=8)
+                .map(|step| {
+                    let y = oy + (step as f32) * 0.2;
+                    sample_physical(&rgba, size.width, size.height, ox + ow * 0.5, y, scale)
+                })
+                .max_by_key(|&px| rgb_dist(px, top_interior))
+                .unwrap();
+            let straight_bot_border = (0..=8)
+                .map(|step| {
+                    let y = oy + oh - (step as f32) * 0.2;
+                    sample_physical(&rgba, size.width, size.height, ox + ow * 0.5, y, scale)
+                })
+                .max_by_key(|&px| rgb_dist(px, bot_interior))
+                .unwrap();
+
+            assert!(
+                rgb_dist(straight_top_border, top_interior) >= 12
+                    && rgb_dist(straight_bot_border, bot_interior) >= 12,
+                "expected visible straight-edge border in dark={dark} scale={scale}: top={straight_top_border:?}/{top_interior:?}, bot={straight_bot_border:?}/{bot_interior:?}"
+            );
+
+            let corners = [
+                (
+                    "top-left",
+                    ox + r,
+                    oy + r,
+                    -1.0_f32,
+                    -1.0_f32,
+                    top_interior,
+                    straight_top_border,
+                ),
+                (
+                    "top-right",
+                    ox + ow - r,
+                    oy + r,
+                    1.0_f32,
+                    -1.0_f32,
+                    top_interior,
+                    straight_top_border,
+                ),
+                (
+                    "bottom-left",
+                    ox + r,
+                    oy + oh - r,
+                    -1.0_f32,
+                    1.0_f32,
+                    bot_interior,
+                    straight_bot_border,
+                ),
+                (
+                    "bottom-right",
+                    ox + ow - r,
+                    oy + oh - r,
+                    1.0_f32,
+                    1.0_f32,
+                    bot_interior,
+                    straight_bot_border,
+                ),
+            ];
+            for (name, cx, cy, sign_x, sign_y, interior, edge_border) in corners {
+                let x0 = cx.min(cx + sign_x * r);
+                let x1 = cx.max(cx + sign_x * r);
+                let y0 = cy.min(cy + sign_y * r);
+                let y1 = cy.max(cy + sign_y * r);
+                let px_min = ((x0 * scale).floor() as i32).clamp(0, size.width as i32 - 1) as u32;
+                let px_max = ((x1 * scale).ceil() as i32).clamp(0, size.width as i32 - 1) as u32;
+                let py_min = ((y0 * scale).floor() as i32).clamp(0, size.height as i32 - 1) as u32;
+                let py_max = ((y1 * scale).ceil() as i32).clamp(0, size.height as i32 - 1) as u32;
+
+                let mut arc_pixels = Vec::new();
+                for py in py_min..=py_max {
+                    for px in px_min..=px_max {
+                        let lx = (px as f32 + 0.5) / scale;
+                        let ly = (py as f32 + 0.5) / scale;
+                        let dx = (lx - cx) * sign_x;
+                        let dy = (ly - cy) * sign_y;
+                        if dx <= 0.0 || dy <= 0.0 {
+                            continue;
+                        }
+                        let ratio = dx.min(dy) / dx.max(dy);
+                        if ratio < 0.577 {
+                            continue;
+                        }
+                        let dist = (dx * dx + dy * dy).sqrt();
+                        if (r - 0.85..=r - 0.15).contains(&dist) {
+                            arc_pixels.push(common::pixel(&rgba, size.width, px, py));
+                        }
+                    }
+                }
+                assert!(
+                    !arc_pixels.is_empty(),
+                    "no arc pixels sampled for {name} (dark={dark} scale={scale})"
+                );
+
+                let best_arc_px = arc_pixels
+                    .into_iter()
+                    .min_by_key(|&px| rgb_dist(px, edge_border))
+                    .unwrap();
+
+                let to_edge = rgb_dist(best_arc_px, edge_border);
+                let to_fill = rgb_dist(best_arc_px, interior);
+                assert!(
+                    to_edge < to_fill && to_fill >= rgb_dist(edge_border, interior) / 2,
+                    "corner {name} missing border stroke (dark={dark} scale={scale}): arc={best_arc_px:?}, edge={edge_border:?}, fill={interior:?}"
+                );
+            }
+        }
     }
 }

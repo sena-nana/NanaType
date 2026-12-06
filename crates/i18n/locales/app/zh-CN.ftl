@@ -152,7 +152,6 @@ tb-sticker-importing = 正在导入 { $name }…
 tb-image = 图片…
 tb-screenshake = 震屏
 tb-phrases = 快捷短语
-tb-source = 标记源码
 tb-send = 发送
 tb-clear-format = 清除格式
 tb-more = 更多

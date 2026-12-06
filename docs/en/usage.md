@@ -14,9 +14,8 @@ Everything about day-to-day use: streaming platforms, OBS, sessions with friends
 1. On launch the input window appears near the bottom of the screen; after that it remembers wherever you move and resize it. Closing the input window hides it to the tray and keeps your draft; press F8 to bring it back. The display and history windows are transparent overlays.
 2. Type your line straight into the input window and press **Enter** to send (Shift+Enter for a new line; you can switch to Ctrl+Enter in settings). Ctrl+↑ / ↓ recalls lines you have already sent, and Esc hides the window.
 3. Select text and use the toolbar (or Ctrl+B / I / U) to make it bold, color it, add an outline, ruby, effects or rhythm. With nothing selected, the setting applies to whatever you type next. Pauses, page breaks, sounds, expressions and other markers appear as thin vertical bars between characters and take up no layout width, so line wrapping in the input window matches the display exactly.
-4. The `</>` button on the toolbar switches to the markup source; both views edit the same line.
-5. Global hotkeys: **F8** shows the input window, **F9** brings up quick input (one plain-text line, sent as typed). Continue (past a pause) and Skip line are unbound by default; bind them under **Settings › Hotkeys**.
-6. From the tray menu you can show or hide each window, lock the overlays, switch modes and skins, and open settings. The tray icon also shows the current state: a pink dot while mirroring, grayed out when both the display and history are hidden, and a small padlock while the overlays are locked.
+4. Global hotkeys: **F8** shows the input window, **F9** brings up quick input (one plain-text line, sent as typed). Continue (past a pause) and Skip line are unbound by default; bind them under **Settings › Hotkeys**.
+5. From the tray menu you can show or hide each window, lock the overlays, switch modes and skins, and open settings. The tray icon also shows the current state: a pink dot while mirroring, grayed out when both the display and history are hidden, and a small padlock while the overlays are locked.
 
 The display, the partner display and the history window can be dragged with the left mouse button and scaled proportionally with the scroll wheel.
 
@@ -30,7 +29,7 @@ Closing a window only hides it — any enabled Spout2 / Syphon output keeps runn
 
 Input modes:
 
-Both editing modes support scrolling with the wheel / trackpad and PageUp / PageDown navigation, with Shift to extend the selection. The context menu offers undo, redo, cut, copy, paste and select all. While an IME is composing, Enter, Esc and the arrow keys go to the IME first.
+The editor supports scrolling with the wheel / trackpad and PageUp / PageDown navigation, with Shift to extend the selection. The context menu offers undo, redo, cut, copy, paste and select all. While an IME is composing, Enter, Esc and the arrow keys go to the IME first.
 
 - **Compose & send**: finish writing, then send; the display plays it back at typewriter pace.
 - **Live mirror**: the display follows your typing in real time; when you send, the line goes into history.
@@ -140,7 +139,7 @@ See [Checking for updates](updates.md).
 
 ## Line markup
 
-Lines are stored as BBCode-style markup, shared by source mode, quick phrases and templates. See [Line markup](markup.md) for the full reference.
+Lines are stored as BBCode-style markup, shared by quick phrases and templates. See [Line markup](markup.md) for the full reference.
 
 ```text
 [@auto=1500]大家好！[wait=400][b][color=#e86a92]今天[/color][/b]也来[wave]打字[/wave]啦～

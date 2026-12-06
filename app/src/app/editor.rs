@@ -1,13 +1,13 @@
 use super::{App, EditorCommand};
 use crate::completion;
-use crate::msg::{Complete, EditorMsg, MarkupEdit, Tool};
+use crate::msg::{Complete, EditorMsg, Tool};
 use nana_ui::runtime::RichEditCommand;
 use nanatype_core::Cmd;
-use nanatype_markup::{parse, serialize_line};
+use nanatype_markup::parse;
 use nanatype_model::{Document, Inline};
 
 impl App {
-    /// The input editor: markup, tools, paste and phrases.
+    /// The input editor: tools, paste and phrases.
     pub(super) fn editor_msg(&mut self, msg: EditorMsg) {
         if matches!(
             &msg,
@@ -16,7 +16,6 @@ impl App {
                 | EditorMsg::Paste
                 | EditorMsg::InsertPhrase(_)
                 | EditorMsg::InsertNewline
-                | EditorMsg::PasteImage { .. }
                 | EditorMsg::Complete(Complete::Accept(_))
         ) {
             self.draft.bump_version();
@@ -37,7 +36,6 @@ impl App {
                 self.draft.completer.caret =
                     (selection.start == selection.end).then_some(selection.end);
             }
-            EditorMsg::Markup(edit) => self.markup(edit),
             EditorMsg::Tool(tool) => self.tool(tool),
             EditorMsg::Command(command) => self.draft.rich_commands.push(command.into()),
             EditorMsg::Changed(rich) => self.editor_changed(rich),
@@ -45,11 +43,6 @@ impl App {
                 if let Some((width, height, rgba)) = self.draft.clipboard_image() {
                     self.paste_image(width, height, rgba);
                 }
-            }
-            EditorMsg::ToggleSource => {
-                let on = !self.ui.source_mode.get_untracked();
-                self.ui.source_mode.set(on);
-                self.draft.focus_editor = true;
             }
             EditorMsg::InsertPhrase(i) => {
                 if let Some(p) = self.settings.assets.phrases.get(i).cloned() {
@@ -65,15 +58,13 @@ impl App {
                         self.notice(self.ui.now_t("chat-images-unavailable"), true);
                     } else if p.send {
                         self.run(Cmd::SendMarkup(expanded));
-                    } else if self.ui.source_mode.get_untracked() {
-                        self.markup(MarkupEdit::Insert(expanded));
                     } else {
                         let parsed = parse(&expanded);
                         // A phrase starting an empty draft can also set its line
-                        // header, as inserting the markup source did before.
+                        // header.
                         if self.session.core.draft().is_blank() && parsed.meta != Default::default()
                         {
-                            self.set_source(serialize_line(&Document::new(), &parsed.meta), true);
+                            self.set_draft(Document::new(), parsed.meta);
                         }
                         let fragment = self.editor_rich(&parsed.doc);
                         self.draft
@@ -84,19 +75,10 @@ impl App {
                 }
             }
             EditorMsg::InsertNewline => {
-                if self.ui.source_mode.get_untracked() {
-                    self.markup(MarkupEdit::Insert("\n".into()));
-                } else {
-                    self.draft
-                        .rich_commands
-                        .push(nana_ui::runtime::RichEditCommand::InsertText("\n".into()).into());
-                }
+                self.draft
+                    .rich_commands
+                    .push(RichEditCommand::InsertText("\n".into()).into());
             }
-            EditorMsg::PasteImage {
-                width,
-                height,
-                rgba,
-            } => self.paste_image(width, height, rgba),
         }
     }
 
@@ -124,28 +106,18 @@ impl App {
         if !mention {
             return;
         }
-        if self.ui.source_mode.get_untracked() {
-            self.markup(MarkupEdit::Insert(" ".into()));
-        } else {
-            self.draft
-                .rich_commands
-                .push(RichEditCommand::InsertText(" ".into()).into());
-        }
+        self.draft
+            .rich_commands
+            .push(RichEditCommand::InsertText(" ".into()).into());
     }
 
     /// Open, update or close the `@` / `/` list for the text before the caret.
     pub(super) fn refresh_completion(&mut self) {
-        let token = if self.ui.source_mode.get_untracked() {
-            self.ui.source.with_untracked(|s| {
-                let (a, b) = s.selection;
-                (a == b).then(|| completion::token(&s.text, b)).flatten()
-            })
-        } else {
-            let caret = self.draft.completer.caret;
-            self.ui
-                .editor_value
-                .with_untracked(|v| caret.and_then(|c| completion::token(v.text(), c)))
-        };
+        let caret = self.draft.completer.caret;
+        let token = self
+            .ui
+            .editor_value
+            .with_untracked(|v| caret.and_then(|c| completion::token(v.text(), c)));
         let start = token.as_ref().map(|t| t.range.start);
         if self.draft.completer.dismissed.is_some() && self.draft.completer.dismissed != start {
             self.draft.completer.dismissed = None;
@@ -213,20 +185,6 @@ impl App {
         {
             self.ui.completion.set(view);
         }
-        let source = self.source_completions();
-        if self.ui.source_completions.with_untracked(|c| *c != source) {
-            self.ui.source_completions.set(source);
-        }
-    }
-
-    fn source_completions(&self) -> std::sync::Arc<[nana_ui::runtime::TextCompletion]> {
-        match &self.draft.completer.open {
-            Some(open) if self.ui.source_mode.get_untracked() => self
-                .ui
-                .source
-                .with_untracked(|src| open.text_completions(&src.text)),
-            _ => std::sync::Arc::from([]),
-        }
     }
 
     fn complete(&mut self, action: Complete) {
@@ -254,18 +212,9 @@ impl App {
                     // must not reopen on the token it just replaced.
                     self.draft.completer.dismissed = Some(range.start);
                 }
-                if self.ui.source_mode.get_untracked() {
-                    let mut src = self.ui.source.get_untracked();
-                    if src.text.get(range.clone()).is_none() {
-                        return;
-                    }
-                    src.selection = (range.start, range.end);
-                    self.ui.source.set(src);
-                } else {
-                    self.draft
-                        .rich_commands
-                        .push(RichEditCommand::Select(range).into());
-                }
+                self.draft
+                    .rich_commands
+                    .push(RichEditCommand::Select(range).into());
                 match item.insert {
                     completion::Insert::Inline(inline) => self.insert_inline(inline),
                     // A command's name: the list goes on to its arguments.
@@ -273,11 +222,7 @@ impl App {
                     // Gone the token, the effect is set where it was.
                     completion::Insert::Tool(tool) => {
                         self.draft.focus_editor = true;
-                        if self.ui.source_mode.get_untracked() {
-                            self.markup(MarkupEdit::Insert(String::new()));
-                        } else {
-                            self.draft.rich_commands.push(EditorCommand::Delete);
-                        }
+                        self.draft.rich_commands.push(EditorCommand::Delete);
                         self.tool(tool);
                     }
                 }
@@ -289,12 +234,8 @@ impl App {
     /// Put `text` in place of the selected token.
     fn replace_token(&mut self, text: String) {
         self.draft.focus_editor = true;
-        if self.ui.source_mode.get_untracked() {
-            self.markup(MarkupEdit::Insert(text));
-        } else {
-            self.draft
-                .rich_commands
-                .push(RichEditCommand::InsertText(text).into());
-        }
+        self.draft
+            .rich_commands
+            .push(RichEditCommand::InsertText(text).into());
     }
 }

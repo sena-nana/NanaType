@@ -2,8 +2,6 @@
 
 ## エディター
 editor-placeholder = セリフを入力… @ で視聴者、/ でマーカーや演出
-editor-source-placeholder = [b]マークアップ[/b]で編集できます。例：[shake]わっ！[/shake][wait=500]
-editor-source-label = マークアップのソース
 editor-label = セリフ
 marker-wait = 間 { $ms }ms
 marker-pause = 待機

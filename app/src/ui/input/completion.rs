@@ -1,8 +1,7 @@
 //! The `@` / `/` completion list of the rich editor, hung under the token
 //! being completed as an IDE does: each row names only the word it fills
 //! in, with what it does on the right. The host places it from the editor's
-//! layout (`Host::anchor_completion`); the markup source shows the same rows
-//! in its own completion popup.
+//! layout (`Host::anchor_completion`).
 //!
 //! The editor keeps focus: its keys choose a row (see
 //! `host::completion_key`), and a click fills one in.
@@ -36,16 +35,13 @@ pub struct Anchor {
 
 /// Where the list goes in the input window: its labels under the word it
 /// completes, read from the rich editor's last layout; above the line when
-/// there is no room below, and kept inside the window. None in source mode
-/// (its own popup shows the rows) or before the editor is laid out.
+/// there is no room below, and kept inside the window. None before the
+/// editor is laid out.
 pub fn anchor(
     ui: Ui,
     world: &nana_ui::runtime::UiWorld,
     editor: nana_ui::runtime::StableNodeId,
 ) -> Option<Anchor> {
-    if ui.source_mode.get_untracked() {
-        return None;
-    }
     let (start, rows) = ui
         .completion
         .with_untracked(|c| c.as_ref().map(|v| (v.start, v.items.len())))?;
@@ -80,10 +76,9 @@ pub fn anchor(
         ui.input_height.get_untracked(),
     );
     let max_w = (win_w - 2.0 * gap::TIGHT).max(1.0);
-    let (w, h) = measured.map_or(
-        (WIDTH.min(max_w), rows as f32 * ROW_ESTIMATE),
-        |b| (b.width.min(max_w), b.height),
-    );
+    let (w, h) = measured.map_or((WIDTH.min(max_w), rows as f32 * ROW_ESTIMATE), |b| {
+        (b.width.min(max_w), b.height)
+    });
     let left = (token_x - LABEL_INSET)
         .min(win_w - w - gap::TIGHT)
         .max(gap::TIGHT);
@@ -100,24 +95,9 @@ pub fn anchor(
     })
 }
 
-/// The markup source's own popup was closed (Esc reaches it before the
-/// input window's keys) while the app's list is still open.
-pub fn source_dismissed(
-    ui: Ui,
-    world: &nana_ui::runtime::UiWorld,
-    source: nana_ui::runtime::StableNodeId,
-) -> bool {
-    ui.source_mode.get_untracked()
-        && ui.completion.with_untracked(Option::is_some)
-        && world
-            .text_completion_snapshot(source)
-            .is_some_and(|s| s.dismissed)
-}
-
 pub(super) fn popup(ui: Ui) -> AnyView {
     let shown = move || {
-        !ui.source_mode.get()
-            && ui.completion_at.get().is_some()
+        ui.completion_at.get().is_some()
             && ui
                 .completion
                 .with(|c| c.as_ref().is_some_and(|v| !v.items.is_empty()))

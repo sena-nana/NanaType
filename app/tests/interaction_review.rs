@@ -84,7 +84,9 @@ impl ReviewSession {
     fn resize(&mut self, width: u32, height: u32) {
         self.width = width;
         self.height = height;
-        self.session.set_viewport(width, height, self.scale).unwrap();
+        self.session
+            .set_viewport(width, height, self.scale)
+            .unwrap();
         settle(&mut self.session);
     }
 
@@ -102,20 +104,23 @@ impl ReviewSession {
         if let Ok(dir) = std::env::var(DUMP_ENV) {
             std::fs::create_dir_all(&dir).unwrap();
             let path = std::path::Path::new(&dir).join(format!("{name}.png"));
-            image::save_buffer(path, &rgba, size.width, size.height, image::ColorType::Rgba8)
-                .unwrap();
+            image::save_buffer(
+                path,
+                &rgba,
+                size.width,
+                size.height,
+                image::ColorType::Rgba8,
+            )
+            .unwrap();
         }
     }
 
     fn maybe_keyed(&self, key: &str) -> Option<AccessibilityDumpNode> {
-        self.session
-            .accessibility_dump()
-            .into_iter()
-            .find(|n| {
-                n.agent_path
-                    .as_deref()
-                    .is_some_and(|p| p.rsplit('/').next() == Some(key))
-            })
+        self.session.accessibility_dump().into_iter().find(|n| {
+            n.agent_path
+                .as_deref()
+                .is_some_and(|p| p.rsplit('/').next() == Some(key))
+        })
     }
 
     fn keyed(&self, key: &str) -> AccessibilityDumpNode {
@@ -231,10 +236,10 @@ fn journey_a_in_input_onboarding_coach_and_slim_workbench() {
 
     coach.click_keyed("onboard-fill-sample-btn");
     let msgs = coach.apply_edits();
-    assert!(msgs.iter().any(|m| matches!(
-        m,
-        Msg::Editor(EditorMsg::Command(_)) | Msg::Editor(EditorMsg::Markup(_))
-    )));
+    assert!(
+        msgs.iter()
+            .any(|m| matches!(m, Msg::Editor(EditorMsg::Command(_))))
+    );
 
     coach.click_keyed("onboard-next-button");
     coach.apply_edits();
@@ -244,7 +249,10 @@ fn journey_a_in_input_onboarding_coach_and_slim_workbench() {
     // Clicking the real bottom `外观` capsule opens Appearance without dismissing the coach strip.
     coach.click_keyed("input-status-appearance");
     coach.apply_edits();
-    assert_eq!(coach.ui.input_popup.get_untracked(), InputPopupPanel::Appearance);
+    assert_eq!(
+        coach.ui.input_popup.get_untracked(),
+        InputPopupPanel::Appearance
+    );
     assert!(coach.maybe_keyed("input-onboarding").is_some());
     coach.click_keyed("input-status-appearance");
     coach.apply_edits();
@@ -277,7 +285,12 @@ fn journey_a_in_input_onboarding_coach_and_slim_workbench() {
     assert_eq!(coach.ui.onboard_step.get_untracked(), 3);
     coach.click_keyed("onboard-next-button");
     coach.apply_edits();
-    assert!(coach.ui.settings.with_untracked(|s| s.general.onboarding_done));
+    assert!(
+        coach
+            .ui
+            .settings
+            .with_untracked(|s| s.general.onboarding_done)
+    );
     assert_eq!(ui::effective_input_popup(coach.ui), InputPopupPanel::None);
 
     // Slim Input Workbench (440x520 default, Light)
@@ -336,20 +349,12 @@ fn journey_a_in_input_onboarding_coach_and_slim_workbench() {
 fn journey_b_floating_popups_and_appearance_cards() {
     let mut s = compact_settings();
     s.overlays.display.visible = true;
-    let mut r = ReviewSession::new(
-        Locale::ZhCn,
-        false,
-        1.0,
-        s.clone(),
-        680,
-        560,
-        |ui| {
-            ui.backup.update(|b| {
-                Arc::make_mut(b).profiles = vec![("p1".into(), "直播预设".into())];
-            });
-            input::input_window(ui)
-        },
-    );
+    let mut r = ReviewSession::new(Locale::ZhCn, false, 1.0, s.clone(), 680, 560, |ui| {
+        ui.backup.update(|b| {
+            Arc::make_mut(b).profiles = vec![("p1".into(), "直播预设".into())];
+        });
+        input::input_window(ui)
+    });
 
     // 1. Merged Live Output & Windows popup
     r.ui.input_popup.set(InputPopupPanel::Output);
@@ -380,21 +385,13 @@ fn journey_b_floating_popups_and_appearance_cards() {
     r.assert_in_viewport("input-profile-choice-p1");
     r.capture("review_popup_appearance_light");
 
-    let mut app_dark = ReviewSession::new(
-        Locale::ZhCn,
-        true,
-        1.0,
-        s.clone(),
-        680,
-        560,
-        |ui| {
-            ui.backup.update(|b| {
-                Arc::make_mut(b).profiles = vec![("p1".into(), "直播预设".into())];
-            });
-            ui.input_popup.set(InputPopupPanel::Appearance);
-            input::input_window(ui)
-        },
-    );
+    let mut app_dark = ReviewSession::new(Locale::ZhCn, true, 1.0, s.clone(), 680, 560, |ui| {
+        ui.backup.update(|b| {
+            Arc::make_mut(b).profiles = vec![("p1".into(), "直播预设".into())];
+        });
+        ui.input_popup.set(InputPopupPanel::Appearance);
+        input::input_window(ui)
+    });
     app_dark.capture("review_popup_appearance_dark");
 
     // 3. Character & Mode popups
@@ -455,7 +452,10 @@ fn journey_b_floating_popups_and_appearance_cards() {
 
     // 7. Newly migrated toolbar floating popups
     for (panel, name) in [
-        (InputPopupPanel::VoiceOptions, "review_popup_voice_options_light"),
+        (
+            InputPopupPanel::VoiceOptions,
+            "review_popup_voice_options_light",
+        ),
         (InputPopupPanel::Color, "review_popup_color_light"),
         (InputPopupPanel::Size, "review_popup_size_light"),
         (InputPopupPanel::Font, "review_popup_font_light"),
@@ -648,9 +648,10 @@ fn journey_d_expanded_qq_chat_and_script_window() {
     script_empty.capture("review_script_empty_light");
     script_empty.click_keyed("script-window-empty-import");
     let msgs = script_empty.messages();
-    assert!(msgs
-        .iter()
-        .any(|m| matches!(m, Msg::Script(ScriptMsg::OpenImport { edit: false }))));
+    assert!(
+        msgs.iter()
+            .any(|m| matches!(m, Msg::Script(ScriptMsg::OpenImport { edit: false })))
+    );
 
     let mut s_script = compact_settings();
     s_script.general.input_mode = InputMode::Script;
@@ -691,9 +692,10 @@ fn journey_d_expanded_qq_chat_and_script_window() {
     script_pop.capture("review_script_populated_light");
     script_pop.click_keyed("input-script-line-2");
     let msgs = script_pop.messages();
-    assert!(msgs
-        .iter()
-        .any(|m| matches!(m, Msg::Script(ScriptMsg::Jump(2)))));
+    assert!(
+        msgs.iter()
+            .any(|m| matches!(m, Msg::Script(ScriptMsg::Jump(2))))
+    );
 }
 
 #[test]
@@ -735,7 +737,10 @@ fn journey_e_settings_pages_search_advanced_and_playbook_cross_window() {
     r.click_keyed("playbook-action-stickers-drawer");
     let msgs = r.messages();
     assert_eq!(r.ui.input_popup.get_untracked(), InputPopupPanel::Stickers);
-    assert!(msgs.iter().any(|m| matches!(m, Msg::Window(WindowMsg::Show(WindowKind::Input)))));
+    assert!(
+        msgs.iter()
+            .any(|m| matches!(m, Msg::Window(WindowMsg::Show(WindowKind::Input))))
+    );
     assert!(msgs.iter().any(|m| matches!(
         m,
         Msg::Window(WindowMsg::SetInputPopup(InputPopupPanel::Stickers))
@@ -745,7 +750,10 @@ fn journey_e_settings_pages_search_advanced_and_playbook_cross_window() {
     r.click_keyed("playbook-action-effects-drawer");
     let msgs = r.messages();
     assert_eq!(r.ui.input_popup.get_untracked(), InputPopupPanel::Effects);
-    assert!(msgs.iter().any(|m| matches!(m, Msg::Window(WindowMsg::Show(WindowKind::Input)))));
+    assert!(
+        msgs.iter()
+            .any(|m| matches!(m, Msg::Window(WindowMsg::Show(WindowKind::Input))))
+    );
     assert!(msgs.iter().any(|m| matches!(
         m,
         Msg::Window(WindowMsg::SetInputPopup(InputPopupPanel::Effects))
