@@ -154,7 +154,7 @@ pub(super) fn popup(ui: Ui) -> AnyView {
         widget(
             Stack::column(0.0)
                 .surface(SemanticColorRole::Surface)
-                .border(SemanticColorRole::BorderSoft, super::super::kit::HAIRLINE)
+                .border(SemanticColorRole::Border, super::super::kit::HAIRLINE)
                 .radius(RadiusTier::Md)
                 .elevation(ElevationRole::Menu)
                 .gap_step(gap::step::HAIR)

@@ -187,16 +187,48 @@ pub(super) fn status_capsule(
     tone: impl Fn() -> CapsuleTone + Send + Sync + 'static,
     on_press: impl Fn() -> Msg + Send + 'static,
 ) -> AnyView {
+    let glyph = content.glyph;
+    status_capsule_bound(
+        key,
+        compact,
+        content.dot,
+        move || glyph,
+        move || accessible_label.clone(),
+        content.text,
+        tone,
+        on_press,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn status_capsule_bound(
+    key: &'static str,
+    compact: bool,
+    dot: Option<AnyView>,
+    glyph: impl Fn() -> nana_ui::runtime::Icon + Send + Sync + 'static,
+    accessible: impl Fn() -> String + Send + Sync + 'static,
+    text: Option<AnyView>,
+    tone: impl Fn() -> CapsuleTone + Send + Sync + 'static,
+    on_press: impl Fn() -> Msg + Send + 'static,
+) -> AnyView {
     if compact {
-        let b = IconButton::new(content.glyph, accessible_label.clone())
+        let initial_label = accessible();
+        let b = IconButton::new(glyph(), initial_label.clone())
             .colors_from_style()
             .size(ControlSize::Small)
-            .with_tooltip(accessible_label);
+            .with_tooltip(initial_label);
         let base = b.style.clone();
-        let tooltip = b.tooltip.clone();
         let btn = widget(b)
             .key(key)
             .bind(move |b: &mut IconButton| {
+                let next_glyph = glyph();
+                if b.icon != next_glyph {
+                    b.icon = next_glyph;
+                }
+                let next_label: Arc<str> = accessible().into();
+                if b.label != next_label {
+                    b.label = Arc::clone(&next_label);
+                }
                 let current_tone = tone();
                 let style = apply_capsule_style(&base, current_tone, true);
                 if b.style != style {
@@ -205,14 +237,17 @@ pub(super) fn status_capsule(
                 let tip = if current_tone == CapsuleTone::Active {
                     None
                 } else {
-                    tooltip.clone()
+                    Some(nana_ui::runtime::IconButtonTooltip {
+                        label: next_label,
+                        config: Default::default(),
+                    })
                 };
                 if b.tooltip != tip {
                     b.tooltip = tip;
                 }
             })
             .on_cx(move |_, _: &Activate, cx| cx.dispatch_program_all(on_press()));
-        if let Some(dot) = content.dot {
+        if let Some(dot) = dot {
             let badge = widget(Stack::row(0.0).with_layout(|l| {
                 l.position = PositionSpec::Absolute;
                 l.offset_right = Some(LengthSpec::Px(BADGE_DOT_OFFSET));
@@ -231,11 +266,22 @@ pub(super) fn status_capsule(
     }
 
     let mut row_items: Vec<AnyView> = Vec::new();
-    if let Some(dot) = content.dot {
+    if let Some(dot) = dot {
         row_items.push(dot);
     }
-    row_items.push(widget(IconGlyph::new(content.glyph).size(icon::SM).decorative()).into_any());
-    if let Some(text) = content.text {
+    let glyph_for_icon = Arc::new(glyph);
+    let glyph_read = Arc::clone(&glyph_for_icon);
+    row_items.push(
+        widget(IconGlyph::new(glyph_for_icon()).size(icon::SM).decorative())
+            .bind(move |g: &mut IconGlyph| {
+                let next = glyph_read();
+                if g.icon != next {
+                    g.icon = next;
+                }
+            })
+            .into_any(),
+    );
+    if let Some(text) = text {
         row_items.push(text);
     }
     let row = widget(
@@ -245,13 +291,17 @@ pub(super) fn status_capsule(
     )
     .children(row_items);
     let b = Button::new("")
-        .accessible_name(accessible_label)
+        .accessible_name(accessible())
         .kind(ButtonKind::Ghost)
         .size(ControlSize::Small);
     let base = b.style.clone();
     widget(b.style(apply_capsule_style(&base, CapsuleTone::Normal, false)))
         .key(key)
         .bind(move |b: &mut Button| {
+            let next_label = accessible();
+            if b.accessible_name != next_label {
+                b.accessible_name = next_label;
+            }
             let style = apply_capsule_style(&base, tone(), false);
             if b.style != style {
                 b.style = style;
@@ -310,58 +360,52 @@ fn popup_status_capsule(
 }
 
 fn appearance_status_capsule(ui: Ui, compact: bool) -> AnyView {
-    dynamic(
+    let initial_skin = active_skin_name(ui);
+    let initial_accessible = format!("{} · {initial_skin}", ui.now_t("wb-appearance"));
+    let mut label_style = Type::Micro.style();
+    Arc::make_mut(&mut label_style.layout).max_width = Some(LengthSpec::Px(SKIN_LABEL_MAX_W));
+    let text = Some(
+        widget(
+            Text::new(initial_skin)
+                .decorative()
+                .style(label_style)
+                .truncating(),
+        )
+        .bind(move |t: &mut Text| {
+            let next = active_skin_name(ui);
+            if t.value != next {
+                t.value = next;
+            }
+        })
+        .into_any(),
+    );
+    let capsule = status_capsule_bound(
+        "input-status-appearance",
+        compact,
+        None,
+        || ti::PALETTE,
+        move || format!("{} · {}", ui.now_t("wb-appearance"), active_skin_name(ui)),
+        text,
         move || {
-            (
-                ui.locale.get(),
-                ui.settings.with(|s| s.skin.id.clone()),
-                ui.skins.with(|rows| rows.len()),
-            )
+            if crate::ui::effective_input_popup(ui) == InputPopupPanel::Appearance {
+                CapsuleTone::Active
+            } else if super::onboarding::is_target(ui, super::onboarding::CoachTarget::Appearance)
+            {
+                CapsuleTone::Highlighted
+            } else {
+                CapsuleTone::Normal
+            }
         },
-        move |(_, _, _)| {
-            let skin_name = active_skin_name(ui);
-            let accessible = format!("{} · {skin_name}", ui.now_t("wb-appearance"));
-            let mut label_style = Type::Micro.style();
-            Arc::make_mut(&mut label_style.layout).max_width =
-                Some(LengthSpec::Px(SKIN_LABEL_MAX_W));
-            let text = Some(
-                widget(Text::new(skin_name).decorative().style(label_style).truncating())
-                    .into_any(),
-            );
-            let capsule = status_capsule(
-                "input-status-appearance",
-                accessible.clone(),
-                compact,
-                CapsuleContent {
-                    dot: None,
-                    glyph: ti::PALETTE,
-                    text,
-                },
-                move || {
-                    if crate::ui::effective_input_popup(ui) == InputPopupPanel::Appearance {
-                        CapsuleTone::Active
-                    } else if super::onboarding::is_target(
-                        ui,
-                        super::onboarding::CoachTarget::Appearance,
-                    ) {
-                        CapsuleTone::Highlighted
-                    } else {
-                        CapsuleTone::Normal
-                    }
-                },
-                move || toggle_popup_msg(ui, InputPopupPanel::Appearance),
-            );
-            super::popup::single_popover(
-                ui,
-                InputPopupPanel::Appearance,
-                accessible,
-                PopoverPlacement::Bottom,
-                PopoverAlignment::End,
-                capsule,
-            )
-        },
+        move || toggle_popup_msg(ui, InputPopupPanel::Appearance),
+    );
+    super::popup::single_popover(
+        ui,
+        InputPopupPanel::Appearance,
+        initial_accessible,
+        PopoverPlacement::Bottom,
+        PopoverAlignment::End,
+        capsule,
     )
-    .into_any()
 }
 
 fn output_status_capsule(ui: Ui, compact: bool) -> AnyView {
@@ -548,6 +592,7 @@ fn title_bar_with(ui: Ui, native_controls_override: Option<bool>) -> AnyView {
     .children(trailing_body);
 
     let mut bar = nana_ui::runtime::AppTitleBar::new("")
+        .edge_inset(inset::step::BAR_X)
         .drag_enabled(true)
         .show_window_controls(true);
     if let Some(native) = native_controls_override {
@@ -1002,14 +1047,14 @@ pub(super) fn appearance_card(ui: Ui) -> AnyView {
         move || {
             (
                 ui.locale.get(),
-                ui.skins.get(),
-                ui.settings.with(|s| s.skin.id.clone()),
+                ui.skins.with(|rows| Arc::as_ptr(rows) as usize),
                 ui.chrome_dark.get(),
                 super::popup::popover_width(InputPopupPanel::Appearance, ui.input_width.get())
                     < SKIN_GRID_NARROW_W,
             )
         },
-        move |(_, rows, active_id, dark, narrow)| {
+        move |(_, _, dark, narrow)| {
+            let rows = ui.skins.get_untracked();
             let cols = if *narrow { 2.0 } else { 3.0 };
             let col_pct = 100.0 / cols;
             let col_offset = -(SKIN_GRID_GAP * (cols - 1.0) / cols) - kit::HAIRLINE;
@@ -1017,7 +1062,9 @@ pub(super) fn appearance_card(ui: Ui) -> AnyView {
                 .iter()
                 .map(|row| {
                     let id = row.id.clone();
-                    let active = id == *active_id;
+                    let id_for_check = id.clone();
+                    let id_for_style = id.clone();
+                    let initial_active = ui.settings.with_untracked(|s| s.skin.id == id);
                     let backdrop = BackgroundImage::url(kit::checker_url(*dark));
                     let well = widget(
                         Stack::row(0.0)
@@ -1050,14 +1097,13 @@ pub(super) fn appearance_card(ui: Ui) -> AnyView {
                                 .decorative()
                                 .style(Type::Small.one_line()),
                         ),
-                        active.then(|| {
-                            widget(
-                                IconGlyph::new(ti::CHECK)
-                                    .size(icon::SM)
-                                    .role(SemanticColorRole::AccentOnSoft)
-                                    .decorative(),
-                            )
-                        }),
+                        widget(
+                            IconGlyph::new(ti::CHECK)
+                                .size(icon::SM)
+                                .role(SemanticColorRole::AccentOnSoft)
+                                .decorative(),
+                        )
+                        .visible(move || ui.settings.with(|s| s.skin.id == id_for_check)),
                     ));
 
                     let body = widget(
@@ -1072,10 +1118,17 @@ pub(super) fn appearance_card(ui: Ui) -> AnyView {
                         .accessible_name(row.name.clone())
                         .kind(ButtonKind::Ghost)
                         .size(ControlSize::Small)
-                        .style(skin_thumb_card_style(active));
+                        .style(skin_thumb_card_style(initial_active));
 
                     let card_btn = widget(b)
                         .key(format!("input-skin-choice-{}", row.id))
+                        .bind(move |b: &mut Button| {
+                            let active = ui.settings.with(|s| s.skin.id == id_for_style);
+                            let next = skin_thumb_card_style(active);
+                            if b.style != next {
+                                b.style = next;
+                            }
+                        })
                         .children(body)
                         .on_cx(move |_, _: &Activate, cx| {
                             let id = id.clone();
@@ -1625,6 +1678,15 @@ mod tests {
                 pin.x > filter.x + filter.width + 4.0,
                 "insufficient drag gap (native_controls={native_controls}): filter={filter:?}, pin={pin:?}"
             );
+            if !native_controls {
+                let status = find("input-chat-status");
+                assert!(
+                    (status.x - inset::BAR_X).abs() <= 1.0,
+                    "expected danmaku status strip left inset {}, got {}",
+                    inset::BAR_X,
+                    status.x
+                );
+            }
         }
     }
 }

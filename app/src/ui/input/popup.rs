@@ -1,6 +1,7 @@
 //! In-window anchored [`Popover`] hosts for the Input Workbench panels.
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
 
 use nana_ui::ButtonKind;
 use nana_ui::icons_tabler as ti;
@@ -219,6 +220,57 @@ pub(super) fn panel_content(ui: Ui, panel: InputPopupPanel) -> AnyView {
     }
 }
 
+const UNLATCHED: u8 = u8::MAX;
+
+fn encode_panel(panel: InputPopupPanel) -> u8 {
+    match panel {
+        InputPopupPanel::None => 0,
+        InputPopupPanel::Stickers => 1,
+        InputPopupPanel::Phrases => 2,
+        InputPopupPanel::Effects => 3,
+        InputPopupPanel::VoiceOptions => 4,
+        InputPopupPanel::Color => 5,
+        InputPopupPanel::Size => 6,
+        InputPopupPanel::Font => 7,
+        InputPopupPanel::Align => 8,
+        InputPopupPanel::Stroke => 9,
+        InputPopupPanel::Ruby => 10,
+        InputPopupPanel::CheatSheet => 11,
+        InputPopupPanel::MoreTools => 12,
+        InputPopupPanel::Appearance => 13,
+        InputPopupPanel::Output => 14,
+        InputPopupPanel::QuickSettings => 15,
+        InputPopupPanel::Mode => 16,
+        InputPopupPanel::Character => 17,
+        InputPopupPanel::Playbook => 18,
+    }
+}
+
+fn decode_panel(raw: u8) -> Option<InputPopupPanel> {
+    match raw {
+        0 => Some(InputPopupPanel::None),
+        1 => Some(InputPopupPanel::Stickers),
+        2 => Some(InputPopupPanel::Phrases),
+        3 => Some(InputPopupPanel::Effects),
+        4 => Some(InputPopupPanel::VoiceOptions),
+        5 => Some(InputPopupPanel::Color),
+        6 => Some(InputPopupPanel::Size),
+        7 => Some(InputPopupPanel::Font),
+        8 => Some(InputPopupPanel::Align),
+        9 => Some(InputPopupPanel::Stroke),
+        10 => Some(InputPopupPanel::Ruby),
+        11 => Some(InputPopupPanel::CheatSheet),
+        12 => Some(InputPopupPanel::MoreTools),
+        13 => Some(InputPopupPanel::Appearance),
+        14 => Some(InputPopupPanel::Output),
+        15 => Some(InputPopupPanel::QuickSettings),
+        16 => Some(InputPopupPanel::Mode),
+        17 => Some(InputPopupPanel::Character),
+        18 => Some(InputPopupPanel::Playbook),
+        _ => None,
+    }
+}
+
 /// Wraps `trigger` in a NanaUI [`Popover`] driven by [`Ui::input_popup`].
 ///
 /// The inner content is lazily mounted on first open and latched across close
@@ -233,28 +285,32 @@ pub(super) fn anchored_popover(
     matches_panel: impl Fn(InputPopupPanel) -> bool + Send + Sync + Copy + 'static,
     active_panel: impl Fn(InputPopupPanel) -> InputPopupPanel + Send + Sync + Copy + 'static,
 ) -> AnyView {
-    let latch = Arc::new(Mutex::new(None::<InputPopupPanel>));
-    let latch_for_bind = Arc::clone(&latch);
-    let latch_for_body = Arc::clone(&latch);
+    let latch = Arc::new(AtomicU8::new(UNLATCHED));
 
     let body = dynamic(
         move || {
             let cur = crate::ui::effective_input_popup(ui);
-            let mut slot = latch_for_body.lock().unwrap();
-            if matches_panel(cur) {
-                *slot = Some(active_panel(cur));
-            }
-            (*slot, ui.locale.get())
+            let panel = if matches_panel(cur) {
+                let next = active_panel(cur);
+                latch.store(encode_panel(next), Ordering::Relaxed);
+                Some(next)
+            } else {
+                decode_panel(latch.load(Ordering::Relaxed))
+            };
+            (panel, ui.locale.get())
         },
         move |(panel, _)| {
             let Some(panel) = *panel else {
                 return widget(Stack::row(0.0)).into_any();
             };
+            let initial_h = popover_height(panel, ui.input_height.get_untracked(), placement);
             widget(
                 Stack::column(0.0)
                     .width(LengthSpec::Fill)
                     .radius(RadiusTier::Md)
-                    .with_layout(|l| {
+                    .border(SemanticColorRole::Border, kit::HAIRLINE)
+                    .with_layout(move |l| {
+                        l.height = Some(LengthSpec::Px(initial_h));
                         l.min_width = Some(LengthSpec::Px(0.0));
                         l.min_height = Some(LengthSpec::Px(0.0));
                         l.overflow_x = OverflowSpec::Hidden;
@@ -262,8 +318,17 @@ pub(super) fn anchored_popover(
                     }),
             )
             .bind(move |s: &mut Stack| {
-                let h = popover_height(panel, ui.input_height.get(), placement);
-                s.layout_mut().height = Some(LengthSpec::Px(h));
+                let cur = crate::ui::effective_input_popup(ui);
+                if !ui.close_prompt_open.get() && matches_panel(cur) {
+                    let h = popover_height(panel, ui.input_height.get(), placement);
+                    let current_h = match s.node_style().layout.height {
+                        Some(LengthSpec::Px(v)) => Some(v),
+                        _ => None,
+                    };
+                    if current_h.is_none_or(|v| (v - h).abs() > 0.5) {
+                        s.layout_mut().height = Some(LengthSpec::Px(h));
+                    }
+                }
             })
             .children(panel_content(ui, panel))
             .into_any()
@@ -295,14 +360,12 @@ pub(super) fn anchored_popover(
         if p.open != open {
             p.open = open;
         }
-        let panel = if open {
-            active_panel(cur)
-        } else {
-            latch_for_bind.lock().unwrap().unwrap_or(primary)
-        };
-        let w = popover_width(panel, ui.input_width.get());
-        if (p.width - w).abs() > 0.5 {
-            p.width = w;
+        if open {
+            let panel = active_panel(cur);
+            let w = popover_width(panel, ui.input_width.get());
+            if (p.width - w).abs() > 0.5 {
+                p.width = w;
+            }
         }
     })
     .on_cx(move |_, e: &PopoverToggled, cx| {

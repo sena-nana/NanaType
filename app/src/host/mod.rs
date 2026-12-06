@@ -517,6 +517,13 @@ impl RuntimeProgram for Host {
         message: Msg,
         context: &RuntimeProgramContext<Msg>,
     ) -> RuntimeProgramUpdate {
+        if let Msg::Window(WindowMsg::SetInputPopup(panel)) = &message {
+            if self.app.ui.input_popup.get_untracked() == *panel {
+                return RuntimeProgramUpdate::default();
+            }
+            self.app.set_input_popup(*panel);
+            return RuntimeProgramUpdate::redraw(WindowKind::Input.id());
+        }
         self.editor
             .capture_source_selection(self.app.ui, &self.docs);
         if matches!(

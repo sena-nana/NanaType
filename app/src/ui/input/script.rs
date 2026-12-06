@@ -303,6 +303,7 @@ pub(super) fn window(ui: Ui) -> AnyView {
 
     let title_bar = widget(
         nana_ui::runtime::AppTitleBar::new("")
+            .edge_inset(inset::step::BAR_X)
             .drag_enabled(true)
             .show_window_controls(true),
     )

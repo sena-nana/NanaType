@@ -1,7 +1,7 @@
 //! Bottom status & action row inside the IM composer card, plus shared phrase
 //! list and sticker drop handler.
 
-use super::top_bar::{CapsuleContent, CapsuleTone, status_capsule, toggle_popup_msg};
+use super::top_bar::{CapsuleTone, status_capsule_bound, toggle_popup_msg};
 use super::*;
 use crate::msg::{ChatMsg, EditorMsg, StickerMsg, WindowMsg};
 use crate::ui::InputPopupPanel;
@@ -239,52 +239,68 @@ fn character_button(ui: Ui) -> AnyView {
     )
 }
 
+fn mode_capsule_parts(mode: InputMode) -> (nana_ui::runtime::Icon, &'static str, &'static str) {
+    match mode {
+        InputMode::Compose => (ti::KEYBOARD, "mode-compose-short", "mode-compose"),
+        InputMode::Mirror => (ti::BOLT, "mode-mirror-short", "mode-mirror"),
+        InputMode::Script => (ti::FILE_TEXT, "mode-script-short", "mode-script"),
+    }
+}
+
 fn mode_status_capsule(ui: Ui, compact: bool) -> AnyView {
-    dynamic(
-        move || (ui.locale.get(), ui.settings.with(|s| s.general.input_mode)),
-        move |(_, mode)| {
-            let mode = *mode;
-            let (glyph, short_key, full_key) = match mode {
-                InputMode::Compose => (ti::KEYBOARD, "mode-compose-short", "mode-compose"),
-                InputMode::Mirror => (ti::BOLT, "mode-mirror-short", "mode-mirror"),
-                InputMode::Script => (ti::FILE_TEXT, "mode-script-short", "mode-script"),
-            };
-            let short_label = ui.now_t(short_key);
-            let accessible = format!("{} · {}", ui.now_t("wb-mode-title"), ui.now_t(full_key));
-            let text = Some(
-                widget(Text::new(short_label).decorative().style(Type::Micro.style())).into_any(),
-            );
-            let capsule = status_capsule(
-                "input-status-mode",
-                accessible.clone(),
-                compact,
-                CapsuleContent {
-                    dot: None,
-                    glyph,
-                    text,
-                },
-                move || {
-                    if crate::ui::effective_input_popup(ui) == InputPopupPanel::Mode {
-                        CapsuleTone::Active
-                    } else if mode == InputMode::Mirror {
-                        CapsuleTone::Warning
-                    } else {
-                        CapsuleTone::Normal
-                    }
-                },
-                move || toggle_popup_msg(ui, InputPopupPanel::Mode),
-            );
-            super::popup::single_popover(
-                ui,
-                InputPopupPanel::Mode,
-                accessible,
-                nana_ui::runtime::PopoverPlacement::Top,
-                nana_ui::runtime::PopoverAlignment::End,
-                capsule,
-            )
+    let initial_mode = ui.settings.with_untracked(|s| s.general.input_mode);
+    let (_, initial_short, initial_full) = mode_capsule_parts(initial_mode);
+    let initial_accessible = format!("{} · {}", ui.now_t("wb-mode-title"), ui.now_t(initial_full));
+    let text = Some(
+        widget(
+            Text::new(ui.now_t(initial_short))
+                .decorative()
+                .style(Type::Micro.style()),
+        )
+        .bind(move |t: &mut Text| {
+            let mode = ui.settings.with(|s| s.general.input_mode);
+            let (_, short_key, _) = mode_capsule_parts(mode);
+            let next = ui.now_t(short_key);
+            if t.value != next {
+                t.value = next;
+            }
+        })
+        .into_any(),
+    );
+    let capsule = status_capsule_bound(
+        "input-status-mode",
+        compact,
+        None,
+        move || {
+            let mode = ui.settings.with(|s| s.general.input_mode);
+            mode_capsule_parts(mode).0
         },
+        move || {
+            let mode = ui.settings.with(|s| s.general.input_mode);
+            let (_, _, full_key) = mode_capsule_parts(mode);
+            format!("{} · {}", ui.now_t("wb-mode-title"), ui.now_t(full_key))
+        },
+        text,
+        move || {
+            let mode = ui.settings.with(|s| s.general.input_mode);
+            if crate::ui::effective_input_popup(ui) == InputPopupPanel::Mode {
+                CapsuleTone::Active
+            } else if mode == InputMode::Mirror {
+                CapsuleTone::Warning
+            } else {
+                CapsuleTone::Normal
+            }
+        },
+        move || toggle_popup_msg(ui, InputPopupPanel::Mode),
+    );
+    super::popup::single_popover(
+        ui,
+        InputPopupPanel::Mode,
+        initial_accessible,
+        nana_ui::runtime::PopoverPlacement::Top,
+        nana_ui::runtime::PopoverAlignment::End,
+        capsule,
     )
-    .into_any()
 }
 
 /// Bottom action row inside the floating IM composer card: generous left/center

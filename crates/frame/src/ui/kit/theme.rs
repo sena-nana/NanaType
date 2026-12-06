@@ -501,6 +501,8 @@ pub fn compile(chrome: impl Into<Chrome>) -> Arc<CompiledTheme> {
         ))
         .with_display_name("NanaType");
     def.motion.hover_color_ms = crate::ui::motion::HOVER_MS as u16;
+    def.motion.menu_opacity_ms = crate::ui::motion::HOVER_MS as u16;
+    def.motion.menu_pop_ms = crate::ui::motion::HOVER_MS as u16;
     apply_buttons(chrome, &mut def);
     apply_scrollbar(chrome, &mut def);
     // A focused field keeps a firmer neutral edge and the focus fill, never
@@ -511,6 +513,13 @@ pub fn compile(chrome: impl Into<Chrome>) -> Arc<CompiledTheme> {
             .components
             .input
             .unwrap_or(nana_ui_core::InputRecipe::DEFAULT)
+    });
+    def.components.menu = Some(nana_ui_core::MenuRecipe {
+        surface_border: SemanticColorRole::Border,
+        ..def
+            .components
+            .menu
+            .unwrap_or(nana_ui_core::MenuRecipe::DEFAULT)
     });
     if chrome.high_contrast {
         // Outlines and rules twice as heavy, and a title bar that matches
@@ -644,6 +653,9 @@ mod tests {
             assert_eq!(selected.border, None);
             assert_eq!(selected.hovered_background, SemanticColorRole::Accent);
             assert_eq!(selected.pressed_background, SemanticColorRole::AccentOnSoft);
+
+            let menu = compiled.recipes().menu();
+            assert_eq!(menu.surface_border, SemanticColorRole::Border);
 
             let toast = compiled.recipes().toast();
             assert_eq!(toast.radius, RadiusTier::Xl);
