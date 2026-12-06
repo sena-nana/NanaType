@@ -159,8 +159,26 @@ impl WindowKind {
         Self::TrayHint,
     ];
 
-    pub fn from_id(id: WindowId) -> Option<Self> {
-        Self::ALL.into_iter().find(|k| k.id() == id)
+    pub const fn from_id(id: WindowId) -> Option<Self> {
+        const INPUT_ID: u64 = INPUT_META.id.0;
+        const DISPLAY_ID: u64 = DISPLAY_META.id.0;
+        const HISTORY_ID: u64 = HISTORY_META.id.0;
+        const DANMAKU_ID: u64 = DANMAKU_META.id.0;
+        const SCRIPT_ID: u64 = SCRIPT_META.id.0;
+        const SETTINGS_ID: u64 = SETTINGS_META.id.0;
+        const QUICK_ID: u64 = QUICK_META.id.0;
+        const TRAY_HINT_ID: u64 = TRAY_HINT_META.id.0;
+        match id.0 {
+            INPUT_ID => Some(Self::Input),
+            DISPLAY_ID => Some(Self::Display),
+            HISTORY_ID => Some(Self::History),
+            DANMAKU_ID => Some(Self::Danmaku),
+            SCRIPT_ID => Some(Self::Script),
+            SETTINGS_ID => Some(Self::Settings),
+            QUICK_ID => Some(Self::Quick),
+            TRAY_HINT_ID => Some(Self::TrayHint),
+            _ => None,
+        }
     }
 
     pub const fn tag(self) -> &'static str {

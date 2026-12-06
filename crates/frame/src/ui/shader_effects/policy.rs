@@ -3,7 +3,7 @@
 use nana_ui::{DeviceGeneration, GpuContext};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -19,6 +19,7 @@ const BUDGET_WINDOW: Duration = Duration::from_secs(1);
 /// Programs drawn this close to a device's last draw share its loss.
 const LOSS_WINDOW: Duration = Duration::from_secs(2);
 static POLICY_EPOCH: AtomicU64 = AtomicU64::new(0);
+static HAS_NOTICES: AtomicBool = AtomicBool::new(false);
 
 fn bump_policy_epoch() {
     POLICY_EPOCH.fetch_add(1, Ordering::Relaxed);
@@ -119,8 +120,9 @@ impl PolicyStore {
         matches!(self.state(hash), ShaderPolicyState::Disabled(_))
     }
 
-    pub fn has_notices(&self) -> bool {
-        !self.notices.is_empty()
+    fn push_notice(&mut self, notice: String) {
+        self.notices.push(notice);
+        HAS_NOTICES.store(true, Ordering::Release);
     }
 
     pub fn disable_reason(&self, hash: &str) -> Option<&str> {
@@ -148,6 +150,7 @@ impl PolicyStore {
     }
 
     pub fn take_notices(&mut self) -> Vec<String> {
+        HAS_NOTICES.store(false, Ordering::Release);
         std::mem::take(&mut self.notices)
     }
 
@@ -166,8 +169,7 @@ impl PolicyStore {
             self.disable_reasons.insert(hash.to_owned(), why.to_owned());
             if !was_disabled {
                 nanatype_diag::report!(crate::diag::SHADER_DISABLED; "{}: {why}", short(hash));
-                self.notices
-                    .push(format!("Skin shader {} disabled: {why}", short(hash)));
+                self.push_notice(format!("Skin shader {} disabled: {why}", short(hash)));
             }
         }
     }
@@ -186,8 +188,7 @@ impl PolicyStore {
         self.disable_reasons.insert(hash.to_owned(), err.to_owned());
         if !was_disabled {
             nanatype_diag::report!(crate::diag::SHADER_DISABLED; "{}: {err}", short(hash));
-            self.notices
-                .push(format!("Skin shader {} disabled: {err}", short(hash)));
+            self.push_notice(format!("Skin shader {} disabled: {err}", short(hash)));
         }
     }
 
@@ -311,8 +312,7 @@ impl PolicyStore {
                     }
                     let why = "over the GPU budget, now frozen";
                     nanatype_diag::report!(crate::diag::SHADER_DISABLED; "{}: {why}", short(&hash));
-                    self.notices
-                        .push(format!("Skin shader {} {why}", short(&hash)));
+                    self.push_notice(format!("Skin shader {} {why}", short(&hash)));
                 }
                 Some((hash, _)) => {
                     let throttled = self.is_throttled(&hash);
@@ -397,7 +397,7 @@ pub fn retry_disabled() {
 }
 
 pub fn has_notices() -> bool {
-    store().has_notices()
+    HAS_NOTICES.load(Ordering::Acquire)
 }
 
 pub fn take_notices() -> Vec<String> {

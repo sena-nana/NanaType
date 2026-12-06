@@ -753,6 +753,8 @@ pub enum WindowMsg {
     SetInputChat(bool),
     /// Snap Input to the nearest monitor work-area edge if the epoch is current.
     SnapInput(u64),
+    /// Flush debounced window geometry persistence after a move.
+    SaveGeometry,
 }
 
 pub enum SkinMsg {

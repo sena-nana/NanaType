@@ -14,6 +14,7 @@ use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard, Weak};
 /// it by id from the scene node, and a dropped material simply disappears.
 pub(super) struct Registry<T> {
     next: AtomicU64,
+    count: AtomicUsize,
     live: Mutex<HashMap<u64, Weak<T>>>,
 }
 
@@ -21,6 +22,7 @@ impl<T> Default for Registry<T> {
     fn default() -> Self {
         Self {
             next: AtomicU64::new(1),
+            count: AtomicUsize::new(0),
             live: Mutex::default(),
         }
     }
@@ -30,15 +32,22 @@ impl<T> Registry<T> {
     pub fn next_id(&self) -> u64 {
         self.next.fetch_add(1, Ordering::Relaxed)
     }
+    pub fn is_empty(&self) -> bool {
+        self.count.load(Ordering::Acquire) == 0
+    }
     fn live(&self) -> MutexGuard<'_, HashMap<u64, Weak<T>>> {
         self.live.lock().unwrap_or_else(|e| e.into_inner())
     }
     pub fn insert(&self, id: u64, material: &Arc<T>) {
-        self.live().insert(id, Arc::downgrade(material));
+        if self.live().insert(id, Arc::downgrade(material)).is_none() {
+            self.count.fetch_add(1, Ordering::Release);
+        }
     }
     /// For the material's `Drop`.
     pub fn remove(&self, id: u64) {
-        self.live().remove(&id);
+        if self.live().remove(&id).is_some() {
+            self.count.fetch_sub(1, Ordering::Release);
+        }
     }
     pub fn get(&self, id: u64) -> Option<Arc<T>> {
         self.live().get(&id)?.upgrade()
@@ -51,6 +60,9 @@ impl<T> Registry<T> {
     /// reference (whose `Drop` calls [`remove`](Self::remove)), must never
     /// happen under it.
     pub fn snapshot(&self) -> Vec<Arc<T>> {
+        if self.is_empty() {
+            return Vec::new();
+        }
         self.live().values().filter_map(Weak::upgrade).collect()
     }
 }
@@ -462,5 +474,32 @@ impl ttf_parser::OutlineBuilder for Outline {
     }
     fn close(&mut self) {
         self.0.close();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Registry;
+    use std::sync::Arc;
+
+    #[test]
+    fn registry_tracks_emptiness_across_insert_reinsert_and_remove() {
+        let reg = Registry::default();
+        assert!(reg.is_empty());
+        assert!(reg.snapshot().is_empty());
+
+        let first = Arc::new(1u32);
+        let second = Arc::new(2u32);
+        reg.insert(10, &first);
+        reg.insert(10, &second);
+        assert!(!reg.is_empty());
+        assert_eq!(reg.snapshot().len(), 1);
+
+        reg.remove(99);
+        assert!(!reg.is_empty());
+
+        reg.remove(10);
+        assert!(reg.is_empty());
+        assert!(reg.snapshot().is_empty());
     }
 }

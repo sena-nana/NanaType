@@ -672,17 +672,14 @@ impl Renderer {
             let Some(prepared) =
                 state.prepare(&m, &c, scale, disabled, prebuilt, &mut compile_failure)
             else {
-                m.warming.store(
-                    m.spec.static_fallback && active_compiles() > 0,
-                    Ordering::Relaxed,
-                );
+                m.set_warming(m.spec.static_fallback && active_compiles() > 0);
                 drop(state);
                 if let Some((hash, err)) = compile_failure {
                     store().record_compile_error(&hash, &err);
                 }
                 return true;
             };
-            m.warming.store(false, Ordering::Relaxed);
+            m.set_warming(false);
             if let Some(blit) = blit {
                 let shot = shot(&m, &c, scale);
                 if let Some(i) = prepared.frozen.iter().position(|f| f.key == shot.key) {

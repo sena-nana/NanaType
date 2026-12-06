@@ -161,6 +161,9 @@ impl Playback {
             self.catalog_version = None;
         }
     }
+    pub fn has_active(&self, id: WindowId) -> bool {
+        !self.slots.is_empty() && self.windows.contains_key(&id)
+    }
     pub fn take_rebuild(&mut self) -> bool {
         std::mem::take(&mut self.rebuild)
     }

@@ -76,6 +76,8 @@ const CHAT_CAP: usize = 500;
 const TRAY_ERROR_SECS: u64 = 30;
 /// How long the startup system-tray guide stays visible.
 const TRAY_HINT_MS: u64 = 8_000;
+/// Debounce delay before serializing window geometry after a move.
+const GEOMETRY_SAVE_DEBOUNCE: Duration = Duration::from_millis(300);
 
 /// Editor operations applied by the host without replacing its editing state.
 // RichEditCommand is intentionally kept inline: the command queue owns these
@@ -269,6 +271,7 @@ impl App {
             hotkeys: workers.hotkeys,
             tray: None,
             windows,
+            geometry_save_scheduled: false,
             quick: QuickBarState::default(),
             summoned: false,
             output: OutputManager::default(),
@@ -653,6 +656,15 @@ impl App {
         }
     }
 
+    pub fn schedule_geometry_save(&mut self) {
+        if self.shell.windows.geometry_dirty && !self.shell.geometry_save_scheduled {
+            self.shell.geometry_save_scheduled = true;
+            self.session
+                .scheduler
+                .save_geometry_after(GEOMETRY_SAVE_DEBOUNCE);
+        }
+    }
+
     pub fn save_geometry(&mut self) {
         let dock = self.ui.input_dock.get_untracked();
         if self.shell.windows.geometry.input_dock != Some(dock) {
@@ -661,6 +673,7 @@ impl App {
         }
         if self.shell.windows.geometry_dirty {
             self.shell.windows.geometry_dirty = false;
+            self.shell.geometry_save_scheduled = false;
             self.shell
                 .persist
                 .json(self.shell.paths.geometry(), &self.shell.windows.geometry);

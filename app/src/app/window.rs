@@ -122,6 +122,10 @@ impl App {
                     });
                 }
             }
+            WindowMsg::SaveGeometry => {
+                self.shell.geometry_save_scheduled = false;
+                self.save_geometry();
+            }
         }
     }
 

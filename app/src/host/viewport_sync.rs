@@ -99,7 +99,7 @@ pub(super) fn record_overlay_move_or_resize(
     app: &mut App,
     kind: WindowKind,
     geometry: WindowGeometry,
-) {
+) -> bool {
     app.shell.windows.record_geometry(kind, geometry);
     let (w, h) = geometry.logical_size;
     let unlocked = kind
@@ -118,5 +118,8 @@ pub(super) fn record_overlay_move_or_resize(
                 .profile(&app.appearance.skin)
                 .ok();
         app.remember_overlay_size(kind, [w, h], profile);
+        true
+    } else {
+        false
     }
 }

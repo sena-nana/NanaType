@@ -174,6 +174,8 @@ pub fn configure_edge_snap(handle: &nana_ui::WindowHandle, enabled: bool) {
 
 #[cfg(windows)]
 mod win32_edge_snap {
+    use std::cell::Cell;
+
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
     use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
     use windows::Win32::Graphics::Gdi::{
@@ -181,21 +183,79 @@ mod win32_edge_snap {
     };
     use windows::Win32::UI::HiDpi::GetDpiForWindow;
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_MENU};
-    use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
-    use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, WM_MOVING, WM_NCDESTROY};
+    use windows::Win32::UI::Shell::{
+        DefSubclassProc, GetWindowSubclass, RemoveWindowSubclass, SetWindowSubclass,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetWindowRect, WM_DPICHANGED, WM_ENTERSIZEMOVE, WM_MOVING, WM_NCDESTROY, WM_STYLECHANGED,
+        WM_THEMECHANGED,
+    };
 
     use super::{EDGE_SNAP_DISTANCE, snap_rect_edges};
 
     const EDGE_SNAP_SUBCLASS_ID: usize = 0x4E54_534E;
 
+    #[derive(Default)]
+    pub(super) struct EdgeSnapState {
+        // `(dpi, insets)` cached per HWND across `WM_MOVING` ticks so
+        // `DwmGetWindowAttribute` + `GetWindowRect` run at most once per drag/DPI session.
+        cached_insets: Cell<Option<(u32, [f64; 4])>>,
+    }
+
+    impl EdgeSnapState {
+        pub(super) fn invalidate(&self) {
+            self.cached_insets.set(None);
+        }
+
+        pub(super) fn resolve_insets(
+            &self,
+            dpi: u32,
+            compute: impl FnOnce() -> [f64; 4],
+        ) -> [f64; 4] {
+            if let Some((cached_dpi, insets)) = self.cached_insets.get()
+                && cached_dpi == dpi
+            {
+                return insets;
+            }
+            let insets = compute();
+            self.cached_insets.set(Some((dpi, insets)));
+            insets
+        }
+    }
+
     pub(super) fn configure(hwnd: isize, enabled: bool) {
         let hwnd = HWND(hwnd as *mut core::ffi::c_void);
-        // SAFETY: `hwnd` is a live window handle handed to us on its UI thread.
+        // SAFETY: `hwnd` is a live window handle handed to us on its UI thread,
+        // and any state pointer stored under `EDGE_SNAP_SUBCLASS_ID` is owned by
+        // this subclass until `RemoveWindowSubclass` succeeds here or in `WM_NCDESTROY`.
         unsafe {
+            let mut existing_ref = 0usize;
+            let installed = GetWindowSubclass(
+                hwnd,
+                Some(edge_snap_proc),
+                EDGE_SNAP_SUBCLASS_ID,
+                Some(&mut existing_ref),
+            )
+            .as_bool();
             if enabled {
-                let _ = SetWindowSubclass(hwnd, Some(edge_snap_proc), EDGE_SNAP_SUBCLASS_ID, 1);
-            } else {
-                let _ = RemoveWindowSubclass(hwnd, Some(edge_snap_proc), EDGE_SNAP_SUBCLASS_ID);
+                if !installed {
+                    let state = Box::into_raw(Box::new(EdgeSnapState::default()));
+                    if !SetWindowSubclass(
+                        hwnd,
+                        Some(edge_snap_proc),
+                        EDGE_SNAP_SUBCLASS_ID,
+                        state as usize,
+                    )
+                    .as_bool()
+                    {
+                        drop(Box::from_raw(state));
+                    }
+                }
+            } else if installed
+                && RemoveWindowSubclass(hwnd, Some(edge_snap_proc), EDGE_SNAP_SUBCLASS_ID).as_bool()
+                && existing_ref != 0
+            {
+                drop(Box::from_raw(existing_ref as *mut EdgeSnapState));
             }
         }
     }
@@ -240,10 +300,28 @@ mod win32_edge_snap {
         uid: usize,
         _ref_data: usize,
     ) -> LRESULT {
+        let ref_data = _ref_data;
         if msg == WM_NCDESTROY {
-            // SAFETY: removing our own subclass during window teardown.
-            let _ = unsafe { RemoveWindowSubclass(hwnd, Some(edge_snap_proc), uid) };
-            return unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
+            // SAFETY: removing our own subclass during window teardown; once
+            // removed no further callback can observe `ref_data`.
+            let removed =
+                unsafe { RemoveWindowSubclass(hwnd, Some(edge_snap_proc), uid) }.as_bool();
+            let result = unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
+            if removed && ref_data != 0 {
+                // SAFETY: `ref_data` came from `Box::into_raw(Box::new(EdgeSnapState::default()))`.
+                unsafe { drop(Box::from_raw(ref_data as *mut EdgeSnapState)) };
+            }
+            return result;
+        }
+        // SAFETY: while installed and prior to `WM_NCDESTROY`, `ref_data` points
+        // to the live `EdgeSnapState` allocated on the UI thread for this HWND.
+        let state = (ref_data != 0).then(|| unsafe { &*(ref_data as *const EdgeSnapState) });
+        if matches!(
+            msg,
+            WM_ENTERSIZEMOVE | WM_DPICHANGED | WM_STYLECHANGED | WM_THEMECHANGED
+        ) && let Some(state) = state
+        {
+            state.invalidate();
         }
         if msg == WM_MOVING && lparam.0 != 0 {
             // Holding Alt temporarily bypasses magnetic snapping.
@@ -263,7 +341,10 @@ mod win32_edge_snap {
                     let dpi = unsafe { GetDpiForWindow(hwnd) };
                     let scale = if dpi > 0 { f64::from(dpi) / 96.0 } else { 1.0 };
                     let threshold = EDGE_SNAP_DISTANCE * scale;
-                    let insets = invisible_insets(hwnd, scale);
+                    let insets = state.map_or_else(
+                        || invisible_insets(hwnd, scale),
+                        |s| s.resolve_insets(dpi, || invisible_insets(hwnd, scale)),
+                    );
                     let w = f64::from(rect.right - rect.left);
                     let h = f64::from(rect.bottom - rect.top);
                     let work = mi.rcWork;
@@ -355,5 +436,39 @@ mod tests {
                 [5.0, 5.0]
             );
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn edge_snap_state_reuses_same_dpi_and_invalidates_cleanly() {
+        let state = win32_edge_snap::EdgeSnapState::default();
+        let mut calls = 0usize;
+        let first = state.resolve_insets(96, || {
+            calls += 1;
+            [7.0, 0.0, 7.0, 7.0]
+        });
+        let second = state.resolve_insets(96, || {
+            calls += 1;
+            [0.0; 4]
+        });
+        assert_eq!(first, [7.0, 0.0, 7.0, 7.0]);
+        assert_eq!(second, first);
+        assert_eq!(calls, 1);
+
+        // DPI change misses cache and recomputes.
+        let scaled = state.resolve_insets(144, || {
+            calls += 1;
+            [11.0, 0.0, 11.0, 11.0]
+        });
+        assert_eq!(scaled, [11.0, 0.0, 11.0, 11.0]);
+        assert_eq!(calls, 2);
+
+        state.invalidate();
+        let recomputed = state.resolve_insets(144, || {
+            calls += 1;
+            [12.0, 0.0, 12.0, 12.0]
+        });
+        assert_eq!(recomputed, [12.0, 0.0, 12.0, 12.0]);
+        assert_eq!(calls, 3);
     }
 }

@@ -55,13 +55,13 @@ nanatype-update = { path = "crates/update" }
 nanatype-frame = { path = "crates/frame" }
 nanatype-scheduling = { path = "crates/scheduling" }
 nanatype-textmatch = { path = "crates/textmatch" }
-nana-ui-platform = { git = "https://github.com/sena-nana/NanaUI", rev = "29c943b81a0326a85e85b5ad6993dc4abeb9451b", default-features = false }
-nana-ui-core = { git = "https://github.com/sena-nana/NanaUI", rev = "29c943b81a0326a85e85b5ad6993dc4abeb9451b", default-features = false }
-nana-text = { git = "https://github.com/sena-nana/NanaUI", rev = "29c943b81a0326a85e85b5ad6993dc4abeb9451b" }
+nana-ui-platform = { git = "https://github.com/sena-nana/NanaUI", rev = "ad34011f1f93b7f0aeca68f30234adee8bbded66", default-features = false }
+nana-ui-core = { git = "https://github.com/sena-nana/NanaUI", rev = "ad34011f1f93b7f0aeca68f30234adee8bbded66", default-features = false }
+nana-text = { git = "https://github.com/sena-nana/NanaUI", rev = "ad34011f1f93b7f0aeca68f30234adee8bbded66" }
 # The same source as nana-ui's, so both see one diagnostics runtime.
-nana-diagnostics = { git = "https://github.com/sena-nana/NanaUI", rev = "29c943b81a0326a85e85b5ad6993dc4abeb9451b" }
-nana-ui-devtools = { git = "https://github.com/sena-nana/NanaUI", rev = "29c943b81a0326a85e85b5ad6993dc4abeb9451b" }
-nana-ui = { git = "https://github.com/sena-nana/NanaUI", rev = "29c943b81a0326a85e85b5ad6993dc4abeb9451b", default-features = false, features = [
+nana-diagnostics = { git = "https://github.com/sena-nana/NanaUI", rev = "ad34011f1f93b7f0aeca68f30234adee8bbded66" }
+nana-ui-devtools = { git = "https://github.com/sena-nana/NanaUI", rev = "ad34011f1f93b7f0aeca68f30234adee8bbded66" }
+nana-ui = { git = "https://github.com/sena-nana/NanaUI", rev = "ad34011f1f93b7f0aeca68f30234adee8bbded66", default-features = false, features = [
     "hosted",
     "bundled-fonts",
     "wgpu-interop",
@@ -77,8 +77,8 @@ nana-ui = { git = "https://github.com/sena-nana/NanaUI", rev = "29c943b81a0326a8
 ] }
 # NanaUI's own WGPU and Naga. Members name the backends (nanatype-frame does)
 # instead of taking every one through nana-ui's `wgpu-backends`.
-wgpu = { package = "nana-wgpu", git = "https://github.com/sena-nana/NanaUI", rev = "29c943b81a0326a85e85b5ad6993dc4abeb9451b", default-features = false, features = ["wgsl"] }
-naga = { package = "nana-naga", git = "https://github.com/sena-nana/NanaUI", rev = "29c943b81a0326a85e85b5ad6993dc4abeb9451b", default-features = false }
+wgpu = { package = "nana-wgpu", git = "https://github.com/sena-nana/NanaUI", rev = "ad34011f1f93b7f0aeca68f30234adee8bbded66", default-features = false, features = ["wgsl"] }
+naga = { package = "nana-naga", git = "https://github.com/sena-nana/NanaUI", rev = "ad34011f1f93b7f0aeca68f30234adee8bbded66", default-features = false }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 unicode-segmentation = "1"

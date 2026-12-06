@@ -505,6 +505,11 @@ impl RuntimeProgram for Host {
             self.app.set_input_popup(*panel);
             return RuntimeProgramUpdate::redraw(WindowKind::Input.id());
         }
+        if matches!(&message, Msg::Window(WindowMsg::SaveGeometry)) {
+            self.app.shell.geometry_save_scheduled = false;
+            self.app.save_geometry();
+            return RuntimeProgramUpdate::default();
+        }
         if matches!(&message, Msg::Window(WindowMsg::HideInput)) {
             self.editor.clear_menu(&mut self.docs);
         }
@@ -653,10 +658,20 @@ impl RuntimeProgram for Host {
             }
             WindowEvent::Moved { id, geometry } => {
                 if let Some(kind) = WindowKind::from_id(id) {
-                    viewport_sync::record_overlay_move_or_resize(&mut self.app, kind, geometry);
+                    let size_changed = viewport_sync::record_overlay_move_or_resize(
+                        &mut self.app,
+                        kind,
+                        geometry,
+                    );
                     if kind == WindowKind::Input {
                         self.app.on_input_moved(geometry);
                     }
+                    if !size_changed {
+                        self.app.schedule_geometry_save();
+                        return RuntimeProgramUpdate::default();
+                    }
+                } else {
+                    return RuntimeProgramUpdate::default();
                 }
             }
             WindowEvent::Resized { id, geometry } => {
@@ -837,11 +852,12 @@ impl RuntimeProgram for Host {
 
     fn window_output(&self, id: WindowId) -> Option<nana_ui::WindowOutputConfig> {
         let kind = WindowKind::from_id(id)?;
-        let sizes = self.app.ui.runtime_output_sizes.get_untracked();
-        self.app
-            .shell
-            .output
-            .config(kind, &self.app.settings, &sizes)
+        self.app.ui.runtime_output_sizes.with_untracked(|sizes| {
+            self.app
+                .shell
+                .output
+                .config(kind, &self.app.settings, sizes)
+        })
     }
 
     fn window_frame_presented(
@@ -980,8 +996,7 @@ impl RuntimeProgram for Host {
             }
             demand => demand,
         };
-        let sticker = self
-            .sticker_can_advance(id)
+        let sticker = (self.stickers.has_active(id) && self.sticker_can_advance(id))
             .then(|| {
                 self.stickers.next_at(
                     id,

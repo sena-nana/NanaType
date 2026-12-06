@@ -14,7 +14,7 @@ use nanatype_core::DisplayView;
 use nanatype_theme::{ShaderActive, ShaderProgram, ShaderSpec, ShaderTarget, Skin};
 use std::sync::{
     Arc, LazyLock, Mutex, Weak,
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicUsize, Ordering},
 };
 
 pub use policy::{
@@ -25,7 +25,7 @@ pub use policy::{
 pub(in crate::ui) use policy::disable_for_test;
 pub use renderer::{cache_stats, collect_garbage, register, set_rest_frames};
 
-use policy::{stopped, store, throttled};
+use policy::{stopped, throttled};
 
 pub(super) const RENDERER: &str = "nanatype.skin-shader-v1";
 pub(super) const SLOT_FLOATS: usize = nanatype_theme::MAX_SHADER_SLOTS * 4;
@@ -40,6 +40,7 @@ pub(super) const DRAFT_IDLE: [f32; 4] = [0., 0., 10., 0.];
 
 pub(super) static MATERIALS: LazyLock<super::effects::Registry<Material>> =
     LazyLock::new(Default::default);
+static WARMING_COUNT: AtomicUsize = AtomicUsize::new(0);
 
 fn runnable(skin: &Skin, id: &str) -> bool {
     skin.shaders
@@ -129,7 +130,7 @@ pub(super) fn stepped(spec: &ShaderSpec, now: u64) -> u64 {
 pub fn wake(ui: Stage) -> Wake {
     // A renderer can discover a compiler failure after Host::finish. Keep one
     // callback alive so its notice reaches the operator before the track sleeps.
-    if store().has_notices() {
+    if policy::has_notices() {
         return Wake::Continuous;
     }
     if warming(ui, Source::Display) {
@@ -194,7 +195,7 @@ fn display_shaders<R>(skin: &Arc<Skin>, size: [f32; 2], f: impl FnOnce(&[String]
 }
 
 pub fn preview_animating(ui: Stage) -> bool {
-    if store().has_notices() {
+    if policy::has_notices() {
         return true;
     }
     if warming(ui, Source::Preview) {
@@ -220,7 +221,7 @@ pub fn input_animating(ui: Stage) -> bool {
 
 /// When the input window's skin preview next changes.
 pub fn input_wake(ui: Stage) -> Wake {
-    if store().has_notices() {
+    if policy::has_notices() {
         return Wake::Continuous;
     }
     if warming(ui, Source::Draft) {
@@ -246,7 +247,7 @@ pub fn input_wake(ui: Stage) -> Wake {
 }
 
 pub(super) struct Material {
-    pub warming: AtomicBool,
+    warming: AtomicBool,
     /// The untransformed layout canvas; preview scaling is paint-only.
     pub logical_size: Arc<Mutex<[f32; 2]>>,
     pub id: u64,
@@ -261,8 +262,33 @@ pub(super) struct Material {
     pub slots: Box<[f32; SLOT_FLOATS]>,
 }
 
+impl Material {
+    fn new_warming(initial: bool) -> AtomicBool {
+        if initial {
+            WARMING_COUNT.fetch_add(1, Ordering::Release);
+        }
+        AtomicBool::new(initial)
+    }
+
+    pub(super) fn is_warming(&self) -> bool {
+        self.warming.load(Ordering::Relaxed)
+    }
+
+    pub(super) fn set_warming(&self, value: bool) {
+        let prev = self.warming.swap(value, Ordering::AcqRel);
+        if !prev && value {
+            WARMING_COUNT.fetch_add(1, Ordering::Release);
+        } else if prev && !value {
+            WARMING_COUNT.fetch_sub(1, Ordering::Release);
+        }
+    }
+}
+
 impl Drop for Material {
     fn drop(&mut self) {
+        if self.warming.swap(false, Ordering::AcqRel) {
+            WARMING_COUNT.fetch_sub(1, Ordering::Release);
+        }
         MATERIALS.remove(self.id);
     }
 }
@@ -341,12 +367,15 @@ pub fn owns_continue(ui: Stage, source: Source, skin: &Skin) -> bool {
 }
 
 fn warming(ui: Stage, source: Source) -> bool {
+    if WARMING_COUNT.load(Ordering::Acquire) == 0 {
+        return false;
+    }
     // View reconciliation may create/drop materials while holding reactive
     // state. Never read a signal under the global material registry lock.
     MATERIALS.snapshot().into_iter().any(|m| {
         m.source == source
             && m.spec.static_fallback
-            && m.warming.load(Ordering::Relaxed)
+            && m.is_warming()
             && if source == Source::Preview {
                 m.ui.now == ui.now && ui.live_preview.get()
             } else if source == Source::Draft {
@@ -431,7 +460,7 @@ pub fn view(
     let id = MATERIALS.next_id();
     let logical_size = Arc::new(Mutex::new([0.0; 2]));
     let material = Arc::new(Material {
-        warming: AtomicBool::new(spec.static_fallback),
+        warming: Material::new_warming(spec.static_fallback),
         logical_size: logical_size.clone(),
         id,
         ui,

@@ -23,6 +23,7 @@ pub struct ShellState {
     pub hotkeys: Hotkeys,
     pub tray: Option<Tray>,
     pub windows: WindowManager,
+    pub geometry_save_scheduled: bool,
     pub quick: QuickBarState,
     pub summoned: bool,
     pub output: OutputManager,
