@@ -4,18 +4,17 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 use nana_ui::ButtonKind;
-use nana_ui::icons_tabler as ti;
 use nana_ui::runtime::view::{AnyView, IntoView, computed, dynamic, on_mount, widget};
 use nana_ui::runtime::{
-    Activate, Button, IconButton, MutationQueue, Popover, PopoverAlignment, PopoverClosed,
-    PopoverPlacement, PopoverToggled, Stack, Text,
+    Activate, Button, MutationQueue, Popover, PopoverAlignment, PopoverClosed, PopoverPlacement,
+    PopoverToggled, Stack,
 };
-use nana_ui_core::{AlignSpec, ControlSize, LengthSpec, OverflowSpec, SemanticColorRole};
+use nana_ui_core::{ControlSize, LengthSpec, OverflowSpec, SemanticColorRole};
 
 use super::Ui;
 use crate::msg::{Msg, WindowMsg};
 use crate::ui::InputPopupPanel;
-use crate::ui::kit::{self, Type, gap, inset};
+use crate::ui::kit::{self, gap, inset};
 
 /// Minimum horizontal margin from the Input viewport edges for anchored popovers.
 const POPOVER_VIEWPORT_INSET: f32 = 8.0;
@@ -42,9 +41,15 @@ pub(super) fn popover_width(panel: InputPopupPanel, input_w: f32) -> f32 {
 /// Effective popover height clamped within the Input window's available vertical room.
 pub(super) fn popover_height(
     panel: InputPopupPanel,
-    input_h: f32,
+    ui: Ui,
     placement: PopoverPlacement,
+    tracked: bool,
 ) -> f32 {
+    let input_h = if tracked {
+        ui.input_height.get()
+    } else {
+        ui.input_height.get_untracked()
+    };
     let reserved = match placement {
         PopoverPlacement::Bottom => POPOVER_TOP_CLEARANCE,
         PopoverPlacement::Top
@@ -55,50 +60,23 @@ pub(super) fn popover_height(
         _ => POPOVER_TOOLBAR_CLEARANCE,
     };
     let max_h = (input_h - reserved).max(POPOVER_MIN_HEIGHT);
-    panel.size().1.min(max_h)
+    let preferred = if panel == InputPopupPanel::MoreTools {
+        let toolbar_w = if tracked {
+            ui.toolbar_width.get()
+        } else {
+            ui.toolbar_width.get_untracked()
+        };
+        super::toolbar::more_tools_height(super::toolbar::ToolbarLayout::for_width(toolbar_w))
+    } else {
+        panel.size().1
+    };
+    preferred.min(max_h)
 }
 
-fn authoring_popup_shell(
-    ui: Ui,
-    key: &'static str,
-    title_key: &'static str,
-    body: AnyView,
-) -> AnyView {
-    let header = widget(
-        Stack::bar(0.0)
-            .gap_step(gap::step::CONTROL)
-            .padding_step(inset::step::CARD, inset::step::BAR_Y)
-            .surface(SemanticColorRole::Surface)
-            .align(AlignSpec::Center)
-            .width(LengthSpec::Fill)
-            .with_layout(|l| l.flex_shrink = Some(0.0)),
-    )
-    .children((
-        widget(
-            Text::new(ui.now_t(title_key))
-                .style({
-                    let mut st = Type::Title.style();
-                    std::sync::Arc::make_mut(&mut st.layout).min_width = Some(LengthSpec::Px(0.0));
-                    st
-                })
-                .truncating(),
-        ),
-        widget(Stack::spacer()),
-        widget(
-            IconButton::new(ti::X, ui.now_t("playbook-close"))
-                .kind(ButtonKind::Ghost)
-                .size(ControlSize::Small)
-                .with_tooltip(ui.now_t("playbook-close")),
-        )
-        .key("input-popup-close")
-        .on_cx(move |_, _: &Activate, cx| {
-            InputPopupPanel::None.show(ui, cx);
-        }),
-    ));
-
+fn authoring_popup_shell(key: &'static str, body: AnyView) -> AnyView {
     let body_wrap = widget(
         Stack::fill_column(0.0)
-            .padding_step(inset::step::CARD, inset::step::BAR_Y)
+            .padding_step(inset::step::CARD, inset::step::PANEL)
             .with_layout(|l| {
                 l.height = Some(LengthSpec::Px(0.0));
                 l.min_height = Some(LengthSpec::Px(0.0));
@@ -118,7 +96,7 @@ fn authoring_popup_shell(
             }),
     )
     .key(key)
-    .children((header, kit::rule(), body_wrap))
+    .children(body_wrap)
     .into_any()
 }
 
@@ -126,28 +104,17 @@ fn authoring_popup_shell(
 pub(super) fn panel_content(ui: Ui, panel: InputPopupPanel) -> AnyView {
     match panel {
         InputPopupPanel::None | InputPopupPanel::Playbook => widget(Stack::row(0.0)).into_any(),
-        InputPopupPanel::Stickers => authoring_popup_shell(
-            ui,
-            "input-popup-stickers",
-            "dock-stickers",
-            super::stickers::panel(ui),
-        ),
-        InputPopupPanel::Phrases => authoring_popup_shell(
-            ui,
-            "input-popup-phrases",
-            "tb-phrases",
-            super::workspace::phrases(ui),
-        ),
-        InputPopupPanel::Effects => authoring_popup_shell(
-            ui,
-            "input-popup-effects",
-            "wb-drawer-effects",
-            super::controls::panel(ui),
-        ),
+        InputPopupPanel::Stickers => {
+            authoring_popup_shell("input-popup-stickers", super::stickers::panel(ui))
+        }
+        InputPopupPanel::Phrases => {
+            authoring_popup_shell("input-popup-phrases", super::workspace::phrases(ui))
+        }
+        InputPopupPanel::Effects => {
+            authoring_popup_shell("input-popup-effects", super::controls::panel(ui))
+        }
         InputPopupPanel::VoiceOptions => super::top_bar::overlay_card_shell(
-            ui,
             "input-popup-voice-options",
-            ui.now_t("wb-voice-options-title"),
             widget(
                 Stack::column(0.0)
                     .gap_step(gap::step::CONTROL)
@@ -172,49 +139,33 @@ pub(super) fn panel_content(ui: Ui, panel: InputPopupPanel) -> AnyView {
             ))
             .into_any(),
         ),
-        InputPopupPanel::Color => super::top_bar::overlay_card_shell(
-            ui,
-            "input-popup-color",
-            ui.now_t("tb-color"),
-            super::panels::color_panel(ui),
-        ),
-        InputPopupPanel::Size => super::top_bar::overlay_card_shell(
-            ui,
-            "input-popup-size",
-            ui.now_t("tb-size"),
-            super::panels::size_panel(ui),
-        ),
-        InputPopupPanel::Font => super::top_bar::overlay_card_shell(
-            ui,
-            "input-popup-font",
-            ui.now_t("tb-font"),
-            super::panels::font_panel(ui),
-        ),
+        InputPopupPanel::Color => {
+            super::top_bar::overlay_card_shell("input-popup-color", super::panels::color_panel(ui))
+        }
+        InputPopupPanel::Size => {
+            super::top_bar::overlay_card_shell("input-popup-size", super::panels::size_panel(ui))
+        }
+        InputPopupPanel::Font => {
+            super::top_bar::overlay_card_shell("input-popup-font", super::panels::font_panel(ui))
+        }
         InputPopupPanel::Align => super::top_bar::overlay_card_shell(
-            ui,
             "input-popup-align",
-            ui.now_t("tb-align"),
             super::panels::alignment_panel(ui),
         ),
-        InputPopupPanel::Stroke => super::top_bar::overlay_card_shell(
-            ui,
-            "input-popup-stroke",
-            ui.now_t("tb-stroke"),
-            super::panels::stroke_panel(ui),
-        ),
-        InputPopupPanel::Ruby => super::top_bar::overlay_card_shell(
-            ui,
-            "input-popup-ruby",
-            ui.now_t("tb-ruby"),
-            super::panels::ruby_panel(ui),
-        ),
+        InputPopupPanel::Stroke => {
+            super::top_bar::overlay_card_shell("input-popup-stroke", super::panels::stroke_panel(ui))
+        }
+        InputPopupPanel::Ruby => {
+            super::top_bar::overlay_card_shell("input-popup-ruby", super::panels::ruby_panel(ui))
+        }
         InputPopupPanel::CheatSheet => super::top_bar::overlay_card_shell(
-            ui,
             "input-popup-cheatsheet",
-            ui.now_t("tb-cheatsheet"),
             super::cheat_sheet::cheat_sheet(ui),
         ),
-        InputPopupPanel::MoreTools => super::toolbar::more_tools_card(ui),
+        InputPopupPanel::MoreTools => super::toolbar::more_tools_card(
+            ui,
+            super::toolbar::ToolbarLayout::for_width(ui.toolbar_width.get_untracked()),
+        ),
         InputPopupPanel::Appearance => super::top_bar::appearance_card(ui),
         InputPopupPanel::Output => super::top_bar::live_windows_card(ui),
         InputPopupPanel::QuickSettings => super::quick_settings::card(ui),
@@ -302,13 +253,15 @@ pub(super) fn anchored_popover(
             } else {
                 decode_panel(latch.load(Ordering::Relaxed))
             };
-            (panel, ui.locale.get())
+            let more_layout = (panel == Some(InputPopupPanel::MoreTools))
+                .then(|| super::toolbar::ToolbarLayout::for_width(ui.toolbar_width.get()));
+            (panel, ui.locale.get(), more_layout)
         },
-        move |(panel, _)| {
+        move |(panel, _, _)| {
             let Some(panel) = *panel else {
                 return widget(Stack::row(0.0)).into_any();
             };
-            let initial_h = (popover_height(panel, ui.input_height.get_untracked(), placement)
+            let initial_h = (popover_height(panel, ui, placement, false)
                 - 2.0 * POPOVER_BORDER_INSET)
                 .max(0.0);
             widget(
@@ -326,7 +279,7 @@ pub(super) fn anchored_popover(
             )
             .bind(move |s: &mut Stack| {
                 if active.get().is_some() {
-                    let h = (popover_height(panel, ui.input_height.get(), placement)
+                    let h = (popover_height(panel, ui, placement, true)
                         - 2.0 * POPOVER_BORDER_INSET)
                         .max(0.0);
                     let current_h = match s.node_style().layout.height {

@@ -619,56 +619,16 @@ fn title_bar_with(ui: Ui, native_controls_override: Option<bool>) -> AnyView {
 }
 
 /// Shared scrollable card shell for floating popup panels.
-pub(super) fn overlay_card_shell(
-    ui: Ui,
-    key: &'static str,
-    title: String,
-    body: AnyView,
-) -> AnyView {
-    overlay_card_shell_with_footer(ui, key, title, body, None)
+pub(super) fn overlay_card_shell(key: &'static str, body: AnyView) -> AnyView {
+    overlay_card_shell_with_footer(key, body, None)
 }
 
 /// Shared scrollable card shell with an optional pinned bottom action bar.
 pub(super) fn overlay_card_shell_with_footer(
-    ui: Ui,
     key: &'static str,
-    title: String,
     body: AnyView,
     footer: Option<AnyView>,
 ) -> AnyView {
-    let close = widget(
-        IconButton::new(ti::X, ui.now_t("playbook-close"))
-            .kind(ButtonKind::Ghost)
-            .size(ControlSize::Small)
-            .with_tooltip(ui.now_t("playbook-close")),
-    )
-    .key("input-popup-close")
-    .on_cx(move |_, _: &Activate, cx| {
-        InputPopupPanel::None.show(ui, cx);
-    });
-
-    let header = widget(
-        Stack::bar(0.0)
-            .gap_step(gap::step::CONTROL)
-            .padding_step(inset::step::CARD, inset::step::BAR_Y)
-            .surface(SemanticColorRole::Surface)
-            .align(AlignSpec::Center)
-            .with_layout(|l| l.flex_shrink = Some(0.0)),
-    )
-    .children((
-        widget(
-            Text::new(title)
-                .style({
-                    let mut st = Type::Title.style();
-                    Arc::make_mut(&mut st.layout).min_width = Some(LengthSpec::Px(0.0));
-                    st
-                })
-                .truncating(),
-        ),
-        widget(Stack::spacer()),
-        close,
-    ));
-
     let scroll = widget(ScrollView::new(ScrollAxes::Vertical).with_layout(|l| {
         l.width = Some(LengthSpec::Fill);
         l.height = Some(LengthSpec::Px(0.0));
@@ -696,8 +656,6 @@ pub(super) fn overlay_card_shell_with_footer(
     )
     .key(key)
     .children((
-        header,
-        kit::rule(),
         scroll,
         footer.map(|f| {
             widget(
@@ -1002,9 +960,7 @@ pub(super) fn live_windows_card(ui: Ui) -> AnyView {
     .into_any();
 
     overlay_card_shell_with_footer(
-        ui,
         "input-overlay-output",
-        ui.now_t("wb-live-windows-title"),
         body,
         Some(footer_actions.into_any()),
     )
@@ -1316,12 +1272,7 @@ pub(super) fn appearance_card(ui: Ui) -> AnyView {
     ))
     .into_any();
 
-    overlay_card_shell(
-        ui,
-        "input-overlay-appearance",
-        ui.now_t("wb-appearance-title"),
-        body,
-    )
+    overlay_card_shell("input-overlay-appearance", body)
 }
 
 /// Overlay card ③: Active speaker name editing and multi-character switching.
@@ -1483,13 +1434,7 @@ pub(super) fn character_card(ui: Ui) -> AnyView {
     .children((speaker_row, characters_list))
     .into_any();
 
-    overlay_card_shell_with_footer(
-        ui,
-        "input-overlay-character",
-        ui.now_t("wb-character-title"),
-        body,
-        Some(footer),
-    )
+    overlay_card_shell_with_footer("input-overlay-character", body, Some(footer))
 }
 
 /// Overlay card ④: Input Mode switcher (Compose / Mirror / Script) with descriptions.
@@ -1597,7 +1542,7 @@ pub(super) fn mode_card(ui: Ui) -> AnyView {
     )
     .into_any();
 
-    overlay_card_shell(ui, "input-overlay-mode", ui.now_t("wb-mode-title"), body)
+    overlay_card_shell("input-overlay-mode", body)
 }
 
 fn overlay_status_badge(

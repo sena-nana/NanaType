@@ -420,6 +420,8 @@ pub struct Ui {
     pub platform_tab: Signal<sources::PlatformTab>,
     /// Actual input client width, published by its layout (also in headless views).
     pub input_width: Signal<f32>,
+    /// Actual composer toolbar width, published by its layout.
+    pub toolbar_width: Signal<f32>,
     /// The sidebar's panel, pinned chat and fold state.
     pub input_dock: Signal<nanatype_settings::InputDockLayout>,
     pub diagnostics: Signal<Arc<Vec<String>>>,
@@ -560,6 +562,9 @@ impl Ui {
             #[cfg(feature = "updates")]
             update: signal(Arc::new(crate::app::update::State::default())),
             input_width: signal(crate::windows::INPUT_SIZE.0),
+            toolbar_width: signal(
+                crate::windows::INPUT_SIZE.0 - 2.0 * (kit::inset::BAR_Y + kit::HAIRLINE),
+            ),
             input_dock: signal(nanatype_settings::InputDockLayout::default()),
             platform_tab: signal(sources::PlatformTab::ALL[0]),
             diagnostics: signal(Arc::new(Vec::new())),

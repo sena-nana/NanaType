@@ -385,6 +385,7 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
     ui.input_popup.set(InputPopupPanel::Stickers);
     settle(&mut session);
     assert!(shown(&session, "input-popup-stickers"));
+    assert!(!shown(&session, "input-popup-close"));
     click_label(&mut session, "Dog", "button");
     assert_eq!(ui.input_popup.get_untracked(), InputPopupPanel::Stickers);
     assert!(take_msgs(&mut session).into_iter().any(|m| matches!(
@@ -475,7 +476,7 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
     let app_box = keyed(&session, "input-overlay-appearance").bounds;
     for _ in 0..8 {
         let node = keyed(&session, "input-skin-choice-nanatype.night");
-        if node.bounds.y >= app_box.y + 40.0
+        if node.bounds.y >= app_box.y + 4.0
             && node.bounds.y + node.bounds.height <= app_box.y + app_box.height - 4.0
         {
             click_node(&mut session, node);
@@ -499,7 +500,7 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
     assert_eq!(s.skin.id, "nanatype.night");
     for _ in 0..8 {
         let node = keyed(&session, "input-profile-choice-p1");
-        if node.bounds.y >= app_box.y + 40.0
+        if node.bounds.y >= app_box.y + 4.0
             && node.bounds.y + node.bounds.height <= app_box.y + app_box.height - 4.0
         {
             click_node(&mut session, node);
@@ -547,10 +548,11 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
     assert_eq!(s.general.input_mode, InputMode::Mirror);
     assert_eq!(ui.input_popup.get_untracked(), InputPopupPanel::None);
 
-    // 8. Quick Settings popup + close button
+    // 8. Quick Settings popup + toggle closed via trigger
     ui.input_popup.set(InputPopupPanel::QuickSettings);
     settle(&mut session);
     assert!(shown(&session, "input-overlay-quick-settings"));
+    assert!(!shown(&session, "input-popup-close"));
     assert!(shown(&session, "input-quick-playbook"));
     assert!(shown(&session, "input-quick-cheatsheet"));
     click_keyed(&mut session, "input-quick-replay");
@@ -559,7 +561,7 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
             .into_iter()
             .any(|m| matches!(m, Msg::Core(Cmd::Replay)))
     );
-    click_keyed(&mut session, "input-popup-close");
+    click_keyed(&mut session, "input-status-settings");
     assert_eq!(ui.input_popup.get_untracked(), InputPopupPanel::None);
     assert!(take_msgs(&mut session).into_iter().any(|m| matches!(
         m,
@@ -580,6 +582,10 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
         ui.input_popup.set(panel);
         settle(&mut session);
         assert!(shown(&session, key), "missing popup panel {key}");
+        assert!(
+            !shown(&session, "input-popup-close"),
+            "unexpected header close button on {key}"
+        );
     }
     ui.input_popup.set(InputPopupPanel::None);
     session.set_viewport(440, 520, 1.0).unwrap();
@@ -587,6 +593,7 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
     ui.input_popup.set(InputPopupPanel::MoreTools);
     settle(&mut session);
     assert!(shown(&session, "input-popup-more-tools"));
+    assert!(!shown(&session, "input-popup-close"));
 }
 
 #[test]

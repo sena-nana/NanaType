@@ -261,7 +261,7 @@ fn onboarding_four_steps_guide_real_input_controls_and_popups() {
     let app_box = h.keyed("input-overlay-appearance").bounds;
     for _ in 0..8 {
         let b = h.keyed("input-skin-choice-nanatype.forest").bounds;
-        if b.y >= app_box.y + 40.0 && b.y + b.height <= app_box.y + app_box.height - 4.0 {
+        if b.y >= app_box.y + 4.0 && b.y + b.height <= app_box.y + app_box.height - 4.0 {
             h.click_node(&h.keyed("input-skin-choice-nanatype.forest"));
             break;
         }

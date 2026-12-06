@@ -140,11 +140,5 @@ pub(super) fn card(ui: Ui) -> AnyView {
 
     let body = main_card.into_any();
 
-    overlay_card_shell_with_footer(
-        ui,
-        "input-overlay-quick-settings",
-        ui.now_t("wb-quick-settings-title"),
-        body,
-        Some(footer_actions),
-    )
+    overlay_card_shell_with_footer("input-overlay-quick-settings", body, Some(footer_actions))
 }
