@@ -221,11 +221,11 @@ fn slider_row() -> nana_ui::runtime::view::El<Stack> {
             .gap_step(gap::step::GROUP)
             .align(AlignSpec::Center)
             .width(LengthSpec::Fill)
-            .padding_xy(0.0, gap::HAIR)
+            .padding_xy(0.0, kit::inset::CHIP_Y)
             .with_layout(|l| {
                 // Border box: the floor takes in the padding.
                 l.min_height = Some(LengthSpec::Px(
-                    nana_ui_core::UI_METRICS.small_control_height() + 2.0 * gap::HAIR,
+                    nana_ui_core::UI_METRICS.small_control_height() + 2.0 * kit::inset::CHIP_Y,
                 ));
             }),
     )
@@ -380,7 +380,7 @@ fn font_select(ui: Ui, id: &str, history: bool) -> AnyView {
         });
     widget(
         Stack::column(0.0)
-            .gap_step(gap::step::HAIR)
+            .gap_step(gap::step::TIGHT)
             .width(LengthSpec::Fill),
     )
     .children((
@@ -406,20 +406,24 @@ fn font_select(ui: Ui, id: &str, history: bool) -> AnyView {
         ),
         widget(
             Stack::row(0.0)
-                .gap_step(gap::step::HAIR)
+                .gap_step(gap::step::TIGHT)
                 .align(AlignSpec::Center)
                 .width(LengthSpec::Fill),
         )
         .children((
             search,
-            widget(action(ui, ti::UPLOAD, "font-import"))
-                .key(surface_key("skin-font-import", history))
-                .on_cx(move |_, _: &Activate, cx| {
-                    cx.dispatch_program_all(Msg::ImportFont(FontImportFor::SkinPane {
-                        skin: import_id.clone(),
-                        history,
-                    }));
-                }),
+            widget({
+                let mut btn = action(ui, ti::UPLOAD, "font-import");
+                Arc::make_mut(&mut btn.style.layout).flex_shrink = Some(0.0);
+                btn
+            })
+            .key(surface_key("skin-font-import", history))
+            .on_cx(move |_, _: &Activate, cx| {
+                cx.dispatch_program_all(Msg::ImportFont(FontImportFor::SkinPane {
+                    skin: import_id.clone(),
+                    history,
+                }));
+            }),
         )),
     ))
     .into_any()
@@ -582,23 +586,23 @@ pub enum Host {
 /// group reads apart from the guide's card around it.
 fn guide_group(title: Option<(Icon, String)>, body: impl IntoView) -> AnyView {
     use nana_ui::runtime::IconGlyph;
-    use nana_ui_core::{RadiusTier, SemanticColorRole, SpacingStep};
+    use nana_ui_core::{RadiusTier, SemanticColorRole};
     widget(
         Stack::column(0.0)
             .gap_step(gap::step::TIGHT)
             .width(LengthSpec::Fill)
-            .padding_step(SpacingStep::Lg, SpacingStep::Md)
+            .padding_step(kit::inset::step::PANEL, kit::inset::step::BAR_Y)
             .surface(SemanticColorRole::Subtle)
-            .border(SemanticColorRole::BorderSoft, 1.0)
+            .border(SemanticColorRole::BorderSoft, kit::HAIRLINE)
             .radius(RadiusTier::Md),
     )
     .children((
         title.map(|(icon, title)| {
             widget(
                 Stack::row(0.0)
-                    .gap_step(SpacingStep::Sm)
+                    .gap_step(gap::step::TIGHT)
                     .align(AlignSpec::Center)
-                    .with_layout(|l| l.padding_bottom = Some(LengthSpec::Px(gap::HAIR))),
+                    .with_layout(|l| l.padding_bottom = Some(LengthSpec::Px(kit::inset::CHIP_Y))),
             )
             .children((
                 widget(
@@ -806,7 +810,7 @@ pub(super) fn controls(
     if guide {
         return widget(
             Stack::column(0.0)
-                .gap_step(gap::step::CONTROL)
+                .gap_step(gap::step::GROUP)
                 .width(LengthSpec::Fill),
         )
         .children((params, display, history, status))
@@ -815,7 +819,7 @@ pub(super) fn controls(
     // Keep controls mounted while the sample rerenders, preserving IME/selection.
     widget(
         Stack::column(0.0)
-            .gap_step(gap::step::CONTROL)
+            .gap_step(gap::step::GROUP)
             .width(LengthSpec::Fill),
     )
     .children((
@@ -829,10 +833,11 @@ pub(super) fn controls(
                 .gap_step(gap::step::CONTROL)
                 .align(AlignSpec::Center)
                 .width(LengthSpec::Fill)
-                .wrap(true),
+                .wrap(true)
+                .with_layout(|l| l.row_gap = Some(LengthSpec::Px(gap::TIGHT))),
         )
         .children((
-            widget(kit::grow_column(gap::HAIR)).children(status),
+            widget(kit::grow_column_step(gap::step::TIGHT)).children(status),
             widget(
                 Stack::row(0.0)
                     .gap_step(gap::step::CONTROL)

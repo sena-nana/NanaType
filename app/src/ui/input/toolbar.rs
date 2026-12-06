@@ -212,23 +212,35 @@ pub(super) fn more_tools_card(ui: Ui) -> AnyView {
                       active: fn(Ui) -> bool,
                       msg: fn() -> Msg|
      -> AnyView {
-        widget(
-            Button::new("")
+        widget({
+            let mut btn = Button::new("")
                 .accessible_name(ui.now_t(label_key))
                 .kind(ButtonKind::Ghost)
-                .size(ControlSize::Small),
-        )
+                .size(ControlSize::Small);
+            Arc::make_mut(&mut btn.style.layout).width = Some(LengthSpec::Fill);
+            btn
+        })
         .key(key_id)
         .children(
             widget(
                 Stack::row(0.0)
                     .gap_step(gap::step::TIGHT)
                     .align(AlignSpec::Center)
-                    .width(LengthSpec::Fill),
+                    .width(LengthSpec::Fill)
+                    .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
             )
             .children((
                 widget(IconGlyph::new(icon).size(icon::SM).decorative()),
-                widget(Text::new(ui.now_t(label_key)).decorative().style(Type::Label.style())),
+                widget(
+                    Text::new(ui.now_t(label_key))
+                        .decorative()
+                        .style({
+                            let mut st = Type::Label.style();
+                            Arc::make_mut(&mut st.layout).min_width = Some(LengthSpec::Px(0.0));
+                            st
+                        })
+                        .truncating(),
+                ),
                 widget(Stack::spacer()),
                 widget(
                     IconGlyph::new(ti::CHECK)
@@ -251,23 +263,35 @@ pub(super) fn more_tools_card(ui: Ui) -> AnyView {
                     label_key: &'static str,
                     target: InputPopupPanel|
      -> AnyView {
-        widget(
-            Button::new("")
+        widget({
+            let mut btn = Button::new("")
                 .accessible_name(ui.now_t(label_key))
                 .kind(ButtonKind::Ghost)
-                .size(ControlSize::Small),
-        )
+                .size(ControlSize::Small);
+            Arc::make_mut(&mut btn.style.layout).width = Some(LengthSpec::Fill);
+            btn
+        })
         .key(key_id)
         .children(
             widget(
                 Stack::row(0.0)
                     .gap_step(gap::step::TIGHT)
                     .align(AlignSpec::Center)
-                    .width(LengthSpec::Fill),
+                    .width(LengthSpec::Fill)
+                    .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
             )
             .children((
                 widget(IconGlyph::new(icon).size(icon::SM).decorative()),
-                widget(Text::new(ui.now_t(label_key)).decorative().style(Type::Label.style())),
+                widget(
+                    Text::new(ui.now_t(label_key))
+                        .decorative()
+                        .style({
+                            let mut st = Type::Label.style();
+                            Arc::make_mut(&mut st.layout).min_width = Some(LengthSpec::Px(0.0));
+                            st
+                        })
+                        .truncating(),
+                ),
                 widget(Stack::spacer()),
                 widget(
                     IconGlyph::new(ti::CHEVRON_RIGHT)
@@ -285,7 +309,7 @@ pub(super) fn more_tools_card(ui: Ui) -> AnyView {
 
     let body = widget(
         Stack::column(0.0)
-            .gap_step(gap::step::HAIR)
+            .gap_step(gap::step::TIGHT)
             .width(LengthSpec::Fill),
     )
     .children((
@@ -340,7 +364,7 @@ pub(super) fn more_tools_card(ui: Ui) -> AnyView {
 /// divider, high-frequency formatting (Bold, Color, Clear), secondary typography/outline,
 /// and right-aligned source/cheatsheet (or overflow `…` when compact).
 pub(super) fn toolbar(ui: Ui) -> AnyView {
-    let available_width = signal(920.0_f32);
+    let available_width = signal(crate::windows::INPUT_SIZE.0);
     let key = move || {
         (
             ui.locale.get(),
@@ -572,7 +596,7 @@ pub(super) fn toolbar(ui: Ui) -> AnyView {
             Stack::bar(0.0)
                 .gap_step(gap::step::HAIR)
                 .height(LengthSpec::Px(TOOLBAR_H))
-                .padding_xy(inset::CHIP_X, 2.0)
+                .padding_step(inset::step::BAR_X, inset::step::CHIP_Y)
                 .align(AlignSpec::Center)
                 .with_layout(|l| l.flex_shrink = Some(0.0)),
         )

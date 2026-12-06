@@ -25,11 +25,7 @@ pub(super) fn card(ui: Ui) -> AnyView {
             let remember = signal(false);
 
             let title = widget(Text::new(copy.title).style(Type::Title.style()));
-            let body = widget(
-                Text::new(copy.body)
-                    .style(Type::Caption.style())
-                    .color(SemanticColorRole::Muted),
-            );
+            let body = widget(Type::Lead.text(copy.body));
             let remember_box = widget(Checkbox::new(copy.remember, false))
                 .key("input-close-remember")
                 .on(move |e: &ToggleChanged| remember.set(e.checked));
@@ -74,12 +70,22 @@ pub(super) fn card(ui: Ui) -> AnyView {
 
             let buttons = widget(
                 Stack::row(0.0)
-                    .gap_step(gap::step::TIGHT)
+                    .gap_step(gap::step::CONTROL)
                     .wrap(true)
+                    .justify(JustifySpec::SpaceBetween)
                     .align(AlignSpec::Center)
                     .width(LengthSpec::Fill),
             )
-            .children((cancel_btn, widget(Stack::spacer()), tray_btn, quit_btn));
+            .children((
+                cancel_btn,
+                widget(
+                    Stack::row(0.0)
+                        .gap_step(gap::step::CONTROL)
+                        .wrap(true)
+                        .align(AlignSpec::Center),
+                )
+                .children((tray_btn, quit_btn)),
+            ));
 
             let dialog_card = widget(
                 kit::card_frame(RadiusTier::Lg)
@@ -87,6 +93,7 @@ pub(super) fn card(ui: Ui) -> AnyView {
                     .padding_step(inset::step::CARD, inset::step::CARD)
                     .width(LengthSpec::Fill)
                     .with_layout(|l| {
+                        l.min_width = Some(LengthSpec::Px(0.0));
                         l.max_width = Some(LengthSpec::Px(DIALOG_MAX_W));
                     }),
             )

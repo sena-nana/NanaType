@@ -13,10 +13,8 @@ use super::*;
 const REPLY_AVATAR: f32 = 20.0;
 /// Minimum height of the upper live chat pane.
 const MIN_CHAT_PANE_H: f32 = 120.0;
-/// Outer margin around the floating IM composer card.
-const COMPOSER_CARD_PAD_X: f32 = 8.0;
-const COMPOSER_CARD_PAD_TOP: f32 = 6.0;
-const COMPOSER_CARD_PAD_BOTTOM: f32 = 8.0;
+/// Minimum width of the no-output banner's hint text before wrapping.
+const BANNER_TEXT_MIN_W: f32 = 140.0;
 /// Bottom inset for floating toast notices so they sit above the composer card.
 const TOAST_BOTTOM_OFFSET: f32 = 138.0;
 
@@ -124,7 +122,7 @@ fn reply_bar(ui: Ui) -> AnyView {
                     .gap_step(gap::step::TIGHT)
                     .surface(SemanticColorRole::Selected)
                     .radius(RadiusTier::Full)
-                    .padding_xy(inset::CHIP_X, 0.0)
+                    .padding_step(inset::step::CHIP_X, inset::step::CHIP_Y)
                     .align(AlignSpec::Center)
                     .width(LengthSpec::Fill)
                     .with_layout(|l| {
@@ -179,62 +177,67 @@ fn no_output_banner(ui: Ui) -> AnyView {
         move || ui.locale.get(),
         move |_| {
             widget(
-                Stack::row(0.0)
-                    .wrap(true)
-                    .gap_step(gap::step::TIGHT)
-                    .padding_step(inset::step::BAR_X, inset::step::CHIP_Y)
-                    .surface(SemanticColorRole::Subtle)
-                    .align(AlignSpec::Center)
+                Stack::column(0.0)
                     .width(LengthSpec::Fill)
                     .with_layout(|l| l.flex_shrink = Some(0.0)),
             )
             .key("input-no-output-banner")
             .children((
                 widget(
-                    IconGlyph::new(ti::INFO_CIRCLE)
-                        .size(icon::SM)
-                        .role(SemanticColorRole::Warning)
-                        .decorative(),
-                ),
-                widget(Stack::row(0.0).with_layout(|l| {
-                    l.flex_grow = Some(1.0);
-                    l.flex_shrink = Some(1.0);
-                    l.min_width = Some(LengthSpec::Px(140.0));
-                }))
-                .children(widget(
-                    Text::new(ui.now_t("wb-no-output-hint"))
-                        .style(Type::Small.style())
-                        .truncating(),
+                    Stack::row(0.0)
+                        .wrap(true)
+                        .gap_step(gap::step::TIGHT)
+                        .padding_step(inset::step::BAR_X, inset::step::CHIP_Y)
+                        .surface(SemanticColorRole::Subtle)
+                        .align(AlignSpec::Center)
+                        .width(LengthSpec::Fill),
+                )
+                .children((
+                    widget(
+                        IconGlyph::new(ti::INFO_CIRCLE)
+                            .size(icon::SM)
+                            .role(SemanticColorRole::Warning)
+                            .decorative(),
+                    ),
+                    widget(Stack::row(0.0).with_layout(|l| {
+                        l.flex_grow = Some(1.0);
+                        l.flex_shrink = Some(1.0);
+                        l.min_width = Some(LengthSpec::Px(BANNER_TEXT_MIN_W));
+                    }))
+                    .children(widget(
+                        Text::new(ui.now_t("wb-no-output-hint")).style(Type::Small.style()),
+                    )),
+                    widget(
+                        Button::new(ui.now_t("wb-no-output-open-display"))
+                            .kind(ButtonKind::Subtle)
+                            .size(ControlSize::Small),
+                    )
+                    .key("input-no-output-open-display")
+                    .on_cx(|_, _: &Activate, cx| {
+                        cx.dispatch_program_all(Msg::Window(WindowMsg::Show(WindowKind::Display)));
+                        cx.dispatch_program_all(Msg::Window(WindowMsg::DismissNoOutputHint));
+                    }),
+                    widget(
+                        Button::new(ui.now_t("wb-no-output-connect-obs"))
+                            .kind(ButtonKind::Subtle)
+                            .size(ControlSize::Small),
+                    )
+                    .key("input-no-output-connect-obs")
+                    .on_cx(move |_, _: &Activate, cx| {
+                        InputPopupPanel::Output.show(ui, cx);
+                        cx.dispatch_program_all(Msg::Window(WindowMsg::DismissNoOutputHint));
+                    }),
+                    widget(
+                        IconButton::new(ti::X, ui.now_t("close-prompt-cancel"))
+                            .kind(ButtonKind::Subtle)
+                            .size(ControlSize::Small),
+                    )
+                    .key("input-no-output-dismiss")
+                    .on_cx(|_, _: &Activate, cx| {
+                        cx.dispatch_program_all(Msg::Window(WindowMsg::DismissNoOutputHint));
+                    }),
                 )),
-                widget(
-                    Button::new(ui.now_t("wb-no-output-open-display"))
-                        .kind(ButtonKind::Subtle)
-                        .size(ControlSize::Small),
-                )
-                .key("input-no-output-open-display")
-                .on_cx(|_, _: &Activate, cx| {
-                    cx.dispatch_program_all(Msg::Window(WindowMsg::Show(WindowKind::Display)));
-                    cx.dispatch_program_all(Msg::Window(WindowMsg::DismissNoOutputHint));
-                }),
-                widget(
-                    Button::new(ui.now_t("wb-no-output-connect-obs"))
-                        .kind(ButtonKind::Subtle)
-                        .size(ControlSize::Small),
-                )
-                .key("input-no-output-connect-obs")
-                .on_cx(move |_, _: &Activate, cx| {
-                    InputPopupPanel::Output.show(ui, cx);
-                    cx.dispatch_program_all(Msg::Window(WindowMsg::DismissNoOutputHint));
-                }),
-                widget(
-                    IconButton::new(ti::X, ui.now_t("close-prompt-cancel"))
-                        .kind(ButtonKind::Subtle)
-                        .size(ControlSize::Small),
-                )
-                .key("input-no-output-dismiss")
-                .on_cx(|_, _: &Activate, cx| {
-                    cx.dispatch_program_all(Msg::Window(WindowMsg::DismissNoOutputHint));
-                }),
+                kit::rule(),
             ))
             .into_any()
         },
@@ -264,60 +267,76 @@ fn playback_pill(ui: Ui) -> AnyView {
             };
             let tone = if *paused { Tone::Warning } else { Tone::Accent };
             widget(
-                Stack::row(0.0)
-                    .wrap(true)
-                    .gap_step(gap::step::TIGHT)
-                    .padding_step(inset::step::BAR_X, inset::step::CHIP_Y)
-                    .surface(SemanticColorRole::AccentSoft)
-                    .align(AlignSpec::Center)
+                Stack::column(0.0)
                     .width(LengthSpec::Fill)
                     .with_layout(|l| l.flex_shrink = Some(0.0)),
             )
             .key("input-playback-pill")
             .children((
-                kit::status_dot(tone),
                 widget(
-                    Text::new(ui.now_t(status_key))
-                        .style(Type::Small.style())
-                        .color(SemanticColorRole::AccentOnSoft)
-                        .truncating(),
-                ),
-                (*queued > 0).then(|| {
-                    kit::badge(
-                        ui.tr("status-queued-chip", &[("position", (*queued).into())]),
-                        Tone::Accent,
-                    )
-                }),
-                widget(Stack::spacer()),
-                (*paused).then(|| {
+                    Stack::row(0.0)
+                        .wrap(true)
+                        .gap_step(gap::step::TIGHT)
+                        .padding_step(inset::step::BAR_X, inset::step::CHIP_Y)
+                        .surface(SemanticColorRole::AccentSoft)
+                        .align(AlignSpec::Center)
+                        .width(LengthSpec::Fill),
+                )
+                .children((
+                    kit::status_dot(tone),
                     widget(
-                        Button::new(ui.now_t("hotkeys-continue"))
-                            .icon(ti::PLAYER_PLAY)
+                        Text::new(ui.now_t(status_key))
+                            .style({
+                                let mut st = Type::Small.style();
+                                Arc::make_mut(&mut st.layout).min_width =
+                                    Some(LengthSpec::Px(0.0));
+                                st
+                            })
+                            .color(SemanticColorRole::AccentOnSoft)
+                            .truncating(),
+                    ),
+                    (*queued > 0).then(|| {
+                        kit::badge(
+                            ui.tr("status-queued-chip", &[("position", (*queued).into())]),
+                            Tone::Accent,
+                        )
+                    }),
+                    widget(Stack::spacer()),
+                    (*paused).then(|| {
+                        widget(
+                            Button::new(ui.now_t("hotkeys-continue"))
+                                .icon(ti::PLAYER_PLAY)
+                                .icon_size(icon::SM)
+                                .kind(ButtonKind::Subtle)
+                                .size(ControlSize::Small),
+                        )
+                        .key("input-playback-continue")
+                        .on_cx(|_, _: &Activate, cx| {
+                            cx.dispatch_program_all(Msg::Core(Cmd::Continue))
+                        })
+                    }),
+                    widget(
+                        Button::new(ui.now_t("hotkeys-skip"))
+                            .icon(ti::PLAYER_SKIP_FORWARD)
                             .icon_size(icon::SM)
                             .kind(ButtonKind::Subtle)
                             .size(ControlSize::Small),
                     )
-                    .key("input-playback-continue")
-                    .on_cx(|_, _: &Activate, cx| cx.dispatch_program_all(Msg::Core(Cmd::Continue)))
-                }),
-                widget(
-                    Button::new(ui.now_t("hotkeys-skip"))
-                        .icon(ti::PLAYER_SKIP_FORWARD)
-                        .icon_size(icon::SM)
-                        .kind(ButtonKind::Subtle)
-                        .size(ControlSize::Small),
-                )
-                .key("input-playback-skip")
-                .on_cx(|_, _: &Activate, cx| cx.dispatch_program_all(Msg::Core(Cmd::Skip))),
-                widget(
-                    Button::new(ui.now_t("hotkeys-clear"))
-                        .icon(ti::TRASH)
-                        .icon_size(icon::SM)
-                        .kind(ButtonKind::Subtle)
-                        .size(ControlSize::Small),
-                )
-                .key("input-playback-clear")
-                .on_cx(|_, _: &Activate, cx| cx.dispatch_program_all(Msg::Core(Cmd::ClearDisplay))),
+                    .key("input-playback-skip")
+                    .on_cx(|_, _: &Activate, cx| cx.dispatch_program_all(Msg::Core(Cmd::Skip))),
+                    widget(
+                        Button::new(ui.now_t("hotkeys-clear"))
+                            .icon(ti::TRASH)
+                            .icon_size(icon::SM)
+                            .kind(ButtonKind::Subtle)
+                            .size(ControlSize::Small),
+                    )
+                    .key("input-playback-clear")
+                    .on_cx(|_, _: &Activate, cx| {
+                        cx.dispatch_program_all(Msg::Core(Cmd::ClearDisplay))
+                    }),
+                )),
+                kit::rule(),
             ))
             .into_any()
         },
@@ -415,7 +434,7 @@ pub fn input_window(ui: Ui) -> WithRefs<impl IntoView, (EditorRef, SourceRef, To
     let editor_frame = widget(
         Stack::column(0.0)
             .width(LengthSpec::Fill)
-            .padding_xy(inset::CARD, 4.0)
+            .padding_step(inset::step::BAR_X, inset::step::TIGHT)
             .with_layout(|l| {
                 l.min_width = Some(LengthSpec::Px(0.0));
                 l.flex_shrink = Some(0.0);
@@ -464,14 +483,15 @@ pub fn input_window(ui: Ui) -> WithRefs<impl IntoView, (EditorRef, SourceRef, To
     })
     .children((toolbar(ui), editor_frame, workspace::footer(ui)));
 
-    let composer_wrap = widget(Stack::column(0.0).width(LengthSpec::Fill).with_layout(|l| {
-        l.padding_left = Some(LengthSpec::Px(COMPOSER_CARD_PAD_X));
-        l.padding_right = Some(LengthSpec::Px(COMPOSER_CARD_PAD_X));
-        l.padding_top = Some(LengthSpec::Px(COMPOSER_CARD_PAD_TOP));
-        l.padding_bottom = Some(LengthSpec::Px(COMPOSER_CARD_PAD_BOTTOM));
-        l.min_width = Some(LengthSpec::Px(0.0));
-        l.flex_shrink = Some(0.0);
-    }))
+    let composer_wrap = widget(
+        Stack::column(0.0)
+            .width(LengthSpec::Fill)
+            .padding_step(inset::step::BAR_Y, inset::step::BAR_Y)
+            .with_layout(|l| {
+                l.min_width = Some(LengthSpec::Px(0.0));
+                l.flex_shrink = Some(0.0);
+            }),
+    )
     .visible(move || !import_in_input())
     .children(composer_card);
 

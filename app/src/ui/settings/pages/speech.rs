@@ -1,14 +1,12 @@
 use super::*;
 use crate::msg::{SpeechMsg, TtsMsg};
-use crate::ui::kit;
 use nana_ui::runtime::{ChipDismissed, TextInput, TextSubmitted};
 use nanatype_settings::{SpeechBackend, SpeechDownloadSource, SpeechModelPreset};
 use nanatype_tts::Voice;
 
 pub(super) fn settings(ui: Ui) -> AnyView {
-    widget(Stack::column(0.0).gap_step(gap::step::SECTION))
-        .children((
-            section_with(
+    crate::ui::kit::sections((
+        section_with(
                 ui,
                 "",
                 vec![
@@ -269,8 +267,7 @@ pub(super) fn settings(ui: Ui) -> AnyView {
             ),
             style_section(ui),
             tts(ui),
-        ))
-        .into_any()
+    ))
 }
 
 fn web_notice_row(ui: Ui) -> Row {
@@ -287,7 +284,7 @@ fn web_notice_row(ui: Ui) -> Row {
                 items.push(
                     widget(
                         Stack::row(0.0)
-                            .gap_step(gap::step::TIGHT)
+                            .gap_step(gap::step::CONTROL)
                             .wrap(true)
                             .align(AlignSpec::Center),
                     )
@@ -335,10 +332,10 @@ fn footprint_row(ui: Ui) -> Row {
             };
             widget(
                 Stack::column(0.0)
-                    .gap_step(gap::step::HAIR)
+                    .gap_step(gap::step::TIGHT)
                     .width(LengthSpec::Fill),
             )
-            .children((Type::Body.view(ui.now_t("speech-footprint")), hint(detail)))
+            .children((Type::Label.view(ui.now_t("speech-footprint")), hint(detail)))
             .into_any()
         },
     ))
@@ -398,7 +395,7 @@ fn preset_manage_row(ui: Ui) -> Row {
                 hint(status_text),
                 widget(
                     Stack::row(0.0)
-                        .gap_step(gap::step::TIGHT)
+                        .gap_step(gap::step::CONTROL)
                         .wrap(true)
                         .align(AlignSpec::Center),
                 )
@@ -410,71 +407,83 @@ fn preset_manage_row(ui: Ui) -> Row {
 }
 
 fn style_section(ui: Ui) -> AnyView {
-    toggled_section(
+    let enabled = |s: &Settings| s.speech.style.enabled;
+    section_with(
         ui,
         "speech-style",
-        toggle_row!(ui, "speech-style-enabled", speech.style.enabled),
-        |s| s.speech.style.enabled,
         vec![
-            toggle_row!(
-                ui,
-                "speech-style-learn-edits",
-                speech.style.learn_from_edits
-            )
-            .into_any(),
-            toggle_row!(ui, "speech-style-learn-text", speech.style.learn_from_text).into_any(),
-            row(
-                ui,
-                "speech-style-vocab-limit",
-                Some("speech-style-vocab-limit-hint"),
-                number_unit(
+            (
+                Row::inset(toggle_row!(
                     ui,
-                    (20.0, 500.0),
-                    "speech-style-vocab-unit",
-                    |s| s.speech.style.max_vocab_size as f64,
-                    |s, v| s.speech.style.max_vocab_size = v.round() as usize,
-                ),
-            )
-            .into_any(),
-            toggle_row!(ui, "speech-style-clean-fillers", speech.style.clean_fillers).into_any(),
-            row(
+                    "speech-style-enabled",
+                    speech.style.enabled
+                )),
+                None,
+            ),
+            when_on(
                 ui,
-                "speech-style-period",
-                Some("speech-style-period-hint"),
-                segmented(
-                    ui,
-                    select_keys(
+                enabled,
+                vec![
+                    toggle_row!(
                         ui,
-                        &[
-                            ("auto", "speech-style-period-auto"),
-                            ("strip", "speech-style-period-strip"),
-                            ("keep", "speech-style-period-keep"),
-                        ],
+                        "speech-style-learn-edits",
+                        speech.style.learn_from_edits
                     ),
-                    |s| match s.speech.style.strip_trailing_period {
-                        None => "auto".into(),
-                        Some(true) => "strip".into(),
-                        Some(false) => "keep".into(),
-                    },
-                    |s, v| {
-                        s.speech.style.strip_trailing_period = match v {
-                            "strip" => Some(true),
-                            "keep" => Some(false),
-                            _ => None,
-                        };
-                    },
-                ),
-            )
-            .into_any(),
-            row(
-                ui,
-                "speech-style-hotwords",
-                Some("speech-style-hotwords-hint"),
-                hotword_add_field(ui),
-            )
-            .into_any(),
-            hotword_chips(ui).into_any(),
-            style_summary_row(ui).into_any(),
+                    toggle_row!(ui, "speech-style-learn-text", speech.style.learn_from_text),
+                    row(
+                        ui,
+                        "speech-style-vocab-limit",
+                        Some("speech-style-vocab-limit-hint"),
+                        number_unit(
+                            ui,
+                            (20.0, 500.0),
+                            "speech-style-vocab-unit",
+                            |s| s.speech.style.max_vocab_size as f64,
+                            |s, v| s.speech.style.max_vocab_size = v.round() as usize,
+                        ),
+                    ),
+                    toggle_row!(ui, "speech-style-clean-fillers", speech.style.clean_fillers),
+                    row(
+                        ui,
+                        "speech-style-period",
+                        Some("speech-style-period-hint"),
+                        segmented(
+                            ui,
+                            select_keys(
+                                ui,
+                                &[
+                                    ("auto", "speech-style-period-auto"),
+                                    ("strip", "speech-style-period-strip"),
+                                    ("keep", "speech-style-period-keep"),
+                                ],
+                            ),
+                            |s| match s.speech.style.strip_trailing_period {
+                                None => "auto".into(),
+                                Some(true) => "strip".into(),
+                                Some(false) => "keep".into(),
+                            },
+                            |s, v| {
+                                s.speech.style.strip_trailing_period = match v {
+                                    "strip" => Some(true),
+                                    "keep" => Some(false),
+                                    _ => None,
+                                };
+                            },
+                        ),
+                    ),
+                    row(
+                        ui,
+                        "speech-style-hotwords",
+                        Some("speech-style-hotwords-hint"),
+                        hotword_add_field(ui),
+                    ),
+                ],
+            ),
+            shown_if(hotword_chips(ui), move || {
+                ui.settings
+                    .with(|s| enabled(s) && !s.speech.style.custom_hotwords.is_empty())
+            }),
+            when_on(ui, enabled, vec![style_summary_row(ui)]),
         ],
     )
 }
@@ -507,7 +516,7 @@ fn hotword_add_field(ui: Ui) -> AnyView {
     };
     widget(
         Stack::row(0.0)
-            .gap_step(gap::step::TIGHT)
+            .gap_step(gap::step::CONTROL)
             .wrap(true)
             .align(AlignSpec::Center),
     )
@@ -594,7 +603,7 @@ fn style_summary_row(ui: Ui) -> Row {
                 hint(summary),
                 widget(
                     Stack::row(0.0)
-                        .gap_step(gap::step::TIGHT)
+                        .gap_step(gap::step::CONTROL)
                         .wrap(true)
                         .align(AlignSpec::Center),
                 )
@@ -617,7 +626,7 @@ fn style_summary_row(ui: Ui) -> Row {
 fn tts(ui: Ui) -> AnyView {
     // Only the interface language's voices at first: there can be hundreds.
     let filter = signal(primary(ui.locale.get_untracked().tag()).to_owned());
-    let mut rows = vec![
+    let mut top_rows = vec![
         row(ui, "tts-language", None, language_filter(ui, filter)),
         row(
             ui,
@@ -630,25 +639,30 @@ fn tts(ui: Ui) -> AnyView {
                 |s, v| s.tts.voice = (!v.is_empty()).then(|| v.into()),
             ),
         ),
-        Row::inset(dynamic(
-            move || {
-                ui.settings.with(|s| {
-                    s.general
-                        .characters
-                        .iter()
-                        .map(|c| c.name.clone())
-                        .collect::<Vec<_>>()
-                })
-            },
-            move |names| {
-                let rows: Vec<Row> = names
+    ];
+    if !nanatype_tts::Tts::available() {
+        top_rows.insert(0, block(hint(ui.now_t("tts-unavailable"))));
+    }
+    let characters_row = Row::inset(dynamic(
+        move || {
+            ui.settings.with(|s| {
+                s.general
+                    .characters
                     .iter()
-                    .enumerate()
-                    .map(|(i, name)| character_voice(ui, filter, i, name))
-                    .collect();
-                Row::inset(widget(Stack::column(0.0)).children(divided(rows)))
-            },
-        )),
+                    .map(|c| c.name.clone())
+                    .collect::<Vec<_>>()
+            })
+        },
+        move |names| {
+            let rows: Vec<Row> = names
+                .iter()
+                .enumerate()
+                .map(|(i, name)| character_voice(ui, filter, i, name))
+                .collect();
+            Row::inset(widget(Stack::column(0.0)).children(divided(rows)))
+        },
+    ));
+    let bottom_rows = vec![
         row(
             ui,
             "tts-rate",
@@ -674,9 +688,6 @@ fn tts(ui: Ui) -> AnyView {
         toggle_row!(ui, "tts-chat", tts.chat),
         toggle_row!(ui, "tts-pace", tts.pace_typing),
     ];
-    if !nanatype_tts::Tts::available() {
-        rows.insert(0, block(hint(ui.now_t("tts-unavailable"))));
-    }
     let enabled = |s: &Settings| s.tts.enabled;
     section_tools(
         ui,
@@ -693,7 +704,12 @@ fn tts(ui: Ui) -> AnyView {
         ],
         vec![
             (toggle_row!(ui, "tts-enabled", tts.enabled), None),
-            when_on(ui, enabled, rows),
+            when_on(ui, enabled, top_rows),
+            shown_if(characters_row, move || {
+                ui.settings
+                    .with(|s| enabled(s) && !s.general.characters.is_empty())
+            }),
+            when_on(ui, enabled, bottom_rows),
         ],
     )
 }
@@ -786,7 +802,15 @@ fn character_voice(ui: Ui, filter: Signal<String>, i: usize, name: &str) -> Row 
     row_text(
         label,
         None,
-        kit::hstack((
+        widget(
+            Stack::row(0.0)
+                .gap_step(gap::step::CONTROL)
+                .align(AlignSpec::Center)
+                .wrap(true)
+                .shrink(1.0)
+                .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
+        )
+        .children((
             live_select(
                 ui,
                 move || {
@@ -821,6 +845,7 @@ fn listen_buttons(ui: Ui) -> AnyView {
     widget(
         Stack::row(0.0)
             .gap_step(gap::step::CONTROL)
+            .wrap(true)
             .align(AlignSpec::Center),
     )
     .children((

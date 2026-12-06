@@ -206,7 +206,11 @@ pub(super) fn spout_plugin(ui: Ui) -> AnyView {
         }),
         widget(
             Text::new(String::new())
-                .style(Type::Small.style())
+                .style({
+                    let mut st = Type::Small.style();
+                    Arc::make_mut(&mut st.layout).min_width = Some(LengthSpec::Px(0.0));
+                    st
+                })
                 .color(SemanticColorRole::Muted),
         )
         .visible(move || !note(&ui.spout_plugin.get()).is_empty())

@@ -256,7 +256,7 @@ impl Draft {
 }
 
 /// Space between the display and the history when one preview draws both.
-pub const PAIR_GAP: f32 = 16.0;
+pub const PAIR_GAP: f32 = gap::GROUP;
 
 /// The box around both windows: the wider width, and the heights plus [`PAIR_GAP`].
 pub fn pair_extent(display: [f32; 2], history: [f32; 2]) -> [f32; 2] {
@@ -959,15 +959,20 @@ impl StageAssets {
     }
 }
 
+/// Maximum logical height of a fitted preview sample.
+const MAX_PREVIEW_H: f32 = 340.0;
+
 /// How far a `w` × `h` sample shrinks to fit `available` px: tall previews
 /// as well as wide ones, without altering their layout.
 fn fit(available: f32, [w, h]: [f32; 2]) -> f32 {
-    ((available - 24.0).max(1.0) / w).min(340.0 / h).min(1.0)
+    ((available - 2.0 * inset::PANEL).max(1.0) / w)
+        .min(MAX_PREVIEW_H / h)
+        .min(1.0)
 }
 
 /// Scale that makes a sample `w` px wide fill the preview column.
 fn fill_width(available: f32, w: f32) -> f32 {
-    (available - 24.0).max(1.0) / w.max(1.0)
+    (available - 2.0 * inset::PANEL).max(1.0) / w.max(1.0)
 }
 
 fn size_caption([w, h]: [f32; 2], scale: f32) -> String {
@@ -1005,13 +1010,9 @@ fn labeled_preview(
     widget(
         Stack::column(0.0)
             .gap_step(gap::step::TIGHT)
+            .padding_step(inset::step::PANEL, inset::step::PANEL)
             .align(AlignSpec::Start)
             .with_layout(move |l| {
-                l.padding_left = Some(LengthSpec::Px(inset::PANEL));
-                l.padding_right = Some(LengthSpec::Px(inset::PANEL));
-                l.padding_bottom = Some(LengthSpec::Px(inset::PANEL));
-                // Higher than the old inset over the sample, and clear of it.
-                l.padding_top = Some(LengthSpec::Px(gap::TIGHT));
                 l.paint.background_layers =
                     vec![BackgroundImage::url(super::kit::checker_url(dark))];
             }),
@@ -1236,15 +1237,15 @@ pub fn stage_view_options(
                 framed(*dark, stage, size_caption([w, h], scale))
             } else {
                 let color = if options.background == 1 {
-                    [1., 1., 1., 1.]
+                    [1., 1., 1., 1.] // design-tokens: data
                 } else {
-                    [0.08, 0.08, 0.08, 1.]
+                    [0.08, 0.08, 0.08, 1.] // design-tokens: data
                 };
-                widget(Stack::column(0.).gap_step(gap::step::CONTROL))
+                widget(Stack::column(0.0).gap_step(gap::step::CONTROL))
                     .children((
                         widget(
-                            Stack::column(0.)
-                                .padding_xy(12., 12.)
+                            Stack::column(0.0)
+                                .padding_step(inset::step::PANEL, inset::step::PANEL)
                                 .with_layout(move |l| {
                                     l.paint_colors.background =
                                         Some(nana_ui_core::PaintColor::srgb(color))

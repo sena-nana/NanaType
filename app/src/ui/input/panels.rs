@@ -6,6 +6,8 @@ use crate::ui::InputPopupPanel;
 const SWATCH: f32 = 26.0;
 /// A picture swatch (a sticker, an image) in its panel.
 pub(super) const PICTURE_SWATCH: f32 = 52.0;
+/// Horizontal inset subtracted from [`GLYPH`] for the colour indicator bar.
+const COLOR_BAR_INSET: f32 = inset::CHIP_Y;
 
 const SWATCHES: [&str; 12] = [
     "#e8505b", "#f08a3c", "#f7c948", "#7bc96f", "#2fb5a6", "#3d9be9", "#5b6be8", "#a066e0",
@@ -21,7 +23,7 @@ fn swatch_button(label: String, color: [f32; 4]) -> Button {
         l.height = Some(LengthSpec::Px(SWATCH));
         l.min_width = Some(LengthSpec::Px(SWATCH));
         l.paint_colors.background = Some(nana_ui_core::PaintColor::srgb(color));
-        l.border_width = Some(1.0);
+        l.border_width = Some(kit::HAIRLINE);
         l.border_style = Some(nana_ui_core::BorderStyle::Solid);
     }
     st.radius = Some(nana_ui_core::RadiusTier::Xs);
@@ -58,12 +60,7 @@ pub(super) fn image_button(label: String, url: String) -> Button {
 
 /// A small caption over a group in a toolbar panel.
 pub(super) fn caption(text: String) -> AnyView {
-    widget(
-        Text::new(text)
-            .style(Type::Micro.style())
-            .color(SemanticColorRole::Muted),
-    )
-    .into_any()
+    Type::Overline.view(text).into_any()
 }
 
 /// The colour tool's face: the glyph over a bar in the selection's colour.
@@ -109,10 +106,10 @@ pub(super) fn color_face(ui: Ui) -> AnyView {
             let l = s.layout_mut();
             // Under the glyph, which the button centres.
             l.position = PositionSpec::Absolute;
-            l.offset_left = Some(LengthSpec::Px((TARGET - (GLYPH - 2.0)) / 2.0));
+            l.offset_left = Some(LengthSpec::Px((TARGET - (GLYPH - COLOR_BAR_INSET)) / 2.0));
             l.offset_top = Some(LengthSpec::Px((TARGET + GLYPH - BAR_H) / 2.0));
             l.pointer_events = Some(PointerEventsSpec::None);
-            l.width = Some(LengthSpec::Px(GLYPH - 2.0));
+            l.width = Some(LengthSpec::Px(GLYPH - COLOR_BAR_INSET));
             l.height = Some(LengthSpec::Px(BAR_H));
             l.flex_shrink = Some(0.0);
             l.paint_colors.background = Some(nana_ui_core::PaintColor::srgb(color));
@@ -138,9 +135,14 @@ pub(super) fn color_panel(ui: Ui) -> AnyView {
                         .into_any()
                 })
                 .collect();
-            widget(Stack::row(0.0).gap_step(gap::step::TIGHT))
-                .children(buttons)
-                .into_any()
+            widget(
+                Stack::row(0.0)
+                    .gap_step(gap::step::TIGHT)
+                    .wrap(true)
+                    .width(LengthSpec::Fill),
+            )
+            .children(buttons)
+            .into_any()
         })
         .collect();
     let picked = signal([0.9_f32, 0.3, 0.4, 1.0]);
@@ -151,8 +153,12 @@ pub(super) fn color_panel(ui: Ui) -> AnyView {
     )
     .children((
         rows,
-        widget(ColorField::new([0.9, 0.3, 0.4, 1.0]).label(ui.now_t("tb-color"))) // design-tokens: data
-            .on(move |e: &ColorChanged| picked.set(e.value)),
+        widget(
+            ColorField::new([0.9, 0.3, 0.4, 1.0]) // design-tokens: data
+                .label(ui.now_t("tb-color"))
+                .size(ControlSize::Small),
+        )
+        .on(move |e: &ColorChanged| picked.set(e.value)),
         widget(Stack::row(0.0).gap_step(gap::step::TIGHT)).children((widget(
             Button::new(ui.now_t("common-apply"))
                 .size(ControlSize::Small)
@@ -235,32 +241,48 @@ pub(super) fn size_panel(ui: Ui) -> AnyView {
                     .width(LengthSpec::Fill),
             )
             .children((
-                widget(Text::new(typography_current(ui, &current))).key("size-current"),
+                widget(Type::Caption.text(typography_current(ui, &current))).key("size-current"),
                 widget(Stack::row(0.0).gap_step(gap::step::TIGHT).wrap(true)).children(presets),
-                widget(Text::new(format!("{} (×)", ui.now_t("tb-size-relative")))),
                 widget(
-                    NumberInput::continuous(relative.get_untracked())
-                        .range(0.5, 3.0)
-                        .step(0.05)
-                        .label(ui.now_t("tb-size-relative")),
+                    Stack::column(0.0)
+                        .gap_step(gap::step::TIGHT)
+                        .width(LengthSpec::Fill),
                 )
-                .key("size-relative")
-                .on(move |e: &NumberChanged| relative.set(e.value)),
-                panel_action(ui, ui.now_t("tb-apply-relative"), move || {
-                    Some(Tool::Size(Some(Size::Em(relative.get_untracked() as f32))))
-                }),
-                widget(Text::new(format!("{} (px)", ui.now_t("tb-size-pixels")))),
+                .children((
+                    Type::Overline.view(format!("{} (×)", ui.now_t("tb-size-relative"))),
+                    widget(
+                        kit::number_input_continuous(relative.get_untracked())
+                            .range(0.5, 3.0)
+                            .step(0.05)
+                            .size(ControlSize::Small)
+                            .label(ui.now_t("tb-size-relative")),
+                    )
+                    .key("size-relative")
+                    .on(move |e: &NumberChanged| relative.set(e.value)),
+                    panel_action(ui, ui.now_t("tb-apply-relative"), move || {
+                        Some(Tool::Size(Some(Size::Em(relative.get_untracked() as f32))))
+                    }),
+                )),
                 widget(
-                    NumberInput::continuous(pixels.get_untracked())
-                        .range(4.0, 400.0)
-                        .step(1.0)
-                        .label(ui.now_t("tb-size-pixels")),
+                    Stack::column(0.0)
+                        .gap_step(gap::step::TIGHT)
+                        .width(LengthSpec::Fill),
                 )
-                .key("size-pixels")
-                .on(move |e: &NumberChanged| pixels.set(e.value)),
-                panel_action(ui, ui.now_t("tb-apply-pixels"), move || {
-                    Some(Tool::Size(Some(Size::Px(pixels.get_untracked() as f32))))
-                }),
+                .children((
+                    Type::Overline.view(format!("{} (px)", ui.now_t("tb-size-pixels"))),
+                    widget(
+                        kit::number_input_continuous(pixels.get_untracked())
+                            .range(4.0, 400.0)
+                            .step(1.0)
+                            .size(ControlSize::Small)
+                            .label(ui.now_t("tb-size-pixels")),
+                    )
+                    .key("size-pixels")
+                    .on(move |e: &NumberChanged| pixels.set(e.value)),
+                    panel_action(ui, ui.now_t("tb-apply-pixels"), move || {
+                        Some(Tool::Size(Some(Size::Px(pixels.get_untracked() as f32))))
+                    }),
+                )),
                 panel_action(ui, ui.now_t("tb-inherit"), || Some(Tool::Size(None))),
             ))
             .into_any()
@@ -375,9 +397,13 @@ pub(super) fn font_panel(ui: Ui) -> AnyView {
                     .width(LengthSpec::Fill),
             )
             .children((
-                widget(Text::new(typography_current(ui, &current))).key("font-current"),
+                widget(Type::Caption.text(typography_current(ui, &current))).key("font-current"),
                 choices,
-                widget(kit::text_input(initial).placeholder(ui.now_t("tb-font-family")))
+                widget(
+                    kit::text_input(initial)
+                        .placeholder(ui.now_t("tb-font-family"))
+                        .size(ControlSize::Small),
+                )
                     .key("font-family")
                     .on(move |e: &TextChanged| family.set(e.value.to_string()))
                     .on_cx(move |_, _: &TextSubmitted, cx| {
@@ -390,6 +416,7 @@ pub(super) fn font_panel(ui: Ui) -> AnyView {
                 widget(
                     Stack::row(0.0)
                         .gap_step(gap::step::CONTROL)
+                        .wrap(true)
                         .align(AlignSpec::Center),
                 )
                 .children((
@@ -432,7 +459,7 @@ pub(super) fn alignment_panel(ui: Ui) -> AnyView {
             .width(LengthSpec::Fill),
     )
     .children((
-        widget(Text::new(""))
+        widget(Type::Caption.text(""))
             .key("alignment-current")
             .bind(move |t: &mut Text| {
                 let attrs = ui.sel_attrs.get();
@@ -464,7 +491,11 @@ pub(super) fn ruby_panel(ui: Ui) -> AnyView {
             .width(LengthSpec::Fill),
     )
     .children((
-        widget(kit::text_input("").placeholder(ui.now_t("tb-ruby-placeholder")))
+        widget(
+            kit::text_input("")
+                .placeholder(ui.now_t("tb-ruby-placeholder"))
+                .size(ControlSize::Small),
+        )
             .key("ruby-input")
             .on(move |e: &TextChanged| reading.set(e.value.to_string()))
             .on_cx(move |_, _: &TextSubmitted, cx| {
@@ -474,7 +505,7 @@ pub(super) fn ruby_panel(ui: Ui) -> AnyView {
                     cx.dispatch_program_all(act(Tool::Ruby(r)));
                 }
             }),
-        widget(Stack::row(0.0).gap_step(gap::step::TIGHT)).children((
+        widget(Stack::row(0.0).gap_step(gap::step::TIGHT).wrap(true)).children((
             widget(
                 Button::new(ui.now_t("tb-ruby-apply"))
                     .size(ControlSize::Small)
@@ -544,26 +575,42 @@ pub(super) fn stroke_panel(ui: Ui) -> AnyView {
             .width(LengthSpec::Fill),
     )
     .children((
-        caption(ui.now_t("tb-stroke")),
         widget(
-            Stack::row(0.0)
+            Stack::column(0.0)
                 .gap_step(gap::step::TIGHT)
-                .align(AlignSpec::Center),
-        )
-        .children((swatches, press(small("tb-stroke-none"), Tool::Stroke(None)))),
-        caption(ui.now_t("tb-shadow")),
-        widget(
-            Stack::row(0.0)
-                .gap_step(gap::step::TIGHT)
-                .align(AlignSpec::Center),
+                .width(LengthSpec::Fill),
         )
         .children((
-            press(small("tb-shadow-drop"), Tool::Shadow(Some(drop))),
-            press(
-                small("tb-shadow-glow").icon(ti::SPARKLES),
-                Tool::Shadow(Some(glow)),
-            ),
-            press(small("tb-shadow-none"), Tool::Shadow(None)),
+            caption(ui.now_t("tb-stroke")),
+            widget(
+                Stack::row(0.0)
+                    .gap_step(gap::step::TIGHT)
+                    .wrap(true)
+                    .align(AlignSpec::Center),
+            )
+            .children((swatches, press(small("tb-stroke-none"), Tool::Stroke(None)))),
+        )),
+        widget(
+            Stack::column(0.0)
+                .gap_step(gap::step::TIGHT)
+                .width(LengthSpec::Fill),
+        )
+        .children((
+            caption(ui.now_t("tb-shadow")),
+            widget(
+                Stack::row(0.0)
+                    .gap_step(gap::step::TIGHT)
+                    .wrap(true)
+                    .align(AlignSpec::Center),
+            )
+            .children((
+                press(small("tb-shadow-drop"), Tool::Shadow(Some(drop))),
+                press(
+                    small("tb-shadow-glow").icon(ti::SPARKLES),
+                    Tool::Shadow(Some(glow)),
+                ),
+                press(small("tb-shadow-none"), Tool::Shadow(None)),
+            )),
         )),
     ))
     .into_any()

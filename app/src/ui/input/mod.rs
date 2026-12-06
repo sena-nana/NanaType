@@ -11,11 +11,10 @@ use nana_ui::runtime::view::{
 };
 use nana_ui::runtime::{
     ActionMenu, ActionMenuItem, Activate, Button, ColorChanged, ColorField, IconButton,
-    IconGlyph, NodeStyle, NumberChanged, NumberInput, PopoverClosed, PopoverToggled,
+    IconGlyph, NodeStyle, NumberChanged, PopoverClosed, PopoverToggled,
     RichAttrMask, RichSelectionAttrs, RichTextEditor, ScrollAxes, ScrollView, SizeChanged, Stack,
     Text, TextArea, TextChanged, TextSubmitted,
 };
-use nana_ui::theme::space;
 use nana_ui_core::ControlSize;
 use nana_ui_core::{
     AlignSpec, JustifySpec, LengthSpec, OverflowSpec, PointerEventsSpec, PositionSpec,

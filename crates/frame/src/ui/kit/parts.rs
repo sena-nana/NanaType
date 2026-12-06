@@ -316,6 +316,13 @@ pub fn number_input(value: f64) -> NumberInput {
     input
 }
 
+/// A continuous number field holding `value`, focused with [`FIELD_FOCUS`].
+pub fn number_input_continuous(value: f64) -> NumberInput {
+    let mut input = NumberInput::continuous(value);
+    input.style.interaction.focused = FIELD_FOCUS;
+    input
+}
+
 /// A row of items `gap::CONTROL` apart, centred.
 pub fn hstack(children: impl IntoView) -> AnyView {
     widget(

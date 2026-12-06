@@ -37,7 +37,11 @@ pub(in crate::ui::settings::pages) fn step(n: u8, body: impl IntoView) -> AnyVie
                 .align(AlignSpec::Center)
                 .wrap(true)
                 .grow(1.0)
-                .shrink(1.0),
+                .shrink(1.0)
+                .with_layout(|l| {
+                    l.min_width = Some(LengthSpec::Px(0.0));
+                    l.row_gap = Some(LengthSpec::Px(gap::TIGHT));
+                }),
         )
         .children(body),
     ))
@@ -154,7 +158,8 @@ fn obs_steps(ui: Ui) -> AnyView {
     let other = widget(
         Stack::column(0.0)
             .gap_step(gap::step::CONTROL)
-            .align(AlignSpec::Start),
+            .align(AlignSpec::Start)
+            .width(LengthSpec::Fill),
     )
     .children((
         widget(
@@ -175,7 +180,7 @@ fn obs_steps(ui: Ui) -> AnyView {
         })
         .on(move |_: &Activate| other_open.set(!other_open.get_untracked())),
         widget(Stack::column(0.0).with_layout(|l| {
-            l.padding_left = Some(LengthSpec::Px(space::MD));
+            l.padding_left = Some(LengthSpec::Px(inset::PANEL));
         }))
         .visible(move || other_open.get())
         .children(hint(ui.now_t(if cfg!(target_os = "macos") {
@@ -184,7 +189,7 @@ fn obs_steps(ui: Ui) -> AnyView {
             "output-obs-window"
         }))),
     ));
-    widget(Stack::column(0.0).gap_step(nana_ui_core::SpacingStep::Lg))
+    widget(Stack::column(0.0).gap_step(gap::step::GROUP))
         .children((steps, other))
         .into_any()
 }
@@ -200,9 +205,10 @@ pub(in crate::ui::settings::pages) fn obs_password_field(ui: Ui) -> AnyView {
     };
     widget(
         Stack::row(0.0)
-            .gap_step(gap::step::TIGHT)
+            .gap_step(gap::step::CONTROL)
             .align(AlignSpec::Center)
-            .wrap(true),
+            .wrap(true)
+            .with_layout(|l| l.row_gap = Some(LengthSpec::Px(gap::TIGHT))),
     )
     .children((
         widget(Stack::row(0.0).width(LengthSpec::Px(field::SM))).children(
@@ -379,7 +385,8 @@ fn scene_profile_line(
         Stack::row(0.0)
             .gap_step(gap::step::TIGHT)
             .align(AlignSpec::Center)
-            .wrap(true),
+            .wrap(true)
+            .with_layout(|l| l.row_gap = Some(LengthSpec::Px(gap::TIGHT))),
     )
     .children((
         select(
@@ -444,21 +451,31 @@ pub(in crate::ui::settings::pages) fn obs_address(ui: Ui) -> AnyView {
 
 /// The obs-websocket link: on, where, and the password.
 pub(super) fn obs_link(ui: Ui) -> AnyView {
-    toggled_section(
-        ui,
-        "output-obs-link",
-        row_status(
-            ui,
-            "obs-link",
-            Some("obs-link-hint"),
-            link_badge(ui, |s| &s.obs),
-            switch(
+    let mut fields = obs_link_fields(ui);
+    let profiles_row = fields.pop();
+    let enabled = |s: &Settings| s.output.obs.enabled;
+    let mut rows = vec![
+        (
+            Row::inset(row_status(
                 ui,
-                |s| s.output.obs.enabled,
-                |s, v| s.output.obs.enabled = v,
-            ),
+                "obs-link",
+                Some("obs-link-hint"),
+                link_badge(ui, |s| &s.obs),
+                switch(
+                    ui,
+                    |s| s.output.obs.enabled,
+                    |s, v| s.output.obs.enabled = v,
+                ),
+            )),
+            None,
         ),
-        |s| s.output.obs.enabled,
-        obs_link_fields(ui),
-    )
+        when_on(ui, enabled, fields),
+    ];
+    if let Some(profiles_row) = profiles_row {
+        rows.push(shown_if(profiles_row, move || {
+            ui.settings
+                .with(|s| enabled(s) && !s.output.obs.scene_profiles.is_empty())
+        }));
+    }
+    section_with(ui, "output-obs-link", rows)
 }

@@ -93,23 +93,29 @@ pub(super) fn vts_map_row(ui: Ui, app: AvatarApp, key: String, options: Vec<Sele
     Row::inset(
         widget(
             Stack::bar(0.0)
-                .gap_step(nana_ui_core::SpacingStep::Xl)
+                .gap_step(gap::step::GROUP)
                 .padding_step(inset::step::CARD, inset::step::ROW_Y)
                 .align(AlignSpec::Center),
         )
         .children((
             widget(
                 Stack::row(0.0)
-                    .gap_step(nana_ui_core::SpacingStep::Sm)
+                    .gap_step(gap::step::TIGHT)
                     .align(AlignSpec::Center)
                     .grow(1.0)
-                    .shrink(1.0),
+                    .shrink(1.0)
+                    .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
             )
             .children((
                 crate::ui::kit::mono_tag(format!("[expr={key}]")),
                 widget(IconGlyph::new(ti::ARROW_RIGHT).size(icon::SM).decorative()),
             )),
-            widget(Stack::row(0.0).width(LengthSpec::Px(VTS_SELECT_W))).children(
+            widget(
+                Stack::row(0.0)
+                    .width(LengthSpec::Px(VTS_SELECT_W))
+                    .with_layout(|l| l.flex_shrink = Some(0.0)),
+            )
+            .children(
                 widget(
                     Select::new(Some(start))
                         .options(options)
@@ -149,8 +155,8 @@ pub(super) fn vts_mapping(ui: Ui, app: AvatarApp) -> Row {
     };
     let header = widget(
         Stack::bar(0.0)
-            .gap_step(nana_ui_core::SpacingStep::Xl)
-            .padding_step(inset::step::CARD, nana_ui_core::SpacingStep::Xl)
+            .gap_step(gap::step::GROUP)
+            .padding_step(inset::step::CARD, inset::step::ROW_Y)
             .align(AlignSpec::Center),
     )
     .children((
@@ -158,13 +164,15 @@ pub(super) fn vts_mapping(ui: Ui, app: AvatarApp) -> Row {
             Stack::column(0.0)
                 .gap_step(gap::step::HAIR)
                 .grow(1.0)
-                .shrink(1.0),
+                .shrink(1.0)
+                .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
         )
         .children(subheading(ui, "int-vts-map")),
         widget(
             Stack::row(0.0)
-                .gap_step(gap::step::TIGHT)
-                .align(AlignSpec::Center),
+                .gap_step(gap::step::CONTROL)
+                .align(AlignSpec::Center)
+                .with_layout(|l| l.flex_shrink = Some(0.0)),
         )
         .children((
             widget(
@@ -236,37 +244,38 @@ pub(super) fn vts_mapping(ui: Ui, app: AvatarApp) -> Row {
                 }
             }
             let caption = |key: &str| {
-                widget(
-                    Text::new(ui.now_t(key))
-                        .style(Type::Overline.style())
-                        .color(SemanticColorRole::Muted),
-                )
+                Type::Overline.view(ui.now_t(key))
             };
             let head = widget(
                 Stack::bar(0.0)
-                    .gap_step(nana_ui_core::SpacingStep::Xl)
-                    .padding_xy(inset::CARD, 0.0)
-                    .align(AlignSpec::Center)
-                    .with_layout(|l| l.padding_bottom = Some(LengthSpec::Px(space::XS))),
+                    .gap_step(gap::step::GROUP)
+                    .padding_step(inset::step::CARD, inset::step::TIGHT)
+                    .align(AlignSpec::Center),
             )
             .children((
-                widget(Stack::row(0.0).grow(1.0)).children(caption("int-vts-map-expression")),
-                widget(Stack::row(0.0).width(LengthSpec::Px(VTS_SELECT_W)))
-                    .children(caption(hotkey_key)),
+                widget(
+                    Stack::row(0.0)
+                        .grow(1.0)
+                        .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
+                )
+                .children(caption("int-vts-map-expression")),
+                widget(
+                    Stack::row(0.0)
+                        .width(LengthSpec::Px(VTS_SELECT_W))
+                        .with_layout(|l| l.flex_shrink = Some(0.0)),
+                )
+                .children(caption(hotkey_key)),
             ));
             let rows: Vec<Row> = markers
                 .into_iter()
                 .map(|key| vts_map_row(ui, app, key, options.clone()))
                 .collect();
-            Row::inset(
-                widget(Stack::column(0.0).with_layout(|l| {
-                    l.padding_bottom = Some(LengthSpec::Px(space::SM));
-                }))
-                .children((head, divided(rows))),
-            )
+            Row::inset(widget(Stack::column(0.0)).children((head, divided(rows))))
         },
     );
-    Row::inset(widget(Stack::column(0.0)).children((header, table)))
+    Row::inset(
+        widget(Stack::column(0.0)).children((header, crate::ui::kit::divider(), table)),
+    )
 }
 
 /// The reset choices shared by VTube Studio and NanaLive.
@@ -354,8 +363,7 @@ fn nanalive_section(ui: Ui) -> AnyView {
 }
 
 pub(super) fn integrations(ui: Ui) -> AnyView {
-    widget(Stack::column(0.0).gap_step(gap::step::SECTION))
-        .children((
+    crate::ui::kit::sections((
             toggled_section(
                 ui,
                 "",
@@ -425,13 +433,11 @@ pub(super) fn integrations(ui: Ui) -> AnyView {
                 ],
             ),
             nanalive_section(ui),
-        ))
-        .into_any()
+    ))
 }
 
 pub(super) fn integrations_advanced(ui: Ui) -> AnyView {
-    widget(Stack::column(0.0).gap_step(gap::step::SECTION))
-        .children((
+    crate::ui::kit::sections((
             toggled_section(
                 ui,
                 "",
@@ -509,6 +515,5 @@ pub(super) fn integrations_advanced(ui: Ui) -> AnyView {
                     ),
                 )],
             ),
-        ))
-        .into_any()
+    ))
 }

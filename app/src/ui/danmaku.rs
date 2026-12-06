@@ -17,7 +17,6 @@ use nana_ui::runtime::{
     Activate, Button, FocusWithinChanged, IconButton, PointerHoverChanged, RichTextView,
     ScrollAxes, ScrollView, SizeChanged, Stack, Text, UserScroll,
 };
-use nana_ui::theme::space;
 use nana_ui_core::ControlSize;
 use nana_ui_core::{
     AlignSpec, HitTestBehavior, JustifySpec, LengthSpec, OverflowSpec, PointerEventsSpec,
@@ -162,7 +161,9 @@ impl Link {
 }
 
 /// A History-style card's horizontal padding.
-const HISTORY_PAD_X: f32 = space::LG;
+const HISTORY_PAD_X: f32 = inset::PANEL;
+/// Alpha wash applied to paid (Super Chat / gift) chat rows at rest.
+const PAID_WASH: f32 = 0.18;
 
 pub use nanatype_frame::ui::avatar::{asset_avatar, reactive_picture};
 
@@ -222,10 +223,10 @@ fn row_view(ui: Ui, source: RowSource, width: f32) -> AnyView {
         Stack::column(0.0)
             .hittable()
             .width(LengthSpec::Fill)
-            .padding_step(nana_ui_core::SpacingStep::Sm, gap::step::TIGHT)
+            .padding_step(inset::step::CHIP_X, inset::step::TIGHT)
             .radius(nana_ui_core::RadiusTier::Sm)
             .with_layout(|l| {
-                l.border_width = Some(1.0);
+                l.border_width = Some(crate::ui::kit::HAIRLINE);
                 l.border_style = Some(nana_ui_core::BorderStyle::Solid);
             }),
     )
@@ -250,7 +251,7 @@ fn row_view(ui: Ui, source: RowSource, width: f32) -> AnyView {
         let l = s.layout_mut();
         l.paint_colors.background = Some(nana_ui_core::PaintColor::srgb(if !active {
             paid.map_or(accent, |mut p| {
-                p[3] = 0.18;
+                p[3] = PAID_WASH;
                 p
             })
         } else {
@@ -265,7 +266,7 @@ fn row_view(ui: Ui, source: RowSource, width: f32) -> AnyView {
 /// Stable action slots: opacity hides paint without removing keyboard targets.
 /// Pointer hit testing is disabled until the row is hovered or focus enters it.
 pub(super) fn actions_width(ui: Ui) -> f32 {
-    action_widths(ui).into_iter().sum::<f32>() + 4.0
+    action_widths(ui).into_iter().sum::<f32>() + gap::TIGHT
 }
 
 fn action_widths(ui: Ui) -> [f32; 2] {
@@ -304,9 +305,9 @@ fn row_actions(
         layout.height = Some(LengthSpec::Px(height));
         layout.min_height = Some(LengthSpec::Px(height));
         layout.font_size = Some(Type::Micro.size());
-        layout.line_height = Some(nana_ui_core::LineHeightSpec::Absolute(14.0));
-        layout.padding_left = Some(LengthSpec::Px(nana_ui::theme::space::SM));
-        layout.padding_right = Some(LengthSpec::Px(nana_ui::theme::space::SM));
+        layout.line_height = Some(nana_ui_core::LineHeightSpec::Relative(1.25));
+        layout.padding_left = Some(LengthSpec::Px(inset::CHIP_X));
+        layout.padding_right = Some(LengthSpec::Px(inset::CHIP_X));
         layout.flex_shrink = Some(0.0);
         let layout = b.style.layout.clone();
         b = b.layout(layout);
@@ -327,7 +328,7 @@ fn row_actions(
         };
         let mut st = std::mem::take(&mut b.style);
         // A pill at these heights.
-        st.radius = Some(nana_ui_core::RadiusTier::Md);
+        st.radius = Some(nana_ui_core::RadiusTier::Full);
         st.foreground = Some(foreground);
         st.background = Some(background);
         st.interaction.hovered.background = Some(hover);
@@ -410,7 +411,13 @@ fn compact_message(ui: Ui, source: RowSource, width: f32, actions: Option<AnyVie
         host.then(|| {
             widget(
                 Text::new(ui.now_t("history-role-host"))
-                    .style(Type::Micro.style())
+                    .style({
+                        let mut st = Type::Micro.style();
+                        let l = Arc::make_mut(&mut st.layout);
+                        l.white_space = nana_ui_core::WhiteSpaceSpec::Nowrap;
+                        l.flex_shrink = Some(0.0);
+                        st
+                    })
                     .color(SemanticColorRole::Muted),
             )
         }),
@@ -418,7 +425,14 @@ fn compact_message(ui: Ui, source: RowSource, width: f32, actions: Option<AnyVie
         show_time.then(|| {
             widget(
                 Text::new(history::local_hm(row.at))
-                    .style(Type::Micro.style())
+                    .style({
+                        let mut st = Type::Micro.style();
+                        let l = Arc::make_mut(&mut st.layout);
+                        l.white_space = nana_ui_core::WhiteSpaceSpec::Nowrap;
+                        l.flex_shrink = Some(0.0);
+                        crate::ui::tnum(l);
+                        st
+                    })
                     .color(SemanticColorRole::Faint),
             )
         }),
@@ -445,9 +459,9 @@ fn compact_message(ui: Ui, source: RowSource, width: f32, actions: Option<AnyVie
     let chrome = ui.chrome_untracked();
     let colors = palette(chrome);
     let look = Look {
-        size: 14.0,
+        size: Type::Chat.size(),
         color: rgba8(colors.text),
-        weight: 400,
+        weight: Type::Chat.weight(),
         line_height: 1.35,
         sticker_scale: 1.0,
         body: None,
@@ -460,7 +474,7 @@ fn compact_message(ui: Ui, source: RowSource, width: f32, actions: Option<AnyVie
     let mut body_style = Type::Chat.style();
     body_style.foreground = Some(SemanticColorRole::Text);
     Arc::make_mut(&mut body_style.layout).line_height =
-        Some(nana_ui_core::LineHeightSpec::Absolute(14.0 * 1.35));
+        Some(nana_ui_core::LineHeightSpec::Relative(1.35));
     let body = widget(
         RichTextView::new("")
             .style(body_style)
@@ -499,7 +513,7 @@ fn compact_message(ui: Ui, source: RowSource, width: f32, actions: Option<AnyVie
     });
     widget(
         Stack::row(0.0)
-            .gap_step(nana_ui_core::SpacingStep::Md)
+            .gap_step(gap::step::CONTROL)
             .align(AlignSpec::Start)
             .width(LengthSpec::Fill),
     )
@@ -747,7 +761,7 @@ fn filters(ui: Ui) -> AnyView {
     widget(
         Stack::column(0.0)
             .gap_step(gap::step::CONTROL)
-            .padding_step(gap::step::TIGHT, gap::step::TIGHT),
+            .padding_step(inset::step::PANEL, inset::step::PANEL),
     )
     .children((
         widget(Stack::row(0.0).gap_step(gap::step::TIGHT)).children((
@@ -899,7 +913,7 @@ pub fn chat_feed_body(ui: Ui) -> AnyView {
             widget(
                 Stack::column(0.0)
                     .gap_step(gap::step::HAIR)
-                    .padding_step(nana_ui_core::SpacingStep::Sm, gap::step::TIGHT)
+                    .padding_step(inset::step::CHIP_X, inset::step::TIGHT)
                     .width(LengthSpec::Fill),
             )
             .children(
@@ -938,12 +952,20 @@ pub fn chat_feed_body(ui: Ui) -> AnyView {
         .visible(move || items.with(|i| i.is_empty()))
         .children(empty(ui)),
         widget(
-            Button::new(ui.now_t("chat-latest"))
-                .icon(ti::ARROW_DOWN)
-                .size(ControlSize::Small),
+            Stack::row(0.0)
+                .padding_step(inset::step::BAR_X, inset::step::BAR_Y)
+                .justify(JustifySpec::Center)
+                .width(LengthSpec::Fill),
         )
         .visible(move || !follow.get())
-        .on(move |_: &Activate| follow.set(true)),
+        .children(
+            widget(
+                Button::new(ui.now_t("chat-latest"))
+                    .icon(ti::ARROW_DOWN)
+                    .size(ControlSize::Small),
+            )
+            .on(move |_: &Activate| follow.set(true)),
+        ),
     ))
     .into_any()
 }
@@ -954,7 +976,7 @@ pub fn chat_panel(ui: Ui) -> AnyView {
         Stack::bar(0.0)
             .gap_step(gap::step::TIGHT)
             .height(LengthSpec::Px(crate::ui::kit::CHAT_HEADER_H))
-            .padding_xy(inset::CHIP_X, 0.0)
+            .padding_step(inset::step::BAR_X, inset::step::CHIP_Y)
             .align(AlignSpec::Center)
             .with_layout(|l| l.flex_shrink = Some(0.0)),
     )

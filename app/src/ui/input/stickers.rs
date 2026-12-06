@@ -15,7 +15,7 @@ fn image_tile(ui: Ui) -> AnyView {
         let l = Arc::make_mut(&mut st.layout);
         l.width = Some(LengthSpec::Px(PICTURE_SWATCH));
         l.height = Some(LengthSpec::Px(PICTURE_SWATCH));
-        l.border_width = Some(1.0);
+        l.border_width = Some(kit::HAIRLINE);
         l.border_style = Some(nana_ui_core::BorderStyle::Dashed);
         l.padding_left = Some(LengthSpec::Px(0.0));
         l.padding_right = Some(LengthSpec::Px(0.0));
@@ -175,11 +175,12 @@ pub(super) fn panel(ui: Ui) -> AnyView {
     .children(grid);
     // Only while it has something to say: a drop under way, an import, a
     // failure, or how to add the first pack.
-    let note = widget(
-        Text::new("")
-            .style(Type::Micro.style())
-            .color(SemanticColorRole::Muted),
-    )
+    let note = widget({
+        let mut t = Type::Caption.text("");
+        kit::wrap_anywhere(&mut t.style);
+        Arc::make_mut(&mut t.style.layout).min_width = Some(LengthSpec::Px(0.0));
+        t
+    })
     .key("input-dock-sticker-status")
     .visible(move || status(ui, hovered.get()).is_some())
     .bind(move |text: &mut Text| {
@@ -187,7 +188,7 @@ pub(super) fn panel(ui: Ui) -> AnyView {
     });
     let packs = widget(ScrollView::new(ScrollAxes::Horizontal).with_layout(|l| {
         l.width = Some(LengthSpec::Fill);
-        l.height = Some(LengthSpec::Px(PACK_STRIP_H));
+        l.min_height = Some(LengthSpec::Px(PACK_STRIP_H));
         l.min_width = Some(LengthSpec::Px(0.0));
         l.flex_shrink = Some(0.0);
     }))

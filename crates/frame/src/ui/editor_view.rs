@@ -14,7 +14,9 @@ use super::dialogue::Base;
 use super::{I18N, Stage, kit};
 
 /// Text size of the plain (non-preview) editor: a chat box, not the stream.
-pub const PLAIN_TEXT_SIZE: f32 = 14.0;
+pub const PLAIN_TEXT_SIZE: f32 = kit::Type::Chat.size();
+/// Chrome line-height multiplier for the plain IM composer editor.
+const PLAIN_LINE_HEIGHT: f32 = 1.45;
 /// Minimum logical height of the plain IM composer editor (starts single-line).
 pub const IM_EDITOR_MIN_H: f32 = 44.0;
 /// Maximum logical height of the plain IM composer editor before scrolling internally.
@@ -28,10 +30,10 @@ fn editor_base(ui: Stage, skin_styled: bool) -> Base {
     base.sticker_scale = ui.settings.with(|s| s.assets.sticker_scale);
     if !skin_styled {
         base.size = PLAIN_TEXT_SIZE;
-        base.line_height = base.line_height.min(1.45);
+        base.line_height = PLAIN_LINE_HEIGHT;
         base.shadow = None;
         base.stroke = None;
-        base.weight = 400;
+        base.weight = kit::Type::Chat.weight();
         base.letter_spacing = 0.0;
         base.align = nanatype_theme::TextAlign::Start;
         base.family = Some(crate::skin_theme::NANA_UI_FAMILIES[0].into());
@@ -146,6 +148,8 @@ pub fn editor_area<M: Send + 'static>(
         l.offset_left = Some(LengthSpec::Px(0.0));
         l.offset_right = Some(LengthSpec::Px(0.0));
         l.offset_top = Some(LengthSpec::Px(0.0));
+        l.offset_bottom = Some(LengthSpec::Px(0.0));
+        l.overflow_y = OverflowSpec::Hidden;
         l.paint_colors.color = None;
         l.pointer_events = Some(PointerEventsSpec::None);
         st.foreground = Some(SemanticColorRole::Muted);
@@ -308,6 +312,8 @@ pub fn editor_area<M: Send + 'static>(
                     l.padding_bottom = Some(LengthSpec::Px(0.0));
                     l.width = Some(LengthSpec::Fill);
                     l.min_width = Some(LengthSpec::Px(0.0));
+                    l.font_size = Some(PLAIN_TEXT_SIZE);
+                    l.line_height = Some(nana_ui_core::LineHeightSpec::Relative(PLAIN_LINE_HEIGHT));
                     // Markup source reads in the mono role.
                     super::mono(l);
                     area = area.style(st).auto_grow(1, 5);
@@ -315,6 +321,8 @@ pub fn editor_area<M: Send + 'static>(
                     let l = Arc::make_mut(&mut area.style.layout);
                     l.width = Some(LengthSpec::Fill);
                     l.height = Some(LengthSpec::Percent(100.0));
+                    l.min_width = Some(LengthSpec::Px(0.0));
+                    l.min_height = Some(LengthSpec::Px(0.0));
                     // Markup source reads in the mono role.
                     super::mono(l);
                 }

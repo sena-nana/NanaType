@@ -28,7 +28,7 @@ pub(super) fn library_button(ui: Ui) -> AnyView {
     button.style = button
         .style
         .radius(RadiusTier::Full)
-        .border(SemanticColorRole::BorderSoft, 1.0);
+        .border(SemanticColorRole::BorderSoft, crate::ui::kit::HAIRLINE);
     widget(button)
         .on(move |_: &Activate| ui.skins_library.set(true))
         .into_any()
@@ -63,12 +63,12 @@ pub(super) fn library(ui: Ui) -> AnyView {
                     .map(|skin| skin_card(ui, skin, skin.id == *active, previewing, locale))
                     .collect();
                 widget(
-                    Stack::row(GRID_GAP)
+                    Stack::row(0.0)
+                        .gap_step(gap::step::GROUP)
                         .wrap(true)
-                        .padding_xy(inset::CARD, 0.0)
+                        .padding_step(inset::step::CARD, inset::step::ROW_Y)
                         .with_layout(|l| {
                             l.row_gap = Some(LengthSpec::Px(GRID_GAP));
-                            l.padding_bottom = Some(LengthSpec::Px(inset::CARD));
                         }),
                 )
                 .children(cards)
@@ -81,30 +81,27 @@ pub(super) fn library(ui: Ui) -> AnyView {
             }
         },
     );
-    widget(Stack::column(0.0).gap_step(gap::step::SECTION))
-        .children((
-            section(
-                ui,
-                "skins-preview",
-                vec![block(skin_preview(ui, previewing))],
-            ),
-            section(
-                ui,
-                "",
-                vec![
-                    Row::inset(
-                        widget(
-                            Stack::column(0.0)
-                                .padding_step(inset::step::CARD, nana_ui_core::SpacingStep::Lg),
-                        )
-                        .children(skin_filters(ui, filter, grid)),
-                    ),
-                    // The grid insets itself; list rows run to the card's edge.
-                    Row::inset(list),
-                ],
-            ),
-        ))
-        .into_any()
+    crate::ui::kit::sections((
+        section(
+            ui,
+            "skins-preview",
+            vec![block(skin_preview(ui, previewing))],
+        ),
+        section(
+            ui,
+            "",
+            vec![
+                Row::inset(
+                    widget(
+                        Stack::column(0.0).padding_step(inset::step::CARD, inset::step::ROW_Y),
+                    )
+                    .children(skin_filters(ui, filter, grid)),
+                ),
+                // The grid insets itself; list rows run to the card's edge.
+                Row::inset(list),
+            ],
+        ),
+    ))
 }
 
 /// The Skins page: the active skin's preview, the user's overrides and the
@@ -112,96 +109,94 @@ pub(super) fn library(ui: Ui) -> AnyView {
 pub(super) fn skins(ui: Ui) -> AnyView {
     let previewing: Signal<Option<String>> = signal(None);
     let fallback = ui.skin.get_untracked();
-    widget(Stack::column(0.0).gap_step(gap::step::SECTION))
-        .children((
-            section(
-                ui,
-                "skins-preview",
-                vec![block(skin_preview(ui, previewing))],
-            ),
-            section(
-                ui,
-                "skins-overrides",
-                vec![
-                    row(
+    crate::ui::kit::sections((
+        section(
+            ui,
+            "skins-preview",
+            vec![block(skin_preview(ui, previewing))],
+        ),
+        section(
+            ui,
+            "skins-overrides",
+            vec![
+                row(
+                    ui,
+                    "skins-override-name",
+                    None,
+                    color(
                         ui,
-                        "skins-override-name",
-                        None,
-                        color(
-                            ui,
-                            fallback.dialogue.nameplate.color,
-                            |s| s.skin.overrides.name_color,
-                            |s, v| s.skin.overrides.name_color = v,
-                        ),
+                        fallback.dialogue.nameplate.color,
+                        |s| s.skin.overrides.name_color,
+                        |s, v| s.skin.overrides.name_color = v,
                     ),
-                    row(
+                ),
+                row(
+                    ui,
+                    "skins-override-box",
+                    None,
+                    color(
                         ui,
-                        "skins-override-box",
-                        None,
-                        color(
-                            ui,
-                            fallback.dialogue.box_.color,
-                            |s| s.skin.overrides.box_color,
-                            |s, v| s.skin.overrides.box_color = v,
-                        ),
+                        fallback.dialogue.box_.color,
+                        |s| s.skin.overrides.box_color,
+                        |s, v| s.skin.overrides.box_color = v,
                     ),
-                    row(
+                ),
+                row(
+                    ui,
+                    "skins-override-accent",
+                    None,
+                    color(
                         ui,
-                        "skins-override-accent",
-                        None,
-                        color(
-                            ui,
-                            fallback.chrome.accent,
-                            |s| s.skin.overrides.accent,
-                            |s, v| s.skin.overrides.accent = v,
-                        ),
+                        fallback.chrome.accent,
+                        |s| s.skin.overrides.accent,
+                        |s, v| s.skin.overrides.accent = v,
                     ),
-                    row(
+                ),
+                row(
+                    ui,
+                    "skins-override-overflow",
+                    None,
+                    select(
                         ui,
-                        "skins-override-overflow",
-                        None,
-                        select(
+                        select_keys(
                             ui,
-                            select_keys(
-                                ui,
-                                &[
-                                    ("skin", "skins-override-overflow-skin"),
-                                    ("clip", "skins-override-overflow-clip"),
-                                    ("scroll", "skins-override-overflow-scroll"),
-                                    ("page", "skins-override-overflow-page"),
-                                    ("ticker", "skins-override-overflow-ticker"),
-                                ],
-                            ),
-                            |s| s.skin.overrides.overflow.map_or("skin", |o| o.key()).into(),
-                            |s, v| s.skin.overrides.overflow = Overflow::from_key(v),
+                            &[
+                                ("skin", "skins-override-overflow-skin"),
+                                ("clip", "skins-override-overflow-clip"),
+                                ("scroll", "skins-override-overflow-scroll"),
+                                ("page", "skins-override-overflow-page"),
+                                ("ticker", "skins-override-overflow-ticker"),
+                            ],
                         ),
+                        |s| s.skin.overrides.overflow.map_or("skin", |o| o.key()).into(),
+                        |s, v| s.skin.overrides.overflow = Overflow::from_key(v),
                     ),
-                    row_tip(
+                ),
+                row_tip(
+                    ui,
+                    "skins-override-page-auto",
+                    "skins-override-page-auto-hint",
+                    slider(
                         ui,
-                        "skins-override-page-auto",
-                        "skins-override-page-auto-hint",
-                        slider(
-                            ui,
-                            (0.0, 10.0, 0.5),
-                            "s",
-                            |s| f64::from(s.skin.overrides.overflow_auto_ms.unwrap_or(0)) / 1000.0,
-                            |s, v| {
-                                s.skin.overrides.overflow_auto_ms =
-                                    (v > 0.0).then_some((v * 1000.0) as u32)
-                            },
-                        ),
+                        (0.0, 10.0, 0.5),
+                        "s",
+                        |s| f64::from(s.skin.overrides.overflow_auto_ms.unwrap_or(0)) / 1000.0,
+                        |s, v| {
+                            s.skin.overrides.overflow_auto_ms =
+                                (v > 0.0).then_some((v * 1000.0) as u32)
+                        },
                     ),
-                    // The button says what it does; the row needs no label.
-                    crate::ui::kit::line(
-                        (),
-                        button(ui, "skins-override-reset", || {
-                            edit(|s| s.skin.overrides = Default::default())
-                        }),
-                    ),
-                ],
-            ),
-        ))
-        .into_any()
+                ),
+                // The button says what it does; the row needs no label.
+                crate::ui::kit::line(
+                    (),
+                    button(ui, "skins-override-reset", || {
+                        edit(|s| s.skin.overrides = Default::default())
+                    }),
+                ),
+            ],
+        ),
+    ))
 }
 
 pub(super) fn skins_advanced(ui: Ui) -> AnyView {
@@ -253,7 +248,7 @@ pub(super) fn menu_item(
 }
 
 /// Space between skin cards.
-pub(super) const GRID_GAP: f32 = space::XL;
+pub(super) const GRID_GAP: f32 = gap::GROUP;
 /// Height of a card's thumbnail well.
 pub(super) const THUMB_H: f32 = 76.0;
 
@@ -374,7 +369,7 @@ pub(super) fn skin_list_row(
                 .width(LengthSpec::Px(SWATCH))
                 .height(LengthSpec::Px(SWATCH))
                 .radius(RadiusTier::Full)
-                .border(SemanticColorRole::BorderStrong, 1.0)
+                .border(SemanticColorRole::BorderStrong, crate::ui::kit::HAIRLINE)
                 .with_layout(move |l| {
                     l.paint_colors.background = Some(nana_ui_core::PaintColor::srgb(color))
                 }),
@@ -422,8 +417,8 @@ pub(super) fn skin_list_row(
                         l.flex_grow = Some(1.0);
                         l.flex_shrink = Some(1.0);
                         l.min_width = Some(LengthSpec::Px(0.0));
-                        l.padding_top = Some(LengthSpec::Px(space::MD));
-                        l.padding_bottom = Some(LengthSpec::Px(space::MD));
+                        l.padding_top = Some(LengthSpec::Px(inset::BAR_Y));
+                        l.padding_bottom = Some(LengthSpec::Px(inset::BAR_Y));
                         st
                     })
                     .auto_height(true),
@@ -641,14 +636,16 @@ pub(super) fn skin_card(
         Stack::row(0.0)
             .gap_step(gap::step::TIGHT)
             .align(AlignSpec::Center)
-            .width(LengthSpec::Fill),
+            .width(LengthSpec::Fill)
+            .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
     )
     .children((
         widget(Text::new(skin.name.clone()).style(Type::Label.one_line())),
         // The current skin's badge takes the Apply button's place, off the
         // thumbnail, so no box is covered.
         current.then(|| unshrinking(current_badge(ui))),
-        (!current && usable).then(|| apply_button(ui, skin.id.clone(), previewed.clone())),
+        (!current && usable)
+            .then(|| unshrinking(apply_button(ui, skin.id.clone(), previewed.clone()))),
         skin_actions(ui, skin, locale),
     ));
     let card = previewable(
@@ -657,15 +654,15 @@ pub(super) fn skin_card(
                 .style({
                     let mut st = ListItem::new("")
                         .style
-                        .border(SemanticColorRole::BorderSoft, 1.0)
+                        .border(SemanticColorRole::BorderSoft, crate::ui::kit::HAIRLINE)
                         .radius(nana_ui_core::RadiusTier::Md);
                     st.control_padding_x = None;
                     let l = Arc::make_mut(&mut st.layout);
                     l.width = Some(LengthSpec::Fill);
-                    l.padding_left = Some(LengthSpec::Px(space::MD));
-                    l.padding_right = Some(LengthSpec::Px(space::MD));
-                    l.padding_top = Some(LengthSpec::Px(space::MD));
-                    l.padding_bottom = Some(LengthSpec::Px(space::MD));
+                    l.padding_left = Some(LengthSpec::Px(inset::BAR_Y));
+                    l.padding_right = Some(LengthSpec::Px(inset::BAR_Y));
+                    l.padding_top = Some(LengthSpec::Px(inset::BAR_Y));
+                    l.padding_bottom = Some(LengthSpec::Px(inset::BAR_Y));
                     st
                 })
                 .auto_height(true),
@@ -686,8 +683,10 @@ pub(super) fn skin_card(
             well,
             widget(
                 Stack::column(0.0)
-                    .gap_step(nana_ui_core::SpacingStep::Xxs)
-                    .padding_xy(space::XXS, 0.0),
+                    .gap_step(gap::step::HAIR)
+                    .width(LengthSpec::Fill)
+                    .padding_xy(inset::CHIP_Y, 0.0)
+                    .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
             )
             .children((name_row, tags_row)),
         )),
@@ -735,13 +734,10 @@ pub(super) fn view_switch(ui: Ui, grid: Signal<bool>) -> AnyView {
     };
     widget(
         Stack::row(0.0)
-            .gap_step(nana_ui_core::SpacingStep::Xxs)
+            .gap_step(gap::step::HAIR)
             .align(AlignSpec::Center)
-            .padding_step(
-                nana_ui_core::SpacingStep::Xxs,
-                nana_ui_core::SpacingStep::Xxs,
-            )
-            .border(SemanticColorRole::BorderSoft, 1.0)
+            .padding_step(inset::step::CHIP_Y, inset::step::CHIP_Y)
+            .border(SemanticColorRole::BorderSoft, crate::ui::kit::HAIRLINE)
             .radius(nana_ui_core::RadiusTier::Md)
             .with_layout(|l| {
                 l.flex_shrink = Some(0.0);
@@ -840,8 +836,8 @@ pub(super) fn skin_filters(ui: Ui, filter: Signal<Option<String>>, grid: Signal<
                             // outline; the first line of chips sits on its
                             // middle.
                             l.padding_top =
-                                Some(LengthSpec::Px(space::XXS + crate::ui::kit::HAIRLINE));
-                            l.row_gap = Some(LengthSpec::Px(nana_ui::theme::space::SM));
+                                Some(LengthSpec::Px(inset::CHIP_Y + crate::ui::kit::HAIRLINE));
+                            l.row_gap = Some(LengthSpec::Px(gap::TIGHT));
                         }),
                 )
                 .children(chips),

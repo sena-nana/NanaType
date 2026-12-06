@@ -3,32 +3,23 @@
 use nana_ui::ButtonKind;
 use nana_ui::icons_tabler as ti;
 use nana_ui::runtime::view::{AnyView, IntoView, widget};
-use nana_ui::runtime::{Activate, Button, Stack, Text};
-use nana_ui_core::{AlignSpec, ControlSize, LengthSpec, RadiusTier};
+use nana_ui::runtime::{Activate, Button, Stack};
+use nana_ui_core::{ControlSize, LengthSpec, RadiusTier};
 use nanatype_core::Cmd;
 
 use super::Ui;
 use super::top_bar::overlay_card_shell_with_footer;
 use crate::msg::{Msg, WindowMsg};
 use crate::ui::InputPopupPanel;
-use crate::ui::kit::{self, gap, inset};
+use crate::ui::kit::{self, gap};
 use crate::ui::settings::controls;
 
+/// Opacity range bounds (percentage) for the Input window slider.
+const OPACITY_MIN_PCT: f64 = nanatype_settings::INPUT_OPACITY.0 as f64 * 100.0;
+const OPACITY_MAX_PCT: f64 = nanatype_settings::INPUT_OPACITY.1 as f64 * 100.0;
+
 fn quick_row(label: String, control: AnyView) -> AnyView {
-    widget(
-        Stack::row(0.0)
-            .gap_step(gap::step::CONTROL)
-            .padding_step(inset::step::CARD, inset::step::CHIP_Y)
-            .align(AlignSpec::Center)
-            .wrap(true)
-            .width(LengthSpec::Fill),
-    )
-    .children((
-        widget(Text::new(label).style(kit::Type::Label.style())),
-        widget(Stack::spacer()),
-        control,
-    ))
-    .into_any()
+    kit::row_text(label, None, control).into_any()
 }
 
 /// Scrollable Quick Settings overlay card (`InputPopupPanel::QuickSettings`).
@@ -77,8 +68,8 @@ pub(super) fn card(ui: Ui) -> AnyView {
     );
     let opacity_slider = controls::percent_range(
         ui,
-        20.0,
-        100.0,
+        OPACITY_MIN_PCT,
+        OPACITY_MAX_PCT,
         |s| f64::from(s.general.input_opacity),
         |s, v| s.general.input_opacity = v as f32,
     );
@@ -135,7 +126,7 @@ pub(super) fn card(ui: Ui) -> AnyView {
 
     let footer_actions = widget(
         Stack::row(0.0)
-            .gap_step(gap::step::TIGHT)
+            .gap_step(gap::step::CONTROL)
             .wrap(true)
             .width(LengthSpec::Fill),
     )

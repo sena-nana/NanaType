@@ -22,9 +22,7 @@ pub(super) fn about(ui: Ui) -> AnyView {
         section_with(ui, "about-disclaimer", notices(ui)),
         section_with(ui, "about-licenses", licences(ui)),
     ];
-    widget(Stack::column(0.0).gap_step(gap::step::SECTION))
-        .children(sections)
-        .into_any()
+    crate::ui::kit::sections(sections)
 }
 
 /// The logo, name and version, the official links and custom skins.
@@ -38,7 +36,7 @@ fn identity(ui: Ui) -> Vec<(Row, Shown)> {
     let version_chip = crate::ui::kit::mono_tag(format!("v{}", env!("CARGO_PKG_VERSION")));
     let header = widget(
         Stack::row(0.0)
-            .gap_step(gap::step::SECTION)
+            .gap_step(gap::step::GROUP)
             .padding_step(inset::step::CARD, inset::step::CARD)
             .align(AlignSpec::Center)
             // Sized to its content, the header took the card's width for the
@@ -47,10 +45,11 @@ fn identity(ui: Ui) -> Vec<(Row, Shown)> {
     )
     .children((
         super::super::logo(ABOUT_ICON),
-        widget(crate::ui::kit::grow_column(gap::TIGHT)).children((
+        widget(crate::ui::kit::grow_column_step(gap::step::TIGHT)).children((
             widget(
                 Stack::row(0.0)
                     .gap_step(gap::step::CONTROL)
+                    .wrap(true)
                     .align(AlignSpec::Center),
             )
             .children((Type::PageTitle.view("NanaType"), version_chip)),
@@ -184,7 +183,8 @@ fn logs_card(ui: Ui) -> Row {
     let logs = crate::paths::Paths::resolve().logs;
     let mut open = Button::new(ui.now_t("about-logs"))
         .icon(ti::FOLDER_OPEN)
-        .kind(ButtonKind::Primary);
+        .kind(ButtonKind::Primary)
+        .size(ControlSize::Small);
     Arc::make_mut(&mut open.style.layout).width = Some(LengthSpec::Fill);
     block((
         hint(ui.now_t("about-logs-hint")),
@@ -201,6 +201,7 @@ fn local(ui: Ui) -> Vec<Row> {
         widget(
             Button::new(ui.now_t(key))
                 .icon(ti::FOLDER_OPEN)
+                .kind(ButtonKind::Subtle)
                 .size(ControlSize::Small),
         )
         .on_cx(move |_, _: &Activate, cx| cx.dispatch_program_all(Msg::OpenFolder(path.clone())))
@@ -371,7 +372,7 @@ fn link_icon(ui: Ui, key: &str, icon: Icon, url: &'static str) -> AnyView {
 pub(super) fn controls(buttons: Vec<AnyView>) -> AnyView {
     widget(
         Stack::row(0.0)
-            .gap_step(gap::step::TIGHT)
+            .gap_step(gap::step::CONTROL)
             .align(AlignSpec::Center)
             .wrap(true)
             .shrink(1.0)
@@ -403,13 +404,16 @@ fn fold_toggle(ui: Ui, open: Signal<bool>) -> AnyView {
 /// Long text in a fixed-height scrolling panel, inset like the rows.
 fn licence_panel(lines: Vec<AnyView>) -> Row {
     Row::inset(
-        widget(Stack::column(0.0).padding_step(inset::step::CARD, nana_ui_core::SpacingStep::Lg))
-            .children(
-                widget(ScrollView::new(ScrollAxes::Vertical).with_layout(|l| {
-                    l.height = Some(LengthSpec::Px(LICENCE_H));
-                }))
-                .children(widget(Stack::column(0.0)).children(lines)),
-            ),
+        widget(Stack::column(0.0).padding_step(inset::step::CARD, inset::step::ROW_Y)).children(
+            widget(
+                ScrollView::new(ScrollAxes::Vertical)
+                    .gutter_theme(nana_ui_core::ThemeToken::Space(inset::step::BAR_X))
+                    .with_layout(|l| {
+                        l.height = Some(LengthSpec::Px(LICENCE_H));
+                    }),
+            )
+            .children(widget(Stack::column(0.0)).children(lines)),
+        ),
     )
 }
 
@@ -442,24 +446,15 @@ pub fn font_licence_panel(ui: Ui) -> Row {
                 .children((
                     widget(Text::new(name).style(Type::Strong.style())),
                     hint(facts.join(" · ")),
-                    widget(Stack::column(0.0).with_layout(|l| {
-                        l.padding_top = Some(LengthSpec::Px(space::SM));
-                    }))
-                    .children(licence_lines(font.license)),
+                    widget(Stack::column(0.0)).children(licence_lines(font.license)),
                 ))
                 .into_any()
         })
         .collect();
     licence_panel(vec![
-        widget(
-            Stack::column(0.0)
-                .gap_step(nana_ui_core::SpacingStep::Xxxl)
-                .with_layout(|l| {
-                    l.padding_right = Some(LengthSpec::Px(space::XL));
-                }),
-        )
-        .children(entries)
-        .into_any(),
+        widget(Stack::column(0.0).gap_step(gap::step::SECTION))
+            .children(entries)
+            .into_any(),
     ])
 }
 
@@ -472,9 +467,12 @@ pub(super) fn licence_lines(text: &str) -> Vec<AnyView> {
             if line.trim().is_empty() {
                 widget(Stack::column(0.0).height(LengthSpec::Px(gap::CONTROL))).into_any()
             } else {
+                let mut st = Type::Micro.mono();
+                crate::ui::kit::wrap_anywhere(&mut st);
+                Arc::make_mut(&mut st.layout).min_width = Some(LengthSpec::Px(0.0));
                 widget(
                     Text::new(line.to_owned())
-                        .style(Type::Micro.mono())
+                        .style(st)
                         .color(SemanticColorRole::Muted),
                 )
                 .into_any()

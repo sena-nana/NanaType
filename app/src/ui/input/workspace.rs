@@ -60,8 +60,9 @@ fn phrase_card(index: usize, phrase: &nanatype_settings::QuickPhrase) -> AnyView
         l.border_style = Some(nana_ui_core::BorderStyle::Solid);
         l.padding_left = Some(LengthSpec::Px(inset::CARD));
         l.padding_right = Some(LengthSpec::Px(inset::CARD));
-        l.padding_top = Some(LengthSpec::Px(gap::TIGHT));
-        l.padding_bottom = Some(LengthSpec::Px(gap::TIGHT));
+        l.padding_top = Some(LengthSpec::Px(inset::TIGHT));
+        l.padding_bottom = Some(LengthSpec::Px(inset::TIGHT));
+        l.min_width = Some(LengthSpec::Px(0.0));
     }
     st.radius = Some(nana_ui_core::RadiusTier::Md);
     st.border = Some(SemanticColorRole::BorderSoft);
@@ -74,6 +75,7 @@ fn phrase_card(index: usize, phrase: &nanatype_settings::QuickPhrase) -> AnyView
         Button::new("")
             .accessible_name(phrase.label.clone())
             .kind(ButtonKind::Ghost)
+            .size(ControlSize::Small)
             .style(st),
     )
     .key(format!("input-dock-phrase-{index}"))
@@ -94,7 +96,7 @@ fn phrase_card(index: usize, phrase: &nanatype_settings::QuickPhrase) -> AnyView
             widget(
                 Text::new(preview)
                     .decorative()
-                    .style(crate::ui::kit::Type::Micro.style())
+                    .style(crate::ui::kit::Type::Caption.style())
                     .color(SemanticColorRole::Muted)
                     .truncating(),
             ),
@@ -168,6 +170,7 @@ pub(super) fn phrases(ui: Ui) -> AnyView {
                 .align(AlignSpec::Center)
                 .width(LengthSpec::Fill),
         )
+        .visible(move || !ui.settings.with(|s| s.assets.phrases.is_empty()))
         .children((widget(Stack::spacer()), manage())),
         widget(ScrollView::new(ScrollAxes::Vertical).with_layout(|l| {
             l.width = Some(LengthSpec::Fill);
@@ -306,13 +309,10 @@ pub(super) fn footer(ui: Ui) -> AnyView {
                 Stack::bar(0.0)
                     .gap_step(gap::step::TIGHT)
                     .width(LengthSpec::Fill)
+                    .padding_step(inset::step::BAR_X, inset::step::TIGHT)
                     .align(AlignSpec::Center)
                     .with_layout(|l| {
                         l.min_height = Some(LengthSpec::Px(crate::windows::INPUT_ACTIONS_H));
-                        l.padding_left = Some(LengthSpec::Px(inset::CHIP_X));
-                        l.padding_right = Some(LengthSpec::Px(inset::CHIP_X));
-                        l.padding_top = Some(LengthSpec::Px(2.0));
-                        l.padding_bottom = Some(LengthSpec::Px(6.0));
                         l.flex_shrink = Some(0.0);
                     }),
             )

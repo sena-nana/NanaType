@@ -27,13 +27,17 @@ const SKIN_GRID_GAP: f32 = gap::CONTROL;
 /// Height of the miniature preview well inside each skin thumbnail card.
 const SKIN_THUMB_H: f32 = 72.0;
 /// Inner padding of each skin thumbnail card.
-const SKIN_CARD_PAD: f32 = nana_ui::theme::space::SM;
+const SKIN_CARD_PAD: f32 = inset::TIGHT;
 /// Width below which top-bar status capsules fold to icons with tooltips.
 const COMPACT_TITLEBAR_BELOW: f32 = 560.0;
 /// Diameter of compact icon-only controls in the 36px `AppTitleBar`.
 const COMPACT_CAPSULE_TARGET: f32 = 26.0;
 /// Horizontal padding inside a labeled status capsule.
-const CAPSULE_PAD_X: f32 = 6.0;
+const CAPSULE_PAD_X: f32 = inset::CHIP_X;
+/// Badge dot offset inside compact status capsules.
+const BADGE_DOT_OFFSET: f32 = inset::CHIP_Y;
+/// Width below which the Appearance skin grid switches from 3 columns to 2.
+const SKIN_GRID_NARROW_W: f32 = 480.0;
 /// Maximum width of the skin name inside the Appearance status capsule.
 const SKIN_LABEL_MAX_W: f32 = 68.0;
 
@@ -143,8 +147,8 @@ fn apply_capsule_style(base: &NodeStyle, tone: CapsuleTone, compact: bool) -> No
         } else {
             l.padding_left = Some(LengthSpec::Px(CAPSULE_PAD_X));
             l.padding_right = Some(LengthSpec::Px(CAPSULE_PAD_X));
-            l.padding_top = Some(LengthSpec::Px(gap::HAIR));
-            l.padding_bottom = Some(LengthSpec::Px(gap::HAIR));
+            l.padding_top = Some(LengthSpec::Px(inset::CHIP_Y));
+            l.padding_bottom = Some(LengthSpec::Px(inset::CHIP_Y));
         }
         l.flex_shrink = Some(0.0);
     }
@@ -210,8 +214,8 @@ pub(super) fn status_capsule(
         if let Some(dot) = content.dot {
             let badge = widget(Stack::row(0.0).with_layout(|l| {
                 l.position = PositionSpec::Absolute;
-                l.offset_right = Some(LengthSpec::Px(3.0));
-                l.offset_top = Some(LengthSpec::Px(3.0));
+                l.offset_right = Some(LengthSpec::Px(BADGE_DOT_OFFSET));
+                l.offset_top = Some(LengthSpec::Px(BADGE_DOT_OFFSET));
                 l.pointer_events = Some(PointerEventsSpec::None);
             }))
             .children(dot);
@@ -569,7 +573,15 @@ pub(super) fn overlay_card_shell_with_footer(
             .with_layout(|l| l.flex_shrink = Some(0.0)),
     )
     .children((
-        widget(Text::new(title).style(Type::Title.style())),
+        widget(
+            Text::new(title)
+                .style({
+                    let mut st = Type::Title.style();
+                    Arc::make_mut(&mut st.layout).min_width = Some(LengthSpec::Px(0.0));
+                    st
+                })
+                .truncating(),
+        ),
         widget(Stack::spacer()),
         close,
     ));
@@ -643,13 +655,23 @@ fn switch_row(
     widget(
         Stack::row(0.0)
             .gap_step(gap::step::CONTROL)
-            .padding_step(inset::step::CARD, inset::step::CHIP_Y)
+            .padding_step(inset::step::CARD, inset::step::BAR_Y)
             .align(AlignSpec::Center)
             .width(LengthSpec::Fill),
     )
     .children((
-        widget(Text::new(label).style(Type::Label.style())),
-        widget(Stack::spacer()),
+        widget(
+            Text::new(label)
+                .style({
+                    let mut st = Type::Label.style();
+                    let l = Arc::make_mut(&mut st.layout);
+                    l.min_width = Some(LengthSpec::Px(0.0));
+                    l.flex_grow = Some(1.0);
+                    l.flex_shrink = Some(1.0);
+                    st
+                })
+                .truncating(),
+        ),
         sw,
     ))
     .into_any()
@@ -682,21 +704,37 @@ pub(super) fn live_windows_card(ui: Ui) -> AnyView {
                     .width(LengthSpec::Fill),
             )
             .children((
-                widget(Text::new(ui.now_t("output-obs-title")).style(Type::Label.style())),
-                widget(Stack::spacer()),
+                widget(
+                    Text::new(ui.now_t("output-obs-title")).style({
+                        let mut st = Type::Label.style();
+                        let l = Arc::make_mut(&mut st.layout);
+                        l.min_width = Some(LengthSpec::Px(0.0));
+                        l.flex_grow = Some(1.0);
+                        l.flex_shrink = Some(1.0);
+                        st
+                    }),
+                ),
                 overlay_status_badge(ui, move || ui.links.with(|l| l.obs.clone())),
             ))
             .into_any(),
             widget(
                 Stack::row(0.0)
                     .gap_step(gap::step::CONTROL)
-                    .padding_step(inset::step::CARD, inset::step::CHIP_Y)
+                    .padding_step(inset::step::CARD, inset::step::BAR_Y)
                     .align(AlignSpec::Center)
                     .width(LengthSpec::Fill),
             )
             .children((
-                widget(Text::new(spout_label).style(Type::Label.style())),
-                widget(Stack::spacer()),
+                widget(
+                    Text::new(spout_label).style({
+                        let mut st = Type::Label.style();
+                        let l = Arc::make_mut(&mut st.layout);
+                        l.min_width = Some(LengthSpec::Px(0.0));
+                        l.flex_grow = Some(1.0);
+                        l.flex_shrink = Some(1.0);
+                        st
+                    }),
+                ),
                 overlay_status_badge(ui, move || ui.output_status.with(|o| o.display.clone())),
                 spout_switch,
             ))
@@ -711,11 +749,8 @@ pub(super) fn live_windows_card(ui: Ui) -> AnyView {
     );
 
     let obs_steps = dynamic(
-        move || (ui.locale.get(), ui.settings.with(|s| s.output.display.enabled)),
-        move |(_, enabled)| {
-            if !*enabled {
-                return widget(Stack::row(0.0)).into_any();
-            }
+        move || ui.locale.get(),
+        move |_| {
             let step1 = ui.now_t(if cfg!(target_os = "macos") {
                 "onboard-obs-step-1-mac"
             } else {
@@ -724,7 +759,8 @@ pub(super) fn live_windows_card(ui: Ui) -> AnyView {
             let step2 = ui.now_t("onboard-obs-step-2");
             kit::callout(Tone::Accent, format!("{step1} · {step2}"))
         },
-    );
+    )
+    .visible(move || ui.settings.with(|s| s.output.display.enabled));
 
     let sample_btn = widget(
         Button::new(ui.now_t("output-sample"))
@@ -858,17 +894,28 @@ pub(super) fn live_windows_card(ui: Ui) -> AnyView {
 
     let body = widget(
         Stack::column(0.0)
-            .gap_step(gap::step::CONTROL)
+            .gap_step(gap::step::GROUP)
             .width(LengthSpec::Fill),
     )
     .children((
-        Type::Overline.view(ui.now_t("wb-output-section")),
-        statuses,
-        obs_steps,
-        output_actions,
+        widget(
+            Stack::column(0.0)
+                .gap_step(gap::step::TIGHT)
+                .width(LengthSpec::Fill),
+        )
+        .children((
+            Type::Overline.view(ui.now_t("wb-output-section")),
+            statuses,
+            obs_steps,
+            output_actions,
+        )),
         kit::rule(),
-        Type::Overline.view(ui.now_t("wb-windows-section")),
-        windows_card,
+        widget(
+            Stack::column(0.0)
+                .gap_step(gap::step::TIGHT)
+                .width(LengthSpec::Fill),
+        )
+        .children((Type::Overline.view(ui.now_t("wb-windows-section")), windows_card)),
     ))
     .into_any();
 
@@ -887,11 +934,22 @@ fn choice_card_style(active: bool) -> NodeStyle {
         let l = Arc::make_mut(&mut st.layout);
         l.padding_left = Some(LengthSpec::Px(inset::CHIP_X));
         l.padding_right = Some(LengthSpec::Px(inset::CHIP_X));
-        l.padding_top = Some(LengthSpec::Px(inset::CHIP_Y));
-        l.padding_bottom = Some(LengthSpec::Px(inset::CHIP_Y));
+        l.padding_top = Some(LengthSpec::Px(inset::TIGHT));
+        l.padding_bottom = Some(LengthSpec::Px(inset::TIGHT));
     }
     st.radius = Some(RadiusTier::Md);
     FramePaint::chosen_or(active, FramePaint::CARD).apply(&mut st);
+    st
+}
+
+fn mode_card_style(active: bool) -> NodeStyle {
+    let mut st = choice_card_style(active);
+    let l = Arc::make_mut(&mut st.layout);
+    l.width = Some(LengthSpec::Fill);
+    l.padding_left = Some(LengthSpec::Px(inset::PANEL));
+    l.padding_right = Some(LengthSpec::Px(inset::PANEL));
+    l.padding_top = Some(LengthSpec::Px(inset::BAR_Y));
+    l.padding_bottom = Some(LengthSpec::Px(inset::BAR_Y));
     st
 }
 
@@ -922,13 +980,13 @@ pub(super) fn appearance_card(ui: Ui) -> AnyView {
                 ui.skins.get(),
                 ui.settings.with(|s| s.skin.id.clone()),
                 ui.chrome_dark.get(),
-                ui.input_width.get() < 480.0,
+                InputPopupPanel::Appearance.size().0 < SKIN_GRID_NARROW_W,
             )
         },
         move |(_, rows, active_id, dark, narrow)| {
             let cols = if *narrow { 2.0 } else { 3.0 };
             let col_pct = 100.0 / cols;
-            let col_offset = -(SKIN_GRID_GAP * (cols - 1.0) / cols) - 0.5;
+            let col_offset = -(SKIN_GRID_GAP * (cols - 1.0) / cols) - kit::HAIRLINE;
             let cards: Vec<AnyView> = rows
                 .iter()
                 .map(|row| {
@@ -999,6 +1057,7 @@ pub(super) fn appearance_card(ui: Ui) -> AnyView {
                         });
 
                     widget(Stack::column(0.0).with_layout(move |l| {
+                        l.min_width = Some(LengthSpec::Px(0.0));
                         l.width = Some(crate::ui::surface::calc(col_pct, col_offset));
                     }))
                     .children(card_btn)
@@ -1006,12 +1065,10 @@ pub(super) fn appearance_card(ui: Ui) -> AnyView {
                 })
                 .collect();
             widget(
-                Stack::row(SKIN_GRID_GAP)
+                Stack::row(0.0)
+                    .gap_step(gap::step::CONTROL)
                     .wrap(true)
-                    .width(LengthSpec::Fill)
-                    .with_layout(|l| {
-                        l.row_gap = Some(LengthSpec::Px(SKIN_GRID_GAP));
-                    }),
+                    .width(LengthSpec::Fill),
             )
             .children(cards)
             .into_any()
@@ -1057,7 +1114,13 @@ pub(super) fn appearance_card(ui: Ui) -> AnyView {
                                 widget(
                                     Text::new(name.clone())
                                         .decorative()
-                                        .style(Type::Small.style()),
+                                        .style({
+                                            let mut st = Type::Small.style();
+                                            Arc::make_mut(&mut st.layout).min_width =
+                                                Some(LengthSpec::Px(0.0));
+                                            st
+                                        })
+                                        .truncating(),
                                 ),
                                 is_active.then(|| {
                                     widget(
@@ -1134,15 +1197,23 @@ pub(super) fn appearance_card(ui: Ui) -> AnyView {
 
     let body = widget(
         Stack::column(0.0)
-            .gap_step(gap::step::CONTROL)
+            .gap_step(gap::step::GROUP)
             .width(LengthSpec::Fill),
     )
     .children((
-        profiles_header,
-        profiles_list,
+        widget(
+            Stack::column(0.0)
+                .gap_step(gap::step::TIGHT)
+                .width(LengthSpec::Fill),
+        )
+        .children((profiles_header, profiles_list)),
         kit::rule(),
-        skins_header,
-        skins_list,
+        widget(
+            Stack::column(0.0)
+                .gap_step(gap::step::TIGHT)
+                .width(LengthSpec::Fill),
+        )
+        .children((skins_header, skins_list)),
     ))
     .into_any();
 
@@ -1212,15 +1283,13 @@ pub(super) fn character_card(ui: Ui) -> AnyView {
                 }),
             )
         },
-        move |(_, (names, active))| {
-            if names.len() < 2 {
-                return widget(Stack::row(0.0)).into_any();
-            }
+        move |(_, (names, _active))| {
+            let active = ui.settings.with(|s| s.general.character);
             let buttons: Vec<AnyView> = names
                 .iter()
                 .enumerate()
                 .map(|(i, name)| {
-                    let is_active = i == *active;
+                    let is_active = i == active;
                     let b = Button::new("")
                         .accessible_name(name.clone())
                         .kind(ButtonKind::Ghost)
@@ -1238,7 +1307,13 @@ pub(super) fn character_card(ui: Ui) -> AnyView {
                                 widget(
                                     Text::new(name.clone())
                                         .decorative()
-                                        .style(Type::Small.style()),
+                                        .style({
+                                            let mut st = Type::Small.style();
+                                            Arc::make_mut(&mut st.layout).min_width =
+                                                Some(LengthSpec::Px(0.0));
+                                            st
+                                        })
+                                        .truncating(),
                                 ),
                                 is_active.then(|| {
                                     widget(
@@ -1274,7 +1349,8 @@ pub(super) fn character_card(ui: Ui) -> AnyView {
             ))
             .into_any()
         },
-    );
+    )
+    .visible(move || ui.settings.with(|s| s.general.characters.len() >= 2));
 
     let footer = widget(
         Stack::row(0.0)
@@ -1348,8 +1424,7 @@ pub(super) fn mode_card(ui: Ui) -> AnyView {
             .into_iter()
             .map(|(mode, key_id, glyph, title_key, hint_key)| {
                 let active = *current == mode;
-                let mut st = choice_card_style(active);
-                Arc::make_mut(&mut st.layout).width = Some(LengthSpec::Fill);
+                let mut st = mode_card_style(active);
                 if active && mode == InputMode::Mirror {
                     st.border = Some(SemanticColorRole::Warning);
                     st.interaction.hovered.border = Some(SemanticColorRole::Warning);
@@ -1387,7 +1462,7 @@ pub(super) fn mode_card(ui: Ui) -> AnyView {
                             widget(
                                 Text::new(hint)
                                     .decorative()
-                                    .style(Type::Micro.style())
+                                    .style(Type::Caption.style())
                                     .color(SemanticColorRole::Muted),
                             ),
                         )),

@@ -83,55 +83,54 @@ pub(super) fn playback(ui: Ui) -> AnyView {
         ui.settings
             .with(|s| matches!(s.playback.after, AfterLine::Hold))
     };
-    widget(Stack::column(0.0).gap_step(gap::step::SECTION))
-        .children((
-            // Pace and pauses only mean something while lines are typed out.
-            section_with(
-                ui,
-                "",
-                vec![
-                    (toggle_row!(ui, "playback-typing", playback.typing), None),
-                    when_on(
-                        ui,
-                        |s| s.playback.typing,
-                        vec![
-                            row(
-                                ui,
-                                "playback-speed",
-                                None,
-                                slider(
-                                    ui,
-                                    (0.25, 3.0, 0.05),
-                                    "×",
-                                    |s| f64::from(1.0 / s.playback.speed_scale.max(0.01)),
-                                    |s, v| s.playback.speed_scale = (1.0 / v.max(0.01)) as f32,
-                                ),
-                            ),
-                            toggle_row!(ui, "playback-punct", playback.punctuation_pauses),
-                        ],
-                    ),
-                    (
+    crate::ui::kit::sections((
+        // Pace and pauses only mean something while lines are typed out.
+        section_with(
+            ui,
+            "",
+            vec![
+                (toggle_row!(ui, "playback-typing", playback.typing), None),
+                when_on(
+                    ui,
+                    |s| s.playback.typing,
+                    vec![
                         row(
                             ui,
-                            "playback-entrance",
+                            "playback-speed",
                             None,
-                            select(
+                            slider(
                                 ui,
-                                entrance_opts,
-                                |s| {
-                                    s.playback
-                                        .entrance
-                                        .map(|e| e.key().to_owned())
-                                        .unwrap_or_else(|| "skin".into())
-                                },
-                                |s, v| s.playback.entrance = EntranceKind::from_key(v),
+                                (0.25, 3.0, 0.05),
+                                "×",
+                                |s| f64::from(1.0 / s.playback.speed_scale.max(0.01)),
+                                |s, v| s.playback.speed_scale = (1.0 / v.max(0.01)) as f32,
                             ),
                         ),
+                        toggle_row!(ui, "playback-punct", playback.punctuation_pauses),
+                    ],
+                ),
+                (
+                    row(
+                        ui,
+                        "playback-entrance",
                         None,
+                        select(
+                            ui,
+                            entrance_opts,
+                            |s| {
+                                s.playback
+                                    .entrance
+                                    .map(|e| e.key().to_owned())
+                                    .unwrap_or_else(|| "skin".into())
+                            },
+                            |s, v| s.playback.entrance = EntranceKind::from_key(v),
+                        ),
                     ),
-                ],
-            ),
-            section_with(
+                    None,
+                ),
+            ],
+        ),
+        section_with(
                 ui,
                 "playback-flow",
                 vec![
@@ -257,8 +256,7 @@ pub(super) fn playback(ui: Ui) -> AnyView {
                     ),
                 ],
             ),
-        ))
-        .into_any()
+    ))
 }
 
 pub(super) fn sound(ui: Ui) -> AnyView {
@@ -270,14 +268,12 @@ pub(super) fn sound(ui: Ui) -> AnyView {
             .iter()
             .map(|d| (d.clone(), d.clone())),
     );
-    widget(Stack::column(0.0).gap_step(gap::step::SECTION))
-        .children(
-            // The sounds every line makes first; then typing and keystroke
-            // sounds, whose own settings fold away with their switches.
-            section_with(
-                ui,
-                "playback-audio",
-                vec![
+    // The sounds every line makes first; then typing and keystroke
+    // sounds, whose own settings fold away with their switches.
+    section_with(
+        ui,
+        "playback-audio",
+        vec![
                     (
                         row(
                             ui,
@@ -389,7 +385,5 @@ pub(super) fn sound(ui: Ui) -> AnyView {
                         ],
                     ),
                 ],
-            ),
-        )
-        .into_any()
+    )
 }

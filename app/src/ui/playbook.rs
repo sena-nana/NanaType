@@ -262,9 +262,10 @@ pub fn overlay_panel(ui: Ui) -> AnyView {
                 widget(
                     IconGlyph::new(ti::COMPASS)
                         .size(icon::MD)
-                        .role(SemanticColorRole::Accent),
+                        .role(SemanticColorRole::Accent)
+                        .decorative(),
                 ),
-                widget(Text::new(ui.now_t("playbook-title")).style(Type::Title.style())),
+                widget(Text::new(ui.now_t("playbook-title")).style(Type::Title.one_line())),
                 kit::spacer(),
                 widget(
                     IconButton::new(ti::X, ui.now_t("playbook-close"))
@@ -297,7 +298,7 @@ pub fn overlay_panel(ui: Ui) -> AnyView {
             .children(
                 widget(
                     Stack::column(0.0)
-                        .gap_step(gap::step::CONTROL)
+                        .gap_step(gap::step::GROUP)
                         .padding_step(inset::step::PANEL, inset::step::PANEL)
                         .width(LengthSpec::Fill),
                 )
@@ -331,7 +332,7 @@ pub fn settings_view(ui: Ui) -> AnyView {
                 .collect();
             widget(
                 Stack::column(0.0)
-                    .gap_step(gap::step::CONTROL)
+                    .gap_step(gap::step::GROUP)
                     .width(LengthSpec::Fill),
             )
             .key("playbook-settings-view")
@@ -339,10 +340,11 @@ pub fn settings_view(ui: Ui) -> AnyView {
                 Type::Lead.view(ui.now_t("playbook-subtitle")),
                 widget(
                     Stack::row(0.0)
-                        .gap_step(gap::step::CONTROL)
+                        .gap_step(gap::step::GROUP)
                         .align(AlignSpec::Stretch)
                         .wrap(true)
-                        .width(LengthSpec::Fill),
+                        .width(LengthSpec::Fill)
+                        .with_layout(|l| l.row_gap = Some(LengthSpec::Px(gap::GROUP))),
                 )
                 .children(cards),
             ))
@@ -361,7 +363,15 @@ fn scenario_card(ui: Ui, spec: CardSpec, in_overlay: bool) -> AnyView {
     )
     .children((
         kit::icon_tile(spec.icon, icon::LG, Tone::Accent),
-        widget(Text::new(ui.now_t(spec.title_key)).style(Type::Strong.style())),
+        widget(
+            Text::new(ui.now_t(spec.title_key)).style({
+                let mut st = Type::Strong.style();
+                let l = Arc::make_mut(&mut st.layout);
+                l.flex_shrink = Some(1.0);
+                l.min_width = Some(LengthSpec::Px(0.0));
+                st
+            }),
+        ),
     ));
 
     let steps: Vec<AnyView> = spec
@@ -411,19 +421,23 @@ fn scenario_card(ui: Ui, spec: CardSpec, in_overlay: bool) -> AnyView {
             .width(LengthSpec::Px(PLAYBOOK_CARD_MIN_W))
             .grow(1.0)
             .shrink(1.0)
-            .with_layout(|l| l.min_width = Some(LengthSpec::Px(PLAYBOOK_CARD_MIN_W)));
+            .with_layout(|l| {
+                l.min_width = Some(LengthSpec::Px(PLAYBOOK_CARD_MIN_W));
+                l.max_width = Some(LengthSpec::Percent(100.0));
+            });
     }
 
     widget(card)
         .key(spec.key)
         .children((
             header,
-            widget(Stack::column(0.0).gap_step(gap::step::HAIR)).children(steps),
+            widget(Stack::column(0.0).gap_step(gap::step::TIGHT)).children(steps),
             widget(
                 Stack::row(0.0)
-                    .gap_step(gap::step::TIGHT)
+                    .gap_step(gap::step::CONTROL)
                     .wrap(true)
-                    .width(LengthSpec::Fill),
+                    .width(LengthSpec::Fill)
+                    .with_layout(|l| l.row_gap = Some(LengthSpec::Px(gap::TIGHT))),
             )
             .children(buttons),
         ))

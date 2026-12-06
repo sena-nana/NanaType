@@ -6,8 +6,9 @@ use std::sync::Arc;
 
 use nana_ui::runtime::view::{AnyView, EntityRef, IntoView, widget};
 use nana_ui::runtime::{Stack, ToastStack, ToastTone};
-use nana_ui::theme::space;
 use nana_ui_core::{AlignSpec, LengthSpec, PositionSpec};
+
+use super::kit::inset;
 
 /// A toast the host is asked to show.
 #[derive(Debug, Clone, PartialEq)]
@@ -90,6 +91,8 @@ impl ToastRequest {
 pub const NOTICE_MS: u64 = 6000;
 /// How long "Sent ✓" stays.
 pub const SENT_MS: u64 = 1200;
+/// Maximum toast stack width relative to its host window.
+const TOAST_MAX_W_PCT: f32 = 90.0;
 
 /// A toast stack in the bottom-right corner of a positioned window root,
 /// `bottom` px above its bottom edge. The host pushes toasts into it.
@@ -98,10 +101,10 @@ pub fn toast_stack(stack: EntityRef<ToastStack>, bottom: f32, max_visible: usize
     {
         let l = Arc::make_mut(&mut st.layout);
         l.position = PositionSpec::Absolute;
-        l.offset_right = Some(LengthSpec::Px(space::XL));
+        l.offset_right = Some(LengthSpec::Px(inset::PANEL));
         l.offset_bottom = Some(LengthSpec::Px(bottom));
         l.width = Some(LengthSpec::Px(crate::ui::kit::TOAST_W));
-        l.max_width = Some(LengthSpec::Percent(90.0));
+        l.max_width = Some(LengthSpec::Percent(TOAST_MAX_W_PCT));
         l.max_height = Some(LengthSpec::Px(crate::ui::kit::TOAST_MAX_H));
         l.align_items = AlignSpec::End;
         l.z_index = Some(100);
@@ -126,6 +129,6 @@ pub fn with_toasts_limit(
         l.width = Some(LengthSpec::Fill);
         l.height = Some(LengthSpec::Fill);
     }))
-    .children((view, toast_stack(stack, space::XXXL, max_visible)))
+    .children((view, toast_stack(stack, inset::CARD, max_visible)))
     .into_any()
 }

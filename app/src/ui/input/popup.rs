@@ -30,7 +30,14 @@ fn authoring_popup_shell(
             .with_layout(|l| l.flex_shrink = Some(0.0)),
     )
     .children((
-        widget(Text::new(ui.now_t(title_key)).style(Type::Title.style())),
+        widget(
+            Text::new(ui.now_t(title_key)).style({
+                let mut st = Type::Title.style();
+                std::sync::Arc::make_mut(&mut st.layout).min_width = Some(LengthSpec::Px(0.0));
+                st
+            })
+            .truncating(),
+        ),
         widget(Stack::spacer()),
         widget(
             IconButton::new(ti::X, ui.now_t("playbook-close"))
@@ -46,7 +53,7 @@ fn authoring_popup_shell(
 
     let body_wrap = widget(
         Stack::fill_column(0.0)
-            .padding_step(inset::step::PANEL, inset::step::CHIP_Y)
+            .padding_step(inset::step::CARD, inset::step::BAR_Y)
             .with_layout(|l| {
                 l.height = Some(LengthSpec::Px(0.0));
                 l.min_height = Some(LengthSpec::Px(0.0));
@@ -98,7 +105,11 @@ pub fn popup_window(ui: Ui) -> AnyView {
                 ui,
                 "input-popup-voice-options",
                 ui.now_t("wb-voice-options-title"),
-                widget(Stack::column(0.0).gap_step(gap::step::CONTROL))
+                widget(
+                    Stack::column(0.0)
+                        .gap_step(gap::step::CONTROL)
+                        .width(LengthSpec::Fill),
+                )
                     .children((
                         crate::ui::speech::mode(ui),
                         crate::ui::speech::resume_only_action(ui),

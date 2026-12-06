@@ -8,8 +8,8 @@ use nanatype_settings::ImportMode;
 /// The profiles: each one's name, switch, save, duplicate and delete; then
 /// a name and "Save as profile". Adding, removing or switching rebuilds the
 /// list; typing a name does not.
-pub(super) fn profiles(ui: Ui) -> Vec<Row> {
-    let list = Row::inset(dynamic(
+pub(super) fn profiles(ui: Ui) -> Vec<(Row, Shown)> {
+    let list = dynamic(
         move || {
             let ids: Vec<String> = ui
                 .backup
@@ -23,9 +23,15 @@ pub(super) fn profiles(ui: Ui) -> Vec<Row> {
                 .collect();
             Row::inset(widget(Stack::column(0.0)).children(divided(rows)))
         },
-    ));
+    );
     let name = signal(String::new());
-    let field = widget(Stack::row(0.0).width(LengthSpec::Px(field::MD))).children(
+    let field = widget(
+        Stack::row(0.0)
+            .width(LengthSpec::Px(field::MD))
+            .shrink(1.0)
+            .with_layout(|l| l.min_width = Some(LengthSpec::Px(field::XS))),
+    )
+    .children(
         widget(
             crate::ui::kit::text_input(String::new())
                 .placeholder(ui.now_t("profile-name-placeholder"))
@@ -37,12 +43,15 @@ pub(super) fn profiles(ui: Ui) -> Vec<Row> {
         Msg::Profile(ProfileMsg::SaveAs(name.get_untracked()))
     });
     vec![
-        list,
-        row(
-            ui,
-            "profile-new",
-            Some("profile-hint"),
-            controls(vec![field.into_any(), save]),
+        shown_if(list, move || ui.backup.with(|b| !b.profiles.is_empty())),
+        (
+            row(
+                ui,
+                "profile-new",
+                Some("profile-hint"),
+                controls(vec![field.into_any(), save]),
+            ),
+            None,
         ),
     ]
 }
@@ -57,15 +66,24 @@ fn profile_row(ui: Ui, id: String, active: bool) -> Row {
     });
     let rename = {
         let id = id.clone();
-        widget(Stack::row(0.0).width(LengthSpec::Px(field::MD))).children(
-            widget(crate::ui::kit::text_input(name).size(ControlSize::Small)).on_cx(
-                move |_, e: &TextChanged, cx| {
-                    cx.dispatch_program_all(Msg::Profile(ProfileMsg::Rename {
-                        id: id.clone(),
-                        name: e.value.to_string(),
-                    }))
-                },
-            ),
+        widget(
+            Stack::row(0.0)
+                .width(LengthSpec::Px(field::MD))
+                .shrink(1.0)
+                .with_layout(|l| l.min_width = Some(LengthSpec::Px(field::XS))),
+        )
+        .children(
+            widget(
+                crate::ui::kit::text_input(name)
+                    .label(ui.now_t("profile-name-placeholder"))
+                    .size(ControlSize::Small),
+            )
+            .on_cx(move |_, e: &TextChanged, cx| {
+                cx.dispatch_program_all(Msg::Profile(ProfileMsg::Rename {
+                    id: id.clone(),
+                    name: e.value.to_string(),
+                }))
+            }),
         )
     };
     // The one in use is the selected mark; any other switches to itself.

@@ -6,10 +6,11 @@ use nana_ui::runtime::RichTextView;
 
 /// The viewer's scrolling height.
 const VIEWER_H: f32 = 280.0;
+/// Line height for saved transcript bodies in the chrome viewer.
+const SAVED_LINE_HEIGHT: f32 = 1.45;
 
 pub(super) fn history(ui: Ui) -> AnyView {
-    widget(Stack::column(0.0).gap_step(gap::step::SECTION))
-        .children((
+    crate::ui::kit::sections((
             section(
                 ui,
                 "",
@@ -190,8 +191,7 @@ pub(super) fn history(ui: Ui) -> AnyView {
             ),
             archive_settings(ui),
             saved_sessions(ui),
-        ))
-        .into_any()
+    ))
 }
 
 /// Whether sent lines are saved to disk.
@@ -353,21 +353,29 @@ fn saved_sessions(ui: Ui) -> AnyView {
 /// and rich text in `markup`.
 fn saved_body(ui: Ui, record: &archive::Record) -> AnyView {
     let Some(markup) = record.markup.as_deref() else {
-        return Type::Body.view(record.text.clone());
+        let mut st = Type::Body.style();
+        kit::wrap_anywhere(&mut st);
+        return widget(Text::new(record.text.clone()).style(st)).into_any();
     };
     let doc = nanatype_markup::parse(markup).doc;
-    let skin = ui.skin.get_untracked();
-    let mut base = crate::ui::dialogue::Base::history(
-        &skin,
-        nanatype_model::Entrance {
-            kind: nanatype_model::EntranceKind::None,
-            ms: 0,
-        },
-        ui.reduced_motion.get_untracked(),
-    );
-    base.sticker_scale = ui.settings.with_untracked(|s| s.assets.sticker_scale);
-    let look = base.look();
-    let build = move |urls: &std::collections::HashMap<String, String>, locale| {
+    let build = move |chrome: kit::theme::Chrome,
+                      urls: &std::collections::HashMap<String, String>,
+                      locale,
+                      sticker_scale| {
+        let p = kit::theme::palette(chrome);
+        let look = crate::ui::rich::Look {
+            size: Type::Body.size(),
+            color: nanatype_frame::skin_theme::rgba8(p.text),
+            weight: Type::Body.weight(),
+            line_height: SAVED_LINE_HEIGHT,
+            sticker_scale,
+            body: None,
+            name: None,
+            accent: None,
+            latin: None,
+            mention: crate::ui::rich::MentionLook::for_ui(chrome),
+            ink: None,
+        };
         crate::ui::rich::to_rich(
             &doc,
             &crate::ui::rich::Env {
@@ -378,19 +386,42 @@ fn saved_body(ui: Ui, record: &archive::Record) -> AnyView {
             },
         )
     };
-    let initial = ui
-        .asset_urls
-        .with_untracked(|urls| build(urls, ui.locale.get_untracked()));
+    let mut style = Type::Body.style();
+    {
+        let l = Arc::make_mut(&mut style.layout);
+        l.white_space = nana_ui_core::WhiteSpaceSpec::PreWrap;
+        l.text_ext.overflow_wrap = Some(nana_ui_core::OverflowWrapSpec::Anywhere);
+        l.min_width = Some(LengthSpec::Px(0.0));
+        l.line_height = Some(nana_ui_core::LineHeightSpec::Relative(SAVED_LINE_HEIGHT));
+        l.paint_colors.color =
+            Some(nana_ui_core::PaintColor::theme_role(SemanticColorRole::Text));
+    }
+    let initial_scale = ui.settings.with_untracked(|s| s.assets.sticker_scale);
+    let initial = ui.asset_urls.with_untracked(|urls| {
+        build(
+            ui.chrome_untracked(),
+            urls,
+            ui.locale.get_untracked(),
+            initial_scale,
+        )
+    });
     widget(
         RichTextView::new(initial)
-            .style(base.node_style())
+            .style(style)
             .width(LengthSpec::Fill),
     )
     .bind(move |v: &mut RichTextView| {
+        let chrome = ui.chrome();
+        let sticker_scale = ui.settings.with(|s| s.assets.sticker_scale);
         let urls = ui.asset_urls.get();
-        let next = build(&urls, ui.locale.get());
+        let next = build(chrome, &urls, ui.locale.get(), sticker_scale);
         if v.value != next {
             v.value = next;
+        }
+        let color =
+            nana_ui_core::PaintColor::srgb(kit::theme::palette(chrome).text.as_rgba_array());
+        if v.style.layout.paint_colors.color.as_ref() != Some(&color) {
+            Arc::make_mut(&mut v.style.layout).paint_colors.color = Some(color);
         }
     })
     .into_any()
@@ -405,6 +436,12 @@ fn viewer(ui: Ui, view: &archive::View, name: &str) -> Row {
         .listed()
         .iter()
         .map(|r| {
+            let mut speaker_style = Type::Small.one_line();
+            {
+                let l = Arc::make_mut(&mut speaker_style.layout);
+                l.max_width = Some(LengthSpec::Px(field::SM));
+                l.min_width = Some(LengthSpec::Px(0.0));
+            }
             widget(
                 Stack::row(0.0)
                     .gap_step(gap::step::TIGHT)
@@ -418,7 +455,7 @@ fn viewer(ui: Ui, view: &archive::View, name: &str) -> Row {
                 }))
                 .children((
                     Type::Caption.view(crate::ui::history::local_time(r.at, true)),
-                    Type::Small.view(r.speaker.clone()),
+                    widget(Text::new(r.speaker.clone()).style(speaker_style)),
                 )),
                 widget(kit::grow_column(0.0)).children((saved_body(ui, r),)),
             ))
@@ -450,7 +487,7 @@ fn viewer(ui: Ui, view: &archive::View, name: &str) -> Row {
     let name = name.to_owned();
     let actions = widget(
         Stack::row(0.0)
-            .gap_step(gap::step::TIGHT)
+            .gap_step(gap::step::CONTROL)
             .align(AlignSpec::Center)
             .justify(JustifySpec::End)
             .wrap(true)
@@ -481,10 +518,14 @@ fn viewer(ui: Ui, view: &archive::View, name: &str) -> Row {
     ));
     block((
         note,
-        widget(ScrollView::new(ScrollAxes::Vertical).with_layout(|l| {
+        widget({
+            let mut scroll = ScrollView::new(ScrollAxes::Vertical);
+            let l = Arc::make_mut(&mut scroll.style.layout);
+            l.width = Some(LengthSpec::Fill);
             l.max_height = Some(LengthSpec::Px(VIEWER_H));
-        }))
-        .children(widget(Stack::column(0.0).gap_step(gap::step::HAIR)).children((earlier, lines))),
+            scroll
+        })
+        .children(widget(Stack::column(0.0).gap_step(gap::step::TIGHT)).children((earlier, lines))),
         actions,
     ))
 }

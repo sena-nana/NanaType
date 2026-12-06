@@ -25,28 +25,24 @@ pub(super) fn output(ui: Ui) -> AnyView {
         .into_iter()
         .flatten(),
     );
-    widget(Stack::column(0.0).gap_step(gap::step::SECTION))
-        .children((
-            section(ui, "output-obs-title", vec![obs_wizard::obs_guide(ui)]),
-            section_with(
-                ui,
-                if cfg!(target_os = "macos") {
-                    "output-syphon"
-                } else {
-                    "output-spout"
-                },
-                senders,
-            ),
-        ))
-        .into_any()
+    crate::ui::kit::sections((
+        section(ui, "output-obs-title", vec![obs_wizard::obs_guide(ui)]),
+        section_with(
+            ui,
+            if cfg!(target_os = "macos") {
+                "output-syphon"
+            } else {
+                "output-spout"
+            },
+            senders,
+        ),
+    ))
 }
 
 pub(super) fn output_advanced(ui: Ui) -> AnyView {
-    widget(Stack::column(0.0).gap_step(gap::step::SECTION))
-        .children((
-            obs_wizard::obs_link(ui),
-            // GPU and CPU scheduling are Windows controls.
-            cfg!(windows).then(|| section(ui, "output-performance", performance::performance(ui))),
-        ))
-        .into_any()
+    crate::ui::kit::sections((
+        obs_wizard::obs_link(ui),
+        // GPU and CPU scheduling are Windows controls.
+        cfg!(windows).then(|| section(ui, "output-performance", performance::performance(ui))),
+    ))
 }

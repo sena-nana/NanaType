@@ -550,26 +550,20 @@ pub(super) fn results_page(ui: Ui, query: &str) -> AnyView {
                 .into_any()
             });
             let mut item = ListItem::new(title.clone()).auto_height(true);
-            {
-                let l = std::sync::Arc::make_mut(&mut item.style.layout);
-                l.padding_left = Some(LengthSpec::Px(kit::inset::CARD));
-                l.padding_right = Some(LengthSpec::Px(kit::inset::CARD));
-                l.padding_top = Some(LengthSpec::Px(kit::inset::ROW_Y));
-                l.padding_bottom = Some(LengthSpec::Px(kit::inset::ROW_Y));
-            }
+            item.style.padding_step = Some([kit::inset::step::CARD, kit::inset::step::ROW_Y]);
             let page = entry.page;
             let subtab = entry.subtab;
             let advanced = entry.advanced;
             widget(item)
                 .key(format!("settings-search-result-{}", entry.id))
                 .leading(
-                    widget(IconGlyph::new(page.icon()).size(icon::MD))
+                    widget(IconGlyph::new(page.icon()).size(icon::MD).decorative())
                         .bind(|g: &mut IconGlyph| {
                             g.style.foreground = Some(SemanticColorRole::Accent);
                         }),
                 )
                 .content(
-                    widget(kit::grow_column(gap::HAIR)).children((
+                    widget(kit::grow_column_step(gap::step::TIGHT)).children((
                         widget(
                             Stack::row(0.0)
                                 .gap_step(gap::step::TIGHT)
@@ -586,13 +580,7 @@ pub(super) fn results_page(ui: Ui, query: &str) -> AnyView {
                                 .style(Type::Caption.style())
                                 .color(SemanticColorRole::AccentOnSoft),
                         ),
-                        hint_line.map(|h| {
-                            widget(
-                                Text::new(h)
-                                    .style(Type::Caption.style())
-                                    .color(SemanticColorRole::Muted),
-                            )
-                        }),
+                        hint_line.map(|h| widget(Type::Caption.text(h))),
                     )),
                 )
                 .trailing(widget(

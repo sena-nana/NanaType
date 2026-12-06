@@ -177,6 +177,8 @@ pub mod inset {
     pub const BAR_Y: f32 = space::MD;
     /// A popover's or a compact panel's padding.
     pub const PANEL: f32 = space::XL;
+    /// Tight padding inside compact chips, popovers, or banners.
+    pub const TIGHT: f32 = space::XS;
     /// A settings page's padding.
     pub const PAGE: f32 = space::PAGE;
     /// A chip's horizontal padding.
@@ -192,6 +194,7 @@ pub mod inset {
         pub const BAR_X: SpacingStep = SpacingStep::Xl;
         pub const BAR_Y: SpacingStep = SpacingStep::Md;
         pub const PANEL: SpacingStep = SpacingStep::Xl;
+        pub const TIGHT: SpacingStep = SpacingStep::Xs;
         pub const PAGE: SpacingStep = SpacingStep::Page;
         pub const CHIP_X: SpacingStep = SpacingStep::Md;
         pub const CHIP_Y: SpacingStep = SpacingStep::Xxs;

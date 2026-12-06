@@ -120,7 +120,7 @@ fn character_row(ui: Ui, i: usize, n: usize, active: bool) -> Row {
         .children(avatar_preview(ui, i)),
         widget(
             Stack::row(0.0)
-                .gap_step(gap::step::HAIR)
+                .gap_step(gap::step::TIGHT)
                 .align(AlignSpec::Center),
         )
         .children((
@@ -165,7 +165,7 @@ fn character_row(ui: Ui, i: usize, n: usize, active: bool) -> Row {
         ),
         widget(
             Stack::row(0.0)
-                .gap_step(gap::step::HAIR)
+                .gap_step(gap::step::TIGHT)
                 .align(AlignSpec::Center),
         )
         .children((
@@ -197,10 +197,10 @@ fn character_row(ui: Ui, i: usize, n: usize, active: bool) -> Row {
                     move || edit_character(i, |c| c.color = None),
                 )),
         )),
-        widget(Stack::row(0.0).grow(1.0)),
+        crate::ui::kit::spacer(),
         widget(
             Stack::row(0.0)
-                .gap_step(gap::step::HAIR)
+                .gap_step(gap::step::TIGHT)
                 .align(AlignSpec::Center)
                 .with_layout(|l| l.flex_shrink = Some(0.0)),
         )
@@ -228,10 +228,7 @@ fn character_row(ui: Ui, i: usize, n: usize, active: bool) -> Row {
             }),
         )),
     ));
-    Row::inset(
-        widget(Stack::column(0.0).padding_step(inset::step::CARD, inset::step::ROW_Y))
-            .children(line),
-    )
+    block(line)
 }
 
 /// The characters lines can be said by. Adding, removing, reordering or
@@ -356,12 +353,10 @@ fn accessibility(ui: Ui) -> AnyView {
 /// A small in-settings rendering of the quick input bar, so opacity changes
 /// are visible without summoning a separate window.
 fn quick_preview_row(ui: Ui) -> Row {
-    block(
-        widget(Stack::column(0.0).gap_step(gap::step::CONTROL)).children((
-            Type::Strong.view(ui.now_t("general-quick-preview")),
-            quick_preview(ui),
-        )),
-    )
+    block((
+        Type::Label.view(ui.now_t("general-quick-preview")),
+        quick_preview(ui),
+    ))
 }
 
 fn quick_preview(ui: Ui) -> AnyView {
@@ -374,7 +369,7 @@ fn quick_preview(ui: Ui) -> AnyView {
             .border(SemanticColorRole::Border, crate::ui::kit::HAIRLINE)
             .radius(RadiusTier::Full)
             .with_layout(|l| {
-                l.height = Some(LengthSpec::Px(crate::windows::QUICK_SIZE.1));
+                l.min_height = Some(LengthSpec::Px(crate::windows::QUICK_SIZE.1));
             }),
     )
     .bind(move |bar: &mut Stack| {
@@ -385,12 +380,22 @@ fn quick_preview(ui: Ui) -> AnyView {
         );
     })
     .children((
-        widget(IconGlyph::new(ti::MESSAGE).size(icon::LG).decorative()).bind(
-            |g: &mut IconGlyph| {
-                g.style.foreground = Some(SemanticColorRole::Accent);
-            },
-        ),
-        widget(Text::new(ui.now_t("general-quick-preview-text")).style(Type::Body.style())),
+        widget({
+            let mut g = IconGlyph::new(ti::MESSAGE).size(icon::LG).decorative();
+            Arc::make_mut(&mut g.style.layout).flex_shrink = Some(0.0);
+            g
+        })
+        .bind(|g: &mut IconGlyph| {
+            g.style.foreground = Some(SemanticColorRole::Accent);
+        }),
+        widget(Text::new(ui.now_t("general-quick-preview-text")).style({
+            let mut st = Type::Body.style();
+            let l = Arc::make_mut(&mut st.layout);
+            l.flex_grow = Some(1.0);
+            l.flex_shrink = Some(1.0);
+            l.min_width = Some(LengthSpec::Px(0.0));
+            st
+        })),
     ))
     .into_any()
 }
@@ -408,9 +413,8 @@ fn settings_body(ui: Ui) -> AnyView {
             ("quit", crate::ui::close_action_label_key(CloseAction::Quit)),
         ],
     );
-    widget(Stack::column(0.0).gap_step(gap::step::SECTION))
-        .children((
-            section(
+    crate::ui::kit::sections((
+        section(
                 ui,
                 "",
                 vec![
@@ -500,18 +504,15 @@ fn settings_body(ui: Ui) -> AnyView {
                 )
             }),
         ))
-        .into_any()
 }
 
 /// Profiles, and carrying the settings to another machine.
 pub(super) fn roles_profiles_page(ui: Ui) -> AnyView {
-    widget(Stack::column(0.0).gap_step(gap::step::SECTION))
-        .children((
-            characters_section(ui),
-            section(ui, "general-profiles", super::profiles::profiles(ui)),
-            section_with(ui, "general-backup", super::profiles::backup(ui)),
-        ))
-        .into_any()
+    crate::ui::kit::sections((
+        characters_section(ui),
+        section_with(ui, "general-profiles", super::profiles::profiles(ui)),
+        section_with(ui, "general-backup", super::profiles::backup(ui)),
+    ))
 }
 
 /// How the input window is there and how it sends, and the quick bar.
@@ -580,8 +581,8 @@ pub(super) fn input_page(ui: Ui) -> AnyView {
                 Some("general-input-opacity-hint"),
                 percent_range(
                     ui,
-                    20.0,
-                    100.0,
+                    f64::from(nanatype_settings::INPUT_OPACITY.0) * 100.0,
+                    f64::from(nanatype_settings::INPUT_OPACITY.1) * 100.0,
                     |s| f64::from(s.general.input_opacity),
                     |s, v| s.general.input_opacity = v as f32,
                 ),

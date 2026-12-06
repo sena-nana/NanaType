@@ -7,14 +7,13 @@ use nana_ui::runtime::view::{AnyView, IntoView, dynamic, segmented_option, widge
 use nana_ui::runtime::{
     Activate, Chip, ColorChanged, ColorField, RangeField, RangeInput, SegmentedControl,
     SegmentedOptionChosen, Select, SelectChanged, SelectOption, Stack, Switch, Text, TextChanged,
-    TextInput, TextInputState, ToggleChanged,
+    TextHorizontalAlignment, TextInput, TextInputState, ToggleChanged,
 };
 use nana_ui_core::ControlSize;
-use nana_ui_core::{AlignSpec, LengthSpec, SemanticColorRole};
+use nana_ui_core::{AlignSpec, LengthSpec, OverflowSpec, SemanticColorRole};
 use nanatype_model::{ParamValue, Rgba8};
 use nanatype_theme::{ParamError, ParamSpec, ParamType, Resolved, Skin, localized};
 
-use super::controls::label;
 use super::kit::{Type, field, gap};
 use super::{Stage, kit};
 #[derive(Clone, Copy)]
@@ -37,7 +36,9 @@ fn change(ui: Ui, id: &str, f: impl FnOnce(&mut super::preview::Draft)) {
 
 const READOUT_W: f32 = 56.0;
 /// Enums with this many short options or fewer show as a segmented control.
-const SEGMENTED_MAX: usize = 4;
+const SEGMENTED_MAX: usize = 3;
+/// Longest option label allowed in a segmented dense row before falling back to Select.
+const SEGMENTED_LABEL_MAX_CHARS: usize = 4;
 
 /// One param of the skin being previewed, cheap to move into callbacks.
 #[derive(Clone)]
@@ -127,7 +128,13 @@ fn number(p: Param) -> AnyView {
             .align(AlignSpec::Center),
     )
     .children((
-        widget(Stack::row(0.0).grow(1.0).shrink(1.0)).children(
+        widget(
+            Stack::row(0.0)
+                .grow(1.0)
+                .shrink(1.0)
+                .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
+        )
+        .children(
             widget(
                 RangeField::new(value(&p), min, max, step)
                     .size(ControlSize::Small)
@@ -149,12 +156,16 @@ fn number(p: Param) -> AnyView {
             Text::new(String::new())
                 .style({
                     let mut st = Type::Small.style();
+                    st.text_horizontal_alignment = TextHorizontalAlignment::End;
                     let l = Arc::make_mut(&mut st.layout);
                     l.width = Some(LengthSpec::Px(READOUT_W));
+                    l.flex_shrink = Some(0.0);
+                    l.overflow_x = OverflowSpec::Hidden;
                     l.white_space = nana_ui_core::WhiteSpaceSpec::Nowrap;
                     super::tnum(l);
                     st
                 })
+                .truncating()
                 .color(SemanticColorRole::Muted),
         )
         .bind(move |t: &mut Text| {
@@ -175,19 +186,27 @@ fn typed_field(p: Param, width: LengthSpec, shown: fn(Option<Resolved>) -> Strin
         move || p.raw().unwrap_or_else(|| shown(p.current()))
     };
     let key = format!("skin-param-{}", p.id);
-    widget(Stack::row(0.0).width(width))
-        .children(
-            widget(kit::text_input(read()).size(ControlSize::Small))
-                .key(key)
-                .bind(move |input: &mut TextInput| {
-                    let text = read();
-                    if input.state.value.as_str() != text {
-                        input.state = TextInputState::new(text);
-                    }
-                })
-                .on(move |e: &TextChanged| p.input(&e.value)),
-        )
-        .into_any()
+    widget(
+        Stack::row(0.0)
+            .width(width)
+            .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
+    )
+    .children(
+        widget({
+            let mut input = kit::text_input(read()).size(ControlSize::Small);
+            Arc::make_mut(&mut input.style.layout).width = Some(LengthSpec::Fill);
+            input
+        })
+        .key(key)
+        .bind(move |input: &mut TextInput| {
+            let text = read();
+            if input.state.value.as_str() != text {
+                input.state = TextInputState::new(text);
+            }
+        })
+        .on(move |e: &TextChanged| p.input(&e.value)),
+    )
+    .into_any()
 }
 
 fn color(p: Param) -> AnyView {
@@ -256,7 +275,11 @@ fn choice(p: Param) -> AnyView {
         Some(Resolved::Enum { id, .. }) => id,
         _ => String::new(),
     };
-    if options.len() <= SEGMENTED_MAX && options.iter().all(|(_, l)| l.chars().count() <= 6) {
+    if options.len() <= SEGMENTED_MAX
+        && options
+            .iter()
+            .all(|(_, l)| l.chars().count() <= SEGMENTED_LABEL_MAX_CHARS)
+    {
         let segments: Vec<AnyView> = options
             .into_iter()
             .map(|(value, text)| {
@@ -267,9 +290,13 @@ fn choice(p: Param) -> AnyView {
                     .into_any()
             })
             .collect();
-        return widget(SegmentedControl::new().size(ControlSize::Small))
-            .children(segments)
-            .into_any();
+        return widget(
+            Stack::row(0.0)
+                .justify(nana_ui_core::JustifySpec::End)
+                .with_layout(|l| l.max_width = Some(LengthSpec::Px(field::DENSE))),
+        )
+        .children(widget(SegmentedControl::new().size(ControlSize::Small)).children(segments))
+        .into_any();
     }
     let read = p.clone();
     let mut select = Select::new(Some(chosen(&p)))
@@ -303,7 +330,11 @@ fn row(p: Param) -> AnyView {
                 let e = p.spec().parse_input(raw.as_ref()?).err()?;
                 Some(widget(
                     Text::new(error_text(p.ui, &e))
-                        .style(Type::Caption.style())
+                        .style({
+                            let mut st = Type::Caption.style();
+                            Arc::make_mut(&mut st.layout).min_width = Some(LengthSpec::Px(0.0));
+                            st
+                        })
                         .color(SemanticColorRole::Danger),
                 ))
             },
@@ -411,13 +442,22 @@ fn warnings(ui: Ui, id: Arc<str>, skin: Arc<Skin>) -> AnyView {
                     );
                     widget(
                         Text::new(text)
-                            .style(Type::Caption.style())
+                            .style({
+                                let mut st = Type::Caption.style();
+                                Arc::make_mut(&mut st.layout).min_width = Some(LengthSpec::Px(0.0));
+                                st
+                            })
                             .color(SemanticColorRole::Warning),
                     )
                     .into_any()
                 })
                 .collect();
-            widget(Stack::column(0.0).gap_step(gap::step::TIGHT)).children(lines)
+            widget(
+                Stack::column(0.0)
+                    .gap_step(gap::step::TIGHT)
+                    .width(LengthSpec::Fill),
+            )
+            .children(lines)
         },
     )
     .into_any()
@@ -443,7 +483,7 @@ pub fn view(stage: Stage, id: &str, skin: Arc<Skin>) -> Option<AnyView> {
                 .align(AlignSpec::Center),
         )
         .children((
-            label(ui.now_t("skin-params-title")),
+            Type::Strong.view(ui.now_t("skin-params-title")),
             crate::ui::kit::hint_mark(ui.now_t("skin-params-hint")),
         ))
         .into_any(),
@@ -452,23 +492,33 @@ pub fn view(stage: Stage, id: &str, skin: Arc<Skin>) -> Option<AnyView> {
         parts.push(presets(ui, skin_id.clone(), skin.clone()));
     }
     for (group, params) in skin.ordered_params() {
+        let mut group_rows: Vec<AnyView> = Vec::new();
         if let Some((g, spec)) = group.and_then(|g| Some((g, skin.param_groups.get(g)?))) {
-            parts.push(Type::Strong.view(localized(&spec.name, &lang, g)));
+            group_rows.push(Type::Overline.view(localized(&spec.name, &lang, g)));
         }
         for (param, _) in params {
-            parts.push(row(Param {
+            group_rows.push(row(Param {
                 ui,
                 skin_id: skin_id.clone(),
                 skin: skin.clone(),
                 id: param.into(),
             }));
         }
+        parts.push(
+            widget(
+                Stack::column(0.0)
+                    .gap_step(gap::step::TIGHT)
+                    .width(LengthSpec::Fill),
+            )
+            .children(group_rows)
+            .into_any(),
+        );
     }
     parts.push(warnings(ui, skin_id, skin));
     Some(
         widget(
             Stack::column(0.0)
-                .gap_step(gap::step::CONTROL)
+                .gap_step(gap::step::GROUP)
                 .width(LengthSpec::Fill),
         )
         .key("skin-params")

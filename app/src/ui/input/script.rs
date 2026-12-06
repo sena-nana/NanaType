@@ -17,6 +17,8 @@ const NUMBER_W: f32 = 28.0;
 const OUTLINE_CONTEXT: usize = 1;
 /// Width below which the script import form stacks editor and preview vertically.
 const IMPORT_STACK_BELOW: f32 = 520.0;
+/// Minimum height of the script source editor when stacked vertically.
+const SOURCE_MIN_H: f32 = 120.0;
 
 pub(super) fn script_mode(ui: Ui) -> bool {
     ui.settings
@@ -56,8 +58,8 @@ fn line_row(
         l.width = Some(LengthSpec::Fill);
         l.padding_left = Some(LengthSpec::Px(inset::CHIP_X));
         l.padding_right = Some(LengthSpec::Px(inset::CHIP_X));
-        l.padding_top = Some(LengthSpec::Px(gap::TIGHT));
-        l.padding_bottom = Some(LengthSpec::Px(gap::TIGHT));
+        l.padding_top = Some(LengthSpec::Px(inset::TIGHT));
+        l.padding_bottom = Some(LengthSpec::Px(inset::TIGHT));
     }
     st.radius = Some(nana_ui_core::RadiusTier::Sm);
     if current {
@@ -74,6 +76,7 @@ fn line_row(
         Button::new("")
             .accessible_name(text.clone())
             .kind(ButtonKind::Ghost)
+            .size(ControlSize::Small)
             .style(st),
     )
     .key(key)
@@ -158,9 +161,10 @@ pub(super) fn bar(ui: Ui) -> AnyView {
                 return widget(
                     Stack::bar(0.0)
                         .gap_step(gap::step::CONTROL)
+                        .wrap(true)
                         .align(AlignSpec::Center)
                         .width(LengthSpec::Fill)
-                        .padding_step(inset::step::BAR_X, gap::step::TIGHT)
+                        .padding_step(inset::step::BAR_X, inset::step::TIGHT)
                         .surface(SemanticColorRole::AccentSoft),
                 )
                 .key("input-script-bar")
@@ -197,9 +201,10 @@ pub(super) fn bar(ui: Ui) -> AnyView {
             widget(
                 Stack::bar(0.0)
                     .gap_step(gap::step::TIGHT)
+                    .wrap(true)
                     .align(AlignSpec::Center)
                     .width(LengthSpec::Fill)
-                    .padding_step(inset::step::BAR_X, gap::step::TIGHT)
+                    .padding_step(inset::step::BAR_X, inset::step::TIGHT)
                     .surface(SemanticColorRole::AccentSoft),
             )
             .key("input-script-bar")
@@ -229,7 +234,7 @@ pub(super) fn bar(ui: Ui) -> AnyView {
     widget(Stack::column(0.0).width(LengthSpec::Fill))
         .key("input-script-bar-slot")
         .visible(move || script_mode(ui) && !form_open(ui))
-        .children(content)
+        .children((content, kit::rule()))
         .into_any()
 }
 
@@ -246,7 +251,7 @@ pub(super) fn window(ui: Ui) -> AnyView {
                     Stack::row(0.0)
                         .surface(SemanticColorRole::AccentSoft)
                         .radius(nana_ui_core::RadiusTier::Full)
-                        .padding_xy(6.0, 2.0)
+                        .padding_step(inset::step::CHIP_X, inset::step::CHIP_Y)
                         .align(AlignSpec::Center)
                         .with_layout(|l| {
                             l.flex_shrink = Some(0.0);
@@ -705,7 +710,9 @@ fn form_fields(ui: Ui) -> AnyView {
     let form = ui.script_form.get_untracked().unwrap_or_default();
     let title = widget(
         crate::ui::kit::text_input(form.title.clone())
-            .placeholder(ui.now_t("script-title-placeholder")),
+            .placeholder(ui.now_t("script-title-placeholder"))
+            .label(ui.now_t("script-title-placeholder"))
+            .size(ControlSize::Small),
     )
     .key("input-script-title")
     .on(move |e: &TextChanged| {
@@ -722,6 +729,7 @@ fn form_fields(ui: Ui) -> AnyView {
         let l = Arc::make_mut(&mut a.style.layout);
         l.width = Some(LengthSpec::Fill);
         l.height = Some(LengthSpec::Px(0.0));
+        l.min_height = Some(LengthSpec::Px(SOURCE_MIN_H));
         l.flex_grow = Some(1.0);
         l.flex_shrink = Some(1.0);
     })
@@ -840,7 +848,11 @@ fn import_body(ui: Ui, stacked: bool) -> AnyView {
             None => widget(Stack::row(0.0)).into_any(),
         },
     );
-    let start = widget(Button::new(ui.now_t("script-start")).kind(ButtonKind::Primary))
+    let start = widget(
+        Button::new(ui.now_t("script-start"))
+            .kind(ButtonKind::Primary)
+            .size(ControlSize::Small),
+    )
         .key("input-script-start")
         .bind(move |b: &mut Button| {
             let empty = ui.script_form.with(|f| {
@@ -883,14 +895,23 @@ fn import_body(ui: Ui, stacked: bool) -> AnyView {
         widget(
             Stack::row(0.0)
                 .gap_step(gap::step::CONTROL)
+                .wrap(true)
                 .align(AlignSpec::Center)
                 .width(LengthSpec::Fill),
         )
         .children((
-            widget(Text::new(ui.now_t("script-import-title")).style(Type::Title.style())),
+            widget(
+                Text::new(ui.now_t("script-import-title"))
+                    .style({
+                        let mut st = Type::Title.style();
+                        Arc::make_mut(&mut st.layout).min_width = Some(LengthSpec::Px(0.0));
+                        st
+                    })
+                    .truncating(),
+            ),
             widget(Stack::row(0.0).with_layout(grow_shrink)).children(widget(
-                Text::new(ui.now_t("script-import-hint"))
-                    .style(Type::Caption.style())
+                Type::Caption
+                    .text(ui.now_t("script-import-hint"))
                     .truncating(),
             )),
             crate::ui::kit::button(ui.now_t("script-open-file"), || msg(ScriptMsg::PickFile)),
@@ -913,16 +934,17 @@ fn import_body(ui: Ui, stacked: bool) -> AnyView {
         widget(
             Stack::row(0.0)
                 .gap_step(gap::step::CONTROL)
+                .wrap(true)
                 .align(AlignSpec::Center)
                 .width(LengthSpec::Fill),
         )
         .children((
             widget(Stack::row(0.0).with_layout(grow_shrink)).children(widget(
-                Text::new(ui.now_t("script-stored-locally"))
-                    .style(Type::Caption.style())
+                Type::Caption
+                    .text(ui.now_t("script-stored-locally"))
                     .truncating(),
             )),
-            widget(Button::new(ui.now_t("script-cancel")))
+            widget(Button::new(ui.now_t("script-cancel")).size(ControlSize::Small))
                 .key("input-script-cancel")
                 .on_cx(|_, _: &Activate, cx| cx.dispatch_program_all(msg(ScriptMsg::CancelImport))),
             start,

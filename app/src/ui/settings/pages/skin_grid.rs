@@ -458,6 +458,7 @@ fn part_view(part: &Part) -> AnyView {
         let mut style = NodeStyle::default();
         let l = Arc::make_mut(&mut style.layout);
         l.font_size = Some(g.size);
+        l.line_height = Some(nana_ui_core::LineHeightSpec::Relative(1.0));
         l.text_ext.font_family = g.family.clone();
         l.font_weight = Some(g.weight);
         l.paint_colors.color = Some(nana_ui_core::PaintColor::srgb(g.color));

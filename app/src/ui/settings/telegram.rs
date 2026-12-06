@@ -1,19 +1,26 @@
-use super::controls::{block, row, row_text, row_tip, section_with, shown_if, text};
-use crate::ui::kit::{self, Type, field};
+use super::controls::{
+    block, code_text, divided, row, row_text, row_tip, section_with, shown_if,
+};
+use crate::ui::kit::{self, Type, field, gap};
 use crate::{
     msg::{Msg, StickerMsg},
     stickers::telegram::{Command, Phase},
     ui::Ui,
 };
 use nana_ui::{
+    ButtonKind,
     runtime::view::{AnyView, IntoView, Signal, dynamic, signal, widget},
     runtime::{Activate, Button, Stack, Text, TextChanged, TextInput},
 };
-use nana_ui_core::{ControlSize, LengthSpec};
+use nana_ui_core::{AlignSpec, ControlSize, JustifySpec, LengthSpec, SemanticColorRole};
 
 fn action(ui: Ui, key: &str, command: impl Fn() -> Command + Send + 'static) -> AnyView {
     let connect = key == "telegram-connect";
-    widget(Button::new(ui.now_t(key)).size(ControlSize::Small))
+    widget(
+        Button::new(ui.now_t(key))
+            .kind(ButtonKind::Subtle)
+            .size(ControlSize::Small),
+    )
         .key(key.to_owned())
         .bind(move |b: &mut Button| {
             let state = ui.telegram.get();
@@ -48,10 +55,26 @@ fn field(
         ui,
         key,
         None,
-        kit::hstack((
-            widget(Stack::row(0.0).width(LengthSpec::Px(field::MD))).children(input),
+        widget(
+            Stack::row(0.0)
+                .gap_step(gap::step::CONTROL)
+                .align(AlignSpec::Center)
+                .justify(JustifySpec::End)
+                .wrap(true)
+                .shrink(1.0)
+                .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
+        )
+        .children((
+            widget(
+                Stack::row(0.0)
+                    .width(LengthSpec::Px(field::MD))
+                    .shrink(1.0)
+                    .with_layout(|l| l.min_width = Some(LengthSpec::Px(field::SM))),
+            )
+            .children(input),
             actions,
-        )),
+        ))
+        .into_any(),
     )
     .into_any()
 }
@@ -67,6 +90,11 @@ fn status_text(ui: Ui) -> AnyView {
         .key("telegram-status")
         .bind(move |t: &mut Text| {
             let state = ui.telegram.get();
+            t.style.foreground = Some(if state.error.is_some() {
+                SemanticColorRole::Danger
+            } else {
+                SemanticColorRole::Muted
+            });
             t.value = if let Some(error) = &state.error {
                 ui.tr("stickers-failed", &[("message", error.clone().into())])
             } else if let Some((done, total)) = state.progress {
@@ -112,7 +140,11 @@ pub(super) fn panel(ui: Ui) -> AnyView {
             proxy: settings.assets.telegram.proxy.clone(),
         }
     });
-    let cancel = widget(Button::new(ui.now_t("common-cancel")).size(ControlSize::Small))
+    let cancel = widget(
+        Button::new(ui.now_t("common-cancel"))
+            .kind(ButtonKind::Subtle)
+            .size(ControlSize::Small),
+    )
         .visible(move || {
             let state = ui.telegram.get();
             state.busy && state.progress.is_some()
@@ -120,7 +152,11 @@ pub(super) fn panel(ui: Ui) -> AnyView {
         .on_cx(|_, _: &Activate, cx| {
             cx.dispatch_program_all(Msg::Sticker(StickerMsg::Telegram(Command::Cancel)))
         });
-    let logout = widget(Button::new(ui.now_t("telegram-logout")).size(ControlSize::Small))
+    let logout = widget(
+        Button::new(ui.now_t("telegram-logout"))
+            .kind(ButtonKind::Subtle)
+            .size(ControlSize::Small),
+    )
         .visible(move || {
             let state = ui.telegram.get();
             state.phase != Phase::Offline || state.error.is_some()
@@ -153,7 +189,7 @@ pub(super) fn panel(ui: Ui) -> AnyView {
                     )
                 })
                 .collect();
-            widget(Stack::column(0.0)).children(rows).into_any()
+            widget(Stack::column(0.0)).children(divided(rows)).into_any()
         },
     );
     let no_results = move || {
@@ -201,21 +237,40 @@ pub(super) fn panel(ui: Ui) -> AnyView {
                 at(ui, Phase::Password),
             ),
             // Where the session stands, and what can be done about it.
-            (kit::line(status_text(ui), (connect, cancel, logout)), None),
+            (
+                kit::line(
+                    status_text(ui),
+                    widget(
+                        Stack::row(0.0)
+                            .gap_step(gap::step::CONTROL)
+                            .align(AlignSpec::Center)
+                            .justify(JustifySpec::End)
+                            .wrap(true),
+                    )
+                    .children((connect, cancel, logout)),
+                ),
+                None,
+            ),
             shown_if(
                 field(
                     ui,
                     "telegram-query",
                     query,
                     false,
-                    (
+                    widget(
+                        Stack::row(0.0)
+                            .gap_step(gap::step::CONTROL)
+                            .align(AlignSpec::Center)
+                            .wrap(true),
+                    )
+                    .children((
                         action(ui, "telegram-search", move || {
                             Command::Search(query.get_untracked())
                         }),
                         action(ui, "telegram-download", move || {
                             Command::Download(query.get_untracked())
                         }),
-                    ),
+                    )),
                 ),
                 at(ui, Phase::Ready),
             ),
@@ -239,7 +294,7 @@ pub(super) fn advanced_section(ui: Ui) -> AnyView {
                 ui,
                 "telegram-api-id",
                 "telegram-hint",
-                text(
+                code_text(
                     ui,
                     String::new(),
                     field::MD,
@@ -257,7 +312,7 @@ pub(super) fn advanced_section(ui: Ui) -> AnyView {
                 ui,
                 "telegram-proxy",
                 "telegram-proxy-hint",
-                text(
+                code_text(
                     ui,
                     "socks5://127.0.0.1:7890".into(),
                     field::MD,

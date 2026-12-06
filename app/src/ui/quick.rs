@@ -27,7 +27,12 @@ pub fn quick_window(ui: Ui) -> WithRefs<impl IntoView, QuickRef> {
     input.style.border = None;
     input.style.background = None;
     input.style.interaction = Default::default();
-    Arc::make_mut(&mut input.style.layout).flex_grow = Some(1.0);
+    {
+        let l = Arc::make_mut(&mut input.style.layout);
+        l.flex_grow = Some(1.0);
+        l.flex_shrink = Some(1.0);
+        l.min_width = Some(nana_ui_core::LengthSpec::Px(0.0));
+    }
     let view = widget(
         Stack::fill_row(0.0)
             .gap_step(gap::step::CONTROL)
@@ -48,11 +53,14 @@ pub fn quick_window(ui: Ui) -> WithRefs<impl IntoView, QuickRef> {
         );
     })
     .children((
-        widget(IconGlyph::new(ti::MESSAGE).size(icon::LG).decorative()).bind(
-            |g: &mut IconGlyph| {
-                g.style.foreground = Some(SemanticColorRole::Accent);
-            },
-        ),
+        widget({
+            let mut g = IconGlyph::new(ti::MESSAGE).size(icon::LG).decorative();
+            std::sync::Arc::make_mut(&mut g.style.layout).flex_shrink = Some(0.0);
+            g
+        })
+        .bind(|g: &mut IconGlyph| {
+            g.style.foreground = Some(SemanticColorRole::Accent);
+        }),
         widget(input)
             .entity_ref(field)
             .key("quick-field")

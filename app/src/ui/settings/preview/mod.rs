@@ -119,7 +119,8 @@ fn view_in(ui: Ui, previewing: Signal<Option<String>>, host: Host) -> AnyView {
                         .gap_step(gap::step::GROUP)
                         .wrap(true)
                         .align(AlignSpec::Start)
-                        .width(LengthSpec::Fill),
+                        .width(LengthSpec::Fill)
+                        .with_layout(|l| l.row_gap = Some(LengthSpec::Px(gap::GROUP))),
                 )
                 .children((
                     widget(

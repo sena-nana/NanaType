@@ -49,11 +49,21 @@ fn add_field(ui: Ui) -> AnyView {
     };
     widget(
         Stack::row(0.0)
-            .gap_step(gap::step::TIGHT)
+            .gap_step(gap::step::CONTROL)
+            .wrap(true)
+            .justify(JustifySpec::End)
+            .shrink(1.0)
+            .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0)))
             .align(AlignSpec::Center),
     )
     .children((
-        widget(Stack::row(0.0).width(LengthSpec::Px(field::MD))).children(
+        widget(
+            Stack::row(0.0)
+                .width(LengthSpec::Px(field::MD))
+                .shrink(1.0)
+                .with_layout(|l| l.min_width = Some(LengthSpec::Px(field::SM))),
+        )
+        .children(
             widget(
                 crate::ui::kit::text_input("")
                     .placeholder(ui.now_t("text-match-add-placeholder"))
@@ -84,12 +94,7 @@ fn words(ui: Ui) -> Row {
         move || ui.settings.with(|s| s.text_match.alert_words.clone()),
         move |list| {
             if list.is_empty() {
-                return widget(
-                    Text::new(ui.now_t("text-match-empty"))
-                        .style(Type::Small.style())
-                        .color(SemanticColorRole::Muted),
-                )
-                .into_any();
+                return hint(ui.now_t("text-match-empty"));
             }
             let remove = ui.now_t("text-match-remove");
             let chips: Vec<AnyView> = list
@@ -114,22 +119,25 @@ fn words(ui: Ui) -> Row {
                 .collect();
             widget(Stack::column(0.0).gap_step(gap::step::CONTROL))
                 .children((
-                    widget(Stack::row(0.0).gap_step(gap::step::TIGHT).wrap(true)).children(chips),
                     widget(
                         Stack::row(0.0)
                             .gap_step(gap::step::TIGHT)
+                            .wrap(true)
+                            .width(LengthSpec::Fill),
+                    )
+                    .children(chips),
+                    widget(
+                        Stack::row(0.0)
+                            .gap_step(gap::step::CONTROL)
+                            .wrap(true)
                             .align(AlignSpec::Center),
                     )
                     .children((
-                        widget(
-                            Text::new(I18N.tr_in(
-                                ui.locale.get_untracked(),
-                                "text-match-count",
-                                &[("count", list.len().into())],
-                            ))
-                            .style(Type::Small.style())
-                            .color(SemanticColorRole::Muted),
-                        ),
+                        hint(I18N.tr_in(
+                            ui.locale.get_untracked(),
+                            "text-match-count",
+                            &[("count", list.len().into())],
+                        )),
                         confirm(
                             *ui,
                             ui.now_t("text-match-clear-confirm"),
@@ -137,6 +145,7 @@ fn words(ui: Ui) -> Row {
                             move |armed| {
                                 widget(
                                     Button::new(ui.now_t("text-match-clear"))
+                                        .kind(ButtonKind::Subtle)
                                         .size(ControlSize::Small),
                                 )
                                 .on(move |_: &Activate| armed.set(true))

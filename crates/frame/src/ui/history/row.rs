@@ -47,22 +47,30 @@ pub(super) const ROW_FADE_MS: u64 = 600;
 pub(super) const FADE_FRAME_SLACK_MS: u64 = 100;
 /// Space between the rows of a group.
 const GROUP_GAP: f32 = 8.0;
+/// Space between avatar / name / time in an inline or stacked row.
+const AVATAR_GAP: f32 = 10.0;
+/// Space between header parts, inline icon/badge, and stacked header/bubble.
+const ITEM_GAP: f32 = 6.0;
+/// Vertical gap inside a boxed card between header and body.
+const CARD_BODY_GAP: f32 = 4.0;
+/// Tight gap between a quote line and its message bubble.
+const QUOTE_GAP: f32 = 2.0;
 
 /// Meta text (time, role) is a step below the name: 11px beside a 14px name.
 pub(super) fn time_size(h: &nanatype_theme::History) -> f32 {
-    h.time_size.unwrap_or((h.name_size - 3.0).max(9.0))
+    h.time_size.unwrap_or((h.name_size - 3.0).max(10.0))
 }
 
 /// Keep enough room for a short phrase and an @ label in narrow inline logs.
 /// At the skin's normal width this leaves its requested name column unchanged.
 pub(super) fn inline_name_width(h: &nanatype_theme::History, col_w: f32, show_time: bool) -> f32 {
     let time = if show_time {
-        time_size(h) * if h.time_seconds { 4.6 } else { 2.9 } + 10.0
+        time_size(h) * if h.time_seconds { 4.6 } else { 2.9 } + AVATAR_GAP
     } else {
         0.0
     };
     let body = (h.text.size * 6.0).max(80.0);
-    h.name_width.min((col_w - time - body - 10.0).max(32.0))
+    h.name_width.min((col_w - time - body - AVATAR_GAP).max(32.0))
 }
 
 /// Whether a narrow inline log still has room for the time: beside it the
@@ -441,6 +449,7 @@ pub(super) fn message_view(
     {
         let l = Arc::make_mut(&mut initial_style.layout);
         l.font_size = Some(h.name_size.min(size * 0.7));
+        l.line_height = Some(nana_ui_core::LineHeightSpec::Relative(1.0));
         l.font_weight = Some(h.name_weight);
         l.text_ext.font_family = skin.fonts.name.families.first().cloned();
         l.paint_colors.color = Some(nana_ui_core::PaintColor::srgb(c(
@@ -563,7 +572,13 @@ pub(super) fn message_view(
             } else {
                 "history-role-host"
             };
-            widget(Text::new(ui.now_t(key)).style(time_style.clone()))
+            let mut role_style = time_style.clone();
+            {
+                let l = Arc::make_mut(&mut role_style.layout);
+                l.font_size = Some(time_size(&h).max(11.0));
+                l.flex_shrink = Some(0.0);
+            }
+            widget(Text::new(ui.now_t(key)).style(role_style))
         });
     // On a card the name and the time sit on the event's own colour.
     let card_styles = look.as_ref().map(|look| {
@@ -575,19 +590,36 @@ pub(super) fn message_view(
             if opaque {
                 l.paint.text_stroke = None;
             }
-            l.min_width = Some(LengthSpec::Px(0.0));
         }
-        // A long name gives way to the amount beside it.
-        Arc::make_mut(&mut name.layout).flex_shrink = Some(1.0);
-        Arc::make_mut(&mut time.layout).opacity = Some(0.7);
+        // A long name gives way to the amount and time beside it.
+        {
+            let nl = Arc::make_mut(&mut name.layout);
+            nl.min_width = Some(LengthSpec::Px(0.0));
+            nl.flex_shrink = Some(1.0);
+        }
+        {
+            let tl = Arc::make_mut(&mut time.layout);
+            tl.flex_shrink = Some(0.0);
+            tl.opacity = Some(0.7);
+        }
         (name, time)
     });
     let h_name_calc = h.clone();
+    let role_w_est = if role.is_some() {
+        time_size(&h).max(11.0) * 2.4 + ITEM_GAP
+    } else {
+        0.0
+    };
+    let time_w_est = if show_time {
+        time_size(&h) * if h.time_seconds { 4.6 } else { 2.9 } + ITEM_GAP
+    } else {
+        0.0
+    };
     let max_name_for = move |cw: f32| {
         if inline {
             inline_name_width(&h_name_calc, cw, show_time)
         } else {
-            cw - 64.0
+            cw - role_w_est - time_w_est - ITEM_GAP
         }
         .max(32.0)
     };
@@ -715,13 +747,13 @@ pub(super) fn message_view(
         let cw = col_w.get();
         if inline {
             let name_w = if show_name {
-                inline_name_width(&h_bubble, cw, show_time) + 10.0
+                inline_name_width(&h_bubble, cw, show_time) + AVATAR_GAP
             } else {
                 0.0
             };
             let digits = if h_bubble.time_seconds { 4.6 } else { 2.9 };
             let time_w = if show_time {
-                time_size(&h_bubble) * digits + 10.0
+                time_size(&h_bubble) * digits + AVATAR_GAP
             } else {
                 0.0
             };
@@ -743,13 +775,13 @@ pub(super) fn message_view(
         .children(body)
         .into_any()
     };
-    let avatar_extra = if show_avatar { size + 10.0 } else { 0.0 };
+    let avatar_extra = if show_avatar { size + AVATAR_GAP } else { 0.0 };
     if let Some(layout) = boxed {
         let (name_style, time_style) = card_styles.clone().unwrap_or_default();
         let row_w = move || col_w.get() + avatar_extra;
         let content = match layout {
             HistoryEventLayout::Notice => {
-                let line = widget(Stack::row(6.0).width(LengthSpec::Fill).with_layout(|l| {
+                let line = widget(Stack::row(ITEM_GAP).width(LengthSpec::Fill).with_layout(|l| {
                     l.align_items = AlignSpec::Baseline;
                     l.min_width = Some(LengthSpec::Px(0.0));
                 }))
@@ -788,7 +820,7 @@ pub(super) fn message_view(
             }
             _ => {
                 let head = widget(
-                    Stack::row(6.0)
+                    Stack::row(ITEM_GAP)
                         .align(AlignSpec::Center)
                         .width(LengthSpec::Fill)
                         .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
@@ -797,30 +829,42 @@ pub(super) fn message_view(
                     icon,
                     show_name.then(|| {
                         widget(
+                            Stack::row(0.0).with_layout(|l| {
+                                l.min_width = Some(LengthSpec::Px(0.0));
+                                l.flex_shrink = Some(1.0);
+                                l.overflow_x = OverflowSpec::Hidden;
+                            }),
+                        )
+                        .children(widget(
                             Text::new(row.item.author.clone())
                                 .style(name_style)
                                 .truncating(),
-                        )
+                        ))
                     }),
                     // Takes the spare width: the amount and the time sit at
                     // the right edge.
                     widget(Stack::row(0.0).with_layout(|l| {
                         l.flex_grow = Some(1.0);
                     })),
-                    badge,
+                    badge.map(|b| {
+                        widget(Stack::row(0.0).with_layout(|l| l.flex_shrink = Some(0.0)))
+                            .children(b)
+                    }),
                     settings.history.show_time.then(|| {
                         widget(Text::new(local_time(row.item.at, h.time_seconds)).style(time_style))
-                            .visible(move || (col_w.get() + avatar_extra) - 2.0 * pad[0] >= 200.0)
+                            .visible(move || {
+                                (col_w.get() + avatar_extra) - avatar_extra - 2.0 * pad[0] >= 200.0
+                            })
                     }),
                 ));
-                let text = widget(Stack::column(4.0).with_layout(|l| {
+                let text = widget(Stack::column(CARD_BODY_GAP).with_layout(|l| {
                     l.flex_grow = Some(1.0);
                     l.flex_shrink = Some(1.0);
                     l.min_width = Some(LengthSpec::Px(0.0));
                 }))
                 .children((head, has_text.then(|| body.into_any())));
                 let inner = widget(
-                    Stack::row(10.0)
+                    Stack::row(AVATAR_GAP)
                         .align(if has_text {
                             AlignSpec::Start
                         } else {
@@ -842,7 +886,7 @@ pub(super) fn message_view(
         return row_frame(ui, &settings, &h, row.item.at, None, content);
     }
     let body = if icon.is_some() || badge.is_some() {
-        widget(Stack::row(6.0).width(LengthSpec::Shrink).with_layout(|l| {
+        widget(Stack::row(ITEM_GAP).width(LengthSpec::Shrink).with_layout(|l| {
             l.align_items = AlignSpec::Baseline;
             l.min_width = Some(LengthSpec::Px(0.0));
         }))
@@ -865,7 +909,7 @@ pub(super) fn message_view(
     let (quote, inline_quote) = if inline { (None, quote) } else { (quote, None) };
     let bubble = match quote {
         Some(q) => widget(
-            Stack::column(2.0)
+            Stack::column(QUOTE_GAP)
                 .width(LengthSpec::Shrink)
                 .with_layout(move |l| {
                     l.align_items = if centered {
@@ -895,14 +939,18 @@ pub(super) fn message_view(
             }))
             .bind(move |s: &mut Stack| {
                 let cw = col_w.get();
-                let indent = if show_name { name_w_q(cw) + 10.0 } else { 0.0 };
+                let indent = if show_name {
+                    name_w_q(cw) + AVATAR_GAP
+                } else {
+                    0.0
+                };
                 let l = s.layout_mut();
                 l.margin_left = Some(LengthSpec::Px(indent));
                 l.width = Some(LengthSpec::Px((cw - indent).max(40.0)));
             })
             .children(q)
         });
-        let line = widget(Stack::row(10.0).with_layout(|l| {
+        let line = widget(Stack::row(AVATAR_GAP).with_layout(|l| {
             l.min_width = Some(LengthSpec::Px(0.0));
             // Name, first line and time share a baseline.
             l.align_items = AlignSpec::Baseline;
@@ -932,7 +980,7 @@ pub(super) fn message_view(
                 .children(t)
             }),
         ));
-        widget(Stack::column(2.0).with_layout(|l| {
+        widget(Stack::column(QUOTE_GAP).with_layout(|l| {
             l.min_width = Some(LengthSpec::Px(0.0));
             l.align_items = AlignSpec::Start;
         }))
@@ -944,7 +992,7 @@ pub(super) fn message_view(
     } else {
         let header = (name.is_some() || time.is_some()).then(|| {
             widget(
-                Stack::row(6.0)
+                Stack::row(ITEM_GAP)
                     .align(AlignSpec::Center)
                     .justify(if centered {
                         nana_ui_core::JustifySpec::Center
@@ -963,7 +1011,7 @@ pub(super) fn message_view(
             .children((name, role, time))
             .into_any()
         });
-        widget(Stack::column(6.0).with_layout(move |l| {
+        widget(Stack::column(ITEM_GAP).with_layout(move |l| {
             l.min_width = Some(LengthSpec::Px(0.0));
             l.align_items = if centered {
                 AlignSpec::Center
@@ -978,9 +1026,8 @@ pub(super) fn message_view(
         .into_any()
     };
 
-    // Inline rows drop the empty avatar slot, so the name sits at the edge;
-    // centred rows drop it so the column is the whole row.
-    let avatar = (show_avatar || !(inline || centered)).then_some(avatar);
+    // Only keep an avatar slot when `show_avatar` is enabled.
+    let avatar = show_avatar.then_some(avatar);
     row_frame(ui, &settings, &h, row.item.at, avatar, content)
 }
 
@@ -996,7 +1043,7 @@ fn row_frame(
 ) -> AnyView {
     let fade_after = settings.history.fade_after_s;
     let view = widget(
-        Stack::row(10.0)
+        Stack::row(AVATAR_GAP)
             .align(AlignSpec::Start)
             .width(LengthSpec::Fill),
     )

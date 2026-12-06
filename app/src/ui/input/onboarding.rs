@@ -11,7 +11,6 @@ use nana_ui::runtime::{
     Activate, Button, IconGlyph, RichEditCommand, Select, SelectChanged, SelectOption, Stack,
     StatusBadge, Text,
 };
-use nana_ui::theme::space;
 use nana_ui_core::{AlignSpec, ControlSize, LengthSpec, RadiusTier, SemanticColorRole, StatusTone};
 use nanatype_i18n::Locale;
 use nanatype_settings::{ONBOARDING_STEPS, Settings};
@@ -25,7 +24,10 @@ use crate::windows::WindowKind;
 /// Accent highlight ring thickness drawn around the active coach-mark target.
 pub(super) const COACH_RING: f32 = 2.0;
 /// Compact language picker width inside the coach strip header.
-const LANG_PICKER_W: f32 = 112.0;
+const LANG_PICKER_W: f32 = 140.0;
+/// Onboarding step dot dimensions.
+const STEP_DOT_SIZE: f32 = gap::TIGHT;
+const STEP_DOT_ACTIVE_W: f32 = inset::CARD;
 
 /// Real Input Workbench control group highlighted during the active onboarding step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -150,7 +152,7 @@ fn strip_body(ui: Ui) -> AnyView {
         widget(
             Stack::column(0.0)
                 .gap_step(gap::step::TIGHT)
-                .padding_step(inset::step::BAR_X, inset::step::CHIP_Y)
+                .padding_step(inset::step::BAR_X, inset::step::BAR_Y)
                 .width(LengthSpec::Fill),
         )
         .children((header_row(ui), coach_card(ui))),
@@ -198,7 +200,7 @@ fn step_indicator(ui: Ui) -> AnyView {
         .map(|i| {
             widget(
                 Stack::row(0.0)
-                    .height(LengthSpec::Px(space::XS))
+                    .height(LengthSpec::Px(STEP_DOT_SIZE))
                     .radius(RadiusTier::Full),
             )
             .bind(move |s: &mut Stack| {
@@ -210,7 +212,11 @@ fn step_indicator(ui: Ui) -> AnyView {
                 };
                 let taken = std::mem::replace(s, Stack::row(0.0));
                 *s = taken
-                    .width(LengthSpec::Px(if i == n { space::XXXL } else { space::XS }))
+                    .width(LengthSpec::Px(if i == n {
+                        STEP_DOT_ACTIVE_W
+                    } else {
+                        STEP_DOT_SIZE
+                    }))
                     .surface(role);
             })
             .into_any()
@@ -332,7 +338,7 @@ fn coach_card(ui: Ui) -> AnyView {
                 widget(
                     Text::new(ui.now_t(cue_key))
                         .style(Type::Caption.style())
-                        .color(SemanticColorRole::Text),
+                        .color(SemanticColorRole::AccentOnSoft),
                 ),
             ))
             .into_any()
@@ -441,7 +447,7 @@ fn coach_card(ui: Ui) -> AnyView {
 
     let actions = widget(
         Stack::row(0.0)
-            .gap_step(gap::step::HAIR)
+            .gap_step(gap::step::TIGHT)
             .align(AlignSpec::Center)
             .with_layout(|l| l.flex_shrink = Some(0.0)),
     )

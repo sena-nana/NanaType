@@ -212,8 +212,8 @@ impl Base {
         l.text_ext.overflow_wrap = Some(nana_ui_core::OverflowWrapSpec::Anywhere);
         l.min_width = Some(LengthSpec::Px(0.0));
         l.paint_colors.color = Some(nana_ui_core::PaintColor::srgb(c(self.color)));
-        l.line_height = Some(nana_ui_core::LineHeightSpec::Absolute(
-            self.size * self.line_height,
+        l.line_height = Some(nana_ui_core::LineHeightSpec::Relative(
+            self.line_height.max(1.0),
         ));
         if let Some(s) = &self.shadow {
             surface::text_shadow(l, s);
@@ -549,6 +549,12 @@ pub(super) fn document_on(
                     object_base.shadow = None;
                     object_base.material = None;
                     object_view.style = object_base.node_style();
+                    {
+                        let src_l = &view.style.layout;
+                        let dst_l = Arc::make_mut(&mut object_view.style.layout);
+                        dst_l.white_space = src_l.white_space;
+                        dst_l.transforms.transform = src_l.transforms.transform.clone();
+                    }
                     if let Some(p) = &mut object_view.presentation {
                         p.transitions.entrance = None;
                         p.transitions.exit = Some(super::super::text_scramble::object_exit(
@@ -561,8 +567,12 @@ pub(super) fn document_on(
                         .bind(move |v: &mut RichTextView| {
                             update(v);
                             super::super::text_scramble::objects_only(&mut v.value);
+                            let vertical = responsive && vertical_text(ui);
                             let l = Arc::make_mut(&mut v.style.layout);
                             l.position = PositionSpec::Absolute;
+                            if !vertical {
+                                l.offset_left = Some(LengthSpec::Px(0.));
+                            }
                             l.offset_top = Some(LengthSpec::Px(0.));
                             l.pointer_events = Some(PointerEventsSpec::None);
                         })

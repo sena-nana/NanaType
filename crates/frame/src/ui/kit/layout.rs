@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use nana_ui::runtime::view::{
-    AnyView, IntoView, NodeRef, ViewBuilder, on_mount, settings_row, widget,
+    AnyView, IntoView, NodeRef, ViewBuilder, node_ref, on_mount, settings_row, widget,
 };
 use nana_ui::runtime::{AppContext, Divider, HintPlacement, MutationQueue, StableNodeId, Stack};
 use nana_ui_core::{AlignSpec, JustifySpec, LengthSpec, RadiusTier, SemanticColorRole};
@@ -103,7 +103,7 @@ pub fn section_heading(title: String, tools: AnyView) -> AnyView {
         Stack::row(0.0)
             .align(AlignSpec::Center)
             .width(LengthSpec::Fill)
-            .with_layout(|l| l.padding_left = Some(LengthSpec::Px(nana_ui_core::space::XS))),
+            .with_layout(|l| l.padding_left = Some(LengthSpec::Px(inset::TIGHT))),
     )
     .children((
         widget(
@@ -188,7 +188,7 @@ pub fn line(left: impl IntoView, right: impl IntoView) -> Row {
                 .width(LengthSpec::Fill),
         )
         .children((
-            widget(crate::ui::kit::grow_column(gap::HAIR)).children(left),
+            widget(crate::ui::kit::grow_column_step(gap::step::HAIR)).children(left),
             widget(
                 Stack::row(0.0)
                     .gap_step(gap::step::CONTROL)
@@ -274,6 +274,8 @@ fn long_hint(text: &str) -> bool {
 /// before the control is, and the row never stacks. For a narrow column of
 /// settings, whose controls are [`super::field::DENSE`] wide.
 pub fn dense_row(label_text: String, control: impl IntoView) -> AnyView {
+    let (label_ref, control_ref) = (node_ref(), node_ref());
+    caption_names_controls(label_ref, control_ref);
     widget(
         Stack::row(0.0)
             .gap_step(gap::step::CONTROL)
@@ -281,8 +283,8 @@ pub fn dense_row(label_text: String, control: impl IntoView) -> AnyView {
             .justify(JustifySpec::SpaceBetween)
             .width(LengthSpec::Fill)
             .with_layout(|l| {
-                l.padding_top = Some(LengthSpec::Px(gap::HAIR));
-                l.padding_bottom = Some(LengthSpec::Px(gap::HAIR));
+                l.padding_top = Some(LengthSpec::Px(inset::CHIP_Y));
+                l.padding_bottom = Some(LengthSpec::Px(inset::CHIP_Y));
             }),
     )
     .children((
@@ -290,13 +292,15 @@ pub fn dense_row(label_text: String, control: impl IntoView) -> AnyView {
             super::Type::Caption
                 .text(label_text)
                 .style(super::Type::Caption.one_line()),
-        ),
+        )
+        .node_ref(label_ref),
         widget(
             Stack::row(0.0)
                 .align(AlignSpec::Center)
                 .justify(JustifySpec::End)
                 .with_layout(|l| l.flex_shrink = Some(0.0)),
         )
+        .node_ref(control_ref)
         .children(control),
     ))
     .into_any()
@@ -402,6 +406,15 @@ fn inset_row(row: AnyView) -> Row {
 /// row is narrow), its height following its content.
 pub fn grow_column(gap: f32) -> Stack {
     Stack::column(gap)
+        .grow(1.0)
+        .shrink(1.0)
+        .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0)))
+}
+
+/// [`grow_column`] with a theme-responsive [`nana_ui_core::SpacingStep`] gap.
+pub fn grow_column_step(step: nana_ui_core::SpacingStep) -> Stack {
+    Stack::column(0.0)
+        .gap_step(step)
         .grow(1.0)
         .shrink(1.0)
         .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0)))

@@ -188,12 +188,14 @@ pub(super) fn hotkey_control(ui: Ui, action: Shortcut) -> AnyView {
     let caps: Vec<AnyView> = (0..CHORD_KEYS).map(|i| keycap(i, parts, danger)).collect();
     let slot = widget(
         Stack::row(0.0)
-            .height(LengthSpec::Px(crate::ui::kit::keycap::H))
-            .padding_xy(space::LG, 0.0)
+            .padding_step(inset::step::CHIP_X, inset::step::CHIP_Y)
             .align(AlignSpec::Center)
-            .border(SemanticColorRole::Border, 1.0)
+            .border(SemanticColorRole::Border, crate::ui::kit::HAIRLINE)
             .radius(nana_ui_core::RadiusTier::Sm)
-            .with_layout(|l| l.border_style = Some(nana_ui_core::BorderStyle::Dashed)),
+            .with_layout(|l| {
+                l.min_height = Some(LengthSpec::Px(crate::ui::kit::keycap::H));
+                l.border_style = Some(nana_ui_core::BorderStyle::Dashed);
+            }),
     )
     .children(widget(
         Text::new(ui.now_t("hotkeys-click-to-set"))
@@ -203,21 +205,22 @@ pub(super) fn hotkey_control(ui: Ui, action: Shortcut) -> AnyView {
     // Recording is a live state: the highlight border, not the accent.
     let listening = widget(
         Stack::row(0.0)
+            .padding_step(inset::step::CHIP_X, inset::step::CHIP_Y)
             .min_width(LengthSpec::Px(field::SM))
-            .height(LengthSpec::Px(crate::ui::kit::keycap::H))
             .justify(JustifySpec::Center)
             .align(AlignSpec::Center)
-            .border(SemanticColorRole::Highlight, 1.0)
-            .radius(nana_ui_core::RadiusTier::Sm),
+            .border(SemanticColorRole::Highlight, crate::ui::kit::HAIRLINE)
+            .radius(nana_ui_core::RadiusTier::Sm)
+            .with_layout(|l| {
+                l.min_height = Some(LengthSpec::Px(crate::ui::kit::keycap::H));
+            }),
     )
-    .children(widget(
-        Text::new(ui.now_t("hotkeys-press-keys"))
-            .style(Type::Small.style())
-            .color(SemanticColorRole::Text),
-    ));
+    .children(Type::Small.view(ui.now_t("hotkeys-press-keys")));
     widget(
         Stack::row(0.0)
             .gap_step(gap::step::CONTROL)
+            .wrap(true)
+            .justify(JustifySpec::End)
             .align(AlignSpec::Center),
     )
     .children((
@@ -297,7 +300,7 @@ fn issue_line(ui: Ui, action: Shortcut, inset_row: bool) -> AnyView {
         if inset_row {
             l.padding_left = Some(LengthSpec::Px(inset::CARD));
             l.padding_right = Some(LengthSpec::Px(inset::CARD));
-            l.padding_bottom = Some(LengthSpec::Px(space::XL));
+            l.padding_bottom = Some(LengthSpec::Px(inset::ROW_Y));
         }
     }))
     .visible(move || issue().is_some())
@@ -318,7 +321,7 @@ fn issue_line(ui: Ui, action: Shortcut, inset_row: bool) -> AnyView {
 /// A shortcut's row: its name and recorder, then what is wrong with it.
 fn shortcut_row(ui: Ui, label: String, action: Shortcut) -> Row {
     Row::inset(
-        widget(Stack::column(0.0).gap_step(nana_ui_core::SpacingStep::Xs)).children((
+        widget(Stack::column(0.0).gap_step(gap::step::TIGHT)).children((
             row_text(label, None, hotkey_control(ui, action)),
             hotkey_issue_line(ui, action),
         )),
@@ -445,37 +448,35 @@ pub(super) fn hotkeys(ui: Ui) -> AnyView {
                 .collect(),
         )
     };
-    widget(Stack::column(0.0).gap_step(gap::step::SECTION))
-        .children((
-            section(ui, "hotkeys-global", global),
-            section(ui, "hotkeys-local", input(false)),
-            section(ui, "hotkeys-chat", input(true)),
-            jump_section(
-                ui,
-                "hotkeys-phrases",
-                "hotkeys-edit-phrases",
-                Page::AssetsVoice,
-                0,
-                phrase_rows(ui),
-            ),
-            jump_section(
-                ui,
-                "hotkeys-characters",
-                "general-character-add",
-                Page::RolesProfiles,
-                0,
-                character_rows(ui),
-            ),
-            jump_section(
-                ui,
-                "hotkeys-profiles",
-                "hotkeys-edit-profiles",
-                Page::RolesProfiles,
-                0,
-                profile_rows(ui),
-            ),
-        ))
-        .into_any()
+    crate::ui::kit::sections((
+        section(ui, "hotkeys-global", global),
+        section(ui, "hotkeys-local", input(false)),
+        section(ui, "hotkeys-chat", input(true)),
+        jump_section(
+            ui,
+            "hotkeys-phrases",
+            "hotkeys-edit-phrases",
+            Page::AssetsVoice,
+            0,
+            phrase_rows(ui),
+        ),
+        jump_section(
+            ui,
+            "hotkeys-characters",
+            "general-character-add",
+            Page::RolesProfiles,
+            0,
+            character_rows(ui),
+        ),
+        jump_section(
+            ui,
+            "hotkeys-profiles",
+            "hotkeys-edit-profiles",
+            Page::RolesProfiles,
+            0,
+            profile_rows(ui),
+        ),
+    ))
 }
 
 /// A group of hotkeys for things edited on another page: Edit on its title

@@ -39,7 +39,7 @@ pub fn tray_guide_svg(chrome: Chrome) -> String {
     let muted = hex(p.muted);
     let faint = hex(p.faint);
     let accent = hex(p.accent);
-    let accent_soft_bg = if chrome.dark { "#1f3554" } else { "#e2efff" };
+    let accent_soft_bg = hex(p.selected);
 
     format!(
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="224" height="160" viewBox="0 0 112 80" fill="none">
@@ -184,6 +184,7 @@ pub fn tray_hint_window(ui: Ui) -> impl IntoView {
     let actions = widget(
         Stack::row(0.0)
             .gap_step(gap::step::CONTROL)
+            .wrap(true)
             .align(AlignSpec::Center)
             .width(LengthSpec::Fill),
     )
@@ -226,7 +227,15 @@ pub fn tray_hint_window(ui: Ui) -> impl IntoView {
     .key("tray-hint-window")
     .children((
         illustration,
-        widget(kit::grow_column(gap::TIGHT)).children((header, body, actions)),
+        widget(kit::grow_column_step(gap::step::CONTROL)).children((
+            widget(
+                Stack::column(0.0)
+                    .gap_step(gap::step::TIGHT)
+                    .width(LengthSpec::Fill),
+            )
+            .children((header, body)),
+            actions,
+        )),
     ))
 }
 

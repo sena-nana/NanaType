@@ -21,7 +21,7 @@ pub const ROW_ESTIMATE: f32 = 28.0;
 /// From the list's edge to a row's label: the frame's padding, the row's,
 /// its icon and the gap after it. The list shifts left by it so labels
 /// line up under the word they complete.
-const LABEL_INSET: f32 = gap::TIGHT + space::MD + icon::MD + space::MD;
+const LABEL_INSET: f32 = gap::TIGHT + inset::CHIP_X + icon::MD + inset::CHIP_X;
 
 /// A placement of the list in the input window.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -74,10 +74,14 @@ pub fn anchor(
         .get_untracked()
         .and_then(|n| world.layout_box(n))
         .filter(|b| b.height > 0.0);
-    let (w, h) = measured.map_or((WIDTH, rows as f32 * ROW_ESTIMATE), |b| (b.width, b.height));
     let (win_w, win_h) = (
         ui.input_width.get_untracked(),
         ui.input_height.get_untracked(),
+    );
+    let max_w = (win_w - 2.0 * gap::TIGHT).max(1.0);
+    let (w, h) = measured.map_or(
+        (WIDTH.min(max_w), rows as f32 * ROW_ESTIMATE),
+        |b| (b.width.min(max_w), b.height),
     );
     let left = (token_x - LABEL_INSET)
         .min(win_w - w - gap::TIGHT)
@@ -135,7 +139,7 @@ pub(super) fn popup(ui: Ui) -> AnyView {
     widget(
         card_frame(RadiusTier::Md)
             .gap_step(gap::step::HAIR)
-            .padding_step(gap::step::TIGHT, gap::step::TIGHT)
+            .padding_step(inset::step::TIGHT, inset::step::TIGHT)
             .with_layout(|l| {
                 l.position = PositionSpec::Absolute;
                 l.width = Some(LengthSpec::Px(WIDTH));
@@ -145,7 +149,9 @@ pub(super) fn popup(ui: Ui) -> AnyView {
     .node_ref(ui.completion_node)
     .bind(move |s: &mut Stack| {
         let [left, top] = ui.completion_at.get().unwrap_or_default();
+        let max_w = (ui.input_width.get() - 2.0 * gap::TIGHT).max(1.0);
         let l = s.layout_mut();
+        l.width = Some(LengthSpec::Px(WIDTH.min(max_w)));
         l.offset_left = Some(LengthSpec::Px(left));
         l.offset_top = Some(LengthSpec::Px(top));
     })

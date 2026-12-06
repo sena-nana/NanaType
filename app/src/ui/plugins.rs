@@ -195,7 +195,7 @@ fn package_row(
             PACKAGE_TILE,
             if on { Tone::Accent } else { Tone::Neutral },
         ),
-        widget(kit::grow_column(gap::HAIR)).children((
+        widget(kit::grow_column_step(gap::step::HAIR)).children((
             // A long name is cut before the source badge and labels are.
             widget(
                 Stack::row(0.0)
@@ -293,7 +293,10 @@ fn package_row(
             .align(AlignSpec::Center)
             .wrap(true)
             .shrink(1.0)
-            .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
+            .with_layout(|l| {
+                l.min_width = Some(LengthSpec::Px(0.0));
+                l.row_gap = Some(LengthSpec::Px(gap::TIGHT));
+            }),
     )
     .children((export, remove, toggle, fold));
 
@@ -413,7 +416,7 @@ fn sticker_row(ui: Ui, pack: &crate::stickers::PackRow, open: Signal<Vec<String>
             PACKAGE_TILE,
             if ready { Tone::Accent } else { Tone::Neutral },
         ),
-        widget(kit::grow_column(gap::HAIR)).children((
+        widget(kit::grow_column_step(gap::step::HAIR)).children((
             widget(
                 Stack::row(0.0)
                     .gap_step(gap::step::TIGHT)
@@ -497,7 +500,10 @@ fn sticker_row(ui: Ui, pack: &crate::stickers::PackRow, open: Signal<Vec<String>
             .align(AlignSpec::Center)
             .wrap(true)
             .shrink(1.0)
-            .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
+            .with_layout(|l| {
+                l.min_width = Some(LengthSpec::Px(0.0));
+                l.row_gap = Some(LengthSpec::Px(gap::TIGHT));
+            }),
     )
     .children(actions);
 
@@ -654,9 +660,14 @@ pub fn settings(ui: Ui) -> AnyView {
                     );
                 }
             }
-            widget(Stack::row(0.0).gap_step(gap::step::CONTROL).wrap(true))
-                .children(buttons)
-                .into_any()
+            widget(
+                Stack::row(0.0)
+                    .gap_step(gap::step::CONTROL)
+                    .wrap(true)
+                    .with_layout(|l| l.row_gap = Some(LengthSpec::Px(gap::TIGHT))),
+            )
+            .children(buttons)
+            .into_any()
         },
     );
     // Sections with nothing in them take no room, so the page keeps one
@@ -709,7 +720,7 @@ fn provided(ui: Ui, text: &str) -> String {
     }
 }
 fn readable(value: impl Into<String>) -> Text {
-    let mut text = Text::new(value);
+    let mut text = Type::Body.text(value);
     kit::wrap_anywhere(&mut text.style);
     text
 }
@@ -821,7 +832,7 @@ pub fn activation(ui: Ui) -> AnyView {
                         }),
                     ),
                     kit::callout(Tone::Warning, ui.now_t("packages-consent-risk")),
-                    widget(Text::new(ui.now_t("packages-consent-data"))),
+                    widget(readable(ui.now_t("packages-consent-data"))),
                     widget(readable(reads(ui, &review.data))).key("plugin-consent-reads"),
                     widget(Stack::column(0.0).gap_step(gap::step::TIGHT)).children((
                         widget(readable(format!(
@@ -834,7 +845,7 @@ pub fn activation(ui: Ui) -> AnyView {
                             ui.now_t("packages-script-entry"),
                             review.manifest.entry().unwrap_or("")
                         ))),
-                        widget(Text::new(ui.now_t(
+                        widget(readable(ui.now_t(
                             if review.integrity.as_ref().is_some_and(|seal| {
                                 review
                                     .manifest
@@ -852,16 +863,22 @@ pub fn activation(ui: Ui) -> AnyView {
                             fingerprint(&review.digest)
                         ))),
                     )),
-                    widget(Button::new(ui.now_t("packages-review-source")))
-                        .on(move |_: &Activate| show_source.set(true)),
                     widget(
-                        kit::text_area(source)
-                            .read_only(true)
-                            .height(SOURCE_PREVIEW_H),
+                        Button::new(ui.now_t("packages-review-source"))
+                            .kind(ButtonKind::Subtle)
+                            .size(ControlSize::Small),
                     )
+                    .on(move |_: &Activate| show_source.set(true)),
+                    widget({
+                        let mut area = kit::text_area(source)
+                            .read_only(true)
+                            .height(SOURCE_PREVIEW_H);
+                        crate::ui::mono(Arc::make_mut(&mut area.style.layout));
+                        area
+                    })
                     .key("plugin-source-code"),
                     widget(Stack::column(0.0).gap_step(gap::step::TIGHT)).children((
-                        widget(Text::new(ui.now_t("packages-source-preview-limit"))),
+                        widget(caption(ui.now_t("packages-source-preview-limit"))),
                         busy.then(|| widget(readable(ui.now_t("packages-consent-confirming")))),
                     )),
                     widget(Checkbox::new(ui.now_t("packages-source-trusted"), false))
@@ -874,6 +891,7 @@ pub fn activation(ui: Ui) -> AnyView {
                     widget(Stack::row(0.0).gap_step(gap::step::CONTROL).wrap(true)).children((
                         widget(
                             Button::new(ui.now_t("packages-consent-confirm"))
+                                .size(ControlSize::Small)
                                 .kind(ButtonKind::Primary),
                         )
                         .key("plugin-consent-confirm")
@@ -894,7 +912,11 @@ pub fn activation(ui: Ui) -> AnyView {
 }
 
 fn activation_cancel(ui: Ui) -> AnyView {
-    widget(Button::new(ui.now_t("packages-consent-cancel")))
+    widget(
+        Button::new(ui.now_t("packages-consent-cancel"))
+            .kind(ButtonKind::Subtle)
+            .size(ControlSize::Small),
+    )
         .key("plugin-consent-cancel")
         .on_cx(|_, _: &Activate, cx| {
             cx.dispatch_program_all(Msg::Package(PackageMsg::CancelActivation))

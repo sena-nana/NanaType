@@ -73,7 +73,7 @@ pub(super) fn overlay_select(
         .into_iter()
         .map(|(v, l)| SelectOption::new(v, l))
         .collect();
-    widget(Stack::row(0.0).width(LengthSpec::Px(field::SM)))
+    widget(Stack::row(0.0).width(LengthSpec::Px(field::MD)))
         .children(
             widget(
                 Select::new(Some(read(&ui.settings.get_untracked()).to_owned()))
@@ -160,8 +160,8 @@ fn window_group(ui: Ui, kind: WindowKind) -> AnyView {
             Some("general-input-opacity-hint"),
             percent_range(
                 ui,
-                20.0,
-                100.0,
+                f64::from(nanatype_settings::INPUT_OPACITY.0) * 100.0,
+                f64::from(nanatype_settings::INPUT_OPACITY.1) * 100.0,
                 |s| f64::from(s.general.input_opacity),
                 |s, v| s.general.input_opacity = v as f32,
             ),
@@ -266,24 +266,22 @@ fn window_advanced_group(ui: Ui, kind: WindowKind) -> AnyView {
 
 /// Advanced overlay settings: capture background (chroma) and vertical text.
 pub(super) fn windows_advanced(ui: Ui) -> AnyView {
-    widget(Stack::column(0.0).gap_step(gap::step::SECTION))
-        .children(
-            [WindowKind::Display, WindowKind::History, WindowKind::Danmaku]
-                .into_iter()
-                .map(|kind| {
-                    let group = window_advanced_group(ui, kind);
-                    if kind == WindowKind::Danmaku {
-                        widget(Stack::column(0.0))
-                            .visible(move || ui.settings.with(|s| s.history.chat.separate))
-                            .children(group)
-                            .into_any()
-                    } else {
-                        group
-                    }
-                })
-                .collect::<Vec<_>>(),
-        )
-        .into_any()
+    crate::ui::kit::sections(
+        [WindowKind::Display, WindowKind::History, WindowKind::Danmaku]
+            .into_iter()
+            .map(|kind| {
+                let group = window_advanced_group(ui, kind);
+                if kind == WindowKind::Danmaku {
+                    widget(Stack::column(0.0))
+                        .visible(move || ui.settings.with(|s| s.history.chat.separate))
+                        .children(group)
+                        .into_any()
+                } else {
+                    group
+                }
+            })
+            .collect::<Vec<_>>(),
+    )
 }
 
 /// The size the window was dragged to ("Follow skin" until it is), and the
@@ -298,13 +296,19 @@ fn size_control(ui: Ui, kind: WindowKind) -> AnyView {
     };
     widget(
         Stack::row(0.0)
-            .gap_step(gap::step::TIGHT)
+            .gap_step(gap::step::CONTROL)
             .align(AlignSpec::Center),
     )
     .children((
         widget(
             Text::new(text())
-                .style(Type::Small.one_line())
+                .style({
+                    let mut st = Type::Small.style();
+                    let l = Arc::make_mut(&mut st.layout);
+                    l.white_space = nana_ui_core::WhiteSpaceSpec::Nowrap;
+                    crate::ui::tnum(l);
+                    st
+                })
                 .color(SemanticColorRole::Muted),
         )
         .bind(move |t: &mut Text| {
@@ -313,36 +317,35 @@ fn size_control(ui: Ui, kind: WindowKind) -> AnyView {
                 t.value = s;
             }
         }),
-        widget(
-            IconButton::new(ti::RESTORE, ui.now_t("windows-reset"))
+        {
+            let mut btn = IconButton::new(ti::RESTORE, ui.now_t("windows-reset"))
                 .size(ControlSize::Small)
-                .with_tooltip(ui.now_t("windows-reset")),
-        )
-        .on_cx(move |_, _: &Activate, cx| {
-            cx.dispatch_program_all(Msg::Window(WindowMsg::Reset(kind)));
-        }),
+                .with_tooltip(ui.now_t("windows-reset"));
+            Arc::make_mut(&mut btn.style.layout).flex_shrink = Some(0.0);
+            widget(btn).on_cx(move |_, _: &Activate, cx| {
+                cx.dispatch_program_all(Msg::Window(WindowMsg::Reset(kind)));
+            })
+        },
     ))
     .into_any()
 }
 
 /// The overlay windows, one settings group each.
 pub(super) fn windows(ui: Ui) -> AnyView {
-    widget(Stack::column(0.0).gap_step(gap::step::SECTION))
-        .children(
-            OVERLAYS
-                .into_iter()
-                .map(|kind| {
-                    let group = window_group(ui, kind);
-                    if kind == WindowKind::Danmaku {
-                        widget(Stack::column(0.0))
-                            .visible(move || ui.settings.with(|s| s.history.chat.separate))
-                            .children(group)
-                            .into_any()
-                    } else {
-                        group
-                    }
-                })
-                .collect::<Vec<_>>(),
-        )
-        .into_any()
+    crate::ui::kit::sections(
+        OVERLAYS
+            .into_iter()
+            .map(|kind| {
+                let group = window_group(ui, kind);
+                if kind == WindowKind::Danmaku {
+                    widget(Stack::column(0.0))
+                        .visible(move || ui.settings.with(|s| s.history.chat.separate))
+                        .children(group)
+                        .into_any()
+                } else {
+                    group
+                }
+            })
+            .collect::<Vec<_>>(),
+    )
 }

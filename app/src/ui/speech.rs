@@ -59,7 +59,14 @@ pub(crate) fn status(ui: Ui) -> AnyView {
 }
 /// The phase and the interim text, as one caption without its own inset.
 pub(crate) fn status_text(ui: Ui) -> AnyView {
-    widget(Text::new("").style(Type::Caption.style()))
+    let mut t = Type::Caption.text("");
+    crate::ui::kit::wrap_anywhere(&mut t.style);
+    {
+        let l = Arc::make_mut(&mut t.style.layout);
+        l.min_width = Some(LengthSpec::Px(0.0));
+        l.width = Some(LengthSpec::Fill);
+    }
+    widget(t)
         .bind(move |text: &mut Text| {
             let state = ui.speech.get();
             let mut value = state.status(ui);
@@ -70,28 +77,22 @@ pub(crate) fn status_text(ui: Ui) -> AnyView {
             if text.value != value {
                 text.value = value;
             }
-            let l = Arc::make_mut(&mut text.style.layout);
-            l.max_height = Some(LengthSpec::Px(crate::ui::kit::INPUT_STATUS_MAX_H));
-            l.overflow_y = nana_ui_core::OverflowSpec::Hidden;
         })
         .into_any()
 }
 /// Resume button shown only when speech recognition is paused or errored.
 pub(crate) fn resume_only_action(ui: Ui) -> AnyView {
-    nana_ui::runtime::view::dynamic(
-        move || (ui.locale.get(), ui.speech.with(|s| s.phase)),
-        move |(_, phase)| {
-            let needs_resume = phase.active()
-                && matches!(
-                    phase,
-                    nanatype_speech::controller::Phase::Paused
-                        | nanatype_speech::controller::Phase::Error
-                );
-            if !needs_resume {
-                return widget(Stack::row(0.0)).into_any();
-            }
-            button(ui, "speech-resume", || Msg::Speech(SpeechMsg::Resume))
-        },
-    )
-    .into_any()
+    widget(Stack::row(0.0))
+        .visible(move || {
+            ui.speech.with(|s| {
+                s.phase.active()
+                    && matches!(
+                        s.phase,
+                        nanatype_speech::controller::Phase::Paused
+                            | nanatype_speech::controller::Phase::Error
+                    )
+            })
+        })
+        .children(button(ui, "speech-resume", || Msg::Speech(SpeechMsg::Resume)))
+        .into_any()
 }

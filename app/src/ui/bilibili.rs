@@ -25,44 +25,42 @@ fn source_is(ui: Ui, source: BilibiliSource) -> impl Fn() -> bool + Send + 'stat
 }
 
 pub fn settings_page(ui: Ui) -> AnyView {
-    widget(Stack::column(0.0).gap_step(gap::step::SECTION))
-        .children((
-            toggled_section(
+    kit::sections((
+        toggled_section(
+            ui,
+            "",
+            row_status(
+                ui,
+                "int-bili",
+                None,
+                bilibili_badge(ui),
+                switch(
+                    ui,
+                    |s| s.integrations.bilibili.enabled,
+                    |s, v| s.integrations.set_chat_source(ChatSource::Bilibili, v),
+                ),
+            ),
+            |s| s.integrations.bilibili.enabled,
+            vec![row(ui, "int-bili-source", None, source_choice(ui))],
+        ),
+        widget(Stack::column(0.0))
+            .visible(source_is(ui, BilibiliSource::Link))
+            .children(section(
                 ui,
                 "",
-                row_status(
-                    ui,
-                    "int-bili",
-                    None,
-                    bilibili_badge(ui),
-                    switch(
+                vec![
+                    row(
                         ui,
-                        |s| s.integrations.bilibili.enabled,
-                        |s, v| s.integrations.set_chat_source(ChatSource::Bilibili, v),
+                        "int-bili-link",
+                        Some("int-bili-link-hint"),
+                        link_field(ui),
                     ),
-                ),
-                |s| s.integrations.bilibili.enabled,
-                vec![row(ui, "int-bili-source", None, source_choice(ui))],
-            ),
-            widget(Stack::column(0.0))
-                .visible(source_is(ui, BilibiliSource::Link))
-                .children(section(
-                    ui,
-                    "",
-                    vec![
-                        row(
-                            ui,
-                            "int-bili-link",
-                            Some("int-bili-link-hint"),
-                            link_field(ui),
-                        ),
-                        // The address is long: on its own line, so the label
-                        // keeps its width.
-                        block(saved_link(ui)),
-                    ],
-                )),
-        ))
-        .into_any()
+                    // The address is long: on its own line, so the label
+                    // keeps its width.
+                    block(saved_link(ui)),
+                ],
+            )),
+    ))
 }
 
 /// 彗星号's rooms on the other platforms: its switch.
@@ -146,8 +144,10 @@ fn link_field(ui: Ui) -> AnyView {
     };
     widget(
         Stack::row(0.0)
-            .gap_step(gap::step::TIGHT)
-            .align(AlignSpec::Center),
+            .gap_step(gap::step::CONTROL)
+            .align(AlignSpec::Center)
+            .wrap(true)
+            .with_layout(|l| l.row_gap = Some(LengthSpec::Px(gap::TIGHT))),
     )
     .children((
         widget(Stack::row(0.0).width(LengthSpec::Px(crate::ui::kit::field::SM))).children(
@@ -178,9 +178,11 @@ fn link_field(ui: Ui) -> AnyView {
 
 /// What the saved link connects to, with no 身份码 or token shown.
 fn saved_link(ui: Ui) -> AnyView {
+    let mut st = Type::Caption.mono();
+    kit::wrap_anywhere(&mut st);
     widget(
         Text::new("")
-            .style(Type::Caption.mono())
+            .style(st)
             .color(SemanticColorRole::Muted),
     )
     .bind(move |t: &mut Text| {

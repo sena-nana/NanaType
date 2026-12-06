@@ -2,13 +2,13 @@
 //! tree: plugins' views on the display and history, and the package editor's
 //! debugger.
 use super::Stage;
-use super::kit::gap;
+use super::kit::{Type, gap};
 use nana_ui::runtime::view::{AnyView, El, IntoView, dynamic, widget};
 use nana_ui::runtime::{
     Activate, BoxPaint, Button, ComponentView, LayoutBox, PaintContext, PaintPath, Painter, Stack,
     Text,
 };
-use nana_ui_core::{LengthSpec, OverflowSpec};
+use nana_ui_core::{AlignSpec, ControlSize, LengthSpec, OverflowSpec};
 use nanatype_plugins::{DrawCommand, Mount, Node};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
@@ -172,9 +172,14 @@ fn node<M: Send + 'static>(
     match n {
         Node::Column { id, children } | Node::Row { id, children } => {
             let stack = if matches!(n, Node::Row { .. }) {
-                Stack::row(0.0).gap_step(gap::step::TIGHT)
+                Stack::row(0.0)
+                    .gap_step(gap::step::TIGHT)
+                    .align(AlignSpec::Center)
+                    .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0)))
             } else {
-                Stack::column(0.0).gap_step(gap::step::CONTROL)
+                Stack::column(0.0)
+                    .gap_step(gap::step::CONTROL)
+                    .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0)))
             };
             widget(stack)
                 .key(format!("plugin:{package}:{id}"))
@@ -190,7 +195,12 @@ fn node<M: Send + 'static>(
                 .into_any()
         }
         Node::Text { id, text } => follow(
-            widget(Text::new(text.clone())).key(format!("plugin:{package}:{id}")),
+            widget(Text::new(text.clone()).style({
+                let mut st = Type::Body.style();
+                Arc::make_mut(&mut st.layout).min_width = Some(LengthSpec::Px(0.0));
+                st
+            }))
+            .key(format!("plugin:{package}:{id}")),
             place,
             |t: &mut Text, n| {
                 if let Node::Text { text, .. } = n {
@@ -207,7 +217,7 @@ fn node<M: Send + 'static>(
             let name = name.clone();
             let command = command.clone();
             follow(
-                widget(Button::new(text.clone()))
+                widget(Button::new(text.clone()).size(ControlSize::Small))
                     .key(format!("plugin:{package}:{id}"))
                     .on_cx(move |_, _: &Activate, cx| {
                         cx.dispatch_program_all(command(
@@ -354,7 +364,9 @@ pub fn mounted<M: Send + 'static>(
                 })
                 .collect::<Vec<_>>()
         });
-        widget(Stack::column(0.)).children(views).into_any()
+        widget(Stack::column(0.0).gap_step(gap::step::CONTROL))
+            .children(views)
+            .into_any()
     })
     .into_any()
 }
@@ -371,7 +383,7 @@ pub fn debug_views<M: Send + 'static>(
         .map(|view| {
             widget(Stack::column(0.0).gap_step(gap::step::TIGHT))
                 .children((
-                    widget(Text::new(format!("{:?}", view.slot).to_lowercase())),
+                    Type::Overline.view(format!("{:?}", view.slot).to_lowercase()),
                     node("debug", &view.root, &command, None),
                 ))
                 .into_any()

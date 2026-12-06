@@ -33,7 +33,7 @@ pub(super) fn tabs(ui: Ui) -> AnyView {
 }
 
 pub(super) fn platforms(ui: Ui) -> AnyView {
-    widget(Stack::column(0.0).gap_step(gap::step::SECTION))
+    widget(Stack::column(0.0).gap_step(gap::step::GROUP))
         .children((
             tabs(ui),
             dynamic(
@@ -61,9 +61,7 @@ pub(super) fn platforms(ui: Ui) -> AnyView {
                                 crate::ui::bilibili::comet_advanced(ui),
                             ))
                     });
-                    widget(Stack::column(0.0).gap_step(gap::step::SECTION))
-                        .children((body, adv))
-                        .into_any()
+                    crate::ui::kit::sections((body, adv))
                 },
             ),
         ))

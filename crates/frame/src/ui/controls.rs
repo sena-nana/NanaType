@@ -67,33 +67,44 @@ pub fn confirm<M: Send + 'static>(
         // wraps there, the buttons under it: on one line it pushed the
         // row's label into a column a character wide.
         widget(
-            Stack::row(0.0)
-                .gap_step(gap::step::CONTROL)
-                .align(AlignSpec::Center)
-                .wrap(true)
-                .with_layout(|l| l.max_width = Some(LengthSpec::Px(field::MD))),
+            Stack::column(0.0)
+                .gap_step(gap::step::TIGHT)
+                .with_layout(|l| {
+                    l.max_width = Some(LengthSpec::Px(field::MD));
+                    l.min_width = Some(LengthSpec::Px(0.0));
+                }),
         )
         .children((
-            widget(Stack::column(0.0).width(LengthSpec::Fill)).children(widget(
-                Type::Small
-                    .text(question.clone())
-                    .color(SemanticColorRole::Warning),
-            )),
-            widget(Button::new(ui.now_t("common-cancel")).size(ControlSize::Small))
-                .entity_ref(cancel)
-                .on(move |_: &Activate| armed.set(false)),
-            widget(
-                Button::new(ok_label.clone())
-                    .kind(ButtonKind::Danger)
-                    .size(ControlSize::Small),
-            )
-            .entity_ref(ok)
-            .node_ref(ok_ref)
-            .on_cx(move |_, _: &Activate, cx| {
-                armed.set(false);
-                let msg = msg.lock().unwrap_or_else(|e| e.into_inner());
-                cx.dispatch_program_all(msg());
+            widget({
+                let mut st = Type::Small.style();
+                Arc::make_mut(&mut st.layout).min_width = Some(LengthSpec::Px(0.0));
+                nana_ui::runtime::Text::new(question.clone())
+                    .style(st)
+                    .color(SemanticColorRole::Warning)
             }),
+            widget(
+                Stack::row(0.0)
+                    .gap_step(gap::step::CONTROL)
+                    .align(AlignSpec::Center)
+                    .wrap(true),
+            )
+            .children((
+                widget(Button::new(ui.now_t("common-cancel")).size(ControlSize::Small))
+                    .entity_ref(cancel)
+                    .on(move |_: &Activate| armed.set(false)),
+                widget(
+                    Button::new(ok_label.clone())
+                        .kind(ButtonKind::Danger)
+                        .size(ControlSize::Small),
+                )
+                .entity_ref(ok)
+                .node_ref(ok_ref)
+                .on_cx(move |_, _: &Activate, cx| {
+                    armed.set(false);
+                    let msg = msg.lock().unwrap_or_else(|e| e.into_inner());
+                    cx.dispatch_program_all(msg());
+                }),
+            )),
         ))
     };
     widget(Stack::row(0.0).align(AlignSpec::Center))

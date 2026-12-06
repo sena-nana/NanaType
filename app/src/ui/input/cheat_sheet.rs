@@ -7,6 +7,7 @@ const CHIP_STRIPE: f32 = 3.0;
 const SHEET_MARKERS_W: f32 = 116.0;
 const SHEET_MARKERS_COL_W: f32 = 248.0;
 const SHEET_KEYS_W: f32 = 184.0;
+const SHEET_MEANING_MIN_W: f32 = 80.0;
 
 /// A marker as the editor shows it, for the cheat sheet: the kind's stripe
 /// and glyph, then its markup, on the editor's chip fill.
@@ -35,18 +36,18 @@ pub(super) fn marker_chip(
             .align(AlignSpec::Center)
             .radius(nana_ui_core::RadiusTier::Xs)
             .with_layout(move |l| {
-                l.height = Some(LengthSpec::Px(crate::ui::kit::keycap::H));
+                l.min_height = Some(LengthSpec::Px(crate::ui::kit::keycap::H));
                 l.flex_shrink = Some(0.0);
                 l.paint_colors.background = Some(nana_ui_core::PaintColor::srgb(fill));
                 l.padding_right = Some(LengthSpec::Px(inset::CHIP_X));
                 l.overflow_x = nana_ui_core::OverflowSpec::Hidden;
-                l.overflow_y = nana_ui_core::OverflowSpec::Hidden;
             }),
     )
     .children((
         widget(Stack::row(0.0).with_layout(move |l| {
             l.width = Some(LengthSpec::Px(CHIP_STRIPE));
-            l.height = Some(LengthSpec::Px(crate::ui::kit::keycap::H));
+            l.min_height = Some(LengthSpec::Px(crate::ui::kit::keycap::H));
+            l.align_self = Some(AlignSpec::Stretch);
             l.flex_shrink = Some(0.0);
             l.paint_colors.background = Some(nana_ui_core::PaintColor::srgb(hue));
         })),
@@ -190,9 +191,10 @@ pub fn cheat_sheet(ui: Ui) -> AnyView {
     let markers_col = widget(
         Stack::column(0.0)
             .gap_step(gap::step::TIGHT)
-            .width(LengthSpec::Px(SHEET_MARKERS_COL_W))
             .with_layout(|l| {
-                l.flex_shrink = Some(0.0);
+                l.min_width = Some(LengthSpec::Px(SHEET_MARKERS_COL_W));
+                l.flex_grow = Some(1.0);
+                l.flex_shrink = Some(1.0);
             }),
     )
     .children((caption(t("cheat-markers")), markers));
@@ -203,20 +205,16 @@ pub fn cheat_sheet(ui: Ui) -> AnyView {
                 l.width = Some(LengthSpec::Px(0.0));
                 l.flex_grow = Some(1.0);
                 l.flex_shrink = Some(1.0);
-                l.min_width = Some(LengthSpec::Px(SHEET_KEYS_W + 80.0));
+                l.min_width = Some(LengthSpec::Px(SHEET_KEYS_W + SHEET_MEANING_MIN_W));
             }),
     )
     .children((caption(t("cheat-shortcuts")), keys));
     widget(
         Stack::row(0.0)
-            .gap_step(gap::step::SECTION)
+            .gap_step(gap::step::GROUP)
             .align(AlignSpec::Start)
             .wrap(true)
-            .width(LengthSpec::Fill)
-            .padding_step(gap::step::TIGHT, gap::step::TIGHT)
-            .with_layout(|l| {
-                l.row_gap = Some(LengthSpec::Px(gap::CONTROL));
-            }),
+            .width(LengthSpec::Fill),
     )
     .children((markers_col, keys_col))
     .into_any()

@@ -74,13 +74,7 @@ pub(super) fn obs_source_row(ui: Ui, kind: WindowKind, read: Read, write: Write)
         move || sizing_hint(ui, read),
         source_select(ui, read, write),
     );
-    let notice = widget(
-        Stack::column(0.0)
-            .padding_step(inset::step::CARD, inset::step::ROW_Y)
-            .with_layout(|l| l.padding_top = Some(LengthSpec::Px(0.0))),
-    )
-    .children(bounds_notice(ui, kind, read));
-    Row::inset(widget(Stack::column(0.0)).children((row, notice)))
+    Row::inset(widget(Stack::column(0.0)).children((row, bounds_notice(ui, kind, read))))
 }
 
 /// The select of the OBS source an output is.
@@ -105,9 +99,13 @@ pub(super) fn bounds_notice(ui: Ui, kind: WindowKind, read: Read) -> AnyView {
             )
         })
     };
-    widget(Stack::column(0.0))
-        .visible(no_bounds)
-        .children(
+    widget(
+        Stack::column(0.0)
+            .padding_xy(inset::CARD, 0.0)
+            .with_layout(|l| l.padding_bottom = Some(LengthSpec::Px(inset::ROW_Y))),
+    )
+    .visible(no_bounds)
+    .children(
             // One line beside a taller button: centred, not top-aligned.
             nana_ui::runtime::view::callout(
                 ti::ALERT_TRIANGLE,
