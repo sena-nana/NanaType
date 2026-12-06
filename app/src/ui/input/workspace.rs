@@ -200,9 +200,9 @@ fn character_button(ui: Ui) -> AnyView {
     let initial_tip = tip_text();
     let btn = IconButton::new(ti::USER, initial_tip.clone())
         .size(ControlSize::Small)
-        .with_tooltip(initial_tip);
+        .with_tooltip(initial_tip.clone());
     let base_style = btn.style.clone();
-    widget(btn)
+    let trigger = widget(btn)
         .key("input-character-picker")
         .bind(move |b: &mut IconButton| {
             let on = crate::ui::effective_input_popup(ui) == InputPopupPanel::Character;
@@ -228,7 +228,15 @@ fn character_button(ui: Ui) -> AnyView {
         .on_cx(move |_, _: &Activate, cx| {
             cx.dispatch_program_all(toggle_popup_msg(ui, InputPopupPanel::Character));
         })
-        .into_any()
+        .into_any();
+    super::popup::single_popover(
+        ui,
+        InputPopupPanel::Character,
+        initial_tip,
+        nana_ui::runtime::PopoverPlacement::Top,
+        nana_ui::runtime::PopoverAlignment::End,
+        trigger,
+    )
 }
 
 fn mode_status_capsule(ui: Ui, compact: bool) -> AnyView {
@@ -246,9 +254,9 @@ fn mode_status_capsule(ui: Ui, compact: bool) -> AnyView {
             let text = Some(
                 widget(Text::new(short_label).decorative().style(Type::Micro.style())).into_any(),
             );
-            status_capsule(
+            let capsule = status_capsule(
                 "input-status-mode",
-                accessible,
+                accessible.clone(),
                 compact,
                 CapsuleContent {
                     dot: None,
@@ -265,6 +273,14 @@ fn mode_status_capsule(ui: Ui, compact: bool) -> AnyView {
                     }
                 },
                 move || toggle_popup_msg(ui, InputPopupPanel::Mode),
+            );
+            super::popup::single_popover(
+                ui,
+                InputPopupPanel::Mode,
+                accessible,
+                nana_ui::runtime::PopoverPlacement::Top,
+                nana_ui::runtime::PopoverAlignment::End,
+                capsule,
             )
         },
     )

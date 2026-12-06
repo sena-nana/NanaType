@@ -7,9 +7,10 @@ use nana_ui::ButtonKind;
 use nana_ui::icons_tabler as ti;
 use nana_ui::runtime::view::{AnyView, IntoView, dynamic, widget};
 use nana_ui::runtime::{
-    Activate, Button, Icon, IconButton, IconGlyph, ScrollAxes, ScrollView, Stack, Text,
+    Activate, Button, Dialog, DialogCloseRequested, Icon, IconButton, IconGlyph, ScrollAxes,
+    ScrollView, Stack, Text,
 };
-use nana_ui_core::{AlignSpec, ControlSize, LengthSpec, SemanticColorRole};
+use nana_ui_core::{AlignSpec, ControlSize, DialogSize, LengthSpec, SemanticColorRole};
 use nanatype_core::Cmd;
 use nanatype_settings::InputMode;
 
@@ -244,7 +245,97 @@ const CARDS: [CardSpec; 7] = [
     },
 ];
 
-/// Playbook overlay panel inside the Input Workbench.
+fn overlay_cards_body(ui: Ui) -> AnyView {
+    let cards: Vec<AnyView> = CARDS
+        .iter()
+        .map(|spec| scenario_card(ui, *spec, true))
+        .collect();
+
+    widget(
+        ScrollView::new(ScrollAxes::Vertical).with_layout(|l| {
+            l.width = Some(LengthSpec::Fill);
+            l.height = Some(LengthSpec::Px(0.0));
+            l.min_width = Some(LengthSpec::Px(0.0));
+            l.min_height = Some(LengthSpec::Px(0.0));
+            l.flex_grow = Some(1.0);
+            l.flex_shrink = Some(1.0);
+        }),
+    )
+    .key("playbook-overlay-scroll")
+    .children(
+        widget(
+            Stack::column(0.0)
+                .gap_step(gap::step::GROUP)
+                .padding_step(inset::step::PANEL, inset::step::PANEL)
+                .width(LengthSpec::Fill),
+        )
+        .children((Type::Caption.view(ui.now_t("playbook-subtitle")), cards)),
+    )
+    .into_any()
+}
+
+/// Playbook modal [`Dialog`] inside the Input Workbench's [`OverlayHost`].
+pub fn overlay_dialog(ui: Ui) -> AnyView {
+    let body = widget(Stack::fill_column(0.0).with_layout(|l| {
+        l.min_width = Some(LengthSpec::Px(0.0));
+        l.min_height = Some(LengthSpec::Px(0.0));
+    }))
+    .children(dynamic(
+        move || ui.locale.get(),
+        move |_| overlay_cards_body(ui),
+    ));
+
+    let close = widget(
+        IconButton::new(ti::X, ui.now_t("playbook-close"))
+            .kind(ButtonKind::Ghost)
+            .size(ControlSize::Small)
+            .with_tooltip(ui.now_t("playbook-close")),
+    )
+    .key("playbook-close")
+    .bind(move |b: &mut IconButton| {
+        let label: Arc<str> = ui.now_t("playbook-close").into();
+        if b.label != label {
+            b.label = Arc::clone(&label);
+        }
+        if let Some(tip) = b.tooltip.as_mut()
+            && tip.label != label
+        {
+            tip.label = label;
+        }
+    })
+    .on_cx(move |_, _: &Activate, cx| {
+        InputPopupPanel::None.show(ui, cx);
+    });
+
+    widget(Dialog::new(ui.now_t("playbook-title")).size(DialogSize::capped(540.0, 88.0)))
+        .key("playbook-overlay-panel")
+        .title_icon(widget(
+            IconGlyph::new(ti::COMPASS)
+                .size(icon::MD)
+                .role(SemanticColorRole::Accent)
+                .decorative(),
+        ))
+        .close_action(close)
+        .body(body)
+        .bind(move |d: &mut Dialog| {
+            let title: Arc<str> = ui.now_t("playbook-title").into();
+            if d.title != title {
+                d.title = title;
+            }
+        })
+        .open(move || {
+            !ui.close_prompt_open.get()
+                && crate::ui::effective_input_popup(ui) == InputPopupPanel::Playbook
+        })
+        .on_cx(move |_, _: &DialogCloseRequested, cx| {
+            if ui.input_popup.get_untracked() == InputPopupPanel::Playbook {
+                InputPopupPanel::None.show(ui, cx);
+            }
+        })
+        .into_any()
+}
+
+/// Playbook overlay panel inside the Input Workbench (standalone view for tests).
 pub fn overlay_panel(ui: Ui) -> AnyView {
     dynamic(
         move || ui.locale.get(),
@@ -279,31 +370,7 @@ pub fn overlay_panel(ui: Ui) -> AnyView {
                 }),
             ));
 
-            let cards: Vec<AnyView> = CARDS
-                .iter()
-                .map(|spec| scenario_card(ui, *spec, true))
-                .collect();
-
-            let body = widget(
-                ScrollView::new(ScrollAxes::Vertical).with_layout(|l| {
-                    l.width = Some(LengthSpec::Fill);
-                    l.height = Some(LengthSpec::Px(0.0));
-                    l.min_width = Some(LengthSpec::Px(0.0));
-                    l.min_height = Some(LengthSpec::Px(0.0));
-                    l.flex_grow = Some(1.0);
-                    l.flex_shrink = Some(1.0);
-                }),
-            )
-            .key("playbook-overlay-scroll")
-            .children(
-                widget(
-                    Stack::column(0.0)
-                        .gap_step(gap::step::GROUP)
-                        .padding_step(inset::step::PANEL, inset::step::PANEL)
-                        .width(LengthSpec::Fill),
-                )
-                .children((Type::Caption.view(ui.now_t("playbook-subtitle")), cards)),
-            );
+            let body = overlay_cards_body(ui);
 
             widget(
                 Stack::fill_column(0.0)

@@ -251,8 +251,8 @@ pub const META_LABEL: &str = if cfg!(target_os = "macos") {
     "Win"
 };
 
-/// Floating popup panel hosted inside the independent `WindowKind::InputPopup`
-/// above (or below) the Input Workbench.
+/// Active floating panel inside the Input Workbench (anchored [`Popover`]s
+/// or the modal [`Dialog`] for [`Self::Playbook`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum InputPopupPanel {
     #[default]
@@ -282,33 +282,7 @@ impl InputPopupPanel {
         !matches!(self, Self::None)
     }
 
-    const fn trigger_keys(self) -> &'static [&'static str] {
-        match self {
-            Self::None => &[],
-            Self::Stickers => &["input-tb-stickers"],
-            Self::Phrases => &["input-tb-phrases"],
-            Self::Effects => &["input-tb-effects"],
-            Self::VoiceOptions => &["input-tb-voice-options"],
-            Self::Color => &["input-tb-color"],
-            Self::Size => &["input-tb-size", "input-tb-more"],
-            Self::Font => &["input-tb-font", "input-tb-more"],
-            Self::Align => &["input-tb-align", "input-tb-more"],
-            Self::Stroke => &["input-tb-stroke", "input-tb-more"],
-            Self::Ruby => &["input-tb-ruby", "input-tb-more"],
-            Self::CheatSheet => &["input-tb-cheatsheet", "input-tb-more"],
-            Self::MoreTools => &["input-tb-more"],
-            Self::Appearance => &["input-status-appearance"],
-            Self::Output => &["input-status-output"],
-            Self::QuickSettings => &["input-status-settings"],
-            Self::Mode => &["input-status-mode"],
-            Self::Character => &["input-character-picker"],
-            Self::Playbook => &["onboard-open-target-btn", "input-status-settings"],
-        }
-    }
-
-    /// Show this panel in the popup window; [`Self::None`] closes it. The
-    /// views read the signal, which changes at once; the message has the
-    /// host open, place or hide the window.
+    /// Show this panel in the Input Workbench; [`Self::None`] closes it.
     pub fn show<V: nana_ui::runtime::View>(
         self,
         ui: Ui,
@@ -365,7 +339,7 @@ impl InputPopupPanel {
     }
 }
 
-/// Active panel for `WindowKind::InputPopup`.
+/// Active floating panel inside the Input Workbench.
 pub fn effective_input_popup(ui: Ui) -> InputPopupPanel {
     ui.input_popup.get()
 }
@@ -373,57 +347,6 @@ pub fn effective_input_popup(ui: Ui) -> InputPopupPanel {
 /// Untracked variant of [`effective_input_popup`] for host/window sync.
 pub fn effective_input_popup_untracked(ui: Ui) -> InputPopupPanel {
     ui.input_popup.get_untracked()
-}
-
-/// Resolve `(button_rect, input_width)` in `Input`'s unzoomed client coordinates
-/// from the trigger button's assembly key so `InputPopup` anchors above it.
-pub fn popup_button_anchor(
-    doc: &nana_ui::runtime::RuntimeDocument,
-    panel: InputPopupPanel,
-) -> Option<([f32; 4], f32)> {
-    let keys = panel.trigger_keys();
-    if keys.is_empty() {
-        return None;
-    }
-    let cx = doc.context();
-    let world = cx.world();
-    let nodes = world.document_order(doc.document());
-    for &key in keys {
-        for &id in &nodes {
-            if cx
-                .assembly_path(id)
-                .is_some_and(|p| p.rsplit('/').next() == Some(key))
-                && let Some(b) = world.presentation_input_bounds(id)
-                && b.width > 0.0
-                && b.height > 0.0
-            {
-                let mut root = id;
-                let mut visible = true;
-                while let Some(parent) = world.parent_id(root) {
-                    if world
-                        .layout_box(parent)
-                        .is_none_or(|p| p.width <= 0.0 || p.height <= 0.0)
-                    {
-                        visible = false;
-                        break;
-                    }
-                    root = parent;
-                }
-                if visible
-                    && let Some(iw) = world
-                        .layout_box(root)
-                        .map(|r| r.width)
-                        .filter(|&w| w > 0.0)
-                {
-                    return Some((
-                        [b.x.round(), b.y.round(), b.width.round(), b.height.round()],
-                        iw.round(),
-                    ));
-                }
-            }
-        }
-    }
-    None
 }
 
 /// Localized copy for the in-window Input close confirmation card.

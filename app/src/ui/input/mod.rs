@@ -51,7 +51,6 @@ use nanatype_frame::ui::editor_view::{self, EditorEvent};
 pub use nanatype_frame::ui::editor_view::{marker_label, preview_editor};
 
 pub use self::cheat_sheet::cheat_sheet;
-pub use self::popup::popup_window;
 pub use self::preview_stage::input_window;
 
 use self::panels::{PICTURE_SWATCH, caption, image_button};

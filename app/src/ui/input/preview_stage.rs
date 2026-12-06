@@ -345,20 +345,6 @@ fn playback_pill(ui: Ui) -> AnyView {
     .into_any()
 }
 
-/// Close confirmation modal layer (`ui.close_prompt_open`).
-fn close_prompt_layer(ui: Ui) -> AnyView {
-    widget(Stack::fill_column(0.0).with_layout(|l| {
-        l.position = PositionSpec::Absolute;
-        l.offset_left = Some(LengthSpec::Px(0.0));
-        l.offset_right = Some(LengthSpec::Px(0.0));
-        l.offset_top = Some(LengthSpec::Px(0.0));
-        l.offset_bottom = Some(LengthSpec::Px(0.0));
-    }))
-    .visible(move || ui.close_prompt_open.get())
-    .children(super::close_dialog::card(ui))
-    .into_any()
-}
-
 /// The draft inside the composer card, its events sent to the session.
 fn editor_area(
     ui: Ui,
@@ -549,7 +535,12 @@ pub fn input_window(ui: Ui) -> WithRefs<impl IntoView, (EditorRef, SourceRef, To
             composer_wrap,
         ),
         (
-            close_prompt_layer(ui),
+            widget(nana_ui::runtime::OverlayHost::new())
+                .css(nana_ui::runtime::view::css! { position: absolute; inset: 0; })
+                .children((
+                    super::close_dialog::dialog(ui),
+                    crate::ui::playbook::overlay_dialog(ui),
+                )),
             completion::popup(ui),
             super::super::feedback::toast_stack(toasts, TOAST_BOTTOM_OFFSET, 2),
         ),

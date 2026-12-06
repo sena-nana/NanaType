@@ -6,10 +6,7 @@
 
 use std::collections::HashMap;
 
-use nana_ui::runtime::{PopoverAlignment, PopoverPlacement};
-use nana_ui::{
-    MaterialEffect, PopupAnchor, PopupLightDismiss, WindowDescriptor, WindowHandle, WindowShadow,
-};
+use nana_ui::{MaterialEffect, WindowDescriptor, WindowHandle, WindowShadow};
 use nana_ui_platform::host::WindowCommand;
 use nana_ui_platform::{WindowId, WindowRole, WindowSurfacePreference};
 use nanatype_frame::canvas::{self, Canvas};
@@ -28,8 +25,6 @@ pub enum WindowKind {
     History,
     /// Viewer danmaku & events log shown when `history.chat.separate` is on.
     Danmaku,
-    /// Independent frameless popup floating above/below Input.
-    InputPopup,
     /// Companion script outline window.
     Script,
     Settings,
@@ -44,8 +39,6 @@ pub const TOOLBAR_H: f32 = 34.0;
 pub const INPUT_SIZE: (f32, f32) = (440.0, 520.0);
 pub const INPUT_ACTIONS_H: f32 = 36.0;
 pub const INPUT_MIN: (f64, f64) = (360.0, 380.0);
-/// Default logical size for `WindowKind::InputPopup` (tailored per panel on open/reconcile).
-pub const INPUT_POPUP_SIZE: (f32, f32) = (460.0, 320.0);
 /// Companion script outline window default and minimum size.
 pub const SCRIPT_SIZE: (f32, f32) = (400.0, 520.0);
 pub const SCRIPT_MIN: (f64, f64) = (320.0, 360.0);
@@ -55,8 +48,6 @@ pub const QUICK_SIZE: (f32, f32) = (640.0, 56.0);
 pub const TRAY_HINT_SIZE: (f32, f32) = (460.0, 164.0);
 const TRAY_HINT_MARGIN: f64 = 16.0;
 const COMPANION_GAP: f64 = 12.0;
-/// Vertical gap between a trigger button and its anchored `InputPopup` window.
-pub const POPUP_BUTTON_GAP: f64 = 6.0;
 /// Smallest a broadcast window may be dragged to.
 pub const OVERLAY_MIN: (f64, f64) = (160.0, 96.0);
 
@@ -103,14 +94,6 @@ const DANMAKU_META: WindowMeta = WindowMeta {
     diag_code: 12,
     canvas: Some(Canvas::Danmaku),
 };
-const INPUT_POPUP_META: WindowMeta = WindowMeta {
-    id: WindowId(18),
-    tag: "nt.input_popup",
-    key: "input_popup",
-    title_key: "window-input-popup",
-    diag_code: 16,
-    canvas: None,
-};
 const SCRIPT_META: WindowMeta = WindowMeta {
     id: WindowId(17),
     tag: "nt.script",
@@ -153,7 +136,6 @@ impl WindowKind {
             Self::Display => DISPLAY_META,
             Self::History => HISTORY_META,
             Self::Danmaku => DANMAKU_META,
-            Self::InputPopup => INPUT_POPUP_META,
             Self::Script => SCRIPT_META,
             Self::Settings => SETTINGS_META,
             Self::Quick => QUICK_META,
@@ -166,12 +148,11 @@ impl WindowKind {
     }
 
     /// Windows the app manages, in reconcile order.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 8] = [
         Self::Input,
         Self::Display,
         Self::History,
         Self::Danmaku,
-        Self::InputPopup,
         Self::Script,
         Self::Settings,
         Self::Quick,
@@ -210,9 +191,7 @@ impl WindowKind {
     pub fn overlay(self, s: &Settings) -> Option<&OverlaySettings> {
         match self {
             Self::Input => Some(&s.overlays.input),
-            Self::InputPopup | Self::Script | Self::Settings | Self::Quick | Self::TrayHint => {
-                None
-            }
+            Self::Script | Self::Settings | Self::Quick | Self::TrayHint => None,
             _ => self.canvas().map(|c| c.overlay(s)),
         }
     }
@@ -223,9 +202,7 @@ impl WindowKind {
             Self::Display => Some(&mut s.overlays.display),
             Self::History => Some(&mut s.overlays.history),
             Self::Danmaku => Some(&mut s.overlays.danmaku),
-            Self::InputPopup | Self::Script | Self::Settings | Self::Quick | Self::TrayHint => {
-                None
-            }
+            Self::Script | Self::Settings | Self::Quick | Self::TrayHint => None,
         }
     }
 
@@ -282,10 +259,8 @@ impl WindowKind {
     pub fn material(self) -> MaterialEffect {
         match self {
             Self::Input | Self::Settings | Self::Script => MaterialEffect::Solid,
-            Self::Quick | Self::TrayHint | Self::InputPopup if debug_opaque() => {
-                MaterialEffect::Solid
-            }
-            Self::Quick | Self::TrayHint | Self::InputPopup => MaterialEffect::Transparent,
+            Self::Quick | Self::TrayHint if debug_opaque() => MaterialEffect::Solid,
+            Self::Quick | Self::TrayHint => MaterialEffect::Transparent,
             _ if debug_opaque() => MaterialEffect::Solid,
             _ => MaterialEffect::Transparent,
         }
@@ -332,7 +307,6 @@ pub fn zoom(kind: WindowKind, s: &Settings, system_text: Option<f32>) -> f32 {
 pub fn minimum_size(kind: WindowKind, zoom: f32) -> Option<(f64, f64)> {
     let base = match kind {
         WindowKind::Input => INPUT_MIN,
-        WindowKind::InputPopup => OVERLAY_MIN,
         WindowKind::Script => SCRIPT_MIN,
         WindowKind::Settings => SETTINGS_MIN,
         WindowKind::Quick => (f64::from(QUICK_SIZE.0), f64::from(QUICK_SIZE.1)),
@@ -348,10 +322,6 @@ pub fn minimum_size(kind: WindowKind, zoom: f32) -> Option<(f64, f64)> {
 pub fn own_size(kind: WindowKind, zoom: f32) -> Option<(f32, f32)> {
     let size = match kind {
         WindowKind::Input => INPUT_SIZE,
-        WindowKind::InputPopup => (
-            (f64::from(INPUT_POPUP_SIZE.0) * f64::from(zoom)).round() as f32,
-            (f64::from(INPUT_POPUP_SIZE.1) * f64::from(zoom)).round() as f32,
-        ),
         WindowKind::Script => SCRIPT_SIZE,
         WindowKind::Settings => SETTINGS_SIZE,
         WindowKind::Quick => QUICK_SIZE,
@@ -383,60 +353,6 @@ pub fn icon() -> Option<nana_ui_platform::WindowIcon> {
     nana_ui_platform::WindowIcon::from_rgba(rgba, w, h).ok()
 }
 
-fn is_top_bar_panel(panel: crate::ui::InputPopupPanel) -> bool {
-    use crate::ui::InputPopupPanel as P;
-    matches!(panel, P::Output | P::Appearance | P::QuickSettings | P::Playbook)
-}
-
-/// Where the popup hangs from Input: directly above (composer card triggers) or
-/// below (top title-bar triggers) the trigger button, clamped horizontally inside
-/// Input's bounds; the host flips it when there is no room on that side and
-/// keeps it within the monitor work area. Falls back to anchoring against Input
-/// itself if the button rect is unavailable.
-pub fn popup_anchor(
-    panel: crate::ui::InputPopupPanel,
-    button: Option<([f32; 4], f32)>,
-) -> PopupAnchor {
-    let side = if is_top_bar_panel(panel) {
-        PopoverPlacement::Bottom
-    } else {
-        PopoverPlacement::Top
-    };
-    if let Some(([bx, by, bw, bh], input_w)) = button
-        && input_w > 0.0
-        && bw > 0.0
-        && bh > 0.0
-    {
-        let popup_w = panel.size().0.min(input_w).max(1.0);
-        let x = (bx + (bw - popup_w) * 0.5).clamp(0.0, (input_w - popup_w).max(0.0));
-        return PopupAnchor::owner_content(x, by, popup_w, bh)
-            .side(side)
-            .align(PopoverAlignment::Start)
-            .gap(POPUP_BUTTON_GAP)
-            .margin(0.0)
-            .light_dismiss(PopupLightDismiss::Close);
-    }
-    use crate::ui::InputPopupPanel as P;
-    let align = match panel {
-        P::Output | P::Appearance | P::QuickSettings | P::Playbook | P::Mode | P::Character => {
-            PopoverAlignment::End
-        }
-        P::Color
-        | P::Size
-        | P::Font
-        | P::Align
-        | P::Stroke
-        | P::Ruby
-        | P::MoreTools
-        | P::CheatSheet => PopoverAlignment::Center,
-        _ => PopoverAlignment::Start,
-    };
-    PopupAnchor::owner()
-        .side(side)
-        .align(align)
-        .light_dismiss(PopupLightDismiss::Close)
-}
-
 pub fn descriptor(kind: WindowKind, title: &str, skin: &Skin, s: &Settings) -> WindowDescriptor {
     let (w, h) = size_of(kind, skin, s);
     let mut d = WindowDescriptor::new(title).initial_size(f64::from(w), f64::from(h));
@@ -465,22 +381,6 @@ pub fn descriptor(kind: WindowKind, title: &str, skin: &Skin, s: &Settings) -> W
             d.visible = false;
             d.focus_on_show = true;
             d.role = WindowRole::Main;
-        }
-        WindowKind::InputPopup => {
-            // Hung from Input by the anchor `reconcile` gives it: the host
-            // places it, moves it with Input and closes it when the focus
-            // leaves the two of them.
-            d.parent = Some(WindowKind::Input.id());
-            d.minimum_size = OVERLAY_MIN;
-            d.system_caption = false;
-            d.resizable = false;
-            d.skip_taskbar = true;
-            d.always_on_top = true;
-            d.focus_on_show = false;
-            d.role = WindowRole::Tool;
-            d.visible = false;
-            d.transparent = !debug_opaque();
-            d.shadow = nana_ui::WindowShadow::None;
         }
         WindowKind::Settings => {
             d.minimum_size = minimum_size(kind, zoom(kind, s, None)).unwrap_or(SETTINGS_MIN);
@@ -633,7 +533,7 @@ pub fn desired(kind: WindowKind, skin: &Skin, s: &Settings, input_summoned: bool
             s.overlays.input.visible
                 && (s.general.input_presence == InputPresence::Resident || input_summoned)
         }
-        WindowKind::Settings | WindowKind::Script | WindowKind::InputPopup => true,
+        WindowKind::Settings | WindowKind::Script => true,
         // Shown by [`QuickBarState`] / [`WindowManager::tray_hint_wanted`].
         WindowKind::Quick | WindowKind::TrayHint => false,
         _ => o.is_some_and(|o| o.visible),
@@ -653,10 +553,8 @@ pub fn desired(kind: WindowKind, skin: &Skin, s: &Settings, input_summoned: bool
     Desired {
         visible,
         passthrough: kind != WindowKind::Input && lock == Lock::Locked,
-        on_top: matches!(
-            kind,
-            WindowKind::Quick | WindowKind::TrayHint | WindowKind::InputPopup
-        ) || o.is_some_and(|o| o.always_on_top),
+        on_top: matches!(kind, WindowKind::Quick | WindowKind::TrayHint)
+            || o.is_some_and(|o| o.always_on_top),
         resizable: matches!(
             kind,
             WindowKind::Input | WindowKind::Settings | WindowKind::Script
@@ -673,9 +571,7 @@ pub fn desired(kind: WindowKind, skin: &Skin, s: &Settings, input_summoned: bool
 /// Ordinary windows and unlocked broadcast windows keep the user's size.
 pub fn pins_size(kind: WindowKind, resizable: bool) -> bool {
     match kind {
-        WindowKind::Input | WindowKind::Settings | WindowKind::Script | WindowKind::InputPopup => {
-            false
-        }
+        WindowKind::Input | WindowKind::Settings | WindowKind::Script => false,
         WindowKind::Display | WindowKind::History | WindowKind::Danmaku if resizable => false,
         _ => true,
     }
@@ -702,12 +598,6 @@ pub struct WindowManager {
     pub geometry_dirty: bool,
     /// Declarative open/focus intent for windows opened on demand (`Settings`).
     settings_wanted: bool,
-    /// Active floating panel requested for `WindowKind::InputPopup`.
-    input_popup: crate::ui::InputPopupPanel,
-    /// Trigger `(button_rect, input_width)` used to anchor `WindowKind::InputPopup` inside `Input`.
-    input_popup_anchor: Option<([f32; 4], f32)>,
-    /// The panel, size and anchor `WindowKind::InputPopup` was last applied with.
-    applied_popup: Option<(crate::ui::InputPopupPanel, (f32, f32), PopupAnchor)>,
     /// Companion script outline window open intent.
     pub script_wanted: bool,
     /// System-tray guide popup visibility.
@@ -774,25 +664,6 @@ fn expanded_input_frame(base: Placement, extra: f32, monitors: &[MonitorInfo]) -
 impl WindowManager {
     pub fn is_open(&self, kind: WindowKind) -> bool {
         self.slots.get(&kind).is_some_and(|s| s.ready)
-    }
-
-    pub fn set_input_popup(&mut self, panel: crate::ui::InputPopupPanel) {
-        self.input_popup = panel;
-        if !panel.is_open() {
-            self.input_popup_anchor = None;
-        }
-    }
-
-    pub fn input_popup(&self) -> crate::ui::InputPopupPanel {
-        self.input_popup
-    }
-
-    pub fn set_input_popup_anchor(&mut self, anchor: Option<([f32; 4], f32)>) {
-        self.input_popup_anchor = anchor;
-    }
-
-    pub fn input_popup_anchor(&self) -> Option<([f32; 4], f32)> {
-        self.input_popup_anchor
     }
 
     pub fn open_script(&mut self) {
@@ -928,7 +799,6 @@ impl WindowManager {
         match kind {
             WindowKind::Settings => self.settings_wanted = false,
             WindowKind::TrayHint => self.tray_hint_wanted = false,
-            WindowKind::InputPopup => self.applied_popup = None,
             WindowKind::Script => self.script_wanted = false,
             WindowKind::Input => {
                 self.applied_input_extra = 0.0;
@@ -1011,10 +881,7 @@ impl WindowManager {
             && prev != Some(frame)
             && !matches!(
                 kind,
-                WindowKind::Settings
-                    | WindowKind::Quick
-                    | WindowKind::TrayHint
-                    | WindowKind::InputPopup
+                WindowKind::Settings | WindowKind::Quick | WindowKind::TrayHint
             )
             && !self.monitors.is_empty()
         {
@@ -1096,10 +963,6 @@ impl WindowManager {
         if kind == WindowKind::Script {
             return self.place_companion(size);
         }
-        // The host places the popup, against Input.
-        if kind == WindowKind::InputPopup {
-            return None;
-        }
         let m = self
             .monitors
             .iter()
@@ -1116,7 +979,7 @@ impl WindowManager {
             WindowKind::Settings => (x + (w - sw) / 2.0, y + (h - sh) / 2.0),
             WindowKind::Quick => (x + (w - sw) / 2.0, y + h * 0.25),
             WindowKind::TrayHint => (x + w - sw - TRAY_HINT_MARGIN, y + h - sh - TRAY_HINT_MARGIN),
-            WindowKind::InputPopup | WindowKind::Script => unreachable!("handled above"),
+            WindowKind::Script => unreachable!("handled above"),
         };
         Some((px.max(x) as f32, py.max(y) as f32))
     }
@@ -1165,21 +1028,12 @@ impl WindowManager {
         let mut out = Vec::new();
         let monitors_known = !self.monitors.is_empty();
         let input_open = self.is_open(WindowKind::Input);
-        let input_visible =
-            input_open && desired(WindowKind::Input, skin, settings, input_summoned).visible;
         let focus_requests = self.take_focus_requests();
 
         for kind in WindowKind::ALL {
             let mut d = desired(kind, skin, settings, input_summoned);
-            d.size = if kind == WindowKind::InputPopup {
-                let (w, h) = self.input_popup.size();
-                let w = self.input_popup_anchor.map_or(w, |(_, iw)| w.min(iw).max(1.0));
-                let z = zoom(kind, settings, system_text);
-                ((w * z).floor().max(1.0), (h * z).round().max(1.0))
-            } else {
-                own_size(kind, zoom(kind, settings, system_text))
-                    .unwrap_or_else(|| size_of(kind, skin, settings))
-            };
+            d.size = own_size(kind, zoom(kind, settings, system_text))
+                .unwrap_or_else(|| size_of(kind, skin, settings));
             if kind == WindowKind::Danmaku && !settings.history.chat.separate {
                 d.visible = false;
             }
@@ -1200,12 +1054,7 @@ impl WindowManager {
                 d.visible = true;
             }
 
-            if (kind == WindowKind::InputPopup && (!input_visible || !self.input_popup.is_open()))
-                || (kind == WindowKind::Script && !self.script_wanted)
-            {
-                if kind == WindowKind::InputPopup {
-                    self.applied_popup = None;
-                }
+            if kind == WindowKind::Script && !self.script_wanted {
                 if let Some(slot) = self.slots.get_mut(&kind)
                     && slot.ready
                     && !slot.closing
@@ -1220,9 +1069,6 @@ impl WindowManager {
                 WindowKind::Input => false, // Primary window opens at startup.
                 WindowKind::Display | WindowKind::History => input_open,
                 WindowKind::Danmaku => input_open && settings.history.chat.separate,
-                WindowKind::InputPopup => {
-                    input_visible && monitors_known && self.input_popup.is_open()
-                }
                 WindowKind::Script => input_open && self.script_wanted,
                 WindowKind::Quick => {
                     input_open
@@ -1234,13 +1080,7 @@ impl WindowManager {
             };
 
             if wants_open && self.should_open(kind) {
-                let mut desc = descriptor(kind, &kind.title(locale), skin, settings);
-                if kind == WindowKind::InputPopup {
-                    let anchor = popup_anchor(self.input_popup, self.input_popup_anchor);
-                    desc = desc.initial_size(f64::from(d.size.0), f64::from(d.size.1));
-                    desc.anchor = Some(anchor);
-                    self.applied_popup = Some((self.input_popup, d.size, anchor));
-                }
+                let desc = descriptor(kind, &kind.title(locale), skin, settings);
                 out.push(WindowCommand::Open {
                     id: kind.id(),
                     settings: desc,
@@ -1262,23 +1102,7 @@ impl WindowManager {
             if kind == WindowKind::Quick && d.visible && !prev.as_ref().is_some_and(|p| p.visible) {
                 slot.placed = false;
             }
-            if kind == WindowKind::InputPopup {
-                // The host places the popup against the trigger button (or Input)
-                // and keeps it there.
-                slot.placed = true;
-                let anchor = popup_anchor(self.input_popup, self.input_popup_anchor);
-                let wanted = (self.input_popup, d.size, anchor);
-                if self.applied_popup != Some(wanted) {
-                    out.push(WindowCommand::SetPopupAnchor {
-                        id,
-                        anchor: Some(anchor),
-                    });
-                    if let Some(handle) = handle.as_ref() {
-                        drop(handle.set_size((f64::from(d.size.0), f64::from(d.size.1))));
-                    }
-                    self.applied_popup = Some(wanted);
-                }
-            } else if !slot.placed && monitors_known {
+            if !slot.placed && monitors_known {
                 let min_size = minimum_size(kind, zoom(kind, settings, system_text));
                 let (pos, size) = match (kind, placement) {
                     // Ordinary resizable windows restore their saved width & height too.
@@ -1521,7 +1345,6 @@ mod tests {
         s.accessibility.ui_scale = 150;
         for kind in [
             WindowKind::Input,
-            WindowKind::InputPopup,
             WindowKind::Script,
             WindowKind::Settings,
             WindowKind::Quick,
@@ -1538,10 +1361,6 @@ mod tests {
             assert_eq!(minimum_size(kind, 1.5), None);
         }
         assert_eq!(minimum_size(WindowKind::Input, 1.5), Some((540.0, 570.0)));
-        assert_eq!(
-            minimum_size(WindowKind::InputPopup, 1.5),
-            Some((240.0, 144.0))
-        );
         assert_eq!(minimum_size(WindowKind::Script, 1.5), Some((480.0, 540.0)));
         assert_eq!(own_size(WindowKind::Settings, 1.0), Some(SETTINGS_SIZE));
         assert_eq!(own_size(WindowKind::Settings, 2.0), Some((1440.0, 960.0)));
@@ -1911,7 +1730,7 @@ mod tests {
     }
 
     #[test]
-    fn script_companion_and_input_popup_place_cleanly_around_input() {
+    fn script_companion_places_cleanly_around_input() {
         use nanatype_settings::MonitorKey;
         let skin = skin();
         let s = Settings::default();
@@ -1925,24 +1744,6 @@ mod tests {
         assert!(!pins_size(WindowKind::Script, true));
         assert!(!WindowKind::OVERLAYS.contains(&WindowKind::Script));
 
-        let popup_d = descriptor(
-            WindowKind::InputPopup,
-            WindowKind::InputPopup.key(),
-            &skin,
-            &s,
-        );
-        assert!(!popup_d.system_caption && !popup_d.resizable && popup_d.skip_taskbar);
-        assert!(popup_d.always_on_top && !popup_d.focus_on_show && !popup_d.visible);
-        assert_eq!(popup_d.role, WindowRole::Tool);
-        assert_eq!(
-            WindowKind::InputPopup.material(),
-            if debug_opaque() {
-                MaterialEffect::Solid
-            } else {
-                MaterialEffect::Transparent
-            }
-        );
-
         let mut manager = WindowManager::default();
         manager.monitors.push(MonitorInfo {
             key: MonitorKey("test".into()),
@@ -1952,7 +1753,6 @@ mod tests {
         manager.ready_for_test(WindowKind::Input);
         manager.open_script();
         assert!(manager.script_wanted());
-        manager.set_input_popup(crate::ui::InputPopupPanel::Stickers);
 
         let cmds = manager.reconcile(
             &skin,
@@ -1966,13 +1766,8 @@ mod tests {
             cmd,
             WindowCommand::Open { id, .. } if *id == WindowKind::Script.id()
         )));
-        assert!(cmds.iter().any(|cmd| matches!(
-            cmd,
-            WindowCommand::Open { id, .. } if *id == WindowKind::InputPopup.id()
-        )));
 
         manager.ready_for_test(WindowKind::Script);
-        manager.ready_for_test(WindowKind::InputPopup);
         let _ = manager.reconcile(
             &skin,
             &s,
@@ -1997,63 +1792,7 @@ mod tests {
             }
         ));
 
-        // The popup opens hung above Input, on the side of Input its trigger
-        // sits on; the host flips it below and keeps it on the screen.
-        let opened = cmds.iter().find_map(|c| match c {
-            WindowCommand::Open { id, settings } if *id == WindowKind::InputPopup.id() => {
-                Some(settings)
-            }
-            _ => None,
-        });
-        let opened = opened.expect("the popup opens with its first panel");
-        assert_eq!(opened.parent, Some(WindowKind::Input.id()));
-        assert_eq!(
-            opened.anchor,
-            Some(popup_anchor(crate::ui::InputPopupPanel::Stickers, None))
-        );
-        {
-            use crate::ui::InputPopupPanel as P;
-            for (panel, side, align) in [
-                (P::Stickers, PopoverPlacement::Top, PopoverAlignment::Start),
-                (P::QuickSettings, PopoverPlacement::Bottom, PopoverAlignment::End),
-                (P::Color, PopoverPlacement::Top, PopoverAlignment::Center),
-                (P::Mode, PopoverPlacement::Top, PopoverAlignment::End),
-                (P::Character, PopoverPlacement::Top, PopoverAlignment::End),
-            ] {
-                let anchor = popup_anchor(panel, None);
-                assert_eq!(anchor.rect, nana_ui::PopupAnchorRect::Owner);
-                assert_eq!(anchor.side, side, "{panel:?}");
-                assert_eq!(anchor.align, align, "{panel:?}");
-                assert_eq!(anchor.light_dismiss, PopupLightDismiss::Close);
-            }
-        }
-
-        // Another panel re-anchors the open popup instead of moving it.
-        manager.set_input_popup(crate::ui::InputPopupPanel::Mode);
-        let cmds = manager.reconcile(&skin, &s, nanatype_i18n::Locale::ZhCn, None, false, false);
-        assert!(cmds.iter().any(|c| matches!(
-            c,
-            WindowCommand::SetPopupAnchor { id, anchor }
-                if *id == WindowKind::InputPopup.id()
-                    && *anchor == Some(popup_anchor(crate::ui::InputPopupPanel::Mode, None))
-        )));
-        assert!(!cmds.iter().any(|c| matches!(
-            c,
-            WindowCommand::SetBounds { id, .. } if *id == WindowKind::InputPopup.id()
-        )));
-
-        // InputPopup moves never write to GeometryStore.
-        manager.geometry_dirty = false;
-        manager.slots.get_mut(&WindowKind::InputPopup).unwrap().placed = true;
-        manager.moved(WindowKind::InputPopup, Some((100.0, 100.0)), INPUT_POPUP_SIZE);
-        assert!(!manager.geometry_dirty);
-        assert_eq!(
-            manager.geometry.restore(&manager.monitors, WindowKind::InputPopup.key()),
-            None
-        );
-
-        // Closing InputPopup emits Close; toggling Script off emits Close.
-        manager.set_input_popup(crate::ui::InputPopupPanel::None);
+        // Toggling Script off emits Close.
         manager.toggle_script();
         let close_cmds = manager.reconcile(
             &skin,
@@ -2063,10 +1802,6 @@ mod tests {
             false,
             false,
         );
-        assert!(close_cmds.iter().any(|cmd| matches!(
-            cmd,
-            WindowCommand::Close(id) if *id == WindowKind::InputPopup.id()
-        )));
         assert!(close_cmds.iter().any(|cmd| matches!(
             cmd,
             WindowCommand::Close(id) if *id == WindowKind::Script.id()
@@ -2155,83 +1890,6 @@ mod tests {
                     && *size == (480.0, 560.0)
         )));
         assert!(!im_manager.geometry_dirty);
-    }
-
-    #[test]
-    fn input_popup_anchors_above_button_and_stays_within_input_width() {
-        use crate::ui::InputPopupPanel as P;
-        use nana_ui::PopupAnchorRect;
-        use nanatype_settings::MonitorKey;
-
-        let mid = ([300.0, 420.0, 28.0, 28.0], 640.0);
-        let a_mid = popup_anchor(P::Color, Some(mid));
-        assert_eq!(a_mid.side, PopoverPlacement::Top);
-        assert_eq!(a_mid.gap, POPUP_BUTTON_GAP);
-        assert_eq!(a_mid.margin, 0.0);
-        let PopupAnchorRect::OwnerContent { x, y, width, height } = a_mid.rect else {
-            panic!("expected OwnerContent");
-        };
-        assert!((x - (300.0 + (28.0 - P::Color.size().0) * 0.5)).abs() < 0.01);
-        assert_eq!((y, width, height), (420.0, P::Color.size().0, 28.0));
-
-        // Top-bar panels open downward below the titlebar.
-        for panel in [P::Output, P::Appearance, P::QuickSettings, P::Playbook] {
-            let a = popup_anchor(panel, Some(([260.0, 4.0, 24.0, 24.0], 440.0)));
-            assert_eq!(a.side, PopoverPlacement::Bottom, "{panel:?}");
-            assert_eq!(popup_anchor(panel, None).side, PopoverPlacement::Bottom, "{panel:?}");
-        }
-        // Composer-card panels open upward above the trigger.
-        for panel in [P::Stickers, P::Mode, P::Character] {
-            assert_eq!(popup_anchor(panel, None).side, PopoverPlacement::Top, "{panel:?}");
-        }
-
-        // Left & right edges clamp inside [0, input_width].
-        let PopupAnchorRect::OwnerContent { x, width, .. } =
-            popup_anchor(P::Stickers, Some(([6.0, 6.0, 28.0, 28.0], 640.0))).rect
-        else {
-            panic!("expected OwnerContent");
-        };
-        assert_eq!((x, width), (0.0, P::Stickers.size().0));
-
-        let PopupAnchorRect::OwnerContent { x, width, .. } =
-            popup_anchor(P::Character, Some(([580.0, 144.0, 28.0, 28.0], 640.0))).rect
-        else {
-            panic!("expected OwnerContent");
-        };
-        assert!((x + width - 640.0).abs() < 0.01);
-
-        // Wide panel caps width to input_width and sits at x = 0.0.
-        let PopupAnchorRect::OwnerContent { x, width, .. } = popup_anchor(P::CheatSheet, Some(mid)).rect
-        else {
-            panic!("expected OwnerContent");
-        };
-        assert_eq!((x, width), (0.0, 640.0));
-
-        // Updating button anchor while open emits SetPopupAnchor.
-        let skin = skin();
-        let s = Settings::default();
-        let mut manager = WindowManager::default();
-        manager.monitors.push(MonitorInfo {
-            key: MonitorKey("test".into()),
-            work_area: [0.0, 0.0, 1920.0, 1032.0],
-            primary: true,
-        });
-        manager.ready_for_test(WindowKind::Input);
-        manager.set_input_popup(P::Color);
-        manager.set_input_popup_anchor(Some(mid));
-        let _ = manager.reconcile(&skin, &s, nanatype_i18n::Locale::ZhCn, None, false, false);
-        manager.ready_for_test(WindowKind::InputPopup);
-        let _ = manager.reconcile(&skin, &s, nanatype_i18n::Locale::ZhCn, None, false, false);
-
-        let shifted = ([300.0, 326.0, 28.0, 28.0], 640.0);
-        manager.set_input_popup_anchor(Some(shifted));
-        let cmds = manager.reconcile(&skin, &s, nanatype_i18n::Locale::ZhCn, None, false, false);
-        assert!(cmds.iter().any(|c| matches!(
-            c,
-            WindowCommand::SetPopupAnchor { id, anchor }
-                if *id == WindowKind::InputPopup.id()
-                    && *anchor == Some(popup_anchor(P::Color, Some(shifted)))
-        )));
     }
 
     #[test]

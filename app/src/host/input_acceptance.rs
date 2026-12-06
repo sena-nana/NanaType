@@ -882,7 +882,9 @@ fn resizing_and_drawers_preserve_both_editors_selection_and_undo_history() {
             assert_eq!(f.selection(), selection);
             for (key, expected) in [
                 ("input-tb-stickers", crate::ui::InputPopupPanel::Stickers),
+                ("input-tb-stickers", crate::ui::InputPopupPanel::None),
                 ("input-tb-phrases", crate::ui::InputPopupPanel::Phrases),
+                ("input-tb-phrases", crate::ui::InputPopupPanel::None),
                 ("input-tb-effects", crate::ui::InputPopupPanel::Effects),
                 ("input-tb-effects", crate::ui::InputPopupPanel::None),
             ] {
@@ -1467,43 +1469,23 @@ fn typography_popovers_keep_selection_and_dispatch_authored_attributes() {
             "opening {panel} must retain selection"
         );
         assert_eq!(f.ui.input_popup.get_untracked(), expected_popup);
-
-        let popup_id = DocumentId::new(2).unwrap();
-        let mut popup_doc = RuntimeDocument::new(popup_id);
-        popup_doc
-            .context_mut()
-            .set_theme_tokens(crate::ui::kit::theme::compile(false))
-            .unwrap();
-        let popup_ui = f.ui;
-        popup_doc
-            .context_mut()
-            .mount_view_root(popup_id, move || input::popup_window(popup_ui))
-            .unwrap();
-        let (pw, ph) = expected_popup.size();
-        let mut popup_session =
-            RuntimeAgentSession::new(popup_doc, pw as u32, ph as u32).unwrap();
-        popup_session.flush().unwrap();
+        f.settle(250);
 
         let label = f.ui.now_t(choice);
-        let button = popup_session
+        let button = f
+            .session
             .accessibility_dump()
             .into_iter()
             .find(|n| n.label.as_deref() == Some(label.as_str()))
-            .unwrap()
+            .unwrap_or_else(|| panic!("missing popover choice {label}"))
             .bounds;
-        popup_session
-            .click_xy(
-                button.x + button.width / 2.0,
-                button.y + button.height / 2.0,
-            )
-            .unwrap();
-        popup_session.flush().unwrap();
-        let tool = popup_session
-            .document_mut()
-            .context_mut()
-            .take_program_messages()
-            .into_iter()
-            .filter_map(|m| m.downcast::<Msg>().ok().map(|b| *b))
+        f.click(
+            button.x + button.width / 2.0,
+            button.y + button.height / 2.0,
+        );
+        let tool = f
+            .pending
+            .drain(..)
             .find_map(|m| {
                 if let Msg::Editor(EditorMsg::Tool(t)) = m {
                     Some(t)
@@ -1965,7 +1947,6 @@ fn speech_fence_is_set_during_real_editor_routing_before_any_text_commit() {
 
 #[test]
 fn popup_triggers_anchor_above_clicked_button_and_clamp_inside_input() {
-    use nana_ui::PopupAnchorRect;
     use nana_ui::runtime::PopoverPlacement;
     use nana_ui_devtools::agent::AgentSession;
 
@@ -1973,15 +1954,55 @@ fn popup_triggers_anchor_above_clicked_button_and_clamp_inside_input() {
     f.session.set_viewport(640, 520, 1.0).unwrap();
     f.session.flush().unwrap();
 
-    for (key, panel, expected_side) in [
-        ("input-tb-stickers", crate::ui::InputPopupPanel::Stickers, PopoverPlacement::Top),
-        ("input-tb-color", crate::ui::InputPopupPanel::Color, PopoverPlacement::Top),
-        ("input-tb-cheatsheet", crate::ui::InputPopupPanel::CheatSheet, PopoverPlacement::Top),
-        ("input-status-output", crate::ui::InputPopupPanel::Output, PopoverPlacement::Bottom),
-        ("input-status-appearance", crate::ui::InputPopupPanel::Appearance, PopoverPlacement::Bottom),
-        ("input-status-settings", crate::ui::InputPopupPanel::QuickSettings, PopoverPlacement::Bottom),
-        ("input-status-mode", crate::ui::InputPopupPanel::Mode, PopoverPlacement::Top),
-        ("input-character-picker", crate::ui::InputPopupPanel::Character, PopoverPlacement::Top),
+    for (key, panel_key, panel, expected_side) in [
+        (
+            "input-tb-stickers",
+            "input-popup-stickers",
+            crate::ui::InputPopupPanel::Stickers,
+            PopoverPlacement::Top,
+        ),
+        (
+            "input-tb-color",
+            "input-popup-color",
+            crate::ui::InputPopupPanel::Color,
+            PopoverPlacement::Top,
+        ),
+        (
+            "input-tb-cheatsheet",
+            "input-popup-cheatsheet",
+            crate::ui::InputPopupPanel::CheatSheet,
+            PopoverPlacement::Top,
+        ),
+        (
+            "input-status-output",
+            "input-overlay-output",
+            crate::ui::InputPopupPanel::Output,
+            PopoverPlacement::Bottom,
+        ),
+        (
+            "input-status-appearance",
+            "input-overlay-appearance",
+            crate::ui::InputPopupPanel::Appearance,
+            PopoverPlacement::Bottom,
+        ),
+        (
+            "input-status-settings",
+            "input-overlay-quick-settings",
+            crate::ui::InputPopupPanel::QuickSettings,
+            PopoverPlacement::Bottom,
+        ),
+        (
+            "input-status-mode",
+            "input-overlay-mode",
+            crate::ui::InputPopupPanel::Mode,
+            PopoverPlacement::Top,
+        ),
+        (
+            "input-character-picker",
+            "input-overlay-character",
+            crate::ui::InputPopupPanel::Character,
+            PopoverPlacement::Top,
+        ),
     ] {
         let btn = f
             .session
@@ -1991,26 +2012,47 @@ fn popup_triggers_anchor_above_clicked_button_and_clamp_inside_input() {
             .unwrap_or_else(|| panic!("missing {key}"))
             .bounds;
         f.ui.input_popup.set(crate::ui::InputPopupPanel::None);
+        f.settle(250);
         f.click(btn.x + btn.width / 2.0, btn.y + btn.height / 2.0);
         assert_eq!(f.ui.input_popup.get_untracked(), panel, "{key}");
+        f.settle(250);
 
-        let resolved = crate::ui::popup_button_anchor(f.session.document(), panel)
-            .unwrap_or_else(|| panic!("expected anchor for {key}"));
-        assert!((resolved.0[0] - btn.x).abs() <= 1.0 && (resolved.0[1] - btn.y).abs() <= 1.0, "{key}");
-        assert!((resolved.1 - 640.0).abs() <= 1.0, "{key}");
-        let anchor = crate::windows::popup_anchor(panel, Some(resolved));
-        assert_eq!(anchor.side, expected_side, "{key}");
-        let PopupAnchorRect::OwnerContent { x, y, width, .. } = anchor.rect else {
-            panic!("expected OwnerContent for {key}");
-        };
-        assert!((y - resolved.0[1]).abs() <= 1.0, "{key}");
-        assert!(x >= 0.0 && x + width <= resolved.1 + 0.5, "{key}: x={x}, w={width}");
+        let panel_b = f
+            .session
+            .accessibility_dump()
+            .into_iter()
+            .find(|n| n.agent_path.as_deref().is_some_and(|p| p.ends_with(panel_key)))
+            .unwrap_or_else(|| panic!("missing {panel_key} for {key}"))
+            .bounds;
+        assert!(
+            panel_b.x >= -0.5 && panel_b.x + panel_b.width <= 640.5,
+            "{key}: panel_b={panel_b:?}"
+        );
+        assert!(
+            panel_b.y >= -0.5 && panel_b.y + panel_b.height <= 520.5,
+            "{key}: panel_b={panel_b:?}"
+        );
+        match expected_side {
+            PopoverPlacement::Top => assert!(
+                panel_b.y + panel_b.height <= btn.y + 1.0,
+                "{key}: expected above {btn:?}, got {panel_b:?}"
+            ),
+            PopoverPlacement::Bottom => assert!(
+                panel_b.y >= btn.y + btn.height - 1.0,
+                "{key}: expected below {btn:?}, got {panel_b:?}"
+            ),
+            _ => {}
+        }
+        // Toggle closed by clicking the trigger again.
+        f.click(btn.x + btn.width / 2.0, btn.y + btn.height / 2.0);
+        assert_eq!(f.ui.input_popup.get_untracked(), crate::ui::InputPopupPanel::None, "{key}");
+        f.settle(250);
     }
 
-    // Compact mode (360px): Size falls back to MoreTools button inside 360px.
+    // Compact mode (360x380): MoreTools opens above input-tb-more and jumping to Size stays inside 360x380.
     f.ui.input_popup.set(crate::ui::InputPopupPanel::None);
     f.session.set_viewport(360, 380, 1.0).unwrap();
-    f.session.flush().unwrap();
+    f.settle(250);
     let more_btn = f
         .session
         .accessibility_dump()
@@ -2018,18 +2060,39 @@ fn popup_triggers_anchor_above_clicked_button_and_clamp_inside_input() {
         .find(|n| n.agent_path.as_deref().is_some_and(|p| p.ends_with("input-tb-more")))
         .expect("missing input-tb-more")
         .bounds;
-    let resolved = crate::ui::popup_button_anchor(
-        f.session.document(),
-        crate::ui::InputPopupPanel::Size,
-    )
-    .expect("Size should fall back to input-tb-more");
-    assert!((resolved.0[0] - more_btn.x).abs() <= 1.0 && (resolved.1 - 360.0).abs() <= 1.0);
-    let PopupAnchorRect::OwnerContent { x, width, .. } =
-        crate::windows::popup_anchor(crate::ui::InputPopupPanel::Size, Some(resolved)).rect
-    else {
-        panic!("expected OwnerContent");
-    };
-    assert!(x >= 0.0 && x + width <= 360.5);
+    f.click(
+        more_btn.x + more_btn.width / 2.0,
+        more_btn.y + more_btn.height / 2.0,
+    );
+    assert_eq!(
+        f.ui.input_popup.get_untracked(),
+        crate::ui::InputPopupPanel::MoreTools
+    );
+    f.settle(250);
+    let size_row = f
+        .session
+        .accessibility_dump()
+        .into_iter()
+        .find(|n| n.agent_path.as_deref().is_some_and(|p| p.ends_with("input-more-size")))
+        .expect("missing input-more-size")
+        .bounds;
+    f.click(size_row.x + size_row.width / 2.0, size_row.y + size_row.height / 2.0);
+    assert_eq!(f.ui.input_popup.get_untracked(), crate::ui::InputPopupPanel::Size);
+    f.settle(250);
+    let size_b = f
+        .session
+        .accessibility_dump()
+        .into_iter()
+        .find(|n| n.agent_path.as_deref().is_some_and(|p| p.ends_with("input-popup-size")))
+        .expect("missing input-popup-size")
+        .bounds;
+    assert!(
+        size_b.x >= -0.5
+            && size_b.x + size_b.width <= 360.5
+            && size_b.y >= -0.5
+            && size_b.y + size_b.height <= more_btn.y + 1.0,
+        "compact Size popover out of bounds: size_b={size_b:?}, more_btn={more_btn:?}"
+    );
 }
 
 #[test]

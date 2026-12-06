@@ -67,7 +67,7 @@ pub(super) fn caption(text: String) -> AnyView {
 pub(super) fn color_face(ui: Ui) -> AnyView {
     const BAR_H: f32 = 3.0;
     let label = ui.now_t("tb-color");
-    let btn = tool_button(ti::LETTER_A, label.clone(), label).icon_size(GLYPH - BAR_H);
+    let btn = tool_button(ti::LETTER_A, label.clone(), label.clone()).icon_size(GLYPH - BAR_H);
     let tooltip = btn.tooltip.clone();
     let glyph = widget(btn)
         .key("input-tb-color")
@@ -84,7 +84,7 @@ pub(super) fn color_face(ui: Ui) -> AnyView {
         .on_cx(move |_, _: &Activate, cx| {
             InputPopupPanel::Color.toggle(ui, cx);
         });
-    widget(Stack::row(0.0).with_layout(|l| {
+    let face = widget(Stack::row(0.0).with_layout(|l| {
         l.position = PositionSpec::Relative;
         l.width = Some(LengthSpec::Px(TARGET));
         l.height = Some(LengthSpec::Px(TARGET));
@@ -115,7 +115,15 @@ pub(super) fn color_face(ui: Ui) -> AnyView {
             l.paint_colors.background = Some(nana_ui_core::PaintColor::srgb(color));
         }),
     ))
-    .into_any()
+    .into_any();
+    super::popup::single_popover(
+        ui,
+        InputPopupPanel::Color,
+        label,
+        nana_ui::runtime::PopoverPlacement::Top,
+        nana_ui::runtime::PopoverAlignment::Center,
+        face,
+    )
 }
 
 pub(super) fn color_panel(ui: Ui) -> AnyView {

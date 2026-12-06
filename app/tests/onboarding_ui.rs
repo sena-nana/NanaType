@@ -151,6 +151,7 @@ impl Harness {
 
 fn settle(session: &mut RuntimeAgentSession) {
     static CLOCK: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    session.flush().unwrap();
     let now = Duration::from_secs(CLOCK.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
     session.document_mut().context_mut().advance_animations(now);
     session.document_mut().sync_presentation_clock(now);
@@ -247,46 +248,46 @@ fn onboarding_four_steps_guide_real_input_controls_and_popups() {
     assert!(h.maybe_keyed("input-onboarding").is_some());
     assert!(h.maybe_keyed("onboard-step-done-badge").is_some());
 
-    // Appearance popup picks skin directly; Character popup edits speaker name directly.
-    let (aw, ah) = InputPopupPanel::Appearance.size();
-    let mut app_popup = Harness::new(Locale::EnUs, false, false, aw as u32, ah as u32, |ui| {
-        ui.input_popup.set(InputPopupPanel::Appearance);
-        input::popup_window(ui)
-    });
+    // Appearance popover picks skin directly; Character popover edits speaker name directly.
+    let app_box = h.keyed("input-overlay-appearance").bounds;
     for _ in 0..8 {
-        let b = app_popup.keyed("input-skin-choice-nanatype.forest").bounds;
-        if b.y >= 56.0 && b.y + b.height <= ah - 4.0 {
-            app_popup.click_node(&app_popup.keyed("input-skin-choice-nanatype.forest"));
+        let b = h.keyed("input-skin-choice-nanatype.forest").bounds;
+        if b.y >= app_box.y + 40.0 && b.y + b.height <= app_box.y + app_box.height - 4.0 {
+            h.click_node(&h.keyed("input-skin-choice-nanatype.forest"));
             break;
         }
-        app_popup.session.scroll_by(aw / 2.0, ah / 2.0, 0.0, -180.0).unwrap();
-        settle(&mut app_popup.session);
+        h.session
+            .scroll_by(
+                app_box.x + app_box.width / 2.0,
+                app_box.y + app_box.height / 2.0,
+                0.0,
+                -180.0,
+            )
+            .unwrap();
+        settle(&mut h.session);
     }
-    app_popup.apply_edits();
+    h.apply_edits();
     assert_eq!(
-        app_popup.ui.settings.with_untracked(|s| s.skin.id.clone()),
+        h.ui.settings.with_untracked(|s| s.skin.id.clone()),
         "nanatype.forest"
     );
 
-    let (cw, ch) = InputPopupPanel::Character.size();
-    let mut char_popup = Harness::new(Locale::EnUs, false, false, cw as u32, ch as u32, |ui| {
-        ui.input_popup.set(InputPopupPanel::Character);
-        input::popup_window(ui)
-    });
-    let speaker = char_popup.keyed("input-character-speaker");
-    assert!(char_popup.session.click_node(speaker.id).unwrap());
-    char_popup.session.type_text("Miku").unwrap();
-    char_popup.apply_edits();
+    h.ui.input_popup.set(InputPopupPanel::Character);
+    settle(&mut h.session);
+    let speaker = h.keyed("input-character-speaker");
+    assert!(h.session.click_node(speaker.id).unwrap());
+    h.session.type_text("Miku").unwrap();
+    h.apply_edits();
     assert_eq!(
-        char_popup
-            .ui
+        h.ui
             .settings
             .with_untracked(|s| s.general.active_character().name),
         "Miku"
     );
 
-    // Step 2 (Output): clicking real bottom `直播输出` capsule opens Output popup while keeping coach strip visible.
+    // Step 2 (Output): clicking real top `直播` capsule opens Output popover while keeping coach strip visible.
     h.ui.input_popup.set(InputPopupPanel::None);
+    settle(&mut h.session);
     h.click_keyed("onboard-next-button");
     h.apply_edits();
     assert_eq!(h.ui.onboard_step.get_untracked(), 2);
@@ -303,26 +304,21 @@ fn onboarding_four_steps_guide_real_input_controls_and_popups() {
     assert!(h.maybe_keyed("input-onboarding").is_some());
     assert!(h.maybe_keyed("onboard-step-done-badge").is_some());
 
-    // Output popup toggles real Spout output and Desktop Display overlay.
-    let (ow, oh) = InputPopupPanel::Output.size();
-    let mut out_popup = Harness::new(Locale::EnUs, false, false, ow as u32, oh as u32, |ui| {
-        ui.input_popup.set(InputPopupPanel::Output);
-        input::popup_window(ui)
-    });
-    out_popup.click_keyed("input-output-spout-toggle");
-    out_popup.apply_edits();
-    assert!(out_popup.ui.settings.with_untracked(|s| s.output.display.enabled));
-    out_popup.click_keyed("input-output-display-toggle");
-    out_popup.apply_edits();
+    // Output popover toggles real Spout output and Desktop Display overlay.
+    h.click_keyed("input-output-spout-toggle");
+    h.apply_edits();
+    assert!(h.ui.settings.with_untracked(|s| s.output.display.enabled));
+    h.click_keyed("input-output-display-toggle");
+    h.apply_edits();
     assert!(
-        out_popup
-            .ui
+        h.ui
             .settings
             .with_untracked(|s| s.overlays.display.visible)
     );
 
     // Step 3 (Tools & More): clicking real top toolbar Stickers button sets completion badge.
     h.ui.input_popup.set(InputPopupPanel::None);
+    settle(&mut h.session);
     h.click_keyed("onboard-next-button");
     h.apply_edits();
     assert_eq!(h.ui.onboard_step.get_untracked(), 3);
@@ -338,6 +334,8 @@ fn onboarding_four_steps_guide_real_input_controls_and_popups() {
     assert!(h.maybe_keyed("onboard-step-done-badge").is_some());
 
     // Back & Next & Complete.
+    h.ui.input_popup.set(InputPopupPanel::None);
+    settle(&mut h.session);
     h.click_keyed("onboard-back-button");
     h.apply_edits();
     assert_eq!(h.ui.onboard_step.get_untracked(), 2);

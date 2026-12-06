@@ -24,8 +24,6 @@ chat-filter = 篩選與顯示
 window-display = 展示框
 window-history = 歷史記錄
 window-danmaku = 直播彈幕框
-window-chat = 彈幕對話
-window-input-popup = 輸入浮層
 window-script = 台本
 windows-danmaku = 彈幕
 window-settings = 設定
@@ -160,7 +158,6 @@ tb-clear-format = 清除格式
 tb-more = 更多
 
 ## 編輯器
-input-skin-preview = 皮膚預覽
 editor-diagnostic = 第 { $pos } 個字元：{ $message }
 status-queued-chip = 排隊 { $position }
 status-sent = 已傳送

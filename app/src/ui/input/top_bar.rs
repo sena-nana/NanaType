@@ -6,8 +6,9 @@ use nana_ui::ButtonKind;
 use nana_ui::icons_tabler as ti;
 use nana_ui::runtime::view::{AnyView, IntoView, dynamic, signal, widget};
 use nana_ui::runtime::{
-    Activate, Button, FocusWithinChanged, IconButton, IconGlyph, NodeStyle, ScrollAxes,
-    ScrollView, Stack, StatusBadge, Switch, Text, TextChanged, ToggleChanged,
+    Activate, Button, FocusWithinChanged, IconButton, IconGlyph, NodeStyle, PopoverAlignment,
+    PopoverPlacement, ScrollAxes, ScrollView, Stack, StatusBadge, Switch, Text,
+    TextChanged, ToggleChanged,
 };
 use nana_ui_core::{
     AlignSpec, BackgroundImage, ControlSize, HitTestBehavior, JustifySpec, LengthSpec,
@@ -278,9 +279,9 @@ fn popup_status_capsule(
     let text = Some(
         widget(Text::new(label.clone()).decorative().style(Type::Micro.style())).into_any(),
     );
-    status_capsule(
+    let capsule = status_capsule(
         key,
-        label,
+        label.clone(),
         compact,
         CapsuleContent {
             dot: None,
@@ -297,6 +298,14 @@ fn popup_status_capsule(
             }
         },
         move || toggle_popup_msg(ui, panel),
+    );
+    super::popup::single_popover(
+        ui,
+        panel,
+        label,
+        PopoverPlacement::Bottom,
+        PopoverAlignment::End,
+        capsule,
     )
 }
 
@@ -319,9 +328,9 @@ fn appearance_status_capsule(ui: Ui, compact: bool) -> AnyView {
                 widget(Text::new(skin_name).decorative().style(label_style).truncating())
                     .into_any(),
             );
-            status_capsule(
+            let capsule = status_capsule(
                 "input-status-appearance",
-                accessible,
+                accessible.clone(),
                 compact,
                 CapsuleContent {
                     dot: None,
@@ -341,6 +350,14 @@ fn appearance_status_capsule(ui: Ui, compact: bool) -> AnyView {
                     }
                 },
                 move || toggle_popup_msg(ui, InputPopupPanel::Appearance),
+            );
+            super::popup::single_popover(
+                ui,
+                InputPopupPanel::Appearance,
+                accessible,
+                PopoverPlacement::Bottom,
+                PopoverAlignment::End,
+                capsule,
             )
         },
     )
@@ -358,9 +375,9 @@ fn output_status_capsule(ui: Ui, compact: bool) -> AnyView {
     let text = Some(
         widget(Text::new(short_label).decorative().style(Type::Micro.style())).into_any(),
     );
-    status_capsule(
+    let capsule = status_capsule(
         "input-status-output",
-        accessible,
+        accessible.clone(),
         compact,
         CapsuleContent {
             dot: Some(dot),
@@ -377,6 +394,14 @@ fn output_status_capsule(ui: Ui, compact: bool) -> AnyView {
             }
         },
         move || toggle_popup_msg(ui, InputPopupPanel::Output),
+    );
+    super::popup::single_popover(
+        ui,
+        InputPopupPanel::Output,
+        accessible,
+        PopoverPlacement::Bottom,
+        PopoverAlignment::End,
+        capsule,
     )
 }
 
@@ -980,7 +1005,8 @@ pub(super) fn appearance_card(ui: Ui) -> AnyView {
                 ui.skins.get(),
                 ui.settings.with(|s| s.skin.id.clone()),
                 ui.chrome_dark.get(),
-                InputPopupPanel::Appearance.size().0 < SKIN_GRID_NARROW_W,
+                super::popup::popover_width(InputPopupPanel::Appearance, ui.input_width.get())
+                    < SKIN_GRID_NARROW_W,
             )
         },
         move |(_, rows, active_id, dark, narrow)| {

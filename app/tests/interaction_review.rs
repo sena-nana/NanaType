@@ -30,6 +30,7 @@ const DUMP_ENV: &str = "NANATYPE_REVIEW_DUMP_DIR";
 fn settle(session: &mut RuntimeAgentSession) {
     use std::sync::atomic::{AtomicU64, Ordering};
     static CLOCK: AtomicU64 = AtomicU64::new(1);
+    session.flush().unwrap();
     let now = Duration::from_secs(CLOCK.fetch_add(1, Ordering::Relaxed));
     session.document_mut().context_mut().advance_animations(now);
     session.document_mut().sync_presentation_clock(now);
@@ -88,9 +89,7 @@ impl ReviewSession {
     }
 
     fn sync_popup_viewport(&mut self) {
-        let panel = ui::effective_input_popup(self.ui);
-        let (pw, ph) = panel.size();
-        self.resize(pw as u32, ph as u32);
+        settle(&mut self.session);
     }
 
     fn capture(&mut self, name: &str) {
@@ -247,6 +246,9 @@ fn journey_a_in_input_onboarding_coach_and_slim_workbench() {
     coach.apply_edits();
     assert_eq!(coach.ui.input_popup.get_untracked(), InputPopupPanel::Appearance);
     assert!(coach.maybe_keyed("input-onboarding").is_some());
+    coach.click_keyed("input-status-appearance");
+    coach.apply_edits();
+    assert_eq!(coach.ui.input_popup.get_untracked(), InputPopupPanel::None);
 
     coach.click_keyed("onboard-next-button");
     coach.apply_edits();
@@ -339,13 +341,13 @@ fn journey_b_floating_popups_and_appearance_cards() {
         false,
         1.0,
         s.clone(),
-        480,
-        420,
+        680,
+        560,
         |ui| {
             ui.backup.update(|b| {
                 Arc::make_mut(b).profiles = vec![("p1".into(), "直播预设".into())];
             });
-            input::popup_window(ui)
+            input::input_window(ui)
         },
     );
 
@@ -383,14 +385,14 @@ fn journey_b_floating_popups_and_appearance_cards() {
         true,
         1.0,
         s.clone(),
-        InputPopupPanel::Appearance.size().0 as u32,
-        InputPopupPanel::Appearance.size().1 as u32,
+        680,
+        560,
         |ui| {
             ui.backup.update(|b| {
                 Arc::make_mut(b).profiles = vec![("p1".into(), "直播预设".into())];
             });
             ui.input_popup.set(InputPopupPanel::Appearance);
-            input::popup_window(ui)
+            input::input_window(ui)
         },
     );
     app_dark.capture("review_popup_appearance_dark");
@@ -460,12 +462,16 @@ fn journey_b_floating_popups_and_appearance_cards() {
         (InputPopupPanel::Align, "review_popup_align_light"),
         (InputPopupPanel::Stroke, "review_popup_stroke_light"),
         (InputPopupPanel::Ruby, "review_popup_ruby_light"),
-        (InputPopupPanel::MoreTools, "review_popup_more_tools_light"),
     ] {
         r.ui.input_popup.set(panel);
         r.sync_popup_viewport();
         r.capture(name);
     }
+    r.ui.input_popup.set(InputPopupPanel::None);
+    r.resize(440, 520);
+    r.ui.input_popup.set(InputPopupPanel::MoreTools);
+    r.sync_popup_viewport();
+    r.capture("review_popup_more_tools_light");
 }
 
 #[test]

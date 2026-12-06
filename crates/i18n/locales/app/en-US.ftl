@@ -27,8 +27,6 @@ chat-filter = Filter and display
 window-display = Display
 window-history = History
 window-danmaku = Stream Danmaku
-window-chat = Live Chat
-window-input-popup = Input Panel
 window-script = Script
 windows-danmaku = Live chat
 window-settings = Settings
@@ -163,7 +161,6 @@ tb-clear-format = Clear formatting
 tb-more = More
 
 ## Editor
-input-skin-preview = Skin preview
 editor-diagnostic = Character { $pos }: { $message }
 status-queued-chip = queued { $position }
 status-sent = Sent

@@ -24,8 +24,6 @@ chat-filter = 絞り込みと表示
 window-display = 表示ウィンドウ
 window-history = 履歴
 window-danmaku = 配信弾幕枠
-window-chat = ライブチャット
-window-input-popup = 入力パネル
 window-script = 台本
 windows-danmaku = コメント
 window-settings = 設定
@@ -160,7 +158,6 @@ tb-clear-format = 書式をクリア
 tb-more = その他
 
 ## エディター
-input-skin-preview = スキンプレビュー
 editor-diagnostic = { $pos } 文字目：{ $message }
 status-queued-chip = 待機 { $position }
 status-sent = 送信しました

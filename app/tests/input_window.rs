@@ -379,13 +379,11 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
 
     let mut session = common::session()
         .themed(false)
-        .mount(480, 420, move || input::popup_window(ui));
+        .mount(680, 560, move || input::input_window(ui));
     settle(&mut session);
 
     // 1. Stickers popup inserts and stays open; accepts folder drop too.
     ui.input_popup.set(InputPopupPanel::Stickers);
-    let (pw, ph) = InputPopupPanel::Stickers.size();
-    session.set_viewport(pw as u32, ph as u32, 1.0).unwrap();
     settle(&mut session);
     assert!(shown(&session, "input-popup-stickers"));
     click_label(&mut session, "Dog", "button");
@@ -435,8 +433,6 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
 
     // 4. Merged Output & Windows popup
     ui.input_popup.set(InputPopupPanel::Output);
-    let (ow, oh) = InputPopupPanel::Output.size();
-    session.set_viewport(ow as u32, oh as u32, 1.0).unwrap();
     settle(&mut session);
     assert!(shown(&session, "input-overlay-output"));
     assert!(shown(&session, "input-output-spout-toggle"));
@@ -470,17 +466,25 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
 
     // 5. Appearance popup (profiles + skins)
     ui.input_popup.set(InputPopupPanel::Appearance);
-    let (aw, ah) = InputPopupPanel::Appearance.size();
-    session.set_viewport(aw as u32, ah as u32, 1.0).unwrap();
     settle(&mut session);
     assert!(shown(&session, "input-overlay-appearance"));
+    let app_box = keyed(&session, "input-overlay-appearance").bounds;
     for _ in 0..8 {
         let node = keyed(&session, "input-skin-choice-nanatype.night");
-        if node.bounds.y >= 56.0 && node.bounds.y + node.bounds.height <= ah - 4.0 {
+        if node.bounds.y >= app_box.y + 40.0
+            && node.bounds.y + node.bounds.height <= app_box.y + app_box.height - 4.0
+        {
             click_node(&mut session, node);
             break;
         }
-        session.scroll_by(aw / 2.0, ah / 2.0, 0.0, -180.0).unwrap();
+        session
+            .scroll_by(
+                app_box.x + app_box.width / 2.0,
+                app_box.y + app_box.height / 2.0,
+                0.0,
+                -180.0,
+            )
+            .unwrap();
         settle(&mut session);
     }
     for m in take_msgs(&mut session) {
@@ -491,11 +495,20 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
     assert_eq!(s.skin.id, "nanatype.night");
     for _ in 0..8 {
         let node = keyed(&session, "input-profile-choice-p1");
-        if node.bounds.y >= 56.0 && node.bounds.y + node.bounds.height <= ah - 4.0 {
+        if node.bounds.y >= app_box.y + 40.0
+            && node.bounds.y + node.bounds.height <= app_box.y + app_box.height - 4.0
+        {
             click_node(&mut session, node);
             break;
         }
-        session.scroll_by(aw / 2.0, ah / 2.0, 0.0, 180.0).unwrap();
+        session
+            .scroll_by(
+                app_box.x + app_box.width / 2.0,
+                app_box.y + app_box.height / 2.0,
+                0.0,
+                180.0,
+            )
+            .unwrap();
         settle(&mut session);
     }
     assert!(take_msgs(&mut session).into_iter().any(|m| matches!(
@@ -505,8 +518,6 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
 
     // 6. Character popup (rename & switch)
     ui.input_popup.set(InputPopupPanel::Character);
-    let (cw, ch) = InputPopupPanel::Character.size();
-    session.set_viewport(cw as u32, ch as u32, 1.0).unwrap();
     settle(&mut session);
     assert!(shown(&session, "input-overlay-character"));
     let speaker = keyed(&session, "input-character-speaker");
@@ -521,8 +532,6 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
 
     // 7. Mode popup (switch input mode)
     ui.input_popup.set(InputPopupPanel::Mode);
-    let (mw, mh) = InputPopupPanel::Mode.size();
-    session.set_viewport(mw as u32, mh as u32, 1.0).unwrap();
     settle(&mut session);
     assert!(shown(&session, "input-overlay-mode"));
     click_keyed(&mut session, "input-mode-choice-mirror");
@@ -536,8 +545,6 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
 
     // 8. Quick Settings popup + close button
     ui.input_popup.set(InputPopupPanel::QuickSettings);
-    let (qw, qh) = InputPopupPanel::QuickSettings.size();
-    session.set_viewport(qw as u32, qh as u32, 1.0).unwrap();
     settle(&mut session);
     assert!(shown(&session, "input-overlay-quick-settings"));
     assert!(shown(&session, "input-quick-playbook"));
@@ -553,7 +560,7 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
         Msg::Window(WindowMsg::SetInputPopup(InputPopupPanel::None))
     )));
 
-    // 9. Toolbar & overflow floating panels mount cleanly inside popup_window.
+    // 9. Toolbar & overflow floating panels mount cleanly as in-window Popovers.
     for (panel, key) in [
         (InputPopupPanel::VoiceOptions, "input-popup-voice-options"),
         (InputPopupPanel::Color, "input-popup-color"),
@@ -563,14 +570,17 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
         (InputPopupPanel::Stroke, "input-popup-stroke"),
         (InputPopupPanel::Ruby, "input-popup-ruby"),
         (InputPopupPanel::CheatSheet, "input-popup-cheatsheet"),
-        (InputPopupPanel::MoreTools, "input-popup-more-tools"),
     ] {
         ui.input_popup.set(panel);
-        let (pw, ph) = panel.size();
-        session.set_viewport(pw as u32, ph as u32, 1.0).unwrap();
         settle(&mut session);
         assert!(shown(&session, key), "missing popup panel {key}");
     }
+    ui.input_popup.set(InputPopupPanel::None);
+    session.set_viewport(440, 520, 1.0).unwrap();
+    settle(&mut session);
+    ui.input_popup.set(InputPopupPanel::MoreTools);
+    settle(&mut session);
+    assert!(shown(&session, "input-popup-more-tools"));
 }
 
 #[test]
@@ -593,14 +603,19 @@ fn permanent_toolbar_authoring_triggers_and_popovers_work_above_editor() {
         .mount(640, 260, move || input::input_window(ui));
     settle(&mut session);
 
-    // Authoring & formatting popup triggers toggle ui.input_popup & emit SetInputPopup.
+    // Authoring & formatting popover triggers toggle ui.input_popup, emit SetInputPopup,
+    // and dismiss cleanly on outside click.
     for (key, expected) in [
         ("input-tb-stickers", InputPopupPanel::Stickers),
+        ("input-tb-stickers", InputPopupPanel::None),
         ("input-tb-phrases", InputPopupPanel::Phrases),
+        ("input-tb-phrases", InputPopupPanel::None),
         ("input-tb-effects", InputPopupPanel::Effects),
         ("input-tb-effects", InputPopupPanel::None),
         ("input-tb-color", InputPopupPanel::Color),
+        ("input-tb-color", InputPopupPanel::None),
         ("input-tb-size", InputPopupPanel::Size),
+        ("input-tb-size", InputPopupPanel::None),
         ("input-tb-cheatsheet", InputPopupPanel::CheatSheet),
         ("input-tb-cheatsheet", InputPopupPanel::None),
     ] {
@@ -611,6 +626,11 @@ fn permanent_toolbar_authoring_triggers_and_popovers_work_above_editor() {
             Msg::Window(WindowMsg::SetInputPopup(p)) if p == expected
         )));
     }
+    click_keyed(&mut session, "input-tb-color");
+    assert_eq!(ui.input_popup.get_untracked(), InputPopupPanel::Color);
+    session.click_xy(10.0, 200.0).unwrap();
+    settle(&mut session);
+    assert_eq!(ui.input_popup.get_untracked(), InputPopupPanel::None);
 
     // Folder drop onto Stickers toolbar button opens Stickers popup and imports folders.
     let stickers_btn = keyed(&session, "input-tb-stickers").bounds;
@@ -903,18 +923,17 @@ fn every_icon_in_the_toolbar_and_footer_has_a_tooltip() {
 
 #[test]
 fn quick_settings_open_full_settings_closes_popup_and_opens_settings() {
-    for width in [440_u32, 360_u32] {
+    for (width, height) in [(440_u32, 520_u32), (360_u32, 380_u32)] {
         let ui = Ui::new(
             Arc::new(compact_settings()),
             common::skin("nanatype.halo"),
             Locale::ZhCn,
         );
         ui.input_popup.set(InputPopupPanel::QuickSettings);
-        let (_, qh) = InputPopupPanel::QuickSettings.size();
         let mut session = common::session()
             .themed(false)
             .locale(Locale::ZhCn)
-            .mount(width, qh as u32, move || input::popup_window(ui));
+            .mount(width, height, move || input::input_window(ui));
         settle(&mut session);
 
         assert!(

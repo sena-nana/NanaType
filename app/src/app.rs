@@ -707,7 +707,6 @@ impl App {
             self.apply_skin();
             for kind in [
                 WindowKind::Input,
-                WindowKind::InputPopup,
                 WindowKind::Script,
                 WindowKind::Display,
                 WindowKind::History,

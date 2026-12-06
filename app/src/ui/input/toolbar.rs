@@ -1,3 +1,5 @@
+use nana_ui::runtime::{PopoverAlignment, PopoverPlacement};
+
 use super::panels::color_face;
 use super::*;
 use crate::ui::InputPopupPanel;
@@ -172,20 +174,21 @@ pub(super) fn apply_coach_highlight(b: &mut IconButton, base: &NodeStyle, highli
     }
 }
 
-/// Toggles an independent floating [`crate::ui::InputPopupPanel`] above/below Input.
+/// Toggles an anchored [`Popover`] for [`crate::ui::InputPopupPanel`] above the toolbar.
 fn popup_tool(
     ui: Ui,
     key: &'static str,
     icon: nana_ui::runtime::Icon,
     label_key: &'static str,
     target: InputPopupPanel,
+    alignment: PopoverAlignment,
     coach: Option<super::onboarding::CoachTarget>,
-) -> nana_ui::runtime::view::El<IconButton> {
+) -> AnyView {
     let label = ui.now_t(label_key);
-    let btn = tool_button(icon, label.clone(), label);
+    let btn = tool_button(icon, label.clone(), label.clone());
     let tooltip = btn.tooltip.clone();
     let base_style = btn.style.clone();
-    widget(btn)
+    let face = widget(btn)
         .key(key)
         .bind(move |b: &mut IconButton| {
             let on = crate::ui::effective_input_popup(ui) == target;
@@ -202,6 +205,15 @@ fn popup_tool(
         .on_cx(move |_, _: &Activate, cx| {
             target.toggle(ui, cx);
         })
+        .into_any();
+    super::popup::single_popover(
+        ui,
+        target,
+        label,
+        PopoverPlacement::Top,
+        alignment,
+        face,
+    )
 }
 
 /// Floating overflow card (`InputPopupPanel::MoreTools`) shown when `< COMPACT_BELOW`.
@@ -394,6 +406,7 @@ pub(super) fn toolbar(ui: Ui) -> AnyView {
                 ti::STICKER,
                 "dock-stickers",
                 InputPopupPanel::Stickers,
+                PopoverAlignment::Start,
                 Some(super::onboarding::CoachTarget::ToolsAndMore),
             ))
             .into_any();
@@ -403,18 +416,18 @@ pub(super) fn toolbar(ui: Ui) -> AnyView {
             ti::QUOTE,
             "tb-phrases",
             InputPopupPanel::Phrases,
+            PopoverAlignment::Start,
             Some(super::onboarding::CoachTarget::ToolsAndMore),
-        )
-        .into_any();
+        );
         let effects_btn = popup_tool(
             ui,
             "input-tb-effects",
             ti::SPARKLES,
             "wb-effects",
             InputPopupPanel::Effects,
+            PopoverAlignment::Start,
             Some(super::onboarding::CoachTarget::ToolsAndMore),
-        )
-        .into_any();
+        );
         let voice_btn = pressed_tool(
             ti::MICROPHONE,
             ui.now_t("wb-voice"),
@@ -427,7 +440,7 @@ pub(super) fn toolbar(ui: Ui) -> AnyView {
         let mut voice_opt_btn = IconButton::new(ti::CHEVRON_DOWN, voice_opt_label.clone())
             .size(ControlSize::Small)
             .icon_size(icon::SM)
-            .with_tooltip(voice_opt_label);
+            .with_tooltip(voice_opt_label.clone());
         {
             let l = Arc::make_mut(&mut voice_opt_btn.style.layout);
             l.width = Some(LengthSpec::Px(VOICE_OPTIONS_W));
@@ -438,7 +451,7 @@ pub(super) fn toolbar(ui: Ui) -> AnyView {
             l.padding_right = Some(LengthSpec::Px(0.0));
         }
         let voice_opt_tip = voice_opt_btn.tooltip.clone();
-        let voice_options = widget(voice_opt_btn)
+        let voice_options_face = widget(voice_opt_btn)
             .key("input-tb-voice-options")
             .bind(move |b: &mut IconButton| {
                 let on = crate::ui::effective_input_popup(ui) == InputPopupPanel::VoiceOptions;
@@ -454,6 +467,14 @@ pub(super) fn toolbar(ui: Ui) -> AnyView {
                 InputPopupPanel::VoiceOptions.toggle(ui, cx);
             })
             .into_any();
+        let voice_options = super::popup::single_popover(
+            ui,
+            InputPopupPanel::VoiceOptions,
+            voice_opt_label,
+            PopoverPlacement::Top,
+            PopoverAlignment::Start,
+            voice_options_face,
+        );
         let voice_split = widget(
             Stack::row(0.0)
                 .align(AlignSpec::Center)
@@ -490,19 +511,70 @@ pub(super) fn toolbar(ui: Ui) -> AnyView {
             bold_btn,
         ];
         if compact {
+            let more_label = ui.now_t("tb-more");
+            let more_btn_raw = tool_button(ti::DOTS, more_label.clone(), more_label.clone());
+            let more_tip = more_btn_raw.tooltip.clone();
+            let is_more_group = |p: InputPopupPanel| {
+                matches!(
+                    p,
+                    InputPopupPanel::MoreTools
+                        | InputPopupPanel::Size
+                        | InputPopupPanel::Font
+                        | InputPopupPanel::Align
+                        | InputPopupPanel::Stroke
+                        | InputPopupPanel::Ruby
+                        | InputPopupPanel::CheatSheet
+                )
+            };
+            let more_face = widget(more_btn_raw)
+                .key("input-tb-more")
+                .bind(move |b: &mut IconButton| {
+                    let on = is_more_group(crate::ui::effective_input_popup(ui));
+                    if b.selected != on {
+                        b.selected = on;
+                    }
+                    let tip = if on { None } else { more_tip.clone() };
+                    if b.tooltip != tip {
+                        b.tooltip = tip;
+                    }
+                })
+                .on_cx(move |_, _: &Activate, cx| {
+                    if is_more_group(ui.input_popup.get_untracked()) {
+                        InputPopupPanel::None.show(ui, cx);
+                    } else {
+                        InputPopupPanel::MoreTools.show(ui, cx);
+                    }
+                })
+                .into_any();
+            let more_popover = super::popup::anchored_popover(
+                ui,
+                InputPopupPanel::MoreTools,
+                more_label,
+                PopoverPlacement::Top,
+                PopoverAlignment::End,
+                more_face,
+                is_more_group,
+                |p| {
+                    if matches!(
+                        p,
+                        InputPopupPanel::Size
+                            | InputPopupPanel::Font
+                            | InputPopupPanel::Align
+                            | InputPopupPanel::Stroke
+                            | InputPopupPanel::Ruby
+                            | InputPopupPanel::CheatSheet
+                    ) {
+                        p
+                    } else {
+                        InputPopupPanel::MoreTools
+                    }
+                },
+            );
             bar.extend([
                 color_btn,
                 clear_btn,
                 widget(Stack::spacer()).into_any(),
-                popup_tool(
-                    ui,
-                    "input-tb-more",
-                    ti::DOTS,
-                    "tb-more",
-                    InputPopupPanel::MoreTools,
-                    None,
-                )
-                .into_any(),
+                more_popover,
             ]);
         } else {
             bar.extend([
@@ -538,27 +610,27 @@ pub(super) fn toolbar(ui: Ui) -> AnyView {
                     ti::TEXT_SIZE,
                     "tb-size",
                     InputPopupPanel::Size,
+                    PopoverAlignment::Center,
                     None,
-                )
-                .into_any(),
+                ),
                 popup_tool(
                     ui,
                     "input-tb-font",
                     ti::TYPOGRAPHY,
                     "tb-font",
                     InputPopupPanel::Font,
+                    PopoverAlignment::Center,
                     None,
-                )
-                .into_any(),
+                ),
                 popup_tool(
                     ui,
                     "input-tb-align",
                     ti::ALIGN_CENTER,
                     "tb-align",
                     InputPopupPanel::Align,
+                    PopoverAlignment::Center,
                     None,
-                )
-                .into_any(),
+                ),
                 divider(),
                 popup_tool(
                     ui,
@@ -566,18 +638,18 @@ pub(super) fn toolbar(ui: Ui) -> AnyView {
                     ti::BORDER_OUTER,
                     "tb-stroke",
                     InputPopupPanel::Stroke,
+                    PopoverAlignment::Center,
                     None,
-                )
-                .into_any(),
+                ),
                 popup_tool(
                     ui,
                     "input-tb-ruby",
                     ti::LANGUAGE_HIRAGANA,
                     "tb-ruby",
                     InputPopupPanel::Ruby,
+                    PopoverAlignment::Center,
                     None,
-                )
-                .into_any(),
+                ),
                 clear_btn,
                 widget(Stack::spacer()).into_any(),
                 source_toggle(ui),
@@ -587,9 +659,9 @@ pub(super) fn toolbar(ui: Ui) -> AnyView {
                     ti::HELP,
                     "tb-cheatsheet",
                     InputPopupPanel::CheatSheet,
+                    PopoverAlignment::End,
                     None,
-                )
-                .into_any(),
+                ),
             ]);
         }
         widget(

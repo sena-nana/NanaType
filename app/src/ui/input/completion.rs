@@ -10,9 +10,10 @@ use super::*;
 use crate::completion::Trigger;
 use crate::msg::Complete;
 use crate::msg::EditorMsg;
-use crate::ui::kit::{card_frame, gap, icon, popover};
+use crate::ui::kit::{gap, icon, popover};
+use nana_ui::runtime::view::{Presence, when};
 use nana_ui::runtime::{IconGlyph, ListItem};
-use nana_ui_core::RadiusTier;
+use nana_ui_core::{ElevationRole, RadiusTier};
 
 /// The list's width, and a row's height before its first layout, for
 /// placing it.
@@ -114,55 +115,68 @@ pub fn source_dismissed(
 }
 
 pub(super) fn popup(ui: Ui) -> AnyView {
-    let rows = dynamic(
-        move || {
-            ui.completion.with(|c| {
-                c.as_ref()
-                    .map(|v| (v.trigger, Arc::as_ptr(&v.items) as *const () as usize))
-            })
-        },
-        move |key| {
-            let Some(view) = ui.completion.get_untracked() else {
-                return Vec::new();
-            };
-            let glyph = match key.map(|(t, _)| t) {
-                Some(Trigger::Mention) => ti::AT,
-                _ => ti::SLASH,
-            };
-            view.items
-                .iter()
-                .enumerate()
-                .map(|(i, item)| row(ui, view.first + i, item, glyph))
-                .collect()
-        },
-    );
-    widget(
-        card_frame(RadiusTier::Md)
-            .gap_step(gap::step::HAIR)
-            .padding_step(inset::step::TIGHT, inset::step::TIGHT)
-            .with_layout(|l| {
-                l.position = PositionSpec::Absolute;
-                l.width = Some(LengthSpec::Px(WIDTH));
-            }),
-    )
-    .key("input-completion")
-    .node_ref(ui.completion_node)
-    .bind(move |s: &mut Stack| {
-        let [left, top] = ui.completion_at.get().unwrap_or_default();
-        let max_w = (ui.input_width.get() - 2.0 * gap::TIGHT).max(1.0);
-        let l = s.layout_mut();
-        l.width = Some(LengthSpec::Px(WIDTH.min(max_w)));
-        l.offset_left = Some(LengthSpec::Px(left));
-        l.offset_top = Some(LengthSpec::Px(top));
-    })
-    .visible(move || {
+    let shown = move || {
         !ui.source_mode.get()
             && ui.completion_at.get().is_some()
             && ui
                 .completion
                 .with(|c| c.as_ref().is_some_and(|v| !v.items.is_empty()))
+    };
+    let transition = super::super::motion::enter().leave(
+        Presence::new(std::time::Duration::from_millis(120))
+            .opacity(0.0)
+            .scale(0.96)
+            .ease(super::super::motion::FADE),
+    );
+    when(shown, move || {
+        let rows = dynamic(
+            move || {
+                ui.completion.with(|c| {
+                    c.as_ref()
+                        .map(|v| (v.trigger, Arc::as_ptr(&v.items) as *const () as usize))
+                })
+            },
+            move |key| {
+                let Some(view) = ui.completion.get_untracked() else {
+                    return Vec::new();
+                };
+                let glyph = match key.map(|(t, _)| t) {
+                    Some(Trigger::Mention) => ti::AT,
+                    _ => ti::SLASH,
+                };
+                view.items
+                    .iter()
+                    .enumerate()
+                    .map(|(i, item)| row(ui, view.first + i, item, glyph))
+                    .collect()
+            },
+        );
+        widget(
+            Stack::column(0.0)
+                .surface(SemanticColorRole::Surface)
+                .border(SemanticColorRole::BorderSoft, super::super::kit::HAIRLINE)
+                .radius(RadiusTier::Md)
+                .elevation(ElevationRole::Menu)
+                .gap_step(gap::step::HAIR)
+                .padding_step(inset::step::TIGHT, inset::step::TIGHT)
+                .with_layout(|l| {
+                    l.position = PositionSpec::Absolute;
+                    l.width = Some(LengthSpec::Px(WIDTH));
+                }),
+        )
+        .key("input-completion")
+        .node_ref(ui.completion_node)
+        .bind(move |s: &mut Stack| {
+            let [left, top] = ui.completion_at.get().unwrap_or_default();
+            let max_w = (ui.input_width.get() - 2.0 * gap::TIGHT).max(1.0);
+            let l = s.layout_mut();
+            l.width = Some(LengthSpec::Px(WIDTH.min(max_w)));
+            l.offset_left = Some(LengthSpec::Px(left));
+            l.offset_top = Some(LengthSpec::Px(top));
+        })
+        .children(rows)
     })
-    .children(rows)
+    .transition(transition)
     .into_any()
 }
 

@@ -25,14 +25,6 @@ impl App {
                 {
                     self.shell.summoned = !self.shell.summoned;
                 }
-                WindowKind::InputPopup => {
-                    let next = if crate::ui::effective_input_popup_untracked(self.ui).is_open() {
-                        crate::ui::InputPopupPanel::None
-                    } else {
-                        self.ui.input_popup.get_untracked()
-                    };
-                    self.set_input_popup(next);
-                }
                 WindowKind::Script => self.shell.windows.toggle_script(),
                 WindowKind::Settings => self.open_settings(),
                 WindowKind::Danmaku if !self.settings.history.chat.separate => {}
@@ -47,7 +39,6 @@ impl App {
                     self.shell.windows.dismiss_tray_hint();
                     self.show_input_window();
                 }
-                WindowKind::InputPopup => self.show_input_window(),
                 WindowKind::Script => self.shell.windows.open_script(),
                 WindowKind::Settings => self.open_settings(),
                 kind => self.edit(|s| {
@@ -136,9 +127,6 @@ impl App {
 
     pub(crate) fn set_input_popup(&mut self, panel: crate::ui::InputPopupPanel) {
         self.ui.input_popup.set_if_changed(panel);
-        self.shell
-            .windows
-            .set_input_popup(crate::ui::effective_input_popup_untracked(self.ui));
     }
 
     pub(crate) fn set_input_chat_open(&mut self, _open: bool) {

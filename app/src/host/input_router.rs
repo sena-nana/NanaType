@@ -347,10 +347,6 @@ pub(super) fn handle_window_key(
                 app.set_input_popup(app.ui.input_popup.get_untracked());
                 return Some(true);
             }
-            Some(WindowKind::InputPopup) if dismiss_input_layer(app.ui) => {
-                app.set_input_popup(app.ui.input_popup.get_untracked());
-                return Some(true);
-            }
             _ => {}
         }
     }
