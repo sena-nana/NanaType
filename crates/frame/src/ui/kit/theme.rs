@@ -18,9 +18,8 @@ use nana_ui::theme::{
 };
 use nana_ui::{ButtonKind, CompiledTheme, icons_tabler as ti};
 use nana_ui_core::{
-    EffectTokens, ElevationRole, RadiusTier, ScrollbarRecipe, SemanticColorMix,
-    SemanticColorRole, ShadowToken, ShapeRecipe, ThemeMetrics, ToastGlyphs, ToastIndicator,
-    ToastRecipe,
+    EffectTokens, ElevationRole, RadiusTier, ScrollbarRecipe, SemanticColorMix, SemanticColorRole,
+    ShadowToken, ShapeRecipe, ThemeMetrics, ToastGlyphs, ToastIndicator, ToastRecipe,
 };
 use nanatype_settings::ChromeAccent;
 
@@ -285,12 +284,15 @@ pub fn selection(chrome: impl Into<Chrome>) -> [f32; 4] {
 /// Radius steps 4 / 8 / 12 / 16 / 20 (and 24), capsule horizontal padding,
 /// and slender scrollbar metrics. High contrast draws a heavier focus ring
 /// that stands further off the control.
+/// Default medium corner radius shared by outer popovers and inner clip math.
+pub const RADIUS_MD: f32 = 12.0;
+
 fn metrics(chrome: Chrome) -> ThemeMetrics {
     let base = nana_ui_core::UI_METRICS;
     ThemeMetrics {
         radius_xs: 4.0,
         radius_sm: 8.0,
-        radius_md: 12.0,
+        radius_md: RADIUS_MD,
         radius_lg: 16.0,
         radius_xl: 20.0,
         radius_xxl: 24.0,
@@ -416,10 +418,7 @@ fn apply_scrollbar(chrome: Chrome, def: &mut ThemeDefinition) {
     if chrome.high_contrast {
         return;
     }
-    let base = def
-        .components
-        .scrollbar
-        .unwrap_or(ScrollbarRecipe::DEFAULT);
+    let base = def.components.scrollbar.unwrap_or(ScrollbarRecipe::DEFAULT);
     let (thumb, thumb_hot, thumb_active) = if chrome.dark {
         (
             SemanticColorMix::alpha(SemanticColorRole::Muted, 0.55),
@@ -501,8 +500,8 @@ pub fn compile(chrome: impl Into<Chrome>) -> Arc<CompiledTheme> {
         ))
         .with_display_name("NanaType");
     def.motion.hover_color_ms = crate::ui::motion::HOVER_MS as u16;
-    def.motion.menu_opacity_ms = crate::ui::motion::HOVER_MS as u16;
-    def.motion.menu_pop_ms = crate::ui::motion::HOVER_MS as u16;
+    def.motion.menu_opacity_ms = crate::ui::motion::STATE_MS as u16;
+    def.motion.menu_pop_ms = crate::ui::motion::STATE_MS as u16;
     apply_buttons(chrome, &mut def);
     apply_scrollbar(chrome, &mut def);
     // A focused field keeps a firmer neutral edge and the focus fill, never
@@ -645,7 +644,10 @@ mod tests {
             assert_eq!(subtle.background, Some(SemanticColorRole::Selected));
             assert_eq!(subtle.border, None);
             assert_eq!(subtle.hovered_background, SemanticColorRole::SelectedHover);
-            assert_eq!(subtle.pressed_background, SemanticColorRole::SelectedPressed);
+            assert_eq!(
+                subtle.pressed_background,
+                SemanticColorRole::SelectedPressed
+            );
 
             let selected = btn.variant(ButtonKind::Selected);
             assert_eq!(selected.foreground, SemanticColorRole::AccentText);
@@ -771,10 +773,7 @@ mod tests {
     #[test]
     fn a_text_selection_stands_off_the_field_and_keeps_its_text_readable() {
         let over = |fill: [f32; 4], bg: SemanticColor| {
-            composite_over(
-                SemanticColor::rgba(fill[0], fill[1], fill[2], fill[3]),
-                bg,
-            )
+            composite_over(SemanticColor::rgba(fill[0], fill[1], fill[2], fill[3]), bg)
         };
         for chrome in all_normal_chromes() {
             let p = palette(chrome);

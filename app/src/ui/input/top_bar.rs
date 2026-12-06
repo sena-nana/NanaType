@@ -4,11 +4,11 @@ use std::sync::Arc;
 
 use nana_ui::ButtonKind;
 use nana_ui::icons_tabler as ti;
-use nana_ui::runtime::view::{AnyView, IntoView, dynamic, signal, widget};
+use nana_ui::runtime::view::{AnyView, IntoView, computed, dynamic, signal, widget};
 use nana_ui::runtime::{
     Activate, Button, FocusWithinChanged, IconButton, IconGlyph, NodeStyle, PopoverAlignment,
-    PopoverPlacement, ScrollAxes, ScrollView, Stack, StatusBadge, Switch, Text,
-    TextChanged, ToggleChanged,
+    PopoverPlacement, ScrollAxes, ScrollView, Stack, StatusBadge, Switch, Text, TextChanged,
+    ToggleChanged,
 };
 use nana_ui_core::{
     AlignSpec, BackgroundImage, ControlSize, HitTestBehavior, JustifySpec, LengthSpec,
@@ -69,10 +69,7 @@ pub(super) fn output_tone(ui: Ui) -> Tone {
     let display = ui.output_status.with(|s| s.display.clone());
     let obs = ui.links.with(|l| l.obs.clone());
     let states = [&display, &obs];
-    if states
-        .iter()
-        .any(|s| matches!(s, LinkState::Connected(_)))
-    {
+    if states.iter().any(|s| matches!(s, LinkState::Connected(_))) {
         Tone::Success
     } else if states.iter().any(|s| matches!(s, LinkState::Error(_))) {
         Tone::Danger
@@ -325,9 +322,15 @@ fn popup_status_capsule(
     coach: Option<super::onboarding::CoachTarget>,
     compact: bool,
 ) -> AnyView {
+    let active = computed(move || crate::ui::effective_input_popup(ui) == panel);
     let label = ui.now_t(label_key);
     let text = Some(
-        widget(Text::new(label.clone()).decorative().style(Type::Micro.style())).into_any(),
+        widget(
+            Text::new(label.clone())
+                .decorative()
+                .style(Type::Micro.style()),
+        )
+        .into_any(),
     );
     let capsule = status_capsule(
         key,
@@ -339,7 +342,7 @@ fn popup_status_capsule(
             text,
         },
         move || {
-            if crate::ui::effective_input_popup(ui) == panel {
+            if active.get() {
                 CapsuleTone::Active
             } else if coach.is_some_and(|t| super::onboarding::is_target(ui, t)) {
                 CapsuleTone::Highlighted
@@ -360,6 +363,8 @@ fn popup_status_capsule(
 }
 
 fn appearance_status_capsule(ui: Ui, compact: bool) -> AnyView {
+    let active =
+        computed(move || crate::ui::effective_input_popup(ui) == InputPopupPanel::Appearance);
     let initial_skin = active_skin_name(ui);
     let initial_accessible = format!("{} · {initial_skin}", ui.now_t("wb-appearance"));
     let mut label_style = Type::Micro.style();
@@ -387,10 +392,9 @@ fn appearance_status_capsule(ui: Ui, compact: bool) -> AnyView {
         move || format!("{} · {}", ui.now_t("wb-appearance"), active_skin_name(ui)),
         text,
         move || {
-            if crate::ui::effective_input_popup(ui) == InputPopupPanel::Appearance {
+            if active.get() {
                 CapsuleTone::Active
-            } else if super::onboarding::is_target(ui, super::onboarding::CoachTarget::Appearance)
-            {
+            } else if super::onboarding::is_target(ui, super::onboarding::CoachTarget::Appearance) {
                 CapsuleTone::Highlighted
             } else {
                 CapsuleTone::Normal
@@ -409,6 +413,7 @@ fn appearance_status_capsule(ui: Ui, compact: bool) -> AnyView {
 }
 
 fn output_status_capsule(ui: Ui, compact: bool) -> AnyView {
+    let active = computed(move || crate::ui::effective_input_popup(ui) == InputPopupPanel::Output);
     let dot = widget(kit::dot_frame())
         .bind(move |s: &mut Stack| {
             *s = kit::dot_frame().surface(output_tone(ui).role());
@@ -417,7 +422,12 @@ fn output_status_capsule(ui: Ui, compact: bool) -> AnyView {
     let short_label = ui.now_t("wb-live");
     let accessible = ui.now_t("wb-live-tooltip");
     let text = Some(
-        widget(Text::new(short_label).decorative().style(Type::Micro.style())).into_any(),
+        widget(
+            Text::new(short_label)
+                .decorative()
+                .style(Type::Micro.style()),
+        )
+        .into_any(),
     );
     let capsule = status_capsule(
         "input-status-output",
@@ -429,7 +439,7 @@ fn output_status_capsule(ui: Ui, compact: bool) -> AnyView {
             text,
         },
         move || {
-            if crate::ui::effective_input_popup(ui) == InputPopupPanel::Output {
+            if active.get() {
                 CapsuleTone::Active
             } else if super::onboarding::is_target(ui, super::onboarding::CoachTarget::Output) {
                 CapsuleTone::Highlighted
@@ -451,7 +461,9 @@ fn output_status_capsule(ui: Ui, compact: bool) -> AnyView {
 
 fn pin_button(ui: Ui) -> AnyView {
     let label = ui.now_t("windows-on-top");
-    let initial = ui.settings.with_untracked(|s| s.overlays.input.always_on_top);
+    let initial = ui
+        .settings
+        .with_untracked(|s| s.overlays.input.always_on_top);
     let mut btn = IconButton::new(if initial { ti::PINNED } else { ti::PIN }, label.clone())
         .size(ControlSize::Small)
         .with_tooltip(label);
@@ -544,20 +556,21 @@ fn title_bar_with(ui: Ui, native_controls_override: Option<bool>) -> AnyView {
     );
     // Keep a persistent outer container as the AppTitleBar slot node across
     // reactive rebuilds of `dynamic(...)`.
-    let leading = widget(
-        Stack::row(0.0)
-            .align(AlignSpec::Center)
-            .with_layout(|l| {
-                l.flex_shrink = Some(1.0);
-                l.min_width = Some(LengthSpec::Px(0.0));
-                l.overflow_x = OverflowSpec::Hidden;
-                l.hit_test = Some(HitTestBehavior::Drag);
-            }),
-    )
+    let leading = widget(Stack::row(0.0).align(AlignSpec::Center).with_layout(|l| {
+        l.flex_shrink = Some(1.0);
+        l.min_width = Some(LengthSpec::Px(0.0));
+        l.overflow_x = OverflowSpec::Hidden;
+        l.hit_test = Some(HitTestBehavior::Drag);
+    }))
     .children(leading_body);
 
     let trailing_body = dynamic(
-        move || (ui.locale.get(), ui.input_width.get() < COMPACT_TITLEBAR_BELOW),
+        move || {
+            (
+                ui.locale.get(),
+                ui.input_width.get() < COMPACT_TITLEBAR_BELOW,
+            )
+        },
         move |(_, compact)| {
             let compact = *compact;
             widget(
@@ -751,11 +764,8 @@ fn switch_row(
 pub(super) fn live_windows_card(ui: Ui) -> AnyView {
     let spout_label = ui.now_t("wb-spout-toggle");
     let spout_switch = widget(
-        Switch::new(
-            "",
-            ui.settings.with_untracked(|s| s.output.display.enabled),
-        )
-        .accessible_name(spout_label.clone()),
+        Switch::new("", ui.settings.with_untracked(|s| s.output.display.enabled))
+            .accessible_name(spout_label.clone()),
     )
     .key("input-output-spout-toggle")
     .bind(move |s: &mut Switch| s.checked = ui.settings.with(|c| c.output.display.enabled))
@@ -774,16 +784,14 @@ pub(super) fn live_windows_card(ui: Ui) -> AnyView {
                     .width(LengthSpec::Fill),
             )
             .children((
-                widget(
-                    Text::new(ui.now_t("output-obs-title")).style({
-                        let mut st = Type::Label.style();
-                        let l = Arc::make_mut(&mut st.layout);
-                        l.min_width = Some(LengthSpec::Px(0.0));
-                        l.flex_grow = Some(1.0);
-                        l.flex_shrink = Some(1.0);
-                        st
-                    }),
-                ),
+                widget(Text::new(ui.now_t("output-obs-title")).style({
+                    let mut st = Type::Label.style();
+                    let l = Arc::make_mut(&mut st.layout);
+                    l.min_width = Some(LengthSpec::Px(0.0));
+                    l.flex_grow = Some(1.0);
+                    l.flex_shrink = Some(1.0);
+                    st
+                })),
                 overlay_status_badge(ui, move || ui.links.with(|l| l.obs.clone())),
             ))
             .into_any(),
@@ -795,16 +803,14 @@ pub(super) fn live_windows_card(ui: Ui) -> AnyView {
                     .width(LengthSpec::Fill),
             )
             .children((
-                widget(
-                    Text::new(spout_label).style({
-                        let mut st = Type::Label.style();
-                        let l = Arc::make_mut(&mut st.layout);
-                        l.min_width = Some(LengthSpec::Px(0.0));
-                        l.flex_grow = Some(1.0);
-                        l.flex_shrink = Some(1.0);
-                        st
-                    }),
-                ),
+                widget(Text::new(spout_label).style({
+                    let mut st = Type::Label.style();
+                    let l = Arc::make_mut(&mut st.layout);
+                    l.min_width = Some(LengthSpec::Px(0.0));
+                    l.flex_grow = Some(1.0);
+                    l.flex_shrink = Some(1.0);
+                    st
+                })),
                 overlay_status_badge(ui, move || ui.output_status.with(|o| o.display.clone())),
                 spout_switch,
             ))
@@ -875,7 +881,10 @@ pub(super) fn live_windows_card(ui: Ui) -> AnyView {
         switch_row(
             ui.now_t("window-danmaku"),
             "input-win-toggle-danmaku",
-            move || ui.settings.with(|s| s.history.chat.separate && s.overlays.danmaku.visible),
+            move || {
+                ui.settings
+                    .with(|s| s.history.chat.separate && s.overlays.danmaku.visible)
+            },
             |v| {
                 controls::edit(move |s| {
                     if v {
@@ -985,7 +994,10 @@ pub(super) fn live_windows_card(ui: Ui) -> AnyView {
                 .gap_step(gap::step::TIGHT)
                 .width(LengthSpec::Fill),
         )
-        .children((Type::Overline.view(ui.now_t("wb-windows-section")), windows_card)),
+        .children((
+            Type::Overline.view(ui.now_t("wb-windows-section")),
+            windows_card,
+        )),
     ))
     .into_any();
 
@@ -1274,8 +1286,8 @@ pub(super) fn appearance_card(ui: Ui) -> AnyView {
         }),
     ));
 
-    let single_line_row = widget(kit::card_frame(RadiusTier::Lg).width(LengthSpec::Fill))
-        .children(switch_row(
+    let single_line_row =
+        widget(kit::card_frame(RadiusTier::Lg).width(LengthSpec::Fill)).children(switch_row(
             ui.now_t("skins-single-line"),
             "input-single-line-toggle",
             move || ui.settings.with(|s| s.skin.single_line),
@@ -1585,12 +1597,7 @@ pub(super) fn mode_card(ui: Ui) -> AnyView {
     )
     .into_any();
 
-    overlay_card_shell(
-        ui,
-        "input-overlay-mode",
-        ui.now_t("wb-mode-title"),
-        body,
-    )
+    overlay_card_shell(ui, "input-overlay-mode", ui.now_t("wb-mode-title"), body)
 }
 
 fn overlay_status_badge(
@@ -1601,9 +1608,15 @@ fn overlay_status_badge(
         let locale = ui.locale.get();
         match read() {
             LinkState::Off => (I18N.t_in(locale, "int-status-off"), StatusTone::Neutral),
-            LinkState::Connecting => (I18N.t_in(locale, "int-status-connecting"), StatusTone::Warning),
+            LinkState::Connecting => (
+                I18N.t_in(locale, "int-status-connecting"),
+                StatusTone::Warning,
+            ),
             LinkState::Connected(text) => (text, StatusTone::Success),
-            LinkState::NeedsAuth => (I18N.t_in(locale, "int-status-needs-token"), StatusTone::Warning),
+            LinkState::NeedsAuth => (
+                I18N.t_in(locale, "int-status-needs-token"),
+                StatusTone::Warning,
+            ),
             LinkState::Error(text) => (text, StatusTone::Danger),
         }
     };
@@ -1653,7 +1666,11 @@ mod tests {
             let find = |key: &str| {
                 &nodes
                     .iter()
-                    .find(|n| n.agent_path.as_deref().is_some_and(|p| p.rsplit('/').next() == Some(key)))
+                    .find(|n| {
+                        n.agent_path
+                            .as_deref()
+                            .is_some_and(|p| p.rsplit('/').next() == Some(key))
+                    })
                     .unwrap_or_else(|| panic!("missing {key} (native_controls={native_controls})"))
                     .bounds
             };

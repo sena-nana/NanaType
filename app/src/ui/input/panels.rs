@@ -69,10 +69,13 @@ pub(super) fn color_face(ui: Ui) -> AnyView {
     let label = ui.now_t("tb-color");
     let btn = tool_button(ti::LETTER_A, label.clone(), label.clone()).icon_size(GLYPH - BAR_H);
     let tooltip = btn.tooltip.clone();
+    let selected = nana_ui::runtime::view::computed(move || {
+        crate::ui::effective_input_popup(ui) == InputPopupPanel::Color
+    });
     let glyph = widget(btn)
         .key("input-tb-color")
         .bind(move |b: &mut IconButton| {
-            let on = crate::ui::effective_input_popup(ui) == InputPopupPanel::Color;
+            let on = selected.get();
             if b.selected != on {
                 b.selected = on;
             }
@@ -412,14 +415,14 @@ pub(super) fn font_panel(ui: Ui) -> AnyView {
                         .placeholder(ui.now_t("tb-font-family"))
                         .size(ControlSize::Small),
                 )
-                    .key("font-family")
-                    .on(move |e: &TextChanged| family.set(e.value.to_string()))
-                    .on_cx(move |_, _: &TextSubmitted, cx| {
-                        if let Some(tool) = selected() {
-                            InputPopupPanel::None.show(ui, cx);
-                            cx.dispatch_program_all(act(tool));
-                        }
-                    }),
+                .key("font-family")
+                .on(move |e: &TextChanged| family.set(e.value.to_string()))
+                .on_cx(move |_, _: &TextSubmitted, cx| {
+                    if let Some(tool) = selected() {
+                        InputPopupPanel::None.show(ui, cx);
+                        cx.dispatch_program_all(act(tool));
+                    }
+                }),
                 font_matches(ui, family),
                 widget(
                     Stack::row(0.0)
@@ -504,15 +507,15 @@ pub(super) fn ruby_panel(ui: Ui) -> AnyView {
                 .placeholder(ui.now_t("tb-ruby-placeholder"))
                 .size(ControlSize::Small),
         )
-            .key("ruby-input")
-            .on(move |e: &TextChanged| reading.set(e.value.to_string()))
-            .on_cx(move |_, _: &TextSubmitted, cx| {
-                let r = reading.get_untracked();
-                if !r.trim().is_empty() {
-                    InputPopupPanel::None.show(ui, cx);
-                    cx.dispatch_program_all(act(Tool::Ruby(r)));
-                }
-            }),
+        .key("ruby-input")
+        .on(move |e: &TextChanged| reading.set(e.value.to_string()))
+        .on_cx(move |_, _: &TextSubmitted, cx| {
+            let r = reading.get_untracked();
+            if !r.trim().is_empty() {
+                InputPopupPanel::None.show(ui, cx);
+                cx.dispatch_program_all(act(Tool::Ruby(r)));
+            }
+        }),
         widget(Stack::row(0.0).gap_step(gap::step::TIGHT).wrap(true)).children((
             widget(
                 Button::new(ui.now_t("tb-ruby-apply"))

@@ -5,14 +5,12 @@ use std::sync::atomic::{AtomicU8, Ordering};
 
 use nana_ui::ButtonKind;
 use nana_ui::icons_tabler as ti;
-use nana_ui::runtime::view::{AnyView, IntoView, dynamic, on_mount, widget};
+use nana_ui::runtime::view::{AnyView, IntoView, computed, dynamic, on_mount, widget};
 use nana_ui::runtime::{
     Activate, Button, IconButton, MutationQueue, Popover, PopoverAlignment, PopoverClosed,
     PopoverPlacement, PopoverToggled, Stack, Text,
 };
-use nana_ui_core::{
-    AlignSpec, ControlSize, LengthSpec, OverflowSpec, RadiusTier, SemanticColorRole,
-};
+use nana_ui_core::{AlignSpec, ControlSize, LengthSpec, OverflowSpec, SemanticColorRole};
 
 use super::Ui;
 use crate::msg::{Msg, WindowMsg};
@@ -23,6 +21,10 @@ use crate::ui::kit::{self, Type, gap, inset};
 const POPOVER_VIEWPORT_INSET: f32 = 8.0;
 /// Gap between a trigger control and its anchored popover surface.
 const POPOVER_GAP: f32 = 6.0;
+/// Hairline inset matching `MenuSurfaceVisual`'s 1px border so inner content stays inside the border annulus.
+const POPOVER_BORDER_INSET: f32 = kit::HAIRLINE;
+/// Concentric corner radius for the clipped inner stack (`RADIUS_MD - POPOVER_BORDER_INSET`).
+const POPOVER_INNER_RADIUS: f32 = kit::theme::RADIUS_MD - POPOVER_BORDER_INSET;
 /// Minimum clamped popover width/height inside small Input windows.
 const POPOVER_MIN_WIDTH: f32 = 160.0;
 const POPOVER_MIN_HEIGHT: f32 = 180.0;
@@ -73,12 +75,13 @@ fn authoring_popup_shell(
     )
     .children((
         widget(
-            Text::new(ui.now_t(title_key)).style({
-                let mut st = Type::Title.style();
-                std::sync::Arc::make_mut(&mut st.layout).min_width = Some(LengthSpec::Px(0.0));
-                st
-            })
-            .truncating(),
+            Text::new(ui.now_t(title_key))
+                .style({
+                    let mut st = Type::Title.style();
+                    std::sync::Arc::make_mut(&mut st.layout).min_width = Some(LengthSpec::Px(0.0));
+                    st
+                })
+                .truncating(),
         ),
         widget(Stack::spacer()),
         widget(
@@ -286,12 +289,14 @@ pub(super) fn anchored_popover(
     active_panel: impl Fn(InputPopupPanel) -> InputPopupPanel + Send + Sync + Copy + 'static,
 ) -> AnyView {
     let latch = Arc::new(AtomicU8::new(UNLATCHED));
+    let active = computed(move || {
+        let cur = crate::ui::effective_input_popup(ui);
+        (!ui.close_prompt_open.get() && matches_panel(cur)).then(|| active_panel(cur))
+    });
 
     let body = dynamic(
         move || {
-            let cur = crate::ui::effective_input_popup(ui);
-            let panel = if matches_panel(cur) {
-                let next = active_panel(cur);
+            let panel = if let Some(next) = active.get() {
                 latch.store(encode_panel(next), Ordering::Relaxed);
                 Some(next)
             } else {
@@ -303,24 +308,27 @@ pub(super) fn anchored_popover(
             let Some(panel) = *panel else {
                 return widget(Stack::row(0.0)).into_any();
             };
-            let initial_h = popover_height(panel, ui.input_height.get_untracked(), placement);
+            let initial_h = (popover_height(panel, ui.input_height.get_untracked(), placement)
+                - 2.0 * POPOVER_BORDER_INSET)
+                .max(0.0);
             widget(
-                Stack::column(0.0)
-                    .width(LengthSpec::Fill)
-                    .radius(RadiusTier::Md)
-                    .border(SemanticColorRole::Border, kit::HAIRLINE)
-                    .with_layout(move |l| {
-                        l.height = Some(LengthSpec::Px(initial_h));
-                        l.min_width = Some(LengthSpec::Px(0.0));
-                        l.min_height = Some(LengthSpec::Px(0.0));
-                        l.overflow_x = OverflowSpec::Hidden;
-                        l.overflow_y = OverflowSpec::Hidden;
-                    }),
+                kit::corner(
+                    Stack::column(0.0).width(LengthSpec::Fill),
+                    POPOVER_INNER_RADIUS,
+                )
+                .with_layout(move |l| {
+                    l.height = Some(LengthSpec::Px(initial_h));
+                    l.min_width = Some(LengthSpec::Px(0.0));
+                    l.min_height = Some(LengthSpec::Px(0.0));
+                    l.overflow_x = OverflowSpec::Hidden;
+                    l.overflow_y = OverflowSpec::Hidden;
+                }),
             )
             .bind(move |s: &mut Stack| {
-                let cur = crate::ui::effective_input_popup(ui);
-                if !ui.close_prompt_open.get() && matches_panel(cur) {
-                    let h = popover_height(panel, ui.input_height.get(), placement);
+                if active.get().is_some() {
+                    let h = (popover_height(panel, ui.input_height.get(), placement)
+                        - 2.0 * POPOVER_BORDER_INSET)
+                        .max(0.0);
                     let current_h = match s.node_style().layout.height {
                         Some(LengthSpec::Px(v)) => Some(v),
                         _ => None,
@@ -348,20 +356,19 @@ pub(super) fn anchored_popover(
             .placement(placement)
             .alignment(alignment)
             .gap(POPOVER_GAP)
-            .padding(0.0)
+            .padding(POPOVER_BORDER_INSET)
             .compact_trigger(true)
             .bare_trigger(true)
             .width(initial_width),
     )
     .trigger(trigger)
     .bind(move |p: &mut Popover| {
-        let cur = crate::ui::effective_input_popup(ui);
-        let open = !ui.close_prompt_open.get() && matches_panel(cur);
+        let current = active.get();
+        let open = current.is_some();
         if p.open != open {
             p.open = open;
         }
-        if open {
-            let panel = active_panel(cur);
+        if let Some(panel) = current {
             let w = popover_width(panel, ui.input_width.get());
             if (p.width - w).abs() > 0.5 {
                 p.width = w;

@@ -41,9 +41,7 @@ pub(super) fn register_sticker_drop(
             }
             nana_ui::runtime::FileDropEvent::Dropped { paths, .. } => {
                 InputPopupPanel::Stickers.show(ui, cx);
-                cx.dispatch_program_all(Msg::Sticker(StickerMsg::ImportFolders(
-                    paths.to_vec(),
-                )));
+                cx.dispatch_program_all(Msg::Sticker(StickerMsg::ImportFolders(paths.to_vec())));
             }
             nana_ui::runtime::FileDropEvent::Left => {}
         },
@@ -188,9 +186,7 @@ pub(super) fn phrases(ui: Ui) -> AnyView {
 /// Active speaker / character popover trigger in the bottom-right action group.
 fn character_button(ui: Ui) -> AnyView {
     let tip_text = move || {
-        let name = ui
-            .settings
-            .with(|s| s.general.active_character().name);
+        let name = ui.settings.with(|s| s.general.active_character().name);
         if name.trim().is_empty() {
             ui.now_t("wb-character-tooltip")
         } else {
@@ -202,10 +198,13 @@ fn character_button(ui: Ui) -> AnyView {
         .size(ControlSize::Small)
         .with_tooltip(initial_tip.clone());
     let base_style = btn.style.clone();
+    let selected = nana_ui::runtime::view::computed(move || {
+        crate::ui::effective_input_popup(ui) == InputPopupPanel::Character
+    });
     let trigger = widget(btn)
         .key("input-character-picker")
         .bind(move |b: &mut IconButton| {
-            let on = crate::ui::effective_input_popup(ui) == InputPopupPanel::Character;
+            let on = selected.get();
             if b.selected != on {
                 b.selected = on;
             }
@@ -248,6 +247,9 @@ fn mode_capsule_parts(mode: InputMode) -> (nana_ui::runtime::Icon, &'static str,
 }
 
 fn mode_status_capsule(ui: Ui, compact: bool) -> AnyView {
+    let active = nana_ui::runtime::view::computed(move || {
+        crate::ui::effective_input_popup(ui) == InputPopupPanel::Mode
+    });
     let initial_mode = ui.settings.with_untracked(|s| s.general.input_mode);
     let (_, initial_short, initial_full) = mode_capsule_parts(initial_mode);
     let initial_accessible = format!("{} · {}", ui.now_t("wb-mode-title"), ui.now_t(initial_full));
@@ -283,7 +285,7 @@ fn mode_status_capsule(ui: Ui, compact: bool) -> AnyView {
         text,
         move || {
             let mode = ui.settings.with(|s| s.general.input_mode);
-            if crate::ui::effective_input_popup(ui) == InputPopupPanel::Mode {
+            if active.get() {
                 CapsuleTone::Active
             } else if mode == InputMode::Mirror {
                 CapsuleTone::Warning
