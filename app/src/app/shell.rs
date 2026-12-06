@@ -102,7 +102,8 @@ impl SettingsSections {
             s.insert(Self::SKIN_PROFILE);
             s.insert(Self::SKIN_LOOK);
         }
-        if prev.skin.overrides != next.skin.overrides {
+        if prev.skin.overrides != next.skin.overrides || prev.skin.single_line != next.skin.single_line
+        {
             s.insert(Self::SKIN_LOOK);
         }
         if prev.skin.hot_reload != next.skin.hot_reload {
@@ -188,6 +189,7 @@ impl SettingsSections {
             || prev.tts != next.tts
             || prev.integrations.twitch != next.integrations.twitch
             || prev.skin.overrides != next.skin.overrides
+            || prev.skin.single_line != next.skin.single_line
         {
             s.insert(Self::CORE_CONFIG);
         }

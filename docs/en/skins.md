@@ -90,7 +90,6 @@ The partner display box shares the body text settings but remembers its own size
 | `nanatype.subtitle` | Subtitle | streaming, minimal | Frameless, centered white text with a heavy outline; the name is gold outlined text with no plate |
 | `nanatype.livechat` | Live Chat | streaming | Round avatar, plain-text name, rounded comment bubble and a LIVE badge |
 | `nanatype.comic` | Comic | game, cute | Black-and-white print plus process yellow: variable-weight ink lines, a pointed tail, halftone in two corners, speed lines and a tilted yellow caption box |
-| `nanatype.ticker` | Ticker | streaming, minimal | A slim one-line lower-third bar with the name on a tab above; its "Past one line" parameter slides long lines along or rolls them up |
 | `nanatype.terminal` | Terminal | retro, minimal | Amber phosphor screen, a title-bar path and busy indicator, very faint scanlines, a hollow cursor |
 | `nanatype.pixel` | Pocket Pixel | game, retro | Four shades of green, a stepped frame with pixel grooves, pixel type |
 | `nanatype.sakura` | Sakura | cute | Translucent pink frosted glass with no tail; a blossoming branch reaches past the top-right corner, a few petals fall outside the box, and a small blossom leads into the name |

@@ -32,7 +32,7 @@ NanaType は VTuber のための配信用タイプライターです。入力ボ
 <p align="center">
   <img src=".github/readme/skins.png" alt="内蔵スキン一覧" width="100%">
   <br>
-  <sub>29 種の内蔵スキンのうち 12 種。すべて実際の GPU レンダリングです</sub>
+  <sub>28 種の内蔵スキンのうち 12 種。すべて実際の GPU レンダリングです</sub>
 </p>
 
 ## ✨ 機能
@@ -50,7 +50,7 @@ NanaType は VTuber のための配信用タイプライターです。入力ボ
   </tr>
   <tr>
     <td valign="top">
-      <h4>🎨 29 種の内蔵スキン</h4>
+      <h4>🎨 28 種の内蔵スキン</h4>
       ラブレター、クレヨン、羊皮紙から、ターミナル、ポケットピクセル、Echo-Live 風まで。スキンは統一形式の <code>.ntpkg</code> パッケージで、継承やホットリロードに対応し、制限付きの WGSL エフェクトやサンドボックス化された Lua / Wasm プラグインも使えます。
     </td>
     <td valign="top">

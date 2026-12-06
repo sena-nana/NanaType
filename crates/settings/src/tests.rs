@@ -2277,3 +2277,61 @@ fn speech_web_backend_text_learning_and_vocab_limit_round_trip() {
     let restored: Settings = serde_json::from_value(json).unwrap();
     assert_eq!(restored.speech, s.speech);
 }
+
+#[test]
+fn v11_to_v12_promotes_ticker_override_and_retires_ticker_skin() {
+    let mut from_override = serde_json::json!({
+        "schema": 11,
+        "skin": {
+            "id": "nanatype.halo",
+            "overrides": { "overflow": "ticker" }
+        }
+    });
+    assert_eq!(migrate(&mut from_override), Ok(11));
+    assert_eq!(from_override["schema"], SETTINGS_SCHEMA);
+    let mut s1: Settings = serde_json::from_value(from_override).unwrap();
+    assert!(!s1.sanitize());
+    assert_eq!(s1.skin.id, "nanatype.halo");
+    assert!(s1.skin.single_line);
+    assert_eq!(s1.skin.overrides.overflow, None);
+
+    let mut from_skin = serde_json::json!({
+        "schema": 11,
+        "skin": {
+            "id": "nanatype.ticker",
+            "personalizations": {
+                "nanatype.ticker": { "display": { "text_size": 32.0 } },
+                "nanatype.night": { "display": { "text_size": 28.0 } }
+            }
+        }
+    });
+    assert_eq!(migrate(&mut from_skin), Ok(11));
+    let mut s2: Settings = serde_json::from_value(from_skin).unwrap();
+    assert!(!s2.sanitize());
+    assert_eq!(s2.skin.id, DEFAULT_SKIN);
+    assert!(s2.skin.single_line);
+    assert!(!s2.skin.personalizations.contains_key("nanatype.ticker"));
+    assert!(s2.skin.personalizations.contains_key("nanatype.night"));
+
+    let mut from_scroll_param = serde_json::json!({
+        "schema": 11,
+        "skin": {
+            "id": "nanatype.ticker",
+            "personalizations": {
+                "nanatype.ticker": { "params": { "scroll": "scroll" } }
+            }
+        }
+    });
+    assert_eq!(migrate(&mut from_scroll_param), Ok(11));
+    let mut s3: Settings = serde_json::from_value(from_scroll_param).unwrap();
+    assert!(!s3.sanitize());
+    assert_eq!(s3.skin.id, DEFAULT_SKIN);
+    assert!(!s3.skin.single_line);
+    assert!(!s3.skin.personalizations.contains_key("nanatype.ticker"));
+
+    let mut legacy_override = Settings::default();
+    legacy_override.skin.overrides.overflow = Some(nanatype_model::Overflow::Ticker);
+    assert!(legacy_override.sanitize());
+    assert!(legacy_override.skin.single_line);
+    assert_eq!(legacy_override.skin.overrides.overflow, None);
+}

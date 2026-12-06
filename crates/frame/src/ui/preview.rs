@@ -1186,7 +1186,7 @@ pub fn stage_view_options(
                 width.get(),
                 ui.chrome_dark.get(),
                 ui.shader_preview.get(),
-                ui.settings.with(|s| s.skin.overrides.clone()),
+                ui.settings.with(|s| (s.skin.single_line, s.skin.overrides.clone())),
                 options.map(|o| o.get()).unwrap_or_default(),
                 ui.preview_name.get(),
             )
@@ -1292,7 +1292,7 @@ pub fn stage_pair(
                 width.get(),
                 ui.chrome_dark.get(),
                 ui.shader_preview.get(),
-                ui.settings.with(|s| s.skin.overrides.clone()),
+                ui.settings.with(|s| (s.skin.single_line, s.skin.overrides.clone())),
             )
         },
         move |(draft, available, dark, _, _)| {

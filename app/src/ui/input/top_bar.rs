@@ -1195,6 +1195,14 @@ pub(super) fn appearance_card(ui: Ui) -> AnyView {
         }),
     ));
 
+    let single_line_row = widget(kit::card_frame(RadiusTier::Lg).width(LengthSpec::Fill))
+        .children(switch_row(
+            ui.now_t("skins-single-line"),
+            "input-single-line-toggle",
+            move || ui.settings.with(|s| s.skin.single_line),
+            |v| controls::edit(move |s| s.skin.single_line = v),
+        ));
+
     let body = widget(
         Stack::column(0.0)
             .gap_step(gap::step::GROUP)
@@ -1213,7 +1221,7 @@ pub(super) fn appearance_card(ui: Ui) -> AnyView {
                 .gap_step(gap::step::TIGHT)
                 .width(LengthSpec::Fill),
         )
-        .children((skins_header, skins_list)),
+        .children((skins_header, single_line_row, skins_list)),
     ))
     .into_any();
 

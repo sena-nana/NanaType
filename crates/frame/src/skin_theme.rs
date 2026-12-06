@@ -224,6 +224,9 @@ pub fn personalized_with_diagnostics(
         _ => (base.clone(), Vec::new()),
     };
     let mut skin = with_overrides(&resolved, &overrides);
+    if settings.skin.single_line {
+        skin.dialogue.overflow = nanatype_model::Overflow::Ticker;
+    }
     if let Some(profile) = profile {
         for (text, p) in [
             (&mut skin.dialogue.text, &profile.display),
@@ -664,5 +667,19 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn single_line_setting_forces_ticker_without_erasing_overflow_override() {
+        let skin = Skin::default();
+        let mut settings = nanatype_settings::Settings::default();
+        settings.skin.overrides.overflow = Some(nanatype_model::Overflow::Page);
+        settings.skin.single_line = true;
+        let on = personalized(&skin, &settings, "test");
+        assert_eq!(on.dialogue.overflow, nanatype_model::Overflow::Ticker);
+
+        settings.skin.single_line = false;
+        let off = personalized(&skin, &settings, "test");
+        assert_eq!(off.dialogue.overflow, nanatype_model::Overflow::Page);
     }
 }

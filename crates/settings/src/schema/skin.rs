@@ -219,6 +219,9 @@ pub struct SkinSettings {
     /// Typing and other glyph motion are not held to it.
     pub frame_rate: u32,
     pub id: String,
+    /// Display any skin as a single-line horizontally sliding subtitle bar,
+    /// hiding the name plate, portrait, and reply quote.
+    pub single_line: bool,
     pub overrides: SkinOverrides,
     /// An entry replaces legacy body overrides; None fields mean skin defaults.
     pub personalizations: BTreeMap<String, SkinPersonalization>,
@@ -233,6 +236,7 @@ impl Default for SkinSettings {
             motion: true,
             frame_rate: SKIN_FRAME_RATES[0],
             id: DEFAULT_SKIN.into(),
+            single_line: false,
             overrides: SkinOverrides::default(),
             personalizations: BTreeMap::new(),
             hot_reload: false,
@@ -248,6 +252,11 @@ impl SkinSettings {
             dirty = true;
         }
         clamp_f32_opt(&mut self.overrides.text_size, 28.0, 8.0, 200.0, &mut dirty);
+        if self.overrides.overflow == Some(Overflow::Ticker) {
+            self.single_line = true;
+            self.overrides.overflow = None;
+            dirty = true;
+        }
         sanitize_part_scale(&mut self.overrides.name_scale, &mut dirty);
         sanitize_part_scale(&mut self.overrides.decor_scale, &mut dirty);
         for profile in self.personalizations.values_mut() {

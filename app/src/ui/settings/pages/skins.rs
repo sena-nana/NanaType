@@ -117,82 +117,104 @@ pub(super) fn skins(ui: Ui) -> AnyView {
         ),
         section(
             ui,
+            "",
+            vec![toggle_row!(ui, "skins-single-line", skin.single_line)],
+        ),
+        section_with(
+            ui,
             "skins-overrides",
             vec![
-                row(
-                    ui,
-                    "skins-override-name",
-                    None,
-                    color(
+                (
+                    row(
                         ui,
-                        fallback.dialogue.nameplate.color,
-                        |s| s.skin.overrides.name_color,
-                        |s, v| s.skin.overrides.name_color = v,
-                    ),
-                ),
-                row(
-                    ui,
-                    "skins-override-box",
-                    None,
-                    color(
-                        ui,
-                        fallback.dialogue.box_.color,
-                        |s| s.skin.overrides.box_color,
-                        |s, v| s.skin.overrides.box_color = v,
-                    ),
-                ),
-                row(
-                    ui,
-                    "skins-override-accent",
-                    None,
-                    color(
-                        ui,
-                        fallback.chrome.accent,
-                        |s| s.skin.overrides.accent,
-                        |s, v| s.skin.overrides.accent = v,
-                    ),
-                ),
-                row(
-                    ui,
-                    "skins-override-overflow",
-                    None,
-                    select(
-                        ui,
-                        select_keys(
+                        "skins-override-name",
+                        None,
+                        color(
                             ui,
-                            &[
-                                ("skin", "skins-override-overflow-skin"),
-                                ("clip", "skins-override-overflow-clip"),
-                                ("scroll", "skins-override-overflow-scroll"),
-                                ("page", "skins-override-overflow-page"),
-                                ("ticker", "skins-override-overflow-ticker"),
-                            ],
+                            fallback.dialogue.nameplate.color,
+                            |s| s.skin.overrides.name_color,
+                            |s, v| s.skin.overrides.name_color = v,
                         ),
-                        |s| s.skin.overrides.overflow.map_or("skin", |o| o.key()).into(),
-                        |s, v| s.skin.overrides.overflow = Overflow::from_key(v),
                     ),
+                    None,
                 ),
-                row_tip(
-                    ui,
-                    "skins-override-page-auto",
-                    "skins-override-page-auto-hint",
-                    slider(
+                (
+                    row(
                         ui,
-                        (0.0, 10.0, 0.5),
-                        "s",
-                        |s| f64::from(s.skin.overrides.overflow_auto_ms.unwrap_or(0)) / 1000.0,
-                        |s, v| {
-                            s.skin.overrides.overflow_auto_ms =
-                                (v > 0.0).then_some((v * 1000.0) as u32)
-                        },
+                        "skins-override-box",
+                        None,
+                        color(
+                            ui,
+                            fallback.dialogue.box_.color,
+                            |s| s.skin.overrides.box_color,
+                            |s, v| s.skin.overrides.box_color = v,
+                        ),
                     ),
+                    None,
+                ),
+                (
+                    row(
+                        ui,
+                        "skins-override-accent",
+                        None,
+                        color(
+                            ui,
+                            fallback.chrome.accent,
+                            |s| s.skin.overrides.accent,
+                            |s, v| s.skin.overrides.accent = v,
+                        ),
+                    ),
+                    None,
+                ),
+                shown_if(
+                    row(
+                        ui,
+                        "skins-override-overflow",
+                        None,
+                        select(
+                            ui,
+                            select_keys(
+                                ui,
+                                &[
+                                    ("skin", "skins-override-overflow-skin"),
+                                    ("clip", "skins-override-overflow-clip"),
+                                    ("scroll", "skins-override-overflow-scroll"),
+                                    ("page", "skins-override-overflow-page"),
+                                ],
+                            ),
+                            |s| s.skin.overrides.overflow.map_or("skin", |o| o.key()).into(),
+                            |s, v| s.skin.overrides.overflow = Overflow::from_key(v),
+                        ),
+                    ),
+                    move || ui.settings.with(|s| !s.skin.single_line),
+                ),
+                shown_if(
+                    row_tip(
+                        ui,
+                        "skins-override-page-auto",
+                        "skins-override-page-auto-hint",
+                        slider(
+                            ui,
+                            (0.0, 10.0, 0.5),
+                            "s",
+                            |s| f64::from(s.skin.overrides.overflow_auto_ms.unwrap_or(0)) / 1000.0,
+                            |s, v| {
+                                s.skin.overrides.overflow_auto_ms =
+                                    (v > 0.0).then_some((v * 1000.0) as u32)
+                            },
+                        ),
+                    ),
+                    move || ui.settings.with(|s| !s.skin.single_line),
                 ),
                 // The button says what it does; the row needs no label.
-                crate::ui::kit::line(
-                    (),
-                    button(ui, "skins-override-reset", || {
-                        edit(|s| s.skin.overrides = Default::default())
-                    }),
+                (
+                    crate::ui::kit::line(
+                        (),
+                        button(ui, "skins-override-reset", || {
+                            edit(|s| s.skin.overrides = Default::default())
+                        }),
+                    ),
+                    None,
                 ),
             ],
         ),

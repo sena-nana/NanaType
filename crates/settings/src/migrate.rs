@@ -3,7 +3,7 @@
 
 use serde_json::{Map, Value, json};
 
-use crate::schema::{COMET_PORT, SETTINGS_SCHEMA};
+use crate::schema::{COMET_PORT, DEFAULT_SKIN, SETTINGS_SCHEMA};
 
 const LEGACY_COMET_RELAY_PORT: u64 = 12451;
 
@@ -188,7 +188,44 @@ pub fn migrate(value: &mut Value) -> Result<u32, MigrateError> {
         v10_to_v11(obj);
         obj.insert("schema".into(), json!(11));
     }
+    if from < 12 {
+        v11_to_v12(obj);
+        obj.insert("schema".into(), json!(12));
+    }
     Ok(from)
+}
+
+/// Single-line subtitle mode became an explicit setting (`skin.single_line`),
+/// and the retired `nanatype.ticker` skin folds back into the default skin.
+fn v11_to_v12(obj: &mut Map<String, Value>) {
+    let Some(skin) = obj.get_mut("skin").and_then(Value::as_object_mut) else {
+        return;
+    };
+    if let Some(overrides) = skin.get_mut("overrides").and_then(Value::as_object_mut)
+        && overrides.get("overflow").and_then(Value::as_str) == Some("ticker")
+    {
+        overrides.remove("overflow");
+        skin.insert("single_line".into(), json!(true));
+    }
+    if skin.get("id").and_then(Value::as_str) == Some("nanatype.ticker") {
+        let kept_scroll = skin
+            .get("personalizations")
+            .and_then(|p| p.get("nanatype.ticker"))
+            .and_then(|p| p.get("params"))
+            .and_then(|p| p.get("scroll"))
+            .and_then(Value::as_str)
+            == Some("scroll");
+        skin.insert("id".into(), json!(DEFAULT_SKIN));
+        if !kept_scroll {
+            skin.insert("single_line".into(), json!(true));
+        }
+    }
+    if let Some(profiles) = skin
+        .get_mut("personalizations")
+        .and_then(Value::as_object_mut)
+    {
+        profiles.remove("nanatype.ticker");
+    }
 }
 
 /// The name plate's visibility and scale and the ornaments' scale moved from

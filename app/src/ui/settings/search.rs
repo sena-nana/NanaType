@@ -228,6 +228,16 @@ const ENTRIES: &[Entry] = &[
         advanced: false,
     },
     Entry {
+        id: "skins-single-line",
+        title_key: "skins-single-line",
+        hint_key: Some("skins-single-line-hint"),
+        subtab_key: Some("settings-subtab-skins"),
+        aliases: "single line subtitle ticker bar 单行 字幕 字幕条 一行 テロップ",
+        page: Page::LookPlayback,
+        subtab: 0,
+        advanced: false,
+    },
+    Entry {
         id: "skins-hot-reload",
         title_key: "skins-hot-reload",
         hint_key: None,
