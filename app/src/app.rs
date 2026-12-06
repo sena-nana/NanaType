@@ -672,9 +672,6 @@ impl App {
         let prev = std::mem::replace(&mut self.settings, next);
         let sections = SettingsSections::diff(&prev, &self.settings);
 
-        if sections.contains(SettingsSections::INPUT_PREVIEW) {
-            self.draft.focus_editor = true;
-        }
         if sections.contains(SettingsSections::HOTKEYS) {
             self.share_input_keys();
             self.shell.hotkeys.apply(

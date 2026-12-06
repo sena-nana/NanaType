@@ -131,21 +131,18 @@ impl App {
             .set_input_popup(crate::ui::effective_input_popup_untracked(self.ui));
     }
 
-    pub(crate) fn set_input_chat_open(&mut self, open: bool) {
-        self.ui.input_chat_open.set_if_changed(open);
-        self.shell.windows.set_input_extra_height(if open {
-            crate::windows::CHAT_PANE_H
-        } else {
-            0.0
-        });
-        if open && !self.input_visible() {
+    pub(crate) fn set_input_chat_open(&mut self, _open: bool) {
+        // Danmaku feed is always visible in the IM Input window; surfacing it
+        // ensures the window itself is shown and focused without altering height.
+        self.ui.input_chat_open.set_if_changed(true);
+        self.shell.windows.set_input_extra_height(0.0);
+        if !self.input_visible() {
             self.show_input_window();
         }
     }
 
     pub(crate) fn toggle_input_chat(&mut self) {
-        let next = !self.ui.input_chat_open.get_untracked();
-        self.set_input_chat_open(next);
+        self.set_input_chat_open(true);
     }
 
     pub(super) fn show_input_window(&mut self) {

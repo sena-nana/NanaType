@@ -1,7 +1,7 @@
 # Shared UI strings (nanatype-frame).
 
 ## Editor
-editor-placeholder = Type your line here… @ for a viewer, / for a marker or effect
+editor-placeholder = Type a line… @ viewer, / marker or effect
 editor-source-placeholder = Edit with [b]markup[/b], e.g. [shake]Whoa![/shake][wait=500]
 editor-source-label = Markup source
 editor-label = Line

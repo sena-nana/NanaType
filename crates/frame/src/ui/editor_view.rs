@@ -14,17 +14,21 @@ use super::dialogue::Base;
 use super::{I18N, Stage, kit};
 
 /// Text size of the plain (non-preview) editor: a chat box, not the stream.
-pub const PLAIN_TEXT_SIZE: f32 = 16.0;
+pub const PLAIN_TEXT_SIZE: f32 = 14.0;
+/// Minimum logical height of the plain IM composer editor (starts single-line).
+pub const IM_EDITOR_MIN_H: f32 = 44.0;
+/// Maximum logical height of the plain IM composer editor before scrolling internally.
+pub const IM_EDITOR_MAX_H: f32 = 120.0;
 
-/// The editor's base text. Plain mode keeps the rich document's
-/// skin-relative sizes and font roles intact and changes only inherited
-/// presentation, never stored spans.
-fn editor_base(ui: Stage) -> Base {
+/// The editor's base text. Plain mode (`skin_styled = false`) keeps the rich
+/// document's skin-relative sizes and font roles intact and changes only
+/// inherited presentation, never stored spans.
+fn editor_base(ui: Stage, skin_styled: bool) -> Base {
     let mut base = Base::editor(&ui.skin.get());
     base.sticker_scale = ui.settings.with(|s| s.assets.sticker_scale);
-    if !ui.settings.with(|s| s.general.input_skin_preview) {
+    if !skin_styled {
         base.size = PLAIN_TEXT_SIZE;
-        base.line_height = base.line_height.min(1.5);
+        base.line_height = base.line_height.min(1.45);
         base.shadow = None;
         base.stroke = None;
         base.weight = 400;
@@ -83,37 +87,48 @@ pub fn marker_label(m: &Marker, locale: Locale) -> String {
 /// The input editor as a still sample for a skin preview: it takes neither
 /// focus nor input, so it can never edit or send a draft.
 pub fn preview_editor(ui: Stage) -> AnyView {
-    editor_area(ui, entity_ref(), entity_ref(), true, |_| None::<()>)
+    editor_area(ui, entity_ref(), entity_ref(), true, true, |_| None::<()>)
 }
 
-/// The draft inside the dialogue box: the rich editor, or the markup source.
-/// Both are built once and shown by `source_mode`, so the editor keeps its
-/// selection and undo history across toggles. `inert` makes both read-only.
+/// The draft inside the dialogue box or IM composer: the rich editor, or the
+/// markup source. Both are built once and shown by `source_mode`, so the
+/// editor keeps its selection and undo history across toggles. `inert` makes
+/// both read-only; `skin_styled` preserves the skin's typography and fills
+/// available height (for Settings skin previews), whereas plain IM mode
+/// auto-grows between [`IM_EDITOR_MIN_H`] and [`IM_EDITOR_MAX_H`].
 pub fn editor_area<M: Send + 'static>(
     ui: Stage,
     editor: EntityRef<RichTextEditor>,
     source: EntityRef<TextArea>,
     inert: bool,
+    skin_styled: bool,
     send: impl Fn(EditorEvent) -> Option<M> + Clone + Send + Sync + 'static,
 ) -> AnyView {
-    let text_base = move || editor_base(ui);
+    let text_base = move || editor_base(ui, skin_styled);
     let style = move || {
         let mut st = text_base().node_style();
-        let preview = ui.settings.with(|s| s.general.input_skin_preview);
-        if !preview {
+        if !skin_styled {
             st.foreground = Some(SemanticColorRole::Text);
         }
         let l = Arc::make_mut(&mut st.layout);
-        if !preview {
+        if !skin_styled {
             l.paint_colors.color = None;
         }
         l.width = Some(LengthSpec::Fill);
         l.min_width = Some(LengthSpec::Px(0.0));
-        l.flex_grow = Some(1.0);
-        // Held to the text area, so a long draft scrolls inside the editor
-        // (which keeps the caret in view) instead of running off the box.
-        l.flex_shrink = Some(1.0);
-        l.min_height = Some(LengthSpec::Px(0.0));
+        if skin_styled {
+            l.flex_grow = Some(1.0);
+            // Held to the text area, so a long draft scrolls inside the editor
+            // (which keeps the caret in view) instead of running off the box.
+            l.flex_shrink = Some(1.0);
+            l.min_height = Some(LengthSpec::Px(0.0));
+        } else {
+            l.height = None;
+            l.flex_grow = Some(0.0);
+            l.flex_shrink = Some(0.0);
+            l.min_height = Some(LengthSpec::Px(IM_EDITOR_MIN_H));
+            l.max_height = Some(LengthSpec::Px(IM_EDITOR_MAX_H));
+        }
         l.overflow_x = OverflowSpec::Hidden;
         l.overflow_y = OverflowSpec::Hidden;
         l.cursor = Some(nana_ui_core::CursorSpec::Text);
@@ -136,16 +151,40 @@ pub fn editor_area<M: Send + 'static>(
         st.foreground = Some(SemanticColorRole::Muted);
         st
     };
-    widget(Stack::fill_column(0.0).with_layout(|l| {
-        l.position = PositionSpec::Relative;
-        l.flex_grow = Some(1.0);
-        l.min_height = Some(LengthSpec::Px(0.0));
-    }))
-    .children((
-        widget(Stack::fill_column(0.0).with_layout(|l| {
+    let box_layout = move |l: &mut nana_ui_core::LayoutStyle| {
+        if skin_styled {
             l.flex_grow = Some(1.0);
             l.min_height = Some(LengthSpec::Px(0.0));
-        }))
+        } else {
+            l.height = None;
+            l.flex_grow = Some(0.0);
+            l.flex_shrink = Some(0.0);
+            l.min_height = Some(LengthSpec::Px(IM_EDITOR_MIN_H));
+            l.max_height = Some(LengthSpec::Px(IM_EDITOR_MAX_H));
+        }
+    };
+    let root_layout = move |l: &mut nana_ui_core::LayoutStyle| {
+        l.position = PositionSpec::Relative;
+        box_layout(l);
+    };
+    let root = if skin_styled {
+        Stack::fill_column(0.0).with_layout(root_layout)
+    } else {
+        Stack::column(0.0).width(LengthSpec::Fill).with_layout(root_layout)
+    };
+    let rich_wrap = if skin_styled {
+        Stack::fill_column(0.0).with_layout(box_layout)
+    } else {
+        Stack::column(0.0).width(LengthSpec::Fill).with_layout(box_layout)
+    };
+    let source_wrap = if skin_styled {
+        Stack::fill_column(0.0).with_layout(box_layout)
+    } else {
+        Stack::column(0.0).width(LengthSpec::Fill).with_layout(box_layout)
+    };
+    widget(root)
+    .children((
+        widget(rich_wrap)
         .visible(move || !ui.source_mode.get())
         .children((
             widget(RichTextEditor::new(ui.editor_value.get_untracked()).disabled(inert))
@@ -178,7 +217,7 @@ pub fn editor_area<M: Send + 'static>(
                     // Rehydrate image objects in place. NanaUI preserves this
                     // editor's selection and undo stack when its value updates.
                     let urls = ui.asset_urls.get();
-                    let look = editor_base(ui).look();
+                    let look = editor_base(ui, skin_styled).look();
                     let value = super::rich::to_rich(
                         &ui.draft.get(),
                         &super::rich::Env {
@@ -248,10 +287,7 @@ pub fn editor_area<M: Send + 'static>(
                 .key("input-empty-hint")
                 .visible(move || !ui.composing.get() && ui.draft.with(|d| d.is_empty())),
         )),
-        widget(Stack::fill_column(0.0).with_layout(|l| {
-            l.flex_grow = Some(1.0);
-            l.min_height = Some(LengthSpec::Px(0.0));
-        }))
+        widget(source_wrap)
         .visible(move || ui.source_mode.get())
         .children(
             widget({
@@ -259,11 +295,29 @@ pub fn editor_area<M: Send + 'static>(
                     .placeholder(ui.now_t("editor-source-placeholder"))
                     .label(ui.now_t("editor-source-label"));
                 area.disabled = inert;
-                let l = Arc::make_mut(&mut area.style.layout);
-                l.width = Some(LengthSpec::Fill);
-                l.height = Some(LengthSpec::Percent(100.0));
-                // Markup source reads in the mono role.
-                super::mono(l);
+                if !skin_styled {
+                    let mut st = area.style.clone();
+                    st.border = None;
+                    st.background = None;
+                    st.interaction = Default::default();
+                    let l = Arc::make_mut(&mut st.layout);
+                    l.border_width = Some(0.0);
+                    l.padding_left = Some(LengthSpec::Px(0.0));
+                    l.padding_right = Some(LengthSpec::Px(0.0));
+                    l.padding_top = Some(LengthSpec::Px(0.0));
+                    l.padding_bottom = Some(LengthSpec::Px(0.0));
+                    l.width = Some(LengthSpec::Fill);
+                    l.min_width = Some(LengthSpec::Px(0.0));
+                    // Markup source reads in the mono role.
+                    super::mono(l);
+                    area = area.style(st).auto_grow(1, 5);
+                } else {
+                    let l = Arc::make_mut(&mut area.style.layout);
+                    l.width = Some(LengthSpec::Fill);
+                    l.height = Some(LengthSpec::Percent(100.0));
+                    // Markup source reads in the mono role.
+                    super::mono(l);
+                }
                 area
             })
             .entity_ref(source)

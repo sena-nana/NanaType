@@ -1,3 +1,4 @@
+use nana_ui::runtime::FocusWithinChanged;
 use nana_ui_core::RadiusTier;
 
 use crate::msg::{HostMsg, WindowMsg};
@@ -9,13 +10,15 @@ use super::toolbar::toolbar;
 use super::*;
 
 /// The quoted viewer's avatar on the reply bar.
-const REPLY_AVATAR: f32 = 18.0;
-/// Minimum height reserved for the typing editor when compact.
-const MIN_EDITOR_H: f32 = 60.0;
-/// Fixed composer height when the upper QQ-style live chat pane is expanded.
-const COMPOSER_EDITOR_H: f32 = 92.0;
-/// Minimum height of the upper live chat pane when expanded.
+const REPLY_AVATAR: f32 = 20.0;
+/// Minimum height of the upper live chat pane.
 const MIN_CHAT_PANE_H: f32 = 120.0;
+/// Outer margin around the floating IM composer card.
+const COMPOSER_CARD_PAD_X: f32 = 8.0;
+const COMPOSER_CARD_PAD_TOP: f32 = 6.0;
+const COMPOSER_CARD_PAD_BOTTOM: f32 = 8.0;
+/// Bottom inset for floating toast notices so they sit above the composer card.
+const TOAST_BOTTOM_OFFSET: f32 = 138.0;
 
 pub(super) fn status_content(ui: Ui) -> AnyView {
     enum Line {
@@ -176,7 +179,8 @@ fn no_output_banner(ui: Ui) -> AnyView {
         move || ui.locale.get(),
         move |_| {
             widget(
-                Stack::bar(0.0)
+                Stack::row(0.0)
+                    .wrap(true)
                     .gap_step(gap::step::TIGHT)
                     .padding_step(inset::step::BAR_X, inset::step::CHIP_Y)
                     .surface(SemanticColorRole::Subtle)
@@ -195,7 +199,7 @@ fn no_output_banner(ui: Ui) -> AnyView {
                 widget(Stack::row(0.0).with_layout(|l| {
                     l.flex_grow = Some(1.0);
                     l.flex_shrink = Some(1.0);
-                    l.min_width = Some(LengthSpec::Px(0.0));
+                    l.min_width = Some(LengthSpec::Px(140.0));
                 }))
                 .children(widget(
                     Text::new(ui.now_t("wb-no-output-hint"))
@@ -260,7 +264,8 @@ fn playback_pill(ui: Ui) -> AnyView {
             };
             let tone = if *paused { Tone::Warning } else { Tone::Accent };
             widget(
-                Stack::bar(0.0)
+                Stack::row(0.0)
+                    .wrap(true)
                     .gap_step(gap::step::TIGHT)
                     .padding_step(inset::step::BAR_X, inset::step::CHIP_Y)
                     .surface(SemanticColorRole::AccentSoft)
@@ -335,14 +340,14 @@ fn close_prompt_layer(ui: Ui) -> AnyView {
     .into_any()
 }
 
-/// The draft inside the dialogue box, its events sent to the session.
+/// The draft inside the composer card, its events sent to the session.
 fn editor_area(
     ui: Ui,
     editor: EntityRef<RichTextEditor>,
     source: EntityRef<TextArea>,
     inert: bool,
 ) -> AnyView {
-    editor_view::editor_area(*ui, editor, source, inert, move |event| {
+    editor_view::editor_area(*ui, editor, source, inert, false, move |event| {
         Some(match event {
             EditorEvent::Context {
                 source,
@@ -369,153 +374,22 @@ fn editor_area(
     })
 }
 
-/// The compact Input Workbench. Returns the editor and the source field for key
+/// The IM-style Input Workbench: custom 36px titlebar, always-visible danmaku
+/// feed, and floating rounded composer card with compact toolbar, auto-grow
+/// editor, and slim action row. Returns the editor and source field for key
 /// handling, and the stack the host shows toasts in.
 pub fn input_window(ui: Ui) -> WithRefs<impl IntoView, (EditorRef, SourceRef, ToastsRef)> {
     let editor = entity_ref::<RichTextEditor>();
     let source = entity_ref::<TextArea>();
     let toasts = entity_ref::<nana_ui::runtime::ToastStack>();
-    let viewport = signal((0.0_f32, 0.0_f32));
-    let is_preview = move || ui.settings.with(|s| s.general.input_skin_preview);
+    let editor_focused = signal(false);
     let import_in_input =
         move || super::script::form_open(ui) && !ui.script_window_open.get();
-    let canvas_size = move || {
-        if !is_preview() {
-            return viewport.get();
-        }
-        let skin = ui.skin.get();
-        let s = ui.settings.get();
-        crate::windows::size_of(crate::windows::WindowKind::Display, &skin, &s)
-    };
-    // Fit only the preview presentation. The editor still lays out at the
-    // stream canvas size, so resizing the window cannot change line breaks.
-    let preview_scale = move || {
-        if !is_preview() {
-            return 1.0;
-        }
-        let (w, _) = canvas_size();
-        ((viewport.get().0 - 32.0).max(1.0) / w.max(1.0)).min(1.0)
-    };
-    let preview = widget(ScrollView::new(ScrollAxes::Both).with_layout(|l| {
-        l.width = Some(LengthSpec::Fill);
-        l.height = Some(LengthSpec::Px(0.0));
-        l.min_height = Some(LengthSpec::Px(MIN_EDITOR_H));
-        l.min_width = Some(LengthSpec::Px(0.0));
-        l.flex_grow = Some(1.0);
-        l.flex_shrink = Some(1.0);
-    }))
-    .key("input-preview-scroll")
-    .bind(move |s: &mut ScrollView| {
-        s.scrollbars = Some(if is_preview() {
-            nana_ui_core::ScrollbarVisibility::Always
-        } else {
-            nana_ui_core::ScrollbarVisibility::Hidden
-        });
-    })
-    .on(move |e: &ScrollViewportChanged| {
-        let size = (e.width, e.height);
-        if viewport.get_untracked() != size {
-            viewport.set(size);
-        }
-    })
-    .children(
-        widget(
-            Stack::column(0.0)
-                .align(AlignSpec::Center)
-                .justify(JustifySpec::Center),
-        )
-        .bind(move |s: &mut Stack| {
-            let (w, h) = canvas_size();
-            let (vw, vh) = viewport.get();
-            let scale = preview_scale();
-            let pad = if is_preview() { 32.0 } else { 0.0 };
-            *s = s.clone().surface(if is_preview() {
-                SemanticColorRole::Subtle
-            } else {
-                SemanticColorRole::Background
-            });
-            let l = s.layout_mut();
-            l.width = Some(LengthSpec::Px(vw.max(w * scale + pad)));
-            l.height = Some(LengthSpec::Px(vh.max(h * scale + pad)));
-            l.flex_shrink = Some(0.0);
-        })
-        .children(
-            widget(Stack::column(0.0).with_layout(|l| {
-                l.position = PositionSpec::Relative;
-                l.flex_shrink = Some(0.0);
-                // The unscaled child must not enlarge the scrollable area.
-                l.overflow_x = OverflowSpec::Hidden;
-                l.overflow_y = OverflowSpec::Hidden;
-            }))
-            .key("input-preview-fit")
-            .bind(move |s: &mut Stack| {
-                let (w, h) = canvas_size();
-                let scale = preview_scale();
-                let l = s.layout_mut();
-                l.width = Some(LengthSpec::Px(w * scale));
-                l.height = Some(LengthSpec::Px(h * scale));
-            })
-            .children(
-                widget(Stack::column(0.0).with_layout(|l| {
-                    l.position = PositionSpec::Absolute;
-                    l.offset_left = Some(LengthSpec::Px(0.0));
-                    l.offset_top = Some(LengthSpec::Px(0.0));
-                    l.flex_shrink = Some(0.0);
-                }))
-                .key("input-preview-canvas")
-                .bind(move |s: &mut Stack| {
-                    let (w, h) = canvas_size();
-                    let l = s.layout_mut();
-                    l.width = Some(LengthSpec::Px(w));
-                    l.height = Some(LengthSpec::Px(h));
-                    l.transforms.transform = is_preview()
-                        .then(|| super::super::surface::affine(0.0, 0.0, 0.0, preview_scale()));
-                    l.transforms.origin = Some(nana_ui_core::TransformOrigin {
-                        x: LengthSpec::Px(0.0),
-                        y: LengthSpec::Px(0.0),
-                    });
-                })
-                .children(dialogue_box(
-                    *ui,
-                    Source::Draft,
-                    Some(editor_area(ui, editor, source, false)),
-                )),
-            ),
-        ),
-    );
 
-    let preview_frame = widget(Stack::column(0.0).width(LengthSpec::Fill).with_layout(|l| {
-        l.height = Some(LengthSpec::Px(0.0));
-        l.min_height = Some(LengthSpec::Px(MIN_EDITOR_H));
-        l.min_width = Some(LengthSpec::Px(0.0));
-        l.flex_grow = Some(1.0);
-        l.flex_shrink = Some(1.0);
+    let title_bar = widget(Stack::column(0.0).width(LengthSpec::Fill).with_layout(|l| {
+        l.flex_shrink = Some(0.0);
     }))
-    .key("input-editor-frame")
-    .visible(move || !import_in_input())
-    .bind(move |s: &mut Stack| {
-        let chat_open = ui.input_chat_open.get();
-        let hl = super::onboarding::is_target(ui, super::onboarding::CoachTarget::Composer);
-        let base = Stack::column(0.0).width(LengthSpec::Fill).with_layout(|l| {
-            l.min_height = Some(LengthSpec::Px(MIN_EDITOR_H));
-            l.min_width = Some(LengthSpec::Px(0.0));
-            if chat_open {
-                l.height = Some(LengthSpec::Px(COMPOSER_EDITOR_H));
-                l.flex_grow = Some(0.0);
-                l.flex_shrink = Some(0.0);
-            } else {
-                l.height = Some(LengthSpec::Px(0.0));
-                l.flex_grow = Some(1.0);
-                l.flex_shrink = Some(1.0);
-            }
-        });
-        *s = if hl {
-            base.border(SemanticColorRole::Accent, super::onboarding::COACH_RING)
-        } else {
-            base
-        };
-    })
-    .children(preview);
+    .children((super::top_bar::title_bar(ui), kit::rule()));
 
     let onboarding_strip = widget(Stack::column(0.0).width(LengthSpec::Fill))
         .visible(move || !import_in_input())
@@ -535,13 +409,71 @@ pub fn input_window(ui: Ui) -> WithRefs<impl IntoView, (EditorRef, SourceRef, To
             }),
     )
     .key("input-chat-pane")
-    .visible(move || ui.input_chat_open.get() && !import_in_input())
-    .children((super::super::danmaku::chat_panel(ui), kit::rule()));
+    .visible(move || !import_in_input())
+    .children(super::super::danmaku::chat_feed_body(ui));
 
-    let top_toolbar = widget(Stack::column(0.0).width(LengthSpec::Fill))
-        .key("input-toolbar-strip")
-        .visible(move || !import_in_input())
-        .children((toolbar(ui), kit::rule()));
+    let editor_frame = widget(
+        Stack::column(0.0)
+            .width(LengthSpec::Fill)
+            .padding_xy(inset::CARD, 4.0)
+            .with_layout(|l| {
+                l.min_width = Some(LengthSpec::Px(0.0));
+                l.flex_shrink = Some(0.0);
+            }),
+    )
+    .key("input-editor-frame")
+    .children(editor_area(ui, editor, source, false));
+
+    let composer_card = widget(
+        Stack::column(0.0)
+            .width(LengthSpec::Fill)
+            .surface(SemanticColorRole::Surface)
+            .radius(RadiusTier::Lg)
+            .border(SemanticColorRole::BorderSoft, kit::HAIRLINE)
+            .with_layout(|l| {
+                l.min_width = Some(LengthSpec::Px(0.0));
+                l.flex_shrink = Some(0.0);
+                l.overflow_x = OverflowSpec::Hidden;
+                l.overflow_y = OverflowSpec::Hidden;
+            }),
+    )
+    .key("input-composer-card")
+    .on(move |e: &FocusWithinChanged| {
+        editor_focused.set_if_changed(e.focused);
+    })
+    .bind(move |s: &mut Stack| {
+        let coach = super::onboarding::is_target(ui, super::onboarding::CoachTarget::Composer);
+        let focused = editor_focused.get();
+        let base = Stack::column(0.0)
+            .width(LengthSpec::Fill)
+            .surface(SemanticColorRole::Surface)
+            .radius(RadiusTier::Lg)
+            .with_layout(|l| {
+                l.min_width = Some(LengthSpec::Px(0.0));
+                l.flex_shrink = Some(0.0);
+                l.overflow_x = OverflowSpec::Hidden;
+                l.overflow_y = OverflowSpec::Hidden;
+            });
+        *s = if coach {
+            base.border(SemanticColorRole::Accent, super::onboarding::COACH_RING)
+        } else if focused {
+            base.border(SemanticColorRole::Accent, kit::HAIRLINE)
+        } else {
+            base.border(SemanticColorRole::BorderSoft, kit::HAIRLINE)
+        };
+    })
+    .children((toolbar(ui), editor_frame, workspace::footer(ui)));
+
+    let composer_wrap = widget(Stack::column(0.0).width(LengthSpec::Fill).with_layout(|l| {
+        l.padding_left = Some(LengthSpec::Px(COMPOSER_CARD_PAD_X));
+        l.padding_right = Some(LengthSpec::Px(COMPOSER_CARD_PAD_X));
+        l.padding_top = Some(LengthSpec::Px(COMPOSER_CARD_PAD_TOP));
+        l.padding_bottom = Some(LengthSpec::Px(COMPOSER_CARD_PAD_BOTTOM));
+        l.min_width = Some(LengthSpec::Px(0.0));
+        l.flex_shrink = Some(0.0);
+    }))
+    .visible(move || !import_in_input())
+    .children(composer_card);
 
     let view = widget(
         Stack::fill_column(0.0)
@@ -563,24 +495,23 @@ pub fn input_window(ui: Ui) -> WithRefs<impl IntoView, (EditorRef, SourceRef, To
     })
     .children((
         (
-            chat_pane,
+            title_bar,
             onboarding_strip,
-            top_toolbar,
             no_output_banner(ui),
             playback_pill(ui),
             super::script::bar(ui),
         ),
         (
-            preview_frame,
+            chat_pane,
             super::script::import_pane_in_input(ui),
             super::super::plugins::mounted(ui, nanatype_plugins::Mount::Input),
             super::super::speech::status(ui),
-            workspace::footer(ui),
+            composer_wrap,
         ),
         (
             close_prompt_layer(ui),
             completion::popup(ui),
-            super::super::feedback::toast_stack(toasts, crate::windows::INPUT_ACTIONS_H + 4.0, 2),
+            super::super::feedback::toast_stack(toasts, TOAST_BOTTOM_OFFSET, 2),
         ),
     ));
     with_refs(view, (editor, source, toasts))

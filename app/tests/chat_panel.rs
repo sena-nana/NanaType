@@ -493,7 +493,7 @@ fn chat_window_shows_friendly_empty_states_and_connect_action() {
                 "configured chat_window hides unconfigured CTA"
             );
 
-            // Messages render and the header clear button dispatches ChatMsg::Clear.
+            // Messages render and the filter popover's clear button dispatches ChatMsg::Clear.
             ui.chat.set(Arc::new(vec![message(1)]));
             session.flush().unwrap();
             assert!(
@@ -502,6 +502,8 @@ fn chat_window_shows_friendly_empty_states_and_connect_action() {
                     .iter()
                     .any(|n| n.label.as_deref() == Some("观众 1 very long viewer name"))
             );
+            let filter_btn = button(&session, &ui.now_t("chat-filter"));
+            assert!(session.click_node(filter_btn.id).unwrap());
             let clear = button(&session, &ui.now_t("chat-clear"));
             assert!(session.click_node(clear.id).unwrap());
             assert!(

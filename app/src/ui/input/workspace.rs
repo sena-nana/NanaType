@@ -1,27 +1,18 @@
-//! Bottom status-capsule & action bar, plus shared phrase list and sticker drop handler.
+//! Bottom status & action row inside the IM composer card, plus shared phrase
+//! list and sticker drop handler.
 
+use super::top_bar::{CapsuleContent, CapsuleTone, status_capsule, toggle_popup_msg};
 use super::*;
 use crate::msg::{ChatMsg, EditorMsg, StickerMsg, WindowMsg};
 use crate::ui::InputPopupPanel;
 use crate::ui::kit::{gap, inset};
 use nanatype_settings::{InputDockLayout, InputMode};
 
-/// Width below which the bottom status capsules fold labels into tooltips.
-const COMPACT_FOOTER_BELOW: f32 = 560.0;
-/// Horizontal padding inside a desktop status capsule.
-const CAPSULE_PAD_X: f32 = 6.0;
-/// Maximum width of the skin name inside the Appearance status capsule.
-const SKIN_LABEL_MAX_W: f32 = 68.0;
+/// Width below which the Mode capsule inside the composer card folds its label into a tooltip.
+const COMPACT_MODE_BELOW: f32 = 420.0;
 
-pub(super) fn desired_extra_height(ui: Ui) -> f32 {
-    let mut extra = 0.0;
-    if ui.input_chat_open.get_untracked() {
-        extra += crate::windows::CHAT_PANE_H;
-    }
-    if !ui.settings.with_untracked(|s| s.general.onboarding_done) {
-        extra += crate::windows::ONBOARDING_BAR_H;
-    }
-    extra
+pub(super) fn desired_extra_height(_ui: Ui) -> f32 {
+    0.0
 }
 
 /// Keep persisting control-group fold state inside `input_dock`.
@@ -237,281 +228,6 @@ fn character_button(ui: Ui) -> AnyView {
         .into_any()
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum CapsuleTone {
-    Normal,
-    Active,
-    Highlighted,
-    Warning,
-}
-
-fn apply_capsule_style(base: &NodeStyle, tone: CapsuleTone, compact: bool) -> NodeStyle {
-    let mut st = base.clone();
-    {
-        let l = Arc::make_mut(&mut st.layout);
-        if !compact {
-            l.padding_left = Some(LengthSpec::Px(CAPSULE_PAD_X));
-            l.padding_right = Some(LengthSpec::Px(CAPSULE_PAD_X));
-            l.padding_top = Some(LengthSpec::Px(gap::HAIR));
-            l.padding_bottom = Some(LengthSpec::Px(gap::HAIR));
-        }
-        l.flex_shrink = Some(0.0);
-    }
-    st.radius = Some(nana_ui_core::RadiusTier::Full);
-    match tone {
-        CapsuleTone::Active | CapsuleTone::Highlighted => kit::FramePaint::CHOSEN,
-        CapsuleTone::Warning => kit::FramePaint::WARNING,
-        CapsuleTone::Normal => kit::FramePaint::CAPSULE,
-    }
-    .apply(&mut st);
-    if tone == CapsuleTone::Highlighted {
-        st = st.ring(SemanticColorRole::Accent, super::onboarding::COACH_RING);
-    }
-    st
-}
-
-struct CapsuleContent {
-    dot: Option<AnyView>,
-    glyph: nana_ui::runtime::Icon,
-    text: Option<AnyView>,
-}
-
-fn status_capsule(
-    key: &'static str,
-    accessible_label: String,
-    compact: bool,
-    content: CapsuleContent,
-    tone: impl Fn() -> CapsuleTone + Send + Sync + 'static,
-    on_press: impl Fn() -> Msg + Send + 'static,
-) -> AnyView {
-    if compact {
-        let b = IconButton::new(content.glyph, accessible_label.clone())
-            .colors_from_style()
-            .size(ControlSize::Small)
-            .with_tooltip(accessible_label);
-        let base = b.style.clone();
-        let tooltip = b.tooltip.clone();
-        let btn = widget(b)
-            .key(key)
-            .bind(move |b: &mut IconButton| {
-                let current_tone = tone();
-                let style = apply_capsule_style(&base, current_tone, true);
-                if b.style != style {
-                    b.style = style;
-                }
-                let tip = if current_tone == CapsuleTone::Active {
-                    None
-                } else {
-                    tooltip.clone()
-                };
-                if b.tooltip != tip {
-                    b.tooltip = tip;
-                }
-            })
-            .on_cx(move |_, _: &Activate, cx| cx.dispatch_program_all(on_press()));
-        if let Some(dot) = content.dot {
-            let badge = widget(Stack::row(0.0).with_layout(|l| {
-                l.position = PositionSpec::Absolute;
-                l.offset_right = Some(LengthSpec::Px(gap::HAIR));
-                l.offset_top = Some(LengthSpec::Px(gap::HAIR));
-                l.pointer_events = Some(PointerEventsSpec::None);
-            }))
-            .children(dot);
-            return widget(Stack::row(0.0).with_layout(|l| {
-                l.position = PositionSpec::Relative;
-                l.flex_shrink = Some(0.0);
-            }))
-            .children((btn, badge))
-            .into_any();
-        }
-        return btn.into_any();
-    }
-
-    let mut row_items: Vec<AnyView> = Vec::new();
-    if let Some(dot) = content.dot {
-        row_items.push(dot);
-    }
-    row_items.push(widget(IconGlyph::new(content.glyph).size(icon::SM).decorative()).into_any());
-    if let Some(text) = content.text {
-        row_items.push(text);
-    }
-    let row = widget(
-        Stack::row(0.0)
-            .gap_step(gap::step::HAIR)
-            .align(AlignSpec::Center),
-    )
-    .children(row_items);
-    let b = Button::new("")
-        .accessible_name(accessible_label)
-        .kind(ButtonKind::Ghost)
-        .size(ControlSize::Small);
-    let base = b.style.clone();
-    widget(b.style(apply_capsule_style(&base, CapsuleTone::Normal, false)))
-        .key(key)
-        .bind(move |b: &mut Button| {
-            let style = apply_capsule_style(&base, tone(), false);
-            if b.style != style {
-                b.style = style;
-            }
-        })
-        .children(row)
-        .on_cx(move |_, _: &Activate, cx| cx.dispatch_program_all(on_press()))
-        .into_any()
-}
-
-fn toggle_popup_msg(ui: Ui, panel: InputPopupPanel) -> Msg {
-    panel.toggled(ui).show_msg(ui)
-}
-
-fn popup_status_capsule(
-    ui: Ui,
-    key: &'static str,
-    glyph: nana_ui::runtime::Icon,
-    label_key: &'static str,
-    panel: InputPopupPanel,
-    coach: Option<super::onboarding::CoachTarget>,
-    compact: bool,
-) -> AnyView {
-    let label = ui.now_t(label_key);
-    let text = Some(
-        widget(Text::new(label.clone()).decorative().style(Type::Micro.style())).into_any(),
-    );
-    status_capsule(
-        key,
-        label,
-        compact,
-        CapsuleContent {
-            dot: None,
-            glyph,
-            text,
-        },
-        move || {
-            if crate::ui::effective_input_popup(ui) == panel {
-                CapsuleTone::Active
-            } else if coach.is_some_and(|t| super::onboarding::is_target(ui, t)) {
-                CapsuleTone::Highlighted
-            } else {
-                CapsuleTone::Normal
-            }
-        },
-        move || toggle_popup_msg(ui, panel),
-    )
-}
-
-fn chat_status_capsule(ui: Ui, compact: bool) -> AnyView {
-    let dot = widget(kit::dot_frame())
-        .bind(move |s: &mut Stack| {
-            *s = kit::dot_frame().surface(super::super::danmaku::chat_tone(ui).role());
-        })
-        .into_any();
-    let short_label = ui.now_t("dock-tab-chat");
-    let full_label = ui.now_t("window-chat");
-    let text = Some(
-        widget(Text::new(short_label).decorative().style(Type::Micro.style())).into_any(),
-    );
-    status_capsule(
-        "input-status-chat",
-        full_label,
-        compact,
-        CapsuleContent {
-            dot: Some(dot),
-            glyph: ti::MESSAGES,
-            text,
-        },
-        move || {
-            if ui.input_chat_open.get() {
-                CapsuleTone::Active
-            } else if super::onboarding::is_target(ui, super::onboarding::CoachTarget::ToolsAndMore)
-            {
-                CapsuleTone::Highlighted
-            } else {
-                CapsuleTone::Normal
-            }
-        },
-        || Msg::Chat(ChatMsg::Toggle),
-    )
-}
-
-fn appearance_status_capsule(ui: Ui, compact: bool) -> AnyView {
-    dynamic(
-        move || {
-            (
-                ui.locale.get(),
-                ui.settings.with(|s| s.skin.id.clone()),
-                ui.skins.with(|rows| rows.len()),
-            )
-        },
-        move |(_, _, _)| {
-            let skin_name = super::top_bar::active_skin_name(ui);
-            let accessible = format!("{} · {skin_name}", ui.now_t("wb-appearance"));
-            let mut label_style = Type::Micro.style();
-            Arc::make_mut(&mut label_style.layout).max_width =
-                Some(LengthSpec::Px(SKIN_LABEL_MAX_W));
-            let text = Some(
-                widget(Text::new(skin_name).decorative().style(label_style).truncating())
-                    .into_any(),
-            );
-            status_capsule(
-                "input-status-appearance",
-                accessible,
-                compact,
-                CapsuleContent {
-                    dot: None,
-                    glyph: ti::PALETTE,
-                    text,
-                },
-                move || {
-                    if crate::ui::effective_input_popup(ui) == InputPopupPanel::Appearance {
-                        CapsuleTone::Active
-                    } else if super::onboarding::is_target(
-                        ui,
-                        super::onboarding::CoachTarget::Appearance,
-                    ) {
-                        CapsuleTone::Highlighted
-                    } else {
-                        CapsuleTone::Normal
-                    }
-                },
-                move || toggle_popup_msg(ui, InputPopupPanel::Appearance),
-            )
-        },
-    )
-    .into_any()
-}
-
-fn output_status_capsule(ui: Ui, compact: bool) -> AnyView {
-    let dot = widget(kit::dot_frame())
-        .bind(move |s: &mut Stack| {
-            *s = kit::dot_frame().surface(super::top_bar::output_tone(ui).role());
-        })
-        .into_any();
-    let short_label = ui.now_t("wb-live");
-    let accessible = ui.now_t("wb-live-tooltip");
-    let text = Some(
-        widget(Text::new(short_label).decorative().style(Type::Micro.style())).into_any(),
-    );
-    status_capsule(
-        "input-status-output",
-        accessible,
-        compact,
-        CapsuleContent {
-            dot: Some(dot),
-            glyph: ti::BROADCAST,
-            text,
-        },
-        move || {
-            if crate::ui::effective_input_popup(ui) == InputPopupPanel::Output {
-                CapsuleTone::Active
-            } else if super::onboarding::is_target(ui, super::onboarding::CoachTarget::Output) {
-                CapsuleTone::Highlighted
-            } else {
-                CapsuleTone::Normal
-            }
-        },
-        move || toggle_popup_msg(ui, InputPopupPanel::Output),
-    )
-}
-
 fn mode_status_capsule(ui: Ui, compact: bool) -> AnyView {
     dynamic(
         move || (ui.locale.get(), ui.settings.with(|s| s.general.input_mode)),
@@ -552,14 +268,13 @@ fn mode_status_capsule(ui: Ui, compact: bool) -> AnyView {
     .into_any()
 }
 
-/// Bottom status & action bar: 4 compact left status capsules (`弹幕`, `直播`,
-/// `外观`, `设置`) + conditional lock icon, generous center status/reply slot,
-/// and right-aligned mode capsule, character button, and Send.
+/// Bottom action row inside the floating IM composer card: generous left/center
+/// status/reply slot, and right-aligned mode capsule, character button, and Send.
 pub(super) fn footer(ui: Ui) -> AnyView {
     dynamic(
-        move || (ui.locale.get(), ui.input_width.get() < COMPACT_FOOTER_BELOW),
-        move |(_, compact)| {
-            let compact = *compact;
+        move || (ui.locale.get(), ui.input_width.get() < COMPACT_MODE_BELOW),
+        move |(_, compact_mode)| {
+            let compact_mode = *compact_mode;
 
             let send_btn_raw = Button::new(ui.now_t("tb-send"))
                 .icon(ti::SEND)
@@ -587,58 +302,27 @@ pub(super) fn footer(ui: Ui) -> AnyView {
                     cx.dispatch_program_all(Msg::Core(Cmd::Send));
                 });
 
-            let left_group = widget(
-                Stack::row(0.0)
-                    .gap_step(gap::step::HAIR)
-                    .align(AlignSpec::Center)
-                    .with_layout(|l| l.flex_shrink = Some(0.0)),
-            )
-            .children((
-                chat_status_capsule(ui, compact),
-                output_status_capsule(ui, compact),
-                super::top_bar::unlock_badge_button(ui),
-                appearance_status_capsule(ui, compact),
-                popup_status_capsule(
-                    ui,
-                    "input-status-settings",
-                    ti::ADJUSTMENTS,
-                    "wb-settings",
-                    InputPopupPanel::QuickSettings,
-                    None,
-                    compact,
-                ),
-            ));
-
-            let bar = widget(
+            widget(
                 Stack::bar(0.0)
                     .gap_step(gap::step::TIGHT)
                     .width(LengthSpec::Fill)
-                    .padding_step(inset::step::CHIP_X, inset::step::CHIP_Y)
                     .align(AlignSpec::Center)
                     .with_layout(|l| {
-                        l.height = Some(LengthSpec::Px(0.0));
-                        l.min_height = Some(LengthSpec::Px(0.0));
-                        l.flex_grow = Some(1.0);
-                        l.flex_shrink = Some(1.0);
+                        l.min_height = Some(LengthSpec::Px(crate::windows::INPUT_ACTIONS_H));
+                        l.padding_left = Some(LengthSpec::Px(inset::CHIP_X));
+                        l.padding_right = Some(LengthSpec::Px(inset::CHIP_X));
+                        l.padding_top = Some(LengthSpec::Px(2.0));
+                        l.padding_bottom = Some(LengthSpec::Px(6.0));
+                        l.flex_shrink = Some(0.0);
                     }),
             )
+            .key("input-actions")
             .children((
-                left_group,
                 status_content(ui),
-                mode_status_capsule(ui, compact),
+                mode_status_capsule(ui, compact_mode),
                 character_button(ui),
                 send_btn,
-            ));
-
-            widget(
-                Stack::column(0.0)
-                    .width(LengthSpec::Fill)
-                    .height(LengthSpec::Px(crate::windows::INPUT_ACTIONS_H))
-                    .surface(SemanticColorRole::Surface)
-                    .with_layout(|l| l.flex_shrink = Some(0.0)),
-            )
-            .key("input-actions")
-            .children((crate::ui::kit::rule(), bar))
+            ))
             .into_any()
         },
     )

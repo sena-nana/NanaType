@@ -65,7 +65,6 @@ impl SettingsSections {
     pub const SPEECH: Self = Self(1 << 21);
     pub const TTS_OFF: Self = Self(1 << 22);
     pub const CORE_CONFIG: Self = Self(1 << 23);
-    pub const INPUT_PREVIEW: Self = Self(1 << 24);
     pub const REDUCED_MOTION: Self = Self(1 << 25);
 
     pub fn contains(self, other: Self) -> bool {
@@ -140,9 +139,6 @@ impl SettingsSections {
         }
         if prev.performance != next.performance {
             s.insert(Self::PERFORMANCE);
-        }
-        if prev.general.input_skin_preview != next.general.input_skin_preview {
-            s.insert(Self::INPUT_PREVIEW);
         }
         if prev.playback.reduced_motion != next.playback.reduced_motion {
             s.insert(Self::REDUCED_MOTION);

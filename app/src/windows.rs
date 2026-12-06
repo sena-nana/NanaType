@@ -35,15 +35,11 @@ pub enum WindowKind {
     TrayHint,
 }
 
-/// Height of the input window's toolbar.
-pub const TOOLBAR_H: f32 = 40.0;
-pub const INPUT_SIZE: (f32, f32) = (640.0, 180.0);
-pub const INPUT_ACTIONS_H: f32 = 44.0;
-pub const INPUT_MIN: (f64, f64) = (480.0, 156.0);
-/// Height added upward to Input when expanding the QQ-style upper live chat pane.
-pub const CHAT_PANE_H: f32 = 320.0;
-/// Height added upward to Input while the in-window onboarding coach strip is open.
-pub const ONBOARDING_BAR_H: f32 = 126.0;
+/// Height of the input window's compact authoring toolbar inside the composer card.
+pub const TOOLBAR_H: f32 = 34.0;
+pub const INPUT_SIZE: (f32, f32) = (440.0, 520.0);
+pub const INPUT_ACTIONS_H: f32 = 36.0;
+pub const INPUT_MIN: (f64, f64) = (360.0, 380.0);
 /// Default logical size for `WindowKind::InputPopup` (tailored per panel on open/reconcile).
 pub const INPUT_POPUP_SIZE: (f32, f32) = (460.0, 320.0);
 /// Companion script outline window default and minimum size.
@@ -369,14 +365,25 @@ pub fn icon() -> Option<nana_ui_platform::WindowIcon> {
     nana_ui_platform::WindowIcon::from_rgba(rgba, w, h).ok()
 }
 
-/// Where the popup hangs from Input: directly above the trigger button
-/// (clamped horizontally inside Input's bounds; the host flips it below when
-/// there is no room above and keeps it within the monitor work area). Falls
-/// back to anchoring against Input itself if the button rect is unavailable.
+fn is_top_bar_panel(panel: crate::ui::InputPopupPanel) -> bool {
+    use crate::ui::InputPopupPanel as P;
+    matches!(panel, P::Output | P::Appearance | P::QuickSettings | P::Playbook)
+}
+
+/// Where the popup hangs from Input: directly above (composer card triggers) or
+/// below (top title-bar triggers) the trigger button, clamped horizontally inside
+/// Input's bounds; the host flips it when there is no room on that side and
+/// keeps it within the monitor work area. Falls back to anchoring against Input
+/// itself if the button rect is unavailable.
 pub fn popup_anchor(
     panel: crate::ui::InputPopupPanel,
     button: Option<([f32; 4], f32)>,
 ) -> PopupAnchor {
+    let side = if is_top_bar_panel(panel) {
+        PopoverPlacement::Bottom
+    } else {
+        PopoverPlacement::Top
+    };
     if let Some(([bx, by, bw, bh], input_w)) = button
         && input_w > 0.0
         && bw > 0.0
@@ -385,7 +392,7 @@ pub fn popup_anchor(
         let popup_w = panel.size().0.min(input_w).max(1.0);
         let x = (bx + (bw - popup_w) * 0.5).clamp(0.0, (input_w - popup_w).max(0.0));
         return PopupAnchor::owner_content(x, by, popup_w, bh)
-            .side(PopoverPlacement::Top)
+            .side(side)
             .align(PopoverAlignment::Start)
             .gap(POPUP_BUTTON_GAP)
             .margin(0.0)
@@ -393,7 +400,9 @@ pub fn popup_anchor(
     }
     use crate::ui::InputPopupPanel as P;
     let align = match panel {
-        P::Mode | P::Character => PopoverAlignment::End,
+        P::Output | P::Appearance | P::QuickSettings | P::Playbook | P::Mode | P::Character => {
+            PopoverAlignment::End
+        }
         P::Color
         | P::Size
         | P::Font
@@ -405,7 +414,7 @@ pub fn popup_anchor(
         _ => PopoverAlignment::Start,
     };
     PopupAnchor::owner()
-        .side(PopoverPlacement::Top)
+        .side(side)
         .align(align)
         .light_dismiss(PopupLightDismiss::Close)
 }
@@ -418,7 +427,7 @@ pub fn descriptor(kind: WindowKind, title: &str, skin: &Skin, s: &Settings) -> W
     match kind {
         WindowKind::Input => {
             d.minimum_size = minimum_size(kind, zoom(kind, s, None)).unwrap_or(INPUT_MIN);
-            d.system_caption = true;
+            d.system_caption = false;
             d.resizable = true;
             d.focus_on_show = true;
             d.always_on_top = s.overlays.input.always_on_top;
@@ -430,7 +439,7 @@ pub fn descriptor(kind: WindowKind, title: &str, skin: &Skin, s: &Settings) -> W
         WindowKind::Script => {
             d.minimum_size = minimum_size(kind, zoom(kind, s, None)).unwrap_or(SCRIPT_MIN);
             d.constrain_to_work_area = true;
-            d.system_caption = true;
+            d.system_caption = false;
             d.resizable = true;
             d.visible = false;
             d.focus_on_show = true;
@@ -1200,8 +1209,38 @@ impl WindowManager {
                 let min_size = minimum_size(kind, zoom(kind, settings, system_text));
                 let (pos, size) = match (kind, placement) {
                     // Ordinary resizable windows restore their saved width & height too.
-                    (WindowKind::Input | WindowKind::Script, Some(p)) => {
+                    (WindowKind::Input, Some(p)) => {
                         let (mw, mh) = min_size.unwrap_or(INPUT_MIN);
+                        if p.h < mh {
+                            // Legacy compact strip geometry (< 380px tall): migrate to the new
+                            // IM default size while keeping it clamped inside the monitor work area.
+                            let size = d.size;
+                            let (mut x, mut y) = (p.x, p.y);
+                            if let Some(m) = nanatype_settings::monitor_for(&self.monitors, p) {
+                                let [mx, my, mw_area, mh_area] = m.work_area;
+                                let (sw, sh) = (f64::from(size.0), f64::from(size.1));
+                                x = x.clamp(mx, (mx + mw_area - sw).max(mx));
+                                y = y.clamp(my, (my + mh_area - sh).max(my));
+                            }
+                            let migrated = Placement {
+                                x,
+                                y,
+                                w: f64::from(size.0),
+                                h: f64::from(size.1),
+                            };
+                            self.geometry.remember(&self.monitors, kind.key(), migrated);
+                            self.geometry_dirty = true;
+                            ((x as f32, y as f32), size)
+                        } else {
+                            let size = (
+                                (p.w as f32).max(mw as f32),
+                                (p.h as f32).max(mh as f32),
+                            );
+                            ((p.x as f32, p.y as f32), size)
+                        }
+                    }
+                    (WindowKind::Script, Some(p)) => {
+                        let (mw, mh) = min_size.unwrap_or(SCRIPT_MIN);
                         let size = (
                             (p.w as f32).max(mw as f32),
                             (p.h as f32).max(mh as f32),
@@ -1415,7 +1454,7 @@ mod tests {
             assert_eq!(zoom(kind, &s, Some(2.0)), 1.0);
             assert_eq!(minimum_size(kind, 1.5), None);
         }
-        assert_eq!(minimum_size(WindowKind::Input, 1.5), Some((720.0, 234.0)));
+        assert_eq!(minimum_size(WindowKind::Input, 1.5), Some((540.0, 570.0)));
         assert_eq!(
             minimum_size(WindowKind::InputPopup, 1.5),
             Some((240.0, 144.0))
@@ -1437,11 +1476,15 @@ mod tests {
         assert_eq!(dw, skin.dialogue.region[0] + skin.dialogue.overscan * 2.0);
         assert_eq!(size_of(WindowKind::Input, &skin, &s), INPUT_SIZE);
         let descriptor = descriptor(WindowKind::Input, "input", &skin, &s);
-        assert!(descriptor.system_caption && descriptor.resizable && !descriptor.transparent);
+        assert!(!descriptor.system_caption && descriptor.resizable && !descriptor.transparent);
         assert!(!descriptor.skip_taskbar);
         assert_eq!(descriptor.role, WindowRole::Main);
         assert_eq!(descriptor.minimum_size, INPUT_MIN);
         assert_eq!(WindowKind::Input.material(), MaterialEffect::Solid);
+        let script_desc = super::descriptor(WindowKind::Script, "script", &skin, &s);
+        assert!(!script_desc.system_caption && script_desc.resizable);
+        let settings_desc = super::descriptor(WindowKind::Settings, "settings", &skin, &s);
+        assert!(settings_desc.system_caption && settings_desc.resizable);
         let mut resized = s;
         resized.skin.overrides.region = Some([1400.0, 600.0]);
         assert_eq!(size_of(WindowKind::Input, &skin, &resized), INPUT_SIZE);
@@ -1791,7 +1834,7 @@ mod tests {
         let s = Settings::default();
 
         let script_d = descriptor(WindowKind::Script, WindowKind::Script.key(), &skin, &s);
-        assert!(script_d.system_caption && script_d.resizable && !script_d.transparent);
+        assert!(!script_d.system_caption && script_d.resizable && !script_d.transparent);
         assert!(script_d.constrain_to_work_area && !script_d.skip_taskbar);
         assert_eq!(script_d.role, WindowRole::Main);
         assert_eq!(script_d.minimum_size, SCRIPT_MIN);
@@ -1887,16 +1930,16 @@ mod tests {
         );
         {
             use crate::ui::InputPopupPanel as P;
-            for (panel, align) in [
-                (P::Stickers, PopoverAlignment::Start),
-                (P::QuickSettings, PopoverAlignment::Start),
-                (P::Color, PopoverAlignment::Center),
-                (P::Mode, PopoverAlignment::End),
-                (P::Character, PopoverAlignment::End),
+            for (panel, side, align) in [
+                (P::Stickers, PopoverPlacement::Top, PopoverAlignment::Start),
+                (P::QuickSettings, PopoverPlacement::Bottom, PopoverAlignment::End),
+                (P::Color, PopoverPlacement::Top, PopoverAlignment::Center),
+                (P::Mode, PopoverPlacement::Top, PopoverAlignment::End),
+                (P::Character, PopoverPlacement::Top, PopoverAlignment::End),
             ] {
                 let anchor = popup_anchor(panel, None);
                 assert_eq!(anchor.rect, nana_ui::PopupAnchorRect::Owner);
-                assert_eq!(anchor.side, PopoverPlacement::Top);
+                assert_eq!(anchor.side, side, "{panel:?}");
                 assert_eq!(anchor.align, align, "{panel:?}");
                 assert_eq!(anchor.light_dismiss, PopupLightDismiss::Close);
             }
@@ -1948,8 +1991,7 @@ mod tests {
     }
 
     #[test]
-    fn input_extra_height_expands_upward_and_restores_without_corrupting_saved_geometry() {
-        use nana_ui_platform::WindowGeometry;
+    fn legacy_compact_input_geometry_migrates_to_im_default_size() {
         use nanatype_settings::MonitorKey;
         let skin = skin();
         let s = Settings::default();
@@ -1959,8 +2001,22 @@ mod tests {
             work_area: [0.0, 0.0, 1920.0, 1032.0],
             primary: true,
         });
+
+        // Legacy 640x180 compact strip saved near the bottom edge migrates to
+        // the new 440x520 IM size, clamped inside the monitor work area.
+        manager.geometry.remember(
+            &manager.monitors,
+            WindowKind::Input.key(),
+            Placement {
+                x: 200.0,
+                y: 900.0,
+                w: 640.0,
+                h: 180.0,
+            },
+        );
+        manager.geometry_dirty = false;
         manager.ready_for_test(WindowKind::Input);
-        let _ = manager.reconcile(
+        let cmds = manager.reconcile(
             &skin,
             &s,
             nanatype_i18n::Locale::ZhCn,
@@ -1968,61 +2024,39 @@ mod tests {
             false,
             false,
         );
-
-        // Save a custom compact frame near the bottom with plenty of room above.
-        manager.record_geometry(
-            WindowKind::Input,
-            WindowGeometry {
-                logical_position: Some((200.0, 700.0)),
-                logical_size: (640.0, 180.0),
-                ..Default::default()
-            },
-        );
-        manager.geometry_dirty = false;
-        let compact_saved = manager
+        assert!(cmds.iter().any(|cmd| matches!(
+            cmd,
+            WindowCommand::SetBounds { id, position, size }
+                if *id == WindowKind::Input.id()
+                    && *position == (200.0, 512.0)
+                    && *size == INPUT_SIZE
+        )));
+        assert!(manager.geometry_dirty);
+        let migrated = manager
             .geometry
-            .restore(&manager.monitors, "input")
+            .restore(&manager.monitors, WindowKind::Input.key())
             .unwrap();
         assert_eq!(
-            (compact_saved.x, compact_saved.y, compact_saved.w, compact_saved.h),
-            (200.0, 700.0, 640.0, 180.0)
+            (migrated.x, migrated.y, migrated.w, migrated.h),
+            (200.0, 512.0, f64::from(INPUT_SIZE.0), f64::from(INPUT_SIZE.1))
         );
 
-        // Expanding by 320px expands UPWARD, anchoring bottom edge (700 + 180 = 880 -> y = 380).
-        manager.set_input_extra_height(320.0);
-        let expand_cmds = manager.reconcile(
-            &skin,
-            &s,
-            nanatype_i18n::Locale::ZhCn,
-            None,
-            false,
-            false,
-        );
-        assert!(expand_cmds.iter().any(|cmd| matches!(
-            cmd,
-            WindowCommand::SetBounds { id, position, size }
-                if *id == WindowKind::Input.id()
-                    && (*position == (200.0, 380.0))
-                    && (*size == (640.0, 500.0))
-        )));
-        // Platform echoes the expanded geometry; GeometryStore must NOT be overwritten.
-        manager.record_geometry(
-            WindowKind::Input,
-            WindowGeometry {
-                logical_position: Some((200.0, 380.0)),
-                logical_size: (640.0, 500.0),
-                ..Default::default()
+        // An existing IM-sized frame (>= INPUT_MIN) is preserved as-is.
+        let mut im_manager = WindowManager::default();
+        im_manager.monitors = manager.monitors.clone();
+        im_manager.geometry.remember(
+            &im_manager.monitors,
+            WindowKind::Input.key(),
+            Placement {
+                x: 120.0,
+                y: 240.0,
+                w: 480.0,
+                h: 560.0,
             },
         );
-        assert!(!manager.geometry_dirty);
-        assert_eq!(
-            manager.geometry.restore(&manager.monitors, "input"),
-            Some(compact_saved)
-        );
-
-        // Restoring extra height to 0.0 restores exact saved compact bounds.
-        manager.set_input_extra_height(0.0);
-        let restore_cmds = manager.reconcile(
+        im_manager.geometry_dirty = false;
+        im_manager.ready_for_test(WindowKind::Input);
+        let im_cmds = im_manager.reconcile(
             &skin,
             &s,
             nanatype_i18n::Locale::ZhCn,
@@ -2030,74 +2064,14 @@ mod tests {
             false,
             false,
         );
-        assert!(restore_cmds.iter().any(|cmd| matches!(
+        assert!(im_cmds.iter().any(|cmd| matches!(
             cmd,
             WindowCommand::SetBounds { id, position, size }
                 if *id == WindowKind::Input.id()
-                    && (*position == (200.0, 700.0))
-                    && (*size == (640.0, 180.0))
+                    && *position == (120.0, 240.0)
+                    && *size == (480.0, 560.0)
         )));
-
-        // When Input is near the top of work_area, upward expansion clamps at work_area top!
-        manager.record_geometry(
-            WindowKind::Input,
-            WindowGeometry {
-                logical_position: Some((200.0, 60.0)),
-                logical_size: (640.0, 180.0),
-                ..Default::default()
-            },
-        );
-        manager.geometry_dirty = false;
-        let near_top = manager
-            .geometry
-            .restore(&manager.monitors, "input")
-            .unwrap();
-        manager.set_input_extra_height(320.0);
-        let top_cmds = manager.reconcile(
-            &skin,
-            &s,
-            nanatype_i18n::Locale::ZhCn,
-            None,
-            false,
-            false,
-        );
-        // Bottom 240 - total 500 < 0 -> clamped to work_area y = 0.0.
-        assert!(top_cmds.iter().any(|cmd| matches!(
-            cmd,
-            WindowCommand::SetBounds { id, position, size }
-                if *id == WindowKind::Input.id()
-                    && (*position == (200.0, 0.0))
-                    && (*size == (640.0, 500.0))
-        )));
-        manager.record_geometry(
-            WindowKind::Input,
-            WindowGeometry {
-                logical_position: Some((200.0, 0.0)),
-                logical_size: (640.0, 500.0),
-                ..Default::default()
-            },
-        );
-        assert!(!manager.geometry_dirty);
-        assert_eq!(
-            manager.geometry.restore(&manager.monitors, "input"),
-            Some(near_top)
-        );
-        manager.set_input_extra_height(0.0);
-        let restored_top = manager.reconcile(
-            &skin,
-            &s,
-            nanatype_i18n::Locale::ZhCn,
-            None,
-            false,
-            false,
-        );
-        assert!(restored_top.iter().any(|cmd| matches!(
-            cmd,
-            WindowCommand::SetBounds { id, position, size }
-                if *id == WindowKind::Input.id()
-                    && (*position == (200.0, 60.0))
-                    && (*size == (640.0, 180.0))
-        )));
+        assert!(!im_manager.geometry_dirty);
     }
 
     #[test]
@@ -2106,7 +2080,7 @@ mod tests {
         use nana_ui::PopupAnchorRect;
         use nanatype_settings::MonitorKey;
 
-        let mid = ([300.0, 6.0, 28.0, 28.0], 640.0);
+        let mid = ([300.0, 420.0, 28.0, 28.0], 640.0);
         let a_mid = popup_anchor(P::Color, Some(mid));
         assert_eq!(a_mid.side, PopoverPlacement::Top);
         assert_eq!(a_mid.gap, POPUP_BUTTON_GAP);
@@ -2115,7 +2089,18 @@ mod tests {
             panic!("expected OwnerContent");
         };
         assert!((x - (300.0 + (28.0 - P::Color.size().0) * 0.5)).abs() < 0.01);
-        assert_eq!((y, width, height), (6.0, P::Color.size().0, 28.0));
+        assert_eq!((y, width, height), (420.0, P::Color.size().0, 28.0));
+
+        // Top-bar panels open downward below the titlebar.
+        for panel in [P::Output, P::Appearance, P::QuickSettings, P::Playbook] {
+            let a = popup_anchor(panel, Some(([260.0, 4.0, 24.0, 24.0], 440.0)));
+            assert_eq!(a.side, PopoverPlacement::Bottom, "{panel:?}");
+            assert_eq!(popup_anchor(panel, None).side, PopoverPlacement::Bottom, "{panel:?}");
+        }
+        // Composer-card panels open upward above the trigger.
+        for panel in [P::Stickers, P::Mode, P::Character] {
+            assert_eq!(popup_anchor(panel, None).side, PopoverPlacement::Top, "{panel:?}");
+        }
 
         // Left & right edges clamp inside [0, input_width].
         let PopupAnchorRect::OwnerContent { x, width, .. } =

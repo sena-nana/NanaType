@@ -20,7 +20,8 @@ use nana_ui::runtime::{
 use nana_ui::theme::space;
 use nana_ui_core::ControlSize;
 use nana_ui_core::{
-    AlignSpec, JustifySpec, LengthSpec, OverflowSpec, PointerEventsSpec, SemanticColorRole,
+    AlignSpec, HitTestBehavior, JustifySpec, LengthSpec, OverflowSpec, PointerEventsSpec,
+    PopoverPlacement, SemanticColorRole,
 };
 use nanatype_settings::{ChatFilter, ChatPanelStyle, Settings};
 
@@ -618,15 +619,24 @@ pub(in crate::ui) fn chat_tone(ui: Ui) -> Tone {
     combined_link(&links).tone()
 }
 
-/// One row: the link dot, "Chat" and what each source is doing, then the
-/// filter popover and the pin.
-fn header(ui: Ui) -> AnyView {
-    let dot = widget(crate::ui::kit::dot_frame()).bind(move |s: &mut Stack| {
+/// Connection status dot + truncating status text for the Input window titlebar.
+/// Non-interactive so pointer drags pass straight through to the draggable titlebar.
+pub fn chat_status_strip(ui: Ui) -> AnyView {
+    let dot = widget(crate::ui::kit::dot_frame().with_layout(|l| {
+        l.flex_shrink = Some(0.0);
+        l.pointer_events = Some(PointerEventsSpec::None);
+    }))
+    .bind(move |s: &mut Stack| {
         *s = crate::ui::kit::dot_frame().surface(chat_tone(ui).role());
+        let l = s.layout_mut();
+        l.flex_shrink = Some(0.0);
+        l.pointer_events = Some(PointerEventsSpec::None);
     });
+    let mut status_style = Type::Micro.style();
+    Arc::make_mut(&mut status_style.layout).pointer_events = Some(PointerEventsSpec::None);
     let status = widget(
         Text::new("")
-            .style(Type::Micro.style())
+            .style(status_style)
             .color(SemanticColorRole::Muted)
             .truncating(),
     )
@@ -667,44 +677,72 @@ fn header(ui: Ui) -> AnyView {
                 parts.push(cs.get(crate::ui::BliveFeedKind::Comet).text.clone());
             }
         });
-        let v = parts.join(" · ");
+        let v = if parts.is_empty() {
+            ui.now_t("dock-tab-chat")
+        } else {
+            parts.join(" · ")
+        };
         if t.value != v {
             t.value = v;
         }
     });
     widget(
-        Stack::bar(0.0)
+        Stack::row(0.0)
             .gap_step(gap::step::TIGHT)
-            .height(LengthSpec::Px(crate::ui::kit::CHAT_HEADER_H))
-            .padding_xy(inset::CHIP_X, 0.0)
             .align(AlignSpec::Center)
-            .with_layout(|l| l.flex_shrink = Some(0.0)),
+            .with_layout(|l| {
+                l.flex_shrink = Some(1.0);
+                l.min_width = Some(LengthSpec::Px(0.0));
+                l.overflow_x = OverflowSpec::Hidden;
+                l.hit_test = Some(HitTestBehavior::Drag);
+                l.pointer_events = Some(PointerEventsSpec::None);
+            }),
     )
-    .key("input-chat-header")
+    .key("input-chat-status")
     .children((
         dot,
-        widget(Text::new(ui.now_t("dock-tab-chat")).style(Type::Strong.style())),
         widget(Stack::row(0.0).with_layout(|l| {
-            l.flex_grow = Some(1.0);
             l.flex_shrink = Some(1.0);
-            l.width = Some(LengthSpec::Px(0.0));
             l.min_width = Some(LengthSpec::Px(0.0));
             l.overflow_x = OverflowSpec::Hidden;
+            l.pointer_events = Some(PointerEventsSpec::None);
         }))
         .children(status),
-        super::input::popover(
-            ti::FILTER,
-            ui.now_t("chat-filter"),
-            crate::ui::kit::popover::LG,
-            signal(false),
-            filters(ui),
-        ),
-        action(ui, ti::TRASH, "chat-clear", || Msg::Chat(ChatMsg::Clear)),
     ))
     .into_any()
 }
 
-/// What the list lets through and how it looks, behind the header's filter.
+/// Filter & clear popover button placed in the Input window's titlebar.
+pub fn chat_filter_button(ui: Ui) -> AnyView {
+    let open = signal(false);
+    let label = ui.now_t("chat-filter");
+    let face = widget(
+        IconButton::new(ti::FILTER, label.clone())
+            .size(ControlSize::Small)
+            .with_tooltip(label.clone()),
+    )
+    .key("input-chat-filter")
+    .on(move |_: &Activate| {
+        let next = !open.get_untracked();
+        open.set(next);
+    });
+    widget(
+        nana_ui::runtime::Popover::new()
+            .trigger(label)
+            .placement(PopoverPlacement::Bottom)
+            .width(crate::ui::kit::popover::LG)
+            .compact_trigger(true)
+            .bare_trigger(true),
+    )
+    .trigger(face)
+    .bind(move |p: &mut nana_ui::runtime::Popover| p.open = open.get())
+    .on(move |e: &nana_ui::runtime::PopoverToggled| open.set(e.open))
+    .on(move |_: &nana_ui::runtime::PopoverClosed| open.set(false))
+    .children(filters(ui))
+    .into_any()
+}
+
+/// What the list lets through and how it looks, behind the titlebar's filter popover.
 fn filters(ui: Ui) -> AnyView {
     widget(
         Stack::column(0.0)
@@ -742,6 +780,7 @@ fn filters(ui: Ui) -> AnyView {
                 |f, v| f.member = v,
             ),
             widget(Stack::spacer()),
+            action(ui, ti::TRASH, "chat-clear", || Msg::Chat(ChatMsg::Clear)),
             action(ui, ti::SETTINGS, "window-settings", || {
                 Msg::Window(WindowMsg::SettingsTarget {
                     page: super::settings::Page::DanmakuHistory,
@@ -818,9 +857,10 @@ pub fn shown(rows: &[Arc<ChatMessage>], filter: &ChatFilter) -> Vec<u64> {
         .collect()
 }
 
-/// Live chat panel: the header and the feed, which follows
-/// new messages until the reader scrolls back.
-pub fn chat_panel(ui: Ui) -> AnyView {
+/// Live chat feed body: the virtualized message list, empty state, and
+/// scroll-to-latest button (without its own header bar, as the Input window's
+/// custom titlebar hosts the status dot and filter button).
+pub fn chat_feed_body(ui: Ui) -> AnyView {
     let feed = Arc::new(Mutex::new(Feed::default()));
     let items = computed(move || {
         let filter = ui.settings.with(|s| s.integrations.chat.panel.clone());
@@ -890,8 +930,6 @@ pub fn chat_panel(ui: Ui) -> AnyView {
         }
     })
     .children((
-        header(ui),
-        crate::ui::kit::rule(),
         list.visible(move || !items.with(|i| i.is_empty())),
         widget(Stack::fill_column(0.0).with_layout(|l| {
             l.flex_grow = Some(1.0);
@@ -907,6 +945,32 @@ pub fn chat_panel(ui: Ui) -> AnyView {
         .visible(move || !follow.get())
         .on(move |_: &Activate| follow.set(true)),
     ))
+    .into_any()
+}
+
+/// Standalone chat panel (header + feed body) for isolated views and tests.
+pub fn chat_panel(ui: Ui) -> AnyView {
+    let header = widget(
+        Stack::bar(0.0)
+            .gap_step(gap::step::TIGHT)
+            .height(LengthSpec::Px(crate::ui::kit::CHAT_HEADER_H))
+            .padding_xy(inset::CHIP_X, 0.0)
+            .align(AlignSpec::Center)
+            .with_layout(|l| l.flex_shrink = Some(0.0)),
+    )
+    .key("input-chat-header")
+    .children((
+        chat_status_strip(ui),
+        widget(Stack::spacer()),
+        chat_filter_button(ui),
+    ));
+    widget(Stack::fill_column(0.0).with_layout(|l| {
+        l.min_height = Some(LengthSpec::Px(0.0));
+        l.min_width = Some(LengthSpec::Px(0.0));
+        l.overflow_x = OverflowSpec::Hidden;
+        l.overflow_y = OverflowSpec::Hidden;
+    }))
+    .children((header, crate::ui::kit::rule(), chat_feed_body(ui)))
     .into_any()
 }
 

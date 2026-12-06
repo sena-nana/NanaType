@@ -223,9 +223,7 @@ fn frame_policy(
                 Default::default()
             };
             let tick_clock = scene.tick_clock;
-            let render_only = wake == Wake::Continuous
-                || crate::ui::sweep::input_animating(*ui)
-                || scene.render_only;
+            let render_only = wake == Wake::Continuous || scene.render_only;
             let next_at = match (wake, scene.next_at) {
                 (Wake::At(a), Some(b)) => Some(a.min(b)),
                 (Wake::At(a), None) => Some(a),

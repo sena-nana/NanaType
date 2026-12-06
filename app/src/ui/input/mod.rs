@@ -11,16 +11,16 @@ use nana_ui::runtime::view::{
 };
 use nana_ui::runtime::{
     ActionMenu, ActionMenuItem, Activate, Button, ColorChanged, ColorField, IconButton,
-    IconGlyph, NodeStyle, NumberChanged, NumberInput, Popover, PopoverClosed, PopoverToggled,
-    RichAttrMask, RichSelectionAttrs, RichTextEditor, ScrollAxes, ScrollView,
-    ScrollViewportChanged, SizeChanged, Stack, Text, TextArea, TextChanged, TextSubmitted,
+    IconGlyph, NodeStyle, NumberChanged, NumberInput, PopoverClosed, PopoverToggled,
+    RichAttrMask, RichSelectionAttrs, RichTextEditor, ScrollAxes, ScrollView, SizeChanged, Stack,
+    Text, TextArea, TextChanged, TextSubmitted,
 };
 use nana_ui::theme::space;
+use nana_ui_core::ControlSize;
 use nana_ui_core::{
     AlignSpec, JustifySpec, LengthSpec, OverflowSpec, PointerEventsSpec, PositionSpec,
     SemanticColorRole, SquareSize,
 };
-use nana_ui_core::{ControlSize, PopoverPlacement};
 use nanatype_core::Cmd;
 use nanatype_model::{
     AssetRef, Atom, AtomKind, Continuous, ContinuousKind, Emphasis, EntranceKind, Inline, Marker,
@@ -28,7 +28,6 @@ use nanatype_model::{
 };
 use nanatype_settings::{InputKey, InputMode, Settings};
 
-use super::dialogue::{Source, dialogue_box};
 use super::rich::{ChipKind, MarkerLook};
 use super::{I18N, Ui, c};
 use crate::msg::{ChatMsg, EditorMsg, FileTarget, MarkupEdit, Msg, Tool};
@@ -58,7 +57,6 @@ pub use self::preview_stage::input_window;
 
 use self::panels::{PICTURE_SWATCH, caption, image_button};
 use self::preview_stage::status_content;
-pub(super) use self::toolbar::popover;
 
 fn act(tool: Tool) -> Msg {
     Msg::Editor(EditorMsg::Tool(tool))

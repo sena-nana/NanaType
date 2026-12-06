@@ -6,11 +6,10 @@ mod common;
 
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
-use nana_ui::runtime::StableNodeId;
 use nana_ui_devtools::agent::{AccessibilityDumpNode, AgentSession, RuntimeAgentSession};
-use nanatype::msg::{ChatMsg, EditorMsg, Msg, ProfileMsg, ScriptMsg, StickerMsg, WindowMsg};
+use nanatype::msg::{EditorMsg, Msg, ProfileMsg, ScriptMsg, StickerMsg, WindowMsg};
 use nanatype::ui::{InputPopupPanel, Ui, input, settings::Page};
-use nanatype::windows::{CHAT_PANE_H, INPUT_MIN, INPUT_SIZE, TOOLBAR_H, WindowKind};
+use nanatype::windows::{INPUT_MIN, INPUT_SIZE, TOOLBAR_H, WindowKind};
 use nanatype_core::Cmd;
 use nanatype_i18n::Locale;
 use nanatype_model::{Entrance, EntranceKind};
@@ -19,12 +18,6 @@ use nanatype_settings::{InputMode, Lock, Settings};
 fn compact_settings() -> Settings {
     let mut settings = Settings::default();
     settings.general.onboarding_done = true;
-    settings
-}
-
-fn preview_settings() -> Settings {
-    let mut settings = compact_settings();
-    settings.general.input_skin_preview = true;
     settings
 }
 
@@ -152,27 +145,6 @@ fn input_ui_contains_no_text_kind_buttons() {
 }
 
 #[test]
-fn the_input_skin_preview_plays_the_skins_animated_programs() {
-    let ui = Ui::new(
-        Arc::new(preview_settings()),
-        common::skin("nanatype.forest"),
-        Locale::ZhCn,
-    );
-    let mut session = common::session().mount(640, 240, move || input::input_window(ui));
-    session.set_gpu_renderers(nanatype::ui::sweep::renderers());
-    for _ in 0..3 {
-        session.flush().unwrap();
-    }
-    assert!(nanatype::ui::shader_effects::input_animating(*ui));
-    ui.settings
-        .update(|s| Arc::make_mut(s).general.input_skin_preview = false);
-    for _ in 0..3 {
-        session.flush().unwrap();
-    }
-    assert!(!nanatype::ui::shader_effects::input_animating(*ui));
-}
-
-#[test]
 fn slim_input_workbench_fits_default_and_minimum_sizes_with_single_top_toolbar() {
     let registry = common::registry();
     for locale in Locale::ALL {
@@ -181,7 +153,7 @@ fn slim_input_workbench_fits_default_and_minimum_sizes_with_single_top_toolbar()
                 (INPUT_SIZE.0 as u32, INPUT_SIZE.1 as u32, 1.0),
                 (INPUT_MIN.0 as u32, INPUT_MIN.1 as u32, 1.0),
                 (INPUT_SIZE.0 as u32, INPUT_SIZE.1 as u32, 1.5),
-                (920, 480, 2.0),
+                (920, 560, 2.0),
             ] {
                 let ui = Ui::new(
                     Arc::new(compact_settings()),
@@ -199,10 +171,35 @@ fn slim_input_workbench_fits_default_and_minimum_sizes_with_single_top_toolbar()
                 assert!(!shown(&session, "input-top-bar"));
                 assert!(!shown(&session, "input-drawer"));
                 assert!(!shown(&session, "input-overlay-layer"));
-                assert!(!shown(&session, "input-chat-pane"));
+                assert!(shown(&session, "input-title-bar"));
+                assert!(shown(&session, "input-chat"));
+                assert!(shown(&session, "input-composer-card"));
+
+                let titlebar = keyed(&session, "input-title-bar").bounds;
+                assert!((titlebar.width - w as f32).abs() <= 1.0 / scale);
+                for key in [
+                    "input-chat-filter",
+                    "input-titlebar-pin",
+                    "input-status-output",
+                    "input-status-appearance",
+                    "input-status-settings",
+                ] {
+                    let b = keyed(&session, key).bounds;
+                    assert!(
+                        b.width > 0.0
+                            && b.x >= 0.0
+                            && b.x + b.width <= w as f32 + 1.0 / scale
+                            && b.y >= 0.0
+                            && b.y + b.height <= titlebar.y + titlebar.height + 1.0 / scale,
+                        "{locale:?} dark={dark} {w}x{h} {scale}x {key}: {b:?}"
+                    );
+                }
 
                 let toolbar = keyed(&session, "input-toolbar").bounds;
-                assert!((toolbar.width - w as f32).abs() <= 1.0 / scale);
+                assert!(
+                    toolbar.width >= w as f32 - 20.0 && toolbar.width <= w as f32 + 1.0 / scale,
+                    "toolbar width at {w}x{h}: {toolbar:?}"
+                );
                 assert!((toolbar.height - TOOLBAR_H).abs() <= 1.0 / scale);
                 for key in [
                     "input-tb-stickers",
@@ -218,24 +215,21 @@ fn slim_input_workbench_fits_default_and_minimum_sizes_with_single_top_toolbar()
                         b.width > 0.0
                             && b.x >= 0.0
                             && b.x + b.width <= w as f32 + 1.0 / scale
-                            && b.y >= 0.0
+                            && b.y >= toolbar.y - 1.0 / scale
                             && b.y + b.height <= toolbar.y + toolbar.height + 1.0 / scale,
                         "{locale:?} dark={dark} {w}x{h} {scale}x {key}: {b:?}"
                     );
                 }
                 assert!(!shown(&session, "input-skin-preview-toggle"));
 
-                let port = keyed(&session, "input-preview-scroll").bounds;
                 let footer = keyed(&session, "input-actions").bounds;
-                assert!((port.width - w as f32).abs() <= 1.0 / scale);
-                assert!(port.height >= 48.0, "editor visible: {port:?}");
-                assert!((footer.y + footer.height - h as f32).abs() <= 1.0 / scale);
+                assert!(
+                    footer.y + footer.height <= h as f32 + 1.0 / scale
+                        && footer.y + footer.height >= h as f32 - 14.0,
+                    "footer near bottom at {w}x{h}: {footer:?}"
+                );
 
                 for key in [
-                    "input-status-chat",
-                    "input-status-output",
-                    "input-status-appearance",
-                    "input-status-settings",
                     "input-status-mode",
                     "input-character-picker",
                     "input-footer-send",
@@ -314,39 +308,35 @@ fn status_bar_lock_badge_and_multi_character_picker_reflect_state() {
 }
 
 #[test]
-fn expanded_upper_live_chat_stacks_above_toolbar_and_composer() {
+fn im_chat_pane_stacks_above_floating_composer_card() {
     let ui = Ui::new(
         Arc::new(compact_settings()),
         common::skin("nanatype.halo"),
         Locale::ZhCn,
     );
-    let expanded_h = (INPUT_SIZE.1 + CHAT_PANE_H) as u32;
     let mut session = common::session()
         .themed(false)
-        .mount(INPUT_SIZE.0 as u32, expanded_h, move || {
+        .mount(INPUT_SIZE.0 as u32, INPUT_SIZE.1 as u32, move || {
             input::input_window(ui)
         });
     settle(&mut session);
 
-    click_keyed(&mut session, "input-status-chat");
-    assert!(take_msgs(&mut session)
-        .into_iter()
-        .any(|m| matches!(m, Msg::Chat(ChatMsg::Toggle))));
+    assert!(shown(&session, "input-title-bar"));
+    assert!(shown(&session, "input-chat"));
+    assert!(shown(&session, "input-composer-card"));
 
-    ui.input_chat_open.set(true);
-    settle(&mut session);
-    assert!(shown(&session, "input-chat-pane"));
-
-    let chat_b = keyed(&session, "input-chat-pane").bounds;
+    let bar_b = keyed(&session, "input-title-bar").bounds;
+    let chat_b = keyed(&session, "input-chat").bounds;
+    let card_b = keyed(&session, "input-composer-card").bounds;
     let tb_b = keyed(&session, "input-toolbar").bounds;
-    let ed_b = keyed(&session, "input-preview-scroll").bounds;
+    let ed_b = keyed(&session, "input-composer-card").bounds;
     let ft_b = keyed(&session, "input-actions").bounds;
 
+    assert!(bar_b.y + bar_b.height <= chat_b.y + 2.0);
     assert!(chat_b.height >= 120.0, "chat pane height: {chat_b:?}");
-    assert!(chat_b.y + chat_b.height <= tb_b.y + 1.0);
-    assert!(tb_b.y + tb_b.height <= ed_b.y + 1.0);
-    assert!(ed_b.height >= 60.0, "composer height: {ed_b:?}");
-    assert!(ed_b.y + ed_b.height <= ft_b.y + 1.0);
+    assert!(chat_b.y + chat_b.height <= card_b.y + 1.0);
+    assert!(tb_b.y + tb_b.height <= ft_b.y + 1.0);
+    assert!(ed_b.height >= 110.0, "composer card height: {ed_b:?}");
 }
 
 #[test]
@@ -550,7 +540,6 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
     session.set_viewport(qw as u32, qh as u32, 1.0).unwrap();
     settle(&mut session);
     assert!(shown(&session, "input-overlay-quick-settings"));
-    assert!(shown(&session, "input-quick-skin-preview"));
     assert!(shown(&session, "input-quick-playbook"));
     assert!(shown(&session, "input-quick-cheatsheet"));
     click_keyed(&mut session, "input-quick-replay");
@@ -839,57 +828,6 @@ fn standalone_script_window_shows_empty_state_import_form_and_outline() {
 }
 
 #[test]
-fn fitted_preview_keeps_tall_canvases_scrollable_and_restores_full_size_when_space_returns() {
-    let skin = common::skin("nanatype.halo");
-    let mut settings = preview_settings();
-    settings.skin.overrides.region = Some([1200.0, 1800.0]);
-    let ui = Ui::new(Arc::new(settings), skin, Locale::ZhCn);
-    let mut session = common::session().mount(640, 260, move || input::input_window(ui));
-    for _ in 0..4 {
-        session.flush().unwrap();
-    }
-    let port = keyed(&session, "input-preview-scroll");
-    let canvas = StableNodeId::new(keyed(&session, "input-preview-canvas").id).unwrap();
-    let original = session
-        .document()
-        .context()
-        .world()
-        .layout_box(canvas)
-        .unwrap();
-    session
-        .scroll_by(2.0, port.bounds.y + 4.0, -10000.0, -10000.0)
-        .unwrap();
-    let world = session.document().context().world();
-    let offset = world
-        .scroll_offset(StableNodeId::new(port.id).unwrap())
-        .unwrap();
-    assert!(offset.x.abs() < 0.001);
-    assert!(offset.y > 0.0);
-
-    ui.settings
-        .update(|s| Arc::make_mut(s).general.input_skin_preview = false);
-    for _ in 0..4 {
-        session.flush().unwrap();
-    }
-    let offset = session
-        .document()
-        .context()
-        .world()
-        .scroll_offset(StableNodeId::new(port.id).unwrap())
-        .unwrap();
-    assert_eq!((offset.x, offset.y), (0.0, 0.0));
-
-    ui.settings
-        .update(|s| Arc::make_mut(s).general.input_skin_preview = true);
-    session.set_viewport(1800, 1200, 1.0).unwrap();
-    for _ in 0..4 {
-        session.flush().unwrap();
-    }
-    let fitted = keyed(&session, "input-preview-fit").bounds;
-    assert!((fitted.width - original.width).abs() < 0.1);
-}
-
-#[test]
 fn every_icon_in_the_toolbar_and_footer_has_a_tooltip() {
     let ui = Ui::new(
         Arc::new(compact_settings()),
@@ -898,7 +836,7 @@ fn every_icon_in_the_toolbar_and_footer_has_a_tooltip() {
     );
     let mut session = common::session()
         .themed(false)
-        .mount(960, 420, move || input::input_window(ui));
+        .mount(960, 520, move || input::input_window(ui));
     settle(&mut session);
 
     for key in [
@@ -933,7 +871,7 @@ fn every_icon_in_the_toolbar_and_footer_has_a_tooltip() {
         settle(&mut session);
     }
 
-    // Compact footer (< 560px) collapses status capsules to icon-only buttons with tooltips.
+    // Narrow IM width (< 420px / < 560px) collapses titlebar and mode capsules to icons with tooltips.
     let mut locked_settings = compact_settings();
     locked_settings.overlays.display.lock = Lock::Locked;
     let compact_ui = Ui::new(
@@ -943,10 +881,11 @@ fn every_icon_in_the_toolbar_and_footer_has_a_tooltip() {
     );
     let mut compact_session = common::session()
         .themed(false)
-        .mount(480, 180, move || input::input_window(compact_ui));
+        .mount(360, 380, move || input::input_window(compact_ui));
     settle(&mut compact_session);
     for key in [
-        "input-status-chat",
+        "input-chat-filter",
+        "input-titlebar-pin",
         "input-status-output",
         "input-status-unlock",
         "input-status-appearance",
@@ -957,7 +896,7 @@ fn every_icon_in_the_toolbar_and_footer_has_a_tooltip() {
         let node = keyed(&compact_session, key);
         let shown = tooltip_while_hovering(&mut compact_session, &node, 2);
         assert!(shown.iter().all(|&s| s), "compact {key}: {shown:?}");
-        compact_session.hover_xy(10.0, 90.0).unwrap();
+        compact_session.hover_xy(10.0, 200.0).unwrap();
         settle(&mut compact_session);
     }
 }

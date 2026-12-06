@@ -209,7 +209,8 @@ pub struct General {
     pub input_mode: InputMode,
     /// What happens when closing the main input window (`X`).
     pub close_action: CloseAction,
-    /// Show the draft inside the skin's stream canvas instead of a full editor.
+    /// Retired for the main Input window (IM composer always uses plain chat
+    /// typography); retained for config file backward compatibility.
     pub input_skin_preview: bool,
     /// Opacity of the summon hotkey's one-line quick input bar.
     pub quick_opacity: f32,

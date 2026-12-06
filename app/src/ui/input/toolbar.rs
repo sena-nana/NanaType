@@ -129,7 +129,7 @@ fn trigger_button(
 }
 
 /// `button` as the trigger of the popover `open` keeps.
-pub(super) fn opens(
+fn opens(
     button: IconButton,
     open: Signal<bool>,
 ) -> nana_ui::runtime::view::El<IconButton> {
@@ -137,42 +137,6 @@ pub(super) fn opens(
         let next = !open.get_untracked();
         open.set(next);
     })
-}
-
-/// A popover whose open state the app keeps, so items can close it.
-pub(in crate::ui) fn popover(
-    icon: nana_ui::runtime::Icon,
-    label: String,
-    width: f32,
-    open: Signal<bool>,
-    body: impl IntoView,
-) -> AnyView {
-    let face = trigger_button(icon, label.clone(), open).into_any();
-    popover_with(face, label, width, open, body)
-}
-
-/// [`popover`] behind its own face, which fills the trigger.
-fn popover_with(
-    face: AnyView,
-    label: String,
-    width: f32,
-    open: Signal<bool>,
-    body: impl IntoView,
-) -> AnyView {
-    widget(
-        Popover::new()
-            .trigger(label)
-            .placement(PopoverPlacement::Bottom)
-            .width(width)
-            .compact_trigger(true)
-            .bare_trigger(true),
-    )
-    .trigger(face)
-    .bind(move |p: &mut Popover| p.open = open.get())
-    .on(move |e: &PopoverToggled| open.set(e.open))
-    .on(move |_: &PopoverClosed| open.set(false))
-    .children(body)
-    .into_any()
 }
 
 /// An action menu behind a toolbar glyph.
@@ -469,8 +433,6 @@ pub(super) fn toolbar(ui: Ui) -> AnyView {
         let voice_split = widget(
             Stack::row(0.0)
                 .align(AlignSpec::Center)
-                .radius(nana_ui_core::RadiusTier::Sm)
-                .border(SemanticColorRole::BorderSoft, kit::HAIRLINE)
                 .with_layout(|l| l.flex_shrink = Some(0.0)),
         )
         .children((voice_btn, voice_options))
@@ -610,8 +572,7 @@ pub(super) fn toolbar(ui: Ui) -> AnyView {
             Stack::bar(0.0)
                 .gap_step(gap::step::HAIR)
                 .height(LengthSpec::Px(TOOLBAR_H))
-                .padding_step(inset::step::CHIP_X, inset::step::CHIP_Y)
-                .surface(SemanticColorRole::Surface)
+                .padding_xy(inset::CHIP_X, 2.0)
                 .align(AlignSpec::Center)
                 .with_layout(|l| l.flex_shrink = Some(0.0)),
         )
@@ -641,7 +602,7 @@ mod tests {
             .unwrap()
             .skin;
         for locale in [Locale::ZhCn, Locale::EnUs, Locale::JaJp] {
-            for width in [480, 560, 640, 720, 920, 1200] {
+            for width in [360, 440, 560, 640, 720, 920] {
                 for mode in [InputMode::Compose, InputMode::Mirror] {
                     for scale in [1.0, 1.5, 2.0] {
                         let mut settings = Settings::default();

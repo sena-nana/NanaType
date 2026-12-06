@@ -68,14 +68,8 @@ impl AppearanceState {
 impl super::App {
     /// Tint ordinary windows' system title bars with the application chrome.
     pub fn tint_captions(&self) {
-        for kind in [
-            crate::windows::WindowKind::Input,
-            crate::windows::WindowKind::Script,
-            crate::windows::WindowKind::Settings,
-        ] {
-            if let Some(handle) = self.shell.windows.handle(kind) {
-                crate::windows::tint_caption(handle, &self.appearance.theme);
-            }
+        if let Some(handle) = self.shell.windows.handle(crate::windows::WindowKind::Settings) {
+            crate::windows::tint_caption(handle, &self.appearance.theme);
         }
     }
 

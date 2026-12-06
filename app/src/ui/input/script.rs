@@ -238,73 +238,114 @@ pub(super) fn window(ui: Ui) -> AnyView {
     let width = signal(crate::windows::SCRIPT_SIZE.0);
     let show_read = signal(false);
 
-    let header = dynamic(
+    let title_leading = dynamic(
         move || (ui.locale.get(), ui.script.get()),
         move |(_, view)| {
             let count = view.as_ref().map(|view| {
-                crate::ui::kit::badge(
-                    ui.tr(
+                widget(
+                    Stack::row(0.0)
+                        .surface(SemanticColorRole::AccentSoft)
+                        .radius(nana_ui_core::RadiusTier::Full)
+                        .padding_xy(6.0, 2.0)
+                        .align(AlignSpec::Center)
+                        .with_layout(|l| {
+                            l.flex_shrink = Some(0.0);
+                            l.pointer_events = Some(PointerEventsSpec::None);
+                        }),
+                )
+                .children(widget(
+                    Text::new(ui.tr(
                         "script-outline-count",
                         &[
                             ("total", view.lines.len().into()),
                             ("sent", view.sent.into()),
                         ],
-                    ),
-                    Tone::Accent,
-                )
+                    ))
+                    .style(Type::Micro.style())
+                    .color(SemanticColorRole::AccentOnSoft),
+                ))
             });
-            let controls_bar = view.as_ref().map(|view| {
-                let title = widget(Stack::row(0.0).with_layout(grow_shrink)).children(widget(
-                    Text::new(view.title.clone())
+            widget(
+                Stack::row(0.0)
+                    .gap_step(gap::step::TIGHT)
+                    .align(AlignSpec::Center)
+                    .with_layout(|l| {
+                        l.flex_shrink = Some(1.0);
+                        l.min_width = Some(LengthSpec::Px(0.0));
+                        l.overflow_x = OverflowSpec::Hidden;
+                        l.hit_test = Some(nana_ui_core::HitTestBehavior::Drag);
+                        l.pointer_events = Some(PointerEventsSpec::None);
+                    }),
+            )
+            .children((
+                widget(IconGlyph::new(ti::FILE_TEXT).size(icon::SM).decorative()),
+                widget(Stack::row(0.0).with_layout(|l| {
+                    l.flex_shrink = Some(1.0);
+                    l.min_width = Some(LengthSpec::Px(0.0));
+                    l.overflow_x = OverflowSpec::Hidden;
+                    l.pointer_events = Some(PointerEventsSpec::None);
+                }))
+                .children(widget(
+                    Text::new(ui.now_t("window-script"))
                         .style(Type::Strong.style())
                         .truncating(),
-                ));
-                let step_controls = widget(
-                    Stack::row(0.0)
-                        .gap_step(gap::step::TIGHT)
-                        .align(AlignSpec::Center),
-                )
-                .children((
-                    title,
-                    label(progress(ui, view), Type::Small, SemanticColorRole::Muted),
-                    tool(ui, ti::ARROW_UP, "script-back", || msg(ScriptMsg::Back)),
-                    tool(ui, ti::ARROW_DOWN, "script-skip", || msg(ScriptMsg::Skip)),
-                    tool(ui, ti::REFRESH, "script-restart", || {
-                        msg(ScriptMsg::Restart)
-                    }),
-                ));
-                widget(
-                    Stack::column(0.0)
-                        .gap_step(gap::step::TIGHT)
-                        .width(LengthSpec::Fill),
-                )
-                .children((crate::ui::kit::rule(), step_controls))
-                .into_any()
-            });
+                )),
+                count,
+            ))
+            .into_any()
+        },
+    );
 
-            widget(
-                Stack::column(0.0)
+    let title_bar = widget(
+        nana_ui::runtime::AppTitleBar::new("")
+            .drag_enabled(true)
+            .show_window_controls(true),
+    )
+    .key("script-title-bar")
+    .leading(
+        widget(Stack::row(0.0).align(AlignSpec::Center).with_layout(|l| {
+            l.flex_shrink = Some(1.0);
+            l.min_width = Some(LengthSpec::Px(0.0));
+            l.overflow_x = OverflowSpec::Hidden;
+            l.hit_test = Some(nana_ui_core::HitTestBehavior::Drag);
+            l.pointer_events = Some(PointerEventsSpec::None);
+        }))
+        .children(title_leading),
+    );
+
+    let controls_header = dynamic(
+        move || (ui.locale.get(), ui.script.get()),
+        move |(_, view)| {
+            let Some(view) = view.as_ref() else {
+                return widget(Stack::row(0.0)).into_any();
+            };
+            let title = widget(Stack::row(0.0).with_layout(grow_shrink)).children(widget(
+                Text::new(view.title.clone())
+                    .style(Type::Strong.style())
+                    .truncating(),
+            ));
+            let step_controls = widget(
+                Stack::row(0.0)
                     .gap_step(gap::step::TIGHT)
+                    .align(AlignSpec::Center)
                     .padding_step(inset::step::BAR_X, inset::step::BAR_Y)
                     .surface(SemanticColorRole::Surface)
                     .width(LengthSpec::Fill)
                     .with_layout(|l| l.flex_shrink = Some(0.0)),
             )
             .children((
-                widget(
-                    Stack::row(0.0)
-                        .gap_step(gap::step::TIGHT)
-                        .align(AlignSpec::Center)
-                        .width(LengthSpec::Fill),
-                )
-                .children((
-                    widget(IconGlyph::new(ti::FILE_TEXT).size(icon::LG).decorative()),
-                    widget(Text::new(ui.now_t("window-script")).style(Type::Title.style())),
-                    widget(Stack::spacer()),
-                    count,
-                )),
-                controls_bar,
-            ))
+                title,
+                label(progress(ui, view), Type::Small, SemanticColorRole::Muted),
+                tool(ui, ti::ARROW_UP, "script-back", || msg(ScriptMsg::Back)),
+                tool(ui, ti::ARROW_DOWN, "script-skip", || msg(ScriptMsg::Skip)),
+                tool(ui, ti::REFRESH, "script-restart", || {
+                    msg(ScriptMsg::Restart)
+                }),
+            ));
+            widget(Stack::column(0.0).width(LengthSpec::Fill).with_layout(|l| {
+                l.flex_shrink = Some(0.0);
+            }))
+            .children((step_controls, crate::ui::kit::rule()))
             .into_any()
         },
     );
@@ -463,8 +504,7 @@ pub(super) fn window(ui: Ui) -> AnyView {
     )
     .visible(move || !form_open(ui))
     .children((
-        header,
-        crate::ui::kit::rule(),
+        controls_header,
         empty_center,
         widget(ScrollView::new(ScrollAxes::Vertical).with_layout(|l| {
             l.width = Some(LengthSpec::Fill);
@@ -498,7 +538,12 @@ pub(super) fn window(ui: Ui) -> AnyView {
             width.set(e.width);
         }
     })
-    .children((outline_pane, import_pane_for(ui, Some(width))))
+    .children((
+        title_bar,
+        crate::ui::kit::rule(),
+        outline_pane,
+        import_pane_for(ui, Some(width)),
+    ))
     .into_any()
 }
 

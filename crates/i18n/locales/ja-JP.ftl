@@ -1,7 +1,7 @@
 # Shared UI strings (nanatype-frame).
 
 ## エディター
-editor-placeholder = ここにセリフを入力… @ で視聴者、/ でマーカーと演出
+editor-placeholder = セリフを入力… @ で視聴者、/ でマーカーや演出
 editor-source-placeholder = [b]マークアップ[/b]で編集できます。例：[shake]わっ！[/shake][wait=500]
 editor-source-label = マークアップのソース
 editor-label = セリフ

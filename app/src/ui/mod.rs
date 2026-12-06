@@ -677,7 +677,7 @@ impl Ui {
             archive: signal(Arc::new(crate::archive::View::default())),
             backup: signal(Arc::new(crate::app::backup::View::default())),
             input_popup: signal(InputPopupPanel::None),
-            input_chat_open: signal(false),
+            input_chat_open: signal(true),
             close_prompt_open: signal(false),
             input_no_output_hint: signal(false),
             settings_search,

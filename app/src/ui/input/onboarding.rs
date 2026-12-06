@@ -32,11 +32,11 @@ const LANG_PICKER_W: f32 = 112.0;
 pub(super) enum CoachTarget {
     /// Step 0: Type in the editor & press Enter / Send.
     Composer,
-    /// Step 1: Click bottom `外观` capsule to set speaker name & pick skin.
+    /// Step 1: Click top-bar `外观` capsule to pick skin & profile (or bottom speaker icon to rename).
     Appearance,
-    /// Step 2: Click bottom `直播输出` or `窗口` capsule to enable OBS / Display window.
+    /// Step 2: Click top-bar `直播` capsule to enable OBS / Display window.
     Output,
-    /// Step 3: Explore top authoring icons and bottom `弹幕` / `玩法指南`.
+    /// Step 3: Explore composer authoring icons and always-visible chat feed.
     ToolsAndMore,
 }
 
@@ -95,15 +95,13 @@ fn step_done_key(ui: Ui, step: u8) -> Option<&'static str> {
                 || ui.settings
                     .with(|s| s.output.display.enabled || s.overlays.display.visible)
         }
-        _ => {
-            matches!(
-                popup,
-                InputPopupPanel::Stickers
-                    | InputPopupPanel::Phrases
-                    | InputPopupPanel::Effects
-                    | InputPopupPanel::Playbook
-            ) || ui.input_chat_open.get()
-        }
+        _ => matches!(
+            popup,
+            InputPopupPanel::Stickers
+                | InputPopupPanel::Phrases
+                | InputPopupPanel::Effects
+                | InputPopupPanel::Playbook
+        ),
     };
     done.then_some(match step {
         0 => "onboard-done-typed",
@@ -116,8 +114,8 @@ fn step_done_key(ui: Ui, step: u8) -> Option<&'static str> {
 fn step_meta(step: u8) -> (nana_ui::runtime::Icon, &'static str, &'static str) {
     match step {
         0 => (ti::ARROW_DOWN, "onboard-step-try", "onboard-cue-type-below"),
-        1 => (ti::ARROW_DOWN, "onboard-step-appearance", "onboard-cue-appearance"),
-        2 => (ti::ARROW_DOWN, "onboard-step-stream", "onboard-cue-output"),
+        1 => (ti::ARROW_UP, "onboard-step-appearance", "onboard-cue-appearance"),
+        2 => (ti::ARROW_UP, "onboard-step-stream", "onboard-cue-output"),
         _ => (ti::SPARKLES, "onboard-step-tools", "onboard-cue-tools"),
     }
 }
@@ -165,6 +163,7 @@ fn header_row(ui: Ui) -> AnyView {
     widget(
         Stack::row(0.0)
             .gap_step(gap::step::TIGHT)
+            .wrap(true)
             .align(AlignSpec::Center)
             .width(LengthSpec::Fill),
     )
@@ -451,6 +450,7 @@ fn coach_card(ui: Ui) -> AnyView {
     widget(
         Stack::row(0.0)
             .gap_step(gap::step::CONTROL)
+            .wrap(true)
             .padding_step(inset::step::BAR_X, inset::step::BAR_Y)
             .surface(SemanticColorRole::AccentSoft)
             .border(SemanticColorRole::Accent, kit::HAIRLINE)

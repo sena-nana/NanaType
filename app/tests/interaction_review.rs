@@ -17,9 +17,7 @@ use nanatype::ui::{
     self, InputPopupPanel, Ui, input,
     settings::{self, Page},
 };
-use nanatype::windows::{
-    CHAT_PANE_H, INPUT_MIN, INPUT_SIZE, ONBOARDING_BAR_H, SCRIPT_SIZE, TRAY_HINT_SIZE, WindowKind,
-};
+use nanatype::windows::{INPUT_MIN, INPUT_SIZE, SCRIPT_SIZE, TRAY_HINT_SIZE, WindowKind};
 use nanatype_core::{DisplayView, HistoryRow, script::LineState};
 use nanatype_i18n::Locale;
 use nanatype_model::{
@@ -216,7 +214,7 @@ fn compact_settings() -> Settings {
 #[test]
 fn journey_a_in_input_onboarding_coach_and_slim_workbench() {
     // Fresh launch with onboarding_done = false renders interactive coach strip right inside Input.
-    let (ow, oh) = (INPUT_SIZE.0 as u32, (INPUT_SIZE.1 + ONBOARDING_BAR_H) as u32);
+    let (ow, oh) = (INPUT_SIZE.0 as u32, INPUT_SIZE.1 as u32);
     let mut coach = ReviewSession::new(
         Locale::ZhCn,
         false,
@@ -280,7 +278,7 @@ fn journey_a_in_input_onboarding_coach_and_slim_workbench() {
     assert!(coach.ui.settings.with_untracked(|s| s.general.onboarding_done));
     assert_eq!(ui::effective_input_popup(coach.ui), InputPopupPanel::None);
 
-    // Slim Input Workbench (640x180 default, Light)
+    // Slim Input Workbench (440x520 default, Light)
     let mut wb = ReviewSession::new(
         Locale::ZhCn,
         false,
@@ -290,11 +288,13 @@ fn journey_a_in_input_onboarding_coach_and_slim_workbench() {
         INPUT_SIZE.1 as u32,
         input::input_window,
     );
+    wb.assert_in_viewport("input-title-bar");
+    wb.assert_in_viewport("input-composer-card");
     wb.assert_in_viewport("input-toolbar");
     wb.assert_in_viewport("input-actions");
     wb.capture("review_workbench_idle_light");
 
-    // Dark + 1.5x DPI + min size 480x156
+    // Dark + 1.5x DPI + min size 360x380
     let mut dark_wb = ReviewSession::new(
         Locale::ZhCn,
         true,
@@ -306,9 +306,10 @@ fn journey_a_in_input_onboarding_coach_and_slim_workbench() {
     );
     dark_wb.capture("review_workbench_idle_dark_150");
     dark_wb.resize(INPUT_MIN.0 as u32, INPUT_MIN.1 as u32);
+    dark_wb.assert_in_viewport("input-title-bar");
     dark_wb.assert_in_viewport("input-toolbar");
     dark_wb.assert_in_viewport("input-actions");
-    dark_wb.capture("review_workbench_min_480x156_dark");
+    dark_wb.capture("review_workbench_min_360x380_dark");
 
     for (locale, name) in [
         (Locale::EnUs, "review_workbench_idle_en"),
@@ -410,7 +411,6 @@ fn journey_b_floating_popups_and_appearance_cards() {
     // 4. Quick Settings popup
     r.ui.input_popup.set(InputPopupPanel::QuickSettings);
     r.sync_popup_viewport();
-    r.assert_in_viewport("input-quick-skin-preview");
     r.assert_in_viewport("input-quick-replay");
     r.assert_in_viewport("input-quick-playbook");
     r.assert_in_viewport("input-quick-cheatsheet");
@@ -576,16 +576,15 @@ fn journey_c_banners_close_dialog_and_tray_hint() {
 
 #[test]
 fn journey_d_expanded_qq_chat_and_script_window() {
-    // QQ-style expanded upper live chat inside Input (populated, Dark theme)
+    // Populated IM live chat inside Input (Dark theme)
     let mut chat_wb = ReviewSession::new(
         Locale::ZhCn,
         true,
         1.0,
         compact_settings(),
         INPUT_SIZE.0 as u32,
-        (INPUT_SIZE.1 + CHAT_PANE_H) as u32,
+        INPUT_SIZE.1 as u32,
         move |ui| {
-            ui.input_chat_open.set(true);
             ui.history.set(Arc::new(vec![HistoryRow {
                 key: 1,
                 item: HistoryItem {
@@ -605,7 +604,8 @@ fn journey_d_expanded_qq_chat_and_script_window() {
             input::input_window(ui)
         },
     );
-    chat_wb.assert_in_viewport("input-chat-pane");
+    chat_wb.assert_in_viewport("input-chat");
+    chat_wb.assert_in_viewport("input-composer-card");
     chat_wb.assert_in_viewport("input-toolbar");
     chat_wb.assert_in_viewport("input-actions");
     assert!(chat_wb.maybe_keyed("chat-empty-connect").is_none());
@@ -617,11 +617,8 @@ fn journey_d_expanded_qq_chat_and_script_window() {
         1.0,
         compact_settings(),
         INPUT_SIZE.0 as u32,
-        (INPUT_SIZE.1 + CHAT_PANE_H) as u32,
-        move |ui| {
-            ui.input_chat_open.set(true);
-            input::input_window(ui)
-        },
+        INPUT_SIZE.1 as u32,
+        input::input_window,
     );
     chat_empty_wb.assert_in_viewport("chat-empty-connect");
     chat_empty_wb.capture("review_workbench_chat_empty_light");

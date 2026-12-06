@@ -3,13 +3,12 @@
 use std::sync::Arc;
 
 use nana_ui::runtime::view::{AnyView, IntoView, widget};
-use nana_ui::runtime::{Stack, Text};
+use nana_ui::runtime::{NodeStyle, Stack, Text};
 use nana_ui_core::{
     AlignSpec, BackgroundImage, BackgroundImageFit, JustifySpec, LengthSpec, RadiusTier,
 };
 
 use super::Stage;
-use super::kit::Type;
 
 /// A round avatar: the name's first letter on the accent colour, with the
 /// picture (when there is one) laid over it, so a picture that is still
@@ -23,11 +22,13 @@ pub fn asset_avatar(
     size: f32,
     accent: [f32; 4],
 ) -> AnyView {
-    let mut st = Type::Brand.style();
+    let mut st = NodeStyle::default();
     {
         let l = Arc::make_mut(&mut st.layout);
-        // The initial scales with the avatar.
-        l.font_size = Some(size * 0.45);
+        // Scale initial with avatar size without a TypeRole override resetting font_size.
+        l.font_size = Some((size * 0.48).round().max(10.0));
+        l.font_weight = Some(700);
+        l.line_height = Some(nana_ui_core::LineHeightSpec::Relative(1.0));
         l.paint_colors.color = Some(nana_ui_core::PaintColor::srgb([1.0; 4]));
     }
     let initial = name.chars().next().map(String::from).unwrap_or_default();

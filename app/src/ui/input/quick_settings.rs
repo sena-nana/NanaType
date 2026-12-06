@@ -3,7 +3,7 @@
 use nana_ui::ButtonKind;
 use nana_ui::icons_tabler as ti;
 use nana_ui::runtime::view::{AnyView, IntoView, widget};
-use nana_ui::runtime::{Activate, Button, Stack, Switch, Text, ToggleChanged};
+use nana_ui::runtime::{Activate, Button, Stack, Text};
 use nana_ui_core::{AlignSpec, ControlSize, LengthSpec, RadiusTier};
 use nanatype_core::Cmd;
 
@@ -75,27 +75,12 @@ pub(super) fn card(ui: Ui) -> AnyView {
         |s| s.sound.keystroke,
         |s, v| s.sound.keystroke = v,
     );
-    let preview_label = ui.now_t("input-skin-preview");
-    let preview_initial = ui
-        .settings
-        .with_untracked(|s| s.general.input_skin_preview);
-    let skin_preview_switch = widget(Switch::new("", preview_initial).accessible_name(preview_label.clone()))
-        .key("input-quick-skin-preview")
-        .bind(move |s: &mut Switch| {
-            s.checked = ui.settings.with(|cfg| cfg.general.input_skin_preview);
-        })
-        .on_cx(|_, e: &ToggleChanged, cx| {
-            let v = e.checked;
-            cx.dispatch_program_all(controls::edit(move |s| s.general.input_skin_preview = v));
-        })
-        .into_any();
 
     let main_card = widget(kit::card_frame(RadiusTier::Lg).width(LengthSpec::Fill)).children(
         kit::divided(vec![
             quick_row(ui.now_t("playback-speed"), speed_slider),
             quick_row(ui.now_t("playback-volume"), volume_slider),
             quick_row(ui.now_t("playback-keystroke"), keystroke_switch),
-            quick_row(preview_label, skin_preview_switch),
             quick_row(ui.now_t("wb-quick-playback"), playback_actions),
         ]),
     );

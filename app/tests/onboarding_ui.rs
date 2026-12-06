@@ -15,7 +15,7 @@ use nana_ui_devtools::agent::{AccessibilityDumpNode, RuntimeAgentSession};
 use nana_ui_core::LengthSpec;
 use nanatype::msg::{ChatMsg, EditorMsg, GlobalAction, Msg, ScriptMsg, SpeechMsg, WindowMsg};
 use nanatype::ui::{InputPopupPanel, Ui, empty_state, input, playbook};
-use nanatype::windows::{INPUT_SIZE, ONBOARDING_BAR_H, WindowKind};
+use nanatype::windows::{INPUT_SIZE, WindowKind};
 use nanatype_core::{Cmd, DisplayView};
 use nanatype_i18n::Locale;
 use nanatype_model::{Entrance, EntranceKind};
@@ -164,13 +164,13 @@ fn onboarding_coach_strip_collapses_when_done() {
         false,
         false,
         INPUT_SIZE.0 as u32,
-        (INPUT_SIZE.1 + ONBOARDING_BAR_H) as u32,
+        INPUT_SIZE.1 as u32,
         input::input_window,
     );
-    assert_eq!(input::desired_extra_height(h.ui), ONBOARDING_BAR_H);
+    assert_eq!(input::desired_extra_height(h.ui), 0.0);
     let strip = h.keyed("input-onboarding").bounds;
-    let toolbar = h.keyed("input-toolbar").bounds;
-    assert!(strip.height > 0.0 && strip.y + strip.height <= toolbar.y + 0.5);
+    let composer = h.keyed("input-composer-card").bounds;
+    assert!(strip.height > 0.0 && strip.y + strip.height <= composer.y + 0.5);
 
     h.click_keyed("onboard-skip-button");
     h.apply_edits();
@@ -184,12 +184,12 @@ fn onboarding_coach_strip_collapses_when_done() {
 
 #[test]
 fn onboarding_four_steps_guide_real_input_controls_and_popups() {
-    let (w, h_px) = (INPUT_SIZE.0 as u32, (INPUT_SIZE.1 + ONBOARDING_BAR_H) as u32);
+    let (w, h_px) = (INPUT_SIZE.0 as u32, INPUT_SIZE.1 as u32);
     let mut h = Harness::new(Locale::ZhCn, false, false, w, h_px, input::input_window);
 
-    // Coach strip & workbench fit cleanly above toolbar without clipping.
+    // Coach strip & workbench fit cleanly inside the IM window without clipping.
     let strip = h.keyed("input-onboarding");
-    assert!(strip.bounds.width > 200.0 && strip.bounds.height <= ONBOARDING_BAR_H + 0.5);
+    assert!(strip.bounds.width > 200.0 && strip.bounds.height > 0.0);
     assert!(strip.bounds.x + strip.bounds.width <= w as f32 + 0.5);
 
     // Language switcher inside the coach strip updates s.general.locale.

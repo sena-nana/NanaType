@@ -10,8 +10,8 @@ use nana_ui::runtime::{
     ScrollView, Stack, StatusBadge, Switch, Text, TextChanged, ToggleChanged,
 };
 use nana_ui_core::{
-    AlignSpec, BackgroundImage, ControlSize, JustifySpec, LengthSpec, OverflowSpec, PositionSpec,
-    RadiusTier, SemanticColorRole, StatusTone,
+    AlignSpec, BackgroundImage, ControlSize, HitTestBehavior, JustifySpec, LengthSpec,
+    OverflowSpec, PointerEventsSpec, PositionSpec, RadiusTier, SemanticColorRole, StatusTone,
 };
 use nanatype_settings::{InputMode, Lock, Settings};
 
@@ -22,17 +22,20 @@ use crate::ui::settings::{Page, controls};
 use crate::ui::{I18N, InputPopupPanel, LinkState};
 use crate::windows::WindowKind;
 
-/// Number of skin thumbnail columns inside the Appearance popup grid.
-const SKIN_GRID_COLS: f32 = 3.0;
 /// Gap between skin thumbnail cards.
 const SKIN_GRID_GAP: f32 = gap::CONTROL;
 /// Height of the miniature preview well inside each skin thumbnail card.
 const SKIN_THUMB_H: f32 = 72.0;
 /// Inner padding of each skin thumbnail card.
 const SKIN_CARD_PAD: f32 = nana_ui::theme::space::SM;
-/// Column percentage width (`100 / 3`) and sub-pixel rounding guard for 3-column wrapping.
-const GRID_COL_PCT: f32 = 100.0 / SKIN_GRID_COLS;
-const GRID_COL_OFFSET: f32 = -(SKIN_GRID_GAP * (SKIN_GRID_COLS - 1.0) / SKIN_GRID_COLS) - 0.5;
+/// Width below which top-bar status capsules fold to icons with tooltips.
+const COMPACT_TITLEBAR_BELOW: f32 = 560.0;
+/// Diameter of compact icon-only controls in the 36px `AppTitleBar`.
+const COMPACT_CAPSULE_TARGET: f32 = 26.0;
+/// Horizontal padding inside a labeled status capsule.
+const CAPSULE_PAD_X: f32 = 6.0;
+/// Maximum width of the skin name inside the Appearance status capsule.
+const SKIN_LABEL_MAX_W: f32 = 68.0;
 
 /// Whether any broadcast overlay (`Display`, `PeerDisplay`, `History`, `Danmaku`) is locked.
 pub(super) fn any_overlay_locked(s: &Settings) -> bool {
@@ -84,7 +87,18 @@ pub(super) fn unlock_badge_button(ui: Ui) -> AnyView {
         .colors_from_style()
         .size(ControlSize::Small)
         .with_tooltip(label);
-    Arc::make_mut(&mut b.style.layout).flex_shrink = Some(0.0);
+    {
+        let l = Arc::make_mut(&mut b.style.layout);
+        l.width = Some(LengthSpec::Px(COMPACT_CAPSULE_TARGET));
+        l.min_width = Some(LengthSpec::Px(COMPACT_CAPSULE_TARGET));
+        l.height = Some(LengthSpec::Px(COMPACT_CAPSULE_TARGET));
+        l.min_height = Some(LengthSpec::Px(COMPACT_CAPSULE_TARGET));
+        l.padding_left = Some(LengthSpec::Px(0.0));
+        l.padding_right = Some(LengthSpec::Px(0.0));
+        l.padding_top = Some(LengthSpec::Px(0.0));
+        l.padding_bottom = Some(LengthSpec::Px(0.0));
+        l.flex_shrink = Some(0.0);
+    }
     b.style.radius = Some(RadiusTier::Full);
     FramePaint::WARNING.apply(&mut b.style);
     widget(b)
@@ -102,6 +116,418 @@ pub(super) fn unlock_badge_button(ui: Ui) -> AnyView {
                 }
             }));
         })
+        .into_any()
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum CapsuleTone {
+    Normal,
+    Active,
+    Highlighted,
+    Warning,
+}
+
+fn apply_capsule_style(base: &NodeStyle, tone: CapsuleTone, compact: bool) -> NodeStyle {
+    let mut st = base.clone();
+    {
+        let l = Arc::make_mut(&mut st.layout);
+        if compact {
+            l.width = Some(LengthSpec::Px(COMPACT_CAPSULE_TARGET));
+            l.min_width = Some(LengthSpec::Px(COMPACT_CAPSULE_TARGET));
+            l.height = Some(LengthSpec::Px(COMPACT_CAPSULE_TARGET));
+            l.min_height = Some(LengthSpec::Px(COMPACT_CAPSULE_TARGET));
+            l.padding_left = Some(LengthSpec::Px(0.0));
+            l.padding_right = Some(LengthSpec::Px(0.0));
+            l.padding_top = Some(LengthSpec::Px(0.0));
+            l.padding_bottom = Some(LengthSpec::Px(0.0));
+        } else {
+            l.padding_left = Some(LengthSpec::Px(CAPSULE_PAD_X));
+            l.padding_right = Some(LengthSpec::Px(CAPSULE_PAD_X));
+            l.padding_top = Some(LengthSpec::Px(gap::HAIR));
+            l.padding_bottom = Some(LengthSpec::Px(gap::HAIR));
+        }
+        l.flex_shrink = Some(0.0);
+    }
+    st.radius = Some(RadiusTier::Full);
+    match tone {
+        CapsuleTone::Active | CapsuleTone::Highlighted => FramePaint::CHOSEN.apply(&mut st),
+        CapsuleTone::Warning => FramePaint::WARNING.apply(&mut st),
+        CapsuleTone::Normal if compact => {
+            st.background = None;
+            st.border = None;
+            st.foreground = Some(SemanticColorRole::Muted);
+            st.interaction.hovered.background = Some(SemanticColorRole::Hover);
+            st.interaction.hovered.foreground = Some(SemanticColorRole::Text);
+            st.interaction.hovered.border = None;
+        }
+        CapsuleTone::Normal => FramePaint::CAPSULE.apply(&mut st),
+    }
+    if tone == CapsuleTone::Highlighted {
+        st = st.ring(SemanticColorRole::Accent, super::onboarding::COACH_RING);
+    }
+    st
+}
+
+pub(super) struct CapsuleContent {
+    pub(super) dot: Option<AnyView>,
+    pub(super) glyph: nana_ui::runtime::Icon,
+    pub(super) text: Option<AnyView>,
+}
+
+pub(super) fn status_capsule(
+    key: &'static str,
+    accessible_label: String,
+    compact: bool,
+    content: CapsuleContent,
+    tone: impl Fn() -> CapsuleTone + Send + Sync + 'static,
+    on_press: impl Fn() -> Msg + Send + 'static,
+) -> AnyView {
+    if compact {
+        let b = IconButton::new(content.glyph, accessible_label.clone())
+            .colors_from_style()
+            .size(ControlSize::Small)
+            .with_tooltip(accessible_label);
+        let base = b.style.clone();
+        let tooltip = b.tooltip.clone();
+        let btn = widget(b)
+            .key(key)
+            .bind(move |b: &mut IconButton| {
+                let current_tone = tone();
+                let style = apply_capsule_style(&base, current_tone, true);
+                if b.style != style {
+                    b.style = style;
+                }
+                let tip = if current_tone == CapsuleTone::Active {
+                    None
+                } else {
+                    tooltip.clone()
+                };
+                if b.tooltip != tip {
+                    b.tooltip = tip;
+                }
+            })
+            .on_cx(move |_, _: &Activate, cx| cx.dispatch_program_all(on_press()));
+        if let Some(dot) = content.dot {
+            let badge = widget(Stack::row(0.0).with_layout(|l| {
+                l.position = PositionSpec::Absolute;
+                l.offset_right = Some(LengthSpec::Px(3.0));
+                l.offset_top = Some(LengthSpec::Px(3.0));
+                l.pointer_events = Some(PointerEventsSpec::None);
+            }))
+            .children(dot);
+            return widget(Stack::row(0.0).with_layout(|l| {
+                l.position = PositionSpec::Relative;
+                l.flex_shrink = Some(0.0);
+            }))
+            .children((btn, badge))
+            .into_any();
+        }
+        return btn.into_any();
+    }
+
+    let mut row_items: Vec<AnyView> = Vec::new();
+    if let Some(dot) = content.dot {
+        row_items.push(dot);
+    }
+    row_items.push(widget(IconGlyph::new(content.glyph).size(icon::SM).decorative()).into_any());
+    if let Some(text) = content.text {
+        row_items.push(text);
+    }
+    let row = widget(
+        Stack::row(0.0)
+            .gap_step(gap::step::HAIR)
+            .align(AlignSpec::Center),
+    )
+    .children(row_items);
+    let b = Button::new("")
+        .accessible_name(accessible_label)
+        .kind(ButtonKind::Ghost)
+        .size(ControlSize::Small);
+    let base = b.style.clone();
+    widget(b.style(apply_capsule_style(&base, CapsuleTone::Normal, false)))
+        .key(key)
+        .bind(move |b: &mut Button| {
+            let style = apply_capsule_style(&base, tone(), false);
+            if b.style != style {
+                b.style = style;
+            }
+        })
+        .children(row)
+        .on_cx(move |_, _: &Activate, cx| cx.dispatch_program_all(on_press()))
+        .into_any()
+}
+
+pub(super) fn toggle_popup_msg(ui: Ui, panel: InputPopupPanel) -> Msg {
+    panel.toggled(ui).show_msg(ui)
+}
+
+fn popup_status_capsule(
+    ui: Ui,
+    key: &'static str,
+    glyph: nana_ui::runtime::Icon,
+    label_key: &'static str,
+    panel: InputPopupPanel,
+    coach: Option<super::onboarding::CoachTarget>,
+    compact: bool,
+) -> AnyView {
+    let label = ui.now_t(label_key);
+    let text = Some(
+        widget(Text::new(label.clone()).decorative().style(Type::Micro.style())).into_any(),
+    );
+    status_capsule(
+        key,
+        label,
+        compact,
+        CapsuleContent {
+            dot: None,
+            glyph,
+            text,
+        },
+        move || {
+            if crate::ui::effective_input_popup(ui) == panel {
+                CapsuleTone::Active
+            } else if coach.is_some_and(|t| super::onboarding::is_target(ui, t)) {
+                CapsuleTone::Highlighted
+            } else {
+                CapsuleTone::Normal
+            }
+        },
+        move || toggle_popup_msg(ui, panel),
+    )
+}
+
+fn appearance_status_capsule(ui: Ui, compact: bool) -> AnyView {
+    dynamic(
+        move || {
+            (
+                ui.locale.get(),
+                ui.settings.with(|s| s.skin.id.clone()),
+                ui.skins.with(|rows| rows.len()),
+            )
+        },
+        move |(_, _, _)| {
+            let skin_name = active_skin_name(ui);
+            let accessible = format!("{} · {skin_name}", ui.now_t("wb-appearance"));
+            let mut label_style = Type::Micro.style();
+            Arc::make_mut(&mut label_style.layout).max_width =
+                Some(LengthSpec::Px(SKIN_LABEL_MAX_W));
+            let text = Some(
+                widget(Text::new(skin_name).decorative().style(label_style).truncating())
+                    .into_any(),
+            );
+            status_capsule(
+                "input-status-appearance",
+                accessible,
+                compact,
+                CapsuleContent {
+                    dot: None,
+                    glyph: ti::PALETTE,
+                    text,
+                },
+                move || {
+                    if crate::ui::effective_input_popup(ui) == InputPopupPanel::Appearance {
+                        CapsuleTone::Active
+                    } else if super::onboarding::is_target(
+                        ui,
+                        super::onboarding::CoachTarget::Appearance,
+                    ) {
+                        CapsuleTone::Highlighted
+                    } else {
+                        CapsuleTone::Normal
+                    }
+                },
+                move || toggle_popup_msg(ui, InputPopupPanel::Appearance),
+            )
+        },
+    )
+    .into_any()
+}
+
+fn output_status_capsule(ui: Ui, compact: bool) -> AnyView {
+    let dot = widget(kit::dot_frame())
+        .bind(move |s: &mut Stack| {
+            *s = kit::dot_frame().surface(output_tone(ui).role());
+        })
+        .into_any();
+    let short_label = ui.now_t("wb-live");
+    let accessible = ui.now_t("wb-live-tooltip");
+    let text = Some(
+        widget(Text::new(short_label).decorative().style(Type::Micro.style())).into_any(),
+    );
+    status_capsule(
+        "input-status-output",
+        accessible,
+        compact,
+        CapsuleContent {
+            dot: Some(dot),
+            glyph: ti::BROADCAST,
+            text,
+        },
+        move || {
+            if crate::ui::effective_input_popup(ui) == InputPopupPanel::Output {
+                CapsuleTone::Active
+            } else if super::onboarding::is_target(ui, super::onboarding::CoachTarget::Output) {
+                CapsuleTone::Highlighted
+            } else {
+                CapsuleTone::Normal
+            }
+        },
+        move || toggle_popup_msg(ui, InputPopupPanel::Output),
+    )
+}
+
+fn pin_button(ui: Ui) -> AnyView {
+    let label = ui.now_t("windows-on-top");
+    let initial = ui.settings.with_untracked(|s| s.overlays.input.always_on_top);
+    let mut btn = IconButton::new(if initial { ti::PINNED } else { ti::PIN }, label.clone())
+        .size(ControlSize::Small)
+        .with_tooltip(label);
+    {
+        let l = Arc::make_mut(&mut btn.style.layout);
+        l.width = Some(LengthSpec::Px(COMPACT_CAPSULE_TARGET));
+        l.min_width = Some(LengthSpec::Px(COMPACT_CAPSULE_TARGET));
+        l.height = Some(LengthSpec::Px(COMPACT_CAPSULE_TARGET));
+        l.min_height = Some(LengthSpec::Px(COMPACT_CAPSULE_TARGET));
+        l.padding_left = Some(LengthSpec::Px(0.0));
+        l.padding_right = Some(LengthSpec::Px(0.0));
+        l.padding_top = Some(LengthSpec::Px(0.0));
+        l.padding_bottom = Some(LengthSpec::Px(0.0));
+        l.flex_shrink = Some(0.0);
+    }
+    btn.style.radius = Some(RadiusTier::Full);
+    widget(btn)
+        .key("input-titlebar-pin")
+        .bind(move |b: &mut IconButton| {
+            let on = ui.settings.with(|s| s.overlays.input.always_on_top);
+            let next_icon = if on { ti::PINNED } else { ti::PIN };
+            if b.icon != next_icon {
+                b.icon = next_icon;
+            }
+            if b.selected != on {
+                b.selected = on;
+            }
+        })
+        .on_cx(|_, _: &Activate, cx| {
+            cx.dispatch_program_all(controls::edit(|s| {
+                s.overlays.input.always_on_top = !s.overlays.input.always_on_top;
+            }));
+        })
+        .into_any()
+}
+
+/// Custom 36px IM titlebar for `WindowKind::Input`, hosting danmaku connection
+/// status + filter popover on the left and Pin / Live / Appearance / Settings
+/// controls + window chrome buttons on the right.
+pub(super) fn title_bar(ui: Ui) -> AnyView {
+    title_bar_with(ui, None)
+}
+
+fn title_bar_with(ui: Ui, native_controls_override: Option<bool>) -> AnyView {
+    let import_active = move || super::script::form_open(ui) && !ui.script_window_open.get();
+    let leading_body = dynamic(
+        move || (import_active(), ui.locale.get()),
+        move |(importing, _)| {
+            if *importing {
+                return widget(
+                    Stack::row(0.0)
+                        .gap_step(gap::step::TIGHT)
+                        .align(AlignSpec::Center)
+                        .with_layout(|l| {
+                            l.flex_shrink = Some(1.0);
+                            l.min_width = Some(LengthSpec::Px(0.0));
+                            l.overflow_x = OverflowSpec::Hidden;
+                            l.hit_test = Some(HitTestBehavior::Drag);
+                            l.pointer_events = Some(PointerEventsSpec::None);
+                        }),
+                )
+                .children((
+                    widget(IconGlyph::new(ti::FILE_IMPORT).size(icon::SM).decorative()),
+                    widget(
+                        Text::new(ui.now_t("script-import"))
+                            .style(Type::Strong.style())
+                            .truncating(),
+                    ),
+                ))
+                .into_any();
+            }
+            widget(
+                Stack::row(0.0)
+                    .gap_step(gap::step::HAIR)
+                    .align(AlignSpec::Center)
+                    .with_layout(|l| {
+                        l.flex_shrink = Some(1.0);
+                        l.min_width = Some(LengthSpec::Px(0.0));
+                        l.overflow_x = OverflowSpec::Hidden;
+                        l.hit_test = Some(HitTestBehavior::Drag);
+                    }),
+            )
+            .children((
+                crate::ui::danmaku::chat_status_strip(ui),
+                widget(Stack::row(0.0).with_layout(|l| l.flex_shrink = Some(0.0)))
+                    .children(crate::ui::danmaku::chat_filter_button(ui)),
+            ))
+            .into_any()
+        },
+    );
+    // Keep a persistent outer container as the AppTitleBar slot node across
+    // reactive rebuilds of `dynamic(...)`.
+    let leading = widget(
+        Stack::row(0.0)
+            .align(AlignSpec::Center)
+            .with_layout(|l| {
+                l.flex_shrink = Some(1.0);
+                l.min_width = Some(LengthSpec::Px(0.0));
+                l.overflow_x = OverflowSpec::Hidden;
+                l.hit_test = Some(HitTestBehavior::Drag);
+            }),
+    )
+    .children(leading_body);
+
+    let trailing_body = dynamic(
+        move || (ui.locale.get(), ui.input_width.get() < COMPACT_TITLEBAR_BELOW),
+        move |(_, compact)| {
+            let compact = *compact;
+            widget(
+                Stack::row(0.0)
+                    .gap_step(gap::step::HAIR)
+                    .align(AlignSpec::Center)
+                    .with_layout(|l| l.flex_shrink = Some(0.0)),
+            )
+            .children((
+                pin_button(ui),
+                output_status_capsule(ui, compact),
+                unlock_badge_button(ui),
+                appearance_status_capsule(ui, compact),
+                popup_status_capsule(
+                    ui,
+                    "input-status-settings",
+                    ti::ADJUSTMENTS,
+                    "wb-settings",
+                    InputPopupPanel::QuickSettings,
+                    None,
+                    compact,
+                ),
+            ))
+            .into_any()
+        },
+    );
+    let trailing = widget(
+        Stack::row(0.0)
+            .align(AlignSpec::Center)
+            .with_layout(|l| l.flex_shrink = Some(0.0)),
+    )
+    .children(trailing_body);
+
+    let mut bar = nana_ui::runtime::AppTitleBar::new("")
+        .drag_enabled(true)
+        .show_window_controls(true);
+    if let Some(native) = native_controls_override {
+        bar = bar.native_controls(native);
+    }
+    widget(bar)
+        .key("input-title-bar")
+        .leading(leading)
+        .trailing(trailing)
         .into_any()
 }
 
@@ -496,9 +922,13 @@ pub(super) fn appearance_card(ui: Ui) -> AnyView {
                 ui.skins.get(),
                 ui.settings.with(|s| s.skin.id.clone()),
                 ui.chrome_dark.get(),
+                ui.input_width.get() < 480.0,
             )
         },
-        move |(_, rows, active_id, dark)| {
+        move |(_, rows, active_id, dark, narrow)| {
+            let cols = if *narrow { 2.0 } else { 3.0 };
+            let col_pct = 100.0 / cols;
+            let col_offset = -(SKIN_GRID_GAP * (cols - 1.0) / cols) - 0.5;
             let cards: Vec<AnyView> = rows
                 .iter()
                 .map(|row| {
@@ -568,8 +998,8 @@ pub(super) fn appearance_card(ui: Ui) -> AnyView {
                             cx.dispatch_program_all(controls::edit(move |s| s.skin.id = id));
                         });
 
-                    widget(Stack::column(0.0).with_layout(|l| {
-                        l.width = Some(crate::ui::surface::calc(GRID_COL_PCT, GRID_COL_OFFSET));
+                    widget(Stack::column(0.0).with_layout(move |l| {
+                        l.width = Some(crate::ui::surface::calc(col_pct, col_offset));
                     }))
                     .children(card_btn)
                     .into_any()
@@ -1026,4 +1456,66 @@ fn overlay_status_badge(
             b.tone = tone;
         })
         .into_any()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nana_ui::runtime::{DocumentId, RuntimeDocument};
+    use nana_ui_devtools::agent::RuntimeAgentSession;
+    use nanatype_i18n::Locale;
+
+    #[test]
+    fn title_bar_fits_at_360px_for_both_windows_and_macos_chrome() {
+        let skin = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"))
+            .load("nanatype.halo")
+            .unwrap()
+            .skin;
+        let settings = Settings::default();
+        for native_controls in [false, true] {
+            let ui = Ui::new(Arc::new(settings.clone()), skin.clone(), Locale::ZhCn);
+            ui.input_width.set(360.0);
+            let id = DocumentId::new(1).unwrap();
+            let mut document = RuntimeDocument::new(id);
+            document
+                .context_mut()
+                .set_theme_tokens(crate::ui::kit::theme::compile(false))
+                .unwrap();
+            document
+                .context_mut()
+                .mount_view_root(id, move || title_bar_with(ui, Some(native_controls)))
+                .unwrap();
+            let mut session = RuntimeAgentSession::new(document, 360, 36).unwrap();
+            session.flush().unwrap();
+            let nodes = session.accessibility_dump();
+            let find = |key: &str| {
+                &nodes
+                    .iter()
+                    .find(|n| n.agent_path.as_deref().is_some_and(|p| p.rsplit('/').next() == Some(key)))
+                    .unwrap_or_else(|| panic!("missing {key} (native_controls={native_controls})"))
+                    .bounds
+            };
+            let filter = find("input-chat-filter");
+            let pin = find("input-titlebar-pin");
+            let output = find("input-status-output");
+            let appearance = find("input-status-appearance");
+            let settings_btn = find("input-status-settings");
+            for (name, b) in [
+                ("filter", filter),
+                ("pin", pin),
+                ("output", output),
+                ("appearance", appearance),
+                ("settings", settings_btn),
+            ] {
+                assert!(
+                    b.width > 0.0 && b.height > 0.0 && b.x >= 0.0 && b.x + b.width <= 360.5,
+                    "{name} clipped (native_controls={native_controls}): {b:?}"
+                );
+            }
+            assert!(
+                pin.x > filter.x + filter.width + 4.0,
+                "insufficient drag gap (native_controls={native_controls}): filter={filter:?}, pin={pin:?}"
+            );
+        }
+    }
 }

@@ -685,258 +685,6 @@ fn unfocused_wheel_boundaries_hit_testing_caret_follow_and_edge_drag_use_one_vie
 }
 
 #[test]
-fn skin_preview_refreshes_without_resetting_either_editor() {
-    use nana_ui::runtime::{StableNodeId, Text};
-    use nana_ui_core::{BackgroundImage, BackgroundImageFit, LayoutStyle, LengthSpec};
-    use nanatype_model::Rgba8;
-    use nanatype_theme::{DecorLayer, DecorSpec, DecorWhen, Len, Side};
-
-    fn nodes(f: &Fixture, key: &str) -> Vec<StableNodeId> {
-        let cx = f.session.document().context();
-        cx.world()
-            .document_order(f.id())
-            .into_iter()
-            .filter(|id| {
-                cx.assembly_path(*id)
-                    .is_some_and(|p| p.rsplit('/').next() == Some(key))
-            })
-            .collect()
-    }
-    fn layout<'a>(f: &'a Fixture, key: &str) -> &'a LayoutStyle {
-        f.session
-            .document()
-            .context()
-            .world()
-            .node_style(nodes(f, key)[0])
-            .unwrap()
-            .layout
-            .as_ref()
-    }
-    fn decorations(f: &Fixture) -> Vec<StableNodeId> {
-        let cx = f.session.document().context();
-        cx.world()
-            .document_order(f.id())
-            .into_iter()
-            .filter_map(|id| {
-                cx.read(Entity::<Text>::from_stable_id(id), |t| {
-                    t.value.starts_with("skin-decor-")
-                })
-                .ok()
-                .filter(|tagged| *tagged)
-                .and_then(|_| cx.world().parent_id(id))
-            })
-            .collect()
-    }
-    fn flush(f: &mut Fixture) {
-        for _ in 0..4 {
-            f.session.flush().unwrap();
-        }
-    }
-
-    let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
-    for source in [false, true] {
-        let mut f = Fixture::new(source, false, "切换前");
-        f.ui.settings
-            .update(|s| Arc::make_mut(s).general.input_skin_preview = true);
-        f.ui.speaker.update(|s| s.name = "皮肤切换测试".into());
-        f.focus();
-        f.key("End", CTRL);
-        f.event(InputPayload::Text(nana_ui_platform::CommittedText::new(
-            "输入",
-        )));
-        f.key(
-            "ArrowLeft",
-            InputModifiers {
-                shift: true,
-                ..Default::default()
-            },
-        );
-        let selection = f.selection();
-        assert_ne!(selection.0, selection.1);
-        let editor = f.node();
-        let retained = |f: &Fixture| {
-            assert_eq!(
-                f.session.document().context().world().focused(f.id()),
-                Some(editor)
-            );
-            assert_eq!(f.selection(), selection);
-            assert_eq!(f.text(), "切换前输入");
-        };
-
-        for (id, step) in [
-            ("nanatype.halo", 1),
-            ("nanatype.terminal", 2),
-            ("nanatype.subtitle", 0),
-            ("nanatype.halo", 1),
-        ] {
-            let mut skin = (*registry.load(id).unwrap().skin).clone();
-            let p = &mut skin.dialogue.portrait;
-            p.visible = step != 0;
-            p.side = if step == 2 { Side::Right } else { Side::Left };
-            p.size = [80. + step as f32 * 10., 100. + step as f32 * 20.];
-            p.offset = [step as f32 * 3., step as f32 * 4.];
-            p.radius = step as f32 * 5.;
-            skin.dialogue.decor = [DecorLayer::Below, DecorLayer::Above]
-                .into_iter()
-                .flat_map(|layer| {
-                    (0..step).map(move |i| DecorSpec {
-                        layer,
-                        text: format!("skin-decor-{layer:?}-{i}"),
-                        size: [Len::Px(21. + (step + i) as f32), Len::Px(31. + i as f32)],
-                        color: Some(Rgba8::rgb(10, 20, 30).into()),
-                        ..Default::default()
-                    })
-                })
-                .chain(std::iter::once(DecorSpec {
-                    when: DecorWhen::Display,
-                    text: "skin-decor-display".into(),
-                    ..Default::default()
-                }))
-                .collect();
-            let cs = &mut skin.dialogue.continue_;
-            cs.glyph = format!("continue-{step}");
-            cs.image = None;
-            let skin = Arc::new(skin);
-            f.ui.skin.set(skin.clone());
-            flush(&mut f);
-
-            let cx = f.session.document().context();
-            let world = cx.world();
-            let np = &skin.dialogue.nameplate;
-            let plate = nodes(&f, "dialogue-nameplate")[0];
-            let label = world.node(plate).unwrap().children[0];
-            let name = &world.node_style(label).unwrap().layout;
-            assert_eq!(
-                layout(&f, "dialogue-nameplate").border_radius,
-                Some(np.radius)
-            );
-            assert_eq!(
-                layout(&f, "dialogue-nameplate").padding_left,
-                Some(LengthSpec::Px(np.padding[0]))
-            );
-            assert_eq!(name.font_size, Some(np.size));
-            assert_eq!(
-                name.text_ext.font_family,
-                skin.fonts.name.families.first().cloned()
-            );
-            assert_eq!(name.color_srgb(), Some(crate::ui::c(np.text_color)));
-            let p = &skin.dialogue.portrait;
-            let portrait = layout(&f, "dialogue-portrait");
-            assert_eq!(
-                (portrait.width, portrait.height),
-                (
-                    Some(LengthSpec::Px(p.size[0])),
-                    Some(LengthSpec::Px(p.size[1]))
-                )
-            );
-            assert_eq!(portrait.border_radius, Some(p.radius));
-            assert_eq!(portrait.offset_bottom, Some(LengthSpec::Px(p.offset[1])));
-            let (left, right) = match p.side {
-                Side::Left => (Some(LengthSpec::Px(-p.size[0] * 0.5 + p.offset[0])), None),
-                Side::Right => (None, Some(LengthSpec::Px(-p.size[0] * 0.5 - p.offset[0]))),
-            };
-            assert_eq!((portrait.offset_left, portrait.offset_right), (left, right));
-            assert_eq!(
-                world
-                    .computed_style(nodes(&f, "dialogue-portrait")[0])
-                    .unwrap()
-                    .visible,
-                p.visible
-            );
-            let decor = decorations(&f);
-            assert_eq!(decor.len(), step as usize * 2);
-            for (node, spec) in decor.iter().zip(&skin.dialogue.decor) {
-                let style = &world.node_style(*node).unwrap().layout;
-                let [Len::Px(w), Len::Px(h)] = spec.size else {
-                    unreachable!()
-                };
-                assert_eq!(
-                    (style.width, style.height),
-                    (Some(LengthSpec::Px(w)), Some(LengthSpec::Px(h)))
-                );
-                assert_eq!(
-                    style.background_srgb(),
-                    spec.color.map(|c| crate::ui::c(skin.color(c)))
-                );
-            }
-            let glyph = nodes(&f, "dialogue-continue-glyph")[0];
-            let cs = &skin.dialogue.continue_;
-            assert_eq!(
-                cx.read(Entity::<Text>::from_stable_id(glyph), |t| t.value.clone())
-                    .unwrap(),
-                cs.glyph
-            );
-            assert_eq!(
-                layout(&f, "dialogue-continue-glyph").font_size,
-                Some(cs.size)
-            );
-            assert_eq!(
-                layout(&f, "dialogue-continue-glyph")
-                    .paint_colors
-                    .color
-                    .map(nana_ui_core::PaintColor::to_srgb),
-                Some(crate::ui::c(cs.color))
-            );
-            assert!(!world.computed_style(glyph).unwrap().visible);
-            retained(&f);
-        }
-
-        // Resolve images after applying the skin, without replacing either editor.
-        let mut skin = (*f.ui.skin.get_untracked()).clone();
-        for decor in &mut skin.dialogue.decor {
-            decor.image = Some("skin-parts.png".into());
-        }
-        skin.dialogue.continue_.image = Some("skin-parts.png".into());
-        f.ui.skin.set(Arc::new(skin));
-        flush(&mut f);
-        assert!(nodes(&f, "dialogue-continue-image").is_empty());
-        let url = crate::assets::file_url(
-            &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../crates/theme/builtin/halo/still.png"),
-        );
-        f.ui.asset_urls.update(|urls| {
-            Arc::make_mut(urls).insert("skin:skin-parts.png".into(), url.clone());
-        });
-        f.ui.portraits.update(|portraits| {
-            Arc::make_mut(portraits).insert("default".into(), url.clone());
-        });
-        flush(&mut f);
-        for key in ["dialogue-continue-image", "dialogue-portrait"] {
-            assert_eq!(
-                layout(&f, key).paint.primary_background_image().cloned(),
-                Some(BackgroundImage::url_with_fit(
-                    url.clone(),
-                    BackgroundImageFit::Contain
-                ))
-            );
-        }
-        let world = f.session.document().context().world();
-        for node in decorations(&f) {
-            assert!(
-                matches!(world.node_style(node).unwrap().layout.paint.primary_background_image(), Some(BackgroundImage::Url { url: actual, .. }) if *actual == url)
-            );
-        }
-        assert!(
-            !world
-                .computed_style(nodes(&f, "dialogue-continue-image")[0])
-                .unwrap()
-                .visible
-        );
-        for preview in [false, true] {
-            f.ui.settings
-                .update(|s| Arc::make_mut(s).general.input_skin_preview = preview);
-            flush(&mut f);
-            assert_eq!(!nodes(&f, "dialogue-portrait").is_empty(), preview);
-            retained(&f);
-        }
-        f.action(TextEditAction::Undo);
-        assert_eq!(f.text(), "切换前");
-        f.action(TextEditAction::Redo);
-        assert_eq!(f.text(), "切换前输入");
-    }
-}
-
-#[test]
 fn host_handoff_preserves_selection_scroll_and_undo_through_tools_and_refresh() {
     let mut f = Fixture::new(true, false, "中文👩‍💻\n".repeat(80).as_str());
     f.focus();
@@ -1035,9 +783,7 @@ fn compact_workbench_drawers_and_small_windows_preserve_editor() {
     use nana_ui_devtools::agent::AgentSession;
     for source in [false, true] {
         let mut f = Fixture::new(source, false, "紧凑工作台");
-        f.ui.settings
-            .update(|s| Arc::make_mut(s).general.input_skin_preview = true);
-        f.session.set_viewport(640, 260, 1.0).unwrap();
+        f.session.set_viewport(440, 520, 1.0).unwrap();
         f.session.flush().unwrap();
         f.focus();
         f.key("End", CTRL);
@@ -1045,30 +791,17 @@ fn compact_workbench_drawers_and_small_windows_preserve_editor() {
             "后",
         )));
         let selection = f.selection();
-        for (w, h) in [(640, 180), (480, 156), (1200, 640)] {
+        for (w, h) in [(440, 520), (360, 380), (1200, 640)] {
             f.session.set_viewport(w, h, 1.0).unwrap();
             f.session.flush().unwrap();
             assert_eq!(f.selection(), selection);
             let b = f.visible_bounds();
             assert!(
-                b.width > 0.0 && b.height >= 48.0,
+                b.width > 0.0 && b.height >= 32.0,
                 "editor must remain visible at {w}x{h}: {b:?}"
             );
+            assert_eq!(input::desired_extra_height(f.ui), 0.0);
         }
-        f.ui.input_chat_open.set(true);
-        f.session.set_viewport(640, 500, 1.0).unwrap();
-        f.session.flush().unwrap();
-        assert!(input::desired_extra_height(f.ui) > 0.0);
-        assert_eq!(f.selection(), selection);
-        let b = f.visible_bounds();
-        assert!(
-            b.height >= 48.0,
-            "expanded upper chat must keep editor visible: {b:?}"
-        );
-        f.ui.input_chat_open.set(false);
-        f.session.set_viewport(640, 180, 1.0).unwrap();
-        f.session.flush().unwrap();
-        assert_eq!(input::desired_extra_height(f.ui), 0.0);
         f.action(TextEditAction::Undo);
         assert_eq!(f.text(), "紧凑工作台");
     }
@@ -1080,15 +813,13 @@ fn fitted_editor_pointer_and_ime_follow_the_preview_at_the_minimum_width() {
     for source in [false, true] {
         for scale in [1.0, 1.5, 2.0] {
             let mut f = Fixture::new(source, false, "hello world");
-            f.ui.settings
-                .update(|s| Arc::make_mut(s).general.input_skin_preview = true);
-            f.session.set_viewport(480, 260, scale).unwrap();
+            f.session.set_viewport(360, 380, scale).unwrap();
             for _ in 0..4 {
                 f.session.flush().unwrap();
             }
             let b = f.visible_bounds();
             assert!(
-                b.x >= 8.0 && b.x + b.width <= 472.5,
+                b.x >= 8.0 && b.x + b.width <= 352.5,
                 "editor must fit within minimum workbench width: {b:?}"
             );
             f.click(b.x + b.width - 2.0, b.y + 4.0);
@@ -1117,8 +848,8 @@ fn fitted_editor_pointer_and_ime_follow_the_preview_at_the_minimum_width() {
                 caret.x >= b.x - 1.0
                     && caret.x <= b.x + b.width + 1.0
                     && caret.y >= b.y - 4.0
-                    && caret.y + caret.height <= b.y + b.height + 1.0,
-                "IME follows the scaled preview: source={source}, scale={scale}, {caret:?}, {b:?}"
+                    && caret.y + caret.height <= b.y + b.height + 4.0,
+                "IME follows the composer editor: source={source}, scale={scale}, {caret:?}, {b:?}"
             );
             f.event(InputPayload::Composition(CompositionInput::Commit(
                 "你好".into(),
@@ -1135,8 +866,6 @@ fn resizing_and_drawers_preserve_both_editors_selection_and_undo_history() {
     use nana_ui_devtools::agent::AgentSession;
     for source in [false, true] {
         let mut f = Fixture::new(source, false, "窗口调整前");
-        f.ui.settings
-            .update(|s| Arc::make_mut(s).general.input_skin_preview = true);
         f.focus();
         f.key("End", CTRL);
         f.event(InputPayload::Text(nana_ui_platform::CommittedText::new(
@@ -1145,7 +874,7 @@ fn resizing_and_drawers_preserve_both_editors_selection_and_undo_history() {
         let text = f.text();
         let selection = f.selection();
         let editor = f.node();
-        for (width, height) in [(480, 180), (640, 180), (1280, 720)] {
+        for (width, height) in [(360, 380), (440, 520), (1280, 720)] {
             f.session.set_viewport(width, height, 1.0).unwrap();
             f.session.flush().unwrap();
             assert_eq!(f.node(), editor);
@@ -1300,18 +1029,8 @@ fn secondary_press_mounts_the_production_menu_and_runs_its_selected_edit() {
         assert_eq!(f.text(), "右键中文 👩‍💻");
         f.key("Home", CTRL);
         let old = f.selection();
-        // Right-click the far edge of the fitted editor, beside the sidebar.
-        let preview = f
-            .session
-            .accessibility_dump()
-            .into_iter()
-            .find(|n| {
-                n.agent_path
-                    .as_deref()
-                    .is_some_and(|p| p.rsplit('/').next() == Some("input-preview-scroll"))
-            })
-            .unwrap();
-        let x = (b.x + b.width - 20.0).min(preview.bounds.x + preview.bounds.width - 20.0);
+        // Right-click the far edge of the editor inside the composer card.
+        let x = b.x + b.width - 20.0;
         let mut press = PointerInput::mouse(PointerPhase::Down, x, b.y + 20.0);
         press.button = 2;
         press.buttons = 2;
@@ -1349,27 +1068,6 @@ fn unicode_navigation_deletion_multiclick_and_ime_geometry_follow_the_visible_ca
             "hello world\n中文👩‍💻",
         )));
         f.key("Home", CTRL);
-        // With the persistent sidebar, the canvas has an outer horizontal
-        // scrollbar. Reveal the start before selecting its first word.
-        let preview = f
-            .session
-            .accessibility_dump()
-            .into_iter()
-            .find(|n| {
-                n.agent_path
-                    .as_deref()
-                    .is_some_and(|p| p.ends_with("input-preview-scroll"))
-            })
-            .unwrap();
-        f.event(InputPayload::Wheel(WheelInput {
-            pointer_id: nana_ui_platform::PointerId(0),
-            x: 2.0,
-            y: preview.bounds.y + 4.0,
-            delta_x: 2000.0,
-            delta_y: 2000.0,
-            unit: WheelUnit::Pixels,
-            modifiers: Default::default(),
-        }));
         let b = f.visible_bounds();
         f.click(b.x + 15.0, b.y + 10.0);
         f.click(b.x + 15.0, b.y + 10.0);
@@ -1681,75 +1379,39 @@ fn layout_switch_preserves_both_editors_selection_rich_content_and_undo() {
         }
         f.key("a", CTRL);
         let (text, draft, selection) = (f.text(), f.ui.draft.get_untracked(), f.selection());
-        let popup_id = DocumentId::new(2).unwrap();
-        let mut popup_doc = RuntimeDocument::new(popup_id);
-        popup_doc
-            .context_mut()
-            .set_theme_tokens(crate::ui::kit::theme::compile(false))
+        let pin_btn = f
+            .session
+            .accessibility_dump()
+            .into_iter()
+            .find(|n| {
+                n.agent_path
+                    .as_deref()
+                    .is_some_and(|p| p.rsplit('/').next() == Some("input-titlebar-pin"))
+            })
             .unwrap();
-        let popup_ui = f.ui;
-        popup_ui.input_popup.set(crate::ui::InputPopupPanel::QuickSettings);
-        popup_doc
-            .context_mut()
-            .mount_view_root(popup_id, move || input::popup_window(popup_ui))
-            .unwrap();
-        let (pw, ph) = crate::ui::InputPopupPanel::QuickSettings.size();
-        let mut popup_session =
-            RuntimeAgentSession::new(popup_doc, pw as u32, ph as u32).unwrap();
-        popup_session.flush().unwrap();
-
-        for preview in [true, false] {
-            let switch = popup_session
-                .accessibility_dump()
-                .into_iter()
-                .find(|n| {
-                    n.agent_path
-                        .as_deref()
-                        .is_some_and(|p| p.rsplit('/').next() == Some("input-quick-skin-preview"))
-                })
-                .unwrap();
-            assert!(switch.bounds.width > 0.0);
-            if preview {
-                popup_session
-                    .click_xy(
-                        switch.bounds.x + switch.bounds.width / 2.0,
-                        switch.bounds.y + switch.bounds.height / 2.0,
-                    )
-                    .unwrap();
-            } else {
-                popup_session
-                    .document_mut()
-                    .context_mut()
-                    .focus_node(
-                        popup_id,
-                        nana_ui::runtime::StableNodeId::new(switch.id).unwrap(),
-                    )
-                    .unwrap();
-                popup_session
-                    .key_press(" ", " ", Default::default())
-                    .unwrap();
-            }
-            popup_session.flush().unwrap();
-            let edit = popup_session
-                .document_mut()
-                .context_mut()
-                .take_program_messages()
-                .into_iter()
-                .filter_map(|m| m.downcast::<Msg>().ok().map(|b| *b))
-                .find_map(|msg| match msg {
-                    Msg::Edit(edit) => Some(edit),
-                    _ => None,
-                })
-                .expect("switch dispatches a settings edit");
-            let mut settings = (*f.ui.settings.get_untracked()).clone();
-            edit(&mut settings);
-            assert_eq!(settings.general.input_skin_preview, preview);
-            f.ui.settings.set(Arc::new(settings));
-            f.sync(true, false, Vec::new());
-            assert_eq!(f.text(), text);
-            assert_eq!(f.ui.draft.get_untracked(), draft);
-            assert_eq!(f.selection(), selection);
-        }
+        assert!(pin_btn.bounds.width > 0.0);
+        f.pending.clear();
+        f.click(
+            pin_btn.bounds.x + pin_btn.bounds.width / 2.0,
+            pin_btn.bounds.y + pin_btn.bounds.height / 2.0,
+        );
+        let edit = f
+            .pending
+            .drain(..)
+            .find_map(|msg| match msg {
+                Msg::Edit(edit) => Some(edit),
+                _ => None,
+            })
+            .expect("pin button dispatches a settings edit");
+        let mut settings = (*f.ui.settings.get_untracked()).clone();
+        let initial_pin = settings.overlays.input.always_on_top;
+        edit(&mut settings);
+        assert_eq!(settings.overlays.input.always_on_top, !initial_pin);
+        f.ui.settings.set(Arc::new(settings));
+        f.sync(true, false, Vec::new());
+        assert_eq!(f.text(), text);
+        assert_eq!(f.ui.draft.get_untracked(), draft);
+        assert_eq!(f.selection(), selection);
         f.action(TextEditAction::Undo);
         assert_eq!(f.text(), "甲乙丙");
         f.action(TextEditAction::Redo);
@@ -2016,13 +1678,13 @@ fn the_rich_list_hangs_under_the_word_it_completes() {
         .layout_box(f.ui.completion_node.get_untracked().unwrap())
         .unwrap();
     assert!(list.height > 0.0, "list not shown");
-    // Under the editor's first line, past the text before `/`.
+    // Above the bottom composer card inside the window, past the text before `/`.
     let bounds = world.layout_box(editor).unwrap();
     assert!(
-        at[1] > bounds.y && at[1] < bounds.y + bounds.height / 2.0,
-        "{at:?}"
+        settled.at[1] >= 0.0 && settled.at[1] + list.height <= bounds.y + 1.0,
+        "completion list should open cleanly above bottom editor: settled={settled:?}, list={list:?}, editor={bounds:?}"
     );
-    assert!(at[0] > bounds.x, "{at:?}");
+    assert!(settled.at[0] > bounds.x, "{settled:?}");
     // Typing on moves it along with the word.
     f.event(InputPayload::Text(nana_ui_platform::CommittedText::new(
         "wait 800",
@@ -2304,21 +1966,22 @@ fn speech_fence_is_set_during_real_editor_routing_before_any_text_commit() {
 #[test]
 fn popup_triggers_anchor_above_clicked_button_and_clamp_inside_input() {
     use nana_ui::PopupAnchorRect;
+    use nana_ui::runtime::PopoverPlacement;
     use nana_ui_devtools::agent::AgentSession;
 
     let mut f = Fixture::new(false, false, "");
-    f.session.set_viewport(640, 180, 1.0).unwrap();
+    f.session.set_viewport(640, 520, 1.0).unwrap();
     f.session.flush().unwrap();
 
-    for (key, panel) in [
-        ("input-tb-stickers", crate::ui::InputPopupPanel::Stickers),
-        ("input-tb-color", crate::ui::InputPopupPanel::Color),
-        ("input-tb-cheatsheet", crate::ui::InputPopupPanel::CheatSheet),
-        ("input-status-output", crate::ui::InputPopupPanel::Output),
-        ("input-status-appearance", crate::ui::InputPopupPanel::Appearance),
-        ("input-status-settings", crate::ui::InputPopupPanel::QuickSettings),
-        ("input-status-mode", crate::ui::InputPopupPanel::Mode),
-        ("input-character-picker", crate::ui::InputPopupPanel::Character),
+    for (key, panel, expected_side) in [
+        ("input-tb-stickers", crate::ui::InputPopupPanel::Stickers, PopoverPlacement::Top),
+        ("input-tb-color", crate::ui::InputPopupPanel::Color, PopoverPlacement::Top),
+        ("input-tb-cheatsheet", crate::ui::InputPopupPanel::CheatSheet, PopoverPlacement::Top),
+        ("input-status-output", crate::ui::InputPopupPanel::Output, PopoverPlacement::Bottom),
+        ("input-status-appearance", crate::ui::InputPopupPanel::Appearance, PopoverPlacement::Bottom),
+        ("input-status-settings", crate::ui::InputPopupPanel::QuickSettings, PopoverPlacement::Bottom),
+        ("input-status-mode", crate::ui::InputPopupPanel::Mode, PopoverPlacement::Top),
+        ("input-character-picker", crate::ui::InputPopupPanel::Character, PopoverPlacement::Top),
     ] {
         let btn = f
             .session
@@ -2335,18 +1998,18 @@ fn popup_triggers_anchor_above_clicked_button_and_clamp_inside_input() {
             .unwrap_or_else(|| panic!("expected anchor for {key}"));
         assert!((resolved.0[0] - btn.x).abs() <= 1.0 && (resolved.0[1] - btn.y).abs() <= 1.0, "{key}");
         assert!((resolved.1 - 640.0).abs() <= 1.0, "{key}");
-        let PopupAnchorRect::OwnerContent { x, y, width, .. } =
-            crate::windows::popup_anchor(panel, Some(resolved)).rect
-        else {
+        let anchor = crate::windows::popup_anchor(panel, Some(resolved));
+        assert_eq!(anchor.side, expected_side, "{key}");
+        let PopupAnchorRect::OwnerContent { x, y, width, .. } = anchor.rect else {
             panic!("expected OwnerContent for {key}");
         };
         assert!((y - resolved.0[1]).abs() <= 1.0, "{key}");
         assert!(x >= 0.0 && x + width <= resolved.1 + 0.5, "{key}: x={x}, w={width}");
     }
 
-    // Compact mode (480px): Size falls back to MoreTools button inside 480px.
+    // Compact mode (360px): Size falls back to MoreTools button inside 360px.
     f.ui.input_popup.set(crate::ui::InputPopupPanel::None);
-    f.session.set_viewport(480, 180, 1.0).unwrap();
+    f.session.set_viewport(360, 380, 1.0).unwrap();
     f.session.flush().unwrap();
     let more_btn = f
         .session
@@ -2360,11 +2023,157 @@ fn popup_triggers_anchor_above_clicked_button_and_clamp_inside_input() {
         crate::ui::InputPopupPanel::Size,
     )
     .expect("Size should fall back to input-tb-more");
-    assert!((resolved.0[0] - more_btn.x).abs() <= 1.0 && (resolved.1 - 480.0).abs() <= 1.0);
+    assert!((resolved.0[0] - more_btn.x).abs() <= 1.0 && (resolved.1 - 360.0).abs() <= 1.0);
     let PopupAnchorRect::OwnerContent { x, width, .. } =
         crate::windows::popup_anchor(crate::ui::InputPopupPanel::Size, Some(resolved)).rect
     else {
         panic!("expected OwnerContent");
     };
-    assert!(x >= 0.0 && x + width <= 480.5);
+    assert!(x >= 0.0 && x + width <= 360.5);
+}
+
+#[test]
+fn im_titlebar_and_script_titlebar_fit_cleanly_at_minimum_sizes() {
+    use nana_ui_devtools::agent::AgentSession;
+    let mut f = Fixture::new(false, false, "hi");
+    for (w, h) in [(360u32, 380u32), (440, 520)] {
+        f.session.set_viewport(w, h, 1.0).unwrap();
+        f.session.flush().unwrap();
+        let nodes = f.session.accessibility_dump();
+        for key in [
+            "input-title-bar",
+            "input-chat-filter",
+            "input-titlebar-pin",
+            "input-status-output",
+            "input-status-appearance",
+            "input-status-settings",
+            "input-chat",
+            "input-composer-card",
+            "input-footer-send",
+        ] {
+            let n = nodes
+                .iter()
+                .find(|n| n.agent_path.as_deref().is_some_and(|p| p.rsplit('/').next() == Some(key)))
+                .unwrap_or_else(|| panic!("missing {key} at {w}x{h}"));
+            assert!(
+                n.bounds.width > 0.0
+                    && n.bounds.height > 0.0
+                    && n.bounds.x >= -0.5
+                    && n.bounds.x + n.bounds.width <= w as f32 + 0.5
+                    && n.bounds.y >= -0.5
+                    && n.bounds.y + n.bounds.height <= h as f32 + 0.5,
+                "control clipped at {w}x{h}: {key} => {:?}",
+                n.bounds
+            );
+        }
+        // Check horizontal clearance between filter button and first trailing control.
+        let filter_b = &nodes
+            .iter()
+            .find(|n| n.agent_path.as_deref().is_some_and(|p| p.ends_with("input-chat-filter")))
+            .unwrap()
+            .bounds;
+        let pin_b = &nodes
+            .iter()
+            .find(|n| n.agent_path.as_deref().is_some_and(|p| p.ends_with("input-titlebar-pin")))
+            .unwrap()
+            .bounds;
+        assert!(
+            pin_b.x > filter_b.x + filter_b.width + 4.0,
+            "drag gap too small at {w}x{h}: filter={filter_b:?}, pin={pin_b:?}"
+        );
+    }
+
+    // Verify Script window's custom AppTitleBar fits cleanly at minimum and default sizes.
+    let script_id = DocumentId::new(3).unwrap();
+    let mut script_doc = RuntimeDocument::new(script_id);
+    script_doc
+        .context_mut()
+        .set_theme_tokens(crate::ui::kit::theme::compile(false))
+        .unwrap();
+    let ui = f.ui;
+    script_doc
+        .context_mut()
+        .mount_view_root(script_id, move || input::script_window(ui))
+        .unwrap();
+    let mut script_session = RuntimeAgentSession::new(script_doc, 400, 520).unwrap();
+    for (w, h) in [(320u32, 360u32), (400, 520)] {
+        script_session.set_viewport(w, h, 1.0).unwrap();
+        script_session.flush().unwrap();
+        let nodes = script_session.accessibility_dump();
+        for key in ["script-title-bar", "script-window-empty-import"] {
+            let n = nodes
+                .iter()
+                .find(|n| n.agent_path.as_deref().is_some_and(|p| p.rsplit('/').next() == Some(key)))
+                .unwrap_or_else(|| panic!("missing {key} at {w}x{h}"));
+            assert!(
+                n.bounds.width > 0.0
+                    && n.bounds.height > 0.0
+                    && n.bounds.x >= -0.5
+                    && n.bounds.x + n.bounds.width <= w as f32 + 0.5
+                    && n.bounds.y >= -0.5
+                    && n.bounds.y + n.bounds.height <= h as f32 + 0.5,
+                "script control clipped at {w}x{h}: {key} => {:?}",
+                n.bounds
+            );
+        }
+    }
+}
+
+#[test]
+fn im_composer_editor_autogrows_between_single_line_and_max_height() {
+    use nana_ui_devtools::agent::AgentSession;
+    for source in [false, true] {
+        let mut f = Fixture::new(source, false, "单行草稿");
+        f.session.set_viewport(440, 520, 1.0).unwrap();
+        f.session.flush().unwrap();
+        let single = f.bounds();
+        assert!(
+            single.height >= 30.0 && single.height <= 56.0,
+            "single-line height out of range (source={source}): {single:?}"
+        );
+
+        let three_lines = "第一行\n第二行\n第三行";
+        f.ui.draft
+            .set(Arc::new(nanatype_model::Document::plain(three_lines)));
+        f.ui.source.set(crate::ui::Source {
+            text: three_lines.into(),
+            selection: (0, 0),
+            revision: 1,
+        });
+        f.session.flush().unwrap();
+        let multi = f.bounds();
+        assert!(
+            multi.height > single.height + 15.0 && multi.height <= 126.0,
+            "multi-line height should grow (source={source}): single={single:?}, multi={multi:?}"
+        );
+
+        let long_lines = (1..=20)
+            .map(|i| format!("第{i}行内容"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        f.ui.draft
+            .set(Arc::new(nanatype_model::Document::plain(&long_lines)));
+        f.ui.source.set(crate::ui::Source {
+            text: long_lines,
+            selection: (0, 0),
+            revision: 2,
+        });
+        f.session.flush().unwrap();
+        let capped = f.bounds();
+        assert!(
+            capped.height >= multi.height && capped.height <= 132.0,
+            "long draft should cap near 120px (source={source}): {capped:?}"
+        );
+        let send_b = f
+            .session
+            .accessibility_dump()
+            .into_iter()
+            .find(|n| n.agent_path.as_deref().is_some_and(|p| p.ends_with("input-footer-send")))
+            .unwrap()
+            .bounds;
+        assert!(
+            send_b.y + send_b.height <= 520.5,
+            "footer must remain inside 520px viewport (source={source}): {send_b:?}"
+        );
+    }
 }
