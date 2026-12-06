@@ -121,6 +121,16 @@ impl App {
             WindowMsg::SetInputChat(open) => {
                 self.set_input_chat_open(open);
             }
+            WindowMsg::SnapInput(epoch) => {
+                if self.settings.general.input_edge_snap
+                    && let Some(position) = self.shell.windows.try_snap_input(epoch)
+                {
+                    self.shell.commands.push(WindowCommand::Move {
+                        id: WindowKind::Input.id(),
+                        position,
+                    });
+                }
+            }
         }
     }
 
@@ -173,5 +183,32 @@ impl App {
 
     pub(super) fn quick_bar_open(&self) -> bool {
         matches!(self.shell.quick, QuickBarState::Visible { .. })
+    }
+
+    pub fn sync_input_edge_snap(&self) {
+        if let Some(handle) = self.shell.windows.handle(WindowKind::Input) {
+            crate::windows::configure_edge_snap(handle, self.settings.general.input_edge_snap);
+        }
+    }
+
+    pub fn on_input_moved(&mut self, geometry: nana_ui_platform::WindowGeometry) {
+        #[cfg(not(windows))]
+        {
+            if self.settings.general.input_edge_snap
+                && !geometry.maximized
+                && let Some((x, y)) = geometry.logical_position
+                && let Some(epoch) = self
+                    .shell
+                    .windows
+                    .note_input_moved((f64::from(x), f64::from(y)))
+            {
+                self.session.scheduler.post_after(
+                    std::time::Duration::from_millis(140),
+                    crate::msg::Msg::Window(WindowMsg::SnapInput(epoch)),
+                );
+            }
+        }
+        #[cfg(windows)]
+        let _ = geometry;
     }
 }

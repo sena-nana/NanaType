@@ -75,12 +75,26 @@ pub(super) fn card(ui: Ui) -> AnyView {
         |s| s.sound.keystroke,
         |s, v| s.sound.keystroke = v,
     );
+    let opacity_slider = controls::percent_range(
+        ui,
+        20.0,
+        100.0,
+        |s| f64::from(s.general.input_opacity),
+        |s, v| s.general.input_opacity = v as f32,
+    );
+    let edge_snap_switch = controls::switch(
+        ui,
+        |s| s.general.input_edge_snap,
+        |s, v| s.general.input_edge_snap = v,
+    );
 
     let main_card = widget(kit::card_frame(RadiusTier::Lg).width(LengthSpec::Fill)).children(
         kit::divided(vec![
             quick_row(ui.now_t("playback-speed"), speed_slider),
             quick_row(ui.now_t("playback-volume"), volume_slider),
             quick_row(ui.now_t("playback-keystroke"), keystroke_switch),
+            quick_row(ui.now_t("general-input-opacity"), opacity_slider),
+            quick_row(ui.now_t("general-input-edge-snap"), edge_snap_switch),
             quick_row(ui.now_t("wb-quick-playback"), playback_actions),
         ]),
     );

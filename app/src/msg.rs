@@ -760,6 +760,8 @@ pub enum WindowMsg {
     ToggleInputChat,
     /// Explicitly open or close the QQ-style live chat pane inside Input.
     SetInputChat(bool),
+    /// Snap Input to the nearest monitor work-area edge if the epoch is current.
+    SnapInput(u64),
 }
 
 pub enum SkinMsg {

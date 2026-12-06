@@ -2177,3 +2177,38 @@ fn im_composer_editor_autogrows_between_single_line_and_max_height() {
         );
     }
 }
+
+#[test]
+fn configured_input_opacity_updates_root_node_opacity() {
+    let mut f = Fixture::new(false, false, "");
+    f.session.flush().unwrap();
+
+    let root_opacity = |session: &RuntimeAgentSession| {
+        let cx = session.document().context();
+        let chat_pane = cx
+            .world()
+            .document_order(session.document().document())
+            .into_iter()
+            .find(|id| {
+                cx.assembly_path(*id)
+                    .is_some_and(|p| p.rsplit('/').next() == Some("input-chat-pane"))
+            })
+            .expect("input-chat-pane is mounted");
+        let root = cx.world().parent_id(chat_pane).expect("input-window root");
+        cx.world().node_style(root).map(|s| s.layout.opacity)
+    };
+
+    assert_eq!(root_opacity(&f.session), Some(None));
+
+    f.ui.settings.update(|s| {
+        Arc::make_mut(s).general.input_opacity = 0.65;
+    });
+    f.session.flush().unwrap();
+    assert_eq!(root_opacity(&f.session), Some(Some(0.65)));
+
+    f.ui.settings.update(|s| {
+        Arc::make_mut(s).general.input_opacity = 0.05;
+    });
+    f.session.flush().unwrap();
+    assert_eq!(root_opacity(&f.session), Some(Some(0.2)));
+}

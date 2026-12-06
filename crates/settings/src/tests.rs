@@ -512,6 +512,30 @@ fn sanitize_clamps_hand_edited_values() {
 }
 
 #[test]
+fn input_opacity_and_edge_snap_defaults_and_sanitization() {
+    let mut s = Settings::default();
+    assert_eq!(s.general.input_opacity, 1.0);
+    assert!(s.general.input_edge_snap);
+
+    let legacy: Settings = serde_json::from_str(r#"{"schema":11}"#).unwrap();
+    assert_eq!(legacy.general.input_opacity, 1.0);
+    assert!(legacy.general.input_edge_snap);
+
+    for (raw, expected) in [
+        (-0.5_f32, INPUT_OPACITY.0),
+        (0.0, INPUT_OPACITY.0),
+        (2.0, INPUT_OPACITY.1),
+        (f32::NAN, 1.0),
+        (0.65, 0.65),
+    ] {
+        s.general.input_opacity = raw;
+        let changed = s.sanitize();
+        assert_eq!(s.general.input_opacity, expected);
+        assert_eq!(changed, !raw.is_finite() || (raw - expected).abs() > f32::EPSILON);
+    }
+}
+
+#[test]
 fn accessibility_defaults_load_into_older_files_and_stay_global() {
     // A file from before the setting: system contrast, the system's size.
     let s: Settings = serde_json::from_str(r#"{"schema":5}"#).unwrap();

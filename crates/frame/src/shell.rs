@@ -127,3 +127,233 @@ fn caption_colors(hwnd: isize, bg: [u8; 3], text: [u8; 3], dark: bool) {
         );
     }
 }
+
+/// Snap distance from a monitor work-area edge in logical pixels.
+pub const EDGE_SNAP_DISTANCE: f64 = 16.0;
+
+/// Snap `rect` (`[x, y, w, h]`) to `work_area` (`[wx, wy, ww, wh]`) edges
+/// when within `threshold`. `insets` (`[left, top, right, bottom]`) accounts
+/// for invisible OS frame borders so visible edges align flush.
+/// Returns the snapped `[x, y]`.
+pub fn snap_rect_edges(
+    rect: [f64; 4],
+    work_area: [f64; 4],
+    insets: [f64; 4],
+    threshold: f64,
+) -> [f64; 2] {
+    let [mut x, mut y, w, h] = rect;
+    let [wx, wy, ww, wh] = work_area;
+    if !threshold.is_finite() || threshold <= 0.0 || ww <= 0.0 || wh <= 0.0 {
+        return [x, y];
+    }
+    let [il, it, ir, ib] = insets;
+    if ((x + il) - wx).abs() <= threshold {
+        x = wx - il;
+    } else if ((x + w - ir) - (wx + ww)).abs() <= threshold {
+        x = wx + ww + ir - w;
+    }
+    if ((y + it) - wy).abs() <= threshold {
+        y = wy - it;
+    } else if ((y + h - ib) - (wy + wh)).abs() <= threshold {
+        y = wy + wh + ib - h;
+    }
+    [x, y]
+}
+
+/// Install or remove live screen-edge magnetic snapping on `handle`.
+pub fn configure_edge_snap(handle: &nana_ui::WindowHandle, enabled: bool) {
+    #[cfg(windows)]
+    drop(handle.with_native_handle(move |h| {
+        if let raw_window_handle::RawWindowHandle::Win32(w) = h.as_raw() {
+            win32_edge_snap::configure(w.hwnd.get(), enabled);
+        }
+    }));
+    #[cfg(not(windows))]
+    let _ = (handle, enabled);
+}
+
+#[cfg(windows)]
+mod win32_edge_snap {
+    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+    use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromRect,
+    };
+    use windows::Win32::UI::HiDpi::GetDpiForWindow;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_MENU};
+    use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
+    use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, WM_MOVING, WM_NCDESTROY};
+
+    use super::{EDGE_SNAP_DISTANCE, snap_rect_edges};
+
+    const EDGE_SNAP_SUBCLASS_ID: usize = 0x4E54_534E;
+
+    pub(super) fn configure(hwnd: isize, enabled: bool) {
+        let hwnd = HWND(hwnd as *mut core::ffi::c_void);
+        // SAFETY: `hwnd` is a live window handle handed to us on its UI thread.
+        unsafe {
+            if enabled {
+                let _ = SetWindowSubclass(hwnd, Some(edge_snap_proc), EDGE_SNAP_SUBCLASS_ID, 1);
+            } else {
+                let _ = RemoveWindowSubclass(hwnd, Some(edge_snap_proc), EDGE_SNAP_SUBCLASS_ID);
+            }
+        }
+    }
+
+    fn invisible_insets(hwnd: HWND, scale: f64) -> [f64; 4] {
+        let max_inset = (32.0 * scale).round() as i32;
+        let (mut outer, mut frame) = (RECT::default(), RECT::default());
+        // SAFETY: plain queries on a live window with local output structs.
+        let ok = unsafe {
+            GetWindowRect(hwnd, &mut outer).is_ok()
+                && DwmGetWindowAttribute(
+                    hwnd,
+                    DWMWA_EXTENDED_FRAME_BOUNDS,
+                    std::ptr::from_mut(&mut frame).cast(),
+                    std::mem::size_of_val(&frame) as u32,
+                )
+                .is_ok()
+        };
+        if !ok {
+            return [0.0; 4];
+        }
+        let clamp = |delta: i32| {
+            if (0..=max_inset).contains(&delta) {
+                f64::from(delta)
+            } else {
+                0.0
+            }
+        };
+        [
+            clamp(frame.left - outer.left),
+            clamp(frame.top - outer.top),
+            clamp(outer.right - frame.right),
+            clamp(outer.bottom - frame.bottom),
+        ]
+    }
+
+    unsafe extern "system" fn edge_snap_proc(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+        uid: usize,
+        _ref_data: usize,
+    ) -> LRESULT {
+        if msg == WM_NCDESTROY {
+            // SAFETY: removing our own subclass during window teardown.
+            let _ = unsafe { RemoveWindowSubclass(hwnd, Some(edge_snap_proc), uid) };
+            return unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
+        }
+        if msg == WM_MOVING && lparam.0 != 0 {
+            // Holding Alt temporarily bypasses magnetic snapping.
+            // SAFETY: `GetKeyState` reads virtual key state with no pointers.
+            let alt_down = (unsafe { GetKeyState(i32::from(VK_MENU.0)) } as u16 & 0x8000) != 0;
+            if !alt_down {
+                // SAFETY: for `WM_MOVING`, `lparam` points to a mutable `RECT` owned by the move loop.
+                let rect = unsafe { &mut *(lparam.0 as *mut RECT) };
+                // SAFETY: `rect` is valid and `mi` is initialized with `cbSize`.
+                let monitor = unsafe { MonitorFromRect(rect, MONITOR_DEFAULTTONEAREST) };
+                let mut mi = MONITORINFO {
+                    cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+                    ..Default::default()
+                };
+                if !monitor.is_invalid() && unsafe { GetMonitorInfoW(monitor, &mut mi) }.as_bool() {
+                    // SAFETY: plain query on a live HWND.
+                    let dpi = unsafe { GetDpiForWindow(hwnd) };
+                    let scale = if dpi > 0 { f64::from(dpi) / 96.0 } else { 1.0 };
+                    let threshold = EDGE_SNAP_DISTANCE * scale;
+                    let insets = invisible_insets(hwnd, scale);
+                    let w = f64::from(rect.right - rect.left);
+                    let h = f64::from(rect.bottom - rect.top);
+                    let work = mi.rcWork;
+                    let work_area = [
+                        f64::from(work.left),
+                        f64::from(work.top),
+                        f64::from(work.right - work.left),
+                        f64::from(work.bottom - work.top),
+                    ];
+                    let [sx, sy] = snap_rect_edges(
+                        [f64::from(rect.left), f64::from(rect.top), w, h],
+                        work_area,
+                        insets,
+                        threshold,
+                    );
+                    let iw = rect.right - rect.left;
+                    let ih = rect.bottom - rect.top;
+                    rect.left = sx.round() as i32;
+                    rect.top = sy.round() as i32;
+                    rect.right = rect.left + iw;
+                    rect.bottom = rect.top + ih;
+                }
+            }
+        }
+        // SAFETY: forward to next subclass / original wndproc.
+        unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn snap_rect_edges_aligns_near_edges_and_corners() {
+        let work = [0.0, 0.0, 1920.0, 1032.0];
+        let threshold = EDGE_SNAP_DISTANCE;
+
+        // Left & top within threshold -> snaps to (0, 0).
+        assert_eq!(
+            snap_rect_edges([12.0, -10.0, 440.0, 520.0], work, [0.0; 4], threshold),
+            [0.0, 0.0]
+        );
+        // Right & bottom within threshold -> snaps flush to (1920 - 440, 1032 - 520).
+        assert_eq!(
+            snap_rect_edges([1470.0, 524.0, 440.0, 520.0], work, [0.0; 4], threshold),
+            [1480.0, 512.0]
+        );
+        // Outside threshold -> unchanged.
+        assert_eq!(
+            snap_rect_edges([40.0, 40.0, 440.0, 520.0], work, [0.0; 4], threshold),
+            [40.0, 40.0]
+        );
+    }
+
+    #[test]
+    fn snap_rect_edges_respects_secondary_monitors_insets_and_invalid_thresholds() {
+        // Secondary monitor with negative x origin and top offset.
+        let work = [-1920.0, 40.0, 1920.0, 1040.0];
+        assert_eq!(
+            snap_rect_edges([-1910.0, 50.0, 440.0, 520.0], work, [0.0; 4], 16.0),
+            [-1920.0, 40.0]
+        );
+        assert_eq!(
+            snap_rect_edges([-450.0, 550.0, 440.0, 520.0], work, [0.0; 4], 16.0),
+            [-440.0, 560.0]
+        );
+
+        // Non-zero invisible OS border insets align the visible edge flush.
+        let insets = [7.0, 0.0, 7.0, 7.0];
+        assert_eq!(
+            snap_rect_edges([3.0, 100.0, 440.0, 520.0], [0.0, 0.0, 1920.0, 1032.0], insets, 16.0),
+            [-7.0, 100.0]
+        );
+        assert_eq!(
+            snap_rect_edges(
+                [1480.0, 520.0, 440.0, 520.0],
+                [0.0, 0.0, 1920.0, 1032.0],
+                insets,
+                16.0
+            ),
+            [1487.0, 519.0]
+        );
+
+        // Zero, negative, or NaN thresholds are no-ops.
+        for bad in [0.0, -5.0, f64::NAN, f64::INFINITY] {
+            assert_eq!(
+                snap_rect_edges([5.0, 5.0, 440.0, 520.0], [0.0, 0.0, 1920.0, 1032.0], [0.0; 4], bad),
+                [5.0, 5.0]
+            );
+        }
+    }
+}

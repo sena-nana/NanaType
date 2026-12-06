@@ -805,6 +805,9 @@ impl App {
         if prev.general.input_mode != self.settings.general.input_mode {
             self.script_mode_changed(prev.general.input_mode);
         }
+        if prev.general.input_edge_snap != self.settings.general.input_edge_snap {
+            self.sync_input_edge_snap();
+        }
         self.save_settings();
     }
 

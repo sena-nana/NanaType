@@ -596,6 +596,17 @@ pub fn percent(ui: Ui, get: fn(&Settings) -> f64, set: fn(&mut Settings, f64)) -
     value_slider(ui, (0.0, 100.0, 1.0), "%", 100.0, get, set)
 }
 
+/// A 0–1 value shown as a percentage with custom `[min_pct, max_pct]` bounds.
+pub fn percent_range(
+    ui: Ui,
+    min_pct: f64,
+    max_pct: f64,
+    get: fn(&Settings) -> f64,
+    set: fn(&mut Settings, f64),
+) -> AnyView {
+    value_slider(ui, (min_pct, max_pct, 1.0), "%", 100.0, get, set)
+}
+
 /// [`slider`] reading the field times `scale` (a 0–1 field as 0–100%).
 fn value_slider(
     ui: Ui,

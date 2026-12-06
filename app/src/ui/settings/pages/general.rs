@@ -576,6 +576,28 @@ pub(super) fn input_page(ui: Ui) -> AnyView {
             ),
             row(
                 ui,
+                "general-input-opacity",
+                Some("general-input-opacity-hint"),
+                percent_range(
+                    ui,
+                    20.0,
+                    100.0,
+                    |s| f64::from(s.general.input_opacity),
+                    |s, v| s.general.input_opacity = v as f32,
+                ),
+            ),
+            row(
+                ui,
+                "general-input-edge-snap",
+                Some("general-input-edge-snap-hint"),
+                switch(
+                    ui,
+                    |s| s.general.input_edge_snap,
+                    |s, v| s.general.input_edge_snap = v,
+                ),
+            ),
+            row(
+                ui,
                 "general-quick-opacity",
                 Some("general-quick-opacity-hint"),
                 percent(

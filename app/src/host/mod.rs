@@ -580,12 +580,17 @@ impl RuntimeProgram for Host {
 
     fn window_material_mode_for(&self, id: WindowId) -> MaterialEffect {
         WindowKind::from_id(id)
-            .map(WindowKind::material)
+            .map(|kind| kind.material_for(&self.app.settings))
             .unwrap_or(MaterialEffect::Solid)
     }
 
     fn appearance_backdrop_opacity_for(&self, id: WindowId) -> f32 {
         match WindowKind::from_id(id) {
+            Some(WindowKind::Input)
+                if crate::windows::input_is_translucent(&self.app.settings) =>
+            {
+                0.0
+            }
             Some(
                 WindowKind::Input
                 | WindowKind::Settings
@@ -665,6 +670,7 @@ impl RuntimeProgram for Host {
                             crate::diag::INPUT_READY,
                             since_launch_ms = crate::clock::now_ms()
                         );
+                        self.app.sync_input_edge_snap();
                         post_native_handle(handle, &self.app.ctx, Msg::InputHwnd);
                     } else if kind == WindowKind::Quick {
                         post_native_handle(handle, &self.app.ctx, Msg::QuickHwnd);
@@ -695,6 +701,9 @@ impl RuntimeProgram for Host {
             WindowEvent::Moved { id, geometry } => {
                 if let Some(kind) = WindowKind::from_id(id) {
                     viewport_sync::record_overlay_move_or_resize(&mut self.app, kind, geometry);
+                    if kind == WindowKind::Input {
+                        self.app.on_input_moved(geometry);
+                    }
                 }
             }
             WindowEvent::Resized { id, geometry } => {

@@ -7,11 +7,15 @@
 use std::collections::HashMap;
 
 use nana_ui::runtime::{PopoverAlignment, PopoverPlacement};
-use nana_ui::{MaterialEffect, PopupAnchor, PopupLightDismiss, WindowDescriptor, WindowHandle};
+use nana_ui::{
+    MaterialEffect, PopupAnchor, PopupLightDismiss, WindowDescriptor, WindowHandle, WindowShadow,
+};
 use nana_ui_platform::host::WindowCommand;
-use nana_ui_platform::{WindowId, WindowRole};
+use nana_ui_platform::{WindowId, WindowRole, WindowSurfacePreference};
 use nanatype_frame::canvas::{self, Canvas};
-pub use nanatype_frame::shell::tint_caption;
+pub use nanatype_frame::shell::{
+    EDGE_SNAP_DISTANCE, configure_edge_snap, snap_rect_edges, tint_caption,
+};
 use nanatype_settings::{
     GeometryStore, InputPresence, Lock, MonitorInfo, OverlaySettings, Placement, Settings,
 };
@@ -286,6 +290,20 @@ impl WindowKind {
             _ => MaterialEffect::Transparent,
         }
     }
+
+    /// Dynamic surface material taking settings (e.g. Input window opacity) into account.
+    pub fn material_for(self, s: &Settings) -> MaterialEffect {
+        if self == Self::Input && input_is_translucent(s) {
+            MaterialEffect::Transparent
+        } else {
+            self.material()
+        }
+    }
+}
+
+/// Whether the main Input window should use a translucent composition surface.
+pub fn input_is_translucent(s: &Settings) -> bool {
+    !debug_opaque() && s.general.input_opacity < 1.0 - 1e-4
 }
 
 /// Development aid: `NANATYPE_OPAQUE=1` paints overlays on a solid
@@ -433,6 +451,9 @@ pub fn descriptor(kind: WindowKind, title: &str, skin: &Skin, s: &Settings) -> W
             d.always_on_top = s.overlays.input.always_on_top;
             d.constrain_to_work_area = true;
             d.role = WindowRole::Main;
+            // Composition target keeps live switching between Solid (100% opacity)
+            // and Transparent (<100% opacity) smooth without recreating the window.
+            d.surface = WindowSurfacePreference::Composition;
             // Restore the frame before showing it, like the chat panel.
             d.visible = false;
         }
@@ -586,6 +607,7 @@ pub struct Desired {
     pub passthrough: bool,
     pub on_top: bool,
     pub resizable: bool,
+    pub shadow: WindowShadow,
     pub size: (f32, f32),
 }
 
@@ -617,6 +639,17 @@ pub fn desired(kind: WindowKind, skin: &Skin, s: &Settings, input_summoned: bool
         _ => o.is_some_and(|o| o.visible),
     };
     let lock = o.map(|o| o.lock).unwrap_or(Lock::Interactive);
+    let shadow = match kind {
+        WindowKind::Input => {
+            if input_is_translucent(s) {
+                WindowShadow::None
+            } else {
+                WindowShadow::Auto
+            }
+        }
+        WindowKind::Settings | WindowKind::Script => WindowShadow::Auto,
+        _ => WindowShadow::None,
+    };
     Desired {
         visible,
         passthrough: kind != WindowKind::Input && lock == Lock::Locked,
@@ -631,6 +664,7 @@ pub fn desired(kind: WindowKind, skin: &Skin, s: &Settings, input_summoned: bool
             kind,
             WindowKind::History | WindowKind::Danmaku | WindowKind::Display
         ) && lock != Lock::Locked,
+        shadow,
         size: size_of(kind, skin, s),
     }
 }
@@ -686,7 +720,24 @@ pub struct WindowManager {
     input_base_frame: Option<Placement>,
     /// Last expanded bounds emitted for `WindowKind::Input` to filter echo moves/resizes.
     applied_input_bounds: Option<Placement>,
+    /// Monotonic counter for debounced non-Windows edge-snap timers.
+    input_snap_epoch: u64,
+    /// Last snapped `(x, y)` position to avoid re-triggering on echo `Moved` events.
+    last_snapped_input: Option<(f64, f64)>,
     focus_requests: Vec<WindowKind>,
+}
+
+/// Compute a snapped `(x, y)` for `frame` against its monitor work area, or
+/// `None` if already snapped or outside `EDGE_SNAP_DISTANCE`.
+pub fn snap_input_frame(frame: Placement, monitors: &[MonitorInfo]) -> Option<(f64, f64)> {
+    let m = nanatype_settings::monitor_for(monitors, frame)?;
+    let [sx, sy] = snap_rect_edges(
+        [frame.x, frame.y, frame.w, frame.h],
+        m.work_area,
+        [0.0; 4],
+        EDGE_SNAP_DISTANCE,
+    );
+    ((sx - frame.x).abs() > 0.5 || (sy - frame.y).abs() > 0.5).then_some((sx, sy))
 }
 
 fn approx_eq_frame(a: Placement, b: Placement) -> bool {
@@ -814,6 +865,28 @@ impl WindowManager {
 
     pub fn take_focus_requests(&mut self) -> Vec<WindowKind> {
         std::mem::take(&mut self.focus_requests)
+    }
+
+    pub fn note_input_moved(&mut self, pos: (f64, f64)) -> Option<u64> {
+        if let Some((sx, sy)) = self.last_snapped_input
+            && (pos.0 - sx).abs() <= 1.5
+            && (pos.1 - sy).abs() <= 1.5
+        {
+            return None;
+        }
+        self.last_snapped_input = None;
+        self.input_snap_epoch = self.input_snap_epoch.wrapping_add(1);
+        Some(self.input_snap_epoch)
+    }
+
+    pub fn try_snap_input(&mut self, epoch: u64) -> Option<(f32, f32)> {
+        if epoch != self.input_snap_epoch {
+            return None;
+        }
+        let frame = self.frame(WindowKind::Input)?;
+        let (sx, sy) = snap_input_frame(frame, &self.monitors)?;
+        self.last_snapped_input = Some((sx, sy));
+        Some((sx as f32, sy as f32))
     }
 
     /// Whether to ask for `kind`'s window: it is neither open nor asked for.
@@ -1347,6 +1420,16 @@ impl WindowManager {
                 out.push(WindowCommand::SetAlwaysOnTop {
                     id,
                     always_on_top: d.on_top,
+                });
+            }
+            if kind == WindowKind::Input
+                && prev
+                    .as_ref()
+                    .map_or(d.shadow != WindowShadow::Auto, |p| p.shadow != d.shadow)
+            {
+                out.push(WindowCommand::SetShadow {
+                    id,
+                    shadow: d.shadow,
                 });
             }
             if prev.as_ref().map(|p| p.resizable) != Some(d.resizable)
@@ -2149,5 +2232,95 @@ mod tests {
                 if *id == WindowKind::InputPopup.id()
                     && *anchor == Some(popup_anchor(P::Color, Some(shifted)))
         )));
+    }
+
+    #[test]
+    fn input_opacity_switches_material_and_shadow_cleanly() {
+        let skin = skin();
+        let mut s = Settings::default();
+        let desc = descriptor(WindowKind::Input, "input", &skin, &s);
+        assert_eq!(desc.surface, WindowSurfacePreference::Composition);
+        assert_eq!(WindowKind::Input.material_for(&s), MaterialEffect::Solid);
+        assert_eq!(
+            desired(WindowKind::Input, &skin, &s, false).shadow,
+            WindowShadow::Auto
+        );
+
+        let mut manager = WindowManager::default();
+        manager.ready_for_test(WindowKind::Input);
+        let initial = manager.reconcile(
+            &skin,
+            &s,
+            nanatype_i18n::Locale::ZhCn,
+            None,
+            false,
+            false,
+        );
+        assert!(!initial.iter().any(|c| matches!(
+            c,
+            WindowCommand::SetShadow { id, .. } if *id == WindowKind::Input.id()
+        )));
+
+        s.general.input_opacity = 0.7;
+        assert_eq!(
+            WindowKind::Input.material_for(&s),
+            MaterialEffect::Transparent
+        );
+        assert_eq!(
+            desired(WindowKind::Input, &skin, &s, false).shadow,
+            WindowShadow::None
+        );
+        let translucent = manager.reconcile(
+            &skin,
+            &s,
+            nanatype_i18n::Locale::ZhCn,
+            None,
+            false,
+            false,
+        );
+        assert!(translucent.iter().any(|c| matches!(
+            c,
+            WindowCommand::SetShadow { id, shadow }
+                if *id == WindowKind::Input.id() && *shadow == WindowShadow::None
+        )));
+
+        s.general.input_opacity = 1.0;
+        let opaque = manager.reconcile(
+            &skin,
+            &s,
+            nanatype_i18n::Locale::ZhCn,
+            None,
+            false,
+            false,
+        );
+        assert!(opaque.iter().any(|c| matches!(
+            c,
+            WindowCommand::SetShadow { id, shadow }
+                if *id == WindowKind::Input.id() && *shadow == WindowShadow::Auto
+        )));
+    }
+
+    #[test]
+    fn input_edge_snap_and_debounce_epoch_work() {
+        use nanatype_settings::MonitorKey;
+        let mut manager = WindowManager::default();
+        manager.monitors.push(MonitorInfo {
+            key: MonitorKey("test".into()),
+            work_area: [0.0, 0.0, 1920.0, 1032.0],
+            primary: true,
+        });
+        manager.slots.entry(WindowKind::Input).or_default().placed = true;
+        manager.moved(WindowKind::Input, Some((10.0, 12.0)), INPUT_SIZE);
+
+        let e1 = manager.note_input_moved((10.0, 12.0)).unwrap();
+        let e2 = manager.note_input_moved((10.0, 12.0)).unwrap();
+        // Stale epoch is ignored.
+        assert_eq!(manager.try_snap_input(e1), None);
+        // Latest epoch snaps to (0.0, 0.0).
+        assert_eq!(manager.try_snap_input(e2), Some((0.0, 0.0)));
+        // Echo move at snapped coordinates does not schedule another snap.
+        assert_eq!(manager.note_input_moved((0.0, 0.0)), None);
+        // Moving away clears the echo guard.
+        assert!(manager.note_input_moved((80.0, 80.0)).is_some());
     }
 }

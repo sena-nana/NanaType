@@ -485,6 +485,26 @@ pub fn input_window(ui: Ui) -> WithRefs<impl IntoView, (EditorRef, SourceRef, To
             }),
     )
     .key("input-window")
+    .bind(move |root: &mut Stack| {
+        let (lo, hi) = nanatype_settings::INPUT_OPACITY;
+        let op = ui.settings.with(|s| s.general.input_opacity).clamp(lo, hi);
+        let translucent = !crate::windows::debug_opaque() && op < 1.0 - 1e-4;
+        let base = Stack::fill_column(0.0).surface(SemanticColorRole::Background);
+        let mut next = if translucent {
+            base.radius(RadiusTier::Lg)
+                .border(SemanticColorRole::BorderStrong, kit::HAIRLINE)
+        } else {
+            base
+        };
+        {
+            let l = next.layout_mut();
+            l.position = PositionSpec::Relative;
+            l.overflow_x = OverflowSpec::Hidden;
+            l.overflow_y = OverflowSpec::Hidden;
+            l.opacity = translucent.then_some(op);
+        }
+        *root = next;
+    })
     .on(move |event: &SizeChanged| {
         if ui.input_width.get_untracked() != event.width {
             ui.input_width.set(event.width);

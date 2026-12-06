@@ -11,6 +11,8 @@ pub const ONBOARDING_STEPS: u8 = 4;
 pub const UI_SCALE: (u32, u32, u32) = (80, 200, 10);
 /// Heights [`AssetSettings::sticker_scale`] keeps, in line heights.
 pub const STICKER_SCALE: (f32, f32) = (0.8, 2.0);
+/// Opacity bounds of the main input window.
+pub const INPUT_OPACITY: (f32, f32) = (0.2, 1.0);
 
 /// How the first-run guide was told the display reaches the stream: which
 /// streaming app, and how it takes the picture.
@@ -214,6 +216,10 @@ pub struct General {
     pub input_skin_preview: bool,
     /// Opacity of the summon hotkey's one-line quick input bar.
     pub quick_opacity: f32,
+    /// Opacity of the main input window (`INPUT_OPACITY`).
+    pub input_opacity: f32,
+    /// Automatically snap the main input window to screen edges while dragging.
+    pub input_edge_snap: bool,
     pub onboarding_done: bool,
     /// The first-run guide's step (0-based) when it was last left, so a
     /// guide closed halfway opens there again.
@@ -238,6 +244,8 @@ impl Default for General {
             close_action: CloseAction::default(),
             input_skin_preview: false,
             quick_opacity: 1.0,
+            input_opacity: 1.0,
+            input_edge_snap: true,
             onboarding_done: false,
             onboarding_step: 0,
             onboarding_route: None,
@@ -321,6 +329,13 @@ impl General {
     pub(crate) fn sanitize(&mut self) -> bool {
         let mut dirty = false;
         clamp_f32(&mut self.quick_opacity, 1.0, 0.0, 1.0, &mut dirty);
+        clamp_f32(
+            &mut self.input_opacity,
+            1.0,
+            INPUT_OPACITY.0,
+            INPUT_OPACITY.1,
+            &mut dirty,
+        );
         if self.onboarding_step >= ONBOARDING_STEPS {
             self.onboarding_step = 0;
             dirty = true;

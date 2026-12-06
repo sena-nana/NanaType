@@ -153,6 +153,30 @@ fn window_group(ui: Ui, kind: WindowKind) -> AnyView {
             |o, v| o.always_on_top = v,
         ),
     ));
+    if !overlay {
+        rows.push(row(
+            ui,
+            "general-input-opacity",
+            Some("general-input-opacity-hint"),
+            percent_range(
+                ui,
+                20.0,
+                100.0,
+                |s| f64::from(s.general.input_opacity),
+                |s, v| s.general.input_opacity = v as f32,
+            ),
+        ));
+        rows.push(row(
+            ui,
+            "general-input-edge-snap",
+            Some("general-input-edge-snap-hint"),
+            switch(
+                ui,
+                |s| s.general.input_edge_snap,
+                |s, v| s.general.input_edge_snap = v,
+            ),
+        ));
+    }
     rows.push(row(ui, "windows-size", None, size_control(ui, kind)));
     section(ui, title_key(kind), rows)
 }

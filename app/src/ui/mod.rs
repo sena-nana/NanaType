@@ -357,7 +357,7 @@ impl InputPopupPanel {
             Self::MoreTools => (240.0, 400.0),
             Self::Appearance => (600.0, 460.0),
             Self::Output => (420.0, 460.0),
-            Self::QuickSettings => (440.0, 310.0),
+            Self::QuickSettings => (440.0, 386.0),
             Self::Mode => (340.0, 240.0),
             Self::Character => (320.0, 280.0),
             Self::Playbook => (540.0, 420.0),
