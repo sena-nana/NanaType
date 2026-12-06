@@ -114,7 +114,7 @@ fn a_window_setting_is_named_by_its_row_and_window() {
         Locale::EnUs,
     );
     ui.page.set(settings::Page::LookPlayback);
-    ui.settings_subtab.set(2);
+    ui.settings_subtab.set(3);
     let mut session =
         common::session()
             .themed(false)

@@ -79,14 +79,6 @@ pub(super) fn playback(ui: Ui) -> AnyView {
             ("slide", "tb-entrance-slide"),
         ],
     );
-    let mut devices = vec![("default".to_owned(), ui.now_t("playback-device-default"))];
-    devices.extend(
-        ui.audio_status
-            .get_untracked()
-            .devices
-            .iter()
-            .map(|d| (d.clone(), d.clone())),
-    );
     let holds = move || {
         ui.settings
             .with(|s| matches!(s.playback.after, AfterLine::Hold))
@@ -265,6 +257,21 @@ pub(super) fn playback(ui: Ui) -> AnyView {
                     ),
                 ],
             ),
+        ))
+        .into_any()
+}
+
+pub(super) fn sound(ui: Ui) -> AnyView {
+    let mut devices = vec![("default".to_owned(), ui.now_t("playback-device-default"))];
+    devices.extend(
+        ui.audio_status
+            .get_untracked()
+            .devices
+            .iter()
+            .map(|d| (d.clone(), d.clone())),
+    );
+    widget(Stack::column(0.0).gap_step(gap::step::SECTION))
+        .children(
             // The sounds every line makes first; then typing and keystroke
             // sounds, whose own settings fold away with their switches.
             section_with(
@@ -383,6 +390,6 @@ pub(super) fn playback(ui: Ui) -> AnyView {
                     ),
                 ],
             ),
-        ))
+        )
         .into_any()
 }

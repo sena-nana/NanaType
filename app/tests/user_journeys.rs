@@ -201,7 +201,7 @@ fn the_empty_speaker_field_takes_a_click_typing_and_backspace() {
 fn subtabs_switch_within_merged_pages() {
     for (page, expected_tabs) in [
         (Page::TypingHotkeys, 2),
-        (Page::LookPlayback, 3),
+        (Page::LookPlayback, 4),
         (Page::AssetsVoice, 2),
         (Page::DanmakuHistory, 3),
         (Page::StreamExtend, 3),
@@ -269,6 +269,32 @@ fn settings_search_matches_aliases_and_jumps_to_advanced_target() {
             page: Page::StreamExtend,
             subtab: 0,
             advanced: true
+        })
+    )));
+}
+
+#[test]
+fn settings_search_finds_typing_sound_and_opens_sound_subtab() {
+    let mut f = Fixture::new(Locale::ZhCn, false, Page::General);
+    let search = f.keyed("settings-search-input");
+    f.click(&search);
+    f.session.type_text("打字音").unwrap();
+    f.session.flush().unwrap();
+    assert!(f.ui.settings_search.get_untracked().contains("打字音"));
+    let _ = f.keyed("settings-search-results");
+    let sound_hit = f.reach(650.0, 480.0, |f| f.keyed("settings-search-result-sound"));
+    f.click(&sound_hit);
+    f.session.flush().unwrap();
+    assert_eq!(f.ui.page.get_untracked(), Page::LookPlayback);
+    assert_eq!(f.ui.settings_subtab.get_untracked(), 2);
+    assert!(f.ui.settings_search.get_untracked().is_empty());
+    let _ = f.find("switch", "playback-keystroke");
+    assert!(f.messages().iter().any(|m| matches!(
+        m,
+        Msg::Window(WindowMsg::SettingsTarget {
+            page: Page::LookPlayback,
+            subtab: 2,
+            advanced: false
         })
     )));
 }

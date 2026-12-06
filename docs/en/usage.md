@@ -196,4 +196,4 @@ The authorized session is stored separately as `telegram.session` in the app dat
 
 A skin is a folder containing `skin.toml`, or a `.ntpkg` archive, and can inherit from a built-in skin and only write the differences. See [Skin format](skins.md) for the format.
 
-A sound pack is a package containing `sounds.toml`. Choose it in **Settings › Playback › Sound pack** to replace the skin's typing, opening and continue sounds; the remaining sounds still come from the skin. See [Sound packs](skins.md#sound-packs).
+A sound pack is a package containing `sounds.toml`. Choose it in **Settings › Look & Playback › Sound & Typing › Sound pack** to replace the skin's typing, opening and continue sounds; the remaining sounds still come from the skin. See [Sound packs](skins.md#sound-packs).

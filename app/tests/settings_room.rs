@@ -83,7 +83,7 @@ fn separate_danmaku_settings_rows_leave_their_copy_room() {
     check_pages(
         &[
             (settings::Page::DanmakuHistory, 2),
-            (settings::Page::LookPlayback, 2),
+            (settings::Page::LookPlayback, 3),
             (settings::Page::StreamExtend, 0),
         ],
         |s| {

@@ -143,7 +143,8 @@ pub fn page(ui: Ui, page: Page) -> AnyView {
             } else {
                 let content = match sub {
                     1 => playback::playback(ui),
-                    2 => widget(Stack::column(0.0).gap_step(gap::step::SECTION))
+                    2 => playback::sound(ui),
+                    3 => widget(Stack::column(0.0).gap_step(gap::step::SECTION))
                         .children((
                             windows::windows(ui),
                             collapsible_advanced(
@@ -296,7 +297,7 @@ pub fn actions(ui: Ui, page: Page) -> Option<AnyView> {
                     .align(AlignSpec::Center),
             )
             .children((
-                history::page_link(ui, Page::LookPlayback, 2, "settings-subtab-windows"),
+                history::page_link(ui, Page::LookPlayback, 3, "settings-subtab-windows"),
                 history::page_link(ui, Page::StreamExtend, 0, "settings-subtab-output"),
             ))
             .into_any(),

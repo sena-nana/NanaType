@@ -111,6 +111,7 @@ impl Page {
             Self::LookPlayback => &[
                 "settings-subtab-skins",
                 "settings-subtab-playback",
+                "settings-subtab-sound",
                 "settings-subtab-windows",
             ],
             Self::AssetsVoice => &["settings-subtab-assets", "settings-subtab-voice"],
