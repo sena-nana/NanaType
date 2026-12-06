@@ -310,6 +310,8 @@ playback-keystroke-hint = Key sounds as you type in the input window; Enter and 
 playback-keystroke-scheme-mechanical = Mechanical keyboard
 playback-keystroke-scheme-bubble = Bubbles
 playback-volume-keystroke = Keystroke volume
+playback-sound-prevent-overlap = Prevent typing sound overlap
+playback-sound-prevent-overlap-hint = Quickly fade out the previous typing or keystroke sound during fast typing so sounds stay crisp
 playback-device = Output device
 playback-device-default = System default
 

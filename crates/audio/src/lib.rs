@@ -14,7 +14,7 @@ mod supervise;
 
 pub use decode::{DecodeError, Pcm, decode, decode_up_to};
 pub use engine::{AudioEngine, AudioError, AudioHandle, AudioStatus, list_devices};
-pub use mixer::{Bus, Scheduled, SoundId, Voice};
+pub use mixer::{Bus, BusLimit, Scheduled, SoundId, Voice};
 
 #[cfg(test)]
 mod tests;

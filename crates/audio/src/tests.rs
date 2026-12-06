@@ -353,3 +353,162 @@ fn a_long_reading_decodes_past_the_sound_limit() {
     let pcm = decode_up_to(bytes, Some("wav"), 600).unwrap();
     assert_eq!(pcm.frames(), samples.len());
 }
+
+#[test]
+fn bus_limit_fades_out_oldest_voice_smoothly() {
+    let mut m = Mixer::new(48_000);
+    let tone = |val: f32| {
+        Arc::new(Pcm {
+            rate: 48_000,
+            channels: 1,
+            samples: vec![val; 4_800],
+        })
+    };
+    let a: SoundId = "a".into();
+    let b: SoundId = "b".into();
+    let fx: SoundId = "fx".into();
+    m.apply(Command::Load(a.clone(), tone(0.4)));
+    m.apply(Command::Load(b.clone(), tone(0.1)));
+    m.apply(Command::Load(fx.clone(), tone(0.05)));
+    m.apply(Command::Master(1.0));
+    m.apply(Command::BusLimit(
+        Bus::Typing,
+        BusLimit {
+            max_voices: 1,
+            fade_ms: 10,
+        },
+    ));
+
+    m.apply(Command::Play(Voice {
+        sound: a,
+        bus: Bus::Typing,
+        gain: 1.0,
+        pitch: 1.0,
+    }));
+    m.apply(Command::Play(Voice {
+        sound: fx,
+        bus: Bus::Effects,
+        gain: 1.0,
+        pitch: 1.0,
+    }));
+    m.apply(Command::Play(Voice {
+        sound: b,
+        bus: Bus::Typing,
+        gain: 1.0,
+        pitch: 1.0,
+    }));
+
+    // 10 ms at 48 kHz = 480 frames.
+    let mut out = vec![0.0f32; 480];
+    m.render(&mut out, 1, Instant::now());
+    // Frame 0: `a` almost full (0.4 * (1 - 1/480)), `b` 0.1, `fx` 0.05 => ~0.55.
+    assert!(out[0] > 0.5 && out[0] < 0.56, "got {}", out[0]);
+    // Midpoint: `a` half faded (~0.2) + `b` (0.1) + `fx` (0.05) => ~0.35.
+    assert!(out[240] > 0.32 && out[240] < 0.38, "got {}", out[240]);
+    // End of fade: `a` gone, only `b` (0.1) + `fx` (0.05) remain => ~0.15.
+    assert!((out[479] - 0.15).abs() < 0.01, "got {}", out[479]);
+    assert_eq!(m.voices(), 2, "oldest typing voice dropped; new + fx stay");
+}
+
+#[test]
+fn bus_limit_respects_polyphony_cap_and_unlimited() {
+    let mut m = Mixer::new(48_000);
+    let long = Arc::new(Pcm {
+        rate: 48_000,
+        channels: 1,
+        samples: vec![0.1; 4_800],
+    });
+    let id: SoundId = "k".into();
+    m.apply(Command::Load(id.clone(), long));
+    m.apply(Command::Master(1.0));
+    m.apply(Command::BusLimit(
+        Bus::Keys,
+        BusLimit {
+            max_voices: 2,
+            fade_ms: 10,
+        },
+    ));
+    for _ in 0..3 {
+        m.apply(Command::Play(Voice {
+            sound: id.clone(),
+            bus: Bus::Keys,
+            gain: 1.0,
+            pitch: 1.0,
+        }));
+    }
+    let mut out = vec![0.0f32; 480];
+    m.render(&mut out, 1, Instant::now());
+    assert_eq!(m.voices(), 2, "two voices remain active after oldest fades");
+
+    // Unlimited (`max_voices: 0`) lets all voices stack.
+    m.apply(Command::BusLimit(Bus::Keys, BusLimit::default()));
+    for _ in 0..3 {
+        m.apply(Command::Play(Voice {
+            sound: id.clone(),
+            bus: Bus::Keys,
+            gain: 1.0,
+            pitch: 1.0,
+        }));
+    }
+    m.render(&mut out, 1, Instant::now());
+    assert_eq!(m.voices(), 5);
+}
+
+#[test]
+fn scheduled_voices_in_same_buffer_choke_in_chronological_order() {
+    let mut m = Mixer::new(48_000);
+    let tone = |val: f32| {
+        Arc::new(Pcm {
+            rate: 48_000,
+            channels: 1,
+            samples: vec![val; 4_800],
+        })
+    };
+    let a: SoundId = "a".into();
+    let b: SoundId = "b".into();
+    m.apply(Command::Load(a.clone(), tone(0.3)));
+    m.apply(Command::Load(b.clone(), tone(0.1)));
+    m.apply(Command::Master(1.0));
+    m.apply(Command::BusLimit(
+        Bus::Typing,
+        BusLimit {
+            max_voices: 1,
+            fade_ms: 1,
+        },
+    ));
+    let now = Instant::now();
+    // Schedule in reverse order: +4 ms (frame 192) then +1 ms (frame 48).
+    m.apply(Command::Schedule {
+        epoch: 1,
+        items: vec![
+            Scheduled {
+                at: now + Duration::from_millis(4),
+                voice: Voice {
+                    sound: b,
+                    bus: Bus::Typing,
+                    gain: 1.0,
+                    pitch: 1.0,
+                },
+            },
+            Scheduled {
+                at: now + Duration::from_millis(1),
+                voice: Voice {
+                    sound: a,
+                    bus: Bus::Typing,
+                    gain: 1.0,
+                    pitch: 1.0,
+                },
+            },
+        ],
+    });
+    let mut out = vec![0.0f32; 480];
+    m.render(&mut out, 1, now);
+    // Before +1 ms: silent.
+    assert_eq!(out[47], 0.0);
+    // Between +1 ms and +4 ms: `a` plays at full 0.3.
+    assert!((out[48] - 0.3).abs() < 1e-5, "got {}", out[48]);
+    assert!((out[191] - 0.3).abs() < 1e-5, "got {}", out[191]);
+    // After 1 ms fade (48 frames) from +4 ms (frame 192 -> 240): only `b` (0.1) remains.
+    assert!((out[300] - 0.1).abs() < 1e-5, "got {}", out[300]);
+    assert_eq!(m.voices(), 1);
+}

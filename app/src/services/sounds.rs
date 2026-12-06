@@ -61,6 +61,8 @@ pub struct KeystrokeProfile {
     pub volume: f32,
     pub pitch_jitter: f32,
     pub backspace_pitch: f32,
+    pub max_voices: u8,
+    pub fade_out_ms: u16,
 }
 
 impl Default for KeystrokeProfile {
@@ -77,6 +79,8 @@ pub fn default_key_profile() -> KeystrokeProfile {
         volume: 1.0,
         pitch_jitter: 0.03,
         backspace_pitch: 0.88,
+        max_voices: 2,
+        fade_out_ms: 20,
     }
 }
 
@@ -116,6 +120,8 @@ pub fn builtin_sound_pack(id: &str) -> Option<LoadedSoundPack> {
                         every_n: 1,
                         min_interval_ms: 30,
                         skip_punct: true,
+                        max_voices: 2,
+                        fade_out_ms: 20,
                     },
                     keys: KeystrokeSounds {
                         files: key_names,
@@ -124,6 +130,8 @@ pub fn builtin_sound_pack(id: &str) -> Option<LoadedSoundPack> {
                         volume: 1.0,
                         pitch_jitter: 0.03,
                         backspace_pitch: Some(0.88),
+                        max_voices: 2,
+                        fade_out_ms: 20,
                     },
                     open: None,
                     advance: None,
@@ -149,6 +157,8 @@ pub fn builtin_sound_pack(id: &str) -> Option<LoadedSoundPack> {
                         every_n: 1,
                         min_interval_ms: 30,
                         skip_punct: true,
+                        max_voices: 1,
+                        fade_out_ms: 15,
                     },
                     keys: KeystrokeSounds {
                         files: key_names,
@@ -158,6 +168,8 @@ pub fn builtin_sound_pack(id: &str) -> Option<LoadedSoundPack> {
                         volume: 1.0,
                         pitch_jitter: 0.03,
                         backspace_pitch: Some(0.80),
+                        max_voices: 1,
+                        fade_out_ms: 15,
                     },
                     open: None,
                     advance: None,
@@ -352,6 +364,8 @@ fn decode_key_set(
         volume: keys.volume.max(0.0),
         pitch_jitter: keys.pitch_jitter.clamp(0.0, 0.5),
         backspace_pitch,
+        max_voices: keys.max_voices,
+        fade_out_ms: keys.fade_out_ms.min(500),
     })
 }
 
@@ -453,6 +467,8 @@ pub fn load(
                 volume: 1.0,
                 pitch_jitter: p.sounds.typing.pitch_jitter.clamp(0.0, 0.2),
                 backspace_pitch: 0.88,
+                max_voices: p.sounds.typing.max_voices,
+                fade_out_ms: p.sounds.typing.fade_out_ms.min(500),
             })
         })
         .or_else(|| {
@@ -519,17 +535,21 @@ mod tests {
     #[test]
     fn builtin_sound_packs_decode_typing_and_keys() {
         let skin = SkinRegistry::new(None, "1.0.0").load(DEFAULT_SKIN).unwrap();
-        for (id, expected_count, expected_bs_pitch) in [
-            (BUILTIN_SOUND_PACK_MECHANICAL, 4u8, 0.88),
-            (BUILTIN_SOUND_PACK_BUBBLE, 8u8, 0.80),
+        for (id, expected_count, expected_bs_pitch, expected_max_voices, expected_fade) in [
+            (BUILTIN_SOUND_PACK_MECHANICAL, 4u8, 0.88, 2u8, 20u16),
+            (BUILTIN_SOUND_PACK_BUBBLE, 8u8, 0.80, 1u8, 15u16),
         ] {
             let pack = builtin_sound_pack(id).expect("builtin pack exists");
+            assert_eq!(pack.sounds.typing.max_voices, expected_max_voices);
+            assert_eq!(pack.sounds.typing.fade_out_ms, expected_fade);
             let (bank, profile, errors) = load(&skin, Some(&pack));
             assert!(errors.is_empty(), "{id}: {errors:?}");
             assert_eq!(profile.count, expected_count);
             assert!(profile.has_enter);
             assert!(profile.has_backspace);
             assert_eq!(profile.backspace_pitch, expected_bs_pitch);
+            assert_eq!(profile.max_voices, expected_max_voices);
+            assert_eq!(profile.fade_out_ms, expected_fade);
             for v in 0..expected_count {
                 assert!(bank.iter().any(|(sid, _)| *sid == typing_id(v)));
                 assert!(bank.iter().any(|(sid, _)| *sid == key_normal_id(v)));
@@ -581,6 +601,8 @@ mod tests {
             volume: 0.9,
             pitch_jitter: 0.05,
             backspace_pitch: 0.88,
+            max_voices: 2,
+            fade_out_ms: 20,
         };
         assert_eq!(
             keys.voice(&single, Keystroke::Normal).unwrap().sound,
@@ -632,6 +654,8 @@ mod tests {
             volume: 0.8,
             pitch_jitter: 0.02,
             backspace_pitch: None,
+            max_voices: 1,
+            fade_out_ms: 12,
         };
         skin.files = Arc::new(MemoryFiles::new(&[
             ("skin-k1.wav", BUBBLE_KEY_FILES[0].1),
@@ -645,6 +669,8 @@ mod tests {
         assert!(!profile.has_backspace);
         assert_eq!(profile.volume, 0.8);
         assert_eq!(profile.backspace_pitch, 0.88);
+        assert_eq!(profile.max_voices, 1);
+        assert_eq!(profile.fade_out_ms, 12);
         assert!(bank.iter().any(|(sid, _)| sid.as_ref() == KEY_ENTER));
     }
 }

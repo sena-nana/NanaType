@@ -142,10 +142,23 @@ mod tests {
         .unwrap();
         assert_eq!(sounds.typing.files, ["click.wav"]);
         assert_eq!(sounds.typing.volume, 0.4);
+        assert_eq!(sounds.typing.max_voices, 1);
+        assert_eq!(sounds.typing.fade_out_ms, 15);
         assert_eq!(sounds.keys.files, ["click.wav"]);
         assert_eq!(sounds.keys.enter.as_deref(), Some("ding.ogg"));
         assert_eq!(sounds.keys.backspace_pitch, Some(0.85));
+        assert_eq!(sounds.keys.max_voices, 2);
+        assert_eq!(sounds.keys.fade_out_ms, 20);
         assert_eq!(sounds.se["bell"], "ding.ogg");
+
+        let custom = read_sounds(&files(
+            "[sounds.typing]\nfiles = [\"click.wav\"]\nmax_voices = 3\nfade_out_ms = 25\n[sounds.keys]\nfiles = [\"click.wav\"]\nmax_voices = 1\nfade_out_ms = 12\n",
+        ))
+        .unwrap();
+        assert_eq!(custom.typing.max_voices, 3);
+        assert_eq!(custom.typing.fade_out_ms, 25);
+        assert_eq!(custom.keys.max_voices, 1);
+        assert_eq!(custom.keys.fade_out_ms, 12);
 
         assert!(matches!(
             read_sounds(&files("[sounds]\nadvance = \"missing.wav\"\n")),

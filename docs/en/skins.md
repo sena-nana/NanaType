@@ -158,6 +158,8 @@ open = "sounds/open.ogg"
 [sounds.typing]
 files = ["sounds/key-1.wav", "sounds/key-2.wav"]
 volume = 0.5
+max_voices = 1                    # optional, default 1; older voices fade out when exceeded (0 = unlimited)
+fade_out_ms = 15                  # optional, default 15; soft fade-out duration in milliseconds
 [sounds.keys] # optional; input keystrokes fall back to sounds.typing when omitted
 files = ["sounds/key-1.wav", "sounds/key-2.wav"]
 enter = "sounds/enter.wav"
@@ -165,6 +167,8 @@ backspace = "sounds/backspace.wav"
 volume = 1.0
 pitch_jitter = 0.03
 backspace_pitch = 1.0
+max_voices = 2                    # optional, default 2
+fade_out_ms = 20                  # optional, default 20
 [sounds.se]
 coin = "sounds/coin.ogg"
 ```
@@ -443,7 +447,7 @@ scale = 0.82                      # font size relative to the surrounding text
 avatar = true                     # show the avatar before the nickname
 
 [sounds]
-typing = { files = ["sounds/key1.ogg", "sounds/key2.ogg"], volume = 0.6, pitch_jitter = 0.05, every_n = 1, min_interval_ms = 30, skip_punct = true }   # skip_punct: punctuation is silent
+typing = { files = ["sounds/key1.ogg", "sounds/key2.ogg"], volume = 0.6, pitch_jitter = 0.05, every_n = 1, min_interval_ms = 30, skip_punct = true, max_voices = 1, fade_out_ms = 15 }   # skip_punct: punctuation is silent; max_voices/fade_out_ms: anti-overlap cap & fade-out ms
 open = "sounds/open.ogg"          # a line begins
 advance = "sounds/advance.ogg"    # continue is pressed
 se = { coin = "se/coin.ogg", boom = "se/boom.wav" }   # [se=coin]

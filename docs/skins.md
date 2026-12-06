@@ -107,6 +107,8 @@ open = "sounds/open.ogg"
 [sounds.typing]
 files = ["sounds/key-1.wav", "sounds/key-2.wav"]
 volume = 0.5
+max_voices = 1                    # 可选，默认 1；超出时让最早的打字音快速淡出（0 = 不限制）
+fade_out_ms = 15                  # 可选，默认 15；快速退场的淡出时长（毫秒）
 [sounds.keys] # 可选；不写时输入按键音复用 sounds.typing
 files = ["sounds/key-1.wav", "sounds/key-2.wav"]
 enter = "sounds/enter.wav"
@@ -114,6 +116,8 @@ backspace = "sounds/backspace.wav"
 volume = 1.0
 pitch_jitter = 0.03
 backspace_pitch = 1.0
+max_voices = 2                    # 可选，默认 2
+fade_out_ms = 20                  # 可选，默认 20
 [sounds.se]
 coin = "sounds/coin.ogg"
 ```
@@ -384,7 +388,7 @@ scale = 0.82                      # 相对周围文字的字号
 avatar = true                     # 昵称前显示头像
 
 [sounds]
-typing = { files = ["sounds/key1.ogg", "sounds/key2.ogg"], volume = 0.6, pitch_jitter = 0.05, every_n = 1, min_interval_ms = 30, skip_punct = true }   # skip_punct：标点不出声
+typing = { files = ["sounds/key1.ogg", "sounds/key2.ogg"], volume = 0.6, pitch_jitter = 0.05, every_n = 1, min_interval_ms = 30, skip_punct = true, max_voices = 1, fade_out_ms = 15 }   # skip_punct：标点不出声；max_voices/fade_out_ms：防重叠上限与快速淡出毫秒数
 open = "sounds/open.ogg"          # 一句开始
 advance = "sounds/advance.ogg"    # 按继续
 se = { coin = "se/coin.ogg", boom = "se/boom.wav" }   # [se=coin]

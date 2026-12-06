@@ -318,6 +318,7 @@ impl super::App {
             return;
         }
         self.appearance.skin = skin.clone();
+        self.audio_bus_limits();
 
         self.ui.skin.set(skin.clone());
         let fx = self.session.core.handle(

@@ -113,6 +113,7 @@ impl App {
                     sounds::install(&self.session.audio, &self.session.bank, &bank);
                     self.session.bank = bank;
                     self.session.keystroke_profile = keystroke_profile;
+                    self.audio_bus_limits();
                     if let Some(e) = errors.first() {
                         self.notice(e.clone(), true);
                     }

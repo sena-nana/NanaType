@@ -307,6 +307,8 @@ playback-keystroke-hint = 在输入框打字时播放按键音，回车和退格
 playback-keystroke-scheme-mechanical = 机械键盘
 playback-keystroke-scheme-bubble = 气泡
 playback-volume-keystroke = 按键音量
+playback-sound-prevent-overlap = 防止打字音重叠
+playback-sound-prevent-overlap-hint = 打字较快时让前一个打字音或按键音快速淡出，避免声音糊在一起
 playback-device = 输出设备
 playback-device-default = 系统默认
 

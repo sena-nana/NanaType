@@ -102,6 +102,8 @@ open = "sounds/open.ogg"
 [sounds.typing]
 files = ["sounds/key-1.wav", "sounds/key-2.wav"]
 volume = 0.5
+max_voices = 1                    # 任意、既定 1。上限を超えると古い音が素早くフェードアウト（0 = 無制限）
+fade_out_ms = 15                  # 任意、既定 15。フェードアウト時間（ミリ秒）
 [sounds.keys] # 任意。省略時は入力キー音に sounds.typing を流用します
 files = ["sounds/key-1.wav", "sounds/key-2.wav"]
 enter = "sounds/enter.wav"
@@ -109,6 +111,8 @@ backspace = "sounds/backspace.wav"
 volume = 1.0
 pitch_jitter = 0.03
 backspace_pitch = 1.0
+max_voices = 2                    # 任意、既定 2
+fade_out_ms = 20                  # 任意、既定 20
 [sounds.se]
 coin = "sounds/coin.ogg"
 ```
@@ -381,7 +385,7 @@ scale = 0.82                      # 周囲の文字に対する文字サイズ
 avatar = true                     # ニックネームの前にアバターを表示
 
 [sounds]
-typing = { files = ["sounds/key1.ogg", "sounds/key2.ogg"], volume = 0.6, pitch_jitter = 0.05, every_n = 1, min_interval_ms = 30, skip_punct = true }   # skip_punct：句読点では鳴らさない
+typing = { files = ["sounds/key1.ogg", "sounds/key2.ogg"], volume = 0.6, pitch_jitter = 0.05, every_n = 1, min_interval_ms = 30, skip_punct = true, max_voices = 1, fade_out_ms = 15 }   # skip_punct：句読点では鳴らさない；max_voices/fade_out_ms：重なり防止の上限とフェードアウト時間（ms）
 open = "sounds/open.ogg"          # 一文の開始
 advance = "sounds/advance.ogg"    # 続行を押したとき
 se = { coin = "se/coin.ogg", boom = "se/boom.wav" }   # [se=coin]

@@ -307,6 +307,8 @@ playback-keystroke-hint = 入力ウィンドウで打つたびにキー音を鳴
 playback-keystroke-scheme-mechanical = メカニカルキーボード
 playback-keystroke-scheme-bubble = 泡
 playback-volume-keystroke = キー音の音量
+playback-sound-prevent-overlap = タイプ音の重なり防止
+playback-sound-prevent-overlap-hint = 速く打つときに前のタイプ音やキー音を素早くフェードアウトさせ、音が濁るのを防ぎます
 playback-device = 出力デバイス
 playback-device-default = システムの既定
 

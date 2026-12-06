@@ -1800,6 +1800,10 @@ pub struct TypingSound {
     pub every_n: u8,
     pub min_interval_ms: u16,
     pub skip_punct: bool,
+    /// Maximum concurrently active typing voices before older ones fade out; `0` = unlimited.
+    pub max_voices: u8,
+    /// Rapid fade-out duration in milliseconds when an older voice is choked.
+    pub fade_out_ms: u16,
 }
 
 impl Default for TypingSound {
@@ -1811,6 +1815,8 @@ impl Default for TypingSound {
             every_n: 1,
             min_interval_ms: 30,
             skip_punct: true,
+            max_voices: 1,
+            fade_out_ms: 15,
         }
     }
 }
@@ -1839,6 +1845,10 @@ pub struct KeystrokeSounds {
     /// Pitch multiplier for Backspace; defaults to `1.0` when `backspace` is
     /// provided and `0.88` when Backspace falls back to another recording.
     pub backspace_pitch: Option<f32>,
+    /// Maximum concurrently active keystroke voices before older ones fade out; `0` = unlimited.
+    pub max_voices: u8,
+    /// Rapid fade-out duration in milliseconds when an older voice is choked.
+    pub fade_out_ms: u16,
 }
 
 impl Default for KeystrokeSounds {
@@ -1850,6 +1860,8 @@ impl Default for KeystrokeSounds {
             volume: 1.0,
             pitch_jitter: 0.03,
             backspace_pitch: None,
+            max_voices: 2,
+            fade_out_ms: 20,
         }
     }
 }

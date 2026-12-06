@@ -135,6 +135,7 @@ impl SettingsSections {
             || prev.sound.effects_volume != next.sound.effects_volume
             || prev.sound.ui_volume != next.sound.ui_volume
             || prev.sound.keystroke_volume != next.sound.keystroke_volume
+            || prev.sound.prevent_overlap != next.sound.prevent_overlap
         {
             s.insert(Self::SOUND_LEVELS);
         }
@@ -223,5 +224,10 @@ mod tests {
         next_pack.sound.pack = Some(nanatype_settings::BUILTIN_SOUND_PACK_BUBBLE.into());
         let diff = SettingsSections::diff(&prev, &next_pack);
         assert!(diff.contains(SettingsSections::SOUND_PACK));
+
+        let mut next_overlap = prev.clone();
+        next_overlap.sound.prevent_overlap = !prev.sound.prevent_overlap;
+        let diff = SettingsSections::diff(&prev, &next_overlap);
+        assert!(diff.contains(SettingsSections::SOUND_LEVELS));
     }
 }

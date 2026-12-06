@@ -347,6 +347,20 @@ pub(super) fn sound(ui: Ui) -> AnyView {
                             ),
                         )],
                     ),
+                    when_on(
+                        ui,
+                        |s| s.sound.typing || s.sound.keystroke,
+                        vec![row_tip(
+                            ui,
+                            "playback-sound-prevent-overlap",
+                            "playback-sound-prevent-overlap-hint",
+                            switch(
+                                ui,
+                                |s| s.sound.prevent_overlap,
+                                |s, v| s.sound.prevent_overlap = v,
+                            ),
+                        )],
+                    ),
                 ],
     )
 }

@@ -367,7 +367,10 @@ fn v0_settings_migrate_into_the_new_schema() {
         "keystroke clicks stay off until enabled"
     );
     assert_eq!(s.sound.keystroke_volume, 0.6);
+    assert!(s.sound.prevent_overlap);
     assert_eq!(s.sound.pack, None);
+    let empty_sound: SoundSettings = serde_json::from_str("{}").unwrap();
+    assert!(empty_sound.prevent_overlap);
     assert!(s.hotkeys.summon.as_ref().unwrap().shift);
     assert_eq!(
         s.hotkeys.continue_,

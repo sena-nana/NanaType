@@ -312,6 +312,8 @@ pub struct SoundSettings {
     /// Click on every key pressed in the input window.
     pub keystroke: bool,
     pub keystroke_volume: f32,
+    /// Rapidly fade out the previous typing or keystroke sound so fast typing does not stack.
+    pub prevent_overlap: bool,
     /// Output device name; `None` is the system default.
     pub device: Option<String>,
     /// Installed or built-in sound pack layered over the skin's sounds; `None`
@@ -332,6 +334,7 @@ impl Default for SoundSettings {
             ui_volume: 0.5,
             keystroke: false,
             keystroke_volume: 0.6,
+            prevent_overlap: true,
             device: None,
             pack: None,
         }

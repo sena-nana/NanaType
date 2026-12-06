@@ -7,7 +7,7 @@ use crossbeam_channel::{Receiver, RecvError, Sender, after, bounded, never, unbo
 
 use crate::mixer::{Command, Mixer};
 use crate::supervise::{Fault, PREFERRED_POLL, Supervisor, classify};
-use crate::{Bus, Pcm, Scheduled, SoundId, Voice};
+use crate::{Bus, BusLimit, Pcm, Scheduled, SoundId, Voice};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AudioError {
@@ -92,6 +92,10 @@ impl AudioHandle {
 
     pub fn set_bus(&self, bus: Bus, gain: f32) {
         self.send(Command::BusGain(bus, gain));
+    }
+
+    pub fn set_bus_limit(&self, bus: Bus, limit: BusLimit) {
+        self.send(Command::BusLimit(bus, limit));
     }
 
     /// Switch output device (`None` = system default).

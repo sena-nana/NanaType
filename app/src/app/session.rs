@@ -104,6 +104,35 @@ impl super::App {
         self.session
             .audio
             .set_bus(nanatype_audio::Bus::Keys, s.keystroke_volume);
+        self.audio_bus_limits();
+    }
+
+    pub(super) fn audio_bus_limits(&self) {
+        let (typing, keys) = if self.settings.sound.prevent_overlap {
+            let t = &self.appearance.skin.sounds.typing;
+            let k = &self.session.keystroke_profile;
+            (
+                nanatype_audio::BusLimit {
+                    max_voices: t.max_voices,
+                    fade_ms: t.fade_out_ms.min(500),
+                },
+                nanatype_audio::BusLimit {
+                    max_voices: k.max_voices,
+                    fade_ms: k.fade_out_ms.min(500),
+                },
+            )
+        } else {
+            (
+                nanatype_audio::BusLimit::default(),
+                nanatype_audio::BusLimit::default(),
+            )
+        };
+        self.session
+            .audio
+            .set_bus_limit(nanatype_audio::Bus::Typing, typing);
+        self.session
+            .audio
+            .set_bus_limit(nanatype_audio::Bus::Keys, keys);
     }
 
     /// Motion is reduced only when the app's own setting asks for it.
