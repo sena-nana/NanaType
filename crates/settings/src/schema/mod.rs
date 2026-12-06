@@ -1,4 +1,4 @@
-//! Settings schema v12. Every struct is `#[serde(default)]`, so a file written
+//! Settings schema v13. Every struct is `#[serde(default)]`, so a file written
 //! by an older build loads with new fields at their defaults, and fields this
 //! build does not know are kept in `unknown` and written back unchanged.
 
@@ -28,11 +28,12 @@ pub use integrations::{
     OscSettings, TwitchSettings, VtsSettings, WsSettings,
 };
 pub use playback::{
-    ChatFilter, DEFAULT_SPEECH_VOCAB_LIMIT, HideLatest, HistoryArchive, HistoryChat,
-    HistoryDirection, HistorySettings, HistorySync, KeystrokeScheme, MAX_SPEECH_HOTWORDS,
-    MAX_SPEECH_REPLACEMENTS, MAX_SPEECH_VOCAB_LIMIT, MIN_SPEECH_VOCAB_LIMIT, PlaybackSettings,
-    SoundSettings, SpeechBackend, SpeechDownloadSource, SpeechLoadProfile, SpeechMode,
-    SpeechModelPreset, SpeechSettings, SpeechStyleSettings, TTS_RATE, TtsSettings,
+    BUILTIN_SOUND_PACK_BUBBLE, BUILTIN_SOUND_PACK_MECHANICAL, ChatFilter,
+    DEFAULT_SPEECH_VOCAB_LIMIT, HideLatest, HistoryArchive, HistoryChat, HistoryDirection,
+    HistorySettings, HistorySync, MAX_SPEECH_HOTWORDS, MAX_SPEECH_REPLACEMENTS,
+    MAX_SPEECH_VOCAB_LIMIT, MIN_SPEECH_VOCAB_LIMIT, PlaybackSettings, SoundSettings, SpeechBackend,
+    SpeechDownloadSource, SpeechLoadProfile, SpeechMode, SpeechModelPreset, SpeechSettings,
+    SpeechStyleSettings, TTS_RATE, TtsSettings,
 };
 pub use skin::{
     CaptureBackground, DEFAULT_SKIN, Lock, MAX_SKIN_PARAMS, NameSide, OUTPUT_MAX_LONG,
@@ -43,7 +44,7 @@ pub use skin::{
 };
 pub use skin::{MAX_SCENE_PROFILES, SceneProfile};
 
-pub const SETTINGS_SCHEMA: u32 = 12;
+pub const SETTINGS_SCHEMA: u32 = 13;
 /// Raised whenever scripts gain data or host interfaces: 1 granted events and
 /// views, 2 adds declared data reads. Older approvals must be reviewed again.
 pub const PLUGIN_CONSENT_POLICY: u32 = 2;

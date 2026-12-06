@@ -792,10 +792,9 @@ pub enum SkinMsg {
     },
     /// Skin sounds finished decoding.
     SoundsLoaded {
-        skin: String,
-        /// The sound pack layered over the skin's sounds.
-        pack: Option<String>,
+        ticket: u64,
         bank: crate::services::sounds::Bank,
+        keystroke_profile: crate::services::sounds::KeystrokeProfile,
         errors: Vec<String>,
     },
 }

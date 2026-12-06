@@ -4,15 +4,13 @@ use super::*;
 /// an imported `.ntpkg` lands in the packages folder like any package.
 fn sound_pack(ui: Ui) -> AnyView {
     let packages = crate::paths::Paths::resolve().packages();
-    let picker = dynamic(
+    let picker = live_select(
+        ui,
         move || {
-            (
-                ui.sound_packs.get(),
-                ui.settings.with(|s| s.sound.pack.clone()),
-            )
-        },
-        move |(packs, chosen)| {
-            let mut options = vec![(String::new(), ui.now_t("sound-pack-skin"))];
+            let locale = ui.locale.get();
+            let packs = ui.sound_packs.get();
+            let chosen = ui.settings.with(|s| s.sound.pack.clone());
+            let mut options = vec![(String::new(), I18N.t_in(locale, "sound-pack-skin"))];
             options.extend(
                 packs
                     .iter()
@@ -21,27 +19,20 @@ fn sound_pack(ui: Ui) -> AnyView {
             );
             // A pack this build cannot see stays chosen, and says so.
             if let Some(id) = chosen
-                && !options.iter().any(|(v, _)| v == id)
+                && !options.iter().any(|(v, _)| v == &id)
             {
                 options.push((
                     id.clone(),
-                    ui.tr("sound-pack-unavailable", &[("id", id.as_str().into())]),
+                    I18N.tr_in(locale, "sound-pack-unavailable", &[("id", id.as_str().into())]),
                 ));
             }
-            select(
-                ui,
-                options,
-                |s| s.sound.pack.clone().unwrap_or_default(),
-                |s, v| s.sound.pack = (!v.is_empty()).then(|| v.to_owned()),
-            )
+            options
         },
-    )
-    .into_any();
-    // The picker keeps a select's width: a `dynamic` alone fills the row.
+        |s| s.sound.pack.clone().unwrap_or_default(),
+        |s, v| s.sound.pack = (!v.is_empty()).then(|| v.to_owned()),
+    );
     controls(vec![
-        widget(Stack::row(0.0).width(LengthSpec::Px(field::MD)))
-            .children(picker)
-            .into_any(),
+        picker,
         icon_action(ui, "sound-pack-import", ti::FILE_IMPORT, || {
             Msg::PickFile(FileTarget::ImportSkin)
         }),
@@ -345,44 +336,16 @@ pub(super) fn sound(ui: Ui) -> AnyView {
                     when_on(
                         ui,
                         |s| s.sound.keystroke,
-                        vec![
-                            row(
+                        vec![row(
+                            ui,
+                            "playback-volume-keystroke",
+                            None,
+                            percent(
                                 ui,
-                                "playback-keystroke-scheme",
-                                None,
-                                segmented(
-                                    ui,
-                                    select_keys(
-                                        ui,
-                                        &[
-                                            ("mechanical", "playback-keystroke-scheme-mechanical"),
-                                            ("bubble", "playback-keystroke-scheme-bubble"),
-                                        ],
-                                    ),
-                                    |s| match s.sound.keystroke_scheme {
-                                        KeystrokeScheme::Mechanical => "mechanical".into(),
-                                        KeystrokeScheme::Bubble => "bubble".into(),
-                                    },
-                                    |s, v| {
-                                        s.sound.keystroke_scheme = if v == "bubble" {
-                                            KeystrokeScheme::Bubble
-                                        } else {
-                                            KeystrokeScheme::Mechanical
-                                        }
-                                    },
-                                ),
+                                |s| f64::from(s.sound.keystroke_volume),
+                                |s, v| s.sound.keystroke_volume = v as f32,
                             ),
-                            row(
-                                ui,
-                                "playback-volume-keystroke",
-                                None,
-                                percent(
-                                    ui,
-                                    |s| f64::from(s.sound.keystroke_volume),
-                                    |s, v| s.sound.keystroke_volume = v as f32,
-                                ),
-                            ),
-                        ],
+                        )],
                     ),
                 ],
     )

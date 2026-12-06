@@ -86,8 +86,10 @@ impl super::App {
         rows.retain(|r| !off.contains(&r.id));
         self.ui.skins.set(Arc::new(rows));
         crate::ui::retire_skin_urls(self.ui, previous);
-        let mut packs = crate::ui::sound_pack_rows(&self.appearance.registry, locale);
-        packs.retain(|p| !off.contains(&p.id));
+        let mut packs = crate::services::sounds::builtin_sound_pack_rows(locale);
+        let mut user_packs = crate::ui::sound_pack_rows(&self.appearance.registry, locale);
+        user_packs.retain(|p| !off.contains(&p.id));
+        packs.extend(user_packs);
         self.ui.sound_packs.set(Arc::new(packs));
         if self.sync_sound_pack() {
             self.apply_skin();

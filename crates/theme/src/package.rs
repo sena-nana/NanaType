@@ -686,6 +686,11 @@ pub(crate) fn qualify_resources(table: &mut toml::Table, owner: &str) {
         if let Some(toml::Value::Table(typing)) = sounds.get_mut("typing") {
             qualify_str_array(typing, "files", owner);
         }
+        if let Some(toml::Value::Table(keys)) = sounds.get_mut("keys") {
+            qualify_str_array(keys, "files", owner);
+            qualify_str_field(keys, "enter", owner);
+            qualify_str_field(keys, "backspace", owner);
+        }
     }
 }
 
@@ -1105,6 +1110,7 @@ mod tests {
             Some(
                 "[sounds]\nopen='open.wav'\nadvance='next.wav'\nse={ding='ding.wav'}\n\
                  [sounds.typing]\nfiles=['key.wav']\n\
+                 [sounds.keys]\nfiles=['press.wav']\nenter='enter.wav'\nbackspace='back.wav'\n\
                  [dialogue.portrait]\nvariants={smile='smile.png'}\n",
             ),
         );
@@ -1119,6 +1125,18 @@ mod tests {
         assert_eq!(
             sounds["typing"]["files"][0].as_str(),
             Some("pkg:base/key.wav")
+        );
+        assert_eq!(
+            sounds["keys"]["files"][0].as_str(),
+            Some("pkg:base/press.wav")
+        );
+        assert_eq!(
+            sounds["keys"]["enter"].as_str(),
+            Some("pkg:base/enter.wav")
+        );
+        assert_eq!(
+            sounds["keys"]["backspace"].as_str(),
+            Some("pkg:base/back.wav")
         );
         assert_eq!(
             table["dialogue"]["portrait"]["variants"]["smile"].as_str(),

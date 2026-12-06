@@ -158,11 +158,18 @@ open = "sounds/open.ogg"
 [sounds.typing]
 files = ["sounds/key-1.wav", "sounds/key-2.wav"]
 volume = 0.5
+[sounds.keys] # optional; input keystrokes fall back to sounds.typing when omitted
+files = ["sounds/key-1.wav", "sounds/key-2.wav"]
+enter = "sounds/enter.wav"
+backspace = "sounds/backspace.wav"
+volume = 1.0
+pitch_jitter = 0.03
+backspace_pitch = 1.0
 [sounds.se]
 coin = "sounds/coin.ogg"
 ```
 
-Once you pick it under **Settings › Look & Playback › Sound & Typing › Sound pack**: if the pack defines `typing`, it replaces the skin's typing sound and its rhythm (`every_n`, `skip_punct` and so on); if it defines `open` or `advance`, it replaces those sounds. `se` overrides or adds entries by name; the skin's other named sounds remain, so `[se=…]` markup written for the skin still plays.
+Once you pick it under **Settings › Look & Playback › Sound & Typing › Sound pack**: if the pack defines `typing`, it replaces the skin's typing sound and its rhythm (`every_n`, `skip_punct` and so on); if it defines `keys`, it replaces the input window's keystroke sounds (omitting `keys` reuses the pack's `typing.files`); if it defines `open` or `advance`, it replaces those sounds. `se` overrides or adds entries by name; the skin's other named sounds remain, so `[se=…]` markup written for the skin still plays.
 
 Referenced files must be inside the pack (or in a dependency, `pkg:<package ID>/<path>`); if any is missing, the whole pack is rejected.
 

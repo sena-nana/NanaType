@@ -367,7 +367,7 @@ fn v0_settings_migrate_into_the_new_schema() {
         "keystroke clicks stay off until enabled"
     );
     assert_eq!(s.sound.keystroke_volume, 0.6);
-    assert_eq!(s.sound.keystroke_scheme, KeystrokeScheme::Mechanical);
+    assert_eq!(s.sound.pack, None);
     assert!(s.hotkeys.summon.as_ref().unwrap().shift);
     assert_eq!(
         s.hotkeys.continue_,
@@ -2334,4 +2334,45 @@ fn v11_to_v12_promotes_ticker_override_and_retires_ticker_skin() {
     assert!(legacy_override.sanitize());
     assert!(legacy_override.skin.single_line);
     assert_eq!(legacy_override.skin.overrides.overflow, None);
+}
+
+#[test]
+fn v12_to_v13_migrates_keystroke_scheme_into_sound_pack() {
+    let mut bubble = serde_json::json!({
+        "schema": 12,
+        "sound": {
+            "keystroke": true,
+            "keystroke_scheme": "bubble"
+        }
+    });
+    assert_eq!(migrate(&mut bubble), Ok(12));
+    assert_eq!(bubble["schema"], SETTINGS_SCHEMA);
+    let s1: Settings = serde_json::from_value(bubble).unwrap();
+    assert_eq!(s1.sound.pack.as_deref(), Some(BUILTIN_SOUND_PACK_BUBBLE));
+    assert!(s1.unknown.is_empty(), "{:?}", s1.unknown);
+
+    let mut mechanical = serde_json::json!({
+        "schema": 12,
+        "sound": {
+            "keystroke": true,
+            "keystroke_scheme": "mechanical"
+        }
+    });
+    assert_eq!(migrate(&mut mechanical), Ok(12));
+    let s2: Settings = serde_json::from_value(mechanical).unwrap();
+    assert_eq!(s2.sound.pack, None);
+    assert!(s2.unknown.is_empty(), "{:?}", s2.unknown);
+
+    let mut custom_pack = serde_json::json!({
+        "schema": 12,
+        "sound": {
+            "keystroke": true,
+            "keystroke_scheme": "bubble",
+            "pack": "my.pack"
+        }
+    });
+    assert_eq!(migrate(&mut custom_pack), Ok(12));
+    let s3: Settings = serde_json::from_value(custom_pack).unwrap();
+    assert_eq!(s3.sound.pack.as_deref(), Some("my.pack"));
+    assert!(s3.unknown.is_empty(), "{:?}", s3.unknown);
 }

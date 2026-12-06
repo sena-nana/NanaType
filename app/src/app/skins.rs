@@ -104,16 +104,15 @@ impl App {
                 }
             }
             SkinMsg::SoundsLoaded {
-                skin,
-                pack,
+                ticket,
                 bank,
+                keystroke_profile,
                 errors,
             } => {
-                if skin == self.appearance.loaded.skin.meta.id
-                    && pack == self.session.sound_pack.as_ref().map(|p| p.id.clone())
-                {
+                if ticket == self.session.sounds_ticket {
                     sounds::install(&self.session.audio, &self.session.bank, &bank);
                     self.session.bank = bank;
+                    self.session.keystroke_profile = keystroke_profile;
                     if let Some(e) = errors.first() {
                         self.notice(e.clone(), true);
                     }

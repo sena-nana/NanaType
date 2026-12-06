@@ -185,11 +185,13 @@ impl SettingsSections {
         }
         if prev.general != next.general
             || prev.playback != next.playback
+            || prev.sound.typing != next.sound.typing
             || prev.history != next.history
             || prev.tts != next.tts
             || prev.integrations.twitch != next.integrations.twitch
             || prev.skin.overrides != next.skin.overrides
             || prev.skin.single_line != next.skin.single_line
+            || prev.skin.advanced_effects != next.skin.advanced_effects
         {
             s.insert(Self::CORE_CONFIG);
         }
@@ -201,5 +203,25 @@ impl std::ops::BitOr for SettingsSections {
     type Output = Self;
     fn bitor(self, rhs: Self) -> Self::Output {
         Self(self.0 | rhs.0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SettingsSections;
+    use nanatype_settings::Settings;
+
+    #[test]
+    fn typing_toggle_updates_core_and_sound_pack_sets_sound_pack() {
+        let prev = Settings::default();
+        let mut next_typing = prev.clone();
+        next_typing.sound.typing = !prev.sound.typing;
+        let diff = SettingsSections::diff(&prev, &next_typing);
+        assert!(diff.contains(SettingsSections::CORE_CONFIG));
+
+        let mut next_pack = prev.clone();
+        next_pack.sound.pack = Some(nanatype_settings::BUILTIN_SOUND_PACK_BUBBLE.into());
+        let diff = SettingsSections::diff(&prev, &next_pack);
+        assert!(diff.contains(SettingsSections::SOUND_PACK));
     }
 }

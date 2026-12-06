@@ -58,8 +58,7 @@ use nanatype_model::{AfterLine, EntranceKind, Overflow, Rgba8, VtsReset};
 use nanatype_playback::QueuePolicy;
 use nanatype_settings::{
     CaptureBackground, ChromeMode, ContrastMode, HideLatest, HistoryDirection, HistorySync,
-    InputKey, InputMode, InputPresence, KeystrokeScheme, Lock, NameSide, QuickPhrase, Refusal,
-    Settings,
+    InputKey, InputMode, InputPresence, Lock, NameSide, QuickPhrase, Refusal, Settings,
 };
 
 use super::Page;

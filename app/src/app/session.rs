@@ -22,6 +22,8 @@ pub struct SessionController {
     pub sound_pack: Option<LoadedSoundPack>,
     /// A chosen pack that is not installed (or does not load), already reported.
     pub sound_pack_missing: Option<String>,
+    pub keystroke_profile: sounds::KeystrokeProfile,
+    pub sounds_ticket: u64,
     pub keys: sounds::Keys,
     pub(super) archive: super::archive::Archive,
     pub(super) live_chat: super::live::LiveChat,
@@ -31,21 +33,25 @@ pub struct SessionController {
 }
 
 impl super::App {
-    /// Take the chosen sound pack from the last scan; true when what plays
-    /// changed. A pack that is missing or broken leaves the skin's sounds
-    /// playing and is reported once; the setting stays for when it returns.
+    /// Take the chosen sound pack from the built-in catalogue or last scan;
+    /// true when what plays changed. A pack that is missing or broken leaves
+    /// the skin's sounds playing and is reported once; the setting stays for
+    /// when it returns.
     pub(super) fn sync_sound_pack(&mut self) -> bool {
-        let wanted = self
-            .settings
-            .sound
-            .pack
-            .as_deref()
-            .filter(|id| !self.settings.disabled_packages.iter().any(|d| d == *id))
-            .map(str::to_owned);
-        let entry = wanted
-            .as_deref()
-            .and_then(|id| self.appearance.registry.sound_pack(id));
-        let next = entry.and_then(|e| e.pack.clone());
+        let chosen = self.settings.sound.pack.as_deref();
+        let builtin = chosen.and_then(sounds::builtin_sound_pack);
+        let (wanted, entry, next) = if let Some(pack) = builtin {
+            (None, None, Some(pack))
+        } else {
+            let wanted = chosen
+                .filter(|id| !self.settings.disabled_packages.iter().any(|d| d == *id))
+                .map(str::to_owned);
+            let entry = wanted
+                .as_deref()
+                .and_then(|id| self.appearance.registry.sound_pack(id));
+            let next = entry.and_then(|e| e.pack.clone());
+            (wanted, entry, next)
+        };
         if let Some(id) = &wanted
             && next.is_none()
             && self.session.sound_pack_missing.as_ref() != Some(id)
@@ -67,15 +73,17 @@ impl super::App {
         changed
     }
 
-    pub(super) fn load_sounds(&self) {
+    pub(super) fn load_sounds(&mut self) {
+        self.session.sounds_ticket += 1;
+        let ticket = self.session.sounds_ticket;
         let skin = self.appearance.loaded.clone();
         let pack = self.session.sound_pack.clone();
         crate::plugins::background("nanatype-sounds", &self.ctx, move || {
-            let (bank, errors) = sounds::load(&skin, pack.as_ref());
+            let (bank, keystroke_profile, errors) = sounds::load(&skin, pack.as_ref());
             crate::msg::Msg::Skin(crate::msg::SkinMsg::SoundsLoaded {
-                skin: skin.skin.meta.id.clone(),
-                pack: pack.map(|p| p.id),
+                ticket,
                 bank,
+                keystroke_profile,
                 errors,
             })
         });
@@ -179,11 +187,13 @@ impl super::App {
 
     /// Click for a key pressed in the input window, when enabled.
     pub fn keystroke(&mut self, key: sounds::Keystroke) {
-        if self.settings.sound.keystroke {
-            let scheme = self.settings.sound.keystroke_scheme;
-            self.session
-                .audio
-                .play(self.session.keys.voice(scheme, key));
+        if self.settings.sound.keystroke
+            && let Some(voice) = self
+                .session
+                .keys
+                .voice(&self.session.keystroke_profile, key)
+        {
+            self.session.audio.play(voice);
         }
     }
 

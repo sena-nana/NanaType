@@ -52,7 +52,7 @@ pub use wgsl::*;
 mod sound_pack;
 pub use sound_pack::{
     LoadedSoundPack, SOUNDS_MANIFEST, SoundPackEntry, layer as layer_sounds, read_sounds,
-    supplies_typing,
+    supplies_keys, supplies_typing,
 };
 
 #[cfg(test)]

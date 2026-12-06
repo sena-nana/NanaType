@@ -3,7 +3,7 @@
 
 use serde_json::{Map, Value, json};
 
-use crate::schema::{COMET_PORT, DEFAULT_SKIN, SETTINGS_SCHEMA};
+use crate::schema::{BUILTIN_SOUND_PACK_BUBBLE, COMET_PORT, DEFAULT_SKIN, SETTINGS_SCHEMA};
 
 const LEGACY_COMET_RELAY_PORT: u64 = 12451;
 
@@ -192,7 +192,32 @@ pub fn migrate(value: &mut Value) -> Result<u32, MigrateError> {
         v11_to_v12(obj);
         obj.insert("schema".into(), json!(12));
     }
+    if from < 13 {
+        v12_to_v13(obj);
+        obj.insert("schema".into(), json!(13));
+    }
     Ok(from)
+}
+
+/// Keystroke schemes became unified sound packs (`sound.pack`). A user who
+/// explicitly selected `"bubble"` without an active sound pack moves to the
+/// built-in bubble pack; `"mechanical"` keeps `sound.pack = None` so skin
+/// typing sounds still play with mechanical keystrokes as fallback.
+fn v12_to_v13(obj: &mut Map<String, Value>) {
+    let Some(sound) = obj.get_mut("sound").and_then(Value::as_object_mut) else {
+        return;
+    };
+    let scheme = sound.remove("keystroke_scheme");
+    if scheme.as_ref().and_then(Value::as_str) == Some("bubble") {
+        let pack_unset = match sound.get("pack") {
+            None | Some(Value::Null) => true,
+            Some(Value::String(s)) => s.is_empty(),
+            _ => false,
+        };
+        if pack_unset {
+            sound.insert("pack".into(), json!(BUILTIN_SOUND_PACK_BUBBLE));
+        }
+    }
 }
 
 /// Single-line subtitle mode became an explicit setting (`skin.single_line`),

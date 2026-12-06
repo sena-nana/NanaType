@@ -272,7 +272,7 @@ const ENTRIES: &[Entry] = &[
         title_key: "settings-subtab-sound",
         hint_key: Some("sound-pack-hint"),
         subtab_key: Some("settings-subtab-sound"),
-        aliases: "sound audio typing sound pack volume device 声音 打字音 打字音效 音效 音效包 音量 输出设备 聲音 サウンド タイプ音 効果音",
+        aliases: "sound audio typing sound pack keystroke mechanical bubble volume device 声音 打字音 打字音效 音效 音效包 按键音 机械键盘 气泡 音量 输出设备 聲音 按鍵音 機械鍵盤 氣泡 サウンド タイプ音 効果音 キー音 メカニカル 泡",
         page: Page::LookPlayback,
         subtab: 2,
         advanced: false,

@@ -1828,10 +1828,37 @@ impl TypingSound {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct KeystrokeSounds {
+    pub files: Vec<String>,
+    pub enter: Option<String>,
+    pub backspace: Option<String>,
+    pub volume: f32,
+    pub pitch_jitter: f32,
+    /// Pitch multiplier for Backspace; defaults to `1.0` when `backspace` is
+    /// provided and `0.88` when Backspace falls back to another recording.
+    pub backspace_pitch: Option<f32>,
+}
+
+impl Default for KeystrokeSounds {
+    fn default() -> Self {
+        Self {
+            files: Vec::new(),
+            enter: None,
+            backspace: None,
+            volume: 1.0,
+            pitch_jitter: 0.03,
+            backspace_pitch: None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Sounds {
     pub typing: TypingSound,
+    pub keys: KeystrokeSounds,
     /// Played when a line starts.
     pub open: Option<String>,
     /// Played on continue.
@@ -2189,7 +2216,12 @@ impl Skin {
         for f in &self.sounds.typing.files {
             out.push(("sounds.typing.files", f.as_str(), FileKind::Sound));
         }
+        for f in &self.sounds.keys.files {
+            out.push(("sounds.keys.files", f.as_str(), FileKind::Sound));
+        }
         for (field, s) in [
+            ("sounds.keys.enter", &self.sounds.keys.enter),
+            ("sounds.keys.backspace", &self.sounds.keys.backspace),
             ("sounds.open", &self.sounds.open),
             ("sounds.advance", &self.sounds.advance),
         ] {

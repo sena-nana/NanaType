@@ -107,11 +107,18 @@ open = "sounds/open.ogg"
 [sounds.typing]
 files = ["sounds/key-1.wav", "sounds/key-2.wav"]
 volume = 0.5
+[sounds.keys] # 可选；不写时输入按键音复用 sounds.typing
+files = ["sounds/key-1.wav", "sounds/key-2.wav"]
+enter = "sounds/enter.wav"
+backspace = "sounds/backspace.wav"
+volume = 1.0
+pitch_jitter = 0.03
+backspace_pitch = 1.0
 [sounds.se]
 coin = "sounds/coin.ogg"
 ```
 
-在 **设置 › 外观与播放 › 声音与打字音 › 音效包** 中选择后：音效包定义了 `typing` 就替换皮肤的打字音及其节奏（`every_n`、`skip_punct` 等），定义了 `open`、`advance` 就替换对应音效；`se` 按名字覆盖或补充，皮肤的其他命名音效保留，写给皮肤的 `[se=…]` 标记照常发声。引用的文件必须在包内（或依赖包中，`pkg:<包ID>/<路径>`），缺失时整包拒绝加载。
+在 **设置 › 外观与播放 › 声音与打字音 › 音效包** 中选择后：音效包定义了 `typing` 就替换皮肤的打字音及其节奏（`every_n`、`skip_punct` 等）；定义了 `keys` 就替换输入窗口按键音（省略 `keys` 时自动复用音效包的 `typing.files`）；定义了 `open`、`advance` 就替换对应音效；`se` 按名字覆盖或补充，皮肤的其他命名音效保留，写给皮肤的 `[se=…]` 标记照常发声。引用的文件必须在包内（或依赖包中，`pkg:<包ID>/<路径>`），缺失时整包拒绝加载。
 
 选中的音效包被删除、无法加载或在当前构建中不可见时，暂用皮肤自带的音效并提示一次，设置保持不变。音效包可以和皮肤放在同一个包里（`capabilities = ["skin", "sounds"]`）。
 

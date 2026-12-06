@@ -228,9 +228,11 @@ impl App {
             speech: speech::Speech::new(&paths.data, post.clone()),
             tts: tts::Narrator::new(tts::Lazy::new(post.clone(), workers.audio.clone())),
             audio: workers.audio,
-            bank: Vec::new(),
+            bank: sounds::default_key_bank(),
             sound_pack: None,
             sound_pack_missing: None,
+            keystroke_profile: sounds::default_key_profile(),
+            sounds_ticket: 0,
             keys: sounds::Keys::default(),
             archive: Default::default(),
             live_chat: Default::default(),
@@ -1029,7 +1031,22 @@ impl App {
                 if id == self.settings.skin.id {
                     self.reload_skin(true);
                 } else if self.appearance.registry.entry(&id).is_some() {
-                    self.edit(|s| s.skin.id = id);
+                    self.edit(|s| s.skin.id = id.clone());
+                }
+                if self.settings.sound.pack.as_deref() == Some(id.as_str()) {
+                    // Re-sync and re-decode unconditionally: audio files may have
+                    // changed under the same ID even when `sounds.toml` did not.
+                    self.sync_sound_pack();
+                    self.apply_skin();
+                    self.load_sounds();
+                } else if self.appearance.registry.entry(&id).is_none()
+                    && self
+                        .appearance
+                        .registry
+                        .sound_pack(&id)
+                        .is_some_and(|p| p.pack.is_some())
+                {
+                    self.edit(|s| s.sound.pack = Some(id));
                 }
             }
             Err(errors) => {
