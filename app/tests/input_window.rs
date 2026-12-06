@@ -900,3 +900,45 @@ fn every_icon_in_the_toolbar_and_footer_has_a_tooltip() {
         settle(&mut compact_session);
     }
 }
+
+#[test]
+fn quick_settings_open_full_settings_closes_popup_and_opens_settings() {
+    for width in [440_u32, 360_u32] {
+        let ui = Ui::new(
+            Arc::new(compact_settings()),
+            common::skin("nanatype.halo"),
+            Locale::ZhCn,
+        );
+        ui.input_popup.set(InputPopupPanel::QuickSettings);
+        let (_, qh) = InputPopupPanel::QuickSettings.size();
+        let mut session = common::session()
+            .themed(false)
+            .locale(Locale::ZhCn)
+            .mount(width, qh as u32, move || input::popup_window(ui));
+        settle(&mut session);
+
+        assert!(
+            shown(&session, "input-quick-open-settings"),
+            "missing input-quick-open-settings at width {width}"
+        );
+        click_keyed(&mut session, "input-quick-open-settings");
+        assert_eq!(
+            ui.input_popup.get_untracked(),
+            InputPopupPanel::None,
+            "popup did not close at width {width}"
+        );
+        let msgs = take_msgs(&mut session);
+        assert!(
+            msgs.iter()
+                .any(|m| matches!(m, Msg::Window(WindowMsg::SetInputPopup(InputPopupPanel::None)))),
+            "missing SetInputPopup(None) at width {width} (got {} messages)",
+            msgs.len()
+        );
+        assert!(
+            msgs.iter()
+                .any(|m| matches!(m, Msg::Window(WindowMsg::OpenSettings))),
+            "missing OpenSettings at width {width} (got {} messages)",
+            msgs.len()
+        );
+    }
+}

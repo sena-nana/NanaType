@@ -304,6 +304,9 @@ impl Host {
             changed = true;
         }
         let desired_popup = crate::ui::effective_input_popup_untracked(self.app.ui);
+        if defer_popup_close(desired_popup, &self.docs) {
+            return changed;
+        }
         let desired_anchor = self
             .docs
             .get(&WindowKind::Input.id())
@@ -768,7 +771,12 @@ impl RuntimeProgram for Host {
                     self.quick_field = None;
                     self.app.quick_closed();
                 }
-                self.docs.remove(&id);
+                let pending = take_closed_document_messages(&mut self.docs, id);
+                if !self.app.shell.quitting {
+                    for msg in pending {
+                        context.dispatch(msg);
+                    }
+                }
                 self.theme_env.remove_window(id);
             }
             WindowEvent::FileDialogCompleted { result, .. } => {
@@ -1135,6 +1143,35 @@ impl RuntimeProgram for Host {
             context.dispatch(Msg::Sticker(StickerMsg::AssetsChanged));
         }
     }
+}
+
+/// Keep `InputPopup` alive until the host drains any program messages queued
+/// on its document (for example a button that closes the popup and opens
+/// Settings in the same handler).
+fn defer_popup_close(
+    desired: crate::ui::InputPopupPanel,
+    docs: &HashMap<WindowId, RuntimeDocument>,
+) -> bool {
+    !desired.is_open()
+        && docs
+            .get(&WindowKind::InputPopup.id())
+            .is_some_and(|doc| doc.context().has_program_messages())
+}
+
+/// Remove `id`'s document and return any undrained program messages it still
+/// holds so closing a window cannot silently drop user-triggered actions.
+fn take_closed_document_messages(
+    docs: &mut HashMap<WindowId, RuntimeDocument>,
+    id: WindowId,
+) -> Vec<Msg> {
+    let Some(mut doc) = docs.remove(&id) else {
+        return Vec::new();
+    };
+    doc.context_mut()
+        .take_program_messages()
+        .into_iter()
+        .filter_map(|boxed| boxed.downcast::<Msg>().ok().map(|msg| *msg))
+        .collect()
 }
 
 /// Read the same pending work the runtime will drain, including direct editor
@@ -1743,5 +1780,151 @@ mod tests {
         assert!(!done_policy.tick_clock);
         done_policy.advance(now + 110, true);
         assert_eq!(ui.now.get_untracked(), 200);
+    }
+
+    #[test]
+    fn popup_close_waits_for_queued_open_settings_message() {
+        use nana_ui::runtime::HeadlessInput;
+        use nana_ui_platform::{InputPayload, PointerInput, PointerPhase};
+
+        let skin = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"))
+            .load(nanatype_theme::DEFAULT_SKIN)
+            .unwrap()
+            .skin;
+        let ui = crate::ui::Ui::new(
+            Arc::new(nanatype_settings::Settings::default()),
+            skin,
+            nanatype_i18n::Locale::ZhCn,
+        );
+        ui.input_popup.set(crate::ui::InputPopupPanel::QuickSettings);
+        let popup_id = WindowKind::InputPopup.id();
+        let doc_id = DocumentId::new(popup_id.0 + 1).unwrap();
+        let mut doc = RuntimeDocument::new(doc_id);
+        doc.context_mut()
+            .set_theme_tokens(crate::ui::kit::theme::compile(false))
+            .unwrap();
+        nanatype_frame::apply_locale(doc.context_mut(), nanatype_i18n::Locale::ZhCn);
+        doc.context_mut()
+            .mount_view_root(doc_id, move || input::popup_window(ui))
+            .unwrap();
+        let mut shaper = nana_ui::NanaTextShaper::default();
+        let (w, h) = crate::ui::InputPopupPanel::QuickSettings.size();
+        doc.flush(LayoutViewport::new(w, h), &mut shaper).unwrap();
+
+        let btn_bounds = {
+            let cx = doc.context();
+            let world = cx.world();
+            world
+                .document_order(doc_id)
+                .into_iter()
+                .find(|&id| {
+                    cx.assembly_path(id)
+                        .is_some_and(|p| p.rsplit('/').next() == Some("input-quick-open-settings"))
+                })
+                .and_then(|id| world.presentation_input_bounds(id))
+                .expect("input-quick-open-settings bounds")
+        };
+        let (cx, cy) = (
+            btn_bounds.x + btn_bounds.width / 2.0,
+            btn_bounds.y + btn_bounds.height / 2.0,
+        );
+
+        let mut headless = HeadlessInput::bind(doc.context_mut(), doc_id);
+        for phase in [PointerPhase::Move, PointerPhase::Down, PointerPhase::Up] {
+            headless.advance(std::time::Duration::from_millis(16));
+            headless
+                .route_shaped(
+                    doc.context_mut(),
+                    InputPayload::Pointer(PointerInput::mouse(phase, cx, cy)),
+                    Some(&mut shaper),
+                )
+                .unwrap();
+        }
+        assert_eq!(
+            ui.input_popup.get_untracked(),
+            crate::ui::InputPopupPanel::None
+        );
+
+        let mut docs = HashMap::new();
+        docs.insert(popup_id, doc);
+        assert!(defer_popup_close(crate::ui::InputPopupPanel::None, &docs));
+        assert!(!defer_popup_close(
+            crate::ui::InputPopupPanel::QuickSettings,
+            &docs
+        ));
+
+        let messages: Vec<Msg> = docs
+            .get_mut(&popup_id)
+            .unwrap()
+            .context_mut()
+            .take_program_messages()
+            .into_iter()
+            .filter_map(|boxed| boxed.downcast::<Msg>().ok().map(|msg| *msg))
+            .collect();
+        assert!(messages.iter().any(|m| matches!(
+            m,
+            Msg::Window(WindowMsg::SetInputPopup(crate::ui::InputPopupPanel::None))
+        )));
+        assert!(
+            messages
+                .iter()
+                .any(|m| matches!(m, Msg::Window(WindowMsg::OpenSettings)))
+        );
+        assert!(!defer_popup_close(crate::ui::InputPopupPanel::None, &docs));
+    }
+
+    #[test]
+    fn closed_document_rescues_undrained_program_messages() {
+        use nana_ui::runtime::{Activate, Button, HeadlessInput};
+        use nana_ui_platform::{InputPayload, PointerInput, PointerPhase};
+
+        let id = DocumentId::new(1).unwrap();
+        let mut doc = RuntimeDocument::new(id);
+        doc.context_mut()
+            .mount_view_root(id, || {
+                widget(Button::new("Open")).on_cx(|_, _: &Activate, cx| {
+                    cx.dispatch_program_all(Msg::Window(WindowMsg::OpenSettings));
+                })
+            })
+            .unwrap();
+        let mut shaper = nana_ui::NanaTextShaper::default();
+        doc.flush(LayoutViewport::new(200.0, 100.0), &mut shaper)
+            .unwrap();
+        let btn_bounds = {
+            let world = doc.context().world();
+            world
+                .document_order(id)
+                .into_iter()
+                .filter_map(|node| world.presentation_input_bounds(node))
+                .find(|b| b.width > 0.0 && b.height > 0.0)
+                .expect("button bounds")
+        };
+        let (cx, cy) = (
+            btn_bounds.x + btn_bounds.width / 2.0,
+            btn_bounds.y + btn_bounds.height / 2.0,
+        );
+        let mut headless = HeadlessInput::bind(doc.context_mut(), id);
+        for phase in [PointerPhase::Move, PointerPhase::Down, PointerPhase::Up] {
+            headless.advance(std::time::Duration::from_millis(16));
+            headless
+                .route_shaped(
+                    doc.context_mut(),
+                    InputPayload::Pointer(PointerInput::mouse(phase, cx, cy)),
+                    Some(&mut shaper),
+                )
+                .unwrap();
+        }
+
+        let popup_id = WindowKind::InputPopup.id();
+        let mut docs = HashMap::new();
+        docs.insert(popup_id, doc);
+        let rescued = take_closed_document_messages(&mut docs, popup_id);
+        assert!(!docs.contains_key(&popup_id));
+        assert!(
+            rescued
+                .iter()
+                .any(|m| matches!(m, Msg::Window(WindowMsg::OpenSettings)))
+        );
+        assert!(take_closed_document_messages(&mut docs, popup_id).is_empty());
     }
 }
