@@ -667,6 +667,11 @@ options = [{ id = "start" }, { id = "center" }]
 [params.shadow]
 type = "bool"
 default = false
+[params.tag]
+type = "text"
+default = "abcd"
+max_len = 4
+allow_empty = false
 [presets.night]
 name = { zh-CN = "夜晚" }
 values = { fur = "#2b2730", size = 32 }
@@ -705,35 +710,65 @@ align = { param = "align" }
             .unwrap();
         let mut session = RuntimeAgentSession::new(doc, 700, 1800).unwrap();
         session.flush().unwrap();
+
         let fur = session
             .accessibility_dump()
             .into_iter()
             .find(|n| {
-                n.agent_path
-                    .as_deref()
-                    .is_some_and(|p| p.contains("skin-param-fur"))
+                n.role == "text-input"
+                    && n.agent_path
+                        .as_deref()
+                        .is_some_and(|p| p.contains("skin-param-fur"))
             })
-            .expect("hex field for the colour param");
+            .expect("hex field inside ColorField for the colour param");
         session.click_node(fur.id).unwrap();
         session.type_text("zz").unwrap();
         session.flush().unwrap();
-        // Unparsable text stays in the field; the sample keeps the last
-        // valid colour and the draft can still be saved.
+        // Unparsable hex inside ColorField does not overwrite the draft value.
         let d = draft(ui, id);
-        assert!(d.params.raw.contains_key("fur"));
         assert!(!d.params.values.contains_key("fur"));
         assert!(d.profile(&base).unwrap().params.is_empty());
-        assert!(session.accessibility_dump().iter().any(|n| {
-            n.label.as_deref() == Some(ui.now_t("skin-params-invalid-color").as_str())
-        }));
 
-        change(ui, id, |d| {
-            let _ = d.params.input(&base, "fur", "#102030");
-        });
+        // Clear the ColorField hex input and type a valid hex color.
+        session.click_node(fur.id).unwrap();
+        session.key_press("End", "End", Default::default()).unwrap();
+        for _ in 0..12 {
+            session
+                .key_press("Backspace", "Backspace", Default::default())
+                .unwrap();
+        }
+        session.type_text("#102030").unwrap();
+        session.flush().unwrap();
         let p = draft(ui, id).profile(&base).unwrap();
         assert_eq!(
             p.params.get("fur"),
             Some(&nanatype_model::ParamValue::Text("#102030".into()))
+        );
+
+        // A text param keeps invalid draft text in `raw` and shows its error.
+        let tag = session
+            .accessibility_dump()
+            .into_iter()
+            .find(|n| {
+                n.role == "text-input"
+                    && n.agent_path
+                        .as_deref()
+                        .is_some_and(|p| p.contains("skin-param-tag"))
+            })
+            .expect("text field for the text param");
+        session.click_node(tag.id).unwrap();
+        session.key_press("End", "End", Default::default()).unwrap();
+        session.type_text("z").unwrap();
+        session.flush().unwrap();
+        let d = draft(ui, id);
+        assert!(d.params.raw.contains_key("tag"));
+        assert!(!d.params.values.contains_key("tag"));
+        let too_long_msg = ui.tr("skin-params-text-too-long", &[("max", 4.into())]);
+        assert!(
+            session
+                .accessibility_dump()
+                .iter()
+                .any(|n| n.label.as_deref() == Some(too_long_msg.as_str()))
         );
 
         // A preset chip applies its values; matching values light it up.
@@ -767,6 +802,77 @@ align = { param = "align" }
         });
         click(&mut session, &ui.now_t("skin-edit-reset"));
         assert!(draft(ui, id).params.values.is_empty());
+    }
+
+    #[test]
+    fn color_param_control_fits_inside_controls_column_without_overflow() {
+        let (ui, _) = fixture();
+        let base = param_skin();
+        let id = "test.params";
+        let doc_id = DocumentId::new(6).unwrap();
+        let mut doc = RuntimeDocument::new(doc_id);
+        let render_base = base.clone();
+        doc.context_mut()
+            .mount_view_root(doc_id, move || {
+                controls(ui, id, render_base, false, Host::Page)
+            })
+            .unwrap();
+        let mut session = RuntimeAgentSession::new(doc, COLUMN_MIN_W as u32, 1800).unwrap();
+        session.flush().unwrap();
+
+        let dump = session.accessibility_dump();
+        let fur_nodes: Vec<_> = dump
+            .iter()
+            .filter(|n| {
+                n.agent_path
+                    .as_deref()
+                    .is_some_and(|p| p.contains("skin-param-fur"))
+            })
+            .collect();
+        assert!(!fur_nodes.is_empty(), "expected skin-param-fur nodes");
+
+        let hex_inputs: Vec<_> = fur_nodes
+            .iter()
+            .filter(|n| n.role == "text-input")
+            .collect();
+        assert_eq!(
+            hex_inputs.len(),
+            1,
+            "expected a single hex text-input inside ColorField: {hex_inputs:?}"
+        );
+
+        for node in &fur_nodes {
+            assert!(
+                node.bounds.x >= -0.5,
+                "node left out of bounds: {node:?}"
+            );
+            assert!(
+                node.bounds.x + node.bounds.width <= COLUMN_MIN_W + 0.5,
+                "node overflows column width {COLUMN_MIN_W}: {node:?}"
+            );
+            assert!(
+                node.bounds.width <= crate::ui::kit::field::DENSE + 1.0,
+                "color control exceeds dense width {}: {node:?}",
+                crate::ui::kit::field::DENSE
+            );
+        }
+
+        let color_outer = fur_nodes
+            .iter()
+            .max_by(|a, b| a.bounds.width.total_cmp(&b.bounds.width))
+            .unwrap();
+        let label = dump
+            .iter()
+            .find(|n| n.label.as_deref() == Some("毛色"))
+            .expect("color param label");
+        assert!(
+            label.bounds.width > 0.0,
+            "label crushed to zero width: {label:?}"
+        );
+        assert!(
+            label.bounds.x + label.bounds.width <= color_outer.bounds.x + 0.5,
+            "label overlaps color field: label={label:?}, color={color_outer:?}"
+        );
     }
 
     #[test]

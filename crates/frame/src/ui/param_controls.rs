@@ -196,32 +196,42 @@ fn color(p: Param) -> AnyView {
         _ => Rgba8::BLACK,
     };
     let alpha = p.spec().alpha == Some(true);
-    let (read, write) = (p.clone(), p.clone());
+    let label = p.spec().label(&p.id, &locale(p.ui));
+    let key = format!("skin-param-{}", p.id);
+    let (read, write) = (p.clone(), p);
+    // `ColorField` fills its parent, so the row fixes its width to match
+    // every other dense control and keeps the hex input inside the frame.
     widget(
         Stack::row(0.0)
-            .gap_step(gap::step::CONTROL)
+            .width(LengthSpec::Px(field::DENSE))
             .align(AlignSpec::Center)
-            .with_layout(super::mono),
-    )
-    .children((
-        widget(ColorField::new(super::c(rgba(&p))).size(ControlSize::Small))
-            .bind(move |f: &mut ColorField| {
-                let want = super::c(rgba(&read));
-                if f.value != want && !f.opened {
-                    *f = f.clone().value(want);
-                }
-            })
-            .on(move |e: &ColorChanged| {
-                let [r, g, b, a] = e.value;
-                let to = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-                let c = Rgba8::rgba(to(r), to(g), to(b), if alpha { to(a) } else { 255 }); // design-tokens: data
-                write.set(ParamValue::Text(c.to_hex()));
+            .with_layout(|l| {
+                l.max_width = Some(LengthSpec::Percent(100.0));
+                l.min_width = Some(LengthSpec::Px(0.0));
+                l.flex_shrink = Some(0.0);
+                super::mono(l);
             }),
-        typed_field(p, LengthSpec::Px(field::XS), |r| match r {
-            Some(Resolved::Color(c)) => c.to_hex(),
-            _ => String::new(),
+    )
+    .children(
+        widget(
+            ColorField::new(super::c(rgba(&read)))
+                .label(label)
+                .size(ControlSize::Small),
+        )
+        .key(key)
+        .bind(move |f: &mut ColorField| {
+            let want = super::c(rgba(&read));
+            if f.value != want && !f.opened {
+                *f = f.clone().value(want);
+            }
+        })
+        .on(move |e: &ColorChanged| {
+            let [r, g, b, a] = e.value;
+            let to = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+            let c = Rgba8::rgba(to(r), to(g), to(b), if alpha { to(a) } else { 255 }); // design-tokens: data
+            write.set(ParamValue::Text(c.to_hex()));
         }),
-    ))
+    )
     .into_any()
 }
 
