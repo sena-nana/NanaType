@@ -182,6 +182,7 @@ impl App {
         match updater::install(&path, kind) {
             Ok(true) => self.quit(),
             Ok(false) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
             Err(e) => self.update_failed(Error::Io(e.to_string())),
         }
     }

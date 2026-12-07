@@ -65,6 +65,7 @@ pub(super) struct EditorBridge {
     pub editor_menu: Option<Entity<nana_ui::runtime::OverlayHost>>,
     pub completion_unsettled: bool,
     completion_retries: u8,
+    last_completion_row: Option<(usize, usize)>,
     editor_fx: Option<(usize, bool, usize)>,
     clipboard: EditorClipboard,
 }
@@ -76,6 +77,7 @@ impl Default for EditorBridge {
             editor_menu: None,
             completion_unsettled: false,
             completion_retries: COMPLETION_RETRIES,
+            last_completion_row: None,
             editor_fx: None,
             clipboard: EditorClipboard::default(),
         }
@@ -177,8 +179,13 @@ impl EditorBridge {
         }
     }
 
-    /// Hang the rich editor's `@` / `/` list under the word it completes.
-    pub fn anchor_completion(&mut self, app: &App, docs: &HashMap<WindowId, RuntimeDocument>) {
+    /// Hang the rich editor's `@` / `/` list under the word it completes, and
+    /// keep the keyboard-selected completion row scrolled into view.
+    pub fn anchor_completion(
+        &mut self,
+        app: &App,
+        docs: &mut HashMap<WindowId, RuntimeDocument>,
+    ) {
         let ui = app.ui;
         let anchor = self.completion_anchor(app, docs);
         if anchor.is_some_and(|a| !a.settled) {
@@ -191,6 +198,37 @@ impl EditorBridge {
         let at = anchor.map(|a| a.at);
         if ui.completion_at.get_untracked() != at {
             ui.completion_at.set(at);
+        }
+        let selection_key = ui.completion.with_untracked(|c| {
+            c.as_ref()
+                .map(|v| (Arc::as_ptr(&v.items) as *const () as usize, v.selected))
+        });
+        if selection_key != self.last_completion_row {
+            self.last_completion_row = selection_key;
+            if let Some((_, selected)) = selection_key
+                && let Some(scroll_id) = ui.completion_scroll.get_untracked()
+                && let Some(doc) = docs.get_mut(&WindowKind::Input.id())
+            {
+                let scroll =
+                    Entity::<nana_ui::runtime::ScrollView>::from_stable_id(scroll_id);
+                let row_id = ui.completion_row_nodes.with_untracked(|nodes| {
+                    nodes
+                        .lock()
+                        .ok()
+                        .and_then(|g| g.get(selected).and_then(|nr| nr.get_untracked()))
+                });
+                if let Some(row_id) = row_id {
+                    let _ = doc.context_mut().scroll_into_view(scroll, row_id, 4.0);
+                } else {
+                    let _ = doc.context_mut().scroll_to(
+                        scroll,
+                        nana_ui::runtime::ScrollOffset {
+                            x: 0.0,
+                            y: selected as f32 * input::completion::ROW_ESTIMATE,
+                        },
+                    );
+                }
+            }
         }
     }
 

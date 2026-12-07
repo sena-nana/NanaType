@@ -260,7 +260,7 @@ pub(super) fn bar(ui: Ui) -> AnyView {
     );
     widget(Stack::column(0.0).width(LengthSpec::Fill))
         .key("input-script-bar-slot")
-        .visible(move || script_mode(ui) && !form_open(ui))
+        .visible(move || script_mode(ui) && !(form_open(ui) && !ui.script_window_open.get()))
         .children((content, kit::rule()))
         .into_any()
 }

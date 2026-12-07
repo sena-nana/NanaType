@@ -25,9 +25,17 @@ pub struct Updater {
 }
 
 impl Updater {
-    /// Downloads from earlier runs were installed or abandoned: start empty.
+    /// Clean up only incomplete `.part` downloads from earlier runs so verified
+    /// packages remain cached for retry or inspection.
     pub fn new(dir: PathBuf, post: impl Fn(Event) + Send + Sync + 'static) -> Self {
-        let _ = std::fs::remove_dir_all(&dir);
+        if let Ok(entries) = std::fs::read_dir(&dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.extension().and_then(|e| e.to_str()) == Some("part") {
+                    let _ = std::fs::remove_file(path);
+                }
+            }
+        }
         Self {
             dir,
             post: Arc::new(post),
@@ -123,6 +131,13 @@ pub fn install(path: &Path, kind: Kind) -> std::io::Result<bool> {
                     )
                 };
                 if code.0 as isize <= 32 {
+                    let last = std::io::Error::last_os_error();
+                    if last.raw_os_error() == Some(1223) || code.0 as isize == 5 {
+                        return Err(std::io::Error::new(
+                            std::io::ErrorKind::Interrupted,
+                            "UAC cancelled",
+                        ));
+                    }
                     return Err(std::io::Error::new(
                         std::io::ErrorKind::PermissionDenied,
                         format!("ShellExecuteW failed ({})", code.0 as isize),

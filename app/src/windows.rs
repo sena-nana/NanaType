@@ -617,6 +617,8 @@ pub struct WindowManager {
     pub script_wanted: bool,
     /// System-tray guide popup visibility.
     tray_hint_wanted: bool,
+    /// True once `request_displays()` starts and cleared when `WindowMsg::Displays` arrives.
+    pub waiting_for_displays: bool,
     /// Monotonic counter for debounced non-Windows edge-snap timers.
     input_snap_epoch: u64,
     /// Last snapped `(x, y)` position to avoid re-triggering on echo `Moved` events.
@@ -900,12 +902,31 @@ impl WindowManager {
         let [x, y, w, h] = m.work_area;
         let (sw, sh) = (f64::from(size.0), f64::from(size.1));
         let margin = 24.0;
+        let display_h = if kind == WindowKind::Display { sh } else { 200.0 };
+        let stack_display_top = h - f64::from(INPUT_SIZE.1) - 3.0 * margin - display_h >= 0.0;
+        let compact_margin = 16.0;
+        let compact_edge = if w < 1320.0 { 0.0 } else { compact_margin };
         let (px, py) = match kind {
-            WindowKind::Input => (x + (w - sw) / 2.0, y + h - sh - margin),
-            WindowKind::Display => (
-                x + (w - sw) / 2.0,
-                y + margin + ((h - f64::from(INPUT_SIZE.1) - 2.0 * margin - sh) * 0.5).max(0.0),
-            ),
+            WindowKind::Input => {
+                if stack_display_top || f64::from(INPUT_SIZE.0) + compact_margin * 2.0 > w {
+                    (x + (w - sw) / 2.0, y + h - sh - margin)
+                } else {
+                    // On shorter/high-DPI screens (e.g. 1080p@150%), offset Input
+                    // to bottom-right while Display sits top-left so they never overlap.
+                    (x + w - sw - compact_edge, y + h - sh - compact_margin)
+                }
+            }
+            WindowKind::Display => {
+                if stack_display_top {
+                    (
+                        x + (w - sw) / 2.0,
+                        y + margin
+                            + ((h - f64::from(INPUT_SIZE.1) - 2.0 * margin - sh) * 0.5).max(0.0),
+                    )
+                } else {
+                    (x + compact_edge, y + compact_margin)
+                }
+            }
             WindowKind::History => (x + w - sw - margin, y + (h - sh) / 2.0),
             WindowKind::Danmaku => (x + margin, y + (h - sh) / 2.0),
             WindowKind::Settings => (x + (w - sw) / 2.0, y + (h - sh) / 2.0),
@@ -922,6 +943,7 @@ impl WindowManager {
         if let Some(slot) = self.slots.get_mut(&kind) {
             slot.placed = false;
             slot.applied = None;
+            slot.frame = None;
         }
     }
 
@@ -1078,7 +1100,7 @@ impl WindowManager {
                 });
                 if let Some(slot) = self.slots.get_mut(&kind) {
                     slot.placed = true;
-                    slot.frame.get_or_insert(Placement {
+                    slot.frame = Some(Placement {
                         x: f64::from(pos.0),
                         y: f64::from(pos.1),
                         w: f64::from(size.0),
@@ -1134,7 +1156,8 @@ impl WindowManager {
             {
                 drop(handle.set_resizable(d.resizable));
             }
-            let visible = d.visible && (slot.placed || !monitors_known);
+            let visible =
+                d.visible && (slot.placed || (!monitors_known && !self.waiting_for_displays));
             if prev.as_ref().map(|p| p.visible) != Some(visible) {
                 nanatype_diag::event!(
                     crate::diag::WINDOW_VISIBILITY,
@@ -1853,5 +1876,28 @@ mod tests {
         assert_eq!(manager.note_input_moved((0.0, 0.0)), None);
         // Moving away clears the echo guard.
         assert!(manager.note_input_moved((80.0, 80.0)).is_some());
+    }
+
+    #[test]
+    fn default_place_1080p_150pct_keeps_display_and_input_non_overlapping() {
+        use nanatype_settings::MonitorKey;
+        let skin = skin();
+        let s = Settings::default();
+        let mut manager = WindowManager::default();
+        manager.monitors.push(MonitorInfo {
+            key: MonitorKey("test".into()),
+            work_area: [0.0, 0.0, 1280.0, 680.0],
+            primary: true,
+        });
+        let disp_size = desired(WindowKind::Display, &skin, &s, false).size;
+        let input_size = desired(WindowKind::Input, &skin, &s, false).size;
+        let (dx, dy) = manager.default_place(WindowKind::Display, disp_size).unwrap();
+        let (ix, iy) = manager.default_place(WindowKind::Input, input_size).unwrap();
+        let overlap_x = dx < ix + input_size.0 && dx + disp_size.0 > ix;
+        let overlap_y = dy < iy + input_size.1 && dy + disp_size.1 > iy;
+        assert!(
+            !(overlap_x && overlap_y),
+            "Display ({dx},{dy} {disp_size:?}) and Input ({ix},{iy} {input_size:?}) must not overlap on 1280x680"
+        );
     }
 }

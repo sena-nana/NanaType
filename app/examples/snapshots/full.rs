@@ -118,7 +118,7 @@ fn overlays(scene: &Scene, out: &std::path::Path) {
         "input-cheatsheet",
         out,
         620,
-        250,
+        500,
         theme.clone(),
         |doc, id| {
             doc.context_mut()
@@ -404,6 +404,9 @@ fn completion(scene: &Scene, out: &std::path::Path, iw: u32, ih: u32) {
         {
             continue;
         }
+        // Seed completion_at before mounting so iteration 0 starts shown without
+        // waiting on an unadvanced enter transition, then settle after layout.
+        ui.completion_at.set(Some([0.0, 0.0]));
         // Placed as the host places it, from the editor's laid-out text: a
         // second pass once the list knows its own size.
         let id = DocumentId::new(1).unwrap();

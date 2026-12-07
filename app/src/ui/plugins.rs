@@ -837,7 +837,6 @@ pub fn activation(ui: Ui) -> AnyView {
             widget(kit::panel())
                 .key("plugin-activation-review")
                 .children((
-                    Type::Title.view(ui.now_t("packages-consent-title")),
                     widget(readable(format!(
                         "{} · {}\n{}: {}\n{}: {}\n{}: {}\n{}: {}",
                         review.id,

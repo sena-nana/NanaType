@@ -102,18 +102,31 @@ pub(super) fn overlay_select(
 /// One overlay window's basic settings: shown, interaction, on top and its size.
 fn window_group(ui: Ui, kind: WindowKind) -> AnyView {
     let overlay = kind != WindowKind::Input;
-    let mut rows = vec![row(
-        ui,
-        "windows-visible",
-        None,
+    let visible_control = if overlay {
         overlay_switch(
             ui,
             kind,
             "windows-visible",
             |o| o.visible,
             |o, v| o.visible = v,
-        ),
-    )];
+        )
+    } else {
+        widget(
+            Switch::new("", ui.input_shown.get_untracked())
+                .accessible_name(cell_name(ui, "windows-visible", kind)),
+        )
+        .bind(move |s: &mut Switch| s.checked = ui.input_shown.get())
+        .on_cx(|_, e: &ToggleChanged, cx| {
+            let msg = if e.checked {
+                Msg::Window(WindowMsg::Show(WindowKind::Input))
+            } else {
+                Msg::Window(WindowMsg::HideInput)
+            };
+            cx.dispatch_program_all(msg);
+        })
+        .into_any()
+    };
+    let mut rows = vec![row(ui, "windows-visible", None, visible_control)];
     if overlay {
         rows.push(row(
             ui,
@@ -183,36 +196,79 @@ fn window_group(ui: Ui, kind: WindowKind) -> AnyView {
 
 fn window_advanced_group(ui: Ui, kind: WindowKind) -> AnyView {
     let display = kind == WindowKind::Display;
-    let mut rows: Vec<(Row, Shown)> = vec![(
-        row(
-            ui,
-            "windows-background",
-            Some("windows-background-tip"),
-            overlay_select(
+    let mut rows: Vec<(Row, Shown)> = vec![
+        (
+            row(
                 ui,
-                kind,
                 "windows-background",
-                &[
-                    ("transparent", "windows-background-transparent"),
-                    ("chroma", "windows-background-chroma"),
-                ],
-                |o| match o.background {
-                    CaptureBackground::Transparent => "transparent",
-                    CaptureBackground::Chroma { .. } => "chroma",
-                },
-                |o, v| {
-                    o.background = if v == "chroma" {
-                        CaptureBackground::Chroma {
-                            color: nanatype_model::Rgba8::rgb(0, 255, 0), // design-tokens: data
+                Some("windows-background-tip"),
+                overlay_select(
+                    ui,
+                    kind,
+                    "windows-background",
+                    &[
+                        ("transparent", "windows-background-transparent"),
+                        ("chroma", "windows-background-chroma"),
+                    ],
+                    |o| match o.background {
+                        CaptureBackground::Transparent => "transparent",
+                        CaptureBackground::Chroma { .. } => "chroma",
+                    },
+                    |o, v| {
+                        o.background = if v == "chroma" {
+                            CaptureBackground::Chroma {
+                                color: nanatype_model::Rgba8::rgb(0, 255, 0), // design-tokens: data
+                            }
+                        } else {
+                            CaptureBackground::Transparent
                         }
-                    } else {
-                        CaptureBackground::Transparent
-                    }
-                },
+                    },
+                ),
             ),
+            None,
         ),
-        None,
-    )];
+        shown_if(
+            row(
+                ui,
+                "windows-chroma-color",
+                None,
+                overlay_select(
+                    ui,
+                    kind,
+                    "windows-chroma-color",
+                    &[
+                        ("green", "windows-chroma-green"),
+                        ("blue", "windows-chroma-blue"),
+                        ("magenta", "windows-chroma-magenta"),
+                    ],
+                    |o| match o.background {
+                        CaptureBackground::Chroma { color } if color.g == 0 && color.r == 0 => {
+                            "blue"
+                        }
+                        CaptureBackground::Chroma { color } if color.g == 0 && color.r > 0 => {
+                            "magenta"
+                        }
+                        _ => "green",
+                    },
+                    |o, v| {
+                        o.background = CaptureBackground::Chroma {
+                            color: match v {
+                                "blue" => nanatype_model::Rgba8::rgb(0, 0, 255), // design-tokens: data
+                                "magenta" => nanatype_model::Rgba8::rgb(255, 0, 255), // design-tokens: data
+                                _ => nanatype_model::Rgba8::rgb(0, 255, 0), // design-tokens: data
+                            },
+                        }
+                    },
+                ),
+            ),
+            move || {
+                ui.settings.with(|s| {
+                    kind.overlay(s)
+                        .is_some_and(|o| matches!(o.background, CaptureBackground::Chroma { .. }))
+                })
+            },
+        ),
+    ];
     if display {
         rows.push((
             row(
@@ -291,7 +347,14 @@ fn size_control(ui: Ui, kind: WindowKind) -> AnyView {
         let size = ui.settings.with(|s| kind.saved_size(s));
         match size {
             Some([w, h]) => format!("{}×{}", w.round(), h.round()),
-            None => I18N.t_in(ui.locale.get(), "windows-size-skin"),
+            None => I18N.t_in(
+                ui.locale.get(),
+                if kind == WindowKind::Input {
+                    "windows-size-default"
+                } else {
+                    "windows-size-skin"
+                },
+            ),
         }
     };
     widget(

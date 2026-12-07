@@ -346,7 +346,11 @@ impl super::App {
             Tool::Ruby(text) => {
                 RichEditCommand::SetRuby((!text.trim().is_empty()).then(|| text.trim().to_owned()))
             }
-            Tool::Effect(_) | Tool::Emphasis(_) | Tool::Entrance(..) | Tool::Pace(_) => {
+            Tool::Effect(_)
+            | Tool::Emphasis(_)
+            | Tool::Entrance(..)
+            | Tool::ClearEntrance
+            | Tool::Pace(_) => {
                 match tool {
                     Tool::Effect(effect) => effects.switch(effect),
                     Tool::Emphasis(em) => {
@@ -356,13 +360,18 @@ impl super::App {
                         }
                     }
                     Tool::Entrance(kind, ms) => {
-                        effects.entrance = Some(nanatype_model::Entrance {
-                            kind,
-                            ms: ms.unwrap_or(
-                                self.appearance.skin.dialogue.reveal.entrance.ms.max(120),
-                            ),
-                        })
+                        effects.entrance = if effects.entrance.is_some_and(|e| e.kind == kind) {
+                            None
+                        } else {
+                            Some(nanatype_model::Entrance {
+                                kind,
+                                ms: ms.unwrap_or(
+                                    self.appearance.skin.dialogue.reveal.entrance.ms.max(120),
+                                ),
+                            })
+                        };
                     }
+                    Tool::ClearEntrance => effects.entrance = None,
                     Tool::Pace(p) => pace = p,
                     _ => unreachable!(),
                 }

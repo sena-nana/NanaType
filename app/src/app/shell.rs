@@ -34,6 +34,8 @@ pub struct ShellState {
     pub commands: Vec<WindowCommand>,
     pub toasts: Vec<ToastRequest>,
     pub tray_error: Option<(u64, String)>,
+    pub tray_hint_epoch: u64,
+    pub last_spout_error: Option<String>,
     pub quitting: bool,
     pub _critical: nanatype_scheduling::Critical,
 }

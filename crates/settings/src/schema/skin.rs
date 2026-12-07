@@ -333,6 +333,7 @@ impl Default for OverlaySettings {
 fn default_input_overlay() -> OverlaySettings {
     OverlaySettings {
         visible: true,
+        always_on_top: false,
         ..OverlaySettings::default()
     }
 }

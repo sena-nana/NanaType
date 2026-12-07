@@ -99,28 +99,28 @@ pub fn cheat_sheet(ui: Ui) -> AnyView {
     let look = super::super::rich::MentionLook::for_ui(ui.chrome_untracked()).markers;
     let t = |k: &str| ui.now_t(k);
     let markers: Vec<AnyView> = [
-        (ChipKind::Wait, ti::CLOCK, "[wait=500]", "cheat-wait"),
+        (ChipKind::Wait, ti::CLOCK, "/wait 500", "cheat-wait"),
         (
             ChipKind::Continue,
             ti::PLAYER_PLAY,
-            "[pause]",
+            "/pause",
             "cheat-pause",
         ),
-        (ChipKind::Page, ti::PAGE_BREAK, "[page]", "cheat-page"),
+        (ChipKind::Page, ti::PAGE_BREAK, "/page", "cheat-page"),
         (
             ChipKind::Expression,
             ti::MOOD_SMILE,
-            "[expr=…]",
+            "/expr …",
             "cheat-expr",
         ),
-        (ChipKind::Sound, ti::MUSIC, "[se=…]", "cheat-se"),
+        (ChipKind::Sound, ti::MUSIC, "/se …", "cheat-se"),
         (
             ChipKind::Picture,
             ti::STICKER,
             "[sticker=…]",
             "cheat-sticker",
         ),
-        (ChipKind::Mention, ti::AT, "[at=…]", "cheat-at"),
+        (ChipKind::Mention, ti::AT, "@…", "cheat-at"),
     ]
     .into_iter()
     .map(|(kind, icon, markup, key)| {
@@ -150,16 +150,25 @@ pub fn cheat_sheet(ui: Ui) -> AnyView {
                 widget(
                     Stack::row(0.0)
                         .gap_step(gap::step::TIGHT)
-                        .align(AlignSpec::Center),
+                        .align(AlignSpec::Center)
+                        .wrap(true)
+                        .width(LengthSpec::Fill),
                 )
                 .children((
-                    super::super::kit::keycap::chord(&prev),
                     widget(
-                        Text::new("/")
-                            .decorative()
-                            .style(Type::Small.style())
-                            .color(SemanticColorRole::Muted),
-                    ),
+                        Stack::row(0.0)
+                            .gap_step(gap::step::TIGHT)
+                            .align(AlignSpec::Center),
+                    )
+                    .children((
+                        super::super::kit::keycap::chord(&prev),
+                        widget(
+                            Text::new("/")
+                                .decorative()
+                                .style(Type::Small.style())
+                                .color(SemanticColorRole::Muted),
+                        ),
+                    )),
                     super::super::kit::keycap::chord(&next),
                 ))
                 .into_any(),
@@ -177,6 +186,8 @@ pub fn cheat_sheet(ui: Ui) -> AnyView {
         pair(InputKey::RecallPrev, InputKey::RecallNext, "cheat-recall"),
         pair(InputKey::ChatPrev, InputKey::ChatNext, "cheat-chat-select"),
         row(InputKey::Reply, "hotkeys-reply"),
+        row(InputKey::Mention, "hotkeys-mention"),
+        pair(InputKey::ScriptPrev, InputKey::ScriptNext, "cheat-script"),
         row(InputKey::Hide, "cheat-hide"),
         // The `@` / `/` list's own keys; not rebindable.
         Some(sheet_row(
@@ -198,10 +209,32 @@ pub fn cheat_sheet(ui: Ui) -> AnyView {
     .into_iter()
     .flatten()
     .collect();
+    let global_keys: Vec<AnyView> = ui.settings.with_untracked(|s| {
+        [
+            crate::msg::GlobalAction::Summon,
+            crate::msg::GlobalAction::QuickInput,
+            crate::msg::GlobalAction::Continue,
+            crate::msg::GlobalAction::Skip,
+            crate::msg::GlobalAction::ToggleLock,
+        ]
+        .into_iter()
+        .filter_map(|action| {
+            action.get(s).map(|hk| {
+                let chord = hk.label(super::super::META_LABEL);
+                sheet_row(
+                    super::super::kit::keycap::chord(&chord),
+                    SHEET_KEYS_W,
+                    t(action.label_key()),
+                )
+            })
+        })
+        .collect()
+    });
     let markers_col = widget(
         Stack::column(0.0)
             .gap_step(gap::step::TIGHT)
             .with_layout(|l| {
+                l.width = Some(LengthSpec::Px(0.0));
                 l.min_width = Some(LengthSpec::Px(SHEET_MARKERS_COL_W));
                 l.flex_grow = Some(1.0);
                 l.flex_shrink = Some(1.0);
@@ -218,7 +251,12 @@ pub fn cheat_sheet(ui: Ui) -> AnyView {
                 l.min_width = Some(LengthSpec::Px(SHEET_KEYS_W + SHEET_MEANING_MIN_W));
             }),
     )
-    .children((caption(t("cheat-shortcuts")), keys));
+    .children((
+        caption(t("cheat-shortcuts")),
+        keys,
+        (!global_keys.is_empty()).then(|| caption(t("hotkeys-global"))),
+        global_keys,
+    ));
     widget(
         Stack::row(0.0)
             .gap_step(gap::step::GROUP)

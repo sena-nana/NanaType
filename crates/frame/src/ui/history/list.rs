@@ -545,11 +545,6 @@ pub fn history_window_with(
                     Surface::optional_stack(panel_surface.as_ref(), Stack::fill_column(0.0))
                         .with_layout(move |l| {
                             l.position = PositionSpec::Relative;
-                            // Window move/scale gestures take priority over scrolling
-                            // the list, including in the default interactive mode.
-                            if unlocked {
-                                l.pointer_events = Some(PointerEventsSpec::None);
-                            }
                         }),
                 )
                 .children((

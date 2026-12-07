@@ -40,6 +40,11 @@ pub enum Event {
     },
     /// Spoken to the end, or stopped.
     Finished(u64),
+    /// An utterance could not be spoken.
+    Error {
+        id: u64,
+        message: String,
+    },
     /// Answer to [`Tts::request_voices`].
     Voices(Vec<Voice>),
 }
@@ -225,6 +230,13 @@ fn run(rx: Receiver<Command>, deliver: Deliver, audio: Option<nanatype_audio::Au
         };
         let Some(engine) = engine.as_mut() else {
             match command {
+                Some(Command::Speak(u)) => {
+                    deliver(Event::Error {
+                        id: u.id,
+                        message: "TTS engine unavailable".into(),
+                    });
+                    deliver(Event::Finished(u.id));
+                }
                 Some(Command::Voices(Some(reply))) => drop(reply.send(Vec::new())),
                 Some(Command::Voices(None)) => deliver(Event::Voices(Vec::new())),
                 _ => {}

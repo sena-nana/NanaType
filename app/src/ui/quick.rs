@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use nana_ui::icons_tabler as ti;
-use nana_ui::runtime::view::{EntityRef, IntoView, WithRefs, entity_ref, widget, with_refs};
+use nana_ui::runtime::view::{EntityRef, IntoView, WithRefs, computed, entity_ref, widget, with_refs};
 use nana_ui::runtime::{
     Activate, IconButton, IconGlyph, Stack, TextChanged, TextInput, TextSubmitted,
 };
@@ -20,20 +20,33 @@ use crate::ui::kit::{self, gap, icon, inset};
 pub type QuickRef = EntityRef<TextInput>;
 
 fn placeholder_for(ui: Ui) -> String {
-    match ui.settings.with_untracked(|s| s.hotkeys.input.send.clone()) {
-        Some(h) if h == Hotkey::bare("Enter") => ui.now_t("quick-placeholder"),
-        Some(h) => ui.tr(
+    let locale = ui.locale.get();
+    match ui.settings.with(|s| s.hotkeys.input.send.clone()) {
+        Some(h) if h == Hotkey::bare("Enter") => crate::ui::I18N.t_in(locale, "quick-placeholder"),
+        Some(h) => crate::ui::I18N.tr_in(
+            locale,
             "quick-placeholder-key",
             &[("key", h.label(super::META_LABEL).into())],
         ),
-        None => ui.now_t("quick-placeholder-unbound"),
+        None => crate::ui::I18N.t_in(locale, "quick-placeholder-unbound"),
     }
 }
 
 /// The bar. Returns its field, for the host's Esc key and focus.
 pub fn quick_window(ui: Ui) -> WithRefs<impl IntoView, QuickRef> {
     let field = entity_ref::<TextInput>();
-    let mut input = kit::text_input("").placeholder(placeholder_for(ui)).size(ControlSize::Large);
+    let initial_placeholder = ui.settings.with_untracked(|s| match s.hotkeys.input.send.clone() {
+        Some(h) if h == Hotkey::bare("Enter") => ui.now_t("quick-placeholder"),
+        Some(h) => ui.tr(
+            "quick-placeholder-key",
+            &[("key", h.label(super::META_LABEL).into())],
+        ),
+        None => ui.now_t("quick-placeholder-unbound"),
+    });
+    let mut input = kit::text_input("")
+        .placeholder(initial_placeholder.clone())
+        .accessible_name(initial_placeholder)
+        .size(ControlSize::Large);
     // Flush with the bar: the window itself is the field.
     input.style.border = None;
     input.style.background = None;
@@ -44,6 +57,26 @@ pub fn quick_window(ui: Ui) -> WithRefs<impl IntoView, QuickRef> {
         l.flex_shrink = Some(1.0);
         l.min_width = Some(nana_ui_core::LengthSpec::Px(0.0));
     }
+    let quick_alerts = computed(move || {
+        use nanatype_textmatch::{Matcher, Options};
+        let list = ui.settings.with(|s| {
+            let t = &s.text_match;
+            t.alert
+                .then(|| (t.alert_words.clone(), t.skip_symbols))
+                .filter(|(words, _)| !words.is_empty())
+        });
+        let Some((words, skip_symbols)) = list else {
+            return Vec::new();
+        };
+        let matcher = Matcher::new(&words, Options { skip_symbols });
+        ui.quick_text.with(|text| {
+            matcher
+                .found_words(text)
+                .into_iter()
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        })
+    });
     let view = widget(
         Stack::fill_row(0.0)
             .gap_step(gap::step::CONTROL)
@@ -54,13 +87,21 @@ pub fn quick_window(ui: Ui) -> WithRefs<impl IntoView, QuickRef> {
             .radius(RadiusTier::Full),
     )
     .key("quick-window")
+    .border(move || {
+        Some(if quick_alerts.with(|a| !a.is_empty()) {
+            SemanticColorRole::Warning
+        } else {
+            SemanticColorRole::Border
+        })
+    })
     .bind(move |bar: &mut Stack| {
         // Keep the field and its keyboard target alive at every setting, while
         // fading the complete bar for a predictable visual result.
+        let (op0, op1) = nanatype_settings::INPUT_OPACITY;
         bar.layout_mut().opacity = Some(
             ui.settings
                 .with(|s| s.general.quick_opacity)
-                .clamp(0.0, 1.0),
+                .clamp(op0, op1),
         );
     })
     .children((
@@ -69,8 +110,14 @@ pub fn quick_window(ui: Ui) -> WithRefs<impl IntoView, QuickRef> {
             std::sync::Arc::make_mut(&mut g.style.layout).flex_shrink = Some(0.0);
             g
         })
-        .bind(|g: &mut IconGlyph| {
-            g.style.foreground = Some(SemanticColorRole::Accent);
+        .bind(move |g: &mut IconGlyph| {
+            let has_alert = quick_alerts.with(|a| !a.is_empty());
+            g.icon = if has_alert { ti::ALERT_TRIANGLE } else { ti::MESSAGE };
+            g.style.foreground = Some(if has_alert {
+                SemanticColorRole::Warning
+            } else {
+                SemanticColorRole::Accent
+            });
         }),
         widget(input)
             .entity_ref(field)
@@ -79,6 +126,10 @@ pub fn quick_window(ui: Ui) -> WithRefs<impl IntoView, QuickRef> {
                 let text = ui.quick_text.get();
                 if input.state.value.as_ref() != text.as_str() {
                     input.state.replace_value(text);
+                }
+                let next_placeholder: Arc<str> = placeholder_for(ui).into();
+                if input.placeholder != next_placeholder {
+                    input.placeholder = next_placeholder;
                 }
             })
             .on(move |e: &TextChanged| ui.quick_text.set(e.value.to_string()))
@@ -98,6 +149,17 @@ pub fn quick_window(ui: Ui) -> WithRefs<impl IntoView, QuickRef> {
         .key("quick-send")
         .bind(move |b: &mut IconButton| {
             b.disabled = ui.quick_text.with(|t| t.trim().is_empty());
+            let label: Arc<str> = crate::ui::I18N.t_in(ui.locale.get(), "tb-send").into();
+            if b.label != label {
+                b.label = Arc::clone(&label);
+            }
+            let tip = Some(nana_ui::runtime::IconButtonTooltip {
+                label,
+                config: Default::default(),
+            });
+            if b.tooltip != tip {
+                b.tooltip = tip;
+            }
         })
         .on_cx(move |_, _: &Activate, cx| {
             cx.dispatch_program_all(Msg::QuickSend(ui.quick_text.get_untracked()));

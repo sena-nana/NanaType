@@ -783,6 +783,9 @@ fn close_confirmation_dialog_dispatches_quit_tray_remember_and_cancel() {
         })
     )));
 
+    // Confirming resets remember; check it again before testing Quit.
+    assert_eq!(keyed(&session, "input-close-remember").checked, Some(false));
+    click_keyed(&mut session, "input-close-remember");
     click_keyed(&mut session, "input-close-quit");
     assert!(take_msgs(&mut session).into_iter().any(|m| matches!(
         m,
@@ -1149,4 +1152,62 @@ fn anchored_popover_keeps_continuous_border_around_all_four_corners() {
             }
         }
     }
+}
+
+#[test]
+fn close_dialog_remember_resets_after_cancel_and_playback_pill_idle_queued() {
+    let mut s = compact_settings();
+    s.general.onboarding_done = true;
+    let ui = Ui::new(Arc::new(s), common::skin("nanatype.halo"), Locale::ZhCn);
+    ui.playback_status
+        .set(nanatype_core::PlaybackStatus::Idle);
+    ui.queued.set(2);
+    ui.close_prompt_open.set(true);
+
+    let mut session = common::session()
+        .themed(false)
+        .mount(INPUT_SIZE.0 as u32, INPUT_SIZE.1 as u32, move || {
+            input::input_window(ui)
+        });
+    settle(&mut session);
+
+    assert!(shown(&session, "input-playback-pill"));
+    assert!(shown(&session, "input-playback-continue"));
+    assert!(!shown(&session, "input-playback-skip"));
+    let waiting_label = ui.now_t("wb-playback-waiting");
+    let playing_label = ui.now_t("wb-playback-playing");
+    let queued_label = ui.tr("status-queued-chip", &[("position", 2.into())]);
+    let dump = session.accessibility_dump();
+    assert!(
+        dump.iter()
+            .any(|n| n.label.as_deref() == Some(waiting_label.as_str())),
+        "Idle+queued pill should display waiting status"
+    );
+    assert!(
+        !dump
+            .iter()
+            .any(|n| n.label.as_deref() == Some(playing_label.as_str())),
+        "Idle+queued pill should not display playing status"
+    );
+    assert_eq!(
+        dump.iter()
+            .filter(|n| n.label.as_deref() == Some(queued_label.as_str()))
+            .count(),
+        1,
+        "queued badge should appear once inside playback pill without duplicating in footer"
+    );
+
+    click_keyed(&mut session, "input-close-remember");
+    settle(&mut session);
+    assert_eq!(keyed(&session, "input-close-remember").checked, Some(true));
+
+    click_keyed(&mut session, "input-close-cancel");
+    settle(&mut session);
+    ui.close_prompt_open.set(true);
+    settle(&mut session);
+    assert_eq!(
+        keyed(&session, "input-close-remember").checked,
+        Some(false),
+        "remember checkbox must reset after cancelling close dialog"
+    );
 }

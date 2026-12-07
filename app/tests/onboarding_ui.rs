@@ -582,3 +582,40 @@ fn empty_state_cards_render_without_clipping_across_locales_and_themes() {
         }
     }
 }
+
+#[test]
+fn onboarding_step_completion_badge_persists_after_closing_popup() {
+    let mut h = Harness::new(
+        Locale::ZhCn,
+        false,
+        false,
+        INPUT_SIZE.0 as u32,
+        INPUT_SIZE.1 as u32,
+        input::input_window,
+    );
+    h.click_keyed("onboard-next-button");
+    h.apply_edits();
+    assert_eq!(h.ui.onboard_step.get_untracked(), 1);
+    assert!(h.maybe_keyed("onboard-step-done-badge").is_none());
+
+    h.click_keyed("input-status-appearance");
+    h.apply_edits();
+    assert_eq!(
+        nanatype::ui::effective_input_popup(h.ui),
+        InputPopupPanel::Appearance
+    );
+    assert!(h.maybe_keyed("onboard-step-done-badge").is_some());
+
+    // Closing the popup leaves the completion badge visible for step 1.
+    let close_msg = InputPopupPanel::None.show_msg(h.ui);
+    let _ = close_msg;
+    settle(&mut h.session);
+    assert_eq!(
+        nanatype::ui::effective_input_popup(h.ui),
+        InputPopupPanel::None
+    );
+    assert!(
+        h.maybe_keyed("onboard-step-done-badge").is_some(),
+        "step completion badge should persist after closing popup"
+    );
+}

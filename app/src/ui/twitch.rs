@@ -258,7 +258,7 @@ pub fn settings_page(ui: Ui) -> AnyView {
                 row(
                     ui,
                     "tw-channel",
-                    None,
+                    Some("tw-channel-hint"),
                     widget(Stack::row(0.0).width(LengthSpec::Px(kit::field::MD)))
                         .children(
                             widget(

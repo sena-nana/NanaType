@@ -134,10 +134,22 @@ pub(super) fn settings(ui: Ui) -> AnyView {
                                 },
                             ),
                         ),
-                        move || ui.settings.with(|s| s.speech.backend != SpeechBackend::Web),
+                        move || {
+                            ui.settings.with(|s| {
+                                matches!(
+                                    s.speech.backend,
+                                    SpeechBackend::Auto | SpeechBackend::Local
+                                )
+                            })
+                        },
                     ),
                     shown_if(preset_manage_row(ui), move || {
-                        ui.settings.with(|s| s.speech.backend != SpeechBackend::Web)
+                        ui.settings.with(|s| {
+                            matches!(
+                                s.speech.backend,
+                                SpeechBackend::Auto | SpeechBackend::Local
+                            )
+                        })
                     }),
                     shown_if(
                         row(
@@ -171,7 +183,14 @@ pub(super) fn settings(ui: Ui) -> AnyView {
                                 },
                             ),
                         ),
-                        move || ui.settings.with(|s| s.speech.backend != SpeechBackend::Web),
+                        move || {
+                            ui.settings.with(|s| {
+                                matches!(
+                                    s.speech.backend,
+                                    SpeechBackend::Auto | SpeechBackend::Local
+                                )
+                            })
+                        },
                     ),
                     shown_if(
                         row_tip(
@@ -186,7 +205,14 @@ pub(super) fn settings(ui: Ui) -> AnyView {
                                 |s, v| s.speech.download_proxy = v,
                             ),
                         ),
-                        move || ui.settings.with(|s| s.speech.backend != SpeechBackend::Web),
+                        move || {
+                            ui.settings.with(|s| {
+                                matches!(
+                                    s.speech.backend,
+                                    SpeechBackend::Auto | SpeechBackend::Local
+                                )
+                            })
+                        },
                     ),
                     (footprint_row(ui), None),
                     shown_if(

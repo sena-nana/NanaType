@@ -44,8 +44,8 @@ pub(super) fn register_sticker_drop(
     );
 }
 
-/// A phrase as a card: its name, and the start of what it puts in.
-fn phrase_card(index: usize, phrase: &nanatype_settings::QuickPhrase) -> AnyView {
+/// A phrase as a card: its name, optional instant-send / hotkey badges, and markup preview.
+fn phrase_card(ui: Ui, index: usize, phrase: &nanatype_settings::QuickPhrase) -> AnyView {
     let mut st = NodeStyle::default();
     {
         let l = Arc::make_mut(&mut st.layout);
@@ -65,6 +65,29 @@ fn phrase_card(index: usize, phrase: &nanatype_settings::QuickPhrase) -> AnyView
     st.interaction.hovered.border = Some(SemanticColorRole::Accent);
     st.interaction.hovered.background = Some(SemanticColorRole::Selected);
     let preview = phrase.markup.replace(['\r', '\n'], " ");
+    let send_badge = phrase.send.then(|| kit::badge(ui.now_t("wb-phrase-instant"), Tone::Accent));
+    let hotkey_badge = phrase
+        .hotkey
+        .as_ref()
+        .map(|h| kit::badge(h.label(crate::ui::META_LABEL), Tone::Neutral));
+    let title_row = widget(
+        Stack::row(0.0)
+            .gap_step(gap::step::TIGHT)
+            .align(AlignSpec::Center)
+            .width(LengthSpec::Fill)
+            .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
+    )
+    .children((
+        widget(
+            Text::new(phrase.label.clone())
+                .decorative()
+                .style(crate::ui::kit::Type::Strong.style())
+                .truncating(),
+        ),
+        widget(Stack::spacer()),
+        send_badge,
+        hotkey_badge,
+    ));
     widget(
         Button::new("")
             .accessible_name(phrase.label.clone())
@@ -81,12 +104,7 @@ fn phrase_card(index: usize, phrase: &nanatype_settings::QuickPhrase) -> AnyView
                 .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
         )
         .children((
-            widget(
-                Text::new(phrase.label.clone())
-                    .decorative()
-                    .style(crate::ui::kit::Type::Strong.style())
-                    .truncating(),
-            ),
+            title_row,
             widget(
                 Text::new(preview)
                     .decorative()
@@ -102,8 +120,9 @@ fn phrase_card(index: usize, phrase: &nanatype_settings::QuickPhrase) -> AnyView
     .into_any()
 }
 
-/// Saved phrases, and the way to Settings to add or edit them.
+/// Saved phrases, with search and the way to Settings to add or edit them.
 pub(super) fn phrases(ui: Ui) -> AnyView {
+    let query = signal(String::new());
     let manage = move || {
         widget(
             Button::new(ui.now_t("dock-phrases-manage"))
@@ -123,10 +142,11 @@ pub(super) fn phrases(ui: Ui) -> AnyView {
         move || {
             (
                 ui.locale.get(),
+                query.get(),
                 ui.settings.with(|s| s.assets.phrases.clone()),
             )
         },
-        move |(_, phrases)| {
+        move |(_, q, phrases)| {
             if phrases.is_empty() {
                 return crate::ui::empty_state::card_with_action_view(
                     ui,
@@ -136,21 +156,38 @@ pub(super) fn phrases(ui: Ui) -> AnyView {
                     manage().into_any(),
                 );
             }
+            let q = q.trim().to_lowercase();
+            let cards: Vec<AnyView> = phrases
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| {
+                    q.is_empty()
+                        || p.label.to_lowercase().contains(&q)
+                        || p.markup.to_lowercase().contains(&q)
+                })
+                .map(|(i, p)| phrase_card(ui, i, p))
+                .collect();
+            if cards.is_empty() {
+                return crate::ui::empty_state::card(
+                    ui,
+                    ti::SEARCH,
+                    "wb-phrases-search-empty",
+                    "wb-phrases-search-empty-body",
+                );
+            }
             widget(
                 Stack::column(0.0)
                     .gap_step(gap::step::TIGHT)
                     .width(LengthSpec::Fill),
             )
-            .children(
-                phrases
-                    .iter()
-                    .enumerate()
-                    .map(|(i, p)| phrase_card(i, p))
-                    .collect::<Vec<_>>(),
-            )
+            .children(cards)
             .into_any()
         },
     );
+    let search = kit::search_input(query)
+        .placeholder(ui.now_t("wb-phrases-search"))
+        .accessible_name(ui.now_t("wb-phrases-search"))
+        .input_key("input-dock-phrase-search");
     widget(
         Stack::fill_column(0.0)
             .gap_step(gap::step::CONTROL)
@@ -162,11 +199,20 @@ pub(super) fn phrases(ui: Ui) -> AnyView {
     .children((
         widget(
             Stack::row(0.0)
+                .gap_step(gap::step::TIGHT)
                 .align(AlignSpec::Center)
                 .width(LengthSpec::Fill),
         )
         .visible(move || !ui.settings.with(|s| s.assets.phrases.is_empty()))
-        .children((widget(Stack::spacer()), manage())),
+        .children((
+            widget(Stack::row(0.0).with_layout(|l| {
+                l.flex_grow = Some(1.0);
+                l.flex_shrink = Some(1.0);
+                l.min_width = Some(LengthSpec::Px(0.0));
+            }))
+            .children(search),
+            manage(),
+        )),
         widget(ScrollView::new(ScrollAxes::Vertical).with_layout(|l| {
             l.width = Some(LengthSpec::Fill);
             l.height = Some(LengthSpec::Px(0.0));
@@ -181,7 +227,7 @@ pub(super) fn phrases(ui: Ui) -> AnyView {
 }
 
 /// Active speaker / character popover trigger in the bottom-right action group.
-fn character_button(ui: Ui) -> AnyView {
+fn character_button(ui: Ui, compact: bool) -> AnyView {
     let tip_text = move || {
         let name = ui.settings.with(|s| s.general.active_character().name);
         if name.trim().is_empty() {
@@ -191,40 +237,67 @@ fn character_button(ui: Ui) -> AnyView {
         }
     };
     let initial_tip = tip_text();
-    let btn = IconButton::new(ti::USER, initial_tip.clone())
-        .size(ControlSize::Small)
-        .with_tooltip(initial_tip.clone());
-    let base_style = btn.style.clone();
-    let selected = nana_ui::runtime::view::computed(move || {
+    let active = nana_ui::runtime::view::computed(move || {
         crate::ui::effective_input_popup(ui) == InputPopupPanel::Character
     });
-    let trigger = widget(btn)
-        .key("input-character-picker")
-        .bind(move |b: &mut IconButton| {
-            let on = selected.get();
-            if b.selected != on {
-                b.selected = on;
-            }
-            let tip_label = tip_text();
-            let arc: Arc<str> = tip_label.into();
-            if b.label != arc {
-                b.label = Arc::clone(&arc);
-            }
-            b.tooltip = if on {
-                None
-            } else {
-                Some(nana_ui::runtime::IconButtonTooltip {
-                    label: arc,
-                    config: Default::default(),
+    let show_dot = move || {
+        ui.settings
+            .with(|s| s.general.characters.len() > 1 || s.general.active_character().color.is_some())
+    };
+    let dot = Some(
+        widget(kit::dot_frame().surface(SemanticColorRole::Accent))
+            .visible(show_dot)
+            .bind(move |s: &mut Stack| {
+                s.layout_mut().paint_colors.background = ui
+                    .settings
+                    .with(|st| st.general.active_character().color)
+                    .map(|c| nana_ui_core::PaintColor::srgb(crate::ui::c(c)));
+            })
+            .into_any(),
+    );
+    let label = (!compact).then(|| {
+        widget(
+            Text::new("")
+                .decorative()
+                .style({
+                    let mut st = Type::Micro.style();
+                    Arc::make_mut(&mut st.layout).max_width =
+                        Some(LengthSpec::Px(super::top_bar::SKIN_LABEL_MAX_W));
+                    st
                 })
-            };
-            let hl = super::onboarding::is_target(ui, super::onboarding::CoachTarget::Appearance);
-            super::toolbar::apply_coach_highlight(b, &base_style, hl);
+                .truncating(),
+        )
+        .visible(move || {
+            ui.settings
+                .with(|s| !s.general.active_character().name.trim().is_empty())
         })
-        .on_cx(move |_, _: &Activate, cx| {
-            cx.dispatch_program_all(toggle_popup_msg(ui, InputPopupPanel::Character));
+        .bind(move |t: &mut Text| {
+            let name = ui.settings.with(|s| s.general.active_character().name);
+            let trimmed = name.trim();
+            if t.value != trimmed {
+                t.value = trimmed.to_owned();
+            }
         })
-        .into_any();
+        .into_any()
+    });
+    let trigger = status_capsule_bound(
+        "input-character-picker",
+        compact,
+        dot,
+        move || ti::USER,
+        tip_text,
+        label,
+        move || {
+            if active.get() {
+                CapsuleTone::Active
+            } else if super::onboarding::is_target(ui, super::onboarding::CoachTarget::Appearance) {
+                CapsuleTone::Highlighted
+            } else {
+                CapsuleTone::Normal
+            }
+        },
+        move || toggle_popup_msg(ui, InputPopupPanel::Character),
+    );
     super::popup::single_popover(
         ui,
         InputPopupPanel::Character,
@@ -306,21 +379,16 @@ fn mode_status_capsule(ui: Ui, compact: bool) -> AnyView {
 /// status/reply slot, and right-aligned mode capsule, character button, and Send.
 pub(super) fn footer(ui: Ui) -> AnyView {
     dynamic(
-        move || {
-            (
-                ui.locale.get(),
-                ui.input_width.get() < COMPACT_MODE_BELOW,
-                ui.settings.with(|s| s.general.input_mode),
-            )
-        },
-        move |(_, compact_mode, mode)| {
+        move || (ui.locale.get(), ui.input_width.get() < COMPACT_MODE_BELOW),
+        move |(_, compact_mode)| {
             let compact_mode = *compact_mode;
-            let send_key = if *mode == InputMode::Mirror {
+            let initial_mode = ui.settings.with_untracked(|s| s.general.input_mode);
+            let initial_send_key = if initial_mode == InputMode::Mirror {
                 "tb-send-mirror"
             } else {
                 "tb-send"
             };
-            let send_btn_raw = Button::new(ui.now_t(send_key))
+            let send_btn_raw = Button::new(ui.now_t(initial_send_key))
                 .icon(ti::SEND)
                 .kind(ButtonKind::Primary)
                 .size(ControlSize::Small);
@@ -328,6 +396,16 @@ pub(super) fn footer(ui: Ui) -> AnyView {
             let send_btn = widget(send_btn_raw)
                 .key("input-footer-send")
                 .bind(move |b: &mut Button| {
+                    let mode = ui.settings.with(|s| s.general.input_mode);
+                    let send_key = if mode == InputMode::Mirror {
+                        "tb-send-mirror"
+                    } else {
+                        "tb-send"
+                    };
+                    let label = ui.now_t(send_key);
+                    if b.label != label {
+                        b.label = label;
+                    }
                     let hl =
                         super::onboarding::is_target(ui, super::onboarding::CoachTarget::Composer);
                     let next = if hl {
@@ -361,7 +439,7 @@ pub(super) fn footer(ui: Ui) -> AnyView {
             .children((
                 status_content(ui),
                 mode_status_capsule(ui, compact_mode),
-                character_button(ui),
+                character_button(ui, compact_mode),
                 send_btn,
             ))
             .into_any()

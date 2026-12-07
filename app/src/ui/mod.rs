@@ -292,9 +292,24 @@ impl InputPopupPanel {
         cx.dispatch_program_all(self.show_msg(ui));
     }
 
+    /// Record onboarding progress for panel-driven steps.
+    pub fn mark_onboard_panel(self, ui: Ui) {
+        let bit = match self {
+            Self::Appearance | Self::Character => 1 << 1,
+            Self::Output => 1 << 2,
+            Self::Stickers | Self::Phrases | Self::Effects | Self::Playbook => 1 << 3,
+            _ => 0,
+        };
+        if bit != 0 {
+            let next = ui.onboard_completed.get_untracked() | bit;
+            ui.onboard_completed.set_if_changed(next);
+        }
+    }
+
     /// [`Self::show`] for a caller that sends the message itself.
     pub fn show_msg(self, ui: Ui) -> Msg {
         ui.input_popup.set(self);
+        self.mark_onboard_panel(ui);
         Msg::Window(WindowMsg::SetInputPopup(self))
     }
 
@@ -472,12 +487,22 @@ pub struct Ui {
     pub chat_width: Signal<f32>,
     /// Last chat action, retained while editing its reply.
     pub chat_target: Signal<Option<u64>>,
+    pub(crate) chat_scroll: NodeRef,
+    pub chat_follow: Signal<bool>,
+    pub(crate) chat_feed_seqs: Signal<Arc<Vec<Option<u64>>>>,
+    pub(crate) chat_row_nodes: Signal<Arc<std::sync::Mutex<HashMap<u64, (u64, NodeRef)>>>>,
     /// The `@` / `/` list open over the editor.
     pub completion: Signal<Option<Arc<crate::completion::CompletionView>>>,
     /// Where the list shows in the input window (left, top), placed by the
     /// host from the editor's layout; none until it has been.
     pub completion_at: Signal<Option<[f32; 2]>>,
     pub(crate) completion_node: NodeRef,
+    pub(crate) completion_scroll: NodeRef,
+    pub(crate) completion_row_nodes: Signal<Arc<std::sync::Mutex<Vec<NodeRef>>>>,
+    /// Bitmask of completed onboarding steps (`0..ONBOARDING_STEPS`).
+    pub onboard_completed: Signal<u8>,
+    /// Whether `settings.json` was loaded from a newer schema in read-only mode.
+    pub settings_readonly: Signal<bool>,
     /// Actual input client height, beside `input_width`.
     pub input_height: Signal<f32>,
     /// The skin library shows cards (`true`) or the list; kept while the
@@ -598,9 +623,17 @@ impl Ui {
             reply: signal(None),
             chat_width: signal(400.0),
             chat_target: signal(None),
+            chat_scroll: node_ref(),
+            chat_follow: signal(true),
+            chat_feed_seqs: signal(Arc::default()),
+            chat_row_nodes: signal(Arc::default()),
             completion: signal(None),
             completion_at: signal(None),
             completion_node: node_ref(),
+            completion_scroll: node_ref(),
+            completion_row_nodes: signal(Arc::default()),
+            onboard_completed: signal(0),
+            settings_readonly: signal(false),
             input_height: signal(crate::windows::INPUT_SIZE.1),
             skins_grid: signal(true),
             skins_library: signal(false),

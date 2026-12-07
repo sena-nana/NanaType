@@ -544,6 +544,7 @@ define_messages! {
     /// A visual or broadcast cue reached its time.
     Cue(CueKind),
     Audio(AudioStatus),
+    RefreshAudio,
     Bridge(BridgeStatus),
     HotkeyStatus(std::collections::HashMap<GlobalAction, crate::services::hotkeys::HotkeyState>),
     /// The input window's native handle (for the summon hotkey).
@@ -734,8 +735,8 @@ pub enum WindowMsg {
     SecondInstance,
     /// The monitor layout was read.
     Displays(Vec<nanatype_settings::MonitorInfo>),
-    /// Close the system-tray guide popup.
-    DismissTrayHint,
+    /// Close the system-tray guide popup (guarded by epoch when scheduled by timer).
+    DismissTrayHint(Option<u64>),
     /// User chose an action in the in-window Input close confirmation prompt.
     ConfirmClose {
         quit: bool,
@@ -967,6 +968,7 @@ pub enum Tool {
     Emphasis(nanatype_model::Emphasis),
     /// An entrance; `None` takes the skin's duration.
     Entrance(nanatype_model::EntranceKind, Option<u16>),
+    ClearEntrance,
     Pace(nanatype_model::Pace),
     /// Insert a marker or a picture at the caret.
     Insert(nanatype_model::Inline),

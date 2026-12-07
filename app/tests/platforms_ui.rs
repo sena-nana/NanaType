@@ -250,3 +250,19 @@ fn submitting_an_obs_link_clears_the_field_without_invalid_state() {
         assert!(state.selection.is_valid_for(state.value));
     }
 }
+
+#[test]
+fn laplace_saved_link_shows_clear_button_and_dispatches_clear_link() {
+    let mut s = bilibili(BilibiliSource::Link);
+    s.integrations.bilibili.link = nanatype_settings::BilibiliLink::Laplace;
+    s.integrations.laplace.url = "ws://127.0.0.1:9696".into();
+    let ui = on_tab(Locale::ZhCn, s, PlatformTab::Bilibili);
+    let mut page = session(ui);
+    let clear_label = ui.now_t("int-bili-link-clear");
+    assert!(has_button(&mut page, &clear_label));
+    let sent = click(&mut page, &clear_label);
+    assert!(
+        sent.iter()
+            .any(|m| matches!(m, Msg::BliveFeed(BliveFeedMsg::ClearLink)))
+    );
+}

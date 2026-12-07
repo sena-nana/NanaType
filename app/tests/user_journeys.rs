@@ -744,3 +744,50 @@ fn builtin_skins_can_be_previewed_and_applied_in_a_narrow_window() {
         }
     }
 }
+
+#[test]
+fn settings_search_covers_sensevoice_comet_tts_and_playbook() {
+    let mut f = Fixture::new(Locale::ZhCn, false, Page::General);
+    f.ui.platform_tab.set(nanatype::ui::sources::PlatformTab::Twitch);
+
+    let search = f.keyed("settings-search-input");
+    f.click(&search);
+    f.session.type_text("sensevoice").unwrap();
+    f.session.flush().unwrap();
+    let hit = f.reach(650.0, 480.0, |f| {
+        f.keyed("settings-search-result-speech-model")
+    });
+    f.click(&hit);
+    f.session.flush().unwrap();
+    assert_eq!(f.ui.page.get_untracked(), Page::AssetsVoice);
+    assert_eq!(f.ui.settings_subtab.get_untracked(), 1);
+
+    let search = f.keyed("settings-search-input");
+    f.click(&search);
+    f.session.type_text("comet").unwrap();
+    f.session.flush().unwrap();
+    let hit = f.reach(650.0, 480.0, |f| f.keyed("settings-search-result-comet-port"));
+    f.click(&hit);
+    f.session.flush().unwrap();
+    assert_eq!(f.ui.page.get_untracked(), Page::DanmakuHistory);
+    assert_eq!(
+        f.ui.platform_tab.get_untracked(),
+        nanatype::ui::sources::PlatformTab::Bilibili
+    );
+    assert!(f.ui.settings_advanced_open.get_untracked());
+
+    let search = f.keyed("settings-search-input");
+    f.click(&search);
+    f.session.type_text("朗读").unwrap();
+    f.session.flush().unwrap();
+    let _ = f.reach(650.0, 480.0, |f| f.keyed("settings-search-result-tts"));
+
+    let search = f.keyed("settings-search-input");
+    f.click(&search);
+    f.ui.settings_search.set("玩法指南".into());
+    f.session.flush().unwrap();
+    let hit = f.reach(650.0, 480.0, |f| f.keyed("settings-search-result-playbook"));
+    f.click(&hit);
+    f.session.flush().unwrap();
+    assert!(f.ui.playbook_open.get_untracked());
+}

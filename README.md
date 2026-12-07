@@ -66,7 +66,7 @@ NanaType 是为虚拟主播做的直播打字机。你在输入框里打字，�
 ## 🚀 快速开始
 
 1. 从 [Releases](https://github.com/sena-nana/NanaType/releases) 下载 Windows 安装包 / 便携包，或 macOS `.dmg`。
-2. 启动后输入框出现在屏幕下方，展示框与历史记录是透明叠加层。
+2. 启动后展示框与历史记录出现在屏幕左上方，输入框在屏幕下方；展示框和历史记录为透明叠加层。
 3. 打字，按 **Enter** 发送（**Shift+Enter** 换行）。展示框开始逐字播放。
 4. 在 OBS 里添加 *Spout2 Capture*（Windows）或 *Syphon Client*（macOS），选择 `NanaType Display`，合成模式选 *Premultiplied Alpha*。
 

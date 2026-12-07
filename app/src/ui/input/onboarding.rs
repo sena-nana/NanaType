@@ -24,7 +24,7 @@ use crate::windows::WindowKind;
 /// Accent highlight ring thickness drawn around the active coach-mark target.
 pub(super) const COACH_RING: f32 = 2.0;
 /// Compact language picker width inside the coach strip header.
-const LANG_PICKER_W: f32 = 140.0;
+const LANG_PICKER_W: f32 = 112.0;
 /// Onboarding step dot dimensions.
 const STEP_DOT_SIZE: f32 = gap::TIGHT;
 const STEP_DOT_ACTIVE_W: f32 = inset::CARD;
@@ -72,6 +72,7 @@ fn go_step(ui: Ui, n: u8) -> Msg {
 
 fn finish_onboarding(ui: Ui) -> Msg {
     ui.onboard_step.set(0);
+    ui.onboard_completed.set_if_changed(0);
     edit(|s| {
         s.general.onboarding_done = true;
         s.general.onboarding_step = 0;
@@ -80,7 +81,7 @@ fn finish_onboarding(ui: Ui) -> Msg {
 
 fn step_done_key(ui: Ui, step: u8) -> Option<&'static str> {
     let popup = ui.input_popup.get();
-    let done = match step {
+    let live_done = match step {
         0 => !ui.display.with(|d| d.empty),
         1 => {
             matches!(
@@ -103,7 +104,8 @@ fn step_done_key(ui: Ui, step: u8) -> Option<&'static str> {
                 | InputPopupPanel::Playbook
         ),
     };
-    done.then_some(match step {
+    let persisted = (ui.onboard_completed.get() & (1u8 << step.min(7))) != 0;
+    (live_done || persisted).then_some(match step {
         0 => "onboard-done-typed",
         1 => "onboard-done-appearance",
         2 => "onboard-done-output",
@@ -120,7 +122,7 @@ fn step_meta(step: u8) -> (nana_ui::runtime::Icon, &'static str, &'static str) {
             "onboard-cue-appearance",
         ),
         2 => (ti::ARROW_UP, "onboard-step-stream", "onboard-cue-output"),
-        _ => (ti::SPARKLES, "onboard-step-tools", "onboard-cue-tools"),
+        _ => (ti::ARROW_DOWN, "onboard-step-tools", "onboard-cue-tools"),
     }
 }
 

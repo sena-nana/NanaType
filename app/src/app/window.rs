@@ -91,9 +91,12 @@ impl App {
             }
             WindowMsg::Displays(monitors) => {
                 self.shell.windows.monitors = monitors;
+                self.shell.windows.waiting_for_displays = false;
             }
-            WindowMsg::DismissTrayHint => {
-                self.shell.windows.dismiss_tray_hint();
+            WindowMsg::DismissTrayHint(epoch) => {
+                if epoch.is_none_or(|e| e == self.shell.tray_hint_epoch) {
+                    self.shell.windows.dismiss_tray_hint();
+                }
             }
             WindowMsg::ConfirmClose { quit, remember } => {
                 self.ui.close_prompt_open.set_if_changed(false);
@@ -139,11 +142,12 @@ impl App {
 
     pub(crate) fn set_input_popup(&mut self, panel: crate::ui::InputPopupPanel) {
         self.ui.input_popup.set_if_changed(panel);
+        panel.mark_onboard_panel(self.ui);
     }
 
     pub(crate) fn set_input_chat_open(&mut self, open: bool) {
         self.ui.input_chat_open.set_if_changed(open);
-        if open && !self.input_visible() {
+        if open {
             self.show_input_window();
         }
     }

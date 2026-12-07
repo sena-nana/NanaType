@@ -93,6 +93,9 @@ impl App {
         if ok {
             let t = self.ui.now_t("common-copied");
             self.notice(t, false);
+        } else {
+            let t = self.ui.now_t("err-clipboard");
+            self.notice(t, true);
         }
     }
 

@@ -269,9 +269,11 @@ impl App {
         );
         let mut windows = WindowManager::default();
         windows.geometry = geometry;
+        let readonly = matches!(loaded_settings.note, LoadNote::TooNew { .. });
+        ui.settings_readonly.set(readonly);
         let shell = ShellState {
             paths,
-            readonly_settings: matches!(loaded_settings.note, LoadNote::TooNew { .. }),
+            readonly_settings: readonly,
             persist,
             hotkeys: workers.hotkeys,
             tray: None,
@@ -287,6 +289,8 @@ impl App {
             commands: Vec::new(),
             toasts: Vec::new(),
             tray_error: None,
+            tray_hint_epoch: 0,
+            last_spout_error: None,
             quitting: false,
             _critical: nanatype_scheduling::latency_critical(),
         };
@@ -337,10 +341,12 @@ impl App {
         self.ctx.dispatch(msg);
     }
 
-    pub(crate) fn schedule_tray_hint_dismiss(&self) {
+    pub(crate) fn schedule_tray_hint_dismiss(&mut self) {
+        self.shell.tray_hint_epoch = self.shell.tray_hint_epoch.wrapping_add(1);
+        let epoch = self.shell.tray_hint_epoch;
         self.session.scheduler.post_after(
             Duration::from_millis(TRAY_HINT_MS),
-            Msg::Window(WindowMsg::DismissTrayHint),
+            Msg::Window(WindowMsg::DismissTrayHint(Some(epoch))),
         );
     }
 
@@ -520,7 +526,8 @@ impl App {
         );
     }
 
-    fn request_displays(&self) {
+    fn request_displays(&mut self) {
+        self.shell.windows.waiting_for_displays = true;
         let service = self.ctx.windows().clone();
         crate::plugins::background("nanatype-displays", &self.ctx, move || {
             let displays = match service.displays().wait() {
@@ -831,6 +838,14 @@ impl App {
         }
         if prev.general.input_edge_snap != self.settings.general.input_edge_snap {
             self.sync_input_edge_snap();
+        }
+        if prev.general.onboarding_step != self.settings.general.onboarding_step {
+            self.ui
+                .onboard_step
+                .set_if_changed(self.settings.general.onboarding_step);
+        }
+        if !prev.overlays.any_locked() && self.settings.overlays.any_locked() {
+            self.notice(self.ui.now_t("overlay-locked-toast"), false);
         }
         self.save_settings();
     }
@@ -1149,7 +1164,18 @@ impl App {
             AppMsg::Hotkey(action) => self.hotkey(action),
             AppMsg::RecordHotkey(action) => self.record_hotkey(action),
             AppMsg::HotkeyCaptured(hotkey) => self.hotkey_captured(hotkey),
-            AppMsg::HotkeyStatus(status) => self.ui.hotkeys.set(Arc::new(status)),
+            AppMsg::HotkeyStatus(status) => {
+                let has_new_conflict = self.ui.hotkeys.with_untracked(|prev| {
+                    status.iter().any(|(action, state)| {
+                        *state == crate::services::hotkeys::HotkeyState::Conflict
+                            && prev.get(action) != Some(state)
+                    })
+                });
+                self.ui.hotkeys.set(Arc::new(status));
+                if has_new_conflict {
+                    self.notice(self.ui.now_t("hotkeys-conflict-toast"), true);
+                }
+            }
             AppMsg::InputHwnd(hwnd) => self.shell.hotkeys.set_input_window(hwnd),
             AppMsg::QuickHwnd(hwnd) => {
                 self.shell.quick.set_hwnd(hwnd);
@@ -1192,6 +1218,13 @@ impl App {
             AppMsg::Wake { epoch, reason } => self.run(Cmd::Wake { epoch, reason }),
             AppMsg::Cue(kind) => self.run(Cmd::CueFired(kind)),
             AppMsg::Audio(status) => self.audio_status(status),
+            AppMsg::RefreshAudio => {
+                use crate::ui::EditShared;
+                let devices = nanatype_audio::list_devices();
+                self.ui.audio_status.edit(|a| {
+                    a.devices = devices;
+                });
+            }
             AppMsg::Bridge(status) => self.bridge_status(status),
             AppMsg::Quit => self.quit(),
         }
@@ -1334,7 +1367,19 @@ impl App {
         let doc = Document::plain(text);
         self.run(Cmd::SendMarkup(serialize(&doc)));
         self.hide_quick();
-        let feedback = format!("{} ✓", self.ui.now_t("status-sent"));
+        if !self.settings.overlays.display.visible
+            && !self.settings.output.display.enabled
+            && !self.input_visible()
+        {
+            self.notice(self.ui.now_t("wb-no-output-hint"), false);
+            return;
+        }
+        let count = self.session.core.queued();
+        let feedback = if count > 0 {
+            self.ui.tr("chat-queued", &[("count", count.into())])
+        } else {
+            format!("{} ✓", self.ui.now_t("status-sent"))
+        };
         self.shell
             .toasts
             .push(crate::ui::feedback::ToastRequest::new(
@@ -1510,6 +1555,10 @@ impl App {
 
     pub(crate) fn minimize_input_to_tray(&mut self) {
         self.ui.close_prompt_open.set_if_changed(false);
+        if self.shell.tray.is_none() {
+            self.notice(self.ui.now_t("err-tray-unavailable"), true);
+            return;
+        }
         self.set_input_visibility(false);
         self.shell.windows.show_tray_hint();
         self.schedule_tray_hint_dismiss();

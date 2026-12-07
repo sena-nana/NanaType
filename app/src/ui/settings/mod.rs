@@ -486,9 +486,22 @@ pub fn settings_window(ui: Ui) -> impl IntoView {
                     } else {
                         (page_header(ui, *page), pages::page(ui, *page))
                     };
+                    let readonly_banner = ui.settings_readonly.get().then(|| {
+                        widget(
+                            Stack::row(0.0)
+                                .padding_step(inset::step::PAGE, inset::step::ROW_Y)
+                                .width(LengthSpec::Fill),
+                        )
+                        .key("settings-readonly-banner")
+                        .children(crate::ui::kit::callout(
+                            crate::ui::kit::Tone::Warning,
+                            ui.now_t("settings-readonly-banner"),
+                        ))
+                    });
                     widget(Stack::fill_column(0.0))
                         .children((
                             header,
+                            readonly_banner,
                             widget(scroll_view()).children(
                                 widget(
                                     Stack::column(0.0)

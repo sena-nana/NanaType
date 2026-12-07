@@ -81,7 +81,9 @@ pub(super) fn key_policy(
         let mutates_draft = match &action {
             Some((msg, _)) => !matches!(
                 msg,
-                Msg::Editor(EditorMsg::Complete(_)) | Msg::Chat(crate::msg::ChatMsg::Select(_))
+                Msg::Editor(EditorMsg::Complete(_))
+                    | Msg::Chat(crate::msg::ChatMsg::Select(_))
+                    | Msg::Window(WindowMsg::HideInput)
             ),
             None => key_may_edit_draft(key),
         };
@@ -318,6 +320,14 @@ pub(super) fn handle_window_key(
                 app.shell.windows.dismiss_tray_hint();
                 return Some(true);
             }
+            Some(WindowKind::Script)
+                if app.ui.script_form.with_untracked(Option::is_some) =>
+            {
+                if let Ok(msg) = Msg::Script(crate::msg::ScriptMsg::CancelImport).into_domain() {
+                    app.update(msg);
+                }
+                return Some(true);
+            }
             Some(WindowKind::Input) if app.ui.close_prompt_open.get_untracked() => {
                 app.ui.close_prompt_open.set(false);
                 return Some(true);
@@ -335,7 +345,9 @@ pub(super) fn handle_window_key(
             _ => {}
         }
     }
-    if let Some(target) = app.ui.recording.get_untracked() {
+    if recording_allows_window(id)
+        && let Some(target) = app.ui.recording.get_untracked()
+    {
         let code = key.physical.0.as_ref();
         if code == "Escape" {
             if let Ok(msg) = Msg::RecordHotkey(None).into_domain() {
@@ -380,6 +392,11 @@ pub(super) fn handle_window_key(
     Some(false)
 }
 
+/// Only the Settings window captures key chords for hotkey binding.
+fn recording_allows_window(id: WindowId) -> bool {
+    id == WindowKind::Settings.id()
+}
+
 #[cfg(test)]
 mod tests {
     use super::dismiss_input_layer;
@@ -408,5 +425,13 @@ mod tests {
         assert_eq!(ui.input_popup.get_untracked(), InputPopupPanel::None);
 
         assert!(!dismiss_input_layer(ui));
+    }
+
+    #[test]
+    fn hotkey_recorder_ignores_non_settings_windows() {
+        assert!(super::recording_allows_window(crate::windows::WindowKind::Settings.id()));
+        assert!(!super::recording_allows_window(crate::windows::WindowKind::Input.id()));
+        assert!(!super::recording_allows_window(crate::windows::WindowKind::Display.id()));
+        assert!(!super::recording_allows_window(crate::windows::WindowKind::Script.id()));
     }
 }

@@ -200,6 +200,8 @@ impl super::App {
             self.ui.input_no_output_hint.set_if_changed(true);
         }
         if sent {
+            let done = self.ui.onboard_completed.get_untracked() | (1 << 0);
+            self.ui.onboard_completed.set_if_changed(done);
             // The next line is in the editor before dictation picks it up.
             self.script_sent(script_line);
             self.speech_sent(automatic, sent_plain);

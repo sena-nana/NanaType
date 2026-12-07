@@ -121,6 +121,7 @@ pub(super) fn card(ui: Ui) -> AnyView {
     .key("input-quick-reopen-onboarding")
     .on_cx(move |_, _: &Activate, cx| {
         ui.onboard_step.set(0);
+        ui.onboard_completed.set(0);
         InputPopupPanel::None.show(ui, cx);
         cx.dispatch_program_all(controls::edit(|s| {
             s.general.onboarding_done = false;

@@ -296,7 +296,10 @@ fn saved_link_text(s: &Settings, auth: Option<&str>, token_saved: bool) -> Optio
             }
         }
         BilibiliLink::Laplace => {
-            let address = &i.laplace.url;
+            let address = i.laplace.url.trim();
+            if address.is_empty() {
+                return None;
+            }
             Some(if token_saved {
                 let sep = if address.contains('?') { '&' } else { '?' };
                 format!("LAPLACE · {address}{sep}token=••••")

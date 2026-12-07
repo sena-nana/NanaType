@@ -393,20 +393,30 @@ const ENTRIES: &[Entry] = &[
         title_key: "speech-input",
         hint_key: Some("speech-background-hint"),
         subtab_key: Some("settings-subtab-voice"),
-        aliases: "voice speech dictation mic tts read aloud 语音 语音输入 麦克风 朗读 音声 読み上げ",
+        aliases: "voice speech dictation mic 语音 语音输入 麦克风 音声 認識",
         page: Page::AssetsVoice,
         subtab: 1,
         advanced: false,
     },
     Entry {
         id: "speech-model",
-        title_key: "speech-model",
-        hint_key: Some("speech-model-hint"),
+        title_key: "speech-preset",
+        hint_key: Some("speech-preset-hint"),
         subtab_key: Some("settings-subtab-voice"),
         aliases: "sensevoice qwen3-asr whisper ggml offline model 离线模型 模型文件 音声モデル",
         page: Page::AssetsVoice,
         subtab: 1,
-        advanced: true,
+        advanced: false,
+    },
+    Entry {
+        id: "tts",
+        title_key: "tts",
+        hint_key: Some("tts-enabled-hint"),
+        subtab_key: Some("settings-subtab-voice"),
+        aliases: "tts read aloud voice rate volume speak 朗读 配音 语速 音声 読み上げ",
+        page: Page::AssetsVoice,
+        subtab: 1,
+        advanced: false,
     },
     // Danmaku & History
     Entry {
@@ -415,6 +425,26 @@ const ENTRIES: &[Entry] = &[
         hint_key: None,
         subtab_key: Some("settings-subtab-platforms"),
         aliases: "bilibili twitch blivechat laplace comet danmaku 直播平台 b站 弹幕 弹幕姬 彗星号 配信 コメント",
+        page: Page::DanmakuHistory,
+        subtab: 0,
+        advanced: false,
+    },
+    Entry {
+        id: "bilibili",
+        title_key: "settings-bilibili",
+        hint_key: None,
+        subtab_key: Some("settings-subtab-platforms"),
+        aliases: "bilibili blivechat laplace b站 弹幕 弹幕姬 ライブチャット",
+        page: Page::DanmakuHistory,
+        subtab: 0,
+        advanced: false,
+    },
+    Entry {
+        id: "twitch",
+        title_key: "settings-twitch",
+        hint_key: Some("tw-channel-hint"),
+        subtab_key: Some("settings-subtab-platforms"),
+        aliases: "twitch chat oauth channel 频道 聊天",
         page: Page::DanmakuHistory,
         subtab: 0,
         advanced: false,
@@ -522,6 +552,16 @@ const ENTRIES: &[Entry] = &[
     },
     // About
     Entry {
+        id: "playbook",
+        title_key: "playbook-title",
+        hint_key: Some("playbook-subtitle"),
+        subtab_key: None,
+        aliases: "playbook guide tutorial tips 玩法指南 教程 新手 引导 ガイド",
+        page: Page::General,
+        subtab: 0,
+        advanced: false,
+    },
+    Entry {
         id: "about",
         title_key: "settings-about",
         hint_key: Some("about-logs-hint"),
@@ -606,6 +646,7 @@ pub(super) fn results_page(ui: Ui, query: &str) -> AnyView {
             });
             let mut item = ListItem::new(title.clone()).auto_height(true);
             item.style.padding_step = Some([kit::inset::step::CARD, kit::inset::step::ROW_Y]);
+            let id = entry.id;
             let page = entry.page;
             let subtab = entry.subtab;
             let advanced = entry.advanced;
@@ -645,12 +686,29 @@ pub(super) fn results_page(ui: Ui, query: &str) -> AnyView {
                         .decorative(),
                 ))
                 .on_cx(move |_, _: &Activate, cx| {
+                    ui.settings_search.set(String::new());
+                    ui.skins_library.set(false);
+                    if id == "playbook" {
+                        ui.playbook_open.set(true);
+                        return;
+                    }
+                    ui.playbook_open.set(false);
+                    if id == "twitch" {
+                        let tab = crate::ui::sources::PlatformTab::Twitch;
+                        ui.platform_tab.set(tab);
+                        cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsPlatform(tab)));
+                    } else if id == "bilibili"
+                        || (id == "comet-port"
+                            && ui.platform_tab.get_untracked()
+                                == crate::ui::sources::PlatformTab::Twitch)
+                    {
+                        let tab = crate::ui::sources::PlatformTab::Bilibili;
+                        ui.platform_tab.set(tab);
+                        cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsPlatform(tab)));
+                    }
                     ui.page.set(page);
                     ui.settings_subtab.set(subtab);
                     ui.settings_advanced_open.set(advanced);
-                    ui.playbook_open.set(false);
-                    ui.settings_search.set(String::new());
-                    ui.skins_library.set(false);
                     cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
                         page,
                         subtab,

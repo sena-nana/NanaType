@@ -36,6 +36,25 @@ pub(super) fn platforms(ui: Ui) -> AnyView {
     widget(Stack::column(0.0).gap_step(gap::step::GROUP))
         .children((
             tabs(ui),
+            widget(
+                Stack::row(0.0)
+                    .width(LengthSpec::Fill)
+                    .padding_step(inset::step::CARD, inset::step::ROW_Y),
+            )
+            .children(
+                widget(
+                    Text::new("")
+                        .style(Type::Caption.style())
+                        .color(SemanticColorRole::Muted)
+                        .width(LengthSpec::Fill),
+                )
+                .bind(move |t: &mut Text| {
+                    let text = ui.tr("platforms-exclusive-hint", &[]);
+                    if t.value != text {
+                        t.value = text;
+                    }
+                }),
+            ),
             dynamic(
                 move || ui.platform_tab.get(),
                 move |platform| {

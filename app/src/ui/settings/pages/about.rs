@@ -233,6 +233,8 @@ fn local(ui: Ui) -> Vec<Row> {
             )
             .on_cx(move |_, _: &Activate, cx| {
                 ui.onboard_step.set(0);
+                ui.onboard_completed.set(0);
+                crate::ui::InputPopupPanel::None.show(ui, cx);
                 cx.dispatch_program_all(edit(|s| {
                     s.general.onboarding_done = false;
                     s.general.onboarding_step = 0;

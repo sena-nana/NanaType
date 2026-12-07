@@ -46,16 +46,35 @@ impl<S: Speak> Narrator<S> {
         characters: &[Character],
         line: &Line,
     ) -> Option<u64> {
+        self.line_started_for(tts, characters, None, line)
+    }
+
+    /// Same as [`Self::line_started`], preferring `active_index` when multiple
+    /// characters share the same display name.
+    pub fn line_started_for(
+        &mut self,
+        tts: &TtsSettings,
+        characters: &[Character],
+        active_index: Option<usize>,
+        line: &Line,
+    ) -> Option<u64> {
         if !tts.enabled {
             return None;
         }
         self.engine.stop();
         self.paced = None;
         let (text, units) = speakable_units(&line.doc)?;
-        let voice = characters
-            .iter()
-            .find(|c| c.name == line.speaker.name)
-            .and_then(|c| c.voice.as_deref())
+        let active_voice = active_index
+            .and_then(|i| characters.get(i))
+            .filter(|c| c.name == line.speaker.name)
+            .and_then(|c| c.voice.as_deref());
+        let voice = active_voice
+            .or_else(|| {
+                characters
+                    .iter()
+                    .find(|c| c.name == line.speaker.name)
+                    .and_then(|c| c.voice.as_deref())
+            })
             .or(tts.voice.as_deref());
         let id = self.engine.speak(&text, voice, tts.rate, tts.volume);
         self.texts.insert(id, text);
@@ -87,7 +106,7 @@ impl<S: Speak> Narrator<S> {
                     through,
                 })
             }
-            Event::Finished(id) if id == p.id => {
+            Event::Finished(id) | Event::Error { id, .. } if id == p.id => {
                 let line = p.line;
                 self.paced = None;
                 Some(Cmd::SpeechEnded(line))
@@ -139,7 +158,7 @@ impl<S: Speak> Narrator<S> {
             Event::Started(id) => {
                 self.talking.insert(*id);
             }
-            Event::Finished(id) => {
+            Event::Finished(id) | Event::Error { id, .. } => {
                 self.talking.remove(id);
                 self.texts.remove(id);
             }
@@ -197,9 +216,12 @@ impl App {
     /// The display started `line`.
     pub(super) fn tts_line(&mut self, line: &Line) {
         let s = &self.settings;
-        self.session
-            .tts
-            .line_started(&s.tts, &s.general.characters, line);
+        self.session.tts.line_started_for(
+            &s.tts,
+            &s.general.characters,
+            Some(s.general.character),
+            line,
+        );
         if nanatype_tts::Tts::available() && self.session.tts.paces(line.id) {
             self.run(Cmd::SpeechPaced(line.id));
         }
@@ -213,6 +235,10 @@ impl App {
         match msg {
             TtsMsg::Event(Event::Voices(voices)) => self.ui.tts_voices.set(Arc::new(voices)),
             TtsMsg::Event(event) => {
+                if let Event::Error { message, .. } = &event {
+                    let msg = self.ui.tr("tts-error", &[("message", message.as_str().into())]);
+                    self.notice(msg, true);
+                }
                 if let Some(cmd) = self.session.tts.pace(&event) {
                     self.run(cmd);
                 }
@@ -322,6 +348,25 @@ mod tests {
                 speak("hello", "default"),
             ]
         );
+    }
+
+    #[test]
+    fn active_character_index_disambiguates_duplicate_speaker_names() {
+        let mut n = Narrator::new(Fake::default());
+        let chars = vec![
+            Character {
+                name: "Twin".into(),
+                voice: Some("voice-a".into()),
+                ..Default::default()
+            },
+            Character {
+                name: "Twin".into(),
+                voice: Some("voice-b".into()),
+                ..Default::default()
+            },
+        ];
+        n.line_started_for(&on(), &chars, Some(1), &line("Twin", "hi"));
+        assert_eq!(n.engine.calls, [Call::Stop, speak("hi", "voice-b")]);
     }
 
     #[test]

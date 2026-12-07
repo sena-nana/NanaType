@@ -199,9 +199,12 @@ fn capsules_show_on_hover_and_keyboard_focus_without_reflow() {
         session.flush().unwrap();
         assert_eq!(
             action_style(&session, &reply).0,
-            0.0,
-            "selected reply target does not keep actions visible"
+            1.0,
+            "selected reply target keeps keyboard actions visible"
         );
+        ui.chat_target.set(None);
+        session.flush().unwrap();
+        assert_eq!(action_style(&session, &reply).0, 0.0);
         // Tab must reach an otherwise invisible capsule.
         for _ in 0..24 {
             session.key_press("Tab", "Tab", Default::default()).unwrap();

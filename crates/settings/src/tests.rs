@@ -2393,3 +2393,29 @@ fn v12_to_v13_migrates_keystroke_scheme_into_sound_pack() {
     assert_eq!(s3.sound.pack.as_deref(), Some("my.pack"));
     assert!(s3.unknown.is_empty(), "{:?}", s3.unknown);
 }
+
+#[test]
+fn load_settings_recovers_from_bak_when_primary_is_corrupt() {
+    let dir = std::env::temp_dir().join(format!(
+        "nanatype-settings-bak-test-{}",
+        nanatype_model::unix_millis()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("settings.json");
+
+    let mut s = Settings::default();
+    s.skin.id = "nanatype.forest".into();
+    save_json(&path, &s).unwrap();
+    // Second save creates settings.json.bak from the first valid file.
+    s.general.onboarding_done = true;
+    save_json(&path, &s).unwrap();
+
+    // Corrupt primary file.
+    std::fs::write(&path, "{ invalid json").unwrap();
+
+    let loaded = load_settings(&path, None);
+    assert!(matches!(loaded.note, LoadNote::Quarantined { .. }));
+    assert_eq!(loaded.value.skin.id, "nanatype.forest");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

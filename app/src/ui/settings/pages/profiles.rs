@@ -2,7 +2,7 @@
 use super::assets::remove_button;
 use super::*;
 use crate::msg::{BackupMsg, ProfileMsg};
-use nana_ui::runtime::{ConfirmDialog, ConfirmIntent, DialogCloseRequested};
+use nana_ui::runtime::{ConfirmDialog, ConfirmIntent, DialogCloseRequested, TextInput, TextSubmitted};
 use nanatype_settings::ImportMode;
 
 /// The profiles: each one's name, switch, save, duplicate and delete; then
@@ -85,27 +85,69 @@ fn profile_row(ui: Ui, id: String, active: bool) -> Row {
     });
     let rename = {
         let id = id.clone();
+        let draft = signal(name.clone());
+        let saved = signal(name);
+        let commit = {
+            let id = id.clone();
+            move || {
+                let next = draft.get_untracked();
+                if next.trim().is_empty() {
+                    draft.set(saved.get_untracked());
+                    return None;
+                }
+                if next == saved.get_untracked() {
+                    return None;
+                }
+                saved.set(next.clone());
+                Some(Msg::Profile(ProfileMsg::Rename {
+                    id: id.clone(),
+                    name: next,
+                }))
+            }
+        };
+        let commit_enter = commit.clone();
         widget(
             Stack::row(0.0)
-                .width(LengthSpec::Px(field::MD))
+                .gap_step(gap::step::TIGHT)
+                .align(AlignSpec::Center)
                 .shrink(1.0)
                 .with_layout(|l| l.min_width = Some(LengthSpec::Px(field::XS))),
         )
-        .children(
+        .children((
+            widget(Stack::row(0.0).width(LengthSpec::Px(field::MD)).shrink(1.0)).children(
+                widget(
+                    crate::ui::kit::text_input("")
+                        .label(ui.now_t("profile-name-placeholder"))
+                        .size(ControlSize::Small),
+                )
+                .bind(move |input: &mut TextInput| {
+                    let cur = draft.get();
+                    if input.state.value.as_ref() != cur.as_str() {
+                        input.state.replace_value(cur);
+                    }
+                })
+                .on(move |e: &TextChanged| draft.set(e.value.to_string()))
+                .on_cx(move |_, _: &TextSubmitted, cx| {
+                    if let Some(msg) = commit_enter() {
+                        cx.dispatch_program_all(msg);
+                    }
+                }),
+            ),
             widget(
-                crate::ui::kit::text_input(name)
-                    .label(ui.now_t("profile-name-placeholder"))
-                    .size(ControlSize::Small),
+                IconButton::new(ti::CHECK, ui.now_t("profile-rename-save"))
+                    .size(ControlSize::Small)
+                    .with_tooltip(ui.now_t("profile-rename-save")),
             )
-            .on_cx(move |_, e: &TextChanged, cx| {
-                if !e.value.trim().is_empty() {
-                    cx.dispatch_program_all(Msg::Profile(ProfileMsg::Rename {
-                        id: id.clone(),
-                        name: e.value.to_string(),
-                    }));
+            .visible(move || {
+                let cur = draft.get();
+                !cur.trim().is_empty() && cur != saved.get()
+            })
+            .on_cx(move |_, _: &Activate, cx| {
+                if let Some(msg) = commit() {
+                    cx.dispatch_program_all(msg);
                 }
             }),
-        )
+        ))
     };
     // The one in use is the selected mark; any other switches to itself.
     let switch = {

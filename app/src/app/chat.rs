@@ -39,6 +39,7 @@ impl App {
             ChatMsg::Clear => {
                 self.session.chat.clear();
                 self.ui.chat_target.set(None);
+                self.ui.chat_follow.set_if_changed(true);
                 self.publish_chat();
             }
             ChatMsg::Dock(layout) => self.dock(layout),
@@ -97,6 +98,7 @@ impl App {
         if !self.ui.input_chat_open.get_untracked() {
             self.set_input_chat_open(true);
         }
+        self.ui.chat_follow.set_if_changed(next.is_none());
         self.ui.chat_target.set(next);
     }
 

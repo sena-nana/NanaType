@@ -97,12 +97,28 @@ const TOAST_MAX_W_PCT: f32 = 90.0;
 /// A toast stack in the bottom-right corner of a positioned window root,
 /// `bottom` px above its bottom edge. The host pushes toasts into it.
 pub fn toast_stack(stack: EntityRef<ToastStack>, bottom: f32, max_visible: usize) -> AnyView {
+    toast_stack_at(stack, None, Some(bottom), max_visible)
+}
+
+/// A toast stack in the top-right corner of a positioned window root, `top` px
+/// below its top edge (e.g. under a custom titlebar).
+pub fn toast_stack_top(stack: EntityRef<ToastStack>, top: f32, max_visible: usize) -> AnyView {
+    toast_stack_at(stack, Some(top), None, max_visible)
+}
+
+fn toast_stack_at(
+    stack: EntityRef<ToastStack>,
+    top: Option<f32>,
+    bottom: Option<f32>,
+    max_visible: usize,
+) -> AnyView {
     let mut st = nana_ui::runtime::NodeStyle::default();
     {
         let l = Arc::make_mut(&mut st.layout);
         l.position = PositionSpec::Absolute;
         l.offset_right = Some(LengthSpec::Px(inset::PANEL));
-        l.offset_bottom = Some(LengthSpec::Px(bottom));
+        l.offset_top = top.map(LengthSpec::Px);
+        l.offset_bottom = bottom.map(LengthSpec::Px);
         l.width = Some(LengthSpec::Px(crate::ui::kit::TOAST_W));
         l.max_width = Some(LengthSpec::Percent(TOAST_MAX_W_PCT));
         l.max_height = Some(LengthSpec::Px(crate::ui::kit::TOAST_MAX_H));

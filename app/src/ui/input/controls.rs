@@ -227,6 +227,13 @@ fn groups(ui: Ui) -> Vec<Group> {
             "slide",
             Tool::Entrance(EntranceKind::SlideUp, None),
         ),
+        Tile::new(
+            Face::Plain(ti::REFRESH),
+            t("tb-entrance-reset"),
+            "",
+            t("tb-entrance-reset"),
+            Tool::ClearEntrance,
+        ),
     ];
     let pace = |icon, key: &str, markup: &str, pace: Pace| {
         Tile::new(Face::Plain(icon), t(key), markup, t(key), Tool::Pace(pace))

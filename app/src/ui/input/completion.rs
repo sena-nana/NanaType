@@ -87,17 +87,31 @@ pub fn anchor(
     let left = (token_x - LABEL_INSET)
         .min(win_w - w - gap::TIGHT)
         .max(gap::TIGHT);
-    let below = line_bottom + gap::TIGHT;
-    let above = line_top - gap::TIGHT - h;
-    let top = if below + h <= win_h - gap::TIGHT || above < gap::TIGHT {
-        below
-    } else {
-        above
-    };
+    let top = place_vertical(line_top, line_bottom, h, win_h);
     Some(Anchor {
         at: [left, top],
         settled: current && measured.is_some(),
     })
+}
+
+/// Choose above/below the editor line according to available vertical space,
+/// clamping inside `[gap::TIGHT, win_h - h - gap::TIGHT]`.
+fn place_vertical(line_top: f32, line_bottom: f32, h: f32, win_h: f32) -> f32 {
+    let below = line_bottom + gap::TIGHT;
+    let above = line_top - gap::TIGHT - h;
+    let space_below = (win_h - gap::TIGHT - below).max(0.0);
+    let space_above = (line_top - 2.0 * gap::TIGHT).max(0.0);
+    let preferred = if below + h <= win_h - gap::TIGHT {
+        below
+    } else if above >= gap::TIGHT {
+        above
+    } else if space_above >= space_below {
+        above
+    } else {
+        below
+    };
+    let max_top = (win_h - h - gap::TIGHT).max(gap::TIGHT);
+    preferred.clamp(gap::TIGHT, max_top)
 }
 
 pub(super) fn popup(ui: Ui) -> AnyView {
@@ -129,11 +143,23 @@ pub(super) fn popup(ui: Ui) -> AnyView {
                     Some(Trigger::Mention) => ti::AT,
                     _ => ti::SLASH,
                 };
-                view.items
+                let mut row_nodes = Vec::with_capacity(view.items.len());
+                let built: Vec<AnyView> = view
+                    .items
                     .iter()
                     .enumerate()
-                    .map(|(i, item)| row(ui, view.first + i, item, glyph))
-                    .collect()
+                    .map(|(i, item)| {
+                        let nr = nana_ui::runtime::view::node_ref();
+                        row_nodes.push(nr);
+                        row(ui, view.first + i, item, glyph, nr)
+                    })
+                    .collect();
+                ui.completion_row_nodes.with_untracked(|nodes| {
+                    if let Ok(mut guard) = nodes.lock() {
+                        *guard = row_nodes;
+                    }
+                });
+                built
             },
         );
         let list = widget(
@@ -144,6 +170,7 @@ pub(super) fn popup(ui: Ui) -> AnyView {
             }),
         )
         .key("input-completion-scroll")
+        .node_ref(ui.completion_scroll)
         .children(
             widget(
                 Stack::column(0.0)
@@ -211,11 +238,18 @@ pub(super) fn popup(ui: Ui) -> AnyView {
     .into_any()
 }
 
-fn row(ui: Ui, i: usize, item: &crate::completion::Item, glyph: nana_ui::Icon) -> AnyView {
+fn row(
+    ui: Ui,
+    i: usize,
+    item: &crate::completion::Item,
+    glyph: nana_ui::Icon,
+    nr: nana_ui::runtime::view::NodeRef,
+) -> AnyView {
     let mut row = ListItem::new(item.label.clone()).size(ControlSize::Small);
     row.note = item.note.clone();
     row.detail = item.detail.clone();
     widget(row)
+        .node_ref(nr)
         .bind(move |item: &mut ListItem| {
             let selected = ui
                 .completion
@@ -233,4 +267,30 @@ fn row(ui: Ui, i: usize, item: &crate::completion::Item, glyph: nana_ui::Icon) -
             cx.dispatch_program_all(Msg::Editor(EditorMsg::Complete(Complete::Accept(Some(i)))))
         })
         .into_any()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{gap, place_vertical};
+
+    #[test]
+    fn vertical_placement_prefers_fit_then_larger_side_clamped() {
+        // Fits comfortably below the editor line.
+        assert_eq!(place_vertical(80.0, 100.0, 120.0, 560.0), 100.0 + gap::TIGHT);
+
+        // Near bottom of window: flips above the editor line.
+        assert_eq!(
+            place_vertical(460.0, 480.0, 200.0, 560.0),
+            460.0 - gap::TIGHT - 200.0
+        );
+
+        // Tight window where neither side fits a tall list completely:
+        // picks the side with more space (above) and clamps inside [gap::TIGHT, max_top].
+        let tight = place_vertical(260.0, 290.0, 320.0, 400.0);
+        assert_eq!(tight, gap::TIGHT);
+
+        // Tight window near the top where below has more space: clamps to bottom edge.
+        let top_heavy = place_vertical(60.0, 90.0, 320.0, 380.0);
+        assert_eq!(top_heavy, 380.0 - 320.0 - gap::TIGHT);
+    }
 }

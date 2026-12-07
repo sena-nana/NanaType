@@ -277,7 +277,12 @@ pub(super) fn size_panel(ui: Ui) -> AnyView {
                             .label(ui.now_t("tb-size-relative")),
                     )
                     .key("size-relative")
-                    .on(move |e: &NumberChanged| relative.set(e.value)),
+                    .on(move |e: &NumberChanged| relative.set(e.value))
+                    .on_cx(move |_, e: &nana_ui::runtime::NumberSubmitted, cx| {
+                        relative.set(e.value);
+                        InputPopupPanel::None.show(ui, cx);
+                        cx.dispatch_program_all(act(Tool::Size(Some(Size::Em(e.value as f32)))));
+                    }),
                     panel_action(ui, ui.now_t("tb-apply-relative"), move || {
                         Some(Tool::Size(Some(Size::Em(relative.get_untracked() as f32))))
                     }),
@@ -297,7 +302,12 @@ pub(super) fn size_panel(ui: Ui) -> AnyView {
                             .label(ui.now_t("tb-size-pixels")),
                     )
                     .key("size-pixels")
-                    .on(move |e: &NumberChanged| pixels.set(e.value)),
+                    .on(move |e: &NumberChanged| pixels.set(e.value))
+                    .on_cx(move |_, e: &nana_ui::runtime::NumberSubmitted, cx| {
+                        pixels.set(e.value);
+                        InputPopupPanel::None.show(ui, cx);
+                        cx.dispatch_program_all(act(Tool::Size(Some(Size::Px(e.value as f32)))));
+                    }),
                     panel_action(ui, ui.now_t("tb-apply-pixels"), move || {
                         Some(Tool::Size(Some(Size::Px(pixels.get_untracked() as f32))))
                     }),

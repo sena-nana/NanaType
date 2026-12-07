@@ -328,7 +328,13 @@ impl General {
 
     pub(crate) fn sanitize(&mut self) -> bool {
         let mut dirty = false;
-        clamp_f32(&mut self.quick_opacity, 1.0, 0.0, 1.0, &mut dirty);
+        clamp_f32(
+            &mut self.quick_opacity,
+            1.0,
+            INPUT_OPACITY.0,
+            INPUT_OPACITY.1,
+            &mut dirty,
+        );
         clamp_f32(
             &mut self.input_opacity,
             1.0,

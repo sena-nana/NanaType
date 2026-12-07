@@ -189,9 +189,16 @@ impl App {
                 if self.session.archive.file.as_ref() == Some(&path) {
                     self.session.archive.file = None;
                 }
+                let ctx = self.ctx.clone();
+                let err_text = self.ui.now_t("err-archive-delete");
                 background("history-delete", &self.ctx, move || {
                     if let Err(e) = std::fs::remove_file(&path) {
                         nanatype_diag::report!(crate::diag::PERSIST_FAILED; "{}: {e}", path.display());
+                        ctx.dispatch(Msg::Notice {
+                            text: format!("{err_text}: {e}"),
+                            error: true,
+                            source: crate::msg::NoticeSource::Persist,
+                        });
                     }
                     Msg::History(HistoryMsg::Listed(archive::list(&dir)))
                 });

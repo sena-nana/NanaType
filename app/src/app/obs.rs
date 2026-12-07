@@ -182,10 +182,17 @@ impl App {
                 if let ObsStatus::Error(fault) = &status {
                     nanatype_diag::report!(crate::diag::OBS_ERROR; "{fault}");
                 }
-                let refused = matches!(status, ObsStatus::AuthFailed | ObsStatus::NeedsPassword);
+                let prev_error = self
+                    .ui
+                    .links
+                    .with_untracked(|l| matches!(l.obs, LinkState::Error(_)));
+                let failed = matches!(
+                    status,
+                    ObsStatus::AuthFailed | ObsStatus::NeedsPassword | ObsStatus::Error(_)
+                );
                 self.ui.obs.edit(|s| s.status = status);
                 let link = self.obs_link_state();
-                if refused && let LinkState::Error(text) = &link {
+                if failed && !prev_error && let LinkState::Error(text) = &link {
                     self.notice(text.clone(), true);
                 }
                 self.ui.links.edit(|s| s.obs = link);

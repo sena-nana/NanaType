@@ -242,6 +242,14 @@ pub(super) fn hotkey_control(ui: Ui, action: Shortcut) -> AnyView {
                 .accessible_name(ui.now_t("hotkeys-record")),
         )
         .bind(move |b: &mut Button| {
+            let locale = ui.locale.get();
+            let action_label = ui
+                .settings
+                .with(|s| super::action_name(locale, s, action));
+            let name = format!("{} · {}", action_label, ui.now_t("hotkeys-record"));
+            if b.accessible_name != name {
+                b.accessible_name = name;
+            }
             b.kind = if recording() {
                 ButtonKind::Selected
             } else {

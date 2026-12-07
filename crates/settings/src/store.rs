@@ -166,8 +166,40 @@ pub fn peek_performance(path: &Path) -> PerformanceSettings {
         .performance
 }
 
+fn backup_path(path: &Path) -> PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_owned();
+    name.push(".bak");
+    path.with_file_name(name)
+}
+
+fn try_load_settings_file(file: &Path) -> Result<(Settings, u32, Option<u32>), LoadFailure> {
+    let text = fs::read_to_string(file).map_err(|e| LoadFailure::Error(e.to_string()))?;
+    let mut value: Value =
+        serde_json::from_str(&text).map_err(|e| LoadFailure::Error(e.to_string()))?;
+    let from = match migrate(&mut value) {
+        Ok(from) => from,
+        Err(MigrateError::TooNew(schema)) => {
+            let mut settings: Settings = serde_json::from_value(value).unwrap_or_default();
+            settings.sanitize();
+            return Ok((settings, 0, Some(schema)));
+        }
+        Err(MigrateError::NotAnObject) => {
+            return Err(LoadFailure::Error("settings are not a JSON object".into()));
+        }
+    };
+    let mut settings: Settings =
+        serde_json::from_value(value).map_err(|e| LoadFailure::Error(e.to_string()))?;
+    settings.sanitize();
+    settings.schema = crate::SETTINGS_SCHEMA;
+    Ok((settings, from, None))
+}
+
+enum LoadFailure {
+    Error(String),
+}
+
 /// Load settings from `path`, falling back to `legacy` (the v0 location) on
-/// first run.
+/// first run, and recovering from `.bak` if `path` is corrupt.
 pub fn load_settings(path: &Path, legacy: Option<&Path>) -> Loaded<Settings> {
     let source = if path.exists() {
         path.to_path_buf()
@@ -180,70 +212,47 @@ pub fn load_settings(path: &Path, legacy: Option<&Path>) -> Loaded<Settings> {
         };
     };
     let from_legacy = source != path;
-    let text = match fs::read_to_string(&source) {
-        Ok(t) => t,
-        Err(e) => {
-            return Loaded {
-                value: Settings::default(),
-                note: if from_legacy {
-                    LoadNote::Fresh
-                } else {
-                    quarantine(path, e.to_string())
-                },
-            };
-        }
-    };
-    let mut value: Value = match serde_json::from_str(&text) {
-        Ok(v) => v,
-        Err(e) => {
-            return Loaded {
-                value: Settings::default(),
-                note: if from_legacy {
-                    LoadNote::Fresh
-                } else {
-                    quarantine(path, e.to_string())
-                },
-            };
-        }
-    };
-    let from = match migrate(&mut value) {
-        Ok(from) => from,
-        Err(MigrateError::TooNew(schema)) => {
-            let mut settings: Settings = serde_json::from_value(value).unwrap_or_default();
-            settings.sanitize();
-            return Loaded {
-                value: settings,
-                note: LoadNote::TooNew { schema },
-            };
-        }
-        Err(MigrateError::NotAnObject) => {
-            return Loaded {
-                value: Settings::default(),
-                note: quarantine(path, "settings are not a JSON object".into()),
-            };
-        }
-    };
-    match serde_json::from_value::<Settings>(value) {
-        Ok(mut settings) => {
-            settings.sanitize();
-            settings.schema = crate::SETTINGS_SCHEMA;
-            let note = if from < crate::SETTINGS_SCHEMA || from_legacy {
+    match try_load_settings_file(&source) {
+        Ok((settings, _, Some(schema))) => Loaded {
+            value: settings,
+            note: LoadNote::TooNew { schema },
+        },
+        Ok((settings, from, None)) => Loaded {
+            value: settings,
+            note: if from < crate::SETTINGS_SCHEMA || from_legacy {
                 LoadNote::Migrated { from }
             } else {
                 LoadNote::Loaded
-            };
+            },
+        },
+        Err(LoadFailure::Error(reason)) => {
+            if from_legacy {
+                return Loaded {
+                    value: Settings::default(),
+                    note: LoadNote::Fresh,
+                };
+            }
+            let note = quarantine(path, reason);
+            let bak = backup_path(path);
+            if bak.exists()
+                && let Ok((recovered, _, None)) = try_load_settings_file(&bak)
+            {
+                let note = match note {
+                    LoadNote::Quarantined { moved_to, reason } => LoadNote::Quarantined {
+                        moved_to,
+                        reason: format!("{reason} (restored from backup)"),
+                    },
+                    other => other,
+                };
+                return Loaded {
+                    value: recovered,
+                    note,
+                };
+            }
             Loaded {
-                value: settings,
+                value: Settings::default(),
                 note,
             }
         }
-        Err(e) => Loaded {
-            value: Settings::default(),
-            note: if from_legacy {
-                LoadNote::Fresh
-            } else {
-                quarantine(path, e.to_string())
-            },
-        },
     }
 }

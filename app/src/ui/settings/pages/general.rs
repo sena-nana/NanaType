@@ -394,7 +394,10 @@ fn quick_preview(ui: Ui) -> AnyView {
         bar.layout_mut().opacity = Some(
             ui.settings
                 .with(|s| s.general.quick_opacity)
-                .clamp(0.0, 1.0),
+                .clamp(
+                    nanatype_settings::INPUT_OPACITY.0,
+                    nanatype_settings::INPUT_OPACITY.1,
+                ),
         );
     })
     .children((
@@ -619,8 +622,10 @@ pub(super) fn input_page(ui: Ui) -> AnyView {
                 ui,
                 "general-quick-opacity",
                 Some("general-quick-opacity-hint"),
-                percent(
+                percent_range(
                     ui,
+                    f64::from(nanatype_settings::INPUT_OPACITY.0) * 100.0,
+                    f64::from(nanatype_settings::INPUT_OPACITY.1) * 100.0,
                     |s| f64::from(s.general.quick_opacity),
                     |s, v| s.general.quick_opacity = v as f32,
                 ),

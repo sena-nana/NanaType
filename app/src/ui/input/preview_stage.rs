@@ -15,8 +15,8 @@ const REPLY_AVATAR: f32 = 20.0;
 const MIN_CHAT_PANE_H: f32 = 120.0;
 /// Minimum width of the no-output banner's hint text before wrapping.
 const BANNER_TEXT_MIN_W: f32 = 140.0;
-/// Bottom inset for floating toast notices so they sit above the composer card.
-const TOAST_BOTTOM_OFFSET: f32 = 138.0;
+/// Top inset for floating toast notices so they sit cleanly below the 36px titlebar.
+const TOAST_TOP_OFFSET: f32 = 44.0;
 
 pub(super) fn status_content(ui: Ui) -> AnyView {
     enum Line {
@@ -29,10 +29,11 @@ pub(super) fn status_content(ui: Ui) -> AnyView {
     let key = move || {
         let queued = ui.queued.get();
         let diag = ui.diagnostics.with(|d| d.first().cloned());
-        (diag, ui.draft_alerts.get(), queued, ui.locale.get())
+        let pill_active = !(super::script::form_open(ui) && !ui.script_window_open.get());
+        (diag, ui.draft_alerts.get(), queued, pill_active, ui.locale.get())
     };
     let line = dynamic(key, move |k| {
-        let (diag, alerts, queued, locale) = k.clone();
+        let (diag, alerts, queued, pill_active, locale) = k.clone();
         let line = if let Some(d) = diag {
             Line::Error(d)
         } else if !alerts.is_empty() {
@@ -43,7 +44,7 @@ pub(super) fn status_content(ui: Ui) -> AnyView {
                 words.push_str(&format!(" +{}", alerts.len() - SHOWN));
             }
             Line::Alert(I18N.tr_in(locale, "text-match-alert-chip", &[("words", words.into())]))
-        } else if queued > 0 {
+        } else if queued > 0 && !pill_active {
             Line::Queued(I18N.tr_in(locale, "status-queued-chip", &[("position", queued.into())]))
         } else {
             Line::Empty
@@ -134,7 +135,10 @@ fn twitch_outgoing_banner(ui: Ui) -> AnyView {
             .into_any()
         },
     )
-    .visible(move || ui.twitch.with(|t| t.sending) && !super::script::form_open(ui))
+    .visible(move || {
+        ui.twitch.with(|t| t.sending)
+            && !(super::script::form_open(ui) && !ui.script_window_open.get())
+    })
     .into_any()
 }
 
@@ -288,7 +292,10 @@ fn no_output_banner(ui: Ui) -> AnyView {
             .into_any()
         },
     )
-    .visible(move || ui.input_no_output_hint.get() && !super::script::form_open(ui))
+    .visible(move || {
+        ui.input_no_output_hint.get()
+            && !(super::script::form_open(ui) && !ui.script_window_open.get())
+    })
     .into_any()
 }
 
@@ -296,7 +303,7 @@ fn no_output_banner(ui: Ui) -> AnyView {
 fn playback_pill(ui: Ui) -> AnyView {
     let active = move || {
         (ui.playback_status.get() != nanatype_core::PlaybackStatus::Idle || ui.queued.get() > 0)
-            && !super::script::form_open(ui)
+            && !(super::script::form_open(ui) && !ui.script_window_open.get())
     };
     dynamic(
         move || (ui.locale.get(), ui.playback_status.get(), ui.queued.get()),
@@ -307,16 +314,14 @@ fn playback_pill(ui: Ui) -> AnyView {
                 PlaybackStatus::Paused => ("wb-playback-paused", Tone::Warning),
                 PlaybackStatus::Completed if *queued > 0 => ("wb-playback-waiting", Tone::Accent),
                 PlaybackStatus::Completed => ("wb-playback-completed", Tone::Neutral),
-                PlaybackStatus::Playing | PlaybackStatus::Idle => {
-                    ("wb-playback-playing", Tone::Accent)
-                }
+                PlaybackStatus::Playing => ("wb-playback-playing", Tone::Accent),
+                PlaybackStatus::Idle => ("wb-playback-waiting", Tone::Accent),
             };
-            let show_continue = *status == PlaybackStatus::Paused
-                || (*status == PlaybackStatus::Completed && *queued > 0);
-            let show_skip = matches!(
+            let show_continue = matches!(
                 *status,
                 PlaybackStatus::Playing | PlaybackStatus::Paused | PlaybackStatus::Idle
-            );
+            ) || (*status == PlaybackStatus::Completed && *queued > 0);
+            let show_skip = matches!(*status, PlaybackStatus::Playing | PlaybackStatus::Paused);
             let show_replay = *status == PlaybackStatus::Completed && *queued == 0;
             widget(
                 Stack::column(0.0)
@@ -600,7 +605,7 @@ pub fn input_window(ui: Ui) -> WithRefs<impl IntoView, (EditorRef, ToastsRef)> {
                     crate::ui::playbook::overlay_dialog(ui),
                 )),
             completion::popup(ui),
-            super::super::feedback::toast_stack(toasts, TOAST_BOTTOM_OFFSET, 2),
+            super::super::feedback::toast_stack_top(toasts, TOAST_TOP_OFFSET, 2),
         ),
     ));
     with_refs(view, (editor, toasts))

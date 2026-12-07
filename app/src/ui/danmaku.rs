@@ -219,7 +219,27 @@ fn row_view(ui: Ui, source: RowSource, width: f32) -> AnyView {
             }
         },
     );
-    widget(
+    let row_ref = matches!(source, RowSource::Chat(_)).then(node_ref);
+    if let (RowSource::Chat(seq), Some(nr)) = (source, row_ref) {
+        static CHAT_ROW_TOKEN: std::sync::atomic::AtomicU64 =
+            std::sync::atomic::AtomicU64::new(1);
+        let token = CHAT_ROW_TOKEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        ui.chat_row_nodes.with_untracked(|map| {
+            if let Ok(mut guard) = map.lock() {
+                guard.insert(seq, (token, nr));
+            }
+        });
+        nana_ui::runtime::view::on_cleanup(move || {
+            ui.chat_row_nodes.with_untracked(|map| {
+                if let Ok(mut guard) = map.lock()
+                    && guard.get(&seq).is_some_and(|(t, _)| *t == token)
+                {
+                    guard.remove(&seq);
+                }
+            });
+        });
+    }
+    let stack = widget(
         Stack::column(0.0)
             .hittable()
             .width(LengthSpec::Fill)
@@ -233,7 +253,13 @@ fn row_view(ui: Ui, source: RowSource, width: f32) -> AnyView {
     .key(match source {
         RowSource::Chat(seq) => format!("chat-row:{seq}"),
         RowSource::History(id) => format!("chat-row:h{id}"),
-    })
+    });
+    let stack = if let Some(nr) = row_ref {
+        stack.node_ref(nr)
+    } else {
+        stack
+    };
+    stack
     .on(move |e: &PointerHoverChanged| hovered.set(e.hovered))
     .on(move |e: &FocusWithinChanged| focused.set(e.focused))
     .bind(move |s: &mut Stack| {
@@ -337,7 +363,7 @@ fn row_actions(
         b = b.style(st);
         widget(b)
             .bind(move |b: &mut Button| {
-                let show = hovered.get() || focused.get();
+                let show = hovered.get() || focused.get() || ui.chat_target.get() == Some(seq);
                 let l = Arc::make_mut(&mut b.style.layout);
                 l.opacity = Some(if show { 1.0 } else { 0.0 });
                 l.pointer_events = Some(if show {
@@ -727,31 +753,80 @@ pub fn chat_status_strip(ui: Ui) -> AnyView {
     .into_any()
 }
 
+/// Scroll the Input workbench's live chat feed so keyboard-selected `target`
+/// (`Alt+Up/Down`) stays visible even inside virtualized rows.
+pub fn sync_chat_target(
+    ui: Ui,
+    doc: &mut nana_ui::runtime::RuntimeDocument,
+    last: &mut Option<u64>,
+) {
+    let target = ui.chat_target.get_untracked();
+    if *last == target {
+        return;
+    }
+    *last = target;
+    let Some(scroll_id) = ui.chat_scroll.get_untracked() else {
+        return;
+    };
+    let scroll = nana_ui::runtime::Entity::<ScrollView>::from_stable_id(scroll_id);
+    let Some(seq) = target else {
+        let _ = doc.context_mut().set_scroll_follow_end(scroll, true);
+        return;
+    };
+    let _ = doc.context_mut().set_scroll_follow_end(scroll, false);
+    let row_id = ui.chat_row_nodes.with_untracked(|map| {
+        map.lock()
+            .ok()
+            .and_then(|g| g.get(&seq).and_then(|(_, nr)| nr.get_untracked()))
+    });
+    if let Some(row_id) = row_id {
+        let _ = doc.context_mut().scroll_into_view(scroll, row_id, 8.0);
+        return;
+    }
+    let idx = ui.chat_feed_seqs.with_untracked(|seqs| {
+        seqs.iter()
+            .position(|entry| *entry == Some(seq))
+    });
+    if let Some(idx) = idx {
+        let _ = doc.context_mut().scroll_to(
+            scroll,
+            nana_ui::runtime::ScrollOffset {
+                x: 0.0,
+                y: idx as f32 * ROW_ESTIMATE_H,
+            },
+        );
+    }
+}
+
 /// Filter & clear popover button placed in the Input window's titlebar.
 pub fn chat_filter_button(ui: Ui) -> AnyView {
     let label = ui.now_t("chat-filter");
-    let face = widget(
-        IconButton::new(ti::FILTER, label.clone())
-            .size(ControlSize::Small)
-            .with_tooltip(label.clone()),
-    )
-    .key("input-chat-filter")
-    .bind(move |b: &mut IconButton| {
-        let on = crate::ui::effective_input_popup(ui) == crate::ui::InputPopupPanel::ChatFilter;
-        if b.selected != on {
-            b.selected = on;
-        }
-    })
-    .on_cx(move |_, _: &Activate, cx| {
-        crate::ui::InputPopupPanel::ChatFilter.toggle(ui, cx);
-    })
-    .into_any();
+    let btn = IconButton::new(ti::FILTER, label.clone())
+        .size(ControlSize::Small)
+        .with_tooltip(label.clone());
+    let tooltip = btn.tooltip.clone();
+    let face = widget(btn)
+        .key("input-chat-filter")
+        .bind(move |b: &mut IconButton| {
+            let on = crate::ui::effective_input_popup(ui) == crate::ui::InputPopupPanel::ChatFilter;
+            if b.selected != on {
+                b.selected = on;
+            }
+            let tip = if on { None } else { tooltip.clone() };
+            if b.tooltip != tip {
+                b.tooltip = tip;
+            }
+        })
+        .on_cx(move |_, _: &Activate, cx| {
+            crate::ui::InputPopupPanel::ChatFilter.toggle(ui, cx);
+        })
+        .into_any();
     super::input::popup::single_popover(
         ui,
         crate::ui::InputPopupPanel::ChatFilter,
         label,
         PopoverPlacement::Bottom,
-        nana_ui::runtime::PopoverAlignment::End,
+        nana_ui::runtime::PopoverAlignment::Start,
         face,
     )
 }
@@ -910,10 +985,19 @@ pub fn chat_feed_body(ui: Ui) -> AnyView {
         let filter = ui.settings.with(|s| s.integrations.chat.panel.clone());
         let chat = ui.chat.get();
         let history = ui.history.get();
-        feed.lock().unwrap().update(&chat, &history, &filter)
+        let out = feed.lock().unwrap().update(&chat, &history, &filter);
+        let seqs: Vec<Option<u64>> = out
+            .iter()
+            .map(|r| match r {
+                RowSource::Chat(seq) => Some(*seq),
+                RowSource::History(_) => None,
+            })
+            .collect();
+        ui.chat_feed_seqs.set(Arc::new(seqs));
+        out
     });
-    let follow = signal(true);
-    let scroll = node_ref();
+    let follow = ui.chat_follow;
+    let scroll = ui.chat_scroll;
     let list = widget(
         ScrollView::new(ScrollAxes::Vertical)
             .follow_end(true)

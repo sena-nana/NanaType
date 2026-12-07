@@ -40,7 +40,7 @@ const BADGE_DOT_OFFSET: f32 = inset::CHIP_Y;
 /// Width below which the Appearance skin grid switches from 3 columns to 2.
 const SKIN_GRID_NARROW_W: f32 = 480.0;
 /// Maximum width of the skin name inside the Appearance status capsule.
-const SKIN_LABEL_MAX_W: f32 = 68.0;
+pub(super) const SKIN_LABEL_MAX_W: f32 = 68.0;
 
 /// Whether any broadcast overlay (`Display`, `PeerDisplay`, `History`, `Danmaku`) is locked.
 pub(super) fn any_overlay_locked(s: &Settings) -> bool {
@@ -62,10 +62,10 @@ pub(super) fn output_tone(ui: Ui) -> Tone {
     let display = ui.output_status.with(|s| s.display.clone());
     let obs = ui.links.with(|l| l.obs.clone());
     let states = [&display, &obs];
-    if states.iter().any(|s| matches!(s, LinkState::Connected(_))) {
-        Tone::Success
-    } else if states.iter().any(|s| matches!(s, LinkState::Error(_))) {
+    if states.iter().any(|s| matches!(s, LinkState::Error(_))) {
         Tone::Danger
+    } else if states.iter().any(|s| matches!(s, LinkState::Connected(_))) {
+        Tone::Success
     } else if states
         .iter()
         .any(|s| matches!(s, LinkState::Connecting | LinkState::NeedsAuth))
@@ -886,9 +886,7 @@ pub(super) fn live_windows_card(ui: Ui) -> AnyView {
             },
             |v| {
                 controls::edit(move |s| {
-                    if v {
-                        s.history.chat.separate = true;
-                    }
+                    s.history.chat.separate = v;
                     s.overlays.danmaku.visible = v;
                 })
             },
@@ -1129,9 +1127,11 @@ pub(super) fn appearance_card(ui: Ui) -> AnyView {
                         .size(ControlSize::Small)
                         .style(skin_thumb_card_style(initial_active));
 
+                    let broken = row.error.is_some();
                     let card_btn = widget(b)
                         .key(format!("input-skin-choice-{}", row.id))
                         .bind(move |b: &mut Button| {
+                            b.disabled = broken;
                             let active = ui.settings.with(|s| s.skin.id == id_for_style);
                             let next = skin_thumb_card_style(active);
                             if b.style != next {
@@ -1140,6 +1140,9 @@ pub(super) fn appearance_card(ui: Ui) -> AnyView {
                         })
                         .children(body)
                         .on_cx(move |_, _: &Activate, cx| {
+                            if broken {
+                                return;
+                            }
                             let id = id.clone();
                             cx.dispatch_program_all(controls::edit(move |s| s.skin.id = id));
                         });

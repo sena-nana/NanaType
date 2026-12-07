@@ -253,10 +253,28 @@ pub(super) fn playback(ui: Ui) -> AnyView {
 pub(super) fn sound(ui: Ui) -> AnyView {
     // The sounds every line makes first; then typing and keystroke
     // sounds, whose own settings fold away with their switches.
-    section_with(
+    section_tools(
         ui,
         "playback-audio",
+        vec![tool(ui, ti::REFRESH, "audio-refresh", || Msg::RefreshAudio)],
         vec![
+                    shown_if(
+                        block(
+                            widget(
+                                Text::new("")
+                                    .style(Type::Caption.style())
+                                    .color(SemanticColorRole::Muted)
+                                    .width(LengthSpec::Fill),
+                            )
+                            .bind(move |t: &mut Text| {
+                                let label = ui.audio_status.with(|a| a.label.clone());
+                                if t.value != label {
+                                    t.value = label;
+                                }
+                            }),
+                        ),
+                        move || !ui.audio_status.get().label.is_empty(),
+                    ),
                     (
                         row(
                             ui,

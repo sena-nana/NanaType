@@ -207,17 +207,17 @@ impl App {
     }
 
     fn clear_bilibili_link(&mut self) {
-        let _ = self.integrations.blive.blivechat_auth.set("");
-        let _ = self.integrations.blive.laplace_token.set("");
+        if let Err(e) = self.integrations.blive.blivechat_auth.set("") {
+            nanatype_diag::report!(crate::diag::BLIVECHAT_SECRET_FAILED, op = 2u64; "{e}");
+        }
+        if let Err(e) = self.integrations.blive.laplace_token.set("") {
+            nanatype_diag::report!(crate::diag::LAPLACE_SECRET_FAILED, op = 2u64; "{e}");
+        }
         self.ui.chat_source.edit(|cs| {
             cs.get_mut(BliveFeedKind::Blivechat).secret_saved = false;
             cs.get_mut(BliveFeedKind::Laplace).secret_saved = false;
         });
-        self.edit(|s| {
-            s.integrations.blivechat.room_id.clear();
-            s.integrations.blivechat.room_kind = BliveRoomKind::RoomId;
-            s.integrations.laplace.url.clear();
-        });
+        self.edit(clear_bilibili_link_settings);
         self.blive_configure_all();
     }
 
@@ -378,5 +378,31 @@ impl App {
             }
             chat => self.integrations.chat_assets.blive(platform, epoch, chat),
         }
+    }
+}
+
+fn clear_bilibili_link_settings(s: &mut nanatype_settings::Settings) {
+    s.integrations.bilibili.link = BilibiliLink::Blivechat;
+    s.integrations.blivechat.room_id.clear();
+    s.integrations.blivechat.room_kind = BliveRoomKind::RoomId;
+    s.integrations.laplace.url.clear();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clear_bilibili_link_resets_laplace_back_to_blivechat() {
+        let mut s = nanatype_settings::Settings::default();
+        s.integrations.bilibili.link = BilibiliLink::Laplace;
+        s.integrations.laplace.url = "ws://127.0.0.1:9696".into();
+        s.integrations.blivechat.room_id = "123".into();
+        s.integrations.blivechat.room_kind = BliveRoomKind::AuthCode;
+        clear_bilibili_link_settings(&mut s);
+        assert_eq!(s.integrations.bilibili.link, BilibiliLink::Blivechat);
+        assert!(s.integrations.laplace.url.is_empty());
+        assert!(s.integrations.blivechat.room_id.is_empty());
+        assert_eq!(s.integrations.blivechat.room_kind, BliveRoomKind::RoomId);
     }
 }

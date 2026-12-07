@@ -459,14 +459,18 @@ impl App {
         });
         let data_dir = self.shell.paths.data.clone();
         let ctx = self.ctx.clone();
-        std::thread::Builder::new()
+        let spawn = std::thread::Builder::new()
             .name("nanatype-speech-import".into())
             .spawn(move || {
                 let res =
                     download::import_preset_archive(&path, &data_dir, preset, &cancel).map(|_| ());
                 ctx.dispatch(Msg::Speech(SpeechMsg::ImportFinished(job_id, preset, res)));
-            })
-            .ok();
+            });
+        if let Err(e) = spawn {
+            self.session.speech.download_cancel = None;
+            self.session.speech.state.downloading = None;
+            self.notice(e.to_string(), true);
+        }
         self.publish_speech();
     }
 
@@ -490,7 +494,7 @@ impl App {
         let data_dir = self.shell.paths.data.clone();
         let opts = self.download_options();
         let ctx = self.ctx.clone();
-        std::thread::Builder::new()
+        let spawn = std::thread::Builder::new()
             .name("nanatype-speech-download".into())
             .spawn(move || {
                 let res =
@@ -501,8 +505,13 @@ impl App {
                 ctx.dispatch(Msg::Speech(SpeechMsg::DownloadFinished(
                     job_id, preset, res,
                 )));
-            })
-            .ok();
+            });
+        if let Err(e) = spawn {
+            self.session.speech.download_cancel = None;
+            self.session.speech.state.downloading = None;
+            self.notice(e.to_string(), true);
+            self.publish_speech();
+        }
     }
 
     pub(super) fn speech_msg(&mut self, msg: SpeechMsg) {
@@ -522,7 +531,13 @@ impl App {
                     self.start_speech();
                 }
             }
-            SpeechMsg::Resume => self.start_speech(),
+            SpeechMsg::Resume => {
+                if self.session.speech.download_cancel.is_some() {
+                    self.notice(self.ui.now_t("speech-downloading-busy"), false);
+                } else {
+                    self.start_speech();
+                }
+            }
             SpeechMsg::Edit => self.speech_user_edit(),
             SpeechMsg::Refresh => {
                 refresh_preset_flags(&mut self.session.speech.state, &self.shell.paths.data);
@@ -531,7 +546,14 @@ impl App {
             SpeechMsg::Inventory(inventory) => self.session.speech.state.inventory = inventory,
             SpeechMsg::DownloadPreset(preset) => self.start_preset_download(preset),
             SpeechMsg::DeletePreset(preset) => {
-                self.speech_user_edit();
+                if self.session.speech.download_cancel.is_some() {
+                    self.notice(self.ui.now_t("speech-downloading-busy"), false);
+                    return;
+                }
+                if self.session.speech.controller.active() {
+                    self.session.speech.service.stop();
+                    self.session.speech.controller.stop();
+                }
                 if let Err(e) = catalog::delete_preset(&self.shell.paths.data, preset) {
                     let text = if e.detail.is_empty() {
                         self.ui.now_t(e.key)
@@ -567,15 +589,17 @@ impl App {
                 self.session.speech.download_cancel = None;
                 self.session.speech.state.downloading = None;
                 refresh_preset_flags(&mut self.session.speech.state, &self.shell.paths.data);
-                if let Err(err) = result
-                    && err.key != "speech-download-cancelled"
-                {
-                    let msg = if err.detail.is_empty() {
-                        self.ui.now_t(err.key)
-                    } else {
-                        format!("{}: {}", self.ui.now_t(err.key), err.detail)
-                    };
-                    self.notice(msg, true);
+                match result {
+                    Ok(()) => self.notice(self.ui.now_t("speech-download-success"), false),
+                    Err(err) if err.key != "speech-download-cancelled" => {
+                        let msg = if err.detail.is_empty() {
+                            self.ui.now_t(err.key)
+                        } else {
+                            format!("{}: {}", self.ui.now_t(err.key), err.detail)
+                        };
+                        self.notice(msg, true);
+                    }
+                    Err(_) => {}
                 }
             }
             SpeechMsg::ImportFinished(job_id, _preset, result) => {

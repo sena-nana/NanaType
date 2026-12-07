@@ -42,6 +42,7 @@ pub struct Host {
     quick_field: Option<Entity<nana_ui::runtime::TextInput>>,
     history_search_open: bool,
     danmaku_search_open: bool,
+    last_chat_target: Option<u64>,
     stickers: crate::stickers::playback::Playback,
     sticker_gate: StickerGate,
     last_keystroke: Option<(Instant, bool)>,
@@ -284,6 +285,9 @@ impl Host {
             .shader_epoch
             .set_if_changed(nanatype_frame::ui::shader_effects::policy_epoch());
         self.editor.drive(&mut self.app, &mut self.docs);
+        if let Some(doc) = self.docs.get_mut(&WindowKind::Input.id()) {
+            crate::ui::danmaku::sync_chat_target(self.app.ui, doc, &mut self.last_chat_target);
+        }
         self.focus_quick();
         if let Some(doc) = self.docs.get_mut(&WindowKind::History.id()) {
             history::focus_search(*self.app.ui, doc, &mut self.history_search_open);
@@ -438,6 +442,7 @@ impl RuntimeProgram for Host {
             quick_field: None,
             history_search_open: false,
             danmaku_search_open: false,
+            last_chat_target: None,
             stickers: Default::default(),
             sticker_gate: StickerGate::default(),
             last_keystroke: None,
@@ -611,10 +616,6 @@ impl RuntimeProgram for Host {
                         post_native_handle(handle, &self.app.ctx, Msg::InputHwnd);
                     } else if kind == WindowKind::Quick {
                         post_native_handle(handle, &self.app.ctx, Msg::QuickHwnd);
-                    } else if kind == WindowKind::TrayHint
-                        && self.app.shell.windows.tray_hint_wanted()
-                    {
-                        self.app.schedule_tray_hint_dismiss();
                     }
                 }
             }
@@ -694,6 +695,11 @@ impl RuntimeProgram for Host {
                 self.sticker_gate.clear_window(id);
                 if id == WindowKind::Settings.id() {
                     self.app.ui.skin_drafts.set(HashMap::new());
+                    if self.app.ui.recording.get_untracked().is_some()
+                        && let Ok(msg) = Msg::RecordHotkey(None).into_domain()
+                    {
+                        self.app.update(msg);
+                    }
                 }
                 if let Some(kind) = WindowKind::from_id(id) {
                     self.app.shell.windows.closed(kind);
@@ -749,35 +755,37 @@ impl RuntimeProgram for Host {
     ) -> Result<RuntimeProgramUpdate, FrameworkError> {
         if let Some(kind) = WindowKind::from_id(id)
             && let Some(settings) = kind.overlay(&self.app.settings)
-            && let Some(position) = overlay::menu_position(
+        {
+            let doc = self.docs.get(&id);
+            let passive = overlay::passive_scroll_hit(doc, kind, input.pointer_hit);
+            if let Some(position) = overlay::menu_position(
                 kind,
                 settings.lock,
                 &input.event.payload,
-                input.disposition.handled,
-            )
-            && let Some(handle) = self.app.shell.windows.handle(kind)
-            && let Some(menu) = crate::services::overlay_menu::Snapshot::new(kind, self.app.ui)
-        {
-            crate::services::overlay_menu::show(menu, handle, position, self.app.ctx.clone());
-            return Ok(RuntimeProgramUpdate::default());
-        }
-        if let Some(kind) = WindowKind::from_id(id)
-            && let Some(settings) = kind.overlay(&self.app.settings)
-            && let Some(command) = overlay::command(
-                kind,
-                settings.lock,
-                &input.event.payload,
-                input.disposition.handled,
-                self.app.shell.windows.frame(kind),
-            )
-        {
-            if let WindowCommand::SetBounds { position, size, .. } = &command {
-                let (position, size) = (*position, *size);
-                self.app.shell.windows.moved(kind, Some(position), size);
-                self.app.set_overlay_size(kind, Some([size.0, size.1]));
+                input.disposition.handled && !passive,
+            ) && let Some(handle) = self.app.shell.windows.handle(kind)
+                && let Some(menu) = crate::services::overlay_menu::Snapshot::new(kind, self.app.ui)
+            {
+                crate::services::overlay_menu::show(menu, handle, position, self.app.ctx.clone());
+                return Ok(RuntimeProgramUpdate::default());
             }
-            self.app.shell.commands.push(command);
-            return Ok(self.finish());
+            if let Some(command) = overlay::command(
+                kind,
+                settings.lock,
+                &input.event.payload,
+                input.disposition.handled
+                    && !passive
+                    && !overlay::wants_wheel_zoom(kind, settings.lock, &input.event.payload),
+                self.app.shell.windows.frame(kind),
+            ) {
+                if let WindowCommand::SetBounds { position, size, .. } = &command {
+                    let (position, size) = (*position, *size);
+                    self.app.shell.windows.moved(kind, Some(position), size);
+                    self.app.set_overlay_size(kind, Some([size.0, size.1]));
+                }
+                self.app.shell.commands.push(command);
+                return Ok(self.finish());
+            }
         }
         if WindowKind::from_id(id) == Some(WindowKind::Input) {
             let draft_focused = self
@@ -896,8 +904,14 @@ impl RuntimeProgram for Host {
             locale,
             self.app.ui.output_status,
         );
-        if let Some((_, detail)) = outcome.error {
+        if let Some((user_msg, detail)) = outcome.error {
             nanatype_diag::report!(crate::diag::SPOUT_FAILED, window = crate::diag::window(kind); "{detail}");
+            if self.app.shell.last_spout_error.as_deref() != Some(user_msg) {
+                self.app.shell.last_spout_error = Some(user_msg.to_owned());
+                self.app.notice(user_msg.to_owned(), true);
+            }
+        } else {
+            self.app.shell.last_spout_error = None;
         }
         #[cfg(windows)]
         if let Some((sent, ms)) = outcome.perf {
@@ -1026,7 +1040,7 @@ impl RuntimeProgram for Host {
             context.dispatch(Msg::Sticker(StickerMsg::AssetsChanged));
         }
         match WindowKind::from_id(id) {
-            Some(WindowKind::Input) => self.editor.anchor_completion(&self.app, &self.docs),
+            Some(WindowKind::Input) => self.editor.anchor_completion(&self.app, &mut self.docs),
             Some(WindowKind::Display) => {
                 self.viewport.follow_display(&mut self.app, &self.docs, now)
             }

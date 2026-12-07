@@ -44,6 +44,7 @@ pub(super) fn panel(ui: Ui) -> AnyView {
     let query = signal(String::new());
     let selected = signal(String::new());
     let hovered = signal(false);
+    let hovered_name = signal(Option::<String>::None);
     let haystacks = nana_ui::runtime::view::computed(move || {
         ui.stickers.with(|rows| {
             rows.iter()
@@ -134,6 +135,7 @@ pub(super) fn panel(ui: Ui) -> AnyView {
                             )
                             .into_any()
                         });
+                        let tile_name = s.name.clone();
                         widget(image_button(
                             s.name.clone(),
                             if content.is_some() {
@@ -143,6 +145,15 @@ pub(super) fn panel(ui: Ui) -> AnyView {
                             },
                         ))
                         .children(content)
+                        .on(move |e: &nana_ui::runtime::PointerHoverChanged| {
+                            if e.hovered {
+                                hovered_name.set(Some(tile_name.clone()));
+                            } else if hovered_name
+                                .with_untracked(|cur| cur.as_deref() == Some(tile_name.as_str()))
+                            {
+                                hovered_name.set(None);
+                            }
+                        })
                         .bind(move |b: &mut Button| {
                             b.disabled = crate::ui::sources::plain_text_only(ui)
                         })
@@ -194,9 +205,9 @@ pub(super) fn panel(ui: Ui) -> AnyView {
         t
     })
     .key("input-dock-sticker-status")
-    .visible(move || status(ui, hovered.get()).is_some())
+    .visible(move || status(ui, hovered.get(), hovered_name.get()).is_some())
     .bind(move |text: &mut Text| {
-        text.value = status(ui, hovered.get()).unwrap_or_default();
+        text.value = status(ui, hovered.get(), hovered_name.get()).unwrap_or_default();
     });
     let packs = widget(ScrollView::new(ScrollAxes::Horizontal).with_layout(|l| {
         l.width = Some(LengthSpec::Fill);
@@ -296,10 +307,13 @@ fn series(rows: &[super::super::StickerRow]) -> Vec<(String, String)> {
         .collect()
 }
 
-fn status(ui: Ui, hovered: bool) -> Option<String> {
+fn status(ui: Ui, hovered: bool, hovered_name: Option<String>) -> Option<String> {
     let packs = ui.sticker_packs.get();
     if hovered {
         return Some(ui.now_t("tb-sticker-drop-now"));
+    }
+    if crate::ui::sources::plain_text_only(ui) {
+        return Some(ui.now_t("wb-stickers-plain-text-hint"));
     }
     if let Some(pack) = packs.iter().find(|p| p.phase.busy()) {
         let title = pack
@@ -317,5 +331,5 @@ fn status(ui: Ui, hovered: bool) -> Option<String> {
     }) {
         return Some(ui.tr("stickers-failed", &[("message", error.clone().into())]));
     }
-    None
+    hovered_name.filter(|name| !name.trim().is_empty())
 }

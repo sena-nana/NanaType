@@ -124,7 +124,7 @@ pub fn tray_hint_window(ui: Ui) -> impl IntoView {
         }
     })
     .on_cx(move |_, _: &Activate, cx| {
-        cx.dispatch_program_all(Msg::Window(WindowMsg::DismissTrayHint));
+        cx.dispatch_program_all(Msg::Window(WindowMsg::DismissTrayHint(None)));
     });
 
     let header = widget(
@@ -389,7 +389,7 @@ mod tests {
                         assert!(
                             msgs.into_iter().any(|m| m
                                 .downcast::<Msg>()
-                                .is_ok_and(|msg| matches!(*msg, Msg::Window(WindowMsg::DismissTrayHint)))),
+                                .is_ok_and(|msg| matches!(*msg, Msg::Window(WindowMsg::DismissTrayHint(None))))),
                             "{locale:?}: close click must emit DismissTrayHint"
                         );
 

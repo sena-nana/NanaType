@@ -231,23 +231,6 @@ fn is_strike(a: &RichSelectionAttrs) -> bool {
         && a.style.paint.decoration.is_some_and(|d| d.line_through)
 }
 
-/// A toolbar button shown pressed while `on` holds, sending `msg()`.
-pub(in crate::ui) fn pressed_tool(
-    icon: nana_ui::runtime::Icon,
-    label: String,
-    on: impl Fn() -> bool + Send + 'static,
-    msg: impl Fn() -> Msg + Send + 'static,
-) -> nana_ui::runtime::view::El<IconButton> {
-    widget(tool_button(icon, label.clone(), label))
-        .bind(move |b: &mut IconButton| {
-            let on = on();
-            if b.selected != on {
-                b.selected = on;
-            }
-        })
-        .on_cx(move |_, _: &Activate, cx| cx.dispatch_program_all(msg()))
-}
-
 /// A menu trigger's face: a [`tool_button`] that opens and closes `open`.
 fn trigger_button(
     icon: nana_ui::runtime::Icon,
@@ -598,22 +581,49 @@ pub(super) fn toolbar(ui: Ui) -> AnyView {
             PopoverAlignment::Start,
             Some(super::onboarding::CoachTarget::ToolsAndMore),
         );
-        let voice_btn = pressed_tool(
+        let voice_label = ui.now_t("wb-voice");
+        let voice_btn = widget(tool_button(
             ti::MICROPHONE,
-            ui.now_t("wb-voice"),
-            move || ui.speech.with(|s| s.phase.active()),
-            move || {
-                Msg::Speech(
-                    if ui.speech.with_untracked(|s| {
-                        s.phase == nanatype_speech::controller::Phase::Paused
-                    }) {
-                        crate::msg::SpeechMsg::Resume
-                    } else {
-                        crate::msg::SpeechMsg::Toggle
-                    },
+            voice_label.clone(),
+            voice_label.clone(),
+        ))
+        .bind(move |b: &mut IconButton| {
+            let (selected, tip) = ui.speech.with(|s| {
+                let active = s.phase.active()
+                    && s.phase != nanatype_speech::controller::Phase::Error;
+                let tip = if s.error.is_some()
+                    || s.phase == nanatype_speech::controller::Phase::Error
+                {
+                    format!("{} · {}", voice_label, s.status(ui))
+                } else {
+                    voice_label.clone()
+                };
+                (
+                    active,
+                    Some(nana_ui::runtime::IconButtonTooltip {
+                        label: tip.into(),
+                        config: Default::default(),
+                    }),
                 )
-            },
-        )
+            });
+            if b.selected != selected {
+                b.selected = selected;
+            }
+            if b.tooltip != tip {
+                b.tooltip = tip;
+            }
+        })
+        .on_cx(move |_, _: &Activate, cx| {
+            use nanatype_speech::controller::Phase;
+            let resume = ui.speech.with_untracked(|s| {
+                matches!(s.phase, Phase::Paused | Phase::Error) || s.error.is_some()
+            });
+            cx.dispatch_program_all(Msg::Speech(if resume {
+                crate::msg::SpeechMsg::Resume
+            } else {
+                crate::msg::SpeechMsg::Toggle
+            }));
+        })
         .key("input-tb-voice")
         .into_any();
         let voice_opt_label = ui.now_t("speech-options");

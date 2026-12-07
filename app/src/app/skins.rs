@@ -166,7 +166,12 @@ impl App {
         // Bake the current personalisation into the copy.
         let mut over = TomlTable::new();
         let profile = self.settings.skin.personalizations.get(base).cloned();
-        let mut legacy = self.settings.skin.overrides.clone();
+        let bake_overrides = base == self.settings.skin.id;
+        let mut legacy = if bake_overrides {
+            self.settings.skin.overrides.clone()
+        } else {
+            Default::default()
+        };
         if profile.is_some() {
             legacy.text_size = None;
             legacy.text_color = None;
@@ -236,7 +241,9 @@ impl App {
                         s.skin.personalizations.insert(id.clone(), profile);
                     }
                     s.skin.id = id;
-                    s.skin.overrides = Default::default();
+                    if bake_overrides {
+                        s.skin.overrides = Default::default();
+                    }
                 });
                 crate::services::reveal(&dir);
             }

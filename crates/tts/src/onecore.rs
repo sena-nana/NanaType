@@ -94,9 +94,9 @@ pub(crate) struct OneCore {
     synth: SpeechSynthesizer,
     audio: AudioHandle,
     timed: Timed,
-    /// Utterances that could not be synthesized: reported started and
+    /// Utterances that could not be synthesized: reported errored and
     /// finished on the next poll.
-    failed: Vec<u64>,
+    failed: Vec<(u64, String)>,
     /// This thread's COM initialization is ours to undo.
     com: bool,
 }
@@ -226,7 +226,8 @@ impl Engine for OneCore {
     fn speak(&mut self, u: Utterance) {
         match self.synthesize(&u) {
             Ok(Some(clip)) => self.timed.push(clip),
-            _ => self.failed.push(u.id),
+            Ok(None) => self.failed.push((u.id, "Failed to decode synthesized audio".into())),
+            Err(e) => self.failed.push((u.id, e.to_string())),
         }
     }
 
@@ -251,8 +252,8 @@ impl Engine for OneCore {
     }
 
     fn poll(&mut self, out: &mut dyn FnMut(Event)) {
-        for id in self.failed.drain(..) {
-            out(Event::Started(id));
+        for (id, message) in self.failed.drain(..) {
+            out(Event::Error { id, message });
             out(Event::Finished(id));
         }
         let audio = &self.audio;

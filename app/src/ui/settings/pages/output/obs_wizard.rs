@@ -213,7 +213,7 @@ fn obs_steps(ui: Ui) -> AnyView {
                 Msg::Window(crate::msg::WindowMsg::SettingsTarget {
                     page: crate::ui::settings::Page::LookPlayback,
                     subtab: 3,
-                    advanced: false,
+                    advanced: true,
                 })
             }),
         )),
@@ -322,42 +322,62 @@ fn obs_link_fields(ui: Ui) -> Vec<Row> {
 /// "Add a rule": the scene on air now (else OBS's first) and the profile in
 /// use (else the first). Off until there are profiles to switch to.
 fn add_scene_profile(ui: Ui) -> AnyView {
-    widget(
-        Button::new(ui.now_t("obs-scene-profile-add"))
-            .icon(ti::PLUS)
-            .size(ControlSize::Small),
-    )
-    .bind(move |b: &mut Button| {
-        let none = ui.backup.with(|b| b.profiles.is_empty())
-            || ui.obs.with(|o| o.scenes.is_empty());
-        if b.disabled != none {
-            b.disabled = none;
-        }
-    })
-    .on_cx(move |_, _: &Activate, cx| {
-        let obs = ui.obs.get_untracked();
-        let scene = obs
-            .scene
-            .as_ref()
-            .map(|s| s.name.clone())
-            .or_else(|| obs.scenes.first().cloned())
-            .unwrap_or_default();
-        let first = ui
-            .backup
-            .with_untracked(|b| b.profiles.first().map(|(id, _)| id.clone()));
-        cx.dispatch_program_all(edit(move |s| {
-            let Some(profile) = s.general.profile.clone().or(first) else {
-                return;
-            };
-            if s.output.obs.scene_profiles.len() < nanatype_settings::MAX_SCENE_PROFILES {
-                s.output
-                    .obs
-                    .scene_profiles
-                    .push(nanatype_settings::SceneProfile { scene, profile });
+    let reason = dynamic(
+        move || {
+            let _ = ui.locale.get();
+            let no_profiles = ui.backup.with(|b| b.profiles.is_empty());
+            let no_scenes = ui.obs.with(|o| o.scenes.is_empty());
+            match (no_profiles, no_scenes) {
+                (true, _) => Some("obs-scene-rule-need-profile"),
+                (false, true) => Some("obs-scene-rule-need-obs"),
+                (false, false) => None,
             }
-        }))
-    })
-    .into_any()
+        },
+        move |key| {
+            key.map(|k| hint(ui.now_t(k)))
+                .unwrap_or_else(|| widget(Stack::row(0.0)).into_any())
+        },
+    );
+    widget(Stack::column(0.0).gap_step(gap::step::TIGHT).align(AlignSpec::End))
+        .children((
+            widget(
+                Button::new(ui.now_t("obs-scene-profile-add"))
+                    .icon(ti::PLUS)
+                    .size(ControlSize::Small),
+            )
+            .bind(move |b: &mut Button| {
+                let none = ui.backup.with(|b| b.profiles.is_empty())
+                    || ui.obs.with(|o| o.scenes.is_empty());
+                if b.disabled != none {
+                    b.disabled = none;
+                }
+            })
+            .on_cx(move |_, _: &Activate, cx| {
+                let obs = ui.obs.get_untracked();
+                let scene = obs
+                    .scene
+                    .as_ref()
+                    .map(|s| s.name.clone())
+                    .or_else(|| obs.scenes.first().cloned())
+                    .unwrap_or_default();
+                let first = ui
+                    .backup
+                    .with_untracked(|b| b.profiles.first().map(|(id, _)| id.clone()));
+                cx.dispatch_program_all(edit(move |s| {
+                    let Some(profile) = s.general.profile.clone().or(first) else {
+                        return;
+                    };
+                    if s.output.obs.scene_profiles.len() < nanatype_settings::MAX_SCENE_PROFILES {
+                        s.output
+                            .obs
+                            .scene_profiles
+                            .push(nanatype_settings::SceneProfile { scene, profile });
+                    }
+                }))
+            }),
+            reason,
+        ))
+        .into_any()
 }
 
 /// The rules, one line each: scene → profile, and a way to drop it. A scene

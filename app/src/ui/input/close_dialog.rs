@@ -49,7 +49,7 @@ pub(super) fn dialog(ui: Ui) -> AnyView {
     let tray_btn = widget(
         Button::new(initial.tray)
             .icon(ti::PIN)
-            .kind(ButtonKind::Subtle)
+            .kind(ButtonKind::Primary)
             .size(ControlSize::Small),
     )
     .key("input-close-tray")
@@ -63,7 +63,7 @@ pub(super) fn dialog(ui: Ui) -> AnyView {
     let quit_btn = widget(
         Button::new(initial.quit)
             .icon(ti::POWER)
-            .kind(ButtonKind::Primary)
+            .kind(ButtonKind::Subtle)
             .size(ControlSize::Small),
     )
     .key("input-close-quit")
@@ -94,22 +94,28 @@ pub(super) fn dialog(ui: Ui) -> AnyView {
         .open(move || ui.close_prompt_open.get())
         .on_cx(move |_, intent: &ConfirmIntent, cx| match intent {
             ConfirmIntent::Cancel => {
+                remember.set(false);
                 cx.dispatch_program_all(Msg::Window(WindowMsg::CancelClose));
             }
             ConfirmIntent::Secondary => {
+                let save = remember.get_untracked();
+                remember.set(false);
                 cx.dispatch_program_all(Msg::Window(WindowMsg::ConfirmClose {
                     quit: false,
-                    remember: remember.get_untracked(),
+                    remember: save,
                 }));
             }
             ConfirmIntent::Confirm { .. } => {
+                let save = remember.get_untracked();
+                remember.set(false);
                 cx.dispatch_program_all(Msg::Window(WindowMsg::ConfirmClose {
                     quit: true,
-                    remember: remember.get_untracked(),
+                    remember: save,
                 }));
             }
         })
-        .on_cx(|_, _: &DialogCloseRequested, cx| {
+        .on_cx(move |_, _: &DialogCloseRequested, cx| {
+            remember.set(false);
             cx.dispatch_program_all(Msg::Window(WindowMsg::CancelClose));
         })
         .into_any()
