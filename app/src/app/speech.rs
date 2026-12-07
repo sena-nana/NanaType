@@ -516,6 +516,8 @@ impl App {
                         self.session.speech.state.downloading = None;
                     }
                     self.session.speech.state.web_bridge_url = None;
+                } else if self.session.speech.download_cancel.is_some() {
+                    self.notice(self.ui.now_t("speech-downloading-busy"), false);
                 } else {
                     self.start_speech();
                 }

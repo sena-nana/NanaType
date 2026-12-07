@@ -221,7 +221,7 @@ fn local(ui: Ui) -> Vec<Row> {
             Some("about-diagnostics-hint"),
             icon_action(ui, "about-export", ti::UPLOAD, || Msg::ExportDiagnostics),
         ),
-        // Reopen the 3-step onboarding inside the Input Workbench.
+        // Reopen the 4-step onboarding inside the Input Workbench.
         row(
             ui,
             "about-setup-guide",
@@ -236,6 +236,7 @@ fn local(ui: Ui) -> Vec<Row> {
                 cx.dispatch_program_all(edit(|s| {
                     s.general.onboarding_done = false;
                     s.general.onboarding_step = 0;
+                    s.overlays.display.visible = true;
                 }));
                 cx.dispatch_program_all(Msg::Window(WindowMsg::Show(WindowKind::Input)));
             })

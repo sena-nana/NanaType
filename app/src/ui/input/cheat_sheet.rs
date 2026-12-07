@@ -178,9 +178,19 @@ pub fn cheat_sheet(ui: Ui) -> AnyView {
         pair(InputKey::ChatPrev, InputKey::ChatNext, "cheat-chat-select"),
         row(InputKey::Reply, "hotkeys-reply"),
         row(InputKey::Hide, "cheat-hide"),
-        // The `@` / `/` list's own key; not rebindable.
+        // The `@` / `/` list's own keys; not rebindable.
         Some(sheet_row(
-            super::super::kit::keycap::chord("Tab"),
+            widget(
+                Stack::row(0.0)
+                    .gap_step(gap::step::HAIR)
+                    .align(AlignSpec::Center),
+            )
+            .children((
+                super::super::kit::keycap::chord("Tab"),
+                widget(Text::new("/").style(Type::Micro.style())),
+                super::super::kit::keycap::chord("Enter"),
+            ))
+            .into_any(),
             SHEET_KEYS_W,
             t("cheat-complete"),
         )),

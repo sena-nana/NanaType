@@ -712,6 +712,8 @@ fn contextual_banners_surface_when_active_and_hide_when_idle() {
     active_view.empty = false;
     active_view.continue_indicator = true;
     ui.display.set(Arc::new(active_view));
+    ui.playback_status
+        .set(nanatype_core::PlaybackStatus::Paused);
     settle(&mut session);
     assert!(shown(&session, "input-playback-pill"));
     click_keyed(&mut session, "input-playback-continue");

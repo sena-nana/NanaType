@@ -147,6 +147,11 @@ impl App {
         crate::services::retired::start(&loaded_settings.note, paths.config.clone(), paths.blobs());
         let mut settings = loaded_settings.value;
         settings.sanitize();
+        if settings.general.input_presence == InputPresence::Resident
+            && !settings.overlays.input.visible
+        {
+            settings.overlays.input.visible = true;
+        }
         let geometry: GeometryStore = nanatype_settings::load_json(&paths.geometry()).value;
 
         let post = {
@@ -273,7 +278,7 @@ impl App {
             windows,
             geometry_save_scheduled: false,
             quick: QuickBarState::default(),
-            summoned: false,
+            input_visible: settings.general.input_presence == InputPresence::Resident,
             output: OutputManager::default(),
             backup: Default::default(),
             next_notice: 1,
@@ -455,7 +460,7 @@ impl App {
                 WindowKind::Input,
                 &self.appearance.skin,
                 &self.settings,
-                self.shell.summoned,
+                self.shell.input_visible,
             )
             .visible
     }
@@ -476,7 +481,7 @@ impl App {
                     .map(|r| r.name.clone())
             })
             .unwrap_or_else(|| s.skin.id.clone());
-        let locked = s.overlays.display.lock == nanatype_settings::Lock::Locked;
+        let locked = s.overlays.any_locked();
         let mut tooltip = crate::services::tray::tooltip(
             &I18N,
             locale,
@@ -498,7 +503,7 @@ impl App {
                     WindowKind::Input,
                     &self.appearance.skin,
                     s,
-                    self.shell.summoned,
+                    self.shell.input_visible,
                 )
                 .visible,
                 display: s.overlays.display.visible,
@@ -816,6 +821,11 @@ impl App {
         {
             self.speech_user_edit();
         }
+        if prev.general.input_presence != self.settings.general.input_presence
+            && self.settings.general.input_presence == InputPresence::Resident
+        {
+            self.shell.input_visible = true;
+        }
         if prev.general.input_mode != self.settings.general.input_mode {
             self.script_mode_changed(prev.general.input_mode);
         }
@@ -899,6 +909,9 @@ impl App {
             FileTarget::ImportSkin => FileDialogRequest::new(id, FileDialogKind::OpenFile)
                 .title(t("skins-import"))
                 .filters([skin_filter]),
+            FileTarget::ImportPackage => FileDialogRequest::new(id, FileDialogKind::OpenFile)
+                .title(t("packages-import"))
+                .filters([skin_filter]),
             FileTarget::ExportSkin => FileDialogRequest::new(id, FileDialogKind::SaveFile)
                 .title(t("skins-export"))
                 .filters([skin_filter])
@@ -936,8 +949,22 @@ impl App {
                     crate::fonts::EXTENSIONS,
                 )]),
         };
-        let window = [WindowKind::Settings, WindowKind::Input]
-            .into_iter()
+        let order: &[WindowKind] = match target {
+            FileTarget::InsertImage => &[WindowKind::Input, WindowKind::Settings],
+            FileTarget::ScriptFile => &[WindowKind::Script, WindowKind::Input, WindowKind::Settings],
+            FileTarget::ExportHistory(_) => {
+                &[WindowKind::History, WindowKind::Settings, WindowKind::Input]
+            }
+            FileTarget::StickerFolder
+                if self.ui.input_popup.get_untracked() == crate::ui::InputPopupPanel::Stickers =>
+            {
+                &[WindowKind::Input, WindowKind::Settings]
+            }
+            _ => &[WindowKind::Settings, WindowKind::Input],
+        };
+        let window = order
+            .iter()
+            .copied()
             .find(|k| self.shell.windows.is_open(*k))
             .unwrap_or(WindowKind::Input);
         self.shell.commands.push(WindowCommand::OpenFileDialog {
@@ -966,7 +993,7 @@ impl App {
             FileTarget::InsertImage => {
                 self.insert_asset(AssetRef::File(path.display().to_string()))
             }
-            FileTarget::ImportSkin => {
+            FileTarget::ImportSkin | FileTarget::ImportPackage => {
                 // Inspection validates every resource and signature: keep it off the UI thread.
                 let mut registry = self.appearance.registry.clone();
                 crate::plugins::background("package-install", &self.ctx, move || {
@@ -1058,7 +1085,20 @@ impl App {
                         .sound_pack(&id)
                         .is_some_and(|p| p.pack.is_some())
                 {
-                    self.edit(|s| s.sound.pack = Some(id));
+                    self.edit(|s| s.sound.pack = Some(id.clone()));
+                }
+                let has_lua = self.appearance.registry.packages().into_iter().any(|(m, _)| {
+                    m.meta.id == id
+                        && m.capabilities
+                            .contains(&nanatype_theme::PackageCapability::Lua)
+                });
+                if has_lua && !self.settings.enabled_plugins.contains(&id) {
+                    self.open_settings_target(
+                        crate::ui::settings::Page::StreamExtend,
+                        2,
+                        false,
+                    );
+                    self.package_msg(PackageMsg::RequestActivation(id));
                 }
             }
             Err(errors) => {
@@ -1070,6 +1110,10 @@ impl App {
     }
 
     fn import_sticker_folders(&mut self, paths: Vec<PathBuf>) {
+        if !paths.iter().any(|p| p.is_dir()) {
+            self.notice(self.ui.now_t("stickers-drop-folder-only"), true);
+            return;
+        }
         self.edit(|s| crate::stickers::add_folders(&mut s.assets.sticker_dirs, &paths));
     }
 
@@ -1129,7 +1173,7 @@ impl App {
             AppMsg::CopyText(text) => self.copy_text(text),
             AppMsg::PlaySample => self.play_sample(),
             AppMsg::AvatarAuthorize(sink) => self.avatar_authorize(sink),
-            AppMsg::AvatarRefresh(sink) => self.integrations.bridge.refresh_hotkeys(sink),
+            AppMsg::AvatarRefresh(sink) => self.avatar_refresh(sink),
             AppMsg::Notice {
                 text,
                 error,
@@ -1271,10 +1315,14 @@ impl App {
     }
 
     fn hide_quick(&mut self) {
+        self.hide_quick_preserving_draft();
+        self.ui.quick_text.set_if_changed(String::new());
+    }
+
+    pub(crate) fn hide_quick_preserving_draft(&mut self) {
         self.shell.quick.hide();
         #[cfg(windows)]
         self.shell.hotkeys.cancel_quick_activation();
-        self.ui.quick_text.set_if_changed(String::new());
     }
 
     /// Send the bar's line as typed: escaped, so `[` or `/` stay text.
@@ -1286,16 +1334,21 @@ impl App {
         let doc = Document::plain(text);
         self.run(Cmd::SendMarkup(serialize(&doc)));
         self.hide_quick();
+        let feedback = format!("{} ✓", self.ui.now_t("status-sent"));
+        self.shell
+            .toasts
+            .push(crate::ui::feedback::ToastRequest::new(
+                feedback,
+                nana_ui_core::ToastTone::Success,
+                crate::ui::feedback::SENT_MS,
+                false,
+            ));
     }
 
     /// Publish the quick bar's HWND to the hotkey worker while summon presence or
     /// the bar itself wants it.
     fn sync_quick(&mut self) {
         let summon = self.settings.general.input_presence == InputPresence::Summon;
-        let quick_open = self.quick_bar_open();
-        if !(summon || quick_open) && quick_open {
-            self.hide_quick();
-        }
         let hwnd = if summon || self.quick_bar_open() {
             self.shell.quick.hwnd()
         } else {
@@ -1320,9 +1373,9 @@ impl App {
     }
 
     fn set_input_visibility(&mut self, visible: bool) {
-        let mut summoned = self.shell.summoned;
-        self.edit(|s| crate::windows::set_input_visibility(s, &mut summoned, visible));
-        self.shell.summoned = summoned;
+        let mut input_visible = self.shell.input_visible;
+        self.edit(|s| crate::windows::set_input_visibility(s, &mut input_visible, visible));
+        self.shell.input_visible = input_visible;
     }
 
     fn hotkey(&mut self, action: GlobalAction) {
@@ -1349,25 +1402,36 @@ impl App {
                 self.raise_input();
             }
             GlobalAction::QuickPhrases => {
-                let open = nanatype_settings::InputDockLayout {
-                    tab: nanatype_settings::InputDockTab::Phrases,
-                    collapsed: false,
-                    ..self.ui.input_dock.get_untracked()
-                };
-                self.chat_msg(ChatMsg::Dock(open));
+                self.set_input_popup(crate::ui::InputPopupPanel::Phrases);
+                self.show_input_window();
                 self.raise_input();
             }
             GlobalAction::Continue => self.run(Cmd::Continue),
             GlobalAction::Skip => self.run(Cmd::Skip),
             GlobalAction::Clear => self.run(Cmd::ClearDisplay),
-            GlobalAction::ToggleMode => self.edit(|s| {
-                s.general.input_mode = match s.general.input_mode {
-                    nanatype_settings::InputMode::Compose => nanatype_settings::InputMode::Mirror,
-                    nanatype_settings::InputMode::Mirror | nanatype_settings::InputMode::Script => {
-                        nanatype_settings::InputMode::Compose
+            GlobalAction::ToggleMode => {
+                self.edit(|s| {
+                    s.general.input_mode = match s.general.input_mode {
+                        nanatype_settings::InputMode::Compose => {
+                            nanatype_settings::InputMode::Mirror
+                        }
+                        nanatype_settings::InputMode::Mirror
+                        | nanatype_settings::InputMode::Script => {
+                            nanatype_settings::InputMode::Compose
+                        }
                     }
-                }
-            }),
+                });
+                let mode_key = match self.settings.general.input_mode {
+                    nanatype_settings::InputMode::Compose => "mode-compose",
+                    nanatype_settings::InputMode::Mirror => "mode-mirror",
+                    nanatype_settings::InputMode::Script => "mode-script",
+                };
+                let label = self.ui.now_t(mode_key);
+                self.notice(
+                    self.ui.tr("mode-switched-toast", &[("mode", label.into())]),
+                    false,
+                );
+            }
             GlobalAction::ToggleOverlays => {
                 self.edit(|s| {
                     let show = !(s.overlays.display.visible
@@ -1437,7 +1501,7 @@ impl App {
             &self.settings,
             locale,
             system_text,
-            self.shell.summoned,
+            self.shell.input_visible,
             quick_visible,
         ));
         self.save_geometry();

@@ -6,7 +6,9 @@ use std::sync::Arc;
 
 use nana_ui::icons_tabler as ti;
 use nana_ui::runtime::view::{EntityRef, IntoView, WithRefs, entity_ref, widget, with_refs};
-use nana_ui::runtime::{IconGlyph, Stack, TextChanged, TextInput, TextSubmitted};
+use nana_ui::runtime::{
+    Activate, IconButton, IconGlyph, Stack, TextChanged, TextInput, TextSubmitted,
+};
 use nana_ui_core::ControlSize;
 use nana_ui_core::{AlignSpec, RadiusTier, SemanticColorRole};
 use nanatype_settings::Hotkey;
@@ -17,12 +19,21 @@ use crate::ui::kit::{self, gap, icon, inset};
 
 pub type QuickRef = EntityRef<TextInput>;
 
+fn placeholder_for(ui: Ui) -> String {
+    match ui.settings.with_untracked(|s| s.hotkeys.input.send.clone()) {
+        Some(h) if h == Hotkey::bare("Enter") => ui.now_t("quick-placeholder"),
+        Some(h) => ui.tr(
+            "quick-placeholder-key",
+            &[("key", h.label(super::META_LABEL).into())],
+        ),
+        None => ui.now_t("quick-placeholder-unbound"),
+    }
+}
+
 /// The bar. Returns its field, for the host's Esc key and focus.
 pub fn quick_window(ui: Ui) -> WithRefs<impl IntoView, QuickRef> {
     let field = entity_ref::<TextInput>();
-    let mut input = kit::text_input("")
-        .placeholder(ui.now_t("quick-placeholder"))
-        .size(ControlSize::Large);
+    let mut input = kit::text_input("").placeholder(placeholder_for(ui)).size(ControlSize::Large);
     // Flush with the bar: the window itself is the field.
     input.style.border = None;
     input.style.background = None;
@@ -79,6 +90,18 @@ pub fn quick_window(ui: Ui) -> WithRefs<impl IntoView, QuickRef> {
                     cx.dispatch_program_all(Msg::QuickSend(ui.quick_text.get_untracked()));
                 }
             }),
+        widget(
+            IconButton::new(ti::SEND, ui.now_t("tb-send"))
+                .size(ControlSize::Small)
+                .with_tooltip(ui.now_t("tb-send")),
+        )
+        .key("quick-send")
+        .bind(move |b: &mut IconButton| {
+            b.disabled = ui.quick_text.with(|t| t.trim().is_empty());
+        })
+        .on_cx(move |_, _: &Activate, cx| {
+            cx.dispatch_program_all(Msg::QuickSend(ui.quick_text.get_untracked()));
+        }),
     ));
     with_refs(view, field)
 }

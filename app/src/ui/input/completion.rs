@@ -11,12 +11,13 @@ use crate::msg::Complete;
 use crate::msg::EditorMsg;
 use crate::ui::kit::{gap, icon, popover};
 use nana_ui::runtime::view::{Presence, when};
-use nana_ui::runtime::{IconGlyph, ListItem};
+use nana_ui::runtime::{IconGlyph, ListItem, ScrollAxes, ScrollView};
 use nana_ui_core::{ElevationRole, RadiusTier};
 
-/// The list's width, and a row's height before its first layout, for
+/// The list's width, maximum viewport height, and a row's height before its first layout, for
 /// placing it.
 pub const WIDTH: f32 = popover::XL;
+pub const MAX_LIST_H: f32 = 240.0;
 pub const ROW_ESTIMATE: f32 = 28.0;
 /// From the list's edge to a row's label: the frame's padding, the row's,
 /// its icon and the gap after it. The list shifts left by it so labels
@@ -76,9 +77,13 @@ pub fn anchor(
         ui.input_height.get_untracked(),
     );
     let max_w = (win_w - 2.0 * gap::TIGHT).max(1.0);
-    let (w, h) = measured.map_or((WIDTH.min(max_w), rows as f32 * ROW_ESTIMATE), |b| {
-        (b.width.min(max_w), b.height)
-    });
+    let (w, h) = measured.map_or(
+        (
+            WIDTH.min(max_w),
+            (rows.min(8) as f32) * ROW_ESTIMATE + ROW_ESTIMATE,
+        ),
+        |b| (b.width.min(max_w), b.height),
+    );
     let left = (token_x - LABEL_INSET)
         .min(win_w - w - gap::TIGHT)
         .max(gap::TIGHT);
@@ -131,6 +136,52 @@ pub(super) fn popup(ui: Ui) -> AnyView {
                     .collect()
             },
         );
+        let list = widget(
+            ScrollView::new(ScrollAxes::Vertical).with_layout(|l| {
+                l.width = Some(LengthSpec::Fill);
+                l.max_height = Some(LengthSpec::Px(MAX_LIST_H));
+                l.min_height = Some(LengthSpec::Px(0.0));
+            }),
+        )
+        .key("input-completion-scroll")
+        .children(
+            widget(
+                Stack::column(0.0)
+                    .gap_step(gap::step::HAIR)
+                    .width(LengthSpec::Fill),
+            )
+            .children(rows),
+        );
+        let footer = widget(
+            Stack::row(0.0)
+                .gap_step(gap::step::TIGHT)
+                .padding_step(inset::step::CHIP_X, inset::step::CHIP_Y)
+                .align(AlignSpec::Center)
+                .width(LengthSpec::Fill),
+        )
+        .children((
+            widget(
+                Text::new("")
+                    .style(crate::ui::kit::Type::Micro.style())
+                    .color(SemanticColorRole::Muted),
+            )
+            .bind(move |t: &mut Text| {
+                t.value = ui
+                    .completion
+                    .with(|c| {
+                        c.as_ref().map_or_else(String::new, |v| {
+                            format!("{} / {}", v.selected + 1, v.items.len())
+                        })
+                    })
+                    .into();
+            }),
+            widget(Stack::spacer()),
+            widget(
+                Text::new(ui.now_t("completion-hint"))
+                    .style(crate::ui::kit::Type::Micro.style())
+                    .color(SemanticColorRole::Faint),
+            ),
+        ));
         widget(
             Stack::column(0.0)
                 .surface(SemanticColorRole::Surface)
@@ -154,7 +205,7 @@ pub(super) fn popup(ui: Ui) -> AnyView {
             l.offset_left = Some(LengthSpec::Px(left));
             l.offset_top = Some(LengthSpec::Px(top));
         })
-        .children(rows)
+        .children((list, crate::ui::kit::rule(), footer))
     })
     .transition(transition)
     .into_any()

@@ -209,28 +209,15 @@ fn frame_policy(
         Some(WindowKind::Input) => {
             use crate::ui::shader_effects::Wake;
             let wake = crate::ui::shader_effects::input_wake(*ui);
-            let onboarding = !ui.settings.with_untracked(|s| s.general.onboarding_done);
-            let scene = if onboarding {
-                dialogue::frame_demand(*ui, now)
-            } else {
-                Default::default()
-            };
-            let tick_clock = scene.tick_clock;
-            let render_only = wake == Wake::Continuous || scene.render_only;
-            let next_at = match (wake, scene.next_at) {
-                (Wake::At(a), Some(b)) => Some(a.min(b)),
-                (Wake::At(a), None) => Some(a),
-                (_, b) => b,
-            };
             return FramePolicy {
-                clock: onboarding.then_some(ui.now),
-                tick_clock,
-                demand: if tick_clock || render_only {
-                    FrameDemand::Continuous(NonZeroU32::new(skin_fps).expect("non-zero"))
-                } else {
-                    next_at.map_or(FrameDemand::OnDemand, |at| {
-                        FrameDemand::At(clock::instant(at))
-                    })
+                clock: None,
+                tick_clock: false,
+                demand: match wake {
+                    Wake::Continuous => {
+                        FrameDemand::Continuous(NonZeroU32::new(skin_fps).expect("non-zero"))
+                    }
+                    Wake::At(at) => FrameDemand::At(clock::instant(at)),
+                    Wake::Idle => FrameDemand::OnDemand,
                 },
             };
         }
@@ -288,17 +275,6 @@ impl Host {
         }
     }
 
-    fn sync_input_window_state(&mut self) -> bool {
-        let mut changed = false;
-        let desired_extra = input::desired_extra_height(self.app.ui);
-        let current_extra = self.app.shell.windows.input_extra_height();
-        if (current_extra - desired_extra).abs() > 0.5 {
-            self.app.shell.windows.set_input_extra_height(desired_extra);
-            changed = true;
-        }
-        changed
-    }
-
     fn finish(&mut self) -> RuntimeProgramUpdate {
         for message in nanatype_frame::ui::settle_effects() {
             self.app.notice(message, true);
@@ -307,7 +283,6 @@ impl Host {
             .ui
             .shader_epoch
             .set_if_changed(nanatype_frame::ui::shader_effects::policy_epoch());
-        self.sync_input_window_state();
         self.editor.drive(&mut self.app, &mut self.docs);
         self.focus_quick();
         if let Some(doc) = self.docs.get_mut(&WindowKind::History.id()) {
@@ -467,7 +442,6 @@ impl RuntimeProgram for Host {
             sticker_gate: StickerGate::default(),
             last_keystroke: None,
         };
-        host.sync_input_window_state();
         host.stickers.ensure_window(
             WindowKind::Input.id(),
             context.gpu(),
@@ -651,9 +625,8 @@ impl RuntimeProgram for Host {
                         self.app.shell.quick,
                         crate::windows::QuickBarState::Visible { .. }
                     )
-                    && let Ok(msg) = Msg::QuickHide.into_domain()
                 {
-                    self.app.update(msg);
+                    self.app.hide_quick_preserving_draft();
                 }
             }
             WindowEvent::Moved { id, geometry } => {
@@ -705,6 +678,7 @@ impl RuntimeProgram for Host {
                     }
                 }
                 Some(WindowKind::Script) => {
+                    self.app.ui.script_form.set(None);
                     self.app.shell.windows.close_script();
                 }
                 Some(WindowKind::Input) => {
@@ -834,9 +808,6 @@ impl RuntimeProgram for Host {
             &input.event.payload,
         ) == Some(true)
         {
-            return Ok(self.finish());
-        }
-        if WindowKind::from_id(id) == Some(WindowKind::Input) && self.sync_input_window_state() {
             return Ok(self.finish());
         }
         Ok(RuntimeProgramUpdate::default())
@@ -1647,7 +1618,7 @@ mod tests {
     }
 
     #[test]
-    fn input_frame_policy_ticks_ui_now_only_while_onboarding_animates() {
+    fn input_frame_policy_stays_on_demand_even_during_onboarding() {
         let mut settings = nanatype_settings::Settings::default();
         settings.general.onboarding_done = false;
         let ui = crate::ui::Ui::new(
@@ -1680,10 +1651,10 @@ mod tests {
         let follow = overflow::Follow::default();
         let pager = overflow::Pager::default();
         let policy = frame_policy(ui, Some(WindowKind::Input), now + 100, &follow, &pager);
-        assert!(policy.tick_clock);
-        assert!(matches!(policy.demand, FrameDemand::Continuous(_)));
+        assert!(!policy.tick_clock);
+        assert!(matches!(policy.demand, FrameDemand::OnDemand));
         policy.advance(now + 100, false);
-        assert_eq!(ui.now.get_untracked(), now + 100);
+        assert_eq!(ui.now.get_untracked(), 100);
 
         ui.settings
             .update(|s| Arc::make_mut(s).general.onboarding_done = true);

@@ -205,17 +205,48 @@ pub fn state_badge(ui: Ui, read: impl Fn() -> LinkState + Send + Sync + Copy + '
 
 /// The Bilibili switch's badge: whichever source carries its chat.
 pub fn bilibili_badge(ui: Ui) -> AnyView {
-    chat_badge(ui, move || {
+    let get = move || {
         use nanatype_settings::{BilibiliLink, BilibiliSource};
         let b = ui.settings.with(|s| s.integrations.bilibili.clone());
+        let no_link = b.enabled && b.source == BilibiliSource::Link;
         ui.chat_source.with(|cs| {
             let slot = match (&b.source, b.link) {
                 (BilibiliSource::Comet, _) => cs.get(BliveFeedKind::Comet),
                 (_, BilibiliLink::Laplace) => cs.get(BliveFeedKind::Laplace),
                 (_, BilibiliLink::Blivechat) => cs.get(BliveFeedKind::Blivechat),
             };
-            (slot.text.clone(), slot.link)
+            (slot.text.clone(), slot.link, no_link)
         })
+    };
+    let describe = move || {
+        let locale = ui.locale.get();
+        let (line, link, enabled_link) = get();
+        let unconfigured = enabled_link
+            && link == crate::ui::danmaku::Link::Off
+            && (line.is_empty()
+                || line == I18N.t_in(locale, "int-status-off")
+                || line == I18N.t_in(locale, "chat-status-no-room"));
+        let text = if unconfigured {
+            I18N.t_in(locale, "chat-status-no-room")
+        } else if line.is_empty() {
+            I18N.t_in(locale, "int-status-off")
+        } else {
+            line
+        };
+        let tone = if unconfigured {
+            StatusTone::Warning
+        } else {
+            match link {
+                crate::ui::danmaku::Link::Off => StatusTone::Neutral,
+                crate::ui::danmaku::Link::Connecting => StatusTone::Warning,
+                crate::ui::danmaku::Link::Connected => StatusTone::Success,
+                crate::ui::danmaku::Link::Error => StatusTone::Danger,
+            }
+        };
+        (text, tone)
+    };
+    breathing_badge(ui, describe, move || {
+        get().1 == crate::ui::danmaku::Link::Connecting
     })
 }
 
@@ -842,11 +873,12 @@ fn text_field(
 /// A colour well and its hex value; the hex is in the mono role.
 pub fn color(
     ui: Ui,
-    fallback: Rgba8,
+    fallback: impl Fn(&nanatype_theme::Skin) -> Rgba8 + Send + Sync + Copy + 'static,
     get: fn(&Settings) -> Option<Rgba8>,
     set: fn(&mut Settings, Option<Rgba8>),
 ) -> AnyView {
-    let start = get(&ui.settings.get_untracked()).unwrap_or(fallback);
+    let default = ui.skin.with_untracked(|sk| fallback(sk));
+    let start = get(&ui.settings.get_untracked()).unwrap_or(default);
     widget(
         Stack::row(0.0)
             .width(LengthSpec::Px(field::MD))
@@ -855,7 +887,8 @@ pub fn color(
     .children(
         widget(ColorField::new(crate::ui::c(start)).size(ControlSize::Small))
             .bind(move |f: &mut ColorField| {
-                let want = crate::ui::c(ui.settings.with(|s| get(s)).unwrap_or(fallback));
+                let default = ui.skin.with(|sk| fallback(sk));
+                let want = crate::ui::c(ui.settings.with(|s| get(s)).unwrap_or(default));
                 if !f.opened && f.value != want {
                     *f = f.clone().value(want);
                 }

@@ -25,7 +25,7 @@ pub struct ShellState {
     pub windows: WindowManager,
     pub geometry_save_scheduled: bool,
     pub quick: QuickBarState,
-    pub summoned: bool,
+    pub input_visible: bool,
     pub output: OutputManager,
     pub(super) backup: super::backup::Backup,
     pub next_notice: u64,
@@ -62,7 +62,6 @@ impl SettingsSections {
     pub const OUTPUT: Self = Self(1 << 17);
     pub const PLUGINS: Self = Self(1 << 18);
     pub const SPEAKER: Self = Self(1 << 19);
-    pub const CHARACTERS: Self = Self(1 << 20);
     pub const SPEECH: Self = Self(1 << 21);
     pub const TTS_OFF: Self = Self(1 << 22);
     pub const CORE_CONFIG: Self = Self(1 << 23);
@@ -173,11 +172,6 @@ impl SettingsSections {
         }
         if prev.general.active_character() != next.general.active_character() {
             s.insert(Self::SPEAKER);
-        }
-        if prev.general.characters != next.general.characters
-            || prev.general.character != next.general.character
-        {
-            s.insert(Self::CHARACTERS);
         }
         if prev.tts.enabled && !next.tts.enabled {
             s.insert(Self::TTS_OFF);

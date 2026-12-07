@@ -370,7 +370,7 @@ impl App {
             ScriptMsg::Close => self.close_script(),
             ScriptMsg::Back | ScriptMsg::Skip | ScriptMsg::Jump(_) | ScriptMsg::Restart => {
                 if !self.script_mode() {
-                    return;
+                    self.edit(|s| s.general.input_mode = InputMode::Script);
                 }
                 let Some(script) = self.session.script.script.as_mut() else {
                     return;

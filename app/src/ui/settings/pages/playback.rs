@@ -34,7 +34,7 @@ fn sound_pack(ui: Ui) -> AnyView {
     controls(vec![
         picker,
         icon_action(ui, "sound-pack-import", ti::FILE_IMPORT, || {
-            Msg::PickFile(FileTarget::ImportSkin)
+            Msg::PickFile(FileTarget::ImportPackage)
         }),
         icon_action(ui, "sound-pack-folder", ti::FOLDER_OPEN, move || {
             Msg::OpenFolder(packages.clone())
@@ -251,14 +251,6 @@ pub(super) fn playback(ui: Ui) -> AnyView {
 }
 
 pub(super) fn sound(ui: Ui) -> AnyView {
-    let mut devices = vec![("default".to_owned(), ui.now_t("playback-device-default"))];
-    devices.extend(
-        ui.audio_status
-            .get_untracked()
-            .devices
-            .iter()
-            .map(|d| (d.clone(), d.clone())),
-    );
     // The sounds every line makes first; then typing and keystroke
     // sounds, whose own settings fold away with their switches.
     section_with(
@@ -283,9 +275,26 @@ pub(super) fn sound(ui: Ui) -> AnyView {
                             ui,
                             "playback-device",
                             None,
-                            select(
+                            live_select(
                                 ui,
-                                devices,
+                                move || {
+                                    let chosen = ui.settings.with(|s| s.sound.device.clone());
+                                    let mut devices = vec![(
+                                        "default".to_owned(),
+                                        ui.now_t("playback-device-default"),
+                                    )];
+                                    let available = ui.audio_status.get().devices.clone();
+                                    devices.extend(
+                                        available.iter().map(|d| (d.clone(), d.clone())),
+                                    );
+                                    if let Some(saved) = chosen
+                                        && !saved.is_empty()
+                                        && !available.iter().any(|d| d == &saved)
+                                    {
+                                        devices.push((saved.clone(), saved));
+                                    }
+                                    devices
+                                },
                                 |s| s.sound.device.clone().unwrap_or_else(|| "default".into()),
                                 |s, v| s.sound.device = (v != "default").then(|| v.to_owned()),
                             ),

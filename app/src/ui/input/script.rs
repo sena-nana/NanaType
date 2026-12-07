@@ -1,7 +1,7 @@
 //! Script mode in the input window: the bar over the editor, the lines that
 //! follow under it, the sidebar's outline and the import form that takes the
 //! editor's place while it is open.
-use super::toolbar::{menu, tool};
+use super::toolbar::{menu, tool, tool_button};
 use super::*;
 use crate::app::script::{Form, View};
 use crate::msg::{ScriptMsg, WindowMsg};
@@ -138,6 +138,21 @@ fn progress(ui: Ui, view: &View) -> String {
     }
 }
 
+fn step_tool(
+    ui: Ui,
+    icon: nana_ui::Icon,
+    label_key: &'static str,
+    disabled: bool,
+    step: fn() -> ScriptMsg,
+) -> AnyView {
+    let label = ui.now_t(label_key);
+    let mut b = tool_button(icon, label.clone(), label);
+    b.disabled = disabled;
+    widget(b)
+        .on_cx(move |_, _: &Activate, cx| cx.dispatch_program_all(msg(step())))
+        .into_any()
+}
+
 /// Compact 1-line script bar above the editor in `InputMode::Script`.
 pub(super) fn bar(ui: Ui) -> AnyView {
     let open_script_btn = move || {
@@ -223,8 +238,20 @@ pub(super) fn bar(ui: Ui) -> AnyView {
                     Type::Small,
                     SemanticColorRole::AccentOnSoft,
                 ),
-                tool(ui, ti::ARROW_UP, "script-back", || msg(ScriptMsg::Back)),
-                tool(ui, ti::ARROW_DOWN, "script-skip", || msg(ScriptMsg::Skip)),
+                step_tool(
+                    ui,
+                    ti::ARROW_UP,
+                    "script-back",
+                    view.cursor == 0,
+                    || ScriptMsg::Back,
+                ),
+                step_tool(
+                    ui,
+                    ti::ARROW_DOWN,
+                    "script-skip",
+                    view.finished(),
+                    || ScriptMsg::Skip,
+                ),
                 menu(ti::DOTS, ui.now_t("script-menu"), open, items),
                 open_script_btn(),
             ))
@@ -342,8 +369,20 @@ pub(super) fn window(ui: Ui) -> AnyView {
             .children((
                 title,
                 label(progress(ui, view), Type::Small, SemanticColorRole::Muted),
-                tool(ui, ti::ARROW_UP, "script-back", || msg(ScriptMsg::Back)),
-                tool(ui, ti::ARROW_DOWN, "script-skip", || msg(ScriptMsg::Skip)),
+                step_tool(
+                    ui,
+                    ti::ARROW_UP,
+                    "script-back",
+                    view.cursor == 0,
+                    || ScriptMsg::Back,
+                ),
+                step_tool(
+                    ui,
+                    ti::ARROW_DOWN,
+                    "script-skip",
+                    view.finished(),
+                    || ScriptMsg::Skip,
+                ),
                 tool(ui, ti::REFRESH, "script-restart", || {
                     msg(ScriptMsg::Restart)
                 }),
@@ -416,6 +455,17 @@ pub(super) fn window(ui: Ui) -> AnyView {
                     )
                     .key("input-script-outline-read")
                     .on(move |_: &Activate| show_read.set(true))
+                    .into_any(),
+                );
+            } else if *show_read_now && view.cursor > OUTLINE_CONTEXT {
+                rows.push(
+                    widget(
+                        Button::new(ui.now_t("script-read-collapse"))
+                            .kind(ButtonKind::Ghost)
+                            .size(ControlSize::Small),
+                    )
+                    .key("input-script-outline-read")
+                    .on(move |_: &Activate| show_read.set(false))
                     .into_any(),
                 );
             }
@@ -502,6 +552,42 @@ pub(super) fn window(ui: Ui) -> AnyView {
         },
     );
 
+    let mode_banner = dynamic(
+        move || ui.locale.get(),
+        move |_| {
+            widget(Stack::column(0.0).width(LengthSpec::Fill).with_layout(|l| {
+                l.flex_shrink = Some(0.0);
+            }))
+            .key("script-inactive-banner")
+            .children((
+                widget(
+                    Stack::row(0.0)
+                        .wrap(true)
+                        .gap_step(gap::step::TIGHT)
+                        .padding_step(inset::step::BAR_X, inset::step::CHIP_Y)
+                        .surface(SemanticColorRole::AccentSoft)
+                        .align(AlignSpec::Center)
+                        .width(LengthSpec::Fill),
+                )
+                .children((
+                    widget(Stack::row(0.0).with_layout(grow_shrink)).children(widget(
+                        Text::new(ui.now_t("script-inactive-hint"))
+                            .style(Type::Small.style())
+                            .color(SemanticColorRole::AccentOnSoft),
+                    )),
+                    crate::ui::kit::button(ui.now_t("script-resume"), || {
+                        Msg::Edit(Box::new(|s: &mut Settings| {
+                            s.general.input_mode = InputMode::Script;
+                        }))
+                    }),
+                )),
+                crate::ui::kit::rule(),
+            ))
+            .into_any()
+        },
+    )
+    .visible(move || !script_mode(ui) && ui.script.with(Option::is_some));
+
     let outline_pane = widget(
         Stack::fill_column(0.0).with_layout(|l| {
             l.min_height = Some(LengthSpec::Px(0.0));
@@ -511,6 +597,7 @@ pub(super) fn window(ui: Ui) -> AnyView {
     .visible(move || !form_open(ui))
     .children((
         controls_header,
+        mode_banner,
         empty_center,
         widget(ScrollView::new(ScrollAxes::Vertical).with_layout(|l| {
             l.width = Some(LengthSpec::Fill);

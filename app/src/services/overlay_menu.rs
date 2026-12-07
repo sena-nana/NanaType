@@ -128,7 +128,7 @@ impl Snapshot {
                 .any(|skin| skin.id == *id && skin.error.is_none()),
             Action::Continue | Action::Skip => {
                 self.kind == WindowKind::Display
-                    && self.settings.general.input_mode == InputMode::Compose
+                    && self.settings.general.input_mode != InputMode::Mirror
             }
             Action::ClearDisplay => self.kind == WindowKind::Display,
             Action::VerticalText => self.kind == WindowKind::Display,

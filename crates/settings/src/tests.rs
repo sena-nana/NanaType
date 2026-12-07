@@ -1968,23 +1968,37 @@ fn separate_danmaku_defaults_sanitize_and_toggle_lock() {
     assert_eq!(s.overlays.peer_display.lock, Lock::Locked);
     assert_eq!(s.overlays.history.lock, Lock::Locked);
     assert_eq!(s.overlays.danmaku.lock, Lock::Locked);
+    assert!(s.overlays.any_locked());
     s.overlays.toggle_lock();
     assert_eq!(s.overlays.danmaku.lock, Lock::Interactive);
+    assert!(!s.overlays.any_locked());
+
+    // Locking only history or danmaku makes any_locked() true and toggle_lock() unlocks all.
+    s.overlays.history.lock = Lock::Locked;
+    assert!(s.overlays.any_locked());
+    s.overlays.toggle_lock();
+    assert!(!s.overlays.any_locked());
+    assert_eq!(s.overlays.display.lock, Lock::Interactive);
+    assert_eq!(s.overlays.history.lock, Lock::Interactive);
 }
 
 #[test]
-fn default_overlays_keep_only_input_visible() {
+fn default_overlays_keep_input_and_display_visible() {
     for s in [
         Settings::default(),
         serde_json::from_str::<Settings>("{}").unwrap(),
-        serde_json::from_str::<Settings>(r#"{"schema":2,"overlays":{"display":{}}}"#).unwrap(),
+        serde_json::from_str::<Settings>(r#"{"schema":2,"overlays":{}}"#).unwrap(),
     ] {
         assert!(s.overlays.input.visible);
-        assert!(!s.overlays.display.visible);
+        assert!(s.overlays.display.visible);
         assert!(!s.overlays.peer_display.visible);
         assert!(!s.overlays.history.visible);
         assert!(!s.overlays.danmaku.visible);
     }
+    let explicit_empty: Settings =
+        serde_json::from_str(r#"{"schema":2,"overlays":{"display":{}}}"#).unwrap();
+    assert!(explicit_empty.overlays.input.visible);
+    assert!(!explicit_empty.overlays.display.visible);
 }
 
 #[test]
@@ -2138,7 +2152,7 @@ fn close_action_defaults_to_ask_and_round_trips_and_onboarding_is_four_steps() {
     assert_eq!(ONBOARDING_STEPS, 4);
     let mut s = Settings::default();
     assert_eq!(s.general.close_action, CloseAction::Ask);
-    assert!(!s.overlays.display.visible);
+    assert!(s.overlays.display.visible);
     assert!(!s.general.input_skin_preview);
 
     s.general.onboarding_step = 4;

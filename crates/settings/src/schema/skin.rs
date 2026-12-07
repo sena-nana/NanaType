@@ -337,11 +337,19 @@ fn default_input_overlay() -> OverlaySettings {
     }
 }
 
+fn default_display_overlay() -> OverlaySettings {
+    OverlaySettings {
+        visible: true,
+        ..OverlaySettings::default()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Overlays {
     #[serde(default = "default_input_overlay")]
     pub input: OverlaySettings,
+    #[serde(default = "default_display_overlay")]
     pub display: OverlaySettings,
     pub peer_display: OverlaySettings,
     pub history: OverlaySettings,
@@ -352,7 +360,7 @@ impl Default for Overlays {
     fn default() -> Self {
         Self {
             input: default_input_overlay(),
-            display: OverlaySettings::default(),
+            display: default_display_overlay(),
             peer_display: OverlaySettings::default(),
             history: OverlaySettings::default(),
             danmaku: OverlaySettings::default(),
@@ -361,10 +369,21 @@ impl Default for Overlays {
 }
 
 impl Overlays {
+    /// Whether any broadcast overlay is locked (click-through).
+    pub fn any_locked(&self) -> bool {
+        [
+            self.display.lock,
+            self.peer_display.lock,
+            self.history.lock,
+            self.danmaku.lock,
+        ]
+        .contains(&Lock::Locked)
+    }
+
     /// Lock the display, partner, history and danmaku overlays (clicks pass
-    /// through them), or unlock them all when the display is locked.
+    /// through them), or unlock them all when any broadcast overlay is locked.
     pub fn toggle_lock(&mut self) {
-        let lock = if self.display.lock == Lock::Locked {
+        let lock = if self.any_locked() {
             Lock::Interactive
         } else {
             Lock::Locked

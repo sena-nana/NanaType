@@ -36,7 +36,7 @@ pub enum WindowKind {
 
 /// Height of the input window's compact authoring toolbar inside the composer card.
 pub const TOOLBAR_H: f32 = 34.0;
-pub const INPUT_SIZE: (f32, f32) = (440.0, 520.0);
+pub const INPUT_SIZE: (f32, f32) = (480.0, 560.0);
 pub const INPUT_ACTIONS_H: f32 = 36.0;
 pub const INPUT_MIN: (f64, f64) = (360.0, 380.0);
 /// Companion script outline window default and minimum size.
@@ -536,21 +536,18 @@ pub struct WindowSpec {
     pub desired: Desired,
 }
 
-/// Apply an explicit show/hide action while preserving summon-mode preference.
-pub(crate) fn set_input_visibility(s: &mut Settings, summoned: &mut bool, visible: bool) {
-    *summoned = visible;
-    if visible || s.general.input_presence == InputPresence::Resident {
-        s.overlays.input.visible = visible;
+/// Apply an explicit show/hide action while preserving persistent settings.
+pub(crate) fn set_input_visibility(s: &mut Settings, input_visible: &mut bool, visible: bool) {
+    *input_visible = visible;
+    if visible {
+        s.overlays.input.visible = true;
     }
 }
 
-pub fn desired(kind: WindowKind, skin: &Skin, s: &Settings, input_summoned: bool) -> Desired {
+pub fn desired(kind: WindowKind, skin: &Skin, s: &Settings, input_visible: bool) -> Desired {
     let o = kind.overlay(s);
     let visible = match kind {
-        WindowKind::Input => {
-            s.overlays.input.visible
-                && (s.general.input_presence == InputPresence::Resident || input_summoned)
-        }
+        WindowKind::Input => input_visible,
         WindowKind::Settings | WindowKind::Script => true,
         // Shown by [`QuickBarState`] / [`WindowManager::tray_hint_wanted`].
         WindowKind::Quick | WindowKind::TrayHint => false,
@@ -620,14 +617,6 @@ pub struct WindowManager {
     pub script_wanted: bool,
     /// System-tray guide popup visibility.
     tray_hint_wanted: bool,
-    /// Temporary extra height requested for `WindowKind::Input` upper live chat pane.
-    input_extra_height: f32,
-    /// Extra height currently applied to `WindowKind::Input`.
-    applied_input_extra: f32,
-    /// Saved compact frame of `WindowKind::Input` before upward chat expansion.
-    input_base_frame: Option<Placement>,
-    /// Last expanded bounds emitted for `WindowKind::Input` to filter echo moves/resizes.
-    applied_input_bounds: Option<Placement>,
     /// Monotonic counter for debounced non-Windows edge-snap timers.
     input_snap_epoch: u64,
     /// Last snapped `(x, y)` position to avoid re-triggering on echo `Moved` events.
@@ -648,35 +637,8 @@ pub fn snap_input_frame(frame: Placement, monitors: &[MonitorInfo]) -> Option<(f
     ((sx - frame.x).abs() > 0.5 || (sy - frame.y).abs() > 0.5).then_some((sx, sy))
 }
 
-fn approx_eq_frame(a: Placement, b: Placement) -> bool {
-    (a.x - b.x).abs() <= 1.5
-        && (a.y - b.y).abs() <= 1.5
-        && (a.w - b.w).abs() <= 1.5
-        && (a.h - b.h).abs() <= 1.5
-}
-
 fn overlaps(a: Placement, b: Placement) -> bool {
     a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y
-}
-
-fn expanded_input_frame(base: Placement, extra: f32, monitors: &[MonitorInfo]) -> Placement {
-    let mut target_h = base.h + f64::from(extra);
-    let mut target_y = base.y - f64::from(extra);
-    if let Some(m) = nanatype_settings::monitor_for(monitors, base)
-        .or_else(|| monitors.iter().find(|m| m.primary))
-        .or_else(|| monitors.first())
-    {
-        let [_, my, _, mh] = m.work_area;
-        target_h = target_h.min(mh.max(1.0));
-        let bottom = (base.y + base.h).min(my + mh);
-        target_y = (bottom - target_h).max(my);
-    }
-    Placement {
-        x: base.x,
-        y: target_y,
-        w: base.w,
-        h: target_h,
-    }
 }
 
 impl WindowManager {
@@ -709,18 +671,6 @@ impl WindowManager {
 
     pub fn is_script_open(&self) -> bool {
         self.is_open(WindowKind::Script)
-    }
-
-    pub fn set_input_extra_height(&mut self, extra: f32) {
-        self.input_extra_height = if extra.is_finite() && extra > 0.0 {
-            extra
-        } else {
-            0.0
-        };
-    }
-
-    pub fn input_extra_height(&self) -> f32 {
-        self.input_extra_height
     }
 
     pub fn request_settings(&mut self) {
@@ -818,11 +768,6 @@ impl WindowManager {
             WindowKind::Settings => self.settings_wanted = false,
             WindowKind::TrayHint => self.tray_hint_wanted = false,
             WindowKind::Script => self.script_wanted = false,
-            WindowKind::Input => {
-                self.applied_input_extra = 0.0;
-                self.applied_input_bounds = None;
-                self.input_base_frame = None;
-            }
             _ => {}
         }
     }
@@ -860,41 +805,8 @@ impl WindowManager {
             w: f64::from(size.0),
             h: f64::from(size.1),
         };
-        if kind == WindowKind::Input && self.applied_input_extra > 0.0 {
-            let slot = self.slots.entry(kind).or_default();
-            slot.frame = Some(frame);
-            if self
-                .applied_input_bounds
-                .is_some_and(|exp| approx_eq_frame(exp, frame))
-            {
-                return;
-            }
-            if let (Some(base), Some(exp)) =
-                (self.input_base_frame.as_mut(), self.applied_input_bounds)
-            {
-                let dx = frame.x - exp.x;
-                let dy_bottom = (frame.y + frame.h) - (exp.y + exp.h);
-                let dw = frame.w - exp.w;
-                if dx.abs() <= 0.5 && dy_bottom.abs() <= 0.5 && dw.abs() <= 0.5 {
-                    return;
-                }
-                base.x += dx;
-                base.y += dy_bottom;
-                base.w = (base.w + dw).max(INPUT_MIN.0);
-                self.applied_input_bounds = Some(frame);
-                if slot.placed && !self.monitors.is_empty() {
-                    let compact = *base;
-                    self.geometry.remember(&self.monitors, kind.key(), compact);
-                    self.geometry_dirty = true;
-                }
-            }
-            return;
-        }
         let slot = self.slots.entry(kind).or_default();
         slot.frame = Some(frame);
-        if kind == WindowKind::Input && slot.placed {
-            self.input_base_frame = Some(frame);
-        }
         if slot.placed
             && prev != Some(frame)
             && !matches!(
@@ -917,8 +829,7 @@ impl WindowManager {
         let [px, py, pw, ph] = primary.work_area;
         let margin = 24.0;
         let input_rect = self
-            .input_base_frame
-            .or_else(|| self.frame(WindowKind::Input))
+            .frame(WindowKind::Input)
             .or_else(|| self.geometry.restore(&self.monitors, WindowKind::Input.key()))
             .unwrap_or_else(|| {
                 let iw = f64::from(INPUT_SIZE.0);
@@ -991,7 +902,10 @@ impl WindowManager {
         let margin = 24.0;
         let (px, py) = match kind {
             WindowKind::Input => (x + (w - sw) / 2.0, y + h - sh - margin),
-            WindowKind::Display => (x + (w - sw) / 2.0, y + h * 0.55 - sh / 2.0),
+            WindowKind::Display => (
+                x + (w - sw) / 2.0,
+                y + margin + ((h - f64::from(INPUT_SIZE.1) - 2.0 * margin - sh) * 0.5).max(0.0),
+            ),
             WindowKind::History => (x + w - sw - margin, y + (h - sh) / 2.0),
             WindowKind::Danmaku => (x + margin, y + (h - sh) / 2.0),
             WindowKind::Settings => (x + (w - sw) / 2.0, y + (h - sh) / 2.0),
@@ -1005,11 +919,6 @@ impl WindowManager {
     pub fn forget(&mut self, kind: WindowKind) {
         self.geometry.forget(kind.key());
         self.geometry_dirty = true;
-        if kind == WindowKind::Input {
-            self.input_base_frame = None;
-            self.applied_input_extra = 0.0;
-            self.applied_input_bounds = None;
-        }
         if let Some(slot) = self.slots.get_mut(&kind) {
             slot.placed = false;
             slot.applied = None;
@@ -1021,9 +930,6 @@ impl WindowManager {
     pub fn replace_geometry(&mut self, geometry: GeometryStore) {
         self.geometry = geometry;
         self.geometry_dirty = true;
-        self.input_base_frame = None;
-        self.applied_input_extra = 0.0;
-        self.applied_input_bounds = None;
         for slot in self.slots.values_mut() {
             slot.placed = false;
             slot.applied = None;
@@ -1040,7 +946,7 @@ impl WindowManager {
         settings: &Settings,
         locale: nanatype_i18n::Locale,
         system_text: Option<f32>,
-        input_summoned: bool,
+        input_visible: bool,
         quick_visible: bool,
     ) -> Vec<WindowCommand> {
         let mut out = Vec::new();
@@ -1049,7 +955,7 @@ impl WindowManager {
         let focus_requests = self.take_focus_requests();
 
         for kind in WindowKind::ALL {
-            let mut d = desired(kind, skin, settings, input_summoned);
+            let mut d = desired(kind, skin, settings, input_visible);
             d.size = own_size(kind, zoom(kind, settings, system_text))
                 .unwrap_or_else(|| size_of(kind, skin, settings));
             if kind == WindowKind::Danmaku && !settings.history.chat.separate {
@@ -1165,70 +1071,19 @@ impl WindowManager {
                     (_, Some(p)) => ((p.x as f32, p.y as f32), d.size),
                     (_, None) => (default.unwrap_or((100.0, 100.0)), d.size),
                 };
-                if kind == WindowKind::Input {
-                    let base = Placement {
+                out.push(WindowCommand::SetBounds {
+                    id,
+                    position: pos,
+                    size,
+                });
+                if let Some(slot) = self.slots.get_mut(&kind) {
+                    slot.placed = true;
+                    slot.frame.get_or_insert(Placement {
                         x: f64::from(pos.0),
                         y: f64::from(pos.1),
                         w: f64::from(size.0),
                         h: f64::from(size.1),
-                    };
-                    self.input_base_frame = Some(base);
-                    if self.input_extra_height > 0.0 {
-                        let expanded =
-                            expanded_input_frame(base, self.input_extra_height, &self.monitors);
-                        self.applied_input_extra = self.input_extra_height;
-                        self.applied_input_bounds = Some(expanded);
-                        out.push(WindowCommand::SetBounds {
-                            id,
-                            position: (expanded.x as f32, expanded.y as f32),
-                            size: (expanded.w as f32, expanded.h as f32),
-                        });
-                    } else {
-                        self.applied_input_extra = 0.0;
-                        self.applied_input_bounds = None;
-                        out.push(WindowCommand::SetBounds {
-                            id,
-                            position: pos,
-                            size,
-                        });
-                    }
-                } else {
-                    out.push(WindowCommand::SetBounds {
-                        id,
-                        position: pos,
-                        size,
                     });
-                }
-                if let Some(slot) = self.slots.get_mut(&kind) {
-                    slot.placed = true;
-                }
-            } else if kind == WindowKind::Input
-                && (self.input_extra_height - self.applied_input_extra).abs() > 0.5
-            {
-                let base = self.input_base_frame.or(slot.frame);
-                if let Some(base) = base {
-                    if self.input_base_frame.is_none() {
-                        self.input_base_frame = Some(base);
-                    }
-                    if self.input_extra_height > 0.0 {
-                        let expanded =
-                            expanded_input_frame(base, self.input_extra_height, &self.monitors);
-                        self.applied_input_extra = self.input_extra_height;
-                        self.applied_input_bounds = Some(expanded);
-                        out.push(WindowCommand::SetBounds {
-                            id,
-                            position: (expanded.x as f32, expanded.y as f32),
-                            size: (expanded.w as f32, expanded.h as f32),
-                        });
-                    } else {
-                        self.applied_input_extra = 0.0;
-                        self.applied_input_bounds = None;
-                        out.push(WindowCommand::SetBounds {
-                            id,
-                            position: (base.x as f32, base.y as f32),
-                            size: (base.w as f32, base.h as f32),
-                        });
-                    }
                 }
             } else if prev.as_ref().is_some_and(|p| p.size != d.size)
                 && prev.as_ref().is_some_and(|p| pins_size(kind, p.resizable))
@@ -1466,12 +1321,12 @@ mod tests {
         for mode in [InputPresence::Resident, InputPresence::Summon] {
             let mut s = Settings::default();
             s.general.input_presence = mode;
-            let mut summoned = true;
-            set_input_visibility(&mut s, &mut summoned, false);
-            assert!(!desired(WindowKind::Input, &skin, &s, summoned).visible);
-            assert_eq!(s.overlays.input.visible, mode == InputPresence::Summon);
-            set_input_visibility(&mut s, &mut summoned, true);
-            assert!(desired(WindowKind::Input, &skin, &s, summoned).visible);
+            let mut input_visible = true;
+            set_input_visibility(&mut s, &mut input_visible, false);
+            assert!(!desired(WindowKind::Input, &skin, &s, input_visible).visible);
+            assert!(s.overlays.input.visible, "hiding must not persist false");
+            set_input_visibility(&mut s, &mut input_visible, true);
+            assert!(desired(WindowKind::Input, &skin, &s, input_visible).visible);
             assert_eq!(s.general.input_presence, mode);
         }
     }
@@ -1480,15 +1335,15 @@ mod tests {
     fn default_overlays_receive_gestures_and_keep_user_sizes() {
         let skin = skin();
         let s = Settings::default();
-        assert!(desired(WindowKind::Input, &skin, &s, false).visible);
+        assert!(desired(WindowKind::Input, &skin, &s, true).visible);
         for kind in [
             WindowKind::Display,
             WindowKind::History,
             WindowKind::Danmaku,
         ] {
             assert_eq!(kind.overlay(&s).unwrap().lock, Lock::Interactive);
-            let d = desired(kind, &skin, &s, false);
-            assert!(!d.visible);
+            let d = desired(kind, &skin, &s, true);
+            assert_eq!(d.visible, kind == WindowKind::Display);
             assert!(!d.passthrough);
             assert!(d.resizable);
             assert!(!pins_size(kind, d.resizable));
@@ -1777,7 +1632,7 @@ mod tests {
             &s,
             nanatype_i18n::Locale::ZhCn,
             None,
-            false,
+            true,
             false,
         );
         assert!(cmds.iter().any(|cmd| matches!(
@@ -1791,11 +1646,11 @@ mod tests {
             &s,
             nanatype_i18n::Locale::ZhCn,
             None,
-            false,
+            true,
             false,
         );
 
-        let input_frame = manager.input_base_frame.unwrap();
+        let input_frame = manager.frame(WindowKind::Input).unwrap();
         let (script_x, script_y) = manager
             .default_place(WindowKind::Script, SCRIPT_SIZE)
             .unwrap();
@@ -1839,7 +1694,7 @@ mod tests {
         });
 
         // Legacy 640x180 compact strip saved near the bottom edge migrates to
-        // the new 440x520 IM size, clamped inside the monitor work area.
+        // the new 480x560 IM size, clamped inside the monitor work area.
         manager.geometry.remember(
             &manager.monitors,
             WindowKind::Input.key(),
@@ -1857,14 +1712,14 @@ mod tests {
             &s,
             nanatype_i18n::Locale::ZhCn,
             None,
-            false,
+            true,
             false,
         );
         assert!(cmds.iter().any(|cmd| matches!(
             cmd,
             WindowCommand::SetBounds { id, position, size }
                 if *id == WindowKind::Input.id()
-                    && *position == (200.0, 512.0)
+                    && *position == (200.0, 472.0)
                     && *size == INPUT_SIZE
         )));
         assert!(manager.geometry_dirty);
@@ -1874,7 +1729,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             (migrated.x, migrated.y, migrated.w, migrated.h),
-            (200.0, 512.0, f64::from(INPUT_SIZE.0), f64::from(INPUT_SIZE.1))
+            (200.0, 472.0, f64::from(INPUT_SIZE.0), f64::from(INPUT_SIZE.1))
         );
 
         // An existing IM-sized frame (>= INPUT_MIN) is preserved as-is.

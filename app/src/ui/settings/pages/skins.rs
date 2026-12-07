@@ -108,7 +108,6 @@ pub(super) fn library(ui: Ui) -> AnyView {
 /// interface's effects. The library opens from the header.
 pub(super) fn skins(ui: Ui) -> AnyView {
     let previewing: Signal<Option<String>> = signal(None);
-    let fallback = ui.skin.get_untracked();
     crate::ui::kit::sections((
         section(
             ui,
@@ -131,7 +130,7 @@ pub(super) fn skins(ui: Ui) -> AnyView {
                         None,
                         color(
                             ui,
-                            fallback.dialogue.nameplate.color,
+                            |sk| sk.dialogue.nameplate.color,
                             |s| s.skin.overrides.name_color,
                             |s, v| s.skin.overrides.name_color = v,
                         ),
@@ -145,7 +144,7 @@ pub(super) fn skins(ui: Ui) -> AnyView {
                         None,
                         color(
                             ui,
-                            fallback.dialogue.box_.color,
+                            |sk| sk.dialogue.box_.color,
                             |s| s.skin.overrides.box_color,
                             |s, v| s.skin.overrides.box_color = v,
                         ),
@@ -159,7 +158,7 @@ pub(super) fn skins(ui: Ui) -> AnyView {
                         None,
                         color(
                             ui,
-                            fallback.chrome.accent,
+                            |sk| sk.chrome.accent,
                             |s| s.skin.overrides.accent,
                             |s, v| s.skin.overrides.accent = v,
                         ),

@@ -1,6 +1,6 @@
 //! Host-owned widgets and paths generated from a validated, retained value tree.
 use crate::msg::{PackageMsg, SkinMsg};
-use crate::ui::kit::{self, Tone, Type, gap, inset};
+use crate::ui::kit::{self, Tone, Type, gap, icon, inset};
 use crate::{
     msg::{FileTarget, Msg},
     ui::Ui,
@@ -11,11 +11,10 @@ use nana_ui::runtime::view::{
     AnyView, IntoView, Signal, dynamic, segmented_option, signal, widget,
 };
 use nana_ui::runtime::{
-    Activate, Button, Checkbox, IconButton, SegmentedControl, SegmentedOptionChosen, Stack, Switch,
-    Text, ToggleChanged,
+    Activate, Button, Checkbox, Dialog, DialogCloseRequested, IconButton, IconGlyph, ScrollAxes,
+    ScrollView, SegmentedControl, SegmentedOptionChosen, Stack, Switch, Text, ToggleChanged,
 };
-use nana_ui_core::ControlSize;
-use nana_ui_core::{AlignSpec, LengthSpec, SemanticColorRole};
+use nana_ui_core::{AlignSpec, ControlSize, DialogSize, LengthSpec, SemanticColorRole};
 use nanatype_plugins::Mount;
 use std::sync::Arc;
 
@@ -105,7 +104,7 @@ pub fn actions(ui: Ui) -> AnyView {
         kit::tool(
             nana_ui::icons_tabler::DOWNLOAD,
             ui.now_t("packages-import"),
-            || Msg::PickFile(FileTarget::ImportSkin),
+            || Msg::PickFile(FileTarget::ImportPackage),
         ),
     ))
 }
@@ -672,11 +671,6 @@ pub fn settings(ui: Ui) -> AnyView {
     );
     // Sections with nothing in them take no room, so the page keeps one
     // rhythm whichever are showing.
-    let reviewing = move || {
-        ui.plugin_activation.with(Option::is_some)
-            || ui.plugin_activation_busy.get()
-            || ui.plugin_activation_error.with(Option::is_some)
-    };
     let has_commands = move || {
         ui.plugin_views
             .with(|v| v.values().any(|u| !u.commands.is_empty()))
@@ -688,9 +682,6 @@ pub fn settings(ui: Ui) -> AnyView {
         })
     };
     kit::sections((
-        widget(Stack::column(0.0))
-            .visible(reviewing)
-            .children(activation(ui)),
         packages,
         widget(Stack::column(0.0))
             .visible(has_commands)
@@ -699,6 +690,57 @@ pub fn settings(ui: Ui) -> AnyView {
             .visible(has_panels)
             .children(mounted(ui, Mount::Panel)),
     ))
+}
+
+/// Modal [`Dialog`] presenting plugin activation consent inside `settings_window`'s `OverlayHost`.
+pub fn activation_dialog(ui: Ui) -> AnyView {
+    let reviewing = move || {
+        ui.plugin_activation.with(Option::is_some)
+            || ui.plugin_activation_busy.get()
+            || ui.plugin_activation_error.with(Option::is_some)
+    };
+    let body = widget(
+        ScrollView::new(ScrollAxes::Vertical).with_layout(|l| {
+            l.width = Some(LengthSpec::Fill);
+            l.flex_grow = Some(1.0);
+            l.flex_shrink = Some(1.0);
+            l.min_width = Some(LengthSpec::Px(0.0));
+            l.min_height = Some(LengthSpec::Px(0.0));
+        }),
+    )
+    .children(activation(ui));
+
+    let close = widget(
+        IconButton::new(ti::X, ui.now_t("packages-consent-cancel"))
+            .kind(ButtonKind::Ghost)
+            .size(ControlSize::Small)
+            .with_tooltip(ui.now_t("packages-consent-cancel")),
+    )
+    .on_cx(|_, _: &Activate, cx| {
+        cx.dispatch_program_all(Msg::Package(PackageMsg::CancelActivation));
+    });
+
+    widget(Dialog::new(ui.now_t("packages-consent-title")).size(DialogSize::capped(560.0, 88.0)))
+        .key("plugin-activation-dialog")
+        .title_icon(widget(
+            IconGlyph::new(ti::SHIELD_CHECK)
+                .size(icon::MD)
+                .role(SemanticColorRole::Warning)
+                .decorative(),
+        ))
+        .close_action(close)
+        .body(body)
+        .bind(move |d: &mut Dialog| {
+            let title: Arc<str> = ui.now_t("packages-consent-title").into();
+            if d.title != title {
+                d.title = title;
+            }
+        })
+        .open(reviewing)
+        .on_cx(|_, _: &DialogCloseRequested, cx| {
+            cx.dispatch_program_all(Msg::Package(PackageMsg::CancelActivation));
+        })
+        .into_any()
 }
 
 /// [`readable`] in the caption role.

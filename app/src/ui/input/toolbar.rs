@@ -194,14 +194,14 @@ fn toggle(
     ui: Ui,
     icon: nana_ui::runtime::Icon,
     label: &'static str,
-    keys: Option<&'static str>,
+    keys: Option<String>,
     tool_of: fn() -> Tool,
     pressed: fn(&RichSelectionAttrs) -> bool,
 ) -> AnyView {
     widget(tool_button(
         icon,
         ui.now_t(label),
-        with_shortcut(ui.now_t(label), keys),
+        with_shortcut(ui.now_t(label), keys.as_deref()),
     ))
     .bind(move |b: &mut IconButton| {
         let on = ui.sel_attrs.with(pressed);
@@ -602,7 +602,17 @@ pub(super) fn toolbar(ui: Ui) -> AnyView {
             ti::MICROPHONE,
             ui.now_t("wb-voice"),
             move || ui.speech.with(|s| s.phase.active()),
-            || Msg::Speech(crate::msg::SpeechMsg::Toggle),
+            move || {
+                Msg::Speech(
+                    if ui.speech.with_untracked(|s| {
+                        s.phase == nanatype_speech::controller::Phase::Paused
+                    }) {
+                        crate::msg::SpeechMsg::Resume
+                    } else {
+                        crate::msg::SpeechMsg::Toggle
+                    },
+                )
+            },
         )
         .key("input-tb-voice")
         .into_any();
@@ -656,6 +666,12 @@ pub(super) fn toolbar(ui: Ui) -> AnyView {
         .children((voice_btn, voice_options))
         .into_any();
 
+        let input_keys = ui.settings.with_untracked(|s| s.hotkeys.input.clone());
+        let bound_key = |k: nanatype_settings::InputKey| {
+            k.get(&input_keys)
+                .map(|h| h.label(super::super::META_LABEL))
+        };
+
         let clear_btn = widget(tool_button(
             ti::CLEAR_FORMATTING,
             ui.now_t("tb-clear-format"),
@@ -669,7 +685,7 @@ pub(super) fn toolbar(ui: Ui) -> AnyView {
             ui,
             ti::BOLD,
             "tb-bold",
-            Some("Ctrl+B"),
+            bound_key(nanatype_settings::InputKey::Bold),
             || Tool::Bold,
             is_bold,
         );
@@ -688,7 +704,7 @@ pub(super) fn toolbar(ui: Ui) -> AnyView {
                 ui,
                 ti::ITALIC,
                 "tb-italic",
-                Some("Ctrl+I"),
+                bound_key(nanatype_settings::InputKey::Italic),
                 || Tool::Italic,
                 is_italic,
             ));
@@ -698,7 +714,7 @@ pub(super) fn toolbar(ui: Ui) -> AnyView {
                 ui,
                 ti::UNDERLINE,
                 "tb-underline",
-                Some("Ctrl+U"),
+                bound_key(nanatype_settings::InputKey::Underline),
                 || Tool::Underline,
                 is_underline,
             ));

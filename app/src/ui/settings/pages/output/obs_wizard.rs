@@ -136,19 +136,37 @@ fn obs_steps(ui: Ui) -> AnyView {
             ),
         )
     };
+    let alpha_step = dynamic(
+        move || {
+            (
+                ui.locale.get(),
+                ui.settings.with(|s| s.output.display.straight_alpha),
+            )
+        },
+        move |(_, straight)| {
+            let key = if *straight {
+                "output-obs-step-alpha-straight"
+            } else {
+                "output-obs-step-alpha"
+            };
+            let mut text = Type::Body.text(ui.now_t(key));
+            crate::ui::kit::wrap_anywhere(&mut text.style);
+            widget(text).into_any()
+        },
+    );
     let steps: Vec<AnyView> = if cfg!(windows) {
         vec![
             enable(),
             step(2, (body("output-obs-step-plugin"), spout_plugin(ui))),
             step(3, (body("output-obs-step-source"), sender)),
-            step(4, body("output-obs-step-alpha")),
+            step(4, alpha_step),
         ]
     } else if cfg!(target_os = "macos") {
         vec![
             enable(),
             step(2, body("output-obs-step-syphon")),
             step(3, (body("output-obs-step-syphon-source"), sender)),
-            step(4, body("output-obs-step-alpha")),
+            step(4, alpha_step),
         ]
     } else {
         let _ = sender;
@@ -179,15 +197,26 @@ fn obs_steps(ui: Ui) -> AnyView {
             }
         })
         .on(move |_: &Activate| other_open.set(!other_open.get_untracked())),
-        widget(Stack::column(0.0).with_layout(|l| {
-            l.padding_left = Some(LengthSpec::Px(inset::PANEL));
-        }))
+        widget(
+            Stack::column(0.0)
+                .gap_step(gap::step::TIGHT)
+                .with_layout(|l| l.padding_left = Some(LengthSpec::Px(inset::PANEL))),
+        )
         .visible(move || other_open.get())
-        .children(hint(ui.now_t(if cfg!(target_os = "macos") {
-            "output-obs-mac"
-        } else {
-            "output-obs-window"
-        }))),
+        .children((
+            hint(ui.now_t(if cfg!(target_os = "macos") {
+                "output-obs-mac"
+            } else {
+                "output-obs-window"
+            })),
+            button(ui, "output-obs-open-windows-page", || {
+                Msg::Window(crate::msg::WindowMsg::SettingsTarget {
+                    page: crate::ui::settings::Page::LookPlayback,
+                    subtab: 3,
+                    advanced: false,
+                })
+            }),
+        )),
     ));
     widget(Stack::column(0.0).gap_step(gap::step::GROUP))
         .children((steps, other))
@@ -225,9 +254,21 @@ pub(in crate::ui::settings::pages) fn obs_password_field(ui: Ui) -> AnyView {
                 }
             })
             .on(move |e: &TextChanged| draft.set(e.value.chars().take(256).collect()))
-            .on_cx(move |_, _: &TextSubmitted, cx| cx.dispatch_program_all(save())),
+            .on_cx(move |_, _: &TextSubmitted, cx| {
+                if !draft.with_untracked(|d| d.trim().is_empty()) {
+                    cx.dispatch_program_all(save());
+                }
+            }),
         ),
-        primary(ui, "obs-password-save", save),
+        widget(
+            Button::new(ui.now_t("obs-password-save"))
+                .kind(nana_ui::ButtonKind::Primary)
+                .size(ControlSize::Small),
+        )
+        .bind(move |b: &mut Button| {
+            b.disabled = draft.with(|d| d.trim().is_empty());
+        })
+        .on_cx(move |_, _: &Activate, cx| cx.dispatch_program_all(save())),
         widget(
             Stack::row(0.0)
                 .gap_step(gap::step::TIGHT)
@@ -287,7 +328,8 @@ fn add_scene_profile(ui: Ui) -> AnyView {
             .size(ControlSize::Small),
     )
     .bind(move |b: &mut Button| {
-        let none = ui.backup.with(|b| b.profiles.is_empty());
+        let none = ui.backup.with(|b| b.profiles.is_empty())
+            || ui.obs.with(|o| o.scenes.is_empty());
         if b.disabled != none {
             b.disabled = none;
         }

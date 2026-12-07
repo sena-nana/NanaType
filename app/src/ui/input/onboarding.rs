@@ -8,7 +8,7 @@ use nana_ui::ButtonKind;
 use nana_ui::icons_tabler as ti;
 use nana_ui::runtime::view::{AnyView, IntoView, dynamic, widget};
 use nana_ui::runtime::{
-    Activate, Button, IconGlyph, RichEditCommand, Select, SelectChanged, SelectOption, Stack,
+    Activate, Button, IconGlyph, Select, SelectChanged, SelectOption, Stack,
     StatusBadge, Text,
 };
 use nana_ui_core::{AlignSpec, ControlSize, LengthSpec, RadiusTier, SemanticColorRole, StatusTone};
@@ -71,7 +71,6 @@ fn go_step(ui: Ui, n: u8) -> Msg {
 }
 
 fn finish_onboarding(ui: Ui) -> Msg {
-    ui.shader_preview.set(false);
     ui.onboard_step.set(0);
     edit(|s| {
         s.general.onboarding_done = true;
@@ -94,9 +93,7 @@ fn step_done_key(ui: Ui, step: u8) -> Option<&'static str> {
         }
         2 => {
             popup == InputPopupPanel::Output
-                || ui
-                    .settings
-                    .with(|s| s.output.display.enabled || s.overlays.display.visible)
+                || ui.settings.with(|s| s.output.display.enabled)
         }
         _ => matches!(
             popup,
@@ -374,9 +371,7 @@ fn coach_card(ui: Ui) -> AnyView {
                 } else {
                     "大家好！欢迎来到直播间～".to_owned()
                 };
-                cx.dispatch_program_all(Msg::Editor(EditorMsg::Command(
-                    RichEditCommand::InsertText(sample),
-                )));
+                cx.dispatch_program_all(Msg::Editor(EditorMsg::ReplaceText(sample)));
                 cx.dispatch_program_all(Msg::Window(WindowMsg::Show(WindowKind::Input)));
             })
             .into_any(),
@@ -393,9 +388,9 @@ fn coach_card(ui: Ui) -> AnyView {
                         InputPopupPanel::Output,
                     ),
                     _ => (
-                        ti::COMPASS,
-                        "onboard-open-playbook",
-                        InputPopupPanel::Playbook,
+                        ti::SPARKLES,
+                        "onboard-open-effects",
+                        InputPopupPanel::Effects,
                     ),
                 };
                 widget(

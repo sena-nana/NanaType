@@ -14,10 +14,8 @@ use crate::chat::Platform;
 use crate::msg::Tool;
 use crate::ui::I18N;
 
-/// At most this many rows are shown; the list scrolls through the rest.
+/// At most this many rows are shown before scrolling in the popup window model.
 pub const MAX_ITEMS: usize = 8;
-/// At most this many rows are offered.
-const MAX_MATCHES: usize = 32;
 /// A token longer than this is prose, not something to complete.
 const MAX_TOKEN: usize = 48;
 /// What an inline object stands as in the rich editor's text.
@@ -525,11 +523,7 @@ pub fn commands(
 /// Prefix matches first, each group in its given order.
 fn finish(mut ranked: Vec<(u8, Item)>) -> Vec<Item> {
     ranked.sort_by_key(|(r, _)| *r);
-    ranked
-        .into_iter()
-        .map(|(_, item)| item)
-        .take(MAX_MATCHES)
-        .collect()
+    ranked.into_iter().map(|(_, item)| item).collect()
 }
 
 /// The open list: what it completes and which row is chosen.
@@ -579,13 +573,11 @@ impl Completer {
                 .char_indices()
                 .rfind(|(_, ch)| ch.is_whitespace())
                 .map_or(0, |(i, ch)| i + ch.len_utf8());
-            let first = c.first.min(c.items.len());
-            let shown = &c.items[first..(first + MAX_ITEMS).min(c.items.len())];
             Arc::new(CompletionView {
                 trigger: c.token.trigger,
                 start: c.token.range.start + 1 + word,
-                first,
-                items: shown.into(),
+                first: 0,
+                items: c.items.clone(),
                 selected: c.selected,
             })
         })
@@ -1008,7 +1000,7 @@ mod tests {
         let n = open.items.len();
         assert_eq!((open.selected, open.first), (n - 1, n - MAX_ITEMS));
         let view = c.view().unwrap();
-        assert_eq!(view.items.len(), MAX_ITEMS);
+        assert_eq!(view.items.len(), n);
         assert_eq!(view.items.last(), c.open.as_ref().unwrap().items.last());
     }
 }

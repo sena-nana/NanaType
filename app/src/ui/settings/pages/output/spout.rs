@@ -179,6 +179,9 @@ pub(super) fn spout_plugin(ui: Ui) -> AnyView {
         let locale = ui.locale.get();
         match state {
             State::Launched => I18N.t_in(locale, "output-obs-plugin-launched"),
+            State::Failed(detail) if detail == "uac-cancelled" => {
+                I18N.t_in(locale, "output-obs-plugin-cancelled")
+            }
             State::Failed(detail) => I18N.tr_in(
                 locale,
                 "output-obs-plugin-failed",

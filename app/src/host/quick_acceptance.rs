@@ -124,7 +124,7 @@ fn the_bar_is_one_focused_field_without_toolbar_or_panels() {
         Some(f.field.stable_id())
     );
     let nodes = f.session.accessibility_dump();
-    for key in ["tb-bold", "tb-send", "tb-cheatsheet", "tray-mode"] {
+    for key in ["tb-bold", "tb-cheatsheet", "tray-mode"] {
         let label = f.ui.now_t(key);
         assert!(
             !nodes
@@ -133,6 +133,13 @@ fn the_bar_is_one_focused_field_without_toolbar_or_panels() {
             "{key} in the quick bar"
         );
     }
+    let send_label = f.ui.now_t("tb-send");
+    assert!(
+        nodes
+            .iter()
+            .any(|n| n.label.as_deref() == Some(send_label.as_str())),
+        "tb-send button missing from the quick bar"
+    );
     let field = f
         .session
         .document()

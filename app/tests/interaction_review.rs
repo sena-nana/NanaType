@@ -238,7 +238,7 @@ fn journey_a_in_input_onboarding_coach_and_slim_workbench() {
     let msgs = coach.apply_edits();
     assert!(
         msgs.iter()
-            .any(|m| matches!(m, Msg::Editor(EditorMsg::Command(_))))
+            .any(|m| matches!(m, Msg::Editor(EditorMsg::ReplaceText(_))))
     );
 
     coach.click_keyed("onboard-next-button");
@@ -496,6 +496,8 @@ fn journey_c_banners_close_dialog_and_tray_hint() {
     view.continue_indicator = true;
     view.doc = Arc::new(parsed.doc);
     r.ui.display.set(Arc::new(view));
+    r.ui.playback_status
+        .set(nanatype_core::PlaybackStatus::Paused);
     r.ui.input_no_output_hint.set(true);
     settle(&mut r.session);
     r.assert_in_viewport("input-no-output-banner");
@@ -532,7 +534,8 @@ fn journey_c_banners_close_dialog_and_tray_hint() {
     let cancel_b = active_footer.keyed("input-reply-cancel").bounds;
     let mode_b = active_footer.keyed("input-status-mode").bounds;
     assert!(
-        cancel_b.x + cancel_b.width <= mode_b.x + 1.0,
+        cancel_b.y + cancel_b.height <= mode_b.y + 1.0
+            || cancel_b.x + cancel_b.width <= mode_b.x + 1.0,
         "reply cancel button {cancel_b:?} overlapped mode capsule {mode_b:?}"
     );
     active_footer.capture("review_workbench_mirror_locked_reply_light");

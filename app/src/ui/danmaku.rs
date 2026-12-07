@@ -237,8 +237,9 @@ fn row_view(ui: Ui, source: RowSource, width: f32) -> AnyView {
     .on(move |e: &PointerHoverChanged| hovered.set(e.hovered))
     .on(move |e: &FocusWithinChanged| focused.set(e.focused))
     .bind(move |s: &mut Stack| {
+        let interactive = matches!(source, RowSource::Chat(_));
         let selected = matches!(source, RowSource::Chat(seq) if ui.chat_target.get() == Some(seq));
-        let active = selected || hovered.get() || focused.get();
+        let active = interactive && (selected || hovered.get() || focused.get());
         let mut accent = palette(ui.chrome()).accent.as_rgba_array();
         let border = if active { accent } else { [0.0; 4] };
         accent[3] = if selected {
@@ -728,7 +729,6 @@ pub fn chat_status_strip(ui: Ui) -> AnyView {
 
 /// Filter & clear popover button placed in the Input window's titlebar.
 pub fn chat_filter_button(ui: Ui) -> AnyView {
-    let open = signal(false);
     let label = ui.now_t("chat-filter");
     let face = widget(
         IconButton::new(ti::FILTER, label.clone())
@@ -736,81 +736,100 @@ pub fn chat_filter_button(ui: Ui) -> AnyView {
             .with_tooltip(label.clone()),
     )
     .key("input-chat-filter")
-    .on(move |_: &Activate| {
-        let next = !open.get_untracked();
-        open.set(next);
-    });
-    widget(
-        nana_ui::runtime::Popover::new()
-            .trigger(label)
-            .placement(PopoverPlacement::Bottom)
-            .width(crate::ui::kit::popover::LG)
-            .compact_trigger(true)
-            .bare_trigger(true),
+    .bind(move |b: &mut IconButton| {
+        let on = crate::ui::effective_input_popup(ui) == crate::ui::InputPopupPanel::ChatFilter;
+        if b.selected != on {
+            b.selected = on;
+        }
+    })
+    .on_cx(move |_, _: &Activate, cx| {
+        crate::ui::InputPopupPanel::ChatFilter.toggle(ui, cx);
+    })
+    .into_any();
+    super::input::popup::single_popover(
+        ui,
+        crate::ui::InputPopupPanel::ChatFilter,
+        label,
+        PopoverPlacement::Bottom,
+        nana_ui::runtime::PopoverAlignment::End,
+        face,
     )
-    .trigger(face)
-    .bind(move |p: &mut nana_ui::runtime::Popover| p.open = open.get())
-    .on(move |e: &nana_ui::runtime::PopoverToggled| open.set(e.open))
-    .on(move |_: &nana_ui::runtime::PopoverClosed| open.set(false))
-    .children(filters(ui))
-    .into_any()
 }
 
 /// What the list lets through and how it looks, behind the titlebar's filter popover.
-fn filters(ui: Ui) -> AnyView {
-    widget(
-        Stack::column(0.0)
-            .gap_step(gap::step::CONTROL)
-            .padding_step(inset::step::PANEL, inset::step::PANEL),
+pub(super) fn filters_body(ui: Ui) -> AnyView {
+    let settings_btn = widget(
+        IconButton::new(ti::SETTINGS, ui.now_t("window-settings"))
+            .size(ControlSize::Small)
+            .with_tooltip(ui.now_t("window-settings")),
     )
-    .children((
-        widget(Stack::row(0.0).gap_step(gap::step::TIGHT)).children((
-            filter_toggle(
-                ui,
-                ti::MESSAGE_CIRCLE,
-                "chat-filter-text",
-                |f| f.text,
-                |f, v| f.text = v,
-            ),
-            filter_toggle(
-                ui,
-                ti::COIN,
-                "chat-filter-super-chat",
-                |f| f.super_chat,
-                |f, v| f.super_chat = v,
-            ),
-            filter_toggle(
-                ui,
-                ti::GIFT,
-                "chat-filter-gift",
-                |f| f.gift,
-                |f, v| f.gift = v,
-            ),
-            filter_toggle(
-                ui,
-                ti::CROWN,
-                "chat-filter-member",
-                |f| f.member,
-                |f, v| f.member = v,
-            ),
-            widget(Stack::spacer()),
-            action(ui, ti::TRASH, "chat-clear", || Msg::Chat(ChatMsg::Clear)),
-            action(ui, ti::SETTINGS, "window-settings", || {
-                Msg::Window(WindowMsg::SettingsTarget {
-                    page: super::settings::Page::DanmakuHistory,
-                    subtab: 1,
-                    advanced: false,
-                })
-            }),
-        )),
-        super::settings::chat_panel_style(ui),
-    ))
-    .into_any()
+    .on_cx(move |_, _: &Activate, cx| {
+        crate::ui::InputPopupPanel::None.show(ui, cx);
+        cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
+            page: super::settings::Page::DanmakuHistory,
+            subtab: 1,
+            advanced: false,
+        }));
+    })
+    .into_any();
+    widget(Stack::column(0.0).gap_step(gap::step::CONTROL))
+        .children((
+            widget(Stack::row(0.0).gap_step(gap::step::TIGHT)).children((
+                filter_toggle(
+                    ui,
+                    ti::MESSAGE_CIRCLE,
+                    "chat-filter-text",
+                    |f| f.text,
+                    |f, v| f.text = v,
+                ),
+                filter_toggle(
+                    ui,
+                    ti::COIN,
+                    "chat-filter-super-chat",
+                    |f| f.super_chat,
+                    |f, v| f.super_chat = v,
+                ),
+                filter_toggle(
+                    ui,
+                    ti::GIFT,
+                    "chat-filter-gift",
+                    |f| f.gift,
+                    |f, v| f.gift = v,
+                ),
+                filter_toggle(
+                    ui,
+                    ti::CROWN,
+                    "chat-filter-member",
+                    |f| f.member,
+                    |f, v| f.member = v,
+                ),
+                widget(Stack::spacer()),
+                action(ui, ti::TRASH, "chat-clear", || Msg::Chat(ChatMsg::Clear)),
+                settings_btn,
+            )),
+            super::settings::chat_panel_style(ui),
+        ))
+        .into_any()
 }
 
 /// Any chat source has somewhere to read from.
 pub fn chat_configured(s: &Settings) -> bool {
-    s.integrations.bilibili.enabled
+    let bili_ready = s.integrations.bilibili.enabled
+        && match s.integrations.bilibili.source {
+            nanatype_settings::BilibiliSource::Comet => true,
+            nanatype_settings::BilibiliSource::Link => match s.integrations.bilibili.link {
+                nanatype_settings::BilibiliLink::Blivechat => {
+                    s.integrations.blivechat.room_kind
+                        == nanatype_settings::BliveRoomKind::AuthCode
+                        || !s.integrations.blivechat.room_id.trim().is_empty()
+                }
+                nanatype_settings::BilibiliLink::Laplace => {
+                    !s.integrations.laplace.url.trim().is_empty()
+                }
+            },
+            _ => false,
+        };
+    bili_ready
         || s.integrations.comet.other_platforms
         || (s.integrations.twitch.enabled && !s.integrations.twitch.channel.is_empty())
 }
@@ -826,8 +845,14 @@ fn empty(ui: Ui) -> AnyView {
             .with_layout(|l| l.flex_grow = Some(1.0)),
     )
     .children(dynamic(
-        move || (ui.locale.get(), ui.settings.with(|s| chat_configured(s))),
-        move |(_, configured)| {
+        move || {
+            (
+                ui.locale.get(),
+                ui.settings.with(|s| chat_configured(s)),
+                ui.settings.with(|s| !s.general.onboarding_done),
+            )
+        },
+        move |(_, configured, onboarding)| {
             if *configured {
                 return crate::ui::empty_state::card(
                     ui,
@@ -836,10 +861,15 @@ fn empty(ui: Ui) -> AnyView {
                     "chat-empty-waiting-body",
                 );
             }
+            let kind = if *onboarding {
+                nana_ui::ButtonKind::Ghost
+            } else {
+                nana_ui::ButtonKind::Primary
+            };
             let connect_btn = widget(
                 Button::new(ui.now_t("wb-connect-platform"))
                     .icon(ti::EXTERNAL_LINK)
-                    .kind(nana_ui::ButtonKind::Primary)
+                    .kind(kind)
                     .size(ControlSize::Small),
             )
             .key("chat-empty-connect")
@@ -957,7 +987,7 @@ pub fn chat_feed_body(ui: Ui) -> AnyView {
                 .justify(JustifySpec::Center)
                 .width(LengthSpec::Fill),
         )
-        .visible(move || !follow.get())
+        .visible(move || !follow.get() && !items.with(|i| i.is_empty()))
         .children(
             widget(
                 Button::new(ui.now_t("chat-latest"))

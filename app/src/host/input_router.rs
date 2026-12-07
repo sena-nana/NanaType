@@ -13,7 +13,7 @@ use crate::services::sounds::Keystroke;
 use crate::ui::{InputPopupPanel, Ui};
 use crate::windows::WindowKind;
 
-/// Dismiss the topmost Input layer (`close_prompt` -> `input_popup`).
+/// Dismiss the topmost Input layer (`close_prompt` -> `input_popup` -> `script_form`).
 fn dismiss_input_layer(ui: Ui) -> bool {
     if ui.close_prompt_open.get_untracked() {
         ui.close_prompt_open.set(false);
@@ -21,6 +21,10 @@ fn dismiss_input_layer(ui: Ui) -> bool {
     }
     if ui.input_popup.get_untracked().is_open() {
         ui.input_popup.set(InputPopupPanel::None);
+        return true;
+    }
+    if ui.script_form.with_untracked(Option::is_some) && !ui.script_window_open.get_untracked() {
+        ui.script_form.set(None);
         return true;
     }
     false
@@ -68,7 +72,8 @@ pub(super) fn key_policy(
     input_keys: Arc<RwLock<InputKeys>>,
 ) -> impl FnMut(&nana_ui::KeyInput) -> bool + Send + 'static {
     move |key| {
-        let completing = ui.completion.with_untracked(Option::is_some);
+        let completing = ui.completion.with_untracked(Option::is_some)
+            && ui.completion_at.with_untracked(Option::is_some);
         let action = {
             let keys = input_keys.read().unwrap_or_else(|e| e.into_inner());
             input_key(key, completing, &keys)
@@ -92,11 +97,17 @@ pub(super) fn key_policy(
         let Some((message, consumed)) = action else {
             return false;
         };
-        if matches!(message, Msg::Window(WindowMsg::HideInput)) && dismiss_input_layer(ui) {
-            post.dispatch(Msg::Window(WindowMsg::SetInputPopup(
-                ui.input_popup.get_untracked(),
-            )));
-            return true;
+        if matches!(message, Msg::Window(WindowMsg::HideInput)) {
+            let had_form = ui.script_form.with_untracked(Option::is_some);
+            if dismiss_input_layer(ui) {
+                if had_form && ui.script_form.with_untracked(Option::is_none) {
+                    post.dispatch(Msg::Script(crate::msg::ScriptMsg::CancelImport));
+                }
+                post.dispatch(Msg::Window(WindowMsg::SetInputPopup(
+                    ui.input_popup.get_untracked(),
+                )));
+                return true;
+            }
         }
         post.dispatch(message);
         consumed
@@ -312,6 +323,12 @@ pub(super) fn handle_window_key(
                 return Some(true);
             }
             Some(WindowKind::Input) if !handled && dismiss_input_layer(app.ui) => {
+                if app.ui.script_form.with_untracked(Option::is_none)
+                    && app.settings.general.input_mode == nanatype_settings::InputMode::Script
+                    && app.ui.script.with_untracked(Option::is_none)
+                {
+                    app.edit(|s| s.general.input_mode = nanatype_settings::InputMode::Compose);
+                }
                 app.set_input_popup(app.ui.input_popup.get_untracked());
                 return Some(true);
             }

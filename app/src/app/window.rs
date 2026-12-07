@@ -20,14 +20,26 @@ impl App {
                 }
             }
             WindowMsg::Toggle(kind) => match kind {
-                WindowKind::Input
-                    if self.settings.general.input_presence == InputPresence::Summon =>
-                {
-                    self.shell.summoned = !self.shell.summoned;
+                WindowKind::Input => {
+                    if !self.input_visible() {
+                        self.shell.windows.dismiss_tray_hint();
+                        self.show_input_window();
+                    } else if self.settings.general.input_presence == InputPresence::Resident {
+                        self.minimize_input_to_tray();
+                    } else {
+                        self.set_input_visibility(false);
+                    }
                 }
                 WindowKind::Script => self.shell.windows.toggle_script(),
                 WindowKind::Settings => self.open_settings(),
-                WindowKind::Danmaku if !self.settings.history.chat.separate => {}
+                WindowKind::Danmaku => self.edit(|s| {
+                    if !s.history.chat.separate {
+                        s.history.chat.separate = true;
+                        s.overlays.danmaku.visible = true;
+                    } else {
+                        s.overlays.danmaku.visible = !s.overlays.danmaku.visible;
+                    }
+                }),
                 kind => self.edit(|s| {
                     if let Some(o) = kind.overlay_mut(s) {
                         o.visible = !o.visible;
@@ -47,7 +59,13 @@ impl App {
                     }
                 }),
             },
-            WindowMsg::HideInput => self.set_input_visibility(false),
+            WindowMsg::HideInput => {
+                if self.settings.general.input_presence == InputPresence::Resident {
+                    self.minimize_input_to_tray();
+                } else {
+                    self.set_input_visibility(false);
+                }
+            }
             WindowMsg::Reset(kind) => {
                 self.shell.windows.forget(kind);
                 self.edit(|s| kind.clear_saved_size(s));
@@ -70,7 +88,6 @@ impl App {
             WindowMsg::SecondInstance => {
                 self.shell.windows.dismiss_tray_hint();
                 self.show_input_window();
-                self.open_settings();
             }
             WindowMsg::Displays(monitors) => {
                 self.shell.windows.monitors = monitors;
@@ -100,17 +117,8 @@ impl App {
             WindowMsg::DismissNoOutputHint => {
                 self.ui.input_no_output_hint.set_if_changed(false);
             }
-            WindowMsg::SetInputExtraHeight(extra) => {
-                self.shell.windows.set_input_extra_height(extra);
-            }
             WindowMsg::SetInputPopup(panel) => {
                 self.set_input_popup(panel);
-            }
-            WindowMsg::ToggleInputChat => {
-                self.toggle_input_chat();
-            }
-            WindowMsg::SetInputChat(open) => {
-                self.set_input_chat_open(open);
             }
             WindowMsg::SnapInput(epoch) => {
                 if self.settings.general.input_edge_snap
@@ -133,18 +141,16 @@ impl App {
         self.ui.input_popup.set_if_changed(panel);
     }
 
-    pub(crate) fn set_input_chat_open(&mut self, _open: bool) {
-        // Danmaku feed is always visible in the IM Input window; surfacing it
-        // ensures the window itself is shown and focused without altering height.
-        self.ui.input_chat_open.set_if_changed(true);
-        self.shell.windows.set_input_extra_height(0.0);
-        if !self.input_visible() {
+    pub(crate) fn set_input_chat_open(&mut self, open: bool) {
+        self.ui.input_chat_open.set_if_changed(open);
+        if open && !self.input_visible() {
             self.show_input_window();
         }
     }
 
     pub(crate) fn toggle_input_chat(&mut self) {
-        self.set_input_chat_open(true);
+        let next = !self.ui.input_chat_open.get_untracked();
+        self.set_input_chat_open(next);
     }
 
     pub(super) fn show_input_window(&mut self) {

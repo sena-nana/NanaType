@@ -524,15 +524,18 @@ fn dispatch_card_action(
     };
     match kind {
         CardActionKind::OpenStickersDrawer => {
+            close_overlay();
             InputPopupPanel::Stickers.show(ui, cx);
             if !in_overlay {
                 cx.dispatch_program_all(Msg::Window(WindowMsg::Show(WindowKind::Input)));
             }
         }
         CardActionKind::OpenAssetsSettings => {
+            close_overlay();
             cx.dispatch_program_all(Msg::Window(settings_target(SettingsTarget::Assets)));
         }
         CardActionKind::PlayEffectsSample => {
+            close_overlay();
             let line = if I18N.has("playbook-effects-sample-line") {
                 ui.now_t("playbook-effects-sample-line")
             } else {
@@ -541,6 +544,7 @@ fn dispatch_card_action(
             cx.dispatch_program_all(Msg::Core(Cmd::SendMarkup(line)));
         }
         CardActionKind::OpenEffectsDrawer => {
+            close_overlay();
             InputPopupPanel::Effects.show(ui, cx);
             if !in_overlay {
                 cx.dispatch_program_all(Msg::Window(WindowMsg::Show(WindowKind::Input)));
@@ -551,12 +555,15 @@ fn dispatch_card_action(
             cx.dispatch_program_all(Msg::Chat(ChatMsg::Show));
         }
         CardActionKind::OpenPlatformsSettings => {
+            close_overlay();
             cx.dispatch_program_all(Msg::Window(settings_target(SettingsTarget::Platforms)));
         }
         CardActionKind::ToggleSpeech => {
+            close_overlay();
             cx.dispatch_program_all(Msg::Speech(SpeechMsg::Toggle));
         }
         CardActionKind::OpenVoiceSettings => {
+            close_overlay();
             cx.dispatch_program_all(Msg::Window(settings_target(SettingsTarget::Voice)));
         }
         CardActionKind::OpenScriptWindow => {
@@ -575,6 +582,7 @@ fn dispatch_card_action(
             cx.dispatch_program_all(Msg::Script(ScriptMsg::OpenImport { edit: false }));
         }
         CardActionKind::OpenIntegrationsSettings => {
+            close_overlay();
             cx.dispatch_program_all(Msg::Window(settings_target(SettingsTarget::Integrations)));
         }
         CardActionKind::TriggerQuickInput => {
@@ -582,6 +590,7 @@ fn dispatch_card_action(
             cx.dispatch_program_all(Msg::Hotkey(GlobalAction::QuickInput));
         }
         CardActionKind::OpenProfilesSettings => {
+            close_overlay();
             cx.dispatch_program_all(Msg::Window(settings_target(SettingsTarget::Profiles)));
         }
     }

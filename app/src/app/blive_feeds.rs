@@ -55,6 +55,16 @@ impl BliveFeedManager {
     }
 
     pub fn configure_all(&mut self, ui: Ui, settings: &Settings) {
+        let auth_held = self.blivechat_auth.held();
+        let token_held = self.laplace_token.held();
+        ui.chat_source.edit(|cs| {
+            if auth_held {
+                cs.get_mut(BliveFeedKind::Blivechat).secret_saved = true;
+            }
+            if token_held {
+                cs.get_mut(BliveFeedKind::Laplace).secret_saved = true;
+            }
+        });
         for kind in BliveFeedKind::ALL {
             self.configure(kind, ui, settings);
         }
@@ -184,7 +194,39 @@ impl App {
         match msg {
             BliveFeedMsg::Event(kind, event) => self.blive_feed_event(kind, event),
             BliveFeedMsg::Link(text) => self.bilibili_link(&text),
+            BliveFeedMsg::ClearLink => self.clear_bilibili_link(),
+            BliveFeedMsg::Reconnect => self.reconnect_bilibili(),
         }
+    }
+
+    fn active_bili_link_feed(&self) -> BliveFeedKind {
+        match self.settings.integrations.bilibili.link {
+            BilibiliLink::Blivechat => BliveFeedKind::Blivechat,
+            BilibiliLink::Laplace => BliveFeedKind::Laplace,
+        }
+    }
+
+    fn clear_bilibili_link(&mut self) {
+        let _ = self.integrations.blive.blivechat_auth.set("");
+        let _ = self.integrations.blive.laplace_token.set("");
+        self.ui.chat_source.edit(|cs| {
+            cs.get_mut(BliveFeedKind::Blivechat).secret_saved = false;
+            cs.get_mut(BliveFeedKind::Laplace).secret_saved = false;
+        });
+        self.edit(|s| {
+            s.integrations.blivechat.room_id.clear();
+            s.integrations.blivechat.room_kind = BliveRoomKind::RoomId;
+            s.integrations.laplace.url.clear();
+        });
+        self.blive_configure_all();
+    }
+
+    fn reconnect_bilibili(&mut self) {
+        let feed = self.active_bili_link_feed();
+        self.integrations
+            .blive
+            .configure(feed, self.ui, &self.settings);
+        self.integrations.blive.handle_mut(feed).reconnect();
     }
 
     /// A chat page's OBS link: blivechat's room or LAPLACE's bridge, which

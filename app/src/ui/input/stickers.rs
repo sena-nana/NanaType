@@ -2,6 +2,7 @@
 //! target that imports packs.
 use super::*;
 use crate::msg::{StickerMsg, WindowMsg};
+use crate::ui::InputPopupPanel;
 use crate::ui::kit::{self, Type, gap};
 use nana_ui::runtime::{FileDropEvent, TabOption, Tabs, TabsEvent};
 
@@ -32,7 +33,10 @@ fn image_tile(ui: Ui) -> AnyView {
     )
     .key("input-dock-sticker-image")
     .bind(move |b: &mut Button| b.disabled = crate::ui::sources::plain_text_only(ui))
-    .on_cx(|_, _: &Activate, cx| cx.dispatch_program_all(Msg::PickFile(FileTarget::InsertImage)))
+    .on_cx(move |_, _: &Activate, cx| {
+        InputPopupPanel::None.show(ui, cx);
+        cx.dispatch_program_all(Msg::PickFile(FileTarget::InsertImage));
+    })
     .into_any()
 }
 
@@ -74,17 +78,25 @@ pub(super) fn panel(ui: Ui) -> AnyView {
                 )
                 .key("input-dock-sticker-image")
                 .bind(move |b: &mut Button| b.disabled = crate::ui::sources::plain_text_only(ui))
-                .on_cx(|_, _: &Activate, cx| {
-                    cx.dispatch_program_all(Msg::PickFile(FileTarget::InsertImage))
+                .on_cx(move |_, _: &Activate, cx| {
+                    InputPopupPanel::None.show(ui, cx);
+                    cx.dispatch_program_all(Msg::PickFile(FileTarget::InsertImage));
                 })
                 .into_any();
-                let open_settings = crate::ui::kit::button(ui.now_t("window-settings"), || {
-                    Msg::Window(WindowMsg::SettingsTarget {
+                let open_settings = widget(
+                    Button::new(ui.now_t("window-settings"))
+                        .kind(ButtonKind::Subtle)
+                        .size(ControlSize::Small),
+                )
+                .on_cx(move |_, _: &Activate, cx| {
+                    InputPopupPanel::None.show(ui, cx);
+                    cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
                         page: crate::ui::settings::Page::AssetsVoice,
                         subtab: 0,
                         advanced: false,
-                    })
-                });
+                    }));
+                })
+                .into_any();
                 let actions = widget(
                     Stack::row(0.0)
                         .gap_step(gap::step::TIGHT)

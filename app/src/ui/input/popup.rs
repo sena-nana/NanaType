@@ -104,6 +104,10 @@ fn authoring_popup_shell(key: &'static str, body: AnyView) -> AnyView {
 pub(super) fn panel_content(ui: Ui, panel: InputPopupPanel) -> AnyView {
     match panel {
         InputPopupPanel::None | InputPopupPanel::Playbook => widget(Stack::row(0.0)).into_any(),
+        InputPopupPanel::ChatFilter => super::top_bar::overlay_card_shell(
+            "input-popup-chat-filter",
+            super::super::danmaku::filters_body(ui),
+        ),
         InputPopupPanel::Stickers => {
             authoring_popup_shell("input-popup-stickers", super::stickers::panel(ui))
         }
@@ -197,6 +201,7 @@ fn encode_panel(panel: InputPopupPanel) -> u8 {
         InputPopupPanel::Mode => 16,
         InputPopupPanel::Character => 17,
         InputPopupPanel::Playbook => 18,
+        InputPopupPanel::ChatFilter => 19,
     }
 }
 
@@ -221,6 +226,7 @@ fn decode_panel(raw: u8) -> Option<InputPopupPanel> {
         16 => Some(InputPopupPanel::Mode),
         17 => Some(InputPopupPanel::Character),
         18 => Some(InputPopupPanel::Playbook),
+        19 => Some(InputPopupPanel::ChatFilter),
         _ => None,
     }
 }
@@ -255,9 +261,16 @@ pub(super) fn anchored_popover(
             };
             let more_layout = (panel == Some(InputPopupPanel::MoreTools))
                 .then(|| super::toolbar::ToolbarLayout::for_width(ui.toolbar_width.get()));
-            (panel, ui.locale.get(), more_layout)
+            (
+                panel,
+                ui.locale.get(),
+                more_layout,
+                ui.chrome(),
+                ui.skin.with(|s| Arc::as_ptr(s) as usize),
+                ui.settings.with(|s| s.hotkeys.input.clone()),
+            )
         },
-        move |(panel, _, _)| {
+        move |(panel, _, _, _, _, _)| {
             let Some(panel) = *panel else {
                 return widget(Stack::row(0.0)).into_any();
             };
@@ -346,7 +359,7 @@ pub(super) fn anchored_popover(
 }
 
 /// Convenience wrapper for a [`Popover`] bound to a single [`InputPopupPanel`].
-pub(super) fn single_popover(
+pub(in crate::ui) fn single_popover(
     ui: Ui,
     panel: InputPopupPanel,
     label: String,

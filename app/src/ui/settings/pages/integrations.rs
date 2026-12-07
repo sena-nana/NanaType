@@ -151,7 +151,7 @@ pub(super) fn vts_mapping(ui: Ui, app: AvatarApp) -> Row {
     let (hotkey_key, empty_key, map_empty_key) = app.keys();
     let authorized = move || {
         ui.settings.with(|s| app.has_token(s))
-            && ui.links.with(|s| *app.link(s) != LinkState::NeedsAuth)
+            && ui.links.with(|s| matches!(app.link(s), LinkState::Connected(_)))
     };
     let header = widget(
         Stack::bar(0.0)

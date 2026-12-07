@@ -172,10 +172,13 @@ pub fn launch(path: &Path) -> Result<(), String> {
                 SW_SHOWNORMAL,
             )
         };
-        // Values above 32 mean success; 5 is a declined UAC prompt.
+        // Values above 32 mean success; 5 (SE_ERR_ACCESSDENIED) and 1223 (ERROR_CANCELLED)
+        // indicate a declined UAC prompt.
         let code = code.0 as isize;
         if code > 32 {
             Ok(())
+        } else if code == 5 || code == 1223 {
+            Err("uac-cancelled".into())
         } else {
             Err(format!("ShellExecute failed ({code})"))
         }

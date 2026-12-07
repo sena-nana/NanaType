@@ -105,6 +105,17 @@ impl App {
         self.run(Cmd::SendMarkup(line));
     }
 
+    fn avatar_connected(&self, sink: nanatype_bridge::Sink) -> bool {
+        self.ui.links.with_untracked(|l| {
+            let link = match sink {
+                nanatype_bridge::Sink::Vts => &l.vts,
+                nanatype_bridge::Sink::NanaLive => &l.nanalive,
+                nanatype_bridge::Sink::Osc | nanatype_bridge::Sink::WebSocket => return true,
+            };
+            matches!(link, crate::ui::LinkState::Connected(_))
+        })
+    }
+
     /// Turn the avatar app on if it is off, then ask it for a token.
     pub(super) fn avatar_authorize(&mut self, sink: nanatype_bridge::Sink) {
         use nanatype_bridge::Sink;
@@ -117,7 +128,17 @@ impl App {
             }
             _ => {}
         }
+        if !self.avatar_connected(sink) {
+            self.notice(self.ui.now_t("int-vts-authorize-pending"), false);
+        }
         self.integrations.bridge.request_token(sink);
+    }
+
+    pub(super) fn avatar_refresh(&mut self, sink: nanatype_bridge::Sink) {
+        if !self.avatar_connected(sink) {
+            self.notice(self.ui.now_t("int-vts-refresh-offline"), true);
+        }
+        self.integrations.bridge.refresh_hotkeys(sink);
     }
 
     pub(super) fn tray_error_expired(&mut self, id: u64) {

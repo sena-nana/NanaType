@@ -11,10 +11,6 @@ use nanatype_settings::{InputDockLayout, InputMode};
 /// Width below which the Mode capsule inside the composer card folds its label into a tooltip.
 const COMPACT_MODE_BELOW: f32 = 420.0;
 
-pub(super) fn desired_extra_height(_ui: Ui) -> f32 {
-    0.0
-}
-
 /// Keep persisting control-group fold state inside `input_dock`.
 pub(super) fn dock_to(ui: Ui, layout: InputDockLayout) -> Msg {
     let layout = layout.normalized();
@@ -101,7 +97,7 @@ fn phrase_card(index: usize, phrase: &nanatype_settings::QuickPhrase) -> AnyView
         )),
     )
     .on_cx(move |_, _: &Activate, cx| {
-        cx.dispatch_program_all(Msg::Editor(EditorMsg::InsertPhrase(index)))
+        cx.dispatch_program_all(Msg::Editor(EditorMsg::InsertPhrase(index)));
     })
     .into_any()
 }
@@ -114,12 +110,13 @@ pub(super) fn phrases(ui: Ui) -> AnyView {
                 .kind(ButtonKind::Subtle)
                 .size(ControlSize::Small),
         )
-        .on_cx(|_, _: &Activate, cx| {
+        .on_cx(move |_, _: &Activate, cx| {
+            InputPopupPanel::None.show(ui, cx);
             cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
                 page: super::super::settings::Page::AssetsVoice,
                 subtab: 0,
                 advanced: false,
-            }))
+            }));
         })
     };
     let list = dynamic(
@@ -309,11 +306,21 @@ fn mode_status_capsule(ui: Ui, compact: bool) -> AnyView {
 /// status/reply slot, and right-aligned mode capsule, character button, and Send.
 pub(super) fn footer(ui: Ui) -> AnyView {
     dynamic(
-        move || (ui.locale.get(), ui.input_width.get() < COMPACT_MODE_BELOW),
-        move |(_, compact_mode)| {
+        move || {
+            (
+                ui.locale.get(),
+                ui.input_width.get() < COMPACT_MODE_BELOW,
+                ui.settings.with(|s| s.general.input_mode),
+            )
+        },
+        move |(_, compact_mode, mode)| {
             let compact_mode = *compact_mode;
-
-            let send_btn_raw = Button::new(ui.now_t("tb-send"))
+            let send_key = if *mode == InputMode::Mirror {
+                "tb-send-mirror"
+            } else {
+                "tb-send"
+            };
+            let send_btn_raw = Button::new(ui.now_t(send_key))
                 .icon(ti::SEND)
                 .kind(ButtonKind::Primary)
                 .size(ControlSize::Small);

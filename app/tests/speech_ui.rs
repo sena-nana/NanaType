@@ -38,11 +38,14 @@ fn speech_controls_fit_the_footer_and_interim_text_stays_out_of_the_draft() {
                         .mount(width, 360, move || input::input_window(ui));
                 settle(&mut session);
                 let nodes = session.accessibility_dump();
+                let send_label = match mode {
+                    InputMode::Compose => ui.now_t("tb-send"),
+                    InputMode::Mirror => ui.now_t("tb-send-mirror"),
+                    _ => unreachable!(),
+                };
                 let send = nodes
                     .iter()
-                    .find(|n| {
-                        n.role == "button" && n.label.as_deref() == Some(&ui.now_t("tb-send"))
-                    })
+                    .find(|n| n.role == "button" && n.label.as_deref() == Some(&send_label))
                     .unwrap();
                 assert!(
                     send.bounds.x >= 0.0 && send.bounds.x + send.bounds.width <= width as f32 + 1.0,

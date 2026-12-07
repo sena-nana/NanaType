@@ -24,11 +24,12 @@ impl App {
             .capabilities
             .contains(&nanatype_theme::PackageCapability::Lua);
         if on {
-            self.edit(|s| s.disabled_packages.retain(|p| p != &id));
-            self.refresh_skin_rows();
             if functional {
                 self.package_msg(PackageMsg::RequestActivation(id));
+                return;
             }
+            self.edit(|s| s.disabled_packages.retain(|p| p != &id));
+            self.refresh_skin_rows();
             return;
         }
         self.integrations.plugin_activation.cancel_for(&id, self.ui);
@@ -81,6 +82,7 @@ impl App {
                             );
                         self.integrations.plugins.stop(&current.id, self.ui);
                         self.edit(|s| {
+                            s.disabled_packages.retain(|p| p != &current.id);
                             if !s.enabled_plugins.contains(&current.id) {
                                 s.enabled_plugins.push(current.id.clone());
                             }
@@ -93,6 +95,7 @@ impl App {
                                 },
                             );
                         });
+                        self.refresh_skin_rows();
                         // Reconfirming identical bytes must also restart a stopped or failed worker.
                         if unchanged {
                             self.integrations.plugins.sync(
@@ -122,20 +125,13 @@ impl App {
                 self.integrations.plugins.listed(ticket, rows, self.ui)
             }
             PackageMsg::Installed(result) => self.package_installed(result),
-            PackageMsg::Exported(result) => {
-                if let Err(e) = result {
+            PackageMsg::Exported(result) => match result {
+                Ok(()) => self.notice(self.ui.now_t("common-exported"), false),
+                Err(e) => {
                     let text = self.ui.tr("skins-export-failed", &[("message", e.into())]);
                     self.notice(text, true);
                 }
-            }
-            PackageMsg::DisablePlugin(id) => {
-                self.integrations.plugin_activation.cancel_for(&id, self.ui);
-                self.integrations.plugins.stop(&id, self.ui);
-                self.edit(|s| {
-                    s.enabled_plugins.retain(|v| v != &id);
-                    s.plugin_approvals.remove(&id);
-                });
-            }
+            },
             PackageMsg::SetEnabled(id, on) => self.set_package_enabled(id, on),
             PackageMsg::Refresh => {
                 self.integrations.plugin_activation.cancel(self.ui);
@@ -159,6 +155,9 @@ impl App {
                         s.plugin_approvals.remove(&id);
                         if s.skin.id == id {
                             s.skin.id = nanatype_theme::DEFAULT_SKIN.into();
+                        }
+                        if s.sound.pack.as_ref() == Some(&id) {
+                            s.sound.pack = None;
                         }
                     });
                     self.refresh_skin_rows();

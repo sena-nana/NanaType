@@ -71,24 +71,70 @@ pub(super) fn status_content(ui: Ui) -> AnyView {
         l.flex_grow = Some(1.0);
     }))
     .key("input-status")
-    .children((
-        widget(Stack::row(0.0).with_layout(|l| {
-            l.width = Some(LengthSpec::Px(0.0));
-            l.flex_grow = Some(1.0);
-            l.min_width = Some(LengthSpec::Px(0.0));
-        }))
-        .visible(move || ui.reply.with(Option::is_none))
-        .children(line),
-        widget(Stack::row(0.0).with_layout(|l| {
-            l.width = Some(LengthSpec::Px(0.0));
-            l.flex_grow = Some(1.0);
-            l.flex_shrink = Some(1.0);
-            l.min_width = Some(LengthSpec::Px(0.0));
-            l.overflow_x = nana_ui_core::OverflowSpec::Hidden;
-        }))
-        .visible(move || ui.reply.with(Option::is_some))
-        .children(reply_bar(ui)),
-    ))
+    .children(line)
+    .into_any()
+}
+
+/// Banner shown when Twitch live chat outgoing sync is active.
+fn twitch_outgoing_banner(ui: Ui) -> AnyView {
+    dynamic(
+        move || (ui.locale.get(), ui.twitch.get().connection.clone()),
+        move |(_, connection)| {
+            let channel = match connection {
+                nanatype_twitch::ConnectionState::Connected(room) => format!("#{}", room.login),
+                _ => ui.settings.with(|s| {
+                    let ch = s.integrations.twitch.channel.trim();
+                    if ch.is_empty() {
+                        "Twitch".to_owned()
+                    } else {
+                        format!("#{ch}")
+                    }
+                }),
+            };
+            widget(
+                Stack::column(0.0)
+                    .width(LengthSpec::Fill)
+                    .with_layout(|l| l.flex_shrink = Some(0.0)),
+            )
+            .key("input-twitch-outgoing-banner")
+            .children((
+                widget(
+                    Stack::row(0.0)
+                        .wrap(true)
+                        .gap_step(gap::step::TIGHT)
+                        .padding_step(inset::step::BAR_X, inset::step::CHIP_Y)
+                        .surface(SemanticColorRole::AccentSoft)
+                        .align(AlignSpec::Center)
+                        .width(LengthSpec::Fill),
+                )
+                .children((
+                    kit::status_dot(Tone::Accent),
+                    widget(Stack::row(0.0).with_layout(|l| {
+                        l.flex_grow = Some(1.0);
+                        l.flex_shrink = Some(1.0);
+                        l.min_width = Some(LengthSpec::Px(BANNER_TEXT_MIN_W));
+                    }))
+                    .children(widget(
+                        Text::new(ui.tr("wb-twitch-outgoing-hint", &[("channel", channel.into())]))
+                            .style(Type::Small.style())
+                            .color(SemanticColorRole::AccentOnSoft),
+                    )),
+                    widget(
+                        Button::new(ui.now_t("wb-twitch-outgoing-stop"))
+                            .kind(ButtonKind::Subtle)
+                            .size(ControlSize::Small),
+                    )
+                    .key("input-twitch-outgoing-stop")
+                    .on_cx(|_, _: &Activate, cx| {
+                        cx.dispatch_program_all(Msg::Twitch(crate::msg::TwitchMsg::SendToggle));
+                    }),
+                )),
+                kit::rule(),
+            ))
+            .into_any()
+        },
+    )
+    .visible(move || ui.twitch.with(|t| t.sending) && !super::script::form_open(ui))
     .into_any()
 }
 
@@ -246,26 +292,32 @@ fn no_output_banner(ui: Ui) -> AnyView {
     .into_any()
 }
 
-/// Auto-surfacing playback control pill shown while Display is active or paused (hidden when idle).
+/// Auto-surfacing playback control pill shown while Display is active, mirroring, paused, or holding (hidden when idle).
 fn playback_pill(ui: Ui) -> AnyView {
     let active = move || {
-        (!ui.display.with(|d| d.empty) || ui.queued.get() > 0) && !super::script::form_open(ui)
+        (ui.playback_status.get() != nanatype_core::PlaybackStatus::Idle || ui.queued.get() > 0)
+            && !super::script::form_open(ui)
     };
     dynamic(
-        move || {
-            (
-                ui.locale.get(),
-                ui.display.with(|d| d.continue_indicator),
-                ui.queued.get(),
-            )
-        },
-        move |(_, paused, queued)| {
-            let status_key = if *paused {
-                "wb-playback-paused"
-            } else {
-                "wb-playback-playing"
+        move || (ui.locale.get(), ui.playback_status.get(), ui.queued.get()),
+        move |(_, status, queued)| {
+            use nanatype_core::PlaybackStatus;
+            let (status_key, tone) = match *status {
+                PlaybackStatus::Mirroring => ("wb-playback-mirroring", Tone::Warning),
+                PlaybackStatus::Paused => ("wb-playback-paused", Tone::Warning),
+                PlaybackStatus::Completed if *queued > 0 => ("wb-playback-waiting", Tone::Accent),
+                PlaybackStatus::Completed => ("wb-playback-completed", Tone::Neutral),
+                PlaybackStatus::Playing | PlaybackStatus::Idle => {
+                    ("wb-playback-playing", Tone::Accent)
+                }
             };
-            let tone = if *paused { Tone::Warning } else { Tone::Accent };
+            let show_continue = *status == PlaybackStatus::Paused
+                || (*status == PlaybackStatus::Completed && *queued > 0);
+            let show_skip = matches!(
+                *status,
+                PlaybackStatus::Playing | PlaybackStatus::Paused | PlaybackStatus::Idle
+            );
+            let show_replay = *status == PlaybackStatus::Completed && *queued == 0;
             widget(
                 Stack::column(0.0)
                     .width(LengthSpec::Fill)
@@ -301,7 +353,7 @@ fn playback_pill(ui: Ui) -> AnyView {
                         )
                     }),
                     widget(Stack::spacer()),
-                    (*paused).then(|| {
+                    show_continue.then(|| {
                         widget(
                             Button::new(ui.now_t("hotkeys-continue"))
                                 .icon(ti::PLAYER_PLAY)
@@ -314,15 +366,30 @@ fn playback_pill(ui: Ui) -> AnyView {
                             cx.dispatch_program_all(Msg::Core(Cmd::Continue))
                         })
                     }),
-                    widget(
-                        Button::new(ui.now_t("hotkeys-skip"))
-                            .icon(ti::PLAYER_SKIP_FORWARD)
-                            .icon_size(icon::SM)
-                            .kind(ButtonKind::Subtle)
-                            .size(ControlSize::Small),
-                    )
-                    .key("input-playback-skip")
-                    .on_cx(|_, _: &Activate, cx| cx.dispatch_program_all(Msg::Core(Cmd::Skip))),
+                    show_skip.then(|| {
+                        widget(
+                            Button::new(ui.now_t("hotkeys-skip"))
+                                .icon(ti::PLAYER_SKIP_FORWARD)
+                                .icon_size(icon::SM)
+                                .kind(ButtonKind::Subtle)
+                                .size(ControlSize::Small),
+                        )
+                        .key("input-playback-skip")
+                        .on_cx(|_, _: &Activate, cx| cx.dispatch_program_all(Msg::Core(Cmd::Skip)))
+                    }),
+                    show_replay.then(|| {
+                        widget(
+                            Button::new(ui.now_t("hotkeys-replay"))
+                                .icon(ti::REFRESH)
+                                .icon_size(icon::SM)
+                                .kind(ButtonKind::Subtle)
+                                .size(ControlSize::Small),
+                        )
+                        .key("input-playback-replay")
+                        .on_cx(|_, _: &Activate, cx| {
+                            cx.dispatch_program_all(Msg::Core(Cmd::Replay))
+                        })
+                    }),
                     widget(
                         Button::new(ui.now_t("hotkeys-clear"))
                             .icon(ti::TRASH)
@@ -390,8 +457,21 @@ pub fn input_window(ui: Ui) -> WithRefs<impl IntoView, (EditorRef, ToastsRef)> {
         l.overflow_y = OverflowSpec::Hidden;
     }))
     .key("input-chat-pane")
-    .visible(move || !import_in_input())
+    .visible(move || ui.input_chat_open.get() && !import_in_input())
     .children(super::super::danmaku::chat_feed_body(ui));
+
+    let reply_row = widget(
+        Stack::column(0.0)
+            .width(LengthSpec::Fill)
+            .padding_step(inset::step::BAR_X, inset::step::CHIP_Y)
+            .with_layout(|l| {
+                l.min_width = Some(LengthSpec::Px(0.0));
+                l.flex_shrink = Some(0.0);
+            }),
+    )
+    .key("input-reply-row")
+    .visible(move || ui.reply.with(Option::is_some))
+    .children(reply_bar(ui));
 
     let editor_frame = widget(
         Stack::column(0.0)
@@ -443,7 +523,7 @@ pub fn input_window(ui: Ui) -> WithRefs<impl IntoView, (EditorRef, ToastsRef)> {
             base.border(SemanticColorRole::BorderSoft, kit::HAIRLINE)
         };
     })
-    .children((toolbar(ui), editor_frame, workspace::footer(ui)));
+    .children((toolbar(ui), reply_row, editor_frame, workspace::footer(ui)));
 
     let composer_wrap = widget(
         Stack::column(0.0)
@@ -500,11 +580,13 @@ pub fn input_window(ui: Ui) -> WithRefs<impl IntoView, (EditorRef, ToastsRef)> {
             title_bar,
             onboarding_strip,
             no_output_banner(ui),
+            twitch_outgoing_banner(ui),
             playback_pill(ui),
             super::script::bar(ui),
         ),
         (
             chat_pane,
+            widget(Stack::spacer()).visible(move || !ui.input_chat_open.get() && !import_in_input()),
             super::script::import_pane_in_input(ui),
             super::super::plugins::mounted(ui, nanatype_plugins::Mount::Input),
             super::super::speech::status(ui),

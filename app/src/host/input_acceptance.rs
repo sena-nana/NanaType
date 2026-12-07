@@ -689,7 +689,6 @@ fn compact_workbench_drawers_and_small_windows_preserve_editor() {
             b.width > 0.0 && b.height >= 32.0,
             "editor must remain visible at {w}x{h}: {b:?}"
         );
-        assert_eq!(input::desired_extra_height(f.ui), 0.0);
     }
     f.action(TextEditAction::Undo);
     assert_eq!(f.text(), "紧凑工作台");
@@ -786,7 +785,6 @@ fn resizing_and_drawers_preserve_editor_selection_and_undo_history() {
             assert_eq!(f.text(), text);
             assert_eq!(f.selection(), selection);
         }
-        assert_eq!(input::desired_extra_height(f.ui), 0.0);
     }
     let base_skin = f.ui.skin.get_untracked();
     for (width, height, font_size) in [(160.0, 96.0, 48.0), (1200.0, 120.0, 16.0)] {

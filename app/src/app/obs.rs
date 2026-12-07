@@ -312,6 +312,9 @@ impl App {
             },
             ObsStatus::NeedsPassword => LinkState::Error(t("obs-status-needs-password")),
             ObsStatus::AuthFailed => LinkState::Error(t("obs-status-auth-failed")),
+            ObsStatus::Error(nanatype_model::LinkFault::Refused) => {
+                LinkState::Error(t("obs-status-refused"))
+            }
             ObsStatus::Error(fault) => LinkState::Error(crate::ui::link_text::fault(locale, fault)),
         }
     }

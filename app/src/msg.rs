@@ -387,6 +387,7 @@ pub enum FileTarget {
     Avatar(usize),
     InsertImage,
     ImportSkin,
+    ImportPackage,
     ExportSkin,
     StickerFolder,
     SpeechModelArchive,
@@ -642,7 +643,6 @@ pub enum PackageMsg {
     RequestActivation(String),
     ConfirmActivation,
     CancelActivation,
-    DisablePlugin(String),
     /// Switch a whole package on or off. On asks for the script review of
     /// a functional package; off hides what it offers and stops its script.
     SetEnabled(String, bool),
@@ -708,6 +708,8 @@ pub enum EditorMsg {
     /// The rich editor found no text to paste (try an image).
     Paste,
     InsertPhrase(usize),
+    /// Replace the entire draft with plain text (used by onboarding sample).
+    ReplaceText(String),
     /// Break the line at the caret (the input window's newline key).
     InsertNewline,
 }
@@ -743,14 +745,8 @@ pub enum WindowMsg {
     CancelClose,
     /// Dismiss the "no display output enabled" hint banner in Input.
     DismissNoOutputHint,
-    /// Temporarily expand or restore Input window height for overlays/drawers.
-    SetInputExtraHeight(f32),
     /// Show or close the independent floating popup window above Input.
     SetInputPopup(crate::ui::InputPopupPanel),
-    /// Expand or collapse the QQ-style live chat pane inside Input.
-    ToggleInputChat,
-    /// Explicitly open or close the QQ-style live chat pane inside Input.
-    SetInputChat(bool),
     /// Snap Input to the nearest monitor work-area edge if the epoch is current.
     SnapInput(u64),
     /// Flush debounced window geometry persistence after a move.
@@ -854,6 +850,10 @@ pub enum BliveFeedMsg {
     /// what it connects to goes to the settings, a 身份码 or token in it to
     /// the system's secret store.
     Link(String),
+    /// Clear saved Bilibili OBS link & credentials.
+    ClearLink,
+    /// Retry the active Bilibili link feed after an error or fatal state.
+    Reconnect,
 }
 
 pub enum ObsMsg {
@@ -953,6 +953,7 @@ pub enum Tool {
     Underline,
     Strike,
     Color(nanatype_model::Rgba8),
+    ResetColor,
     /// Relative size, fixed pixels, or None to inherit the skin.
     Size(Option<nanatype_model::Size>),
     Font(Option<nanatype_model::FontSlot>),

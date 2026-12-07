@@ -275,6 +275,7 @@ pub enum InputPopupPanel {
     Mode,
     Character,
     Playbook,
+    ChatFilter,
 }
 
 impl InputPopupPanel {
@@ -335,6 +336,7 @@ impl InputPopupPanel {
             Self::Mode => (340.0, 260.0),
             Self::Character => (320.0, 280.0),
             Self::Playbook => (540.0, 420.0),
+            Self::ChatFilter => (320.0, 128.0),
         }
     }
 }
@@ -433,6 +435,7 @@ pub struct Ui {
     /// Independent domain status signals (replacing the coarse `Status` struct).
     pub notices: Signal<Arc<Vec<Notice>>>,
     pub queued: Signal<usize>,
+    pub playback_status: Signal<nanatype_core::PlaybackStatus>,
     pub audio_status: Signal<Arc<AudioStatusUi>>,
     pub links: Signal<Arc<LinkStatus>>,
     pub output_status: Signal<Arc<OutputStatuses>>,
@@ -572,6 +575,7 @@ impl Ui {
             page,
             notices: signal(Arc::new(Vec::new())),
             queued: signal(0),
+            playback_status: signal(nanatype_core::PlaybackStatus::Idle),
             audio_status: signal(Arc::new(AudioStatusUi::default())),
             links: signal(Arc::new(LinkStatus::default())),
             output_status: signal(Arc::new(OutputStatuses::default())),

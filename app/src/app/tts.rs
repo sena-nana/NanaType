@@ -107,6 +107,7 @@ impl<S: Speak> Narrator<S> {
 
     /// Skip, clear or switching off: silence everything.
     pub fn silence(&mut self) {
+        self.paced = None;
         self.engine.stop();
     }
 
@@ -199,7 +200,7 @@ impl App {
         self.session
             .tts
             .line_started(&s.tts, &s.general.characters, line);
-        if self.session.tts.paces(line.id) {
+        if nanatype_tts::Tts::available() && self.session.tts.paces(line.id) {
             self.run(Cmd::SpeechPaced(line.id));
         }
     }

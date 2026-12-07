@@ -222,7 +222,17 @@ const ENTRIES: &[Entry] = &[
         title_key: "settings-subtab-skins",
         hint_key: None,
         subtab_key: Some("settings-subtab-skins"),
-        aliases: "skin theme library override color overflow 皮肤 皮肤库 个性化 スキン",
+        aliases: "skin theme library override color font overflow 皮肤 皮肤库 个性化 字体 スキン",
+        page: Page::LookPlayback,
+        subtab: 0,
+        advanced: false,
+    },
+    Entry {
+        id: "font-import",
+        title_key: "font-import",
+        hint_key: None,
+        subtab_key: Some("settings-subtab-skins"),
+        aliases: "font family typeface ttf otf 字体 字体导入 フォント",
         page: Page::LookPlayback,
         subtab: 0,
         advanced: false,
@@ -263,6 +273,16 @@ const ENTRIES: &[Entry] = &[
         hint_key: None,
         subtab_key: Some("settings-subtab-playback"),
         aliases: "playback typing speed entrance flow queue 播放 打字机 速度 入场 流转 排队 再生",
+        page: Page::LookPlayback,
+        subtab: 1,
+        advanced: false,
+    },
+    Entry {
+        id: "playback-reduced",
+        title_key: "playback-reduced",
+        hint_key: None,
+        subtab_key: Some("settings-subtab-playback"),
+        aliases: "reduced motion animation 减少动态 减少动态效果 减弱动画 モーション",
         page: Page::LookPlayback,
         subtab: 1,
         advanced: false,
@@ -383,7 +403,7 @@ const ENTRIES: &[Entry] = &[
         title_key: "speech-model",
         hint_key: Some("speech-model-hint"),
         subtab_key: Some("settings-subtab-voice"),
-        aliases: "whisper ggml offline model 离线模型 模型文件 音声モデル",
+        aliases: "sensevoice qwen3-asr whisper ggml offline model 离线模型 模型文件 音声モデル",
         page: Page::AssetsVoice,
         subtab: 1,
         advanced: true,
@@ -506,18 +526,33 @@ const ENTRIES: &[Entry] = &[
         title_key: "settings-about",
         hint_key: Some("about-logs-hint"),
         subtab_key: None,
-        aliases: "about version logs diagnostics onboarding 关于 版本 日志 诊断 新手引导 バージョン",
+        aliases: "about version check update logs diagnostics onboarding 关于 版本 检查更新 日志 诊断 新手引导 バージョン",
         page: Page::About,
         subtab: 0,
         advanced: false,
     },
 ];
 
+fn entry_available(entry: &Entry) -> bool {
+    match entry.id {
+        "general-updates" => crate::distribution::UPDATES,
+        "output-performance" => cfg!(windows),
+        _ => true,
+    }
+}
+
+fn effective_hint(entry: &Entry) -> Option<&'static str> {
+    if entry.id == "output-obs" && cfg!(target_os = "macos") {
+        Some("output-spout-name-hint-syphon")
+    } else {
+        entry.hint_key
+    }
+}
+
 fn matches(ui: Ui, entry: &Entry, tokens: &[&str]) -> bool {
     let locale = ui.locale.get_untracked();
     let title = I18N.t_in(locale, entry.title_key).to_lowercase();
-    let hint = entry
-        .hint_key
+    let hint = effective_hint(entry)
         .map(|k| I18N.t_in(locale, k).to_lowercase())
         .unwrap_or_default();
     let page = I18N.t_in(locale, entry.page.label_key()).to_lowercase();
@@ -540,7 +575,7 @@ pub(super) fn results_page(ui: Ui, query: &str) -> AnyView {
     let tokens: Vec<&str> = lower.split_whitespace().collect();
     let hits: Vec<&Entry> = ENTRIES
         .iter()
-        .filter(|e| tokens.is_empty() || matches(ui, e, &tokens))
+        .filter(|e| entry_available(e) && (tokens.is_empty() || matches(ui, e, &tokens)))
         .collect();
 
     if hits.is_empty() {
@@ -561,7 +596,7 @@ pub(super) fn results_page(ui: Ui, query: &str) -> AnyView {
                 None => page_label,
             };
             let title = ui.now_t(entry.title_key);
-            let hint_line = entry.hint_key.map(|k| ui.now_t(k));
+            let hint_line = effective_hint(entry).map(|k| ui.now_t(k));
             let adv_badge = entry.advanced.then(|| {
                 widget(
                     StatusBadge::new(ui.now_t("settings-advanced-title"), StatusTone::Info)

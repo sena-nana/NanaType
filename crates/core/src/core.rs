@@ -17,7 +17,9 @@ use crate::Millis;
 use crate::config::{CoreConfig, SkinCapabilities};
 use crate::draft::{Draft, DraftBox};
 use crate::feed::MessageFeed;
-use crate::view::{DisplayExit, DisplayView, HistoryRow, Reveal, SegmentReveal, ShakeView};
+use crate::view::{
+    DisplayExit, DisplayView, HistoryRow, PlaybackStatus, Reveal, SegmentReveal, ShakeView,
+};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Cmd {
@@ -281,6 +283,18 @@ impl Core {
         match &self.owner {
             DisplayOwner::Playback(a) => Some(a.player.phase()),
             _ => None,
+        }
+    }
+
+    pub fn playback_status(&self) -> PlaybackStatus {
+        match &self.owner {
+            DisplayOwner::Empty => PlaybackStatus::Idle,
+            DisplayOwner::MirrorDraft { .. } => PlaybackStatus::Mirroring,
+            DisplayOwner::Playback(active) => match active.player.phase() {
+                Phase::Gated => PlaybackStatus::Paused,
+                Phase::Revealing | Phase::Settling | Phase::Exiting => PlaybackStatus::Playing,
+                Phase::Done | Phase::Finished => PlaybackStatus::Completed,
+            },
         }
     }
 

@@ -38,6 +38,10 @@ impl App {
             }
             EditorMsg::Tool(tool) => self.tool(tool),
             EditorMsg::Command(command) => self.draft.rich_commands.push(command.into()),
+            EditorMsg::ReplaceText(text) => {
+                self.set_draft(Document::plain(&text), Default::default());
+                self.draft.focus_editor = true;
+            }
             EditorMsg::Changed(rich) => self.editor_changed(rich),
             EditorMsg::Paste => {
                 if let Some((width, height, rgba)) = self.draft.clipboard_image() {

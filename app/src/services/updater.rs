@@ -105,6 +105,31 @@ fn installed() -> bool {
 pub fn install(path: &Path, kind: Kind) -> std::io::Result<bool> {
     match kind {
         Kind::Installer => {
+            #[cfg(windows)]
+            {
+                use windows::Win32::UI::Shell::ShellExecuteW;
+                use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+                use windows::core::{HSTRING, PCWSTR, w};
+                let file = HSTRING::from(path.as_os_str());
+                // SAFETY: every string outlives the ShellExecuteW call.
+                let code = unsafe {
+                    ShellExecuteW(
+                        None,
+                        w!("open"),
+                        &file,
+                        PCWSTR::null(),
+                        PCWSTR::null(),
+                        SW_SHOWNORMAL,
+                    )
+                };
+                if code.0 as isize <= 32 {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::PermissionDenied,
+                        format!("ShellExecuteW failed ({})", code.0 as isize),
+                    ));
+                }
+            }
+            #[cfg(not(windows))]
             std::process::Command::new(path).spawn()?;
             Ok(true)
         }

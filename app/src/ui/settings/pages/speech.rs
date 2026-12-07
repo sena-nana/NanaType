@@ -4,6 +4,8 @@ use nana_ui::runtime::{ChipDismissed, TextInput, TextSubmitted};
 use nanatype_settings::{SpeechBackend, SpeechDownloadSource, SpeechModelPreset};
 use nanatype_tts::Voice;
 
+const HOTWORDS_MAX_H: f32 = 160.0;
+
 pub(super) fn settings(ui: Ui) -> AnyView {
     crate::ui::kit::sections((
         section_with(
@@ -195,15 +197,19 @@ pub(super) fn settings(ui: Ui) -> AnyView {
                             live_select(
                                 ui,
                                 move || {
+                                    let chosen = ui.settings.with(|s| s.speech.device.clone());
                                     let mut options =
                                         vec![(String::new(), ui.now_t("speech-device-default"))];
-                                    options.extend(ui.speech.with(|s| {
-                                        s.inventory
-                                            .devices
-                                            .iter()
-                                            .map(|n| (n.clone(), n.clone()))
-                                            .collect::<Vec<_>>()
-                                    }));
+                                    let devices = ui.speech.with(|s| s.inventory.devices.clone());
+                                    options.extend(
+                                        devices.iter().map(|n| (n.clone(), n.clone())),
+                                    );
+                                    if let Some(saved) = chosen
+                                        && !saved.is_empty()
+                                        && !devices.iter().any(|n| n == &saved)
+                                    {
+                                        options.push((saved.clone(), saved));
+                                    }
                                     options
                                 },
                                 |s| s.speech.device.clone().unwrap_or_default(),
@@ -353,9 +359,8 @@ fn preset_manage_row(ui: Ui) -> Row {
         move |(_, preset, (downloading, _))| {
             let preset = *preset;
             let ready = ui.speech.with_untracked(|s| s.preset_is_ready(preset));
-            let is_downloading_this = downloading.as_ref().is_some_and(|d| d.preset == preset);
-            let status_text = if let Some(dl) = downloading.as_ref().filter(|d| d.preset == preset)
-            {
+            let is_downloading = downloading.is_some();
+            let status_text = if let Some(dl) = downloading.as_ref() {
                 crate::app::speech::format_download_progress(ui, dl)
             } else if ready {
                 ui.now_t("speech-preset-status-ready")
@@ -366,7 +371,7 @@ fn preset_manage_row(ui: Ui) -> Row {
             let import_btn = button(ui, "speech-preset-import", || {
                 Msg::PickFile(crate::msg::FileTarget::SpeechModelArchive)
             });
-            let actions: Vec<AnyView> = if is_downloading_this {
+            let actions: Vec<AnyView> = if is_downloading {
                 vec![button(ui, "speech-download-cancel", || {
                     Msg::Speech(SpeechMsg::CancelDownload)
                 })]
@@ -551,7 +556,6 @@ fn hotword_chips(ui: Ui) -> Row {
             let remove = ui.now_t("text-match-remove");
             let chips: Vec<AnyView> = list
                 .iter()
-                .take(64)
                 .map(|word| {
                     let gone = word.clone();
                     widget(
@@ -569,9 +573,18 @@ fn hotword_chips(ui: Ui) -> Row {
                     .into_any()
                 })
                 .collect();
-            widget(Stack::row(0.0).gap_step(gap::step::TIGHT).wrap(true))
-                .children(chips)
-                .into_any()
+            widget(
+                nana_ui::runtime::ScrollView::new(nana_ui::runtime::ScrollAxes::Vertical)
+                    .with_layout(|l| {
+                        l.width = Some(LengthSpec::Fill);
+                        l.max_height = Some(LengthSpec::Px(HOTWORDS_MAX_H));
+                        l.min_height = Some(LengthSpec::Px(0.0));
+                    }),
+            )
+            .children(
+                widget(Stack::row(0.0).gap_step(gap::step::TIGHT).wrap(true)).children(chips),
+            )
+            .into_any()
         },
     ))
 }
@@ -624,8 +637,16 @@ fn style_summary_row(ui: Ui) -> Row {
 /// Reading sent lines aloud: the switch, then the voices (a default one and
 /// each character's), pace and loudness, and what else is read.
 fn tts(ui: Ui) -> AnyView {
-    // Only the interface language's voices at first: there can be hundreds.
-    let filter = signal(primary(ui.locale.get_untracked().tag()).to_owned());
+    // Only the interface language's voices at first; fall back to all if none match.
+    let preferred = primary(ui.locale.get_untracked().tag()).to_owned();
+    let initial = ui.tts_voices.with_untracked(|voices| {
+        if voices.is_empty() || voices.iter().any(|v| primary(&v.language) == preferred) {
+            preferred
+        } else {
+            String::new()
+        }
+    });
+    let filter = signal(initial);
     let mut top_rows = vec![
         row(ui, "tts-language", None, language_filter(ui, filter)),
         row(
@@ -696,7 +717,9 @@ fn tts(ui: Ui) -> AnyView {
             info_tip(ui, "tts-hint"),
             tool(ui, ti::REFRESH, "tts-refresh", || Msg::Tts(TtsMsg::Refresh)),
             widget(Stack::row(0.0))
-                .visible(move || ui.settings.with(|s| enabled(s)))
+                .visible(move || {
+                    nanatype_tts::Tts::available() && ui.settings.with(|s| enabled(s))
+                })
                 .children(tool(ui, ti::PLAYER_PLAY, "tts-test", || {
                     Msg::Tts(TtsMsg::Test(None))
                 }))
@@ -831,7 +854,15 @@ fn character_voice(ui: Ui, filter: Signal<String>, i: usize, name: &str) -> Row 
                     }
                 },
             ),
-            button(ui, "tts-test", move || Msg::Tts(TtsMsg::Test(Some(i)))),
+            widget(
+                Button::new(ui.now_t("tts-test"))
+                    .size(ControlSize::Small)
+                    .kind(nana_ui::ButtonKind::Subtle),
+            )
+            .bind(|b: &mut Button| b.disabled = !nanatype_tts::Tts::available())
+            .on_cx(move |_, _: &Activate, cx| {
+                cx.dispatch_program_all(Msg::Tts(TtsMsg::Test(Some(i))));
+            }),
         ))
         .into_any(),
     )

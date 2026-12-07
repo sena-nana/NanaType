@@ -171,7 +171,7 @@ impl super::App {
         let sent_plain = is_send.then(|| self.session.core.draft().plain_text());
         let fx = match super::chat::handle_command(
             &mut self.session.core,
-            cmd,
+            cmd.clone(),
             self.draft.policy,
             crate::clock::now_ms(),
         ) {
@@ -184,15 +184,22 @@ impl super::App {
                 return;
             }
         };
+        let sent_line = fx
+            .events
+            .iter()
+            .any(|e| matches!(e, nanatype_core::Event::LineSubmitted(_)));
         let sent = is_send && fx.replace_draft.as_ref().is_some_and(|d| d.doc.is_blank());
         self.apply_effects(fx);
         if is_send && !sent {
             self.speech_user_edit();
         }
+        if (sent || (matches!(cmd, Cmd::SendMarkup(_)) && sent_line))
+            && !self.settings.overlays.display.visible
+            && !self.settings.output.display.enabled
+        {
+            self.ui.input_no_output_hint.set_if_changed(true);
+        }
         if sent {
-            if !self.settings.overlays.display.visible && !self.settings.output.display.enabled {
-                self.ui.input_no_output_hint.set_if_changed(true);
-            }
             // The next line is in the editor before dictation picks it up.
             self.script_sent(script_line);
             self.speech_sent(automatic, sent_plain);
@@ -286,7 +293,7 @@ impl super::App {
             self.set_draft(draft.doc.clone(), draft.meta.clone());
         }
         if fx.hide_input {
-            self.shell.summoned = false;
+            self.shell.input_visible = false;
         }
         if fx.display_changed {
             self.ui
@@ -294,6 +301,9 @@ impl super::App {
                 .set(Arc::new(self.session.core.display().clone()));
             self.ui.now.set(crate::clock::now_ms());
         }
+        self.ui
+            .playback_status
+            .set_if_changed(self.session.core.playback_status());
         if fx.history_changed || fx.danmaku_changed {
             self.archive_rows();
         }

@@ -158,6 +158,14 @@ fn character_row(ui: Ui, i: usize, n: usize, active: bool) -> Row {
                         ui.tr("general-character-unnamed", &[("n", (i as u64 + 1).into())]),
                     ),
             )
+            .bind(move |input: &mut nana_ui::runtime::TextInput| {
+                let v = ui
+                    .settings
+                    .with(|s| s.general.characters.get(i).map(|c| c.name.clone()).unwrap_or_default());
+                if input.state.value.as_ref() != v.as_str() {
+                    input.state.replace_value(v);
+                }
+            })
             .on_cx(move |_, e: &TextChanged, cx| {
                 let v = e.value.to_string();
                 cx.dispatch_program_all(edit_character(i, move |c| c.name = v))
@@ -180,6 +188,16 @@ fn character_row(ui: Ui, i: usize, n: usize, active: bool) -> Row {
                         .label(ui.now_t("general-character-color"))
                         .size(ControlSize::Small),
                 )
+                .bind(move |f: &mut ColorField| {
+                    let want = crate::ui::c(
+                        ui.settings
+                            .with(|s| s.general.characters.get(i).and_then(|c| c.color))
+                            .unwrap_or(Rgba8::WHITE),
+                    );
+                    if !f.opened && f.value != want {
+                        *f = f.clone().value(want);
+                    }
+                })
                 .on_cx(move |_, e: &ColorChanged, cx| {
                     let [r, g, b, a] = e.value;
                     let to = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;

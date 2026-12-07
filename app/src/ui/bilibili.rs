@@ -139,7 +139,9 @@ fn link_field(ui: Ui) -> AnyView {
     let draft = signal(String::new());
     let save = move || {
         let link = draft.get_untracked().trim().to_owned();
-        draft.set(String::new());
+        if nanatype_blive::obs_link::ObsLink::parse(&link).is_ok() {
+            draft.set(String::new());
+        }
         Msg::BliveFeed(BliveFeedMsg::Link(link))
     };
     widget(
@@ -176,11 +178,12 @@ fn link_field(ui: Ui) -> AnyView {
     .into_any()
 }
 
-/// What the saved link connects to, with no 身份码 or token shown.
+/// What the saved link connects to, with no 身份码 or token shown,
+/// plus Clear Link and Reconnect actions when applicable.
 fn saved_link(ui: Ui) -> AnyView {
     let mut st = Type::Caption.mono();
     kit::wrap_anywhere(&mut st);
-    widget(
+    let label = widget(
         Text::new("")
             .style(st)
             .color(SemanticColorRole::Muted),
@@ -200,7 +203,65 @@ fn saved_link(ui: Ui) -> AnyView {
         if t.value != v {
             t.value = v;
         }
-    })
+    });
+    let actions = widget(
+        Stack::row(0.0)
+            .gap_step(gap::step::TIGHT)
+            .align(AlignSpec::Center)
+            .wrap(true),
+    )
+    .children((
+        widget(
+            nana_ui::runtime::Button::new(ui.now_t("int-bili-reconnect"))
+                .icon(nana_ui::icons_tabler::REFRESH)
+                .kind(nana_ui::ButtonKind::Subtle)
+                .size(ControlSize::Small),
+        )
+        .visible(move || {
+            let link_kind = ui.settings.with(|s| s.integrations.bilibili.link);
+            let feed = match link_kind {
+                BilibiliLink::Blivechat => crate::ui::BliveFeedKind::Blivechat,
+                BilibiliLink::Laplace => crate::ui::BliveFeedKind::Laplace,
+            };
+            ui.chat_source.with(|cs| {
+                matches!(
+                    cs.get(feed).status,
+                    nanatype_blive::BliveStatus::Error(_)
+                        | nanatype_blive::BliveStatus::Fatal(..)
+                )
+            })
+        })
+        .on_cx(|_, _: &nana_ui::runtime::Activate, cx| {
+            cx.dispatch_program_all(Msg::BliveFeed(BliveFeedMsg::Reconnect));
+        }),
+        widget(
+            nana_ui::runtime::Button::new(ui.now_t("int-bili-link-clear"))
+                .icon(nana_ui::icons_tabler::TRASH)
+                .kind(nana_ui::ButtonKind::Ghost)
+                .size(ControlSize::Small),
+        )
+        .visible(move || {
+            let (auth_saved, token_saved) = ui.chat_source.with(|cs| {
+                (
+                    cs.get(crate::ui::BliveFeedKind::Blivechat).secret_saved,
+                    cs.get(crate::ui::BliveFeedKind::Laplace).secret_saved,
+                )
+            });
+            let auth = ui.now_t("int-blive-auth-code");
+            ui.settings.with(|s| {
+                saved_link_text(s, auth_saved.then_some(auth.as_str()), token_saved).is_some()
+            })
+        })
+        .on_cx(|_, _: &nana_ui::runtime::Activate, cx| {
+            cx.dispatch_program_all(Msg::BliveFeed(BliveFeedMsg::ClearLink));
+        }),
+    ));
+    widget(
+        Stack::column(0.0)
+            .gap_step(gap::step::TIGHT)
+            .width(LengthSpec::Fill),
+    )
+    .children((label, actions))
     .into_any()
 }
 

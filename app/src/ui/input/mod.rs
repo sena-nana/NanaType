@@ -37,7 +37,7 @@ pub mod completion;
 mod controls;
 pub mod onboarding;
 mod panels;
-mod popup;
+pub(in crate::ui) mod popup;
 mod preview_stage;
 mod quick_settings;
 mod script;
@@ -67,11 +67,6 @@ pub fn sticker_panel(ui: Ui) -> AnyView {
 /// The standalone Script companion window.
 pub fn script_window(ui: Ui) -> AnyView {
     script::window(ui)
-}
-
-/// Total extra height requested for expanding Input vertically (upper QQ-style live chat pane).
-pub fn desired_extra_height(ui: Ui) -> f32 {
-    workspace::desired_extra_height(ui)
 }
 
 /// The sidebar's control palette.

@@ -168,7 +168,6 @@ fn onboarding_coach_strip_collapses_when_done() {
         INPUT_SIZE.1 as u32,
         input::input_window,
     );
-    assert_eq!(input::desired_extra_height(h.ui), 0.0);
     let strip = h.keyed("input-onboarding").bounds;
     let composer = h.keyed("input-composer-card").bounds;
     assert!(strip.height > 0.0 && strip.y + strip.height <= composer.y + 0.5);
@@ -181,7 +180,6 @@ fn onboarding_coach_strip_collapses_when_done() {
         h.ui.settings.with_untracked(|s| s.general.onboarding_step),
         0
     );
-    assert_eq!(input::desired_extra_height(h.ui), 0.0);
     assert_eq!(
         nanatype::ui::effective_input_popup(h.ui),
         InputPopupPanel::None
@@ -217,8 +215,8 @@ fn onboarding_four_steps_guide_real_input_controls_and_popups() {
     let msgs = h.apply_edits();
     assert!(
         msgs.iter()
-            .any(|m| matches!(m, Msg::Editor(EditorMsg::Command(_)))),
-        "expected EditorMsg insert for sample fill"
+            .any(|m| matches!(m, Msg::Editor(EditorMsg::ReplaceText(_)))),
+        "expected EditorMsg replace for sample fill"
     );
     assert!(
         msgs.iter()
@@ -319,6 +317,10 @@ fn onboarding_four_steps_guide_real_input_controls_and_popups() {
     h.click_keyed("input-output-spout-toggle");
     h.apply_edits();
     assert!(h.ui.settings.with_untracked(|s| s.output.display.enabled));
+    assert!(h.ui.settings.with_untracked(|s| s.overlays.display.visible));
+    h.click_keyed("input-output-display-toggle");
+    h.apply_edits();
+    assert!(!h.ui.settings.with_untracked(|s| s.overlays.display.visible));
     h.click_keyed("input-output-display-toggle");
     h.apply_edits();
     assert!(h.ui.settings.with_untracked(|s| s.overlays.display.visible));
@@ -357,7 +359,6 @@ fn onboarding_four_steps_guide_real_input_controls_and_popups() {
         h.ui.settings.with_untracked(|s| s.general.onboarding_step),
         0
     );
-    assert_eq!(input::desired_extra_height(h.ui), 0.0);
     assert_eq!(
         nanatype::ui::effective_input_popup(h.ui),
         InputPopupPanel::None

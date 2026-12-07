@@ -1,13 +1,14 @@
 //! Shared operator controls; interim text stays outside the streamed draft.
-use crate::msg::{Msg, SpeechMsg};
+use crate::msg::{Msg, SpeechMsg, WindowMsg};
 use crate::ui::{
     Ui,
     kit::{Type, gap},
     settings::controls::*,
 };
-use nana_ui::runtime::view::{AnyView, IntoView, widget};
-use nana_ui::runtime::{Stack, Text};
-use nana_ui_core::LengthSpec;
+use nana_ui::icons_tabler as ti;
+use nana_ui::runtime::view::{AnyView, IntoView, dynamic, widget};
+use nana_ui::runtime::{Activate, IconButton, Stack, Text};
+use nana_ui_core::{AlignSpec, ControlSize, LengthSpec, SemanticColorRole};
 use nanatype_settings::SpeechMode;
 use std::sync::Arc;
 
@@ -41,12 +42,66 @@ pub(crate) fn mode(ui: Ui) -> AnyView {
 pub(crate) fn has_status(ui: Ui) -> bool {
     ui.speech.with(|s| s.phase.active() || s.error.is_some())
 }
-/// The input window's status bar: [`status_text`] on the bar inset, shown
-/// while [`has_status`] holds.
+/// The input window's status bar: [`status_text`] + contextual actions on the
+/// bar inset, shown while [`has_status`] holds.
 pub(crate) fn status(ui: Ui) -> AnyView {
+    let actions = dynamic(
+        move || {
+            (
+                ui.locale.get(),
+                ui.speech
+                    .with(|s| (s.phase, s.error.is_some(), s.web_bridge_url.is_some())),
+            )
+        },
+        move |(_, (phase, has_error, has_web))| {
+            use nanatype_speech::controller::Phase;
+            let mut items: Vec<AnyView> = Vec::new();
+            if *phase == Phase::Paused {
+                items.push(button(ui, "speech-resume", || Msg::Speech(SpeechMsg::Resume)));
+            }
+            if *has_error || *phase == Phase::Error {
+                items.push(button(ui, "speech-retry", || Msg::Speech(SpeechMsg::Resume)));
+                items.push(button(ui, "speech-settings", || {
+                    Msg::Window(WindowMsg::SettingsTarget {
+                        page: crate::ui::settings::Page::AssetsVoice,
+                        subtab: 1,
+                        advanced: false,
+                    })
+                }));
+            }
+            if *has_web {
+                items.push(button(ui, "speech-web-open", || {
+                    Msg::Speech(SpeechMsg::OpenWebBridge)
+                }));
+            }
+            if phase.active() {
+                items.push(
+                    widget(
+                        IconButton::new(ti::PLAYER_STOP, ui.now_t("speech-stop"))
+                            .size(ControlSize::Small)
+                            .with_tooltip(ui.now_t("speech-stop")),
+                    )
+                    .on_cx(|_, _: &Activate, cx| {
+                        cx.dispatch_program_all(Msg::Speech(SpeechMsg::Toggle));
+                    })
+                    .into_any(),
+                );
+            }
+            widget(
+                Stack::row(0.0)
+                    .gap_step(gap::step::TIGHT)
+                    .wrap(true)
+                    .align(AlignSpec::Center),
+            )
+            .children(items)
+            .into_any()
+        },
+    );
     widget(
-        Stack::column(0.0)
-            .gap_step(gap::step::TIGHT)
+        Stack::row(0.0)
+            .wrap(true)
+            .gap_step(gap::step::CONTROL)
+            .align(AlignSpec::Center)
             .padding_step(
                 crate::ui::kit::inset::step::BAR_X,
                 crate::ui::kit::inset::step::BAR_Y,
@@ -54,7 +109,7 @@ pub(crate) fn status(ui: Ui) -> AnyView {
             .width(LengthSpec::Fill),
     )
     .visible(move || has_status(ui))
-    .children(status_text(ui))
+    .children((status_text(ui), actions))
     .into_any()
 }
 /// The phase and the interim text, as one caption without its own inset.
@@ -63,12 +118,23 @@ pub(crate) fn status_text(ui: Ui) -> AnyView {
     crate::ui::kit::wrap_anywhere(&mut t.style);
     {
         let l = Arc::make_mut(&mut t.style.layout);
-        l.min_width = Some(LengthSpec::Px(0.0));
-        l.width = Some(LengthSpec::Fill);
+        l.min_width = Some(LengthSpec::Px(crate::ui::kit::field::XS));
+        l.flex_grow = Some(1.0);
+        l.flex_shrink = Some(1.0);
     }
     widget(t)
         .bind(move |text: &mut Text| {
             let state = ui.speech.get();
+            let role = if state.error.is_some()
+                || state.phase == nanatype_speech::controller::Phase::Error
+            {
+                SemanticColorRole::Danger
+            } else if state.phase == nanatype_speech::controller::Phase::Paused {
+                SemanticColorRole::Warning
+            } else {
+                SemanticColorRole::AccentOnSoft
+            };
+            text.style.foreground = Some(role);
             let mut value = state.status(ui);
             if !state.partial.is_empty() {
                 value.push_str(" · ");

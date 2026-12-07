@@ -30,7 +30,7 @@ const SKIN_THUMB_H: f32 = 72.0;
 /// Inner padding of each skin thumbnail card.
 const SKIN_CARD_PAD: f32 = inset::TIGHT;
 /// Width below which top-bar status capsules fold to icons with tooltips.
-const COMPACT_TITLEBAR_BELOW: f32 = 560.0;
+const COMPACT_TITLEBAR_BELOW: f32 = 450.0;
 /// Diameter of compact icon-only controls in the 36px `AppTitleBar`.
 const COMPACT_CAPSULE_TARGET: f32 = 26.0;
 /// Horizontal padding inside a labeled status capsule.
@@ -44,14 +44,7 @@ const SKIN_LABEL_MAX_W: f32 = 68.0;
 
 /// Whether any broadcast overlay (`Display`, `PeerDisplay`, `History`, `Danmaku`) is locked.
 pub(super) fn any_overlay_locked(s: &Settings) -> bool {
-    [
-        s.overlays.display.lock,
-        s.overlays.peer_display.lock,
-        s.overlays.history.lock,
-        s.overlays.danmaku.lock,
-    ]
-    .into_iter()
-    .any(|l| l == Lock::Locked)
+    s.overlays.any_locked()
 }
 
 pub(super) fn active_skin_name(ui: Ui) -> String {
@@ -732,6 +725,11 @@ pub(super) fn live_windows_card(ui: Ui) -> AnyView {
         cx.dispatch_program_all(controls::edit(move |s| s.output.display.enabled = checked));
     });
 
+    let spout_title = ui.now_t(if cfg!(target_os = "macos") {
+        "output-syphon-live"
+    } else {
+        "output-spout-live"
+    });
     let statuses = widget(kit::card_frame(RadiusTier::Lg).width(LengthSpec::Fill)).children(
         kit::divided(vec![
             widget(
@@ -742,26 +740,7 @@ pub(super) fn live_windows_card(ui: Ui) -> AnyView {
                     .width(LengthSpec::Fill),
             )
             .children((
-                widget(Text::new(ui.now_t("output-obs-title")).style({
-                    let mut st = Type::Label.style();
-                    let l = Arc::make_mut(&mut st.layout);
-                    l.min_width = Some(LengthSpec::Px(0.0));
-                    l.flex_grow = Some(1.0);
-                    l.flex_shrink = Some(1.0);
-                    st
-                })),
-                overlay_status_badge(ui, move || ui.links.with(|l| l.obs.clone())),
-            ))
-            .into_any(),
-            widget(
-                Stack::row(0.0)
-                    .gap_step(gap::step::CONTROL)
-                    .padding_step(inset::step::CARD, inset::step::BAR_Y)
-                    .align(AlignSpec::Center)
-                    .width(LengthSpec::Fill),
-            )
-            .children((
-                widget(Text::new(spout_label).style({
+                widget(Text::new(spout_title).style({
                     let mut st = Type::Label.style();
                     let l = Arc::make_mut(&mut st.layout);
                     l.min_width = Some(LengthSpec::Px(0.0));
@@ -779,19 +758,81 @@ pub(super) fn live_windows_card(ui: Ui) -> AnyView {
                 move || ui.settings.with(|s| s.overlays.display.visible),
                 |v| controls::edit(move |s| s.overlays.display.visible = v),
             ),
+            widget(
+                Stack::row(0.0)
+                    .gap_step(gap::step::CONTROL)
+                    .padding_step(inset::step::CARD, inset::step::BAR_Y)
+                    .align(AlignSpec::Center)
+                    .width(LengthSpec::Fill),
+            )
+            .children((
+                widget(Text::new(ui.now_t("output-obs-link-short")).style({
+                    let mut st = Type::Label.style();
+                    let l = Arc::make_mut(&mut st.layout);
+                    l.min_width = Some(LengthSpec::Px(0.0));
+                    l.flex_grow = Some(1.0);
+                    l.flex_shrink = Some(1.0);
+                    st
+                })),
+                overlay_status_badge(ui, move || ui.links.with(|l| l.obs.clone())),
+            ))
+            .into_any(),
         ]),
     );
 
     let obs_steps = dynamic(
-        move || ui.locale.get(),
-        move |_| {
-            let step1 = ui.now_t(if cfg!(target_os = "macos") {
-                "onboard-obs-step-1-mac"
+        move || {
+            (
+                ui.locale.get(),
+                ui.settings
+                    .with(|s| (s.output.display.name.clone(), s.output.display.straight_alpha)),
+            )
+        },
+        move |(_, (sender_name, straight_alpha))| {
+            let step1 = ui.tr(
+                if cfg!(target_os = "macos") {
+                    "wb-obs-step-1-mac"
+                } else {
+                    "wb-obs-step-1"
+                },
+                &[("name", sender_name.as_str().into())],
+            );
+            let step2 = ui.now_t(if *straight_alpha {
+                "output-obs-step-alpha-straight"
             } else {
-                "onboard-obs-step-1"
+                "output-obs-step-alpha"
             });
-            let step2 = ui.now_t("onboard-obs-step-2");
-            kit::callout(Tone::Accent, format!("{step1} · {step2}"))
+            let note = ui.now_t("wb-output-hide-display-note");
+            let sender = sender_name.clone();
+            widget(
+                Stack::column(0.0)
+                    .gap_step(gap::step::TIGHT)
+                    .width(LengthSpec::Fill),
+            )
+            .children((
+                kit::callout(Tone::Accent, format!("{step1} · {step2}\n{note}")),
+                widget(
+                    Stack::row(0.0)
+                        .gap_step(gap::step::TIGHT)
+                        .align(AlignSpec::Center),
+                )
+                .children(
+                    widget(
+                        Button::new(ui.tr(
+                            "wb-copy-sender",
+                            &[("name", sender_name.as_str().into())],
+                        ))
+                        .icon(ti::COPY)
+                        .kind(ButtonKind::Subtle)
+                        .size(ControlSize::Small),
+                    )
+                    .key("input-output-copy-sender")
+                    .on_cx(move |_, _: &Activate, cx| {
+                        cx.dispatch_program_all(Msg::CopyText(sender.clone()));
+                    }),
+                ),
+            ))
+            .into_any()
         },
     )
     .visible(move || ui.settings.with(|s| s.output.display.enabled));

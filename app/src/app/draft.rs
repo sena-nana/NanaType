@@ -307,6 +307,7 @@ impl super::App {
                 RichEditCommand::SetAttrs(s)
             }
             Tool::Color(c) => RichEditCommand::SetAttrs(RichSpanStyle::new().color(paint(c))),
+            Tool::ResetColor => RichEditCommand::ClearAttrs(RichAttrMask::COLOR),
             Tool::Size(Some(nanatype_model::Size::Em(em))) => {
                 RichEditCommand::SetAttrs(RichSpanStyle::new().size_em(em))
             }

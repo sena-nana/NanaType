@@ -37,11 +37,30 @@ pub(super) fn profiles(ui: Ui) -> Vec<(Row, Shown)> {
                 .placeholder(ui.now_t("profile-name-placeholder"))
                 .size(ControlSize::Small),
         )
-        .on(move |e: &TextChanged| name.set(e.value.to_string())),
+        .bind(move |input: &mut nana_ui::runtime::TextInput| {
+            let v = name.get();
+            if input.state.value.as_ref() != v.as_str() {
+                input.state.replace_value(v);
+            }
+        })
+        .on(move |e: &TextChanged| name.set(e.value.to_string()))
+        .on_cx(move |_, _: &nana_ui::runtime::TextSubmitted, cx| {
+            let v = name.get_untracked();
+            name.set(String::new());
+            cx.dispatch_program_all(Msg::Profile(ProfileMsg::SaveAs(v)));
+        }),
     );
-    let save = icon_action(ui, "profile-save-as", ti::PLUS, move || {
-        Msg::Profile(ProfileMsg::SaveAs(name.get_untracked()))
-    });
+    let save = widget(
+        IconButton::new(ti::PLUS, ui.now_t("profile-save-as"))
+            .size(ControlSize::Small)
+            .with_tooltip(ui.now_t("profile-save-as")),
+    )
+    .on_cx(move |_, _: &Activate, cx| {
+        let v = name.get_untracked();
+        name.set(String::new());
+        cx.dispatch_program_all(Msg::Profile(ProfileMsg::SaveAs(v)));
+    })
+    .into_any();
     vec![
         shown_if(list, move || ui.backup.with(|b| !b.profiles.is_empty())),
         (
@@ -79,10 +98,12 @@ fn profile_row(ui: Ui, id: String, active: bool) -> Row {
                     .size(ControlSize::Small),
             )
             .on_cx(move |_, e: &TextChanged, cx| {
-                cx.dispatch_program_all(Msg::Profile(ProfileMsg::Rename {
-                    id: id.clone(),
-                    name: e.value.to_string(),
-                }))
+                if !e.value.trim().is_empty() {
+                    cx.dispatch_program_all(Msg::Profile(ProfileMsg::Rename {
+                        id: id.clone(),
+                        name: e.value.to_string(),
+                    }));
+                }
             }),
         )
     };

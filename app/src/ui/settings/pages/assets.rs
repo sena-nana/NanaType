@@ -254,7 +254,25 @@ pub(super) fn assets(ui: Ui) -> AnyView {
             ui,
             "assets-stickers",
             vec![add_folder(ui)],
-            vec![(sticker_size(ui), None), (Row::inset(dirs), None)],
+            vec![
+                (sticker_size(ui), None),
+                (
+                    row(
+                        ui,
+                        "assets-collab-packs",
+                        Some("assets-collab-packs-hint"),
+                        button(ui, "assets-open-packages", || {
+                            Msg::Window(crate::msg::WindowMsg::SettingsTarget {
+                                page: crate::ui::settings::Page::StreamExtend,
+                                subtab: 2,
+                                advanced: false,
+                            })
+                        }),
+                    ),
+                    None,
+                ),
+                (Row::inset(dirs), None),
+            ],
         ),
         section_tools(
             ui,

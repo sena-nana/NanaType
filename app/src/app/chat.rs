@@ -41,13 +41,7 @@ impl App {
                 self.ui.chat_target.set(None);
                 self.publish_chat();
             }
-            ChatMsg::Dock(layout) => {
-                self.dock(layout);
-                if !layout.collapsed && layout.tab == nanatype_settings::InputDockTab::Phrases {
-                    self.set_input_popup(crate::ui::InputPopupPanel::Phrases);
-                    self.show_input_window();
-                }
-            }
+            ChatMsg::Dock(layout) => self.dock(layout),
             ChatMsg::Toggle => {
                 self.toggle_input_chat();
                 self.sync_tray();

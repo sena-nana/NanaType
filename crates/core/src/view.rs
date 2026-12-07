@@ -281,6 +281,17 @@ impl DisplayView {
     }
 }
 
+/// High-level playback state of the display surface for UI controls.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PlaybackStatus {
+    #[default]
+    Idle,
+    Mirroring,
+    Playing,
+    Paused,
+    Completed,
+}
+
 /// One row of the history list.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HistoryRow {

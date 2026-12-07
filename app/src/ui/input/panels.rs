@@ -170,18 +170,26 @@ pub(super) fn color_panel(ui: Ui) -> AnyView {
                 .size(ControlSize::Small),
         )
         .on(move |e: &ColorChanged| picked.set(e.value)),
-        widget(Stack::row(0.0).gap_step(gap::step::TIGHT)).children((widget(
-            Button::new(ui.now_t("common-apply"))
-                .size(ControlSize::Small)
-                .kind(ButtonKind::Primary),
-        )
-        .on_cx(move |_, _: &Activate, cx| {
-            let [r, g, b, a] = picked.get_untracked();
-            let to = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-            let rgba = Rgba8::rgba(to(r), to(g), to(b), to(a)); // design-tokens: data
-            InputPopupPanel::None.show(ui, cx);
-            cx.dispatch_program_all(act(Tool::Color(rgba)));
-        }),)),
+        widget(Stack::row(0.0).gap_step(gap::step::TIGHT).wrap(true)).children((
+            widget(
+                Button::new(ui.now_t("common-apply"))
+                    .size(ControlSize::Small)
+                    .kind(ButtonKind::Primary),
+            )
+            .on_cx(move |_, _: &Activate, cx| {
+                let [r, g, b, a] = picked.get_untracked();
+                let to = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+                let rgba = Rgba8::rgba(to(r), to(g), to(b), to(a)); // design-tokens: data
+                InputPopupPanel::None.show(ui, cx);
+                cx.dispatch_program_all(act(Tool::Color(rgba)));
+            }),
+            widget(Button::new(ui.now_t("tb-color-reset")).size(ControlSize::Small))
+                .key("input-color-reset")
+                .on_cx(move |_, _: &Activate, cx| {
+                    InputPopupPanel::None.show(ui, cx);
+                    cx.dispatch_program_all(act(Tool::ResetColor));
+                }),
+        )),
     ))
     .into_any()
 }
@@ -431,7 +439,20 @@ pub(super) fn font_panel(ui: Ui) -> AnyView {
                         .align(AlignSpec::Center),
                 )
                 .children((
-                    panel_action(ui, ui.now_t("common-apply"), selected),
+                    widget(
+                        Button::new(ui.now_t("common-apply"))
+                            .size(ControlSize::Small)
+                            .kind(ButtonKind::Primary),
+                    )
+                    .bind(move |b: &mut Button| {
+                        b.disabled = family.with(|n| n.trim().is_empty());
+                    })
+                    .on_cx(move |_, _: &Activate, cx| {
+                        if let Some(tool) = selected() {
+                            InputPopupPanel::None.show(ui, cx);
+                            cx.dispatch_program_all(act(tool));
+                        }
+                    }),
                     widget(
                         Button::new(ui.now_t("font-import"))
                             .icon(ti::UPLOAD)
@@ -508,10 +529,17 @@ pub(super) fn ruby_panel(ui: Ui) -> AnyView {
                 .size(ControlSize::Small),
         )
         .key("ruby-input")
+        .bind(move |t: &mut nana_ui::runtime::TextInput| {
+            let v = reading.get();
+            if t.state.value.as_ref() != v.as_str() {
+                t.state.replace_value(v);
+            }
+        })
         .on(move |e: &TextChanged| reading.set(e.value.to_string()))
         .on_cx(move |_, _: &TextSubmitted, cx| {
             let r = reading.get_untracked();
             if !r.trim().is_empty() {
+                reading.set(String::new());
                 InputPopupPanel::None.show(ui, cx);
                 cx.dispatch_program_all(act(Tool::Ruby(r)));
             }
@@ -522,9 +550,13 @@ pub(super) fn ruby_panel(ui: Ui) -> AnyView {
                     .size(ControlSize::Small)
                     .kind(ButtonKind::Primary),
             )
+            .bind(move |b: &mut Button| {
+                b.disabled = reading.with(|r| r.trim().is_empty());
+            })
             .on_cx(move |_, _: &Activate, cx| {
                 let r = reading.get_untracked();
                 if !r.trim().is_empty() {
+                    reading.set(String::new());
                     InputPopupPanel::None.show(ui, cx);
                     cx.dispatch_program_all(act(Tool::Ruby(r)));
                 }

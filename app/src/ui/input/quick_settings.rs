@@ -112,6 +112,23 @@ pub(super) fn card(ui: Ui) -> AnyView {
         InputPopupPanel::CheatSheet.show(ui, cx);
     });
 
+    let reopen_onboarding_btn = widget(
+        Button::new(ui.now_t("about-setup-guide"))
+            .icon(ti::SPARKLES)
+            .kind(ButtonKind::Subtle)
+            .size(ControlSize::Small),
+    )
+    .key("input-quick-reopen-onboarding")
+    .on_cx(move |_, _: &Activate, cx| {
+        ui.onboard_step.set(0);
+        InputPopupPanel::None.show(ui, cx);
+        cx.dispatch_program_all(controls::edit(|s| {
+            s.general.onboarding_done = false;
+            s.general.onboarding_step = 0;
+            s.overlays.display.visible = true;
+        }));
+    });
+
     let full_settings_btn = widget(
         Button::new(ui.now_t("wb-open-full-settings"))
             .icon(ti::EXTERNAL_LINK)
@@ -133,6 +150,7 @@ pub(super) fn card(ui: Ui) -> AnyView {
     .children((
         playbook_btn,
         cheatsheet_btn,
+        reopen_onboarding_btn,
         widget(Stack::spacer()),
         full_settings_btn,
     ))

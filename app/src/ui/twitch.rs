@@ -2,7 +2,7 @@
 use super::Ui;
 use super::danmaku::Link;
 use super::settings::controls::{
-    block, button, hint, row, row_live_hint, section, section_with, shown_if, switch, text,
+    block, button, hint, row, row_live_hint, section, section_with, shown_if, switch,
 };
 use crate::msg::{Msg, TwitchMsg};
 use crate::ui::kit::{self, Type, gap, inset, line};
@@ -10,7 +10,7 @@ use nana_ui::runtime::view::{AnyView, IntoView, dynamic, widget};
 use nana_ui::runtime::{
     ConfirmDialog, ConfirmIntent, DialogCloseRequested, Stack, Switch, Text, ToggleChanged,
 };
-use nana_ui_core::{AlignSpec, LengthSpec, SemanticColorRole};
+use nana_ui_core::{AlignSpec, ControlSize, LengthSpec, SemanticColorRole};
 use nanatype_twitch::{AccountState, ConnectionState, DeliveryState};
 
 pub fn link(state: &ConnectionState) -> Link {
@@ -86,7 +86,22 @@ fn account_card(ui: Ui) -> AnyView {
                     ],
                     Some(block((
                         hint(ui.now_t("tw-pending-hint")),
-                        widget(Text::new(code.clone()).style(Type::PageTitle.mono())),
+                        widget(
+                            Stack::row(0.0)
+                                .gap_step(gap::step::TIGHT)
+                                .align(AlignSpec::Center),
+                        )
+                        .children((
+                            widget(Text::new(code.clone()).style(Type::PageTitle.mono())),
+                            crate::ui::kit::tool(
+                                nana_ui::icons_tabler::COPY,
+                                ui.now_t("tw-copy-code"),
+                                {
+                                    let code = code.clone();
+                                    move || Msg::CopyText(code.clone())
+                                },
+                            ),
+                        )),
                     ))),
                 ),
                 AccountState::Restoring => (None, Vec::new(), None),
@@ -244,16 +259,35 @@ pub fn settings_page(ui: Ui) -> AnyView {
                     ui,
                     "tw-channel",
                     None,
-                    text(
-                        ui,
-                        ui.now_t("tw-channel-placeholder"),
-                        kit::field::MD,
-                        |s| s.integrations.twitch.channel.clone(),
-                        |s, v| {
-                            s.integrations.twitch.enabled = false;
-                            s.integrations.twitch.channel = v;
-                        },
-                    ),
+                    widget(Stack::row(0.0).width(LengthSpec::Px(kit::field::MD)))
+                        .children(
+                            widget(
+                                kit::text_input("")
+                                    .placeholder(ui.now_t("tw-channel-placeholder"))
+                                    .size(ControlSize::Small),
+                            )
+                            .bind(move |input: &mut nana_ui::runtime::TextInput| {
+                                let ch =
+                                    ui.settings.with(|s| s.integrations.twitch.channel.clone());
+                                if input.state.value.as_ref() != ch.as_str() {
+                                    input.state.replace_value(ch);
+                                }
+                            })
+                            .on_cx(|_, e: &nana_ui::runtime::TextChanged, cx| {
+                                let v = e.value.to_string();
+                                cx.dispatch_program_all(super::settings::controls::edit(move |s| {
+                                    s.integrations.twitch.enabled = false;
+                                    s.integrations.twitch.channel = v;
+                                }));
+                            })
+                            .on_cx(|_, _: &nana_ui::runtime::TextSubmitted, cx| {
+                                cx.dispatch_program_all(super::settings::controls::edit(|s| {
+                                    s.integrations
+                                        .set_chat_source(nanatype_settings::ChatSource::Twitch, true);
+                                }));
+                            }),
+                        )
+                        .into_any(),
                 ),
                 row_live_hint(
                     ui,
@@ -285,7 +319,10 @@ pub fn settings_page(ui: Ui) -> AnyView {
             ui,
             "tw-send-section",
             vec![
-                (row(ui, "tw-send-switch", None, send_toggle(ui)), None),
+                (
+                    row(ui, "tw-send-switch", Some("tw-send-switch-hint"), send_toggle(ui)),
+                    None,
+                ),
                 shown_if(block(deliveries(ui)), move || {
                     ui.twitch.with(|t| !t.deliveries.is_empty())
                 }),
