@@ -89,7 +89,11 @@ pub fn confirm<M: Send + 'static>(
                     .wrap(true),
             )
             .children((
-                widget(Button::new(ui.now_t("common-cancel")).size(ControlSize::Small))
+                widget(
+                    Button::new(ui.now_t("common-cancel"))
+                        .kind(ButtonKind::Ghost)
+                        .size(ControlSize::Small),
+                )
                     .key("confirm-cancel")
                     .entity_ref(cancel)
                     .node_ref(cancel_ref)

@@ -1,6 +1,7 @@
-//! Floating pure-vector SVG + borderless text 4-step onboarding overlay
-//! mounted inside the Input Workbench (`PointerEventsSpec::None` pass-through
-//! containers so underlying controls remain directly interactive).
+//! Inline pure-vector SVG + borderless text 4-step onboarding stage
+//! mounted above the composer inside the Input Workbench (`PointerEventsSpec::None`
+//! pass-through containers around copy/arrows, `PointerEventsSpec::Auto` on interactive
+//! language/skip/action controls).
 
 use std::sync::Arc;
 
@@ -8,11 +9,12 @@ use nana_ui::ButtonKind;
 use nana_ui::icons_tabler as ti;
 use nana_ui::runtime::view::{AnyView, IntoView, dynamic, widget};
 use nana_ui::runtime::{
-    Activate, Button, IconGlyph, Select, SelectChanged, SelectOption, Stack, StatusBadge, Text,
+    Activate, Button, IconGlyph, RuntimeDocument, Select, SelectChanged, SelectOption, Stack,
+    StatusBadge, Text,
 };
 use nana_ui_core::{
-    AlignSpec, BackgroundImage, BackgroundImageFit, ControlSize, LengthSpec, PointerEventsSpec,
-    PositionSpec, RadiusTier, SemanticColorRole, StatusTone,
+    AlignSpec, BackgroundImage, BackgroundImageFit, ControlSize, LengthSpec, OverflowSpec,
+    PointerEventsSpec, RadiusTier, SemanticColorRole, StatusTone,
 };
 use nanatype_core::Cmd;
 use nanatype_i18n::Locale;
@@ -27,13 +29,13 @@ use crate::windows::WindowKind;
 
 /// Accent highlight ring thickness drawn around the active coach-mark target.
 pub(super) const COACH_RING: f32 = 2.0;
-/// Compact language picker width inside the floating header.
+/// Compact language picker width inside the onboarding header.
 const LANG_PICKER_W: f32 = 104.0;
 /// Onboarding step dot dimensions.
 const STEP_DOT_SIZE: f32 = gap::TIGHT;
 const STEP_DOT_ACTIVE_W: f32 = 16.0;
-/// Top clearance so the floating overlay sits neatly below the draggable titlebar.
-const TITLEBAR_CLEARANCE: f32 = 46.0;
+/// Width below which the header omits the welcome text so dots/language/skip fit on one row.
+const COMPACT_HEADER_BELOW: f32 = 430.0;
 /// Side margin and SVG arrow dimensions.
 const OVERLAY_SIDE_INSET: f32 = 16.0;
 const ARROW_SVG_W: f32 = 156.0;
@@ -44,7 +46,7 @@ const ARROW_SVG_H: f32 = 42.0;
 pub(super) enum CoachTarget {
     /// Step 0: Type in the editor & press Enter / Send.
     Composer,
-    /// Step 1: Click top-bar appearance capsule to pick skin & profile (or bottom speaker pill).
+    /// Step 1: Click top-bar appearance capsule to pick skin & profile (or bottom-right speaker pill).
     Appearance,
     /// Step 2: Click top-bar output capsule to configure display window & OBS Spout2.
     Output,
@@ -68,6 +70,43 @@ pub(super) fn active_target(ui: Ui) -> Option<CoachTarget> {
 /// Whether `target` should currently show an onboarding highlight ring.
 pub(super) fn is_target(ui: Ui, target: CoachTarget) -> bool {
     active_target(ui) == Some(target)
+}
+
+/// Measure real layout horizontal centers of `[Appearance, Output, ToolsAndMore]`
+/// relative to `onboard_stage_node` so hand-drawn SVG arrows point accurately at
+/// any window width or platform chrome direction.
+pub fn sync_anchors(ui: Ui, doc: &RuntimeDocument) {
+    if ui.settings.with_untracked(|s| s.general.onboarding_done) {
+        return;
+    }
+    let world = doc.context().world();
+    let stage_left = ui
+        .onboard_stage_node
+        .get_untracked()
+        .and_then(|id| world.presentation_input_bounds(id).or_else(|| world.layout_box(id)))
+        .filter(|b| b.width > 0.0)
+        .map_or(OVERLAY_SIDE_INSET, |b| b.x);
+    let measure = |nr: nana_ui::runtime::view::NodeRef| -> Option<f32> {
+        let id = nr.get_untracked()?;
+        let b = world
+            .presentation_input_bounds(id)
+            .or_else(|| world.layout_box(id))?;
+        (b.width > 0.0).then_some(b.x + b.width / 2.0 - stage_left)
+    };
+    let next = [
+        measure(ui.onboard_anchor_appearance),
+        measure(ui.onboard_anchor_output),
+        measure(ui.onboard_anchor_tools),
+    ];
+    let prev = ui.onboard_target_x.get_untracked();
+    let changed = prev.into_iter().zip(next).any(|(a, b)| match (a, b) {
+        (Some(x), Some(y)) => (x - y).abs() > 1.0,
+        (None, None) => false,
+        _ => true,
+    });
+    if changed {
+        ui.onboard_target_x.set(next);
+    }
 }
 
 fn edit(f: impl FnOnce(&mut Settings) + Send + 'static) -> Msg {
@@ -200,14 +239,13 @@ fn arrow_data_url(step: u8, chrome: Chrome) -> String {
 }
 
 fn overlay_suppressed(ui: Ui) -> bool {
-    ui.input_popup.get().is_open()
-        || ui.close_prompt_open.get()
-        || (super::script::form_open(ui) && !ui.script_window_open.get())
+    ui.input_popup.get().is_open() || ui.close_prompt_open.get()
 }
 
-/// Borderless floating SVG-arrow + copy onboarding layer mounted inside the Input Workbench.
-/// Hidden automatically when onboarding is done or when any popup, close dialog, or inline script form is open.
-pub(super) fn floating_overlay(ui: Ui) -> AnyView {
+/// Inline borderless SVG-arrow + copy onboarding stage mounted above the
+/// composer inside the Input Workbench (keeps its outer flex slot height even
+/// when temporarily suppressed by an open popover/dialog so the composer does not jump).
+pub(super) fn inline_stage(ui: Ui) -> AnyView {
     dynamic(
         move || {
             (
@@ -224,9 +262,11 @@ pub(super) fn floating_overlay(ui: Ui) -> AnyView {
                 .key("input-onboarding-done")
                 .into_any()
             } else if *suppressed {
-                widget(
-                    Stack::row(0.0).with_layout(|l| l.pointer_events = Some(PointerEventsSpec::None)),
-                )
+                widget(Stack::fill_column(0.0).with_layout(|l| {
+                    l.pointer_events = Some(PointerEventsSpec::None);
+                    l.min_width = Some(LengthSpec::Px(0.0));
+                    l.min_height = Some(LengthSpec::Px(0.0));
+                }))
                 .key("input-onboarding-hidden")
                 .into_any()
             } else {
@@ -250,18 +290,26 @@ fn overlay_body(ui: Ui) -> AnyView {
     widget(
         Stack::fill_column(0.0)
             .gap_step(gap::step::TIGHT)
+            .padding_xy(OVERLAY_SIDE_INSET, gap::TIGHT)
             .with_layout(|l| {
-                l.position = PositionSpec::Absolute;
-                l.offset_top = Some(LengthSpec::Px(TITLEBAR_CLEARANCE));
-                l.offset_right = Some(LengthSpec::Px(OVERLAY_SIDE_INSET));
-                l.offset_bottom = Some(LengthSpec::Px(12.0));
-                l.offset_left = Some(LengthSpec::Px(OVERLAY_SIDE_INSET));
                 l.pointer_events = Some(PointerEventsSpec::None);
                 l.min_width = Some(LengthSpec::Px(0.0));
+                l.min_height = Some(LengthSpec::Px(0.0));
+                l.overflow_x = OverflowSpec::Hidden;
+                l.overflow_y = OverflowSpec::Hidden;
             }),
     )
     .key("input-onboarding")
-    .children((top_header, step_content))
+    .children((
+        top_header,
+        widget(Stack::fill_column(0.0).with_layout(|l| {
+            l.pointer_events = Some(PointerEventsSpec::None);
+            l.min_width = Some(LengthSpec::Px(0.0));
+            l.min_height = Some(LengthSpec::Px(0.0));
+        }))
+        .node_ref(ui.onboard_stage_node)
+        .children(step_content),
+    ))
     .into_any()
 }
 
@@ -271,7 +319,7 @@ fn step_layout(ui: Ui, step: u8, done_key: Option<&'static str>) -> AnyView {
     let copy = copy_block(ui, step, done_key);
     let actions = action_row(ui, step, done_key.is_some());
 
-    let content = widget(
+    let copy_and_actions = widget(
         Stack::column(0.0)
             .gap_step(gap::step::TIGHT)
             .width(LengthSpec::Fill)
@@ -285,65 +333,93 @@ fn step_layout(ui: Ui, step: u8, done_key: Option<&'static str>) -> AnyView {
                 };
             }),
     )
+    .children((copy, actions));
+
+    let content = widget(
+        Stack::column(0.0)
+            .gap_step(gap::step::TIGHT)
+            .width(LengthSpec::Fill)
+            .with_layout(|l| {
+                l.pointer_events = Some(PointerEventsSpec::None);
+                l.min_width = Some(LengthSpec::Px(0.0));
+            }),
+    )
     .children(if points_up {
-        (arrow, copy, actions).into_any()
+        (arrow, copy_and_actions).into_any()
     } else {
-        (copy, actions, arrow).into_any()
+        (copy_and_actions, arrow).into_any()
     });
 
     if points_up {
         content.into_any()
     } else {
-        // Steps 0 & 3 point downward toward the composer/toolbar, anchored in the open stage.
+        // Steps 0 & 3 point downward directly toward the composer/toolbar just below this stage.
         let top_flex = widget(
             Stack::row(0.0).with_layout(|l| {
                 l.flex_grow = Some(1.0);
+                l.min_height = Some(LengthSpec::Px(0.0));
                 l.pointer_events = Some(PointerEventsSpec::None);
             }),
-        );
-        let bottom_clearance = widget(
-            Stack::row(0.0)
-                .height(LengthSpec::Px(148.0))
-                .with_layout(|l| {
-                    l.flex_shrink = Some(1.0);
-                    l.pointer_events = Some(PointerEventsSpec::None);
-                }),
         );
         widget(
             Stack::fill_column(0.0).with_layout(|l| {
                 l.pointer_events = Some(PointerEventsSpec::None);
                 l.min_width = Some(LengthSpec::Px(0.0));
+                l.min_height = Some(LengthSpec::Px(0.0));
             }),
         )
-        .children((top_flex, content, bottom_clearance))
+        .children((top_flex, content))
         .into_any()
     }
 }
 
-fn arrow_view(ui: Ui, step: u8) -> AnyView {
-    let base_pad = match step {
-        1 => 136.0,
-        2 => 204.0,
-        _ => 0.0,
+fn arrow_tip_x(step: u8) -> f32 {
+    match step {
+        0 => 105.0,
+        1 => 122.0,
+        2 => 112.0,
+        _ => 39.0,
+    }
+}
+
+fn arrow_left_pad(ui: Ui, step: u8, tracked: bool) -> f32 {
+    let win_w = if tracked {
+        ui.input_width.get()
+    } else {
+        ui.input_width.get_untracked()
     };
-    widget(Stack::row(0.0).with_layout(move |l| {
-        l.flex_shrink = Some(0.0);
-        l.pointer_events = Some(PointerEventsSpec::None);
-        if base_pad > 0.0 {
-            let scale = ((ui.input_width.get_untracked() - 320.0) / 160.0).clamp(0.45, 1.0);
-            l.padding_right = Some(LengthSpec::Px(base_pad * scale));
-        }
-    }))
+    let stage_w = (win_w - 2.0 * OVERLAY_SIDE_INSET).max(ARROW_SVG_W);
+    let max_left = (stage_w - ARROW_SVG_W).max(0.0);
+    let targets = if tracked {
+        ui.onboard_target_x.get()
+    } else {
+        ui.onboard_target_x.get_untracked()
+    };
+    let target_x = match step {
+        0 => stage_w * 0.36,
+        1 => targets[0].unwrap_or((stage_w - 136.0).max(0.0)),
+        2 => targets[1].unwrap_or((stage_w - 208.0).max(0.0)),
+        _ => targets[2].unwrap_or(48.0),
+    };
+    (target_x - arrow_tip_x(step)).clamp(0.0, max_left)
+}
+
+fn arrow_view(ui: Ui, step: u8) -> AnyView {
+    let initial_pad = arrow_left_pad(ui, step, false);
+    widget(
+        Stack::row(0.0)
+            .width(LengthSpec::Fill)
+            .with_layout(move |l| {
+                l.flex_shrink = Some(0.0);
+                l.pointer_events = Some(PointerEventsSpec::None);
+                l.padding_left = Some(LengthSpec::Px(initial_pad));
+            }),
+    )
     .bind(move |row: &mut Stack| {
-        let next_pad = if base_pad > 0.0 {
-            let scale = ((ui.input_width.get() - 320.0) / 160.0).clamp(0.45, 1.0);
-            Some(LengthSpec::Px(base_pad * scale))
-        } else {
-            None
-        };
+        let next_pad = Some(LengthSpec::Px(arrow_left_pad(ui, step, true)));
         let l = row.layout_mut();
-        if l.padding_right != next_pad {
-            l.padding_right = next_pad;
+        if l.padding_left != next_pad {
+            l.padding_left = next_pad;
         }
     })
     .children(
@@ -381,13 +457,15 @@ fn arrow_view(ui: Ui, step: u8) -> AnyView {
 }
 
 fn copy_block(ui: Ui, step: u8, done_key: Option<&'static str>) -> AnyView {
+    const TITLE_MAX_W: f32 = 320.0;
+    const CUE_MAX_W: f32 = 340.0;
     let (title_key, cue_key) = step_meta(step);
     let title = format!("{}/{ONBOARDING_STEPS} · {}", step + 1, ui.now_t(title_key));
 
     let mut cue_style = Type::Caption.style();
     {
         let l = Arc::make_mut(&mut cue_style.layout);
-        l.max_width = Some(LengthSpec::Px(320.0));
+        l.max_width = Some(LengthSpec::Px(TITLE_MAX_W));
         l.min_width = Some(LengthSpec::Px(0.0));
     }
 
@@ -397,7 +475,7 @@ fn copy_block(ui: Ui, step: u8, done_key: Option<&'static str>) -> AnyView {
             .with_layout(|l| {
                 l.pointer_events = Some(PointerEventsSpec::None);
                 l.min_width = Some(LengthSpec::Px(0.0));
-                l.max_width = Some(LengthSpec::Px(340.0));
+                l.max_width = Some(LengthSpec::Px(CUE_MAX_W));
             }),
     )
     .key(format!("onboard-step-{step}"))
@@ -460,7 +538,8 @@ fn header_row(ui: Ui) -> AnyView {
                 Text::new(ui.now_t("onboard-welcome"))
                     .style(Type::Caption.style())
                     .color(SemanticColorRole::Muted),
-            ),
+            )
+            .visible(move || ui.input_width.get() >= COMPACT_HEADER_BELOW),
             step_indicator(ui),
         )),
         kit::spacer(),
@@ -666,6 +745,20 @@ fn action_row(ui: Ui, step: u8, step_done: bool) -> AnyView {
     });
 
     let last = step + 1 >= ONBOARDING_STEPS;
+    let playbook_btn = last.then(|| {
+        widget(
+            Button::new(ui.now_t("onboard-open-playbook"))
+                .icon(ti::COMPASS)
+                .icon_size(icon::SM)
+                .kind(ButtonKind::Ghost)
+                .size(ControlSize::Small),
+        )
+        .key("onboard-open-playbook-btn")
+        .on_cx(move |_, _: &Activate, cx| {
+            cx.dispatch_program_all(finish_onboarding(ui));
+            InputPopupPanel::Playbook.show(ui, cx);
+        })
+    });
     let next_btn = widget(
         Button::new(ui.now_t(if last { "onboard-done" } else { "onboard-next" }))
             .kind(next_kind)
@@ -694,7 +787,7 @@ fn action_row(ui: Ui, step: u8, step_done: bool) -> AnyView {
             }),
     )
     .key("onboard-actions")
-    .children((step_cta, back_btn, next_btn))
+    .children((step_cta, back_btn, playbook_btn, next_btn))
     .into_any()
 }
 
@@ -713,6 +806,8 @@ mod tests {
     }
 
     fn mount(ui: Ui, w: u32, h: u32, dark: bool) -> RuntimeAgentSession {
+        ui.input_width.set(w as f32);
+        ui.input_height.set(h as f32);
         let id = DocumentId::new(1).unwrap();
         let mut doc = RuntimeDocument::new(id);
         doc.context_mut()
@@ -720,10 +815,7 @@ mod tests {
             .unwrap();
         doc.context_mut()
             .mount_view_root(id, move || {
-                widget(Stack::fill_column(0.0).with_layout(|l| {
-                    l.position = PositionSpec::Relative;
-                }))
-                .children(floating_overlay(ui))
+                widget(Stack::fill_column(0.0)).children(inline_stage(ui))
             })
             .unwrap();
         let mut session = RuntimeAgentSession::new(doc, w, h).unwrap();

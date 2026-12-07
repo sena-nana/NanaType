@@ -358,7 +358,10 @@ impl App {
 
     pub(super) fn script_msg(&mut self, msg: ScriptMsg) {
         match msg {
-            ScriptMsg::OpenImport { edit } => self.open_script_form(edit),
+            ScriptMsg::OpenImport { edit } => {
+                self.shell.windows.open_script();
+                self.open_script_form(edit);
+            }
             ScriptMsg::CancelImport => {
                 self.ui.script_form.set(None);
                 if self.script_mode() && self.session.script.script.is_none() {

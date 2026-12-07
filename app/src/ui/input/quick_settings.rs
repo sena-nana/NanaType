@@ -11,7 +11,7 @@ use super::Ui;
 use super::top_bar::overlay_card_shell_with_footer;
 use crate::msg::{Msg, WindowMsg};
 use crate::ui::InputPopupPanel;
-use crate::ui::kit::{self, Type, gap, inset};
+use crate::ui::kit::{self, Type, gap, icon, inset};
 use crate::ui::settings::controls;
 
 /// Opacity range bounds (percentage) for the Input window slider.
@@ -41,7 +41,7 @@ pub(super) fn card(ui: Ui) -> AnyView {
         widget(
             Button::new(ui.now_t("hotkeys-clear"))
                 .icon(ti::TRASH)
-                .kind(ButtonKind::Subtle)
+                .kind(ButtonKind::Ghost)
                 .size(ControlSize::Small),
         )
         .key("input-quick-clear")
@@ -133,7 +133,8 @@ pub(super) fn card(ui: Ui) -> AnyView {
     let full_settings_btn = widget(
         Button::new(ui.now_t("wb-open-full-settings"))
             .icon(ti::EXTERNAL_LINK)
-            .kind(ButtonKind::Subtle)
+            .icon_size(icon::SM)
+            .kind(ButtonKind::Ghost)
             .size(ControlSize::Small),
     )
     .key("input-quick-open-settings")

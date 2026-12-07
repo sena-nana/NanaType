@@ -12,13 +12,13 @@ use std::time::Duration;
 use nana_ui::runtime::view::Mount;
 use nana_ui_devtools::agent::{AccessibilityDumpNode, AgentSession, RuntimeAgentSession};
 use nanatype::app::script::{LineView, View as ScriptView};
-use nanatype::msg::{ChatMsg, EditorMsg, Msg, ScriptMsg, WindowMsg};
+use nanatype::msg::{ChatMsg, Msg, ScriptMsg, WindowMsg};
 use nanatype::ui::{
     self, InputPopupPanel, Ui, input,
     settings::{self, Page},
 };
 use nanatype::windows::{INPUT_MIN, INPUT_SIZE, SCRIPT_SIZE, TRAY_HINT_SIZE, WindowKind};
-use nanatype_core::{DisplayView, HistoryRow, script::LineState};
+use nanatype_core::{Cmd, DisplayView, HistoryRow, script::LineState};
 use nanatype_i18n::Locale;
 use nanatype_model::{
     ChatRef, ChatUser, Document, Entrance, EntranceKind, HistoryItem, SourceId, SourceKind,
@@ -236,10 +236,7 @@ fn journey_a_in_input_onboarding_coach_and_slim_workbench() {
 
     coach.click_keyed("onboard-fill-sample-btn");
     let msgs = coach.apply_edits();
-    assert!(
-        msgs.iter()
-            .any(|m| matches!(m, Msg::Editor(EditorMsg::ReplaceText(_))))
-    );
+    assert!(msgs.iter().any(|m| matches!(m, Msg::Core(Cmd::SendMarkup(_)))));
 
     coach.click_keyed("onboard-next-button");
     coach.apply_edits();
@@ -253,10 +250,11 @@ fn journey_a_in_input_onboarding_coach_and_slim_workbench() {
         coach.ui.input_popup.get_untracked(),
         InputPopupPanel::Appearance
     );
-    assert!(coach.maybe_keyed("input-onboarding").is_some());
+    assert!(coach.maybe_keyed("input-onboarding-hidden").is_some());
     coach.click_keyed("input-status-appearance");
     coach.apply_edits();
     assert_eq!(coach.ui.input_popup.get_untracked(), InputPopupPanel::None);
+    assert!(coach.maybe_keyed("input-onboarding").is_some());
 
     coach.click_keyed("onboard-next-button");
     coach.apply_edits();

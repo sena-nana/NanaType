@@ -287,6 +287,7 @@ impl Host {
         self.editor.drive(&mut self.app, &mut self.docs);
         if let Some(doc) = self.docs.get_mut(&WindowKind::Input.id()) {
             crate::ui::danmaku::sync_chat_target(self.app.ui, doc, &mut self.last_chat_target);
+            crate::ui::input::onboarding::sync_anchors(self.app.ui, doc);
         }
         self.focus_quick();
         if let Some(doc) = self.docs.get_mut(&WindowKind::History.id()) {

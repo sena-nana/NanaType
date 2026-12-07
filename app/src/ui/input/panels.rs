@@ -183,8 +183,12 @@ pub(super) fn color_panel(ui: Ui) -> AnyView {
                 InputPopupPanel::None.show(ui, cx);
                 cx.dispatch_program_all(act(Tool::Color(rgba)));
             }),
-            widget(Button::new(ui.now_t("tb-color-reset")).size(ControlSize::Small))
-                .key("input-color-reset")
+            widget(
+                Button::new(ui.now_t("tb-color-reset"))
+                    .kind(ButtonKind::Ghost)
+                    .size(ControlSize::Small),
+            )
+            .key("input-color-reset")
                 .on_cx(move |_, _: &Activate, cx| {
                     InputPopupPanel::None.show(ui, cx);
                     cx.dispatch_program_all(act(Tool::ResetColor));
@@ -207,7 +211,11 @@ fn panel_action(
     label: String,
     action: impl Fn() -> Option<Tool> + Send + 'static,
 ) -> AnyView {
-    widget(Button::new(label).size(ControlSize::Small))
+    widget(
+        Button::new(label)
+            .kind(ButtonKind::Subtle)
+            .size(ControlSize::Small),
+    )
         .on_cx(move |_, _: &Activate, cx| {
             if let Some(tool) = action() {
                 InputPopupPanel::None.show(ui, cx);
@@ -640,7 +648,11 @@ pub(super) fn ruby_panel(ui: Ui) -> AnyView {
                     cx.dispatch_program_all(act(Tool::Ruby(r)));
                 }
             }),
-            widget(Button::new(ui.now_t("tb-ruby-remove")).size(ControlSize::Small)).on_cx(
+            widget(
+                Button::new(ui.now_t("tb-ruby-remove"))
+                    .kind(ButtonKind::Ghost)
+                    .size(ControlSize::Small),
+            ).on_cx(
                 move |_, _: &Activate, cx| {
                     InputPopupPanel::None.show(ui, cx);
                     cx.dispatch_program_all(act(Tool::Ruby(String::new())));
@@ -678,7 +690,11 @@ pub(super) fn stroke_panel(ui: Ui) -> AnyView {
     .into_iter()
     .map(|(key, color)| press(swatch_button(ui.now_t(key), c(color)), stroke(color)))
     .collect();
-    let small = |key: &str| Button::new(ui.now_t(key)).size(ControlSize::Small);
+    let small = |key: &str, kind: ButtonKind| {
+        Button::new(ui.now_t(key))
+            .kind(kind)
+            .size(ControlSize::Small)
+    };
     let drop = Shadow {
         color: Rgba8::rgba(0, 0, 0, 0x99), // design-tokens: data
         dx: 2.0,
@@ -710,7 +726,10 @@ pub(super) fn stroke_panel(ui: Ui) -> AnyView {
                     .wrap(true)
                     .align(AlignSpec::Center),
             )
-            .children((swatches, press(small("tb-stroke-none"), Tool::Stroke(None)))),
+            .children((
+                swatches,
+                press(small("tb-stroke-none", ButtonKind::Ghost), Tool::Stroke(None)),
+            )),
         )),
         widget(
             Stack::column(0.0)
@@ -726,12 +745,18 @@ pub(super) fn stroke_panel(ui: Ui) -> AnyView {
                     .align(AlignSpec::Center),
             )
             .children((
-                press(small("tb-shadow-drop"), Tool::Shadow(Some(drop))),
                 press(
-                    small("tb-shadow-glow").icon(ti::SPARKLES),
+                    small("tb-shadow-drop", ButtonKind::Subtle),
+                    Tool::Shadow(Some(drop)),
+                ),
+                press(
+                    small("tb-shadow-glow", ButtonKind::Subtle).icon(ti::SPARKLES),
                     Tool::Shadow(Some(glow)),
                 ),
-                press(small("tb-shadow-none"), Tool::Shadow(None)),
+                press(
+                    small("tb-shadow-none", ButtonKind::Ghost),
+                    Tool::Shadow(None),
+                ),
             )),
         )),
     ))

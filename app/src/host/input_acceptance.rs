@@ -1858,13 +1858,31 @@ fn im_titlebar_and_script_titlebar_fit_cleanly_at_minimum_sizes() {
                 n.bounds
             );
         }
-        // Check horizontal clearance between filter button and first trailing control.
+        // Check horizontal clearance between filter button and first trailing control (`output`).
         let filter_b = &nodes
             .iter()
             .find(|n| {
                 n.agent_path
                     .as_deref()
                     .is_some_and(|p| p.ends_with("input-chat-filter"))
+            })
+            .unwrap()
+            .bounds;
+        let output_b = &nodes
+            .iter()
+            .find(|n| {
+                n.agent_path
+                    .as_deref()
+                    .is_some_and(|p| p.ends_with("input-status-output"))
+            })
+            .unwrap()
+            .bounds;
+        let settings_b = &nodes
+            .iter()
+            .find(|n| {
+                n.agent_path
+                    .as_deref()
+                    .is_some_and(|p| p.ends_with("input-status-settings"))
             })
             .unwrap()
             .bounds;
@@ -1878,8 +1896,12 @@ fn im_titlebar_and_script_titlebar_fit_cleanly_at_minimum_sizes() {
             .unwrap()
             .bounds;
         assert!(
-            pin_b.x > filter_b.x + filter_b.width + 4.0,
-            "drag gap too small at {w}x{h}: filter={filter_b:?}, pin={pin_b:?}"
+            output_b.x > filter_b.x + filter_b.width + 4.0,
+            "drag gap too small at {w}x{h}: filter={filter_b:?}, output={output_b:?}"
+        );
+        assert!(
+            pin_b.x > settings_b.x + settings_b.width,
+            "pin must sit after settings at {w}x{h}: settings={settings_b:?}, pin={pin_b:?}"
         );
     }
 
@@ -2155,6 +2177,12 @@ fn ux_refactor_offscreen_review_captures() {
             .find(|n| n.agent_path.as_deref().is_some_and(|p| p.rsplit('/').next() == Some(key)))
     };
 
+    let sync_onboard = |f: &mut Fixture| {
+        f.settle(250);
+        crate::ui::input::onboarding::sync_anchors(f.ui, f.session.document());
+        f.settle(250);
+    };
+
     // 1. Onboarding interactive pass-through & dark/light + compact shots
     let mut f = Fixture::new(false, "");
     f.ui.settings.update(|s| {
@@ -2164,20 +2192,24 @@ fn ux_refactor_offscreen_review_captures() {
         *s = Arc::new(next);
     });
     f.session.set_viewport(480, 560, 1.0).unwrap();
-    f.settle(250);
+    sync_onboard(&mut f);
     assert!(find_key(&f.session, "input-onboarding").is_some());
     assert!(find_key(&f.session, "onboard-coach-card").is_none());
+    // Blank draft must disable primary send button (avoiding dual-primary competition in Step 0).
+    let send_empty = find_key(&f.session, "input-footer-send").expect("missing send button");
+    assert!(send_empty.disabled, "send button must be disabled when draft is blank");
     save_shot(&mut f.session, "01-onboard-step0-480x560-light");
 
-    // Pointer pass-through check: clicking inside editor behind floating overlay still hits editor.
+    // Pointer pass-through check: clicking inside editor behind onboarding stage still hits editor.
     let editor_b = f.bounds();
     f.click(editor_b.x + editor_b.width / 2.0, editor_b.y + editor_b.height / 2.0);
     assert!(
         find_key(&f.session, "input-onboarding").is_some(),
-        "clicking editor must not be blocked by floating overlay"
+        "clicking editor must not be blocked by onboarding stage"
     );
 
-    // Clicking Step 0 CTA dispatches real Cmd::SendMarkup.
+    // Clicking Step 0 CTA dispatches real Cmd::SendMarkup; simulate a sent history line arriving
+    // and verify chat feed does not render over onboarding steps 1..3.
     let sample_b = find_key(&f.session, "onboard-fill-sample-btn")
         .expect("missing onboard-fill-sample-btn")
         .bounds;
@@ -2188,10 +2220,30 @@ fn ux_refactor_offscreen_review_captures() {
             .any(|m| matches!(m, Msg::Core(Cmd::SendMarkup(s)) if !s.is_empty())),
         "Step 0 CTA must send sample line via Cmd::SendMarkup"
     );
+    f.ui.history.set(Arc::new(vec![nanatype_core::HistoryRow {
+        key: 1,
+        item: nanatype_model::HistoryItem {
+            source: nanatype_model::SourceId::local(),
+            kind: nanatype_model::SourceKind::Typewriter,
+            line: Some(nanatype_model::LineId(1)),
+            author: "奈奈".into(),
+            avatar: None,
+            doc: nanatype_model::Document::plain("大家好！欢迎来到直播间～"),
+            at: 1,
+            uid: None,
+            reply: None,
+            event: None,
+        },
+        reveal: None,
+    }]));
 
     // Step 1 + auto-hide when Appearance popup opens
     f.ui.onboard_step.set(1);
-    f.settle(250);
+    sync_onboard(&mut f);
+    assert!(
+        find_key(&f.session, "input-chat").is_none(),
+        "chat feed must stay hidden during onboarding so sent lines cannot overlap copy"
+    );
     save_shot(&mut f.session, "02-onboard-step1-480x560-light");
     let open_app_b = find_key(&f.session, "onboard-open-target-btn")
         .expect("missing onboard-open-target-btn")
@@ -2213,10 +2265,10 @@ fn ux_refactor_offscreen_review_captures() {
         .unwrap();
     f.ui.chrome_dark.set(true);
     f.ui.onboard_step.set(2);
-    f.settle(250);
+    sync_onboard(&mut f);
     save_shot(&mut f.session, "03-onboard-step2-480x560-dark");
 
-    // Step 3 in Light theme + compact 360x380 Step 0
+    // Step 3 in Light theme (includes Playbook CTA) + compact 360x380 Step 0
     f.session
         .document_mut()
         .context_mut()
@@ -2224,24 +2276,55 @@ fn ux_refactor_offscreen_review_captures() {
         .unwrap();
     f.ui.chrome_dark.set(false);
     f.ui.onboard_step.set(3);
-    f.settle(250);
+    sync_onboard(&mut f);
+    assert!(find_key(&f.session, "onboard-open-playbook-btn").is_some());
     save_shot(&mut f.session, "04-onboard-step3-480x560-light");
 
     f.ui.onboard_step.set(0);
     f.session.set_viewport(360, 380, 1.0).unwrap();
-    f.settle(250);
+    sync_onboard(&mut f);
     save_shot(&mut f.session, "05-onboard-step0-360x380-compact");
 
-    // 2. Main Workbench post-onboarding states + Popovers + Dialogs
+    // 2. Main Workbench post-onboarding states + Floating Playback Pill + Popovers + Dialogs
     f.ui.settings.update(|s| {
         let mut next = (**s).clone();
         next.general.onboarding_done = true;
-        next.output.display.enabled = true;
+        next.output.display.enabled = false;
         *s = Arc::new(next);
     });
+    f.ui.history.set(Arc::new(Vec::new()));
     f.session.set_viewport(480, 560, 1.0).unwrap();
     f.settle(250);
     save_shot(&mut f.session, "07-workbench-chat-open-empty-480x560");
+
+    // Verify floating playback_pill causes zero vertical shift on the composer editor.
+    let idle_editor_y = f.bounds().y;
+    f.ui.playback_status.set(nanatype_core::PlaybackStatus::Paused);
+    f.settle(250);
+    let paused_editor_y = f.bounds().y;
+    assert!(
+        (paused_editor_y - idle_editor_y).abs() <= 0.5,
+        "floating playback pill must not shift editor: idle_y={idle_editor_y}, paused_y={paused_editor_y}"
+    );
+    assert!(find_key(&f.session, "input-playback-continue").is_some());
+    save_shot(&mut f.session, "09b-workbench-playback-paused-480x560");
+    f.ui.playback_status.set(nanatype_core::PlaybackStatus::Idle);
+    f.settle(250);
+
+    // Output popover when Spout2 is OFF still shows OBS guidance + Primary enable button.
+    let output_b = find_key(&f.session, "input-status-output").unwrap().bounds;
+    f.click(output_b.x + output_b.width / 2.0, output_b.y + output_b.height / 2.0);
+    f.settle(300);
+    assert!(find_key(&f.session, "input-output-enable-spout").is_some());
+    save_shot(&mut f.session, "10a-popover-output-spout-off-480x560");
+    f.ui.settings.update(|s| {
+        Arc::make_mut(s).output.display.enabled = true;
+    });
+    f.settle(250);
+    assert!(find_key(&f.session, "input-output-copy-sender").is_some());
+    save_shot(&mut f.session, "10b-popover-output-spout-on-480x560");
+    f.ui.input_popup.set(crate::ui::InputPopupPanel::None);
+    f.settle(300);
 
     let toggle_b = find_key(&f.session, "input-chat-toggle").unwrap().bounds;
     f.click(toggle_b.x + toggle_b.width / 2.0, toggle_b.y + toggle_b.height / 2.0);
@@ -2260,11 +2343,30 @@ fn ux_refactor_offscreen_review_captures() {
     f.settle(250);
     save_shot(&mut f.session, "09-workbench-compact-360x380");
 
+    // Overflowed MoreTools -> Stroke -> Back to MoreTools flow at 360px
+    let more_b = find_key(&f.session, "input-tb-more").expect("input-tb-more").bounds;
+    f.click(more_b.x + more_b.width / 2.0, more_b.y + more_b.height / 2.0);
+    f.settle(300);
+    assert_eq!(f.ui.input_popup.get_untracked(), crate::ui::InputPopupPanel::MoreTools);
+    let stroke_b = find_key(&f.session, "input-more-stroke").expect("input-more-stroke").bounds;
+    f.click(stroke_b.x + stroke_b.width / 2.0, stroke_b.y + stroke_b.height / 2.0);
+    f.settle(300);
+    assert_eq!(f.ui.input_popup.get_untracked(), crate::ui::InputPopupPanel::Stroke);
+    let back_b = find_key(&f.session, "input-popup-more-back").expect("input-popup-more-back").bounds;
+    save_shot(&mut f.session, "12b-popover-overflow-stroke-back-360x380");
+    f.click(back_b.x + back_b.width / 2.0, back_b.y + back_b.height / 2.0);
+    f.settle(300);
+    assert_eq!(f.ui.input_popup.get_untracked(), crate::ui::InputPopupPanel::MoreTools);
+    f.ui.input_popup.set(crate::ui::InputPopupPanel::None);
+    f.settle(300);
+
     f.session.set_viewport(480, 560, 1.0).unwrap();
     f.settle(250);
     for (btn_key, panel, shot_name) in [
-        ("input-status-output", crate::ui::InputPopupPanel::Output, "10-popover-output-spout-480x560"),
+        ("input-status-appearance", crate::ui::InputPopupPanel::Appearance, "10c-popover-appearance-480x560"),
         ("input-status-settings", crate::ui::InputPopupPanel::QuickSettings, "11-popover-quick-settings-480x560"),
+        ("input-chat-filter", crate::ui::InputPopupPanel::ChatFilter, "11b-popover-chat-filter-480x560"),
+        ("input-tb-phrases", crate::ui::InputPopupPanel::Phrases, "11c-popover-phrases-empty-480x560"),
         ("input-tb-size", crate::ui::InputPopupPanel::Size, "12-popover-size-panel-480x560"),
     ] {
         let b = find_key(&f.session, btn_key).expect(btn_key).bounds;
@@ -2272,6 +2374,9 @@ fn ux_refactor_offscreen_review_captures() {
         assert_eq!(f.ui.input_popup.get_untracked(), panel);
         f.session.flush().unwrap();
         f.settle(300);
+        if panel == crate::ui::InputPopupPanel::ChatFilter {
+            assert!(find_key(&f.session, "input-chat-filter-connect").is_some());
+        }
         save_shot(&mut f.session, shot_name);
         f.ui.input_popup.set(crate::ui::InputPopupPanel::None);
         f.session.flush().unwrap();

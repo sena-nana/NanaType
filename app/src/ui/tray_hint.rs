@@ -109,7 +109,7 @@ pub fn tray_hint_window(ui: Ui) -> impl IntoView {
     let close_label = ui.now_t("tray-hint-close");
     let close = widget(
         IconButton::new(ti::X, close_label.clone())
-            .kind(ButtonKind::Subtle)
+            .kind(ButtonKind::Ghost)
             .size(ControlSize::Small)
             .with_tooltip(close_label),
     )
@@ -169,7 +169,11 @@ pub fn tray_hint_window(ui: Ui) -> impl IntoView {
         cx.dispatch_program_all(Msg::Window(WindowMsg::Show(WindowKind::Input)));
     });
 
-    let quit = widget(Button::new(ui.now_t("tray-hint-quit")).size(ControlSize::Small))
+    let quit = widget(
+        Button::new(ui.now_t("tray-hint-quit"))
+            .kind(ButtonKind::Ghost)
+            .size(ControlSize::Small),
+    )
         .key("tray-hint-quit")
         .bind(move |b: &mut Button| {
             let next = I18N.t_in(ui.locale.get(), "tray-hint-quit");

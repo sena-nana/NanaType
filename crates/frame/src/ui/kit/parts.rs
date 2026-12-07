@@ -187,6 +187,68 @@ pub fn button<M: Send + 'static>(label: String, msg: impl Fn() -> M + Send + 'st
     .into_any()
 }
 
+/// A small ghost button that sends `msg` (for cancel, reset, clear, and
+/// low-emphasis auxiliary actions).
+pub fn ghost_button<M: Send + 'static>(
+    label: String,
+    msg: impl Fn() -> M + Send + 'static,
+) -> AnyView {
+    widget(
+        Button::new(label)
+            .kind(ButtonKind::Ghost)
+            .size(ControlSize::Small),
+    )
+    .on_cx(move |_, _: &Activate, cx| cx.dispatch_program_all(msg()))
+    .into_any()
+}
+
+/// Style for a secondary high-risk button paired alongside a `Primary` default
+/// action inside a dialog (avoids two solid high-saturation buttons competing).
+pub fn soft_danger_style(base: &NodeStyle) -> NodeStyle {
+    let mut st = base.clone();
+    {
+        let l = Arc::make_mut(&mut st.layout);
+        l.border_width = Some(super::tokens::HAIRLINE);
+        l.border_style = Some(nana_ui_core::BorderStyle::Solid);
+    }
+    st.background = Some(SemanticColorRole::Surface);
+    st.border = Some(SemanticColorRole::BorderSoft);
+    st.foreground = Some(SemanticColorRole::Danger);
+    st.interaction.hovered.background = Some(SemanticColorRole::Hover);
+    st.interaction.hovered.border = Some(SemanticColorRole::Danger);
+    st.interaction.hovered.foreground = Some(SemanticColorRole::Danger);
+    st.interaction.pressed.background = Some(SemanticColorRole::Active);
+    st.interaction.pressed.border = Some(SemanticColorRole::Danger);
+    st.interaction.pressed.foreground = Some(SemanticColorRole::Danger);
+    st
+}
+
+/// Secondary high-risk button (`Ghost` base + danger ink + subtle hairline) for
+/// three-button confirmation dialogs alongside a `Primary` safe default.
+pub fn soft_danger_button(label: impl Into<String>) -> Button {
+    let btn = Button::new(label)
+        .kind(ButtonKind::Ghost)
+        .size(ControlSize::Small);
+    let style = soft_danger_style(&btn.style);
+    btn.style(style)
+}
+
+/// Unified settings link button placed on the trailing side of popover footers.
+pub fn settings_link_button<M: Send + 'static>(
+    label: String,
+    msg: impl Fn() -> M + Send + 'static,
+) -> AnyView {
+    widget(
+        Button::new(label)
+            .icon(ti::EXTERNAL_LINK)
+            .icon_size(super::tokens::icon::SM)
+            .kind(ButtonKind::Ghost)
+            .size(ControlSize::Small),
+    )
+    .on_cx(move |_, _: &Activate, cx| cx.dispatch_program_all(msg()))
+    .into_any()
+}
+
 /// What a text field the caret is in paints: NanaUI's focus fill (its
 /// resting background deepened a step toward the text) under the hover
 /// border, one step firmer than at rest. Never the accent edge: the fill

@@ -22,18 +22,15 @@ pub(super) fn status_content(ui: Ui) -> AnyView {
     enum Line {
         Error(String),
         Alert(String),
-        Queued(String),
         Empty,
     }
-    // Notices show as toasts above this line.
+    // Notices show as toasts above this line; queued count shows on the floating playback pill.
     let key = move || {
-        let queued = ui.queued.get();
         let diag = ui.diagnostics.with(|d| d.first().cloned());
-        let pill_active = !(super::script::form_open(ui) && !ui.script_window_open.get());
-        (diag, ui.draft_alerts.get(), queued, pill_active, ui.locale.get())
+        (diag, ui.draft_alerts.get(), ui.locale.get())
     };
     let line = dynamic(key, move |k| {
-        let (diag, alerts, queued, pill_active, locale) = k.clone();
+        let (diag, alerts, locale) = k.clone();
         let line = if let Some(d) = diag {
             Line::Error(d)
         } else if !alerts.is_empty() {
@@ -44,8 +41,6 @@ pub(super) fn status_content(ui: Ui) -> AnyView {
                 words.push_str(&format!(" +{}", alerts.len() - SHOWN));
             }
             Line::Alert(I18N.tr_in(locale, "text-match-alert-chip", &[("words", words.into())]))
-        } else if queued > 0 && !pill_active {
-            Line::Queued(I18N.tr_in(locale, "status-queued-chip", &[("position", queued.into())]))
         } else {
             Line::Empty
         };
@@ -59,8 +54,6 @@ pub(super) fn status_content(ui: Ui) -> AnyView {
             .into_any(),
             // Only a hint: the line can still be sent as it is.
             Line::Alert(text) => crate::ui::kit::badge(text, Tone::Warning),
-            // Live and attention states take the highlight, not the accent.
-            Line::Queued(text) => crate::ui::kit::badge(text, Tone::Accent),
             Line::Empty => widget(Stack::row(0.0)).into_any(),
         }
     })
@@ -135,10 +128,7 @@ fn twitch_outgoing_banner(ui: Ui) -> AnyView {
             .into_any()
         },
     )
-    .visible(move || {
-        ui.twitch.with(|t| t.sending)
-            && !(super::script::form_open(ui) && !ui.script_window_open.get())
-    })
+    .visible(move || ui.twitch.with(|t| t.sending))
     .into_any()
 }
 
@@ -292,20 +282,17 @@ fn no_output_banner(ui: Ui) -> AnyView {
             .into_any()
         },
     )
-    .visible(move || {
-        ui.input_no_output_hint.get()
-            && !(super::script::form_open(ui) && !ui.script_window_open.get())
-    })
+    .visible(move || ui.input_no_output_hint.get())
     .into_any()
 }
 
-/// Auto-surfacing playback control pill shown while Display is active, mirroring, paused, or holding (hidden when idle).
+/// Auto-surfacing floating playback control pill (absolutely positioned so
+/// showing or hiding playback controls never shifts layout).
 fn playback_pill(ui: Ui) -> AnyView {
     let active = move || {
-        (ui.playback_status.get() != nanatype_core::PlaybackStatus::Idle || ui.queued.get() > 0)
-            && !(super::script::form_open(ui) && !ui.script_window_open.get())
+        ui.playback_status.get() != nanatype_core::PlaybackStatus::Idle || ui.queued.get() > 0
     };
-    dynamic(
+    let pill_body = dynamic(
         move || (ui.locale.get(), ui.playback_status.get(), ui.queued.get()),
         move |(_, status, queued)| {
             use nanatype_core::PlaybackStatus;
@@ -323,98 +310,120 @@ fn playback_pill(ui: Ui) -> AnyView {
             ) || (*status == PlaybackStatus::Completed && *queued > 0);
             let show_skip = matches!(*status, PlaybackStatus::Playing | PlaybackStatus::Paused);
             let show_replay = *status == PlaybackStatus::Completed && *queued == 0;
+            let continue_kind = if *status == PlaybackStatus::Paused {
+                ButtonKind::Primary
+            } else {
+                ButtonKind::Subtle
+            };
             widget(
-                Stack::column(0.0)
-                    .width(LengthSpec::Fill)
-                    .with_layout(|l| l.flex_shrink = Some(0.0)),
+                Stack::row(0.0)
+                    .wrap(true)
+                    .gap_step(gap::step::TIGHT)
+                    .padding_step(inset::step::CHIP_X, inset::step::CHIP_Y)
+                    .surface(SemanticColorRole::Surface)
+                    .border(SemanticColorRole::BorderStrong, kit::HAIRLINE)
+                    .radius(RadiusTier::Full)
+                    .align(AlignSpec::Center)
+                    .with_layout(|l| {
+                        l.flex_shrink = Some(1.0);
+                        l.min_width = Some(LengthSpec::Px(0.0));
+                        l.pointer_events = Some(PointerEventsSpec::Auto);
+                    }),
             )
             .key("input-playback-pill")
             .children((
+                kit::status_dot(tone),
                 widget(
-                    Stack::row(0.0)
-                        .wrap(true)
-                        .gap_step(gap::step::TIGHT)
-                        .padding_step(inset::step::BAR_X, inset::step::CHIP_Y)
-                        .surface(SemanticColorRole::AccentSoft)
-                        .align(AlignSpec::Center)
-                        .width(LengthSpec::Fill),
-                )
-                .children((
-                    kit::status_dot(tone),
-                    widget(
-                        Text::new(ui.now_t(status_key))
-                            .style({
-                                let mut st = Type::Small.style();
-                                Arc::make_mut(&mut st.layout).min_width = Some(LengthSpec::Px(0.0));
-                                st
-                            })
-                            .color(SemanticColorRole::AccentOnSoft)
-                            .truncating(),
-                    ),
-                    (*queued > 0).then(|| {
-                        kit::badge(
-                            ui.tr("status-queued-chip", &[("position", (*queued).into())]),
-                            Tone::Accent,
-                        )
-                    }),
-                    widget(Stack::spacer()),
-                    show_continue.then(|| {
-                        widget(
-                            Button::new(ui.now_t("hotkeys-continue"))
-                                .icon(ti::PLAYER_PLAY)
-                                .icon_size(icon::SM)
-                                .kind(ButtonKind::Subtle)
-                                .size(ControlSize::Small),
-                        )
-                        .key("input-playback-continue")
-                        .on_cx(|_, _: &Activate, cx| {
-                            cx.dispatch_program_all(Msg::Core(Cmd::Continue))
+                    Text::new(ui.now_t(status_key))
+                        .style({
+                            let mut st = Type::Small.style();
+                            Arc::make_mut(&mut st.layout).min_width = Some(LengthSpec::Px(0.0));
+                            st
                         })
-                    }),
-                    show_skip.then(|| {
-                        widget(
-                            Button::new(ui.now_t("hotkeys-skip"))
-                                .icon(ti::PLAYER_SKIP_FORWARD)
-                                .icon_size(icon::SM)
-                                .kind(ButtonKind::Subtle)
-                                .size(ControlSize::Small),
-                        )
-                        .key("input-playback-skip")
-                        .on_cx(|_, _: &Activate, cx| cx.dispatch_program_all(Msg::Core(Cmd::Skip)))
-                    }),
-                    show_replay.then(|| {
-                        widget(
-                            Button::new(ui.now_t("hotkeys-replay"))
-                                .icon(ti::REFRESH)
-                                .icon_size(icon::SM)
-                                .kind(ButtonKind::Subtle)
-                                .size(ControlSize::Small),
-                        )
-                        .key("input-playback-replay")
-                        .on_cx(|_, _: &Activate, cx| {
-                            cx.dispatch_program_all(Msg::Core(Cmd::Replay))
-                        })
-                    }),
-                    crate::ui::kit::vrule(),
+                        .color(SemanticColorRole::Text)
+                        .truncating(),
+                ),
+                (*queued > 0).then(|| {
+                    kit::badge(
+                        ui.tr("status-queued-chip", &[("position", (*queued).into())]),
+                        Tone::Accent,
+                    )
+                }),
+                show_continue.then(|| {
                     widget(
-                        Button::new(ui.now_t("hotkeys-clear"))
-                            .icon(ti::TRASH)
+                        Button::new(ui.now_t("hotkeys-continue"))
+                            .icon(ti::PLAYER_PLAY)
                             .icon_size(icon::SM)
-                            .kind(ButtonKind::Ghost)
+                            .kind(continue_kind)
                             .size(ControlSize::Small),
                     )
-                    .key("input-playback-clear")
+                    .key("input-playback-continue")
                     .on_cx(|_, _: &Activate, cx| {
-                        cx.dispatch_program_all(Msg::Core(Cmd::ClearDisplay))
-                    }),
-                )),
-                kit::rule(),
+                        cx.dispatch_program_all(Msg::Core(Cmd::Continue))
+                    })
+                }),
+                show_skip.then(|| {
+                    widget(
+                        Button::new(ui.now_t("hotkeys-skip"))
+                            .icon(ti::PLAYER_SKIP_FORWARD)
+                            .icon_size(icon::SM)
+                            .kind(ButtonKind::Subtle)
+                            .size(ControlSize::Small),
+                    )
+                    .key("input-playback-skip")
+                    .on_cx(|_, _: &Activate, cx| cx.dispatch_program_all(Msg::Core(Cmd::Skip)))
+                }),
+                show_replay.then(|| {
+                    widget(
+                        Button::new(ui.now_t("hotkeys-replay"))
+                            .icon(ti::REFRESH)
+                            .icon_size(icon::SM)
+                            .kind(ButtonKind::Subtle)
+                            .size(ControlSize::Small),
+                    )
+                    .key("input-playback-replay")
+                    .on_cx(|_, _: &Activate, cx| {
+                        cx.dispatch_program_all(Msg::Core(Cmd::Replay))
+                    })
+                }),
+                crate::ui::kit::vrule(),
+                widget(
+                    Button::new(ui.now_t("hotkeys-clear"))
+                        .icon(ti::TRASH)
+                        .icon_size(icon::SM)
+                        .kind(ButtonKind::Ghost)
+                        .size(ControlSize::Small),
+                )
+                .key("input-playback-clear")
+                .on_cx(|_, _: &Activate, cx| {
+                    cx.dispatch_program_all(Msg::Core(Cmd::ClearDisplay))
+                }),
             ))
             .into_any()
         },
+    );
+
+    const PLAYBACK_PILL_BOTTOM_OFFSET: f32 = 6.0;
+    widget(
+        Stack::row(0.0)
+            .width(LengthSpec::Fill)
+            .justify(JustifySpec::End)
+            .with_layout(|l| {
+                l.position = PositionSpec::Absolute;
+                l.offset_bottom = Some(LengthSpec::Px(PLAYBACK_PILL_BOTTOM_OFFSET));
+                l.offset_left = Some(LengthSpec::Px(inset::BAR_Y));
+                l.offset_right = Some(LengthSpec::Px(inset::BAR_Y));
+                l.pointer_events = Some(PointerEventsSpec::None);
+            }),
     )
+    .key("input-playback-pill-host")
     .visible(active)
+    .children(pill_body)
     .into_any()
+}
+
+fn chat_expanded(ui: Ui) -> bool {
+    !ui.settings.with(|s| s.general.onboarding_done) || ui.input_chat_open.get()
 }
 
 /// The draft inside the composer card, its events sent to the session.
@@ -424,7 +433,7 @@ fn editor_area(ui: Ui, editor: EntityRef<RichTextEditor>, inert: bool) -> AnyVie
         editor,
         inert,
         false,
-        move || !ui.input_chat_open.get(),
+        move || !chat_expanded(ui),
         move |event| {
             Some(match event {
                 EditorEvent::Context { x, y, keyboard } => {
@@ -441,19 +450,31 @@ fn editor_area(ui: Ui, editor: EntityRef<RichTextEditor>, inert: bool) -> AnyVie
     )
 }
 
-/// The IM-style Input Workbench: custom 36px titlebar, collapsible danmaku
-/// feed, and floating rounded composer card with compact toolbar, auto-grow
-/// (or full-height when chat is collapsed) editor, and slim action row.
+/// The IM-style Input Workbench: custom 36px titlebar, inline onboarding or
+/// collapsible danmaku feed, and floating rounded composer card with compact
+/// toolbar, auto-grow (or full-height when chat is collapsed) editor, and slim action row.
 pub fn input_window(ui: Ui) -> WithRefs<impl IntoView, (EditorRef, ToastsRef)> {
     let editor = entity_ref::<RichTextEditor>();
     let toasts = entity_ref::<nana_ui::runtime::ToastStack>();
     let editor_focused = signal(false);
-    let import_in_input = move || super::script::form_open(ui) && !ui.script_window_open.get();
 
     let title_bar = widget(Stack::column(0.0).width(LengthSpec::Fill).with_layout(|l| {
         l.flex_shrink = Some(0.0);
     }))
     .children((super::top_bar::title_bar(ui), kit::rule()));
+
+    let onboarding_stage = widget(Stack::column(0.0).width(LengthSpec::Fill).with_layout(|l| {
+        l.height = Some(LengthSpec::Px(0.0));
+        l.min_height = Some(LengthSpec::Px(MIN_CHAT_PANE_H));
+        l.min_width = Some(LengthSpec::Px(0.0));
+        l.flex_grow = Some(1.0);
+        l.flex_shrink = Some(1.0);
+        l.overflow_x = OverflowSpec::Hidden;
+        l.overflow_y = OverflowSpec::Hidden;
+    }))
+    .key("input-onboarding-stage")
+    .visible(move || !ui.settings.with(|s| s.general.onboarding_done))
+    .children(super::onboarding::inline_stage(ui));
 
     let chat_pane = widget(Stack::column(0.0).width(LengthSpec::Fill).with_layout(|l| {
         l.height = Some(LengthSpec::Px(0.0));
@@ -465,7 +486,7 @@ pub fn input_window(ui: Ui) -> WithRefs<impl IntoView, (EditorRef, ToastsRef)> {
         l.overflow_y = OverflowSpec::Hidden;
     }))
     .key("input-chat-pane")
-    .visible(move || ui.input_chat_open.get() && !import_in_input())
+    .visible(move || ui.settings.with(|s| s.general.onboarding_done) && ui.input_chat_open.get())
     .children(super::super::danmaku::chat_feed_body(ui));
 
     let reply_row = widget(
@@ -504,7 +525,7 @@ pub fn input_window(ui: Ui) -> WithRefs<impl IntoView, (EditorRef, ToastsRef)> {
     )
     .key("input-editor-frame")
     .bind(move |s: &mut Stack| {
-        let expand = !ui.input_chat_open.get();
+        let expand = !chat_expanded(ui);
         let mut next = s.node_style();
         apply_expand(Arc::make_mut(&mut next.layout), expand);
         if s.node_style() != next {
@@ -512,6 +533,24 @@ pub fn input_window(ui: Ui) -> WithRefs<impl IntoView, (EditorRef, ToastsRef)> {
         }
     })
     .children(editor_area(ui, editor, false));
+
+    let pill_anchor_outside = widget(Stack::row(0.0).width(LengthSpec::Fill).with_layout(|l| {
+        l.position = PositionSpec::Relative;
+        l.height = Some(LengthSpec::Px(0.0));
+        l.flex_shrink = Some(0.0);
+        l.pointer_events = Some(PointerEventsSpec::None);
+    }))
+    .visible(move || chat_expanded(ui))
+    .children(playback_pill(ui));
+
+    let pill_anchor_inside = widget(Stack::row(0.0).width(LengthSpec::Fill).with_layout(|l| {
+        l.position = PositionSpec::Relative;
+        l.height = Some(LengthSpec::Px(0.0));
+        l.flex_shrink = Some(0.0);
+        l.pointer_events = Some(PointerEventsSpec::None);
+    }))
+    .visible(move || !chat_expanded(ui))
+    .children(playback_pill(ui));
 
     let composer_card = widget(
         Stack::column(0.0)
@@ -533,7 +572,7 @@ pub fn input_window(ui: Ui) -> WithRefs<impl IntoView, (EditorRef, ToastsRef)> {
     .bind(move |s: &mut Stack| {
         let coach = super::onboarding::is_target(ui, super::onboarding::CoachTarget::Composer);
         let focused = editor_focused.get();
-        let expand = !ui.input_chat_open.get();
+        let expand = !chat_expanded(ui);
         let base = Stack::column(0.0)
             .width(LengthSpec::Fill)
             .surface(SemanticColorRole::Surface)
@@ -551,7 +590,13 @@ pub fn input_window(ui: Ui) -> WithRefs<impl IntoView, (EditorRef, ToastsRef)> {
             base.border(SemanticColorRole::BorderSoft, kit::HAIRLINE)
         };
     })
-    .children((toolbar(ui), reply_row, editor_frame, workspace::footer(ui)));
+    .children((
+        toolbar(ui),
+        reply_row,
+        editor_frame,
+        pill_anchor_inside,
+        workspace::footer(ui),
+    ));
 
     let composer_wrap = widget(
         Stack::column(0.0)
@@ -559,16 +604,15 @@ pub fn input_window(ui: Ui) -> WithRefs<impl IntoView, (EditorRef, ToastsRef)> {
             .padding_step(inset::step::BAR_Y, inset::step::BAR_Y)
             .with_layout(|l| apply_expand(l, false)),
     )
-    .visible(move || !import_in_input())
     .bind(move |s: &mut Stack| {
-        let expand = !ui.input_chat_open.get();
+        let expand = !chat_expanded(ui);
         let mut next = s.node_style();
         apply_expand(Arc::make_mut(&mut next.layout), expand);
         if s.node_style() != next {
             *s.layout_mut() = Arc::unwrap_or_clone(next.layout);
         }
     })
-    .children(composer_card);
+    .children((pill_anchor_outside, composer_card));
 
     let view = widget(
         Stack::fill_column(0.0)
@@ -613,18 +657,16 @@ pub fn input_window(ui: Ui) -> WithRefs<impl IntoView, (EditorRef, ToastsRef)> {
             title_bar,
             no_output_banner(ui),
             twitch_outgoing_banner(ui),
-            playback_pill(ui),
             super::script::bar(ui),
         ),
         (
+            onboarding_stage,
             chat_pane,
-            super::script::import_pane_in_input(ui),
             super::super::plugins::mounted(ui, nanatype_plugins::Mount::Input),
             super::super::speech::status(ui),
             composer_wrap,
         ),
         (
-            super::onboarding::floating_overlay(ui),
             widget(nana_ui::runtime::OverlayHost::new())
                 .css(nana_ui::runtime::view::css! { position: absolute; inset: 0; })
                 .children((

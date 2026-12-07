@@ -120,109 +120,133 @@ fn phrase_card(ui: Ui, index: usize, phrase: &nanatype_settings::QuickPhrase) ->
     .into_any()
 }
 
-/// Saved phrases, with search and the way to Settings to add or edit them.
+/// Saved phrases, with search and a unified footer link to Settings to add or edit them.
 pub(super) fn phrases(ui: Ui) -> AnyView {
     let query = signal(String::new());
-    let manage = move || {
-        widget(
-            Button::new(ui.now_t("dock-phrases-manage"))
-                .kind(ButtonKind::Subtle)
-                .size(ControlSize::Small),
-        )
-        .on_cx(move |_, _: &Activate, cx| {
-            InputPopupPanel::None.show(ui, cx);
-            cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
-                page: super::super::settings::Page::AssetsVoice,
-                subtab: 0,
-                advanced: false,
-            }));
+    let open_assets_settings = move || {
+        Msg::Window(WindowMsg::SettingsTarget {
+            page: super::super::settings::Page::AssetsVoice,
+            subtab: 0,
+            advanced: false,
         })
     };
-    let list = dynamic(
-        move || {
-            (
-                ui.locale.get(),
-                query.get(),
-                ui.settings.with(|s| s.assets.phrases.clone()),
-            )
-        },
-        move |(_, q, phrases)| {
-            if phrases.is_empty() {
-                return crate::ui::empty_state::card_with_action_view(
-                    ui,
-                    ti::QUOTE,
-                    "empty-phrases",
-                    "wb-phrases-empty-hint",
-                    manage().into_any(),
-                );
-            }
-            let q = q.trim().to_lowercase();
-            let cards: Vec<AnyView> = phrases
-                .iter()
-                .enumerate()
-                .filter(|(_, p)| {
-                    q.is_empty()
-                        || p.label.to_lowercase().contains(&q)
-                        || p.markup.to_lowercase().contains(&q)
-                })
-                .map(|(i, p)| phrase_card(ui, i, p))
-                .collect();
-            if cards.is_empty() {
-                return crate::ui::empty_state::card(
-                    ui,
-                    ti::SEARCH,
-                    "wb-phrases-search-empty",
-                    "wb-phrases-search-empty-body",
-                );
-            }
-            widget(
+    dynamic(
+        move || (ui.locale.get(), ui.settings.with(|s| s.assets.phrases.is_empty())),
+        move |&(_, empty)| {
+            let list = dynamic(
+                move || {
+                    (
+                        ui.locale.get(),
+                        query.get(),
+                        ui.settings.with(|s| s.assets.phrases.clone()),
+                    )
+                },
+                move |(_, q, phrases)| {
+                    if phrases.is_empty() {
+                        let empty_cta = widget(
+                            Button::new(ui.now_t("dock-phrases-manage"))
+                                .kind(ButtonKind::Primary)
+                                .size(ControlSize::Small),
+                        )
+                        .key("input-phrases-empty-manage")
+                        .on_cx(move |_, _: &Activate, cx| {
+                            InputPopupPanel::None.show(ui, cx);
+                            cx.dispatch_program_all(open_assets_settings());
+                        })
+                        .into_any();
+                        return crate::ui::empty_state::card_with_action_view(
+                            ui,
+                            ti::QUOTE,
+                            "empty-phrases",
+                            "wb-phrases-empty-hint",
+                            empty_cta,
+                        );
+                    }
+                    let q = q.trim().to_lowercase();
+                    let cards: Vec<AnyView> = phrases
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, p)| {
+                            q.is_empty()
+                                || p.label.to_lowercase().contains(&q)
+                                || p.markup.to_lowercase().contains(&q)
+                        })
+                        .map(|(i, p)| phrase_card(ui, i, p))
+                        .collect();
+                    if cards.is_empty() {
+                        return crate::ui::empty_state::card(
+                            ui,
+                            ti::SEARCH,
+                            "wb-phrases-search-empty",
+                            "wb-phrases-search-empty-body",
+                        );
+                    }
+                    widget(
+                        Stack::column(0.0)
+                            .gap_step(gap::step::TIGHT)
+                            .width(LengthSpec::Fill),
+                    )
+                    .children(cards)
+                    .into_any()
+                },
+            );
+            let search = kit::search_input(query)
+                .placeholder(ui.now_t("wb-phrases-search"))
+                .accessible_name(ui.now_t("wb-phrases-search"))
+                .input_key("input-dock-phrase-search");
+            let body = widget(
                 Stack::column(0.0)
-                    .gap_step(gap::step::TIGHT)
-                    .width(LengthSpec::Fill),
+                    .gap_step(gap::step::CONTROL)
+                    .width(LengthSpec::Fill)
+                    .with_layout(|l| {
+                        l.min_width = Some(LengthSpec::Px(0.0));
+                    }),
             )
-            .children(cards)
-            .into_any()
+            .children((
+                widget(
+                    Stack::row(0.0)
+                        .gap_step(gap::step::TIGHT)
+                        .align(AlignSpec::Center)
+                        .width(LengthSpec::Fill),
+                )
+                .visible(move || !ui.settings.with(|s| s.assets.phrases.is_empty()))
+                .children(
+                    widget(Stack::row(0.0).with_layout(|l| {
+                        l.flex_grow = Some(1.0);
+                        l.flex_shrink = Some(1.0);
+                        l.min_width = Some(LengthSpec::Px(0.0));
+                    }))
+                    .children(search),
+                ),
+                list,
+            ))
+            .into_any();
+            let footer = (!empty).then(|| {
+                widget(
+                    Stack::row(0.0)
+                        .width(LengthSpec::Fill)
+                        .align(AlignSpec::Center),
+                )
+                .children((
+                    kit::spacer(),
+                    widget(
+                        Button::new(ui.now_t("dock-phrases-manage"))
+                            .icon(ti::EXTERNAL_LINK)
+                            .icon_size(icon::SM)
+                            .kind(ButtonKind::Ghost)
+                            .size(ControlSize::Small),
+                    )
+                    .key("input-phrases-manage")
+                    .on_cx(move |_, _: &Activate, cx| {
+                        InputPopupPanel::None.show(ui, cx);
+                        cx.dispatch_program_all(open_assets_settings());
+                    }),
+                ))
+                .into_any()
+            });
+            super::top_bar::overlay_card_shell_with_footer("input-popup-phrases", body, footer)
         },
-    );
-    let search = kit::search_input(query)
-        .placeholder(ui.now_t("wb-phrases-search"))
-        .accessible_name(ui.now_t("wb-phrases-search"))
-        .input_key("input-dock-phrase-search");
-    widget(
-        Stack::fill_column(0.0)
-            .gap_step(gap::step::CONTROL)
-            .with_layout(|l| {
-                l.min_height = Some(LengthSpec::Px(0.0));
-                l.min_width = Some(LengthSpec::Px(0.0));
-            }),
     )
-    .children((
-        widget(
-            Stack::row(0.0)
-                .gap_step(gap::step::TIGHT)
-                .align(AlignSpec::Center)
-                .width(LengthSpec::Fill),
-        )
-        .visible(move || !ui.settings.with(|s| s.assets.phrases.is_empty()))
-        .children((
-            widget(Stack::row(0.0).with_layout(|l| {
-                l.flex_grow = Some(1.0);
-                l.flex_shrink = Some(1.0);
-                l.min_width = Some(LengthSpec::Px(0.0));
-            }))
-            .children(search),
-            manage(),
-        )),
-        widget(ScrollView::new(ScrollAxes::Vertical).with_layout(|l| {
-            l.width = Some(LengthSpec::Fill);
-            l.height = Some(LengthSpec::Px(0.0));
-            l.min_height = Some(LengthSpec::Px(0.0));
-            l.flex_grow = Some(1.0);
-            l.flex_shrink = Some(1.0);
-        }))
-        .key("input-dock-phrases-scroll")
-        .children(list),
-    ))
     .into_any()
 }
 
@@ -403,6 +427,7 @@ pub(super) fn footer(ui: Ui) -> AnyView {
             let send_btn = widget(send_btn_raw)
                 .key("input-footer-send")
                 .bind(move |b: &mut Button| {
+                    b.disabled = !ui.composing.get() && ui.draft.with(|d| d.is_blank());
                     let mode = ui.settings.with(|s| s.general.input_mode);
                     let send_key = if mode == InputMode::Mirror {
                         "tb-send-mirror"
@@ -413,8 +438,11 @@ pub(super) fn footer(ui: Ui) -> AnyView {
                     if b.label != label {
                         b.label = label;
                     }
-                    let hl =
-                        super::onboarding::is_target(ui, super::onboarding::CoachTarget::Composer);
+                    let hl = !b.disabled
+                        && super::onboarding::is_target(
+                            ui,
+                            super::onboarding::CoachTarget::Composer,
+                        );
                     let next = if hl {
                         send_base
                             .clone()

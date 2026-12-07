@@ -346,12 +346,12 @@ impl InputPopupPanel {
             Self::CheatSheet => (680.0, 380.0),
             Self::MoreTools => (240.0, 400.0),
             Self::Appearance => (600.0, 460.0),
-            Self::Output => (420.0, 460.0),
+            Self::Output => (460.0, 496.0),
             Self::QuickSettings => (440.0, 460.0),
             Self::Mode => (340.0, 260.0),
             Self::Character => (320.0, 280.0),
             Self::Playbook => (540.0, 420.0),
-            Self::ChatFilter => (320.0, 128.0),
+            Self::ChatFilter => (320.0, 176.0),
         }
     }
 }
@@ -501,6 +501,14 @@ pub struct Ui {
     pub(crate) completion_row_nodes: Signal<Arc<std::sync::Mutex<Vec<NodeRef>>>>,
     /// Bitmask of completed onboarding steps (`0..ONBOARDING_STEPS`).
     pub onboard_completed: Signal<u8>,
+    /// Layout node refs for onboarding target controls and stage container.
+    pub(crate) onboard_stage_node: NodeRef,
+    pub(crate) onboard_anchor_appearance: NodeRef,
+    pub(crate) onboard_anchor_output: NodeRef,
+    pub(crate) onboard_anchor_tools: NodeRef,
+    /// Measured horizontal centers (relative to the onboarding stage's left edge)
+    /// for `[Appearance, Output, ToolsAndMore]`.
+    pub onboard_target_x: Signal<[Option<f32>; 3]>,
     /// Whether `settings.json` was loaded from a newer schema in read-only mode.
     pub settings_readonly: Signal<bool>,
     /// Actual input client height, beside `input_width`.
@@ -633,6 +641,11 @@ impl Ui {
             completion_scroll: node_ref(),
             completion_row_nodes: signal(Arc::default()),
             onboard_completed: signal(0),
+            onboard_stage_node: node_ref(),
+            onboard_anchor_appearance: node_ref(),
+            onboard_anchor_output: node_ref(),
+            onboard_anchor_tools: node_ref(),
+            onboard_target_x: signal([None; 3]),
             settings_readonly: signal(false),
             input_height: signal(crate::windows::INPUT_SIZE.1),
             skins_grid: signal(true),

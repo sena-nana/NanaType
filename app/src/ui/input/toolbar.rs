@@ -10,11 +10,11 @@ pub(super) const GLYPH: f32 = 14.0;
 /// Icon-button hit target.
 pub(super) const TARGET: f32 = 28.0;
 /// Width of the voice options chevron half of the voice split button.
-const VOICE_OPTIONS_W: f32 = 22.0;
+const VOICE_OPTIONS_W: f32 = 26.0;
 /// Width of [`crate::ui::kit::vrule`] (`1px` hairline + `gap::TIGHT` on each side).
 const VRULE_W: f32 = kit::HAIRLINE + 2.0 * gap::TIGHT;
-/// Combined width of the voice toggle + options chevron split button.
-const VOICE_SPLIT_W: f32 = TARGET + VOICE_OPTIONS_W;
+/// Combined width of the voice toggle + divider + options chevron split button.
+const VOICE_SPLIT_W: f32 = TARGET + kit::HAIRLINE + VOICE_OPTIONS_W;
 /// Subpixel slack reserved when fitting tools into the measured toolbar width.
 const FIT_MARGIN: f32 = 2.0;
 
@@ -668,12 +668,25 @@ pub(super) fn toolbar(ui: Ui) -> AnyView {
             PopoverAlignment::Start,
             voice_options_face,
         );
+        const VOICE_DIVIDER_H: f32 = 14.0;
         let voice_split = widget(
             Stack::row(0.0)
                 .align(AlignSpec::Center)
+                .surface(SemanticColorRole::Subtle)
+                .radius(nana_ui_core::RadiusTier::Md)
                 .with_layout(|l| l.flex_shrink = Some(0.0)),
         )
-        .children((voice_btn, voice_options))
+        .children((
+            voice_btn,
+            widget(
+                Stack::row(0.0)
+                    .width(LengthSpec::Px(kit::HAIRLINE))
+                    .height(LengthSpec::Px(VOICE_DIVIDER_H))
+                    .surface(SemanticColorRole::BorderSoft)
+                    .with_layout(|l| l.flex_shrink = Some(0.0)),
+            ),
+            voice_options,
+        ))
         .into_any();
 
         let input_keys = ui.settings.with_untracked(|s| s.hotkeys.input.clone());
@@ -701,10 +714,18 @@ pub(super) fn toolbar(ui: Ui) -> AnyView {
             None,
         );
 
+        let authoring_group = widget(
+            Stack::row(0.0)
+                .gap_step(gap::step::HAIR)
+                .align(AlignSpec::Center)
+                .with_layout(|l| l.flex_shrink = Some(0.0)),
+        )
+        .node_ref(ui.onboard_anchor_tools)
+        .children((stickers_btn, phrases_btn, effects_btn))
+        .into_any();
+
         let mut bar: Vec<AnyView> = vec![
-            stickers_btn,
-            phrases_btn,
-            effects_btn,
+            authoring_group,
             voice_split,
             divider(),
             bold_btn,

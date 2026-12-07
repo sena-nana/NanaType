@@ -111,15 +111,15 @@ fn about_logs_card_places_hint_above_wide_button() {
             session.flush().unwrap();
         }
         let nodes = session.accessibility_dump();
-        let hint_label = ui.now_t("about-logs-hint");
-        let button_label = ui.now_t("about-logs");
-        let hint_node = nodes
+        let data_label = ui.now_t("about-data");
+        let logs_label = ui.now_t("about-logs");
+        let data_node = nodes
             .iter()
-            .find(|n| n.role == "text" && n.label.as_deref() == Some(hint_label.as_str()))
-            .unwrap_or_else(|| panic!("{locale:?}: missing about-logs-hint"));
-        let button_node = nodes
+            .find(|n| n.role == "button" && n.label.as_deref() == Some(data_label.as_str()))
+            .unwrap_or_else(|| panic!("{locale:?}: missing about-data button"));
+        let logs_node = nodes
             .iter()
-            .find(|n| n.role == "button" && n.label.as_deref() == Some(button_label.as_str()))
+            .find(|n| n.role == "button" && n.label.as_deref() == Some(logs_label.as_str()))
             .unwrap_or_else(|| panic!("{locale:?}: missing about-logs button"));
         let right = nodes
             .iter()
@@ -127,22 +127,25 @@ fn about_logs_card_places_hint_above_wide_button() {
             .map(|n| n.bounds.x + n.bounds.width)
             .fold(0.0f32, f32::max);
         assert!(
-            hint_node.bounds.y + hint_node.bounds.height <= button_node.bounds.y + 0.5,
-            "{locale:?}: hint ({:?}) should sit above button ({:?})",
-            hint_node.bounds,
-            button_node.bounds
+            data_node.bounds.width > 0.0 && logs_node.bounds.width > 0.0,
+            "{locale:?}: folder buttons must have positive width"
         );
         assert!(
-            button_node.bounds.width >= 300.0,
-            "{locale:?}: logs button should be wide, got {}",
-            button_node.bounds.width
+            (data_node.bounds.y - logs_node.bounds.y).abs() <= 4.0,
+            "{locale:?}: folder buttons should share one row: data={:?}, logs={:?}",
+            data_node.bounds,
+            logs_node.bounds
         );
         assert!(
-            button_node.bounds.x >= hint_node.bounds.x - 0.5
-                && (right == 0.0 || button_node.bounds.x + button_node.bounds.width <= right + 0.5),
-            "{locale:?}: logs button ({:?}) outside card bounds (hint_x={}, right={right})",
-            button_node.bounds,
-            hint_node.bounds.x
+            data_node.bounds.x + data_node.bounds.width <= logs_node.bounds.x + 0.5,
+            "{locale:?}: folder buttons overlap: data={:?}, logs={:?}",
+            data_node.bounds,
+            logs_node.bounds
+        );
+        assert!(
+            right == 0.0 || logs_node.bounds.x + logs_node.bounds.width <= right + 0.5,
+            "{locale:?}: logs button ({:?}) outside card bounds (right={right})",
+            logs_node.bounds
         );
     }
 }

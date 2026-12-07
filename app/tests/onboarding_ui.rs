@@ -13,7 +13,7 @@ use nana_ui::runtime::view::{IntoView, Mount, widget};
 use nana_ui::runtime::{ScrollAxes, ScrollView, Stack};
 use nana_ui_core::LengthSpec;
 use nana_ui_devtools::agent::{AccessibilityDumpNode, RuntimeAgentSession};
-use nanatype::msg::{ChatMsg, EditorMsg, GlobalAction, Msg, ScriptMsg, SpeechMsg, WindowMsg};
+use nanatype::msg::{ChatMsg, GlobalAction, Msg, ScriptMsg, SpeechMsg, WindowMsg};
 use nanatype::ui::{InputPopupPanel, Ui, empty_state, input, playbook};
 use nanatype::windows::{INPUT_SIZE, WindowKind};
 use nanatype_core::{Cmd, DisplayView};
@@ -214,14 +214,8 @@ fn onboarding_four_steps_guide_real_input_controls_and_popups() {
     h.click_keyed("onboard-fill-sample-btn");
     let msgs = h.apply_edits();
     assert!(
-        msgs.iter()
-            .any(|m| matches!(m, Msg::Editor(EditorMsg::ReplaceText(_)))),
-        "expected EditorMsg replace for sample fill"
-    );
-    assert!(
-        msgs.iter()
-            .any(|m| matches!(m, Msg::Window(WindowMsg::Show(WindowKind::Input)))),
-        "expected Show(Input) focus message"
+        msgs.iter().any(|m| matches!(m, Msg::Core(Cmd::SendMarkup(_)))),
+        "expected Cmd::SendMarkup for sample fill"
     );
     let parsed = nanatype_markup::parse("Hello stream!");
     let mut view = DisplayView::empty(Entrance {
@@ -252,8 +246,7 @@ fn onboarding_four_steps_guide_real_input_controls_and_popups() {
         nanatype::ui::effective_input_popup(h.ui),
         InputPopupPanel::Appearance
     );
-    assert!(h.maybe_keyed("input-onboarding").is_some());
-    assert!(h.maybe_keyed("onboard-step-done-badge").is_some());
+    assert!(h.maybe_keyed("input-onboarding-hidden").is_some());
 
     // Appearance popover picks skin directly; Character popover edits speaker name directly.
     let app_box = h.keyed("input-overlay-appearance").bounds;
@@ -291,9 +284,11 @@ fn onboarding_four_steps_guide_real_input_controls_and_popups() {
         "Miku"
     );
 
-    // Step 2 (Output): clicking real top `直播` capsule opens Output popover while keeping coach strip visible.
+    // Step 2 (Output): clicking real top `直播` capsule opens Output popover while keeping coach strip state.
     h.ui.input_popup.set(InputPopupPanel::None);
     settle(&mut h.session);
+    assert!(h.maybe_keyed("input-onboarding").is_some());
+    assert!(h.maybe_keyed("onboard-step-done-badge").is_some());
     h.click_keyed("onboard-next-button");
     h.apply_edits();
     assert_eq!(h.ui.onboard_step.get_untracked(), 2);
@@ -310,8 +305,7 @@ fn onboarding_four_steps_guide_real_input_controls_and_popups() {
         nanatype::ui::effective_input_popup(h.ui),
         InputPopupPanel::Output
     );
-    assert!(h.maybe_keyed("input-onboarding").is_some());
-    assert!(h.maybe_keyed("onboard-step-done-badge").is_some());
+    assert!(h.maybe_keyed("input-onboarding-hidden").is_some());
 
     // Output popover toggles real Spout output and Desktop Display overlay.
     h.click_keyed("input-output-spout-toggle");
@@ -328,6 +322,8 @@ fn onboarding_four_steps_guide_real_input_controls_and_popups() {
     // Step 3 (Tools & More): clicking real top toolbar Stickers button sets completion badge.
     h.ui.input_popup.set(InputPopupPanel::None);
     settle(&mut h.session);
+    assert!(h.maybe_keyed("input-onboarding").is_some());
+    assert!(h.maybe_keyed("onboard-step-done-badge").is_some());
     h.click_keyed("onboard-next-button");
     h.apply_edits();
     assert_eq!(h.ui.onboard_step.get_untracked(), 3);
@@ -340,11 +336,13 @@ fn onboarding_four_steps_guide_real_input_controls_and_popups() {
         nanatype::ui::effective_input_popup(h.ui),
         InputPopupPanel::Stickers
     );
-    assert!(h.maybe_keyed("onboard-step-done-badge").is_some());
+    assert!(h.maybe_keyed("input-onboarding-hidden").is_some());
+    assert_ne!(h.ui.onboard_completed.get_untracked() & (1 << 3), 0);
 
     // Back & Next & Complete.
     h.ui.input_popup.set(InputPopupPanel::None);
     settle(&mut h.session);
+    assert!(h.maybe_keyed("onboard-step-done-badge").is_some());
     h.click_keyed("onboard-back-button");
     h.apply_edits();
     assert_eq!(h.ui.onboard_step.get_untracked(), 2);
@@ -593,20 +591,23 @@ fn onboarding_step_completion_badge_persists_after_closing_popup() {
         INPUT_SIZE.1 as u32,
         input::input_window,
     );
-    h.click_keyed("onboard-next-button");
-    h.apply_edits();
-    assert_eq!(h.ui.onboard_step.get_untracked(), 1);
+    for _ in 0..3 {
+        h.click_keyed("onboard-next-button");
+        h.apply_edits();
+    }
+    assert_eq!(h.ui.onboard_step.get_untracked(), 3);
     assert!(h.maybe_keyed("onboard-step-done-badge").is_none());
 
-    h.click_keyed("input-status-appearance");
+    h.click_keyed("input-tb-stickers");
     h.apply_edits();
     assert_eq!(
         nanatype::ui::effective_input_popup(h.ui),
-        InputPopupPanel::Appearance
+        InputPopupPanel::Stickers
     );
-    assert!(h.maybe_keyed("onboard-step-done-badge").is_some());
+    assert!(h.maybe_keyed("input-onboarding-hidden").is_some());
+    assert_ne!(h.ui.onboard_completed.get_untracked() & (1 << 3), 0);
 
-    // Closing the popup leaves the completion badge visible for step 1.
+    // Closing the popup leaves the completion badge visible for step 3.
     let close_msg = InputPopupPanel::None.show_msg(h.ui);
     let _ = close_msg;
     settle(&mut h.session);

@@ -955,7 +955,7 @@ pub fn activation(ui: Ui) -> AnyView {
 fn activation_cancel(ui: Ui) -> AnyView {
     widget(
         Button::new(ui.now_t("packages-consent-cancel"))
-            .kind(ButtonKind::Subtle)
+            .kind(ButtonKind::Ghost)
             .size(ControlSize::Small),
     )
         .key("plugin-consent-cancel")

@@ -816,12 +816,13 @@ pub fn chat_collapse_button(ui: Ui) -> AnyView {
     )
     .size(ControlSize::Small)
     .with_tooltip(ui.now_t(initial_key));
+    const COLLAPSE_BTN_SIZE: f32 = 24.0;
     {
         let l = Arc::make_mut(&mut btn.style.layout);
-        l.width = Some(LengthSpec::Px(24.0));
-        l.min_width = Some(LengthSpec::Px(24.0));
-        l.height = Some(LengthSpec::Px(24.0));
-        l.min_height = Some(LengthSpec::Px(24.0));
+        l.width = Some(LengthSpec::Px(COLLAPSE_BTN_SIZE));
+        l.min_width = Some(LengthSpec::Px(COLLAPSE_BTN_SIZE));
+        l.height = Some(LengthSpec::Px(COLLAPSE_BTN_SIZE));
+        l.min_height = Some(LengthSpec::Px(COLLAPSE_BTN_SIZE));
         l.padding_left = Some(LengthSpec::Px(0.0));
         l.padding_right = Some(LengthSpec::Px(0.0));
         l.flex_shrink = Some(0.0);
@@ -829,6 +830,8 @@ pub fn chat_collapse_button(ui: Ui) -> AnyView {
     widget(btn)
         .key("input-chat-toggle")
         .bind(move |b: &mut IconButton| {
+            let onboarding_done = ui.settings.with(|s| s.general.onboarding_done);
+            b.disabled = !onboarding_done;
             let open = ui.input_chat_open.get();
             let next_icon = if open {
                 ti::CHEVRON_UP
@@ -855,8 +858,10 @@ pub fn chat_collapse_button(ui: Ui) -> AnyView {
                 b.tooltip = tip;
             }
         })
-        .on_cx(|_, _: &Activate, cx| {
-            cx.dispatch_program_all(Msg::Chat(ChatMsg::Toggle));
+        .on_cx(move |_, _: &Activate, cx| {
+            if ui.settings.with_untracked(|s| s.general.onboarding_done) {
+                cx.dispatch_program_all(Msg::Chat(ChatMsg::Toggle));
+            }
         })
         .into_any()
 }
@@ -910,6 +915,22 @@ pub(super) fn filters_body(ui: Ui) -> AnyView {
         }));
     })
     .into_any();
+    let connect_btn = widget(
+        Button::new(ui.now_t("wb-chat-connect-platform"))
+            .icon(ti::EXTERNAL_LINK)
+            .icon_size(crate::ui::kit::icon::SM)
+            .kind(nana_ui::ButtonKind::Ghost)
+            .size(ControlSize::Small),
+    )
+    .key("input-chat-filter-connect")
+    .on_cx(move |_, _: &Activate, cx| {
+        crate::ui::InputPopupPanel::None.show(ui, cx);
+        cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
+            page: super::settings::Page::DanmakuHistory,
+            subtab: 0,
+            advanced: false,
+        }));
+    });
     widget(Stack::column(0.0).gap_step(gap::step::CONTROL))
         .children((
             widget(Stack::row(0.0).gap_step(gap::step::TIGHT)).children((
@@ -946,6 +967,13 @@ pub(super) fn filters_body(ui: Ui) -> AnyView {
                 settings_btn,
             )),
             super::settings::chat_panel_style(ui),
+            crate::ui::kit::rule(),
+            widget(
+                Stack::row(0.0)
+                    .width(LengthSpec::Fill)
+                    .align(AlignSpec::Center),
+            )
+            .children((connect_btn, widget(Stack::spacer()))),
         ))
         .into_any()
 }
@@ -983,17 +1011,8 @@ fn empty(ui: Ui) -> AnyView {
             .with_layout(|l| l.flex_grow = Some(1.0)),
     )
     .children(dynamic(
-        move || {
-            (
-                ui.locale.get(),
-                ui.settings.with(|s| chat_configured(s)),
-                ui.settings.with(|s| !s.general.onboarding_done),
-            )
-        },
-        move |(_, configured, onboarding)| {
-            if *onboarding {
-                return widget(Stack::row(0.0)).key("chat-empty-onboarding").into_any();
-            }
+        move || (ui.locale.get(), ui.settings.with(|s| chat_configured(s))),
+        move |(_, configured)| {
             if *configured {
                 return crate::ui::empty_state::card(
                     ui,
@@ -1118,6 +1137,15 @@ pub fn chat_feed_body(ui: Ui) -> AnyView {
                     .padding_step(inset::step::CHIP_X, inset::step::TIGHT)
                     .width(LengthSpec::Fill),
             )
+            .bind(move |s: &mut Stack| {
+                let pill_active = ui.playback_status.get() != nanatype_core::PlaybackStatus::Idle
+                    || ui.queued.get() > 0;
+                let pad = LengthSpec::Px(if pill_active { 40.0 } else { inset::TIGHT });
+                let l = s.layout_mut();
+                if l.padding_bottom != Some(pad) {
+                    l.padding_bottom = Some(pad);
+                }
+            })
             .children(
                 each_virtual(
                     items,
@@ -1164,6 +1192,7 @@ pub fn chat_feed_body(ui: Ui) -> AnyView {
             widget(
                 Button::new(ui.now_t("chat-latest"))
                     .icon(ti::ARROW_DOWN)
+                    .kind(nana_ui::ButtonKind::Subtle)
                     .size(ControlSize::Small),
             )
             .on(move |_: &Activate| follow.set(true)),

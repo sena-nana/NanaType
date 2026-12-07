@@ -64,10 +64,7 @@ pub(super) fn dialog(ui: Ui) -> AnyView {
     });
 
     let quit_btn = widget(
-        Button::new(initial.quit)
-            .icon(ti::POWER)
-            .kind(ButtonKind::Danger)
-            .size(ControlSize::Small),
+        crate::ui::kit::soft_danger_button(initial.quit).icon(ti::POWER),
     )
     .key("input-close-quit")
     .bind(move |b: &mut Button| {

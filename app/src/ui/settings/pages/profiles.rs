@@ -258,13 +258,23 @@ pub fn import_dialog(ui: Ui) -> AnyView {
     // It opens on Merge: Enter merges (a backup is kept), Esc cancels.
     let merge = nana_ui::runtime::view::entity_ref::<Button>();
     widget(
-        ConfirmDialog::new(ui.now_t("backup-import-title"), String::new())
-            .cancel_label(ui.now_t("common-cancel")),
+        ConfirmDialog::new(ui.now_t("backup-import-title"), String::new()),
     )
-    .secondary(widget(Button::new(ui.now_t("backup-import-replace"))))
+    .cancel(widget(
+        Button::new(ui.now_t("common-cancel"))
+            .kind(ButtonKind::Ghost)
+            .size(ControlSize::Small),
+    ))
+    .secondary(widget(crate::ui::kit::soft_danger_button(
+        ui.now_t("backup-import-replace"),
+    )))
     .confirm(
-        widget(Button::new(ui.now_t("backup-import-merge")).kind(ButtonKind::Primary))
-            .entity_ref(merge),
+        widget(
+            Button::new(ui.now_t("backup-import-merge"))
+                .kind(ButtonKind::Primary)
+                .size(ControlSize::Small),
+        )
+        .entity_ref(merge),
     )
     .initial_focus_on(merge)
     .bind(move |dialog: &mut ConfirmDialog| {

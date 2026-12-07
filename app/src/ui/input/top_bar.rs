@@ -395,14 +395,18 @@ fn appearance_status_capsule(ui: Ui, compact: bool) -> AnyView {
         },
         move || toggle_popup_msg(ui, InputPopupPanel::Appearance),
     );
-    super::popup::single_popover(
+    let trigger = super::popup::single_popover(
         ui,
         InputPopupPanel::Appearance,
         initial_accessible,
         PopoverPlacement::Bottom,
         PopoverAlignment::End,
         capsule,
-    )
+    );
+    widget(Stack::row(0.0).with_layout(|l| l.flex_shrink = Some(0.0)))
+        .node_ref(ui.onboard_anchor_appearance)
+        .children(trigger)
+        .into_any()
 }
 
 fn output_status_capsule(ui: Ui, compact: bool) -> AnyView {
@@ -442,14 +446,18 @@ fn output_status_capsule(ui: Ui, compact: bool) -> AnyView {
         },
         move || toggle_popup_msg(ui, InputPopupPanel::Output),
     );
-    super::popup::single_popover(
+    let trigger = super::popup::single_popover(
         ui,
         InputPopupPanel::Output,
         accessible,
         PopoverPlacement::Bottom,
         PopoverAlignment::End,
         capsule,
-    )
+    );
+    widget(Stack::row(0.0).with_layout(|l| l.flex_shrink = Some(0.0)))
+        .node_ref(ui.onboard_anchor_output)
+        .children(trigger)
+        .into_any()
 }
 
 fn pin_button(ui: Ui) -> AnyView {
@@ -500,34 +508,27 @@ pub(super) fn title_bar(ui: Ui) -> AnyView {
     title_bar_with(ui, None)
 }
 
+fn titlebar_vrule() -> AnyView {
+    const TITLEBAR_DIVIDER_H: f32 = 14.0;
+    const TITLEBAR_DIVIDER_MARGIN: f32 = 2.0;
+    widget(
+        Stack::row(0.0)
+            .width(LengthSpec::Px(kit::HAIRLINE))
+            .height(LengthSpec::Px(TITLEBAR_DIVIDER_H))
+            .surface(SemanticColorRole::BorderStrong)
+            .with_layout(|l| {
+                l.margin_left = Some(LengthSpec::Px(TITLEBAR_DIVIDER_MARGIN));
+                l.margin_right = Some(LengthSpec::Px(TITLEBAR_DIVIDER_MARGIN));
+                l.flex_shrink = Some(0.0);
+            }),
+    )
+    .into_any()
+}
+
 fn title_bar_with(ui: Ui, native_controls_override: Option<bool>) -> AnyView {
-    let import_active = move || super::script::form_open(ui) && !ui.script_window_open.get();
     let leading_body = dynamic(
-        move || (import_active(), ui.locale.get()),
-        move |(importing, _)| {
-            if *importing {
-                return widget(
-                    Stack::row(0.0)
-                        .gap_step(gap::step::TIGHT)
-                        .align(AlignSpec::Center)
-                        .with_layout(|l| {
-                            l.flex_shrink = Some(1.0);
-                            l.min_width = Some(LengthSpec::Px(0.0));
-                            l.overflow_x = OverflowSpec::Hidden;
-                            l.hit_test = Some(HitTestBehavior::Drag);
-                            l.pointer_events = Some(PointerEventsSpec::None);
-                        }),
-                )
-                .children((
-                    widget(IconGlyph::new(ti::FILE_IMPORT).size(icon::SM).decorative()),
-                    widget(
-                        Text::new(ui.now_t("script-import"))
-                            .style(Type::Strong.style())
-                            .truncating(),
-                    ),
-                ))
-                .into_any();
-            }
+        move || ui.locale.get(),
+        move |_| {
             widget(
                 Stack::row(0.0)
                     .gap_step(gap::step::HAIR)
@@ -543,7 +544,9 @@ fn title_bar_with(ui: Ui, native_controls_override: Option<bool>) -> AnyView {
                 crate::ui::danmaku::chat_collapse_button(ui),
                 crate::ui::danmaku::chat_status_strip(ui),
                 widget(Stack::row(0.0).with_layout(|l| l.flex_shrink = Some(0.0)))
-                    .visible(move || ui.input_chat_open.get())
+                    .visible(move || {
+                        ui.settings.with(|s| s.general.onboarding_done) && ui.input_chat_open.get()
+                    })
                     .children(crate::ui::danmaku::chat_filter_button(ui)),
             ))
             .into_any()
@@ -575,7 +578,6 @@ fn title_bar_with(ui: Ui, native_controls_override: Option<bool>) -> AnyView {
                     .with_layout(|l| l.flex_shrink = Some(0.0)),
             )
             .children((
-                pin_button(ui),
                 output_status_capsule(ui, compact),
                 unlock_badge_button(ui),
                 appearance_status_capsule(ui, compact),
@@ -588,6 +590,8 @@ fn title_bar_with(ui: Ui, native_controls_override: Option<bool>) -> AnyView {
                     None,
                     compact,
                 ),
+                titlebar_vrule(),
+                pin_button(ui),
             ))
             .into_any()
         },
@@ -782,15 +786,74 @@ pub(super) fn live_windows_card(ui: Ui) -> AnyView {
         ]),
     );
 
+    let make_sample_btn = move || {
+        widget(
+            Button::new(ui.now_t("output-sample"))
+                .icon(ti::PLAYER_PLAY)
+                .kind(ButtonKind::Subtle)
+                .size(ControlSize::Small),
+        )
+        .key("input-output-play-sample")
+        .on_cx(|_, _: &Activate, cx| cx.dispatch_program_all(Msg::PlaySample))
+    };
+
     let obs_steps = dynamic(
         move || {
             (
                 ui.locale.get(),
-                ui.settings
-                    .with(|s| (s.output.display.name.clone(), s.output.display.straight_alpha)),
+                ui.settings.with(|s| {
+                    (
+                        s.output.display.enabled,
+                        s.output.display.name.clone(),
+                        s.output.display.straight_alpha,
+                    )
+                }),
             )
         },
-        move |(_, (sender_name, straight_alpha))| {
+        move |(_, (enabled, sender_name, straight_alpha))| {
+            if !*enabled {
+                let preview_key = if cfg!(target_os = "macos") {
+                    "wb-obs-preview-hint-mac"
+                } else {
+                    "wb-obs-preview-hint"
+                };
+                let enable_key = if cfg!(target_os = "macos") {
+                    "output-obs-enable-mac"
+                } else {
+                    "output-obs-enable"
+                };
+                let enable_btn = widget(
+                    Button::new(ui.now_t(enable_key))
+                        .icon(ti::BROADCAST)
+                        .icon_size(icon::SM)
+                        .kind(ButtonKind::Primary)
+                        .size(ControlSize::Small),
+                )
+                .key("input-output-enable-spout")
+                .on_cx(|_, _: &Activate, cx| {
+                    cx.dispatch_program_all(controls::edit(|s| s.output.display.enabled = true));
+                });
+                return widget(
+                    Stack::column(0.0)
+                        .gap_step(gap::step::TIGHT)
+                        .width(LengthSpec::Fill),
+                )
+                .children((
+                    kit::callout(Tone::Accent, ui.now_t(preview_key)),
+                    widget(
+                        Stack::row(0.0)
+                            .gap_step(gap::step::TIGHT)
+                            .wrap(true)
+                            .align(AlignSpec::Center),
+                    )
+                    .children((
+                        enable_btn,
+                        cfg!(windows).then(|| crate::ui::settings::spout_plugin(ui)),
+                        make_sample_btn(),
+                    )),
+                ))
+                .into_any();
+            }
             let step1 = ui.tr(
                 if cfg!(target_os = "macos") {
                     "wb-obs-step-1-mac"
@@ -834,26 +897,18 @@ pub(super) fn live_windows_card(ui: Ui) -> AnyView {
                         cx.dispatch_program_all(Msg::CopyText(sender.clone()));
                     }),
                     cfg!(windows).then(|| crate::ui::settings::spout_plugin(ui)),
+                    make_sample_btn(),
                 )),
             ))
             .into_any()
         },
-    )
-    .visible(move || ui.settings.with(|s| s.output.display.enabled));
-
-    let sample_btn = widget(
-        Button::new(ui.now_t("output-sample"))
-            .icon(ti::PLAYER_PLAY)
-            .kind(ButtonKind::Subtle)
-            .size(ControlSize::Small),
-    )
-    .key("input-output-play-sample")
-    .on_cx(|_, _: &Activate, cx| cx.dispatch_program_all(Msg::PlaySample));
+    );
 
     let obs_btn = widget(
         Button::new(ui.now_t("wb-open-output-settings"))
             .icon(ti::EXTERNAL_LINK)
-            .kind(ButtonKind::Subtle)
+            .icon_size(icon::SM)
+            .kind(ButtonKind::Ghost)
             .size(ControlSize::Small),
     )
     .key("input-output-open-settings")
@@ -865,14 +920,6 @@ pub(super) fn live_windows_card(ui: Ui) -> AnyView {
             advanced: false,
         }));
     });
-
-    let output_actions = widget(
-        Stack::row(0.0)
-            .gap_step(gap::step::CONTROL)
-            .wrap(true)
-            .width(LengthSpec::Fill),
-    )
-    .children((sample_btn, obs_btn));
 
     let window_rows = kit::divided(vec![
         switch_row(
@@ -949,7 +996,7 @@ pub(super) fn live_windows_card(ui: Ui) -> AnyView {
     let reset_btn = widget(
         Button::new(ui.now_t("wb-reset-positions"))
             .icon(ti::REFRESH)
-            .kind(ButtonKind::Subtle)
+            .kind(ButtonKind::Ghost)
             .size(ControlSize::Small),
     )
     .key("input-win-reset-positions")
@@ -966,11 +1013,12 @@ pub(super) fn live_windows_card(ui: Ui) -> AnyView {
 
     let footer_actions = widget(
         Stack::row(0.0)
-            .gap_step(gap::step::CONTROL)
+            .gap_step(gap::step::TIGHT)
             .wrap(true)
+            .align(AlignSpec::Center)
             .width(LengthSpec::Fill),
     )
-    .children((lock_btn, reset_btn));
+    .children((lock_btn, reset_btn, kit::spacer(), obs_btn));
 
     let body = widget(
         Stack::column(0.0)
@@ -987,7 +1035,6 @@ pub(super) fn live_windows_card(ui: Ui) -> AnyView {
             Type::Overline.view(ui.now_t("wb-output-section")),
             statuses,
             obs_steps,
-            output_actions,
         )),
         kit::rule(),
         widget(
@@ -1244,42 +1291,26 @@ pub(super) fn appearance_card(ui: Ui) -> AnyView {
         },
     );
 
-    let skins_header = widget(
-        Stack::row(0.0)
-            .align(AlignSpec::Center)
-            .width(LengthSpec::Fill),
-    )
-    .children((
-        Type::Overline.view(ui.now_t("settings-skins")),
-        widget(Stack::spacer()),
-        widget(
-            Button::new(ui.now_t("wb-open-skins-settings"))
-                .kind(ButtonKind::Ghost)
-                .size(ControlSize::Small),
-        )
-        .on_cx(move |_, _: &Activate, cx| {
-            InputPopupPanel::None.show(ui, cx);
-            cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
-                page: Page::LookPlayback,
-                subtab: 0,
-                advanced: false,
-            }));
-        }),
-    ));
+    let skins_header = Type::Overline.view(ui.now_t("settings-skins"));
+    let profiles_header = Type::Overline.view(ui.now_t("general-profiles"));
 
-    let profiles_header = widget(
+    let footer = widget(
         Stack::row(0.0)
+            .gap_step(gap::step::TIGHT)
+            .wrap(true)
             .align(AlignSpec::Center)
             .width(LengthSpec::Fill),
     )
     .children((
-        Type::Overline.view(ui.now_t("general-profiles")),
-        widget(Stack::spacer()),
+        kit::spacer(),
         widget(
             Button::new(ui.now_t("wb-open-profiles-settings"))
+                .icon(ti::EXTERNAL_LINK)
+                .icon_size(icon::SM)
                 .kind(ButtonKind::Ghost)
                 .size(ControlSize::Small),
         )
+        .key("input-appearance-open-profiles")
         .on_cx(move |_, _: &Activate, cx| {
             InputPopupPanel::None.show(ui, cx);
             cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
@@ -1288,7 +1319,24 @@ pub(super) fn appearance_card(ui: Ui) -> AnyView {
                 advanced: false,
             }));
         }),
-    ));
+        widget(
+            Button::new(ui.now_t("wb-open-skins-settings"))
+                .icon(ti::EXTERNAL_LINK)
+                .icon_size(icon::SM)
+                .kind(ButtonKind::Ghost)
+                .size(ControlSize::Small),
+        )
+        .key("input-appearance-open-skins")
+        .on_cx(move |_, _: &Activate, cx| {
+            InputPopupPanel::None.show(ui, cx);
+            cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
+                page: Page::LookPlayback,
+                subtab: 0,
+                advanced: false,
+            }));
+        }),
+    ))
+    .into_any();
 
     let single_line_row =
         widget(kit::card_frame(RadiusTier::Lg).width(LengthSpec::Fill)).children(switch_row(
@@ -1320,7 +1368,7 @@ pub(super) fn appearance_card(ui: Ui) -> AnyView {
     ))
     .into_any();
 
-    overlay_card_shell("input-overlay-appearance", body)
+    overlay_card_shell_with_footer("input-overlay-appearance", body, Some(footer))
 }
 
 /// Overlay card ③: Active speaker name editing and multi-character switching.
@@ -1459,7 +1507,9 @@ pub(super) fn character_card(ui: Ui) -> AnyView {
         widget(Stack::spacer()),
         widget(
             Button::new(ui.now_t("wb-open-characters-settings"))
-                .kind(ButtonKind::Subtle)
+                .icon(ti::EXTERNAL_LINK)
+                .icon_size(icon::SM)
+                .kind(ButtonKind::Ghost)
                 .size(ControlSize::Small),
         )
         .key("input-character-open-settings")
@@ -1639,7 +1689,8 @@ mod tests {
             .load("nanatype.halo")
             .unwrap()
             .skin;
-        let settings = Settings::default();
+        let mut settings = Settings::default();
+        settings.general.onboarding_done = true;
         for native_controls in [false, true] {
             let ui = Ui::new(Arc::new(settings.clone()), skin.clone(), Locale::ZhCn);
             ui.input_width.set(360.0);
@@ -1687,8 +1738,12 @@ mod tests {
                 );
             }
             assert!(
-                pin.x > filter.x + filter.width + 4.0,
-                "insufficient drag gap (native_controls={native_controls}): filter={filter:?}, pin={pin:?}"
+                output.x > filter.x + filter.width + 4.0,
+                "insufficient drag gap (native_controls={native_controls}): filter={filter:?}, output={output:?}"
+            );
+            assert!(
+                pin.x > settings_btn.x + settings_btn.width,
+                "pin should sit at trailing edge after settings (native_controls={native_controls}): settings={settings_btn:?}, pin={pin:?}"
             );
             if !native_controls {
                 assert!(

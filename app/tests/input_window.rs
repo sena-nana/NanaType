@@ -208,7 +208,7 @@ fn slim_input_workbench_fits_default_and_minimum_sizes_with_single_top_toolbar()
                     "input-tb-voice",
                     "input-tb-voice-options",
                     "input-tb-color",
-                    "input-tb-clear-format",
+                    "input-tb-size",
                 ] {
                     let b = keyed(&session, key).bounds;
                     assert!(
@@ -220,6 +220,10 @@ fn slim_input_workbench_fits_default_and_minimum_sizes_with_single_top_toolbar()
                         "{locale:?} dark={dark} {w}x{h} {scale}x {key}: {b:?}"
                     );
                 }
+                assert!(
+                    shown(&session, "input-tb-clear-format") || shown(&session, "input-tb-more"),
+                    "{locale:?} dark={dark} {w}x{h} {scale}x: clear-format inline or in overflow"
+                );
                 assert!(!shown(&session, "input-skin-preview-toggle"));
 
                 let footer = keyed(&session, "input-actions").bounds;

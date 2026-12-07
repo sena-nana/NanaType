@@ -155,6 +155,7 @@ fn step_tool(
 
 /// Compact 1-line script bar above the editor in `InputMode::Script`.
 pub(super) fn bar(ui: Ui) -> AnyView {
+    let closing = signal(false);
     let open_script_btn = move || {
         widget(
             Button::new(ui.now_t("wb-open-script-window"))
@@ -170,9 +171,10 @@ pub(super) fn bar(ui: Ui) -> AnyView {
     };
 
     let content = dynamic(
-        move || (ui.locale.get(), ui.script.get()),
-        move |(_, view)| {
+        move || (ui.locale.get(), ui.script.get(), closing.get()),
+        move |(_, view, confirming)| {
             let Some(view) = view else {
+                closing.set_if_changed(false);
                 return widget(
                     Stack::bar(0.0)
                         .gap_step(gap::step::CONTROL)
@@ -202,6 +204,44 @@ pub(super) fn bar(ui: Ui) -> AnyView {
                 ))
                 .into_any();
             };
+            if *confirming {
+                return widget(
+                    Stack::bar(0.0)
+                        .gap_step(gap::step::TIGHT)
+                        .wrap(true)
+                        .align(AlignSpec::Center)
+                        .width(LengthSpec::Fill)
+                        .padding_step(inset::step::BAR_X, inset::step::TIGHT)
+                        .surface(SemanticColorRole::AccentSoft),
+                )
+                .key("input-script-bar-confirm")
+                .children((
+                    widget(Stack::row(0.0).with_layout(grow_shrink)).children(widget(
+                        Text::new(ui.now_t("script-close-confirm"))
+                            .style(Type::Small.style())
+                            .color(SemanticColorRole::Warning)
+                            .truncating(),
+                    )),
+                    widget(
+                        Button::new(ui.now_t("common-cancel"))
+                            .kind(ButtonKind::Ghost)
+                            .size(ControlSize::Small),
+                    )
+                    .key("input-script-close-cancel")
+                    .on(move |_: &Activate| closing.set(false)),
+                    widget(
+                        Button::new(ui.now_t("script-close"))
+                            .kind(ButtonKind::Danger)
+                            .size(ControlSize::Small),
+                    )
+                    .key("input-script-close-confirm")
+                    .on_cx(move |_, _: &Activate, cx| {
+                        closing.set(false);
+                        cx.dispatch_program_all(msg(ScriptMsg::Close));
+                    }),
+                ))
+                .into_any();
+            }
             let open = signal(false);
             let items = vec![
                 menu_item(ui.now_t("script-restart"), open, || ScriptMsg::Restart),
@@ -211,7 +251,12 @@ pub(super) fn bar(ui: Ui) -> AnyView {
                 menu_item(ui.now_t("script-import-new"), open, || {
                     ScriptMsg::OpenImport { edit: false }
                 }),
-                menu_item(ui.now_t("script-close"), open, || ScriptMsg::Close),
+                widget(ActionMenuItem::new(ui.now_t("script-close")))
+                    .on(move |_: &Activate| {
+                        open.set(false);
+                        closing.set(true);
+                    })
+                    .into_any(),
             ];
             widget(
                 Stack::bar(0.0)
@@ -260,7 +305,7 @@ pub(super) fn bar(ui: Ui) -> AnyView {
     );
     widget(Stack::column(0.0).width(LengthSpec::Fill))
         .key("input-script-bar-slot")
-        .visible(move || script_mode(ui) && !(form_open(ui) && !ui.script_window_open.get()))
+        .visible(move || script_mode(ui))
         .children((content, kit::rule()))
         .into_any()
 }
@@ -892,27 +937,6 @@ fn form_fields(ui: Ui) -> AnyView {
     .into_any()
 }
 
-/// The import form, inside Input when the Script companion window is not open.
-pub(super) fn import_pane_in_input(ui: Ui) -> AnyView {
-    widget(
-        Stack::fill_column(0.0)
-            .gap_step(gap::step::GROUP)
-            .padding_step(inset::step::PANEL, inset::step::PANEL)
-            .surface(SemanticColorRole::Background)
-            .with_layout(|l| {
-                l.min_height = Some(LengthSpec::Px(0.0));
-                l.min_width = Some(LengthSpec::Px(0.0));
-            }),
-    )
-    .key("input-script-import")
-    .visible(move || form_open(ui) && !ui.script_window_open.get())
-    .children(dynamic(
-        move || (ui.locale.get(), ui.input_width.get() < IMPORT_STACK_BELOW),
-        move |(_, stacked)| import_body(ui, *stacked),
-    ))
-    .into_any()
-}
-
 fn import_pane_for(ui: Ui, width: Option<Signal<f32>>) -> AnyView {
     widget(
         Stack::fill_column(0.0)
@@ -1040,7 +1064,11 @@ fn import_body(ui: Ui, stacked: bool) -> AnyView {
                     .text(ui.now_t("script-stored-locally"))
                     .truncating(),
             )),
-            widget(Button::new(ui.now_t("script-cancel")).size(ControlSize::Small))
+            widget(
+                Button::new(ui.now_t("script-cancel"))
+                    .kind(ButtonKind::Ghost)
+                    .size(ControlSize::Small),
+            )
                 .key("input-script-cancel")
                 .on_cx(|_, _: &Activate, cx| cx.dispatch_program_all(msg(ScriptMsg::CancelImport))),
             start,

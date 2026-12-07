@@ -222,9 +222,10 @@ fn resetting_confirms_from_the_keyboard() {
     );
 }
 
-/// Arming hides the focused trigger, so the armed confirmation takes the
-/// focus: Esc right after arming backs out (and the trigger has the focus
-/// again), Enter goes ahead without first moving to the confirming button.
+/// Arming hides the focused trigger, so Cancel takes the focus first to avoid
+/// accidental confirmation: Esc right after arming backs out (and the trigger
+/// has the focus again), Enter on Cancel backs out too, and Tab then Enter
+/// activates the confirming button.
 #[test]
 fn an_armed_confirmation_backs_out_on_esc_and_confirms_on_enter() {
     for (page, trigger, expect) in [
@@ -250,6 +251,18 @@ fn an_armed_confirmation_backs_out_on_esc_and_confirms_on_enter() {
         arm(&mut f, trigger);
         f.messages();
         f.key("Enter");
-        assert!(f.messages().iter().any(expect), "{trigger}: Enter");
+        assert!(!armed(&f), "{trigger}: Enter on Cancel backs out");
+        assert!(!f.messages().iter().any(expect), "{trigger}: Cancel Enter");
+        let back = f.buttons(trigger)[0].id;
+        assert_eq!(
+            focused(&f),
+            Some(back),
+            "{trigger}: focus back on the trigger after Cancel"
+        );
+        arm(&mut f, trigger);
+        f.messages();
+        f.key("Tab");
+        f.key("Enter");
+        assert!(f.messages().iter().any(expect), "{trigger}: Tab+Enter");
     }
 }
