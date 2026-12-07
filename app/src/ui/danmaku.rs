@@ -798,6 +798,69 @@ pub fn sync_chat_target(
     }
 }
 
+/// Toggle button in the Input titlebar that expands or collapses the upper live chat pane.
+pub fn chat_collapse_button(ui: Ui) -> AnyView {
+    let initial_open = ui.input_chat_open.get_untracked();
+    let initial_key = if initial_open {
+        "wb-chat-collapse"
+    } else {
+        "wb-chat-expand"
+    };
+    let mut btn = IconButton::new(
+        if initial_open {
+            ti::CHEVRON_UP
+        } else {
+            ti::CHEVRON_DOWN
+        },
+        ui.now_t(initial_key),
+    )
+    .size(ControlSize::Small)
+    .with_tooltip(ui.now_t(initial_key));
+    {
+        let l = Arc::make_mut(&mut btn.style.layout);
+        l.width = Some(LengthSpec::Px(24.0));
+        l.min_width = Some(LengthSpec::Px(24.0));
+        l.height = Some(LengthSpec::Px(24.0));
+        l.min_height = Some(LengthSpec::Px(24.0));
+        l.padding_left = Some(LengthSpec::Px(0.0));
+        l.padding_right = Some(LengthSpec::Px(0.0));
+        l.flex_shrink = Some(0.0);
+    }
+    widget(btn)
+        .key("input-chat-toggle")
+        .bind(move |b: &mut IconButton| {
+            let open = ui.input_chat_open.get();
+            let next_icon = if open {
+                ti::CHEVRON_UP
+            } else {
+                ti::CHEVRON_DOWN
+            };
+            if b.icon != next_icon {
+                b.icon = next_icon;
+            }
+            let key = if open {
+                "wb-chat-collapse"
+            } else {
+                "wb-chat-expand"
+            };
+            let label: Arc<str> = super::I18N.t_in(ui.locale.get(), key).into();
+            if b.label != label {
+                b.label = Arc::clone(&label);
+            }
+            let tip = Some(nana_ui::runtime::IconButtonTooltip {
+                label,
+                config: Default::default(),
+            });
+            if b.tooltip != tip {
+                b.tooltip = tip;
+            }
+        })
+        .on_cx(|_, _: &Activate, cx| {
+            cx.dispatch_program_all(Msg::Chat(ChatMsg::Toggle));
+        })
+        .into_any()
+}
+
 /// Filter & clear popover button placed in the Input window's titlebar.
 pub fn chat_filter_button(ui: Ui) -> AnyView {
     let label = ui.now_t("chat-filter");
@@ -928,6 +991,9 @@ fn empty(ui: Ui) -> AnyView {
             )
         },
         move |(_, configured, onboarding)| {
+            if *onboarding {
+                return widget(Stack::row(0.0)).key("chat-empty-onboarding").into_any();
+            }
             if *configured {
                 return crate::ui::empty_state::card(
                     ui,
@@ -936,15 +1002,10 @@ fn empty(ui: Ui) -> AnyView {
                     "chat-empty-waiting-body",
                 );
             }
-            let kind = if *onboarding {
-                nana_ui::ButtonKind::Ghost
-            } else {
-                nana_ui::ButtonKind::Primary
-            };
             let connect_btn = widget(
                 Button::new(ui.now_t("wb-connect-platform"))
                     .icon(ti::EXTERNAL_LINK)
-                    .kind(kind)
+                    .kind(nana_ui::ButtonKind::Subtle)
                     .size(ControlSize::Small),
             )
             .key("chat-empty-connect")
@@ -956,13 +1017,40 @@ fn empty(ui: Ui) -> AnyView {
                 }));
             })
             .into_any();
-            crate::ui::empty_state::card_with_action_view(
-                ui,
-                ti::MESSAGES,
-                "chat-empty-unconfigured-title",
-                "chat-not-configured",
-                connect_btn,
+            let collapse_btn = widget(
+                Button::new(ui.now_t("wb-chat-hide-pane"))
+                    .icon(ti::CHEVRON_UP)
+                    .kind(nana_ui::ButtonKind::Ghost)
+                    .size(ControlSize::Small),
             )
+            .key("chat-empty-collapse")
+            .on_cx(|_, _: &Activate, cx| {
+                cx.dispatch_program_all(Msg::Chat(ChatMsg::Toggle));
+            })
+            .into_any();
+            widget(
+                Stack::column(0.0)
+                    .gap_step(gap::step::CONTROL)
+                    .align(AlignSpec::Center)
+                    .width(LengthSpec::Fill),
+            )
+            .key("chat-empty-welcome")
+            .children((
+                crate::ui::kit::icon_tile(ti::MESSAGES, crate::ui::kit::icon::LG, Tone::Neutral),
+                widget(
+                    Text::new(ui.now_t("wb-chat-idle-welcome"))
+                        .style(Type::Caption.style())
+                        .color(SemanticColorRole::Muted),
+                ),
+                widget(
+                    Stack::row(0.0)
+                        .gap_step(gap::step::TIGHT)
+                        .wrap(true)
+                        .justify(JustifySpec::Center),
+                )
+                .children((connect_btn, collapse_btn)),
+            ))
+            .into_any()
         },
     ))
     .into_any()

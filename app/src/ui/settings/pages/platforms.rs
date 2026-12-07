@@ -5,8 +5,7 @@ use super::*;
 use crate::msg::WindowMsg;
 
 use crate::ui::sources::PlatformTab;
-use nana_ui::runtime::view::segmented_option;
-use nana_ui::runtime::{SegmentedControl, SegmentedOptionChosen};
+use nana_ui::runtime::Chip;
 
 /// The platform switch, shown in the page header.
 pub(super) fn tabs(ui: Ui) -> AnyView {
@@ -14,18 +13,26 @@ pub(super) fn tabs(ui: Ui) -> AnyView {
         .iter()
         .copied()
         .map(|platform| {
-            segmented_option(ui.now_t(platform.label_key()))
-                .selected(move || ui.platform_tab.get() == platform)
-                .on_cx(move |_, _: &SegmentedOptionChosen, cx| {
-                    cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsPlatform(platform)))
-                })
-                .into_any()
+            widget(
+                Chip::new(ui.now_t(platform.label_key()))
+                    .selected(ui.platform_tab.get_untracked() == platform)
+                    .size(ControlSize::Small),
+            )
+            .key(format!("settings-platform-tab-{}", platform.label_key()))
+            .bind(move |c: &mut Chip| {
+                c.selected = ui.platform_tab.get() == platform;
+            })
+            .on_cx(move |_, _: &Activate, cx| {
+                cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsPlatform(platform)))
+            })
+            .into_any()
         })
         .collect();
     widget(
-        SegmentedControl::new()
-            .size(ControlSize::Small)
-            .label(ui.now_t("settings-platforms")),
+        Stack::row(0.0)
+            .gap_step(gap::step::TIGHT)
+            .wrap(true)
+            .align(AlignSpec::Center),
     )
     .key("settings-platform-tabs")
     .children(options)

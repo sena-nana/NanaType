@@ -51,10 +51,12 @@ pub(super) fn profiles(ui: Ui) -> Vec<(Row, Shown)> {
         }),
     );
     let save = widget(
-        IconButton::new(ti::PLUS, ui.now_t("profile-save-as"))
-            .size(ControlSize::Small)
-            .with_tooltip(ui.now_t("profile-save-as")),
+        Button::new(ui.now_t("profile-save-as"))
+            .icon(ti::PLUS)
+            .kind(ButtonKind::Primary)
+            .size(ControlSize::Small),
     )
+    .key("profile-save-as-btn")
     .on_cx(move |_, _: &Activate, cx| {
         let v = name.get_untracked();
         name.set(String::new());

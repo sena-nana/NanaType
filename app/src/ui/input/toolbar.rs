@@ -10,7 +10,7 @@ pub(super) const GLYPH: f32 = 14.0;
 /// Icon-button hit target.
 pub(super) const TARGET: f32 = 28.0;
 /// Width of the voice options chevron half of the voice split button.
-const VOICE_OPTIONS_W: f32 = 18.0;
+const VOICE_OPTIONS_W: f32 = 22.0;
 /// Width of [`crate::ui::kit::vrule`] (`1px` hairline + `gap::TIGHT` on each side).
 const VRULE_W: f32 = kit::HAIRLINE + 2.0 * gap::TIGHT;
 /// Combined width of the voice toggle + options chevron split button.
@@ -26,11 +26,11 @@ pub(super) enum OverflowTool {
     Italic,
     Underline,
     Strike,
-    Size,
     Font,
     Align,
     Stroke,
     Ruby,
+    ClearFormat,
     CheatSheet,
 }
 
@@ -39,18 +39,17 @@ impl OverflowTool {
         Self::Italic,
         Self::Underline,
         Self::Strike,
-        Self::Size,
         Self::Font,
         Self::Align,
         Self::Stroke,
         Self::Ruby,
+        Self::ClearFormat,
         Self::CheatSheet,
     ];
 
     pub(super) const fn popup_panel(self) -> Option<InputPopupPanel> {
         match self {
-            Self::Italic | Self::Underline | Self::Strike => None,
-            Self::Size => Some(InputPopupPanel::Size),
+            Self::Italic | Self::Underline | Self::Strike | Self::ClearFormat => None,
             Self::Font => Some(InputPopupPanel::Font),
             Self::Align => Some(InputPopupPanel::Align),
             Self::Stroke => Some(InputPopupPanel::Stroke),
@@ -75,7 +74,7 @@ impl ToolbarLayout {
         let shown = shown.min(OverflowTool::ALL.len());
         // CheatSheet (index 8) replaces the 28px MoreTools trigger on the right edge.
         let extra_left = shown.min(OverflowTool::ALL.len() - 1);
-        let dividers = 1 + usize::from(shown >= 1) + usize::from(shown >= 4);
+        let dividers = 1 + usize::from(shown >= 1) + usize::from(shown >= 6);
         let children = 8 + 1 + extra_left + dividers;
         2.0 * inset::BAR_X
             + 7.0 * TARGET
@@ -128,11 +127,11 @@ impl ToolbarLayout {
         .filter(|&t| !self.shows(t))
         .count();
         let typo = [
-            OverflowTool::Size,
             OverflowTool::Font,
             OverflowTool::Align,
             OverflowTool::Stroke,
             OverflowTool::Ruby,
+            OverflowTool::ClearFormat,
         ]
         .into_iter()
         .filter(|&t| !self.shows(t))
@@ -452,14 +451,6 @@ pub(super) fn more_tools_card(ui: Ui, layout: ToolbarLayout) -> AnyView {
     }
 
     let mut typo_rows = Vec::new();
-    if !layout.shows(OverflowTool::Size) {
-        typo_rows.push(jump_row(
-            "input-more-size",
-            ti::TEXT_SIZE,
-            "tb-size",
-            InputPopupPanel::Size,
-        ));
-    }
     if !layout.shows(OverflowTool::Font) {
         typo_rows.push(jump_row(
             "input-more-font",
@@ -490,6 +481,15 @@ pub(super) fn more_tools_card(ui: Ui, layout: ToolbarLayout) -> AnyView {
             ti::LANGUAGE_HIRAGANA,
             "tb-ruby",
             InputPopupPanel::Ruby,
+        ));
+    }
+    if !layout.shows(OverflowTool::ClearFormat) {
+        typo_rows.push(toggle_row(
+            "input-more-clear-format",
+            ti::CLEAR_FORMATTING,
+            "tb-clear-format",
+            |_| false,
+            || act(Tool::ClearFormat),
         ));
     }
 
@@ -682,15 +682,6 @@ pub(super) fn toolbar(ui: Ui) -> AnyView {
                 .map(|h| h.label(super::super::META_LABEL))
         };
 
-        let clear_btn = widget(tool_button(
-            ti::CLEAR_FORMATTING,
-            ui.now_t("tb-clear-format"),
-            ui.now_t("tb-clear-format"),
-        ))
-        .key("input-tb-clear-format")
-        .on_cx(|_, _: &Activate, cx| cx.dispatch_program_all(act(Tool::ClearFormat)))
-        .into_any();
-
         let bold_btn = toggle(
             ui,
             ti::BOLD,
@@ -700,6 +691,15 @@ pub(super) fn toolbar(ui: Ui) -> AnyView {
             is_bold,
         );
         let color_btn = color_face(ui);
+        let size_btn = popup_tool(
+            ui,
+            "input-tb-size",
+            ti::TEXT_SIZE,
+            "tb-size",
+            InputPopupPanel::Size,
+            PopoverAlignment::Center,
+            None,
+        );
 
         let mut bar: Vec<AnyView> = vec![
             stickers_btn,
@@ -743,17 +743,7 @@ pub(super) fn toolbar(ui: Ui) -> AnyView {
             bar.push(divider());
         }
         bar.push(color_btn);
-        if layout.shows(OverflowTool::Size) {
-            bar.push(popup_tool(
-                ui,
-                "input-tb-size",
-                ti::TEXT_SIZE,
-                "tb-size",
-                InputPopupPanel::Size,
-                PopoverAlignment::Center,
-                None,
-            ));
-        }
+        bar.push(size_btn);
         if layout.shows(OverflowTool::Font) {
             bar.push(popup_tool(
                 ui,
@@ -776,10 +766,8 @@ pub(super) fn toolbar(ui: Ui) -> AnyView {
                 None,
             ));
         }
-        if layout.shows(OverflowTool::Size) {
-            bar.push(divider());
-        }
         if layout.shows(OverflowTool::Stroke) {
+            bar.push(divider());
             bar.push(popup_tool(
                 ui,
                 "input-tb-stroke",
@@ -801,7 +789,17 @@ pub(super) fn toolbar(ui: Ui) -> AnyView {
                 None,
             ));
         }
-        bar.push(clear_btn);
+        if layout.shows(OverflowTool::ClearFormat) {
+            let clear_btn = widget(tool_button(
+                ti::CLEAR_FORMATTING,
+                ui.now_t("tb-clear-format"),
+                ui.now_t("tb-clear-format"),
+            ))
+            .key("input-tb-clear-format")
+            .on_cx(|_, _: &Activate, cx| cx.dispatch_program_all(act(Tool::ClearFormat)))
+            .into_any();
+            bar.push(clear_btn);
+        }
         bar.push(widget(Stack::spacer()).into_any());
 
         if layout.has_overflow() {
@@ -902,11 +900,11 @@ mod tests {
             OverflowTool::Italic => "tb-italic",
             OverflowTool::Underline => "tb-underline",
             OverflowTool::Strike => "tb-strike",
-            OverflowTool::Size => "tb-size",
             OverflowTool::Font => "tb-font",
             OverflowTool::Align => "tb-align",
             OverflowTool::Stroke => "tb-stroke",
             OverflowTool::Ruby => "tb-ruby",
+            OverflowTool::ClearFormat => "tb-clear-format",
             OverflowTool::CheatSheet => "tb-cheatsheet",
         }
     }
@@ -933,9 +931,15 @@ mod tests {
             }
         }
         assert_eq!(steps, vec![0, 1, 2, 3, 4, 5, 6, 7, 9]);
-        assert_eq!(ToolbarLayout::for_width(342.0).shown(), 1);
-        assert_eq!(ToolbarLayout::for_width(422.0).shown(), 3);
-        let full = ToolbarLayout::for_width(557.0);
+        assert_eq!(
+            ToolbarLayout::for_width(ToolbarLayout::required_width(1) + FIT_MARGIN).shown(),
+            1
+        );
+        assert_eq!(
+            ToolbarLayout::for_width(ToolbarLayout::required_width(3) + FIT_MARGIN).shown(),
+            3
+        );
+        let full = ToolbarLayout::for_width(ToolbarLayout::required_width(9) + FIT_MARGIN);
         assert!(!full.has_overflow());
         assert_eq!(full, ToolbarLayout::for_width(700.0));
     }
@@ -984,7 +988,7 @@ mod tests {
                             "speech-options",
                             "tb-bold",
                             "tb-color",
-                            "tb-clear-format",
+                            "tb-size",
                         ];
                         let mut hidden = Vec::new();
                         for tool in OverflowTool::ALL {
@@ -1144,10 +1148,11 @@ mod tests {
         let mut session = RuntimeAgentSession::new(document, 360, 380).unwrap();
         settle(&mut session);
 
-        // 440x520: Italic/Underline/Strike are on the toolbar; Size..CheatSheet are in MoreTools.
+        // 440x520: Italic/Underline/Strike are on the toolbar; Font..CheatSheet are in MoreTools.
         session.set_viewport(440, 520, 1.0).unwrap();
         settle(&mut session);
         settle(&mut session);
+        assert!(has_key(&session, "input-tb-size"));
         click_key(&mut session, "input-tb-more");
         assert_eq!(ui.input_popup.get_untracked(), InputPopupPanel::MoreTools);
         for omitted in [
@@ -1158,48 +1163,48 @@ mod tests {
             assert!(!has_key(&session, omitted), "unexpected {omitted} at 440");
         }
         for shown in [
-            "input-more-size",
             "input-more-font",
             "input-more-align",
             "input-more-stroke",
             "input-more-ruby",
+            "input-more-clear-format",
             "input-more-cheatsheet",
         ] {
             assert!(has_key(&session, shown), "missing {shown} at 440");
         }
 
-        // 500x520: Size and Font move onto the toolbar and out of MoreTools.
+        // 500x520: Font and Align move onto the toolbar and out of MoreTools.
         session.set_viewport(500, 520, 1.0).unwrap();
         settle(&mut session);
         settle(&mut session);
-        assert!(has_key(&session, "input-tb-size"));
         assert!(has_key(&session, "input-tb-font"));
-        assert!(!has_key(&session, "input-more-size"));
+        assert!(has_key(&session, "input-tb-align"));
         assert!(!has_key(&session, "input-more-font"));
+        assert!(!has_key(&session, "input-more-align"));
         for shown in [
-            "input-more-align",
             "input-more-stroke",
             "input-more-ruby",
+            "input-more-clear-format",
             "input-more-cheatsheet",
         ] {
             assert!(has_key(&session, shown), "missing {shown} at 500");
         }
 
         // Jumping from MoreTools to an overflowed panel stays anchored inside 500x520.
-        click_key(&mut session, "input-more-align");
-        assert_eq!(ui.input_popup.get_untracked(), InputPopupPanel::Align);
-        let align_b = find_keyed(&session, "input-popup-align")
-            .expect("missing input-popup-align")
+        click_key(&mut session, "input-more-stroke");
+        assert_eq!(ui.input_popup.get_untracked(), InputPopupPanel::Stroke);
+        let stroke_b = find_keyed(&session, "input-popup-stroke")
+            .expect("missing input-popup-stroke")
             .bounds;
         assert!(
-            align_b.x >= -0.5
-                && align_b.x + align_b.width <= 500.5
-                && align_b.y >= -0.5
-                && align_b.y + align_b.height <= 520.5,
-            "align popover out of bounds: {align_b:?}"
+            stroke_b.x >= -0.5
+                && stroke_b.x + stroke_b.width <= 500.5
+                && stroke_b.y >= -0.5
+                && stroke_b.y + stroke_b.height <= 520.5,
+            "stroke popover out of bounds: {stroke_b:?}"
         );
 
-        // Close Align via the overflow trigger, reopen MoreTools at 500x520, then widen to 600x520:
+        // Close Stroke via the overflow trigger, reopen MoreTools at 500x520, then widen to 600x520:
         // MoreTools closes and CheatSheet appears.
         click_key(&mut session, "input-tb-more");
         assert_eq!(ui.input_popup.get_untracked(), InputPopupPanel::None);

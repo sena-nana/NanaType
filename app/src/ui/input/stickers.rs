@@ -85,7 +85,7 @@ pub(super) fn panel(ui: Ui) -> AnyView {
                 })
                 .into_any();
                 let open_settings = widget(
-                    Button::new(ui.now_t("window-settings"))
+                    Button::new(ui.now_t("empty-stickers-action"))
                         .kind(ButtonKind::Subtle)
                         .size(ControlSize::Small),
                 )

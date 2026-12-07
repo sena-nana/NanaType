@@ -259,7 +259,7 @@ fn no_output_banner(ui: Ui) -> AnyView {
                     )),
                     widget(
                         Button::new(ui.now_t("wb-no-output-open-display"))
-                            .kind(ButtonKind::Subtle)
+                            .kind(ButtonKind::Primary)
                             .size(ControlSize::Small),
                     )
                     .key("input-no-output-open-display")
@@ -279,7 +279,7 @@ fn no_output_banner(ui: Ui) -> AnyView {
                     }),
                     widget(
                         IconButton::new(ti::X, ui.now_t("close-prompt-cancel"))
-                            .kind(ButtonKind::Subtle)
+                            .kind(ButtonKind::Ghost)
                             .size(ControlSize::Small),
                     )
                     .key("input-no-output-dismiss")
@@ -395,11 +395,12 @@ fn playback_pill(ui: Ui) -> AnyView {
                             cx.dispatch_program_all(Msg::Core(Cmd::Replay))
                         })
                     }),
+                    crate::ui::kit::vrule(),
                     widget(
                         Button::new(ui.now_t("hotkeys-clear"))
                             .icon(ti::TRASH)
                             .icon_size(icon::SM)
-                            .kind(ButtonKind::Subtle)
+                            .kind(ButtonKind::Ghost)
                             .size(ControlSize::Small),
                     )
                     .key("input-playback-clear")
@@ -418,25 +419,31 @@ fn playback_pill(ui: Ui) -> AnyView {
 
 /// The draft inside the composer card, its events sent to the session.
 fn editor_area(ui: Ui, editor: EntityRef<RichTextEditor>, inert: bool) -> AnyView {
-    editor_view::editor_area(*ui, editor, inert, false, move |event| {
-        Some(match event {
-            EditorEvent::Context { x, y, keyboard } => {
-                Msg::Host(HostMsg::EditorContext { x, y, keyboard })
-            }
-            EditorEvent::Changed(rich) => {
-                ui.draft_fence.with_untracked(|f| f.bump_version());
-                Msg::Editor(EditorMsg::Changed(rich))
-            }
-            EditorEvent::Selection(selection) => Msg::Editor(EditorMsg::Selection(selection)),
-            EditorEvent::Paste => Msg::Editor(EditorMsg::Paste),
-        })
-    })
+    editor_view::editor_area_responsive(
+        *ui,
+        editor,
+        inert,
+        false,
+        move || !ui.input_chat_open.get(),
+        move |event| {
+            Some(match event {
+                EditorEvent::Context { x, y, keyboard } => {
+                    Msg::Host(HostMsg::EditorContext { x, y, keyboard })
+                }
+                EditorEvent::Changed(rich) => {
+                    ui.draft_fence.with_untracked(|f| f.bump_version());
+                    Msg::Editor(EditorMsg::Changed(rich))
+                }
+                EditorEvent::Selection(selection) => Msg::Editor(EditorMsg::Selection(selection)),
+                EditorEvent::Paste => Msg::Editor(EditorMsg::Paste),
+            })
+        },
+    )
 }
 
-/// The IM-style Input Workbench: custom 36px titlebar, always-visible danmaku
+/// The IM-style Input Workbench: custom 36px titlebar, collapsible danmaku
 /// feed, and floating rounded composer card with compact toolbar, auto-grow
-/// editor, and slim action row. Returns the editor for key handling and the
-/// stack the host shows toasts in.
+/// (or full-height when chat is collapsed) editor, and slim action row.
 pub fn input_window(ui: Ui) -> WithRefs<impl IntoView, (EditorRef, ToastsRef)> {
     let editor = entity_ref::<RichTextEditor>();
     let toasts = entity_ref::<nana_ui::runtime::ToastStack>();
@@ -447,10 +454,6 @@ pub fn input_window(ui: Ui) -> WithRefs<impl IntoView, (EditorRef, ToastsRef)> {
         l.flex_shrink = Some(0.0);
     }))
     .children((super::top_bar::title_bar(ui), kit::rule()));
-
-    let onboarding_strip = widget(Stack::column(0.0).width(LengthSpec::Fill))
-        .visible(move || !import_in_input())
-        .children(super::onboarding::coach_strip(ui));
 
     let chat_pane = widget(Stack::column(0.0).width(LengthSpec::Fill).with_layout(|l| {
         l.height = Some(LengthSpec::Px(0.0));
@@ -478,16 +481,36 @@ pub fn input_window(ui: Ui) -> WithRefs<impl IntoView, (EditorRef, ToastsRef)> {
     .visible(move || ui.reply.with(Option::is_some))
     .children(reply_bar(ui));
 
+    let apply_expand = |l: &mut nana_ui_core::LayoutStyle, expand: bool| {
+        l.min_width = Some(LengthSpec::Px(0.0));
+        if expand {
+            l.height = Some(LengthSpec::Px(0.0));
+            l.min_height = Some(LengthSpec::Px(0.0));
+            l.flex_grow = Some(1.0);
+            l.flex_shrink = Some(1.0);
+        } else {
+            l.height = None;
+            l.min_height = None;
+            l.flex_grow = Some(0.0);
+            l.flex_shrink = Some(0.0);
+        }
+    };
+
     let editor_frame = widget(
         Stack::column(0.0)
             .width(LengthSpec::Fill)
             .padding_step(inset::step::BAR_X, inset::step::TIGHT)
-            .with_layout(|l| {
-                l.min_width = Some(LengthSpec::Px(0.0));
-                l.flex_shrink = Some(0.0);
-            }),
+            .with_layout(|l| apply_expand(l, false)),
     )
     .key("input-editor-frame")
+    .bind(move |s: &mut Stack| {
+        let expand = !ui.input_chat_open.get();
+        let mut next = s.node_style();
+        apply_expand(Arc::make_mut(&mut next.layout), expand);
+        if s.node_style() != next {
+            *s.layout_mut() = Arc::unwrap_or_clone(next.layout);
+        }
+    })
     .children(editor_area(ui, editor, false));
 
     let composer_card = widget(
@@ -510,13 +533,13 @@ pub fn input_window(ui: Ui) -> WithRefs<impl IntoView, (EditorRef, ToastsRef)> {
     .bind(move |s: &mut Stack| {
         let coach = super::onboarding::is_target(ui, super::onboarding::CoachTarget::Composer);
         let focused = editor_focused.get();
+        let expand = !ui.input_chat_open.get();
         let base = Stack::column(0.0)
             .width(LengthSpec::Fill)
             .surface(SemanticColorRole::Surface)
             .radius(RadiusTier::Lg)
-            .with_layout(|l| {
-                l.min_width = Some(LengthSpec::Px(0.0));
-                l.flex_shrink = Some(0.0);
+            .with_layout(move |l| {
+                apply_expand(l, expand);
                 l.overflow_x = OverflowSpec::Hidden;
                 l.overflow_y = OverflowSpec::Hidden;
             });
@@ -534,12 +557,17 @@ pub fn input_window(ui: Ui) -> WithRefs<impl IntoView, (EditorRef, ToastsRef)> {
         Stack::column(0.0)
             .width(LengthSpec::Fill)
             .padding_step(inset::step::BAR_Y, inset::step::BAR_Y)
-            .with_layout(|l| {
-                l.min_width = Some(LengthSpec::Px(0.0));
-                l.flex_shrink = Some(0.0);
-            }),
+            .with_layout(|l| apply_expand(l, false)),
     )
     .visible(move || !import_in_input())
+    .bind(move |s: &mut Stack| {
+        let expand = !ui.input_chat_open.get();
+        let mut next = s.node_style();
+        apply_expand(Arc::make_mut(&mut next.layout), expand);
+        if s.node_style() != next {
+            *s.layout_mut() = Arc::unwrap_or_clone(next.layout);
+        }
+    })
     .children(composer_card);
 
     let view = widget(
@@ -583,7 +611,6 @@ pub fn input_window(ui: Ui) -> WithRefs<impl IntoView, (EditorRef, ToastsRef)> {
     .children((
         (
             title_bar,
-            onboarding_strip,
             no_output_banner(ui),
             twitch_outgoing_banner(ui),
             playback_pill(ui),
@@ -591,13 +618,13 @@ pub fn input_window(ui: Ui) -> WithRefs<impl IntoView, (EditorRef, ToastsRef)> {
         ),
         (
             chat_pane,
-            widget(Stack::spacer()).visible(move || !ui.input_chat_open.get() && !import_in_input()),
             super::script::import_pane_in_input(ui),
             super::super::plugins::mounted(ui, nanatype_plugins::Mount::Input),
             super::super::speech::status(ui),
             composer_wrap,
         ),
         (
+            super::onboarding::floating_overlay(ui),
             widget(nana_ui::runtime::OverlayHost::new())
                 .css(nana_ui::runtime::view::css! { position: absolute; inset: 0; })
                 .children((

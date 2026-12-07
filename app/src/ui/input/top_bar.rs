@@ -540,8 +540,10 @@ fn title_bar_with(ui: Ui, native_controls_override: Option<bool>) -> AnyView {
                     }),
             )
             .children((
+                crate::ui::danmaku::chat_collapse_button(ui),
                 crate::ui::danmaku::chat_status_strip(ui),
                 widget(Stack::row(0.0).with_layout(|l| l.flex_shrink = Some(0.0)))
+                    .visible(move || ui.input_chat_open.get())
                     .children(crate::ui::danmaku::chat_filter_button(ui)),
             ))
             .into_any()
@@ -814,9 +816,10 @@ pub(super) fn live_windows_card(ui: Ui) -> AnyView {
                 widget(
                     Stack::row(0.0)
                         .gap_step(gap::step::TIGHT)
+                        .wrap(true)
                         .align(AlignSpec::Center),
                 )
-                .children(
+                .children((
                     widget(
                         Button::new(ui.tr(
                             "wb-copy-sender",
@@ -830,7 +833,8 @@ pub(super) fn live_windows_card(ui: Ui) -> AnyView {
                     .on_cx(move |_, _: &Activate, cx| {
                         cx.dispatch_program_all(Msg::CopyText(sender.clone()));
                     }),
-                ),
+                    cfg!(windows).then(|| crate::ui::settings::spout_plugin(ui)),
+                )),
             ))
             .into_any()
         },
@@ -849,7 +853,7 @@ pub(super) fn live_windows_card(ui: Ui) -> AnyView {
     let obs_btn = widget(
         Button::new(ui.now_t("wb-open-output-settings"))
             .icon(ti::EXTERNAL_LINK)
-            .kind(ButtonKind::Primary)
+            .kind(ButtonKind::Subtle)
             .size(ControlSize::Small),
     )
     .key("input-output-open-settings")
@@ -1663,12 +1667,14 @@ mod tests {
                     .unwrap_or_else(|| panic!("missing {key} (native_controls={native_controls})"))
                     .bounds
             };
+            let chat_toggle = find("input-chat-toggle");
             let filter = find("input-chat-filter");
             let pin = find("input-titlebar-pin");
             let output = find("input-status-output");
             let appearance = find("input-status-appearance");
             let settings_btn = find("input-status-settings");
             for (name, b) in [
+                ("chat_toggle", chat_toggle),
                 ("filter", filter),
                 ("pin", pin),
                 ("output", output),
@@ -1685,12 +1691,16 @@ mod tests {
                 "insufficient drag gap (native_controls={native_controls}): filter={filter:?}, pin={pin:?}"
             );
             if !native_controls {
+                assert!(
+                    (chat_toggle.x - inset::BAR_X).abs() <= 1.0,
+                    "expected chat toggle left inset {}, got {}",
+                    inset::BAR_X,
+                    chat_toggle.x
+                );
                 let status = find("input-chat-status");
                 assert!(
-                    (status.x - inset::BAR_X).abs() <= 1.0,
-                    "expected danmaku status strip left inset {}, got {}",
-                    inset::BAR_X,
-                    status.x
+                    status.x >= chat_toggle.x + chat_toggle.width,
+                    "expected danmaku status strip to follow chat toggle: toggle={chat_toggle:?}, status={status:?}"
                 );
             }
         }

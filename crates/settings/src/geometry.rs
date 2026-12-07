@@ -195,6 +195,9 @@ pub struct GeometryStore {
     /// The input sidebar's panel and chat placement, shared across monitor layouts.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub input_dock: Option<InputDockLayout>,
+    /// Whether the live chat pane above the Input composer is expanded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_chat_open: Option<bool>,
 }
 
 /// Placement result in logical desktop coordinates.

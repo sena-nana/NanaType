@@ -1748,13 +1748,21 @@ fn popup_triggers_anchor_above_clicked_button_and_clamp_inside_input() {
         f.settle(250);
     }
 
-    // Compact mode (360x380): MoreTools opens above input-tb-more and jumping to Size stays inside 360x380.
+    // Compact mode (360x380): Size stays directly on the toolbar; MoreTools opens above
+    // input-tb-more and jumping to Font stays inside 360x380.
     f.ui.input_popup.set(crate::ui::InputPopupPanel::None);
     f.session.set_viewport(360, 380, 1.0).unwrap();
     f.settle(250);
-    let more_btn = f
-        .session
-        .accessibility_dump()
+    let dump = f.session.accessibility_dump();
+    assert!(
+        dump.iter().any(|n| {
+            n.agent_path
+                .as_deref()
+                .is_some_and(|p| p.ends_with("input-tb-size"))
+        }),
+        "Size tool must remain accessible directly on compact toolbar"
+    );
+    let more_btn = dump
         .into_iter()
         .find(|n| {
             n.agent_path
@@ -1772,43 +1780,43 @@ fn popup_triggers_anchor_above_clicked_button_and_clamp_inside_input() {
         crate::ui::InputPopupPanel::MoreTools
     );
     f.settle(250);
-    let size_row = f
+    let font_row = f
         .session
         .accessibility_dump()
         .into_iter()
         .find(|n| {
             n.agent_path
                 .as_deref()
-                .is_some_and(|p| p.ends_with("input-more-size"))
+                .is_some_and(|p| p.ends_with("input-more-font"))
         })
-        .expect("missing input-more-size")
+        .expect("missing input-more-font")
         .bounds;
     f.click(
-        size_row.x + size_row.width / 2.0,
-        size_row.y + size_row.height / 2.0,
+        font_row.x + font_row.width / 2.0,
+        font_row.y + font_row.height / 2.0,
     );
     assert_eq!(
         f.ui.input_popup.get_untracked(),
-        crate::ui::InputPopupPanel::Size
+        crate::ui::InputPopupPanel::Font
     );
     f.settle(250);
-    let size_b = f
+    let font_b = f
         .session
         .accessibility_dump()
         .into_iter()
         .find(|n| {
             n.agent_path
                 .as_deref()
-                .is_some_and(|p| p.ends_with("input-popup-size"))
+                .is_some_and(|p| p.ends_with("input-popup-font"))
         })
-        .expect("missing input-popup-size")
+        .expect("missing input-popup-font")
         .bounds;
     assert!(
-        size_b.x >= -0.5
-            && size_b.x + size_b.width <= 360.5
-            && size_b.y >= -0.5
-            && size_b.y + size_b.height <= more_btn.y + 1.0,
-        "compact Size popover out of bounds: size_b={size_b:?}, more_btn={more_btn:?}"
+        font_b.x >= -0.5
+            && font_b.x + font_b.width <= 360.5
+            && font_b.y >= -0.5
+            && font_b.y + font_b.height <= more_btn.y + 1.0,
+        "compact Font popover out of bounds: font_b={font_b:?}, more_btn={more_btn:?}"
     );
 }
 
@@ -1999,4 +2007,421 @@ fn configured_input_opacity_updates_root_node_opacity() {
     });
     f.session.flush().unwrap();
     assert_eq!(root_opacity(&f.session), Some(Some(0.2)));
+}
+
+#[test]
+fn im_chat_collapse_expands_editor_above_default_cap_and_restores_cleanly() {
+    use nana_ui_devtools::agent::AgentSession;
+    let mut f = Fixture::new(false, "第一行\n第二行");
+    f.session.set_viewport(480, 560, 1.0).unwrap();
+    f.session.flush().unwrap();
+    let expanded_chat_editor = f.bounds();
+    assert!(
+        expanded_chat_editor.height <= 126.0,
+        "with chat open, editor is capped near IM_EDITOR_MAX_H: {expanded_chat_editor:?}"
+    );
+
+    let toggle_b = f
+        .session
+        .accessibility_dump()
+        .into_iter()
+        .find(|n| {
+            n.agent_path
+                .as_deref()
+                .is_some_and(|p| p.ends_with("input-chat-toggle"))
+        })
+        .expect("missing input-chat-toggle")
+        .bounds;
+    f.click(
+        toggle_b.x + toggle_b.width / 2.0,
+        toggle_b.y + toggle_b.height / 2.0,
+    );
+    assert!(f
+        .pending
+        .drain(..)
+        .any(|m| matches!(m, Msg::Chat(crate::msg::ChatMsg::Toggle))));
+
+    f.ui.input_chat_open.set(false);
+    f.session.flush().unwrap();
+    let collapsed_chat_editor = f.bounds();
+    assert!(
+        collapsed_chat_editor.height > 200.0,
+        "when chat pane is collapsed, editor should expand to fill window height: {collapsed_chat_editor:?}"
+    );
+    assert!(
+        !f.session.accessibility_dump().iter().any(|n| {
+            n.agent_path
+                .as_deref()
+                .is_some_and(|p| p.ends_with("input-chat-pane"))
+                && n.bounds.height > 1.0
+        }),
+        "chat pane must be collapsed"
+    );
+
+    f.ui.input_chat_open.set(true);
+    f.session.flush().unwrap();
+    let restored_editor = f.bounds();
+    assert!(
+        restored_editor.height <= 126.0,
+        "restoring chat pane must restore composer height: {restored_editor:?}"
+    );
+}
+
+#[test]
+fn inline_confirm_focuses_cancel_not_danger_when_armed() {
+    use nana_ui::runtime::view::{IntoView, widget};
+    use nanatype_frame::ui::Stage;
+    let skin = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"))
+        .load(nanatype_theme::DEFAULT_SKIN)
+        .unwrap()
+        .skin;
+    let stage = Stage::new(
+        Arc::new(nanatype_settings::Settings::default()),
+        skin,
+        nanatype_i18n::Locale::ZhCn,
+    );
+    let id = DocumentId::new(9).unwrap();
+    let mut doc = RuntimeDocument::new(id);
+    doc.context_mut()
+        .set_theme_tokens(crate::ui::kit::theme::compile(false))
+        .unwrap();
+    doc.context_mut()
+        .mount_view_root(id, move || {
+            nanatype_frame::ui::controls::confirm(
+                stage,
+                "确认删除？".to_owned(),
+                "删除".to_owned(),
+                |armed| {
+                    widget(nana_ui::runtime::Button::new("Trigger"))
+                        .key("confirm-trigger")
+                        .on(move |_: &nana_ui::runtime::Activate| armed.set(true))
+                        .into_any()
+                },
+                || Msg::Quit,
+            )
+        })
+        .unwrap();
+    let mut session = RuntimeAgentSession::new(doc, 400, 120).unwrap();
+    for _ in 0..3 {
+        session.flush().unwrap();
+    }
+    let trigger = session
+        .accessibility_dump()
+        .into_iter()
+        .find(|n| {
+            n.agent_path
+                .as_deref()
+                .is_some_and(|p| p.rsplit('/').next() == Some("confirm-trigger"))
+        })
+        .expect("missing confirm-trigger")
+        .bounds;
+    session
+        .click_xy(
+            trigger.x + trigger.width / 2.0,
+            trigger.y + trigger.height / 2.0,
+        )
+        .unwrap();
+    for _ in 0..3 {
+        session.flush().unwrap();
+    }
+    let focused = session.accessibility_dump().into_iter().find(|n| n.focused);
+    assert!(
+        focused
+            .as_ref()
+            .and_then(|n| n.agent_path.as_deref())
+            .is_some_and(|p| p.rsplit('/').next() == Some("confirm-cancel")),
+        "arming inline confirm must focus confirm-cancel, got {focused:?}"
+    );
+}
+
+#[test]
+fn ux_refactor_offscreen_review_captures() {
+    use nana_ui_devtools::agent::AgentSession;
+    use nanatype_core::Cmd;
+    use nanatype_core::script::LineState;
+
+    let save_shot = |session: &mut RuntimeAgentSession, name: &str| {
+        if let Some(dir) = std::env::var_os("NANATYPE_UX_REVIEW_DIR") {
+            let dir = std::path::PathBuf::from(dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            session.screenshot_png(dir.join(format!("{name}.png"))).unwrap();
+        }
+    };
+
+    let find_key = |session: &RuntimeAgentSession, key: &str| {
+        session
+            .accessibility_dump()
+            .into_iter()
+            .find(|n| n.agent_path.as_deref().is_some_and(|p| p.rsplit('/').next() == Some(key)))
+    };
+
+    // 1. Onboarding interactive pass-through & dark/light + compact shots
+    let mut f = Fixture::new(false, "");
+    f.ui.settings.update(|s| {
+        let mut next = (**s).clone();
+        next.general.onboarding_done = false;
+        next.general.onboarding_step = 0;
+        *s = Arc::new(next);
+    });
+    f.session.set_viewport(480, 560, 1.0).unwrap();
+    f.settle(250);
+    assert!(find_key(&f.session, "input-onboarding").is_some());
+    assert!(find_key(&f.session, "onboard-coach-card").is_none());
+    save_shot(&mut f.session, "01-onboard-step0-480x560-light");
+
+    // Pointer pass-through check: clicking inside editor behind floating overlay still hits editor.
+    let editor_b = f.bounds();
+    f.click(editor_b.x + editor_b.width / 2.0, editor_b.y + editor_b.height / 2.0);
+    assert!(
+        find_key(&f.session, "input-onboarding").is_some(),
+        "clicking editor must not be blocked by floating overlay"
+    );
+
+    // Clicking Step 0 CTA dispatches real Cmd::SendMarkup.
+    let sample_b = find_key(&f.session, "onboard-fill-sample-btn")
+        .expect("missing onboard-fill-sample-btn")
+        .bounds;
+    f.click(sample_b.x + sample_b.width / 2.0, sample_b.y + sample_b.height / 2.0);
+    assert!(
+        f.pending
+            .drain(..)
+            .any(|m| matches!(m, Msg::Core(Cmd::SendMarkup(s)) if !s.is_empty())),
+        "Step 0 CTA must send sample line via Cmd::SendMarkup"
+    );
+
+    // Step 1 + auto-hide when Appearance popup opens
+    f.ui.onboard_step.set(1);
+    f.settle(250);
+    save_shot(&mut f.session, "02-onboard-step1-480x560-light");
+    let open_app_b = find_key(&f.session, "onboard-open-target-btn")
+        .expect("missing onboard-open-target-btn")
+        .bounds;
+    f.click(open_app_b.x + open_app_b.width / 2.0, open_app_b.y + open_app_b.height / 2.0);
+    assert_eq!(f.ui.input_popup.get_untracked(), crate::ui::InputPopupPanel::Appearance);
+    f.settle(250);
+    assert!(find_key(&f.session, "input-onboarding-hidden").is_some());
+    save_shot(&mut f.session, "06-onboard-popup-autohide");
+    f.ui.input_popup.set(crate::ui::InputPopupPanel::None);
+    f.session.flush().unwrap();
+    f.settle(300);
+
+    // Step 2 in Dark theme
+    f.session
+        .document_mut()
+        .context_mut()
+        .set_theme_tokens(crate::ui::kit::theme::compile(true))
+        .unwrap();
+    f.ui.chrome_dark.set(true);
+    f.ui.onboard_step.set(2);
+    f.settle(250);
+    save_shot(&mut f.session, "03-onboard-step2-480x560-dark");
+
+    // Step 3 in Light theme + compact 360x380 Step 0
+    f.session
+        .document_mut()
+        .context_mut()
+        .set_theme_tokens(crate::ui::kit::theme::compile(false))
+        .unwrap();
+    f.ui.chrome_dark.set(false);
+    f.ui.onboard_step.set(3);
+    f.settle(250);
+    save_shot(&mut f.session, "04-onboard-step3-480x560-light");
+
+    f.ui.onboard_step.set(0);
+    f.session.set_viewport(360, 380, 1.0).unwrap();
+    f.settle(250);
+    save_shot(&mut f.session, "05-onboard-step0-360x380-compact");
+
+    // 2. Main Workbench post-onboarding states + Popovers + Dialogs
+    f.ui.settings.update(|s| {
+        let mut next = (**s).clone();
+        next.general.onboarding_done = true;
+        next.output.display.enabled = true;
+        *s = Arc::new(next);
+    });
+    f.session.set_viewport(480, 560, 1.0).unwrap();
+    f.settle(250);
+    save_shot(&mut f.session, "07-workbench-chat-open-empty-480x560");
+
+    let toggle_b = find_key(&f.session, "input-chat-toggle").unwrap().bounds;
+    f.click(toggle_b.x + toggle_b.width / 2.0, toggle_b.y + toggle_b.height / 2.0);
+    assert!(
+        f.pending
+            .drain(..)
+            .any(|m| matches!(m, Msg::Chat(crate::msg::ChatMsg::Toggle)))
+    );
+    f.ui.input_chat_open.set(false);
+    f.settle(250);
+    assert!(f.bounds().height > 200.0);
+    save_shot(&mut f.session, "08-workbench-chat-collapsed-480x560");
+
+    f.ui.input_chat_open.set(true);
+    f.session.set_viewport(360, 380, 1.0).unwrap();
+    f.settle(250);
+    save_shot(&mut f.session, "09-workbench-compact-360x380");
+
+    f.session.set_viewport(480, 560, 1.0).unwrap();
+    f.settle(250);
+    for (btn_key, panel, shot_name) in [
+        ("input-status-output", crate::ui::InputPopupPanel::Output, "10-popover-output-spout-480x560"),
+        ("input-status-settings", crate::ui::InputPopupPanel::QuickSettings, "11-popover-quick-settings-480x560"),
+        ("input-tb-size", crate::ui::InputPopupPanel::Size, "12-popover-size-panel-480x560"),
+    ] {
+        let b = find_key(&f.session, btn_key).expect(btn_key).bounds;
+        f.click(b.x + b.width / 2.0, b.y + b.height / 2.0);
+        assert_eq!(f.ui.input_popup.get_untracked(), panel);
+        f.session.flush().unwrap();
+        f.settle(300);
+        save_shot(&mut f.session, shot_name);
+        f.ui.input_popup.set(crate::ui::InputPopupPanel::None);
+        f.session.flush().unwrap();
+        f.settle(300);
+    }
+
+    f.ui.close_prompt_open.set(true);
+    for _ in 0..3 {
+        f.session.flush().unwrap();
+    }
+    f.settle(300);
+    save_shot(&mut f.session, "13-dialog-close-480x560");
+    f.ui.close_prompt_open.set(false);
+    for _ in 0..3 {
+        f.session.flush().unwrap();
+    }
+    f.settle(300);
+
+    f.ui.input_popup.set(crate::ui::InputPopupPanel::Playbook);
+    for _ in 0..3 {
+        f.session.flush().unwrap();
+    }
+    f.settle(300);
+    save_shot(&mut f.session, "14-dialog-playbook-480x560");
+    f.ui.input_popup.set(crate::ui::InputPopupPanel::None);
+    for _ in 0..3 {
+        f.session.flush().unwrap();
+    }
+    f.settle(300);
+
+    // 3. Quick Input Bar
+    let quick_ui = f.ui;
+    quick_ui.settings.update(|s| {
+        let mut next = (**s).clone();
+        next.general.characters[0].name = "七海".to_owned();
+        *s = Arc::new(next);
+    });
+    quick_ui.twitch.set(Arc::new(crate::app::twitch::State {
+        sending: true,
+        ..Default::default()
+    }));
+    quick_ui.quick_text.set("你好！".to_owned());
+    let quick_id = DocumentId::new(20).unwrap();
+    let mut quick_doc = RuntimeDocument::new(quick_id);
+    quick_doc
+        .context_mut()
+        .set_theme_tokens(crate::ui::kit::theme::compile(false))
+        .unwrap();
+    quick_doc
+        .context_mut()
+        .mount_view_root(quick_id, move || crate::ui::quick::quick_window(quick_ui))
+        .unwrap();
+    let (qw, qh) = crate::windows::QUICK_SIZE;
+    let mut quick_session = RuntimeAgentSession::new(quick_doc, qw as u32, qh as u32).unwrap();
+    quick_session.flush().unwrap();
+    save_shot(&mut quick_session, "15-quick-input-bar");
+
+    // 4. Script Companion Window (inactive banner + confirm armed focus)
+    let script_ui = f.ui;
+    script_ui.settings.update(|s| {
+        let mut next = (**s).clone();
+        next.general.input_mode = nanatype_settings::InputMode::Compose;
+        *s = Arc::new(next);
+    });
+    script_ui.script.set(Some(Arc::new(crate::app::script::View {
+        title: "示例台本".to_owned(),
+        lines: vec![
+            crate::app::script::LineView {
+                text: "第一句台词示例".to_owned(),
+                paragraph: false,
+                state: LineState::Sent,
+            },
+            crate::app::script::LineView {
+                text: "第二句当前台词".to_owned(),
+                paragraph: true,
+                state: LineState::Pending,
+            },
+            crate::app::script::LineView {
+                text: "第三句待播台词".to_owned(),
+                paragraph: false,
+                state: LineState::Pending,
+            },
+        ],
+        cursor: 1,
+        sent: 1,
+        loaded: true,
+    })));
+    let script_id = DocumentId::new(21).unwrap();
+    let mut script_doc = RuntimeDocument::new(script_id);
+    script_doc
+        .context_mut()
+        .set_theme_tokens(crate::ui::kit::theme::compile(false))
+        .unwrap();
+    script_doc
+        .context_mut()
+        .mount_view_root(script_id, move || input::script_window(script_ui))
+        .unwrap();
+    let mut script_session = RuntimeAgentSession::new(script_doc, 420, 520).unwrap();
+    for _ in 0..3 {
+        script_session.flush().unwrap();
+    }
+    let close_b = find_key(&script_session, "script-close-btn")
+        .expect("missing script-close-btn")
+        .bounds;
+    script_session
+        .click_xy(close_b.x + close_b.width / 2.0, close_b.y + close_b.height / 2.0)
+        .unwrap();
+    for _ in 0..3 {
+        script_session.flush().unwrap();
+    }
+    let focused_script = script_session.accessibility_dump().into_iter().find(|n| n.focused);
+    assert!(
+        focused_script
+            .as_ref()
+            .and_then(|n| n.agent_path.as_deref())
+            .is_some_and(|p| p.rsplit('/').next() == Some("confirm-cancel")),
+        "script close confirm must focus confirm-cancel"
+    );
+    save_shot(&mut script_session, "16-script-window-inactive-confirm");
+
+    // 5. Settings Window pages
+    let settings_ui = f.ui;
+    settings_ui.twitch.set(Arc::new(crate::app::twitch::State {
+        account: nanatype_twitch::AccountState::SignedOut,
+        sending: true,
+        ..Default::default()
+    }));
+    let settings_id = DocumentId::new(22).unwrap();
+    let mut settings_doc = RuntimeDocument::new(settings_id);
+    settings_doc
+        .context_mut()
+        .set_theme_tokens(crate::ui::kit::theme::compile(false))
+        .unwrap();
+    settings_doc
+        .context_mut()
+        .mount_view_root(settings_id, move || crate::ui::settings::settings_window(settings_ui))
+        .unwrap();
+    let mut settings_session = RuntimeAgentSession::new(settings_doc, 920, 680).unwrap();
+    for (page, sub, platform, shot) in [
+        (crate::ui::settings::Page::About, 0, crate::ui::sources::PlatformTab::Bilibili, "17-settings-about"),
+        (crate::ui::settings::Page::DanmakuHistory, 0, crate::ui::sources::PlatformTab::Twitch, "18-settings-platforms-twitch"),
+        (crate::ui::settings::Page::RolesProfiles, 0, crate::ui::sources::PlatformTab::Bilibili, "19-settings-profiles"),
+        (crate::ui::settings::Page::AssetsVoice, 1, crate::ui::sources::PlatformTab::Bilibili, "20-settings-speech"),
+    ] {
+        settings_ui.page.set(page);
+        settings_ui.settings_subtab.set(sub);
+        settings_ui.platform_tab.set(platform);
+        for _ in 0..3 {
+            settings_session.flush().unwrap();
+        }
+        save_shot(&mut settings_session, shot);
+    }
 }

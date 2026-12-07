@@ -292,12 +292,12 @@ impl InputPopupPanel {
         cx.dispatch_program_all(self.show_msg(ui));
     }
 
-    /// Record onboarding progress for panel-driven steps.
+    /// Record onboarding progress for panel-driven authoring tools.
     pub fn mark_onboard_panel(self, ui: Ui) {
         let bit = match self {
-            Self::Appearance | Self::Character => 1 << 1,
-            Self::Output => 1 << 2,
-            Self::Stickers | Self::Phrases | Self::Effects | Self::Playbook => 1 << 3,
+            Self::Stickers | Self::Phrases | Self::Effects | Self::VoiceOptions | Self::Playbook => {
+                1 << 3
+            }
             _ => 0,
         };
         if bit != 0 {

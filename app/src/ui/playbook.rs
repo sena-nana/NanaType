@@ -463,9 +463,9 @@ fn scenario_card(ui: Ui, spec: CardSpec, in_overlay: bool) -> AnyView {
         .map(|action| {
             let kind = action.kind;
             let button_kind = if action.primary {
-                ButtonKind::Primary
-            } else {
                 ButtonKind::Subtle
+            } else {
+                ButtonKind::Ghost
             };
             let btn = widget(
                 Button::new(ui.now_t(action.label_key))
@@ -583,6 +583,9 @@ fn dispatch_card_action(
         CardActionKind::OpenChatWindow => {
             close_overlay();
             cx.dispatch_program_all(Msg::Chat(ChatMsg::Show));
+            if !in_overlay {
+                cx.dispatch_program_all(Msg::Window(WindowMsg::Show(WindowKind::Input)));
+            }
         }
         CardActionKind::OpenPlatformsSettings => {
             close_overlay();

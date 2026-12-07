@@ -237,6 +237,8 @@ pub(super) fn size_panel(ui: Ui) -> AnyView {
                     .unwrap_or(em * base)
                     .clamp(4.0, 400.0),
             ));
+            let initial_relative = relative.get_untracked();
+            let initial_pixels = pixels.get_untracked();
             let current = if attrs.mixed.contains(RichAttrMask::SIZE) {
                 ui.now_t("tb-mixed")
             } else if let Some(em) = attrs.style.shape.size_em {
@@ -246,14 +248,85 @@ pub(super) fn size_panel(ui: Ui) -> AnyView {
             } else {
                 ui.now_t("tb-inherit")
             };
+            let size_known = !attrs.mixed.contains(RichAttrMask::SIZE);
             let presets = [0.75_f32, 1.25, 1.5, 2.0]
                 .into_iter()
                 .map(|v| {
-                    panel_action(ui, format!("{v}×"), move || {
-                        Some(Tool::Size(Some(Size::Em(v))))
+                    let active = size_known
+                        && attrs
+                            .style
+                            .shape
+                            .size_em
+                            .is_some_and(|e| (e - v).abs() < 0.01);
+                    widget(
+                        nana_ui::runtime::Chip::new(format!("{v}×"))
+                            .selected(active)
+                            .size(ControlSize::Small),
+                    )
+                    .key(format!("size-preset-{v}"))
+                    .on_cx(move |_, _: &Activate, cx| {
+                        InputPopupPanel::None.show(ui, cx);
+                        cx.dispatch_program_all(act(Tool::Size(Some(Size::Em(v)))));
                     })
+                    .into_any()
                 })
                 .collect::<Vec<_>>();
+            let apply_relative = widget(
+                Button::new(ui.now_t("tb-apply-relative"))
+                    .kind(ButtonKind::Subtle)
+                    .size(ControlSize::Small),
+            )
+            .key("size-apply-relative")
+            .bind(move |b: &mut Button| {
+                let dirty = (relative.get() - initial_relative).abs() > 1e-3;
+                let kind = if dirty {
+                    ButtonKind::Primary
+                } else {
+                    ButtonKind::Subtle
+                };
+                if b.kind != kind {
+                    b.kind = kind;
+                }
+            })
+            .on_cx(move |_, _: &Activate, cx| {
+                InputPopupPanel::None.show(ui, cx);
+                cx.dispatch_program_all(act(Tool::Size(Some(Size::Em(
+                    relative.get_untracked() as f32,
+                )))));
+            });
+            let apply_pixels = widget(
+                Button::new(ui.now_t("tb-apply-pixels"))
+                    .kind(ButtonKind::Subtle)
+                    .size(ControlSize::Small),
+            )
+            .key("size-apply-pixels")
+            .bind(move |b: &mut Button| {
+                let dirty = (pixels.get() - initial_pixels).abs() > 0.5;
+                let kind = if dirty {
+                    ButtonKind::Primary
+                } else {
+                    ButtonKind::Subtle
+                };
+                if b.kind != kind {
+                    b.kind = kind;
+                }
+            })
+            .on_cx(move |_, _: &Activate, cx| {
+                InputPopupPanel::None.show(ui, cx);
+                cx.dispatch_program_all(act(Tool::Size(Some(Size::Px(
+                    pixels.get_untracked() as f32,
+                )))));
+            });
+            let inherit_btn = widget(
+                Button::new(ui.now_t("tb-inherit"))
+                    .kind(ButtonKind::Ghost)
+                    .size(ControlSize::Small),
+            )
+            .key("size-inherit")
+            .on_cx(move |_, _: &Activate, cx| {
+                InputPopupPanel::None.show(ui, cx);
+                cx.dispatch_program_all(act(Tool::Size(None)));
+            });
             widget(
                 Stack::column(0.0)
                     .gap_step(gap::step::CONTROL)
@@ -283,9 +356,7 @@ pub(super) fn size_panel(ui: Ui) -> AnyView {
                         InputPopupPanel::None.show(ui, cx);
                         cx.dispatch_program_all(act(Tool::Size(Some(Size::Em(e.value as f32)))));
                     }),
-                    panel_action(ui, ui.now_t("tb-apply-relative"), move || {
-                        Some(Tool::Size(Some(Size::Em(relative.get_untracked() as f32))))
-                    }),
+                    apply_relative,
                 )),
                 widget(
                     Stack::column(0.0)
@@ -308,11 +379,9 @@ pub(super) fn size_panel(ui: Ui) -> AnyView {
                         InputPopupPanel::None.show(ui, cx);
                         cx.dispatch_program_all(act(Tool::Size(Some(Size::Px(e.value as f32)))));
                     }),
-                    panel_action(ui, ui.now_t("tb-apply-pixels"), move || {
-                        Some(Tool::Size(Some(Size::Px(pixels.get_untracked() as f32))))
-                    }),
+                    apply_pixels,
                 )),
-                panel_action(ui, ui.now_t("tb-inherit"), || Some(Tool::Size(None))),
+                inherit_btn,
             ))
             .into_any()
         },

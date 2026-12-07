@@ -11,7 +11,7 @@ mod telegram;
 
 pub use controls::{base64, links_pulsing};
 pub use pages::{action_name, font_licence_panel};
-pub(crate) use pages::skin_grid;
+pub(crate) use pages::{skin_grid, spout_plugin};
 
 use std::sync::Arc;
 

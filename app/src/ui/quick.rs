@@ -4,18 +4,19 @@
 
 use std::sync::Arc;
 
+use nana_ui::ButtonKind;
 use nana_ui::icons_tabler as ti;
 use nana_ui::runtime::view::{EntityRef, IntoView, WithRefs, computed, entity_ref, widget, with_refs};
 use nana_ui::runtime::{
-    Activate, IconButton, IconGlyph, Stack, TextChanged, TextInput, TextSubmitted,
+    Activate, IconButton, IconGlyph, Stack, Text, TextChanged, TextInput, TextSubmitted,
 };
 use nana_ui_core::ControlSize;
-use nana_ui_core::{AlignSpec, RadiusTier, SemanticColorRole};
+use nana_ui_core::{AlignSpec, LengthSpec, RadiusTier, SemanticColorRole};
 use nanatype_settings::Hotkey;
 
 use super::Ui;
 use crate::msg::Msg;
-use crate::ui::kit::{self, gap, icon, inset};
+use crate::ui::kit::{self, Type, gap, icon, inset};
 
 pub type QuickRef = EntityRef<TextInput>;
 
@@ -119,6 +120,68 @@ pub fn quick_window(ui: Ui) -> WithRefs<impl IntoView, QuickRef> {
                 SemanticColorRole::Accent
             });
         }),
+        widget(
+            Stack::row(0.0)
+                .padding_step(inset::step::CHIP_X, inset::step::CHIP_Y)
+                .surface(SemanticColorRole::Subtle)
+                .radius(RadiusTier::Full)
+                .align(AlignSpec::Center)
+                .with_layout(|l| l.flex_shrink = Some(0.0)),
+        )
+        .key("quick-character-tag")
+        .visible(move || {
+            ui.settings.with(|s| {
+                s.general.characters.len() > 1
+                    || !s.general.active_character().name.trim().is_empty()
+            })
+        })
+        .children(
+            widget(
+                Text::new(String::new())
+                    .style({
+                        let mut st = Type::Micro.style();
+                        Arc::make_mut(&mut st.layout).max_width = Some(LengthSpec::Px(96.0));
+                        st
+                    })
+                    .color(SemanticColorRole::Muted)
+                    .truncating(),
+            )
+            .bind(move |t: &mut Text| {
+                let name = ui.settings.with(|s| s.general.active_character().name);
+                let trimmed = name.trim();
+                let next = if trimmed.is_empty() {
+                    ui.now_t("wb-character-unnamed")
+                } else {
+                    trimmed.to_owned()
+                };
+                if t.value != next {
+                    t.value = next;
+                }
+            }),
+        ),
+        widget(
+            Stack::row(0.0)
+                .padding_step(inset::step::CHIP_X, inset::step::CHIP_Y)
+                .surface(SemanticColorRole::AccentSoft)
+                .radius(RadiusTier::Full)
+                .align(AlignSpec::Center)
+                .with_layout(|l| l.flex_shrink = Some(0.0)),
+        )
+        .key("quick-twitch-badge")
+        .visible(move || ui.twitch.with(|t| t.sending))
+        .children(
+            widget(
+                Text::new(ui.now_t("wb-quick-twitch-badge"))
+                    .style(Type::Micro.style())
+                    .color(SemanticColorRole::AccentOnSoft),
+            )
+            .bind(move |t: &mut Text| {
+                let next = crate::ui::I18N.t_in(ui.locale.get(), "wb-quick-twitch-badge");
+                if t.value != next {
+                    t.value = next;
+                }
+            }),
+        ),
         widget(input)
             .entity_ref(field)
             .key("quick-field")
@@ -143,6 +206,7 @@ pub fn quick_window(ui: Ui) -> WithRefs<impl IntoView, QuickRef> {
             }),
         widget(
             IconButton::new(ti::SEND, ui.now_t("tb-send"))
+                .kind(ButtonKind::Primary)
                 .size(ControlSize::Small)
                 .with_tooltip(ui.now_t("tb-send")),
         )

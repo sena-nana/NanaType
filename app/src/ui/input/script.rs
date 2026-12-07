@@ -505,14 +505,8 @@ pub(super) fn window(ui: Ui) -> AnyView {
     );
 
     let actions = dynamic(
-        move || {
-            (
-                ui.locale.get(),
-                ui.script.with(Option::is_some),
-                script_mode(ui),
-            )
-        },
-        move |(_, has, in_script_mode)| {
+        move || (ui.locale.get(), ui.script.with(Option::is_some)),
+        move |(_, has)| {
             if !*has {
                 return widget(Stack::row(0.0)).into_any();
             }
@@ -538,14 +532,22 @@ pub(super) fn window(ui: Ui) -> AnyView {
                     crate::ui::kit::button(ui.now_t("script-edit-source"), || {
                         msg(ScriptMsg::OpenImport { edit: true })
                     }),
-                    crate::ui::kit::button(ui.now_t("script-close"), || msg(ScriptMsg::Close)),
-                    (!*in_script_mode).then(|| {
-                        crate::ui::kit::button(ui.now_t("script-resume"), || {
-                            Msg::Edit(Box::new(|s: &mut Settings| {
-                                s.general.input_mode = InputMode::Script;
-                            }))
-                        })
-                    }),
+                    nanatype_frame::ui::controls::confirm(
+                        *ui,
+                        ui.now_t("script-close-confirm"),
+                        ui.now_t("script-close"),
+                        move |armed| {
+                            widget(
+                                Button::new(ui.now_t("script-close"))
+                                    .kind(ButtonKind::Ghost)
+                                    .size(ControlSize::Small),
+                            )
+                            .key("script-close-btn")
+                            .on(move |_: &Activate| armed.set(true))
+                            .into_any()
+                        },
+                        || msg(ScriptMsg::Close),
+                    ),
                 )),
             ))
             .into_any()
@@ -575,10 +577,16 @@ pub(super) fn window(ui: Ui) -> AnyView {
                             .style(Type::Small.style())
                             .color(SemanticColorRole::AccentOnSoft),
                     )),
-                    crate::ui::kit::button(ui.now_t("script-resume"), || {
-                        Msg::Edit(Box::new(|s: &mut Settings| {
+                    widget(
+                        Button::new(ui.now_t("script-resume"))
+                            .kind(ButtonKind::Primary)
+                            .size(ControlSize::Small),
+                    )
+                    .key("script-resume-btn")
+                    .on_cx(|_, _: &Activate, cx| {
+                        cx.dispatch_program_all(Msg::Edit(Box::new(|s: &mut Settings| {
                             s.general.input_mode = InputMode::Script;
-                        }))
+                        })));
                     }),
                 )),
                 crate::ui::kit::rule(),

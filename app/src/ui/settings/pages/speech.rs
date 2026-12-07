@@ -410,9 +410,17 @@ fn preset_manage_row(ui: Ui) -> Row {
                 ]
             } else {
                 vec![
-                    button(ui, "speech-preset-download", move || {
-                        Msg::Speech(SpeechMsg::DownloadPreset(preset))
-                    }),
+                    widget(
+                        Button::new(ui.now_t("speech-preset-download"))
+                            .icon(ti::DOWNLOAD)
+                            .kind(ButtonKind::Primary)
+                            .size(ControlSize::Small),
+                    )
+                    .key("speech-preset-download-btn")
+                    .on_cx(move |_, _: &Activate, cx| {
+                        cx.dispatch_program_all(Msg::Speech(SpeechMsg::DownloadPreset(preset)));
+                    })
+                    .into_any(),
                     import_btn,
                 ]
             };
@@ -906,19 +914,33 @@ fn listen_buttons(ui: Ui) -> AnyView {
             .align(AlignSpec::Center),
     )
     .children((
-        widget(Button::new(ui.now_t("speech-start")).size(ControlSize::Small))
-            .bind(move |b: &mut Button| {
-                let key = if phase().active() {
-                    "speech-stop"
-                } else {
-                    "speech-start"
-                };
-                let label = super::I18N.t_in(ui.locale.get(), key);
-                if b.label != label {
-                    b.label = label;
-                }
-            })
-            .on_cx(|_, _: &Activate, cx| cx.dispatch_program_all(Msg::Speech(SpeechMsg::Toggle))),
+        widget(
+            Button::new(ui.now_t("speech-start"))
+                .kind(ButtonKind::Primary)
+                .size(ControlSize::Small),
+        )
+        .key("speech-listen-toggle-btn")
+        .bind(move |b: &mut Button| {
+            let active = phase().active();
+            let key = if active {
+                "speech-stop"
+            } else {
+                "speech-start"
+            };
+            let label = super::I18N.t_in(ui.locale.get(), key);
+            if b.label != label {
+                b.label = label;
+            }
+            let kind = if active {
+                ButtonKind::Subtle
+            } else {
+                ButtonKind::Primary
+            };
+            if b.kind != kind {
+                b.kind = kind;
+            }
+        })
+        .on_cx(|_, _: &Activate, cx| cx.dispatch_program_all(Msg::Speech(SpeechMsg::Toggle))),
         widget(Stack::row(0.0))
             .visible(move || {
                 let p = phase();

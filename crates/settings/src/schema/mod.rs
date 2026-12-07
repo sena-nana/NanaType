@@ -17,7 +17,7 @@ pub use general::{
     AccessibilitySettings, AssetSettings, Character, ChromeAccent, ChromeMode, CloseAction,
     ContrastMode, DiagnosticsSettings, General, INPUT_OPACITY, InputMode, InputPresence,
     MAX_CHARACTERS, MAX_MATCH_WORD_CHARS, MAX_MATCH_WORDS, ONBOARDING_STEPS,
-    PerformanceSettings, QuickPhrase, STICKER_SCALE, StreamRoute, TelegramSettings,
+    PerformanceSettings, QuickPhrase, STICKER_SCALE, TelegramSettings,
     TextMatchSettings, UI_SCALE, UpdateSettings,
 };
 pub use hotkeys::{Hotkey, HotkeySettings, InputKey, InputKeys, ProfileHotkey, Refusal};

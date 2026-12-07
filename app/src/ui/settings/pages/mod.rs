@@ -33,6 +33,7 @@ mod windows;
 
 pub use self::about::font_licence_panel;
 pub use self::hotkeys::action_name;
+pub(crate) use self::output::spout_plugin;
 pub use self::profiles::import_dialog;
 
 use self::about::{controls, icon_action};

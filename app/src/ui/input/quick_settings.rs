@@ -11,7 +11,7 @@ use super::Ui;
 use super::top_bar::overlay_card_shell_with_footer;
 use crate::msg::{Msg, WindowMsg};
 use crate::ui::InputPopupPanel;
-use crate::ui::kit::{self, gap};
+use crate::ui::kit::{self, Type, gap, inset};
 use crate::ui::settings::controls;
 
 /// Opacity range bounds (percentage) for the Input window slider.
@@ -133,7 +133,7 @@ pub(super) fn card(ui: Ui) -> AnyView {
     let full_settings_btn = widget(
         Button::new(ui.now_t("wb-open-full-settings"))
             .icon(ti::EXTERNAL_LINK)
-            .kind(ButtonKind::Primary)
+            .kind(ButtonKind::Subtle)
             .size(ControlSize::Small),
     )
     .key("input-quick-open-settings")
@@ -142,22 +142,41 @@ pub(super) fn card(ui: Ui) -> AnyView {
         cx.dispatch_program_all(Msg::Window(WindowMsg::OpenSettings));
     });
 
+    let help_card = widget(kit::card_frame(RadiusTier::Lg).width(LengthSpec::Fill)).children(
+        widget(
+            Stack::column(0.0)
+                .gap_step(gap::step::TIGHT)
+                .padding_step(inset::step::BAR_X, inset::step::BAR_Y)
+                .width(LengthSpec::Fill),
+        )
+        .children((
+            Type::Overline.view(ui.now_t("wb-quick-help")),
+            widget(
+                Stack::row(0.0)
+                    .gap_step(gap::step::TIGHT)
+                    .wrap(true)
+                    .width(LengthSpec::Fill),
+            )
+            .children((playbook_btn, cheatsheet_btn, reopen_onboarding_btn)),
+        )),
+    );
+
     let footer_actions = widget(
         Stack::row(0.0)
             .gap_step(gap::step::CONTROL)
             .wrap(true)
             .width(LengthSpec::Fill),
     )
-    .children((
-        playbook_btn,
-        cheatsheet_btn,
-        reopen_onboarding_btn,
-        widget(Stack::spacer()),
-        full_settings_btn,
-    ))
+    .children((widget(Stack::spacer()), full_settings_btn))
     .into_any();
 
-    let body = main_card.into_any();
+    let body = widget(
+        Stack::column(0.0)
+            .gap_step(gap::step::CONTROL)
+            .width(LengthSpec::Fill),
+    )
+    .children((main_card, help_card))
+    .into_any();
 
     overlay_card_shell_with_footer("input-overlay-quick-settings", body, Some(footer_actions))
 }

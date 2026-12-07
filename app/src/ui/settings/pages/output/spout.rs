@@ -160,7 +160,7 @@ fn below_divider(row: Row) -> AnyView {
 
 /// Downloads Off World Live's Spout2 plugin installer and starts it, with
 /// progress on the button and what went wrong beside it.
-pub(super) fn spout_plugin(ui: Ui) -> AnyView {
+pub(crate) fn spout_plugin(ui: Ui) -> AnyView {
     use crate::services::spout_plugin::State;
     let label = move |state: &State| -> String {
         let locale = ui.locale.get();
@@ -196,11 +196,21 @@ pub(super) fn spout_plugin(ui: Ui) -> AnyView {
                 .icon(ti::DOWNLOAD)
                 .size(ControlSize::Small),
         )
+        .key("output-spout-plugin-btn")
         .bind(move |b: &mut Button| {
             let state = ui.spout_plugin.get();
+            let enabled = ui.settings.with(|s| s.output.display.enabled);
             let text = label(&state);
             if b.label != text {
                 b.label = text;
+            }
+            let kind = if enabled && matches!(*state, State::Idle | State::Failed(_)) {
+                ButtonKind::Primary
+            } else {
+                ButtonKind::Subtle
+            };
+            if b.kind != kind {
+                b.kind = kind;
             }
             b.disabled = matches!(*state, State::Downloading { .. });
         })

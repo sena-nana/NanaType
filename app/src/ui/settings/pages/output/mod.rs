@@ -3,6 +3,8 @@ mod obs_wizard;
 mod performance;
 mod spout;
 
+pub(crate) use spout::spout_plugin;
+
 use super::*;
 
 /// How an output's settings are read and written.

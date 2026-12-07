@@ -2,13 +2,15 @@
 use super::Ui;
 use super::danmaku::Link;
 use super::settings::controls::{
-    block, button, hint, row, row_live_hint, section, section_with, shown_if, switch,
+    block, button, hint, primary, row, row_live_hint, section, section_with, shown_if, switch,
 };
 use crate::msg::{Msg, TwitchMsg};
 use crate::ui::kit::{self, Type, gap, inset, line};
+use nana_ui::ButtonKind;
 use nana_ui::runtime::view::{AnyView, IntoView, dynamic, widget};
 use nana_ui::runtime::{
-    ConfirmDialog, ConfirmIntent, DialogCloseRequested, Stack, Switch, Text, ToggleChanged,
+    Activate, Button, ConfirmDialog, ConfirmIntent, DialogCloseRequested, Stack, Switch, Text,
+    ToggleChanged,
 };
 use nana_ui_core::{AlignSpec, ControlSize, LengthSpec, SemanticColorRole};
 use nanatype_twitch::{AccountState, ConnectionState, DeliveryState};
@@ -79,10 +81,18 @@ fn account_card(ui: Ui) -> AnyView {
                 AccountState::Pending { code, .. } => (
                     None,
                     vec![
-                        button(ui, "tw-open-activation", || {
+                        primary(ui, "tw-open-activation", || {
                             Msg::Twitch(TwitchMsg::OpenActivation)
                         }),
-                        button(ui, "common-cancel", || Msg::Twitch(TwitchMsg::CancelLogin)),
+                        widget(
+                            Button::new(ui.now_t("common-cancel"))
+                                .kind(ButtonKind::Ghost)
+                                .size(ControlSize::Small),
+                        )
+                        .on_cx(|_, _: &Activate, cx| {
+                            cx.dispatch_program_all(Msg::Twitch(TwitchMsg::CancelLogin));
+                        })
+                        .into_any(),
                     ],
                     Some(block((
                         hint(ui.now_t("tw-pending-hint")),
@@ -108,14 +118,14 @@ fn account_card(ui: Ui) -> AnyView {
                 AccountState::Failed(message) => (
                     Some(diagnostic(ui, message)),
                     vec![
-                        button(ui, "tw-login", || Msg::Twitch(TwitchMsg::Login)),
+                        primary(ui, "tw-login", || Msg::Twitch(TwitchMsg::Login)),
                         button(ui, "tw-refresh", || Msg::Twitch(TwitchMsg::Refresh)),
                     ],
                     None,
                 ),
                 _ => (
                     Some(ui.now_t("tw-login-hint")),
-                    vec![button(ui, "tw-login", || Msg::Twitch(TwitchMsg::Login))],
+                    vec![primary(ui, "tw-login", || Msg::Twitch(TwitchMsg::Login))],
                     None,
                 ),
             };

@@ -147,6 +147,11 @@ impl App {
 
     pub(crate) fn set_input_chat_open(&mut self, open: bool) {
         self.ui.input_chat_open.set_if_changed(open);
+        if self.shell.windows.geometry.input_chat_open != Some(open) {
+            self.shell.windows.geometry.input_chat_open = Some(open);
+            self.shell.windows.geometry_dirty = true;
+            self.schedule_geometry_save();
+        }
         if open {
             self.show_input_window();
         }

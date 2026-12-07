@@ -30,9 +30,9 @@ pub fn hint(text: String) -> AnyView {
 /// A destructive action asked twice: `trigger` arms it, then the question
 /// shows with Cancel and a danger button that sends `msg`.
 ///
-/// Arming hides the trigger the focus was on, so the danger button takes
-/// it: Enter goes ahead, Esc on either button backs out. Backing out hands
-/// the focus back to the trigger.
+/// Arming hides the trigger the focus was on, so the cancel button takes
+/// focus first to avoid accidental confirmation: Esc backs out cleanly, and
+/// backing out hands focus back to the trigger.
 pub fn confirm<M: Send + 'static>(
     ui: Stage,
     question: String,
@@ -44,7 +44,7 @@ pub fn confirm<M: Send + 'static>(
     // Whether it was armed since it mounted, so the trigger takes the focus
     // back only from the question, not when the page opens.
     let returning = signal(false);
-    let (trigger_ref, ok_ref) = (node_ref(), node_ref());
+    let (trigger_ref, cancel_ref) = (node_ref(), node_ref());
     // Both halves are built once and kept: the one not shown waits out of
     // the tree, so the other is in it (and can take the focus) at once.
     let trigger = Mutex::new(Some(trigger));
@@ -90,15 +90,17 @@ pub fn confirm<M: Send + 'static>(
             )
             .children((
                 widget(Button::new(ui.now_t("common-cancel")).size(ControlSize::Small))
+                    .key("confirm-cancel")
                     .entity_ref(cancel)
+                    .node_ref(cancel_ref)
                     .on(move |_: &Activate| armed.set(false)),
                 widget(
                     Button::new(ok_label.clone())
                         .kind(ButtonKind::Danger)
                         .size(ControlSize::Small),
                 )
+                .key("confirm-danger")
                 .entity_ref(ok)
-                .node_ref(ok_ref)
                 .on_cx(move |_, _: &Activate, cx| {
                     armed.set(false);
                     let msg = msg.lock().unwrap_or_else(|e| e.into_inner());
@@ -128,7 +130,7 @@ pub fn confirm<M: Send + 'static>(
             // Nothing to see: each branch only moves the focus as it mounts.
             when(armed, move || {
                 returning.set(true);
-                focus_first_in(ok_ref);
+                focus_first_in(cancel_ref);
                 widget(Stack::row(0.0))
             })
             .otherwise(move || {

@@ -116,6 +116,9 @@ pub(super) fn ui(
         ..Default::default()
     });
     ui.input_dock.set(input_dock.normalized());
+    if let Some(chat_open) = geometry.input_chat_open {
+        ui.input_chat_open.set(chat_open);
+    }
     ui.chrome_dark.set(skin_theme::dark_mode(
         settings.accessibility.chrome,
         system_dark,

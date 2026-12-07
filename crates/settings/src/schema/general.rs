@@ -14,19 +14,6 @@ pub const STICKER_SCALE: (f32, f32) = (0.8, 2.0);
 /// Opacity bounds of the main input window.
 pub const INPUT_OPACITY: (f32, f32) = (0.2, 1.0);
 
-/// How the first-run guide was told the display reaches the stream: which
-/// streaming app, and how it takes the picture.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum StreamRoute {
-    /// OBS, over Spout2 (Syphon on macOS).
-    ObsShared,
-    /// OBS, capturing the display window.
-    ObsWindow,
-    /// Another streaming app, capturing the display window.
-    OtherWindow,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CloseAction {
@@ -224,9 +211,8 @@ pub struct General {
     /// The first-run guide's step (0-based) when it was last left, so a
     /// guide closed halfway opens there again.
     pub onboarding_step: u8,
-    /// What the guide's last step was told about the stream; `None` until
-    /// it is answered.
-    pub onboarding_route: Option<StreamRoute>,
+    /// Whether the one-time system-tray startup guide has already been shown.
+    pub tray_hint_shown: bool,
     pub check_updates: bool,
     /// The profile last switched to (profiles/<id>.json); its sections are
     /// saved back into it before another is switched to.
@@ -248,7 +234,7 @@ impl Default for General {
             input_edge_snap: true,
             onboarding_done: false,
             onboarding_step: 0,
-            onboarding_route: None,
+            tray_hint_shown: false,
             check_updates: true,
             profile: None,
         }

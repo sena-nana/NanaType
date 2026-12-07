@@ -267,15 +267,22 @@ fn character_button(ui: Ui, compact: bool) -> AnyView {
                 })
                 .truncating(),
         )
-        .visible(move || {
-            ui.settings
-                .with(|s| !s.general.active_character().name.trim().is_empty())
-        })
         .bind(move |t: &mut Text| {
             let name = ui.settings.with(|s| s.general.active_character().name);
             let trimmed = name.trim();
-            if t.value != trimmed {
-                t.value = trimmed.to_owned();
+            let (display, role) = if trimmed.is_empty() {
+                (
+                    ui.now_t("wb-character-unnamed"),
+                    Some(SemanticColorRole::Muted),
+                )
+            } else {
+                (trimmed.to_owned(), None)
+            };
+            if t.value != display {
+                t.value = display;
+            }
+            if t.style.foreground != role {
+                t.style.foreground = role;
             }
         })
         .into_any()

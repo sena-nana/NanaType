@@ -96,7 +96,22 @@ pub fn editor_area<M: Send + 'static>(
     skin_styled: bool,
     send: impl Fn(EditorEvent) -> Option<M> + Clone + Send + Sync + 'static,
 ) -> AnyView {
+    editor_area_responsive(ui, editor, inert, skin_styled, move || skin_styled, send)
+}
+
+/// Variant of [`editor_area`] whose height can dynamically toggle between
+/// auto-growing (`IM_EDITOR_MIN_H..=IM_EDITOR_MAX_H`) and filling available
+/// vertical space when `fill_height()` returns `true`.
+pub fn editor_area_responsive<M: Send + 'static>(
+    ui: Stage,
+    editor: EntityRef<RichTextEditor>,
+    inert: bool,
+    skin_styled: bool,
+    fill_height: impl Fn() -> bool + Clone + Send + Sync + 'static,
+    send: impl Fn(EditorEvent) -> Option<M> + Clone + Send + Sync + 'static,
+) -> AnyView {
     let text_base = move || editor_base(ui, skin_styled);
+    let style_fill = fill_height.clone();
     let style = move || {
         let mut st = text_base().node_style();
         if !skin_styled {
@@ -114,6 +129,12 @@ pub fn editor_area<M: Send + 'static>(
             // (which keeps the caret in view) instead of running off the box.
             l.flex_shrink = Some(1.0);
             l.min_height = Some(LengthSpec::Px(0.0));
+        } else if style_fill() {
+            l.height = Some(LengthSpec::Px(0.0));
+            l.flex_grow = Some(1.0);
+            l.flex_shrink = Some(1.0);
+            l.min_height = Some(LengthSpec::Px(IM_EDITOR_MIN_H));
+            l.max_height = None;
         } else {
             l.height = None;
             l.flex_grow = Some(0.0);
@@ -145,10 +166,17 @@ pub fn editor_area<M: Send + 'static>(
         st.foreground = Some(SemanticColorRole::Muted);
         st
     };
-    let box_layout = move |l: &mut nana_ui_core::LayoutStyle| {
+    let apply_box_layout = move |l: &mut nana_ui_core::LayoutStyle, fill: bool| {
+        l.position = PositionSpec::Relative;
         if skin_styled {
             l.flex_grow = Some(1.0);
             l.min_height = Some(LengthSpec::Px(0.0));
+        } else if fill {
+            l.height = Some(LengthSpec::Px(0.0));
+            l.flex_grow = Some(1.0);
+            l.flex_shrink = Some(1.0);
+            l.min_height = Some(LengthSpec::Px(IM_EDITOR_MIN_H));
+            l.max_height = None;
         } else {
             l.height = None;
             l.flex_grow = Some(0.0);
@@ -157,18 +185,26 @@ pub fn editor_area<M: Send + 'static>(
             l.max_height = Some(LengthSpec::Px(IM_EDITOR_MAX_H));
         }
     };
-    let root_layout = move |l: &mut nana_ui_core::LayoutStyle| {
-        l.position = PositionSpec::Relative;
-        box_layout(l);
-    };
+    let root_fill = fill_height.clone();
     let root = if skin_styled {
-        Stack::fill_column(0.0).with_layout(root_layout)
+        Stack::fill_column(0.0).with_layout(move |l| apply_box_layout(l, true))
     } else {
+        let initial_fill = fill_height();
         Stack::column(0.0)
             .width(LengthSpec::Fill)
-            .with_layout(root_layout)
+            .with_layout(move |l| apply_box_layout(l, initial_fill))
     };
     widget(root)
+        .bind(move |s: &mut Stack| {
+            if !skin_styled {
+                let fill = root_fill();
+                let mut next = s.node_style();
+                apply_box_layout(Arc::make_mut(&mut next.layout), fill);
+                if s.node_style() != next {
+                    *s.layout_mut() = Arc::unwrap_or_clone(next.layout);
+                }
+            }
+        })
         .children((
             widget(RichTextEditor::new(ui.editor_value.get_untracked()).disabled(inert))
                 .entity_ref(editor)

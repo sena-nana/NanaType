@@ -683,6 +683,11 @@ impl App {
             self.shell.windows.geometry.input_dock = Some(dock);
             self.shell.windows.geometry_dirty = true;
         }
+        let chat_open = self.ui.input_chat_open.get_untracked();
+        if self.shell.windows.geometry.input_chat_open != Some(chat_open) {
+            self.shell.windows.geometry.input_chat_open = Some(chat_open);
+            self.shell.windows.geometry_dirty = true;
+        }
         if self.shell.windows.geometry_dirty {
             self.shell.windows.geometry_dirty = false;
             self.shell.geometry_save_scheduled = false;
@@ -1553,6 +1558,14 @@ impl App {
         out
     }
 
+    pub(crate) fn claim_first_tray_hint(settings: &mut Settings) -> bool {
+        if settings.general.tray_hint_shown {
+            return false;
+        }
+        settings.general.tray_hint_shown = true;
+        true
+    }
+
     pub(crate) fn minimize_input_to_tray(&mut self) {
         self.ui.close_prompt_open.set_if_changed(false);
         if self.shell.tray.is_none() {
@@ -1560,8 +1573,13 @@ impl App {
             return;
         }
         self.set_input_visibility(false);
-        self.shell.windows.show_tray_hint();
-        self.schedule_tray_hint_dismiss();
+        if !self.settings.general.tray_hint_shown {
+            self.edit(|s| {
+                let _ = Self::claim_first_tray_hint(s);
+            });
+            self.shell.windows.show_tray_hint();
+            self.schedule_tray_hint_dismiss();
+        }
     }
 
     pub(crate) fn request_input_close(&mut self) {
@@ -1662,5 +1680,20 @@ impl Drop for App {
             nanatype_diag::marker("exit without quit");
             nanatype_diag::flush_for_exit();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::App;
+    use nanatype_settings::Settings;
+
+    #[test]
+    fn tray_hint_claims_only_once() {
+        let mut settings = Settings::default();
+        assert!(!settings.general.tray_hint_shown);
+        assert!(App::claim_first_tray_hint(&mut settings));
+        assert!(settings.general.tray_hint_shown);
+        assert!(!App::claim_first_tray_hint(&mut settings));
     }
 }
