@@ -2,8 +2,9 @@ use super::*;
 use crate::msg::WindowMsg;
 
 /// The overlay windows, one group each, in page order.
-pub(super) const OVERLAYS: [WindowKind; 4] = [
+pub(super) const OVERLAYS: [WindowKind; 5] = [
     WindowKind::Display,
+    WindowKind::Lyrics,
     WindowKind::History,
     WindowKind::Danmaku,
     WindowKind::Input,
@@ -13,6 +14,7 @@ pub(super) const OVERLAYS: [WindowKind; 4] = [
 fn title_key(kind: WindowKind) -> &'static str {
     match kind {
         WindowKind::Display => "windows-display",
+        WindowKind::Lyrics => "windows-lyrics",
         WindowKind::History => "windows-history",
         WindowKind::Danmaku => "windows-danmaku",
         _ => "windows-input",
@@ -171,7 +173,7 @@ fn window_group(ui: Ui, kind: WindowKind) -> AnyView {
 }
 
 fn window_advanced_group(ui: Ui, kind: WindowKind) -> AnyView {
-    let display = kind == WindowKind::Display;
+    let display = matches!(kind, WindowKind::Display | WindowKind::Lyrics);
     let mut rows: Vec<(Row, Shown)> = vec![
         (
             row(
@@ -301,6 +303,7 @@ pub(super) fn windows_advanced(ui: Ui) -> AnyView {
     crate::ui::kit::sections(
         [
             WindowKind::Display,
+            WindowKind::Lyrics,
             WindowKind::History,
             WindowKind::Danmaku,
         ]

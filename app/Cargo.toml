@@ -47,6 +47,7 @@ nanatype-obs.workspace = true
 nanatype-update = { workspace = true, optional = true }
 nanatype-diag.workspace = true
 nanatype-stickers.workspace = true
+nanatype-lyrics.workspace = true
 # Spout and Syphon output of the broadcast windows.
 nana-ui = { workspace = true, features = ["native-export"] }
 nana-text.workspace = true

@@ -161,16 +161,18 @@ fn frame_policy(
 ) -> FramePolicy {
     let skin_fps = skin_fps(ui);
     let (clock, tick_clock, render_only, next_at, fps) = match kind {
-        Some(WindowKind::Display) => {
-            let scene = dialogue::frame_demand(*ui, now);
-            let follow_wants = follow.wants_frame() || pager.wants_frame();
+        Some(WindowKind::Display | WindowKind::Lyrics) => {
+            let lyrics = kind == Some(WindowKind::Lyrics);
+            let stage = if lyrics { ui.lyrics_display() } else { *ui };
+            let scene = dialogue::frame_demand(stage, now);
+            let follow_wants = follow.wants_frame() || (!lyrics && pager.wants_frame());
             let follow_next = follow.next_line_at();
             let next_at = match (scene.next_at, follow_next) {
                 (Some(a), Some(b)) => Some(a.min(b)),
                 (a, b) => a.or(b),
             };
             (
-                ui.now,
+                stage.now,
                 scene.tick_clock,
                 scene.render_only || follow_wants,
                 next_at,
@@ -348,6 +350,11 @@ impl Host {
             WindowKind::Display => {
                 context
                     .mount_view_root(doc_id, move || dialogue::display_window(ui))
+                    .map_err(err)?;
+            }
+            WindowKind::Lyrics => {
+                context
+                    .mount_view_root(doc_id, move || dialogue::lyrics_window(ui))
                     .map_err(err)?;
             }
             WindowKind::History => {
@@ -591,6 +598,7 @@ impl RuntimeProgram for Host {
                     if matches!(
                         kind,
                         WindowKind::Display
+                            | WindowKind::Lyrics
                             | WindowKind::History
                             | WindowKind::Danmaku
                             | WindowKind::Quick
@@ -955,11 +963,17 @@ impl RuntimeProgram for Host {
         if WindowKind::from_id(id) == Some(WindowKind::Input) && self.editor.completion_unsettled {
             return FrameDemand::At(Instant::now());
         }
+        let kind = WindowKind::from_id(id);
+        let follow = if kind == Some(WindowKind::Lyrics) {
+            &self.viewport.lyrics_follow
+        } else {
+            &self.viewport.follow
+        };
         let demand = frame_policy(
             self.app.ui,
-            WindowKind::from_id(id),
+            kind,
             clock::now_ms(),
-            &self.viewport.follow,
+            follow,
             &self.viewport.pager,
         )
         .demand;
@@ -1035,6 +1049,7 @@ impl RuntimeProgram for Host {
             Some(WindowKind::Display) => {
                 self.viewport.follow_display(&mut self.app, &self.docs, now)
             }
+            Some(WindowKind::Lyrics) => self.viewport.follow_lyrics(&mut self.app, &self.docs, now),
             Some(WindowKind::Settings) => {
                 let ui = *self.app.ui;
                 crate::ui::preview::tick_history_playback(ui, now);
@@ -1042,13 +1057,13 @@ impl RuntimeProgram for Host {
             }
             _ => {}
         }
-        let policy = frame_policy(
-            self.app.ui,
-            WindowKind::from_id(id),
-            now,
-            &self.viewport.follow,
-            &self.viewport.pager,
-        );
+        let kind = WindowKind::from_id(id);
+        let follow = if kind == Some(WindowKind::Lyrics) {
+            &self.viewport.lyrics_follow
+        } else {
+            &self.viewport.follow
+        };
+        let policy = frame_policy(self.app.ui, kind, now, follow, &self.viewport.pager);
         let changed = self.docs.get(&id).is_some_and(crate::needs_redraw);
         policy.advance(now, changed);
     }

@@ -9,6 +9,7 @@ use nanatype_theme::Skin;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Canvas {
     Display,
+    Lyrics,
     History,
     Danmaku,
 }
@@ -18,6 +19,7 @@ impl Canvas {
     pub fn overlay(self, s: &Settings) -> &OverlaySettings {
         match self {
             Self::Display => &s.overlays.display,
+            Self::Lyrics => &s.overlays.lyrics,
             Self::History => &s.overlays.history,
             Self::Danmaku => &s.overlays.danmaku,
         }
@@ -50,6 +52,12 @@ pub fn size_of(canvas: Canvas, skin: &Skin, s: &Settings) -> (f32, f32) {
             .map_or(s.overlays.display.size, |p| p.display.size)
             .map(|[w, h]| (w, h))
             .unwrap_or((region[0] + pad, region[1] + pad)),
+        Canvas::Lyrics => s
+            .overlays
+            .lyrics
+            .size
+            .map(|[w, h]| (w, h))
+            .unwrap_or((d.region[0] + pad, d.region[1] + pad)),
         Canvas::History => profile
             .map_or(s.overlays.history.size, |p| p.history.size)
             .map(|[w, h]| (w, h))

@@ -221,6 +221,12 @@ pub(in crate::ui::input) fn live_windows_card(ui: Ui) -> AnyView {
             },
         ),
         switch_row(
+            ui.now_t("window-lyrics"),
+            "input-win-toggle-lyrics",
+            move || ui.settings.with(|s| s.overlays.lyrics.visible),
+            |v| controls::edit(move |s| s.overlays.lyrics.visible = v),
+        ),
+        switch_row(
             ui.now_t("window-script"),
             "input-win-toggle-script",
             move || ui.input.script_window_open.get(),
@@ -265,6 +271,7 @@ pub(in crate::ui::input) fn live_windows_card(ui: Ui) -> AnyView {
                 &mut s.overlays.peer_display,
                 &mut s.overlays.history,
                 &mut s.overlays.danmaku,
+                &mut s.overlays.lyrics,
             ] {
                 o.lock = target;
             }
@@ -283,6 +290,7 @@ pub(in crate::ui::input) fn live_windows_card(ui: Ui) -> AnyView {
             WindowKind::Display,
             WindowKind::History,
             WindowKind::Danmaku,
+            WindowKind::Lyrics,
             WindowKind::Script,
         ] {
             cx.dispatch_program_all(Msg::Window(WindowMsg::Reset(kind)));

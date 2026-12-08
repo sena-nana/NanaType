@@ -24,6 +24,7 @@ const TOOLTIP_MAX: usize = 120;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MenuAction {
     ToggleWindow(WindowKind),
+    ToggleLyrics,
     ToggleLock,
     QuickInput,
     OpenSettings,
@@ -38,6 +39,7 @@ impl MenuAction {
     pub fn into_msg(self) -> Msg {
         match self {
             Self::ToggleWindow(kind) => Msg::Window(WindowMsg::Toggle(kind)),
+            Self::ToggleLyrics => Msg::Lyrics(crate::msg::LyricsMsg::ToggleEnabled),
             Self::ToggleLock => Msg::Hotkey(GlobalAction::ToggleLock),
             Self::QuickInput => Msg::Hotkey(GlobalAction::QuickInput),
             Self::OpenSettings => Msg::Window(WindowMsg::OpenSettings),
@@ -87,6 +89,7 @@ pub struct TrayState {
     pub locale: Locale,
     pub input: bool,
     pub display: bool,
+    pub lyrics: bool,
     pub locked: bool,
     pub tooltip: String,
     /// What the icon itself shows.
@@ -111,6 +114,7 @@ pub struct Tray {
     drawn: Cell<Badge>,
     input: MenuItem,
     display: MenuItem,
+    lyrics: MenuItem,
     lock: MenuItem,
     quick: MenuItem,
     settings: MenuItem,
@@ -304,6 +308,7 @@ impl Tray {
         };
         let input = item(MenuAction::ToggleWindow(WindowKind::Input));
         let display = item(MenuAction::ToggleWindow(WindowKind::Display));
+        let lyrics = item(MenuAction::ToggleLyrics);
         let lock = item(MenuAction::ToggleLock);
         let quick = item(MenuAction::QuickInput);
         let settings = item(MenuAction::OpenSettings);
@@ -312,6 +317,7 @@ impl Tray {
         menu.append_items(&[
             &input,
             &display,
+            &lyrics,
             &lock,
             &PredefinedMenuItem::separator(),
             &quick,
@@ -345,6 +351,7 @@ impl Tray {
             drawn: Cell::new(Badge::default()),
             input,
             display,
+            lyrics,
             lock,
             quick,
             settings,
@@ -382,6 +389,13 @@ impl Tray {
                 state.display,
                 "tray-action-show-display",
                 "tray-action-hide-display",
+            ));
+        }
+        if changed(|s| s.lyrics) {
+            self.lyrics.set_text(label(
+                state.lyrics,
+                "tray-action-enable-lyrics",
+                "tray-action-disable-lyrics",
             ));
         }
         if changed(|s| s.locked) {

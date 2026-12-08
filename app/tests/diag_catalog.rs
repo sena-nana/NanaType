@@ -12,6 +12,7 @@ fn catalog() -> Vec<&'static EventDescriptor> {
         nanatype_twitch::diag::EVENTS,
         nanatype_plugins::diag::EVENTS,
         nanatype_speech::diag::EVENTS,
+        nanatype_lyrics::diag::EVENTS,
         nanatype_stickers::diag::EVENTS,
         nanatype_blive::diag::EVENTS,
         nanatype_obs::diag::EVENTS,

@@ -287,6 +287,7 @@ pub(super) fn panel_content(ui: Ui, panel: InputPopupPanel) -> AnyView {
         ),
         InputPopupPanel::Appearance => super::top_bar::appearance_card(ui),
         InputPopupPanel::Output => super::top_bar::live_windows_card(ui),
+        InputPopupPanel::Lyrics => super::top_bar::lyrics_card(ui),
         InputPopupPanel::QuickSettings => super::quick_settings::card(ui),
         InputPopupPanel::Mode => super::top_bar::mode_card(ui),
         InputPopupPanel::Character => super::top_bar::character_card(ui),

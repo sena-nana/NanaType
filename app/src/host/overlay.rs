@@ -9,7 +9,7 @@ fn interactive(kind: WindowKind, lock: Lock, handled: bool) -> bool {
         && !handled
         && matches!(
             kind,
-            WindowKind::Display | WindowKind::History | WindowKind::Danmaku
+            WindowKind::Display | WindowKind::Lyrics | WindowKind::History | WindowKind::Danmaku
         )
 }
 
@@ -38,7 +38,7 @@ pub(super) fn menu_position(
 
 fn wheel_zoom_allowed(kind: WindowKind, modifiers: nana_ui_platform::InputModifiers) -> bool {
     match kind {
-        WindowKind::Display => true,
+        WindowKind::Display | WindowKind::Lyrics => true,
         WindowKind::History | WindowKind::Danmaku => modifiers.control || modifiers.meta,
         _ => false,
     }
@@ -50,7 +50,7 @@ pub(super) fn wants_wheel_zoom(kind: WindowKind, lock: Lock, payload: &InputPayl
     lock != Lock::Locked
         && matches!(
             kind,
-            WindowKind::Display | WindowKind::History | WindowKind::Danmaku
+            WindowKind::Display | WindowKind::Lyrics | WindowKind::History | WindowKind::Danmaku
         )
         && matches!(payload, InputPayload::Wheel(w) if wheel_zoom_allowed(kind, w.modifiers))
 }
@@ -185,7 +185,10 @@ mod tests {
                 let is_overlay = lock != Lock::Locked
                     && matches!(
                         kind,
-                        WindowKind::Display | WindowKind::History | WindowKind::Danmaku
+                        WindowKind::Display
+                            | WindowKind::Lyrics
+                            | WindowKind::History
+                            | WindowKind::Danmaku
                     );
                 assert_eq!(
                     command(kind, lock, &press, false, Some(FRAME)).is_some(),
@@ -195,7 +198,7 @@ mod tests {
 
                 assert_eq!(
                     command(kind, lock, &plain_wheel, false, Some(FRAME)).is_some(),
-                    is_overlay && kind == WindowKind::Display
+                    is_overlay && matches!(kind, WindowKind::Display | WindowKind::Lyrics)
                 );
                 assert!(command(kind, lock, &plain_wheel, true, Some(FRAME)).is_none());
 
@@ -222,7 +225,10 @@ mod tests {
                 let allowed = lock == Lock::Interactive
                     && matches!(
                         kind,
-                        WindowKind::Display | WindowKind::History | WindowKind::Danmaku
+                        WindowKind::Display
+                            | WindowKind::Lyrics
+                            | WindowKind::History
+                            | WindowKind::Danmaku
                     );
                 assert_eq!(
                     menu_position(kind, lock, &payload, false),

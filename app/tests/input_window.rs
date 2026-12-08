@@ -395,6 +395,7 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
     assert!(shown(&session, "input-output-display-toggle"));
     assert!(shown(&session, "input-win-toggle-history"));
     assert!(shown(&session, "input-win-toggle-danmaku"));
+    assert!(shown(&session, "input-win-toggle-lyrics"));
     click_keyed(&mut session, "input-win-toggle-script");
     assert!(
         take_msgs(&mut session)
@@ -406,7 +407,7 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
         .into_iter()
         .filter(|m| matches!(m, Msg::Window(WindowMsg::Reset(_))))
         .count();
-    assert_eq!(reset_count, 4);
+    assert_eq!(reset_count, 5);
     click_keyed(&mut session, "input-output-play-sample");
     assert!(
         take_msgs(&mut session)
@@ -1180,6 +1181,7 @@ fn close_dialog_remember_resets_after_cancel_and_playback_pill_idle_queued() {
 fn anchored_popovers_keep_outer_window_margin() {
     let panels = [
         InputPopupPanel::Output,
+        InputPopupPanel::Lyrics,
         InputPopupPanel::Appearance,
         InputPopupPanel::QuickSettings,
         InputPopupPanel::ChatFilter,

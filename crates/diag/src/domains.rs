@@ -23,6 +23,7 @@ pub const BLIVE: Domain = Domain(0x0112);
 pub const OBS: Domain = Domain(0x0113);
 pub const BRIDGE: Domain = Domain(0x0114);
 pub const TTS: Domain = Domain(0x0115);
+pub const LYRICS: Domain = Domain(0x0116);
 /// Dependencies' `log` / `tracing` output.
 pub const EXTERNAL: Domain = Domain(0x01F0);
 
@@ -44,6 +45,7 @@ pub const ALL: &[(Domain, &str)] = &[
     (OBS, "obs."),
     (BRIDGE, "bridge."),
     (TTS, "tts."),
+    (LYRICS, "lyrics."),
     (EXTERNAL, "external."),
 ];
 

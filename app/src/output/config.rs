@@ -17,10 +17,11 @@ pub const SPOUT_ERROR_KEYS: [&str; 6] = [
 /// Syphon failures. Kept beside the Spout keys so every locale is checked.
 pub const SYPHON_ERROR_KEYS: [&str; 2] = ["output-syphon-start", "output-syphon-publish"];
 
-pub const KINDS: [WindowKind; 3] = [
+pub const KINDS: [WindowKind; 4] = [
     WindowKind::Display,
     WindowKind::History,
     WindowKind::Danmaku,
+    WindowKind::Lyrics,
 ];
 
 fn kind_index(kind: WindowKind) -> Option<usize> {
@@ -28,6 +29,7 @@ fn kind_index(kind: WindowKind) -> Option<usize> {
         WindowKind::Display => Some(0),
         WindowKind::History => Some(1),
         WindowKind::Danmaku => Some(2),
+        WindowKind::Lyrics => Some(3),
         _ => None,
     }
 }
@@ -35,7 +37,7 @@ fn kind_index(kind: WindowKind) -> Option<usize> {
 /// Live OBS bounding-box sizes per output window, kept outside persisted [`Settings`].
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RuntimeOutputSizes {
-    sizes: [Option<[u32; 2]>; 3],
+    sizes: [Option<[u32; 2]>; 4],
 }
 
 impl RuntimeOutputSizes {
@@ -66,6 +68,7 @@ pub struct OutputStatuses {
     pub display: LinkState,
     pub history: LinkState,
     pub danmaku: LinkState,
+    pub lyrics: LinkState,
 }
 
 impl Default for OutputStatuses {
@@ -74,6 +77,7 @@ impl Default for OutputStatuses {
             display: LinkState::Off,
             history: LinkState::Off,
             danmaku: LinkState::Off,
+            lyrics: LinkState::Off,
         }
     }
 }
@@ -84,6 +88,7 @@ impl OutputStatuses {
             WindowKind::Display => &self.display,
             WindowKind::History => &self.history,
             WindowKind::Danmaku => &self.danmaku,
+            WindowKind::Lyrics => &self.lyrics,
             _ => &self.display,
         }
     }
@@ -93,6 +98,7 @@ impl OutputStatuses {
             WindowKind::Display => &mut self.display,
             WindowKind::History => &mut self.history,
             WindowKind::Danmaku => &mut self.danmaku,
+            WindowKind::Lyrics => &mut self.lyrics,
             _ => return false,
         };
         if *slot != state {
@@ -104,7 +110,7 @@ impl OutputStatuses {
     }
 
     pub fn any_connecting(&self) -> bool {
-        [&self.display, &self.history, &self.danmaku]
+        [&self.display, &self.history, &self.danmaku, &self.lyrics]
             .into_iter()
             .any(|s| *s == LinkState::Connecting)
     }
@@ -115,15 +121,17 @@ pub fn settings_for(kind: WindowKind, s: &Settings) -> Option<&SpoutOutput> {
         WindowKind::Display => Some(&s.output.display),
         WindowKind::History => Some(&s.output.history),
         WindowKind::Danmaku => Some(&s.output.danmaku),
+        WindowKind::Lyrics => Some(&s.output.lyrics),
         _ => None,
     }
 }
 
 /// Whether `kind`'s window has someone to show: always, except the separate
-/// danmaku window while `separate` is off.
+/// danmaku window while `separate` is off, and lyrics while lyrics mode/window/output is off.
 pub(crate) fn active_window(kind: WindowKind, s: &Settings) -> bool {
     match kind {
         WindowKind::Danmaku => s.history.chat.separate,
+        WindowKind::Lyrics => crate::windows::lyrics_active(s),
         _ => true,
     }
 }
@@ -134,9 +142,7 @@ pub fn name_conflicts(kind: WindowKind, s: &Settings) -> bool {
     };
     KINDS
         .into_iter()
-        .filter(|other| {
-            *other != kind && (*other != WindowKind::Danmaku || s.history.chat.separate)
-        })
+        .filter(|other| *other != kind && active_window(*other, s))
         .filter_map(|other| settings_for(other, s))
         .any(|other| {
             output.enabled

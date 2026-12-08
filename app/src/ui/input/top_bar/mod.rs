@@ -24,10 +24,12 @@ use crate::ui::{I18N, InputPopupPanel, LinkState};
 use crate::windows::WindowKind;
 
 mod appearance;
+mod lyrics;
 mod output;
 mod windows;
 
 pub(super) use appearance::{appearance_card, character_card, mode_card};
+pub(super) use lyrics::{lyrics_card, lyrics_status_capsule};
 pub(super) use output::live_windows_card;
 pub(super) use windows::title_bar;
 
@@ -103,6 +105,7 @@ pub(super) fn unlock_badge_button(ui: Ui) -> AnyView {
                     &mut s.overlays.peer_display,
                     &mut s.overlays.history,
                     &mut s.overlays.danmaku,
+                    &mut s.overlays.lyrics,
                 ] {
                     o.lock = Lock::Interactive;
                 }

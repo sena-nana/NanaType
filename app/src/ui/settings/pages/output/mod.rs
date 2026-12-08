@@ -16,6 +16,7 @@ pub(super) fn output(ui: Ui) -> AnyView {
     senders.extend(
         [
             spout::spout_rows(ui, WindowKind::Display, "output-display", None),
+            spout::spout_rows(ui, WindowKind::Lyrics, "output-lyrics", None),
             spout::spout_rows(ui, WindowKind::History, "output-history", None),
             spout::spout_rows(
                 ui,

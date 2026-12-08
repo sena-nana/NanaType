@@ -13,8 +13,9 @@ use crate::{
     windows::WindowKind,
 };
 
-const WINDOWS: [WindowKind; 3] = [
+const WINDOWS: [WindowKind; 4] = [
     WindowKind::Display,
+    WindowKind::Lyrics,
     WindowKind::History,
     WindowKind::Danmaku,
 ];
@@ -61,8 +62,12 @@ impl Action {
         match self {
             Self::Skin(id) => Msg::Edit(Box::new(move |s| s.skin.id = id)),
             Self::AdjustSkin => Msg::Window(WindowMsg::SettingsTarget {
-                page: crate::ui::settings::Page::LookPlayback,
-                subtab: 0,
+                page: if kind == WindowKind::Lyrics {
+                    crate::ui::settings::Page::StreamExtend
+                } else {
+                    crate::ui::settings::Page::LookPlayback
+                },
+                subtab: if kind == WindowKind::Lyrics { 3 } else { 0 },
                 advanced: false,
             }),
             Self::VerticalText => Msg::Edit(Box::new(move |s| {
@@ -131,7 +136,7 @@ impl Snapshot {
                     && self.settings.general.input_mode != InputMode::Mirror
             }
             Action::ClearDisplay => self.kind == WindowKind::Display,
-            Action::VerticalText => self.kind == WindowKind::Display,
+            Action::VerticalText => matches!(self.kind, WindowKind::Display | WindowKind::Lyrics),
             Action::Avatar | Action::Name | Action::Time => {
                 matches!(self.kind, WindowKind::History | WindowKind::Danmaku)
             }
@@ -460,7 +465,7 @@ mod tests {
                 assert!(!items.iter().any(|i| matches!(i, MenuItemKind::MenuItem(i) if registered_action(i.id()) == Some(MenuAction::Overlay { kind, action: Action::ClearHistory }))));
                 assert_eq!(
                     items.iter().any(|i| matches!(i, MenuItemKind::Check(i) if registered_action(i.id()) == Some(MenuAction::Overlay { kind, action: Action::VerticalText }) && !i.is_checked())),
-                    kind == WindowKind::Display
+                    matches!(kind, WindowKind::Display | WindowKind::Lyrics)
                 );
             }
         }

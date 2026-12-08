@@ -15,6 +15,7 @@ pub struct SessionController {
     pub core: Core,
     pub scheduler: Scheduler,
     pub speech: super::speech::Speech,
+    pub lyrics: super::lyrics::LyricsController,
     pub tts: super::tts::Narrator<super::tts::Lazy>,
     pub audio: AudioHandle,
     pub bank: Bank,

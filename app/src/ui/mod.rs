@@ -297,10 +297,11 @@ pub enum InputPopupPanel {
     Character = 17,
     Playbook = 18,
     ChatFilter = 19,
+    Lyrics = 20,
 }
 
 impl InputPopupPanel {
-    pub(crate) const ALL: [Self; 20] = [
+    pub(crate) const ALL: [Self; 21] = [
         Self::None,
         Self::Stickers,
         Self::Phrases,
@@ -321,6 +322,7 @@ impl InputPopupPanel {
         Self::Character,
         Self::Playbook,
         Self::ChatFilter,
+        Self::Lyrics,
     ];
 
     pub const fn is_open(self) -> bool {
@@ -392,6 +394,7 @@ impl InputPopupPanel {
             Self::Character => (320.0, 280.0),
             Self::Playbook => (540.0, 420.0),
             Self::ChatFilter => (320.0, 176.0),
+            Self::Lyrics => (380.0, 440.0),
         }
     }
 }

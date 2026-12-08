@@ -355,6 +355,7 @@ pub struct Overlays {
     pub peer_display: OverlaySettings,
     pub history: OverlaySettings,
     pub danmaku: OverlaySettings,
+    pub lyrics: OverlaySettings,
 }
 
 impl Default for Overlays {
@@ -365,6 +366,7 @@ impl Default for Overlays {
             peer_display: OverlaySettings::default(),
             history: OverlaySettings::default(),
             danmaku: OverlaySettings::default(),
+            lyrics: OverlaySettings::default(),
         }
     }
 }
@@ -377,11 +379,12 @@ impl Overlays {
             self.peer_display.lock,
             self.history.lock,
             self.danmaku.lock,
+            self.lyrics.lock,
         ]
         .contains(&Lock::Locked)
     }
 
-    /// Lock the display, partner, history and danmaku overlays (clicks pass
+    /// Lock the display, partner, history, danmaku and lyrics overlays (clicks pass
     /// through them), or unlock them all when any broadcast overlay is locked.
     pub fn toggle_lock(&mut self) {
         let lock = if self.any_locked() {
@@ -394,6 +397,7 @@ impl Overlays {
             &mut self.peer_display,
             &mut self.history,
             &mut self.danmaku,
+            &mut self.lyrics,
         ] {
             o.lock = lock;
         }
@@ -407,6 +411,7 @@ impl Overlays {
             &mut self.peer_display,
             &mut self.history,
             &mut self.danmaku,
+            &mut self.lyrics,
         ] {
             if let Some([w, h]) = o.size.as_mut() {
                 clamp_f32(w, 760.0, 160.0, 8192.0, &mut dirty);
@@ -532,6 +537,14 @@ fn default_danmaku_output() -> SpoutOutput {
     }
 }
 
+fn default_lyrics_output() -> SpoutOutput {
+    SpoutOutput {
+        enabled: false,
+        name: "NanaType Lyrics".into(),
+        ..SpoutOutput::default()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct OutputSettings {
@@ -542,6 +555,8 @@ pub struct OutputSettings {
     pub history: SpoutOutput,
     #[serde(default = "default_danmaku_output")]
     pub danmaku: SpoutOutput,
+    #[serde(default = "default_lyrics_output")]
+    pub lyrics: SpoutOutput,
     pub obs: ObsLink,
 }
 
@@ -560,6 +575,7 @@ impl Default for OutputSettings {
                 ..SpoutOutput::default()
             },
             danmaku: default_danmaku_output(),
+            lyrics: default_lyrics_output(),
             obs: ObsLink::default(),
         }
     }
@@ -576,9 +592,14 @@ impl OutputSettings {
             self.partners.push(partner_output(self.partners.len()));
             dirty = true;
         }
-        for out in [&mut self.display, &mut self.history, &mut self.danmaku]
-            .into_iter()
-            .chain(self.partners.iter_mut())
+        for out in [
+            &mut self.display,
+            &mut self.history,
+            &mut self.danmaku,
+            &mut self.lyrics,
+        ]
+        .into_iter()
+        .chain(self.partners.iter_mut())
         {
             super::trim_take(&mut out.name, 255, &mut dirty);
             let obs_trimmed: String = out.obs_source.chars().take(255).collect();
@@ -593,6 +614,10 @@ impl OutputSettings {
         }
         if self.danmaku.name.is_empty() {
             self.danmaku.name = default_danmaku_output().name;
+            dirty = true;
+        }
+        if self.lyrics.name.is_empty() {
+            self.lyrics.name = default_lyrics_output().name;
             dirty = true;
         }
         super::trim_take(&mut self.obs.host, 255, &mut dirty);

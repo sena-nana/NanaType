@@ -370,9 +370,9 @@ pub(super) fn wrap_text_overlay(
 ) -> AnyView {
     let initial_shrink = ui.skin.with_untracked(|s| {
         s.dialogue.overflow.unwrapped()
-            && !ui.settings.with_untracked(|settings| {
-                crate::canvas::Canvas::Display.vertical_text(settings, s)
-            })
+            && !ui
+                .settings
+                .with_untracked(|settings| ui.display_canvas.vertical_text(settings, s))
     });
     widget(
         Stack::column(0.)

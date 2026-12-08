@@ -52,7 +52,7 @@ pub fn desired(kind: WindowKind, skin: &Skin, s: &Settings, input_visible: bool)
             WindowKind::Input | WindowKind::Settings | WindowKind::Script
         ) || matches!(
             kind,
-            WindowKind::History | WindowKind::Danmaku | WindowKind::Display
+            WindowKind::History | WindowKind::Danmaku | WindowKind::Display | WindowKind::Lyrics
         ) && lock != Lock::Locked,
         shadow,
         size: size_of(kind, skin, s),
@@ -64,7 +64,11 @@ pub fn desired(kind: WindowKind, skin: &Skin, s: &Settings, input_visible: bool)
 pub fn pins_size(kind: WindowKind, resizable: bool) -> bool {
     match kind {
         WindowKind::Input | WindowKind::Settings | WindowKind::Script => false,
-        WindowKind::Display | WindowKind::History | WindowKind::Danmaku if resizable => false,
+        WindowKind::Display | WindowKind::Lyrics | WindowKind::History | WindowKind::Danmaku
+            if resizable =>
+        {
+            false
+        }
         _ => true,
     }
 }
@@ -403,6 +407,7 @@ impl WindowManager {
                     (x + compact_edge, y + compact_margin)
                 }
             }
+            WindowKind::Lyrics => (x + (w - sw) / 2.0, y + margin),
             WindowKind::History => (x + w - sw - margin, y + (h - sh) / 2.0),
             WindowKind::Danmaku => (x + margin, y + (h - sh) / 2.0),
             WindowKind::Settings => (x + (w - sw) / 2.0, y + (h - sh) / 2.0),
@@ -487,9 +492,22 @@ impl WindowManager {
                 continue;
             }
 
+            let lyrics_active = super::lyrics_active(settings);
+            if kind == WindowKind::Lyrics && !lyrics_active {
+                if let Some(slot) = self.slots.get_mut(&kind)
+                    && slot.ready
+                    && !slot.closing
+                {
+                    slot.closing = true;
+                    out.push(WindowCommand::Close(kind.id()));
+                }
+                continue;
+            }
+
             let wants_open = match kind {
                 WindowKind::Input => false, // Primary window opens at startup.
                 WindowKind::Display | WindowKind::History => input_open,
+                WindowKind::Lyrics => input_open && lyrics_active,
                 WindowKind::Danmaku => input_open && settings.history.chat.separate,
                 WindowKind::Script => input_open && self.script_wanted,
                 WindowKind::Quick => {

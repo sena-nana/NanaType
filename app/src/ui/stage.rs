@@ -56,6 +56,7 @@ pub struct Stage {
     pub settings: Signal<Arc<Settings>>,
     /// Unsaved personalization fields of the skin previews, by skin id.
     pub skin_drafts: Signal<HashMap<String, super::preview::Draft>>,
+    pub display_canvas: Canvas,
     pub log_canvas: Canvas,
     pub history_width: Signal<f32>,
     pub history_height: Signal<f32>,
@@ -135,6 +136,16 @@ pub struct Stage {
     pub text_scroll: Signal<super::overflow::Scroll>,
     pub display_size: Signal<[f32; 2]>,
     pub text_area_height: Signal<f32>,
+    /// Independent display track signals for the Lyrics window (`Canvas::Lyrics`).
+    pub lyrics_skin: Signal<Arc<Skin>>,
+    pub lyrics_display: Signal<Arc<DisplayView>>,
+    pub lyrics_track: super::dialogue::DisplayTrackState,
+    pub lyrics_now: Signal<u64>,
+    pub lyrics_size: Signal<[f32; 2]>,
+    pub lyrics_text_area_height: Signal<f32>,
+    pub lyrics_text_node: NodeRef,
+    pub lyrics_text_port: NodeRef,
+    pub lyrics_text_scroll: Signal<super::overflow::Scroll>,
     /// Views the running plugins mount on the display and history.
     pub plugin_views: Signal<Arc<HashMap<String, nanatype_plugins::PluginUpdate>>>,
 }
@@ -165,6 +176,8 @@ impl Stage {
         let preview_name = speaker.name.clone();
         let entrance_view = Arc::new(DisplayView::empty(entrance));
         let track = super::dialogue::DisplayTrackState::new(entrance_view.clone());
+        let lyrics_view = Arc::new(DisplayView::empty(entrance));
+        let lyrics_track = super::dialogue::DisplayTrackState::new(lyrics_view.clone());
         Self {
             speaker: signal(speaker),
             chrome_dark: signal(crate::skin_theme::dark_mode(
@@ -176,12 +189,13 @@ impl Stage {
             locale: signal(locale),
             settings: signal(settings),
             skin_drafts: signal(HashMap::new()),
+            display_canvas: Canvas::Display,
             log_canvas: Canvas::History,
             history_width: signal(0.0),
             history_height: signal(0.0),
             danmaku_width: signal(0.0),
             danmaku_height: signal(0.0),
-            skin: signal(skin),
+            skin: signal(skin.clone()),
             display: signal(entrance_view),
             track,
             preview_display: signal(Arc::new(DisplayView::empty(entrance))),
@@ -218,6 +232,15 @@ impl Stage {
             text_scroll: signal(super::overflow::Scroll::default()),
             display_size: signal([0.0; 2]),
             text_area_height: signal(0.),
+            lyrics_skin: signal(skin),
+            lyrics_display: signal(lyrics_view),
+            lyrics_track,
+            lyrics_now: signal(crate::clock::now_ms()),
+            lyrics_size: signal([0.0; 2]),
+            lyrics_text_area_height: signal(0.),
+            lyrics_text_node: node_ref(),
+            lyrics_text_port: node_ref(),
+            lyrics_text_scroll: signal(super::overflow::Scroll::default()),
             plugin_views: signal(Arc::new(HashMap::new())),
         }
     }
@@ -235,6 +258,23 @@ impl Stage {
             history_height: self.danmaku_height,
             history_search: self.danmaku_search,
             history_search_field: self.danmaku_search_field,
+            ..self
+        }
+    }
+
+    /// View of this state whose dialogue box draws the lyrics stream on [`Canvas::Lyrics`].
+    pub fn lyrics_display(self) -> Self {
+        Self {
+            display_canvas: Canvas::Lyrics,
+            skin: self.lyrics_skin,
+            display: self.lyrics_display,
+            track: self.lyrics_track,
+            now: self.lyrics_now,
+            display_size: self.lyrics_size,
+            text_area_height: self.lyrics_text_area_height,
+            text_node: self.lyrics_text_node,
+            text_port: self.lyrics_text_port,
+            text_scroll: self.lyrics_text_scroll,
             ..self
         }
     }

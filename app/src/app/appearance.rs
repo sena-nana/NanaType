@@ -10,6 +10,7 @@ pub struct AppearanceState {
     pub registry: SkinRegistry,
     pub loaded: LoadedSkin,
     pub skin: Arc<Skin>,
+    pub lyrics_skin: Arc<Skin>,
     pub theme: Arc<CompiledTheme>,
     pub output_theme: Arc<CompiledTheme>,
     pub system_dark: bool,
@@ -205,76 +206,17 @@ impl super::App {
     /// Built-in fonts (`builtin:`) are kept registered across skins that
     /// share them; a file named by several roles is registered once.
     pub(super) fn register_fonts(&mut self) {
-        self.appearance.fonts.clear();
-        let f = self.appearance.loaded.skin.fonts.clone();
-        let files = self.appearance.loaded.files.clone();
-        let roles = [&f.body, &f.name, &f.accent];
-        let mut wanted: Vec<String> = roles
-            .iter()
-            .copied()
-            .chain(f.latin.as_ref())
-            .filter_map(|s| s.file.clone())
-            .filter(|p| nanatype_theme::is_builtin_font(p))
-            .collect();
-        if let Some(p) = self
-            .settings
-            .skin
-            .personalizations
-            .get(&self.settings.skin.id)
-        {
-            for family in [&p.display.font_family, &p.history.font_family]
-                .into_iter()
-                .flatten()
-            {
-                for font in nanatype_theme::BuiltinFonts::shipped().fonts() {
-                    if font
-                        .family()
-                        .is_some_and(|f| f.eq_ignore_ascii_case(family))
-                    {
-                        wanted.push(format!("builtin:{}", font.path));
-                    }
-                }
-            }
-        }
-        let mut errors = self.appearance.builtin_fonts.sync(
-            wanted.iter().map(String::as_str),
-            nanatype_theme::builtin_font,
-            crate::skin_fonts::register_with_nana_ui,
+        let (families, latin, errors) = register_skin_fonts(
+            &self.appearance.loaded,
+            self.settings
+                .skin
+                .personalizations
+                .get(&self.settings.skin.id),
+            &mut self.appearance.fonts,
+            &mut self.appearance.builtin_fonts,
         );
-        let mut families = [None, None, None, None];
-        let mut packaged: HashMap<String, Option<String>> = HashMap::new();
-        for (i, spec) in roles.into_iter().chain(f.latin.as_ref()).enumerate() {
-            let Some(file) = &spec.file else {
-                continue;
-            };
-            if nanatype_theme::is_builtin_font(file) {
-                // Not in this build: None, and the role keeps its families.
-                families[i] = self.appearance.builtin_fonts.family(file);
-                continue;
-            }
-            if let Some(family) = packaged.get(file) {
-                families[i] = family.clone();
-                continue;
-            }
-            let family = match files.read(file) {
-                Ok(bytes) => match self.appearance.fonts.add_bytes(bytes) {
-                    Ok(registration) => registration.families().first().cloned(),
-                    Err(e) => {
-                        errors.push(format!("{file}: {e}"));
-                        None
-                    }
-                },
-                Err(e) => {
-                    errors.push(e.to_string());
-                    None
-                }
-            };
-            packaged.insert(file.clone(), family.clone());
-            families[i] = family;
-        }
-        self.appearance.skin_latin_family = families[3].take();
-        self.appearance.skin_families =
-            [families[0].take(), families[1].take(), families[2].take()];
+        self.appearance.skin_families = families;
+        self.appearance.skin_latin_family = latin;
         for e in errors {
             self.notice(e, true);
         }
@@ -329,6 +271,34 @@ impl super::App {
             crate::clock::now_ms(),
         );
         self.apply_effects(fx);
+        self.apply_lyrics_skin();
+    }
+
+    pub(super) fn apply_lyrics_skin(&mut self) {
+        let single_line = self
+            .settings
+            .lyrics
+            .single_line
+            .resolve(self.settings.skin.single_line);
+        let skin = if single_line == self.settings.skin.single_line {
+            self.appearance.skin.clone()
+        } else {
+            let mut next = (*self.appearance.skin).clone();
+            next.dialogue.overflow = if single_line {
+                nanatype_model::Overflow::Ticker
+            } else {
+                self.settings
+                    .skin
+                    .overrides
+                    .overflow
+                    .unwrap_or(self.appearance.loaded.skin.dialogue.overflow)
+            };
+            Arc::new(next)
+        };
+        if skin.as_ref() != self.appearance.lyrics_skin.as_ref() {
+            self.appearance.lyrics_skin = skin.clone();
+            self.ui.lyrics_skin.set(skin);
+        }
     }
 
     /// How much `kind` zooms its content now ([`crate::windows::zoom`]).
@@ -375,6 +345,7 @@ impl super::App {
     pub(super) fn apply_saved_sizes(&mut self) {
         for kind in [
             crate::windows::WindowKind::Display,
+            crate::windows::WindowKind::Lyrics,
             crate::windows::WindowKind::History,
             crate::windows::WindowKind::Danmaku,
         ] {
@@ -406,4 +377,79 @@ impl super::App {
         self.ui.chrome_contrast.set(chrome.high_contrast);
         self.tint_captions();
     }
+}
+
+fn register_skin_fonts(
+    loaded: &LoadedSkin,
+    personalization: Option<&nanatype_settings::SkinPersonalization>,
+    fonts: &mut nana_ui::HostFontScope,
+    builtin_fonts: &mut crate::skin_fonts::BuiltinFontSet<nana_ui::HostFontScope>,
+) -> ([Option<String>; 3], Option<String>, Vec<String>) {
+    fonts.clear();
+    let f = loaded.skin.fonts.clone();
+    let files = loaded.files.clone();
+    let roles = [&f.body, &f.name, &f.accent];
+    let mut wanted: Vec<String> = roles
+        .iter()
+        .copied()
+        .chain(f.latin.as_ref())
+        .filter_map(|s| s.file.clone())
+        .filter(|p| nanatype_theme::is_builtin_font(p))
+        .collect();
+    if let Some(p) = personalization {
+        for family in [&p.display.font_family, &p.history.font_family]
+            .into_iter()
+            .flatten()
+        {
+            for font in nanatype_theme::BuiltinFonts::shipped().fonts() {
+                if font
+                    .family()
+                    .is_some_and(|f| f.eq_ignore_ascii_case(family))
+                {
+                    wanted.push(format!("builtin:{}", font.path));
+                }
+            }
+        }
+    }
+    let mut errors = builtin_fonts.sync(
+        wanted.iter().map(String::as_str),
+        nanatype_theme::builtin_font,
+        crate::skin_fonts::register_with_nana_ui,
+    );
+    let mut families = [None, None, None, None];
+    let mut packaged: HashMap<String, Option<String>> = HashMap::new();
+    for (i, spec) in roles.into_iter().chain(f.latin.as_ref()).enumerate() {
+        let Some(file) = &spec.file else {
+            continue;
+        };
+        if nanatype_theme::is_builtin_font(file) {
+            families[i] = builtin_fonts.family(file);
+            continue;
+        }
+        if let Some(family) = packaged.get(file) {
+            families[i] = family.clone();
+            continue;
+        }
+        let family = match files.read(file) {
+            Ok(bytes) => match fonts.add_bytes(bytes) {
+                Ok(registration) => registration.families().first().cloned(),
+                Err(e) => {
+                    errors.push(format!("{file}: {e}"));
+                    None
+                }
+            },
+            Err(e) => {
+                errors.push(e.to_string());
+                None
+            }
+        };
+        packaged.insert(file.clone(), family.clone());
+        families[i] = family;
+    }
+    let latin = families[3].take();
+    (
+        [families[0].take(), families[1].take(), families[2].take()],
+        latin,
+        errors,
+    )
 }

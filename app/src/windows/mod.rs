@@ -28,6 +28,7 @@ pub use quick::*;
 pub enum WindowKind {
     Input,
     Display,
+    Lyrics,
     History,
     /// Viewer danmaku & events log shown when `history.chat.separate` is on.
     Danmaku,
@@ -82,6 +83,14 @@ const DISPLAY_META: WindowMeta = WindowMeta {
     diag_code: 1,
     canvas: Some(Canvas::Display),
 };
+const LYRICS_META: WindowMeta = WindowMeta {
+    id: WindowId(18),
+    tag: "nt.lyrics",
+    key: "lyrics",
+    title_key: "window-lyrics",
+    diag_code: 16,
+    canvas: Some(Canvas::Lyrics),
+};
 const HISTORY_META: WindowMeta = WindowMeta {
     id: WindowId(3),
     tag: "nt.history",
@@ -132,12 +141,19 @@ const TRAY_HINT_META: WindowMeta = WindowMeta {
 };
 
 impl WindowKind {
-    pub const OVERLAYS: [Self; 4] = [Self::Input, Self::Display, Self::History, Self::Danmaku];
+    pub const OVERLAYS: [Self; 5] = [
+        Self::Input,
+        Self::Display,
+        Self::Lyrics,
+        Self::History,
+        Self::Danmaku,
+    ];
 
     pub const fn meta(self) -> WindowMeta {
         match self {
             Self::Input => INPUT_META,
             Self::Display => DISPLAY_META,
+            Self::Lyrics => LYRICS_META,
             Self::History => HISTORY_META,
             Self::Danmaku => DANMAKU_META,
             Self::Script => SCRIPT_META,
@@ -152,9 +168,10 @@ impl WindowKind {
     }
 
     /// Windows the app manages, in reconcile order.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Input,
         Self::Display,
+        Self::Lyrics,
         Self::History,
         Self::Danmaku,
         Self::Script,
@@ -166,6 +183,7 @@ impl WindowKind {
     pub const fn from_id(id: WindowId) -> Option<Self> {
         const INPUT_ID: u64 = INPUT_META.id.0;
         const DISPLAY_ID: u64 = DISPLAY_META.id.0;
+        const LYRICS_ID: u64 = LYRICS_META.id.0;
         const HISTORY_ID: u64 = HISTORY_META.id.0;
         const DANMAKU_ID: u64 = DANMAKU_META.id.0;
         const SCRIPT_ID: u64 = SCRIPT_META.id.0;
@@ -175,6 +193,7 @@ impl WindowKind {
         match id.0 {
             INPUT_ID => Some(Self::Input),
             DISPLAY_ID => Some(Self::Display),
+            LYRICS_ID => Some(Self::Lyrics),
             HISTORY_ID => Some(Self::History),
             DANMAKU_ID => Some(Self::Danmaku),
             SCRIPT_ID => Some(Self::Script),
@@ -222,6 +241,7 @@ impl WindowKind {
         match self {
             Self::Input => Some(&mut s.overlays.input),
             Self::Display => Some(&mut s.overlays.display),
+            Self::Lyrics => Some(&mut s.overlays.lyrics),
             Self::History => Some(&mut s.overlays.history),
             Self::Danmaku => Some(&mut s.overlays.danmaku),
             Self::Script | Self::Settings | Self::Quick | Self::TrayHint => None,
@@ -296,6 +316,11 @@ impl WindowKind {
             self.material()
         }
     }
+}
+
+/// Whether the independent lyrics window or its Spout/Syphon output is active.
+pub(crate) fn lyrics_active(s: &Settings) -> bool {
+    s.lyrics.enabled || s.overlays.lyrics.visible || s.output.lyrics.enabled
 }
 
 #[cfg(test)]

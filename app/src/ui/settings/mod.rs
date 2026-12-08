@@ -123,6 +123,7 @@ impl Page {
                 "settings-subtab-output",
                 "settings-subtab-integrations",
                 "settings-subtab-packages",
+                "settings-subtab-lyrics",
             ],
             Self::General | Self::RolesProfiles | Self::About => &[],
         }

@@ -54,17 +54,36 @@ pub struct PageText {
     pub glyphs: Vec<Glyph>,
 }
 
-static PUBLISHED: Mutex<Option<Arc<PageText>>> = Mutex::new(None);
+static PUBLISHED: Mutex<[Option<Arc<PageText>>; 2]> = Mutex::new([None, None]);
 
-/// Record the page the typewriter just built.
-pub fn publish(page: PageText) {
-    if let Ok(mut slot) = PUBLISHED.lock() {
-        *slot = Some(Arc::new(page));
+fn canvas_slot(canvas: crate::canvas::Canvas) -> usize {
+    match canvas {
+        crate::canvas::Canvas::Lyrics => 1,
+        _ => 0,
     }
 }
 
+/// Record the page the typewriter just built for `canvas`.
+pub fn publish_for(canvas: crate::canvas::Canvas, page: PageText) {
+    if let Ok(mut slots) = PUBLISHED.lock() {
+        slots[canvas_slot(canvas)] = Some(Arc::new(page));
+    }
+}
+
+pub fn published_for(canvas: crate::canvas::Canvas) -> Option<Arc<PageText>> {
+    PUBLISHED
+        .lock()
+        .ok()
+        .and_then(|slots| slots[canvas_slot(canvas)].clone())
+}
+
+/// Record the page the typewriter just built.
+pub fn publish(page: PageText) {
+    publish_for(crate::canvas::Canvas::Display, page);
+}
+
 pub fn published() -> Option<Arc<PageText>> {
-    PUBLISHED.lock().ok().and_then(|slot| slot.clone())
+    published_for(crate::canvas::Canvas::Display)
 }
 
 /// Pair the graphemes of `text` with a reveal plan's times (one per

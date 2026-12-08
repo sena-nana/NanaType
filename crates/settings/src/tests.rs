@@ -1997,3 +1997,46 @@ fn partial_nanalive_json_preserves_nanalive_defaults() {
     assert_eq!(s.integrations.nanalive.port, NANALIVE_PORT);
     assert_eq!(s.integrations.nanalive.mouth_param, "ParamMouthOpenY");
 }
+
+#[test]
+fn v13_without_lyrics_loads_defaults_and_sanitizes_lyrics_settings() {
+    let mut s: Settings = serde_json::from_str(r#"{"schema":13}"#).unwrap();
+    assert!(!s.lyrics.enabled);
+    assert_eq!(s.lyrics.pause_hide_secs, 3);
+    assert_eq!(s.lyrics.providers, LyricsProvider::ALL);
+    assert_eq!(s.output.lyrics.name, "NanaType Lyrics");
+    assert!(!s.overlays.lyrics.visible);
+
+    s.lyrics.pause_hide_secs = 999;
+    s.lyrics.interlude_gap_ms = 500;
+    s.lyrics.providers = vec![
+        LyricsProvider::Netease,
+        LyricsProvider::Netease,
+        LyricsProvider::Lrclib,
+    ];
+    s.lyrics.blocked_apps = vec![
+        "  chrome.exe ".into(),
+        "CHROME.EXE".into(),
+        "".into(),
+        "msedge.exe".into(),
+    ];
+    s.output.lyrics.name = "   ".into();
+    assert!(s.sanitize());
+    assert_eq!(s.lyrics.pause_hide_secs, 60);
+    assert_eq!(s.lyrics.interlude_gap_ms, 2_000);
+    assert_eq!(
+        s.lyrics.providers,
+        vec![LyricsProvider::Netease, LyricsProvider::Lrclib]
+    );
+    assert_eq!(
+        s.lyrics.blocked_apps,
+        vec!["chrome.exe".to_string(), "msedge.exe".to_string()]
+    );
+    assert_eq!(s.output.lyrics.name, "NanaType Lyrics");
+
+    s.overlays.toggle_lock();
+    assert_eq!(s.overlays.lyrics.lock, Lock::Locked);
+    assert!(s.overlays.any_locked());
+    s.overlays.toggle_lock();
+    assert_eq!(s.overlays.lyrics.lock, Lock::Interactive);
+}

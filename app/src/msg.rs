@@ -49,6 +49,7 @@ pub enum GlobalAction {
     NextCharacter,
     PrevCharacter,
     NextProfile,
+    ToggleLyrics,
     /// Quick phrase `n` (Settings › Assets), inserted or sent like its menu
     /// item. Not in [`Self::ALL`]: phrases come and go with the settings.
     Phrase(usize),
@@ -61,7 +62,7 @@ pub enum GlobalAction {
 
 impl GlobalAction {
     /// The fixed actions, in the order the Hotkeys page lists them.
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 17] = [
         Self::Summon,
         Self::QuickInput,
         Self::ShowChat,
@@ -75,6 +76,7 @@ impl GlobalAction {
         Self::ToggleOverlays,
         Self::ToggleHistory,
         Self::ToggleLock,
+        Self::ToggleLyrics,
         Self::NextCharacter,
         Self::PrevCharacter,
         Self::NextProfile,
@@ -108,6 +110,7 @@ impl GlobalAction {
             Self::ToggleLock => "hotkeys-toggle-lock",
             Self::Replay => "hotkeys-replay",
             Self::ToggleHistory => "hotkeys-toggle-history",
+            Self::ToggleLyrics => "hotkeys-toggle-lyrics",
             Self::NextCharacter => "hotkeys-next-character",
             Self::PrevCharacter => "hotkeys-prev-character",
             Self::NextProfile => "hotkeys-next-profile",
@@ -168,6 +171,7 @@ impl GlobalAction {
             Self::ToggleLock => Msg::Edit(Box::new(|s: &mut Settings| s.overlays.toggle_lock())),
             Self::Replay => Msg::Core(Cmd::Replay),
             Self::ToggleHistory => Msg::Window(WindowMsg::Toggle(WindowKind::History)),
+            Self::ToggleLyrics => Msg::Lyrics(LyricsMsg::ToggleEnabled),
             Self::NextCharacter => {
                 Msg::Edit(Box::new(|s: &mut Settings| s.general.cycle_character(1)))
             }
@@ -198,6 +202,7 @@ impl GlobalAction {
             Self::ToggleLock => h.toggle_lock.as_ref(),
             Self::Replay => h.replay.as_ref(),
             Self::ToggleHistory => h.toggle_history.as_ref(),
+            Self::ToggleLyrics => h.toggle_lyrics.as_ref(),
             Self::NextCharacter => h.next_character.as_ref(),
             Self::PrevCharacter => h.prev_character.as_ref(),
             Self::NextProfile => h.next_profile.as_ref(),
@@ -249,6 +254,7 @@ impl GlobalAction {
             Self::ToggleLock => &mut h.toggle_lock,
             Self::Replay => &mut h.replay,
             Self::ToggleHistory => &mut h.toggle_history,
+            Self::ToggleLyrics => &mut h.toggle_lyrics,
             Self::NextCharacter => &mut h.next_character,
             Self::PrevCharacter => &mut h.prev_character,
             Self::NextProfile => &mut h.next_profile,
@@ -397,6 +403,10 @@ pub enum FileTarget {
     ImportSettings,
     /// A text file to import as a script.
     ScriptFile,
+    /// A `.lrc` file to bind manually to the current track.
+    LyricsFile,
+    /// A folder of local `.lrc` / audio-matched lyrics files.
+    LyricsFolder,
     /// A font file to import (see [`FontImportFor`]).
     ImportFont,
 }
@@ -506,6 +516,20 @@ pub enum Msg {
     History(HistoryMsg),
     Backup(BackupMsg),
     Profile(ProfileMsg),
+    Lyrics(LyricsMsg),
+}
+
+pub enum LyricsMsg {
+    ToggleEnabled,
+    Event(nanatype_lyrics::LyricsEvent),
+    NudgeOffset(i32),
+    ResetOffset,
+    SelectCandidate(usize),
+    RefreshSearch,
+    ClearManualFile,
+    SetManualFile(std::path::PathBuf),
+    ClearCache,
+    Tick(u64),
 }
 
 pub enum SpeechMsg {

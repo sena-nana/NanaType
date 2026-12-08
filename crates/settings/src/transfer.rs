@@ -53,6 +53,7 @@ const LOCAL: &[&str] = &[
     "/general/profile",
     "/hotkeys/profiles",
     "/assets/sticker_dirs",
+    "/lyrics/local_dir",
 ];
 
 /// Integration services, their hosts, ports and channels: kept from this

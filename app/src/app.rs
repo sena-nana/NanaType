@@ -10,6 +10,7 @@ mod editor;
 mod fonts;
 pub mod integrations;
 mod live;
+pub mod lyrics;
 pub mod media;
 pub mod obs;
 mod packages;
@@ -47,8 +48,8 @@ use nanatype_theme::SkinRegistry;
 use crate::chat::ChatMessage;
 use crate::clock;
 use crate::msg::{
-    ChatMsg, EditorMsg, FileTarget, GlobalAction, Msg, NoticeSource, PackageMsg, SkinMsg,
-    StickerMsg, WindowMsg,
+    ChatMsg, EditorMsg, FileTarget, GlobalAction, LyricsMsg, Msg, NoticeSource, PackageMsg,
+    SkinMsg, StickerMsg, WindowMsg,
 };
 use crate::output::OutputManager;
 use crate::paths::Paths;
@@ -204,8 +205,9 @@ impl App {
         );
         let appearance = AppearanceState {
             registry,
-            loaded: loaded.clone(),
-            skin,
+            loaded,
+            skin: skin.clone(),
+            lyrics_skin: skin,
             theme,
             output_theme,
             system_dark,
@@ -230,6 +232,12 @@ impl App {
             core,
             scheduler: workers.scheduler,
             speech: speech::Speech::new(&paths.data, post.clone()),
+            lyrics: lyrics::LyricsController::new(
+                paths.config.clone(),
+                paths.cache.clone(),
+                &settings,
+                post.clone(),
+            ),
             tts: tts::Narrator::new(tts::Lazy::new(post.clone(), workers.audio.clone())),
             audio: workers.audio,
             bank: sounds::default_key_bank(),
@@ -393,6 +401,7 @@ impl App {
         self.notice_unseen_crash();
         self.archive_start();
         self.speech_start();
+        self.lyrics_start();
         self.backup_start();
     }
 
@@ -498,6 +507,7 @@ impl App {
                 )
                 .visible,
                 display: s.overlays.display.visible,
+                lyrics: s.lyrics.enabled,
                 locked,
                 tooltip,
                 badge: crate::services::tray::Badge {
@@ -721,6 +731,7 @@ impl App {
                 WindowKind::Input,
                 WindowKind::Script,
                 WindowKind::Display,
+                WindowKind::Lyrics,
                 WindowKind::History,
                 WindowKind::Danmaku,
                 WindowKind::Settings,
@@ -738,6 +749,8 @@ impl App {
                 self.register_fonts();
             }
             self.apply_skin();
+        } else if sections.contains(SettingsSections::LYRICS_SKIN) {
+            self.apply_lyrics_skin();
         }
         if sections.contains(SettingsSections::ASSETS) {
             self.media
@@ -785,6 +798,17 @@ impl App {
         }
 
         self.ui.settings.set(Arc::new(self.settings.clone()));
+
+        if sections.contains(SettingsSections::LYRICS) {
+            self.lyrics_configure();
+        } else if sections.any(
+            SettingsSections::LYRICS_SKIN
+                | SettingsSections::SKIN
+                | SettingsSections::SKIN_LOOK
+                | SettingsSections::REDUCED_MOTION,
+        ) {
+            self.lyrics_update_display();
+        }
 
         if sections.contains(SettingsSections::PLUGINS) {
             self.sync_plugins();
@@ -947,6 +971,11 @@ impl App {
             FileTarget::ScriptFile => FileDialogRequest::new(id, FileDialogKind::OpenFile)
                 .title(t("script-open-file"))
                 .filters([FileFilter::new(t("script-file-filter"), ["txt", "md"])]),
+            FileTarget::LyricsFile => FileDialogRequest::new(id, FileDialogKind::OpenFile)
+                .title(t("lyrics-import-lrc"))
+                .filters([FileFilter::new("LRC", ["lrc", "txt"])]),
+            FileTarget::LyricsFolder => FileDialogRequest::new(id, FileDialogKind::PickFolder)
+                .title(t("lyrics-local-dir-pick")),
             FileTarget::ImportFont => FileDialogRequest::new(id, FileDialogKind::OpenFile)
                 .title(t("font-import"))
                 .filters([FileFilter::new(
@@ -955,7 +984,9 @@ impl App {
                 )]),
         };
         let order: &[WindowKind] = match target {
-            FileTarget::InsertImage => &[WindowKind::Input, WindowKind::Settings],
+            FileTarget::InsertImage | FileTarget::LyricsFile => {
+                &[WindowKind::Input, WindowKind::Settings]
+            }
             FileTarget::ScriptFile => {
                 &[WindowKind::Script, WindowKind::Input, WindowKind::Settings]
             }
@@ -1028,6 +1059,11 @@ impl App {
             FileTarget::ExportSettings => self.settings_export(path),
             FileTarget::ImportSettings => self.settings_import(path),
             FileTarget::ScriptFile => self.script_file_chosen(&path),
+            FileTarget::LyricsFile => self.lyrics_msg(LyricsMsg::SetManualFile(path)),
+            FileTarget::LyricsFolder => {
+                let p = path.display().to_string();
+                self.edit(move |s| s.lyrics.local_dir = Some(p));
+            }
             FileTarget::ImportFont => self.import_font(&path),
         }
     }
@@ -1151,6 +1187,7 @@ impl App {
             Msg::History(m) => self.history_msg(m),
             Msg::Backup(m) => self.backup_msg(m),
             Msg::Profile(m) => self.profile_msg(m),
+            Msg::Lyrics(m) => self.lyrics_msg(m),
             #[cfg(feature = "updates")]
             Msg::Update(m) => self.update_msg(m),
             Msg::Core(cmd) => {
@@ -1493,6 +1530,7 @@ impl App {
             GlobalAction::ToggleLock
             | GlobalAction::Replay
             | GlobalAction::ToggleHistory
+            | GlobalAction::ToggleLyrics
             | GlobalAction::NextCharacter
             | GlobalAction::PrevCharacter
             | GlobalAction::NextProfile

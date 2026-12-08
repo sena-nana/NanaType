@@ -10,7 +10,7 @@ use nanatype_model::Overflow;
 
 use crate::app::App;
 use crate::msg::Msg;
-use crate::ui::Ui;
+use crate::ui::Stage;
 use crate::ui::overflow::{self, Measure, PageKey};
 use crate::windows::WindowKind;
 
@@ -18,6 +18,7 @@ use crate::windows::WindowKind;
 pub(super) struct ViewportSync {
     pub follow: overflow::Follow,
     pub pager: overflow::Pager,
+    pub lyrics_follow: overflow::Follow,
 }
 
 impl ViewportSync {
@@ -27,34 +28,69 @@ impl ViewportSync {
         docs: &HashMap<WindowId, RuntimeDocument>,
         now: u64,
     ) {
-        apply_follow(app, docs, now, app.ui, &mut self.follow, &mut self.pager);
+        let stage = app.ui.stage;
+        apply_follow(
+            app,
+            docs,
+            now,
+            stage,
+            WindowKind::Display,
+            &mut self.follow,
+            Some(&mut self.pager),
+        );
+    }
+
+    pub fn follow_lyrics(
+        &mut self,
+        app: &mut App,
+        docs: &HashMap<WindowId, RuntimeDocument>,
+        now: u64,
+    ) {
+        let stage = app.ui.lyrics_display();
+        apply_follow(
+            app,
+            docs,
+            now,
+            stage,
+            WindowKind::Lyrics,
+            &mut self.lyrics_follow,
+            None,
+        );
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn apply_follow(
     app: &mut App,
     docs: &HashMap<WindowId, RuntimeDocument>,
     now: u64,
-    ui: Ui,
+    ui: Stage,
+    kind: WindowKind,
     follower: &mut overflow::Follow,
-    pager: &mut overflow::Pager,
+    pager: Option<&mut overflow::Pager>,
 ) {
+    let skin = if kind == WindowKind::Lyrics {
+        app.appearance.lyrics_skin.clone()
+    } else {
+        app.appearance.skin.clone()
+    };
     let view = ui.display.get_untracked();
     if view.exit.and_then(|e| e.presentation()).is_some() {
         return;
     }
-    let mut mode = app.appearance.skin.dialogue.overflow;
-    let mirror = app.settings.general.input_mode == nanatype_settings::InputMode::Mirror;
-    if mode == Overflow::Page && (mirror || view.line.is_none()) {
+    let mut mode = skin.dialogue.overflow;
+    let mirror = kind == WindowKind::Display
+        && app.settings.general.input_mode == nanatype_settings::InputMode::Mirror;
+    if mode == Overflow::Page && (mirror || view.line.is_none() || kind == WindowKind::Lyrics) {
         mode = Overflow::Scroll;
     }
+    let canvas = kind.canvas().unwrap_or(crate::canvas::Canvas::Display);
     let key = (!view.empty && mode != Overflow::Clip).then(|| PageKey::of(&view));
-    let page = overflow::published().filter(|p| Some(p.key) == key);
+    let page = overflow::published_for(canvas).filter(|p| Some(p.key) == key);
     let measure = page.as_ref().and_then(|page| {
-        let world = docs.get(&WindowKind::Display.id())?.context().world();
+        let world = docs.get(&kind.id())?.context().world();
         let (_, layout) = world.text_layout(ui.text_node.get_untracked()?)?;
-        let vertical =
-            crate::canvas::Canvas::Display.vertical_text(&app.settings, &app.appearance.skin);
+        let vertical = canvas.vertical_text(&app.settings, &skin);
         if layout.is_vertical() != vertical {
             return None;
         }
@@ -84,7 +120,8 @@ fn apply_follow(
         _ => (key, None),
     };
     let y = follower.frame(page_key, measure.as_ref(), now, reduced);
-    if let Some(breaks) = pager.frame(break_key, measure.as_ref())
+    if let Some(pager) = pager
+        && let Some(breaks) = pager.frame(break_key, measure.as_ref())
         && let Some(line) = view.line
     {
         app.post(Msg::Core(Cmd::PageBreaks { line, breaks }));
@@ -108,7 +145,7 @@ pub(super) fn record_overlay_move_or_resize(
     if unlocked
         && matches!(
             kind,
-            WindowKind::Display | WindowKind::History | WindowKind::Danmaku
+            WindowKind::Display | WindowKind::Lyrics | WindowKind::History | WindowKind::Danmaku
         )
         && ((current.0 - w).abs() > 1.0 || (current.1 - h).abs() > 1.0)
     {

@@ -174,8 +174,10 @@ fn nameplate_label_view(
 /// Whether this display window writes its dialogue top to bottom; the
 /// skin's portrait layout follows the window's shape on its own.
 pub(crate) fn vertical_text(ui: Stage) -> bool {
-    ui.skin
-        .with(|skin| ui.settings.with(|s| Canvas::Display.vertical_text(s, skin)))
+    ui.skin.with(|skin| {
+        ui.settings
+            .with(|s| ui.display_canvas.vertical_text(s, skin))
+    })
 }
 
 pub(crate) fn canvas_size(ui: Stage, skin: &Skin) -> [f32; 2] {
@@ -183,7 +185,7 @@ pub(crate) fn canvas_size(ui: Stage, skin: &Skin) -> [f32; 2] {
     if size[0] > 0.0 && size[1] > 0.0 {
         return size;
     }
-    let (w, h) = crate::canvas::size_of(Canvas::Display, skin, &ui.settings.get());
+    let (w, h) = crate::canvas::size_of(ui.display_canvas, skin, &ui.settings.get());
     [w, h]
 }
 
@@ -195,7 +197,7 @@ fn resolve_ctx_dialogue(ui: Stage, ctx: &BoxCtx) -> ResolvedDialogue {
     let (mut resolved, left) = ui.settings.with(|s| {
         (
             crate::skin_theme::resolve_dialogue(&ctx.skin, (w, h), &s.skin.overrides),
-            Canvas::Display.name_on_left(s, &ctx.skin),
+            ui.display_canvas.name_on_left(s, &ctx.skin),
         )
     });
     if left {
@@ -253,7 +255,7 @@ pub fn dialogue_box(ui: Stage, source: Source, editor: Option<AnyView>) -> AnyVi
             (
                 settings.playback.entrance,
                 settings.skin.advanced_effects,
-                Canvas::Display.overlay(&settings).lock,
+                ui.display_canvas.overlay(&settings).lock,
             ),
             ui.locale.get(),
             ui.portraits.with(|p| Arc::as_ptr(p) as usize),
@@ -469,9 +471,9 @@ fn box_view(ui: Stage, ctx: BoxCtx, content: AnyView) -> impl IntoView {
     outer = outer.bind(move |s: &mut Stack| restyle(s, outer_layout));
 
     let drag_window = source == Source::Display
-        && ui
-            .settings
-            .with_untracked(|s| Canvas::Display.overlay(s).lock != nanatype_settings::Lock::Locked);
+        && ui.settings.with_untracked(|s| {
+            ui.display_canvas.overlay(s).lock != nanatype_settings::Lock::Locked
+        });
     let frame_layout = {
         let frame_skin = ctx.skin.clone();
         Arc::new(move |l: &mut LayoutStyle| {
@@ -638,7 +640,7 @@ fn box_view(ui: Stage, ctx: BoxCtx, content: AnyView) -> impl IntoView {
             .bind(move |s: &mut Stack| {
                 let vertical = ui
                     .settings
-                    .with(|s| Canvas::Display.vertical_text(s, &text_skin));
+                    .with(|s| ui.display_canvas.vertical_text(s, &text_skin));
                 let horizontal_single = single_line && !vertical;
                 let (padding, bounds) = resolved.with(|r| {
                     (
@@ -732,10 +734,15 @@ fn box_view(ui: Stage, ctx: BoxCtx, content: AnyView) -> impl IntoView {
     ));
 
     let placeholder = drag_window.then(|| {
+        let placeholder_key = if ui.display_canvas == Canvas::Lyrics {
+            "lyrics-placeholder"
+        } else {
+            "display-placeholder"
+        };
         empty_placeholder(
             ui,
             "dialogue-empty-placeholder",
-            "display-placeholder",
+            placeholder_key,
             move || {
                 let view = drawn(ui);
                 box_presence(ui, &view, ui.now.get(), ui.reduced_motion.get()).0
@@ -988,7 +995,7 @@ fn input_skin_layer(
         let skin = ctx.skin.clone();
         let key = move || {
             let sides = ui.settings.with(|s| {
-                let canvas = Canvas::Display;
+                let canvas = ui.display_canvas;
                 (
                     canvas.vertical_text(s, &skin),
                     canvas.name_on_left(s, &skin),
@@ -1078,6 +1085,9 @@ fn sweep_layer(ui: Stage, ctx: &BoxCtx, resolved: &ResolvedDialogue) -> AnyView 
 /// A fixed quote above horizontal text or to the right of vertical text.
 /// It stays outside the body's scrollport when following long text.
 fn reply_quote(ui: Stage) -> AnyView {
+    if ui.display_canvas == Canvas::Lyrics {
+        return widget(Stack::column(0.0)).into_any();
+    }
     let quote = dynamic(
         move || drawn(ui).revision,
         move |_| {
@@ -1116,7 +1126,7 @@ fn reply_quote(ui: Stage) -> AnyView {
                 && ui.settings.with(|s| s.integrations.chat.quote_on_display);
             let vertical = ui
                 .settings
-                .with(|s| Canvas::Display.vertical_text(s, &skin));
+                .with(|s| ui.display_canvas.vertical_text(s, &skin));
             restyle(s, |l| {
                 l.display = Some(if shown {
                     nana_ui_core::DisplaySpec::Flex
@@ -1435,7 +1445,7 @@ fn column_nameplate(
     let color = speaker_color(ui, &ctx);
     let spec = move |skin: &Skin| {
         let (vertical, on_left) = ui.settings.with(|s| {
-            let canvas = Canvas::Display;
+            let canvas = ui.display_canvas;
             (canvas.vertical_text(s, skin), canvas.name_on_left(s, skin))
         });
         let r = resolved.get();
@@ -1522,7 +1532,7 @@ pub(super) fn nameplate(ui: Stage, ctx: &BoxCtx, resolved: &ResolvedDialogue) ->
         (false, false)
     } else {
         ui.settings.with_untracked(|s| {
-            let canvas = Canvas::Display;
+            let canvas = ui.display_canvas;
             (canvas.vertical_text(s, skin), canvas.name_on_left(s, skin))
         })
     };
@@ -1639,6 +1649,7 @@ fn portrait(ui: Stage, ctx: &BoxCtx, d: &Dialogue) -> impl IntoView + use<> {
     .visible(move || {
         p_visible
             && source != Source::Preview
+            && ui.display_canvas != Canvas::Lyrics
             && ui
                 .skin
                 .with(|s| !s.dialogue.overflow.unwrapped() && s.dialogue.portrait.visible)

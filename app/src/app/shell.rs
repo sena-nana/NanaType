@@ -67,7 +67,9 @@ impl SettingsSections {
     pub const SPEECH: Self = Self(1 << 21);
     pub const TTS_OFF: Self = Self(1 << 22);
     pub const CORE_CONFIG: Self = Self(1 << 23);
+    pub const LYRICS: Self = Self(1 << 24);
     pub const REDUCED_MOTION: Self = Self(1 << 25);
+    pub const LYRICS_SKIN: Self = Self(1 << 26);
 
     pub fn contains(self, other: Self) -> bool {
         (self.0 & other.0) == other.0
@@ -99,6 +101,9 @@ impl SettingsSections {
         }
         if prev.skin.id != next.skin.id {
             s.insert(Self::SKIN);
+        }
+        if prev.lyrics.single_line != next.lyrics.single_line {
+            s.insert(Self::LYRICS_SKIN);
         }
         if body_profile(prev) != body_profile(next) {
             s.insert(Self::SKIN_PROFILE);
@@ -161,11 +166,19 @@ impl SettingsSections {
             || prev.output.display.obs_source != next.output.display.obs_source
             || prev.output.history.obs_source != next.output.history.obs_source
             || prev.output.danmaku.obs_source != next.output.danmaku.obs_source
+            || prev.output.lyrics.obs_source != next.output.lyrics.obs_source
         {
             s.insert(Self::OBS);
         }
-        if prev.output != next.output || prev.history.chat.separate != next.history.chat.separate {
+        if prev.output != next.output
+            || prev.history.chat.separate != next.history.chat.separate
+            || prev.lyrics.enabled != next.lyrics.enabled
+            || prev.overlays.lyrics.visible != next.overlays.lyrics.visible
+        {
             s.insert(Self::OUTPUT);
+        }
+        if prev.lyrics != next.lyrics {
+            s.insert(Self::LYRICS);
         }
         if prev.enabled_plugins != next.enabled_plugins
             || prev.plugin_approvals != next.plugin_approvals

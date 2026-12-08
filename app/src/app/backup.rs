@@ -68,6 +68,7 @@ fn section_key(section: &str) -> &'static str {
         "hotkeys" => "backup-section-hotkeys",
         "output" => "backup-section-output",
         "integrations" => "backup-section-integrations",
+        "lyrics" => "backup-section-lyrics",
         "assets" => "backup-section-assets",
         "update" => "backup-section-update",
         _ => "backup-section-enabled-plugins",

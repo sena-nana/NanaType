@@ -21,6 +21,7 @@ mod general;
 mod history;
 mod hotkeys;
 mod integrations;
+mod lyrics;
 mod output;
 mod platforms;
 mod playback;
@@ -239,6 +240,7 @@ pub fn page(ui: Ui, page: Page) -> AnyView {
                     ),
                 )),
                 2 => crate::ui::plugins::settings(ui),
+                3 => lyrics::lyrics(ui),
                 _ => crate::ui::kit::sections((
                     output::output(ui),
                     collapsible_advanced(

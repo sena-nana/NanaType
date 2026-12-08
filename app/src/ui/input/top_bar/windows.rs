@@ -275,6 +275,7 @@ pub(super) fn title_bar_with(ui: Ui, native_controls_override: Option<bool>) -> 
             )
             .children((
                 output_status_capsule(ui, compact),
+                lyrics_status_capsule(ui, compact),
                 unlock_badge_button(ui),
                 appearance_status_capsule(ui, compact),
                 popup_status_capsule(

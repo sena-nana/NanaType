@@ -245,7 +245,7 @@ fn can_pause(
         && out.straight_alpha == previous.straight_alpha
         && !KINDS
             .into_iter()
-            .filter(|k| *k != kind && (*k != WindowKind::Danmaku || s.history.chat.separate))
+            .filter(|k| *k != kind && active_window(*k, s))
             .filter_map(|k| settings_for(k, s))
             .any(|other| other.enabled && other.name.trim() == previous.name.trim())
 }

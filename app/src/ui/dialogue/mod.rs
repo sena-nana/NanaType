@@ -31,6 +31,11 @@ pub fn display_window(ui: super::Ui) -> impl nana_ui::runtime::view::IntoView {
     ))
 }
 
+/// The independent lyrics window's dialogue box.
+pub fn lyrics_window(ui: super::Ui) -> impl nana_ui::runtime::view::IntoView {
+    dialogue_box(ui.lyrics_display(), Source::Display, None)
+}
+
 #[cfg(test)]
 mod decor_tests {
     use super::*;

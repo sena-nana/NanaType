@@ -295,11 +295,13 @@ pub(super) fn spout_rows(
 ) -> [(Row, Shown); 2] {
     let read: Read = match kind {
         WindowKind::Display => |s| &s.output.display,
+        WindowKind::Lyrics => |s| &s.output.lyrics,
         WindowKind::Danmaku => |s| &s.output.danmaku,
         _ => |s| &s.output.history,
     };
     let write: Write = match kind {
         WindowKind::Display => |s| &mut s.output.display,
+        WindowKind::Lyrics => |s| &mut s.output.lyrics,
         WindowKind::Danmaku => |s| &mut s.output.danmaku,
         _ => |s| &mut s.output.history,
     };

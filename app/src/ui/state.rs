@@ -157,6 +157,7 @@ pub struct PluginsUi {
 #[derive(Clone, Copy)]
 pub struct MediaUi {
     pub speech: Signal<Arc<crate::app::speech::State>>,
+    pub lyrics: Signal<Arc<crate::app::lyrics::UiState>>,
     /// The system's voices for reading aloud, once listed.
     pub tts_voices: Signal<Arc<Vec<nanatype_tts::Voice>>>,
     /// The font families imported into NanaType's font folder.
@@ -316,6 +317,7 @@ impl Ui {
             },
             media: MediaUi {
                 speech: signal(Arc::new(crate::app::speech::State::default())),
+                lyrics: signal(Arc::new(crate::app::lyrics::UiState::default())),
                 tts_voices: signal(Arc::new(Vec::new())),
                 user_fonts: signal(Arc::new(Vec::new())),
                 font_catalog: signal(Arc::new(crate::fonts::catalog(&[], &[]))),

@@ -328,6 +328,7 @@ mod win {
             GlobalAction::ToggleOverlays => 9,
             GlobalAction::ToggleHistory => 10,
             GlobalAction::ToggleLock => 11,
+            GlobalAction::ToggleLyrics => 16,
             GlobalAction::NextCharacter => 12,
             GlobalAction::PrevCharacter => 13,
             GlobalAction::NextProfile => 14,

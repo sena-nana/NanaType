@@ -5,6 +5,7 @@
 mod general;
 mod hotkeys;
 mod integrations;
+mod lyrics;
 mod playback;
 mod skin;
 
@@ -26,6 +27,10 @@ pub use integrations::{
     BliveRoomKind, BlivechatSettings, COMET_PORT, ChatPanelStyle, ChatSettings, ChatSource,
     CometRooms, CometSettings, Integrations, LAPLACE_URL, LaplaceSettings, NANALIVE_PORT,
     OscSettings, TwitchSettings, WsSettings,
+};
+pub use lyrics::{
+    LyricsInterludeBehavior, LyricsNoLyricsBehavior, LyricsProvider, LyricsRevealMode,
+    LyricsSecondaryLine, LyricsSettings, LyricsSingleLineMode, MAX_LYRICS_BLOCKED_APPS,
 };
 pub use playback::{
     BUILTIN_SOUND_PACK_BUBBLE, BUILTIN_SOUND_PACK_MECHANICAL, ChatFilter,
@@ -95,6 +100,7 @@ pub struct Settings {
     pub performance: PerformanceSettings,
     pub accessibility: AccessibilitySettings,
     pub text_match: TextMatchSettings,
+    pub lyrics: LyricsSettings,
     /// Fields from a newer build, preserved verbatim.
     #[serde(flatten)]
     pub unknown: BTreeMap<String, Value>,
@@ -124,6 +130,7 @@ impl Default for Settings {
             performance: PerformanceSettings::default(),
             accessibility: AccessibilitySettings::default(),
             text_match: TextMatchSettings::default(),
+            lyrics: LyricsSettings::default(),
             unknown: BTreeMap::new(),
         }
     }
@@ -194,6 +201,7 @@ impl Settings {
         dirty |= self.update.sanitize();
         dirty |= self.assets.sanitize();
         dirty |= self.text_match.sanitize();
+        dirty |= self.lyrics.sanitize();
         dirty
     }
 

@@ -194,7 +194,7 @@ fn subtabs_switch_within_merged_pages() {
         (Page::LookPlayback, 4),
         (Page::AssetsVoice, 2),
         (Page::DanmakuHistory, 3),
-        (Page::StreamExtend, 3),
+        (Page::StreamExtend, 4),
     ] {
         assert_eq!(page.subtabs().len(), expected_tabs);
         let mut f = Fixture::new(Locale::ZhCn, false, page);
