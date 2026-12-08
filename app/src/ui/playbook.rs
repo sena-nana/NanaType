@@ -251,16 +251,14 @@ fn overlay_cards_body(ui: Ui) -> AnyView {
         .map(|spec| scenario_card(ui, *spec, true))
         .collect();
 
-    widget(
-        ScrollView::new(ScrollAxes::Vertical).with_layout(|l| {
-            l.width = Some(LengthSpec::Fill);
-            l.height = Some(LengthSpec::Px(0.0));
-            l.min_width = Some(LengthSpec::Px(0.0));
-            l.min_height = Some(LengthSpec::Px(0.0));
-            l.flex_grow = Some(1.0);
-            l.flex_shrink = Some(1.0);
-        }),
-    )
+    widget(ScrollView::new(ScrollAxes::Vertical).with_layout(|l| {
+        l.width = Some(LengthSpec::Fill);
+        l.height = Some(LengthSpec::Px(0.0));
+        l.min_width = Some(LengthSpec::Px(0.0));
+        l.min_height = Some(LengthSpec::Px(0.0));
+        l.flex_grow = Some(1.0);
+        l.flex_shrink = Some(1.0);
+    }))
     .key("playbook-overlay-scroll")
     .children(
         widget(
@@ -324,11 +322,11 @@ pub fn overlay_dialog(ui: Ui) -> AnyView {
             }
         })
         .open(move || {
-            !ui.close_prompt_open.get()
+            !ui.input.close_prompt_open.get()
                 && crate::ui::effective_input_popup(ui) == InputPopupPanel::Playbook
         })
         .on_cx(move |_, _: &DialogCloseRequested, cx| {
-            if ui.input_popup.get_untracked() == InputPopupPanel::Playbook {
+            if ui.input.popup.get_untracked() == InputPopupPanel::Playbook {
                 InputPopupPanel::None.show(ui, cx);
             }
         })
@@ -430,15 +428,13 @@ fn scenario_card(ui: Ui, spec: CardSpec, in_overlay: bool) -> AnyView {
     )
     .children((
         kit::icon_tile(spec.icon, icon::LG, Tone::Accent),
-        widget(
-            Text::new(ui.now_t(spec.title_key)).style({
-                let mut st = Type::Strong.style();
-                let l = Arc::make_mut(&mut st.layout);
-                l.flex_shrink = Some(1.0);
-                l.min_width = Some(LengthSpec::Px(0.0));
-                st
-            }),
-        ),
+        widget(Text::new(ui.now_t(spec.title_key)).style({
+            let mut st = Type::Strong.style();
+            let l = Arc::make_mut(&mut st.layout);
+            l.flex_shrink = Some(1.0);
+            l.min_width = Some(LengthSpec::Px(0.0));
+            st
+        })),
     ));
 
     let steps: Vec<AnyView> = spec
@@ -479,14 +475,12 @@ fn scenario_card(ui: Ui, spec: CardSpec, in_overlay: bool) -> AnyView {
             if matches!(kind, CardActionKind::TriggerQuickInput) {
                 btn.bind(move |b: &mut Button| {
                     let _ = ui.locale.get();
-                    let label = ui.settings.with(|s| {
-                        match GlobalAction::QuickInput.get(s) {
-                            Some(hk) => ui.tr(
-                                "playbook-profiles-action-key",
-                                &[("key", hk.label(crate::ui::META_LABEL).into())],
-                            ),
-                            None => ui.now_t("playbook-profiles-action"),
-                        }
+                    let label = ui.settings.with(|s| match GlobalAction::QuickInput.get(s) {
+                        Some(hk) => ui.tr(
+                            "playbook-profiles-action-key",
+                            &[("key", hk.label(crate::ui::META_LABEL).into())],
+                        ),
+                        None => ui.now_t("playbook-profiles-action"),
                     });
                     if b.label != label {
                         b.label = label;
@@ -561,9 +555,9 @@ fn dispatch_card_action(
                 FALLBACK_EFFECTS_SAMPLE.to_owned()
             };
             if !in_overlay
-                && ui.settings.with_untracked(|s| {
-                    !s.overlays.display.visible && !s.output.display.enabled
-                })
+                && ui
+                    .settings
+                    .with_untracked(|s| !s.overlays.display.visible && !s.output.display.enabled)
             {
                 cx.dispatch_program_all(Msg::Notice {
                     text: ui.now_t("wb-no-output-hint"),

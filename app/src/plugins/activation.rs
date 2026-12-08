@@ -29,12 +29,12 @@ impl Activation {
         self.cancel(ui);
         let ticket = NEXT_TICKET.fetch_add(1, Ordering::Relaxed);
         self.state = State::Reviewing { ticket, id };
-        ui.plugin_activation_busy.set(true);
+        ui.plugins.activation_busy.set(true);
         ticket
     }
 
     pub fn confirm(&mut self, ui: Ui) -> Option<(u64, Arc<ActivationReview>)> {
-        if !ui.plugin_source_trusted.get_untracked() {
+        if !ui.plugins.source_trusted.get_untracked() {
             return None;
         }
         let State::Ready(review) = &self.state else {
@@ -46,7 +46,7 @@ impl Activation {
             ticket,
             review: review.clone(),
         };
-        ui.plugin_activation_busy.set(true);
+        ui.plugins.activation_busy.set(true);
         Some((ticket, review))
     }
 
@@ -67,7 +67,7 @@ impl Activation {
             _ => return Ok(None),
         };
         let confirming = digest.is_some();
-        if confirming && !ui.plugin_source_trusted.get_untracked() {
+        if confirming && !ui.plugins.source_trusted.get_untracked() {
             self.cancel(ui);
             return Ok(None);
         }
@@ -84,20 +84,20 @@ impl Activation {
                 if confirming {
                     Some(review)
                 } else {
-                    ui.plugin_activation.set(Some(review.clone()));
+                    ui.plugins.activation.set(Some(review.clone()));
                     self.state = State::Ready(review);
                     None
                 }
             })
-            .inspect_err(|error| ui.plugin_activation_error.set(Some(error.clone())))
+            .inspect_err(|error| ui.plugins.activation_error.set(Some(error.clone())))
     }
 
     pub fn cancel(&mut self, ui: Ui) {
         self.state = State::Idle;
-        ui.plugin_activation.set(None);
-        ui.plugin_source_trusted.set(false);
-        ui.plugin_activation_busy.set(false);
-        ui.plugin_activation_error.set(None);
+        ui.plugins.activation.set(None);
+        ui.plugins.source_trusted.set(false);
+        ui.plugins.activation_busy.set(false);
+        ui.plugins.activation_error.set(None);
     }
 
     pub fn cancel_for(&mut self, id: &str, ui: Ui) {

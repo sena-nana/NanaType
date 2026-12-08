@@ -44,6 +44,7 @@ pub fn anchor(
     editor: nana_ui::runtime::StableNodeId,
 ) -> Option<Anchor> {
     let (start, rows) = ui
+        .input
         .completion
         .with_untracked(|c| c.as_ref().map(|v| (v.start, v.items.len())))?;
     let (_, layout) = world.text_layout(editor)?;
@@ -68,13 +69,14 @@ pub fn anchor(
     let line_bottom = line_top + height * scale;
     // The list's own size once laid out; a row estimate before.
     let measured = ui
+        .input
         .completion_node
         .get_untracked()
         .and_then(|n| world.layout_box(n))
         .filter(|b| b.height > 0.0);
     let (win_w, win_h) = (
-        ui.input_width.get_untracked(),
-        ui.input_height.get_untracked(),
+        ui.input.width.get_untracked(),
+        ui.input.height.get_untracked(),
     );
     let max_w = (win_w - 2.0 * gap::TIGHT).max(1.0);
     let (w, h) = measured.map_or(
@@ -103,9 +105,7 @@ fn place_vertical(line_top: f32, line_bottom: f32, h: f32, win_h: f32) -> f32 {
     let space_above = (line_top - 2.0 * gap::TIGHT).max(0.0);
     let preferred = if below + h <= win_h - gap::TIGHT {
         below
-    } else if above >= gap::TIGHT {
-        above
-    } else if space_above >= space_below {
+    } else if above >= gap::TIGHT || space_above >= space_below {
         above
     } else {
         below
@@ -116,8 +116,9 @@ fn place_vertical(line_top: f32, line_bottom: f32, h: f32, win_h: f32) -> f32 {
 
 pub(super) fn popup(ui: Ui) -> AnyView {
     let shown = move || {
-        ui.completion_at.get().is_some()
+        ui.input.completion_at.get().is_some()
             && ui
+                .input
                 .completion
                 .with(|c| c.as_ref().is_some_and(|v| !v.items.is_empty()))
     };
@@ -130,13 +131,13 @@ pub(super) fn popup(ui: Ui) -> AnyView {
     when(shown, move || {
         let rows = dynamic(
             move || {
-                ui.completion.with(|c| {
+                ui.input.completion.with(|c| {
                     c.as_ref()
                         .map(|v| (v.trigger, Arc::as_ptr(&v.items) as *const () as usize))
                 })
             },
             move |key| {
-                let Some(view) = ui.completion.get_untracked() else {
+                let Some(view) = ui.input.completion.get_untracked() else {
                     return Vec::new();
                 };
                 let glyph = match key.map(|(t, _)| t) {
@@ -154,7 +155,7 @@ pub(super) fn popup(ui: Ui) -> AnyView {
                         row(ui, view.first + i, item, glyph, nr)
                     })
                     .collect();
-                ui.completion_row_nodes.with_untracked(|nodes| {
+                ui.input.completion_row_nodes.with_untracked(|nodes| {
                     if let Ok(mut guard) = nodes.lock() {
                         *guard = row_nodes;
                     }
@@ -162,15 +163,13 @@ pub(super) fn popup(ui: Ui) -> AnyView {
                 built
             },
         );
-        let list = widget(
-            ScrollView::new(ScrollAxes::Vertical).with_layout(|l| {
-                l.width = Some(LengthSpec::Fill);
-                l.max_height = Some(LengthSpec::Px(MAX_LIST_H));
-                l.min_height = Some(LengthSpec::Px(0.0));
-            }),
-        )
+        let list = widget(ScrollView::new(ScrollAxes::Vertical).with_layout(|l| {
+            l.width = Some(LengthSpec::Fill);
+            l.max_height = Some(LengthSpec::Px(MAX_LIST_H));
+            l.min_height = Some(LengthSpec::Px(0.0));
+        }))
         .key("input-completion-scroll")
-        .node_ref(ui.completion_scroll)
+        .node_ref(ui.input.completion_scroll)
         .children(
             widget(
                 Stack::column(0.0)
@@ -193,14 +192,11 @@ pub(super) fn popup(ui: Ui) -> AnyView {
                     .color(SemanticColorRole::Muted),
             )
             .bind(move |t: &mut Text| {
-                t.value = ui
-                    .completion
-                    .with(|c| {
-                        c.as_ref().map_or_else(String::new, |v| {
-                            format!("{} / {}", v.selected + 1, v.items.len())
-                        })
+                t.value = ui.input.completion.with(|c| {
+                    c.as_ref().map_or_else(String::new, |v| {
+                        format!("{} / {}", v.selected + 1, v.items.len())
                     })
-                    .into();
+                });
             }),
             widget(Stack::spacer()),
             widget(
@@ -223,10 +219,10 @@ pub(super) fn popup(ui: Ui) -> AnyView {
                 }),
         )
         .key("input-completion")
-        .node_ref(ui.completion_node)
+        .node_ref(ui.input.completion_node)
         .bind(move |s: &mut Stack| {
-            let [left, top] = ui.completion_at.get().unwrap_or_default();
-            let max_w = (ui.input_width.get() - 2.0 * gap::TIGHT).max(1.0);
+            let [left, top] = ui.input.completion_at.get().unwrap_or_default();
+            let max_w = (ui.input.width.get() - 2.0 * gap::TIGHT).max(1.0);
             let l = s.layout_mut();
             l.width = Some(LengthSpec::Px(WIDTH.min(max_w)));
             l.offset_left = Some(LengthSpec::Px(left));
@@ -252,6 +248,7 @@ fn row(
         .node_ref(nr)
         .bind(move |item: &mut ListItem| {
             let selected = ui
+                .input
                 .completion
                 .with(|c| c.as_ref().is_some_and(|v| v.selected == i));
             if item.selected != selected {
@@ -276,7 +273,10 @@ mod tests {
     #[test]
     fn vertical_placement_prefers_fit_then_larger_side_clamped() {
         // Fits comfortably below the editor line.
-        assert_eq!(place_vertical(80.0, 100.0, 120.0, 560.0), 100.0 + gap::TIGHT);
+        assert_eq!(
+            place_vertical(80.0, 100.0, 120.0, 560.0),
+            100.0 + gap::TIGHT
+        );
 
         // Near bottom of window: flips above the editor line.
         assert_eq!(

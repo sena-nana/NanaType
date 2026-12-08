@@ -3,7 +3,6 @@ use super::draft::DraftPolicy;
 use crate::msg::ChatMsg;
 use nanatype_core::{Cmd, Core, Effects};
 use nanatype_model::outgoing;
-use nanatype_settings::InputDockLayout;
 
 impl App {
     /// The live chat panel.
@@ -24,7 +23,8 @@ impl App {
                 let shown = self.chat_shown();
                 let selected = self
                     .ui
-                    .chat_target
+                    .chat
+                    .target
                     .get_untracked()
                     .filter(|seq| shown.contains(seq));
                 match selected.or_else(|| shown.last().copied()) {
@@ -34,50 +34,17 @@ impl App {
             }
             ChatMsg::ClearReply => {
                 self.run(Cmd::SetReply(None));
-                self.ui.chat_target.set(None);
+                self.ui.chat.target.set(None);
             }
             ChatMsg::Clear => {
                 self.session.chat.clear();
-                self.ui.chat_target.set(None);
-                self.ui.chat_follow.set_if_changed(true);
+                self.ui.chat.target.set(None);
+                self.ui.chat.follow.set_if_changed(true);
                 self.publish_chat();
             }
-            ChatMsg::Dock(layout) => self.dock(layout),
             ChatMsg::Toggle => {
                 self.toggle_input_chat();
                 self.sync_tray();
-            }
-            ChatMsg::DockTab(tab) => {
-                use crate::ui::InputPopupPanel;
-                use nanatype_settings::InputDockTab as Tab;
-                match tab {
-                    Tab::Stickers | Tab::Phrases | Tab::Controls => {
-                        let target = match tab {
-                            Tab::Stickers => InputPopupPanel::Stickers,
-                            Tab::Phrases => InputPopupPanel::Phrases,
-                            Tab::Controls => InputPopupPanel::Effects,
-                            _ => unreachable!(),
-                        };
-                        let next = if self.ui.input_popup.get_untracked() == target {
-                            InputPopupPanel::None
-                        } else {
-                            target
-                        };
-                        self.set_input_popup(next);
-                        if next != InputPopupPanel::None {
-                            self.show_input_window();
-                        }
-                    }
-                    Tab::Chat => {
-                        self.toggle_input_chat();
-                        self.sync_tray();
-                    }
-                    Tab::Script => {
-                        self.shell.windows.toggle_script();
-                        self.sync_tray();
-                    }
-                    Tab::Unknown => {}
-                }
             }
             ChatMsg::Show => {
                 self.set_input_chat_open(true);
@@ -94,23 +61,12 @@ impl App {
             self.notice(self.ui.now_t("chat-none"), false);
             return;
         }
-        let next = step_selection(&shown, self.ui.chat_target.get_untracked(), step);
-        if !self.ui.input_chat_open.get_untracked() {
+        let next = step_selection(&shown, self.ui.chat.target.get_untracked(), step);
+        if !self.ui.input.chat_open.get_untracked() {
             self.set_input_chat_open(true);
         }
-        self.ui.chat_follow.set_if_changed(next.is_none());
-        self.ui.chat_target.set(next);
-    }
-
-    /// Show the sidebar as `layout` (the sidebar may already) and keep it
-    /// for the next start.
-    fn dock(&mut self, layout: InputDockLayout) {
-        let layout = layout.normalized();
-        if self.ui.input_dock.get_untracked() != layout {
-            self.ui.input_dock.set(layout);
-        }
-        self.save_geometry();
-        self.sync_tray();
+        self.ui.chat.follow.set_if_changed(next.is_none());
+        self.ui.chat.target.set(next);
     }
 }
 

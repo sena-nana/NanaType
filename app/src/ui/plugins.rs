@@ -26,13 +26,11 @@ const PACKAGE_TILE: f32 = 28.0;
 /// line of their own.
 const IDENTITY_MIN: f32 = 200.0;
 
-pub use nanatype_frame::ui::plugin_view::{
-    Provenance, fingerprint, integrity_label, provenance_label,
-};
+pub use crate::ui::plugin_view::{Provenance, fingerprint, integrity_label, provenance_label};
 
 /// The live plugins' views at `slot`; their events go back to the plugin.
 pub fn mounted(ui: Ui, slot: Mount) -> AnyView {
-    nanatype_frame::ui::plugin_view::mounted(*ui, slot, |id| {
+    crate::ui::plugin_view::mounted(*ui, slot, |id| {
         Arc::new(move |event| {
             Msg::Package(PackageMsg::PluginInput {
                 id: id.clone(),
@@ -74,8 +72,8 @@ impl PackageFilter {
 fn filter_tabs(ui: Ui) -> AnyView {
     let tab = |filter: PackageFilter, key: &str| {
         segmented_option(ui.now_t(key))
-            .selected(move || ui.packages_filter.get() == filter)
-            .on(move |_: &SegmentedOptionChosen| ui.packages_filter.set(filter))
+            .selected(move || ui.settings_ui.packages_filter.get() == filter)
+            .on(move |_: &SegmentedOptionChosen| ui.settings_ui.packages_filter.set(filter))
             .into_any()
     };
     widget(
@@ -237,7 +235,7 @@ fn package_row(
         .into_any()
     } else {
         let remove_id = id.clone();
-        nanatype_frame::ui::controls::confirm(
+        crate::ui::controls::confirm(
             *ui,
             ui.tr("packages-remove-confirm", &[("name", name.as_str().into())]),
             ui.now_t("packages-remove"),
@@ -263,13 +261,13 @@ fn package_row(
         } else {
             "packages-enable"
         });
-        widget(Switch::new("", on).accessible_name(label))
+        widget(crate::ui::kit::compact_switch(on).accessible_name(label))
             .key(format!("package-review:{id}"))
             .bind(move |switch: &mut Switch| {
-                ui.plugin_activation.with(|_| ());
-                ui.plugin_activation_error.with(|_| ());
+                ui.plugins.activation.with(|_| ());
+                ui.plugins.activation_error.with(|_| ());
                 switch.checked = on;
-                switch.disabled = builtin || (!on && ui.plugin_activation_busy.get());
+                switch.disabled = builtin || (!on && ui.plugins.activation_busy.get());
             })
             .on_cx(move |_, e: &ToggleChanged, cx| {
                 if e.checked != on {
@@ -472,7 +470,7 @@ fn sticker_row(ui: Ui, pack: &crate::stickers::PackRow, open: Signal<Vec<String>
         }));
     } else if pack.phase != Phase::NotDownloaded {
         let root = pack.root.clone();
-        actions.push(nanatype_frame::ui::controls::confirm(
+        actions.push(crate::ui::controls::confirm(
             *ui,
             ui.tr("packages-remove-confirm", &[("name", name.as_str().into())]),
             ui.now_t("packages-remove"),
@@ -594,12 +592,12 @@ pub fn settings(ui: Ui) -> AnyView {
     let packages = dynamic(
         move || {
             (
-                ui.packages.get(),
+                ui.plugins.packages.get(),
                 ui.settings
                     .with(|s| (s.disabled_packages.clone(), s.enabled_plugins.clone())),
-                ui.plugin_errors.get(),
-                ui.packages_filter.get(),
-                ui.sticker_packs.get(),
+                ui.plugins.errors.get(),
+                ui.settings_ui.packages_filter.get(),
+                ui.media.sticker_packs.get(),
             )
         },
         move |(rows, (disabled_packages, enabled_plugins), errors, filter, stickers)| {
@@ -695,19 +693,17 @@ pub fn settings(ui: Ui) -> AnyView {
 /// Modal [`Dialog`] presenting plugin activation consent inside `settings_window`'s `OverlayHost`.
 pub fn activation_dialog(ui: Ui) -> AnyView {
     let reviewing = move || {
-        ui.plugin_activation.with(Option::is_some)
-            || ui.plugin_activation_busy.get()
-            || ui.plugin_activation_error.with(Option::is_some)
+        ui.plugins.activation.with(Option::is_some)
+            || ui.plugins.activation_busy.get()
+            || ui.plugins.activation_error.with(Option::is_some)
     };
-    let body = widget(
-        ScrollView::new(ScrollAxes::Vertical).with_layout(|l| {
-            l.width = Some(LengthSpec::Fill);
-            l.flex_grow = Some(1.0);
-            l.flex_shrink = Some(1.0);
-            l.min_width = Some(LengthSpec::Px(0.0));
-            l.min_height = Some(LengthSpec::Px(0.0));
-        }),
-    )
+    let body = widget(ScrollView::new(ScrollAxes::Vertical).with_layout(|l| {
+        l.width = Some(LengthSpec::Fill);
+        l.flex_grow = Some(1.0);
+        l.flex_shrink = Some(1.0);
+        l.min_width = Some(LengthSpec::Px(0.0));
+        l.min_height = Some(LengthSpec::Px(0.0));
+    }))
     .children(activation(ui));
 
     let close = widget(
@@ -805,10 +801,10 @@ pub fn activation(ui: Ui) -> AnyView {
     dynamic(
         move || {
             (
-                ui.plugin_activation.get(),
+                ui.plugins.activation.get(),
                 show_source.get(),
-                ui.plugin_activation_busy.get(),
-                ui.plugin_activation_error.get(),
+                ui.plugins.activation_busy.get(),
+                ui.plugins.activation_error.get(),
             )
         },
         move |(review, show, busy, error)| {
@@ -925,10 +921,10 @@ pub fn activation(ui: Ui) -> AnyView {
                     widget(Checkbox::new(ui.now_t("packages-source-trusted"), false))
                         .key("plugin-source-trusted")
                         .bind(move |s: &mut Checkbox| {
-                            s.checked = ui.plugin_source_trusted.get();
-                            s.disabled = ui.plugin_activation_busy.get();
+                            s.checked = ui.plugins.source_trusted.get();
+                            s.disabled = ui.plugins.activation_busy.get();
                         })
-                        .on(move |e: &ToggleChanged| ui.plugin_source_trusted.set(e.checked)),
+                        .on(move |e: &ToggleChanged| ui.plugins.source_trusted.set(e.checked)),
                     widget(Stack::row(0.0).gap_step(gap::step::CONTROL).wrap(true)).children((
                         widget(
                             Button::new(ui.now_t("packages-consent-confirm"))
@@ -938,7 +934,7 @@ pub fn activation(ui: Ui) -> AnyView {
                         .key("plugin-consent-confirm")
                         .bind(move |button: &mut Button| {
                             button.disabled =
-                                !ui.plugin_source_trusted.get() || ui.plugin_activation_busy.get()
+                                !ui.plugins.source_trusted.get() || ui.plugins.activation_busy.get()
                         })
                         .on_cx(|_, _: &Activate, cx| {
                             cx.dispatch_program_all(Msg::Package(PackageMsg::ConfirmActivation))
@@ -958,9 +954,9 @@ fn activation_cancel(ui: Ui) -> AnyView {
             .kind(ButtonKind::Ghost)
             .size(ControlSize::Small),
     )
-        .key("plugin-consent-cancel")
-        .on_cx(|_, _: &Activate, cx| {
-            cx.dispatch_program_all(Msg::Package(PackageMsg::CancelActivation))
-        })
-        .into_any()
+    .key("plugin-consent-cancel")
+    .on_cx(|_, _: &Activate, cx| {
+        cx.dispatch_program_all(Msg::Package(PackageMsg::CancelActivation))
+    })
+    .into_any()
 }

@@ -1,7 +1,7 @@
 //! Native menus stay on the window thread, outside broadcast GPU scenes.
+use crate::i18n::Locale;
 use nana_ui::{RuntimeProgramContext, WindowHandle};
 use nanatype_core::Cmd;
-use nanatype_i18n::Locale;
 use nanatype_settings::{InputMode, Lock, Settings};
 use std::sync::Arc;
 use tray_icon::menu::{CheckMenuItem, ContextMenu, MenuItem, PredefinedMenuItem, Submenu};
@@ -113,7 +113,7 @@ impl Snapshot {
         Some(Self {
             kind,
             settings,
-            skins: ui.skins.get_untracked(),
+            skins: ui.media.skins.get_untracked(),
             locale: ui.locale.get_untracked(),
             history_empty: ui.history.get_untracked().is_empty(),
             danmaku_empty: ui.danmaku.get_untracked().is_empty(),
@@ -335,7 +335,7 @@ mod tests {
         failed.name = "Broken & skin".into();
         failed.error = Some("Invalid skin".into());
         skins.push(failed);
-        ui.skins.set(Arc::new(skins));
+        ui.media.skins.set(Arc::new(skins));
         ui
     }
 

@@ -15,7 +15,7 @@ use crate::ui::Ui;
 pub enum DraftPolicy {
     #[default]
     Rich,
-    /// Active Twitch chat sync or P2P session restricts drafts to plain text.
+    /// Active Twitch chat sync restricts drafts to plain text.
     PlainTextOnly,
 }
 
@@ -154,11 +154,11 @@ pub(crate) fn doc_assets(doc: &Document) -> Vec<AssetRef> {
 }
 
 /// Synchronize an actual editor event before reactive views read the draft.
-pub(crate) fn sync_rich_draft(ui: Ui, rich: nana_ui_core::RichText) -> Document {
+pub fn sync_rich_draft(ui: Ui, rich: nana_ui_core::RichText) -> Document {
     let look = crate::ui::dialogue::Base::editor(&ui.skin.get_untracked()).look();
     let doc = crate::ui::rich::from_rich(&rich, &look);
     ui.editor_value.set(rich);
-    ui.diagnostics.set(Arc::new(Vec::new()));
+    ui.status.diagnostics.set(Arc::new(Vec::new()));
     ui.draft.set(Arc::new(doc.clone()));
     doc
 }
@@ -177,7 +177,7 @@ impl super::App {
     /// Keep [`DraftController::policy`] synchronized with active plain-text transports
     /// (currently Twitch chat sending).
     pub(crate) fn sync_draft_policy(&mut self) {
-        let policy = if self.ui.twitch.with_untracked(|t| t.sending) {
+        let policy = if self.ui.chat.twitch.with_untracked(|t| t.sending) {
             DraftPolicy::PlainTextOnly
         } else {
             DraftPolicy::Rich
@@ -187,7 +187,7 @@ impl super::App {
 
     /// Replace the rich draft document and line metadata programmatically.
     pub(super) fn set_draft(&mut self, doc: Document, meta: nanatype_model::LineMeta) {
-        self.ui.diagnostics.set(Arc::new(Vec::new()));
+        self.ui.status.diagnostics.set(Arc::new(Vec::new()));
         self.set_parsed_draft(doc, meta);
     }
 
@@ -216,7 +216,7 @@ impl super::App {
                 )
             })
             .collect();
-        self.ui.diagnostics.set(Arc::new(diags));
+        self.ui.status.diagnostics.set(Arc::new(diags));
         self.set_parsed_draft(parsed.doc, parsed.meta);
     }
 

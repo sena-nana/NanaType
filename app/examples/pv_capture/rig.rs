@@ -79,7 +79,7 @@ impl Rig {
         self.next_doc += 1;
         let mut doc = RuntimeDocument::new(id);
         let locale = self.ui.locale.get_untracked();
-        nanatype_frame::apply_locale(doc.context_mut(), locale);
+        nanatype::apply_locale(doc.context_mut(), locale);
         let _ = doc.context_mut().set_theme_tokens(self.theme.clone());
         (doc, id)
     }
@@ -165,8 +165,8 @@ impl Rig {
     pub fn completion(&mut self, draft: Option<&str>) {
         use nanatype::completion::{self, CompletionView};
         let Some(draft) = draft else {
-            self.ui.completion.set(None);
-            self.ui.completion_at.set(None);
+            self.ui.input.completion.set(None);
+            self.ui.input.completion_at.set(None);
             return;
         };
         let Some(token) = completion::token(draft, draft.len()) else {
@@ -178,7 +178,7 @@ impl Rig {
             &token.needle,
             self.ui.locale.get_untracked(),
         );
-        self.ui.completion.set(Some(Arc::new(CompletionView {
+        self.ui.input.completion.set(Some(Arc::new(CompletionView {
             trigger: token.trigger,
             start: token.range.start,
             first: 0,
@@ -195,7 +195,7 @@ impl Rig {
                 self.surfaces[i].session.document().context().world(),
                 editor,
             );
-            self.ui.completion_at.set(at.map(|a| a.at));
+            self.ui.input.completion_at.set(at.map(|a| a.at));
         }
     }
 
@@ -257,7 +257,7 @@ impl Rig {
             self.ui.draft.set(Arc::new(draft.doc.clone()));
         }
         if fx.reply_changed {
-            self.ui.reply.set(self.core.pending_reply().cloned());
+            self.ui.chat.reply.set(self.core.pending_reply().cloned());
         }
         if fx.display_changed {
             self.ui.display.set(Arc::new(self.core.display().clone()));
@@ -287,11 +287,12 @@ impl Rig {
                 let m = self
                     .ui
                     .chat
+                    .messages
                     .with_untracked(|rows| rows.iter().find(|m| m.seq == seq).cloned());
                 if let Some(m) = m {
                     let quote = m.quote(self.ui.locale.get_untracked());
                     self.cmd(Cmd::SetReply(Some(quote)), now);
-                    self.ui.chat_target.set(Some(seq));
+                    self.ui.chat.target.set(Some(seq));
                     self.focus_editor();
                 }
             }
@@ -299,12 +300,12 @@ impl Rig {
                 let send = matches!(cmd, Cmd::Send);
                 self.cmd(cmd, now);
                 if send {
-                    self.ui.chat_target.set(None);
+                    self.ui.chat.target.set(None);
                 }
             }
             Msg::Chat(ChatMsg::ClearReply) => {
                 self.cmd(Cmd::SetReply(None), now);
-                self.ui.chat_target.set(None);
+                self.ui.chat.target.set(None);
             }
             Msg::Skin(SkinMsg::LayoutMaterialsReady) => self.ui.layout_epoch.update(|e| *e += 1),
             // Window chrome and side effects the footage does not need.

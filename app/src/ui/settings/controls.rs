@@ -3,6 +3,7 @@
 
 use std::sync::{Arc, LazyLock};
 
+use crate::i18n::Locale;
 use nana_ui::ButtonKind;
 use nana_ui::runtime::view::{
     AnyView, IntoView, collapse, disclosure_toggle, keyed, segmented_option, signal, widget,
@@ -15,22 +16,22 @@ use nana_ui::runtime::{
 };
 use nana_ui_core::{AlignSpec, JustifySpec, LengthSpec};
 use nana_ui_core::{ControlSize, StatusTone};
-use nanatype_i18n::Locale;
 use nanatype_model::Rgba8;
 use nanatype_settings::Settings;
 
 use crate::msg::Msg;
-use crate::ui::{BliveFeedKind, I18N, LinkState, LinkStatus, OutputStatuses, Ui};
+use crate::output::OutputStatuses;
+use crate::ui::{BliveFeedKind, I18N, LinkState, LinkStatus, Ui};
 
 pub static ICON_PNG_B64: LazyLock<String> =
-    LazyLock::new(|| base64(include_bytes!("../../../assets/tray-64.png")));
+    LazyLock::new(|| crate::assets::base64(include_bytes!("../../../assets/tray-64.png")));
 
-pub use nanatype_frame::ui::controls::{base64, confirm, hint};
+pub use crate::ui::controls::{confirm, hint};
 
 use crate::ui::kit;
 
 pub use crate::ui::kit::{
-    Row, Shown, Type, block, divided, divider, field, gap, icon, inset, row_text, shown_if,
+    Row, Shown, Type, block, field, gap, icon, inset, row_text, rows, shown_if,
 };
 
 /// A page's title.
@@ -54,22 +55,22 @@ pub fn section<V: IntoView>(ui: Ui, title_key: &str, rows: Vec<V>) -> AnyView {
     section_with(ui, title_key, rows.into_iter().map(|r| (r, None)).collect())
 }
 
-/// [`section`] whose rows may hide; a hidden row takes its divider with it.
+/// [`section`] whose rows may hide dynamically.
 pub fn section_with<V: IntoView>(ui: Ui, title_key: &str, rows: Vec<(V, Shown)>) -> AnyView {
     let title = (!title_key.is_empty()).then(|| ui.now_t(title_key));
     crate::ui::kit::section_titled(title, rows)
 }
 
 /// The rows that only mean something while a master toggle is on, for
-/// [`section_with`]. They fold away with it, divider and all, so a
-/// switched-off feature does not show a page of dead settings.
+/// [`section_with`]. They fold away together when disabled, so a switched-off
+/// feature does not show a page of dead settings.
 pub fn when_on<V: IntoView>(
     ui: Ui,
     enabled: impl Fn(&Settings) -> bool + Send + Sync + Copy + 'static,
     rows: Vec<V>,
 ) -> (Row, Shown) {
     shown_if(
-        Row::inset(widget(Stack::column(0.0)).children(divided(rows))),
+        Row::inset(widget(Stack::column(0.0)).children(crate::ui::kit::rows(rows))),
         move || ui.settings.with(|s| enabled(s)),
     )
 }
@@ -91,10 +92,10 @@ pub fn toggled_section<M: IntoView, V: IntoView>(
 }
 
 /// An expandable Advanced settings section card, collapsed by default and
-/// automatically expanded when `ui.settings_advanced_open` is set (e.g. from search).
+/// automatically expanded when `ui.settings_ui.advanced_open` is set (e.g. from search).
 pub fn collapsible_advanced(ui: Ui, title_key: &str, body: impl IntoView) -> AnyView {
-    let local_open = signal(ui.settings_advanced_open.get_untracked());
-    let expanded = move || local_open.get() || ui.settings_advanced_open.get();
+    let local_open = signal(ui.settings_ui.advanced_open.get_untracked());
+    let expanded = move || local_open.get() || ui.settings_ui.advanced_open.get();
     // What activating the header does next, at its far end.
     let state = widget(
         Text::new(ui.now_t("settings-advanced-expand"))
@@ -120,13 +121,12 @@ pub fn collapsible_advanced(ui: Ui, title_key: &str, body: impl IntoView) -> Any
             .trailing(state)
             .on_toggle(move |next| {
                 local_open.set(next);
-                ui.settings_advanced_open.set(next);
+                ui.settings_ui.advanced_open.set(next);
             }),
     );
 
-    let header_card =
-        widget(kit::card_frame(nana_ui_core::RadiusTier::Lg).width(LengthSpec::Fill))
-            .children(block(toggle));
+    let header_card = widget(kit::card_frame(nana_ui_core::RadiusTier::Lg).width(LengthSpec::Fill))
+        .children(block(toggle));
 
     let content = keyed(
         "settings-advanced-body",
@@ -159,19 +159,19 @@ const PULSE_MS: u64 = 1200;
 pub fn links_pulsing(ui: Ui) -> bool {
     !ui.reduced_motion.get_untracked()
         && matches!(
-            ui.page.get_untracked(),
+            ui.settings_ui.page.get_untracked(),
             super::Page::DanmakuHistory | super::Page::StreamExtend
         )
-        && (ui.links.with_untracked(|l| l.any_connecting())
-            || ui.output_status.with_untracked(|o| o.any_connecting())
-            || ui.chat_source.with_untracked(|c| c.any_connecting()))
+        && (ui.status.links.with_untracked(|l| l.any_connecting())
+            || ui.status.output.with_untracked(|o| o.any_connecting())
+            || ui.chat.source.with_untracked(|c| c.any_connecting()))
 }
 
 /// A link's state as a dot-and-text badge: green connected, amber connecting
 /// or waiting for access, red failed, grey off. Connecting breathes unless
 /// motion is reduced.
 pub fn link_badge(ui: Ui, get: fn(&LinkStatus) -> &LinkState) -> AnyView {
-    state_badge(ui, move || ui.links.with(|s| get(s).clone()))
+    state_badge(ui, move || ui.status.links.with(|s| get(s).clone()))
 }
 
 /// An output sender's state as a dot-and-text badge.
@@ -179,7 +179,7 @@ pub fn output_badge(
     ui: Ui,
     get: impl Fn(&OutputStatuses) -> &LinkState + Send + Sync + Copy + 'static,
 ) -> AnyView {
-    state_badge(ui, move || ui.output_status.with(|s| get(s).clone()))
+    state_badge(ui, move || ui.status.output.with(|s| get(s).clone()))
 }
 
 /// A dot-and-text badge backed by any reactive [`LinkState`] reader.
@@ -209,7 +209,7 @@ pub fn bilibili_badge(ui: Ui) -> AnyView {
         use nanatype_settings::{BilibiliLink, BilibiliSource};
         let b = ui.settings.with(|s| s.integrations.bilibili.clone());
         let no_link = b.enabled && b.source == BilibiliSource::Link;
-        ui.chat_source.with(|cs| {
+        ui.chat.source.with(|cs| {
             let slot = match (&b.source, b.link) {
                 (BilibiliSource::Comet, _) => cs.get(BliveFeedKind::Comet),
                 (_, BilibiliLink::Laplace) => cs.get(BliveFeedKind::Laplace),
@@ -254,7 +254,7 @@ pub fn bilibili_badge(ui: Ui) -> AnyView {
 pub fn comet_badge(ui: Ui) -> AnyView {
     chat_badge(ui, move || {
         if ui.settings.with(|s| s.integrations.comet.other_platforms) {
-            ui.chat_source.with(|cs| {
+            ui.chat.source.with(|cs| {
                 let slot = cs.get(BliveFeedKind::Comet);
                 (slot.text.clone(), slot.link)
             })
@@ -313,7 +313,7 @@ fn breathing_badge(
         .bind(move |s: &mut Stack| {
             let connecting = connecting();
             let opacity = if connecting && !ui.reduced_motion.get() {
-                let phase = (ui.settings_pulse_ms.get() % PULSE_MS) as f32 / PULSE_MS as f32;
+                let phase = (ui.settings_ui.pulse_ms.get() % PULSE_MS) as f32 / PULSE_MS as f32;
                 let wave = 0.5 - 0.5 * (phase * std::f32::consts::TAU).cos();
                 0.55 + 0.45 * wave
             } else {
@@ -489,7 +489,7 @@ pub fn switch(
     get: impl Fn(&Settings) -> bool + Send + Sync + Copy + 'static,
     set: impl Fn(&mut Settings, bool) + Send + Sync + Copy + 'static,
 ) -> AnyView {
-    widget(Switch::new("", get(&ui.settings.get_untracked())))
+    widget(kit::compact_switch(get(&ui.settings.get_untracked())))
         .bind(move |s: &mut Switch| s.checked = ui.settings.with(|x| get(x)))
         .on_cx(move |_, e: &ToggleChanged, cx| {
             let v = e.checked;

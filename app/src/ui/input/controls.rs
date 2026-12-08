@@ -392,7 +392,7 @@ fn heading(ui: Ui, group: &Group, index: u8, query: Signal<String>) -> AnyView {
         "dock-mode-caret"
     };
     let open = move || {
-        query.with(|q| !q.is_empty()) || !ui.input_dock.with(|d| d.control_group_folded(index))
+        query.with(|q| !q.is_empty()) || !ui.input.dock.with(|d| d.control_group_folded(index))
     };
     let how = widget(
         Stack::row(0.0)
@@ -423,7 +423,7 @@ fn heading(ui: Ui, group: &Group, index: u8, query: Signal<String>) -> AnyView {
             })
             .trailing(how)
             .on_toggle_cx(move |_, cx| {
-                let layout = ui.input_dock.get_untracked().toggle_control_group(index);
+                let layout = ui.input.dock.get_untracked().toggle_control_group(index);
                 cx.dispatch_program_all(super::workspace::dock_to(ui, layout));
             }),
     )
@@ -481,7 +481,7 @@ pub(super) fn panel(ui: Ui) -> AnyView {
                         )
                         .visible(move || {
                             query.with(|q| !q.is_empty())
-                                || !ui.input_dock.with(|d| d.control_group_folded(index))
+                                || !ui.input.dock.with(|d| d.control_group_folded(index))
                         })
                         .children(cells),
                     ))
@@ -542,7 +542,7 @@ pub(super) fn panel(ui: Ui) -> AnyView {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nanatype_i18n::Locale;
+    use crate::i18n::Locale;
 
     fn ui() -> Ui {
         let skin = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"))

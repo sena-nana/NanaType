@@ -374,8 +374,8 @@ pub fn input_message(key: InputKey) -> Msg {
         InputKey::Mention => Msg::Chat(ChatMsg::MentionSelected { reply: false }),
         InputKey::CancelReply => Msg::Chat(ChatMsg::ClearReply),
         InputKey::ToggleChat => Msg::Chat(ChatMsg::Toggle),
-        InputKey::Phrases => Msg::Chat(ChatMsg::DockTab(InputDockTab::Phrases)),
-        InputKey::Stickers => Msg::Chat(ChatMsg::DockTab(InputDockTab::Stickers)),
+        InputKey::Phrases => Msg::Window(WindowMsg::DockTab(InputDockTab::Phrases)),
+        InputKey::Stickers => Msg::Window(WindowMsg::DockTab(InputDockTab::Stickers)),
         InputKey::ScriptPrev => Msg::Script(ScriptMsg::Back),
         InputKey::ScriptNext => Msg::Script(ScriptMsg::Skip),
     }
@@ -752,6 +752,13 @@ pub enum WindowMsg {
     SnapInput(u64),
     /// Flush debounced window geometry persistence after a move.
     SaveGeometry,
+    /// The input sidebar's panel, chat pin or fold changed: show it, save it,
+    /// and update the tray.
+    Dock(nanatype_settings::InputDockLayout),
+    /// Open this sidebar panel, or toggle the popup when it is open.
+    DockTab(InputDockTab),
+    /// Reopen the first-run onboarding guide from step 0 and clear step progress.
+    RestartOnboarding,
 }
 
 pub enum SkinMsg {
@@ -819,15 +826,10 @@ pub enum ChatMsg {
     ClearReply,
     /// Empty the chat panel.
     Clear,
-    /// The input sidebar's panel, chat pin or fold changed: show it (the
-    /// sidebar does at once), save it, and update the tray.
-    Dock(nanatype_settings::InputDockLayout),
     /// Show live chat in the input sidebar, or put it away.
     Toggle,
     /// Bring the input window forward with live chat in view.
     Show,
-    /// Open this sidebar panel, or fold the sidebar when it is open.
-    DockTab(InputDockTab),
 }
 
 pub enum TwitchMsg {

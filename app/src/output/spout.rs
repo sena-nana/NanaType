@@ -1,11 +1,11 @@
 #[cfg(windows)]
 use std::collections::HashMap;
 
+#[cfg(windows)]
+use crate::i18n::Locale;
 use nana_ui::WindowOutputConfig;
 #[cfg(windows)]
 use nana_ui::{GpuContext, WindowOutputFrame};
-#[cfg(windows)]
-use nanatype_i18n::Locale;
 use nanatype_settings::{Settings, SpoutOutput};
 
 use super::config::{
@@ -47,10 +47,7 @@ fn publish_status_error_key(status: nanalive_spout::SpoutPublishStatus) -> &'sta
 enum PublishStatusOutcome {
     Sent,
     SkippedTimeout,
-    Failed {
-        key: &'static str,
-        detail: String,
-    },
+    Failed { key: &'static str, detail: String },
 }
 
 #[cfg(windows)]
@@ -588,14 +585,7 @@ impl OutputTransport for SpoutTransport {
         };
         let paused = sender.lease.expires.is_some();
         #[cfg(all(windows, debug_assertions))]
-        super::probe::observe(
-            kind,
-            gpu,
-            &shared,
-            &sender.sender,
-            &result,
-            paused,
-        );
+        super::probe::observe(kind, gpu, &shared, &sender.sender, &result, paused);
         let ms = start.elapsed().as_secs_f64() * 1000.0;
         let mut outcome = PublishOutcome::default();
         match &result {

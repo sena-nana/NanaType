@@ -148,8 +148,8 @@ impl Mixer {
         let bus_idx = voice.bus.index();
         let limit = self.bus_limits[bus_idx];
         if limit.max_voices > 0 {
-            let fade_frames =
-                ((f64::from(self.rate.max(1)) * f64::from(limit.fade_ms)) / 1000.0).round() as usize;
+            let fade_frames = ((f64::from(self.rate.max(1)) * f64::from(limit.fade_ms)) / 1000.0)
+                .round() as usize;
             let fade_step = if fade_frames <= 1 {
                 1.0
             } else {

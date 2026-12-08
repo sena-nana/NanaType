@@ -142,7 +142,7 @@ impl App {
                     ),
                     completion::Trigger::Command => {
                         // `[vts hotkey=...]` reaches VTube Studio and NanaLive.
-                        let hotkeys: Vec<String> = self.ui.links.with_untracked(|s| {
+                        let hotkeys: Vec<String> = self.ui.status.links.with_untracked(|s| {
                             let mut names: Vec<String> = Vec::new();
                             for (_, n) in s.vts_hotkeys.iter().chain(&s.nanalive_hotkeys) {
                                 if !names.contains(n) {
@@ -184,10 +184,11 @@ impl App {
         let view = self.draft.completer.view();
         if self
             .ui
+            .input
             .completion
             .with_untracked(|v| v.as_deref() != view.as_deref())
         {
-            self.ui.completion.set(view);
+            self.ui.input.completion.set(view);
         }
     }
 

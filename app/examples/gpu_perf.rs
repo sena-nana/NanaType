@@ -10,12 +10,12 @@ use nana_ui::{
     RenderTargetId, ScenePaintViewport, SceneWgpuPainter, wgpu,
 };
 use nana_ui_devtools::agent::RuntimeAgentSession;
+use nanatype::i18n::Locale;
 use nanatype::{
     clock,
     ui::{Ui, danmaku, dialogue, history},
 };
 use nanatype_core::{Cmd, Core};
-use nanatype_i18n::Locale;
 use nanatype_settings::Settings;
 use nanatype_theme::SkinRegistry;
 use std::{
@@ -52,7 +52,7 @@ fn session(registry: &SkinRegistry, name: &'static str, track: usize) -> (Ui, Ru
         let ui = Ui::new(settings.clone(), skin.clone(), Locale::ZhCn);
         ui.asset_urls.set(Arc::new(urls));
         ui.reduced_motion.set(name == "reduced");
-        ui.chat_width.set(960.0);
+        ui.chat.width.set(960.0);
         let text = match name {
             "wave" | "multi_output" => "[wave]波浪动效 Retained wave[/wave]".into(),
             "combo" => "[wave][rainbow]波浪彩虹 Combined[/rainbow][/wave]".into(),

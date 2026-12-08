@@ -33,12 +33,12 @@ use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
+use crate::i18n::Locale;
+use crate::locale_of;
 use nana_ui::{RuntimeProgramContext, RuntimeProgramUpdate};
 use nana_ui_core::{FileDialogKind, FileDialogRequest, FileFilter};
 use nana_ui_platform::host::WindowCommand;
 use nanatype_core::{Cmd, Core};
-use nanatype_frame::locale_of;
-use nanatype_i18n::Locale;
 use nanatype_markup::serialize;
 use nanatype_model::{AssetRef, Document, Inline};
 use nanatype_settings::{GeometryStore, InputKeys, InputPresence, LoadNote, Settings};
@@ -62,8 +62,8 @@ use crate::windows::{QuickBarState, WindowKind, WindowManager};
 
 pub use appearance::AppearanceState;
 pub(crate) use draft::quote;
-#[cfg(test)]
-pub(crate) use draft::sync_rich_draft;
+#[doc(hidden)]
+pub use draft::sync_rich_draft;
 pub use draft::{DraftController, DraftFence, DraftPolicy};
 pub use integrations::IntegrationsHub;
 pub use media::MediaHub;
@@ -140,11 +140,8 @@ impl App {
         // Before any window draws a picture: NanaUI reads local pictures
         // only under this base, and the rest are mirrored into it.
         crate::services::media::init(&paths.data);
-        let legacy = Paths::legacy_settings();
-        let loaded_settings =
-            nanatype_settings::load_settings(&paths.settings(), legacy.as_deref());
+        let loaded_settings = nanatype_settings::load_settings(&paths.settings());
         record_settings_load(&loaded_settings.note);
-        crate::services::retired::start(&loaded_settings.note, paths.config.clone(), paths.blobs());
         let mut settings = loaded_settings.value;
         settings.sanitize();
         if settings.general.input_presence == InputPresence::Resident
@@ -270,7 +267,7 @@ impl App {
         let mut windows = WindowManager::default();
         windows.geometry = geometry;
         let readonly = matches!(loaded_settings.note, LoadNote::TooNew { .. });
-        ui.settings_readonly.set(readonly);
+        ui.settings_ui.readonly.set(readonly);
         let shell = ShellState {
             paths,
             readonly_settings: readonly,
@@ -292,9 +289,9 @@ impl App {
             tray_hint_epoch: 0,
             last_spout_error: None,
             quitting: false,
-            _critical: nanatype_scheduling::latency_critical(),
+            _critical: crate::scheduling::latency_critical(),
         };
-        let draft = DraftController::new(ui.draft_fence.get_untracked());
+        let draft = DraftController::new(ui.input.draft_fence.get_untracked());
         let hotkey_input = Arc::new(RwLock::new(settings.hotkeys.input.clone()));
         let mut app = Self {
             appearance,
@@ -324,7 +321,7 @@ impl App {
         app.finish_startup(locale);
         startup::dev_hooks(ctx);
         let ctx = ctx.clone();
-        crate::services::instance::serve(crate::services::instance::Product::APP, move || {
+        crate::services::instance::serve(move || {
             ctx.dispatch(Msg::Window(WindowMsg::SecondInstance))
         });
         app.integrations.plugins.sync(
@@ -384,7 +381,7 @@ impl App {
     /// Fonts, skin, assets, services and tray state for a newly built app.
     fn finish_startup(&mut self, locale: Locale) {
         self.sync_sound_pack();
-        crate::plugins::background("font-scan", &self.ctx, || {
+        crate::bg::background("font-scan", &self.ctx, || {
             Msg::FontsScanned(Arc::new(crate::fonts::scan_installed()))
         });
         self.load_user_fonts();
@@ -431,7 +428,7 @@ impl App {
         }
         let id = self.shell.next_notice;
         self.shell.next_notice += 1;
-        let mut notices = (*self.ui.notices.get_untracked()).clone();
+        let mut notices = (*self.ui.status.notices.get_untracked()).clone();
         notices.push(Notice {
             id,
             text: text.clone(),
@@ -440,7 +437,7 @@ impl App {
         if notices.len() > 4 {
             notices.remove(0);
         }
-        self.ui.notices.set(Arc::new(notices));
+        self.ui.status.notices.set(Arc::new(notices));
         self.shell
             .toasts
             .push(ToastRequest::notice(text.clone(), error));
@@ -480,6 +477,7 @@ impl App {
         let locale = self.ui.locale.get_untracked();
         let skin = self
             .ui
+            .media
             .skins
             .with_untracked(|rows| {
                 rows.iter()
@@ -529,7 +527,7 @@ impl App {
     fn request_displays(&mut self) {
         self.shell.windows.waiting_for_displays = true;
         let service = self.ctx.windows().clone();
-        crate::plugins::background("nanatype-displays", &self.ctx, move || {
+        crate::bg::background("nanatype-displays", &self.ctx, move || {
             let displays = match service.displays().wait() {
                 Ok(displays) => displays,
                 Err(e) => {
@@ -584,7 +582,7 @@ impl App {
     fn apply_services(&mut self) {
         self.shell.hotkeys.apply(
             self.hotkey_bindings(),
-            self.ui.recording.get_untracked().is_some(),
+            self.ui.settings_ui.recording.get_untracked().is_some(),
         );
         self.integrations
             .apply_bridge_settings(&self.settings, self.ui);
@@ -647,10 +645,10 @@ impl App {
 
     pub fn refresh_output_status(&mut self) {
         let locale = self.ui.locale.get_untracked();
-        let sizes = self.ui.runtime_output_sizes.get_untracked();
+        let sizes = self.ui.status.runtime_output_sizes.get_untracked();
         self.shell
             .output
-            .sync(&self.settings, &sizes, locale, Some(self.ui.output_status));
+            .sync(&self.settings, &sizes, locale, Some(self.ui.status.output));
         if let Some(at) = self.shell.output.take_cleanup_schedule() {
             self.session.scheduler.output_cleanup(at);
         }
@@ -678,12 +676,12 @@ impl App {
     }
 
     pub fn save_geometry(&mut self) {
-        let dock = self.ui.input_dock.get_untracked();
+        let dock = self.ui.input.dock.get_untracked();
         if self.shell.windows.geometry.input_dock != Some(dock) {
             self.shell.windows.geometry.input_dock = Some(dock);
             self.shell.windows.geometry_dirty = true;
         }
-        let chat_open = self.ui.input_chat_open.get_untracked();
+        let chat_open = self.ui.input.chat_open.get_untracked();
         if self.shell.windows.geometry.input_chat_open != Some(chat_open) {
             self.shell.windows.geometry.input_chat_open = Some(chat_open);
             self.shell.windows.geometry_dirty = true;
@@ -708,7 +706,7 @@ impl App {
             self.share_input_keys();
             self.shell.hotkeys.apply(
                 self.hotkey_bindings(),
-                self.ui.recording.get_untracked().is_some(),
+                self.ui.settings_ui.recording.get_untracked().is_some(),
             );
         }
         if sections.contains(SettingsSections::EFFECTS_RETRY) {
@@ -819,7 +817,7 @@ impl App {
                 .set(self.settings.general.active_character().speaker());
         }
         if self.settings.overlays.display.visible || self.settings.output.display.enabled {
-            self.ui.input_no_output_hint.set_if_changed(false);
+            self.ui.input.no_output_hint.set_if_changed(false);
         }
         if sections.contains(SettingsSections::TTS_OFF) {
             self.session.tts.silence();
@@ -844,9 +842,17 @@ impl App {
         if prev.general.input_edge_snap != self.settings.general.input_edge_snap {
             self.sync_input_edge_snap();
         }
+        if prev.general.onboarding_done != self.settings.general.onboarding_done {
+            self.ui
+                .onboarding
+                .step
+                .set_if_changed(self.settings.general.onboarding_step);
+            self.ui.onboarding.completed.set_if_changed(0);
+        }
         if prev.general.onboarding_step != self.settings.general.onboarding_step {
             self.ui
-                .onboard_step
+                .onboarding
+                .step
                 .set_if_changed(self.settings.general.onboarding_step);
         }
         if !prev.overlays.any_locked() && self.settings.overlays.any_locked() {
@@ -971,12 +977,14 @@ impl App {
         };
         let order: &[WindowKind] = match target {
             FileTarget::InsertImage => &[WindowKind::Input, WindowKind::Settings],
-            FileTarget::ScriptFile => &[WindowKind::Script, WindowKind::Input, WindowKind::Settings],
+            FileTarget::ScriptFile => {
+                &[WindowKind::Script, WindowKind::Input, WindowKind::Settings]
+            }
             FileTarget::ExportHistory(_) => {
                 &[WindowKind::History, WindowKind::Settings, WindowKind::Input]
             }
             FileTarget::StickerFolder
-                if self.ui.input_popup.get_untracked() == crate::ui::InputPopupPanel::Stickers =>
+                if self.ui.input.popup.get_untracked() == crate::ui::InputPopupPanel::Stickers =>
             {
                 &[WindowKind::Input, WindowKind::Settings]
             }
@@ -1016,7 +1024,7 @@ impl App {
             FileTarget::ImportSkin | FileTarget::ImportPackage => {
                 // Inspection validates every resource and signature: keep it off the UI thread.
                 let mut registry = self.appearance.registry.clone();
-                crate::plugins::background("package-install", &self.ctx, move || {
+                crate::bg::background("package-install", &self.ctx, move || {
                     Msg::Package(PackageMsg::Installed(
                         registry
                             .install(&path)
@@ -1027,7 +1035,7 @@ impl App {
             FileTarget::ExportSkin => {
                 if let Some(id) = self.appearance.export_target.take() {
                     let registry = self.appearance.registry.clone();
-                    crate::plugins::background("package-export", &self.ctx, move || {
+                    crate::bg::background("package-export", &self.ctx, move || {
                         Msg::Package(PackageMsg::Exported(
                             registry.export(&id, &path).map_err(|e| e.to_string()),
                         ))
@@ -1107,17 +1115,18 @@ impl App {
                 {
                     self.edit(|s| s.sound.pack = Some(id.clone()));
                 }
-                let has_lua = self.appearance.registry.packages().into_iter().any(|(m, _)| {
-                    m.meta.id == id
-                        && m.capabilities
-                            .contains(&nanatype_theme::PackageCapability::Lua)
-                });
+                let has_lua = self
+                    .appearance
+                    .registry
+                    .packages()
+                    .into_iter()
+                    .any(|(m, _)| {
+                        m.meta.id == id
+                            && m.capabilities
+                                .contains(&nanatype_theme::PackageCapability::Lua)
+                    });
                 if has_lua && !self.settings.enabled_plugins.contains(&id) {
-                    self.open_settings_target(
-                        crate::ui::settings::Page::StreamExtend,
-                        2,
-                        false,
-                    );
+                    self.open_settings_target(crate::ui::settings::Page::StreamExtend, 2, false);
                     self.package_msg(PackageMsg::RequestActivation(id));
                 }
             }
@@ -1170,13 +1179,13 @@ impl App {
             AppMsg::RecordHotkey(action) => self.record_hotkey(action),
             AppMsg::HotkeyCaptured(hotkey) => self.hotkey_captured(hotkey),
             AppMsg::HotkeyStatus(status) => {
-                let has_new_conflict = self.ui.hotkeys.with_untracked(|prev| {
+                let has_new_conflict = self.ui.settings_ui.hotkeys.with_untracked(|prev| {
                     status.iter().any(|(action, state)| {
                         *state == crate::services::hotkeys::HotkeyState::Conflict
                             && prev.get(action) != Some(state)
                     })
                 });
-                self.ui.hotkeys.set(Arc::new(status));
+                self.ui.settings_ui.hotkeys.set(Arc::new(status));
                 if has_new_conflict {
                     self.notice(self.ui.now_t("hotkeys-conflict-toast"), true);
                 }
@@ -1211,11 +1220,11 @@ impl App {
                 source,
             } => self.notice_from(text, error, source),
             AppMsg::DismissNotice(id) => {
-                let mut notices = (*self.ui.notices.get_untracked()).clone();
+                let mut notices = (*self.ui.status.notices.get_untracked()).clone();
                 let before = notices.len();
                 notices.retain(|n| n.id != id);
                 if notices.len() != before {
-                    self.ui.notices.set(Arc::new(notices));
+                    self.ui.status.notices.set(Arc::new(notices));
                 }
             }
             AppMsg::TrayErrorExpired(id) => self.tray_error_expired(id),
@@ -1226,7 +1235,7 @@ impl App {
             AppMsg::RefreshAudio => {
                 use crate::ui::EditShared;
                 let devices = nanatype_audio::list_devices();
-                self.ui.audio_status.edit(|a| {
+                self.ui.status.audio.edit(|a| {
                     a.devices = devices;
                 });
             }
@@ -1276,6 +1285,7 @@ impl App {
     fn publish_chat(&mut self) {
         self.ui
             .chat
+            .messages
             .set(Arc::new(self.session.chat.iter().cloned().collect()));
         if self.draft.completer.open.is_some() {
             self.refresh_completion();
@@ -1301,7 +1311,7 @@ impl App {
                 message.user.clone(),
             )));
         }
-        self.ui.chat_target.set(Some(seq));
+        self.ui.chat.target.set(Some(seq));
         self.draft.focus_editor = true;
         let text = self.ui.tr(
             if reply {
@@ -1317,7 +1327,7 @@ impl App {
             1600,
             false,
         ));
-        if reply && !self.ui.input_chat_open.get_untracked() {
+        if reply && !self.ui.input.chat_open.get_untracked() {
             self.set_input_chat_open(true);
         }
         self.show_input_window();
@@ -1354,7 +1364,7 @@ impl App {
 
     fn hide_quick(&mut self) {
         self.hide_quick_preserving_draft();
-        self.ui.quick_text.set_if_changed(String::new());
+        self.ui.input.quick_text.set_if_changed(String::new());
     }
 
     pub(crate) fn hide_quick_preserving_draft(&mut self) {
@@ -1417,7 +1427,7 @@ impl App {
 
     /// The chat messages the panel lists, oldest first.
     pub(super) fn chat_shown(&self) -> Vec<u64> {
-        self.ui.chat.with_untracked(|rows| {
+        self.ui.chat.messages.with_untracked(|rows| {
             crate::ui::danmaku::shown(rows, &self.settings.integrations.chat.panel)
         })
     }
@@ -1518,7 +1528,7 @@ impl App {
     }
 
     pub fn open_settings(&mut self) {
-        if self.ui.page.get_untracked() == crate::ui::settings::Page::AssetsVoice {
+        if self.ui.settings_ui.page.get_untracked() == crate::ui::settings::Page::AssetsVoice {
             self.speech_inventory();
             self.session.tts.engine.request_voices();
         }
@@ -1544,7 +1554,7 @@ impl App {
         self.sync_quick();
         let mut out = std::mem::take(&mut self.shell.commands);
         let locale = self.ui.locale.get_untracked();
-        let system_text = self.ui.system_text_scale.get_untracked();
+        let system_text = self.ui.settings_ui.system_text_scale.get_untracked();
         let quick_visible = self.quick_bar_open();
         out.extend(self.shell.windows.reconcile(
             &self.appearance.skin,
@@ -1567,7 +1577,7 @@ impl App {
     }
 
     pub(crate) fn minimize_input_to_tray(&mut self) {
-        self.ui.close_prompt_open.set_if_changed(false);
+        self.ui.input.close_prompt_open.set_if_changed(false);
         if self.shell.tray.is_none() {
             self.notice(self.ui.now_t("err-tray-unavailable"), true);
             return;
@@ -1587,7 +1597,7 @@ impl App {
             nanatype_settings::CloseAction::Quit => self.quit(),
             nanatype_settings::CloseAction::MinimizeToTray => self.minimize_input_to_tray(),
             nanatype_settings::CloseAction::Ask => {
-                self.ui.close_prompt_open.set(true);
+                self.ui.input.close_prompt_open.set(true);
                 self.shell.windows.request_focus(WindowKind::Input);
                 if let Some(h) = self.shell.windows.handle(WindowKind::Input) {
                     drop(h.focus());
@@ -1599,10 +1609,11 @@ impl App {
     pub fn update_result(&mut self) -> RuntimeProgramUpdate {
         // Publish visibility independently of the native window's frame.
         let shown = self.input_visible();
-        if self.ui.input_shown.get_untracked() != shown {
-            self.ui.input_shown.set(shown);
+        if self.ui.input.shown.get_untracked() != shown {
+            self.ui.input.shown.set(shown);
         }
         self.ui
+            .input
             .script_window_open
             .set_if_changed(self.shell.windows.script_wanted());
         let window_commands = self.reconcile_windows();

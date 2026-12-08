@@ -4,8 +4,8 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 
+use nanatype_model::textmatch::{Matcher, Options as MatchOptions};
 use nanatype_settings::{MAX_SPEECH_VOCAB_LIMIT, MIN_SPEECH_VOCAB_LIMIT, SpeechStyleSettings};
-use nanatype_textmatch::{Matcher, Options as MatchOptions};
 use serde::{Deserialize, Serialize};
 
 use crate::{Error, Result, types::is_punct};

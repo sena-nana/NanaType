@@ -3,6 +3,7 @@
 //! own audio output) and the SAPI ones. No network and no models; other
 //! systems stay silent. One worker thread owns the engine, so callers never
 //! block on it.
+pub mod diag;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(windows)]
@@ -231,6 +232,7 @@ fn run(rx: Receiver<Command>, deliver: Deliver, audio: Option<nanatype_audio::Au
         let Some(engine) = engine.as_mut() else {
             match command {
                 Some(Command::Speak(u)) => {
+                    nanatype_diag::event!(diag::ENGINE_UNAVAILABLE);
                     deliver(Event::Error {
                         id: u.id,
                         message: "TTS engine unavailable".into(),
@@ -277,6 +279,9 @@ fn run(rx: Receiver<Command>, deliver: Deliver, audio: Option<nanatype_audio::Au
                     open.remove(i);
                 }
                 Event::Started(id) | Event::Word { id, .. } if !open.contains(id) => return,
+                Event::Error { id, message } => {
+                    nanatype_diag::report!(diag::UTTERANCE_ERROR, utterance_id = *id; "{message}");
+                }
                 _ => {}
             }
             deliver(event);

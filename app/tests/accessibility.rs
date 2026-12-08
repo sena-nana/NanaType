@@ -2,8 +2,8 @@
 //! has a name, and a switch or a slider says where it stands.
 mod common;
 use nana_ui_devtools::agent::{AccessibilityDumpNode, RuntimeAgentSession};
+use nanatype::i18n::Locale;
 use nanatype::ui::{Ui, input, settings};
-use nanatype_i18n::Locale;
 use nanatype_settings::Settings;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -58,14 +58,14 @@ fn every_settings_control_is_named_and_says_its_state() {
                         common::skin("nanatype.halo"),
                         locale,
                     );
-                    ui.page.set(page);
-                    ui.settings_subtab.set(subtab);
-                    ui.settings_advanced_open.set(advanced);
-                    let mut session =
-                        common::session()
-                            .themed(false)
-                            .locale(locale)
-                            .mount(1000, 2400, move || settings::settings_window(ui));
+                    ui.settings_ui.page.set(page);
+                    ui.settings_ui.subtab.set(subtab);
+                    ui.settings_ui.advanced_open.set(advanced);
+                    let mut session = common::session().themed(false).locale(locale).mount(
+                        1000,
+                        2400,
+                        move || settings::settings_window(ui),
+                    );
                     for _ in 0..4 {
                         session.flush().unwrap();
                     }
@@ -87,8 +87,8 @@ fn a_settings_row_names_its_control_by_its_label() {
         common::skin("nanatype.halo"),
         Locale::EnUs,
     );
-    ui.page.set(settings::Page::LookPlayback);
-    ui.settings_subtab.set(1);
+    ui.settings_ui.page.set(settings::Page::LookPlayback);
+    ui.settings_ui.subtab.set(1);
     let mut session =
         common::session()
             .themed(false)
@@ -113,8 +113,8 @@ fn a_window_setting_is_named_by_its_row_and_window() {
         common::skin("nanatype.halo"),
         Locale::EnUs,
     );
-    ui.page.set(settings::Page::LookPlayback);
-    ui.settings_subtab.set(3);
+    ui.settings_ui.page.set(settings::Page::LookPlayback);
+    ui.settings_ui.subtab.set(3);
     let mut session =
         common::session()
             .themed(false)
@@ -193,8 +193,8 @@ fn tab_reaches_every_settings_control() {
                 common::skin("nanatype.halo"),
                 Locale::EnUs,
             );
-            ui.page.set(page);
-            ui.settings_subtab.set(subtab);
+            ui.settings_ui.page.set(page);
+            ui.settings_ui.subtab.set(subtab);
             let mut session =
                 common::session()
                     .themed(false)
@@ -263,8 +263,8 @@ fn scaled_settings(
     let zoom = zoom(WindowKind::Settings, &s, None);
     let (w, h) = minimum_size(WindowKind::Settings, zoom).unwrap();
     let ui = Ui::new(Arc::new(s), common::skin("nanatype.halo"), Locale::EnUs);
-    ui.page.set(page);
-    ui.settings_subtab.set(subtab);
+    ui.settings_ui.page.set(page);
+    ui.settings_ui.subtab.set(subtab);
     ui.chrome_contrast.set(high_contrast);
     let id = DocumentId::new(1).unwrap();
     let mut doc = RuntimeDocument::new(id);
@@ -275,7 +275,7 @@ fn scaled_settings(
         high_contrast,
     }))
     .unwrap();
-    nanatype_frame::apply_locale(cx, Locale::EnUs);
+    nanatype::apply_locale(cx, Locale::EnUs);
     cx.mount_view_root(id, move || settings::settings_window(ui))
         .unwrap();
     let content = |v: f64| (v / f64::from(zoom)).round() as u32;
@@ -298,7 +298,8 @@ fn at_a_large_ui_scale_settings_controls_stay_inside_the_window() {
                     std::fs::create_dir_all(&dir).unwrap();
                     session
                         .screenshot_png(
-                            std::path::Path::new(&dir).join(format!("{page:?}-{subtab}-{percent}.png")),
+                            std::path::Path::new(&dir)
+                                .join(format!("{page:?}-{subtab}-{percent}.png")),
                         )
                         .unwrap();
                 }

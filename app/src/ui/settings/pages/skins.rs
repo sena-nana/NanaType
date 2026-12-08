@@ -30,7 +30,7 @@ pub(super) fn library_button(ui: Ui) -> AnyView {
         .radius(RadiusTier::Full)
         .border(SemanticColorRole::BorderSoft, crate::ui::kit::HAIRLINE);
     widget(button)
-        .on(move |_: &Activate| ui.skins_library.set(true))
+        .on(move |_: &Activate| ui.settings_ui.skins_library.set(true))
         .into_any()
 }
 
@@ -41,11 +41,11 @@ pub(super) fn library(ui: Ui) -> AnyView {
     let previewing: Signal<Option<String>> = signal(None);
     // Cards with thumbnails by default; the list stays for skins whose card
     // cannot say enough (an author's broken skin, a long description).
-    let grid = ui.skins_grid;
+    let grid = ui.settings_ui.skins_grid;
     let list = dynamic(
         move || {
             (
-                ui.skins.get(),
+                ui.media.skins.get(),
                 ui.settings.with(|s| s.skin.id.clone()),
                 filter.get(),
                 grid.get(),
@@ -54,7 +54,7 @@ pub(super) fn library(ui: Ui) -> AnyView {
         },
         move |(_, active, shown, grid, _)| {
             let locale = ui.locale.get_untracked();
-            let skins = ui.skins.get_untracked();
+            let skins = ui.media.skins.get_untracked();
             let rows = skins
                 .iter()
                 .filter(|skin| matches_filter(skin, shown.as_deref()));
@@ -92,10 +92,8 @@ pub(super) fn library(ui: Ui) -> AnyView {
             "",
             vec![
                 Row::inset(
-                    widget(
-                        Stack::column(0.0).padding_step(inset::step::CARD, inset::step::ROW_Y),
-                    )
-                    .children(skin_filters(ui, filter, grid)),
+                    widget(Stack::column(0.0).padding_step(inset::step::CARD, inset::step::ROW_Y))
+                        .children(skin_filters(ui, filter, grid)),
                 ),
                 // The grid insets itself; list rows run to the card's edge.
                 Row::inset(list),
@@ -808,12 +806,12 @@ pub(super) fn skin_filters(ui: Ui, filter: Signal<Option<String>>, grid: Signal<
         move || {
             (
                 filter.get(),
-                ui.skins.with(|s| Arc::as_ptr(s) as usize),
+                ui.media.skins.with(|s| Arc::as_ptr(s) as usize),
                 ui.locale.get(),
             )
         },
         move |(current, _, locale)| {
-            let rows = ui.skins.get_untracked();
+            let rows = ui.media.skins.get_untracked();
             let mut keys: Vec<Option<String>> =
                 vec![None, Some("light".into()), Some("dark".into())];
             for tag in nanatype_theme::SKIN_TAGS {

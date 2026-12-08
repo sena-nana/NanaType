@@ -19,6 +19,10 @@ pub const STICKERS: Domain = Domain(0x010D);
 pub const SKIN: Domain = Domain(0x010E);
 pub const AUDIO: Domain = Domain(0x010F);
 pub const SPEECH: Domain = Domain(0x0111);
+pub const BLIVE: Domain = Domain(0x0112);
+pub const OBS: Domain = Domain(0x0113);
+pub const BRIDGE: Domain = Domain(0x0114);
+pub const TTS: Domain = Domain(0x0115);
 /// Dependencies' `log` / `tracing` output.
 pub const EXTERNAL: Domain = Domain(0x01F0);
 
@@ -36,6 +40,10 @@ pub const ALL: &[(Domain, &str)] = &[
     (SKIN, "skin."),
     (AUDIO, "audio."),
     (SPEECH, "speech."),
+    (BLIVE, "blive."),
+    (OBS, "obs."),
+    (BRIDGE, "bridge."),
+    (TTS, "tts."),
     (EXTERNAL, "external."),
 ];
 

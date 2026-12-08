@@ -234,7 +234,7 @@ impl App {
             .read()
             .unwrap_or_else(|e| e.into_inner())
             .clone();
-        crate::plugins::background("nanatype-speech-style", &self.ctx, move || {
+        crate::bg::background("nanatype-speech-style", &self.ctx, move || {
             let mut profile = current;
             let mut own_lines = Vec::new();
             let sessions = archive::list(&history_dir);
@@ -265,10 +265,12 @@ impl App {
         self.session.speech.state.remaining = c.remaining;
         if self
             .ui
+            .media
             .speech
             .with_untracked(|s| **s != self.session.speech.state)
         {
             self.ui
+                .media
                 .speech
                 .set(Arc::new(self.session.speech.state.clone()));
             self.sync_tray();
@@ -426,7 +428,7 @@ impl App {
     }
 
     pub(crate) fn speech_inventory(&self) {
-        crate::plugins::background("nanatype-speech-devices", &self.ctx, || {
+        crate::bg::background("nanatype-speech-devices", &self.ctx, || {
             Msg::Speech(SpeechMsg::Inventory(nanatype_speech::inventory()))
         });
     }

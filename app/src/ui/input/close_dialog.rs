@@ -1,4 +1,4 @@
-//! In-window close confirmation modal (`ui.close_prompt_open`) built on NanaUI's [`ConfirmDialog`].
+//! In-window close confirmation modal (`ui.input.close_prompt_open`) built on NanaUI's [`ConfirmDialog`].
 
 use std::sync::Arc;
 
@@ -63,16 +63,14 @@ pub(super) fn dialog(ui: Ui) -> AnyView {
         }
     });
 
-    let quit_btn = widget(
-        crate::ui::kit::soft_danger_button(initial.quit).icon(ti::POWER),
-    )
-    .key("input-close-quit")
-    .bind(move |b: &mut Button| {
-        let next = crate::ui::close_prompt_copy(ui).quit;
-        if b.label != next {
-            b.label = next;
-        }
-    });
+    let quit_btn = widget(crate::ui::kit::soft_danger_button(initial.quit).icon(ti::POWER))
+        .key("input-close-quit")
+        .bind(move |b: &mut Button| {
+            let next = crate::ui::close_prompt_copy(ui).quit;
+            if b.label != next {
+                b.label = next;
+            }
+        });
 
     widget(ConfirmDialog::new(initial.title, initial.body).size(DialogSize::Compact))
         .key("input-close-dialog")
@@ -92,7 +90,7 @@ pub(super) fn dialog(ui: Ui) -> AnyView {
                 d.message = message;
             }
         })
-        .open(move || ui.close_prompt_open.get())
+        .open(move || ui.input.close_prompt_open.get())
         .on_cx(move |_, intent: &ConfirmIntent, cx| match intent {
             ConfirmIntent::Cancel => {
                 remember.set(false);
@@ -125,16 +123,20 @@ pub(super) fn dialog(ui: Ui) -> AnyView {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::i18n::Locale;
     use nana_ui::runtime::{DocumentId, OverlayHost, RuntimeDocument};
     use nana_ui_devtools::agent::RuntimeAgentSession;
-    use nanatype_i18n::Locale;
     use nanatype_settings::Settings;
 
     fn click_key(session: &mut RuntimeAgentSession, key: &str) -> Vec<Msg> {
         let node = session
             .accessibility_dump()
             .into_iter()
-            .find(|n| n.agent_path.as_deref().is_some_and(|p| p.rsplit('/').next() == Some(key)))
+            .find(|n| {
+                n.agent_path
+                    .as_deref()
+                    .is_some_and(|p| p.rsplit('/').next() == Some(key))
+            })
             .unwrap_or_else(|| panic!("missing {key}"));
         session
             .click_xy(
@@ -159,7 +161,7 @@ mod tests {
             .unwrap()
             .skin;
         let ui = Ui::new(Arc::new(Settings::default()), skin, Locale::ZhCn);
-        ui.close_prompt_open.set(true);
+        ui.input.close_prompt_open.set(true);
 
         let id = DocumentId::new(1).unwrap();
         let mut doc = RuntimeDocument::new(id);
@@ -176,10 +178,7 @@ mod tests {
             session.flush().unwrap();
         }
 
-        let focused = session
-            .accessibility_dump()
-            .into_iter()
-            .find(|n| n.focused);
+        let focused = session.accessibility_dump().into_iter().find(|n| n.focused);
         assert!(
             focused
                 .as_ref()
@@ -195,7 +194,7 @@ mod tests {
             "tray button must confirm hide-to-tray"
         );
 
-        ui.close_prompt_open.set(true);
+        ui.input.close_prompt_open.set(true);
         for _ in 0..3 {
             session.flush().unwrap();
         }

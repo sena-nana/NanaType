@@ -42,7 +42,7 @@ cargo run -p nanatype --example snapshots -- target/snapshots nanatype.night ja-
 pwsh scripts/package.ps1
 ```
 
-`sh scripts/check-product-split.sh` は禁止されたクレートやフィーチャーがリンクされていないかを確認します（CI で実行）。より小さいポータブル版は `pwsh scripts/package.ps1 -Portable -Profile dist-small` で作れます。パッケージングスクリプトはリリースビルドのインクリメンタルコンパイルを常に無効にし、ロックファイルを使います。コンパイル、ライセンス、リリースの自己チェックのいずれかに失敗すると停止します。ポータブル版には自己チェックで生成された `data/` のユーザーデータは含まれず、初回起動時にアプリが作成します。内蔵フォント、デコーダー、GPU フォールバック描画、クラッシュからの復旧はすべて含まれます。
+より小さいポータブル版は `pwsh scripts/package.ps1 -Portable -Profile dist-small` で作れます。パッケージングスクリプトはリリースビルドのインクリメンタルコンパイルを常に無効にし、ロックファイルを使います。コンパイル、ライセンス、リリースの自己チェックのいずれかに失敗すると停止します。ポータブル版には自己チェックで生成された `data/` のユーザーデータは含まれず、初回起動時にアプリが作成します。内蔵フォント、デコーダー、GPU フォールバック描画、クラッシュからの復旧はすべて含まれます。
 
 macOS では `NanaType.app`、zip、dmg を作ります（`nana-packager` が必要、成果物は未署名）。
 

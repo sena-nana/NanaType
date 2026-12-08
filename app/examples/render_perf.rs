@@ -5,9 +5,9 @@ use std::time::{Duration, Instant};
 
 use nana_ui::runtime::{DocumentId, RuntimeDocument};
 use nana_ui_devtools::agent::RuntimeAgentSession;
+use nanatype::i18n::Locale;
 use nanatype::ui::{Ui, dialogue, history};
 use nanatype_core::{Cmd, Core};
-use nanatype_i18n::Locale;
 use nanatype_settings::Settings;
 use nanatype_theme::SkinRegistry;
 

@@ -200,7 +200,7 @@ fn frame_policy(
         Some(WindowKind::Settings) => {
             let preview = crate::ui::preview::animating(*ui, now);
             (
-                ui.settings_pulse_ms,
+                ui.settings_ui.pulse_ms,
                 settings::links_pulsing(ui),
                 preview,
                 crate::ui::preview::playback_deadline(*ui, now),
@@ -243,7 +243,7 @@ fn post_native_handle(
     ctx: &RuntimeProgramContext<Msg>,
     msg: fn(isize) -> Msg,
 ) {
-    crate::plugins::background("native-handle", ctx, move || {
+    crate::bg::background("native-handle", ctx, move || {
         let hwnd = handle
             .with_native_handle(|h| match h.as_raw() {
                 #[cfg(windows)]
@@ -263,13 +263,13 @@ impl Host {
     fn prepare_outputs(&mut self, context: &RuntimeProgramContext<Msg>) {
         self.app.note_gpu(context.gpu());
         let locale = self.app.ui.locale.get_untracked();
-        let sizes = self.app.ui.runtime_output_sizes.get_untracked();
+        let sizes = self.app.ui.status.runtime_output_sizes.get_untracked();
         self.app.shell.output.prepare(
             &self.app.settings,
             &sizes,
             context.gpu(),
             locale,
-            self.app.ui.output_status,
+            self.app.ui.status.output,
         );
         if let Some(at) = self.app.shell.output.take_cleanup_schedule() {
             self.app.session.scheduler.output_cleanup(at);
@@ -277,13 +277,13 @@ impl Host {
     }
 
     fn finish(&mut self) -> RuntimeProgramUpdate {
-        for message in nanatype_frame::ui::settle_effects() {
+        for message in crate::ui::settle_effects() {
             self.app.notice(message, true);
         }
         self.app
             .ui
             .shader_epoch
-            .set_if_changed(nanatype_frame::ui::shader_effects::policy_epoch());
+            .set_if_changed(crate::ui::shader_effects::policy_epoch());
         self.editor.drive(&mut self.app, &mut self.docs);
         if let Some(doc) = self.docs.get_mut(&WindowKind::Input.id()) {
             crate::ui::danmaku::sync_chat_target(self.app.ui, doc, &mut self.last_chat_target);
@@ -342,7 +342,7 @@ impl Host {
         self.theme_env
             .init_window_theme(id, kind, &mut doc, &self.app);
         let context = doc.context_mut();
-        nanatype_frame::apply_locale(context, ui.locale.get_untracked());
+        crate::apply_locale(context, ui.locale.get_untracked());
         let err = |e: FrameworkError| e.to_string();
         match kind {
             WindowKind::Display => {
@@ -479,7 +479,7 @@ impl RuntimeProgram for Host {
         context: &RuntimeProgramContext<Msg>,
     ) -> RuntimeProgramUpdate {
         if let Msg::Window(WindowMsg::SetInputPopup(panel)) = &message {
-            if self.app.ui.input_popup.get_untracked() == *panel {
+            if self.app.ui.input.popup.get_untracked() == *panel {
                 return RuntimeProgramUpdate::default();
             }
             self.app.set_input_popup(*panel);
@@ -633,11 +633,8 @@ impl RuntimeProgram for Host {
             }
             WindowEvent::Moved { id, geometry } => {
                 if let Some(kind) = WindowKind::from_id(id) {
-                    let size_changed = viewport_sync::record_overlay_move_or_resize(
-                        &mut self.app,
-                        kind,
-                        geometry,
-                    );
+                    let size_changed =
+                        viewport_sync::record_overlay_move_or_resize(&mut self.app, kind, geometry);
                     if kind == WindowKind::Input {
                         self.app.on_input_moved(geometry);
                     }
@@ -680,7 +677,7 @@ impl RuntimeProgram for Host {
                     }
                 }
                 Some(WindowKind::Script) => {
-                    self.app.ui.script_form.set(None);
+                    self.app.ui.input.script_form.set(None);
                     self.app.shell.windows.close_script();
                 }
                 Some(WindowKind::Input) => {
@@ -696,7 +693,7 @@ impl RuntimeProgram for Host {
                 self.sticker_gate.clear_window(id);
                 if id == WindowKind::Settings.id() {
                     self.app.ui.skin_drafts.set(HashMap::new());
-                    if self.app.ui.recording.get_untracked().is_some()
+                    if self.app.ui.settings_ui.recording.get_untracked().is_some()
                         && let Ok(msg) = Msg::RecordHotkey(None).into_domain()
                     {
                         self.app.update(msg);
@@ -731,9 +728,9 @@ impl RuntimeProgram for Host {
                 }
             }
             WindowEvent::TextScaleChanged { scale, .. }
-                if self.app.ui.system_text_scale.get_untracked() != Some(scale) =>
+                if self.app.ui.settings_ui.system_text_scale.get_untracked() != Some(scale) =>
             {
-                self.app.ui.system_text_scale.set(Some(scale));
+                self.app.ui.settings_ui.system_text_scale.set(Some(scale));
                 self.app.apply_zoom_all();
             }
             WindowEvent::HighContrastChanged { high_contrast, .. } => {
@@ -832,12 +829,16 @@ impl RuntimeProgram for Host {
 
     fn window_output(&self, id: WindowId) -> Option<nana_ui::WindowOutputConfig> {
         let kind = WindowKind::from_id(id)?;
-        self.app.ui.runtime_output_sizes.with_untracked(|sizes| {
-            self.app
-                .shell
-                .output
-                .config(kind, &self.app.settings, sizes)
-        })
+        self.app
+            .ui
+            .status
+            .runtime_output_sizes
+            .with_untracked(|sizes| {
+                self.app
+                    .shell
+                    .output
+                    .config(kind, &self.app.settings, sizes)
+            })
     }
 
     fn window_frame_presented(
@@ -893,7 +894,7 @@ impl RuntimeProgram for Host {
                 nana_ui::PresentationWork::default(),
             );
         }
-        let sizes = self.app.ui.runtime_output_sizes.get_untracked();
+        let sizes = self.app.ui.status.runtime_output_sizes.get_untracked();
         let runtime_size = sizes.get(kind);
         let locale = self.app.ui.locale.get_untracked();
         let outcome = self.app.shell.output.frame(
@@ -903,7 +904,7 @@ impl RuntimeProgram for Host {
             frame,
             context.gpu(),
             locale,
-            self.app.ui.output_status,
+            self.app.ui.status.output,
         );
         if let Some((user_msg, detail)) = outcome.error {
             nanatype_diag::report!(crate::diag::SPOUT_FAILED, window = crate::diag::window(kind); "{detail}");
@@ -955,7 +956,7 @@ impl RuntimeProgram for Host {
                     kind,
                     &status,
                     locale,
-                    Some(self.app.ui.output_status),
+                    Some(self.app.ui.status.output),
                 );
             }
         }
@@ -1013,7 +1014,7 @@ impl RuntimeProgram for Host {
         self.app
             .ui
             .shader_epoch
-            .set_if_changed(nanatype_frame::ui::shader_effects::policy_epoch());
+            .set_if_changed(crate::ui::shader_effects::policy_epoch());
         if let Some(doc) = self.docs.get_mut(&id) {
             self.theme_env.wake_animation_clock(doc);
             if WindowKind::from_id(id) == Some(WindowKind::Input) {
@@ -1097,14 +1098,17 @@ fn take_closed_document_messages(
 fn pending_redraw(docs: &HashMap<WindowId, RuntimeDocument>) -> nana_ui::RuntimeRedraw {
     nana_ui::RuntimeRedraw::for_windows(
         docs.iter()
-            .filter_map(|(id, doc)| nanatype_frame::needs_redraw(doc).then_some(*id)),
+            .filter_map(|(id, doc)| crate::needs_redraw(doc).then_some(*id)),
     )
 }
 
-#[cfg(test)]
-mod input_acceptance;
-#[cfg(test)]
-mod quick_acceptance;
+#[doc(hidden)]
+pub mod test_support {
+    pub use super::editor_bridge::{EditorClipboard, mount_editor_menu, sync_editor};
+    pub use super::input_router::{
+        fence_speech_composition, input_key, key_may_edit_draft, quick_key, quick_send_key,
+    };
+}
 
 #[cfg(test)]
 mod tests {
@@ -1282,7 +1286,7 @@ mod tests {
         let ui = crate::ui::Ui::new(
             Arc::new(nanatype_settings::Settings::default()),
             Arc::new(skin),
-            nanatype_i18n::Locale::ZhCn,
+            crate::i18n::Locale::ZhCn,
         );
         ui.display.update(|view| Arc::make_mut(view).empty = false);
         ui.now.set(123);
@@ -1313,7 +1317,7 @@ mod tests {
         let ui = crate::ui::Ui::new(
             Arc::new(nanatype_settings::Settings::default()),
             skin,
-            nanatype_i18n::Locale::ZhCn,
+            crate::i18n::Locale::ZhCn,
         );
         ui.display.update(|view| Arc::make_mut(view).empty = false);
         let follow = overflow::Follow::default();
@@ -1332,7 +1336,7 @@ mod tests {
         let ui = crate::ui::Ui::new(
             Arc::new(nanatype_settings::Settings::default()),
             Arc::new(nanatype_theme::Skin::default()),
-            nanatype_i18n::Locale::ZhCn,
+            crate::i18n::Locale::ZhCn,
         );
         ui.display.update(|view| {
             let view = Arc::make_mut(view);
@@ -1370,7 +1374,7 @@ mod tests {
         let ui = crate::ui::Ui::new(
             Arc::new(nanatype_settings::Settings::default()),
             Arc::new(nanatype_theme::Skin::default()),
-            nanatype_i18n::Locale::ZhCn,
+            crate::i18n::Locale::ZhCn,
         );
         let doc = nanatype_model::Document::plain("hi");
         ui.history.set(Arc::new(vec![nanatype_core::HistoryRow {
@@ -1414,7 +1418,7 @@ mod tests {
         let ui = crate::ui::Ui::new(
             Arc::new(nanatype_settings::Settings::default()),
             Arc::new(nanatype_theme::Skin::default()),
-            nanatype_i18n::Locale::ZhCn,
+            crate::i18n::Locale::ZhCn,
         );
         let now = 1_000_000_000;
         ui.display.update(|d| {
@@ -1498,7 +1502,7 @@ mod tests {
         let ui = crate::ui::Ui::new(
             Arc::new(settings.clone()),
             Arc::new(nanatype_theme::Skin::default()),
-            nanatype_i18n::Locale::ZhCn,
+            crate::i18n::Locale::ZhCn,
         );
         let follow = overflow::Follow::default();
         let pager = overflow::Pager::default();
@@ -1547,7 +1551,7 @@ mod tests {
             let ui = crate::ui::Ui::new(
                 Arc::new(settings),
                 Arc::new(nanatype_theme::Skin::default()),
-                nanatype_i18n::Locale::ZhCn,
+                crate::i18n::Locale::ZhCn,
             );
             assert_eq!(skin_fps(ui), fps, "{setting}");
         }
@@ -1639,7 +1643,7 @@ mod tests {
         let ui = crate::ui::Ui::new(
             Arc::new(settings),
             Arc::new(nanatype_theme::Skin::default()),
-            nanatype_i18n::Locale::ZhCn,
+            crate::i18n::Locale::ZhCn,
         );
         let now: u64 = 10_000;
         ui.now.set(100);

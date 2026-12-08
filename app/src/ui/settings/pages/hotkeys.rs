@@ -150,7 +150,7 @@ pub(super) fn keycap(
 }
 
 pub(super) fn hotkey_control(ui: Ui, action: Shortcut) -> AnyView {
-    let recording = move || ui.recording.get() == Some(action);
+    let recording = move || ui.settings_ui.recording.get() == Some(action);
     let bound = move || ui.settings.with(|s| action.get(s).is_some());
     let default = action.default_binding();
     let changed = {
@@ -158,7 +158,7 @@ pub(super) fn hotkey_control(ui: Ui, action: Shortcut) -> AnyView {
         move || default.is_some() && ui.settings.with(|s| action.get(s) != default.as_ref())
     };
     let issue = move || {
-        let states = ui.hotkeys.get();
+        let states = ui.settings_ui.hotkeys.get();
         ui.settings.with(|s| key_issue(s, &states, action))
     };
     let parts = move || {
@@ -178,6 +178,7 @@ pub(super) fn hotkey_control(ui: Ui, action: Shortcut) -> AnyView {
             Some(i) => Some((I18N.t_in(locale, i.badge_key()), i.tone())),
             None => match action {
                 Shortcut::Global(a) => ui
+                    .settings_ui
                     .hotkeys
                     .with(|h| matches!(h.get(&a), Some(HotkeyState::Registered)))
                     .then(|| (I18N.t_in(locale, "hotkeys-ok"), StatusTone::Success)),
@@ -243,9 +244,7 @@ pub(super) fn hotkey_control(ui: Ui, action: Shortcut) -> AnyView {
         )
         .bind(move |b: &mut Button| {
             let locale = ui.locale.get();
-            let action_label = ui
-                .settings
-                .with(|s| super::action_name(locale, s, action));
+            let action_label = ui.settings.with(|s| super::action_name(locale, s, action));
             let name = format!("{} · {}", action_label, ui.now_t("hotkeys-record"));
             if b.accessible_name != name {
                 b.accessible_name = name;
@@ -257,7 +256,7 @@ pub(super) fn hotkey_control(ui: Ui, action: Shortcut) -> AnyView {
             };
         })
         .on_cx(move |_, _: &Activate, cx| {
-            let recording = ui.recording.get_untracked() == Some(action);
+            let recording = ui.settings_ui.recording.get_untracked() == Some(action);
             cx.dispatch_program_all(Msg::RecordHotkey((!recording).then_some(action)))
         })
         .children((
@@ -301,7 +300,7 @@ pub(super) fn hotkey_issue_line(ui: Ui, action: Shortcut) -> AnyView {
 
 fn issue_line(ui: Ui, action: Shortcut, inset_row: bool) -> AnyView {
     let issue = move || {
-        let states = ui.hotkeys.get();
+        let states = ui.settings_ui.hotkeys.get();
         ui.settings.with(|s| key_issue(s, &states, action))
     };
     widget(Stack::column(0.0).with_layout(move |l| {
@@ -362,7 +361,7 @@ fn phrase_rows(ui: Ui) -> Row {
                     shortcut_row(ui, name, action)
                 })
                 .collect();
-            Row::inset(widget(Stack::column(0.0)).children(divided(rows)))
+            Row::inset(widget(Stack::column(0.0)).children(crate::ui::kit::rows(rows)))
         },
     ))
 }
@@ -392,7 +391,7 @@ fn character_rows(ui: Ui) -> Row {
                     shortcut_row(ui, name, action)
                 })
                 .collect();
-            Row::inset(widget(Stack::column(0.0)).children(divided(rows)))
+            Row::inset(widget(Stack::column(0.0)).children(crate::ui::kit::rows(rows)))
         },
     ))
 }
@@ -428,7 +427,7 @@ fn profile_rows(ui: Ui) -> Row {
                     shortcut_row(ui, name, action)
                 })
                 .collect();
-            Row::inset(widget(Stack::column(0.0)).children(divided(rows)))
+            Row::inset(widget(Stack::column(0.0)).children(crate::ui::kit::rows(rows)))
         },
     ))
 }

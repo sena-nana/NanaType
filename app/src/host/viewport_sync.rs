@@ -10,8 +10,8 @@ use nanatype_model::Overflow;
 
 use crate::app::App;
 use crate::msg::Msg;
-use crate::ui::overflow::{self, Measure, PageKey};
 use crate::ui::Ui;
+use crate::ui::overflow::{self, Measure, PageKey};
 use crate::windows::WindowKind;
 
 #[derive(Default)]

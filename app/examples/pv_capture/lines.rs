@@ -1,6 +1,6 @@
 //! What the trailer's footage says, per language.
 
-use nanatype_i18n::Locale;
+use nanatype::i18n::Locale;
 
 pub struct Lines {
     pub speaker: &'static str,

@@ -203,10 +203,7 @@ mod tests {
                     command(kind, lock, &mod_wheel, false, Some(FRAME)).is_some(),
                     is_overlay
                 );
-                assert_eq!(
-                    wants_wheel_zoom(kind, lock, &mod_wheel),
-                    is_overlay
-                );
+                assert_eq!(wants_wheel_zoom(kind, lock, &mod_wheel), is_overlay);
             }
         }
         assert!(matches!(
@@ -359,7 +356,7 @@ mod tests {
                 );
                 core.handle(nanatype_core::Cmd::Skip, 1);
             }
-            let ui = Ui::new(Arc::new(settings), skin, nanatype_i18n::Locale::ZhCn);
+            let ui = Ui::new(Arc::new(settings), skin, crate::i18n::Locale::ZhCn);
             ui.display.set(Arc::new(core.display().clone()));
             let rows: Arc<Vec<_>> = Arc::new(core.history().iter().cloned().collect());
             ui.history.set(rows.clone());
@@ -378,7 +375,8 @@ mod tests {
             let mut session = RuntimeAgentSession::new(doc, 800, 400).unwrap();
             let mut input = HeadlessInput::bind(session.document_mut().context_mut(), id);
             // Drag stays available on empty/passive viewport for all three overlays.
-            let press = InputPayload::Pointer(PointerInput::mouse(PointerPhase::Down, 400.0, 200.0));
+            let press =
+                InputPayload::Pointer(PointerInput::mouse(PointerPhase::Down, 400.0, 200.0));
             let outcome = input
                 .route(session.document_mut().context_mut(), press.clone())
                 .unwrap();

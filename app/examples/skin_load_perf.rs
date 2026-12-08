@@ -73,13 +73,13 @@ fn main() {
     // Warm materialized image URLs before measuring picker refreshes.
     std::hint::black_box(nanatype::ui::skin_rows(
         &registry,
-        nanatype_i18n::Locale::ZhCn,
+        nanatype::i18n::Locale::ZhCn,
     ));
     let picker = measure(
         || {
             std::hint::black_box(nanatype::ui::skin_rows(
                 &registry,
-                nanatype_i18n::Locale::ZhCn,
+                nanatype::i18n::Locale::ZhCn,
             ));
         },
         5,

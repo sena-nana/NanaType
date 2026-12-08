@@ -5,6 +5,7 @@
 
 use std::sync::Arc;
 
+use crate::i18n::Locale;
 use nana_ui::ButtonKind;
 use nana_ui::icons_tabler as ti;
 use nana_ui::runtime::view::{AnyView, IntoView, dynamic, widget};
@@ -17,7 +18,6 @@ use nana_ui_core::{
     PointerEventsSpec, RadiusTier, SemanticColorRole, StatusTone,
 };
 use nanatype_core::Cmd;
-use nanatype_i18n::Locale;
 use nanatype_settings::{ONBOARDING_STEPS, Settings};
 
 use super::{I18N, Ui};
@@ -59,7 +59,7 @@ pub(super) fn active_target(ui: Ui) -> Option<CoachTarget> {
     if ui.settings.with(|s| s.general.onboarding_done) {
         return None;
     }
-    Some(match ui.onboard_step.get() {
+    Some(match ui.onboarding.step.get() {
         0 => CoachTarget::Composer,
         1 => CoachTarget::Appearance,
         2 => CoachTarget::Output,
@@ -81,9 +81,14 @@ pub fn sync_anchors(ui: Ui, doc: &RuntimeDocument) {
     }
     let world = doc.context().world();
     let stage_left = ui
-        .onboard_stage_node
+        .onboarding
+        .stage_node
         .get_untracked()
-        .and_then(|id| world.presentation_input_bounds(id).or_else(|| world.layout_box(id)))
+        .and_then(|id| {
+            world
+                .presentation_input_bounds(id)
+                .or_else(|| world.layout_box(id))
+        })
         .filter(|b| b.width > 0.0)
         .map_or(OVERLAY_SIDE_INSET, |b| b.x);
     let measure = |nr: nana_ui::runtime::view::NodeRef| -> Option<f32> {
@@ -94,18 +99,18 @@ pub fn sync_anchors(ui: Ui, doc: &RuntimeDocument) {
         (b.width > 0.0).then_some(b.x + b.width / 2.0 - stage_left)
     };
     let next = [
-        measure(ui.onboard_anchor_appearance),
-        measure(ui.onboard_anchor_output),
-        measure(ui.onboard_anchor_tools),
+        measure(ui.onboarding.anchor_appearance),
+        measure(ui.onboarding.anchor_output),
+        measure(ui.onboarding.anchor_tools),
     ];
-    let prev = ui.onboard_target_x.get_untracked();
+    let prev = ui.onboarding.target_x.get_untracked();
     let changed = prev.into_iter().zip(next).any(|(a, b)| match (a, b) {
         (Some(x), Some(y)) => (x - y).abs() > 1.0,
         (None, None) => false,
         _ => true,
     });
     if changed {
-        ui.onboard_target_x.set(next);
+        ui.onboarding.target_x.set(next);
     }
 }
 
@@ -113,15 +118,12 @@ fn edit(f: impl FnOnce(&mut Settings) + Send + 'static) -> Msg {
     Msg::Edit(Box::new(f))
 }
 
-fn go_step(ui: Ui, n: u8) -> Msg {
+fn go_step(n: u8) -> Msg {
     let clamped = n.min(ONBOARDING_STEPS.saturating_sub(1));
-    ui.onboard_step.set(clamped);
     edit(move |s| s.general.onboarding_step = clamped)
 }
 
-fn finish_onboarding(ui: Ui) -> Msg {
-    ui.onboard_step.set(0);
-    ui.onboard_completed.set_if_changed(0);
+fn finish_onboarding() -> Msg {
     edit(|s| {
         s.general.onboarding_done = true;
         s.general.onboarding_step = 0;
@@ -129,7 +131,7 @@ fn finish_onboarding(ui: Ui) -> Msg {
 }
 
 fn step_done_key(ui: Ui, step: u8) -> Option<&'static str> {
-    let popup = ui.input_popup.get();
+    let popup = ui.input.popup.get();
     let live_done = match step {
         0 => !ui.display.with(|d| d.empty),
         1 => ui.settings.with(|s| {
@@ -149,7 +151,7 @@ fn step_done_key(ui: Ui, step: u8) -> Option<&'static str> {
                 | InputPopupPanel::Playbook
         ),
     };
-    let persisted = (ui.onboard_completed.get() & (1u8 << step.min(7))) != 0;
+    let persisted = (ui.onboarding.completed.get() & (1u8 << step.min(7))) != 0;
     (live_done || persisted).then_some(match step {
         0 => "onboard-done-typed",
         1 => "onboard-done-appearance",
@@ -234,12 +236,12 @@ fn arrow_data_url(step: u8, chrome: Chrome) -> String {
     let svg = arrow_svg(step, chrome);
     format!(
         "data:image/svg+xml;base64,{}",
-        crate::ui::controls::base64(svg.as_bytes())
+        crate::assets::base64(svg.as_bytes())
     )
 }
 
 fn overlay_suppressed(ui: Ui) -> bool {
-    ui.input_popup.get().is_open() || ui.close_prompt_open.get()
+    ui.input.popup.get().is_open() || ui.input.close_prompt_open.get()
 }
 
 /// Inline borderless SVG-arrow + copy onboarding stage mounted above the
@@ -257,7 +259,8 @@ pub(super) fn inline_stage(ui: Ui) -> AnyView {
         move |(done, suppressed, _)| {
             if *done {
                 widget(
-                    Stack::row(0.0).with_layout(|l| l.pointer_events = Some(PointerEventsSpec::None)),
+                    Stack::row(0.0)
+                        .with_layout(|l| l.pointer_events = Some(PointerEventsSpec::None)),
                 )
                 .key("input-onboarding-done")
                 .into_any()
@@ -281,7 +284,7 @@ fn overlay_body(ui: Ui) -> AnyView {
     let top_header = header_row(ui);
     let step_content = dynamic(
         move || {
-            let step = ui.onboard_step.get();
+            let step = ui.onboarding.step.get();
             (step, step_done_key(ui, step))
         },
         move |(step, done_key)| step_layout(ui, *step, *done_key),
@@ -307,7 +310,7 @@ fn overlay_body(ui: Ui) -> AnyView {
             l.min_width = Some(LengthSpec::Px(0.0));
             l.min_height = Some(LengthSpec::Px(0.0));
         }))
-        .node_ref(ui.onboard_stage_node)
+        .node_ref(ui.onboarding.stage_node)
         .children(step_content),
     ))
     .into_any()
@@ -354,20 +357,16 @@ fn step_layout(ui: Ui, step: u8, done_key: Option<&'static str>) -> AnyView {
         content.into_any()
     } else {
         // Steps 0 & 3 point downward directly toward the composer/toolbar just below this stage.
-        let top_flex = widget(
-            Stack::row(0.0).with_layout(|l| {
-                l.flex_grow = Some(1.0);
-                l.min_height = Some(LengthSpec::Px(0.0));
-                l.pointer_events = Some(PointerEventsSpec::None);
-            }),
-        );
-        widget(
-            Stack::fill_column(0.0).with_layout(|l| {
-                l.pointer_events = Some(PointerEventsSpec::None);
-                l.min_width = Some(LengthSpec::Px(0.0));
-                l.min_height = Some(LengthSpec::Px(0.0));
-            }),
-        )
+        let top_flex = widget(Stack::row(0.0).with_layout(|l| {
+            l.flex_grow = Some(1.0);
+            l.min_height = Some(LengthSpec::Px(0.0));
+            l.pointer_events = Some(PointerEventsSpec::None);
+        }));
+        widget(Stack::fill_column(0.0).with_layout(|l| {
+            l.pointer_events = Some(PointerEventsSpec::None);
+            l.min_width = Some(LengthSpec::Px(0.0));
+            l.min_height = Some(LengthSpec::Px(0.0));
+        }))
         .children((top_flex, content))
         .into_any()
     }
@@ -384,16 +383,16 @@ fn arrow_tip_x(step: u8) -> f32 {
 
 fn arrow_left_pad(ui: Ui, step: u8, tracked: bool) -> f32 {
     let win_w = if tracked {
-        ui.input_width.get()
+        ui.input.width.get()
     } else {
-        ui.input_width.get_untracked()
+        ui.input.width.get_untracked()
     };
     let stage_w = (win_w - 2.0 * OVERLAY_SIDE_INSET).max(ARROW_SVG_W);
     let max_left = (stage_w - ARROW_SVG_W).max(0.0);
     let targets = if tracked {
-        ui.onboard_target_x.get()
+        ui.onboarding.target_x.get()
     } else {
-        ui.onboard_target_x.get_untracked()
+        ui.onboarding.target_x.get_untracked()
     };
     let target_x = match step {
         0 => stage_w * 0.36,
@@ -448,8 +447,10 @@ fn arrow_view(ui: Ui, step: u8) -> AnyView {
                 Some(BackgroundImage::Url { url: current, .. }) if *current == url
             );
             if changed {
-                paint.background_layers =
-                    vec![BackgroundImage::url_with_fit(url, BackgroundImageFit::Contain)];
+                paint.background_layers = vec![BackgroundImage::url_with_fit(
+                    url,
+                    BackgroundImageFit::Contain,
+                )];
             }
         }),
     )
@@ -539,7 +540,7 @@ fn header_row(ui: Ui) -> AnyView {
                     .style(Type::Caption.style())
                     .color(SemanticColorRole::Muted),
             )
-            .visible(move || ui.input_width.get() >= COMPACT_HEADER_BELOW),
+            .visible(move || ui.input.width.get() >= COMPACT_HEADER_BELOW),
             step_indicator(ui),
         )),
         kit::spacer(),
@@ -558,7 +559,7 @@ fn header_row(ui: Ui) -> AnyView {
             )
             .key("onboard-skip-button")
             .on_cx(move |_, _: &Activate, cx| {
-                cx.dispatch_program_all(finish_onboarding(ui));
+                cx.dispatch_program_all(finish_onboarding());
                 InputPopupPanel::None.show(ui, cx);
             }),
         )),
@@ -576,7 +577,7 @@ fn step_indicator(ui: Ui) -> AnyView {
                     .with_layout(|l| l.pointer_events = Some(PointerEventsSpec::None)),
             )
             .bind(move |s: &mut Stack| {
-                let n = ui.onboard_step.get();
+                let n = ui.onboarding.step.get();
                 let role = if i <= n {
                     SemanticColorRole::Accent
                 } else {
@@ -738,8 +739,8 @@ fn action_row(ui: Ui, step: u8, step_done: bool) -> AnyView {
         )
         .key("onboard-back-button")
         .on_cx(move |_, _: &Activate, cx| {
-            let cur = ui.onboard_step.get_untracked();
-            cx.dispatch_program_all(go_step(ui, cur.saturating_sub(1)));
+            let cur = ui.onboarding.step.get_untracked();
+            cx.dispatch_program_all(go_step(cur.saturating_sub(1)));
             InputPopupPanel::None.show(ui, cx);
         })
     });
@@ -755,7 +756,7 @@ fn action_row(ui: Ui, step: u8, step_done: bool) -> AnyView {
         )
         .key("onboard-open-playbook-btn")
         .on_cx(move |_, _: &Activate, cx| {
-            cx.dispatch_program_all(finish_onboarding(ui));
+            cx.dispatch_program_all(finish_onboarding());
             InputPopupPanel::Playbook.show(ui, cx);
         })
     });
@@ -766,12 +767,12 @@ fn action_row(ui: Ui, step: u8, step_done: bool) -> AnyView {
     )
     .key("onboard-next-button")
     .on_cx(move |_, _: &Activate, cx| {
-        let cur = ui.onboard_step.get_untracked();
+        let cur = ui.onboarding.step.get_untracked();
         if cur + 1 >= ONBOARDING_STEPS {
-            cx.dispatch_program_all(finish_onboarding(ui));
+            cx.dispatch_program_all(finish_onboarding());
             InputPopupPanel::None.show(ui, cx);
         } else {
-            cx.dispatch_program_all(go_step(ui, cur + 1));
+            cx.dispatch_program_all(go_step(cur + 1));
             InputPopupPanel::None.show(ui, cx);
         }
     });
@@ -806,8 +807,8 @@ mod tests {
     }
 
     fn mount(ui: Ui, w: u32, h: u32, dark: bool) -> RuntimeAgentSession {
-        ui.input_width.set(w as f32);
-        ui.input_height.set(h as f32);
+        ui.input.width.set(w as f32);
+        ui.input.height.set(h as f32);
         let id = DocumentId::new(1).unwrap();
         let mut doc = RuntimeDocument::new(id);
         doc.context_mut()
@@ -829,9 +830,11 @@ mod tests {
         nodes: &'a [AccessibilityDumpNode],
         key: &str,
     ) -> Option<&'a AccessibilityDumpNode> {
-        nodes
-            .iter()
-            .find(|n| n.agent_path.as_deref().is_some_and(|p| p.rsplit('/').next() == Some(key)))
+        nodes.iter().find(|n| {
+            n.agent_path
+                .as_deref()
+                .is_some_and(|p| p.rsplit('/').next() == Some(key))
+        })
     }
 
     #[test]
@@ -855,7 +858,7 @@ mod tests {
                 settings.general.onboarding_done = false;
                 let ui = Ui::new(Arc::new(settings), test_skin(), locale);
                 for step in 0..ONBOARDING_STEPS {
-                    ui.onboard_step.set(step);
+                    ui.onboarding.step.set(step);
                     let session = mount(ui, w, h, step % 2 == 1);
                     let dump = session.accessibility_dump();
                     assert!(
@@ -887,13 +890,13 @@ mod tests {
         let ui = Ui::new(Arc::new(settings), test_skin(), Locale::ZhCn);
         let mut session = mount(ui, 480, 560, false);
 
-        ui.input_popup.set(InputPopupPanel::Appearance);
+        ui.input.popup.set(InputPopupPanel::Appearance);
         for _ in 0..3 {
             session.flush().unwrap();
         }
         assert!(find_by_key(&session.accessibility_dump(), "input-onboarding-hidden").is_some());
 
-        ui.input_popup.set(InputPopupPanel::None);
+        ui.input.popup.set(InputPopupPanel::None);
         for _ in 0..3 {
             session.flush().unwrap();
         }
@@ -926,12 +929,12 @@ mod tests {
         settings.general.onboarding_done = false;
         let ui = Ui::new(Arc::new(settings), test_skin(), Locale::ZhCn);
 
-        ui.input_popup.set(InputPopupPanel::Appearance);
+        ui.input.popup.set(InputPopupPanel::Appearance);
         assert!(step_done_key(ui, 1).is_none());
         InputPopupPanel::Appearance.mark_onboard_panel(ui);
         assert!(step_done_key(ui, 1).is_none());
 
-        ui.input_popup.set(InputPopupPanel::Output);
+        ui.input.popup.set(InputPopupPanel::Output);
         InputPopupPanel::Output.mark_onboard_panel(ui);
         assert!(step_done_key(ui, 2).is_none());
     }

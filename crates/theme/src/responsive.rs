@@ -62,9 +62,13 @@ pub struct ResponsiveDialogue {
 }
 impl ResponsiveDialogue {
     pub fn layouts_mut(&mut self) -> impl Iterator<Item = &mut DialogueLayout> {
-        [&mut self.landscape, &mut self.portrait, &mut self.single_line]
-            .into_iter()
-            .chain(self.rules.iter_mut().map(|r| &mut r.layout))
+        [
+            &mut self.landscape,
+            &mut self.portrait,
+            &mut self.single_line,
+        ]
+        .into_iter()
+        .chain(self.rules.iter_mut().map(|r| &mut r.layout))
     }
     pub fn layouts(&self) -> impl Iterator<Item = &DialogueLayout> {
         [&self.landscape, &self.portrait, &self.single_line]
@@ -342,12 +346,21 @@ mod tests {
         let registry = SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         for entry in registry.entries() {
             let mut skin = registry.load(&entry.id).unwrap().skin;
-            std::sync::Arc::make_mut(&mut skin).dialogue.overflow = nanatype_model::Overflow::Ticker;
+            std::sync::Arc::make_mut(&mut skin).dialogue.overflow =
+                nanatype_model::Overflow::Ticker;
             for size in [[1200., 62.], [920., 230.], [300., 240.], [160., 96.]] {
                 let resolved = skin.resolve_dialogue((size[0], size[1]));
                 let d = &resolved.dialogue;
-                assert!(!d.nameplate.visible, "{} {size:?}: nameplate visible", entry.id);
-                assert!(!d.portrait.visible, "{} {size:?}: portrait visible", entry.id);
+                assert!(
+                    !d.nameplate.visible,
+                    "{} {size:?}: nameplate visible",
+                    entry.id
+                );
+                assert!(
+                    !d.portrait.visible,
+                    "{} {size:?}: portrait visible",
+                    entry.id
+                );
                 assert!(!d.reply.visible, "{} {size:?}: reply visible", entry.id);
                 assert!(
                     d.decor.iter().all(|dec| dec.when != DecorWhen::Speaker),
@@ -424,11 +437,13 @@ mod tests {
         assert!(!resolved.dialogue.reply.visible);
         assert_eq!(resolved.dialogue.decor.len(), 2);
         assert_eq!(resolved.decor_indices, vec![1, 3]);
-        assert!(resolved
-            .dialogue
-            .decor
-            .iter()
-            .all(|d| d.when != DecorWhen::Speaker));
+        assert!(
+            resolved
+                .dialogue
+                .decor
+                .iter()
+                .all(|d| d.when != DecorWhen::Speaker)
+        );
 
         let laid_out = layout_dialogue(&skin, [920., 230.]);
         assert!(!laid_out.dialogue.nameplate.visible);

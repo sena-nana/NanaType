@@ -26,7 +26,7 @@ pub(super) struct ThemeEnv {
     toasts: HashMap<WindowId, Entity<ToastStack>>,
     /// Language and reduced motion each document was last given;
     /// re-sent only when they change (or to a new window), not per message.
-    doc_env: HashMap<WindowId, (nanatype_i18n::Locale, bool)>,
+    doc_env: HashMap<WindowId, (crate::i18n::Locale, bool)>,
     /// The app theme each output window last held back from: an output
     /// window keeps the plain theme whatever the app's own windows wear.
     output_held: HashMap<WindowId, Arc<CompiledTheme>>,
@@ -207,10 +207,10 @@ impl ThemeEnv {
 
 fn apply_doc_env(
     cx: &mut nana_ui::runtime::AppContext,
-    locale: nanatype_i18n::Locale,
+    locale: crate::i18n::Locale,
     reduced: bool,
 ) {
-    nanatype_frame::apply_locale(cx, locale);
+    crate::apply_locale(cx, locale);
     cx.set_reduced_motion(reduced);
     // The app paints its own high contrast (`AppearanceState::theme`), honouring
     // the setting over the system's; NanaUI's overlay would replace
@@ -288,12 +288,12 @@ mod tests {
     use std::time::Duration;
 
     use super::{apply_doc_env, rebase_frame_zero_animations_at, sync_input_animation_clock_at};
+    use crate::i18n::Locale;
     use nana_ui::runtime::{
         AnimatableProperty, AnimationId, AnimationSpec, DocumentId, Easing, MotionTo, MotionValue,
         MutationQueue, RuntimeDocument, Stack,
     };
     use nana_ui_core::PaintTransform;
-    use nanatype_i18n::Locale;
 
     #[test]
     fn doc_env_ignores_system_reduced_motion() {

@@ -281,7 +281,7 @@ mod tests {
         );
         child.stdin.as_mut().unwrap().write_all(&[1]).unwrap();
         let output = std::io::BufReader::new(child.stdout.take().unwrap());
-        let (send, ready) = std::sync::mpsc::channel();
+        let (send, ready) = crossbeam_channel::unbounded();
         let reader = std::thread::spawn(move || {
             let ok = output
                 .lines()

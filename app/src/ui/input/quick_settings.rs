@@ -18,36 +18,32 @@ use crate::ui::settings::controls;
 const OPACITY_MIN_PCT: f64 = nanatype_settings::INPUT_OPACITY.0 as f64 * 100.0;
 const OPACITY_MAX_PCT: f64 = nanatype_settings::INPUT_OPACITY.1 as f64 * 100.0;
 
-fn quick_row(label: String, control: AnyView) -> AnyView {
-    kit::row_text(label, None, control).into_any()
+fn quick_row(label: String, control: AnyView) -> kit::Row {
+    kit::row_text(label, None, control)
 }
 
 /// Scrollable Quick Settings overlay card (`InputPopupPanel::QuickSettings`).
 pub(super) fn card(ui: Ui) -> AnyView {
-    let playback_actions = widget(
-        Stack::row(0.0)
-            .gap_step(gap::step::TIGHT)
-            .wrap(true),
-    )
-    .children((
-        widget(
-            Button::new(ui.now_t("hotkeys-replay"))
-                .icon(ti::REPEAT)
-                .kind(ButtonKind::Subtle)
-                .size(ControlSize::Small),
-        )
-        .key("input-quick-replay")
-        .on_cx(|_, _: &Activate, cx| cx.dispatch_program_all(Msg::Core(Cmd::Replay))),
-        widget(
-            Button::new(ui.now_t("hotkeys-clear"))
-                .icon(ti::TRASH)
-                .kind(ButtonKind::Ghost)
-                .size(ControlSize::Small),
-        )
-        .key("input-quick-clear")
-        .on_cx(|_, _: &Activate, cx| cx.dispatch_program_all(Msg::Core(Cmd::ClearDisplay))),
-    ))
-    .into_any();
+    let playback_actions = widget(Stack::row(0.0).gap_step(gap::step::TIGHT).wrap(true))
+        .children((
+            widget(
+                Button::new(ui.now_t("hotkeys-replay"))
+                    .icon(ti::REPEAT)
+                    .kind(ButtonKind::Subtle)
+                    .size(ControlSize::Small),
+            )
+            .key("input-quick-replay")
+            .on_cx(|_, _: &Activate, cx| cx.dispatch_program_all(Msg::Core(Cmd::Replay))),
+            widget(
+                Button::new(ui.now_t("hotkeys-clear"))
+                    .icon(ti::TRASH)
+                    .kind(ButtonKind::Ghost)
+                    .size(ControlSize::Small),
+            )
+            .key("input-quick-clear")
+            .on_cx(|_, _: &Activate, cx| cx.dispatch_program_all(Msg::Core(Cmd::ClearDisplay))),
+        ))
+        .into_any();
 
     let speed_slider = controls::slider(
         ui,
@@ -61,11 +57,8 @@ pub(super) fn card(ui: Ui) -> AnyView {
         |s| f64::from(s.sound.master),
         |s, v| s.sound.master = v as f32,
     );
-    let keystroke_switch = controls::switch(
-        ui,
-        |s| s.sound.keystroke,
-        |s, v| s.sound.keystroke = v,
-    );
+    let keystroke_switch =
+        controls::switch(ui, |s| s.sound.keystroke, |s, v| s.sound.keystroke = v);
     let opacity_slider = controls::percent_range(
         ui,
         OPACITY_MIN_PCT,
@@ -79,15 +72,28 @@ pub(super) fn card(ui: Ui) -> AnyView {
         |s, v| s.general.input_edge_snap = v,
     );
 
-    let main_card = widget(kit::card_frame(RadiusTier::Lg).width(LengthSpec::Fill)).children(
-        kit::divided(vec![
-            quick_row(ui.now_t("playback-speed"), speed_slider),
-            quick_row(ui.now_t("playback-volume"), volume_slider),
-            quick_row(ui.now_t("playback-keystroke"), keystroke_switch),
-            quick_row(ui.now_t("general-input-opacity"), opacity_slider),
-            quick_row(ui.now_t("general-input-edge-snap"), edge_snap_switch),
-            quick_row(ui.now_t("wb-quick-playback"), playback_actions),
-        ]),
+    let main_card = kit::section_titled(
+        None,
+        vec![
+            (quick_row(ui.now_t("playback-speed"), speed_slider), None),
+            (quick_row(ui.now_t("playback-volume"), volume_slider), None),
+            (
+                quick_row(ui.now_t("playback-keystroke"), keystroke_switch),
+                None,
+            ),
+            (
+                quick_row(ui.now_t("general-input-opacity"), opacity_slider),
+                None,
+            ),
+            (
+                quick_row(ui.now_t("general-input-edge-snap"), edge_snap_switch),
+                None,
+            ),
+            (
+                quick_row(ui.now_t("wb-quick-playback"), playback_actions),
+                None,
+            ),
+        ],
     );
 
     let playbook_btn = widget(
@@ -119,15 +125,8 @@ pub(super) fn card(ui: Ui) -> AnyView {
             .size(ControlSize::Small),
     )
     .key("input-quick-reopen-onboarding")
-    .on_cx(move |_, _: &Activate, cx| {
-        ui.onboard_step.set(0);
-        ui.onboard_completed.set(0);
-        InputPopupPanel::None.show(ui, cx);
-        cx.dispatch_program_all(controls::edit(|s| {
-            s.general.onboarding_done = false;
-            s.general.onboarding_step = 0;
-            s.overlays.display.visible = true;
-        }));
+    .on_cx(|_, _: &Activate, cx| {
+        cx.dispatch_program_all(Msg::Window(WindowMsg::RestartOnboarding));
     });
 
     let full_settings_btn = widget(

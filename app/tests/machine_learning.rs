@@ -1,9 +1,9 @@
 mod common;
 
 use nana_ui_devtools::agent::AgentSession;
+use nanatype::i18n::Locale;
 use nanatype::ui::{Ui, dialogue, sweep, text_scramble};
 use nanatype_core::{Cmd, Core};
-use nanatype_i18n::Locale;
 use nanatype_settings::Settings;
 use std::sync::Arc;
 
@@ -194,7 +194,9 @@ fn scramble_renders_locks_and_retires_without_relayout() {
 fn preview_is_finite_and_static_surfaces_do_not_scramble() {
     let skin = common::skin("nanatype.machine_learning");
     let ui = Ui::new(Arc::new(Settings::default()), skin.clone(), Locale::ZhCn);
-    ui.page.set(nanatype::ui::settings::Page::LookPlayback);
+    ui.settings_ui
+        .page
+        .set(nanatype::ui::settings::Page::LookPlayback);
     ui.shader_preview.set(true);
     let text = nanatype_markup::parse("机器学习 ML").doc;
     let mut session = common::session().mount_at(100_000, 892, 232, move || {

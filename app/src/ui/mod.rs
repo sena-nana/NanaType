@@ -1,43 +1,63 @@
 //! Views. Every window reads the same [`Ui`] signals, so the input preview,
-//! the typewriter and the history list always agree on how a line looks. The
-//! skin renderer itself lives in `nanatype-frame` and reads the [`Stage`]
-//! inside [`Ui`].
+//! the typewriter and the history list always agree on how a line looks.
 
+pub mod avatar;
 pub mod bilibili;
+pub mod controls;
 pub mod danmaku;
 pub mod dialogue;
+pub mod editor_view;
+mod effect_uniforms;
+mod effects;
 pub mod empty_state;
+pub mod feedback;
+mod handwriting;
 pub mod history;
 pub mod input;
+pub mod kit;
 pub mod link_text;
+pub mod materials;
+pub mod motion;
+pub mod overflow;
+pub mod param_controls;
+pub mod pipeline;
 pub mod playbook;
+pub mod plugin_view;
 pub mod plugins;
+pub mod preview;
 pub mod quick;
+pub mod quote;
+pub mod rich;
 pub mod settings;
+pub mod shader_effects;
+mod shader_guard;
 pub mod sources;
 pub(crate) mod speech;
+pub mod stage;
+pub mod state;
+pub mod surface;
+pub mod sweep;
+pub mod text_light;
+pub mod text_scramble;
 pub mod tray_hint;
 pub mod twitch;
 
-pub use nanatype_frame::ui::{
-    I18N, MONO, Stage, avatar, c, collect_effect_garbage, controls, editor_view, feedback, kit,
-    materials, mono, motion, overflow, pipeline, plugin_view, preview, quote, restyle, rich,
-    shader_effects, surface, sweep, text_light, text_scramble, tnum,
+pub use stage::{
+    I18N, MONO, PreviewOptions, SceneFrameDemand, Stage, c, collect_effect_garbage, mono, restyle,
+    settle_effects, tnum,
 };
+pub use state::{ChatUi, InputUi, MediaUi, OnboardingUi, PluginsUi, SettingsUi, StatusUi, Ui};
 
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex, Weak};
 
-use nana_ui::runtime::view::{Computed, NodeRef, Signal, computed, node_ref, signal};
+use crate::i18n::Locale;
+use nana_ui::runtime::view::Signal;
 use nanatype_blive::BliveStatus;
-use nanatype_i18n::Locale;
-use nanatype_model::ChatRef;
-use nanatype_settings::{CloseAction, Settings};
+use nanatype_settings::CloseAction;
 use nanatype_theme::Skin;
 
-use crate::msg::{GlobalAction, Msg, Shortcut, WindowMsg};
-use crate::output::{OutputStatuses, RuntimeOutputSizes};
-use crate::services::hotkeys::HotkeyState;
+use crate::msg::{Msg, WindowMsg};
 
 /// Edit the value behind a `Signal<Arc<T>>` in place; it is copied only
 /// while a view still holds the previous one.
@@ -166,9 +186,9 @@ impl ChatSourceUi {
 pub struct Performance {
     /// The raised GPU priority is in effect.
     pub gpu_high: bool,
-    pub cpu: nanatype_scheduling::Status,
+    pub cpu: crate::scheduling::Status,
     /// The GPUs on offer and the choice startup handed the renderer.
-    pub gpu: nanatype_scheduling::GpuChoice,
+    pub gpu: crate::scheduling::GpuChoice,
     /// The GPU the renderer is on, once it has a device.
     pub gpu_running: Option<String>,
     /// Whether the active renderer GPU is an integrated GPU.
@@ -184,8 +204,8 @@ impl Performance {
 }
 
 /// Why a CPU preference is not in effect, in the UI's language.
-pub fn problem_text(ui: Ui, problem: &nanatype_scheduling::Problem) -> String {
-    use nanatype_scheduling::Problem;
+pub fn problem_text(ui: Ui, problem: &crate::scheduling::Problem) -> String {
+    use crate::scheduling::Problem;
     let detail = |key, detail: &str| ui.tr(key, &[("detail", detail.into())]);
     match problem {
         Problem::Priority(error) => detail("perf-error-priority", error),
@@ -286,30 +306,30 @@ impl InputPopupPanel {
     /// Show this panel in the Input Workbench; [`Self::None`] closes it.
     pub fn show<V: nana_ui::runtime::View>(
         self,
-        ui: Ui,
+        _ui: Ui,
         cx: &mut nana_ui::runtime::ViewContext<'_, V>,
     ) {
-        cx.dispatch_program_all(self.show_msg(ui));
+        cx.dispatch_program_all(self.show_msg());
     }
 
     /// Record onboarding progress for panel-driven authoring tools.
     pub fn mark_onboard_panel(self, ui: Ui) {
         let bit = match self {
-            Self::Stickers | Self::Phrases | Self::Effects | Self::VoiceOptions | Self::Playbook => {
-                1 << 3
-            }
+            Self::Stickers
+            | Self::Phrases
+            | Self::Effects
+            | Self::VoiceOptions
+            | Self::Playbook => 1 << 3,
             _ => 0,
         };
         if bit != 0 {
-            let next = ui.onboard_completed.get_untracked() | bit;
-            ui.onboard_completed.set_if_changed(next);
+            let next = ui.onboarding.completed.get_untracked() | bit;
+            ui.onboarding.completed.set_if_changed(next);
         }
     }
 
     /// [`Self::show`] for a caller that sends the message itself.
-    pub fn show_msg(self, ui: Ui) -> Msg {
-        ui.input_popup.set(self);
-        self.mark_onboard_panel(ui);
+    pub fn show_msg(self) -> Msg {
         Msg::Window(WindowMsg::SetInputPopup(self))
     }
 
@@ -325,7 +345,7 @@ impl InputPopupPanel {
     /// What toggling this panel shows: it, or nothing when it is the one
     /// shown.
     pub fn toggled(self, ui: Ui) -> Self {
-        if ui.input_popup.get_untracked() == self {
+        if ui.input.popup.get_untracked() == self {
             Self::None
         } else {
             self
@@ -358,12 +378,12 @@ impl InputPopupPanel {
 
 /// Active floating panel inside the Input Workbench.
 pub fn effective_input_popup(ui: Ui) -> InputPopupPanel {
-    ui.input_popup.get()
+    ui.input.popup.get()
 }
 
 /// Untracked variant of [`effective_input_popup`] for host/window sync.
 pub fn effective_input_popup_untracked(ui: Ui) -> InputPopupPanel {
-    ui.input_popup.get_untracked()
+    ui.input.popup.get_untracked()
 }
 
 /// Localized copy for the in-window Input close confirmation card.
@@ -395,275 +415,6 @@ pub fn close_action_label_key(action: CloseAction) -> &'static str {
         CloseAction::Ask => "close-action-ask",
         CloseAction::MinimizeToTray => "close-action-tray",
         CloseAction::Quit => "close-action-quit",
-    }
-}
-
-/// Shared reactive state. `Copy`: views capture it freely. The skin
-/// renderer's part is the [`Stage`] it derefs to.
-#[derive(Clone, Copy)]
-pub struct Ui {
-    pub speech: Signal<Arc<crate::app::speech::State>>,
-    /// The script being read; `None` without one.
-    pub script: Signal<Option<Arc<crate::app::script::View>>>,
-    /// The script import form, while it is open.
-    pub script_form: Signal<Option<Arc<crate::app::script::Form>>>,
-    /// The system's voices for reading aloud, once listed.
-    pub tts_voices: Signal<Arc<Vec<nanatype_tts::Voice>>>,
-    /// The font families imported into NanaType's font folder.
-    pub user_fonts: Signal<Arc<Vec<crate::fonts::Family>>>,
-    /// Every family the font pickers offer: built-in, installed (once
-    /// scanned) and imported.
-    pub font_catalog: Signal<Arc<Vec<crate::fonts::Family>>>,
-    pub stage: Stage,
-    pub packages: Signal<Arc<Vec<crate::plugins::PackageRow>>>,
-    pub plugin_errors: Signal<Arc<HashMap<String, String>>>,
-    pub plugin_activation: Signal<Option<Arc<crate::plugins::ActivationReview>>>,
-    pub plugin_source_trusted: Signal<bool>,
-    pub plugin_activation_busy: Signal<bool>,
-    pub plugin_activation_error: Signal<Option<String>>,
-    pub twitch: Signal<Arc<crate::app::twitch::State>>,
-    /// Unified Bilibili-shaped chat feed status (`blivechat`, `LAPLACE`, `彗星号`).
-    pub chat_source: Signal<Arc<ChatSourceUi>>,
-    /// The OBS link and its program scene.
-    pub obs: Signal<Arc<crate::app::obs::State>>,
-    /// Live OBS bounding-box sizes per output window (never stored in Settings).
-    pub runtime_output_sizes: Signal<RuntimeOutputSizes>,
-    /// The OBS Spout2 plugin installer download.
-    pub spout_plugin: Signal<Arc<crate::services::spout_plugin::State>>,
-    #[cfg(feature = "updates")]
-    pub update: Signal<Arc<crate::app::update::State>>,
-    /// Kept only in memory and cleared after import; never serialized with settings.
-    /// The platform the live-platforms settings page shows.
-    pub platform_tab: Signal<sources::PlatformTab>,
-    /// Actual input client width, published by its layout (also in headless views).
-    pub input_width: Signal<f32>,
-    /// Actual composer toolbar width, published by its layout.
-    pub toolbar_width: Signal<f32>,
-    /// The sidebar's panel, pinned chat and fold state.
-    pub input_dock: Signal<nanatype_settings::InputDockLayout>,
-    pub diagnostics: Signal<Arc<Vec<String>>>,
-    /// Monotonic draft mutation & IME composition fence shared across routing,
-    /// `DraftController`, and speech dictation.
-    pub draft_fence: Signal<crate::app::draft::DraftFence>,
-    /// Skin previews animate only on the Skins page.
-    pub page: Signal<settings::Page>,
-    /// Independent domain status signals (replacing the coarse `Status` struct).
-    pub notices: Signal<Arc<Vec<Notice>>>,
-    pub queued: Signal<usize>,
-    pub playback_status: Signal<nanatype_core::PlaybackStatus>,
-    pub audio_status: Signal<Arc<AudioStatusUi>>,
-    pub links: Signal<Arc<LinkStatus>>,
-    pub output_status: Signal<Arc<OutputStatuses>>,
-    pub performance: Signal<Arc<Performance>>,
-    pub skins: Signal<Arc<Vec<SkinRow>>>,
-    /// The skin preview's prepared stage, kept while the page is away so
-    /// coming back shows it at once.
-    pub skin_preview: Signal<Option<Arc<SkinPreview>>>,
-    pub sound_packs: Signal<Arc<Vec<SoundPackRow>>>,
-    pub stickers: Signal<Arc<Vec<StickerRow>>>,
-    pub sticker_packs: Signal<Arc<Vec<crate::stickers::PackRow>>>,
-    pub telegram: Signal<Arc<crate::stickers::telegram::State>>,
-    pub recording: Signal<Option<Shortcut>>,
-    pub hotkeys: Signal<Arc<HashMap<GlobalAction, HotkeyState>>>,
-    /// The system's text size as a factor, as last reported; `None` where it
-    /// has none (macOS, Linux), which hides "Follow system" for the UI scale.
-    pub system_text_scale: Signal<Option<f32>>,
-    /// Whether the input window is shown by the application's presence policy.
-    pub input_shown: Signal<bool>,
-    /// The first-run guide's step, 0-based; kept while the user visits other
-    /// pages (its "Connect OBS" goes to Output).
-    pub onboard_step: Signal<u8>,
-    pub settings_pulse_ms: Signal<u64>,
-    /// Live chat, oldest first (capped).
-    pub chat: Signal<Arc<Vec<Arc<crate::chat::ChatMessage>>>>,
-    /// O(1) index of `chat` messages by `seq`.
-    pub chat_index: Computed<Arc<HashMap<u64, usize>>>,
-    /// The sensitive words in the draft, as the list spells them; empty
-    /// while the alert is off.
-    pub draft_alerts: Computed<Arc<Vec<String>>>,
-    /// The chat message the next sent line answers.
-    pub reply: Signal<Option<ChatRef>>,
-    /// The sidebar chat's width, so its rows can lay text out to it.
-    pub chat_width: Signal<f32>,
-    /// Last chat action, retained while editing its reply.
-    pub chat_target: Signal<Option<u64>>,
-    pub(crate) chat_scroll: NodeRef,
-    pub chat_follow: Signal<bool>,
-    pub(crate) chat_feed_seqs: Signal<Arc<Vec<Option<u64>>>>,
-    pub(crate) chat_row_nodes: Signal<Arc<std::sync::Mutex<HashMap<u64, (u64, NodeRef)>>>>,
-    /// The `@` / `/` list open over the editor.
-    pub completion: Signal<Option<Arc<crate::completion::CompletionView>>>,
-    /// Where the list shows in the input window (left, top), placed by the
-    /// host from the editor's layout; none until it has been.
-    pub completion_at: Signal<Option<[f32; 2]>>,
-    pub(crate) completion_node: NodeRef,
-    pub(crate) completion_scroll: NodeRef,
-    pub(crate) completion_row_nodes: Signal<Arc<std::sync::Mutex<Vec<NodeRef>>>>,
-    /// Bitmask of completed onboarding steps (`0..ONBOARDING_STEPS`).
-    pub onboard_completed: Signal<u8>,
-    /// Layout node refs for onboarding target controls and stage container.
-    pub(crate) onboard_stage_node: NodeRef,
-    pub(crate) onboard_anchor_appearance: NodeRef,
-    pub(crate) onboard_anchor_output: NodeRef,
-    pub(crate) onboard_anchor_tools: NodeRef,
-    /// Measured horizontal centers (relative to the onboarding stage's left edge)
-    /// for `[Appearance, Output, ToolsAndMore]`.
-    pub onboard_target_x: Signal<[Option<f32>; 3]>,
-    /// Whether `settings.json` was loaded from a newer schema in read-only mode.
-    pub settings_readonly: Signal<bool>,
-    /// Actual input client height, beside `input_width`.
-    pub input_height: Signal<f32>,
-    /// The skin library shows cards (`true`) or the list; kept while the
-    /// user visits other pages.
-    pub skins_grid: Signal<bool>,
-    /// The Skins page shows its skin library, a page under it, instead of
-    /// the page itself; navigating to a page closes it.
-    pub skins_library: Signal<bool>,
-    /// Which packages the Packages page lists; kept while the user visits
-    /// other pages.
-    pub packages_filter: Signal<plugins::PackageFilter>,
-    /// The quick input bar's line, cleared once sent or dismissed.
-    pub quick_text: Signal<String>,
-    /// Saved history sessions and the one open in the viewer.
-    pub archive: Signal<Arc<crate::archive::View>>,
-    /// Settings export, import, backup and profiles.
-    pub backup: Signal<Arc<crate::app::backup::View>>,
-    /// Active floating panel inside `WindowKind::InputPopup`.
-    pub input_popup: Signal<InputPopupPanel>,
-    /// Whether the QQ-style live chat pane is expanded above the Input composer.
-    pub input_chat_open: Signal<bool>,
-    /// Whether the in-window close confirmation card is open on Input.
-    pub close_prompt_open: Signal<bool>,
-    /// Shown when `Cmd::Send` runs while both display overlay and display output are off.
-    pub input_no_output_hint: Signal<bool>,
-    /// Search query in the Settings window.
-    pub settings_search: Signal<String>,
-    /// Active sub-tab index within a Settings section.
-    pub settings_subtab: Signal<usize>,
-    /// Whether the advanced settings section/drawer is expanded.
-    pub settings_advanced_open: Signal<bool>,
-    /// Whether the OBS/stream playbook sheet is open.
-    pub playbook_open: Signal<bool>,
-    /// Whether the standalone Script companion window is currently wanted open.
-    pub script_window_open: Signal<bool>,
-}
-
-impl std::ops::Deref for Ui {
-    type Target = Stage;
-    fn deref(&self) -> &Stage {
-        &self.stage
-    }
-}
-
-impl Ui {
-    pub fn new(settings: Arc<Settings>, skin: Arc<Skin>, locale: Locale) -> Self {
-        let page = signal(settings::Page::General);
-        // The guide reopens on the step it was left at.
-        let onboard_step = signal(settings.general.onboarding_step);
-        let settings_search = signal(String::new());
-        let settings_subtab = signal(0);
-        let settings_advanced_open = signal(false);
-        let playbook_open = signal(false);
-        let mut stage = Stage::new(settings, skin, locale);
-        stage.live_preview = computed(move || {
-            page.get() == settings::Page::LookPlayback
-                && settings_subtab.get() == 0
-                && !playbook_open.get()
-                && settings_search.with(String::is_empty)
-        });
-        let chat = signal(Arc::new(Vec::<Arc<crate::chat::ChatMessage>>::new()));
-        let chat_index = computed(move || {
-            Arc::new(chat.with(|rows| rows.iter().enumerate().map(|(i, m)| (m.seq, i)).collect()))
-        });
-        let draft_alerts = draft_alerts(stage.settings, stage.draft);
-        Self {
-            stage,
-            packages: signal(Arc::new(Vec::new())),
-            plugin_errors: signal(Arc::new(HashMap::new())),
-            plugin_activation: signal(None),
-            plugin_source_trusted: signal(false),
-            plugin_activation_busy: signal(false),
-            plugin_activation_error: signal(None),
-            speech: signal(Arc::new(crate::app::speech::State::default())),
-            script: signal(None),
-            script_form: signal(None),
-            tts_voices: signal(Arc::new(Vec::new())),
-            user_fonts: signal(Arc::new(Vec::new())),
-            font_catalog: signal(Arc::new(crate::fonts::catalog(&[], &[]))),
-            twitch: signal(Arc::new(crate::app::twitch::State::default())),
-            chat_source: signal(Arc::new(ChatSourceUi::default())),
-            obs: signal(Arc::new(crate::app::obs::State::default())),
-            runtime_output_sizes: signal(RuntimeOutputSizes::default()),
-            spout_plugin: signal(Arc::new(crate::services::spout_plugin::State::default())),
-            #[cfg(feature = "updates")]
-            update: signal(Arc::new(crate::app::update::State::default())),
-            input_width: signal(crate::windows::INPUT_SIZE.0),
-            toolbar_width: signal(
-                crate::windows::INPUT_SIZE.0 - 2.0 * (kit::inset::BAR_Y + kit::HAIRLINE),
-            ),
-            input_dock: signal(nanatype_settings::InputDockLayout::default()),
-            platform_tab: signal(sources::PlatformTab::ALL[0]),
-            diagnostics: signal(Arc::new(Vec::new())),
-            draft_fence: signal(crate::app::draft::DraftFence::default()),
-            page,
-            notices: signal(Arc::new(Vec::new())),
-            queued: signal(0),
-            playback_status: signal(nanatype_core::PlaybackStatus::Idle),
-            audio_status: signal(Arc::new(AudioStatusUi::default())),
-            links: signal(Arc::new(LinkStatus::default())),
-            output_status: signal(Arc::new(OutputStatuses::default())),
-            performance: signal(Arc::new(Performance::default())),
-            skins: signal(Arc::new(Vec::new())),
-            skin_preview: signal(None),
-            sound_packs: signal(Arc::new(Vec::new())),
-            stickers: signal(Arc::new(Vec::new())),
-            sticker_packs: signal(Arc::new(Vec::new())),
-            telegram: signal(Arc::new(Default::default())),
-            recording: signal(None),
-            hotkeys: signal(Arc::new(HashMap::new())),
-            system_text_scale: signal(None),
-            input_shown: signal(true),
-            onboard_step,
-            settings_pulse_ms: signal(0),
-            chat,
-            chat_index,
-            draft_alerts,
-            reply: signal(None),
-            chat_width: signal(400.0),
-            chat_target: signal(None),
-            chat_scroll: node_ref(),
-            chat_follow: signal(true),
-            chat_feed_seqs: signal(Arc::default()),
-            chat_row_nodes: signal(Arc::default()),
-            completion: signal(None),
-            completion_at: signal(None),
-            completion_node: node_ref(),
-            completion_scroll: node_ref(),
-            completion_row_nodes: signal(Arc::default()),
-            onboard_completed: signal(0),
-            onboard_stage_node: node_ref(),
-            onboard_anchor_appearance: node_ref(),
-            onboard_anchor_output: node_ref(),
-            onboard_anchor_tools: node_ref(),
-            onboard_target_x: signal([None; 3]),
-            settings_readonly: signal(false),
-            input_height: signal(crate::windows::INPUT_SIZE.1),
-            skins_grid: signal(true),
-            skins_library: signal(false),
-            packages_filter: signal(plugins::PackageFilter::All),
-            quick_text: signal(String::new()),
-            archive: signal(Arc::new(crate::archive::View::default())),
-            backup: signal(Arc::new(crate::app::backup::View::default())),
-            input_popup: signal(InputPopupPanel::None),
-            input_chat_open: signal(true),
-            close_prompt_open: signal(false),
-            input_no_output_hint: signal(false),
-            settings_search,
-            settings_subtab,
-            settings_advanced_open,
-            playbook_open,
-            script_window_open: signal(false),
-        }
     }
 }
 
@@ -813,6 +564,7 @@ impl PreviewJob {
             effects: shader_effects::enabled(*ui),
             materials: materials::enabled(*ui),
             row: ui
+                .media
                 .skins
                 .with_untracked(|rows| rows.iter().find(|r| r.id == id).cloned()),
             language: ui.locale.get_untracked().tag().to_owned(),
@@ -896,19 +648,19 @@ pub fn apply_skin_preview(
         // A built-in skin loads to the same model each time: leave the
         // catalogue, and the library drawn from it, alone.
         let changed = urls.is_some()
-            || ui.skins.with_untracked(|rows| {
+            || ui.media.skins.with_untracked(|rows| {
                 rows.iter()
                     .find(|r| r.id == id)
                     .is_some_and(|r| !r.skin.as_ref().is_some_and(|s| Arc::ptr_eq(s, &skin)))
             });
         if changed {
-            let previous = ui.skins.with_untracked(|rows| {
+            let previous = ui.media.skins.with_untracked(|rows| {
                 rows.iter()
                     .find(|r| r.id == id)
                     .map(|r| r.image_urls.values().cloned().collect::<Vec<_>>())
                     .unwrap_or_default()
             });
-            ui.skins.edit(|rows| {
+            ui.media.skins.edit(|rows| {
                 if let Some(row) = rows.iter_mut().find(|r| r.id == id) {
                     if let Some(urls) = urls {
                         row.image_urls = Arc::new(urls);
@@ -922,7 +674,7 @@ pub fn apply_skin_preview(
     ui.shader_preview.set(prepared.animate);
     if let Some(preview) = prepared.preview {
         // Keep the stage on screen when it already shows this skin.
-        let current = ui.skin_preview.with_untracked(|p| {
+        let current = ui.media.skin_preview.with_untracked(|p| {
             p.as_ref().is_some_and(|p| {
                 p.id == preview.id
                     && p.language == preview.language
@@ -930,7 +682,7 @@ pub fn apply_skin_preview(
             })
         });
         if !current {
-            ui.skin_preview.set(Some(Arc::new(preview)));
+            ui.media.skin_preview.set(Some(Arc::new(preview)));
         }
     }
     if prepared.errors.is_empty() {
@@ -967,7 +719,7 @@ pub fn retire_skin_urls(ui: Ui, previous: impl IntoIterator<Item = String>) {
     let mut keep: std::collections::HashSet<String> = ui
         .asset_urls
         .with_untracked(|u| u.values().cloned().collect());
-    ui.skins.with_untracked(|rows| {
+    ui.media.skins.with_untracked(|rows| {
         keep.extend(rows.iter().flat_map(|r| r.image_urls.values().cloned()))
     });
     ui.portraits
@@ -987,53 +739,10 @@ pub fn retire_skin_urls(ui: Ui, previous: impl IntoIterator<Item = String>) {
     media.retire_urls(previous, &keep);
 }
 
-/// The sensitive words in `draft`. The word list compiles again only when
-/// it (or how it matches) changes, not on every other settings edit.
-fn draft_alerts(
-    settings: Signal<Arc<Settings>>,
-    draft: Signal<Arc<nanatype_model::Document>>,
-) -> Computed<Arc<Vec<String>>> {
-    use nanatype_textmatch::{Matcher, Options};
-    // Settings change often (every slider step); the list itself rarely.
-    let list = computed(move || {
-        settings.with(|s| {
-            let t = &s.text_match;
-            t.alert
-                .then(|| (t.alert_words.clone(), t.skip_symbols))
-                .filter(|(words, _)| !words.is_empty())
-        })
-    });
-    let matcher = computed(move || {
-        Arc::new(list.with(|list| match list {
-            Some((words, skip_symbols)) => Matcher::new(
-                words,
-                Options {
-                    skip_symbols: *skip_symbols,
-                },
-            ),
-            None => Matcher::default(),
-        }))
-    });
-    computed(move || {
-        let matcher = matcher.get();
-        if matcher.is_empty() {
-            return Arc::new(Vec::new());
-        }
-        let text = draft.with(|d| d.plain_text());
-        Arc::new(
-            matcher
-                .found_words(&text)
-                .into_iter()
-                .map(str::to_owned)
-                .collect(),
-        )
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::Performance;
-    use nanatype_scheduling::GpuChoice;
+    use crate::scheduling::GpuChoice;
 
     #[test]
     fn multi_gpu_integrated_requires_integrated_and_multiple_adapters() {

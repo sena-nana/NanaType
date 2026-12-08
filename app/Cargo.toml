@@ -24,7 +24,7 @@ default = ["builtin-fonts", "updates"]
 # Use the fonts shipped beside the executable (crates/theme/fonts/) for the
 # built-in skins (docs/fonts.md). Build with `--no-default-features` to
 # ignore them: those skins then fall back to installed fonts.
-builtin-fonts = ["nanatype-frame/builtin-fonts"]
+builtin-fonts = ["nanatype-theme/builtin-fonts"]
 # The GitHub Releases update check (docs/updates.md).
 updates = ["dep:nanatype-update"]
 
@@ -33,7 +33,6 @@ nanatype-model.workspace = true
 nanatype-markup.workspace = true
 nanatype-playback.workspace = true
 nanatype-theme.workspace = true
-nanatype-i18n = { workspace = true, features = ["app"] }
 nanatype-settings.workspace = true
 nanatype-audio.workspace = true
 nanatype-speech.workspace = true
@@ -46,10 +45,8 @@ nanatype-plugins.workspace = true
 nanatype-secrets.workspace = true
 nanatype-obs.workspace = true
 nanatype-update = { workspace = true, optional = true }
-nanatype-frame.workspace = true
 nanatype-diag.workspace = true
-nanatype-scheduling.workspace = true
-nanatype-textmatch.workspace = true
+nanatype-stickers.workspace = true
 # Spout and Syphon output of the broadcast windows.
 nana-ui = { workspace = true, features = ["native-export"] }
 nana-text.workspace = true
@@ -70,19 +67,12 @@ tray-icon = { version = "0.26", default-features = false, features = ["ksni"] }
 ureq.workspace = true
 blake3.workspace = true
 sha2.workspace = true
-gif = "0.14"
-flate2 = { workspace = true, default-features = true }
-# Downloads use iter_download and our own cache writer, not its filesystem helpers.
-grammers-client = { version = "=0.11.0", default-features = false, features = ["proxy"] }
-grammers-session = { version = "=0.11.0", default-features = false }
-tokio = { workspace = true, features = ["rt", "sync", "time", "net"] }
-rasterlottie = { version = "=0.2.4", default-features = false }
-webm-iterable = "0.7.1"
-# Includes the upstream MSVC prebuilt/source-build fixes.
-shiguredo_libvpx.workspace = true
 url.workspace = true
-futures-util = { version = "0.3", default-features = false, features = ["std"] }
 pollster.workspace = true
+base64.workspace = true
+fluent-bundle = "0.16"
+fluent-syntax = "0.12"
+unic-langid = "0.9"
 # The diagnostics package (docs/logging.md); the same build theme uses.
 zip.workspace = true
 
@@ -92,10 +82,7 @@ objc2 = "0.6"
 objc2-app-kit.workspace = true
 objc2-foundation = "0.3"
 objc2-metal = { version = "0.3.2", default-features = false, features = ["std", "MTLCommandBuffer", "MTLCommandQueue"] }
-
-# Upstream ships prebuilt Apple Silicon archives; Intel Macs build from source.
-[target.'cfg(all(target_os = "macos", target_arch = "x86_64"))'.dependencies]
-shiguredo_libvpx = { workspace = true, features = ["source-build"] }
+wgpu = { workspace = true, features = ["metal"] }
 
 [target.'cfg(windows)'.dependencies]
 nanalive-spout = { git = "https://github.com/sena-nana/nanalive-spout", rev = "9963359c6068c7954bc7301968b527514250270e", default-features = false, features = ["gpu-dx11-shared"] }
@@ -112,7 +99,15 @@ windows = { workspace = true, features = [
     "Win32_UI_Shell",
     "Win32_System_Time",
     "Win32_Security_Cryptography",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D12",
+    "Win32_Graphics_Dxgi",
+    "Win32_System_SystemInformation",
 ] }
+wgpu = { workspace = true, features = ["dx12"] }
+
+[target.'cfg(not(any(windows, target_os = "macos")))'.dependencies]
+wgpu = { workspace = true, features = ["vulkan", "gles"] }
 
 [target.'cfg(windows)'.build-dependencies]
 embed-resource.workspace = true

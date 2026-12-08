@@ -62,12 +62,12 @@ fn list_or_empty(ui: Ui, rows: Vec<Row>, empty_key: &str) -> Row {
     if rows.is_empty() {
         return block(hint(ui.now_t(empty_key)));
     }
-    Row::inset(widget(Stack::column(0.0)).children(divided(rows)))
+    Row::inset(widget(Stack::column(0.0)).children(crate::ui::kit::rows(rows)))
 }
 
 pub(super) fn assets(ui: Ui) -> AnyView {
     let dirs = dynamic(
-        move || (ui.sticker_packs.get(), ui.locale.get()),
+        move || (ui.media.sticker_packs.get(), ui.locale.get()),
         move |(packs, _)| {
             use crate::stickers::Phase;
             // The collab presets live on the Packages page; this list is the
@@ -188,22 +188,22 @@ pub(super) fn assets(ui: Ui) -> AnyView {
                                 .color(SemanticColorRole::Muted),
                         ),
                         widget(
-                            Switch::new("", p.send)
+                            crate::ui::kit::compact_switch(p.send)
                                 .accessible_name(ui.now_t("assets-phrase-send")),
                         )
-                            .bind(move |w: &mut Switch| {
-                                w.checked = ui
-                                    .settings
-                                    .with(|s| s.assets.phrases.get(i).is_some_and(|p| p.send))
-                            })
-                            .on_cx(move |_, e: &ToggleChanged, cx| {
-                                let v = e.checked;
-                                cx.dispatch_program_all(edit(move |s| {
-                                    if let Some(p) = s.assets.phrases.get_mut(i) {
-                                        p.send = v;
-                                    }
-                                }))
-                            }),
+                        .bind(move |w: &mut Switch| {
+                            w.checked = ui
+                                .settings
+                                .with(|s| s.assets.phrases.get(i).is_some_and(|p| p.send))
+                        })
+                        .on_cx(move |_, e: &ToggleChanged, cx| {
+                            let v = e.checked;
+                            cx.dispatch_program_all(edit(move |s| {
+                                if let Some(p) = s.assets.phrases.get_mut(i) {
+                                    p.send = v;
+                                }
+                            }))
+                        }),
                         confirm(
                             *ui,
                             ui.now_t("assets-phrase-remove-confirm"),

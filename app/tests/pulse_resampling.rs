@@ -2,9 +2,9 @@
 //! resampled, not have its texels repeated.
 mod common;
 
+use nanatype::i18n::Locale;
 use nanatype::ui::{Ui, dialogue};
 use nanatype_core::{Cmd, Core};
-use nanatype_i18n::Locale;
 use nanatype_settings::Settings;
 use std::{collections::HashSet, sync::Arc};
 

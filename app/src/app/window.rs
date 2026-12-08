@@ -72,7 +72,7 @@ impl App {
             }
             WindowMsg::OpenSettings => self.open_settings(),
             WindowMsg::SettingsPlatform(platform) => {
-                self.ui.platform_tab.set_if_changed(platform);
+                self.ui.settings_ui.platform_tab.set_if_changed(platform);
                 self.open_settings_target(crate::ui::settings::Page::DanmakuHistory, 0, false);
             }
             WindowMsg::SettingsPage(page) => {
@@ -99,7 +99,7 @@ impl App {
                 }
             }
             WindowMsg::ConfirmClose { quit, remember } => {
-                self.ui.close_prompt_open.set_if_changed(false);
+                self.ui.input.close_prompt_open.set_if_changed(false);
                 if remember {
                     let action = if quit {
                         nanatype_settings::CloseAction::Quit
@@ -115,10 +115,10 @@ impl App {
                 }
             }
             WindowMsg::CancelClose => {
-                self.ui.close_prompt_open.set_if_changed(false);
+                self.ui.input.close_prompt_open.set_if_changed(false);
             }
             WindowMsg::DismissNoOutputHint => {
-                self.ui.input_no_output_hint.set_if_changed(false);
+                self.ui.input.no_output_hint.set_if_changed(false);
             }
             WindowMsg::SetInputPopup(panel) => {
                 self.set_input_popup(panel);
@@ -137,16 +137,67 @@ impl App {
                 self.shell.geometry_save_scheduled = false;
                 self.save_geometry();
             }
+            WindowMsg::Dock(layout) => self.dock(layout),
+            WindowMsg::DockTab(tab) => {
+                use crate::ui::InputPopupPanel;
+                use nanatype_settings::InputDockTab as Tab;
+                match tab {
+                    Tab::Stickers | Tab::Phrases | Tab::Controls => {
+                        let target = match tab {
+                            Tab::Stickers => InputPopupPanel::Stickers,
+                            Tab::Phrases => InputPopupPanel::Phrases,
+                            Tab::Controls => InputPopupPanel::Effects,
+                            _ => unreachable!(),
+                        };
+                        let next = if self.ui.input.popup.get_untracked() == target {
+                            InputPopupPanel::None
+                        } else {
+                            target
+                        };
+                        self.set_input_popup(next);
+                        if next != InputPopupPanel::None {
+                            self.show_input_window();
+                        }
+                    }
+                    Tab::Chat => {
+                        self.toggle_input_chat();
+                        self.sync_tray();
+                    }
+                    Tab::Script => {
+                        self.shell.windows.toggle_script();
+                        self.sync_tray();
+                    }
+                    Tab::Unknown => {}
+                }
+            }
+            WindowMsg::RestartOnboarding => {
+                self.set_input_popup(crate::ui::InputPopupPanel::None);
+                self.ui.onboarding.step.set_if_changed(0);
+                self.ui.onboarding.completed.set_if_changed(0);
+                self.edit(|s| {
+                    s.general.onboarding_done = false;
+                    s.general.onboarding_step = 0;
+                    s.overlays.display.visible = true;
+                });
+            }
         }
     }
 
+    fn dock(&mut self, layout: nanatype_settings::InputDockLayout) {
+        if self.ui.input.dock.get_untracked() != layout {
+            self.ui.input.dock.set(layout);
+        }
+        self.save_geometry();
+        self.sync_tray();
+    }
+
     pub(crate) fn set_input_popup(&mut self, panel: crate::ui::InputPopupPanel) {
-        self.ui.input_popup.set_if_changed(panel);
+        self.ui.input.popup.set_if_changed(panel);
         panel.mark_onboard_panel(self.ui);
     }
 
     pub(crate) fn set_input_chat_open(&mut self, open: bool) {
-        self.ui.input_chat_open.set_if_changed(open);
+        self.ui.input.chat_open.set_if_changed(open);
         if self.shell.windows.geometry.input_chat_open != Some(open) {
             self.shell.windows.geometry.input_chat_open = Some(open);
             self.shell.windows.geometry_dirty = true;
@@ -158,7 +209,7 @@ impl App {
     }
 
     pub(crate) fn toggle_input_chat(&mut self) {
-        let next = !self.ui.input_chat_open.get_untracked();
+        let next = !self.ui.input.chat_open.get_untracked();
         self.set_input_chat_open(next);
     }
 
@@ -176,12 +227,12 @@ impl App {
         subtab: usize,
         advanced: bool,
     ) {
-        self.ui.page.set(page);
-        self.ui.settings_subtab.set(subtab);
-        self.ui.settings_advanced_open.set(advanced);
-        self.ui.playbook_open.set_if_changed(false);
-        self.ui.settings_search.set(String::new());
-        self.ui.skins_library.set_if_changed(false);
+        self.ui.settings_ui.page.set(page);
+        self.ui.settings_ui.subtab.set(subtab);
+        self.ui.settings_ui.advanced_open.set(advanced);
+        self.ui.input.playbook_open.set_if_changed(false);
+        self.ui.settings_ui.search.set(String::new());
+        self.ui.settings_ui.skins_library.set_if_changed(false);
         if page == crate::ui::settings::Page::DanmakuHistory && subtab == 2 {
             self.archive_page_shown();
         }

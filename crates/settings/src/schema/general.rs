@@ -450,7 +450,7 @@ pub const MAX_MATCH_WORDS: usize = 5000;
 /// Longest a listed word can be, in characters.
 pub const MAX_MATCH_WORD_CHARS: usize = 64;
 
-/// Word lists the text matcher looks for (`nanatype-textmatch`).
+/// Word lists the text matcher looks for (`nanatype_model::textmatch`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TextMatchSettings {

@@ -46,8 +46,8 @@ mod toolbar;
 mod top_bar;
 mod workspace;
 
-use nanatype_frame::ui::editor_view::{self, EditorEvent};
-pub use nanatype_frame::ui::editor_view::{marker_label, preview_editor};
+use crate::ui::editor_view::{self, EditorEvent};
+pub use crate::ui::editor_view::{marker_label, preview_editor};
 
 pub use self::cheat_sheet::cheat_sheet;
 pub use self::preview_stage::input_window;
@@ -109,14 +109,17 @@ pub fn editor_context_menu(
 
 /// Mirror the editor's IME composition after routing: preedit never reaches
 /// the draft, so the empty-draft hint needs this to step aside for it.
-pub(crate) fn sync_composing(
+#[doc(hidden)]
+pub fn sync_composing(
     ui: Ui,
     cx: &nana_ui::runtime::AppContext,
     doc: nana_ui::runtime::DocumentId,
 ) {
     let composing = cx.editor_composing(doc);
     if composing {
-        ui.draft_fence.with_untracked(|f| f.set_composing(true));
+        ui.input
+            .draft_fence
+            .with_untracked(|f| f.set_composing(true));
     }
     if ui.composing.get_untracked() != composing {
         ui.composing.set(composing);

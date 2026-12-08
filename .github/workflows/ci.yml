@@ -33,9 +33,6 @@ jobs:
       # unifies features and could hide one the app forgot to enable.
       - name: Clippy (app)
         run: cargo clippy -p nanatype --all-targets --no-deps -- -D warnings
-      - name: Product split
-        shell: bash
-        run: sh scripts/check-product-split.sh
       - name: Test
         run: cargo test --workspace
       # After the build, so every crate is in the local cache (the script

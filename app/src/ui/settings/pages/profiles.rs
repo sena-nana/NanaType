@@ -2,7 +2,9 @@
 use super::assets::remove_button;
 use super::*;
 use crate::msg::{BackupMsg, ProfileMsg};
-use nana_ui::runtime::{ConfirmDialog, ConfirmIntent, DialogCloseRequested, TextInput, TextSubmitted};
+use nana_ui::runtime::{
+    ConfirmDialog, ConfirmIntent, DialogCloseRequested, TextInput, TextSubmitted,
+};
 use nanatype_settings::ImportMode;
 
 /// The profiles: each one's name, switch, save, duplicate and delete; then
@@ -12,6 +14,7 @@ pub(super) fn profiles(ui: Ui) -> Vec<(Row, Shown)> {
     let list = dynamic(
         move || {
             let ids: Vec<String> = ui
+                .settings_ui
                 .backup
                 .with(|b| b.profiles.iter().map(|(id, _)| id.clone()).collect());
             (ids, ui.settings.with(|s| s.general.profile.clone()))
@@ -21,7 +24,7 @@ pub(super) fn profiles(ui: Ui) -> Vec<(Row, Shown)> {
                 .iter()
                 .map(|id| profile_row(ui, id.clone(), active.as_ref() == Some(id)))
                 .collect();
-            Row::inset(widget(Stack::column(0.0)).children(divided(rows)))
+            Row::inset(widget(Stack::column(0.0)).children(crate::ui::kit::rows(rows)))
         },
     );
     let name = signal(String::new());
@@ -64,7 +67,9 @@ pub(super) fn profiles(ui: Ui) -> Vec<(Row, Shown)> {
     })
     .into_any();
     vec![
-        shown_if(list, move || ui.backup.with(|b| !b.profiles.is_empty())),
+        shown_if(list, move || {
+            ui.settings_ui.backup.with(|b| !b.profiles.is_empty())
+        }),
         (
             row(
                 ui,
@@ -78,7 +83,7 @@ pub(super) fn profiles(ui: Ui) -> Vec<(Row, Shown)> {
 }
 
 fn profile_row(ui: Ui, id: String, active: bool) -> Row {
-    let name = ui.backup.with_untracked(|b| {
+    let name = ui.settings_ui.backup.with_untracked(|b| {
         b.profiles
             .iter()
             .find(|(p, _)| *p == id)
@@ -225,7 +230,7 @@ pub(super) fn backup(ui: Ui) -> Vec<(Row, Shown)> {
                     Msg::Backup(BackupMsg::Restore)
                 }),
             ),
-            move || ui.backup.with(|b| b.has_previous),
+            move || ui.settings_ui.backup.with(|b| b.has_previous),
         ),
         (
             row(
@@ -257,9 +262,10 @@ pub(super) fn backup(ui: Ui) -> Vec<(Row, Shown)> {
 pub fn import_dialog(ui: Ui) -> AnyView {
     // It opens on Merge: Enter merges (a backup is kept), Esc cancels.
     let merge = nana_ui::runtime::view::entity_ref::<Button>();
-    widget(
-        ConfirmDialog::new(ui.now_t("backup-import-title"), String::new()),
-    )
+    widget(ConfirmDialog::new(
+        ui.now_t("backup-import-title"),
+        String::new(),
+    ))
     .cancel(widget(
         Button::new(ui.now_t("common-cancel"))
             .kind(ButtonKind::Ghost)
@@ -278,11 +284,11 @@ pub fn import_dialog(ui: Ui) -> AnyView {
     )
     .initial_focus_on(merge)
     .bind(move |dialog: &mut ConfirmDialog| {
-        if let Some(p) = &ui.backup.get().pending {
+        if let Some(p) = &ui.settings_ui.backup.get().pending {
             dialog.message = crate::app::backup::summary(ui, p).into();
         }
     })
-    .open(move || ui.backup.with(|b| b.pending.is_some()))
+    .open(move || ui.settings_ui.backup.with(|b| b.pending.is_some()))
     .on_cx(|_, intent: &ConfirmIntent, cx| {
         let mode = match intent {
             ConfirmIntent::Confirm { .. } => Some(ImportMode::Merge),

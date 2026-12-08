@@ -13,7 +13,9 @@ pub(in crate::ui::settings::pages) fn step(n: u8, body: impl IntoView) -> AnyVie
     widget(
         Stack::row(0.0)
             .gap_step(gap::step::CONTROL)
-            .align(AlignSpec::Center),
+            .align(AlignSpec::Center)
+            .width(LengthSpec::Fill)
+            .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
     )
     .children((
         widget(
@@ -52,19 +54,25 @@ pub(in crate::ui::settings::pages) fn step(n: u8, body: impl IntoView) -> AnyVie
 /// header's.)
 pub(super) fn obs_guide(ui: Ui) -> Row {
     Row::inset(
-        widget(Stack::column(0.0).padding_step(inset::step::CARD, inset::step::ROW_Y))
-            .children(obs_steps(ui)),
+        widget(
+            Stack::column(0.0)
+                .padding_step(inset::step::CARD, inset::step::ROW_Y)
+                .width(LengthSpec::Fill)
+                .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
+        )
+        .children(obs_steps(ui)),
     )
 }
 
 /// A step's words, in body text.
 pub(in crate::ui::settings::pages) fn step_text(ui: Ui, key: &str) -> AnyView {
-    widget(
-        Text::new(ui.now_t(key))
-            .style(Type::Body.style())
-            .color(SemanticColorRole::Text),
-    )
-    .into_any()
+    let mut text = Text::new(ui.now_t(key))
+        .style(Type::Body.style())
+        .color(SemanticColorRole::Text);
+    let l = Arc::make_mut(&mut text.style.layout);
+    l.min_width = Some(LengthSpec::Px(0.0));
+    l.flex_shrink = Some(1.0);
+    widget(text).into_any()
 }
 
 /// The display's sender name, live, with a button that copies it.
@@ -218,9 +226,14 @@ fn obs_steps(ui: Ui) -> AnyView {
             }),
         )),
     ));
-    widget(Stack::column(0.0).gap_step(gap::step::GROUP))
-        .children((steps, other))
-        .into_any()
+    widget(
+        Stack::column(0.0)
+            .gap_step(gap::step::GROUP)
+            .width(LengthSpec::Fill)
+            .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
+    )
+    .children((steps, other))
+    .into_any()
 }
 
 /// The obs-websocket password: kept in the system's secret store, never in
@@ -274,7 +287,7 @@ pub(in crate::ui::settings::pages) fn obs_password_field(ui: Ui) -> AnyView {
                 .gap_step(gap::step::TIGHT)
                 .align(AlignSpec::Center),
         )
-        .visible(move || ui.obs.get().password_saved)
+        .visible(move || ui.status.obs.get().password_saved)
         .children((
             widget(
                 Text::new(ui.now_t("obs-password-saved"))
@@ -325,8 +338,8 @@ fn add_scene_profile(ui: Ui) -> AnyView {
     let reason = dynamic(
         move || {
             let _ = ui.locale.get();
-            let no_profiles = ui.backup.with(|b| b.profiles.is_empty());
-            let no_scenes = ui.obs.with(|o| o.scenes.is_empty());
+            let no_profiles = ui.settings_ui.backup.with(|b| b.profiles.is_empty());
+            let no_scenes = ui.status.obs.with(|o| o.scenes.is_empty());
             match (no_profiles, no_scenes) {
                 (true, _) => Some("obs-scene-rule-need-profile"),
                 (false, true) => Some("obs-scene-rule-need-obs"),
@@ -338,46 +351,51 @@ fn add_scene_profile(ui: Ui) -> AnyView {
                 .unwrap_or_else(|| widget(Stack::row(0.0)).into_any())
         },
     );
-    widget(Stack::column(0.0).gap_step(gap::step::TIGHT).align(AlignSpec::End))
-        .children((
-            widget(
-                Button::new(ui.now_t("obs-scene-profile-add"))
-                    .icon(ti::PLUS)
-                    .size(ControlSize::Small),
-            )
-            .bind(move |b: &mut Button| {
-                let none = ui.backup.with(|b| b.profiles.is_empty())
-                    || ui.obs.with(|o| o.scenes.is_empty());
-                if b.disabled != none {
-                    b.disabled = none;
+    widget(
+        Stack::column(0.0)
+            .gap_step(gap::step::TIGHT)
+            .align(AlignSpec::End),
+    )
+    .children((
+        widget(
+            Button::new(ui.now_t("obs-scene-profile-add"))
+                .icon(ti::PLUS)
+                .size(ControlSize::Small),
+        )
+        .bind(move |b: &mut Button| {
+            let none = ui.settings_ui.backup.with(|b| b.profiles.is_empty())
+                || ui.status.obs.with(|o| o.scenes.is_empty());
+            if b.disabled != none {
+                b.disabled = none;
+            }
+        })
+        .on_cx(move |_, _: &Activate, cx| {
+            let obs = ui.status.obs.get_untracked();
+            let scene = obs
+                .scene
+                .as_ref()
+                .map(|s| s.name.clone())
+                .or_else(|| obs.scenes.first().cloned())
+                .unwrap_or_default();
+            let first = ui
+                .settings_ui
+                .backup
+                .with_untracked(|b| b.profiles.first().map(|(id, _)| id.clone()));
+            cx.dispatch_program_all(edit(move |s| {
+                let Some(profile) = s.general.profile.clone().or(first) else {
+                    return;
+                };
+                if s.output.obs.scene_profiles.len() < nanatype_settings::MAX_SCENE_PROFILES {
+                    s.output
+                        .obs
+                        .scene_profiles
+                        .push(nanatype_settings::SceneProfile { scene, profile });
                 }
-            })
-            .on_cx(move |_, _: &Activate, cx| {
-                let obs = ui.obs.get_untracked();
-                let scene = obs
-                    .scene
-                    .as_ref()
-                    .map(|s| s.name.clone())
-                    .or_else(|| obs.scenes.first().cloned())
-                    .unwrap_or_default();
-                let first = ui
-                    .backup
-                    .with_untracked(|b| b.profiles.first().map(|(id, _)| id.clone()));
-                cx.dispatch_program_all(edit(move |s| {
-                    let Some(profile) = s.general.profile.clone().or(first) else {
-                        return;
-                    };
-                    if s.output.obs.scene_profiles.len() < nanatype_settings::MAX_SCENE_PROFILES {
-                        s.output
-                            .obs
-                            .scene_profiles
-                            .push(nanatype_settings::SceneProfile { scene, profile });
-                    }
-                }))
-            }),
-            reason,
-        ))
-        .into_any()
+            }))
+        }),
+        reason,
+    ))
+    .into_any()
 }
 
 /// The rules, one line each: scene → profile, and a way to drop it. A scene
@@ -389,8 +407,8 @@ fn scene_profiles(ui: Ui) -> Row {
         move || {
             (
                 rules(),
-                ui.obs.with(|o| o.scenes.clone()),
-                ui.backup.with(|b| b.profiles.clone()),
+                ui.status.obs.with(|o| o.scenes.clone()),
+                ui.settings_ui.backup.with(|b| b.profiles.clone()),
                 ui.locale.get(),
             )
         },

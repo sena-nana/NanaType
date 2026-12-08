@@ -4,7 +4,11 @@
 
 use nana_ui::runtime::{DocumentId, RuntimeDocument, view::Mount};
 use nana_ui_devtools::agent::RuntimeAgentSession;
-use nanatype::{clock, ui::Ui};
+use nanatype::{
+    clock,
+    msg::{Msg, WindowMsg},
+    ui::{InputPopupPanel, Ui},
+};
 use nanatype_theme::SkinRegistry;
 use std::{sync::Arc, time::Duration};
 
@@ -29,7 +33,7 @@ pub struct SessionBuilder {
     id: u64,
     dark: Option<bool>,
     scale: f32,
-    locale: Option<nanatype_i18n::Locale>,
+    locale: Option<nanatype::i18n::Locale>,
 }
 
 /// Document 1, without theme tokens, at scale 1, in NanaUI's own language.
@@ -60,7 +64,7 @@ impl SessionBuilder {
     }
 
     /// Puts the document in `locale` as the app does each window's.
-    pub fn locale(mut self, locale: nanatype_i18n::Locale) -> Self {
+    pub fn locale(mut self, locale: nanatype::i18n::Locale) -> Self {
         self.locale = Some(locale);
         self
     }
@@ -107,7 +111,7 @@ impl SessionBuilder {
                 .unwrap();
         }
         if let Some(locale) = self.locale {
-            nanatype_frame::apply_locale(doc.context_mut(), locale);
+            nanatype::apply_locale(doc.context_mut(), locale);
         }
         let output = doc.context_mut().mount_view_root(id, view).unwrap();
         (doc, output)
@@ -175,4 +179,91 @@ pub fn settle_shaders(mut render: impl FnMut()) {
             "shader compiles kept being refused"
         );
     }
+}
+
+/// Apply UI-state messages (`SetInputPopup`, `SettingsPage`, `SettingsTarget`,
+/// `SettingsPlatform`, `Dock`, and `Edit`) emitted by Views in headless tests,
+/// returning any non-`Edit` messages so callers can assert on them.
+pub fn apply_ui_msgs(ui: Ui, msgs: Vec<Msg>) -> Vec<Msg> {
+    let mut settings = (*ui.settings.get_untracked()).clone();
+    let prev = settings.clone();
+    let mut edited = false;
+    let mut remaining = Vec::with_capacity(msgs.len());
+    for msg in msgs {
+        match msg {
+            Msg::Edit(edit) => {
+                edit(&mut settings);
+                edited = true;
+            }
+            other => {
+                match &other {
+                    Msg::Window(WindowMsg::SetInputPopup(panel)) => {
+                        ui.input.popup.set_if_changed(*panel);
+                        panel.mark_onboard_panel(ui);
+                    }
+                    Msg::Window(WindowMsg::SettingsPlatform(platform)) => {
+                        ui.settings_ui.platform_tab.set_if_changed(*platform);
+                        ui.settings_ui
+                            .page
+                            .set(nanatype::ui::settings::Page::DanmakuHistory);
+                        ui.settings_ui.subtab.set(0);
+                        ui.settings_ui.advanced_open.set(false);
+                        ui.input.playbook_open.set_if_changed(false);
+                        ui.settings_ui.search.set(String::new());
+                        ui.settings_ui.skins_library.set_if_changed(false);
+                    }
+                    Msg::Window(WindowMsg::SettingsPage(page)) => {
+                        ui.settings_ui.page.set(*page);
+                        ui.settings_ui.subtab.set(0);
+                        ui.settings_ui.advanced_open.set(false);
+                        ui.input.playbook_open.set_if_changed(false);
+                        ui.settings_ui.search.set(String::new());
+                        ui.settings_ui.skins_library.set_if_changed(false);
+                    }
+                    Msg::Window(WindowMsg::SettingsTarget {
+                        page,
+                        subtab,
+                        advanced,
+                    }) => {
+                        ui.settings_ui.page.set(*page);
+                        ui.settings_ui.subtab.set(*subtab);
+                        ui.settings_ui.advanced_open.set(*advanced);
+                        ui.input.playbook_open.set_if_changed(false);
+                        ui.settings_ui.search.set(String::new());
+                        ui.settings_ui.skins_library.set_if_changed(false);
+                    }
+                    Msg::Window(WindowMsg::Dock(layout)) => {
+                        ui.input.dock.set_if_changed(*layout);
+                    }
+                    Msg::Window(WindowMsg::RestartOnboarding) => {
+                        ui.input.popup.set_if_changed(InputPopupPanel::None);
+                        ui.onboarding.step.set_if_changed(0);
+                        ui.onboarding.completed.set_if_changed(0);
+                        settings.general.onboarding_done = false;
+                        settings.general.onboarding_step = 0;
+                        settings.overlays.display.visible = true;
+                        edited = true;
+                    }
+                    _ => {}
+                }
+                remaining.push(other);
+            }
+        }
+    }
+    if edited {
+        settings.sanitize();
+        if prev.general.onboarding_done != settings.general.onboarding_done {
+            ui.onboarding
+                .step
+                .set_if_changed(settings.general.onboarding_step);
+            ui.onboarding.completed.set_if_changed(0);
+        }
+        if prev.general.onboarding_step != settings.general.onboarding_step {
+            ui.onboarding
+                .step
+                .set_if_changed(settings.general.onboarding_step);
+        }
+        ui.settings.set(Arc::new(settings));
+    }
+    remaining
 }

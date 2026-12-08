@@ -230,6 +230,7 @@ impl BliveHandle {
 }
 
 fn run(config: BliveConfig, stop: Arc<StopSignal>, emit: EmitFn) {
+    let feed = crate::diag::feed_code(&config.join);
     loop {
         if stop.is_stopped() {
             return;
@@ -238,6 +239,9 @@ fn run(config: BliveConfig, stop: Arc<StopSignal>, emit: EmitFn) {
         let retry = match session(&config, &stop, &emit) {
             Ended::Stopped => return,
             Ended::Dropped(reason) => {
+                if !stop.is_stopped() {
+                    nanatype_diag::report!(crate::diag::LINK_DROPPED, feed = feed; "{reason}");
+                }
                 // A wrong token stays wrong; ask again now and then.
                 let retry = if reason == LinkFault::Unauthorized {
                     RETRY_AFTER_FATAL
@@ -247,17 +251,27 @@ fn run(config: BliveConfig, stop: Arc<StopSignal>, emit: EmitFn) {
                 emit(BliveUpdate::Status(BliveStatus::Error(reason)));
                 retry
             }
-            Ended::Fatal(FatalKind::AuthCode, message) => {
-                emit(BliveUpdate::Status(BliveStatus::Fatal(
-                    FatalKind::AuthCode,
-                    message,
-                )));
-                // Wait for a new configuration.
-                stop.wait_forever();
-                return;
-            }
             Ended::Fatal(kind, message) => {
+                let code = match kind {
+                    FatalKind::AuthCode => 1u64,
+                    FatalKind::TooManyRetries => 2,
+                    FatalKind::TooManyConnections => 3,
+                    FatalKind::Other => 4,
+                };
+                if !stop.is_stopped() {
+                    nanatype_diag::report!(
+                        crate::diag::LINK_FATAL,
+                        feed = feed,
+                        kind = code;
+                        "{message}"
+                    );
+                }
                 emit(BliveUpdate::Status(BliveStatus::Fatal(kind, message)));
+                if kind == FatalKind::AuthCode {
+                    // Wait for a new configuration.
+                    stop.wait_forever();
+                    return;
+                }
                 RETRY_AFTER_FATAL
             }
         };
@@ -295,19 +309,17 @@ impl SocketTcp for MaybeTlsStream<TcpStream> {
 
 fn session(config: &BliveConfig, stop: &StopSignal, emit: &EmitFn) -> Ended {
     match &config.join {
-        Join::Blivechat { room, tls } => {
-            match blivechat_connect(&config.host, config.port, *tls) {
-                Ok(socket) => Session {
-                    feed: Feed::Blivechat,
-                    join: Some(protocol::join_message(room)),
-                    beat: Message::text(HEARTBEAT_MESSAGE),
-                    beat_every: HEARTBEAT_EVERY,
-                    silence: SILENCE_LIMIT,
-                }
-                .run(socket, stop, emit),
-                Err(e) => Ended::Dropped(e),
+        Join::Blivechat { room, tls } => match blivechat_connect(&config.host, config.port, *tls) {
+            Ok(socket) => Session {
+                feed: Feed::Blivechat,
+                join: Some(protocol::join_message(room)),
+                beat: Message::text(HEARTBEAT_MESSAGE),
+                beat_every: HEARTBEAT_EVERY,
+                silence: SILENCE_LIMIT,
             }
-        }
+            .run(socket, stop, emit),
+            Err(e) => Ended::Dropped(e),
+        },
         Join::Comet(rooms) => {
             match ws_connect(&config.host, config.port, "/", None, HANDSHAKE_READ_TIMEOUT) {
                 Ok(socket) => Session {

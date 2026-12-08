@@ -226,7 +226,9 @@ impl Engine for OneCore {
     fn speak(&mut self, u: Utterance) {
         match self.synthesize(&u) {
             Ok(Some(clip)) => self.timed.push(clip),
-            Ok(None) => self.failed.push((u.id, "Failed to decode synthesized audio".into())),
+            Ok(None) => self
+                .failed
+                .push((u.id, "Failed to decode synthesized audio".into())),
             Err(e) => self.failed.push((u.id, e.to_string())),
         }
     }

@@ -120,6 +120,7 @@ pub(crate) fn message_assets(m: &ChatMessage) -> Vec<AssetRef> {
 impl super::App {
     pub(super) fn publish_sticker_packs(&self) {
         self.ui
+            .media
             .sticker_packs
             .set(Arc::new(self.media.sticker_manager.rows.clone()));
     }
@@ -200,7 +201,7 @@ impl super::App {
         for m in &self.session.chat {
             wanted.extend(message_assets(m));
         }
-        for record in &self.ui.archive.get_untracked().records {
+        for record in &self.ui.settings_ui.archive.get_untracked().records {
             if let Some(markup) = record.markup.as_deref() {
                 wanted.extend(doc_assets(&nanatype_markup::parse(markup).doc));
             }
@@ -230,7 +231,7 @@ impl super::App {
             }
         }
         self.ui.asset_urls.set(Arc::new(urls));
-        self.ui.stickers.set(Arc::new(rows));
+        self.ui.media.stickers.set(Arc::new(rows));
         self.ui.portraits.set(Arc::new(portraits));
         crate::ui::retire_skin_urls(self.ui, previous);
     }

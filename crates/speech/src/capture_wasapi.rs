@@ -102,10 +102,7 @@ impl Drop for WaveFormatGuard {
     }
 }
 
-fn read_property_string(
-    store: &IPropertyStore,
-    key: *const PROPERTYKEY,
-) -> Option<String> {
+fn read_property_string(store: &IPropertyStore, key: *const PROPERTYKEY) -> Option<String> {
     let raw = unsafe { store.GetValue(key) }.ok()?;
     let guard = PropVariantGuard(raw);
     unsafe {
@@ -259,7 +256,9 @@ unsafe fn parse_mix_format(wfx: *const WAVEFORMATEX) -> std::result::Result<MixI
     let tag = u32::from(base.wFormatTag);
 
     if channels == 0 || channels > 32 || !(50..=384_000).contains(&rate) {
-        return Err(format!("unsupported input config: {rate} Hz, {channels} ch"));
+        return Err(format!(
+            "unsupported input config: {rate} Hz, {channels} ch"
+        ));
     }
 
     let format = match (bits, tag) {
@@ -302,7 +301,11 @@ unsafe fn parse_mix_format(wfx: *const WAVEFORMATEX) -> std::result::Result<MixI
                 return Err("unsupported WAVEFORMATEXTENSIBLE SubFormat".to_owned());
             }
         }
-        _ => return Err(format!("unsupported sample format: tag=0x{tag:X}, bits={bits}")),
+        _ => {
+            return Err(format!(
+                "unsupported sample format: tag=0x{tag:X}, bits={bits}"
+            ));
+        }
     };
 
     let min_align = channels.saturating_mul(format.sample_bytes());
@@ -349,9 +352,9 @@ pub(crate) fn decode_packet_to_mono(
             let s = &bytes[offset..offset + sample_bytes];
             let sample = match format {
                 WireFormat::F32 => f32::from_le_bytes([s[0], s[1], s[2], s[3]]),
-                WireFormat::F64 => f64::from_le_bytes([
-                    s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7],
-                ]) as f32,
+                WireFormat::F64 => {
+                    f64::from_le_bytes([s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7]]) as f32
+                }
                 WireFormat::U8 => (f32::from(s[0]) - 128.0) / 128.0,
                 WireFormat::I16 => f32::from(i16::from_le_bytes([s[0], s[1]])) / 32_768.0,
                 WireFormat::I24Packed => {
@@ -477,8 +480,8 @@ fn drain_packets(
     overflow: &AtomicBool,
 ) -> std::result::Result<(), String> {
     loop {
-        let packet_frames = unsafe { capture_client.GetNextPacketSize() }
-            .map_err(|e| e.to_string())?;
+        let packet_frames =
+            unsafe { capture_client.GetNextPacketSize() }.map_err(|e| e.to_string())?;
         if packet_frames == 0 {
             return Ok(());
         }
@@ -487,13 +490,7 @@ fn drain_packets(
         let mut frames: u32 = 0;
         let mut flags: u32 = 0;
         match unsafe {
-            capture_client.GetBuffer(
-                &mut data_ptr,
-                &mut frames,
-                &mut flags,
-                None,
-                None,
-            )
+            capture_client.GetBuffer(&mut data_ptr, &mut frames, &mut flags, None, None)
         } {
             Ok(()) => {}
             Err(e) if e.code() == AUDCLNT_S_BUFFER_EMPTY => return Ok(()),
@@ -510,8 +507,7 @@ fn drain_packets(
         let byte_count = frames_usize.checked_mul(mix.block_align);
         let silent = (flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32) != 0 || data_ptr.is_null();
 
-        if total_samples.is_none_or(|n| n > MAX_PACKET_SAMPLES)
-            || (!silent && byte_count.is_none())
+        if total_samples.is_none_or(|n| n > MAX_PACKET_SAMPLES) || (!silent && byte_count.is_none())
         {
             unsafe { capture_client.ReleaseBuffer(frames) }.map_err(|e| e.to_string())?;
             overflow.store(true, Ordering::Release);
@@ -519,7 +515,13 @@ fn drain_packets(
         }
 
         let mono = if silent {
-            decode_packet_to_mono(None, frames_usize, mix.channels, mix.block_align, mix.format)
+            decode_packet_to_mono(
+                None,
+                frames_usize,
+                mix.channels,
+                mix.block_align,
+                mix.format,
+            )
         } else {
             // SAFETY: WASAPI guarantees `data_ptr` stays valid for `frames * block_align` bytes
             // until `ReleaseBuffer(frames)` is called.
@@ -586,8 +588,7 @@ fn capture_thread_main(
         }
         let audio_ready = wait.0 == WAIT_OBJECT_0.0 + 1;
         if (audio_ready || wait == WAIT_TIMEOUT)
-            && let Err(err) =
-                drain_packets(&opened.capture_client, mix, &samples_tx, &overflow)
+            && let Err(err) = drain_packets(&opened.capture_client, mix, &samples_tx, &overflow)
         {
             let _ = error_tx.try_send(err);
             break;
@@ -623,12 +624,7 @@ impl Capture {
             .name("nanatype-speech-capture".into())
             .spawn(move || {
                 capture_thread_main(
-                    owned_name,
-                    stop_event,
-                    samples_tx,
-                    error_tx,
-                    overflow,
-                    ready_tx,
+                    owned_name, stop_event, samples_tx, error_tx, overflow, ready_tx,
                 );
             })
             .map_err(|e| Error::detail("speech-device-error", e))?;

@@ -240,11 +240,20 @@ fn run(config: ObsConfig, commands: Receiver<Command>, stop: Arc<StopSignal>, em
         match ended {
             Ended::Stopped => return,
             Ended::Fatal(status) => {
+                let code = match status {
+                    ObsStatus::NeedsPassword => 0u64,
+                    ObsStatus::AuthFailed => 1,
+                    _ => 2,
+                };
+                nanatype_diag::event!(crate::diag::LINK_FATAL, kind = code);
                 emit(ObsUpdate::Status(status));
                 while commands.recv().is_ok() {}
                 return;
             }
-            Ended::Dropped(fault) => emit(ObsUpdate::Status(ObsStatus::Error(fault))),
+            Ended::Dropped(fault) => {
+                nanatype_diag::report!(crate::diag::LINK_DROPPED; "{fault}");
+                emit(ObsUpdate::Status(ObsStatus::Error(fault)));
+            }
         }
         // Commands sent while away mean nothing to the next connection.
         let until = Instant::now() + RETRY_AFTER;
@@ -374,7 +383,10 @@ impl Session<'_> {
                     (self.emit)(ObsUpdate::Scenes(protocol::scene_names(&data)));
                 }
                 Some(Pending::Caption) => {}
-                Some(_) if !ok => (self.emit)(ObsUpdate::Refused(comment)),
+                Some(_) if !ok => {
+                    nanatype_diag::report!(crate::diag::REQUEST_REFUSED; "{comment}");
+                    (self.emit)(ObsUpdate::Refused(comment));
+                }
                 _ => {}
             },
             Incoming::Event { kind, data } => self.event(&kind, &data)?,

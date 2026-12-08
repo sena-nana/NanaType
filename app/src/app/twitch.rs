@@ -65,7 +65,8 @@ impl App {
                 self.twitch_disable_send();
             }
             TwitchMsg::OpenActivation => {
-                if let AccountState::Pending { uri, .. } = &self.ui.twitch.get_untracked().account
+                if let AccountState::Pending { uri, .. } =
+                    &self.ui.chat.twitch.get_untracked().account
                     && activation_page(uri)
                 {
                     crate::services::open_url(uri);
@@ -78,7 +79,7 @@ impl App {
             TwitchMsg::Logout => {
                 self.integrations.twitch.logout();
                 self.twitch_disable_send();
-                self.ui.twitch.edit(|s| s.avatar = None);
+                self.ui.chat.twitch.edit(|s| s.avatar = None);
             }
             TwitchMsg::SendToggle => self.twitch_toggle(),
             TwitchMsg::SendConfirm(accept) => self.twitch_confirm(accept),
@@ -89,7 +90,7 @@ impl App {
 
     fn twitch_disable_send(&mut self) {
         self.integrations.twitch.set_sending(false);
-        self.ui.twitch.edit(|s| {
+        self.ui.chat.twitch.edit(|s| {
             s.sending = false;
             s.confirm = false;
             for d in &mut s.deliveries {
@@ -104,41 +105,43 @@ impl App {
     fn twitch_login(&mut self) {
         self.twitch_disable_send();
         self.ui
+            .settings_ui
             .platform_tab
             .set_if_changed(crate::ui::sources::PlatformTab::Twitch);
         self.open_settings_target(crate::ui::settings::Page::DanmakuHistory, 0, false);
         self.integrations.twitch.login();
     }
     fn twitch_toggle(&mut self) {
-        let state = self.ui.twitch.get_untracked();
+        let state = self.ui.chat.twitch.get_untracked();
         if state.sending {
             self.twitch_disable_send();
             return;
         }
         if state.can_send() {
-            self.ui.twitch.edit(|s| s.confirm = true);
+            self.ui.chat.twitch.edit(|s| s.confirm = true);
         }
         self.ui
+            .settings_ui
             .platform_tab
             .set_if_changed(crate::ui::sources::PlatformTab::Twitch);
         self.open_settings_target(crate::ui::settings::Page::DanmakuHistory, 0, false);
     }
     fn twitch_confirm(&mut self, accept: bool) {
-        let state = self.ui.twitch.get_untracked();
+        let state = self.ui.chat.twitch.get_untracked();
         if !state.confirm {
             return;
         }
         let mut state = (*state).clone();
         let result = state.confirm_sending(self.session.core.draft(), accept);
         self.integrations.twitch.set_sending(state.sending);
-        self.ui.twitch.set(Arc::new(state));
+        self.ui.chat.twitch.set(Arc::new(state));
         self.sync_draft_policy();
         if result.is_err() {
             self.notice(self.ui.now_t("chat-images-unavailable"), true);
         }
     }
     pub(super) fn twitch_submitted(&mut self, event: &CoreEvent) {
-        if !self.ui.twitch.get_untracked().sending {
+        if !self.ui.chat.twitch.get_untracked().sending {
             return;
         }
         if let CoreEvent::LineSubmitted(line) = event {
@@ -169,7 +172,7 @@ impl App {
     /// when it is left or they are turned off.
     fn twitch_emotes_sync(&self) {
         let wanted = self.settings.integrations.twitch.third_party_emotes;
-        let room = self.ui.twitch.with_untracked(|s| match &s.connection {
+        let room = self.ui.chat.twitch.with_untracked(|s| match &s.connection {
             ConnectionState::Connected(room) if wanted && !room.id.is_empty() => {
                 Some(room.id.clone())
             }
@@ -210,12 +213,13 @@ impl App {
                         },
                     );
                     self.ui
+                        .chat
                         .twitch
                         .edit(|s| s.avatar = asset.map(|a| a.to_string()));
                 } else {
                     self.twitch_disable_send();
                 }
-                self.ui.twitch.edit(|s| s.account = account);
+                self.ui.chat.twitch.edit(|s| s.account = account);
             }
             Event::Connection(connection) => {
                 let (state, error) = match &connection {
@@ -228,7 +232,7 @@ impl App {
                 if !matches!(connection, ConnectionState::Connected(_)) {
                     self.twitch_disable_send();
                 }
-                self.ui.twitch.edit(|s| s.connection = connection);
+                self.ui.chat.twitch.edit(|s| s.connection = connection);
                 self.twitch_emotes_sync();
             }
             Event::Chat { channel, event } => {
@@ -239,7 +243,7 @@ impl App {
             }
             Event::Deleted { channel, id } => self.live_deleted(Platform::Twitch, &channel, &id),
             Event::Delivery(delivery) => {
-                self.ui.twitch.edit(|s| {
+                self.ui.chat.twitch.edit(|s| {
                     if let Some(old) = s.deliveries.iter_mut().find(|d| d.line == delivery.line) {
                         *old = delivery.clone();
                     } else {

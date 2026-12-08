@@ -5,9 +5,9 @@
 
 use std::sync::{Arc, LazyLock};
 
+use crate::i18n::Locale;
 use nanatype_audio::{AudioHandle, Bus, Pcm, SoundId, Voice, decode};
 use nanatype_core::DEFAULT_TYPING_VARIANTS;
-use nanatype_i18n::Locale;
 use nanatype_playback::CueKind;
 use nanatype_settings::{BUILTIN_SOUND_PACK_BUBBLE, BUILTIN_SOUND_PACK_MECHANICAL};
 use nanatype_theme::{
@@ -47,7 +47,8 @@ macro_rules! key_assets {
 }
 
 const MECHANICAL_KEY_FILES: &[(&str, &[u8])] = key_assets!("mechanical": 1, 2, 3, 4);
-const MECHANICAL_ENTER_BYTES: &[u8] = include_bytes!("../../assets/sounds/keys/mechanical/enter.wav");
+const MECHANICAL_ENTER_BYTES: &[u8] =
+    include_bytes!("../../assets/sounds/keys/mechanical/enter.wav");
 
 const BUBBLE_KEY_FILES: &[(&str, &[u8])] = key_assets!("bubble": 1, 2, 3, 4, 5, 6, 7, 8);
 const BUBBLE_ENTER_BYTES: &[u8] = include_bytes!("../../assets/sounds/keys/bubble/enter.wav");
@@ -189,7 +190,10 @@ pub fn builtin_sound_pack_rows(locale: Locale) -> Vec<crate::ui::SoundPackRow> {
             BUILTIN_SOUND_PACK_MECHANICAL,
             "playback-keystroke-scheme-mechanical",
         ),
-        (BUILTIN_SOUND_PACK_BUBBLE, "playback-keystroke-scheme-bubble"),
+        (
+            BUILTIN_SOUND_PACK_BUBBLE,
+            "playback-keystroke-scheme-bubble",
+        ),
     ]
     .into_iter()
     .map(|(id, name_key)| crate::ui::SoundPackRow {
@@ -637,7 +641,10 @@ mod tests {
                 },
                 ..Sounds::default()
             },
-            files: Arc::new(MemoryFiles::new(&[("key-1.wav", MECHANICAL_KEY_FILES[0].1)])),
+            files: Arc::new(MemoryFiles::new(&[(
+                "key-1.wav",
+                MECHANICAL_KEY_FILES[0].1,
+            )])),
         };
         let (bank, profile, errors) = load(&skin, Some(&typing_only));
         assert!(errors.is_empty());

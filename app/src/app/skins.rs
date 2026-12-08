@@ -129,8 +129,8 @@ impl App {
         let ticket = self.appearance.skin_preview_ticket;
         let job = crate::ui::PreviewJob::new(self.ui, &id, play);
         let registry = self.appearance.registry.clone();
-        if let Err(error) = crate::plugins::try_background("skin-preview", &self.ctx, move || {
-            let result = crate::plugins::caught("Skin preview worker failed", || {
+        if let Err(error) = crate::bg::try_background("skin-preview", &self.ctx, move || {
+            let result = crate::bg::caught("Skin preview worker failed", || {
                 Box::new(job.run(&registry))
             });
             Msg::Skin(SkinMsg::PreviewReady { ticket, result })
@@ -155,6 +155,7 @@ impl App {
         let locale = self.ui.locale.get_untracked();
         let base_name = self
             .ui
+            .media
             .skins
             .get_untracked()
             .iter()

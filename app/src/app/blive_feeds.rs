@@ -1,10 +1,10 @@
 //! Unified Bilibili-shaped chat feeds (`blivechat`, LAPLACE Event Bridge,
 //! and 彗星号) managed behind [`BliveFeedManager`].
 
+use crate::i18n::Locale;
 use nanatype_blive::{
     BliveConfig, BliveEvent, BliveHandle, BliveStatus, BliveUpdate, ChatEvent, Join, RoomKey, comet,
 };
-use nanatype_i18n::Locale;
 use nanatype_settings::{BilibiliLink, BilibiliSource, BliveRoomKind, Integrations, Settings};
 
 use super::App;
@@ -57,7 +57,7 @@ impl BliveFeedManager {
     pub fn configure_all(&mut self, ui: Ui, settings: &Settings) {
         let auth_held = self.blivechat_auth.held();
         let token_held = self.laplace_token.held();
-        ui.chat_source.edit(|cs| {
+        ui.chat.source.edit(|cs| {
             if auth_held {
                 cs.get_mut(BliveFeedKind::Blivechat).secret_saved = true;
             }
@@ -130,7 +130,7 @@ impl BliveFeedManager {
         let joining = client.is_some();
         handle.set(client);
         let epoch_changed = handle.epoch() != epoch;
-        ui.chat_source.edit(|cs| {
+        ui.chat.source.edit(|cs| {
             let slot = cs.get_mut(kind);
             if let Some(saved) = secret_saved {
                 slot.secret_saved = saved;
@@ -159,9 +159,9 @@ impl BliveFeedManager {
         integrations: &Integrations,
     ) -> String {
         let locale = ui.locale.get_untracked();
-        let state = ui.chat_source.with_untracked(|cs| cs.get(kind).clone());
+        let state = ui.chat.source.with_untracked(|cs| cs.get(kind).clone());
         let (text, link) = status_line_for(kind, locale, integrations, &state);
-        ui.chat_source.edit(|cs| {
+        ui.chat.source.edit(|cs| {
             let slot = cs.get_mut(kind);
             slot.text = text.clone();
             slot.link = link;
@@ -213,7 +213,7 @@ impl App {
         if let Err(e) = self.integrations.blive.laplace_token.set("") {
             nanatype_diag::report!(crate::diag::LAPLACE_SECRET_FAILED, op = 2u64; "{e}");
         }
-        self.ui.chat_source.edit(|cs| {
+        self.ui.chat.source.edit(|cs| {
             cs.get_mut(BliveFeedKind::Blivechat).secret_saved = false;
             cs.get_mut(BliveFeedKind::Laplace).secret_saved = false;
         });
@@ -299,7 +299,8 @@ impl App {
             .configure(feed, self.ui, &self.settings);
         if self
             .ui
-            .chat_source
+            .chat
+            .source
             .with_untracked(|cs| matches!(cs.get(feed).status, BliveStatus::Fatal(..)))
         {
             self.integrations.blive.handle_mut(feed).reconnect();
@@ -312,44 +313,11 @@ impl App {
         }
         match event.update {
             BliveUpdate::Status(status) => {
-                match &status {
-                    BliveStatus::Error(fault) => match kind {
-                        BliveFeedKind::Blivechat => {
-                            nanatype_diag::report!(crate::diag::BLIVECHAT_ERROR; "{fault}");
-                        }
-                        BliveFeedKind::Laplace => {
-                            nanatype_diag::report!(crate::diag::LAPLACE_ERROR; "{fault}");
-                        }
-                        BliveFeedKind::Comet => {
-                            nanatype_diag::report!(crate::diag::COMET_ERROR; "{fault}");
-                        }
-                    },
-                    BliveStatus::Fatal(fatal_kind, message) => match kind {
-                        BliveFeedKind::Blivechat => {
-                            nanatype_diag::report!(
-                                crate::diag::BLIVECHAT_FATAL;
-                                "{fatal_kind:?}: {message}"
-                            );
-                        }
-                        BliveFeedKind::Laplace => {
-                            nanatype_diag::report!(
-                                crate::diag::LAPLACE_FATAL;
-                                "{fatal_kind:?}: {message}"
-                            );
-                        }
-                        BliveFeedKind::Comet => {
-                            nanatype_diag::report!(
-                                crate::diag::COMET_ERROR;
-                                "{fatal_kind:?}: {message}"
-                            );
-                        }
-                    },
-                    _ => {}
-                }
                 let fatal =
                     matches!(status, BliveStatus::Fatal(..)) && kind != BliveFeedKind::Comet;
                 self.ui
-                    .chat_source
+                    .chat
+                    .source
                     .edit(|cs| cs.get_mut(kind).status = status);
                 let text = self.integrations.blive.update_status_line(
                     kind,

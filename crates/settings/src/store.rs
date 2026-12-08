@@ -198,40 +198,28 @@ enum LoadFailure {
     Error(String),
 }
 
-/// Load settings from `path`, falling back to `legacy` (the v0 location) on
-/// first run, and recovering from `.bak` if `path` is corrupt.
-pub fn load_settings(path: &Path, legacy: Option<&Path>) -> Loaded<Settings> {
-    let source = if path.exists() {
-        path.to_path_buf()
-    } else if let Some(legacy) = legacy.filter(|p| p.exists()) {
-        legacy.to_path_buf()
-    } else {
+/// Load settings from `path`, recovering from `.bak` if `path` is corrupt.
+pub fn load_settings(path: &Path) -> Loaded<Settings> {
+    if !path.exists() {
         return Loaded {
             value: Settings::default(),
             note: LoadNote::Fresh,
         };
-    };
-    let from_legacy = source != path;
-    match try_load_settings_file(&source) {
+    }
+    match try_load_settings_file(path) {
         Ok((settings, _, Some(schema))) => Loaded {
             value: settings,
             note: LoadNote::TooNew { schema },
         },
         Ok((settings, from, None)) => Loaded {
             value: settings,
-            note: if from < crate::SETTINGS_SCHEMA || from_legacy {
+            note: if from < crate::SETTINGS_SCHEMA {
                 LoadNote::Migrated { from }
             } else {
                 LoadNote::Loaded
             },
         },
         Err(LoadFailure::Error(reason)) => {
-            if from_legacy {
-                return Loaded {
-                    value: Settings::default(),
-                    note: LoadNote::Fresh,
-                };
-            }
             let note = quarantine(path, reason);
             let bak = backup_path(path);
             if bak.exists()

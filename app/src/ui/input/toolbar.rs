@@ -265,21 +265,6 @@ pub(super) fn menu(
         .into_any()
 }
 
-/// Draw an icon button as the onboarding guide's current target (unless it
-/// is already shown pressed), or give it its own style back.
-pub(super) fn apply_coach_highlight(b: &mut IconButton, base: &NodeStyle, highlighted: bool) {
-    let next = if highlighted && !b.selected {
-        let mut st = base.clone();
-        kit::FramePaint::CHOSEN.apply(&mut st);
-        st
-    } else {
-        base.clone()
-    };
-    if b.style != next {
-        b.style = next;
-    }
-}
-
 /// Toggles an anchored [`Popover`] for [`crate::ui::InputPopupPanel`] above the toolbar.
 fn popup_tool(
     ui: Ui,
@@ -295,20 +280,17 @@ fn popup_tool(
     let tooltip = btn.tooltip.clone();
     let base_style = btn.style.clone();
     let selected =
-        nana_ui::runtime::view::computed(move || crate::ui::effective_input_popup(ui) == target);
+        nana_ui::runtime::view::computed(move || super::popup::is_panel_active(ui, target));
     let face = widget(btn)
         .key(key)
         .bind(move |b: &mut IconButton| {
             let on = selected.get();
-            if b.selected != on {
-                b.selected = on;
-            }
             let tip = if on { None } else { tooltip.clone() };
             if b.tooltip != tip {
                 b.tooltip = tip;
             }
             let hl = coach.is_some_and(|c| super::onboarding::is_target(ui, c));
-            apply_coach_highlight(b, &base_style, hl);
+            super::popup::sync_icon_trigger_active(b, on, &base_style, hl);
         })
         .on_cx(move |_, _: &Activate, cx| {
             target.toggle(ui, cx);
@@ -536,7 +518,7 @@ pub(super) fn toolbar(ui: Ui) -> AnyView {
             ui.chrome_dark.get(),
             ui.chrome_accent.get(),
             ui.chrome_contrast.get(),
-            ToolbarLayout::for_width(ui.toolbar_width.get()),
+            ToolbarLayout::for_width(ui.input.toolbar_width.get()),
             ui.skin.with(|s| Arc::as_ptr(s) as usize),
             ui.settings.with(|s| s.hotkeys.input.clone()),
         )
@@ -588,16 +570,15 @@ pub(super) fn toolbar(ui: Ui) -> AnyView {
             voice_label.clone(),
         ))
         .bind(move |b: &mut IconButton| {
-            let (selected, tip) = ui.speech.with(|s| {
-                let active = s.phase.active()
-                    && s.phase != nanatype_speech::controller::Phase::Error;
-                let tip = if s.error.is_some()
-                    || s.phase == nanatype_speech::controller::Phase::Error
-                {
-                    format!("{} · {}", voice_label, s.status(ui))
-                } else {
-                    voice_label.clone()
-                };
+            let (selected, tip) = ui.media.speech.with(|s| {
+                let active =
+                    s.phase.active() && s.phase != nanatype_speech::controller::Phase::Error;
+                let tip =
+                    if s.error.is_some() || s.phase == nanatype_speech::controller::Phase::Error {
+                        format!("{} · {}", voice_label, s.status(ui))
+                    } else {
+                        voice_label.clone()
+                    };
                 (
                     active,
                     Some(nana_ui::runtime::IconButtonTooltip {
@@ -615,7 +596,7 @@ pub(super) fn toolbar(ui: Ui) -> AnyView {
         })
         .on_cx(move |_, _: &Activate, cx| {
             use nanatype_speech::controller::Phase;
-            let resume = ui.speech.with_untracked(|s| {
+            let resume = ui.media.speech.with_untracked(|s| {
                 matches!(s.phase, Phase::Paused | Phase::Error) || s.error.is_some()
             });
             cx.dispatch_program_all(Msg::Speech(if resume {
@@ -641,20 +622,19 @@ pub(super) fn toolbar(ui: Ui) -> AnyView {
             l.padding_right = Some(LengthSpec::Px(0.0));
         }
         let voice_opt_tip = voice_opt_btn.tooltip.clone();
+        let voice_opt_base = voice_opt_btn.style.clone();
         let voice_options_selected = nana_ui::runtime::view::computed(move || {
-            crate::ui::effective_input_popup(ui) == InputPopupPanel::VoiceOptions
+            super::popup::is_panel_active(ui, InputPopupPanel::VoiceOptions)
         });
         let voice_options_face = widget(voice_opt_btn)
             .key("input-tb-voice-options")
             .bind(move |b: &mut IconButton| {
                 let on = voice_options_selected.get();
-                if b.selected != on {
-                    b.selected = on;
-                }
                 let tip = if on { None } else { voice_opt_tip.clone() };
                 if b.tooltip != tip {
                     b.tooltip = tip;
                 }
+                super::popup::sync_icon_trigger_active(b, on, &voice_opt_base, false);
             })
             .on_cx(move |_, _: &Activate, cx| {
                 InputPopupPanel::VoiceOptions.toggle(ui, cx);
@@ -720,16 +700,11 @@ pub(super) fn toolbar(ui: Ui) -> AnyView {
                 .align(AlignSpec::Center)
                 .with_layout(|l| l.flex_shrink = Some(0.0)),
         )
-        .node_ref(ui.onboard_anchor_tools)
+        .node_ref(ui.onboarding.anchor_tools)
         .children((stickers_btn, phrases_btn, effects_btn))
         .into_any();
 
-        let mut bar: Vec<AnyView> = vec![
-            authoring_group,
-            voice_split,
-            divider(),
-            bold_btn,
-        ];
+        let mut bar: Vec<AnyView> = vec![authoring_group, voice_split, divider(), bold_btn];
         if layout.shows(OverflowTool::Italic) {
             bar.push(toggle(
                 ui,
@@ -827,26 +802,26 @@ pub(super) fn toolbar(ui: Ui) -> AnyView {
             let more_label = ui.now_t("tb-more");
             let more_btn_raw = tool_button(ti::DOTS, more_label.clone(), more_label.clone());
             let more_tip = more_btn_raw.tooltip.clone();
+            let more_base = more_btn_raw.style.clone();
             let is_more_group = move |p: InputPopupPanel| {
                 p == InputPopupPanel::MoreTools || layout.overflows_panel(p)
             };
             let more_selected = nana_ui::runtime::view::computed(move || {
-                is_more_group(crate::ui::effective_input_popup(ui))
+                !ui.input.close_prompt_open.get()
+                    && is_more_group(crate::ui::effective_input_popup(ui))
             });
             let more_face = widget(more_btn_raw)
                 .key("input-tb-more")
                 .bind(move |b: &mut IconButton| {
                     let on = more_selected.get();
-                    if b.selected != on {
-                        b.selected = on;
-                    }
                     let tip = if on { None } else { more_tip.clone() };
                     if b.tooltip != tip {
                         b.tooltip = tip;
                     }
+                    super::popup::sync_icon_trigger_active(b, on, &more_base, false);
                 })
                 .on_cx(move |_, _: &Activate, cx| {
-                    if is_more_group(ui.input_popup.get_untracked()) {
+                    if is_more_group(ui.input.popup.get_untracked()) {
                         InputPopupPanel::None.show(ui, cx);
                     } else {
                         InputPopupPanel::MoreTools.show(ui, cx);
@@ -860,13 +835,12 @@ pub(super) fn toolbar(ui: Ui) -> AnyView {
                 PopoverPlacement::Top,
                 PopoverAlignment::End,
                 more_face,
-                is_more_group,
                 move |p| {
-                    if layout.overflows_panel(p) {
+                    is_more_group(p).then_some(if layout.overflows_panel(p) {
                         p
                     } else {
                         InputPopupPanel::MoreTools
-                    }
+                    })
                 },
             );
             bar.push(more_popover);
@@ -894,11 +868,11 @@ pub(super) fn toolbar(ui: Ui) -> AnyView {
             if !e.width.is_finite() || e.width <= 0.0 {
                 return;
             }
-            if (ui.toolbar_width.get_untracked() - e.width).abs() > 0.5 {
-                ui.toolbar_width.set(e.width);
+            if (ui.input.toolbar_width.get_untracked() - e.width).abs() > 0.5 {
+                ui.input.toolbar_width.set(e.width);
             }
             if !ToolbarLayout::for_width(e.width).has_overflow()
-                && ui.input_popup.get_untracked() == InputPopupPanel::MoreTools
+                && ui.input.popup.get_untracked() == InputPopupPanel::MoreTools
             {
                 InputPopupPanel::None.show(ui, cx);
             }
@@ -912,9 +886,9 @@ pub(super) fn toolbar(ui: Ui) -> AnyView {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::i18n::Locale;
     use nana_ui::runtime::{DocumentId, RuntimeDocument};
     use nana_ui_devtools::agent::{AgentSession, RuntimeAgentSession};
-    use nanatype_i18n::Locale;
 
     fn overflow_tool_label_key(tool: OverflowTool) -> &'static str {
         match tool {
@@ -1126,17 +1100,29 @@ mod tests {
         session: &RuntimeAgentSession,
         key: &str,
     ) -> Option<nana_ui_devtools::agent::AccessibilityDumpNode> {
-        session
-            .accessibility_dump()
-            .into_iter()
-            .find(|n| n.agent_path.as_deref().is_some_and(|p| p.rsplit('/').next() == Some(key)))
+        session.accessibility_dump().into_iter().find(|n| {
+            n.agent_path
+                .as_deref()
+                .is_some_and(|p| p.rsplit('/').next() == Some(key))
+        })
     }
 
     fn has_key(session: &RuntimeAgentSession, key: &str) -> bool {
         find_keyed(session, key).is_some()
     }
 
-    fn click_key(session: &mut RuntimeAgentSession, key: &str) {
+    fn pump_popup(ui: Ui, session: &mut RuntimeAgentSession) {
+        for message in session.document_mut().context_mut().take_program_messages() {
+            if let Ok(message) = message.downcast::<crate::msg::Msg>()
+                && let crate::msg::Msg::Window(crate::msg::WindowMsg::SetInputPopup(panel)) =
+                    *message
+            {
+                ui.input.popup.set_if_changed(panel);
+            }
+        }
+    }
+
+    fn click_key(ui: Ui, session: &mut RuntimeAgentSession, key: &str) {
         let b = find_keyed(session, key)
             .unwrap_or_else(|| panic!("missing {key}"))
             .bounds;
@@ -1144,6 +1130,7 @@ mod tests {
             .click_xy(b.x + b.width / 2.0, b.y + b.height / 2.0)
             .unwrap();
         settle(session);
+        pump_popup(ui, session);
         settle(session);
     }
 
@@ -1174,8 +1161,8 @@ mod tests {
         settle(&mut session);
         settle(&mut session);
         assert!(has_key(&session, "input-tb-size"));
-        click_key(&mut session, "input-tb-more");
-        assert_eq!(ui.input_popup.get_untracked(), InputPopupPanel::MoreTools);
+        click_key(ui, &mut session, "input-tb-more");
+        assert_eq!(ui.input.popup.get_untracked(), InputPopupPanel::MoreTools);
         for omitted in [
             "input-more-italic",
             "input-more-underline",
@@ -1212,8 +1199,8 @@ mod tests {
         }
 
         // Jumping from MoreTools to an overflowed panel stays anchored inside 500x520.
-        click_key(&mut session, "input-more-stroke");
-        assert_eq!(ui.input_popup.get_untracked(), InputPopupPanel::Stroke);
+        click_key(ui, &mut session, "input-more-stroke");
+        assert_eq!(ui.input.popup.get_untracked(), InputPopupPanel::Stroke);
         let stroke_b = find_keyed(&session, "input-popup-stroke")
             .expect("missing input-popup-stroke")
             .bounds;
@@ -1227,15 +1214,16 @@ mod tests {
 
         // Close Stroke via the overflow trigger, reopen MoreTools at 500x520, then widen to 600x520:
         // MoreTools closes and CheatSheet appears.
-        click_key(&mut session, "input-tb-more");
-        assert_eq!(ui.input_popup.get_untracked(), InputPopupPanel::None);
-        click_key(&mut session, "input-tb-more");
-        assert_eq!(ui.input_popup.get_untracked(), InputPopupPanel::MoreTools);
+        click_key(ui, &mut session, "input-tb-more");
+        assert_eq!(ui.input.popup.get_untracked(), InputPopupPanel::None);
+        click_key(ui, &mut session, "input-tb-more");
+        assert_eq!(ui.input.popup.get_untracked(), InputPopupPanel::MoreTools);
         session.set_viewport(600, 520, 1.0).unwrap();
         settle(&mut session);
+        pump_popup(ui, &mut session);
         settle(&mut session);
         assert!(!has_key(&session, "input-tb-more"));
         assert!(has_key(&session, "input-tb-cheatsheet"));
-        assert_eq!(ui.input_popup.get_untracked(), InputPopupPanel::None);
+        assert_eq!(ui.input.popup.get_untracked(), InputPopupPanel::None);
     }
 }

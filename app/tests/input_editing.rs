@@ -2,8 +2,8 @@ mod common;
 
 use nana_ui::runtime::DocumentId;
 use nana_ui_platform::InputModifiers;
+use nanatype::i18n::Locale;
 use nanatype::ui::{Ui, input};
-use nanatype_i18n::Locale;
 use nanatype_model::Document;
 use nanatype_settings::Settings;
 use std::sync::Arc;

@@ -10,22 +10,22 @@ impl App {
             StickerMsg::Telegram(command) => {
                 if matches!(command, crate::stickers::telegram::Command::Cancel) {
                     let _ = self.media.telegram.send(command);
-                } else if !self.ui.telegram.with_untracked(|s| s.busy) {
-                    let mut state = (*self.ui.telegram.get_untracked()).clone();
+                } else if !self.ui.media.telegram.with_untracked(|s| s.busy) {
+                    let mut state = (*self.ui.media.telegram.get_untracked()).clone();
                     state.busy = true;
                     state.error = None;
-                    self.ui.telegram.set(Arc::new(state));
+                    self.ui.media.telegram.set(Arc::new(state));
                     if let Err(error) = self.media.telegram.send(command) {
-                        let mut state = (*self.ui.telegram.get_untracked()).clone();
+                        let mut state = (*self.ui.media.telegram.get_untracked()).clone();
                         state.busy = false;
                         state.error = Some(error);
-                        self.ui.telegram.set(Arc::new(state));
+                        self.ui.media.telegram.set(Arc::new(state));
                     }
                 }
             }
             StickerMsg::TelegramEvent(event) => match event {
                 crate::stickers::telegram::Event::State(state) => {
-                    self.ui.telegram.set(Arc::new(state))
+                    self.ui.media.telegram.set(Arc::new(state))
                 }
                 crate::stickers::telegram::Event::Downloaded(root) => {
                     self.import_sticker_folders(vec![root])

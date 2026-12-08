@@ -151,13 +151,6 @@ fn size_editor(ui: Ui, read: Read, write: Write) -> AnyView {
     .into_any()
 }
 
-/// A row with the card's hairline above it, for a column built by hand.
-fn below_divider(row: Row) -> AnyView {
-    widget(Stack::column(0.0))
-        .children((divider(), row))
-        .into_any()
-}
-
 /// Downloads Off World Live's Spout2 plugin installer and starts it, with
 /// progress on the button and what went wrong beside it.
 pub(crate) fn spout_plugin(ui: Ui) -> AnyView {
@@ -198,7 +191,7 @@ pub(crate) fn spout_plugin(ui: Ui) -> AnyView {
         )
         .key("output-spout-plugin-btn")
         .bind(move |b: &mut Button| {
-            let state = ui.spout_plugin.get();
+            let state = ui.status.spout_plugin.get();
             let enabled = ui.settings.with(|s| s.output.display.enabled);
             let text = label(&state);
             if b.label != text {
@@ -226,9 +219,9 @@ pub(crate) fn spout_plugin(ui: Ui) -> AnyView {
                 })
                 .color(SemanticColorRole::Muted),
         )
-        .visible(move || !note(&ui.spout_plugin.get()).is_empty())
+        .visible(move || !note(&ui.status.spout_plugin.get()).is_empty())
         .bind(move |t: &mut Text| {
-            let text = note(&ui.spout_plugin.get());
+            let text = note(&ui.status.spout_plugin.get());
             if t.value != text {
                 t.value = text;
             }
@@ -243,7 +236,7 @@ pub(super) fn igpu_warning_row(ui: Ui) -> (Row, Shown) {
             move || {
                 (
                     ui.locale.get(),
-                    ui.performance.with(|p| p.gpu_running.clone()),
+                    ui.status.performance.with(|p| p.gpu_running.clone()),
                 )
             },
             move |(locale, running)| {
@@ -251,13 +244,17 @@ pub(super) fn igpu_warning_row(ui: Ui) -> (Row, Shown) {
                 nana_ui::runtime::view::callout(
                     ti::ALERT_TRIANGLE,
                     StatusTone::Warning,
-                    I18N.tr_in(*locale, "output-spout-igpu-warning", &[("name", name.into())]),
+                    I18N.tr_in(
+                        *locale,
+                        "output-spout-igpu-warning",
+                        &[("name", name.into())],
+                    ),
                 )
                 .into_any()
             },
         ));
     shown_if(Row::inset(body), move || {
-        cfg!(windows) && ui.performance.with(|p| p.multi_gpu_integrated())
+        cfg!(windows) && ui.status.performance.with(|p| p.multi_gpu_integrated())
     })
 }
 
@@ -311,11 +308,10 @@ pub(super) fn spout_rows(
             ))
             .into_any(),
     );
-    // Only while OBS is linked; it carries its own hairline so a hidden
-    // row leaves none behind.
+    // Only while OBS is linked; collapses cleanly when hidden.
     let source = widget(Stack::column(0.0))
         .visible(move || ui.settings.with(|s| s.output.obs.enabled))
-        .children(below_divider(obs_source_row(ui, kind, read, write)))
+        .children(obs_source_row(ui, kind, read, write))
         .into_any();
     let size = row_live_hint(
         ui,
@@ -354,12 +350,7 @@ pub(super) fn spout_rows(
             None => (header, None),
         },
         shown_if(
-            Row::inset(widget(Stack::column(0.0)).children((
-                name,
-                source,
-                below_divider(size),
-                below_divider(straight),
-            ))),
+            Row::inset(widget(Stack::column(0.0)).children((name, source, size, straight))),
             move || {
                 ui.settings
                     .with(|s| when.is_none_or(|pred| pred(s)) && read(s).enabled)

@@ -85,7 +85,7 @@ fn svg_data_url(chrome: Chrome) -> String {
     let svg = tray_guide_svg(chrome);
     format!(
         "data:image/svg+xml;base64,{}",
-        crate::ui::controls::base64(svg.as_bytes())
+        crate::assets::base64(svg.as_bytes())
     )
 }
 
@@ -174,16 +174,16 @@ pub fn tray_hint_window(ui: Ui) -> impl IntoView {
             .kind(ButtonKind::Ghost)
             .size(ControlSize::Small),
     )
-        .key("tray-hint-quit")
-        .bind(move |b: &mut Button| {
-            let next = I18N.t_in(ui.locale.get(), "tray-hint-quit");
-            if b.label != next {
-                b.label = next;
-            }
-        })
-        .on_cx(move |_, _: &Activate, cx| {
-            cx.dispatch_program_all(Msg::Quit);
-        });
+    .key("tray-hint-quit")
+    .bind(move |b: &mut Button| {
+        let next = I18N.t_in(ui.locale.get(), "tray-hint-quit");
+        if b.label != next {
+            b.label = next;
+        }
+    })
+    .on_cx(move |_, _: &Activate, cx| {
+        cx.dispatch_program_all(Msg::Quit);
+    });
 
     let actions = widget(
         Stack::row(0.0)
@@ -213,8 +213,10 @@ pub fn tray_hint_window(ui: Ui) -> impl IntoView {
             Some(BackgroundImage::Url { url: current, .. }) if *current == url
         );
         if changed {
-            paint.background_layers =
-                vec![BackgroundImage::url_with_fit(url, BackgroundImageFit::Contain)];
+            paint.background_layers = vec![BackgroundImage::url_with_fit(
+                url,
+                BackgroundImageFit::Contain,
+            )];
         }
     });
 
@@ -246,9 +248,9 @@ pub fn tray_hint_window(ui: Ui) -> impl IntoView {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::i18n::Locale;
     use nana_ui::runtime::{DocumentId, RuntimeDocument};
     use nana_ui_devtools::agent::RuntimeAgentSession;
-    use nanatype_i18n::Locale;
     use nanatype_settings::{ChromeAccent, Settings};
 
     #[test]
@@ -293,7 +295,7 @@ mod tests {
                     doc.context_mut()
                         .set_theme_tokens(crate::ui::kit::theme::compile(dark))
                         .unwrap();
-                    nanatype_frame::apply_locale(doc.context_mut(), locale);
+                    crate::apply_locale(doc.context_mut(), locale);
                     doc.context_mut()
                         .mount_view_root(id, move || tray_hint_window(ui))
                         .unwrap();
@@ -352,7 +354,8 @@ mod tests {
                     // and that the card surface fills the entire window height (no dead bottom gap).
                     if scale == 1.0 && !dark {
                         let (size, rgba) = session.screenshot_rgba().unwrap();
-                        let bottom_idx = (((size.height - 4) * size.width + size.width / 2) * 4) as usize;
+                        let bottom_idx =
+                            (((size.height - 4) * size.width + size.width / 2) * 4) as usize;
                         assert_eq!(
                             rgba[bottom_idx + 3],
                             255,
@@ -391,25 +394,28 @@ mod tests {
 
                         let msgs = click(&mut session, &close);
                         assert!(
-                            msgs.into_iter().any(|m| m
-                                .downcast::<Msg>()
-                                .is_ok_and(|msg| matches!(*msg, Msg::Window(WindowMsg::DismissTrayHint(None))))),
+                            msgs.into_iter().any(|m| m.downcast::<Msg>().is_ok_and(
+                                |msg| matches!(*msg, Msg::Window(WindowMsg::DismissTrayHint(None)))
+                            )),
                             "{locale:?}: close click must emit DismissTrayHint"
                         );
 
                         let msgs = click(&mut session, &reopen);
                         assert!(
-                            msgs.into_iter().any(|m| m.downcast::<Msg>().is_ok_and(|msg| matches!(
-                                *msg,
-                                Msg::Window(WindowMsg::Show(WindowKind::Input))
-                            ))),
+                            msgs.into_iter().any(|m| m.downcast::<Msg>().is_ok_and(
+                                |msg| matches!(
+                                    *msg,
+                                    Msg::Window(WindowMsg::Show(WindowKind::Input))
+                                )
+                            )),
                             "{locale:?}: reopen click must emit Show(Input)"
                         );
 
                         let msgs = click(&mut session, &quit);
                         assert!(
-                            msgs.into_iter()
-                                .any(|m| m.downcast::<Msg>().is_ok_and(|msg| matches!(*msg, Msg::Quit))),
+                            msgs.into_iter().any(|m| m
+                                .downcast::<Msg>()
+                                .is_ok_and(|msg| matches!(*msg, Msg::Quit))),
                             "{locale:?}: quit click must emit Quit"
                         );
                     }

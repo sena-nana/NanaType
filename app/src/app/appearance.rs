@@ -50,7 +50,7 @@ impl AppearanceState {
         doc: &nanatype_model::Document,
         sticker_scale: f32,
         urls: &HashMap<String, String>,
-        locale: nanatype_i18n::Locale,
+        locale: crate::i18n::Locale,
     ) -> nana_ui_core::RichText {
         let look = self.editor_look(sticker_scale);
         crate::ui::rich::to_rich(
@@ -68,14 +68,18 @@ impl AppearanceState {
 impl super::App {
     /// Tint ordinary windows' system title bars with the application chrome.
     pub fn tint_captions(&self) {
-        if let Some(handle) = self.shell.windows.handle(crate::windows::WindowKind::Settings) {
+        if let Some(handle) = self
+            .shell
+            .windows
+            .handle(crate::windows::WindowKind::Settings)
+        {
             crate::windows::tint_caption(handle, &self.appearance.theme);
         }
     }
 
     pub(super) fn refresh_skin_rows(&mut self) {
         self.appearance.skin_reload.invalidate();
-        let previous = self.ui.skins.with_untracked(|rows| {
+        let previous = self.ui.media.skins.with_untracked(|rows| {
             rows.iter()
                 .flat_map(|r| r.image_urls.values().cloned())
                 .collect::<Vec<_>>()
@@ -84,13 +88,13 @@ impl super::App {
         let off = &self.settings.disabled_packages;
         let mut rows = crate::ui::skin_rows(&self.appearance.registry, locale);
         rows.retain(|r| !off.contains(&r.id));
-        self.ui.skins.set(Arc::new(rows));
+        self.ui.media.skins.set(Arc::new(rows));
         crate::ui::retire_skin_urls(self.ui, previous);
         let mut packs = crate::services::sounds::builtin_sound_pack_rows(locale);
         let mut user_packs = crate::ui::sound_pack_rows(&self.appearance.registry, locale);
         user_packs.retain(|p| !off.contains(&p.id));
         packs.extend(user_packs);
-        self.ui.sound_packs.set(Arc::new(packs));
+        self.ui.media.sound_packs.set(Arc::new(packs));
         if self.sync_sound_pack() {
             self.apply_skin();
             self.load_sounds();
@@ -163,8 +167,8 @@ impl super::App {
         let mut registry = self.appearance.registry.clone();
         let scanned = self.appearance.skin_reload_scan;
         let id = self.settings.skin.id.clone();
-        if let Err(error) = crate::plugins::try_background("skin-scan", &self.ctx, move || {
-            let result = crate::plugins::caught("Skin scan worker failed", || {
+        if let Err(error) = crate::bg::try_background("skin-scan", &self.ctx, move || {
+            let result = crate::bg::caught("Skin scan worker failed", || {
                 if scanned {
                     registry.rescan();
                 }
@@ -333,7 +337,7 @@ impl super::App {
         crate::windows::zoom(
             kind,
             &self.settings,
-            self.ui.system_text_scale.get_untracked(),
+            self.ui.settings_ui.system_text_scale.get_untracked(),
         )
     }
 

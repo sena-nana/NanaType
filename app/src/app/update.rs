@@ -212,11 +212,11 @@ impl App {
     }
 
     fn update_state(&self) -> State {
-        (*self.ui.update.get_untracked()).clone()
+        (*self.ui.status.update.get_untracked()).clone()
     }
 
     fn set_update_state(&mut self, state: State) {
-        self.ui.update.set(Arc::new(state));
+        self.ui.status.update.set(Arc::new(state));
     }
 }
 

@@ -6,7 +6,9 @@ use std::sync::Arc;
 
 use nana_ui::ButtonKind;
 use nana_ui::icons_tabler as ti;
-use nana_ui::runtime::view::{EntityRef, IntoView, WithRefs, computed, entity_ref, widget, with_refs};
+use nana_ui::runtime::view::{
+    EntityRef, IntoView, WithRefs, computed, entity_ref, widget, with_refs,
+};
 use nana_ui::runtime::{
     Activate, Button, IconButton, IconGlyph, NodeStyle, Stack, Text, TextChanged, TextInput,
     TextSubmitted,
@@ -37,14 +39,16 @@ fn placeholder_for(ui: Ui) -> String {
 /// The bar. Returns its field, for the host's Esc key and focus.
 pub fn quick_window(ui: Ui) -> WithRefs<impl IntoView, QuickRef> {
     let field = entity_ref::<TextInput>();
-    let initial_placeholder = ui.settings.with_untracked(|s| match s.hotkeys.input.send.clone() {
-        Some(h) if h == Hotkey::bare("Enter") => ui.now_t("quick-placeholder"),
-        Some(h) => ui.tr(
-            "quick-placeholder-key",
-            &[("key", h.label(super::META_LABEL).into())],
-        ),
-        None => ui.now_t("quick-placeholder-unbound"),
-    });
+    let initial_placeholder = ui
+        .settings
+        .with_untracked(|s| match s.hotkeys.input.send.clone() {
+            Some(h) if h == Hotkey::bare("Enter") => ui.now_t("quick-placeholder"),
+            Some(h) => ui.tr(
+                "quick-placeholder-key",
+                &[("key", h.label(super::META_LABEL).into())],
+            ),
+            None => ui.now_t("quick-placeholder-unbound"),
+        });
     let mut input = kit::text_input("")
         .placeholder(initial_placeholder.clone())
         .accessible_name(initial_placeholder)
@@ -60,7 +64,7 @@ pub fn quick_window(ui: Ui) -> WithRefs<impl IntoView, QuickRef> {
         l.min_width = Some(nana_ui_core::LengthSpec::Px(0.0));
     }
     let quick_alerts = computed(move || {
-        use nanatype_textmatch::{Matcher, Options};
+        use nanatype_model::textmatch::{Matcher, Options};
         let list = ui.settings.with(|s| {
             let t = &s.text_match;
             t.alert
@@ -71,7 +75,7 @@ pub fn quick_window(ui: Ui) -> WithRefs<impl IntoView, QuickRef> {
             return Vec::new();
         };
         let matcher = Matcher::new(&words, Options { skip_symbols });
-        ui.quick_text.with(|text| {
+        ui.input.quick_text.with(|text| {
             matcher
                 .found_words(text)
                 .into_iter()
@@ -114,7 +118,11 @@ pub fn quick_window(ui: Ui) -> WithRefs<impl IntoView, QuickRef> {
         })
         .bind(move |g: &mut IconGlyph| {
             let has_alert = quick_alerts.with(|a| !a.is_empty());
-            g.icon = if has_alert { ti::ALERT_TRIANGLE } else { ti::MESSAGE };
+            g.icon = if has_alert {
+                ti::ALERT_TRIANGLE
+            } else {
+                ti::MESSAGE
+            };
             g.style.foreground = Some(if has_alert {
                 SemanticColorRole::Warning
             } else {
@@ -210,7 +218,7 @@ pub fn quick_window(ui: Ui) -> WithRefs<impl IntoView, QuickRef> {
                 .with_layout(|l| l.flex_shrink = Some(0.0)),
         )
         .key("quick-twitch-badge")
-        .visible(move || ui.twitch.with(|t| t.sending))
+        .visible(move || ui.chat.twitch.with(|t| t.sending))
         .children(
             widget(
                 Text::new(ui.now_t("wb-quick-twitch-badge"))
@@ -228,7 +236,7 @@ pub fn quick_window(ui: Ui) -> WithRefs<impl IntoView, QuickRef> {
             .entity_ref(field)
             .key("quick-field")
             .bind(move |input: &mut TextInput| {
-                let text = ui.quick_text.get();
+                let text = ui.input.quick_text.get();
                 if input.state.value.as_ref() != text.as_str() {
                     input.state.replace_value(text);
                 }
@@ -237,13 +245,13 @@ pub fn quick_window(ui: Ui) -> WithRefs<impl IntoView, QuickRef> {
                     input.placeholder = next_placeholder;
                 }
             })
-            .on(move |e: &TextChanged| ui.quick_text.set(e.value.to_string()))
+            .on(move |e: &TextChanged| ui.input.quick_text.set(e.value.to_string()))
             .on_cx(move |_, _: &TextSubmitted, cx| {
                 let sends_on_enter = ui.settings.with_untracked(|s| {
                     s.hotkeys.input.send.as_ref() == Some(&Hotkey::bare("Enter"))
                 });
                 if sends_on_enter {
-                    cx.dispatch_program_all(Msg::QuickSend(ui.quick_text.get_untracked()));
+                    cx.dispatch_program_all(Msg::QuickSend(ui.input.quick_text.get_untracked()));
                 }
             }),
         widget(
@@ -254,7 +262,7 @@ pub fn quick_window(ui: Ui) -> WithRefs<impl IntoView, QuickRef> {
         )
         .key("quick-send")
         .bind(move |b: &mut IconButton| {
-            b.disabled = ui.quick_text.with(|t| t.trim().is_empty());
+            b.disabled = ui.input.quick_text.with(|t| t.trim().is_empty());
             let label: Arc<str> = crate::ui::I18N.t_in(ui.locale.get(), "tb-send").into();
             if b.label != label {
                 b.label = Arc::clone(&label);
@@ -268,7 +276,7 @@ pub fn quick_window(ui: Ui) -> WithRefs<impl IntoView, QuickRef> {
             }
         })
         .on_cx(move |_, _: &Activate, cx| {
-            cx.dispatch_program_all(Msg::QuickSend(ui.quick_text.get_untracked()));
+            cx.dispatch_program_all(Msg::QuickSend(ui.input.quick_text.get_untracked()));
         }),
     ));
     with_refs(view, field)

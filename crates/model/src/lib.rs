@@ -20,6 +20,7 @@ pub mod outgoing;
 mod skin_param;
 mod source;
 mod style;
+pub mod textmatch;
 
 #[cfg(test)]
 mod tests;

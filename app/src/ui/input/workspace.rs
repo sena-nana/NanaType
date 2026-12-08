@@ -3,7 +3,7 @@
 
 use super::top_bar::{CapsuleTone, status_capsule_bound, toggle_popup_msg};
 use super::*;
-use crate::msg::{ChatMsg, EditorMsg, StickerMsg, WindowMsg};
+use crate::msg::{EditorMsg, StickerMsg, WindowMsg};
 use crate::ui::InputPopupPanel;
 use crate::ui::kit::{gap, inset};
 use nanatype_settings::{InputDockLayout, InputMode};
@@ -12,12 +12,8 @@ use nanatype_settings::{InputDockLayout, InputMode};
 const COMPACT_MODE_BELOW: f32 = 420.0;
 
 /// Keep persisting control-group fold state inside `input_dock`.
-pub(super) fn dock_to(ui: Ui, layout: InputDockLayout) -> Msg {
-    let layout = layout.normalized();
-    if ui.input_dock.get_untracked() != layout {
-        ui.input_dock.set(layout);
-    }
-    Msg::Chat(ChatMsg::Dock(layout))
+pub(super) fn dock_to(_ui: Ui, layout: InputDockLayout) -> Msg {
+    Msg::Window(WindowMsg::Dock(layout))
 }
 
 /// Folder drops on the stickers toolbar button open the Stickers popup and import packs.
@@ -31,7 +27,7 @@ pub(super) fn register_sticker_drop(
         target,
         move |_, event: &nana_ui::runtime::FileDropEvent, cx| match event {
             nana_ui::runtime::FileDropEvent::Hovered { .. } => {
-                if ui.input_popup.get_untracked() != InputPopupPanel::Stickers {
+                if ui.input.popup.get_untracked() != InputPopupPanel::Stickers {
                     InputPopupPanel::Stickers.show(ui, cx);
                 }
             }
@@ -65,7 +61,9 @@ fn phrase_card(ui: Ui, index: usize, phrase: &nanatype_settings::QuickPhrase) ->
     st.interaction.hovered.border = Some(SemanticColorRole::Accent);
     st.interaction.hovered.background = Some(SemanticColorRole::Selected);
     let preview = phrase.markup.replace(['\r', '\n'], " ");
-    let send_badge = phrase.send.then(|| kit::badge(ui.now_t("wb-phrase-instant"), Tone::Accent));
+    let send_badge = phrase
+        .send
+        .then(|| kit::badge(ui.now_t("wb-phrase-instant"), Tone::Accent));
     let hotkey_badge = phrase
         .hotkey
         .as_ref()
@@ -131,7 +129,12 @@ pub(super) fn phrases(ui: Ui) -> AnyView {
         })
     };
     dynamic(
-        move || (ui.locale.get(), ui.settings.with(|s| s.assets.phrases.is_empty())),
+        move || {
+            (
+                ui.locale.get(),
+                ui.settings.with(|s| s.assets.phrases.is_empty()),
+            )
+        },
         move |&(_, empty)| {
             let list = dynamic(
                 move || {
@@ -262,11 +265,12 @@ fn character_button(ui: Ui, compact: bool) -> AnyView {
     };
     let initial_tip = tip_text();
     let active = nana_ui::runtime::view::computed(move || {
-        crate::ui::effective_input_popup(ui) == InputPopupPanel::Character
+        super::popup::is_panel_active(ui, InputPopupPanel::Character)
     });
     let show_dot = move || {
-        ui.settings
-            .with(|s| s.general.characters.len() > 1 || s.general.active_character().color.is_some())
+        ui.settings.with(|s| {
+            s.general.characters.len() > 1 || s.general.active_character().color.is_some()
+        })
     };
     let dot = Some(
         widget(kit::dot_frame().surface(SemanticColorRole::Accent))
@@ -297,7 +301,7 @@ fn character_button(ui: Ui, compact: bool) -> AnyView {
             let (display, role) = if trimmed.is_empty() {
                 (
                     ui.now_t("wb-character-unnamed"),
-                    Some(SemanticColorRole::Muted),
+                    (!active.get()).then_some(SemanticColorRole::Muted),
                 )
             } else {
                 (trimmed.to_owned(), None)
@@ -349,7 +353,7 @@ fn mode_capsule_parts(mode: InputMode) -> (nana_ui::runtime::Icon, &'static str,
 
 fn mode_status_capsule(ui: Ui, compact: bool) -> AnyView {
     let active = nana_ui::runtime::view::computed(move || {
-        crate::ui::effective_input_popup(ui) == InputPopupPanel::Mode
+        super::popup::is_panel_active(ui, InputPopupPanel::Mode)
     });
     let initial_mode = ui.settings.with_untracked(|s| s.general.input_mode);
     let (_, initial_short, initial_full) = mode_capsule_parts(initial_mode);
@@ -410,7 +414,7 @@ fn mode_status_capsule(ui: Ui, compact: bool) -> AnyView {
 /// status/reply slot, and right-aligned mode capsule, character button, and Send.
 pub(super) fn footer(ui: Ui) -> AnyView {
     dynamic(
-        move || (ui.locale.get(), ui.input_width.get() < COMPACT_MODE_BELOW),
+        move || (ui.locale.get(), ui.input.width.get() < COMPACT_MODE_BELOW),
         move |(_, compact_mode)| {
             let compact_mode = *compact_mode;
             let initial_mode = ui.settings.with_untracked(|s| s.general.input_mode);

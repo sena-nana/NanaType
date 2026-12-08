@@ -66,9 +66,9 @@ fn setup(
     ui.display.set(Arc::new(core.display().clone()));
     ui.draft.set(Arc::new(Document::default()));
     ui.editor_value.set(Default::default());
-    ui.reply.set(None);
-    ui.chat.set(Arc::new(Vec::new()));
-    ui.chat_target.set(None);
+    ui.chat.reply.set(None);
+    ui.chat.messages.set(Arc::new(Vec::new()));
+    ui.chat.target.set(None);
     (scene, core)
 }
 
@@ -283,7 +283,7 @@ fn voice(scene: Scene, core: Core, out: &Path, l: &Lines) {
     let heard = typed_end(start, every, l.voice) + 4;
     let send = heard + 30;
     let speech = |phase, partial: String, remaining| {
-        ui.speech.set(Arc::new(State {
+        ui.media.speech.set(Arc::new(State {
             phase,
             partial,
             remaining,
@@ -353,7 +353,7 @@ fn twitch(scene: Scene, core: Core, out: &Path, work: &Path, l: &Lines) {
     use nanatype::app::twitch::State;
     use nanatype_twitch::{AccountState, ConnectionState, Profile, Room};
     let ui = scene.ui;
-    ui.twitch.set(Arc::new(State {
+    ui.chat.twitch.set(Arc::new(State {
         account: AccountState::Ready(Profile {
             user_id: "1".into(),
             login: "nana_ch".into(),
@@ -384,9 +384,9 @@ fn twitch(scene: Scene, core: Core, out: &Path, work: &Path, l: &Lines) {
             if f == *at {
                 r.event(f, "show", format!("twitch-c{}", n + 1));
                 let m = Arc::new(messages[n].clone());
-                let mut rows = (*ui.chat.get_untracked()).clone();
+                let mut rows = (*ui.chat.messages.get_untracked()).clone();
                 rows.push(m.clone());
-                ui.chat.set(Arc::new(rows));
+                ui.chat.messages.set(Arc::new(rows));
                 r.cmd(
                     Cmd::External(m.history_item(ui.locale.get_untracked())),
                     ms(f),
@@ -571,8 +571,8 @@ fn complete(scene: Scene, core: Core, out: &Path, l: &Lines) {
 fn telegram(scene: Scene, core: Core, out: &Path, l: &Lines) {
     use nanatype::stickers::telegram::{Pack, Phase, State};
     let ui = scene.ui;
-    ui.page.set(settings::Page::AssetsVoice);
-    ui.settings_subtab.set(0);
+    ui.settings_ui.page.set(settings::Page::AssetsVoice);
+    ui.settings_ui.subtab.set(0);
     let (query, packs) = l.telegram;
     let state = |busy: bool, results: bool, progress: Option<(usize, usize)>| State {
         phase: Phase::Ready,
@@ -593,7 +593,7 @@ fn telegram(scene: Scene, core: Core, out: &Path, l: &Lines) {
         progress,
         error: None,
     };
-    ui.telegram.set(Arc::new(state(false, false, None)));
+    ui.media.telegram.set(Arc::new(state(false, false, None)));
     let mut rig = Rig::new("telegram", out, ui, core, scene.theme.clone());
     // The assets page down to the Telegram panel, at 2x: the trailer crops to the panel.
     let page = rig.mount("settings", (920, 680), 2.0, false, move || {
@@ -608,18 +608,18 @@ fn telegram(scene: Scene, core: Core, out: &Path, l: &Lines) {
             }
             16 => {
                 r.event(f, "click", "telegram-search");
-                ui.telegram.set(Arc::new(state(true, false, None)));
+                ui.media.telegram.set(Arc::new(state(true, false, None)));
             }
             26 => {
                 r.event(f, "show", "telegram-results");
-                ui.telegram.set(Arc::new(state(false, true, None)));
+                ui.media.telegram.set(Arc::new(state(false, true, None)));
             }
             44 => r.event(f, "click", "telegram-download"),
             _ => {}
         }
         if (44..=80).contains(&f) {
             let done = ((f - 44) as usize * total / 36).min(total);
-            ui.telegram.set(Arc::new(state(
+            ui.media.telegram.set(Arc::new(state(
                 f < 80,
                 true,
                 (f < 80).then_some((done, total)),

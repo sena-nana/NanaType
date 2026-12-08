@@ -1,6 +1,6 @@
 //! What each skin's box says on the skin wall: a line in that skin's own voice.
 
-use nanatype_i18n::Locale;
+use nanatype::i18n::Locale;
 
 /// `(skin id without "nanatype.", [zh, en, ja])`
 const LINES: &[(&str, [&str; 3])] = &[

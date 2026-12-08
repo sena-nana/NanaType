@@ -1130,10 +1130,7 @@ mod tests {
             sounds["keys"]["files"][0].as_str(),
             Some("pkg:base/press.wav")
         );
-        assert_eq!(
-            sounds["keys"]["enter"].as_str(),
-            Some("pkg:base/enter.wav")
-        );
+        assert_eq!(sounds["keys"]["enter"].as_str(), Some("pkg:base/enter.wav"));
         assert_eq!(
             sounds["keys"]["backspace"].as_str(),
             Some("pkg:base/back.wav")

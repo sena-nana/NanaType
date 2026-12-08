@@ -7,6 +7,7 @@ rust-version.workspace = true
 description = "Spoken lines through the operating system's own voices"
 
 [dependencies]
+nanatype-diag.workspace = true
 nanatype-model.workspace = true
 nanatype-audio.workspace = true
 crossbeam-channel.workspace = true

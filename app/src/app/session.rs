@@ -78,7 +78,7 @@ impl super::App {
         let ticket = self.session.sounds_ticket;
         let skin = self.appearance.loaded.clone();
         let pack = self.session.sound_pack.clone();
-        crate::plugins::background("nanatype-sounds", &self.ctx, move || {
+        crate::bg::background("nanatype-sounds", &self.ctx, move || {
             let (bank, keystroke_profile, errors) = sounds::load(&skin, pack.as_ref());
             crate::msg::Msg::Skin(crate::msg::SkinMsg::SoundsLoaded {
                 ticket,
@@ -197,15 +197,15 @@ impl super::App {
             && !self.settings.overlays.display.visible
             && !self.settings.output.display.enabled
         {
-            self.ui.input_no_output_hint.set_if_changed(true);
+            self.ui.input.no_output_hint.set_if_changed(true);
         }
         if sent {
-            let done = self.ui.onboard_completed.get_untracked() | (1 << 0);
-            self.ui.onboard_completed.set_if_changed(done);
+            let done = self.ui.onboarding.completed.get_untracked() | (1 << 0);
+            self.ui.onboarding.completed.set_if_changed(done);
             // The next line is in the editor before dictation picks it up.
             self.script_sent(script_line);
             self.speech_sent(automatic, sent_plain);
-            self.ui.chat_target.set(None);
+            self.ui.chat.target.set(None);
             let count = self.session.core.queued();
             let feedback = if count > 0 {
                 self.ui.tr("chat-queued", &[("count", count.into())])
@@ -304,7 +304,8 @@ impl super::App {
             self.ui.now.set(crate::clock::now_ms());
         }
         self.ui
-            .playback_status
+            .status
+            .playback
             .set_if_changed(self.session.core.playback_status());
         if fx.history_changed || fx.danmaku_changed {
             self.archive_rows();
@@ -320,11 +321,12 @@ impl super::App {
             ));
         }
         let queued = self.session.core.queued();
-        if self.ui.queued.get_untracked() != queued {
-            self.ui.queued.set(queued);
+        if self.ui.status.queued.get_untracked() != queued {
+            self.ui.status.queued.set(queued);
         }
         if fx.reply_changed {
             self.ui
+                .chat
                 .reply
                 .set(self.session.core.pending_reply().cloned());
         }

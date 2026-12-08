@@ -55,8 +55,8 @@ impl App {
         }
         all.sort_by_key(|f| f.name.to_lowercase());
         let catalog = fonts::catalog(&self.appearance.installed_fonts, &all);
-        self.ui.font_catalog.set(Arc::new(catalog));
-        self.ui.user_fonts.set(Arc::new(all));
+        self.ui.media.font_catalog.set(Arc::new(catalog));
+        self.ui.media.user_fonts.set(Arc::new(all));
     }
 
     /// Copy the font file at `src` into the font folder, register it and use

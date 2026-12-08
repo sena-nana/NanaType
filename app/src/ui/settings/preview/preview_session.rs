@@ -9,7 +9,7 @@ use crate::ui::Ui;
 
 /// The overscan of skin `id` as the catalogue loaded it.
 pub(super) fn overscan(ui: Ui, id: &str) -> Option<f32> {
-    ui.skins.with_untracked(|rows| {
+    ui.media.skins.with_untracked(|rows| {
         rows.iter()
             .find(|r| r.id == id)
             .and_then(|r| r.skin.as_ref())
@@ -23,11 +23,11 @@ pub fn load_draft(settings: &Settings, id: &str, ui: Ui) -> Draft {
 }
 
 pub(in crate::ui::settings) fn draft(ui: Ui, id: &str) -> Draft {
-    nanatype_frame::ui::preview::draft(*ui, id, overscan(ui, id))
+    crate::ui::preview::draft(*ui, id, overscan(ui, id))
 }
 
 pub(in crate::ui::settings) fn change(ui: Ui, id: &str, f: impl FnOnce(&mut Draft)) {
-    nanatype_frame::ui::preview::change(*ui, id, overscan(ui, id), f)
+    crate::ui::preview::change(*ui, id, overscan(ui, id), f)
 }
 
 /// Both skin catalogue layouts preview a skin on selection; the preview
@@ -43,7 +43,7 @@ pub(in crate::ui::settings) fn select(
 
 /// Fingerprint of a catalogue row's availability, fonts, and parameter/preset
 /// schema so the editor remounts only when the skin schema or validity changes,
-/// never when `ui.skin_preview` finishes loading.
+/// never when `ui.media.skin_preview` finishes loading.
 pub(super) fn param_schema_version(row: Option<&crate::ui::SkinRow>) -> u64 {
     let mut h = DefaultHasher::new();
     let Some(row) = row.filter(|r| r.error.is_none()) else {

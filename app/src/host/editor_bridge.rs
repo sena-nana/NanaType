@@ -17,7 +17,7 @@ const COMPLETION_RETRIES: u8 = 3;
 /// Cached clipboard service for editor context-menu Cut/Copy/Paste without
 /// re-allocating `arboard::Clipboard::new()` on every action.
 #[derive(Default)]
-pub(super) struct EditorClipboard {
+pub struct EditorClipboard {
     inner: Option<arboard::Clipboard>,
 }
 
@@ -181,11 +181,7 @@ impl EditorBridge {
 
     /// Hang the rich editor's `@` / `/` list under the word it completes, and
     /// keep the keyboard-selected completion row scrolled into view.
-    pub fn anchor_completion(
-        &mut self,
-        app: &App,
-        docs: &mut HashMap<WindowId, RuntimeDocument>,
-    ) {
+    pub fn anchor_completion(&mut self, app: &App, docs: &mut HashMap<WindowId, RuntimeDocument>) {
         let ui = app.ui;
         let anchor = self.completion_anchor(app, docs);
         if anchor.is_some_and(|a| !a.settled) {
@@ -196,22 +192,21 @@ impl EditorBridge {
             self.completion_unsettled = false;
         }
         let at = anchor.map(|a| a.at);
-        if ui.completion_at.get_untracked() != at {
-            ui.completion_at.set(at);
+        if ui.input.completion_at.get_untracked() != at {
+            ui.input.completion_at.set(at);
         }
-        let selection_key = ui.completion.with_untracked(|c| {
+        let selection_key = ui.input.completion.with_untracked(|c| {
             c.as_ref()
                 .map(|v| (Arc::as_ptr(&v.items) as *const () as usize, v.selected))
         });
         if selection_key != self.last_completion_row {
             self.last_completion_row = selection_key;
             if let Some((_, selected)) = selection_key
-                && let Some(scroll_id) = ui.completion_scroll.get_untracked()
+                && let Some(scroll_id) = ui.input.completion_scroll.get_untracked()
                 && let Some(doc) = docs.get_mut(&WindowKind::Input.id())
             {
-                let scroll =
-                    Entity::<nana_ui::runtime::ScrollView>::from_stable_id(scroll_id);
-                let row_id = ui.completion_row_nodes.with_untracked(|nodes| {
+                let scroll = Entity::<nana_ui::runtime::ScrollView>::from_stable_id(scroll_id);
+                let row_id = ui.input.completion_row_nodes.with_untracked(|nodes| {
                     nodes
                         .lock()
                         .ok()
@@ -242,7 +237,7 @@ impl EditorBridge {
     }
 }
 
-pub(super) fn mount_editor_menu(
+pub fn mount_editor_menu(
     doc: &mut RuntimeDocument,
     ui: crate::ui::Ui,
     target: nana_ui::runtime::StableNodeId,
@@ -290,7 +285,7 @@ pub(super) fn mount_editor_menu(
 }
 
 /// Commit application edits before bindings observe their new values.
-pub(super) fn sync_editor(
+pub fn sync_editor(
     doc: &mut RuntimeDocument,
     ui: crate::ui::Ui,
     editor: Entity<RichTextEditor>,

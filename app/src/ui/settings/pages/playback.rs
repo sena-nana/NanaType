@@ -8,7 +8,7 @@ fn sound_pack(ui: Ui) -> AnyView {
         ui,
         move || {
             let locale = ui.locale.get();
-            let packs = ui.sound_packs.get();
+            let packs = ui.media.sound_packs.get();
             let chosen = ui.settings.with(|s| s.sound.pack.clone());
             let mut options = vec![(String::new(), I18N.t_in(locale, "sound-pack-skin"))];
             options.extend(
@@ -23,7 +23,11 @@ fn sound_pack(ui: Ui) -> AnyView {
             {
                 options.push((
                     id.clone(),
-                    I18N.tr_in(locale, "sound-pack-unavailable", &[("id", id.as_str().into())]),
+                    I18N.tr_in(
+                        locale,
+                        "sound-pack-unavailable",
+                        &[("id", id.as_str().into())],
+                    ),
                 ));
             }
             options
@@ -122,131 +126,131 @@ pub(super) fn playback(ui: Ui) -> AnyView {
             ],
         ),
         section_with(
-                ui,
-                "playback-flow",
-                vec![
-                    (
-                        row(
-                            ui,
-                            "playback-after",
-                            None,
-                            segmented(
-                                ui,
-                                select_keys(
-                                    ui,
-                                    &[
-                                        ("hold", "playback-after-hold"),
-                                        ("fade", "playback-after-fade"),
-                                        ("clear", "playback-after-clear"),
-                                    ],
-                                ),
-                                |s| after_key(&s.playback.after),
-                                |s, v| {
-                                    let delay = (after_delay(&s.playback.after) * 1000.0) as u32;
-                                    s.playback.after = match v {
-                                        "fade" => AfterLine::Fade {
-                                            delay_ms: delay,
-                                            per_unit_ms: 40,
-                                        },
-                                        "clear" => AfterLine::Clear { delay_ms: delay },
-                                        _ => AfterLine::Hold,
-                                    }
-                                },
-                            ),
-                        ),
+            ui,
+            "playback-flow",
+            vec![
+                (
+                    row(
+                        ui,
+                        "playback-after",
                         None,
-                    ),
-                    shown_if(
-                        row(
+                        segmented(
                             ui,
-                            "playback-after-delay",
-                            None,
-                            slider(
+                            select_keys(
                                 ui,
-                                (0.5, 30.0, 0.5),
-                                "s",
-                                |s| after_delay(&s.playback.after),
-                                |s, v| {
-                                    let ms = (v * 1000.0) as u32;
-                                    match &mut s.playback.after {
-                                        AfterLine::Fade { delay_ms, .. }
-                                        | AfterLine::Clear { delay_ms } => *delay_ms = ms,
-                                        AfterLine::Hold => {}
-                                    }
-                                },
+                                &[
+                                    ("hold", "playback-after-hold"),
+                                    ("fade", "playback-after-fade"),
+                                    ("clear", "playback-after-clear"),
+                                ],
                             ),
+                            |s| after_key(&s.playback.after),
+                            |s, v| {
+                                let delay = (after_delay(&s.playback.after) * 1000.0) as u32;
+                                s.playback.after = match v {
+                                    "fade" => AfterLine::Fade {
+                                        delay_ms: delay,
+                                        per_unit_ms: 40,
+                                    },
+                                    "clear" => AfterLine::Clear { delay_ms: delay },
+                                    _ => AfterLine::Hold,
+                                }
+                            },
                         ),
-                        move || !holds(),
                     ),
-                    (
-                        row(
-                            ui,
-                            "playback-auto",
-                            Some("playback-auto-hint"),
-                            slider(
-                                ui,
-                                (0.0, 10.0, 0.5),
-                                "s",
-                                |s| {
-                                    s.playback
-                                        .auto_advance_ms
-                                        .map(|v| f64::from(v) / 1000.0)
-                                        .unwrap_or(0.0)
-                                },
-                                |s, v| {
-                                    s.playback.auto_advance_ms =
-                                        (v > 0.0).then_some((v * 1000.0) as u32)
-                                },
-                            ),
-                        ),
+                    None,
+                ),
+                shown_if(
+                    row(
+                        ui,
+                        "playback-after-delay",
                         None,
-                    ),
-                    (
-                        row(
+                        slider(
                             ui,
-                            "playback-queue",
-                            None,
-                            segmented(
-                                ui,
-                                select_keys(
-                                    ui,
-                                    &[
-                                        ("replace", "playback-queue-replace-short"),
-                                        ("finish", "playback-queue-finish-short"),
-                                        ("queue", "playback-queue-queue-short"),
-                                    ],
-                                ),
-                                |s| match s.playback.queue {
-                                    QueuePolicy::Replace => "replace".into(),
-                                    QueuePolicy::FinishThenNext => "finish".into(),
-                                    QueuePolicy::Queue => "queue".into(),
-                                },
-                                |s, v| {
-                                    s.playback.queue = match v {
-                                        "finish" => QueuePolicy::FinishThenNext,
-                                        "queue" => QueuePolicy::Queue,
-                                        _ => QueuePolicy::Replace,
-                                    }
-                                },
-                            ),
+                            (0.5, 30.0, 0.5),
+                            "s",
+                            |s| after_delay(&s.playback.after),
+                            |s, v| {
+                                let ms = (v * 1000.0) as u32;
+                                match &mut s.playback.after {
+                                    AfterLine::Fade { delay_ms, .. }
+                                    | AfterLine::Clear { delay_ms } => *delay_ms = ms,
+                                    AfterLine::Hold => {}
+                                }
+                            },
                         ),
-                        None,
                     ),
-                    (
-                        row(
+                    move || !holds(),
+                ),
+                (
+                    row(
+                        ui,
+                        "playback-auto",
+                        Some("playback-auto-hint"),
+                        slider(
                             ui,
-                            "playback-reduced",
-                            None,
-                            switch(
-                                ui,
-                                |s| s.playback.reduced_motion,
-                                |s, v| s.playback.reduced_motion = v,
-                            ),
+                            (0.0, 10.0, 0.5),
+                            "s",
+                            |s| {
+                                s.playback
+                                    .auto_advance_ms
+                                    .map(|v| f64::from(v) / 1000.0)
+                                    .unwrap_or(0.0)
+                            },
+                            |s, v| {
+                                s.playback.auto_advance_ms =
+                                    (v > 0.0).then_some((v * 1000.0) as u32)
+                            },
                         ),
-                        None,
                     ),
-                ],
-            ),
+                    None,
+                ),
+                (
+                    row(
+                        ui,
+                        "playback-queue",
+                        None,
+                        segmented(
+                            ui,
+                            select_keys(
+                                ui,
+                                &[
+                                    ("replace", "playback-queue-replace-short"),
+                                    ("finish", "playback-queue-finish-short"),
+                                    ("queue", "playback-queue-queue-short"),
+                                ],
+                            ),
+                            |s| match s.playback.queue {
+                                QueuePolicy::Replace => "replace".into(),
+                                QueuePolicy::FinishThenNext => "finish".into(),
+                                QueuePolicy::Queue => "queue".into(),
+                            },
+                            |s, v| {
+                                s.playback.queue = match v {
+                                    "finish" => QueuePolicy::FinishThenNext,
+                                    "queue" => QueuePolicy::Queue,
+                                    _ => QueuePolicy::Replace,
+                                }
+                            },
+                        ),
+                    ),
+                    None,
+                ),
+                (
+                    row(
+                        ui,
+                        "playback-reduced",
+                        None,
+                        switch(
+                            ui,
+                            |s| s.playback.reduced_motion,
+                            |s, v| s.playback.reduced_motion = v,
+                        ),
+                    ),
+                    None,
+                ),
+            ],
+        ),
     ))
 }
 
@@ -258,136 +262,132 @@ pub(super) fn sound(ui: Ui) -> AnyView {
         "playback-audio",
         vec![tool(ui, ti::REFRESH, "audio-refresh", || Msg::RefreshAudio)],
         vec![
-                    shown_if(
-                        block(
-                            widget(
-                                Text::new("")
-                                    .style(Type::Caption.style())
-                                    .color(SemanticColorRole::Muted)
-                                    .width(LengthSpec::Fill),
-                            )
-                            .bind(move |t: &mut Text| {
-                                let label = ui.audio_status.with(|a| a.label.clone());
-                                if t.value != label {
-                                    t.value = label;
-                                }
-                            }),
-                        ),
-                        move || !ui.audio_status.get().label.is_empty(),
-                    ),
-                    (
-                        row(
-                            ui,
-                            "playback-volume",
-                            None,
-                            percent(
-                                ui,
-                                |s| f64::from(s.sound.master),
-                                |s, v| s.sound.master = v as f32,
-                            ),
-                        ),
-                        None,
-                    ),
-                    (
-                        row(
-                            ui,
-                            "playback-device",
-                            None,
-                            live_select(
-                                ui,
-                                move || {
-                                    let chosen = ui.settings.with(|s| s.sound.device.clone());
-                                    let mut devices = vec![(
-                                        "default".to_owned(),
-                                        ui.now_t("playback-device-default"),
-                                    )];
-                                    let available = ui.audio_status.get().devices.clone();
-                                    devices.extend(
-                                        available.iter().map(|d| (d.clone(), d.clone())),
-                                    );
-                                    if let Some(saved) = chosen
-                                        && !saved.is_empty()
-                                        && !available.iter().any(|d| d == &saved)
-                                    {
-                                        devices.push((saved.clone(), saved));
-                                    }
-                                    devices
-                                },
-                                |s| s.sound.device.clone().unwrap_or_else(|| "default".into()),
-                                |s, v| s.sound.device = (v != "default").then(|| v.to_owned()),
-                            ),
-                        ),
-                        None,
-                    ),
-                    (
-                        row_tip(ui, "sound-pack", "sound-pack-hint", sound_pack(ui)),
-                        None,
-                    ),
-                    (
-                        row(
-                            ui,
-                            "playback-volume-effects",
-                            None,
-                            percent(
-                                ui,
-                                |s| f64::from(s.sound.effects_volume),
-                                |s, v| s.sound.effects_volume = v as f32,
-                            ),
-                        ),
-                        None,
-                    ),
-                    (toggle_row!(ui, "playback-sound", sound.typing), None),
-                    when_on(
+            shown_if(
+                block(
+                    widget(
+                        Text::new("")
+                            .style(Type::Caption.style())
+                            .color(SemanticColorRole::Muted)
+                            .width(LengthSpec::Fill),
+                    )
+                    .bind(move |t: &mut Text| {
+                        let label = ui.status.audio.with(|a| a.label.clone());
+                        if t.value != label {
+                            t.value = label;
+                        }
+                    }),
+                ),
+                move || !ui.status.audio.get().label.is_empty(),
+            ),
+            (
+                row(
+                    ui,
+                    "playback-volume",
+                    None,
+                    percent(
                         ui,
-                        |s| s.sound.typing,
-                        vec![row(
-                            ui,
-                            "playback-volume-typing",
-                            None,
-                            percent(
-                                ui,
-                                |s| f64::from(s.sound.typing_volume),
-                                |s, v| s.sound.typing_volume = v as f32,
-                            ),
-                        )],
+                        |s| f64::from(s.sound.master),
+                        |s, v| s.sound.master = v as f32,
                     ),
-                    (
-                        row_tip(
-                            ui,
-                            "playback-keystroke",
-                            "playback-keystroke-hint",
-                            switch(ui, |s| s.sound.keystroke, |s, v| s.sound.keystroke = v),
-                        ),
-                        None,
-                    ),
-                    when_on(
+                ),
+                None,
+            ),
+            (
+                row(
+                    ui,
+                    "playback-device",
+                    None,
+                    live_select(
                         ui,
-                        |s| s.sound.keystroke,
-                        vec![row(
-                            ui,
-                            "playback-volume-keystroke",
-                            None,
-                            percent(
-                                ui,
-                                |s| f64::from(s.sound.keystroke_volume),
-                                |s, v| s.sound.keystroke_volume = v as f32,
-                            ),
-                        )],
+                        move || {
+                            let chosen = ui.settings.with(|s| s.sound.device.clone());
+                            let mut devices =
+                                vec![("default".to_owned(), ui.now_t("playback-device-default"))];
+                            let available = ui.status.audio.get().devices.clone();
+                            devices.extend(available.iter().map(|d| (d.clone(), d.clone())));
+                            if let Some(saved) = chosen
+                                && !saved.is_empty()
+                                && !available.iter().any(|d| d == &saved)
+                            {
+                                devices.push((saved.clone(), saved));
+                            }
+                            devices
+                        },
+                        |s| s.sound.device.clone().unwrap_or_else(|| "default".into()),
+                        |s, v| s.sound.device = (v != "default").then(|| v.to_owned()),
                     ),
-                    when_on(
+                ),
+                None,
+            ),
+            (
+                row_tip(ui, "sound-pack", "sound-pack-hint", sound_pack(ui)),
+                None,
+            ),
+            (
+                row(
+                    ui,
+                    "playback-volume-effects",
+                    None,
+                    percent(
                         ui,
-                        |s| s.sound.typing || s.sound.keystroke,
-                        vec![row_tip(
-                            ui,
-                            "playback-sound-prevent-overlap",
-                            "playback-sound-prevent-overlap-hint",
-                            switch(
-                                ui,
-                                |s| s.sound.prevent_overlap,
-                                |s, v| s.sound.prevent_overlap = v,
-                            ),
-                        )],
+                        |s| f64::from(s.sound.effects_volume),
+                        |s, v| s.sound.effects_volume = v as f32,
                     ),
-                ],
+                ),
+                None,
+            ),
+            (toggle_row!(ui, "playback-sound", sound.typing), None),
+            when_on(
+                ui,
+                |s| s.sound.typing,
+                vec![row(
+                    ui,
+                    "playback-volume-typing",
+                    None,
+                    percent(
+                        ui,
+                        |s| f64::from(s.sound.typing_volume),
+                        |s, v| s.sound.typing_volume = v as f32,
+                    ),
+                )],
+            ),
+            (
+                row_tip(
+                    ui,
+                    "playback-keystroke",
+                    "playback-keystroke-hint",
+                    switch(ui, |s| s.sound.keystroke, |s, v| s.sound.keystroke = v),
+                ),
+                None,
+            ),
+            when_on(
+                ui,
+                |s| s.sound.keystroke,
+                vec![row(
+                    ui,
+                    "playback-volume-keystroke",
+                    None,
+                    percent(
+                        ui,
+                        |s| f64::from(s.sound.keystroke_volume),
+                        |s, v| s.sound.keystroke_volume = v as f32,
+                    ),
+                )],
+            ),
+            when_on(
+                ui,
+                |s| s.sound.typing || s.sound.keystroke,
+                vec![row_tip(
+                    ui,
+                    "playback-sound-prevent-overlap",
+                    "playback-sound-prevent-overlap-hint",
+                    switch(
+                        ui,
+                        |s| s.sound.prevent_overlap,
+                        |s, v| s.sound.prevent_overlap = v,
+                    ),
+                )],
+            ),
+        ],
     )
 }

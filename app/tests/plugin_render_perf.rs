@@ -3,8 +3,8 @@
 mod common;
 
 use nana_ui_devtools::agent::AgentSession;
+use nanatype::i18n::Locale;
 use nanatype::ui::{self, Ui};
-use nanatype_i18n::Locale;
 use nanatype_plugins::{LuaSandbox, Mount};
 use std::{collections::HashMap, sync::Arc, time::Instant};
 

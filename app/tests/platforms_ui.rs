@@ -2,19 +2,19 @@ mod common;
 
 use nana_ui::runtime::{StableNodeId, TextSelection};
 use nana_ui_devtools::agent::RuntimeAgentSession;
+use nanatype::i18n::Locale;
 use nanatype::{
     msg::{BliveFeedMsg, Msg},
     ui::{Ui, settings, sources::PlatformTab},
 };
-use nanatype_i18n::Locale;
 use nanatype_settings::{BilibiliSource, Settings};
 use std::sync::Arc;
 
 fn on_tab(locale: Locale, settings: Settings, tab: PlatformTab) -> Ui {
     let ui = Ui::new(Arc::new(settings), common::skin("nanatype.halo"), locale);
-    ui.platform_tab.set(tab);
-    ui.page.set(settings::Page::DanmakuHistory);
-    ui.settings_subtab.set(0);
+    ui.settings_ui.platform_tab.set(tab);
+    ui.settings_ui.page.set(settings::Page::DanmakuHistory);
+    ui.settings_ui.subtab.set(0);
     ui
 }
 
@@ -133,7 +133,7 @@ fn bilibili_by_comet_only_asks_for_the_port() {
             bilibili(BilibiliSource::Comet),
             PlatformTab::Bilibili,
         );
-        ui.settings_advanced_open.set(true);
+        ui.settings_ui.advanced_open.set(true);
         let mut page = session(ui);
         assert!(has_label(&mut page, &ui.now_t("int-comet-port")));
         assert!(
@@ -150,7 +150,7 @@ fn bilibili_by_comet_only_asks_for_the_port() {
 fn the_other_platforms_only_have_comet() {
     for locale in Locale::ALL {
         let ui = on_tab(locale, Settings::default(), PlatformTab::Other);
-        ui.settings_advanced_open.set(true);
+        ui.settings_ui.advanced_open.set(true);
         let mut off = session(ui);
         let switch = ui.now_t("int-comet-other");
         assert_ne!(switch, "int-comet-other", "missing translation");
@@ -161,7 +161,7 @@ fn the_other_platforms_only_have_comet() {
         let mut s = Settings::default();
         s.integrations.comet.other_platforms = true;
         let ui = on_tab(locale, s, PlatformTab::Other);
-        ui.settings_advanced_open.set(true);
+        ui.settings_ui.advanced_open.set(true);
         let mut on = session(ui);
         assert!(has_label(&mut on, &ui.now_t("int-comet-port")));
     }

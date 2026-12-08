@@ -9,9 +9,9 @@ mod common;
 use std::sync::Arc;
 
 use nana_ui::runtime::view::IntoView;
+use nanatype::i18n::Locale;
 use nanatype::ui::{Ui, history};
 use nanatype_core::HistoryRow;
-use nanatype_i18n::Locale;
 use nanatype_model::{
     Document, EventInfo, EventKind, HistoryItem, Inline, SourceId, SourceKind, Style, TextRun,
 };

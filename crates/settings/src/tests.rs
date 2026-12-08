@@ -1,7 +1,5 @@
 use std::fs;
 
-use nanatype_model::AfterLine;
-
 use crate::*;
 
 #[test]
@@ -85,129 +83,50 @@ fn overlays_default_to_interactive_and_preserve_explicit_locks() {
 fn retired_layout_mode_loads_as_interactive_and_saves_without_the_old_mode() {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("settings.json");
-    for schema in [1, SETTINGS_SCHEMA] {
-        let mut overlays = serde_json::Map::new();
-        for key in ["input", "display", "peer_display", "history"] {
-            overlays.insert(
-                key.into(),
-                serde_json::json!({
-                    "lock": "edit_layout", "size": [900.0, 300.0], "visible": false
-                }),
-            );
-        }
-        fs::write(
-            &path,
-            serde_json::to_vec(&serde_json::json!({
-                "schema": schema, "overlays": overlays,
-                "general": if schema < 5 {
-                    serde_json::json!({"speaker_name": "Nana"})
-                } else {
-                    serde_json::json!({"characters": [{"name": "Nana"}]})
-                }
-            }))
-            .unwrap(),
-        )
-        .unwrap();
-        let s = load_settings(&path, None).value;
-        assert_eq!(s.general.active_character().name, "Nana");
-        for o in [
-            &s.overlays.input,
-            &s.overlays.display,
-            &s.overlays.peer_display,
-            &s.overlays.history,
-        ] {
-            assert_eq!(o.lock, Lock::Interactive);
-            assert_eq!(o.size, Some([900.0, 300.0]));
-            assert!(!o.visible);
-        }
-        save_json(&path, &s).unwrap();
-        let saved: serde_json::Value =
-            serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
-        for key in ["input", "display", "peer_display", "history"] {
-            assert_eq!(saved["overlays"][key]["lock"], "interactive");
-        }
+    let mut overlays = serde_json::Map::new();
+    for key in ["input", "display", "peer_display", "history"] {
+        overlays.insert(
+            key.into(),
+            serde_json::json!({
+                "lock": "edit_layout", "size": [900.0, 300.0], "visible": false
+            }),
+        );
     }
-}
-
-#[test]
-fn legacy_layout_adjust_migrates_to_interactive() {
-    let mut value = serde_json::json!({"layout_adjust": true});
-    migrate(&mut value).unwrap();
-    assert!(value.get("layout_adjust").is_none());
-    let s: Settings = serde_json::from_value(value).unwrap();
-    for o in [&s.overlays.input, &s.overlays.display, &s.overlays.history] {
+    fs::write(
+        &path,
+        serde_json::to_vec(&serde_json::json!({
+            "schema": SETTINGS_SCHEMA, "overlays": overlays,
+            "general": {"characters": [{"name": "Nana"}]}
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let s = load_settings(&path).value;
+    assert_eq!(s.general.active_character().name, "Nana");
+    for o in [
+        &s.overlays.input,
+        &s.overlays.display,
+        &s.overlays.peer_display,
+        &s.overlays.history,
+    ] {
         assert_eq!(o.lock, Lock::Interactive);
+        assert_eq!(o.size, Some([900.0, 300.0]));
+        assert!(!o.visible);
+    }
+    save_json(&path, &s).unwrap();
+    let saved: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    for key in ["input", "display", "peer_display", "history"] {
+        assert_eq!(saved["overlays"][key]["lock"], "interactive");
     }
 }
-
-#[test]
-fn retired_direct_chat_settings_are_dropped_but_panel_settings_survive() {
-    let mut value = serde_json::json!({
-        "schema": 3,
-        "integrations": {
-            "bilibili": {
-                "enabled": true,
-                "room": "42",
-                "sync_profile": true,
-                "panel_style": "history",
-                "panel_open": true,
-                "panel": {"gift": false}
-            },
-            "douyin": {"enabled": true, "room": "694562812381"},
-            "youtube": {"enabled": true, "target": "@nana"}
-        }
-    });
-    assert_eq!(migrate(&mut value).unwrap(), 3);
-    let settings: Settings = serde_json::from_value(value.clone()).unwrap();
-    assert_eq!(
-        settings.integrations.chat.panel_style,
-        ChatPanelStyle::History
-    );
-    assert!(!settings.integrations.chat.panel.gift);
-    // The Bilibili switch of today is not the retired direct one.
-    assert!(!settings.integrations.bilibili.enabled);
-    let saved = serde_json::to_value(settings).unwrap();
-    assert!(saved["integrations"]["bilibili"].get("room").is_none());
-    assert!(saved["integrations"]["chat"].get("panel_open").is_none());
-    assert!(saved["integrations"].get("douyin").is_none());
-    assert!(saved["integrations"].get("youtube").is_none());
-}
-
-const V0: &str = r#"{
-  "theme": "Night",
-  "speaker_name": "奈奈",
-  "after_line": "Fade",
-  "fade_base_ms": 1500,
-  "fade_per_char_ms": 30,
-  "speed_ms": 25,
-  "simulate_typing": true,
-  "simulate_pop": false,
-  "per_character": true,
-  "typewriter_sound": true,
-  "input_presence": "Hotkey",
-  "summon_hotkey": { "ctrl": false, "shift": true, "alt": false, "win": false, "key": "F8" },
-  "continue_hotkey": { "ctrl": false, "shift": false, "alt": false, "win": false, "key": "F10" },
-  "layout_adjust": false,
-  "show_input": true,
-  "show_typewriter": true,
-  "show_history": false,
-  "spout_typewriter": true,
-  "spout_history": false,
-  "spout_name_typewriter": "My/Typewriter",
-  "spout_name_history": "NanaType/History",
-  "input_width": 760, "input_height": 304,
-  "typewriter_width": 760, "typewriter_height": 200,
-  "history_width": 400, "history_height": 600,
-  "sticker_dir": "D:/stickers",
-  "geometry": { "input": { "65537": { "x": 1, "y": 2, "width": 3, "height": 4 } } }
-}"#;
 
 #[test]
 fn input_skin_preview_defaults_to_plain_text_and_survives_restart() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("settings.json");
     let old: Settings =
-        serde_json::from_str(r#"{"schema":5,"general":{"characters":[{"name":"奈奈"}]}}"#).unwrap();
+        serde_json::from_str(r#"{"schema":9,"general":{"characters":[{"name":"奈奈"}]}}"#).unwrap();
     assert!(!old.general.input_skin_preview);
     // Loading migrates to the current schema; compare against that.
     let mut settings = Settings {
@@ -217,38 +136,15 @@ fn input_skin_preview_defaults_to_plain_text_and_survives_restart() {
     for preview in [true, false] {
         settings.general.input_skin_preview = preview;
         save_json(&path, &settings).unwrap();
-        let restored = load_settings(&path, None);
+        let restored = load_settings(&path);
         assert_eq!(restored.value, settings);
-    }
-}
-
-#[test]
-fn legacy_chat_preferences_migrate_without_service_or_auth_code() {
-    for (kind, room, expected) in [("room_id", "123", "123"), ("auth_code", "secret-code", "")] {
-        let mut value = serde_json::json!({"schema":1,"integrations":{"blivechat":{"enabled":true,"room_kind":kind,"room":room,"host":"127.0.0.1","port":12450,"panel_style":"history","panel_open":true,"panel":{"gift":false}}}});
-        assert_eq!(migrate(&mut value).unwrap(), 1);
-        let settings: Settings = serde_json::from_value(value.clone()).unwrap();
-        assert_eq!(settings.schema, SETTINGS_SCHEMA);
-        assert_eq!(settings.integrations.blivechat.room_id, expected);
-        assert_eq!(
-            settings.integrations.chat.panel_style,
-            ChatPanelStyle::History
-        );
-        assert!(!settings.integrations.chat.panel.gift);
-        assert!(settings.integrations.blivechat_on());
-        assert_eq!(settings.integrations.blivechat.host, "127.0.0.1");
-        assert!(
-            !serde_json::to_string(&value)
-                .unwrap()
-                .contains("secret-code")
-        );
     }
 }
 
 #[test]
 fn chat_panel_style_defaults_and_round_trips_without_a_schema_change() {
     let old: Settings =
-        serde_json::from_str(r#"{"schema":4,"integrations":{"chat":{"panel_open":true}}}"#)
+        serde_json::from_str(r#"{"schema":9,"integrations":{"chat":{"panel_open":true}}}"#)
             .unwrap();
     assert_eq!(old.integrations.chat.panel_style, ChatPanelStyle::Compact);
     let tmp = tempfile::tempdir().unwrap();
@@ -262,30 +158,9 @@ fn chat_panel_style_defaults_and_round_trips_without_a_schema_change() {
         save_json(&path, &settings).unwrap();
         let json: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         assert_eq!(json["integrations"]["chat"]["panel_style"], wire);
-        let loaded = load_settings(&path, None).value;
+        let loaded = load_settings(&path).value;
         assert_eq!(loaded.integrations.chat.panel_style, style);
         assert_eq!(loaded.schema, SETTINGS_SCHEMA);
-    }
-}
-
-#[test]
-fn send_key_choice_migrates_into_the_input_window_keys() {
-    for (wire, send, newline) in [
-        ("enter", Hotkey::bare("Enter"), Hotkey::shift("Enter")),
-        ("ctrl_enter", Hotkey::ctrl("Enter"), Hotkey::shift("Enter")),
-    ] {
-        let mut value =
-            serde_json::json!({"schema":2,"general":{"send_key":wire,"speaker_name":"奈奈"}});
-        assert_eq!(migrate(&mut value).unwrap(), 2);
-        assert!(value["general"].get("send_key").is_none());
-        let settings: Settings = serde_json::from_value(value).unwrap();
-        assert_eq!(settings.schema, SETTINGS_SCHEMA);
-        assert_eq!(settings.general.active_character().name, "奈奈");
-        let input = &settings.hotkeys.input;
-        assert_eq!(input.send.as_ref(), Some(&send));
-        assert_eq!(input.newline.as_ref(), Some(&newline));
-        assert_eq!(input.bold, InputKeys::default().bold);
-        assert!(settings.unknown.is_empty(), "{:?}", settings.unknown);
     }
 }
 
@@ -316,7 +191,7 @@ fn input_keys_default_round_trip_and_match_their_chords() {
     });
     settings.hotkeys.input.italic = None;
     save_json(&path, &settings).unwrap();
-    assert_eq!(load_settings(&path, None).value, settings);
+    assert_eq!(load_settings(&path).value, settings);
 }
 
 #[test]
@@ -336,65 +211,15 @@ fn local_keys_may_be_bare_only_when_they_do_not_type() {
 }
 
 #[test]
-fn v0_settings_migrate_into_the_new_schema() {
-    let tmp = tempfile::tempdir().unwrap();
-    let legacy = tmp.path().join("legacy.json");
-    fs::write(&legacy, V0).unwrap();
-    let path = tmp.path().join("new/settings.json");
-    let loaded = load_settings(&path, Some(&legacy));
-    assert!(matches!(loaded.note, LoadNote::Migrated { from: 0 }));
-    let s = loaded.value;
-    assert_eq!(s.schema, SETTINGS_SCHEMA);
-    assert_eq!(s.skin.id, "nanatype.night");
-    assert_eq!(s.general.active_character().name, "奈奈");
-    assert_eq!(s.general.input_mode, InputMode::Mirror);
-    assert_eq!(s.general.input_presence, InputPresence::Summon);
-    assert_eq!(
-        s.playback.after,
-        AfterLine::Fade {
-            delay_ms: 1500,
-            per_unit_ms: 30
-        }
-    );
-    assert_eq!(s.playback.speed_scale, 0.5);
-    assert_eq!(
-        s.playback.entrance,
-        Some(nanatype_model::EntranceKind::None)
-    );
-    assert!(s.sound.typing);
-    assert!(
-        !s.sound.keystroke,
-        "keystroke clicks stay off until enabled"
-    );
-    assert_eq!(s.sound.keystroke_volume, 0.6);
-    assert!(s.sound.prevent_overlap);
-    assert_eq!(s.sound.pack, None);
-    let empty_sound: SoundSettings = serde_json::from_str("{}").unwrap();
-    assert!(empty_sound.prevent_overlap);
-    assert!(s.hotkeys.summon.as_ref().unwrap().shift);
-    assert_eq!(
-        s.hotkeys.continue_,
-        HotkeySettings::default().continue_,
-        "F10 falls back to the default"
-    );
-    assert!(!s.overlays.history.visible);
-    assert!(s.output.display.enabled);
-    assert_eq!(s.output.display.name, "My/Typewriter");
-    assert_eq!(s.overlays.history.size, Some([400.0, 600.0]));
-    assert_eq!(s.assets.sticker_dirs, vec!["D:/stickers".to_string()]);
-    assert!(s.unknown.is_empty(), "{:?}", s.unknown);
-}
-
-#[test]
 fn unknown_fields_survive_a_round_trip() {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("settings.json");
     fs::write(
         &path,
-        r#"{ "schema": 1, "future_feature": { "x": 1 }, "general": { "speaker_name": "a", "later": true } }"#,
+        r#"{ "schema": 9, "future_feature": { "x": 1 }, "general": { "characters": [{"name": "a"}], "later": true } }"#,
     )
     .unwrap();
-    let loaded = load_settings(&path, None);
+    let loaded = load_settings(&path);
     assert!(matches!(loaded.note, LoadNote::Migrated { .. }));
     assert_eq!(loaded.value.general.active_character().name, "a");
     assert!(loaded.value.unknown.contains_key("future_feature"));
@@ -409,10 +234,10 @@ fn missing_fields_take_defaults_instead_of_resetting_everything() {
     let path = tmp.path().join("settings.json");
     fs::write(
         &path,
-        r#"{ "schema": 1, "skin": { "id": "nanatype.rpg" } }"#,
+        r#"{ "schema": 9, "skin": { "id": "nanatype.rpg" } }"#,
     )
     .unwrap();
-    let s = load_settings(&path, None).value;
+    let s = load_settings(&path).value;
     assert_eq!(s.skin.id, "nanatype.rpg");
     assert_eq!(s.history.max_items, 200);
 }
@@ -449,7 +274,7 @@ fn corrupt_files_are_quarantined_not_overwritten() {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("settings.json");
     fs::write(&path, "{ not json").unwrap();
-    let loaded = load_settings(&path, None);
+    let loaded = load_settings(&path);
     match loaded.note {
         LoadNote::Quarantined { moved_to, .. } => {
             assert!(moved_to.exists());
@@ -469,7 +294,7 @@ fn newer_schemas_load_read_only() {
         r#"{ "schema": 99, "general": { "characters": [{ "name": "z" }] } }"#,
     )
     .unwrap();
-    let loaded = load_settings(&path, None);
+    let loaded = load_settings(&path);
     assert!(matches!(loaded.note, LoadNote::TooNew { schema: 99 }));
     assert_eq!(loaded.value.general.active_character().name, "z");
 }
@@ -483,10 +308,7 @@ fn atomic_writes_keep_a_backup() {
     s.general.characters[0].name = "b".into();
     save_json(&path, &s).unwrap();
     assert!(path.with_extension("json.bak").exists());
-    assert_eq!(
-        load_settings(&path, None).value.general.characters[0].name,
-        "b"
-    );
+    assert_eq!(load_settings(&path).value.general.characters[0].name, "b");
 }
 
 #[test]
@@ -534,7 +356,10 @@ fn input_opacity_and_edge_snap_defaults_and_sanitization() {
         s.general.input_opacity = raw;
         let changed = s.sanitize();
         assert_eq!(s.general.input_opacity, expected);
-        assert_eq!(changed, !raw.is_finite() || (raw - expected).abs() > f32::EPSILON);
+        assert_eq!(
+            changed,
+            !raw.is_finite() || (raw - expected).abs() > f32::EPSILON
+        );
     }
 }
 
@@ -616,50 +441,15 @@ fn monitor(key: &str, x: f64, primary: bool) -> MonitorInfo {
 }
 
 #[test]
-fn sidebar_geometry_is_backward_compatible_and_survives_a_disk_roundtrip() {
-    let old: GeometryStore = serde_json::from_str(r#"{"profiles":{}}"#).unwrap();
-    assert!(old.input_dock.is_none());
-    assert_eq!(
-        input_sidebar_width(old.input_sidebar_width),
-        INPUT_SIDEBAR_DEFAULT
-    );
-    let temp = tempfile::tempdir().unwrap();
-    let path = temp.path().join("geometry.json");
-    let mut geometry = old;
-    let monitors = [monitor("A", 0.0, true)];
-    let frame = Placement {
-        x: 10.0,
-        y: 20.0,
-        w: 920.0,
-        h: 480.0,
-    };
-    geometry.remember(&monitors, "input", frame);
-    geometry.input_sidebar_width = Some(420.0);
-    save_json(&path, &geometry).unwrap();
-    let restored: GeometryStore = load_json(&path).value;
-    assert_eq!(restored.restore(&monitors, "input"), Some(frame));
-    assert_eq!(input_sidebar_width(restored.input_sidebar_width), 420.0);
-    assert_eq!(input_sidebar_width(Some(f32::NAN)), INPUT_SIDEBAR_DEFAULT);
-    assert_eq!(
-        input_sidebar_width(Some(f32::INFINITY)),
-        INPUT_SIDEBAR_DEFAULT
-    );
-    assert_eq!(input_sidebar_width(Some(-5.0)), INPUT_SIDEBAR_MIN);
-    assert_eq!(input_sidebar_width(Some(5000.0)), INPUT_SIDEBAR_MAX);
-}
+fn input_dock_folded_controls_and_old_fields_deserialize_cleanly() {
+    let old: GeometryStore = serde_json::from_str(
+        r#"{"profiles":{},"input_sidebar_width":420,"input_dock":{"tab":"future_panel","chat_pinned":true,"chat_height":180,"collapsed":true,"folded_controls":4}}"#,
+    )
+    .unwrap();
+    let dock = old.input_dock.unwrap();
+    assert!(dock.control_group_folded(2) && !dock.control_group_folded(0));
+    assert!(!dock.toggle_control_group(2).control_group_folded(2));
 
-#[test]
-fn input_dock_tab_and_chat_placement_survive_disk_roundtrip() {
-    let layout = InputDockLayout {
-        tab: InputDockTab::Phrases,
-        chat_pinned: true,
-        chat_height: 180.0,
-        collapsed: true,
-        folded_controls: 0,
-    }
-    .toggle_control_group(2);
-    assert!(layout.control_group_folded(2) && !layout.control_group_folded(0));
-    assert!(!layout.toggle_control_group(2).control_group_folded(2));
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("geometry.json");
     let monitors = [monitor("A", 0.0, true)];
@@ -670,78 +460,14 @@ fn input_dock_tab_and_chat_placement_survive_disk_roundtrip() {
         h: 480.0,
     };
     let mut geometry = GeometryStore {
-        input_sidebar_width: Some(285.0),
-        input_dock: Some(layout),
+        input_dock: Some(dock),
         ..Default::default()
     };
     geometry.remember(&monitors, "input", frame);
     save_json(&path, &geometry).unwrap();
     let restored: GeometryStore = load_json(&path).value;
-    assert_eq!(restored.input_sidebar_width, Some(285.0));
     assert_eq!(restored.restore(&monitors, "input"), Some(frame));
-    assert_eq!(restored.input_dock.unwrap().normalized(), layout);
-}
-
-#[test]
-fn input_dock_reads_the_old_region_list_and_repairs_unknown_values() {
-    // The multi-region dock of earlier versions reads as the default layout.
-    let old: InputDockLayout = serde_json::from_str(
-        r#"{
-        "regions": [{"id":5,"kind":"phrases","number":1}],
-        "selected":5
-    }"#,
-    )
-    .unwrap();
-    assert_eq!(old.normalized(), InputDockLayout::default());
-    let odd: InputDockLayout =
-        serde_json::from_str(r#"{"tab":"future_panel","chat_pinned":true,"chat_height":-4}"#)
-            .unwrap();
-    let odd = odd.normalized();
-    assert_eq!(odd.tab, InputDockTab::Controls);
-    assert!(odd.chat_pinned);
-    assert_eq!(odd.chat_height, INPUT_CHAT_MIN);
-    // Pinned chat is never also the lower panel.
-    let both = InputDockLayout {
-        tab: InputDockTab::Chat,
-        chat_pinned: true,
-        ..Default::default()
-    };
-    assert_eq!(both.normalized().tab, InputDockTab::Controls);
-}
-
-#[test]
-fn the_sidebar_rail_opens_panels_folds_and_moves_chat() {
-    use InputDockTab::*;
-    let open = InputDockLayout::default();
-    // Another panel opens; the open one folds the sidebar; any icon unfolds.
-    let stickers = open.rail(Stickers);
-    assert!(stickers.showing(Stickers) && !stickers.showing(Controls));
-    let folded = stickers.rail(Stickers);
-    assert!(folded.collapsed && !folded.showing(Stickers));
-    assert!(folded.rail(Phrases).showing(Phrases));
-    // Unpinned chat is a panel like the others.
-    let chat = open.rail(Chat);
-    assert!(chat.chat_visible() && chat.showing(Chat) && !chat.showing(Controls));
-    // Pinning keeps chat on screen above the last insert panel.
-    let pinned = chat.toggle_pin();
-    assert!(pinned.chat_pinned && pinned.showing(Controls) && pinned.chat_visible());
-    // Unpinning gives chat the whole sidebar.
-    let unpinned = pinned.toggle_pin();
-    assert!(!unpinned.chat_pinned && unpinned.showing(Chat));
-    // Pinned chat's rail icon puts it away and leaves the insert panel.
-    let hidden = pinned.rail(Chat);
-    assert!(!hidden.chat_visible() && hidden.showing(Controls));
-    // A folded sidebar with pinned chat unfolds without losing the pin.
-    let refolded = InputDockLayout {
-        collapsed: true,
-        ..pinned
-    }
-    .rail(Chat);
-    assert!(refolded.chat_pinned && refolded.showing(Controls));
-    // The tray shows chat by pinning it, and hides it either way.
-    assert!(open.toggle_chat().chat_pinned);
-    assert!(!pinned.toggle_chat().chat_visible());
-    assert!(!chat.toggle_chat().chat_visible());
+    assert_eq!(restored.input_dock, Some(dock));
 }
 
 #[test]
@@ -915,7 +641,7 @@ fn application_appearance_accepts_legacy_skin_and_round_trips() {
         let value =
             serde_json::json!({"schema": 9, "skin": {"id": "nanatype.night", "chrome": old}});
         fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
-        let loaded = load_settings(&path, None);
+        let loaded = load_settings(&path);
         assert!(matches!(loaded.note, LoadNote::Migrated { from: 9 }));
         assert_eq!(loaded.value.accessibility.chrome, mode);
         assert_eq!(loaded.value.skin.id, "nanatype.night");
@@ -924,7 +650,7 @@ fn application_appearance_accepts_legacy_skin_and_round_trips() {
             serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         assert!(saved_value["skin"].get("chrome").is_none());
         assert_eq!(saved_value["accessibility"]["chrome"], saved);
-        assert_eq!(load_settings(&path, None).value, loaded.value);
+        assert_eq!(load_settings(&path).value, loaded.value);
     }
 }
 
@@ -944,7 +670,7 @@ fn per_skin_personalizations_survive_restart_and_keep_legacy_settings() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("settings.json");
     save_json(&path, &s).unwrap();
-    let loaded: Settings = load_settings(&path, None).value;
+    let loaded: Settings = load_settings(&path).value;
     assert_eq!(loaded.skin.personalizations["test.skin"], p);
     assert_eq!(loaded.skin.overrides.text_size, Some(31.0));
     assert_eq!(loaded.skin.id, s.skin.id);
@@ -996,7 +722,7 @@ fn skin_params_round_trip_and_bad_values_never_fail_the_file() {
     let path = dir.path().join("settings.json");
     save_json(&path, &s).unwrap();
     assert_eq!(
-        load_settings(&path, None).value.skin.personalizations["test.skin"],
+        load_settings(&path).value.skin.personalizations["test.skin"],
         p
     );
     // Without params the field is not written at all.
@@ -1029,8 +755,8 @@ fn skin_params_round_trip_and_bad_values_never_fail_the_file() {
 }
 
 #[test]
-fn third_party_chat_defaults_off_and_round_trips_at_schema_2() {
-    let old: Settings = serde_json::from_str(r#"{"schema":2}"#).unwrap();
+fn third_party_chat_defaults_off_and_round_trips() {
+    let old: Settings = serde_json::from_str(r#"{"schema":9}"#).unwrap();
     let i = &old.integrations;
     assert_eq!(i.bilibili, BilibiliSettings::default());
     assert!(!i.bilibili.enabled);
@@ -1041,44 +767,6 @@ fn third_party_chat_defaults_off_and_round_trips_at_schema_2() {
     assert_eq!(i.comet.port, COMET_PORT);
     assert_eq!(i.laplace.url, LAPLACE_URL);
     assert_eq!(i.comet_rooms(), CometRooms::default());
-
-    let mut value = serde_json::json!({"schema":2,"integrations":{"blivechat":{"enabled":true,"source":"comet","room_kind":"room_id","room_id":"21452505","comet_token":"abc123","comet_port":19500}}});
-    assert_eq!(migrate(&mut value).unwrap(), 2);
-    let settings: Settings = serde_json::from_value(value).unwrap();
-    let i = &settings.integrations;
-    assert!(i.bilibili.enabled);
-    assert_eq!(i.bilibili.source, BilibiliSource::Comet);
-    // One source at a time: 彗星号 reads Bilibili.
-    assert_eq!(
-        i.comet,
-        CometSettings {
-            port: 19500,
-            other_platforms: false
-        }
-    );
-    assert_eq!(
-        i.comet_rooms(),
-        CometRooms {
-            bilibili: true,
-            others: false
-        }
-    );
-    assert_eq!(i.blivechat.room_kind, BliveRoomKind::RoomId);
-    assert_eq!(i.blivechat.room_id, "21452505");
-    let saved = serde_json::to_value(&settings).unwrap();
-    for gone in ["comet_token", "comet_port", "source", "enabled"] {
-        assert!(
-            saved["integrations"]["blivechat"].get(gone).is_none(),
-            "{gone} is dropped"
-        );
-    }
-    assert!(value_has_no_auth_code(&settings));
-}
-
-fn value_has_no_auth_code(settings: &Settings) -> bool {
-    serde_json::to_value(settings).unwrap()["integrations"]["blivechat"]
-        .get("auth_code")
-        .is_none()
 }
 
 #[test]
@@ -1121,34 +809,6 @@ fn third_party_chat_values_are_repaired() {
 }
 
 #[test]
-fn laplace_leaves_blivechat_for_a_source_of_its_own() {
-    let mut value = serde_json::json!({"schema":6,"integrations":{"blivechat":{"enabled":true,
-        "source":"laplace","host":"10.0.0.2","laplace_url":"wss://example.com/"}}});
-    assert_eq!(migrate(&mut value).unwrap(), 6);
-    let settings: Settings = serde_json::from_value(value).unwrap();
-    let i = &settings.integrations;
-    assert!(i.laplace_on(), "LAPLACE was the one in use");
-    assert!(!i.blivechat_on());
-    assert_eq!(i.blivechat.host, "10.0.0.2");
-    assert_eq!(i.laplace.url, "wss://example.com/");
-    assert!(
-        serde_json::to_value(&settings).unwrap()["integrations"]["blivechat"]
-            .get("laplace_url")
-            .is_none()
-    );
-
-    // blivechat in use keeps it; the LAPLACE link waits.
-    let mut value = serde_json::json!({"schema":6,"integrations":{"blivechat":{"enabled":true,
-        "source":"server","laplace_url":"ws://10.0.0.3:9696/"}}});
-    migrate(&mut value).unwrap();
-    let settings: Settings = serde_json::from_value(value).unwrap();
-    let i = &settings.integrations;
-    assert!(i.blivechat_on());
-    assert!(!i.laplace_on());
-    assert_eq!(i.laplace.url, "ws://10.0.0.3:9696/");
-}
-
-#[test]
 fn only_one_chat_source_connects_at_a_time() {
     let mut i = Integrations::default();
     i.set_chat_source(ChatSource::Bilibili, true);
@@ -1175,41 +835,6 @@ fn only_one_chat_source_connects_at_a_time() {
     assert_eq!(s.integrations.chat_source(), Some(ChatSource::Bilibili));
     assert!(!s.integrations.twitch.enabled);
     assert!(!s.sanitize(), "one source is already settled");
-}
-
-#[test]
-fn bilibili_takes_one_switch_with_its_source_at_schema_8() {
-    let v7 = |integrations: serde_json::Value| {
-        let mut value = serde_json::json!({"schema":7,"integrations":integrations});
-        assert_eq!(migrate(&mut value).unwrap(), 7);
-        let settings: Settings = serde_json::from_value(value.clone()).unwrap();
-        let saved = serde_json::to_value(&settings).unwrap();
-        assert!(saved["integrations"]["laplace"].get("enabled").is_none());
-        settings.integrations
-    };
-    // Both on: one link at a time now, and blivechat stays.
-    let i = v7(serde_json::json!({
-        "blivechat":{"enabled":true,"source":"server","host":"10.0.0.2"},
-        "laplace":{"enabled":true,"url":"ws://10.0.0.3:9696/"}}));
-    assert!(i.blivechat_on());
-    assert!(!i.laplace_on());
-    assert_eq!(i.comet_rooms(), CometRooms::default());
-    // LAPLACE alone.
-    let i = v7(serde_json::json!({
-        "blivechat":{"enabled":false,"source":"comet","comet_port":19401},
-        "laplace":{"enabled":true}}));
-    assert!(i.laplace_on());
-    assert_eq!(i.comet.port, 19401);
-    assert!(!i.comet.other_platforms, "a 彗星号 that was off stays off");
-    // Nothing on.
-    let i = v7(serde_json::json!({"blivechat":{"enabled":false},"laplace":{"enabled":false}}));
-    assert_eq!(i.bilibili, BilibiliSettings::default());
-    assert_eq!(i.comet, CometSettings::default());
-    // A file without the sections.
-    assert_eq!(
-        v7(serde_json::json!({})).bilibili,
-        BilibiliSettings::default()
-    );
 }
 
 #[test]
@@ -1462,35 +1087,6 @@ fn sanitize_hands_enter_back_to_the_send_key() {
 }
 
 #[test]
-fn the_speaker_name_and_avatar_become_the_first_character() {
-    let mut value = serde_json::json!({
-        "schema": 4,
-        "general": {"speaker_name": "奈奈", "avatar": "C:/me.png", "locale": "ja-JP"}
-    });
-    assert_eq!(migrate(&mut value).unwrap(), 4);
-    assert!(value["general"].get("speaker_name").is_none());
-    assert!(value["general"].get("avatar").is_none());
-    let s: Settings = serde_json::from_value(value).unwrap();
-    assert_eq!(s.schema, SETTINGS_SCHEMA);
-    assert_eq!(s.general.locale.as_deref(), Some("ja-JP"));
-    assert_eq!(
-        s.general.characters,
-        vec![Character {
-            name: "奈奈".into(),
-            avatar: Some("C:/me.png".into()),
-            ..Character::default()
-        }]
-    );
-    assert_eq!(s.general.character, 0);
-    assert!(s.unknown.is_empty(), "{:?}", s.unknown);
-    // Nothing to carry: the default single character.
-    let mut value = serde_json::json!({"schema": 4, "general": {}});
-    migrate(&mut value).unwrap();
-    let s: Settings = serde_json::from_value(value).unwrap();
-    assert_eq!(s.general.characters, vec![Character::default()]);
-}
-
-#[test]
 fn characters_switch_wrap_and_keep_the_last_one() {
     let mut g = General::default();
     for name in ["A", "B", "C"] {
@@ -1539,7 +1135,7 @@ fn the_active_character_survives_a_restart() {
     });
     s.general.select_character(1);
     save_json(&path, &s).unwrap();
-    let loaded = load_settings(&path, None);
+    let loaded = load_settings(&path);
     assert!(matches!(loaded.note, LoadNote::Loaded));
     assert_eq!(loaded.value, s);
     assert_eq!(loaded.value.general.active_character().name, "Two");
@@ -1796,24 +1392,22 @@ fn avatars_travel_inside_the_export() {
 
 #[test]
 fn older_imports_migrate_and_newer_ones_are_refused() {
-    let v4 = r#"{"app":"NanaType","format":1,"schema":4,"settings":
-        {"schema":4,"general":{"speaker_name":"Old","onboarding_done":true}}}"#;
-    let incoming = parse_import(v4).unwrap();
-    assert_eq!(incoming.from_schema, 4);
+    let v9 = r#"{"app":"NanaType","format":1,"schema":9,"settings":
+        {"schema":9,"skin":{"chrome":"dark"},"general":{"characters":[{"name":"Old"}],"onboarding_done":true}}}"#;
+    let incoming = parse_import(v9).unwrap();
+    assert_eq!(incoming.from_schema, 9);
     let merged = incoming
         .apply(&Settings::default(), ImportMode::Replace)
         .settings;
     assert_eq!(merged.general.characters[0].name, "Old");
+    assert_eq!(merged.accessibility.chrome, ChromeMode::Dark);
     assert_eq!(merged.schema, SETTINGS_SCHEMA);
-    // A bare settings.json from the very first build.
-    let v0 = parse_import(r#"{"theme":"night","speaker_name":"Zero"}"#);
+    let too_bare = parse_import(r#"{"theme":"night","speaker_name":"Zero"}"#);
     assert_eq!(
-        v0.unwrap_err(),
+        too_bare.unwrap_err(),
         ImportError::NotSettings,
         "too bare to tell"
     );
-    let v0 = parse_import(r#"{"general":{},"theme":"night"}"#).unwrap();
-    assert_eq!(v0.from_schema, 0);
 
     let newer = format!(
         r#"{{"app":"NanaType","format":1,"schema":{n},"settings":{{"schema":{n}}}}}"#,
@@ -1918,31 +1512,6 @@ fn profiles_are_saved_and_listed_from_their_folder() {
     let id = new_profile_id(0xa, |id| id == "pa");
     assert_eq!(id, "pb");
     assert!(valid_profile_id(&id) && !valid_profile_id("../x"));
-}
-
-#[test]
-fn retired_translation_section_is_dropped_at_schema_9() {
-    let mut value = serde_json::json!({
-        "schema": 8,
-        "translate": {
-            "enabled": true,
-            "provider": "deepl",
-            "proxy": "http://user:secret@proxy.local:8080"
-        },
-        "future_feature": { "x": 1 }
-    });
-    assert_eq!(migrate(&mut value), Ok(8));
-    assert_eq!(value["schema"], SETTINGS_SCHEMA);
-    assert!(value.get("translate").is_none());
-
-    let settings: Settings = serde_json::from_value(value).unwrap();
-    assert!(!settings.unknown.contains_key("translate"));
-    assert!(settings.unknown.contains_key("future_feature"));
-
-    let exported = export(&settings, "1", 1);
-    let text = serde_json::to_string(&exported.envelope).unwrap();
-    assert!(!text.contains("translate"), "{text}");
-    assert!(!text.contains("secret"), "{text}");
 }
 
 #[test]
@@ -2105,7 +1674,7 @@ fn another_editions_bilibili_source_loads_and_is_written_back() {
     file["integrations"]["bilibili"] = serde_json::json!({"enabled": true, "source": "nana"});
     fs::write(&path, file.to_string()).unwrap();
 
-    let loaded = load_settings(&path, None);
+    let loaded = load_settings(&path);
     assert!(matches!(loaded.note, LoadNote::Loaded), "{:?}", loaded.note);
     let s = loaded.value;
     assert_eq!(s.general.characters[0].name, "kept");
@@ -2413,7 +1982,7 @@ fn load_settings_recovers_from_bak_when_primary_is_corrupt() {
     // Corrupt primary file.
     std::fs::write(&path, "{ invalid json").unwrap();
 
-    let loaded = load_settings(&path, None);
+    let loaded = load_settings(&path);
     assert!(matches!(loaded.note, LoadNote::Quarantined { .. }));
     assert_eq!(loaded.value.skin.id, "nanatype.forest");
 

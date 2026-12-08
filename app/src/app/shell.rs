@@ -3,8 +3,8 @@
 
 use std::collections::HashMap;
 
+use crate::locale_of;
 use nana_ui_platform::host::WindowCommand;
-use nanatype_frame::locale_of;
 use nanatype_settings::Settings;
 
 use crate::msg::FileTarget;
@@ -37,7 +37,7 @@ pub struct ShellState {
     pub tray_hint_epoch: u64,
     pub last_spout_error: Option<String>,
     pub quitting: bool,
-    pub _critical: nanatype_scheduling::Critical,
+    pub _critical: crate::scheduling::Critical,
 }
 
 /// Bitflag mask identifying which settings domains changed in a commit.
@@ -104,7 +104,8 @@ impl SettingsSections {
             s.insert(Self::SKIN_PROFILE);
             s.insert(Self::SKIN_LOOK);
         }
-        if prev.skin.overrides != next.skin.overrides || prev.skin.single_line != next.skin.single_line
+        if prev.skin.overrides != next.skin.overrides
+            || prev.skin.single_line != next.skin.single_line
         {
             s.insert(Self::SKIN_LOOK);
         }

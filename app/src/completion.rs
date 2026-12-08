@@ -4,7 +4,7 @@
 
 use std::{ops::Range, sync::Arc};
 
-use nanatype_i18n::Locale;
+use crate::i18n::Locale;
 use nanatype_model::{
     ChatUser, Continuous, ContinuousKind, Emphasis, EntranceKind, Inline, Marker, Mention, Pace,
     VtsAction,
@@ -397,7 +397,7 @@ impl Command {
 /// What a marker does, in a few words.
 fn meaning(marker: &Marker, locale: Locale) -> String {
     let t = |k: &str| I18N.t_in(locale, k);
-    let tr = |k: &str, args: &[(&str, nanatype_i18n::Arg<'_>)]| I18N.tr_in(locale, k, args);
+    let tr = |k: &str, args: &[(&str, crate::i18n::Arg<'_>)]| I18N.tr_in(locale, k, args);
     match marker {
         Marker::Wait { ms } => tr("complete-wait", &[("ms", (*ms).into())]),
         Marker::Pause { auto_ms: None } => t("cheat-pause"),
@@ -430,7 +430,7 @@ fn meaning(marker: &Marker, locale: Locale) -> String {
 /// What an effect at other than its usual values does; none at those,
 /// where the command's own words say it.
 fn effect_meaning(tool: &Tool, locale: Locale) -> Option<String> {
-    let tr = |k: &str, args: &[(&str, nanatype_i18n::Arg<'_>)]| I18N.tr_in(locale, k, args);
+    let tr = |k: &str, args: &[(&str, crate::i18n::Arg<'_>)]| I18N.tr_in(locale, k, args);
     Some(match tool {
         Tool::Effect(e) if e.amp == 1.0 && e.speed == 1.0 => return None,
         Tool::Effect(e) => tr(

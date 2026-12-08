@@ -9,10 +9,15 @@ fn catalog() -> Vec<&'static EventDescriptor> {
     let mut all = nanatype::diag::all_events();
     for events in [
         nanatype_diag::EVENTS,
-        nanatype_frame::diag::EVENTS,
         nanatype_twitch::diag::EVENTS,
         nanatype_plugins::diag::EVENTS,
         nanatype_speech::diag::EVENTS,
+        nanatype_stickers::diag::EVENTS,
+        nanatype_blive::diag::EVENTS,
+        nanatype_obs::diag::EVENTS,
+        nanatype_bridge::diag::EVENTS,
+        nanatype_audio::diag::EVENTS,
+        nanatype_tts::diag::EVENTS,
     ] {
         all.extend_from_slice(events);
     }

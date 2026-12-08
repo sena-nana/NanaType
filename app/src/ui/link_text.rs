@@ -6,10 +6,10 @@
 //! the settings pages and the chat panel show. The app and the snapshots
 //! both go through here, so what a screenshot shows is what users read.
 
+use crate::i18n::Locale;
 use nana_ui::WindowOutputStatus;
 use nanatype_blive::{BliveStatus, FatalKind};
 use nanatype_bridge::{BridgeStatus, Sink};
-use nanatype_i18n::Locale;
 use nanatype_model::LinkFault;
 use nanatype_settings::{BliveRoomKind, Integrations};
 

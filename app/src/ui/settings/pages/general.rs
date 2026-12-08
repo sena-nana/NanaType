@@ -159,9 +159,13 @@ fn character_row(ui: Ui, i: usize, n: usize, active: bool) -> Row {
                     ),
             )
             .bind(move |input: &mut nana_ui::runtime::TextInput| {
-                let v = ui
-                    .settings
-                    .with(|s| s.general.characters.get(i).map(|c| c.name.clone()).unwrap_or_default());
+                let v = ui.settings.with(|s| {
+                    s.general
+                        .characters
+                        .get(i)
+                        .map(|c| c.name.clone())
+                        .unwrap_or_default()
+                });
                 if input.state.value.as_ref() != v.as_str() {
                     input.state.replace_value(v);
                 }
@@ -261,7 +265,7 @@ fn characters(ui: Ui) -> Row {
             let rows: Vec<Row> = (0..*n)
                 .map(|i| character_row(ui, i, *n, i == *active))
                 .collect();
-            Row::inset(widget(Stack::column(0.0)).children(divided(rows)))
+            Row::inset(widget(Stack::column(0.0)).children(crate::ui::kit::rows(rows)))
         },
     ))
 }
@@ -293,7 +297,7 @@ fn characters_section(ui: Ui) -> AnyView {
 /// shows only where the system has a text size (Windows).
 fn accessibility(ui: Ui) -> AnyView {
     let (lo, hi, step) = nanatype_settings::UI_SCALE;
-    let has_system = move || ui.system_text_scale.get().is_some();
+    let has_system = move || ui.settings_ui.system_text_scale.get().is_some();
     let follows = move || {
         has_system()
             && ui
@@ -391,14 +395,10 @@ fn quick_preview(ui: Ui) -> AnyView {
             }),
     )
     .bind(move |bar: &mut Stack| {
-        bar.layout_mut().opacity = Some(
-            ui.settings
-                .with(|s| s.general.quick_opacity)
-                .clamp(
-                    nanatype_settings::INPUT_OPACITY.0,
-                    nanatype_settings::INPUT_OPACITY.1,
-                ),
-        );
+        bar.layout_mut().opacity = Some(ui.settings.with(|s| s.general.quick_opacity).clamp(
+            nanatype_settings::INPUT_OPACITY.0,
+            nanatype_settings::INPUT_OPACITY.1,
+        ));
     })
     .children((
         widget({
@@ -436,95 +436,95 @@ fn settings_body(ui: Ui) -> AnyView {
     );
     crate::ui::kit::sections((
         section(
-                ui,
-                "",
-                vec![
-                    row(ui, "general-language", None, language_select(ui)),
-                    row(
-                        ui,
-                        "general-appearance",
-                        None,
-                        select(
-                            ui,
-                            select_keys(
-                                ui,
-                                &[
-                                    ("system", "general-appearance-system"),
-                                    ("light", "general-appearance-light"),
-                                    ("dark", "general-appearance-dark"),
-                                ],
-                            ),
-                            |s| match s.accessibility.chrome {
-                                ChromeMode::System => "system".into(),
-                                ChromeMode::Light => "light".into(),
-                                ChromeMode::Dark => "dark".into(),
-                            },
-                            |s, v| {
-                                s.accessibility.chrome = match v {
-                                    "light" => ChromeMode::Light,
-                                    "dark" => ChromeMode::Dark,
-                                    _ => ChromeMode::System,
-                                }
-                            },
-                        ),
-                    ),
-                    row(
-                        ui,
-                        "general-accent",
-                        None,
-                        segmented(
-                            ui,
-                            select_keys(
-                                ui,
-                                &[
-                                    ("blue", "general-accent-blue"),
-                                    ("pink", "general-accent-pink"),
-                                ],
-                            ),
-                            |s| match s.accessibility.accent {
-                                nanatype_settings::ChromeAccent::Blue => "blue".into(),
-                                nanatype_settings::ChromeAccent::Pink => "pink".into(),
-                            },
-                            |s, v| {
-                                s.accessibility.accent = match v {
-                                    "pink" => nanatype_settings::ChromeAccent::Pink,
-                                    _ => nanatype_settings::ChromeAccent::Blue,
-                                }
-                            },
-                        ),
-                    ),
-                    row(
-                        ui,
-                        "wb-close-action",
-                        None,
-                        select(
-                            ui,
-                            close_options,
-                            |s| match s.general.close_action {
-                                CloseAction::Ask => "ask".into(),
-                                CloseAction::MinimizeToTray => "tray".into(),
-                                CloseAction::Quit => "quit".into(),
-                            },
-                            |s, v| {
-                                s.general.close_action = match v {
-                                    "tray" => CloseAction::MinimizeToTray,
-                                    "quit" => CloseAction::Quit,
-                                    _ => CloseAction::Ask,
-                                }
-                            },
-                        ),
-                    ),
-                ],
-            ),
-            accessibility(ui),
-            crate::distribution::UPDATES.then(|| {
-                collapsible_advanced(
+            ui,
+            "",
+            vec![
+                row(ui, "general-language", None, language_select(ui)),
+                row(
                     ui,
-                    "settings-advanced-title",
-                    section_with(ui, "general-updates", updates(ui)),
-                )
-            }),
-        ))
+                    "general-appearance",
+                    None,
+                    select(
+                        ui,
+                        select_keys(
+                            ui,
+                            &[
+                                ("system", "general-appearance-system"),
+                                ("light", "general-appearance-light"),
+                                ("dark", "general-appearance-dark"),
+                            ],
+                        ),
+                        |s| match s.accessibility.chrome {
+                            ChromeMode::System => "system".into(),
+                            ChromeMode::Light => "light".into(),
+                            ChromeMode::Dark => "dark".into(),
+                        },
+                        |s, v| {
+                            s.accessibility.chrome = match v {
+                                "light" => ChromeMode::Light,
+                                "dark" => ChromeMode::Dark,
+                                _ => ChromeMode::System,
+                            }
+                        },
+                    ),
+                ),
+                row(
+                    ui,
+                    "general-accent",
+                    None,
+                    segmented(
+                        ui,
+                        select_keys(
+                            ui,
+                            &[
+                                ("blue", "general-accent-blue"),
+                                ("pink", "general-accent-pink"),
+                            ],
+                        ),
+                        |s| match s.accessibility.accent {
+                            nanatype_settings::ChromeAccent::Blue => "blue".into(),
+                            nanatype_settings::ChromeAccent::Pink => "pink".into(),
+                        },
+                        |s, v| {
+                            s.accessibility.accent = match v {
+                                "pink" => nanatype_settings::ChromeAccent::Pink,
+                                _ => nanatype_settings::ChromeAccent::Blue,
+                            }
+                        },
+                    ),
+                ),
+                row(
+                    ui,
+                    "wb-close-action",
+                    None,
+                    select(
+                        ui,
+                        close_options,
+                        |s| match s.general.close_action {
+                            CloseAction::Ask => "ask".into(),
+                            CloseAction::MinimizeToTray => "tray".into(),
+                            CloseAction::Quit => "quit".into(),
+                        },
+                        |s, v| {
+                            s.general.close_action = match v {
+                                "tray" => CloseAction::MinimizeToTray,
+                                "quit" => CloseAction::Quit,
+                                _ => CloseAction::Ask,
+                            }
+                        },
+                    ),
+                ),
+            ],
+        ),
+        accessibility(ui),
+        crate::UPDATES.then(|| {
+            collapsible_advanced(
+                ui,
+                "settings-advanced-title",
+                section_with(ui, "general-updates", updates(ui)),
+            )
+        }),
+    ))
 }
 
 /// Profiles, and carrying the settings to another machine.

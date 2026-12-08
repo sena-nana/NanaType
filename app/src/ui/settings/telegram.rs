@@ -1,6 +1,4 @@
-use super::controls::{
-    block, code_text, divided, row, row_text, row_tip, section_with, shown_if,
-};
+use super::controls::{block, code_text, row, row_text, row_tip, section_with, shown_if};
 use crate::ui::kit::{self, Type, field, gap};
 use crate::{
     msg::{Msg, StickerMsg},
@@ -21,15 +19,15 @@ fn action(ui: Ui, key: &str, command: impl Fn() -> Command + Send + 'static) -> 
             .kind(ButtonKind::Subtle)
             .size(ControlSize::Small),
     )
-        .key(key.to_owned())
-        .bind(move |b: &mut Button| {
-            let state = ui.telegram.get();
-            b.disabled = state.busy || (connect && state.phase != Phase::Offline);
-        })
-        .on_cx(move |_, _: &Activate, cx| {
-            cx.dispatch_program_all(Msg::Sticker(StickerMsg::Telegram(command())))
-        })
-        .into_any()
+    .key(key.to_owned())
+    .bind(move |b: &mut Button| {
+        let state = ui.media.telegram.get();
+        b.disabled = state.busy || (connect && state.phase != Phase::Offline);
+    })
+    .on_cx(move |_, _: &Activate, cx| {
+        cx.dispatch_program_all(Msg::Sticker(StickerMsg::Telegram(command())))
+    })
+    .into_any()
 }
 
 /// A login or search field, with what acts on it beside it.
@@ -48,7 +46,7 @@ fn field(
             if input.state.value.as_ref() != value {
                 input.state = nana_ui::runtime::TextInputState::new(value);
             }
-            input.disabled = ui.telegram.get().busy;
+            input.disabled = ui.media.telegram.get().busy;
         })
         .on(move |e: &TextChanged| value.set(e.value.chars().take(256).collect()))
         .on_cx(move |_, _: &TextSubmitted, cx| {
@@ -86,7 +84,7 @@ fn field(
 
 /// Whether the session is in `phase`, tracked.
 fn at(ui: Ui, phase: Phase) -> impl Fn() -> bool + Send + 'static {
-    move || ui.telegram.get().phase == phase
+    move || ui.media.telegram.get().phase == phase
 }
 
 fn localize_telegram_error(ui: Ui, error: &str) -> String {
@@ -113,7 +111,7 @@ fn status_text(
     widget(Type::Caption.text(""))
         .key("telegram-status")
         .bind(move |t: &mut Text| {
-            let state = ui.telegram.get();
+            let state = ui.media.telegram.get();
             let prev = last_phase.get_untracked();
             if prev != state.phase {
                 last_phase.set(state.phase);
@@ -166,7 +164,7 @@ pub(super) fn panel(ui: Ui) -> AnyView {
     let code = signal(String::new());
     let password = signal(String::new());
     let query = signal(String::new());
-    let last_phase = signal(ui.telegram.with_untracked(|s| s.phase));
+    let last_phase = signal(ui.media.telegram.with_untracked(|s| s.phase));
     let connect_cmd = move || {
         let settings = ui.settings.get_untracked();
         Command::Connect {
@@ -182,32 +180,32 @@ pub(super) fn panel(ui: Ui) -> AnyView {
             .kind(ButtonKind::Subtle)
             .size(ControlSize::Small),
     )
-        .visible(move || {
-            let state = ui.telegram.get();
-            state.busy && state.progress.is_some()
-        })
-        .on_cx(|_, _: &Activate, cx| {
-            cx.dispatch_program_all(Msg::Sticker(StickerMsg::Telegram(Command::Cancel)))
-        });
+    .visible(move || {
+        let state = ui.media.telegram.get();
+        state.busy && state.progress.is_some()
+    })
+    .on_cx(|_, _: &Activate, cx| {
+        cx.dispatch_program_all(Msg::Sticker(StickerMsg::Telegram(Command::Cancel)))
+    });
     let logout = widget(
         Button::new(ui.now_t("telegram-logout"))
             .kind(ButtonKind::Subtle)
             .size(ControlSize::Small),
     )
-        .visible(move || {
-            let state = ui.telegram.get();
-            state.phase != Phase::Offline || state.error.is_some()
-        })
-        .bind(move |b: &mut Button| b.disabled = ui.telegram.get().busy)
-        .key("telegram-logout")
-        .on_cx(move |_, _: &Activate, cx| {
-            for secret in [api_hash, phone, code, password] {
-                secret.set(String::new());
-            }
-            cx.dispatch_program_all(Msg::Sticker(StickerMsg::Telegram(Command::Logout)))
-        });
+    .visible(move || {
+        let state = ui.media.telegram.get();
+        state.phase != Phase::Offline || state.error.is_some()
+    })
+    .bind(move |b: &mut Button| b.disabled = ui.media.telegram.get().busy)
+    .key("telegram-logout")
+    .on_cx(move |_, _: &Activate, cx| {
+        for secret in [api_hash, phone, code, password] {
+            secret.set(String::new());
+        }
+        cx.dispatch_program_all(Msg::Sticker(StickerMsg::Telegram(Command::Logout)))
+    });
     let results = dynamic(
-        move || ui.telegram.get().results.clone(),
+        move || ui.media.telegram.get().results.clone(),
         move |packs| {
             let rows: Vec<_> = packs
                 .iter()
@@ -226,11 +224,13 @@ pub(super) fn panel(ui: Ui) -> AnyView {
                     )
                 })
                 .collect();
-            widget(Stack::column(0.0)).children(divided(rows)).into_any()
+            widget(Stack::column(0.0))
+                .children(crate::ui::kit::rows(rows))
+                .into_any()
         },
     );
     let no_results = move || {
-        let state = ui.telegram.get();
+        let state = ui.media.telegram.get();
         state.searched && state.results.is_empty() && !state.busy && state.error.is_none()
     };
     section_with(
@@ -339,7 +339,7 @@ pub(super) fn panel(ui: Ui) -> AnyView {
                 at(ui, Phase::Ready),
             ),
             shown_if(results.into_any(), move || {
-                at(ui, Phase::Ready)() && !ui.telegram.get().results.is_empty()
+                at(ui, Phase::Ready)() && !ui.media.telegram.get().results.is_empty()
             }),
             shown_if(
                 block(widget(Type::Caption.text(ui.now_t("telegram-no-results")))),
@@ -391,8 +391,8 @@ mod tests {
                 .skin;
             let mut settings = nanatype_settings::Settings::default();
             settings.assets.telegram.api_id = 12345;
-            let ui = Ui::new(Arc::new(settings), skin, nanatype_i18n::Locale::ZhCn);
-            ui.telegram.set(Arc::new(State {
+            let ui = Ui::new(Arc::new(settings), skin, crate::i18n::Locale::ZhCn);
+            ui.media.telegram.set(Arc::new(State {
                 phase,
                 results: vec![Pack {
                     name: "TestPack".into(),

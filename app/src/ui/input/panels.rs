@@ -69,20 +69,19 @@ pub(super) fn color_face(ui: Ui) -> AnyView {
     let label = ui.now_t("tb-color");
     let btn = tool_button(ti::LETTER_A, label.clone(), label.clone()).icon_size(GLYPH - BAR_H);
     let tooltip = btn.tooltip.clone();
+    let base_style = btn.style.clone();
     let selected = nana_ui::runtime::view::computed(move || {
-        crate::ui::effective_input_popup(ui) == InputPopupPanel::Color
+        super::popup::is_panel_active(ui, InputPopupPanel::Color)
     });
     let glyph = widget(btn)
         .key("input-tb-color")
         .bind(move |b: &mut IconButton| {
             let on = selected.get();
-            if b.selected != on {
-                b.selected = on;
-            }
             let tip = if on { None } else { tooltip.clone() };
             if b.tooltip != tip {
                 b.tooltip = tip;
             }
+            super::popup::sync_icon_trigger_active(b, on, &base_style, false);
         })
         .on_cx(move |_, _: &Activate, cx| {
             InputPopupPanel::Color.toggle(ui, cx);
@@ -189,10 +188,10 @@ pub(super) fn color_panel(ui: Ui) -> AnyView {
                     .size(ControlSize::Small),
             )
             .key("input-color-reset")
-                .on_cx(move |_, _: &Activate, cx| {
-                    InputPopupPanel::None.show(ui, cx);
-                    cx.dispatch_program_all(act(Tool::ResetColor));
-                }),
+            .on_cx(move |_, _: &Activate, cx| {
+                InputPopupPanel::None.show(ui, cx);
+                cx.dispatch_program_all(act(Tool::ResetColor));
+            }),
         )),
     ))
     .into_any()
@@ -216,18 +215,18 @@ fn panel_action(
             .kind(ButtonKind::Subtle)
             .size(ControlSize::Small),
     )
-        .on_cx(move |_, _: &Activate, cx| {
-            if let Some(tool) = action() {
-                InputPopupPanel::None.show(ui, cx);
-                cx.dispatch_program_all(act(tool));
-            }
-        })
-        .into_any()
+    .on_cx(move |_, _: &Activate, cx| {
+        if let Some(tool) = action() {
+            InputPopupPanel::None.show(ui, cx);
+            cx.dispatch_program_all(act(tool));
+        }
+    })
+    .into_any()
 }
 
 pub(super) fn size_panel(ui: Ui) -> AnyView {
     dynamic(
-        move || (ui.input_popup.get(), ui.locale.get()),
+        move || (ui.input.popup.get(), ui.locale.get()),
         move |_| {
             let attrs = ui.sel_attrs.get_untracked();
             let base = ui.skin.with_untracked(|s| s.dialogue.text.size);
@@ -299,7 +298,7 @@ pub(super) fn size_panel(ui: Ui) -> AnyView {
             .on_cx(move |_, _: &Activate, cx| {
                 InputPopupPanel::None.show(ui, cx);
                 cx.dispatch_program_all(act(Tool::Size(Some(Size::Em(
-                    relative.get_untracked() as f32,
+                    relative.get_untracked() as f32
                 )))));
             });
             let apply_pixels = widget(
@@ -322,7 +321,7 @@ pub(super) fn size_panel(ui: Ui) -> AnyView {
             .on_cx(move |_, _: &Activate, cx| {
                 InputPopupPanel::None.show(ui, cx);
                 cx.dispatch_program_all(act(Tool::Size(Some(Size::Px(
-                    pixels.get_untracked() as f32,
+                    pixels.get_untracked() as f32
                 )))));
             });
             let inherit_btn = widget(
@@ -359,11 +358,15 @@ pub(super) fn size_panel(ui: Ui) -> AnyView {
                     )
                     .key("size-relative")
                     .on(move |e: &NumberChanged| relative.set(e.value))
-                    .on_cx(move |_, e: &nana_ui::runtime::NumberSubmitted, cx| {
-                        relative.set(e.value);
-                        InputPopupPanel::None.show(ui, cx);
-                        cx.dispatch_program_all(act(Tool::Size(Some(Size::Em(e.value as f32)))));
-                    }),
+                    .on_cx(
+                        move |_, e: &nana_ui::runtime::NumberSubmitted, cx| {
+                            relative.set(e.value);
+                            InputPopupPanel::None.show(ui, cx);
+                            cx.dispatch_program_all(act(Tool::Size(Some(Size::Em(
+                                e.value as f32,
+                            )))));
+                        },
+                    ),
                     apply_relative,
                 )),
                 widget(
@@ -382,11 +385,15 @@ pub(super) fn size_panel(ui: Ui) -> AnyView {
                     )
                     .key("size-pixels")
                     .on(move |e: &NumberChanged| pixels.set(e.value))
-                    .on_cx(move |_, e: &nana_ui::runtime::NumberSubmitted, cx| {
-                        pixels.set(e.value);
-                        InputPopupPanel::None.show(ui, cx);
-                        cx.dispatch_program_all(act(Tool::Size(Some(Size::Px(e.value as f32)))));
-                    }),
+                    .on_cx(
+                        move |_, e: &nana_ui::runtime::NumberSubmitted, cx| {
+                            pixels.set(e.value);
+                            InputPopupPanel::None.show(ui, cx);
+                            cx.dispatch_program_all(act(Tool::Size(Some(Size::Px(
+                                e.value as f32,
+                            )))));
+                        },
+                    ),
                     apply_pixels,
                 )),
                 inherit_btn,
@@ -405,7 +412,7 @@ const FONT_MATCHES: usize = 8;
 /// family. Nothing while the field is blank or names one family exactly.
 fn font_matches(ui: Ui, typed: Signal<String>) -> AnyView {
     dynamic(
-        move || (typed.get(), ui.font_catalog.get()),
+        move || (typed.get(), ui.media.font_catalog.get()),
         move |(typed, catalog)| {
             let query = typed.trim().to_owned();
             let exact = catalog.iter().any(|f| f.name.eq_ignore_ascii_case(&query));
@@ -459,7 +466,7 @@ fn font_matches(ui: Ui, typed: Signal<String>) -> AnyView {
 
 pub(super) fn font_panel(ui: Ui) -> AnyView {
     dynamic(
-        move || (ui.input_popup.get(), ui.locale.get()),
+        move || (ui.input.popup.get(), ui.locale.get()),
         move |_| {
             use nanatype_model::FontSlot;
             let attrs = ui.sel_attrs.get_untracked();
@@ -652,12 +659,11 @@ pub(super) fn ruby_panel(ui: Ui) -> AnyView {
                 Button::new(ui.now_t("tb-ruby-remove"))
                     .kind(ButtonKind::Ghost)
                     .size(ControlSize::Small),
-            ).on_cx(
-                move |_, _: &Activate, cx| {
-                    InputPopupPanel::None.show(ui, cx);
-                    cx.dispatch_program_all(act(Tool::Ruby(String::new())));
-                },
-            ),
+            )
+            .on_cx(move |_, _: &Activate, cx| {
+                InputPopupPanel::None.show(ui, cx);
+                cx.dispatch_program_all(act(Tool::Ruby(String::new())));
+            }),
         )),
     ))
     .into_any()
@@ -728,7 +734,10 @@ pub(super) fn stroke_panel(ui: Ui) -> AnyView {
             )
             .children((
                 swatches,
-                press(small("tb-stroke-none", ButtonKind::Ghost), Tool::Stroke(None)),
+                press(
+                    small("tb-stroke-none", ButtonKind::Ghost),
+                    Tool::Stroke(None),
+                ),
             )),
         )),
         widget(

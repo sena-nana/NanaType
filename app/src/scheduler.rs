@@ -73,7 +73,7 @@ impl Scheduler {
             .name("nanatype-timer".into())
             .spawn(move || {
                 // Its wakes pace every reveal the windows draw.
-                let _critical = nanatype_scheduling::latency_critical();
+                let _critical = crate::scheduling::latency_critical();
                 run(rx, post)
             })
             .expect("spawn timer thread");
@@ -208,10 +208,8 @@ mod tests {
         });
         let now = Instant::now();
         for _ in 0..20 {
-            tx.send(Command::SaveGeometry(Some(
-                now + Duration::from_millis(40),
-            )))
-            .unwrap();
+            tx.send(Command::SaveGeometry(Some(now + Duration::from_millis(40))))
+                .unwrap();
         }
         received.recv_timeout(Duration::from_secs(2)).unwrap();
         assert!(received.recv_timeout(Duration::from_millis(120)).is_err());

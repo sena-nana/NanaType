@@ -14,8 +14,8 @@ use nanatype_settings::{
 };
 
 use super::App;
+use crate::bg::background;
 use crate::msg::{BackupMsg, FileTarget, GlobalAction, Msg, ProfileMsg, Shortcut};
-use crate::plugins::background;
 
 /// Where imported avatars are written, under the data folder.
 const AVATAR_DIR: &str = "avatars";
@@ -134,9 +134,9 @@ impl App {
     }
 
     fn edit_backup_view(&self, f: impl FnOnce(&mut View)) {
-        let mut view = (*self.ui.backup.get_untracked()).clone();
+        let mut view = (*self.ui.settings_ui.backup.get_untracked()).clone();
         f(&mut view);
-        self.ui.backup.set(Arc::new(view));
+        self.ui.settings_ui.backup.set(Arc::new(view));
     }
 
     /// Settings from a newer NanaType are read-only: nothing replaces them.
@@ -259,7 +259,7 @@ impl App {
                 }
                 let path = self.previous_path();
                 background("settings-restore", &self.ctx, move || {
-                    let loaded = nanatype_settings::load_settings(&path, None);
+                    let loaded = nanatype_settings::load_settings(&path);
                     let result = match loaded.note {
                         LoadNote::Loaded | LoadNote::Migrated { .. } => Ok(Box::new(loaded.value)),
                         LoadNote::Fresh => Err(path.display().to_string()),

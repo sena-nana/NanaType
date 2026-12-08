@@ -4,8 +4,8 @@
 //! a long hint squeezed the label and hint into a column a character or two
 //! wide; a header sized to its content ran past the card's edge.
 mod common;
+use nanatype::i18n::Locale;
 use nanatype::ui::{Ui, settings};
-use nanatype_i18n::Locale;
 use nanatype_settings::Settings;
 use std::sync::Arc;
 
@@ -23,14 +23,14 @@ fn check_pages(pages: &[(settings::Page, usize)], configure: impl Fn(&mut Settin
                     s.general.onboarding_done = true;
                     configure(&mut s);
                     let ui = Ui::new(Arc::new(s), common::skin("nanatype.halo"), locale);
-                    ui.page.set(page);
-                    ui.settings_subtab.set(subtab);
-                    ui.settings_advanced_open.set(advanced);
-                    let mut session =
-                        common::session()
-                            .themed(false)
-                            .locale(locale)
-                            .mount(width, 3000, move || settings::settings_window(ui));
+                    ui.settings_ui.page.set(page);
+                    ui.settings_ui.subtab.set(subtab);
+                    ui.settings_ui.advanced_open.set(advanced);
+                    let mut session = common::session().themed(false).locale(locale).mount(
+                        width,
+                        3000,
+                        move || settings::settings_window(ui),
+                    );
                     for _ in 0..4 {
                         session.flush().unwrap();
                     }
@@ -38,22 +38,36 @@ fn check_pages(pages: &[(settings::Page, usize)], configure: impl Fn(&mut Settin
                     let shown = nodes
                         .iter()
                         .filter(|n| n.bounds.width > 0.0 && n.bounds.height > 0.0);
-                    // The cards' inner right edge, where their dividers end.
-                    let right = shown
-                        .clone()
-                        .filter(|n| n.role == "separator")
-                        .map(|n| n.bounds.x + n.bounds.width)
-                        .fold(0.0f32, f32::max);
+                    // The cards' outer right edge (`settings-page-column`).
+                    let col = nodes.iter().find(|n| {
+                        n.agent_path
+                            .as_deref()
+                            .is_some_and(|p| p.rsplit('/').next() == Some("settings-page-column"))
+                    });
+                    let right = col.map_or(0.0f32, |n| n.bounds.x + n.bounds.width);
+                    assert!(
+                        right > 0.0,
+                        "{locale:?} {width} {page:?}[{subtab} adv={advanced}]: missing settings-page-column"
+                    );
+                    let col_prefix = col
+                        .and_then(|n| n.agent_path.as_deref())
+                        .map(|p| format!("{p}/"));
                     for n in shown {
                         let b = &n.bounds;
                         let chars = n.label.as_deref().map_or(0, |l| l.chars().count());
-                        if n.role == "text" && chars >= 3 && b.height > 40.0 && b.width < MIN_TEXT_W {
+                        if n.role == "text" && chars >= 3 && b.height > 40.0 && b.width < MIN_TEXT_W
+                        {
                             bad.push(format!(
                                 "{locale:?} {width} {page:?}[{subtab} adv={advanced}]: {:?} squeezed to {}px",
                                 n.label, b.width
                             ));
                         }
-                        if n.role != "generic" && right > 0.0 && b.x + b.width > right + 0.5 {
+                        let in_col = col_prefix.as_deref().is_some_and(|prefix| {
+                            n.agent_path
+                                .as_deref()
+                                .is_some_and(|p| p.starts_with(prefix))
+                        });
+                        if n.role != "generic" && in_col && b.x + b.width > right + 0.5 {
                             bad.push(format!(
                                 "{locale:?} {width} {page:?}[{subtab} adv={advanced}]: {} {:?} ends at {}, past the card at {right}",
                                 n.role,
@@ -101,7 +115,7 @@ fn about_logs_card_places_hint_above_wide_button() {
             common::skin("nanatype.halo"),
             locale,
         );
-        ui.page.set(settings::Page::About);
+        ui.settings_ui.page.set(settings::Page::About);
         let mut session =
             common::session()
                 .themed(false)
@@ -123,9 +137,12 @@ fn about_logs_card_places_hint_above_wide_button() {
             .unwrap_or_else(|| panic!("{locale:?}: missing about-logs button"));
         let right = nodes
             .iter()
-            .filter(|n| n.role == "separator" && n.bounds.width > 0.0)
-            .map(|n| n.bounds.x + n.bounds.width)
-            .fold(0.0f32, f32::max);
+            .find(|n| {
+                n.agent_path
+                    .as_deref()
+                    .is_some_and(|p| p.rsplit('/').next() == Some("settings-page-column"))
+            })
+            .map_or(0.0f32, |n| n.bounds.x + n.bounds.width);
         assert!(
             data_node.bounds.width > 0.0 && logs_node.bounds.width > 0.0,
             "{locale:?}: folder buttons must have positive width"
@@ -148,4 +165,248 @@ fn about_logs_card_places_hint_above_wide_button() {
             logs_node.bounds
         );
     }
+}
+
+#[test]
+fn settings_cards_omit_internal_separators() {
+    for &(page, subtab, obs_enabled, vts_enabled) in &[
+        (settings::Page::General, 0, false, false),
+        (settings::Page::StreamExtend, 0, true, false),
+        (settings::Page::StreamExtend, 1, false, true),
+        (settings::Page::About, 0, false, false),
+    ] {
+        let mut s = Settings::default();
+        s.general.onboarding_done = true;
+        s.output.obs.enabled = obs_enabled;
+        s.output.display.enabled = obs_enabled;
+        s.integrations.vts.enabled = vts_enabled;
+        let ui = Ui::new(Arc::new(s), common::skin("nanatype.halo"), Locale::ZhCn);
+        ui.settings_ui.page.set(page);
+        ui.settings_ui.subtab.set(subtab);
+        let mut session =
+            common::session()
+                .themed(false)
+                .locale(Locale::ZhCn)
+                .mount(920, 3000, move || settings::settings_window(ui));
+        for _ in 0..4 {
+            session.flush().unwrap();
+        }
+        let nodes = session.accessibility_dump();
+        let col_prefix = nodes
+            .iter()
+            .find(|n| {
+                n.agent_path
+                    .as_deref()
+                    .is_some_and(|p| p.rsplit('/').next() == Some("settings-page-column"))
+            })
+            .and_then(|n| n.agent_path.as_deref())
+            .map(|p| format!("{p}/"))
+            .expect("missing settings-page-column");
+
+        let inner_seps: Vec<_> = nodes
+            .iter()
+            .filter(|n| {
+                n.role == "separator"
+                    && n.bounds.width > 0.0
+                    && n.bounds.height > 0.0
+                    && n.agent_path
+                        .as_deref()
+                        .is_some_and(|p| p.starts_with(&col_prefix))
+            })
+            .collect();
+        if (page, subtab) == (settings::Page::StreamExtend, 1) {
+            assert_eq!(
+                inner_seps.len(),
+                1,
+                "StreamExtend[1] (Integrations) should keep its single structural table-header separator: {inner_seps:#?}"
+            );
+        } else {
+            assert!(
+                inner_seps.is_empty(),
+                "{page:?}[{subtab}] should have no separators inside settings cards: {inner_seps:#?}"
+            );
+        }
+
+        let outer_rules = nodes
+            .iter()
+            .filter(|n| {
+                n.role == "separator"
+                    && n.bounds.width > 0.0
+                    && n.bounds.height > 0.0
+                    && n.agent_path
+                        .as_deref()
+                        .is_none_or(|p| !p.starts_with(&col_prefix))
+            })
+            .count();
+        assert!(
+            outer_rules >= 1,
+            "{page:?}[{subtab}] should keep the full-width page header rule"
+        );
+    }
+}
+
+#[test]
+fn single_line_settings_rows_keep_uniform_pitch() {
+    use nanatype::ui::{InputPopupPanel, input};
+
+    // 1. Settings window single-line rows (LookPlayback[3] Windows card mixes Switch, Select,
+    //    and Size inputs; About mixes text/badge/button rows) keep uniform compact control heights
+    //    and single-line row pitch.
+    let mut s = Settings::default();
+    s.general.onboarding_done = true;
+    let ui = Ui::new(Arc::new(s), common::skin("nanatype.halo"), Locale::ZhCn);
+    ui.settings_ui.page.set(settings::Page::LookPlayback);
+    ui.settings_ui.subtab.set(3);
+    let mut settings_session =
+        common::session()
+            .themed(false)
+            .locale(Locale::ZhCn)
+            .mount(920, 1200, move || settings::settings_window(ui));
+    for _ in 0..4 {
+        settings_session.flush().unwrap();
+    }
+    let win_nodes = settings_session.accessibility_dump();
+    let display_title = ui.now_t("windows-display");
+    let target_names: Vec<String> = ["windows-visible", "windows-lock", "windows-on-top"]
+        .into_iter()
+        .map(|key| {
+            ui.tr(
+                "windows-cell-name",
+                &[
+                    ("setting", ui.now_t(key).into()),
+                    ("window", display_title.clone().into()),
+                ],
+            )
+        })
+        .collect();
+    let mut win_controls: Vec<(f32, f32)> = target_names
+        .iter()
+        .map(|name| {
+            let n = win_nodes
+                .iter()
+                .find(|n| {
+                    matches!(n.role.as_str(), "switch" | "combo-box")
+                        && n.label.as_deref() == Some(name.as_str())
+                        && n.bounds.width > 0.0
+                        && n.bounds.height > 0.0
+                })
+                .unwrap_or_else(|| panic!("missing LookPlayback[3] control {name:?}"));
+            (n.bounds.y + n.bounds.height / 2.0, n.bounds.height)
+        })
+        .collect();
+    win_controls.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let min_ch = win_controls
+        .iter()
+        .map(|c| c.1)
+        .fold(f32::INFINITY, f32::min);
+    let max_ch = win_controls
+        .iter()
+        .map(|c| c.1)
+        .fold(f32::NEG_INFINITY, f32::max);
+    assert!(
+        (max_ch - min_ch) <= 1.0,
+        "Settings controls should share compact height: min={min_ch}, max={max_ch}, all={win_controls:?}"
+    );
+    let win_pitches: Vec<f32> = win_controls.windows(2).map(|p| p[1].0 - p[0].0).collect();
+    let min_wp = win_pitches.iter().copied().fold(f32::INFINITY, f32::min);
+    let max_wp = win_pitches
+        .iter()
+        .copied()
+        .fold(f32::NEG_INFINITY, f32::max);
+    assert!(
+        (34.0..=42.0).contains(&min_wp) && (max_wp - min_wp) <= 2.0,
+        "SettingsWindow switch/select single-line pitch should stay uniform: pitches={win_pitches:?}, controls={win_controls:?}"
+    );
+    let mut s2 = Settings::default();
+    s2.general.onboarding_done = true;
+    let ui2 = Ui::new(Arc::new(s2), common::skin("nanatype.halo"), Locale::ZhCn);
+    ui2.input.popup.set(InputPopupPanel::QuickSettings);
+    let mut quick_session =
+        common::session()
+            .themed(false)
+            .locale(Locale::ZhCn)
+            .mount(480, 560, move || input::input_window(ui2));
+    for _ in 0..4 {
+        quick_session.flush().unwrap();
+    }
+    let quick_nodes = quick_session.accessibility_dump();
+    let mut control_centers: Vec<f32> = quick_nodes
+        .iter()
+        .filter(|n| {
+            matches!(n.role.as_str(), "slider" | "switch")
+                && n.bounds.width > 0.0
+                && n.bounds.height > 0.0
+        })
+        .map(|n| n.bounds.y + n.bounds.height / 2.0)
+        .collect();
+    control_centers.sort_by(f32::total_cmp);
+    assert_eq!(
+        control_centers.len(),
+        5,
+        "expected 5 slider/switch rows in QuickSettings main card, got {control_centers:?}"
+    );
+    let pitches: Vec<f32> = control_centers.windows(2).map(|p| p[1] - p[0]).collect();
+    let min_pitch = pitches.iter().copied().fold(f32::INFINITY, f32::min);
+    let max_pitch = pitches.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+    assert!(
+        (34.0..=42.0).contains(&min_pitch) && (max_pitch - min_pitch) <= 2.0,
+        "QuickSettings row pitch should stay uniform across sliders and switches: pitches={pitches:?}, centers={control_centers:?}"
+    );
+
+    // 2. Output overlay card switches & OBS status row keep uniform ~40px pitch.
+    let mut s3 = Settings::default();
+    s3.general.onboarding_done = true;
+    let ui3 = Ui::new(Arc::new(s3), common::skin("nanatype.halo"), Locale::ZhCn);
+    ui3.input.popup.set(InputPopupPanel::Output);
+    let mut output_session =
+        common::session()
+            .themed(false)
+            .locale(Locale::ZhCn)
+            .mount(480, 560, move || input::input_window(ui3));
+    for _ in 0..4 {
+        output_session.flush().unwrap();
+    }
+    let output_nodes = output_session.accessibility_dump();
+    let spout = output_nodes
+        .iter()
+        .find(|n| {
+            n.agent_path
+                .as_deref()
+                .is_some_and(|p| p.rsplit('/').next() == Some("input-output-spout-toggle"))
+        })
+        .expect("missing input-output-spout-toggle");
+    let display = output_nodes
+        .iter()
+        .find(|n| {
+            n.agent_path
+                .as_deref()
+                .is_some_and(|p| p.rsplit('/').next() == Some("input-output-display-toggle"))
+        })
+        .expect("missing input-output-display-toggle");
+    let obs = output_nodes
+        .iter()
+        .find(|n| {
+            n.agent_path
+                .as_deref()
+                .is_some_and(|p| p.rsplit('/').next() == Some("input-output-obs-row"))
+        })
+        .expect("missing input-output-obs-row");
+    let spout_center = spout.bounds.y + spout.bounds.height / 2.0;
+    let display_center = display.bounds.y + display.bounds.height / 2.0;
+    let obs_center = obs.bounds.y + obs.bounds.height / 2.0;
+    let delta1 = display_center - spout_center;
+    let delta2 = obs_center - display_center;
+    assert!(
+        (34.0..=42.0).contains(&delta1)
+            && (34.0..=42.0).contains(&delta2)
+            && (delta1 - delta2).abs() <= 2.0,
+        "Output card rows should have uniform single-line pitch across switch and badge-only rows: delta1={delta1}, delta2={delta2}"
+    );
+    assert!(
+        (spout.bounds.height - display.bounds.height).abs() <= 0.5 && obs.bounds.height >= 34.0,
+        "Output row/switch heights should match and not collapse: spout={}, display={}, obs_row={}",
+        spout.bounds.height,
+        display.bounds.height,
+        obs.bounds.height
+    );
 }

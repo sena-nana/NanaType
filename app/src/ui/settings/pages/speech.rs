@@ -9,296 +9,276 @@ const HOTWORDS_MAX_H: f32 = 160.0;
 pub(super) fn settings(ui: Ui) -> AnyView {
     crate::ui::kit::sections((
         section_with(
-                ui,
-                "",
-                vec![
-                    (
-                        row(
-                            ui,
-                            "speech-input",
-                            Some("speech-background-hint"),
-                            listen_buttons(ui),
-                        ),
-                        None,
+            ui,
+            "",
+            vec![
+                (
+                    row(
+                        ui,
+                        "speech-input",
+                        Some("speech-background-hint"),
+                        listen_buttons(ui),
                     ),
-                    shown_if(block(crate::ui::speech::status_text(ui)), move || {
-                        crate::ui::speech::has_status(ui)
-                    }),
-                    (
-                        row(
-                            ui,
-                            "speech-mode",
-                            Some("speech-mode-hint"),
-                            crate::ui::speech::mode(ui),
-                        ),
-                        None,
+                    None,
+                ),
+                shown_if(block(crate::ui::speech::status_text(ui)), move || {
+                    crate::ui::speech::has_status(ui)
+                }),
+                (
+                    row(
+                        ui,
+                        "speech-mode",
+                        Some("speech-mode-hint"),
+                        crate::ui::speech::mode(ui),
                     ),
-                    (
-                        row(
+                    None,
+                ),
+                (
+                    row(
+                        ui,
+                        "speech-silence",
+                        Some("speech-silence-hint"),
+                        number_unit(
                             ui,
-                            "speech-silence",
-                            Some("speech-silence-hint"),
-                            number_unit(
+                            (1.0, 10.0),
+                            "unit-seconds",
+                            |s| f64::from(s.speech.silence_seconds),
+                            |s, v| s.speech.silence_seconds = v.round() as u32,
+                        ),
+                    ),
+                    None,
+                ),
+            ],
+        ),
+        section_tools(
+            ui,
+            "speech-recognition",
+            vec![tool(ui, ti::REFRESH, "speech-refresh", || {
+                Msg::Speech(SpeechMsg::Refresh)
+            })],
+            vec![
+                (
+                    row(
+                        ui,
+                        "speech-backend",
+                        Some("speech-backend-hint"),
+                        select(
+                            ui,
+                            select_keys(
                                 ui,
-                                (1.0, 10.0),
-                                "unit-seconds",
-                                |s| f64::from(s.speech.silence_seconds),
-                                |s, v| s.speech.silence_seconds = v.round() as u32,
+                                &[
+                                    ("auto", "speech-backend-auto"),
+                                    ("system", "speech-backend-system"),
+                                    ("local", "speech-backend-local"),
+                                    ("web", "speech-backend-web"),
+                                ],
                             ),
+                            |s| {
+                                match s.speech.backend {
+                                    SpeechBackend::Auto => "auto",
+                                    SpeechBackend::System => "system",
+                                    SpeechBackend::Local => "local",
+                                    SpeechBackend::Web => "web",
+                                }
+                                .into()
+                            },
+                            |s, v| {
+                                s.speech.backend = match v {
+                                    "system" => SpeechBackend::System,
+                                    "local" => SpeechBackend::Local,
+                                    "web" => SpeechBackend::Web,
+                                    _ => SpeechBackend::Auto,
+                                };
+                                if s.speech.backend == SpeechBackend::System
+                                    && s.speech.language.as_deref() == Some("auto")
+                                {
+                                    s.speech.language = None;
+                                }
+                            },
                         ),
-                        None,
                     ),
-                ],
-            ),
-            section_tools(
-                ui,
-                "speech-recognition",
-                vec![tool(ui, ti::REFRESH, "speech-refresh", || {
-                    Msg::Speech(SpeechMsg::Refresh)
-                })],
-                vec![
-                    (
-                        row(
+                    None,
+                ),
+                shown_if(web_notice_row(ui), move || {
+                    ui.settings.with(|s| s.speech.backend == SpeechBackend::Web)
+                }),
+                shown_if(
+                    row(
+                        ui,
+                        "speech-preset",
+                        Some("speech-preset-hint"),
+                        select(
                             ui,
-                            "speech-backend",
-                            Some("speech-backend-hint"),
-                            select(
+                            select_keys(
                                 ui,
-                                select_keys(
-                                    ui,
-                                    &[
-                                        ("auto", "speech-backend-auto"),
-                                        ("system", "speech-backend-system"),
-                                        ("local", "speech-backend-local"),
-                                        ("web", "speech-backend-web"),
-                                    ],
-                                ),
-                                |s| {
-                                    match s.speech.backend {
-                                        SpeechBackend::Auto => "auto",
-                                        SpeechBackend::System => "system",
-                                        SpeechBackend::Local => "local",
-                                        SpeechBackend::Web => "web",
-                                    }
-                                    .into()
-                                },
-                                |s, v| {
-                                    s.speech.backend = match v {
-                                        "system" => SpeechBackend::System,
-                                        "local" => SpeechBackend::Local,
-                                        "web" => SpeechBackend::Web,
-                                        _ => SpeechBackend::Auto,
-                                    };
-                                    if s.speech.backend == SpeechBackend::System
-                                        && s.speech.language.as_deref() == Some("auto")
-                                    {
-                                        s.speech.language = None;
-                                    }
-                                },
+                                &[
+                                    ("sense_voice_int8", "speech-preset-sensevoice"),
+                                    ("whisper_base_int8", "speech-preset-whisper"),
+                                    ("qwen3_asr_int8", "speech-preset-qwen3"),
+                                ],
                             ),
+                            |s| {
+                                match s.speech.preset {
+                                    SpeechModelPreset::SenseVoiceInt8 => "sense_voice_int8",
+                                    SpeechModelPreset::WhisperBaseInt8 => "whisper_base_int8",
+                                    SpeechModelPreset::Qwen3AsrInt8 => "qwen3_asr_int8",
+                                }
+                                .into()
+                            },
+                            |s, v| {
+                                s.speech.preset = match v {
+                                    "whisper_base_int8" => SpeechModelPreset::WhisperBaseInt8,
+                                    "qwen3_asr_int8" => SpeechModelPreset::Qwen3AsrInt8,
+                                    _ => SpeechModelPreset::SenseVoiceInt8,
+                                };
+                            },
                         ),
-                        None,
                     ),
-                    shown_if(web_notice_row(ui), move || {
-                        ui.settings.with(|s| s.speech.backend == SpeechBackend::Web)
-                    }),
-                    shown_if(
-                        row(
-                            ui,
-                            "speech-preset",
-                            Some("speech-preset-hint"),
-                            select(
-                                ui,
-                                select_keys(
-                                    ui,
-                                    &[
-                                        ("sense_voice_int8", "speech-preset-sensevoice"),
-                                        ("whisper_base_int8", "speech-preset-whisper"),
-                                        ("qwen3_asr_int8", "speech-preset-qwen3"),
-                                    ],
-                                ),
-                                |s| {
-                                    match s.speech.preset {
-                                        SpeechModelPreset::SenseVoiceInt8 => "sense_voice_int8",
-                                        SpeechModelPreset::WhisperBaseInt8 => "whisper_base_int8",
-                                        SpeechModelPreset::Qwen3AsrInt8 => "qwen3_asr_int8",
-                                    }
-                                    .into()
-                                },
-                                |s, v| {
-                                    s.speech.preset = match v {
-                                        "whisper_base_int8" => SpeechModelPreset::WhisperBaseInt8,
-                                        "qwen3_asr_int8" => SpeechModelPreset::Qwen3AsrInt8,
-                                        _ => SpeechModelPreset::SenseVoiceInt8,
-                                    };
-                                },
-                            ),
-                        ),
-                        move || {
-                            ui.settings.with(|s| {
-                                matches!(
-                                    s.speech.backend,
-                                    SpeechBackend::Auto | SpeechBackend::Local
-                                )
-                            })
-                        },
-                    ),
-                    shown_if(preset_manage_row(ui), move || {
+                    move || {
                         ui.settings.with(|s| {
-                            matches!(
-                                s.speech.backend,
-                                SpeechBackend::Auto | SpeechBackend::Local
-                            )
+                            matches!(s.speech.backend, SpeechBackend::Auto | SpeechBackend::Local)
                         })
-                    }),
-                    shown_if(
-                        row(
+                    },
+                ),
+                shown_if(preset_manage_row(ui), move || {
+                    ui.settings.with(|s| {
+                        matches!(s.speech.backend, SpeechBackend::Auto | SpeechBackend::Local)
+                    })
+                }),
+                shown_if(
+                    row(
+                        ui,
+                        "speech-download-source",
+                        Some("speech-download-source-hint"),
+                        select(
                             ui,
-                            "speech-download-source",
-                            Some("speech-download-source-hint"),
-                            select(
+                            select_keys(
                                 ui,
-                                select_keys(
-                                    ui,
-                                    &[
-                                        ("auto", "speech-download-source-auto"),
-                                        ("china_mirror", "speech-download-source-china"),
-                                        ("direct", "speech-download-source-direct"),
-                                    ],
-                                ),
-                                |s| {
-                                    match s.speech.download_source {
-                                        SpeechDownloadSource::Auto => "auto",
-                                        SpeechDownloadSource::ChinaMirror => "china_mirror",
-                                        SpeechDownloadSource::Direct => "direct",
-                                    }
-                                    .into()
-                                },
-                                |s, v| {
-                                    s.speech.download_source = match v {
-                                        "china_mirror" => SpeechDownloadSource::ChinaMirror,
-                                        "direct" => SpeechDownloadSource::Direct,
-                                        _ => SpeechDownloadSource::Auto,
-                                    };
-                                },
+                                &[
+                                    ("auto", "speech-download-source-auto"),
+                                    ("china_mirror", "speech-download-source-china"),
+                                    ("direct", "speech-download-source-direct"),
+                                ],
                             ),
+                            |s| {
+                                match s.speech.download_source {
+                                    SpeechDownloadSource::Auto => "auto",
+                                    SpeechDownloadSource::ChinaMirror => "china_mirror",
+                                    SpeechDownloadSource::Direct => "direct",
+                                }
+                                .into()
+                            },
+                            |s, v| {
+                                s.speech.download_source = match v {
+                                    "china_mirror" => SpeechDownloadSource::ChinaMirror,
+                                    "direct" => SpeechDownloadSource::Direct,
+                                    _ => SpeechDownloadSource::Auto,
+                                };
+                            },
                         ),
-                        move || {
-                            ui.settings.with(|s| {
-                                matches!(
-                                    s.speech.backend,
-                                    SpeechBackend::Auto | SpeechBackend::Local
-                                )
-                            })
-                        },
                     ),
-                    shown_if(
-                        row_tip(
+                    move || {
+                        ui.settings.with(|s| {
+                            matches!(s.speech.backend, SpeechBackend::Auto | SpeechBackend::Local)
+                        })
+                    },
+                ),
+                shown_if(
+                    row_tip(
+                        ui,
+                        "speech-download-proxy",
+                        "speech-download-proxy-hint",
+                        code_text(
                             ui,
-                            "speech-download-proxy",
-                            "speech-download-proxy-hint",
-                            code_text(
-                                ui,
-                                ui.now_t("speech-download-proxy-placeholder"),
-                                field::MD,
-                                |s| s.speech.download_proxy.clone(),
-                                |s, v| s.speech.download_proxy = v,
-                            ),
+                            ui.now_t("speech-download-proxy-placeholder"),
+                            field::MD,
+                            |s| s.speech.download_proxy.clone(),
+                            |s, v| s.speech.download_proxy = v,
                         ),
-                        move || {
-                            ui.settings.with(|s| {
-                                matches!(
-                                    s.speech.backend,
-                                    SpeechBackend::Auto | SpeechBackend::Local
-                                )
-                            })
-                        },
                     ),
-                    (footprint_row(ui), None),
-                    shown_if(
-                        row(
-                            ui,
-                            "speech-device",
-                            None,
-                            live_select(
-                                ui,
-                                move || {
-                                    let chosen = ui.settings.with(|s| s.speech.device.clone());
-                                    let mut options =
-                                        vec![(String::new(), ui.now_t("speech-device-default"))];
-                                    let devices = ui.speech.with(|s| s.inventory.devices.clone());
-                                    options.extend(
-                                        devices.iter().map(|n| (n.clone(), n.clone())),
-                                    );
-                                    if let Some(saved) = chosen
-                                        && !saved.is_empty()
-                                        && !devices.iter().any(|n| n == &saved)
-                                    {
-                                        options.push((saved.clone(), saved));
-                                    }
-                                    options
-                                },
-                                |s| s.speech.device.clone().unwrap_or_default(),
-                                |s, v| s.speech.device = (!v.is_empty()).then(|| v.into()),
-                            ),
-                        ),
-                        move || ui.settings.with(|s| s.speech.backend != SpeechBackend::Web),
-                    ),
-                    (
-                        row(
-                            ui,
-                            "speech-language",
-                            Some("speech-language-hint"),
-                            live_select(
-                                ui,
-                                move || {
-                                    let (backend, preset) =
-                                        ui.settings.with(|s| (s.speech.backend, s.speech.preset));
-                                    let mut options =
-                                        vec![(String::new(), ui.now_t("speech-language-default"))];
-                                    options.extend(
-                                        [
-                                            ("zh-CN", "中文"),
-                                            ("en-US", "English"),
-                                            ("ja-JP", "日本語"),
-                                        ]
-                                        .map(|(v, l)| (v.to_string(), l.to_string())),
-                                    );
-                                    if backend != SpeechBackend::System {
-                                        options.push((
-                                            "auto".into(),
-                                            ui.now_t("speech-language-auto"),
-                                        ));
-                                        for (code, label) in
-                                            nanatype_speech::local_languages_for(preset)
-                                        {
-                                            if !options.iter().any(|(v, _)| *v == code) {
-                                                options.push((code, label));
-                                            }
-                                        }
-                                    }
-                                    if backend != SpeechBackend::Local {
-                                        let languages = ui
-                                            .speech
-                                            .with(|s| s.inventory.system_languages.clone());
-                                        for tag in languages {
-                                            if !options.iter().any(|(v, _)| *v == tag) {
-                                                options.push((tag.clone(), tag));
-                                            }
-                                        }
-                                    }
-                                    options
-                                },
-                                |s| s.speech.language.clone().unwrap_or_default(),
-                                |s, v| s.speech.language = (!v.is_empty()).then(|| v.into()),
-                            ),
-                        ),
+                    move || {
+                        ui.settings.with(|s| {
+                            matches!(s.speech.backend, SpeechBackend::Auto | SpeechBackend::Local)
+                        })
+                    },
+                ),
+                (footprint_row(ui), None),
+                shown_if(
+                    row(
+                        ui,
+                        "speech-device",
                         None,
+                        live_select(
+                            ui,
+                            move || {
+                                let chosen = ui.settings.with(|s| s.speech.device.clone());
+                                let mut options =
+                                    vec![(String::new(), ui.now_t("speech-device-default"))];
+                                let devices = ui.media.speech.with(|s| s.inventory.devices.clone());
+                                options.extend(devices.iter().map(|n| (n.clone(), n.clone())));
+                                if let Some(saved) = chosen
+                                    && !saved.is_empty()
+                                    && !devices.iter().any(|n| n == &saved)
+                                {
+                                    options.push((saved.clone(), saved));
+                                }
+                                options
+                            },
+                            |s| s.speech.device.clone().unwrap_or_default(),
+                            |s, v| s.speech.device = (!v.is_empty()).then(|| v.into()),
+                        ),
                     ),
-                ],
-            ),
-            style_section(ui),
-            tts(ui),
+                    move || ui.settings.with(|s| s.speech.backend != SpeechBackend::Web),
+                ),
+                (
+                    row(
+                        ui,
+                        "speech-language",
+                        Some("speech-language-hint"),
+                        live_select(
+                            ui,
+                            move || {
+                                let (backend, preset) =
+                                    ui.settings.with(|s| (s.speech.backend, s.speech.preset));
+                                let mut options =
+                                    vec![(String::new(), ui.now_t("speech-language-default"))];
+                                options.extend(
+                                    [("zh-CN", "中文"), ("en-US", "English"), ("ja-JP", "日本語")]
+                                        .map(|(v, l)| (v.to_string(), l.to_string())),
+                                );
+                                if backend != SpeechBackend::System {
+                                    options.push(("auto".into(), ui.now_t("speech-language-auto")));
+                                    for (code, label) in
+                                        nanatype_speech::local_languages_for(preset)
+                                    {
+                                        if !options.iter().any(|(v, _)| *v == code) {
+                                            options.push((code, label));
+                                        }
+                                    }
+                                }
+                                if backend != SpeechBackend::Local {
+                                    let languages = ui
+                                        .media
+                                        .speech
+                                        .with(|s| s.inventory.system_languages.clone());
+                                    for tag in languages {
+                                        if !options.iter().any(|(v, _)| *v == tag) {
+                                            options.push((tag.clone(), tag));
+                                        }
+                                    }
+                                }
+                                options
+                            },
+                            |s| s.speech.language.clone().unwrap_or_default(),
+                            |s, v| s.speech.language = (!v.is_empty()).then(|| v.into()),
+                        ),
+                    ),
+                    None,
+                ),
+            ],
+        ),
+        style_section(ui),
+        tts(ui),
     ))
 }
 
@@ -307,7 +287,7 @@ fn web_notice_row(ui: Ui) -> Row {
         move || {
             (
                 ui.locale.get(),
-                ui.speech.with(|s| s.web_bridge_url.clone()),
+                ui.media.speech.with(|s| s.web_bridge_url.clone()),
             )
         },
         move |(_, url)| {
@@ -379,12 +359,17 @@ fn preset_manage_row(ui: Ui) -> Row {
             (
                 ui.locale.get(),
                 ui.settings.with(|s| s.speech.preset),
-                ui.speech.with(|s| (s.downloading.clone(), s.preset_ready)),
+                ui.media
+                    .speech
+                    .with(|s| (s.downloading.clone(), s.preset_ready)),
             )
         },
         move |(_, preset, (downloading, _))| {
             let preset = *preset;
-            let ready = ui.speech.with_untracked(|s| s.preset_is_ready(preset));
+            let ready = ui
+                .media
+                .speech
+                .with_untracked(|s| s.preset_is_ready(preset));
             let is_downloading = downloading.is_some();
             let status_text = if let Some(dl) = downloading.as_ref() {
                 crate::app::speech::format_download_progress(ui, dl)
@@ -615,9 +600,7 @@ fn hotword_chips(ui: Ui) -> Row {
                         l.min_height = Some(LengthSpec::Px(0.0));
                     }),
             )
-            .children(
-                widget(Stack::row(0.0).gap_step(gap::step::TIGHT).wrap(true)).children(chips),
-            )
+            .children(widget(Stack::row(0.0).gap_step(gap::step::TIGHT).wrap(true)).children(chips))
             .into_any()
         },
     ))
@@ -629,7 +612,7 @@ fn style_summary_row(ui: Ui) -> Row {
             (
                 ui.locale.get(),
                 ui.settings.with(|s| s.speech.style.max_vocab_size),
-                ui.speech.with(|s| (s.learned_count, s.vocab_count)),
+                ui.media.speech.with(|s| (s.learned_count, s.vocab_count)),
             )
         },
         move |(_, limit, (learned, vocab))| {
@@ -673,7 +656,7 @@ fn style_summary_row(ui: Ui) -> Row {
 fn tts(ui: Ui) -> AnyView {
     // Only the interface language's voices at first; fall back to all if none match.
     let preferred = primary(ui.locale.get_untracked().tag()).to_owned();
-    let initial = ui.tts_voices.with_untracked(|voices| {
+    let initial = ui.media.tts_voices.with_untracked(|voices| {
         if voices.is_empty() || voices.iter().any(|v| primary(&v.language) == preferred) {
             preferred
         } else {
@@ -714,7 +697,7 @@ fn tts(ui: Ui) -> AnyView {
                 .enumerate()
                 .map(|(i, name)| character_voice(ui, filter, i, name))
                 .collect();
-            Row::inset(widget(Stack::column(0.0)).children(divided(rows)))
+            Row::inset(widget(Stack::column(0.0)).children(crate::ui::kit::rows(rows)))
         },
     ));
     let bottom_rows = vec![
@@ -751,9 +734,7 @@ fn tts(ui: Ui) -> AnyView {
             info_tip(ui, "tts-hint"),
             tool(ui, ti::REFRESH, "tts-refresh", || Msg::Tts(TtsMsg::Refresh)),
             widget(Stack::row(0.0))
-                .visible(move || {
-                    nanatype_tts::Tts::available() && ui.settings.with(|s| enabled(s))
-                })
+                .visible(move || nanatype_tts::Tts::available() && ui.settings.with(|s| enabled(s)))
                 .children(tool(ui, ti::PLAYER_PLAY, "tts-test", || {
                     Msg::Tts(TtsMsg::Test(None))
                 }))
@@ -780,6 +761,7 @@ fn primary(tag: &str) -> &str {
 fn language_filter(ui: Ui, filter: Signal<String>) -> AnyView {
     let build = move || -> Vec<SelectOption> {
         let mut languages: Vec<String> = ui
+            .media
             .tts_voices
             .with(|v| v.iter().map(|v| primary(&v.language).to_owned()).collect());
         languages.sort();
@@ -828,7 +810,7 @@ fn voice_options(
     let chosen = ui.settings.with(|s| chosen(s));
     let label = |v: &Voice| format!("{} · {}", v.name, v.language);
     let mut options = vec![(String::new(), ui.now_t(default_key))];
-    ui.tts_voices.with(|voices| {
+    ui.media.tts_voices.with(|voices| {
         options.extend(
             voices
                 .iter()
@@ -906,7 +888,7 @@ fn character_voice(ui: Ui, filter: Signal<String>, i: usize, name: &str) -> Row 
 /// so the row's control slot keeps its size as the phase changes.
 fn listen_buttons(ui: Ui) -> AnyView {
     use nanatype_speech::controller::Phase;
-    let phase = move || ui.speech.with(|s| s.phase);
+    let phase = move || ui.media.speech.with(|s| s.phase);
     widget(
         Stack::row(0.0)
             .gap_step(gap::step::CONTROL)

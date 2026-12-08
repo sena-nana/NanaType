@@ -6,7 +6,6 @@ members = [
     "crates/markup",
     "crates/playback",
     "crates/theme",
-    "crates/i18n",
     "crates/settings",
     "crates/audio",
     "crates/speech",
@@ -19,9 +18,7 @@ members = [
     "crates/plugins",
     "crates/secrets",
     "crates/update",
-    "crates/frame",
-    "crates/scheduling",
-    "crates/textmatch",
+    "crates/stickers",
     "app",
 ]
 default-members = ["app"]
@@ -39,7 +36,6 @@ nanatype-markup = { path = "crates/markup" }
 nanatype-playback = { path = "crates/playback" }
 # Without default features: the app turns `builtin-fonts` on (or off).
 nanatype-theme = { path = "crates/theme", default-features = false }
-nanatype-i18n = { path = "crates/i18n" }
 nanatype-settings = { path = "crates/settings" }
 nanatype-audio = { path = "crates/audio" }
 nanatype-speech = { path = "crates/speech" }
@@ -52,16 +48,14 @@ nanatype-core = { path = "crates/core" }
 nanatype-plugins = { path = "crates/plugins" }
 nanatype-secrets = { path = "crates/secrets" }
 nanatype-update = { path = "crates/update" }
-nanatype-frame = { path = "crates/frame" }
-nanatype-scheduling = { path = "crates/scheduling" }
-nanatype-textmatch = { path = "crates/textmatch" }
-nana-ui-platform = { git = "https://github.com/sena-nana/NanaUI", rev = "ad34011f1f93b7f0aeca68f30234adee8bbded66", default-features = false }
-nana-ui-core = { git = "https://github.com/sena-nana/NanaUI", rev = "ad34011f1f93b7f0aeca68f30234adee8bbded66", default-features = false }
-nana-text = { git = "https://github.com/sena-nana/NanaUI", rev = "ad34011f1f93b7f0aeca68f30234adee8bbded66" }
+nanatype-stickers = { path = "crates/stickers" }
+nana-ui-platform = { git = "https://github.com/sena-nana/NanaUI", rev = "760f04b22f91442a330c53e33ce5e13bfc1c5d07", default-features = false }
+nana-ui-core = { git = "https://github.com/sena-nana/NanaUI", rev = "760f04b22f91442a330c53e33ce5e13bfc1c5d07", default-features = false }
+nana-text = { git = "https://github.com/sena-nana/NanaUI", rev = "760f04b22f91442a330c53e33ce5e13bfc1c5d07" }
 # The same source as nana-ui's, so both see one diagnostics runtime.
-nana-diagnostics = { git = "https://github.com/sena-nana/NanaUI", rev = "ad34011f1f93b7f0aeca68f30234adee8bbded66" }
-nana-ui-devtools = { git = "https://github.com/sena-nana/NanaUI", rev = "ad34011f1f93b7f0aeca68f30234adee8bbded66" }
-nana-ui = { git = "https://github.com/sena-nana/NanaUI", rev = "ad34011f1f93b7f0aeca68f30234adee8bbded66", default-features = false, features = [
+nana-diagnostics = { git = "https://github.com/sena-nana/NanaUI", rev = "760f04b22f91442a330c53e33ce5e13bfc1c5d07" }
+nana-ui-devtools = { git = "https://github.com/sena-nana/NanaUI", rev = "760f04b22f91442a330c53e33ce5e13bfc1c5d07" }
+nana-ui = { git = "https://github.com/sena-nana/NanaUI", rev = "760f04b22f91442a330c53e33ce5e13bfc1c5d07", default-features = false, features = [
     "hosted",
     "bundled-fonts",
     "wgpu-interop",
@@ -75,10 +69,10 @@ nana-ui = { git = "https://github.com/sena-nana/NanaUI", rev = "ad34011f1f93b7f0
     "svg",
     "image-codecs-extra",
 ] }
-# NanaUI's own WGPU and Naga. Members name the backends (nanatype-frame does)
+# NanaUI's own WGPU and Naga. Members name the backends (`app` does)
 # instead of taking every one through nana-ui's `wgpu-backends`.
-wgpu = { package = "nana-wgpu", git = "https://github.com/sena-nana/NanaUI", rev = "ad34011f1f93b7f0aeca68f30234adee8bbded66", default-features = false, features = ["wgsl"] }
-naga = { package = "nana-naga", git = "https://github.com/sena-nana/NanaUI", rev = "ad34011f1f93b7f0aeca68f30234adee8bbded66", default-features = false }
+wgpu = { package = "nana-wgpu", git = "https://github.com/sena-nana/NanaUI", rev = "760f04b22f91442a330c53e33ce5e13bfc1c5d07", default-features = false, features = ["wgsl"] }
+naga = { package = "nana-naga", git = "https://github.com/sena-nana/NanaUI", rev = "760f04b22f91442a330c53e33ce5e13bfc1c5d07", default-features = false }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 unicode-segmentation = "1"

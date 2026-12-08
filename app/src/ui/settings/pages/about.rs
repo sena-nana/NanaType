@@ -97,7 +97,7 @@ fn identity(ui: Ui) -> Vec<(Row, Shown)> {
 #[cfg(feature = "updates")]
 fn update_row(ui: Ui) -> Row {
     Row::inset(widget(Stack::column(0.0)).children(dynamic(
-        move || ui.update.get(),
+        move || ui.status.update.get(),
         move |state| update_status(ui, state),
     )))
 }
@@ -107,7 +107,7 @@ fn update_status(ui: Ui, state: &crate::app::update::State) -> Row {
     use crate::app::update::State;
     use nanatype_update::Kind;
     let locale = ui.locale.get_untracked();
-    let tr = |key: &str, args: &[(&str, nanatype_i18n::Arg<'_>)]| I18N.tr_in(locale, key, args);
+    let tr = |key: &str, args: &[(&str, crate::i18n::Arg<'_>)]| I18N.tr_in(locale, key, args);
     let check = || button(ui, "update-check", || Msg::Update(UpdateMsg::Check));
     let (title, detail, buttons) = match state {
         State::Idle => (ui.now_t("about-update"), None, vec![check()]),
@@ -195,10 +195,7 @@ fn local(ui: Ui) -> Vec<Row> {
             ui,
             "about-folders",
             Some("about-logs-hint"),
-            controls(vec![
-                folder("about-data", data),
-                folder("about-logs", logs),
-            ]),
+            controls(vec![folder("about-data", data), folder("about-logs", logs)]),
         ),
         toggle_row!(ui, "about-verbose-logs", diagnostics.verbose),
         row(
@@ -219,15 +216,8 @@ fn local(ui: Ui) -> Vec<Row> {
                     .size(ControlSize::Small),
             )
             .key("about-setup-guide-btn")
-            .on_cx(move |_, _: &Activate, cx| {
-                ui.onboard_step.set(0);
-                ui.onboard_completed.set(0);
-                crate::ui::InputPopupPanel::None.show(ui, cx);
-                cx.dispatch_program_all(edit(|s| {
-                    s.general.onboarding_done = false;
-                    s.general.onboarding_step = 0;
-                    s.overlays.display.visible = true;
-                }));
+            .on_cx(|_, _: &Activate, cx| {
+                cx.dispatch_program_all(Msg::Window(WindowMsg::RestartOnboarding));
                 cx.dispatch_program_all(Msg::Window(WindowMsg::Show(WindowKind::Input)));
             })
             .into_any(),
@@ -286,11 +276,11 @@ fn notices(ui: Ui) -> Vec<(Row, Shown)> {
 fn licences(ui: Ui) -> Vec<(Row, Shown)> {
     let entries = vec![
         (
-            crate::distribution::LICENSE_LABEL,
+            crate::LICENSE_LABEL,
             "about-license-project",
             HOMEPAGE,
             None,
-            crate::distribution::LICENSE_TEXT,
+            crate::LICENSE_TEXT,
         ),
         (
             "jim-ph · Vintage Keyboard · CC0-1.0",

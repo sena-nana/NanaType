@@ -26,8 +26,8 @@ pub(super) fn status_content(ui: Ui) -> AnyView {
     }
     // Notices show as toasts above this line; queued count shows on the floating playback pill.
     let key = move || {
-        let diag = ui.diagnostics.with(|d| d.first().cloned());
-        (diag, ui.draft_alerts.get(), ui.locale.get())
+        let diag = ui.status.diagnostics.with(|d| d.first().cloned());
+        (diag, ui.input.draft_alerts.get(), ui.locale.get())
     };
     let line = dynamic(key, move |k| {
         let (diag, alerts, locale) = k.clone();
@@ -72,7 +72,7 @@ pub(super) fn status_content(ui: Ui) -> AnyView {
 /// Banner shown when Twitch live chat outgoing sync is active.
 fn twitch_outgoing_banner(ui: Ui) -> AnyView {
     dynamic(
-        move || (ui.locale.get(), ui.twitch.get().connection.clone()),
+        move || (ui.locale.get(), ui.chat.twitch.get().connection.clone()),
         move |(_, connection)| {
             let channel = match connection {
                 nanatype_twitch::ConnectionState::Connected(room) => format!("#{}", room.login),
@@ -128,7 +128,7 @@ fn twitch_outgoing_banner(ui: Ui) -> AnyView {
             .into_any()
         },
     )
-    .visible(move || ui.twitch.with(|t| t.sending))
+    .visible(move || ui.chat.twitch.with(|t| t.sending))
     .into_any()
 }
 
@@ -136,7 +136,7 @@ fn twitch_outgoing_banner(ui: Ui) -> AnyView {
 /// button that drops it.
 fn reply_bar(ui: Ui) -> AnyView {
     dynamic(
-        move || (ui.reply.get(), ui.chrome()),
+        move || (ui.chat.reply.get(), ui.chrome()),
         move |(reply, _)| {
             let Some(reply) = reply else {
                 return widget(Stack::row(0.0)).into_any();
@@ -282,7 +282,7 @@ fn no_output_banner(ui: Ui) -> AnyView {
             .into_any()
         },
     )
-    .visible(move || ui.input_no_output_hint.get())
+    .visible(move || ui.input.no_output_hint.get())
     .into_any()
 }
 
@@ -290,10 +290,17 @@ fn no_output_banner(ui: Ui) -> AnyView {
 /// showing or hiding playback controls never shifts layout).
 fn playback_pill(ui: Ui) -> AnyView {
     let active = move || {
-        ui.playback_status.get() != nanatype_core::PlaybackStatus::Idle || ui.queued.get() > 0
+        ui.status.playback.get() != nanatype_core::PlaybackStatus::Idle
+            || ui.status.queued.get() > 0
     };
     let pill_body = dynamic(
-        move || (ui.locale.get(), ui.playback_status.get(), ui.queued.get()),
+        move || {
+            (
+                ui.locale.get(),
+                ui.status.playback.get(),
+                ui.status.queued.get(),
+            )
+        },
         move |(_, status, queued)| {
             use nanatype_core::PlaybackStatus;
             let (status_key, tone) = match *status {
@@ -358,9 +365,7 @@ fn playback_pill(ui: Ui) -> AnyView {
                             .size(ControlSize::Small),
                     )
                     .key("input-playback-continue")
-                    .on_cx(|_, _: &Activate, cx| {
-                        cx.dispatch_program_all(Msg::Core(Cmd::Continue))
-                    })
+                    .on_cx(|_, _: &Activate, cx| cx.dispatch_program_all(Msg::Core(Cmd::Continue)))
                 }),
                 show_skip.then(|| {
                     widget(
@@ -382,9 +387,7 @@ fn playback_pill(ui: Ui) -> AnyView {
                             .size(ControlSize::Small),
                     )
                     .key("input-playback-replay")
-                    .on_cx(|_, _: &Activate, cx| {
-                        cx.dispatch_program_all(Msg::Core(Cmd::Replay))
-                    })
+                    .on_cx(|_, _: &Activate, cx| cx.dispatch_program_all(Msg::Core(Cmd::Replay)))
                 }),
                 crate::ui::kit::vrule(),
                 widget(
@@ -395,9 +398,7 @@ fn playback_pill(ui: Ui) -> AnyView {
                         .size(ControlSize::Small),
                 )
                 .key("input-playback-clear")
-                .on_cx(|_, _: &Activate, cx| {
-                    cx.dispatch_program_all(Msg::Core(Cmd::ClearDisplay))
-                }),
+                .on_cx(|_, _: &Activate, cx| cx.dispatch_program_all(Msg::Core(Cmd::ClearDisplay))),
             ))
             .into_any()
         },
@@ -423,7 +424,7 @@ fn playback_pill(ui: Ui) -> AnyView {
 }
 
 fn chat_expanded(ui: Ui) -> bool {
-    !ui.settings.with(|s| s.general.onboarding_done) || ui.input_chat_open.get()
+    !ui.settings.with(|s| s.general.onboarding_done) || ui.input.chat_open.get()
 }
 
 /// The draft inside the composer card, its events sent to the session.
@@ -440,7 +441,7 @@ fn editor_area(ui: Ui, editor: EntityRef<RichTextEditor>, inert: bool) -> AnyVie
                     Msg::Host(HostMsg::EditorContext { x, y, keyboard })
                 }
                 EditorEvent::Changed(rich) => {
-                    ui.draft_fence.with_untracked(|f| f.bump_version());
+                    ui.input.draft_fence.with_untracked(|f| f.bump_version());
                     Msg::Editor(EditorMsg::Changed(rich))
                 }
                 EditorEvent::Selection(selection) => Msg::Editor(EditorMsg::Selection(selection)),
@@ -486,7 +487,7 @@ pub fn input_window(ui: Ui) -> WithRefs<impl IntoView, (EditorRef, ToastsRef)> {
         l.overflow_y = OverflowSpec::Hidden;
     }))
     .key("input-chat-pane")
-    .visible(move || ui.settings.with(|s| s.general.onboarding_done) && ui.input_chat_open.get())
+    .visible(move || ui.settings.with(|s| s.general.onboarding_done) && ui.input.chat_open.get())
     .children(super::super::danmaku::chat_feed_body(ui));
 
     let reply_row = widget(
@@ -499,7 +500,7 @@ pub fn input_window(ui: Ui) -> WithRefs<impl IntoView, (EditorRef, ToastsRef)> {
             }),
     )
     .key("input-reply-row")
-    .visible(move || ui.reply.with(Option::is_some))
+    .visible(move || ui.chat.reply.with(Option::is_some))
     .children(reply_bar(ui));
 
     let apply_expand = |l: &mut nana_ui_core::LayoutStyle, expand: bool| {
@@ -645,11 +646,11 @@ pub fn input_window(ui: Ui) -> WithRefs<impl IntoView, (EditorRef, ToastsRef)> {
         *root = next;
     })
     .on(move |event: &SizeChanged| {
-        if ui.input_width.get_untracked() != event.width {
-            ui.input_width.set(event.width);
+        if ui.input.width.get_untracked() != event.width {
+            ui.input.width.set(event.width);
         }
-        if ui.input_height.get_untracked() != event.height {
-            ui.input_height.set(event.height);
+        if ui.input.height.get_untracked() != event.height {
+            ui.input.height.set(event.height);
         }
     })
     .children((

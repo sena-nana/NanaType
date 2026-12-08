@@ -10,12 +10,12 @@ use nana_ui::{
     RenderTargetId, ScenePaintViewport, SceneWgpuPainter, wgpu,
 };
 use nana_ui_devtools::agent::RuntimeAgentSession;
+use nanatype::i18n::Locale;
 use nanatype::{
     clock,
     ui::{Ui, dialogue, history, shader_effects, sweep},
 };
 use nanatype_core::{Cmd, Core};
-use nanatype_i18n::Locale;
 use nanatype_theme::SkinRegistry;
 use std::{
     sync::Arc,

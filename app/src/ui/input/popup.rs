@@ -6,8 +6,8 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use nana_ui::ButtonKind;
 use nana_ui::runtime::view::{AnyView, IntoView, computed, dynamic, on_mount, widget};
 use nana_ui::runtime::{
-    Activate, Button, MutationQueue, Popover, PopoverAlignment, PopoverClosed, PopoverPlacement,
-    PopoverToggled, Stack,
+    Activate, Button, IconButton, MutationQueue, NodeStyle, Popover, PopoverAlignment,
+    PopoverClosed, PopoverPlacement, PopoverToggled, SemanticPaint, Stack,
 };
 use nana_ui_core::{AlignSpec, ControlSize, LengthSpec, OverflowSpec, SemanticColorRole};
 
@@ -26,11 +26,74 @@ const POPOVER_BORDER_INSET: f32 = kit::HAIRLINE;
 const POPOVER_INNER_RADIUS: f32 = kit::theme::RADIUS_MD - POPOVER_BORDER_INSET;
 /// Minimum clamped popover width/height inside small Input windows.
 const POPOVER_MIN_WIDTH: f32 = 160.0;
-const POPOVER_MIN_HEIGHT: f32 = 180.0;
+const POPOVER_MIN_HEIGHT: f32 = 140.0;
 /// Vertical room reserved above/below anchored popovers for title bar, footer, or toolbar.
-const POPOVER_TOP_CLEARANCE: f32 = 50.0;
+const POPOVER_TOP_CLEARANCE: f32 = 56.0;
 const POPOVER_FOOTER_CLEARANCE: f32 = 60.0;
 const POPOVER_TOOLBAR_CLEARANCE: f32 = 150.0;
+
+/// Returns `true` while `panel` is the active Input popup and the close-guard dialog is closed.
+pub(in crate::ui) fn is_panel_active(ui: Ui, panel: InputPopupPanel) -> bool {
+    !ui.input.close_prompt_open.get() && crate::ui::effective_input_popup(ui) == panel
+}
+
+/// Applies [`kit::FramePaint::CHOSEN`] for active popup triggers while keeping
+/// subtle hover and press feedback.
+pub(in crate::ui) fn apply_active_frame(style: &mut NodeStyle) {
+    kit::FramePaint::CHOSEN.apply(style);
+    let hovered = SemanticPaint {
+        background: Some(SemanticColorRole::AccentSoftHover),
+        border: Some(SemanticColorRole::Accent),
+        foreground: Some(SemanticColorRole::AccentOnSoft),
+        ..SemanticPaint::default()
+    };
+    let pressed = SemanticPaint {
+        background: Some(SemanticColorRole::AccentSoftPressed),
+        border: Some(SemanticColorRole::Accent),
+        foreground: Some(SemanticColorRole::AccentOnSoft),
+        ..SemanticPaint::default()
+    };
+    let selected = SemanticPaint {
+        background: Some(SemanticColorRole::AccentSoft),
+        border: Some(SemanticColorRole::Accent),
+        foreground: Some(SemanticColorRole::AccentOnSoft),
+        ..SemanticPaint::default()
+    };
+    style.interaction.hovered = hovered;
+    style.interaction.pressed = pressed;
+    style.interaction.selected = selected;
+    style.interaction.selected_hovered = hovered;
+    style.interaction.selected_pressed = pressed;
+}
+
+/// Synchronizes an [`IconButton`] popup trigger's expanded/selected state and active frame style.
+pub(in crate::ui) fn sync_icon_trigger_active(
+    button: &mut IconButton,
+    active: bool,
+    base: &NodeStyle,
+    extra_highlight: bool,
+) {
+    if button.expanded != Some(active) {
+        button.expanded = Some(active);
+    }
+    if button.selected != active {
+        button.selected = active;
+    }
+    let mut style = base.clone();
+    let from_style = active || extra_highlight;
+    if active {
+        apply_active_frame(&mut style);
+    } else if extra_highlight {
+        kit::FramePaint::CHOSEN.apply(&mut style);
+        style = style.ring(SemanticColorRole::Accent, super::onboarding::COACH_RING);
+    }
+    if button.colors_from_style != from_style {
+        button.colors_from_style = from_style;
+    }
+    if button.style != style {
+        button.style = style;
+    }
+}
 
 /// Effective popover width clamped within the Input window's width.
 pub(super) fn popover_width(panel: InputPopupPanel, input_w: f32) -> f32 {
@@ -46,9 +109,9 @@ pub(super) fn popover_height(
     tracked: bool,
 ) -> f32 {
     let input_h = if tracked {
-        ui.input_height.get()
+        ui.input.height.get()
     } else {
-        ui.input_height.get_untracked()
+        ui.input.height.get_untracked()
     };
     let reserved = match placement {
         PopoverPlacement::Bottom => POPOVER_TOP_CLEARANCE,
@@ -62,9 +125,9 @@ pub(super) fn popover_height(
     let max_h = (input_h - reserved).max(POPOVER_MIN_HEIGHT);
     let preferred = if panel == InputPopupPanel::MoreTools {
         let toolbar_w = if tracked {
-            ui.toolbar_width.get()
+            ui.input.toolbar_width.get()
         } else {
-            ui.toolbar_width.get_untracked()
+            ui.input.toolbar_width.get_untracked()
         };
         super::toolbar::more_tools_height(super::toolbar::ToolbarLayout::for_width(toolbar_w))
     } else {
@@ -106,7 +169,7 @@ fn overflow_subpanel_shell(
     panel: InputPopupPanel,
     body: AnyView,
 ) -> AnyView {
-    let layout = super::toolbar::ToolbarLayout::for_width(ui.toolbar_width.get_untracked());
+    let layout = super::toolbar::ToolbarLayout::for_width(ui.input.toolbar_width.get_untracked());
     if !layout.overflows_panel(panel) {
         return super::top_bar::overlay_card_shell(key, body);
     }
@@ -227,7 +290,7 @@ pub(super) fn panel_content(ui: Ui, panel: InputPopupPanel) -> AnyView {
         ),
         InputPopupPanel::MoreTools => super::toolbar::more_tools_card(
             ui,
-            super::toolbar::ToolbarLayout::for_width(ui.toolbar_width.get_untracked()),
+            super::toolbar::ToolbarLayout::for_width(ui.input.toolbar_width.get_untracked()),
         ),
         InputPopupPanel::Appearance => super::top_bar::appearance_card(ui),
         InputPopupPanel::Output => super::top_bar::live_windows_card(ui),
@@ -301,13 +364,13 @@ pub(super) fn anchored_popover(
     placement: PopoverPlacement,
     alignment: PopoverAlignment,
     trigger: AnyView,
-    matches_panel: impl Fn(InputPopupPanel) -> bool + Send + Sync + Copy + 'static,
-    active_panel: impl Fn(InputPopupPanel) -> InputPopupPanel + Send + Sync + Copy + 'static,
+    map_panel: impl Fn(InputPopupPanel) -> Option<InputPopupPanel> + Send + Sync + Copy + 'static,
 ) -> AnyView {
     let latch = Arc::new(AtomicU8::new(UNLATCHED));
     let active = computed(move || {
-        let cur = crate::ui::effective_input_popup(ui);
-        (!ui.close_prompt_open.get() && matches_panel(cur)).then(|| active_panel(cur))
+        (!ui.input.close_prompt_open.get())
+            .then(|| map_panel(crate::ui::effective_input_popup(ui)))
+            .flatten()
     });
 
     let body = dynamic(
@@ -319,7 +382,7 @@ pub(super) fn anchored_popover(
                 decode_panel(latch.load(Ordering::Relaxed))
             };
             let more_layout = panel.and_then(|p| {
-                let layout = super::toolbar::ToolbarLayout::for_width(ui.toolbar_width.get());
+                let layout = super::toolbar::ToolbarLayout::for_width(ui.input.toolbar_width.get());
                 (p == InputPopupPanel::MoreTools || layout.overflows_panel(p)).then_some(layout)
             });
             (
@@ -335,9 +398,8 @@ pub(super) fn anchored_popover(
             let Some(panel) = *panel else {
                 return widget(Stack::row(0.0)).into_any();
             };
-            let initial_h = (popover_height(panel, ui, placement, false)
-                - 2.0 * POPOVER_BORDER_INSET)
-                .max(0.0);
+            let initial_h =
+                (popover_height(panel, ui, placement, false) - 2.0 * POPOVER_BORDER_INSET).max(0.0);
             widget(
                 kit::corner(
                     Stack::column(0.0).width(LengthSpec::Fill),
@@ -351,6 +413,7 @@ pub(super) fn anchored_popover(
                     l.overflow_y = OverflowSpec::Hidden;
                 }),
             )
+            .key("input-popover-inner")
             .bind(move |s: &mut Stack| {
                 if active.get().is_some() {
                     let h = (popover_height(panel, ui, placement, true)
@@ -370,7 +433,7 @@ pub(super) fn anchored_popover(
         },
     );
 
-    let initial_width = popover_width(primary, ui.input_width.get_untracked());
+    let initial_width = popover_width(primary, ui.input.width.get_untracked());
     on_mount(|cx| {
         // Drain NanaUI's deferred `Popover` child reprojection (queued before
         // `install_view_parts` registered the component) so `trigger_content` is
@@ -384,6 +447,7 @@ pub(super) fn anchored_popover(
             .alignment(alignment)
             .gap(POPOVER_GAP)
             .padding(POPOVER_BORDER_INSET)
+            .viewport_inset(POPOVER_VIEWPORT_INSET)
             .compact_trigger(true)
             .bare_trigger(true)
             .width(initial_width),
@@ -396,22 +460,22 @@ pub(super) fn anchored_popover(
             p.open = open;
         }
         if let Some(panel) = current {
-            let w = popover_width(panel, ui.input_width.get());
+            let w = popover_width(panel, ui.input.width.get());
             if (p.width - w).abs() > 0.5 {
                 p.width = w;
             }
         }
     })
     .on_cx(move |_, e: &PopoverToggled, cx| {
-        let cur = ui.input_popup.get_untracked();
-        if e.open && !matches_panel(cur) {
+        let matched = map_panel(ui.input.popup.get_untracked()).is_some();
+        if e.open && !matched {
             primary.show(ui, cx);
-        } else if !e.open && matches_panel(cur) {
+        } else if !e.open && matched {
             InputPopupPanel::None.show(ui, cx);
         }
     })
     .on_cx(move |_, _: &PopoverClosed, cx| {
-        if matches_panel(ui.input_popup.get_untracked()) {
+        if map_panel(ui.input.popup.get_untracked()).is_some() {
             InputPopupPanel::None.show(ui, cx);
         }
     })
@@ -435,7 +499,6 @@ pub(in crate::ui) fn single_popover(
         placement,
         alignment,
         trigger,
-        move |cur| cur == panel,
-        move |_| panel,
+        move |cur| (cur == panel).then_some(panel),
     )
 }

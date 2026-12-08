@@ -9,6 +9,7 @@ use nana_ui_devtools::agent::{
     A11yFilter, AccessibilityDumpNode, AgentSession, RuntimeAgentSession,
 };
 use nana_ui_platform::InputModifiers;
+use nanatype::i18n::Locale;
 use nanatype::{
     msg::{Msg, WindowMsg},
     ui::{
@@ -16,7 +17,6 @@ use nanatype::{
         settings::{self, Page},
     },
 };
-use nanatype_i18n::Locale;
 use nanatype_settings::{CloseAction, Settings};
 
 struct Fixture {
@@ -32,9 +32,10 @@ impl Fixture {
         let mut settings = Settings::default();
         settings.general.onboarding_done = !onboarding;
         let ui = Ui::new(Arc::new(settings), skin, locale);
-        ui.skins
+        ui.media
+            .skins
             .set(Arc::new(nanatype::ui::skin_rows(&registry, locale)));
-        ui.page.set(page);
+        ui.settings_ui.page.set(page);
         let session = common::session()
             .themed(false)
             .mount(720, 480, move || settings::settings_window(ui));
@@ -178,7 +179,10 @@ fn the_empty_speaker_field_takes_a_click_typing_and_backspace() {
     else {
         panic!("general-speaker: the focused field has no geometry");
     };
-    assert!(caret.is_some_and(|c| c.height > 0.0), "general-speaker: no caret");
+    assert!(
+        caret.is_some_and(|c| c.height > 0.0),
+        "general-speaker: no caret"
+    );
     assert_eq!(border, Some(palette.border_strong.as_rgba_array()));
     assert_ne!(border, Some(palette.focus_border.as_rgba_array()));
     assert!(background.is_some_and(|b| b != palette.background.as_rgba_array()));
@@ -211,9 +215,10 @@ fn subtabs_switch_within_merged_pages() {
         for (idx, &key) in page.subtabs().iter().enumerate() {
             let tab = f.find("radio", key);
             f.click(&tab);
+            let msgs = common::apply_ui_msgs(f.ui, f.messages());
             f.session.flush().unwrap();
-            assert_eq!(f.ui.settings_subtab.get_untracked(), idx);
-            assert!(f.messages().iter().any(|m| matches!(
+            assert_eq!(f.ui.settings_ui.subtab.get_untracked(), idx);
+            assert!(msgs.iter().any(|m| matches!(
                 m,
                 Msg::Window(WindowMsg::SettingsTarget { page: p, subtab: s, advanced: false })
                 if *p == page && *s == idx
@@ -225,7 +230,7 @@ fn subtabs_switch_within_merged_pages() {
 #[test]
 fn collapsible_advanced_expands_and_collapses_on_click() {
     let mut f = Fixture::new(Locale::EnUs, false, Page::General);
-    assert!(!f.ui.settings_advanced_open.get_untracked());
+    assert!(!f.ui.settings_ui.advanced_open.get_untracked());
     let has_proxy = |f: &Fixture| {
         let label = f.ui.now_t("general-update-proxy");
         f.session
@@ -237,12 +242,12 @@ fn collapsible_advanced_expands_and_collapses_on_click() {
     let toggle = f.reach(650.0, 480.0, |f| f.keyed("settings-advanced-toggle"));
     f.click(&toggle);
     f.session.flush().unwrap();
-    assert!(f.ui.settings_advanced_open.get_untracked());
+    assert!(f.ui.settings_ui.advanced_open.get_untracked());
     assert!(has_proxy(&f), "clicking toggle reveals Advanced settings");
     let toggle = f.reach(650.0, 480.0, |f| f.keyed("settings-advanced-toggle"));
     f.click(&toggle);
     f.session.flush().unwrap();
-    assert!(!f.ui.settings_advanced_open.get_untracked());
+    assert!(!f.ui.settings_ui.advanced_open.get_untracked());
     assert!(!has_proxy(&f), "clicking toggle again collapses Advanced");
 }
 
@@ -253,17 +258,18 @@ fn settings_search_matches_aliases_and_jumps_to_advanced_target() {
     f.click(&search);
     f.session.type_text("OBS").unwrap();
     f.session.flush().unwrap();
-    assert!(f.ui.settings_search.get_untracked().contains("OBS"));
+    assert!(f.ui.settings_ui.search.get_untracked().contains("OBS"));
     let _ = f.keyed("settings-search-results");
     let obs_hit = f.reach(650.0, 480.0, |f| f.keyed("settings-search-result-obs-link"));
     f.click(&obs_hit);
+    let msgs = common::apply_ui_msgs(f.ui, f.messages());
     f.session.flush().unwrap();
-    assert_eq!(f.ui.page.get_untracked(), Page::StreamExtend);
-    assert_eq!(f.ui.settings_subtab.get_untracked(), 0);
-    assert!(f.ui.settings_advanced_open.get_untracked());
-    assert!(f.ui.settings_search.get_untracked().is_empty());
+    assert_eq!(f.ui.settings_ui.page.get_untracked(), Page::StreamExtend);
+    assert_eq!(f.ui.settings_ui.subtab.get_untracked(), 0);
+    assert!(f.ui.settings_ui.advanced_open.get_untracked());
+    assert!(f.ui.settings_ui.search.get_untracked().is_empty());
     let _ = f.find("switch", "obs-link");
-    assert!(f.messages().iter().any(|m| matches!(
+    assert!(msgs.iter().any(|m| matches!(
         m,
         Msg::Window(WindowMsg::SettingsTarget {
             page: Page::StreamExtend,
@@ -280,16 +286,17 @@ fn settings_search_finds_typing_sound_and_opens_sound_subtab() {
     f.click(&search);
     f.session.type_text("打字音").unwrap();
     f.session.flush().unwrap();
-    assert!(f.ui.settings_search.get_untracked().contains("打字音"));
+    assert!(f.ui.settings_ui.search.get_untracked().contains("打字音"));
     let _ = f.keyed("settings-search-results");
     let sound_hit = f.reach(650.0, 480.0, |f| f.keyed("settings-search-result-sound"));
     f.click(&sound_hit);
+    let msgs = common::apply_ui_msgs(f.ui, f.messages());
     f.session.flush().unwrap();
-    assert_eq!(f.ui.page.get_untracked(), Page::LookPlayback);
-    assert_eq!(f.ui.settings_subtab.get_untracked(), 2);
-    assert!(f.ui.settings_search.get_untracked().is_empty());
+    assert_eq!(f.ui.settings_ui.page.get_untracked(), Page::LookPlayback);
+    assert_eq!(f.ui.settings_ui.subtab.get_untracked(), 2);
+    assert!(f.ui.settings_ui.search.get_untracked().is_empty());
     let _ = f.find("switch", "playback-keystroke");
-    assert!(f.messages().iter().any(|m| matches!(
+    assert!(msgs.iter().any(|m| matches!(
         m,
         Msg::Window(WindowMsg::SettingsTarget {
             page: Page::LookPlayback,
@@ -305,13 +312,14 @@ fn playbook_nav_opens_guide_in_settings_and_clears_on_page_click() {
     let nav_playbook = f.keyed("settings-nav-playbook");
     f.click(&nav_playbook);
     f.session.flush().unwrap();
-    assert!(f.ui.playbook_open.get_untracked());
+    assert!(f.ui.input.playbook_open.get_untracked());
     let _ = f.keyed("playbook-settings-view");
 
     let roles = f.find("list-item", Page::RolesProfiles.label_key());
     f.click(&roles);
+    common::apply_ui_msgs(f.ui, f.messages());
     f.session.flush().unwrap();
-    assert!(!f.ui.playbook_open.get_untracked());
+    assert!(!f.ui.input.playbook_open.get_untracked());
 }
 
 #[test]
@@ -366,7 +374,7 @@ fn about_reopen_onboarding_resets_state_and_shows_input_window() {
     seeded.general.onboarding_done = true;
     seeded.general.onboarding_step = 2;
     f.ui.settings.set(Arc::new(seeded));
-    f.ui.onboard_step.set(2);
+    f.ui.onboarding.step.set(2);
     f.session.flush().unwrap();
 
     let row = f.reach(650.0, 480.0, |f| f.find("generic", "about-setup-guide"));
@@ -383,20 +391,15 @@ fn about_reopen_onboarding_resets_state_and_shows_input_window() {
         .next()
         .expect("about-setup-guide button");
     f.click(&btn);
-    let msgs = f.messages();
+    let msgs = common::apply_ui_msgs(f.ui, f.messages());
     assert!(msgs.iter().any(|m| matches!(
         m,
         Msg::Window(WindowMsg::Show(nanatype::windows::WindowKind::Input))
     )));
-    let mut updated = (*f.ui.settings.get_untracked()).clone();
-    for m in msgs {
-        if let Msg::Edit(edit) = m {
-            edit(&mut updated);
-        }
-    }
+    let updated = f.ui.settings.get_untracked();
     assert!(!updated.general.onboarding_done);
     assert_eq!(updated.general.onboarding_step, 0);
-    assert_eq!(f.ui.onboard_step.get_untracked(), 0);
+    assert_eq!(f.ui.onboarding.step.get_untracked(), 0);
 }
 
 #[test]
@@ -408,18 +411,19 @@ fn sidebar_reaches_every_page_and_new_pages_start_at_the_top() {
         let about_y = f.find("list-item", "settings-about").bounds.y;
         assert!(about_y > 380.0 && about_y < 480.0);
         for page in Page::ALL.into_iter().filter(|page| page.listed()) {
-            f.ui.playbook_open.set(true);
+            f.ui.input.playbook_open.set(true);
             f.session.flush().unwrap();
             let bottom = if page == Page::About { 480.0 } else { about_y };
             let nav = f.reach(100.0, bottom, |f| f.find("list-item", page.label_key()));
             f.click(&nav);
-            assert!(!f.ui.playbook_open.get_untracked());
+            let msgs = common::apply_ui_msgs(f.ui, f.messages());
+            f.session.flush().unwrap();
+            assert!(!f.ui.input.playbook_open.get_untracked());
             assert!(
-                f.messages()
-                    .iter()
+                msgs.iter()
                     .any(|m| matches!(m, Msg::Window(WindowMsg::SettingsPage(p)) if *p == page))
             );
-            f.ui.page.set(page);
+            f.ui.settings_ui.page.set(page);
             f.session.flush().unwrap();
             let heading = f.find("text", page.label_key()).bounds;
             assert!(
@@ -439,8 +443,8 @@ fn settings_body_scroll_reaches_and_operates_bottom_controls() {
         {
             let (page, key) = (Page::DanmakuHistory, "history-archive-chat");
             let mut f = Fixture::new(locale, false, page);
-            f.ui.settings_subtab.set(2);
-            f.ui.settings_advanced_open.set(true);
+            f.ui.settings_ui.subtab.set(2);
+            f.ui.settings_ui.advanced_open.set(true);
             f.session.flush().unwrap();
             assert!(
                 f.find("text", key).bounds.y > 480.0,
@@ -477,7 +481,7 @@ fn saved_history_lists_sessions_and_acts_on_the_open_one() {
     use nanatype::msg::HistoryMsg;
     for locale in Locale::ALL {
         let mut f = Fixture::new(locale, false, Page::DanmakuHistory);
-        f.ui.settings_subtab.set(2);
+        f.ui.settings_ui.subtab.set(2);
         f.session.flush().unwrap();
         let record = |at: u64, speaker: &str, text: &str| Record {
             at,
@@ -507,7 +511,7 @@ fn saved_history_lists_sessions_and_acts_on_the_open_one() {
                 record(1_762_000_005_000, "七七", "今天玩什么呢"),
             ],
         );
-        f.ui.archive.set(Arc::new(view));
+        f.ui.settings_ui.archive.set(Arc::new(view));
         f.session.flush().unwrap();
         let line = f.reach(650.0, 480.0, |f| {
             f.session
@@ -560,7 +564,7 @@ fn saved_history_pages_back_through_a_long_session() {
     use nanatype::archive::{Record, Session, Source, View};
     use nanatype::msg::HistoryMsg;
     let mut f = Fixture::new(Locale::EnUs, false, Page::DanmakuHistory);
-    f.ui.settings_subtab.set(2);
+    f.ui.settings_ui.subtab.set(2);
     f.session.flush().unwrap();
     let records: Vec<Record> = (0..View::PAGE as u64 + 30)
         .map(|i| Record {
@@ -580,7 +584,7 @@ fn saved_history_pages_back_through_a_long_session() {
         ..View::default()
     };
     view.open("2026-11-02_213005".into(), records);
-    f.ui.archive.set(Arc::new(view.clone()));
+    f.ui.settings_ui.archive.set(Arc::new(view.clone()));
     f.session.flush().unwrap();
     let has = |f: &Fixture, text: &str| {
         f.session
@@ -606,7 +610,7 @@ fn saved_history_pages_back_through_a_long_session() {
             .any(|m| matches!(m, Msg::History(HistoryMsg::Earlier)))
     );
     view.earlier();
-    f.ui.archive.set(Arc::new(view));
+    f.ui.settings_ui.archive.set(Arc::new(view));
     f.session.flush().unwrap();
     assert!(has(&f, "line 0") && has(&f, &newest));
     assert!(
@@ -623,7 +627,7 @@ fn saved_history_pages_back_through_a_long_session() {
 fn obs_guide_enables_output_before_selecting_the_sender() {
     for locale in Locale::ALL {
         let mut f = Fixture::new(locale, false, Page::StreamExtend);
-        f.ui.settings_subtab.set(0);
+        f.ui.settings_ui.subtab.set(0);
         f.session.flush().unwrap();
         let enable = f.find("button", "output-obs-enable");
         let source = f.find(
@@ -651,7 +655,7 @@ fn obs_guide_enables_output_before_selecting_the_sender() {
 fn skin_preview_fits_settings_through_resizes() {
     for locale in Locale::ALL {
         let mut f = Fixture::new(locale, false, Page::LookPlayback);
-        f.ui.settings_subtab.set(0);
+        f.ui.settings_ui.subtab.set(0);
         f.session.flush().unwrap();
         let skin = f.ui.skin.get_untracked();
         let widths: Vec<_> = [(720, 480), (920, 660), (1280, 800), (720, 480)]
@@ -680,16 +684,16 @@ fn skin_preview_fits_settings_through_resizes() {
 fn live_preview_clock_runs_only_on_skins_subtab() {
     let f = Fixture::new(Locale::ZhCn, false, Page::LookPlayback);
     assert!(f.ui.live_preview.get());
-    f.ui.settings_subtab.set(1);
+    f.ui.settings_ui.subtab.set(1);
     assert!(!f.ui.live_preview.get());
-    f.ui.settings_subtab.set(0);
+    f.ui.settings_ui.subtab.set(0);
     assert!(f.ui.live_preview.get());
-    f.ui.playbook_open.set(true);
+    f.ui.input.playbook_open.set(true);
     assert!(!f.ui.live_preview.get());
-    f.ui.playbook_open.set(false);
-    f.ui.settings_search.set("OBS".into());
+    f.ui.input.playbook_open.set(false);
+    f.ui.settings_ui.search.set("OBS".into());
     assert!(!f.ui.live_preview.get());
-    f.ui.settings_search.set(String::new());
+    f.ui.settings_ui.search.set(String::new());
     assert!(f.ui.live_preview.get());
 }
 
@@ -697,10 +701,10 @@ fn live_preview_clock_runs_only_on_skins_subtab() {
 fn builtin_skins_can_be_previewed_and_applied_in_a_narrow_window() {
     for locale in Locale::ALL {
         let mut f = Fixture::new(locale, false, Page::LookPlayback);
-        f.ui.settings_subtab.set(0);
-        f.ui.skins_library.set(true);
-        f.ui.skins_grid.set(false);
-        let rows = f.ui.skins.get_untracked();
+        f.ui.settings_ui.subtab.set(0);
+        f.ui.settings_ui.skins_library.set(true);
+        f.ui.settings_ui.skins_grid.set(false);
+        let rows = f.ui.media.skins.get_untracked();
         f.session.flush().unwrap();
         for row in rows.iter() {
             let skin = row.skin.as_ref().expect("builtin skin must load");
@@ -748,7 +752,9 @@ fn builtin_skins_can_be_previewed_and_applied_in_a_narrow_window() {
 #[test]
 fn settings_search_covers_sensevoice_comet_tts_and_playbook() {
     let mut f = Fixture::new(Locale::ZhCn, false, Page::General);
-    f.ui.platform_tab.set(nanatype::ui::sources::PlatformTab::Twitch);
+    f.ui.settings_ui
+        .platform_tab
+        .set(nanatype::ui::sources::PlatformTab::Twitch);
 
     let search = f.keyed("settings-search-input");
     f.click(&search);
@@ -758,23 +764,27 @@ fn settings_search_covers_sensevoice_comet_tts_and_playbook() {
         f.keyed("settings-search-result-speech-model")
     });
     f.click(&hit);
+    common::apply_ui_msgs(f.ui, f.messages());
     f.session.flush().unwrap();
-    assert_eq!(f.ui.page.get_untracked(), Page::AssetsVoice);
-    assert_eq!(f.ui.settings_subtab.get_untracked(), 1);
+    assert_eq!(f.ui.settings_ui.page.get_untracked(), Page::AssetsVoice);
+    assert_eq!(f.ui.settings_ui.subtab.get_untracked(), 1);
 
     let search = f.keyed("settings-search-input");
     f.click(&search);
     f.session.type_text("comet").unwrap();
     f.session.flush().unwrap();
-    let hit = f.reach(650.0, 480.0, |f| f.keyed("settings-search-result-comet-port"));
+    let hit = f.reach(650.0, 480.0, |f| {
+        f.keyed("settings-search-result-comet-port")
+    });
     f.click(&hit);
+    common::apply_ui_msgs(f.ui, f.messages());
     f.session.flush().unwrap();
-    assert_eq!(f.ui.page.get_untracked(), Page::DanmakuHistory);
+    assert_eq!(f.ui.settings_ui.page.get_untracked(), Page::DanmakuHistory);
     assert_eq!(
-        f.ui.platform_tab.get_untracked(),
+        f.ui.settings_ui.platform_tab.get_untracked(),
         nanatype::ui::sources::PlatformTab::Bilibili
     );
-    assert!(f.ui.settings_advanced_open.get_untracked());
+    assert!(f.ui.settings_ui.advanced_open.get_untracked());
 
     let search = f.keyed("settings-search-input");
     f.click(&search);
@@ -784,10 +794,10 @@ fn settings_search_covers_sensevoice_comet_tts_and_playbook() {
 
     let search = f.keyed("settings-search-input");
     f.click(&search);
-    f.ui.settings_search.set("玩法指南".into());
+    f.ui.settings_ui.search.set("玩法指南".into());
     f.session.flush().unwrap();
     let hit = f.reach(650.0, 480.0, |f| f.keyed("settings-search-result-playbook"));
     f.click(&hit);
     f.session.flush().unwrap();
-    assert!(f.ui.playbook_open.get_untracked());
+    assert!(f.ui.input.playbook_open.get_untracked());
 }

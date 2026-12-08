@@ -1,7 +1,7 @@
 mod common;
 
+use nanatype::i18n::Locale;
 use nanatype::ui::{Ui, settings};
-use nanatype_i18n::Locale;
 use nanatype_settings::{Hotkey, QuickPhrase, Settings};
 use std::sync::Arc;
 
@@ -26,8 +26,8 @@ fn hotkeys_page_gathers_every_shortcut() {
             }),
         });
         let ui = Ui::new(Arc::new(s), skin.clone(), locale);
-        ui.page.set(settings::Page::TypingHotkeys);
-        ui.settings_subtab.set(1);
+        ui.settings_ui.page.set(settings::Page::TypingHotkeys);
+        ui.settings_ui.subtab.set(1);
         let mut session = common::session()
             .themed(false)
             .mount(920, 1600, move || settings::settings_window(ui));

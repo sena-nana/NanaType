@@ -41,6 +41,7 @@ use self::about::{controls, icon_action};
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::i18n::Locale;
 use nana_ui::ButtonKind;
 use nana_ui::icons_tabler as ti;
 use nana_ui::runtime::view::{AnyView, IntoView, Signal, dynamic, signal, widget};
@@ -54,7 +55,6 @@ use nana_ui_core::{
     SemanticColorMix, SemanticColorRole,
 };
 use nana_ui_core::{ControlSize, StatusTone};
-use nanatype_i18n::Locale;
 use nanatype_model::{AfterLine, EntranceKind, Overflow, Rgba8, VtsReset};
 use nanatype_playback::QueuePolicy;
 use nanatype_settings::{
@@ -77,11 +77,8 @@ fn subtabs_bar(ui: Ui, page: Page, tab_keys: &[&'static str]) -> AnyView {
         .enumerate()
         .map(|(idx, &key)| {
             segmented_option(ui.now_t(key))
-                .selected(move || ui.settings_subtab.get() == idx)
+                .selected(move || ui.settings_ui.subtab.get() == idx)
                 .on_cx(move |_, _: &SegmentedOptionChosen, cx| {
-                    ui.settings_subtab.set(idx);
-                    ui.settings_advanced_open.set(false);
-                    ui.skins_library.set_if_changed(false);
                     cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
                         page,
                         subtab: idx,
@@ -102,7 +99,7 @@ fn subtabs_bar(ui: Ui, page: Page, tab_keys: &[&'static str]) -> AnyView {
 }
 
 pub fn page(ui: Ui, page: Page) -> AnyView {
-    let sub = ui.settings_subtab.get_untracked();
+    let sub = ui.settings_ui.subtab.get_untracked();
     let body: AnyView = match page {
         Page::General => general::general(ui),
         Page::RolesProfiles => general::roles_profiles_page(ui),
@@ -133,7 +130,7 @@ pub fn page(ui: Ui, page: Page) -> AnyView {
             ))
         }
         Page::LookPlayback => {
-            if sub == 0 && ui.skins_library.get_untracked() {
+            if sub == 0 && ui.settings_ui.skins_library.get_untracked() {
                 skins::library(ui)
             } else {
                 let content = match sub {
@@ -238,23 +235,23 @@ pub fn title_key(_ui: Ui, page: Page) -> &'static str {
 /// key and its back button's label key.
 pub fn subpage(ui: Ui, page: Page) -> Option<(&'static str, &'static str)> {
     (page == Page::LookPlayback
-        && ui.settings_subtab.get_untracked() == 0
-        && ui.skins_library.get_untracked())
+        && ui.settings_ui.subtab.get_untracked() == 0
+        && ui.settings_ui.skins_library.get_untracked())
     .then_some(("skins-library", "skins-library-back"))
 }
 
 /// Back from the page under `page` to `page` itself.
 pub fn close_subpage(ui: Ui, page: Page) {
     if page == Page::LookPlayback {
-        ui.skins_library.set(false);
+        ui.settings_ui.skins_library.set(false);
     }
 }
 
 /// The open page's page-wide actions, shown in its header.
 pub fn actions(ui: Ui, page: Page) -> Option<AnyView> {
-    let sub = ui.settings_subtab.get_untracked();
+    let sub = ui.settings_ui.subtab.get_untracked();
     match page {
-        Page::LookPlayback if sub == 0 && ui.skins_library.get_untracked() => {
+        Page::LookPlayback if sub == 0 && ui.settings_ui.skins_library.get_untracked() => {
             Some(tool(ui, ti::DOWNLOAD, "skins-import", || {
                 Msg::PickFile(FileTarget::ImportSkin)
             }))

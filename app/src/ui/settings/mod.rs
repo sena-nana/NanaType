@@ -6,10 +6,9 @@ pub(crate) mod controls;
 mod pages;
 pub mod preview;
 mod search;
-mod skin_params;
 mod telegram;
 
-pub use controls::{base64, links_pulsing};
+pub use controls::links_pulsing;
 pub use pages::{action_name, font_licence_panel};
 pub(crate) use pages::{skin_grid, spout_plugin};
 
@@ -147,9 +146,9 @@ impl Page {
 /// the selected fill when it is the open page.
 fn nav_row(ui: Ui, page: Page) -> AnyView {
     let selected = move || {
-        !ui.playbook_open.get()
-            && ui.settings_search.with(|q| q.trim().is_empty())
-            && ui.page.get() == page
+        !ui.input.playbook_open.get()
+            && ui.settings_ui.search.with(|q| q.trim().is_empty())
+            && ui.settings_ui.page.get() == page
     };
     let mut item = ListItem::new("").size(nana_ui_core::ControlSize::Small);
     crate::ui::kit::accent_nav_item(&mut item);
@@ -178,11 +177,6 @@ fn nav_row(ui: Ui, page: Page) -> AnyView {
             ),
         )
         .on_cx(move |_, _: &Activate, cx| {
-            ui.playbook_open.set(false);
-            ui.settings_search.set(String::new());
-            ui.settings_advanced_open.set(false);
-            ui.settings_subtab.set(0);
-            ui.skins_library.set(false);
             cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsPage(page)));
         });
     if page == Page::About {
@@ -203,7 +197,7 @@ fn search_box(ui: Ui) -> AnyView {
     let text = move |key: &'static str| {
         move || -> Arc<str> { super::I18N.t_in(ui.locale.get(), key).into() }
     };
-    crate::ui::kit::search_input(ui.settings_search)
+    crate::ui::kit::search_input(ui.settings_ui.search)
         .placeholder(text("settings-search-placeholder"))
         .accessible_name(text("settings-search-placeholder"))
         .clear_label(text("settings-search-clear"))
@@ -215,7 +209,7 @@ fn search_box(ui: Ui) -> AnyView {
 
 fn nav_playbook(ui: Ui) -> AnyView {
     let selected =
-        move || ui.playbook_open.get() && ui.settings_search.with(|q| q.trim().is_empty());
+        move || ui.input.playbook_open.get() && ui.settings_ui.search.with(|q| q.trim().is_empty());
     let mut item = ListItem::new("").size(ControlSize::Small);
     crate::ui::kit::accent_nav_item(&mut item);
     widget(item)
@@ -239,9 +233,9 @@ fn nav_playbook(ui: Ui) -> AnyView {
             ),
         )
         .on(move |_: &Activate| {
-            ui.playbook_open.set(true);
-            ui.settings_search.set(String::new());
-            ui.skins_library.set(false);
+            ui.input.playbook_open.set(true);
+            ui.settings_ui.search.set(String::new());
+            ui.settings_ui.skins_library.set(false);
         })
         .into_any()
 }
@@ -410,24 +404,23 @@ fn page_header(ui: Ui, page: Page) -> AnyView {
             .surface(SemanticColorRole::Surface)
             .with_layout(|l| l.flex_shrink = Some(0.0)),
     )
+    .children((
+        widget(
+            Stack::row(0.0)
+                .gap_step(gap::step::GROUP)
+                .width(LengthSpec::Fill)
+                .padding_step(inset::step::PAGE, inset::step::CARD)
+                .align(nana_ui_core::AlignSpec::Center)
+                .with_layout(|l| l.min_height = Some(LengthSpec::Px(PAGE_HEADER_H))),
+        )
         .children((
-            widget(
-                Stack::row(0.0)
-                    .gap_step(gap::step::GROUP)
-                    .width(LengthSpec::Fill)
-                    .padding_step(inset::step::PAGE, inset::step::CARD)
-                    .align(nana_ui_core::AlignSpec::Center)
-                    .with_layout(|l| l.min_height = Some(LengthSpec::Px(PAGE_HEADER_H))),
-            )
-            .children((
-                back,
-                widget(crate::ui::kit::grow_column(gap::HAIR))
-                    .children(controls::heading(ui, title)),
-                pages::actions(ui, page),
-            )),
-            crate::ui::kit::rule(),
-        ))
-        .into_any()
+            back,
+            widget(crate::ui::kit::grow_column(gap::HAIR)).children(controls::heading(ui, title)),
+            pages::actions(ui, page),
+        )),
+        crate::ui::kit::rule(),
+    ))
+    .into_any()
 }
 
 fn scroll_view() -> ScrollView {
@@ -456,12 +449,12 @@ pub fn settings_window(ui: Ui) -> impl IntoView {
                 // the previous page was scrolled.
                 move || {
                     (
-                        ui.page.get(),
-                        ui.settings_subtab.get(),
+                        ui.settings_ui.page.get(),
+                        ui.settings_ui.subtab.get(),
                         ui.locale.get(),
-                        ui.skins_library.get(),
-                        ui.playbook_open.get(),
-                        ui.settings_search.get(),
+                        ui.settings_ui.skins_library.get(),
+                        ui.input.playbook_open.get(),
+                        ui.settings_ui.search.get(),
                     )
                 },
                 move |(page, _, _, _, playbook, query)| {
@@ -472,7 +465,7 @@ pub fn settings_window(ui: Ui) -> impl IntoView {
                                 .kind(nana_ui::ButtonKind::Subtle)
                                 .size(ControlSize::Small),
                         )
-                        .on(move |_: &Activate| ui.settings_search.set(String::new()))
+                        .on(move |_: &Activate| ui.settings_ui.search.set(String::new()))
                         .into_any();
                         (
                             simple_header(ui, "settings-search-results", Some(clear)),
@@ -486,7 +479,7 @@ pub fn settings_window(ui: Ui) -> impl IntoView {
                     } else {
                         (page_header(ui, *page), pages::page(ui, *page))
                     };
-                    let readonly_banner = ui.settings_readonly.get().then(|| {
+                    let readonly_banner = ui.settings_ui.readonly.get().then(|| {
                         widget(
                             Stack::row(0.0)
                                 .padding_step(inset::step::PAGE, inset::step::ROW_Y)
@@ -515,6 +508,7 @@ pub fn settings_window(ui: Ui) -> impl IntoView {
                                             .max_width(PAGE_MAX_W)
                                             .width(LengthSpec::Fill),
                                     )
+                                    .key("settings-page-column")
                                     .children(content),
                                 ),
                             ),

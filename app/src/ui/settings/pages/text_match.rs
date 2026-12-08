@@ -1,5 +1,5 @@
 //! The sensitive words the input box points out while typing
-//! (`nanatype-textmatch`).
+//! (`nanatype_model::textmatch`).
 
 use nana_ui::runtime::{ChipDismissed, TextInput, TextSubmitted};
 

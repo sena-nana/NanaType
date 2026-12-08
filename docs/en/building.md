@@ -41,7 +41,7 @@ Packaging (requires `nana-packager` and Inno Setup 6):
 pwsh scripts/package.ps1
 ```
 
-`sh scripts/check-product-split.sh` checks that prohibited crates and features are not linked (it runs in CI). For a smaller portable package use `pwsh scripts/package.ps1 -Portable -Profile dist-small`. The packaging script always disables incremental compilation for release builds and uses the lockfile; it stops if compiling, licensing or the release self-check fails. The portable package excludes the `data/` user data produced by the self-check — the app creates it on first run — while bundled fonts, decoders, the GPU fallback renderer and crash recovery are all kept.
+For a smaller portable package use `pwsh scripts/package.ps1 -Portable -Profile dist-small`. The packaging script always disables incremental compilation for release builds and uses the lockfile; it stops if compiling, licensing or the release self-check fails. The portable package excludes the `data/` user data produced by the self-check — the app creates it on first run — while bundled fonts, decoders, the GPU fallback renderer and crash recovery are all kept.
 
 On macOS, package `NanaType.app`, a zip and a dmg (requires `nana-packager`; the output is unsigned):
 

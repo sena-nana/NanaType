@@ -20,10 +20,35 @@ static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
 static NEXT_TICKET: AtomicU64 = AtomicU64::new(1);
 
 mod activation;
+pub use crate::plugin_host::{Worker, data_answer};
 pub use activation::Activation;
-pub use nanatype_frame::plugin_host::{Worker, background, caught, data_answer, try_background};
 
-pub use nanatype_frame::packages::{PackageRow, package_rows};
+#[derive(Debug, Clone, PartialEq)]
+pub struct PackageRow {
+    pub manifest: PackageManifest,
+    pub origin: nanatype_theme::SkinOrigin,
+    pub integrity: Result<Option<nanatype_theme::SealStatus>, String>,
+}
+
+/// Package rows with their signature status. Hashes every package's files:
+/// call it off the UI thread.
+pub fn package_rows(registry: &SkinRegistry) -> Vec<PackageRow> {
+    registry
+        .packages()
+        .into_iter()
+        .map(|(manifest, origin)| {
+            let integrity = registry
+                .package_files(&manifest.meta.id)
+                .and_then(|files| nanatype_theme::verify_integrity(&*files))
+                .map_err(|e| e.to_string());
+            PackageRow {
+                manifest,
+                origin,
+                integrity,
+            }
+        })
+        .collect()
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ActivationReview {
@@ -193,7 +218,7 @@ impl Manager {
         ui.plugin_views.edit(|views| {
             views.remove(id);
         });
-        ui.plugin_errors.edit(|errors| match error {
+        ui.plugins.errors.edit(|errors| match error {
             Some(message) => {
                 errors.insert(id.into(), message);
             }
@@ -206,7 +231,7 @@ impl Manager {
     pub fn refresh(&mut self, registry: &SkinRegistry, ctx: &RuntimeProgramContext<Msg>) {
         self.listing = NEXT_TICKET.fetch_add(1, Ordering::Relaxed);
         let (registry, ticket) = (registry.clone(), self.listing);
-        background("package-list", ctx, move || {
+        crate::bg::background("package-list", ctx, move || {
             Msg::Package(PackageMsg::Listed {
                 ticket,
                 rows: package_rows(&registry),
@@ -215,7 +240,7 @@ impl Manager {
     }
     pub fn listed(&self, ticket: u64, rows: Vec<PackageRow>, ui: Ui) {
         if ticket == self.listing {
-            ui.packages.set(Arc::new(rows));
+            ui.plugins.packages.set(Arc::new(rows));
         }
     }
     /// Stop what is no longer approved now; review the rest in the background
@@ -249,7 +274,7 @@ impl Manager {
             return;
         }
         let (registry, ticket) = (registry.clone(), self.ticket);
-        background("plugin-review", &ctx, move || {
+        crate::bg::background("plugin-review", &ctx, move || {
             Msg::Package(PackageMsg::PluginsReviewed {
                 ticket,
                 reviews: pending
@@ -382,7 +407,7 @@ impl Manager {
             WorkerResponse::Error { message } => Err(message.clone()),
             WorkerResponse::Ready => Ok(None),
             WorkerResponse::Log { lines, dropped } => {
-                nanatype_frame::diag::plugin_log(id, lines, *dropped);
+                crate::diag::plugin_log(id, lines, *dropped);
                 Ok(None)
             }
         };
@@ -397,10 +422,11 @@ impl Manager {
                     });
                 }
                 if ui
-                    .plugin_errors
+                    .plugins
+                    .errors
                     .with_untracked(|errors| errors.contains_key(id))
                 {
-                    ui.plugin_errors.edit(|errors| {
+                    ui.plugins.errors.edit(|errors| {
                         errors.remove(id);
                     });
                 }

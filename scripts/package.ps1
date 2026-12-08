@@ -49,19 +49,17 @@ if (-not $dxc) {
 New-Item -ItemType Directory -Force (Join-Path $root "target\dxc") | Out-Null
 Copy-Item $dxc (Join-Path $root "target\dxc\dxcompiler.dll") -Force
 
-if ($Product -eq "app") {
-    $sherpaStage = Join-Path $root "target\sherpa"
-    New-Item -ItemType Directory -Force $sherpaStage | Out-Null
-    foreach ($dll in @("sherpa-onnx-c-api.dll", "onnxruntime.dll")) {
-        $src = Join-Path $root "target\$Profile\$dll"
-        if (-not (Test-Path -PathType Leaf $src)) {
-            $found = Get-ChildItem -Path (Join-Path $root "target\sherpa-onnx-prebuilt") -Recurse -Filter $dll -ErrorAction SilentlyContinue |
-                Select-Object -First 1 -ExpandProperty FullName
-            if (-not $found) { throw "Missing $dll for $package packaging" }
-            $src = $found
-        }
-        Copy-Item $src (Join-Path $sherpaStage $dll) -Force
+$sherpaStage = Join-Path $root "target\sherpa"
+New-Item -ItemType Directory -Force $sherpaStage | Out-Null
+foreach ($dll in @("sherpa-onnx-c-api.dll", "onnxruntime.dll")) {
+    $src = Join-Path $root "target\$Profile\$dll"
+    if (-not (Test-Path -PathType Leaf $src)) {
+        $found = Get-ChildItem -Path (Join-Path $root "target\sherpa-onnx-prebuilt") -Recurse -Filter $dll -ErrorAction SilentlyContinue |
+            Select-Object -First 1 -ExpandProperty FullName
+        if (-not $found) { throw "Missing $dll for $package packaging" }
+        $src = $found
     }
+    Copy-Item $src (Join-Path $sherpaStage $dll) -Force
 }
 
 # Licences, staged in target\licenses for the installer and the zip: the

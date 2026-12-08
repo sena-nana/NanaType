@@ -15,12 +15,12 @@ pub(super) fn tabs(ui: Ui) -> AnyView {
         .map(|platform| {
             widget(
                 Chip::new(ui.now_t(platform.label_key()))
-                    .selected(ui.platform_tab.get_untracked() == platform)
+                    .selected(ui.settings_ui.platform_tab.get_untracked() == platform)
                     .size(ControlSize::Small),
             )
             .key(format!("settings-platform-tab-{}", platform.label_key()))
             .bind(move |c: &mut Chip| {
-                c.selected = ui.platform_tab.get() == platform;
+                c.selected = ui.settings_ui.platform_tab.get() == platform;
             })
             .on_cx(move |_, _: &Activate, cx| {
                 cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsPlatform(platform)))
@@ -63,7 +63,7 @@ pub(super) fn platforms(ui: Ui) -> AnyView {
                 }),
             ),
             dynamic(
-                move || ui.platform_tab.get(),
+                move || ui.settings_ui.platform_tab.get(),
                 move |platform| {
                     let body = crate::ui::sources::platform_page(ui, *platform);
                     let plat = *platform;

@@ -12,6 +12,7 @@
 //! Each sink runs on its own thread; [`BridgeHandle::emit`] never blocks.
 
 mod avatar;
+pub mod diag;
 mod events;
 mod nanalive;
 mod osc;
@@ -59,7 +60,16 @@ fn set_avatar<P: Protocol>(
 impl BridgeHandle {
     pub fn new(status: impl Fn(BridgeStatus) + Send + Sync + 'static) -> Self {
         Self {
-            status: Arc::new(status),
+            status: Arc::new(move |s| {
+                if let BridgeStatus::Error(sink, ref fault) = s {
+                    nanatype_diag::report!(
+                        diag::SINK_ERROR,
+                        sink = diag::sink_code(sink);
+                        "{fault}"
+                    );
+                }
+                status(s);
+            }),
             vts: None,
             nanalive: None,
             osc: None,

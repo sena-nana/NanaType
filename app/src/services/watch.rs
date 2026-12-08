@@ -3,10 +3,10 @@
 //! one message after a short quiet period.
 
 use std::path::PathBuf;
-use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
+use crossbeam_channel::{RecvTimeoutError, unbounded};
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 
 use crate::msg::Msg;
@@ -35,7 +35,7 @@ impl Watch {
         post: impl Fn(Msg) + Send + 'static,
         msg: fn() -> Msg,
     ) -> Self {
-        let (tx, rx) = mpsc::channel::<()>();
+        let (tx, rx) = unbounded::<()>();
         let watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
             if event.is_ok_and(|e| {
                 !e.kind.is_access()
@@ -73,8 +73,8 @@ impl Watch {
                     loop {
                         match rx.recv_timeout(QUIET) {
                             Ok(()) => continue,
-                            Err(mpsc::RecvTimeoutError::Timeout) => break,
-                            Err(mpsc::RecvTimeoutError::Disconnected) => return,
+                            Err(RecvTimeoutError::Timeout) => break,
+                            Err(RecvTimeoutError::Disconnected) => return,
                         }
                     }
                     post(msg());

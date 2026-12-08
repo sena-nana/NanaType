@@ -170,7 +170,7 @@ impl App {
             PackageMsg::PluginPackagesChanged => {
                 let registry = self.appearance.registry.clone();
                 let ids = self.integrations.plugins.running();
-                crate::plugins::background("plugin-review", &self.ctx, move || {
+                crate::bg::background("plugin-review", &self.ctx, move || {
                     Msg::Package(PackageMsg::PluginPackagesReviewed(
                         crate::plugins::review_digests(&registry, &ids),
                     ))
@@ -208,7 +208,7 @@ impl App {
 
     fn review_plugin(&mut self, ticket: u64, id: String) {
         let registry = self.appearance.registry.clone();
-        if let Err(error) = crate::plugins::try_background("plugin-review", &self.ctx, move || {
+        if let Err(error) = crate::bg::try_background("plugin-review", &self.ctx, move || {
             Msg::Package(PackageMsg::ReviewReady {
                 ticket,
                 result: crate::plugins::review(&registry, &id).map(Arc::new),

@@ -100,12 +100,7 @@ pub fn cheat_sheet(ui: Ui) -> AnyView {
     let t = |k: &str| ui.now_t(k);
     let markers: Vec<AnyView> = [
         (ChipKind::Wait, ti::CLOCK, "/wait 500", "cheat-wait"),
-        (
-            ChipKind::Continue,
-            ti::PLAYER_PLAY,
-            "/pause",
-            "cheat-pause",
-        ),
+        (ChipKind::Continue, ti::PLAYER_PLAY, "/pause", "cheat-pause"),
         (ChipKind::Page, ti::PAGE_BREAK, "/page", "cheat-page"),
         (
             ChipKind::Expression,

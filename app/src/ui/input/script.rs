@@ -26,7 +26,7 @@ pub(super) fn script_mode(ui: Ui) -> bool {
 }
 
 pub(super) fn form_open(ui: Ui) -> bool {
-    ui.script_form.with(Option::is_some)
+    ui.input.script_form.with(Option::is_some)
 }
 
 fn msg(m: ScriptMsg) -> Msg {
@@ -171,7 +171,7 @@ pub(super) fn bar(ui: Ui) -> AnyView {
     };
 
     let content = dynamic(
-        move || (ui.locale.get(), ui.script.get(), closing.get()),
+        move || (ui.locale.get(), ui.input.script.get(), closing.get()),
         move |(_, view, confirming)| {
             let Some(view) = view else {
                 closing.set_if_changed(false);
@@ -283,20 +283,12 @@ pub(super) fn bar(ui: Ui) -> AnyView {
                     Type::Small,
                     SemanticColorRole::AccentOnSoft,
                 ),
-                step_tool(
-                    ui,
-                    ti::ARROW_UP,
-                    "script-back",
-                    view.cursor == 0,
-                    || ScriptMsg::Back,
-                ),
-                step_tool(
-                    ui,
-                    ti::ARROW_DOWN,
-                    "script-skip",
-                    view.finished(),
-                    || ScriptMsg::Skip,
-                ),
+                step_tool(ui, ti::ARROW_UP, "script-back", view.cursor == 0, || {
+                    ScriptMsg::Back
+                }),
+                step_tool(ui, ti::ARROW_DOWN, "script-skip", view.finished(), || {
+                    ScriptMsg::Skip
+                }),
                 menu(ti::DOTS, ui.now_t("script-menu"), open, items),
                 open_script_btn(),
             ))
@@ -316,7 +308,7 @@ pub(super) fn window(ui: Ui) -> AnyView {
     let show_read = signal(false);
 
     let title_leading = dynamic(
-        move || (ui.locale.get(), ui.script.get()),
+        move || (ui.locale.get(), ui.input.script.get()),
         move |(_, view)| {
             let count = view.as_ref().map(|view| {
                 widget(
@@ -392,7 +384,7 @@ pub(super) fn window(ui: Ui) -> AnyView {
     );
 
     let controls_header = dynamic(
-        move || (ui.locale.get(), ui.script.get()),
+        move || (ui.locale.get(), ui.input.script.get()),
         move |(_, view)| {
             let Some(view) = view.as_ref() else {
                 return widget(Stack::row(0.0)).into_any();
@@ -414,20 +406,12 @@ pub(super) fn window(ui: Ui) -> AnyView {
             .children((
                 title,
                 label(progress(ui, view), Type::Small, SemanticColorRole::Muted),
-                step_tool(
-                    ui,
-                    ti::ARROW_UP,
-                    "script-back",
-                    view.cursor == 0,
-                    || ScriptMsg::Back,
-                ),
-                step_tool(
-                    ui,
-                    ti::ARROW_DOWN,
-                    "script-skip",
-                    view.finished(),
-                    || ScriptMsg::Skip,
-                ),
+                step_tool(ui, ti::ARROW_UP, "script-back", view.cursor == 0, || {
+                    ScriptMsg::Back
+                }),
+                step_tool(ui, ti::ARROW_DOWN, "script-skip", view.finished(), || {
+                    ScriptMsg::Skip
+                }),
                 tool(ui, ti::REFRESH, "script-restart", || {
                     msg(ScriptMsg::Restart)
                 }),
@@ -475,10 +459,10 @@ pub(super) fn window(ui: Ui) -> AnyView {
             .into_any()
         },
     )
-    .visible(move || ui.script.with(Option::is_none));
+    .visible(move || ui.input.script.with(Option::is_none));
 
     let body = dynamic(
-        move || (ui.locale.get(), ui.script.get(), show_read.get()),
+        move || (ui.locale.get(), ui.input.script.get(), show_read.get()),
         move |(_, view, show_read_now)| {
             let Some(view) = view else {
                 return widget(Stack::row(0.0)).into_any();
@@ -550,7 +534,7 @@ pub(super) fn window(ui: Ui) -> AnyView {
     );
 
     let actions = dynamic(
-        move || (ui.locale.get(), ui.script.with(Option::is_some)),
+        move || (ui.locale.get(), ui.input.script.with(Option::is_some)),
         move |(_, has)| {
             if !*has {
                 return widget(Stack::row(0.0)).into_any();
@@ -577,7 +561,7 @@ pub(super) fn window(ui: Ui) -> AnyView {
                     crate::ui::kit::button(ui.now_t("script-edit-source"), || {
                         msg(ScriptMsg::OpenImport { edit: true })
                     }),
-                    nanatype_frame::ui::controls::confirm(
+                    crate::ui::controls::confirm(
                         *ui,
                         ui.now_t("script-close-confirm"),
                         ui.now_t("script-close"),
@@ -639,14 +623,12 @@ pub(super) fn window(ui: Ui) -> AnyView {
             .into_any()
         },
     )
-    .visible(move || !script_mode(ui) && ui.script.with(Option::is_some));
+    .visible(move || !script_mode(ui) && ui.input.script.with(Option::is_some));
 
-    let outline_pane = widget(
-        Stack::fill_column(0.0).with_layout(|l| {
-            l.min_height = Some(LengthSpec::Px(0.0));
-            l.min_width = Some(LengthSpec::Px(0.0));
-        }),
-    )
+    let outline_pane = widget(Stack::fill_column(0.0).with_layout(|l| {
+        l.min_height = Some(LengthSpec::Px(0.0));
+        l.min_width = Some(LengthSpec::Px(0.0));
+    }))
     .visible(move || !form_open(ui))
     .children((
         controls_header,
@@ -660,13 +642,15 @@ pub(super) fn window(ui: Ui) -> AnyView {
             l.flex_shrink = Some(1.0);
         }))
         .key("input-script-outline-scroll")
-        .visible(move || ui.script.with(Option::is_some))
-        .children(widget(
-            Stack::column(0.0)
-                .padding_step(inset::step::PANEL, inset::step::PANEL)
-                .width(LengthSpec::Fill),
-        )
-        .children(body)),
+        .visible(move || ui.input.script.with(Option::is_some))
+        .children(
+            widget(
+                Stack::column(0.0)
+                    .padding_step(inset::step::PANEL, inset::step::PANEL)
+                    .width(LengthSpec::Fill),
+            )
+            .children(body),
+        ),
         actions,
     ));
 
@@ -694,11 +678,11 @@ pub(super) fn window(ui: Ui) -> AnyView {
 }
 
 fn edit_form(ui: Ui, f: impl FnOnce(&mut Form)) {
-    if let Some(form) = ui.script_form.get_untracked() {
+    if let Some(form) = ui.input.script_form.get_untracked() {
         let mut next = (*form).clone();
         f(&mut next);
         if next != *form {
-            ui.script_form.set(Some(Arc::new(next)));
+            ui.input.script_form.set(Some(Arc::new(next)));
         }
     }
 }
@@ -714,6 +698,7 @@ fn rule_box(
         .key(format!("input-script-rule-{key}"))
         .bind(move |c: &mut Checkbox| {
             let on = ui
+                .input
                 .script_form
                 .with(|f| f.as_ref().is_some_and(|f| get(&f.rules)));
             if c.checked != on {
@@ -730,7 +715,8 @@ fn preview(ui: Ui) -> AnyView {
         move || {
             (
                 ui.locale.get(),
-                ui.script_form
+                ui.input
+                    .script_form
                     .with(|f| f.as_ref().map(|f| (f.source.clone(), f.rules))),
             )
         },
@@ -848,7 +834,7 @@ fn preview(ui: Ui) -> AnyView {
 /// The form's fields, built again only when its text is replaced from a
 /// file, so typing keeps the caret.
 fn form_fields(ui: Ui) -> AnyView {
-    let form = ui.script_form.get_untracked().unwrap_or_default();
+    let form = ui.input.script_form.get_untracked().unwrap_or_default();
     let title = widget(
         crate::ui::kit::text_input(form.title.clone())
             .placeholder(ui.now_t("script-title-placeholder"))
@@ -952,7 +938,7 @@ fn import_pane_for(ui: Ui, width: Option<Signal<f32>>) -> AnyView {
     .visible(move || form_open(ui))
     .children(dynamic(
         move || {
-            let w = width.map_or_else(|| ui.input_width.get(), |s| s.get());
+            let w = width.map_or_else(|| ui.input.width.get(), |s| s.get());
             (ui.locale.get(), w < IMPORT_STACK_BELOW)
         },
         move |(_, stacked)| import_body(ui, *stacked),
@@ -962,7 +948,11 @@ fn import_pane_for(ui: Ui, width: Option<Signal<f32>>) -> AnyView {
 
 fn import_body(ui: Ui, stacked: bool) -> AnyView {
     let fields = dynamic(
-        move || ui.script_form.with(|f| f.as_ref().map(|f| f.revision)),
+        move || {
+            ui.input
+                .script_form
+                .with(|f| f.as_ref().map(|f| f.revision))
+        },
         move |revision| match revision {
             Some(_) => form_fields(ui),
             None => widget(Stack::row(0.0)).into_any(),
@@ -973,30 +963,34 @@ fn import_body(ui: Ui, stacked: bool) -> AnyView {
             .kind(ButtonKind::Primary)
             .size(ControlSize::Small),
     )
-        .key("input-script-start")
-        .bind(move |b: &mut Button| {
-            let empty = ui.script_form.with(|f| {
-                f.as_ref()
-                    .is_none_or(|f| split(&f.source, &f.rules).is_empty())
-            });
-            if b.disabled != empty {
-                b.disabled = empty;
-            }
-        })
-        .on_cx(|_, _: &Activate, cx| cx.dispatch_program_all(msg(ScriptMsg::Start)));
+    .key("input-script-start")
+    .bind(move |b: &mut Button| {
+        let empty = ui.input.script_form.with(|f| {
+            f.as_ref()
+                .is_none_or(|f| split(&f.source, &f.rules).is_empty())
+        });
+        if b.disabled != empty {
+            b.disabled = empty;
+        }
+    })
+    .on_cx(|_, _: &Activate, cx| cx.dispatch_program_all(msg(ScriptMsg::Start)));
     let column = |gap_step| {
-        widget(Stack::fill_column(0.0).gap_step(gap_step).with_layout(move |l| {
-            if stacked {
-                l.width = Some(LengthSpec::Fill);
-                l.height = Some(LengthSpec::Px(0.0));
-            } else {
-                l.width = Some(LengthSpec::Px(0.0));
-            }
-            l.flex_grow = Some(1.0);
-            l.flex_shrink = Some(1.0);
-            l.min_width = Some(LengthSpec::Px(0.0));
-            l.min_height = Some(LengthSpec::Px(0.0));
-        }))
+        widget(
+            Stack::fill_column(0.0)
+                .gap_step(gap_step)
+                .with_layout(move |l| {
+                    if stacked {
+                        l.width = Some(LengthSpec::Fill);
+                        l.height = Some(LengthSpec::Px(0.0));
+                    } else {
+                        l.width = Some(LengthSpec::Px(0.0));
+                    }
+                    l.flex_grow = Some(1.0);
+                    l.flex_shrink = Some(1.0);
+                    l.min_width = Some(LengthSpec::Px(0.0));
+                    l.min_height = Some(LengthSpec::Px(0.0));
+                }),
+        )
     };
     let split_container = if stacked {
         Stack::column(0.0)
@@ -1069,8 +1063,8 @@ fn import_body(ui: Ui, stacked: bool) -> AnyView {
                     .kind(ButtonKind::Ghost)
                     .size(ControlSize::Small),
             )
-                .key("input-script-cancel")
-                .on_cx(|_, _: &Activate, cx| cx.dispatch_program_all(msg(ScriptMsg::CancelImport))),
+            .key("input-script-cancel")
+            .on_cx(|_, _: &Activate, cx| cx.dispatch_program_all(msg(ScriptMsg::CancelImport))),
             start,
         )),
     ))

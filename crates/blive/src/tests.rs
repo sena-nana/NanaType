@@ -847,12 +847,7 @@ fn a_blivechat_room_link_names_its_server_and_room() {
         room(
             "file:///C:/blivechat/data/loader.html?url=https%3A%2F%2Fchat.example%2Froom%2FCODE9%3FroomKeyType%3D2"
         ),
-        at(
-            "chat.example",
-            443,
-            true,
-            RoomKey::AuthCode("CODE9".into())
-        )
+        at("chat.example", 443, true, RoomKey::AuthCode("CODE9".into()))
     );
     // Windows release loader URL with percent-encoded non-ASCII path segments and localhost.
     assert_eq!(
@@ -1032,10 +1027,7 @@ fn blivechat_ws_url_formats_scheme_host_and_port() {
         blivechat_ws_url("::1", 8443, true),
         "wss://[::1]:8443/api/chat"
     );
-    assert_eq!(
-        blivechat_ws_url("[::1]", 443, true),
-        "wss://[::1]/api/chat"
-    );
+    assert_eq!(blivechat_ws_url("[::1]", 443, true), "wss://[::1]/api/chat");
 }
 
 #[test]

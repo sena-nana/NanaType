@@ -33,7 +33,7 @@ fn scanned_ink_loads_from_embedded_and_inherited_skin_files() {
         );
         assert_eq!(copy_urls.get(&reference), Some(url));
     }
-    for row in nanatype::ui::skin_rows(&registry, nanatype_i18n::Locale::ZhCn) {
+    for row in nanatype::ui::skin_rows(&registry, nanatype::i18n::Locale::ZhCn) {
         if row.id == "my-ink" || row.id == "nanatype.ink" {
             for (_, path, kind) in row.skin.as_ref().unwrap().referenced_files() {
                 if matches!(

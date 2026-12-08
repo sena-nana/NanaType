@@ -11,35 +11,28 @@ use std::path::{Path, PathBuf};
 /// Files whose look comes from the skin, or that draw no chrome.
 const SKIN_DRAWN: &[&str] = &[
     "ui/kit/",
-    "ui/dialogue.rs",
-    "ui/history.rs",
+    "ui/dialogue/",
+    "ui/history/",
     "ui/quote.rs",
     "ui/surface.rs",
     "ui/surface_painter.rs",
     "ui/materials.rs",
-    "ui/rich.rs",
+    "ui/rich/",
     "ui/overflow.rs",
     "ui/effect_uniforms.rs",
     "ui/effects.rs",
-    "ui/shader_effects.rs",
+    "ui/shader_effects/",
+    "ui/shader_guard.rs",
+    "ui/stage.rs",
     "ui/text_light.rs",
     "ui/text_scramble.rs",
     "ui/sweep.rs",
     "ui/handwriting.rs",
     "ui/motion.rs",
     "ui/pipeline.rs",
+    "ui/avatar.rs",
     "ui/link_text.rs",
     "ui/settings/pages/skin_grid.rs",
-];
-
-/// Chrome UI files living in `crates/frame/src/ui/`.
-const FRAME_CHROME_FILES: &[&str] = &[
-    "controls.rs",
-    "feedback.rs",
-    "param_controls.rs",
-    "plugin_view.rs",
-    "preview.rs",
-    "editor_view.rs",
 ];
 
 /// Calls whose first argument must be a token, not a number.
@@ -82,8 +75,7 @@ const FORBIDDEN: &[&str] = &[
 fn has_raw_space_token(line: &str) -> bool {
     line.match_indices("space::").any(|(i, _)| {
         i == 0
-            || (!line.as_bytes()[i - 1].is_ascii_alphanumeric()
-                && line.as_bytes()[i - 1] != b'_')
+            || (!line.as_bytes()[i - 1].is_ascii_alphanumeric() && line.as_bytes()[i - 1] != b'_')
     })
 }
 
@@ -232,7 +224,6 @@ fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
 fn chrome_views_use_the_design_tokens() {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
     let src = manifest.join("src");
-    let frame_ui = manifest.join("../crates/frame/src/ui");
     let mut files = Vec::new();
     sources(&src.join("ui"), &mut files);
     files.sort();
@@ -254,19 +245,9 @@ fn chrome_views_use_the_design_tokens() {
             }
         }
     }
-    for name in FRAME_CHROME_FILES {
-        let path = frame_ui.join(name);
-        let found = violations(&std::fs::read_to_string(&path).unwrap());
-        if !found.is_empty() {
-            report.push_str(&format!("\ncrates/frame/src/ui/{name}:\n"));
-            for v in found {
-                report.push_str(&format!("  {v}\n"));
-            }
-        }
-    }
     assert!(
         report.is_empty(),
-        "chrome bypasses the design system (use the roles in crates/frame/src/ui/kit):{report}"
+        "chrome bypasses the design system (use the roles in app/src/ui/kit):{report}"
     );
 }
 
@@ -286,9 +267,7 @@ const BARE_FIELDS: &[&str] = &[
 fn text_fields_take_the_quiet_focus() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let mut files = Vec::new();
-    for dir in ["app/src", "editor/src", "crates/frame/src"] {
-        sources(&root.join(dir), &mut files);
-    }
+    sources(&root.join("app/src"), &mut files);
     files.sort();
     let mut report = String::new();
     for path in files {

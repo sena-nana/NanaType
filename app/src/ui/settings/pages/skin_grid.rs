@@ -595,7 +595,7 @@ mod tests {
     #[test]
     fn miniature_cache_does_not_keep_a_removed_skin_or_its_programs_alive() {
         let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
-        let mut row = crate::ui::skin_rows(&registry, nanatype_i18n::Locale::EnUs).remove(0);
+        let mut row = crate::ui::skin_rows(&registry, crate::i18n::Locale::EnUs).remove(0);
         row.id = "removed-test-skin".into();
         row.skin = Some(Arc::new((**row.skin.as_ref().unwrap()).clone()));
         let weak = Arc::downgrade(row.skin.as_ref().unwrap());
@@ -611,7 +611,7 @@ mod tests {
     #[test]
     fn every_builtin_miniature_fits_its_slot() {
         let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
-        let rows = crate::ui::skin_rows(&registry, nanatype_i18n::Locale::EnUs);
+        let rows = crate::ui::skin_rows(&registry, crate::i18n::Locale::EnUs);
         assert!(rows.len() >= 18);
         for row in &rows {
             let t = thumb(row);
@@ -630,7 +630,7 @@ mod tests {
     #[test]
     fn a_skin_that_did_not_load_gets_a_plain_box() {
         let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
-        let mut row = crate::ui::skin_rows(&registry, nanatype_i18n::Locale::EnUs).remove(0);
+        let mut row = crate::ui::skin_rows(&registry, crate::i18n::Locale::EnUs).remove(0);
         row.skin = None;
         row.error = Some("broken".into());
         let t = thumb(&row);

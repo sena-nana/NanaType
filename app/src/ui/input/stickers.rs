@@ -46,7 +46,7 @@ pub(super) fn panel(ui: Ui) -> AnyView {
     let hovered = signal(false);
     let hovered_name = signal(Option::<String>::None);
     let haystacks = nana_ui::runtime::view::computed(move || {
-        ui.stickers.with(|rows| {
+        ui.media.stickers.with(|rows| {
             rows.iter()
                 .map(|s| {
                     format!("{}\0{}\0{}\0{}", s.name, s.lib, s.asset, s.pack_title).to_lowercase()
@@ -65,11 +65,11 @@ pub(super) fn panel(ui: Ui) -> AnyView {
             (
                 query.get(),
                 selected.get(),
-                ui.stickers.with(|s| Arc::as_ptr(s) as usize),
+                ui.media.stickers.with(|s| Arc::as_ptr(s) as usize),
             )
         },
         move |(q, series, _)| {
-            let stickers = ui.stickers.get_untracked();
+            let stickers = ui.media.stickers.get_untracked();
             if stickers.is_empty() {
                 let insert_image = widget(
                     Button::new(ui.now_t("wb-insert-image"))
@@ -215,7 +215,7 @@ pub(super) fn panel(ui: Ui) -> AnyView {
         l.min_width = Some(LengthSpec::Px(0.0));
         l.flex_shrink = Some(0.0);
     }))
-    .visible(move || ui.stickers.with(|rows| !rows.is_empty()))
+    .visible(move || ui.media.stickers.with(|rows| !rows.is_empty()))
     .children(
         widget(
             Tabs::new("")
@@ -224,7 +224,7 @@ pub(super) fn panel(ui: Ui) -> AnyView {
         )
         .key("input-dock-sticker-series")
         .bind(move |tabs: &mut Tabs| {
-            let rows = ui.stickers.get();
+            let rows = ui.media.stickers.get();
             let series = series(&rows);
             tabs.options =
                 std::iter::once(TabOption::new("", ui.now_t("tb-sticker-all")).draggable(false))
@@ -308,7 +308,7 @@ fn series(rows: &[super::super::StickerRow]) -> Vec<(String, String)> {
 }
 
 fn status(ui: Ui, hovered: bool, hovered_name: Option<String>) -> Option<String> {
-    let packs = ui.sticker_packs.get();
+    let packs = ui.media.sticker_packs.get();
     if hovered {
         return Some(ui.now_t("tb-sticker-drop-now"));
     }

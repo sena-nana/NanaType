@@ -27,6 +27,7 @@ use std::sync::Arc;
 use nana_ui::WindowOutputStatus;
 use nanatype::assets::AssetLibrary;
 use nanatype::chat::{ChatKind, ChatMessage};
+use nanatype::i18n::Locale;
 use nanatype::output::OutputStatuses;
 use nanatype::ui::{
     BliveFeedKind, ChatSourceUi, LinkState, LinkStatus, StickerRow, Ui, danmaku, dialogue,
@@ -35,7 +36,6 @@ use nanatype::ui::{
 use nanatype_blive::chat::Guard;
 use nanatype_bridge::{BridgeStatus, Sink};
 use nanatype_core::{Cmd, Core};
-use nanatype_i18n::Locale;
 use nanatype_markup::parse;
 use nanatype_model::{AssetRef, ChatUser, Document};
 use nanatype_settings::Settings;

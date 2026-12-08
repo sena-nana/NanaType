@@ -8,8 +8,8 @@ use nanatype_model::{HistoryItem, SourceKind};
 
 use super::App;
 use crate::archive::{self, Format, Record};
+use crate::bg::background;
 use crate::msg::{FileTarget, HistoryMsg, Msg};
-use crate::plugins::background;
 
 #[derive(Default)]
 pub(super) struct Archive {
@@ -105,7 +105,7 @@ impl App {
     pub(super) fn history_msg(&mut self, msg: HistoryMsg) {
         match msg {
             HistoryMsg::Listed(sessions) => {
-                let mut view = (*self.ui.archive.get_untracked()).clone();
+                let mut view = (*self.ui.settings_ui.archive.get_untracked()).clone();
                 if view
                     .open
                     .as_ref()
@@ -114,17 +114,17 @@ impl App {
                     view.close();
                 }
                 view.sessions = sessions;
-                self.ui.archive.set(Arc::new(view));
+                self.ui.settings_ui.archive.set(Arc::new(view));
             }
             HistoryMsg::Open(None) => {
-                let mut view = (*self.ui.archive.get_untracked()).clone();
+                let mut view = (*self.ui.settings_ui.archive.get_untracked()).clone();
                 view.close();
-                self.ui.archive.set(Arc::new(view));
+                self.ui.settings_ui.archive.set(Arc::new(view));
             }
             HistoryMsg::Earlier => {
-                let mut view = (*self.ui.archive.get_untracked()).clone();
+                let mut view = (*self.ui.settings_ui.archive.get_untracked()).clone();
                 view.earlier();
-                self.ui.archive.set(Arc::new(view));
+                self.ui.settings_ui.archive.set(Arc::new(view));
             }
             HistoryMsg::Open(Some(name)) => {
                 let dir = self.archive_dir();
@@ -147,9 +147,9 @@ impl App {
                 assets,
             } => match records {
                 Ok(records) => {
-                    let mut view = (*self.ui.archive.get_untracked()).clone();
+                    let mut view = (*self.ui.settings_ui.archive.get_untracked()).clone();
                     view.open(name, records);
-                    self.ui.archive.set(Arc::new(view));
+                    self.ui.settings_ui.archive.set(Arc::new(view));
                     // Archived rich records can reference cached chat images;
                     // resolve the pre-extracted URLs before the viewer renders.
                     self.media.ensure_urls(assets, self.ui);
@@ -162,7 +162,7 @@ impl App {
                 }
             },
             HistoryMsg::Export(format) => {
-                if let Some(name) = self.ui.archive.get_untracked().open.clone() {
+                if let Some(name) = self.ui.settings_ui.archive.get_untracked().open.clone() {
                     self.session.archive.export = Some(name);
                     self.pick(FileTarget::ExportHistory(format));
                 }

@@ -22,11 +22,11 @@ fn blivechat(scene: &Scene, out: &std::path::Path) {
     let ui = scene.ui;
     let theme = &scene.theme;
     let before_settings = ui.settings.get_untracked();
-    let before_chat = ui.chat_source.get_untracked();
-    let before_page = ui.page.get_untracked();
-    let before_tab = ui.platform_tab.get_untracked();
-    ui.page.set(settings::Page::DanmakuHistory);
-    ui.settings_subtab.set(0);
+    let before_chat = ui.chat.source.get_untracked();
+    let before_page = ui.settings_ui.page.get_untracked();
+    let before_tab = ui.settings_ui.platform_tab.get_untracked();
+    ui.settings_ui.page.set(settings::Page::DanmakuHistory);
+    ui.settings_ui.subtab.set(0);
     let locale = ui.locale.get_untracked();
     let shoot = |name: &'static str| {
         shot(name, out, 920, 1100, theme.clone(), |doc, id| {
@@ -61,14 +61,14 @@ fn blivechat(scene: &Scene, out: &std::path::Path) {
         *chat.get_mut(BliveFeedKind::Comet) = comet;
         assert_consistent(
             &s,
-            &ui.links.get_untracked(),
-            &ui.output_status.get_untracked(),
+            &ui.status.links.get_untracked(),
+            &ui.status.output.get_untracked(),
             &chat,
         );
         ui.settings.set(Arc::new(s));
-        ui.chat_source.set(Arc::new(chat));
+        ui.chat.source.set(Arc::new(chat));
     };
-    ui.platform_tab.set(PlatformTab::Bilibili);
+    ui.settings_ui.platform_tab.set(PlatformTab::Bilibili);
     for (name, source, link) in [
         (
             "blive-settings",
@@ -96,16 +96,16 @@ fn blivechat(scene: &Scene, out: &std::path::Path) {
         shows(s);
         shoot(name);
     }
-    ui.platform_tab.set(PlatformTab::Other);
+    ui.settings_ui.platform_tab.set(PlatformTab::Other);
     let mut s = (*before_settings).clone();
     s.integrations
         .set_chat_source(nanatype_settings::ChatSource::OtherPlatforms, true);
     shows(s);
     shoot("other-platforms-settings");
     ui.settings.set(before_settings);
-    ui.chat_source.set(before_chat);
-    ui.page.set(before_page);
-    ui.platform_tab.set(before_tab);
+    ui.chat.source.set(before_chat);
+    ui.settings_ui.page.set(before_page);
+    ui.settings_ui.platform_tab.set(before_tab);
 }
 
 /// The toolbar's sheets, the history window and the chat panel.
@@ -215,11 +215,13 @@ fn settings_pages(scene: &Scene, out: &std::path::Path) {
     ui.settings.set(Arc::new(settings.clone()));
     // The Packages page lists the built-in package, as the app does once
     // its background listing lands.
-    ui.packages.set(Arc::new(nanatype::plugins::package_rows(
-        &nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION")),
-    )));
+    ui.plugins
+        .packages
+        .set(Arc::new(nanatype::plugins::package_rows(
+            &nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION")),
+        )));
     for page in settings::Page::ALL {
-        ui.page.set(page);
+        ui.settings_ui.page.set(page);
         shot(
             &format!("settings-{page:?}"),
             out,
@@ -260,8 +262,8 @@ fn settings_pages(scene: &Scene, out: &std::path::Path) {
         (settings::Page::DanmakuHistory, 2, 1100),
         (settings::Page::About, 0, 1600),
     ] {
-        ui.page.set(page);
-        ui.settings_subtab.set(subtab);
+        ui.settings_ui.page.set(page);
+        ui.settings_ui.subtab.set(subtab);
         shot(
             &format!("settings-{page:?}-full"),
             out,
@@ -275,14 +277,14 @@ fn settings_pages(scene: &Scene, out: &std::path::Path) {
             },
         );
     }
-    ui.settings_subtab.set(0);
+    ui.settings_ui.subtab.set(0);
     // With `NANATYPE_SNAPSHOT_TALL=1`, every page whole: for reviewing a page's layout top to bottom.
     if std::env::var_os("NANATYPE_SNAPSHOT_TALL").is_some() {
         let mut done = settings.clone();
         done.general.onboarding_done = true;
         ui.settings.set(Arc::new(done));
         for page in settings::Page::ALL {
-            ui.page.set(page);
+            ui.settings_ui.page.set(page);
             shot(
                 &format!("settings-{page:?}-tall"),
                 out,
@@ -300,9 +302,9 @@ fn settings_pages(scene: &Scene, out: &std::path::Path) {
     }
     // The skin library, the page under LookPlayback: as cards whole, then as a
     // list (the view switch's other state), in the window and whole.
-    ui.page.set(settings::Page::LookPlayback);
-    ui.settings_subtab.set(0);
-    ui.skins_library.set(true);
+    ui.settings_ui.page.set(settings::Page::LookPlayback);
+    ui.settings_ui.subtab.set(0);
+    ui.settings_ui.skins_library.set(true);
     shot(
         "settings-SkinsLibrary-full",
         out,
@@ -315,7 +317,7 @@ fn settings_pages(scene: &Scene, out: &std::path::Path) {
                 .unwrap();
         },
     );
-    ui.skins_grid.set(false);
+    ui.settings_ui.skins_grid.set(false);
     for (name, h) in [
         ("settings-Skins-list", 660),
         ("settings-Skins-list-full", 1900),
@@ -326,8 +328,8 @@ fn settings_pages(scene: &Scene, out: &std::path::Path) {
                 .unwrap();
         });
     }
-    ui.skins_grid.set(true);
-    ui.skins_library.set(false);
+    ui.settings_ui.skins_grid.set(true);
+    ui.settings_ui.skins_library.set(false);
 }
 
 /// The input window with nothing typed.
@@ -338,7 +340,7 @@ fn completion(scene: &Scene, out: &std::path::Path, iw: u32, ih: u32) {
     let ui = scene.ui;
     let theme = &scene.theme;
     let before_draft = ui.draft.get_untracked();
-    let chat = ui.chat.get_untracked();
+    let chat = ui.chat.messages.get_untracked();
     // Sound effects to list, for a skin that ships none.
     let mut skin = (*scene.skin).clone();
     if skin.sounds.se.is_empty() {
@@ -392,7 +394,7 @@ fn completion(scene: &Scene, out: &std::path::Path, iw: u32, ih: u32) {
             ),
         };
         ui.draft.set(Arc::new(Document::plain(draft)));
-        ui.completion.set(Some(Arc::new(CompletionView {
+        ui.input.completion.set(Some(Arc::new(CompletionView {
             trigger,
             start: draft.rfind([' ', '/', '@']).map_or(0, |i| i + 1),
             first: 0,
@@ -406,7 +408,7 @@ fn completion(scene: &Scene, out: &std::path::Path, iw: u32, ih: u32) {
         }
         // Seed completion_at before mounting so iteration 0 starts shown without
         // waiting on an unadvanced enter transition, then settle after layout.
-        ui.completion_at.set(Some([0.0, 0.0]));
+        ui.input.completion_at.set(Some([0.0, 0.0]));
         // Placed as the host places it, from the editor's laid-out text: a
         // second pass once the list knows its own size.
         let id = DocumentId::new(1).unwrap();
@@ -425,7 +427,7 @@ fn completion(scene: &Scene, out: &std::path::Path, iw: u32, ih: u32) {
                 session.document().context().world(),
                 editor.stable_id(),
             );
-            ui.completion_at.set(at.map(|a| a.at));
+            ui.input.completion_at.set(at.map(|a| a.at));
             session.flush().unwrap();
         }
         match session.screenshot_png(out.join(format!("{name}.png"))) {
@@ -434,8 +436,8 @@ fn completion(scene: &Scene, out: &std::path::Path, iw: u32, ih: u32) {
         }
     }
     ui.settings.set(before_settings);
-    ui.completion.set(None);
-    ui.completion_at.set(None);
+    ui.input.completion.set(None);
+    ui.input.completion_at.set(None);
     ui.draft.set(before_draft);
 }
 
@@ -445,22 +447,22 @@ fn empty_input(scene: &Scene, out: &std::path::Path, iw: u32, ih: u32) {
     // An empty draft shows the editor's placeholder.
     ui.draft.set(Arc::new(Document::new()));
     ui.editor_value.set(nana_ui_core::RichText::new(""));
-    ui.reply.set(None);
+    ui.chat.reply.set(None);
     shot("input-empty", out, iw, ih, theme.clone(), |doc, id| {
         doc.context_mut()
             .mount_view_root(id, move || input::input_window(ui))
             .unwrap();
     });
     // The footer's status badges: a line waiting its turn, then mirror mode.
-    let before_queued = ui.queued.get_untracked();
+    let before_queued = ui.status.queued.get_untracked();
     let before_settings = ui.settings.get_untracked();
-    ui.queued.set(2);
+    ui.status.queued.set(2);
     shot("input-queued", out, iw, ih, theme.clone(), |doc, id| {
         doc.context_mut()
             .mount_view_root(id, move || input::input_window(ui))
             .unwrap();
     });
-    ui.queued.set(before_queued);
+    ui.status.queued.set(before_queued);
     let mut mirror = (*before_settings).clone();
     mirror.general.input_mode = nanatype_settings::InputMode::Mirror;
     ui.settings.set(Arc::new(mirror));
@@ -507,16 +509,16 @@ fn links(scene: &Scene, out: &std::path::Path) {
             },
         ],
     );
-    assert_consistent(&on, &links, &outputs, &ui.chat_source.get_untracked());
+    assert_consistent(&on, &links, &outputs, &ui.chat.source.get_untracked());
     ui.settings.set(Arc::new(on));
-    ui.links.set(Arc::new(links));
-    ui.output_status.set(Arc::new(outputs));
+    ui.status.links.set(Arc::new(links));
+    ui.status.output.set(Arc::new(outputs));
     for (page, subtab) in [
         (settings::Page::StreamExtend, 1),
         (settings::Page::StreamExtend, 0),
     ] {
-        ui.page.set(page);
-        ui.settings_subtab.set(subtab);
+        ui.settings_ui.page.set(page);
+        ui.settings_ui.subtab.set(subtab);
         shot(
             &format!("settings-{page:?}-{subtab}-on"),
             out,
@@ -560,17 +562,17 @@ fn links(scene: &Scene, out: &std::path::Path) {
         scenes: vec!["直播".into()],
         password_saved: true,
     };
-    let mut links = (*ui.links.get_untracked()).clone();
+    let mut links = (*ui.status.links.get_untracked()).clone();
     links.obs = LinkState::Connected(nanatype::ui::I18N.tr_in(
         locale,
         "obs-status-connected",
         &[("scene", "直播".into())],
     ));
-    ui.obs.set(Arc::new(state));
+    ui.status.obs.set(Arc::new(state));
     ui.settings.set(Arc::new(on));
-    ui.links.set(Arc::new(links));
-    ui.page.set(settings::Page::StreamExtend);
-    ui.settings_subtab.set(0);
+    ui.status.links.set(Arc::new(links));
+    ui.settings_ui.page.set(settings::Page::StreamExtend);
+    ui.settings_ui.subtab.set(0);
     shot(
         "settings-Output-obs",
         out,
@@ -583,7 +585,9 @@ fn links(scene: &Scene, out: &std::path::Path) {
                 .unwrap();
         },
     );
-    ui.obs.set(Arc::new(nanatype::app::obs::State::default()));
+    ui.status
+        .obs
+        .set(Arc::new(nanatype::app::obs::State::default()));
 
     // VTube Studio authorised with a model's hotkeys listed (one mapped by
     // hand), and quick phrases with a hotkey.
@@ -641,16 +645,16 @@ fn links(scene: &Scene, out: &std::path::Path) {
         ("exp-smile".into(), "Smile".into()),
         ("perf-1a2b".into(), "Wave".into()),
     ];
-    assert_consistent(&on, &links, &outputs, &ui.chat_source.get_untracked());
+    assert_consistent(&on, &links, &outputs, &ui.chat.source.get_untracked());
     ui.settings.set(Arc::new(on));
-    ui.links.set(Arc::new(links));
-    ui.output_status.set(Arc::new(outputs));
+    ui.status.links.set(Arc::new(links));
+    ui.status.output.set(Arc::new(outputs));
     for (page, subtab) in [
         (settings::Page::StreamExtend, 1),
         (settings::Page::AssetsVoice, 0),
     ] {
-        ui.page.set(page);
-        ui.settings_subtab.set(subtab);
+        ui.settings_ui.page.set(page);
+        ui.settings_ui.subtab.set(subtab);
         shot(
             &format!("settings-{page:?}-{subtab}-filled"),
             out,
@@ -664,5 +668,5 @@ fn links(scene: &Scene, out: &std::path::Path) {
             },
         );
     }
-    ui.settings_subtab.set(0);
+    ui.settings_ui.subtab.set(0);
 }

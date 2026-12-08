@@ -40,7 +40,9 @@ pub(crate) fn mode(ui: Ui) -> AnyView {
 }
 /// Whether there is a status to show: listening, or an error to read.
 pub(crate) fn has_status(ui: Ui) -> bool {
-    ui.speech.with(|s| s.phase.active() || s.error.is_some())
+    ui.media
+        .speech
+        .with(|s| s.phase.active() || s.error.is_some())
 }
 /// The input window's status bar: [`status_text`] + contextual actions on the
 /// bar inset, shown while [`has_status`] holds.
@@ -49,7 +51,8 @@ pub(crate) fn status(ui: Ui) -> AnyView {
         move || {
             (
                 ui.locale.get(),
-                ui.speech
+                ui.media
+                    .speech
                     .with(|s| (s.phase, s.error.is_some(), s.web_bridge_url.is_some())),
             )
         },
@@ -57,10 +60,14 @@ pub(crate) fn status(ui: Ui) -> AnyView {
             use nanatype_speech::controller::Phase;
             let mut items: Vec<AnyView> = Vec::new();
             if *phase == Phase::Paused {
-                items.push(button(ui, "speech-resume", || Msg::Speech(SpeechMsg::Resume)));
+                items.push(button(ui, "speech-resume", || {
+                    Msg::Speech(SpeechMsg::Resume)
+                }));
             }
             if *has_error || *phase == Phase::Error {
-                items.push(button(ui, "speech-retry", || Msg::Speech(SpeechMsg::Resume)));
+                items.push(button(ui, "speech-retry", || {
+                    Msg::Speech(SpeechMsg::Resume)
+                }));
                 items.push(button(ui, "speech-settings", || {
                     Msg::Window(WindowMsg::SettingsTarget {
                         page: crate::ui::settings::Page::AssetsVoice,
@@ -124,7 +131,7 @@ pub(crate) fn status_text(ui: Ui) -> AnyView {
     }
     widget(t)
         .bind(move |text: &mut Text| {
-            let state = ui.speech.get();
+            let state = ui.media.speech.get();
             let role = if state.error.is_some()
                 || state.phase == nanatype_speech::controller::Phase::Error
             {
@@ -150,7 +157,7 @@ pub(crate) fn status_text(ui: Ui) -> AnyView {
 pub(crate) fn resume_only_action(ui: Ui) -> AnyView {
     widget(Stack::row(0.0))
         .visible(move || {
-            ui.speech.with(|s| {
+            ui.media.speech.with(|s| {
                 s.phase.active()
                     && matches!(
                         s.phase,
@@ -159,6 +166,8 @@ pub(crate) fn resume_only_action(ui: Ui) -> AnyView {
                     )
             })
         })
-        .children(button(ui, "speech-resume", || Msg::Speech(SpeechMsg::Resume)))
+        .children(button(ui, "speech-resume", || {
+            Msg::Speech(SpeechMsg::Resume)
+        }))
         .into_any()
 }

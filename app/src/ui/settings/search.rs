@@ -575,7 +575,7 @@ const ENTRIES: &[Entry] = &[
 
 fn entry_available(entry: &Entry) -> bool {
     match entry.id {
-        "general-updates" => crate::distribution::UPDATES,
+        "general-updates" => crate::UPDATES,
         "output-performance" => cfg!(windows),
         _ => true,
     }
@@ -653,10 +653,11 @@ pub(super) fn results_page(ui: Ui, query: &str) -> AnyView {
             widget(item)
                 .key(format!("settings-search-result-{}", entry.id))
                 .leading(
-                    widget(IconGlyph::new(page.icon()).size(icon::MD).decorative())
-                        .bind(|g: &mut IconGlyph| {
+                    widget(IconGlyph::new(page.icon()).size(icon::MD).decorative()).bind(
+                        |g: &mut IconGlyph| {
                             g.style.foreground = Some(SemanticColorRole::Accent);
-                        }),
+                        },
+                    ),
                 )
                 .content(
                     widget(kit::grow_column_step(gap::step::TIGHT)).children((
@@ -686,29 +687,25 @@ pub(super) fn results_page(ui: Ui, query: &str) -> AnyView {
                         .decorative(),
                 ))
                 .on_cx(move |_, _: &Activate, cx| {
-                    ui.settings_search.set(String::new());
-                    ui.skins_library.set(false);
                     if id == "playbook" {
-                        ui.playbook_open.set(true);
+                        ui.settings_ui.search.set(String::new());
+                        ui.settings_ui.skins_library.set(false);
+                        ui.input.playbook_open.set(true);
                         return;
                     }
-                    ui.playbook_open.set(false);
                     if id == "twitch" {
-                        let tab = crate::ui::sources::PlatformTab::Twitch;
-                        ui.platform_tab.set(tab);
-                        cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsPlatform(tab)));
+                        cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsPlatform(
+                            crate::ui::sources::PlatformTab::Twitch,
+                        )));
                     } else if id == "bilibili"
                         || (id == "comet-port"
-                            && ui.platform_tab.get_untracked()
+                            && ui.settings_ui.platform_tab.get_untracked()
                                 == crate::ui::sources::PlatformTab::Twitch)
                     {
-                        let tab = crate::ui::sources::PlatformTab::Bilibili;
-                        ui.platform_tab.set(tab);
-                        cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsPlatform(tab)));
+                        cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsPlatform(
+                            crate::ui::sources::PlatformTab::Bilibili,
+                        )));
                     }
-                    ui.page.set(page);
-                    ui.settings_subtab.set(subtab);
-                    ui.settings_advanced_open.set(advanced);
                     cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
                         page,
                         subtab,
@@ -721,6 +718,6 @@ pub(super) fn results_page(ui: Ui, query: &str) -> AnyView {
 
     widget(kit::card_frame(RadiusTier::Lg).width(LengthSpec::Fill))
         .key("settings-search-results")
-        .children(kit::divided(items))
+        .children(kit::rows(items))
         .into_any()
 }

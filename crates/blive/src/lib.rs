@@ -26,6 +26,7 @@
 pub mod chat;
 mod client;
 pub mod comet;
+pub mod diag;
 pub mod laplace;
 pub mod obs_link;
 pub mod protocol;

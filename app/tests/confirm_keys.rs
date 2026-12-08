@@ -9,12 +9,12 @@ use nana_ui::runtime::StableNodeId;
 use nana_ui_devtools::agent::{AccessibilityDumpNode, RuntimeAgentSession};
 use nana_ui_platform::InputModifiers;
 use nanatype::app::backup::{Pending, View};
+use nanatype::i18n::Locale;
 use nanatype::msg::{BackupMsg, HistoryMsg, Msg};
 use nanatype::ui::{
     Ui,
     settings::{self, Page},
 };
-use nanatype_i18n::Locale;
 use nanatype_settings::ImportMode;
 use nanatype_settings::Settings;
 
@@ -29,9 +29,9 @@ impl Fixture {
         let mut settings = Settings::default();
         settings.general.onboarding_done = true;
         let ui = Ui::new(Arc::new(settings), skin, Locale::EnUs);
-        ui.page.set(page);
+        ui.settings_ui.page.set(page);
         if page == Page::DanmakuHistory {
-            ui.settings_subtab.set(2);
+            ui.settings_ui.subtab.set(2);
         }
         let mut session = common::session()
             .themed(false)
@@ -83,7 +83,7 @@ fn pending() -> Pending {
 fn the_import_confirmation_closes_on_esc_and_merges_on_enter() {
     let mut f = Fixture::new(Page::General);
     for (key, confirmed) in [("Escape", None), ("Enter", Some(ImportMode::Merge))] {
-        f.ui.backup.set(Arc::new(View {
+        f.ui.settings_ui.backup.set(Arc::new(View {
             pending: Some(pending()),
             ..View::default()
         }));
@@ -104,7 +104,7 @@ fn the_import_confirmation_closes_on_esc_and_merges_on_enter() {
                 })
                 .collect::<Vec<_>>()
         );
-        f.ui.backup.set(Arc::new(View::default()));
+        f.ui.settings_ui.backup.set(Arc::new(View::default()));
         f.session.flush().unwrap();
     }
 }
@@ -112,7 +112,7 @@ fn the_import_confirmation_closes_on_esc_and_merges_on_enter() {
 #[test]
 fn the_import_confirmation_replaces_from_its_replace_button() {
     let mut f = Fixture::new(Page::General);
-    f.ui.backup.set(Arc::new(View {
+    f.ui.settings_ui.backup.set(Arc::new(View {
         pending: Some(pending()),
         ..View::default()
     }));
@@ -180,7 +180,7 @@ fn inline(page: Page, trigger: &str, confirm: &str, expect: impl Fn(&Msg) -> boo
             ..Default::default()
         };
         view.open("2026-11-02_213005".into(), Vec::new());
-        f.ui.archive.set(Arc::new(view));
+        f.ui.settings_ui.archive.set(Arc::new(view));
         f.session.flush().unwrap();
     }
     arm(&mut f, trigger);
@@ -197,9 +197,12 @@ fn inline(page: Page, trigger: &str, confirm: &str, expect: impl Fn(&Msg) -> boo
 
 #[test]
 fn clearing_the_history_confirms_from_the_keyboard() {
-    inline(Page::DanmakuHistory, "history-clear", "history-clear", |m| {
-        matches!(m, Msg::Core(nanatype_core::Cmd::ClearHistory))
-    });
+    inline(
+        Page::DanmakuHistory,
+        "history-clear",
+        "history-clear",
+        |m| matches!(m, Msg::Core(nanatype_core::Cmd::ClearHistory)),
+    );
 }
 
 #[test]

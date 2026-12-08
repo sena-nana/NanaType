@@ -43,8 +43,10 @@ impl Drop for InFlightGuard {
     }
 }
 
-fn in_flight_registry() -> &'static (Mutex<BTreeSet<(PathBuf, String)>>, Condvar) {
-    static REGISTRY: OnceLock<(Mutex<BTreeSet<(PathBuf, String)>>, Condvar)> = OnceLock::new();
+type InFlightRegistry = (Mutex<BTreeSet<(PathBuf, String)>>, Condvar);
+
+fn in_flight_registry() -> &'static InFlightRegistry {
+    static REGISTRY: OnceLock<InFlightRegistry> = OnceLock::new();
     REGISTRY.get_or_init(|| (Mutex::new(BTreeSet::new()), Condvar::new()))
 }
 

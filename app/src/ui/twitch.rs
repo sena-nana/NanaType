@@ -24,7 +24,7 @@ pub fn link(state: &ConnectionState) -> Link {
     }
 }
 pub fn connection(ui: Ui) -> String {
-    match &ui.twitch.get().connection {
+    match &ui.chat.twitch.get().connection {
         ConnectionState::Off => ui.now_t("tw-off"),
         ConnectionState::Connecting => ui.now_t("tw-connecting"),
         ConnectionState::Connected(room) => {
@@ -55,7 +55,7 @@ pub fn diagnostic(ui: Ui, code: &str) -> String {
 /// can be done on the right; a sign-in code unfolds under it.
 fn account_card(ui: Ui) -> AnyView {
     dynamic(
-        move || (ui.twitch.get().account.clone(), ui.locale.get()),
+        move || (ui.chat.twitch.get().account.clone(), ui.locale.get()),
         move |(account, _)| {
             let title = match account {
                 AccountState::Ready(p) => p.name.clone(),
@@ -146,9 +146,9 @@ fn account_card(ui: Ui) -> AnyView {
     .into_any()
 }
 fn send_toggle(ui: Ui) -> AnyView {
-    widget(Switch::new(String::new(), false))
+    widget(crate::ui::kit::compact_switch(false))
         .bind(move |s: &mut Switch| {
-            let state = ui.twitch.get();
+            let state = ui.chat.twitch.get();
             s.checked = state.sending;
             s.disabled = !state.can_send() && !state.sending;
         })
@@ -159,7 +159,7 @@ fn send_toggle(ui: Ui) -> AnyView {
 }
 fn deliveries(ui: Ui) -> AnyView {
     dynamic(
-        move || (ui.twitch.get().deliveries.clone(), ui.locale.get()),
+        move || (ui.chat.twitch.get().deliveries.clone(), ui.locale.get()),
         move |(deliveries, _)| {
             let rows: Vec<AnyView> = deliveries
                 .iter()
@@ -236,7 +236,7 @@ pub fn confirm_dialog(ui: Ui) -> AnyView {
             .cancel_label(ui.now_t("common-cancel")),
     )
     .bind(move |dialog: &mut ConfirmDialog| {
-        let state = ui.twitch.get();
+        let state = ui.chat.twitch.get();
         let identity = match &state.account {
             AccountState::Ready(p) => p.name.clone(),
             _ => String::new(),
@@ -247,7 +247,7 @@ pub fn confirm_dialog(ui: Ui) -> AnyView {
         };
         dialog.message = format!("{identity} · {room}\n\n{}", ui.now_t("tw-send-warning")).into();
     })
-    .open(move || ui.twitch.get().confirm)
+    .open(move || ui.chat.twitch.get().confirm)
     .on_cx(|_, intent: &ConfirmIntent, cx| {
         cx.dispatch_program_all(Msg::Twitch(TwitchMsg::SendConfirm(matches!(
             intent,
@@ -285,17 +285,23 @@ pub fn settings_page(ui: Ui) -> AnyView {
                             })
                             .on_cx(|_, e: &nana_ui::runtime::TextChanged, cx| {
                                 let v = e.value.to_string();
-                                cx.dispatch_program_all(super::settings::controls::edit(move |s| {
-                                    s.integrations.twitch.enabled = false;
-                                    s.integrations.twitch.channel = v;
-                                }));
+                                cx.dispatch_program_all(super::settings::controls::edit(
+                                    move |s| {
+                                        s.integrations.twitch.enabled = false;
+                                        s.integrations.twitch.channel = v;
+                                    },
+                                ));
                             })
-                            .on_cx(|_, _: &nana_ui::runtime::TextSubmitted, cx| {
-                                cx.dispatch_program_all(super::settings::controls::edit(|s| {
-                                    s.integrations
-                                        .set_chat_source(nanatype_settings::ChatSource::Twitch, true);
-                                }));
-                            }),
+                            .on_cx(
+                                |_, _: &nana_ui::runtime::TextSubmitted, cx| {
+                                    cx.dispatch_program_all(super::settings::controls::edit(|s| {
+                                        s.integrations.set_chat_source(
+                                            nanatype_settings::ChatSource::Twitch,
+                                            true,
+                                        );
+                                    }));
+                                },
+                            ),
                         )
                         .into_any(),
                 ),
@@ -330,11 +336,16 @@ pub fn settings_page(ui: Ui) -> AnyView {
             "tw-send-section",
             vec![
                 (
-                    row(ui, "tw-send-switch", Some("tw-send-switch-hint"), send_toggle(ui)),
+                    row(
+                        ui,
+                        "tw-send-switch",
+                        Some("tw-send-switch-hint"),
+                        send_toggle(ui),
+                    ),
                     None,
                 ),
                 shown_if(block(deliveries(ui)), move || {
-                    ui.twitch.with(|t| !t.deliveries.is_empty())
+                    ui.chat.twitch.with(|t| !t.deliveries.is_empty())
                 }),
             ],
         ),

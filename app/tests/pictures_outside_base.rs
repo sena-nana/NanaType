@@ -16,7 +16,7 @@ use nana_ui::runtime::Stack;
 use nana_ui::runtime::view::widget;
 use nana_ui_core::LengthSpec;
 use nanatype::assets::AssetLibrary;
-use nanatype::ui::settings::base64;
+use nanatype::assets::base64;
 use nanatype_model::AssetRef;
 
 const AVATAR: [u8; 3] = [255, 0, 255];
@@ -36,7 +36,7 @@ fn render(out: &Path, name: &str, urls: Vec<String>) -> image::RgbaImage {
     let ui = nanatype::ui::Ui::new(
         Arc::new(Default::default()),
         Arc::new(Default::default()),
-        nanatype_i18n::Locale::ZhCn,
+        nanatype::i18n::Locale::ZhCn,
     );
     let mut session = common::session().mount(200, 64, move || {
         widget(Stack::row(8.0).padding(8.0)).children(

@@ -127,7 +127,7 @@ fn bake(
     let ui = Ui::new(
         Arc::new(Default::default()),
         skin.clone(),
-        nanatype_i18n::Locale::ZhCn,
+        nanatype::i18n::Locale::ZhCn,
     );
     ui.display.update(|v| Arc::make_mut(v).empty = false);
     // Every artwork layer the skin stacks, in order; built-ins
@@ -212,9 +212,8 @@ fn bake_package() {
         )
         .unwrap_or_else(|e| panic!("{e:?}"))
         .skin;
-        let out = out.unwrap_or_else(|| {
-            dir.join(skin.meta.preview.as_deref().unwrap_or("still.png"))
-        });
+        let out =
+            out.unwrap_or_else(|| dir.join(skin.meta.preview.as_deref().unwrap_or("still.png")));
         if let Some(id) = &preset {
             let values = skin
                 .preset_values(id)
@@ -245,7 +244,8 @@ impl nanatype_theme::SkinFiles for PackageFiles {
     fn read(&self, path: &str) -> Result<Vec<u8>, nanatype_theme::FileError> {
         match self.files.read(path) {
             Err(nanatype_theme::FileError::Missing(_))
-                if path == "still.png" || path == "preview.png" => {
+                if path == "still.png" || path == "preview.png" =>
+            {
                 let mut png = Vec::new();
                 image::RgbaImage::new(1, 1)
                     .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)

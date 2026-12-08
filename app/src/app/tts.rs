@@ -233,10 +233,12 @@ impl App {
 
     pub(super) fn tts_msg(&mut self, msg: TtsMsg) {
         match msg {
-            TtsMsg::Event(Event::Voices(voices)) => self.ui.tts_voices.set(Arc::new(voices)),
+            TtsMsg::Event(Event::Voices(voices)) => self.ui.media.tts_voices.set(Arc::new(voices)),
             TtsMsg::Event(event) => {
                 if let Event::Error { message, .. } = &event {
-                    let msg = self.ui.tr("tts-error", &[("message", message.as_str().into())]);
+                    let msg = self
+                        .ui
+                        .tr("tts-error", &[("message", message.as_str().into())]);
                     self.notice(msg, true);
                 }
                 if let Some(cmd) = self.session.tts.pace(&event) {

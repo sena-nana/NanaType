@@ -7,11 +7,11 @@ mod common;
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
 use nana_ui_devtools::agent::{AccessibilityDumpNode, AgentSession, RuntimeAgentSession};
+use nanatype::i18n::Locale;
 use nanatype::msg::{EditorMsg, Msg, ProfileMsg, ScriptMsg, StickerMsg, WindowMsg};
 use nanatype::ui::{InputPopupPanel, Ui, input, settings::Page};
 use nanatype::windows::{INPUT_MIN, INPUT_SIZE, TOOLBAR_H, WindowKind};
 use nanatype_core::Cmd;
-use nanatype_i18n::Locale;
 use nanatype_model::{Entrance, EntranceKind};
 use nanatype_settings::{InputMode, Lock, Settings};
 
@@ -366,19 +366,22 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
         registry.load("nanatype.halo").unwrap().skin,
         Locale::ZhCn,
     );
-    ui.skins
+    ui.media
+        .skins
         .set(Arc::new(nanatype::ui::skin_rows(&registry, Locale::ZhCn)));
-    ui.backup.update(|b| {
+    ui.settings_ui.backup.update(|b| {
         Arc::make_mut(b).profiles = vec![("p1".into(), "直播预设".into())];
     });
-    ui.stickers.set(Arc::new(vec![nanatype::ui::StickerRow {
-        asset: "lib:dogs/dog".into(),
-        name: "Dog".into(),
-        lib: "dogs".into(),
-        url: String::new(),
-        height_em: 4.0,
-        pack_title: "狗狗".into(),
-    }]));
+    ui.media
+        .stickers
+        .set(Arc::new(vec![nanatype::ui::StickerRow {
+            asset: "lib:dogs/dog".into(),
+            name: "Dog".into(),
+            lib: "dogs".into(),
+            url: String::new(),
+            height_em: 4.0,
+            pack_title: "狗狗".into(),
+        }]));
 
     let mut session = common::session()
         .themed(false)
@@ -386,12 +389,12 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
     settle(&mut session);
 
     // 1. Stickers popup inserts and stays open; accepts folder drop too.
-    ui.input_popup.set(InputPopupPanel::Stickers);
+    ui.input.popup.set(InputPopupPanel::Stickers);
     settle(&mut session);
     assert!(shown(&session, "input-popup-stickers"));
     assert!(!shown(&session, "input-popup-close"));
     click_label(&mut session, "Dog", "button");
-    assert_eq!(ui.input_popup.get_untracked(), InputPopupPanel::Stickers);
+    assert_eq!(ui.input.popup.get_untracked(), InputPopupPanel::Stickers);
     assert!(take_msgs(&mut session).into_iter().any(|m| matches!(
         m,
         Msg::Editor(EditorMsg::Tool(nanatype::msg::Tool::Insert(
@@ -399,7 +402,7 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
         )))
     )));
 
-    ui.stickers.set(Arc::new(Vec::new()));
+    ui.media.stickers.set(Arc::new(Vec::new()));
     settle(&mut session);
     assert!(shown(&session, "input-dock-sticker-image"));
     let port = keyed(&session, "input-dock-stickers-scroll").bounds;
@@ -412,11 +415,11 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
     )));
 
     // 2. Phrases popup inserts phrase and stays open.
-    ui.input_popup.set(InputPopupPanel::Phrases);
+    ui.input.popup.set(InputPopupPanel::Phrases);
     settle(&mut session);
     assert!(shown(&session, "input-popup-phrases"));
     click_keyed(&mut session, "input-dock-phrase-0");
-    assert_eq!(ui.input_popup.get_untracked(), InputPopupPanel::Phrases);
+    assert_eq!(ui.input.popup.get_untracked(), InputPopupPanel::Phrases);
     assert!(
         take_msgs(&mut session)
             .into_iter()
@@ -424,11 +427,11 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
     );
 
     // 3. Effects popup inserts wait + page and stays open.
-    ui.input_popup.set(InputPopupPanel::Effects);
+    ui.input.popup.set(InputPopupPanel::Effects);
     settle(&mut session);
     assert!(shown(&session, "input-popup-effects"));
     click_label(&mut session, "250ms", "button");
-    assert_eq!(ui.input_popup.get_untracked(), InputPopupPanel::Effects);
+    assert_eq!(ui.input.popup.get_untracked(), InputPopupPanel::Effects);
     assert!(take_msgs(&mut session).into_iter().any(|m| matches!(
         m,
         Msg::Editor(EditorMsg::Tool(nanatype::msg::Tool::Insert(
@@ -437,7 +440,7 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
     )));
 
     // 4. Merged Output & Windows popup
-    ui.input_popup.set(InputPopupPanel::Output);
+    ui.input.popup.set(InputPopupPanel::Output);
     settle(&mut session);
     assert!(shown(&session, "input-overlay-output"));
     assert!(shown(&session, "input-output-spout-toggle"));
@@ -463,8 +466,9 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
             .any(|m| matches!(m, Msg::PlaySample))
     );
     click_keyed(&mut session, "input-output-open-settings");
-    assert_eq!(ui.input_popup.get_untracked(), InputPopupPanel::None);
-    assert!(take_msgs(&mut session).into_iter().any(|m| matches!(
+    let msgs = common::apply_ui_msgs(ui, take_msgs(&mut session));
+    assert_eq!(ui.input.popup.get_untracked(), InputPopupPanel::None);
+    assert!(msgs.into_iter().any(|m| matches!(
         m,
         Msg::Window(WindowMsg::SettingsTarget {
             page: Page::StreamExtend,
@@ -474,7 +478,7 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
     )));
 
     // 5. Appearance popup (profiles + skins)
-    ui.input_popup.set(InputPopupPanel::Appearance);
+    ui.input.popup.set(InputPopupPanel::Appearance);
     settle(&mut session);
     assert!(shown(&session, "input-overlay-appearance"));
     let app_box = keyed(&session, "input-overlay-appearance").bounds;
@@ -526,7 +530,7 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
     )));
 
     // 6. Character popup (rename & switch)
-    ui.input_popup.set(InputPopupPanel::Character);
+    ui.input.popup.set(InputPopupPanel::Character);
     settle(&mut session);
     assert!(shown(&session, "input-overlay-character"));
     let speaker = keyed(&session, "input-character-speaker");
@@ -540,20 +544,19 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
     assert_eq!(s.general.active_character().name, "Miku");
 
     // 7. Mode popup (switch input mode)
-    ui.input_popup.set(InputPopupPanel::Mode);
+    ui.input.popup.set(InputPopupPanel::Mode);
     settle(&mut session);
     assert!(shown(&session, "input-overlay-mode"));
     click_keyed(&mut session, "input-mode-choice-mirror");
-    for m in take_msgs(&mut session) {
-        if let Msg::Edit(edit) = m {
-            edit(&mut s);
-        }
-    }
-    assert_eq!(s.general.input_mode, InputMode::Mirror);
-    assert_eq!(ui.input_popup.get_untracked(), InputPopupPanel::None);
+    common::apply_ui_msgs(ui, take_msgs(&mut session));
+    assert_eq!(
+        ui.settings.get_untracked().general.input_mode,
+        InputMode::Mirror
+    );
+    assert_eq!(ui.input.popup.get_untracked(), InputPopupPanel::None);
 
     // 8. Quick Settings popup + toggle closed via trigger
-    ui.input_popup.set(InputPopupPanel::QuickSettings);
+    ui.input.popup.set(InputPopupPanel::QuickSettings);
     settle(&mut session);
     assert!(shown(&session, "input-overlay-quick-settings"));
     assert!(!shown(&session, "input-popup-close"));
@@ -566,8 +569,9 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
             .any(|m| matches!(m, Msg::Core(Cmd::Replay)))
     );
     click_keyed(&mut session, "input-status-settings");
-    assert_eq!(ui.input_popup.get_untracked(), InputPopupPanel::None);
-    assert!(take_msgs(&mut session).into_iter().any(|m| matches!(
+    let msgs = common::apply_ui_msgs(ui, take_msgs(&mut session));
+    assert_eq!(ui.input.popup.get_untracked(), InputPopupPanel::None);
+    assert!(msgs.into_iter().any(|m| matches!(
         m,
         Msg::Window(WindowMsg::SetInputPopup(InputPopupPanel::None))
     )));
@@ -583,7 +587,7 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
         (InputPopupPanel::Ruby, "input-popup-ruby"),
         (InputPopupPanel::CheatSheet, "input-popup-cheatsheet"),
     ] {
-        ui.input_popup.set(panel);
+        ui.input.popup.set(panel);
         settle(&mut session);
         assert!(shown(&session, key), "missing popup panel {key}");
         assert!(
@@ -591,10 +595,10 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
             "unexpected header close button on {key}"
         );
     }
-    ui.input_popup.set(InputPopupPanel::None);
+    ui.input.popup.set(InputPopupPanel::None);
     session.set_viewport(440, 520, 1.0).unwrap();
     settle(&mut session);
-    ui.input_popup.set(InputPopupPanel::MoreTools);
+    ui.input.popup.set(InputPopupPanel::MoreTools);
     settle(&mut session);
     assert!(shown(&session, "input-popup-more-tools"));
     assert!(!shown(&session, "input-popup-close"));
@@ -620,7 +624,7 @@ fn permanent_toolbar_authoring_triggers_and_popovers_work_above_editor() {
         .mount(640, 260, move || input::input_window(ui));
     settle(&mut session);
 
-    // Authoring & formatting popover triggers toggle ui.input_popup, emit SetInputPopup,
+    // Authoring & formatting popover triggers toggle ui.input.popup, emit SetInputPopup,
     // and dismiss cleanly on outside click.
     for (key, expected) in [
         ("input-tb-stickers", InputPopupPanel::Stickers),
@@ -637,17 +641,23 @@ fn permanent_toolbar_authoring_triggers_and_popovers_work_above_editor() {
         ("input-tb-cheatsheet", InputPopupPanel::None),
     ] {
         click_keyed(&mut session, key);
-        assert_eq!(ui.input_popup.get_untracked(), expected);
-        assert!(take_msgs(&mut session).into_iter().any(|m| matches!(
+        let msgs = common::apply_ui_msgs(ui, take_msgs(&mut session));
+        settle(&mut session);
+        assert_eq!(ui.input.popup.get_untracked(), expected);
+        assert!(msgs.into_iter().any(|m| matches!(
             m,
             Msg::Window(WindowMsg::SetInputPopup(p)) if p == expected
         )));
     }
     click_keyed(&mut session, "input-tb-color");
-    assert_eq!(ui.input_popup.get_untracked(), InputPopupPanel::Color);
+    common::apply_ui_msgs(ui, take_msgs(&mut session));
+    settle(&mut session);
+    assert_eq!(ui.input.popup.get_untracked(), InputPopupPanel::Color);
     session.click_xy(10.0, 200.0).unwrap();
     settle(&mut session);
-    assert_eq!(ui.input_popup.get_untracked(), InputPopupPanel::None);
+    common::apply_ui_msgs(ui, take_msgs(&mut session));
+    settle(&mut session);
+    assert_eq!(ui.input.popup.get_untracked(), InputPopupPanel::None);
 
     // Folder drop onto Stickers toolbar button opens Stickers popup and imports folders.
     let stickers_btn = keyed(&session, "input-tb-stickers").bounds;
@@ -658,10 +668,11 @@ fn permanent_toolbar_authoring_triggers_and_popovers_work_above_editor() {
             stickers_btn.y + stickers_btn.height / 2.0,
         )
         .unwrap();
-    assert_eq!(ui.input_popup.get_untracked(), InputPopupPanel::Stickers);
+    let msgs = common::apply_ui_msgs(ui, take_msgs(&mut session));
+    settle(&mut session);
+    assert_eq!(ui.input.popup.get_untracked(), InputPopupPanel::Stickers);
     assert!(
-        take_msgs(&mut session)
-            .into_iter()
+        msgs.into_iter()
             .any(|m| matches!(m, Msg::Sticker(StickerMsg::ImportFolders(_))))
     );
 }
@@ -683,7 +694,7 @@ fn contextual_banners_surface_when_active_and_hide_when_idle() {
     assert!(!shown(&session, "input-script-bar"));
 
     // No-output banner actions
-    ui.input_no_output_hint.set(true);
+    ui.input.no_output_hint.set(true);
     settle(&mut session);
     assert!(shown(&session, "input-no-output-banner"));
     click_keyed(&mut session, "input-no-output-open-display");
@@ -697,16 +708,17 @@ fn contextual_banners_surface_when_active_and_hide_when_idle() {
             .any(|m| matches!(m, Msg::Window(WindowMsg::DismissNoOutputHint)))
     );
 
-    ui.input_no_output_hint.set(true);
+    ui.input.no_output_hint.set(true);
     settle(&mut session);
     click_keyed(&mut session, "input-no-output-connect-obs");
-    assert_eq!(ui.input_popup.get_untracked(), InputPopupPanel::Output);
-    assert!(take_msgs(&mut session).into_iter().any(|m| matches!(
+    let msgs = common::apply_ui_msgs(ui, take_msgs(&mut session));
+    assert_eq!(ui.input.popup.get_untracked(), InputPopupPanel::Output);
+    assert!(msgs.into_iter().any(|m| matches!(
         m,
         Msg::Window(WindowMsg::SetInputPopup(InputPopupPanel::Output))
     )));
-    ui.input_popup.set(InputPopupPanel::None);
-    ui.input_no_output_hint.set(false);
+    ui.input.popup.set(InputPopupPanel::None);
+    ui.input.no_output_hint.set(false);
 
     // Playback pill shows while display is active or paused.
     let mut active_view = nanatype_core::DisplayView::empty(Entrance {
@@ -716,7 +728,8 @@ fn contextual_banners_surface_when_active_and_hide_when_idle() {
     active_view.empty = false;
     active_view.continue_indicator = true;
     ui.display.set(Arc::new(active_view));
-    ui.playback_status
+    ui.status
+        .playback
         .set(nanatype_core::PlaybackStatus::Paused);
     settle(&mut session);
     assert!(shown(&session, "input-playback-pill"));
@@ -766,7 +779,7 @@ fn close_confirmation_dialog_dispatches_quit_tray_remember_and_cancel() {
     settle(&mut session);
 
     assert!(!shown(&session, "input-close-dialog"));
-    ui.close_prompt_open.set(true);
+    ui.input.close_prompt_open.set(true);
     settle(&mut session);
     assert!(shown(&session, "input-close-dialog"));
 
@@ -825,7 +838,7 @@ fn standalone_script_window_shows_empty_state_import_form_and_outline() {
     );
 
     // Import form stacks cleanly inside 400x520 and previews split lines.
-    ui.script_form.set(Some(Arc::new(Form {
+    ui.input.script_form.set(Some(Arc::new(Form {
         source: "一。二！三？\n\n四。".into(),
         revision: 1,
         ..Default::default()
@@ -835,10 +848,10 @@ fn standalone_script_window_shows_empty_state_import_form_and_outline() {
     for i in 0..4 {
         assert!(shown(&session, &format!("input-script-preview-{i}")));
     }
-    ui.script_form.set(None);
+    ui.input.script_form.set(None);
 
     // Outline lists lines, hides read lines until expanded, and jumps on click.
-    ui.script.set(Some(Arc::new(View {
+    ui.input.script.set(Some(Arc::new(View {
         title: "开场".into(),
         lines: ["第一句。", "第二句。", "第三句。", "第四句。"]
             .into_iter()
@@ -951,7 +964,7 @@ fn quick_settings_open_full_settings_closes_popup_and_opens_settings() {
             common::skin("nanatype.halo"),
             Locale::ZhCn,
         );
-        ui.input_popup.set(InputPopupPanel::QuickSettings);
+        ui.input.popup.set(InputPopupPanel::QuickSettings);
         let mut session =
             common::session()
                 .themed(false)
@@ -964,12 +977,12 @@ fn quick_settings_open_full_settings_closes_popup_and_opens_settings() {
             "missing input-quick-open-settings at width {width}"
         );
         click_keyed(&mut session, "input-quick-open-settings");
+        let msgs = common::apply_ui_msgs(ui, take_msgs(&mut session));
         assert_eq!(
-            ui.input_popup.get_untracked(),
+            ui.input.popup.get_untracked(),
             InputPopupPanel::None,
             "popup did not close at width {width}"
         );
-        let msgs = take_msgs(&mut session);
         assert!(
             msgs.iter().any(|m| matches!(
                 m,
@@ -1001,7 +1014,7 @@ fn anchored_popover_keeps_continuous_border_around_all_four_corners() {
         common::pixel(rgba, w, px, py)
     }
 
-    let r = nanatype_frame::ui::kit::theme::RADIUS_MD;
+    let r = nanatype::ui::kit::theme::RADIUS_MD;
 
     for dark in [false, true] {
         for scale in [1.0_f32, 2.0_f32] {
@@ -1011,7 +1024,7 @@ fn anchored_popover_keeps_continuous_border_around_all_four_corners() {
                 Locale::ZhCn,
             );
             ui.chrome_dark.set(dark);
-            ui.input_popup.set(InputPopupPanel::QuickSettings);
+            ui.input.popup.set(InputPopupPanel::QuickSettings);
             let mut session = common::session()
                 .themed(dark)
                 .locale(Locale::ZhCn)
@@ -1163,16 +1176,15 @@ fn close_dialog_remember_resets_after_cancel_and_playback_pill_idle_queued() {
     let mut s = compact_settings();
     s.general.onboarding_done = true;
     let ui = Ui::new(Arc::new(s), common::skin("nanatype.halo"), Locale::ZhCn);
-    ui.playback_status
-        .set(nanatype_core::PlaybackStatus::Idle);
-    ui.queued.set(2);
-    ui.close_prompt_open.set(true);
+    ui.status.playback.set(nanatype_core::PlaybackStatus::Idle);
+    ui.status.queued.set(2);
+    ui.input.close_prompt_open.set(true);
 
-    let mut session = common::session()
-        .themed(false)
-        .mount(INPUT_SIZE.0 as u32, INPUT_SIZE.1 as u32, move || {
-            input::input_window(ui)
-        });
+    let mut session = common::session().themed(false).mount(
+        INPUT_SIZE.0 as u32,
+        INPUT_SIZE.1 as u32,
+        move || input::input_window(ui),
+    );
     settle(&mut session);
 
     assert!(shown(&session, "input-playback-pill"));
@@ -1207,11 +1219,259 @@ fn close_dialog_remember_resets_after_cancel_and_playback_pill_idle_queued() {
 
     click_keyed(&mut session, "input-close-cancel");
     settle(&mut session);
-    ui.close_prompt_open.set(true);
+    ui.input.close_prompt_open.set(true);
     settle(&mut session);
     assert_eq!(
         keyed(&session, "input-close-remember").checked,
         Some(false),
         "remember checkbox must reset after cancelling close dialog"
     );
+}
+
+#[test]
+fn anchored_popovers_keep_outer_window_margin() {
+    let panels = [
+        InputPopupPanel::Output,
+        InputPopupPanel::Appearance,
+        InputPopupPanel::QuickSettings,
+        InputPopupPanel::ChatFilter,
+        InputPopupPanel::Stickers,
+        InputPopupPanel::Phrases,
+        InputPopupPanel::Effects,
+        InputPopupPanel::VoiceOptions,
+        InputPopupPanel::Color,
+        InputPopupPanel::Size,
+        InputPopupPanel::MoreTools,
+        InputPopupPanel::Mode,
+        InputPopupPanel::Character,
+    ];
+
+    for (w, h) in [(480u32, 560u32), (360u32, 380u32)] {
+        let ui = Ui::new(
+            Arc::new(compact_settings()),
+            common::skin("nanatype.halo"),
+            Locale::ZhCn,
+        );
+        let mut session = common::session()
+            .themed(false)
+            .mount(w, h, move || input::input_window(ui));
+        settle(&mut session);
+
+        for panel in panels {
+            ui.input.popup.set(InputPopupPanel::None);
+            settle(&mut session);
+            for _ in 0..3 {
+                session.flush().unwrap();
+            }
+            ui.input.popup.set(panel);
+            settle(&mut session);
+            for _ in 0..3 {
+                session.flush().unwrap();
+            }
+            let inner = session
+                .accessibility_dump()
+                .into_iter()
+                .find(|n| {
+                    n.agent_path
+                        .as_deref()
+                        .is_some_and(|p| p.rsplit('/').next() == Some("input-popover-inner"))
+                        && n.bounds.width > 0.0
+                        && n.bounds.height > 0.0
+                })
+                .unwrap_or_else(|| {
+                    panic!("{w}x{h} {panel:?}: missing visible input-popover-inner")
+                });
+            let b = inner.bounds;
+            let card = (b.x - 1.0, b.y - 1.0, b.width + 2.0, b.height + 2.0);
+            assert!(
+                card.0 >= 7.5
+                    && card.1 >= 7.5
+                    && card.0 + card.2 <= w as f32 - 7.5
+                    && card.1 + card.3 <= h as f32 - 7.5,
+                "{w}x{h} {panel:?} touched or crossed viewport margin: {card:?}"
+            );
+        }
+    }
+
+    // 1. No invisible 8px click dead-zone outside visible popover card: clicking 4px outside
+    //    the card must dismiss the popover cleanly.
+    let ui = Ui::new(
+        Arc::new(compact_settings()),
+        common::skin("nanatype.halo"),
+        Locale::ZhCn,
+    );
+    let mut session = common::session()
+        .themed(false)
+        .mount(480, 560, move || input::input_window(ui));
+    settle(&mut session);
+    ui.input.popup.set(InputPopupPanel::QuickSettings);
+    settle(&mut session);
+    for _ in 0..3 {
+        session.flush().unwrap();
+    }
+    let qs_inner = keyed(&session, "input-popover-inner").bounds;
+    let qs_left = qs_inner.x - 1.0;
+    assert!(
+        qs_left >= 8.0,
+        "expected QuickSettings left >= 8.0: {qs_inner:?}"
+    );
+    session.click_xy(qs_left - 4.0, qs_inner.y + 10.0).unwrap();
+    settle(&mut session);
+    common::apply_ui_msgs(ui, take_msgs(&mut session));
+    settle(&mut session);
+    assert_eq!(
+        ui.input.popup.get_untracked(),
+        InputPopupPanel::None,
+        "clicking 4px outside visible card must dismiss popover (no transparent dead-zone)"
+    );
+
+    // 2. Non-clamped Start-aligned popover stays flush with trigger x (no 8px inward shift).
+    let ui_wide = Ui::new(
+        Arc::new(compact_settings()),
+        common::skin("nanatype.halo"),
+        Locale::ZhCn,
+    );
+    let mut wide = common::session()
+        .themed(false)
+        .mount(960, 520, move || input::input_window(ui_wide));
+    settle(&mut wide);
+    click_keyed(&mut wide, "input-tb-voice-options");
+    common::apply_ui_msgs(ui_wide, take_msgs(&mut wide));
+    settle(&mut wide);
+    settle(&mut wide);
+    assert_eq!(
+        ui_wide.input.popup.get_untracked(),
+        InputPopupPanel::VoiceOptions
+    );
+    let trig = keyed(&wide, "input-tb-voice-options").bounds;
+    let voice_inner = keyed(&wide, "input-popover-inner").bounds;
+    let voice_x = voice_inner.x - 1.0;
+    let voice_bottom = voice_inner.y - 1.0 + voice_inner.height + 2.0;
+    assert!(
+        (voice_x - trig.x).abs() <= 1.0,
+        "unclamped popover must align with trigger x: surface_x={voice_x}, trig={trig:?}"
+    );
+    assert!(
+        (trig.y - voice_bottom - 6.0).abs() <= 1.0,
+        "unclamped popover must keep 6px gap above trigger: bottom={voice_bottom}, trig={trig:?}"
+    );
+}
+
+#[test]
+fn popup_source_buttons_stay_active_while_open() {
+    for (w, h, triggers) in [
+        (
+            960u32,
+            520u32,
+            vec![
+                ("input-status-output", InputPopupPanel::Output, false),
+                (
+                    "input-status-appearance",
+                    InputPopupPanel::Appearance,
+                    false,
+                ),
+                (
+                    "input-status-settings",
+                    InputPopupPanel::QuickSettings,
+                    false,
+                ),
+                ("input-chat-filter", InputPopupPanel::ChatFilter, true),
+                ("input-tb-stickers", InputPopupPanel::Stickers, true),
+                ("input-tb-phrases", InputPopupPanel::Phrases, true),
+                ("input-tb-effects", InputPopupPanel::Effects, true),
+                (
+                    "input-tb-voice-options",
+                    InputPopupPanel::VoiceOptions,
+                    true,
+                ),
+                ("input-tb-color", InputPopupPanel::Color, true),
+                ("input-status-mode", InputPopupPanel::Mode, false),
+                ("input-character-picker", InputPopupPanel::Character, false),
+            ],
+        ),
+        (
+            360u32,
+            380u32,
+            vec![
+                ("input-status-output", InputPopupPanel::Output, true),
+                ("input-status-appearance", InputPopupPanel::Appearance, true),
+                (
+                    "input-status-settings",
+                    InputPopupPanel::QuickSettings,
+                    true,
+                ),
+                ("input-chat-filter", InputPopupPanel::ChatFilter, true),
+                ("input-tb-stickers", InputPopupPanel::Stickers, true),
+                ("input-tb-more", InputPopupPanel::MoreTools, true),
+                ("input-status-mode", InputPopupPanel::Mode, false),
+                ("input-character-picker", InputPopupPanel::Character, true),
+            ],
+        ),
+    ] {
+        let ui = Ui::new(
+            Arc::new(compact_settings()),
+            common::skin("nanatype.halo"),
+            Locale::ZhCn,
+        );
+        let mut session = common::session()
+            .themed(false)
+            .mount(w, h, move || input::input_window(ui));
+        settle(&mut session);
+
+        for (key, expected, is_icon_button) in triggers {
+            ui.input.popup.set(InputPopupPanel::None);
+            settle(&mut session);
+            assert_eq!(
+                keyed(&session, key).expanded,
+                Some(false),
+                "{w}x{h} {key}: expected expanded=false before open"
+            );
+
+            click_keyed(&mut session, key);
+            common::apply_ui_msgs(ui, take_msgs(&mut session));
+            settle(&mut session);
+            assert_eq!(
+                ui.input.popup.get_untracked(),
+                expected,
+                "{w}x{h} {key}: expected {expected:?} after click"
+            );
+
+            // Move pointer to neutral area without clicking; active state must persist.
+            session
+                .pointer_event(nana_ui::PointerPhase::Move, 1.0, 200.0, -1, 0)
+                .unwrap();
+            settle(&mut session);
+
+            let node = keyed(&session, key);
+            assert_eq!(
+                node.expanded,
+                Some(true),
+                "{w}x{h} {key}: source button must keep expanded=true while {expected:?} is open"
+            );
+            if is_icon_button {
+                assert_eq!(
+                    node.selected,
+                    Some(true),
+                    "{w}x{h} {key}: IconButton trigger must keep selected=true while {expected:?} is open"
+                );
+            }
+
+            // Close popup and verify active state clears.
+            ui.input.popup.set(InputPopupPanel::None);
+            settle(&mut session);
+            let closed = keyed(&session, key);
+            assert_eq!(
+                closed.expanded,
+                Some(false),
+                "{w}x{h} {key}: source button should clear expanded=false after close"
+            );
+            if is_icon_button {
+                assert_eq!(
+                    closed.selected,
+                    Some(false),
+                    "{w}x{h} {key}: IconButton trigger should clear selected=false after close"
+                );
+            }
+        }
+    }
 }

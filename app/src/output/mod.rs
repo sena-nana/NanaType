@@ -17,9 +17,9 @@ mod syphon;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::i18n::Locale;
 use nana_ui::runtime::view::Signal;
 use nana_ui::{GpuContext, WindowOutputConfig, WindowOutputFrame, WindowOutputStatus};
-use nanatype_i18n::Locale;
 use nanatype_settings::{Settings, SpoutOutput};
 
 pub use config::{

@@ -37,7 +37,7 @@ fn gpu_proxy_samples_masks_and_disables_without_mutating_the_scene() {
         let ui = Ui::new(
             Arc::new(nanatype_settings::Settings::default()),
             skin.clone(),
-            nanatype_i18n::Locale::ZhCn,
+            nanatype::i18n::Locale::ZhCn,
         );
         ui.display.update(|v| Arc::make_mut(v).empty = false);
         let surface = Surface {
@@ -173,7 +173,7 @@ fn gpu_proxy_samples_masks_and_disables_without_mutating_the_scene() {
         let bad_ui = Ui::new(
             Arc::new(nanatype_settings::Settings::default()),
             bad.clone(),
-            nanatype_i18n::Locale::ZhCn,
+            nanatype::i18n::Locale::ZhCn,
         );
         bad_ui.display.update(|v| Arc::make_mut(v).empty = false);
         let effect = shader_effects::view(

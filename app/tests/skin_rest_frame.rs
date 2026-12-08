@@ -64,7 +64,7 @@ fn frozen_skins_reuse_one_rest_frame_that_matches_direct_shading() {
     let ui = Ui::new(
         Arc::new(nanatype_settings::Settings::default()),
         skin.clone(),
-        nanatype_i18n::Locale::ZhCn,
+        nanatype::i18n::Locale::ZhCn,
     );
     ui.display.update(|v| Arc::make_mut(v).empty = false);
     // A rotated, rounded background lands on sub-pixel origins; a complete

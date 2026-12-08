@@ -9,10 +9,10 @@ use nana_ui::runtime::view::widget;
 use nana_ui::runtime::{ControlSize, RichTextView, Stack, Thumbnail};
 use nana_ui_core::{LengthSpec, RichObjectContent};
 use nana_ui_devtools::offscreen::{OffscreenSnapshots, Size, write_painter_png};
+use nanatype::i18n::Locale;
 use nanatype::stickers::{cache, playback::Playback};
 use nanatype::ui::{dialogue::Base, rich};
 use nanatype::windows::WindowKind;
-use nanatype_i18n::Locale;
 
 static CACHE_LOCK: Mutex<()> = Mutex::new(());
 
@@ -47,13 +47,13 @@ fn collab_presets_sit_with_packages_and_local_folders_stay_in_assets() {
             repository: None,
             phase: Phase::Ready,
         });
-        ui.sticker_packs.set(Arc::new(rows));
+        ui.media.sticker_packs.set(Arc::new(rows));
         for (page, subtab) in [
             (settings::Page::StreamExtend, 2),
             (settings::Page::AssetsVoice, 0),
         ] {
-            ui.page.set(page);
-            ui.settings_subtab.set(subtab);
+            ui.settings_ui.page.set(page);
+            ui.settings_ui.subtab.set(subtab);
             let mut session = common::session()
                 .themed(dark)
                 .mount(1040, 800, move || settings::settings_window(ui));
@@ -314,8 +314,20 @@ fn catalog_publish_registers_slots_for_all_existing_windows() {
     cache::publish([cached1, cached2.clone()].into_iter());
 
     playback.sync_catalog(&painter.gpu, false);
-    assert!(playback.registry(input).unwrap().get(cached2.slot()).is_some());
-    assert!(playback.registry(display).unwrap().get(cached2.slot()).is_some());
+    assert!(
+        playback
+            .registry(input)
+            .unwrap()
+            .get(cached2.slot())
+            .is_some()
+    );
+    assert!(
+        playback
+            .registry(display)
+            .unwrap()
+            .get(cached2.slot())
+            .is_some()
+    );
 
     cache::publish(std::iter::empty::<Arc<cache::CachedImage>>());
     let _ = std::fs::remove_dir_all(&base);

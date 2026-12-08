@@ -3,7 +3,6 @@ pub mod diagnostics;
 pub mod hotkeys;
 pub mod overlay_menu;
 pub mod persist;
-pub mod retired;
 pub mod sounds;
 pub mod spout_plugin;
 pub mod tray;
@@ -11,5 +10,5 @@ pub mod tray;
 pub mod updater;
 pub mod watch;
 
-pub use nanatype_frame::shell::{open_url, reveal};
-pub use nanatype_frame::{instance, media};
+pub use crate::shell::{open_url, reveal};
+pub use crate::{instance, media};

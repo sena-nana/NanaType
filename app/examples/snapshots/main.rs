@@ -44,6 +44,7 @@ use nana_ui::runtime::{DocumentId, RuntimeDocument};
 use nana_ui_devtools::agent::{AgentSession, RuntimeAgentSession};
 use nanatype::assets::AssetLibrary;
 use nanatype::chat::{ChatKind, ChatMessage};
+use nanatype::i18n::Locale;
 use nanatype::output::OutputStatuses;
 use nanatype::ui::{
     BliveFeedKind, BliveFeedState, ChatSourceUi, LinkState, LinkStatus, StickerRow, Ui, danmaku,
@@ -52,7 +53,6 @@ use nanatype::ui::{
 use nanatype_blive::chat::Guard;
 use nanatype_bridge::{BridgeStatus, Sink};
 use nanatype_core::{Cmd, Core};
-use nanatype_i18n::Locale;
 use nanatype_markup::parse;
 use nanatype_model::{AssetRef, ChatUser, Document};
 use nanatype_settings::Settings;
@@ -66,7 +66,7 @@ static LOCALE: std::sync::OnceLock<Locale> = std::sync::OnceLock::new();
 fn document(id: DocumentId) -> RuntimeDocument {
     let mut doc = RuntimeDocument::new(id);
     let locale = LOCALE.get().copied().unwrap_or_default();
-    nanatype_frame::apply_locale(doc.context_mut(), locale);
+    nanatype::apply_locale(doc.context_mut(), locale);
     doc
 }
 

@@ -1,8 +1,13 @@
 //! NanaType's own events (docs/logging.md). Typed fields carry codes and
 //! counts; messages go through `nanatype_diag::report!`, which redacts them.
 
-use nanatype_diag::domains::{APP, AUDIO, CHAT, OUTPUT, STICKERS, TWITCH};
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
+
+use nanatype_diag::domains::{APP, CHAT, OUTPUT, PLUGIN_LOG, PLUGINS, STICKERS, TWITCH};
 use nanatype_diag::{EventDescriptor, FieldDescriptor, Metric, Severity};
+use nanatype_plugins::PluginLog;
 
 use crate::windows::WindowKind;
 
@@ -99,14 +104,6 @@ pub static WATCH_UNAVAILABLE: EventDescriptor =
     EventDescriptor::new(APP, 8, "app.watch_unavailable", Severity::Warn, &[]);
 pub static PERSIST_FAILED: EventDescriptor =
     EventDescriptor::new(APP, 9, "app.persist_failed", Severity::Error, &[]);
-pub static RETIRED_CLEANUP_FAILED: EventDescriptor = EventDescriptor::new(
-    APP,
-    10,
-    "app.retired_cleanup_failed",
-    Severity::Warn,
-    // 0 Bilibili login, 1 Douyin login, 2 OpenAI translation key, 3 DeepL translation key.
-    &[FieldDescriptor::u64("what")],
-);
 
 pub static SPOUT_FAILED: EventDescriptor = EventDescriptor::new(
     OUTPUT,
@@ -122,31 +119,6 @@ pub static WINDOW_OUTPUT: EventDescriptor = EventDescriptor::new(
     Severity::Info,
     &[FieldDescriptor::u64("window")],
 );
-pub static BRIDGE_ERROR: EventDescriptor = EventDescriptor::new(
-    OUTPUT,
-    3,
-    "output.bridge_error",
-    Severity::Warn,
-    // 0 VTube Studio, 1 OSC, 2 WebSocket, 3 NanaLive.
-    &[FieldDescriptor::u64("sink")],
-);
-
-/// The output device opened; its name is not recorded.
-pub static AUDIO_RUNNING: EventDescriptor = EventDescriptor::new(
-    AUDIO,
-    1,
-    "audio.running",
-    Severity::Info,
-    &[FieldDescriptor::u64("rate")],
-);
-pub static AUDIO_FAILED: EventDescriptor = EventDescriptor::new(
-    AUDIO,
-    2,
-    "audio.failed",
-    Severity::Warn,
-    // 0 could not open, 1 lost while playing.
-    &[FieldDescriptor::bool("lost")],
-);
 
 pub static STICKER_PREVIEW_FAILED: EventDescriptor =
     EventDescriptor::new(STICKERS, 1, "stickers.preview_failed", Severity::Warn, &[]);
@@ -154,14 +126,6 @@ pub static STICKER_FRAME_REBUILD: EventDescriptor =
     EventDescriptor::new(STICKERS, 2, "stickers.frame_rebuild", Severity::Warn, &[]);
 pub static STICKER_UPLOAD_FAILED: EventDescriptor =
     EventDescriptor::new(STICKERS, 3, "stickers.upload_failed", Severity::Warn, &[]);
-/// A previous sticker cache generation could not be deleted; retried next start.
-pub static STICKER_CACHE_CLEANUP_FAILED: EventDescriptor = EventDescriptor::new(
-    STICKERS,
-    4,
-    "stickers.cache_cleanup_failed",
-    Severity::Warn,
-    &[],
-);
 
 pub static CHAT_PICTURE_FAILED: EventDescriptor =
     EventDescriptor::new(CHAT, 1, "chat.picture_failed", Severity::Debug, &[]);
@@ -175,17 +139,6 @@ pub static TWITCH_EMOTES_FAILED: EventDescriptor = EventDescriptor::new(
     &[FieldDescriptor::u64("provider")],
 );
 
-/// The obs-websocket link failed, dropped or had a request refused.
-pub static OBS_ERROR: EventDescriptor =
-    EventDescriptor::new(OUTPUT, 4, "output.obs_error", Severity::Warn, &[]);
-pub static OBS_SECRET_FAILED: EventDescriptor = EventDescriptor::new(
-    OUTPUT,
-    5,
-    "output.obs_secret_failed",
-    Severity::Warn,
-    // 0 load, 1 store.
-    &[FieldDescriptor::u64("op")],
-);
 /// The OBS Spout2 plugin installer could not be downloaded or started.
 pub static SPOUT_PLUGIN_FAILED: EventDescriptor =
     EventDescriptor::new(OUTPUT, 6, "output.spout_plugin_failed", Severity::Warn, &[]);
@@ -198,10 +151,6 @@ pub static BLIVECHAT_SECRET_FAILED: EventDescriptor = EventDescriptor::new(
     // 0 load, 1 store.
     &[FieldDescriptor::u64("op")],
 );
-pub static BLIVECHAT_ERROR: EventDescriptor =
-    EventDescriptor::new(CHAT, 101, "chat.blivechat_error", Severity::Warn, &[]);
-pub static BLIVECHAT_FATAL: EventDescriptor =
-    EventDescriptor::new(CHAT, 102, "chat.blivechat_fatal", Severity::Error, &[]);
 pub static LAPLACE_SECRET_FAILED: EventDescriptor = EventDescriptor::new(
     CHAT,
     103,
@@ -210,12 +159,14 @@ pub static LAPLACE_SECRET_FAILED: EventDescriptor = EventDescriptor::new(
     // 0 load, 1 store.
     &[FieldDescriptor::u64("op")],
 );
-pub static LAPLACE_ERROR: EventDescriptor =
-    EventDescriptor::new(CHAT, 104, "chat.laplace_error", Severity::Warn, &[]);
-pub static LAPLACE_FATAL: EventDescriptor =
-    EventDescriptor::new(CHAT, 105, "chat.laplace_fatal", Severity::Error, &[]);
-pub static COMET_ERROR: EventDescriptor =
-    EventDescriptor::new(CHAT, 106, "chat.comet_error", Severity::Warn, &[]);
+pub static OBS_SECRET_FAILED: EventDescriptor = EventDescriptor::new(
+    OUTPUT,
+    5,
+    "output.obs_secret_failed",
+    Severity::Warn,
+    // 0 load, 1 store.
+    &[FieldDescriptor::u64("op")],
+);
 
 /// One live platform's connection and account, in its own domain. States
 /// are codes (see [`Conn`] and [`Account`]); a room, channel, account name or
@@ -357,10 +308,104 @@ pub fn all_events() -> Vec<&'static EventDescriptor> {
     all
 }
 
+pub static LOCALE_STRINGS_FAILED: EventDescriptor =
+    EventDescriptor::new(APP, 100, "app.locale_strings_failed", Severity::Warn, &[]);
+pub static MEDIA_CACHE_FAILED: EventDescriptor =
+    EventDescriptor::new(APP, 101, "app.media_cache_failed", Severity::Warn, &[]);
+pub static MEDIA_BASE_MISMATCH: EventDescriptor =
+    EventDescriptor::new(APP, 102, "app.media_base_mismatch", Severity::Warn, &[]);
+pub static TOAST_FAILED: EventDescriptor =
+    EventDescriptor::new(APP, 103, "app.toast_failed", Severity::Warn, &[]);
+pub static WORKER_UNAVAILABLE: EventDescriptor =
+    EventDescriptor::new(APP, 104, "app.worker_unavailable", Severity::Error, &[]);
+pub static SHADER_GUARD_FAILED: EventDescriptor =
+    EventDescriptor::new(APP, 105, "app.shader_guard_failed", Severity::Warn, &[]);
+/// A skin shader stopped at runtime: over the GPU budget, on lost devices,
+/// or blocked by the crash guard.
+pub static SHADER_DISABLED: EventDescriptor =
+    EventDescriptor::new(APP, 106, "app.shader_disabled", Severity::Warn, &[]);
+pub static BACKGROUND_UNAVAILABLE: EventDescriptor = EventDescriptor::new(
+    PLUGINS,
+    100,
+    "plugins.background_unavailable",
+    Severity::Error,
+    &[],
+);
+
+/// Lines dropped (by the plugin's per-dispatch budget or the host's rate
+/// limit) since this plugin's previous recorded line.
+const DROPPED: &[FieldDescriptor] = &[FieldDescriptor::u64("dropped")];
+
+pub static PLUGIN_DEBUG: EventDescriptor =
+    EventDescriptor::new(PLUGIN_LOG, 1, "plugin_log.debug", Severity::Debug, DROPPED);
+pub static PLUGIN_INFO: EventDescriptor =
+    EventDescriptor::new(PLUGIN_LOG, 2, "plugin_log.info", Severity::Info, DROPPED);
+pub static PLUGIN_WARN: EventDescriptor =
+    EventDescriptor::new(PLUGIN_LOG, 3, "plugin_log.warn", Severity::Warn, DROPPED);
+pub static PLUGIN_ERROR: EventDescriptor =
+    EventDescriptor::new(PLUGIN_LOG, 4, "plugin_log.error", Severity::Error, DROPPED);
+
+/// Lines one plugin may record per second.
+const LINES_PER_SECOND: u32 = 10;
+
+struct Budget {
+    window: Instant,
+    used: u32,
+    dropped: u64,
+}
+
+static BUDGETS: LazyLock<Mutex<HashMap<String, Budget>>> = LazyLock::new(Default::default);
+
+/// Record what plugin `id` wrote with `nana.log`: `[id] message`, redacted,
+/// at most [`LINES_PER_SECOND`] lines a second. Debug and info lines only
+/// with detailed logs.
+pub fn plugin_log(id: &str, lines: &[PluginLog], dropped: u32) {
+    let mut budgets = BUDGETS.lock().unwrap_or_else(|e| e.into_inner());
+    let budget = budgets.entry(id.to_owned()).or_insert(Budget {
+        window: Instant::now(),
+        used: 0,
+        dropped: 0,
+    });
+    budget.dropped += u64::from(dropped);
+    for line in lines {
+        let event = match line.level {
+            0 => &PLUGIN_DEBUG,
+            1 => &PLUGIN_INFO,
+            2 => &PLUGIN_WARN,
+            _ => &PLUGIN_ERROR,
+        };
+        if line.level < 2 && !nanatype_diag::verbose() {
+            continue;
+        }
+        if budget.window.elapsed() >= Duration::from_secs(1) {
+            budget.window = Instant::now();
+            budget.used = 0;
+        }
+        if budget.used >= LINES_PER_SECOND {
+            budget.dropped += 1;
+            continue;
+        }
+        budget.used += 1;
+        let dropped = std::mem::take(&mut budget.dropped);
+        nanatype_diag::report!(*event, dropped = dropped; "[{id}] {}", line.message);
+    }
+}
+
 pub static EVENTS: &[&EventDescriptor] = &[
+    &PLUGIN_DEBUG,
+    &PLUGIN_INFO,
+    &PLUGIN_WARN,
+    &PLUGIN_ERROR,
+    &LOCALE_STRINGS_FAILED,
+    &MEDIA_CACHE_FAILED,
+    &MEDIA_BASE_MISMATCH,
+    &TOAST_FAILED,
+    &WORKER_UNAVAILABLE,
+    &SHADER_GUARD_FAILED,
+    &SHADER_DISABLED,
+    &BACKGROUND_UNAVAILABLE,
     &SETTINGS_LOADED,
     &SETTINGS_QUARANTINED,
-    &RETIRED_CLEANUP_FAILED,
     &ERROR_NOTICE,
     &EDIT_FAILED,
     &INPUT_READY,
@@ -373,25 +418,15 @@ pub static EVENTS: &[&EventDescriptor] = &[
     &PERSIST_FAILED,
     &SPOUT_FAILED,
     &WINDOW_OUTPUT,
-    &BRIDGE_ERROR,
-    &OBS_ERROR,
     &OBS_SECRET_FAILED,
     &SPOUT_PLUGIN_FAILED,
-    &AUDIO_RUNNING,
-    &AUDIO_FAILED,
     &STICKER_PREVIEW_FAILED,
     &STICKER_FRAME_REBUILD,
     &STICKER_UPLOAD_FAILED,
-    &STICKER_CACHE_CLEANUP_FAILED,
     &CHAT_PICTURE_FAILED,
     &TWITCH_EMOTES_FAILED,
     &BLIVECHAT_SECRET_FAILED,
-    &BLIVECHAT_ERROR,
-    &BLIVECHAT_FATAL,
     &LAPLACE_SECRET_FAILED,
-    &LAPLACE_ERROR,
-    &LAPLACE_FATAL,
-    &COMET_ERROR,
 ];
 
 /// A window's code in event fields.
@@ -399,7 +434,7 @@ pub fn window(kind: WindowKind) -> u64 {
     kind.diag_code()
 }
 
-fn gpu_adapter_source(choice: &nanatype_scheduling::GpuChoice) -> &'static str {
+fn gpu_adapter_source(choice: &crate::scheduling::GpuChoice) -> &'static str {
     if choice.external {
         "env"
     } else if choice.applied.is_some() {
@@ -412,7 +447,7 @@ fn gpu_adapter_source(choice: &nanatype_scheduling::GpuChoice) -> &'static str {
 /// The facts every session log starts with. Called once settings are
 /// loaded; nothing here identifies the user.
 pub fn session_info(settings: &nanatype_settings::Settings, locale: &str) {
-    use crate::distribution::UPDATES;
+    use crate::UPDATES;
     nanatype_diag::set_session_info("edition", "standalone");
     nanatype_diag::set_session_info("features", format!("updates={UPDATES}"));
     nanatype_diag::set_session_info(
@@ -423,7 +458,7 @@ pub fn session_info(settings: &nanatype_settings::Settings, locale: &str) {
     nanatype_diag::set_session_info("skin", settings.skin.id.as_str());
     nanatype_diag::set_session_info("verbose", nanatype_diag::verbose().to_string());
     if cfg!(windows) {
-        let choice = nanatype_scheduling::gpu_choice();
+        let choice = crate::scheduling::gpu_choice();
         nanatype_diag::set_session_info(
             "gpu.adapters",
             if choice.adapters.is_empty() {
@@ -447,7 +482,7 @@ pub fn session_info(settings: &nanatype_settings::Settings, locale: &str) {
 #[cfg(test)]
 mod tests {
     use super::gpu_adapter_source;
-    use nanatype_scheduling::GpuChoice;
+    use crate::scheduling::GpuChoice;
 
     #[test]
     fn gpu_adapter_source_distinguishes_env_setting_and_auto() {

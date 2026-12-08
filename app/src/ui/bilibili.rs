@@ -183,27 +183,24 @@ fn link_field(ui: Ui) -> AnyView {
 fn saved_link(ui: Ui) -> AnyView {
     let mut st = Type::Caption.mono();
     kit::wrap_anywhere(&mut st);
-    let label = widget(
-        Text::new("")
-            .style(st)
-            .color(SemanticColorRole::Muted),
-    )
-    .bind(move |t: &mut Text| {
-        let (auth_saved, token_saved) = ui.chat_source.with(|cs| {
-            (
-                cs.get(crate::ui::BliveFeedKind::Blivechat).secret_saved,
-                cs.get(crate::ui::BliveFeedKind::Laplace).secret_saved,
-            )
-        });
-        let auth = ui.now_t("int-blive-auth-code");
-        let v = ui.settings.with(|s| {
-            saved_link_text(s, auth_saved.then_some(auth.as_str()), token_saved)
-                .unwrap_or_else(|| ui.now_t("int-bili-link-none"))
-        });
-        if t.value != v {
-            t.value = v;
-        }
-    });
+    let label = widget(Text::new("").style(st).color(SemanticColorRole::Muted)).bind(
+        move |t: &mut Text| {
+            let (auth_saved, token_saved) = ui.chat.source.with(|cs| {
+                (
+                    cs.get(crate::ui::BliveFeedKind::Blivechat).secret_saved,
+                    cs.get(crate::ui::BliveFeedKind::Laplace).secret_saved,
+                )
+            });
+            let auth = ui.now_t("int-blive-auth-code");
+            let v = ui.settings.with(|s| {
+                saved_link_text(s, auth_saved.then_some(auth.as_str()), token_saved)
+                    .unwrap_or_else(|| ui.now_t("int-bili-link-none"))
+            });
+            if t.value != v {
+                t.value = v;
+            }
+        },
+    );
     let actions = widget(
         Stack::row(0.0)
             .gap_step(gap::step::TIGHT)
@@ -223,11 +220,10 @@ fn saved_link(ui: Ui) -> AnyView {
                 BilibiliLink::Blivechat => crate::ui::BliveFeedKind::Blivechat,
                 BilibiliLink::Laplace => crate::ui::BliveFeedKind::Laplace,
             };
-            ui.chat_source.with(|cs| {
+            ui.chat.source.with(|cs| {
                 matches!(
                     cs.get(feed).status,
-                    nanatype_blive::BliveStatus::Error(_)
-                        | nanatype_blive::BliveStatus::Fatal(..)
+                    nanatype_blive::BliveStatus::Error(_) | nanatype_blive::BliveStatus::Fatal(..)
                 )
             })
         })
@@ -241,7 +237,7 @@ fn saved_link(ui: Ui) -> AnyView {
                 .size(ControlSize::Small),
         )
         .visible(move || {
-            let (auth_saved, token_saved) = ui.chat_source.with(|cs| {
+            let (auth_saved, token_saved) = ui.chat.source.with(|cs| {
                 (
                     cs.get(crate::ui::BliveFeedKind::Blivechat).secret_saved,
                     cs.get(crate::ui::BliveFeedKind::Laplace).secret_saved,
@@ -311,8 +307,8 @@ fn saved_link_text(s: &Settings, auth: Option<&str>, token_saved: bool) -> Optio
 }
 
 /// How to set up LAPLACE for NanaType, in the interface's language.
-fn laplace_guide(locale: nanatype_i18n::Locale) -> &'static str {
-    use nanatype_i18n::Locale;
+fn laplace_guide(locale: crate::i18n::Locale) -> &'static str {
+    use crate::i18n::Locale;
     match locale {
         Locale::JaJp => "https://github.com/sena-nana/NanaType/blob/main/docs/ja/laplace.md",
         Locale::EnUs => "https://github.com/sena-nana/NanaType/blob/main/docs/en/laplace.md",

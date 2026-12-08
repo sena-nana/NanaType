@@ -568,14 +568,7 @@ fn load_impl(
         merged.insert("meta".into(), Value::Table(own));
     } else if let Some(Value::Table(meta)) = merged.get_mut("meta") {
         let own = raw.get("meta").and_then(Value::as_table);
-        for key in [
-            "id",
-            "version",
-            "name",
-            "description",
-            "author",
-            "license",
-        ] {
+        for key in ["id", "version", "name", "description", "author", "license"] {
             match own.and_then(|m| m.get(key)) {
                 Some(v) => {
                     meta.insert(key.into(), v.clone());

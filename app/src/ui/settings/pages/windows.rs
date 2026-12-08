@@ -43,7 +43,7 @@ pub(super) fn overlay_switch(
 ) -> AnyView {
     let read = move |s: &Settings| kind.overlay(s).is_some_and(get);
     widget(
-        Switch::new("", read(&ui.settings.get_untracked()))
+        crate::ui::kit::compact_switch(read(&ui.settings.get_untracked()))
             .accessible_name(cell_name(ui, line_key, kind)),
     )
     .bind(move |s: &mut Switch| s.checked = ui.settings.with(|x| read(x)))
@@ -112,10 +112,10 @@ fn window_group(ui: Ui, kind: WindowKind) -> AnyView {
         )
     } else {
         widget(
-            Switch::new("", ui.input_shown.get_untracked())
+            crate::ui::kit::compact_switch(ui.input.shown.get_untracked())
                 .accessible_name(cell_name(ui, "windows-visible", kind)),
         )
-        .bind(move |s: &mut Switch| s.checked = ui.input_shown.get())
+        .bind(move |s: &mut Switch| s.checked = ui.input.shown.get())
         .on_cx(|_, e: &ToggleChanged, cx| {
             let msg = if e.checked {
                 Msg::Window(WindowMsg::Show(WindowKind::Input))
@@ -299,20 +299,24 @@ fn window_advanced_group(ui: Ui, kind: WindowKind) -> AnyView {
 /// Advanced overlay settings: capture background (chroma) and vertical text.
 pub(super) fn windows_advanced(ui: Ui) -> AnyView {
     crate::ui::kit::sections(
-        [WindowKind::Display, WindowKind::History, WindowKind::Danmaku]
-            .into_iter()
-            .map(|kind| {
-                let group = window_advanced_group(ui, kind);
-                if kind == WindowKind::Danmaku {
-                    widget(Stack::column(0.0))
-                        .visible(move || ui.settings.with(|s| s.history.chat.separate))
-                        .children(group)
-                        .into_any()
-                } else {
-                    group
-                }
-            })
-            .collect::<Vec<_>>(),
+        [
+            WindowKind::Display,
+            WindowKind::History,
+            WindowKind::Danmaku,
+        ]
+        .into_iter()
+        .map(|kind| {
+            let group = window_advanced_group(ui, kind);
+            if kind == WindowKind::Danmaku {
+                widget(Stack::column(0.0))
+                    .visible(move || ui.settings.with(|s| s.history.chat.separate))
+                    .children(group)
+                    .into_any()
+            } else {
+                group
+            }
+        })
+        .collect::<Vec<_>>(),
     )
 }
 
