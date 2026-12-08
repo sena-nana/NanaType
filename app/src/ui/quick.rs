@@ -7,19 +7,59 @@ use std::sync::Arc;
 use nana_ui::ButtonKind;
 use nana_ui::icons_tabler as ti;
 use nana_ui::runtime::view::{
-    EntityRef, IntoView, WithRefs, computed, entity_ref, widget, with_refs,
+    AnyView, EntityRef, IntoView, WithRefs, computed, entity_ref, widget, with_refs,
 };
 use nana_ui::runtime::{
-    Activate, Button, IconButton, IconGlyph, NodeStyle, Stack, Text, TextChanged, TextInput,
-    TextSubmitted,
+    Activate, Button, IconButton, IconGlyph, Stack, Text, TextChanged, TextInput, TextSubmitted,
 };
 use nana_ui_core::ControlSize;
-use nana_ui_core::{AlignSpec, LengthSpec, RadiusTier, SemanticColorRole};
+use nana_ui_core::{
+    AlignSpec, ElevationRole, LengthSpec, RadiusTier, SemanticColorRole,
+};
 use nanatype_settings::Hotkey;
 
 use super::Ui;
 use crate::msg::{GlobalAction, Msg};
-use crate::ui::kit::{self, Type, gap, icon, inset};
+use crate::ui::kit::{self, Type, float_shadow, gap, icon, inset};
+
+const QUICK_SPEAKER_MAX_W: f32 = 96.0;
+
+fn speaker_name_from(s: &nanatype_settings::Settings, ui: Ui) -> String {
+    let name = s.general.active_character().name;
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        ui.now_t("wb-character-unnamed")
+    } else {
+        trimmed.to_owned()
+    }
+}
+
+fn speaker_name(ui: Ui) -> String {
+    ui.settings.with(|s| speaker_name_from(s, ui))
+}
+
+fn speaker_name_untracked(ui: Ui) -> String {
+    ui.settings.with_untracked(|s| speaker_name_from(s, ui))
+}
+
+fn speaker_text(ui: Ui) -> AnyView {
+    let mut st = Type::Micro.style();
+    Arc::make_mut(&mut st.layout).max_width = Some(LengthSpec::Px(QUICK_SPEAKER_MAX_W));
+    widget(
+        Text::new(String::new())
+            .decorative()
+            .style(st)
+            .color(SemanticColorRole::Muted)
+            .truncating(),
+    )
+    .bind(move |t: &mut Text| {
+        let next = speaker_name(ui);
+        if t.value != next {
+            t.value = next;
+        }
+    })
+    .into_any()
+}
 
 pub type QuickRef = EntityRef<TextInput>;
 
@@ -90,7 +130,8 @@ pub fn quick_window(ui: Ui) -> WithRefs<impl IntoView, QuickRef> {
             .align(AlignSpec::Center)
             .surface(SemanticColorRole::Surface)
             .border(SemanticColorRole::Border, kit::HAIRLINE)
-            .radius(RadiusTier::Full),
+            .radius(RadiusTier::Full)
+            .elevation(ElevationRole::Overlay),
     )
     .key("quick-window")
     .border(move || {
@@ -129,86 +170,74 @@ pub fn quick_window(ui: Ui) -> WithRefs<impl IntoView, QuickRef> {
                 SemanticColorRole::Accent
             });
         }),
-        nana_ui::runtime::view::dynamic(
-            move || ui.settings.with(|s| s.general.characters.len() > 1),
-            move |multi| {
-                let text = widget(
-                    Text::new(String::new())
-                        .decorative()
-                        .style({
-                            const QUICK_SPEAKER_MAX_W: f32 = 96.0;
-                            let mut st = Type::Micro.style();
-                            Arc::make_mut(&mut st.layout).max_width =
-                                Some(LengthSpec::Px(QUICK_SPEAKER_MAX_W));
-                            st
-                        })
-                        .color(SemanticColorRole::Muted)
-                        .truncating(),
-                )
-                .bind(move |t: &mut Text| {
-                    let name = ui.settings.with(|s| s.general.active_character().name);
-                    let trimmed = name.trim();
-                    let next = if trimmed.is_empty() {
-                        ui.now_t("wb-character-unnamed")
-                    } else {
-                        trimmed.to_owned()
-                    };
-                    if t.value != next {
-                        t.value = next;
-                    }
-                });
-                if *multi {
-                    let mut st = NodeStyle::default();
-                    {
-                        let l = Arc::make_mut(&mut st.layout);
-                        l.padding_left = Some(LengthSpec::Px(inset::CHIP_X));
-                        l.padding_right = Some(LengthSpec::Px(inset::CHIP_X));
-                        l.padding_top = Some(LengthSpec::Px(inset::CHIP_Y));
-                        l.padding_bottom = Some(LengthSpec::Px(inset::CHIP_Y));
-                        l.flex_shrink = Some(0.0);
-                    }
-                    st.radius = Some(RadiusTier::Full);
-                    kit::FramePaint::CAPSULE.apply(&mut st);
-                    widget(
-                        Button::new("")
-                            .accessible_name(ui.now_t("wb-character-tooltip"))
-                            .kind(ButtonKind::Ghost)
-                            .size(ControlSize::Small)
-                            .style(st),
-                    )
-                    .key("quick-character-tag")
-                    .children(text)
-                    .on_cx(move |_, _: &Activate, cx| {
-                        let next = ui.settings.with_untracked(|s| {
-                            let len = s.general.characters.len();
-                            (len > 1).then_some((s.general.character + 1) % len)
-                        });
-                        if let Some(idx) = next {
-                            cx.dispatch_program_all(Msg::Hotkey(GlobalAction::Character(idx)));
-                        }
-                    })
-                    .into_any()
-                } else {
-                    widget(
-                        Stack::row(0.0)
-                            .padding_step(inset::step::CHIP_X, inset::step::CHIP_Y)
-                            .surface(SemanticColorRole::Subtle)
-                            .radius(RadiusTier::Full)
-                            .align(AlignSpec::Center)
-                            .with_layout(|l| l.flex_shrink = Some(0.0)),
-                    )
-                    .key("quick-character-tag")
-                    .children(text)
-                    .into_any()
-                }
-            },
+        widget(
+            Stack::row(0.0)
+                .align(AlignSpec::Center)
+                .with_layout(|l| l.flex_shrink = Some(0.0)),
         )
+        .key("quick-character-tag")
         .visible(move || {
             ui.settings.with(|s| {
                 s.general.characters.len() > 1
                     || !s.general.active_character().name.trim().is_empty()
             })
-        }),
+        })
+        .children((
+            {
+                let mut st = Type::Micro.style();
+                {
+                    let l = Arc::make_mut(&mut st.layout);
+                    l.padding_left = Some(LengthSpec::Px(inset::CHIP_X));
+                    l.padding_right = Some(LengthSpec::Px(inset::CHIP_X));
+                    l.padding_top = Some(LengthSpec::Px(inset::CHIP_Y));
+                    l.padding_bottom = Some(LengthSpec::Px(inset::CHIP_Y));
+                    l.flex_shrink = Some(0.0);
+                    l.max_width = Some(LengthSpec::Px(QUICK_SPEAKER_MAX_W));
+                }
+                st.radius = Some(RadiusTier::Full);
+                kit::FramePaint::CAPSULE.apply(&mut st);
+                st.foreground = Some(SemanticColorRole::Muted);
+                widget(
+                    Button::new(speaker_name_untracked(ui))
+                        .colors_from_style()
+                        .accessible_name(ui.now_t("wb-character-tooltip"))
+                        .kind(ButtonKind::Ghost)
+                        .size(ControlSize::Small)
+                        .style(st),
+                )
+                .visible(move || ui.settings.with(|s| s.general.characters.len() > 1))
+                .bind(move |b: &mut Button| {
+                    let next = speaker_name(ui);
+                    if b.label != next {
+                        b.label = next;
+                    }
+                })
+                .on_cx(move |_, _: &Activate, cx| {
+                    let next = ui.settings.with_untracked(|s| {
+                        let len = s.general.characters.len();
+                        (len > 1).then_some((s.general.character + 1) % len)
+                    });
+                    if let Some(idx) = next {
+                        cx.dispatch_program_all(Msg::Hotkey(GlobalAction::Character(idx)));
+                    }
+                })
+            },
+            widget(
+                Stack::row(0.0)
+                    .padding_step(inset::step::CHIP_X, inset::step::CHIP_Y)
+                    .surface(SemanticColorRole::Subtle)
+                    .radius(RadiusTier::Full)
+                    .align(AlignSpec::Center)
+                    .with_layout(|l| l.flex_shrink = Some(0.0)),
+            )
+            .visible(move || {
+                ui.settings.with(|s| {
+                    s.general.characters.len() <= 1
+                        && !s.general.active_character().name.trim().is_empty()
+                })
+            })
+            .children(speaker_text(ui)),
+        )),
         widget(
             Stack::row(0.0)
                 .padding_step(inset::step::CHIP_X, inset::step::CHIP_Y)
@@ -279,5 +308,12 @@ pub fn quick_window(ui: Ui) -> WithRefs<impl IntoView, QuickRef> {
             cx.dispatch_program_all(Msg::QuickSend(ui.input.quick_text.get_untracked()));
         }),
     ));
-    with_refs(view, field)
+    let outer = widget(Stack::fill_column(0.0).with_layout(|l| {
+        l.padding_left = Some(LengthSpec::Px(float_shadow::PAD_X));
+        l.padding_right = Some(LengthSpec::Px(float_shadow::PAD_X));
+        l.padding_top = Some(LengthSpec::Px(float_shadow::PAD_TOP));
+        l.padding_bottom = Some(LengthSpec::Px(float_shadow::PAD_BOTTOM));
+    }))
+    .children(view);
+    with_refs(outer, field)
 }

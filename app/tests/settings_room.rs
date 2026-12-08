@@ -52,6 +52,7 @@ fn check_pages(pages: &[(settings::Page, usize)], configure: impl Fn(&mut Settin
                     let col_prefix = col
                         .and_then(|n| n.agent_path.as_deref())
                         .map(|p| format!("{p}/"));
+                    let mut col_controls = Vec::new();
                     for n in shown {
                         let b = &n.bounds;
                         let chars = n.label.as_deref().map_or(0, |l| l.chars().count());
@@ -74,6 +75,40 @@ fn check_pages(pages: &[(settings::Page, usize)], configure: impl Fn(&mut Settin
                                 n.label,
                                 b.x + b.width
                             ));
+                        }
+                        if in_col
+                            && matches!(
+                                n.role.as_str(),
+                                "button" | "text-input" | "combo-box" | "switch"
+                            )
+                        {
+                            col_controls.push(n);
+                        }
+                    }
+
+                    for (i, a) in col_controls.iter().enumerate() {
+                        for b in &col_controls[i + 1..] {
+                            let same_branch = a.agent_path.as_deref().zip(b.agent_path.as_deref()).is_some_and(
+                                |(pa, pb)| {
+                                    (pa.starts_with(pb) && pa.as_bytes().get(pb.len()) == Some(&b'/'))
+                                        || (pb.starts_with(pa)
+                                            && pb.as_bytes().get(pa.len()) == Some(&b'/'))
+                                },
+                            );
+                            if same_branch {
+                                continue;
+                            }
+                            let ox = (a.bounds.x + a.bounds.width).min(b.bounds.x + b.bounds.width)
+                                - a.bounds.x.max(b.bounds.x);
+                            let oy = (a.bounds.y + a.bounds.height)
+                                .min(b.bounds.y + b.bounds.height)
+                                - a.bounds.y.max(b.bounds.y);
+                            if ox > 1.0 && oy > 1.0 {
+                                bad.push(format!(
+                                    "{locale:?} {width} {page:?}[{subtab} adv={advanced}]: overlapping controls {:?} ({:?}) and {:?} ({:?})",
+                                    a.label, a.bounds, b.label, b.bounds
+                                ));
+                            }
                         }
                     }
                 }
@@ -409,4 +444,64 @@ fn single_line_settings_rows_keep_uniform_pitch() {
         display.bounds.height,
         obs.bounds.height
     );
+}
+
+#[test]
+fn narrow_lyrics_and_voice_rows_never_overlap_controls() {
+    for locale in Locale::ALL {
+        for width in [720u32, 920] {
+            for (page, subtab) in [
+                (settings::Page::StreamExtend, 3),
+                (settings::Page::AssetsVoice, 1),
+            ] {
+                let mut s = Settings::default();
+                s.general.onboarding_done = true;
+                s.lyrics.enabled = true;
+                let ui = Ui::new(Arc::new(s), common::skin("nanatype.halo"), locale);
+                ui.media
+                    .lyrics
+                    .update(|st| Arc::make_mut(st).app_id = Some("Spotify.exe".into()));
+                ui.settings_ui.page.set(page);
+                ui.settings_ui.subtab.set(subtab);
+                ui.settings_ui.advanced_open.set(true);
+                let mut session =
+                    common::session()
+                        .themed(false)
+                        .locale(locale)
+                        .mount(width, 3000, move || settings::settings_window(ui));
+                for _ in 0..4 {
+                    session.flush().unwrap();
+                }
+
+                let nodes = session.accessibility_dump();
+                let controls: Vec<_> = nodes
+                    .iter()
+                    .filter(|n| {
+                        n.bounds.width > 0.0
+                            && n.bounds.height > 0.0
+                            && matches!(
+                                n.role.as_str(),
+                                "button" | "text-input" | "combo-box" | "switch"
+                            )
+                    })
+                    .collect();
+                for (i, a) in controls.iter().enumerate() {
+                    for b in &controls[i + 1..] {
+                        let ox = (a.bounds.x + a.bounds.width).min(b.bounds.x + b.bounds.width)
+                            - a.bounds.x.max(b.bounds.x);
+                        let oy = (a.bounds.y + a.bounds.height).min(b.bounds.y + b.bounds.height)
+                            - a.bounds.y.max(b.bounds.y);
+                        assert!(
+                            ox <= 1.0 || oy <= 1.0,
+                            "{locale:?} {width} {page:?}[{subtab}]: overlapping controls {:?} ({:?}) and {:?} ({:?})",
+                            a.label,
+                            a.bounds,
+                            b.label,
+                            b.bounds
+                        );
+                    }
+                }
+            }
+        }
+    }
 }

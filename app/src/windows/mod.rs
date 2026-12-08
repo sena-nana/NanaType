@@ -49,10 +49,16 @@ pub const INPUT_MIN: (f64, f64) = (360.0, 380.0);
 /// Companion script outline window default and minimum size.
 pub const SCRIPT_SIZE: (f32, f32) = (400.0, 520.0);
 pub const SCRIPT_MIN: (f64, f64) = (320.0, 360.0);
-/// The quick input bar: one line, no chrome.
-pub const QUICK_SIZE: (f32, f32) = (640.0, 56.0);
-/// The tray guide popup.
-pub const TRAY_HINT_SIZE: (f32, f32) = (460.0, 164.0);
+/// The quick input bar: one line, no chrome, plus transparent outer drop-shadow margin.
+pub const QUICK_SIZE: (f32, f32) = (
+    640.0 + 2.0 * crate::ui::kit::float_shadow::PAD_X,
+    56.0 + crate::ui::kit::float_shadow::PAD_TOP + crate::ui::kit::float_shadow::PAD_BOTTOM,
+);
+/// The tray guide popup, plus transparent outer drop-shadow margin.
+pub const TRAY_HINT_SIZE: (f32, f32) = (
+    460.0 + 2.0 * crate::ui::kit::float_shadow::PAD_X,
+    164.0 + crate::ui::kit::float_shadow::PAD_TOP + crate::ui::kit::float_shadow::PAD_BOTTOM,
+);
 /// Smallest a broadcast window may be dragged to.
 pub const OVERLAY_MIN: (f64, f64) = (160.0, 96.0);
 

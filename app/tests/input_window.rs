@@ -1425,3 +1425,75 @@ fn popup_source_buttons_stay_active_while_open() {
         }
     }
 }
+
+#[test]
+fn anchored_popovers_adapt_height_to_content_and_clamp_tall_panels() {
+    let ui = Ui::new(
+        Arc::new(compact_settings()),
+        common::skin("nanatype.halo"),
+        Locale::ZhCn,
+    );
+    let mut session = common::session().themed(false).mount(
+        INPUT_SIZE.0 as u32,
+        INPUT_SIZE.1 as u32,
+        move || input::input_window(ui),
+    );
+    settle(&mut session);
+
+    ui.input.popup.set(InputPopupPanel::VoiceOptions);
+    settle(&mut session);
+    settle(&mut session);
+    let voice_h = keyed(&session, "input-popover-inner").bounds.height;
+    assert!(
+        (60.0..=160.0).contains(&voice_h) && voice_h < InputPopupPanel::VoiceOptions.size().1 - 40.0,
+        "VoiceOptions should hug compact content under 240px max_height, got {voice_h}"
+    );
+
+    ui.input.popup.set(InputPopupPanel::Character);
+    settle(&mut session);
+    settle(&mut session);
+    let single_char_h = keyed(&session, "input-popover-inner").bounds.height;
+    assert!(
+        (80.0..220.0).contains(&single_char_h),
+        "Single-character Character popover should hug content compactly, got {single_char_h}"
+    );
+
+    // On a shorter viewport, tall panels clamp to available vertical room and scroll.
+    session.set_viewport(640, 420, 1.0).unwrap();
+    settle(&mut session);
+    ui.input.popup.set(InputPopupPanel::Output);
+    settle(&mut session);
+    settle(&mut session);
+    let output_h = keyed(&session, "input-popover-inner").bounds.height;
+    assert!(
+        (340.0..=364.0).contains(&output_h) && output_h < InputPopupPanel::Output.size().1,
+        "Tall Output popover should clamp under 420px viewport clearance, got {output_h}"
+    );
+
+    // Adding more characters lets the same Character popover grow up to its max_height.
+    let mut multi = compact_settings();
+    for i in 2..=6 {
+        multi.general.characters.push(nanatype_settings::Character {
+            name: format!("Char {i}"),
+            ..Default::default()
+        });
+    }
+    let ui_multi = Ui::new(Arc::new(multi), common::skin("nanatype.halo"), Locale::ZhCn);
+    let mut multi_session = common::session().themed(false).mount(
+        INPUT_SIZE.0 as u32,
+        INPUT_SIZE.1 as u32,
+        move || input::input_window(ui_multi),
+    );
+    settle(&mut multi_session);
+    ui_multi.input.popup.set(InputPopupPanel::Character);
+    settle(&mut multi_session);
+    settle(&mut multi_session);
+    let multi_char_h = keyed(&multi_session, "input-popover-inner")
+        .bounds
+        .height;
+    assert!(
+        multi_char_h > single_char_h + 40.0
+            && multi_char_h <= InputPopupPanel::Character.size().1 + 1.0,
+        "Multi-character popover ({multi_char_h}) should grow beyond single-character ({single_char_h}) up to max_height"
+    );
+}

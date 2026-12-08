@@ -8,14 +8,14 @@ use nana_ui::icons_tabler as ti;
 use nana_ui::runtime::view::{IntoView, widget};
 use nana_ui::runtime::{Activate, Button, IconButton, Stack, Text};
 use nana_ui_core::{
-    AlignSpec, BackgroundImage, BackgroundImageFit, ControlSize, LengthSpec, RadiusTier,
-    SemanticColorRole,
+    AlignSpec, BackgroundImage, BackgroundImageFit, ControlSize, ElevationRole, LengthSpec,
+    RadiusTier, SemanticColorRole,
 };
 
 use super::{I18N, Ui};
 use crate::msg::{Msg, WindowMsg};
 use crate::ui::kit::theme::{Chrome, palette};
-use crate::ui::kit::{self, Type, gap, inset};
+use crate::ui::kit::{self, Type, float_shadow, gap, inset};
 use crate::windows::WindowKind;
 
 const ILLUSTRATION_W: f32 = 112.0;
@@ -220,7 +220,7 @@ pub fn tray_hint_window(ui: Ui) -> impl IntoView {
         }
     });
 
-    widget(
+    let card = widget(
         Stack::fill_row(0.0)
             .height(LengthSpec::Fill)
             .gap_step(gap::step::GROUP)
@@ -228,7 +228,8 @@ pub fn tray_hint_window(ui: Ui) -> impl IntoView {
             .align(AlignSpec::Center)
             .surface(SemanticColorRole::Surface)
             .border(SemanticColorRole::Border, kit::HAIRLINE)
-            .radius(RadiusTier::Lg),
+            .radius(RadiusTier::Lg)
+            .elevation(ElevationRole::Overlay),
     )
     .key("tray-hint-window")
     .children((
@@ -242,7 +243,15 @@ pub fn tray_hint_window(ui: Ui) -> impl IntoView {
             .children((header, body)),
             actions,
         )),
-    ))
+    ));
+
+    widget(Stack::fill_column(0.0).with_layout(|l| {
+        l.padding_left = Some(LengthSpec::Px(float_shadow::PAD_X));
+        l.padding_right = Some(LengthSpec::Px(float_shadow::PAD_X));
+        l.padding_top = Some(LengthSpec::Px(float_shadow::PAD_TOP));
+        l.padding_bottom = Some(LengthSpec::Px(float_shadow::PAD_BOTTOM));
+    }))
+    .children(card)
 }
 
 #[cfg(test)]
@@ -350,20 +359,35 @@ mod tests {
                         }
                     }
 
-                    // Confirm resvg decoded and painted the SVG illustration on the left side
-                    // and that the card surface fills the entire window height (no dead bottom gap).
+                    // Confirm resvg decoded and painted the SVG illustration on the left side,
+                    // that the card surface fills the inner card height, and that the overlay
+                    // drop shadow bleeds into the transparent bottom margin.
                     if scale == 1.0 && !dark {
+                        nana_ui_devtools::agent::AgentSession::set_clear(
+                            &mut session,
+                            Some([0.0, 0.0, 0.0, 0.0]),
+                        );
                         let (size, rgba) = session.screenshot_rgba().unwrap();
-                        let bottom_idx =
-                            (((size.height - 4) * size.width + size.width / 2) * 4) as usize;
+                        let pad_x = float_shadow::PAD_X as u32;
+                        let pad_top = float_shadow::PAD_TOP as u32;
+                        let pad_bottom = float_shadow::PAD_BOTTOM as u32;
+                        let bottom_y = size.height.saturating_sub(pad_bottom + 4);
+                        let bottom_idx = ((bottom_y * size.width + size.width / 2) * 4) as usize;
                         assert_eq!(
                             rgba[bottom_idx + 3],
                             255,
                             "{locale:?}: tray-hint-window surface must fill bottom of {w}x{h}"
                         );
+                        let shadow_y = size.height.saturating_sub(pad_bottom).saturating_add(6);
+                        let shadow_idx = ((shadow_y * size.width + size.width / 2) * 4) as usize;
+                        let shadow_alpha = rgba[shadow_idx + 3];
+                        assert!(
+                            shadow_alpha > 0 && shadow_alpha < 255,
+                            "{locale:?}: expected translucent drop shadow under tray-hint-window at y={shadow_y}, got alpha={shadow_alpha}"
+                        );
                         let mut unique_colors = std::collections::HashSet::new();
-                        for py in 24..size.height.saturating_sub(24) {
-                            for px in 20..120.min(size.width) {
+                        for py in (pad_top + 24)..size.height.saturating_sub(pad_bottom + 24) {
+                            for px in (pad_x + 20)..(pad_x + 120).min(size.width) {
                                 let idx = ((py * size.width + px) * 4) as usize;
                                 unique_colors.insert([
                                     rgba[idx],

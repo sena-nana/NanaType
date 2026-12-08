@@ -188,9 +188,7 @@ pub(super) fn panel(ui: Ui) -> AnyView {
             .scrollbars(nana_ui_core::ScrollbarVisibility::Always)
             .with_layout(|l| {
                 l.width = Some(LengthSpec::Fill);
-                l.height = Some(LengthSpec::Px(0.0));
                 l.min_height = Some(LengthSpec::Px(0.0));
-                l.flex_grow = Some(1.0);
                 l.flex_shrink = Some(1.0);
             }),
     )
@@ -252,9 +250,8 @@ pub(super) fn panel(ui: Ui) -> AnyView {
             .with_layout(|l| {
                 l.width = Some(LengthSpec::Fill);
                 l.min_width = Some(LengthSpec::Px(0.0));
-                l.height = Some(LengthSpec::Px(0.0));
                 l.min_height = Some(LengthSpec::Px(0.0));
-                l.flex_grow = Some(1.0);
+                l.flex_shrink = Some(1.0);
             }),
     )
     .entity_ref(target)

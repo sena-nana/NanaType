@@ -116,44 +116,6 @@ impl ToolbarLayout {
             .iter()
             .any(|t| t.popup_panel() == Some(panel))
     }
-
-    pub(super) fn more_tools_counts(self) -> (usize, usize) {
-        let inline = [
-            OverflowTool::Italic,
-            OverflowTool::Underline,
-            OverflowTool::Strike,
-        ]
-        .into_iter()
-        .filter(|&t| !self.shows(t))
-        .count();
-        let typo = [
-            OverflowTool::Font,
-            OverflowTool::Align,
-            OverflowTool::Stroke,
-            OverflowTool::Ruby,
-            OverflowTool::ClearFormat,
-        ]
-        .into_iter()
-        .filter(|&t| !self.shows(t))
-        .count();
-        let sheet = usize::from(!self.shows(OverflowTool::CheatSheet));
-        let sections = usize::from(inline > 0) + usize::from(typo > 0) + usize::from(sheet > 0);
-        (inline + typo + sheet, sections.saturating_sub(1))
-    }
-}
-
-/// Preferred height for the [`InputPopupPanel::MoreTools`] popover given `layout`.
-pub(super) fn more_tools_height(layout: ToolbarLayout) -> f32 {
-    let (rows, rules) = layout.more_tools_counts();
-    let chrome = 2.0 * kit::HAIRLINE
-        + (2.0 * inset::BAR_Y + TARGET)
-        + kit::HAIRLINE
-        + 2.0 * inset::PANEL
-        + gap::TIGHT;
-    let body = rows as f32 * TARGET
-        + rules as f32 * kit::HAIRLINE
-        + (rows + rules).saturating_sub(1) as f32 * gap::TIGHT;
-    (chrome + body).min(InputPopupPanel::MoreTools.size().1)
 }
 
 /// A toolbar icon button: the shared glyph size in a 28px square, in the

@@ -311,18 +311,27 @@ fn licences(ui: Ui) -> Vec<(Row, Shown)> {
         }
         buttons.push(fold_toggle(ui, open));
         rows.push((row_text(name.to_owned(), None, controls(buttons)), None));
-        // What was taken and on what terms, then the licence itself.
-        let mut text = vec![
-            hint(ui.now_t(description)),
-            widget(Stack::column(0.0).height(LengthSpec::Px(gap::CONTROL))).into_any(),
-        ];
-        text.extend(licence_lines(licence));
-        rows.push(shown_if(licence_panel(text), move || open.get()));
+        // What was taken and on what terms, then the licence itself (mounted
+        // lazily only when unfolded so initial page mount stays fast).
+        rows.push(lazy_shown_if(
+            move || open.get(),
+            move || {
+                let mut text = vec![
+                    hint(ui.now_t(description)),
+                    widget(Stack::column(0.0).height(LengthSpec::Px(gap::CONTROL))).into_any(),
+                ];
+                text.extend(licence_lines(licence));
+                licence_panel(text)
+            },
+        ));
     }
     if !nanatype_theme::BuiltinFonts::shipped().fonts().is_empty() {
         let open = signal(false);
         rows.push((row(ui, "about-fonts", None, fold_toggle(ui, open)), None));
-        rows.push(shown_if(font_licence_panel(ui), move || open.get()));
+        rows.push(lazy_shown_if(
+            move || open.get(),
+            move || font_licence_panel(ui),
+        ));
     }
     rows
 }

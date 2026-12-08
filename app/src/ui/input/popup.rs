@@ -101,8 +101,8 @@ pub(super) fn popover_width(panel: InputPopupPanel, input_w: f32) -> f32 {
     panel.size().0.min(max_w)
 }
 
-/// Effective popover height clamped within the Input window's available vertical room.
-pub(super) fn popover_height(
+/// Effective maximum popover height clamped within the Input window's available vertical room.
+pub(super) fn popover_max_height(
     panel: InputPopupPanel,
     ui: Ui,
     placement: PopoverPlacement,
@@ -122,40 +122,31 @@ pub(super) fn popover_height(
         }
         _ => POPOVER_TOOLBAR_CLEARANCE,
     };
-    let max_h = (input_h - reserved).max(POPOVER_MIN_HEIGHT);
-    let preferred = if panel == InputPopupPanel::MoreTools {
-        let toolbar_w = if tracked {
-            ui.input.toolbar_width.get()
-        } else {
-            ui.input.toolbar_width.get_untracked()
-        };
-        super::toolbar::more_tools_height(super::toolbar::ToolbarLayout::for_width(toolbar_w))
-    } else {
-        panel.size().1
-    };
-    preferred.min(max_h)
+    let available_h = (input_h - reserved).max(POPOVER_MIN_HEIGHT);
+    panel.size().1.min(available_h)
 }
 
 fn authoring_popup_shell(key: &'static str, body: AnyView) -> AnyView {
     let body_wrap = widget(
-        Stack::fill_column(0.0)
+        Stack::column(0.0)
+            .width(LengthSpec::Fill)
             .padding_step(inset::step::CARD, inset::step::PANEL)
             .with_layout(|l| {
-                l.height = Some(LengthSpec::Px(0.0));
                 l.min_height = Some(LengthSpec::Px(0.0));
                 l.min_width = Some(LengthSpec::Px(0.0));
-                l.flex_grow = Some(1.0);
                 l.flex_shrink = Some(1.0);
             }),
     )
     .children(body);
 
     widget(
-        Stack::fill_column(0.0)
+        Stack::column(0.0)
+            .width(LengthSpec::Fill)
             .surface(SemanticColorRole::Background)
             .with_layout(|l| {
                 l.min_width = Some(LengthSpec::Px(0.0));
                 l.min_height = Some(LengthSpec::Px(0.0));
+                l.flex_shrink = Some(1.0);
             }),
     )
     .key(key)
@@ -177,7 +168,8 @@ fn overflow_subpanel_shell(
         Stack::row(0.0)
             .width(LengthSpec::Fill)
             .padding_step(inset::step::CARD, inset::step::CHIP_Y)
-            .align(AlignSpec::Center),
+            .align(AlignSpec::Center)
+            .with_layout(|l| l.flex_shrink = Some(0.0)),
     )
     .children(
         widget(
@@ -194,11 +186,13 @@ fn overflow_subpanel_shell(
     );
     let inner = super::top_bar::overlay_card_shell(key, body);
     widget(
-        Stack::fill_column(0.0)
+        Stack::column(0.0)
+            .width(LengthSpec::Fill)
             .surface(SemanticColorRole::Background)
             .with_layout(|l| {
                 l.min_width = Some(LengthSpec::Px(0.0));
                 l.min_height = Some(LengthSpec::Px(0.0));
+                l.flex_shrink = Some(1.0);
             }),
     )
     .children((back_bar, kit::rule(), inner))
@@ -349,15 +343,16 @@ pub(super) fn anchored_popover(
             let Some(panel) = *panel else {
                 return widget(Stack::row(0.0)).into_any();
             };
-            let initial_h =
-                (popover_height(panel, ui, placement, false) - 2.0 * POPOVER_BORDER_INSET).max(0.0);
+            let initial_max_h = (popover_max_height(panel, ui, placement, false)
+                - 2.0 * POPOVER_BORDER_INSET)
+                .max(0.0);
             widget(
                 kit::corner(
                     Stack::column(0.0).width(LengthSpec::Fill),
                     POPOVER_INNER_RADIUS,
                 )
                 .with_layout(move |l| {
-                    l.height = Some(LengthSpec::Px(initial_h));
+                    l.max_height = Some(LengthSpec::Px(initial_max_h));
                     l.min_width = Some(LengthSpec::Px(0.0));
                     l.min_height = Some(LengthSpec::Px(0.0));
                     l.overflow_x = OverflowSpec::Hidden;
@@ -367,15 +362,15 @@ pub(super) fn anchored_popover(
             .key("input-popover-inner")
             .bind(move |s: &mut Stack| {
                 if active.get().is_some() {
-                    let h = (popover_height(panel, ui, placement, true)
+                    let max_h = (popover_max_height(panel, ui, placement, true)
                         - 2.0 * POPOVER_BORDER_INSET)
                         .max(0.0);
-                    let current_h = match s.node_style().layout.height {
+                    let current_max_h = match s.node_style().layout.max_height {
                         Some(LengthSpec::Px(v)) => Some(v),
                         _ => None,
                     };
-                    if current_h.is_none_or(|v| (v - h).abs() > 0.5) {
-                        s.layout_mut().height = Some(LengthSpec::Px(h));
+                    if current_max_h.is_none_or(|v| (v - max_h).abs() > 0.5) {
+                        s.layout_mut().max_height = Some(LengthSpec::Px(max_h));
                     }
                 }
             })

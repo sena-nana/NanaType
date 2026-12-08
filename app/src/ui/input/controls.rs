@@ -499,11 +499,13 @@ pub(super) fn panel(ui: Ui) -> AnyView {
         },
     );
     widget(
-        Stack::fill_column(0.0)
+        Stack::column(0.0)
+            .width(LengthSpec::Fill)
             .gap_step(gap::step::CONTROL)
             .with_layout(|l| {
                 l.min_height = Some(LengthSpec::Px(0.0));
                 l.min_width = Some(LengthSpec::Px(0.0));
+                l.flex_shrink = Some(1.0);
             }),
     )
     .key("input-controls")
@@ -511,9 +513,7 @@ pub(super) fn panel(ui: Ui) -> AnyView {
         search,
         widget(ScrollView::new(ScrollAxes::Vertical).with_layout(|l| {
             l.width = Some(LengthSpec::Fill);
-            l.height = Some(LengthSpec::Px(0.0));
             l.min_height = Some(LengthSpec::Px(0.0));
-            l.flex_grow = Some(1.0);
             l.flex_shrink = Some(1.0);
         }))
         .key("input-controls-scroll")

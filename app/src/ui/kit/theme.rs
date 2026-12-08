@@ -319,35 +319,92 @@ fn metrics(chrome: Chrome) -> ThemeMetrics {
     }
 }
 
-/// The lifted-surface shadow menus, popovers and toasts share:
-/// `0 6px 20px -4px text@12%` on a light chrome, `0 8px 26px -8px #0000007a`
-/// on a dark one. Cards in a page are flat.
+/// The lifted-surface shadow menus, popovers, dropdowns, overlays and toasts
+/// use. Cards in a page are flat, while anchored popovers (`Menu`/`Dropdown`)
+/// and standalone floating windows/dialogs (`Overlay`) lift cleanly in linear
+/// light compositing.
 fn effects(chrome: Chrome) -> EffectTokens {
-    let (base, surface) = if chrome.dark {
-        let shadow = ShadowToken {
-            color: SemanticColor::rgba8(0, 0, 0, 0.48),
-            offset_x: 0.0,
-            offset_y: 8.0,
-            blur_radius: 26.0,
-            spread_radius: -8.0,
-            inset: false,
-        };
-        (EffectTokens::DARK, shadow)
-    } else {
-        let shadow = ShadowToken {
-            color: SemanticColor {
-                a: 0.12,
-                ..palette(chrome).text
+    let (base, surface, menu, dropdown, overlay) = if chrome.dark {
+        (
+            EffectTokens::DARK,
+            ShadowToken {
+                color: SemanticColor::rgba8(0, 0, 0, 0.48),
+                offset_x: 0.0,
+                offset_y: 8.0,
+                blur_radius: 26.0,
+                spread_radius: -8.0,
+                inset: false,
             },
-            offset_x: 0.0,
-            offset_y: 6.0,
-            blur_radius: 20.0,
-            spread_radius: -4.0,
-            inset: false,
-        };
-        (EffectTokens::LIGHT, shadow)
+            ShadowToken {
+                color: SemanticColor::rgba8(0, 0, 0, 0.72),
+                offset_x: 0.0,
+                offset_y: 10.0,
+                blur_radius: 28.0,
+                spread_radius: 0.0,
+                inset: false,
+            },
+            ShadowToken {
+                color: SemanticColor::rgba8(0, 0, 0, 0.68),
+                offset_x: 0.0,
+                offset_y: 8.0,
+                blur_radius: 22.0,
+                spread_radius: 0.0,
+                inset: false,
+            },
+            ShadowToken {
+                color: SemanticColor::rgba8(0, 0, 0, 0.80),
+                offset_x: 0.0,
+                offset_y: 14.0,
+                blur_radius: 34.0,
+                spread_radius: 0.0,
+                inset: false,
+            },
+        )
+    } else {
+        let ink = palette(chrome).text;
+        (
+            EffectTokens::LIGHT,
+            ShadowToken {
+                color: SemanticColor { a: 0.12, ..ink },
+                offset_x: 0.0,
+                offset_y: 6.0,
+                blur_radius: 20.0,
+                spread_radius: -4.0,
+                inset: false,
+            },
+            ShadowToken {
+                color: SemanticColor { a: 0.44, ..ink },
+                offset_x: 0.0,
+                offset_y: 10.0,
+                blur_radius: 28.0,
+                spread_radius: 0.0,
+                inset: false,
+            },
+            ShadowToken {
+                color: SemanticColor { a: 0.40, ..ink },
+                offset_x: 0.0,
+                offset_y: 8.0,
+                blur_radius: 22.0,
+                spread_radius: 0.0,
+                inset: false,
+            },
+            ShadowToken {
+                color: SemanticColor { a: 0.50, ..ink },
+                offset_x: 0.0,
+                offset_y: 12.0,
+                blur_radius: 32.0,
+                spread_radius: 0.0,
+                inset: false,
+            },
+        )
     };
-    EffectTokens { surface, ..base }
+    EffectTokens {
+        surface,
+        overlay,
+        menu,
+        dropdown,
+        ..base
+    }
 }
 
 const fn button_variant(

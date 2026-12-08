@@ -374,11 +374,11 @@ impl InputPopupPanel {
         }
     }
 
-    /// Logical `(width, height)` for each floating popup mode at `1.0x` zoom.
+    /// Logical `(width, max_height)` for each floating popup mode at `1.0x` zoom.
     pub const fn size(self) -> (f32, f32) {
         match self {
             Self::Stickers | Self::Phrases | Self::Effects | Self::None => (460.0, 320.0),
-            Self::VoiceOptions => (320.0, 176.0),
+            Self::VoiceOptions => (320.0, 240.0),
             Self::Color => (260.0, 270.0),
             Self::Size => (280.0, 360.0),
             Self::Font => (300.0, 320.0),

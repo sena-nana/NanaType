@@ -259,6 +259,14 @@ pub mod popover {
     /// The cheat sheet: two columns of chips and keys side by side.
     pub const SHEET: f32 = 620.0;
 }
+/// Transparent outer margin around borderless floating OS windows
+/// (`Quick`, `TrayHint`) so their [`nana_ui_core::ElevationRole::Overlay`]
+/// drop shadow renders without clipping at the window edge.
+pub mod float_shadow {
+    pub const PAD_X: f32 = 16.0;
+    pub const PAD_TOP: f32 = 8.0;
+    pub const PAD_BOTTOM: f32 = 24.0;
+}
 /// A toast's width and the most its stack grows to.
 pub const TOAST_W: f32 = 320.0;
 pub const TOAST_MAX_H: f32 = 240.0;

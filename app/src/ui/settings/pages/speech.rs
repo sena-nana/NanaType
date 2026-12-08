@@ -106,8 +106,9 @@ pub(super) fn settings(ui: Ui) -> AnyView {
                         ui,
                         "speech-preset",
                         Some("speech-preset-hint"),
-                        select(
+                        select_width(
                             ui,
+                            field::LG,
                             select_keys(
                                 ui,
                                 &[
@@ -190,7 +191,7 @@ pub(super) fn settings(ui: Ui) -> AnyView {
                         code_text(
                             ui,
                             ui.now_t("speech-download-proxy-placeholder"),
-                            field::MD,
+                            field::LG,
                             |s| s.speech.download_proxy.clone(),
                             |s, v| s.speech.download_proxy = v,
                         ),

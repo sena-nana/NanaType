@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use nana_ui::runtime::view::{
-    AnyView, IntoView, NodeRef, ViewBuilder, node_ref, on_mount, settings_row, widget,
+    AnyView, IntoView, NodeRef, ViewBuilder, dynamic, node_ref, on_mount, settings_row, widget,
 };
 use nana_ui::runtime::{AppContext, Divider, HintPlacement, MutationQueue, StableNodeId, Stack};
 use nana_ui_core::{AlignSpec, JustifySpec, LengthSpec, RadiusTier, SemanticColorRole};
@@ -45,6 +45,27 @@ pub type Shown = Option<Box<dyn Fn() -> bool + Send + 'static>>;
 /// A row that shows only while `cond` holds, for [`section_titled`].
 pub fn shown_if(view: impl IntoView, cond: impl Fn() -> bool + Send + 'static) -> (Row, Shown) {
     (Row::inset(view), Some(Box::new(cond)))
+}
+
+/// A row whose content is built lazily only while `cond` holds, for
+/// [`section_titled`]. While `cond` is false, a zero-height placeholder is
+/// mounted so initial page construction avoids building heavy hidden subtrees.
+pub fn lazy_shown_if<F, V>(cond: F, build: impl Fn() -> V + Send + Sync + 'static) -> (Row, Shown)
+where
+    F: Fn() -> bool + Send + Sync + Clone + 'static,
+    V: IntoView + 'static,
+{
+    let cond_view = cond.clone();
+    shown_if(
+        Row::inset(dynamic(cond_view, move |visible| {
+            if *visible {
+                build().into_any()
+            } else {
+                widget(Stack::column(0.0)).into_any()
+            }
+        })),
+        cond,
+    )
 }
 
 /// A card's frame: the surface, a soft hairline and (on a light chrome) a
@@ -209,6 +230,7 @@ pub fn row_text(label_text: String, hint_text: Option<String>, control: AnyView)
     inset_row(
         settings_row(label_text)
             .hint(hint)
+            .auto_stack(true)
             .control(control_slot(control))
             .into_any(),
     )
@@ -221,6 +243,7 @@ pub fn row_marked(label_text: String, tip: String, control: AnyView) -> Row {
         settings_row(label_text)
             .hint(Some(Arc::<str>::from(tip)))
             .hint_placement(Some(HintPlacement::Help))
+            .auto_stack(true)
             .control(control_slot(control))
             .into_any(),
     )
@@ -239,6 +262,7 @@ pub fn row_accessory(
         settings_row(label_text)
             .hint(tip.map(Arc::<str>::from))
             .hint_placement(placement)
+            .auto_stack(true)
             .label_accessory(accessory)
             .control(control_slot(control))
             .into_any(),
@@ -311,6 +335,7 @@ pub fn row_hint_fn(
     inset_row(
         settings_row(label_text)
             .hint(move || hint().map(Arc::<str>::from))
+            .auto_stack(true)
             .control(control_slot(control))
             .into_any(),
     )
@@ -327,6 +352,7 @@ pub fn row_notice_fn(
         settings_row(label_text)
             .hint(move || hint().map(Arc::<str>::from))
             .notice(move || notice().map(Arc::<str>::from))
+            .auto_stack(true)
             .control(control_slot(control))
             .into_any(),
     )

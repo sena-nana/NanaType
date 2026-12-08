@@ -232,6 +232,94 @@ fn enter_while_composing_commits_the_ime_text_without_sending() {
 }
 
 #[test]
+fn named_and_multi_characters_keep_field_wide_and_drop_shadow_visible() {
+    use nanatype::ui::kit::float_shadow;
+
+    for names in [vec!["奈奈"], vec!["奈奈", "小凛"]] {
+        let mut settings = Settings::default();
+        settings.general.characters = names
+            .iter()
+            .map(|name| nanatype_settings::Character {
+                name: (*name).to_owned(),
+                ..Default::default()
+            })
+            .collect();
+        let skin = common::skin("nanatype.halo");
+        let ui = nanatype::ui::Ui::new(Arc::new(settings), skin, nanatype::i18n::Locale::ZhCn);
+        let id = DocumentId::new(1).unwrap();
+        let mut doc = RuntimeDocument::new(id);
+        doc.context_mut()
+            .set_theme_tokens(nanatype::ui::kit::theme::compile(false))
+            .unwrap();
+        doc.context_mut()
+            .mount_view_root(id, move || quick::quick_window(ui))
+            .unwrap();
+        let (w, h) = nanatype::windows::QUICK_SIZE;
+        let mut session = RuntimeAgentSession::new(doc, w as u32, h as u32).unwrap();
+        for _ in 0..4 {
+            session.flush().unwrap();
+        }
+
+        let dump = session.accessibility_dump();
+        let find = |key: &str| {
+            dump.iter()
+                .find(|n| n.agent_path.as_deref().is_some_and(|p| p.rsplit('/').next() == Some(key)))
+                .cloned()
+                .unwrap_or_else(|| panic!("missing {key} for {names:?}: {dump:#?}"))
+        };
+        let tag = find("quick-character-tag");
+        let field = find("quick-field");
+        let send = find("quick-send");
+
+        assert!(
+            tag.bounds.width > 0.0 && tag.bounds.width <= 120.0,
+            "{names:?}: character tag width out of range: {:?}",
+            tag.bounds
+        );
+        assert!(
+            field.bounds.width >= 300.0,
+            "{names:?}: quick-field collapsed: {:?}",
+            field.bounds
+        );
+        assert!(
+            send.bounds.x >= field.bounds.x + field.bounds.width - 0.5
+                && send.bounds.x + send.bounds.width <= w + 0.5,
+            "{names:?}: quick-send overflowed or overlapped field={:?} send={:?}",
+            field.bounds,
+            send.bounds
+        );
+
+        nana_ui_devtools::agent::AgentSession::set_clear(&mut session, Some([0.0, 0.0, 0.0, 0.0]));
+        let (size, rgba) = session.screenshot_rgba().unwrap();
+        let x0 = (tag.bounds.x.max(0.0) as u32).min(size.width);
+        let y0 = (tag.bounds.y.max(0.0) as u32).min(size.height);
+        let x1 = ((tag.bounds.x + tag.bounds.width).ceil() as u32).min(size.width);
+        let y1 = ((tag.bounds.y + tag.bounds.height).ceil() as u32).min(size.height);
+        let mut pill_colors = std::collections::HashSet::new();
+        for py in y0..y1 {
+            for px in x0..x1 {
+                let p_idx = ((py * size.width + px) * 4) as usize;
+                pill_colors.insert([rgba[p_idx], rgba[p_idx + 1], rgba[p_idx + 2], rgba[p_idx + 3]]);
+            }
+        }
+        assert!(
+            pill_colors.len() > 4,
+            "{names:?}: expected visible text pixels inside quick-character-tag ({:?}), got {} colors",
+            tag.bounds,
+            pill_colors.len()
+        );
+
+        let shadow_y = (size.height - float_shadow::PAD_BOTTOM as u32).saturating_add(4);
+        let idx = ((shadow_y * size.width + size.width / 2) * 4) as usize;
+        let alpha = rgba[idx + 3];
+        assert!(
+            alpha > 0 && alpha < 255,
+            "{names:?}: expected translucent drop shadow under quick-window at y={shadow_y}, got alpha={alpha}"
+        );
+    }
+}
+
+#[test]
 fn the_line_is_sent_as_plain_text_never_as_markup() {
     for text in [
         "hello [b]bold[/b] /shake @someone",

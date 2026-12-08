@@ -31,7 +31,7 @@ pub use crate::ui::controls::{confirm, confirm_icon, hint};
 use crate::ui::kit;
 
 pub use crate::ui::kit::{
-    Row, Shown, Type, block, field, gap, icon, inset, row_text, rows, shown_if,
+    Row, Shown, Type, block, field, gap, icon, inset, lazy_shown_if, row_text, rows, shown_if,
 };
 
 /// A page's title.
@@ -602,11 +602,22 @@ pub fn select(
     get: impl Fn(&Settings) -> String + Send + Sync + Copy + 'static,
     set: impl Fn(&mut Settings, &str) + Send + Sync + Copy + 'static,
 ) -> AnyView {
+    select_width(ui, field::MD, options, get, set)
+}
+
+/// [`select`] at a given width token (such as [`field::LG`] for longer labels).
+pub fn select_width(
+    ui: Ui,
+    width: f32,
+    options: Vec<(String, String)>,
+    get: impl Fn(&Settings) -> String + Send + Sync + Copy + 'static,
+    set: impl Fn(&mut Settings, &str) + Send + Sync + Copy + 'static,
+) -> AnyView {
     let opts: Vec<SelectOption> = options
         .iter()
         .map(|(v, l)| SelectOption::new(v.clone(), l.clone()))
         .collect();
-    widget(Stack::row(0.0).width(LengthSpec::Px(field::MD)))
+    widget(Stack::row(0.0).width(LengthSpec::Px(width)))
         .children(
             widget(
                 Select::new(Some(get(&ui.settings.get_untracked())))
