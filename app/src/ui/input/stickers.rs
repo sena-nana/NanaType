@@ -34,7 +34,7 @@ fn image_tile(ui: Ui) -> AnyView {
     .key("input-dock-sticker-image")
     .bind(move |b: &mut Button| b.disabled = crate::ui::sources::plain_text_only(ui))
     .on_cx(move |_, _: &Activate, cx| {
-        InputPopupPanel::None.show(ui, cx);
+        InputPopupPanel::None.show(cx);
         cx.dispatch_program_all(Msg::PickFile(FileTarget::InsertImage));
     })
     .into_any()
@@ -80,7 +80,7 @@ pub(super) fn panel(ui: Ui) -> AnyView {
                 .key("input-dock-sticker-image")
                 .bind(move |b: &mut Button| b.disabled = crate::ui::sources::plain_text_only(ui))
                 .on_cx(move |_, _: &Activate, cx| {
-                    InputPopupPanel::None.show(ui, cx);
+                    InputPopupPanel::None.show(cx);
                     cx.dispatch_program_all(Msg::PickFile(FileTarget::InsertImage));
                 })
                 .into_any();
@@ -90,7 +90,7 @@ pub(super) fn panel(ui: Ui) -> AnyView {
                         .size(ControlSize::Small),
                 )
                 .on_cx(move |_, _: &Activate, cx| {
-                    InputPopupPanel::None.show(ui, cx);
+                    InputPopupPanel::None.show(cx);
                     cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
                         page: crate::ui::settings::Page::AssetsVoice,
                         subtab: 0,

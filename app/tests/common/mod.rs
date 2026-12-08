@@ -3,7 +3,7 @@
 #![allow(dead_code)]
 
 use nana_ui::runtime::{DocumentId, RuntimeDocument, view::Mount};
-use nana_ui_devtools::agent::RuntimeAgentSession;
+use nana_ui_devtools::agent::{AccessibilityDumpNode, RuntimeAgentSession};
 use nanatype::{
     clock,
     msg::{Msg, WindowMsg},
@@ -20,6 +20,91 @@ pub fn registry() -> SkinRegistry {
 /// A built-in skin by id.
 pub fn skin(id: &str) -> Arc<nanatype_theme::Skin> {
     registry().load(id).unwrap().skin
+}
+
+/// Default settings with initial onboarding already marked done.
+pub fn compact_settings() -> nanatype_settings::Settings {
+    let mut settings = nanatype_settings::Settings::default();
+    settings.general.onboarding_done = true;
+    settings
+}
+
+/// Drain every pending program `Msg` dispatched from the mounted document.
+pub fn take_msgs(session: &mut RuntimeAgentSession) -> Vec<Msg> {
+    session
+        .document_mut()
+        .context_mut()
+        .take_program_messages()
+        .into_iter()
+        .filter_map(|m| m.downcast::<Msg>().ok().map(|m| *m))
+        .collect()
+}
+
+/// Find a node in the accessibility tree whose trailing `agent_path` segment equals `key`.
+pub fn maybe_keyed(session: &RuntimeAgentSession, key: &str) -> Option<AccessibilityDumpNode> {
+    session.accessibility_dump().into_iter().find(|n| {
+        n.agent_path
+            .as_deref()
+            .is_some_and(|p| p.rsplit('/').next() == Some(key))
+    })
+}
+
+/// Like [`maybe_keyed`], panicking when the node is absent.
+pub fn keyed(session: &RuntimeAgentSession, key: &str) -> AccessibilityDumpNode {
+    maybe_keyed(session, key).unwrap_or_else(|| panic!("missing keyed node: {key}"))
+}
+
+/// Flush layout/reactive updates and advance the presentation clock by one step.
+pub fn settle(session: &mut RuntimeAgentSession) {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static CLOCK: AtomicU64 = AtomicU64::new(1);
+    session.flush().unwrap();
+    let now = Duration::from_secs(CLOCK.fetch_add(1, Ordering::Relaxed));
+    session.document_mut().context_mut().advance_animations(now);
+    session.document_mut().sync_presentation_clock(now);
+    session.flush().unwrap();
+}
+
+/// Hover `node`'s center, click it, flush follow-up frames, and [`settle`].
+pub fn click_node(session: &mut RuntimeAgentSession, node: &AccessibilityDumpNode) {
+    let b = &node.bounds;
+    let (x, y) = (b.x + b.width / 2.0, b.y + b.height / 2.0);
+    session
+        .pointer_event(nana_ui::PointerPhase::Move, x, y, -1, 0)
+        .unwrap();
+    session.flush().unwrap();
+    session.click_xy(x, y).unwrap();
+    for _ in 0..3 {
+        session.flush().unwrap();
+    }
+    settle(session);
+}
+
+/// Apply dispatched `Msg`s via [`apply_ui_msgs`], sync locale/skin signals, and [`settle`].
+pub fn apply_edits_and_sync(
+    ui: Ui,
+    registry: &SkinRegistry,
+    session: &mut RuntimeAgentSession,
+) -> Vec<Msg> {
+    let remaining = apply_ui_msgs(ui, take_msgs(session));
+    let settings = ui.settings.get_untracked();
+    let next_locale = settings
+        .general
+        .locale
+        .as_deref()
+        .and_then(nanatype::i18n::Locale::from_tag)
+        .unwrap_or(nanatype::i18n::Locale::ZhCn);
+    if ui.locale.get_untracked() != next_locale {
+        ui.locale.set(next_locale);
+        ui.media
+            .skins
+            .set(Arc::new(nanatype::ui::skin_rows(registry, next_locale)));
+    }
+    if let Ok(loaded) = registry.load(&settings.skin.id) {
+        ui.skin.set(loaded.skin);
+    }
+    settle(session);
+    remaining
 }
 
 /// The RGBA pixel at `(x, y)` of a tightly packed `width`-wide image.
@@ -157,7 +242,6 @@ pub fn frame(
 /// Compiles turned away while other work held both compiler slots are retried
 /// on the next frame, as the application's warming loop does; waiting only for
 /// `pending == 0` would miss them when tests run in parallel.
-#[allow(dead_code)]
 pub fn settle_shaders(mut render: impl FnMut()) {
     use nanatype::ui::shader_effects::cache_stats;
     let started = std::time::Instant::now();

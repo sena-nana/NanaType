@@ -21,16 +21,17 @@ use nanatype_core::{DisplayView, Reveal};
 use nanatype_model::{Document, Entrance, EntranceKind, Overflow, Rgba8};
 use nanatype_theme::{
     Anchor, ColorRef, ColorRole, ContinueMotion, DecorLayer, DecorSpec, DecorWhen, Dialogue, Edge,
-    NameplateSpec, NameplateTypographySpec, ResolvedDialogue, ShapeSpec, Side, Skin, anchor_frac,
+    NameplateSpec, NameplateTypographySpec, ResolvedDialogue, Side, Skin, anchor_frac,
     continue_motion, decor_motion, place, sprite_frame, tail_geometry,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::super::overflow;
-use super::super::surface::{self, Border, Surface, affine, calc, len};
+use super::super::surface::{self, Surface, affine, calc, len};
 use super::super::{I18N, Stage, c, restyle};
 use super::text_node::{Base, Timing, document_on, skin_mask};
 use super::track::{box_presence, drawn, drawn_for, drawn_untracked_for, fresh_preview_line};
+use crate::canvas::Canvas;
 
 /// What a dialogue box shows.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -75,150 +76,98 @@ impl BoxCtx {
 
     fn box_surface_for(&self, resolved: &ResolvedDialogue, materials_enabled: bool) -> Surface {
         let frame = resolved.dialogue.box_.frame.as_ref();
-        box_surface_for(
+        Surface::dialogue_box_for(
             &self.skin,
-            resolved,
+            &resolved.dialogue,
             frame.and_then(|f| self.url(&f.image)),
             materials_enabled,
         )
     }
 }
 
-fn shaped_surface(
-    skin: &Skin,
-    fill: Option<ColorRef>,
-    shape: &ShapeSpec,
-    radius: f32,
-    border: Option<ColorRef>,
-    border_width: f32,
-    materials_enabled: bool,
-) -> Surface {
-    let widths = shape.border_widths(border_width);
-    Surface {
-        material: materials_enabled
-            .then(|| super::super::materials::resolve(skin, shape.material.as_deref()))
-            .flatten(),
-        border_material: materials_enabled
-            .then(|| super::super::materials::resolve(skin, shape.border_material.as_deref()))
-            .flatten(),
-        contour: shape.contour,
-        fill: fill.map(|f| c(skin.color(f))),
-        gradient: shape.gradient.as_ref().map(|g| surface::gradient(skin, g)),
-        radii: shape.radii(radius),
-        border: border
-            .filter(|_| widths.iter().any(|w| *w > 0.0))
-            .map(|color| Border {
-                widths,
-                color: c(skin.color(color)),
-                style: shape.border_style,
-            }),
-        shadows: shape
-            .shadows
-            .iter()
-            .map(|s| surface::shadow(skin, s))
-            .collect(),
-        ..Surface::default()
+fn base_resolved(skin: &Skin) -> ResolvedDialogue {
+    ResolvedDialogue {
+        dialogue: skin.dialogue.clone(),
+        decor_indices: (0..skin.dialogue.decor.len()).collect(),
+        portrait: false,
     }
 }
 
-pub(super) fn box_surface_for(
-    skin: &Skin,
-    resolved: &ResolvedDialogue,
-    frame_url: Option<String>,
-    materials_enabled: bool,
-) -> Surface {
-    let d = &resolved.dialogue;
-    let b = &d.box_;
-    if b.shape.material.is_some() {
-        let mut surface = shaped_surface(
-            skin,
-            Some(b.color.into()),
-            &b.shape,
-            b.radius,
-            Some(b.border_color.into()),
-            b.border_width,
-            materials_enabled,
-        );
-        if b.frame.as_ref().is_some_and(|f| !f.fill) {
-            surface.frame = b
-                .frame
-                .as_ref()
-                .zip(frame_url)
-                .map(|(frame, url)| surface::nine_slice(frame, url));
-        } else {
-            surface.gradient = frame_url
-                .map(|url| BackgroundImage::url_with_fit(url, BackgroundImageFit::Stretch));
+fn place_decor_layout(
+    l: &mut LayoutStyle,
+    inset: Option<[f32; 4]>,
+    placement: nanatype_theme::Placement,
+    width: LengthSpec,
+    height: LengthSpec,
+) {
+    overlay(l);
+    match inset {
+        Some([t, r, b, left]) => {
+            l.offset_top = Some(LengthSpec::Px(t));
+            l.offset_right = Some(LengthSpec::Px(r));
+            l.offset_bottom = Some(LengthSpec::Px(b));
+            l.offset_left = Some(LengthSpec::Px(left));
         }
-        return surface;
+        None => {
+            l.offset_left = Some(calc(placement.left.percent, placement.left.px));
+            l.offset_top = Some(calc(placement.top.percent, placement.top.px));
+            l.width = Some(width);
+            l.height = Some(height);
+        }
     }
-    if let (Some(frame), Some(url)) = (b.frame.as_ref(), frame_url) {
-        let mut s = Surface {
-            frame: Some(surface::nine_slice(frame, url)),
-            ..Surface::default()
-        };
-        if s.frame.as_ref().is_some_and(|(frame, _)| !frame.fill) {
-            s.fill = Some(c(b.color));
-        }
-        if resolved.has_dialogue_artwork() {
-            if let Some((_, widths)) = &mut s.frame {
-                *widths = [0.; 4];
-            }
-            s.shadows = b
-                .shadow_layers()
-                .iter()
-                .map(|sh| surface::shadow(skin, sh))
-                .filter(|sh| !sh.inset)
-                .collect();
-            if !s.shadows.is_empty() {
-                s.radii = b.shape.radii(b.radius);
-            }
-        }
-        return s;
-    }
-    Surface {
-        tail: d.tail.clone(),
-        shadows: b
-            .shadow_layers()
-            .iter()
-            .map(|sh| surface::shadow(skin, sh))
-            .collect(),
-        ..shaped_surface(
-            skin,
-            Some(b.color.into()),
-            &b.shape,
-            b.radius,
-            Some(b.border_color.into()),
-            b.border_width,
-            materials_enabled,
+}
+
+fn nameplate_label_view(
+    skin: Arc<Skin>,
+    typo: Option<NameplateTypographySpec>,
+    initial_style: NodeStyle,
+    name: impl Fn() -> String + Send + Sync + 'static,
+    color: impl Fn() -> Option<Rgba8> + Send + Sync + 'static,
+    resolve: impl Fn(&Skin) -> Option<(NodeStyle, NameplateSpec)> + Send + 'static,
+) -> AnyView {
+    if let Some(typo) = typo {
+        widget(
+            RichTextView::new(RichText::default())
+                .decorative()
+                .style(initial_style),
         )
-    }
-}
-
-fn nameplate_surface_for(
-    skin: &Skin,
-    p: &NameplateSpec,
-    frame_url: Option<String>,
-    materials_enabled: bool,
-) -> Surface {
-    let s = if let (Some(frame), Some(url)) = (p.frame.as_ref(), frame_url) {
-        Surface {
-            frame: Some(surface::nine_slice(frame, url)),
-            ..Surface::default()
-        }
+        .bind(move |v: &mut RichTextView| {
+            let Some((st, p)) = resolve(&skin) else {
+                return;
+            };
+            let sc = color();
+            let want = tinted(
+                &st,
+                if typo.speaker_color_on_initial {
+                    None
+                } else {
+                    sc
+                },
+            );
+            if v.style != want {
+                v.style = want;
+            }
+            let rich = build_nameplate_rich(&name(), &typo, &skin, sc, &p);
+            if v.value != rich {
+                v.value = rich;
+            }
+        })
+        .into_any()
     } else {
-        shaped_surface(
-            skin,
-            Some(p.color.into()),
-            &p.shape,
-            p.radius,
-            p.border_color,
-            p.border_width,
-            materials_enabled,
-        )
-    };
-    Surface {
-        rotate_deg: p.rotate,
-        ..s
+        widget(Text::new("").style(initial_style))
+            .bind(move |t: &mut Text| {
+                if let Some((st, _)) = resolve(&skin) {
+                    let want = tinted(&st, color());
+                    if t.style != want {
+                        t.style = want;
+                    }
+                }
+                let n = name();
+                if t.value != n {
+                    t.value = n;
+                }
+            })
+            .into_any()
     }
 }
 
@@ -226,7 +175,7 @@ fn nameplate_surface_for(
 /// skin's portrait layout follows the window's shape on its own.
 pub(crate) fn vertical_text(ui: Stage) -> bool {
     ui.skin
-        .with(|skin| ui.settings.with(|s| ui.canvas().vertical_text(s, skin)))
+        .with(|skin| ui.settings.with(|s| Canvas::Display.vertical_text(s, skin)))
 }
 
 pub(crate) fn canvas_size(ui: Stage, skin: &Skin) -> [f32; 2] {
@@ -234,23 +183,19 @@ pub(crate) fn canvas_size(ui: Stage, skin: &Skin) -> [f32; 2] {
     if size[0] > 0.0 && size[1] > 0.0 {
         return size;
     }
-    let (w, h) = crate::canvas::size_of(ui.canvas(), skin, &ui.settings.get());
+    let (w, h) = crate::canvas::size_of(Canvas::Display, skin, &ui.settings.get());
     [w, h]
 }
 
 fn resolve_ctx_dialogue(ui: Stage, ctx: &BoxCtx) -> ResolvedDialogue {
     if ctx.source == Source::Draft {
-        return ResolvedDialogue {
-            dialogue: ctx.skin.dialogue.clone(),
-            decor_indices: (0..ctx.skin.dialogue.decor.len()).collect(),
-            portrait: false,
-        };
+        return base_resolved(&ctx.skin);
     }
     let [w, h] = canvas_size(ui, &ctx.skin);
     let (mut resolved, left) = ui.settings.with(|s| {
         (
             crate::skin_theme::resolve_dialogue(&ctx.skin, (w, h), &s.skin.overrides),
-            ui.canvas().name_on_left(s, &ctx.skin),
+            Canvas::Display.name_on_left(s, &ctx.skin),
         )
     });
     if left {
@@ -308,7 +253,7 @@ pub fn dialogue_box(ui: Stage, source: Source, editor: Option<AnyView>) -> AnyVi
             (
                 settings.playback.entrance,
                 settings.skin.advanced_effects,
-                ui.canvas().overlay(&settings).lock,
+                Canvas::Display.overlay(&settings).lock,
             ),
             ui.locale.get(),
             ui.portraits.with(|p| Arc::as_ptr(p) as usize),
@@ -526,7 +471,7 @@ fn box_view(ui: Stage, ctx: BoxCtx, content: AnyView) -> impl IntoView {
     let drag_window = source == Source::Display
         && ui
             .settings
-            .with_untracked(|s| ui.canvas().overlay(s).lock != nanatype_settings::Lock::Locked);
+            .with_untracked(|s| Canvas::Display.overlay(s).lock != nanatype_settings::Lock::Locked);
     let frame_layout = {
         let frame_skin = ctx.skin.clone();
         Arc::new(move |l: &mut LayoutStyle| {
@@ -619,11 +564,7 @@ fn box_view(ui: Stage, ctx: BoxCtx, content: AnyView) -> impl IntoView {
                 source,
                 preview_name: String::new(),
             };
-            let draft_resolved = ResolvedDialogue {
-                dialogue: skin.dialogue.clone(),
-                decor_indices: (0..skin.dialogue.decor.len()).collect(),
-                portrait: false,
-            };
+            let draft_resolved = base_resolved(&skin);
             let mut surface = draft_ctx.box_surface_for(&draft_resolved, materials_enabled);
             if draft_resolved.has_shader_artwork() {
                 surface = surface.artwork_shell();
@@ -649,7 +590,6 @@ fn box_view(ui: Stage, ctx: BoxCtx, content: AnyView) -> impl IntoView {
             })
         });
         surface
-            .materials(materials_enabled)
             .stack(if horizontal_single {
                 Stack::column(0.0)
             } else {
@@ -698,7 +638,7 @@ fn box_view(ui: Stage, ctx: BoxCtx, content: AnyView) -> impl IntoView {
             .bind(move |s: &mut Stack| {
                 let vertical = ui
                     .settings
-                    .with(|s| ui.canvas().vertical_text(s, &text_skin));
+                    .with(|s| Canvas::Display.vertical_text(s, &text_skin));
                 let horizontal_single = single_line && !vertical;
                 let (padding, bounds) = resolved.with(|r| {
                     (
@@ -872,11 +812,7 @@ fn shader_error_overlay(
     dynamic(
         move || {
             let err = if ctx.source == Source::Draft {
-                let draft_resolved = ResolvedDialogue {
-                    dialogue: ctx.skin.dialogue.clone(),
-                    decor_indices: (0..ctx.skin.dialogue.decor.len()).collect(),
-                    portrait: false,
-                };
+                let draft_resolved = base_resolved(&ctx.skin);
                 super::super::shader_effects::artwork_error(ui, &ctx.skin, &draft_resolved)
             } else {
                 let r = resolved.get();
@@ -978,18 +914,7 @@ fn shader_layers(
         let source = ctx.source;
         layers.push(
             widget(Stack::row(0.).with_layout(move |l| {
-                overlay(l);
-                if let Some([t, r, b, left]) = dec.inset {
-                    l.offset_top = Some(LengthSpec::Px(t));
-                    l.offset_right = Some(LengthSpec::Px(r));
-                    l.offset_bottom = Some(LengthSpec::Px(b));
-                    l.offset_left = Some(LengthSpec::Px(left));
-                } else {
-                    l.offset_left = Some(calc(placement.left.percent, placement.left.px));
-                    l.offset_top = Some(calc(placement.top.percent, placement.top.px));
-                    l.width = Some(width);
-                    l.height = Some(height);
-                }
+                place_decor_layout(l, dec.inset, placement, width, height);
                 l.opacity = Some(dec.opacity);
             }))
             .visible(move || match source {
@@ -1063,7 +988,7 @@ fn input_skin_layer(
         let skin = ctx.skin.clone();
         let key = move || {
             let sides = ui.settings.with(|s| {
-                let canvas = ui.canvas();
+                let canvas = Canvas::Display;
                 (
                     canvas.vertical_text(s, &skin),
                     canvas.name_on_left(s, &skin),
@@ -1085,11 +1010,7 @@ fn input_skin_layer(
         },
         move |(skin, urls, preview)| {
             preview.then(|| {
-                let draft_resolved = ResolvedDialogue {
-                    dialogue: skin.dialogue.clone(),
-                    decor_indices: (0..skin.dialogue.decor.len()).collect(),
-                    portrait: false,
-                };
+                let draft_resolved = base_resolved(skin);
                 build(
                     ui,
                     &BoxCtx {
@@ -1193,7 +1114,9 @@ fn reply_quote(ui: Stage) -> AnyView {
                 && !skin.dialogue.overflow.unwrapped()
                 && skin.dialogue.reply.visible
                 && ui.settings.with(|s| s.integrations.chat.quote_on_display);
-            let vertical = ui.settings.with(|s| ui.canvas().vertical_text(s, &skin));
+            let vertical = ui
+                .settings
+                .with(|s| Canvas::Display.vertical_text(s, &skin));
             restyle(s, |l| {
                 l.display = Some(if shown {
                     nana_ui_core::DisplaySpec::Flex
@@ -1512,7 +1435,7 @@ fn column_nameplate(
     let color = speaker_color(ui, &ctx);
     let spec = move |skin: &Skin| {
         let (vertical, on_left) = ui.settings.with(|s| {
-            let canvas = ui.canvas();
+            let canvas = Canvas::Display;
             (canvas.vertical_text(s, skin), canvas.name_on_left(s, skin))
         });
         let r = resolved.get();
@@ -1531,7 +1454,7 @@ fn column_nameplate(
             let shown = shown && named();
             let p = &r.dialogue.nameplate;
             let materials_enabled = super::super::materials::enabled(ui);
-            let plate = nameplate_surface_for(
+            let plate = Surface::nameplate_for(
                 &ctx.skin,
                 p,
                 p.frame.as_ref().and_then(|f| ctx.url(&f.image)),
@@ -1565,70 +1488,28 @@ fn column_nameplate(
                     l.transforms.transform = (rotate != 0.0).then(|| affine(0.0, 0.0, rotate, 1.0));
                 });
         })
-        .children(
-            if let Some(typo) = label_ctx.skin.dialogue.nameplate.typography.clone() {
-                let col_skin = label_ctx.skin.clone();
-                widget(RichTextView::new(RichText::default()).decorative())
-                    .bind(move |v: &mut RichTextView| {
-                        let (r, shown) = spec(&col_skin);
-                        if shown {
-                            let p = &r.dialogue.nameplate;
-                            let mut st = plate_label_style(ui, &col_skin, &r.dialogue);
-                            let l = Arc::make_mut(&mut st.layout);
-                            l.writing_mode = Some(nana_ui_core::WritingModeSpec::VerticalRl);
-                            l.text_ext.text_orientation =
-                                Some(nana_ui_core::TextOrientationSpec::Mixed);
-                            l.max_height = Some(LengthSpec::Px(
-                                (ui.text_area_height.get() - 2.0 * p.padding[0]).max(p.size),
-                            ));
-                            l.text_overflow_ellipsis = true;
-                            let sc = color();
-                            let st = tinted(
-                                &st,
-                                if typo.speaker_color_on_initial {
-                                    None
-                                } else {
-                                    sc
-                                },
-                            );
-                            if v.style != st {
-                                v.style = st;
-                            }
-                            let rich = build_nameplate_rich(&name(), &typo, &col_skin, sc, p);
-                            if v.value != rich {
-                                v.value = rich;
-                            }
-                        }
-                    })
-                    .into_any()
-            } else {
-                widget(Text::new(""))
-                    .bind(move |t: &mut Text| {
-                        let (r, shown) = spec(&label_ctx.skin);
-                        if shown {
-                            let p = &r.dialogue.nameplate;
-                            let mut st = plate_label_style(ui, &label_ctx.skin, &r.dialogue);
-                            let l = Arc::make_mut(&mut st.layout);
-                            l.writing_mode = Some(nana_ui_core::WritingModeSpec::VerticalRl);
-                            l.text_ext.text_orientation =
-                                Some(nana_ui_core::TextOrientationSpec::Mixed);
-                            l.max_height = Some(LengthSpec::Px(
-                                (ui.text_area_height.get() - 2.0 * p.padding[0]).max(p.size),
-                            ));
-                            l.text_overflow_ellipsis = true;
-                            let st = tinted(&st, color());
-                            if t.style != st {
-                                t.style = st;
-                            }
-                        }
-                        let n = name();
-                        if t.value != n {
-                            t.value = n;
-                        }
-                    })
-                    .into_any()
+        .children(nameplate_label_view(
+            label_ctx.skin.clone(),
+            label_ctx.skin.dialogue.nameplate.typography.clone(),
+            NodeStyle::default(),
+            name,
+            color,
+            move |col_skin| {
+                let (r, shown) = spec(col_skin);
+                shown.then(|| {
+                    let p = r.dialogue.nameplate.clone();
+                    let mut st = plate_label_style(ui, col_skin, &r.dialogue);
+                    let l = Arc::make_mut(&mut st.layout);
+                    l.writing_mode = Some(nana_ui_core::WritingModeSpec::VerticalRl);
+                    l.text_ext.text_orientation = Some(nana_ui_core::TextOrientationSpec::Mixed);
+                    l.max_height = Some(LengthSpec::Px(
+                        (ui.text_area_height.get() - 2.0 * p.padding[0]).max(p.size),
+                    ));
+                    l.text_overflow_ellipsis = true;
+                    (st, p)
+                })
             },
-        )
+        ))
         .into_any()
 }
 
@@ -1641,7 +1522,7 @@ pub(super) fn nameplate(ui: Stage, ctx: &BoxCtx, resolved: &ResolvedDialogue) ->
         (false, false)
     } else {
         ui.settings.with_untracked(|s| {
-            let canvas = ui.canvas();
+            let canvas = Canvas::Display;
             (canvas.vertical_text(s, skin), canvas.name_on_left(s, skin))
         })
     };
@@ -1668,7 +1549,7 @@ pub(super) fn nameplate(ui: Stage, ctx: &BoxCtx, resolved: &ResolvedDialogue) ->
         0.0
     };
     let materials_enabled = super::super::materials::enabled(ui);
-    let plate = nameplate_surface_for(
+    let plate = Surface::nameplate_for(
         skin,
         p,
         p.frame.as_ref().and_then(|f| ctx.url(&f.image)),
@@ -1720,48 +1601,17 @@ pub(super) fn nameplate(ui: Stage, ctx: &BoxCtx, resolved: &ResolvedDialogue) ->
                     }),
             )
             .key("dialogue-nameplate")
-            .children(if let Some(typo) = p.typography.clone() {
-                let skin_for_rich = skin.clone();
-                let plate_spec = p.clone();
-                widget(
-                    RichTextView::new(RichText::default())
-                        .decorative()
-                        .style(st.clone()),
-                )
-                .bind(move |v: &mut RichTextView| {
-                    let sc = color();
-                    let want = tinted(
-                        &st,
-                        if typo.speaker_color_on_initial {
-                            None
-                        } else {
-                            sc
-                        },
-                    );
-                    if v.style != want {
-                        v.style = want;
-                    }
-                    let rich =
-                        build_nameplate_rich(&name(), &typo, &skin_for_rich, sc, &plate_spec);
-                    if v.value != rich {
-                        v.value = rich;
-                    }
-                })
-                .into_any()
-            } else {
-                widget(Text::new("").style(st.clone()))
-                    .bind(move |t: &mut Text| {
-                        let want = tinted(&st, color());
-                        if t.style != want {
-                            t.style = want;
-                        }
-                        let n = name();
-                        if t.value != n {
-                            t.value = n;
-                        }
-                    })
-                    .into_any()
-            }),
+            .children(nameplate_label_view(
+                skin.clone(),
+                p.typography.clone(),
+                st.clone(),
+                name,
+                color,
+                {
+                    let plate_spec = p.clone();
+                    move |_| Some((st.clone(), plate_spec.clone()))
+                },
+            )),
         )
         .into_any()
 }
@@ -1771,7 +1621,6 @@ fn portrait(ui: Stage, ctx: &BoxCtx, d: &Dialogue) -> impl IntoView + use<> {
     let p_visible = p.visible;
     let source = ctx.source;
     let [w, h] = p.size;
-    let show_in_preview = ui.preview_options.show_portrait;
     widget(
         Stack::row(0.0)
             .width(LengthSpec::Px(w))
@@ -1789,7 +1638,7 @@ fn portrait(ui: Stage, ctx: &BoxCtx, d: &Dialogue) -> impl IntoView + use<> {
     .key("dialogue-portrait")
     .visible(move || {
         p_visible
-            && (source != Source::Preview || show_in_preview)
+            && source != Source::Preview
             && ui
                 .skin
                 .with(|s| !s.dialogue.overflow.unwrapped() && s.dialogue.portrait.visible)
@@ -1904,21 +1753,7 @@ where
                     .justify(JustifySpec::Center),
             )
             .with_layout(move |l| {
-                overlay(l);
-                match inset {
-                    Some([t, r, b, left]) => {
-                        l.offset_top = Some(LengthSpec::Px(t));
-                        l.offset_right = Some(LengthSpec::Px(r));
-                        l.offset_bottom = Some(LengthSpec::Px(b));
-                        l.offset_left = Some(LengthSpec::Px(left));
-                    }
-                    None => {
-                        l.offset_left = Some(calc(placement.left.percent, placement.left.px));
-                        l.offset_top = Some(calc(placement.top.percent, placement.top.px));
-                        l.width = Some(width);
-                        l.height = Some(height);
-                    }
-                }
+                place_decor_layout(l, inset, placement, width, height);
             }),
     );
     if let Some(visible) = visible {

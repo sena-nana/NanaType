@@ -246,7 +246,7 @@ impl App {
                         s.skin.overrides = Default::default();
                     }
                 });
-                crate::services::reveal(&dir);
+                crate::shell::reveal(&dir);
             }
             Err(errors) => {
                 let detail = errors.first().map(|d| d.to_string()).unwrap_or_default();

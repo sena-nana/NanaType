@@ -6,7 +6,6 @@
 //! `settings.previous.json`, so "Restore previous settings" undoes it.
 //! Secrets stay in the system's secret store throughout.
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use nanatype_settings::{
     GeometryStore, ImportError, ImportMode, Incoming, LoadNote, PREVIOUS_FILE, PROFILE_DIR,
@@ -134,9 +133,8 @@ impl App {
     }
 
     fn edit_backup_view(&self, f: impl FnOnce(&mut View)) {
-        let mut view = (*self.ui.settings_ui.backup.get_untracked()).clone();
-        f(&mut view);
-        self.ui.settings_ui.backup.set(Arc::new(view));
+        use crate::ui::EditShared;
+        self.ui.settings_ui.backup.edit(f);
     }
 
     /// Settings from a newer NanaType are read-only: nothing replaces them.

@@ -1,5 +1,7 @@
 //! Windowless acceptance of the quick input bar: its view, keys and the
 //! plain text it sends.
+mod common;
+
 use nana_ui::NanaTextShaper;
 use nana_ui::runtime::{DocumentId, Entity, RuntimeDocument};
 use nana_ui::runtime::{HeadlessInput, StableNodeId, TextInput};
@@ -29,10 +31,7 @@ impl Fixture {
     }
 
     fn with_send(send: Option<Hotkey>) -> Self {
-        let skin = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"))
-            .load("nanatype.halo")
-            .unwrap()
-            .skin;
+        let skin = common::skin("nanatype.halo");
         let mut settings = Settings::default();
         settings.hotkeys.input.send = send;
         let ui = nanatype::ui::Ui::new(Arc::new(settings), skin, nanatype::i18n::Locale::ZhCn);
@@ -82,16 +81,10 @@ impl Fixture {
                 Some(&mut self.shaper),
             )
             .unwrap();
-        for message in self
-            .session
-            .document_mut()
-            .context_mut()
-            .take_program_messages()
-        {
-            if let Ok(message) = message.downcast::<Msg>() {
-                self.messages.lock().unwrap().push(*message);
-            }
-        }
+        self.messages
+            .lock()
+            .unwrap()
+            .extend(common::take_msgs(&mut self.session));
         self.session.flush().unwrap();
     }
 

@@ -348,7 +348,7 @@ pub(super) fn more_tools_card(ui: Ui, layout: ToolbarLayout) -> AnyView {
             )),
         )
         .on_cx(move |_, _: &Activate, cx| {
-            InputPopupPanel::None.show(ui, cx);
+            InputPopupPanel::None.show(cx);
             cx.dispatch_program_all(msg());
         })
         .into_any()
@@ -398,7 +398,7 @@ pub(super) fn more_tools_card(ui: Ui, layout: ToolbarLayout) -> AnyView {
             )),
         )
         .on_cx(move |_, _: &Activate, cx| {
-            target.show(ui, cx);
+            target.show(cx);
         })
         .into_any()
     };
@@ -822,9 +822,9 @@ pub(super) fn toolbar(ui: Ui) -> AnyView {
                 })
                 .on_cx(move |_, _: &Activate, cx| {
                     if is_more_group(ui.input.popup.get_untracked()) {
-                        InputPopupPanel::None.show(ui, cx);
+                        InputPopupPanel::None.show(cx);
                     } else {
-                        InputPopupPanel::MoreTools.show(ui, cx);
+                        InputPopupPanel::MoreTools.show(cx);
                     }
                 })
                 .into_any();
@@ -874,7 +874,7 @@ pub(super) fn toolbar(ui: Ui) -> AnyView {
             if !ToolbarLayout::for_width(e.width).has_overflow()
                 && ui.input.popup.get_untracked() == InputPopupPanel::MoreTools
             {
-                InputPopupPanel::None.show(ui, cx);
+                InputPopupPanel::None.show(cx);
             }
         })
         .children(bar)

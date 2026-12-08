@@ -1,8 +1,6 @@
 //! The sensitive words the input box points out while typing
 //! (`nanatype_model::textmatch`).
 
-use nana_ui::runtime::{ChipDismissed, TextInput, TextSubmitted};
-
 use super::*;
 
 /// The alert's card: the switch and the list.
@@ -28,59 +26,14 @@ pub(super) fn skip_symbols_row(ui: Ui) -> Row {
     toggle_row!(ui, "text-match-skip-symbols", text_match.skip_symbols)
 }
 
-/// Split what was typed into words: one per line, or separated by commas
-/// or the ideographic comma.
-fn split_words(text: &str) -> impl Iterator<Item = &str> {
-    text.split(['\n', ',', '，', '、'])
-        .map(str::trim)
-        .filter(|w| !w.is_empty())
-}
-
 /// A field that adds what is typed (several words at once, separated by
 /// commas or pasted one per line) when Enter or the button is pressed.
 fn add_field(ui: Ui) -> AnyView {
-    let draft = signal(String::new());
-    let add = move || {
-        let text = draft.get_untracked();
-        draft.set(String::new());
+    term_add_field(ui, "text-match-add-placeholder", 4096, true, |text| {
         edit(move |s| {
-            s.text_match.add_words(split_words(&text));
+            s.text_match.add_words(split_terms(&text));
         })
-    };
-    widget(
-        Stack::row(0.0)
-            .gap_step(gap::step::CONTROL)
-            .wrap(true)
-            .justify(JustifySpec::End)
-            .shrink(1.0)
-            .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0)))
-            .align(AlignSpec::Center),
-    )
-    .children((
-        widget(
-            Stack::row(0.0)
-                .width(LengthSpec::Px(field::MD))
-                .shrink(1.0)
-                .with_layout(|l| l.min_width = Some(LengthSpec::Px(field::SM))),
-        )
-        .children(
-            widget(
-                crate::ui::kit::text_input("")
-                    .placeholder(ui.now_t("text-match-add-placeholder"))
-                    .size(ControlSize::Small),
-            )
-            .bind(move |input: &mut TextInput| {
-                let text = draft.get();
-                if input.state.value.as_ref() != text.as_str() {
-                    input.state.replace_value(text);
-                }
-            })
-            .on(move |e: &TextChanged| draft.set(e.value.chars().take(4096).collect()))
-            .on_cx(move |_, _: &TextSubmitted, cx| cx.dispatch_program_all(add())),
-        ),
-        button(ui, "text-match-add-button", add),
-    ))
-    .into_any()
+    })
 }
 
 /// Chips drawn at most; an imported list of thousands is only counted past
@@ -96,36 +49,11 @@ fn words(ui: Ui) -> Row {
             if list.is_empty() {
                 return hint(ui.now_t("text-match-empty"));
             }
-            let remove = ui.now_t("text-match-remove");
-            let chips: Vec<AnyView> = list
-                .iter()
-                .take(SHOWN_WORDS)
-                .map(|word| {
-                    let gone = word.clone();
-                    widget(
-                        Chip::new(word.as_str())
-                            .dismissible(true)
-                            .close_label(remove.clone())
-                            .size(ControlSize::Small),
-                    )
-                    .on_cx(move |_, _: &ChipDismissed, cx| {
-                        let gone = gone.clone();
-                        cx.dispatch_program_all(edit(move |s| {
-                            s.text_match.alert_words.retain(|w| *w != gone);
-                        }))
-                    })
-                    .into_any()
-                })
-                .collect();
             widget(Stack::column(0.0).gap_step(gap::step::CONTROL))
                 .children((
-                    widget(
-                        Stack::row(0.0)
-                            .gap_step(gap::step::TIGHT)
-                            .wrap(true)
-                            .width(LengthSpec::Fill),
-                    )
-                    .children(chips),
+                    dismissible_term_chips(ui, list, Some(SHOWN_WORDS), |s, gone| {
+                        s.text_match.alert_words.retain(|w| w != gone);
+                    }),
                     widget(
                         Stack::row(0.0)
                             .gap_step(gap::step::CONTROL)
@@ -162,11 +90,11 @@ fn words(ui: Ui) -> Row {
 
 #[cfg(test)]
 mod tests {
-    use super::split_words;
+    use super::split_terms;
 
     #[test]
     fn typed_lists_split_on_lines_and_commas() {
-        let words: Vec<&str> = split_words(" 甲 ,乙，丙、丁\n戊\n\n").collect();
+        let words: Vec<&str> = split_terms(" 甲 ,乙，丙、丁\n戊\n\n").collect();
         assert_eq!(words, ["甲", "乙", "丙", "丁", "戊"]);
     }
 }

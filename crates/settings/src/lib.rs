@@ -18,8 +18,8 @@ pub use geometry::{
 pub use migrate::{MigrateError, migrate};
 pub use schema::*;
 pub use store::{
-    LoadNote, Loaded, load_json, load_settings, peek_accessibility, peek_diagnostics,
-    peek_performance, save_json, write_atomic,
+    LoadNote, Loaded, StartupPeek, load_json, load_settings, peek_accessibility, peek_diagnostics,
+    peek_performance, peek_startup, save_json, write_atomic, write_atomic_no_backup,
 };
 pub use transfer::{
     Applied, EXPORT_APP, EXPORT_FORMAT, EmbeddedFile, Envelope, ExportOptions, Exported,

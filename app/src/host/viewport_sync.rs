@@ -53,9 +53,8 @@ fn apply_follow(
     let measure = page.as_ref().and_then(|page| {
         let world = docs.get(&WindowKind::Display.id())?.context().world();
         let (_, layout) = world.text_layout(ui.text_node.get_untracked()?)?;
-        let vertical = ui
-            .canvas()
-            .vertical_text(&app.settings, &app.appearance.skin);
+        let vertical =
+            crate::canvas::Canvas::Display.vertical_text(&app.settings, &app.appearance.skin);
         if layout.is_vertical() != vertical {
             return None;
         }

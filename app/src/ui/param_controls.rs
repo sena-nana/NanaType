@@ -5,9 +5,9 @@ use std::sync::Arc;
 
 use nana_ui::runtime::view::{AnyView, IntoView, dynamic, segmented_option, widget};
 use nana_ui::runtime::{
-    Activate, Chip, ColorChanged, ColorField, RangeField, RangeInput, SegmentedControl,
-    SegmentedOptionChosen, Select, SelectChanged, SelectOption, Stack, Switch, Text, TextChanged,
-    TextHorizontalAlignment, TextInput, TextInputState, ToggleChanged,
+    Activate, Chip, ColorChanged, RangeField, RangeInput, SegmentedControl, SegmentedOptionChosen,
+    Select, SelectChanged, SelectOption, Stack, Switch, Text, TextChanged, TextHorizontalAlignment,
+    TextInput, TextInputState, ToggleChanged,
 };
 use nana_ui_core::ControlSize;
 use nana_ui_core::{AlignSpec, LengthSpec, OverflowSpec, SemanticColorRole};
@@ -16,22 +16,12 @@ use nanatype_theme::{ParamError, ParamSpec, ParamType, Resolved, Skin, localized
 
 use super::kit::{Type, field, gap};
 use super::{Stage, kit};
-#[derive(Clone, Copy)]
-struct Ui {
-    stage: Stage,
-    overscan: f32,
+
+fn draft(ui: Stage, overscan: f32, id: &str) -> super::preview::Draft {
+    super::preview::draft(ui, id, Some(overscan))
 }
-impl std::ops::Deref for Ui {
-    type Target = Stage;
-    fn deref(&self) -> &Stage {
-        &self.stage
-    }
-}
-fn draft(ui: Ui, id: &str) -> super::preview::Draft {
-    super::preview::draft(*ui, id, Some(ui.overscan))
-}
-fn change(ui: Ui, id: &str, f: impl FnOnce(&mut super::preview::Draft)) {
-    super::preview::change(*ui, id, Some(ui.overscan), f)
+fn change(ui: Stage, overscan: f32, id: &str, f: impl FnOnce(&mut super::preview::Draft)) {
+    super::preview::change(ui, id, Some(overscan), f)
 }
 
 const READOUT_W: f32 = 56.0;
@@ -43,7 +33,8 @@ const SEGMENTED_LABEL_MAX_CHARS: usize = 4;
 /// One param of the skin being previewed, cheap to move into callbacks.
 #[derive(Clone)]
 struct Param {
-    ui: Ui,
+    ui: Stage,
+    overscan: f32,
     skin_id: Arc<str>,
     skin: Arc<Skin>,
     id: Arc<str>,
@@ -54,21 +45,23 @@ impl Param {
         &self.skin.params[&*self.id]
     }
     fn current(&self) -> Option<Resolved> {
-        draft(self.ui, &self.skin_id)
+        draft(self.ui, self.overscan, &self.skin_id)
             .params
             .current(&self.skin, &self.id)
     }
     fn set(&self, value: ParamValue) {
-        change(self.ui, &self.skin_id, |d| d.params.set(&self.id, value));
+        change(self.ui, self.overscan, &self.skin_id, |d| {
+            d.params.set(&self.id, value);
+        });
     }
     fn input(&self, text: &str) {
-        change(self.ui, &self.skin_id, |d| {
+        change(self.ui, self.overscan, &self.skin_id, |d| {
             let _ = d.params.input(&self.skin, &self.id, text);
         });
     }
     /// Typed text that does not parse yet, if any.
     fn raw(&self) -> Option<String> {
-        draft(self.ui, &self.skin_id)
+        draft(self.ui, self.overscan, &self.skin_id)
             .params
             .raw
             .get(&*self.id)
@@ -76,12 +69,12 @@ impl Param {
     }
 }
 
-fn locale(ui: Ui) -> String {
+fn locale(ui: Stage) -> String {
     ui.locale.get_untracked().tag().to_owned()
 }
 
 /// Why typed text is refused, worded for the page.
-fn error_text(ui: Ui, e: &ParamError) -> String {
+fn error_text(ui: Stage, e: &ParamError) -> String {
     match e {
         ParamError::NotANumber | ParamError::WrongType(_) => ui.now_t("skin-params-invalid-number"),
         ParamError::OutOfRange { min, max } => ui.tr(
@@ -232,24 +225,15 @@ fn color(p: Param) -> AnyView {
             }),
     )
     .children(
-        widget(
-            ColorField::new(super::c(rgba(&read)))
-                .label(label)
-                .size(ControlSize::Small),
-        )
-        .key(key)
-        .bind(move |f: &mut ColorField| {
-            let want = super::c(rgba(&read));
-            if f.value != want && !f.opened {
-                *f = f.clone().value(want);
-            }
-        })
-        .on(move |e: &ColorChanged| {
-            let [r, g, b, a] = e.value;
-            let to = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-            let c = Rgba8::rgba(to(r), to(g), to(b), if alpha { to(a) } else { 255 }); // design-tokens: data
-            write.set(ParamValue::Text(c.to_hex()));
-        }),
+        kit::color_field(rgba(&read), Some(label), move || rgba(&read))
+            .key(key)
+            .on(move |e: &ColorChanged| {
+                let mut c = crate::skin_theme::rgba8_from_f32(e.value);
+                if !alpha {
+                    c.a = 255;
+                }
+                write.set(ParamValue::Text(c.to_hex()));
+            }),
     )
     .into_any()
 }
@@ -360,11 +344,11 @@ fn row(p: Param) -> AnyView {
 }
 
 /// "Default" and each preset; the one the draft matches is selected.
-fn presets(ui: Ui, id: Arc<str>, skin: Arc<Skin>) -> AnyView {
+fn presets(ui: Stage, overscan: f32, id: Arc<str>, skin: Arc<Skin>) -> AnyView {
     let (read_id, read_skin) = (id.clone(), skin.clone());
     dynamic(
         move || {
-            let d = draft(ui, &read_id).params;
+            let d = draft(ui, overscan, &read_id).params;
             let defaults = d.resolved(&read_skin) == read_skin.param_defaults();
             let preset = (!defaults)
                 .then(|| d.matching_preset(&read_skin).map(str::to_owned))
@@ -380,7 +364,9 @@ fn presets(ui: Ui, id: Arc<str>, skin: Arc<Skin>) -> AnyView {
                         .selected(*defaults)
                         .size(ControlSize::Small),
                 )
-                .on(move |_: &Activate| change(ui, &reset, |d| d.params = Default::default()))
+                .on(move |_: &Activate| {
+                    change(ui, overscan, &reset, |d| d.params = Default::default())
+                })
                 .into_any(),
             ];
             for (name, spec) in skin.ordered_presets() {
@@ -392,7 +378,7 @@ fn presets(ui: Ui, id: Arc<str>, skin: Arc<Skin>) -> AnyView {
                             .size(ControlSize::Small),
                     )
                     .on(move |_: &Activate| {
-                        change(ui, &id, |d| d.params.apply_preset(&skin, &name_))
+                        change(ui, overscan, &id, |d| d.params.apply_preset(&skin, &name_))
                     })
                     .into_any(),
                 );
@@ -410,11 +396,11 @@ fn presets(ui: Ui, id: Arc<str>, skin: Arc<Skin>) -> AnyView {
 }
 
 /// Contrast checks the draft currently fails, one caption each.
-fn warnings(ui: Ui, id: Arc<str>, skin: Arc<Skin>) -> AnyView {
+fn warnings(ui: Stage, overscan: f32, id: Arc<str>, skin: Arc<Skin>) -> AnyView {
     let read_skin = skin.clone();
     dynamic(
         move || {
-            let values = draft(ui, &id).params.resolved(&read_skin);
+            let values = draft(ui, overscan, &id).params.resolved(&read_skin);
             read_skin
                 .failed_checks(&values)
                 .into_iter()
@@ -465,11 +451,8 @@ fn warnings(ui: Ui, id: Arc<str>, skin: Arc<Skin>) -> AnyView {
 
 /// The params section of skin `id`'s preview controls, or nothing when the
 /// skin declares none.
-pub fn view(stage: Stage, id: &str, skin: Arc<Skin>) -> Option<AnyView> {
-    let ui = Ui {
-        stage,
-        overscan: skin.dialogue.overscan,
-    };
+pub fn view(ui: Stage, id: &str, skin: Arc<Skin>) -> Option<AnyView> {
+    let overscan = skin.dialogue.overscan;
     if skin.params.is_empty() {
         return None;
     }
@@ -489,7 +472,7 @@ pub fn view(stage: Stage, id: &str, skin: Arc<Skin>) -> Option<AnyView> {
         .into_any(),
     ];
     if !skin.presets.is_empty() {
-        parts.push(presets(ui, skin_id.clone(), skin.clone()));
+        parts.push(presets(ui, overscan, skin_id.clone(), skin.clone()));
     }
     for (group, params) in skin.ordered_params() {
         let mut group_rows: Vec<AnyView> = Vec::new();
@@ -499,6 +482,7 @@ pub fn view(stage: Stage, id: &str, skin: Arc<Skin>) -> Option<AnyView> {
         for (param, _) in params {
             group_rows.push(row(Param {
                 ui,
+                overscan,
                 skin_id: skin_id.clone(),
                 skin: skin.clone(),
                 id: param.into(),
@@ -514,7 +498,7 @@ pub fn view(stage: Stage, id: &str, skin: Arc<Skin>) -> Option<AnyView> {
             .into_any(),
         );
     }
-    parts.push(warnings(ui, skin_id, skin));
+    parts.push(warnings(ui, overscan, skin_id, skin));
     Some(
         widget(
             Stack::column(0.0)

@@ -1,12 +1,21 @@
 //! The trailer's scripted moments, one per feature shot.
 
-use super::*;
 use crate::lines::{self, Lines};
 use crate::rig::{Rig, ms, typed_end};
+use crate::scene::Scene;
 use crate::skin_lines;
-use nanatype_settings::{InputMode, SpeechMode};
+use nanatype::assets::AssetLibrary;
+use nanatype::chat::{ChatKind, ChatMessage};
+use nanatype::i18n::Locale;
+use nanatype::ui::{Ui, danmaku, settings};
+use nanatype_blive::chat::Guard;
+use nanatype_core::{Cmd, Core};
+use nanatype_model::{AssetRef, ChatUser, Document};
+use nanatype_settings::{InputMode, Settings, SpeechMode};
 use nanatype_speech::controller::Phase;
+use nanatype_theme::SkinRegistry;
 use std::path::Path;
+use std::sync::Arc;
 
 pub const ALL: &[&str] = &[
     "hook", "type", "markup", "rhythm", "mirror", "sticker", "keys", "twitch", "skins", "effects",

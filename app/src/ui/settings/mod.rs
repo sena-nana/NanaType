@@ -10,7 +10,7 @@ mod telegram;
 
 pub use controls::links_pulsing;
 pub use pages::{action_name, font_licence_panel};
-pub(crate) use pages::{skin_grid, spout_plugin};
+pub(crate) use pages::{language_options, skin_grid, spout_plugin};
 
 use std::sync::Arc;
 
@@ -142,31 +142,30 @@ impl Page {
     }
 }
 
-/// One page's row: an icon (muted, accent when selected) and its name, on
-/// the selected fill when it is the open page.
-fn nav_row(ui: Ui, page: Page) -> AnyView {
-    let selected = move || {
-        !ui.input.playbook_open.get()
-            && ui.settings_ui.search.with(|q| q.trim().is_empty())
-            && ui.settings_ui.page.get() == page
-    };
-    let mut item = ListItem::new("").size(nana_ui_core::ControlSize::Small);
+fn nav_item(
+    ui: Ui,
+    glyph: nana_ui::runtime::Icon,
+    label_key: &'static str,
+    fill_row: bool,
+    selected: impl Fn() -> bool + Send + Sync + Copy + 'static,
+) -> nana_ui::runtime::view::El<ListItem> {
+    let mut item = ListItem::new("").size(ControlSize::Small);
     crate::ui::kit::accent_nav_item(&mut item);
-    if page == Page::About {
+    if fill_row {
         let layout = Arc::make_mut(&mut item.style.layout);
         layout.flex_grow = Some(1.0);
         layout.min_width = Some(LengthSpec::Px(0.0));
     }
-    let row = widget(item)
+    widget(item)
         .bind(move |item: &mut ListItem| {
-            let label = super::I18N.t_in(ui.locale.get(), page.label_key());
+            let label = super::I18N.t_in(ui.locale.get(), label_key);
             if item.label != label {
                 item.label = label;
             }
             item.selected = selected();
         })
         .leading(
-            widget(nana_ui::runtime::IconGlyph::new(page.icon()).size(icon::MD)).bind(
+            widget(nana_ui::runtime::IconGlyph::new(glyph).size(icon::MD)).bind(
                 move |g: &mut nana_ui::runtime::IconGlyph| {
                     g.style.foreground = Some(if selected() {
                         SemanticColorRole::AccentText
@@ -176,9 +175,26 @@ fn nav_row(ui: Ui, page: Page) -> AnyView {
                 },
             ),
         )
-        .on_cx(move |_, _: &Activate, cx| {
-            cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsPage(page)));
-        });
+}
+
+/// One page's row: an icon (muted, accent when selected) and its name, on
+/// the selected fill when it is the open page.
+fn nav_row(ui: Ui, page: Page) -> AnyView {
+    let selected = move || {
+        !ui.input.playbook_open.get()
+            && ui.settings_ui.search.with(|q| q.trim().is_empty())
+            && ui.settings_ui.page.get() == page
+    };
+    let row = nav_item(
+        ui,
+        page.icon(),
+        page.label_key(),
+        page == Page::About,
+        selected,
+    )
+    .on_cx(move |_, _: &Activate, cx| {
+        cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsPage(page)));
+    });
     if page == Page::About {
         widget(
             Stack::row(0.0)
@@ -210,28 +226,8 @@ fn search_box(ui: Ui) -> AnyView {
 fn nav_playbook(ui: Ui) -> AnyView {
     let selected =
         move || ui.input.playbook_open.get() && ui.settings_ui.search.with(|q| q.trim().is_empty());
-    let mut item = ListItem::new("").size(ControlSize::Small);
-    crate::ui::kit::accent_nav_item(&mut item);
-    widget(item)
+    nav_item(ui, ti::COMPASS, "playbook-title", false, selected)
         .key("settings-nav-playbook")
-        .bind(move |item: &mut ListItem| {
-            let label = super::I18N.t_in(ui.locale.get(), "playbook-title");
-            if item.label != label {
-                item.label = label;
-            }
-            item.selected = selected();
-        })
-        .leading(
-            widget(nana_ui::runtime::IconGlyph::new(ti::COMPASS).size(icon::MD)).bind(
-                move |g: &mut nana_ui::runtime::IconGlyph| {
-                    g.style.foreground = Some(if selected() {
-                        SemanticColorRole::AccentText
-                    } else {
-                        SemanticColorRole::Muted
-                    });
-                },
-            ),
-        )
         .on(move |_: &Activate| {
             ui.input.playbook_open.set(true);
             ui.settings_ui.search.set(String::new());
@@ -358,7 +354,7 @@ fn sidebar(ui: Ui) -> AnyView {
     .into_any()
 }
 
-fn simple_header(ui: Ui, title_key: &str, right: Option<AnyView>) -> AnyView {
+fn header_bar(ui: Ui, back: Option<AnyView>, title_key: &str, right: Option<AnyView>) -> AnyView {
     widget(
         Stack::column(0.0)
             .surface(SemanticColorRole::Surface)
@@ -374,6 +370,7 @@ fn simple_header(ui: Ui, title_key: &str, right: Option<AnyView>) -> AnyView {
                 .with_layout(|l| l.min_height = Some(LengthSpec::Px(PAGE_HEADER_H))),
         )
         .children((
+            back,
             widget(crate::ui::kit::grow_column(gap::HAIR))
                 .children(controls::heading(ui, title_key)),
             right,
@@ -381,6 +378,10 @@ fn simple_header(ui: Ui, title_key: &str, right: Option<AnyView>) -> AnyView {
         crate::ui::kit::rule(),
     ))
     .into_any()
+}
+
+fn simple_header(ui: Ui, title_key: &str, right: Option<AnyView>) -> AnyView {
+    header_bar(ui, None, title_key, right)
 }
 
 /// A page's fixed header: its title, its page-wide actions on the right, a
@@ -398,29 +399,9 @@ fn page_header(ui: Ui, page: Page) -> AnyView {
                 .with_tooltip(label),
         )
         .on(move |_: &Activate| pages::close_subpage(ui, page))
+        .into_any()
     });
-    widget(
-        Stack::column(0.0)
-            .surface(SemanticColorRole::Surface)
-            .with_layout(|l| l.flex_shrink = Some(0.0)),
-    )
-    .children((
-        widget(
-            Stack::row(0.0)
-                .gap_step(gap::step::GROUP)
-                .width(LengthSpec::Fill)
-                .padding_step(inset::step::PAGE, inset::step::CARD)
-                .align(nana_ui_core::AlignSpec::Center)
-                .with_layout(|l| l.min_height = Some(LengthSpec::Px(PAGE_HEADER_H))),
-        )
-        .children((
-            back,
-            widget(crate::ui::kit::grow_column(gap::HAIR)).children(controls::heading(ui, title)),
-            pages::actions(ui, page),
-        )),
-        crate::ui::kit::rule(),
-    ))
-    .into_any()
+    header_bar(ui, back, title, pages::actions(ui, page))
 }
 
 fn scroll_view() -> ScrollView {

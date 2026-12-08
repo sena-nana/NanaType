@@ -43,8 +43,8 @@ pub mod tray_hint;
 pub mod twitch;
 
 pub use stage::{
-    I18N, MONO, PreviewOptions, SceneFrameDemand, Stage, c, collect_effect_garbage, mono, restyle,
-    settle_effects, tnum,
+    I18N, MONO, SceneFrameDemand, Stage, c, collect_effect_garbage, mono, restyle, settle_effects,
+    tnum,
 };
 pub use state::{ChatUi, InputUi, MediaUi, OnboardingUi, PluginsUi, SettingsUi, StatusUi, Ui};
 
@@ -273,42 +273,62 @@ pub const META_LABEL: &str = if cfg!(target_os = "macos") {
 
 /// Active floating panel inside the Input Workbench (anchored [`Popover`]s
 /// or the modal [`Dialog`] for [`Self::Playbook`]).
+#[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum InputPopupPanel {
     #[default]
-    None,
-    Stickers,
-    Phrases,
-    Effects,
-    VoiceOptions,
-    Color,
-    Size,
-    Font,
-    Align,
-    Stroke,
-    Ruby,
-    CheatSheet,
-    MoreTools,
-    Appearance,
-    Output,
-    QuickSettings,
-    Mode,
-    Character,
-    Playbook,
-    ChatFilter,
+    None = 0,
+    Stickers = 1,
+    Phrases = 2,
+    Effects = 3,
+    VoiceOptions = 4,
+    Color = 5,
+    Size = 6,
+    Font = 7,
+    Align = 8,
+    Stroke = 9,
+    Ruby = 10,
+    CheatSheet = 11,
+    MoreTools = 12,
+    Appearance = 13,
+    Output = 14,
+    QuickSettings = 15,
+    Mode = 16,
+    Character = 17,
+    Playbook = 18,
+    ChatFilter = 19,
 }
 
 impl InputPopupPanel {
+    pub(crate) const ALL: [Self; 20] = [
+        Self::None,
+        Self::Stickers,
+        Self::Phrases,
+        Self::Effects,
+        Self::VoiceOptions,
+        Self::Color,
+        Self::Size,
+        Self::Font,
+        Self::Align,
+        Self::Stroke,
+        Self::Ruby,
+        Self::CheatSheet,
+        Self::MoreTools,
+        Self::Appearance,
+        Self::Output,
+        Self::QuickSettings,
+        Self::Mode,
+        Self::Character,
+        Self::Playbook,
+        Self::ChatFilter,
+    ];
+
     pub const fn is_open(self) -> bool {
         !matches!(self, Self::None)
     }
 
     /// Show this panel in the Input Workbench; [`Self::None`] closes it.
-    pub fn show<V: nana_ui::runtime::View>(
-        self,
-        _ui: Ui,
-        cx: &mut nana_ui::runtime::ViewContext<'_, V>,
-    ) {
+    pub fn show<V: nana_ui::runtime::View>(self, cx: &mut nana_ui::runtime::ViewContext<'_, V>) {
         cx.dispatch_program_all(self.show_msg());
     }
 
@@ -339,7 +359,7 @@ impl InputPopupPanel {
         ui: Ui,
         cx: &mut nana_ui::runtime::ViewContext<'_, V>,
     ) {
-        self.toggled(ui).show(ui, cx);
+        self.toggled(ui).show(cx);
     }
 
     /// What toggling this panel shows: it, or nothing when it is the one
@@ -379,11 +399,6 @@ impl InputPopupPanel {
 /// Active floating panel inside the Input Workbench.
 pub fn effective_input_popup(ui: Ui) -> InputPopupPanel {
     ui.input.popup.get()
-}
-
-/// Untracked variant of [`effective_input_popup`] for host/window sync.
-pub fn effective_input_popup_untracked(ui: Ui) -> InputPopupPanel {
-    ui.input.popup.get_untracked()
 }
 
 /// Localized copy for the in-window Input close confirmation card.
@@ -427,7 +442,7 @@ fn picker_image_urls(entry: &nanatype_theme::SkinEntry) -> Arc<HashMap<String, S
     };
     // Cache only immutable embedded resources. Directory edits must always
     // produce fresh content URLs, even when file length/mtime do not change.
-    if entry.is_builtin() && crate::services::media::global().is_some() {
+    if entry.is_builtin() && crate::media::global().is_some() {
         let mut cache = BUILTIN_IMAGES.lock().unwrap_or_else(|e| e.into_inner());
         if let Some((previous, urls)) = cache.get(&entry.id)
             && previous.upgrade().is_some_and(|s| Arc::ptr_eq(&s, skin))
@@ -713,7 +728,7 @@ pub fn character_name(ui: Ui, i: usize, c: &nanatype_settings::Character) -> Str
 }
 
 pub fn retire_skin_urls(ui: Ui, previous: impl IntoIterator<Item = String>) {
-    let Some(media) = crate::services::media::global() else {
+    let Some(media) = crate::media::global() else {
         return;
     };
     let mut keep: std::collections::HashSet<String> = ui
@@ -732,7 +747,7 @@ pub fn retire_skin_urls(ui: Ui, previous: impl IntoIterator<Item = String>) {
             .collect()
     });
     for path in avatars {
-        if let Some(url) = crate::services::media::url(std::path::Path::new(&path), None) {
+        if let Some(url) = crate::media::url(std::path::Path::new(&path), None) {
             keep.insert(url);
         }
     }

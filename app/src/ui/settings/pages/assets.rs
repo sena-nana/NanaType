@@ -3,17 +3,6 @@ use super::*;
 use crate::msg::StickerMsg;
 use crate::ui::kit;
 
-/// A trash button that arms a [`confirm`].
-pub(super) fn remove_button(ui: Ui, armed: Signal<bool>) -> AnyView {
-    widget(
-        IconButton::new(ti::TRASH, ui.now_t("assets-remove"))
-            .size(ControlSize::Small)
-            .with_tooltip(ui.now_t("assets-remove")),
-    )
-    .on(move |_: &Activate| armed.set(true))
-    .into_any()
-}
-
 /// "Add folder…", which picks a sticker folder.
 fn add_folder(ui: Ui) -> AnyView {
     tool(ui, ti::PLUS, "assets-add-folder", || {
@@ -119,11 +108,12 @@ pub(super) fn assets(ui: Ui) -> AnyView {
                                 Msg::Sticker(StickerMsg::Remove(root.clone()))
                             }));
                         } else {
-                            actions.push(confirm(
+                            actions.push(confirm_icon(
                                 *ui,
+                                ti::TRASH,
+                                ui.now_t("assets-remove"),
                                 ui.now_t("assets-remove-folder-confirm"),
                                 ui.now_t("assets-remove"),
-                                move |armed| remove_button(ui, armed),
                                 move || Msg::Sticker(StickerMsg::Remove(root.clone())),
                             ));
                         }
@@ -204,11 +194,12 @@ pub(super) fn assets(ui: Ui) -> AnyView {
                                 }
                             }))
                         }),
-                        confirm(
+                        confirm_icon(
                             *ui,
+                            ti::TRASH,
+                            ui.now_t("assets-remove"),
                             ui.now_t("assets-phrase-remove-confirm"),
                             ui.now_t("assets-remove"),
-                            move |armed| remove_button(ui, armed),
                             move || {
                                 edit(move |s| {
                                     if i < s.assets.phrases.len() {

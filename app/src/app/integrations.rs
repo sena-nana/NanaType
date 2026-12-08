@@ -146,16 +146,16 @@ impl super::App {
         }
         match status {
             BridgeStatus::Token(Sink::Vts, token) => {
-                self.edit(|s| s.integrations.vts.token = Some(token))
+                self.edit(|s| s.integrations.vts.token = Some(token));
             }
             BridgeStatus::Token(Sink::NanaLive, token) => {
-                self.edit(|s| s.integrations.nanalive.token = Some(token))
+                self.edit(|s| s.integrations.nanalive.token = Some(token));
             }
             BridgeStatus::TokenRejected(Sink::Vts) => {
-                self.edit(|s| s.integrations.vts.token = None)
+                self.edit(|s| s.integrations.vts.token = None);
             }
             BridgeStatus::TokenRejected(Sink::NanaLive) => {
-                self.edit(|s| s.integrations.nanalive.token = None)
+                self.edit(|s| s.integrations.nanalive.token = None);
             }
             BridgeStatus::Hotkeys(sink, keys) => {
                 let list = keys.into_iter().map(|k| (k.id, k.name)).collect();

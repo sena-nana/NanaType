@@ -189,7 +189,7 @@ fn overflow_subpanel_shell(
         )
         .key("input-popup-more-back")
         .on_cx(move |_, _: &Activate, cx| {
-            InputPopupPanel::MoreTools.show(ui, cx);
+            InputPopupPanel::MoreTools.show(cx);
         }),
     );
     let inner = super::top_bar::overlay_card_shell(key, body);
@@ -234,22 +234,15 @@ pub(super) fn panel_content(ui: Ui, panel: InputPopupPanel) -> AnyView {
             let footer = widget(Stack::row(0.0).width(LengthSpec::Fill))
                 .children((
                     kit::spacer(),
-                    widget(
-                        Button::new(ui.now_t("speech-settings"))
-                            .icon(nana_ui::icons_tabler::EXTERNAL_LINK)
-                            .icon_size(crate::ui::kit::icon::SM)
-                            .kind(ButtonKind::Ghost)
-                            .size(ControlSize::Small),
-                    )
-                    .key("input-voice-open-settings")
-                    .on_cx(move |_, _: &Activate, cx| {
-                        InputPopupPanel::None.show(ui, cx);
+                    kit::settings_link_button(ui.now_t("speech-settings"), move |cx| {
+                        InputPopupPanel::None.show(cx);
                         cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
                             page: crate::ui::settings::Page::AssetsVoice,
                             subtab: 1,
                             advanced: false,
                         }));
-                    }),
+                    })
+                    .key("input-voice-open-settings"),
                 ))
                 .into_any();
             super::top_bar::overlay_card_shell_with_footer(
@@ -303,54 +296,11 @@ pub(super) fn panel_content(ui: Ui, panel: InputPopupPanel) -> AnyView {
 const UNLATCHED: u8 = u8::MAX;
 
 fn encode_panel(panel: InputPopupPanel) -> u8 {
-    match panel {
-        InputPopupPanel::None => 0,
-        InputPopupPanel::Stickers => 1,
-        InputPopupPanel::Phrases => 2,
-        InputPopupPanel::Effects => 3,
-        InputPopupPanel::VoiceOptions => 4,
-        InputPopupPanel::Color => 5,
-        InputPopupPanel::Size => 6,
-        InputPopupPanel::Font => 7,
-        InputPopupPanel::Align => 8,
-        InputPopupPanel::Stroke => 9,
-        InputPopupPanel::Ruby => 10,
-        InputPopupPanel::CheatSheet => 11,
-        InputPopupPanel::MoreTools => 12,
-        InputPopupPanel::Appearance => 13,
-        InputPopupPanel::Output => 14,
-        InputPopupPanel::QuickSettings => 15,
-        InputPopupPanel::Mode => 16,
-        InputPopupPanel::Character => 17,
-        InputPopupPanel::Playbook => 18,
-        InputPopupPanel::ChatFilter => 19,
-    }
+    panel as u8
 }
 
 fn decode_panel(raw: u8) -> Option<InputPopupPanel> {
-    match raw {
-        0 => Some(InputPopupPanel::None),
-        1 => Some(InputPopupPanel::Stickers),
-        2 => Some(InputPopupPanel::Phrases),
-        3 => Some(InputPopupPanel::Effects),
-        4 => Some(InputPopupPanel::VoiceOptions),
-        5 => Some(InputPopupPanel::Color),
-        6 => Some(InputPopupPanel::Size),
-        7 => Some(InputPopupPanel::Font),
-        8 => Some(InputPopupPanel::Align),
-        9 => Some(InputPopupPanel::Stroke),
-        10 => Some(InputPopupPanel::Ruby),
-        11 => Some(InputPopupPanel::CheatSheet),
-        12 => Some(InputPopupPanel::MoreTools),
-        13 => Some(InputPopupPanel::Appearance),
-        14 => Some(InputPopupPanel::Output),
-        15 => Some(InputPopupPanel::QuickSettings),
-        16 => Some(InputPopupPanel::Mode),
-        17 => Some(InputPopupPanel::Character),
-        18 => Some(InputPopupPanel::Playbook),
-        19 => Some(InputPopupPanel::ChatFilter),
-        _ => None,
-    }
+    InputPopupPanel::ALL.get(usize::from(raw)).copied()
 }
 
 /// Wraps `trigger` in a NanaUI [`Popover`] driven by [`Ui::input_popup`].
@@ -469,14 +419,14 @@ pub(super) fn anchored_popover(
     .on_cx(move |_, e: &PopoverToggled, cx| {
         let matched = map_panel(ui.input.popup.get_untracked()).is_some();
         if e.open && !matched {
-            primary.show(ui, cx);
+            primary.show(cx);
         } else if !e.open && matched {
-            InputPopupPanel::None.show(ui, cx);
+            InputPopupPanel::None.show(cx);
         }
     })
     .on_cx(move |_, _: &PopoverClosed, cx| {
         if map_panel(ui.input.popup.get_untracked()).is_some() {
-            InputPopupPanel::None.show(ui, cx);
+            InputPopupPanel::None.show(cx);
         }
     })
     .children(body)

@@ -327,22 +327,6 @@ fn licences(ui: Ui) -> Vec<(Row, Shown)> {
     rows
 }
 
-/// A small icon button that sends `msg`, its name as the tooltip.
-pub(super) fn icon_action(
-    ui: Ui,
-    key: &str,
-    icon: Icon,
-    msg: impl Fn() -> Msg + Send + 'static,
-) -> AnyView {
-    widget(
-        IconButton::new(icon, ui.now_t(key))
-            .size(ControlSize::Small)
-            .with_tooltip(ui.now_t(key)),
-    )
-    .on_cx(move |_, _: &Activate, cx| cx.dispatch_program_all(msg()))
-    .into_any()
-}
-
 /// [`icon_action`] that opens `url` in the browser.
 fn link_icon(ui: Ui, key: &str, icon: Icon, url: &'static str) -> AnyView {
     icon_action(ui, key, icon, move || Msg::OpenUrl(url))

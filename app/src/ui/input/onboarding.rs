@@ -5,7 +5,6 @@
 
 use std::sync::Arc;
 
-use crate::i18n::Locale;
 use nana_ui::ButtonKind;
 use nana_ui::icons_tabler as ti;
 use nana_ui::runtime::view::{AnyView, IntoView, dynamic, widget};
@@ -560,7 +559,7 @@ fn header_row(ui: Ui) -> AnyView {
             .key("onboard-skip-button")
             .on_cx(move |_, _: &Activate, cx| {
                 cx.dispatch_program_all(finish_onboarding());
-                InputPopupPanel::None.show(ui, cx);
+                InputPopupPanel::None.show(cx);
             }),
         )),
     ))
@@ -607,18 +606,8 @@ fn step_indicator(ui: Ui) -> AnyView {
     .into_any()
 }
 
-fn language_options(ui: Ui) -> Vec<(String, String)> {
-    let mut langs = vec![("system".to_owned(), ui.now_t("general-language-system"))];
-    langs.extend(
-        Locale::ALL
-            .iter()
-            .map(|l| (l.tag().to_owned(), l.native_name().to_owned())),
-    );
-    langs
-}
-
 fn language_picker(ui: Ui) -> AnyView {
-    let opts: Vec<SelectOption> = language_options(ui)
+    let opts: Vec<SelectOption> = crate::ui::settings::language_options(ui)
         .into_iter()
         .map(|(v, l)| SelectOption::new(v, l))
         .collect();
@@ -725,7 +714,7 @@ fn action_row(ui: Ui, step: u8, step_done: bool) -> AnyView {
             )
             .key("onboard-open-target-btn")
             .on_cx(move |_, _: &Activate, cx| {
-                panel.show(ui, cx);
+                panel.show(cx);
             })
             .into_any()
         }
@@ -741,7 +730,7 @@ fn action_row(ui: Ui, step: u8, step_done: bool) -> AnyView {
         .on_cx(move |_, _: &Activate, cx| {
             let cur = ui.onboarding.step.get_untracked();
             cx.dispatch_program_all(go_step(cur.saturating_sub(1)));
-            InputPopupPanel::None.show(ui, cx);
+            InputPopupPanel::None.show(cx);
         })
     });
 
@@ -757,7 +746,7 @@ fn action_row(ui: Ui, step: u8, step_done: bool) -> AnyView {
         .key("onboard-open-playbook-btn")
         .on_cx(move |_, _: &Activate, cx| {
             cx.dispatch_program_all(finish_onboarding());
-            InputPopupPanel::Playbook.show(ui, cx);
+            InputPopupPanel::Playbook.show(cx);
         })
     });
     let next_btn = widget(
@@ -770,10 +759,10 @@ fn action_row(ui: Ui, step: u8, step_done: bool) -> AnyView {
         let cur = ui.onboarding.step.get_untracked();
         if cur + 1 >= ONBOARDING_STEPS {
             cx.dispatch_program_all(finish_onboarding());
-            InputPopupPanel::None.show(ui, cx);
+            InputPopupPanel::None.show(cx);
         } else {
             cx.dispatch_program_all(go_step(cur + 1));
-            InputPopupPanel::None.show(ui, cx);
+            InputPopupPanel::None.show(cx);
         }
     });
 
@@ -795,6 +784,7 @@ fn action_row(ui: Ui, step: u8, step_done: bool) -> AnyView {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::i18n::Locale;
     use nana_ui::runtime::{DocumentId, RuntimeDocument};
     use nana_ui_devtools::agent::{AccessibilityDumpNode, RuntimeAgentSession};
     use nanatype_settings::Settings;

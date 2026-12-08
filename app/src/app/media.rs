@@ -16,8 +16,6 @@ pub struct MediaHub {
     pub sticker_manager: crate::stickers::Manager,
     pub telegram: crate::stickers::telegram::Service,
     pub sticker_watch: Option<crate::services::watch::Watch>,
-    /// Current loaded skin files for `AssetRef::Skin` resolution.
-    pub loaded_skin: Option<LoadedSkin>,
 }
 
 impl MediaHub {
@@ -25,27 +23,26 @@ impl MediaHub {
         blobs_dir: PathBuf,
         sticker_manager: crate::stickers::Manager,
         telegram: crate::stickers::telegram::Service,
-        loaded_skin: LoadedSkin,
     ) -> Self {
         Self {
             assets: AssetLibrary::new(blobs_dir),
             sticker_manager,
             telegram,
             sticker_watch: None,
-            loaded_skin: Some(loaded_skin),
         }
     }
 
-    pub fn url(&self, asset: &AssetRef) -> Option<String> {
-        self.assets.url(asset, self.loaded_skin.as_ref())
-    }
-
-    pub fn resolve(&self, asset: &AssetRef) -> Option<PathBuf> {
-        self.assets.resolve(asset, self.loaded_skin.as_ref())
+    pub fn url(&self, asset: &AssetRef, skin: &LoadedSkin) -> Option<String> {
+        self.assets.url(asset, Some(skin))
     }
 
     /// Give every asset of `assets` a URL the views can load.
-    pub fn ensure_urls(&self, assets: impl IntoIterator<Item = AssetRef>, ui: Ui) {
+    pub fn ensure_urls(
+        &self,
+        assets: impl IntoIterator<Item = AssetRef>,
+        skin: &LoadedSkin,
+        ui: Ui,
+    ) {
         let urls = ui.asset_urls.get_untracked();
         let mut updates: Vec<(String, String)> = Vec::new();
         for asset in assets {
@@ -53,7 +50,7 @@ impl MediaHub {
             if urls.contains_key(&key) || updates.iter().any(|(k, _)| k == &key) {
                 continue;
             }
-            if let Some(url) = self.url(&asset) {
+            if let Some(url) = self.url(&asset, skin) {
                 updates.push((key, url));
             }
         }
@@ -67,9 +64,9 @@ impl MediaHub {
 
     /// Invalidate `asset` and resolve its fresh URL in a single copy-on-write
     /// update to `ui.asset_urls`.
-    pub fn invalidate_and_resolve_asset(&self, asset: AssetRef, ui: Ui) {
+    pub fn invalidate_and_resolve_asset(&self, asset: AssetRef, skin: &LoadedSkin, ui: Ui) {
         let key = asset.to_string();
-        let resolved = self.url(&asset);
+        let resolved = self.url(&asset, skin);
         let urls = ui.asset_urls.get_untracked();
         let had = urls.contains_key(&key);
         if !had && resolved.is_none() {
@@ -209,7 +206,7 @@ impl super::App {
         for asset in wanted {
             let key = asset.to_string();
             if !urls.contains_key(&key)
-                && let Some(u) = self.media.url(&asset)
+                && let Some(u) = self.media.url(&asset, &self.appearance.loaded)
             {
                 urls.insert(key, u);
             }
@@ -252,6 +249,7 @@ impl super::App {
 
     /// Give every asset of `assets` a URL the views can load.
     pub(crate) fn ensure_urls(&mut self, assets: impl IntoIterator<Item = AssetRef>) {
-        self.media.ensure_urls(assets, self.ui);
+        self.media
+            .ensure_urls(assets, &self.appearance.loaded, self.ui);
     }
 }

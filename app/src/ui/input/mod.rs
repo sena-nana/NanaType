@@ -46,8 +46,8 @@ mod toolbar;
 mod top_bar;
 mod workspace;
 
+pub use crate::ui::editor_view::marker_label;
 use crate::ui::editor_view::{self, EditorEvent};
-pub use crate::ui::editor_view::{marker_label, preview_editor};
 
 pub use self::cheat_sheet::cheat_sheet;
 pub use self::preview_stage::input_window;

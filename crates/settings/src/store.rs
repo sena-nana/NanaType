@@ -41,27 +41,37 @@ pub struct Loaded<T> {
     pub note: LoadNote,
 }
 
-/// Write `bytes` to `path` through `<name>.tmp`, keeping the previous file
-/// as `<name>.bak`: a crash mid-write leaves the old file whole.
-pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+fn sibling_path(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_owned();
+    name.push(suffix);
+    path.with_file_name(name)
+}
+
+fn write_atomic_inner(path: &Path, bytes: &[u8], backup: bool) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let beside = |suffix: &str| {
-        let mut name = path.file_name().unwrap_or_default().to_owned();
-        name.push(suffix);
-        path.with_file_name(name)
-    };
-    let tmp = beside(".tmp");
+    let tmp = sibling_path(path, ".tmp");
     {
         let mut file = fs::File::create(&tmp)?;
         file.write_all(bytes)?;
         file.sync_all()?;
     }
-    if path.exists() {
-        let _ = fs::copy(path, beside(".bak"));
+    if backup && path.exists() {
+        let _ = fs::copy(path, sibling_path(path, ".bak"));
     }
     fs::rename(&tmp, path)
+}
+
+/// Write `bytes` to `path` through `<name>.tmp`, keeping the previous file
+/// as `<name>.bak`: a crash mid-write leaves the old file whole.
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    write_atomic_inner(path, bytes, true)
+}
+
+/// Write `bytes` to `path` through `<name>.tmp` without creating a `.bak` copy.
+pub fn write_atomic_no_backup(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    write_atomic_inner(path, bytes, false)
 }
 
 pub fn save_json<T: Serialize>(path: &Path, value: &T) -> std::io::Result<()> {
@@ -114,68 +124,49 @@ pub fn load_json<T: DeserializeOwned + Default>(path: &Path) -> Loaded<T> {
     }
 }
 
+/// Startup settings read in a single pass before the runtime starts.
+#[derive(Default, serde::Deserialize)]
+#[serde(default)]
+pub struct StartupPeek {
+    pub performance: PerformanceSettings,
+    pub accessibility: AccessibilitySettings,
+    pub diagnostics: DiagnosticsSettings,
+}
+
+/// Read the pre-runtime settings sections in one file read, without migrating
+/// or quarantining corrupt files.
+pub fn peek_startup(path: &Path) -> StartupPeek {
+    let mut peek: StartupPeek = fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default();
+    peek.accessibility.sanitize();
+    peek
+}
+
 /// The logging settings in `path`, read without migrating, quarantining or
 /// writing anything: the logs start before the settings are loaded properly.
 pub fn peek_diagnostics(path: &Path) -> DiagnosticsSettings {
-    #[derive(Default, serde::Deserialize)]
-    #[serde(default)]
-    struct Peek {
-        diagnostics: DiagnosticsSettings,
-    }
-    fs::read_to_string(path)
-        .ok()
-        .and_then(|text| serde_json::from_str::<Peek>(&text).ok())
-        .unwrap_or_default()
-        .diagnostics
+    peek_startup(path).diagnostics
 }
 
 /// The accessibility section alone, read before the runtime starts: the
 /// input window opens at the UI scale's minimum size. Like
 /// [`peek_diagnostics`], an unreadable file reads as the defaults.
 pub fn peek_accessibility(path: &Path) -> AccessibilitySettings {
-    #[derive(Default, serde::Deserialize)]
-    #[serde(default)]
-    struct Peek {
-        accessibility: AccessibilitySettings,
-    }
-    let mut settings = Settings {
-        accessibility: fs::read_to_string(path)
-            .ok()
-            .and_then(|text| serde_json::from_str::<Peek>(&text).ok())
-            .unwrap_or_default()
-            .accessibility,
-        ..Settings::default()
-    };
-    settings.sanitize();
-    settings.accessibility
+    peek_startup(path).accessibility
 }
 
 /// The performance section alone, read before the runtime starts: the GPU
 /// it chooses has to be known before the device is created. Like
 /// [`peek_diagnostics`], an unreadable file reads as the defaults.
 pub fn peek_performance(path: &Path) -> PerformanceSettings {
-    #[derive(Default, serde::Deserialize)]
-    #[serde(default)]
-    struct Peek {
-        performance: PerformanceSettings,
-    }
-    fs::read_to_string(path)
-        .ok()
-        .and_then(|text| serde_json::from_str::<Peek>(&text).ok())
-        .unwrap_or_default()
-        .performance
+    peek_startup(path).performance
 }
 
-fn backup_path(path: &Path) -> PathBuf {
-    let mut name = path.file_name().unwrap_or_default().to_owned();
-    name.push(".bak");
-    path.with_file_name(name)
-}
-
-fn try_load_settings_file(file: &Path) -> Result<(Settings, u32, Option<u32>), LoadFailure> {
-    let text = fs::read_to_string(file).map_err(|e| LoadFailure::Error(e.to_string()))?;
-    let mut value: Value =
-        serde_json::from_str(&text).map_err(|e| LoadFailure::Error(e.to_string()))?;
+fn try_load_settings_file(file: &Path) -> Result<(Settings, u32, Option<u32>), String> {
+    let text = fs::read_to_string(file).map_err(|e| e.to_string())?;
+    let mut value: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
     let from = match migrate(&mut value) {
         Ok(from) => from,
         Err(MigrateError::TooNew(schema)) => {
@@ -184,18 +175,13 @@ fn try_load_settings_file(file: &Path) -> Result<(Settings, u32, Option<u32>), L
             return Ok((settings, 0, Some(schema)));
         }
         Err(MigrateError::NotAnObject) => {
-            return Err(LoadFailure::Error("settings are not a JSON object".into()));
+            return Err("settings are not a JSON object".into());
         }
     };
-    let mut settings: Settings =
-        serde_json::from_value(value).map_err(|e| LoadFailure::Error(e.to_string()))?;
+    let mut settings: Settings = serde_json::from_value(value).map_err(|e| e.to_string())?;
     settings.sanitize();
     settings.schema = crate::SETTINGS_SCHEMA;
     Ok((settings, from, None))
-}
-
-enum LoadFailure {
-    Error(String),
 }
 
 /// Load settings from `path`, recovering from `.bak` if `path` is corrupt.
@@ -219,9 +205,9 @@ pub fn load_settings(path: &Path) -> Loaded<Settings> {
                 LoadNote::Loaded
             },
         },
-        Err(LoadFailure::Error(reason)) => {
+        Err(reason) => {
             let note = quarantine(path, reason);
-            let bak = backup_path(path);
+            let bak = sibling_path(path, ".bak");
             if bak.exists()
                 && let Ok((recovered, _, None)) = try_load_settings_file(&bak)
             {

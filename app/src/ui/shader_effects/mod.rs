@@ -4,12 +4,9 @@ mod compiler;
 mod policy;
 mod renderer;
 
+use super::effects::{CustomGpuHandle, custom_gpu_view};
 use super::{Stage, dialogue::Source, surface::Surface};
 use nana_ui::runtime::view::{AnyView, IntoView, Signal, widget};
-use nana_ui::runtime::{
-    ComponentView, CustomRenderNode, GpuView, MutationQueue, NodeKind, StableNodeId, UiWorld,
-};
-use nana_ui_core::{LengthSpec, PointerEventsSpec, PositionSpec};
 use nanatype_core::DisplayView;
 use nanatype_theme::{ShaderActive, ShaderProgram, ShaderSpec, ShaderTarget, Skin};
 use std::sync::{
@@ -34,9 +31,8 @@ pub(super) const SLOT_BYTES: usize = SLOT_FLOATS * 4;
 pub(super) const REST_EVENTS: [f32; 4] = [2., 2., 1., 0.];
 /// The input box holds a shown line; no typing events.
 pub(super) const DRAFT_EVENTS: [f32; 4] = [2., 2., 1., 1.];
-/// Stillness values at rest / in the draft box (`idle_age`, `prev_idle_age`, `activity_age`, reserved).
+/// Stillness values when idle (`idle_age`, `prev_idle_age`, `activity_age`, reserved).
 pub(super) const REST_IDLE: [f32; 4] = [0., 0., 10., 0.];
-pub(super) const DRAFT_IDLE: [f32; 4] = [0., 0., 10., 0.];
 
 pub(super) static MATERIALS: LazyLock<super::effects::Registry<Material>> =
     LazyLock::new(Default::default);
@@ -399,29 +395,10 @@ impl PartialEq for Material {
     }
 }
 
-#[derive(Clone, PartialEq)]
-struct EffectView {
-    base: GpuView,
-    material: Arc<Material>,
-}
-
-impl ComponentView for EffectView {
-    fn share_layouts(&mut self, share: &mut dyn FnMut(&mut Arc<nana_ui_core::LayoutStyle>)) {
-        self.base.share_layouts(share);
-    }
-    fn node_kind(&self) -> NodeKind {
-        self.base.node_kind()
-    }
-    fn project(&self, id: StableNodeId, world: &UiWorld, mutations: &mut MutationQueue) {
-        self.base.project(id, world, mutations);
-        mutations.set_custom_render(
-            id,
-            Some(CustomRenderNode::new(
-                RENDERER,
-                self.material.id.to_string(),
-                1,
-            )),
-        );
+impl CustomGpuHandle for Material {
+    const RENDERER: &'static str = RENDERER;
+    fn id(&self) -> u64 {
+        self.id
     }
 }
 
@@ -478,16 +455,8 @@ pub fn view(
         slots,
     });
     MATERIALS.insert(id, &material);
-    let mut base = GpuView::new(id);
-    let l = Arc::make_mut(&mut base.style.layout);
-    l.position = PositionSpec::Absolute;
-    l.offset_left = Some(LengthSpec::Px(0.));
-    l.offset_top = Some(LengthSpec::Px(0.));
-    l.width = Some(LengthSpec::Percent(100.));
-    l.height = Some(LengthSpec::Percent(100.));
-    l.pointer_events = Some(PointerEventsSpec::None);
     Some(
-        widget(EffectView { base, material })
+        widget(custom_gpu_view(material, 0.))
             .on(move |e: &nana_ui::runtime::SizeChanged| {
                 *logical_size.lock().unwrap_or_else(|e| e.into_inner()) = [e.width, e.height];
             })

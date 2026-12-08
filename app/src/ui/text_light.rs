@@ -3,15 +3,14 @@
 use super::Stage;
 use super::effect_uniforms::{Uniforms, f32_bytes, output_key};
 use super::effects::{
-    LruMap, Outline, PlacementCache, Registry, bind_overlay_layer, capture_text_bounds,
-    compiler_pool, linear, overlay_scale_and_crop, parse_resource_id, style_overlay_gpu,
+    CustomGpuHandle, LruMap, Outline, PlacementCache, Registry, capture_text_bounds, compiler_pool,
+    create_premultiplied_pipeline, draw_quad, linear, linear_sampler, overlay_scale_and_crop,
+    parse_resource_id, pass_context, sampler_bgl_entry, text_effect_active, text_overlay_layer,
+    texture_bgl_entry, track_text_animating, uniform_bgl_entry, upload_gpu_texture,
     wrap_text_overlay,
 };
-use nana_ui::runtime::view::{AnyView, NodeRef, signal};
-use nana_ui::runtime::{
-    ComponentView, CustomRenderNode, GpuView, MutationQueue, NodeKind, StableNodeId, TextShaper,
-    UiWorld,
-};
+use nana_ui::runtime::view::{AnyView, NodeRef};
+use nana_ui::runtime::{CustomRenderNode, StableNodeId, TextShaper, UiWorld};
 use nana_ui::{
     DeviceGeneration, GpuTextureFormat, SceneGpuNode, SceneGpuPassContext, SceneGpuPrepareContext,
     SceneGpuRenderContext, SceneGpuRenderer, SceneGpuRendererRegistry, ScenePass,
@@ -62,20 +61,10 @@ impl Drop for Light {
 
 impl Light {
     fn active(&self, now: u64) -> bool {
-        if self.preview && (!self.ui.shader_preview.get_untracked() || !self.ui.live_preview.get())
-        {
-            return false;
-        }
-        if !super::materials::enabled(self.ui) || self.ui.reduced_motion.get_untracked() {
-            return false;
-        }
-        if let Some((at, ms)) = self.exit
-            && now >= at
-        {
-            return now < at + u64::from(ms);
-        }
-        self.times.iter().any(|(_, at)| {
-            at.is_some_and(|t| t > 0 && now >= t && now < t + u64::from(self.entrance_ms))
+        text_effect_active(self.ui, self.preview, self.exit, now, || {
+            self.times.iter().any(|(_, at)| {
+                at.is_some_and(|t| t > 0 && now >= t && now < t + u64::from(self.entrance_ms))
+            })
         })
     }
 
@@ -265,37 +254,16 @@ fn outline_all(faces: &Faces<'_>, placed: &[Placed]) -> Vec<(tiny_skia::Path, u3
     paths
 }
 
-#[derive(Clone)]
-struct LightView {
-    base: GpuView,
-    light: Arc<Light>,
-    size: [u32; 2],
-}
-
-impl PartialEq for LightView {
-    fn eq(&self, other: &Self) -> bool {
-        self.base == other.base && self.light.id == other.light.id && self.size == other.size
+impl CustomGpuHandle for Light {
+    const RENDERER: &'static str = RENDERER;
+    fn id(&self) -> u64 {
+        self.id
     }
-}
-
-impl ComponentView for LightView {
-    fn share_layouts(&mut self, share: &mut dyn FnMut(&mut Arc<nana_ui_core::LayoutStyle>)) {
-        self.base.share_layouts(share);
+    fn resource(&self) -> String {
+        format!("{RENDERER}:{}", self.id)
     }
-    fn node_kind(&self) -> NodeKind {
-        self.base.node_kind()
-    }
-    fn project(&self, id: StableNodeId, world: &UiWorld, mutations: &mut MutationQueue) {
-        self.base.project(id, world, mutations);
-        self.light.capture(world, id);
-        mutations.set_custom_render(
-            id,
-            Some(CustomRenderNode::new(
-                RENDERER,
-                format!("{RENDERER}:{}", self.light.id),
-                1,
-            )),
-        );
+    fn on_project(&self, world: &UiWorld, id: StableNodeId) {
+        self.capture(world, id);
     }
 }
 
@@ -346,35 +314,22 @@ pub fn wrap(
         geometry: Mutex::new(Geometry::default()),
     });
     LIVE.insert(id, &light);
-    let size = signal([0u32; 2]);
-    let mut base = GpuView::new(id);
-    style_overlay_gpu(&mut base, light.spec.radius * 2.);
-    let layer = bind_overlay_layer(
-        LightView {
-            base,
-            light,
-            size: [0; 2],
-        },
-        size,
-        move |v: &mut LightView| {
-            v.size = size.get();
-        },
-    );
+    let pad = light.spec.radius * 2.;
+    let layer = text_overlay_layer(light, pad);
     wrap_text_overlay(ui, text, None, layer)
 }
 
 /// Snapshot the registry first: reading signals (or dropping the last strong
 /// reference, whose `Drop` takes the same lock) must not happen under it.
 fn track_animating(ui: Stage, now: u64, preview: bool) -> bool {
-    LIVE.snapshot().into_iter().any(|l| {
-        l.preview == preview
-            && if preview {
-                l.ui.shader_preview == ui.shader_preview
-            } else {
-                l.ui.display == ui.display
-            }
-            && l.active(now)
-    })
+    track_text_animating(
+        &LIVE,
+        ui,
+        now,
+        preview,
+        |l| (l.preview, l.ui),
+        Light::active,
+    )
 }
 
 pub fn animating(ui: Stage, now: u64) -> bool {
@@ -436,8 +391,7 @@ struct Prepared {
     light: Weak<Light>,
     uniforms: Uniforms,
     layout: wgpu::BindGroupLayout,
-    mask: wgpu::TextureView,
-    glow: wgpu::TextureView,
+    textures: [wgpu::TextureView; 2],
     sampler: wgpu::Sampler,
     pipeline: wgpu::RenderPipeline,
     bytes: usize,
@@ -640,70 +594,34 @@ impl State {
             slot
         };
         let pipeline = compile.get()?;
-        let texture = c
-            .gpu
-            .create_texture(&nana_ui::GpuTextureDescriptor {
-                label: Some("text light glyph mask"),
-                width: size[0],
-                height: size[1],
-                format: GpuTextureFormat::RGBA8_UNORM,
-                usage: nana_ui::GpuTextureUsages::SAMPLED | nana_ui::GpuTextureUsages::COPY_DST,
-            })
-            .ok()?;
-        let glow_texture = c
-            .gpu
-            .create_texture(&nana_ui::GpuTextureDescriptor {
-                label: Some("text light blurred mask"),
-                width: size[0],
-                height: size[1],
-                format: GpuTextureFormat::RGBA8_UNORM,
-                usage: nana_ui::GpuTextureUsages::SAMPLED | nana_ui::GpuTextureUsages::COPY_DST,
-            })
-            .ok()?;
-        c.gpu
-            .write_texture(
-                &glow_texture,
-                nana_ui::GpuTextureRegion {
-                    x: 0,
-                    y: 0,
-                    width: size[0],
-                    height: size[1],
-                },
-                &rasterized.glow_data,
-                size[0] * 4,
-            )
-            .ok()?;
-        c.gpu
-            .write_texture(
-                &texture,
-                nana_ui::GpuTextureRegion {
-                    x: 0,
-                    y: 0,
-                    width: size[0],
-                    height: size[1],
-                },
-                &rasterized.data,
-                size[0] * 4,
-            )
-            .ok()?;
+        let mask = upload_gpu_texture(
+            c.gpu,
+            "text light glyph mask",
+            size,
+            GpuTextureFormat::RGBA8_UNORM,
+            &rasterized.data,
+            size[0] * 4,
+        )?;
+        let glow = upload_gpu_texture(
+            c.gpu,
+            "text light blurred mask",
+            size,
+            GpuTextureFormat::RGBA8_UNORM,
+            &rasterized.glow_data,
+            size[0] * 4,
+        )?;
         if let Some(work) = c.gpu_work {
             work.record_upload(needed_bytes);
             work.record_realloc();
         }
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("text light"),
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            ..Default::default()
-        });
+        let sampler = linear_sampler(device, "text light");
         self.masks.insert(
             key,
             Prepared {
                 light: Arc::downgrade(light),
                 uniforms: Default::default(),
                 layout: pipeline.layout.clone(),
-                mask: texture.wgpu_view().clone(),
-                glow: glow_texture.wgpu_view().clone(),
+                textures: [mask, glow],
                 sampler,
                 pipeline: pipeline.pipeline.clone(),
                 bytes: needed_bytes,
@@ -746,85 +664,27 @@ fn build_pipeline(device: &wgpu::Device, format: wgpu::TextureFormat) -> Pipelin
     let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("text light"),
         entries: &[
-            wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 1,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 2,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 3,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            },
+            uniform_bgl_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT, None),
+            texture_bgl_entry(1, true),
+            sampler_bgl_entry(2, true),
+            texture_bgl_entry(3, true),
         ],
     });
-    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("text light"),
-        source: wgpu::ShaderSource::Wgsl(
-            format!(
-                "{}\n{}",
-                super::effects::FULLSCREEN_QUAD_WGSL,
-                include_str!("text_light.wgsl")
-            )
-            .into(),
-        ),
-    });
-    let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("text light"),
-        bind_group_layouts: &[Some(&layout)],
-        immediate_size: 0,
-    });
-    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("text light"),
-        layout: Some(&pl),
-        vertex: wgpu::VertexState {
-            module: &shader,
-            entry_point: Some("vertex_main"),
-            buffers: &[],
-            compilation_options: Default::default(),
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: &shader,
-            entry_point: Some("fragment_main"),
-            targets: &[Some(wgpu::ColorTargetState {
-                format,
-                blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-            compilation_options: Default::default(),
-        }),
-        primitive: Default::default(),
-        depth_stencil: None,
-        multisample: Default::default(),
-        multiview_mask: None,
-        cache: None,
-    });
+    let wgsl = format!(
+        "{}\n{}",
+        super::effects::FULLSCREEN_QUAD_WGSL,
+        include_str!("text_light.wgsl")
+    );
+    let pipeline = create_premultiplied_pipeline(
+        device,
+        "text light",
+        &layout,
+        &wgsl,
+        "vertex_main",
+        "fragment_main",
+        &[],
+        format,
+    );
     Pipeline { pipeline, layout }
 }
 
@@ -849,15 +709,7 @@ impl SceneGpuRenderer for Renderer {
         }
     }
     fn render(&self, node: &SceneGpuNode, mut c: SceneGpuRenderContext<'_>) {
-        let pc = SceneGpuPassContext {
-            gpu: c.gpu,
-            target_format: c.target_format,
-            presentation: c.presentation,
-            bounds: c.bounds,
-            clip: c.clip,
-            dest_size: c.dest_size,
-            gpu_work: c.gpu_work,
-        };
+        let pc = pass_context(&c);
         c.with_pass("text light", |pass| {
             self.draw_in_pass(node, pass, pc);
         });
@@ -1005,25 +857,16 @@ impl SceneGpuRenderer for Renderer {
             crop[1],
         ];
         let upload: [u8; 80] = f32_bytes(&values);
-        let interop = c.gpu.wgpu();
         let binding = p.uniforms.binding(
             c.gpu,
             &p.layout,
-            &[p.mask.clone(), p.glow.clone()],
+            &p.textures,
             &p.sampler,
             output_key(&c, scale),
             upload.len(),
             None,
         );
-        interop.queue().write_buffer(&binding.buffer, 0, &upload);
-        if let Some(work) = c.gpu_work {
-            work.record_upload(upload.len());
-            work.record_draw_call();
-        }
-        let raw = pass.wgpu();
-        raw.set_pipeline(&p.pipeline);
-        raw.set_bind_group(0, &binding.group, &[]);
-        raw.draw(0..6, 0..1);
+        draw_quad(pass, &c, &p.pipeline, binding, &upload, None);
         true
     }
 }

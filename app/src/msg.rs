@@ -428,83 +428,9 @@ pub enum HostMsg {
     ),
 }
 
-macro_rules! define_messages {
-    (
-        $(
-            $(#[$meta:meta])*
-            $variant:ident $({ $($sfield:ident : $sty:ty),* $(,)? })? $(( $($tfield:ty),* $(,)? ))?
-        ),* $(,)?
-    ) => {
-        pub enum Msg {
-            /// Handled on the window host before [`AppMsg`] dispatch.
-            Host(HostMsg),
-            $(
-                $(#[$meta])*
-                $variant $({ $($sfield : $sty),* })? $(( $($tfield),* ))?,
-            )*
-        }
-
-        /// Domain messages handled by [`crate::app::App::update`].
-        pub enum AppMsg {
-            $(
-                $(#[$meta])*
-                $variant $({ $($sfield : $sty),* })? $(( $($tfield),* ))?,
-            )*
-        }
-
-        impl Msg {
-            #[allow(unused_doc_comments)]
-            pub fn into_domain(self) -> Result<AppMsg, HostMsg> {
-                define_messages!(@into_domain self; [];
-                    $( $(#[$meta])* $variant $({ $($sfield),* })? $(( $($tfield),* ))?, )*
-                )
-            }
-        }
-    };
-    (@into_domain $self:ident; [ $($arms:tt)* ]; ) => {
-        match $self {
-            Self::Host(host) => Err(host),
-            $($arms)*
-        }
-    };
-    (@into_domain $self:ident; [ $($arms:tt)* ]; $(#[$meta:meta])* $variant:ident { $($sfield:ident),* }, $($rest:tt)* ) => {
-        define_messages!(@into_domain $self; [
-            $($arms)*
-            $(#[$meta])*
-            Self::$variant { $($sfield),* } => Ok(AppMsg::$variant { $($sfield),* }),
-        ]; $($rest)*)
-    };
-    (@into_domain $self:ident; [ $($arms:tt)* ]; $(#[$meta:meta])* $variant:ident ( ), $($rest:tt)* ) => {
-        define_messages!(@into_domain $self; [
-            $($arms)*
-            $(#[$meta])*
-            Self::$variant() => Ok(AppMsg::$variant()),
-        ]; $($rest)*)
-    };
-    (@into_domain $self:ident; [ $($arms:tt)* ]; $(#[$meta:meta])* $variant:ident ( $t0:ty ), $($rest:tt)* ) => {
-        define_messages!(@into_domain $self; [
-            $($arms)*
-            $(#[$meta])*
-            Self::$variant(v0) => Ok(AppMsg::$variant(v0)),
-        ]; $($rest)*)
-    };
-    (@into_domain $self:ident; [ $($arms:tt)* ]; $(#[$meta:meta])* $variant:ident ( $t0:ty, $t1:ty ), $($rest:tt)* ) => {
-        define_messages!(@into_domain $self; [
-            $($arms)*
-            $(#[$meta])*
-            Self::$variant(v0, v1) => Ok(AppMsg::$variant(v0, v1)),
-        ]; $($rest)*)
-    };
-    (@into_domain $self:ident; [ $($arms:tt)* ]; $(#[$meta:meta])* $variant:ident, $($rest:tt)* ) => {
-        define_messages!(@into_domain $self; [
-            $($arms)*
-            $(#[$meta])*
-            Self::$variant => Ok(AppMsg::$variant),
-        ]; $($rest)*)
-    };
-}
-
-define_messages! {
+pub enum Msg {
+    /// Handled on the window host before [`crate::app::App::update`] dispatch.
+    Host(HostMsg),
     /// A session command (send, continue, draft changed…).
     Core(Cmd),
     /// Change settings.

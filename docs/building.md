@@ -58,6 +58,6 @@ scripts/package-macos.sh
 
 ## 代码地图
 
-`crates/model` 台词模型；`crates/markup` 标记；`crates/playback` 时间线；`crates/theme` 皮肤包；`crates/i18n` 文案；`crates/settings` 设置；`crates/audio` 音频；`crates/bridge` VTube Studio/OSC/WebSocket；`crates/twitch` Twitch；`crates/blive` 弹幕接入；`crates/core` 会话逻辑；`crates/update` 更新；`crates/frame` 共享的渲染与插件宿主；`app` 应用。纯逻辑 crate 不依赖界面框架，可单独测试。
+`crates/model` 台词模型；`crates/markup` 标记；`crates/playback` 时间线；`crates/theme` 皮肤包；`crates/settings` 设置；`crates/audio` 音频；`crates/bridge` VTube Studio/OSC/WebSocket；`crates/twitch` Twitch；`crates/blive` 弹幕接入；`crates/core` 会话逻辑；`crates/speech` 语音识别；`crates/stickers` 表情包；`crates/tts` 语音朗读；`crates/obs` OBS 控制；`crates/plugins` 插件；`crates/secrets` 凭据存储；`crates/diag` 诊断；`crates/update` 更新；`app` 应用（桌面宿主、UI 渲染、国际化与窗口管理）。纯逻辑 crate 不依赖界面框架，可单独测试。
 
 渲染流程、GPU 测量与发布配置属于项目记录，不是跨设备性能承诺；对应报告保留固定 revision、命令和限制。

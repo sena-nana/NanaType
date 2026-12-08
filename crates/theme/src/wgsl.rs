@@ -688,13 +688,16 @@ fn input_fields(module: &naga::Module, kind: ProgramKind, input: &str) -> u32 {
     read
 }
 
-fn validate_program(source: &str, kind: ProgramKind) -> Result<ShaderProgram, String> {
+fn validate_program_parts(
+    source: &str,
+    kind: ProgramKind,
+) -> Result<(Arc<str>, usize, u32), String> {
     if source.len() > MAX_SHADER_BYTES {
         return Err("shader exceeds 64 KiB".into());
     }
     precheck(source)?;
     let owned_source = source.to_owned();
-    let (stored_source, cost, inputs) = run_on_validator(move || {
+    run_on_validator(move || {
         let (entry, input, helpers, combined, stored_len) = match kind {
             ProgramKind::Effect => {
                 let complete = format!("{owned_source}\n{SHADER_PRELUDE}\n{SHADER_WRAPPER}");
@@ -842,8 +845,11 @@ fn validate_program(source: &str, kind: ProgramKind) -> Result<ShaderProgram, St
         let inputs = input_fields(&module, kind, input);
         let stored_source: Arc<str> = Arc::from(&combined[..stored_len]);
         Ok((stored_source, cost, inputs))
-    })?;
+    })
+}
 
+fn validate_program(source: &str, kind: ProgramKind) -> Result<ShaderProgram, String> {
+    let (stored_source, cost, inputs) = validate_program_parts(source, kind)?;
     let mut hasher = blake3::Hasher::new();
     match kind {
         ProgramKind::Effect => {
@@ -956,7 +962,7 @@ fn check_bindings(
     Ok(())
 }
 
-fn valid_program_id(id: &str) -> bool {
+pub(crate) fn valid_program_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 64
         && id
@@ -1114,34 +1120,45 @@ fn load_program_cached(
             return Ok(program);
         }
     }
-    let mut program =
-        validate_program(source, kind).map_err(|e| (Some(path.clone()), format!("{path}: {e}")))?;
-    program.textures =
-        decode_textures(kind, encoded_textures, texture_bytes).map_err(|e| (None, e))?;
-    program.hash = {
+    let (stored_source, cost, inputs) = validate_program_parts(source, kind)
+        .map_err(|e| (Some(path.clone()), format!("{path}: {e}")))?;
+    let textures = decode_textures(kind, encoded_textures, texture_bytes).map_err(|e| (None, e))?;
+    let hash = {
         let mut h = blake3::Hasher::new();
         match kind {
             ProgramKind::Effect => {
-                h.update(program.source.as_bytes());
+                h.update(stored_source.as_bytes());
                 h.update(&SHADER_ABI.to_le_bytes());
             }
             ProgramKind::Material => {
                 h.update(b"material\0");
                 h.update(nana_ui_core::MATERIAL_ABI.as_bytes());
-                h.update(program.source.as_bytes());
+                h.update(stored_source.as_bytes());
             }
         }
-        for texture in &program.textures {
+        for texture in &textures {
             h.update(&texture.size[0].to_le_bytes());
             h.update(&texture.size[1].to_le_bytes());
             h.update(&texture.bytes);
         }
         h.finalize().to_hex().to_string()
     };
-    let program = Arc::new(program);
+    let program = Arc::new(ShaderProgram {
+        hash,
+        source: stored_source,
+        textures,
+        cost: cost as u32,
+        inputs,
+    });
     let mut cache = VALIDATED.lock().unwrap_or_else(|e| e.into_inner());
     cache.insert(key, &program);
     Ok(program)
+}
+
+fn read_texture_file(files: &dyn SkinFiles, path: &str) -> Result<(String, Vec<u8>), String> {
+    let path = crate::clean_resource_path(path).map_err(|e| e.to_string())?;
+    let bytes = files.read(&path).map_err(|e| e.to_string())?;
+    Ok((path, bytes))
 }
 
 pub(crate) fn load_shaders(skin: &mut Skin, files: &dyn SkinFiles, out: &mut Vec<SkinDiagnostic>) {
@@ -1229,11 +1246,7 @@ pub(crate) fn load_shaders(skin: &mut Skin, files: &dyn SkinFiles, out: &mut Vec
             let encoded: Vec<Option<(String, Vec<u8>)>> = spec
                 .textures
                 .iter()
-                .map(|path| {
-                    let path = crate::clean_resource_path(path).map_err(|e| e.to_string())?;
-                    let bytes = files.read(&path).map_err(|e| e.to_string())?;
-                    Ok(Some((path, bytes)))
-                })
+                .map(|path| read_texture_file(files, path).map(Some))
                 .collect::<Result<_, String>>()
                 .map_err(|e| (None, e))?;
             load_program_cached(
@@ -1352,12 +1365,7 @@ pub(crate) fn load_materials(
                 .map(|texture| {
                     texture
                         .image()
-                        .map(|path| {
-                            let path =
-                                crate::clean_resource_path(path).map_err(|e| e.to_string())?;
-                            let bytes = files.read(&path).map_err(|e| e.to_string())?;
-                            Ok((path, bytes))
-                        })
+                        .map(|path| read_texture_file(files, path))
                         .transpose()
                 })
                 .collect::<Result<_, String>>()

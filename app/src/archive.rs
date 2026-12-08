@@ -69,17 +69,13 @@ fn doc_needs_markup(item: &HistoryItem) -> bool {
 }
 
 impl Record {
-    /// A history row as saved; `partner` for a co-op partner's line.
-    pub fn of(item: &HistoryItem, partner: bool) -> Self {
+    /// A history row as saved.
+    pub fn of(item: &HistoryItem) -> Self {
         let typed = item.kind == SourceKind::Typewriter;
         Self {
             at: item.at,
             speaker: item.author.clone(),
-            source: match (typed, partner) {
-                (false, _) => Source::Chat,
-                (true, true) => Source::Partner,
-                (true, false) => Source::Own,
-            },
+            source: if typed { Source::Own } else { Source::Chat },
             platform: (!typed).then(|| item.source.0.clone()),
             text: item.doc.plain_text(),
             markup: doc_needs_markup(item).then(|| nanatype_markup::serialize(&item.doc)),
@@ -272,25 +268,11 @@ pub fn load(dir: &Path, name: &str) -> std::io::Result<Vec<Record>> {
 
 /// Collect all inline asset references across `records`, for off-thread extraction.
 pub fn record_assets(records: &[Record]) -> Vec<nanatype_model::AssetRef> {
-    let mut out = Vec::new();
-    for record in records {
-        let Some(markup) = record.markup.as_deref() else {
-            continue;
-        };
-        let doc = nanatype_markup::parse(markup).doc;
-        for inline in doc.paragraphs.iter().flat_map(|p| &p.inlines) {
-            match inline {
-                Inline::Atom(atom) => out.push(atom.asset.clone()),
-                Inline::Mention(mention) => {
-                    if let Some(avatar) = &mention.user.avatar {
-                        out.push(avatar.clone());
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
-    out
+    records
+        .iter()
+        .filter_map(|r| r.markup.as_deref())
+        .flat_map(|markup| crate::app::draft::doc_assets(&nanatype_markup::parse(markup).doc))
+        .collect()
 }
 
 /// The saved sessions, newest first.
@@ -461,16 +443,18 @@ mod tests {
 
     #[test]
     fn records_round_trip_through_their_line() {
-        let own = Record::of(
-            &item(SourceKind::Typewriter, SourceId::LOCAL, "[b]你好[/b]\n世界"),
-            false,
-        );
+        let own = Record::of(&item(
+            SourceKind::Typewriter,
+            SourceId::LOCAL,
+            "[b]你好[/b]\n世界",
+        ));
         assert_eq!(own.source, Source::Own);
         assert_eq!(own.text, "你好\n世界");
         assert!(own.markup.as_deref().is_some_and(|m| m.contains("[b]你好")));
-        let partner = Record::of(&item(SourceKind::Typewriter, "peer:b", "hi"), true);
+        let mut partner = Record::of(&item(SourceKind::Typewriter, "peer:b", "hi"));
+        partner.source = Source::Partner;
         assert_eq!(partner.source, Source::Partner);
-        let chat = Record::of(&item(SourceKind::Chat, "twitch", "gg"), false);
+        let chat = Record::of(&item(SourceKind::Chat, "twitch", "gg"));
         assert_eq!(
             (chat.source, chat.platform.as_deref(), chat.markup.as_ref()),
             (Source::Chat, Some("twitch"), None)
@@ -480,7 +464,7 @@ mod tests {
             "twitch",
             "😀[emote=blob:hash alt=\"party 🎉\"]",
         );
-        let media = Record::of(&media_item, false);
+        let media = Record::of(&media_item);
         assert_eq!(media.text, "😀party 🎉");
         let media_markup = media.markup.as_deref().expect("chat media markup");
         assert_eq!(nanatype_markup::parse(media_markup).doc, media_item.doc);

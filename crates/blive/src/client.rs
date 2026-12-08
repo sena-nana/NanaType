@@ -1,18 +1,20 @@
 //! The connection thread: join, keep alive, reconnect.
 
 use std::io::{Read, Write};
-use std::net::{Shutdown, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::net::TcpStream;
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use nanatype_model::{LinkFault, tcp_connect_timeout, ws_connect, ws_idle};
+use nanatype_model::{
+    LinkFault, StopSignal, maybe_tls_tcp, tcp_connect_timeout, unix_millis, ws_connect, ws_idle,
+};
 use serde_json::Value;
 use tungstenite::stream::MaybeTlsStream;
 use tungstenite::{Message, WebSocket};
 
-use crate::protocol::{self, ChatEvent, FatalKind, HEARTBEAT_MESSAGE, Incoming, RoomKey};
+use crate::chat::ChatEvent;
+use crate::protocol::{self, FatalKind, HEARTBEAT_MESSAGE, Incoming, RoomKey};
 use crate::{comet, laplace};
 
 /// blivechat sends a heartbeat every 10 s and drops clients silent for 15 s.
@@ -83,84 +85,6 @@ pub struct BliveEvent {
 type DeliverFn = Arc<dyn Fn(BliveEvent) + Send + Sync>;
 /// Reports one update under the epoch of the thread that made it.
 type EmitFn = Box<dyn Fn(BliveUpdate) + Send>;
-
-struct StopSignal {
-    stopped: AtomicBool,
-    wake: Condvar,
-    socket: Mutex<Option<TcpStream>>,
-}
-
-struct SocketGuard<'a>(&'a StopSignal);
-
-impl Drop for SocketGuard<'_> {
-    fn drop(&mut self) {
-        *self.0.socket.lock().unwrap_or_else(|e| e.into_inner()) = None;
-    }
-}
-
-impl StopSignal {
-    fn new() -> Arc<Self> {
-        Arc::new(Self {
-            stopped: AtomicBool::new(false),
-            wake: Condvar::new(),
-            socket: Mutex::new(None),
-        })
-    }
-
-    fn is_stopped(&self) -> bool {
-        self.stopped.load(Ordering::Acquire)
-    }
-
-    fn cancel(&self) {
-        self.stopped.store(true, Ordering::Release);
-        let stream = self
-            .socket
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_ref()
-            .and_then(|s| s.try_clone().ok());
-        if let Some(stream) = stream {
-            let _ = stream.shutdown(Shutdown::Both);
-        }
-        self.wake.notify_all();
-    }
-
-    fn attach(&self, stream: Option<TcpStream>) -> SocketGuard<'_> {
-        let mut slot = self.socket.lock().unwrap_or_else(|e| e.into_inner());
-        if self.is_stopped() {
-            if let Some(stream) = stream {
-                let _ = stream.shutdown(Shutdown::Both);
-            }
-        } else {
-            *slot = stream;
-        }
-        SocketGuard(self)
-    }
-
-    /// Sleep until `until`, waking early when stopped. Returns `true` if stopped.
-    fn wait(&self, until: Instant) -> bool {
-        let mut guard = self.socket.lock().unwrap_or_else(|e| e.into_inner());
-        while !self.is_stopped() {
-            let left = until.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                return false;
-            }
-            let (next, _) = self
-                .wake
-                .wait_timeout(guard, left)
-                .unwrap_or_else(|e| e.into_inner());
-            guard = next;
-        }
-        true
-    }
-
-    fn wait_forever(&self) {
-        let mut guard = self.socket.lock().unwrap_or_else(|e| e.into_inner());
-        while !self.is_stopped() {
-            guard = self.wake.wait(guard).unwrap_or_else(|e| e.into_inner());
-        }
-    }
-}
 
 struct Running {
     config: BliveConfig,
@@ -275,7 +199,7 @@ fn run(config: BliveConfig, stop: Arc<StopSignal>, emit: EmitFn) {
                 RETRY_AFTER_FATAL
             }
         };
-        if stop.wait(Instant::now() + retry) {
+        if stop.wait(retry) {
             return;
         }
     }
@@ -299,11 +223,7 @@ impl SocketTcp for TcpStream {
 
 impl SocketTcp for MaybeTlsStream<TcpStream> {
     fn tcp(&self) -> Option<&TcpStream> {
-        match self {
-            MaybeTlsStream::Plain(s) => Some(s),
-            MaybeTlsStream::Rustls(s) => Some(&s.sock),
-            _ => None,
-        }
+        maybe_tls_tcp(self)
     }
 }
 
@@ -509,7 +429,7 @@ impl Session {
             let incoming = match self.feed {
                 Feed::Blivechat => protocol::parse(&text),
                 Feed::Laplace => laplace::parse(&text),
-                Feed::Comet(rooms) => comet::parse(&text, now_ms(), rooms),
+                Feed::Comet(rooms) => comet::parse(&text, unix_millis(), rooms),
             };
             match incoming {
                 // 彗星号's `pong` is the answer to ours.
@@ -517,7 +437,7 @@ impl Session {
                 Some(Incoming::Heartbeat) => {
                     let answer = if self.feed == Feed::Laplace {
                         let ping: Value = serde_json::from_str(&text).unwrap_or_default();
-                        Message::text(laplace::pong(&ping["timestamp"], now_ms()))
+                        Message::text(laplace::pong(&ping["timestamp"], unix_millis()))
                     } else {
                         Message::text(HEARTBEAT_MESSAGE)
                     };
@@ -535,10 +455,4 @@ impl Session {
             }
         }
     }
-}
-
-fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64)
 }

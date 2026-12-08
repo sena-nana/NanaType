@@ -412,7 +412,7 @@ impl MentionLook {
     }
 }
 
-/// A picture the product animates itself, drawn from a host texture slot.
+/// A picture animated by the host, drawn from a host texture slot.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AnimatedPicture {
     pub slot: String,

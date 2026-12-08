@@ -157,31 +157,13 @@ fn hex(bytes: &[u8]) -> String {
 pub fn launch(path: &Path) -> Result<(), String> {
     #[cfg(windows)]
     {
-        use windows::Win32::UI::Shell::ShellExecuteW;
-        use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-        use windows::core::{HSTRING, PCWSTR, w};
-        let file = HSTRING::from(path.as_os_str());
-        // SAFETY: every string outlives the call.
-        let code = unsafe {
-            ShellExecuteW(
-                None,
-                w!("open"),
-                &file,
-                PCWSTR::null(),
-                PCWSTR::null(),
-                SW_SHOWNORMAL,
-            )
-        };
-        // Values above 32 mean success; 5 (SE_ERR_ACCESSDENIED) and 1223 (ERROR_CANCELLED)
-        // indicate a declined UAC prompt.
-        let code = code.0 as isize;
-        if code > 32 {
-            Ok(())
-        } else if code == 5 || code == 1223 {
-            Err("uac-cancelled".into())
-        } else {
-            Err(format!("ShellExecute failed ({code})"))
-        }
+        crate::shell::launch_installer(path).map_err(|e| {
+            if e.kind() == std::io::ErrorKind::Interrupted {
+                "uac-cancelled".into()
+            } else {
+                e.to_string()
+            }
+        })
     }
     #[cfg(not(windows))]
     {

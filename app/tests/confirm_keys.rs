@@ -16,7 +16,6 @@ use nanatype::ui::{
     settings::{self, Page},
 };
 use nanatype_settings::ImportMode;
-use nanatype_settings::Settings;
 
 struct Fixture {
     ui: Ui,
@@ -26,9 +25,7 @@ struct Fixture {
 impl Fixture {
     fn new(page: Page) -> Self {
         let skin = common::skin(nanatype_theme::DEFAULT_SKIN);
-        let mut settings = Settings::default();
-        settings.general.onboarding_done = true;
-        let ui = Ui::new(Arc::new(settings), skin, Locale::EnUs);
+        let ui = Ui::new(Arc::new(common::compact_settings()), skin, Locale::EnUs);
         ui.settings_ui.page.set(page);
         if page == Page::DanmakuHistory {
             ui.settings_ui.subtab.set(2);
@@ -58,13 +55,7 @@ impl Fixture {
     }
 
     fn messages(&mut self) -> Vec<Msg> {
-        self.session
-            .document_mut()
-            .context_mut()
-            .take_program_messages()
-            .into_iter()
-            .filter_map(|m| m.downcast::<Msg>().ok().map(|m| *m))
-            .collect()
+        common::take_msgs(&mut self.session)
     }
 }
 

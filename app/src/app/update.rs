@@ -54,7 +54,7 @@ impl App {
             UpdateMsg::Skip => self.skip_update(),
             UpdateMsg::OpenNotes => {
                 if let Some((checked, _)) = &self.integrations.pending_update {
-                    crate::services::open_url(&checked.manifest.notes_url());
+                    crate::shell::open_url(&checked.manifest.notes_url());
                 }
             }
         }

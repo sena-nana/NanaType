@@ -1,14 +1,13 @@
 //! The connection thread: identify, follow the program scene, reconnect.
 
 use std::collections::HashMap;
-use std::net::{Shutdown, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::net::TcpStream;
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, TryRecvError, unbounded};
-use nanatype_model::{LinkFault, ws_connect, ws_idle};
+use nanatype_model::{LinkFault, StopSignal, ws_connect, ws_idle};
 use serde_json::{Value, json};
 use tungstenite::{Message, WebSocket};
 
@@ -86,57 +85,6 @@ enum Command {
 
 type DeliverFn = Arc<dyn Fn(ObsEvent) + Send + Sync>;
 type EmitFn = Box<dyn Fn(ObsUpdate) + Send>;
-
-struct StopSignal {
-    stopped: AtomicBool,
-    socket: Mutex<Option<TcpStream>>,
-}
-
-struct SocketGuard<'a>(&'a StopSignal);
-
-impl Drop for SocketGuard<'_> {
-    fn drop(&mut self) {
-        *self.0.socket.lock().unwrap_or_else(|e| e.into_inner()) = None;
-    }
-}
-
-impl StopSignal {
-    fn new() -> Arc<Self> {
-        Arc::new(Self {
-            stopped: AtomicBool::new(false),
-            socket: Mutex::new(None),
-        })
-    }
-
-    fn is_stopped(&self) -> bool {
-        self.stopped.load(Ordering::Acquire)
-    }
-
-    fn cancel(&self) {
-        self.stopped.store(true, Ordering::Release);
-        let stream = self
-            .socket
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_ref()
-            .and_then(|s| s.try_clone().ok());
-        if let Some(stream) = stream {
-            let _ = stream.shutdown(Shutdown::Both);
-        }
-    }
-
-    fn attach(&self, stream: Option<TcpStream>) -> SocketGuard<'_> {
-        let mut slot = self.socket.lock().unwrap_or_else(|e| e.into_inner());
-        if self.is_stopped() {
-            if let Some(stream) = stream {
-                let _ = stream.shutdown(Shutdown::Both);
-            }
-        } else {
-            *slot = stream;
-        }
-        SocketGuard(self)
-    }
-}
 
 struct Running {
     config: ObsConfig,

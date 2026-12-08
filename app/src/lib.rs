@@ -11,29 +11,28 @@
 pub mod app;
 pub mod archive;
 pub mod assets;
-pub mod bg;
-pub mod canvas;
+pub(crate) mod bg;
+pub(crate) mod canvas;
 pub mod chat;
 pub mod clock;
 pub mod completion;
 pub mod diag;
-pub mod fonts;
+pub(crate) mod fonts;
 pub mod host;
 pub mod i18n;
-pub mod instance;
-pub mod localtime;
+pub(crate) mod instance;
+pub(crate) mod localtime;
 pub mod media;
 pub mod msg;
 pub mod output;
-pub mod paths;
+pub(crate) mod paths;
 mod perf;
-pub mod pipeline_cache;
-pub mod plugin_host;
+pub(crate) mod pipeline_cache;
 pub mod plugins;
-pub mod scheduler;
-pub mod scheduling;
+pub(crate) mod scheduler;
+pub(crate) mod scheduling;
 pub mod services;
-pub mod shell;
+pub(crate) mod shell;
 pub mod skin_fonts;
 pub mod skin_theme;
 pub mod stickers;
@@ -51,8 +50,8 @@ use crate::windows::WindowKind;
 /// The GitHub Releases update check.
 pub const UPDATES: bool = cfg!(feature = "updates");
 
-pub const LICENSE_LABEL: &str = "NanaType · MIT";
-pub const LICENSE_TEXT: &str = concat!(
+pub(crate) const LICENSE_LABEL: &str = "NanaType · MIT";
+pub(crate) const LICENSE_TEXT: &str = concat!(
     include_str!("../../LICENSE"),
     "\n",
     include_str!("../../LICENSE-MIT")
@@ -63,11 +62,12 @@ pub fn run() -> ExitCode {
     if worker_entry() {
         return ExitCode::SUCCESS;
     }
+    let paths = paths::Paths::of_app();
+    let startup = nanatype_settings::peek_startup(&paths.settings());
     // The renderer picks its GPU from the environment once, at startup; the
     // single-instance listener is the first thread that could race the write.
-    let saved = nanatype_settings::peek_performance(&paths::Paths::of_app().settings());
     // SAFETY: no other thread runs yet.
-    unsafe { crate::scheduling::choose_adapter(saved.gpu_adapter.as_deref()) };
+    unsafe { crate::scheduling::choose_adapter(startup.performance.gpu_adapter.as_deref()) };
     if !instance::claim() {
         return ExitCode::SUCCESS;
     }
@@ -84,7 +84,7 @@ pub fn run() -> ExitCode {
     // The primary window is the input window; it opens hidden and is placed
     // and shown once the monitor layout is known.
     let defaults = nanatype_settings::Settings {
-        accessibility: nanatype_settings::peek_accessibility(&paths::Paths::of_app().settings()),
+        accessibility: startup.accessibility,
         ..Default::default()
     };
     let skin = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"))
@@ -93,10 +93,9 @@ pub fn run() -> ExitCode {
         .skin;
     let primary = windows::descriptor(WindowKind::Input, "NanaType", &skin, &defaults);
     // The session log starts with the runtime, before settings load.
-    let logging = nanatype_settings::peek_diagnostics(&paths::Paths::of_app().settings());
-    let pipeline_cache = DiskPipelineCache::new(paths::Paths::of_app().pipeline_cache());
+    let pipeline_cache = DiskPipelineCache::new(paths.pipeline_cache());
     match NanaApplication::builder(identity)
-        .diagnostics(nanatype_diag::config(logging.verbose))
+        .diagnostics(nanatype_diag::config(startup.diagnostics.verbose))
         .pipeline_cache(Arc::new(pipeline_cache))
         .run::<host::Host>(primary)
     {
@@ -111,7 +110,7 @@ pub fn run() -> ExitCode {
 /// Run as a plugin worker when this process was started as one. The app calls
 /// this first in `main`: the host re-launches its own executable with
 /// [`nanatype_plugins::WORKER_ARG`], so plugins need no extra binary.
-pub fn worker_entry() -> bool {
+pub(crate) fn worker_entry() -> bool {
     if std::env::args().nth(1).as_deref() == Some(nanatype_plugins::WORKER_ARG) {
         nanatype_plugins::run_worker();
         return true;
@@ -120,7 +119,7 @@ pub fn worker_entry() -> bool {
 }
 
 /// The interface language the settings ask for, else the system's.
-pub fn locale_of(s: &nanatype_settings::Settings) -> i18n::Locale {
+pub(crate) fn locale_of(s: &nanatype_settings::Settings) -> i18n::Locale {
     s.general
         .locale
         .as_deref()
@@ -130,7 +129,7 @@ pub fn locale_of(s: &nanatype_settings::Settings) -> i18n::Locale {
 
 /// Whether `doc` has reactive updates or scheduled work left, so its window
 /// must draw again.
-pub fn needs_redraw(doc: &nana_ui::runtime::RuntimeDocument) -> bool {
+pub(crate) fn needs_redraw(doc: &nana_ui::runtime::RuntimeDocument) -> bool {
     let cx = doc.context();
     cx.has_pending_reactive() || cx.world().has_pending_work()
 }

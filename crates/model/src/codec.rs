@@ -23,7 +23,7 @@ pub fn hex(bytes: &[u8]) -> String {
 
 /// Exactly `N` bytes of hex, either case.
 pub fn unhex<const N: usize>(text: &str) -> Option<[u8; N]> {
-    if text.len() != N * 2 || !text.is_ascii() {
+    if text.len() != N * 2 || !text.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
     let mut bytes = [0; N];
@@ -49,6 +49,7 @@ mod tests {
         assert_eq!(hex(&[0x00, 0xab, 0xff]), "00abff");
         assert_eq!(unhex::<3>("00ABff"), Some([0x00, 0xab, 0xff]));
         assert_eq!(unhex::<3>("00abf"), None);
+        assert_eq!(unhex::<1>("+f"), None);
         assert_eq!(unhex::<1>("zz"), None);
     }
 }

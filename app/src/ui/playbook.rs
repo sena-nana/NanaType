@@ -302,7 +302,7 @@ pub fn overlay_dialog(ui: Ui) -> AnyView {
         }
     })
     .on_cx(move |_, _: &Activate, cx| {
-        InputPopupPanel::None.show(ui, cx);
+        InputPopupPanel::None.show(cx);
     });
 
     widget(Dialog::new(ui.now_t("playbook-title")).size(DialogSize::capped(540.0, 88.0)))
@@ -327,7 +327,7 @@ pub fn overlay_dialog(ui: Ui) -> AnyView {
         })
         .on_cx(move |_, _: &DialogCloseRequested, cx| {
             if ui.input.popup.get_untracked() == InputPopupPanel::Playbook {
-                InputPopupPanel::None.show(ui, cx);
+                InputPopupPanel::None.show(cx);
             }
         })
         .into_any()
@@ -364,7 +364,7 @@ pub fn overlay_panel(ui: Ui) -> AnyView {
                 )
                 .key("playbook-close")
                 .on_cx(move |_, _: &Activate, cx| {
-                    InputPopupPanel::None.show(ui, cx);
+                    InputPopupPanel::None.show(cx);
                 }),
             ));
 
@@ -532,13 +532,13 @@ fn dispatch_card_action(
 ) {
     let mut close_overlay = || {
         if in_overlay {
-            InputPopupPanel::None.show(ui, cx);
+            InputPopupPanel::None.show(cx);
         }
     };
     match kind {
         CardActionKind::OpenStickersDrawer => {
             close_overlay();
-            InputPopupPanel::Stickers.show(ui, cx);
+            InputPopupPanel::Stickers.show(cx);
             if !in_overlay {
                 cx.dispatch_program_all(Msg::Window(WindowMsg::Show(WindowKind::Input)));
             }
@@ -569,7 +569,7 @@ fn dispatch_card_action(
         }
         CardActionKind::OpenEffectsDrawer => {
             close_overlay();
-            InputPopupPanel::Effects.show(ui, cx);
+            InputPopupPanel::Effects.show(cx);
             if !in_overlay {
                 cx.dispatch_program_all(Msg::Window(WindowMsg::Show(WindowKind::Input)));
             }

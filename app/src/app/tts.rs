@@ -39,18 +39,8 @@ impl<S: Speak> Narrator<S> {
     }
 
     /// A line began on the display (sent, from the queue or replayed): it
-    /// cuts off what is being said and is read in its character's voice.
-    pub fn line_started(
-        &mut self,
-        tts: &TtsSettings,
-        characters: &[Character],
-        line: &Line,
-    ) -> Option<u64> {
-        self.line_started_for(tts, characters, None, line)
-    }
-
-    /// Same as [`Self::line_started`], preferring `active_index` when multiple
-    /// characters share the same display name.
+    /// cuts off what is being said and is read in its character's voice,
+    /// preferring `active_index` when multiple characters share the same name.
     pub fn line_started_for(
         &mut self,
         tts: &TtsSettings,
@@ -135,13 +125,10 @@ impl<S: Speak> Narrator<S> {
         if !(tts.enabled && tts.chat) {
             return None;
         }
-        self.queue(tts, None, doc)
-    }
-
-    fn queue(&mut self, tts: &TtsSettings, voice: Option<&str>, doc: &Document) -> Option<u64> {
         let text = speakable(doc)?;
-        let voice = voice.or(tts.voice.as_deref());
-        let id = self.engine.speak(&text, voice, tts.rate, tts.volume);
+        let id = self
+            .engine
+            .speak(&text, tts.voice.as_deref(), tts.rate, tts.volume);
         self.texts.insert(id, text);
         Some(id)
     }
@@ -339,8 +326,8 @@ mod tests {
     #[test]
     fn a_line_cuts_off_the_last_and_uses_its_characters_voice() {
         let mut n = Narrator::new(Fake::default());
-        n.line_started(&on(), &characters(), &line("Nana", "こんにちは"));
-        n.line_started(&on(), &characters(), &line("Guest", "hello"));
+        n.line_started_for(&on(), &characters(), None, &line("Nana", "こんにちは"));
+        n.line_started_for(&on(), &characters(), None, &line("Guest", "hello"));
         assert_eq!(
             n.engine.calls,
             [
@@ -375,12 +362,17 @@ mod tests {
     fn nothing_is_said_while_off_or_for_a_sticker() {
         let mut n = Narrator::new(Fake::default());
         assert_eq!(
-            n.line_started(&TtsSettings::default(), &characters(), &line("Nana", "hi")),
+            n.line_started_for(
+                &TtsSettings::default(),
+                &characters(),
+                None,
+                &line("Nana", "hi")
+            ),
             None
         );
         assert!(n.engine.calls.is_empty());
         assert_eq!(
-            n.line_started(&on(), &characters(), &line("Nana", "……")),
+            n.line_started_for(&on(), &characters(), None, &line("Nana", "……")),
             None
         );
         // The old line still stops: the display moved on.
@@ -391,14 +383,14 @@ mod tests {
     fn skip_stops_and_replay_speaks_again() {
         let mut n = Narrator::new(Fake::default());
         let first = line("Nana", "again");
-        n.line_started(&on(), &characters(), &first);
+        n.line_started_for(&on(), &characters(), None, &first);
         n.silence();
         // A replay starts a new line with the same words.
         let replay = Line {
             id: LineId::next(),
             ..first
         };
-        n.line_started(&on(), &characters(), &replay);
+        n.line_started_for(&on(), &characters(), None, &replay);
         assert_eq!(
             n.engine.calls,
             [
@@ -430,7 +422,7 @@ mod tests {
         };
         // Units: 你 好 ， space w o r l d.
         let l = line("Nana", "你好， world");
-        let id = n.line_started(&paced, &characters(), &l).unwrap();
+        let id = n.line_started_for(&paced, &characters(), None, &l).unwrap();
         assert!(n.paces(l.id));
         // "你好" is six bytes of "你好， world": through unit 2.
         let word = Event::Word {
@@ -467,7 +459,7 @@ mod tests {
         assert_eq!(n.pace(&Event::Finished(id)), Some(Cmd::SpeechEnded(l.id)));
         assert!(!n.paces(l.id));
         // Off, nothing is paced.
-        let id = n.line_started(&on(), &characters(), &l).unwrap();
+        let id = n.line_started_for(&on(), &characters(), None, &l).unwrap();
         assert_eq!(
             n.pace(&Event::Word {
                 id,

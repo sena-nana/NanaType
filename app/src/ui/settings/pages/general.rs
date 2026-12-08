@@ -1,4 +1,3 @@
-use super::assets::remove_button;
 use super::*;
 
 pub(super) fn general(ui: Ui) -> AnyView {
@@ -18,20 +17,14 @@ fn edit_character(
 }
 
 /// A small icon button that sends `msg`.
-fn icon_action(
+fn icon_action_when(
     ui: Ui,
     glyph: nana_ui::runtime::Icon,
     key: &str,
     enabled: bool,
     msg: impl Fn() -> Msg + Send + 'static,
 ) -> AnyView {
-    let mut b = IconButton::new(glyph, ui.now_t(key))
-        .size(ControlSize::Small)
-        .with_tooltip(ui.now_t(key));
-    b.disabled = !enabled;
-    widget(b)
-        .on_cx(move |_, _: &Activate, cx| cx.dispatch_program_all(msg()))
-        .into_any()
+    crate::ui::kit::icon_action(glyph, ui.now_t(key), enabled, msg)
 }
 
 /// Character `i`'s avatar as the chat shows it: the picked picture over the
@@ -83,25 +76,13 @@ fn character_row(ui: Ui, i: usize, n: usize, active: bool) -> Row {
     };
     let start = c.color.unwrap_or(Rgba8::WHITE);
     // The one in use is the selected mark; any other switches to itself.
-    let in_use = {
-        let key = if active {
-            "general-character-active"
-        } else {
-            "general-character-use"
-        };
-        let glyph = if active { ti::CIRCLE_CHECK } else { ti::CIRCLE };
-        let b = IconButton::new(glyph, ui.now_t(key))
-            .size(ControlSize::Small)
-            .selected(active)
-            .with_tooltip(ui.now_t(key));
-        widget(b)
-            .on_cx(move |_, _: &Activate, cx| {
-                if !active {
-                    cx.dispatch_program_all(edit(move |s| s.general.select_character(i)))
-                }
-            })
-            .into_any()
-    };
+    let in_use = active_circle_button(
+        ui,
+        active,
+        "general-character-active",
+        "general-character-use",
+        move || edit(move |s| s.general.select_character(i)),
+    );
     // One line; a narrow window moves in-use, order and remove under it.
     let line = widget(
         Stack::row(0.0)
@@ -124,22 +105,14 @@ fn character_row(ui: Ui, i: usize, n: usize, active: bool) -> Row {
                 .align(AlignSpec::Center),
         )
         .children((
-            icon_action(
-                ui,
-                ti::FOLDER_OPEN,
-                "general-avatar-pick",
-                true,
-                move || Msg::PickFile(FileTarget::Avatar(i)),
-            ),
+            icon_action(ui, "general-avatar-pick", ti::FOLDER_OPEN, move || {
+                Msg::PickFile(FileTarget::Avatar(i))
+            }),
             widget(Stack::row(0.0))
                 .visible(has(|c| c.avatar.is_some()))
-                .children(icon_action(
-                    ui,
-                    ti::X,
-                    "general-avatar-clear",
-                    true,
-                    move || edit_character(i, |c| c.avatar = None),
-                )),
+                .children(icon_action(ui, "general-avatar-clear", ti::X, move || {
+                    edit_character(i, |c| c.avatar = None)
+                })),
         )),
         // The name gives way first when the page is narrow, so the tools
         // stay on the card.
@@ -187,31 +160,23 @@ fn character_row(ui: Ui, i: usize, n: usize, active: bool) -> Row {
                     .with_layout(|l| l.flex_shrink = Some(0.0)),
             )
             .children(
-                widget(
-                    ColorField::new(crate::ui::c(start))
-                        .label(ui.now_t("general-character-color"))
-                        .size(ControlSize::Small),
-                )
-                .bind(move |f: &mut ColorField| {
-                    let want = crate::ui::c(
+                crate::ui::kit::color_field(
+                    start,
+                    Some(ui.now_t("general-character-color")),
+                    move || {
                         ui.settings
                             .with(|s| s.general.characters.get(i).and_then(|c| c.color))
-                            .unwrap_or(Rgba8::WHITE),
-                    );
-                    if !f.opened && f.value != want {
-                        *f = f.clone().value(want);
-                    }
-                })
+                            .unwrap_or(Rgba8::WHITE)
+                    },
+                )
                 .on_cx(move |_, e: &ColorChanged, cx| {
-                    let [r, g, b, a] = e.value;
-                    let to = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-                    let color = Rgba8::rgba(to(r), to(g), to(b), to(a)); // design-tokens: data
+                    let color = crate::skin_theme::rgba8_from_f32(e.value);
                     cx.dispatch_program_all(edit_character(i, move |c| c.color = Some(color)))
                 }),
             ),
             widget(Stack::row(0.0))
                 .visible(has(|c| c.color.is_some()))
-                .children(icon_action(
+                .children(icon_action_when(
                     ui,
                     ti::RESTORE,
                     "general-character-color-reset",
@@ -228,10 +193,10 @@ fn character_row(ui: Ui, i: usize, n: usize, active: bool) -> Row {
         )
         .children((
             in_use,
-            icon_action(ui, ti::ARROW_UP, "general-character-up", i > 0, move || {
+            icon_action_when(ui, ti::ARROW_UP, "general-character-up", i > 0, move || {
                 edit(move |s| s.general.move_character(i, -1))
             }),
-            icon_action(
+            icon_action_when(
                 ui,
                 ti::ARROW_DOWN,
                 "general-character-down",
@@ -240,11 +205,12 @@ fn character_row(ui: Ui, i: usize, n: usize, active: bool) -> Row {
             ),
             // The last character cannot go.
             (n > 1).then(|| {
-                confirm(
+                confirm_icon(
                     *ui,
+                    ti::TRASH,
+                    ui.now_t("assets-remove"),
                     ui.now_t("general-character-remove-confirm"),
                     ui.now_t("assets-remove"),
-                    move |armed| remove_button(ui, armed),
                     move || edit(move |s| s.general.remove_character(i)),
                 )
             }),

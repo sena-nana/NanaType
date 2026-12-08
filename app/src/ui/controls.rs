@@ -1,4 +1,4 @@
-//! Small building blocks both products' forms use.
+//! Small building blocks shared across forms.
 
 use nana_ui::ButtonKind;
 use nana_ui::runtime::view::{
@@ -13,12 +13,30 @@ use std::sync::{Arc, Mutex};
 use super::Stage;
 use super::kit::{Type, field, gap};
 
-pub fn label(text: String) -> AnyView {
-    Type::Label.view(text)
-}
-
 pub fn hint(text: String) -> AnyView {
     Type::Caption.view(text)
+}
+
+/// A [`confirm`] whose initial trigger is a small icon button.
+pub fn confirm_icon<M: Send + 'static>(
+    ui: Stage,
+    glyph: nana_ui::runtime::Icon,
+    label: String,
+    question: String,
+    ok_label: String,
+    msg: impl Fn() -> M + Send + 'static,
+) -> AnyView {
+    confirm(
+        ui,
+        question,
+        ok_label,
+        move |armed| {
+            widget(super::kit::icon_button_small(glyph, label, true))
+                .on(move |_: &Activate| armed.set(true))
+                .into_any()
+        },
+        msg,
+    )
 }
 
 /// A destructive action asked twice: `trigger` arms it, then the question

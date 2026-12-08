@@ -255,17 +255,6 @@ impl Draft {
     }
 }
 
-/// Space between the display and the history when one preview draws both.
-pub const PAIR_GAP: f32 = gap::GROUP;
-
-/// The box around both windows: the wider width, and the heights plus [`PAIR_GAP`].
-pub fn pair_extent(display: [f32; 2], history: [f32; 2]) -> [f32; 2] {
-    [
-        display[0].max(history[0]),
-        display[1] + PAIR_GAP + history[1],
-    ]
-}
-
 pub fn default_size(skin: &Skin, history: bool) -> [f32; 2] {
     if history {
         [skin.history.width, skin.history.height]
@@ -302,25 +291,6 @@ pub fn animating(ui: Stage, now: u64) -> bool {
         || super::text_scramble::preview_animating(ui, now)
 }
 
-/// Which window a sample draws the skin in.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Surface {
-    #[default]
-    Display,
-    History,
-    /// The input window's skin preview: the box around a private editor.
-    Input,
-}
-impl Surface {
-    pub fn of(history: bool) -> Self {
-        if history {
-            Self::History
-        } else {
-            Self::Display
-        }
-    }
-}
-
 /// One prepared skin and the private stage both windows draw from.
 struct SampleStage {
     preview: Stage,
@@ -328,6 +298,36 @@ struct SampleStage {
     urls: Arc<HashMap<String, String>>,
     display: [f32; 2],
     history: [f32; 2],
+}
+
+fn display_view(ready: &SampleStage, ui: Stage, text: &str) -> AnyView {
+    let ctx = dialogue::BoxCtx {
+        skin: ready.skin.clone(),
+        urls: ready.urls.clone(),
+        source: dialogue::Source::Preview,
+        preview_name: ui.now_t("skins-preview-name"),
+    };
+    dialogue::preview_box(ready.preview, ctx, &nanatype_markup::parse(text).doc)
+}
+
+#[cfg(test)]
+pub fn sample_history(
+    ui: Stage,
+    base: &Skin,
+    id: &str,
+    draft: &Draft,
+) -> Option<(AnyView, [f32; 2])> {
+    let mut ready = sample_stage(ui, base, id, draft, Arc::default())?;
+    let mut rows = designed_history(ui);
+    if let Some(row) = rows.first_mut() {
+        let doc = nanatype_markup::parse(&draft.history.text).doc;
+        row.item.doc = doc;
+    }
+    play_history(&mut ready.preview, Arc::new(rows));
+    Some((
+        history::history_window_stage(ready.preview).into_any(),
+        ready.history,
+    ))
 }
 
 /// Personalise and prepare `base` once. Display and history share this skin.
@@ -341,14 +341,7 @@ fn sample_stage(
     let profile = draft.profile(base).ok()?;
     let mut settings = (*ui.settings.get_untracked()).clone();
     settings.skin.id = id.to_owned();
-    // The input window draws its box from the display profile, with the
-    // skin preview on and the sample speaker in the name plate.
-    settings.general.input_skin_preview = true;
-    let name = if ui.preview_options.custom_speaker_name {
-        ui.preview_name.get_untracked()
-    } else {
-        ui.now_t("skins-preview-name")
-    };
+    let name = ui.now_t("skins-preview-name");
     settings.general.characters = vec![nanatype_settings::Character {
         name,
         ..Default::default()
@@ -372,17 +365,7 @@ fn sample_stage(
     let display = crate::canvas::size_of(crate::canvas::Canvas::Display, &skin, &settings);
     let history = crate::canvas::size_of(crate::canvas::Canvas::History, &skin, &settings);
     let mut preview = Stage::new(settings, skin.clone(), ui.locale.get_untracked());
-    preview.preview_options = ui.preview_options;
     preview.asset_urls.set(urls.clone());
-    if ui.preview_options.show_portrait {
-        let mut portraits = HashMap::new();
-        if let Some(path) = &skin.dialogue.portrait.image
-            && let Some(url) = urls.get(&format!("skin:{path}"))
-        {
-            portraits.insert("default".into(), url.clone());
-        }
-        preview.portraits.set(Arc::new(portraits));
-    }
     preview.reduced_motion = ui.reduced_motion;
     preview.now = ui.now;
     // Background stroke maps announce themselves on the host's epoch; a
@@ -747,68 +730,6 @@ fn play_history(ui: &mut Stage, script: Arc<Vec<nanatype_core::HistoryRow>>) {
     });
 }
 
-fn display_view(ready: &SampleStage, ui: Stage, text: &str) -> AnyView {
-    let ctx = dialogue::BoxCtx {
-        skin: ready.skin.clone(),
-        urls: ready.urls.clone(),
-        source: dialogue::Source::Preview,
-        preview_name: if ui.preview_options.custom_speaker_name {
-            ui.preview_name.get_untracked()
-        } else {
-            ui.now_t("skins-preview-name")
-        },
-    };
-    dialogue::preview_box(ready.preview, ctx, &nanatype_markup::parse(text).doc)
-}
-
-/// Sample data uses private signals; no production draft, history or source is written.
-pub fn sample(
-    ui: Stage,
-    base: &Skin,
-    id: &str,
-    draft: &Draft,
-    surface: Surface,
-    urls: Arc<HashMap<String, String>>,
-) -> Option<(AnyView, [f32; 2])> {
-    let mut ready = sample_stage(ui, base, id, draft, urls)?;
-    let (view, size) = if surface == Surface::History {
-        let mut rows = designed_history(ui);
-        if let Some(row) = rows.first_mut() {
-            let doc = nanatype_markup::parse(&draft.history.text).doc;
-            row.item.doc = doc;
-        }
-        play_history(&mut ready.preview, Arc::new(rows));
-        (
-            history::history_window_stage(ready.preview).into_any(),
-            ready.history,
-        )
-    } else if surface == Surface::Input {
-        ready
-            .preview
-            .draft
-            .set(Arc::new(nanatype_markup::parse(&draft.display.text).doc));
-        let [w, h] = ready.display;
-        (
-            widget(
-                Stack::column(0.0)
-                    .width(LengthSpec::Px(w))
-                    .height(LengthSpec::Px(h)),
-            )
-            .key("skin-preview-input")
-            .children(dialogue::dialogue_box(
-                ready.preview,
-                dialogue::Source::Draft,
-                Some(super::editor_view::preview_editor(ready.preview)),
-            ))
-            .into_any(),
-            ready.display,
-        )
-    } else {
-        (display_view(&ready, ui, &draft.display.text), ready.display)
-    };
-    Some((view, size))
-}
-
 /// Display and history from one prepared skin, on one private stage.
 fn sample_both(
     ui: Stage,
@@ -860,7 +781,7 @@ pub fn preview_font(
 
 /// What a skin preview needs before it can draw: the skin with its own fonts
 /// registered and its font roles resolved. Building it reads and registers
-/// font files, so a product builds it off the UI thread.
+/// font files, so callers build it off the UI thread.
 pub struct StageAssets {
     pub base: Arc<Skin>,
     fonts: Vec<Arc<PreviewFont>>,
@@ -910,23 +831,6 @@ impl StageAssets {
             base,
             fonts,
             picked: Mutex::default(),
-        }
-    }
-
-    /// Canvas gestures change dialogue geometry while retaining prepared font
-    /// registrations. Resource reads and font hashing are unnecessary per move.
-    pub fn with_dialogue(&self, dialogue: nanatype_theme::Dialogue) -> Self {
-        let mut base = (*self.base).clone();
-        base.dialogue = dialogue;
-        Self {
-            base: Arc::new(base),
-            fonts: self.fonts.clone(),
-            picked: Mutex::new(
-                self.picked
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .clone(),
-            ),
         }
     }
 
@@ -1021,27 +925,6 @@ fn labeled_preview(
     .into_any()
 }
 
-/// The checkerboard behind one render.
-fn checkerboard(dark: bool, content: impl IntoView) -> AnyView {
-    widget(
-        Stack::column(0.0)
-            .padding_step(inset::step::PANEL, inset::step::PANEL)
-            .with_layout(move |l| {
-                l.paint.background_layers =
-                    vec![BackgroundImage::url(super::kit::checker_url(dark))];
-            }),
-    )
-    .children(content)
-    .into_any()
-}
-
-/// The stage around `content`: the checkerboard and, under it, `caption`.
-fn framed(dark: bool, content: AnyView, caption: String) -> AnyView {
-    widget(Stack::column(0.0).gap_step(gap::step::CONTROL))
-        .children((checkerboard(dark, content), hint(caption)))
-        .into_any()
-}
-
 /// A render at `scale`, with its resolution and scale at the top-left.
 fn scaled_stage(
     box_key: &'static str,
@@ -1093,172 +976,6 @@ fn scaled_stage(
         .key(content_key)
         .children(view),
     ),))
-    .into_any()
-}
-
-/// The stage while its [`StageAssets`] are prepared: the frame at the size
-/// the sample will take, so nothing moves when it lands.
-pub fn stage_placeholder(
-    ui: Stage,
-    skin: &Skin,
-    surface: Surface,
-    width: Signal<f32>,
-    key: &'static str,
-) -> AnyView {
-    let history_mode = surface == Surface::History;
-    let size = draft(ui, &skin.meta.id, Some(skin.dialogue.overscan))
-        .profile(skin)
-        .ok()
-        .and_then(|p| {
-            if history_mode {
-                p.history.size
-            } else {
-                p.display.size
-            }
-        })
-        .unwrap_or_else(|| default_size(skin, history_mode));
-    dynamic(
-        move || (width.get(), ui.chrome_dark.get()),
-        move |(available, dark)| {
-            let scale = fit(*available, size);
-            let content = widget(
-                Stack::column(0.0)
-                    .width(LengthSpec::Px(size[0] * scale))
-                    .height(LengthSpec::Px(size[1] * scale))
-                    .align(nana_ui_core::AlignSpec::Center)
-                    .justify(nana_ui_core::JustifySpec::Center),
-            )
-            .key(key)
-            .children(hint(ui.now_t("skin-preview-loading")));
-            framed(*dark, content.into_any(), size_caption(size, scale))
-        },
-    )
-    .into_any()
-}
-
-/// The scaled canvas under a stage keyed `box_key`.
-fn canvas_key(box_key: &'static str) -> &'static str {
-    match box_key {
-        "skin-preview-history-box" => "skin-preview-history-canvas",
-        "skin-preview-input-box" => "skin-preview-input-canvas",
-        _ => "skin-preview-canvas",
-    }
-}
-
-/// An isolated, scaled sample of the prepared skin through the real dialogue
-/// and history renderers. Nothing touches production state.
-///
-/// `key` names the stage. A page that shows the display and the history
-/// together gives the history its own key; a single stage keeps
-/// `skin-preview-box`.
-pub fn stage_view(
-    ui: Stage,
-    assets: Arc<StageAssets>,
-    urls: Arc<std::collections::HashMap<String, String>>,
-    surface: Surface,
-    width: Signal<f32>,
-    key: &'static str,
-) -> AnyView {
-    stage_view_options(ui, assets, urls, surface, width, key, None)
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Viewport {
-    pub zoom: Option<f32>,
-    pub background: u8,
-}
-
-pub fn stage_view_options(
-    ui: Stage,
-    assets: Arc<StageAssets>,
-    urls: Arc<HashMap<String, String>>,
-    surface: Surface,
-    width: Signal<f32>,
-    key: &'static str,
-    options: Option<Signal<Viewport>>,
-) -> AnyView {
-    let sample_id = assets.base.meta.id.clone();
-    let sample_overscan = assets.base.dialogue.overscan;
-    dynamic(
-        move || {
-            (
-                draft(ui, &sample_id, Some(sample_overscan)),
-                width.get(),
-                ui.chrome_dark.get(),
-                ui.shader_preview.get(),
-                ui.settings
-                    .with(|s| (s.skin.single_line, s.skin.overrides.clone())),
-                options.map(|o| o.get()).unwrap_or_default(),
-                ui.preview_name.get(),
-            )
-        },
-        move |(draft, available, dark, _, _, options, _)| {
-            assets.pick_family(&draft.pane(surface == Surface::History).font);
-            let base = &assets.base;
-            let Some((view, [w, h])) =
-                sample(ui, base, &base.meta.id, draft, surface, urls.clone())
-            else {
-                return hint(ui.now_t("skin-edit-invalid"));
-            };
-            let scale = options.zoom.unwrap_or_else(|| fit(*available, [w, h]));
-            let stage = widget(
-                Stack::column(0.0)
-                    .width(LengthSpec::Px(w * scale))
-                    .height(LengthSpec::Px(h * scale))
-                    .with_layout(|l| {
-                        l.position = PositionSpec::Relative;
-                        l.overflow_x = OverflowSpec::Hidden;
-                        l.overflow_y = OverflowSpec::Hidden;
-                    }),
-            )
-            .key(key)
-            .children(
-                widget(
-                    Stack::column(0.0)
-                        .width(LengthSpec::Px(w))
-                        .height(LengthSpec::Px(h))
-                        .with_layout(move |l| {
-                            l.position = PositionSpec::Absolute;
-                            l.offset_left = Some(LengthSpec::Px(0.0));
-                            l.offset_top = Some(LengthSpec::Px(0.0));
-                            l.pointer_events = Some(PointerEventsSpec::None);
-                            l.transforms.transform =
-                                Some(super::surface::affine(0.0, 0.0, 0.0, scale));
-                            l.transforms.origin = Some(TransformOrigin {
-                                x: LengthSpec::Px(0.0),
-                                y: LengthSpec::Px(0.0),
-                            });
-                        }),
-                )
-                .key(canvas_key(key))
-                .children(view),
-            );
-            let stage = stage.into_any();
-            if options.background == 0 {
-                framed(*dark, stage, size_caption([w, h], scale))
-            } else {
-                let color = if options.background == 1 {
-                    [1., 1., 1., 1.] // design-tokens: data
-                } else {
-                    [0.08, 0.08, 0.08, 1.] // design-tokens: data
-                };
-                widget(Stack::column(0.0).gap_step(gap::step::CONTROL))
-                    .children((
-                        widget(
-                            Stack::column(0.0)
-                                .padding_step(inset::step::PANEL, inset::step::PANEL)
-                                .with_layout(move |l| {
-                                    l.paint_colors.background =
-                                        Some(nana_ui_core::PaintColor::srgb(color))
-                                }),
-                        )
-                        .children(stage),
-                        hint(size_caption([w, h], scale)),
-                    ))
-                    .into_any()
-            }
-        },
-    )
     .into_any()
 }
 
@@ -1401,27 +1118,6 @@ pub fn stage_pair_placeholder(ui: Stage, skin: &Skin, width: Signal<f32>) -> Any
         },
     )
     .into_any()
-}
-
-/// [`StageAssets::prepare`] and [`stage_view`] in one go, on this thread.
-pub fn stage(
-    ui: Stage,
-    raw: Skin,
-    read_font: impl Fn(&str) -> Option<Vec<u8>>,
-    urls: Arc<std::collections::HashMap<String, String>>,
-    surface: Surface,
-    width: Signal<f32>,
-) -> (AnyView, Arc<Skin>) {
-    let assets = Arc::new(StageAssets::prepare(
-        raw,
-        read_font,
-        ui.locale.get_untracked().tag(),
-    ));
-    let base = assets.base.clone();
-    (
-        stage_view(ui, assets, urls, surface, width, "skin-preview-box"),
-        base,
-    )
 }
 
 #[cfg(test)]

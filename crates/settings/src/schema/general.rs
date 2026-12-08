@@ -241,33 +241,43 @@ impl Default for General {
     }
 }
 
+/// The active character (at `active`, else first, else default).
+pub fn active_character(characters: &[Character], active: usize) -> Character {
+    characters
+        .get(active)
+        .or(characters.first())
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// Find a character by exact trimmed name, case-insensitive trimmed name, or 1-based `#n`/`n`.
+pub fn character_named<'a>(characters: &'a [Character], key: &str) -> Option<&'a Character> {
+    let key = key.trim();
+    characters
+        .iter()
+        .find(|c| c.name.trim() == key)
+        .or_else(|| {
+            let lower = key.to_lowercase();
+            characters
+                .iter()
+                .find(|c| c.name.trim().to_lowercase() == lower)
+        })
+        .or_else(|| {
+            let n: usize = key.strip_prefix('#').unwrap_or(key).parse().ok()?;
+            characters.get(n.checked_sub(1)?)
+        })
+}
+
 impl General {
     /// The character new lines are said by.
     pub fn active_character(&self) -> Character {
-        self.characters
-            .get(self.character)
-            .or(self.characters.first())
-            .cloned()
-            .unwrap_or_default()
+        active_character(&self.characters, self.character)
     }
 
     /// The character a line's `speaker` names: by name (exactly, then
     /// ignoring case), else by its number in the list from 1.
     pub fn character_named(&self, key: &str) -> Option<&Character> {
-        let key = key.trim();
-        self.characters
-            .iter()
-            .find(|c| c.name.trim() == key)
-            .or_else(|| {
-                let lower = key.to_lowercase();
-                self.characters
-                    .iter()
-                    .find(|c| c.name.trim().to_lowercase() == lower)
-            })
-            .or_else(|| {
-                let n: usize = key.strip_prefix('#').unwrap_or(key).parse().ok()?;
-                self.characters.get(n.checked_sub(1)?)
-            })
+        character_named(&self.characters, key)
     }
 
     /// Make character `i` the active one; out of range does nothing.

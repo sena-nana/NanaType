@@ -1,6 +1,5 @@
 //! Host-owned widgets and paths generated from a validated, retained value
-//! tree: plugins' views on the display and history, and the package editor's
-//! debugger.
+//! tree: plugins' views on the display and history.
 use super::Stage;
 use super::kit::{Type, gap};
 use nana_ui::runtime::view::{AnyView, El, IntoView, dynamic, widget};
@@ -369,29 +368,6 @@ pub fn mounted<M: Send + 'static>(
             .into_any()
     })
     .into_any()
-}
-
-/// A script's views as the package editor's debugger shows them: the same
-/// host widgets, but commands go back to the debug worker only.
-pub fn debug_views<M: Send + 'static>(
-    update: &nanatype_plugins::PluginUpdate,
-    command: Command<M>,
-) -> AnyView {
-    let views = update
-        .views
-        .iter()
-        .map(|view| {
-            widget(Stack::column(0.0).gap_step(gap::step::TIGHT))
-                .children((
-                    Type::Overline.view(format!("{:?}", view.slot).to_lowercase()),
-                    node("debug", &view.root, &command, None),
-                ))
-                .into_any()
-        })
-        .collect::<Vec<_>>();
-    widget(Stack::column(0.0).gap_step(gap::step::CONTROL))
-        .children(views)
-        .into_any()
 }
 
 pub fn integrity_label(

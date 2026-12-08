@@ -11,8 +11,8 @@ use nana_ui::runtime::{
     ToggleChanged,
 };
 use nana_ui_core::{
-    AlignSpec, BackgroundImage, ControlSize, HitTestBehavior, JustifySpec, LengthSpec,
-    OverflowSpec, PointerEventsSpec, PositionSpec, RadiusTier, SemanticColorRole, StatusTone,
+    AlignSpec, ControlSize, HitTestBehavior, LengthSpec, OverflowSpec, PointerEventsSpec,
+    PositionSpec, RadiusTier, SemanticColorRole,
 };
 use nanatype_settings::{InputMode, Lock, Settings};
 

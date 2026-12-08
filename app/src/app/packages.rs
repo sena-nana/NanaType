@@ -98,13 +98,7 @@ impl App {
                         self.refresh_skin_rows();
                         // Reconfirming identical bytes must also restart a stopped or failed worker.
                         if unchanged {
-                            self.integrations.plugins.sync(
-                                &self.appearance.registry,
-                                &self.settings.enabled_plugins,
-                                &self.settings.plugin_approvals,
-                                self.ctx.clone(),
-                                self.ui,
-                            );
+                            self.sync_plugins();
                         }
                     }
                     Ok(None) => {}
@@ -138,13 +132,7 @@ impl App {
                 self.appearance.registry.rescan();
                 self.refresh_skin_rows();
                 self.integrations.plugins = Default::default();
-                self.integrations.plugins.sync(
-                    &self.appearance.registry,
-                    &self.settings.enabled_plugins,
-                    &self.settings.plugin_approvals,
-                    self.ctx.clone(),
-                    self.ui,
-                );
+                self.sync_plugins();
             }
             PackageMsg::Remove(id) => match self.appearance.registry.remove(&id) {
                 Ok(()) => {

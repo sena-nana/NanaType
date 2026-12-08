@@ -131,32 +131,9 @@ pub(super) fn visible_rows(ui: Stage) -> Arc<Vec<HistoryRow>> {
     }))
 }
 
+#[cfg(test)]
 pub(super) fn visible_keys(ui: Stage) -> Vec<u64> {
-    let selection = selection(ui);
-    let dir = direction(ui);
-    if let Some(q) = query(ui) {
-        return ui.history_rows.with(|rows| {
-            let matches = |row: &&HistoryRow| {
-                (row.item.line.is_none() || row.item.line != selection.hidden)
-                    && row_matches(row, &q)
-            };
-            match dir {
-                HistoryDirection::TopToBottom => {
-                    rows.iter().rev().filter(matches).map(|r| r.key).collect()
-                }
-                HistoryDirection::BottomToTop => {
-                    rows.iter().filter(matches).map(|r| r.key).collect()
-                }
-            }
-        });
-    }
-    ui.history_rows.with(|rows| {
-        let mut keys: Vec<_> = selected_rows(rows, selection).map(|r| r.key).collect();
-        if dir == HistoryDirection::BottomToTop {
-            keys.reverse();
-        }
-        keys
-    })
+    visible_rows(ui).iter().map(|r| r.key).collect()
 }
 
 #[derive(Default, Debug, PartialEq)]

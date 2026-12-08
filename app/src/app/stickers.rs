@@ -1,5 +1,6 @@
 use super::App;
 use crate::msg::StickerMsg;
+use crate::ui::EditShared;
 use std::sync::Arc;
 
 impl App {
@@ -11,15 +12,15 @@ impl App {
                 if matches!(command, crate::stickers::telegram::Command::Cancel) {
                     let _ = self.media.telegram.send(command);
                 } else if !self.ui.media.telegram.with_untracked(|s| s.busy) {
-                    let mut state = (*self.ui.media.telegram.get_untracked()).clone();
-                    state.busy = true;
-                    state.error = None;
-                    self.ui.media.telegram.set(Arc::new(state));
+                    self.ui.media.telegram.edit(|state| {
+                        state.busy = true;
+                        state.error = None;
+                    });
                     if let Err(error) = self.media.telegram.send(command) {
-                        let mut state = (*self.ui.media.telegram.get_untracked()).clone();
-                        state.busy = false;
-                        state.error = Some(error);
-                        self.ui.media.telegram.set(Arc::new(state));
+                        self.ui.media.telegram.edit(|state| {
+                            state.busy = false;
+                            state.error = Some(error);
+                        });
                     }
                 }
             }
@@ -86,7 +87,7 @@ impl App {
                         url.starts_with("https://") && !url.chars().any(char::is_whitespace)
                     })
                 {
-                    crate::services::open_url(url);
+                    crate::shell::open_url(url);
                 }
             }
             StickerMsg::Remove(root) => {

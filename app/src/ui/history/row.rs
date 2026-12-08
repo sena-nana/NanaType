@@ -197,17 +197,6 @@ pub(super) fn row_gap(skin: &Skin, follows: bool) -> f32 {
     }
 }
 
-pub(super) fn rise(dy: f32) -> PaintTransform {
-    PaintTransform {
-        a: 1.0,
-        b: 0.0,
-        c: 0.0,
-        d: 1.0,
-        e: 0.0,
-        f: dy,
-    }
-}
-
 /// How a new row arrives, as the skin asked: the transition, and the point
 /// its scale or turn is taken around.
 pub(super) fn entrance(
@@ -222,8 +211,6 @@ pub(super) fn entrance(
         HistoryEase::Overshoot => (ROW_EASE, Some(ROW_OVERSHOOT)),
         HistoryEase::Linear => (Easing::Linear, None),
     };
-    let matrix =
-        |a: f32, b: f32, c: f32, d: f32, e: f32, f: f32| PaintTransform { a, b, c, d, e, f };
     let side = match h.align {
         HistoryAlign::Start => 0.0,
         HistoryAlign::Center => 50.0,
@@ -233,17 +220,24 @@ pub(super) fn entrance(
         // Reduced motion keeps the fade and drops the travel.
         HistoryEntrance::Fade => (None, [50.0, 50.0]),
         _ if reduced => (None, [50.0, 50.0]),
-        HistoryEntrance::SlideUp => (Some(rise(16.0)), [50.0, 50.0]),
-        HistoryEntrance::Drop => (Some(rise(-16.0)), [50.0, 50.0]),
-        HistoryEntrance::SlideLeft => (Some(matrix(1.0, 0.0, 0.0, 1.0, -24.0, 0.0)), [50.0, 50.0]),
-        HistoryEntrance::SlideRight => (Some(matrix(1.0, 0.0, 0.0, 1.0, 24.0, 0.0)), [50.0, 50.0]),
-        HistoryEntrance::Pop => (Some(matrix(0.86, 0.0, 0.0, 0.86, 0.0, 0.0)), [side, 100.0]),
-        HistoryEntrance::Stamp => (Some(matrix(1.12, 0.0, 0.0, 1.12, 0.0, 0.0)), [50.0, 50.0]),
-        HistoryEntrance::Unfold => (Some(matrix(1.0, 0.0, 0.0, 0.55, 0.0, 0.0)), [50.0, 0.0]),
-        HistoryEntrance::Tilt => {
-            let (sin, cos) = (-3.0_f32).to_radians().sin_cos();
-            (Some(matrix(cos, sin, -sin, cos, 0.0, 10.0)), [side, 100.0])
-        }
+        HistoryEntrance::SlideUp => (Some(surface::affine(0.0, 16.0, 0.0, 1.0)), [50.0, 50.0]),
+        HistoryEntrance::Drop => (Some(surface::affine(0.0, -16.0, 0.0, 1.0)), [50.0, 50.0]),
+        HistoryEntrance::SlideLeft => (Some(surface::affine(-24.0, 0.0, 0.0, 1.0)), [50.0, 50.0]),
+        HistoryEntrance::SlideRight => (Some(surface::affine(24.0, 0.0, 0.0, 1.0)), [50.0, 50.0]),
+        HistoryEntrance::Pop => (Some(surface::affine(0.0, 0.0, 0.0, 0.86)), [side, 100.0]),
+        HistoryEntrance::Stamp => (Some(surface::affine(0.0, 0.0, 0.0, 1.12)), [50.0, 50.0]),
+        HistoryEntrance::Unfold => (
+            Some(PaintTransform {
+                a: 1.0,
+                b: 0.0,
+                c: 0.0,
+                d: 0.55,
+                e: 0.0,
+                f: 0.0,
+            }),
+            [50.0, 0.0],
+        ),
+        HistoryEntrance::Tilt => (Some(surface::affine(0.0, 10.0, -3.0, 1.0)), [side, 100.0]),
     };
     let mut enter = nana_ui::runtime::view::Presence::new(ms)
         .opacity(0.0)

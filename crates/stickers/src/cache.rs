@@ -59,7 +59,7 @@ impl CachedImage {
     }
     /// The first decoded frame is shared by the list preview and renderer.
     pub fn thumbnail(&self) -> String {
-        crate::util::file_url(&self.frame_path(0))
+        self.url()
     }
     pub fn slot(&self) -> String {
         format!("sticker:{}", self.key)
@@ -451,28 +451,17 @@ pub fn prepare(
     }
     fs::create_dir_all(base).map_err(|e| e.to_string())?;
     // A single import worker owns this cache. No two writers use this staging path.
-    let stage = base.join(format!("{key}.part"));
-    if stage.exists() {
-        fs::remove_dir_all(&stage).map_err(|e| e.to_string())?;
-    }
-    fs::create_dir(&stage).map_err(|e| e.to_string())?;
-    let result = transcode(&bytes, &stage, &key, cancelled);
-    let mut cached = match result {
-        Ok(c) => c,
-        Err(e) => {
-            let _ = fs::remove_dir_all(&stage);
-            return Err(e);
-        }
-    };
+    let stage = crate::util::StageDir::new(base.join(format!("{key}.part")))?;
+    let mut cached = transcode(&bytes, stage.path(), &key, cancelled)?;
     fs::write(
-        stage.join("image.json"),
+        stage.path().join("image.json"),
         serde_json::to_vec(&cached).map_err(|e| e.to_string())?,
     )
     .map_err(|e| e.to_string())?;
     if dir.exists() {
         fs::remove_dir_all(&dir).map_err(|e| e.to_string())?;
     }
-    fs::rename(&stage, &dir).map_err(|e| e.to_string())?;
+    stage.commit(&dir)?;
     cached.dir = dir;
     Ok(tracked(cached))
 }
@@ -611,6 +600,27 @@ fn transcode(
         cycles = None;
     } else {
         let format = image::guess_format(bytes).map_err(|e| e.to_string())?;
+        let save_frames = |frames: image::Frames<'_>,
+                           save: &mut dyn FnMut(image::RgbaImage, u64) -> Result<(), String>|
+         -> Result<(), String> {
+            for frame in frames {
+                let frame = frame.map_err(|e| e.to_string())?;
+                let (num, den) = frame.delay().numer_denom_ms();
+                save(frame.into_buffer(), u64::from(num) / u64::from(den.max(1)))?;
+            }
+            Ok(())
+        };
+        let save_static =
+            |save: &mut dyn FnMut(image::RgbaImage, u64) -> Result<(), String>|
+             -> Result<Option<u32>, String> {
+                let mut reader = image::ImageReader::with_format(Cursor::new(bytes), format);
+                reader.limits(limits());
+                save(
+                    reader.decode().map_err(|e| e.to_string())?.into_rgba8(),
+                    100,
+                )?;
+                Ok(Some(1))
+            };
         if format == image::ImageFormat::Gif {
             let mut decoder = image::codecs::gif::GifDecoder::new(Cursor::new(bytes))
                 .map_err(|e| e.to_string())?;
@@ -624,11 +634,7 @@ fn transcode(
                 gif::Repeat::Infinite => None,
                 gif::Repeat::Finite(n) => Some(u32::from(n) + 1),
             };
-            for frame in decoder.into_frames() {
-                let frame = frame.map_err(|e| e.to_string())?;
-                let (num, den) = frame.delay().numer_denom_ms();
-                save(frame.into_buffer(), u64::from(num) / u64::from(den.max(1)))?;
-            }
+            save_frames(decoder.into_frames(), &mut save)?;
         } else if format == image::ImageFormat::WebP {
             let mut decoder = image::codecs::webp::WebPDecoder::new(Cursor::new(bytes))
                 .map_err(|e| e.to_string())?;
@@ -647,28 +653,12 @@ fn transcode(
                     image::metadata::LoopCount::Infinite => None,
                     image::metadata::LoopCount::Finite(n) => Some(n.get()),
                 };
-                for frame in decoder.into_frames() {
-                    let frame = frame.map_err(|e| e.to_string())?;
-                    let (num, den) = frame.delay().numer_denom_ms();
-                    save(frame.into_buffer(), u64::from(num) / u64::from(den.max(1)))?;
-                }
+                save_frames(decoder.into_frames(), &mut save)?;
             } else {
-                let mut reader = image::ImageReader::with_format(Cursor::new(bytes), format);
-                reader.limits(limits());
-                save(
-                    reader.decode().map_err(|e| e.to_string())?.into_rgba8(),
-                    100,
-                )?;
-                cycles = Some(1);
+                cycles = save_static(&mut save)?;
             }
         } else {
-            let mut reader = image::ImageReader::with_format(Cursor::new(bytes), format);
-            reader.limits(limits());
-            save(
-                reader.decode().map_err(|e| e.to_string())?.into_rgba8(),
-                100,
-            )?;
-            cycles = Some(1);
+            cycles = save_static(&mut save)?;
         }
     }
     if let Some((first, first_delay)) = first_frame {

@@ -90,9 +90,9 @@ fn avatar_sticker_and_skin_frame_are_drawn() {
     solid(&skin.join("frame.png"), FRAME);
 
     // What `App::new` does at startup.
-    let media = nanatype::services::media::init(&data).expect("media init");
+    let media = nanatype::media::init(&data).expect("media init");
     assert_eq!(
-        nanatype::services::media::effective_base().as_deref(),
+        nanatype::media::effective_base().as_deref(),
         Some(media.base().as_path()),
         "NanaUI took the data folder as its image base"
     );

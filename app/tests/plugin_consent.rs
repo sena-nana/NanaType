@@ -604,13 +604,7 @@ fn production_workers_require_approval_stop_on_changes_and_ignore_late_responses
     }
 }
 fn messages(session: &mut RuntimeAgentSession) -> Vec<Msg> {
-    session
-        .document_mut()
-        .context_mut()
-        .take_program_messages()
-        .into_iter()
-        .filter_map(|m| m.downcast::<Msg>().ok().map(|m| *m))
-        .collect()
+    common::take_msgs(session)
 }
 fn capture(
     session: &mut RuntimeAgentSession,

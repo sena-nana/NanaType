@@ -3,7 +3,7 @@ use nana_ui::runtime::{TextInput, TextSubmitted};
 use crate::msg::ObsMsg;
 
 use super::super::*;
-use super::spout::spout_plugin;
+use super::spout::{sender_tag_for, spout_plugin};
 
 /// A step number's circle.
 const STEP_DOT: f32 = 22.0;
@@ -77,27 +77,7 @@ pub(in crate::ui::settings::pages) fn step_text(ui: Ui, key: &str) -> AnyView {
 
 /// The display's sender name, live, with a button that copies it.
 fn sender_tag(ui: Ui) -> AnyView {
-    widget(crate::ui::kit::tag_action_frame())
-        .children((
-            widget(Text::new(String::new()).style(Type::Small.mono())).bind(move |t: &mut Text| {
-                let name = ui.settings.with(|s| s.output.display.name.clone());
-                if t.value != name {
-                    t.value = name;
-                }
-            }),
-            widget(
-                IconButton::new(ti::COPY, ui.now_t("output-spout-copy"))
-                    .size(ControlSize::Small)
-                    .with_tooltip(ui.now_t("output-spout-copy")),
-            )
-            .on_cx(move |_, _: &Activate, cx| {
-                let name = ui
-                    .settings
-                    .with_untracked(|s| s.output.display.name.clone());
-                cx.dispatch_program_all(Msg::CopyText(name))
-            }),
-        ))
-        .into_any()
+    sender_tag_for(ui, |s| &s.output.display)
 }
 
 /// Getting the display into OBS: turn its Spout2 (Syphon) sender on before

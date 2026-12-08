@@ -598,23 +598,7 @@ pub(super) fn skin_card(
 ) -> AnyView {
     let usable = skin.error.is_none();
     let previewed = previewed(ui, previewing, skin.id.clone());
-    let dark = ui.chrome_dark.get_untracked();
-    let backdrop = BackgroundImage::url(crate::ui::kit::checker_url(dark));
-    let well = widget(
-        Stack::row(0.0)
-            .width(LengthSpec::Fill)
-            .height(LengthSpec::Px(THUMB_H))
-            .align(AlignSpec::Center)
-            .justify(JustifySpec::Center)
-            .radius(nana_ui_core::RadiusTier::Sm)
-            .with_layout(move |l| {
-                l.position = PositionSpec::Relative;
-                l.overflow_x = OverflowSpec::Hidden;
-                l.overflow_y = OverflowSpec::Hidden;
-                l.paint.background_layers = vec![backdrop];
-            }),
-    )
-    .children(super::skin_grid::miniature(&super::skin_grid::thumb(skin)));
+    let well = super::skin_grid::thumb_well(skin, THUMB_H, ui.chrome_dark.get_untracked());
     let (tags, tone) = match &skin.error {
         Some(_) => (I18N.t_in(locale, "skins-broken"), SemanticColorRole::Danger),
         None => (tag_line(locale, skin), SemanticColorRole::Muted),

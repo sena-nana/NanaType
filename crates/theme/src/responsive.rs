@@ -90,20 +90,12 @@ pub struct ResolvedDialogue {
 impl ResolvedDialogue {
     /// Full authored dialogue artwork, either a static plate or a live effect.
     pub fn has_dialogue_artwork(&self) -> bool {
-        self.dialogue
-            .box_
-            .frame
-            .as_ref()
-            .is_some_and(|f| !f.layout_inset)
-            || self.has_shader_artwork()
+        self.dialogue.has_artwork()
     }
 
     /// Whether a `ShaderTarget::Artwork` layer owns the dialogue box canvas.
     pub fn has_shader_artwork(&self) -> bool {
-        self.dialogue
-            .shader_effects
-            .iter()
-            .any(|e| e.target == crate::ShaderTarget::Artwork)
+        self.dialogue.has_shader_artwork()
     }
 }
 
@@ -232,40 +224,6 @@ impl Skin {
             portrait,
         }
     }
-}
-
-/// Size is the actual client area, before the settings preview's paint transform.
-pub fn layout_dialogue(skin: &Skin, [w, h]: [f32; 2]) -> Skin {
-    let mut result = skin.clone();
-    let single_line = skin.dialogue.overflow.unwrapped();
-    let d = &mut result.dialogue;
-    if let Some(spec) = &skin.dialogue.responsive {
-        if single_line {
-            spec.single_line.apply_to(d);
-        } else {
-            let portrait = dialogue_is_portrait(skin, [w, h]);
-            if portrait {
-                spec.portrait.apply_to(d);
-            } else {
-                spec.landscape.apply_to(d);
-            }
-            for rule in &spec.rules {
-                if w <= rule.max_width
-                    && h <= rule.max_height
-                    && rule.portrait.is_none_or(|v| v == portrait)
-                {
-                    rule.layout.apply_to(d);
-                }
-            }
-        }
-    }
-    if single_line {
-        d.nameplate.visible = false;
-        d.portrait.visible = false;
-        d.reply.visible = false;
-        d.decor.retain(|v| v.when != DecorWhen::Speaker);
-    }
-    result
 }
 
 pub fn responsive_dialogue(skin: &Skin, [w, h]: [f32; 2]) -> Skin {
@@ -445,7 +403,7 @@ mod tests {
                 .all(|d| d.when != DecorWhen::Speaker)
         );
 
-        let laid_out = layout_dialogue(&skin, [920., 230.]);
+        let laid_out = responsive_dialogue(&skin, [920., 230.]);
         assert!(!laid_out.dialogue.nameplate.visible);
         assert!(!laid_out.dialogue.portrait.visible);
         assert!(!laid_out.dialogue.reply.visible);

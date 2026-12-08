@@ -189,22 +189,15 @@ pub(in crate::ui::input) fn live_windows_card(ui: Ui) -> AnyView {
         },
     );
 
-    let obs_btn = widget(
-        Button::new(ui.now_t("wb-open-output-settings"))
-            .icon(ti::EXTERNAL_LINK)
-            .icon_size(icon::SM)
-            .kind(ButtonKind::Ghost)
-            .size(ControlSize::Small),
-    )
-    .key("input-output-open-settings")
-    .on_cx(move |_, _: &Activate, cx| {
-        InputPopupPanel::None.show(ui, cx);
+    let obs_btn = kit::settings_link_button(ui.now_t("wb-open-output-settings"), move |cx| {
+        InputPopupPanel::None.show(cx);
         cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
             page: Page::StreamExtend,
             subtab: 0,
             advanced: false,
         }));
-    });
+    })
+    .key("input-output-open-settings");
 
     let window_rows = kit::rows(vec![
         switch_row(
@@ -345,22 +338,7 @@ fn overlay_status_badge(
     ui: Ui,
     read: impl Fn() -> LinkState + Send + Sync + Copy + 'static,
 ) -> AnyView {
-    let describe = move || {
-        let locale = ui.locale.get();
-        match read() {
-            LinkState::Off => (I18N.t_in(locale, "int-status-off"), StatusTone::Neutral),
-            LinkState::Connecting => (
-                I18N.t_in(locale, "int-status-connecting"),
-                StatusTone::Warning,
-            ),
-            LinkState::Connected(text) => (text, StatusTone::Success),
-            LinkState::NeedsAuth => (
-                I18N.t_in(locale, "int-status-needs-token"),
-                StatusTone::Warning,
-            ),
-            LinkState::Error(text) => (text, StatusTone::Danger),
-        }
-    };
+    let describe = move || controls::describe_link_state(ui.locale.get(), read());
     let (label, tone) = describe();
     widget(StatusBadge::new(label, tone).compact(true))
         .bind(move |b: &mut StatusBadge| {

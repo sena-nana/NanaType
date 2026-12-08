@@ -295,20 +295,14 @@ pub(super) fn hotkey_control(ui: Ui, action: Shortcut) -> AnyView {
 
 /// The wrapping line under a hotkey row that says what is wrong.
 pub(super) fn hotkey_issue_line(ui: Ui, action: Shortcut) -> AnyView {
-    issue_line(ui, action, true)
-}
-
-fn issue_line(ui: Ui, action: Shortcut, inset_row: bool) -> AnyView {
     let issue = move || {
         let states = ui.settings_ui.hotkeys.get();
         ui.settings.with(|s| key_issue(s, &states, action))
     };
     widget(Stack::column(0.0).with_layout(move |l| {
-        if inset_row {
-            l.padding_left = Some(LengthSpec::Px(inset::CARD));
-            l.padding_right = Some(LengthSpec::Px(inset::CARD));
-            l.padding_bottom = Some(LengthSpec::Px(inset::ROW_Y));
-        }
+        l.padding_left = Some(LengthSpec::Px(inset::CARD));
+        l.padding_right = Some(LengthSpec::Px(inset::CARD));
+        l.padding_bottom = Some(LengthSpec::Px(inset::ROW_Y));
     }))
     .visible(move || issue().is_some())
     .children(
@@ -335,54 +329,22 @@ fn shortcut_row(ui: Ui, label: String, action: Shortcut) -> Row {
     )
 }
 
-/// One row per quick phrase; renaming or adding one on the Assets page
-/// rebuilds the list.
-fn phrase_rows(ui: Ui) -> Row {
+fn dynamic_shortcut_rows(
+    ui: Ui,
+    read_keys: impl Fn(&Settings) -> Vec<String> + Send + Sync + 'static,
+    empty_key: Option<&'static str>,
+    actions_for: impl Fn(usize) -> Vec<GlobalAction> + Send + Sync + 'static,
+) -> Row {
     Row::inset(dynamic(
-        move || {
-            ui.settings.with(|s| {
-                s.assets
-                    .phrases
-                    .iter()
-                    .map(|p| p.label.clone())
-                    .collect::<Vec<_>>()
-            })
-        },
-        move |labels| {
-            if labels.is_empty() {
-                return block(hint(ui.now_t("hotkeys-phrases-empty")));
+        move || ui.settings.with(|s| read_keys(s)),
+        move |keys| {
+            if keys.is_empty()
+                && let Some(empty_key) = empty_key
+            {
+                return block(hint(ui.now_t(empty_key)));
             }
-            let rows: Vec<Row> = (0..labels.len())
-                .map(|i| {
-                    let action = Shortcut::Global(GlobalAction::Phrase(i));
-                    let name = ui
-                        .settings
-                        .with_untracked(|s| action_name(ui.locale.get_untracked(), s, action));
-                    shortcut_row(ui, name, action)
-                })
-                .collect();
-            Row::inset(widget(Stack::column(0.0)).children(crate::ui::kit::rows(rows)))
-        },
-    ))
-}
-
-/// Switching characters: next and previous, then one row per character;
-/// renaming or adding one above, on the same page, rebuilds the list.
-fn character_rows(ui: Ui) -> Row {
-    Row::inset(dynamic(
-        move || {
-            ui.settings.with(|s| {
-                s.general
-                    .characters
-                    .iter()
-                    .map(|c| c.name.clone())
-                    .collect::<Vec<_>>()
-            })
-        },
-        move |names| {
-            let rows: Vec<Row> = CHARACTER_CYCLE
+            let rows: Vec<Row> = actions_for(keys.len())
                 .into_iter()
-                .chain((0..names.len()).map(GlobalAction::Character))
                 .map(|action| {
                     let action = Shortcut::Global(action);
                     let name = ui
@@ -396,40 +358,51 @@ fn character_rows(ui: Ui) -> Row {
     ))
 }
 
-/// The fixed actions listed with the characters' own keys, not with the
-/// other global hotkeys.
+/// One row per quick phrase; renaming or adding one on the Assets page
+/// rebuilds the list.
+fn phrase_rows(ui: Ui) -> Row {
+    dynamic_shortcut_rows(
+        ui,
+        |s| s.assets.phrases.iter().map(|p| p.label.clone()).collect(),
+        Some("hotkeys-phrases-empty"),
+        |len| (0..len).map(GlobalAction::Phrase).collect(),
+    )
+}
+
 const CHARACTER_CYCLE: [GlobalAction; 2] =
     [GlobalAction::NextCharacter, GlobalAction::PrevCharacter];
+
+/// Switching characters: next and previous, then one row per character;
+/// renaming or adding one above, on the same page, rebuilds the list.
+fn character_rows(ui: Ui) -> Row {
+    dynamic_shortcut_rows(
+        ui,
+        |s| {
+            s.general
+                .characters
+                .iter()
+                .map(|c| c.name.clone())
+                .collect()
+        },
+        None,
+        |len| {
+            CHARACTER_CYCLE
+                .into_iter()
+                .chain((0..len).map(GlobalAction::Character))
+                .collect()
+        },
+    )
+}
 
 /// One row per saved profile; saving, renaming or deleting one in
 /// Settings › General rebuilds the list.
 fn profile_rows(ui: Ui) -> Row {
-    Row::inset(dynamic(
-        move || {
-            ui.settings.with(|s| {
-                s.hotkeys
-                    .profiles
-                    .iter()
-                    .map(|p| p.name.clone())
-                    .collect::<Vec<_>>()
-            })
-        },
-        move |names| {
-            if names.is_empty() {
-                return block(hint(ui.now_t("hotkeys-profiles-empty")));
-            }
-            let rows: Vec<Row> = (0..names.len())
-                .map(|i| {
-                    let action = Shortcut::Global(GlobalAction::Profile(i));
-                    let name = ui
-                        .settings
-                        .with_untracked(|s| action_name(ui.locale.get_untracked(), s, action));
-                    shortcut_row(ui, name, action)
-                })
-                .collect();
-            Row::inset(widget(Stack::column(0.0)).children(crate::ui::kit::rows(rows)))
-        },
-    ))
+    dynamic_shortcut_rows(
+        ui,
+        |s| s.hotkeys.profiles.iter().map(|p| p.name.clone()).collect(),
+        Some("hotkeys-profiles-empty"),
+        |len| (0..len).map(GlobalAction::Profile).collect(),
+    )
 }
 
 pub(super) fn hotkeys(ui: Ui) -> AnyView {

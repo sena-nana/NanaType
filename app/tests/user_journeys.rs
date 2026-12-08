@@ -65,15 +65,7 @@ impl Fixture {
     }
 
     fn keyed(&self, key: &str) -> AccessibilityDumpNode {
-        self.session
-            .accessibility_dump()
-            .into_iter()
-            .find(|n| {
-                n.agent_path
-                    .as_deref()
-                    .is_some_and(|p| p.rsplit('/').next() == Some(key))
-            })
-            .unwrap_or_else(|| panic!("missing {key}"))
+        common::keyed(&self.session, key)
     }
 
     fn scroll(&mut self, x: f32, dy: f32) {
@@ -104,13 +96,7 @@ impl Fixture {
     }
 
     fn messages(&mut self) -> Vec<Msg> {
-        self.session
-            .document_mut()
-            .context_mut()
-            .take_program_messages()
-            .into_iter()
-            .filter_map(|m| m.downcast::<Msg>().ok().map(|m| *m))
-            .collect()
+        common::take_msgs(&mut self.session)
     }
 
     fn apply_edits(&mut self) {

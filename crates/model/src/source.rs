@@ -136,23 +136,3 @@ pub struct HistoryItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub event: Option<EventInfo>,
 }
-
-#[derive(Debug, Clone, PartialEq)]
-pub enum SourceEvent {
-    Item(Box<HistoryItem>),
-    /// The source connected, reconnected or failed; `detail` is for the UI.
-    Status {
-        connected: bool,
-        detail: String,
-    },
-}
-
-/// A producer of history rows. Implementations run on their own thread and
-/// deliver through `emit`, which wakes the UI; they never touch UI state.
-pub trait MessageSource: Send {
-    fn id(&self) -> SourceId;
-    fn kind(&self) -> SourceKind;
-    /// Begin producing. `emit` may be called from any thread.
-    fn start(&mut self, emit: Box<dyn Fn(SourceEvent) + Send + Sync>);
-    fn stop(&mut self);
-}

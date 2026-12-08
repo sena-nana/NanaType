@@ -14,7 +14,7 @@
 
 use std::time::Duration;
 
-use nana_ui::runtime::view::{Implicit, Presence, Transition};
+use nana_ui::runtime::view::{Presence, Transition};
 use nana_ui::runtime::{
     AnimatableProperty, AnimationDirection, AnimationFillMode, AnimationIteration,
     AnimationPlayback, Easing, Keyframe, MotionCurve, MotionGraph, MotionTargetId, MotionTiming,
@@ -57,17 +57,6 @@ fn scale(s: f32) -> PaintTransform {
     }
 }
 
-fn rise(dy: f32) -> PaintTransform {
-    PaintTransform {
-        a: 1.0,
-        b: 0.0,
-        c: 0.0,
-        d: 1.0,
-        e: 0.0,
-        f: dy,
-    }
-}
-
 /// `enter` for a branch or row that replaces another: it fades in and rises
 /// into place; what it replaces goes at once, so the two never overlap.
 pub fn enter() -> Transition {
@@ -78,25 +67,6 @@ pub fn enter() -> Transition {
             .ease(FADE)
             .ease_transform(SETTLE),
     )
-}
-
-/// `enter` as implicit transitions, for a node that stays mounted and is
-/// shown by binding its opacity to 1 and its transform to [`rest`] (the
-/// summoned input window).
-pub fn enter_implicit() -> [Implicit; 2] {
-    [
-        Implicit::new(AnimatableProperty::Opacity, ms(ENTER_MS)).ease(FADE),
-        Implicit::new(AnimatableProperty::Transform, ms(ENTER_MS)).ease(SETTLE),
-    ]
-}
-
-/// Where a node shown with [`enter_implicit`] rests (`shown`) or waits.
-pub fn rest(shown: bool) -> (f32, PaintTransform) {
-    if shown {
-        (1.0, rise(0.0))
-    } else {
-        (0.0, rise(ENTER_RISE))
-    }
 }
 
 /// Toasts arrive on `enter` and leave on `state`.
@@ -235,13 +205,5 @@ mod tests {
             .fold(0.0_f32, f32::max);
         assert!(peak > 1.0, "a settle passes its place: {peak}");
         assert!((SETTLE.sample(1.0) - 1.0).abs() < 1e-4);
-    }
-
-    #[test]
-    fn rest_is_in_place_when_shown() {
-        let (o, t) = rest(true);
-        assert_eq!((o, t.f), (1.0, 0.0));
-        let (o, t) = rest(false);
-        assert_eq!((o, t.f), (0.0, ENTER_RISE));
     }
 }

@@ -5,7 +5,6 @@ use nanatype_secrets::SecretStore;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
-    fmt::Write as _,
     fs, io,
     net::{SocketAddrV4, SocketAddrV6},
     path::{Path, PathBuf},
@@ -36,12 +35,7 @@ struct DiskDc {
 
 fn encode(saved: &Saved) -> io::Result<Vec<u8>> {
     let dcs = saved.dcs.iter().map(|(&id, dc)| {
-        let auth_key = dc.auth_key.map(|key| {
-            key.iter().fold(String::with_capacity(512), |mut hex, b| {
-                let _ = write!(hex, "{b:02x}");
-                hex
-            })
-        });
+        let auth_key = dc.auth_key.map(|key| nanatype_model::codec::hex(&key));
         let dc = DiskDc {
             id: dc.id,
             ipv4: dc.ipv4,
@@ -77,17 +71,8 @@ fn decode(bytes: &[u8]) -> io::Result<Saved> {
 }
 
 fn unhex(hex: &str) -> io::Result<[u8; 256]> {
-    let invalid = || io::Error::other("invalid Telegram authorization key");
-    let hex = hex.as_bytes();
-    if hex.len() != 512 {
-        return Err(invalid());
-    }
-    let mut key = [0; 256];
-    for (byte, &[high, low]) in key.iter_mut().zip(hex.as_chunks::<2>().0) {
-        let nibble = |c: u8| (c as char).to_digit(16).ok_or_else(invalid);
-        *byte = (nibble(high)? << 4 | nibble(low)?) as u8;
-    }
-    Ok(key)
+    nanatype_model::codec::unhex::<256>(hex)
+        .ok_or_else(|| io::Error::other("invalid Telegram authorization key"))
 }
 
 pub struct Store {

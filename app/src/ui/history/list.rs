@@ -16,15 +16,13 @@ use nanatype_core::HistoryRow;
 use nanatype_theme::{DecorLayer, HistoryLayout, HistoryTitle, Skin};
 
 use super::super::dialogue;
-use super::super::surface::Surface;
+use super::super::surface::{Surface, affine};
 use super::super::{Stage, c};
 use super::row::{
     RECEDE_MS, ROW_GENTLE, column_width, entrance, glide_ease, inline_time_fits, message_view,
-    rise, row_gap, separator_view, viewport_height,
+    row_gap, separator_view, viewport_height,
 };
-use super::selection::{
-    follow_ups, log_presence, query, search_allowed_for, visible_keys, visible_rows,
-};
+use super::selection::{follow_ups, log_presence, query, search_allowed_for, visible_rows};
 
 #[allow(clippy::too_many_arguments)]
 fn entry_view(
@@ -323,7 +321,7 @@ pub fn history_window(ui: Stage) -> impl IntoView {
     history_window_with(ui, false, || widget(Stack::column(0.)).into_any())
 }
 
-/// [`history_window`] with `overlay` (the product's plugin views) above the
+/// [`history_window`] with `overlay` (the plugin views) above the
 /// log, and with `search` a search button in its corner.
 pub fn history_window_with(
     ui: Stage,
@@ -332,7 +330,8 @@ pub fn history_window_with(
 ) -> impl IntoView {
     let overlay = Arc::new(overlay);
     let shown_rows = computed(move || visible_rows(ui));
-    let items = computed(move || visible_keys(ui));
+    let items =
+        computed(move || shown_rows.with(|rows| rows.iter().map(|r| r.key).collect::<Vec<_>>()));
     let follows = computed(move || {
         if ui.skin.with(|s| !s.history.group_speakers) {
             return Vec::new();
@@ -435,7 +434,8 @@ pub fn history_window_with(
                 let travel = slide.travel;
                 widget(Stack::column(0.0).width(LengthSpec::Fill))
                     .bind(move |s: &mut Stack| {
-                        s.layout_mut().transforms.transform = Some(rise(-travel.get()));
+                        s.layout_mut().transforms.transform =
+                            Some(affine(0.0, -travel.get(), 0.0, 1.0));
                     })
                     .animate([Implicit::new(AnimatableProperty::Transform, ms).ease(glide)])
                     .children(list)
@@ -585,7 +585,7 @@ pub fn history_window_with(
                             l.padding_bottom =
                                 Some(LengthSpec::Px(if compact { pb.min(4.0) } else { pb }));
                             if let Some(travel) = travel_sig {
-                                l.transforms.transform = Some(rise(travel.get()));
+                                l.transforms.transform = Some(affine(0.0, travel.get(), 0.0, 1.0));
                             }
                         });
                         match slide {

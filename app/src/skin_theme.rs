@@ -412,6 +412,11 @@ pub fn rgba8(c: SemanticColor) -> Rgba8 {
     Rgba8::rgb(b(c.r), b(c.g), b(c.b))
 }
 
+pub fn rgba8_from_f32([r, g, b, a]: [f32; 4]) -> Rgba8 {
+    let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    Rgba8::rgba(q(r), q(g), q(b), q(a)) // design-tokens: data
+}
+
 pub fn dark_mode(mode: ChromeMode, system_dark: bool) -> bool {
     match mode {
         ChromeMode::System => system_dark,

@@ -22,6 +22,48 @@ pub fn open_url(url: &str) {
     let _ = std::process::Command::new("xdg-open").arg(url).spawn();
 }
 
+/// Start a downloaded installer or elevation-requiring helper.
+pub fn launch_installer(path: &std::path::Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        use windows::Win32::UI::Shell::ShellExecuteW;
+        use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+        use windows::core::{HSTRING, PCWSTR, w};
+        let file = HSTRING::from(path.as_os_str());
+        // SAFETY: every string outlives the ShellExecuteW call.
+        let code = unsafe {
+            ShellExecuteW(
+                None,
+                w!("open"),
+                &file,
+                PCWSTR::null(),
+                PCWSTR::null(),
+                SW_SHOWNORMAL,
+            )
+        };
+        let code = code.0 as isize;
+        if code <= 32 {
+            let last = std::io::Error::last_os_error();
+            if last.raw_os_error() == Some(1223) || code == 5 {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::Interrupted,
+                    "UAC cancelled",
+                ));
+            }
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                format!("ShellExecuteW failed ({code})"),
+            ));
+        }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        std::process::Command::new(path).spawn()?;
+        Ok(())
+    }
+}
+
 /// Paint a window's system title bar with `theme`'s background and text,
 /// in dark mode when the background is dark (Windows 11; Windows 10 takes
 /// only the dark mode). macOS takes the background and the dark mode, which

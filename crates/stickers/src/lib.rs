@@ -5,7 +5,7 @@ pub mod diag;
 mod formats;
 mod literal;
 pub mod telegram;
-mod util;
+pub mod util;
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -476,13 +476,7 @@ fn download(
     cancelled: &AtomicBool,
     progress: &impl Fn(Phase),
 ) -> Result<(), String> {
-    // A complete previous download is still a normal folder import and goes
-    // through the exact same validation/preprocessing as a user-selected folder.
-    if let Ok(d) = definition::load(root)
-        && d.entries
-            .iter()
-            .all(|e| definition::contained(root, &root.join(&e.path)).is_ok())
-    {
+    if util::is_installed_pack(root) {
         return Ok(());
     }
     let agent: ureq::Agent = ureq::Agent::config_builder()
@@ -504,102 +498,95 @@ fn download_from(
     let parent = root.parent().ok_or("Missing sticker installation parent")?;
     fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     // stage is a sibling of the managed preset folder, never a user directory.
-    let stage = parent.join(format!("{}.part", preset.id()));
-    if stage.exists() {
-        fs::remove_dir_all(&stage).map_err(|e| e.to_string())?;
-    }
-    fs::create_dir(&stage).map_err(|e| e.to_string())?;
-    let result = (|| {
-        let source = String::from_utf8(get(
+    let stage = util::StageDir::new(parent.join(format!("{}.part", preset.id())))?;
+    let source = String::from_utf8(get(
+        agent,
+        &format!("{raw}/{}", preset.definition_path()),
+        definition::MAX_DEFINITION,
+    )?)
+    .map_err(|e| e.to_string())?;
+    let lang = if preset == Preset::Pixel {
+        let bytes = get(
             agent,
-            &format!("{raw}/{}", preset.definition_path()),
+            &format!("{raw}/lang/zho-Hans.js"),
             definition::MAX_DEFINITION,
-        )?)
-        .map_err(|e| e.to_string())?;
-        let lang = if preset == Preset::Pixel {
-            let bytes = get(
-                agent,
-                &format!("{raw}/lang/zho-Hans.js"),
-                definition::MAX_DEFINITION,
-            )?;
-            Some(literal::read(
-                &String::from_utf8(bytes).map_err(|e| e.to_string())?,
-                '{',
-            )?)
-        } else {
-            None
-        };
-        let mut d = definition::echo(
-            &source,
-            preset == Preset::Animated,
-            lang.as_ref(),
-            Some(if preset == Preset::Pixel {
-                "sp"
-            } else {
-                "sprel"
-            }),
         )?;
-        d.repository = Some(preset.repository().into());
-        let total = d.entries.len() + 1;
-        let mut total_bytes = 0usize;
-        for (i, entry) in d.entries.iter().enumerate() {
-            if cancelled.load(Ordering::Relaxed) {
-                return Err("Cancelled".into());
-            }
-            progress(Phase::Downloading(i + 1, total));
-            let bytes = get(
-                agent,
-                &format!(
-                    "{raw}/{}",
-                    encoded(&entry.path.to_string_lossy().replace('\\', "/"))
-                ),
-                cache::MAX_SOURCE,
-            )?;
-            total_bytes += bytes.len();
-            if total_bytes > 128 * 1024 * 1024 {
-                return Err("Sticker download exceeds 128 MiB".into());
-            }
-            image::guess_format(&bytes).map_err(|e| e.to_string())?;
-            let dest = stage.join(&entry.path);
-            fs::create_dir_all(dest.parent().ok_or("Missing image parent")?)
-                .map_err(|e| e.to_string())?;
-            fs::write(dest, bytes).map_err(|e| e.to_string())?;
-        }
-        // Preserve the upstream source definition and licensing, while the
-        // normalized manifest selects just this preset's image registry.
-        fs::write(stage.join("echo-source.js"), source).map_err(|e| e.to_string())?;
-        let license = get(agent, &format!("{raw}/LICENSE"), definition::MAX_DEFINITION)?;
-        fs::write(stage.join("LICENSE"), license).map_err(|e| e.to_string())?;
-        fs::write(
-            stage.join("ATTRIBUTION.txt"),
-            format!(
-                "{}\n{}\nImages: {}\n{}\n",
-                d.title,
-                d.author,
-                d.license,
-                preset.repository()
-            ),
-        )
-        .map_err(|e| e.to_string())?;
-        fs::write(
-            stage.join(definition::MANIFEST),
-            serde_json::to_vec_pretty(&d).map_err(|e| e.to_string())?,
-        )
-        .map_err(|e| e.to_string())?;
+        Some(literal::read(
+            &String::from_utf8(bytes).map_err(|e| e.to_string())?,
+            '{',
+        )?)
+    } else {
+        None
+    };
+    let mut d = definition::echo(
+        &source,
+        preset == Preset::Animated,
+        lang.as_ref(),
+        Some(if preset == Preset::Pixel {
+            "sp"
+        } else {
+            "sprel"
+        }),
+    )?;
+    d.repository = Some(preset.repository().into());
+    let total = d.entries.len() + 1;
+    let mut total_bytes = 0usize;
+    for (i, entry) in d.entries.iter().enumerate() {
         if cancelled.load(Ordering::Relaxed) {
             return Err("Cancelled".into());
         }
-        // Incomplete earlier installs are retained until the new one is ready.
-        // Never replace an arbitrary directory supplied by the user.
-        if root.exists() {
-            return Err("Incomplete preset folder exists; import it locally or move it aside before retrying".into());
+        progress(Phase::Downloading(i + 1, total));
+        let bytes = get(
+            agent,
+            &format!(
+                "{raw}/{}",
+                encoded(&entry.path.to_string_lossy().replace('\\', "/"))
+            ),
+            cache::MAX_SOURCE,
+        )?;
+        total_bytes += bytes.len();
+        if total_bytes > 128 * 1024 * 1024 {
+            return Err("Sticker download exceeds 128 MiB".into());
         }
-        fs::rename(&stage, root).map_err(|e| e.to_string())
-    })();
-    if result.is_err() {
-        let _ = fs::remove_dir_all(stage);
+        image::guess_format(&bytes).map_err(|e| e.to_string())?;
+        let dest = stage.path().join(&entry.path);
+        fs::create_dir_all(dest.parent().ok_or("Missing image parent")?)
+            .map_err(|e| e.to_string())?;
+        fs::write(dest, bytes).map_err(|e| e.to_string())?;
     }
-    result
+    // Preserve the upstream source definition and licensing, while the
+    // normalized manifest selects just this preset's image registry.
+    fs::write(stage.path().join("echo-source.js"), source).map_err(|e| e.to_string())?;
+    let license = get(agent, &format!("{raw}/LICENSE"), definition::MAX_DEFINITION)?;
+    fs::write(stage.path().join("LICENSE"), license).map_err(|e| e.to_string())?;
+    fs::write(
+        stage.path().join("ATTRIBUTION.txt"),
+        format!(
+            "{}\n{}\nImages: {}\n{}\n",
+            d.title,
+            d.author,
+            d.license,
+            preset.repository()
+        ),
+    )
+    .map_err(|e| e.to_string())?;
+    fs::write(
+        stage.path().join(definition::MANIFEST),
+        serde_json::to_vec_pretty(&d).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())?;
+    if cancelled.load(Ordering::Relaxed) {
+        return Err("Cancelled".into());
+    }
+    // Incomplete earlier installs are retained until the new one is ready.
+    // Never replace an arbitrary directory supplied by the user.
+    if root.exists() {
+        return Err(
+            "Incomplete preset folder exists; import it locally or move it aside before retrying"
+                .into(),
+        );
+    }
+    stage.commit(root)
 }
 
 #[cfg(test)]

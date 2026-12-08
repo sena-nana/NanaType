@@ -8,10 +8,11 @@ description = "NanaType sticker packs, frame cache and Telegram import"
 
 [dependencies]
 nanatype-diag.workspace = true
+nanatype-model.workspace = true
 nanatype-secrets.workspace = true
 blake3.workspace = true
 crossbeam-channel.workspace = true
-flate2 = { workspace = true, default-features = true }
+flate2 = { workspace = true, features = ["zlib-rs"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 gif = "0.14"
 grammers-client = { version = "=0.11.0", default-features = false, features = ["proxy"] }
@@ -29,6 +30,3 @@ webm-iterable = "0.7.1"
 # Upstream ships prebuilt Apple Silicon archives; Intel Macs build from source.
 [target.'cfg(all(target_os = "macos", target_arch = "x86_64"))'.dependencies]
 shiguredo_libvpx = { workspace = true, features = ["source-build"] }
-
-[dev-dependencies]
-tempfile.workspace = true

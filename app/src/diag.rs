@@ -9,8 +9,6 @@ use nanatype_diag::domains::{APP, CHAT, OUTPUT, PLUGIN_LOG, PLUGINS, STICKERS, T
 use nanatype_diag::{EventDescriptor, FieldDescriptor, Metric, Severity};
 use nanatype_plugins::PluginLog;
 
-use crate::windows::WindowKind;
-
 pub static SETTINGS_LOADED: EventDescriptor = EventDescriptor::new(
     APP,
     1,
@@ -169,8 +167,8 @@ pub static OBS_SECRET_FAILED: EventDescriptor = EventDescriptor::new(
 );
 
 /// One live platform's connection and account, in its own domain. States
-/// are codes (see [`Conn`] and [`Account`]); a room, channel, account name or
-/// chat line is never recorded.
+/// are codes (see [`Conn`]); a room, channel, account name or chat line is
+/// never recorded.
 pub struct Live {
     pub connection: EventDescriptor,
     pub connection_error: EventDescriptor,
@@ -184,58 +182,28 @@ pub struct Live {
 
 const STATE: &[FieldDescriptor] = &[FieldDescriptor::u64("state")];
 
-macro_rules! live {
-    ($name:ident, $domain:expr, $prefix:literal) => {
-        pub static $name: Live = Live {
-            connection: EventDescriptor::new(
-                $domain,
-                1,
-                concat!($prefix, ".connection"),
-                Severity::Info,
-                STATE,
-            ),
-            connection_error: EventDescriptor::new(
-                $domain,
-                2,
-                concat!($prefix, ".connection_error"),
-                Severity::Warn,
-                &[],
-            ),
-            account: EventDescriptor::new(
-                $domain,
-                3,
-                concat!($prefix, ".account"),
-                Severity::Info,
-                STATE,
-            ),
-            account_failed: EventDescriptor::new(
-                $domain,
-                4,
-                concat!($prefix, ".account_failed"),
-                Severity::Warn,
-                &[],
-            ),
-            warning: EventDescriptor::new(
-                $domain,
-                5,
-                concat!($prefix, ".warning"),
-                Severity::Warn,
-                &[],
-            ),
-            delivery_failed: EventDescriptor::new(
-                $domain,
-                6,
-                concat!($prefix, ".delivery_failed"),
-                Severity::Warn,
-                // 0 failed, 1 uncertain.
-                STATE,
-            ),
-            chat: Metric::counter($domain, 50, concat!($prefix, ".chat_events"), "count"),
-        };
-    };
-}
-
-live!(TWITCH_LIVE, TWITCH, "twitch");
+pub static TWITCH_LIVE: Live = Live {
+    connection: EventDescriptor::new(TWITCH, 1, "twitch.connection", Severity::Info, STATE),
+    connection_error: EventDescriptor::new(
+        TWITCH,
+        2,
+        "twitch.connection_error",
+        Severity::Warn,
+        &[],
+    ),
+    account: EventDescriptor::new(TWITCH, 3, "twitch.account", Severity::Info, STATE),
+    account_failed: EventDescriptor::new(TWITCH, 4, "twitch.account_failed", Severity::Warn, &[]),
+    warning: EventDescriptor::new(TWITCH, 5, "twitch.warning", Severity::Warn, &[]),
+    delivery_failed: EventDescriptor::new(
+        TWITCH,
+        6,
+        "twitch.delivery_failed",
+        Severity::Warn,
+        // 0 failed, 1 uncertain.
+        STATE,
+    ),
+    chat: Metric::counter(TWITCH, 50, "twitch.chat_events", "count"),
+};
 
 /// Connection states shared by every platform.
 #[derive(Clone, Copy)]
@@ -428,11 +396,6 @@ pub static EVENTS: &[&EventDescriptor] = &[
     &BLIVECHAT_SECRET_FAILED,
     &LAPLACE_SECRET_FAILED,
 ];
-
-/// A window's code in event fields.
-pub fn window(kind: WindowKind) -> u64 {
-    kind.diag_code()
-}
 
 fn gpu_adapter_source(choice: &crate::scheduling::GpuChoice) -> &'static str {
     if choice.external {

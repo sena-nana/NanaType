@@ -11,6 +11,35 @@ pub(super) fn size_text([w, h]: [u32; 2]) -> String {
     format!("{w} × {h}")
 }
 
+pub(super) fn sender_tag_for(
+    ui: Ui,
+    read: fn(&Settings) -> &nanatype_settings::SpoutOutput,
+) -> AnyView {
+    widget(crate::ui::kit::tag_action_frame())
+        .children((
+            widget(
+                Text::new(read(&ui.settings.get_untracked()).name.clone())
+                    .style(Type::Small.mono()),
+            )
+            .bind(move |t: &mut Text| {
+                let name = ui.settings.with(|s| read(s).name.clone());
+                if t.value != name {
+                    t.value = name;
+                }
+            }),
+            widget(
+                IconButton::new(ti::COPY, ui.now_t("output-spout-copy"))
+                    .size(ControlSize::Small)
+                    .with_tooltip(ui.now_t("output-spout-copy")),
+            )
+            .on_cx(move |_, _: &Activate, cx| {
+                let current = ui.settings.with_untracked(|s| read(s).name.clone());
+                cx.dispatch_program_all(Msg::CopyText(current))
+            }),
+        ))
+        .into_any()
+}
+
 /// The preset that follows the window (`SpoutOutput.size` stays `None`).
 const FOLLOW_WINDOW: &str = "window";
 /// Shown in the fields, and kept as the other side, while following the window.
@@ -284,29 +313,7 @@ pub(super) fn spout_rows(
         } else {
             "output-spout-name-hint"
         }),
-        widget(crate::ui::kit::tag_action_frame())
-            .children((
-                widget(
-                    Text::new(read(&ui.settings.get_untracked()).name.clone())
-                        .style(Type::Small.mono()),
-                )
-                .bind(move |t: &mut Text| {
-                    let name = ui.settings.with(|s| read(s).name.clone());
-                    if t.value != name {
-                        t.value = name;
-                    }
-                }),
-                widget(
-                    IconButton::new(ti::COPY, ui.now_t("output-spout-copy"))
-                        .size(ControlSize::Small)
-                        .with_tooltip(ui.now_t("output-spout-copy")),
-                )
-                .on_cx(move |_, _: &Activate, cx| {
-                    let current = read(&ui.settings.get_untracked()).name.clone();
-                    cx.dispatch_program_all(Msg::CopyText(current))
-                }),
-            ))
-            .into_any(),
+        sender_tag_for(ui, read),
     );
     // Only while OBS is linked; collapses cleanly when hidden.
     let source = widget(Stack::column(0.0))

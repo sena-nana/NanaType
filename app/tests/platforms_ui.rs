@@ -55,13 +55,7 @@ fn click(session: &mut RuntimeAgentSession, label: &str) -> Vec<Msg> {
         .find(|n| n.role == "button" && n.label.as_deref() == Some(label))
         .unwrap_or_else(|| panic!("a {label} button"));
     assert!(session.click_node(button.id).unwrap());
-    session
-        .document_mut()
-        .context_mut()
-        .take_program_messages()
-        .into_iter()
-        .filter_map(|m| m.downcast::<Msg>().ok().map(|m| *m))
-        .collect()
+    common::take_msgs(session)
 }
 
 #[test]

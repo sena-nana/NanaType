@@ -1,11 +1,9 @@
-//! The draft inside the dialogue box: the rich editor, drawn in the skin's
-//! text style. The input window wires its events to the session; the skin
-//! preview shows it inert.
+//! The draft inside the composer: the rich editor.
 
 use std::sync::Arc;
 
 use crate::i18n::{Arg, Locale};
-use nana_ui::runtime::view::{AnyView, EntityRef, IntoView, entity_ref, widget};
+use nana_ui::runtime::view::{AnyView, EntityRef, IntoView, widget};
 use nana_ui::runtime::{RichTextEditor, RichTextEditorEvent, Stack, Text};
 use nana_ui_core::{LengthSpec, OverflowSpec, PointerEventsSpec, PositionSpec, SemanticColorRole};
 use nanatype_model::{Marker, VtsAction};
@@ -13,7 +11,7 @@ use nanatype_model::{Marker, VtsAction};
 use super::dialogue::Base;
 use super::{I18N, Stage, kit};
 
-/// Text size of the plain (non-preview) editor: a chat box, not the stream.
+/// Text size of the plain composer editor: a chat box, not the stream.
 pub const PLAIN_TEXT_SIZE: f32 = kit::Type::Chat.size();
 /// Chrome line-height multiplier for the plain IM composer editor.
 const PLAIN_LINE_HEIGHT: f32 = 1.45;
@@ -22,26 +20,23 @@ pub const IM_EDITOR_MIN_H: f32 = 44.0;
 /// Maximum logical height of the plain IM composer editor before scrolling internally.
 pub const IM_EDITOR_MAX_H: f32 = 120.0;
 
-/// The editor's base text. Plain mode (`skin_styled = false`) keeps the rich
-/// document's skin-relative sizes and font roles intact and changes only
-/// inherited presentation, never stored spans.
-fn editor_base(ui: Stage, skin_styled: bool) -> Base {
+/// The editor's base text, preserving rich document skin-relative sizes and
+/// font roles while setting plain IM chrome presentation.
+fn editor_base(ui: Stage) -> Base {
     let mut base = Base::editor(&ui.skin.get());
     base.sticker_scale = ui.settings.with(|s| s.assets.sticker_scale);
-    if !skin_styled {
-        base.size = PLAIN_TEXT_SIZE;
-        base.line_height = PLAIN_LINE_HEIGHT;
-        base.shadow = None;
-        base.stroke = None;
-        base.weight = kit::Type::Chat.weight();
-        base.letter_spacing = 0.0;
-        base.align = nanatype_theme::TextAlign::Start;
-        base.family = Some(crate::skin_theme::NANA_UI_FAMILIES[0].into());
-    }
+    base.size = PLAIN_TEXT_SIZE;
+    base.line_height = PLAIN_LINE_HEIGHT;
+    base.shadow = None;
+    base.stroke = None;
+    base.weight = kit::Type::Chat.weight();
+    base.letter_spacing = 0.0;
+    base.align = nanatype_theme::TextAlign::Start;
+    base.family = Some(crate::skin_theme::NANA_UI_FAMILIES[0].into());
     base
 }
 
-/// What the user did in the draft, for the product to turn into a message.
+/// User actions emitted by the rich draft editor.
 #[derive(Debug, Clone)]
 pub enum EditorEvent {
     /// A context menu was asked for over the rich editor.
@@ -79,69 +74,38 @@ pub fn marker_label(m: &Marker, locale: Locale) -> String {
     }
 }
 
-/// The input editor as a still sample for a skin preview: it takes neither
-/// focus nor input, so it can never edit or send a draft.
-pub fn preview_editor(ui: Stage) -> AnyView {
-    editor_area(ui, entity_ref(), true, true, |_| None::<()>)
+fn apply_editor_sizing(l: &mut nana_ui_core::LayoutStyle, fill: bool) {
+    if fill {
+        l.height = Some(LengthSpec::Px(0.0));
+        l.flex_grow = Some(1.0);
+        l.flex_shrink = Some(1.0);
+    } else {
+        l.height = None;
+        l.flex_grow = Some(0.0);
+        l.flex_shrink = Some(0.0);
+    }
+    l.min_height = Some(LengthSpec::Px(IM_EDITOR_MIN_H));
+    l.max_height = (!fill).then_some(LengthSpec::Px(IM_EDITOR_MAX_H));
 }
 
-/// The draft inside the dialogue box or IM composer: the rich editor. `inert`
-/// makes it read-only; `skin_styled` preserves the skin's typography and fills
-/// available height (for Settings skin previews), whereas plain IM mode
-/// auto-grows between [`IM_EDITOR_MIN_H`] and [`IM_EDITOR_MAX_H`].
-pub fn editor_area<M: Send + 'static>(
-    ui: Stage,
-    editor: EntityRef<RichTextEditor>,
-    inert: bool,
-    skin_styled: bool,
-    send: impl Fn(EditorEvent) -> Option<M> + Clone + Send + Sync + 'static,
-) -> AnyView {
-    editor_area_responsive(ui, editor, inert, skin_styled, move || skin_styled, send)
-}
-
-/// Variant of [`editor_area`] whose height can dynamically toggle between
-/// auto-growing (`IM_EDITOR_MIN_H..=IM_EDITOR_MAX_H`) and filling available
-/// vertical space when `fill_height()` returns `true`.
+/// Rich editor inside the IM composer whose height toggles between auto-growing
+/// (`IM_EDITOR_MIN_H..=IM_EDITOR_MAX_H`) and filling available vertical space.
 pub fn editor_area_responsive<M: Send + 'static>(
     ui: Stage,
     editor: EntityRef<RichTextEditor>,
-    inert: bool,
-    skin_styled: bool,
     fill_height: impl Fn() -> bool + Clone + Send + Sync + 'static,
     send: impl Fn(EditorEvent) -> Option<M> + Clone + Send + Sync + 'static,
 ) -> AnyView {
-    let text_base = move || editor_base(ui, skin_styled);
+    let text_base = move || editor_base(ui);
     let style_fill = fill_height.clone();
     let style = move || {
         let mut st = text_base().node_style();
-        if !skin_styled {
-            st.foreground = Some(SemanticColorRole::Text);
-        }
+        st.foreground = Some(SemanticColorRole::Text);
         let l = Arc::make_mut(&mut st.layout);
-        if !skin_styled {
-            l.paint_colors.color = None;
-        }
+        l.paint_colors.color = None;
         l.width = Some(LengthSpec::Fill);
         l.min_width = Some(LengthSpec::Px(0.0));
-        if skin_styled {
-            l.flex_grow = Some(1.0);
-            // Held to the text area, so a long draft scrolls inside the editor
-            // (which keeps the caret in view) instead of running off the box.
-            l.flex_shrink = Some(1.0);
-            l.min_height = Some(LengthSpec::Px(0.0));
-        } else if style_fill() {
-            l.height = Some(LengthSpec::Px(0.0));
-            l.flex_grow = Some(1.0);
-            l.flex_shrink = Some(1.0);
-            l.min_height = Some(LengthSpec::Px(IM_EDITOR_MIN_H));
-            l.max_height = None;
-        } else {
-            l.height = None;
-            l.flex_grow = Some(0.0);
-            l.flex_shrink = Some(0.0);
-            l.min_height = Some(LengthSpec::Px(IM_EDITOR_MIN_H));
-            l.max_height = Some(LengthSpec::Px(IM_EDITOR_MAX_H));
-        }
+        apply_editor_sizing(l, style_fill());
         l.overflow_x = OverflowSpec::Hidden;
         l.overflow_y = OverflowSpec::Hidden;
         l.cursor = Some(nana_ui_core::CursorSpec::Text);
@@ -168,45 +132,24 @@ pub fn editor_area_responsive<M: Send + 'static>(
     };
     let apply_box_layout = move |l: &mut nana_ui_core::LayoutStyle, fill: bool| {
         l.position = PositionSpec::Relative;
-        if skin_styled {
-            l.flex_grow = Some(1.0);
-            l.min_height = Some(LengthSpec::Px(0.0));
-        } else if fill {
-            l.height = Some(LengthSpec::Px(0.0));
-            l.flex_grow = Some(1.0);
-            l.flex_shrink = Some(1.0);
-            l.min_height = Some(LengthSpec::Px(IM_EDITOR_MIN_H));
-            l.max_height = None;
-        } else {
-            l.height = None;
-            l.flex_grow = Some(0.0);
-            l.flex_shrink = Some(0.0);
-            l.min_height = Some(LengthSpec::Px(IM_EDITOR_MIN_H));
-            l.max_height = Some(LengthSpec::Px(IM_EDITOR_MAX_H));
-        }
+        apply_editor_sizing(l, fill);
     };
     let root_fill = fill_height.clone();
-    let root = if skin_styled {
-        Stack::fill_column(0.0).with_layout(move |l| apply_box_layout(l, true))
-    } else {
-        let initial_fill = fill_height();
-        Stack::column(0.0)
-            .width(LengthSpec::Fill)
-            .with_layout(move |l| apply_box_layout(l, initial_fill))
-    };
+    let initial_fill = fill_height();
+    let root = Stack::column(0.0)
+        .width(LengthSpec::Fill)
+        .with_layout(move |l| apply_box_layout(l, initial_fill));
     widget(root)
         .bind(move |s: &mut Stack| {
-            if !skin_styled {
-                let fill = root_fill();
-                let mut next = s.node_style();
-                apply_box_layout(Arc::make_mut(&mut next.layout), fill);
-                if s.node_style() != next {
-                    *s.layout_mut() = Arc::unwrap_or_clone(next.layout);
-                }
+            let fill = root_fill();
+            let mut next = s.node_style();
+            apply_box_layout(Arc::make_mut(&mut next.layout), fill);
+            if s.node_style() != next {
+                *s.layout_mut() = Arc::unwrap_or_clone(next.layout);
             }
         })
         .children((
-            widget(RichTextEditor::new(ui.editor_value.get_untracked()).disabled(inert))
+            widget(RichTextEditor::new(ui.editor_value.get_untracked()))
                 .entity_ref(editor)
                 // It draws no label: assistive technology hears what it is
                 // for, then the hint the empty draft shows.
@@ -235,7 +178,7 @@ pub fn editor_area_responsive<M: Send + 'static>(
                     // Rehydrate image objects in place. NanaUI preserves this
                     // editor's selection and undo stack when its value updates.
                     let urls = ui.asset_urls.get();
-                    let look = editor_base(ui, skin_styled).look();
+                    let look = editor_base(ui).look();
                     let value = super::rich::to_rich(
                         &ui.draft.get(),
                         &super::rich::Env {

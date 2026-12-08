@@ -4,9 +4,9 @@
 //! - `ui::empty_state` (`card`, `card_with_action`, and domain helpers across locales and themes)
 
 mod common;
+use common::settle;
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use nana_ui::icons_tabler as ti;
 use nana_ui::runtime::view::{IntoView, Mount, widget};
@@ -50,7 +50,7 @@ impl Harness {
                 .themed(dark)
                 .locale(locale)
                 .mount(width, height, move || mount(ui));
-        settle(&mut session);
+        common::settle(&mut session);
         Self {
             ui,
             session,
@@ -59,16 +59,11 @@ impl Harness {
     }
 
     fn maybe_keyed(&self, key: &str) -> Option<AccessibilityDumpNode> {
-        self.session.accessibility_dump().into_iter().find(|n| {
-            n.agent_path
-                .as_deref()
-                .is_some_and(|p| p.rsplit('/').next() == Some(key))
-        })
+        common::maybe_keyed(&self.session, key)
     }
 
     fn keyed(&self, key: &str) -> AccessibilityDumpNode {
-        self.maybe_keyed(key)
-            .unwrap_or_else(|| panic!("missing keyed node: {key}"))
+        common::keyed(&self.session, key)
     }
 
     fn find_by_label(&self, label: &str) -> AccessibilityDumpNode {
@@ -86,21 +81,7 @@ impl Harness {
     }
 
     fn click_node(&mut self, node: &AccessibilityDumpNode) {
-        let b = &node.bounds;
-        self.session
-            .pointer_event(
-                nana_ui::PointerPhase::Move,
-                b.x + b.width / 2.0,
-                b.y + b.height / 2.0,
-                -1,
-                0,
-            )
-            .unwrap();
-        self.session.flush().unwrap();
-        self.session
-            .click_xy(b.x + b.width / 2.0, b.y + b.height / 2.0)
-            .unwrap();
-        settle(&mut self.session);
+        common::click_node(&mut self.session, node);
     }
 
     fn click_keyed(&mut self, key: &str) {
@@ -108,47 +89,9 @@ impl Harness {
         self.click_node(&node);
     }
 
-    fn messages(&mut self) -> Vec<Msg> {
-        self.session
-            .document_mut()
-            .context_mut()
-            .take_program_messages()
-            .into_iter()
-            .filter_map(|m| m.downcast::<Msg>().ok().map(|m| *m))
-            .collect()
-    }
-
     fn apply_edits(&mut self) -> Vec<Msg> {
-        let remaining = common::apply_ui_msgs(self.ui, self.messages());
-        let settings = self.ui.settings.get_untracked();
-        let next_locale = settings
-            .general
-            .locale
-            .as_deref()
-            .and_then(Locale::from_tag)
-            .unwrap_or(Locale::ZhCn);
-        if self.ui.locale.get_untracked() != next_locale {
-            self.ui.locale.set(next_locale);
-            self.ui.media.skins.set(Arc::new(nanatype::ui::skin_rows(
-                &self.registry,
-                next_locale,
-            )));
-        }
-        if let Ok(loaded) = self.registry.load(&settings.skin.id) {
-            self.ui.skin.set(loaded.skin);
-        }
-        settle(&mut self.session);
-        remaining
+        common::apply_edits_and_sync(self.ui, &self.registry, &mut self.session)
     }
-}
-
-fn settle(session: &mut RuntimeAgentSession) {
-    static CLOCK: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-    session.flush().unwrap();
-    let now = Duration::from_secs(CLOCK.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
-    session.document_mut().context_mut().advance_animations(now);
-    session.document_mut().sync_presentation_clock(now);
-    session.flush().unwrap();
 }
 
 #[test]

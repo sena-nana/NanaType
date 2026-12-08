@@ -18,7 +18,7 @@ mod gpu;
 
 use std::sync::{LazyLock, Mutex, MutexGuard};
 
-pub use adapter::{AdapterPreference, GpuChoice, available_adapters, choose_adapter, gpu_choice};
+pub use adapter::{GpuChoice, choose_adapter, gpu_choice};
 pub use gpu::apply_gpu;
 
 /// Why a CPU preference is not in effect.
@@ -134,11 +134,6 @@ pub fn apply(high: bool, performance_cores: bool) -> Status {
     }
     registry.status = status.clone();
     status
-}
-
-/// What the last [`apply`] achieved, without applying anything.
-pub fn status() -> Status {
-    registry().status.clone()
 }
 
 #[cfg(windows)]
@@ -393,7 +388,7 @@ mod tests {
     fn marked_threads_come_and_go_and_take_the_preference() {
         let status = apply(true, false);
         assert_eq!(status.priority_error, None, "{status:?}");
-        assert_eq!(status, self::status());
+        assert_eq!(status, registry().status.clone());
         let marked = std::thread::spawn(|| {
             let critical = latency_critical();
             #[cfg(windows)]

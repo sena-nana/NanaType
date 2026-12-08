@@ -493,19 +493,19 @@ impl RuntimeProgram for Host {
         if matches!(&message, Msg::Window(WindowMsg::HideInput)) {
             self.editor.clear_menu(&mut self.docs);
         }
-        match message.into_domain() {
-            Err(HostMsg::EditorContext { x, y, keyboard }) => {
+        match message {
+            Msg::Host(HostMsg::EditorContext { x, y, keyboard }) => {
                 self.editor
                     .open_menu(&mut self.docs, self.app.ui, x, y, keyboard)
             }
-            Err(HostMsg::EditorAction { action }) => {
+            Msg::Host(HostMsg::EditorAction { action }) => {
                 self.editor
                     .handle_action(&mut self.app, &mut self.docs, action)
             }
-            Err(HostMsg::ToastDismissed(kind, toast)) => {
+            Msg::Host(HostMsg::ToastDismissed(kind, toast)) => {
                 self.theme_env.dismiss_toast(&mut self.docs, kind, toast)
             }
-            Ok(app_msg) => self.app.update(app_msg),
+            other => self.app.update(other),
         }
         #[cfg(windows)]
         self.prepare_outputs(context);
@@ -584,10 +584,7 @@ impl RuntimeProgram for Host {
                 if let Some(kind) = WindowKind::from_id(id) {
                     let handle = context.window();
                     self.app.shell.windows.ready(kind, handle.clone());
-                    if matches!(
-                        kind,
-                        WindowKind::Input | WindowKind::Settings | WindowKind::Script
-                    ) {
+                    if kind == WindowKind::Settings {
                         self.app.tint_captions();
                     }
                     self.app.apply_zoom(kind);
@@ -621,13 +618,7 @@ impl RuntimeProgram for Host {
                 }
             }
             WindowEvent::FocusChanged { id, focused } => {
-                if !focused
-                    && id == WindowKind::Quick.id()
-                    && matches!(
-                        self.app.shell.quick,
-                        crate::windows::QuickBarState::Visible { .. }
-                    )
-                {
+                if !focused && id == WindowKind::Quick.id() && self.app.shell.quick.is_visible() {
                     self.app.hide_quick_preserving_draft();
                 }
             }
@@ -672,9 +663,7 @@ impl RuntimeProgram for Host {
                     };
                 }
                 Some(WindowKind::Quick) => {
-                    if let Ok(msg) = Msg::QuickHide.into_domain() {
-                        self.app.update(msg);
-                    }
+                    self.app.update(Msg::QuickHide);
                 }
                 Some(WindowKind::Script) => {
                     self.app.ui.input.script_form.set(None);
@@ -683,20 +672,20 @@ impl RuntimeProgram for Host {
                 Some(WindowKind::Input) => {
                     self.app.request_input_close();
                 }
-                Some(kind) => self.app.edit(|s| {
-                    if let Some(o) = kind.overlay_mut(s) {
-                        o.visible = false;
-                    }
-                }),
+                Some(kind) => {
+                    self.app.edit(|s| {
+                        if let Some(o) = kind.overlay_mut(s) {
+                            o.visible = false;
+                        }
+                    });
+                }
             },
             WindowEvent::Closed { id } => {
                 self.sticker_gate.clear_window(id);
                 if id == WindowKind::Settings.id() {
                     self.app.ui.skin_drafts.set(HashMap::new());
-                    if self.app.ui.settings_ui.recording.get_untracked().is_some()
-                        && let Ok(msg) = Msg::RecordHotkey(None).into_domain()
-                    {
-                        self.app.update(msg);
+                    if self.app.ui.settings_ui.recording.get_untracked().is_some() {
+                        self.app.update(Msg::RecordHotkey(None));
                     }
                 }
                 if let Some(kind) = WindowKind::from_id(id) {
@@ -907,7 +896,7 @@ impl RuntimeProgram for Host {
             self.app.ui.status.output,
         );
         if let Some((user_msg, detail)) = outcome.error {
-            nanatype_diag::report!(crate::diag::SPOUT_FAILED, window = crate::diag::window(kind); "{detail}");
+            nanatype_diag::report!(crate::diag::SPOUT_FAILED, window = kind.diag_code(); "{detail}");
             if self.app.shell.last_spout_error.as_deref() != Some(user_msg) {
                 self.app.shell.last_spout_error = Some(user_msg.to_owned());
                 self.app.notice(user_msg.to_owned(), true);
@@ -946,7 +935,7 @@ impl RuntimeProgram for Host {
         _context: &RuntimeProgramContext<Msg>,
     ) {
         if let Some(kind) = WindowKind::from_id(id) {
-            nanatype_diag::report!(crate::diag::WINDOW_OUTPUT, window = crate::diag::window(kind); "{status:?}");
+            nanatype_diag::report!(crate::diag::WINDOW_OUTPUT, window = kind.diag_code(); "{status:?}");
             let locale = self.app.ui.locale.get_untracked();
             if crate::output::resolve(kind, &self.app.settings)
                 .output()
@@ -1060,10 +1049,7 @@ impl RuntimeProgram for Host {
             &self.viewport.follow,
             &self.viewport.pager,
         );
-        let changed = self.docs.get(&id).is_some_and(|doc| {
-            let cx = doc.context();
-            cx.has_pending_reactive() || cx.world().has_pending_work()
-        });
+        let changed = self.docs.get(&id).is_some_and(crate::needs_redraw);
         policy.advance(now, changed);
     }
 

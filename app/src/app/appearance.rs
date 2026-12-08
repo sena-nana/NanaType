@@ -73,7 +73,7 @@ impl super::App {
             .windows
             .handle(crate::windows::WindowKind::Settings)
         {
-            crate::windows::tint_caption(handle, &self.appearance.theme);
+            crate::shell::tint_caption(handle, &self.appearance.theme);
         }
     }
 
@@ -151,8 +151,7 @@ impl super::App {
         }
         let changed_files = loaded.skin.meta.id != self.appearance.loaded.skin.meta.id
             || loaded.skin.sounds != self.appearance.loaded.skin.sounds;
-        self.appearance.loaded = loaded.clone();
-        self.media.loaded_skin = Some(loaded);
+        self.appearance.loaded = loaded;
         self.register_fonts();
         self.apply_skin();
         self.apply_saved_sizes();

@@ -1,9 +1,15 @@
 //! Pieces shared by the custom GPU effects (sweep, text light, text
 //! scramble, skin shaders).
 use nana_ui::DeviceGeneration;
-use nana_ui::runtime::view::{AnyView, IntoView, NodeRef, Signal, widget};
-use nana_ui::runtime::{SizeChanged, StableNodeId, Stack, UiWorld};
-use nana_ui::{SceneGpuPassContext, SceneGpuPrepareContext};
+use nana_ui::runtime::view::{AnyView, IntoView, NodeRef, Signal, signal, widget};
+use nana_ui::runtime::{
+    ComponentView, CustomRenderNode, GpuView, MutationQueue, NodeKind, SizeChanged, StableNodeId,
+    Stack, UiWorld,
+};
+use nana_ui::{
+    GpuContext, GpuTextureDescriptor, GpuTextureFormat, GpuTextureRegion, GpuTextureUsages,
+    SceneGpuPassContext, SceneGpuPrepareContext, SceneGpuRenderContext, ScenePass, wgpu,
+};
 use nana_ui_core::{LengthSpec, PointerEventsSpec, PositionSpec};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::hash::Hash;
@@ -364,9 +370,9 @@ pub(super) fn wrap_text_overlay(
 ) -> AnyView {
     let initial_shrink = ui.skin.with_untracked(|s| {
         s.dialogue.overflow.unwrapped()
-            && !ui
-                .settings
-                .with_untracked(|settings| ui.canvas().vertical_text(settings, s))
+            && !ui.settings.with_untracked(|settings| {
+                crate::canvas::Canvas::Display.vertical_text(settings, s)
+            })
     });
     widget(
         Stack::column(0.)
@@ -400,14 +406,84 @@ pub(super) fn wrap_text_overlay(
 }
 
 /// Apply standard absolute overlay layout (100% + `pad` on each side).
-pub(super) fn style_overlay_gpu(base: &mut nana_ui::runtime::GpuView, pad: f32) {
+pub(super) fn style_overlay_gpu(base: &mut GpuView, pad: f32) {
     let l = Arc::make_mut(&mut base.style.layout);
     l.position = PositionSpec::Absolute;
     l.offset_left = Some(LengthSpec::Px(-pad));
     l.offset_top = Some(LengthSpec::Px(-pad));
-    l.width = Some(super::surface::calc(100., pad * 2.));
-    l.height = Some(super::surface::calc(100., pad * 2.));
+    if pad == 0.0 {
+        l.width = Some(LengthSpec::Percent(100.));
+        l.height = Some(LengthSpec::Percent(100.));
+    } else {
+        l.width = Some(super::surface::calc(100., pad * 2.));
+        l.height = Some(super::surface::calc(100., pad * 2.));
+    }
     l.pointer_events = Some(PointerEventsSpec::None);
+}
+
+/// Handle backed by a custom [`SceneGpuRenderer`] and mounted via [`CustomGpuView`].
+pub(super) trait CustomGpuHandle: Send + Sync + 'static {
+    const RENDERER: &'static str;
+    fn id(&self) -> u64;
+    fn resource(&self) -> String {
+        self.id().to_string()
+    }
+    fn on_project(&self, _world: &UiWorld, _id: StableNodeId) {}
+}
+
+/// Shared `ComponentView` wrapper for custom GPU overlay handles.
+pub(super) struct CustomGpuView<T: CustomGpuHandle> {
+    pub base: GpuView,
+    pub handle: Arc<T>,
+    pub size: [u32; 2],
+}
+
+impl<T: CustomGpuHandle> Clone for CustomGpuView<T> {
+    fn clone(&self) -> Self {
+        Self {
+            base: self.base.clone(),
+            handle: Arc::clone(&self.handle),
+            size: self.size,
+        }
+    }
+}
+
+impl<T: CustomGpuHandle> PartialEq for CustomGpuView<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.base == other.base && self.handle.id() == other.handle.id() && self.size == other.size
+    }
+}
+
+impl<T: CustomGpuHandle> ComponentView for CustomGpuView<T> {
+    fn share_layouts(&mut self, share: &mut dyn FnMut(&mut Arc<nana_ui_core::LayoutStyle>)) {
+        self.base.share_layouts(share);
+    }
+    fn node_kind(&self) -> NodeKind {
+        self.base.node_kind()
+    }
+    fn project(&self, id: StableNodeId, world: &UiWorld, mutations: &mut MutationQueue) {
+        self.base.project(id, world, mutations);
+        self.handle.on_project(world, id);
+        mutations.set_custom_render(
+            id,
+            Some(CustomRenderNode::new(
+                T::RENDERER,
+                self.handle.resource(),
+                1,
+            )),
+        );
+    }
+}
+
+/// Construct a positioned [`CustomGpuView`] overlay with `pad` logical expansion.
+pub(super) fn custom_gpu_view<T: CustomGpuHandle>(handle: Arc<T>, pad: f32) -> CustomGpuView<T> {
+    let mut base = GpuView::new(handle.id());
+    style_overlay_gpu(&mut base, pad);
+    CustomGpuView {
+        base,
+        handle,
+        size: [0; 2],
+    }
 }
 
 /// Parse `"<prefix>:<id>"` resource string into `u64`.
@@ -426,7 +502,7 @@ pub(super) fn bind_overlay_layer<V>(
     bind: impl Fn(&mut V) + Send + 'static,
 ) -> AnyView
 where
-    V: nana_ui::runtime::ComponentView + Clone + PartialEq + 'static,
+    V: ComponentView + Clone + PartialEq + 'static,
 {
     widget(view)
         .on(move |e: &SizeChanged| {
@@ -434,6 +510,229 @@ where
         })
         .bind(bind)
         .into_any()
+}
+
+/// Build a `SizeChanged`-bound overlay layer for text-attached GPU effects.
+pub(super) fn text_overlay_layer<T: CustomGpuHandle>(handle: Arc<T>, pad: f32) -> AnyView {
+    let size = signal([0u32; 2]);
+    let view = custom_gpu_view(handle, pad);
+    bind_overlay_layer(view, size, move |v: &mut CustomGpuView<T>| {
+        v.size = size.get();
+    })
+}
+
+/// Shared gating for retained text effects (`text_light`, `text_scramble`).
+pub(super) fn text_effect_active(
+    ui: super::Stage,
+    preview: bool,
+    exit: Option<(u64, u16)>,
+    now: u64,
+    has_active_entrance: impl FnOnce() -> bool,
+) -> bool {
+    if preview && (!ui.shader_preview.get_untracked() || !ui.live_preview.get()) {
+        return false;
+    }
+    if !super::materials::enabled(ui) || ui.reduced_motion.get_untracked() {
+        return false;
+    }
+    if let Some((at, ms)) = exit
+        && now >= at
+    {
+        return now < at + u64::from(ms);
+    }
+    has_active_entrance()
+}
+
+/// Snapshot `live` outside signal reads and check whether any matching handle is animating.
+pub(super) fn track_text_animating<T>(
+    live: &Registry<T>,
+    ui: super::Stage,
+    now: u64,
+    preview: bool,
+    meta: impl Fn(&T) -> (bool, super::Stage),
+    active: impl Fn(&T, u64) -> bool,
+) -> bool {
+    live.snapshot().into_iter().any(|item| {
+        let (item_preview, item_ui) = meta(&item);
+        item_preview == preview
+            && if preview {
+                item_ui.shader_preview == ui.shader_preview
+            } else {
+                item_ui.display == ui.display
+            }
+            && active(&item, now)
+    })
+}
+
+pub(super) fn pass_context<'a>(c: &SceneGpuRenderContext<'a>) -> SceneGpuPassContext<'a> {
+    SceneGpuPassContext {
+        gpu: c.gpu,
+        target_format: c.target_format,
+        presentation: c.presentation,
+        bounds: c.bounds,
+        clip: c.clip,
+        dest_size: c.dest_size,
+        gpu_work: c.gpu_work,
+    }
+}
+
+pub(super) fn uniform_bgl_entry(
+    binding: u32,
+    visibility: wgpu::ShaderStages,
+    min_binding_size: Option<u64>,
+) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility,
+        ty: wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Uniform,
+            has_dynamic_offset: false,
+            min_binding_size: min_binding_size.and_then(std::num::NonZeroU64::new),
+        },
+        count: None,
+    }
+}
+
+pub(super) fn texture_bgl_entry(binding: u32, filterable: bool) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable },
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        },
+        count: None,
+    }
+}
+
+pub(super) fn sampler_bgl_entry(binding: u32, filtering: bool) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Sampler(if filtering {
+            wgpu::SamplerBindingType::Filtering
+        } else {
+            wgpu::SamplerBindingType::NonFiltering
+        }),
+        count: None,
+    }
+}
+
+pub(super) fn linear_sampler(device: &wgpu::Device, label: &'static str) -> wgpu::Sampler {
+    device.create_sampler(&wgpu::SamplerDescriptor {
+        label: Some(label),
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        ..Default::default()
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn create_premultiplied_pipeline(
+    device: &wgpu::Device,
+    label: &'static str,
+    layout: &wgpu::BindGroupLayout,
+    wgsl: &str,
+    vertex_entry: &'static str,
+    fragment_entry: &'static str,
+    vertex_buffers: &[Option<wgpu::VertexBufferLayout<'_>>],
+    format: wgpu::TextureFormat,
+) -> wgpu::RenderPipeline {
+    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some(label),
+        source: wgpu::ShaderSource::Wgsl(wgsl.into()),
+    });
+    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some(label),
+        bind_group_layouts: &[Some(layout)],
+        immediate_size: 0,
+    });
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(label),
+        layout: Some(&pipeline_layout),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some(vertex_entry),
+            buffers: vertex_buffers,
+            compilation_options: Default::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some(fragment_entry),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+            compilation_options: Default::default(),
+        }),
+        primitive: Default::default(),
+        depth_stencil: None,
+        multisample: Default::default(),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+pub(super) fn upload_gpu_texture(
+    gpu: &GpuContext,
+    label: &'static str,
+    size: [u32; 2],
+    format: GpuTextureFormat,
+    bytes: &[u8],
+    bytes_per_row: u32,
+) -> Option<wgpu::TextureView> {
+    let texture = gpu
+        .create_texture(&GpuTextureDescriptor {
+            label: Some(label),
+            width: size[0],
+            height: size[1],
+            format,
+            usage: GpuTextureUsages::SAMPLED | GpuTextureUsages::COPY_DST,
+        })
+        .ok()?;
+    gpu.write_texture(
+        &texture,
+        GpuTextureRegion {
+            x: 0,
+            y: 0,
+            width: size[0],
+            height: size[1],
+        },
+        bytes,
+        bytes_per_row,
+    )
+    .ok()?;
+    Some(texture.wgpu_view().clone())
+}
+
+pub(super) fn draw_quad(
+    pass: &mut ScenePass<'_, '_>,
+    c: &SceneGpuPassContext<'_>,
+    pipeline: &wgpu::RenderPipeline,
+    binding: &super::effect_uniforms::Binding,
+    upload: &[u8],
+    instances: Option<(&wgpu::Buffer, u32)>,
+) {
+    c.gpu
+        .wgpu()
+        .queue()
+        .write_buffer(&binding.buffer, 0, upload);
+    if let Some(work) = c.gpu_work {
+        work.record_upload(upload.len());
+        work.record_draw_call();
+    }
+    let raw = pass.wgpu();
+    raw.set_pipeline(pipeline);
+    raw.set_bind_group(0, &binding.group, &[]);
+    let instance_count = if let Some((buffer, count)) = instances {
+        raw.set_vertex_buffer(0, buffer.slice(..));
+        count
+    } else {
+        1
+    };
+    raw.draw(0..6, 0..instance_count);
 }
 
 /// Shared WGSL fullscreen quad vertex helper (6-vertex triangle pair).

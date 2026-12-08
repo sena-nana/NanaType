@@ -76,15 +76,14 @@ For the render flow, frame scheduling and surface branches, see [Rendering pipel
 | `crates/markup` | Markup parsing and serialization, templates |
 | `crates/playback` | Reveal timeline, player state machine, live-mirror diffing, queue |
 | `crates/theme` | Skin packages: manifests, inheritance, validation, install and export |
-| `crates/i18n` | Fluent strings (zh-CN / en-US / ja-JP) |
 | `crates/settings` | Settings structure, version migration, atomic writes, window positions |
 | `crates/audio` | Decoding, mixing and sample-accurate scheduling |
 | `crates/bridge` | VTube Studio, OSC, WebSocket |
 | `crates/twitch` | Anonymous Twitch IRC receiving, device-code sign-in and Helix sending |
 | `crates/blive` | blivechat, LAPLACE Event Bridge and Comet (彗星号) clients (protocol parsing, decryption, connect and reconnect) |
+| `crates/stickers` | Sticker packs, frame cache and Telegram import |
 | `crates/core` | Session logic: drafts, sending, continue, queue, history, rewind |
 | `crates/update` | Update checks: signed Release manifest, file proxies, verified downloads |
-| `crates/frame` | Application framework: skin rendering (display, history, input), UI components, skin preview, plugin host, media services and paths |
-| `app` | NanaType: NanaUI host, windows, views, hotkeys, tray, Spout |
+| `app` | NanaType: NanaUI host, windows, views, rendering, i18n, hotkeys, tray, Spout |
 
 The pure-logic crates don't depend on the UI framework and can be tested on their own.

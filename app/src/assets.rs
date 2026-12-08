@@ -5,7 +5,6 @@
 //! outside its base.
 
 use std::collections::HashMap;
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use nanatype_model::AssetRef;
@@ -19,17 +18,7 @@ pub fn base64(bytes: &[u8]) -> String {
     ::base64::engine::general_purpose::STANDARD.encode(bytes)
 }
 
-const IMAGE_EXTS: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "bmp"];
-
-/// Decoder limits for images from outside the app: a few compressed bytes
-/// must not decode into hundreds of megabytes.
-pub fn image_limits(max_side: u32, max_alloc: u64) -> image::Limits {
-    let mut limits = image::Limits::default();
-    limits.max_image_width = Some(max_side);
-    limits.max_image_height = Some(max_side);
-    limits.max_alloc = Some(max_alloc);
-    limits
-}
+pub use nanatype_stickers::util::{file_url, image_limits, is_image};
 
 /// Decode untrusted image bytes under [`image_limits`].
 pub fn decode_image(
@@ -40,12 +29,6 @@ pub fn decode_image(
     let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format()?;
     reader.limits(image_limits(max_side, max_alloc));
     reader.decode()
-}
-
-pub fn is_image(path: &Path) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| IMAGE_EXTS.contains(&e.to_ascii_lowercase().as_str()))
 }
 
 /// `skin:<path>` → URL for local, embedded and inherited skin artwork.
@@ -96,25 +79,6 @@ pub fn skin_image_urls(
 pub fn skin_file_url(root: &Path, path: &str) -> Option<String> {
     let clean = nanatype_theme::clean_path(path).ok()?;
     media::url(&root.join(clean), Some(root))
-}
-
-pub fn file_url(path: &Path) -> String {
-    let s = path.to_string_lossy().replace('\\', "/");
-    let encoded: String = s
-        .chars()
-        .flat_map(|c| match c {
-            ' ' => "%20".chars().collect::<Vec<_>>(),
-            '#' => "%23".chars().collect(),
-            '%' => "%25".chars().collect(),
-            '?' => "%3F".chars().collect(),
-            c => vec![c],
-        })
-        .collect();
-    if encoded.starts_with('/') {
-        format!("file://{encoded}")
-    } else {
-        format!("file:///{encoded}")
-    }
 }
 
 /// The path of a [`file_url`]; `None` for anything else.
@@ -185,20 +149,18 @@ impl AssetLibrary {
         let mut out = Vec::new();
         for dir in dirs {
             let root = PathBuf::from(dir);
-            let lib = root
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_else(|| "stickers".into());
-            collect(&root, &root, &lib, &mut out, 0);
+            for (lib, name, path) in nanatype_stickers::util::scan_dir_stickers(&root) {
+                out.push(Sticker {
+                    lib,
+                    name,
+                    path,
+                    root: root.clone(),
+                });
+            }
         }
         out.sort_by(|a, b| (&a.lib, &a.name).cmp(&(&b.lib, &b.name)));
         out.dedup_by(|a, b| a.lib == b.lib && a.name == b.name);
-        self.sticker_index = out
-            .iter()
-            .enumerate()
-            .map(|(i, s)| ((s.lib.clone(), s.name.clone()), i))
-            .collect();
-        self.stickers = out;
+        self.set_stickers(out);
     }
 
     /// Replace the active sticker list and rebuild the O(1) lookup index.
@@ -300,38 +262,10 @@ impl AssetLibrary {
     }
 }
 
-fn collect(root: &Path, dir: &Path, lib: &str, out: &mut Vec<Sticker>, depth: u32) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            if depth < 2 {
-                let sub = path
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                collect(root, &path, &sub, out, depth + 1);
-            }
-        } else if is_image(&path) {
-            let name = path
-                .file_stem()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            out.push(Sticker {
-                lib: lib.to_owned(),
-                name,
-                path,
-                root: root.to_path_buf(),
-            });
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     #[test]
     fn base64_pads() {

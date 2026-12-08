@@ -6,15 +6,16 @@ use std::sync::Arc;
 
 use nana_ui::ButtonKind;
 use nana_ui::icons_tabler as ti;
-use nana_ui::runtime::view::{AnyView, IntoView, SearchInput, Signal, widget};
+use nana_ui::runtime::view::{AnyView, El, IntoView, SearchInput, Signal, widget};
 use nana_ui::runtime::{
-    Activate, Button, EmptyState, Icon, IconGlyph, NodeStyle, NumberInput, SemanticPaint, Stack,
-    StatusBadge, Switch, Text, TextArea, TextInput,
+    Activate, Button, ColorField, EmptyState, Icon, IconButton, IconGlyph, NodeStyle, NumberInput,
+    SemanticPaint, Stack, StatusBadge, Switch, Text, TextArea, TextInput,
 };
 use nana_ui_core::ControlSize;
 use nana_ui_core::{
     AlignSpec, JustifySpec, LengthSpec, RadiusTier, SemanticColorMix, SemanticColorRole,
 };
+use nanatype_model::Rgba8;
 
 use super::tokens::{DOT, Tone, Type, gap, inset};
 
@@ -187,21 +188,6 @@ pub fn button<M: Send + 'static>(label: String, msg: impl Fn() -> M + Send + 'st
     .into_any()
 }
 
-/// A small ghost button that sends `msg` (for cancel, reset, clear, and
-/// low-emphasis auxiliary actions).
-pub fn ghost_button<M: Send + 'static>(
-    label: String,
-    msg: impl Fn() -> M + Send + 'static,
-) -> AnyView {
-    widget(
-        Button::new(label)
-            .kind(ButtonKind::Ghost)
-            .size(ControlSize::Small),
-    )
-    .on_cx(move |_, _: &Activate, cx| cx.dispatch_program_all(msg()))
-    .into_any()
-}
-
 /// Style for a secondary high-risk button paired alongside a `Primary` default
 /// action inside a dialog (avoids two solid high-saturation buttons competing).
 pub fn soft_danger_style(base: &NodeStyle) -> NodeStyle {
@@ -233,11 +219,50 @@ pub fn soft_danger_button(label: impl Into<String>) -> Button {
     btn.style(style)
 }
 
-/// Unified settings link button placed on the trailing side of popover footers.
-pub fn settings_link_button<M: Send + 'static>(
+/// A small icon button labelled and tooltipped with `label`.
+pub fn icon_button_small(glyph: Icon, label: String, enabled: bool) -> IconButton {
+    let mut button = IconButton::new(glyph, label.clone())
+        .size(ControlSize::Small)
+        .with_tooltip(label);
+    button.disabled = !enabled;
+    button
+}
+
+/// A small icon action with tooltip and click dispatch.
+pub fn icon_action<M: Send + 'static>(
+    glyph: Icon,
     label: String,
+    enabled: bool,
     msg: impl Fn() -> M + Send + 'static,
 ) -> AnyView {
+    widget(icon_button_small(glyph, label, enabled))
+        .on_cx(move |_, _: &Activate, cx| cx.dispatch_program_all(msg()))
+        .into_any()
+}
+
+/// A [`ColorField`] bound to `read`, preserving edits while open.
+pub fn color_field(
+    initial: Rgba8,
+    label: Option<String>,
+    read: impl Fn() -> Rgba8 + Send + 'static,
+) -> El<ColorField> {
+    let mut field = ColorField::new(crate::ui::c(initial)).size(ControlSize::Small);
+    if let Some(label) = label {
+        field = field.label(label);
+    }
+    widget(field).bind(move |f: &mut ColorField| {
+        let want = crate::ui::c(read());
+        if !f.opened && f.value != want {
+            *f = f.clone().value(want);
+        }
+    })
+}
+
+/// Unified settings link button placed on the trailing side of popover footers.
+pub fn settings_link_button(
+    label: String,
+    on_click: impl Fn(&mut nana_ui::runtime::ViewContext<'_, Button>) + Send + 'static,
+) -> El<Button> {
     widget(
         Button::new(label)
             .icon(ti::EXTERNAL_LINK)
@@ -245,8 +270,7 @@ pub fn settings_link_button<M: Send + 'static>(
             .kind(ButtonKind::Ghost)
             .size(ControlSize::Small),
     )
-    .on_cx(move |_, _: &Activate, cx| cx.dispatch_program_all(msg()))
-    .into_any()
+    .on_cx(move |_, _: &Activate, cx| on_click(cx))
 }
 
 /// What a text field the caret is in paints: NanaUI's focus fill (its

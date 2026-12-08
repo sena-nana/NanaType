@@ -1,5 +1,4 @@
 use super::App;
-use super::shell::QuickBarState;
 use crate::msg::WindowMsg;
 use crate::windows::WindowKind;
 use nana_ui_platform::host::WindowCommand;
@@ -14,9 +13,8 @@ impl App {
                 // if the window, connection or settings changed while tracking.
                 if crate::services::overlay_menu::Snapshot::new(kind, self.ui)
                     .is_some_and(|menu| menu.enabled(&action))
-                    && let Ok(app_msg) = action.message(kind).into_domain()
                 {
-                    self.update(app_msg);
+                    self.update(action.message(kind));
                 }
             }
             WindowMsg::Toggle(kind) => match kind {
@@ -32,19 +30,23 @@ impl App {
                 }
                 WindowKind::Script => self.shell.windows.toggle_script(),
                 WindowKind::Settings => self.open_settings(),
-                WindowKind::Danmaku => self.edit(|s| {
-                    if !s.history.chat.separate {
-                        s.history.chat.separate = true;
-                        s.overlays.danmaku.visible = true;
-                    } else {
-                        s.overlays.danmaku.visible = !s.overlays.danmaku.visible;
-                    }
-                }),
-                kind => self.edit(|s| {
-                    if let Some(o) = kind.overlay_mut(s) {
-                        o.visible = !o.visible;
-                    }
-                }),
+                WindowKind::Danmaku => {
+                    self.edit(|s| {
+                        if !s.history.chat.separate {
+                            s.history.chat.separate = true;
+                            s.overlays.danmaku.visible = true;
+                        } else {
+                            s.overlays.danmaku.visible = !s.overlays.danmaku.visible;
+                        }
+                    });
+                }
+                kind => {
+                    self.edit(|s| {
+                        if let Some(o) = kind.overlay_mut(s) {
+                            o.visible = !o.visible;
+                        }
+                    });
+                }
             },
             WindowMsg::Show(kind) => match kind {
                 WindowKind::Input => {
@@ -53,11 +55,13 @@ impl App {
                 }
                 WindowKind::Script => self.shell.windows.open_script(),
                 WindowKind::Settings => self.open_settings(),
-                kind => self.edit(|s| {
-                    if let Some(o) = kind.overlay_mut(s) {
-                        o.visible = true;
-                    }
-                }),
+                kind => {
+                    self.edit(|s| {
+                        if let Some(o) = kind.overlay_mut(s) {
+                            o.visible = true;
+                        }
+                    });
+                }
             },
             WindowMsg::HideInput => {
                 if self.settings.general.input_presence == InputPresence::Resident {
@@ -240,12 +244,12 @@ impl App {
     }
 
     pub(super) fn quick_bar_open(&self) -> bool {
-        matches!(self.shell.quick, QuickBarState::Visible { .. })
+        self.shell.quick.is_visible()
     }
 
     pub fn sync_input_edge_snap(&self) {
         if let Some(handle) = self.shell.windows.handle(WindowKind::Input) {
-            crate::windows::configure_edge_snap(handle, self.settings.general.input_edge_snap);
+            crate::shell::configure_edge_snap(handle, self.settings.general.input_edge_snap);
         }
     }
 

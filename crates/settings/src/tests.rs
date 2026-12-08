@@ -1988,3 +1988,12 @@ fn load_settings_recovers_from_bak_when_primary_is_corrupt() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn partial_nanalive_json_preserves_nanalive_defaults() {
+    let s: Settings =
+        serde_json::from_str(r#"{"integrations":{"nanalive":{"enabled":true}}}"#).unwrap();
+    assert!(s.integrations.nanalive.enabled);
+    assert_eq!(s.integrations.nanalive.port, NANALIVE_PORT);
+    assert_eq!(s.integrations.nanalive.mouth_param, "ParamMouthOpenY");
+}

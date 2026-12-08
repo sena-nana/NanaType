@@ -441,11 +441,11 @@ impl App {
         }
     }
 
-    pub(crate) fn import_speech_archive(&mut self, path: PathBuf) {
-        if self.session.speech.state.downloading.is_some() {
-            return;
-        }
-        let preset = self.settings.speech.preset;
+    fn begin_speech_job(
+        &mut self,
+        preset: SpeechModelPreset,
+        stage: DownloadStage,
+    ) -> (u64, Arc<AtomicBool>) {
         self.session.speech.download_job_id = self.session.speech.download_job_id.wrapping_add(1);
         let job_id = self.session.speech.download_job_id;
         let cancel = Arc::new(AtomicBool::new(false));
@@ -453,12 +453,56 @@ impl App {
         self.session.speech.state.error = None;
         self.session.speech.state.downloading = Some(DownloadProgress {
             preset,
-            stage: DownloadStage::Extracting,
+            stage,
             downloaded_bytes: 0,
             total_bytes: catalog::preset_estimated_bytes(preset),
             bytes_per_sec: 0,
             source_label: String::new(),
         });
+        (job_id, cancel)
+    }
+
+    fn abort_speech_job(&mut self, err: std::io::Error) {
+        self.session.speech.download_cancel = None;
+        self.session.speech.state.downloading = None;
+        self.notice(err.to_string(), true);
+    }
+
+    fn format_speech_error(&self, err: &nanatype_speech::Error) -> String {
+        if err.detail.is_empty() {
+            self.ui.now_t(err.key)
+        } else {
+            format!("{}: {}", self.ui.now_t(err.key), err.detail)
+        }
+    }
+
+    fn finish_speech_job(
+        &mut self,
+        job_id: u64,
+        ok_key: &'static str,
+        result: std::result::Result<(), nanatype_speech::Error>,
+    ) {
+        if job_id != self.session.speech.download_job_id {
+            return;
+        }
+        self.session.speech.download_cancel = None;
+        self.session.speech.state.downloading = None;
+        refresh_preset_flags(&mut self.session.speech.state, &self.shell.paths.data);
+        match result {
+            Ok(()) => self.notice(self.ui.now_t(ok_key), false),
+            Err(err) if err.key != "speech-download-cancelled" => {
+                self.notice(self.format_speech_error(&err), true);
+            }
+            Err(_) => {}
+        }
+    }
+
+    pub(crate) fn import_speech_archive(&mut self, path: PathBuf) {
+        if self.session.speech.state.downloading.is_some() {
+            return;
+        }
+        let preset = self.settings.speech.preset;
+        let (job_id, cancel) = self.begin_speech_job(preset, DownloadStage::Extracting);
         let data_dir = self.shell.paths.data.clone();
         let ctx = self.ctx.clone();
         let spawn = std::thread::Builder::new()
@@ -469,9 +513,7 @@ impl App {
                 ctx.dispatch(Msg::Speech(SpeechMsg::ImportFinished(job_id, preset, res)));
             });
         if let Err(e) = spawn {
-            self.session.speech.download_cancel = None;
-            self.session.speech.state.downloading = None;
-            self.notice(e.to_string(), true);
+            self.abort_speech_job(e);
         }
         self.publish_speech();
     }
@@ -480,19 +522,7 @@ impl App {
         if self.session.speech.state.downloading.is_some() {
             return;
         }
-        self.session.speech.download_job_id = self.session.speech.download_job_id.wrapping_add(1);
-        let job_id = self.session.speech.download_job_id;
-        let cancel = Arc::new(AtomicBool::new(false));
-        self.session.speech.download_cancel = Some(cancel.clone());
-        self.session.speech.state.error = None;
-        self.session.speech.state.downloading = Some(DownloadProgress {
-            preset,
-            stage: DownloadStage::Probing,
-            downloaded_bytes: 0,
-            total_bytes: catalog::preset_estimated_bytes(preset),
-            bytes_per_sec: 0,
-            source_label: String::new(),
-        });
+        let (job_id, cancel) = self.begin_speech_job(preset, DownloadStage::Probing);
         let data_dir = self.shell.paths.data.clone();
         let opts = self.download_options();
         let ctx = self.ctx.clone();
@@ -509,9 +539,7 @@ impl App {
                 )));
             });
         if let Err(e) = spawn {
-            self.session.speech.download_cancel = None;
-            self.session.speech.state.downloading = None;
-            self.notice(e.to_string(), true);
+            self.abort_speech_job(e);
             self.publish_speech();
         }
     }
@@ -557,12 +585,7 @@ impl App {
                     self.session.speech.controller.stop();
                 }
                 if let Err(e) = catalog::delete_preset(&self.shell.paths.data, preset) {
-                    let text = if e.detail.is_empty() {
-                        self.ui.now_t(e.key)
-                    } else {
-                        format!("{}: {}", self.ui.now_t(e.key), e.detail)
-                    };
-                    self.notice(text, true);
+                    self.notice(self.format_speech_error(&e), true);
                 }
                 refresh_preset_flags(&mut self.session.speech.state, &self.shell.paths.data);
             }
@@ -585,44 +608,10 @@ impl App {
                 self.session.speech.state.downloading = Some(prog);
             }
             SpeechMsg::DownloadFinished(job_id, _preset, result) => {
-                if job_id != self.session.speech.download_job_id {
-                    return;
-                }
-                self.session.speech.download_cancel = None;
-                self.session.speech.state.downloading = None;
-                refresh_preset_flags(&mut self.session.speech.state, &self.shell.paths.data);
-                match result {
-                    Ok(()) => self.notice(self.ui.now_t("speech-download-success"), false),
-                    Err(err) if err.key != "speech-download-cancelled" => {
-                        let msg = if err.detail.is_empty() {
-                            self.ui.now_t(err.key)
-                        } else {
-                            format!("{}: {}", self.ui.now_t(err.key), err.detail)
-                        };
-                        self.notice(msg, true);
-                    }
-                    Err(_) => {}
-                }
+                self.finish_speech_job(job_id, "speech-download-success", result);
             }
             SpeechMsg::ImportFinished(job_id, _preset, result) => {
-                if job_id != self.session.speech.download_job_id {
-                    return;
-                }
-                self.session.speech.download_cancel = None;
-                self.session.speech.state.downloading = None;
-                refresh_preset_flags(&mut self.session.speech.state, &self.shell.paths.data);
-                match result {
-                    Ok(()) => self.notice(self.ui.now_t("speech-import-success"), false),
-                    Err(err) if err.key != "speech-download-cancelled" => {
-                        let msg = if err.detail.is_empty() {
-                            self.ui.now_t(err.key)
-                        } else {
-                            format!("{}: {}", self.ui.now_t(err.key), err.detail)
-                        };
-                        self.notice(msg, true);
-                    }
-                    Err(_) => {}
-                }
+                self.finish_speech_job(job_id, "speech-import-success", result);
             }
             SpeechMsg::RefreshStyleFromHistory => self.mine_speech_style_from_history(),
             SpeechMsg::StyleMined(epoch, mined) => {
@@ -671,7 +660,7 @@ impl App {
             }
             SpeechMsg::OpenWebBridge => {
                 if let Some(url) = &self.session.speech.state.web_bridge_url {
-                    crate::services::open_url(url);
+                    crate::shell::open_url(url);
                 }
             }
             SpeechMsg::Event(generation, event) => {
@@ -696,7 +685,7 @@ impl App {
                         }
                     }
                     Event::WebBridge(url) => {
-                        crate::services::open_url(&url);
+                        crate::shell::open_url(&url);
                         self.session.speech.state.web_bridge_url = Some(url);
                     }
                     Event::Ready(backend) => {

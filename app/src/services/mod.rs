@@ -9,6 +9,3 @@ pub mod tray;
 #[cfg(feature = "updates")]
 pub mod updater;
 pub mod watch;
-
-pub use crate::shell::{open_url, reveal};
-pub use crate::{instance, media};

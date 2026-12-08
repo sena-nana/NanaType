@@ -9,14 +9,18 @@ pub const BLIVECHAT_PORT: u16 = 12450;
 pub const COMET_PORT: u16 = 19400;
 pub const LAPLACE_URL: &str = "ws://127.0.0.1:9696/";
 
+/// NanaLive's control API port.
+pub const NANALIVE_PORT: u16 = 8312;
+
+/// VTube Studio / NanaLive plugin bridge configuration.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct VtsSettings {
+pub struct AvatarBridgeSettings {
     pub enabled: bool,
     pub port: u16,
-    /// Plugin token granted by VTube Studio.
+    /// Plugin token granted by the avatar application.
     pub token: Option<String>,
-    /// Expression name → VTube Studio hotkey id.
+    /// Expression name → hotkey id.
     pub expressions: BTreeMap<String, String>,
     /// Move the model's mouth while the speaker is talking.
     pub lip_sync: bool,
@@ -28,8 +32,8 @@ pub struct VtsSettings {
     pub reset_expressions: VtsReset,
 }
 
-impl Default for VtsSettings {
-    fn default() -> Self {
+impl AvatarBridgeSettings {
+    pub fn vts_default() -> Self {
         Self {
             enabled: false,
             port: 8001,
@@ -41,34 +45,8 @@ impl Default for VtsSettings {
             reset_expressions: VtsReset::LineEnd,
         }
     }
-}
 
-/// NanaLive's control API port.
-pub const NANALIVE_PORT: u16 = 8312;
-
-/// NanaLive, as a plugin on its control API: the same markers and lip sync
-/// as VTube Studio.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct NanaLiveSettings {
-    pub enabled: bool,
-    pub port: u16,
-    /// Plugin token approved on NanaLive's plugin page.
-    pub token: Option<String>,
-    /// Expression name → NanaLive hotkey id.
-    pub expressions: BTreeMap<String, String>,
-    /// Move the model's mouth while the speaker is talking.
-    pub lip_sync: bool,
-    /// The Live2D parameter lip sync writes.
-    pub mouth_param: String,
-    /// How far the mouth opens (the parameter's peak value).
-    pub mouth_amp: f32,
-    /// When expressions turned on by a line are turned off again.
-    pub reset_expressions: VtsReset,
-}
-
-impl Default for NanaLiveSettings {
-    fn default() -> Self {
+    pub fn nanalive_default() -> Self {
         Self {
             enabled: false,
             port: NANALIVE_PORT,
@@ -80,6 +58,57 @@ impl Default for NanaLiveSettings {
             reset_expressions: VtsReset::LineEnd,
         }
     }
+}
+
+impl Default for AvatarBridgeSettings {
+    fn default() -> Self {
+        Self::vts_default()
+    }
+}
+
+fn deserialize_nanalive<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<AvatarBridgeSettings, D::Error> {
+    #[derive(Default, Deserialize)]
+    #[serde(default)]
+    struct AvatarBridgePartial {
+        enabled: Option<bool>,
+        port: Option<u16>,
+        token: Option<String>,
+        expressions: Option<BTreeMap<String, String>>,
+        lip_sync: Option<bool>,
+        mouth_param: Option<String>,
+        mouth_amp: Option<f32>,
+        reset_expressions: Option<VtsReset>,
+    }
+
+    let partial = AvatarBridgePartial::deserialize(deserializer)?;
+    let mut base = AvatarBridgeSettings::nanalive_default();
+    if let Some(v) = partial.enabled {
+        base.enabled = v;
+    }
+    if let Some(v) = partial.port {
+        base.port = v;
+    }
+    if partial.token.is_some() {
+        base.token = partial.token;
+    }
+    if let Some(v) = partial.expressions {
+        base.expressions = v;
+    }
+    if let Some(v) = partial.lip_sync {
+        base.lip_sync = v;
+    }
+    if let Some(v) = partial.mouth_param {
+        base.mouth_param = v;
+    }
+    if let Some(v) = partial.mouth_amp {
+        base.mouth_amp = v;
+    }
+    if let Some(v) = partial.reset_expressions {
+        base.reset_expressions = v;
+    }
+    Ok(base)
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -298,11 +327,15 @@ impl ChatSource {
     pub const ALL: &[Self] = &[Self::Bilibili, Self::Twitch, Self::OtherPlatforms];
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Integrations {
-    pub vts: VtsSettings,
-    pub nanalive: NanaLiveSettings,
+    pub vts: AvatarBridgeSettings,
+    #[serde(
+        default = "AvatarBridgeSettings::nanalive_default",
+        deserialize_with = "deserialize_nanalive"
+    )]
+    pub nanalive: AvatarBridgeSettings,
     pub osc: OscSettings,
     pub websocket: WsSettings,
     pub chat: ChatSettings,
@@ -311,6 +344,23 @@ pub struct Integrations {
     pub laplace: LaplaceSettings,
     pub comet: CometSettings,
     pub twitch: TwitchSettings,
+}
+
+impl Default for Integrations {
+    fn default() -> Self {
+        Self {
+            vts: AvatarBridgeSettings::vts_default(),
+            nanalive: AvatarBridgeSettings::nanalive_default(),
+            osc: OscSettings::default(),
+            websocket: WsSettings::default(),
+            chat: ChatSettings::default(),
+            bilibili: BilibiliSettings::default(),
+            blivechat: BlivechatSettings::default(),
+            laplace: LaplaceSettings::default(),
+            comet: CometSettings::default(),
+            twitch: TwitchSettings::default(),
+        }
+    }
 }
 
 impl Integrations {

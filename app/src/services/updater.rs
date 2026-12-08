@@ -113,39 +113,7 @@ fn installed() -> bool {
 pub fn install(path: &Path, kind: Kind) -> std::io::Result<bool> {
     match kind {
         Kind::Installer => {
-            #[cfg(windows)]
-            {
-                use windows::Win32::UI::Shell::ShellExecuteW;
-                use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-                use windows::core::{HSTRING, PCWSTR, w};
-                let file = HSTRING::from(path.as_os_str());
-                // SAFETY: every string outlives the ShellExecuteW call.
-                let code = unsafe {
-                    ShellExecuteW(
-                        None,
-                        w!("open"),
-                        &file,
-                        PCWSTR::null(),
-                        PCWSTR::null(),
-                        SW_SHOWNORMAL,
-                    )
-                };
-                if code.0 as isize <= 32 {
-                    let last = std::io::Error::last_os_error();
-                    if last.raw_os_error() == Some(1223) || code.0 as isize == 5 {
-                        return Err(std::io::Error::new(
-                            std::io::ErrorKind::Interrupted,
-                            "UAC cancelled",
-                        ));
-                    }
-                    return Err(std::io::Error::new(
-                        std::io::ErrorKind::PermissionDenied,
-                        format!("ShellExecuteW failed ({})", code.0 as isize),
-                    ));
-                }
-            }
-            #[cfg(not(windows))]
-            std::process::Command::new(path).spawn()?;
+            crate::shell::launch_installer(path)?;
             Ok(true)
         }
         Kind::Dmg => {
@@ -155,7 +123,7 @@ pub fn install(path: &Path, kind: Kind) -> std::io::Result<bool> {
         }
         _ => {
             if let Some(dir) = path.parent() {
-                super::reveal(dir);
+                crate::shell::reveal(dir);
             }
             Ok(false)
         }

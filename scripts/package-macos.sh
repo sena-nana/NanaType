@@ -39,7 +39,7 @@ exe="$root/target/$profile/$binary"
 cargo fetch --locked
 
 # Licences, collected before nana-packager inventories the bundle.
-python3 scripts/macos-licenses.py "$target" target/licenses/THIRD_PARTY_LICENSES.txt "$package"
+python3 scripts/macos-licenses.py "$target" target/licenses/THIRD_PARTY_LICENSES.txt
 
 # The built-in skins ship as a folder in the bundle's resources, not in the
 # executable (which keeps only the default skin, as a fallback). The SVG design

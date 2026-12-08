@@ -11,7 +11,7 @@ use super::Ui;
 use super::top_bar::overlay_card_shell_with_footer;
 use crate::msg::{Msg, WindowMsg};
 use crate::ui::InputPopupPanel;
-use crate::ui::kit::{self, Type, gap, icon, inset};
+use crate::ui::kit::{self, Type, gap, inset};
 use crate::ui::settings::controls;
 
 /// Opacity range bounds (percentage) for the Input window slider.
@@ -104,7 +104,7 @@ pub(super) fn card(ui: Ui) -> AnyView {
     )
     .key("input-quick-playbook")
     .on_cx(move |_, _: &Activate, cx| {
-        InputPopupPanel::Playbook.show(ui, cx);
+        InputPopupPanel::Playbook.show(cx);
     });
 
     let cheatsheet_btn = widget(
@@ -115,7 +115,7 @@ pub(super) fn card(ui: Ui) -> AnyView {
     )
     .key("input-quick-cheatsheet")
     .on_cx(move |_, _: &Activate, cx| {
-        InputPopupPanel::CheatSheet.show(ui, cx);
+        InputPopupPanel::CheatSheet.show(cx);
     });
 
     let reopen_onboarding_btn = widget(
@@ -129,18 +129,12 @@ pub(super) fn card(ui: Ui) -> AnyView {
         cx.dispatch_program_all(Msg::Window(WindowMsg::RestartOnboarding));
     });
 
-    let full_settings_btn = widget(
-        Button::new(ui.now_t("wb-open-full-settings"))
-            .icon(ti::EXTERNAL_LINK)
-            .icon_size(icon::SM)
-            .kind(ButtonKind::Ghost)
-            .size(ControlSize::Small),
-    )
-    .key("input-quick-open-settings")
-    .on_cx(move |_, _: &Activate, cx| {
-        InputPopupPanel::None.show(ui, cx);
-        cx.dispatch_program_all(Msg::Window(WindowMsg::OpenSettings));
-    });
+    let full_settings_btn =
+        kit::settings_link_button(ui.now_t("wb-open-full-settings"), move |cx| {
+            InputPopupPanel::None.show(cx);
+            cx.dispatch_program_all(Msg::Window(WindowMsg::OpenSettings));
+        })
+        .key("input-quick-open-settings");
 
     let help_card = widget(kit::card_frame(RadiusTier::Lg).width(LengthSpec::Fill)).children(
         widget(

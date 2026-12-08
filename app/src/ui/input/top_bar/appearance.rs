@@ -72,24 +72,7 @@ pub(in crate::ui::input) fn appearance_card(ui: Ui) -> AnyView {
                     let id_for_check = id.clone();
                     let id_for_style = id.clone();
                     let initial_active = ui.settings.with_untracked(|s| s.skin.id == id);
-                    let backdrop = BackgroundImage::url(kit::checker_url(*dark));
-                    let well = widget(
-                        Stack::row(0.0)
-                            .width(LengthSpec::Fill)
-                            .height(LengthSpec::Px(SKIN_THUMB_H))
-                            .align(AlignSpec::Center)
-                            .justify(JustifySpec::Center)
-                            .radius(RadiusTier::Sm)
-                            .with_layout(move |l| {
-                                l.position = PositionSpec::Relative;
-                                l.overflow_x = OverflowSpec::Hidden;
-                                l.overflow_y = OverflowSpec::Hidden;
-                                l.paint.background_layers = vec![backdrop];
-                            }),
-                    )
-                    .children(crate::ui::settings::skin_grid::miniature(
-                        &crate::ui::settings::skin_grid::thumb(row),
-                    ));
+                    let well = crate::ui::settings::skin_grid::thumb_well(row, SKIN_THUMB_H, *dark);
 
                     let label_row = widget(
                         Stack::row(0.0)
@@ -252,38 +235,24 @@ pub(in crate::ui::input) fn appearance_card(ui: Ui) -> AnyView {
     )
     .children((
         kit::spacer(),
-        widget(
-            Button::new(ui.now_t("wb-open-profiles-settings"))
-                .icon(ti::EXTERNAL_LINK)
-                .icon_size(icon::SM)
-                .kind(ButtonKind::Ghost)
-                .size(ControlSize::Small),
-        )
-        .key("input-appearance-open-profiles")
-        .on_cx(move |_, _: &Activate, cx| {
-            InputPopupPanel::None.show(ui, cx);
+        kit::settings_link_button(ui.now_t("wb-open-profiles-settings"), move |cx| {
+            InputPopupPanel::None.show(cx);
             cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
                 page: Page::RolesProfiles,
                 subtab: 0,
                 advanced: false,
             }));
-        }),
-        widget(
-            Button::new(ui.now_t("wb-open-skins-settings"))
-                .icon(ti::EXTERNAL_LINK)
-                .icon_size(icon::SM)
-                .kind(ButtonKind::Ghost)
-                .size(ControlSize::Small),
-        )
-        .key("input-appearance-open-skins")
-        .on_cx(move |_, _: &Activate, cx| {
-            InputPopupPanel::None.show(ui, cx);
+        })
+        .key("input-appearance-open-profiles"),
+        kit::settings_link_button(ui.now_t("wb-open-skins-settings"), move |cx| {
+            InputPopupPanel::None.show(cx);
             cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
                 page: Page::LookPlayback,
                 subtab: 0,
                 advanced: false,
             }));
-        }),
+        })
+        .key("input-appearance-open-skins"),
     ))
     .into_any();
 
@@ -454,22 +423,15 @@ pub(in crate::ui::input) fn character_card(ui: Ui) -> AnyView {
     )
     .children((
         widget(Stack::spacer()),
-        widget(
-            Button::new(ui.now_t("wb-open-characters-settings"))
-                .icon(ti::EXTERNAL_LINK)
-                .icon_size(icon::SM)
-                .kind(ButtonKind::Ghost)
-                .size(ControlSize::Small),
-        )
-        .key("input-character-open-settings")
-        .on_cx(move |_, _: &Activate, cx| {
-            InputPopupPanel::None.show(ui, cx);
+        kit::settings_link_button(ui.now_t("wb-open-characters-settings"), move |cx| {
+            InputPopupPanel::None.show(cx);
             cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
                 page: Page::RolesProfiles,
                 subtab: 0,
                 advanced: false,
             }));
-        }),
+        })
+        .key("input-character-open-settings"),
     ))
     .into_any();
 
@@ -568,7 +530,7 @@ pub(in crate::ui::input) fn mode_card(ui: Ui) -> AnyView {
                     )),
                 )
                 .on_cx(move |_, _: &Activate, cx| {
-                    InputPopupPanel::None.show(ui, cx);
+                    InputPopupPanel::None.show(cx);
                     cx.dispatch_program_all(controls::edit(move |s| s.general.input_mode = mode));
                     if mode == InputMode::Script {
                         cx.dispatch_program_all(Msg::Window(WindowMsg::Show(WindowKind::Script)));

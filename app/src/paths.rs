@@ -53,16 +53,6 @@ impl Paths {
             .map_or_else(|_| Self::fallback(), |p| (&p).into())
     }
 
-    /// The layout of a portable NanaType whose data folder is `data`.
-    pub fn in_data_dir(data: PathBuf) -> Self {
-        Self {
-            config: data.join("config"),
-            cache: data.join("cache"),
-            logs: data.join("logs"),
-            data,
-        }
-    }
-
     pub fn settings(&self) -> PathBuf {
         self.config.join("settings.json")
     }

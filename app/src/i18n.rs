@@ -64,14 +64,14 @@ impl Locale {
             .find(|l| l.tag().eq_ignore_ascii_case(tag))
     }
 
-    /// The Fluent sources this build carries for the locale.
-    fn sources(self) -> Vec<&'static str> {
-        vec![match self {
+    /// The Fluent source this build carries for the locale.
+    fn source(self) -> &'static str {
+        match self {
             Self::ZhCn => include_str!("../locales/zh-CN.ftl"),
             Self::ZhTw => include_str!("../locales/zh-TW.ftl"),
             Self::EnUs => include_str!("../locales/en-US.ftl"),
             Self::JaJp => include_str!("../locales/ja-JP.ftl"),
-        }]
+        }
     }
 
     /// The supported locale for a user who reads `preferred` (BCP-47 tags,
@@ -137,63 +137,40 @@ macro_rules! num_arg {
 }
 num_arg!(u8, u16, u32, u64, usize, i32, i64, f32, f64);
 
+#[derive(Default)]
 pub struct I18n {
-    locale: Locale,
     bundles: [OnceLock<FluentBundle<FluentResource>>; Locale::ALL.len()],
 }
 
 impl fmt::Debug for I18n {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("I18n")
-            .field("locale", &self.locale)
-            .finish()
+        f.debug_struct("I18n").finish()
     }
 }
 
 fn bundle(locale: Locale) -> FluentBundle<FluentResource> {
-    bundle_of(locale, locale.sources())
+    bundle_from_source(locale, locale.source())
 }
 
-fn bundle_of(locale: Locale, sources: Vec<&'static str>) -> FluentBundle<FluentResource> {
+fn bundle_from_source(locale: Locale, source: &'static str) -> FluentBundle<FluentResource> {
     let id: LanguageIdentifier = locale.tag().parse().expect("static locale tags parse");
     let mut bundle = FluentBundle::new_concurrent(vec![id]);
     bundle.set_use_isolating(false);
-    for source in sources {
-        let resource = FluentResource::try_new(source.to_owned())
-            .unwrap_or_else(|(_, errors)| panic!("{locale}.ftl does not parse: {errors:?}"));
-        bundle
-            .add_resource(resource)
-            .unwrap_or_else(|errors| panic!("{locale}.ftl has duplicate keys: {errors:?}"));
-    }
+    let resource = FluentResource::try_new(source.to_owned())
+        .unwrap_or_else(|(_, errors)| panic!("{locale}.ftl does not parse: {errors:?}"));
+    bundle
+        .add_resource(resource)
+        .unwrap_or_else(|errors| panic!("{locale}.ftl has duplicate keys: {errors:?}"));
     bundle
 }
 
 impl I18n {
-    pub fn new(locale: Locale) -> Self {
-        Self {
-            locale,
-            bundles: [const { OnceLock::new() }; Locale::ALL.len()],
-        }
+    pub fn new() -> Self {
+        Self::default()
     }
 
     fn bundle_for(&self, locale: Locale) -> &FluentBundle<FluentResource> {
         self.bundles[locale.index()].get_or_init(|| bundle(locale))
-    }
-
-    pub fn locale(&self) -> Locale {
-        self.locale
-    }
-
-    pub fn set_locale(&mut self, locale: Locale) {
-        self.locale = locale;
-    }
-
-    pub fn t(&self, key: &str) -> String {
-        self.format_in(self.locale, key, None)
-    }
-
-    pub fn tr(&self, key: &str, args: &[(&str, Arg<'_>)]) -> String {
-        self.tr_in(self.locale, key, args)
     }
 
     /// Format in `locale` regardless of the current one (UI bindings pass the
@@ -214,7 +191,7 @@ impl I18n {
     }
 
     pub fn has(&self, key: &str) -> bool {
-        self.bundle_for(self.locale).has_message(key)
+        self.bundle_for(Locale::ZhCn).has_message(key)
     }
 
     fn format_in(&self, locale: Locale, key: &str, args: Option<&FluentArgs<'_>>) -> String {
@@ -266,7 +243,7 @@ pub fn framework_strings(locale: Locale) -> Arc<nana_ui_core::FrameworkStrings> 
             .into_iter()
             .filter_map(|l| {
                 l.framework_source()
-                    .map(|source| bundle_of(l, vec![source]))
+                    .map(|source| bundle_from_source(l, source))
             })
             .collect();
         for key in nana_ui_core::FrameworkStrings::KEYS {
@@ -323,18 +300,16 @@ fn pattern_vars(pattern: &fluent_syntax::ast::Pattern<&str>) -> Vec<String> {
 
 /// Message ids and their variables in a locale source, for completeness tests.
 pub fn catalog(locale: Locale) -> Vec<(String, Vec<String>)> {
-    catalog_of(locale.sources())
+    catalog_of(locale.source())
 }
 
-fn catalog_of(sources: Vec<&'static str>) -> Vec<(String, Vec<String>)> {
+fn catalog_of(source: &'static str) -> Vec<(String, Vec<String>)> {
     use fluent_syntax::ast::Entry;
     use fluent_syntax::parser::parse;
 
-    let resources = sources
-        .iter()
-        .map(|source| parse(*source).expect("locale parses"));
+    let resource = parse(source).expect("locale parses");
     let mut out = Vec::new();
-    for entry in resources.flat_map(|resource| resource.body) {
+    for entry in resource.body {
         if let Entry::Message(message) = entry {
             for attr in &message.attributes {
                 out.push((
@@ -381,36 +356,46 @@ mod tests {
 
     #[test]
     fn lookups_format_and_fall_back() {
-        let mut i18n = I18n::new(Locale::EnUs);
+        let i18n = I18n::new();
         // Bundles initialize lazily per locale.
         assert!(i18n.bundles.iter().all(|slot| slot.get().is_none()));
-        assert_eq!(i18n.t("common-cancel"), "Cancel");
+        assert_eq!(i18n.t_in(Locale::EnUs, "common-cancel"), "Cancel");
         assert!(i18n.bundles[Locale::EnUs.index()].get().is_some());
         assert!(i18n.bundles[Locale::ZhCn.index()].get().is_none());
         assert_eq!(
-            i18n.tr("marker-wait", &[("ms", 500.into())]),
+            i18n.tr_in(Locale::EnUs, "marker-wait", &[("ms", 500.into())]),
             MARKER_WAIT_EN
         );
-        i18n.set_locale(Locale::ZhCn);
-        assert_eq!(i18n.tr("marker-wait", &[("ms", 500.into())]), "停 500ms");
-        assert_eq!(i18n.t("no-such-key"), "no-such-key");
+        assert_eq!(
+            i18n.tr_in(Locale::ZhCn, "marker-wait", &[("ms", 500.into())]),
+            "停 500ms"
+        );
+        assert_eq!(i18n.t_in(Locale::ZhCn, "no-such-key"), "no-such-key");
     }
 
     const MARKER_WAIT_EN: &str = "wait 500ms";
 
     #[test]
     fn app_strings_are_present() {
-        let i18n = I18n::new(Locale::EnUs);
+        let i18n = I18n::new();
         assert!(i18n.has("app-name"));
     }
 
     #[test]
     fn plurals_format() {
-        let mut i18n = I18n::new(Locale::EnUs);
-        assert_eq!(i18n.tr("history-count", &[("count", 1.into())]), "1 line");
-        assert_eq!(i18n.tr("history-count", &[("count", 3.into())]), "3 lines");
-        i18n.set_locale(Locale::ZhCn);
-        assert_eq!(i18n.tr("history-count", &[("count", 3.into())]), "3 条");
+        let i18n = I18n::new();
+        assert_eq!(
+            i18n.tr_in(Locale::EnUs, "history-count", &[("count", 1.into())]),
+            "1 line"
+        );
+        assert_eq!(
+            i18n.tr_in(Locale::EnUs, "history-count", &[("count", 3.into())]),
+            "3 lines"
+        );
+        assert_eq!(
+            i18n.tr_in(Locale::ZhCn, "history-count", &[("count", 3.into())]),
+            "3 条"
+        );
     }
 
     #[test]
@@ -454,11 +439,7 @@ mod tests {
         expected.sort();
         for locale in [Locale::ZhTw, Locale::EnUs, Locale::JaJp] {
             let source = locale.framework_source().expect("translated");
-            assert_eq!(
-                catalog_of(vec![source]),
-                expected,
-                "{locale} framework strings"
-            );
+            assert_eq!(catalog_of(source), expected, "{locale} framework strings");
         }
         assert!(Locale::ZhCn.framework_source().is_none());
     }

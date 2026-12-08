@@ -498,7 +498,7 @@ impl OutputTransport for SpoutTransport {
                 self.sender_recovered(kind);
                 continue;
             };
-            nanatype_diag::report!(crate::diag::SPOUT_FAILED, window = crate::diag::window(kind); "{detail}");
+            nanatype_diag::report!(crate::diag::SPOUT_FAILED, window = kind.diag_code(); "{detail}");
             self.sender_failed(kind, out, rsize, generation, key, now);
             updates.push((kind, crate::ui::link_text::spout_send(locale, key)));
         }

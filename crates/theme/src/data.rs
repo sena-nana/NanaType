@@ -198,7 +198,7 @@ pub fn split_reference(reference: &str) -> Result<(Option<&str>, &str), String> 
 pub fn resolve_data(files: &dyn SkinFiles, reference: &str) -> Result<(DataSpec, String), String> {
     let (package, id) = split_reference(reference)?;
     let manifest = match package {
-        Some(package) => resolve_manifest(files, package)?.0,
+        Some(package) => resolve_manifest(files, package)?,
         None => PackageManifest::read(files).map_err(|e| e.to_string())?,
     };
     let spec = manifest
@@ -217,19 +217,15 @@ pub fn resolve_data(files: &dyn SkinFiles, reference: &str) -> Result<(DataSpec,
 pub(crate) fn resolve_manifest(
     files: &dyn SkinFiles,
     package: &str,
-) -> Result<(PackageManifest, String), String> {
-    let prefix = format!("pkg:{package}/");
+) -> Result<PackageManifest, String> {
     let bytes = files
-        .read(&format!("{prefix}{PACKAGE_MANIFEST}"))
+        .read(&format!("pkg:{package}/{PACKAGE_MANIFEST}"))
         .map_err(|e| format!("{package}: {e}"))?;
     if bytes.len() > 64 * 1024 {
         return Err(format!("{package}: package.toml exceeds budget"));
     }
     let text = std::str::from_utf8(&bytes).map_err(|e| e.to_string())?;
-    Ok((
-        PackageManifest::parse(text).map_err(|e| e.to_string())?,
-        prefix,
-    ))
+    PackageManifest::parse(text).map_err(|e| e.to_string())
 }
 
 #[derive(Debug)]

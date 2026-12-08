@@ -1,5 +1,4 @@
 //! General's profiles and backup sections, and the import confirmation.
-use super::assets::remove_button;
 use super::*;
 use crate::msg::{BackupMsg, ProfileMsg};
 use nana_ui::runtime::{
@@ -159,24 +158,9 @@ fn profile_row(ui: Ui, id: String, active: bool) -> Row {
     // The one in use is the selected mark; any other switches to itself.
     let switch = {
         let id = id.clone();
-        let key = if active {
-            "profile-active"
-        } else {
-            "profile-switch"
-        };
-        let glyph = if active { ti::CIRCLE_CHECK } else { ti::CIRCLE };
-        widget(
-            IconButton::new(glyph, ui.now_t(key))
-                .size(ControlSize::Small)
-                .selected(active)
-                .with_tooltip(ui.now_t(key)),
-        )
-        .on_cx(move |_, _: &Activate, cx| {
-            if !active {
-                cx.dispatch_program_all(Msg::Profile(ProfileMsg::Switch(id.clone())))
-            }
+        active_circle_button(ui, active, "profile-active", "profile-switch", move || {
+            Msg::Profile(ProfileMsg::Switch(id.clone()))
         })
-        .into_any()
     };
     let update = {
         let id = id.clone();
@@ -190,11 +174,12 @@ fn profile_row(ui: Ui, id: String, active: bool) -> Row {
             Msg::Profile(ProfileMsg::Duplicate(id.clone()))
         })
     };
-    let delete = confirm(
+    let delete = confirm_icon(
         *ui,
+        ti::TRASH,
+        ui.now_t("assets-remove"),
         ui.now_t("profile-delete-confirm"),
         ui.now_t("assets-remove"),
-        move |armed| remove_button(ui, armed),
         move || Msg::Profile(ProfileMsg::Delete(id.clone())),
     );
     crate::ui::kit::line(rename, controls(vec![switch, update, duplicate, delete]))
@@ -237,19 +222,12 @@ pub(super) fn backup(ui: Ui) -> Vec<(Row, Shown)> {
                 ui,
                 "backup-reset",
                 Some("backup-reset-hint"),
-                confirm(
+                confirm_icon(
                     *ui,
+                    ti::RESTORE,
+                    ui.now_t("backup-reset-button"),
                     ui.now_t("backup-reset-confirm"),
                     ui.now_t("backup-reset-button"),
-                    move |armed| {
-                        widget(
-                            IconButton::new(ti::RESTORE, ui.now_t("backup-reset-button"))
-                                .size(ControlSize::Small)
-                                .with_tooltip(ui.now_t("backup-reset-button")),
-                        )
-                        .on(move |_: &Activate| armed.set(true))
-                        .into_any()
-                    },
                     || Msg::Backup(BackupMsg::Reset),
                 ),
             ),

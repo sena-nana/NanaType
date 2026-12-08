@@ -10,8 +10,9 @@ use nana_ui_core::{
     TextStrokeSpec,
 };
 use nanatype_theme::{
-    BorderStyleSpec, ColorRef, DecorSpec, GradientKind, GradientSpec, NineSlice, ShadowSpec,
-    ShapeSpec, Skin, TextShadowSpec as SkinShadow, TextStrokeSpec as SkinStroke,
+    BorderStyleSpec, ColorRef, DecorSpec, Dialogue, GradientKind, GradientSpec, NameplateSpec,
+    NineSlice, ShadowSpec, ShapeSpec, Skin, TextShadowSpec as SkinShadow,
+    TextStrokeSpec as SkinStroke,
 };
 
 use super::c;
@@ -393,11 +394,16 @@ impl Surface {
         radius: f32,
         border: Option<ColorRef>,
         border_width: f32,
+        materials_enabled: bool,
     ) -> Self {
         let widths = shape.border_widths(border_width);
         Self {
-            material: super::materials::resolve(skin, shape.material.as_deref()),
-            border_material: super::materials::resolve(skin, shape.border_material.as_deref()),
+            material: materials_enabled
+                .then(|| super::materials::resolve(skin, shape.material.as_deref()))
+                .flatten(),
+            border_material: materials_enabled
+                .then(|| super::materials::resolve(skin, shape.border_material.as_deref()))
+                .flatten(),
             contour: shape.contour,
             fill: fill.map(|f| c(skin.color(f))),
             gradient: shape.gradient.as_ref().map(|g| gradient(skin, g)),
@@ -414,9 +420,14 @@ impl Surface {
         }
     }
 
-    /// The dialogue box: fill, gradient, border, shadow layers, or a frame image.
-    pub fn dialogue_box(skin: &Skin, frame_url: Option<String>) -> Self {
-        let b = &skin.dialogue.box_;
+    /// The dialogue box for a pre-resolved [`Dialogue`], with optional shader materials.
+    pub fn dialogue_box_for(
+        skin: &Skin,
+        dialogue: &Dialogue,
+        frame_url: Option<String>,
+        materials_enabled: bool,
+    ) -> Self {
+        let b = &dialogue.box_;
         if b.shape.material.is_some() {
             let mut surface = Self::shaped(
                 skin,
@@ -425,6 +436,7 @@ impl Surface {
                 b.radius,
                 Some(b.border_color.into()),
                 b.border_width,
+                materials_enabled,
             );
             if b.frame.as_ref().is_some_and(|f| !f.fill) {
                 surface.frame = b
@@ -445,7 +457,7 @@ impl Surface {
                 }
                 // A procedural plate replaces the fill and keyline. Keep its
                 // authored external shadow, which lives outside the plate canvas.
-                if skin.has_dialogue_artwork() {
+                if dialogue.has_artwork() {
                     // The bitmap cuts retain their painted corner/header
                     // dimensions. They are not layout borders: artwork and
                     // native text share the original full border-box canvas.
@@ -463,7 +475,7 @@ impl Surface {
                 s
             })
             .unwrap_or_else(|| Self {
-                tail: skin.dialogue.tail.clone(),
+                tail: dialogue.tail.clone(),
                 shadows: shadows(skin, &b.shadow_layers()),
                 ..Self::shaped(
                     skin,
@@ -472,12 +484,22 @@ impl Surface {
                     b.radius,
                     Some(b.border_color.into()),
                     b.border_width,
+                    materials_enabled,
                 )
             })
     }
 
-    pub fn nameplate(skin: &Skin, frame_url: Option<String>) -> Self {
-        let p = &skin.dialogue.nameplate;
+    /// The dialogue box: fill, gradient, border, shadow layers, or a frame image.
+    pub fn dialogue_box(skin: &Skin, frame_url: Option<String>) -> Self {
+        Self::dialogue_box_for(skin, &skin.dialogue, frame_url, true)
+    }
+
+    pub fn nameplate_for(
+        skin: &Skin,
+        p: &NameplateSpec,
+        frame_url: Option<String>,
+        materials_enabled: bool,
+    ) -> Self {
         let s = Self::framed(p.frame.as_ref(), frame_url).unwrap_or_else(|| {
             Self::shaped(
                 skin,
@@ -486,12 +508,17 @@ impl Surface {
                 p.radius,
                 p.border_color,
                 p.border_width,
+                materials_enabled,
             )
         });
         Self {
             rotate_deg: p.rotate,
             ..s
         }
+    }
+
+    pub fn nameplate(skin: &Skin, frame_url: Option<String>) -> Self {
+        Self::nameplate_for(skin, &skin.dialogue.nameplate, frame_url, true)
     }
 
     /// A history bubble.
@@ -509,6 +536,7 @@ impl Surface {
                 h.bubble_radius,
                 h.bubble_border.map(ColorRef::from),
                 h.bubble_border_width,
+                true,
             );
             surface.gradient = frame_url
                 .map(|url| BackgroundImage::url_with_fit(url, BackgroundImageFit::Stretch));
@@ -529,6 +557,7 @@ impl Surface {
                 h.bubble_radius,
                 h.bubble_border.map(ColorRef::from),
                 h.bubble_border_width,
+                true,
             )
         })
     }
@@ -551,6 +580,7 @@ impl Surface {
             event.radius.unwrap_or(h.bubble_radius),
             event.border_color.or(h.bubble_border.map(ColorRef::from)),
             event.border_width.unwrap_or(h.bubble_border_width),
+            true,
         )
     }
 
@@ -564,6 +594,7 @@ impl Surface {
             p.radius,
             p.border_color,
             p.border_width,
+            true,
         ))
     }
 
@@ -577,6 +608,7 @@ impl Surface {
             p.radius,
             p.border_color,
             p.border_width,
+            true,
         ))
     }
 
@@ -593,6 +625,7 @@ impl Surface {
                 d.radius,
                 d.border_color,
                 d.border_width,
+                true,
             )
         }
     }

@@ -7,7 +7,6 @@
 use std::collections::HashMap;
 
 use crate::canvas::{self, Canvas};
-pub use crate::shell::{EDGE_SNAP_DISTANCE, configure_edge_snap, snap_rect_edges, tint_caption};
 use nana_ui::{MaterialEffect, WindowDescriptor, WindowHandle, WindowShadow};
 use nana_ui_platform::host::WindowCommand;
 use nana_ui_platform::{WindowId, WindowRole, WindowSurfacePreference};

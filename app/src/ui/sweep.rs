@@ -6,20 +6,21 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, Weak};
 use std::time::SystemTime;
 
+use nana_ui::runtime::CustomRenderNode;
 use nana_ui::runtime::view::{AnyView, IntoView, widget};
-use nana_ui::runtime::{
-    ComponentView, CustomRenderNode, GpuView, MutationQueue, NodeKind, StableNodeId, UiWorld,
-};
 use nana_ui::{
     DeviceGeneration, GpuTextureFormat, SceneGpuNode, SceneGpuPassContext, SceneGpuPrepareContext,
     SceneGpuRenderContext, SceneGpuRenderer, SceneGpuRendererRegistry, ScenePass,
     ScenePresentationProfile, wgpu,
 };
-use nana_ui_core::{LengthSpec, PointerEventsSpec, PositionSpec};
 use nanatype_theme::{ShapeCommand, SweepSpec};
 
 use super::effect_uniforms::f32_bytes;
-use super::effects::{DeviceGenerations, LruMap, linear};
+use super::effects::{
+    CustomGpuHandle, DeviceGenerations, LruMap, create_premultiplied_pipeline, custom_gpu_view,
+    draw_quad, linear, linear_sampler, pass_context, sampler_bgl_entry, texture_bgl_entry,
+    uniform_bgl_entry, upload_gpu_texture,
+};
 use super::surface::{Surface, SurfaceKind};
 
 pub(super) fn effective(spec: &SweepSpec) -> bool {
@@ -55,28 +56,10 @@ impl Drop for Material {
     }
 }
 
-#[derive(Clone, PartialEq)]
-struct SweepView {
-    base: GpuView,
-    material: Arc<Material>,
-}
-impl ComponentView for SweepView {
-    fn share_layouts(&mut self, share: &mut dyn FnMut(&mut Arc<nana_ui_core::LayoutStyle>)) {
-        self.base.share_layouts(share);
-    }
-    fn node_kind(&self) -> NodeKind {
-        self.base.node_kind()
-    }
-    fn project(&self, id: StableNodeId, world: &UiWorld, mutations: &mut MutationQueue) {
-        self.base.project(id, world, mutations);
-        mutations.set_custom_render(
-            id,
-            Some(CustomRenderNode::new(
-                RENDERER,
-                self.material.id.to_string(),
-                1,
-            )),
-        );
+impl CustomGpuHandle for Material {
+    const RENDERER: &'static str = RENDERER;
+    fn id(&self) -> u64 {
+        self.id
     }
 }
 
@@ -92,15 +75,7 @@ pub fn view(surface: Surface, spec: SweepSpec, animated: bool) -> AnyView {
         animated,
     });
     MATERIALS.insert(id, &material);
-    let mut base = GpuView::new(id);
-    let l = Arc::make_mut(&mut base.style.layout);
-    l.position = PositionSpec::Absolute;
-    l.offset_left = Some(LengthSpec::Px(0.0));
-    l.offset_top = Some(LengthSpec::Px(0.0));
-    l.width = Some(LengthSpec::Percent(100.0));
-    l.height = Some(LengthSpec::Percent(100.0));
-    l.pointer_events = Some(PointerEventsSpec::None);
-    widget(SweepView { base, material }).into_any()
+    widget(custom_gpu_view(material, 0.)).into_any()
 }
 
 /// The same registry is used by native windows, OBS output and snapshot tools.
@@ -209,111 +184,41 @@ impl State {
             let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("dialogue sweep"),
                 entries: &[
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 0,
-                        visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                        ty: wgpu::BindingType::Buffer {
-                            ty: wgpu::BufferBindingType::Uniform,
-                            has_dynamic_offset: false,
-                            min_binding_size: None,
-                        },
-                        count: None,
-                    },
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 1,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Texture {
-                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                            view_dimension: wgpu::TextureViewDimension::D2,
-                            multisampled: false,
-                        },
-                        count: None,
-                    },
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 2,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                        count: None,
-                    },
+                    uniform_bgl_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT, None),
+                    texture_bgl_entry(1, true),
+                    sampler_bgl_entry(2, true),
                 ],
             });
-            let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("dialogue sweep"),
-                source: wgpu::ShaderSource::Wgsl(
-                    format!(
-                        "{}\n{}",
-                        super::effects::FULLSCREEN_QUAD_WGSL,
-                        include_str!("sweep.wgsl")
-                    )
-                    .into(),
-                ),
-            });
-            let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("dialogue sweep"),
-                bind_group_layouts: &[Some(&layout)],
-                immediate_size: 0,
-            });
-            let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("dialogue sweep"),
-                layout: Some(&pl),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vertex_main"),
-                    buffers: &[],
-                    compilation_options: Default::default(),
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some("fragment_main"),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: context.target_format.wgpu(),
-                        blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                    compilation_options: Default::default(),
-                }),
-                primitive: Default::default(),
-                depth_stencil: None,
-                multisample: Default::default(),
-                multiview_mask: None,
-                cache: None,
-            });
+            let wgsl = format!(
+                "{}\n{}",
+                super::effects::FULLSCREEN_QUAD_WGSL,
+                include_str!("sweep.wgsl")
+            );
+            let pipeline = create_premultiplied_pipeline(
+                device,
+                "dialogue sweep",
+                &layout,
+                &wgsl,
+                "vertex_main",
+                "fragment_main",
+                &[],
+                context.target_format.wgpu(),
+            );
             Pipeline { pipeline, layout }
         });
         if let Some(work) = context.gpu_work {
             work.record_upload(mask_bytes);
             work.record_realloc();
         }
-        let texture = context
-            .gpu
-            .create_texture(&nana_ui::GpuTextureDescriptor {
-                label: Some("dialogue sweep coverage"),
-                width: extent[0],
-                height: extent[1],
-                format: GpuTextureFormat::R8_UNORM,
-                usage: nana_ui::GpuTextureUsages::SAMPLED | nana_ui::GpuTextureUsages::COPY_DST,
-            })
-            .ok()?;
-        context
-            .gpu
-            .write_texture(
-                &texture,
-                nana_ui::GpuTextureRegion {
-                    x: 0,
-                    y: 0,
-                    width: extent[0],
-                    height: extent[1],
-                },
-                &mask,
-                extent[0],
-            )
-            .ok()?;
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("dialogue sweep mask"),
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            ..Default::default()
-        });
+        let mask = upload_gpu_texture(
+            context.gpu,
+            "dialogue sweep coverage",
+            extent,
+            GpuTextureFormat::R8_UNORM,
+            &mask,
+            extent[0],
+        )?;
+        let sampler = linear_sampler(device, "dialogue sweep mask");
         let layout = pipeline.layout.clone();
         let pipeline = pipeline.pipeline.clone();
         self.masks.insert(
@@ -322,7 +227,7 @@ impl State {
                 material: Arc::downgrade(material),
                 uniforms: Default::default(),
                 layout,
-                mask: texture.wgpu_view().clone(),
+                mask,
                 sampler,
                 pipeline,
                 mask_bytes,
@@ -357,15 +262,7 @@ impl SceneGpuRenderer for SweepRenderer {
         );
     }
     fn render(&self, node: &SceneGpuNode, mut context: SceneGpuRenderContext<'_>) {
-        let pass_context = SceneGpuPassContext {
-            gpu: context.gpu,
-            target_format: context.target_format,
-            presentation: context.presentation,
-            bounds: context.bounds,
-            clip: context.clip,
-            dest_size: context.dest_size,
-            gpu_work: context.gpu_work,
-        };
+        let pass_context = pass_context(&context);
         context.with_pass("dialogue sweep", |pass| {
             self.draw_in_pass(node, pass, pass_context);
         });
@@ -440,7 +337,6 @@ impl SceneGpuRenderer for SweepRenderer {
             f32::from(c.a) / 255.0,
         ];
         let upload: [u8; 48] = f32_bytes(&values);
-        let interop = context.gpu.wgpu();
         let binding = prepared.uniforms.binding(
             context.gpu,
             &prepared.layout,
@@ -450,15 +346,7 @@ impl SceneGpuRenderer for SweepRenderer {
             upload.len(),
             None,
         );
-        interop.queue().write_buffer(&binding.buffer, 0, &upload);
-        if let Some(work) = context.gpu_work {
-            work.record_upload(upload.len());
-            work.record_draw_call();
-        }
-        let raw = pass.wgpu();
-        raw.set_pipeline(&prepared.pipeline);
-        raw.set_bind_group(0, &binding.group, &[]);
-        raw.draw(0..6, 0..1);
+        draw_quad(pass, &context, &prepared.pipeline, binding, &upload, None);
         true
     }
 }

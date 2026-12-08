@@ -69,7 +69,7 @@ impl App {
                     &self.ui.chat.twitch.get_untracked().account
                     && activation_page(uri)
                 {
-                    crate::services::open_url(uri);
+                    crate::shell::open_url(uri);
                 }
             }
             TwitchMsg::Refresh => {

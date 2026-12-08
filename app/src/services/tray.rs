@@ -554,7 +554,7 @@ mod tests {
 
     #[test]
     fn tooltips_name_mode_skin_lock_and_errors() {
-        let i18n = I18n::new(Locale::EnUs);
+        let i18n = I18n::new();
         let t = tooltip(&i18n, Locale::EnUs, InputMode::Mirror, "Halo", true, None);
         assert!(t.starts_with("NanaType — Live mirror · Halo"), "{t}");
         assert!(t.ends_with("🔒"), "{t}");

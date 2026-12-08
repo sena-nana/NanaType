@@ -20,14 +20,6 @@ pub enum DraftPolicy {
 }
 
 impl DraftPolicy {
-    pub fn from_sync(synchronizing: bool) -> Self {
-        if synchronizing {
-            Self::PlainTextOnly
-        } else {
-            Self::Rich
-        }
-    }
-
     pub fn is_plain_text_only(self) -> bool {
         matches!(self, Self::PlainTextOnly)
     }

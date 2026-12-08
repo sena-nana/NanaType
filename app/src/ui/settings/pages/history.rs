@@ -82,19 +82,12 @@ pub(super) fn history(ui: Ui) -> AnyView {
                     ui,
                     "history-session",
                     None,
-                    confirm(
+                    confirm_icon(
                         *ui,
+                        ti::ERASER,
+                        ui.now_t("history-clear"),
                         ui.now_t("history-clear-confirm"),
                         ui.now_t("history-clear"),
-                        move |armed| {
-                            widget(
-                                IconButton::new(ti::ERASER, ui.now_t("history-clear"))
-                                    .size(ControlSize::Small)
-                                    .with_tooltip(ui.now_t("history-clear")),
-                            )
-                            .on(move |_: &Activate| armed.set(true))
-                            .into_any()
-                        },
                         || Msg::Core(nanatype_core::Cmd::ClearHistory),
                     ),
                 ),
@@ -114,30 +107,10 @@ pub(super) fn history(ui: Ui) -> AnyView {
                         ui,
                         "chat-filter-kinds",
                         None,
-                        chip_toggles(
+                        chat_filter_chips(
                             ui,
-                            &[
-                                (
-                                    "chat-filter-text",
-                                    |s| s.history.chat.filter.text,
-                                    |s, v| s.history.chat.filter.text = v,
-                                ),
-                                (
-                                    "chat-filter-super-chat",
-                                    |s| s.history.chat.filter.super_chat,
-                                    |s, v| s.history.chat.filter.super_chat = v,
-                                ),
-                                (
-                                    "chat-filter-gift",
-                                    |s| s.history.chat.filter.gift,
-                                    |s, v| s.history.chat.filter.gift = v,
-                                ),
-                                (
-                                    "chat-filter-member",
-                                    |s| s.history.chat.filter.member,
-                                    |s, v| s.history.chat.filter.member = v,
-                                ),
-                            ],
+                            |s| &s.history.chat.filter,
+                            |s| &mut s.history.chat.filter,
                         ),
                     ),
                     None,
@@ -164,19 +137,12 @@ pub(super) fn history(ui: Ui) -> AnyView {
                         ui,
                         "danmaku-session",
                         None,
-                        confirm(
+                        confirm_icon(
                             *ui,
+                            ti::ERASER,
+                            ui.now_t("danmaku-clear"),
                             ui.now_t("danmaku-clear-confirm"),
                             ui.now_t("danmaku-clear"),
-                            move |armed| {
-                                widget(
-                                    IconButton::new(ti::ERASER, ui.now_t("danmaku-clear"))
-                                        .size(ControlSize::Small)
-                                        .with_tooltip(ui.now_t("danmaku-clear")),
-                                )
-                                .on(move |_: &Activate| armed.set(true))
-                                .into_any()
-                            },
                             || Msg::Core(nanatype_core::Cmd::ClearDanmaku),
                         ),
                     ),
@@ -500,19 +466,12 @@ fn viewer(ui: Ui, view: &archive::View, name: &str) -> Row {
         button(ui, "history-saved-export-srt", || {
             Msg::History(HistoryMsg::Export(archive::Format::Srt))
         }),
-        confirm(
+        confirm_icon(
             *ui,
+            ti::TRASH,
+            ui.now_t("history-saved-delete"),
             ui.now_t("history-saved-delete-confirm"),
             ui.now_t("history-saved-delete"),
-            move |armed| {
-                widget(
-                    IconButton::new(ti::TRASH, ui.now_t("history-saved-delete"))
-                        .size(ControlSize::Small)
-                        .with_tooltip(ui.now_t("history-saved-delete")),
-                )
-                .on(move |_: &Activate| armed.set(true))
-                .into_any()
-            },
             move || Msg::History(HistoryMsg::Delete(name.clone())),
         ),
     ));

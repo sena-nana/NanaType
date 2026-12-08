@@ -28,11 +28,11 @@ pub(super) fn register_sticker_drop(
         move |_, event: &nana_ui::runtime::FileDropEvent, cx| match event {
             nana_ui::runtime::FileDropEvent::Hovered { .. } => {
                 if ui.input.popup.get_untracked() != InputPopupPanel::Stickers {
-                    InputPopupPanel::Stickers.show(ui, cx);
+                    InputPopupPanel::Stickers.show(cx);
                 }
             }
             nana_ui::runtime::FileDropEvent::Dropped { paths, .. } => {
-                InputPopupPanel::Stickers.show(ui, cx);
+                InputPopupPanel::Stickers.show(cx);
                 cx.dispatch_program_all(Msg::Sticker(StickerMsg::ImportFolders(paths.to_vec())));
             }
             nana_ui::runtime::FileDropEvent::Left => {}
@@ -153,7 +153,7 @@ pub(super) fn phrases(ui: Ui) -> AnyView {
                         )
                         .key("input-phrases-empty-manage")
                         .on_cx(move |_, _: &Activate, cx| {
-                            InputPopupPanel::None.show(ui, cx);
+                            InputPopupPanel::None.show(cx);
                             cx.dispatch_program_all(open_assets_settings());
                         })
                         .into_any();
@@ -232,18 +232,11 @@ pub(super) fn phrases(ui: Ui) -> AnyView {
                 )
                 .children((
                     kit::spacer(),
-                    widget(
-                        Button::new(ui.now_t("dock-phrases-manage"))
-                            .icon(ti::EXTERNAL_LINK)
-                            .icon_size(icon::SM)
-                            .kind(ButtonKind::Ghost)
-                            .size(ControlSize::Small),
-                    )
-                    .key("input-phrases-manage")
-                    .on_cx(move |_, _: &Activate, cx| {
-                        InputPopupPanel::None.show(ui, cx);
+                    kit::settings_link_button(ui.now_t("dock-phrases-manage"), move |cx| {
+                        InputPopupPanel::None.show(cx);
                         cx.dispatch_program_all(open_assets_settings());
-                    }),
+                    })
+                    .key("input-phrases-manage"),
                 ))
                 .into_any()
             });

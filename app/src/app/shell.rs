@@ -14,7 +14,7 @@ use crate::services::hotkeys::Hotkeys;
 use crate::services::persist::Persist;
 use crate::services::tray::Tray;
 use crate::ui::feedback::ToastRequest;
-pub use crate::windows::{QuickBarState, WindowManager};
+use crate::windows::{QuickBarState, WindowManager};
 
 pub struct ShellState {
     pub paths: Paths,

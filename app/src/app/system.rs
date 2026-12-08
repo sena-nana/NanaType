@@ -11,15 +11,16 @@ use std::time::Duration;
 impl App {
     pub(super) fn record_hotkey(&mut self, action: Option<Shortcut>) {
         self.ui.settings_ui.recording.set(action);
-        self.apply_services();
+        self.apply_hotkeys();
     }
 
     pub(super) fn hotkey_captured(&mut self, hotkey: Hotkey) {
         if let Some(action) = self.ui.settings_ui.recording.get_untracked() {
             self.ui.settings_ui.recording.set(None);
             // A chord can belong to one action only.
-            self.edit(move |s| action.bind(s, Some(hotkey)));
-            self.apply_services();
+            if !self.edit(move |s| action.bind(s, Some(hotkey))) {
+                self.apply_hotkeys();
+            }
         }
     }
 
@@ -125,10 +126,10 @@ impl App {
         use nanatype_bridge::Sink;
         match sink {
             Sink::Vts if !self.settings.integrations.vts.enabled => {
-                self.edit(|s| s.integrations.vts.enabled = true)
+                self.edit(|s| s.integrations.vts.enabled = true);
             }
             Sink::NanaLive if !self.settings.integrations.nanalive.enabled => {
-                self.edit(|s| s.integrations.nanalive.enabled = true)
+                self.edit(|s| s.integrations.nanalive.enabled = true);
             }
             _ => {}
         }
@@ -183,7 +184,7 @@ impl App {
                     .unwrap_or_default();
                 let text = self.ui.tr("diagnostics-exported", &[("file", name.into())]);
                 self.notice(text, false);
-                crate::services::reveal(&self.shell.paths.logs);
+                crate::shell::reveal(&self.shell.paths.logs);
             }
             Err(e) => {
                 let text = self

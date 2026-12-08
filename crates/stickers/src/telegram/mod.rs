@@ -5,6 +5,7 @@ mod session;
 use super::{
     cache,
     definition::{self, Definition, Entry},
+    util,
 };
 use futures_util::FutureExt;
 use grammers_client::{
@@ -157,13 +158,24 @@ struct Worker {
     state: State,
 }
 
+impl Worker {
+    fn reset_session(&mut self) {
+        self.connection = None;
+        self.login = None;
+        self.password = None;
+    }
+}
+
+async fn timed<T>(future: impl Future<Output = T>) -> Result<T, String> {
+    tokio::time::timeout(Duration::from_secs(30), future)
+        .await
+        .map_err(|_| "Telegram request timed out".to_owned())
+}
+
 async fn request<T, E: std::fmt::Display>(
     future: impl Future<Output = Result<T, E>>,
 ) -> Result<T, String> {
-    tokio::time::timeout(Duration::from_secs(30), future)
-        .await
-        .map_err(|_| "Telegram request timed out".to_owned())?
-        .map_err(|e| e.to_string())
+    timed(future).await?.map_err(|e| e.to_string())
 }
 
 pub fn proxy(value: &str) -> Result<Option<String>, String> {
@@ -233,9 +245,7 @@ impl Worker {
             Err(_) => {
                 // Some login responses, e.g. paid SMS verification, are not
                 // handled by the client library yet. Keep retries available.
-                self.connection = None;
-                self.login = None;
-                self.password = None;
+                self.reset_session();
                 self.state.phase = Phase::Offline;
                 Err("Telegram login response is unsupported by this client; try the official Telegram app first".into())
             }
@@ -261,9 +271,7 @@ impl Worker {
                     return Err("Telegram API ID must be a positive number".into());
                 }
                 let proxy_url = proxy(&value)?;
-                self.connection = None;
-                self.login = None;
-                self.password = None;
+                self.reset_session();
                 self.state = State {
                     busy: true,
                     ..Default::default()
@@ -313,13 +321,7 @@ impl Worker {
                     .as_ref()
                     .ok_or("Connect to Telegram first")?;
                 let token = self.login.as_ref().ok_or("Request a login code first")?;
-                match tokio::time::timeout(
-                    Duration::from_secs(30),
-                    connection.client.sign_in(token, code.trim()),
-                )
-                .await
-                .map_err(|_| "Telegram request timed out")?
-                {
+                match timed(connection.client.sign_in(token, code.trim())).await? {
                     Ok(_) => {
                         self.state.phase = Phase::Ready;
                         self.login = None;
@@ -352,13 +354,7 @@ impl Worker {
                         .into(),
                     ),
                 };
-                match tokio::time::timeout(
-                    Duration::from_secs(30),
-                    connection.client.check_password(token, password),
-                )
-                .await
-                .map_err(|_| "Telegram request timed out")?
-                {
+                match timed(connection.client.check_password(token, password)).await? {
                     Ok(_) => self.state.phase = Phase::Ready,
                     Err(SignInError::InvalidPassword(token)) => {
                         self.password = Some(token);
@@ -506,12 +502,7 @@ async fn download(
     cancelled: &AtomicBool,
     progress: &impl Fn(usize, usize),
 ) -> Result<(), String> {
-    if let Ok(definition) = definition::load(root)
-        && definition
-            .entries
-            .iter()
-            .all(|e| definition::contained(root, &root.join(&e.path)).is_ok())
-    {
+    if util::is_installed_pack(root) {
         return Ok(());
     }
     let set = get_set(client, name).await?;
@@ -550,107 +541,94 @@ async fn install(
     }
     let parent = root.parent().ok_or("Missing Telegram download directory")?;
     fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    let stage = parent.join(format!("tg_{name}.part"));
-    if stage.exists() {
-        fs::remove_dir_all(&stage).map_err(|e| e.to_string())?;
-    }
-    fs::create_dir(&stage).map_err(|e| e.to_string())?;
-    let result = async {
-        let mut definition = Definition {
-            title: meta.title.clone(),
-            author: String::new(),
-            license: String::new(),
-            repository: Some(format!("https://t.me/addstickers/{name}")),
-            entries: Vec::new(),
-        };
-        let mut total_bytes = 0;
-        let total = set.documents.len();
-        progress(0, total);
-        for (i, document) in set.documents.into_iter().enumerate() {
-            if cancelled.load(Ordering::Relaxed) {
-                return Err("Cancelled".into());
-            }
-            let tl::enums::Document::Document(document) = document else {
-                return Err("Telegram sticker file missing".into());
-            };
-            let ext = match document.mime_type.as_str() {
-                "image/webp" => "webp",
-                "application/x-tgsticker" => "tgs",
-                "video/webm" => "webm",
-                _ => {
-                    return Err(format!(
-                        "Unsupported Telegram sticker format: {}",
-                        document.mime_type
-                    ));
-                }
-            };
-            if document.size <= 0 || document.size as u64 > cache::MAX_SOURCE {
-                return Err("Telegram sticker exceeds 8 MiB".into());
-            }
-            let title = document
-                .attributes
-                .iter()
-                .find_map(|a| {
-                    if let tl::enums::DocumentAttribute::Sticker(s) = a {
-                        Some(s.alt.clone())
-                    } else {
-                        None
-                    }
-                })
-                .filter(|title| !title.is_empty())
-                .unwrap_or_else(|| document.id.to_string());
-            let id = document.id.to_string();
-            let file = File(document);
-            let bytes = fetch(&file).await?;
-            if bytes.len() as i64 != file.0.size {
-                return Err("Incomplete Telegram sticker download".into());
-            }
-            total_bytes += bytes.len();
-            if total_bytes > 128 * 1024 * 1024 {
-                return Err("Telegram pack exceeds 128 MiB".into());
-            }
-            let path = PathBuf::from(format!("{id}.{ext}"));
-            fs::write(stage.join(&path), bytes).map_err(|e| e.to_string())?;
-            definition.entries.push(Entry {
-                lib: format!("tg_{name}"),
-                name: id,
-                title,
-                translations: BTreeMap::new(),
-                pack_title: meta.title.clone(),
-                path,
-                height_em: 1.6,
-            });
-            progress(i + 1, total);
-        }
-        fs::write(
-            stage.join(definition::MANIFEST),
-            serde_json::to_vec_pretty(&definition).map_err(|e| e.to_string())?,
-        )
-        .map_err(|e| e.to_string())?;
-        fs::write(
-            stage.join("SOURCE.txt"),
-            format!(
-                "{}\n{}\nSticker rights belong to their respective creators.\n",
-                meta.title,
-                definition.repository.as_deref().unwrap_or_default()
-            ),
-        )
-        .map_err(|e| e.to_string())?;
+    let stage = util::StageDir::new(parent.join(format!("tg_{name}.part")))?;
+    let mut definition = Definition {
+        title: meta.title.clone(),
+        author: String::new(),
+        license: String::new(),
+        repository: Some(format!("https://t.me/addstickers/{name}")),
+        entries: Vec::new(),
+    };
+    let mut total_bytes = 0;
+    let total = set.documents.len();
+    progress(0, total);
+    for (i, document) in set.documents.into_iter().enumerate() {
         if cancelled.load(Ordering::Relaxed) {
             return Err("Cancelled".into());
         }
-        if root.exists() {
-            return Err(
-                "Incomplete Telegram pack folder exists; move it aside before retrying".into(),
-            );
+        let tl::enums::Document::Document(document) = document else {
+            return Err("Telegram sticker file missing".into());
+        };
+        let ext = match document.mime_type.as_str() {
+            "image/webp" => "webp",
+            "application/x-tgsticker" => "tgs",
+            "video/webm" => "webm",
+            _ => {
+                return Err(format!(
+                    "Unsupported Telegram sticker format: {}",
+                    document.mime_type
+                ));
+            }
+        };
+        if document.size <= 0 || document.size as u64 > cache::MAX_SOURCE {
+            return Err("Telegram sticker exceeds 8 MiB".into());
         }
-        fs::rename(&stage, root).map_err(|e| e.to_string())
+        let title = document
+            .attributes
+            .iter()
+            .find_map(|a| {
+                if let tl::enums::DocumentAttribute::Sticker(s) = a {
+                    Some(s.alt.clone())
+                } else {
+                    None
+                }
+            })
+            .filter(|title| !title.is_empty())
+            .unwrap_or_else(|| document.id.to_string());
+        let id = document.id.to_string();
+        let file = File(document);
+        let bytes = fetch(&file).await?;
+        if bytes.len() as i64 != file.0.size {
+            return Err("Incomplete Telegram sticker download".into());
+        }
+        total_bytes += bytes.len();
+        if total_bytes > 128 * 1024 * 1024 {
+            return Err("Telegram pack exceeds 128 MiB".into());
+        }
+        let path = PathBuf::from(format!("{id}.{ext}"));
+        fs::write(stage.path().join(&path), bytes).map_err(|e| e.to_string())?;
+        definition.entries.push(Entry {
+            lib: format!("tg_{name}"),
+            name: id,
+            title,
+            translations: BTreeMap::new(),
+            pack_title: meta.title.clone(),
+            path,
+            height_em: 1.6,
+        });
+        progress(i + 1, total);
     }
-    .await;
-    if result.is_err() {
-        let _ = fs::remove_dir_all(&stage);
+    fs::write(
+        stage.path().join(definition::MANIFEST),
+        serde_json::to_vec_pretty(&definition).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())?;
+    fs::write(
+        stage.path().join("SOURCE.txt"),
+        format!(
+            "{}\n{}\nSticker rights belong to their respective creators.\n",
+            meta.title,
+            definition.repository.as_deref().unwrap_or_default()
+        ),
+    )
+    .map_err(|e| e.to_string())?;
+    if cancelled.load(Ordering::Relaxed) {
+        return Err("Cancelled".into());
     }
-    result
+    if root.exists() {
+        return Err("Incomplete Telegram pack folder exists; move it aside before retrying".into());
+    }
+    stage.commit(root)
 }
 
 #[cfg(test)]

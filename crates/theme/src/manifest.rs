@@ -156,15 +156,24 @@ impl Serialize for ColorRef {
     }
 }
 
+impl ColorRef {
+    pub fn parse(text: &str) -> Option<Self> {
+        let trimmed = text.trim();
+        if let Some(role) = ColorRole::parse(trimmed) {
+            return Some(Self::Role(role));
+        }
+        trimmed.parse::<Rgba8>().ok().map(Self::Rgba)
+    }
+}
+
 impl<'de> Deserialize<'de> for ColorRef {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let text = String::deserialize(deserializer)?;
-        if let Some(role) = ColorRole::parse(text.trim()) {
-            return Ok(Self::Role(role));
-        }
-        text.parse::<Rgba8>()
-            .map(Self::Rgba)
-            .map_err(|_| serde::de::Error::custom(format!("invalid colour `{text}`: use #rrggbb(aa) or one of box, border, accent, text, name, name_text")))
+        Self::parse(&text).ok_or_else(|| {
+            serde::de::Error::custom(format!(
+                "invalid colour `{text}`: use #rrggbb(aa) or one of box, border, accent, text, name, name_text"
+            ))
+        })
     }
 }
 
@@ -190,6 +199,16 @@ impl Serialize for Len {
     }
 }
 
+impl Len {
+    pub fn parse_percent(text: &str) -> Option<Self> {
+        text.trim()
+            .strip_suffix('%')
+            .and_then(|n| n.trim().parse::<f32>().ok())
+            .filter(|n| n.is_finite())
+            .map(Self::Percent)
+    }
+}
+
 impl<'de> Deserialize<'de> for Len {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         struct V;
@@ -208,11 +227,7 @@ impl<'de> Deserialize<'de> for Len {
                 Ok(Len::Px(v as f32))
             }
             fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Len, E> {
-                v.trim()
-                    .strip_suffix('%')
-                    .and_then(|n| n.trim().parse::<f32>().ok())
-                    .filter(|n| n.is_finite())
-                    .map(Len::Percent)
+                Len::parse_percent(v)
                     .ok_or_else(|| E::custom(format!("`{v}` is not a percentage like \"50%\"")))
             }
         }
@@ -1132,6 +1147,19 @@ pub struct Dialogue {
     /// The quoted chat message above a line that answers one.
     pub reply: ReplySpec,
     pub sweep: SweepSpec,
+}
+
+impl Dialogue {
+    /// Full authored dialogue artwork, either a static plate or a live effect.
+    pub fn has_artwork(&self) -> bool {
+        self.box_.frame.as_ref().is_some_and(|f| !f.layout_inset) || self.has_shader_artwork()
+    }
+
+    pub fn has_shader_artwork(&self) -> bool {
+        self.shader_effects
+            .iter()
+            .any(|e| e.target == crate::ShaderTarget::Artwork)
+    }
 }
 
 /// Optional light passing across the dialogue surface, beneath its text.
@@ -2084,16 +2112,7 @@ impl Skin {
 
     /// Full authored dialogue artwork, either a static plate or a live effect.
     pub fn has_dialogue_artwork(&self) -> bool {
-        self.dialogue
-            .box_
-            .frame
-            .as_ref()
-            .is_some_and(|f| !f.layout_inset)
-            || self
-                .dialogue
-                .shader_effects
-                .iter()
-                .any(|e| e.target == crate::ShaderTarget::Artwork)
+        self.dialogue.has_artwork()
     }
 
     pub fn display_name(&self, locale: &str) -> String {

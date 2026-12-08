@@ -119,15 +119,6 @@ pub fn settings_for(kind: WindowKind, s: &Settings) -> Option<&SpoutOutput> {
     }
 }
 
-pub fn settings_for_mut(kind: WindowKind, s: &mut Settings) -> Option<&mut SpoutOutput> {
-    match kind {
-        WindowKind::Display => Some(&mut s.output.display),
-        WindowKind::History => Some(&mut s.output.history),
-        WindowKind::Danmaku => Some(&mut s.output.danmaku),
-        _ => None,
-    }
-}
-
 /// Whether `kind`'s window has someone to show: always, except the separate
 /// danmaku window while `separate` is off.
 pub(crate) fn active_window(kind: WindowKind, s: &Settings) -> bool {

@@ -4,8 +4,7 @@
 //! it: message names, the plugin token popup, hotkeys of the current model
 //! and parameter injection.
 
-use std::net::{SocketAddr, TcpStream};
-use std::time::Duration;
+use std::net::TcpStream;
 
 use nanatype_model::LinkFault;
 use serde::Serialize;
@@ -14,7 +13,7 @@ use tungstenite::{Message, WebSocket};
 
 use crate::Sink;
 use crate::avatar::{
-    ACTIVE_READ, AvatarHotkey, Call, Hold, PLUGIN_DEVELOPER, PLUGIN_NAME, Protocol, Reply,
+    AvatarHotkey, Call, Hold, PLUGIN_DEVELOPER, PLUGIN_NAME, Protocol, Reply, connect_local_ws,
 };
 
 const API_NAME: &str = "VTubeStudioPublicAPI";
@@ -37,21 +36,7 @@ impl Protocol for Vts {
     const THREAD: &'static str = "nanatype-vts";
 
     fn connect(port: u16) -> Result<WebSocket<TcpStream>, LinkFault> {
-        let io = |e: std::io::Error| LinkFault::from_io(&e);
-        let addr = SocketAddr::from(([127, 0, 0, 1], port));
-        let stream = TcpStream::connect_timeout(&addr, Duration::from_secs(2)).map_err(io)?;
-        // Bound the handshake too: a port held by something else must not
-        // hang the client.
-        let timeout = Some(Duration::from_secs(2));
-        stream.set_read_timeout(timeout).map_err(io)?;
-        stream.set_write_timeout(timeout).map_err(io)?;
-        let (socket, _) = tungstenite::client(format!("ws://{addr}"), stream)
-            .map_err(LinkFault::from_handshake)?;
-        socket
-            .get_ref()
-            .set_read_timeout(Some(ACTIVE_READ))
-            .map_err(io)?;
-        Ok(socket)
+        connect_local_ws(port, None)
     }
 
     fn frame(kind: &str, id: &str, data: Value) -> Message {

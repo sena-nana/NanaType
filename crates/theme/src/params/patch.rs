@@ -138,11 +138,7 @@ impl PatchField for ColorRef {
         *self = match value {
             Resolved::Color(c) => ColorRef::Rgba(*c),
             Resolved::Enum { id, .. } | Resolved::Text(id) => {
-                if let Some(role) = ColorRole::parse(id.trim()) {
-                    ColorRef::Role(role)
-                } else {
-                    ColorRef::Rgba(id.parse::<Rgba8>().map_err(|_| leaf_err("color"))?)
-                }
+                ColorRef::parse(id).ok_or_else(|| leaf_err("color"))?
             }
             _ => return Err(leaf_err("color")),
         };
@@ -157,13 +153,9 @@ impl PatchField for Len {
         }
         *self = match value {
             Resolved::Number(v) => Len::Px(if integer { v.round() } else { *v }),
-            Resolved::Enum { id, .. } | Resolved::Text(id) => id
-                .trim()
-                .strip_suffix('%')
-                .and_then(|n| n.trim().parse::<f32>().ok())
-                .filter(|n| n.is_finite())
-                .map(Len::Percent)
-                .ok_or_else(|| leaf_err("length"))?,
+            Resolved::Enum { id, .. } | Resolved::Text(id) => {
+                Len::parse_percent(id).ok_or_else(|| leaf_err("length"))?
+            }
             _ => return Err(leaf_err("length")),
         };
         Ok(())

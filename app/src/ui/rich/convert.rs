@@ -516,9 +516,7 @@ fn style_back(
     };
     let mut style = Style::default();
     if let Some(c) = s.paint.color {
-        let [r, g, b, a] = c.to_srgb();
-        let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-        style.color = Some(Rgba8::rgba(q(r), q(g), q(b), q(a)));
+        style.color = Some(crate::skin_theme::rgba8_from_f32(c.to_srgb()));
     }
     style.size = s
         .shape
@@ -557,11 +555,7 @@ fn style_back(
         style.underline = underline.then_some(true);
         style.strike = line_through.then_some(true);
     }
-    let q = |c: PaintColor| {
-        let [r, g, b, a] = c.to_srgb();
-        let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-        Rgba8::rgba(q(r), q(g), q(b), q(a))
-    };
+    let q = |c: PaintColor| crate::skin_theme::rgba8_from_f32(c.to_srgb());
     if let Some(st) = s.paint.stroke.as_ref().filter(|st| st.width_px > 0.0) {
         style.stroke = Some(Stroke {
             color: q(st.color),

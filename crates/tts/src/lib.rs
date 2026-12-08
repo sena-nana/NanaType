@@ -14,6 +14,26 @@ mod text;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod timed;
 
+#[cfg(windows)]
+pub(crate) struct ComGuard(bool);
+
+#[cfg(windows)]
+impl ComGuard {
+    pub(crate) fn init_mta() -> Self {
+        use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
+        Self(unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok())
+    }
+}
+
+#[cfg(windows)]
+impl Drop for ComGuard {
+    fn drop(&mut self) {
+        if self.0 {
+            unsafe { windows::Win32::System::Com::CoUninitialize() };
+        }
+    }
+}
+
 pub use text::{speakable, speakable_units};
 
 use crossbeam_channel::{Receiver, Sender, after, bounded, select};

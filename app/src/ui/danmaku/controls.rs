@@ -1,5 +1,5 @@
 use super::*;
-use crate::ui::{I18N, input::popup, settings, twitch};
+use crate::ui::{I18N, input::popup, kit, settings, twitch};
 
 fn filter_toggle(
     ui: Ui,
@@ -273,7 +273,7 @@ pub(in crate::ui) fn filters_body(ui: Ui) -> AnyView {
             .with_tooltip(ui.now_t("window-settings")),
     )
     .on_cx(move |_, _: &Activate, cx| {
-        crate::ui::InputPopupPanel::None.show(ui, cx);
+        crate::ui::InputPopupPanel::None.show(cx);
         cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
             page: settings::Page::DanmakuHistory,
             subtab: 1,
@@ -281,22 +281,15 @@ pub(in crate::ui) fn filters_body(ui: Ui) -> AnyView {
         }));
     })
     .into_any();
-    let connect_btn = widget(
-        Button::new(ui.now_t("wb-chat-connect-platform"))
-            .icon(ti::EXTERNAL_LINK)
-            .icon_size(crate::ui::kit::icon::SM)
-            .kind(nana_ui::ButtonKind::Ghost)
-            .size(ControlSize::Small),
-    )
-    .key("input-chat-filter-connect")
-    .on_cx(move |_, _: &Activate, cx| {
-        crate::ui::InputPopupPanel::None.show(ui, cx);
+    let connect_btn = kit::settings_link_button(ui.now_t("wb-chat-connect-platform"), move |cx| {
+        crate::ui::InputPopupPanel::None.show(cx);
         cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
             page: settings::Page::DanmakuHistory,
             subtab: 0,
             advanced: false,
         }));
-    });
+    })
+    .key("input-chat-filter-connect");
     widget(Stack::column(0.0).gap_step(gap::step::CONTROL))
         .children((
             widget(Stack::row(0.0).gap_step(gap::step::TIGHT)).children((

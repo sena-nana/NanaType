@@ -2,10 +2,10 @@
 use crate::{
     Event, Room,
     irc::{self, Incoming},
-    reader::ReaderCancel,
 };
+use nanatype_model::{StopSignal, maybe_tls_tcp, tcp_connect_timeout};
 use std::{
-    net::{TcpStream, ToSocketAddrs},
+    net::TcpStream,
     time::{Duration, Instant},
 };
 use tungstenite::{Message, WebSocket, client::IntoClientRequest, stream::MaybeTlsStream};
@@ -16,19 +16,17 @@ const PING_EVERY: Duration = Duration::from_secs(60);
 const SILENCE: Duration = Duration::from_secs(90);
 const JOIN_DEADLINE: Duration = Duration::from_secs(15);
 
-fn tcp_stream(socket: &Socket) -> Option<&TcpStream> {
-    match socket.get_ref() {
-        MaybeTlsStream::Plain(stream) => Some(stream),
-        MaybeTlsStream::Rustls(stream) => Some(&stream.sock),
-        _ => None,
-    }
-}
-
 fn connect(endpoint: &str) -> Result<Socket, String> {
     let request = endpoint
         .into_client_request()
         .map_err(|_| "invalid-endpoint")?;
-    let host = request.uri().host().ok_or("invalid-endpoint")?.to_owned();
+    let host = request
+        .uri()
+        .host()
+        .ok_or("invalid-endpoint")?
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .to_owned();
     let port = request
         .uri()
         .port_u16()
@@ -37,13 +35,8 @@ fn connect(endpoint: &str) -> Result<Socket, String> {
         } else {
             80
         });
-    let addresses = (host.as_str(), port)
-        .to_socket_addrs()
+    let stream = tcp_connect_timeout(&host, port, Duration::from_secs(3))
         .map_err(|_| "transport-connect-failed")?;
-    let stream = addresses
-        .take(4)
-        .find_map(|a| TcpStream::connect_timeout(&a, Duration::from_secs(3)).ok())
-        .ok_or("transport-connect-failed")?;
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
     let config = tungstenite::protocol::WebSocketConfig::default()
@@ -51,7 +44,7 @@ fn connect(endpoint: &str) -> Result<Socket, String> {
         .max_frame_size(Some(1 << 20));
     let (socket, _) = tungstenite::client_tls_with_config(request, stream, Some(config), None)
         .map_err(|_| "transport-connect-failed")?;
-    if let Some(tcp) = tcp_stream(&socket) {
+    if let Some(tcp) = maybe_tls_tcp(socket.get_ref()) {
         let _ = tcp.set_write_timeout(Some(Duration::from_secs(2)));
     }
     Ok(socket)
@@ -68,16 +61,17 @@ fn say(socket: &mut Socket, line: &str) -> Result<(), String> {
 pub(crate) fn run(
     endpoint: &str,
     channel: &str,
-    cancel: &ReaderCancel,
+    cancel: &StopSignal,
     joined: &mut dyn FnMut(Room),
     emit: &dyn Fn(Event),
 ) -> Result<(), String> {
-    if cancel.is_cancelled() {
+    if cancel.is_stopped() {
         return Ok(());
     }
     let mut socket = connect(endpoint)?;
-    let _socket_guard = cancel.attach_socket(tcp_stream(&socket).and_then(|s| s.try_clone().ok()));
-    if cancel.is_cancelled() {
+    let _socket_guard =
+        cancel.attach(maybe_tls_tcp(socket.get_ref()).and_then(|s| s.try_clone().ok()));
+    if cancel.is_stopped() {
         return Ok(());
     }
     say(&mut socket, "CAP REQ :twitch.tv/tags twitch.tv/commands")?;
@@ -87,7 +81,7 @@ pub(crate) fn run(
     let mut heard = Instant::now();
     let mut pinged = Instant::now();
     let mut room = false;
-    while !cancel.is_cancelled() {
+    while !cancel.is_stopped() {
         if pinged.elapsed() >= PING_EVERY {
             say(&mut socket, "PING :nanatype")?;
             pinged = Instant::now();
@@ -107,13 +101,13 @@ pub(crate) fn run(
         let wait = next_deadline
             .saturating_duration_since(Instant::now())
             .max(Duration::from_millis(1));
-        if let Some(tcp) = tcp_stream(&socket) {
+        if let Some(tcp) = maybe_tls_tcp(socket.get_ref()) {
             let _ = tcp.set_read_timeout(Some(wait));
         }
         let text = match socket.read() {
             Ok(Message::Text(text)) => text,
             Ok(Message::Close(_)) => {
-                return if cancel.is_cancelled() {
+                return if cancel.is_stopped() {
                     Ok(())
                 } else {
                     Err("disconnected".into())
@@ -122,7 +116,7 @@ pub(crate) fn run(
             Ok(_) => continue,
             Err(error) if nanatype_model::ws_idle(&error) => continue,
             Err(_) => {
-                return if cancel.is_cancelled() {
+                return if cancel.is_stopped() {
                     Ok(())
                 } else {
                     Err("disconnected".into())

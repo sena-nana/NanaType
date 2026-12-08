@@ -6,9 +6,9 @@ use nana_ui::ButtonKind;
 use nana_ui::icons_tabler as ti;
 use nana_ui::runtime::view::{AnyView, IntoView, dynamic, signal, widget};
 use nana_ui::runtime::{
-    Activate, Button, ColorChanged, ColorField, Icon, IconButton, NumberChanged, NumberInput,
-    NumberScrubbing, RangeField, RangeInput, RangeMarker, Select, SelectChanged, SelectOption,
-    SizeField, SizeFieldChanged, SizeFieldScrubbing, SizePreset, Stack, Switch, ToggleChanged,
+    Activate, Button, ColorChanged, Icon, IconButton, NumberChanged, NumberInput, NumberScrubbing,
+    RangeField, RangeInput, RangeMarker, Select, SelectChanged, SelectOption, SizeField,
+    SizeFieldChanged, SizeFieldScrubbing, SizePreset, Stack, Switch, ToggleChanged,
 };
 use nana_ui_core::ControlSize;
 use nana_ui_core::{AlignSpec, LengthSpec};
@@ -63,9 +63,7 @@ fn dense_width(l: &mut nana_ui_core::LayoutStyle) {
 
 /// A small icon action labelled, and tooltipped, by `key`.
 pub(super) fn action(ui: Ui, icon: Icon, key: &str) -> IconButton {
-    IconButton::new(icon, ui.now_t(key))
-        .size(ControlSize::Small)
-        .with_tooltip(ui.now_t(key))
+    kit::icon_button_small(icon, ui.now_t(key), true)
 }
 
 /// The body size: a number field, the skin's size while the draft has none.
@@ -300,25 +298,15 @@ fn color_field(ui: Ui, id: &str, history: bool, default: Rgba8) -> AnyView {
             .parse::<Rgba8>()
             .unwrap_or(default)
     };
-    let field = ColorField::new(crate::ui::c(rgba()))
-        .label(ui.now_t("skin-edit-color"))
-        .size(ControlSize::Small);
     // The colour field fills what holds it, so its width is the box's.
     kit::dense_row(
         ui.now_t("skin-edit-color"),
         widget(Stack::row(0.0).with_layout(dense_width)).children(
-            widget(field)
+            kit::color_field(rgba(), Some(ui.now_t("skin-edit-color")), rgba)
                 .key(surface_key("skin-edit-color", history))
-                .bind(move |f: &mut ColorField| {
-                    let want = crate::ui::c(rgba());
-                    if f.value != want && !f.opened {
-                        *f = f.clone().value(want);
-                    }
-                })
                 .on(move |e: &ColorChanged| {
-                    let [r, g, b, _] = e.value;
-                    let to = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-                    let c = Rgba8::rgba(to(r), to(g), to(b), 255); // design-tokens: data
+                    let mut c = crate::skin_theme::rgba8_from_f32(e.value);
+                    c.a = 255;
                     change(ui, &write_id, |d| {
                         d.pane_mut(history).color = if c == default {
                             String::new()

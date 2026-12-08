@@ -264,7 +264,7 @@ fn no_output_banner(ui: Ui) -> AnyView {
                     )
                     .key("input-no-output-connect-obs")
                     .on_cx(move |_, _: &Activate, cx| {
-                        InputPopupPanel::Output.show(ui, cx);
+                        InputPopupPanel::Output.show(cx);
                         cx.dispatch_program_all(Msg::Window(WindowMsg::DismissNoOutputHint));
                     }),
                     widget(
@@ -428,12 +428,10 @@ fn chat_expanded(ui: Ui) -> bool {
 }
 
 /// The draft inside the composer card, its events sent to the session.
-fn editor_area(ui: Ui, editor: EntityRef<RichTextEditor>, inert: bool) -> AnyView {
+fn editor_area(ui: Ui, editor: EntityRef<RichTextEditor>) -> AnyView {
     editor_view::editor_area_responsive(
         *ui,
         editor,
-        inert,
-        false,
         move || !chat_expanded(ui),
         move |event| {
             Some(match event {
@@ -533,7 +531,7 @@ pub fn input_window(ui: Ui) -> WithRefs<impl IntoView, (EditorRef, ToastsRef)> {
             *s.layout_mut() = Arc::unwrap_or_clone(next.layout);
         }
     })
-    .children(editor_area(ui, editor, false));
+    .children(editor_area(ui, editor));
 
     let pill_anchor_outside = widget(Stack::row(0.0).width(LengthSpec::Fill).with_layout(|l| {
         l.position = PositionSpec::Relative;

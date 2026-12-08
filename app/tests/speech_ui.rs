@@ -62,13 +62,9 @@ fn speech_controls_fit_the_footer_and_interim_text_stays_out_of_the_draft() {
                 let send_id = send.id;
                 assert!(session.click_node(send_id).unwrap());
                 assert!(
-                    session
-                        .document_mut()
-                        .context_mut()
-                        .take_program_messages()
+                    common::take_msgs(&mut session)
                         .into_iter()
-                        .filter_map(|m| m.downcast::<Msg>().ok())
-                        .any(|m| matches!(*m, Msg::Core(nanatype_core::Cmd::Send)))
+                        .any(|m| matches!(m, Msg::Core(nanatype_core::Cmd::Send)))
                 );
                 if let Ok(out) = std::env::var("NANATYPE_SPEECH_CAPTURE")
                     && locale == Locale::ZhCn
@@ -192,13 +188,9 @@ fn clicking_speech_toggle_and_stepping_through_phases_never_panics() {
         .id;
     assert!(input_session.click_node(mic_id).unwrap());
     assert!(
-        input_session
-            .document_mut()
-            .context_mut()
-            .take_program_messages()
+        common::take_msgs(&mut input_session)
             .into_iter()
-            .filter_map(|m| m.downcast::<Msg>().ok())
-            .any(|m| matches!(*m, Msg::Speech(SpeechMsg::Toggle)))
+            .any(|m| matches!(m, Msg::Speech(SpeechMsg::Toggle)))
     );
 
     let settings_ui = Ui::new(
@@ -226,13 +218,9 @@ fn clicking_speech_toggle_and_stepping_through_phases_never_panics() {
         .id;
     assert!(settings_session.click_node(start_id).unwrap());
     assert!(
-        settings_session
-            .document_mut()
-            .context_mut()
-            .take_program_messages()
+        common::take_msgs(&mut settings_session)
             .into_iter()
-            .filter_map(|m| m.downcast::<Msg>().ok())
-            .any(|m| matches!(*m, Msg::Speech(SpeechMsg::Toggle)))
+            .any(|m| matches!(m, Msg::Speech(SpeechMsg::Toggle)))
     );
 
     for (phase, error) in [

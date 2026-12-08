@@ -43,7 +43,7 @@ impl RoomKey {
     }
 }
 
-pub use crate::chat::{Author, ChatEvent, Guard};
+use crate::chat::{Author, ChatEvent, Guard};
 // The same lenient field readers every feed uses.
 pub(crate) use crate::chat::{int, millis, string, url};
 

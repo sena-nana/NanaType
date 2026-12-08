@@ -1,6 +1,14 @@
 //! The shared starting state: the skin, sample lines, chat, draft and status.
 
-use super::*;
+use super::fixtures::{assert_consistent, sample_chat, sample_stickers};
+use nanatype::i18n::Locale;
+use nanatype::ui::{Ui, dialogue};
+use nanatype_core::{Cmd, Core};
+use nanatype_markup::parse;
+use nanatype_settings::Settings;
+use nanatype_theme::SkinRegistry;
+use std::path::PathBuf;
+use std::sync::Arc;
 
 /// The sample content, settings and fonts every mode captures.
 pub struct Scene {

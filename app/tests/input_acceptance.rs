@@ -1,4 +1,6 @@
 //! Windowless acceptance of the production view, routing and host handoff.
+mod common;
+
 use nana_ui::runtime::{DocumentId, Entity, RuntimeDocument};
 use nana_ui::runtime::{HeadlessInput, RichEditCommand, RichTextEditor, TextEditAction};
 use nana_ui::{NanaTextShaper, runtime::LayoutBox};
@@ -57,12 +59,8 @@ impl Fixture {
         let clipboard = EDITOR_CLIPBOARD
             .lock()
             .unwrap_or_else(|error| error.into_inner());
-        let skin = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"))
-            .load("nanatype.halo")
-            .unwrap()
-            .skin;
-        let mut settings = nanatype_settings::Settings::default();
-        settings.general.onboarding_done = true;
+        let skin = common::skin("nanatype.halo");
+        let settings = common::compact_settings();
         let ui = nanatype::ui::Ui::new(Arc::new(settings), skin, nanatype::i18n::Locale::ZhCn);
         ui.draft
             .set(Arc::new(nanatype_model::Document::plain(text)));
@@ -186,26 +184,19 @@ impl Fixture {
         self.session.flush().unwrap();
     }
     fn pump(&mut self) {
-        for message in self
-            .session
-            .document_mut()
-            .context_mut()
-            .take_program_messages()
-        {
-            if let Ok(message) = message.downcast::<Msg>() {
-                match *message {
-                    Msg::Editor(EditorMsg::Changed(rich)) => {
-                        nanatype::app::sync_rich_draft(self.ui, rich);
-                        self.edits += 1;
-                    }
-                    Msg::Window(WindowMsg::SetInputPopup(panel)) => {
-                        self.ui.input.popup.set_if_changed(panel);
-                        panel.mark_onboard_panel(self.ui);
-                        self.pending
-                            .push(Msg::Window(WindowMsg::SetInputPopup(panel)));
-                    }
-                    message => self.pending.push(message),
+        for message in common::take_msgs(&mut self.session) {
+            match message {
+                Msg::Editor(EditorMsg::Changed(rich)) => {
+                    nanatype::app::sync_rich_draft(self.ui, rich);
+                    self.edits += 1;
                 }
+                Msg::Window(WindowMsg::SetInputPopup(panel)) => {
+                    self.ui.input.popup.set_if_changed(panel);
+                    panel.mark_onboard_panel(self.ui);
+                    self.pending
+                        .push(Msg::Window(WindowMsg::SetInputPopup(panel)));
+                }
+                message => self.pending.push(message),
             }
         }
     }
@@ -2116,10 +2107,7 @@ fn im_chat_collapse_expands_editor_above_default_cap_and_restores_cleanly() {
 fn inline_confirm_focuses_cancel_not_danger_when_armed() {
     use nana_ui::runtime::view::{IntoView, widget};
     use nanatype::ui::Stage;
-    let skin = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"))
-        .load(nanatype_theme::DEFAULT_SKIN)
-        .unwrap()
-        .skin;
+    let skin = common::skin(nanatype_theme::DEFAULT_SKIN);
     let stage = Stage::new(
         Arc::new(nanatype_settings::Settings::default()),
         skin,

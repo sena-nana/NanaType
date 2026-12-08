@@ -16,7 +16,7 @@ fn scramble_renders_locks_and_retires_without_relayout() {
     let fixtures = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../target/machine-learning-fixtures");
     std::fs::create_dir_all(&fixtures).unwrap();
-    nanatype::services::media::init(&fixtures).unwrap();
+    nanatype::media::init(&fixtures).unwrap();
     let picture = fixtures.join("red.png");
     image::save_buffer(
         &picture,
@@ -26,7 +26,7 @@ fn scramble_renders_locks_and_retires_without_relayout() {
         image::ColorType::Rgba8,
     )
     .unwrap();
-    let picture_url = nanatype::services::media::url(&picture, Some(&fixtures)).unwrap();
+    let picture_url = nanatype::media::url(&picture, Some(&fixtures)).unwrap();
     let skin = common::skin("nanatype.machine_learning");
     for (case, w, h, reduced, enabled) in [
         ("wide", 892, 232, false, true),

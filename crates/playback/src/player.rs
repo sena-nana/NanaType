@@ -278,7 +278,7 @@ impl Player {
             State::Exiting {
                 style: ExitStyle::Presentation { .. },
                 ..
-            } if !matches!(self.profile.exit, ExitStyle::Presentation { ms } if ms > 0) => {
+            } if self.presentation_exit_ms().is_none() => {
                 out = self.finish_exit(now);
             }
             _ => {}
@@ -286,16 +286,31 @@ impl Player {
         out
     }
 
+    fn segment_clears_page(&self, seg: usize) -> bool {
+        self.timeline
+            .segments
+            .get(seg + 1)
+            .is_some_and(|next| next.visible_from != self.timeline.segments[seg].visible_from)
+    }
+
+    fn presentation_exit_ms(&self) -> Option<u16> {
+        match self.profile.exit {
+            ExitStyle::Presentation { ms } if ms > 0 => Some(ms),
+            _ => None,
+        }
+    }
+
+    fn last_unit_at(origin: u64, reveal_ms: &[u32]) -> Option<u64> {
+        reveal_ms
+            .iter()
+            .max()
+            .copied()
+            .map(|off| origin.saturating_add(u64::from(off)))
+    }
+
     /// Passing this gate retires the current visible page.
     pub fn next_clears_page(&self) -> bool {
-        if let State::Gated { seg } = self.state {
-            self.timeline
-                .segments
-                .get(seg + 1)
-                .is_some_and(|next| next.visible_from != self.timeline.segments[seg].visible_from)
-        } else {
-            false
-        }
+        matches!(self.state, State::Gated { seg } if self.segment_clears_page(seg))
     }
 
     pub fn line(&self) -> LineId {
@@ -365,12 +380,7 @@ impl Player {
         }
         let epoch = self.bump();
         let segment = &self.timeline.segments[seg];
-        let last_unit_at = segment
-            .reveal_ms
-            .iter()
-            .max()
-            .copied()
-            .map(|off| now.saturating_add(u64::from(off)));
+        let last_unit_at = Self::last_unit_at(now, &segment.reveal_ms);
         self.state = State::Revealing {
             seg,
             origin: now,
@@ -506,14 +516,8 @@ impl Player {
     }
 
     fn advance_from_gate(&mut self, seg: usize, now: u64, out: &mut Vec<PlayerEffect>) {
-        let clears_page = self
-            .timeline
-            .segments
-            .get(seg + 1)
-            .is_some_and(|next| next.visible_from != self.timeline.segments[seg].visible_from);
-        if clears_page
-            && let ExitStyle::Presentation { ms } = self.profile.exit
-            && ms > 0
+        if self.segment_clears_page(seg)
+            && let Some(ms) = self.presentation_exit_ms()
             && self.timeline.segments[seg].units.end > self.timeline.segments[seg].visible_from
         {
             self.start_exit(
@@ -546,8 +550,7 @@ impl Player {
             };
             return (true, out);
         }
-        if let ExitStyle::Presentation { ms } = self.profile.exit
-            && ms > 0
+        if let Some(ms) = self.presentation_exit_ms()
             && !matches!(self.state, State::Finished)
         {
             self.start_exit(
@@ -602,14 +605,15 @@ impl Player {
             }
             (State::Done { .. }, WakeReason::AfterLine) => match self.profile.after {
                 AfterLine::Fade { .. } => {
-                    let style = match self.profile.exit {
-                        ExitStyle::Presentation { ms } if ms > 0 => ExitStyle::Presentation { ms },
-                        _ => ExitStyle::Fade { ms: FADE_OUT_MS },
-                    };
+                    let style = self
+                        .presentation_exit_ms()
+                        .map_or(ExitStyle::Fade { ms: FADE_OUT_MS }, |ms| {
+                            ExitStyle::Presentation { ms }
+                        });
                     self.start_exit(now, style, ExitAction::FinishLine, &mut out);
                 }
-                AfterLine::Clear { .. } => match self.profile.exit {
-                    ExitStyle::Presentation { ms } if ms > 0 => {
+                AfterLine::Clear { .. } => match self.presentation_exit_ms() {
+                    Some(ms) => {
                         self.start_exit(
                             now,
                             ExitStyle::Presentation { ms },
@@ -617,7 +621,7 @@ impl Player {
                             &mut out,
                         );
                     }
-                    _ => self.finish(&mut out),
+                    None => self.finish(&mut out),
                 },
                 AfterLine::Hold => {}
             },
@@ -763,15 +767,7 @@ impl Player {
         let last = s.reveal_ms.last().copied().unwrap_or(0);
         let tail = s.duration_ms.saturating_sub(last);
         let end = all.then(|| offsets.last().copied().unwrap_or(0).saturating_add(tail));
-        let last_unit_at = all
-            .then(|| {
-                offsets
-                    .iter()
-                    .max()
-                    .copied()
-                    .map(|off| origin.saturating_add(u64::from(off)))
-            })
-            .flatten();
+        let last_unit_at = all.then(|| Self::last_unit_at(origin, &offsets)).flatten();
         self.state = State::Revealing {
             seg,
             origin,
@@ -1009,12 +1005,7 @@ impl Player {
         let epoch = self.bump();
         let s = &self.timeline.segments[seg];
         let cut = u64::from(s.duration_ms);
-        let last_unit_at = s
-            .reveal_ms
-            .iter()
-            .max()
-            .copied()
-            .map(|off| origin.saturating_add(u64::from(off)));
+        let last_unit_at = Self::last_unit_at(origin, &s.reveal_ms);
         out.push(PlayerEffect::ShowSegment {
             epoch,
             seg,

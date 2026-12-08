@@ -1,6 +1,6 @@
 //! Static thumbnails for the skin library's card grid.
 //!
-//! NanaUI has no product-side offscreen path (its offscreen painter lives in
+//! NanaUI has no app-side offscreen path (its offscreen painter lives in
 //! the devtools crate, for snapshots only), so a card does not show a
 //! rendered picture of the box. It shows a miniature instead: the box and
 //! name plate painted from the skin's own [`Surface`]s — the same fill,
@@ -17,7 +17,10 @@ use std::sync::{Arc, Mutex};
 
 use nana_ui::runtime::view::{AnyView, IntoView, widget};
 use nana_ui::runtime::{NodeStyle, Stack, Text};
-use nana_ui_core::{LengthSpec, OverflowSpec, PointerEventsSpec, PositionSpec, TransformOrigin};
+use nana_ui_core::{
+    AlignSpec, BackgroundImage, JustifySpec, LengthSpec, OverflowSpec, PointerEventsSpec,
+    PositionSpec, RadiusTier, TransformOrigin,
+};
 use nanatype_theme::{
     ColorRef, ColorRole, DecorLayer, Edge, Len, Skin, TextAlign, place, tail_geometry,
 };
@@ -585,6 +588,27 @@ pub fn miniature(t: &Thumb) -> AnyView {
             plate,
         )),
     )
+    .into_any()
+}
+
+/// Checkerboard preview well wrapping a miniature of `row`.
+pub(crate) fn thumb_well(row: &SkinRow, height: f32, dark: bool) -> AnyView {
+    let backdrop = BackgroundImage::url(crate::ui::kit::checker_url(dark));
+    widget(
+        Stack::row(0.0)
+            .width(LengthSpec::Fill)
+            .height(LengthSpec::Px(height))
+            .align(AlignSpec::Center)
+            .justify(JustifySpec::Center)
+            .radius(RadiusTier::Sm)
+            .with_layout(move |l| {
+                l.position = PositionSpec::Relative;
+                l.overflow_x = OverflowSpec::Hidden;
+                l.overflow_y = OverflowSpec::Hidden;
+                l.paint.background_layers = vec![backdrop];
+            }),
+    )
+    .children(miniature(&thumb(row)))
     .into_any()
 }
 

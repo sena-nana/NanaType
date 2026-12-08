@@ -24,25 +24,30 @@ impl AvatarApp {
         }
     }
 
-    fn expressions(self, s: &Settings) -> &BTreeMap<String, String> {
+    fn settings(self, s: &Settings) -> &nanatype_settings::AvatarBridgeSettings {
         match self {
-            Self::Vts => &s.integrations.vts.expressions,
-            Self::NanaLive => &s.integrations.nanalive.expressions,
+            Self::Vts => &s.integrations.vts,
+            Self::NanaLive => &s.integrations.nanalive,
         }
+    }
+
+    fn settings_mut(self, s: &mut Settings) -> &mut nanatype_settings::AvatarBridgeSettings {
+        match self {
+            Self::Vts => &mut s.integrations.vts,
+            Self::NanaLive => &mut s.integrations.nanalive,
+        }
+    }
+
+    fn expressions(self, s: &Settings) -> &BTreeMap<String, String> {
+        &self.settings(s).expressions
     }
 
     fn expressions_mut(self, s: &mut Settings) -> &mut BTreeMap<String, String> {
-        match self {
-            Self::Vts => &mut s.integrations.vts.expressions,
-            Self::NanaLive => &mut s.integrations.nanalive.expressions,
-        }
+        &mut self.settings_mut(s).expressions
     }
 
     fn has_token(self, s: &Settings) -> bool {
-        match self {
-            Self::Vts => s.integrations.vts.token.is_some(),
-            Self::NanaLive => s.integrations.nanalive.token.is_some(),
-        }
+        self.settings(s).token.is_some()
     }
 
     fn link(self, l: &LinkStatus) -> &LinkState {
@@ -56,6 +61,25 @@ impl AvatarApp {
         match self {
             Self::Vts => &l.vts_hotkeys,
             Self::NanaLive => &l.nanalive_hotkeys,
+        }
+    }
+
+    fn section_meta(
+        self,
+    ) -> (
+        &'static str,
+        &'static str,
+        &'static str,
+        Option<&'static str>,
+    ) {
+        match self {
+            Self::Vts => ("int-vts", "int-vts-hint", "MouthOpen", None),
+            Self::NanaLive => (
+                "int-nanalive",
+                "int-nanalive-hint",
+                "ParamMouthOpenY",
+                Some("int-nanalive-mouth-param-hint"),
+            ),
         }
     }
 
@@ -289,23 +313,23 @@ fn reset_options(ui: Ui) -> Vec<(String, String)> {
     )
 }
 
-/// NanaLive: its port, the hotkey mapping, lip sync and resets.
-fn nanalive_section(ui: Ui) -> AnyView {
+fn avatar_section(ui: Ui, app: AvatarApp) -> AnyView {
+    let (title_key, hint_key, mouth_placeholder, mouth_hint_key) = app.section_meta();
     toggled_section(
         ui,
         "",
         row_status(
             ui,
-            "int-nanalive",
-            Some("int-nanalive-hint"),
-            link_badge(ui, |s| &s.nanalive),
+            title_key,
+            Some(hint_key),
+            link_badge(ui, move |l| app.link(l)),
             switch(
                 ui,
-                |s| s.integrations.nanalive.enabled,
-                |s, v| s.integrations.nanalive.enabled = v,
+                move |s| app.settings(s).enabled,
+                move |s, v| app.settings_mut(s).enabled = v,
             ),
         ),
-        |s| s.integrations.nanalive.enabled,
+        move |s| app.settings(s).enabled,
         vec![
             row(
                 ui,
@@ -313,22 +337,31 @@ fn nanalive_section(ui: Ui) -> AnyView {
                 None,
                 port(
                     ui,
-                    |s| s.integrations.nanalive.port,
-                    |s, v| s.integrations.nanalive.port = v,
+                    move |s| app.settings(s).port,
+                    move |s, v| app.settings_mut(s).port = v,
                 ),
             ),
-            vts_mapping(ui, AvatarApp::NanaLive),
-            toggle_row!(ui, "int-vts-lipsync", integrations.nanalive.lip_sync),
+            vts_mapping(ui, app),
+            row(
+                ui,
+                "int-vts-lipsync",
+                None,
+                switch(
+                    ui,
+                    move |s| app.settings(s).lip_sync,
+                    move |s, v| app.settings_mut(s).lip_sync = v,
+                ),
+            ),
             row(
                 ui,
                 "int-vts-mouth-param",
-                Some("int-nanalive-mouth-param-hint"),
+                mouth_hint_key,
                 text(
                     ui,
-                    "ParamMouthOpenY".into(),
+                    mouth_placeholder.into(),
                     field::SM,
-                    |s| s.integrations.nanalive.mouth_param.clone(),
-                    |s, v| s.integrations.nanalive.mouth_param = v,
+                    move |s| app.settings(s).mouth_param.clone(),
+                    move |s, v| app.settings_mut(s).mouth_param = v,
                 ),
             ),
             row(
@@ -339,8 +372,8 @@ fn nanalive_section(ui: Ui) -> AnyView {
                     ui,
                     (0.1, 1.0, 0.05),
                     "",
-                    |s| f64::from(s.integrations.nanalive.mouth_amp),
-                    |s, v| s.integrations.nanalive.mouth_amp = v as f32,
+                    move |s| f64::from(app.settings(s).mouth_amp),
+                    move |s, v| app.settings_mut(s).mouth_amp = v as f32,
                 ),
             ),
             row(
@@ -350,9 +383,9 @@ fn nanalive_section(ui: Ui) -> AnyView {
                 select(
                     ui,
                     reset_options(ui),
-                    |s| s.integrations.nanalive.reset_expressions.key().into(),
-                    |s, v| {
-                        s.integrations.nanalive.reset_expressions =
+                    move |s| app.settings(s).reset_expressions.key().into(),
+                    move |s, v| {
+                        app.settings_mut(s).reset_expressions =
                             VtsReset::from_key(v).unwrap_or_default()
                     },
                 ),
@@ -363,75 +396,8 @@ fn nanalive_section(ui: Ui) -> AnyView {
 
 pub(super) fn integrations(ui: Ui) -> AnyView {
     crate::ui::kit::sections((
-        toggled_section(
-            ui,
-            "",
-            row_status(
-                ui,
-                "int-vts",
-                Some("int-vts-hint"),
-                link_badge(ui, |s| &s.vts),
-                switch(
-                    ui,
-                    |s| s.integrations.vts.enabled,
-                    |s, v| s.integrations.vts.enabled = v,
-                ),
-            ),
-            |s| s.integrations.vts.enabled,
-            vec![
-                row(
-                    ui,
-                    "int-vts-port",
-                    None,
-                    port(
-                        ui,
-                        |s| s.integrations.vts.port,
-                        |s, v| s.integrations.vts.port = v,
-                    ),
-                ),
-                vts_mapping(ui, AvatarApp::Vts),
-                toggle_row!(ui, "int-vts-lipsync", integrations.vts.lip_sync),
-                row(
-                    ui,
-                    "int-vts-mouth-param",
-                    None,
-                    text(
-                        ui,
-                        "MouthOpen".into(),
-                        field::SM,
-                        |s| s.integrations.vts.mouth_param.clone(),
-                        |s, v| s.integrations.vts.mouth_param = v,
-                    ),
-                ),
-                row(
-                    ui,
-                    "int-vts-mouth-amp",
-                    None,
-                    slider(
-                        ui,
-                        (0.1, 1.0, 0.05),
-                        "",
-                        |s| f64::from(s.integrations.vts.mouth_amp),
-                        |s, v| s.integrations.vts.mouth_amp = v as f32,
-                    ),
-                ),
-                row(
-                    ui,
-                    "int-vts-reset",
-                    None,
-                    select(
-                        ui,
-                        reset_options(ui),
-                        |s| s.integrations.vts.reset_expressions.key().into(),
-                        |s, v| {
-                            s.integrations.vts.reset_expressions =
-                                VtsReset::from_key(v).unwrap_or_default()
-                        },
-                    ),
-                ),
-            ],
-        ),
-        nanalive_section(ui),
+        avatar_section(ui, AvatarApp::Vts),
+        avatar_section(ui, AvatarApp::NanaLive),
     ))
 }
 

@@ -36,7 +36,39 @@ pub use self::hotkeys::action_name;
 pub(crate) use self::output::spout_plugin;
 pub use self::profiles::import_dialog;
 
-use self::about::{controls, icon_action};
+use self::about::controls;
+
+fn active_circle_button(
+    ui: Ui,
+    active: bool,
+    active_key: &str,
+    inactive_key: &str,
+    on_activate: impl Fn() -> Msg + Send + 'static,
+) -> AnyView {
+    let key = if active { active_key } else { inactive_key };
+    let glyph = if active { ti::CIRCLE_CHECK } else { ti::CIRCLE };
+    widget(
+        IconButton::new(glyph, ui.now_t(key))
+            .size(ControlSize::Small)
+            .selected(active)
+            .with_tooltip(ui.now_t(key)),
+    )
+    .on_cx(move |_, _: &Activate, cx| {
+        if !active {
+            cx.dispatch_program_all(on_activate());
+        }
+    })
+    .into_any()
+}
+
+fn icon_action(
+    ui: Ui,
+    key: &str,
+    glyph: nana_ui::runtime::Icon,
+    msg: impl Fn() -> Msg + Send + 'static,
+) -> AnyView {
+    crate::ui::kit::icon_action(glyph, ui.now_t(key), true, msg)
+}
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -46,13 +78,13 @@ use nana_ui::ButtonKind;
 use nana_ui::icons_tabler as ti;
 use nana_ui::runtime::view::{AnyView, IntoView, Signal, dynamic, signal, widget};
 use nana_ui::runtime::{
-    ActionMenu, ActionMenuItem, Activate, Button, Chip, ColorChanged, ColorField, IconButton,
-    IconGlyph, ListItem, PopoverClosed, PopoverToggled, ScrollAxes, ScrollView, Select,
-    SelectChanged, SelectOption, Stack, StatusBadge, Switch, Text, TextChanged, ToggleChanged,
+    ActionMenu, ActionMenuItem, Activate, Button, Chip, ColorChanged, IconButton, IconGlyph,
+    ListItem, PopoverClosed, PopoverToggled, ScrollAxes, ScrollView, Select, SelectChanged,
+    SelectOption, Stack, StatusBadge, Switch, Text, TextChanged, ToggleChanged,
 };
 use nana_ui_core::{
-    AlignSpec, BackgroundImage, JustifySpec, LengthSpec, OverflowSpec, PositionSpec, RadiusTier,
-    SemanticColorMix, SemanticColorRole,
+    AlignSpec, JustifySpec, LengthSpec, PositionSpec, RadiusTier, SemanticColorMix,
+    SemanticColorRole,
 };
 use nana_ui_core::{ControlSize, StatusTone};
 use nanatype_model::{AfterLine, EntranceKind, Overflow, Rgba8, VtsReset};
@@ -273,7 +305,7 @@ pub fn actions(ui: Ui, page: Page) -> Option<AnyView> {
 }
 
 /// "Follow system" and every language by its own name.
-fn language_options(ui: Ui) -> Vec<(String, String)> {
+pub(crate) fn language_options(ui: Ui) -> Vec<(String, String)> {
     let mut langs = vec![("system".to_owned(), ui.now_t("general-language-system"))];
     langs.extend(
         Locale::ALL

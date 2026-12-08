@@ -3,10 +3,7 @@ mod preview_session;
 mod preview_stage;
 mod skin_editor;
 
-pub use crate::ui::preview::{
-    Draft, InvalidProfile, Pane, StageAssets, Surface, default_size, pair_extent, sample, stage,
-    stage_pair, stage_pair_placeholder, stage_placeholder, stage_view,
-};
+pub use crate::ui::preview::{Draft, Pane, default_size, stage_pair, stage_pair_placeholder};
 use nana_ui::icons_tabler as ti;
 use nana_ui::runtime::view::{
     AnyView, IntoView, Signal, dynamic, entity_ref, on_mount, signal, widget,
@@ -776,16 +773,9 @@ align = { param = "align" }
         let mut doc = RuntimeDocument::new(doc_id);
         doc.context_mut()
             .mount_view_root(doc_id, move || {
-                sample(
-                    *ui,
-                    &base,
-                    "nanatype.night",
-                    &edited,
-                    Surface::History,
-                    Arc::default(),
-                )
-                .unwrap()
-                .0
+                crate::ui::preview::sample_history(*ui, &base, "nanatype.night", &edited)
+                    .unwrap()
+                    .0
             })
             .unwrap();
         let mut session = RuntimeAgentSession::new(doc, 300, 560).unwrap();
@@ -1105,16 +1095,9 @@ align = { param = "align" }
         let mut doc = RuntimeDocument::new(doc_id);
         doc.context_mut()
             .mount_view_root(doc_id, move || {
-                sample(
-                    *ui,
-                    &base,
-                    "nanatype.celestial",
-                    &edited,
-                    Surface::History,
-                    Arc::default(),
-                )
-                .unwrap()
-                .0
+                crate::ui::preview::sample_history(*ui, &base, "nanatype.celestial", &edited)
+                    .unwrap()
+                    .0
             })
             .unwrap();
         let mut session = RuntimeAgentSession::new(doc, 160, 96).unwrap();

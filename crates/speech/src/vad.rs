@@ -6,8 +6,10 @@ use std::path::Path;
 
 use sherpa_onnx::{SileroVadModelConfig, VadModelConfig, VoiceActivityDetector};
 
-pub use crate::types::SAMPLE_RATE;
-use crate::{Error, Result, types::VadChunk};
+use crate::{
+    Error, Result,
+    types::{SAMPLE_RATE, VadChunk},
+};
 
 const WEBRTC_FRAME: usize = 320; // 20 ms @ 16 kHz
 const SILERO_WINDOW: i32 = 512; // 32 ms @ 16 kHz

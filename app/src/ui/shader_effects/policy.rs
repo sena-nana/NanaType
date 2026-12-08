@@ -154,9 +154,7 @@ impl PolicyStore {
         std::mem::take(&mut self.notices)
     }
 
-    pub fn disable(&mut self, hash: &str, reason: DisableReason, why: Option<&str>) {
-        let losses = self.device_losses.entry(hash.to_owned()).or_default();
-        *losses = (*losses).max(2);
+    fn set_disabled(&mut self, hash: &str, reason: DisableReason, why: Option<&str>) {
         let was_disabled = self.is_disabled(hash);
         if self
             .states
@@ -174,22 +172,16 @@ impl PolicyStore {
         }
     }
 
+    pub fn disable(&mut self, hash: &str, reason: DisableReason, why: Option<&str>) {
+        let losses = self.device_losses.entry(hash.to_owned()).or_default();
+        *losses = (*losses).max(2);
+        self.set_disabled(hash, reason, why);
+    }
+
     pub fn record_compile_error(&mut self, hash: &str, err: &str) {
         let losses = self.device_losses.entry(hash.to_owned()).or_default();
         *losses += 1;
-        let was_disabled = self.is_disabled(hash);
-        if self.states.insert(
-            hash.to_owned(),
-            ShaderPolicyState::Disabled(DisableReason::CompileFailed),
-        ) != Some(ShaderPolicyState::Disabled(DisableReason::CompileFailed))
-        {
-            bump_policy_epoch();
-        }
-        self.disable_reasons.insert(hash.to_owned(), err.to_owned());
-        if !was_disabled {
-            nanatype_diag::report!(crate::diag::SHADER_DISABLED; "{}: {err}", short(hash));
-            self.push_notice(format!("Skin shader {} disabled: {err}", short(hash)));
-        }
+        self.set_disabled(hash, DisableReason::CompileFailed, Some(err));
     }
 
     pub fn init_guard(&mut self, path: PathBuf) {

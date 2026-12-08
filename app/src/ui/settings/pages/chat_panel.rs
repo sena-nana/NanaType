@@ -19,30 +19,10 @@ pub(super) fn chat_panel(ui: Ui) -> AnyView {
                 ui,
                 "chat-filter-kinds",
                 None,
-                chip_toggles(
+                chat_filter_chips(
                     ui,
-                    &[
-                        (
-                            "chat-filter-text",
-                            |s| s.integrations.chat.panel.text,
-                            |s, v| s.integrations.chat.panel.text = v,
-                        ),
-                        (
-                            "chat-filter-super-chat",
-                            |s| s.integrations.chat.panel.super_chat,
-                            |s, v| s.integrations.chat.panel.super_chat = v,
-                        ),
-                        (
-                            "chat-filter-gift",
-                            |s| s.integrations.chat.panel.gift,
-                            |s, v| s.integrations.chat.panel.gift = v,
-                        ),
-                        (
-                            "chat-filter-member",
-                            |s| s.integrations.chat.panel.member,
-                            |s, v| s.integrations.chat.panel.member = v,
-                        ),
-                    ],
+                    |s| &s.integrations.chat.panel,
+                    |s| &mut s.integrations.chat.panel,
                 ),
             ),
             toggle_row!(

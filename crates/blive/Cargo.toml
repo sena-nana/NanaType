@@ -15,5 +15,4 @@ tungstenite = { workspace = true, features = ["handshake", "rustls-tls-webpki-ro
 url.workspace = true
 # The one crypto provider, as ureq picks it, so the crate works on its own.
 rustls = { workspace = true, features = ["ring", "std", "tls12"] }
-crossbeam-channel.workspace = true
 ring.workspace = true

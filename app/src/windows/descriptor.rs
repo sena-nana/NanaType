@@ -142,19 +142,14 @@ pub fn descriptor(kind: WindowKind, title: &str, skin: &Skin, s: &Settings) -> W
             d.always_on_top = kind.overlay(s).is_some_and(|o| o.always_on_top);
             d.skip_taskbar = true;
             d.role = WindowRole::Tool;
-            d.focus_on_show = kind == WindowKind::Input;
+            d.focus_on_show = false;
             d.constrain_to_work_area = true;
             d.resizable = kind.overlay(s).is_some_and(|o| o.lock != Lock::Locked);
             d.system_caption = false;
             // The descriptor default (760×520) is clamped down to whatever
             // size the window opens at, which freezes a broadcast window
             // there. A small floor still stops a resize from collapsing it.
-            if matches!(
-                kind,
-                WindowKind::Display | WindowKind::History | WindowKind::Danmaku
-            ) {
-                d.minimum_size = OVERLAY_MIN;
-            }
+            d.minimum_size = OVERLAY_MIN;
             // Shown once placed, so nothing flashes at the default origin.
             d.visible = false;
         }

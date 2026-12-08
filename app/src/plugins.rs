@@ -20,8 +20,9 @@ static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
 static NEXT_TICKET: AtomicU64 = AtomicU64::new(1);
 
 mod activation;
-pub use crate::plugin_host::{Worker, data_answer};
+mod host;
 pub use activation::Activation;
+pub use host::{Worker, data_answer};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct PackageRow {

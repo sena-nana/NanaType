@@ -662,17 +662,7 @@ fn set(dst: &mut Value, pointer: &str, value: Value) {
 }
 
 fn remove(dst: &mut Value, pointer: &str) {
-    let Some((parent, key)) = pointer.rsplit_once('/') else {
-        return;
-    };
-    let parent = if parent.is_empty() {
-        Some(dst)
-    } else {
-        dst.pointer_mut(parent)
-    };
-    if let Some(Value::Object(obj)) = parent {
-        obj.remove(key);
-    }
+    let _ = take(dst, pointer);
 }
 
 /// The value at `pointer`, taken out of `dst`.

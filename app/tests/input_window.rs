@@ -13,58 +13,16 @@ use nanatype::ui::{InputPopupPanel, Ui, input, settings::Page};
 use nanatype::windows::{INPUT_MIN, INPUT_SIZE, TOOLBAR_H, WindowKind};
 use nanatype_core::Cmd;
 use nanatype_model::{Entrance, EntranceKind};
-use nanatype_settings::{InputMode, Lock, Settings};
+use nanatype_settings::{InputMode, Lock};
 
-fn compact_settings() -> Settings {
-    let mut settings = Settings::default();
-    settings.general.onboarding_done = true;
-    settings
-}
-
-fn keyed(session: &RuntimeAgentSession, key: &str) -> AccessibilityDumpNode {
-    session
-        .accessibility_dump()
-        .into_iter()
-        .find(|n| {
-            n.agent_path
-                .as_deref()
-                .is_some_and(|p| p.rsplit('/').next() == Some(key))
-        })
-        .unwrap_or_else(|| panic!("missing {key}"))
-}
+use common::{compact_settings, keyed, settle, take_msgs};
 
 fn shown(session: &RuntimeAgentSession, key: &str) -> bool {
-    session.accessibility_dump().iter().any(|n| {
-        n.agent_path
-            .as_deref()
-            .is_some_and(|p| p.rsplit('/').next() == Some(key))
-    })
-}
-
-fn settle(session: &mut RuntimeAgentSession) {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static CLOCK: AtomicU64 = AtomicU64::new(1);
-    let now = Duration::from_secs(CLOCK.fetch_add(1, Ordering::Relaxed));
-    session.document_mut().context_mut().advance_animations(now);
-    session.document_mut().sync_presentation_clock(now);
-    session.flush().unwrap();
+    common::maybe_keyed(session, key).is_some()
 }
 
 fn click_node(session: &mut RuntimeAgentSession, node: AccessibilityDumpNode) {
-    let bounds = node.bounds;
-    let (x, y) = (
-        bounds.x + bounds.width / 2.0,
-        bounds.y + bounds.height / 2.0,
-    );
-    session
-        .pointer_event(nana_ui::PointerPhase::Move, x, y, -1, 0)
-        .unwrap();
-    session.flush().unwrap();
-    session.click_xy(x, y).unwrap();
-    for _ in 0..3 {
-        session.flush().unwrap();
-    }
-    settle(session);
+    common::click_node(session, &node);
 }
 
 fn click_keyed(session: &mut RuntimeAgentSession, key: &str) {
@@ -86,16 +44,6 @@ fn click_label(session: &mut RuntimeAgentSession, label: &str, role: &str) {
         .find(|n| n.role == role && n.label.as_deref() == Some(label))
         .unwrap_or_else(|| panic!("missing {role}: {label}"));
     click_node(session, node);
-}
-
-fn take_msgs(session: &mut RuntimeAgentSession) -> Vec<Msg> {
-    session
-        .document_mut()
-        .context_mut()
-        .take_program_messages()
-        .into_iter()
-        .filter_map(|m| m.downcast::<Msg>().ok().map(|b| *b))
-        .collect()
 }
 
 fn tooltip_while_hovering(

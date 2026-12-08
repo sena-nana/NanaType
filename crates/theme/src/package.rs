@@ -1,7 +1,11 @@
 //! Versioned package identity and explicit, read-only resource namespaces.
 use crate::{FileError, Meta, SkinFiles, clean_path};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, path::Path, sync::Arc};
+use std::{
+    collections::{BTreeMap, HashSet},
+    path::Path,
+    sync::Arc,
+};
 
 pub const PACKAGE_MANIFEST: &str = "package.toml";
 pub const PACKAGE_FORMAT: u32 = 1;
@@ -105,41 +109,44 @@ impl PackageManifest {
     pub(crate) fn validate_content(&self, files: &dyn SkinFiles) -> Result<(), FileError> {
         let invalid = |message: &str| FileError::Io(format!("package.toml: {message}"));
         let has = |c| self.capabilities.contains(&c);
-        if has(PackageCapability::Resources) {
-            // Listing, not reading: payloads stay unread until budgets are checked.
-            let listed = files.list();
-            let has_path = |path: &str| {
-                listed.binary_search_by(|p| p.as_str().cmp(path)).is_ok()
-                    || listed.iter().any(|p| p == path)
-            };
-            if has(PackageCapability::Skin) != has_path(crate::load::MANIFEST) {
-                return Err(invalid(
-                    "the skin capability and skin.toml must appear together",
-                ));
+        // Listing, not reading: payloads stay unread until budgets are checked.
+        let listed = has(PackageCapability::Resources).then(|| files.list());
+        let listed_set: Option<HashSet<&str>> = listed
+            .as_deref()
+            .map(|paths| paths.iter().map(String::as_str).collect());
+        let exists = |path: &str| match &listed_set {
+            Some(set) => set.contains(path),
+            None => files.exists(path),
+        };
+        if has(PackageCapability::Skin) != exists(crate::load::MANIFEST) {
+            return Err(invalid(
+                "the skin capability and skin.toml must appear together",
+            ));
+        }
+        if has(PackageCapability::Sounds) != exists(crate::SOUNDS_MANIFEST) {
+            return Err(invalid(
+                "the sounds capability and sounds.toml must appear together",
+            ));
+        }
+        if let Some(entry) = self.entry()
+            && !exists(entry)
+        {
+            return Err(invalid("the Lua entry does not exist"));
+        }
+        for (id, spec) in &self.data {
+            if !exists(&spec.path) {
+                return Err(invalid(&format!("data.{id} file does not exist")));
             }
-            if has(PackageCapability::Sounds) != has_path(crate::SOUNDS_MANIFEST) {
-                return Err(invalid(
-                    "the sounds capability and sounds.toml must appear together",
-                ));
+            let bytes = files.file_len(&spec.path)?;
+            if bytes > spec.format.max_raw() {
+                return Err(FileError::TooLarge {
+                    path: spec.path.clone(),
+                    bytes,
+                });
             }
-            if let Some(entry) = self.entry()
-                && !has_path(entry)
-            {
-                return Err(invalid("the Lua entry does not exist"));
-            }
-            for (id, spec) in &self.data {
-                if !has_path(&spec.path) {
-                    return Err(invalid(&format!("data.{id} file does not exist")));
-                }
-                let bytes = files.file_len(&spec.path)?;
-                if bytes > spec.format.max_raw() {
-                    return Err(FileError::TooLarge {
-                        path: spec.path.clone(),
-                        bytes,
-                    });
-                }
-            }
-            if !listed.iter().any(|path| {
+        }
+        if let Some(listed) = &listed
+            && !listed.iter().any(|path| {
                 !path.starts_with("pkg:")
                     && !path.starts_with("dependencies/")
                     && ![
@@ -150,37 +157,9 @@ impl PackageManifest {
                     ]
                     .contains(&path.as_str())
                     && self.entry() != Some(path)
-            }) {
-                return Err(invalid("the resources capability needs resource files"));
-            }
-            return Ok(());
-        }
-        if has(PackageCapability::Skin) != files.exists(crate::load::MANIFEST) {
-            return Err(invalid(
-                "the skin capability and skin.toml must appear together",
-            ));
-        }
-        if has(PackageCapability::Sounds) != files.exists(crate::SOUNDS_MANIFEST) {
-            return Err(invalid(
-                "the sounds capability and sounds.toml must appear together",
-            ));
-        }
-        if let Some(entry) = self.entry()
-            && !files.exists(entry)
+            })
         {
-            return Err(invalid("the Lua entry does not exist"));
-        }
-        for (id, spec) in &self.data {
-            if !files.exists(&spec.path) {
-                return Err(invalid(&format!("data.{id} file does not exist")));
-            }
-            let bytes = files.file_len(&spec.path)?;
-            if bytes > spec.format.max_raw() {
-                return Err(FileError::TooLarge {
-                    path: spec.path.clone(),
-                    bytes,
-                });
-            }
+            return Err(invalid("the resources capability needs resource files"));
         }
         Ok(())
     }
@@ -325,14 +304,7 @@ fn valid_date(date: &str) -> bool {
 }
 
 pub fn valid_id(id: &str) -> bool {
-    !id.is_empty()
-        && id.len() <= 64
-        && id
-            .bytes()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || b"._-".contains(&c))
-        && id.bytes().next().is_some_and(|b| b.is_ascii_alphanumeric())
-        && !id.ends_with('.')
-        && clean_path(id).is_ok()
+    nanatype_model::valid_package_id(id) && clean_path(id).is_ok()
 }
 
 pub(crate) fn exact_version(version: &str) -> bool {
@@ -446,6 +418,27 @@ pub(crate) struct PackageFiles {
     pub local: Arc<dyn SkinFiles>,
     pub dependencies: BTreeMap<String, Arc<dyn SkinFiles>>,
 }
+impl PackageFiles {
+    fn route(&self, path: &str) -> Result<(&dyn SkinFiles, String), FileError> {
+        let clean = clean_resource_path(path)?;
+        if let Some(rest) = clean.strip_prefix("pkg:") {
+            let (id, rel) = rest
+                .split_once('/')
+                .ok_or_else(|| FileError::UnsafePath(path.into()))?;
+            if id == self.manifest.meta.id {
+                return Ok((&*self.local, rel.to_owned()));
+            }
+            let dep = self
+                .dependencies
+                .get(id)
+                .ok_or_else(|| FileError::Missing(format!("undeclared dependency {id}")))?;
+            Ok((&**dep, rel.to_owned()))
+        } else {
+            Ok((&*self.local, clean))
+        }
+    }
+}
+
 impl SkinFiles for PackageFiles {
     fn cached_skin_manifest(&self) -> Option<&toml::Table> {
         self.local.cached_skin_manifest()
@@ -454,69 +447,20 @@ impl SkinFiles for PackageFiles {
         Some(&self.manifest)
     }
     fn file_len(&self, path: &str) -> Result<u64, FileError> {
-        let path = clean_resource_path(path)?;
-        if let Some(rest) = path.strip_prefix("pkg:") {
-            let (id, relative) = rest.split_once('/').unwrap();
-            if id == self.manifest.meta.id {
-                self.local.file_len(relative)
-            } else {
-                self.dependencies
-                    .get(id)
-                    .ok_or_else(|| FileError::Missing(id.into()))?
-                    .file_len(relative)
-            }
-        } else {
-            self.local.file_len(&path)
-        }
+        let (target, rel) = self.route(path)?;
+        target.file_len(&rel)
     }
     fn exists(&self, path: &str) -> bool {
-        let Ok(path) = clean_resource_path(path) else {
-            return false;
-        };
-        if let Some(rest) = path.strip_prefix("pkg:") {
-            let Some((id, relative)) = rest.split_once('/') else {
-                return false;
-            };
-            if id == self.manifest.meta.id {
-                self.local.exists(relative)
-            } else {
-                self.dependencies
-                    .get(id)
-                    .is_some_and(|dep| dep.exists(relative))
-            }
-        } else {
-            self.local.exists(&path)
-        }
+        self.route(path)
+            .is_ok_and(|(target, rel)| target.exists(&rel))
     }
     fn read(&self, path: &str) -> Result<Vec<u8>, FileError> {
-        let clean = clean_resource_path(path)?;
-        if let Some(rest) = clean.strip_prefix("pkg:") {
-            let (id, rel) = rest.split_once('/').unwrap();
-            if id == self.manifest.meta.id {
-                return self.local.read(rel);
-            }
-            self.dependencies
-                .get(id)
-                .ok_or_else(|| FileError::Missing(format!("undeclared dependency {id}")))?
-                .read(rel)
-        } else {
-            self.local.read(&clean)
-        }
+        let (target, rel) = self.route(path)?;
+        target.read(&rel)
     }
     fn hash_file(&self, path: &str) -> Result<[u8; 32], FileError> {
-        let clean = clean_resource_path(path)?;
-        if let Some(rest) = clean.strip_prefix("pkg:") {
-            let (id, rel) = rest.split_once('/').unwrap();
-            if id == self.manifest.meta.id {
-                return self.local.hash_file(rel);
-            }
-            self.dependencies
-                .get(id)
-                .ok_or_else(|| FileError::Missing(format!("undeclared dependency {id}")))?
-                .hash_file(rel)
-        } else {
-            self.local.hash_file(&clean)
-        }
+        let (target, rel) = self.route(path)?;
+        target.hash_file(&rel)
     }
     fn list(&self) -> Vec<String> {
         let mut paths: Vec<_> = self

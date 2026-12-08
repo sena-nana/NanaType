@@ -15,7 +15,8 @@ impl App {
                 self.chat_message(message);
             }
             ChatMsg::AssetReady(asset) => {
-                self.media.invalidate_and_resolve_asset(asset, self.ui);
+                self.media
+                    .invalidate_and_resolve_asset(asset, &self.appearance.loaded, self.ui);
             }
             ChatMsg::Mention { seq, reply } => self.mention(seq, reply),
             ChatMsg::Select(step) => self.select_chat(step),

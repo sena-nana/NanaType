@@ -1,6 +1,18 @@
 //! Installed skins, sample chat, stickers and link reports the shots show.
 
-use super::*;
+use nana_ui::WindowOutputStatus;
+use nanatype::assets::AssetLibrary;
+use nanatype::chat::{ChatKind, ChatMessage};
+use nanatype::i18n::Locale;
+use nanatype::output::OutputStatuses;
+use nanatype::ui::{
+    BliveFeedKind, ChatSourceUi, LinkState, LinkStatus, StickerRow, danmaku, link_text,
+};
+use nanatype_blive::chat::Guard;
+use nanatype_bridge::{BridgeStatus, Sink};
+use nanatype_model::{AssetRef, ChatUser, Document};
+use nanatype_settings::Settings;
+use nanatype_theme::SkinRegistry;
 
 pub fn fixture_package(dir: &std::path::Path) {
     use nanatype_theme::{DirFiles, Meta, PackageCapability, PackageManifest, TomlTable};

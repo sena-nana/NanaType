@@ -2290,6 +2290,7 @@ fn crayon_materials_are_lazy_validated_and_roundtrip_with_their_fallbacks() {
             );
         }
     }
+    drop(exported);
     let names = Localized::from([("en-US".into(), "Pencil copy".into())]);
     registry
         .duplicate("nanatype.crayon", "my-crayon", &names, &toml::Table::new())

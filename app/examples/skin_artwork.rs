@@ -6,17 +6,15 @@
 //! `--at` renders another moment of the loop than the still pose at 16 s;
 //! `--scale` renders at that many device pixels per logical pixel.
 //! Static images use identical geometry, palette, color conversion and seed.
+mod common;
+
+use nana_ui::runtime::Stack;
 use nana_ui::runtime::view::widget;
-use nana_ui::runtime::{DocumentId, RuntimeDocument, Stack};
 use nana_ui_core::{LengthSpec, PositionSpec};
 use nana_ui_devtools::agent::{AgentSession, RuntimeAgentSession};
 use nanatype::ui::{Ui, dialogue::Source, shader_effects, surface::Surface, sweep};
 use nanatype_theme::{DirFiles, ShaderTarget, SkinOrigin};
-use std::{
-    path::PathBuf,
-    sync::Arc,
-    time::{Duration, Instant},
-};
+use std::{path::PathBuf, sync::Arc, time::Duration};
 
 fn main() {
     if std::env::args().nth(1).as_deref() == Some("--package") {
@@ -156,32 +154,20 @@ fn bake(
             .expect("artwork")
         })
         .collect();
-    let id = DocumentId::new(1).unwrap();
-    let mut doc = RuntimeDocument::new(id);
-    doc.context_mut()
-        .mount_view_root(id, move || {
-            widget(
-                Stack::column(0.)
-                    .width(LengthSpec::Px(w as f32))
-                    .height(LengthSpec::Px(h as f32))
-                    .with_layout(|l| l.position = PositionSpec::Relative),
-            )
-            .children(artwork)
-        })
-        .unwrap();
+    let doc = common::mount_doc(1, None, move || {
+        widget(
+            Stack::column(0.)
+                .width(LengthSpec::Px(w as f32))
+                .height(LengthSpec::Px(h as f32))
+                .with_layout(|l| l.position = PositionSpec::Relative),
+        )
+        .children(artwork)
+    });
     let mut session = RuntimeAgentSession::new_scaled(doc, w, h, scale).unwrap();
     session.set_gpu_renderers(sweep::renderers());
     session.set_clear(Some([0.; 4]));
     let _ = session.screenshot_rgba().unwrap();
-    let started = Instant::now();
-    while shader_effects::cache_stats().pending > 0 && started.elapsed() < Duration::from_secs(20) {
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    assert_eq!(
-        shader_effects::cache_stats().pending,
-        0,
-        "compiler timed out"
-    );
+    common::wait_for_shaders(Duration::from_secs(20));
     let notices = shader_effects::take_notices();
     assert!(notices.is_empty(), "{name}: {notices:?}");
     session.screenshot_png(path).unwrap();

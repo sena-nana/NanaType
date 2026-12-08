@@ -13,23 +13,26 @@ use crate::services::sounds::Keystroke;
 use crate::ui::{InputPopupPanel, Ui};
 use crate::windows::WindowKind;
 
-/// Dismiss the topmost Input layer (`close_prompt` -> `input_popup` -> `script_form`).
-fn dismiss_input_layer(ui: Ui) -> bool {
+enum DismissedLayer {
+    ClosePrompt,
+    Popup,
+    ScriptForm,
+}
+
+/// Topmost Input layer to dismiss (`close_prompt` -> `input_popup` -> `script_form`).
+fn dismiss_input_layer(ui: Ui) -> Option<DismissedLayer> {
     if ui.input.close_prompt_open.get_untracked() {
-        ui.input.close_prompt_open.set(false);
-        return true;
+        return Some(DismissedLayer::ClosePrompt);
     }
     if ui.input.popup.get_untracked().is_open() {
-        ui.input.popup.set(InputPopupPanel::None);
-        return true;
+        return Some(DismissedLayer::Popup);
     }
     if ui.input.script_form.with_untracked(Option::is_some)
         && !ui.input.script_window_open.get_untracked()
     {
-        ui.input.script_form.set(None);
-        return true;
+        return Some(DismissedLayer::ScriptForm);
     }
-    false
+    None
 }
 
 const KEYSTROKE_DEDUP: Duration = Duration::from_millis(40);
@@ -101,17 +104,19 @@ pub(super) fn key_policy(
         let Some((message, consumed)) = action else {
             return false;
         };
-        if matches!(message, Msg::Window(WindowMsg::HideInput)) {
-            let had_form = ui.input.script_form.with_untracked(Option::is_some);
-            if dismiss_input_layer(ui) {
-                if had_form && ui.input.script_form.with_untracked(Option::is_none) {
+        if matches!(message, Msg::Window(WindowMsg::HideInput))
+            && let Some(layer) = dismiss_input_layer(ui)
+        {
+            match layer {
+                DismissedLayer::ClosePrompt => ui.input.close_prompt_open.set(false),
+                DismissedLayer::Popup => {
+                    post.dispatch(Msg::Window(WindowMsg::SetInputPopup(InputPopupPanel::None)));
+                }
+                DismissedLayer::ScriptForm => {
                     post.dispatch(Msg::Script(crate::msg::ScriptMsg::CancelImport));
                 }
-                post.dispatch(Msg::Window(WindowMsg::SetInputPopup(
-                    ui.input.popup.get_untracked(),
-                )));
-                return true;
             }
+            return true;
         }
         post.dispatch(message);
         consumed
@@ -323,24 +328,24 @@ pub(super) fn handle_window_key(
             Some(WindowKind::Script)
                 if app.ui.input.script_form.with_untracked(Option::is_some) =>
             {
-                if let Ok(msg) = Msg::Script(crate::msg::ScriptMsg::CancelImport).into_domain() {
-                    app.update(msg);
-                }
+                app.update(Msg::Script(crate::msg::ScriptMsg::CancelImport));
                 return Some(true);
             }
-            Some(WindowKind::Input) if app.ui.input.close_prompt_open.get_untracked() => {
-                app.ui.input.close_prompt_open.set(false);
-                return Some(true);
-            }
-            Some(WindowKind::Input) if !handled && dismiss_input_layer(app.ui) => {
-                if app.ui.input.script_form.with_untracked(Option::is_none)
-                    && app.settings.general.input_mode == nanatype_settings::InputMode::Script
-                    && app.ui.input.script.with_untracked(Option::is_none)
-                {
-                    app.edit(|s| s.general.input_mode = nanatype_settings::InputMode::Compose);
+            Some(WindowKind::Input) if !handled => {
+                if let Some(layer) = dismiss_input_layer(app.ui) {
+                    match layer {
+                        DismissedLayer::ClosePrompt => {
+                            app.ui.input.close_prompt_open.set(false);
+                        }
+                        DismissedLayer::Popup => {
+                            app.set_input_popup(InputPopupPanel::None);
+                        }
+                        DismissedLayer::ScriptForm => {
+                            app.update(Msg::Script(crate::msg::ScriptMsg::CancelImport));
+                        }
+                    }
+                    return Some(true);
                 }
-                app.set_input_popup(app.ui.input.popup.get_untracked());
-                return Some(true);
             }
             _ => {}
         }
@@ -350,9 +355,7 @@ pub(super) fn handle_window_key(
     {
         let code = key.physical.0.as_ref();
         if code == "Escape" {
-            if let Ok(msg) = Msg::RecordHotkey(None).into_domain() {
-                app.update(msg);
-            }
+            app.update(Msg::RecordHotkey(None));
             return Some(true);
         }
         if !is_modifier(code) {
@@ -374,9 +377,7 @@ pub(super) fn handle_window_key(
                 app.notice(text, true);
                 return Some(true);
             }
-            if let Ok(msg) = Msg::HotkeyCaptured(hotkey).into_domain() {
-                app.update(msg);
-            }
+            app.update(Msg::HotkeyCaptured(hotkey));
             return Some(true);
         }
     }
@@ -384,9 +385,7 @@ pub(super) fn handle_window_key(
         && !handled
         && app.settings.hotkeys.input.hide.as_ref() == Some(&chord_of(key))
     {
-        if let Ok(msg) = Msg::Window(WindowMsg::HideInput).into_domain() {
-            app.update(msg);
-        }
+        app.update(Msg::Window(WindowMsg::HideInput));
         return Some(true);
     }
     Some(false)
@@ -399,7 +398,7 @@ fn recording_allows_window(id: WindowId) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::dismiss_input_layer;
+    use super::{DismissedLayer, dismiss_input_layer};
     use crate::i18n::Locale;
     use crate::ui::{InputPopupPanel, Ui};
     use nanatype_settings::Settings;
@@ -417,14 +416,20 @@ mod tests {
         ui.input.close_prompt_open.set(true);
         ui.input.popup.set(InputPopupPanel::Output);
 
-        assert!(dismiss_input_layer(ui));
-        assert!(!ui.input.close_prompt_open.get_untracked());
+        assert!(matches!(
+            dismiss_input_layer(ui),
+            Some(DismissedLayer::ClosePrompt)
+        ));
+        ui.input.close_prompt_open.set(false);
         assert_eq!(ui.input.popup.get_untracked(), InputPopupPanel::Output);
 
-        assert!(dismiss_input_layer(ui));
-        assert_eq!(ui.input.popup.get_untracked(), InputPopupPanel::None);
+        assert!(matches!(
+            dismiss_input_layer(ui),
+            Some(DismissedLayer::Popup)
+        ));
+        ui.input.popup.set(InputPopupPanel::None);
 
-        assert!(!dismiss_input_layer(ui));
+        assert!(dismiss_input_layer(ui).is_none());
     }
 
     #[test]

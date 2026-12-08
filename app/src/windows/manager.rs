@@ -1,4 +1,5 @@
 use super::*;
+use crate::shell::{EDGE_SNAP_DISTANCE, snap_rect_edges};
 pub(super) const TRAY_HINT_MARGIN: f64 = 16.0;
 pub(super) const COMPANION_GAP: f64 = 12.0;
 
@@ -10,13 +11,6 @@ pub struct Desired {
     pub resizable: bool,
     pub shadow: WindowShadow,
     pub size: (f32, f32),
-}
-
-/// Declarative per-window target state for [`WindowManager::reconcile`].
-pub struct WindowSpec {
-    pub open: bool,
-    pub focus: bool,
-    pub desired: Desired,
 }
 
 /// Apply an explicit show/hide action while preserving persistent settings.
@@ -154,10 +148,6 @@ impl WindowManager {
         self.script_wanted
     }
 
-    pub fn is_script_open(&self) -> bool {
-        self.is_open(WindowKind::Script)
-    }
-
     pub fn request_settings(&mut self) {
         self.settings_wanted = true;
         if self.is_open(WindowKind::Settings) {
@@ -175,10 +165,6 @@ impl WindowManager {
 
     pub fn dismiss_tray_hint(&mut self) {
         self.tray_hint_wanted = false;
-    }
-
-    pub fn tray_hint_wanted(&self) -> bool {
-        self.tray_hint_wanted
     }
 
     pub fn request_focus(&mut self, kind: WindowKind) {
@@ -597,14 +583,7 @@ impl WindowManager {
             {
                 out.push(WindowCommand::SetBounds {
                     id,
-                    position: (
-                        f.x as f32,
-                        if kind == WindowKind::Input {
-                            f.y as f32 + f.h as f32 - d.size.1
-                        } else {
-                            f.y as f32
-                        },
-                    ),
+                    position: (f.x as f32, f.y as f32),
                     size: d.size,
                 });
             }
@@ -645,7 +624,7 @@ impl WindowManager {
             if prev.as_ref().map(|p| p.visible) != Some(visible) {
                 nanatype_diag::event!(
                     crate::diag::WINDOW_VISIBILITY,
-                    window = crate::diag::window(kind),
+                    window = kind.diag_code(),
                     visible = visible,
                     placed = slot.placed,
                     monitors_known = monitors_known,

@@ -249,8 +249,6 @@ pub const HAIRLINE: f32 = 1.0;
 /// Minimum height of a compact card switch/status row.
 pub const COMPACT_ROW_MIN_H: f32 =
     nana_ui_core::UI_METRICS.compact_control_height + 2.0 * inset::COMPACT_ROW_Y;
-/// A popover's width (an account card, a form under a footer button).
-pub const POPOVER_W: f32 = popover::LG;
 
 /// Popover widths: a few choices, a small panel, a form, a picker, a sheet.
 pub mod popover {
@@ -266,8 +264,6 @@ pub const TOAST_W: f32 = 320.0;
 pub const TOAST_MAX_H: f32 = 240.0;
 /// The sidebar chat's header row.
 pub const CHAT_HEADER_H: f32 = 36.0;
-/// Two lines of operator status below the input editor.
-pub const INPUT_STATUS_MAX_H: f32 = 40.0;
 
 /// What a mark says about its subject: drawn as a colour role everywhere
 /// (dots, badges, tags, callouts), so "connected" is the same green in the

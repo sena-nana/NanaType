@@ -1,16 +1,16 @@
 //! Character substitution over retained native text geometry. Only draw uniforms
 //! change during an animation; shaping, wrapping and the document remain intact.
 use super::Stage;
-use super::effect_uniforms::{Scales, Uniforms, f32_bytes, output_key};
+use super::effect_uniforms::{Uniforms, f32_bytes, output_key};
 use super::effects::{
-    LruMap, Outline, PlacementCache, Registry, bind_overlay_layer, capture_text_bounds, linear,
-    overlay_scale_and_crop, parse_resource_id, style_overlay_gpu, wrap_text_overlay,
+    CustomGpuHandle, LruMap, Outline, PlacementCache, Registry, capture_text_bounds,
+    create_premultiplied_pipeline, draw_quad, linear, linear_sampler, overlay_scale_and_crop,
+    parse_resource_id, pass_context, sampler_bgl_entry, text_effect_active, text_overlay_layer,
+    texture_bgl_entry, track_text_animating, uniform_bgl_entry, upload_gpu_texture,
+    wrap_text_overlay,
 };
-use nana_ui::runtime::view::{AnyView, NodeRef, signal};
-use nana_ui::runtime::{
-    ComponentView, CustomRenderNode, GpuView, MutationQueue, NodeKind, StableNodeId, TextShaper,
-    UiWorld,
-};
+use nana_ui::runtime::view::{AnyView, NodeRef};
+use nana_ui::runtime::{CustomRenderNode, StableNodeId, TextShaper, UiWorld};
 use nana_ui::{
     DeviceGeneration, GpuTextureFormat, SceneGpuNode, SceneGpuPassContext, SceneGpuPrepareContext,
     SceneGpuRenderContext, SceneGpuRenderer, SceneGpuRendererRegistry, ScenePass,
@@ -171,23 +171,13 @@ impl Drop for Scramble {
 
 impl Scramble {
     fn active(&self, now: u64) -> bool {
-        if self.preview && (!self.ui.shader_preview.get_untracked() || !self.ui.live_preview.get())
-        {
-            return false;
-        }
-        if !super::materials::enabled(self.ui) || self.ui.reduced_motion.get_untracked() {
-            return false;
-        }
-        if let Some((at, ms)) = self.exit
-            && now >= at
-        {
-            return now < at + u64::from(ms);
-        }
-        self.times.iter().any(|(_, _, at, blank)| {
-            !blank
-                && at.is_some_and(|t| {
-                    t > 0 && now >= t && now < t + u64::from(self.spec.entrance_ms)
-                })
+        text_effect_active(self.ui, self.preview, self.exit, now, || {
+            self.times.iter().any(|(_, _, at, blank)| {
+                !blank
+                    && at.is_some_and(|t| {
+                        t > 0 && now >= t && now < t + u64::from(self.spec.entrance_ms)
+                    })
+            })
         })
     }
 
@@ -414,37 +404,16 @@ fn atlas(face: &ttf_parser::Face<'_>, alphabet: &str) -> (Vec<u8>, [u32; 2]) {
     (r8, size)
 }
 
-#[derive(Clone)]
-struct ScrambleView {
-    base: GpuView,
-    scramble: Arc<Scramble>,
-    size: [u32; 2],
-}
-
-impl PartialEq for ScrambleView {
-    fn eq(&self, other: &Self) -> bool {
-        self.base == other.base && self.scramble.id == other.scramble.id && self.size == other.size
+impl CustomGpuHandle for Scramble {
+    const RENDERER: &'static str = RENDERER;
+    fn id(&self) -> u64 {
+        self.id
     }
-}
-
-impl ComponentView for ScrambleView {
-    fn share_layouts(&mut self, share: &mut dyn FnMut(&mut Arc<nana_ui_core::LayoutStyle>)) {
-        self.base.share_layouts(share);
+    fn resource(&self) -> String {
+        format!("{RENDERER}:{}", self.id)
     }
-    fn node_kind(&self) -> NodeKind {
-        self.base.node_kind()
-    }
-    fn project(&self, id: StableNodeId, world: &UiWorld, mutations: &mut MutationQueue) {
-        self.base.project(id, world, mutations);
-        self.scramble.capture(world, id);
-        mutations.set_custom_render(
-            id,
-            Some(CustomRenderNode::new(
-                RENDERER,
-                format!("{RENDERER}:{}", self.scramble.id),
-                1,
-            )),
-        );
+    fn on_project(&self, world: &UiWorld, id: StableNodeId) {
+        self.capture(world, id);
     }
 }
 
@@ -536,20 +505,7 @@ pub fn wrap(
         geometry: Mutex::new(Geometry::default()),
     });
     LIVE.insert(id, &scramble);
-    let size = signal([0u32; 2]);
-    let mut base = GpuView::new(id);
-    style_overlay_gpu(&mut base, 0.);
-    let layer = bind_overlay_layer(
-        ScrambleView {
-            base,
-            scramble,
-            size: [0; 2],
-        },
-        size,
-        move |v: &mut ScrambleView| {
-            v.size = size.get();
-        },
-    );
+    let layer = text_overlay_layer(scramble, 0.);
     wrap_text_overlay(ui, text, objects, layer)
 }
 
@@ -562,15 +518,14 @@ pub fn preview_animating(ui: Stage, now: u64) -> bool {
 }
 
 fn track_animating(ui: Stage, now: u64, preview: bool) -> bool {
-    LIVE.snapshot().into_iter().any(|s| {
-        s.preview == preview
-            && if preview {
-                s.ui.shader_preview == ui.shader_preview
-            } else {
-                s.ui.display == ui.display
-            }
-            && s.active(now)
-    })
+    track_text_animating(
+        &LIVE,
+        ui,
+        now,
+        preview,
+        |s| (s.preview, s.ui),
+        Scramble::active,
+    )
 }
 
 pub fn register(registry: &mut SceneGpuRendererRegistry) {
@@ -580,7 +535,6 @@ pub fn register(registry: &mut SceneGpuRendererRegistry) {
 pub fn collect_garbage() {
     let mut state = SHARED.state.lock().unwrap_or_else(|e| e.into_inner());
     state.prepared.retain(|_, p| p.scramble.strong_count() > 0);
-    state.scales.retain(|(_, id, _)| LIVE.contains(*id));
     state.placements.retain_live(&LIVE);
 }
 
@@ -618,7 +572,6 @@ struct Prepared {
 struct State {
     pipelines: LruMap<PipelineKey, Pipeline>,
     prepared: LruMap<PreparedKey, Prepared>,
-    scales: Scales,
     placements: PlacementCache,
 }
 
@@ -627,7 +580,6 @@ impl Default for State {
         Self {
             pipelines: LruMap::new(16),
             prepared: LruMap::new(32),
-            scales: Scales::default(),
             placements: PlacementCache::default(),
         }
     }
@@ -672,106 +624,43 @@ impl State {
             let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some(RENDERER),
                 entries: &[
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 0,
-                        visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                        ty: wgpu::BindingType::Buffer {
-                            ty: wgpu::BufferBindingType::Uniform,
-                            has_dynamic_offset: false,
-                            min_binding_size: None,
-                        },
-                        count: None,
-                    },
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 1,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Texture {
-                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                            view_dimension: wgpu::TextureViewDimension::D2,
-                            multisampled: false,
-                        },
-                        count: None,
-                    },
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 2,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                        count: None,
-                    },
+                    uniform_bgl_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT, None),
+                    texture_bgl_entry(1, true),
+                    sampler_bgl_entry(2, true),
                 ],
             });
-            let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some(RENDERER),
-                source: wgpu::ShaderSource::Wgsl(
-                    format!(
-                        "{}\n{}",
-                        super::effects::FULLSCREEN_QUAD_WGSL,
-                        include_str!("text_scramble.wgsl")
-                    )
-                    .into(),
-                ),
-            });
-            let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some(RENDERER),
-                bind_group_layouts: &[Some(&layout)],
-                immediate_size: 0,
-            });
+            let wgsl = format!(
+                "{}\n{}",
+                super::effects::FULLSCREEN_QUAD_WGSL,
+                include_str!("text_scramble.wgsl")
+            );
             let attributes = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4];
-            let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(RENDERER),
-                layout: Some(&pl),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vertex_main"),
-                    buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: 32,
-                        step_mode: wgpu::VertexStepMode::Instance,
-                        attributes: &attributes,
-                    })],
-                    compilation_options: Default::default(),
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some("fragment_main"),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: c.target_format.wgpu(),
-                        blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                    compilation_options: Default::default(),
-                }),
-                primitive: Default::default(),
-                depth_stencil: None,
-                multisample: Default::default(),
-                multiview_mask: None,
-                cache: None,
-            });
+            let buffers = [Some(wgpu::VertexBufferLayout {
+                array_stride: 32,
+                step_mode: wgpu::VertexStepMode::Instance,
+                attributes: &attributes,
+            })];
+            let pipeline = create_premultiplied_pipeline(
+                device,
+                RENDERER,
+                &layout,
+                &wgsl,
+                "vertex_main",
+                "fragment_main",
+                &buffers,
+                c.target_format.wgpu(),
+            );
             self.pipelines.insert(pk, Pipeline { pipeline, layout });
         }
         let pipeline = self.pipelines.get(&pk)?;
-        let texture = c
-            .gpu
-            .create_texture(&nana_ui::GpuTextureDescriptor {
-                label: Some("scramble monospace atlas"),
-                width: geometry.atlas_size[0],
-                height: geometry.atlas_size[1],
-                format: GpuTextureFormat::R8_UNORM,
-                usage: nana_ui::GpuTextureUsages::SAMPLED | nana_ui::GpuTextureUsages::COPY_DST,
-            })
-            .ok()?;
-        c.gpu
-            .write_texture(
-                &texture,
-                nana_ui::GpuTextureRegion {
-                    x: 0,
-                    y: 0,
-                    width: geometry.atlas_size[0],
-                    height: geometry.atlas_size[1],
-                },
-                &geometry.atlas,
-                geometry.atlas_size[0],
-            )
-            .ok()?;
+        let atlas = upload_gpu_texture(
+            c.gpu,
+            "scramble monospace atlas",
+            geometry.atlas_size,
+            GpuTextureFormat::R8_UNORM,
+            &geometry.atlas,
+            geometry.atlas_size[0],
+        )?;
         let data: Vec<u8> = geometry
             .cells
             .iter()
@@ -788,19 +677,14 @@ impl State {
             work.record_upload(bytes);
             work.record_realloc();
         }
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some(RENDERER),
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            ..Default::default()
-        });
+        let sampler = linear_sampler(device, RENDERER);
         self.prepared.insert(
             key,
             Prepared {
                 scramble: Arc::downgrade(scramble),
                 uniforms: Default::default(),
                 layout: pipeline.layout.clone(),
-                atlas: texture.wgpu_view().clone(),
+                atlas,
                 sampler,
                 pipeline: pipeline.pipeline.clone(),
                 instances,
@@ -825,23 +709,15 @@ impl SceneGpuRenderer for Renderer {
     }
     fn prepare(&self, node: &SceneGpuNode, c: SceneGpuPrepareContext<'_>) {
         if let Some(s) = material(node) {
-            let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            state
-                .scales
-                .record(c.gpu.generation(), s.id, c.dest_size, c.scale_factor);
-            state.placements.record(s.id, &c);
+            self.state
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .placements
+                .record(s.id, &c);
         }
     }
     fn render(&self, node: &SceneGpuNode, mut c: SceneGpuRenderContext<'_>) {
-        let pc = SceneGpuPassContext {
-            gpu: c.gpu,
-            target_format: c.target_format,
-            presentation: c.presentation,
-            bounds: c.bounds,
-            clip: c.clip,
-            dest_size: c.dest_size,
-            gpu_work: c.gpu_work,
-        };
+        let pc = pass_context(&c);
         c.with_pass(RENDERER, |pass| {
             self.draw_in_pass(node, pass, pc);
         });
@@ -860,8 +736,7 @@ impl SceneGpuRenderer for Renderer {
             return true;
         }
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        let dpi = state.scales.get(c.gpu.generation(), s.id, c.dest_size);
-        let (_, position, extent) = state.placements.get(s.id, &c, dpi);
+        let (dpi, position, extent) = state.placements.get(s.id, &c, 1.);
         let (origin, size) = {
             let g = s.geometry.lock().unwrap_or_else(|e| e.into_inner());
             (g.origin, g.size)
@@ -903,7 +778,6 @@ impl SceneGpuRenderer for Renderer {
             (s.seed & 0xffff) as f32,
         ];
         let upload: [u8; 96] = f32_bytes(&values);
-        let interop = c.gpu.wgpu();
         let binding = p.uniforms.binding(
             c.gpu,
             &p.layout,
@@ -913,16 +787,14 @@ impl SceneGpuRenderer for Renderer {
             upload.len(),
             None,
         );
-        interop.queue().write_buffer(&binding.buffer, 0, &upload);
-        if let Some(work) = c.gpu_work {
-            work.record_upload(upload.len());
-            work.record_draw_call();
-        }
-        let raw = pass.wgpu();
-        raw.set_pipeline(&p.pipeline);
-        raw.set_bind_group(0, &binding.group, &[]);
-        raw.set_vertex_buffer(0, p.instances.slice(..));
-        raw.draw(0..6, 0..p.count);
+        draw_quad(
+            pass,
+            &c,
+            &p.pipeline,
+            binding,
+            &upload,
+            Some((&p.instances, p.count)),
+        );
         true
     }
 }

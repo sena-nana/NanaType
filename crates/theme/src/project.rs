@@ -358,27 +358,39 @@ impl PackageProject {
     }
 
     pub(crate) fn write_zip_comment(&self, dest: &Path, comment: &str) -> Result<(), FileError> {
-        let parent = dest
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .unwrap_or(Path::new("."));
-        let mut staging = tempfile::NamedTempFile::new_in(parent).map_err(error)?;
-        let mut zip = zip::ZipWriter::new(staging.as_file_mut());
-        zip.set_comment(comment).map_err(error)?;
-        for (path, bytes) in &self.files {
-            zip.start_file(
-                path,
-                zip::write::SimpleFileOptions::default()
-                    .compression_method(zip::CompressionMethod::Deflated),
-            )
-            .map_err(error)?;
-            zip.write_all(bytes).map_err(error)?;
-        }
-        zip.finish().map_err(error)?;
-        staging.as_file().sync_all().map_err(error)?;
-        staging.persist(dest).map_err(error)?;
-        Ok(())
+        write_zip_atomic(dest, comment, |zip| {
+            let options = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated);
+            for (path, bytes) in &self.files {
+                zip.start_file(path, options).map_err(error)?;
+                zip.write_all(bytes).map_err(error)?;
+            }
+            Ok(())
+        })
     }
+}
+
+pub(crate) fn write_zip_atomic(
+    dest: &Path,
+    comment: &str,
+    write_entries: impl FnOnce(&mut zip::ZipWriter<&mut std::fs::File>) -> Result<(), FileError>,
+) -> Result<(), FileError> {
+    let parent = dest
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let mut staging = tempfile::NamedTempFile::new_in(parent).map_err(error)?;
+    {
+        let mut zip = zip::ZipWriter::new(staging.as_file_mut());
+        if !comment.is_empty() {
+            zip.set_comment(comment).map_err(error)?;
+        }
+        write_entries(&mut zip)?;
+        zip.finish().map_err(error)?;
+    }
+    staging.as_file().sync_all().map_err(error)?;
+    staging.persist(dest).map_err(error)?;
+    Ok(())
 }
 
 #[cfg(test)]

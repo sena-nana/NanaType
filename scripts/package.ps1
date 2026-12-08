@@ -67,7 +67,7 @@ foreach ($dll in @("sherpa-onnx-c-api.dll", "onnxruntime.dll")) {
 # a DXC release's own licence files (bin\x64\ -> two levels up).
 $staged = Join-Path $root "target\licenses"
 Remove-Item -Recurse -Force $staged -ErrorAction SilentlyContinue
-pwsh (Join-Path $PSScriptRoot "third-party-notices.ps1") -Check -Texts $staged -Package $package
+pwsh (Join-Path $PSScriptRoot "third-party-notices.ps1") -Check -Texts $staged
 if ($LASTEXITCODE -ne 0) { throw "Third-party notices validation failed ($LASTEXITCODE)" }
 if ($env:DXC_DLL) {
     $release = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $env:DXC_DLL))

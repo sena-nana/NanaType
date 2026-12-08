@@ -15,7 +15,7 @@ use nanatype_theme::Skin;
 use crate::canvas::Canvas;
 
 /// Every UI string in NanaType.
-pub static I18N: LazyLock<I18n> = LazyLock::new(|| I18n::new(Locale::ZhCn));
+pub static I18N: LazyLock<I18n> = LazyLock::new(I18n::new);
 
 /// The mono type role: text typed literally (markup source, ports, OSC
 /// addresses, hex colours), so `[b]`, `0` and `O` read as written.
@@ -33,13 +33,6 @@ pub fn mono(l: &mut nana_ui_core::LayoutStyle) {
     tnum(l);
 }
 
-/// Explicit preview capabilities for isolated skin previews.
-#[derive(Clone, Copy, Default)]
-pub struct PreviewOptions {
-    pub custom_speaker_name: bool,
-    pub show_portrait: bool,
-}
-
 /// Frame scheduling demand reported by a scene (`dialogue` or `history`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SceneFrameDemand {
@@ -54,11 +47,10 @@ pub struct SceneFrameDemand {
 
 /// What the skin renderer reads. `Copy`: views capture it freely.
 ///
-/// A product keeps one for its windows; the skin preview builds a private one
+/// The app keeps one for its windows; the skin preview builds a private one
 /// per sample, so a preview never writes the live draft, history or display.
 #[derive(Clone, Copy)]
 pub struct Stage {
-    pub preview_options: PreviewOptions,
     pub speaker: Signal<nanatype_model::Speaker>,
     pub locale: Signal<Locale>,
     pub settings: Signal<Arc<Settings>>,
@@ -127,8 +119,8 @@ pub struct Stage {
     /// Motion is reduced by the app's reduce-motion setting.
     pub reduced_motion: Signal<bool>,
     pub shader_preview: Signal<bool>,
-    /// Skin previews are on screen, so their effects may animate. A product
-    /// derives it from what its windows show.
+    /// Skin previews are on screen, so their effects may animate (derived from
+    /// what the open windows show).
     pub live_preview: Computed<bool>,
     /// Advances when background layout materials finish (stroke-time maps).
     pub layout_epoch: Signal<u64>,
@@ -174,7 +166,6 @@ impl Stage {
         let entrance_view = Arc::new(DisplayView::empty(entrance));
         let track = super::dialogue::DisplayTrackState::new(entrance_view.clone());
         Self {
-            preview_options: PreviewOptions::default(),
             speaker: signal(speaker),
             chrome_dark: signal(crate::skin_theme::dark_mode(
                 settings.accessibility.chrome,
@@ -229,11 +220,6 @@ impl Stage {
             text_area_height: signal(0.),
             plugin_views: signal(Arc::new(HashMap::new())),
         }
-    }
-
-    /// The dialogue canvas this track draws.
-    pub fn canvas(self) -> Canvas {
-        Canvas::Display
     }
 
     /// View of this state whose history log draws the separate viewer danmaku

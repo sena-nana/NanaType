@@ -13,14 +13,14 @@ use std::time::Instant;
 
 use super::super::dialogue::Source;
 use super::super::effect_uniforms::{Scales, Uniforms, allocations, f32_bytes, output_key};
-use super::super::effects::LruMap;
+use super::super::effects::{LruMap, draw_quad, pass_context};
 use super::compiler::{
     Blit, COMPILED, Pending, Pipeline, REFUSED, active_compiles, blit_pipeline, try_compile_async,
 };
 use super::policy::{MaterialGate, store};
 use super::{
-    CacheStats, DRAFT_EVENTS, DRAFT_IDLE, MATERIALS, Material, RENDERER, REST_EVENTS, REST_IDLE,
-    SLOT_BYTES, event_values_with_idle, playing, stepped,
+    CacheStats, DRAFT_EVENTS, MATERIALS, Material, RENDERER, REST_EVENTS, REST_IDLE, SLOT_BYTES,
+    event_values_with_idle, playing, stepped,
 };
 
 type PipelineKey = (
@@ -520,15 +520,7 @@ impl SceneGpuRenderer for Renderer {
     }
 
     fn render(&self, node: &SceneGpuNode, mut c: SceneGpuRenderContext<'_>) {
-        let p = SceneGpuPassContext {
-            gpu: c.gpu,
-            target_format: c.target_format,
-            presentation: c.presentation,
-            bounds: c.bounds,
-            clip: c.clip,
-            dest_size: c.dest_size,
-            gpu_work: c.gpu_work,
-        };
+        let p = pass_context(&c);
         self.bake(node, &p, c.wgpu_encoder());
         c.with_pass("skin shader", |pass| {
             self.draw(node, pass, p, false);
@@ -707,7 +699,7 @@ impl Renderer {
             let (events, idle) = if !animated {
                 (REST_EVENTS, REST_IDLE)
             } else if m.source == Source::Draft {
-                (DRAFT_EVENTS, DRAFT_IDLE)
+                (DRAFT_EVENTS, REST_IDLE)
             } else {
                 event_values_with_idle(m.ui, m.source, now)
             };
@@ -729,7 +721,6 @@ impl Renderer {
                 events,
                 idle,
             );
-            let gpu = c.gpu.wgpu();
             let pipeline = &prepared.pipeline;
             let binding = prepared.uniforms.binding(
                 c.gpu,
@@ -740,15 +731,7 @@ impl Renderer {
                 bytes.len(),
                 Some(&prepared.slots),
             );
-            gpu.queue().write_buffer(&binding.buffer, 0, &bytes);
-            if let Some(w) = c.gpu_work {
-                w.record_upload(bytes.len());
-                w.record_draw_call();
-            }
-            let raw = pass.wgpu();
-            raw.set_pipeline(&pipeline.pipeline);
-            raw.set_bind_group(0, &binding.group, &[]);
-            raw.draw(0..6, 0..1);
+            draw_quad(pass, &c, &pipeline.pipeline, binding, &bytes, None);
             u64::from(m.program.cost.max(1))
                 * u64::from(c.bounds.width)
                 * u64::from(c.bounds.height)
@@ -934,7 +917,6 @@ fn copy_rest(
         0.,
     ];
     let bytes: [u8; 32] = f32_bytes(&values);
-    let gpu = c.gpu.wgpu();
     let binding = frozen.blits.binding(
         c.gpu,
         &blit.layout,
@@ -944,15 +926,7 @@ fn copy_rest(
         bytes.len(),
         None,
     );
-    gpu.queue().write_buffer(&binding.buffer, 0, &bytes);
-    if let Some(w) = c.gpu_work {
-        w.record_upload(bytes.len());
-        w.record_draw_call();
-    }
-    let raw = pass.wgpu();
-    raw.set_pipeline(&blit.pipeline);
-    raw.set_bind_group(0, &binding.group, &[]);
-    raw.draw(0..6, 0..1);
+    draw_quad(pass, c, &blit.pipeline, binding, &bytes, None);
 }
 
 #[cfg(test)]

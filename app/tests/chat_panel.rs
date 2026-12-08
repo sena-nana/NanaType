@@ -103,12 +103,9 @@ fn focused(session: &RuntimeAgentSession, node: &AccessibilityDumpNode) -> bool 
 }
 
 fn take_mentions(session: &mut RuntimeAgentSession) -> Vec<(u64, bool)> {
-    session
-        .document_mut()
-        .context_mut()
-        .take_program_messages()
+    common::take_msgs(session)
         .into_iter()
-        .filter_map(|m| match *m.downcast::<Msg>().ok()? {
+        .filter_map(|m| match m {
             Msg::Chat(ChatMsg::Mention { seq, reply }) => Some((seq, reply)),
             _ => None,
         })
@@ -131,13 +128,7 @@ fn edit_style(ui: Ui, session: &mut RuntimeAgentSession, style: ChatPanelStyle) 
         .find(|n| n.label.as_deref() == Some(filter.as_str()))
         .unwrap();
     assert!(session.click_node(trigger.id).unwrap());
-    let msgs: Vec<Msg> = session
-        .document_mut()
-        .context_mut()
-        .take_program_messages()
-        .into_iter()
-        .filter_map(|m| m.downcast::<Msg>().ok().map(|b| *b))
-        .collect();
+    let msgs = common::take_msgs(session);
     common::apply_ui_msgs(ui, msgs);
     session.flush().unwrap();
     let option = session
@@ -146,15 +137,7 @@ fn edit_style(ui: Ui, session: &mut RuntimeAgentSession, style: ChatPanelStyle) 
         .find(|n| n.label.as_deref() == Some(label.as_str()))
         .unwrap();
     assert!(session.click_node(option.id).unwrap());
-    for message in session.document_mut().context_mut().take_program_messages() {
-        if let Ok(message) = message.downcast::<Msg>()
-            && let Msg::Edit(edit) = *message
-        {
-            let mut settings = (*ui.settings.get_untracked()).clone();
-            edit(&mut settings);
-            ui.settings.set(Arc::new(settings));
-        }
-    }
+    common::apply_ui_msgs(ui, common::take_msgs(session));
     assert_eq!(ui.settings.with(|s| s.integrations.chat.panel_style), style);
     session.flush().unwrap();
 }
@@ -483,19 +466,16 @@ fn chat_window_shows_friendly_empty_states_and_connect_action() {
             );
             assert!(session.click_node(connect.id).unwrap());
             assert!(
-                session
-                    .document_mut()
-                    .context_mut()
-                    .take_program_messages()
+                common::take_msgs(&mut session)
                     .into_iter()
-                    .any(|m| m.downcast::<Msg>().is_ok_and(|m| matches!(
-                        *m,
+                    .any(|m| matches!(
+                        m,
                         Msg::Window(WindowMsg::SettingsTarget {
                             page: Page::DanmakuHistory,
                             subtab: 0,
                             ..
                         })
-                    ))),
+                    )),
                 "connect button jumps to Platforms settings"
             );
 
@@ -522,26 +502,15 @@ fn chat_window_shows_friendly_empty_states_and_connect_action() {
             );
             let filter_btn = button(&session, &ui.now_t("chat-filter"));
             assert!(session.click_node(filter_btn.id).unwrap());
-            let msgs: Vec<Msg> = session
-                .document_mut()
-                .context_mut()
-                .take_program_messages()
-                .into_iter()
-                .filter_map(|m| m.downcast::<Msg>().ok().map(|b| *b))
-                .collect();
+            let msgs = common::take_msgs(&mut session);
             common::apply_ui_msgs(ui, msgs);
             session.flush().unwrap();
             let clear = button(&session, &ui.now_t("chat-clear"));
             assert!(session.click_node(clear.id).unwrap());
             assert!(
-                session
-                    .document_mut()
-                    .context_mut()
-                    .take_program_messages()
+                common::take_msgs(&mut session)
                     .into_iter()
-                    .any(|m| m
-                        .downcast::<Msg>()
-                        .is_ok_and(|m| matches!(*m, Msg::Chat(ChatMsg::Clear))))
+                    .any(|m| matches!(m, Msg::Chat(ChatMsg::Clear)))
             );
         }
     }

@@ -110,13 +110,7 @@ pub(super) fn action(
     key: &str,
     msg: impl Fn() -> Msg + Send + 'static,
 ) -> AnyView {
-    widget(
-        IconButton::new(icon, ui.now_t(key))
-            .size(ControlSize::Small)
-            .with_tooltip(ui.now_t(key)),
-    )
-    .on_cx(move |_, _: &Activate, cx| cx.dispatch_program_all(msg()))
-    .into_any()
+    crate::ui::kit::icon_action(icon, ui.now_t(key), true, msg)
 }
 
 pub(super) fn row_view(ui: Ui, source: RowSource, width: f32) -> AnyView {

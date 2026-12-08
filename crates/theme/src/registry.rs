@@ -385,7 +385,7 @@ impl SkinRegistry {
         // Imports validate every declared resource completely; nothing executes.
         let mut references: Vec<String> = package.data.keys().cloned().collect();
         for dependency in package.dependencies.keys() {
-            if let Ok((manifest, _)) = crate::data::resolve_manifest(&*files, dependency) {
+            if let Ok(manifest) = crate::data::resolve_manifest(&*files, dependency) {
                 references.extend(
                     manifest
                         .data
@@ -735,9 +735,7 @@ impl SkinRegistry {
                     // The immutable manifest/resources already passed the
                     // catalogue validator; prepare only its GPU payload now.
                     let mut resolved = (*skin).clone();
-                    crate::pipeline::bind(&mut resolved, &*files, false, &mut warnings);
-                    crate::wgsl::load_shaders(&mut resolved, &*files, &mut warnings);
-                    crate::wgsl::load_materials(&mut resolved, &*files, &mut warnings);
+                    crate::load::prepare_gpu(&mut resolved, &*files, false, &mut warnings);
                     if warnings.iter().any(|d| d.severity == Severity::Error) {
                         warnings.sort_by_key(|d| std::cmp::Reverse(d.severity));
                         return Err(warnings);
@@ -901,30 +899,29 @@ impl SkinRegistry {
         } else {
             None
         };
-        let file = fs::File::create(dest).map_err(|e| FileError::Io(e.to_string()))?;
-        let mut zip = zip::ZipWriter::new(file);
-        let options = zip::write::SimpleFileOptions::default()
-            .compression_method(zip::CompressionMethod::Deflated);
-        for path in files.list() {
-            let bytes = if path == MANIFEST {
-                manifest
-                    .as_ref()
-                    .map(|s| s.as_bytes().to_vec())
-                    .unwrap_or(files.read(&path)?)
-            } else if path == PACKAGE_MANIFEST {
-                toml::to_string_pretty(&package)
-                    .map_err(|e| FileError::Io(e.to_string()))?
-                    .into_bytes()
-            } else {
-                files.read(&path)?
-            };
-            zip.start_file(bundled_path(&path)?, options)
-                .map_err(|e| FileError::Io(e.to_string()))?;
-            zip.write_all(&bytes)
-                .map_err(|e| FileError::Io(e.to_string()))?;
-        }
-        zip.finish().map_err(|e| FileError::Io(e.to_string()))?;
-        Ok(())
+        crate::project::write_zip_atomic(dest, "", |zip| {
+            let options = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated);
+            for path in files.list() {
+                let bytes = if path == MANIFEST {
+                    manifest
+                        .as_ref()
+                        .map(|s| s.as_bytes().to_vec())
+                        .unwrap_or(files.read(&path)?)
+                } else if path == PACKAGE_MANIFEST {
+                    toml::to_string_pretty(&package)
+                        .map_err(|e| FileError::Io(e.to_string()))?
+                        .into_bytes()
+                } else {
+                    files.read(&path)?
+                };
+                zip.start_file(bundled_path(&path)?, options)
+                    .map_err(|e| FileError::Io(e.to_string()))?;
+                zip.write_all(&bytes)
+                    .map_err(|e| FileError::Io(e.to_string()))?;
+            }
+            Ok(())
+        })
     }
 
     /// Create an editable user skin that extends `base` and applies `overrides`

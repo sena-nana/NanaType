@@ -1,6 +1,5 @@
 use super::*;
 use crate::msg::{SpeechMsg, TtsMsg};
-use nana_ui::runtime::{ChipDismissed, TextInput, TextSubmitted};
 use nanatype_settings::{SpeechBackend, SpeechDownloadSource, SpeechModelPreset};
 use nanatype_tts::Voice;
 
@@ -512,57 +511,29 @@ fn style_section(ui: Ui) -> AnyView {
     )
 }
 
-fn split_hotwords(text: &str) -> impl Iterator<Item = &str> {
-    text.split(['\n', ',', '，', '、'])
-        .map(str::trim)
-        .filter(|w| !w.is_empty())
-}
-
 fn hotword_add_field(ui: Ui) -> AnyView {
-    let draft = signal(String::new());
-    let add = move || {
-        let text = draft.get_untracked();
-        draft.set(String::new());
-        edit(move |s| {
-            for word in split_hotwords(&text) {
-                let w: String = word.chars().take(64).collect();
-                if !w.is_empty() && !s.speech.style.custom_hotwords.contains(&w) {
-                    s.speech.style.custom_hotwords.push(w);
+    term_add_field(
+        ui,
+        "speech-style-hotwords-placeholder",
+        1024,
+        false,
+        |text| {
+            edit(move |s| {
+                for word in split_terms(&text) {
+                    let w: String = word.chars().take(64).collect();
+                    if !w.is_empty() && !s.speech.style.custom_hotwords.contains(&w) {
+                        s.speech.style.custom_hotwords.push(w);
+                    }
                 }
-            }
-            if s.speech.style.custom_hotwords.len() > nanatype_settings::MAX_SPEECH_HOTWORDS {
-                s.speech
-                    .style
-                    .custom_hotwords
-                    .truncate(nanatype_settings::MAX_SPEECH_HOTWORDS);
-            }
-        })
-    };
-    widget(
-        Stack::row(0.0)
-            .gap_step(gap::step::CONTROL)
-            .wrap(true)
-            .align(AlignSpec::Center),
-    )
-    .children((
-        widget(Stack::row(0.0).width(LengthSpec::Px(field::MD))).children(
-            widget(
-                crate::ui::kit::text_input("")
-                    .placeholder(ui.now_t("speech-style-hotwords-placeholder"))
-                    .size(ControlSize::Small),
-            )
-            .bind(move |input: &mut TextInput| {
-                let text = draft.get();
-                if input.state.value.as_ref() != text.as_str() {
-                    input.state.replace_value(text);
+                if s.speech.style.custom_hotwords.len() > nanatype_settings::MAX_SPEECH_HOTWORDS {
+                    s.speech
+                        .style
+                        .custom_hotwords
+                        .truncate(nanatype_settings::MAX_SPEECH_HOTWORDS);
                 }
             })
-            .on(move |e: &TextChanged| draft.set(e.value.chars().take(1024).collect()))
-            .on_cx(move |_, _: &TextSubmitted, cx| cx.dispatch_program_all(add())),
-        ),
-        button(ui, "text-match-add-button", add),
-    ))
-    .into_any()
+        },
+    )
 }
 
 fn hotword_chips(ui: Ui) -> Row {
@@ -572,26 +543,6 @@ fn hotword_chips(ui: Ui) -> Row {
             if list.is_empty() {
                 return widget(Stack::row(0.0)).into_any();
             }
-            let remove = ui.now_t("text-match-remove");
-            let chips: Vec<AnyView> = list
-                .iter()
-                .map(|word| {
-                    let gone = word.clone();
-                    widget(
-                        Chip::new(word.as_str())
-                            .dismissible(true)
-                            .close_label(remove.clone())
-                            .size(ControlSize::Small),
-                    )
-                    .on_cx(move |_, _: &ChipDismissed, cx| {
-                        let gone = gone.clone();
-                        cx.dispatch_program_all(edit(move |s| {
-                            s.speech.style.custom_hotwords.retain(|w| *w != gone);
-                        }))
-                    })
-                    .into_any()
-                })
-                .collect();
             widget(
                 nana_ui::runtime::ScrollView::new(nana_ui::runtime::ScrollAxes::Vertical)
                     .with_layout(|l| {
@@ -600,7 +551,9 @@ fn hotword_chips(ui: Ui) -> Row {
                         l.min_height = Some(LengthSpec::Px(0.0));
                     }),
             )
-            .children(widget(Stack::row(0.0).gap_step(gap::step::TIGHT).wrap(true)).children(chips))
+            .children(dismissible_term_chips(ui, list, None, |s, gone| {
+                s.speech.style.custom_hotwords.retain(|w| w != gone);
+            }))
             .into_any()
         },
     ))

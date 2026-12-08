@@ -3605,7 +3605,6 @@ dependencies = [
  "notify",
  "objc2 0.6.4",
  "objc2-app-kit 0.3.2",
- "objc2-foundation 0.3.2",
  "objc2-metal 0.3.2",
  "pollster",
  "raw-window-handle",
@@ -3638,7 +3637,6 @@ dependencies = [
 name = "nanatype-blive"
 version = "0.5.0-pre.1"
 dependencies = [
- "crossbeam-channel",
  "nanatype-diag",
  "nanatype-model",
  "ring",
@@ -3681,7 +3679,6 @@ version = "0.5.0-pre.1"
 dependencies = [
  "log",
  "nana-diagnostics",
- "nanatype-model",
 ]
 
 [[package]]
@@ -3797,12 +3794,12 @@ dependencies = [
  "grammers-session",
  "image",
  "nanatype-diag",
+ "nanatype-model",
  "nanatype-secrets",
  "rasterlottie",
  "serde",
  "serde_json",
  "shiguredo_libvpx",
- "tempfile",
  "tokio",
  "ureq 3.4.2",
  "url",

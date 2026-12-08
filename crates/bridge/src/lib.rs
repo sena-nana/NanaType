@@ -20,8 +20,9 @@ mod vts;
 mod ws;
 
 pub use avatar::{AvatarConfig, AvatarHotkey, LipSync, mapping_key};
-pub use events::{BridgeEvent, BridgeStatus, Sink};
+pub use events::{BridgeStatus, Sink};
 pub use nanalive::DEFAULT_PORT as NANALIVE_PORT;
+pub use nanatype_model::BridgeEvent;
 pub use osc::OscConfig;
 pub use ws::WsConfig;
 

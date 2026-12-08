@@ -19,7 +19,7 @@ fn measure(mut f: impl FnMut(), count: usize) -> Value {
 fn main() {
     let out = PathBuf::from(std::env::args().nth(1).expect("output JSON"));
     std::fs::create_dir_all(out.parent().unwrap()).unwrap();
-    nanatype::services::media::init(&out.parent().unwrap().join("load-perf-media")).unwrap();
+    nanatype::media::init(&out.parent().unwrap().join("load-perf-media")).unwrap();
     let start = Instant::now();
     let mut registry = SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
     let cold = start.elapsed().as_secs_f64() * 1000.;
