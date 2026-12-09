@@ -22,6 +22,13 @@ use super::{
     SkinRow, SoundPackRow, Stage, StickerRow, plugins, settings, sources,
 };
 
+#[derive(Default)]
+pub(crate) struct CompletionRowNodes {
+    pub(crate) token: u64,
+    pub(crate) items_ptr: usize,
+    pub(crate) nodes: Vec<Option<nana_ui::runtime::StableNodeId>>,
+}
+
 #[derive(Clone, Copy)]
 pub struct InputUi {
     /// Actual input client width, published by its layout (also in headless views).
@@ -58,7 +65,7 @@ pub struct InputUi {
     #[doc(hidden)]
     pub completion_node: NodeRef,
     pub(crate) completion_scroll: NodeRef,
-    pub(crate) completion_row_nodes: Signal<Arc<std::sync::Mutex<Vec<NodeRef>>>>,
+    pub(crate) completion_row_nodes: Signal<Arc<std::sync::Mutex<CompletionRowNodes>>>,
     /// The script being read; `None` without one.
     pub script: Signal<Option<Arc<crate::app::script::View>>>,
     /// The script import form, while it is open.

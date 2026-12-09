@@ -129,6 +129,12 @@ pub(super) fn popup(ui: Ui) -> AnyView {
             .ease(super::super::motion::FADE),
     );
     when(shown, move || {
+        let scroll_ref = ui.input.completion_scroll;
+        let popup_ref = ui.input.completion_node;
+        nana_ui::runtime::view::on_cleanup(move || {
+            let _ = scroll_ref.try_set_if_changed(None);
+            let _ = popup_ref.try_set_if_changed(None);
+        });
         let rows = dynamic(
             move || {
                 ui.input.completion.with(|c| {
@@ -137,9 +143,22 @@ pub(super) fn popup(ui: Ui) -> AnyView {
                 })
             },
             move |key| {
+                static COMPLETION_ROWS_TOKEN: std::sync::atomic::AtomicU64 =
+                    std::sync::atomic::AtomicU64::new(1);
+                let token =
+                    COMPLETION_ROWS_TOKEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let nodes = ui.input.completion_row_nodes.get_untracked();
                 let Some(view) = ui.input.completion.get_untracked() else {
+                    if let Ok(mut guard) = nodes.lock() {
+                        *guard = crate::ui::state::CompletionRowNodes {
+                            token,
+                            items_ptr: 0,
+                            nodes: Vec::new(),
+                        };
+                    }
                     return Vec::new();
                 };
+                let items_ptr = Arc::as_ptr(&view.items) as *const () as usize;
                 let glyph = match key.map(|(t, _)| t) {
                     Some(Trigger::Mention) => ti::AT,
                     _ => ti::SLASH,
@@ -155,9 +174,29 @@ pub(super) fn popup(ui: Ui) -> AnyView {
                         row(ui, view.first + i, item, glyph, nr)
                     })
                     .collect();
-                ui.input.completion_row_nodes.with_untracked(|nodes| {
-                    if let Ok(mut guard) = nodes.lock() {
-                        *guard = row_nodes;
+                if let Ok(mut guard) = nodes.lock() {
+                    *guard = crate::ui::state::CompletionRowNodes {
+                        token,
+                        items_ptr,
+                        nodes: Vec::new(),
+                    };
+                }
+                let mount_nodes = Arc::clone(&nodes);
+                nana_ui::runtime::view::on_mount(move |_| {
+                    let ids: Vec<Option<nana_ui::runtime::StableNodeId>> =
+                        row_nodes.iter().map(|nr| nr.get_untracked()).collect();
+                    if let Ok(mut guard) = mount_nodes.lock()
+                        && guard.token == token
+                    {
+                        guard.nodes = ids;
+                    }
+                });
+                nana_ui::runtime::view::on_cleanup(move || {
+                    if let Ok(mut guard) = nodes.lock()
+                        && guard.token == token
+                    {
+                        guard.items_ptr = 0;
+                        guard.nodes.clear();
                     }
                 });
                 built
@@ -268,7 +307,37 @@ fn row(
 
 #[cfg(test)]
 mod tests {
-    use super::{gap, place_vertical};
+    use super::{gap, place_vertical, popup};
+    use crate::completion::{CompletionView, Insert, Item, Trigger};
+    use crate::i18n::Locale;
+    use crate::ui::Ui;
+    use nana_ui::runtime::view::widget;
+    use nana_ui::runtime::{DocumentId, RuntimeDocument, Stack};
+    use nanatype_settings::Settings;
+    use std::sync::Arc;
+
+    fn sample_items(labels: &[&str]) -> Arc<[Item]> {
+        labels
+            .iter()
+            .map(|label| Item {
+                label: (*label).into(),
+                note: String::new(),
+                detail: String::new(),
+                insert: Insert::Text((*label).into()),
+            })
+            .collect::<Vec<_>>()
+            .into()
+    }
+
+    fn completion_view(trigger: Trigger, items: Arc<[Item]>, selected: usize) -> Arc<CompletionView> {
+        Arc::new(CompletionView {
+            trigger,
+            start: 0,
+            first: 0,
+            items,
+            selected,
+        })
+    }
 
     #[test]
     fn vertical_placement_prefers_fit_then_larger_side_clamped() {
@@ -292,5 +361,102 @@ mod tests {
         // Tight window near the top where below has more space: clamps to bottom edge.
         let top_heavy = place_vertical(60.0, 90.0, 320.0, 380.0);
         assert_eq!(top_heavy, 380.0 - 320.0 - gap::TIGHT);
+    }
+
+    #[test]
+    fn popup_clears_and_repopulates_row_nodes_across_close_reopen_and_switch() {
+        let skin = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"))
+            .load(nanatype_theme::DEFAULT_SKIN)
+            .unwrap()
+            .skin;
+        let ui = Ui::new(Arc::new(Settings::default()), skin, Locale::ZhCn);
+
+        let id = DocumentId::new(1).unwrap();
+        let mut doc = RuntimeDocument::new(id);
+        doc.context_mut()
+            .set_theme_tokens(crate::ui::kit::theme::compile(false))
+            .unwrap();
+        doc.context_mut()
+            .mount_view_root(id, move || {
+                widget(Stack::column(0.0)).children(popup(ui))
+            })
+            .unwrap();
+
+        let items1 = sample_items(&["alpha", "beta"]);
+        let ptr1 = Arc::as_ptr(&items1) as *const () as usize;
+        ui.input
+            .completion
+            .set(Some(completion_view(Trigger::Command, Arc::clone(&items1), 0)));
+        ui.input.completion_at.set(Some([10.0, 20.0]));
+        doc.context_mut().flush_reactive().unwrap();
+
+        assert!(ui.input.completion_node.get_untracked().is_some());
+        assert!(ui.input.completion_scroll.get_untracked().is_some());
+        ui.input.completion_row_nodes.with_untracked(|nodes| {
+            let guard = nodes.lock().unwrap();
+            assert_eq!(guard.items_ptr, ptr1);
+            assert_eq!(guard.nodes.len(), 2);
+            for entry in &guard.nodes {
+                let row_id = entry.expect("mounted completion row must have a StableNodeId");
+                assert!(doc.context().world().contains(row_id));
+            }
+        });
+
+        // Closing the popup clears both the popup/scroll NodeRefs and row node IDs on cleanup.
+        ui.input.completion.set(None);
+        ui.input.completion_at.set(None);
+        doc.context_mut().flush_reactive().unwrap();
+
+        assert_eq!(ui.input.completion_node.get_untracked(), None);
+        assert_eq!(ui.input.completion_scroll.get_untracked(), None);
+        ui.input.completion_row_nodes.with_untracked(|nodes| {
+            let guard = nodes.lock().unwrap();
+            assert_eq!(guard.items_ptr, 0);
+            assert!(guard.nodes.is_empty());
+        });
+
+        // Reopening with a new items Arc before flushing must not panic or match stale rows.
+        let items2 = sample_items(&["gamma", "delta", "epsilon"]);
+        let ptr2 = Arc::as_ptr(&items2) as *const () as usize;
+        ui.input
+            .completion
+            .set(Some(completion_view(Trigger::Mention, Arc::clone(&items2), 1)));
+        ui.input.completion_at.set(Some([12.0, 24.0]));
+        let pre_flush_lookup = ui.input.completion_row_nodes.with_untracked(|nodes| {
+            let guard = nodes.lock().unwrap();
+            (guard.items_ptr == ptr2)
+                .then(|| guard.nodes.get(1).copied().flatten())
+                .flatten()
+        });
+        assert_eq!(pre_flush_lookup, None);
+
+        doc.context_mut().flush_reactive().unwrap();
+        assert!(ui.input.completion_node.get_untracked().is_some());
+        assert!(ui.input.completion_scroll.get_untracked().is_some());
+        ui.input.completion_row_nodes.with_untracked(|nodes| {
+            let guard = nodes.lock().unwrap();
+            assert_eq!(guard.items_ptr, ptr2);
+            assert_eq!(guard.nodes.len(), 3);
+            for entry in &guard.nodes {
+                let row_id = entry.expect("reopened completion row must have a StableNodeId");
+                assert!(doc.context().world().contains(row_id));
+            }
+        });
+
+        // Switching items while still open replaces the dynamic branch cleanly.
+        let items3 = sample_items(&["zeta"]);
+        let ptr3 = Arc::as_ptr(&items3) as *const () as usize;
+        ui.input
+            .completion
+            .set(Some(completion_view(Trigger::Mention, Arc::clone(&items3), 0)));
+        doc.context_mut().flush_reactive().unwrap();
+
+        ui.input.completion_row_nodes.with_untracked(|nodes| {
+            let guard = nodes.lock().unwrap();
+            assert_eq!(guard.items_ptr, ptr3);
+            assert_eq!(guard.nodes.len(), 1);
+            let row_id = guard.nodes[0].expect("switched completion row must have a StableNodeId");
+            assert!(doc.context().world().contains(row_id));
+        });
     }
 }
