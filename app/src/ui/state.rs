@@ -132,11 +132,11 @@ pub struct SettingsUi {
     pub archive: Signal<Arc<crate::archive::View>>,
     /// Settings export, import, backup and profiles.
     pub backup: Signal<Arc<crate::app::backup::View>>,
-    /// A section to scroll to once its page has laid out; cleared when done.
-    pub reveal: Signal<Option<settings::SettingsAnchor>>,
-    /// The page's scroll view, and the sections [`Self::reveal`] can name.
+    /// A setting to scroll to once its page has laid out, and when it was
+    /// asked for; cleared when done.
+    pub reveal: Signal<Option<(settings::SettingsAnchor, std::time::Instant)>>,
+    /// The Settings page's scroll view.
     pub(crate) scroll: NodeRef,
-    pub(crate) anchor_custom_overlays: NodeRef,
 }
 
 #[derive(Clone, Copy)]
@@ -311,7 +311,6 @@ impl Ui {
                 backup: signal(Arc::new(crate::app::backup::View::default())),
                 reveal: signal(None),
                 scroll: node_ref(),
-                anchor_custom_overlays: node_ref(),
             },
             onboarding: OnboardingUi {
                 step: onboard_step,

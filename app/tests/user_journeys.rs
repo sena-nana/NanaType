@@ -904,39 +904,92 @@ fn search_input_color_field_and_size_field_focus_use_neutral_borders() {
     );
 }
 
+/// Open Settings the way `open_settings_target` does, then let the pending
+/// reveal run, as the host does after each update.
+fn reveal(f: &mut Fixture, anchor: settings::SettingsAnchor) {
+    let msg = anchor.open(f.ui);
+    assert!(matches!(
+        msg,
+        Msg::Window(WindowMsg::SettingsTarget { page, subtab, advanced })
+            if page == anchor.page && subtab == anchor.subtab && advanced == anchor.advanced
+    ));
+    f.ui.settings_ui.search.set(String::new());
+    f.ui.settings_ui.page.set(anchor.page);
+    f.ui.settings_ui.subtab.set(anchor.subtab);
+    f.ui.settings_ui.advanced_open.set(anchor.advanced);
+    for _ in 0..6 {
+        f.session.flush().unwrap();
+        settings::sync_reveal(f.ui, f.session.document_mut());
+    }
+    f.session.flush().unwrap();
+}
+
+/// The first node labelled with `key`'s text, in reading order.
+fn titled(f: &Fixture, key: &str) -> Option<AccessibilityDumpNode> {
+    let label = f.ui.now_t(key);
+    f.session
+        .accessibility_dump()
+        .into_iter()
+        .find(|n| n.label.as_deref() == Some(label.as_str()) && n.bounds.height > 0.0)
+}
+
 #[test]
 fn manage_overlays_opens_windows_page_scrolled_to_custom_overlays() {
     let mut f = Fixture::new(Locale::ZhCn, false, Page::LookPlayback);
     f.ui.settings_ui.subtab.set(3);
     f.session.flush().unwrap();
-    let start = f.keyed("settings-custom-overlays").bounds;
+    let start = titled(&f, "windows-custom-section").unwrap().bounds;
     assert!(start.y >= 480.0, "section starts below the fold: {start:?}");
 
-    // Ask for the section, as the Output popover's "Manage overlays" does.
-    let msg = settings::SettingsAnchor::CustomOverlays.open(f.ui);
-    assert!(matches!(
-        msg,
-        Msg::Window(WindowMsg::SettingsTarget {
-            page: Page::LookPlayback,
-            subtab: 3,
-            advanced: false
-        })
-    ));
-    settings::sync_reveal(f.ui, f.session.document_mut());
-    for _ in 0..3 {
-        f.session.flush().unwrap();
-    }
-    let shown = f.keyed("settings-custom-overlays").bounds;
+    reveal(&mut f, settings::SettingsAnchor::CUSTOM_OVERLAYS);
+    let shown = titled(&f, "windows-custom-section").unwrap().bounds;
     assert!(
-        shown.y >= 56.0 && shown.y < 480.0,
+        shown.y >= 56.0 && shown.y + shown.height <= 480.0,
         "section scrolled into view: {shown:?}"
     );
     assert!(f.ui.settings_ui.reveal.get_untracked().is_none());
 
     // A request for a page the user already left is dropped, not replayed later.
-    let _ = settings::SettingsAnchor::CustomOverlays.open(f.ui);
+    let _ = settings::SettingsAnchor::CUSTOM_OVERLAYS.open(f.ui);
     f.ui.settings_ui.subtab.set(0);
     f.session.flush().unwrap();
     settings::sync_reveal(f.ui, f.session.document_mut());
     assert!(f.ui.settings_ui.reveal.get_untracked().is_none());
+}
+
+#[test]
+fn obs_wizard_window_capture_opens_scrolled_to_capture_background() {
+    let mut f = Fixture::new(Locale::ZhCn, false, Page::StreamExtend);
+    reveal(&mut f, settings::SettingsAnchor::WINDOW_CAPTURE);
+    let shown = titled(&f, "windows-background").unwrap().bounds;
+    assert!(
+        shown.y >= 56.0 && shown.y + shown.height <= 480.0,
+        "capture background in view: {shown:?}"
+    );
+}
+
+#[test]
+fn every_search_result_opens_scrolled_to_its_setting() {
+    // These live in a panel the page does not show until it is opened.
+    const ELSEWHERE: &[&str] = &["comet-port", "font-import"];
+    let mut missing = Vec::new();
+    for locale in [Locale::ZhCn, Locale::EnUs] {
+        for (id, anchor) in settings::search_anchors() {
+            if ELSEWHERE.contains(&id) {
+                continue;
+            }
+            let mut f = Fixture::new(locale, false, Page::General);
+            reveal(&mut f, anchor);
+            // Page-level results are titled in the header or sidebar, already in view.
+            match titled(&f, anchor.title_key) {
+                Some(n) if n.bounds.y >= 0.0 && n.bounds.y + n.bounds.height <= 480.0 => {}
+                other => missing.push(format!("{locale:?} {id}: {:?}", other.map(|n| n.bounds))),
+            }
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "not scrolled into view:\n{}",
+        missing.join("\n")
+    );
 }

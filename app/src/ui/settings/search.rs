@@ -603,6 +603,26 @@ const ENTRIES: &[Entry] = &[
     },
 ];
 
+/// Where each search result available on this build opens, by its id. The
+/// playbook result opens the guide rather than a page, so it has none.
+pub fn anchors() -> Vec<(&'static str, super::SettingsAnchor)> {
+    ENTRIES
+        .iter()
+        .filter(|e| entry_available(e) && e.id != "playbook")
+        .map(|e| {
+            (
+                e.id,
+                super::SettingsAnchor {
+                    page: e.page,
+                    subtab: e.subtab,
+                    advanced: e.advanced,
+                    title_key: e.title_key,
+                },
+            )
+        })
+        .collect()
+}
+
 fn entry_available(entry: &Entry) -> bool {
     match entry.id {
         "general-updates" => crate::UPDATES,
@@ -680,6 +700,7 @@ pub(super) fn results_page(ui: Ui, query: &str) -> AnyView {
             let page = entry.page;
             let subtab = entry.subtab;
             let advanced = entry.advanced;
+            let title_key = entry.title_key;
             widget(item)
                 .key(format!("settings-search-result-{}", entry.id))
                 .leading(
@@ -736,11 +757,14 @@ pub(super) fn results_page(ui: Ui, query: &str) -> AnyView {
                             crate::ui::sources::PlatformTab::Bilibili,
                         )));
                     }
-                    cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
+                    // Open its page scrolled to the setting itself.
+                    let anchor = super::SettingsAnchor {
                         page,
                         subtab,
                         advanced,
-                    }));
+                        title_key,
+                    };
+                    cx.dispatch_program_all(anchor.open(ui));
                 })
                 .into_any()
         })

@@ -11,6 +11,7 @@ mod telegram;
 pub use controls::links_pulsing;
 pub use pages::{action_name, font_licence_panel};
 pub(crate) use pages::{language_options, skin_grid, spout_plugin};
+pub use search::anchors as search_anchors;
 
 use std::sync::Arc;
 
@@ -405,78 +406,123 @@ fn page_header(ui: Ui, page: Page) -> AnyView {
     header_bar(ui, back, title, pages::actions(ui, page))
 }
 
-/// A settings section another window can open the page at.
+/// A setting another view can open Settings at: its page, then scrolled so
+/// the row or group titled `title_key` is in view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SettingsAnchor {
-    /// Appearance & Playback → Windows → custom scene overlays.
-    CustomOverlays,
+pub struct SettingsAnchor {
+    pub page: Page,
+    pub subtab: usize,
+    /// Open the page's advanced options too (the setting lives there).
+    pub advanced: bool,
+    /// The i18n key of the row or group title to bring into view.
+    pub title_key: &'static str,
 }
 
+/// How long a reveal waits for its page to lay out (and an advanced section
+/// to finish opening) before it is dropped.
+const REVEAL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
+/// Most room left above a revealed setting, so its group's title shows too.
+const REVEAL_LEAD: f32 = 96.0;
+
 impl SettingsAnchor {
-    /// The page and sub-tab that hold this section.
-    pub fn location(self) -> (Page, usize) {
-        match self {
-            Self::CustomOverlays => (Page::LookPlayback, 3),
-        }
-    }
+    /// Appearance & Playback → Windows → custom scene overlays.
+    pub const CUSTOM_OVERLAYS: Self = Self {
+        page: Page::LookPlayback,
+        subtab: 3,
+        advanced: false,
+        title_key: "windows-custom-section",
+    };
+    /// Appearance & Playback → Windows → advanced: each overlay's capture background.
+    pub const WINDOW_CAPTURE: Self = Self {
+        page: Page::LookPlayback,
+        subtab: 3,
+        advanced: true,
+        title_key: "windows-background",
+    };
 
-    fn node(self, ui: Ui) -> nana_ui::runtime::view::NodeRef {
-        match self {
-            Self::CustomOverlays => ui.settings_ui.anchor_custom_overlays,
-        }
-    }
-
-    /// Open Settings at this section: its page, then scrolled to it.
+    /// Open Settings at this setting: its page, then scrolled to it.
     pub fn open(self, ui: Ui) -> Msg {
-        let (page, subtab) = self.location();
-        ui.settings_ui.reveal.set(Some(self));
+        ui.settings_ui
+            .reveal
+            .set(Some((self, std::time::Instant::now())));
         Msg::Window(WindowMsg::SettingsTarget {
-            page,
-            subtab,
-            advanced: false,
+            page: self.page,
+            subtab: self.subtab,
+            advanced: self.advanced,
         })
     }
 }
 
-/// Scroll the Settings page to a pending [`SettingsAnchor`] once it has laid
-/// out. Dropped if the user is no longer on its page.
+/// Scroll the Settings page to a pending [`SettingsAnchor`] once its title has
+/// laid out. Dropped if the user has left its page, is searching, or it never
+/// appears.
 pub fn sync_reveal(ui: Ui, doc: &mut nana_ui::runtime::RuntimeDocument) {
-    let Some(anchor) = ui.settings_ui.reveal.get_untracked() else {
+    let Some((anchor, since)) = ui.settings_ui.reveal.get_untracked() else {
         return;
     };
     let here = (
         ui.settings_ui.page.get_untracked(),
         ui.settings_ui.subtab.get_untracked(),
     );
-    if here != anchor.location()
-        || !ui
-            .settings_ui
-            .search
-            .with_untracked(|q| q.trim().is_empty())
-    {
+    let searching = !ui
+        .settings_ui
+        .search
+        .with_untracked(|q| q.trim().is_empty());
+    if here != (anchor.page, anchor.subtab) || searching || since.elapsed() > REVEAL_TIMEOUT {
         ui.settings_ui.reveal.set(None);
         return;
     }
-    let (Some(scroll), Some(target)) = (
-        ui.settings_ui.scroll.get_untracked(),
-        anchor.node(ui).get_untracked(),
-    ) else {
-        return;
-    };
-    let laid_out = doc
-        .context()
-        .world()
-        .layout_box(target)
-        .is_some_and(|b| b.height > 0.0);
-    if !laid_out {
+    // A layout from before the jump (the search results, say) may hold the
+    // same title: read only one made for the page as it now is.
+    if crate::needs_redraw(doc) {
         return;
     }
-    let scroll = nana_ui::runtime::Entity::<ScrollView>::from_stable_id(scroll);
-    if doc
+    let Some(scroll) = ui.settings_ui.scroll.get_untracked() else {
+        return;
+    };
+    let label = super::I18N.t_in(ui.locale.get_untracked(), anchor.title_key);
+    let world = doc.context().world();
+    let Some(view) = world.layout_box(scroll).filter(|b| b.height > 0.0) else {
+        return;
+    };
+    let inside = |mut id| {
+        while let Some(parent) = world.parent_id(id) {
+            if parent == scroll {
+                return true;
+            }
+            id = parent;
+        }
+        false
+    };
+    // The first node titled so, in reading order: a group's heading or a row's label.
+    let Some(target) = world
+        .project_accessibility_in_viewport(doc.document())
+        .into_iter()
+        .filter(|n| n.label.as_deref() == Some(label.as_str()) && inside(n.id))
+        .find_map(|n| world.layout_box(n.id).filter(|b| b.height > 0.0))
+    else {
+        return;
+    };
+    // Layout boxes are content positions; the scroll offset is applied on top.
+    let top = target.y - view.y;
+    let current = world.scroll_offset(scroll).unwrap_or_default().y;
+    if top >= current && top + target.height <= current + view.height {
+        ui.settings_ui.reveal.set(None);
+        return;
+    }
+    let want = (top - (view.height * 0.2).min(REVEAL_LEAD)).max(0.0);
+    let entity = nana_ui::runtime::Entity::<ScrollView>::from_stable_id(scroll);
+    let _ = doc
         .context_mut()
-        .scroll_into_view(scroll, target, inset::PAGE)
-        .is_ok()
-    {
+        .scroll_to(entity, nana_ui::runtime::ScrollOffset { x: 0.0, y: want });
+    // An advanced section still opening has not made its full scroll range
+    // yet: keep trying until the offset lands, within the timeout.
+    let reached = doc
+        .context()
+        .world()
+        .scroll_offset(scroll)
+        .is_some_and(|o| (o.y - want).abs() < 1.0);
+    if reached {
         ui.settings_ui.reveal.set(None);
     }
 }

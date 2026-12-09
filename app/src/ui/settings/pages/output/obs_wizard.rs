@@ -197,12 +197,8 @@ fn obs_steps(ui: Ui) -> AnyView {
             } else {
                 "output-obs-window"
             })),
-            button(ui, "output-obs-open-windows-page", || {
-                Msg::Window(crate::msg::WindowMsg::SettingsTarget {
-                    page: crate::ui::settings::Page::LookPlayback,
-                    subtab: 3,
-                    advanced: true,
-                })
+            button(ui, "output-obs-open-windows-page", move || {
+                crate::ui::settings::SettingsAnchor::WINDOW_CAPTURE.open(ui)
             }),
         )),
     ));

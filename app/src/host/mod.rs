@@ -315,9 +315,6 @@ impl Host {
             crate::ui::danmaku::sync_chat_target(self.app.ui, doc, &mut self.last_chat_target);
             crate::ui::input::onboarding::sync_anchors(self.app.ui, doc);
         }
-        if let Some(doc) = self.docs.get_mut(&WindowKind::Settings.id()) {
-            crate::ui::settings::sync_reveal(self.app.ui, doc);
-        }
         self.focus_quick();
         if let Some(doc) = self.docs.get_mut(&WindowKind::History.id()) {
             history::focus_search(*self.app.ui, doc, &mut self.history_search_open);
@@ -1165,6 +1162,12 @@ impl RuntimeProgram for Host {
         if WindowKind::from_id(id) == Some(WindowKind::Input) && self.editor.completion_unsettled {
             return FrameDemand::At(Instant::now());
         }
+        // Keep drawing Settings until a pending jump to a setting has landed.
+        if WindowKind::from_id(id) == Some(WindowKind::Settings)
+            && self.app.ui.settings_ui.reveal.with_untracked(Option::is_some)
+        {
+            return FrameDemand::At(Instant::now());
+        }
         let kind = WindowKind::from_id(id);
         let is_custom = kind.is_none()
             && self
@@ -1267,6 +1270,11 @@ impl RuntimeProgram for Host {
                 let ui = *self.app.ui;
                 crate::ui::preview::tick_history_playback(ui, now);
                 crate::ui::preview::tick_sample_playback(ui, now);
+                // A jump to one setting waits for its page's layout: the
+                // previous frame's, as completion anchoring does.
+                if let Some(doc) = self.docs.get_mut(&id) {
+                    crate::ui::settings::sync_reveal(self.app.ui, doc);
+                }
             }
             _ => {}
         }
