@@ -9,6 +9,8 @@ use crate::model::{PlaybackState, TrackMeta};
 
 /// Difference between Windows FILETIME epoch (1601-01-01) and Unix epoch (1970-01-01) in 100ns ticks.
 const WINDOWS_TO_UNIX_TICKS: i64 = 116_444_736_000_000_000;
+const MAX_FUTURE_SKEW_MS: u64 = 5_000;
+const MAX_PAST_AGE_MS: u64 = 24 * 60 * 60 * 1_000;
 
 pub struct WindowsSmtcBackend {
     ro_initialized: bool,
@@ -118,20 +120,10 @@ fn read_session(
         .and_then(|t| t.EndTime().ok())
         .map(|ts| (ts.Duration / 10_000).max(0) as u64)
         .filter(|&d| d > 0);
-    let anchor_wall_ms = timeline
+    let timeline_updated_wall_ms = timeline
         .as_ref()
         .and_then(|t| t.LastUpdatedTime().ok())
-        .and_then(|dt| {
-            let ticks = dt.UniversalTime;
-            if ticks <= WINDOWS_TO_UNIX_TICKS {
-                None
-            } else {
-                let unix_ms = ((ticks - WINDOWS_TO_UNIX_TICKS) / 10_000) as u64;
-                // Guard against bogus timestamps far from current wall clock.
-                (unix_ms.abs_diff(now_wall_ms) < 24 * 60 * 60 * 1_000).then_some(unix_ms)
-            }
-        })
-        .unwrap_or(now_wall_ms);
+        .and_then(|dt| parse_smtc_last_updated_ms(dt.UniversalTime, now_wall_ms));
 
     let props = session
         .TryGetMediaPropertiesAsync()
@@ -164,10 +156,26 @@ fn read_session(
             duration_ms: end_ms,
         },
         position_ms,
-        anchor_wall_ms,
+        timeline_updated_wall_ms,
         rate,
         is_system_current: false,
     })
+}
+
+fn parse_smtc_last_updated_ms(ticks: i64, now_wall_ms: u64) -> Option<u64> {
+    if ticks <= WINDOWS_TO_UNIX_TICKS {
+        return None;
+    }
+    let unix_ms = ((ticks - WINDOWS_TO_UNIX_TICKS) / 10_000) as u64;
+    // Reject future timestamps (e.g. local UTC+8 time written as UniversalTime).
+    if unix_ms > now_wall_ms.saturating_add(MAX_FUTURE_SKEW_MS) {
+        return None;
+    }
+    if now_wall_ms.saturating_sub(unix_ms) >= MAX_PAST_AGE_MS {
+        return None;
+    }
+    // Clamp tiny forward clock jitter so anchor_wall_ms <= now_wall_ms.
+    Some(unix_ms.min(now_wall_ms))
 }
 
 fn map_status(status: GlobalSystemMediaTransportControlsSessionPlaybackStatus) -> PlaybackState {
@@ -175,5 +183,49 @@ fn map_status(status: GlobalSystemMediaTransportControlsSessionPlaybackStatus) -
         GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing => PlaybackState::Playing,
         GlobalSystemMediaTransportControlsSessionPlaybackStatus::Paused => PlaybackState::Paused,
         _ => PlaybackState::Stopped,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn to_filetime_ticks(unix_ms: u64) -> i64 {
+        WINDOWS_TO_UNIX_TICKS + (unix_ms as i64) * 10_000
+    }
+
+    #[test]
+    fn parse_smtc_last_updated_ms_validates_and_clamps() {
+        let now = 1_700_000_000_000u64;
+
+        assert_eq!(parse_smtc_last_updated_ms(0, now), None);
+        assert_eq!(
+            parse_smtc_last_updated_ms(WINDOWS_TO_UNIX_TICKS, now),
+            None
+        );
+
+        let valid_past = now - 12_000;
+        assert_eq!(
+            parse_smtc_last_updated_ms(to_filetime_ticks(valid_past), now),
+            Some(valid_past)
+        );
+
+        let small_jitter = now + 1_500;
+        assert_eq!(
+            parse_smtc_last_updated_ms(to_filetime_ticks(small_jitter), now),
+            Some(now)
+        );
+
+        let utc8_skew = now + 8 * 3_600_000;
+        assert_eq!(
+            parse_smtc_last_updated_ms(to_filetime_ticks(utc8_skew), now),
+            None
+        );
+
+        let ancient = now - 25 * 3_600_000;
+        assert_eq!(
+            parse_smtc_last_updated_ms(to_filetime_ticks(ancient), now),
+            None
+        );
     }
 }

@@ -7,9 +7,10 @@ use crossbeam_channel::{Receiver, Sender, after, never, select, unbounded};
 use nanatype_settings::LyricsProvider;
 
 use crate::cache::{LyricsStore, now_unix_ms};
-use crate::media::{create_backend, select_session, to_session_infos};
+use crate::media::{RawSession, create_backend, select_session, to_session_infos};
 use crate::model::{
-    FetchStatus, LyricCandidate, LyricsSnapshot, TimelineAnchor, TrackKey, TrackMeta,
+    FetchStatus, LyricCandidate, LyricsSnapshot, PlaybackState, TimelineAnchor, TrackKey,
+    TrackMeta,
 };
 use crate::providers::{
     build_http_agent, fetch_online, load_manual_file, search_local, sort_candidates,
@@ -17,6 +18,7 @@ use crate::providers::{
 
 const POLL_INTERVAL: Duration = Duration::from_millis(250);
 const SEEK_TOLERANCE_MS: u64 = 450;
+const HEARTBEAT_WINDOW_MS: u64 = 15_000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServiceConfig {
@@ -130,10 +132,163 @@ impl Drop for LyricsService {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct RawTimelineSample {
+    position_ms: u64,
+    updated_wall_ms: Option<u64>,
+}
+
+#[derive(Debug, Clone, Default)]
+struct TimelineTracker {
+    last_raw: Option<RawTimelineSample>,
+    stale_same_pos_updates: u8,
+    last_same_pos_update_wall: Option<u64>,
+}
+
+impl TimelineTracker {
+    fn reset(&mut self) {
+        self.last_raw = None;
+        self.stale_same_pos_updates = 0;
+        self.last_same_pos_update_wall = None;
+    }
+
+    fn update(
+        &mut self,
+        prev: &TimelineAnchor,
+        session: &RawSession,
+        now_wall: u64,
+        track_changed: bool,
+        same_app: bool,
+    ) -> TimelineAnchor {
+        let next_raw = RawTimelineSample {
+            position_ms: session.position_ms,
+            updated_wall_ms: session.timeline_updated_wall_ms,
+        };
+        let prev_raw = self.last_raw;
+        self.last_raw = Some(next_raw);
+
+        // Case 1: New track (or new active player).
+        if track_changed {
+            self.stale_same_pos_updates = 0;
+            self.last_same_pos_update_wall = None;
+            let (anchor_position_ms, anchor_wall_ms) = if same_app
+                && prev_raw == Some(next_raw)
+                && next_raw.updated_wall_ms.is_some()
+            {
+                // Previous track's TimelineProperties carried over verbatim on track change.
+                (0, now_wall)
+            } else {
+                (
+                    session.position_ms,
+                    session.timeline_updated_wall_ms.unwrap_or(now_wall),
+                )
+            };
+            return TimelineAnchor {
+                status: session.status,
+                anchor_position_ms,
+                anchor_wall_ms,
+                rate: session.rate,
+                duration_ms: session.track.duration_ms,
+            };
+        }
+
+        // Case 2: Player reported a new position_ms (live progress or real seek).
+        if prev_raw.map(|r| r.position_ms) != Some(session.position_ms) {
+            self.stale_same_pos_updates = 0;
+            self.last_same_pos_update_wall = None;
+            return TimelineAnchor {
+                status: session.status,
+                anchor_position_ms: session.position_ms,
+                anchor_wall_ms: session.timeline_updated_wall_ms.unwrap_or(now_wall),
+                rate: session.rate,
+                duration_ms: session.track.duration_ms,
+            };
+        }
+
+        // Case 3: Playback status changed while raw position_ms stayed identical.
+        if prev.status != session.status {
+            self.stale_same_pos_updates = 0;
+            self.last_same_pos_update_wall = None;
+            let has_fresh_ts = session.timeline_updated_wall_ms.is_some() && prev_raw != Some(next_raw);
+            let (anchor_position_ms, anchor_wall_ms) = match session.status {
+                PlaybackState::Stopped => (
+                    session.position_ms,
+                    session.timeline_updated_wall_ms.unwrap_or(now_wall),
+                ),
+                PlaybackState::Paused => {
+                    if has_fresh_ts {
+                        (session.position_ms, session.timeline_updated_wall_ms.unwrap())
+                    } else {
+                        (prev.position_at(now_wall), now_wall)
+                    }
+                }
+                PlaybackState::Playing => {
+                    if has_fresh_ts {
+                        (session.position_ms, session.timeline_updated_wall_ms.unwrap())
+                    } else if prev.status == PlaybackState::Stopped {
+                        (session.position_ms, now_wall)
+                    } else {
+                        (prev.anchor_position_ms, now_wall)
+                    }
+                }
+            };
+            return TimelineAnchor {
+                status: session.status,
+                anchor_position_ms,
+                anchor_wall_ms,
+                rate: session.rate,
+                duration_ms: session.track.duration_ms,
+            };
+        }
+
+        // Case 4: Same track, same status Playing, same position_ms, fresh OS timestamp.
+        if session.status == PlaybackState::Playing
+            && let Some(upd_wall) = session.timeline_updated_wall_ms
+            && prev_raw != Some(next_raw)
+        {
+            if self.stale_same_pos_updates >= 2 {
+                // Broken heartbeat already detected for this track.
+            } else if self.stale_same_pos_updates == 1
+                && self
+                    .last_same_pos_update_wall
+                    .is_some_and(|t| upd_wall.saturating_sub(t) > HEARTBEAT_WINDOW_MS)
+            {
+                self.stale_same_pos_updates = 1;
+            } else {
+                self.stale_same_pos_updates = self.stale_same_pos_updates.saturating_add(1);
+            }
+            self.last_same_pos_update_wall = Some(upd_wall);
+
+            if self.stale_same_pos_updates == 1
+                && prev.position_at(upd_wall).abs_diff(session.position_ms) > SEEK_TOLERANCE_MS
+            {
+                return TimelineAnchor {
+                    status: session.status,
+                    anchor_position_ms: session.position_ms,
+                    anchor_wall_ms: upd_wall,
+                    rate: session.rate,
+                    duration_ms: session.track.duration_ms,
+                };
+            }
+        }
+
+        // Case 5: Preserve existing anchor and keep extrapolating.
+        let mut preserved = prev.clone();
+        preserved.duration_ms = session.track.duration_ms;
+        if (prev.rate - session.rate).abs() > 0.01 {
+            preserved.anchor_position_ms = prev.position_at(now_wall);
+            preserved.anchor_wall_ms = now_wall;
+            preserved.rate = session.rate;
+        }
+        preserved
+    }
+}
+
 struct ServiceState {
     config: ServiceConfig,
     store: LyricsStore,
     snapshot: LyricsSnapshot,
+    timeline_tracker: TimelineTracker,
     fetch_gen: u64,
     poll_error_reported: bool,
     last_emitted: Option<Arc<LyricsSnapshot>>,
@@ -149,6 +304,7 @@ impl ServiceState {
             config,
             store: LyricsStore::load(config_dir, cache_dir),
             snapshot,
+            timeline_tracker: TimelineTracker::default(),
             fetch_gen: 0,
             poll_error_reported: false,
             last_emitted: None,
@@ -178,6 +334,7 @@ impl ServiceState {
         self.snapshot.selected_index = None;
         self.snapshot.user_offset_ms = 0;
         self.snapshot.manual_lrc_path = None;
+        self.timeline_tracker.reset();
         self.fetch_gen = self.fetch_gen.wrapping_add(1);
     }
 
@@ -496,20 +653,23 @@ fn poll_once(
     };
 
     let next_key = (!session.track.is_empty()).then(|| session.track.key());
-    let track_changed = state.snapshot.track_key != next_key
-        || state.snapshot.active_app_id.as_deref() != Some(session.app_id.as_str());
+    let same_app = state.snapshot.active_app_id.as_deref() == Some(session.app_id.as_str());
+    let track_changed = state.snapshot.track_key != next_key || !same_app;
+    let prev_status = state.snapshot.timeline.status;
+    let prev_timeline = state.snapshot.timeline.clone();
+    let prev_raw_pos = state.timeline_tracker.last_raw.map(|r| r.position_ms);
 
     state.snapshot.active_app_id = Some(session.app_id.clone());
     state.snapshot.active_app_name = Some(session.app_name.clone());
     state.snapshot.track = (!session.track.is_empty()).then(|| session.track.clone());
     state.snapshot.track_key = next_key;
-    state.snapshot.timeline = TimelineAnchor {
-        status: session.status,
-        anchor_position_ms: session.position_ms,
-        anchor_wall_ms: session.anchor_wall_ms,
-        rate: session.rate,
-        duration_ms: session.track.duration_ms,
-    };
+    state.snapshot.timeline = state.timeline_tracker.update(
+        &prev_timeline,
+        session,
+        now_wall,
+        track_changed,
+        same_app,
+    );
 
     if track_changed {
         if state.snapshot.track.is_some() {
@@ -521,5 +681,320 @@ fn poll_once(
             state.snapshot.user_offset_ms = 0;
             state.snapshot.manual_lrc_path = None;
         }
+    }
+
+    if track_changed || prev_status != session.status {
+        nanatype_diag::event!(
+            crate::diag::SESSION_CHANGED,
+            status = status_code(state.snapshot.timeline.status),
+            has_timeline_ts = session.timeline_updated_wall_ms.is_some(),
+            position_ms = state.snapshot.timeline.anchor_position_ms,
+            candidates = state.snapshot.candidates.len() as u64
+        );
+    } else {
+        let drift_ms = prev_timeline
+            .position_at(state.snapshot.timeline.anchor_wall_ms)
+            .abs_diff(state.snapshot.timeline.anchor_position_ms);
+        if drift_ms > SEEK_TOLERANCE_MS {
+            let reason = if prev_raw_pos != Some(session.position_ms) {
+                1u64
+            } else {
+                2u64
+            };
+            nanatype_diag::event!(
+                crate::diag::TIMELINE_REANCHORED,
+                reason = reason,
+                position_ms = state.snapshot.timeline.anchor_position_ms,
+                drift_ms = drift_ms
+            );
+        }
+    }
+}
+
+fn status_code(status: PlaybackState) -> u64 {
+    match status {
+        PlaybackState::Stopped => 0,
+        PlaybackState::Playing => 1,
+        PlaybackState::Paused => 2,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::media::friendly_app_name;
+
+    fn mk_session(
+        app_id: &str,
+        title: &str,
+        status: PlaybackState,
+        position_ms: u64,
+        timeline_updated_wall_ms: Option<u64>,
+        rate: f64,
+    ) -> RawSession {
+        RawSession {
+            app_id: app_id.into(),
+            app_name: friendly_app_name(app_id),
+            status,
+            track: TrackMeta {
+                title: title.into(),
+                artist: "Artist".into(),
+                album: String::new(),
+                duration_ms: Some(240_000),
+            },
+            position_ms,
+            timeline_updated_wall_ms,
+            rate,
+            is_system_current: true,
+        }
+    }
+
+    fn mk_snap(timeline: TimelineAnchor) -> LyricsSnapshot {
+        LyricsSnapshot {
+            enabled: true,
+            active_app_id: Some("cloudmusic.exe".into()),
+            track: Some(TrackMeta {
+                title: "Song".into(),
+                artist: "Artist".into(),
+                album: String::new(),
+                duration_ms: Some(240_000),
+            }),
+            timeline,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn missing_last_updated_time_and_static_zero_position_extrapolate_without_reset() {
+        let mut tracker = TimelineTracker::default();
+        let t0 = 1_700_000_000_000u64;
+        let s0 = mk_session("cloudmusic.exe", "Song", PlaybackState::Playing, 0, None, 1.0);
+        let initial_anchor = tracker.update(&TimelineAnchor::default(), &s0, t0, true, false);
+        assert_eq!(initial_anchor.anchor_position_ms, 0);
+        assert_eq!(initial_anchor.anchor_wall_ms, t0);
+
+        let initial_snap = mk_snap(initial_anchor.clone());
+        let mut current = initial_anchor;
+        for step in 1..=12 {
+            let now = t0 + step * 250;
+            let poll = mk_session(
+                "cloudmusic.exe",
+                "Song",
+                PlaybackState::Playing,
+                0,
+                None,
+                1.0,
+            );
+            current = tracker.update(&current, &poll, now, false, true);
+            assert_eq!(current.anchor_position_ms, 0);
+            assert_eq!(current.anchor_wall_ms, t0);
+            assert_eq!(current.position_at(now), step * 250);
+            let next_snap = mk_snap(current.clone());
+            assert!(!snapshots_meaningfully_differ(&initial_snap, &next_snap));
+        }
+        assert_eq!(current.position_at(t0 + 3_000), 3_000);
+    }
+
+    #[test]
+    fn pause_and_resume_with_missing_timestamp_preserve_extrapolated_position() {
+        let mut tracker = TimelineTracker::default();
+        let t0 = 1_700_000_000_000u64;
+        let s0 = mk_session("cloudmusic.exe", "Song", PlaybackState::Playing, 0, None, 1.0);
+        let mut current = tracker.update(&TimelineAnchor::default(), &s0, t0, true, false);
+
+        // Pause at +30s while SMTC still reports position_ms = 0, timestamp = None.
+        let t_pause = t0 + 30_000;
+        let s_pause = mk_session("cloudmusic.exe", "Song", PlaybackState::Paused, 0, None, 1.0);
+        current = tracker.update(&current, &s_pause, t_pause, false, true);
+        assert_eq!(current.status, PlaybackState::Paused);
+        assert_eq!(current.anchor_position_ms, 30_000);
+        assert_eq!(current.position_at(t_pause + 5_000), 30_000);
+
+        // Resume at +40s; position must continue from 30s, not jump back to 0.
+        let t_resume = t_pause + 10_000;
+        let s_resume = mk_session("cloudmusic.exe", "Song", PlaybackState::Playing, 0, None, 1.0);
+        current = tracker.update(&current, &s_resume, t_resume, false, true);
+        assert_eq!(current.status, PlaybackState::Playing);
+        assert_eq!(current.anchor_position_ms, 30_000);
+        assert_eq!(current.anchor_wall_ms, t_resume);
+        assert_eq!(current.position_at(t_resume + 2_500), 32_500);
+    }
+
+    #[test]
+    fn coarse_one_second_ticks_with_none_timestamp_extrapolate_and_accept_seek() {
+        let mut tracker = TimelineTracker::default();
+        let t0 = 1_700_000_000_000u64;
+        let s0 = mk_session("player", "Song", PlaybackState::Playing, 0, None, 1.0);
+        let mut current = tracker.update(&TimelineAnchor::default(), &s0, t0, true, false);
+
+        // Polls at 250, 500, 750ms still see position_ms = 0; anchor stays at t0.
+        for ms in [250u64, 500, 750] {
+            let poll = mk_session("player", "Song", PlaybackState::Playing, 0, None, 1.0);
+            current = tracker.update(&current, &poll, t0 + ms, false, true);
+            assert_eq!(current.anchor_wall_ms, t0);
+            assert_eq!(current.position_at(t0 + ms), ms);
+        }
+
+        // At 1000ms, coarse player ticks to 1000ms.
+        let s1 = mk_session("player", "Song", PlaybackState::Playing, 1_000, None, 1.0);
+        current = tracker.update(&current, &s1, t0 + 1_000, false, true);
+        assert_eq!(current.anchor_position_ms, 1_000);
+        assert_eq!(current.anchor_wall_ms, t0 + 1_000);
+
+        // Real backward seek to 200ms at t0 + 1250ms.
+        let s_seek = mk_session("player", "Song", PlaybackState::Playing, 200, None, 1.0);
+        current = tracker.update(&current, &s_seek, t0 + 1_250, false, true);
+        assert_eq!(current.anchor_position_ms, 200);
+        assert_eq!(current.anchor_wall_ms, t0 + 1_250);
+    }
+
+    #[test]
+    fn compliant_smtc_player_extrapolates_and_handles_seek_and_repeat_one() {
+        let mut tracker = TimelineTracker::default();
+        let t0 = 1_700_000_000_000u64;
+        let s0 = mk_session(
+            "spotify.exe",
+            "Song",
+            PlaybackState::Playing,
+            0,
+            Some(t0),
+            1.0,
+        );
+        let mut current = tracker.update(&TimelineAnchor::default(), &s0, t0, true, false);
+
+        // Unchanged timestamp at +2s keeps extrapolating.
+        let s_poll = mk_session(
+            "spotify.exe",
+            "Song",
+            PlaybackState::Playing,
+            0,
+            Some(t0),
+            1.0,
+        );
+        current = tracker.update(&current, &s_poll, t0 + 2_000, false, true);
+        assert_eq!(current.position_at(t0 + 5_000), 5_000);
+
+        // User seeks back to 0:00 at t0 + 5s.
+        let s_seek = mk_session(
+            "spotify.exe",
+            "Song",
+            PlaybackState::Playing,
+            0,
+            Some(t0 + 5_000),
+            1.0,
+        );
+        current = tracker.update(&current, &s_seek, t0 + 5_000, false, true);
+        assert_eq!(current.anchor_position_ms, 0);
+        assert_eq!(current.anchor_wall_ms, t0 + 5_000);
+
+        // Repeat-One loops back to 0:00 after > 15s (at t0 + 25s).
+        let s_repeat = mk_session(
+            "spotify.exe",
+            "Song",
+            PlaybackState::Playing,
+            0,
+            Some(t0 + 25_000),
+            1.0,
+        );
+        current = tracker.update(&current, &s_repeat, t0 + 25_000, false, true);
+        assert_eq!(current.anchor_position_ms, 0);
+        assert_eq!(current.anchor_wall_ms, t0 + 25_000);
+    }
+
+    #[test]
+    fn broken_heartbeat_same_pos_updates_stop_resetting() {
+        for interval in [250u64, 1_000] {
+            let mut tracker = TimelineTracker::default();
+            let t0 = 1_700_000_000_000u64;
+            let s0 = mk_session(
+                "broken.exe",
+                "Song",
+                PlaybackState::Playing,
+                0,
+                Some(t0),
+                1.0,
+            );
+            let mut current = tracker.update(&TimelineAnchor::default(), &s0, t0, true, false);
+
+            for step in 1..=20 {
+                let now = t0 + step * interval;
+                let poll = mk_session(
+                    "broken.exe",
+                    "Song",
+                    PlaybackState::Playing,
+                    0,
+                    Some(now),
+                    1.0,
+                );
+                current = tracker.update(&current, &poll, now, false, true);
+            }
+            let total_ms = 20 * interval;
+            // After at most one initial 1s heartbeat, the anchor must stay fixed and extrapolate.
+            assert!(
+                current.position_at(t0 + total_ms) >= total_ms - interval,
+                "interval={interval}: pos={}",
+                current.position_at(t0 + total_ms)
+            );
+        }
+    }
+
+    #[test]
+    fn track_change_carrying_stale_timeline_starts_at_zero() {
+        let mut tracker = TimelineTracker::default();
+        let t0 = 1_700_000_000_000u64;
+        let s1 = mk_session(
+            "cloudmusic.exe",
+            "Song A",
+            PlaybackState::Playing,
+            0,
+            Some(t0),
+            1.0,
+        );
+        let mut current = tracker.update(&TimelineAnchor::default(), &s1, t0, true, false);
+
+        // 180s later, track switches to Song B in same app, but TimelineProperties carried over verbatim.
+        let t_switch = t0 + 180_000;
+        let s2 = mk_session(
+            "cloudmusic.exe",
+            "Song B",
+            PlaybackState::Playing,
+            0,
+            Some(t0),
+            1.0,
+        );
+        current = tracker.update(&current, &s2, t_switch, true, true);
+        assert_eq!(current.anchor_position_ms, 0);
+        assert_eq!(current.anchor_wall_ms, t_switch);
+        assert_eq!(current.position_at(t_switch + 1_000), 1_000);
+    }
+
+    #[test]
+    fn rate_change_rebases_smoothly_at_extrapolated_position() {
+        let mut tracker = TimelineTracker::default();
+        let t0 = 1_700_000_000_000u64;
+        let s0 = mk_session(
+            "player.exe",
+            "Song",
+            PlaybackState::Playing,
+            0,
+            Some(t0),
+            1.0,
+        );
+        let mut current = tracker.update(&TimelineAnchor::default(), &s0, t0, true, false);
+
+        let t_rate = t0 + 10_000;
+        let s_fast = mk_session(
+            "player.exe",
+            "Song",
+            PlaybackState::Playing,
+            0,
+            Some(t0),
+            2.0,
+        );
+        current = tracker.update(&current, &s_fast, t_rate, false, true);
+        assert_eq!(current.anchor_position_ms, 10_000);
+        assert_eq!(current.anchor_wall_ms, t_rate);
+        assert_eq!(current.rate, 2.0);
+        assert_eq!(current.position_at(t_rate + 3_000), 16_000);
     }
 }

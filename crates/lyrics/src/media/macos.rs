@@ -85,7 +85,7 @@ fn run_osascript(script: &str) -> Option<String> {
 fn parse_player_output(
     app_id: &str,
     raw: &str,
-    now_wall_ms: u64,
+    _now_wall_ms: u64,
     duration_in_seconds: bool,
 ) -> Option<RawSession> {
     if raw == "stopped" {
@@ -133,7 +133,7 @@ fn parse_player_output(
             duration_ms,
         },
         position_ms,
-        anchor_wall_ms: now_wall_ms,
+        timeline_updated_wall_ms: None,
         rate: 1.0,
         is_system_current: status == PlaybackState::Playing,
     })

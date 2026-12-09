@@ -14,7 +14,7 @@ pub struct RawSession {
     pub status: PlaybackState,
     pub track: TrackMeta,
     pub position_ms: u64,
-    pub anchor_wall_ms: u64,
+    pub timeline_updated_wall_ms: Option<u64>,
     pub rate: f64,
     pub is_system_current: bool,
 }
@@ -217,7 +217,7 @@ mod tests {
                 duration_ms: Some(180_000),
             },
             position_ms: 10_000,
-            anchor_wall_ms: 1_000,
+            timeline_updated_wall_ms: Some(1_000),
             rate: 1.0,
             is_system_current: current,
         }
