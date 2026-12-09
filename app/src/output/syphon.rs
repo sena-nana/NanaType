@@ -152,7 +152,6 @@ impl super::OutputTransport for Outputs {
     ) -> super::PublishOutcome {
         super::PublishOutcome {
             error: Outputs::publish(self, kind, &out.name, gpu, frame),
-            perf: None,
         }
     }
 
