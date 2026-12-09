@@ -1552,6 +1552,45 @@ fn separate_danmaku_defaults_sanitize_and_toggle_lock() {
 }
 
 #[test]
+fn add_custom_overlay_picks_free_ids_caps_and_shares_lock() {
+    let mut s = Settings::default();
+    assert!(!s.overlays.any_custom_visible());
+    assert_eq!(
+        s.overlays.add_custom("nanatype.now_playing").as_deref(),
+        Some("scene-1")
+    );
+    assert_eq!(
+        s.overlays.add_custom("nanatype.lyrics").as_deref(),
+        Some("scene-2")
+    );
+    s.overlays.custom.retain(|c| c.id != "scene-1");
+    assert_eq!(
+        s.overlays.add_custom("nanatype.now_playing").as_deref(),
+        Some("scene-1")
+    );
+    assert!(s.overlays.any_custom_visible());
+    assert!(!s.sanitize());
+
+    s.overlays.toggle_lock();
+    assert!(
+        s.overlays
+            .custom
+            .iter()
+            .all(|c| c.overlay.lock == Lock::Locked)
+    );
+    s.overlays.toggle_lock();
+    assert!(!s.overlays.any_locked());
+
+    while s.overlays.add_custom("nanatype.now_playing").is_some() {}
+    assert_eq!(s.overlays.custom.len(), MAX_CUSTOM_OVERLAYS);
+
+    for c in &mut s.overlays.custom {
+        c.overlay.visible = false;
+    }
+    assert!(!s.overlays.any_custom_visible());
+}
+
+#[test]
 fn default_overlays_keep_input_and_display_visible() {
     for s in [
         Settings::default(),
@@ -2112,6 +2151,9 @@ fn v13_to_v14_migrates_lyrics_template_and_preserves_custom_overlays_and_skin_ov
 
     let json = serde_json::to_string(&migrated).unwrap();
     let restored: Settings = serde_json::from_str(&json).unwrap();
-    assert_eq!(restored.overlays.lyrics.skin.as_deref(), Some("nanatype.night"));
+    assert_eq!(
+        restored.overlays.lyrics.skin.as_deref(),
+        Some("nanatype.night")
+    );
     assert_eq!(restored.overlays.custom.len(), 1);
 }

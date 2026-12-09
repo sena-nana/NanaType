@@ -12,6 +12,8 @@ use std::path::{Path, PathBuf};
 const SKIN_DRAWN: &[&str] = &[
     "ui/kit/",
     "ui/dialogue/",
+    // Scene templates take radius, sizes and colours from the skin's design system.
+    "ui/scene/",
     "ui/history/",
     "ui/quote.rs",
     "ui/surface.rs",

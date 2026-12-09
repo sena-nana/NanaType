@@ -602,3 +602,88 @@ fn restarting_onboarding_in_progress_resets_step_and_completed_mask() {
     assert!(h.maybe_keyed("input-onboarding").is_some());
     assert!(h.maybe_keyed("onboard-step-done-badge").is_none());
 }
+
+#[test]
+fn onboarding_output_step_covers_custom_scene_overlays() {
+    let mut h = Harness::new(
+        Locale::ZhCn,
+        false,
+        false,
+        INPUT_SIZE.0 as u32,
+        INPUT_SIZE.1 as u32,
+        input::input_window,
+    );
+    h.ui.onboarding.step.set(2);
+    settle(&mut h.session);
+    assert!(h.maybe_keyed("onboard-step-2").is_some());
+    assert!(h.maybe_keyed("onboard-step-done-badge").is_none());
+
+    // The Output popover the step points at can add a custom scene overlay.
+    h.click_keyed("onboard-open-target-btn");
+    h.apply_edits();
+    assert_eq!(
+        nanatype::ui::effective_input_popup(h.ui),
+        InputPopupPanel::Output
+    );
+    assert!(h.maybe_keyed("input-win-manage-custom").is_some());
+    scroll_output_until_visible(&mut h, "input-win-add-custom");
+    h.click_keyed("input-win-add-custom");
+    h.apply_edits();
+    assert!(h.ui.settings.with_untracked(|s| {
+        s.overlays.custom.len() == 1
+            && s.overlays.custom[0].id == "scene-1"
+            && s.overlays.custom[0].overlay.visible
+    }));
+    scroll_output_until_visible(&mut h, "input-win-toggle-custom-scene-1");
+
+    // "Lock all" locks and unlocks custom overlays too.
+    h.click_keyed("input-win-lock-toggle");
+    h.apply_edits();
+    assert!(h.ui.settings.with_untracked(|s| {
+        s.overlays.custom[0].overlay.lock == nanatype_settings::Lock::Locked
+    }));
+    h.click_keyed("input-win-lock-toggle");
+    h.apply_edits();
+    assert!(h.ui.settings.with_untracked(|s| !s.overlays.any_locked()));
+
+    // A shown custom overlay alone completes the step; hiding it undoes that.
+    h.ui.input.popup.set(InputPopupPanel::None);
+    settle(&mut h.session);
+    assert!(!h.ui.settings.with_untracked(|s| s.output.display.enabled));
+    assert!(h.maybe_keyed("onboard-step-done-badge").is_some());
+
+    h.click_keyed("onboard-open-target-btn");
+    h.apply_edits();
+    scroll_output_until_visible(&mut h, "input-win-toggle-custom-scene-1");
+    h.click_keyed("input-win-toggle-custom-scene-1");
+    h.apply_edits();
+    assert!(
+        h.ui.settings
+            .with_untracked(|s| !s.overlays.custom[0].overlay.visible)
+    );
+    h.ui.input.popup.set(InputPopupPanel::None);
+    settle(&mut h.session);
+    assert!(h.maybe_keyed("onboard-step-done-badge").is_none());
+}
+
+/// Wheel-scroll the Output popover body until `key` sits fully above its pinned footer.
+fn scroll_output_until_visible(h: &mut Harness, key: &str) {
+    for _ in 0..20 {
+        let node = h.keyed(key).bounds;
+        let footer_top = h.keyed("input-win-lock-toggle").bounds.y;
+        let card = h.keyed("input-overlay-output").bounds;
+        if node.y >= card.y && node.y + node.height <= footer_top - 1.0 {
+            return;
+        }
+        h.session
+            .scroll_by(
+                card.x + card.width / 2.0,
+                card.y + card.height / 3.0,
+                0.0,
+                -80.0,
+            )
+            .unwrap();
+        settle(&mut h.session);
+    }
+    panic!("{key} never scrolled into view in the Output popover");
+}

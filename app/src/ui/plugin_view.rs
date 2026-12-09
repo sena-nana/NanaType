@@ -9,7 +9,9 @@ use nana_ui::runtime::{
     Activate, BoxPaint, Button, ComponentView, LayoutBox, PaintContext, PaintPath, Painter, Stack,
     Text,
 };
-use nana_ui_core::{AlignSpec, ControlSize, LengthSpec, OverflowSpec};
+use nana_ui_core::{
+    AlignSpec, ControlSize, LengthSpec, OverflowSpec, RadiusTier, SemanticColorRole,
+};
 use nanatype_plugins::{DrawCommand, Mount, Node};
 use nanatype_theme::{DesignSystem, Skin, SurfaceRole, TextRole};
 use std::collections::BTreeMap;
@@ -485,10 +487,7 @@ fn node<M: Send + 'static>(
 
             let fill_stack = match fill_surf {
                 Some(surf) => surf.stack(Stack::column(0.0)),
-                None => Stack::column(0.0).with_layout(|l| {
-                    l.paint_colors.background =
-                        Some(nana_ui_core::PaintColor::srgb([0.24, 0.59, 0.82, 1.0]));
-                }),
+                None => Stack::column(0.0).surface(SemanticColorRole::Accent),
             }
             .with_layout(move |l| {
                 l.height = Some(LengthSpec::Fill);
@@ -535,11 +534,9 @@ fn node<M: Send + 'static>(
 
             let track_stack = match track_surf {
                 Some(surf) => surf.stack(Stack::row(0.0)),
-                None => Stack::row(0.0).with_layout(move |l| {
-                    l.paint_colors.background =
-                        Some(nana_ui_core::PaintColor::srgb([0.5, 0.5, 0.5, 0.25]));
-                    l.border_radius = Some(h * 0.5);
-                }),
+                None => Stack::row(0.0)
+                    .surface(SemanticColorRole::BorderSoft)
+                    .radius(RadiusTier::Full),
             }
             .with_layout(move |l| {
                 l.width = Some(width.map_or(LengthSpec::Fill, LengthSpec::Px));

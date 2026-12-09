@@ -615,7 +615,13 @@ fn obs_guide_enables_output_before_selecting_the_sender() {
         let mut f = Fixture::new(locale, false, Page::StreamExtend);
         f.ui.settings_ui.subtab.set(0);
         f.session.flush().unwrap();
-        let enable = f.find("button", "output-obs-enable");
+        // The wizard names the sender it turns on: Spout on Windows, Syphon on macOS.
+        let (enable_key, enabled_key) = if cfg!(windows) {
+            ("output-obs-enable", "output-obs-enabled")
+        } else {
+            ("output-obs-enable-mac", "output-obs-enabled-mac")
+        };
+        let enable = f.find("button", enable_key);
         let source = f.find(
             "text",
             if cfg!(windows) {
@@ -633,7 +639,7 @@ fn obs_guide_enables_output_before_selecting_the_sender() {
                 && !s.output.partners.iter().any(|o| o.enabled)
                 && !s.output.history.enabled
         );
-        assert!(f.find("button", "output-obs-enabled").disabled);
+        assert!(f.find("button", enabled_key).disabled);
     }
 }
 

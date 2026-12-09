@@ -47,7 +47,8 @@ pub(super) enum CoachTarget {
     Composer,
     /// Step 1: Click top-bar appearance capsule to pick skin & profile (or bottom-right speaker pill).
     Appearance,
-    /// Step 2: Click top-bar output capsule to configure display window & OBS Spout2.
+    /// Step 2: Click top-bar output capsule to configure display window & OBS Spout2,
+    /// or add/show a custom scene overlay (now-playing card, lyrics list, …).
     Output,
     /// Step 3: Explore composer authoring icons (stickers, phrases, effects, voice).
     ToolsAndMore,
@@ -138,9 +139,9 @@ fn step_done_key(ui: Ui, step: u8) -> Option<&'static str> {
                 || !s.general.active_character().name.trim().is_empty()
                 || s.general.profile.is_some()
         }),
-        2 => ui
-            .settings
-            .with(|s| s.output.display.enabled || s.overlays.any_locked()),
+        2 => ui.settings.with(|s| {
+            s.output.display.enabled || s.overlays.any_locked() || s.overlays.any_custom_visible()
+        }),
         _ => matches!(
             popup,
             InputPopupPanel::Stickers

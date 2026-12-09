@@ -395,13 +395,13 @@ pub(super) fn overlay_card_shell_with_footer(
 
 fn switch_row(
     label: String,
-    key: &'static str,
+    key: impl ToString,
     checked: impl Fn() -> bool + Send + Sync + 'static,
     on_toggle: impl Fn(bool) -> Msg + Send + Sync + 'static,
 ) -> AnyView {
     let initial = checked();
     let sw = widget(kit::compact_switch(initial).accessible_name(label.clone()))
-        .key(key)
+        .key(key.to_string())
         .bind(move |s: &mut Switch| s.checked = checked())
         .on_cx(move |_, e: &ToggleChanged, cx| {
             cx.dispatch_program_all(on_toggle(e.checked));

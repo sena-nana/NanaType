@@ -494,6 +494,33 @@ impl Overlays {
         }
     }
 
+    /// Whether any user-configured custom scene overlay is currently shown.
+    pub fn any_custom_visible(&self) -> bool {
+        self.custom.iter().any(|c| c.overlay.visible)
+    }
+
+    /// Append a visible custom scene overlay bound to `template`, named with the
+    /// first free `scene-N` id. Returns that id, or `None` at [`MAX_CUSTOM_OVERLAYS`].
+    pub fn add_custom(&mut self, template: &str) -> Option<String> {
+        if self.custom.len() >= MAX_CUSTOM_OVERLAYS {
+            return None;
+        }
+        let id = (1_usize..)
+            .map(|n| format!("scene-{n}"))
+            .find(|candidate| !self.custom.iter().any(|c| &c.id == candidate))?;
+        self.custom.push(SceneOverlayConfig {
+            id: id.clone(),
+            label: id.clone(),
+            template: template.to_owned(),
+            overlay: OverlaySettings {
+                visible: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+        Some(id)
+    }
+
     pub(crate) fn sanitize(&mut self) -> bool {
         let mut dirty = false;
         for o in [

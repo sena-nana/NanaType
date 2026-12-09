@@ -736,27 +736,7 @@ fn custom_overlays_section(ui: Ui) -> AnyView {
     })
     .on_cx(|_, _: &Activate, cx| {
         cx.dispatch_program_all(edit(|s| {
-            if s.overlays.custom.len() >= nanatype_settings::MAX_CUSTOM_OVERLAYS {
-                return;
-            }
-            let mut n = 1_usize;
-            let id = loop {
-                let candidate = format!("scene-{n}");
-                if !s.overlays.custom.iter().any(|c| c.id == candidate) {
-                    break candidate;
-                }
-                n += 1;
-            };
-            s.overlays.custom.push(nanatype_settings::SceneOverlayConfig {
-                id: id.clone(),
-                label: id,
-                template: nanatype_theme::TEMPLATE_NOW_PLAYING.to_owned(),
-                overlay: nanatype_settings::OverlaySettings {
-                    visible: true,
-                    ..Default::default()
-                },
-                ..Default::default()
-            });
+            let _ = s.overlays.add_custom(nanatype_theme::TEMPLATE_NOW_PLAYING);
         }));
     })
     .into_any();
