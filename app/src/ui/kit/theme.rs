@@ -561,8 +561,8 @@ pub fn compile(chrome: impl Into<Chrome>) -> Arc<CompiledTheme> {
     def.motion.menu_pop_ms = crate::ui::motion::STATE_MS as u16;
     apply_buttons(chrome, &mut def);
     apply_scrollbar(chrome, &mut def);
-    // A focused field keeps a firmer neutral edge and the focus fill, never
-    // the accent edge NanaUI's input recipe gives it.
+    // Keep the focused field on a firmer neutral edge and focus fill, matching
+    // NanaUI's neutral input recipe.
     def.components.input = Some(nana_ui_core::InputRecipe {
         focus_border: SemanticColorRole::BorderStrong,
         ..def
@@ -715,6 +715,13 @@ mod tests {
 
             let menu = compiled.recipes().menu();
             assert_eq!(menu.surface_border, SemanticColorRole::Border);
+
+            let input = compiled.recipes().input();
+            assert_eq!(input.focus_border, SemanticColorRole::BorderStrong);
+
+            let select = compiled.recipes().select();
+            assert_eq!(select.focus_border, SemanticColorRole::BorderStrong);
+            assert_eq!(select.select_focus_border, SemanticColorRole::BorderStrong);
 
             let toast = compiled.recipes().toast();
             assert_eq!(toast.radius, RadiusTier::Xl);

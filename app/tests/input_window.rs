@@ -1497,3 +1497,59 @@ fn anchored_popovers_adapt_height_to_content_and_clamp_tall_panels() {
         "Multi-character popover ({multi_char_h}) should grow beyond single-character ({single_char_h}) up to max_height"
     );
 }
+
+#[test]
+fn input_composer_card_focus_uses_neutral_border() {
+    let ui = Ui::new(
+        Arc::new(compact_settings()),
+        common::skin("nanatype.halo"),
+        Locale::ZhCn,
+    );
+    let (mut session, (_, (editor, _))) = common::session()
+        .themed(false)
+        .locale(Locale::ZhCn)
+        .mount_output(INPUT_SIZE.0 as u32, INPUT_SIZE.1 as u32, move || {
+            input::input_window(ui)
+        });
+    settle(&mut session);
+
+    let doc = session.document().document();
+    let card_id =
+        nana_ui::runtime::StableNodeId::new(keyed(&session, "input-composer-card").id).unwrap();
+    assert_eq!(
+        session
+            .document()
+            .context()
+            .world()
+            .node_style(card_id)
+            .unwrap()
+            .border,
+        Some(nana_ui_core::SemanticColorRole::BorderSoft)
+    );
+
+    assert!(
+        session
+            .document_mut()
+            .context_mut()
+            .focus_node(doc, editor.stable_id())
+            .unwrap()
+    );
+    settle(&mut session);
+
+    let focused_border = session
+        .document()
+        .context()
+        .world()
+        .node_style(card_id)
+        .unwrap()
+        .border;
+    assert_eq!(
+        focused_border,
+        Some(nana_ui_core::SemanticColorRole::BorderStrong)
+    );
+    assert_ne!(focused_border, Some(nana_ui_core::SemanticColorRole::Accent));
+    assert_ne!(
+        focused_border,
+        Some(nana_ui_core::SemanticColorRole::FocusBorder)
+    );
+}

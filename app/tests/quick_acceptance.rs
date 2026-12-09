@@ -336,3 +336,16 @@ fn the_line_is_sent_as_plain_text_never_as_markup() {
         );
     }
 }
+
+#[test]
+fn the_bar_field_is_flush_without_focus_border() {
+    let f = Fixture::new();
+    let doc = f.session.document();
+    let world = doc.context().world();
+    assert_eq!(world.focused(doc.document()), Some(f.field.stable_id()));
+    let style = world.node_style(f.field.stable_id()).unwrap();
+    assert_eq!(style.border, None);
+    let geom = world.text_input_geometry(f.field.stable_id()).unwrap();
+    assert_eq!(geom.border, None);
+    assert_eq!(geom.border_width, 0.0);
+}

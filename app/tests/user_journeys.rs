@@ -787,3 +787,113 @@ fn settings_search_covers_sensevoice_comet_tts_and_playbook() {
     f.session.flush().unwrap();
     assert!(f.ui.input.playbook_open.get_untracked());
 }
+
+#[test]
+fn search_input_color_field_and_size_field_focus_use_neutral_borders() {
+    use nana_ui::runtime::view::{IntoView, entity_ref, widget};
+    use nana_ui::runtime::{ColorField, SizeField, Stack};
+    use nana_ui_core::{ControlSize, InputRecipe, SemanticColorRole};
+
+    // 1. Settings SearchInput outer shell uses BorderStrong + focus_background_mix.
+    let mut f = Fixture::new(Locale::ZhCn, false, Page::General);
+    let search = f.keyed("settings-search-input");
+    f.click(&search);
+    f.session.flush().unwrap();
+    let search_inner = StableNodeId::new(search.id).unwrap();
+    let search_shell = f
+        .session
+        .document()
+        .context()
+        .world()
+        .parent_id(search_inner)
+        .unwrap();
+    let search_style = f
+        .session
+        .document()
+        .context()
+        .world()
+        .node_style(search_shell)
+        .unwrap();
+    assert_eq!(search_style.border, Some(SemanticColorRole::BorderStrong));
+    assert_ne!(search_style.border, Some(SemanticColorRole::FocusBorder));
+    assert_eq!(
+        search_style.interaction.base.background_mix,
+        Some(InputRecipe::DEFAULT.focus_background_mix)
+    );
+
+    // 2. ColorField and SizeField use BorderStrong + focus_background_mix when focused.
+    let color_ref = entity_ref::<ColorField>();
+    let size_ref = entity_ref::<SizeField>();
+    let mut session = common::session().themed(false).mount(480, 240, move || {
+        widget(Stack::column(8.0))
+            .children((
+                nanatype::ui::kit::color_field(
+                    nanatype_model::Rgba8::WHITE,
+                    Some("Color".into()),
+                    || nanatype_model::Rgba8::WHITE,
+                )
+                .entity_ref(color_ref),
+                widget(SizeField::new([480.0, 120.0]).size(ControlSize::Small))
+                    .entity_ref(size_ref),
+            ))
+            .into_any()
+    });
+    common::settle(&mut session);
+
+    let doc = session.document().document();
+    let color_entity = color_ref.get().expect("mounted ColorField");
+    let color_hex = session
+        .document()
+        .context()
+        .read(color_entity, |c| c.hex)
+        .unwrap()
+        .expect("ColorField hex child");
+    assert!(
+        session
+            .document_mut()
+            .context_mut()
+            .focus_node(doc, color_hex)
+            .unwrap()
+    );
+    common::settle(&mut session);
+    let color_style = session
+        .document()
+        .context()
+        .world()
+        .node_style(color_entity.stable_id())
+        .unwrap();
+    assert_eq!(color_style.border, Some(SemanticColorRole::BorderStrong));
+    assert_ne!(color_style.border, Some(SemanticColorRole::FocusBorder));
+    assert_eq!(
+        color_style.interaction.base.background_mix,
+        Some(InputRecipe::DEFAULT.focus_background_mix)
+    );
+
+    let size_entity = size_ref.get().expect("mounted SizeField");
+    let size_width = session
+        .document()
+        .context()
+        .read(size_entity, |s| s.width)
+        .unwrap()
+        .expect("SizeField width child");
+    assert!(
+        session
+            .document_mut()
+            .context_mut()
+            .focus_node(doc, size_width)
+            .unwrap()
+    );
+    common::settle(&mut session);
+    let size_style = session
+        .document()
+        .context()
+        .world()
+        .node_style(size_entity.stable_id())
+        .unwrap();
+    assert_eq!(size_style.border, Some(SemanticColorRole::BorderStrong));
+    assert_ne!(size_style.border, Some(SemanticColorRole::FocusBorder));
+    assert_eq!(
+        size_style.interaction.base.background_mix,
+        Some(InputRecipe::DEFAULT.focus_background_mix)
+    );
+}

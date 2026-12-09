@@ -89,20 +89,24 @@ pub fn quick_window(ui: Ui) -> WithRefs<impl IntoView, QuickRef> {
             ),
             None => ui.now_t("quick-placeholder-unbound"),
         });
-    let mut input = kit::text_input("")
+    let input = kit::text_input("")
         .placeholder(initial_placeholder.clone())
         .accessible_name(initial_placeholder)
         .size(ControlSize::Large);
     // Flush with the bar: the window itself is the field.
-    input.style.border = None;
-    input.style.background = None;
-    input.style.interaction = Default::default();
+    let mut st = input.style.clone();
+    st.border = None;
+    st.background = None;
+    st.interaction = Default::default();
     {
-        let l = Arc::make_mut(&mut input.style.layout);
+        let l = Arc::make_mut(&mut st.layout);
+        l.border_width = Some(0.0);
+        l.theme.border_width = None;
         l.flex_grow = Some(1.0);
         l.flex_shrink = Some(1.0);
         l.min_width = Some(nana_ui_core::LengthSpec::Px(0.0));
     }
+    let input = input.style(st);
     let quick_alerts = computed(move || {
         use nanatype_model::textmatch::{Matcher, Options};
         let list = ui.settings.with(|s| {

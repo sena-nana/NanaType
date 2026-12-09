@@ -584,7 +584,7 @@ pub fn input_window(ui: Ui) -> WithRefs<impl IntoView, (EditorRef, ToastsRef)> {
         *s = if coach {
             base.border(SemanticColorRole::Accent, super::onboarding::COACH_RING)
         } else if focused {
-            base.border(SemanticColorRole::Accent, kit::HAIRLINE)
+            base.border(SemanticColorRole::BorderStrong, kit::HAIRLINE)
         } else {
             base.border(SemanticColorRole::BorderSoft, kit::HAIRLINE)
         };
