@@ -412,13 +412,9 @@ fn custom_overlays_block(ui: Ui) -> AnyView {
         }));
     });
 
-    let manage_btn = kit::settings_link_button(ui.now_t("wb-manage-custom-overlays"), |cx| {
+    let manage_btn = kit::settings_link_button(ui.now_t("wb-manage-custom-overlays"), move |cx| {
         InputPopupPanel::None.show(cx);
-        cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
-            page: Page::LookPlayback,
-            subtab: 3,
-            advanced: false,
-        }));
+        cx.dispatch_program_all(crate::ui::settings::SettingsAnchor::CustomOverlays.open(ui));
     })
     .key("input-win-manage-custom");
 

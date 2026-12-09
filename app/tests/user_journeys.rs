@@ -903,3 +903,40 @@ fn search_input_color_field_and_size_field_focus_use_neutral_borders() {
         Some(InputRecipe::DEFAULT.focus_background_mix)
     );
 }
+
+#[test]
+fn manage_overlays_opens_windows_page_scrolled_to_custom_overlays() {
+    let mut f = Fixture::new(Locale::ZhCn, false, Page::LookPlayback);
+    f.ui.settings_ui.subtab.set(3);
+    f.session.flush().unwrap();
+    let start = f.keyed("settings-custom-overlays").bounds;
+    assert!(start.y >= 480.0, "section starts below the fold: {start:?}");
+
+    // Ask for the section, as the Output popover's "Manage overlays" does.
+    let msg = settings::SettingsAnchor::CustomOverlays.open(f.ui);
+    assert!(matches!(
+        msg,
+        Msg::Window(WindowMsg::SettingsTarget {
+            page: Page::LookPlayback,
+            subtab: 3,
+            advanced: false
+        })
+    ));
+    settings::sync_reveal(f.ui, f.session.document_mut());
+    for _ in 0..3 {
+        f.session.flush().unwrap();
+    }
+    let shown = f.keyed("settings-custom-overlays").bounds;
+    assert!(
+        shown.y >= 56.0 && shown.y < 480.0,
+        "section scrolled into view: {shown:?}"
+    );
+    assert!(f.ui.settings_ui.reveal.get_untracked().is_none());
+
+    // A request for a page the user already left is dropped, not replayed later.
+    let _ = settings::SettingsAnchor::CustomOverlays.open(f.ui);
+    f.ui.settings_ui.subtab.set(0);
+    f.session.flush().unwrap();
+    settings::sync_reveal(f.ui, f.session.document_mut());
+    assert!(f.ui.settings_ui.reveal.get_untracked().is_none());
+}

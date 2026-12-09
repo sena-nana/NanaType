@@ -405,6 +405,82 @@ fn page_header(ui: Ui, page: Page) -> AnyView {
     header_bar(ui, back, title, pages::actions(ui, page))
 }
 
+/// A settings section another window can open the page at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingsAnchor {
+    /// Appearance & Playback → Windows → custom scene overlays.
+    CustomOverlays,
+}
+
+impl SettingsAnchor {
+    /// The page and sub-tab that hold this section.
+    pub fn location(self) -> (Page, usize) {
+        match self {
+            Self::CustomOverlays => (Page::LookPlayback, 3),
+        }
+    }
+
+    fn node(self, ui: Ui) -> nana_ui::runtime::view::NodeRef {
+        match self {
+            Self::CustomOverlays => ui.settings_ui.anchor_custom_overlays,
+        }
+    }
+
+    /// Open Settings at this section: its page, then scrolled to it.
+    pub fn open(self, ui: Ui) -> Msg {
+        let (page, subtab) = self.location();
+        ui.settings_ui.reveal.set(Some(self));
+        Msg::Window(WindowMsg::SettingsTarget {
+            page,
+            subtab,
+            advanced: false,
+        })
+    }
+}
+
+/// Scroll the Settings page to a pending [`SettingsAnchor`] once it has laid
+/// out. Dropped if the user is no longer on its page.
+pub fn sync_reveal(ui: Ui, doc: &mut nana_ui::runtime::RuntimeDocument) {
+    let Some(anchor) = ui.settings_ui.reveal.get_untracked() else {
+        return;
+    };
+    let here = (
+        ui.settings_ui.page.get_untracked(),
+        ui.settings_ui.subtab.get_untracked(),
+    );
+    if here != anchor.location()
+        || !ui
+            .settings_ui
+            .search
+            .with_untracked(|q| q.trim().is_empty())
+    {
+        ui.settings_ui.reveal.set(None);
+        return;
+    }
+    let (Some(scroll), Some(target)) = (
+        ui.settings_ui.scroll.get_untracked(),
+        anchor.node(ui).get_untracked(),
+    ) else {
+        return;
+    };
+    let laid_out = doc
+        .context()
+        .world()
+        .layout_box(target)
+        .is_some_and(|b| b.height > 0.0);
+    if !laid_out {
+        return;
+    }
+    let scroll = nana_ui::runtime::Entity::<ScrollView>::from_stable_id(scroll);
+    if doc
+        .context_mut()
+        .scroll_into_view(scroll, target, inset::PAGE)
+        .is_ok()
+    {
+        ui.settings_ui.reveal.set(None);
+    }
+}
+
 fn scroll_view() -> ScrollView {
     // Size the viewport from the window, rather than its overflowing content.
     ScrollView::new(ScrollAxes::Vertical).with_layout(|l| {
@@ -477,23 +553,25 @@ pub fn settings_window(ui: Ui) -> impl IntoView {
                         .children((
                             header,
                             readonly_banner,
-                            widget(scroll_view()).children(
-                                widget(
-                                    Stack::column(0.0)
-                                        .width(LengthSpec::Fill)
-                                        .align(nana_ui_core::AlignSpec::Center)
-                                        .padding_step(inset::step::PAGE, inset::step::PAGE),
-                                )
+                            widget(scroll_view())
+                                .node_ref(ui.settings_ui.scroll)
                                 .children(
                                     widget(
                                         Stack::column(0.0)
-                                            .max_width(PAGE_MAX_W)
-                                            .width(LengthSpec::Fill),
+                                            .width(LengthSpec::Fill)
+                                            .align(nana_ui_core::AlignSpec::Center)
+                                            .padding_step(inset::step::PAGE, inset::step::PAGE),
                                     )
-                                    .key("settings-page-column")
-                                    .children(content),
+                                    .children(
+                                        widget(
+                                            Stack::column(0.0)
+                                                .max_width(PAGE_MAX_W)
+                                                .width(LengthSpec::Fill),
+                                        )
+                                        .key("settings-page-column")
+                                        .children(content),
+                                    ),
                                 ),
-                            ),
                         ))
                         .into_any()
                 },

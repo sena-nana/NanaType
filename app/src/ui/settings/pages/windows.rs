@@ -787,19 +787,23 @@ fn custom_overlays_section(ui: Ui) -> AnyView {
         },
     ));
 
-    section(
-        ui,
-        "windows-custom-section",
-        vec![
-            row(
-                ui,
-                "windows-custom-add-row",
-                Some("windows-custom-add-hint"),
-                add_btn,
-            ),
-            list_row,
-        ],
-    )
+    widget(Stack::column(0.0).width(LengthSpec::Fill))
+        .key("settings-custom-overlays")
+        .node_ref(ui.settings_ui.anchor_custom_overlays)
+        .children(section(
+            ui,
+            "windows-custom-section",
+            vec![
+                row(
+                    ui,
+                    "windows-custom-add-row",
+                    Some("windows-custom-add-hint"),
+                    add_btn,
+                ),
+                list_row,
+            ],
+        ))
+        .into_any()
 }
 
 /// The overlay windows, one settings group each.

@@ -315,6 +315,9 @@ impl Host {
             crate::ui::danmaku::sync_chat_target(self.app.ui, doc, &mut self.last_chat_target);
             crate::ui::input::onboarding::sync_anchors(self.app.ui, doc);
         }
+        if let Some(doc) = self.docs.get_mut(&WindowKind::Settings.id()) {
+            crate::ui::settings::sync_reveal(self.app.ui, doc);
+        }
         self.focus_quick();
         if let Some(doc) = self.docs.get_mut(&WindowKind::History.id()) {
             history::focus_search(*self.app.ui, doc, &mut self.history_search_open);
