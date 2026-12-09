@@ -776,7 +776,9 @@ fn settings_search_covers_sensevoice_comet_tts_and_playbook() {
         f.ui.settings_ui.platform_tab.get_untracked(),
         nanatype::ui::sources::PlatformTab::Bilibili
     );
-    assert!(f.ui.settings_ui.advanced_open.get_untracked());
+    // 彗星号 is off, so the port is not on the page: it opens at Bilibili's
+    // switch instead (the port itself is covered below).
+    assert!(!f.ui.settings_ui.advanced_open.get_untracked());
 
     let search = f.keyed("settings-search-input");
     f.click(&search);
@@ -970,26 +972,67 @@ fn obs_wizard_window_capture_opens_scrolled_to_capture_background() {
 
 #[test]
 fn every_search_result_opens_scrolled_to_its_setting() {
-    // These live in a panel the page does not show until it is opened.
-    const ELSEWHERE: &[&str] = &["comet-port", "font-import"];
     let mut missing = Vec::new();
     for locale in [Locale::ZhCn, Locale::EnUs] {
-        for (id, anchor) in settings::search_anchors() {
-            if ELSEWHERE.contains(&id) {
-                continue;
-            }
+        for id in settings::search_result_ids() {
             let mut f = Fixture::new(locale, false, Page::General);
+            let anchor = settings::open_search_result(f.ui, id).unwrap();
             reveal(&mut f, anchor);
             // Page-level results are titled in the header or sidebar, already in view.
-            match titled(&f, anchor.title_key) {
-                Some(n) if n.bounds.y >= 0.0 && n.bounds.y + n.bounds.height <= 480.0 => {}
-                other => missing.push(format!("{locale:?} {id}: {:?}", other.map(|n| n.bounds))),
+            if !in_view(&f, anchor.title_key) {
+                let at = titled(&f, anchor.title_key).map(|n| n.bounds);
+                missing.push(format!("{locale:?} {id}: {at:?}"));
             }
         }
     }
-    assert!(
-        missing.is_empty(),
-        "not scrolled into view:\n{}",
-        missing.join("\n")
+    assert!(missing.is_empty(), "not scrolled into view:\n{}", missing.join("\n"));
+}
+
+fn in_view(f: &Fixture, key: &str) -> bool {
+    titled(f, key).is_some_and(|n| n.bounds.y >= 0.0 && n.bounds.y + n.bounds.height <= 480.0)
+}
+
+#[test]
+fn comet_port_result_opens_at_the_port_or_what_turns_it_on() {
+    use nanatype::ui::sources::PlatformTab;
+    use nanatype_settings::BilibiliSource;
+    let open = |edit: &dyn Fn(&mut Settings), tab: PlatformTab| {
+        let mut f = Fixture::new(Locale::ZhCn, false, Page::General);
+        f.ui.settings.update(|s| edit(Arc::make_mut(s)));
+        f.ui.settings_ui.platform_tab.set(tab);
+        let anchor = settings::open_search_result(f.ui, "comet-port").unwrap();
+        reveal(&mut f, anchor);
+        let shown = in_view(&f, anchor.title_key);
+        (anchor.title_key, anchor.advanced, shown, f.ui.settings_ui.platform_tab.get_untracked())
+    };
+    // Bilibili off: its switch, on the Bilibili tab (not Twitch's).
+    assert_eq!(
+        open(&|_| {}, PlatformTab::Twitch),
+        ("int-bili", false, true, PlatformTab::Bilibili)
+    );
+    // On, reading an OBS link: the source choice.
+    let link = |s: &mut Settings| s.integrations.bilibili.enabled = true;
+    assert_eq!(
+        open(&link, PlatformTab::Bilibili),
+        ("int-bili-source", false, true, PlatformTab::Bilibili)
+    );
+    // Reading 彗星号: the port itself, under Advanced.
+    let comet = |s: &mut Settings| {
+        s.integrations.bilibili.enabled = true;
+        s.integrations.bilibili.source = BilibiliSource::Comet;
+    };
+    assert_eq!(
+        open(&comet, PlatformTab::Bilibili),
+        ("int-comet-port", true, true, PlatformTab::Bilibili)
+    );
+    // On the other platforms' tab: its 彗星号 switch, then the port.
+    assert_eq!(
+        open(&|_| {}, PlatformTab::Other),
+        ("int-comet-other", false, true, PlatformTab::Other)
+    );
+    let other = |s: &mut Settings| s.integrations.comet.other_platforms = true;
+    assert_eq!(
+        open(&other, PlatformTab::Other),
+        ("int-comet-port", true, true, PlatformTab::Other)
     );
 }

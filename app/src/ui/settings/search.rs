@@ -6,9 +6,10 @@ use nana_ui::runtime::{Activate, IconGlyph, ListItem, Stack, StatusBadge, Text};
 use nana_ui_core::{AlignSpec, LengthSpec, RadiusTier, SemanticColorRole, StatusTone};
 
 use super::Page;
-use crate::msg::{Msg, WindowMsg};
 use crate::ui::kit::{self, Type, gap, icon};
+use crate::ui::sources::PlatformTab;
 use crate::ui::{I18N, Ui};
+use nanatype_settings::BilibiliSource;
 
 #[derive(Clone, Copy)]
 struct Entry {
@@ -603,24 +604,59 @@ const ENTRIES: &[Entry] = &[
     },
 ];
 
-/// Where each search result available on this build opens, by its id. The
-/// playbook result opens the guide rather than a page, so it has none.
-pub fn anchors() -> Vec<(&'static str, super::SettingsAnchor)> {
+/// The ids of the search results available on this build that open a page
+/// (the playbook result opens the guide instead).
+pub fn result_ids() -> Vec<&'static str> {
     ENTRIES
         .iter()
         .filter(|e| entry_available(e) && e.id != "playbook")
-        .map(|e| {
-            (
-                e.id,
-                super::SettingsAnchor {
-                    page: e.page,
-                    subtab: e.subtab,
-                    advanced: e.advanced,
-                    title_key: e.title_key,
-                },
-            )
-        })
+        .map(|e| e.id)
         .collect()
+}
+
+/// Ready the page search result `id` opens (its platform tab, say) and say
+/// where on it to scroll.
+pub fn open_result(ui: Ui, id: &str) -> Option<super::SettingsAnchor> {
+    let e = ENTRIES.iter().find(|e| e.id == id)?;
+    let anchor = super::SettingsAnchor {
+        page: e.page,
+        subtab: e.subtab,
+        advanced: e.advanced,
+        title_key: e.title_key,
+    };
+    let tab = &ui.settings_ui.platform_tab;
+    match id {
+        "twitch" => tab.set(PlatformTab::Twitch),
+        "bilibili" => tab.set(PlatformTab::Bilibili),
+        "comet-port" => return Some(comet_port(ui, anchor)),
+        _ => {}
+    }
+    Some(anchor)
+}
+
+/// The 彗星号 port shows, under Advanced, only on a platform tab that reads
+/// from 彗星号. Until one does, open at the switch or choice that turns it on.
+fn comet_port(ui: Ui, anchor: super::SettingsAnchor) -> super::SettingsAnchor {
+    let tab = &ui.settings_ui.platform_tab;
+    if tab.get_untracked() == PlatformTab::Twitch {
+        tab.set(PlatformTab::Bilibili);
+    }
+    let other = tab.get_untracked() == PlatformTab::Other;
+    let title_key = ui.settings.with_untracked(|s| {
+        let b = &s.integrations.bilibili;
+        match () {
+            _ if other && s.integrations.comet.other_platforms => anchor.title_key,
+            _ if other => "int-comet-other",
+            _ if !b.enabled => "int-bili",
+            _ if b.source != BilibiliSource::Comet => "int-bili-source",
+            _ => anchor.title_key,
+        }
+    });
+    super::SettingsAnchor {
+        advanced: title_key == anchor.title_key,
+        title_key,
+        ..anchor
+    }
 }
 
 fn entry_available(entry: &Entry) -> bool {
@@ -697,18 +733,17 @@ pub(super) fn results_page(ui: Ui, query: &str) -> AnyView {
             let mut item = ListItem::new(title.clone()).auto_height(true);
             item.style.padding_step = Some([kit::inset::step::CARD, kit::inset::step::ROW_Y]);
             let id = entry.id;
-            let page = entry.page;
-            let subtab = entry.subtab;
-            let advanced = entry.advanced;
-            let title_key = entry.title_key;
             widget(item)
                 .key(format!("settings-search-result-{}", entry.id))
                 .leading(
-                    widget(IconGlyph::new(page.icon()).size(icon::MD).decorative()).bind(
-                        |g: &mut IconGlyph| {
-                            g.style.foreground = Some(SemanticColorRole::Accent);
-                        },
-                    ),
+                    widget(
+                        IconGlyph::new(entry.page.icon())
+                            .size(icon::MD)
+                            .decorative(),
+                    )
+                    .bind(|g: &mut IconGlyph| {
+                        g.style.foreground = Some(SemanticColorRole::Accent);
+                    }),
                 )
                 .content(
                     widget(kit::grow_column_step(gap::step::TIGHT)).children((
@@ -744,27 +779,9 @@ pub(super) fn results_page(ui: Ui, query: &str) -> AnyView {
                         ui.input.playbook_open.set(true);
                         return;
                     }
-                    if id == "twitch" {
-                        cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsPlatform(
-                            crate::ui::sources::PlatformTab::Twitch,
-                        )));
-                    } else if id == "bilibili"
-                        || (id == "comet-port"
-                            && ui.settings_ui.platform_tab.get_untracked()
-                                == crate::ui::sources::PlatformTab::Twitch)
-                    {
-                        cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsPlatform(
-                            crate::ui::sources::PlatformTab::Bilibili,
-                        )));
+                    if let Some(anchor) = open_result(ui, id) {
+                        cx.dispatch_program_all(anchor.open(ui));
                     }
-                    // Open its page scrolled to the setting itself.
-                    let anchor = super::SettingsAnchor {
-                        page,
-                        subtab,
-                        advanced,
-                        title_key,
-                    };
-                    cx.dispatch_program_all(anchor.open(ui));
                 })
                 .into_any()
         })
