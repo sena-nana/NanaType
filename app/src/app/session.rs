@@ -15,6 +15,7 @@ pub struct SessionController {
     pub core: Core,
     pub scheduler: Scheduler,
     pub speech: super::speech::Speech,
+    pub lyrics: super::lyrics::LyricsController,
     pub tts: super::tts::Narrator<super::tts::Lazy>,
     pub audio: AudioHandle,
     pub bank: Bank,
@@ -22,6 +23,8 @@ pub struct SessionController {
     pub sound_pack: Option<LoadedSoundPack>,
     /// A chosen pack that is not installed (or does not load), already reported.
     pub sound_pack_missing: Option<String>,
+    pub keystroke_profile: sounds::KeystrokeProfile,
+    pub sounds_ticket: u64,
     pub keys: sounds::Keys,
     pub(super) archive: super::archive::Archive,
     pub(super) live_chat: super::live::LiveChat,
@@ -31,21 +34,25 @@ pub struct SessionController {
 }
 
 impl super::App {
-    /// Take the chosen sound pack from the last scan; true when what plays
-    /// changed. A pack that is missing or broken leaves the skin's sounds
-    /// playing and is reported once; the setting stays for when it returns.
+    /// Take the chosen sound pack from the built-in catalogue or last scan;
+    /// true when what plays changed. A pack that is missing or broken leaves
+    /// the skin's sounds playing and is reported once; the setting stays for
+    /// when it returns.
     pub(super) fn sync_sound_pack(&mut self) -> bool {
-        let wanted = self
-            .settings
-            .sound
-            .pack
-            .as_deref()
-            .filter(|id| !self.settings.disabled_packages.iter().any(|d| d == *id))
-            .map(str::to_owned);
-        let entry = wanted
-            .as_deref()
-            .and_then(|id| self.appearance.registry.sound_pack(id));
-        let next = entry.and_then(|e| e.pack.clone());
+        let chosen = self.settings.sound.pack.as_deref();
+        let builtin = chosen.and_then(sounds::builtin_sound_pack);
+        let (wanted, entry, next) = if let Some(pack) = builtin {
+            (None, None, Some(pack))
+        } else {
+            let wanted = chosen
+                .filter(|id| !self.settings.disabled_packages.iter().any(|d| d == *id))
+                .map(str::to_owned);
+            let entry = wanted
+                .as_deref()
+                .and_then(|id| self.appearance.registry.sound_pack(id));
+            let next = entry.and_then(|e| e.pack.clone());
+            (wanted, entry, next)
+        };
         if let Some(id) = &wanted
             && next.is_none()
             && self.session.sound_pack_missing.as_ref() != Some(id)
@@ -67,15 +74,17 @@ impl super::App {
         changed
     }
 
-    pub(super) fn load_sounds(&self) {
+    pub(super) fn load_sounds(&mut self) {
+        self.session.sounds_ticket += 1;
+        let ticket = self.session.sounds_ticket;
         let skin = self.appearance.loaded.clone();
         let pack = self.session.sound_pack.clone();
-        crate::plugins::background("nanatype-sounds", &self.ctx, move || {
-            let (bank, errors) = sounds::load(&skin, pack.as_ref());
+        crate::bg::background("nanatype-sounds", &self.ctx, move || {
+            let (bank, keystroke_profile, errors) = sounds::load(&skin, pack.as_ref());
             crate::msg::Msg::Skin(crate::msg::SkinMsg::SoundsLoaded {
-                skin: skin.skin.meta.id.clone(),
-                pack: pack.map(|p| p.id),
+                ticket,
                 bank,
+                keystroke_profile,
                 errors,
             })
         });
@@ -96,6 +105,35 @@ impl super::App {
         self.session
             .audio
             .set_bus(nanatype_audio::Bus::Keys, s.keystroke_volume);
+        self.audio_bus_limits();
+    }
+
+    pub(super) fn audio_bus_limits(&self) {
+        let (typing, keys) = if self.settings.sound.prevent_overlap {
+            let t = &self.appearance.skin.sounds.typing;
+            let k = &self.session.keystroke_profile;
+            (
+                nanatype_audio::BusLimit {
+                    max_voices: t.max_voices,
+                    fade_ms: t.fade_out_ms.min(500),
+                },
+                nanatype_audio::BusLimit {
+                    max_voices: k.max_voices,
+                    fade_ms: k.fade_out_ms.min(500),
+                },
+            )
+        } else {
+            (
+                nanatype_audio::BusLimit::default(),
+                nanatype_audio::BusLimit::default(),
+            )
+        };
+        self.session
+            .audio
+            .set_bus_limit(nanatype_audio::Bus::Typing, typing);
+        self.session
+            .audio
+            .set_bus_limit(nanatype_audio::Bus::Keys, keys);
     }
 
     /// Motion is reduced only when the app's own setting asks for it.
@@ -134,7 +172,7 @@ impl super::App {
         let sent_plain = is_send.then(|| self.session.core.draft().plain_text());
         let fx = match super::chat::handle_command(
             &mut self.session.core,
-            cmd,
+            cmd.clone(),
             self.draft.policy,
             crate::clock::now_ms(),
         ) {
@@ -147,19 +185,28 @@ impl super::App {
                 return;
             }
         };
+        let sent_line = fx
+            .events
+            .iter()
+            .any(|e| matches!(e, nanatype_core::Event::LineSubmitted(_)));
         let sent = is_send && fx.replace_draft.as_ref().is_some_and(|d| d.doc.is_blank());
         self.apply_effects(fx);
         if is_send && !sent {
             self.speech_user_edit();
         }
+        if (sent || (matches!(cmd, Cmd::SendMarkup(_)) && sent_line))
+            && !self.settings.overlays.display.visible
+            && !self.settings.output.display.enabled
+        {
+            self.ui.input.no_output_hint.set_if_changed(true);
+        }
         if sent {
-            if !self.settings.overlays.display.visible && !self.settings.output.display.enabled {
-                self.ui.input_no_output_hint.set_if_changed(true);
-            }
+            let done = self.ui.onboarding.completed.get_untracked() | (1 << 0);
+            self.ui.onboarding.completed.set_if_changed(done);
             // The next line is in the editor before dictation picks it up.
             self.script_sent(script_line);
             self.speech_sent(automatic, sent_plain);
-            self.ui.chat_target.set(None);
+            self.ui.chat.target.set(None);
             let count = self.session.core.queued();
             let feedback = if count > 0 {
                 self.ui.tr("chat-queued", &[("count", count.into())])
@@ -179,11 +226,13 @@ impl super::App {
 
     /// Click for a key pressed in the input window, when enabled.
     pub fn keystroke(&mut self, key: sounds::Keystroke) {
-        if self.settings.sound.keystroke {
-            let scheme = self.settings.sound.keystroke_scheme;
-            self.session
-                .audio
-                .play(self.session.keys.voice(scheme, key));
+        if self.settings.sound.keystroke
+            && let Some(voice) = self
+                .session
+                .keys
+                .voice(&self.session.keystroke_profile, key)
+        {
+            self.session.audio.play(voice);
         }
     }
 
@@ -244,13 +293,10 @@ impl super::App {
             self.bridge_event(event);
         }
         if let Some(draft) = &fx.replace_draft {
-            self.set_source(
-                nanatype_markup::serialize_line(&draft.doc, &draft.meta),
-                true,
-            );
+            self.set_draft(draft.doc.clone(), draft.meta.clone());
         }
         if fx.hide_input {
-            self.shell.summoned = false;
+            self.shell.input_visible = false;
         }
         if fx.display_changed {
             self.ui
@@ -258,6 +304,10 @@ impl super::App {
                 .set(Arc::new(self.session.core.display().clone()));
             self.ui.now.set(crate::clock::now_ms());
         }
+        self.ui
+            .status
+            .playback
+            .set_if_changed(self.session.core.playback_status());
         if fx.history_changed || fx.danmaku_changed {
             self.archive_rows();
         }
@@ -272,11 +322,12 @@ impl super::App {
             ));
         }
         let queued = self.session.core.queued();
-        if self.ui.queued.get_untracked() != queued {
-            self.ui.queued.set(queued);
+        if self.ui.status.queued.get_untracked() != queued {
+            self.ui.status.queued.set(queued);
         }
         if fx.reply_changed {
             self.ui
+                .chat
                 .reply
                 .set(self.session.core.pending_reply().cloned());
         }

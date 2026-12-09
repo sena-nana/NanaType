@@ -19,15 +19,16 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::marker::PhantomData;
-use std::net::{Shutdown, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::net::{SocketAddr, TcpStream};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, after, select, unbounded};
-use nanatype_model::{LinkFault, VtsAction, VtsReset};
+use nanatype_model::{LinkFault, StopSignal, VtsAction, VtsReset, ws_idle};
 use serde_json::Value;
+use tungstenite::client::IntoClientRequest;
+use tungstenite::http::HeaderValue;
 use tungstenite::{Message, WebSocket};
 
 use crate::{BridgeEvent, BridgeStatus, Sink, StatusFn};
@@ -122,55 +123,33 @@ enum Command {
     RefreshHotkeys,
 }
 
-pub(crate) struct StopSignal {
-    stopped: AtomicBool,
-    socket: Mutex<Option<TcpStream>>,
-}
-
-pub(crate) struct SocketGuard(Arc<StopSignal>);
-
-impl Drop for SocketGuard {
-    fn drop(&mut self) {
-        *self.0.socket.lock().unwrap_or_else(|e| e.into_inner()) = None;
+/// Open a local avatar WebSocket (`ws://127.0.0.1:<port>`) with bounded handshake timeouts.
+pub(crate) fn connect_local_ws(
+    port: u16,
+    subprotocol: Option<&str>,
+) -> Result<WebSocket<TcpStream>, LinkFault> {
+    let io = |e: std::io::Error| LinkFault::from_io(&e);
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    let stream = TcpStream::connect_timeout(&addr, Duration::from_secs(2)).map_err(io)?;
+    // Bound the handshake too: a port held by something else must not hang the client.
+    let timeout = Some(Duration::from_secs(2));
+    stream.set_read_timeout(timeout).map_err(io)?;
+    stream.set_write_timeout(timeout).map_err(io)?;
+    let mut request = format!("ws://{addr}")
+        .into_client_request()
+        .map_err(|e| LinkFault::from_ws(&e))?;
+    if let Some(proto) = subprotocol {
+        let value = HeaderValue::from_str(proto).map_err(|e| LinkFault::Other(e.to_string()))?;
+        request
+            .headers_mut()
+            .insert("Sec-WebSocket-Protocol", value);
     }
-}
-
-impl StopSignal {
-    pub(crate) fn new() -> Arc<Self> {
-        Arc::new(Self {
-            stopped: AtomicBool::new(false),
-            socket: Mutex::new(None),
-        })
-    }
-
-    pub(crate) fn is_stopped(&self) -> bool {
-        self.stopped.load(Ordering::Acquire)
-    }
-
-    pub(crate) fn cancel(&self) {
-        self.stopped.store(true, Ordering::Release);
-        let stream = self
-            .socket
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_ref()
-            .and_then(|s| s.try_clone().ok());
-        if let Some(stream) = stream {
-            let _ = stream.shutdown(Shutdown::Both);
-        }
-    }
-
-    pub(crate) fn attach(self: &Arc<Self>, stream: Option<TcpStream>) -> SocketGuard {
-        let mut slot = self.socket.lock().unwrap_or_else(|e| e.into_inner());
-        if self.is_stopped() {
-            if let Some(stream) = stream {
-                let _ = stream.shutdown(Shutdown::Both);
-            }
-        } else {
-            *slot = stream;
-        }
-        SocketGuard(Arc::clone(self))
-    }
+    let (socket, _) = tungstenite::client(request, stream).map_err(LinkFault::from_handshake)?;
+    socket
+        .get_ref()
+        .set_read_timeout(Some(ACTIVE_READ))
+        .map_err(io)?;
+    Ok(socket)
 }
 
 /// The form mapping keys are kept in: lower case, `_` for spaces.
@@ -515,7 +494,7 @@ impl<P: Protocol> Client<P> {
                             hotkeys: Vec::new(),
                         });
                         idle_wait = ACTIVE_READ;
-                        _socket_guard = Some(self.stop.attach(clone));
+                        _socket_guard = Some(self.stop.attach_owned(clone));
                         if self.want_token {
                             self.want_token = false;
                             self.request_token();
@@ -730,14 +709,7 @@ impl<P: Protocol> Client<P> {
                 }
                 true
             }
-            Err(tungstenite::Error::Io(e))
-                if matches!(
-                    e.kind(),
-                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
-                ) =>
-            {
-                false
-            }
+            Err(e) if ws_idle(&e) => false,
             Err(e) => {
                 self.drop_session(LinkFault::from_ws(&e));
                 false

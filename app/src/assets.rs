@@ -1,18 +1,103 @@
 //! Pictures referenced by documents: sticker libraries, the active skin's
 //! files, picked files and pasted images. NanaUI decodes and caches images
 //! itself, so resolving an [`AssetRef`] means finding a `file://` URL it is
-//! allowed to read; [`nanatype_frame::media`] makes one for pictures
+//! allowed to read; [`crate::media`] makes one for pictures
 //! outside its base.
 
 use std::collections::HashMap;
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use nanatype_model::AssetRef;
 use nanatype_theme::LoadedSkin;
 
-pub use nanatype_frame::assets::*;
-use nanatype_frame::media;
+use crate::media;
+
+/// Standard, padded base64 (for `data:` URLs).
+pub fn base64(bytes: &[u8]) -> String {
+    use ::base64::Engine as _;
+    ::base64::engine::general_purpose::STANDARD.encode(bytes)
+}
+
+pub use nanatype_stickers::util::{file_url, image_limits, is_image};
+
+/// Decode untrusted image bytes under [`image_limits`].
+pub fn decode_image(
+    bytes: &[u8],
+    max_side: u32,
+    max_alloc: u64,
+) -> image::ImageResult<image::DynamicImage> {
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format()?;
+    reader.limits(image_limits(max_side, max_alloc));
+    reader.decode()
+}
+
+/// `skin:<path>` → URL for local, embedded and inherited skin artwork.
+pub fn skin_urls(files: &dyn nanatype_theme::SkinFiles) -> HashMap<String, String> {
+    skin_image_urls(files, files.list())
+}
+
+/// Static picker artwork only. GPU input textures are decoded by the effect
+/// loader and need not also be materialized into the UI's image cache.
+pub fn skin_preview_urls(
+    skin: &nanatype_theme::Skin,
+    files: &dyn nanatype_theme::SkinFiles,
+) -> HashMap<String, String> {
+    let mut paths: Vec<_> = skin
+        .referenced_files()
+        .into_iter()
+        .filter(|(field, _, kind)| {
+            matches!(
+                kind,
+                nanatype_theme::FileKind::Image | nanatype_theme::FileKind::NineSlice(_)
+            ) && !matches!(*field, "shaders.textures" | "materials.textures")
+        })
+        .map(|(_, path, _)| path.to_owned())
+        .collect();
+    paths.sort();
+    paths.dedup();
+    skin_image_urls(files, paths)
+}
+
+pub fn skin_image_urls(
+    files: &dyn nanatype_theme::SkinFiles,
+    paths: Vec<String>,
+) -> HashMap<String, String> {
+    paths
+        .into_iter()
+        .filter(|path| is_image(Path::new(path)))
+        .filter_map(|path| {
+            // SkinFiles enforces its resource jail. Immutable content URLs
+            // invalidate the painter when a local image is saved in place.
+            let bytes = files.read(&path).ok()?;
+            let url = media::global()?.bytes_url(&path, &bytes)?;
+            Some((format!("skin:{path}"), url))
+        })
+        .collect()
+}
+
+/// URL of the skin file `path` (as the manifest names it) under `root`.
+pub fn skin_file_url(root: &Path, path: &str) -> Option<String> {
+    let clean = nanatype_theme::clean_path(path).ok()?;
+    media::url(&root.join(clean), Some(root))
+}
+
+/// The path of a [`file_url`]; `None` for anything else.
+pub fn file_path(url: &str) -> Option<PathBuf> {
+    let raw = url.strip_prefix("file://")?;
+    // `file:///C:/x` carries a drive after the authority's slash.
+    let raw = if raw.as_bytes().get(2) == Some(&b':') && raw.starts_with('/') {
+        &raw[1..]
+    } else {
+        raw
+    };
+    // `%25` last, so an encoded `%` never re-forms another escape.
+    Some(PathBuf::from(
+        raw.replace("%20", " ")
+            .replace("%23", "#")
+            .replace("%3F", "?")
+            .replace("%25", "%"),
+    ))
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sticker {
@@ -45,8 +130,8 @@ pub struct AssetLibrary {
 }
 
 /// Pasted images keep detail up to a normal document-display size, then are
-/// stored once in their reduced form so later P2P sharing starts small. The
-/// pixels are already in memory, so any size is accepted and reduced here.
+/// stored once in their reduced form. The pixels are already in memory, so
+/// any size is accepted and reduced here.
 const MAX_PASTE_EDGE: u32 = 800;
 
 impl AssetLibrary {
@@ -64,20 +149,18 @@ impl AssetLibrary {
         let mut out = Vec::new();
         for dir in dirs {
             let root = PathBuf::from(dir);
-            let lib = root
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_else(|| "stickers".into());
-            collect(&root, &root, &lib, &mut out, 0);
+            for (lib, name, path) in nanatype_stickers::util::scan_dir_stickers(&root) {
+                out.push(Sticker {
+                    lib,
+                    name,
+                    path,
+                    root: root.clone(),
+                });
+            }
         }
         out.sort_by(|a, b| (&a.lib, &a.name).cmp(&(&b.lib, &b.name)));
         out.dedup_by(|a, b| a.lib == b.lib && a.name == b.name);
-        self.sticker_index = out
-            .iter()
-            .enumerate()
-            .map(|(i, s)| ((s.lib.clone(), s.name.clone()), i))
-            .collect();
-        self.stickers = out;
+        self.set_stickers(out);
     }
 
     /// Replace the active sticker list and rebuild the O(1) lookup index.
@@ -179,38 +262,34 @@ impl AssetLibrary {
     }
 }
 
-fn collect(root: &Path, dir: &Path, lib: &str, out: &mut Vec<Sticker>, depth: u32) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            if depth < 2 {
-                let sub = path
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                collect(root, &path, &sub, out, depth + 1);
-            }
-        } else if is_image(&path) {
-            let name = path
-                .file_stem()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            out.push(Sticker {
-                lib: lib.to_owned(),
-                name,
-                path,
-                root: root.to_path_buf(),
-            });
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
+
+    #[test]
+    fn base64_pads() {
+        assert_eq!(super::base64(b"ab"), "YWI=");
+        assert_eq!(super::base64(b"abc"), "YWJj");
+    }
+
+    #[test]
+    fn file_urls_escape_spaces_and_hashes() {
+        let url = file_url(Path::new(r"C:\My Stickers\#1.png"));
+        assert_eq!(url, "file:///C:/My%20Stickers/%231.png");
+        assert_eq!(file_url(Path::new("/tmp/a b.png")), "file:///tmp/a%20b.png");
+        for path in [
+            "/Users/a b/#1%3F?.png",
+            "/tmp/表情.png",
+            "C:/My Stickers/x.png",
+        ] {
+            assert_eq!(
+                file_path(&file_url(Path::new(path))).unwrap(),
+                Path::new(path)
+            );
+        }
+        assert_eq!(file_path("https://example.test/a.png"), None);
+    }
 
     #[test]
     fn sticker_folders_become_libraries() {

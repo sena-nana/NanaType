@@ -1,17 +1,19 @@
 //! General's profiles and backup sections, and the import confirmation.
-use super::assets::remove_button;
 use super::*;
 use crate::msg::{BackupMsg, ProfileMsg};
-use nana_ui::runtime::{ConfirmDialog, ConfirmIntent, DialogCloseRequested};
+use nana_ui::runtime::{
+    ConfirmDialog, ConfirmIntent, DialogCloseRequested, TextInput, TextSubmitted,
+};
 use nanatype_settings::ImportMode;
 
 /// The profiles: each one's name, switch, save, duplicate and delete; then
 /// a name and "Save as profile". Adding, removing or switching rebuilds the
 /// list; typing a name does not.
-pub(super) fn profiles(ui: Ui) -> Vec<Row> {
-    let list = Row::inset(dynamic(
+pub(super) fn profiles(ui: Ui) -> Vec<(Row, Shown)> {
+    let list = dynamic(
         move || {
             let ids: Vec<String> = ui
+                .settings_ui
                 .backup
                 .with(|b| b.profiles.iter().map(|(id, _)| id.clone()).collect());
             (ids, ui.settings.with(|s| s.general.profile.clone()))
@@ -21,34 +23,66 @@ pub(super) fn profiles(ui: Ui) -> Vec<Row> {
                 .iter()
                 .map(|id| profile_row(ui, id.clone(), active.as_ref() == Some(id)))
                 .collect();
-            Row::inset(widget(Stack::column(0.0)).children(divided(rows)))
+            Row::inset(widget(Stack::column(0.0)).children(crate::ui::kit::rows(rows)))
         },
-    ));
+    );
     let name = signal(String::new());
-    let field = widget(Stack::row(0.0).width(LengthSpec::Px(field::MD))).children(
+    let field = widget(
+        Stack::row(0.0)
+            .width(LengthSpec::Px(field::MD))
+            .shrink(1.0)
+            .with_layout(|l| l.min_width = Some(LengthSpec::Px(field::XS))),
+    )
+    .children(
         widget(
             crate::ui::kit::text_input(String::new())
                 .placeholder(ui.now_t("profile-name-placeholder"))
                 .size(ControlSize::Small),
         )
-        .on(move |e: &TextChanged| name.set(e.value.to_string())),
+        .bind(move |input: &mut nana_ui::runtime::TextInput| {
+            let v = name.get();
+            if input.state.value.as_ref() != v.as_str() {
+                input.state.replace_value(v);
+            }
+        })
+        .on(move |e: &TextChanged| name.set(e.value.to_string()))
+        .on_cx(move |_, _: &nana_ui::runtime::TextSubmitted, cx| {
+            let v = name.get_untracked();
+            name.set(String::new());
+            cx.dispatch_program_all(Msg::Profile(ProfileMsg::SaveAs(v)));
+        }),
     );
-    let save = icon_action(ui, "profile-save-as", ti::PLUS, move || {
-        Msg::Profile(ProfileMsg::SaveAs(name.get_untracked()))
-    });
+    let save = widget(
+        Button::new(ui.now_t("profile-save-as"))
+            .icon(ti::PLUS)
+            .kind(ButtonKind::Primary)
+            .size(ControlSize::Small),
+    )
+    .key("profile-save-as-btn")
+    .on_cx(move |_, _: &Activate, cx| {
+        let v = name.get_untracked();
+        name.set(String::new());
+        cx.dispatch_program_all(Msg::Profile(ProfileMsg::SaveAs(v)));
+    })
+    .into_any();
     vec![
-        list,
-        row(
-            ui,
-            "profile-new",
-            Some("profile-hint"),
-            controls(vec![field.into_any(), save]),
+        shown_if(list, move || {
+            ui.settings_ui.backup.with(|b| !b.profiles.is_empty())
+        }),
+        (
+            row(
+                ui,
+                "profile-new",
+                Some("profile-hint"),
+                controls(vec![field.into_any(), save]),
+            ),
+            None,
         ),
     ]
 }
 
 fn profile_row(ui: Ui, id: String, active: bool) -> Row {
-    let name = ui.backup.with_untracked(|b| {
+    let name = ui.settings_ui.backup.with_untracked(|b| {
         b.profiles
             .iter()
             .find(|(p, _)| *p == id)
@@ -57,38 +91,76 @@ fn profile_row(ui: Ui, id: String, active: bool) -> Row {
     });
     let rename = {
         let id = id.clone();
-        widget(Stack::row(0.0).width(LengthSpec::Px(field::MD))).children(
-            widget(crate::ui::kit::text_input(name).size(ControlSize::Small)).on_cx(
-                move |_, e: &TextChanged, cx| {
-                    cx.dispatch_program_all(Msg::Profile(ProfileMsg::Rename {
-                        id: id.clone(),
-                        name: e.value.to_string(),
-                    }))
-                },
-            ),
+        let draft = signal(name.clone());
+        let saved = signal(name);
+        let commit = {
+            let id = id.clone();
+            move || {
+                let next = draft.get_untracked();
+                if next.trim().is_empty() {
+                    draft.set(saved.get_untracked());
+                    return None;
+                }
+                if next == saved.get_untracked() {
+                    return None;
+                }
+                saved.set(next.clone());
+                Some(Msg::Profile(ProfileMsg::Rename {
+                    id: id.clone(),
+                    name: next,
+                }))
+            }
+        };
+        let commit_enter = commit.clone();
+        widget(
+            Stack::row(0.0)
+                .gap_step(gap::step::TIGHT)
+                .align(AlignSpec::Center)
+                .shrink(1.0)
+                .with_layout(|l| l.min_width = Some(LengthSpec::Px(field::XS))),
         )
+        .children((
+            widget(Stack::row(0.0).width(LengthSpec::Px(field::MD)).shrink(1.0)).children(
+                widget(
+                    crate::ui::kit::text_input("")
+                        .label(ui.now_t("profile-name-placeholder"))
+                        .size(ControlSize::Small),
+                )
+                .bind(move |input: &mut TextInput| {
+                    let cur = draft.get();
+                    if input.state.value.as_ref() != cur.as_str() {
+                        input.state.replace_value(cur);
+                    }
+                })
+                .on(move |e: &TextChanged| draft.set(e.value.to_string()))
+                .on_cx(move |_, _: &TextSubmitted, cx| {
+                    if let Some(msg) = commit_enter() {
+                        cx.dispatch_program_all(msg);
+                    }
+                }),
+            ),
+            widget(
+                IconButton::new(ti::CHECK, ui.now_t("profile-rename-save"))
+                    .size(ControlSize::Small)
+                    .with_tooltip(ui.now_t("profile-rename-save")),
+            )
+            .visible(move || {
+                let cur = draft.get();
+                !cur.trim().is_empty() && cur != saved.get()
+            })
+            .on_cx(move |_, _: &Activate, cx| {
+                if let Some(msg) = commit() {
+                    cx.dispatch_program_all(msg);
+                }
+            }),
+        ))
     };
     // The one in use is the selected mark; any other switches to itself.
     let switch = {
         let id = id.clone();
-        let key = if active {
-            "profile-active"
-        } else {
-            "profile-switch"
-        };
-        let glyph = if active { ti::CIRCLE_CHECK } else { ti::CIRCLE };
-        widget(
-            IconButton::new(glyph, ui.now_t(key))
-                .size(ControlSize::Small)
-                .selected(active)
-                .with_tooltip(ui.now_t(key)),
-        )
-        .on_cx(move |_, _: &Activate, cx| {
-            if !active {
-                cx.dispatch_program_all(Msg::Profile(ProfileMsg::Switch(id.clone())))
-            }
+        active_circle_button(ui, active, "profile-active", "profile-switch", move || {
+            Msg::Profile(ProfileMsg::Switch(id.clone()))
         })
-        .into_any()
     };
     let update = {
         let id = id.clone();
@@ -102,11 +174,12 @@ fn profile_row(ui: Ui, id: String, active: bool) -> Row {
             Msg::Profile(ProfileMsg::Duplicate(id.clone()))
         })
     };
-    let delete = confirm(
+    let delete = confirm_icon(
         *ui,
+        ti::TRASH,
+        ui.now_t("assets-remove"),
         ui.now_t("profile-delete-confirm"),
         ui.now_t("assets-remove"),
-        move |armed| remove_button(ui, armed),
         move || Msg::Profile(ProfileMsg::Delete(id.clone())),
     );
     crate::ui::kit::line(rename, controls(vec![switch, update, duplicate, delete]))
@@ -142,26 +215,19 @@ pub(super) fn backup(ui: Ui) -> Vec<(Row, Shown)> {
                     Msg::Backup(BackupMsg::Restore)
                 }),
             ),
-            move || ui.backup.with(|b| b.has_previous),
+            move || ui.settings_ui.backup.with(|b| b.has_previous),
         ),
         (
             row(
                 ui,
                 "backup-reset",
                 Some("backup-reset-hint"),
-                confirm(
+                confirm_icon(
                     *ui,
+                    ti::RESTORE,
+                    ui.now_t("backup-reset-button"),
                     ui.now_t("backup-reset-confirm"),
                     ui.now_t("backup-reset-button"),
-                    move |armed| {
-                        widget(
-                            IconButton::new(ti::RESTORE, ui.now_t("backup-reset-button"))
-                                .size(ControlSize::Small)
-                                .with_tooltip(ui.now_t("backup-reset-button")),
-                        )
-                        .on(move |_: &Activate| armed.set(true))
-                        .into_any()
-                    },
                     || Msg::Backup(BackupMsg::Reset),
                 ),
             ),
@@ -174,22 +240,33 @@ pub(super) fn backup(ui: Ui) -> Vec<(Row, Shown)> {
 pub fn import_dialog(ui: Ui) -> AnyView {
     // It opens on Merge: Enter merges (a backup is kept), Esc cancels.
     let merge = nana_ui::runtime::view::entity_ref::<Button>();
-    widget(
-        ConfirmDialog::new(ui.now_t("backup-import-title"), String::new())
-            .cancel_label(ui.now_t("common-cancel")),
-    )
-    .secondary(widget(Button::new(ui.now_t("backup-import-replace"))))
+    widget(ConfirmDialog::new(
+        ui.now_t("backup-import-title"),
+        String::new(),
+    ))
+    .cancel(widget(
+        Button::new(ui.now_t("common-cancel"))
+            .kind(ButtonKind::Ghost)
+            .size(ControlSize::Small),
+    ))
+    .secondary(widget(crate::ui::kit::soft_danger_button(
+        ui.now_t("backup-import-replace"),
+    )))
     .confirm(
-        widget(Button::new(ui.now_t("backup-import-merge")).kind(ButtonKind::Primary))
-            .entity_ref(merge),
+        widget(
+            Button::new(ui.now_t("backup-import-merge"))
+                .kind(ButtonKind::Primary)
+                .size(ControlSize::Small),
+        )
+        .entity_ref(merge),
     )
     .initial_focus_on(merge)
     .bind(move |dialog: &mut ConfirmDialog| {
-        if let Some(p) = &ui.backup.get().pending {
+        if let Some(p) = &ui.settings_ui.backup.get().pending {
             dialog.message = crate::app::backup::summary(ui, p).into();
         }
     })
-    .open(move || ui.backup.with(|b| b.pending.is_some()))
+    .open(move || ui.settings_ui.backup.with(|b| b.pending.is_some()))
     .on_cx(|_, intent: &ConfirmIntent, cx| {
         let mode = match intent {
             ConfirmIntent::Confirm { .. } => Some(ImportMode::Merge),

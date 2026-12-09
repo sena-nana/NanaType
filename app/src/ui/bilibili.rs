@@ -25,44 +25,42 @@ fn source_is(ui: Ui, source: BilibiliSource) -> impl Fn() -> bool + Send + 'stat
 }
 
 pub fn settings_page(ui: Ui) -> AnyView {
-    widget(Stack::column(0.0).gap_step(gap::step::SECTION))
-        .children((
-            toggled_section(
+    kit::sections((
+        toggled_section(
+            ui,
+            "",
+            row_status(
+                ui,
+                "int-bili",
+                None,
+                bilibili_badge(ui),
+                switch(
+                    ui,
+                    |s| s.integrations.bilibili.enabled,
+                    |s, v| s.integrations.set_chat_source(ChatSource::Bilibili, v),
+                ),
+            ),
+            |s| s.integrations.bilibili.enabled,
+            vec![row(ui, "int-bili-source", None, source_choice(ui))],
+        ),
+        widget(Stack::column(0.0))
+            .visible(source_is(ui, BilibiliSource::Link))
+            .children(section(
                 ui,
                 "",
-                row_status(
-                    ui,
-                    "int-bili",
-                    None,
-                    bilibili_badge(ui),
-                    switch(
+                vec![
+                    row(
                         ui,
-                        |s| s.integrations.bilibili.enabled,
-                        |s, v| s.integrations.set_chat_source(ChatSource::Bilibili, v),
+                        "int-bili-link",
+                        Some("int-bili-link-hint"),
+                        link_field(ui),
                     ),
-                ),
-                |s| s.integrations.bilibili.enabled,
-                vec![row(ui, "int-bili-source", None, source_choice(ui))],
-            ),
-            widget(Stack::column(0.0))
-                .visible(source_is(ui, BilibiliSource::Link))
-                .children(section(
-                    ui,
-                    "",
-                    vec![
-                        row(
-                            ui,
-                            "int-bili-link",
-                            Some("int-bili-link-hint"),
-                            link_field(ui),
-                        ),
-                        // The address is long: on its own line, so the label
-                        // keeps its width.
-                        block(saved_link(ui)),
-                    ],
-                )),
-        ))
-        .into_any()
+                    // The address is long: on its own line, so the label
+                    // keeps its width.
+                    block(saved_link(ui)),
+                ],
+            )),
+    ))
 }
 
 /// 彗星号's rooms on the other platforms: its switch.
@@ -141,13 +139,17 @@ fn link_field(ui: Ui) -> AnyView {
     let draft = signal(String::new());
     let save = move || {
         let link = draft.get_untracked().trim().to_owned();
-        draft.set(String::new());
+        if nanatype_blive::obs_link::ObsLink::parse(&link).is_ok() {
+            draft.set(String::new());
+        }
         Msg::BliveFeed(BliveFeedMsg::Link(link))
     };
     widget(
         Stack::row(0.0)
-            .gap_step(gap::step::TIGHT)
-            .align(AlignSpec::Center),
+            .gap_step(gap::step::CONTROL)
+            .align(AlignSpec::Center)
+            .wrap(true)
+            .with_layout(|l| l.row_gap = Some(LengthSpec::Px(gap::TIGHT))),
     )
     .children((
         widget(Stack::row(0.0).width(LengthSpec::Px(crate::ui::kit::field::SM))).children(
@@ -176,29 +178,86 @@ fn link_field(ui: Ui) -> AnyView {
     .into_any()
 }
 
-/// What the saved link connects to, with no 身份码 or token shown.
+/// What the saved link connects to, with no 身份码 or token shown,
+/// plus Clear Link and Reconnect actions when applicable.
 fn saved_link(ui: Ui) -> AnyView {
-    widget(
-        Text::new("")
-            .style(Type::Caption.mono())
-            .color(SemanticColorRole::Muted),
+    let mut st = Type::Caption.mono();
+    kit::wrap_anywhere(&mut st);
+    let label = widget(Text::new("").style(st).color(SemanticColorRole::Muted)).bind(
+        move |t: &mut Text| {
+            let (auth_saved, token_saved) = ui.chat.source.with(|cs| {
+                (
+                    cs.get(crate::ui::BliveFeedKind::Blivechat).secret_saved,
+                    cs.get(crate::ui::BliveFeedKind::Laplace).secret_saved,
+                )
+            });
+            let auth = ui.now_t("int-blive-auth-code");
+            let v = ui.settings.with(|s| {
+                saved_link_text(s, auth_saved.then_some(auth.as_str()), token_saved)
+                    .unwrap_or_else(|| ui.now_t("int-bili-link-none"))
+            });
+            if t.value != v {
+                t.value = v;
+            }
+        },
+    );
+    let actions = widget(
+        Stack::row(0.0)
+            .gap_step(gap::step::TIGHT)
+            .align(AlignSpec::Center)
+            .wrap(true),
     )
-    .bind(move |t: &mut Text| {
-        let (auth_saved, token_saved) = ui.chat_source.with(|cs| {
-            (
-                cs.get(crate::ui::BliveFeedKind::Blivechat).secret_saved,
-                cs.get(crate::ui::BliveFeedKind::Laplace).secret_saved,
-            )
-        });
-        let auth = ui.now_t("int-blive-auth-code");
-        let v = ui.settings.with(|s| {
-            saved_link_text(s, auth_saved.then_some(auth.as_str()), token_saved)
-                .unwrap_or_else(|| ui.now_t("int-bili-link-none"))
-        });
-        if t.value != v {
-            t.value = v;
-        }
-    })
+    .children((
+        widget(
+            nana_ui::runtime::Button::new(ui.now_t("int-bili-reconnect"))
+                .icon(nana_ui::icons_tabler::REFRESH)
+                .kind(nana_ui::ButtonKind::Subtle)
+                .size(ControlSize::Small),
+        )
+        .visible(move || {
+            let link_kind = ui.settings.with(|s| s.integrations.bilibili.link);
+            let feed = match link_kind {
+                BilibiliLink::Blivechat => crate::ui::BliveFeedKind::Blivechat,
+                BilibiliLink::Laplace => crate::ui::BliveFeedKind::Laplace,
+            };
+            ui.chat.source.with(|cs| {
+                matches!(
+                    cs.get(feed).status,
+                    nanatype_blive::BliveStatus::Error(_) | nanatype_blive::BliveStatus::Fatal(..)
+                )
+            })
+        })
+        .on_cx(|_, _: &nana_ui::runtime::Activate, cx| {
+            cx.dispatch_program_all(Msg::BliveFeed(BliveFeedMsg::Reconnect));
+        }),
+        widget(
+            nana_ui::runtime::Button::new(ui.now_t("int-bili-link-clear"))
+                .icon(nana_ui::icons_tabler::TRASH)
+                .kind(nana_ui::ButtonKind::Ghost)
+                .size(ControlSize::Small),
+        )
+        .visible(move || {
+            let (auth_saved, token_saved) = ui.chat.source.with(|cs| {
+                (
+                    cs.get(crate::ui::BliveFeedKind::Blivechat).secret_saved,
+                    cs.get(crate::ui::BliveFeedKind::Laplace).secret_saved,
+                )
+            });
+            let auth = ui.now_t("int-blive-auth-code");
+            ui.settings.with(|s| {
+                saved_link_text(s, auth_saved.then_some(auth.as_str()), token_saved).is_some()
+            })
+        })
+        .on_cx(|_, _: &nana_ui::runtime::Activate, cx| {
+            cx.dispatch_program_all(Msg::BliveFeed(BliveFeedMsg::ClearLink));
+        }),
+    ));
+    widget(
+        Stack::column(0.0)
+            .gap_step(gap::step::TIGHT)
+            .width(LengthSpec::Fill),
+    )
+    .children((label, actions))
     .into_any()
 }
 
@@ -233,7 +292,10 @@ fn saved_link_text(s: &Settings, auth: Option<&str>, token_saved: bool) -> Optio
             }
         }
         BilibiliLink::Laplace => {
-            let address = &i.laplace.url;
+            let address = i.laplace.url.trim();
+            if address.is_empty() {
+                return None;
+            }
             Some(if token_saved {
                 let sep = if address.contains('?') { '&' } else { '?' };
                 format!("LAPLACE · {address}{sep}token=••••")
@@ -245,8 +307,8 @@ fn saved_link_text(s: &Settings, auth: Option<&str>, token_saved: bool) -> Optio
 }
 
 /// How to set up LAPLACE for NanaType, in the interface's language.
-fn laplace_guide(locale: nanatype_i18n::Locale) -> &'static str {
-    use nanatype_i18n::Locale;
+fn laplace_guide(locale: crate::i18n::Locale) -> &'static str {
+    use crate::i18n::Locale;
     match locale {
         Locale::JaJp => "https://github.com/sena-nana/NanaType/blob/main/docs/ja/laplace.md",
         Locale::EnUs => "https://github.com/sena-nana/NanaType/blob/main/docs/en/laplace.md",

@@ -3,60 +3,47 @@
 use nana_ui::ButtonKind;
 use nana_ui::icons_tabler as ti;
 use nana_ui::runtime::view::{AnyView, IntoView, widget};
-use nana_ui::runtime::{Activate, Button, Stack, Switch, Text, ToggleChanged};
-use nana_ui_core::{AlignSpec, ControlSize, LengthSpec, RadiusTier};
+use nana_ui::runtime::{Activate, Button, Stack};
+use nana_ui_core::{ControlSize, LengthSpec, RadiusTier};
 use nanatype_core::Cmd;
 
 use super::Ui;
 use super::top_bar::overlay_card_shell_with_footer;
 use crate::msg::{Msg, WindowMsg};
 use crate::ui::InputPopupPanel;
-use crate::ui::kit::{self, gap, inset};
+use crate::ui::kit::{self, Type, gap, inset};
 use crate::ui::settings::controls;
 
-fn quick_row(label: String, control: AnyView) -> AnyView {
-    widget(
-        Stack::row(0.0)
-            .gap_step(gap::step::CONTROL)
-            .padding_step(inset::step::CARD, inset::step::CHIP_Y)
-            .align(AlignSpec::Center)
-            .wrap(true)
-            .width(LengthSpec::Fill),
-    )
-    .children((
-        widget(Text::new(label).style(kit::Type::Label.style())),
-        widget(Stack::spacer()),
-        control,
-    ))
-    .into_any()
+/// Opacity range bounds (percentage) for the Input window slider.
+const OPACITY_MIN_PCT: f64 = nanatype_settings::INPUT_OPACITY.0 as f64 * 100.0;
+const OPACITY_MAX_PCT: f64 = nanatype_settings::INPUT_OPACITY.1 as f64 * 100.0;
+
+fn quick_row(label: String, control: AnyView) -> kit::Row {
+    kit::row_text(label, None, control)
 }
 
 /// Scrollable Quick Settings overlay card (`InputPopupPanel::QuickSettings`).
 pub(super) fn card(ui: Ui) -> AnyView {
-    let playback_actions = widget(
-        Stack::row(0.0)
-            .gap_step(gap::step::TIGHT)
-            .wrap(true),
-    )
-    .children((
-        widget(
-            Button::new(ui.now_t("hotkeys-replay"))
-                .icon(ti::REPEAT)
-                .kind(ButtonKind::Subtle)
-                .size(ControlSize::Small),
-        )
-        .key("input-quick-replay")
-        .on_cx(|_, _: &Activate, cx| cx.dispatch_program_all(Msg::Core(Cmd::Replay))),
-        widget(
-            Button::new(ui.now_t("hotkeys-clear"))
-                .icon(ti::TRASH)
-                .kind(ButtonKind::Subtle)
-                .size(ControlSize::Small),
-        )
-        .key("input-quick-clear")
-        .on_cx(|_, _: &Activate, cx| cx.dispatch_program_all(Msg::Core(Cmd::ClearDisplay))),
-    ))
-    .into_any();
+    let playback_actions = widget(Stack::row(0.0).gap_step(gap::step::TIGHT).wrap(true))
+        .children((
+            widget(
+                Button::new(ui.now_t("hotkeys-replay"))
+                    .icon(ti::REPEAT)
+                    .kind(ButtonKind::Subtle)
+                    .size(ControlSize::Small),
+            )
+            .key("input-quick-replay")
+            .on_cx(|_, _: &Activate, cx| cx.dispatch_program_all(Msg::Core(Cmd::Replay))),
+            widget(
+                Button::new(ui.now_t("hotkeys-clear"))
+                    .icon(ti::TRASH)
+                    .kind(ButtonKind::Ghost)
+                    .size(ControlSize::Small),
+            )
+            .key("input-quick-clear")
+            .on_cx(|_, _: &Activate, cx| cx.dispatch_program_all(Msg::Core(Cmd::ClearDisplay))),
+        ))
+        .into_any();
 
     let speed_slider = controls::slider(
         ui,
@@ -70,34 +57,43 @@ pub(super) fn card(ui: Ui) -> AnyView {
         |s| f64::from(s.sound.master),
         |s, v| s.sound.master = v as f32,
     );
-    let keystroke_switch = controls::switch(
+    let keystroke_switch =
+        controls::switch(ui, |s| s.sound.keystroke, |s, v| s.sound.keystroke = v);
+    let opacity_slider = controls::percent_range(
         ui,
-        |s| s.sound.keystroke,
-        |s, v| s.sound.keystroke = v,
+        OPACITY_MIN_PCT,
+        OPACITY_MAX_PCT,
+        |s| f64::from(s.general.input_opacity),
+        |s, v| s.general.input_opacity = v as f32,
     );
-    let preview_label = ui.now_t("input-skin-preview");
-    let preview_initial = ui
-        .settings
-        .with_untracked(|s| s.general.input_skin_preview);
-    let skin_preview_switch = widget(Switch::new("", preview_initial).accessible_name(preview_label.clone()))
-        .key("input-quick-skin-preview")
-        .bind(move |s: &mut Switch| {
-            s.checked = ui.settings.with(|cfg| cfg.general.input_skin_preview);
-        })
-        .on_cx(|_, e: &ToggleChanged, cx| {
-            let v = e.checked;
-            cx.dispatch_program_all(controls::edit(move |s| s.general.input_skin_preview = v));
-        })
-        .into_any();
+    let edge_snap_switch = controls::switch(
+        ui,
+        |s| s.general.input_edge_snap,
+        |s, v| s.general.input_edge_snap = v,
+    );
 
-    let main_card = widget(kit::card_frame(RadiusTier::Lg).width(LengthSpec::Fill)).children(
-        kit::divided(vec![
-            quick_row(ui.now_t("playback-speed"), speed_slider),
-            quick_row(ui.now_t("playback-volume"), volume_slider),
-            quick_row(ui.now_t("playback-keystroke"), keystroke_switch),
-            quick_row(preview_label, skin_preview_switch),
-            quick_row(ui.now_t("wb-quick-playback"), playback_actions),
-        ]),
+    let main_card = kit::section_titled(
+        None,
+        vec![
+            (quick_row(ui.now_t("playback-speed"), speed_slider), None),
+            (quick_row(ui.now_t("playback-volume"), volume_slider), None),
+            (
+                quick_row(ui.now_t("playback-keystroke"), keystroke_switch),
+                None,
+            ),
+            (
+                quick_row(ui.now_t("general-input-opacity"), opacity_slider),
+                None,
+            ),
+            (
+                quick_row(ui.now_t("general-input-edge-snap"), edge_snap_switch),
+                None,
+            ),
+            (
+                quick_row(ui.now_t("wb-quick-playback"), playback_actions),
+                None,
+            ),
+        ],
     );
 
     let playbook_btn = widget(
@@ -108,7 +104,7 @@ pub(super) fn card(ui: Ui) -> AnyView {
     )
     .key("input-quick-playbook")
     .on_cx(move |_, _: &Activate, cx| {
-        InputPopupPanel::Playbook.show(ui, cx);
+        InputPopupPanel::Playbook.show(cx);
     });
 
     let cheatsheet_btn = widget(
@@ -119,42 +115,62 @@ pub(super) fn card(ui: Ui) -> AnyView {
     )
     .key("input-quick-cheatsheet")
     .on_cx(move |_, _: &Activate, cx| {
-        InputPopupPanel::CheatSheet.show(ui, cx);
+        InputPopupPanel::CheatSheet.show(cx);
     });
 
-    let full_settings_btn = widget(
-        Button::new(ui.now_t("wb-open-full-settings"))
-            .icon(ti::EXTERNAL_LINK)
-            .kind(ButtonKind::Primary)
+    let reopen_onboarding_btn = widget(
+        Button::new(ui.now_t("about-setup-guide"))
+            .icon(ti::SPARKLES)
+            .kind(ButtonKind::Subtle)
             .size(ControlSize::Small),
     )
-    .key("input-quick-open-settings")
-    .on_cx(move |_, _: &Activate, cx| {
-        InputPopupPanel::None.show(ui, cx);
-        cx.dispatch_program_all(Msg::Window(WindowMsg::OpenSettings));
+    .key("input-quick-reopen-onboarding")
+    .on_cx(|_, _: &Activate, cx| {
+        cx.dispatch_program_all(Msg::Window(WindowMsg::RestartOnboarding));
     });
+
+    let full_settings_btn =
+        kit::settings_link_button(ui.now_t("wb-open-full-settings"), move |cx| {
+            InputPopupPanel::None.show(cx);
+            cx.dispatch_program_all(Msg::Window(WindowMsg::OpenSettings));
+        })
+        .key("input-quick-open-settings");
+
+    let help_card = widget(kit::card_frame(RadiusTier::Lg).width(LengthSpec::Fill)).children(
+        widget(
+            Stack::column(0.0)
+                .gap_step(gap::step::TIGHT)
+                .padding_step(inset::step::BAR_X, inset::step::BAR_Y)
+                .width(LengthSpec::Fill),
+        )
+        .children((
+            Type::Overline.view(ui.now_t("wb-quick-help")),
+            widget(
+                Stack::row(0.0)
+                    .gap_step(gap::step::TIGHT)
+                    .wrap(true)
+                    .width(LengthSpec::Fill),
+            )
+            .children((playbook_btn, cheatsheet_btn, reopen_onboarding_btn)),
+        )),
+    );
 
     let footer_actions = widget(
         Stack::row(0.0)
-            .gap_step(gap::step::TIGHT)
+            .gap_step(gap::step::CONTROL)
             .wrap(true)
             .width(LengthSpec::Fill),
     )
-    .children((
-        playbook_btn,
-        cheatsheet_btn,
-        widget(Stack::spacer()),
-        full_settings_btn,
-    ))
+    .children((widget(Stack::spacer()), full_settings_btn))
     .into_any();
 
-    let body = main_card.into_any();
-
-    overlay_card_shell_with_footer(
-        ui,
-        "input-overlay-quick-settings",
-        ui.now_t("wb-quick-settings-title"),
-        body,
-        Some(footer_actions),
+    let body = widget(
+        Stack::column(0.0)
+            .gap_step(gap::step::CONTROL)
+            .width(LengthSpec::Fill),
     )
+    .children((main_card, help_card))
+    .into_any();
+
+    overlay_card_shell_with_footer("input-overlay-quick-settings", body, Some(footer_actions))
 }

@@ -1,11 +1,11 @@
-use crate::Result;
 #[cfg(not(windows))]
 use crate::Error;
+use crate::Result;
 #[cfg(not(windows))]
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use crossbeam_channel::Receiver;
 #[cfg(not(windows))]
 use crossbeam_channel::{Sender, bounded};
-use crossbeam_channel::Receiver;
 #[cfg(not(windows))]
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, atomic::AtomicBool};

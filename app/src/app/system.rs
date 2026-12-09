@@ -10,16 +10,17 @@ use std::time::Duration;
 
 impl App {
     pub(super) fn record_hotkey(&mut self, action: Option<Shortcut>) {
-        self.ui.recording.set(action);
-        self.apply_services();
+        self.ui.settings_ui.recording.set(action);
+        self.apply_hotkeys();
     }
 
     pub(super) fn hotkey_captured(&mut self, hotkey: Hotkey) {
-        if let Some(action) = self.ui.recording.get_untracked() {
-            self.ui.recording.set(None);
+        if let Some(action) = self.ui.settings_ui.recording.get_untracked() {
+            self.ui.settings_ui.recording.set(None);
             // A chord can belong to one action only.
-            self.edit(move |s| action.bind(s, Some(hotkey)));
-            self.apply_services();
+            if !self.edit(move |s| action.bind(s, Some(hotkey))) {
+                self.apply_hotkeys();
+            }
         }
     }
 
@@ -30,16 +31,20 @@ impl App {
         let wanted = self.settings.performance.clone();
         let (gpu_running, gpu_integrated) = self
             .ui
+            .status
             .performance
             .with_untracked(|p| (p.gpu_running.clone(), p.gpu_integrated));
         let performance = Performance {
-            gpu_high: nanatype_scheduling::apply_gpu(wanted.gpu_high),
-            cpu: nanatype_scheduling::apply(wanted.cpu_high, wanted.cpu_performance_cores),
-            gpu: nanatype_scheduling::gpu_choice(),
+            gpu_high: crate::scheduling::apply_gpu(wanted.gpu_high),
+            cpu: crate::scheduling::apply(wanted.cpu_high, wanted.cpu_performance_cores),
+            gpu: crate::scheduling::gpu_choice(),
             gpu_running,
             gpu_integrated,
         };
-        self.ui.performance.set(Arc::new(performance.clone()));
+        self.ui
+            .status
+            .performance
+            .set(Arc::new(performance.clone()));
         let Some(prev) = prev else {
             return;
         };
@@ -68,17 +73,14 @@ impl App {
     #[cfg(windows)]
     pub(crate) fn note_gpu(&self, gpu: &nana_ui::GpuContext) -> bool {
         let info = gpu.wgpu().adapter_info();
-        let integrated = matches!(
-            info.device_type,
-            nana_ui::wgpu::DeviceType::IntegratedGpu
-        );
-        if self.ui.performance.with_untracked(|p| {
+        let integrated = matches!(info.device_type, nana_ui::wgpu::DeviceType::IntegratedGpu);
+        if self.ui.status.performance.with_untracked(|p| {
             p.gpu_running.as_deref() == Some(info.name.as_str()) && p.gpu_integrated == integrated
         }) {
             return false;
         }
         let name = info.name.clone();
-        self.ui.performance.edit(|p| {
+        self.ui.status.performance.edit(|p| {
             p.gpu_running = Some(name);
             p.gpu_integrated = integrated;
         });
@@ -93,6 +95,9 @@ impl App {
         if ok {
             let t = self.ui.now_t("common-copied");
             self.notice(t, false);
+        } else {
+            let t = self.ui.now_t("err-clipboard");
+            self.notice(t, true);
         }
     }
 
@@ -105,19 +110,40 @@ impl App {
         self.run(Cmd::SendMarkup(line));
     }
 
+    fn avatar_connected(&self, sink: nanatype_bridge::Sink) -> bool {
+        self.ui.status.links.with_untracked(|l| {
+            let link = match sink {
+                nanatype_bridge::Sink::Vts => &l.vts,
+                nanatype_bridge::Sink::NanaLive => &l.nanalive,
+                nanatype_bridge::Sink::Osc | nanatype_bridge::Sink::WebSocket => return true,
+            };
+            matches!(link, crate::ui::LinkState::Connected(_))
+        })
+    }
+
     /// Turn the avatar app on if it is off, then ask it for a token.
     pub(super) fn avatar_authorize(&mut self, sink: nanatype_bridge::Sink) {
         use nanatype_bridge::Sink;
         match sink {
             Sink::Vts if !self.settings.integrations.vts.enabled => {
-                self.edit(|s| s.integrations.vts.enabled = true)
+                self.edit(|s| s.integrations.vts.enabled = true);
             }
             Sink::NanaLive if !self.settings.integrations.nanalive.enabled => {
-                self.edit(|s| s.integrations.nanalive.enabled = true)
+                self.edit(|s| s.integrations.nanalive.enabled = true);
             }
             _ => {}
         }
+        if !self.avatar_connected(sink) {
+            self.notice(self.ui.now_t("int-vts-authorize-pending"), false);
+        }
         self.integrations.bridge.request_token(sink);
+    }
+
+    pub(super) fn avatar_refresh(&mut self, sink: nanatype_bridge::Sink) {
+        if !self.avatar_connected(sink) {
+            self.notice(self.ui.now_t("int-vts-refresh-offline"), true);
+        }
+        self.integrations.bridge.refresh_hotkeys(sink);
     }
 
     pub(super) fn tray_error_expired(&mut self, id: u64) {
@@ -137,10 +163,9 @@ impl App {
         let paths = self.shell.paths.clone();
         let locale = self.ui.locale.get_untracked();
         let summary = crate::services::diagnostics::summary(&self.settings, locale.tag());
-        let spawned =
-            crate::plugins::try_background("nanatype-diagnostics", &self.ctx, move || {
-                Msg::DiagnosticsExported(crate::services::diagnostics::export(&paths, &summary))
-            });
+        let spawned = crate::bg::try_background("nanatype-diagnostics", &self.ctx, move || {
+            Msg::DiagnosticsExported(crate::services::diagnostics::export(&paths, &summary))
+        });
         match spawned {
             Ok(_) => {
                 let text = self.ui.now_t("diagnostics-exporting");
@@ -159,7 +184,7 @@ impl App {
                     .unwrap_or_default();
                 let text = self.ui.tr("diagnostics-exported", &[("file", name.into())]);
                 self.notice(text, false);
-                crate::services::reveal(&self.shell.paths.logs);
+                crate::shell::reveal(&self.shell.paths.logs);
             }
             Err(e) => {
                 let text = self
@@ -180,17 +205,6 @@ impl App {
     }
 
     pub(super) fn audio_status(&mut self, status: AudioStatus) {
-        match &status {
-            AudioStatus::Running { rate, .. } => {
-                nanatype_diag::event!(crate::diag::AUDIO_RUNNING, rate = *rate)
-            }
-            AudioStatus::Lost(e) => {
-                nanatype_diag::report!(crate::diag::AUDIO_FAILED, lost = true; "{e}")
-            }
-            AudioStatus::Failed(e) => {
-                nanatype_diag::report!(crate::diag::AUDIO_FAILED, lost = false; "{e}")
-            }
-        }
         let text = match &status {
             AudioStatus::Running { device, rate } => format!("{device} · {rate} Hz"),
             AudioStatus::Lost(e) | AudioStatus::Failed(e) => {
@@ -205,7 +219,7 @@ impl App {
             self.audio_levels();
         }
         let devices = nanatype_audio::list_devices();
-        self.ui.audio_status.edit(|a| {
+        self.ui.status.audio.edit(|a| {
             a.label = text;
             a.devices = devices;
         });

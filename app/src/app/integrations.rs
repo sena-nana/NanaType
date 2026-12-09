@@ -55,7 +55,7 @@ impl IntegrationsHub {
         self.bridge.set_ws(i.websocket.enabled.then_some(WsConfig {
             port: i.websocket.port,
         }));
-        ui.links.edit(|links| {
+        ui.status.links.edit(|links| {
             if !i.vts.enabled {
                 links.vts = LinkState::Off;
             }
@@ -135,18 +135,9 @@ impl super::App {
 
     pub(super) fn bridge_status(&mut self, status: nanatype_bridge::BridgeStatus) {
         use nanatype_bridge::{BridgeStatus, Sink};
-        if let BridgeStatus::Error(sink, fault) = &status {
-            let code = match sink {
-                Sink::Vts => 0u64,
-                Sink::Osc => 1,
-                Sink::WebSocket => 2,
-                Sink::NanaLive => 3,
-            };
-            nanatype_diag::report!(crate::diag::BRIDGE_ERROR, sink = code; "{fault}");
-        }
         let locale = self.ui.locale.get_untracked();
         if let Some((sink, state)) = crate::ui::link_text::bridge(locale, &status) {
-            self.ui.links.edit(|links| match sink {
+            self.ui.status.links.edit(|links| match sink {
                 Sink::Vts => links.vts = state,
                 Sink::NanaLive => links.nanalive = state,
                 Sink::Osc => links.osc = state,
@@ -155,20 +146,20 @@ impl super::App {
         }
         match status {
             BridgeStatus::Token(Sink::Vts, token) => {
-                self.edit(|s| s.integrations.vts.token = Some(token))
+                self.edit(|s| s.integrations.vts.token = Some(token));
             }
             BridgeStatus::Token(Sink::NanaLive, token) => {
-                self.edit(|s| s.integrations.nanalive.token = Some(token))
+                self.edit(|s| s.integrations.nanalive.token = Some(token));
             }
             BridgeStatus::TokenRejected(Sink::Vts) => {
-                self.edit(|s| s.integrations.vts.token = None)
+                self.edit(|s| s.integrations.vts.token = None);
             }
             BridgeStatus::TokenRejected(Sink::NanaLive) => {
-                self.edit(|s| s.integrations.nanalive.token = None)
+                self.edit(|s| s.integrations.nanalive.token = None);
             }
             BridgeStatus::Hotkeys(sink, keys) => {
                 let list = keys.into_iter().map(|k| (k.id, k.name)).collect();
-                self.ui.links.edit(|links| match sink {
+                self.ui.status.links.edit(|links| match sink {
                     Sink::NanaLive => links.nanalive_hotkeys = list,
                     _ => links.vts_hotkeys = list,
                 });

@@ -1,7 +1,7 @@
 mod common;
 
+use nanatype::i18n::Locale;
 use nanatype::ui::{Ui, settings};
-use nanatype_i18n::Locale;
 use nanatype_settings::Settings;
 use nanatype_twitch::AccountState;
 use std::sync::Arc;
@@ -20,11 +20,13 @@ fn twitch_page_walks_through_the_device_code_sign_in_in_all_locales() {
     let skin = registry.load(nanatype_theme::DEFAULT_SKIN).unwrap().skin;
     for locale in Locale::ALL {
         let ui = Ui::new(Arc::new(Settings::default()), skin.clone(), locale);
-        ui.platform_tab
+        ui.settings_ui
+            .platform_tab
             .set(nanatype::ui::sources::PlatformTab::Twitch);
-        ui.page.set(settings::Page::DanmakuHistory);
-        ui.settings_subtab.set(0);
-        ui.twitch
+        ui.settings_ui.page.set(settings::Page::DanmakuHistory);
+        ui.settings_ui.subtab.set(0);
+        ui.chat
+            .twitch
             .update(|s| Arc::make_mut(s).account = AccountState::SignedOut);
         let mut session = common::session()
             .themed(false)
@@ -37,7 +39,7 @@ fn twitch_page_walks_through_the_device_code_sign_in_in_all_locales() {
             "{locale:?}"
         );
 
-        ui.twitch.update(|s| {
+        ui.chat.twitch.update(|s| {
             Arc::make_mut(s).account = AccountState::Pending {
                 code: "ABCD-EFGH".into(),
                 uri: "https://www.twitch.tv/activate?device-code=ABCD-EFGH".into(),

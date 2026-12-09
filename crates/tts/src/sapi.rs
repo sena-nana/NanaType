@@ -1,16 +1,12 @@
 //! SAPI 5 (`ISpVoice`), polled for its events on the worker thread.
 use crate::{Engine, Event, Utterance, Voice, utf16_range};
-use std::mem::ManuallyDrop;
 use windows::Win32::Globalization::LCIDToLocaleName;
 use windows::Win32::Media::Speech::{
     IEnumSpObjectTokens, ISpObjectToken, ISpObjectTokenCategory, ISpVoice, SPCAT_VOICES,
     SPEI_END_INPUT_STREAM, SPEI_START_INPUT_STREAM, SPEI_WORD_BOUNDARY, SPEVENT, SPF_ASYNC,
     SPF_IS_NOT_XML, SPF_PURGEBEFORESPEAK, SpObjectTokenCategory, SpVoice,
 };
-use windows::Win32::System::Com::{
-    CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
-    CoUninitialize,
-};
+use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree};
 use windows::core::{PCWSTR, PWSTR, w};
 
 struct Pending {
@@ -20,11 +16,10 @@ struct Pending {
 }
 
 pub(crate) struct Sapi {
-    /// Released before COM is uninitialized.
-    voice: ManuallyDrop<ISpVoice>,
+    voice: ISpVoice,
     pending: Vec<Pending>,
-    /// This thread's COM initialization is ours to undo.
-    com: bool,
+    /// Released after `voice` when dropped.
+    _com: crate::ComGuard,
 }
 
 /// `SPFEI(id)` for the events read: start, end and word boundaries.
@@ -36,24 +31,17 @@ const INTEREST: u64 = (1 << SPEI_START_INPUT_STREAM.0)
 
 impl Sapi {
     pub fn new() -> Option<Self> {
-        unsafe {
-            let com = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
-            let voice = CoCreateInstance::<_, ISpVoice>(&SpVoice, None, CLSCTX_ALL)
-                .and_then(|v| v.SetInterest(INTEREST, INTEREST).map(|()| v));
-            match voice {
-                Ok(voice) => Some(Self {
-                    voice: ManuallyDrop::new(voice),
-                    pending: Vec::new(),
-                    com,
-                }),
-                Err(_) => {
-                    if com {
-                        CoUninitialize();
-                    }
-                    None
-                }
-            }
+        let _com = crate::ComGuard::init_mta();
+        let voice = unsafe {
+            CoCreateInstance::<_, ISpVoice>(&SpVoice, None, CLSCTX_ALL)
+                .and_then(|v| v.SetInterest(INTEREST, INTEREST).map(|()| v))
         }
+        .ok()?;
+        Some(Self {
+            voice,
+            pending: Vec::new(),
+            _com,
+        })
     }
 }
 
@@ -235,11 +223,5 @@ impl Engine for Sapi {
 impl Drop for Sapi {
     fn drop(&mut self) {
         self.stop();
-        unsafe {
-            ManuallyDrop::drop(&mut self.voice);
-            if self.com {
-                CoUninitialize();
-            }
-        }
     }
 }

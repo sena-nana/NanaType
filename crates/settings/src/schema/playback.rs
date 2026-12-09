@@ -253,14 +253,9 @@ impl TtsSettings {
     }
 }
 
-/// The recordings played for keys pressed in the input window.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum KeystrokeScheme {
-    #[default]
-    Mechanical,
-    Bubble,
-}
+/// Built-in sound pack IDs for the shipped keystroke recordings.
+pub const BUILTIN_SOUND_PACK_MECHANICAL: &str = "nanatype.sound.mechanical";
+pub const BUILTIN_SOUND_PACK_BUBBLE: &str = "nanatype.sound.bubble";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -316,13 +311,15 @@ pub struct SoundSettings {
     pub ui_volume: f32,
     /// Click on every key pressed in the input window.
     pub keystroke: bool,
-    pub keystroke_scheme: KeystrokeScheme,
     pub keystroke_volume: f32,
+    /// Rapidly fade out the previous typing or keystroke sound so fast typing does not stack.
+    pub prevent_overlap: bool,
     /// Output device name; `None` is the system default.
     pub device: Option<String>,
-    /// Installed sound pack layered over the skin's sounds; `None` plays the
-    /// skin's own. Kept when the pack is missing, so a pack this build cannot
-    /// see (a Workshop item, say) comes back with the build that can.
+    /// Installed or built-in sound pack layered over the skin's sounds; `None`
+    /// plays the skin's own (with built-in mechanical keystrokes as fallback).
+    /// Kept when the pack is missing, so a pack this build cannot see
+    /// (a Workshop item, say) comes back with the build that can.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pack: Option<String>,
 }
@@ -336,8 +333,8 @@ impl Default for SoundSettings {
             effects_volume: 0.9,
             ui_volume: 0.5,
             keystroke: false,
-            keystroke_scheme: KeystrokeScheme::Mechanical,
             keystroke_volume: 0.6,
+            prevent_overlap: true,
             device: None,
             pack: None,
         }

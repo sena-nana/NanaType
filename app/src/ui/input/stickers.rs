@@ -2,6 +2,7 @@
 //! target that imports packs.
 use super::*;
 use crate::msg::{StickerMsg, WindowMsg};
+use crate::ui::InputPopupPanel;
 use crate::ui::kit::{self, Type, gap};
 use nana_ui::runtime::{FileDropEvent, TabOption, Tabs, TabsEvent};
 
@@ -15,7 +16,7 @@ fn image_tile(ui: Ui) -> AnyView {
         let l = Arc::make_mut(&mut st.layout);
         l.width = Some(LengthSpec::Px(PICTURE_SWATCH));
         l.height = Some(LengthSpec::Px(PICTURE_SWATCH));
-        l.border_width = Some(1.0);
+        l.border_width = Some(kit::HAIRLINE);
         l.border_style = Some(nana_ui_core::BorderStyle::Dashed);
         l.padding_left = Some(LengthSpec::Px(0.0));
         l.padding_right = Some(LengthSpec::Px(0.0));
@@ -32,7 +33,10 @@ fn image_tile(ui: Ui) -> AnyView {
     )
     .key("input-dock-sticker-image")
     .bind(move |b: &mut Button| b.disabled = crate::ui::sources::plain_text_only(ui))
-    .on_cx(|_, _: &Activate, cx| cx.dispatch_program_all(Msg::PickFile(FileTarget::InsertImage)))
+    .on_cx(move |_, _: &Activate, cx| {
+        InputPopupPanel::None.show(cx);
+        cx.dispatch_program_all(Msg::PickFile(FileTarget::InsertImage));
+    })
     .into_any()
 }
 
@@ -40,8 +44,9 @@ pub(super) fn panel(ui: Ui) -> AnyView {
     let query = signal(String::new());
     let selected = signal(String::new());
     let hovered = signal(false);
+    let hovered_name = signal(Option::<String>::None);
     let haystacks = nana_ui::runtime::view::computed(move || {
-        ui.stickers.with(|rows| {
+        ui.media.stickers.with(|rows| {
             rows.iter()
                 .map(|s| {
                     format!("{}\0{}\0{}\0{}", s.name, s.lib, s.asset, s.pack_title).to_lowercase()
@@ -60,11 +65,11 @@ pub(super) fn panel(ui: Ui) -> AnyView {
             (
                 query.get(),
                 selected.get(),
-                ui.stickers.with(|s| Arc::as_ptr(s) as usize),
+                ui.media.stickers.with(|s| Arc::as_ptr(s) as usize),
             )
         },
         move |(q, series, _)| {
-            let stickers = ui.stickers.get_untracked();
+            let stickers = ui.media.stickers.get_untracked();
             if stickers.is_empty() {
                 let insert_image = widget(
                     Button::new(ui.now_t("wb-insert-image"))
@@ -74,17 +79,25 @@ pub(super) fn panel(ui: Ui) -> AnyView {
                 )
                 .key("input-dock-sticker-image")
                 .bind(move |b: &mut Button| b.disabled = crate::ui::sources::plain_text_only(ui))
-                .on_cx(|_, _: &Activate, cx| {
-                    cx.dispatch_program_all(Msg::PickFile(FileTarget::InsertImage))
+                .on_cx(move |_, _: &Activate, cx| {
+                    InputPopupPanel::None.show(cx);
+                    cx.dispatch_program_all(Msg::PickFile(FileTarget::InsertImage));
                 })
                 .into_any();
-                let open_settings = crate::ui::kit::button(ui.now_t("window-settings"), || {
-                    Msg::Window(WindowMsg::SettingsTarget {
+                let open_settings = widget(
+                    Button::new(ui.now_t("empty-stickers-action"))
+                        .kind(ButtonKind::Subtle)
+                        .size(ControlSize::Small),
+                )
+                .on_cx(move |_, _: &Activate, cx| {
+                    InputPopupPanel::None.show(cx);
+                    cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
                         page: crate::ui::settings::Page::AssetsVoice,
                         subtab: 0,
                         advanced: false,
-                    })
-                });
+                    }));
+                })
+                .into_any();
                 let actions = widget(
                     Stack::row(0.0)
                         .gap_step(gap::step::TIGHT)
@@ -122,6 +135,7 @@ pub(super) fn panel(ui: Ui) -> AnyView {
                             )
                             .into_any()
                         });
+                        let tile_name = s.name.clone();
                         widget(image_button(
                             s.name.clone(),
                             if content.is_some() {
@@ -131,6 +145,15 @@ pub(super) fn panel(ui: Ui) -> AnyView {
                             },
                         ))
                         .children(content)
+                        .on(move |e: &nana_ui::runtime::PointerHoverChanged| {
+                            if e.hovered {
+                                hovered_name.set(Some(tile_name.clone()));
+                            } else if hovered_name
+                                .with_untracked(|cur| cur.as_deref() == Some(tile_name.as_str()))
+                            {
+                                hovered_name.set(None);
+                            }
+                        })
                         .bind(move |b: &mut Button| {
                             b.disabled = crate::ui::sources::plain_text_only(ui)
                         })
@@ -165,9 +188,7 @@ pub(super) fn panel(ui: Ui) -> AnyView {
             .scrollbars(nana_ui_core::ScrollbarVisibility::Always)
             .with_layout(|l| {
                 l.width = Some(LengthSpec::Fill);
-                l.height = Some(LengthSpec::Px(0.0));
                 l.min_height = Some(LengthSpec::Px(0.0));
-                l.flex_grow = Some(1.0);
                 l.flex_shrink = Some(1.0);
             }),
     )
@@ -175,23 +196,24 @@ pub(super) fn panel(ui: Ui) -> AnyView {
     .children(grid);
     // Only while it has something to say: a drop under way, an import, a
     // failure, or how to add the first pack.
-    let note = widget(
-        Text::new("")
-            .style(Type::Micro.style())
-            .color(SemanticColorRole::Muted),
-    )
+    let note = widget({
+        let mut t = Type::Caption.text("");
+        kit::wrap_anywhere(&mut t.style);
+        Arc::make_mut(&mut t.style.layout).min_width = Some(LengthSpec::Px(0.0));
+        t
+    })
     .key("input-dock-sticker-status")
-    .visible(move || status(ui, hovered.get()).is_some())
+    .visible(move || status(ui, hovered.get(), hovered_name.get()).is_some())
     .bind(move |text: &mut Text| {
-        text.value = status(ui, hovered.get()).unwrap_or_default();
+        text.value = status(ui, hovered.get(), hovered_name.get()).unwrap_or_default();
     });
     let packs = widget(ScrollView::new(ScrollAxes::Horizontal).with_layout(|l| {
         l.width = Some(LengthSpec::Fill);
-        l.height = Some(LengthSpec::Px(PACK_STRIP_H));
+        l.min_height = Some(LengthSpec::Px(PACK_STRIP_H));
         l.min_width = Some(LengthSpec::Px(0.0));
         l.flex_shrink = Some(0.0);
     }))
-    .visible(move || ui.stickers.with(|rows| !rows.is_empty()))
+    .visible(move || ui.media.stickers.with(|rows| !rows.is_empty()))
     .children(
         widget(
             Tabs::new("")
@@ -200,7 +222,7 @@ pub(super) fn panel(ui: Ui) -> AnyView {
         )
         .key("input-dock-sticker-series")
         .bind(move |tabs: &mut Tabs| {
-            let rows = ui.stickers.get();
+            let rows = ui.media.stickers.get();
             let series = series(&rows);
             tabs.options =
                 std::iter::once(TabOption::new("", ui.now_t("tb-sticker-all")).draggable(false))
@@ -228,9 +250,8 @@ pub(super) fn panel(ui: Ui) -> AnyView {
             .with_layout(|l| {
                 l.width = Some(LengthSpec::Fill);
                 l.min_width = Some(LengthSpec::Px(0.0));
-                l.height = Some(LengthSpec::Px(0.0));
                 l.min_height = Some(LengthSpec::Px(0.0));
-                l.flex_grow = Some(1.0);
+                l.flex_shrink = Some(1.0);
             }),
     )
     .entity_ref(target)
@@ -283,10 +304,13 @@ fn series(rows: &[super::super::StickerRow]) -> Vec<(String, String)> {
         .collect()
 }
 
-fn status(ui: Ui, hovered: bool) -> Option<String> {
-    let packs = ui.sticker_packs.get();
+fn status(ui: Ui, hovered: bool, hovered_name: Option<String>) -> Option<String> {
+    let packs = ui.media.sticker_packs.get();
     if hovered {
         return Some(ui.now_t("tb-sticker-drop-now"));
+    }
+    if crate::ui::sources::plain_text_only(ui) {
+        return Some(ui.now_t("wb-stickers-plain-text-hint"));
     }
     if let Some(pack) = packs.iter().find(|p| p.phase.busy()) {
         let title = pack
@@ -304,5 +328,5 @@ fn status(ui: Ui, hovered: bool) -> Option<String> {
     }) {
         return Some(ui.tr("stickers-failed", &[("message", error.clone().into())]));
     }
-    None
+    hovered_name.filter(|name| !name.trim().is_empty())
 }

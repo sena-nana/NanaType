@@ -3,34 +3,35 @@
 
 use std::sync::{Arc, LazyLock};
 
+use crate::i18n::Locale;
 use nana_ui::ButtonKind;
 use nana_ui::runtime::view::{
     AnyView, IntoView, collapse, disclosure_toggle, keyed, segmented_option, signal, widget,
 };
 use nana_ui::runtime::{
-    Activate, Button, Chip, ColorChanged, ColorField, FocusWithinChanged, NumberChanged,
+    Activate, Button, Chip, ChipDismissed, ColorChanged, FocusWithinChanged, NumberChanged,
     NumberInput, RangeField, RangeInput, SegmentedControl, SegmentedOptionChosen, Select,
     SelectChanged, SelectOption, Stack, StatusBadge, Switch, Text, TextChanged, TextInput,
-    ToggleChanged,
+    TextSubmitted, ToggleChanged,
 };
 use nana_ui_core::{AlignSpec, JustifySpec, LengthSpec};
 use nana_ui_core::{ControlSize, StatusTone};
-use nanatype_i18n::Locale;
 use nanatype_model::Rgba8;
-use nanatype_settings::Settings;
+use nanatype_settings::{ChatFilter, Settings};
 
 use crate::msg::Msg;
-use crate::ui::{BliveFeedKind, I18N, LinkState, LinkStatus, OutputStatuses, Ui};
+use crate::output::OutputStatuses;
+use crate::ui::{BliveFeedKind, I18N, LinkState, LinkStatus, Ui};
 
 pub static ICON_PNG_B64: LazyLock<String> =
-    LazyLock::new(|| base64(include_bytes!("../../../assets/tray-64.png")));
+    LazyLock::new(|| crate::assets::base64(include_bytes!("../../../assets/tray-64.png")));
 
-pub use nanatype_frame::ui::controls::{base64, confirm, hint};
+pub use crate::ui::controls::{confirm, confirm_icon, hint};
 
 use crate::ui::kit;
 
 pub use crate::ui::kit::{
-    Row, Shown, Type, block, divided, divider, field, gap, icon, inset, row_text, shown_if,
+    Row, Shown, Type, block, field, gap, icon, inset, lazy_shown_if, row_text, rows, shown_if,
 };
 
 /// A page's title.
@@ -54,22 +55,22 @@ pub fn section<V: IntoView>(ui: Ui, title_key: &str, rows: Vec<V>) -> AnyView {
     section_with(ui, title_key, rows.into_iter().map(|r| (r, None)).collect())
 }
 
-/// [`section`] whose rows may hide; a hidden row takes its divider with it.
+/// [`section`] whose rows may hide dynamically.
 pub fn section_with<V: IntoView>(ui: Ui, title_key: &str, rows: Vec<(V, Shown)>) -> AnyView {
     let title = (!title_key.is_empty()).then(|| ui.now_t(title_key));
     crate::ui::kit::section_titled(title, rows)
 }
 
 /// The rows that only mean something while a master toggle is on, for
-/// [`section_with`]. They fold away with it, divider and all, so a
-/// switched-off feature does not show a page of dead settings.
+/// [`section_with`]. They fold away together when disabled, so a switched-off
+/// feature does not show a page of dead settings.
 pub fn when_on<V: IntoView>(
     ui: Ui,
     enabled: impl Fn(&Settings) -> bool + Send + Sync + Copy + 'static,
     rows: Vec<V>,
 ) -> (Row, Shown) {
     shown_if(
-        Row::inset(widget(Stack::column(0.0)).children(divided(rows))),
+        Row::inset(widget(Stack::column(0.0)).children(crate::ui::kit::rows(rows))),
         move || ui.settings.with(|s| enabled(s)),
     )
 }
@@ -91,10 +92,10 @@ pub fn toggled_section<M: IntoView, V: IntoView>(
 }
 
 /// An expandable Advanced settings section card, collapsed by default and
-/// automatically expanded when `ui.settings_advanced_open` is set (e.g. from search).
+/// automatically expanded when `ui.settings_ui.advanced_open` is set (e.g. from search).
 pub fn collapsible_advanced(ui: Ui, title_key: &str, body: impl IntoView) -> AnyView {
-    let local_open = signal(ui.settings_advanced_open.get_untracked());
-    let expanded = move || local_open.get() || ui.settings_advanced_open.get();
+    let local_open = signal(ui.settings_ui.advanced_open.get_untracked());
+    let expanded = move || local_open.get() || ui.settings_ui.advanced_open.get();
     // What activating the header does next, at its far end.
     let state = widget(
         Text::new(ui.now_t("settings-advanced-expand"))
@@ -120,13 +121,12 @@ pub fn collapsible_advanced(ui: Ui, title_key: &str, body: impl IntoView) -> Any
             .trailing(state)
             .on_toggle(move |next| {
                 local_open.set(next);
-                ui.settings_advanced_open.set(next);
+                ui.settings_ui.advanced_open.set(next);
             }),
     );
 
-    let header_card =
-        widget(kit::card_frame(nana_ui_core::RadiusTier::Lg).width(LengthSpec::Fill))
-            .children(block(toggle));
+    let header_card = widget(kit::card_frame(nana_ui_core::RadiusTier::Lg).width(LengthSpec::Fill))
+        .children(block(toggle));
 
     let content = keyed(
         "settings-advanced-body",
@@ -159,19 +159,22 @@ const PULSE_MS: u64 = 1200;
 pub fn links_pulsing(ui: Ui) -> bool {
     !ui.reduced_motion.get_untracked()
         && matches!(
-            ui.page.get_untracked(),
+            ui.settings_ui.page.get_untracked(),
             super::Page::DanmakuHistory | super::Page::StreamExtend
         )
-        && (ui.links.with_untracked(|l| l.any_connecting())
-            || ui.output_status.with_untracked(|o| o.any_connecting())
-            || ui.chat_source.with_untracked(|c| c.any_connecting()))
+        && (ui.status.links.with_untracked(|l| l.any_connecting())
+            || ui.status.output.with_untracked(|o| o.any_connecting())
+            || ui.chat.source.with_untracked(|c| c.any_connecting()))
 }
 
 /// A link's state as a dot-and-text badge: green connected, amber connecting
 /// or waiting for access, red failed, grey off. Connecting breathes unless
 /// motion is reduced.
-pub fn link_badge(ui: Ui, get: fn(&LinkStatus) -> &LinkState) -> AnyView {
-    state_badge(ui, move || ui.links.with(|s| get(s).clone()))
+pub fn link_badge(
+    ui: Ui,
+    get: impl Fn(&LinkStatus) -> &LinkState + Send + Sync + Copy + 'static,
+) -> AnyView {
+    state_badge(ui, move || ui.status.links.with(|s| get(s).clone()))
 }
 
 /// An output sender's state as a dot-and-text badge.
@@ -179,43 +182,70 @@ pub fn output_badge(
     ui: Ui,
     get: impl Fn(&OutputStatuses) -> &LinkState + Send + Sync + Copy + 'static,
 ) -> AnyView {
-    state_badge(ui, move || ui.output_status.with(|s| get(s).clone()))
+    state_badge(ui, move || ui.status.output.with(|s| get(s).clone()))
+}
+
+pub fn describe_link_state(locale: Locale, state: LinkState) -> (String, StatusTone) {
+    match state {
+        LinkState::Off => (I18N.t_in(locale, "int-status-off"), StatusTone::Neutral),
+        LinkState::Connecting => (
+            I18N.t_in(locale, "int-status-connecting"),
+            StatusTone::Warning,
+        ),
+        LinkState::Connected(text) => (text, StatusTone::Success),
+        LinkState::NeedsAuth => (
+            I18N.t_in(locale, "int-status-needs-token"),
+            StatusTone::Warning,
+        ),
+        LinkState::Error(text) => (text, StatusTone::Danger),
+    }
 }
 
 /// A dot-and-text badge backed by any reactive [`LinkState`] reader.
 pub fn state_badge(ui: Ui, read: impl Fn() -> LinkState + Send + Sync + Copy + 'static) -> AnyView {
-    let describe = move || {
-        let locale = ui.locale.get();
-        match read() {
-            LinkState::Off => (I18N.t_in(locale, "int-status-off"), StatusTone::Neutral),
-            LinkState::Connecting => (
-                I18N.t_in(locale, "int-status-connecting"),
-                StatusTone::Warning,
-            ),
-            LinkState::Connected(text) => (text, StatusTone::Success),
-            LinkState::NeedsAuth => (
-                I18N.t_in(locale, "int-status-needs-token"),
-                StatusTone::Warning,
-            ),
-            LinkState::Error(text) => (text, StatusTone::Danger),
-        }
-    };
+    let describe = move || describe_link_state(ui.locale.get(), read());
     breathing_badge(ui, describe, move || read() == LinkState::Connecting)
 }
 
 /// The Bilibili switch's badge: whichever source carries its chat.
 pub fn bilibili_badge(ui: Ui) -> AnyView {
-    chat_badge(ui, move || {
+    let get = move || {
         use nanatype_settings::{BilibiliLink, BilibiliSource};
         let b = ui.settings.with(|s| s.integrations.bilibili.clone());
-        ui.chat_source.with(|cs| {
+        let no_link = b.enabled && b.source == BilibiliSource::Link;
+        ui.chat.source.with(|cs| {
             let slot = match (&b.source, b.link) {
                 (BilibiliSource::Comet, _) => cs.get(BliveFeedKind::Comet),
                 (_, BilibiliLink::Laplace) => cs.get(BliveFeedKind::Laplace),
                 (_, BilibiliLink::Blivechat) => cs.get(BliveFeedKind::Blivechat),
             };
-            (slot.text.clone(), slot.link)
+            (slot.text.clone(), slot.link, no_link)
         })
+    };
+    let describe = move || {
+        let locale = ui.locale.get();
+        let (line, link, enabled_link) = get();
+        let unconfigured = enabled_link
+            && link == crate::ui::danmaku::Link::Off
+            && (line.is_empty()
+                || line == I18N.t_in(locale, "int-status-off")
+                || line == I18N.t_in(locale, "chat-status-no-room"));
+        let text = if unconfigured {
+            I18N.t_in(locale, "chat-status-no-room")
+        } else if line.is_empty() {
+            I18N.t_in(locale, "int-status-off")
+        } else {
+            line
+        };
+        let tone = if unconfigured {
+            StatusTone::Warning
+        } else {
+            link.tone().status()
+        };
+        (text, tone)
+    };
+    breathing_badge(ui, describe, move || {
+        get().1 == crate::ui::danmaku::Link::Connecting
     })
 }
 
@@ -223,7 +253,7 @@ pub fn bilibili_badge(ui: Ui) -> AnyView {
 pub fn comet_badge(ui: Ui) -> AnyView {
     chat_badge(ui, move || {
         if ui.settings.with(|s| s.integrations.comet.other_platforms) {
-            ui.chat_source.with(|cs| {
+            ui.chat.source.with(|cs| {
                 let slot = cs.get(BliveFeedKind::Comet);
                 (slot.text.clone(), slot.link)
             })
@@ -246,13 +276,7 @@ fn chat_badge(
         } else {
             line
         };
-        let tone = match link {
-            Link::Off => StatusTone::Neutral,
-            Link::Connecting => StatusTone::Warning,
-            Link::Connected => StatusTone::Success,
-            Link::Error => StatusTone::Danger,
-        };
-        (text, tone)
+        (text, link.tone().status())
     };
     breathing_badge(ui, describe, move || get().1 == Link::Connecting)
 }
@@ -282,7 +306,7 @@ fn breathing_badge(
         .bind(move |s: &mut Stack| {
             let connecting = connecting();
             let opacity = if connecting && !ui.reduced_motion.get() {
-                let phase = (ui.settings_pulse_ms.get() % PULSE_MS) as f32 / PULSE_MS as f32;
+                let phase = (ui.settings_ui.pulse_ms.get() % PULSE_MS) as f32 / PULSE_MS as f32;
                 let wave = 0.5 - 0.5 * (phase * std::f32::consts::TAU).cos();
                 0.55 + 0.45 * wave
             } else {
@@ -375,25 +399,39 @@ pub fn row_live_notice(
     crate::ui::kit::row_notice_fn(ui.now_t(label_key), hint, notice, control)
 }
 
-/// A setting flag shown as a chip: its label key, then how it is read and
-/// written.
-pub type Flag = (&'static str, fn(&Settings) -> bool, fn(&mut Settings, bool));
-
-/// Several on/off settings as one row of chips, each selected while its flag
-/// is on, rather than a switch row apiece.
-pub fn chip_toggles(ui: Ui, flags: &[Flag]) -> AnyView {
-    let chips: Vec<AnyView> = flags
-        .iter()
-        .map(|&(key, get, set)| {
+/// Four-kind chat filter chip row (`text`, `super_chat`, `gift`, `member`).
+pub fn chat_filter_chips(
+    ui: Ui,
+    read: fn(&Settings) -> &ChatFilter,
+    write: fn(&mut Settings) -> &mut ChatFilter,
+) -> AnyView {
+    type Kind = (
+        &'static str,
+        fn(&ChatFilter) -> bool,
+        fn(&mut ChatFilter, bool),
+    );
+    const KINDS: [Kind; 4] = [
+        ("chat-filter-text", |f| f.text, |f, v| f.text = v),
+        (
+            "chat-filter-super-chat",
+            |f| f.super_chat,
+            |f, v| f.super_chat = v,
+        ),
+        ("chat-filter-gift", |f| f.gift, |f, v| f.gift = v),
+        ("chat-filter-member", |f| f.member, |f, v| f.member = v),
+    ];
+    let chips: Vec<AnyView> = KINDS
+        .into_iter()
+        .map(|(key, get, set)| {
             widget(
                 Chip::new(ui.now_t(key))
-                    .selected(get(&ui.settings.get_untracked()))
+                    .selected(get(read(&ui.settings.get_untracked())))
                     .size(ControlSize::Small),
             )
-            .bind(move |c: &mut Chip| c.selected = ui.settings.with(|s| get(s)))
+            .bind(move |c: &mut Chip| c.selected = ui.settings.with(|s| get(read(s))))
             .on_cx(move |_, _: &Activate, cx| {
-                let v = !ui.settings.with_untracked(|s| get(s));
-                cx.dispatch_program_all(edit(move |s| set(s, v)));
+                let v = !ui.settings.with_untracked(|s| get(read(s)));
+                cx.dispatch_program_all(edit(move |s| set(write(s), v)));
             })
             .into_any()
         })
@@ -407,6 +445,96 @@ pub fn chip_toggles(ui: Ui, flags: &[Flag]) -> AnyView {
     )
     .children(chips)
     .into_any()
+}
+
+/// Split what was typed into terms: one per line, or separated by commas
+/// or the ideographic comma.
+pub fn split_terms(text: &str) -> impl Iterator<Item = &str> {
+    text.split(['\n', ',', '，', '、'])
+        .map(str::trim)
+        .filter(|w| !w.is_empty())
+}
+
+pub fn term_add_field(
+    ui: Ui,
+    placeholder_key: &str,
+    max_chars: usize,
+    fill_end: bool,
+    on_add: impl Fn(String) -> Msg + Send + Sync + Copy + 'static,
+) -> AnyView {
+    let draft = signal(String::new());
+    let add = move || {
+        let text = draft.get_untracked();
+        draft.set(String::new());
+        on_add(text)
+    };
+    let mut row = Stack::row(0.0)
+        .gap_step(gap::step::CONTROL)
+        .wrap(true)
+        .align(AlignSpec::Center);
+    let mut input_wrap = Stack::row(0.0).width(LengthSpec::Px(field::MD));
+    if fill_end {
+        row = row
+            .justify(JustifySpec::End)
+            .shrink(1.0)
+            .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0)));
+        input_wrap = input_wrap
+            .shrink(1.0)
+            .with_layout(|l| l.min_width = Some(LengthSpec::Px(field::SM)));
+    }
+    widget(row)
+        .children((
+            widget(input_wrap).children(
+                widget(
+                    crate::ui::kit::text_input("")
+                        .placeholder(ui.now_t(placeholder_key))
+                        .size(ControlSize::Small),
+                )
+                .bind(move |input: &mut TextInput| {
+                    let text = draft.get();
+                    if input.state.value.as_ref() != text.as_str() {
+                        input.state.replace_value(text);
+                    }
+                })
+                .on(move |e: &TextChanged| draft.set(e.value.chars().take(max_chars).collect()))
+                .on_cx(move |_, _: &TextSubmitted, cx| cx.dispatch_program_all(add())),
+            ),
+            button(ui, "text-match-add-button", add),
+        ))
+        .into_any()
+}
+
+pub fn dismissible_term_chips(
+    ui: Ui,
+    list: &[String],
+    limit: Option<usize>,
+    on_remove: impl Fn(&mut Settings, &str) + Send + Sync + Copy + 'static,
+) -> AnyView {
+    let remove = ui.now_t("text-match-remove");
+    let count = limit.unwrap_or(list.len());
+    let chips: Vec<AnyView> = list
+        .iter()
+        .take(count)
+        .map(|word| {
+            let gone = word.clone();
+            widget(
+                Chip::new(word.as_str())
+                    .dismissible(true)
+                    .close_label(remove.clone())
+                    .size(ControlSize::Small),
+            )
+            .on_cx(move |_, _: &ChipDismissed, cx| {
+                let gone = gone.clone();
+                cx.dispatch_program_all(edit(move |s| on_remove(s, &gone)))
+            })
+            .into_any()
+        })
+        .collect();
+    let mut row = Stack::row(0.0).gap_step(gap::step::TIGHT).wrap(true);
+    if limit.is_some() {
+        row = row.width(LengthSpec::Fill);
+    }
+    widget(row).children(chips).into_any()
 }
 
 /// How a setting of type `T` is read and written.
@@ -458,7 +586,7 @@ pub fn switch(
     get: impl Fn(&Settings) -> bool + Send + Sync + Copy + 'static,
     set: impl Fn(&mut Settings, bool) + Send + Sync + Copy + 'static,
 ) -> AnyView {
-    widget(Switch::new("", get(&ui.settings.get_untracked())))
+    widget(kit::compact_switch(get(&ui.settings.get_untracked())))
         .bind(move |s: &mut Switch| s.checked = ui.settings.with(|x| get(x)))
         .on_cx(move |_, e: &ToggleChanged, cx| {
             let v = e.checked;
@@ -474,11 +602,22 @@ pub fn select(
     get: impl Fn(&Settings) -> String + Send + Sync + Copy + 'static,
     set: impl Fn(&mut Settings, &str) + Send + Sync + Copy + 'static,
 ) -> AnyView {
+    select_width(ui, field::MD, options, get, set)
+}
+
+/// [`select`] at a given width token (such as [`field::LG`] for longer labels).
+pub fn select_width(
+    ui: Ui,
+    width: f32,
+    options: Vec<(String, String)>,
+    get: impl Fn(&Settings) -> String + Send + Sync + Copy + 'static,
+    set: impl Fn(&mut Settings, &str) + Send + Sync + Copy + 'static,
+) -> AnyView {
     let opts: Vec<SelectOption> = options
         .iter()
         .map(|(v, l)| SelectOption::new(v.clone(), l.clone()))
         .collect();
-    widget(Stack::row(0.0).width(LengthSpec::Px(field::MD)))
+    widget(Stack::row(0.0).width(LengthSpec::Px(width)))
         .children(
             widget(
                 Select::new(Some(get(&ui.settings.get_untracked())))
@@ -585,8 +724,8 @@ pub fn slider(
     ui: Ui,
     range: (f64, f64, f64),
     unit: &'static str,
-    get: fn(&Settings) -> f64,
-    set: fn(&mut Settings, f64),
+    get: impl Fn(&Settings) -> f64 + Send + Sync + Copy + 'static,
+    set: impl Fn(&mut Settings, f64) + Send + Sync + Copy + 'static,
 ) -> AnyView {
     value_slider(ui, range, unit, 1.0, get, set)
 }
@@ -596,14 +735,25 @@ pub fn percent(ui: Ui, get: fn(&Settings) -> f64, set: fn(&mut Settings, f64)) -
     value_slider(ui, (0.0, 100.0, 1.0), "%", 100.0, get, set)
 }
 
+/// A 0–1 value shown as a percentage with custom `[min_pct, max_pct]` bounds.
+pub fn percent_range(
+    ui: Ui,
+    min_pct: f64,
+    max_pct: f64,
+    get: fn(&Settings) -> f64,
+    set: fn(&mut Settings, f64),
+) -> AnyView {
+    value_slider(ui, (min_pct, max_pct, 1.0), "%", 100.0, get, set)
+}
+
 /// [`slider`] reading the field times `scale` (a 0–1 field as 0–100%).
 fn value_slider(
     ui: Ui,
     range: (f64, f64, f64),
     unit: &'static str,
     scale: f64,
-    get: fn(&Settings) -> f64,
-    set: fn(&mut Settings, f64),
+    get: impl Fn(&Settings) -> f64 + Send + Sync + Copy + 'static,
+    set: impl Fn(&mut Settings, f64) + Send + Sync + Copy + 'static,
 ) -> AnyView {
     let (min, max, step) = range;
     let shown = move |s: &Settings| (get(s) * scale).clamp(min, max);
@@ -727,7 +877,11 @@ fn number_field(
 
 /// A port: a short field without steppers, in the mono role. Text that is
 /// not a port number (yet) is left unsaved.
-pub fn port(ui: Ui, get: fn(&Settings) -> u16, set: fn(&mut Settings, u16)) -> AnyView {
+pub fn port(
+    ui: Ui,
+    get: impl Fn(&Settings) -> u16 + Send + Sync + Copy + 'static,
+    set: impl Fn(&mut Settings, u16) + Send + Sync + Copy + 'static,
+) -> AnyView {
     let focused = signal(false);
     widget(
         Stack::row(0.0)
@@ -831,30 +985,26 @@ fn text_field(
 /// A colour well and its hex value; the hex is in the mono role.
 pub fn color(
     ui: Ui,
-    fallback: Rgba8,
+    fallback: impl Fn(&nanatype_theme::Skin) -> Rgba8 + Send + Sync + Copy + 'static,
     get: fn(&Settings) -> Option<Rgba8>,
     set: fn(&mut Settings, Option<Rgba8>),
 ) -> AnyView {
-    let start = get(&ui.settings.get_untracked()).unwrap_or(fallback);
+    let default = ui.skin.with_untracked(|sk| fallback(sk));
+    let start = get(&ui.settings.get_untracked()).unwrap_or(default);
     widget(
         Stack::row(0.0)
             .width(LengthSpec::Px(field::MD))
             .with_layout(crate::ui::mono),
     )
     .children(
-        widget(ColorField::new(crate::ui::c(start)).size(ControlSize::Small))
-            .bind(move |f: &mut ColorField| {
-                let want = crate::ui::c(ui.settings.with(|s| get(s)).unwrap_or(fallback));
-                if !f.opened && f.value != want {
-                    *f = f.clone().value(want);
-                }
-            })
-            .on_cx(move |_, e: &ColorChanged, cx| {
-                let [r, g, b, a] = e.value;
-                let to = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-                let c = Rgba8::rgba(to(r), to(g), to(b), to(a)); // design-tokens: data
-                cx.dispatch_program_all(edit(move |s| set(s, Some(c))));
-            }),
+        kit::color_field(start, None, move || {
+            let default = ui.skin.with(|sk| fallback(sk));
+            ui.settings.with(|s| get(s)).unwrap_or(default)
+        })
+        .on_cx(move |_, e: &ColorChanged, cx| {
+            let c = crate::skin_theme::rgba8_from_f32(e.value);
+            cx.dispatch_program_all(edit(move |s| set(s, Some(c))));
+        }),
     )
     .into_any()
 }

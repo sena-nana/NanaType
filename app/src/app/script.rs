@@ -148,8 +148,8 @@ impl App {
                 loaded: self.session.script.loaded,
             })
         });
-        if self.ui.script.with_untracked(|v| *v != view) {
-            self.ui.script.set(view);
+        if self.ui.input.script.with_untracked(|v| *v != view) {
+            self.ui.input.script.set(view);
         }
     }
 
@@ -204,12 +204,12 @@ impl App {
             .map(|l| l.markup.clone());
         match markup {
             Some(markup) => {
-                self.set_source(markup, true);
+                self.set_markup_draft(&markup);
                 self.session.script.loaded = true;
             }
             None => {
                 if self.session.script.loaded {
-                    self.set_source(String::new(), true);
+                    self.set_draft(nanatype_model::Document::new(), Default::default());
                 }
                 self.session.script.loaded = false;
             }
@@ -253,10 +253,10 @@ impl App {
                         nanatype_markup::parse(&l.markup).doc == *self.session.core.draft()
                     });
             if unchanged {
-                self.set_source(String::new(), true);
+                self.set_draft(nanatype_model::Document::new(), Default::default());
             }
             self.session.script.loaded = false;
-            self.ui.script_form.set(None);
+            self.ui.input.script_form.set(None);
         }
         self.publish_script();
     }
@@ -264,6 +264,7 @@ impl App {
     fn open_script_form(&mut self, edit: bool) {
         let previous = self
             .ui
+            .input
             .script_form
             .with_untracked(|f| f.as_ref().map_or(0, |f| f.revision));
         let form = match (&self.session.script.script, edit) {
@@ -278,11 +279,11 @@ impl App {
                 ..Default::default()
             },
         };
-        self.ui.script_form.set(Some(Arc::new(form)));
+        self.ui.input.script_form.set(Some(Arc::new(form)));
     }
 
     fn start_script(&mut self) {
-        let Some(form) = self.ui.script_form.get_untracked() else {
+        let Some(form) = self.ui.input.script_form.get_untracked() else {
             return;
         };
         let script = Script::new(form.effective_title(), form.source.clone(), form.rules);
@@ -291,7 +292,7 @@ impl App {
         }
         let was_loaded = self.editor_holds_unchanged_line();
         self.set_script(Some(script));
-        self.ui.script_form.set(None);
+        self.ui.input.script_form.set(None);
         self.save_script();
         if !self.script_mode() {
             self.edit(|s| s.general.input_mode = InputMode::Script);
@@ -307,11 +308,11 @@ impl App {
 
     fn close_script(&mut self) {
         if self.editor_holds_unchanged_line() {
-            self.set_source(String::new(), true);
+            self.set_draft(nanatype_model::Document::new(), Default::default());
         }
         self.set_script(None);
         self.save_script();
-        self.ui.script_form.set(None);
+        self.ui.input.script_form.set(None);
         self.publish_script();
         if self.script_mode() {
             self.edit(|s| s.general.input_mode = InputMode::Compose);
@@ -340,6 +341,7 @@ impl App {
                     .unwrap_or_default();
                 let mut form = self
                     .ui
+                    .input
                     .script_form
                     .get_untracked()
                     .map(|f| (*f).clone())
@@ -347,7 +349,7 @@ impl App {
                 form.title = title;
                 form.source = source;
                 form.revision += 1;
-                self.ui.script_form.set(Some(Arc::new(form)));
+                self.ui.input.script_form.set(Some(Arc::new(form)));
             }
             Err(e) => {
                 let text = format!("{}: {e}", self.ui.now_t("script-file-failed"));
@@ -358,9 +360,12 @@ impl App {
 
     pub(super) fn script_msg(&mut self, msg: ScriptMsg) {
         match msg {
-            ScriptMsg::OpenImport { edit } => self.open_script_form(edit),
+            ScriptMsg::OpenImport { edit } => {
+                self.shell.windows.open_script();
+                self.open_script_form(edit);
+            }
             ScriptMsg::CancelImport => {
-                self.ui.script_form.set(None);
+                self.ui.input.script_form.set(None);
                 if self.script_mode() && self.session.script.script.is_none() {
                     self.edit(|s| s.general.input_mode = InputMode::Compose);
                 }
@@ -370,7 +375,7 @@ impl App {
             ScriptMsg::Close => self.close_script(),
             ScriptMsg::Back | ScriptMsg::Skip | ScriptMsg::Jump(_) | ScriptMsg::Restart => {
                 if !self.script_mode() {
-                    return;
+                    self.edit(|s| s.general.input_mode = InputMode::Script);
                 }
                 let Some(script) = self.session.script.script.as_mut() else {
                     return;

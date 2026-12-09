@@ -1,4 +1,3 @@
-pub use nanatype_model::BridgeEvent;
 use nanatype_model::LinkFault;
 
 use crate::AvatarHotkey;

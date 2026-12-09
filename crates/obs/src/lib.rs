@@ -12,6 +12,7 @@
 #![forbid(unsafe_code)]
 
 mod client;
+pub mod diag;
 pub mod protocol;
 
 #[cfg(test)]

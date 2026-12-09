@@ -4,8 +4,8 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 
+use nanatype_model::textmatch::{Matcher, Options as MatchOptions};
 use nanatype_settings::{MAX_SPEECH_VOCAB_LIMIT, MIN_SPEECH_VOCAB_LIMIT, SpeechStyleSettings};
-use nanatype_textmatch::{Matcher, Options as MatchOptions};
 use serde::{Deserialize, Serialize};
 
 use crate::{Error, Result, types::is_punct};
@@ -74,18 +74,10 @@ impl SpeechStyleProfile {
 
     pub fn save(&self, data_dir: &Path) -> Result<()> {
         let path = profile_path(data_dir);
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| Error::detail("speech-system-error", e))?;
-        }
-        let tmp = path.with_extension("json.part");
         let bytes =
             serde_json::to_vec_pretty(self).map_err(|e| Error::detail("speech-system-error", e))?;
-        std::fs::write(&tmp, bytes).map_err(|e| Error::detail("speech-system-error", e))?;
-        if path.exists() {
-            let _ = std::fs::remove_file(&path);
-        }
-        std::fs::rename(&tmp, &path).map_err(|e| Error::detail("speech-system-error", e))?;
-        Ok(())
+        nanatype_settings::write_atomic_no_backup(&path, &bytes)
+            .map_err(|e| Error::detail("speech-system-error", e))
     }
 
     pub fn push_recent_line(&mut self, line: &str) {

@@ -7,6 +7,7 @@ const CHIP_STRIPE: f32 = 3.0;
 const SHEET_MARKERS_W: f32 = 116.0;
 const SHEET_MARKERS_COL_W: f32 = 248.0;
 const SHEET_KEYS_W: f32 = 184.0;
+const SHEET_MEANING_MIN_W: f32 = 80.0;
 
 /// A marker as the editor shows it, for the cheat sheet: the kind's stripe
 /// and glyph, then its markup, on the editor's chip fill.
@@ -35,18 +36,18 @@ pub(super) fn marker_chip(
             .align(AlignSpec::Center)
             .radius(nana_ui_core::RadiusTier::Xs)
             .with_layout(move |l| {
-                l.height = Some(LengthSpec::Px(crate::ui::kit::keycap::H));
+                l.min_height = Some(LengthSpec::Px(crate::ui::kit::keycap::H));
                 l.flex_shrink = Some(0.0);
                 l.paint_colors.background = Some(nana_ui_core::PaintColor::srgb(fill));
                 l.padding_right = Some(LengthSpec::Px(inset::CHIP_X));
                 l.overflow_x = nana_ui_core::OverflowSpec::Hidden;
-                l.overflow_y = nana_ui_core::OverflowSpec::Hidden;
             }),
     )
     .children((
         widget(Stack::row(0.0).with_layout(move |l| {
             l.width = Some(LengthSpec::Px(CHIP_STRIPE));
-            l.height = Some(LengthSpec::Px(crate::ui::kit::keycap::H));
+            l.min_height = Some(LengthSpec::Px(crate::ui::kit::keycap::H));
+            l.align_self = Some(AlignSpec::Stretch);
             l.flex_shrink = Some(0.0);
             l.paint_colors.background = Some(nana_ui_core::PaintColor::srgb(hue));
         })),
@@ -98,28 +99,23 @@ pub fn cheat_sheet(ui: Ui) -> AnyView {
     let look = super::super::rich::MentionLook::for_ui(ui.chrome_untracked()).markers;
     let t = |k: &str| ui.now_t(k);
     let markers: Vec<AnyView> = [
-        (ChipKind::Wait, ti::CLOCK, "[wait=500]", "cheat-wait"),
-        (
-            ChipKind::Continue,
-            ti::PLAYER_PLAY,
-            "[pause]",
-            "cheat-pause",
-        ),
-        (ChipKind::Page, ti::PAGE_BREAK, "[page]", "cheat-page"),
+        (ChipKind::Wait, ti::CLOCK, "/wait 500", "cheat-wait"),
+        (ChipKind::Continue, ti::PLAYER_PLAY, "/pause", "cheat-pause"),
+        (ChipKind::Page, ti::PAGE_BREAK, "/page", "cheat-page"),
         (
             ChipKind::Expression,
             ti::MOOD_SMILE,
-            "[expr=…]",
+            "/expr …",
             "cheat-expr",
         ),
-        (ChipKind::Sound, ti::MUSIC, "[se=…]", "cheat-se"),
+        (ChipKind::Sound, ti::MUSIC, "/se …", "cheat-se"),
         (
             ChipKind::Picture,
             ti::STICKER,
             "[sticker=…]",
             "cheat-sticker",
         ),
-        (ChipKind::Mention, ti::AT, "[at=…]", "cheat-at"),
+        (ChipKind::Mention, ti::AT, "@…", "cheat-at"),
     ]
     .into_iter()
     .map(|(kind, icon, markup, key)| {
@@ -149,16 +145,25 @@ pub fn cheat_sheet(ui: Ui) -> AnyView {
                 widget(
                     Stack::row(0.0)
                         .gap_step(gap::step::TIGHT)
-                        .align(AlignSpec::Center),
+                        .align(AlignSpec::Center)
+                        .wrap(true)
+                        .width(LengthSpec::Fill),
                 )
                 .children((
-                    super::super::kit::keycap::chord(&prev),
                     widget(
-                        Text::new("/")
-                            .decorative()
-                            .style(Type::Small.style())
-                            .color(SemanticColorRole::Muted),
-                    ),
+                        Stack::row(0.0)
+                            .gap_step(gap::step::TIGHT)
+                            .align(AlignSpec::Center),
+                    )
+                    .children((
+                        super::super::kit::keycap::chord(&prev),
+                        widget(
+                            Text::new("/")
+                                .decorative()
+                                .style(Type::Small.style())
+                                .color(SemanticColorRole::Muted),
+                        ),
+                    )),
                     super::super::kit::keycap::chord(&next),
                 ))
                 .into_any(),
@@ -176,10 +181,22 @@ pub fn cheat_sheet(ui: Ui) -> AnyView {
         pair(InputKey::RecallPrev, InputKey::RecallNext, "cheat-recall"),
         pair(InputKey::ChatPrev, InputKey::ChatNext, "cheat-chat-select"),
         row(InputKey::Reply, "hotkeys-reply"),
+        row(InputKey::Mention, "hotkeys-mention"),
+        pair(InputKey::ScriptPrev, InputKey::ScriptNext, "cheat-script"),
         row(InputKey::Hide, "cheat-hide"),
-        // The `@` / `/` list's own key; not rebindable.
+        // The `@` / `/` list's own keys; not rebindable.
         Some(sheet_row(
-            super::super::kit::keycap::chord("Tab"),
+            widget(
+                Stack::row(0.0)
+                    .gap_step(gap::step::HAIR)
+                    .align(AlignSpec::Center),
+            )
+            .children((
+                super::super::kit::keycap::chord("Tab"),
+                widget(Text::new("/").style(Type::Micro.style())),
+                super::super::kit::keycap::chord("Enter"),
+            ))
+            .into_any(),
             SHEET_KEYS_W,
             t("cheat-complete"),
         )),
@@ -187,12 +204,35 @@ pub fn cheat_sheet(ui: Ui) -> AnyView {
     .into_iter()
     .flatten()
     .collect();
+    let global_keys: Vec<AnyView> = ui.settings.with_untracked(|s| {
+        [
+            crate::msg::GlobalAction::Summon,
+            crate::msg::GlobalAction::QuickInput,
+            crate::msg::GlobalAction::Continue,
+            crate::msg::GlobalAction::Skip,
+            crate::msg::GlobalAction::ToggleLock,
+        ]
+        .into_iter()
+        .filter_map(|action| {
+            action.get(s).map(|hk| {
+                let chord = hk.label(super::super::META_LABEL);
+                sheet_row(
+                    super::super::kit::keycap::chord(&chord),
+                    SHEET_KEYS_W,
+                    t(action.label_key()),
+                )
+            })
+        })
+        .collect()
+    });
     let markers_col = widget(
         Stack::column(0.0)
             .gap_step(gap::step::TIGHT)
-            .width(LengthSpec::Px(SHEET_MARKERS_COL_W))
             .with_layout(|l| {
-                l.flex_shrink = Some(0.0);
+                l.width = Some(LengthSpec::Px(0.0));
+                l.min_width = Some(LengthSpec::Px(SHEET_MARKERS_COL_W));
+                l.flex_grow = Some(1.0);
+                l.flex_shrink = Some(1.0);
             }),
     )
     .children((caption(t("cheat-markers")), markers));
@@ -203,16 +243,21 @@ pub fn cheat_sheet(ui: Ui) -> AnyView {
                 l.width = Some(LengthSpec::Px(0.0));
                 l.flex_grow = Some(1.0);
                 l.flex_shrink = Some(1.0);
-                l.min_width = Some(LengthSpec::Px(0.0));
+                l.min_width = Some(LengthSpec::Px(SHEET_KEYS_W + SHEET_MEANING_MIN_W));
             }),
     )
-    .children((caption(t("cheat-shortcuts")), keys));
+    .children((
+        caption(t("cheat-shortcuts")),
+        keys,
+        (!global_keys.is_empty()).then(|| caption(t("hotkeys-global"))),
+        global_keys,
+    ));
     widget(
         Stack::row(0.0)
-            .gap_step(gap::step::SECTION)
+            .gap_step(gap::step::GROUP)
             .align(AlignSpec::Start)
-            .width(LengthSpec::Fill)
-            .padding_step(gap::step::TIGHT, gap::step::TIGHT),
+            .wrap(true)
+            .width(LengthSpec::Fill),
     )
     .children((markers_col, keys_col))
     .into_any()

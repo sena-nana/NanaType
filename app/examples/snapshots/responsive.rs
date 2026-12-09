@@ -249,8 +249,8 @@ pub fn audit(
     ui.skin.set(Arc::new(skin.clone()));
     ui.display.set(page.clone());
     ui.text_scroll.set(Default::default());
-    ui.page.set(settings::Page::LookPlayback);
-    ui.skins.update(|rows| {
+    ui.settings_ui.page.set(settings::Page::LookPlayback);
+    ui.media.skins.update(|rows| {
         if let Some(row) = Arc::make_mut(rows)
             .iter_mut()
             .find(|r| r.id == skin.meta.id)

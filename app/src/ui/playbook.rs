@@ -7,9 +7,10 @@ use nana_ui::ButtonKind;
 use nana_ui::icons_tabler as ti;
 use nana_ui::runtime::view::{AnyView, IntoView, dynamic, widget};
 use nana_ui::runtime::{
-    Activate, Button, Icon, IconButton, IconGlyph, ScrollAxes, ScrollView, Stack, Text,
+    Activate, Button, Dialog, DialogCloseRequested, Icon, IconButton, IconGlyph, ScrollAxes,
+    ScrollView, Stack, Text,
 };
-use nana_ui_core::{AlignSpec, ControlSize, LengthSpec, SemanticColorRole};
+use nana_ui_core::{AlignSpec, ControlSize, DialogSize, LengthSpec, SemanticColorRole};
 use nanatype_core::Cmd;
 use nanatype_settings::InputMode;
 
@@ -244,7 +245,95 @@ const CARDS: [CardSpec; 7] = [
     },
 ];
 
-/// Playbook overlay panel inside the Input Workbench.
+fn overlay_cards_body(ui: Ui) -> AnyView {
+    let cards: Vec<AnyView> = CARDS
+        .iter()
+        .map(|spec| scenario_card(ui, *spec, true))
+        .collect();
+
+    widget(ScrollView::new(ScrollAxes::Vertical).with_layout(|l| {
+        l.width = Some(LengthSpec::Fill);
+        l.height = Some(LengthSpec::Px(0.0));
+        l.min_width = Some(LengthSpec::Px(0.0));
+        l.min_height = Some(LengthSpec::Px(0.0));
+        l.flex_grow = Some(1.0);
+        l.flex_shrink = Some(1.0);
+    }))
+    .key("playbook-overlay-scroll")
+    .children(
+        widget(
+            Stack::column(0.0)
+                .gap_step(gap::step::GROUP)
+                .padding_step(inset::step::PANEL, inset::step::PANEL)
+                .width(LengthSpec::Fill),
+        )
+        .children((Type::Caption.view(ui.now_t("playbook-subtitle")), cards)),
+    )
+    .into_any()
+}
+
+/// Playbook modal [`Dialog`] inside the Input Workbench's [`OverlayHost`].
+pub fn overlay_dialog(ui: Ui) -> AnyView {
+    let body = widget(Stack::fill_column(0.0).with_layout(|l| {
+        l.min_width = Some(LengthSpec::Px(0.0));
+        l.min_height = Some(LengthSpec::Px(0.0));
+    }))
+    .children(dynamic(
+        move || ui.locale.get(),
+        move |_| overlay_cards_body(ui),
+    ));
+
+    let close = widget(
+        IconButton::new(ti::X, ui.now_t("playbook-close"))
+            .kind(ButtonKind::Ghost)
+            .size(ControlSize::Small)
+            .with_tooltip(ui.now_t("playbook-close")),
+    )
+    .key("playbook-close")
+    .bind(move |b: &mut IconButton| {
+        let label: Arc<str> = ui.now_t("playbook-close").into();
+        if b.label != label {
+            b.label = Arc::clone(&label);
+        }
+        if let Some(tip) = b.tooltip.as_mut()
+            && tip.label != label
+        {
+            tip.label = label;
+        }
+    })
+    .on_cx(move |_, _: &Activate, cx| {
+        InputPopupPanel::None.show(cx);
+    });
+
+    widget(Dialog::new(ui.now_t("playbook-title")).size(DialogSize::capped(540.0, 88.0)))
+        .key("playbook-overlay-panel")
+        .title_icon(widget(
+            IconGlyph::new(ti::COMPASS)
+                .size(icon::MD)
+                .role(SemanticColorRole::Accent)
+                .decorative(),
+        ))
+        .close_action(close)
+        .body(body)
+        .bind(move |d: &mut Dialog| {
+            let title: Arc<str> = ui.now_t("playbook-title").into();
+            if d.title != title {
+                d.title = title;
+            }
+        })
+        .open(move || {
+            !ui.input.close_prompt_open.get()
+                && crate::ui::effective_input_popup(ui) == InputPopupPanel::Playbook
+        })
+        .on_cx(move |_, _: &DialogCloseRequested, cx| {
+            if ui.input.popup.get_untracked() == InputPopupPanel::Playbook {
+                InputPopupPanel::None.show(cx);
+            }
+        })
+        .into_any()
+}
+
+/// Playbook overlay panel inside the Input Workbench (standalone view for tests).
 pub fn overlay_panel(ui: Ui) -> AnyView {
     dynamic(
         move || ui.locale.get(),
@@ -262,9 +351,10 @@ pub fn overlay_panel(ui: Ui) -> AnyView {
                 widget(
                     IconGlyph::new(ti::COMPASS)
                         .size(icon::MD)
-                        .role(SemanticColorRole::Accent),
+                        .role(SemanticColorRole::Accent)
+                        .decorative(),
                 ),
-                widget(Text::new(ui.now_t("playbook-title")).style(Type::Title.style())),
+                widget(Text::new(ui.now_t("playbook-title")).style(Type::Title.one_line())),
                 kit::spacer(),
                 widget(
                     IconButton::new(ti::X, ui.now_t("playbook-close"))
@@ -274,35 +364,11 @@ pub fn overlay_panel(ui: Ui) -> AnyView {
                 )
                 .key("playbook-close")
                 .on_cx(move |_, _: &Activate, cx| {
-                    InputPopupPanel::None.show(ui, cx);
+                    InputPopupPanel::None.show(cx);
                 }),
             ));
 
-            let cards: Vec<AnyView> = CARDS
-                .iter()
-                .map(|spec| scenario_card(ui, *spec, true))
-                .collect();
-
-            let body = widget(
-                ScrollView::new(ScrollAxes::Vertical).with_layout(|l| {
-                    l.width = Some(LengthSpec::Fill);
-                    l.height = Some(LengthSpec::Px(0.0));
-                    l.min_width = Some(LengthSpec::Px(0.0));
-                    l.min_height = Some(LengthSpec::Px(0.0));
-                    l.flex_grow = Some(1.0);
-                    l.flex_shrink = Some(1.0);
-                }),
-            )
-            .key("playbook-overlay-scroll")
-            .children(
-                widget(
-                    Stack::column(0.0)
-                        .gap_step(gap::step::CONTROL)
-                        .padding_step(inset::step::PANEL, inset::step::PANEL)
-                        .width(LengthSpec::Fill),
-                )
-                .children((Type::Caption.view(ui.now_t("playbook-subtitle")), cards)),
-            );
+            let body = overlay_cards_body(ui);
 
             widget(
                 Stack::fill_column(0.0)
@@ -331,7 +397,7 @@ pub fn settings_view(ui: Ui) -> AnyView {
                 .collect();
             widget(
                 Stack::column(0.0)
-                    .gap_step(gap::step::CONTROL)
+                    .gap_step(gap::step::GROUP)
                     .width(LengthSpec::Fill),
             )
             .key("playbook-settings-view")
@@ -339,10 +405,11 @@ pub fn settings_view(ui: Ui) -> AnyView {
                 Type::Lead.view(ui.now_t("playbook-subtitle")),
                 widget(
                     Stack::row(0.0)
-                        .gap_step(gap::step::CONTROL)
+                        .gap_step(gap::step::GROUP)
                         .align(AlignSpec::Stretch)
                         .wrap(true)
-                        .width(LengthSpec::Fill),
+                        .width(LengthSpec::Fill)
+                        .with_layout(|l| l.row_gap = Some(LengthSpec::Px(gap::GROUP))),
                 )
                 .children(cards),
             ))
@@ -361,7 +428,13 @@ fn scenario_card(ui: Ui, spec: CardSpec, in_overlay: bool) -> AnyView {
     )
     .children((
         kit::icon_tile(spec.icon, icon::LG, Tone::Accent),
-        widget(Text::new(ui.now_t(spec.title_key)).style(Type::Strong.style())),
+        widget(Text::new(ui.now_t(spec.title_key)).style({
+            let mut st = Type::Strong.style();
+            let l = Arc::make_mut(&mut st.layout);
+            l.flex_shrink = Some(1.0);
+            l.min_width = Some(LengthSpec::Px(0.0));
+            st
+        })),
     ));
 
     let steps: Vec<AnyView> = spec
@@ -386,11 +459,11 @@ fn scenario_card(ui: Ui, spec: CardSpec, in_overlay: bool) -> AnyView {
         .map(|action| {
             let kind = action.kind;
             let button_kind = if action.primary {
-                ButtonKind::Primary
-            } else {
                 ButtonKind::Subtle
+            } else {
+                ButtonKind::Ghost
             };
-            widget(
+            let btn = widget(
                 Button::new(ui.now_t(action.label_key))
                     .kind(button_kind)
                     .size(ControlSize::Small),
@@ -398,8 +471,25 @@ fn scenario_card(ui: Ui, spec: CardSpec, in_overlay: bool) -> AnyView {
             .key(action.key)
             .on_cx(move |_, _: &Activate, cx| {
                 dispatch_card_action(ui, kind, in_overlay, cx);
-            })
-            .into_any()
+            });
+            if matches!(kind, CardActionKind::TriggerQuickInput) {
+                btn.bind(move |b: &mut Button| {
+                    let _ = ui.locale.get();
+                    let label = ui.settings.with(|s| match GlobalAction::QuickInput.get(s) {
+                        Some(hk) => ui.tr(
+                            "playbook-profiles-action-key",
+                            &[("key", hk.label(crate::ui::META_LABEL).into())],
+                        ),
+                        None => ui.now_t("playbook-profiles-action"),
+                    });
+                    if b.label != label {
+                        b.label = label;
+                    }
+                })
+                .into_any()
+            } else {
+                btn.into_any()
+            }
         })
         .collect();
 
@@ -411,19 +501,23 @@ fn scenario_card(ui: Ui, spec: CardSpec, in_overlay: bool) -> AnyView {
             .width(LengthSpec::Px(PLAYBOOK_CARD_MIN_W))
             .grow(1.0)
             .shrink(1.0)
-            .with_layout(|l| l.min_width = Some(LengthSpec::Px(PLAYBOOK_CARD_MIN_W)));
+            .with_layout(|l| {
+                l.min_width = Some(LengthSpec::Px(PLAYBOOK_CARD_MIN_W));
+                l.max_width = Some(LengthSpec::Percent(100.0));
+            });
     }
 
     widget(card)
         .key(spec.key)
         .children((
             header,
-            widget(Stack::column(0.0).gap_step(gap::step::HAIR)).children(steps),
+            widget(Stack::column(0.0).gap_step(gap::step::TIGHT)).children(steps),
             widget(
                 Stack::row(0.0)
-                    .gap_step(gap::step::TIGHT)
+                    .gap_step(gap::step::CONTROL)
                     .wrap(true)
-                    .width(LengthSpec::Fill),
+                    .width(LengthSpec::Fill)
+                    .with_layout(|l| l.row_gap = Some(LengthSpec::Px(gap::TIGHT))),
             )
             .children(buttons),
         ))
@@ -438,29 +532,44 @@ fn dispatch_card_action(
 ) {
     let mut close_overlay = || {
         if in_overlay {
-            InputPopupPanel::None.show(ui, cx);
+            InputPopupPanel::None.show(cx);
         }
     };
     match kind {
         CardActionKind::OpenStickersDrawer => {
-            InputPopupPanel::Stickers.show(ui, cx);
+            close_overlay();
+            InputPopupPanel::Stickers.show(cx);
             if !in_overlay {
                 cx.dispatch_program_all(Msg::Window(WindowMsg::Show(WindowKind::Input)));
             }
         }
         CardActionKind::OpenAssetsSettings => {
+            close_overlay();
             cx.dispatch_program_all(Msg::Window(settings_target(SettingsTarget::Assets)));
         }
         CardActionKind::PlayEffectsSample => {
+            close_overlay();
             let line = if I18N.has("playbook-effects-sample-line") {
                 ui.now_t("playbook-effects-sample-line")
             } else {
                 FALLBACK_EFFECTS_SAMPLE.to_owned()
             };
+            if !in_overlay
+                && ui
+                    .settings
+                    .with_untracked(|s| !s.overlays.display.visible && !s.output.display.enabled)
+            {
+                cx.dispatch_program_all(Msg::Notice {
+                    text: ui.now_t("wb-no-output-hint"),
+                    error: false,
+                    source: crate::msg::NoticeSource::App,
+                });
+            }
             cx.dispatch_program_all(Msg::Core(Cmd::SendMarkup(line)));
         }
         CardActionKind::OpenEffectsDrawer => {
-            InputPopupPanel::Effects.show(ui, cx);
+            close_overlay();
+            InputPopupPanel::Effects.show(cx);
             if !in_overlay {
                 cx.dispatch_program_all(Msg::Window(WindowMsg::Show(WindowKind::Input)));
             }
@@ -468,14 +577,20 @@ fn dispatch_card_action(
         CardActionKind::OpenChatWindow => {
             close_overlay();
             cx.dispatch_program_all(Msg::Chat(ChatMsg::Show));
+            if !in_overlay {
+                cx.dispatch_program_all(Msg::Window(WindowMsg::Show(WindowKind::Input)));
+            }
         }
         CardActionKind::OpenPlatformsSettings => {
+            close_overlay();
             cx.dispatch_program_all(Msg::Window(settings_target(SettingsTarget::Platforms)));
         }
         CardActionKind::ToggleSpeech => {
+            close_overlay();
             cx.dispatch_program_all(Msg::Speech(SpeechMsg::Toggle));
         }
         CardActionKind::OpenVoiceSettings => {
+            close_overlay();
             cx.dispatch_program_all(Msg::Window(settings_target(SettingsTarget::Voice)));
         }
         CardActionKind::OpenScriptWindow => {
@@ -494,6 +609,7 @@ fn dispatch_card_action(
             cx.dispatch_program_all(Msg::Script(ScriptMsg::OpenImport { edit: false }));
         }
         CardActionKind::OpenIntegrationsSettings => {
+            close_overlay();
             cx.dispatch_program_all(Msg::Window(settings_target(SettingsTarget::Integrations)));
         }
         CardActionKind::TriggerQuickInput => {
@@ -501,6 +617,7 @@ fn dispatch_card_action(
             cx.dispatch_program_all(Msg::Hotkey(GlobalAction::QuickInput));
         }
         CardActionKind::OpenProfilesSettings => {
+            close_overlay();
             cx.dispatch_program_all(Msg::Window(settings_target(SettingsTarget::Profiles)));
         }
     }

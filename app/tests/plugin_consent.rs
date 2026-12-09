@@ -3,6 +3,7 @@
 mod common;
 
 use nana_ui_devtools::agent::RuntimeAgentSession;
+use nanatype::i18n::Locale;
 use nanatype::{
     msg::{Msg, PackageMsg},
     plugins::{
@@ -10,7 +11,6 @@ use nanatype::{
     },
     ui::{self, Ui},
 };
-use nanatype_i18n::Locale;
 use nanatype_settings::{PLUGIN_CONSENT_POLICY, PluginApproval, Settings};
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
@@ -25,8 +25,8 @@ fn ui() -> Ui {
 
 fn ready(activation: &mut Activation, review: &Arc<ActivationReview>, ui: Ui) {
     let ticket = activation.request(review.id.clone(), ui);
-    assert!(ui.plugin_activation_busy.get_untracked());
-    assert!(!ui.plugin_source_trusted.get_untracked());
+    assert!(ui.plugins.activation_busy.get_untracked());
+    assert!(!ui.plugins.source_trusted.get_untracked());
     assert!(
         activation
             .complete(ticket, Ok(review.clone()), ui)
@@ -34,7 +34,7 @@ fn ready(activation: &mut Activation, review: &Arc<ActivationReview>, ui: Ui) {
             .is_none(),
         "reviewing alone never grants execution"
     );
-    assert!(!ui.plugin_activation_busy.get_untracked());
+    assert!(!ui.plugins.activation_busy.get_untracked());
 }
 
 #[test]
@@ -47,25 +47,25 @@ fn out_of_order_reviews_and_failures_never_replace_the_current_dialog() {
     let old = activation.request(review.id.clone(), ui);
     let current = activation.request(review.id.clone(), ui);
     activation.complete(old, Ok(review.clone()), ui).unwrap();
-    assert!(ui.plugin_activation.get_untracked().is_none());
-    assert!(ui.plugin_activation_busy.get_untracked());
+    assert!(ui.plugins.activation.get_untracked().is_none());
+    assert!(ui.plugins.activation_busy.get_untracked());
     activation
         .complete(current, Ok(review.clone()), ui)
         .unwrap();
-    ui.plugin_source_trusted.set(true);
+    ui.plugins.source_trusted.set(true);
     activation
         .complete(old, Err("stale error".into()), ui)
         .unwrap();
-    assert!(ui.plugin_source_trusted.get_untracked());
-    assert!(ui.plugin_activation_error.get_untracked().is_none());
-    assert_eq!(ui.plugin_activation.get_untracked(), Some(review.clone()));
+    assert!(ui.plugins.source_trusted.get_untracked());
+    assert!(ui.plugins.activation_error.get_untracked().is_none());
+    assert_eq!(ui.plugins.activation.get_untracked(), Some(review.clone()));
     // New requests clear the previous review and its checkbox immediately.
     let ticket = activation.request(review.id.clone(), ui);
-    assert!(ui.plugin_activation.get_untracked().is_none());
-    assert!(!ui.plugin_source_trusted.get_untracked());
+    assert!(ui.plugins.activation.get_untracked().is_none());
+    assert!(!ui.plugins.source_trusted.get_untracked());
     activation.cancel(ui);
     activation.complete(ticket, Ok(review), ui).unwrap();
-    assert!(ui.plugin_activation.get_untracked().is_none());
+    assert!(ui.plugins.activation.get_untracked().is_none());
 }
 
 #[test]
@@ -77,7 +77,7 @@ fn confirmation_needs_trust_and_is_single_use_even_for_identical_content() {
     let mut activation = Activation::default();
     ready(&mut activation, &review, ui);
     assert!(activation.confirm(ui).is_none());
-    ui.plugin_source_trusted.set(true);
+    ui.plugins.source_trusted.set(true);
     let (old, _) = activation.confirm(ui).unwrap();
     assert!(
         activation.confirm(ui).is_none(),
@@ -85,7 +85,7 @@ fn confirmation_needs_trust_and_is_single_use_even_for_identical_content() {
     );
     activation.cancel(ui);
     ready(&mut activation, &review, ui);
-    ui.plugin_source_trusted.set(true);
+    ui.plugins.source_trusted.set(true);
     let (current, _) = activation.confirm(ui).unwrap();
     assert_ne!(old, current);
     assert!(
@@ -100,8 +100,8 @@ fn confirmation_needs_trust_and_is_single_use_even_for_identical_content() {
             .unwrap()
             .is_none()
     );
-    assert!(ui.plugin_activation_busy.get_untracked());
-    assert!(ui.plugin_source_trusted.get_untracked());
+    assert!(ui.plugins.activation_busy.get_untracked());
+    assert!(ui.plugins.source_trusted.get_untracked());
     assert_eq!(
         activation
             .complete(current, Ok(review.clone()), ui)
@@ -114,8 +114,8 @@ fn confirmation_needs_trust_and_is_single_use_even_for_identical_content() {
             .unwrap()
             .is_none()
     );
-    assert!(!ui.plugin_activation_busy.get_untracked());
-    assert!(!ui.plugin_source_trusted.get_untracked());
+    assert!(!ui.plugins.activation_busy.get_untracked());
+    assert!(!ui.plugins.source_trusted.get_untracked());
 }
 
 #[test]
@@ -127,7 +127,7 @@ fn cancel_disable_and_catalogue_changes_discard_pending_confirmations() {
     let mut activation = Activation::default();
     for disable in [false, true] {
         ready(&mut activation, &review, ui);
-        ui.plugin_source_trusted.set(true);
+        ui.plugins.source_trusted.set(true);
         let (ticket, _) = activation.confirm(ui).unwrap();
         if disable {
             activation.cancel_for(&review.id, ui);
@@ -140,12 +140,12 @@ fn cancel_disable_and_catalogue_changes_discard_pending_confirmations() {
                 .unwrap()
                 .is_none()
         );
-        assert!(ui.plugin_activation.get_untracked().is_none());
-        assert!(!ui.plugin_activation_busy.get_untracked());
+        assert!(ui.plugins.activation.get_untracked().is_none());
+        assert!(!ui.plugins.activation_busy.get_untracked());
     }
     // Disabling a different plugin does not revoke this dialog's trust.
     ready(&mut activation, &review, ui);
-    ui.plugin_source_trusted.set(true);
+    ui.plugins.source_trusted.set(true);
     activation.cancel_for("another.plugin", ui);
     assert!(activation.confirm(ui).is_some());
 }
@@ -159,14 +159,14 @@ fn changed_content_invalid_signatures_and_worker_creation_errors_reset_trust() {
     for path in ["example.script/main.lua", "example.assets/note.txt"] {
         let before = Arc::new(review(&registry, "example.script").unwrap());
         ready(&mut activation, &before, ui);
-        ui.plugin_source_trusted.set(true);
+        ui.plugins.source_trusted.set(true);
         let (ticket, _) = activation.confirm(ui).unwrap();
         std::fs::write(dir.path().join(path), "-- changed content").unwrap();
         let current = Arc::new(review(&registry, "example.script").unwrap());
         assert!(activation.complete(ticket, Ok(current), ui).is_err());
-        assert!(ui.plugin_activation.get_untracked().is_none());
-        assert!(!ui.plugin_source_trusted.get_untracked());
-        assert!(!ui.plugin_activation_busy.get_untracked());
+        assert!(ui.plugins.activation.get_untracked().is_none());
+        assert!(!ui.plugins.source_trusted.get_untracked());
+        assert!(!ui.plugins.activation_busy.get_untracked());
         assert!(activation.confirm(ui).is_none());
     }
     let files = registry.package_files("example.script").unwrap();
@@ -185,13 +185,13 @@ fn changed_content_invalid_signatures_and_worker_creation_errors_reset_trust() {
     .unwrap();
     let before = Arc::new(review(&registry, "example.script").unwrap());
     ready(&mut activation, &before, ui);
-    ui.plugin_source_trusted.set(true);
+    ui.plugins.source_trusted.set(true);
     let (ticket, _) = activation.confirm(ui).unwrap();
     std::fs::write(script.join("main.lua"), "tampered").unwrap();
     let failed = review(&registry, "example.script").map(Arc::new);
     assert!(failed.is_err());
     assert!(activation.complete(ticket, failed, ui).is_err());
-    assert!(!ui.plugin_source_trusted.get_untracked());
+    assert!(!ui.plugins.source_trusted.get_untracked());
     // The host routes a failed background spawn to the same completion path.
     let ticket = activation.request("example.script".into(), ui);
     assert!(
@@ -199,17 +199,17 @@ fn changed_content_invalid_signatures_and_worker_creation_errors_reset_trust() {
             .complete(ticket, Err("thread creation failed".into()), ui)
             .is_err()
     );
-    assert!(!ui.plugin_activation_busy.get_untracked());
+    assert!(!ui.plugins.activation_busy.get_untracked());
     ready(&mut activation, &before, ui);
-    ui.plugin_source_trusted.set(true);
+    ui.plugins.source_trusted.set(true);
     let (ticket, _) = activation.confirm(ui).unwrap();
     assert!(
         activation
             .complete(ticket, Err("thread creation failed".into()), ui)
             .is_err()
     );
-    assert!(!ui.plugin_activation_busy.get_untracked());
-    assert!(!ui.plugin_source_trusted.get_untracked());
+    assert!(!ui.plugins.activation_busy.get_untracked());
+    assert!(!ui.plugins.source_trusted.get_untracked());
 }
 fn fixture(root: &std::path::Path) -> nanatype_theme::SkinRegistry {
     for id in ["example.script", "example.assets"] {
@@ -604,13 +604,7 @@ fn production_workers_require_approval_stop_on_changes_and_ignore_late_responses
     }
 }
 fn messages(session: &mut RuntimeAgentSession) -> Vec<Msg> {
-    session
-        .document_mut()
-        .context_mut()
-        .take_program_messages()
-        .into_iter()
-        .filter_map(|m| m.downcast::<Msg>().ok().map(|m| *m))
-        .collect()
+    common::take_msgs(session)
 }
 fn capture(
     session: &mut RuntimeAgentSession,
@@ -687,7 +681,7 @@ fn consent_panel_discloses_risks_and_needs_a_real_trusted_source_selection() {
             activation.cancel(ui);
             activation.complete(first, Ok(review.clone()), ui).unwrap();
             capture(&mut session, &captures, locale, width, "cancelled");
-            assert!(ui.plugin_activation.get_untracked().is_none());
+            assert!(ui.plugins.activation.get_untracked().is_none());
             ready(&mut activation, &review, ui);
             session.flush().unwrap();
             capture(&mut session, &captures, locale, width, "unchecked");
@@ -738,7 +732,7 @@ fn consent_panel_discloses_risks_and_needs_a_real_trusted_source_selection() {
                 .unwrap();
             assert!(session.click_node(checkbox.id).unwrap());
             session.flush().unwrap();
-            assert!(ui.plugin_source_trusted.get_untracked());
+            assert!(ui.plugins.source_trusted.get_untracked());
             assert!(
                 !session
                     .accessibility_dump()
@@ -792,7 +786,7 @@ fn consent_panel_discloses_risks_and_needs_a_real_trusted_source_selection() {
                     .is_none()
             );
             ready(&mut activation, &review, ui);
-            ui.plugin_source_trusted.set(true);
+            ui.plugins.source_trusted.set(true);
             let (ticket, _) = activation.confirm(ui).unwrap();
             assert!(
                 activation
@@ -800,7 +794,7 @@ fn consent_panel_discloses_risks_and_needs_a_real_trusted_source_selection() {
                     .is_err()
             );
             capture(&mut session, &captures, locale, width, "error");
-            assert!(!ui.plugin_source_trusted.get_untracked());
+            assert!(!ui.plugins.source_trusted.get_untracked());
             assert!(!session.accessibility_dump().iter().any(|n| {
                 n.agent_path
                     .as_deref()
@@ -825,7 +819,7 @@ fn complete_source_can_be_reviewed_without_granting_execution_consent() {
         Arc::new(Default::default()),
         Locale::EnUs,
     );
-    ui.plugin_activation.set(Some(review));
+    ui.plugins.activation.set(Some(review));
     let mut session = common::session()
         .themed(false)
         .mount(900, 1800, move || ui::plugins::activation(ui));
@@ -851,7 +845,7 @@ fn complete_source_can_be_reviewed_without_granting_execution_consent() {
             .iter()
             .any(|n| n.value.as_deref().is_some_and(|v| v == source))
     );
-    assert!(!ui.plugin_source_trusted.get_untracked());
+    assert!(!ui.plugins.source_trusted.get_untracked());
     assert!(messages(&mut session).is_empty());
 }
 
@@ -926,7 +920,7 @@ fn package_metadata_and_signature_states_are_visible_in_every_locale_and_width()
                     origin: origin.clone(),
                     integrity,
                 };
-                ui.packages.set(Arc::new(vec![row]));
+                ui.plugins.packages.set(Arc::new(vec![row]));
                 let mut session = common::session()
                     .themed(false)
                     .mount(width, 1800, move || ui::plugins::settings(ui));
@@ -982,7 +976,7 @@ fn package_metadata_and_signature_states_are_visible_in_every_locale_and_width()
                             .any(|l| l.contains("protected file was modified: main.lua"))
                     );
                 }
-                ui.plugin_activation_busy.set(true);
+                ui.plugins.activation_busy.set(true);
                 session.flush().unwrap();
                 let button = session
                     .accessibility_dump()

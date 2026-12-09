@@ -11,23 +11,26 @@ use std::path::{Path, PathBuf};
 /// Files whose look comes from the skin, or that draw no chrome.
 const SKIN_DRAWN: &[&str] = &[
     "ui/kit/",
-    "ui/dialogue.rs",
-    "ui/history.rs",
+    "ui/dialogue/",
+    "ui/history/",
     "ui/quote.rs",
     "ui/surface.rs",
     "ui/surface_painter.rs",
     "ui/materials.rs",
-    "ui/rich.rs",
+    "ui/rich/",
     "ui/overflow.rs",
     "ui/effect_uniforms.rs",
     "ui/effects.rs",
-    "ui/shader_effects.rs",
+    "ui/shader_effects/",
+    "ui/shader_guard.rs",
+    "ui/stage.rs",
     "ui/text_light.rs",
     "ui/text_scramble.rs",
     "ui/sweep.rs",
     "ui/handwriting.rs",
     "ui/motion.rs",
     "ui/pipeline.rs",
+    "ui/avatar.rs",
     "ui/link_text.rs",
     "ui/settings/pages/skin_grid.rs",
 ];
@@ -63,7 +66,18 @@ const FORBIDDEN: &[&str] = &[
     "Rgba8::rgb(",
     "Rgba8::rgba(",
     "box_shadows",
+    "SpacingStep::",
+    "LineHeightSpec::Absolute(",
+    "nana_ui::theme::space",
 ];
+
+/// Whether `line` references the legacy `space::*` theme module directly.
+fn has_raw_space_token(line: &str) -> bool {
+    line.match_indices("space::").any(|(i, _)| {
+        i == 0
+            || (!line.as_bytes()[i - 1].is_ascii_alphanumeric() && line.as_bytes()[i - 1] != b'_')
+    })
+}
 
 /// Whether `s` starts with a non-zero numeric literal (`8.0`, `12.`, `4`).
 fn nonzero_literal(s: &str) -> bool {
@@ -120,7 +134,10 @@ fn bypasses(line: &str) -> bool {
             }
         }
     }
-    FORBIDDEN.iter().any(|word| line.contains(word)) || rgba_literal(line) || lone_number(line)
+    FORBIDDEN.iter().any(|word| line.contains(word))
+        || has_raw_space_token(line)
+        || rgba_literal(line)
+        || lone_number(line)
 }
 
 /// A non-zero number standing alone as an argument (`    320.0,`): a size
@@ -136,6 +153,7 @@ fn lone_number(line: &str) -> bool {
 
 fn violations(code: &str) -> Vec<String> {
     let mut out = Vec::new();
+    let mut padding_step_depth = 0usize;
     for (n, line) in code.lines().enumerate() {
         // The unit tests at the foot of a file build fixtures, not chrome.
         if line.starts_with("#[cfg(test)]") {
@@ -147,7 +165,41 @@ fn violations(code: &str) -> Vec<String> {
         if trimmed.starts_with("//") || line.contains("// design-tokens: data") {
             continue;
         }
-        if bypasses(line) {
+        let padding_gap_violation = if let Some(start) = line.find("padding_step(") {
+            let mut depth = 0usize;
+            for ch in line[start + "padding_step".len()..].chars() {
+                match ch {
+                    '(' => depth += 1,
+                    ')' => {
+                        depth = depth.saturating_sub(1);
+                        if depth == 0 {
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            padding_step_depth = depth;
+            line[start..].contains("gap::step::")
+        } else if padding_step_depth > 0 {
+            let hit = line.contains("gap::step::");
+            for ch in line.chars() {
+                match ch {
+                    '(' => padding_step_depth += 1,
+                    ')' => {
+                        padding_step_depth = padding_step_depth.saturating_sub(1);
+                        if padding_step_depth == 0 {
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            hit
+        } else {
+            false
+        };
+        if bypasses(line) || padding_gap_violation {
             out.push(format!("{}: {}", n + 1, trimmed));
         }
     }
@@ -170,7 +222,8 @@ fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
 
 #[test]
 fn chrome_views_use_the_design_tokens() {
-    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let src = manifest.join("src");
     let mut files = Vec::new();
     sources(&src.join("ui"), &mut files);
     files.sort();
@@ -200,7 +253,12 @@ fn chrome_views_use_the_design_tokens() {
 
 /// Constructors that would give a text field NanaUI's accent focus edge
 /// instead of `kit::FIELD_FOCUS`.
-const BARE_FIELDS: &[&str] = &["TextInput::new(", "TextArea::new(", "NumberInput::new("];
+const BARE_FIELDS: &[&str] = &[
+    "TextInput::new(",
+    "TextArea::new(",
+    "NumberInput::new(",
+    "NumberInput::continuous(",
+];
 
 /// Every typing field, in the app, the editor and the shared frame, comes
 /// from `kit::text_input` / `text_area` / `number_input`, so focus shows as
@@ -209,9 +267,7 @@ const BARE_FIELDS: &[&str] = &["TextInput::new(", "TextArea::new(", "NumberInput
 fn text_fields_take_the_quiet_focus() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let mut files = Vec::new();
-    for dir in ["app/src", "editor/src", "crates/frame/src"] {
-        sources(&root.join(dir), &mut files);
-    }
+    sources(&root.join("app/src"), &mut files);
     files.sort();
     let mut report = String::new();
     for path in files {
@@ -245,6 +301,11 @@ fn the_scan_catches_what_it_should() {
         "Stack::row(8.0)",
         "text_style(13.0, 600)",
         "x.padding_xy(space::MD, 12.0)",
+        "x.padding_xy(space::MD, inset::CARD)",
+        "use nana_ui::theme::space;",
+        "x.gap_step(SpacingStep::Md)",
+        "l.line_height = Some(LineHeightSpec::Absolute(val));",
+        "x.padding_step(gap::step::TIGHT, inset::step::BAR_Y)",
         ".radius_px(6.0)",
         "IconGlyph::new(ti::X).size(16.0)",
         "l.width = Some(LengthSpec::Px(220.0));",
@@ -258,6 +319,8 @@ fn the_scan_catches_what_it_should() {
         "Stack::row(0.0)",
         "Stack::column(gap::CONTROL)",
         "x.padding_xy(inset::CARD, 0.0)",
+        "x.padding_step(inset::step::CARD, inset::step::ROW_Y)",
+        "l.line_height = Some(LineHeightSpec::Relative(1.45));",
         "IconGlyph::new(ti::X).size(icon::MD)",
         "l.width = Some(LengthSpec::Px(field::MD));",
         "l.height = Some(LengthSpec::Px(0.0));",

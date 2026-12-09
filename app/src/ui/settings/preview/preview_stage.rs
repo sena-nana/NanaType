@@ -16,17 +16,20 @@ pub(super) fn preview_stage(ui: Ui, row: SkinRow, width: Signal<f32>) -> AnyView
     dynamic(
         move || {
             (
-                ui.skin_preview
+                ui.media
+                    .skin_preview
                     .with(|p| p.as_ref().map(|p| Arc::as_ptr(p) as usize)),
                 ui.locale.get(),
             )
         },
         move |(_, locale)| {
             let current_row = ui
+                .media
                 .skins
                 .with_untracked(|rows| rows.iter().find(|r| r.id == skin_id).cloned())
                 .unwrap_or_else(|| row.clone());
             let prepared = ui
+                .media
                 .skin_preview
                 .with_untracked(|p| p.clone().filter(|p| p.shows(&current_row, locale.tag())));
             let body = match prepared.as_ref() {

@@ -32,8 +32,9 @@ foreach ($name in @("WASMOON-LICENSE", "LUA-LICENSE")) {
 foreach ($file in (Get-ChildItem (Join-Path $repoRoot "crates\theme\fonts\*.LICENSE.txt") -File | Sort-Object Name)) {
     Add-LicenseSource $file.Name $file.FullName "fonts"
 }
-# Built-in skins are compiled into the binary, so their third-party asset
-# licences (and Love Letter's modification notice) ship with it too.
+# Built-in skin assets ship in the runtime resources (the default skin is
+# also embedded as a fallback), so their third-party asset licences (and Love
+# Letter's modification notice) ship with the package.
 $builtin = Join-Path $repoRoot "crates\theme\builtin"
 $skinLicences = @(
     "love_letter\ARPHICPL.TXT", "love_letter\APL-*.txt", "love_letter\COPYING",

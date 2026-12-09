@@ -24,25 +24,30 @@ impl AvatarApp {
         }
     }
 
-    fn expressions(self, s: &Settings) -> &BTreeMap<String, String> {
+    fn settings(self, s: &Settings) -> &nanatype_settings::AvatarBridgeSettings {
         match self {
-            Self::Vts => &s.integrations.vts.expressions,
-            Self::NanaLive => &s.integrations.nanalive.expressions,
+            Self::Vts => &s.integrations.vts,
+            Self::NanaLive => &s.integrations.nanalive,
         }
+    }
+
+    fn settings_mut(self, s: &mut Settings) -> &mut nanatype_settings::AvatarBridgeSettings {
+        match self {
+            Self::Vts => &mut s.integrations.vts,
+            Self::NanaLive => &mut s.integrations.nanalive,
+        }
+    }
+
+    fn expressions(self, s: &Settings) -> &BTreeMap<String, String> {
+        &self.settings(s).expressions
     }
 
     fn expressions_mut(self, s: &mut Settings) -> &mut BTreeMap<String, String> {
-        match self {
-            Self::Vts => &mut s.integrations.vts.expressions,
-            Self::NanaLive => &mut s.integrations.nanalive.expressions,
-        }
+        &mut self.settings_mut(s).expressions
     }
 
     fn has_token(self, s: &Settings) -> bool {
-        match self {
-            Self::Vts => s.integrations.vts.token.is_some(),
-            Self::NanaLive => s.integrations.nanalive.token.is_some(),
-        }
+        self.settings(s).token.is_some()
     }
 
     fn link(self, l: &LinkStatus) -> &LinkState {
@@ -56,6 +61,25 @@ impl AvatarApp {
         match self {
             Self::Vts => &l.vts_hotkeys,
             Self::NanaLive => &l.nanalive_hotkeys,
+        }
+    }
+
+    fn section_meta(
+        self,
+    ) -> (
+        &'static str,
+        &'static str,
+        &'static str,
+        Option<&'static str>,
+    ) {
+        match self {
+            Self::Vts => ("int-vts", "int-vts-hint", "MouthOpen", None),
+            Self::NanaLive => (
+                "int-nanalive",
+                "int-nanalive-hint",
+                "ParamMouthOpenY",
+                Some("int-nanalive-mouth-param-hint"),
+            ),
         }
     }
 
@@ -93,23 +117,29 @@ pub(super) fn vts_map_row(ui: Ui, app: AvatarApp, key: String, options: Vec<Sele
     Row::inset(
         widget(
             Stack::bar(0.0)
-                .gap_step(nana_ui_core::SpacingStep::Xl)
+                .gap_step(gap::step::GROUP)
                 .padding_step(inset::step::CARD, inset::step::ROW_Y)
                 .align(AlignSpec::Center),
         )
         .children((
             widget(
                 Stack::row(0.0)
-                    .gap_step(nana_ui_core::SpacingStep::Sm)
+                    .gap_step(gap::step::TIGHT)
                     .align(AlignSpec::Center)
                     .grow(1.0)
-                    .shrink(1.0),
+                    .shrink(1.0)
+                    .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
             )
             .children((
                 crate::ui::kit::mono_tag(format!("[expr={key}]")),
                 widget(IconGlyph::new(ti::ARROW_RIGHT).size(icon::SM).decorative()),
             )),
-            widget(Stack::row(0.0).width(LengthSpec::Px(VTS_SELECT_W))).children(
+            widget(
+                Stack::row(0.0)
+                    .width(LengthSpec::Px(VTS_SELECT_W))
+                    .with_layout(|l| l.flex_shrink = Some(0.0)),
+            )
+            .children(
                 widget(
                     Select::new(Some(start))
                         .options(options)
@@ -145,12 +175,15 @@ pub(super) fn vts_mapping(ui: Ui, app: AvatarApp) -> Row {
     let (hotkey_key, empty_key, map_empty_key) = app.keys();
     let authorized = move || {
         ui.settings.with(|s| app.has_token(s))
-            && ui.links.with(|s| *app.link(s) != LinkState::NeedsAuth)
+            && ui
+                .status
+                .links
+                .with(|s| matches!(app.link(s), LinkState::Connected(_)))
     };
     let header = widget(
         Stack::bar(0.0)
-            .gap_step(nana_ui_core::SpacingStep::Xl)
-            .padding_step(inset::step::CARD, nana_ui_core::SpacingStep::Xl)
+            .gap_step(gap::step::GROUP)
+            .padding_step(inset::step::CARD, inset::step::ROW_Y)
             .align(AlignSpec::Center),
     )
     .children((
@@ -158,13 +191,15 @@ pub(super) fn vts_mapping(ui: Ui, app: AvatarApp) -> Row {
             Stack::column(0.0)
                 .gap_step(gap::step::HAIR)
                 .grow(1.0)
-                .shrink(1.0),
+                .shrink(1.0)
+                .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
         )
         .children(subheading(ui, "int-vts-map")),
         widget(
             Stack::row(0.0)
-                .gap_step(gap::step::TIGHT)
-                .align(AlignSpec::Center),
+                .gap_step(gap::step::CONTROL)
+                .align(AlignSpec::Center)
+                .with_layout(|l| l.flex_shrink = Some(0.0)),
         )
         .children((
             widget(
@@ -175,7 +210,7 @@ pub(super) fn vts_mapping(ui: Ui, app: AvatarApp) -> Row {
             widget(Stack::row(0.0))
                 .visible(move || {
                     !authorized()
-                        && (ui.links.with(|s| !app.hotkeys(s).is_empty())
+                        && (ui.status.links.with(|s| !app.hotkeys(s).is_empty())
                             || ui.settings.with(|s| !app.expressions(s).is_empty()))
                 })
                 .children(button(ui, "int-vts-authorize", move || {
@@ -191,7 +226,7 @@ pub(super) fn vts_mapping(ui: Ui, app: AvatarApp) -> Row {
     ));
     let table = dynamic(
         move || {
-            let (hotkeys, connected) = ui.links.with(|s| {
+            let (hotkeys, connected) = ui.status.links.with(|s| {
                 (
                     app.hotkeys(s).to_vec(),
                     matches!(app.link(s), LinkState::Connected(_)),
@@ -235,38 +270,35 @@ pub(super) fn vts_mapping(ui: Ui, app: AvatarApp) -> Row {
                     options.push(SelectOption::new(id.clone(), id.clone()));
                 }
             }
-            let caption = |key: &str| {
-                widget(
-                    Text::new(ui.now_t(key))
-                        .style(Type::Overline.style())
-                        .color(SemanticColorRole::Muted),
-                )
-            };
+            let caption = |key: &str| Type::Overline.view(ui.now_t(key));
             let head = widget(
                 Stack::bar(0.0)
-                    .gap_step(nana_ui_core::SpacingStep::Xl)
-                    .padding_xy(inset::CARD, 0.0)
-                    .align(AlignSpec::Center)
-                    .with_layout(|l| l.padding_bottom = Some(LengthSpec::Px(space::XS))),
+                    .gap_step(gap::step::GROUP)
+                    .padding_step(inset::step::CARD, inset::step::TIGHT)
+                    .align(AlignSpec::Center),
             )
             .children((
-                widget(Stack::row(0.0).grow(1.0)).children(caption("int-vts-map-expression")),
-                widget(Stack::row(0.0).width(LengthSpec::Px(VTS_SELECT_W)))
-                    .children(caption(hotkey_key)),
+                widget(
+                    Stack::row(0.0)
+                        .grow(1.0)
+                        .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
+                )
+                .children(caption("int-vts-map-expression")),
+                widget(
+                    Stack::row(0.0)
+                        .width(LengthSpec::Px(VTS_SELECT_W))
+                        .with_layout(|l| l.flex_shrink = Some(0.0)),
+                )
+                .children(caption(hotkey_key)),
             ));
-            let rows: Vec<Row> = markers
+            let entry_rows: Vec<Row> = markers
                 .into_iter()
                 .map(|key| vts_map_row(ui, app, key, options.clone()))
                 .collect();
-            Row::inset(
-                widget(Stack::column(0.0).with_layout(|l| {
-                    l.padding_bottom = Some(LengthSpec::Px(space::SM));
-                }))
-                .children((head, divided(rows))),
-            )
+            Row::inset(widget(Stack::column(0.0)).children((head, rows(entry_rows))))
         },
     );
-    Row::inset(widget(Stack::column(0.0)).children((header, table)))
+    Row::inset(widget(Stack::column(0.0)).children((header, crate::ui::kit::divider(), table)))
 }
 
 /// The reset choices shared by VTube Studio and NanaLive.
@@ -281,23 +313,23 @@ fn reset_options(ui: Ui) -> Vec<(String, String)> {
     )
 }
 
-/// NanaLive: its port, the hotkey mapping, lip sync and resets.
-fn nanalive_section(ui: Ui) -> AnyView {
+fn avatar_section(ui: Ui, app: AvatarApp) -> AnyView {
+    let (title_key, hint_key, mouth_placeholder, mouth_hint_key) = app.section_meta();
     toggled_section(
         ui,
         "",
         row_status(
             ui,
-            "int-nanalive",
-            Some("int-nanalive-hint"),
-            link_badge(ui, |s| &s.nanalive),
+            title_key,
+            Some(hint_key),
+            link_badge(ui, move |l| app.link(l)),
             switch(
                 ui,
-                |s| s.integrations.nanalive.enabled,
-                |s, v| s.integrations.nanalive.enabled = v,
+                move |s| app.settings(s).enabled,
+                move |s, v| app.settings_mut(s).enabled = v,
             ),
         ),
-        |s| s.integrations.nanalive.enabled,
+        move |s| app.settings(s).enabled,
         vec![
             row(
                 ui,
@@ -305,22 +337,31 @@ fn nanalive_section(ui: Ui) -> AnyView {
                 None,
                 port(
                     ui,
-                    |s| s.integrations.nanalive.port,
-                    |s, v| s.integrations.nanalive.port = v,
+                    move |s| app.settings(s).port,
+                    move |s, v| app.settings_mut(s).port = v,
                 ),
             ),
-            vts_mapping(ui, AvatarApp::NanaLive),
-            toggle_row!(ui, "int-vts-lipsync", integrations.nanalive.lip_sync),
+            vts_mapping(ui, app),
+            row(
+                ui,
+                "int-vts-lipsync",
+                None,
+                switch(
+                    ui,
+                    move |s| app.settings(s).lip_sync,
+                    move |s, v| app.settings_mut(s).lip_sync = v,
+                ),
+            ),
             row(
                 ui,
                 "int-vts-mouth-param",
-                Some("int-nanalive-mouth-param-hint"),
+                mouth_hint_key,
                 text(
                     ui,
-                    "ParamMouthOpenY".into(),
+                    mouth_placeholder.into(),
                     field::SM,
-                    |s| s.integrations.nanalive.mouth_param.clone(),
-                    |s, v| s.integrations.nanalive.mouth_param = v,
+                    move |s| app.settings(s).mouth_param.clone(),
+                    move |s, v| app.settings_mut(s).mouth_param = v,
                 ),
             ),
             row(
@@ -331,8 +372,8 @@ fn nanalive_section(ui: Ui) -> AnyView {
                     ui,
                     (0.1, 1.0, 0.05),
                     "",
-                    |s| f64::from(s.integrations.nanalive.mouth_amp),
-                    |s, v| s.integrations.nanalive.mouth_amp = v as f32,
+                    move |s| f64::from(app.settings(s).mouth_amp),
+                    move |s, v| app.settings_mut(s).mouth_amp = v as f32,
                 ),
             ),
             row(
@@ -342,9 +383,9 @@ fn nanalive_section(ui: Ui) -> AnyView {
                 select(
                     ui,
                     reset_options(ui),
-                    |s| s.integrations.nanalive.reset_expressions.key().into(),
-                    |s, v| {
-                        s.integrations.nanalive.reset_expressions =
+                    move |s| app.settings(s).reset_expressions.key().into(),
+                    move |s, v| {
+                        app.settings_mut(s).reset_expressions =
                             VtsReset::from_key(v).unwrap_or_default()
                     },
                 ),
@@ -354,161 +395,90 @@ fn nanalive_section(ui: Ui) -> AnyView {
 }
 
 pub(super) fn integrations(ui: Ui) -> AnyView {
-    widget(Stack::column(0.0).gap_step(gap::step::SECTION))
-        .children((
-            toggled_section(
-                ui,
-                "",
-                row_status(
-                    ui,
-                    "int-vts",
-                    Some("int-vts-hint"),
-                    link_badge(ui, |s| &s.vts),
-                    switch(
-                        ui,
-                        |s| s.integrations.vts.enabled,
-                        |s, v| s.integrations.vts.enabled = v,
-                    ),
-                ),
-                |s| s.integrations.vts.enabled,
-                vec![
-                    row(
-                        ui,
-                        "int-vts-port",
-                        None,
-                        port(
-                            ui,
-                            |s| s.integrations.vts.port,
-                            |s, v| s.integrations.vts.port = v,
-                        ),
-                    ),
-                    vts_mapping(ui, AvatarApp::Vts),
-                    toggle_row!(ui, "int-vts-lipsync", integrations.vts.lip_sync),
-                    row(
-                        ui,
-                        "int-vts-mouth-param",
-                        None,
-                        text(
-                            ui,
-                            "MouthOpen".into(),
-                            field::SM,
-                            |s| s.integrations.vts.mouth_param.clone(),
-                            |s, v| s.integrations.vts.mouth_param = v,
-                        ),
-                    ),
-                    row(
-                        ui,
-                        "int-vts-mouth-amp",
-                        None,
-                        slider(
-                            ui,
-                            (0.1, 1.0, 0.05),
-                            "",
-                            |s| f64::from(s.integrations.vts.mouth_amp),
-                            |s, v| s.integrations.vts.mouth_amp = v as f32,
-                        ),
-                    ),
-                    row(
-                        ui,
-                        "int-vts-reset",
-                        None,
-                        select(
-                            ui,
-                            reset_options(ui),
-                            |s| s.integrations.vts.reset_expressions.key().into(),
-                            |s, v| {
-                                s.integrations.vts.reset_expressions =
-                                    VtsReset::from_key(v).unwrap_or_default()
-                            },
-                        ),
-                    ),
-                ],
-            ),
-            nanalive_section(ui),
-        ))
-        .into_any()
+    crate::ui::kit::sections((
+        avatar_section(ui, AvatarApp::Vts),
+        avatar_section(ui, AvatarApp::NanaLive),
+    ))
 }
 
 pub(super) fn integrations_advanced(ui: Ui) -> AnyView {
-    widget(Stack::column(0.0).gap_step(gap::step::SECTION))
-        .children((
-            toggled_section(
+    crate::ui::kit::sections((
+        toggled_section(
+            ui,
+            "",
+            row_status(
                 ui,
-                "",
-                row_status(
+                "int-osc",
+                Some("int-osc-hint"),
+                link_badge(ui, |s| &s.osc),
+                switch(
                     ui,
-                    "int-osc",
-                    Some("int-osc-hint"),
-                    link_badge(ui, |s| &s.osc),
-                    switch(
-                        ui,
-                        |s| s.integrations.osc.enabled,
-                        |s, v| s.integrations.osc.enabled = v,
-                    ),
+                    |s| s.integrations.osc.enabled,
+                    |s, v| s.integrations.osc.enabled = v,
                 ),
-                |s| s.integrations.osc.enabled,
-                vec![
-                    row(
-                        ui,
-                        "int-osc-host",
-                        None,
-                        address(
-                            ui,
-                            (
-                                |s| s.integrations.osc.host.clone(),
-                                |s, v| s.integrations.osc.host = v,
-                            ),
-                            (
-                                |s| s.integrations.osc.port,
-                                |s, v| s.integrations.osc.port = v,
-                            ),
-                        ),
-                    ),
-                    row(
-                        ui,
-                        "int-osc-prefix",
-                        None,
-                        code_text(
-                            ui,
-                            "/nanatype".into(),
-                            field::SM,
-                            |s| s.integrations.osc.prefix.clone(),
-                            |s, v| s.integrations.osc.prefix = v,
-                        ),
-                    ),
-                ],
             ),
-            toggled_section(
-                ui,
-                "",
-                row_status(
+            |s| s.integrations.osc.enabled,
+            vec![
+                row(
                     ui,
-                    "int-ws",
-                    Some("int-ws-hint"),
-                    link_badge(ui, |s| &s.ws),
-                    switch(
-                        ui,
-                        |s| s.integrations.websocket.enabled,
-                        |s, v| s.integrations.websocket.enabled = v,
-                    ),
-                ),
-                |s| s.integrations.websocket.enabled,
-                vec![row(
-                    ui,
-                    "int-ws-port",
+                    "int-osc-host",
                     None,
-                    port(
+                    address(
                         ui,
-                        |s| s.integrations.websocket.port,
-                        |s, v| {
-                            // Below 1024 needs admin rights; keep the last good port.
-                            if v >= 1024 {
-                                s.integrations.websocket.port = v;
-                            }
-                        },
+                        (
+                            |s| s.integrations.osc.host.clone(),
+                            |s, v| s.integrations.osc.host = v,
+                        ),
+                        (
+                            |s| s.integrations.osc.port,
+                            |s, v| s.integrations.osc.port = v,
+                        ),
                     ),
-                )],
+                ),
+                row(
+                    ui,
+                    "int-osc-prefix",
+                    None,
+                    code_text(
+                        ui,
+                        "/nanatype".into(),
+                        field::SM,
+                        |s| s.integrations.osc.prefix.clone(),
+                        |s, v| s.integrations.osc.prefix = v,
+                    ),
+                ),
+            ],
+        ),
+        toggled_section(
+            ui,
+            "",
+            row_status(
+                ui,
+                "int-ws",
+                Some("int-ws-hint"),
+                link_badge(ui, |s| &s.ws),
+                switch(
+                    ui,
+                    |s| s.integrations.websocket.enabled,
+                    |s, v| s.integrations.websocket.enabled = v,
+                ),
             ),
-        ))
-        .into_any()
+            |s| s.integrations.websocket.enabled,
+            vec![row(
+                ui,
+                "int-ws-port",
+                None,
+                port(
+                    ui,
+                    |s| s.integrations.websocket.port,
+                    |s, v| {
+                        // Below 1024 needs admin rights; keep the last good port.
+                        if v >= 1024 {
+                            s.integrations.websocket.port = v;
+                        }
+                    },
+                ),
+            )],
+        ),
+    ))
 }

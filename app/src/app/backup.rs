@@ -6,7 +6,6 @@
 //! `settings.previous.json`, so "Restore previous settings" undoes it.
 //! Secrets stay in the system's secret store throughout.
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use nanatype_settings::{
     GeometryStore, ImportError, ImportMode, Incoming, LoadNote, PREVIOUS_FILE, PROFILE_DIR,
@@ -14,8 +13,8 @@ use nanatype_settings::{
 };
 
 use super::App;
+use crate::bg::background;
 use crate::msg::{BackupMsg, FileTarget, GlobalAction, Msg, ProfileMsg, Shortcut};
-use crate::plugins::background;
 
 /// Where imported avatars are written, under the data folder.
 const AVATAR_DIR: &str = "avatars";
@@ -69,6 +68,7 @@ fn section_key(section: &str) -> &'static str {
         "hotkeys" => "backup-section-hotkeys",
         "output" => "backup-section-output",
         "integrations" => "backup-section-integrations",
+        "lyrics" => "backup-section-lyrics",
         "assets" => "backup-section-assets",
         "update" => "backup-section-update",
         _ => "backup-section-enabled-plugins",
@@ -134,9 +134,8 @@ impl App {
     }
 
     fn edit_backup_view(&self, f: impl FnOnce(&mut View)) {
-        let mut view = (*self.ui.backup.get_untracked()).clone();
-        f(&mut view);
-        self.ui.backup.set(Arc::new(view));
+        use crate::ui::EditShared;
+        self.ui.settings_ui.backup.edit(f);
     }
 
     /// Settings from a newer NanaType are read-only: nothing replaces them.
@@ -259,7 +258,7 @@ impl App {
                 }
                 let path = self.previous_path();
                 background("settings-restore", &self.ctx, move || {
-                    let loaded = nanatype_settings::load_settings(&path, None);
+                    let loaded = nanatype_settings::load_settings(&path);
                     let result = match loaded.note {
                         LoadNote::Loaded | LoadNote::Migrated { .. } => Ok(Box::new(loaded.value)),
                         LoadNote::Fresh => Err(path.display().to_string()),

@@ -14,7 +14,7 @@ fn scanned_ink_loads_from_embedded_and_inherited_skin_files() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../target/skin-artwork-test")
         .join(std::process::id().to_string());
-    nanatype::services::media::init(&root.join("data")).unwrap();
+    nanatype::media::init(&root.join("data")).unwrap();
     let mut registry = SkinRegistry::new(Some(root.join("skins")), env!("CARGO_PKG_VERSION"));
     let loaded = registry.load("nanatype.ink").unwrap();
     let urls = nanatype::assets::skin_urls(&*loaded.files);
@@ -33,7 +33,7 @@ fn scanned_ink_loads_from_embedded_and_inherited_skin_files() {
         );
         assert_eq!(copy_urls.get(&reference), Some(url));
     }
-    for row in nanatype::ui::skin_rows(&registry, nanatype_i18n::Locale::ZhCn) {
+    for row in nanatype::ui::skin_rows(&registry, nanatype::i18n::Locale::ZhCn) {
         if row.id == "my-ink" || row.id == "nanatype.ink" {
             for (_, path, kind) in row.skin.as_ref().unwrap().referenced_files() {
                 if matches!(

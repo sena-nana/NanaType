@@ -33,18 +33,18 @@ NanaType 是为虚拟主播做的直播打字机。你在输入框里打字，�
 <p align="center">
   <img src=".github/readme/skins.png" alt="内置皮肤一览" width="100%">
   <br>
-  <sub>29 套内置皮肤中的 12 套，均为实际 GPU 渲染</sub>
+  <sub>28 套内置皮肤中的 12 套，均为实际 GPU 渲染</sub>
 </p>
 
 ## ✨ 功能
 
 <table>
   <tr>
-    <td width="50%" valign="top"><h4>⌨️ 所见即所得的输入框</h4>在皮肤预览里直接编辑，换行与直播画面完全一致。支持加粗、上色、描边、注音、动效和节奏，也能切到标记源码；右侧栏放命令、表情包和常用短语。</td>
+    <td width="50%" valign="top"><h4>⌨️ IM 式打字机工作台</h4>现代化的聊天输入工作台，顶部栏一键切换皮肤外观、角色、OBS 输出与玩法指南；支持加粗、上色、描边、注音、动效与快捷弹窗里的命令、表情包和常用短语，并与上方实时弹幕区同屏协作。</td>
     <td width="50%" valign="top"><h4>🎬 打字机展示框</h4>透明叠加窗口逐字揭示台词，支持停顿、翻页、震屏、音效和立绘差分。可选“编辑后发送”，或让展示框实时镜像正在输入的字。</td>
   </tr>
   <tr>
-    <td valign="top"><h4>🎨 29 套内置皮肤</h4>从情书、蜡笔画、羊皮纸到终端、掌机像素和 Echo-Live 样式。皮肤是统一格式的 <code>.ntpkg</code> 包，也可以制作自己的皮肤和插件。</td>
+    <td valign="top"><h4>🎨 28 套内置皮肤</h4>从情书、蜡笔画、羊皮纸到终端、掌机像素和 Echo-Live 样式。皮肤是统一格式的 <code>.ntpkg</code> 包，也可以制作自己的皮肤和插件。</td>
     <td valign="top"><h4>📺 直接接入 OBS</h4>Windows 用 Spout2，macOS 用 Syphon，共享 GPU 纹理。展示框、历史记录和独立弹幕可分别输出，也可以捕获透明窗口。</td>
   </tr>
   <tr>
@@ -58,7 +58,7 @@ NanaType 是为虚拟主播做的直播打字机。你在输入框里打字，�
 </table>
 
 <p align="center">
-  <img src=".github/readme/input.png" alt="输入框：停顿、等待、音效等标记以内联标签显示，右侧为控制面板" width="88%">
+  <img src=".github/readme/input.png" alt="输入框：支持加粗、动效与快捷弹窗，以及实时弹幕同屏交互" width="88%">
   <br>
   <sub>输入框：停顿、继续、音效等标记显示为内联标签，与展示框换行一致</sub>
 </p>
@@ -66,7 +66,7 @@ NanaType 是为虚拟主播做的直播打字机。你在输入框里打字，�
 ## 🚀 快速开始
 
 1. 从 [Releases](https://github.com/sena-nana/NanaType/releases) 下载 Windows 安装包 / 便携包，或 macOS `.dmg`。
-2. 启动后输入框出现在屏幕下方，展示框与历史记录是透明叠加层。
+2. 启动后展示框与历史记录出现在屏幕左上方，输入框在屏幕下方；展示框和历史记录为透明叠加层。
 3. 打字，按 **Enter** 发送（**Shift+Enter** 换行）。展示框开始逐字播放。
 4. 在 OBS 里添加 *Spout2 Capture*（Windows）或 *Syphon Client*（macOS），选择 `NanaType Display`，合成模式选 *Premultiplied Alpha*。
 
@@ -92,7 +92,7 @@ NanaType 是为虚拟主播做的直播打字机。你在输入框里打字，�
 
 ## ✍️ 台词标记
 
-工具栏做的每一处效果都保存为 BBCode 风格的标记，源码模式、快捷短语和模板通用：
+工具栏做的每一处效果都保存为 BBCode 风格的标记，快捷短语和模板通用：
 
 ```text
 [@auto=1500]大家好！[wait=400][b][color=#e86a92]今天[/color][/b]也来[wave]打字[/wave]啦～

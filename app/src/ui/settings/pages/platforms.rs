@@ -5,8 +5,7 @@ use super::*;
 use crate::msg::WindowMsg;
 
 use crate::ui::sources::PlatformTab;
-use nana_ui::runtime::view::segmented_option;
-use nana_ui::runtime::{SegmentedControl, SegmentedOptionChosen};
+use nana_ui::runtime::Chip;
 
 /// The platform switch, shown in the page header.
 pub(super) fn tabs(ui: Ui) -> AnyView {
@@ -14,18 +13,26 @@ pub(super) fn tabs(ui: Ui) -> AnyView {
         .iter()
         .copied()
         .map(|platform| {
-            segmented_option(ui.now_t(platform.label_key()))
-                .selected(move || ui.platform_tab.get() == platform)
-                .on_cx(move |_, _: &SegmentedOptionChosen, cx| {
-                    cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsPlatform(platform)))
-                })
-                .into_any()
+            widget(
+                Chip::new(ui.now_t(platform.label_key()))
+                    .selected(ui.settings_ui.platform_tab.get_untracked() == platform)
+                    .size(ControlSize::Small),
+            )
+            .key(format!("settings-platform-tab-{}", platform.label_key()))
+            .bind(move |c: &mut Chip| {
+                c.selected = ui.settings_ui.platform_tab.get() == platform;
+            })
+            .on_cx(move |_, _: &Activate, cx| {
+                cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsPlatform(platform)))
+            })
+            .into_any()
         })
         .collect();
     widget(
-        SegmentedControl::new()
-            .size(ControlSize::Small)
-            .label(ui.now_t("settings-platforms")),
+        Stack::row(0.0)
+            .gap_step(gap::step::TIGHT)
+            .wrap(true)
+            .align(AlignSpec::Center),
     )
     .key("settings-platform-tabs")
     .children(options)
@@ -33,11 +40,30 @@ pub(super) fn tabs(ui: Ui) -> AnyView {
 }
 
 pub(super) fn platforms(ui: Ui) -> AnyView {
-    widget(Stack::column(0.0).gap_step(gap::step::SECTION))
+    widget(Stack::column(0.0).gap_step(gap::step::GROUP))
         .children((
             tabs(ui),
+            widget(
+                Stack::row(0.0)
+                    .width(LengthSpec::Fill)
+                    .padding_step(inset::step::CARD, inset::step::ROW_Y),
+            )
+            .children(
+                widget(
+                    Text::new("")
+                        .style(Type::Caption.style())
+                        .color(SemanticColorRole::Muted)
+                        .width(LengthSpec::Fill),
+                )
+                .bind(move |t: &mut Text| {
+                    let text = ui.tr("platforms-exclusive-hint", &[]);
+                    if t.value != text {
+                        t.value = text;
+                    }
+                }),
+            ),
             dynamic(
-                move || ui.platform_tab.get(),
+                move || ui.settings_ui.platform_tab.get(),
                 move |platform| {
                     let body = crate::ui::sources::platform_page(ui, *platform);
                     let plat = *platform;
@@ -61,9 +87,7 @@ pub(super) fn platforms(ui: Ui) -> AnyView {
                                 crate::ui::bilibili::comet_advanced(ui),
                             ))
                     });
-                    widget(Stack::column(0.0).gap_step(gap::step::SECTION))
-                        .children((body, adv))
-                        .into_any()
+                    crate::ui::kit::sections((body, adv))
                 },
             ),
         ))

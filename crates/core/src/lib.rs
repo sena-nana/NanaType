@@ -24,7 +24,9 @@ mod tests;
 pub use crate::core::{Cmd, Core, CueBatch, Effects, Event, UiSound, Wake};
 pub use config::{CoreConfig, DEFAULT_TYPING_VARIANTS, SkinCapabilities};
 pub use draft::Draft;
-pub use view::{DisplayExit, DisplayView, HistoryRow, Reveal, SegmentReveal, ShakeView};
+pub use view::{
+    DisplayExit, DisplayView, HistoryRow, PlaybackStatus, Reveal, SegmentReveal, ShakeView,
+};
 
 /// Milliseconds on the host's monotonic clock.
 pub type Millis = u64;

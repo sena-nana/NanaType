@@ -10,12 +10,12 @@ use nana_ui::{
     RenderTargetId, ScenePaintViewport, SceneWgpuPainter, wgpu,
 };
 use nana_ui_devtools::agent::RuntimeAgentSession;
+use nanatype::i18n::Locale;
 use nanatype::{
     clock,
     ui::{Ui, dialogue, history, shader_effects, sweep},
 };
 use nanatype_core::{Cmd, Core};
-use nanatype_i18n::Locale;
 use nanatype_theme::SkinRegistry;
 use std::{
     sync::Arc,
@@ -321,7 +321,7 @@ fn output_isolation(g: &GpuContext) {
 fn main() {
     let out = std::path::PathBuf::from(std::env::args().nth(1).expect("output JSON"));
     std::fs::create_dir_all(out.parent().unwrap()).unwrap();
-    nanatype::services::media::init(&out.parent().unwrap().join("media")).unwrap();
+    nanatype::media::init(&out.parent().unwrap().join("media")).unwrap();
     let registry = SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
     let ids: Vec<_> = registry.entries().iter().map(|e| e.id.clone()).collect();
     let base = registry.load("nanatype.halo").unwrap();

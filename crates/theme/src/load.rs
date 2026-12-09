@@ -143,17 +143,27 @@ pub struct LayeredFiles {
     layers: Vec<Arc<dyn SkinFiles>>,
 }
 
-impl SkinFiles for LayeredFiles {
-    fn file_len(&self, path: &str) -> Result<u64, FileError> {
+impl LayeredFiles {
+    fn try_layers<T>(
+        &self,
+        path: &str,
+        f: impl Fn(&dyn SkinFiles, &str) -> Result<T, FileError>,
+    ) -> Result<T, FileError> {
         let mut last = FileError::Missing(path.to_owned());
         for layer in &self.layers {
-            match layer.file_len(path) {
-                Ok(len) => return Ok(len),
+            match f(&**layer, path) {
+                Ok(v) => return Ok(v),
                 Err(FileError::Missing(p)) => last = FileError::Missing(p),
                 Err(e) => return Err(e),
             }
         }
         Err(last)
+    }
+}
+
+impl SkinFiles for LayeredFiles {
+    fn file_len(&self, path: &str) -> Result<u64, FileError> {
+        self.try_layers(path, |l, p| l.file_len(p))
     }
 
     fn exists(&self, path: &str) -> bool {
@@ -161,27 +171,11 @@ impl SkinFiles for LayeredFiles {
     }
 
     fn read(&self, path: &str) -> Result<Vec<u8>, FileError> {
-        let mut last = FileError::Missing(path.to_owned());
-        for layer in &self.layers {
-            match layer.read(path) {
-                Ok(bytes) => return Ok(bytes),
-                Err(FileError::Missing(p)) => last = FileError::Missing(p),
-                Err(e) => return Err(e),
-            }
-        }
-        Err(last)
+        self.try_layers(path, |l, p| l.read(p))
     }
 
     fn hash_file(&self, path: &str) -> Result<[u8; 32], FileError> {
-        let mut last = FileError::Missing(path.to_owned());
-        for layer in &self.layers {
-            match layer.hash_file(path) {
-                Ok(hash) => return Ok(hash),
-                Err(FileError::Missing(p)) => last = FileError::Missing(p),
-                Err(e) => return Err(e),
-            }
-        }
-        Err(last)
+        self.try_layers(path, |l, p| l.hash_file(p))
     }
 
     fn root(&self) -> Option<&std::path::Path> {
@@ -559,7 +553,7 @@ fn load_impl(
             for (k, v) in base_meta {
                 if !matches!(
                     k.as_str(),
-                    "id" | "version" | "name" | "description" | "author" | "license" | "preview"
+                    "id" | "version" | "name" | "description" | "author" | "license"
                 ) {
                     own.entry(k.clone()).or_insert_with(|| v.clone());
                 }
@@ -568,15 +562,7 @@ fn load_impl(
         merged.insert("meta".into(), Value::Table(own));
     } else if let Some(Value::Table(meta)) = merged.get_mut("meta") {
         let own = raw.get("meta").and_then(Value::as_table);
-        for key in [
-            "id",
-            "version",
-            "name",
-            "description",
-            "author",
-            "license",
-            "preview",
-        ] {
+        for key in ["id", "version", "name", "description", "author", "license"] {
             match own.and_then(|m| m.get(key)) {
                 Some(v) => {
                     meta.insert(key.into(), v.clone());
@@ -641,9 +627,7 @@ fn load_impl(
     crate::params::finish(&mut skin, sites, app_version, &mut diagnostics);
     diagnostics.extend(crate::pipeline::validate(&skin, crate::PROCESSORS));
     if prepare_shaders {
-        crate::pipeline::bind(&mut skin, &*files, true, &mut diagnostics);
-        crate::wgsl::load_shaders(&mut skin, &*files, &mut diagnostics);
-        crate::wgsl::load_materials(&mut skin, &*files, &mut diagnostics);
+        prepare_gpu(&mut skin, &*files, true, &mut diagnostics);
     }
     if diagnostics.iter().any(|d| d.severity == Severity::Error) {
         diagnostics.sort_by_key(|d| std::cmp::Reverse(d.severity));
@@ -691,7 +675,6 @@ pub(crate) fn validate_values(skin: &Skin, app_version: &str, out: &mut Vec<Skin
     }
 
     let d = &skin.dialogue;
-    let in_range = |v: f32, lo: f32, hi: f32| v.is_finite() && (lo..=hi).contains(&v);
     if let Some(spec) = &d.responsive {
         if spec.rules.len() > 16 {
             out.push(SkinDiagnostic::error(
@@ -963,6 +946,17 @@ pub const SKIN_TAGS: &[&str] = &[
     "elegant",
     "minimal",
 ];
+
+pub(crate) fn prepare_gpu(
+    skin: &mut Skin,
+    files: &dyn SkinFiles,
+    strict_pipeline_data: bool,
+    diagnostics: &mut Vec<SkinDiagnostic>,
+) {
+    crate::pipeline::bind(skin, files, strict_pipeline_data, diagnostics);
+    crate::wgsl::load_shaders(skin, files, diagnostics);
+    crate::wgsl::load_materials(skin, files, diagnostics);
+}
 
 fn in_range(v: f32, lo: f32, hi: f32) -> bool {
     v.is_finite() && (lo..=hi).contains(&v)

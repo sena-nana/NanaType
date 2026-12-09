@@ -21,6 +21,7 @@ mod general;
 mod history;
 mod hotkeys;
 mod integrations;
+mod lyrics;
 mod output;
 mod platforms;
 mod playback;
@@ -33,34 +34,65 @@ mod windows;
 
 pub use self::about::font_licence_panel;
 pub use self::hotkeys::action_name;
+pub(crate) use self::output::spout_plugin;
 pub use self::profiles::import_dialog;
 
-use self::about::{controls, icon_action};
+use self::about::controls;
+
+fn active_circle_button(
+    ui: Ui,
+    active: bool,
+    active_key: &str,
+    inactive_key: &str,
+    on_activate: impl Fn() -> Msg + Send + 'static,
+) -> AnyView {
+    let key = if active { active_key } else { inactive_key };
+    let glyph = if active { ti::CIRCLE_CHECK } else { ti::CIRCLE };
+    widget(
+        IconButton::new(glyph, ui.now_t(key))
+            .size(ControlSize::Small)
+            .selected(active)
+            .with_tooltip(ui.now_t(key)),
+    )
+    .on_cx(move |_, _: &Activate, cx| {
+        if !active {
+            cx.dispatch_program_all(on_activate());
+        }
+    })
+    .into_any()
+}
+
+fn icon_action(
+    ui: Ui,
+    key: &str,
+    glyph: nana_ui::runtime::Icon,
+    msg: impl Fn() -> Msg + Send + 'static,
+) -> AnyView {
+    crate::ui::kit::icon_action(glyph, ui.now_t(key), true, msg)
+}
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::i18n::Locale;
 use nana_ui::ButtonKind;
 use nana_ui::icons_tabler as ti;
 use nana_ui::runtime::view::{AnyView, IntoView, Signal, dynamic, signal, widget};
 use nana_ui::runtime::{
-    ActionMenu, ActionMenuItem, Activate, Button, Chip, ColorChanged, ColorField, IconButton,
-    IconGlyph, ListItem, PopoverClosed, PopoverToggled, ScrollAxes, ScrollView, Select,
-    SelectChanged, SelectOption, Stack, StatusBadge, Switch, Text, TextChanged, ToggleChanged,
+    ActionMenu, ActionMenuItem, Activate, Button, Chip, ColorChanged, IconButton, IconGlyph,
+    ListItem, PopoverClosed, PopoverToggled, ScrollAxes, ScrollView, Select, SelectChanged,
+    SelectOption, Stack, StatusBadge, Switch, Text, TextChanged, ToggleChanged,
 };
-use nana_ui::theme::space;
 use nana_ui_core::{
-    AlignSpec, BackgroundImage, JustifySpec, LengthSpec, OverflowSpec, PositionSpec, RadiusTier,
-    SemanticColorMix, SemanticColorRole,
+    AlignSpec, JustifySpec, LengthSpec, PositionSpec, RadiusTier, SemanticColorMix,
+    SemanticColorRole,
 };
 use nana_ui_core::{ControlSize, StatusTone};
-use nanatype_i18n::Locale;
 use nanatype_model::{AfterLine, EntranceKind, Overflow, Rgba8, VtsReset};
 use nanatype_playback::QueuePolicy;
 use nanatype_settings::{
     CaptureBackground, ChromeMode, ContrastMode, HideLatest, HistoryDirection, HistorySync,
-    InputKey, InputMode, InputPresence, KeystrokeScheme, Lock, NameSide, QuickPhrase, Refusal,
-    Settings,
+    InputKey, InputMode, InputPresence, Lock, NameSide, QuickPhrase, Refusal, Settings,
 };
 
 use super::Page;
@@ -78,11 +110,8 @@ fn subtabs_bar(ui: Ui, page: Page, tab_keys: &[&'static str]) -> AnyView {
         .enumerate()
         .map(|(idx, &key)| {
             segmented_option(ui.now_t(key))
-                .selected(move || ui.settings_subtab.get() == idx)
+                .selected(move || ui.settings_ui.subtab.get() == idx)
                 .on_cx(move |_, _: &SegmentedOptionChosen, cx| {
-                    ui.settings_subtab.set(idx);
-                    ui.settings_advanced_open.set(false);
-                    ui.skins_library.set_if_changed(false);
                     cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
                         page,
                         subtab: idx,
@@ -103,7 +132,7 @@ fn subtabs_bar(ui: Ui, page: Page, tab_keys: &[&'static str]) -> AnyView {
 }
 
 pub fn page(ui: Ui, page: Page) -> AnyView {
-    let sub = ui.settings_subtab.get_untracked();
+    let sub = ui.settings_ui.subtab.get_untracked();
     let body: AnyView = match page {
         Page::General => general::general(ui),
         Page::RolesProfiles => general::roles_profiles_page(ui),
@@ -111,65 +140,56 @@ pub fn page(ui: Ui, page: Page) -> AnyView {
             let content = if sub == 1 {
                 hotkeys::hotkeys(ui)
             } else {
-                widget(Stack::column(0.0).gap_step(gap::step::SECTION))
-                    .children((
-                        general::input_page(ui),
-                        text_match::text_match(ui),
-                        collapsible_advanced(
+                crate::ui::kit::sections((
+                    general::input_page(ui),
+                    text_match::text_match(ui),
+                    collapsible_advanced(
+                        ui,
+                        "settings-advanced-title",
+                        section(
                             ui,
-                            "settings-advanced-title",
-                            section(
-                                ui,
-                                "",
-                                vec![
-                                    general::mirror_stagger_row(ui),
-                                    text_match::skip_symbols_row(ui),
-                                ],
-                            ),
+                            "",
+                            vec![
+                                general::mirror_stagger_row(ui),
+                                text_match::skip_symbols_row(ui),
+                            ],
                         ),
-                    ))
-                    .into_any()
-            };
-            widget(Stack::column(0.0).gap_step(gap::step::SECTION))
-                .children((
-                    subtabs_bar(ui, Page::TypingHotkeys, Page::TypingHotkeys.subtabs()),
-                    content,
+                    ),
                 ))
-                .into_any()
+            };
+            crate::ui::kit::sections((
+                subtabs_bar(ui, Page::TypingHotkeys, Page::TypingHotkeys.subtabs()),
+                content,
+            ))
         }
         Page::LookPlayback => {
-            if sub == 0 && ui.skins_library.get_untracked() {
+            if sub == 0 && ui.settings_ui.skins_library.get_untracked() {
                 skins::library(ui)
             } else {
                 let content = match sub {
                     1 => playback::playback(ui),
-                    2 => widget(Stack::column(0.0).gap_step(gap::step::SECTION))
-                        .children((
-                            windows::windows(ui),
-                            collapsible_advanced(
-                                ui,
-                                "settings-advanced-title",
-                                windows::windows_advanced(ui),
-                            ),
-                        ))
-                        .into_any(),
-                    _ => widget(Stack::column(0.0).gap_step(gap::step::SECTION))
-                        .children((
-                            skins::skins(ui),
-                            collapsible_advanced(
-                                ui,
-                                "settings-advanced-title",
-                                skins::skins_advanced(ui),
-                            ),
-                        ))
-                        .into_any(),
+                    2 => playback::sound(ui),
+                    3 => crate::ui::kit::sections((
+                        windows::windows(ui),
+                        collapsible_advanced(
+                            ui,
+                            "settings-advanced-title",
+                            windows::windows_advanced(ui),
+                        ),
+                    )),
+                    _ => crate::ui::kit::sections((
+                        skins::skins(ui),
+                        collapsible_advanced(
+                            ui,
+                            "settings-advanced-title",
+                            skins::skins_advanced(ui),
+                        ),
+                    )),
                 };
-                widget(Stack::column(0.0).gap_step(gap::step::SECTION))
-                    .children((
-                        subtabs_bar(ui, Page::LookPlayback, Page::LookPlayback.subtabs()),
-                        content,
-                    ))
-                    .into_any()
+                crate::ui::kit::sections((
+                    subtabs_bar(ui, Page::LookPlayback, Page::LookPlayback.subtabs()),
+                    content,
+                ))
             }
         }
         Page::AssetsVoice => {
@@ -177,82 +197,67 @@ pub fn page(ui: Ui, page: Page) -> AnyView {
             let content = if sub == 1 {
                 speech::settings(ui)
             } else {
-                widget(Stack::column(0.0).gap_step(gap::step::SECTION))
-                    .children((
-                        assets::assets(ui),
-                        collapsible_advanced(
-                            ui,
-                            "settings-advanced-title",
-                            assets::assets_advanced(ui),
-                        ),
-                    ))
-                    .into_any()
-            };
-            widget(Stack::column(0.0).gap_step(gap::step::SECTION))
-                .children((
-                    subtabs_bar(ui, Page::AssetsVoice, Page::AssetsVoice.subtabs()),
-                    content,
+                crate::ui::kit::sections((
+                    assets::assets(ui),
+                    collapsible_advanced(
+                        ui,
+                        "settings-advanced-title",
+                        assets::assets_advanced(ui),
+                    ),
                 ))
-                .into_any()
+            };
+            crate::ui::kit::sections((
+                subtabs_bar(ui, Page::AssetsVoice, Page::AssetsVoice.subtabs()),
+                content,
+            ))
         }
         Page::DanmakuHistory => {
             let content = match sub {
                 1 => chat_panel::chat_panel(ui),
-                2 => widget(Stack::column(0.0).gap_step(gap::step::SECTION))
-                    .children((
-                        history::history(ui),
-                        collapsible_advanced(
-                            ui,
-                            "settings-advanced-title",
-                            history::history_advanced(ui),
-                        ),
-                    ))
-                    .into_any(),
+                2 => crate::ui::kit::sections((
+                    history::history(ui),
+                    collapsible_advanced(
+                        ui,
+                        "settings-advanced-title",
+                        history::history_advanced(ui),
+                    ),
+                )),
                 _ => platforms::platforms(ui),
             };
-            widget(Stack::column(0.0).gap_step(gap::step::SECTION))
-                .children((
-                    subtabs_bar(ui, Page::DanmakuHistory, Page::DanmakuHistory.subtabs()),
-                    content,
-                ))
-                .into_any()
+            crate::ui::kit::sections((
+                subtabs_bar(ui, Page::DanmakuHistory, Page::DanmakuHistory.subtabs()),
+                content,
+            ))
         }
         Page::StreamExtend => {
             let content = match sub {
-                1 => widget(Stack::column(0.0).gap_step(gap::step::SECTION))
-                    .children((
-                        integrations::integrations(ui),
-                        collapsible_advanced(
-                            ui,
-                            "settings-advanced-title",
-                            integrations::integrations_advanced(ui),
-                        ),
-                    ))
-                    .into_any(),
+                1 => crate::ui::kit::sections((
+                    integrations::integrations(ui),
+                    collapsible_advanced(
+                        ui,
+                        "settings-advanced-title",
+                        integrations::integrations_advanced(ui),
+                    ),
+                )),
                 2 => crate::ui::plugins::settings(ui),
-                _ => widget(Stack::column(0.0).gap_step(gap::step::SECTION))
-                    .children((
-                        output::output(ui),
-                        collapsible_advanced(
-                            ui,
-                            "settings-advanced-title",
-                            output::output_advanced(ui),
-                        ),
-                    ))
-                    .into_any(),
+                3 => lyrics::lyrics(ui),
+                _ => crate::ui::kit::sections((
+                    output::output(ui),
+                    collapsible_advanced(
+                        ui,
+                        "settings-advanced-title",
+                        output::output_advanced(ui),
+                    ),
+                )),
             };
-            widget(Stack::column(0.0).gap_step(gap::step::SECTION))
-                .children((
-                    subtabs_bar(ui, Page::StreamExtend, Page::StreamExtend.subtabs()),
-                    content,
-                ))
-                .into_any()
+            crate::ui::kit::sections((
+                subtabs_bar(ui, Page::StreamExtend, Page::StreamExtend.subtabs()),
+                content,
+            ))
         }
         Page::About => about::about(ui),
     };
-    widget(Stack::column(0.0).gap_step(gap::step::SECTION))
-        .children(body)
-        .into_any()
+    body
 }
 
 /// The open page's title key.
@@ -264,23 +269,23 @@ pub fn title_key(_ui: Ui, page: Page) -> &'static str {
 /// key and its back button's label key.
 pub fn subpage(ui: Ui, page: Page) -> Option<(&'static str, &'static str)> {
     (page == Page::LookPlayback
-        && ui.settings_subtab.get_untracked() == 0
-        && ui.skins_library.get_untracked())
+        && ui.settings_ui.subtab.get_untracked() == 0
+        && ui.settings_ui.skins_library.get_untracked())
     .then_some(("skins-library", "skins-library-back"))
 }
 
 /// Back from the page under `page` to `page` itself.
 pub fn close_subpage(ui: Ui, page: Page) {
     if page == Page::LookPlayback {
-        ui.skins_library.set(false);
+        ui.settings_ui.skins_library.set(false);
     }
 }
 
 /// The open page's page-wide actions, shown in its header.
 pub fn actions(ui: Ui, page: Page) -> Option<AnyView> {
-    let sub = ui.settings_subtab.get_untracked();
+    let sub = ui.settings_ui.subtab.get_untracked();
     match page {
-        Page::LookPlayback if sub == 0 && ui.skins_library.get_untracked() => {
+        Page::LookPlayback if sub == 0 && ui.settings_ui.skins_library.get_untracked() => {
             Some(tool(ui, ti::DOWNLOAD, "skins-import", || {
                 Msg::PickFile(FileTarget::ImportSkin)
             }))
@@ -289,18 +294,10 @@ pub fn actions(ui: Ui, page: Page) -> Option<AnyView> {
         Page::DanmakuHistory if sub == 1 => Some(tool(ui, ti::MESSAGES, "chat-open-panel", || {
             Msg::Chat(ChatMsg::Show)
         })),
-        Page::DanmakuHistory if sub == 2 => Some(
-            widget(
-                Stack::row(0.0)
-                    .gap_step(gap::step::TIGHT)
-                    .align(AlignSpec::Center),
-            )
-            .children((
-                history::page_link(ui, Page::LookPlayback, 2, "settings-subtab-windows"),
-                history::page_link(ui, Page::StreamExtend, 0, "settings-subtab-output"),
-            ))
-            .into_any(),
-        ),
+        Page::DanmakuHistory if sub == 2 => Some(crate::ui::kit::hstack((
+            history::page_link(ui, Page::LookPlayback, 3, "settings-subtab-windows"),
+            history::page_link(ui, Page::StreamExtend, 0, "settings-subtab-output"),
+        ))),
         Page::StreamExtend if sub == 0 => Some(tool(ui, ti::PLAYER_PLAY, "output-sample", || {
             Msg::PlaySample
         })),
@@ -310,7 +307,7 @@ pub fn actions(ui: Ui, page: Page) -> Option<AnyView> {
 }
 
 /// "Follow system" and every language by its own name.
-fn language_options(ui: Ui) -> Vec<(String, String)> {
+pub(crate) fn language_options(ui: Ui) -> Vec<(String, String)> {
     let mut langs = vec![("system".to_owned(), ui.now_t("general-language-system"))];
     langs.extend(
         Locale::ALL

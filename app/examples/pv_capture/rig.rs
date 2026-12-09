@@ -2,7 +2,7 @@
 //! the capture clock, with every audible moment recorded as an event.
 
 use nana_ui::runtime::view::IntoView;
-use nana_ui::runtime::{DocumentId, Entity, RichTextEditor, RuntimeDocument, TextArea};
+use nana_ui::runtime::{DocumentId, Entity, RichTextEditor, RuntimeDocument};
 use nana_ui_devtools::agent::{AgentSession, RuntimeAgentSession};
 use nanatype::msg::{ChatMsg, EditorMsg, Msg, SkinMsg};
 use nanatype::ui::{self, Ui, dialogue};
@@ -32,7 +32,7 @@ pub struct Rig {
     pub core: Core,
     wakes: Vec<Wake>,
     pub surfaces: Vec<Surface>,
-    input: Option<(usize, DocumentId, Entity<RichTextEditor>, Entity<TextArea>)>,
+    input: Option<(usize, DocumentId, Entity<RichTextEditor>)>,
     theme: Arc<nana_ui::CompiledTheme>,
     scenario: &'static str,
     out: PathBuf,
@@ -79,7 +79,7 @@ impl Rig {
         self.next_doc += 1;
         let mut doc = RuntimeDocument::new(id);
         let locale = self.ui.locale.get_untracked();
-        nanatype_frame::apply_locale(doc.context_mut(), locale);
+        nanatype::apply_locale(doc.context_mut(), locale);
         let _ = doc.context_mut().set_theme_tokens(self.theme.clone());
         (doc, id)
     }
@@ -147,7 +147,7 @@ impl Rig {
     pub fn input(&mut self, name: &'static str, scale: f32) -> usize {
         let (mut doc, id) = self.document();
         let ui = self.ui;
-        let (_, (editor, source, _)) = doc
+        let (_, (editor, _)) = doc
             .context_mut()
             .mount_view_root(id, move || ui::input::input_window(ui))
             .unwrap();
@@ -156,7 +156,7 @@ impl Rig {
             nanatype::windows::INPUT_SIZE.1 as u32,
         );
         let index = self.add(name, doc, size, scale, false);
-        self.input = Some((index, id, editor, source));
+        self.input = Some((index, id, editor));
         index
     }
 
@@ -165,8 +165,8 @@ impl Rig {
     pub fn completion(&mut self, draft: Option<&str>) {
         use nanatype::completion::{self, CompletionView};
         let Some(draft) = draft else {
-            self.ui.completion.set(None);
-            self.ui.completion_at.set(None);
+            self.ui.input.completion.set(None);
+            self.ui.input.completion_at.set(None);
             return;
         };
         let Some(token) = completion::token(draft, draft.len()) else {
@@ -178,7 +178,7 @@ impl Rig {
             &token.needle,
             self.ui.locale.get_untracked(),
         );
-        self.ui.completion.set(Some(Arc::new(CompletionView {
+        self.ui.input.completion.set(Some(Arc::new(CompletionView {
             trigger: token.trigger,
             start: token.range.start,
             first: 0,
@@ -186,7 +186,7 @@ impl Rig {
             selected: 0,
             chosen: false,
         })));
-        let (i, _, editor, _) = self.input.as_ref().expect("an input window");
+        let (i, _, editor) = self.input.as_ref().expect("an input window");
         let (i, editor) = (*i, editor.stable_id());
         // a second pass once the list knows its own size
         for _ in 0..2 {
@@ -196,7 +196,7 @@ impl Rig {
                 self.surfaces[i].session.document().context().world(),
                 editor,
             );
-            self.ui.completion_at.set(at.map(|a| a.at));
+            self.ui.input.completion_at.set(at.map(|a| a.at));
         }
     }
 
@@ -256,14 +256,9 @@ impl Rig {
         }
         if let Some(draft) = fx.replace_draft {
             self.ui.draft.set(Arc::new(draft.doc.clone()));
-            let mut src = self.ui.source.get_untracked();
-            src.text = nanatype_markup::serialize_line(&draft.doc, &draft.meta);
-            src.selection = (src.text.len(), src.text.len());
-            src.revision += 1;
-            self.ui.source.set(src);
         }
         if fx.reply_changed {
-            self.ui.reply.set(self.core.pending_reply().cloned());
+            self.ui.chat.reply.set(self.core.pending_reply().cloned());
         }
         if fx.display_changed {
             self.ui.display.set(Arc::new(self.core.display().clone()));
@@ -281,13 +276,6 @@ impl Rig {
     }
 
     fn route(&mut self, message: Msg, now: u64) {
-        if let Some((i, _, _, source)) = self.input {
-            ui::input::capture_source_selection(
-                self.ui,
-                self.surfaces[i].session.document().context(),
-                source,
-            );
-        }
         match message {
             Msg::Editor(EditorMsg::Changed(rich)) => {
                 let look = dialogue::Base::editor(&self.ui.skin.get_untracked()).look();
@@ -296,27 +284,16 @@ impl Rig {
                 self.ui.draft.set(Arc::new(doc.clone()));
                 self.cmd(Cmd::DraftChanged(doc), now);
             }
-            Msg::Editor(EditorMsg::Markup(nanatype::msg::MarkupEdit::Typed {
-                text,
-                selection,
-            })) => {
-                let mut src = self.ui.source.get_untracked();
-                src.text = text;
-                src.selection = selection;
-                let doc = nanatype_markup::parse(&src.text).doc;
-                self.ui.source.set(src);
-                self.ui.draft.set(Arc::new(doc.clone()));
-                self.cmd(Cmd::DraftChanged(doc), now);
-            }
             Msg::Chat(ChatMsg::Mention { seq, reply: true }) => {
                 let m = self
                     .ui
                     .chat
+                    .messages
                     .with_untracked(|rows| rows.iter().find(|m| m.seq == seq).cloned());
                 if let Some(m) = m {
                     let quote = m.quote(self.ui.locale.get_untracked());
                     self.cmd(Cmd::SetReply(Some(quote)), now);
-                    self.ui.chat_target.set(Some(seq));
+                    self.ui.chat.target.set(Some(seq));
                     self.focus_editor();
                 }
             }
@@ -324,12 +301,12 @@ impl Rig {
                 let send = matches!(cmd, Cmd::Send);
                 self.cmd(cmd, now);
                 if send {
-                    self.ui.chat_target.set(None);
+                    self.ui.chat.target.set(None);
                 }
             }
             Msg::Chat(ChatMsg::ClearReply) => {
                 self.cmd(Cmd::SetReply(None), now);
-                self.ui.chat_target.set(None);
+                self.ui.chat.target.set(None);
             }
             Msg::Skin(SkinMsg::LayoutMaterialsReady) => self.ui.layout_epoch.update(|e| *e += 1),
             // Window chrome and side effects the footage does not need.
@@ -338,7 +315,7 @@ impl Rig {
     }
 
     fn focus_editor(&mut self) {
-        if let Some((i, root, editor, _)) = self.input {
+        if let Some((i, root, editor)) = self.input {
             let session = &mut self.surfaces[i].session;
             session.flush().unwrap();
             session

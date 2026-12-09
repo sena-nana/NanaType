@@ -32,7 +32,7 @@ NanaType is a streaming typewriter built for VTubers. You type in the input box,
 <p align="center">
   <img src=".github/readme/skins.png" alt="Built-in skins" width="100%">
   <br>
-  <sub>12 of the 29 built-in skins, all real GPU renders</sub>
+  <sub>12 of the 28 built-in skins, all real GPU renders</sub>
 </p>
 
 ## ✨ Features
@@ -41,7 +41,7 @@ NanaType is a streaming typewriter built for VTubers. You type in the input box,
   <tr>
     <td width="50%" valign="top">
       <h4>⌨️ WYSIWYG input box</h4>
-      Edit right inside the skin preview, with line breaks exactly as they'll appear on stream. Bold, colour, outline, ruby, motion effects and timing are all supported, and you can switch to the raw markup at any time. The side panel holds commands, stickers and saved phrases.
+      Edit right inside the skin preview, with line breaks exactly as they'll appear on stream. Bold, colour, outline, ruby, motion effects and timing are all supported. The side panel holds commands, stickers and saved phrases.
     </td>
     <td width="50%" valign="top">
       <h4>🎬 Typewriter display box</h4>
@@ -50,7 +50,7 @@ NanaType is a streaming typewriter built for VTubers. You type in the input box,
   </tr>
   <tr>
     <td valign="top">
-      <h4>🎨 29 built-in skins</h4>
+      <h4>🎨 28 built-in skins</h4>
       From Love Letter, Crayon and Parchment to Terminal, Pocket Pixel and the Echo-Live styles. Skins are <code>.ntpkg</code> packages in a single unified format: they can inherit from each other, hot-reload, and use sandboxed WGSL effects and sandboxed Lua / Wasm plugins.
     </td>
     <td valign="top">
@@ -107,7 +107,7 @@ For Twitch, live chat, multiple OBS outputs, stickers and more, see the **[user 
 
 ## ✍️ Dialogue markup
 
-Every effect you apply from the toolbar is stored as BBCode-style markup, shared by source mode, quick phrases and templates:
+Every effect you apply from the toolbar is stored as BBCode-style markup, shared by quick phrases and templates:
 
 ```text
 [@auto=1500]大家好！[wait=400][b][color=#e86a92]今天[/color][/b]也来[wave]打字[/wave]啦～

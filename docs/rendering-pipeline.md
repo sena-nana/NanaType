@@ -21,7 +21,7 @@ flowchart TD
 
 ## 帧需求与时钟
 
-`frame_policy` 在查询与准备帧时都读取最新状态，不跨回调缓存；展示与历史侧的场景帧需求由 `crates/frame` 的 `dialogue::frame_demand` 与 `history::frame_demand` 统一计算，帧时钟支持 RAII `clock::FrameScope`（及兼容的 `clock::begin_frame`）。对话框入退场、震屏、继续图使用本地/伙伴 `now`；跟随滚动和分页按需连续刷新；字形揭示与循环效果由 NanaUI presentation clock；历史淡出使用 `history_now`；输入/设置脉动各自请求 30 FPS。皮肤着色器保护与编译由 `shader_effects` 内的统一状态机 `ShaderPolicyState`、持久化 2 线程 `CompilerPool` 与异步去抖 `GuardWriter` 承担。
+`frame_policy` 在查询与准备帧时都读取最新状态，不跨回调缓存；展示与历史侧的场景帧需求由 `dialogue::frame_demand` 与 `history::frame_demand` 统一计算，帧时钟通过 `clock::begin_frame` 锚定。对话框入退场、震屏、继续图使用本地/伙伴 `now`；跟随滚动和分页按需连续刷新；字形揭示与循环效果由 NanaUI presentation clock；历史淡出使用 `history_now`；输入/设置脉动各自请求 30 FPS。皮肤着色器保护与编译由 `shader_effects` 内的统一状态机 `ShaderPolicyState`、持久化 2 线程 `CompilerPool` 与异步去抖 `GuardWriter` 承担。
 
 活动字形存在时窗口可请求 120Hz 合成帧，展示与伙伴不设上限，输入/历史取 60，皮肤本身仍按 30/60 FPS；上限减少采样次数，不减慢绝对时间动效。文字之前没有宿主纹理或自定义 GPU 节点时，稳定背景可复用、每帧只重画文字。历史从最新记录向前选可见条目，排除隐藏台词；淡出 600ms，调度保留 100ms 余量。
 

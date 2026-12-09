@@ -6,6 +6,8 @@ use crate::ui::InputPopupPanel;
 const SWATCH: f32 = 26.0;
 /// A picture swatch (a sticker, an image) in its panel.
 pub(super) const PICTURE_SWATCH: f32 = 52.0;
+/// Horizontal inset subtracted from [`GLYPH`] for the colour indicator bar.
+const COLOR_BAR_INSET: f32 = inset::CHIP_Y;
 
 const SWATCHES: [&str; 12] = [
     "#e8505b", "#f08a3c", "#f7c948", "#7bc96f", "#2fb5a6", "#3d9be9", "#5b6be8", "#a066e0",
@@ -21,7 +23,7 @@ fn swatch_button(label: String, color: [f32; 4]) -> Button {
         l.height = Some(LengthSpec::Px(SWATCH));
         l.min_width = Some(LengthSpec::Px(SWATCH));
         l.paint_colors.background = Some(nana_ui_core::PaintColor::srgb(color));
-        l.border_width = Some(1.0);
+        l.border_width = Some(kit::HAIRLINE);
         l.border_style = Some(nana_ui_core::BorderStyle::Solid);
     }
     st.radius = Some(nana_ui_core::RadiusTier::Xs);
@@ -58,36 +60,33 @@ pub(super) fn image_button(label: String, url: String) -> Button {
 
 /// A small caption over a group in a toolbar panel.
 pub(super) fn caption(text: String) -> AnyView {
-    widget(
-        Text::new(text)
-            .style(Type::Micro.style())
-            .color(SemanticColorRole::Muted),
-    )
-    .into_any()
+    Type::Overline.view(text).into_any()
 }
 
 /// The colour tool's face: the glyph over a bar in the selection's colour.
 pub(super) fn color_face(ui: Ui) -> AnyView {
     const BAR_H: f32 = 3.0;
     let label = ui.now_t("tb-color");
-    let btn = tool_button(ti::LETTER_A, label.clone(), label).icon_size(GLYPH - BAR_H);
+    let btn = tool_button(ti::LETTER_A, label.clone(), label.clone()).icon_size(GLYPH - BAR_H);
     let tooltip = btn.tooltip.clone();
+    let base_style = btn.style.clone();
+    let selected = nana_ui::runtime::view::computed(move || {
+        super::popup::is_panel_active(ui, InputPopupPanel::Color)
+    });
     let glyph = widget(btn)
         .key("input-tb-color")
         .bind(move |b: &mut IconButton| {
-            let on = crate::ui::effective_input_popup(ui) == InputPopupPanel::Color;
-            if b.selected != on {
-                b.selected = on;
-            }
+            let on = selected.get();
             let tip = if on { None } else { tooltip.clone() };
             if b.tooltip != tip {
                 b.tooltip = tip;
             }
+            super::popup::sync_icon_trigger_active(b, on, &base_style, false);
         })
         .on_cx(move |_, _: &Activate, cx| {
             InputPopupPanel::Color.toggle(ui, cx);
         });
-    widget(Stack::row(0.0).with_layout(|l| {
+    let face = widget(Stack::row(0.0).with_layout(|l| {
         l.position = PositionSpec::Relative;
         l.width = Some(LengthSpec::Px(TARGET));
         l.height = Some(LengthSpec::Px(TARGET));
@@ -109,16 +108,24 @@ pub(super) fn color_face(ui: Ui) -> AnyView {
             let l = s.layout_mut();
             // Under the glyph, which the button centres.
             l.position = PositionSpec::Absolute;
-            l.offset_left = Some(LengthSpec::Px((TARGET - (GLYPH - 2.0)) / 2.0));
+            l.offset_left = Some(LengthSpec::Px((TARGET - (GLYPH - COLOR_BAR_INSET)) / 2.0));
             l.offset_top = Some(LengthSpec::Px((TARGET + GLYPH - BAR_H) / 2.0));
             l.pointer_events = Some(PointerEventsSpec::None);
-            l.width = Some(LengthSpec::Px(GLYPH - 2.0));
+            l.width = Some(LengthSpec::Px(GLYPH - COLOR_BAR_INSET));
             l.height = Some(LengthSpec::Px(BAR_H));
             l.flex_shrink = Some(0.0);
             l.paint_colors.background = Some(nana_ui_core::PaintColor::srgb(color));
         }),
     ))
-    .into_any()
+    .into_any();
+    super::popup::single_popover(
+        ui,
+        InputPopupPanel::Color,
+        label,
+        nana_ui::runtime::PopoverPlacement::Top,
+        nana_ui::runtime::PopoverAlignment::Center,
+        face,
+    )
 }
 
 pub(super) fn color_panel(ui: Ui) -> AnyView {
@@ -132,15 +139,20 @@ pub(super) fn color_panel(ui: Ui) -> AnyView {
                     let color = c(rgba);
                     widget(swatch_button(hex.to_string(), color))
                         .on_cx(move |_, _: &Activate, cx| {
-                            InputPopupPanel::None.show(ui, cx);
+                            InputPopupPanel::None.show(cx);
                             cx.dispatch_program_all(act(Tool::Color(rgba)));
                         })
                         .into_any()
                 })
                 .collect();
-            widget(Stack::row(0.0).gap_step(gap::step::TIGHT))
-                .children(buttons)
-                .into_any()
+            widget(
+                Stack::row(0.0)
+                    .gap_step(gap::step::TIGHT)
+                    .wrap(true)
+                    .width(LengthSpec::Fill),
+            )
+            .children(buttons)
+            .into_any()
         })
         .collect();
     let picked = signal([0.9_f32, 0.3, 0.4, 1.0]);
@@ -151,20 +163,34 @@ pub(super) fn color_panel(ui: Ui) -> AnyView {
     )
     .children((
         rows,
-        widget(ColorField::new([0.9, 0.3, 0.4, 1.0]).label(ui.now_t("tb-color"))) // design-tokens: data
-            .on(move |e: &ColorChanged| picked.set(e.value)),
-        widget(Stack::row(0.0).gap_step(gap::step::TIGHT)).children((widget(
-            Button::new(ui.now_t("common-apply"))
-                .size(ControlSize::Small)
-                .kind(ButtonKind::Primary),
+        widget(
+            ColorField::new([0.9, 0.3, 0.4, 1.0]) // design-tokens: data
+                .label(ui.now_t("tb-color"))
+                .size(ControlSize::Small),
         )
-        .on_cx(move |_, _: &Activate, cx| {
-            let [r, g, b, a] = picked.get_untracked();
-            let to = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-            let rgba = Rgba8::rgba(to(r), to(g), to(b), to(a)); // design-tokens: data
-            InputPopupPanel::None.show(ui, cx);
-            cx.dispatch_program_all(act(Tool::Color(rgba)));
-        }),)),
+        .on(move |e: &ColorChanged| picked.set(e.value)),
+        widget(Stack::row(0.0).gap_step(gap::step::TIGHT).wrap(true)).children((
+            widget(
+                Button::new(ui.now_t("common-apply"))
+                    .size(ControlSize::Small)
+                    .kind(ButtonKind::Primary),
+            )
+            .on_cx(move |_, _: &Activate, cx| {
+                let rgba = crate::skin_theme::rgba8_from_f32(picked.get_untracked());
+                InputPopupPanel::None.show(cx);
+                cx.dispatch_program_all(act(Tool::Color(rgba)));
+            }),
+            widget(
+                Button::new(ui.now_t("tb-color-reset"))
+                    .kind(ButtonKind::Ghost)
+                    .size(ControlSize::Small),
+            )
+            .key("input-color-reset")
+            .on_cx(move |_, _: &Activate, cx| {
+                InputPopupPanel::None.show(cx);
+                cx.dispatch_program_all(act(Tool::ResetColor));
+            }),
+        )),
     ))
     .into_any()
 }
@@ -177,24 +203,24 @@ fn typography_current(ui: Ui, value: &str) -> String {
     )
 }
 
-fn panel_action(
-    ui: Ui,
-    label: String,
-    action: impl Fn() -> Option<Tool> + Send + 'static,
-) -> AnyView {
-    widget(Button::new(label).size(ControlSize::Small))
-        .on_cx(move |_, _: &Activate, cx| {
-            if let Some(tool) = action() {
-                InputPopupPanel::None.show(ui, cx);
-                cx.dispatch_program_all(act(tool));
-            }
-        })
-        .into_any()
+fn panel_action(label: String, action: impl Fn() -> Option<Tool> + Send + 'static) -> AnyView {
+    widget(
+        Button::new(label)
+            .kind(ButtonKind::Subtle)
+            .size(ControlSize::Small),
+    )
+    .on_cx(move |_, _: &Activate, cx| {
+        if let Some(tool) = action() {
+            InputPopupPanel::None.show(cx);
+            cx.dispatch_program_all(act(tool));
+        }
+    })
+    .into_any()
 }
 
 pub(super) fn size_panel(ui: Ui) -> AnyView {
     dynamic(
-        move || (ui.input_popup.get(), ui.locale.get()),
+        move || (ui.input.popup.get(), ui.locale.get()),
         move |_| {
             let attrs = ui.sel_attrs.get_untracked();
             let base = ui.skin.with_untracked(|s| s.dialogue.text.size);
@@ -212,6 +238,8 @@ pub(super) fn size_panel(ui: Ui) -> AnyView {
                     .unwrap_or(em * base)
                     .clamp(4.0, 400.0),
             ));
+            let initial_relative = relative.get_untracked();
+            let initial_pixels = pixels.get_untracked();
             let current = if attrs.mixed.contains(RichAttrMask::SIZE) {
                 ui.now_t("tb-mixed")
             } else if let Some(em) = attrs.style.shape.size_em {
@@ -221,47 +249,148 @@ pub(super) fn size_panel(ui: Ui) -> AnyView {
             } else {
                 ui.now_t("tb-inherit")
             };
+            let size_known = !attrs.mixed.contains(RichAttrMask::SIZE);
             let presets = [0.75_f32, 1.25, 1.5, 2.0]
                 .into_iter()
                 .map(|v| {
-                    panel_action(ui, format!("{v}×"), move || {
-                        Some(Tool::Size(Some(Size::Em(v))))
+                    let active = size_known
+                        && attrs
+                            .style
+                            .shape
+                            .size_em
+                            .is_some_and(|e| (e - v).abs() < 0.01);
+                    widget(
+                        nana_ui::runtime::Chip::new(format!("{v}×"))
+                            .selected(active)
+                            .size(ControlSize::Small),
+                    )
+                    .key(format!("size-preset-{v}"))
+                    .on_cx(move |_, _: &Activate, cx| {
+                        InputPopupPanel::None.show(cx);
+                        cx.dispatch_program_all(act(Tool::Size(Some(Size::Em(v)))));
                     })
+                    .into_any()
                 })
                 .collect::<Vec<_>>();
+            let apply_relative = widget(
+                Button::new(ui.now_t("tb-apply-relative"))
+                    .kind(ButtonKind::Subtle)
+                    .size(ControlSize::Small),
+            )
+            .key("size-apply-relative")
+            .bind(move |b: &mut Button| {
+                let dirty = (relative.get() - initial_relative).abs() > 1e-3;
+                let kind = if dirty {
+                    ButtonKind::Primary
+                } else {
+                    ButtonKind::Subtle
+                };
+                if b.kind != kind {
+                    b.kind = kind;
+                }
+            })
+            .on_cx(move |_, _: &Activate, cx| {
+                InputPopupPanel::None.show(cx);
+                cx.dispatch_program_all(act(Tool::Size(Some(Size::Em(
+                    relative.get_untracked() as f32
+                )))));
+            });
+            let apply_pixels = widget(
+                Button::new(ui.now_t("tb-apply-pixels"))
+                    .kind(ButtonKind::Subtle)
+                    .size(ControlSize::Small),
+            )
+            .key("size-apply-pixels")
+            .bind(move |b: &mut Button| {
+                let dirty = (pixels.get() - initial_pixels).abs() > 0.5;
+                let kind = if dirty {
+                    ButtonKind::Primary
+                } else {
+                    ButtonKind::Subtle
+                };
+                if b.kind != kind {
+                    b.kind = kind;
+                }
+            })
+            .on_cx(move |_, _: &Activate, cx| {
+                InputPopupPanel::None.show(cx);
+                cx.dispatch_program_all(act(Tool::Size(Some(Size::Px(
+                    pixels.get_untracked() as f32
+                )))));
+            });
+            let inherit_btn = widget(
+                Button::new(ui.now_t("tb-inherit"))
+                    .kind(ButtonKind::Ghost)
+                    .size(ControlSize::Small),
+            )
+            .key("size-inherit")
+            .on_cx(move |_, _: &Activate, cx| {
+                InputPopupPanel::None.show(cx);
+                cx.dispatch_program_all(act(Tool::Size(None)));
+            });
             widget(
                 Stack::column(0.0)
                     .gap_step(gap::step::CONTROL)
                     .width(LengthSpec::Fill),
             )
             .children((
-                widget(Text::new(typography_current(ui, &current))).key("size-current"),
+                widget(Type::Caption.text(typography_current(ui, &current))).key("size-current"),
                 widget(Stack::row(0.0).gap_step(gap::step::TIGHT).wrap(true)).children(presets),
-                widget(Text::new(format!("{} (×)", ui.now_t("tb-size-relative")))),
                 widget(
-                    NumberInput::continuous(relative.get_untracked())
-                        .range(0.5, 3.0)
-                        .step(0.05)
-                        .label(ui.now_t("tb-size-relative")),
+                    Stack::column(0.0)
+                        .gap_step(gap::step::TIGHT)
+                        .width(LengthSpec::Fill),
                 )
-                .key("size-relative")
-                .on(move |e: &NumberChanged| relative.set(e.value)),
-                panel_action(ui, ui.now_t("tb-apply-relative"), move || {
-                    Some(Tool::Size(Some(Size::Em(relative.get_untracked() as f32))))
-                }),
-                widget(Text::new(format!("{} (px)", ui.now_t("tb-size-pixels")))),
+                .children((
+                    Type::Overline.view(format!("{} (×)", ui.now_t("tb-size-relative"))),
+                    widget(
+                        kit::number_input_continuous(relative.get_untracked())
+                            .range(0.5, 3.0)
+                            .step(0.05)
+                            .size(ControlSize::Small)
+                            .label(ui.now_t("tb-size-relative")),
+                    )
+                    .key("size-relative")
+                    .on(move |e: &NumberChanged| relative.set(e.value))
+                    .on_cx(
+                        move |_, e: &nana_ui::runtime::NumberSubmitted, cx| {
+                            relative.set(e.value);
+                            InputPopupPanel::None.show(cx);
+                            cx.dispatch_program_all(act(Tool::Size(Some(Size::Em(
+                                e.value as f32,
+                            )))));
+                        },
+                    ),
+                    apply_relative,
+                )),
                 widget(
-                    NumberInput::continuous(pixels.get_untracked())
-                        .range(4.0, 400.0)
-                        .step(1.0)
-                        .label(ui.now_t("tb-size-pixels")),
+                    Stack::column(0.0)
+                        .gap_step(gap::step::TIGHT)
+                        .width(LengthSpec::Fill),
                 )
-                .key("size-pixels")
-                .on(move |e: &NumberChanged| pixels.set(e.value)),
-                panel_action(ui, ui.now_t("tb-apply-pixels"), move || {
-                    Some(Tool::Size(Some(Size::Px(pixels.get_untracked() as f32))))
-                }),
-                panel_action(ui, ui.now_t("tb-inherit"), || Some(Tool::Size(None))),
+                .children((
+                    Type::Overline.view(format!("{} (px)", ui.now_t("tb-size-pixels"))),
+                    widget(
+                        kit::number_input_continuous(pixels.get_untracked())
+                            .range(4.0, 400.0)
+                            .step(1.0)
+                            .size(ControlSize::Small)
+                            .label(ui.now_t("tb-size-pixels")),
+                    )
+                    .key("size-pixels")
+                    .on(move |e: &NumberChanged| pixels.set(e.value))
+                    .on_cx(
+                        move |_, e: &nana_ui::runtime::NumberSubmitted, cx| {
+                            pixels.set(e.value);
+                            InputPopupPanel::None.show(cx);
+                            cx.dispatch_program_all(act(Tool::Size(Some(Size::Px(
+                                e.value as f32,
+                            )))));
+                        },
+                    ),
+                    apply_pixels,
+                )),
+                inherit_btn,
             ))
             .into_any()
         },
@@ -277,7 +406,7 @@ const FONT_MATCHES: usize = 8;
 /// family. Nothing while the field is blank or names one family exactly.
 fn font_matches(ui: Ui, typed: Signal<String>) -> AnyView {
     dynamic(
-        move || (typed.get(), ui.font_catalog.get()),
+        move || (typed.get(), ui.media.font_catalog.get()),
         move |(typed, catalog)| {
             let query = typed.trim().to_owned();
             let exact = catalog.iter().any(|f| f.name.eq_ignore_ascii_case(&query));
@@ -309,7 +438,7 @@ fn font_matches(ui: Ui, typed: Signal<String>) -> AnyView {
                     )
                     .key(format!("font-match-{name}"))
                     .on_cx(move |_, _: &Activate, cx| {
-                        InputPopupPanel::None.show(ui, cx);
+                        InputPopupPanel::None.show(cx);
                         cx.dispatch_program_all(act(Tool::Font(Some(
                             nanatype_model::FontSlot::Family(name.clone()),
                         ))));
@@ -331,7 +460,7 @@ fn font_matches(ui: Ui, typed: Signal<String>) -> AnyView {
 
 pub(super) fn font_panel(ui: Ui) -> AnyView {
     dynamic(
-        move || (ui.input_popup.get(), ui.locale.get()),
+        move || (ui.input.popup.get(), ui.locale.get()),
         move |_| {
             use nanatype_model::FontSlot;
             let attrs = ui.sel_attrs.get_untracked();
@@ -365,9 +494,7 @@ pub(super) fn font_panel(ui: Ui) -> AnyView {
                 ("tb-font-accent", Some(FontSlot::Accent)),
             ]
             .into_iter()
-            .map(|(key, font)| {
-                panel_action(ui, ui.now_t(key), move || Some(Tool::Font(font.clone())))
-            })
+            .map(|(key, font)| panel_action(ui.now_t(key), move || Some(Tool::Font(font.clone()))))
             .collect::<Vec<_>>();
             widget(
                 Stack::column(0.0)
@@ -375,25 +502,43 @@ pub(super) fn font_panel(ui: Ui) -> AnyView {
                     .width(LengthSpec::Fill),
             )
             .children((
-                widget(Text::new(typography_current(ui, &current))).key("font-current"),
+                widget(Type::Caption.text(typography_current(ui, &current))).key("font-current"),
                 choices,
-                widget(kit::text_input(initial).placeholder(ui.now_t("tb-font-family")))
-                    .key("font-family")
-                    .on(move |e: &TextChanged| family.set(e.value.to_string()))
-                    .on_cx(move |_, _: &TextSubmitted, cx| {
-                        if let Some(tool) = selected() {
-                            InputPopupPanel::None.show(ui, cx);
-                            cx.dispatch_program_all(act(tool));
-                        }
-                    }),
+                widget(
+                    kit::text_input(initial)
+                        .placeholder(ui.now_t("tb-font-family"))
+                        .size(ControlSize::Small),
+                )
+                .key("font-family")
+                .on(move |e: &TextChanged| family.set(e.value.to_string()))
+                .on_cx(move |_, _: &TextSubmitted, cx| {
+                    if let Some(tool) = selected() {
+                        InputPopupPanel::None.show(cx);
+                        cx.dispatch_program_all(act(tool));
+                    }
+                }),
                 font_matches(ui, family),
                 widget(
                     Stack::row(0.0)
                         .gap_step(gap::step::CONTROL)
+                        .wrap(true)
                         .align(AlignSpec::Center),
                 )
                 .children((
-                    panel_action(ui, ui.now_t("common-apply"), selected),
+                    widget(
+                        Button::new(ui.now_t("common-apply"))
+                            .size(ControlSize::Small)
+                            .kind(ButtonKind::Primary),
+                    )
+                    .bind(move |b: &mut Button| {
+                        b.disabled = family.with(|n| n.trim().is_empty());
+                    })
+                    .on_cx(move |_, _: &Activate, cx| {
+                        if let Some(tool) = selected() {
+                            InputPopupPanel::None.show(cx);
+                            cx.dispatch_program_all(act(tool));
+                        }
+                    }),
                     widget(
                         Button::new(ui.now_t("font-import"))
                             .icon(ti::UPLOAD)
@@ -402,7 +547,7 @@ pub(super) fn font_panel(ui: Ui) -> AnyView {
                     )
                     .key("font-import")
                     .on_cx(move |_, _: &Activate, cx| {
-                        InputPopupPanel::None.show(ui, cx);
+                        InputPopupPanel::None.show(cx);
                         cx.dispatch_program_all(Msg::ImportFont(
                             crate::msg::FontImportFor::Selection,
                         ));
@@ -424,7 +569,7 @@ pub(super) fn alignment_panel(ui: Ui) -> AnyView {
         ("tb-align-end", Some(ParagraphAlign::End)),
     ]
     .into_iter()
-    .map(|(key, align)| panel_action(ui, ui.now_t(key), move || Some(Tool::Align(align))))
+    .map(|(key, align)| panel_action(ui.now_t(key), move || Some(Tool::Align(align))))
     .collect::<Vec<_>>();
     widget(
         Stack::column(0.0)
@@ -432,7 +577,7 @@ pub(super) fn alignment_panel(ui: Ui) -> AnyView {
             .width(LengthSpec::Fill),
     )
     .children((
-        widget(Text::new(""))
+        widget(Type::Caption.text(""))
             .key("alignment-current")
             .bind(move |t: &mut Text| {
                 let attrs = ui.sel_attrs.get();
@@ -464,35 +609,53 @@ pub(super) fn ruby_panel(ui: Ui) -> AnyView {
             .width(LengthSpec::Fill),
     )
     .children((
-        widget(kit::text_input("").placeholder(ui.now_t("tb-ruby-placeholder")))
-            .key("ruby-input")
-            .on(move |e: &TextChanged| reading.set(e.value.to_string()))
-            .on_cx(move |_, _: &TextSubmitted, cx| {
-                let r = reading.get_untracked();
-                if !r.trim().is_empty() {
-                    InputPopupPanel::None.show(ui, cx);
-                    cx.dispatch_program_all(act(Tool::Ruby(r)));
-                }
-            }),
-        widget(Stack::row(0.0).gap_step(gap::step::TIGHT)).children((
+        widget(
+            kit::text_input("")
+                .placeholder(ui.now_t("tb-ruby-placeholder"))
+                .size(ControlSize::Small),
+        )
+        .key("ruby-input")
+        .bind(move |t: &mut nana_ui::runtime::TextInput| {
+            let v = reading.get();
+            if t.state.value.as_ref() != v.as_str() {
+                t.state.replace_value(v);
+            }
+        })
+        .on(move |e: &TextChanged| reading.set(e.value.to_string()))
+        .on_cx(move |_, _: &TextSubmitted, cx| {
+            let r = reading.get_untracked();
+            if !r.trim().is_empty() {
+                reading.set(String::new());
+                InputPopupPanel::None.show(cx);
+                cx.dispatch_program_all(act(Tool::Ruby(r)));
+            }
+        }),
+        widget(Stack::row(0.0).gap_step(gap::step::TIGHT).wrap(true)).children((
             widget(
                 Button::new(ui.now_t("tb-ruby-apply"))
                     .size(ControlSize::Small)
                     .kind(ButtonKind::Primary),
             )
+            .bind(move |b: &mut Button| {
+                b.disabled = reading.with(|r| r.trim().is_empty());
+            })
             .on_cx(move |_, _: &Activate, cx| {
                 let r = reading.get_untracked();
                 if !r.trim().is_empty() {
-                    InputPopupPanel::None.show(ui, cx);
+                    reading.set(String::new());
+                    InputPopupPanel::None.show(cx);
                     cx.dispatch_program_all(act(Tool::Ruby(r)));
                 }
             }),
-            widget(Button::new(ui.now_t("tb-ruby-remove")).size(ControlSize::Small)).on_cx(
-                move |_, _: &Activate, cx| {
-                    InputPopupPanel::None.show(ui, cx);
-                    cx.dispatch_program_all(act(Tool::Ruby(String::new())));
-                },
-            ),
+            widget(
+                Button::new(ui.now_t("tb-ruby-remove"))
+                    .kind(ButtonKind::Ghost)
+                    .size(ControlSize::Small),
+            )
+            .on_cx(move |_, _: &Activate, cx| {
+                InputPopupPanel::None.show(cx);
+                cx.dispatch_program_all(act(Tool::Ruby(String::new())));
+            }),
         )),
     ))
     .into_any()
@@ -512,7 +675,7 @@ pub(super) fn stroke_panel(ui: Ui) -> AnyView {
     let press = move |button: Button, tool: Tool| -> AnyView {
         widget(button)
             .on_cx(move |_, _: &Activate, cx| {
-                InputPopupPanel::None.show(ui, cx);
+                InputPopupPanel::None.show(cx);
                 cx.dispatch_program_all(act(tool.clone()));
             })
             .into_any()
@@ -525,7 +688,11 @@ pub(super) fn stroke_panel(ui: Ui) -> AnyView {
     .into_iter()
     .map(|(key, color)| press(swatch_button(ui.now_t(key), c(color)), stroke(color)))
     .collect();
-    let small = |key: &str| Button::new(ui.now_t(key)).size(ControlSize::Small);
+    let small = |key: &str, kind: ButtonKind| {
+        Button::new(ui.now_t(key))
+            .kind(kind)
+            .size(ControlSize::Small)
+    };
     let drop = Shadow {
         color: Rgba8::rgba(0, 0, 0, 0x99), // design-tokens: data
         dx: 2.0,
@@ -544,26 +711,54 @@ pub(super) fn stroke_panel(ui: Ui) -> AnyView {
             .width(LengthSpec::Fill),
     )
     .children((
-        caption(ui.now_t("tb-stroke")),
         widget(
-            Stack::row(0.0)
+            Stack::column(0.0)
                 .gap_step(gap::step::TIGHT)
-                .align(AlignSpec::Center),
-        )
-        .children((swatches, press(small("tb-stroke-none"), Tool::Stroke(None)))),
-        caption(ui.now_t("tb-shadow")),
-        widget(
-            Stack::row(0.0)
-                .gap_step(gap::step::TIGHT)
-                .align(AlignSpec::Center),
+                .width(LengthSpec::Fill),
         )
         .children((
-            press(small("tb-shadow-drop"), Tool::Shadow(Some(drop))),
-            press(
-                small("tb-shadow-glow").icon(ti::SPARKLES),
-                Tool::Shadow(Some(glow)),
-            ),
-            press(small("tb-shadow-none"), Tool::Shadow(None)),
+            caption(ui.now_t("tb-stroke")),
+            widget(
+                Stack::row(0.0)
+                    .gap_step(gap::step::TIGHT)
+                    .wrap(true)
+                    .align(AlignSpec::Center),
+            )
+            .children((
+                swatches,
+                press(
+                    small("tb-stroke-none", ButtonKind::Ghost),
+                    Tool::Stroke(None),
+                ),
+            )),
+        )),
+        widget(
+            Stack::column(0.0)
+                .gap_step(gap::step::TIGHT)
+                .width(LengthSpec::Fill),
+        )
+        .children((
+            caption(ui.now_t("tb-shadow")),
+            widget(
+                Stack::row(0.0)
+                    .gap_step(gap::step::TIGHT)
+                    .wrap(true)
+                    .align(AlignSpec::Center),
+            )
+            .children((
+                press(
+                    small("tb-shadow-drop", ButtonKind::Subtle),
+                    Tool::Shadow(Some(drop)),
+                ),
+                press(
+                    small("tb-shadow-glow", ButtonKind::Subtle).icon(ti::SPARKLES),
+                    Tool::Shadow(Some(glow)),
+                ),
+                press(
+                    small("tb-shadow-none", ButtonKind::Ghost),
+                    Tool::Shadow(None),
+                ),
+            )),
         )),
     ))
     .into_any()

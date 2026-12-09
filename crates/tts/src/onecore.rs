@@ -10,7 +10,6 @@ use nanatype_audio::{AudioHandle, Bus, Pcm, Voice as AudioVoice};
 use windows::Media::Core::SpeechCue;
 use windows::Media::SpeechSynthesis::{SpeechSynthesizer, VoiceInformation};
 use windows::Storage::Streams::DataReader;
-use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
 use windows::core::{HSTRING, Interface};
 
 use crate::sapi::Sapi;
@@ -94,35 +93,29 @@ pub(crate) struct OneCore {
     synth: SpeechSynthesizer,
     audio: AudioHandle,
     timed: Timed,
-    /// Utterances that could not be synthesized: reported started and
+    /// Utterances that could not be synthesized: reported errored and
     /// finished on the next poll.
-    failed: Vec<u64>,
-    /// This thread's COM initialization is ours to undo.
-    com: bool,
+    failed: Vec<(u64, String)>,
+    /// Released after `synth` when dropped.
+    _com: crate::ComGuard,
 }
 
 impl OneCore {
     fn new(audio: AudioHandle) -> Option<Self> {
-        let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
-        let synth = SpeechSynthesizer::new().and_then(|s| {
-            s.Options()?.SetIncludeWordBoundaryMetadata(true)?;
-            Ok(s)
-        });
-        match synth {
-            Ok(synth) => Some(Self {
-                synth,
-                audio,
-                timed: Timed::default(),
-                failed: Vec::new(),
-                com,
-            }),
-            Err(_) => {
-                if com {
-                    unsafe { CoUninitialize() };
-                }
-                None
-            }
-        }
+        let _com = crate::ComGuard::init_mta();
+        let synth = SpeechSynthesizer::new()
+            .and_then(|s| {
+                s.Options()?.SetIncludeWordBoundaryMetadata(true)?;
+                Ok(s)
+            })
+            .ok()?;
+        Some(Self {
+            synth,
+            audio,
+            timed: Timed::default(),
+            failed: Vec::new(),
+            _com,
+        })
     }
 
     fn installed() -> Vec<VoiceInformation> {
@@ -226,7 +219,10 @@ impl Engine for OneCore {
     fn speak(&mut self, u: Utterance) {
         match self.synthesize(&u) {
             Ok(Some(clip)) => self.timed.push(clip),
-            _ => self.failed.push(u.id),
+            Ok(None) => self
+                .failed
+                .push((u.id, "Failed to decode synthesized audio".into())),
+            Err(e) => self.failed.push((u.id, e.to_string())),
         }
     }
 
@@ -251,8 +247,8 @@ impl Engine for OneCore {
     }
 
     fn poll(&mut self, out: &mut dyn FnMut(Event)) {
-        for id in self.failed.drain(..) {
-            out(Event::Started(id));
+        for (id, message) in self.failed.drain(..) {
+            out(Event::Error { id, message });
             out(Event::Finished(id));
         }
         let audio = &self.audio;
@@ -288,8 +284,5 @@ impl Engine for OneCore {
 impl Drop for OneCore {
     fn drop(&mut self) {
         self.stop();
-        if self.com {
-            unsafe { CoUninitialize() };
-        }
     }
 }

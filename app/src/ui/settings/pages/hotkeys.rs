@@ -150,7 +150,7 @@ pub(super) fn keycap(
 }
 
 pub(super) fn hotkey_control(ui: Ui, action: Shortcut) -> AnyView {
-    let recording = move || ui.recording.get() == Some(action);
+    let recording = move || ui.settings_ui.recording.get() == Some(action);
     let bound = move || ui.settings.with(|s| action.get(s).is_some());
     let default = action.default_binding();
     let changed = {
@@ -158,7 +158,7 @@ pub(super) fn hotkey_control(ui: Ui, action: Shortcut) -> AnyView {
         move || default.is_some() && ui.settings.with(|s| action.get(s) != default.as_ref())
     };
     let issue = move || {
-        let states = ui.hotkeys.get();
+        let states = ui.settings_ui.hotkeys.get();
         ui.settings.with(|s| key_issue(s, &states, action))
     };
     let parts = move || {
@@ -178,6 +178,7 @@ pub(super) fn hotkey_control(ui: Ui, action: Shortcut) -> AnyView {
             Some(i) => Some((I18N.t_in(locale, i.badge_key()), i.tone())),
             None => match action {
                 Shortcut::Global(a) => ui
+                    .settings_ui
                     .hotkeys
                     .with(|h| matches!(h.get(&a), Some(HotkeyState::Registered)))
                     .then(|| (I18N.t_in(locale, "hotkeys-ok"), StatusTone::Success)),
@@ -188,12 +189,14 @@ pub(super) fn hotkey_control(ui: Ui, action: Shortcut) -> AnyView {
     let caps: Vec<AnyView> = (0..CHORD_KEYS).map(|i| keycap(i, parts, danger)).collect();
     let slot = widget(
         Stack::row(0.0)
-            .height(LengthSpec::Px(crate::ui::kit::keycap::H))
-            .padding_xy(space::LG, 0.0)
+            .padding_step(inset::step::CHIP_X, inset::step::CHIP_Y)
             .align(AlignSpec::Center)
-            .border(SemanticColorRole::Border, 1.0)
+            .border(SemanticColorRole::Border, crate::ui::kit::HAIRLINE)
             .radius(nana_ui_core::RadiusTier::Sm)
-            .with_layout(|l| l.border_style = Some(nana_ui_core::BorderStyle::Dashed)),
+            .with_layout(|l| {
+                l.min_height = Some(LengthSpec::Px(crate::ui::kit::keycap::H));
+                l.border_style = Some(nana_ui_core::BorderStyle::Dashed);
+            }),
     )
     .children(widget(
         Text::new(ui.now_t("hotkeys-click-to-set"))
@@ -203,21 +206,22 @@ pub(super) fn hotkey_control(ui: Ui, action: Shortcut) -> AnyView {
     // Recording is a live state: the highlight border, not the accent.
     let listening = widget(
         Stack::row(0.0)
+            .padding_step(inset::step::CHIP_X, inset::step::CHIP_Y)
             .min_width(LengthSpec::Px(field::SM))
-            .height(LengthSpec::Px(crate::ui::kit::keycap::H))
             .justify(JustifySpec::Center)
             .align(AlignSpec::Center)
-            .border(SemanticColorRole::Highlight, 1.0)
-            .radius(nana_ui_core::RadiusTier::Sm),
+            .border(SemanticColorRole::Highlight, crate::ui::kit::HAIRLINE)
+            .radius(nana_ui_core::RadiusTier::Sm)
+            .with_layout(|l| {
+                l.min_height = Some(LengthSpec::Px(crate::ui::kit::keycap::H));
+            }),
     )
-    .children(widget(
-        Text::new(ui.now_t("hotkeys-press-keys"))
-            .style(Type::Small.style())
-            .color(SemanticColorRole::Text),
-    ));
+    .children(Type::Small.view(ui.now_t("hotkeys-press-keys")));
     widget(
         Stack::row(0.0)
             .gap_step(gap::step::CONTROL)
+            .wrap(true)
+            .justify(JustifySpec::End)
             .align(AlignSpec::Center),
     )
     .children((
@@ -239,6 +243,12 @@ pub(super) fn hotkey_control(ui: Ui, action: Shortcut) -> AnyView {
                 .accessible_name(ui.now_t("hotkeys-record")),
         )
         .bind(move |b: &mut Button| {
+            let locale = ui.locale.get();
+            let action_label = ui.settings.with(|s| super::action_name(locale, s, action));
+            let name = format!("{} · {}", action_label, ui.now_t("hotkeys-record"));
+            if b.accessible_name != name {
+                b.accessible_name = name;
+            }
             b.kind = if recording() {
                 ButtonKind::Selected
             } else {
@@ -246,7 +256,7 @@ pub(super) fn hotkey_control(ui: Ui, action: Shortcut) -> AnyView {
             };
         })
         .on_cx(move |_, _: &Activate, cx| {
-            let recording = ui.recording.get_untracked() == Some(action);
+            let recording = ui.settings_ui.recording.get_untracked() == Some(action);
             cx.dispatch_program_all(Msg::RecordHotkey((!recording).then_some(action)))
         })
         .children((
@@ -285,20 +295,14 @@ pub(super) fn hotkey_control(ui: Ui, action: Shortcut) -> AnyView {
 
 /// The wrapping line under a hotkey row that says what is wrong.
 pub(super) fn hotkey_issue_line(ui: Ui, action: Shortcut) -> AnyView {
-    issue_line(ui, action, true)
-}
-
-fn issue_line(ui: Ui, action: Shortcut, inset_row: bool) -> AnyView {
     let issue = move || {
-        let states = ui.hotkeys.get();
+        let states = ui.settings_ui.hotkeys.get();
         ui.settings.with(|s| key_issue(s, &states, action))
     };
     widget(Stack::column(0.0).with_layout(move |l| {
-        if inset_row {
-            l.padding_left = Some(LengthSpec::Px(inset::CARD));
-            l.padding_right = Some(LengthSpec::Px(inset::CARD));
-            l.padding_bottom = Some(LengthSpec::Px(space::XL));
-        }
+        l.padding_left = Some(LengthSpec::Px(inset::CARD));
+        l.padding_right = Some(LengthSpec::Px(inset::CARD));
+        l.padding_bottom = Some(LengthSpec::Px(inset::ROW_Y));
     }))
     .visible(move || issue().is_some())
     .children(
@@ -318,61 +322,29 @@ fn issue_line(ui: Ui, action: Shortcut, inset_row: bool) -> AnyView {
 /// A shortcut's row: its name and recorder, then what is wrong with it.
 fn shortcut_row(ui: Ui, label: String, action: Shortcut) -> Row {
     Row::inset(
-        widget(Stack::column(0.0).gap_step(nana_ui_core::SpacingStep::Xs)).children((
+        widget(Stack::column(0.0).gap_step(gap::step::TIGHT)).children((
             row_text(label, None, hotkey_control(ui, action)),
             hotkey_issue_line(ui, action),
         )),
     )
 }
 
-/// One row per quick phrase; renaming or adding one on the Assets page
-/// rebuilds the list.
-fn phrase_rows(ui: Ui) -> Row {
+fn dynamic_shortcut_rows(
+    ui: Ui,
+    read_keys: impl Fn(&Settings) -> Vec<String> + Send + Sync + 'static,
+    empty_key: Option<&'static str>,
+    actions_for: impl Fn(usize) -> Vec<GlobalAction> + Send + Sync + 'static,
+) -> Row {
     Row::inset(dynamic(
-        move || {
-            ui.settings.with(|s| {
-                s.assets
-                    .phrases
-                    .iter()
-                    .map(|p| p.label.clone())
-                    .collect::<Vec<_>>()
-            })
-        },
-        move |labels| {
-            if labels.is_empty() {
-                return block(hint(ui.now_t("hotkeys-phrases-empty")));
+        move || ui.settings.with(|s| read_keys(s)),
+        move |keys| {
+            if keys.is_empty()
+                && let Some(empty_key) = empty_key
+            {
+                return block(hint(ui.now_t(empty_key)));
             }
-            let rows: Vec<Row> = (0..labels.len())
-                .map(|i| {
-                    let action = Shortcut::Global(GlobalAction::Phrase(i));
-                    let name = ui
-                        .settings
-                        .with_untracked(|s| action_name(ui.locale.get_untracked(), s, action));
-                    shortcut_row(ui, name, action)
-                })
-                .collect();
-            Row::inset(widget(Stack::column(0.0)).children(divided(rows)))
-        },
-    ))
-}
-
-/// Switching characters: next and previous, then one row per character;
-/// renaming or adding one above, on the same page, rebuilds the list.
-fn character_rows(ui: Ui) -> Row {
-    Row::inset(dynamic(
-        move || {
-            ui.settings.with(|s| {
-                s.general
-                    .characters
-                    .iter()
-                    .map(|c| c.name.clone())
-                    .collect::<Vec<_>>()
-            })
-        },
-        move |names| {
-            let rows: Vec<Row> = CHARACTER_CYCLE
+            let rows: Vec<Row> = actions_for(keys.len())
                 .into_iter()
-                .chain((0..names.len()).map(GlobalAction::Character))
                 .map(|action| {
                     let action = Shortcut::Global(action);
                     let name = ui
@@ -381,45 +353,56 @@ fn character_rows(ui: Ui) -> Row {
                     shortcut_row(ui, name, action)
                 })
                 .collect();
-            Row::inset(widget(Stack::column(0.0)).children(divided(rows)))
+            Row::inset(widget(Stack::column(0.0)).children(crate::ui::kit::rows(rows)))
         },
     ))
 }
 
-/// The fixed actions listed with the characters' own keys, not with the
-/// other global hotkeys.
+/// One row per quick phrase; renaming or adding one on the Assets page
+/// rebuilds the list.
+fn phrase_rows(ui: Ui) -> Row {
+    dynamic_shortcut_rows(
+        ui,
+        |s| s.assets.phrases.iter().map(|p| p.label.clone()).collect(),
+        Some("hotkeys-phrases-empty"),
+        |len| (0..len).map(GlobalAction::Phrase).collect(),
+    )
+}
+
 const CHARACTER_CYCLE: [GlobalAction; 2] =
     [GlobalAction::NextCharacter, GlobalAction::PrevCharacter];
+
+/// Switching characters: next and previous, then one row per character;
+/// renaming or adding one above, on the same page, rebuilds the list.
+fn character_rows(ui: Ui) -> Row {
+    dynamic_shortcut_rows(
+        ui,
+        |s| {
+            s.general
+                .characters
+                .iter()
+                .map(|c| c.name.clone())
+                .collect()
+        },
+        None,
+        |len| {
+            CHARACTER_CYCLE
+                .into_iter()
+                .chain((0..len).map(GlobalAction::Character))
+                .collect()
+        },
+    )
+}
 
 /// One row per saved profile; saving, renaming or deleting one in
 /// Settings › General rebuilds the list.
 fn profile_rows(ui: Ui) -> Row {
-    Row::inset(dynamic(
-        move || {
-            ui.settings.with(|s| {
-                s.hotkeys
-                    .profiles
-                    .iter()
-                    .map(|p| p.name.clone())
-                    .collect::<Vec<_>>()
-            })
-        },
-        move |names| {
-            if names.is_empty() {
-                return block(hint(ui.now_t("hotkeys-profiles-empty")));
-            }
-            let rows: Vec<Row> = (0..names.len())
-                .map(|i| {
-                    let action = Shortcut::Global(GlobalAction::Profile(i));
-                    let name = ui
-                        .settings
-                        .with_untracked(|s| action_name(ui.locale.get_untracked(), s, action));
-                    shortcut_row(ui, name, action)
-                })
-                .collect();
-            Row::inset(widget(Stack::column(0.0)).children(divided(rows)))
-        },
-    ))
+    dynamic_shortcut_rows(
+        ui,
+        |s| s.hotkeys.profiles.iter().map(|p| p.name.clone()).collect(),
+        Some("hotkeys-profiles-empty"),
+        |len| (0..len).map(GlobalAction::Profile).collect(),
+    )
 }
 
 pub(super) fn hotkeys(ui: Ui) -> AnyView {
@@ -445,37 +428,35 @@ pub(super) fn hotkeys(ui: Ui) -> AnyView {
                 .collect(),
         )
     };
-    widget(Stack::column(0.0).gap_step(gap::step::SECTION))
-        .children((
-            section(ui, "hotkeys-global", global),
-            section(ui, "hotkeys-local", input(false)),
-            section(ui, "hotkeys-chat", input(true)),
-            jump_section(
-                ui,
-                "hotkeys-phrases",
-                "hotkeys-edit-phrases",
-                Page::AssetsVoice,
-                0,
-                phrase_rows(ui),
-            ),
-            jump_section(
-                ui,
-                "hotkeys-characters",
-                "general-character-add",
-                Page::RolesProfiles,
-                0,
-                character_rows(ui),
-            ),
-            jump_section(
-                ui,
-                "hotkeys-profiles",
-                "hotkeys-edit-profiles",
-                Page::RolesProfiles,
-                0,
-                profile_rows(ui),
-            ),
-        ))
-        .into_any()
+    crate::ui::kit::sections((
+        section(ui, "hotkeys-global", global),
+        section(ui, "hotkeys-local", input(false)),
+        section(ui, "hotkeys-chat", input(true)),
+        jump_section(
+            ui,
+            "hotkeys-phrases",
+            "hotkeys-edit-phrases",
+            Page::AssetsVoice,
+            0,
+            phrase_rows(ui),
+        ),
+        jump_section(
+            ui,
+            "hotkeys-characters",
+            "general-character-add",
+            Page::RolesProfiles,
+            0,
+            character_rows(ui),
+        ),
+        jump_section(
+            ui,
+            "hotkeys-profiles",
+            "hotkeys-edit-profiles",
+            Page::RolesProfiles,
+            0,
+            profile_rows(ui),
+        ),
+    ))
 }
 
 /// A group of hotkeys for things edited on another page: Edit on its title

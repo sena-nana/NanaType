@@ -162,14 +162,7 @@ fn run(
                 saw_frame = true;
                 true
             }
-            Err(tungstenite::Error::Io(e))
-                if matches!(
-                    e.kind(),
-                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
-                ) =>
-            {
-                true
-            }
+            Err(e) if nanatype_model::ws_idle(&e) => true,
             Err(_) => false,
         });
         if saw_frame {

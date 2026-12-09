@@ -4,18 +4,17 @@ mod common;
 
 use common::distribution;
 use nana_ui::runtime::view::IntoView;
-use nana_ui::runtime::{DocumentId, RuntimeDocument};
 use nana_ui::{
     GpuContext, GpuTextureDescriptor, GpuTextureFormat, GpuTextureUsages, PaintRequest,
     RenderTargetId, ScenePaintViewport, SceneWgpuPainter, wgpu,
 };
 use nana_ui_devtools::agent::RuntimeAgentSession;
+use nanatype::i18n::Locale;
 use nanatype::{
     clock,
     ui::{Ui, danmaku, dialogue, history},
 };
 use nanatype_core::{Cmd, Core};
-use nanatype_i18n::Locale;
 use nanatype_settings::Settings;
 use nanatype_theme::SkinRegistry;
 use std::{
@@ -52,7 +51,7 @@ fn session(registry: &SkinRegistry, name: &'static str, track: usize) -> (Ui, Ru
         let ui = Ui::new(settings.clone(), skin.clone(), Locale::ZhCn);
         ui.asset_urls.set(Arc::new(urls));
         ui.reduced_motion.set(name == "reduced");
-        ui.chat_width.set(960.0);
+        ui.chat.width.set(960.0);
         let text = match name {
             "wave" | "multi_output" => "[wave]波浪动效 Retained wave[/wave]".into(),
             "combo" => "[wave][rainbow]波浪彩虹 Combined[/rainbow][/wave]".into(),
@@ -97,24 +96,17 @@ fn session(registry: &SkinRegistry, name: &'static str, track: usize) -> (Ui, Ru
         }
         ui.history
             .set(Arc::new(core.history().iter().cloned().collect()));
-        let id = DocumentId::new((track + 1) as u64).unwrap();
-        let mut doc = RuntimeDocument::new(id);
-        doc.context_mut()
-            .set_theme_tokens(nanatype::ui::kit::theme::compile(false))
-            .unwrap();
-        doc.context_mut()
-            .mount_view_root(id, move || {
-                if name == "plugin_heavy" {
-                    nanatype::ui::plugins::mounted(ui, nanatype_plugins::Mount::Panel).into_any()
-                } else if name == "chat_1000" {
-                    danmaku::chat_panel(ui).into_any()
-                } else if track == 2 {
-                    history::history_window(ui).into_any()
-                } else {
-                    dialogue::display_window(ui).into_any()
-                }
-            })
-            .unwrap();
+        let doc = common::mount_doc((track + 1) as u64, Some(false), move || {
+            if name == "plugin_heavy" {
+                nanatype::ui::plugins::mounted(ui, nanatype_plugins::Mount::Panel).into_any()
+            } else if name == "chat_1000" {
+                danmaku::chat_panel(ui).into_any()
+            } else if track == 2 {
+                history::history_window(ui).into_any()
+            } else {
+                dialogue::display_window(ui).into_any()
+            }
+        });
         let mut session = RuntimeAgentSession::new(doc, 960, 540).unwrap();
         session.flush().unwrap();
         (ui, session)
@@ -127,7 +119,7 @@ fn main() {
         .parent()
         .unwrap_or(std::path::Path::new("."))
         .join("perf-media");
-    nanatype::services::media::init(&media).expect("benchmark media mirror");
+    nanatype::media::init(&media).expect("benchmark media mirror");
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
         backends: wgpu::Backends::from_env().unwrap_or_default(),
         ..wgpu::InstanceDescriptor::new_without_display_handle()

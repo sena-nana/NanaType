@@ -49,6 +49,7 @@ pub enum GlobalAction {
     NextCharacter,
     PrevCharacter,
     NextProfile,
+    ToggleLyrics,
     /// Quick phrase `n` (Settings › Assets), inserted or sent like its menu
     /// item. Not in [`Self::ALL`]: phrases come and go with the settings.
     Phrase(usize),
@@ -61,7 +62,7 @@ pub enum GlobalAction {
 
 impl GlobalAction {
     /// The fixed actions, in the order the Hotkeys page lists them.
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 17] = [
         Self::Summon,
         Self::QuickInput,
         Self::ShowChat,
@@ -75,6 +76,7 @@ impl GlobalAction {
         Self::ToggleOverlays,
         Self::ToggleHistory,
         Self::ToggleLock,
+        Self::ToggleLyrics,
         Self::NextCharacter,
         Self::PrevCharacter,
         Self::NextProfile,
@@ -108,6 +110,7 @@ impl GlobalAction {
             Self::ToggleLock => "hotkeys-toggle-lock",
             Self::Replay => "hotkeys-replay",
             Self::ToggleHistory => "hotkeys-toggle-history",
+            Self::ToggleLyrics => "hotkeys-toggle-lyrics",
             Self::NextCharacter => "hotkeys-next-character",
             Self::PrevCharacter => "hotkeys-prev-character",
             Self::NextProfile => "hotkeys-next-profile",
@@ -168,6 +171,7 @@ impl GlobalAction {
             Self::ToggleLock => Msg::Edit(Box::new(|s: &mut Settings| s.overlays.toggle_lock())),
             Self::Replay => Msg::Core(Cmd::Replay),
             Self::ToggleHistory => Msg::Window(WindowMsg::Toggle(WindowKind::History)),
+            Self::ToggleLyrics => Msg::Lyrics(LyricsMsg::ToggleEnabled),
             Self::NextCharacter => {
                 Msg::Edit(Box::new(|s: &mut Settings| s.general.cycle_character(1)))
             }
@@ -198,6 +202,7 @@ impl GlobalAction {
             Self::ToggleLock => h.toggle_lock.as_ref(),
             Self::Replay => h.replay.as_ref(),
             Self::ToggleHistory => h.toggle_history.as_ref(),
+            Self::ToggleLyrics => h.toggle_lyrics.as_ref(),
             Self::NextCharacter => h.next_character.as_ref(),
             Self::PrevCharacter => h.prev_character.as_ref(),
             Self::NextProfile => h.next_profile.as_ref(),
@@ -249,6 +254,7 @@ impl GlobalAction {
             Self::ToggleLock => &mut h.toggle_lock,
             Self::Replay => &mut h.replay,
             Self::ToggleHistory => &mut h.toggle_history,
+            Self::ToggleLyrics => &mut h.toggle_lyrics,
             Self::NextCharacter => &mut h.next_character,
             Self::PrevCharacter => &mut h.prev_character,
             Self::NextProfile => &mut h.next_profile,
@@ -374,8 +380,8 @@ pub fn input_message(key: InputKey) -> Msg {
         InputKey::Mention => Msg::Chat(ChatMsg::MentionSelected { reply: false }),
         InputKey::CancelReply => Msg::Chat(ChatMsg::ClearReply),
         InputKey::ToggleChat => Msg::Chat(ChatMsg::Toggle),
-        InputKey::Phrases => Msg::Chat(ChatMsg::DockTab(InputDockTab::Phrases)),
-        InputKey::Stickers => Msg::Chat(ChatMsg::DockTab(InputDockTab::Stickers)),
+        InputKey::Phrases => Msg::Window(WindowMsg::DockTab(InputDockTab::Phrases)),
+        InputKey::Stickers => Msg::Window(WindowMsg::DockTab(InputDockTab::Stickers)),
         InputKey::ScriptPrev => Msg::Script(ScriptMsg::Back),
         InputKey::ScriptNext => Msg::Script(ScriptMsg::Skip),
     }
@@ -387,6 +393,7 @@ pub enum FileTarget {
     Avatar(usize),
     InsertImage,
     ImportSkin,
+    ImportPackage,
     ExportSkin,
     StickerFolder,
     SpeechModelArchive,
@@ -396,6 +403,10 @@ pub enum FileTarget {
     ImportSettings,
     /// A text file to import as a script.
     ScriptFile,
+    /// A `.lrc` file to bind manually to the current track.
+    LyricsFile,
+    /// A folder of local `.lrc` / audio-matched lyrics files.
+    LyricsFolder,
     /// A font file to import (see [`FontImportFor`]).
     ImportFont,
 }
@@ -413,13 +424,11 @@ pub enum FontImportFor {
 /// domain dispatch.
 pub enum HostMsg {
     EditorContext {
-        source: bool,
         x: f32,
         y: f32,
         keyboard: bool,
     },
     EditorAction {
-        source: bool,
         action: nana_ui::runtime::TextEditAction,
     },
     /// A toast timed out or was closed; the host takes it out of its window.
@@ -429,83 +438,9 @@ pub enum HostMsg {
     ),
 }
 
-macro_rules! define_messages {
-    (
-        $(
-            $(#[$meta:meta])*
-            $variant:ident $({ $($sfield:ident : $sty:ty),* $(,)? })? $(( $($tfield:ty),* $(,)? ))?
-        ),* $(,)?
-    ) => {
-        pub enum Msg {
-            /// Handled on the window host before [`AppMsg`] dispatch.
-            Host(HostMsg),
-            $(
-                $(#[$meta])*
-                $variant $({ $($sfield : $sty),* })? $(( $($tfield),* ))?,
-            )*
-        }
-
-        /// Domain messages handled by [`crate::app::App::update`].
-        pub enum AppMsg {
-            $(
-                $(#[$meta])*
-                $variant $({ $($sfield : $sty),* })? $(( $($tfield),* ))?,
-            )*
-        }
-
-        impl Msg {
-            #[allow(unused_doc_comments)]
-            pub fn into_domain(self) -> Result<AppMsg, HostMsg> {
-                define_messages!(@into_domain self; [];
-                    $( $(#[$meta])* $variant $({ $($sfield),* })? $(( $($tfield),* ))?, )*
-                )
-            }
-        }
-    };
-    (@into_domain $self:ident; [ $($arms:tt)* ]; ) => {
-        match $self {
-            Self::Host(host) => Err(host),
-            $($arms)*
-        }
-    };
-    (@into_domain $self:ident; [ $($arms:tt)* ]; $(#[$meta:meta])* $variant:ident { $($sfield:ident),* }, $($rest:tt)* ) => {
-        define_messages!(@into_domain $self; [
-            $($arms)*
-            $(#[$meta])*
-            Self::$variant { $($sfield),* } => Ok(AppMsg::$variant { $($sfield),* }),
-        ]; $($rest)*)
-    };
-    (@into_domain $self:ident; [ $($arms:tt)* ]; $(#[$meta:meta])* $variant:ident ( ), $($rest:tt)* ) => {
-        define_messages!(@into_domain $self; [
-            $($arms)*
-            $(#[$meta])*
-            Self::$variant() => Ok(AppMsg::$variant()),
-        ]; $($rest)*)
-    };
-    (@into_domain $self:ident; [ $($arms:tt)* ]; $(#[$meta:meta])* $variant:ident ( $t0:ty ), $($rest:tt)* ) => {
-        define_messages!(@into_domain $self; [
-            $($arms)*
-            $(#[$meta])*
-            Self::$variant(v0) => Ok(AppMsg::$variant(v0)),
-        ]; $($rest)*)
-    };
-    (@into_domain $self:ident; [ $($arms:tt)* ]; $(#[$meta:meta])* $variant:ident ( $t0:ty, $t1:ty ), $($rest:tt)* ) => {
-        define_messages!(@into_domain $self; [
-            $($arms)*
-            $(#[$meta])*
-            Self::$variant(v0, v1) => Ok(AppMsg::$variant(v0, v1)),
-        ]; $($rest)*)
-    };
-    (@into_domain $self:ident; [ $($arms:tt)* ]; $(#[$meta:meta])* $variant:ident, $($rest:tt)* ) => {
-        define_messages!(@into_domain $self; [
-            $($arms)*
-            $(#[$meta])*
-            Self::$variant => Ok(AppMsg::$variant),
-        ]; $($rest)*)
-    };
-}
-
-define_messages! {
+pub enum Msg {
+    /// Handled on the window host before [`crate::app::App::update`] dispatch.
+    Host(HostMsg),
     /// A session command (send, continue, draft changed…).
     Core(Cmd),
     /// Change settings.
@@ -545,6 +480,7 @@ define_messages! {
     /// A visual or broadcast cue reached its time.
     Cue(CueKind),
     Audio(AudioStatus),
+    RefreshAudio,
     Bridge(BridgeStatus),
     HotkeyStatus(std::collections::HashMap<GlobalAction, crate::services::hotkeys::HotkeyState>),
     /// The input window's native handle (for the summon hotkey).
@@ -580,6 +516,20 @@ define_messages! {
     History(HistoryMsg),
     Backup(BackupMsg),
     Profile(ProfileMsg),
+    Lyrics(LyricsMsg),
+}
+
+pub enum LyricsMsg {
+    ToggleEnabled,
+    Event(nanatype_lyrics::LyricsEvent),
+    NudgeOffset(i32),
+    ResetOffset,
+    SelectCandidate(usize),
+    RefreshSearch,
+    ClearManualFile,
+    SetManualFile(std::path::PathBuf),
+    ClearCache,
+    Tick(u64),
 }
 
 pub enum SpeechMsg {
@@ -644,7 +594,6 @@ pub enum PackageMsg {
     RequestActivation(String),
     ConfirmActivation,
     CancelActivation,
-    DisablePlugin(String),
     /// Switch a whole package on or off. On asks for the script review of
     /// a functional package; off hides what it offers and stops its script.
     SetEnabled(String, bool),
@@ -697,8 +646,6 @@ pub enum PackageMsg {
 }
 
 pub enum EditorMsg {
-    /// Replace the editor's markup source (source mode).
-    Markup(MarkupEdit),
     /// A formatting action from the toolbar or a shortcut.
     Tool(Tool),
     /// A raw editor command (scripted demos; phrase insertion).
@@ -711,17 +658,11 @@ pub enum EditorMsg {
     Complete(Complete),
     /// The rich editor found no text to paste (try an image).
     Paste,
-    /// Switch between the rich editor and the markup source.
-    ToggleSource,
     InsertPhrase(usize),
+    /// Replace the entire draft with plain text (used by onboarding sample).
+    ReplaceText(String),
     /// Break the line at the caret (the input window's newline key).
     InsertNewline,
-    /// An image pasted into the editor (straight RGBA).
-    PasteImage {
-        width: u32,
-        height: u32,
-        rgba: Vec<u8>,
-    },
 }
 
 pub enum WindowMsg {
@@ -731,7 +672,7 @@ pub enum WindowMsg {
     HideInput,
     Reset(WindowKind),
     /// [`Self::Reset`] for every floating window the input's Output card
-    /// lists: Display, History, Danmaku and Script.
+    /// lists: Display, History, Danmaku, Lyrics and Script.
     ResetFloating,
     OpenSettings,
     SettingsPage(crate::ui::settings::Page),
@@ -747,22 +688,30 @@ pub enum WindowMsg {
     SecondInstance,
     /// The monitor layout was read.
     Displays(Vec<nanatype_settings::MonitorInfo>),
-    /// Close the system-tray guide popup.
-    DismissTrayHint,
+    /// Close the system-tray guide popup (guarded by epoch when scheduled by timer).
+    DismissTrayHint(Option<u64>),
     /// User chose an action in the in-window Input close confirmation prompt.
-    ConfirmClose { quit: bool, remember: bool },
+    ConfirmClose {
+        quit: bool,
+        remember: bool,
+    },
     /// User dismissed the close confirmation prompt without closing or quitting.
     CancelClose,
     /// Dismiss the "no display output enabled" hint banner in Input.
     DismissNoOutputHint,
-    /// Temporarily expand or restore Input window height for overlays/drawers.
-    SetInputExtraHeight(f32),
     /// Show or close the independent floating popup window above Input.
     SetInputPopup(crate::ui::InputPopupPanel),
-    /// Expand or collapse the QQ-style live chat pane inside Input.
-    ToggleInputChat,
-    /// Explicitly open or close the QQ-style live chat pane inside Input.
-    SetInputChat(bool),
+    /// Snap Input to the nearest monitor work-area edge if the epoch is current.
+    SnapInput(u64),
+    /// Flush debounced window geometry persistence after a move.
+    SaveGeometry,
+    /// The input sidebar's panel, chat pin or fold changed: show it, save it,
+    /// and update the tray.
+    Dock(nanatype_settings::InputDockLayout),
+    /// Open this sidebar panel, or toggle the popup when it is open.
+    DockTab(InputDockTab),
+    /// Reopen the first-run onboarding guide from step 0 and clear step progress.
+    RestartOnboarding,
 }
 
 pub enum SkinMsg {
@@ -793,10 +742,9 @@ pub enum SkinMsg {
     },
     /// Skin sounds finished decoding.
     SoundsLoaded {
-        skin: String,
-        /// The sound pack layered over the skin's sounds.
-        pack: Option<String>,
+        ticket: u64,
         bank: crate::services::sounds::Bank,
+        keystroke_profile: crate::services::sounds::KeystrokeProfile,
         errors: Vec<String>,
     },
 }
@@ -831,15 +779,10 @@ pub enum ChatMsg {
     ClearReply,
     /// Empty the chat panel.
     Clear,
-    /// The input sidebar's panel, chat pin or fold changed: show it (the
-    /// sidebar does at once), save it, and update the tray.
-    Dock(nanatype_settings::InputDockLayout),
     /// Show live chat in the input sidebar, or put it away.
     Toggle,
     /// Bring the input window forward with live chat in view.
     Show,
-    /// Open this sidebar panel, or fold the sidebar when it is open.
-    DockTab(InputDockTab),
 }
 
 pub enum TwitchMsg {
@@ -863,6 +806,10 @@ pub enum BliveFeedMsg {
     /// what it connects to goes to the settings, a 身份码 or token in it to
     /// the system's secret store.
     Link(String),
+    /// Clear saved Bilibili OBS link & credentials.
+    ClearLink,
+    /// Retry the active Bilibili link feed after an error or fatal state.
+    Reconnect,
 }
 
 pub enum ObsMsg {
@@ -953,8 +900,8 @@ pub enum ProfileMsg {
     Delete(String),
 }
 
-/// A toolbar or shortcut action on the draft. Applied to the rich editor's
-/// selection, or as markup in source mode.
+/// A toolbar or shortcut action on the draft, applied to the rich editor's
+/// selection.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Tool {
     Bold,
@@ -962,6 +909,7 @@ pub enum Tool {
     Underline,
     Strike,
     Color(nanatype_model::Rgba8),
+    ResetColor,
     /// Relative size, fixed pixels, or None to inherit the skin.
     Size(Option<nanatype_model::Size>),
     Font(Option<nanatype_model::FontSlot>),
@@ -975,6 +923,7 @@ pub enum Tool {
     Emphasis(nanatype_model::Emphasis),
     /// An entrance; `None` takes the skin's duration.
     Entrance(nanatype_model::EntranceKind, Option<u16>),
+    ClearEntrance,
     Pace(nanatype_model::Pace),
     /// Insert a marker or a picture at the caret.
     Insert(nanatype_model::Inline),
@@ -990,25 +939,6 @@ pub enum Complete {
     Move(i32),
     /// Close the list until another token starts.
     Dismiss,
-}
-
-/// Toolbar edits of the markup editor.
-pub enum MarkupEdit {
-    /// The user typed: the editor's whole text and selection (byte offsets).
-    Typed {
-        text: String,
-        selection: (usize, usize),
-    },
-    /// Wrap the selection in `open` … `close` (or insert both at the caret).
-    Wrap {
-        open: String,
-        close: String,
-    },
-    /// Insert at the caret, replacing the selection.
-    Insert(String),
-    /// Remove every tag inside the selection.
-    Align(Option<nanatype_model::ParagraphAlign>),
-    ClearFormat,
 }
 
 #[cfg(test)]

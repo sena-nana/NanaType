@@ -1,11 +1,11 @@
 mod common;
 use nana_ui_devtools::agent::RuntimeAgentSession;
+use nanatype::i18n::Locale;
 use nanatype::{
     app::speech::State,
     msg::{Msg, SpeechMsg},
     ui::{Ui, input, settings},
 };
-use nanatype_i18n::Locale;
 use nanatype_model::Document;
 use nanatype_settings::{InputMode, Settings};
 use nanatype_speech::controller::Phase;
@@ -25,7 +25,7 @@ fn speech_controls_fit_the_footer_and_interim_text_stays_out_of_the_draft() {
                 settings.general.input_mode = mode;
                 let ui = Ui::new(Arc::new(settings), common::skin("nanatype.halo"), locale);
                 ui.draft.set(Arc::new(Document::plain("confirmed")));
-                ui.speech.set(Arc::new(State {
+                ui.media.speech.set(Arc::new(State {
                     phase: Phase::Countdown,
                     remaining: 3,
                     partial: "尚未确认的文字 provisional text 未確定の文字".into(),
@@ -38,11 +38,14 @@ fn speech_controls_fit_the_footer_and_interim_text_stays_out_of_the_draft() {
                         .mount(width, 360, move || input::input_window(ui));
                 settle(&mut session);
                 let nodes = session.accessibility_dump();
+                let send_label = match mode {
+                    InputMode::Compose => ui.now_t("tb-send"),
+                    InputMode::Mirror => ui.now_t("tb-send-mirror"),
+                    _ => unreachable!(),
+                };
                 let send = nodes
                     .iter()
-                    .find(|n| {
-                        n.role == "button" && n.label.as_deref() == Some(&ui.now_t("tb-send"))
-                    })
+                    .find(|n| n.role == "button" && n.label.as_deref() == Some(&send_label))
                     .unwrap();
                 assert!(
                     send.bounds.x >= 0.0 && send.bounds.x + send.bounds.width <= width as f32 + 1.0,
@@ -59,13 +62,9 @@ fn speech_controls_fit_the_footer_and_interim_text_stays_out_of_the_draft() {
                 let send_id = send.id;
                 assert!(session.click_node(send_id).unwrap());
                 assert!(
-                    session
-                        .document_mut()
-                        .context_mut()
-                        .take_program_messages()
+                    common::take_msgs(&mut session)
                         .into_iter()
-                        .filter_map(|m| m.downcast::<Msg>().ok())
-                        .any(|m| matches!(*m, Msg::Core(nanatype_core::Cmd::Send)))
+                        .any(|m| matches!(m, Msg::Core(nanatype_core::Cmd::Send)))
                 );
                 if let Ok(out) = std::env::var("NANATYPE_SPEECH_CAPTURE")
                     && locale == Locale::ZhCn
@@ -93,10 +92,10 @@ fn speech_settings_show_the_chosen_model_and_edit_takeover_recovery_in_all_local
         let mut settings = Settings::default();
         settings.speech.preset = nanatype_settings::SpeechModelPreset::Qwen3AsrInt8;
         let ui = Ui::new(Arc::new(settings), common::skin("nanatype.halo"), locale);
-        ui.page.set(settings::Page::AssetsVoice);
-        ui.settings_subtab.set(1);
-        ui.settings_advanced_open.set(true);
-        ui.speech.set(Arc::new(State {
+        ui.settings_ui.page.set(settings::Page::AssetsVoice);
+        ui.settings_ui.subtab.set(1);
+        ui.settings_ui.advanced_open.set(true);
+        ui.media.speech.set(Arc::new(State {
             phase: Phase::Paused,
             error: Some(nanatype_speech::Error::key("speech-model-invalid")),
             ..Default::default()
@@ -146,8 +145,8 @@ fn speech_settings_show_the_chosen_model_and_edit_takeover_recovery_in_all_local
         common::skin("nanatype.halo"),
         Locale::ZhCn,
     );
-    web_ui.page.set(settings::Page::AssetsVoice);
-    web_ui.settings_subtab.set(1);
+    web_ui.settings_ui.page.set(settings::Page::AssetsVoice);
+    web_ui.settings_ui.subtab.set(1);
     let mut web_session =
         common::session()
             .themed(false)
@@ -189,13 +188,9 @@ fn clicking_speech_toggle_and_stepping_through_phases_never_panics() {
         .id;
     assert!(input_session.click_node(mic_id).unwrap());
     assert!(
-        input_session
-            .document_mut()
-            .context_mut()
-            .take_program_messages()
+        common::take_msgs(&mut input_session)
             .into_iter()
-            .filter_map(|m| m.downcast::<Msg>().ok())
-            .any(|m| matches!(*m, Msg::Speech(SpeechMsg::Toggle)))
+            .any(|m| matches!(m, Msg::Speech(SpeechMsg::Toggle)))
     );
 
     let settings_ui = Ui::new(
@@ -203,12 +198,16 @@ fn clicking_speech_toggle_and_stepping_through_phases_never_panics() {
         common::skin("nanatype.halo"),
         Locale::ZhCn,
     );
-    settings_ui.page.set(settings::Page::AssetsVoice);
-    settings_ui.settings_subtab.set(1);
-    let mut settings_session = common::session()
-        .themed(false)
-        .locale(Locale::ZhCn)
-        .mount(1000, 900, move || settings::settings_window(settings_ui));
+    settings_ui
+        .settings_ui
+        .page
+        .set(settings::Page::AssetsVoice);
+    settings_ui.settings_ui.subtab.set(1);
+    let mut settings_session =
+        common::session()
+            .themed(false)
+            .locale(Locale::ZhCn)
+            .mount(1000, 900, move || settings::settings_window(settings_ui));
     settle(&mut settings_session);
 
     let start_id = settings_session
@@ -219,13 +218,9 @@ fn clicking_speech_toggle_and_stepping_through_phases_never_panics() {
         .id;
     assert!(settings_session.click_node(start_id).unwrap());
     assert!(
-        settings_session
-            .document_mut()
-            .context_mut()
-            .take_program_messages()
+        common::take_msgs(&mut settings_session)
             .into_iter()
-            .filter_map(|m| m.downcast::<Msg>().ok())
-            .any(|m| matches!(*m, Msg::Speech(SpeechMsg::Toggle)))
+            .any(|m| matches!(m, Msg::Speech(SpeechMsg::Toggle)))
     );
 
     for (phase, error) in [
@@ -247,8 +242,8 @@ fn clicking_speech_toggle_and_stepping_through_phases_never_panics() {
             error,
             ..Default::default()
         });
-        ui.speech.set(next.clone());
-        settings_ui.speech.set(next);
+        ui.media.speech.set(next.clone());
+        settings_ui.media.speech.set(next);
         settle(&mut input_session);
         settle(&mut settings_session);
     }

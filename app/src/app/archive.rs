@@ -2,14 +2,14 @@
 //! history (through the persist worker), and the Settings › History viewer's
 //! listing, loading, export and deletion on background threads.
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use nanatype_model::{HistoryItem, SourceKind};
 
 use super::App;
 use crate::archive::{self, Format, Record};
+use crate::bg::background;
 use crate::msg::{FileTarget, HistoryMsg, Msg};
-use crate::plugins::background;
+use crate::ui::EditShared;
 
 #[derive(Default)]
 pub(super) struct Archive {
@@ -79,7 +79,7 @@ impl App {
         let fresh: Vec<Record> = rows
             .into_iter()
             .filter(|row| self.archive_wants(&row.item))
-            .map(|row| Record::of(&row.item, false))
+            .map(|row| Record::of(&row.item))
             .collect();
         if let Some(newest) = [
             self.session.core.history().back(),
@@ -105,26 +105,22 @@ impl App {
     pub(super) fn history_msg(&mut self, msg: HistoryMsg) {
         match msg {
             HistoryMsg::Listed(sessions) => {
-                let mut view = (*self.ui.archive.get_untracked()).clone();
-                if view
-                    .open
-                    .as_ref()
-                    .is_some_and(|open| !sessions.iter().any(|s| &s.name == open))
-                {
-                    view.close();
-                }
-                view.sessions = sessions;
-                self.ui.archive.set(Arc::new(view));
+                self.ui.settings_ui.archive.edit(|view| {
+                    if view
+                        .open
+                        .as_ref()
+                        .is_some_and(|open| !sessions.iter().any(|s| &s.name == open))
+                    {
+                        view.close();
+                    }
+                    view.sessions = sessions;
+                });
             }
             HistoryMsg::Open(None) => {
-                let mut view = (*self.ui.archive.get_untracked()).clone();
-                view.close();
-                self.ui.archive.set(Arc::new(view));
+                self.ui.settings_ui.archive.edit(|view| view.close());
             }
             HistoryMsg::Earlier => {
-                let mut view = (*self.ui.archive.get_untracked()).clone();
-                view.earlier();
-                self.ui.archive.set(Arc::new(view));
+                self.ui.settings_ui.archive.edit(|view| view.earlier());
             }
             HistoryMsg::Open(Some(name)) => {
                 let dir = self.archive_dir();
@@ -147,12 +143,13 @@ impl App {
                 assets,
             } => match records {
                 Ok(records) => {
-                    let mut view = (*self.ui.archive.get_untracked()).clone();
-                    view.open(name, records);
-                    self.ui.archive.set(Arc::new(view));
+                    self.ui
+                        .settings_ui
+                        .archive
+                        .edit(|view| view.open(name, records));
                     // Archived rich records can reference cached chat images;
                     // resolve the pre-extracted URLs before the viewer renders.
-                    self.media.ensure_urls(assets, self.ui);
+                    self.ensure_urls(assets);
                 }
                 Err(message) => {
                     let text = self
@@ -162,7 +159,7 @@ impl App {
                 }
             },
             HistoryMsg::Export(format) => {
-                if let Some(name) = self.ui.archive.get_untracked().open.clone() {
+                if let Some(name) = self.ui.settings_ui.archive.get_untracked().open.clone() {
                     self.session.archive.export = Some(name);
                     self.pick(FileTarget::ExportHistory(format));
                 }
@@ -189,9 +186,16 @@ impl App {
                 if self.session.archive.file.as_ref() == Some(&path) {
                     self.session.archive.file = None;
                 }
+                let ctx = self.ctx.clone();
+                let err_text = self.ui.now_t("err-archive-delete");
                 background("history-delete", &self.ctx, move || {
                     if let Err(e) = std::fs::remove_file(&path) {
                         nanatype_diag::report!(crate::diag::PERSIST_FAILED; "{}: {e}", path.display());
+                        ctx.dispatch(Msg::Notice {
+                            text: format!("{err_text}: {e}"),
+                            error: true,
+                            source: crate::msg::NoticeSource::Persist,
+                        });
                     }
                     Msg::History(HistoryMsg::Listed(archive::list(&dir)))
                 });
@@ -199,7 +203,7 @@ impl App {
             HistoryMsg::OpenFolder => {
                 let dir = self.archive_dir();
                 let _ = std::fs::create_dir_all(&dir);
-                crate::services::reveal(&dir);
+                crate::shell::reveal(&dir);
             }
         }
     }

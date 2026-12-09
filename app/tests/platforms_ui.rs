@@ -2,19 +2,19 @@ mod common;
 
 use nana_ui::runtime::{StableNodeId, TextSelection};
 use nana_ui_devtools::agent::RuntimeAgentSession;
+use nanatype::i18n::Locale;
 use nanatype::{
     msg::{BliveFeedMsg, Msg},
     ui::{Ui, settings, sources::PlatformTab},
 };
-use nanatype_i18n::Locale;
 use nanatype_settings::{BilibiliSource, Settings};
 use std::sync::Arc;
 
 fn on_tab(locale: Locale, settings: Settings, tab: PlatformTab) -> Ui {
     let ui = Ui::new(Arc::new(settings), common::skin("nanatype.halo"), locale);
-    ui.platform_tab.set(tab);
-    ui.page.set(settings::Page::DanmakuHistory);
-    ui.settings_subtab.set(0);
+    ui.settings_ui.platform_tab.set(tab);
+    ui.settings_ui.page.set(settings::Page::DanmakuHistory);
+    ui.settings_ui.subtab.set(0);
     ui
 }
 
@@ -55,13 +55,7 @@ fn click(session: &mut RuntimeAgentSession, label: &str) -> Vec<Msg> {
         .find(|n| n.role == "button" && n.label.as_deref() == Some(label))
         .unwrap_or_else(|| panic!("a {label} button"));
     assert!(session.click_node(button.id).unwrap());
-    session
-        .document_mut()
-        .context_mut()
-        .take_program_messages()
-        .into_iter()
-        .filter_map(|m| m.downcast::<Msg>().ok().map(|m| *m))
-        .collect()
+    common::take_msgs(session)
 }
 
 #[test]
@@ -133,7 +127,7 @@ fn bilibili_by_comet_only_asks_for_the_port() {
             bilibili(BilibiliSource::Comet),
             PlatformTab::Bilibili,
         );
-        ui.settings_advanced_open.set(true);
+        ui.settings_ui.advanced_open.set(true);
         let mut page = session(ui);
         assert!(has_label(&mut page, &ui.now_t("int-comet-port")));
         assert!(
@@ -150,7 +144,7 @@ fn bilibili_by_comet_only_asks_for_the_port() {
 fn the_other_platforms_only_have_comet() {
     for locale in Locale::ALL {
         let ui = on_tab(locale, Settings::default(), PlatformTab::Other);
-        ui.settings_advanced_open.set(true);
+        ui.settings_ui.advanced_open.set(true);
         let mut off = session(ui);
         let switch = ui.now_t("int-comet-other");
         assert_ne!(switch, "int-comet-other", "missing translation");
@@ -161,7 +155,7 @@ fn the_other_platforms_only_have_comet() {
         let mut s = Settings::default();
         s.integrations.comet.other_platforms = true;
         let ui = on_tab(locale, s, PlatformTab::Other);
-        ui.settings_advanced_open.set(true);
+        ui.settings_ui.advanced_open.set(true);
         let mut on = session(ui);
         assert!(has_label(&mut on, &ui.now_t("int-comet-port")));
     }
@@ -249,4 +243,20 @@ fn submitting_an_obs_link_clears_the_field_without_invalid_state() {
         assert_eq!(state.selection, TextSelection::caret(0));
         assert!(state.selection.is_valid_for(state.value));
     }
+}
+
+#[test]
+fn laplace_saved_link_shows_clear_button_and_dispatches_clear_link() {
+    let mut s = bilibili(BilibiliSource::Link);
+    s.integrations.bilibili.link = nanatype_settings::BilibiliLink::Laplace;
+    s.integrations.laplace.url = "ws://127.0.0.1:9696".into();
+    let ui = on_tab(Locale::ZhCn, s, PlatformTab::Bilibili);
+    let mut page = session(ui);
+    let clear_label = ui.now_t("int-bili-link-clear");
+    assert!(has_button(&mut page, &clear_label));
+    let sent = click(&mut page, &clear_label);
+    assert!(
+        sent.iter()
+            .any(|m| matches!(m, Msg::BliveFeed(BliveFeedMsg::ClearLink)))
+    );
 }

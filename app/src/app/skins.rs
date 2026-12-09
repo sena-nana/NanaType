@@ -104,16 +104,16 @@ impl App {
                 }
             }
             SkinMsg::SoundsLoaded {
-                skin,
-                pack,
+                ticket,
                 bank,
+                keystroke_profile,
                 errors,
             } => {
-                if skin == self.appearance.loaded.skin.meta.id
-                    && pack == self.session.sound_pack.as_ref().map(|p| p.id.clone())
-                {
+                if ticket == self.session.sounds_ticket {
                     sounds::install(&self.session.audio, &self.session.bank, &bank);
                     self.session.bank = bank;
+                    self.session.keystroke_profile = keystroke_profile;
+                    self.audio_bus_limits();
                     if let Some(e) = errors.first() {
                         self.notice(e.clone(), true);
                     }
@@ -129,8 +129,8 @@ impl App {
         let ticket = self.appearance.skin_preview_ticket;
         let job = crate::ui::PreviewJob::new(self.ui, &id, play);
         let registry = self.appearance.registry.clone();
-        if let Err(error) = crate::plugins::try_background("skin-preview", &self.ctx, move || {
-            let result = crate::plugins::caught("Skin preview worker failed", || {
+        if let Err(error) = crate::bg::try_background("skin-preview", &self.ctx, move || {
+            let result = crate::bg::caught("Skin preview worker failed", || {
                 Box::new(job.run(&registry))
             });
             Msg::Skin(SkinMsg::PreviewReady { ticket, result })
@@ -155,6 +155,7 @@ impl App {
         let locale = self.ui.locale.get_untracked();
         let base_name = self
             .ui
+            .media
             .skins
             .get_untracked()
             .iter()
@@ -166,7 +167,12 @@ impl App {
         // Bake the current personalisation into the copy.
         let mut over = TomlTable::new();
         let profile = self.settings.skin.personalizations.get(base).cloned();
-        let mut legacy = self.settings.skin.overrides.clone();
+        let bake_overrides = base == self.settings.skin.id;
+        let mut legacy = if bake_overrides {
+            self.settings.skin.overrides.clone()
+        } else {
+            Default::default()
+        };
         if profile.is_some() {
             legacy.text_size = None;
             legacy.text_color = None;
@@ -236,9 +242,11 @@ impl App {
                         s.skin.personalizations.insert(id.clone(), profile);
                     }
                     s.skin.id = id;
-                    s.skin.overrides = Default::default();
+                    if bake_overrides {
+                        s.skin.overrides = Default::default();
+                    }
                 });
-                crate::services::reveal(&dir);
+                crate::shell::reveal(&dir);
             }
             Err(errors) => {
                 let detail = errors.first().map(|d| d.to_string()).unwrap_or_default();

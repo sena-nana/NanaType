@@ -13,17 +13,26 @@ use crate::services::sounds::Keystroke;
 use crate::ui::{InputPopupPanel, Ui};
 use crate::windows::WindowKind;
 
-/// Dismiss the topmost Input layer (`close_prompt` -> `input_popup`).
-fn dismiss_input_layer(ui: Ui) -> bool {
-    if ui.close_prompt_open.get_untracked() {
-        ui.close_prompt_open.set(false);
-        return true;
+enum DismissedLayer {
+    ClosePrompt,
+    Popup,
+    ScriptForm,
+}
+
+/// Topmost Input layer to dismiss (`close_prompt` -> `input_popup` -> `script_form`).
+fn dismiss_input_layer(ui: Ui) -> Option<DismissedLayer> {
+    if ui.input.close_prompt_open.get_untracked() {
+        return Some(DismissedLayer::ClosePrompt);
     }
-    if ui.input_popup.get_untracked().is_open() {
-        ui.input_popup.set(InputPopupPanel::None);
-        return true;
+    if ui.input.popup.get_untracked().is_open() {
+        return Some(DismissedLayer::Popup);
     }
-    false
+    if ui.input.script_form.with_untracked(Option::is_some)
+        && !ui.input.script_window_open.get_untracked()
+    {
+        return Some(DismissedLayer::ScriptForm);
+    }
+    None
 }
 
 const KEYSTROKE_DEDUP: Duration = Duration::from_millis(40);
@@ -43,13 +52,13 @@ pub(super) fn is_modifier(code: &str) -> bool {
 }
 
 /// The quick bar's own key ahead of its field: Esc hides it.
-pub(super) fn quick_key(key: &nana_ui::KeyInput) -> Option<Msg> {
+pub fn quick_key(key: &nana_ui::KeyInput) -> Option<Msg> {
     (key.state == KeyState::Pressed && chord_of(key) == Hotkey::bare("Escape"))
         .then_some(Msg::QuickHide)
 }
 
 /// Send from the quick bar when the configured send key is not plain Enter.
-pub(super) fn quick_send_key(key: &nana_ui::KeyInput, ui: Ui) -> Option<Msg> {
+pub fn quick_send_key(key: &nana_ui::KeyInput, ui: Ui) -> Option<Msg> {
     if key.state != KeyState::Pressed {
         return None;
     }
@@ -58,46 +67,62 @@ pub(super) fn quick_send_key(key: &nana_ui::KeyInput, ui: Ui) -> Option<Msg> {
         return None;
     }
     let send = ui.settings.with_untracked(|s| s.hotkeys.input.send.clone());
-    (send.as_ref() == Some(&chord)).then(|| Msg::QuickSend(ui.quick_text.get_untracked()))
+    (send.as_ref() == Some(&chord)).then(|| Msg::QuickSend(ui.input.quick_text.get_untracked()))
 }
 
-/// Input window key handler registered on the rich editor and markup source.
+/// Input window key handler registered on the rich editor.
 pub(super) fn key_policy(
     post: RuntimeProgramContext<Msg>,
     ui: Ui,
     input_keys: Arc<RwLock<InputKeys>>,
-    source: bool,
 ) -> impl FnMut(&nana_ui::KeyInput) -> bool + Send + 'static {
     move |key| {
-        let (completing, enter_accepts) = ui.completion.with_untracked(|c| {
-            c.as_ref()
-                .map_or((false, false), |c| (true, c.enter_accepts()))
-        });
+        let (completing, enter_accepts) =
+            if ui.input.completion_at.with_untracked(Option::is_some) {
+                ui.input.completion.with_untracked(|c| {
+                    c.as_ref()
+                        .map_or((false, false), |c| (true, c.enter_accepts()))
+                })
+            } else {
+                (false, false)
+            };
         let action = {
             let keys = input_keys.read().unwrap_or_else(|e| e.into_inner());
-            input_key(key, source, completing, enter_accepts, &keys)
+            input_key(key, completing, enter_accepts, &keys)
         };
         let mutates_draft = match &action {
             Some((msg, _)) => !matches!(
                 msg,
-                Msg::Editor(EditorMsg::Complete(_)) | Msg::Chat(crate::msg::ChatMsg::Select(_))
+                Msg::Editor(EditorMsg::Complete(_))
+                    | Msg::Chat(crate::msg::ChatMsg::Select(_))
+                    | Msg::Window(WindowMsg::HideInput)
             ),
             None => key_may_edit_draft(key),
         };
         if mutates_draft {
-            ui.draft_fence.with_untracked(|f| f.bump_version());
-            if ui.speech.with_untracked(|s| s.phase.active()) {
+            ui.input.draft_fence.with_untracked(|f| f.bump_version());
+            if ui.media.speech.with_untracked(|s| s.phase.active()) {
                 post.dispatch(Msg::Speech(SpeechMsg::Edit));
             }
-            if ui.input_popup.get_untracked().is_open() {
+            if ui.input.popup.get_untracked().is_open() {
                 post.dispatch(Msg::Window(WindowMsg::SetInputPopup(InputPopupPanel::None)));
             }
         }
         let Some((message, consumed)) = action else {
             return false;
         };
-        if matches!(message, Msg::Window(WindowMsg::HideInput)) && dismiss_input_layer(ui) {
-            post.dispatch(Msg::Window(WindowMsg::SetInputPopup(ui.input_popup.get_untracked())));
+        if matches!(message, Msg::Window(WindowMsg::HideInput))
+            && let Some(layer) = dismiss_input_layer(ui)
+        {
+            match layer {
+                DismissedLayer::ClosePrompt => ui.input.close_prompt_open.set(false),
+                DismissedLayer::Popup => {
+                    post.dispatch(Msg::Window(WindowMsg::SetInputPopup(InputPopupPanel::None)));
+                }
+                DismissedLayer::ScriptForm => {
+                    post.dispatch(Msg::Script(crate::msg::ScriptMsg::CancelImport));
+                }
+            }
             return true;
         }
         post.dispatch(message);
@@ -105,21 +130,19 @@ pub(super) fn key_policy(
     }
 }
 
-/// Update `ui.draft_fence` synchronously for IME composition events while a draft
+/// Update `ui.input.draft_fence` synchronously for IME composition events while a draft
 /// editor is focused. Returns true when active dictation should pause.
-pub(super) fn fence_speech_composition(
-    ui: Ui,
-    payload: &InputPayload,
-    draft_focused: bool,
-) -> bool {
+pub fn fence_speech_composition(ui: Ui, payload: &InputPayload, draft_focused: bool) -> bool {
     if !draft_focused {
-        ui.draft_fence.with_untracked(|f| f.set_composing(false));
+        ui.input
+            .draft_fence
+            .with_untracked(|f| f.set_composing(false));
         return false;
     }
     let InputPayload::Composition(comp) = payload else {
         return false;
     };
-    let active_edit = ui.draft_fence.with_untracked(|f| match comp {
+    let active_edit = ui.input.draft_fence.with_untracked(|f| match comp {
         nana_ui_platform::CompositionInput::Start
         | nana_ui_platform::CompositionInput::Update { .. }
         | nana_ui_platform::CompositionInput::DeleteSurrounding { .. } => {
@@ -136,12 +159,12 @@ pub(super) fn fence_speech_composition(
             false
         }
     });
-    active_edit && ui.speech.with_untracked(|s| s.phase.active())
+    active_edit && ui.media.speech.with_untracked(|s| s.phase.active())
 }
 
 /// Pure navigation/copy/escape keys never mutate the draft and leave dictation
 /// uninterrupted; every other key press advances `draft_version`.
-pub(super) fn key_may_edit_draft(key: &nana_ui::KeyInput) -> bool {
+pub fn key_may_edit_draft(key: &nana_ui::KeyInput) -> bool {
     if key.state != KeyState::Pressed || is_modifier(key.physical.0.as_ref()) {
         return false;
     }
@@ -179,40 +202,22 @@ pub(super) fn key_may_edit_draft(key: &nana_ui::KeyInput) -> bool {
 
 /// `enter_accepts`: plain Enter fills in the open list's row (see
 /// [`crate::completion::CompletionView::enter_accepts`]); otherwise it keeps
-/// its binding, so a line ending in a bare `/word` sends as typed. The
-/// markup source's own popup always takes it.
-pub(super) fn input_key(
+/// its binding, so a line ending in a bare `/word` sends as typed.
+pub fn input_key(
     key: &nana_ui::KeyInput,
-    source: bool,
     completing: bool,
     enter_accepts: bool,
     keys: &InputKeys,
 ) -> Option<(Msg, bool)> {
     if completing {
-        if source && moves_caret(key) {
-            // The markup field reports no caret moves: close the list rather
-            // than leave it on a token the caret has left.
-            return Some((
-                Msg::Editor(EditorMsg::Complete(crate::msg::Complete::Dismiss)),
-                false,
-            ));
-        }
         match completion_key(key) {
-            // The markup field's own popup closes too.
-            Some(message @ Msg::Editor(EditorMsg::Complete(crate::msg::Complete::Dismiss)))
-                if source =>
-            {
-                return Some((message, false));
-            }
-            // It chooses and fills in itself, ahead of the bindings.
-            Some(_) if source => return None,
             Some(Msg::Editor(EditorMsg::Complete(crate::msg::Complete::Accept(None))))
                 if !enter_accepts && chord_of(key) == Hotkey::bare("Enter") => {}
             Some(message) => return Some((message, true)),
             None => {}
         }
     }
-    input_shortcut(key, source, keys).map(|m| (m, true))
+    input_shortcut(key, keys).map(|m| (m, true))
 }
 
 /// A key press as a chord.
@@ -256,19 +261,7 @@ fn completion_key(key: &nana_ui::KeyInput) -> Option<Msg> {
     Some(Msg::Editor(EditorMsg::Complete(action)))
 }
 
-fn moves_caret(key: &nana_ui::KeyInput) -> bool {
-    key.state == KeyState::Pressed
-        && matches!(
-            chord_of(key).key.as_str(),
-            "ArrowLeft" | "ArrowRight" | "Home" | "End" | "PageUp" | "PageDown"
-        )
-}
-
-pub(super) fn input_shortcut(
-    key: &nana_ui::KeyInput,
-    source: bool,
-    keys: &InputKeys,
-) -> Option<Msg> {
+pub(super) fn input_shortcut(key: &nana_ui::KeyInput, keys: &InputKeys) -> Option<Msg> {
     if key.state != KeyState::Pressed {
         return None;
     }
@@ -276,7 +269,6 @@ pub(super) fn input_shortcut(
     match keys.matching(&chord) {
         Some(InputKey::Newline) if editor_breaks_line(&chord) => None,
         Some(action) => Some(input_message(action)),
-        None if source && chord == Hotkey::ctrl("KeyV") => super::editor_bridge::clipboard_image(),
         None => None,
     }
 }
@@ -349,27 +341,37 @@ pub(super) fn handle_window_key(
                 app.shell.windows.dismiss_tray_hint();
                 return Some(true);
             }
-            Some(WindowKind::Input) if app.ui.close_prompt_open.get_untracked() => {
-                app.ui.close_prompt_open.set(false);
+            Some(WindowKind::Script)
+                if app.ui.input.script_form.with_untracked(Option::is_some) =>
+            {
+                app.update(Msg::Script(crate::msg::ScriptMsg::CancelImport));
                 return Some(true);
             }
-            Some(WindowKind::Input) if !handled && dismiss_input_layer(app.ui) => {
-                app.set_input_popup(app.ui.input_popup.get_untracked());
-                return Some(true);
-            }
-            Some(WindowKind::InputPopup) if dismiss_input_layer(app.ui) => {
-                app.set_input_popup(app.ui.input_popup.get_untracked());
-                return Some(true);
+            Some(WindowKind::Input) if !handled => {
+                if let Some(layer) = dismiss_input_layer(app.ui) {
+                    match layer {
+                        DismissedLayer::ClosePrompt => {
+                            app.ui.input.close_prompt_open.set(false);
+                        }
+                        DismissedLayer::Popup => {
+                            app.set_input_popup(InputPopupPanel::None);
+                        }
+                        DismissedLayer::ScriptForm => {
+                            app.update(Msg::Script(crate::msg::ScriptMsg::CancelImport));
+                        }
+                    }
+                    return Some(true);
+                }
             }
             _ => {}
         }
     }
-    if let Some(target) = app.ui.recording.get_untracked() {
+    if recording_allows_window(id)
+        && let Some(target) = app.ui.settings_ui.recording.get_untracked()
+    {
         let code = key.physical.0.as_ref();
         if code == "Escape" {
-            if let Ok(msg) = Msg::RecordHotkey(None).into_domain() {
-                app.update(msg);
-            }
+            app.update(Msg::RecordHotkey(None));
             return Some(true);
         }
         if !is_modifier(code) {
@@ -391,9 +393,7 @@ pub(super) fn handle_window_key(
                 app.notice(text, true);
                 return Some(true);
             }
-            if let Ok(msg) = Msg::HotkeyCaptured(hotkey).into_domain() {
-                app.update(msg);
-            }
+            app.update(Msg::HotkeyCaptured(hotkey));
             return Some(true);
         }
     }
@@ -401,19 +401,22 @@ pub(super) fn handle_window_key(
         && !handled
         && app.settings.hotkeys.input.hide.as_ref() == Some(&chord_of(key))
     {
-        if let Ok(msg) = Msg::Window(WindowMsg::HideInput).into_domain() {
-            app.update(msg);
-        }
+        app.update(Msg::Window(WindowMsg::HideInput));
         return Some(true);
     }
     Some(false)
 }
 
+/// Only the Settings window captures key chords for hotkey binding.
+fn recording_allows_window(id: WindowId) -> bool {
+    id == WindowKind::Settings.id()
+}
+
 #[cfg(test)]
 mod tests {
-    use super::dismiss_input_layer;
+    use super::{DismissedLayer, dismiss_input_layer};
+    use crate::i18n::Locale;
     use crate::ui::{InputPopupPanel, Ui};
-    use nanatype_i18n::Locale;
     use nanatype_settings::Settings;
     use std::sync::Arc;
 
@@ -426,16 +429,38 @@ mod tests {
             Arc::new(nanatype_theme::Skin::default()),
             Locale::ZhCn,
         );
-        ui.close_prompt_open.set(true);
-        ui.input_popup.set(InputPopupPanel::Output);
+        ui.input.close_prompt_open.set(true);
+        ui.input.popup.set(InputPopupPanel::Output);
 
-        assert!(dismiss_input_layer(ui));
-        assert!(!ui.close_prompt_open.get_untracked());
-        assert_eq!(ui.input_popup.get_untracked(), InputPopupPanel::Output);
+        assert!(matches!(
+            dismiss_input_layer(ui),
+            Some(DismissedLayer::ClosePrompt)
+        ));
+        ui.input.close_prompt_open.set(false);
+        assert_eq!(ui.input.popup.get_untracked(), InputPopupPanel::Output);
 
-        assert!(dismiss_input_layer(ui));
-        assert_eq!(ui.input_popup.get_untracked(), InputPopupPanel::None);
+        assert!(matches!(
+            dismiss_input_layer(ui),
+            Some(DismissedLayer::Popup)
+        ));
+        ui.input.popup.set(InputPopupPanel::None);
 
-        assert!(!dismiss_input_layer(ui));
+        assert!(dismiss_input_layer(ui).is_none());
+    }
+
+    #[test]
+    fn hotkey_recorder_ignores_non_settings_windows() {
+        assert!(super::recording_allows_window(
+            crate::windows::WindowKind::Settings.id()
+        ));
+        assert!(!super::recording_allows_window(
+            crate::windows::WindowKind::Input.id()
+        ));
+        assert!(!super::recording_allows_window(
+            crate::windows::WindowKind::Display.id()
+        ));
+        assert!(!super::recording_allows_window(
+            crate::windows::WindowKind::Script.id()
+        ));
     }
 }

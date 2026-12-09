@@ -240,11 +240,11 @@ fn compact_standalone_manifests_preserve_all_builtin_designs() {
 #[test]
 fn every_builtin_loads_without_warnings() {
     let registry = SkinRegistry::new(None, APP);
-    assert_eq!(registry.entries().len(), 29);
+    assert_eq!(registry.entries().len(), 28);
     let mut ids: Vec<&str> = registry.entries().iter().map(|e| e.id.as_str()).collect();
     ids.sort();
     ids.dedup();
-    assert_eq!(ids.len(), 29);
+    assert_eq!(ids.len(), 28);
     assert!(registry.load(DEFAULT_SKIN).is_ok());
     for entry in registry.entries() {
         assert!(entry.loads(), "{}: {:?}", entry.id, entry.errors);
@@ -422,7 +422,16 @@ fn shader_packages_roundtrip_and_inherit_validated_program_bytes() {
                 original.files.read(texture).unwrap()
             );
         }
-        let fallback = &original.skin.dialogue.box_.frame.as_ref().unwrap().image;
+        assert!(
+            original.skin.dialogue.box_.frame.is_none(),
+            "{name}: live-artwork skin must not define a static fallback frame"
+        );
+        let fallback = original
+            .skin
+            .meta
+            .preview
+            .as_deref()
+            .expect("live-artwork skin preview thumbnail");
         assert_eq!(
             loaded.files.read(fallback).unwrap(),
             original.files.read(fallback).unwrap()
@@ -595,6 +604,10 @@ fn classic_artwork_exports_its_complete_static_fallback_and_keeps_special_layout
             );
             assert!(skin.shaders["artwork"].params.is_empty());
             assert!(skin.shaders["artwork"].textures.len() <= 1);
+            assert!(
+                skin.shaders["artwork"].static_fallback,
+                "{name}: animated artwork must bake its own static rest frame"
+            );
         } else {
             assert!(
                 skin.shaders
@@ -620,6 +633,30 @@ fn classic_artwork_exports_its_complete_static_fallback_and_keeps_special_layout
             assert!(skin.dialogue.box_.frame.is_none());
             assert!(skin.dialogue.box_.shape.gradient.is_some());
             assert_eq!(skin.dialogue.box_.color.a, 0);
+            continue;
+        }
+        if animated {
+            assert!(
+                skin.dialogue.box_.frame.is_none(),
+                "{name}: live-artwork skin must not carry a static box frame"
+            );
+            assert!(skin.has_dialogue_artwork());
+            let preview = skin
+                .meta
+                .preview
+                .as_deref()
+                .expect("live-artwork skin preview thumbnail");
+            let still = image::load_from_memory(&original.files.read(preview).unwrap())
+                .unwrap()
+                .to_rgba8();
+            assert!(
+                still.width() > 600 && still.height() > 90,
+                "{name}: placeholder preview"
+            );
+            assert!(
+                still.pixels().any(|p| p.0[3] > 100),
+                "{name}: empty preview"
+            );
             continue;
         }
         let frame = skin.dialogue.box_.frame.as_ref().unwrap();
@@ -759,8 +796,9 @@ fn shader_inputs_record_the_fields_a_program_reads() {
         reads("fn effect(i:EffectInput)->vec4<f32>{var j=i;return vec4(j.seed);}"),
         u32::MAX
     );
-    let idle_reads =
-        reads("fn effect(i:EffectInput)->vec4<f32>{return vec4(i.idle_age,i.prev_idle_age,i.activity_age,1.);}");
+    let idle_reads = reads(
+        "fn effect(i:EffectInput)->vec4<f32>{return vec4(i.idle_age,i.prev_idle_age,i.activity_age,1.);}",
+    );
     assert_ne!(idle_reads & crate::wgsl::INPUT_EVENTS, 0);
 }
 
@@ -2252,6 +2290,7 @@ fn crayon_materials_are_lazy_validated_and_roundtrip_with_their_fallbacks() {
             );
         }
     }
+    drop(exported);
     let names = Localized::from([("en-US".into(), "Pencil copy".into())]);
     registry
         .duplicate("nanatype.crayon", "my-crayon", &names, &toml::Table::new())

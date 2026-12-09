@@ -1475,3 +1475,26 @@ fn script_mode_sends_like_compose_and_switching_to_it_keeps_the_line_on_screen()
     core.handle(Cmd::SetConfig(Box::new(CoreConfig::from(&settings))), 30);
     assert_eq!(core.display().doc.plain_text(), "第一句。");
 }
+
+#[test]
+fn playback_status_reflects_idle_mirror_playing_paused_and_completed() {
+    let mut core = core_with(|_| {});
+    assert_eq!(core.playback_status(), PlaybackStatus::Idle);
+
+    type_and_send(&mut core, "abcdef[pause]gh", 0);
+    assert_eq!(core.playback_status(), PlaybackStatus::Playing);
+
+    core.handle(Cmd::Continue, 60);
+    assert_eq!(core.playback_status(), PlaybackStatus::Paused);
+
+    core.handle(Cmd::Skip, 70);
+    assert_eq!(core.playback_status(), PlaybackStatus::Completed);
+
+    core.handle(Cmd::ClearDisplay, 80);
+    assert_eq!(core.playback_status(), PlaybackStatus::Idle);
+
+    let mut mirror_core = core_with(|s| s.general.input_mode = InputMode::Mirror);
+    assert_eq!(mirror_core.playback_status(), PlaybackStatus::Idle);
+    mirror_core.handle(Cmd::DraftChanged(Document::plain("live")), 0);
+    assert_eq!(mirror_core.playback_status(), PlaybackStatus::Mirroring);
+}

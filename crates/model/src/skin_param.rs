@@ -42,3 +42,16 @@ pub fn valid_param_id(id: &str) -> bool {
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
+
+/// Package identifier: `1..=64` ASCII `[a-z0-9._-]`, starting alphanumeric,
+/// not ending with `.`, and without `..` segments.
+pub fn valid_package_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 64
+        && id
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || b"._-".contains(&c))
+        && id.bytes().next().is_some_and(|b| b.is_ascii_alphanumeric())
+        && !id.ends_with('.')
+        && !id.contains("..")
+}

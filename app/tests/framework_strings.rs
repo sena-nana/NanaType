@@ -7,8 +7,8 @@ mod common;
 use nana_ui::runtime::view::{entity_ref, with_refs};
 use nana_ui::runtime::{Entity, ToastStack};
 use nana_ui_devtools::agent::RuntimeAgentSession;
+use nanatype::i18n::{Locale, framework_strings};
 use nanatype::ui::{Ui, feedback, settings};
-use nanatype_i18n::{Locale, framework_strings};
 use nanatype_settings::Settings;
 use std::sync::Arc;
 
@@ -30,7 +30,7 @@ fn skins_page(locale: Locale) -> (Ui, RuntimeAgentSession, Entity<ToastStack>) {
         common::skin("nanatype.halo"),
         locale,
     );
-    ui.page.set(settings::Page::LookPlayback);
+    ui.settings_ui.page.set(settings::Page::LookPlayback);
     let (mut session, (_, stack)) =
         common::session()
             .themed(false)
@@ -70,7 +70,7 @@ fn nanaui_controls_speak_the_interface_language_and_follow_a_switch() {
 
     // As the app switches: the copy's locale, then each window's document.
     ui.locale.set(Locale::JaJp);
-    nanatype_frame::apply_locale(session.document_mut().context_mut(), Locale::JaJp);
+    nanatype::apply_locale(session.document_mut().context_mut(), Locale::JaJp);
     session.flush().unwrap();
     let ja = framework_strings(Locale::JaJp);
     let after = labels(&mut session);

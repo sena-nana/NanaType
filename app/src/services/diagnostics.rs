@@ -61,9 +61,9 @@ fn zip_dir(dir: &Path, archive: &Path) -> io::Result<()> {
 /// What the package says about this installation besides its logs. Only
 /// facts that identify no one: no account, room, channel, name or path.
 pub fn summary(settings: &nanatype_settings::Settings, locale: &str) -> serde_json::Value {
-    use crate::distribution::UPDATES;
+    use crate::UPDATES;
     let i = &settings.integrations;
-    let gpu = nanatype_scheduling::gpu_choice();
+    let gpu = crate::scheduling::gpu_choice();
     serde_json::json!({
         "version": env!("CARGO_PKG_VERSION"),
         "build": env!("NANATYPE_BUILD_ID"),

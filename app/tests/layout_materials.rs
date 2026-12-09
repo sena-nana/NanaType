@@ -5,9 +5,9 @@
 mod common;
 
 use nana_ui_devtools::agent::AgentSession;
+use nanatype::i18n::Locale;
 use nanatype::ui::{Ui, dialogue, pipeline, sweep};
 use nanatype_core::{Cmd, Core};
-use nanatype_i18n::Locale;
 use nanatype_settings::Settings;
 use std::{
     sync::Arc,

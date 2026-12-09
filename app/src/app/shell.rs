@@ -3,8 +3,8 @@
 
 use std::collections::HashMap;
 
+use crate::locale_of;
 use nana_ui_platform::host::WindowCommand;
-use nanatype_frame::locale_of;
 use nanatype_settings::Settings;
 
 use crate::msg::FileTarget;
@@ -14,7 +14,7 @@ use crate::services::hotkeys::Hotkeys;
 use crate::services::persist::Persist;
 use crate::services::tray::Tray;
 use crate::ui::feedback::ToastRequest;
-pub use crate::windows::{QuickBarState, WindowManager};
+use crate::windows::{QuickBarState, WindowManager};
 
 pub struct ShellState {
     pub paths: Paths,
@@ -23,8 +23,9 @@ pub struct ShellState {
     pub hotkeys: Hotkeys,
     pub tray: Option<Tray>,
     pub windows: WindowManager,
+    pub geometry_save_scheduled: bool,
     pub quick: QuickBarState,
-    pub summoned: bool,
+    pub input_visible: bool,
     pub output: OutputManager,
     pub(super) backup: super::backup::Backup,
     pub next_notice: u64,
@@ -33,8 +34,10 @@ pub struct ShellState {
     pub commands: Vec<WindowCommand>,
     pub toasts: Vec<ToastRequest>,
     pub tray_error: Option<(u64, String)>,
+    pub tray_hint_epoch: u64,
+    pub last_spout_error: Option<String>,
     pub quitting: bool,
-    pub _critical: nanatype_scheduling::Critical,
+    pub _critical: crate::scheduling::Critical,
 }
 
 /// Bitflag mask identifying which settings domains changed in a commit.
@@ -61,12 +64,12 @@ impl SettingsSections {
     pub const OUTPUT: Self = Self(1 << 17);
     pub const PLUGINS: Self = Self(1 << 18);
     pub const SPEAKER: Self = Self(1 << 19);
-    pub const CHARACTERS: Self = Self(1 << 20);
     pub const SPEECH: Self = Self(1 << 21);
     pub const TTS_OFF: Self = Self(1 << 22);
     pub const CORE_CONFIG: Self = Self(1 << 23);
-    pub const INPUT_PREVIEW: Self = Self(1 << 24);
+    pub const LYRICS: Self = Self(1 << 24);
     pub const REDUCED_MOTION: Self = Self(1 << 25);
+    pub const LYRICS_SKIN: Self = Self(1 << 26);
 
     pub fn contains(self, other: Self) -> bool {
         (self.0 & other.0) == other.0
@@ -99,11 +102,16 @@ impl SettingsSections {
         if prev.skin.id != next.skin.id {
             s.insert(Self::SKIN);
         }
+        if prev.lyrics.single_line != next.lyrics.single_line {
+            s.insert(Self::LYRICS_SKIN);
+        }
         if body_profile(prev) != body_profile(next) {
             s.insert(Self::SKIN_PROFILE);
             s.insert(Self::SKIN_LOOK);
         }
-        if prev.skin.overrides != next.skin.overrides {
+        if prev.skin.overrides != next.skin.overrides
+            || prev.skin.single_line != next.skin.single_line
+        {
             s.insert(Self::SKIN_LOOK);
         }
         if prev.skin.hot_reload != next.skin.hot_reload {
@@ -135,14 +143,12 @@ impl SettingsSections {
             || prev.sound.effects_volume != next.sound.effects_volume
             || prev.sound.ui_volume != next.sound.ui_volume
             || prev.sound.keystroke_volume != next.sound.keystroke_volume
+            || prev.sound.prevent_overlap != next.sound.prevent_overlap
         {
             s.insert(Self::SOUND_LEVELS);
         }
         if prev.performance != next.performance {
             s.insert(Self::PERFORMANCE);
-        }
-        if prev.general.input_skin_preview != next.general.input_skin_preview {
-            s.insert(Self::INPUT_PREVIEW);
         }
         if prev.playback.reduced_motion != next.playback.reduced_motion {
             s.insert(Self::REDUCED_MOTION);
@@ -160,11 +166,19 @@ impl SettingsSections {
             || prev.output.display.obs_source != next.output.display.obs_source
             || prev.output.history.obs_source != next.output.history.obs_source
             || prev.output.danmaku.obs_source != next.output.danmaku.obs_source
+            || prev.output.lyrics.obs_source != next.output.lyrics.obs_source
         {
             s.insert(Self::OBS);
         }
-        if prev.output != next.output || prev.history.chat.separate != next.history.chat.separate {
+        if prev.output != next.output
+            || prev.history.chat.separate != next.history.chat.separate
+            || prev.lyrics.enabled != next.lyrics.enabled
+            || prev.overlays.lyrics.visible != next.overlays.lyrics.visible
+        {
             s.insert(Self::OUTPUT);
+        }
+        if prev.lyrics != next.lyrics {
+            s.insert(Self::LYRICS);
         }
         if prev.enabled_plugins != next.enabled_plugins
             || prev.plugin_approvals != next.plugin_approvals
@@ -175,11 +189,6 @@ impl SettingsSections {
         if prev.general.active_character() != next.general.active_character() {
             s.insert(Self::SPEAKER);
         }
-        if prev.general.characters != next.general.characters
-            || prev.general.character != next.general.character
-        {
-            s.insert(Self::CHARACTERS);
-        }
         if prev.tts.enabled && !next.tts.enabled {
             s.insert(Self::TTS_OFF);
         }
@@ -188,10 +197,13 @@ impl SettingsSections {
         }
         if prev.general != next.general
             || prev.playback != next.playback
+            || prev.sound.typing != next.sound.typing
             || prev.history != next.history
             || prev.tts != next.tts
             || prev.integrations.twitch != next.integrations.twitch
             || prev.skin.overrides != next.skin.overrides
+            || prev.skin.single_line != next.skin.single_line
+            || prev.skin.advanced_effects != next.skin.advanced_effects
         {
             s.insert(Self::CORE_CONFIG);
         }
@@ -203,5 +215,30 @@ impl std::ops::BitOr for SettingsSections {
     type Output = Self;
     fn bitor(self, rhs: Self) -> Self::Output {
         Self(self.0 | rhs.0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SettingsSections;
+    use nanatype_settings::Settings;
+
+    #[test]
+    fn typing_toggle_updates_core_and_sound_pack_sets_sound_pack() {
+        let prev = Settings::default();
+        let mut next_typing = prev.clone();
+        next_typing.sound.typing = !prev.sound.typing;
+        let diff = SettingsSections::diff(&prev, &next_typing);
+        assert!(diff.contains(SettingsSections::CORE_CONFIG));
+
+        let mut next_pack = prev.clone();
+        next_pack.sound.pack = Some(nanatype_settings::BUILTIN_SOUND_PACK_BUBBLE.into());
+        let diff = SettingsSections::diff(&prev, &next_pack);
+        assert!(diff.contains(SettingsSections::SOUND_PACK));
+
+        let mut next_overlap = prev.clone();
+        next_overlap.sound.prevent_overlap = !prev.sound.prevent_overlap;
+        let diff = SettingsSections::diff(&prev, &next_overlap);
+        assert!(diff.contains(SettingsSections::SOUND_LEVELS));
     }
 }

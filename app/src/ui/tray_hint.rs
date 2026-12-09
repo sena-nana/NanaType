@@ -8,14 +8,14 @@ use nana_ui::icons_tabler as ti;
 use nana_ui::runtime::view::{IntoView, widget};
 use nana_ui::runtime::{Activate, Button, IconButton, Stack, Text};
 use nana_ui_core::{
-    AlignSpec, BackgroundImage, BackgroundImageFit, ControlSize, LengthSpec, RadiusTier,
-    SemanticColorRole,
+    AlignSpec, BackgroundImage, BackgroundImageFit, ControlSize, ElevationRole, LengthSpec,
+    RadiusTier, SemanticColorRole,
 };
 
 use super::{I18N, Ui};
 use crate::msg::{Msg, WindowMsg};
 use crate::ui::kit::theme::{Chrome, palette};
-use crate::ui::kit::{self, Type, gap, inset};
+use crate::ui::kit::{self, Type, float_shadow, gap, inset};
 use crate::windows::WindowKind;
 
 const ILLUSTRATION_W: f32 = 112.0;
@@ -39,7 +39,7 @@ pub fn tray_guide_svg(chrome: Chrome) -> String {
     let muted = hex(p.muted);
     let faint = hex(p.faint);
     let accent = hex(p.accent);
-    let accent_soft_bg = if chrome.dark { "#1f3554" } else { "#e2efff" };
+    let accent_soft_bg = hex(p.selected);
 
     format!(
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="224" height="160" viewBox="0 0 112 80" fill="none">
@@ -85,7 +85,7 @@ fn svg_data_url(chrome: Chrome) -> String {
     let svg = tray_guide_svg(chrome);
     format!(
         "data:image/svg+xml;base64,{}",
-        crate::ui::controls::base64(svg.as_bytes())
+        crate::assets::base64(svg.as_bytes())
     )
 }
 
@@ -109,7 +109,7 @@ pub fn tray_hint_window(ui: Ui) -> impl IntoView {
     let close_label = ui.now_t("tray-hint-close");
     let close = widget(
         IconButton::new(ti::X, close_label.clone())
-            .kind(ButtonKind::Subtle)
+            .kind(ButtonKind::Ghost)
             .size(ControlSize::Small)
             .with_tooltip(close_label),
     )
@@ -124,7 +124,7 @@ pub fn tray_hint_window(ui: Ui) -> impl IntoView {
         }
     })
     .on_cx(move |_, _: &Activate, cx| {
-        cx.dispatch_program_all(Msg::Window(WindowMsg::DismissTrayHint));
+        cx.dispatch_program_all(Msg::Window(WindowMsg::DismissTrayHint(None)));
     });
 
     let header = widget(
@@ -169,21 +169,26 @@ pub fn tray_hint_window(ui: Ui) -> impl IntoView {
         cx.dispatch_program_all(Msg::Window(WindowMsg::Show(WindowKind::Input)));
     });
 
-    let quit = widget(Button::new(ui.now_t("tray-hint-quit")).size(ControlSize::Small))
-        .key("tray-hint-quit")
-        .bind(move |b: &mut Button| {
-            let next = I18N.t_in(ui.locale.get(), "tray-hint-quit");
-            if b.label != next {
-                b.label = next;
-            }
-        })
-        .on_cx(move |_, _: &Activate, cx| {
-            cx.dispatch_program_all(Msg::Quit);
-        });
+    let quit = widget(
+        Button::new(ui.now_t("tray-hint-quit"))
+            .kind(ButtonKind::Ghost)
+            .size(ControlSize::Small),
+    )
+    .key("tray-hint-quit")
+    .bind(move |b: &mut Button| {
+        let next = I18N.t_in(ui.locale.get(), "tray-hint-quit");
+        if b.label != next {
+            b.label = next;
+        }
+    })
+    .on_cx(move |_, _: &Activate, cx| {
+        cx.dispatch_program_all(Msg::Quit);
+    });
 
     let actions = widget(
         Stack::row(0.0)
             .gap_step(gap::step::CONTROL)
+            .wrap(true)
             .align(AlignSpec::Center)
             .width(LengthSpec::Fill),
     )
@@ -208,12 +213,14 @@ pub fn tray_hint_window(ui: Ui) -> impl IntoView {
             Some(BackgroundImage::Url { url: current, .. }) if *current == url
         );
         if changed {
-            paint.background_layers =
-                vec![BackgroundImage::url_with_fit(url, BackgroundImageFit::Contain)];
+            paint.background_layers = vec![BackgroundImage::url_with_fit(
+                url,
+                BackgroundImageFit::Contain,
+            )];
         }
     });
 
-    widget(
+    let card = widget(
         Stack::fill_row(0.0)
             .height(LengthSpec::Fill)
             .gap_step(gap::step::GROUP)
@@ -221,21 +228,38 @@ pub fn tray_hint_window(ui: Ui) -> impl IntoView {
             .align(AlignSpec::Center)
             .surface(SemanticColorRole::Surface)
             .border(SemanticColorRole::Border, kit::HAIRLINE)
-            .radius(RadiusTier::Lg),
+            .radius(RadiusTier::Lg)
+            .elevation(ElevationRole::Overlay),
     )
     .key("tray-hint-window")
     .children((
         illustration,
-        widget(kit::grow_column(gap::TIGHT)).children((header, body, actions)),
-    ))
+        widget(kit::grow_column_step(gap::step::CONTROL)).children((
+            widget(
+                Stack::column(0.0)
+                    .gap_step(gap::step::TIGHT)
+                    .width(LengthSpec::Fill),
+            )
+            .children((header, body)),
+            actions,
+        )),
+    ));
+
+    widget(Stack::fill_column(0.0).with_layout(|l| {
+        l.padding_left = Some(LengthSpec::Px(float_shadow::PAD_X));
+        l.padding_right = Some(LengthSpec::Px(float_shadow::PAD_X));
+        l.padding_top = Some(LengthSpec::Px(float_shadow::PAD_TOP));
+        l.padding_bottom = Some(LengthSpec::Px(float_shadow::PAD_BOTTOM));
+    }))
+    .children(card)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::i18n::Locale;
     use nana_ui::runtime::{DocumentId, RuntimeDocument};
     use nana_ui_devtools::agent::RuntimeAgentSession;
-    use nanatype_i18n::Locale;
     use nanatype_settings::{ChromeAccent, Settings};
 
     #[test]
@@ -280,7 +304,7 @@ mod tests {
                     doc.context_mut()
                         .set_theme_tokens(crate::ui::kit::theme::compile(dark))
                         .unwrap();
-                    nanatype_frame::apply_locale(doc.context_mut(), locale);
+                    crate::apply_locale(doc.context_mut(), locale);
                     doc.context_mut()
                         .mount_view_root(id, move || tray_hint_window(ui))
                         .unwrap();
@@ -335,19 +359,35 @@ mod tests {
                         }
                     }
 
-                    // Confirm resvg decoded and painted the SVG illustration on the left side
-                    // and that the card surface fills the entire window height (no dead bottom gap).
+                    // Confirm resvg decoded and painted the SVG illustration on the left side,
+                    // that the card surface fills the inner card height, and that the overlay
+                    // drop shadow bleeds into the transparent bottom margin.
                     if scale == 1.0 && !dark {
+                        nana_ui_devtools::agent::AgentSession::set_clear(
+                            &mut session,
+                            Some([0.0, 0.0, 0.0, 0.0]),
+                        );
                         let (size, rgba) = session.screenshot_rgba().unwrap();
-                        let bottom_idx = (((size.height - 4) * size.width + size.width / 2) * 4) as usize;
+                        let pad_x = float_shadow::PAD_X as u32;
+                        let pad_top = float_shadow::PAD_TOP as u32;
+                        let pad_bottom = float_shadow::PAD_BOTTOM as u32;
+                        let bottom_y = size.height.saturating_sub(pad_bottom + 4);
+                        let bottom_idx = ((bottom_y * size.width + size.width / 2) * 4) as usize;
                         assert_eq!(
                             rgba[bottom_idx + 3],
                             255,
                             "{locale:?}: tray-hint-window surface must fill bottom of {w}x{h}"
                         );
+                        let shadow_y = size.height.saturating_sub(pad_bottom).saturating_add(6);
+                        let shadow_idx = ((shadow_y * size.width + size.width / 2) * 4) as usize;
+                        let shadow_alpha = rgba[shadow_idx + 3];
+                        assert!(
+                            shadow_alpha > 0 && shadow_alpha < 255,
+                            "{locale:?}: expected translucent drop shadow under tray-hint-window at y={shadow_y}, got alpha={shadow_alpha}"
+                        );
                         let mut unique_colors = std::collections::HashSet::new();
-                        for py in 24..size.height.saturating_sub(24) {
-                            for px in 20..120.min(size.width) {
+                        for py in (pad_top + 24)..size.height.saturating_sub(pad_bottom + 24) {
+                            for px in (pad_x + 20)..(pad_x + 120).min(size.width) {
                                 let idx = ((py * size.width + px) * 4) as usize;
                                 unique_colors.insert([
                                     rgba[idx],
@@ -378,25 +418,28 @@ mod tests {
 
                         let msgs = click(&mut session, &close);
                         assert!(
-                            msgs.into_iter().any(|m| m
-                                .downcast::<Msg>()
-                                .is_ok_and(|msg| matches!(*msg, Msg::Window(WindowMsg::DismissTrayHint)))),
+                            msgs.into_iter().any(|m| m.downcast::<Msg>().is_ok_and(
+                                |msg| matches!(*msg, Msg::Window(WindowMsg::DismissTrayHint(None)))
+                            )),
                             "{locale:?}: close click must emit DismissTrayHint"
                         );
 
                         let msgs = click(&mut session, &reopen);
                         assert!(
-                            msgs.into_iter().any(|m| m.downcast::<Msg>().is_ok_and(|msg| matches!(
-                                *msg,
-                                Msg::Window(WindowMsg::Show(WindowKind::Input))
-                            ))),
+                            msgs.into_iter().any(|m| m.downcast::<Msg>().is_ok_and(
+                                |msg| matches!(
+                                    *msg,
+                                    Msg::Window(WindowMsg::Show(WindowKind::Input))
+                                )
+                            )),
                             "{locale:?}: reopen click must emit Show(Input)"
                         );
 
                         let msgs = click(&mut session, &quit);
                         assert!(
-                            msgs.into_iter()
-                                .any(|m| m.downcast::<Msg>().is_ok_and(|msg| matches!(*msg, Msg::Quit))),
+                            msgs.into_iter().any(|m| m
+                                .downcast::<Msg>()
+                                .is_ok_and(|msg| matches!(*msg, Msg::Quit))),
                             "{locale:?}: quit click must emit Quit"
                         );
                     }

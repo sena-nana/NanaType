@@ -51,8 +51,6 @@ pub struct Hotkeys {
     /// A QuickInput activation received before the quick HWND was ready.
     #[cfg(windows)]
     pending_quick_activation: Arc<AtomicBool>,
-    /// Captured before the hotkey thread restores the native window.
-    summon_restore: Arc<std::sync::atomic::AtomicBool>,
     #[cfg(windows)]
     thread_id: Arc<std::sync::atomic::AtomicU32>,
     #[cfg(target_os = "macos")]
@@ -72,24 +70,22 @@ impl Hotkeys {
         }));
         let input_hwnd = Arc::new(AtomicIsize::new(0));
         let quick_hwnd = Arc::new(AtomicIsize::new(0));
-        let summon_restore = Arc::new(std::sync::atomic::AtomicBool::new(false));
         #[cfg(windows)]
         {
             let pending_quick_activation = Arc::new(AtomicBool::new(false));
             let thread_id = Arc::new(std::sync::atomic::AtomicU32::new(0));
             let (s, h, t) = (shared.clone(), input_hwnd.clone(), thread_id.clone());
-            let (q, restore) = (quick_hwnd.clone(), summon_restore.clone());
+            let q = quick_hwnd.clone();
             let pending = pending_quick_activation.clone();
             std::thread::Builder::new()
                 .name("nanatype-hotkeys".into())
-                .spawn(move || win::run(s, [h, q], pending, t, restore, hit, status))
+                .spawn(move || win::run(s, [h, q], pending, t, hit, status))
                 .expect("spawn hotkey thread");
             Self {
                 shared,
                 input_hwnd,
                 quick_hwnd,
                 pending_quick_activation,
-                summon_restore,
                 thread_id,
             }
         }
@@ -106,7 +102,6 @@ impl Hotkeys {
                 input_hwnd,
                 quick_hwnd,
                 mac: state,
-                summon_restore,
             }
         }
         #[cfg(not(any(windows, target_os = "macos")))]
@@ -117,7 +112,6 @@ impl Hotkeys {
                 shared,
                 input_hwnd,
                 quick_hwnd,
-                summon_restore,
             }
         }
     }
@@ -158,10 +152,6 @@ impl Hotkeys {
         self.quick_hwnd.load(Ordering::Acquire)
     }
 
-    pub(crate) fn take_summon_restore(&self) -> bool {
-        self.summon_restore.swap(false, Ordering::AcqRel)
-    }
-
     /// Replace all registrations. `suspended` unregisters everything (while
     /// the user records a new chord).
     pub fn apply(&self, bindings: Bindings, suspended: bool) {
@@ -185,14 +175,6 @@ impl Hotkeys {
         win::poke(self.thread_id.load(Ordering::Acquire));
         #[cfg(target_os = "macos")]
         mac::poke(&self.mac);
-    }
-
-    pub fn status(&self) -> HashMap<GlobalAction, HotkeyState> {
-        self.shared
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .status
-            .clone()
     }
 }
 
@@ -346,6 +328,7 @@ mod win {
             GlobalAction::ToggleOverlays => 9,
             GlobalAction::ToggleHistory => 10,
             GlobalAction::ToggleLock => 11,
+            GlobalAction::ToggleLyrics => 16,
             GlobalAction::NextCharacter => 12,
             GlobalAction::PrevCharacter => 13,
             GlobalAction::NextProfile => 14,
@@ -391,7 +374,6 @@ mod win {
         [input, quick]: [Arc<AtomicIsize>; 2],
         pending_quick_activation: Arc<AtomicBool>,
         thread_id: Arc<AtomicU32>,
-        restore: Arc<std::sync::atomic::AtomicBool>,
         hit: impl Fn(GlobalAction),
         status: impl Fn(HashMap<GlobalAction, HotkeyState>),
     ) {
@@ -460,15 +442,6 @@ mod win {
                             let (hwnd, target) = target_window(*action, &input, &quick);
                             let waiting_for_quick =
                                 *action == GlobalAction::QuickInput && hwnd == 0;
-                            if *action == GlobalAction::Summon {
-                                restore.store(
-                                    hwnd != 0
-                                        && unsafe {
-                                            IsIconic(HWND(hwnd as *mut core::ffi::c_void)).as_bool()
-                                        },
-                                    Ordering::Release,
-                                );
-                            }
                             if waiting_for_quick {
                                 pending_quick_activation.store(true, Ordering::Release);
                             } else {

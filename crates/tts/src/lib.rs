@@ -3,6 +3,7 @@
 //! own audio output) and the SAPI ones. No network and no models; other
 //! systems stay silent. One worker thread owns the engine, so callers never
 //! block on it.
+pub mod diag;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(windows)]
@@ -12,6 +13,26 @@ mod sapi;
 mod text;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod timed;
+
+#[cfg(windows)]
+pub(crate) struct ComGuard(bool);
+
+#[cfg(windows)]
+impl ComGuard {
+    pub(crate) fn init_mta() -> Self {
+        use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
+        Self(unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok())
+    }
+}
+
+#[cfg(windows)]
+impl Drop for ComGuard {
+    fn drop(&mut self) {
+        if self.0 {
+            unsafe { windows::Win32::System::Com::CoUninitialize() };
+        }
+    }
+}
 
 pub use text::{speakable, speakable_units};
 
@@ -40,6 +61,11 @@ pub enum Event {
     },
     /// Spoken to the end, or stopped.
     Finished(u64),
+    /// An utterance could not be spoken.
+    Error {
+        id: u64,
+        message: String,
+    },
     /// Answer to [`Tts::request_voices`].
     Voices(Vec<Voice>),
 }
@@ -225,6 +251,14 @@ fn run(rx: Receiver<Command>, deliver: Deliver, audio: Option<nanatype_audio::Au
         };
         let Some(engine) = engine.as_mut() else {
             match command {
+                Some(Command::Speak(u)) => {
+                    nanatype_diag::event!(diag::ENGINE_UNAVAILABLE);
+                    deliver(Event::Error {
+                        id: u.id,
+                        message: "TTS engine unavailable".into(),
+                    });
+                    deliver(Event::Finished(u.id));
+                }
                 Some(Command::Voices(Some(reply))) => drop(reply.send(Vec::new())),
                 Some(Command::Voices(None)) => deliver(Event::Voices(Vec::new())),
                 _ => {}
@@ -265,6 +299,9 @@ fn run(rx: Receiver<Command>, deliver: Deliver, audio: Option<nanatype_audio::Au
                     open.remove(i);
                 }
                 Event::Started(id) | Event::Word { id, .. } if !open.contains(id) => return,
+                Event::Error { id, message } => {
+                    nanatype_diag::report!(diag::UTTERANCE_ERROR, utterance_id = *id; "{message}");
+                }
                 _ => {}
             }
             deliver(event);

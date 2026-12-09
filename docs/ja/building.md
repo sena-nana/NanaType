@@ -42,7 +42,7 @@ cargo run -p nanatype --example snapshots -- target/snapshots nanatype.night ja-
 pwsh scripts/package.ps1
 ```
 
-`sh scripts/check-product-split.sh` は禁止されたクレートやフィーチャーがリンクされていないかを確認します（CI で実行）。より小さいポータブル版は `pwsh scripts/package.ps1 -Portable -Profile dist-small` で作れます。パッケージングスクリプトはリリースビルドのインクリメンタルコンパイルを常に無効にし、ロックファイルを使います。コンパイル、ライセンス、リリースの自己チェックのいずれかに失敗すると停止します。ポータブル版には自己チェックで生成された `data/` のユーザーデータは含まれず、初回起動時にアプリが作成します。内蔵フォント、デコーダー、GPU フォールバック描画、クラッシュからの復旧はすべて含まれます。
+より小さいポータブル版は `pwsh scripts/package.ps1 -Portable -Profile dist-small` で作れます。パッケージングスクリプトはリリースビルドのインクリメンタルコンパイルを常に無効にし、ロックファイルを使います。コンパイル、ライセンス、リリースの自己チェックのいずれかに失敗すると停止します。ポータブル版には自己チェックで生成された `data/` のユーザーデータは含まれず、初回起動時にアプリが作成します。内蔵フォント、デコーダー、GPU フォールバック描画、クラッシュからの復旧はすべて含まれます。
 
 macOS では `NanaType.app`、zip、dmg を作ります（`nana-packager` が必要、成果物は未署名）。
 
@@ -75,15 +75,14 @@ Syphon は nanalive-spout リポジトリの `nanalive-syphon` をプログラ�
 | `crates/markup` | マークアップ言語の解析とシリアライズ、テンプレート |
 | `crates/playback` | 表示タイムライン、プレイヤーの状態機械、ミラーの差分、キュー |
 | `crates/theme` | スキンパッケージ：マニフェスト、継承、検証、インストールとエクスポート |
-| `crates/i18n` | Fluent の文言（zh-CN / en-US / ja-JP） |
 | `crates/settings` | 設定の構造、バージョン移行、アトミックな書き込み、ウィンドウ位置 |
 | `crates/audio` | デコード、ミキシング、サンプル単位のスケジューリング |
 | `crates/bridge` | VTube Studio、OSC、WebSocket |
 | `crates/twitch` | Twitch IRC の匿名受信、デバイスコードによるログインと Helix 送信 |
 | `crates/blive` | blivechat・LAPLACE Event Bridge・彗星号のクライアント（プロトコル解析、復号、接続と再接続） |
+| `crates/stickers` | スタンプパック、フレームキャッシュと Telegram インポート |
 | `crates/core` | セッションロジック：下書き、送信、続行、キュー、履歴、巻き戻し |
 | `crates/update` | アップデートの確認：署名付き Release マニフェスト、ファイルプロキシ、検証付きダウンロード |
-| `crates/frame` | アプリケーションフレームワーク：スキン描画（表示ウィンドウ、履歴、入力ウィンドウ）、UI コンポーネント、スキンプレビュー、プラグインホスト、メディアサービスとパス |
-| `app` | NanaType：NanaUI ホスト、ウィンドウ、ビュー、ホットキー、トレイ、Spout |
+| `app` | NanaType：NanaUI ホスト、ウィンドウ、ビュー、描画、i18n、ホットキー、トレイ、Spout |
 
 純粋なロジックの crate は UI フレームワークに依存せず、単独でテストできます。

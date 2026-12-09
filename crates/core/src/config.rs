@@ -44,28 +44,11 @@ impl From<&Settings> for CoreConfig {
 
 impl CoreConfig {
     pub fn active_character(&self) -> Character {
-        self.characters
-            .get(self.active_character)
-            .or(self.characters.first())
-            .cloned()
-            .unwrap_or_default()
+        nanatype_settings::active_character(&self.characters, self.active_character)
     }
 
     pub fn character_named(&self, key: &str) -> Option<&Character> {
-        let key = key.trim();
-        self.characters
-            .iter()
-            .find(|c| c.name.trim() == key)
-            .or_else(|| {
-                let lower = key.to_lowercase();
-                self.characters
-                    .iter()
-                    .find(|c| c.name.trim().to_lowercase() == lower)
-            })
-            .or_else(|| {
-                let n: usize = key.strip_prefix('#').unwrap_or(key).parse().ok()?;
-                self.characters.get(n.checked_sub(1)?)
-            })
+        nanatype_settings::character_named(&self.characters, key)
     }
 
     pub(crate) fn active_speaker(&self, portrait: Option<String>) -> Speaker {

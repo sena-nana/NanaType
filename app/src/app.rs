@@ -10,6 +10,7 @@ mod editor;
 mod fonts;
 pub mod integrations;
 mod live;
+pub mod lyrics;
 pub mod media;
 pub mod obs;
 mod packages;
@@ -33,12 +34,12 @@ use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
+use crate::i18n::Locale;
+use crate::locale_of;
 use nana_ui::{RuntimeProgramContext, RuntimeProgramUpdate};
 use nana_ui_core::{FileDialogKind, FileDialogRequest, FileFilter};
 use nana_ui_platform::host::WindowCommand;
 use nanatype_core::{Cmd, Core};
-use nanatype_frame::locale_of;
-use nanatype_i18n::Locale;
 use nanatype_markup::serialize;
 use nanatype_model::{AssetRef, Document, Inline};
 use nanatype_settings::{GeometryStore, InputKeys, InputPresence, LoadNote, Settings};
@@ -47,8 +48,8 @@ use nanatype_theme::SkinRegistry;
 use crate::chat::ChatMessage;
 use crate::clock;
 use crate::msg::{
-    AppMsg, ChatMsg, EditorMsg, FileTarget, GlobalAction, Msg, NoticeSource, PackageMsg, SkinMsg,
-    StickerMsg, WindowMsg,
+    ChatMsg, EditorMsg, FileTarget, GlobalAction, LyricsMsg, Msg, NoticeSource, PackageMsg,
+    SkinMsg, StickerMsg, WindowMsg,
 };
 use crate::output::OutputManager;
 use crate::paths::Paths;
@@ -61,10 +62,10 @@ use crate::ui::{I18N, Notice, Ui};
 use crate::windows::{QuickBarState, WindowKind, WindowManager};
 
 pub use appearance::AppearanceState;
+pub(crate) use draft::quote;
+#[doc(hidden)]
+pub use draft::sync_rich_draft;
 pub use draft::{DraftController, DraftFence, DraftPolicy};
-#[cfg(test)]
-pub(crate) use draft::{apply_source_markup, sync_rich_draft};
-pub(crate) use draft::{markup_for, quote};
 pub use integrations::IntegrationsHub;
 pub use media::MediaHub;
 pub use session::SessionController;
@@ -76,6 +77,8 @@ const CHAT_CAP: usize = 500;
 const TRAY_ERROR_SECS: u64 = 30;
 /// How long the startup system-tray guide stays visible.
 const TRAY_HINT_MS: u64 = 8_000;
+/// Debounce delay before serializing window geometry after a move.
+const GEOMETRY_SAVE_DEBOUNCE: Duration = Duration::from_millis(300);
 
 /// Editor operations applied by the host without replacing its editing state.
 // RichEditCommand is intentionally kept inline: the command queue owns these
@@ -137,14 +140,16 @@ impl App {
         crate::ui::shader_effects::init_guard(paths.config.join("shader-guard.json"));
         // Before any window draws a picture: NanaUI reads local pictures
         // only under this base, and the rest are mirrored into it.
-        crate::services::media::init(&paths.data);
-        let legacy = Paths::legacy_settings();
-        let loaded_settings =
-            nanatype_settings::load_settings(&paths.settings(), legacy.as_deref());
+        crate::media::init(&paths.data);
+        let loaded_settings = nanatype_settings::load_settings(&paths.settings());
         record_settings_load(&loaded_settings.note);
-        crate::services::retired::start(&loaded_settings.note, paths.config.clone(), paths.blobs());
         let mut settings = loaded_settings.value;
         settings.sanitize();
+        if settings.general.input_presence == InputPresence::Resident
+            && !settings.overlays.input.visible
+        {
+            settings.overlays.input.visible = true;
+        }
         let geometry: GeometryStore = nanatype_settings::load_json(&paths.geometry()).value;
 
         let post = {
@@ -200,8 +205,9 @@ impl App {
         );
         let appearance = AppearanceState {
             registry,
-            loaded: loaded.clone(),
-            skin,
+            loaded,
+            skin: skin.clone(),
+            lyrics_skin: skin,
             theme,
             output_theme,
             system_dark,
@@ -226,11 +232,19 @@ impl App {
             core,
             scheduler: workers.scheduler,
             speech: speech::Speech::new(&paths.data, post.clone()),
+            lyrics: lyrics::LyricsController::new(
+                paths.config.clone(),
+                paths.cache.clone(),
+                &settings,
+                post.clone(),
+            ),
             tts: tts::Narrator::new(tts::Lazy::new(post.clone(), workers.audio.clone())),
             audio: workers.audio,
-            bank: Vec::new(),
+            bank: sounds::default_key_bank(),
             sound_pack: None,
             sound_pack_missing: None,
+            keystroke_profile: sounds::default_key_profile(),
+            sounds_ticket: 0,
             keys: sounds::Keys::default(),
             archive: Default::default(),
             live_chat: Default::default(),
@@ -252,23 +266,21 @@ impl App {
             plugins: Default::default(),
             plugin_activation: Default::default(),
         };
-        let media = MediaHub::new(
-            paths.blobs(),
-            workers.sticker_manager,
-            workers.telegram,
-            loaded,
-        );
+        let media = MediaHub::new(paths.blobs(), workers.sticker_manager, workers.telegram);
         let mut windows = WindowManager::default();
         windows.geometry = geometry;
+        let readonly = matches!(loaded_settings.note, LoadNote::TooNew { .. });
+        ui.settings_ui.readonly.set(readonly);
         let shell = ShellState {
             paths,
-            readonly_settings: matches!(loaded_settings.note, LoadNote::TooNew { .. }),
+            readonly_settings: readonly,
             persist,
             hotkeys: workers.hotkeys,
             tray: None,
             windows,
+            geometry_save_scheduled: false,
             quick: QuickBarState::default(),
-            summoned: false,
+            input_visible: settings.general.input_presence == InputPresence::Resident,
             output: OutputManager::default(),
             backup: Default::default(),
             next_notice: 1,
@@ -277,10 +289,12 @@ impl App {
             commands: Vec::new(),
             toasts: Vec::new(),
             tray_error: None,
+            tray_hint_epoch: 0,
+            last_spout_error: None,
             quitting: false,
-            _critical: nanatype_scheduling::latency_critical(),
+            _critical: crate::scheduling::latency_critical(),
         };
-        let draft = DraftController::new(ui.draft_fence.get_untracked());
+        let draft = DraftController::new(ui.input.draft_fence.get_untracked());
         let hotkey_input = Arc::new(RwLock::new(settings.hotkeys.input.clone()));
         let mut app = Self {
             appearance,
@@ -310,16 +324,8 @@ impl App {
         app.finish_startup(locale);
         startup::dev_hooks(ctx);
         let ctx = ctx.clone();
-        crate::services::instance::serve(crate::services::instance::Product::APP, move || {
-            ctx.dispatch(Msg::Window(WindowMsg::SecondInstance))
-        });
-        app.integrations.plugins.sync(
-            &app.appearance.registry,
-            &app.settings.enabled_plugins,
-            &app.settings.plugin_approvals,
-            app.ctx.clone(),
-            app.ui,
-        );
+        crate::instance::serve(move || ctx.dispatch(Msg::Window(WindowMsg::SecondInstance)));
+        app.sync_plugins();
         app
     }
 
@@ -327,10 +333,12 @@ impl App {
         self.ctx.dispatch(msg);
     }
 
-    pub(crate) fn schedule_tray_hint_dismiss(&self) {
+    pub(crate) fn schedule_tray_hint_dismiss(&mut self) {
+        self.shell.tray_hint_epoch = self.shell.tray_hint_epoch.wrapping_add(1);
+        let epoch = self.shell.tray_hint_epoch;
         self.session.scheduler.post_after(
             Duration::from_millis(TRAY_HINT_MS),
-            Msg::Window(WindowMsg::DismissTrayHint),
+            Msg::Window(WindowMsg::DismissTrayHint(Some(epoch))),
         );
     }
 
@@ -368,7 +376,7 @@ impl App {
     /// Fonts, skin, assets, services and tray state for a newly built app.
     fn finish_startup(&mut self, locale: Locale) {
         self.sync_sound_pack();
-        crate::plugins::background("font-scan", &self.ctx, || {
+        crate::bg::background("font-scan", &self.ctx, || {
             Msg::FontsScanned(Arc::new(crate::fonts::scan_installed()))
         });
         self.load_user_fonts();
@@ -393,6 +401,7 @@ impl App {
         self.notice_unseen_crash();
         self.archive_start();
         self.speech_start();
+        self.lyrics_start();
         self.backup_start();
     }
 
@@ -415,7 +424,7 @@ impl App {
         }
         let id = self.shell.next_notice;
         self.shell.next_notice += 1;
-        let mut notices = (*self.ui.notices.get_untracked()).clone();
+        let mut notices = (*self.ui.status.notices.get_untracked()).clone();
         notices.push(Notice {
             id,
             text: text.clone(),
@@ -424,7 +433,7 @@ impl App {
         if notices.len() > 4 {
             notices.remove(0);
         }
-        self.ui.notices.set(Arc::new(notices));
+        self.ui.status.notices.set(Arc::new(notices));
         self.shell
             .toasts
             .push(ToastRequest::notice(text.clone(), error));
@@ -450,7 +459,7 @@ impl App {
                 WindowKind::Input,
                 &self.appearance.skin,
                 &self.settings,
-                self.shell.summoned,
+                self.shell.input_visible,
             )
             .visible
     }
@@ -464,6 +473,7 @@ impl App {
         let locale = self.ui.locale.get_untracked();
         let skin = self
             .ui
+            .media
             .skins
             .with_untracked(|rows| {
                 rows.iter()
@@ -471,7 +481,7 @@ impl App {
                     .map(|r| r.name.clone())
             })
             .unwrap_or_else(|| s.skin.id.clone());
-        let locked = s.overlays.display.lock == nanatype_settings::Lock::Locked;
+        let locked = s.overlays.any_locked();
         let mut tooltip = crate::services::tray::tooltip(
             &I18N,
             locale,
@@ -493,10 +503,11 @@ impl App {
                     WindowKind::Input,
                     &self.appearance.skin,
                     s,
-                    self.shell.summoned,
+                    self.shell.input_visible,
                 )
                 .visible,
                 display: s.overlays.display.visible,
+                lyrics: s.lyrics.enabled,
                 locked,
                 tooltip,
                 badge: crate::services::tray::Badge {
@@ -510,9 +521,10 @@ impl App {
         );
     }
 
-    fn request_displays(&self) {
+    fn request_displays(&mut self) {
+        self.shell.windows.waiting_for_displays = true;
         let service = self.ctx.windows().clone();
-        crate::plugins::background("nanatype-displays", &self.ctx, move || {
+        crate::bg::background("nanatype-displays", &self.ctx, move || {
             let displays = match service.displays().wait() {
                 Ok(displays) => displays,
                 Err(e) => {
@@ -564,11 +576,15 @@ impl App {
             .collect()
     }
 
-    fn apply_services(&mut self) {
+    fn apply_hotkeys(&mut self) {
         self.shell.hotkeys.apply(
             self.hotkey_bindings(),
-            self.ui.recording.get_untracked().is_some(),
+            self.ui.settings_ui.recording.get_untracked().is_some(),
         );
+    }
+
+    fn apply_services(&mut self) {
+        self.apply_hotkeys();
         self.integrations
             .apply_bridge_settings(&self.settings, self.ui);
         self.twitch_configure();
@@ -630,17 +646,13 @@ impl App {
 
     pub fn refresh_output_status(&mut self) {
         let locale = self.ui.locale.get_untracked();
-        let sizes = self.ui.runtime_output_sizes.get_untracked();
+        let sizes = self.ui.status.runtime_output_sizes.get_untracked();
         self.shell
             .output
-            .sync(&self.settings, &sizes, locale, Some(self.ui.output_status));
+            .sync(&self.settings, &sizes, locale, Some(self.ui.status.output));
         if let Some(at) = self.shell.output.take_cleanup_schedule() {
             self.session.scheduler.output_cleanup(at);
         }
-    }
-
-    pub fn refresh_spout_status(&mut self) {
-        self.refresh_output_status();
     }
 
     fn save_settings(&self) {
@@ -651,39 +663,51 @@ impl App {
         }
     }
 
+    pub fn schedule_geometry_save(&mut self) {
+        if self.shell.windows.geometry_dirty && !self.shell.geometry_save_scheduled {
+            self.shell.geometry_save_scheduled = true;
+            self.session
+                .scheduler
+                .save_geometry_after(GEOMETRY_SAVE_DEBOUNCE);
+        }
+    }
+
     pub fn save_geometry(&mut self) {
-        let dock = self.ui.input_dock.get_untracked();
+        let dock = self.ui.input.dock.get_untracked();
         if self.shell.windows.geometry.input_dock != Some(dock) {
             self.shell.windows.geometry.input_dock = Some(dock);
             self.shell.windows.geometry_dirty = true;
         }
+        let chat_open = self.ui.input.chat_open.get_untracked();
+        if self.shell.windows.geometry.input_chat_open != Some(chat_open) {
+            self.shell.windows.geometry.input_chat_open = Some(chat_open);
+            self.shell.windows.geometry_dirty = true;
+        }
         if self.shell.windows.geometry_dirty {
             self.shell.windows.geometry_dirty = false;
+            self.shell.geometry_save_scheduled = false;
             self.shell
                 .persist
                 .json(self.shell.paths.geometry(), &self.shell.windows.geometry);
         }
     }
 
-    fn apply_settings(&mut self, next: Settings) {
+    fn apply_settings(&mut self, next: Settings) -> bool {
         if next == self.settings {
-            return;
+            return false;
         }
         let prev = std::mem::replace(&mut self.settings, next);
         let sections = SettingsSections::diff(&prev, &self.settings);
 
-        if sections.contains(SettingsSections::INPUT_PREVIEW) {
-            self.draft.focus_editor = true;
-        }
         if sections.contains(SettingsSections::HOTKEYS) {
             self.share_input_keys();
-            self.shell.hotkeys.apply(
-                self.hotkey_bindings(),
-                self.ui.recording.get_untracked().is_some(),
-            );
+            self.apply_hotkeys();
         }
         if sections.contains(SettingsSections::EFFECTS_RETRY) {
             crate::ui::shader_effects::retry_disabled();
+            self.ui
+                .shader_epoch
+                .set_if_changed(crate::ui::shader_effects::policy_epoch());
         }
         if sections.contains(SettingsSections::REDUCED_MOTION) {
             self.sync_reduced_motion();
@@ -705,9 +729,9 @@ impl App {
             self.apply_skin();
             for kind in [
                 WindowKind::Input,
-                WindowKind::InputPopup,
                 WindowKind::Script,
                 WindowKind::Display,
+                WindowKind::Lyrics,
                 WindowKind::History,
                 WindowKind::Danmaku,
                 WindowKind::Settings,
@@ -725,6 +749,8 @@ impl App {
                 self.register_fonts();
             }
             self.apply_skin();
+        } else if sections.contains(SettingsSections::LYRICS_SKIN) {
+            self.apply_lyrics_skin();
         }
         if sections.contains(SettingsSections::ASSETS) {
             self.media
@@ -773,14 +799,19 @@ impl App {
 
         self.ui.settings.set(Arc::new(self.settings.clone()));
 
+        if sections.contains(SettingsSections::LYRICS) {
+            self.lyrics_configure();
+        } else if sections.any(
+            SettingsSections::LYRICS_SKIN
+                | SettingsSections::SKIN
+                | SettingsSections::SKIN_LOOK
+                | SettingsSections::REDUCED_MOTION,
+        ) {
+            self.lyrics_update_display();
+        }
+
         if sections.contains(SettingsSections::PLUGINS) {
-            self.integrations.plugins.sync(
-                &self.appearance.registry,
-                &self.settings.enabled_plugins,
-                &self.settings.plugin_approvals,
-                self.ctx.clone(),
-                self.ui,
-            );
+            self.sync_plugins();
         }
         if sections.contains(SettingsSections::SPEAKER) {
             self.ui
@@ -788,7 +819,7 @@ impl App {
                 .set(self.settings.general.active_character().speaker());
         }
         if self.settings.overlays.display.visible || self.settings.output.display.enabled {
-            self.ui.input_no_output_hint.set_if_changed(false);
+            self.ui.input.no_output_hint.set_if_changed(false);
         }
         if sections.contains(SettingsSections::TTS_OFF) {
             self.session.tts.silence();
@@ -802,6 +833,11 @@ impl App {
         {
             self.speech_user_edit();
         }
+        if prev.general.input_presence != self.settings.general.input_presence
+            && self.settings.general.input_presence == InputPresence::Resident
+        {
+            self.shell.input_visible = true;
+        }
         if prev.general.input_mode != self.settings.general.input_mode {
             if self.settings.general.input_mode == nanatype_settings::InputMode::Mirror {
                 // A hotkey or the tray can switch it unseen: say what changed.
@@ -809,14 +845,34 @@ impl App {
             }
             self.script_mode_changed(prev.general.input_mode);
         }
+        if prev.general.input_edge_snap != self.settings.general.input_edge_snap {
+            self.sync_input_edge_snap();
+        }
+        if prev.general.onboarding_done != self.settings.general.onboarding_done {
+            self.ui
+                .onboarding
+                .step
+                .set_if_changed(self.settings.general.onboarding_step);
+            self.ui.onboarding.completed.set_if_changed(0);
+        }
+        if prev.general.onboarding_step != self.settings.general.onboarding_step {
+            self.ui
+                .onboarding
+                .step
+                .set_if_changed(self.settings.general.onboarding_step);
+        }
+        if !prev.overlays.any_locked() && self.settings.overlays.any_locked() {
+            self.notice(self.ui.now_t("overlay-locked-toast"), false);
+        }
         self.save_settings();
+        true
     }
 
-    pub fn edit(&mut self, f: impl FnOnce(&mut Settings)) {
+    pub fn edit(&mut self, f: impl FnOnce(&mut Settings)) -> bool {
         let mut next = self.settings.clone();
         f(&mut next);
         next.sanitize();
-        self.apply_settings(next);
+        self.apply_settings(next)
     }
 
     /// Persist a window/split resize directly into settings without cloning
@@ -886,6 +942,9 @@ impl App {
             FileTarget::ImportSkin => FileDialogRequest::new(id, FileDialogKind::OpenFile)
                 .title(t("skins-import"))
                 .filters([skin_filter]),
+            FileTarget::ImportPackage => FileDialogRequest::new(id, FileDialogKind::OpenFile)
+                .title(t("packages-import"))
+                .filters([skin_filter]),
             FileTarget::ExportSkin => FileDialogRequest::new(id, FileDialogKind::SaveFile)
                 .title(t("skins-export"))
                 .filters([skin_filter])
@@ -916,6 +975,11 @@ impl App {
             FileTarget::ScriptFile => FileDialogRequest::new(id, FileDialogKind::OpenFile)
                 .title(t("script-open-file"))
                 .filters([FileFilter::new(t("script-file-filter"), ["txt", "md"])]),
+            FileTarget::LyricsFile => FileDialogRequest::new(id, FileDialogKind::OpenFile)
+                .title(t("lyrics-import-lrc"))
+                .filters([FileFilter::new("LRC", ["lrc", "txt"])]),
+            FileTarget::LyricsFolder => FileDialogRequest::new(id, FileDialogKind::PickFolder)
+                .title(t("lyrics-local-dir-pick")),
             FileTarget::ImportFont => FileDialogRequest::new(id, FileDialogKind::OpenFile)
                 .title(t("font-import"))
                 .filters([FileFilter::new(
@@ -923,8 +987,26 @@ impl App {
                     crate::fonts::EXTENSIONS,
                 )]),
         };
-        let window = [WindowKind::Settings, WindowKind::Input]
-            .into_iter()
+        let order: &[WindowKind] = match target {
+            FileTarget::InsertImage | FileTarget::LyricsFile => {
+                &[WindowKind::Input, WindowKind::Settings]
+            }
+            FileTarget::ScriptFile => {
+                &[WindowKind::Script, WindowKind::Input, WindowKind::Settings]
+            }
+            FileTarget::ExportHistory(_) => {
+                &[WindowKind::History, WindowKind::Settings, WindowKind::Input]
+            }
+            FileTarget::StickerFolder
+                if self.ui.input.popup.get_untracked() == crate::ui::InputPopupPanel::Stickers =>
+            {
+                &[WindowKind::Input, WindowKind::Settings]
+            }
+            _ => &[WindowKind::Settings, WindowKind::Input],
+        };
+        let window = order
+            .iter()
+            .copied()
             .find(|k| self.shell.windows.is_open(*k))
             .unwrap_or(WindowKind::Input);
         self.shell.commands.push(WindowCommand::OpenFileDialog {
@@ -953,10 +1035,10 @@ impl App {
             FileTarget::InsertImage => {
                 self.insert_asset(AssetRef::File(path.display().to_string()))
             }
-            FileTarget::ImportSkin => {
+            FileTarget::ImportSkin | FileTarget::ImportPackage => {
                 // Inspection validates every resource and signature: keep it off the UI thread.
                 let mut registry = self.appearance.registry.clone();
-                crate::plugins::background("package-install", &self.ctx, move || {
+                crate::bg::background("package-install", &self.ctx, move || {
                     Msg::Package(PackageMsg::Installed(
                         registry
                             .install(&path)
@@ -967,7 +1049,7 @@ impl App {
             FileTarget::ExportSkin => {
                 if let Some(id) = self.appearance.export_target.take() {
                     let registry = self.appearance.registry.clone();
-                    crate::plugins::background("package-export", &self.ctx, move || {
+                    crate::bg::background("package-export", &self.ctx, move || {
                         Msg::Package(PackageMsg::Exported(
                             registry.export(&id, &path).map_err(|e| e.to_string()),
                         ))
@@ -981,6 +1063,11 @@ impl App {
             FileTarget::ExportSettings => self.settings_export(path),
             FileTarget::ImportSettings => self.settings_import(path),
             FileTarget::ScriptFile => self.script_file_chosen(&path),
+            FileTarget::LyricsFile => self.lyrics_msg(LyricsMsg::SetManualFile(path)),
+            FileTarget::LyricsFolder => {
+                let p = path.display().to_string();
+                self.edit(move |s| s.lyrics.local_dir = Some(p));
+            }
             FileTarget::ImportFont => self.import_font(&path),
         }
     }
@@ -1020,17 +1107,40 @@ impl App {
                 self.notice(text, false);
                 // An updated dependency may change another plugin's reviewed closure.
                 self.integrations.plugins = Default::default();
-                self.integrations.plugins.sync(
-                    &self.appearance.registry,
-                    &self.settings.enabled_plugins,
-                    &self.settings.plugin_approvals,
-                    self.ctx.clone(),
-                    self.ui,
-                );
+                self.sync_plugins();
                 if id == self.settings.skin.id {
                     self.reload_skin(true);
                 } else if self.appearance.registry.entry(&id).is_some() {
-                    self.edit(|s| s.skin.id = id);
+                    self.edit(|s| s.skin.id = id.clone());
+                }
+                if self.settings.sound.pack.as_deref() == Some(id.as_str()) {
+                    // Re-sync and re-decode unconditionally: audio files may have
+                    // changed under the same ID even when `sounds.toml` did not.
+                    self.sync_sound_pack();
+                    self.apply_skin();
+                    self.load_sounds();
+                } else if self.appearance.registry.entry(&id).is_none()
+                    && self
+                        .appearance
+                        .registry
+                        .sound_pack(&id)
+                        .is_some_and(|p| p.pack.is_some())
+                {
+                    self.edit(|s| s.sound.pack = Some(id.clone()));
+                }
+                let has_lua = self
+                    .appearance
+                    .registry
+                    .packages()
+                    .into_iter()
+                    .any(|(m, _)| {
+                        m.meta.id == id
+                            && m.capabilities
+                                .contains(&nanatype_theme::PackageCapability::Lua)
+                    });
+                if has_lua && !self.settings.enabled_plugins.contains(&id) {
+                    self.open_settings_target(crate::ui::settings::Page::StreamExtend, 2, false);
+                    self.package_msg(PackageMsg::RequestActivation(id));
                 }
             }
             Err(errors) => {
@@ -1042,86 +1152,124 @@ impl App {
     }
 
     fn import_sticker_folders(&mut self, paths: Vec<PathBuf>) {
+        if !paths.iter().any(|p| p.is_dir()) {
+            self.notice(self.ui.now_t("stickers-drop-folder-only"), true);
+            return;
+        }
         self.edit(|s| crate::stickers::add_folders(&mut s.assets.sticker_dirs, &paths));
     }
 
     // ---- update ---------------------------------------------------------------
 
-    pub fn update(&mut self, msg: AppMsg) {
+    pub(super) fn sync_plugins(&mut self) {
+        self.integrations.plugins.sync(
+            &self.appearance.registry,
+            &self.settings.enabled_plugins,
+            &self.settings.plugin_approvals,
+            self.ctx.clone(),
+            self.ui,
+        );
+    }
+
+    pub fn update(&mut self, msg: Msg) {
         match msg {
-            AppMsg::Speech(m) => self.speech_msg(m),
-            AppMsg::Script(m) => self.script_msg(m),
-            AppMsg::Tts(m) => self.tts_msg(m),
-            AppMsg::Package(m) => self.package_msg(m),
-            AppMsg::Sticker(m) => self.sticker_msg(m),
-            AppMsg::Editor(m) => self.editor_msg(m),
-            AppMsg::Window(m) => self.window_msg(m),
-            AppMsg::Skin(m) => self.skin_msg(m),
-            AppMsg::Chat(m) => self.chat_msg(m),
-            AppMsg::Twitch(m) => self.twitch_msg(m),
-            AppMsg::BliveFeed(m) => self.blive_feed_msg(m),
-            AppMsg::Obs(m) => self.obs_msg(m),
-            AppMsg::History(m) => self.history_msg(m),
-            AppMsg::Backup(m) => self.backup_msg(m),
-            AppMsg::Profile(m) => self.profile_msg(m),
+            Msg::Host(_) => {
+                debug_assert!(false, "HostMsg must be handled by Host");
+            }
+            Msg::Speech(m) => self.speech_msg(m),
+            Msg::Script(m) => self.script_msg(m),
+            Msg::Tts(m) => self.tts_msg(m),
+            Msg::Package(m) => self.package_msg(m),
+            Msg::Sticker(m) => self.sticker_msg(m),
+            Msg::Editor(m) => self.editor_msg(m),
+            Msg::Window(m) => self.window_msg(m),
+            Msg::Skin(m) => self.skin_msg(m),
+            Msg::Chat(m) => self.chat_msg(m),
+            Msg::Twitch(m) => self.twitch_msg(m),
+            Msg::BliveFeed(m) => self.blive_feed_msg(m),
+            Msg::Obs(m) => self.obs_msg(m),
+            Msg::History(m) => self.history_msg(m),
+            Msg::Backup(m) => self.backup_msg(m),
+            Msg::Profile(m) => self.profile_msg(m),
+            Msg::Lyrics(m) => self.lyrics_msg(m),
             #[cfg(feature = "updates")]
-            AppMsg::Update(m) => self.update_msg(m),
-            AppMsg::Core(cmd) => {
+            Msg::Update(m) => self.update_msg(m),
+            Msg::Core(cmd) => {
                 if matches!(cmd, Cmd::DraftChanged(_)) {
                     self.draft.bump_version();
                     self.speech_user_edit();
                 }
                 self.run(cmd);
             }
-            AppMsg::Edit(f) => self.edit(f),
-            AppMsg::Hotkey(action) => self.hotkey(action),
-            AppMsg::RecordHotkey(action) => self.record_hotkey(action),
-            AppMsg::HotkeyCaptured(hotkey) => self.hotkey_captured(hotkey),
-            AppMsg::HotkeyStatus(status) => self.ui.hotkeys.set(Arc::new(status)),
-            AppMsg::InputHwnd(hwnd) => self.shell.hotkeys.set_input_window(hwnd),
-            AppMsg::QuickHwnd(hwnd) => {
+            Msg::Edit(f) => {
+                self.edit(f);
+            }
+            Msg::Hotkey(action) => self.hotkey(action),
+            Msg::RecordHotkey(action) => self.record_hotkey(action),
+            Msg::HotkeyCaptured(hotkey) => self.hotkey_captured(hotkey),
+            Msg::HotkeyStatus(status) => {
+                let has_new_conflict = self.ui.settings_ui.hotkeys.with_untracked(|prev| {
+                    status.iter().any(|(action, state)| {
+                        *state == crate::services::hotkeys::HotkeyState::Conflict
+                            && prev.get(action) != Some(state)
+                    })
+                });
+                self.ui.settings_ui.hotkeys.set(Arc::new(status));
+                if has_new_conflict {
+                    self.notice(self.ui.now_t("hotkeys-conflict-toast"), true);
+                }
+            }
+            Msg::InputHwnd(hwnd) => self.shell.hotkeys.set_input_window(hwnd),
+            Msg::QuickHwnd(hwnd) => {
                 self.shell.quick.set_hwnd(hwnd);
                 self.sync_quick();
             }
-            AppMsg::QuickSend(text) => self.quick_send(&text),
-            AppMsg::QuickHide => self.hide_quick(),
-            AppMsg::PickFile(target) => self.pick(target),
-            AppMsg::FontsScanned(families) => {
+            Msg::QuickSend(text) => self.quick_send(&text),
+            Msg::QuickHide => self.hide_quick(),
+            Msg::PickFile(target) => self.pick(target),
+            Msg::FontsScanned(families) => {
                 self.appearance.installed_fonts = families;
                 self.publish_fonts();
             }
-            AppMsg::ImportFont(target) => {
+            Msg::ImportFont(target) => {
                 self.appearance.font_import_for = Some(target);
                 self.pick(FileTarget::ImportFont);
             }
-            AppMsg::OpenFolder(path) => crate::services::reveal(&path),
-            AppMsg::ExportDiagnostics => self.export_diagnostics(),
-            AppMsg::DiagnosticsExported(result) => self.diagnostics_exported(result),
-            AppMsg::OpenUrl(url) => crate::services::open_url(url),
-            AppMsg::CopyText(text) => self.copy_text(text),
-            AppMsg::PlaySample => self.play_sample(),
-            AppMsg::AvatarAuthorize(sink) => self.avatar_authorize(sink),
-            AppMsg::AvatarRefresh(sink) => self.integrations.bridge.refresh_hotkeys(sink),
-            AppMsg::Notice {
+            Msg::OpenFolder(path) => crate::shell::reveal(&path),
+            Msg::ExportDiagnostics => self.export_diagnostics(),
+            Msg::DiagnosticsExported(result) => self.diagnostics_exported(result),
+            Msg::OpenUrl(url) => crate::shell::open_url(url),
+            Msg::CopyText(text) => self.copy_text(text),
+            Msg::PlaySample => self.play_sample(),
+            Msg::AvatarAuthorize(sink) => self.avatar_authorize(sink),
+            Msg::AvatarRefresh(sink) => self.avatar_refresh(sink),
+            Msg::Notice {
                 text,
                 error,
                 source,
             } => self.notice_from(text, error, source),
-            AppMsg::DismissNotice(id) => {
-                let mut notices = (*self.ui.notices.get_untracked()).clone();
+            Msg::DismissNotice(id) => {
+                let mut notices = (*self.ui.status.notices.get_untracked()).clone();
                 let before = notices.len();
                 notices.retain(|n| n.id != id);
                 if notices.len() != before {
-                    self.ui.notices.set(Arc::new(notices));
+                    self.ui.status.notices.set(Arc::new(notices));
                 }
             }
-            AppMsg::TrayErrorExpired(id) => self.tray_error_expired(id),
-            AppMsg::OutputCleanup => self.refresh_output_status(),
-            AppMsg::Wake { epoch, reason } => self.run(Cmd::Wake { epoch, reason }),
-            AppMsg::Cue(kind) => self.run(Cmd::CueFired(kind)),
-            AppMsg::Audio(status) => self.audio_status(status),
-            AppMsg::Bridge(status) => self.bridge_status(status),
-            AppMsg::Quit => self.quit(),
+            Msg::TrayErrorExpired(id) => self.tray_error_expired(id),
+            Msg::OutputCleanup => self.refresh_output_status(),
+            Msg::Wake { epoch, reason } => self.run(Cmd::Wake { epoch, reason }),
+            Msg::Cue(kind) => self.run(Cmd::CueFired(kind)),
+            Msg::Audio(status) => self.audio_status(status),
+            Msg::RefreshAudio => {
+                use crate::ui::EditShared;
+                let devices = nanatype_audio::list_devices();
+                self.ui.status.audio.edit(|a| {
+                    a.devices = devices;
+                });
+            }
+            Msg::Bridge(status) => self.bridge_status(status),
+            Msg::Quit => self.quit(),
         }
     }
 
@@ -1132,15 +1280,15 @@ impl App {
             crate::chat::Platform::Blivechat => self
                 .integrations
                 .blive
-                .epoch(blive_feeds::BliveFeedKind::Blivechat),
+                .epoch(crate::ui::BliveFeedKind::Blivechat),
             crate::chat::Platform::Laplace => self
                 .integrations
                 .blive
-                .epoch(blive_feeds::BliveFeedKind::Laplace),
+                .epoch(crate::ui::BliveFeedKind::Laplace),
             crate::chat::Platform::Comet => self
                 .integrations
                 .blive
-                .epoch(blive_feeds::BliveFeedKind::Comet),
+                .epoch(crate::ui::BliveFeedKind::Comet),
             crate::chat::Platform::Twitch => self.integrations.twitch.epoch(),
         };
         if message.epoch != 0 && message.epoch != epoch {
@@ -1166,6 +1314,7 @@ impl App {
     fn publish_chat(&mut self) {
         self.ui
             .chat
+            .messages
             .set(Arc::new(self.session.chat.iter().cloned().collect()));
         if self.draft.completer.open.is_some() {
             self.refresh_completion();
@@ -1191,7 +1340,7 @@ impl App {
                 message.user.clone(),
             )));
         }
-        self.ui.chat_target.set(Some(seq));
+        self.ui.chat.target.set(Some(seq));
         self.draft.focus_editor = true;
         let text = self.ui.tr(
             if reply {
@@ -1207,7 +1356,7 @@ impl App {
             1600,
             false,
         ));
-        if reply && !self.ui.input_chat_open.get_untracked() {
+        if reply && !self.ui.input.chat_open.get_untracked() {
             self.set_input_chat_open(true);
         }
         self.show_input_window();
@@ -1243,10 +1392,14 @@ impl App {
     }
 
     fn hide_quick(&mut self) {
+        self.hide_quick_preserving_draft();
+        self.ui.input.quick_text.set_if_changed(String::new());
+    }
+
+    pub(crate) fn hide_quick_preserving_draft(&mut self) {
         self.shell.quick.hide();
         #[cfg(windows)]
         self.shell.hotkeys.cancel_quick_activation();
-        self.ui.quick_text.set_if_changed(String::new());
     }
 
     /// Send the bar's line as typed: escaped, so `[` or `/` stay text.
@@ -1258,16 +1411,33 @@ impl App {
         let doc = Document::plain(text);
         self.run(Cmd::SendMarkup(serialize(&doc)));
         self.hide_quick();
+        if !self.settings.overlays.display.visible
+            && !self.settings.output.display.enabled
+            && !self.input_visible()
+        {
+            self.notice(self.ui.now_t("wb-no-output-hint"), false);
+            return;
+        }
+        let count = self.session.core.queued();
+        let feedback = if count > 0 {
+            self.ui.tr("chat-queued", &[("count", count.into())])
+        } else {
+            format!("{} ✓", self.ui.now_t("status-sent"))
+        };
+        self.shell
+            .toasts
+            .push(crate::ui::feedback::ToastRequest::new(
+                feedback,
+                nana_ui_core::ToastTone::Success,
+                crate::ui::feedback::SENT_MS,
+                false,
+            ));
     }
 
     /// Publish the quick bar's HWND to the hotkey worker while summon presence or
     /// the bar itself wants it.
     fn sync_quick(&mut self) {
         let summon = self.settings.general.input_presence == InputPresence::Summon;
-        let quick_open = self.quick_bar_open();
-        if !(summon || quick_open) && quick_open {
-            self.hide_quick();
-        }
         let hwnd = if summon || self.quick_bar_open() {
             self.shell.quick.hwnd()
         } else {
@@ -1286,22 +1456,20 @@ impl App {
 
     /// The chat messages the panel lists, oldest first.
     pub(super) fn chat_shown(&self) -> Vec<u64> {
-        self.ui.chat.with_untracked(|rows| {
+        self.ui.chat.messages.with_untracked(|rows| {
             crate::ui::danmaku::shown(rows, &self.settings.integrations.chat.panel)
         })
     }
 
     fn set_input_visibility(&mut self, visible: bool) {
-        let mut summoned = self.shell.summoned;
-        self.edit(|s| crate::windows::set_input_visibility(s, &mut summoned, visible));
-        self.shell.summoned = summoned;
+        let mut input_visible = self.shell.input_visible;
+        self.edit(|s| crate::windows::set_input_visibility(s, &mut input_visible, visible));
+        self.shell.input_visible = input_visible;
     }
 
     fn hotkey(&mut self, action: GlobalAction) {
         match action {
             GlobalAction::Summon => {
-                // Only the input window can come back minimized.
-                let _ = self.shell.hotkeys.take_summon_restore();
                 self.raise_input();
             }
             GlobalAction::QuickInput => {
@@ -1321,25 +1489,35 @@ impl App {
                 self.raise_input();
             }
             GlobalAction::QuickPhrases => {
-                let open = nanatype_settings::InputDockLayout {
-                    tab: nanatype_settings::InputDockTab::Phrases,
-                    collapsed: false,
-                    ..self.ui.input_dock.get_untracked()
-                };
-                self.chat_msg(ChatMsg::Dock(open));
+                self.set_input_popup(crate::ui::InputPopupPanel::Phrases);
                 self.raise_input();
             }
             GlobalAction::Continue => self.run(Cmd::Continue),
             GlobalAction::Skip => self.run(Cmd::Skip),
             GlobalAction::Clear => self.run(Cmd::ClearDisplay),
-            GlobalAction::ToggleMode => self.edit(|s| {
-                s.general.input_mode = match s.general.input_mode {
-                    nanatype_settings::InputMode::Compose => nanatype_settings::InputMode::Mirror,
-                    nanatype_settings::InputMode::Mirror | nanatype_settings::InputMode::Script => {
-                        nanatype_settings::InputMode::Compose
+            GlobalAction::ToggleMode => {
+                self.edit(|s| {
+                    s.general.input_mode = match s.general.input_mode {
+                        nanatype_settings::InputMode::Compose => {
+                            nanatype_settings::InputMode::Mirror
+                        }
+                        nanatype_settings::InputMode::Mirror
+                        | nanatype_settings::InputMode::Script => {
+                            nanatype_settings::InputMode::Compose
+                        }
                     }
-                }
-            }),
+                });
+                let mode_key = match self.settings.general.input_mode {
+                    nanatype_settings::InputMode::Compose => "mode-compose",
+                    nanatype_settings::InputMode::Mirror => "mode-mirror",
+                    nanatype_settings::InputMode::Script => "mode-script",
+                };
+                let label = self.ui.now_t(mode_key);
+                self.notice(
+                    self.ui.tr("mode-switched-toast", &[("mode", label.into())]),
+                    false,
+                );
+            }
             GlobalAction::ToggleOverlays => {
                 self.edit(|s| {
                     let show = !(s.overlays.display.visible
@@ -1356,14 +1534,13 @@ impl App {
             GlobalAction::ToggleLock
             | GlobalAction::Replay
             | GlobalAction::ToggleHistory
+            | GlobalAction::ToggleLyrics
             | GlobalAction::NextCharacter
             | GlobalAction::PrevCharacter
             | GlobalAction::NextProfile
             | GlobalAction::Character(_) => {
-                if let Some(msg) = action.message()
-                    && let Ok(app_msg) = msg.into_domain()
-                {
-                    self.update(app_msg);
+                if let Some(msg) = action.message() {
+                    self.update(msg);
                 }
             }
             GlobalAction::Profile(i) => {
@@ -1376,19 +1553,15 @@ impl App {
     }
 
     pub fn open_settings(&mut self) {
-        if self.ui.page.get_untracked() == crate::ui::settings::Page::AssetsVoice {
+        if self.ui.settings_ui.page.get_untracked() == crate::ui::settings::Page::AssetsVoice {
             self.speech_inventory();
             self.session.tts.engine.request_voices();
         }
         self.shell.windows.request_settings();
-        if self.shell.windows.is_open(WindowKind::Settings) {
-            self.shell
-                .commands
-                .push(WindowCommand::Focus(WindowKind::Settings.id()));
-            if let Some(h) = self.shell.windows.handle(WindowKind::Settings) {
-                drop(h.set_visible(true));
-                drop(h.focus());
-            }
+        if self.shell.windows.is_open(WindowKind::Settings)
+            && let Some(h) = self.shell.windows.handle(WindowKind::Settings)
+        {
+            drop(h.set_visible(true));
         }
     }
 
@@ -1402,25 +1575,42 @@ impl App {
         self.sync_quick();
         let mut out = std::mem::take(&mut self.shell.commands);
         let locale = self.ui.locale.get_untracked();
-        let system_text = self.ui.system_text_scale.get_untracked();
+        let system_text = self.ui.settings_ui.system_text_scale.get_untracked();
         let quick_visible = self.quick_bar_open();
         out.extend(self.shell.windows.reconcile(
             &self.appearance.skin,
             &self.settings,
             locale,
             system_text,
-            self.shell.summoned,
+            self.shell.input_visible,
             quick_visible,
         ));
         self.save_geometry();
         out
     }
 
+    pub(crate) fn claim_first_tray_hint(settings: &mut Settings) -> bool {
+        if settings.general.tray_hint_shown {
+            return false;
+        }
+        settings.general.tray_hint_shown = true;
+        true
+    }
+
     pub(crate) fn minimize_input_to_tray(&mut self) {
-        self.ui.close_prompt_open.set_if_changed(false);
+        self.ui.input.close_prompt_open.set_if_changed(false);
+        if self.shell.tray.is_none() {
+            self.notice(self.ui.now_t("err-tray-unavailable"), true);
+            return;
+        }
         self.set_input_visibility(false);
-        self.shell.windows.show_tray_hint();
-        self.schedule_tray_hint_dismiss();
+        if !self.settings.general.tray_hint_shown {
+            self.edit(|s| {
+                let _ = Self::claim_first_tray_hint(s);
+            });
+            self.shell.windows.show_tray_hint();
+            self.schedule_tray_hint_dismiss();
+        }
     }
 
     pub(crate) fn request_input_close(&mut self) {
@@ -1428,7 +1618,7 @@ impl App {
             nanatype_settings::CloseAction::Quit => self.quit(),
             nanatype_settings::CloseAction::MinimizeToTray => self.minimize_input_to_tray(),
             nanatype_settings::CloseAction::Ask => {
-                self.ui.close_prompt_open.set(true);
+                self.ui.input.close_prompt_open.set(true);
                 self.shell.windows.request_focus(WindowKind::Input);
                 if let Some(h) = self.shell.windows.handle(WindowKind::Input) {
                     drop(h.focus());
@@ -1440,10 +1630,11 @@ impl App {
     pub fn update_result(&mut self) -> RuntimeProgramUpdate {
         // Publish visibility independently of the native window's frame.
         let shown = self.input_visible();
-        if self.ui.input_shown.get_untracked() != shown {
-            self.ui.input_shown.set(shown);
+        if self.ui.input.shown.get_untracked() != shown {
+            self.ui.input.shown.set(shown);
         }
         self.ui
+            .input
             .script_window_open
             .set_if_changed(self.shell.windows.script_wanted());
         let window_commands = self.reconcile_windows();
@@ -1521,5 +1712,20 @@ impl Drop for App {
             nanatype_diag::marker("exit without quit");
             nanatype_diag::flush_for_exit();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::App;
+    use nanatype_settings::Settings;
+
+    #[test]
+    fn tray_hint_claims_only_once() {
+        let mut settings = Settings::default();
+        assert!(!settings.general.tray_hint_shown);
+        assert!(App::claim_first_tray_hint(&mut settings));
+        assert!(settings.general.tray_hint_shown);
+        assert!(!App::claim_first_tray_hint(&mut settings));
     }
 }

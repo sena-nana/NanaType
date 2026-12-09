@@ -13,10 +13,11 @@ use nanatype_core::Wake;
 use nanatype_playback::CueKind;
 
 use crate::clock;
-use crate::msg::Msg;
+use crate::msg::{Msg, WindowMsg};
 
 enum Job {
     OutputCleanup,
+    SaveGeometry,
     Wake(Wake),
     Cue { epoch: u64, kind: CueKind },
     Post(Box<Msg>),
@@ -24,6 +25,7 @@ enum Job {
 
 enum Command {
     OutputCleanup(Option<Instant>),
+    SaveGeometry(Option<Instant>),
     Add(Instant, Job),
     Cancel(u64),
 }
@@ -60,13 +62,18 @@ impl Scheduler {
     pub fn output_cleanup(&self, at: Option<u64>) {
         let _ = self.tx.send(Command::OutputCleanup(at.map(clock::instant)));
     }
+    pub fn save_geometry_after(&self, delay: std::time::Duration) {
+        let _ = self
+            .tx
+            .send(Command::SaveGeometry(Some(Instant::now() + delay)));
+    }
     pub fn start(post: impl Fn(Msg) + Send + 'static) -> Self {
         let (tx, rx) = unbounded();
         thread::Builder::new()
             .name("nanatype-timer".into())
             .spawn(move || {
                 // Its wakes pace every reveal the windows draw.
-                let _critical = nanatype_scheduling::latency_critical();
+                let _critical = crate::scheduling::latency_critical();
                 run(rx, post)
             })
             .expect("spawn timer thread");
@@ -117,6 +124,17 @@ fn run(rx: Receiver<Command>, post: impl Fn(Msg)) {
                         heap.push(Reverse(Entry { at, seq, job: Job::OutputCleanup }));
                     }
                 }
+                Ok(Command::SaveGeometry(at)) => {
+                    heap.retain(|Reverse(e)| !matches!(e.job, Job::SaveGeometry));
+                    if let Some(at) = at {
+                        seq += 1;
+                        heap.push(Reverse(Entry {
+                            at,
+                            seq,
+                            job: Job::SaveGeometry,
+                        }));
+                    }
+                }
                 Ok(Command::Add(at, job)) => {
                     seq += 1;
                     heap.push(Reverse(Entry { at, seq, job }));
@@ -133,6 +151,7 @@ fn run(rx: Receiver<Command>, post: impl Fn(Msg)) {
             let Reverse(entry) = heap.pop().expect("peeked");
             match entry.job {
                 Job::OutputCleanup => post(Msg::OutputCleanup),
+                Job::SaveGeometry => post(Msg::Window(WindowMsg::SaveGeometry)),
                 Job::Wake(w) => post(Msg::Wake {
                     epoch: w.epoch,
                     reason: w.reason,
@@ -173,6 +192,27 @@ mod tests {
         .unwrap();
         received.recv_timeout(Duration::from_secs(2)).unwrap();
         assert!(received.recv_timeout(Duration::from_millis(150)).is_err());
+        drop(tx);
+        worker.join().unwrap();
+    }
+
+    #[test]
+    fn save_geometry_coalesces_repeated_schedules() {
+        let (tx, rx) = unbounded();
+        let (posted, received) = unbounded();
+        let worker = thread::spawn(move || {
+            run(rx, |msg| {
+                assert!(matches!(msg, Msg::Window(WindowMsg::SaveGeometry)));
+                posted.send(()).unwrap();
+            })
+        });
+        let now = Instant::now();
+        for _ in 0..20 {
+            tx.send(Command::SaveGeometry(Some(now + Duration::from_millis(40))))
+                .unwrap();
+        }
+        received.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert!(received.recv_timeout(Duration::from_millis(120)).is_err());
         drop(tx);
         worker.join().unwrap();
     }

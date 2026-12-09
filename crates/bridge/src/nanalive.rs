@@ -9,18 +9,15 @@
 //! performance items), expressions are turned on and off by file, and lip
 //! sync and `[vts param=...]` write the model's Live2D parameters.
 
-use std::net::{SocketAddr, TcpStream};
-use std::time::Duration;
+use std::net::TcpStream;
 
 use nanatype_model::LinkFault;
 use serde_json::{Map, Value, json};
-use tungstenite::client::IntoClientRequest;
-use tungstenite::http::HeaderValue;
 use tungstenite::{Message, WebSocket};
 
 use crate::Sink;
 use crate::avatar::{
-    ACTIVE_READ, AvatarHotkey, Call, Hold, PLUGIN_DEVELOPER, PLUGIN_NAME, Protocol, Reply,
+    AvatarHotkey, Call, Hold, PLUGIN_DEVELOPER, PLUGIN_NAME, Protocol, Reply, connect_local_ws,
 };
 
 pub const DEFAULT_PORT: u16 = 8312;
@@ -63,27 +60,7 @@ impl Protocol for NanaLive {
     const THREAD: &'static str = "nanatype-nanalive";
 
     fn connect(port: u16) -> Result<WebSocket<TcpStream>, LinkFault> {
-        let io = |e: std::io::Error| LinkFault::from_io(&e);
-        let addr = SocketAddr::from(([127, 0, 0, 1], port));
-        let stream = TcpStream::connect_timeout(&addr, Duration::from_secs(2)).map_err(io)?;
-        let timeout = Some(Duration::from_secs(2));
-        stream.set_read_timeout(timeout).map_err(io)?;
-        stream.set_write_timeout(timeout).map_err(io)?;
-        let mut request = format!("ws://{addr}")
-            .into_client_request()
-            .map_err(|e| LinkFault::from_ws(&e))?;
-        // NanaLive turns down connections without its subprotocol.
-        request.headers_mut().insert(
-            "Sec-WebSocket-Protocol",
-            HeaderValue::from_static(SUBPROTOCOL),
-        );
-        let (socket, _) =
-            tungstenite::client(request, stream).map_err(LinkFault::from_handshake)?;
-        socket
-            .get_ref()
-            .set_read_timeout(Some(ACTIVE_READ))
-            .map_err(io)?;
-        Ok(socket)
+        connect_local_ws(port, Some(SUBPROTOCOL))
     }
 
     fn frame(kind: &str, id: &str, data: Value) -> Message {
@@ -216,7 +193,9 @@ fn parse_hotkeys(data: &Value) -> Vec<AvatarHotkey> {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
+
+    use tungstenite::http::HeaderValue;
 
     use super::*;
 

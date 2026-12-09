@@ -17,14 +17,11 @@ const ABOUT_ICON: f32 = 56.0;
 pub(super) fn about(ui: Ui) -> AnyView {
     let sections = vec![
         section_with(ui, "", identity(ui)),
-        section(ui, "", vec![logs_card(ui)]),
         section(ui, "", local(ui)),
         section_with(ui, "about-disclaimer", notices(ui)),
         section_with(ui, "about-licenses", licences(ui)),
     ];
-    widget(Stack::column(0.0).gap_step(gap::step::SECTION))
-        .children(sections)
-        .into_any()
+    crate::ui::kit::sections(sections)
 }
 
 /// The logo, name and version, the official links and custom skins.
@@ -38,7 +35,7 @@ fn identity(ui: Ui) -> Vec<(Row, Shown)> {
     let version_chip = crate::ui::kit::mono_tag(format!("v{}", env!("CARGO_PKG_VERSION")));
     let header = widget(
         Stack::row(0.0)
-            .gap_step(gap::step::SECTION)
+            .gap_step(gap::step::GROUP)
             .padding_step(inset::step::CARD, inset::step::CARD)
             .align(AlignSpec::Center)
             // Sized to its content, the header took the card's width for the
@@ -47,10 +44,11 @@ fn identity(ui: Ui) -> Vec<(Row, Shown)> {
     )
     .children((
         super::super::logo(ABOUT_ICON),
-        widget(crate::ui::kit::grow_column(gap::TIGHT)).children((
+        widget(crate::ui::kit::grow_column_step(gap::step::TIGHT)).children((
             widget(
                 Stack::row(0.0)
                     .gap_step(gap::step::CONTROL)
+                    .wrap(true)
                     .align(AlignSpec::Center),
             )
             .children((Type::PageTitle.view("NanaType"), version_chip)),
@@ -99,7 +97,7 @@ fn identity(ui: Ui) -> Vec<(Row, Shown)> {
 #[cfg(feature = "updates")]
 fn update_row(ui: Ui) -> Row {
     Row::inset(widget(Stack::column(0.0)).children(dynamic(
-        move || ui.update.get(),
+        move || ui.status.update.get(),
         move |state| update_status(ui, state),
     )))
 }
@@ -109,7 +107,7 @@ fn update_status(ui: Ui, state: &crate::app::update::State) -> Row {
     use crate::app::update::State;
     use nanatype_update::Kind;
     let locale = ui.locale.get_untracked();
-    let tr = |key: &str, args: &[(&str, nanatype_i18n::Arg<'_>)]| I18N.tr_in(locale, key, args);
+    let tr = |key: &str, args: &[(&str, crate::i18n::Arg<'_>)]| I18N.tr_in(locale, key, args);
     let check = || button(ui, "update-check", || Msg::Update(UpdateMsg::Check));
     let (title, detail, buttons) = match state {
         State::Idle => (ui.now_t("about-update"), None, vec![check()]),
@@ -178,29 +176,15 @@ fn megabytes(bytes: u64) -> String {
     format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0))
 }
 
-/// Guidance for sending logs after closing the app, above a full-width primary
-/// button that opens the logs folder.
-fn logs_card(ui: Ui) -> Row {
-    let logs = crate::paths::Paths::resolve().logs;
-    let mut open = Button::new(ui.now_t("about-logs"))
-        .icon(ti::FOLDER_OPEN)
-        .kind(ButtonKind::Primary);
-    Arc::make_mut(&mut open.style.layout).width = Some(LengthSpec::Fill);
-    block((
-        hint(ui.now_t("about-logs-hint")),
-        widget(open).on_cx(move |_, _: &Activate, cx| {
-            cx.dispatch_program_all(Msg::OpenFolder(logs.clone()))
-        }),
-    ))
-}
-
-/// The data folder, logging/diagnostics options, and the first-run guide again.
+/// The data/logs folders, logging/diagnostics options, and the first-run guide again.
 fn local(ui: Ui) -> Vec<Row> {
     let data = crate::paths::Paths::resolve().data;
+    let logs = crate::paths::Paths::resolve().logs;
     let folder = |key: &str, path: std::path::PathBuf| {
         widget(
             Button::new(ui.now_t(key))
                 .icon(ti::FOLDER_OPEN)
+                .kind(ButtonKind::Subtle)
                 .size(ControlSize::Small),
         )
         .on_cx(move |_, _: &Activate, cx| cx.dispatch_program_all(Msg::OpenFolder(path.clone())))
@@ -210,8 +194,8 @@ fn local(ui: Ui) -> Vec<Row> {
         row(
             ui,
             "about-folders",
-            None,
-            controls(vec![folder("about-data", data)]),
+            Some("about-logs-hint"),
+            controls(vec![folder("about-data", data), folder("about-logs", logs)]),
         ),
         toggle_row!(ui, "about-verbose-logs", diagnostics.verbose),
         row(
@@ -220,22 +204,20 @@ fn local(ui: Ui) -> Vec<Row> {
             Some("about-diagnostics-hint"),
             icon_action(ui, "about-export", ti::UPLOAD, || Msg::ExportDiagnostics),
         ),
-        // Reopen the 3-step onboarding inside the Input Workbench.
+        // Reopen the 4-step onboarding inside the Input Workbench.
         row(
             ui,
             "about-setup-guide",
             None,
             widget(
-                IconButton::new(ti::ARROW_RIGHT, ui.now_t("about-open"))
-                    .size(ControlSize::Small)
-                    .with_tooltip(ui.now_t("about-open")),
+                Button::new(ui.now_t("about-setup-guide-reopen"))
+                    .icon(ti::SPARKLES)
+                    .kind(ButtonKind::Subtle)
+                    .size(ControlSize::Small),
             )
-            .on_cx(move |_, _: &Activate, cx| {
-                ui.onboard_step.set(0);
-                cx.dispatch_program_all(edit(|s| {
-                    s.general.onboarding_done = false;
-                    s.general.onboarding_step = 0;
-                }));
+            .key("about-setup-guide-btn")
+            .on_cx(|_, _: &Activate, cx| {
+                cx.dispatch_program_all(Msg::Window(WindowMsg::RestartOnboarding));
                 cx.dispatch_program_all(Msg::Window(WindowMsg::Show(WindowKind::Input)));
             })
             .into_any(),
@@ -294,11 +276,11 @@ fn notices(ui: Ui) -> Vec<(Row, Shown)> {
 fn licences(ui: Ui) -> Vec<(Row, Shown)> {
     let entries = vec![
         (
-            crate::distribution::LICENSE_LABEL,
+            crate::LICENSE_LABEL,
             "about-license-project",
             HOMEPAGE,
             None,
-            crate::distribution::LICENSE_TEXT,
+            crate::LICENSE_TEXT,
         ),
         (
             "jim-ph · Vintage Keyboard · CC0-1.0",
@@ -329,36 +311,29 @@ fn licences(ui: Ui) -> Vec<(Row, Shown)> {
         }
         buttons.push(fold_toggle(ui, open));
         rows.push((row_text(name.to_owned(), None, controls(buttons)), None));
-        // What was taken and on what terms, then the licence itself.
-        let mut text = vec![
-            hint(ui.now_t(description)),
-            widget(Stack::column(0.0).height(LengthSpec::Px(gap::CONTROL))).into_any(),
-        ];
-        text.extend(licence_lines(licence));
-        rows.push(shown_if(licence_panel(text), move || open.get()));
+        // What was taken and on what terms, then the licence itself (mounted
+        // lazily only when unfolded so initial page mount stays fast).
+        rows.push(lazy_shown_if(
+            move || open.get(),
+            move || {
+                let mut text = vec![
+                    hint(ui.now_t(description)),
+                    widget(Stack::column(0.0).height(LengthSpec::Px(gap::CONTROL))).into_any(),
+                ];
+                text.extend(licence_lines(licence));
+                licence_panel(text)
+            },
+        ));
     }
     if !nanatype_theme::BuiltinFonts::shipped().fonts().is_empty() {
         let open = signal(false);
         rows.push((row(ui, "about-fonts", None, fold_toggle(ui, open)), None));
-        rows.push(shown_if(font_licence_panel(ui), move || open.get()));
+        rows.push(lazy_shown_if(
+            move || open.get(),
+            move || font_licence_panel(ui),
+        ));
     }
     rows
-}
-
-/// A small icon button that sends `msg`, its name as the tooltip.
-pub(super) fn icon_action(
-    ui: Ui,
-    key: &str,
-    icon: Icon,
-    msg: impl Fn() -> Msg + Send + 'static,
-) -> AnyView {
-    widget(
-        IconButton::new(icon, ui.now_t(key))
-            .size(ControlSize::Small)
-            .with_tooltip(ui.now_t(key)),
-    )
-    .on_cx(move |_, _: &Activate, cx| cx.dispatch_program_all(msg()))
-    .into_any()
 }
 
 /// [`icon_action`] that opens `url` in the browser.
@@ -371,7 +346,7 @@ fn link_icon(ui: Ui, key: &str, icon: Icon, url: &'static str) -> AnyView {
 pub(super) fn controls(buttons: Vec<AnyView>) -> AnyView {
     widget(
         Stack::row(0.0)
-            .gap_step(gap::step::TIGHT)
+            .gap_step(gap::step::CONTROL)
             .align(AlignSpec::Center)
             .wrap(true)
             .shrink(1.0)
@@ -403,13 +378,16 @@ fn fold_toggle(ui: Ui, open: Signal<bool>) -> AnyView {
 /// Long text in a fixed-height scrolling panel, inset like the rows.
 fn licence_panel(lines: Vec<AnyView>) -> Row {
     Row::inset(
-        widget(Stack::column(0.0).padding_step(inset::step::CARD, nana_ui_core::SpacingStep::Lg))
-            .children(
-                widget(ScrollView::new(ScrollAxes::Vertical).with_layout(|l| {
-                    l.height = Some(LengthSpec::Px(LICENCE_H));
-                }))
-                .children(widget(Stack::column(0.0)).children(lines)),
-            ),
+        widget(Stack::column(0.0).padding_step(inset::step::CARD, inset::step::ROW_Y)).children(
+            widget(
+                ScrollView::new(ScrollAxes::Vertical)
+                    .gutter_theme(nana_ui_core::ThemeToken::Space(inset::step::BAR_X))
+                    .with_layout(|l| {
+                        l.height = Some(LengthSpec::Px(LICENCE_H));
+                    }),
+            )
+            .children(widget(Stack::column(0.0)).children(lines)),
+        ),
     )
 }
 
@@ -442,24 +420,15 @@ pub fn font_licence_panel(ui: Ui) -> Row {
                 .children((
                     widget(Text::new(name).style(Type::Strong.style())),
                     hint(facts.join(" · ")),
-                    widget(Stack::column(0.0).with_layout(|l| {
-                        l.padding_top = Some(LengthSpec::Px(space::SM));
-                    }))
-                    .children(licence_lines(font.license)),
+                    widget(Stack::column(0.0)).children(licence_lines(font.license)),
                 ))
                 .into_any()
         })
         .collect();
     licence_panel(vec![
-        widget(
-            Stack::column(0.0)
-                .gap_step(nana_ui_core::SpacingStep::Xxxl)
-                .with_layout(|l| {
-                    l.padding_right = Some(LengthSpec::Px(space::XL));
-                }),
-        )
-        .children(entries)
-        .into_any(),
+        widget(Stack::column(0.0).gap_step(gap::step::SECTION))
+            .children(entries)
+            .into_any(),
     ])
 }
 
@@ -472,9 +441,12 @@ pub(super) fn licence_lines(text: &str) -> Vec<AnyView> {
             if line.trim().is_empty() {
                 widget(Stack::column(0.0).height(LengthSpec::Px(gap::CONTROL))).into_any()
             } else {
+                let mut st = Type::Micro.mono();
+                crate::ui::kit::wrap_anywhere(&mut st);
+                Arc::make_mut(&mut st.layout).min_width = Some(LengthSpec::Px(0.0));
                 widget(
                     Text::new(line.to_owned())
-                        .style(Type::Micro.mono())
+                        .style(st)
                         .color(SemanticColorRole::Muted),
                 )
                 .into_any()

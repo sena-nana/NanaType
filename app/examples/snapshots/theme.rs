@@ -45,7 +45,7 @@ pub fn capture(scene: &Scene, out: &std::path::Path, ih: u32) {
                 .unwrap();
         },
     );
-    ui.page.set(settings::Page::LookPlayback);
+    ui.settings_ui.page.set(settings::Page::LookPlayback);
     shot(
         "settings-Skins",
         out,

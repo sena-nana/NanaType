@@ -17,14 +17,14 @@ mod syphon;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::i18n::Locale;
 use nana_ui::runtime::view::Signal;
 use nana_ui::{GpuContext, WindowOutputConfig, WindowOutputFrame, WindowOutputStatus};
-use nanatype_i18n::Locale;
 use nanatype_settings::{Settings, SpoutOutput};
 
 pub use config::{
     KINDS, OutputStatuses, RuntimeOutputSizes, SPOUT_ERROR_KEYS, SYPHON_ERROR_KEYS, config,
-    name_conflicts, settings_for, settings_for_mut,
+    name_conflicts, settings_for,
 };
 pub(crate) use config::{ResolvedOutput, resolve};
 
@@ -34,12 +34,11 @@ use crate::windows::WindowKind;
 #[derive(Debug, Default)]
 pub struct PublishOutcome {
     pub error: Option<(&'static str, String)>,
-    #[allow(dead_code)]
+    #[cfg(windows)]
     pub perf: Option<(bool, f64)>,
 }
 
 /// Platform-specific offscreen output backend (Spout2 on Windows, Syphon on macOS).
-#[allow(unused_variables)]
 pub trait OutputTransport {
     fn sync(
         &mut self,
@@ -48,15 +47,15 @@ pub trait OutputTransport {
         live: &[(WindowKind, &SpoutOutput)],
     );
 
-    fn paused_output(&self, kind: WindowKind, now: u64) -> Option<&SpoutOutput> {
+    fn paused_output(&self, _kind: WindowKind, _now: u64) -> Option<&SpoutOutput> {
         None
     }
 
     fn paused_config(
         &self,
-        kind: WindowKind,
-        s: &Settings,
-        runtime_sizes: &RuntimeOutputSizes,
+        _kind: WindowKind,
+        _s: &Settings,
+        _runtime_sizes: &RuntimeOutputSizes,
     ) -> Option<WindowOutputConfig> {
         None
     }
@@ -67,10 +66,10 @@ pub trait OutputTransport {
 
     fn prepare(
         &mut self,
-        s: &Settings,
-        runtime_sizes: &RuntimeOutputSizes,
-        gpu: &GpuContext,
-        locale: Locale,
+        _s: &Settings,
+        _runtime_sizes: &RuntimeOutputSizes,
+        _gpu: &GpuContext,
+        _locale: Locale,
     ) -> Vec<(WindowKind, LinkState)> {
         Vec::new()
     }
@@ -86,9 +85,9 @@ pub trait OutputTransport {
 
     fn status_override(
         &self,
-        kind: WindowKind,
-        base: &LinkState,
-        locale: Locale,
+        _kind: WindowKind,
+        _base: &LinkState,
+        _locale: Locale,
     ) -> Option<LinkState> {
         None
     }
@@ -241,7 +240,20 @@ impl OutputManager {
         }
     }
 
-    #[cfg_attr(not(windows), allow(dead_code))]
+    fn apply_recovered(&mut self) -> bool {
+        let mut changed = false;
+        for kind in self.transport.take_recovered() {
+            let base = self
+                .base_statuses
+                .get(&kind)
+                .cloned()
+                .unwrap_or(LinkState::Connecting);
+            changed |= self.status.set(kind, base);
+        }
+        changed
+    }
+
+    #[cfg(windows)]
     pub(crate) fn prepare(
         &mut self,
         s: &Settings,
@@ -255,14 +267,7 @@ impl OutputManager {
         for (kind, state) in failures {
             changed |= self.status.set(kind, state);
         }
-        for kind in self.transport.take_recovered() {
-            let base = self
-                .base_statuses
-                .get(&kind)
-                .cloned()
-                .unwrap_or(LinkState::Connecting);
-            changed |= self.status.set(kind, base);
-        }
+        changed |= self.apply_recovered();
         if changed {
             self.publish_status(output_status);
         }
@@ -287,14 +292,7 @@ impl OutputManager {
                 .status
                 .set(kind, crate::ui::link_text::spout_send(locale, key));
         }
-        for recovered in self.transport.take_recovered() {
-            let base = self
-                .base_statuses
-                .get(&recovered)
-                .cloned()
-                .unwrap_or(LinkState::Connecting);
-            changed |= self.status.set(recovered, base);
-        }
+        changed |= self.apply_recovered();
         if changed {
             self.publish_status(output_status);
         }

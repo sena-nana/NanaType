@@ -1,6 +1,6 @@
 //! Static thumbnails for the skin library's card grid.
 //!
-//! NanaUI has no product-side offscreen path (its offscreen painter lives in
+//! NanaUI has no app-side offscreen path (its offscreen painter lives in
 //! the devtools crate, for snapshots only), so a card does not show a
 //! rendered picture of the box. It shows a miniature instead: the box and
 //! name plate painted from the skin's own [`Surface`]s — the same fill,
@@ -17,7 +17,10 @@ use std::sync::{Arc, Mutex};
 
 use nana_ui::runtime::view::{AnyView, IntoView, widget};
 use nana_ui::runtime::{NodeStyle, Stack, Text};
-use nana_ui_core::{LengthSpec, OverflowSpec, PointerEventsSpec, PositionSpec, TransformOrigin};
+use nana_ui_core::{
+    AlignSpec, BackgroundImage, JustifySpec, LengthSpec, OverflowSpec, PointerEventsSpec,
+    PositionSpec, RadiusTier, TransformOrigin,
+};
 use nanatype_theme::{
     ColorRef, ColorRole, DecorLayer, Edge, Len, Skin, TextAlign, place, tail_geometry,
 };
@@ -155,6 +158,23 @@ impl Thumb {
         let sx = bw / native_width.max(1.0);
         let mut box_surface =
             Surface::dialogue_box(skin, d.box_.frame.as_ref().and_then(|f| url(&f.image)));
+        if box_surface.frame.is_none()
+            && artwork
+            && let Some(preview_url) = skin.meta.preview.as_deref().and_then(url)
+        {
+            let preview_frame = nanatype_theme::NineSlice {
+                fill: true,
+                image: String::new(),
+                layout_inset: true,
+                repeat: false,
+                scale: 1.0,
+                slice: [0; 4],
+            };
+            box_surface = Surface {
+                frame: Some(crate::ui::surface::nine_slice(&preview_frame, preview_url)),
+                ..box_surface.artwork_shell()
+            };
+        }
         if box_surface.integrates_tail()
             && let Some(t) = &mut box_surface.tail
         {
@@ -441,6 +461,7 @@ fn part_view(part: &Part) -> AnyView {
         let mut style = NodeStyle::default();
         let l = Arc::make_mut(&mut style.layout);
         l.font_size = Some(g.size);
+        l.line_height = Some(nana_ui_core::LineHeightSpec::Relative(1.0));
         l.text_ext.font_family = g.family.clone();
         l.font_weight = Some(g.weight);
         l.paint_colors.color = Some(nana_ui_core::PaintColor::srgb(g.color));
@@ -570,6 +591,27 @@ pub fn miniature(t: &Thumb) -> AnyView {
     .into_any()
 }
 
+/// Checkerboard preview well wrapping a miniature of `row`.
+pub(crate) fn thumb_well(row: &SkinRow, height: f32, dark: bool) -> AnyView {
+    let backdrop = BackgroundImage::url(crate::ui::kit::checker_url(dark));
+    widget(
+        Stack::row(0.0)
+            .width(LengthSpec::Fill)
+            .height(LengthSpec::Px(height))
+            .align(AlignSpec::Center)
+            .justify(JustifySpec::Center)
+            .radius(RadiusTier::Sm)
+            .with_layout(move |l| {
+                l.position = PositionSpec::Relative;
+                l.overflow_x = OverflowSpec::Hidden;
+                l.overflow_y = OverflowSpec::Hidden;
+                l.paint.background_layers = vec![backdrop];
+            }),
+    )
+    .children(miniature(&thumb(row)))
+    .into_any()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -577,7 +619,7 @@ mod tests {
     #[test]
     fn miniature_cache_does_not_keep_a_removed_skin_or_its_programs_alive() {
         let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
-        let mut row = crate::ui::skin_rows(&registry, nanatype_i18n::Locale::EnUs).remove(0);
+        let mut row = crate::ui::skin_rows(&registry, crate::i18n::Locale::EnUs).remove(0);
         row.id = "removed-test-skin".into();
         row.skin = Some(Arc::new((**row.skin.as_ref().unwrap()).clone()));
         let weak = Arc::downgrade(row.skin.as_ref().unwrap());
@@ -593,7 +635,7 @@ mod tests {
     #[test]
     fn every_builtin_miniature_fits_its_slot() {
         let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
-        let rows = crate::ui::skin_rows(&registry, nanatype_i18n::Locale::EnUs);
+        let rows = crate::ui::skin_rows(&registry, crate::i18n::Locale::EnUs);
         assert!(rows.len() >= 18);
         for row in &rows {
             let t = thumb(row);
@@ -612,7 +654,7 @@ mod tests {
     #[test]
     fn a_skin_that_did_not_load_gets_a_plain_box() {
         let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
-        let mut row = crate::ui::skin_rows(&registry, nanatype_i18n::Locale::EnUs).remove(0);
+        let mut row = crate::ui::skin_rows(&registry, crate::i18n::Locale::EnUs).remove(0);
         row.skin = None;
         row.error = Some("broken".into());
         let t = thumb(&row);
@@ -650,6 +692,50 @@ mod tests {
                     entry.id
                 );
             }
+        }
+    }
+
+    #[test]
+    fn live_artwork_miniatures_render_preview_thumbnails_with_frame_surface() {
+        let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        for name in [
+            "celestial",
+            "citrus",
+            "forest",
+            "gothic",
+            "lantern",
+            "tidal",
+            "bubble",
+            "livechat",
+            "night",
+            "pixel",
+            "rpg",
+            "sakura",
+            "terminal",
+        ] {
+            let loaded = registry.load(&format!("nanatype.{name}")).unwrap();
+            let preview = loaded.skin.meta.preview.as_deref().expect(name);
+            assert!(
+                loaded
+                    .skin
+                    .referenced_files()
+                    .iter()
+                    .any(|(_, path, _)| *path == preview),
+                "{name}: meta.preview missing from referenced_files"
+            );
+            let urls = HashMap::from([(
+                format!("skin:{preview}"),
+                format!("file:///preview/{name}/{preview}"),
+            )]);
+            let t = Thumb::of(&loaded.skin, &urls);
+            assert!(
+                t.box_surface.frame.is_some(),
+                "{name}: live-artwork card thumbnail must use meta.preview"
+            );
+            assert!(
+                t.box_surface.fill.is_none(),
+                "{name}: preview thumbnail should not fall back to solid fill"
+            );
         }
     }
 }

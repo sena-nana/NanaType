@@ -1,6 +1,5 @@
-//! Every message is looked up somewhere, and only by a build that ships it:
-//! removed UI leaves no dead strings for translators to maintain, and neither
-//! product (nor the framework both use) asks for a string only the other has.
+//! Every message is looked up somewhere: removed UI leaves no dead strings
+//! for translators to maintain.
 use std::path::Path;
 
 /// Keys built at runtime (`format!("skins-tag-{tag}")`).
@@ -46,16 +45,16 @@ fn app_code() -> String {
     for entry in std::fs::read_dir(root().join("crates")).unwrap().flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
         // Only crate folders: Finder leaves `.DS_Store` files beside them.
-        if entry.path().is_dir() && !matches!(name.as_str(), "frame" | "i18n") {
+        if entry.path().is_dir() {
             dirs.push(format!("crates/{name}"));
         }
     }
     code(&dirs.iter().map(String::as_str).collect::<Vec<_>>())
 }
 
-/// The keys of one locale file (`crates/i18n/locales/<sub>en-US.ftl`).
-fn keys(sub: &str) -> Vec<String> {
-    let path = root().join(format!("crates/i18n/locales/{sub}en-US.ftl"));
+/// The keys of the English locale file (`app/locales/en-US.ftl`).
+fn keys() -> Vec<String> {
+    let path = root().join("app/locales/en-US.ftl");
     if !path.exists() {
         return Vec::new();
     }
@@ -75,50 +74,12 @@ fn unused(keys: &[String], code: &str) -> Vec<String> {
         .collect()
 }
 
-fn borrowed(keys: &[String], code: &str) -> Vec<String> {
-    keys.iter()
-        .filter(|k| code.contains(&format!("\"{k}\"")))
-        .cloned()
-        .collect()
-}
-
 #[test]
-fn every_locale_key_is_referenced_by_a_build_that_ships_it() {
-    let (frame, app, editor) = (
-        code(&["crates/frame/src"]),
-        app_code(),
-        code(&["editor/src"]),
-    );
-    // The string tests may name any key; they ship no UI.
-    let strings = code(&["crates/i18n/src"]);
-    let shared = keys("");
-    let all = format!("{frame}{app}{editor}");
+fn every_locale_key_is_referenced_by_the_app() {
+    let app = app_code();
     assert_eq!(
-        unused(&shared, &all),
+        unused(&keys(), &app),
         Vec::<String>::new(),
-        "unused shared keys"
-    );
-    assert_eq!(
-        unused(&keys("app/"), &format!("{app}{strings}")),
-        Vec::<String>::new(),
-        "unused app keys"
-    );
-    assert_eq!(
-        unused(&keys("editor/"), &editor),
-        Vec::<String>::new(),
-        "unused editor keys"
-    );
-    // A key the other build ships would show as its raw id here.
-    let only_app = keys("app/");
-    let only_editor = keys("editor/");
-    assert_eq!(
-        borrowed(&only_app, &format!("{frame}{editor}")),
-        Vec::<String>::new(),
-        "the framework or the editor uses NanaType-only keys"
-    );
-    assert_eq!(
-        borrowed(&only_editor, &format!("{frame}{app}")),
-        Vec::<String>::new(),
-        "the framework or NanaType uses editor-only keys"
+        "unused locale keys"
     );
 }

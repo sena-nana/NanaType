@@ -90,7 +90,6 @@ The partner display box shares the body text settings but remembers its own size
 | `nanatype.subtitle` | Subtitle | streaming, minimal | Frameless, centered white text with a heavy outline; the name is gold outlined text with no plate |
 | `nanatype.livechat` | Live Chat | streaming | Round avatar, plain-text name, rounded comment bubble and a LIVE badge |
 | `nanatype.comic` | Comic | game, cute | Black-and-white print plus process yellow: variable-weight ink lines, a pointed tail, halftone in two corners, speed lines and a tilted yellow caption box |
-| `nanatype.ticker` | Ticker | streaming, minimal | A slim one-line lower-third bar with the name on a tab above; its "Past one line" parameter slides long lines along or rolls them up |
 | `nanatype.terminal` | Terminal | retro, minimal | Amber phosphor screen, a title-bar path and busy indicator, very faint scanlines, a hollow cursor |
 | `nanatype.pixel` | Pocket Pixel | game, retro | Four shades of green, a stepped frame with pixel grooves, pixel type |
 | `nanatype.sakura` | Sakura | cute | Translucent pink frosted glass with no tail; a blossoming branch reaches past the top-right corner, a few petals fall outside the box, and a small blossom leads into the name |
@@ -159,11 +158,22 @@ open = "sounds/open.ogg"
 [sounds.typing]
 files = ["sounds/key-1.wav", "sounds/key-2.wav"]
 volume = 0.5
+max_voices = 1                    # optional, default 1; older voices fade out when exceeded (0 = unlimited)
+fade_out_ms = 15                  # optional, default 15; soft fade-out duration in milliseconds
+[sounds.keys] # optional; input keystrokes fall back to sounds.typing when omitted
+files = ["sounds/key-1.wav", "sounds/key-2.wav"]
+enter = "sounds/enter.wav"
+backspace = "sounds/backspace.wav"
+volume = 1.0
+pitch_jitter = 0.03
+backspace_pitch = 1.0
+max_voices = 2                    # optional, default 2
+fade_out_ms = 20                  # optional, default 20
 [sounds.se]
 coin = "sounds/coin.ogg"
 ```
 
-Once you pick it under **Settings › Playback › Sound pack**: if the pack defines `typing`, it replaces the skin's typing sound and its rhythm (`every_n`, `skip_punct` and so on); if it defines `open` or `advance`, it replaces those sounds. `se` overrides or adds entries by name; the skin's other named sounds remain, so `[se=…]` markup written for the skin still plays.
+Once you pick it under **Settings › Look & Playback › Sound & Typing › Sound pack**: if the pack defines `typing`, it replaces the skin's typing sound and its rhythm (`every_n`, `skip_punct` and so on); if it defines `keys`, it replaces the input window's keystroke sounds (omitting `keys` reuses the pack's `typing.files`); if it defines `open` or `advance`, it replaces those sounds. `se` overrides or adds entries by name; the skin's other named sounds remain, so `[se=…]` markup written for the skin still plays.
 
 Referenced files must be inside the pack (or in a dependency, `pkg:<package ID>/<path>`); if any is missing, the whole pack is rejected.
 
@@ -437,7 +447,7 @@ scale = 0.82                      # font size relative to the surrounding text
 avatar = true                     # show the avatar before the nickname
 
 [sounds]
-typing = { files = ["sounds/key1.ogg", "sounds/key2.ogg"], volume = 0.6, pitch_jitter = 0.05, every_n = 1, min_interval_ms = 30, skip_punct = true }   # skip_punct: punctuation is silent
+typing = { files = ["sounds/key1.ogg", "sounds/key2.ogg"], volume = 0.6, pitch_jitter = 0.05, every_n = 1, min_interval_ms = 30, skip_punct = true, max_voices = 1, fade_out_ms = 15 }   # skip_punct: punctuation is silent; max_voices/fade_out_ms: anti-overlap cap & fade-out ms
 open = "sounds/open.ogg"          # a line begins
 advance = "sounds/advance.ogg"    # continue is pressed
 se = { coin = "se/coin.ogg", boom = "se/boom.wav" }   # [se=coin]

@@ -156,15 +156,24 @@ impl Serialize for ColorRef {
     }
 }
 
+impl ColorRef {
+    pub fn parse(text: &str) -> Option<Self> {
+        let trimmed = text.trim();
+        if let Some(role) = ColorRole::parse(trimmed) {
+            return Some(Self::Role(role));
+        }
+        trimmed.parse::<Rgba8>().ok().map(Self::Rgba)
+    }
+}
+
 impl<'de> Deserialize<'de> for ColorRef {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let text = String::deserialize(deserializer)?;
-        if let Some(role) = ColorRole::parse(text.trim()) {
-            return Ok(Self::Role(role));
-        }
-        text.parse::<Rgba8>()
-            .map(Self::Rgba)
-            .map_err(|_| serde::de::Error::custom(format!("invalid colour `{text}`: use #rrggbb(aa) or one of box, border, accent, text, name, name_text")))
+        Self::parse(&text).ok_or_else(|| {
+            serde::de::Error::custom(format!(
+                "invalid colour `{text}`: use #rrggbb(aa) or one of box, border, accent, text, name, name_text"
+            ))
+        })
     }
 }
 
@@ -190,6 +199,16 @@ impl Serialize for Len {
     }
 }
 
+impl Len {
+    pub fn parse_percent(text: &str) -> Option<Self> {
+        text.trim()
+            .strip_suffix('%')
+            .and_then(|n| n.trim().parse::<f32>().ok())
+            .filter(|n| n.is_finite())
+            .map(Self::Percent)
+    }
+}
+
 impl<'de> Deserialize<'de> for Len {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         struct V;
@@ -208,11 +227,7 @@ impl<'de> Deserialize<'de> for Len {
                 Ok(Len::Px(v as f32))
             }
             fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Len, E> {
-                v.trim()
-                    .strip_suffix('%')
-                    .and_then(|n| n.trim().parse::<f32>().ok())
-                    .filter(|n| n.is_finite())
-                    .map(Len::Percent)
+                Len::parse_percent(v)
                     .ok_or_else(|| E::custom(format!("`{v}` is not a percentage like \"50%\"")))
             }
         }
@@ -1134,6 +1149,19 @@ pub struct Dialogue {
     pub sweep: SweepSpec,
 }
 
+impl Dialogue {
+    /// Full authored dialogue artwork, either a static plate or a live effect.
+    pub fn has_artwork(&self) -> bool {
+        self.box_.frame.as_ref().is_some_and(|f| !f.layout_inset) || self.has_shader_artwork()
+    }
+
+    pub fn has_shader_artwork(&self) -> bool {
+        self.shader_effects
+            .iter()
+            .any(|e| e.target == crate::ShaderTarget::Artwork)
+    }
+}
+
 /// Optional light passing across the dialogue surface, beneath its text.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -1800,6 +1828,10 @@ pub struct TypingSound {
     pub every_n: u8,
     pub min_interval_ms: u16,
     pub skip_punct: bool,
+    /// Maximum concurrently active typing voices before older ones fade out; `0` = unlimited.
+    pub max_voices: u8,
+    /// Rapid fade-out duration in milliseconds when an older voice is choked.
+    pub fade_out_ms: u16,
 }
 
 impl Default for TypingSound {
@@ -1811,6 +1843,8 @@ impl Default for TypingSound {
             every_n: 1,
             min_interval_ms: 30,
             skip_punct: true,
+            max_voices: 1,
+            fade_out_ms: 15,
         }
     }
 }
@@ -1828,10 +1862,43 @@ impl TypingSound {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct KeystrokeSounds {
+    pub files: Vec<String>,
+    pub enter: Option<String>,
+    pub backspace: Option<String>,
+    pub volume: f32,
+    pub pitch_jitter: f32,
+    /// Pitch multiplier for Backspace; defaults to `1.0` when `backspace` is
+    /// provided and `0.88` when Backspace falls back to another recording.
+    pub backspace_pitch: Option<f32>,
+    /// Maximum concurrently active keystroke voices before older ones fade out; `0` = unlimited.
+    pub max_voices: u8,
+    /// Rapid fade-out duration in milliseconds when an older voice is choked.
+    pub fade_out_ms: u16,
+}
+
+impl Default for KeystrokeSounds {
+    fn default() -> Self {
+        Self {
+            files: Vec::new(),
+            enter: None,
+            backspace: None,
+            volume: 1.0,
+            pitch_jitter: 0.03,
+            backspace_pitch: None,
+            max_voices: 2,
+            fade_out_ms: 20,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Sounds {
     pub typing: TypingSound,
+    pub keys: KeystrokeSounds,
     /// Played when a line starts.
     pub open: Option<String>,
     /// Played on continue.
@@ -2045,16 +2112,7 @@ impl Skin {
 
     /// Full authored dialogue artwork, either a static plate or a live effect.
     pub fn has_dialogue_artwork(&self) -> bool {
-        self.dialogue
-            .box_
-            .frame
-            .as_ref()
-            .is_some_and(|f| !f.layout_inset)
-            || self
-                .dialogue
-                .shader_effects
-                .iter()
-                .any(|e| e.target == crate::ShaderTarget::Artwork)
+        self.dialogue.has_artwork()
     }
 
     pub fn display_name(&self, locale: &str) -> String {
@@ -2189,7 +2247,12 @@ impl Skin {
         for f in &self.sounds.typing.files {
             out.push(("sounds.typing.files", f.as_str(), FileKind::Sound));
         }
+        for f in &self.sounds.keys.files {
+            out.push(("sounds.keys.files", f.as_str(), FileKind::Sound));
+        }
         for (field, s) in [
+            ("sounds.keys.enter", &self.sounds.keys.enter),
+            ("sounds.keys.backspace", &self.sounds.keys.backspace),
             ("sounds.open", &self.sounds.open),
             ("sounds.advance", &self.sounds.advance),
         ] {

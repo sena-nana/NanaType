@@ -1,14 +1,18 @@
 //! Twitch: the channel to read, the device-code sign-in and sending.
 use super::Ui;
 use super::danmaku::Link;
-use super::settings::controls::{block, button, hint, row, row_live_hint, section, switch, text};
+use super::settings::controls::{
+    block, button, hint, primary, row, row_live_hint, section, section_with, shown_if, switch,
+};
 use crate::msg::{Msg, TwitchMsg};
-use crate::ui::kit::{Row, Type, gap, inset, line};
+use crate::ui::kit::{self, Type, gap, inset, line};
+use nana_ui::ButtonKind;
 use nana_ui::runtime::view::{AnyView, IntoView, dynamic, widget};
 use nana_ui::runtime::{
-    ConfirmDialog, ConfirmIntent, DialogCloseRequested, Stack, Switch, Text, ToggleChanged,
+    Activate, Button, ConfirmDialog, ConfirmIntent, DialogCloseRequested, Stack, Switch, Text,
+    ToggleChanged,
 };
-use nana_ui_core::SemanticColorRole;
+use nana_ui_core::{AlignSpec, ControlSize, LengthSpec, SemanticColorRole};
 use nanatype_twitch::{AccountState, ConnectionState, DeliveryState};
 
 pub fn link(state: &ConnectionState) -> Link {
@@ -20,7 +24,7 @@ pub fn link(state: &ConnectionState) -> Link {
     }
 }
 pub fn connection(ui: Ui) -> String {
-    match &ui.twitch.get().connection {
+    match &ui.chat.twitch.get().connection {
         ConnectionState::Off => ui.now_t("tw-off"),
         ConnectionState::Connecting => ui.now_t("tw-connecting"),
         ConnectionState::Connected(room) => {
@@ -51,7 +55,7 @@ pub fn diagnostic(ui: Ui, code: &str) -> String {
 /// can be done on the right; a sign-in code unfolds under it.
 fn account_card(ui: Ui) -> AnyView {
     dynamic(
-        move || (ui.twitch.get().account.clone(), ui.locale.get()),
+        move || (ui.chat.twitch.get().account.clone(), ui.locale.get()),
         move |(account, _)| {
             let title = match account {
                 AccountState::Ready(p) => p.name.clone(),
@@ -77,28 +81,51 @@ fn account_card(ui: Ui) -> AnyView {
                 AccountState::Pending { code, .. } => (
                     None,
                     vec![
-                        button(ui, "tw-open-activation", || {
+                        primary(ui, "tw-open-activation", || {
                             Msg::Twitch(TwitchMsg::OpenActivation)
                         }),
-                        button(ui, "common-cancel", || Msg::Twitch(TwitchMsg::CancelLogin)),
+                        widget(
+                            Button::new(ui.now_t("common-cancel"))
+                                .kind(ButtonKind::Ghost)
+                                .size(ControlSize::Small),
+                        )
+                        .on_cx(|_, _: &Activate, cx| {
+                            cx.dispatch_program_all(Msg::Twitch(TwitchMsg::CancelLogin));
+                        })
+                        .into_any(),
                     ],
                     Some(block((
                         hint(ui.now_t("tw-pending-hint")),
-                        widget(Text::new(code.clone()).style(Type::PageTitle.mono())),
+                        widget(
+                            Stack::row(0.0)
+                                .gap_step(gap::step::TIGHT)
+                                .align(AlignSpec::Center),
+                        )
+                        .children((
+                            widget(Text::new(code.clone()).style(Type::PageTitle.mono())),
+                            crate::ui::kit::tool(
+                                nana_ui::icons_tabler::COPY,
+                                ui.now_t("tw-copy-code"),
+                                {
+                                    let code = code.clone();
+                                    move || Msg::CopyText(code.clone())
+                                },
+                            ),
+                        )),
                     ))),
                 ),
                 AccountState::Restoring => (None, Vec::new(), None),
                 AccountState::Failed(message) => (
                     Some(diagnostic(ui, message)),
                     vec![
-                        button(ui, "tw-login", || Msg::Twitch(TwitchMsg::Login)),
+                        primary(ui, "tw-login", || Msg::Twitch(TwitchMsg::Login)),
                         button(ui, "tw-refresh", || Msg::Twitch(TwitchMsg::Refresh)),
                     ],
                     None,
                 ),
                 _ => (
                     Some(ui.now_t("tw-login-hint")),
-                    vec![button(ui, "tw-login", || Msg::Twitch(TwitchMsg::Login))],
+                    vec![primary(ui, "tw-login", || Msg::Twitch(TwitchMsg::Login))],
                     None,
                 ),
             };
@@ -119,9 +146,9 @@ fn account_card(ui: Ui) -> AnyView {
     .into_any()
 }
 fn send_toggle(ui: Ui) -> AnyView {
-    widget(Switch::new(String::new(), false))
+    widget(crate::ui::kit::compact_switch(false))
         .bind(move |s: &mut Switch| {
-            let state = ui.twitch.get();
+            let state = ui.chat.twitch.get();
             s.checked = state.sending;
             s.disabled = !state.can_send() && !state.sending;
         })
@@ -132,7 +159,7 @@ fn send_toggle(ui: Ui) -> AnyView {
 }
 fn deliveries(ui: Ui) -> AnyView {
     dynamic(
-        move || (ui.twitch.get().deliveries.clone(), ui.locale.get()),
+        move || (ui.chat.twitch.get().deliveries.clone(), ui.locale.get()),
         move |(deliveries, _)| {
             let rows: Vec<AnyView> = deliveries
                 .iter()
@@ -149,31 +176,44 @@ fn deliveries(ui: Ui) -> AnyView {
                         DeliveryState::Uncertain => "tw-uncertain",
                         DeliveryState::Cancelled => "tw-cancelled",
                     });
+                    let mut chat_style = Type::Chat.style();
+                    kit::wrap_anywhere(&mut chat_style);
                     let mut row = vec![
-                        widget(Text::new(d.chunks.concat()).style(Type::Chat.style())).into_any(),
+                        widget(Text::new(d.chunks.concat()).style(chat_style)).into_any(),
                         hint(format!("{label} · {}/{}", d.completed, d.chunks.len())),
                     ];
                     if !d.detail.is_empty() {
                         row.push(hint(d.detail.clone()));
                     }
                     if matches!(d.state, DeliveryState::Failed | DeliveryState::Uncertain) {
-                        row.push(crate::ui::kit::tool(
+                        let mut actions = vec![kit::tool(
                             nana_ui::icons_tabler::COPY,
                             ui.now_t("tw-copy-remaining"),
                             move || Msg::CopyText(remaining.clone()),
-                        ));
+                        )];
                         if d.blocked {
-                            row.push(button(ui, "tw-retry", move || {
+                            actions.push(button(ui, "tw-retry", move || {
                                 Msg::Twitch(TwitchMsg::Retry(line))
                             }));
-                            row.push(button(ui, "tw-skip-failed", move || {
+                            actions.push(button(ui, "tw-skip-failed", move || {
                                 Msg::Twitch(TwitchMsg::SkipFailed(line))
                             }));
                         }
+                        row.push(
+                            widget(
+                                Stack::row(0.0)
+                                    .gap_step(gap::step::CONTROL)
+                                    .align(AlignSpec::Center)
+                                    .wrap(true)
+                                    .with_layout(|l| l.row_gap = Some(LengthSpec::Px(gap::TIGHT))),
+                            )
+                            .children(actions)
+                            .into_any(),
+                        );
                     }
                     widget(
                         Stack::column(0.0)
-                            .gap_step(gap::step::CONTROL)
+                            .gap_step(gap::step::TIGHT)
                             .padding_step(inset::step::PANEL, inset::step::PANEL)
                             .surface(SemanticColorRole::Subtle)
                             .radius(nana_ui_core::RadiusTier::Sm),
@@ -196,7 +236,7 @@ pub fn confirm_dialog(ui: Ui) -> AnyView {
             .cancel_label(ui.now_t("common-cancel")),
     )
     .bind(move |dialog: &mut ConfirmDialog| {
-        let state = ui.twitch.get();
+        let state = ui.chat.twitch.get();
         let identity = match &state.account {
             AccountState::Ready(p) => p.name.clone(),
             _ => String::new(),
@@ -207,7 +247,7 @@ pub fn confirm_dialog(ui: Ui) -> AnyView {
         };
         dialog.message = format!("{identity} · {room}\n\n{}", ui.now_t("tw-send-warning")).into();
     })
-    .open(move || ui.twitch.get().confirm)
+    .open(move || ui.chat.twitch.get().confirm)
     .on_cx(|_, intent: &ConfirmIntent, cx| {
         cx.dispatch_program_all(Msg::Twitch(TwitchMsg::SendConfirm(matches!(
             intent,
@@ -220,61 +260,94 @@ pub fn confirm_dialog(ui: Ui) -> AnyView {
     .into_any()
 }
 pub fn settings_page(ui: Ui) -> AnyView {
-    widget(Stack::column(0.0).gap_step(gap::step::SECTION))
-        .children((
-            section(
-                ui,
-                "",
-                vec![
+    kit::sections((
+        section(
+            ui,
+            "",
+            vec![
+                row(
+                    ui,
+                    "tw-channel",
+                    Some("tw-channel-hint"),
+                    widget(Stack::row(0.0).width(LengthSpec::Px(kit::field::MD)))
+                        .children(
+                            widget(
+                                kit::text_input("")
+                                    .placeholder(ui.now_t("tw-channel-placeholder"))
+                                    .size(ControlSize::Small),
+                            )
+                            .bind(move |input: &mut nana_ui::runtime::TextInput| {
+                                let ch =
+                                    ui.settings.with(|s| s.integrations.twitch.channel.clone());
+                                if input.state.value.as_ref() != ch.as_str() {
+                                    input.state.replace_value(ch);
+                                }
+                            })
+                            .on_cx(|_, e: &nana_ui::runtime::TextChanged, cx| {
+                                let v = e.value.to_string();
+                                cx.dispatch_program_all(super::settings::controls::edit(
+                                    move |s| {
+                                        s.integrations.twitch.enabled = false;
+                                        s.integrations.twitch.channel = v;
+                                    },
+                                ));
+                            })
+                            .on_cx(
+                                |_, _: &nana_ui::runtime::TextSubmitted, cx| {
+                                    cx.dispatch_program_all(super::settings::controls::edit(|s| {
+                                        s.integrations.set_chat_source(
+                                            nanatype_settings::ChatSource::Twitch,
+                                            true,
+                                        );
+                                    }));
+                                },
+                            ),
+                        )
+                        .into_any(),
+                ),
+                row_live_hint(
+                    ui,
+                    "tw-enabled",
+                    move || Some(connection(ui)),
+                    switch(
+                        ui,
+                        |s| s.integrations.twitch.enabled,
+                        |s, v| {
+                            s.integrations
+                                .set_chat_source(nanatype_settings::ChatSource::Twitch, v)
+                        },
+                    ),
+                ),
+                row(
+                    ui,
+                    "tw-third-party-emotes",
+                    Some("tw-third-party-emotes-hint"),
+                    switch(
+                        ui,
+                        |s| s.integrations.twitch.third_party_emotes,
+                        |s, v| s.integrations.twitch.third_party_emotes = v,
+                    ),
+                ),
+            ],
+        ),
+        section(ui, "tw-account", vec![account_card(ui)]),
+        section_with(
+            ui,
+            "tw-send-section",
+            vec![
+                (
                     row(
                         ui,
-                        "tw-channel",
-                        None,
-                        text(
-                            ui,
-                            ui.now_t("tw-channel-placeholder"),
-                            crate::ui::kit::field::MD,
-                            |s| s.integrations.twitch.channel.clone(),
-                            |s, v| {
-                                s.integrations.twitch.enabled = false;
-                                s.integrations.twitch.channel = v;
-                            },
-                        ),
+                        "tw-send-switch",
+                        Some("tw-send-switch-hint"),
+                        send_toggle(ui),
                     ),
-                    row_live_hint(
-                        ui,
-                        "tw-enabled",
-                        move || Some(connection(ui)),
-                        switch(
-                            ui,
-                            |s| s.integrations.twitch.enabled,
-                            |s, v| {
-                                s.integrations
-                                    .set_chat_source(nanatype_settings::ChatSource::Twitch, v)
-                            },
-                        ),
-                    ),
-                    row(
-                        ui,
-                        "tw-third-party-emotes",
-                        Some("tw-third-party-emotes-hint"),
-                        switch(
-                            ui,
-                            |s| s.integrations.twitch.third_party_emotes,
-                            |s, v| s.integrations.twitch.third_party_emotes = v,
-                        ),
-                    ),
-                ],
-            ),
-            section(ui, "tw-account", vec![account_card(ui)]),
-            section(
-                ui,
-                "tw-send-section",
-                vec![
-                    row(ui, "tw-send-switch", None, send_toggle(ui)),
-                    Row::inset(deliveries(ui)),
-                ],
-            ),
-        ))
-        .into_any()
+                    None,
+                ),
+                shown_if(block(deliveries(ui)), move || {
+                    ui.chat.twitch.with(|t| !t.deliveries.is_empty())
+                }),
+            ],
+        ),
+    ))
 }

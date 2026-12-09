@@ -7,6 +7,7 @@ rust-version.workspace = true
 description = "NanaType expression bridge: VTube Studio, NanaLive, OSC and a local WebSocket broadcast"
 
 [dependencies]
+nanatype-diag.workspace = true
 nanatype-model = { workspace = true, features = ["ws"] }
 serde.workspace = true
 serde_json.workspace = true

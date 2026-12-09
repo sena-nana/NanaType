@@ -8,8 +8,8 @@ description = "Microphone dictation, native speech and bounded offline recogniti
 
 [dependencies]
 nanatype-diag.workspace = true
+nanatype-model.workspace = true
 nanatype-settings.workspace = true
-nanatype-textmatch.workspace = true
 cpal.workspace = true
 crossbeam-channel.workspace = true
 getrandom.workspace = true

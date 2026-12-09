@@ -4,8 +4,8 @@
 //! (`row`, `block`, `kit::line`) bring the card inset; this catches a page
 //! that skips them.
 mod common;
+use nanatype::i18n::Locale;
 use nanatype::ui::{Ui, kit::inset, settings};
-use nanatype_i18n::Locale;
 use nanatype_settings::Settings;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -25,14 +25,14 @@ fn settings_rows_keep_the_card_inset() {
                         common::skin("nanatype.halo"),
                         locale,
                     );
-                    ui.page.set(page);
-                    ui.settings_subtab.set(subtab);
-                    ui.settings_advanced_open.set(advanced);
-                    let mut session =
-                        common::session()
-                            .themed(false)
-                            .locale(locale)
-                            .mount(1000, 2400, move || settings::settings_window(ui));
+                    ui.settings_ui.page.set(page);
+                    ui.settings_ui.subtab.set(subtab);
+                    ui.settings_ui.advanced_open.set(advanced);
+                    let mut session = common::session().themed(false).locale(locale).mount(
+                        1000,
+                        2400,
+                        move || settings::settings_window(ui),
+                    );
                     for _ in 0..4 {
                         session.flush().unwrap();
                     }

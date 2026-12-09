@@ -4,7 +4,7 @@
 
 皮肤是统一包体系的一种能力。每个目录包以 `package.toml` 声明身份、版本、能力和依赖，以 `skin.toml` 描述样式，并携带图片、着色器、字体、音效及授权文件。压缩分发格式为 `.ntpkg`；旧 `.ntskin` 格式不再支持。设置 › 插件与资源包 可以管理全部包，皮肤页只显示提供皮肤能力的包。
 
-框架默认值是透明无框、系统字体、黑色正文和静态表现，不携带具体皮肤设计。全部 29 套内置皮肤都是独立包；光环只是应用默认选择的普通包。
+框架默认值是透明无框、系统字体、黑色正文和静态表现，不携带具体皮肤设计。全部 28 套内置皮肤都是独立包；光环只是应用默认选择的普通包。
 
 ## 快速开始
 
@@ -66,7 +66,6 @@ base = "nanatype.halo"           # 可选，只继承配置
 | `nanatype.subtitle` | 字幕 | streaming, minimal | 无框，居中粗描边白字；姓名为金色描边字，不加底板 |
 | `nanatype.livechat` | 直播弹幕 | streaming | 圆形头像、纯文字姓名、圆角评论气泡与 LIVE 标识 |
 | `nanatype.comic` | 漫画 | game, cute | 黑白印刷加印刷黄：粗细变化的墨线、尖尾巴、两角网点、速度线与倾斜黄色说明框 |
-| `nanatype.ticker` | 单行字幕条 | streaming, minimal | 只占一行的细长下三分之一字幕条，名字在条上方的小标签里；参数「超出一行时」可选横向推进或竖向滚行 |
 | `nanatype.terminal` | 终端 | retro, minimal | 琥珀荧光屏、标题栏路径与忙碌符号、极淡扫描线、空心光标 |
 | `nanatype.pixel` | 掌机像素 | game, retro | 四阶绿色、阶梯框与像素凹槽、像素字 |
 | `nanatype.sakura` | 樱花 | cute | 半透明粉色毛玻璃、无尾巴，花枝越出右上角、框外几片落瓣，小樱花引出姓名 |
@@ -108,11 +107,22 @@ open = "sounds/open.ogg"
 [sounds.typing]
 files = ["sounds/key-1.wav", "sounds/key-2.wav"]
 volume = 0.5
+max_voices = 1                    # 可选，默认 1；超出时让最早的打字音快速淡出（0 = 不限制）
+fade_out_ms = 15                  # 可选，默认 15；快速退场的淡出时长（毫秒）
+[sounds.keys] # 可选；不写时输入按键音复用 sounds.typing
+files = ["sounds/key-1.wav", "sounds/key-2.wav"]
+enter = "sounds/enter.wav"
+backspace = "sounds/backspace.wav"
+volume = 1.0
+pitch_jitter = 0.03
+backspace_pitch = 1.0
+max_voices = 2                    # 可选，默认 2
+fade_out_ms = 20                  # 可选，默认 20
 [sounds.se]
 coin = "sounds/coin.ogg"
 ```
 
-在 **设置 › 播放 › 音效包** 中选择后：音效包定义了 `typing` 就替换皮肤的打字音及其节奏（`every_n`、`skip_punct` 等），定义了 `open`、`advance` 就替换对应音效；`se` 按名字覆盖或补充，皮肤的其他命名音效保留，写给皮肤的 `[se=…]` 标记照常发声。引用的文件必须在包内（或依赖包中，`pkg:<包ID>/<路径>`），缺失时整包拒绝加载。
+在 **设置 › 外观与播放 › 声音与打字音 › 音效包** 中选择后：音效包定义了 `typing` 就替换皮肤的打字音及其节奏（`every_n`、`skip_punct` 等）；定义了 `keys` 就替换输入窗口按键音（省略 `keys` 时自动复用音效包的 `typing.files`）；定义了 `open`、`advance` 就替换对应音效；`se` 按名字覆盖或补充，皮肤的其他命名音效保留，写给皮肤的 `[se=…]` 标记照常发声。引用的文件必须在包内（或依赖包中，`pkg:<包ID>/<路径>`），缺失时整包拒绝加载。
 
 选中的音效包被删除、无法加载或在当前构建中不可见时，暂用皮肤自带的音效并提示一次，设置保持不变。音效包可以和皮肤放在同一个包里（`capabilities = ["skin", "sounds"]`）。
 
@@ -378,7 +388,7 @@ scale = 0.82                      # 相对周围文字的字号
 avatar = true                     # 昵称前显示头像
 
 [sounds]
-typing = { files = ["sounds/key1.ogg", "sounds/key2.ogg"], volume = 0.6, pitch_jitter = 0.05, every_n = 1, min_interval_ms = 30, skip_punct = true }   # skip_punct：标点不出声
+typing = { files = ["sounds/key1.ogg", "sounds/key2.ogg"], volume = 0.6, pitch_jitter = 0.05, every_n = 1, min_interval_ms = 30, skip_punct = true, max_voices = 1, fade_out_ms = 15 }   # skip_punct：标点不出声；max_voices/fade_out_ms：防重叠上限与快速淡出毫秒数
 open = "sounds/open.ogg"          # 一句开始
 advance = "sounds/advance.ogg"    # 按继续
 se = { coin = "se/coin.ogg", boom = "se/boom.wav" }   # [se=coin]

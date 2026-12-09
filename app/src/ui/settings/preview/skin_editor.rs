@@ -6,9 +6,9 @@ use nana_ui::ButtonKind;
 use nana_ui::icons_tabler as ti;
 use nana_ui::runtime::view::{AnyView, IntoView, dynamic, signal, widget};
 use nana_ui::runtime::{
-    Activate, Button, ColorChanged, ColorField, Icon, IconButton, NumberChanged, NumberInput,
-    NumberScrubbing, RangeField, RangeInput, RangeMarker, Select, SelectChanged, SelectOption,
-    SizeField, SizeFieldChanged, SizeFieldScrubbing, SizePreset, Stack, Switch, ToggleChanged,
+    Activate, Button, ColorChanged, Icon, IconButton, NumberChanged, NumberInput, NumberScrubbing,
+    RangeField, RangeInput, RangeMarker, Select, SelectChanged, SelectOption, SizeField,
+    SizeFieldChanged, SizeFieldScrubbing, SizePreset, Stack, Switch, ToggleChanged,
 };
 use nana_ui_core::ControlSize;
 use nana_ui_core::{AlignSpec, LengthSpec};
@@ -63,9 +63,7 @@ fn dense_width(l: &mut nana_ui_core::LayoutStyle) {
 
 /// A small icon action labelled, and tooltipped, by `key`.
 pub(super) fn action(ui: Ui, icon: Icon, key: &str) -> IconButton {
-    IconButton::new(icon, ui.now_t(key))
-        .size(ControlSize::Small)
-        .with_tooltip(ui.now_t(key))
+    kit::icon_button_small(icon, ui.now_t(key), true)
 }
 
 /// The body size: a number field, the skin's size while the draft has none.
@@ -221,11 +219,11 @@ fn slider_row() -> nana_ui::runtime::view::El<Stack> {
             .gap_step(gap::step::GROUP)
             .align(AlignSpec::Center)
             .width(LengthSpec::Fill)
-            .padding_xy(0.0, gap::HAIR)
+            .padding_xy(0.0, kit::inset::CHIP_Y)
             .with_layout(|l| {
                 // Border box: the floor takes in the padding.
                 l.min_height = Some(LengthSpec::Px(
-                    nana_ui_core::UI_METRICS.small_control_height() + 2.0 * gap::HAIR,
+                    nana_ui_core::UI_METRICS.small_control_height() + 2.0 * kit::inset::CHIP_Y,
                 ));
             }),
     )
@@ -300,25 +298,15 @@ fn color_field(ui: Ui, id: &str, history: bool, default: Rgba8) -> AnyView {
             .parse::<Rgba8>()
             .unwrap_or(default)
     };
-    let field = ColorField::new(crate::ui::c(rgba()))
-        .label(ui.now_t("skin-edit-color"))
-        .size(ControlSize::Small);
     // The colour field fills what holds it, so its width is the box's.
     kit::dense_row(
         ui.now_t("skin-edit-color"),
         widget(Stack::row(0.0).with_layout(dense_width)).children(
-            widget(field)
+            kit::color_field(rgba(), Some(ui.now_t("skin-edit-color")), rgba)
                 .key(surface_key("skin-edit-color", history))
-                .bind(move |f: &mut ColorField| {
-                    let want = crate::ui::c(rgba());
-                    if f.value != want && !f.opened {
-                        *f = f.clone().value(want);
-                    }
-                })
                 .on(move |e: &ColorChanged| {
-                    let [r, g, b, _] = e.value;
-                    let to = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-                    let c = Rgba8::rgba(to(r), to(g), to(b), 255); // design-tokens: data
+                    let mut c = crate::skin_theme::rgba8_from_f32(e.value);
+                    c.a = 255;
                     change(ui, &write_id, |d| {
                         d.pane_mut(history).color = if c == default {
                             String::new()
@@ -336,7 +324,7 @@ fn color_field(ui: Ui, id: &str, history: bool, default: Rgba8) -> AnyView {
 /// localized name as a hint. `current` stays listed whatever the query, as
 /// does a family saved before the list offered it.
 fn font_options(ui: Ui, query: &str, current: &str) -> Vec<SelectOption> {
-    let catalog = ui.font_catalog.get();
+    let catalog = ui.media.font_catalog.get();
     let mut options = vec![SelectOption::new("", ui.now_t("common-skin-default"))];
     for f in catalog.iter() {
         if f.matches(query) || f.name.eq_ignore_ascii_case(current) {
@@ -380,7 +368,7 @@ fn font_select(ui: Ui, id: &str, history: bool) -> AnyView {
         });
     widget(
         Stack::column(0.0)
-            .gap_step(gap::step::HAIR)
+            .gap_step(gap::step::TIGHT)
             .width(LengthSpec::Fill),
     )
     .children((
@@ -406,20 +394,24 @@ fn font_select(ui: Ui, id: &str, history: bool) -> AnyView {
         ),
         widget(
             Stack::row(0.0)
-                .gap_step(gap::step::HAIR)
+                .gap_step(gap::step::TIGHT)
                 .align(AlignSpec::Center)
                 .width(LengthSpec::Fill),
         )
         .children((
             search,
-            widget(action(ui, ti::UPLOAD, "font-import"))
-                .key(surface_key("skin-font-import", history))
-                .on_cx(move |_, _: &Activate, cx| {
-                    cx.dispatch_program_all(Msg::ImportFont(FontImportFor::SkinPane {
-                        skin: import_id.clone(),
-                        history,
-                    }));
-                }),
+            widget({
+                let mut btn = action(ui, ti::UPLOAD, "font-import");
+                Arc::make_mut(&mut btn.style.layout).flex_shrink = Some(0.0);
+                btn
+            })
+            .key(surface_key("skin-font-import", history))
+            .on_cx(move |_, _: &Activate, cx| {
+                cx.dispatch_program_all(Msg::ImportFont(FontImportFor::SkinPane {
+                    skin: import_id.clone(),
+                    history,
+                }));
+            }),
         )),
     ))
     .into_any()
@@ -570,104 +562,6 @@ fn font_missing(font: &str, fallback_font: bool, imported: &[crate::fonts::Famil
     missing
 }
 
-/// Where the editor shows. The skins page saves with its own button; the
-/// first-run guide saves on Next, and keeps its undo beside the skin picker.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Host {
-    Page,
-    Guide,
-}
-
-/// A group of the guide's fields: titled inside a sunken panel, so each
-/// group reads apart from the guide's card around it.
-fn guide_group(title: Option<(Icon, String)>, body: impl IntoView) -> AnyView {
-    use nana_ui::runtime::IconGlyph;
-    use nana_ui_core::{RadiusTier, SemanticColorRole, SpacingStep};
-    widget(
-        Stack::column(0.0)
-            .gap_step(gap::step::TIGHT)
-            .width(LengthSpec::Fill)
-            .padding_step(SpacingStep::Lg, SpacingStep::Md)
-            .surface(SemanticColorRole::Subtle)
-            .border(SemanticColorRole::BorderSoft, 1.0)
-            .radius(RadiusTier::Md),
-    )
-    .children((
-        title.map(|(icon, title)| {
-            widget(
-                Stack::row(0.0)
-                    .gap_step(SpacingStep::Sm)
-                    .align(AlignSpec::Center)
-                    .with_layout(|l| l.padding_bottom = Some(LengthSpec::Px(gap::HAIR))),
-            )
-            .children((
-                widget(
-                    IconGlyph::new(icon)
-                        .size(kit::icon::SM)
-                        .role(SemanticColorRole::Muted)
-                        .decorative(),
-                ),
-                kit::Type::Strong.view(title),
-            ))
-        }),
-        body,
-    ))
-    .into_any()
-}
-
-/// The guide's undo for the active skin, beside its picker: back to the
-/// skin's own values, and away with what has not been saved. Each is
-/// disabled while it would change nothing.
-#[cfg(test)]
-pub(in crate::ui::settings) fn guide_tools(ui: Ui) -> AnyView {
-    let active = move || ui.settings.with(|s| s.skin.id.clone());
-    widget(
-        Stack::row(0.0)
-            .gap_step(gap::step::HAIR)
-            .align(AlignSpec::Center),
-    )
-    .children((
-        widget(action(ui, ti::RESTORE, "skin-edit-reset"))
-            .key("guide-skin-reset")
-            .bind(move |b: &mut IconButton| {
-                let plain = follows_skin(&draft(ui, &active()));
-                if b.disabled != plain {
-                    b.disabled = plain;
-                }
-            })
-            .on(move |_: &Activate| {
-                change(ui, &active(), |d| {
-                    // The sample lines stay; only the values go.
-                    for history in [false, true] {
-                        let pane = d.pane_mut(history);
-                        *pane = Pane {
-                            text: std::mem::take(&mut pane.text),
-                            ..Pane::default()
-                        };
-                    }
-                    d.params = Default::default();
-                    clear_parts(d);
-                })
-            }),
-        widget(action(ui, ti::ARROW_BACK_UP, "skin-edit-discard"))
-            .key("guide-skin-discard")
-            .bind(move |b: &mut IconButton| {
-                let id = active();
-                let off = !ui.skin_drafts.with(|m| m.contains_key(&id));
-                if b.disabled != off {
-                    b.disabled = off;
-                }
-            })
-            .on(move |_: &Activate| {
-                let id = active();
-                ui.skin_drafts.update(|m| {
-                    m.remove(&id);
-                });
-            }),
-    ))
-    .into_any()
-}
-
 /// Whether `d` sets nothing of its own, so every field follows the skin.
 #[cfg(test)]
 pub(super) fn follows_skin(d: &Draft) -> bool {
@@ -692,73 +586,24 @@ fn clear_parts(d: &mut Draft) {
     d.decor_scale = None;
 }
 
-/// What the guide's Next saves: the active skin's unsaved fields, `None`
-/// when there are none or they match what is saved, `Err` while they do
-/// not make a valid profile.
-#[cfg(test)]
-pub(in crate::ui::settings) fn guide_save(ui: Ui) -> Result<Option<Msg>, super::InvalidProfile> {
-    let id = ui.settings.with(|s| s.skin.id.clone());
-    let Some(d) = ui.skin_drafts.with(|m| m.get(&id).cloned()) else {
-        return Ok(None);
-    };
-    let base = ui.skins.with(|rows| {
-        rows.iter()
-            .find(|r| r.id == id)
-            .and_then(|r| r.skin.clone())
-    });
-    let Some(base) = base else {
-        return Ok(None);
-    };
-    let profile = d.profile(&base)?;
-    let saved = ui
-        .settings
-        .with(|s| s.skin.personalizations.get(&id).cloned());
-    Ok((saved.as_ref() != Some(&profile))
-        .then(|| Msg::Skin(SkinMsg::SavePersonalization { id, profile })))
-}
-
-pub(super) fn controls(
-    ui: Ui,
-    id: &str,
-    base: Arc<Skin>,
-    fallback_font: bool,
-    host: Host,
-) -> AnyView {
-    let guide = host == Host::Guide;
+pub(super) fn controls(ui: Ui, id: &str, base: Arc<Skin>, fallback_font: bool) -> AnyView {
     let reset_id = id.to_owned();
     let discard_id = id.to_owned();
     let save_id = id.to_owned();
     let valid_id = id.to_owned();
     let valid_base = base.clone();
     let save_base = base.clone();
-    let params = crate::ui::settings::skin_params::view(ui, id, base.clone());
-    let (params, display, history) = if guide {
-        (
-            params.map(|p| guide_group(None, p)),
-            guide_group(
-                Some((ti::APP_WINDOW, ui.now_t("windows-display"))),
-                pane_fields(ui, id, &base, false),
-            ),
-            guide_group(
-                Some((ti::MESSAGES, ui.now_t("windows-history"))),
-                pane_fields(ui, id, &base, true),
-            ),
-        )
-    } else {
-        (
-            params,
-            section(
-                ui,
-                "windows-display",
-                vec![kit::block(pane_fields(ui, id, &base, false))],
-            ),
-            section(
-                ui,
-                "windows-history",
-                vec![kit::block(pane_fields(ui, id, &base, true))],
-            ),
-        )
-    };
+    let params = crate::ui::param_controls::view(*ui, id, base.clone());
+    let display = section(
+        ui,
+        "windows-display",
+        vec![kit::block(pane_fields(ui, id, &base, false))],
+    );
+    let history = section(
+        ui,
+        "windows-history",
+        vec![kit::block(pane_fields(ui, id, &base, true))],
+    );
     let status_id = id.to_owned();
     let pick_id = id.to_owned();
     let status = dynamic(
@@ -767,7 +612,7 @@ pub(super) fn controls(
                 draft(ui, &status_id),
                 ui.settings
                     .with(|s| s.skin.personalizations.get(&status_id).cloned()),
-                ui.user_fonts.get(),
+                ui.media.user_fonts.get(),
             )
         },
         move |(d, saved, imported)| {
@@ -778,7 +623,7 @@ pub(super) fn controls(
             // A built-in font the draft names is registered by the sample;
             // register it here too, whichever of them runs first.
             for font in [&d.display.font, &d.history.font] {
-                ui.skin_preview.with_untracked(|p| {
+                ui.media.skin_preview.with_untracked(|p| {
                     if let Some(p) = p.as_ref().filter(|p| p.id == pick_id) {
                         p.assets.pick_family(font);
                     }
@@ -789,33 +634,18 @@ pub(super) fn controls(
             {
                 notes.push(ui.now_t("skin-edit-font-missing"));
             }
-            // The guide saves on Next, so it tells only what stands in the way.
-            if !guide {
-                notes.push(ui.now_t(if saved.as_ref() == Some(&profile) {
-                    "skin-edit-saved"
-                } else {
-                    "skin-edit-draft-hint"
-                }));
-            }
-            if notes.is_empty() {
-                return widget(Stack::column(0.0)).into_any();
-            }
+            notes.push(ui.now_t(if saved.as_ref() == Some(&profile) {
+                "skin-edit-saved"
+            } else {
+                "skin-edit-draft-hint"
+            }));
             hint(notes.join("\n"))
         },
     );
-    if guide {
-        return widget(
-            Stack::column(0.0)
-                .gap_step(gap::step::CONTROL)
-                .width(LengthSpec::Fill),
-        )
-        .children((params, display, history, status))
-        .into_any();
-    }
     // Keep controls mounted while the sample rerenders, preserving IME/selection.
     widget(
         Stack::column(0.0)
-            .gap_step(gap::step::CONTROL)
+            .gap_step(gap::step::GROUP)
             .width(LengthSpec::Fill),
     )
     .children((
@@ -829,10 +659,11 @@ pub(super) fn controls(
                 .gap_step(gap::step::CONTROL)
                 .align(AlignSpec::Center)
                 .width(LengthSpec::Fill)
-                .wrap(true),
+                .wrap(true)
+                .with_layout(|l| l.row_gap = Some(LengthSpec::Px(gap::TIGHT))),
         )
         .children((
-            widget(kit::grow_column(gap::HAIR)).children(status),
+            widget(kit::grow_column_step(gap::step::TIGHT)).children(status),
             widget(
                 Stack::row(0.0)
                     .gap_step(gap::step::CONTROL)

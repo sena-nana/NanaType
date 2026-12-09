@@ -54,7 +54,7 @@ impl App {
             UpdateMsg::Skip => self.skip_update(),
             UpdateMsg::OpenNotes => {
                 if let Some((checked, _)) = &self.integrations.pending_update {
-                    crate::services::open_url(&checked.manifest.notes_url());
+                    crate::shell::open_url(&checked.manifest.notes_url());
                 }
             }
         }
@@ -182,6 +182,7 @@ impl App {
         match updater::install(&path, kind) {
             Ok(true) => self.quit(),
             Ok(false) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
             Err(e) => self.update_failed(Error::Io(e.to_string())),
         }
     }
@@ -211,11 +212,11 @@ impl App {
     }
 
     fn update_state(&self) -> State {
-        (*self.ui.update.get_untracked()).clone()
+        (*self.ui.status.update.get_untracked()).clone()
     }
 
     fn set_update_state(&mut self, state: State) {
-        self.ui.update.set(Arc::new(state));
+        self.ui.status.update.set(Arc::new(state));
     }
 }
 

@@ -13,14 +13,6 @@ color = "#120b1cf2"
 margin = [6.0, 4.0, 6.0, 4.0]
 radius = 22.0
 
-[dialogue.box.frame]
-fill = true
-image = "still.png"
-layout_inset = false
-repeat = false
-scale = 1.0
-slice = [40, 40, 40, 40]
-
 [dialogue.continue]
 bob_px = 3.0
 color = "#ff4fb8"
@@ -58,7 +50,6 @@ decor = []
 [dialogue.responsive.portrait]
 decor = []
 padding = [20.0, 24.0, 56.0, 72.0]
-unset = ["box.frame"]
 
 [dialogue.responsive.portrait.box]
 
@@ -81,7 +72,6 @@ target = "artwork"
 [dialogue.responsive.single_line]
 decor = []
 padding = [22.0, 10.0, 34.0, 10.0]
-unset = ["box.frame"]
 
 [dialogue.responsive.single_line.box]
 margin = [0.0, 0.0, 0.0, 0.0]
@@ -110,7 +100,6 @@ portrait = false
 [dialogue.responsive.rules.layout]
 decor = []
 padding = [22.0, 36.0, 22.0, 14.0]
-unset = ["box.frame"]
 
 [dialogue.responsive.rules.layout.box]
 margin = [0.0, 0.0, 0.0, 0.0]
@@ -132,7 +121,6 @@ portrait = false
 [dialogue.responsive.rules.layout]
 decor = []
 padding = [22.0, 36.0, 22.0, 14.0]
-unset = ["box.frame"]
 
 [dialogue.responsive.rules.layout.box]
 margin = [0.0, 0.0, 0.0, 0.0]
@@ -179,7 +167,7 @@ max_width = 200.0
 [dialogue.responsive.rules.layout]
 decor = []
 padding = [10.0, 12.0, 10.0, 12.0]
-unset = ["box.frame", "nameplate.stroke", "nameplate.text_shadow"]
+unset = ["nameplate.stroke", "nameplate.text_shadow"]
 
 [dialogue.responsive.rules.layout.box]
 margin = [0.0, 0.0, 0.0, 0.0]
@@ -292,7 +280,7 @@ intensity = 1.0
 params = []
 period_s = 16.0
 source = "artwork.wgsl"
-static_fallback = false
+static_fallback = true
 textures = []
 
 [shaders.compact_print]

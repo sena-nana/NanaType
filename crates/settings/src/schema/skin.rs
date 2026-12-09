@@ -219,6 +219,9 @@ pub struct SkinSettings {
     /// Typing and other glyph motion are not held to it.
     pub frame_rate: u32,
     pub id: String,
+    /// Display any skin as a single-line horizontally sliding subtitle bar,
+    /// hiding the name plate, portrait, and reply quote.
+    pub single_line: bool,
     pub overrides: SkinOverrides,
     /// An entry replaces legacy body overrides; None fields mean skin defaults.
     pub personalizations: BTreeMap<String, SkinPersonalization>,
@@ -233,6 +236,7 @@ impl Default for SkinSettings {
             motion: true,
             frame_rate: SKIN_FRAME_RATES[0],
             id: DEFAULT_SKIN.into(),
+            single_line: false,
             overrides: SkinOverrides::default(),
             personalizations: BTreeMap::new(),
             hot_reload: false,
@@ -248,6 +252,11 @@ impl SkinSettings {
             dirty = true;
         }
         clamp_f32_opt(&mut self.overrides.text_size, 28.0, 8.0, 200.0, &mut dirty);
+        if self.overrides.overflow == Some(Overflow::Ticker) {
+            self.single_line = true;
+            self.overrides.overflow = None;
+            dirty = true;
+        }
         sanitize_part_scale(&mut self.overrides.name_scale, &mut dirty);
         sanitize_part_scale(&mut self.overrides.decor_scale, &mut dirty);
         for profile in self.personalizations.values_mut() {
@@ -324,6 +333,14 @@ impl Default for OverlaySettings {
 fn default_input_overlay() -> OverlaySettings {
     OverlaySettings {
         visible: true,
+        always_on_top: false,
+        ..OverlaySettings::default()
+    }
+}
+
+fn default_display_overlay() -> OverlaySettings {
+    OverlaySettings {
+        visible: true,
         ..OverlaySettings::default()
     }
 }
@@ -333,29 +350,44 @@ fn default_input_overlay() -> OverlaySettings {
 pub struct Overlays {
     #[serde(default = "default_input_overlay")]
     pub input: OverlaySettings,
+    #[serde(default = "default_display_overlay")]
     pub display: OverlaySettings,
     pub peer_display: OverlaySettings,
     pub history: OverlaySettings,
     pub danmaku: OverlaySettings,
+    pub lyrics: OverlaySettings,
 }
 
 impl Default for Overlays {
     fn default() -> Self {
         Self {
             input: default_input_overlay(),
-            display: OverlaySettings::default(),
+            display: default_display_overlay(),
             peer_display: OverlaySettings::default(),
             history: OverlaySettings::default(),
             danmaku: OverlaySettings::default(),
+            lyrics: OverlaySettings::default(),
         }
     }
 }
 
 impl Overlays {
-    /// Lock the display, partner, history and danmaku overlays (clicks pass
-    /// through them), or unlock them all when the display is locked.
+    /// Whether any broadcast overlay is locked (click-through).
+    pub fn any_locked(&self) -> bool {
+        [
+            self.display.lock,
+            self.peer_display.lock,
+            self.history.lock,
+            self.danmaku.lock,
+            self.lyrics.lock,
+        ]
+        .contains(&Lock::Locked)
+    }
+
+    /// Lock the display, partner, history, danmaku and lyrics overlays (clicks pass
+    /// through them), or unlock them all when any broadcast overlay is locked.
     pub fn toggle_lock(&mut self) {
-        let lock = if self.display.lock == Lock::Locked {
+        let lock = if self.any_locked() {
             Lock::Interactive
         } else {
             Lock::Locked
@@ -365,6 +397,7 @@ impl Overlays {
             &mut self.peer_display,
             &mut self.history,
             &mut self.danmaku,
+            &mut self.lyrics,
         ] {
             o.lock = lock;
         }
@@ -378,6 +411,7 @@ impl Overlays {
             &mut self.peer_display,
             &mut self.history,
             &mut self.danmaku,
+            &mut self.lyrics,
         ] {
             if let Some([w, h]) = o.size.as_mut() {
                 clamp_f32(w, 760.0, 160.0, 8192.0, &mut dirty);
@@ -503,6 +537,14 @@ fn default_danmaku_output() -> SpoutOutput {
     }
 }
 
+fn default_lyrics_output() -> SpoutOutput {
+    SpoutOutput {
+        enabled: false,
+        name: "NanaType Lyrics".into(),
+        ..SpoutOutput::default()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct OutputSettings {
@@ -513,6 +555,8 @@ pub struct OutputSettings {
     pub history: SpoutOutput,
     #[serde(default = "default_danmaku_output")]
     pub danmaku: SpoutOutput,
+    #[serde(default = "default_lyrics_output")]
+    pub lyrics: SpoutOutput,
     pub obs: ObsLink,
 }
 
@@ -531,6 +575,7 @@ impl Default for OutputSettings {
                 ..SpoutOutput::default()
             },
             danmaku: default_danmaku_output(),
+            lyrics: default_lyrics_output(),
             obs: ObsLink::default(),
         }
     }
@@ -547,9 +592,14 @@ impl OutputSettings {
             self.partners.push(partner_output(self.partners.len()));
             dirty = true;
         }
-        for out in [&mut self.display, &mut self.history, &mut self.danmaku]
-            .into_iter()
-            .chain(self.partners.iter_mut())
+        for out in [
+            &mut self.display,
+            &mut self.history,
+            &mut self.danmaku,
+            &mut self.lyrics,
+        ]
+        .into_iter()
+        .chain(self.partners.iter_mut())
         {
             super::trim_take(&mut out.name, 255, &mut dirty);
             let obs_trimmed: String = out.obs_source.chars().take(255).collect();
@@ -564,6 +614,10 @@ impl OutputSettings {
         }
         if self.danmaku.name.is_empty() {
             self.danmaku.name = default_danmaku_output().name;
+            dirty = true;
+        }
+        if self.lyrics.name.is_empty() {
+            self.lyrics.name = default_lyrics_output().name;
             dirty = true;
         }
         super::trim_take(&mut self.obs.host, 255, &mut dirty);

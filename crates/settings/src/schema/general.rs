@@ -11,19 +11,8 @@ pub const ONBOARDING_STEPS: u8 = 4;
 pub const UI_SCALE: (u32, u32, u32) = (80, 200, 10);
 /// Heights [`AssetSettings::sticker_scale`] keeps, in line heights.
 pub const STICKER_SCALE: (f32, f32) = (0.8, 2.0);
-
-/// How the first-run guide was told the display reaches the stream: which
-/// streaming app, and how it takes the picture.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum StreamRoute {
-    /// OBS, over Spout2 (Syphon on macOS).
-    ObsShared,
-    /// OBS, capturing the display window.
-    ObsWindow,
-    /// Another streaming app, capturing the display window.
-    OtherWindow,
-}
+/// Opacity bounds of the main input window.
+pub const INPUT_OPACITY: (f32, f32) = (0.2, 1.0);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -209,17 +198,21 @@ pub struct General {
     pub input_mode: InputMode,
     /// What happens when closing the main input window (`X`).
     pub close_action: CloseAction,
-    /// Show the draft inside the skin's stream canvas instead of a full editor.
+    /// Retired for the main Input window (IM composer always uses plain chat
+    /// typography); retained for config file backward compatibility.
     pub input_skin_preview: bool,
     /// Opacity of the summon hotkey's one-line quick input bar.
     pub quick_opacity: f32,
+    /// Opacity of the main input window (`INPUT_OPACITY`).
+    pub input_opacity: f32,
+    /// Automatically snap the main input window to screen edges while dragging.
+    pub input_edge_snap: bool,
     pub onboarding_done: bool,
     /// The first-run guide's step (0-based) when it was last left, so a
     /// guide closed halfway opens there again.
     pub onboarding_step: u8,
-    /// What the guide's last step was told about the stream; `None` until
-    /// it is answered.
-    pub onboarding_route: Option<StreamRoute>,
+    /// Whether the one-time system-tray startup guide has already been shown.
+    pub tray_hint_shown: bool,
     pub check_updates: bool,
     /// The profile last switched to (profiles/<id>.json); its sections are
     /// saved back into it before another is switched to.
@@ -237,42 +230,54 @@ impl Default for General {
             close_action: CloseAction::default(),
             input_skin_preview: false,
             quick_opacity: 1.0,
+            input_opacity: 1.0,
+            input_edge_snap: true,
             onboarding_done: false,
             onboarding_step: 0,
-            onboarding_route: None,
+            tray_hint_shown: false,
             check_updates: true,
             profile: None,
         }
     }
 }
 
+/// The active character (at `active`, else first, else default).
+pub fn active_character(characters: &[Character], active: usize) -> Character {
+    characters
+        .get(active)
+        .or(characters.first())
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// Find a character by exact trimmed name, case-insensitive trimmed name, or 1-based `#n`/`n`.
+pub fn character_named<'a>(characters: &'a [Character], key: &str) -> Option<&'a Character> {
+    let key = key.trim();
+    characters
+        .iter()
+        .find(|c| c.name.trim() == key)
+        .or_else(|| {
+            let lower = key.to_lowercase();
+            characters
+                .iter()
+                .find(|c| c.name.trim().to_lowercase() == lower)
+        })
+        .or_else(|| {
+            let n: usize = key.strip_prefix('#').unwrap_or(key).parse().ok()?;
+            characters.get(n.checked_sub(1)?)
+        })
+}
+
 impl General {
     /// The character new lines are said by.
     pub fn active_character(&self) -> Character {
-        self.characters
-            .get(self.character)
-            .or(self.characters.first())
-            .cloned()
-            .unwrap_or_default()
+        active_character(&self.characters, self.character)
     }
 
     /// The character a line's `speaker` names: by name (exactly, then
     /// ignoring case), else by its number in the list from 1.
     pub fn character_named(&self, key: &str) -> Option<&Character> {
-        let key = key.trim();
-        self.characters
-            .iter()
-            .find(|c| c.name.trim() == key)
-            .or_else(|| {
-                let lower = key.to_lowercase();
-                self.characters
-                    .iter()
-                    .find(|c| c.name.trim().to_lowercase() == lower)
-            })
-            .or_else(|| {
-                let n: usize = key.strip_prefix('#').unwrap_or(key).parse().ok()?;
-                self.characters.get(n.checked_sub(1)?)
-            })
+        character_named(&self.characters, key)
     }
 
     /// Make character `i` the active one; out of range does nothing.
@@ -319,7 +324,20 @@ impl General {
 
     pub(crate) fn sanitize(&mut self) -> bool {
         let mut dirty = false;
-        clamp_f32(&mut self.quick_opacity, 1.0, 0.0, 1.0, &mut dirty);
+        clamp_f32(
+            &mut self.quick_opacity,
+            1.0,
+            INPUT_OPACITY.0,
+            INPUT_OPACITY.1,
+            &mut dirty,
+        );
+        clamp_f32(
+            &mut self.input_opacity,
+            1.0,
+            INPUT_OPACITY.0,
+            INPUT_OPACITY.1,
+            &mut dirty,
+        );
         if self.onboarding_step >= ONBOARDING_STEPS {
             self.onboarding_step = 0;
             dirty = true;
@@ -442,7 +460,7 @@ pub const MAX_MATCH_WORDS: usize = 5000;
 /// Longest a listed word can be, in characters.
 pub const MAX_MATCH_WORD_CHARS: usize = 64;
 
-/// Word lists the text matcher looks for (`nanatype-textmatch`).
+/// Word lists the text matcher looks for (`nanatype_model::textmatch`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TextMatchSettings {

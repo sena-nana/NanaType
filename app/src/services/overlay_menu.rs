@@ -1,7 +1,7 @@
 //! Native menus stay on the window thread, outside broadcast GPU scenes.
+use crate::i18n::Locale;
 use nana_ui::{RuntimeProgramContext, WindowHandle};
 use nanatype_core::Cmd;
-use nanatype_i18n::Locale;
 use nanatype_settings::{InputMode, Lock, Settings};
 use std::sync::Arc;
 use tray_icon::menu::{CheckMenuItem, ContextMenu, MenuItem, PredefinedMenuItem, Submenu};
@@ -13,8 +13,9 @@ use crate::{
     windows::WindowKind,
 };
 
-const WINDOWS: [WindowKind; 3] = [
+const WINDOWS: [WindowKind; 4] = [
     WindowKind::Display,
+    WindowKind::Lyrics,
     WindowKind::History,
     WindowKind::Danmaku,
 ];
@@ -61,8 +62,12 @@ impl Action {
         match self {
             Self::Skin(id) => Msg::Edit(Box::new(move |s| s.skin.id = id)),
             Self::AdjustSkin => Msg::Window(WindowMsg::SettingsTarget {
-                page: crate::ui::settings::Page::LookPlayback,
-                subtab: 0,
+                page: if kind == WindowKind::Lyrics {
+                    crate::ui::settings::Page::StreamExtend
+                } else {
+                    crate::ui::settings::Page::LookPlayback
+                },
+                subtab: if kind == WindowKind::Lyrics { 3 } else { 0 },
                 advanced: false,
             }),
             Self::VerticalText => Msg::Edit(Box::new(move |s| {
@@ -113,7 +118,7 @@ impl Snapshot {
         Some(Self {
             kind,
             settings,
-            skins: ui.skins.get_untracked(),
+            skins: ui.media.skins.get_untracked(),
             locale: ui.locale.get_untracked(),
             history_empty: ui.history.get_untracked().is_empty(),
             danmaku_empty: ui.danmaku.get_untracked().is_empty(),
@@ -128,10 +133,10 @@ impl Snapshot {
                 .any(|skin| skin.id == *id && skin.error.is_none()),
             Action::Continue | Action::Skip => {
                 self.kind == WindowKind::Display
-                    && self.settings.general.input_mode == InputMode::Compose
+                    && self.settings.general.input_mode != InputMode::Mirror
             }
             Action::ClearDisplay => self.kind == WindowKind::Display,
-            Action::VerticalText => self.kind == WindowKind::Display,
+            Action::VerticalText => matches!(self.kind, WindowKind::Display | WindowKind::Lyrics),
             Action::Avatar | Action::Name | Action::Time => {
                 matches!(self.kind, WindowKind::History | WindowKind::Danmaku)
             }
@@ -335,7 +340,7 @@ mod tests {
         failed.name = "Broken & skin".into();
         failed.error = Some("Invalid skin".into());
         skins.push(failed);
-        ui.skins.set(Arc::new(skins));
+        ui.media.skins.set(Arc::new(skins));
         ui
     }
 
@@ -460,7 +465,7 @@ mod tests {
                 assert!(!items.iter().any(|i| matches!(i, MenuItemKind::MenuItem(i) if registered_action(i.id()) == Some(MenuAction::Overlay { kind, action: Action::ClearHistory }))));
                 assert_eq!(
                     items.iter().any(|i| matches!(i, MenuItemKind::Check(i) if registered_action(i.id()) == Some(MenuAction::Overlay { kind, action: Action::VerticalText }) && !i.is_checked())),
-                    kind == WindowKind::Display
+                    matches!(kind, WindowKind::Display | WindowKind::Lyrics)
                 );
             }
         }

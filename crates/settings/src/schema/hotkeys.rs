@@ -242,6 +242,7 @@ pub struct HotkeySettings {
     /// Show the last sent line on the display again.
     pub replay: Option<Hotkey>,
     pub toggle_history: Option<Hotkey>,
+    pub toggle_lyrics: Option<Hotkey>,
     pub next_character: Option<Hotkey>,
     pub prev_character: Option<Hotkey>,
     /// Switch to the next profile in the list.
@@ -280,6 +281,7 @@ impl Default for HotkeySettings {
             toggle_lock: None,
             replay: None,
             toggle_history: None,
+            toggle_lyrics: None,
             next_character: None,
             prev_character: None,
             next_profile: None,
@@ -290,7 +292,7 @@ impl Default for HotkeySettings {
 }
 
 impl HotkeySettings {
-    pub(crate) fn global_slots_mut(&mut self) -> [&mut Option<Hotkey>; 16] {
+    pub(crate) fn global_slots_mut(&mut self) -> [&mut Option<Hotkey>; 17] {
         [
             &mut self.summon,
             &mut self.quick_input,
@@ -305,6 +307,7 @@ impl HotkeySettings {
             &mut self.toggle_lock,
             &mut self.replay,
             &mut self.toggle_history,
+            &mut self.toggle_lyrics,
             &mut self.next_character,
             &mut self.prev_character,
             &mut self.next_profile,

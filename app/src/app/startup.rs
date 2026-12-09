@@ -1,5 +1,6 @@
 use super::blive_feeds::BliveFeedManager;
 use super::demo_editor;
+use crate::i18n::Locale;
 use crate::msg::Msg;
 #[cfg(feature = "updates")]
 use crate::msg::UpdateMsg;
@@ -13,8 +14,7 @@ use crate::ui::Ui;
 use nana_ui::RuntimeProgramContext;
 use nanatype_audio::{AudioEngine, AudioHandle};
 use nanatype_bridge::BridgeHandle;
-use nanatype_i18n::Locale;
-use nanatype_settings::{GeometryStore, InputDockLayout, Settings};
+use nanatype_settings::{GeometryStore, Settings};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -109,13 +109,11 @@ pub(super) fn ui(
     system_dark: bool,
 ) -> Ui {
     let ui = Ui::new(Arc::new(settings.clone()), skin.clone(), locale);
-    // First run with this sidebar: pin chat where a source is set up, or
-    // where the old chat window was open.
-    let input_dock = geometry.input_dock.unwrap_or_else(|| InputDockLayout {
-        chat_pinned: crate::ui::danmaku::chat_configured(settings),
-        ..Default::default()
-    });
-    ui.input_dock.set(input_dock.normalized());
+    let input_dock = geometry.input_dock.unwrap_or_default();
+    ui.input.dock.set(input_dock);
+    if let Some(chat_open) = geometry.input_chat_open {
+        ui.input.chat_open.set(chat_open);
+    }
     ui.chrome_dark.set(skin_theme::dark_mode(
         settings.accessibility.chrome,
         system_dark,
@@ -123,7 +121,7 @@ pub(super) fn ui(
     ui.chrome_accent.set(settings.accessibility.accent);
     ui.chrome_contrast
         .set(settings.accessibility.high_contrast(ctx.high_contrast()));
-    ui.system_text_scale.set(ctx.text_scale());
+    ui.settings_ui.system_text_scale.set(ctx.text_scale());
     ui.reduced_motion.set(settings.playback.reduced_motion);
     ui
 }

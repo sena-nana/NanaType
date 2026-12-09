@@ -10,6 +10,7 @@ description = "NanaType dialogue document model: runs, atoms, markers and lines"
 serde.workspace = true
 serde_json.workspace = true
 unicode-segmentation.workspace = true
+aho-corasick = "1.1"
 # `ws`: LinkFault for the WebSocket clients.
 tungstenite = { workspace = true, features = ["handshake"], optional = true }
 

@@ -10,7 +10,7 @@ fn source_options(ui: Ui, read: Read) -> Vec<(String, String)> {
     let locale = ui.locale.get();
     let saved = ui.settings.with(|s| read(s).obs_source.clone());
     let mut options = vec![(String::new(), I18N.t_in(locale, "obs-source-none"))];
-    ui.obs.with(|state| {
+    ui.status.obs.with(|state| {
         if let Some(scene) = state.scene.as_deref() {
             for item in crate::app::obs::candidates(scene) {
                 options.push((item.source.clone(), item.source.clone()));
@@ -32,7 +32,7 @@ fn source_options(ui: Ui, read: Read) -> Vec<(String, String)> {
 pub(super) fn sizing_hint(ui: Ui, read: Read) -> Option<String> {
     use crate::app::obs::Sizing;
     let locale = ui.locale.get();
-    let state = ui.obs.get();
+    let state = ui.status.obs.get();
     let sizing = ui
         .settings
         .with(|s| crate::app::obs::sizing(s, &state, read(s)));
@@ -74,13 +74,7 @@ pub(super) fn obs_source_row(ui: Ui, kind: WindowKind, read: Read, write: Write)
         move || sizing_hint(ui, read),
         source_select(ui, read, write),
     );
-    let notice = widget(
-        Stack::column(0.0)
-            .padding_step(inset::step::CARD, inset::step::ROW_Y)
-            .with_layout(|l| l.padding_top = Some(LengthSpec::Px(0.0))),
-    )
-    .children(bounds_notice(ui, kind, read));
-    Row::inset(widget(Stack::column(0.0)).children((row, notice)))
+    Row::inset(widget(Stack::column(0.0)).children((row, bounds_notice(ui, kind, read))))
 }
 
 /// The select of the OBS source an output is.
@@ -97,7 +91,7 @@ pub(super) fn source_select(ui: Ui, read: Read, write: Write) -> AnyView {
 /// that turns one on.
 pub(super) fn bounds_notice(ui: Ui, kind: WindowKind, read: Read) -> AnyView {
     let no_bounds = move || {
-        let state = ui.obs.get();
+        let state = ui.status.obs.get();
         ui.settings.with(|s| {
             matches!(
                 crate::app::obs::sizing(s, &state, read(s)),
@@ -105,19 +99,23 @@ pub(super) fn bounds_notice(ui: Ui, kind: WindowKind, read: Read) -> AnyView {
             )
         })
     };
-    widget(Stack::column(0.0))
-        .visible(no_bounds)
-        .children(
-            // One line beside a taller button: centred, not top-aligned.
-            nana_ui::runtime::view::callout(
-                ti::ALERT_TRIANGLE,
-                StatusTone::Warning,
-                ui.now_t("obs-bounds-notice"),
-            )
-            .trailing(primary(ui, "obs-fit-bounds", move || {
-                Msg::Obs(ObsMsg::FitBounds(kind))
-            }))
-            .css(nana_ui::runtime::view::css! { align-items: center; }),
+    widget(
+        Stack::column(0.0)
+            .padding_xy(inset::CARD, 0.0)
+            .with_layout(|l| l.padding_bottom = Some(LengthSpec::Px(inset::ROW_Y))),
+    )
+    .visible(no_bounds)
+    .children(
+        // One line beside a taller button: centred, not top-aligned.
+        nana_ui::runtime::view::callout(
+            ti::ALERT_TRIANGLE,
+            StatusTone::Warning,
+            ui.now_t("obs-bounds-notice"),
         )
-        .into_any()
+        .trailing(primary(ui, "obs-fit-bounds", move || {
+            Msg::Obs(ObsMsg::FitBounds(kind))
+        }))
+        .css(nana_ui::runtime::view::css! { align-items: center; }),
+    )
+    .into_any()
 }

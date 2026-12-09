@@ -16,7 +16,7 @@ use nana_ui::runtime::Stack;
 use nana_ui::runtime::view::widget;
 use nana_ui_core::LengthSpec;
 use nanatype::assets::AssetLibrary;
-use nanatype::ui::settings::base64;
+use nanatype::assets::base64;
 use nanatype_model::AssetRef;
 
 const AVATAR: [u8; 3] = [255, 0, 255];
@@ -36,7 +36,7 @@ fn render(out: &Path, name: &str, urls: Vec<String>) -> image::RgbaImage {
     let ui = nanatype::ui::Ui::new(
         Arc::new(Default::default()),
         Arc::new(Default::default()),
-        nanatype_i18n::Locale::ZhCn,
+        nanatype::i18n::Locale::ZhCn,
     );
     let mut session = common::session().mount(200, 64, move || {
         widget(Stack::row(8.0).padding(8.0)).children(
@@ -90,9 +90,9 @@ fn avatar_sticker_and_skin_frame_are_drawn() {
     solid(&skin.join("frame.png"), FRAME);
 
     // What `App::new` does at startup.
-    let media = nanatype::services::media::init(&data).expect("media init");
+    let media = nanatype::media::init(&data).expect("media init");
     assert_eq!(
-        nanatype::services::media::effective_base().as_deref(),
+        nanatype::media::effective_base().as_deref(),
         Some(media.base().as_path()),
         "NanaUI took the data folder as its image base"
     );

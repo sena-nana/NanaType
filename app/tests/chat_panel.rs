@@ -5,12 +5,12 @@ use std::sync::Arc;
 use nana_ui::runtime::StableNodeId;
 use nana_ui_core::PointerEventsSpec;
 use nana_ui_devtools::agent::{AccessibilityDumpNode, RuntimeAgentSession};
+use nanatype::i18n::Locale;
 use nanatype::{
     chat::{ChatKind, ChatMessage},
     msg::{ChatMsg, Msg, WindowMsg},
     ui::{Ui, danmaku, settings::Page},
 };
-use nanatype_i18n::Locale;
 use nanatype_model::{ChatUser, Document};
 use nanatype_settings::{ChatPanelStyle, Settings};
 
@@ -52,8 +52,10 @@ fn panel(
     settings.history.fade_after_s = Some(0);
     settings.history.show_time = true;
     let ui = Ui::new(Arc::new(settings), skin.clone(), locale);
-    ui.chat_width.set(width as f32);
-    ui.chat.set(Arc::new((1..=count).map(message).collect()));
+    ui.chat.width.set(width as f32);
+    ui.chat
+        .messages
+        .set(Arc::new((1..=count).map(message).collect()));
     let mut session = common::session()
         .themed(false)
         .mount(width, 450, move || danmaku::chat_panel(ui));
@@ -101,12 +103,9 @@ fn focused(session: &RuntimeAgentSession, node: &AccessibilityDumpNode) -> bool 
 }
 
 fn take_mentions(session: &mut RuntimeAgentSession) -> Vec<(u64, bool)> {
-    session
-        .document_mut()
-        .context_mut()
-        .take_program_messages()
+    common::take_msgs(session)
         .into_iter()
-        .filter_map(|m| match *m.downcast::<Msg>().ok()? {
+        .filter_map(|m| match m {
             Msg::Chat(ChatMsg::Mention { seq, reply }) => Some((seq, reply)),
             _ => None,
         })
@@ -129,6 +128,8 @@ fn edit_style(ui: Ui, session: &mut RuntimeAgentSession, style: ChatPanelStyle) 
         .find(|n| n.label.as_deref() == Some(filter.as_str()))
         .unwrap();
     assert!(session.click_node(trigger.id).unwrap());
+    let msgs = common::take_msgs(session);
+    common::apply_ui_msgs(ui, msgs);
     session.flush().unwrap();
     let option = session
         .accessibility_dump()
@@ -136,15 +137,7 @@ fn edit_style(ui: Ui, session: &mut RuntimeAgentSession, style: ChatPanelStyle) 
         .find(|n| n.label.as_deref() == Some(label.as_str()))
         .unwrap();
     assert!(session.click_node(option.id).unwrap());
-    for message in session.document_mut().context_mut().take_program_messages() {
-        if let Ok(message) = message.downcast::<Msg>()
-            && let Msg::Edit(edit) = *message
-        {
-            let mut settings = (*ui.settings.get_untracked()).clone();
-            edit(&mut settings);
-            ui.settings.set(Arc::new(settings));
-        }
-    }
+    common::apply_ui_msgs(ui, common::take_msgs(session));
     assert_eq!(ui.settings.with(|s| s.integrations.chat.panel_style), style);
     session.flush().unwrap();
 }
@@ -195,13 +188,16 @@ fn capsules_show_on_hover_and_keyboard_focus_without_reflow() {
         assert_eq!(action_style(&session, &reply).0, 1.0);
         session.hover_xy(1.0, 1.0).unwrap();
         assert_eq!(action_style(&session, &reply).0, 0.0);
-        ui.chat_target.set(Some(1));
+        ui.chat.target.set(Some(1));
         session.flush().unwrap();
         assert_eq!(
             action_style(&session, &reply).0,
-            0.0,
-            "selected reply target does not keep actions visible"
+            1.0,
+            "selected reply target keeps keyboard actions visible"
         );
+        ui.chat.target.set(None);
+        session.flush().unwrap();
+        assert_eq!(action_style(&session, &reply).0, 0.0);
         // Tab must reach an otherwise invisible capsule.
         for _ in 0..24 {
             session.key_press("Tab", "Tab", Default::default()).unwrap();
@@ -260,9 +256,9 @@ fn changing_style_retains_reading_anchor_reply_and_draft() {
         40,
     );
     ui.draft.set(Arc::new(Document::plain("保留草稿")));
-    ui.chat_target.set(Some(30));
+    ui.chat.target.set(Some(30));
     let quote = message(30).quote(Locale::ZhCn);
-    ui.reply.set(Some(quote.clone()));
+    ui.chat.reply.set(Some(quote.clone()));
     session.scroll_by(180.0, 180.0, 0.0, 700.0).unwrap();
     session.flush().unwrap();
     assert!(has_label(&session, &ui.now_t("chat-latest")));
@@ -309,17 +305,17 @@ fn changing_style_retains_reading_anchor_reply_and_draft() {
             "anchor stays visible: {:?}",
             same.bounds
         );
-        assert_eq!(ui.chat_target.get_untracked(), Some(30));
-        assert_eq!(ui.reply.get_untracked(), Some(quote.clone()));
+        assert_eq!(ui.chat.target.get_untracked(), Some(30));
+        assert_eq!(ui.chat.reply.get_untracked(), Some(quote.clone()));
         assert_eq!(ui.draft.get_untracked().plain_text(), "保留草稿");
         assert!(has_label(&session, &ui.now_t("chat-latest")));
     }
     let latest = button(&session, &ui.now_t("chat-latest"));
     assert!(session.click_node(latest.id).unwrap());
     edit_style(ui, &mut session, ChatPanelStyle::History);
-    let mut rows = (*ui.chat.get_untracked()).clone();
+    let mut rows = (*ui.chat.messages.get_untracked()).clone();
     rows.push(message(41));
-    ui.chat.set(Arc::new(rows));
+    ui.chat.messages.set(Arc::new(rows));
     session.flush().unwrap();
     assert!(!has_label(&session, &ui.now_t("chat-latest")));
     let newest = session
@@ -337,11 +333,11 @@ fn changing_style_retains_reading_anchor_reply_and_draft() {
 fn switching_skins_does_not_restyle_either_operator_layout() {
     for style in [ChatPanelStyle::Compact, ChatPanelStyle::History] {
         let (ui, mut session) = panel("nanatype.halo", Locale::ZhCn, style, 400, 2);
-        let mut messages = (*ui.chat.get_untracked()).clone();
+        let mut messages = (*ui.chat.messages.get_untracked()).clone();
         Arc::make_mut(&mut messages[0]).doc =
             nanatype_markup::parse(r#"正文 [at=7 name="观众"]"#).doc;
-        ui.chat.set(Arc::new(messages));
-        ui.chat_target.set(Some(1));
+        ui.chat.messages.set(Arc::new(messages));
+        ui.chat.target.set(Some(1));
         for dark in [false, true, false] {
             ui.chrome_dark.set(dark);
             session
@@ -411,7 +407,7 @@ fn general_settings_keep_their_style_when_the_skin_changes() {
         session.flush().unwrap();
         assert_skin_independent(ui, &mut session);
     }
-    ui.page.set(settings::Page::LookPlayback);
+    ui.settings_ui.page.set(settings::Page::LookPlayback);
     session.flush().unwrap();
     assert!(!has_label(&session, &ui.now_t("general-appearance")));
 }
@@ -446,10 +442,11 @@ fn chat_window_shows_friendly_empty_states_and_connect_action() {
                 locale,
             );
             ui.chrome_dark.set(dark);
-            let mut session = common::session()
-                .themed(dark)
-                .locale(locale)
-                .mount(380, 520, move || danmaku::chat_panel(ui));
+            let mut session =
+                common::session()
+                    .themed(dark)
+                    .locale(locale)
+                    .mount(380, 520, move || danmaku::chat_panel(ui));
             session.flush().unwrap();
 
             let connect = session
@@ -469,15 +466,16 @@ fn chat_window_shows_friendly_empty_states_and_connect_action() {
             );
             assert!(session.click_node(connect.id).unwrap());
             assert!(
-                session
-                    .document_mut()
-                    .context_mut()
-                    .take_program_messages()
+                common::take_msgs(&mut session)
                     .into_iter()
-                    .any(|m| m.downcast::<Msg>().is_ok_and(|m| matches!(
-                        *m,
-                        Msg::Window(WindowMsg::SettingsTarget { page: Page::DanmakuHistory, subtab: 0, .. })
-                    ))),
+                    .any(|m| matches!(
+                        m,
+                        Msg::Window(WindowMsg::SettingsTarget {
+                            page: Page::DanmakuHistory,
+                            subtab: 0,
+                            ..
+                        })
+                    )),
                 "connect button jumps to Platforms settings"
             );
 
@@ -493,8 +491,8 @@ fn chat_window_shows_friendly_empty_states_and_connect_action() {
                 "configured chat_window hides unconfigured CTA"
             );
 
-            // Messages render and the header clear button dispatches ChatMsg::Clear.
-            ui.chat.set(Arc::new(vec![message(1)]));
+            // Messages render and the filter popover's clear button dispatches ChatMsg::Clear.
+            ui.chat.messages.set(Arc::new(vec![message(1)]));
             session.flush().unwrap();
             assert!(
                 session
@@ -502,15 +500,17 @@ fn chat_window_shows_friendly_empty_states_and_connect_action() {
                     .iter()
                     .any(|n| n.label.as_deref() == Some("观众 1 very long viewer name"))
             );
+            let filter_btn = button(&session, &ui.now_t("chat-filter"));
+            assert!(session.click_node(filter_btn.id).unwrap());
+            let msgs = common::take_msgs(&mut session);
+            common::apply_ui_msgs(ui, msgs);
+            session.flush().unwrap();
             let clear = button(&session, &ui.now_t("chat-clear"));
             assert!(session.click_node(clear.id).unwrap());
             assert!(
-                session
-                    .document_mut()
-                    .context_mut()
-                    .take_program_messages()
+                common::take_msgs(&mut session)
                     .into_iter()
-                    .any(|m| m.downcast::<Msg>().is_ok_and(|m| matches!(*m, Msg::Chat(ChatMsg::Clear))))
+                    .any(|m| matches!(m, Msg::Chat(ChatMsg::Clear)))
             );
         }
     }

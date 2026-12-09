@@ -61,7 +61,6 @@ base = "nanatype.halo"           # 任意。設定だけを継承
 | `nanatype.subtitle` | 字幕 | streaming, minimal | 枠なし。中央揃えで太い縁取りの白文字。名前は金色の縁取り文字で、下地なし |
 | `nanatype.livechat` | ライブチャット | streaming | 丸いアバター、テキストだけの名前、角丸のコメント吹き出しと LIVE マーク |
 | `nanatype.comic` | コミック | game, cute | モノクロ印刷に印刷イエロー。強弱のある墨線、尖ったしっぽ、二隅の網点、集中線と傾いた黄色のナレーション枠 |
-| `nanatype.ticker` | テロップ | streaming, minimal | 一行だけの細いテロップ帯。名前は帯の上のタブに。パラメーター「一行を超えたら」で横に流すか上へ送るかを選べる |
 | `nanatype.terminal` | ターミナル | retro, minimal | 琥珀色の蛍光スクリーン、タイトルバーのパスとビジー記号、ごく淡い走査線、中抜きのカーソル |
 | `nanatype.pixel` | ポケットピクセル | game, retro | 四階調のグリーン、階段状の枠とピクセルの溝、ピクセルフォント |
 | `nanatype.sakura` | さくら | cute | 半透明ピンクのすりガラス、しっぽなし。花枝が右上からはみ出し、枠の外に花びらが数枚舞い、小さな桜が名前を導く |
@@ -103,11 +102,22 @@ open = "sounds/open.ogg"
 [sounds.typing]
 files = ["sounds/key-1.wav", "sounds/key-2.wav"]
 volume = 0.5
+max_voices = 1                    # 任意、既定 1。上限を超えると古い音が素早くフェードアウト（0 = 無制限）
+fade_out_ms = 15                  # 任意、既定 15。フェードアウト時間（ミリ秒）
+[sounds.keys] # 任意。省略時は入力キー音に sounds.typing を流用します
+files = ["sounds/key-1.wav", "sounds/key-2.wav"]
+enter = "sounds/enter.wav"
+backspace = "sounds/backspace.wav"
+volume = 1.0
+pitch_jitter = 0.03
+backspace_pitch = 1.0
+max_voices = 2                    # 任意、既定 2
+fade_out_ms = 20                  # 任意、既定 20
 [sounds.se]
 coin = "sounds/coin.ogg"
 ```
 
-**設定 › 再生 › サウンドパック** で選ぶと、サウンドパックが `typing` を定義していればスキンのタイプ音とそのリズム（`every_n`、`skip_punct` など）を置き換え、`open`、`advance` を定義していれば対応する効果音を置き換えます。`se` は名前ごとに上書きまたは追加され、スキンのほかの名前付き効果音は残るので、スキン向けに書いた `[se=…]` マークアップもそのまま鳴ります。参照するファイルはパッケージ内（または依存パッケージ内、`pkg:<パッケージID>/<パス>`）になければならず、欠けているとパッケージ全体の読み込みが拒否されます。
+**設定 › 外観と再生 › サウンドとタイプ音 › サウンドパック** で選ぶと、サウンドパックが `typing` を定義していればスキンのタイプ音とそのリズム（`every_n`、`skip_punct` など）を置き換え、`keys` を定義していれば入力ウィンドウのキー音を置き換えます（`keys` を省略した場合はサウンドパックの `typing.files` をそのまま使います）。`open`、`advance` を定義していれば対応する効果音を置き換えます。`se` は名前ごとに上書きまたは追加され、スキンのほかの名前付き効果音は残るので、スキン向けに書いた `[se=…]` マークアップもそのまま鳴ります。参照するファイルはパッケージ内（または依存パッケージ内、`pkg:<パッケージID>/<パス>`）になければならず、欠けているとパッケージ全体の読み込みが拒否されます。
 
 選んだサウンドパックが削除された、読み込めない、または現在のビルドから見えない場合は、一時的にスキン付属の効果音を使って一度だけ通知し、設定はそのまま残します。サウンドパックはスキンと同じパッケージに入れることもできます（`capabilities = ["skin", "sounds"]`）。
 
@@ -375,7 +385,7 @@ scale = 0.82                      # 周囲の文字に対する文字サイズ
 avatar = true                     # ニックネームの前にアバターを表示
 
 [sounds]
-typing = { files = ["sounds/key1.ogg", "sounds/key2.ogg"], volume = 0.6, pitch_jitter = 0.05, every_n = 1, min_interval_ms = 30, skip_punct = true }   # skip_punct：句読点では鳴らさない
+typing = { files = ["sounds/key1.ogg", "sounds/key2.ogg"], volume = 0.6, pitch_jitter = 0.05, every_n = 1, min_interval_ms = 30, skip_punct = true, max_voices = 1, fade_out_ms = 15 }   # skip_punct：句読点では鳴らさない；max_voices/fade_out_ms：重なり防止の上限とフェードアウト時間（ms）
 open = "sounds/open.ogg"          # 一文の開始
 advance = "sounds/advance.ogg"    # 続行を押したとき
 se = { coin = "se/coin.ogg", boom = "se/boom.wav" }   # [se=coin]

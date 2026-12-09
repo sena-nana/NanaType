@@ -7,21 +7,18 @@
 mod common;
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use nana_ui::runtime::view::Mount;
 use nana_ui_devtools::agent::{AccessibilityDumpNode, AgentSession, RuntimeAgentSession};
 use nanatype::app::script::{LineView, View as ScriptView};
-use nanatype::msg::{ChatMsg, EditorMsg, Msg, ScriptMsg, WindowMsg};
+use nanatype::i18n::Locale;
+use nanatype::msg::{ChatMsg, Msg, ScriptMsg, WindowMsg};
 use nanatype::ui::{
     self, InputPopupPanel, Ui, input,
     settings::{self, Page},
 };
-use nanatype::windows::{
-    CHAT_PANE_H, INPUT_MIN, INPUT_SIZE, ONBOARDING_BAR_H, SCRIPT_SIZE, TRAY_HINT_SIZE, WindowKind,
-};
-use nanatype_core::{DisplayView, HistoryRow, script::LineState};
-use nanatype_i18n::Locale;
+use nanatype::windows::{INPUT_MIN, INPUT_SIZE, SCRIPT_SIZE, TRAY_HINT_SIZE, WindowKind};
+use nanatype_core::{Cmd, DisplayView, HistoryRow, script::LineState};
 use nanatype_model::{
     ChatRef, ChatUser, Document, Entrance, EntranceKind, HistoryItem, SourceId, SourceKind,
 };
@@ -29,14 +26,7 @@ use nanatype_settings::{InputMode, Lock, ONBOARDING_STEPS, Settings};
 
 const DUMP_ENV: &str = "NANATYPE_REVIEW_DUMP_DIR";
 
-fn settle(session: &mut RuntimeAgentSession) {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static CLOCK: AtomicU64 = AtomicU64::new(1);
-    let now = Duration::from_secs(CLOCK.fetch_add(1, Ordering::Relaxed));
-    session.document_mut().context_mut().advance_animations(now);
-    session.document_mut().sync_presentation_clock(now);
-    session.flush().unwrap();
-}
+use common::{compact_settings, settle};
 
 struct ReviewSession {
     ui: Ui,
@@ -65,7 +55,9 @@ impl ReviewSession {
             .skin;
         let ui = Ui::new(Arc::new(settings), skin, locale);
         ui.chrome_dark.set(dark);
-        ui.skins.set(Arc::new(ui::skin_rows(&registry, locale)));
+        ui.media
+            .skins
+            .set(Arc::new(ui::skin_rows(&registry, locale)));
         let mut session = common::session()
             .themed(dark)
             .locale(locale)
@@ -85,14 +77,14 @@ impl ReviewSession {
     fn resize(&mut self, width: u32, height: u32) {
         self.width = width;
         self.height = height;
-        self.session.set_viewport(width, height, self.scale).unwrap();
+        self.session
+            .set_viewport(width, height, self.scale)
+            .unwrap();
         settle(&mut self.session);
     }
 
     fn sync_popup_viewport(&mut self) {
-        let panel = ui::effective_input_popup(self.ui);
-        let (pw, ph) = panel.size();
-        self.resize(pw as u32, ph as u32);
+        settle(&mut self.session);
     }
 
     fn capture(&mut self, name: &str) {
@@ -105,25 +97,23 @@ impl ReviewSession {
         if let Ok(dir) = std::env::var(DUMP_ENV) {
             std::fs::create_dir_all(&dir).unwrap();
             let path = std::path::Path::new(&dir).join(format!("{name}.png"));
-            image::save_buffer(path, &rgba, size.width, size.height, image::ColorType::Rgba8)
-                .unwrap();
+            image::save_buffer(
+                path,
+                &rgba,
+                size.width,
+                size.height,
+                image::ColorType::Rgba8,
+            )
+            .unwrap();
         }
     }
 
     fn maybe_keyed(&self, key: &str) -> Option<AccessibilityDumpNode> {
-        self.session
-            .accessibility_dump()
-            .into_iter()
-            .find(|n| {
-                n.agent_path
-                    .as_deref()
-                    .is_some_and(|p| p.rsplit('/').next() == Some(key))
-            })
+        common::maybe_keyed(&self.session, key)
     }
 
     fn keyed(&self, key: &str) -> AccessibilityDumpNode {
-        self.maybe_keyed(key)
-            .unwrap_or_else(|| panic!("missing keyed node: {key}"))
+        common::keyed(&self.session, key)
     }
 
     fn click_node(&mut self, node: &AccessibilityDumpNode) {
@@ -132,16 +122,7 @@ impl ReviewSession {
             b.width > 0.0 && b.height > 0.0,
             "zero-sized target node: {node:?}"
         );
-        let (x, y) = (b.x + b.width / 2.0, b.y + b.height / 2.0);
-        self.session
-            .pointer_event(nana_ui::PointerPhase::Move, x, y, -1, 0)
-            .unwrap();
-        self.session.flush().unwrap();
-        self.session.click_xy(x, y).unwrap();
-        for _ in 0..3 {
-            self.session.flush().unwrap();
-        }
-        settle(&mut self.session);
+        common::click_node(&mut self.session, node);
     }
 
     fn click_keyed(&mut self, key: &str) {
@@ -151,43 +132,11 @@ impl ReviewSession {
     }
 
     fn messages(&mut self) -> Vec<Msg> {
-        self.session
-            .document_mut()
-            .context_mut()
-            .take_program_messages()
-            .into_iter()
-            .filter_map(|m| m.downcast::<Msg>().ok().map(|m| *m))
-            .collect()
+        common::take_msgs(&mut self.session)
     }
 
     fn apply_edits(&mut self) -> Vec<Msg> {
-        let msgs = self.messages();
-        let mut settings = (*self.ui.settings.get_untracked()).clone();
-        let mut remaining = Vec::new();
-        for msg in msgs {
-            match msg {
-                Msg::Edit(edit) => edit(&mut settings),
-                other => remaining.push(other),
-            }
-        }
-        let next_locale = settings
-            .general
-            .locale
-            .as_deref()
-            .and_then(Locale::from_tag)
-            .unwrap_or(Locale::ZhCn);
-        if self.ui.locale.get_untracked() != next_locale {
-            self.ui.locale.set(next_locale);
-            self.ui
-                .skins
-                .set(Arc::new(ui::skin_rows(&self.registry, next_locale)));
-        }
-        if let Ok(loaded) = self.registry.load(&settings.skin.id) {
-            self.ui.skin.set(loaded.skin);
-        }
-        self.ui.settings.set(Arc::new(settings));
-        settle(&mut self.session);
-        remaining
+        common::apply_edits_and_sync(self.ui, &self.registry, &mut self.session)
     }
 
     fn assert_in_viewport(&self, key: &str) {
@@ -207,16 +156,10 @@ impl ReviewSession {
     }
 }
 
-fn compact_settings() -> Settings {
-    let mut s = Settings::default();
-    s.general.onboarding_done = true;
-    s
-}
-
 #[test]
 fn journey_a_in_input_onboarding_coach_and_slim_workbench() {
     // Fresh launch with onboarding_done = false renders interactive coach strip right inside Input.
-    let (ow, oh) = (INPUT_SIZE.0 as u32, (INPUT_SIZE.1 + ONBOARDING_BAR_H) as u32);
+    let (ow, oh) = (INPUT_SIZE.0 as u32, INPUT_SIZE.1 as u32);
     let mut coach = ReviewSession::new(
         Locale::ZhCn,
         false,
@@ -234,25 +177,32 @@ fn journey_a_in_input_onboarding_coach_and_slim_workbench() {
 
     coach.click_keyed("onboard-fill-sample-btn");
     let msgs = coach.apply_edits();
-    assert!(msgs.iter().any(|m| matches!(
-        m,
-        Msg::Editor(EditorMsg::Command(_)) | Msg::Editor(EditorMsg::Markup(_))
-    )));
+    assert!(
+        msgs.iter()
+            .any(|m| matches!(m, Msg::Core(Cmd::SendMarkup(_))))
+    );
 
     coach.click_keyed("onboard-next-button");
     coach.apply_edits();
-    assert_eq!(coach.ui.onboard_step.get_untracked(), 1);
+    assert_eq!(coach.ui.onboarding.step.get_untracked(), 1);
     coach.capture("review_onboarding_in_input_step2_light");
 
     // Clicking the real bottom `外观` capsule opens Appearance without dismissing the coach strip.
     coach.click_keyed("input-status-appearance");
     coach.apply_edits();
-    assert_eq!(coach.ui.input_popup.get_untracked(), InputPopupPanel::Appearance);
+    assert_eq!(
+        coach.ui.input.popup.get_untracked(),
+        InputPopupPanel::Appearance
+    );
+    assert!(coach.maybe_keyed("input-onboarding-hidden").is_some());
+    coach.click_keyed("input-status-appearance");
+    coach.apply_edits();
+    assert_eq!(coach.ui.input.popup.get_untracked(), InputPopupPanel::None);
     assert!(coach.maybe_keyed("input-onboarding").is_some());
 
     coach.click_keyed("onboard-next-button");
     coach.apply_edits();
-    assert_eq!(coach.ui.onboard_step.get_untracked(), 2);
+    assert_eq!(coach.ui.onboarding.step.get_untracked(), 2);
     coach.capture("review_onboarding_in_input_step3_light");
 
     let mut step4_dark_settings = Settings::default();
@@ -274,13 +224,18 @@ fn journey_a_in_input_onboarding_coach_and_slim_workbench() {
     coach.click_keyed("onboard-next-button");
     coach.apply_edits();
     assert_eq!(ONBOARDING_STEPS, 4);
-    assert_eq!(coach.ui.onboard_step.get_untracked(), 3);
+    assert_eq!(coach.ui.onboarding.step.get_untracked(), 3);
     coach.click_keyed("onboard-next-button");
     coach.apply_edits();
-    assert!(coach.ui.settings.with_untracked(|s| s.general.onboarding_done));
+    assert!(
+        coach
+            .ui
+            .settings
+            .with_untracked(|s| s.general.onboarding_done)
+    );
     assert_eq!(ui::effective_input_popup(coach.ui), InputPopupPanel::None);
 
-    // Slim Input Workbench (640x180 default, Light)
+    // Slim Input Workbench (440x520 default, Light)
     let mut wb = ReviewSession::new(
         Locale::ZhCn,
         false,
@@ -290,11 +245,13 @@ fn journey_a_in_input_onboarding_coach_and_slim_workbench() {
         INPUT_SIZE.1 as u32,
         input::input_window,
     );
+    wb.assert_in_viewport("input-title-bar");
+    wb.assert_in_viewport("input-composer-card");
     wb.assert_in_viewport("input-toolbar");
     wb.assert_in_viewport("input-actions");
     wb.capture("review_workbench_idle_light");
 
-    // Dark + 1.5x DPI + min size 480x156
+    // Dark + 1.5x DPI + min size 360x380
     let mut dark_wb = ReviewSession::new(
         Locale::ZhCn,
         true,
@@ -306,9 +263,10 @@ fn journey_a_in_input_onboarding_coach_and_slim_workbench() {
     );
     dark_wb.capture("review_workbench_idle_dark_150");
     dark_wb.resize(INPUT_MIN.0 as u32, INPUT_MIN.1 as u32);
+    dark_wb.assert_in_viewport("input-title-bar");
     dark_wb.assert_in_viewport("input-toolbar");
     dark_wb.assert_in_viewport("input-actions");
-    dark_wb.capture("review_workbench_min_480x156_dark");
+    dark_wb.capture("review_workbench_min_360x380_dark");
 
     for (locale, name) in [
         (Locale::EnUs, "review_workbench_idle_en"),
@@ -333,23 +291,15 @@ fn journey_a_in_input_onboarding_coach_and_slim_workbench() {
 fn journey_b_floating_popups_and_appearance_cards() {
     let mut s = compact_settings();
     s.overlays.display.visible = true;
-    let mut r = ReviewSession::new(
-        Locale::ZhCn,
-        false,
-        1.0,
-        s.clone(),
-        480,
-        420,
-        |ui| {
-            ui.backup.update(|b| {
-                Arc::make_mut(b).profiles = vec![("p1".into(), "直播预设".into())];
-            });
-            input::popup_window(ui)
-        },
-    );
+    let mut r = ReviewSession::new(Locale::ZhCn, false, 1.0, s.clone(), 680, 560, |ui| {
+        ui.settings_ui.backup.update(|b| {
+            Arc::make_mut(b).profiles = vec![("p1".into(), "直播预设".into())];
+        });
+        input::input_window(ui)
+    });
 
     // 1. Merged Live Output & Windows popup
-    r.ui.input_popup.set(InputPopupPanel::Output);
+    r.ui.input.popup.set(InputPopupPanel::Output);
     r.sync_popup_viewport();
     for key in [
         "input-output-spout-toggle",
@@ -367,7 +317,7 @@ fn journey_b_floating_popups_and_appearance_cards() {
     r.capture("review_popup_output_light");
 
     // 2. Appearance popup (Light & Dark) -> 3-column real thumbnail grid + profiles
-    r.ui.input_popup.set(InputPopupPanel::Appearance);
+    r.ui.input.popup.set(InputPopupPanel::Appearance);
     r.sync_popup_viewport();
     let halo_thumb = r.keyed("input-skin-choice-nanatype.halo").bounds;
     assert!(
@@ -376,31 +326,23 @@ fn journey_b_floating_popups_and_appearance_cards() {
     );
     r.capture("review_popup_appearance_light");
 
-    let mut app_dark = ReviewSession::new(
-        Locale::ZhCn,
-        true,
-        1.0,
-        s.clone(),
-        InputPopupPanel::Appearance.size().0 as u32,
-        InputPopupPanel::Appearance.size().1 as u32,
-        |ui| {
-            ui.backup.update(|b| {
-                Arc::make_mut(b).profiles = vec![("p1".into(), "直播预设".into())];
-            });
-            ui.input_popup.set(InputPopupPanel::Appearance);
-            input::popup_window(ui)
-        },
-    );
+    let mut app_dark = ReviewSession::new(Locale::ZhCn, true, 1.0, s.clone(), 680, 560, |ui| {
+        ui.settings_ui.backup.update(|b| {
+            Arc::make_mut(b).profiles = vec![("p1".into(), "直播预设".into())];
+        });
+        ui.input.popup.set(InputPopupPanel::Appearance);
+        input::input_window(ui)
+    });
     app_dark.capture("review_popup_appearance_dark");
 
     // 3. Character & Mode popups
-    r.ui.input_popup.set(InputPopupPanel::Character);
+    r.ui.input.popup.set(InputPopupPanel::Character);
     r.sync_popup_viewport();
     r.assert_in_viewport("input-character-speaker");
     r.assert_in_viewport("input-profiles-hint");
     r.capture("review_popup_character_light");
 
-    r.ui.input_popup.set(InputPopupPanel::Mode);
+    r.ui.input.popup.set(InputPopupPanel::Mode);
     r.sync_popup_viewport();
     r.assert_in_viewport("input-mode-choice-compose");
     r.assert_in_viewport("input-mode-choice-mirror");
@@ -408,9 +350,8 @@ fn journey_b_floating_popups_and_appearance_cards() {
     r.capture("review_popup_mode_light");
 
     // 4. Quick Settings popup
-    r.ui.input_popup.set(InputPopupPanel::QuickSettings);
+    r.ui.input.popup.set(InputPopupPanel::QuickSettings);
     r.sync_popup_viewport();
-    r.assert_in_viewport("input-quick-skin-preview");
     r.assert_in_viewport("input-quick-replay");
     r.assert_in_viewport("input-quick-playbook");
     r.assert_in_viewport("input-quick-cheatsheet");
@@ -418,15 +359,16 @@ fn journey_b_floating_popups_and_appearance_cards() {
     r.capture("review_popup_quick_settings_light");
 
     // 5. Playbook & CheatSheet popups
-    r.ui.input_popup.set(InputPopupPanel::CheatSheet);
+    r.ui.input.popup.set(InputPopupPanel::CheatSheet);
     r.sync_popup_viewport();
     r.capture("review_popup_cheatsheet_light");
 
-    r.ui.input_popup.set(InputPopupPanel::Playbook);
+    r.ui.input.popup.set(InputPopupPanel::Playbook);
     r.sync_popup_viewport();
     r.capture("review_popup_playbook_light");
     r.click_keyed("playbook-action-stickers-drawer");
-    assert_eq!(r.ui.input_popup.get_untracked(), InputPopupPanel::Stickers);
+    r.apply_edits();
+    assert_eq!(r.ui.input.popup.get_untracked(), InputPopupPanel::Stickers);
 
     // 6. Authoring popups: Stickers, Phrases, Effects
     r.sync_popup_viewport();
@@ -443,29 +385,36 @@ fn journey_b_floating_popups_and_appearance_cards() {
                 hotkey: None,
             });
     });
-    r.ui.input_popup.set(InputPopupPanel::Phrases);
+    r.ui.input.popup.set(InputPopupPanel::Phrases);
     r.sync_popup_viewport();
     r.capture("review_popup_phrases_light");
 
-    r.ui.input_popup.set(InputPopupPanel::Effects);
+    r.ui.input.popup.set(InputPopupPanel::Effects);
     r.sync_popup_viewport();
     r.capture("review_popup_effects_light");
 
     // 7. Newly migrated toolbar floating popups
     for (panel, name) in [
-        (InputPopupPanel::VoiceOptions, "review_popup_voice_options_light"),
+        (
+            InputPopupPanel::VoiceOptions,
+            "review_popup_voice_options_light",
+        ),
         (InputPopupPanel::Color, "review_popup_color_light"),
         (InputPopupPanel::Size, "review_popup_size_light"),
         (InputPopupPanel::Font, "review_popup_font_light"),
         (InputPopupPanel::Align, "review_popup_align_light"),
         (InputPopupPanel::Stroke, "review_popup_stroke_light"),
         (InputPopupPanel::Ruby, "review_popup_ruby_light"),
-        (InputPopupPanel::MoreTools, "review_popup_more_tools_light"),
     ] {
-        r.ui.input_popup.set(panel);
+        r.ui.input.popup.set(panel);
         r.sync_popup_viewport();
         r.capture(name);
     }
+    r.ui.input.popup.set(InputPopupPanel::None);
+    r.resize(440, 520);
+    r.ui.input.popup.set(InputPopupPanel::MoreTools);
+    r.sync_popup_viewport();
+    r.capture("review_popup_more_tools_light");
 }
 
 #[test]
@@ -490,7 +439,10 @@ fn journey_c_banners_close_dialog_and_tray_hint() {
     view.continue_indicator = true;
     view.doc = Arc::new(parsed.doc);
     r.ui.display.set(Arc::new(view));
-    r.ui.input_no_output_hint.set(true);
+    r.ui.status
+        .playback
+        .set(nanatype_core::PlaybackStatus::Paused);
+    r.ui.input.no_output_hint.set(true);
     settle(&mut r.session);
     r.assert_in_viewport("input-no-output-banner");
     r.assert_in_viewport("input-playback-pill");
@@ -507,7 +459,7 @@ fn journey_c_banners_close_dialog_and_tray_hint() {
         INPUT_SIZE.0 as u32,
         INPUT_SIZE.1 as u32,
         move |ui| {
-            ui.reply.set(Some(ChatRef::new(
+            ui.chat.reply.set(Some(ChatRef::new(
                 ChatUser {
                     uid: "u1".into(),
                     name: "阿宅".into(),
@@ -526,7 +478,8 @@ fn journey_c_banners_close_dialog_and_tray_hint() {
     let cancel_b = active_footer.keyed("input-reply-cancel").bounds;
     let mode_b = active_footer.keyed("input-status-mode").bounds;
     assert!(
-        cancel_b.x + cancel_b.width <= mode_b.x + 1.0,
+        cancel_b.y + cancel_b.height <= mode_b.y + 1.0
+            || cancel_b.x + cancel_b.width <= mode_b.x + 1.0,
         "reply cancel button {cancel_b:?} overlapped mode capsule {mode_b:?}"
     );
     active_footer.capture("review_workbench_mirror_locked_reply_light");
@@ -535,8 +488,8 @@ fn journey_c_banners_close_dialog_and_tray_hint() {
         kind: EntranceKind::None,
         ms: 0,
     })));
-    r.ui.input_no_output_hint.set(false);
-    r.ui.close_prompt_open.set(true);
+    r.ui.input.no_output_hint.set(false);
+    r.ui.input.close_prompt_open.set(true);
     r.resize(INPUT_SIZE.0 as u32, INPUT_SIZE.1 as u32);
     r.assert_in_viewport("input-close-dialog");
     r.capture("review_close_dialog_light");
@@ -549,7 +502,7 @@ fn journey_c_banners_close_dialog_and_tray_hint() {
         INPUT_SIZE.0 as u32,
         INPUT_SIZE.1 as u32,
         move |ui| {
-            ui.close_prompt_open.set(true);
+            ui.input.close_prompt_open.set(true);
             input::input_window(ui)
         },
     );
@@ -576,16 +529,15 @@ fn journey_c_banners_close_dialog_and_tray_hint() {
 
 #[test]
 fn journey_d_expanded_qq_chat_and_script_window() {
-    // QQ-style expanded upper live chat inside Input (populated, Dark theme)
+    // Populated IM live chat inside Input (Dark theme)
     let mut chat_wb = ReviewSession::new(
         Locale::ZhCn,
         true,
         1.0,
         compact_settings(),
         INPUT_SIZE.0 as u32,
-        (INPUT_SIZE.1 + CHAT_PANE_H) as u32,
+        INPUT_SIZE.1 as u32,
         move |ui| {
-            ui.input_chat_open.set(true);
             ui.history.set(Arc::new(vec![HistoryRow {
                 key: 1,
                 item: HistoryItem {
@@ -605,7 +557,8 @@ fn journey_d_expanded_qq_chat_and_script_window() {
             input::input_window(ui)
         },
     );
-    chat_wb.assert_in_viewport("input-chat-pane");
+    chat_wb.assert_in_viewport("input-chat");
+    chat_wb.assert_in_viewport("input-composer-card");
     chat_wb.assert_in_viewport("input-toolbar");
     chat_wb.assert_in_viewport("input-actions");
     assert!(chat_wb.maybe_keyed("chat-empty-connect").is_none());
@@ -617,11 +570,8 @@ fn journey_d_expanded_qq_chat_and_script_window() {
         1.0,
         compact_settings(),
         INPUT_SIZE.0 as u32,
-        (INPUT_SIZE.1 + CHAT_PANE_H) as u32,
-        move |ui| {
-            ui.input_chat_open.set(true);
-            input::input_window(ui)
-        },
+        INPUT_SIZE.1 as u32,
+        input::input_window,
     );
     chat_empty_wb.assert_in_viewport("chat-empty-connect");
     chat_empty_wb.capture("review_workbench_chat_empty_light");
@@ -645,9 +595,10 @@ fn journey_d_expanded_qq_chat_and_script_window() {
     script_empty.capture("review_script_empty_light");
     script_empty.click_keyed("script-window-empty-import");
     let msgs = script_empty.messages();
-    assert!(msgs
-        .iter()
-        .any(|m| matches!(m, Msg::Script(ScriptMsg::OpenImport { edit: false }))));
+    assert!(
+        msgs.iter()
+            .any(|m| matches!(m, Msg::Script(ScriptMsg::OpenImport { edit: false })))
+    );
 
     let mut s_script = compact_settings();
     s_script.general.input_mode = InputMode::Script;
@@ -659,7 +610,7 @@ fn journey_d_expanded_qq_chat_and_script_window() {
         SCRIPT_SIZE.0 as u32,
         SCRIPT_SIZE.1 as u32,
         move |ui| {
-            ui.script.set(Some(Arc::new(ScriptView {
+            ui.input.script.set(Some(Arc::new(ScriptView {
                 title: "直播开场白".into(),
                 lines: vec![
                     LineView {
@@ -688,9 +639,10 @@ fn journey_d_expanded_qq_chat_and_script_window() {
     script_pop.capture("review_script_populated_light");
     script_pop.click_keyed("input-script-line-2");
     let msgs = script_pop.messages();
-    assert!(msgs
-        .iter()
-        .any(|m| matches!(m, Msg::Script(ScriptMsg::Jump(2)))));
+    assert!(
+        msgs.iter()
+            .any(|m| matches!(m, Msg::Script(ScriptMsg::Jump(2))))
+    );
 }
 
 #[test]
@@ -709,40 +661,47 @@ fn journey_e_settings_pages_search_advanced_and_playbook_cross_window() {
     r.click_keyed("settings-search-input");
     r.session.type_text("OBS").unwrap();
     settle(&mut r.session);
-    assert!(r.ui.settings_search.get_untracked().contains("OBS"));
+    assert!(r.ui.settings_ui.search.get_untracked().contains("OBS"));
     r.assert_in_viewport("settings-search-clear");
     r.assert_in_viewport("settings-search-result-output-obs");
     r.capture("review_settings_search_obs_light");
 
     r.click_keyed("settings-search-result-obs-link");
-    assert_eq!(r.ui.page.get_untracked(), Page::StreamExtend);
-    assert_eq!(r.ui.settings_subtab.get_untracked(), 0);
-    assert!(r.ui.settings_advanced_open.get_untracked());
-    assert!(r.ui.settings_search.get_untracked().is_empty());
+    r.apply_edits();
+    assert_eq!(r.ui.settings_ui.page.get_untracked(), Page::StreamExtend);
+    assert_eq!(r.ui.settings_ui.subtab.get_untracked(), 0);
+    assert!(r.ui.settings_ui.advanced_open.get_untracked());
+    assert!(r.ui.settings_ui.search.get_untracked().is_empty());
     r.assert_in_viewport("settings-advanced-toggle");
     r.capture("review_settings_stream_extend_advanced_light");
 
     r.click_keyed("settings-advanced-toggle");
-    assert!(!r.ui.settings_advanced_open.get_untracked());
+    assert!(!r.ui.settings_ui.advanced_open.get_untracked());
 
     r.click_keyed("settings-nav-playbook");
-    assert!(r.ui.playbook_open.get_untracked());
+    assert!(r.ui.input.playbook_open.get_untracked());
     r.capture("review_settings_playbook_light");
 
     r.click_keyed("playbook-action-stickers-drawer");
-    let msgs = r.messages();
-    assert_eq!(r.ui.input_popup.get_untracked(), InputPopupPanel::Stickers);
-    assert!(msgs.iter().any(|m| matches!(m, Msg::Window(WindowMsg::Show(WindowKind::Input)))));
+    let msgs = r.apply_edits();
+    assert_eq!(r.ui.input.popup.get_untracked(), InputPopupPanel::Stickers);
+    assert!(
+        msgs.iter()
+            .any(|m| matches!(m, Msg::Window(WindowMsg::Show(WindowKind::Input))))
+    );
     assert!(msgs.iter().any(|m| matches!(
         m,
         Msg::Window(WindowMsg::SetInputPopup(InputPopupPanel::Stickers))
     )));
 
-    r.ui.input_popup.set(InputPopupPanel::None);
+    r.ui.input.popup.set(InputPopupPanel::None);
     r.click_keyed("playbook-action-effects-drawer");
-    let msgs = r.messages();
-    assert_eq!(r.ui.input_popup.get_untracked(), InputPopupPanel::Effects);
-    assert!(msgs.iter().any(|m| matches!(m, Msg::Window(WindowMsg::Show(WindowKind::Input)))));
+    let msgs = r.apply_edits();
+    assert_eq!(r.ui.input.popup.get_untracked(), InputPopupPanel::Effects);
+    assert!(
+        msgs.iter()
+            .any(|m| matches!(m, Msg::Window(WindowMsg::Show(WindowKind::Input))))
+    );
     assert!(msgs.iter().any(|m| matches!(
         m,
         Msg::Window(WindowMsg::SetInputPopup(InputPopupPanel::Effects))
@@ -760,7 +719,7 @@ fn journey_e_settings_pages_search_advanced_and_playbook_cross_window() {
         960,
         640,
         move |ui| {
-            ui.page.set(Page::LookPlayback);
+            ui.settings_ui.page.set(Page::LookPlayback);
             settings::settings_window(ui)
         },
     );
@@ -774,7 +733,7 @@ fn journey_e_settings_pages_search_advanced_and_playbook_cross_window() {
         960,
         640,
         move |ui| {
-            ui.page.set(Page::RolesProfiles);
+            ui.settings_ui.page.set(Page::RolesProfiles);
             settings::settings_window(ui)
         },
     );

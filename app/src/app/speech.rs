@@ -234,7 +234,7 @@ impl App {
             .read()
             .unwrap_or_else(|e| e.into_inner())
             .clone();
-        crate::plugins::background("nanatype-speech-style", &self.ctx, move || {
+        crate::bg::background("nanatype-speech-style", &self.ctx, move || {
             let mut profile = current;
             let mut own_lines = Vec::new();
             let sessions = archive::list(&history_dir);
@@ -265,10 +265,12 @@ impl App {
         self.session.speech.state.remaining = c.remaining;
         if self
             .ui
+            .media
             .speech
             .with_untracked(|s| **s != self.session.speech.state)
         {
             self.ui
+                .media
                 .speech
                 .set(Arc::new(self.session.speech.state.clone()));
             self.sync_tray();
@@ -426,7 +428,7 @@ impl App {
     }
 
     pub(crate) fn speech_inventory(&self) {
-        crate::plugins::background("nanatype-speech-devices", &self.ctx, || {
+        crate::bg::background("nanatype-speech-devices", &self.ctx, || {
             Msg::Speech(SpeechMsg::Inventory(nanatype_speech::inventory()))
         });
     }
@@ -439,11 +441,11 @@ impl App {
         }
     }
 
-    pub(crate) fn import_speech_archive(&mut self, path: PathBuf) {
-        if self.session.speech.state.downloading.is_some() {
-            return;
-        }
-        let preset = self.settings.speech.preset;
+    fn begin_speech_job(
+        &mut self,
+        preset: SpeechModelPreset,
+        stage: DownloadStage,
+    ) -> (u64, Arc<AtomicBool>) {
         self.session.speech.download_job_id = self.session.speech.download_job_id.wrapping_add(1);
         let job_id = self.session.speech.download_job_id;
         let cancel = Arc::new(AtomicBool::new(false));
@@ -451,22 +453,68 @@ impl App {
         self.session.speech.state.error = None;
         self.session.speech.state.downloading = Some(DownloadProgress {
             preset,
-            stage: DownloadStage::Extracting,
+            stage,
             downloaded_bytes: 0,
             total_bytes: catalog::preset_estimated_bytes(preset),
             bytes_per_sec: 0,
             source_label: String::new(),
         });
+        (job_id, cancel)
+    }
+
+    fn abort_speech_job(&mut self, err: std::io::Error) {
+        self.session.speech.download_cancel = None;
+        self.session.speech.state.downloading = None;
+        self.notice(err.to_string(), true);
+    }
+
+    fn format_speech_error(&self, err: &nanatype_speech::Error) -> String {
+        if err.detail.is_empty() {
+            self.ui.now_t(err.key)
+        } else {
+            format!("{}: {}", self.ui.now_t(err.key), err.detail)
+        }
+    }
+
+    fn finish_speech_job(
+        &mut self,
+        job_id: u64,
+        ok_key: &'static str,
+        result: std::result::Result<(), nanatype_speech::Error>,
+    ) {
+        if job_id != self.session.speech.download_job_id {
+            return;
+        }
+        self.session.speech.download_cancel = None;
+        self.session.speech.state.downloading = None;
+        refresh_preset_flags(&mut self.session.speech.state, &self.shell.paths.data);
+        match result {
+            Ok(()) => self.notice(self.ui.now_t(ok_key), false),
+            Err(err) if err.key != "speech-download-cancelled" => {
+                self.notice(self.format_speech_error(&err), true);
+            }
+            Err(_) => {}
+        }
+    }
+
+    pub(crate) fn import_speech_archive(&mut self, path: PathBuf) {
+        if self.session.speech.state.downloading.is_some() {
+            return;
+        }
+        let preset = self.settings.speech.preset;
+        let (job_id, cancel) = self.begin_speech_job(preset, DownloadStage::Extracting);
         let data_dir = self.shell.paths.data.clone();
         let ctx = self.ctx.clone();
-        std::thread::Builder::new()
+        let spawn = std::thread::Builder::new()
             .name("nanatype-speech-import".into())
             .spawn(move || {
                 let res =
                     download::import_preset_archive(&path, &data_dir, preset, &cancel).map(|_| ());
                 ctx.dispatch(Msg::Speech(SpeechMsg::ImportFinished(job_id, preset, res)));
-            })
-            .ok();
+            });
+        if let Err(e) = spawn {
+            self.abort_speech_job(e);
+        }
         self.publish_speech();
     }
 
@@ -474,23 +522,11 @@ impl App {
         if self.session.speech.state.downloading.is_some() {
             return;
         }
-        self.session.speech.download_job_id = self.session.speech.download_job_id.wrapping_add(1);
-        let job_id = self.session.speech.download_job_id;
-        let cancel = Arc::new(AtomicBool::new(false));
-        self.session.speech.download_cancel = Some(cancel.clone());
-        self.session.speech.state.error = None;
-        self.session.speech.state.downloading = Some(DownloadProgress {
-            preset,
-            stage: DownloadStage::Probing,
-            downloaded_bytes: 0,
-            total_bytes: catalog::preset_estimated_bytes(preset),
-            bytes_per_sec: 0,
-            source_label: String::new(),
-        });
+        let (job_id, cancel) = self.begin_speech_job(preset, DownloadStage::Probing);
         let data_dir = self.shell.paths.data.clone();
         let opts = self.download_options();
         let ctx = self.ctx.clone();
-        std::thread::Builder::new()
+        let spawn = std::thread::Builder::new()
             .name("nanatype-speech-download".into())
             .spawn(move || {
                 let res =
@@ -501,8 +537,11 @@ impl App {
                 ctx.dispatch(Msg::Speech(SpeechMsg::DownloadFinished(
                     job_id, preset, res,
                 )));
-            })
-            .ok();
+            });
+        if let Err(e) = spawn {
+            self.abort_speech_job(e);
+            self.publish_speech();
+        }
     }
 
     pub(super) fn speech_msg(&mut self, msg: SpeechMsg) {
@@ -516,11 +555,19 @@ impl App {
                         self.session.speech.state.downloading = None;
                     }
                     self.session.speech.state.web_bridge_url = None;
+                } else if self.session.speech.download_cancel.is_some() {
+                    self.notice(self.ui.now_t("speech-downloading-busy"), false);
                 } else {
                     self.start_speech();
                 }
             }
-            SpeechMsg::Resume => self.start_speech(),
+            SpeechMsg::Resume => {
+                if self.session.speech.download_cancel.is_some() {
+                    self.notice(self.ui.now_t("speech-downloading-busy"), false);
+                } else {
+                    self.start_speech();
+                }
+            }
             SpeechMsg::Edit => self.speech_user_edit(),
             SpeechMsg::Refresh => {
                 refresh_preset_flags(&mut self.session.speech.state, &self.shell.paths.data);
@@ -529,14 +576,16 @@ impl App {
             SpeechMsg::Inventory(inventory) => self.session.speech.state.inventory = inventory,
             SpeechMsg::DownloadPreset(preset) => self.start_preset_download(preset),
             SpeechMsg::DeletePreset(preset) => {
-                self.speech_user_edit();
+                if self.session.speech.download_cancel.is_some() {
+                    self.notice(self.ui.now_t("speech-downloading-busy"), false);
+                    return;
+                }
+                if self.session.speech.controller.active() {
+                    self.session.speech.service.stop();
+                    self.session.speech.controller.stop();
+                }
                 if let Err(e) = catalog::delete_preset(&self.shell.paths.data, preset) {
-                    let text = if e.detail.is_empty() {
-                        self.ui.now_t(e.key)
-                    } else {
-                        format!("{}: {}", self.ui.now_t(e.key), e.detail)
-                    };
-                    self.notice(text, true);
+                    self.notice(self.format_speech_error(&e), true);
                 }
                 refresh_preset_flags(&mut self.session.speech.state, &self.shell.paths.data);
             }
@@ -559,42 +608,10 @@ impl App {
                 self.session.speech.state.downloading = Some(prog);
             }
             SpeechMsg::DownloadFinished(job_id, _preset, result) => {
-                if job_id != self.session.speech.download_job_id {
-                    return;
-                }
-                self.session.speech.download_cancel = None;
-                self.session.speech.state.downloading = None;
-                refresh_preset_flags(&mut self.session.speech.state, &self.shell.paths.data);
-                if let Err(err) = result
-                    && err.key != "speech-download-cancelled"
-                {
-                    let msg = if err.detail.is_empty() {
-                        self.ui.now_t(err.key)
-                    } else {
-                        format!("{}: {}", self.ui.now_t(err.key), err.detail)
-                    };
-                    self.notice(msg, true);
-                }
+                self.finish_speech_job(job_id, "speech-download-success", result);
             }
             SpeechMsg::ImportFinished(job_id, _preset, result) => {
-                if job_id != self.session.speech.download_job_id {
-                    return;
-                }
-                self.session.speech.download_cancel = None;
-                self.session.speech.state.downloading = None;
-                refresh_preset_flags(&mut self.session.speech.state, &self.shell.paths.data);
-                match result {
-                    Ok(()) => self.notice(self.ui.now_t("speech-import-success"), false),
-                    Err(err) if err.key != "speech-download-cancelled" => {
-                        let msg = if err.detail.is_empty() {
-                            self.ui.now_t(err.key)
-                        } else {
-                            format!("{}: {}", self.ui.now_t(err.key), err.detail)
-                        };
-                        self.notice(msg, true);
-                    }
-                    Err(_) => {}
-                }
+                self.finish_speech_job(job_id, "speech-import-success", result);
             }
             SpeechMsg::RefreshStyleFromHistory => self.mine_speech_style_from_history(),
             SpeechMsg::StyleMined(epoch, mined) => {
@@ -643,7 +660,7 @@ impl App {
             }
             SpeechMsg::OpenWebBridge => {
                 if let Some(url) = &self.session.speech.state.web_bridge_url {
-                    crate::services::open_url(url);
+                    crate::shell::open_url(url);
                 }
             }
             SpeechMsg::Event(generation, event) => {
@@ -668,7 +685,7 @@ impl App {
                         }
                     }
                     Event::WebBridge(url) => {
-                        crate::services::open_url(&url);
+                        crate::shell::open_url(&url);
                         self.session.speech.state.web_bridge_url = Some(url);
                     }
                     Event::Ready(backend) => {
@@ -692,13 +709,7 @@ impl App {
                         for text in self.session.speech.controller.final_text(id, text) {
                             append_snapshot(&mut self.session.speech.dictated_snapshot, &text);
                             let doc = append_plain(self.session.core.draft(), &text);
-                            self.set_source(
-                                nanatype_markup::serialize_line(
-                                    &doc,
-                                    &self.session.core.draft_meta(),
-                                ),
-                                true,
-                            );
+                            self.set_draft(doc, self.session.core.draft_meta());
                         }
                         self.session.speech.session_draft_version = self.draft.version();
                     }

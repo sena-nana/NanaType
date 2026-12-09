@@ -9,9 +9,9 @@ mod common;
 use std::sync::Arc;
 
 use nana_ui::runtime::view::IntoView;
+use nanatype::i18n::Locale;
 use nanatype::ui::{Ui, history};
 use nanatype_core::HistoryRow;
-use nanatype_i18n::Locale;
 use nanatype_model::{
     Document, EventInfo, EventKind, HistoryItem, Inline, SourceId, SourceKind, Style, TextRun,
 };
@@ -136,7 +136,7 @@ fn price_pixels(rgba: &[u8]) -> usize {
 #[test]
 fn every_builtin_skin_dresses_its_events() {
     let root = std::env::temp_dir().join(format!("nanatype-events-{}", std::process::id()));
-    nanatype::services::media::init(&root.join("media")).unwrap();
+    nanatype::media::init(&root.join("media")).unwrap();
     let registry = common::registry();
     for entry in registry.entries() {
         let skin = entry.skin.clone().unwrap();

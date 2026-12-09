@@ -18,7 +18,7 @@ Typing, IME composition, pasting, deleting, undo/redo, formatting, inserting a p
 
 Listening resumes after a successful manual send; you can also click **Resume recognition** after clearing or keeping the draft.
 
-Merely moving the cursor, selecting text or switching between the rich-text and source views does not pause it.
+Merely moving the cursor or selecting text does not pause it.
 
 If there is already a draft when you start, voice results are appended to the end and that line must be sent manually.
 

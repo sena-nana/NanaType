@@ -11,7 +11,7 @@ pub(super) fn performance(ui: Ui) -> Vec<Row> {
         move || Some(ui.tr("output-gpu-high-hint", &[])),
         move || {
             let refused = ui.settings.with(|s| s.performance.gpu_high)
-                && !ui.performance.with(|p| p.gpu_high);
+                && !ui.status.performance.with(|p| p.gpu_high);
             refused.then(|| ui.tr("output-not-in-effect", &[]))
         },
         switch(
@@ -25,7 +25,10 @@ pub(super) fn performance(ui: Ui) -> Vec<Row> {
         "output-cpu-high",
         move || Some(ui.tr("output-cpu-high-hint", &[])),
         move || {
-            let error = ui.performance.with(|p| p.cpu.priority_error.clone())?;
+            let error = ui
+                .status
+                .performance
+                .with(|p| p.cpu.priority_error.clone())?;
             let error = problem_text(ui, &error);
             Some(ui.tr("output-not-in-effect-because", &[("error", error.into())]))
         },
@@ -40,7 +43,10 @@ pub(super) fn performance(ui: Ui) -> Vec<Row> {
         "output-cpu-affinity",
         move || Some(ui.tr("output-cpu-affinity-hint", &[])),
         move || {
-            let error = ui.performance.with(|p| p.cpu.affinity_error.clone())?;
+            let error = ui
+                .status
+                .performance
+                .with(|p| p.cpu.affinity_error.clone())?;
             Some(problem_text(ui, &error))
         },
         switch(
@@ -56,7 +62,7 @@ pub(super) fn performance(ui: Ui) -> Vec<Row> {
 /// in use and the row's notice says when a choice waits for a restart, was not
 /// found, or is overridden by `WGPU_ADAPTER_NAME`.
 fn gpu_adapter(ui: Ui) -> Row {
-    let perf = ui.performance.get_untracked();
+    let perf = ui.status.performance.get_untracked();
     let choice = &perf.gpu;
     let mut options = vec![("auto".to_owned(), ui.now_t("output-gpu-adapter-auto"))];
     options.extend(
@@ -77,6 +83,7 @@ fn gpu_adapter(ui: Ui) -> Row {
         move || {
             let saved = ui.settings.with(|s| s.performance.gpu_adapter.clone());
             let (choice, running) = ui
+                .status
                 .performance
                 .with(|p| (p.gpu.clone(), p.gpu_running.clone()));
             let missing = saved
@@ -90,7 +97,7 @@ fn gpu_adapter(ui: Ui) -> Row {
         },
         move || {
             let saved = ui.settings.with(|s| s.performance.gpu_adapter.clone());
-            let (choice, running, multi_gpu_integrated) = ui.performance.with(|p| {
+            let (choice, running, multi_gpu_integrated) = ui.status.performance.with(|p| {
                 (
                     p.gpu.clone(),
                     p.gpu_running.clone(),

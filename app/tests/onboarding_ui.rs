@@ -4,20 +4,20 @@
 //! - `ui::empty_state` (`card`, `card_with_action`, and domain helpers across locales and themes)
 
 mod common;
+use common::settle;
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use nana_ui::icons_tabler as ti;
 use nana_ui::runtime::view::{IntoView, Mount, widget};
 use nana_ui::runtime::{ScrollAxes, ScrollView, Stack};
-use nana_ui_devtools::agent::{AccessibilityDumpNode, RuntimeAgentSession};
 use nana_ui_core::LengthSpec;
-use nanatype::msg::{ChatMsg, EditorMsg, GlobalAction, Msg, ScriptMsg, SpeechMsg, WindowMsg};
+use nana_ui_devtools::agent::{AccessibilityDumpNode, RuntimeAgentSession};
+use nanatype::i18n::Locale;
+use nanatype::msg::{ChatMsg, GlobalAction, Msg, ScriptMsg, SpeechMsg, WindowMsg};
 use nanatype::ui::{InputPopupPanel, Ui, empty_state, input, playbook};
-use nanatype::windows::{INPUT_SIZE, ONBOARDING_BAR_H, WindowKind};
+use nanatype::windows::{INPUT_SIZE, WindowKind};
 use nanatype_core::{Cmd, DisplayView};
-use nanatype_i18n::Locale;
 use nanatype_model::{Entrance, EntranceKind};
 use nanatype_settings::{InputMode, ONBOARDING_STEPS, Settings};
 
@@ -42,13 +42,15 @@ impl Harness {
         settings.general.onboarding_done = onboarding_done;
         let ui = Ui::new(Arc::new(settings), skin, locale);
         ui.chrome_dark.set(dark);
-        ui.skins
+        ui.media
+            .skins
             .set(Arc::new(nanatype::ui::skin_rows(&registry, locale)));
-        let mut session = common::session()
-            .themed(dark)
-            .locale(locale)
-            .mount(width, height, move || mount(ui));
-        settle(&mut session);
+        let mut session =
+            common::session()
+                .themed(dark)
+                .locale(locale)
+                .mount(width, height, move || mount(ui));
+        common::settle(&mut session);
         Self {
             ui,
             session,
@@ -57,18 +59,11 @@ impl Harness {
     }
 
     fn maybe_keyed(&self, key: &str) -> Option<AccessibilityDumpNode> {
-        self.session
-            .accessibility_dump()
-            .into_iter()
-            .find(|n| {
-                n.agent_path
-                    .as_deref()
-                    .is_some_and(|p| p.rsplit('/').next() == Some(key))
-            })
+        common::maybe_keyed(&self.session, key)
     }
 
     fn keyed(&self, key: &str) -> AccessibilityDumpNode {
-        self.maybe_keyed(key).unwrap_or_else(|| panic!("missing keyed node: {key}"))
+        common::keyed(&self.session, key)
     }
 
     fn find_by_label(&self, label: &str) -> AccessibilityDumpNode {
@@ -86,21 +81,7 @@ impl Harness {
     }
 
     fn click_node(&mut self, node: &AccessibilityDumpNode) {
-        let b = &node.bounds;
-        self.session
-            .pointer_event(
-                nana_ui::PointerPhase::Move,
-                b.x + b.width / 2.0,
-                b.y + b.height / 2.0,
-                -1,
-                0,
-            )
-            .unwrap();
-        self.session.flush().unwrap();
-        self.session
-            .click_xy(b.x + b.width / 2.0, b.y + b.height / 2.0)
-            .unwrap();
-        settle(&mut self.session);
+        common::click_node(&mut self.session, node);
     }
 
     fn click_keyed(&mut self, key: &str) {
@@ -108,53 +89,9 @@ impl Harness {
         self.click_node(&node);
     }
 
-    fn messages(&mut self) -> Vec<Msg> {
-        self.session
-            .document_mut()
-            .context_mut()
-            .take_program_messages()
-            .into_iter()
-            .filter_map(|m| m.downcast::<Msg>().ok().map(|m| *m))
-            .collect()
-    }
-
     fn apply_edits(&mut self) -> Vec<Msg> {
-        let msgs = self.messages();
-        let mut settings = (*self.ui.settings.get_untracked()).clone();
-        let mut remaining = Vec::new();
-        for msg in msgs {
-            match msg {
-                Msg::Edit(edit) => edit(&mut settings),
-                other => remaining.push(other),
-            }
-        }
-        let next_locale = settings
-            .general
-            .locale
-            .as_deref()
-            .and_then(Locale::from_tag)
-            .unwrap_or(Locale::ZhCn);
-        if self.ui.locale.get_untracked() != next_locale {
-            self.ui.locale.set(next_locale);
-            self.ui
-                .skins
-                .set(Arc::new(nanatype::ui::skin_rows(&self.registry, next_locale)));
-        }
-        if let Ok(loaded) = self.registry.load(&settings.skin.id) {
-            self.ui.skin.set(loaded.skin);
-        }
-        self.ui.settings.set(Arc::new(settings));
-        settle(&mut self.session);
-        remaining
+        common::apply_edits_and_sync(self.ui, &self.registry, &mut self.session)
     }
-}
-
-fn settle(session: &mut RuntimeAgentSession) {
-    static CLOCK: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-    let now = Duration::from_secs(CLOCK.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
-    session.document_mut().context_mut().advance_animations(now);
-    session.document_mut().sync_presentation_clock(now);
-    session.flush().unwrap();
 }
 
 #[test]
@@ -164,32 +101,36 @@ fn onboarding_coach_strip_collapses_when_done() {
         false,
         false,
         INPUT_SIZE.0 as u32,
-        (INPUT_SIZE.1 + ONBOARDING_BAR_H) as u32,
+        INPUT_SIZE.1 as u32,
         input::input_window,
     );
-    assert_eq!(input::desired_extra_height(h.ui), ONBOARDING_BAR_H);
     let strip = h.keyed("input-onboarding").bounds;
-    let toolbar = h.keyed("input-toolbar").bounds;
-    assert!(strip.height > 0.0 && strip.y + strip.height <= toolbar.y + 0.5);
+    let composer = h.keyed("input-composer-card").bounds;
+    assert!(strip.height > 0.0 && strip.y + strip.height <= composer.y + 0.5);
 
     h.click_keyed("onboard-skip-button");
     h.apply_edits();
 
     assert!(h.ui.settings.with_untracked(|s| s.general.onboarding_done));
-    assert_eq!(h.ui.settings.with_untracked(|s| s.general.onboarding_step), 0);
-    assert_eq!(input::desired_extra_height(h.ui), 0.0);
-    assert_eq!(nanatype::ui::effective_input_popup(h.ui), InputPopupPanel::None);
+    assert_eq!(
+        h.ui.settings.with_untracked(|s| s.general.onboarding_step),
+        0
+    );
+    assert_eq!(
+        nanatype::ui::effective_input_popup(h.ui),
+        InputPopupPanel::None
+    );
     assert!(h.maybe_keyed("input-onboarding").is_none());
 }
 
 #[test]
 fn onboarding_four_steps_guide_real_input_controls_and_popups() {
-    let (w, h_px) = (INPUT_SIZE.0 as u32, (INPUT_SIZE.1 + ONBOARDING_BAR_H) as u32);
+    let (w, h_px) = (INPUT_SIZE.0 as u32, INPUT_SIZE.1 as u32);
     let mut h = Harness::new(Locale::ZhCn, false, false, w, h_px, input::input_window);
 
-    // Coach strip & workbench fit cleanly above toolbar without clipping.
+    // Coach strip & workbench fit cleanly inside the IM window without clipping.
     let strip = h.keyed("input-onboarding");
-    assert!(strip.bounds.width > 200.0 && strip.bounds.height <= ONBOARDING_BAR_H + 0.5);
+    assert!(strip.bounds.width > 200.0 && strip.bounds.height > 0.0);
     assert!(strip.bounds.x + strip.bounds.width <= w as f32 + 0.5);
 
     // Language switcher inside the coach strip updates s.general.locale.
@@ -210,13 +151,8 @@ fn onboarding_four_steps_guide_real_input_controls_and_popups() {
     let msgs = h.apply_edits();
     assert!(
         msgs.iter()
-            .any(|m| matches!(m, Msg::Editor(EditorMsg::Command(_)) | Msg::Editor(EditorMsg::Markup(_)))),
-        "expected EditorMsg insert for sample fill"
-    );
-    assert!(
-        msgs.iter()
-            .any(|m| matches!(m, Msg::Window(WindowMsg::Show(WindowKind::Input)))),
-        "expected Show(Input) focus message"
+            .any(|m| matches!(m, Msg::Core(Cmd::SendMarkup(_)))),
+        "expected Cmd::SendMarkup for sample fill"
     );
     let parsed = nanatype_markup::parse("Hello stream!");
     let mut view = DisplayView::empty(Entrance {
@@ -233,8 +169,11 @@ fn onboarding_four_steps_guide_real_input_controls_and_popups() {
     // Step 1 (Appearance): clicking real bottom `外观` capsule opens Appearance popup WITHOUT dismissing coach strip.
     h.click_keyed("onboard-next-button");
     h.apply_edits();
-    assert_eq!(h.ui.onboard_step.get_untracked(), 1);
-    assert_eq!(h.ui.settings.with_untracked(|s| s.general.onboarding_step), 1);
+    assert_eq!(h.ui.onboarding.step.get_untracked(), 1);
+    assert_eq!(
+        h.ui.settings.with_untracked(|s| s.general.onboarding_step),
+        1
+    );
     assert!(h.maybe_keyed("onboard-step-1").is_some());
     assert!(h.maybe_keyed("onboard-step-done-badge").is_none());
 
@@ -244,53 +183,56 @@ fn onboarding_four_steps_guide_real_input_controls_and_popups() {
         nanatype::ui::effective_input_popup(h.ui),
         InputPopupPanel::Appearance
     );
-    assert!(h.maybe_keyed("input-onboarding").is_some());
-    assert!(h.maybe_keyed("onboard-step-done-badge").is_some());
+    assert!(h.maybe_keyed("input-onboarding-hidden").is_some());
 
-    // Appearance popup picks skin directly; Character popup edits speaker name directly.
-    let (aw, ah) = InputPopupPanel::Appearance.size();
-    let mut app_popup = Harness::new(Locale::EnUs, false, false, aw as u32, ah as u32, |ui| {
-        ui.input_popup.set(InputPopupPanel::Appearance);
-        input::popup_window(ui)
-    });
+    // Appearance popover picks skin directly; Character popover edits speaker name directly.
+    let app_box = h.keyed("input-overlay-appearance").bounds;
     for _ in 0..8 {
-        let b = app_popup.keyed("input-skin-choice-nanatype.forest").bounds;
-        if b.y >= 56.0 && b.y + b.height <= ah - 4.0 {
-            app_popup.click_node(&app_popup.keyed("input-skin-choice-nanatype.forest"));
+        let b = h.keyed("input-skin-choice-nanatype.forest").bounds;
+        if b.y >= app_box.y + 4.0 && b.y + b.height <= app_box.y + app_box.height - 4.0 {
+            h.click_node(&h.keyed("input-skin-choice-nanatype.forest"));
             break;
         }
-        app_popup.session.scroll_by(aw / 2.0, ah / 2.0, 0.0, -180.0).unwrap();
-        settle(&mut app_popup.session);
+        h.session
+            .scroll_by(
+                app_box.x + app_box.width / 2.0,
+                app_box.y + app_box.height / 2.0,
+                0.0,
+                -180.0,
+            )
+            .unwrap();
+        settle(&mut h.session);
     }
-    app_popup.apply_edits();
+    h.apply_edits();
     assert_eq!(
-        app_popup.ui.settings.with_untracked(|s| s.skin.id.clone()),
+        h.ui.settings.with_untracked(|s| s.skin.id.clone()),
         "nanatype.forest"
     );
 
-    let (cw, ch) = InputPopupPanel::Character.size();
-    let mut char_popup = Harness::new(Locale::EnUs, false, false, cw as u32, ch as u32, |ui| {
-        ui.input_popup.set(InputPopupPanel::Character);
-        input::popup_window(ui)
-    });
-    let speaker = char_popup.keyed("input-character-speaker");
-    assert!(char_popup.session.click_node(speaker.id).unwrap());
-    char_popup.session.type_text("Miku").unwrap();
-    char_popup.apply_edits();
+    h.ui.input.popup.set(InputPopupPanel::Character);
+    settle(&mut h.session);
+    let speaker = h.keyed("input-character-speaker");
+    assert!(h.session.click_node(speaker.id).unwrap());
+    h.session.type_text("Miku").unwrap();
+    h.apply_edits();
     assert_eq!(
-        char_popup
-            .ui
-            .settings
+        h.ui.settings
             .with_untracked(|s| s.general.active_character().name),
         "Miku"
     );
 
-    // Step 2 (Output): clicking real bottom `直播输出` capsule opens Output popup while keeping coach strip visible.
-    h.ui.input_popup.set(InputPopupPanel::None);
+    // Step 2 (Output): clicking real top `直播` capsule opens Output popover while keeping coach strip state.
+    h.ui.input.popup.set(InputPopupPanel::None);
+    settle(&mut h.session);
+    assert!(h.maybe_keyed("input-onboarding").is_some());
+    assert!(h.maybe_keyed("onboard-step-done-badge").is_some());
     h.click_keyed("onboard-next-button");
     h.apply_edits();
-    assert_eq!(h.ui.onboard_step.get_untracked(), 2);
-    assert_eq!(h.ui.settings.with_untracked(|s| s.general.onboarding_step), 2);
+    assert_eq!(h.ui.onboarding.step.get_untracked(), 2);
+    assert_eq!(
+        h.ui.settings.with_untracked(|s| s.general.onboarding_step),
+        2
+    );
     assert!(h.maybe_keyed("onboard-step-2").is_some());
     assert!(h.maybe_keyed("onboard-step-done-badge").is_none());
 
@@ -300,32 +242,28 @@ fn onboarding_four_steps_guide_real_input_controls_and_popups() {
         nanatype::ui::effective_input_popup(h.ui),
         InputPopupPanel::Output
     );
-    assert!(h.maybe_keyed("input-onboarding").is_some());
-    assert!(h.maybe_keyed("onboard-step-done-badge").is_some());
+    assert!(h.maybe_keyed("input-onboarding-hidden").is_some());
 
-    // Output popup toggles real Spout output and Desktop Display overlay.
-    let (ow, oh) = InputPopupPanel::Output.size();
-    let mut out_popup = Harness::new(Locale::EnUs, false, false, ow as u32, oh as u32, |ui| {
-        ui.input_popup.set(InputPopupPanel::Output);
-        input::popup_window(ui)
-    });
-    out_popup.click_keyed("input-output-spout-toggle");
-    out_popup.apply_edits();
-    assert!(out_popup.ui.settings.with_untracked(|s| s.output.display.enabled));
-    out_popup.click_keyed("input-output-display-toggle");
-    out_popup.apply_edits();
-    assert!(
-        out_popup
-            .ui
-            .settings
-            .with_untracked(|s| s.overlays.display.visible)
-    );
+    // Output popover toggles real Spout output and Desktop Display overlay.
+    h.click_keyed("input-output-spout-toggle");
+    h.apply_edits();
+    assert!(h.ui.settings.with_untracked(|s| s.output.display.enabled));
+    assert!(h.ui.settings.with_untracked(|s| s.overlays.display.visible));
+    h.click_keyed("input-output-display-toggle");
+    h.apply_edits();
+    assert!(!h.ui.settings.with_untracked(|s| s.overlays.display.visible));
+    h.click_keyed("input-output-display-toggle");
+    h.apply_edits();
+    assert!(h.ui.settings.with_untracked(|s| s.overlays.display.visible));
 
     // Step 3 (Tools & More): clicking real top toolbar Stickers button sets completion badge.
-    h.ui.input_popup.set(InputPopupPanel::None);
+    h.ui.input.popup.set(InputPopupPanel::None);
+    settle(&mut h.session);
+    assert!(h.maybe_keyed("input-onboarding").is_some());
+    assert!(h.maybe_keyed("onboard-step-done-badge").is_some());
     h.click_keyed("onboard-next-button");
     h.apply_edits();
-    assert_eq!(h.ui.onboard_step.get_untracked(), 3);
+    assert_eq!(h.ui.onboarding.step.get_untracked(), 3);
     assert!(h.maybe_keyed("onboard-step-3").is_some());
     assert!(h.maybe_keyed("onboard-step-done-badge").is_none());
 
@@ -335,29 +273,38 @@ fn onboarding_four_steps_guide_real_input_controls_and_popups() {
         nanatype::ui::effective_input_popup(h.ui),
         InputPopupPanel::Stickers
     );
-    assert!(h.maybe_keyed("onboard-step-done-badge").is_some());
+    assert!(h.maybe_keyed("input-onboarding-hidden").is_some());
+    assert_ne!(h.ui.onboarding.completed.get_untracked() & (1 << 3), 0);
 
     // Back & Next & Complete.
+    h.ui.input.popup.set(InputPopupPanel::None);
+    settle(&mut h.session);
+    assert!(h.maybe_keyed("onboard-step-done-badge").is_some());
     h.click_keyed("onboard-back-button");
     h.apply_edits();
-    assert_eq!(h.ui.onboard_step.get_untracked(), 2);
+    assert_eq!(h.ui.onboarding.step.get_untracked(), 2);
     h.click_keyed("onboard-next-button");
     h.apply_edits();
-    assert_eq!(h.ui.onboard_step.get_untracked(), ONBOARDING_STEPS - 1);
+    assert_eq!(h.ui.onboarding.step.get_untracked(), ONBOARDING_STEPS - 1);
 
     h.click_keyed("onboard-next-button");
     h.apply_edits();
     assert!(h.ui.settings.with_untracked(|s| s.general.onboarding_done));
-    assert_eq!(h.ui.settings.with_untracked(|s| s.general.onboarding_step), 0);
-    assert_eq!(input::desired_extra_height(h.ui), 0.0);
-    assert_eq!(nanatype::ui::effective_input_popup(h.ui), InputPopupPanel::None);
+    assert_eq!(
+        h.ui.settings.with_untracked(|s| s.general.onboarding_step),
+        0
+    );
+    assert_eq!(
+        nanatype::ui::effective_input_popup(h.ui),
+        InputPopupPanel::None
+    );
     assert!(h.maybe_keyed("input-onboarding").is_none());
 }
 
 #[test]
 fn playbook_overlay_and_settings_render_all_seven_cards_and_dispatch_actions() {
     let mut h = Harness::new(Locale::ZhCn, false, true, 640, 560, |ui| {
-        ui.input_popup.set(InputPopupPanel::Playbook);
+        ui.input.popup.set(InputPopupPanel::Playbook);
         playbook::overlay_panel(ui)
     });
 
@@ -393,19 +340,20 @@ fn playbook_overlay_and_settings_render_all_seven_cards_and_dispatch_actions() {
     // Card 1: Stickers popup + Assets settings
     scroll_and_click(&mut h, "playbook-action-stickers-drawer");
     let msgs = h.apply_edits();
-    assert_eq!(h.ui.input_popup.get_untracked(), InputPopupPanel::Stickers);
+    assert_eq!(h.ui.input.popup.get_untracked(), InputPopupPanel::Stickers);
     assert!(msgs.iter().any(|m| matches!(
         m,
         Msg::Window(WindowMsg::SetInputPopup(InputPopupPanel::Stickers))
     )));
 
-    h.ui.input_popup.set(InputPopupPanel::Playbook);
+    h.ui.input.popup.set(InputPopupPanel::Playbook);
     settle(&mut h.session);
     scroll_and_click(&mut h, "playbook-action-stickers-settings");
     let msgs = h.apply_edits();
-    assert!(msgs
-        .iter()
-        .any(|m| matches!(m, Msg::Window(WindowMsg::SettingsTarget { .. }))));
+    assert!(
+        msgs.iter()
+            .any(|m| matches!(m, Msg::Window(WindowMsg::SettingsTarget { .. })))
+    );
 
     // Card 2: Play sample markup + Effects popup
     scroll_and_click(&mut h, "playbook-action-effects-sample");
@@ -420,14 +368,14 @@ fn playbook_overlay_and_settings_render_all_seven_cards_and_dispatch_actions() {
 
     scroll_and_click(&mut h, "playbook-action-effects-drawer");
     let msgs = h.apply_edits();
-    assert_eq!(h.ui.input_popup.get_untracked(), InputPopupPanel::Effects);
+    assert_eq!(h.ui.input.popup.get_untracked(), InputPopupPanel::Effects);
     assert!(msgs.iter().any(|m| matches!(
         m,
         Msg::Window(WindowMsg::SetInputPopup(InputPopupPanel::Effects))
     )));
 
     // Card 3: Danmaku Chat pane + Platforms settings
-    h.ui.input_popup.set(InputPopupPanel::Playbook);
+    h.ui.input.popup.set(InputPopupPanel::Playbook);
     settle(&mut h.session);
     scroll_and_click(&mut h, "playbook-action-danmaku-window");
     let msgs = h.apply_edits();
@@ -435,22 +383,25 @@ fn playbook_overlay_and_settings_render_all_seven_cards_and_dispatch_actions() {
 
     scroll_and_click(&mut h, "playbook-action-danmaku-settings");
     let msgs = h.apply_edits();
-    assert!(msgs
-        .iter()
-        .any(|m| matches!(m, Msg::Window(WindowMsg::SettingsTarget { .. }))));
+    assert!(
+        msgs.iter()
+            .any(|m| matches!(m, Msg::Window(WindowMsg::SettingsTarget { .. })))
+    );
 
     // Card 4: Speech toggle + Voice settings
     scroll_and_click(&mut h, "playbook-action-voice-toggle");
     let msgs = h.apply_edits();
-    assert!(msgs
-        .iter()
-        .any(|m| matches!(m, Msg::Speech(SpeechMsg::Toggle))));
+    assert!(
+        msgs.iter()
+            .any(|m| matches!(m, Msg::Speech(SpeechMsg::Toggle)))
+    );
 
     scroll_and_click(&mut h, "playbook-action-voice-settings");
     let msgs = h.apply_edits();
-    assert!(msgs
-        .iter()
-        .any(|m| matches!(m, Msg::Window(WindowMsg::SettingsTarget { .. }))));
+    assert!(
+        msgs.iter()
+            .any(|m| matches!(m, Msg::Window(WindowMsg::SettingsTarget { .. })))
+    );
 
     // Card 5: Script window + Script import
     scroll_and_click(&mut h, "playbook-action-script-window");
@@ -459,44 +410,54 @@ fn playbook_overlay_and_settings_render_all_seven_cards_and_dispatch_actions() {
         h.ui.settings.with_untracked(|s| s.general.input_mode),
         InputMode::Script
     );
-    assert!(msgs
-        .iter()
-        .any(|m| matches!(m, Msg::Window(WindowMsg::Show(WindowKind::Script)))));
+    assert!(
+        msgs.iter()
+            .any(|m| matches!(m, Msg::Window(WindowMsg::Show(WindowKind::Script))))
+    );
 
     scroll_and_click(&mut h, "playbook-action-script-import");
     let msgs = h.apply_edits();
-    assert!(msgs
-        .iter()
-        .any(|m| matches!(m, Msg::Script(ScriptMsg::OpenImport { edit: false }))));
+    assert!(
+        msgs.iter()
+            .any(|m| matches!(m, Msg::Script(ScriptMsg::OpenImport { edit: false })))
+    );
 
     // Card 6: Avatar integrations settings
     scroll_and_click(&mut h, "playbook-action-avatar-settings");
     let msgs = h.apply_edits();
-    assert!(msgs
-        .iter()
-        .any(|m| matches!(m, Msg::Window(WindowMsg::SettingsTarget { .. }))));
+    assert!(
+        msgs.iter()
+            .any(|m| matches!(m, Msg::Window(WindowMsg::SettingsTarget { .. })))
+    );
 
     // Card 7: Quick summon + Profiles settings
     scroll_and_click(&mut h, "playbook-action-quick-summon");
     let msgs = h.apply_edits();
-    assert!(msgs
-        .iter()
-        .any(|m| matches!(m, Msg::Hotkey(GlobalAction::QuickInput))));
+    assert!(
+        msgs.iter()
+            .any(|m| matches!(m, Msg::Hotkey(GlobalAction::QuickInput)))
+    );
 
     scroll_and_click(&mut h, "playbook-action-profiles-settings");
     let msgs = h.apply_edits();
-    assert!(msgs
-        .iter()
-        .any(|m| matches!(m, Msg::Window(WindowMsg::SettingsTarget { .. }))));
+    assert!(
+        msgs.iter()
+            .any(|m| matches!(m, Msg::Window(WindowMsg::SettingsTarget { .. })))
+    );
 
     // Close button clears input_popup
-    h.ui.input_popup.set(InputPopupPanel::Playbook);
+    h.ui.input.popup.set(InputPopupPanel::Playbook);
     settle(&mut h.session);
     h.click_keyed("playbook-close");
-    assert_eq!(h.ui.input_popup.get_untracked(), InputPopupPanel::None);
+    h.apply_edits();
+    assert_eq!(h.ui.input.popup.get_untracked(), InputPopupPanel::None);
 
     // Settings view card grid across themes/locales
-    for (locale, dark) in [(Locale::ZhCn, false), (Locale::EnUs, true), (Locale::JaJp, false)] {
+    for (locale, dark) in [
+        (Locale::ZhCn, false),
+        (Locale::EnUs, true),
+        (Locale::JaJp, false),
+    ] {
         let s = Harness::new(locale, dark, true, 720, 640, playbook::settings_view);
         let root = s.keyed("playbook-settings-view");
         assert!(root.bounds.width <= 720.5);
@@ -510,15 +471,18 @@ fn empty_state_cards_render_without_clipping_across_locales_and_themes() {
     for locale in Locale::ALL {
         for dark in [false, true] {
             let mut h = Harness::new(locale, dark, true, 360, 720, |ui| {
-                widget(
-                    ScrollView::new(ScrollAxes::Vertical).with_layout(|l| {
-                        l.width = Some(LengthSpec::Fill);
-                        l.height = Some(LengthSpec::Fill);
-                    }),
-                )
+                widget(ScrollView::new(ScrollAxes::Vertical).with_layout(|l| {
+                    l.width = Some(LengthSpec::Fill);
+                    l.height = Some(LengthSpec::Fill);
+                }))
                 .children(
                     widget(Stack::column(0.0).width(LengthSpec::Fill)).children((
-                        empty_state::card(ui, ti::INFO_CIRCLE, "empty-stickers-title", "empty-stickers-body"),
+                        empty_state::card(
+                            ui,
+                            ti::INFO_CIRCLE,
+                            "empty-stickers-title",
+                            "empty-stickers-body",
+                        ),
                         empty_state::card_with_action(
                             ui,
                             ti::SPARKLES,
@@ -553,4 +517,88 @@ fn empty_state_cards_render_without_clipping_across_locales_and_themes() {
             assert!(msgs.iter().any(|m| matches!(m, Msg::PlaySample)));
         }
     }
+}
+
+#[test]
+fn onboarding_step_completion_badge_persists_after_closing_popup() {
+    let mut h = Harness::new(
+        Locale::ZhCn,
+        false,
+        false,
+        INPUT_SIZE.0 as u32,
+        INPUT_SIZE.1 as u32,
+        input::input_window,
+    );
+    for _ in 0..3 {
+        h.click_keyed("onboard-next-button");
+        h.apply_edits();
+    }
+    assert_eq!(h.ui.onboarding.step.get_untracked(), 3);
+    assert!(h.maybe_keyed("onboard-step-done-badge").is_none());
+
+    h.click_keyed("input-tb-stickers");
+    h.apply_edits();
+    assert_eq!(
+        nanatype::ui::effective_input_popup(h.ui),
+        InputPopupPanel::Stickers
+    );
+    assert!(h.maybe_keyed("input-onboarding-hidden").is_some());
+    assert_ne!(h.ui.onboarding.completed.get_untracked() & (1 << 3), 0);
+
+    // Closing the popup leaves the completion badge visible for step 3.
+    let close_msg = InputPopupPanel::None.show_msg();
+    common::apply_ui_msgs(h.ui, vec![close_msg]);
+    settle(&mut h.session);
+    assert_eq!(
+        nanatype::ui::effective_input_popup(h.ui),
+        InputPopupPanel::None
+    );
+    assert!(
+        h.maybe_keyed("onboard-step-done-badge").is_some(),
+        "step completion badge should persist after closing popup"
+    );
+}
+
+#[test]
+fn restarting_onboarding_in_progress_resets_step_and_completed_mask() {
+    let mut h = Harness::new(
+        Locale::ZhCn,
+        false,
+        false,
+        INPUT_SIZE.0 as u32,
+        INPUT_SIZE.1 as u32,
+        input::input_window,
+    );
+    for _ in 0..3 {
+        h.click_keyed("onboard-next-button");
+        h.apply_edits();
+    }
+    h.click_keyed("input-tb-stickers");
+    h.apply_edits();
+    assert_eq!(h.ui.onboarding.step.get_untracked(), 3);
+    assert_ne!(h.ui.onboarding.completed.get_untracked() & (1 << 3), 0);
+
+    common::apply_ui_msgs(h.ui, vec![InputPopupPanel::None.show_msg()]);
+    settle(&mut h.session);
+    h.click_keyed("input-status-settings");
+    h.apply_edits();
+    assert_eq!(
+        nanatype::ui::effective_input_popup(h.ui),
+        InputPopupPanel::QuickSettings
+    );
+
+    h.click_keyed("input-quick-reopen-onboarding");
+    h.apply_edits();
+
+    assert_eq!(
+        nanatype::ui::effective_input_popup(h.ui),
+        InputPopupPanel::None
+    );
+    assert_eq!(h.ui.onboarding.step.get_untracked(), 0);
+    assert_eq!(h.ui.onboarding.completed.get_untracked(), 0);
+    assert!(h.ui.settings.with_untracked(|s| !s.general.onboarding_done
+        && s.general.onboarding_step == 0
+        && s.overlays.display.visible));
+    assert!(h.maybe_keyed("input-onboarding").is_some());
+    assert!(h.maybe_keyed("onboard-step-done-badge").is_none());
 }

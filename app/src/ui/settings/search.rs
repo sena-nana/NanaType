@@ -127,21 +127,31 @@ const ENTRIES: &[Entry] = &[
         advanced: false,
     },
     Entry {
-        id: "input-skin-preview",
-        title_key: "input-skin-preview",
-        hint_key: Some("input-skin-preview-hint"),
-        subtab_key: Some("settings-subtab-typing"),
-        aliases: "skin preview wysiwyg editor 皮肤预览 所见即所得 预览 皮膚預覽 スキンプレビュー",
-        page: Page::TypingHotkeys,
-        subtab: 0,
-        advanced: false,
-    },
-    Entry {
         id: "general-mode",
         title_key: "general-mode",
         hint_key: Some("mode-script-hint"),
         subtab_key: Some("settings-subtab-typing"),
         aliases: "input mode compose mirror script 输入模式 编辑 镜像 台本 脚本 入力モード 台本",
+        page: Page::TypingHotkeys,
+        subtab: 0,
+        advanced: false,
+    },
+    Entry {
+        id: "general-input-opacity",
+        title_key: "general-input-opacity",
+        hint_key: Some("general-input-opacity-hint"),
+        subtab_key: Some("settings-subtab-typing"),
+        aliases: "input window opacity transparency 输入窗口 透明度 不透明度 入力ウィンドウ",
+        page: Page::TypingHotkeys,
+        subtab: 0,
+        advanced: false,
+    },
+    Entry {
+        id: "general-input-edge-snap",
+        title_key: "general-input-edge-snap",
+        hint_key: Some("general-input-edge-snap-hint"),
+        subtab_key: Some("settings-subtab-typing"),
+        aliases: "snap edge dock screen margin 吸附 边缘 对齐 画面端 スナップ",
         page: Page::TypingHotkeys,
         subtab: 0,
         advanced: false,
@@ -212,7 +222,27 @@ const ENTRIES: &[Entry] = &[
         title_key: "settings-subtab-skins",
         hint_key: None,
         subtab_key: Some("settings-subtab-skins"),
-        aliases: "skin theme library override color overflow 皮肤 皮肤库 个性化 スキン",
+        aliases: "skin theme library override color font overflow 皮肤 皮肤库 个性化 字体 スキン",
+        page: Page::LookPlayback,
+        subtab: 0,
+        advanced: false,
+    },
+    Entry {
+        id: "font-import",
+        title_key: "font-import",
+        hint_key: None,
+        subtab_key: Some("settings-subtab-skins"),
+        aliases: "font family typeface ttf otf 字体 字体导入 フォント",
+        page: Page::LookPlayback,
+        subtab: 0,
+        advanced: false,
+    },
+    Entry {
+        id: "skins-single-line",
+        title_key: "skins-single-line",
+        hint_key: Some("skins-single-line-hint"),
+        subtab_key: Some("settings-subtab-skins"),
+        aliases: "single line subtitle ticker bar 单行 字幕 字幕条 一行 テロップ",
         page: Page::LookPlayback,
         subtab: 0,
         advanced: false,
@@ -242,9 +272,49 @@ const ENTRIES: &[Entry] = &[
         title_key: "settings-subtab-playback",
         hint_key: None,
         subtab_key: Some("settings-subtab-playback"),
-        aliases: "playback typing speed entrance sound pack volume keystroke 播放 打字机 速度 音效 音量 按键音 再生 効果音",
+        aliases: "playback typing speed entrance flow queue 播放 打字机 速度 入场 流转 排队 再生",
         page: Page::LookPlayback,
         subtab: 1,
+        advanced: false,
+    },
+    Entry {
+        id: "playback-reduced",
+        title_key: "playback-reduced",
+        hint_key: None,
+        subtab_key: Some("settings-subtab-playback"),
+        aliases: "reduced motion animation 减少动态 减少动态效果 减弱动画 モーション",
+        page: Page::LookPlayback,
+        subtab: 1,
+        advanced: false,
+    },
+    Entry {
+        id: "sound",
+        title_key: "settings-subtab-sound",
+        hint_key: Some("sound-pack-hint"),
+        subtab_key: Some("settings-subtab-sound"),
+        aliases: "sound audio typing sound pack keystroke mechanical bubble volume device overlap 声音 打字音 打字音效 音效 音效包 按键音 机械键盘 气泡 音量 输出设备 防重叠 聲音 按鍵音 機械鍵盤 氣泡 防重疊 サウンド タイプ音 効果音 キー音 メカニカル 泡 重なり防止",
+        page: Page::LookPlayback,
+        subtab: 2,
+        advanced: false,
+    },
+    Entry {
+        id: "keystroke-sound",
+        title_key: "playback-keystroke",
+        hint_key: Some("playback-keystroke-hint"),
+        subtab_key: Some("settings-subtab-sound"),
+        aliases: "keystroke mechanical bubble keyboard typing sound 输入按键音 按键音 打字音 键盘音 机械键盘 气泡 輸入按鍵音 按鍵音 機械鍵盤 氣泡 キー音 タイプ音",
+        page: Page::LookPlayback,
+        subtab: 2,
+        advanced: false,
+    },
+    Entry {
+        id: "sound-prevent-overlap",
+        title_key: "playback-sound-prevent-overlap",
+        hint_key: Some("playback-sound-prevent-overlap-hint"),
+        subtab_key: Some("settings-subtab-sound"),
+        aliases: "overlap choke fade typing keystroke 防重叠 重叠 淡出 防重疊 重疊 重なり防止 フェードアウト",
+        page: Page::LookPlayback,
+        subtab: 2,
         advanced: false,
     },
     Entry {
@@ -254,7 +324,7 @@ const ENTRIES: &[Entry] = &[
         subtab_key: Some("settings-subtab-windows"),
         aliases: "window display history danmaku lock on top size reset 窗口 展示框 锁定 穿透 置顶 尺寸 ウィンドウ ロック",
         page: Page::LookPlayback,
-        subtab: 2,
+        subtab: 3,
         advanced: false,
     },
     Entry {
@@ -264,7 +334,7 @@ const ENTRIES: &[Entry] = &[
         subtab_key: Some("settings-subtab-windows"),
         aliases: "chroma green background transparent capture 捕获背景 色键 绿幕 透明 クロマキー",
         page: Page::LookPlayback,
-        subtab: 2,
+        subtab: 3,
         advanced: true,
     },
     Entry {
@@ -274,7 +344,7 @@ const ENTRIES: &[Entry] = &[
         subtab_key: Some("settings-subtab-windows"),
         aliases: "vertical text name side 竖排文字 竖排姓名框 縦書き",
         page: Page::LookPlayback,
-        subtab: 2,
+        subtab: 3,
         advanced: true,
     },
     // Assets & Voice
@@ -323,20 +393,30 @@ const ENTRIES: &[Entry] = &[
         title_key: "speech-input",
         hint_key: Some("speech-background-hint"),
         subtab_key: Some("settings-subtab-voice"),
-        aliases: "voice speech dictation mic tts read aloud 语音 语音输入 麦克风 朗读 音声 読み上げ",
+        aliases: "voice speech dictation mic 语音 语音输入 麦克风 音声 認識",
         page: Page::AssetsVoice,
         subtab: 1,
         advanced: false,
     },
     Entry {
         id: "speech-model",
-        title_key: "speech-model",
-        hint_key: Some("speech-model-hint"),
+        title_key: "speech-preset",
+        hint_key: Some("speech-preset-hint"),
         subtab_key: Some("settings-subtab-voice"),
-        aliases: "whisper ggml offline model 离线模型 模型文件 音声モデル",
+        aliases: "sensevoice qwen3-asr whisper ggml offline model 离线模型 模型文件 音声モデル",
         page: Page::AssetsVoice,
         subtab: 1,
-        advanced: true,
+        advanced: false,
+    },
+    Entry {
+        id: "tts",
+        title_key: "tts",
+        hint_key: Some("tts-enabled-hint"),
+        subtab_key: Some("settings-subtab-voice"),
+        aliases: "tts read aloud voice rate volume speak 朗读 配音 语速 音声 読み上げ",
+        page: Page::AssetsVoice,
+        subtab: 1,
+        advanced: false,
     },
     // Danmaku & History
     Entry {
@@ -345,6 +425,26 @@ const ENTRIES: &[Entry] = &[
         hint_key: None,
         subtab_key: Some("settings-subtab-platforms"),
         aliases: "bilibili twitch blivechat laplace comet danmaku 直播平台 b站 弹幕 弹幕姬 彗星号 配信 コメント",
+        page: Page::DanmakuHistory,
+        subtab: 0,
+        advanced: false,
+    },
+    Entry {
+        id: "bilibili",
+        title_key: "settings-bilibili",
+        hint_key: None,
+        subtab_key: Some("settings-subtab-platforms"),
+        aliases: "bilibili blivechat laplace b站 弹幕 弹幕姬 ライブチャット",
+        page: Page::DanmakuHistory,
+        subtab: 0,
+        advanced: false,
+    },
+    Entry {
+        id: "twitch",
+        title_key: "settings-twitch",
+        hint_key: Some("tw-channel-hint"),
+        subtab_key: Some("settings-subtab-platforms"),
+        aliases: "twitch chat oauth channel 频道 聊天",
         page: Page::DanmakuHistory,
         subtab: 0,
         advanced: false,
@@ -450,24 +550,79 @@ const ENTRIES: &[Entry] = &[
         subtab: 2,
         advanced: false,
     },
+    Entry {
+        id: "lyrics-mode",
+        title_key: "settings-subtab-lyrics",
+        hint_key: Some("lyrics-enabled-hint"),
+        subtab_key: Some("settings-subtab-lyrics"),
+        aliases: "lyrics smtc lrc music lrclib netease qq song 歌词 歌词模式 音樂 歌詞",
+        page: Page::StreamExtend,
+        subtab: 3,
+        advanced: false,
+    },
+    Entry {
+        id: "lyrics-sources",
+        title_key: "lyrics-section-sources",
+        hint_key: Some("lyrics-local-dir-hint"),
+        subtab_key: Some("settings-subtab-lyrics"),
+        aliases: "lrc folder local lrclib netease qqmusic cache 本地歌词 歌词源 缓存",
+        page: Page::StreamExtend,
+        subtab: 3,
+        advanced: false,
+    },
+    Entry {
+        id: "lyrics-players",
+        title_key: "lyrics-section-filtering",
+        hint_key: Some("lyrics-filter-browsers-hint"),
+        subtab_key: Some("settings-subtab-lyrics"),
+        aliases: "player smtc browser block pin 播放器 浏览器 屏蔽 锁定",
+        page: Page::StreamExtend,
+        subtab: 3,
+        advanced: false,
+    },
     // About
+    Entry {
+        id: "playbook",
+        title_key: "playbook-title",
+        hint_key: Some("playbook-subtitle"),
+        subtab_key: None,
+        aliases: "playbook guide tutorial tips 玩法指南 教程 新手 引导 ガイド",
+        page: Page::General,
+        subtab: 0,
+        advanced: false,
+    },
     Entry {
         id: "about",
         title_key: "settings-about",
         hint_key: Some("about-logs-hint"),
         subtab_key: None,
-        aliases: "about version logs diagnostics onboarding 关于 版本 日志 诊断 新手引导 バージョン",
+        aliases: "about version check update logs diagnostics onboarding 关于 版本 检查更新 日志 诊断 新手引导 バージョン",
         page: Page::About,
         subtab: 0,
         advanced: false,
     },
 ];
 
+fn entry_available(entry: &Entry) -> bool {
+    match entry.id {
+        "general-updates" => crate::UPDATES,
+        "output-performance" => cfg!(windows),
+        _ => true,
+    }
+}
+
+fn effective_hint(entry: &Entry) -> Option<&'static str> {
+    if entry.id == "output-obs" && cfg!(target_os = "macos") {
+        Some("output-spout-name-hint-syphon")
+    } else {
+        entry.hint_key
+    }
+}
+
 fn matches(ui: Ui, entry: &Entry, tokens: &[&str]) -> bool {
     let locale = ui.locale.get_untracked();
     let title = I18N.t_in(locale, entry.title_key).to_lowercase();
-    let hint = entry
-        .hint_key
+    let hint = effective_hint(entry)
         .map(|k| I18N.t_in(locale, k).to_lowercase())
         .unwrap_or_default();
     let page = I18N.t_in(locale, entry.page.label_key()).to_lowercase();
@@ -490,7 +645,7 @@ pub(super) fn results_page(ui: Ui, query: &str) -> AnyView {
     let tokens: Vec<&str> = lower.split_whitespace().collect();
     let hits: Vec<&Entry> = ENTRIES
         .iter()
-        .filter(|e| tokens.is_empty() || matches(ui, e, &tokens))
+        .filter(|e| entry_available(e) && (tokens.is_empty() || matches(ui, e, &tokens)))
         .collect();
 
     if hits.is_empty() {
@@ -511,7 +666,7 @@ pub(super) fn results_page(ui: Ui, query: &str) -> AnyView {
                 None => page_label,
             };
             let title = ui.now_t(entry.title_key);
-            let hint_line = entry.hint_key.map(|k| ui.now_t(k));
+            let hint_line = effective_hint(entry).map(|k| ui.now_t(k));
             let adv_badge = entry.advanced.then(|| {
                 widget(
                     StatusBadge::new(ui.now_t("settings-advanced-title"), StatusTone::Info)
@@ -520,26 +675,22 @@ pub(super) fn results_page(ui: Ui, query: &str) -> AnyView {
                 .into_any()
             });
             let mut item = ListItem::new(title.clone()).auto_height(true);
-            {
-                let l = std::sync::Arc::make_mut(&mut item.style.layout);
-                l.padding_left = Some(LengthSpec::Px(kit::inset::CARD));
-                l.padding_right = Some(LengthSpec::Px(kit::inset::CARD));
-                l.padding_top = Some(LengthSpec::Px(kit::inset::ROW_Y));
-                l.padding_bottom = Some(LengthSpec::Px(kit::inset::ROW_Y));
-            }
+            item.style.padding_step = Some([kit::inset::step::CARD, kit::inset::step::ROW_Y]);
+            let id = entry.id;
             let page = entry.page;
             let subtab = entry.subtab;
             let advanced = entry.advanced;
             widget(item)
                 .key(format!("settings-search-result-{}", entry.id))
                 .leading(
-                    widget(IconGlyph::new(page.icon()).size(icon::MD))
-                        .bind(|g: &mut IconGlyph| {
+                    widget(IconGlyph::new(page.icon()).size(icon::MD).decorative()).bind(
+                        |g: &mut IconGlyph| {
                             g.style.foreground = Some(SemanticColorRole::Accent);
-                        }),
+                        },
+                    ),
                 )
                 .content(
-                    widget(kit::grow_column(gap::HAIR)).children((
+                    widget(kit::grow_column_step(gap::step::TIGHT)).children((
                         widget(
                             Stack::row(0.0)
                                 .gap_step(gap::step::TIGHT)
@@ -556,13 +707,7 @@ pub(super) fn results_page(ui: Ui, query: &str) -> AnyView {
                                 .style(Type::Caption.style())
                                 .color(SemanticColorRole::AccentOnSoft),
                         ),
-                        hint_line.map(|h| {
-                            widget(
-                                Text::new(h)
-                                    .style(Type::Caption.style())
-                                    .color(SemanticColorRole::Muted),
-                            )
-                        }),
+                        hint_line.map(|h| widget(Type::Caption.text(h))),
                     )),
                 )
                 .trailing(widget(
@@ -572,12 +717,25 @@ pub(super) fn results_page(ui: Ui, query: &str) -> AnyView {
                         .decorative(),
                 ))
                 .on_cx(move |_, _: &Activate, cx| {
-                    ui.page.set(page);
-                    ui.settings_subtab.set(subtab);
-                    ui.settings_advanced_open.set(advanced);
-                    ui.playbook_open.set(false);
-                    ui.settings_search.set(String::new());
-                    ui.skins_library.set(false);
+                    if id == "playbook" {
+                        ui.settings_ui.search.set(String::new());
+                        ui.settings_ui.skins_library.set(false);
+                        ui.input.playbook_open.set(true);
+                        return;
+                    }
+                    if id == "twitch" {
+                        cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsPlatform(
+                            crate::ui::sources::PlatformTab::Twitch,
+                        )));
+                    } else if id == "bilibili"
+                        || (id == "comet-port"
+                            && ui.settings_ui.platform_tab.get_untracked()
+                                == crate::ui::sources::PlatformTab::Twitch)
+                    {
+                        cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsPlatform(
+                            crate::ui::sources::PlatformTab::Bilibili,
+                        )));
+                    }
                     cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
                         page,
                         subtab,
@@ -590,6 +748,6 @@ pub(super) fn results_page(ui: Ui, query: &str) -> AnyView {
 
     widget(kit::card_frame(RadiusTier::Lg).width(LengthSpec::Fill))
         .key("settings-search-results")
-        .children(kit::divided(items))
+        .children(kit::rows(items))
         .into_any()
 }

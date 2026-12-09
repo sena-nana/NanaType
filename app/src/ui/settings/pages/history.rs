@@ -6,192 +6,157 @@ use nana_ui::runtime::RichTextView;
 
 /// The viewer's scrolling height.
 const VIEWER_H: f32 = 280.0;
+/// Line height for saved transcript bodies in the chrome viewer.
+const SAVED_LINE_HEIGHT: f32 = 1.45;
 
 pub(super) fn history(ui: Ui) -> AnyView {
-    widget(Stack::column(0.0).gap_step(gap::step::SECTION))
-        .children((
-            section(
-                ui,
-                "",
-                vec![
-                    row_tip(
+    crate::ui::kit::sections((
+        section(
+            ui,
+            "",
+            vec![
+                row_tip(
+                    ui,
+                    "history-direction",
+                    "history-direction-hint",
+                    segmented(
                         ui,
-                        "history-direction",
-                        "history-direction-hint",
-                        segmented(
+                        select_keys(
                             ui,
-                            select_keys(
-                                ui,
-                                &[
-                                    ("top", "history-direction-top"),
-                                    ("bottom", "history-direction-bottom"),
-                                ],
-                            ),
-                            |s| match s.history.direction {
-                                HistoryDirection::TopToBottom => "top".into(),
-                                HistoryDirection::BottomToTop => "bottom".into(),
-                            },
+                            &[
+                                ("top", "history-direction-top"),
+                                ("bottom", "history-direction-bottom"),
+                            ],
+                        ),
+                        |s| match s.history.direction {
+                            HistoryDirection::TopToBottom => "top".into(),
+                            HistoryDirection::BottomToTop => "bottom".into(),
+                        },
+                        |s, v| {
+                            s.history.direction = if v == "bottom" {
+                                HistoryDirection::BottomToTop
+                            } else {
+                                HistoryDirection::TopToBottom
+                            }
+                        },
+                    ),
+                ),
+                row(
+                    ui,
+                    "history-visible",
+                    None,
+                    number(
+                        ui,
+                        (1.0, 200.0),
+                        |s| f64::from(s.history.visible_items),
+                        |s, v| s.history.visible_items = v as u32,
+                    ),
+                ),
+                row(
+                    ui,
+                    "history-max",
+                    None,
+                    number(
+                        ui,
+                        (1.0, 5000.0),
+                        |s| f64::from(s.history.max_items),
+                        |s, v| s.history.max_items = v as u32,
+                    ),
+                ),
+                row(
+                    ui,
+                    "history-fade",
+                    Some("history-fade-hint"),
+                    slider(
+                        ui,
+                        (0.0, 300.0, 5.0),
+                        "s",
+                        |s| f64::from(s.history.fade_after_s.unwrap_or(0)),
+                        |s, v| s.history.fade_after_s = (v > 0.0).then_some(v as u32),
+                    ),
+                ),
+                toggle_row!(ui, "history-avatar", history.show_avatar),
+                toggle_row!(ui, "history-name", history.show_name),
+                toggle_row!(ui, "history-time", history.show_time),
+                row(
+                    ui,
+                    "history-session",
+                    None,
+                    confirm_icon(
+                        *ui,
+                        ti::ERASER,
+                        ui.now_t("history-clear"),
+                        ui.now_t("history-clear-confirm"),
+                        ui.now_t("history-clear"),
+                        || Msg::Core(nanatype_core::Cmd::ClearHistory),
+                    ),
+                ),
+            ],
+        ),
+        // The filters apply while chat joins the history or its own overlay.
+        section_with(
+            ui,
+            "history-chat",
+            vec![
+                (
+                    toggle_row!(ui, "history-chat-separate", history.chat.separate),
+                    None,
+                ),
+                (
+                    row(
+                        ui,
+                        "chat-filter-kinds",
+                        None,
+                        chat_filter_chips(
+                            ui,
+                            |s| &s.history.chat.filter,
+                            |s| &mut s.history.chat.filter,
+                        ),
+                    ),
+                    None,
+                ),
+                (
+                    row(
+                        ui,
+                        "chat-min-gift",
+                        None,
+                        number_unit(
+                            ui,
+                            (0.0, 10000.0),
+                            "unit-yuan",
+                            |s| f64::from(s.history.chat.filter.min_gift_coin) / 1000.0,
                             |s, v| {
-                                s.history.direction = if v == "bottom" {
-                                    HistoryDirection::BottomToTop
-                                } else {
-                                    HistoryDirection::TopToBottom
-                                }
+                                s.history.chat.filter.min_gift_coin = (v * 1000.0).round() as u32
                             },
                         ),
                     ),
+                    None,
+                ),
+                shown_if(
                     row(
                         ui,
-                        "history-visible",
+                        "danmaku-session",
                         None,
-                        number(
-                            ui,
-                            (1.0, 200.0),
-                            |s| f64::from(s.history.visible_items),
-                            |s, v| s.history.visible_items = v as u32,
-                        ),
-                    ),
-                    row(
-                        ui,
-                        "history-max",
-                        None,
-                        number(
-                            ui,
-                            (1.0, 5000.0),
-                            |s| f64::from(s.history.max_items),
-                            |s, v| s.history.max_items = v as u32,
-                        ),
-                    ),
-                    row(
-                        ui,
-                        "history-fade",
-                        Some("history-fade-hint"),
-                        slider(
-                            ui,
-                            (0.0, 300.0, 5.0),
-                            "s",
-                            |s| f64::from(s.history.fade_after_s.unwrap_or(0)),
-                            |s, v| s.history.fade_after_s = (v > 0.0).then_some(v as u32),
-                        ),
-                    ),
-                    toggle_row!(ui, "history-avatar", history.show_avatar),
-                    toggle_row!(ui, "history-name", history.show_name),
-                    toggle_row!(ui, "history-time", history.show_time),
-                    row(
-                        ui,
-                        "history-session",
-                        None,
-                        confirm(
+                        confirm_icon(
                             *ui,
-                            ui.now_t("history-clear-confirm"),
-                            ui.now_t("history-clear"),
-                            move |armed| {
-                                widget(
-                                    IconButton::new(ti::ERASER, ui.now_t("history-clear"))
-                                        .size(ControlSize::Small)
-                                        .with_tooltip(ui.now_t("history-clear")),
-                                )
-                                .on(move |_: &Activate| armed.set(true))
-                                .into_any()
-                            },
-                            || Msg::Core(nanatype_core::Cmd::ClearHistory),
+                            ti::ERASER,
+                            ui.now_t("danmaku-clear"),
+                            ui.now_t("danmaku-clear-confirm"),
+                            ui.now_t("danmaku-clear"),
+                            || Msg::Core(nanatype_core::Cmd::ClearDanmaku),
                         ),
                     ),
-                ],
-            ),
-            // The filters apply while chat joins the history or its own overlay.
-            section_with(
-                ui,
-                "history-chat",
-                vec![
-                    (
-                        toggle_row!(ui, "history-chat-separate", history.chat.separate),
-                        None,
-                    ),
-                    (
-                        row(
-                            ui,
-                            "chat-filter-kinds",
-                            None,
-                            chip_toggles(
-                                ui,
-                                &[
-                                    (
-                                        "chat-filter-text",
-                                        |s| s.history.chat.filter.text,
-                                        |s, v| s.history.chat.filter.text = v,
-                                    ),
-                                    (
-                                        "chat-filter-super-chat",
-                                        |s| s.history.chat.filter.super_chat,
-                                        |s, v| s.history.chat.filter.super_chat = v,
-                                    ),
-                                    (
-                                        "chat-filter-gift",
-                                        |s| s.history.chat.filter.gift,
-                                        |s, v| s.history.chat.filter.gift = v,
-                                    ),
-                                    (
-                                        "chat-filter-member",
-                                        |s| s.history.chat.filter.member,
-                                        |s, v| s.history.chat.filter.member = v,
-                                    ),
-                                ],
-                            ),
-                        ),
-                        None,
-                    ),
-                    (
-                        row(
-                            ui,
-                            "chat-min-gift",
-                            None,
-                            number_unit(
-                                ui,
-                                (0.0, 10000.0),
-                                "unit-yuan",
-                                |s| f64::from(s.history.chat.filter.min_gift_coin) / 1000.0,
-                                |s, v| {
-                                    s.history.chat.filter.min_gift_coin =
-                                        (v * 1000.0).round() as u32
-                                },
-                            ),
-                        ),
-                        None,
-                    ),
-                    shown_if(
-                        row(
-                            ui,
-                            "danmaku-session",
-                            None,
-                            confirm(
-                                *ui,
-                                ui.now_t("danmaku-clear-confirm"),
-                                ui.now_t("danmaku-clear"),
-                                move |armed| {
-                                    widget(
-                                        IconButton::new(ti::ERASER, ui.now_t("danmaku-clear"))
-                                            .size(ControlSize::Small)
-                                            .with_tooltip(ui.now_t("danmaku-clear")),
-                                    )
-                                    .on(move |_: &Activate| armed.set(true))
-                                    .into_any()
-                                },
-                                || Msg::Core(nanatype_core::Cmd::ClearDanmaku),
-                            ),
-                        ),
-                        move || ui.settings.with(|s| s.history.chat.separate),
-                    ),
-                    (
-                        toggle_row!(ui, "history-show-quote", history.show_quote),
-                        None,
-                    ),
-                ],
-            ),
-            archive_settings(ui),
-            saved_sessions(ui),
-        ))
-        .into_any()
+                    move || ui.settings.with(|s| s.history.chat.separate),
+                ),
+                (
+                    toggle_row!(ui, "history-show-quote", history.show_quote),
+                    None,
+                ),
+            ],
+        ),
+        archive_settings(ui),
+        saved_sessions(ui),
+    ))
 }
 
 /// Whether sent lines are saved to disk.
@@ -306,7 +271,7 @@ pub(super) fn history_advanced(ui: Ui) -> AnyView {
 /// The saved sessions, newest first; the open one shows its lines below it.
 fn saved_sessions(ui: Ui) -> AnyView {
     let body = dynamic(
-        move || (ui.archive.get(), ui.locale.get()),
+        move || (ui.settings_ui.archive.get(), ui.locale.get()),
         move |(view, _)| {
             if view.sessions.is_empty() {
                 return block(hint(ui.now_t("history-saved-empty")));
@@ -335,7 +300,7 @@ fn saved_sessions(ui: Ui) -> AnyView {
                     rows.push(viewer(ui, view, &session.name));
                 }
             }
-            Row::inset(widget(Stack::column(0.0)).children(divided(rows)))
+            Row::inset(widget(Stack::column(0.0)).children(crate::ui::kit::rows(rows)))
         },
     );
     section_tools(
@@ -353,21 +318,29 @@ fn saved_sessions(ui: Ui) -> AnyView {
 /// and rich text in `markup`.
 fn saved_body(ui: Ui, record: &archive::Record) -> AnyView {
     let Some(markup) = record.markup.as_deref() else {
-        return Type::Body.view(record.text.clone());
+        let mut st = Type::Body.style();
+        kit::wrap_anywhere(&mut st);
+        return widget(Text::new(record.text.clone()).style(st)).into_any();
     };
     let doc = nanatype_markup::parse(markup).doc;
-    let skin = ui.skin.get_untracked();
-    let mut base = crate::ui::dialogue::Base::history(
-        &skin,
-        nanatype_model::Entrance {
-            kind: nanatype_model::EntranceKind::None,
-            ms: 0,
-        },
-        ui.reduced_motion.get_untracked(),
-    );
-    base.sticker_scale = ui.settings.with_untracked(|s| s.assets.sticker_scale);
-    let look = base.look();
-    let build = move |urls: &std::collections::HashMap<String, String>, locale| {
+    let build = move |chrome: kit::theme::Chrome,
+                      urls: &std::collections::HashMap<String, String>,
+                      locale,
+                      sticker_scale| {
+        let p = kit::theme::palette(chrome);
+        let look = crate::ui::rich::Look {
+            size: Type::Body.size(),
+            color: crate::skin_theme::rgba8(p.text),
+            weight: Type::Body.weight(),
+            line_height: SAVED_LINE_HEIGHT,
+            sticker_scale,
+            body: None,
+            name: None,
+            accent: None,
+            latin: None,
+            mention: crate::ui::rich::MentionLook::for_ui(chrome),
+            ink: None,
+        };
         crate::ui::rich::to_rich(
             &doc,
             &crate::ui::rich::Env {
@@ -378,19 +351,43 @@ fn saved_body(ui: Ui, record: &archive::Record) -> AnyView {
             },
         )
     };
-    let initial = ui
-        .asset_urls
-        .with_untracked(|urls| build(urls, ui.locale.get_untracked()));
+    let mut style = Type::Body.style();
+    {
+        let l = Arc::make_mut(&mut style.layout);
+        l.white_space = nana_ui_core::WhiteSpaceSpec::PreWrap;
+        l.text_ext.overflow_wrap = Some(nana_ui_core::OverflowWrapSpec::Anywhere);
+        l.min_width = Some(LengthSpec::Px(0.0));
+        l.line_height = Some(nana_ui_core::LineHeightSpec::Relative(SAVED_LINE_HEIGHT));
+        l.paint_colors.color = Some(nana_ui_core::PaintColor::theme_role(
+            SemanticColorRole::Text,
+        ));
+    }
+    let initial_scale = ui.settings.with_untracked(|s| s.assets.sticker_scale);
+    let initial = ui.asset_urls.with_untracked(|urls| {
+        build(
+            ui.chrome_untracked(),
+            urls,
+            ui.locale.get_untracked(),
+            initial_scale,
+        )
+    });
     widget(
         RichTextView::new(initial)
-            .style(base.node_style())
+            .style(style)
             .width(LengthSpec::Fill),
     )
     .bind(move |v: &mut RichTextView| {
+        let chrome = ui.chrome();
+        let sticker_scale = ui.settings.with(|s| s.assets.sticker_scale);
         let urls = ui.asset_urls.get();
-        let next = build(&urls, ui.locale.get());
+        let next = build(chrome, &urls, ui.locale.get(), sticker_scale);
         if v.value != next {
             v.value = next;
+        }
+        let color =
+            nana_ui_core::PaintColor::srgb(kit::theme::palette(chrome).text.as_rgba_array());
+        if v.style.layout.paint_colors.color.as_ref() != Some(&color) {
+            Arc::make_mut(&mut v.style.layout).paint_colors.color = Some(color);
         }
     })
     .into_any()
@@ -405,6 +402,12 @@ fn viewer(ui: Ui, view: &archive::View, name: &str) -> Row {
         .listed()
         .iter()
         .map(|r| {
+            let mut speaker_style = Type::Small.one_line();
+            {
+                let l = Arc::make_mut(&mut speaker_style.layout);
+                l.max_width = Some(LengthSpec::Px(field::SM));
+                l.min_width = Some(LengthSpec::Px(0.0));
+            }
             widget(
                 Stack::row(0.0)
                     .gap_step(gap::step::TIGHT)
@@ -418,7 +421,7 @@ fn viewer(ui: Ui, view: &archive::View, name: &str) -> Row {
                 }))
                 .children((
                     Type::Caption.view(crate::ui::history::local_time(r.at, true)),
-                    Type::Small.view(r.speaker.clone()),
+                    widget(Text::new(r.speaker.clone()).style(speaker_style)),
                 )),
                 widget(kit::grow_column(0.0)).children((saved_body(ui, r),)),
             ))
@@ -450,7 +453,7 @@ fn viewer(ui: Ui, view: &archive::View, name: &str) -> Row {
     let name = name.to_owned();
     let actions = widget(
         Stack::row(0.0)
-            .gap_step(gap::step::TIGHT)
+            .gap_step(gap::step::CONTROL)
             .align(AlignSpec::Center)
             .justify(JustifySpec::End)
             .wrap(true)
@@ -463,28 +466,25 @@ fn viewer(ui: Ui, view: &archive::View, name: &str) -> Row {
         button(ui, "history-saved-export-srt", || {
             Msg::History(HistoryMsg::Export(archive::Format::Srt))
         }),
-        confirm(
+        confirm_icon(
             *ui,
+            ti::TRASH,
+            ui.now_t("history-saved-delete"),
             ui.now_t("history-saved-delete-confirm"),
             ui.now_t("history-saved-delete"),
-            move |armed| {
-                widget(
-                    IconButton::new(ti::TRASH, ui.now_t("history-saved-delete"))
-                        .size(ControlSize::Small)
-                        .with_tooltip(ui.now_t("history-saved-delete")),
-                )
-                .on(move |_: &Activate| armed.set(true))
-                .into_any()
-            },
             move || Msg::History(HistoryMsg::Delete(name.clone())),
         ),
     ));
     block((
         note,
-        widget(ScrollView::new(ScrollAxes::Vertical).with_layout(|l| {
+        widget({
+            let mut scroll = ScrollView::new(ScrollAxes::Vertical);
+            let l = Arc::make_mut(&mut scroll.style.layout);
+            l.width = Some(LengthSpec::Fill);
             l.max_height = Some(LengthSpec::Px(VIEWER_H));
-        }))
-        .children(widget(Stack::column(0.0).gap_step(gap::step::HAIR)).children((earlier, lines))),
+            scroll
+        })
+        .children(widget(Stack::column(0.0).gap_step(gap::step::TIGHT)).children((earlier, lines))),
         actions,
     ))
 }
@@ -497,8 +497,8 @@ pub(super) fn page_link(ui: Ui, page: Page, subtab: usize, label_key: &str) -> A
             .size(ControlSize::Small),
     )
     .on_cx(move |_, _: &Activate, cx| {
-        ui.settings_subtab.set(subtab);
-        ui.settings_advanced_open.set(false);
+        ui.settings_ui.subtab.set(subtab);
+        ui.settings_ui.advanced_open.set(false);
         cx.dispatch_program_all(Msg::Window(WindowMsg::SettingsTarget {
             page,
             subtab,

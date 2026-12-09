@@ -11,6 +11,35 @@ pub(super) fn size_text([w, h]: [u32; 2]) -> String {
     format!("{w} × {h}")
 }
 
+pub(super) fn sender_tag_for(
+    ui: Ui,
+    read: fn(&Settings) -> &nanatype_settings::SpoutOutput,
+) -> AnyView {
+    widget(crate::ui::kit::tag_action_frame())
+        .children((
+            widget(
+                Text::new(read(&ui.settings.get_untracked()).name.clone())
+                    .style(Type::Small.mono()),
+            )
+            .bind(move |t: &mut Text| {
+                let name = ui.settings.with(|s| read(s).name.clone());
+                if t.value != name {
+                    t.value = name;
+                }
+            }),
+            widget(
+                IconButton::new(ti::COPY, ui.now_t("output-spout-copy"))
+                    .size(ControlSize::Small)
+                    .with_tooltip(ui.now_t("output-spout-copy")),
+            )
+            .on_cx(move |_, _: &Activate, cx| {
+                let current = ui.settings.with_untracked(|s| read(s).name.clone());
+                cx.dispatch_program_all(Msg::CopyText(current))
+            }),
+        ))
+        .into_any()
+}
+
 /// The preset that follows the window (`SpoutOutput.size` stays `None`).
 const FOLLOW_WINDOW: &str = "window";
 /// Shown in the fields, and kept as the other side, while following the window.
@@ -151,16 +180,9 @@ fn size_editor(ui: Ui, read: Read, write: Write) -> AnyView {
     .into_any()
 }
 
-/// A row with the card's hairline above it, for a column built by hand.
-fn below_divider(row: Row) -> AnyView {
-    widget(Stack::column(0.0))
-        .children((divider(), row))
-        .into_any()
-}
-
 /// Downloads Off World Live's Spout2 plugin installer and starts it, with
 /// progress on the button and what went wrong beside it.
-pub(super) fn spout_plugin(ui: Ui) -> AnyView {
+pub(crate) fn spout_plugin(ui: Ui) -> AnyView {
     use crate::services::spout_plugin::State;
     let label = move |state: &State| -> String {
         let locale = ui.locale.get();
@@ -179,6 +201,9 @@ pub(super) fn spout_plugin(ui: Ui) -> AnyView {
         let locale = ui.locale.get();
         match state {
             State::Launched => I18N.t_in(locale, "output-obs-plugin-launched"),
+            State::Failed(detail) if detail == "uac-cancelled" => {
+                I18N.t_in(locale, "output-obs-plugin-cancelled")
+            }
             State::Failed(detail) => I18N.tr_in(
                 locale,
                 "output-obs-plugin-failed",
@@ -193,11 +218,21 @@ pub(super) fn spout_plugin(ui: Ui) -> AnyView {
                 .icon(ti::DOWNLOAD)
                 .size(ControlSize::Small),
         )
+        .key("output-spout-plugin-btn")
         .bind(move |b: &mut Button| {
-            let state = ui.spout_plugin.get();
+            let state = ui.status.spout_plugin.get();
+            let enabled = ui.settings.with(|s| s.output.display.enabled);
             let text = label(&state);
             if b.label != text {
                 b.label = text;
+            }
+            let kind = if enabled && matches!(*state, State::Idle | State::Failed(_)) {
+                ButtonKind::Primary
+            } else {
+                ButtonKind::Subtle
+            };
+            if b.kind != kind {
+                b.kind = kind;
             }
             b.disabled = matches!(*state, State::Downloading { .. });
         })
@@ -206,12 +241,16 @@ pub(super) fn spout_plugin(ui: Ui) -> AnyView {
         }),
         widget(
             Text::new(String::new())
-                .style(Type::Small.style())
+                .style({
+                    let mut st = Type::Small.style();
+                    Arc::make_mut(&mut st.layout).min_width = Some(LengthSpec::Px(0.0));
+                    st
+                })
                 .color(SemanticColorRole::Muted),
         )
-        .visible(move || !note(&ui.spout_plugin.get()).is_empty())
+        .visible(move || !note(&ui.status.spout_plugin.get()).is_empty())
         .bind(move |t: &mut Text| {
-            let text = note(&ui.spout_plugin.get());
+            let text = note(&ui.status.spout_plugin.get());
             if t.value != text {
                 t.value = text;
             }
@@ -226,7 +265,7 @@ pub(super) fn igpu_warning_row(ui: Ui) -> (Row, Shown) {
             move || {
                 (
                     ui.locale.get(),
-                    ui.performance.with(|p| p.gpu_running.clone()),
+                    ui.status.performance.with(|p| p.gpu_running.clone()),
                 )
             },
             move |(locale, running)| {
@@ -234,13 +273,17 @@ pub(super) fn igpu_warning_row(ui: Ui) -> (Row, Shown) {
                 nana_ui::runtime::view::callout(
                     ti::ALERT_TRIANGLE,
                     StatusTone::Warning,
-                    I18N.tr_in(*locale, "output-spout-igpu-warning", &[("name", name.into())]),
+                    I18N.tr_in(
+                        *locale,
+                        "output-spout-igpu-warning",
+                        &[("name", name.into())],
+                    ),
                 )
                 .into_any()
             },
         ));
     shown_if(Row::inset(body), move || {
-        cfg!(windows) && ui.performance.with(|p| p.multi_gpu_integrated())
+        cfg!(windows) && ui.status.performance.with(|p| p.multi_gpu_integrated())
     })
 }
 
@@ -252,11 +295,13 @@ pub(super) fn spout_rows(
 ) -> [(Row, Shown); 2] {
     let read: Read = match kind {
         WindowKind::Display => |s| &s.output.display,
+        WindowKind::Lyrics => |s| &s.output.lyrics,
         WindowKind::Danmaku => |s| &s.output.danmaku,
         _ => |s| &s.output.history,
     };
     let write: Write = match kind {
         WindowKind::Display => |s| &mut s.output.display,
+        WindowKind::Lyrics => |s| &mut s.output.lyrics,
         WindowKind::Danmaku => |s| &mut s.output.danmaku,
         _ => |s| &mut s.output.history,
     };
@@ -270,35 +315,12 @@ pub(super) fn spout_rows(
         } else {
             "output-spout-name-hint"
         }),
-        widget(crate::ui::kit::tag_action_frame())
-            .children((
-                widget(
-                    Text::new(read(&ui.settings.get_untracked()).name.clone())
-                        .style(Type::Small.mono()),
-                )
-                .bind(move |t: &mut Text| {
-                    let name = ui.settings.with(|s| read(s).name.clone());
-                    if t.value != name {
-                        t.value = name;
-                    }
-                }),
-                widget(
-                    IconButton::new(ti::COPY, ui.now_t("output-spout-copy"))
-                        .size(ControlSize::Small)
-                        .with_tooltip(ui.now_t("output-spout-copy")),
-                )
-                .on_cx(move |_, _: &Activate, cx| {
-                    let current = read(&ui.settings.get_untracked()).name.clone();
-                    cx.dispatch_program_all(Msg::CopyText(current))
-                }),
-            ))
-            .into_any(),
+        sender_tag_for(ui, read),
     );
-    // Only while OBS is linked; it carries its own hairline so a hidden
-    // row leaves none behind.
+    // Only while OBS is linked; collapses cleanly when hidden.
     let source = widget(Stack::column(0.0))
         .visible(move || ui.settings.with(|s| s.output.obs.enabled))
-        .children(below_divider(obs_source_row(ui, kind, read, write)))
+        .children(obs_source_row(ui, kind, read, write))
         .into_any();
     let size = row_live_hint(
         ui,
@@ -337,12 +359,7 @@ pub(super) fn spout_rows(
             None => (header, None),
         },
         shown_if(
-            Row::inset(widget(Stack::column(0.0)).children((
-                name,
-                source,
-                below_divider(size),
-                below_divider(straight),
-            ))),
+            Row::inset(widget(Stack::column(0.0)).children((name, source, size, straight))),
             move || {
                 ui.settings
                     .with(|s| when.is_none_or(|pred| pred(s)) && read(s).enabled)

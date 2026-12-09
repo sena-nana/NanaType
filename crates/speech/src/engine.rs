@@ -12,11 +12,10 @@ use sherpa_onnx::{
     OfflineSenseVoiceModelConfig, OfflineWhisperModelConfig,
 };
 
-pub use crate::types::SAMPLE_RATE;
 use crate::{
     Error, Result,
     catalog::ModelPaths,
-    types::{TimedSegment, TimedWord, is_punct, merge_token_spans},
+    types::{SAMPLE_RATE, TimedSegment, TimedWord, is_punct, merge_token_spans},
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]

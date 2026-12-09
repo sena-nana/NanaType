@@ -7,13 +7,14 @@ rust-version.workspace = true
 description = "Spoken lines through the operating system's own voices"
 
 [dependencies]
+nanatype-diag.workspace = true
 nanatype-model.workspace = true
 nanatype-audio.workspace = true
 crossbeam-channel.workspace = true
 unicode-segmentation.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2 = "0.6"
+objc2.workspace = true
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSObject", "NSRange", "NSString", "NSArray", "NSEnumerator"] }
 objc2-avf-audio = { version = "0.3", default-features = false, features = ["std", "AVSpeechSynthesis"] }
 

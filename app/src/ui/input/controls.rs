@@ -227,6 +227,13 @@ fn groups(ui: Ui) -> Vec<Group> {
             "slide",
             Tool::Entrance(EntranceKind::SlideUp, None),
         ),
+        Tile::new(
+            Face::Plain(ti::REFRESH),
+            t("tb-entrance-reset"),
+            "",
+            t("tb-entrance-reset"),
+            Tool::ClearEntrance,
+        ),
     ];
     let pace = |icon, key: &str, markup: &str, pace: Pace| {
         Tile::new(Face::Plain(icon), t(key), markup, t(key), Tool::Pace(pace))
@@ -288,7 +295,7 @@ fn tile_view(ui: Ui, tile: Tile, query: Signal<String>, hint: Signal<Option<Stri
     let face = match tile.face {
         Face::Chip(kind, icon) => marker_chip(&look, kind, icon, &tile.label),
         Face::Plain(icon) => {
-            let mut label = Type::Caption.style();
+            let mut label = Type::Small.style();
             Arc::make_mut(&mut label.layout).white_space = nana_ui_core::WhiteSpaceSpec::Nowrap;
             widget(
                 Stack::row(0.0)
@@ -339,14 +346,14 @@ fn tile_view(ui: Ui, tile: Tile, query: Signal<String>, hint: Signal<Option<Stri
     let mut st = NodeStyle::default();
     {
         let l = Arc::make_mut(&mut st.layout);
-        l.height = Some(LengthSpec::Px(TILE_H));
         l.min_height = Some(LengthSpec::Px(TILE_H));
         // The face carries its own inset, so the frame hugs it evenly.
-        l.padding_left = Some(LengthSpec::Px(gap::HAIR));
-        l.padding_right = Some(LengthSpec::Px(gap::HAIR));
-        l.border_width = Some(1.0);
+        l.padding_left = Some(LengthSpec::Px(inset::CHIP_Y));
+        l.padding_right = Some(LengthSpec::Px(inset::CHIP_Y));
+        l.border_width = Some(kit::HAIRLINE);
         l.border_style = Some(nana_ui_core::BorderStyle::Solid);
         l.width = Some(LengthSpec::Fill);
+        l.min_width = Some(LengthSpec::Px(0.0));
         l.flex_shrink = Some(0.0);
     }
     st.radius = Some(nana_ui_core::RadiusTier::Md);
@@ -357,6 +364,7 @@ fn tile_view(ui: Ui, tile: Tile, query: Signal<String>, hint: Signal<Option<Stri
         Button::new("")
             .accessible_name(tile.label)
             .kind(ButtonKind::Ghost)
+            .size(ControlSize::Small)
             .style(st),
     )
     .children(row)
@@ -384,7 +392,7 @@ fn heading(ui: Ui, group: &Group, index: u8, query: Signal<String>) -> AnyView {
         "dock-mode-caret"
     };
     let open = move || {
-        query.with(|q| !q.is_empty()) || !ui.input_dock.with(|d| d.control_group_folded(index))
+        query.with(|q| !q.is_empty()) || !ui.input.dock.with(|d| d.control_group_folded(index))
     };
     let how = widget(
         Stack::row(0.0)
@@ -406,7 +414,7 @@ fn heading(ui: Ui, group: &Group, index: u8, query: Signal<String>) -> AnyView {
                 // A caption like the tiles' own, still taking the row's
                 // spare width so the mark sits at its end.
                 let mut text = text
-                    .style(Type::Micro.style())
+                    .style(Type::Overline.style())
                     .color(SemanticColorRole::Muted);
                 let l = Arc::make_mut(&mut text.style.layout);
                 l.flex_grow = Some(1.0);
@@ -415,7 +423,7 @@ fn heading(ui: Ui, group: &Group, index: u8, query: Signal<String>) -> AnyView {
             })
             .trailing(how)
             .on_toggle_cx(move |_, cx| {
-                let layout = ui.input_dock.get_untracked().toggle_control_group(index);
+                let layout = ui.input.dock.get_untracked().toggle_control_group(index);
                 cx.dispatch_program_all(super::workspace::dock_to(ui, layout));
             }),
     )
@@ -473,7 +481,7 @@ pub(super) fn panel(ui: Ui) -> AnyView {
                         )
                         .visible(move || {
                             query.with(|q| !q.is_empty())
-                                || !ui.input_dock.with(|d| d.control_group_folded(index))
+                                || !ui.input.dock.with(|d| d.control_group_folded(index))
                         })
                         .children(cells),
                     ))
@@ -484,18 +492,20 @@ pub(super) fn panel(ui: Ui) -> AnyView {
                 Stack::column(0.0)
                     .gap_step(gap::step::SECTION)
                     .width(LengthSpec::Fill)
-                    .padding_step(gap::step::TIGHT, gap::step::TIGHT),
+                    .padding_step(inset::step::CHIP_Y, inset::step::TIGHT),
             )
             .children(sections)
             .into_any()
         },
     );
     widget(
-        Stack::fill_column(0.0)
+        Stack::column(0.0)
+            .width(LengthSpec::Fill)
             .gap_step(gap::step::CONTROL)
             .with_layout(|l| {
                 l.min_height = Some(LengthSpec::Px(0.0));
                 l.min_width = Some(LengthSpec::Px(0.0));
+                l.flex_shrink = Some(1.0);
             }),
     )
     .key("input-controls")
@@ -503,16 +513,18 @@ pub(super) fn panel(ui: Ui) -> AnyView {
         search,
         widget(ScrollView::new(ScrollAxes::Vertical).with_layout(|l| {
             l.width = Some(LengthSpec::Fill);
-            l.height = Some(LengthSpec::Px(0.0));
             l.min_height = Some(LengthSpec::Px(0.0));
-            l.flex_grow = Some(1.0);
             l.flex_shrink = Some(1.0);
         }))
         .key("input-controls-scroll")
         .children(body),
         widget(
             Text::new("")
-                .style(Type::Micro.style())
+                .style({
+                    let mut st = Type::Caption.style();
+                    Arc::make_mut(&mut st.layout).min_width = Some(LengthSpec::Px(0.0));
+                    st
+                })
                 .color(SemanticColorRole::Muted)
                 .truncating(),
         )
@@ -530,7 +542,7 @@ pub(super) fn panel(ui: Ui) -> AnyView {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nanatype_i18n::Locale;
+    use crate::i18n::Locale;
 
     fn ui() -> Ui {
         let skin = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"))

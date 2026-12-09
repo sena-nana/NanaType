@@ -3,6 +3,8 @@ mod obs_wizard;
 mod performance;
 mod spout;
 
+pub(crate) use spout::spout_plugin;
+
 use super::*;
 
 /// How an output's settings are read and written.
@@ -14,6 +16,7 @@ pub(super) fn output(ui: Ui) -> AnyView {
     senders.extend(
         [
             spout::spout_rows(ui, WindowKind::Display, "output-display", None),
+            spout::spout_rows(ui, WindowKind::Lyrics, "output-lyrics", None),
             spout::spout_rows(ui, WindowKind::History, "output-history", None),
             spout::spout_rows(
                 ui,
@@ -25,28 +28,24 @@ pub(super) fn output(ui: Ui) -> AnyView {
         .into_iter()
         .flatten(),
     );
-    widget(Stack::column(0.0).gap_step(gap::step::SECTION))
-        .children((
-            section(ui, "output-obs-title", vec![obs_wizard::obs_guide(ui)]),
-            section_with(
-                ui,
-                if cfg!(target_os = "macos") {
-                    "output-syphon"
-                } else {
-                    "output-spout"
-                },
-                senders,
-            ),
-        ))
-        .into_any()
+    crate::ui::kit::sections((
+        section(ui, "output-obs-title", vec![obs_wizard::obs_guide(ui)]),
+        section_with(
+            ui,
+            if cfg!(target_os = "macos") {
+                "output-syphon"
+            } else {
+                "output-spout"
+            },
+            senders,
+        ),
+    ))
 }
 
 pub(super) fn output_advanced(ui: Ui) -> AnyView {
-    widget(Stack::column(0.0).gap_step(gap::step::SECTION))
-        .children((
-            obs_wizard::obs_link(ui),
-            // GPU and CPU scheduling are Windows controls.
-            cfg!(windows).then(|| section(ui, "output-performance", performance::performance(ui))),
-        ))
-        .into_any()
+    crate::ui::kit::sections((
+        obs_wizard::obs_link(ui),
+        // GPU and CPU scheduling are Windows controls.
+        cfg!(windows).then(|| section(ui, "output-performance", performance::performance(ui))),
+    ))
 }

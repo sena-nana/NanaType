@@ -13,9 +13,9 @@ use common::pixel;
 
 #[test]
 fn combined_effects_keep_ruby_objects_and_animation_without_layout() {
+    use nanatype::i18n::Locale;
     use nanatype::ui::{Ui, dialogue};
     use nanatype_core::{Cmd, Core};
-    use nanatype_i18n::Locale;
     use nanatype_settings::Settings;
     let markup = "[wave][rainbow][pulse][flicker]中文 [ruby=かんじ]漢字[/ruby] [sticker=cats/hi h=1.2] [at=1 name=奈奈][/flicker][/pulse][/rainbow][/wave]";
     let parsed = nanatype_markup::parse(markup);
@@ -51,9 +51,9 @@ fn combined_effects_keep_ruby_objects_and_animation_without_layout() {
 
 #[test]
 fn finite_reveals_and_history_presence_stop_requesting_frames() {
+    use nanatype::i18n::Locale;
     use nanatype::ui::{Ui, dialogue, history};
     use nanatype_core::{Cmd, Core};
-    use nanatype_i18n::Locale;
     use nanatype_settings::Settings;
     for (markup, reduced) in [
         ("[speed=20ms]节奏 Only pacing[/speed]", false),
@@ -102,9 +102,9 @@ fn finite_reveals_and_history_presence_stop_requesting_frames() {
 
 #[test]
 fn ornaments_animate_without_runtime_work_and_stop_when_reduced_or_cleared() {
+    use nanatype::i18n::Locale;
     use nanatype::ui::{Ui, dialogue, shader_effects};
     use nanatype_core::{Cmd, Core, DisplayView};
-    use nanatype_i18n::Locale;
     use nanatype_settings::Settings;
     let registry = common::registry();
     let skin = registry.load("nanatype.sakura").unwrap().skin;
@@ -116,6 +116,11 @@ fn ornaments_animate_without_runtime_work_and_stop_when_reduced_or_cleared() {
     ui.display.set(Arc::new(core.display().clone()));
     let mut session = common::session().mount_at(0, 796, 236, move || dialogue::display_window(ui));
     session.flush().unwrap();
+    session.set_gpu_renderers(sweep::renderers());
+    common::settle_shaders(|| {
+        let _ = session.screenshot_rgba().unwrap();
+    });
+    let _ = session.screenshot_rgba().unwrap();
     ui.now.set(1000);
     session
         .document_mut()
@@ -162,9 +167,9 @@ fn ornaments_animate_without_runtime_work_and_stop_when_reduced_or_cleared() {
 
 #[test]
 fn chat_materializes_the_viewport_and_keeps_scrolling_available() {
+    use nanatype::i18n::Locale;
     use nanatype::ui::{Ui, danmaku};
     use nanatype_core::{Cmd, Core};
-    use nanatype_i18n::Locale;
     use nanatype_settings::Settings;
     let skin = common::skin("nanatype.halo");
     let mut settings = Settings::default();
@@ -202,7 +207,7 @@ fn chat_materializes_the_viewport_and_keeps_scrolling_available() {
     );
     session.scroll_by(200.0, 300.0, 0.0, -450.0).unwrap();
     assert!(session.document().scene().primitive_count() < 500);
-    ui.chat_width.set(320.0);
+    ui.chat.width.set(320.0);
     session.flush().unwrap();
     assert!(
         session.document().scene().primitive_count() < 500,

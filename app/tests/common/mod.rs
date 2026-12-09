@@ -3,8 +3,12 @@
 #![allow(dead_code)]
 
 use nana_ui::runtime::{DocumentId, RuntimeDocument, view::Mount};
-use nana_ui_devtools::agent::RuntimeAgentSession;
-use nanatype::{clock, ui::Ui};
+use nana_ui_devtools::agent::{AccessibilityDumpNode, RuntimeAgentSession};
+use nanatype::{
+    clock,
+    msg::{Msg, WindowMsg},
+    ui::{InputPopupPanel, Ui},
+};
 use nanatype_theme::SkinRegistry;
 use std::{sync::Arc, time::Duration};
 
@@ -18,6 +22,91 @@ pub fn skin(id: &str) -> Arc<nanatype_theme::Skin> {
     registry().load(id).unwrap().skin
 }
 
+/// Default settings with initial onboarding already marked done.
+pub fn compact_settings() -> nanatype_settings::Settings {
+    let mut settings = nanatype_settings::Settings::default();
+    settings.general.onboarding_done = true;
+    settings
+}
+
+/// Drain every pending program `Msg` dispatched from the mounted document.
+pub fn take_msgs(session: &mut RuntimeAgentSession) -> Vec<Msg> {
+    session
+        .document_mut()
+        .context_mut()
+        .take_program_messages()
+        .into_iter()
+        .filter_map(|m| m.downcast::<Msg>().ok().map(|m| *m))
+        .collect()
+}
+
+/// Find a node in the accessibility tree whose trailing `agent_path` segment equals `key`.
+pub fn maybe_keyed(session: &RuntimeAgentSession, key: &str) -> Option<AccessibilityDumpNode> {
+    session.accessibility_dump().into_iter().find(|n| {
+        n.agent_path
+            .as_deref()
+            .is_some_and(|p| p.rsplit('/').next() == Some(key))
+    })
+}
+
+/// Like [`maybe_keyed`], panicking when the node is absent.
+pub fn keyed(session: &RuntimeAgentSession, key: &str) -> AccessibilityDumpNode {
+    maybe_keyed(session, key).unwrap_or_else(|| panic!("missing keyed node: {key}"))
+}
+
+/// Flush layout/reactive updates and advance the presentation clock by one step.
+pub fn settle(session: &mut RuntimeAgentSession) {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static CLOCK: AtomicU64 = AtomicU64::new(1);
+    session.flush().unwrap();
+    let now = Duration::from_secs(CLOCK.fetch_add(1, Ordering::Relaxed));
+    session.document_mut().context_mut().advance_animations(now);
+    session.document_mut().sync_presentation_clock(now);
+    session.flush().unwrap();
+}
+
+/// Hover `node`'s center, click it, flush follow-up frames, and [`settle`].
+pub fn click_node(session: &mut RuntimeAgentSession, node: &AccessibilityDumpNode) {
+    let b = &node.bounds;
+    let (x, y) = (b.x + b.width / 2.0, b.y + b.height / 2.0);
+    session
+        .pointer_event(nana_ui::PointerPhase::Move, x, y, -1, 0)
+        .unwrap();
+    session.flush().unwrap();
+    session.click_xy(x, y).unwrap();
+    for _ in 0..3 {
+        session.flush().unwrap();
+    }
+    settle(session);
+}
+
+/// Apply dispatched `Msg`s via [`apply_ui_msgs`], sync locale/skin signals, and [`settle`].
+pub fn apply_edits_and_sync(
+    ui: Ui,
+    registry: &SkinRegistry,
+    session: &mut RuntimeAgentSession,
+) -> Vec<Msg> {
+    let remaining = apply_ui_msgs(ui, take_msgs(session));
+    let settings = ui.settings.get_untracked();
+    let next_locale = settings
+        .general
+        .locale
+        .as_deref()
+        .and_then(nanatype::i18n::Locale::from_tag)
+        .unwrap_or(nanatype::i18n::Locale::ZhCn);
+    if ui.locale.get_untracked() != next_locale {
+        ui.locale.set(next_locale);
+        ui.media
+            .skins
+            .set(Arc::new(nanatype::ui::skin_rows(registry, next_locale)));
+    }
+    if let Ok(loaded) = registry.load(&settings.skin.id) {
+        ui.skin.set(loaded.skin);
+    }
+    settle(session);
+    remaining
+}
+
 /// The RGBA pixel at `(x, y)` of a tightly packed `width`-wide image.
 pub fn pixel(data: &[u8], width: u32, x: u32, y: u32) -> [u8; 4] {
     let i = (y as usize * width as usize + x as usize) * 4;
@@ -29,7 +118,7 @@ pub struct SessionBuilder {
     id: u64,
     dark: Option<bool>,
     scale: f32,
-    locale: Option<nanatype_i18n::Locale>,
+    locale: Option<nanatype::i18n::Locale>,
 }
 
 /// Document 1, without theme tokens, at scale 1, in NanaUI's own language.
@@ -60,7 +149,7 @@ impl SessionBuilder {
     }
 
     /// Puts the document in `locale` as the app does each window's.
-    pub fn locale(mut self, locale: nanatype_i18n::Locale) -> Self {
+    pub fn locale(mut self, locale: nanatype::i18n::Locale) -> Self {
         self.locale = Some(locale);
         self
     }
@@ -107,7 +196,7 @@ impl SessionBuilder {
                 .unwrap();
         }
         if let Some(locale) = self.locale {
-            nanatype_frame::apply_locale(doc.context_mut(), locale);
+            nanatype::apply_locale(doc.context_mut(), locale);
         }
         let output = doc.context_mut().mount_view_root(id, view).unwrap();
         (doc, output)
@@ -153,7 +242,6 @@ pub fn frame(
 /// Compiles turned away while other work held both compiler slots are retried
 /// on the next frame, as the application's warming loop does; waiting only for
 /// `pending == 0` would miss them when tests run in parallel.
-#[allow(dead_code)]
 pub fn settle_shaders(mut render: impl FnMut()) {
     use nanatype::ui::shader_effects::cache_stats;
     let started = std::time::Instant::now();
@@ -175,4 +263,91 @@ pub fn settle_shaders(mut render: impl FnMut()) {
             "shader compiles kept being refused"
         );
     }
+}
+
+/// Apply UI-state messages (`SetInputPopup`, `SettingsPage`, `SettingsTarget`,
+/// `SettingsPlatform`, `Dock`, and `Edit`) emitted by Views in headless tests,
+/// returning any non-`Edit` messages so callers can assert on them.
+pub fn apply_ui_msgs(ui: Ui, msgs: Vec<Msg>) -> Vec<Msg> {
+    let mut settings = (*ui.settings.get_untracked()).clone();
+    let prev = settings.clone();
+    let mut edited = false;
+    let mut remaining = Vec::with_capacity(msgs.len());
+    for msg in msgs {
+        match msg {
+            Msg::Edit(edit) => {
+                edit(&mut settings);
+                edited = true;
+            }
+            other => {
+                match &other {
+                    Msg::Window(WindowMsg::SetInputPopup(panel)) => {
+                        ui.input.popup.set_if_changed(*panel);
+                        panel.mark_onboard_panel(ui);
+                    }
+                    Msg::Window(WindowMsg::SettingsPlatform(platform)) => {
+                        ui.settings_ui.platform_tab.set_if_changed(*platform);
+                        ui.settings_ui
+                            .page
+                            .set(nanatype::ui::settings::Page::DanmakuHistory);
+                        ui.settings_ui.subtab.set(0);
+                        ui.settings_ui.advanced_open.set(false);
+                        ui.input.playbook_open.set_if_changed(false);
+                        ui.settings_ui.search.set(String::new());
+                        ui.settings_ui.skins_library.set_if_changed(false);
+                    }
+                    Msg::Window(WindowMsg::SettingsPage(page)) => {
+                        ui.settings_ui.page.set(*page);
+                        ui.settings_ui.subtab.set(0);
+                        ui.settings_ui.advanced_open.set(false);
+                        ui.input.playbook_open.set_if_changed(false);
+                        ui.settings_ui.search.set(String::new());
+                        ui.settings_ui.skins_library.set_if_changed(false);
+                    }
+                    Msg::Window(WindowMsg::SettingsTarget {
+                        page,
+                        subtab,
+                        advanced,
+                    }) => {
+                        ui.settings_ui.page.set(*page);
+                        ui.settings_ui.subtab.set(*subtab);
+                        ui.settings_ui.advanced_open.set(*advanced);
+                        ui.input.playbook_open.set_if_changed(false);
+                        ui.settings_ui.search.set(String::new());
+                        ui.settings_ui.skins_library.set_if_changed(false);
+                    }
+                    Msg::Window(WindowMsg::Dock(layout)) => {
+                        ui.input.dock.set_if_changed(*layout);
+                    }
+                    Msg::Window(WindowMsg::RestartOnboarding) => {
+                        ui.input.popup.set_if_changed(InputPopupPanel::None);
+                        ui.onboarding.step.set_if_changed(0);
+                        ui.onboarding.completed.set_if_changed(0);
+                        settings.general.onboarding_done = false;
+                        settings.general.onboarding_step = 0;
+                        settings.overlays.display.visible = true;
+                        edited = true;
+                    }
+                    _ => {}
+                }
+                remaining.push(other);
+            }
+        }
+    }
+    if edited {
+        settings.sanitize();
+        if prev.general.onboarding_done != settings.general.onboarding_done {
+            ui.onboarding
+                .step
+                .set_if_changed(settings.general.onboarding_step);
+            ui.onboarding.completed.set_if_changed(0);
+        }
+        if prev.general.onboarding_step != settings.general.onboarding_step {
+            ui.onboarding
+                .step
+                .set_if_changed(settings.general.onboarding_step);
+        }
+        ui.settings.set(Arc::new(settings));
+    }
+    remaining
 }

@@ -3,17 +3,6 @@ use super::*;
 use crate::msg::StickerMsg;
 use crate::ui::kit;
 
-/// A trash button that arms a [`confirm`].
-pub(super) fn remove_button(ui: Ui, armed: Signal<bool>) -> AnyView {
-    widget(
-        IconButton::new(ti::TRASH, ui.now_t("assets-remove"))
-            .size(ControlSize::Small)
-            .with_tooltip(ui.now_t("assets-remove")),
-    )
-    .on(move |_: &Activate| armed.set(true))
-    .into_any()
-}
-
 /// "Add folder…", which picks a sticker folder.
 fn add_folder(ui: Ui) -> AnyView {
     tool(ui, ti::PLUS, "assets-add-folder", || {
@@ -62,12 +51,12 @@ fn list_or_empty(ui: Ui, rows: Vec<Row>, empty_key: &str) -> Row {
     if rows.is_empty() {
         return block(hint(ui.now_t(empty_key)));
     }
-    Row::inset(widget(Stack::column(0.0)).children(divided(rows)))
+    Row::inset(widget(Stack::column(0.0)).children(crate::ui::kit::rows(rows)))
 }
 
 pub(super) fn assets(ui: Ui) -> AnyView {
     let dirs = dynamic(
-        move || (ui.sticker_packs.get(), ui.locale.get()),
+        move || (ui.media.sticker_packs.get(), ui.locale.get()),
         move |(packs, _)| {
             use crate::stickers::Phase;
             // The collab presets live on the Packages page; this list is the
@@ -119,11 +108,12 @@ pub(super) fn assets(ui: Ui) -> AnyView {
                                 Msg::Sticker(StickerMsg::Remove(root.clone()))
                             }));
                         } else {
-                            actions.push(confirm(
+                            actions.push(confirm_icon(
                                 *ui,
+                                ti::TRASH,
+                                ui.now_t("assets-remove"),
                                 ui.now_t("assets-remove-folder-confirm"),
                                 ui.now_t("assets-remove"),
-                                move |armed| remove_button(ui, armed),
                                 move || Msg::Sticker(StickerMsg::Remove(root.clone())),
                             ));
                         }
@@ -133,8 +123,11 @@ pub(super) fn assets(ui: Ui) -> AnyView {
                         Some(details),
                         widget(
                             Stack::row(0.0)
-                                .gap_step(nana_ui_core::SpacingStep::Sm)
-                                .wrap(true),
+                                .gap_step(gap::step::TIGHT)
+                                .align(AlignSpec::Center)
+                                .shrink(1.0)
+                                .wrap(true)
+                                .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
                         )
                         .children(actions)
                         .into_any(),
@@ -157,7 +150,9 @@ pub(super) fn assets(ui: Ui) -> AnyView {
                         Stack::row(0.0)
                             .gap_step(gap::step::CONTROL)
                             .align(AlignSpec::Center)
-                            .width(LengthSpec::Fill),
+                            .wrap(true)
+                            .width(LengthSpec::Fill)
+                            .with_layout(|l| l.row_gap = Some(LengthSpec::Px(gap::TIGHT))),
                     )
                     .children((
                         widget(Stack::row(0.0).width(LengthSpec::Px(field::MD))).children(
@@ -176,31 +171,35 @@ pub(super) fn assets(ui: Ui) -> AnyView {
                             }),
                         ),
                         hotkey_control(ui, action),
-                        widget(Stack::row(0.0).grow(1.0)),
+                        crate::ui::kit::spacer(),
                         widget(
                             Text::new(ui.now_t("assets-phrase-send"))
                                 .style(Type::Small.style())
                                 .color(SemanticColorRole::Muted),
                         ),
-                        widget(Switch::new("", p.send))
-                            .bind(move |w: &mut Switch| {
-                                w.checked = ui
-                                    .settings
-                                    .with(|s| s.assets.phrases.get(i).is_some_and(|p| p.send))
-                            })
-                            .on_cx(move |_, e: &ToggleChanged, cx| {
-                                let v = e.checked;
-                                cx.dispatch_program_all(edit(move |s| {
-                                    if let Some(p) = s.assets.phrases.get_mut(i) {
-                                        p.send = v;
-                                    }
-                                }))
-                            }),
-                        confirm(
+                        widget(
+                            crate::ui::kit::compact_switch(p.send)
+                                .accessible_name(ui.now_t("assets-phrase-send")),
+                        )
+                        .bind(move |w: &mut Switch| {
+                            w.checked = ui
+                                .settings
+                                .with(|s| s.assets.phrases.get(i).is_some_and(|p| p.send))
+                        })
+                        .on_cx(move |_, e: &ToggleChanged, cx| {
+                            let v = e.checked;
+                            cx.dispatch_program_all(edit(move |s| {
+                                if let Some(p) = s.assets.phrases.get_mut(i) {
+                                    p.send = v;
+                                }
+                            }))
+                        }),
+                        confirm_icon(
                             *ui,
+                            ti::TRASH,
+                            ui.now_t("assets-remove"),
                             ui.now_t("assets-phrase-remove-confirm"),
                             ui.now_t("assets-remove"),
-                            move |armed| remove_button(ui, armed),
                             move || {
                                 edit(move |s| {
                                     if i < s.assets.phrases.len() {
@@ -211,63 +210,69 @@ pub(super) fn assets(ui: Ui) -> AnyView {
                         ),
                     ));
                     // Markup source, in the mono role.
-                    let content = widget(
-                        Stack::row(0.0)
-                            .width(LengthSpec::Fill)
-                            .with_layout(crate::ui::mono),
-                    )
-                    .children(
-                        widget(
-                            kit::text_input(p.markup.clone())
-                                .size(ControlSize::Small)
-                                .placeholder(ui.now_t("assets-phrase-markup")),
-                        )
-                        .on_cx(move |_, e: &TextChanged, cx| {
+                    let content = {
+                        let mut input = kit::text_input(p.markup.clone())
+                            .size(ControlSize::Small)
+                            .placeholder(ui.now_t("assets-phrase-markup"));
+                        crate::ui::mono(Arc::make_mut(&mut input.style.layout));
+                        widget(input).on_cx(move |_, e: &TextChanged, cx| {
                             let v = e.value.to_string();
                             cx.dispatch_program_all(edit(move |s| {
                                 if let Some(p) = s.assets.phrases.get_mut(i) {
                                     p.markup = v;
                                 }
                             }))
-                        }),
-                    );
+                        })
+                    };
                     Row::inset(
-                        widget(Stack::column(0.0).gap_step(nana_ui_core::SpacingStep::Xs))
-                            .children((
-                                widget(
-                                    Stack::column(0.0)
-                                        .gap_step(nana_ui_core::SpacingStep::Md)
-                                        .padding_step(
-                                            inset::step::CARD,
-                                            nana_ui_core::SpacingStep::Xl,
-                                        ),
-                                )
-                                .children((first, content)),
-                                hotkey_issue_line(ui, action),
-                            )),
+                        widget(Stack::column(0.0).gap_step(gap::step::TIGHT)).children((
+                            widget(
+                                Stack::column(0.0)
+                                    .gap_step(gap::step::TIGHT)
+                                    .padding_step(inset::step::CARD, inset::step::ROW_Y),
+                            )
+                            .children((first, content)),
+                            hotkey_issue_line(ui, action),
+                        )),
                     )
                 })
                 .collect();
             list_or_empty(ui, rows, "empty-phrases")
         },
     );
-    widget(Stack::column(0.0).gap_step(gap::step::SECTION))
-        .children((
-            section_tools(
-                ui,
-                "assets-stickers",
-                vec![add_folder(ui)],
-                vec![(sticker_size(ui), None), (Row::inset(dirs), None)],
-            ),
-            section_tools(
-                ui,
-                "assets-phrases",
-                vec![add_phrase(ui)],
-                vec![(Row::inset(phrases), None)],
-            ),
-            crate::ui::settings::telegram::panel(ui),
-        ))
-        .into_any()
+    crate::ui::kit::sections((
+        section_tools(
+            ui,
+            "assets-stickers",
+            vec![add_folder(ui)],
+            vec![
+                (sticker_size(ui), None),
+                (
+                    row(
+                        ui,
+                        "assets-collab-packs",
+                        Some("assets-collab-packs-hint"),
+                        button(ui, "assets-open-packages", || {
+                            Msg::Window(crate::msg::WindowMsg::SettingsTarget {
+                                page: crate::ui::settings::Page::StreamExtend,
+                                subtab: 2,
+                                advanced: false,
+                            })
+                        }),
+                    ),
+                    None,
+                ),
+                (Row::inset(dirs), None),
+            ],
+        ),
+        section_tools(
+            ui,
+            "assets-phrases",
+            vec![add_phrase(ui)],
+            vec![(Row::inset(phrases), None)],
+        ),
+        crate::ui::settings::telegram::panel(ui),
+    ))
 }
 
 pub(super) fn assets_advanced(ui: Ui) -> AnyView {

@@ -6,17 +6,15 @@
 //! `--at` renders another moment of the loop than the still pose at 16 s;
 //! `--scale` renders at that many device pixels per logical pixel.
 //! Static images use identical geometry, palette, color conversion and seed.
+mod common;
+
+use nana_ui::runtime::Stack;
 use nana_ui::runtime::view::widget;
-use nana_ui::runtime::{DocumentId, RuntimeDocument, Stack};
 use nana_ui_core::{LengthSpec, PositionSpec};
 use nana_ui_devtools::agent::{AgentSession, RuntimeAgentSession};
 use nanatype::ui::{Ui, dialogue::Source, shader_effects, surface::Surface, sweep};
 use nanatype_theme::{DirFiles, ShaderTarget, SkinOrigin};
-use std::{
-    path::PathBuf,
-    sync::Arc,
-    time::{Duration, Instant},
-};
+use std::{path::PathBuf, sync::Arc, time::Duration};
 
 fn main() {
     if std::env::args().nth(1).as_deref() == Some("--package") {
@@ -79,7 +77,8 @@ fn main() {
             };
             let folder = out.join(name);
             std::fs::create_dir_all(&folder).unwrap();
-            bake(skin.clone(), [w, h], 1., &folder.join("still.png"), name);
+            let preview = skin.meta.preview.as_deref().unwrap_or("still.png");
+            bake(skin.clone(), [w, h], 1., &folder.join(preview), name);
             if name == "gothic" {
                 // The original plate samples a two-cell atlas. Responsive
                 // native nodes need independent, aspect-preserving ornaments.
@@ -126,7 +125,7 @@ fn bake(
     let ui = Ui::new(
         Arc::new(Default::default()),
         skin.clone(),
-        nanatype_i18n::Locale::ZhCn,
+        nanatype::i18n::Locale::ZhCn,
     );
     ui.display.update(|v| Arc::make_mut(v).empty = false);
     // Every artwork layer the skin stacks, in order; built-ins
@@ -155,32 +154,20 @@ fn bake(
             .expect("artwork")
         })
         .collect();
-    let id = DocumentId::new(1).unwrap();
-    let mut doc = RuntimeDocument::new(id);
-    doc.context_mut()
-        .mount_view_root(id, move || {
-            widget(
-                Stack::column(0.)
-                    .width(LengthSpec::Px(w as f32))
-                    .height(LengthSpec::Px(h as f32))
-                    .with_layout(|l| l.position = PositionSpec::Relative),
-            )
-            .children(artwork)
-        })
-        .unwrap();
+    let doc = common::mount_doc(1, None, move || {
+        widget(
+            Stack::column(0.)
+                .width(LengthSpec::Px(w as f32))
+                .height(LengthSpec::Px(h as f32))
+                .with_layout(|l| l.position = PositionSpec::Relative),
+        )
+        .children(artwork)
+    });
     let mut session = RuntimeAgentSession::new_scaled(doc, w, h, scale).unwrap();
     session.set_gpu_renderers(sweep::renderers());
     session.set_clear(Some([0.; 4]));
     let _ = session.screenshot_rgba().unwrap();
-    let started = Instant::now();
-    while shader_effects::cache_stats().pending > 0 && started.elapsed() < Duration::from_secs(20) {
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    assert_eq!(
-        shader_effects::cache_stats().pending,
-        0,
-        "compiler timed out"
-    );
+    common::wait_for_shaders(Duration::from_secs(20));
     let notices = shader_effects::take_notices();
     assert!(notices.is_empty(), "{name}: {notices:?}");
     session.screenshot_png(path).unwrap();
@@ -198,7 +185,7 @@ fn bake_package() {
     let preset = flag("--preset");
     let at = flag("--at").map_or(16_000, |v| v.parse().expect("--at <ms>"));
     let scale = flag("--scale").map_or(1., |v| v.parse().expect("--scale <x>"));
-    let out = flag("--out").map_or_else(|| dir.join("still.png"), PathBuf::from);
+    let out = flag("--out").map(PathBuf::from);
     nanatype::clock::capture_at(at, || {
         let files = Arc::new(PackageFiles {
             files: Arc::new(DirFiles::new(&dir)),
@@ -211,6 +198,8 @@ fn bake_package() {
         )
         .unwrap_or_else(|e| panic!("{e:?}"))
         .skin;
+        let out =
+            out.unwrap_or_else(|| dir.join(skin.meta.preview.as_deref().unwrap_or("still.png")));
         if let Some(id) = &preset {
             let values = skin
                 .preset_values(id)
@@ -240,7 +229,9 @@ struct PackageFiles {
 impl nanatype_theme::SkinFiles for PackageFiles {
     fn read(&self, path: &str) -> Result<Vec<u8>, nanatype_theme::FileError> {
         match self.files.read(path) {
-            Err(nanatype_theme::FileError::Missing(_)) if path == "still.png" => {
+            Err(nanatype_theme::FileError::Missing(_))
+                if path == "still.png" || path == "preview.png" =>
+            {
                 let mut png = Vec::new();
                 image::RgbaImage::new(1, 1)
                     .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)

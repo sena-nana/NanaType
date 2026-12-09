@@ -62,9 +62,13 @@ pub struct ResponsiveDialogue {
 }
 impl ResponsiveDialogue {
     pub fn layouts_mut(&mut self) -> impl Iterator<Item = &mut DialogueLayout> {
-        [&mut self.landscape, &mut self.portrait, &mut self.single_line]
-            .into_iter()
-            .chain(self.rules.iter_mut().map(|r| &mut r.layout))
+        [
+            &mut self.landscape,
+            &mut self.portrait,
+            &mut self.single_line,
+        ]
+        .into_iter()
+        .chain(self.rules.iter_mut().map(|r| &mut r.layout))
     }
     pub fn layouts(&self) -> impl Iterator<Item = &DialogueLayout> {
         [&self.landscape, &self.portrait, &self.single_line]
@@ -86,16 +90,12 @@ pub struct ResolvedDialogue {
 impl ResolvedDialogue {
     /// Full authored dialogue artwork, either a static plate or a live effect.
     pub fn has_dialogue_artwork(&self) -> bool {
-        self.dialogue
-            .box_
-            .frame
-            .as_ref()
-            .is_some_and(|f| !f.layout_inset)
-            || self
-                .dialogue
-                .shader_effects
-                .iter()
-                .any(|e| e.target == crate::ShaderTarget::Artwork)
+        self.dialogue.has_artwork()
+    }
+
+    /// Whether a `ShaderTarget::Artwork` layer owns the dialogue box canvas.
+    pub fn has_shader_artwork(&self) -> bool {
+        self.dialogue.has_shader_artwork()
     }
 }
 
@@ -226,40 +226,6 @@ impl Skin {
     }
 }
 
-/// Size is the actual client area, before the settings preview's paint transform.
-pub fn layout_dialogue(skin: &Skin, [w, h]: [f32; 2]) -> Skin {
-    let mut result = skin.clone();
-    let single_line = skin.dialogue.overflow.unwrapped();
-    let d = &mut result.dialogue;
-    if let Some(spec) = &skin.dialogue.responsive {
-        if single_line {
-            spec.single_line.apply_to(d);
-        } else {
-            let portrait = dialogue_is_portrait(skin, [w, h]);
-            if portrait {
-                spec.portrait.apply_to(d);
-            } else {
-                spec.landscape.apply_to(d);
-            }
-            for rule in &spec.rules {
-                if w <= rule.max_width
-                    && h <= rule.max_height
-                    && rule.portrait.is_none_or(|v| v == portrait)
-                {
-                    rule.layout.apply_to(d);
-                }
-            }
-        }
-    }
-    if single_line {
-        d.nameplate.visible = false;
-        d.portrait.visible = false;
-        d.reply.visible = false;
-        d.decor.retain(|v| v.when != DecorWhen::Speaker);
-    }
-    result
-}
-
 pub fn responsive_dialogue(skin: &Skin, [w, h]: [f32; 2]) -> Skin {
     let mut result = skin.clone();
     if skin.dialogue.responsive.is_none() && !skin.dialogue.overflow.unwrapped() {
@@ -338,12 +304,21 @@ mod tests {
         let registry = SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         for entry in registry.entries() {
             let mut skin = registry.load(&entry.id).unwrap().skin;
-            std::sync::Arc::make_mut(&mut skin).dialogue.overflow = nanatype_model::Overflow::Ticker;
+            std::sync::Arc::make_mut(&mut skin).dialogue.overflow =
+                nanatype_model::Overflow::Ticker;
             for size in [[1200., 62.], [920., 230.], [300., 240.], [160., 96.]] {
                 let resolved = skin.resolve_dialogue((size[0], size[1]));
                 let d = &resolved.dialogue;
-                assert!(!d.nameplate.visible, "{} {size:?}: nameplate visible", entry.id);
-                assert!(!d.portrait.visible, "{} {size:?}: portrait visible", entry.id);
+                assert!(
+                    !d.nameplate.visible,
+                    "{} {size:?}: nameplate visible",
+                    entry.id
+                );
+                assert!(
+                    !d.portrait.visible,
+                    "{} {size:?}: portrait visible",
+                    entry.id
+                );
                 assert!(!d.reply.visible, "{} {size:?}: reply visible", entry.id);
                 assert!(
                     d.decor.iter().all(|dec| dec.when != DecorWhen::Speaker),
@@ -369,7 +344,7 @@ mod tests {
                     entry.id,
                     d.padding
                 );
-                if skin.dialogue.box_.frame.is_some() {
+                if skin.has_dialogue_artwork() {
                     let has_static_artwork = d.shader_effects.iter().any(|e| {
                         e.target == ShaderTarget::Artwork
                             && skin
@@ -420,13 +395,15 @@ mod tests {
         assert!(!resolved.dialogue.reply.visible);
         assert_eq!(resolved.dialogue.decor.len(), 2);
         assert_eq!(resolved.decor_indices, vec![1, 3]);
-        assert!(resolved
-            .dialogue
-            .decor
-            .iter()
-            .all(|d| d.when != DecorWhen::Speaker));
+        assert!(
+            resolved
+                .dialogue
+                .decor
+                .iter()
+                .all(|d| d.when != DecorWhen::Speaker)
+        );
 
-        let laid_out = layout_dialogue(&skin, [920., 230.]);
+        let laid_out = responsive_dialogue(&skin, [920., 230.]);
         assert!(!laid_out.dialogue.nameplate.visible);
         assert!(!laid_out.dialogue.portrait.visible);
         assert!(!laid_out.dialogue.reply.visible);
@@ -440,7 +417,7 @@ mod tests {
             let skin = registry.load(&entry.id).unwrap().skin;
             for size in [[300., 1200.], [300., 240.], [160., 96.]] {
                 let resolved = responsive_dialogue(&skin, size);
-                if skin.dialogue.box_.frame.is_some() {
+                if skin.has_dialogue_artwork() {
                     assert!(
                         resolved.dialogue.shader_effects.iter().any(|e| {
                             e.target == ShaderTarget::Artwork

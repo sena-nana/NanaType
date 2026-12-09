@@ -37,5 +37,5 @@ pub fn platform_page(ui: Ui, tab: PlatformTab) -> AnyView {
 
 /// Twitch is the only source that can make the editor text plain-text-only.
 pub fn plain_text_only(ui: Ui) -> bool {
-    ui.twitch.get().sending
+    ui.chat.twitch.get().sending
 }

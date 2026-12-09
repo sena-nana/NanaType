@@ -1,15 +1,19 @@
 //! The active skin's sounds, decoded off the UI thread and handed to the
 //! mixer. Skins without typing sounds get a synthesized set of soft clicks.
-//! The input window's keystroke clicks ride along in every bank, so a fresh
-//! output stream gets them back with the rest.
+//! Keystroke sounds come from the active sound pack (or skin `[sounds.keys]`),
+//! falling back to the built-in mechanical keyboard set.
 
 use std::sync::{Arc, LazyLock};
 
+use crate::i18n::Locale;
 use nanatype_audio::{AudioHandle, Bus, Pcm, SoundId, Voice, decode};
 use nanatype_core::DEFAULT_TYPING_VARIANTS;
 use nanatype_playback::CueKind;
-use nanatype_settings::KeystrokeScheme;
-use nanatype_theme::{LoadedSkin, LoadedSoundPack, SkinFiles, Sounds};
+use nanatype_settings::{BUILTIN_SOUND_PACK_BUBBLE, BUILTIN_SOUND_PACK_MECHANICAL};
+use nanatype_theme::{
+    KeystrokeSounds, LoadedSkin, LoadedSoundPack, MemoryFiles, SkinFiles, Sounds, TypingSound,
+    supplies_keys, supplies_typing,
+};
 
 pub type Bank = Vec<(SoundId, Arc<Pcm>)>;
 
@@ -21,74 +25,186 @@ pub fn se_id(name: &str) -> SoundId {
     format!("se:{name}").into()
 }
 
+pub fn key_normal_id(variant: u8) -> SoundId {
+    format!("key:normal:{variant}").into()
+}
+
 pub const OPEN: &str = "ui:open";
 pub const ADVANCE: &str = "ui:advance";
+pub const KEY_ENTER: &str = "key:enter";
+pub const KEY_BACKSPACE: &str = "key:backspace";
 
-/// One set of keystroke recordings (see `app/assets/sounds/keys`).
-struct Scheme {
-    name: &'static str,
-    keys: &'static [&'static [u8]],
-    enter: &'static [u8],
-    /// The sound Backspace plays, and its pitch: neither set has its own.
-    backspace: (Sound, f32),
-}
-
-#[derive(Clone, Copy)]
-enum Sound {
-    Key(u8),
-    Enter,
-}
-
-macro_rules! key_files {
+macro_rules! key_assets {
     ($dir:literal: $($n:literal),+) => {
-        &[$(include_bytes!(concat!("../../assets/sounds/keys/", $dir, "/key-", $n, ".wav"))),+]
+        &[$(
+            (
+                concat!("key-", $n, ".wav"),
+                include_bytes!(concat!("../../assets/sounds/keys/", $dir, "/key-", $n, ".wav"))
+                    .as_slice(),
+            )
+        ),+]
     };
 }
 
-const SCHEMES: [Scheme; 2] = [
-    // jim-ph's 1986 DOS keyboard, CC0. Backspace is the enter key slowed
-    // down: same keyboard, duller thud.
-    Scheme {
-        name: "mechanical",
-        keys: key_files!("mechanical": 1, 2, 3, 4),
-        enter: include_bytes!("../../assets/sounds/keys/mechanical/enter.wav"),
-        backspace: (Sound::Enter, 0.88),
-    },
-    // Glaneur de sons' bubbles, CC BY 3.0. Enter is a long stream of
-    // bubbles, so Backspace lowers the shortest pop instead.
-    Scheme {
-        name: "bubble",
-        keys: key_files!("bubble": 1, 2, 3, 4, 5, 6, 7, 8),
-        enter: include_bytes!("../../assets/sounds/keys/bubble/enter.wav"),
-        backspace: (Sound::Key(6), 0.8),
-    },
-];
+const MECHANICAL_KEY_FILES: &[(&str, &[u8])] = key_assets!("mechanical": 1, 2, 3, 4);
+const MECHANICAL_ENTER_BYTES: &[u8] =
+    include_bytes!("../../assets/sounds/keys/mechanical/enter.wav");
 
-fn scheme(kind: KeystrokeScheme) -> &'static Scheme {
-    &SCHEMES[match kind {
-        KeystrokeScheme::Mechanical => 0,
-        KeystrokeScheme::Bubble => 1,
-    }]
+const BUBBLE_KEY_FILES: &[(&str, &[u8])] = key_assets!("bubble": 1, 2, 3, 4, 5, 6, 7, 8);
+const BUBBLE_ENTER_BYTES: &[u8] = include_bytes!("../../assets/sounds/keys/bubble/enter.wav");
+
+/// Active keystroke voice parameters matching the key recordings loaded into the mixer.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct KeystrokeProfile {
+    pub count: u8,
+    pub has_enter: bool,
+    pub has_backspace: bool,
+    pub volume: f32,
+    pub pitch_jitter: f32,
+    pub backspace_pitch: f32,
+    pub max_voices: u8,
+    pub fade_out_ms: u16,
 }
 
-fn key_id(scheme: &Scheme, sound: Sound) -> SoundId {
-    match sound {
-        Sound::Key(n) => format!("key:{}:{n}", scheme.name).into(),
-        Sound::Enter => format!("key:{}:enter", scheme.name).into(),
+impl Default for KeystrokeProfile {
+    fn default() -> Self {
+        default_key_profile()
     }
 }
 
-static KEY_BANK: LazyLock<Bank> = LazyLock::new(|| {
+pub fn default_key_profile() -> KeystrokeProfile {
+    KeystrokeProfile {
+        count: MECHANICAL_KEY_FILES.len() as u8,
+        has_enter: true,
+        has_backspace: true,
+        volume: 1.0,
+        pitch_jitter: 0.03,
+        backspace_pitch: 0.88,
+        max_voices: 2,
+        fade_out_ms: 20,
+    }
+}
+
+static DEFAULT_MECHANICAL_KEYS: LazyLock<Bank> = LazyLock::new(|| {
     let decoded = |bytes: &[u8]| Arc::new(decode(bytes.to_vec(), Some("wav")).expect("key sound"));
-    let mut bank = Bank::new();
-    for scheme in &SCHEMES {
-        for (i, bytes) in scheme.keys.iter().enumerate() {
-            bank.push((key_id(scheme, Sound::Key(i as u8)), decoded(bytes)));
-        }
-        bank.push((key_id(scheme, Sound::Enter), decoded(scheme.enter)));
+    let mut bank = Bank::with_capacity(MECHANICAL_KEY_FILES.len() + 2);
+    for (i, (_, bytes)) in MECHANICAL_KEY_FILES.iter().enumerate() {
+        bank.push((key_normal_id(i as u8), decoded(bytes)));
     }
+    let enter = decoded(MECHANICAL_ENTER_BYTES);
+    bank.push((KEY_ENTER.into(), enter.clone()));
+    bank.push((KEY_BACKSPACE.into(), enter));
     bank
 });
+
+pub fn default_key_bank() -> Bank {
+    DEFAULT_MECHANICAL_KEYS.clone()
+}
+
+/// Built-in sound packs backed by the embedded keystroke recordings.
+pub fn builtin_sound_pack(id: &str) -> Option<LoadedSoundPack> {
+    match id {
+        BUILTIN_SOUND_PACK_MECHANICAL => {
+            let key_names: Vec<String> = MECHANICAL_KEY_FILES
+                .iter()
+                .map(|(name, _)| (*name).to_owned())
+                .collect();
+            let mut entries: Vec<(&'static str, &'static [u8])> = MECHANICAL_KEY_FILES.to_vec();
+            entries.push(("enter.wav", MECHANICAL_ENTER_BYTES));
+            Some(LoadedSoundPack {
+                id: BUILTIN_SOUND_PACK_MECHANICAL.to_owned(),
+                sounds: Sounds {
+                    typing: TypingSound {
+                        files: key_names.clone(),
+                        volume: 0.7,
+                        pitch_jitter: 0.03,
+                        every_n: 1,
+                        min_interval_ms: 30,
+                        skip_punct: true,
+                        max_voices: 2,
+                        fade_out_ms: 20,
+                    },
+                    keys: KeystrokeSounds {
+                        files: key_names,
+                        enter: Some("enter.wav".into()),
+                        backspace: Some("enter.wav".into()),
+                        volume: 1.0,
+                        pitch_jitter: 0.03,
+                        backspace_pitch: Some(0.88),
+                        max_voices: 2,
+                        fade_out_ms: 20,
+                    },
+                    open: None,
+                    advance: None,
+                    se: Default::default(),
+                },
+                files: Arc::new(MemoryFiles::new(&entries)),
+            })
+        }
+        BUILTIN_SOUND_PACK_BUBBLE => {
+            let key_names: Vec<String> = BUBBLE_KEY_FILES
+                .iter()
+                .map(|(name, _)| (*name).to_owned())
+                .collect();
+            let mut entries: Vec<(&'static str, &'static [u8])> = BUBBLE_KEY_FILES.to_vec();
+            entries.push(("enter.wav", BUBBLE_ENTER_BYTES));
+            Some(LoadedSoundPack {
+                id: BUILTIN_SOUND_PACK_BUBBLE.to_owned(),
+                sounds: Sounds {
+                    typing: TypingSound {
+                        files: key_names.clone(),
+                        volume: 0.7,
+                        pitch_jitter: 0.03,
+                        every_n: 1,
+                        min_interval_ms: 30,
+                        skip_punct: true,
+                        max_voices: 1,
+                        fade_out_ms: 15,
+                    },
+                    keys: KeystrokeSounds {
+                        files: key_names,
+                        enter: Some("enter.wav".into()),
+                        // Enter is a long stream of bubbles; Backspace lowers the shortest pop.
+                        backspace: Some("key-7.wav".into()),
+                        volume: 1.0,
+                        pitch_jitter: 0.03,
+                        backspace_pitch: Some(0.80),
+                        max_voices: 1,
+                        fade_out_ms: 15,
+                    },
+                    open: None,
+                    advance: None,
+                    se: Default::default(),
+                },
+                files: Arc::new(MemoryFiles::new(&entries)),
+            })
+        }
+        _ => None,
+    }
+}
+
+/// Picker rows for the shipped sound packs, localized for `locale`.
+pub fn builtin_sound_pack_rows(locale: Locale) -> Vec<crate::ui::SoundPackRow> {
+    [
+        (
+            BUILTIN_SOUND_PACK_MECHANICAL,
+            "playback-keystroke-scheme-mechanical",
+        ),
+        (
+            BUILTIN_SOUND_PACK_BUBBLE,
+            "playback-keystroke-scheme-bubble",
+        ),
+    ]
+    .into_iter()
+    .map(|(id, name_key)| crate::ui::SoundPackRow {
+        id: id.to_owned(),
+        name: crate::ui::I18N.t_in(locale, name_key),
+        author: "NanaType".to_owned(),
+        error: None,
+        folder: None,
+    })
+    .collect()
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Keystroke {
@@ -109,7 +225,7 @@ impl Keystroke {
 }
 
 /// Picks keystroke voices: normal keys draw a random recording, never the
-/// same one twice in a row, with a little pitch jitter.
+/// same one twice in a row when multiple recordings exist, with pitch jitter.
 pub struct Keys {
     seed: u32,
     last: u8,
@@ -135,29 +251,52 @@ impl Keys {
         self.seed
     }
 
-    pub fn voice(&mut self, kind: KeystrokeScheme, key: Keystroke) -> Voice {
-        let scheme = scheme(kind);
+    pub fn voice(&mut self, profile: &KeystrokeProfile, key: Keystroke) -> Option<Voice> {
+        if profile.count == 0 {
+            return None;
+        }
         let (sound, pitch) = match key {
-            Keystroke::Enter => (Sound::Enter, 1.0),
-            Keystroke::Backspace => scheme.backspace,
+            Keystroke::Enter => {
+                let sound = if profile.has_enter {
+                    KEY_ENTER.into()
+                } else {
+                    key_normal_id(0)
+                };
+                (sound, 1.0)
+            }
+            Keystroke::Backspace => {
+                let sound = if profile.has_backspace {
+                    KEY_BACKSPACE.into()
+                } else if profile.has_enter {
+                    KEY_ENTER.into()
+                } else {
+                    key_normal_id(0)
+                };
+                (sound, profile.backspace_pitch)
+            }
             Keystroke::Normal => {
-                let count = scheme.keys.len() as u32;
-                let mut variant = (self.roll() % count) as u8;
-                if variant == self.last {
-                    variant = ((u32::from(variant) + 1 + self.roll() % (count - 1)) % count) as u8;
-                }
+                let variant = if profile.count == 1 {
+                    0
+                } else {
+                    let count = u32::from(profile.count);
+                    let mut v = (self.roll() % count) as u8;
+                    if v == self.last {
+                        v = ((u32::from(v) + 1 + self.roll() % (count - 1)) % count) as u8;
+                    }
+                    v
+                };
                 self.last = variant;
                 let r = (self.roll() >> 8) as f32 / (1u32 << 24) as f32;
-                (Sound::Key(variant), 1.0 + 0.03 * (r * 2.0 - 1.0))
+                let jitter = profile.pitch_jitter.clamp(0.0, 0.5);
+                (key_normal_id(variant), 1.0 + jitter * (r * 2.0 - 1.0))
             }
         };
-        let sound = key_id(scheme, sound);
-        Voice {
+        Some(Voice {
             sound,
             bus: Bus::Keys,
-            gain: 1.0,
+            gain: profile.volume,
             pitch,
-        }
+        })
     }
 }
 
@@ -187,9 +326,59 @@ fn synth_click(variant: u8) -> Pcm {
     }
 }
 
+fn decode_key_set(
+    files: &dyn SkinFiles,
+    keys: &KeystrokeSounds,
+    bank: &mut Bank,
+    read: &mut impl FnMut(&dyn SkinFiles, &str) -> Option<Arc<Pcm>>,
+) -> Option<KeystrokeProfile> {
+    let mut normal = Vec::new();
+    for file in keys.files.iter().take(255) {
+        if let Some(pcm) = read(files, file) {
+            normal.push(pcm);
+        }
+    }
+    if normal.is_empty() {
+        return None;
+    }
+    let count = normal.len() as u8;
+    for (i, pcm) in normal.into_iter().enumerate() {
+        bank.push((key_normal_id(i as u8), pcm));
+    }
+    let has_enter = keys
+        .enter
+        .as_deref()
+        .and_then(|file| read(files, file))
+        .map(|pcm| bank.push((KEY_ENTER.into(), pcm)))
+        .is_some();
+    let has_backspace = keys
+        .backspace
+        .as_deref()
+        .and_then(|file| read(files, file))
+        .map(|pcm| bank.push((KEY_BACKSPACE.into(), pcm)))
+        .is_some();
+    let backspace_pitch = keys
+        .backspace_pitch
+        .unwrap_or(if has_backspace { 1.0 } else { 0.88 })
+        .clamp(0.25, 4.0);
+    Some(KeystrokeProfile {
+        count,
+        has_enter,
+        has_backspace,
+        volume: keys.volume.max(0.0),
+        pitch_jitter: keys.pitch_jitter.clamp(0.0, 0.5),
+        backspace_pitch,
+        max_voices: keys.max_voices,
+        fade_out_ms: keys.fade_out_ms.min(500),
+    })
+}
+
 /// Decode every sound of `skin`, with `pack` layered over it (runs on a
 /// worker thread). Each sound comes from whichever of the two supplies it.
-pub fn load(skin: &LoadedSkin, pack: Option<&LoadedSoundPack>) -> (Bank, Vec<String>) {
+pub fn load(
+    skin: &LoadedSkin,
+    pack: Option<&LoadedSoundPack>,
+) -> (Bank, KeystrokeProfile, Vec<String>) {
     let mut bank: Bank = Vec::new();
     let mut errors = Vec::new();
     let mut read = |files: &dyn SkinFiles, path: &str| -> Option<Arc<Pcm>> {
@@ -213,14 +402,19 @@ pub fn load(skin: &LoadedSkin, pack: Option<&LoadedSoundPack>) -> (Bank, Vec<Str
         pack.filter(|p| defined(&p.sounds))
             .map_or(own, |p| (&*p.files, &p.sounds))
     };
-    let (files, sounds) = from_pack(nanatype_theme::supplies_typing);
+    let pack_supplies_typing = pack.is_some_and(|p| supplies_typing(&p.sounds));
+    let mut pack_typing_pcms: Vec<Arc<Pcm>> = Vec::new();
+    let (files, sounds) = from_pack(supplies_typing);
     if sounds.typing.files.is_empty() {
         for v in 0..DEFAULT_TYPING_VARIANTS {
             bank.push((typing_id(v), Arc::new(synth_click(v))));
         }
     } else {
-        for (i, file) in sounds.typing.files.iter().enumerate() {
+        for (i, file) in sounds.typing.files.iter().take(255).enumerate() {
             if let Some(pcm) = read(files, file) {
+                if pack_supplies_typing {
+                    pack_typing_pcms.push(pcm.clone());
+                }
                 bank.push((typing_id(i as u8), pcm));
             }
         }
@@ -257,8 +451,41 @@ pub fn load(skin: &LoadedSkin, pack: Option<&LoadedSoundPack>) -> (Bank, Vec<Str
     {
         bank.push((ADVANCE.into(), pcm));
     }
-    bank.extend(KEY_BANK.iter().cloned());
-    (bank, errors)
+
+    let key_profile = pack
+        .filter(|p| supplies_keys(&p.sounds))
+        .and_then(|p| decode_key_set(&*p.files, &p.sounds.keys, &mut bank, &mut read))
+        .or_else(|| {
+            let p = pack?;
+            if pack_typing_pcms.is_empty() {
+                return None;
+            }
+            let count = pack_typing_pcms.len().min(255) as u8;
+            for (i, pcm) in pack_typing_pcms.into_iter().take(255).enumerate() {
+                bank.push((key_normal_id(i as u8), pcm));
+            }
+            Some(KeystrokeProfile {
+                count,
+                has_enter: false,
+                has_backspace: false,
+                volume: 1.0,
+                pitch_jitter: p.sounds.typing.pitch_jitter.clamp(0.0, 0.2),
+                backspace_pitch: 0.88,
+                max_voices: p.sounds.typing.max_voices,
+                fade_out_ms: p.sounds.typing.fade_out_ms.min(500),
+            })
+        })
+        .or_else(|| {
+            supplies_keys(&skin.skin.sounds)
+                .then(|| decode_key_set(&*skin.files, &skin.skin.sounds.keys, &mut bank, &mut read))
+                .flatten()
+        })
+        .unwrap_or_else(|| {
+            bank.extend(default_key_bank());
+            default_key_profile()
+        });
+
+    (bank, key_profile, errors)
 }
 
 pub fn install(audio: &AudioHandle, previous: &Bank, next: &Bank) {
@@ -299,12 +526,40 @@ pub fn voice(cue: &CueKind, sounds: &Sounds) -> Option<Voice> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nanatype_theme::{DEFAULT_SKIN, SkinRegistry};
 
     #[test]
     fn key_sounds_decode() {
-        assert_eq!(KEY_BANK.len(), 5 + 9);
-        for (id, pcm) in KEY_BANK.iter() {
+        assert_eq!(DEFAULT_MECHANICAL_KEYS.len(), 4 + 2);
+        for (id, pcm) in DEFAULT_MECHANICAL_KEYS.iter() {
             assert!(pcm.frames() > 2_000, "{id}");
+        }
+    }
+
+    #[test]
+    fn builtin_sound_packs_decode_typing_and_keys() {
+        let skin = SkinRegistry::new(None, "1.0.0").load(DEFAULT_SKIN).unwrap();
+        for (id, expected_count, expected_bs_pitch, expected_max_voices, expected_fade) in [
+            (BUILTIN_SOUND_PACK_MECHANICAL, 4u8, 0.88, 2u8, 20u16),
+            (BUILTIN_SOUND_PACK_BUBBLE, 8u8, 0.80, 1u8, 15u16),
+        ] {
+            let pack = builtin_sound_pack(id).expect("builtin pack exists");
+            assert_eq!(pack.sounds.typing.max_voices, expected_max_voices);
+            assert_eq!(pack.sounds.typing.fade_out_ms, expected_fade);
+            let (bank, profile, errors) = load(&skin, Some(&pack));
+            assert!(errors.is_empty(), "{id}: {errors:?}");
+            assert_eq!(profile.count, expected_count);
+            assert!(profile.has_enter);
+            assert!(profile.has_backspace);
+            assert_eq!(profile.backspace_pitch, expected_bs_pitch);
+            assert_eq!(profile.max_voices, expected_max_voices);
+            assert_eq!(profile.fade_out_ms, expected_fade);
+            for v in 0..expected_count {
+                assert!(bank.iter().any(|(sid, _)| *sid == typing_id(v)));
+                assert!(bank.iter().any(|(sid, _)| *sid == key_normal_id(v)));
+            }
+            assert!(bank.iter().any(|(sid, _)| sid.as_ref() == KEY_ENTER));
+            assert!(bank.iter().any(|(sid, _)| sid.as_ref() == KEY_BACKSPACE));
         }
     }
 
@@ -319,20 +574,110 @@ mod tests {
 
     #[test]
     fn every_voice_names_a_loaded_sound() {
+        let skin = SkinRegistry::new(None, "1.0.0").load(DEFAULT_SKIN).unwrap();
         let mut keys = Keys::default();
-        for kind in [KeystrokeScheme::Mechanical, KeystrokeScheme::Bubble] {
-            let mut last = keys.voice(kind, Keystroke::Normal).sound;
+        for id in [BUILTIN_SOUND_PACK_MECHANICAL, BUILTIN_SOUND_PACK_BUBBLE] {
+            let pack = builtin_sound_pack(id).unwrap();
+            let (bank, profile, errors) = load(&skin, Some(&pack));
+            assert!(errors.is_empty());
+            let mut last = keys.voice(&profile, Keystroke::Normal).unwrap().sound;
             for _ in 0..200 {
-                let v = keys.voice(kind, Keystroke::Normal);
+                let v = keys.voice(&profile, Keystroke::Normal).unwrap();
                 assert_ne!(v.sound, last, "never the same recording twice");
-                assert!(KEY_BANK.iter().any(|(id, _)| *id == v.sound));
+                assert!(bank.iter().any(|(sid, _)| *sid == v.sound));
                 assert!((0.97..=1.03).contains(&v.pitch));
                 last = v.sound;
             }
             for key in [Keystroke::Enter, Keystroke::Backspace] {
-                let v = keys.voice(kind, key);
-                assert!(KEY_BANK.iter().any(|(id, _)| *id == v.sound), "{}", v.sound);
+                let v = keys.voice(&profile, key).unwrap();
+                assert!(bank.iter().any(|(sid, _)| *sid == v.sound), "{}", v.sound);
             }
         }
+    }
+
+    #[test]
+    fn single_key_and_typing_only_pack_play_safely() {
+        let mut keys = Keys::default();
+        let single = KeystrokeProfile {
+            count: 1,
+            has_enter: false,
+            has_backspace: false,
+            volume: 0.9,
+            pitch_jitter: 0.05,
+            backspace_pitch: 0.88,
+            max_voices: 2,
+            fade_out_ms: 20,
+        };
+        assert_eq!(
+            keys.voice(&single, Keystroke::Normal).unwrap().sound,
+            key_normal_id(0)
+        );
+        assert_eq!(
+            keys.voice(&single, Keystroke::Enter).unwrap().sound,
+            key_normal_id(0)
+        );
+        let bs = keys.voice(&single, Keystroke::Backspace).unwrap();
+        assert_eq!(bs.sound, key_normal_id(0));
+        assert_eq!(bs.pitch, 0.88);
+    }
+
+    #[test]
+    fn load_resolves_keystroke_precedence_and_fallback() {
+        let mut skin = SkinRegistry::new(None, "1.0.0").load(DEFAULT_SKIN).unwrap();
+        // Default skin has no [sounds.keys]: falls back to built-in mechanical.
+        let (bank, profile, errors) = load(&skin, None);
+        assert!(errors.is_empty());
+        assert_eq!(profile, default_key_profile());
+        assert!(bank.iter().any(|(sid, _)| sid.as_ref() == KEY_ENTER));
+
+        // Typing-only pack drives input keystrokes too.
+        let typing_only = LoadedSoundPack {
+            id: "test.typing".into(),
+            sounds: Sounds {
+                typing: TypingSound {
+                    files: vec!["key-1.wav".into()],
+                    pitch_jitter: 0.04,
+                    ..TypingSound::default()
+                },
+                ..Sounds::default()
+            },
+            files: Arc::new(MemoryFiles::new(&[(
+                "key-1.wav",
+                MECHANICAL_KEY_FILES[0].1,
+            )])),
+        };
+        let (bank, profile, errors) = load(&skin, Some(&typing_only));
+        assert!(errors.is_empty());
+        assert_eq!(profile.count, 1);
+        assert!(!profile.has_enter);
+        assert!(!profile.has_backspace);
+        assert!(bank.iter().any(|(sid, _)| *sid == key_normal_id(0)));
+
+        // Skin [sounds.keys] is used when following skin.
+        Arc::make_mut(&mut skin.skin).sounds.keys = KeystrokeSounds {
+            files: vec!["skin-k1.wav".into(), "skin-k2.wav".into()],
+            enter: Some("skin-enter.wav".into()),
+            backspace: None,
+            volume: 0.8,
+            pitch_jitter: 0.02,
+            backspace_pitch: None,
+            max_voices: 1,
+            fade_out_ms: 12,
+        };
+        skin.files = Arc::new(MemoryFiles::new(&[
+            ("skin-k1.wav", BUBBLE_KEY_FILES[0].1),
+            ("skin-k2.wav", BUBBLE_KEY_FILES[1].1),
+            ("skin-enter.wav", BUBBLE_ENTER_BYTES),
+        ]));
+        let (bank, profile, errors) = load(&skin, None);
+        assert!(errors.is_empty());
+        assert_eq!(profile.count, 2);
+        assert!(profile.has_enter);
+        assert!(!profile.has_backspace);
+        assert_eq!(profile.volume, 0.8);
+        assert_eq!(profile.backspace_pitch, 0.88);
+        assert_eq!(profile.max_voices, 1);
+        assert_eq!(profile.fade_out_ms, 12);
+        assert!(bank.iter().any(|(sid, _)| sid.as_ref() == KEY_ENTER));
     }
 }

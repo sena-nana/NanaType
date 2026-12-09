@@ -1,6 +1,6 @@
 //! Host-owned widgets and paths generated from a validated, retained value tree.
 use crate::msg::{PackageMsg, SkinMsg};
-use crate::ui::kit::{self, Tone, Type, gap, inset};
+use crate::ui::kit::{self, Tone, Type, gap, icon, inset};
 use crate::{
     msg::{FileTarget, Msg},
     ui::Ui,
@@ -11,11 +11,10 @@ use nana_ui::runtime::view::{
     AnyView, IntoView, Signal, dynamic, segmented_option, signal, widget,
 };
 use nana_ui::runtime::{
-    Activate, Button, Checkbox, IconButton, SegmentedControl, SegmentedOptionChosen, Stack, Switch,
-    Text, ToggleChanged,
+    Activate, Button, Checkbox, Dialog, DialogCloseRequested, IconButton, IconGlyph, ScrollAxes,
+    ScrollView, SegmentedControl, SegmentedOptionChosen, Stack, Switch, Text, ToggleChanged,
 };
-use nana_ui_core::ControlSize;
-use nana_ui_core::{AlignSpec, LengthSpec, SemanticColorRole};
+use nana_ui_core::{AlignSpec, ControlSize, DialogSize, LengthSpec, SemanticColorRole};
 use nanatype_plugins::Mount;
 use std::sync::Arc;
 
@@ -27,13 +26,11 @@ const PACKAGE_TILE: f32 = 28.0;
 /// line of their own.
 const IDENTITY_MIN: f32 = 200.0;
 
-pub use nanatype_frame::ui::plugin_view::{
-    Provenance, fingerprint, integrity_label, provenance_label,
-};
+pub use crate::ui::plugin_view::{Provenance, fingerprint, integrity_label, provenance_label};
 
 /// The live plugins' views at `slot`; their events go back to the plugin.
 pub fn mounted(ui: Ui, slot: Mount) -> AnyView {
-    nanatype_frame::ui::plugin_view::mounted(*ui, slot, |id| {
+    crate::ui::plugin_view::mounted(*ui, slot, |id| {
         Arc::new(move |event| {
             Msg::Package(PackageMsg::PluginInput {
                 id: id.clone(),
@@ -75,8 +72,8 @@ impl PackageFilter {
 fn filter_tabs(ui: Ui) -> AnyView {
     let tab = |filter: PackageFilter, key: &str| {
         segmented_option(ui.now_t(key))
-            .selected(move || ui.packages_filter.get() == filter)
-            .on(move |_: &SegmentedOptionChosen| ui.packages_filter.set(filter))
+            .selected(move || ui.settings_ui.packages_filter.get() == filter)
+            .on(move |_: &SegmentedOptionChosen| ui.settings_ui.packages_filter.set(filter))
             .into_any()
     };
     widget(
@@ -105,7 +102,7 @@ pub fn actions(ui: Ui) -> AnyView {
         kit::tool(
             nana_ui::icons_tabler::DOWNLOAD,
             ui.now_t("packages-import"),
-            || Msg::PickFile(FileTarget::ImportSkin),
+            || Msg::PickFile(FileTarget::ImportPackage),
         ),
     ))
 }
@@ -117,12 +114,106 @@ fn icon_action(
     glyph: nana_ui::runtime::Icon,
     msg: impl Fn() -> Msg + Send + 'static,
 ) -> AnyView {
-    widget(
-        IconButton::new(glyph, ui.now_t(key))
-            .size(ControlSize::Small)
-            .with_tooltip(ui.now_t(key)),
+    kit::icon_action(glyph, ui.now_t(key), true, msg)
+}
+
+struct EntryHead<B> {
+    id: String,
+    glyph: nana_ui::runtime::Icon,
+    active: bool,
+    title: String,
+    badges_and_tags: B,
+    subtitle: String,
+}
+
+fn list_entry<B: IntoView, A: IntoView, C: IntoView, D: IntoView>(
+    head: EntryHead<B>,
+    actions: A,
+    callouts: C,
+    is_open: impl Fn() -> bool + Send + 'static,
+    details: D,
+) -> AnyView {
+    let EntryHead {
+        id,
+        glyph,
+        active,
+        title,
+        badges_and_tags,
+        subtitle,
+    } = head;
+    let identity = widget(
+        Stack::row(0.0)
+            .gap_step(gap::step::CONTROL)
+            .align(AlignSpec::Center)
+            .width(LengthSpec::Px(IDENTITY_MIN))
+            .grow(1.0)
+            .shrink(1.0)
+            .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
     )
-    .on_cx(move |_, _: &Activate, cx| cx.dispatch_program_all(msg()))
+    .children((
+        kit::icon_tile(
+            glyph,
+            PACKAGE_TILE,
+            if active { Tone::Accent } else { Tone::Neutral },
+        ),
+        widget(kit::grow_column_step(gap::step::HAIR)).children((
+            // A long name is cut before the source badge and labels are.
+            widget(
+                Stack::row(0.0)
+                    .gap_step(gap::step::TIGHT)
+                    .align(AlignSpec::Center)
+                    .width(LengthSpec::Fill)
+                    .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
+            )
+            .children((
+                widget(Text::new(title).style({
+                    let mut st = Type::Strong.one_line();
+                    Arc::make_mut(&mut st.layout).flex_grow = Some(0.0);
+                    st
+                })),
+                badges_and_tags,
+            )),
+            widget(
+                Text::new(subtitle)
+                    .style(Type::Caption.one_line())
+                    .color(SemanticColorRole::Muted),
+            ),
+        )),
+    ));
+    let actions = widget(
+        Stack::row(0.0)
+            .gap_step(gap::step::TIGHT)
+            .align(AlignSpec::Center)
+            .wrap(true)
+            .shrink(1.0)
+            .with_layout(|l| {
+                l.min_width = Some(LengthSpec::Px(0.0));
+                l.row_gap = Some(LengthSpec::Px(gap::TIGHT));
+            }),
+    )
+    .children(actions);
+    let details = widget(Stack::column(0.0).gap_step(gap::step::TIGHT))
+        .visible(is_open)
+        .children(details);
+    widget(
+        Stack::column(0.0)
+            .gap_step(gap::step::CONTROL)
+            .padding_step(inset::step::CARD, inset::step::BAR_Y),
+    )
+    .key(id)
+    .children((
+        widget(
+            Stack::row(0.0)
+                .gap_step(gap::step::CONTROL)
+                .align(AlignSpec::Center)
+                .wrap(true)
+                .width(LengthSpec::Fill)
+                .with_layout(|l| l.row_gap = Some(LengthSpec::Px(gap::TIGHT))),
+        )
+        .children((identity, actions)),
+        callouts,
+        details,
+    ))
     .into_any()
 }
 
@@ -180,46 +271,6 @@ fn package_row(
         })
         .collect();
     let version = format!("{id} · {}", package.meta.version);
-    let identity = widget(
-        Stack::row(0.0)
-            .gap_step(gap::step::CONTROL)
-            .align(AlignSpec::Center)
-            .width(LengthSpec::Px(IDENTITY_MIN))
-            .grow(1.0)
-            .shrink(1.0)
-            .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
-    )
-    .children((
-        kit::icon_tile(
-            glyph,
-            PACKAGE_TILE,
-            if on { Tone::Accent } else { Tone::Neutral },
-        ),
-        widget(kit::grow_column(gap::HAIR)).children((
-            // A long name is cut before the source badge and labels are.
-            widget(
-                Stack::row(0.0)
-                    .gap_step(gap::step::TIGHT)
-                    .align(AlignSpec::Center)
-                    .width(LengthSpec::Fill)
-                    .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
-            )
-            .children((
-                widget(Text::new(name.clone()).style({
-                    let mut st = Type::Strong.one_line();
-                    Arc::make_mut(&mut st.layout).flex_grow = Some(0.0);
-                    st
-                })),
-                kit::badge(source, source_tone),
-                capabilities,
-            )),
-            widget(
-                Text::new(version)
-                    .style(Type::Caption.one_line())
-                    .color(SemanticColorRole::Muted),
-            ),
-        )),
-    ));
 
     let export = {
         let id = id.clone();
@@ -238,19 +289,12 @@ fn package_row(
         .into_any()
     } else {
         let remove_id = id.clone();
-        nanatype_frame::ui::controls::confirm(
+        crate::ui::controls::confirm_icon(
             *ui,
+            ti::TRASH,
+            ui.now_t("packages-remove"),
             ui.tr("packages-remove-confirm", &[("name", name.as_str().into())]),
             ui.now_t("packages-remove"),
-            move |armed| {
-                widget(
-                    IconButton::new(ti::TRASH, ui.now_t("packages-remove"))
-                        .size(ControlSize::Small)
-                        .with_tooltip(ui.now_t("packages-remove")),
-                )
-                .on(move |_: &Activate| armed.set(true))
-                .into_any()
-            },
             move || Msg::Package(PackageMsg::Remove(remove_id.clone())),
         )
     };
@@ -264,13 +308,13 @@ fn package_row(
         } else {
             "packages-enable"
         });
-        widget(Switch::new("", on).accessible_name(label))
+        widget(crate::ui::kit::compact_switch(on).accessible_name(label))
             .key(format!("package-review:{id}"))
             .bind(move |switch: &mut Switch| {
-                ui.plugin_activation.with(|_| ());
-                ui.plugin_activation_error.with(|_| ());
+                ui.plugins.activation.with(|_| ());
+                ui.plugins.activation_error.with(|_| ());
                 switch.checked = on;
-                switch.disabled = builtin || (!on && ui.plugin_activation_busy.get());
+                switch.disabled = builtin || (!on && ui.plugins.activation_busy.get());
             })
             .on_cx(move |_, e: &ToggleChanged, cx| {
                 if e.checked != on {
@@ -287,15 +331,6 @@ fn package_row(
         move || open.with(|o| o.contains(&id))
     };
     let fold = fold_button(ui, &id, open, is_open.clone());
-    let actions = widget(
-        Stack::row(0.0)
-            .gap_step(gap::step::TIGHT)
-            .align(AlignSpec::Center)
-            .wrap(true)
-            .shrink(1.0)
-            .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
-    )
-    .children((export, remove, toggle, fold));
 
     let third_party = (provenance == Provenance::ThirdParty)
         .then(|| kit::callout(Tone::Warning, ui.now_t("package-third-party-warning")));
@@ -311,9 +346,22 @@ fn package_row(
                 .join(", ")
         )))
     });
-    let details = widget(Stack::column(0.0).gap_step(gap::step::TIGHT))
-        .visible(is_open)
-        .children((
+    list_entry(
+        EntryHead {
+            id,
+            glyph,
+            active: on,
+            title: name,
+            badges_and_tags: (kit::badge(source, source_tone), capabilities),
+            subtitle: version,
+        },
+        (export, remove, toggle, fold),
+        (
+            tampered,
+            error.map(|e| kit::callout(Tone::Danger, e.clone())),
+        ),
+        is_open,
+        (
             widget(caption(format!(
                 "{}: {} · {}: {}",
                 ui.now_t("package-author"),
@@ -330,28 +378,8 @@ fn package_row(
             ))),
             dependencies,
             third_party,
-        ));
-    widget(
-        Stack::column(0.0)
-            .gap_step(gap::step::CONTROL)
-            .padding_step(inset::step::CARD, inset::step::BAR_Y),
+        ),
     )
-    .key(id)
-    .children((
-        widget(
-            Stack::row(0.0)
-                .gap_step(gap::step::CONTROL)
-                .align(AlignSpec::Center)
-                .wrap(true)
-                .width(LengthSpec::Fill)
-                .with_layout(|l| l.row_gap = Some(LengthSpec::Px(gap::TIGHT))),
-        )
-        .children((identity, actions)),
-        tampered,
-        error.map(|e| kit::callout(Tone::Danger, e.clone())),
-        details,
-    ))
-    .into_any()
 }
 
 /// What a sticker pack is doing, in a few words.
@@ -398,47 +426,6 @@ fn sticker_row(ui: Ui, pack: &crate::stickers::PackRow, open: Signal<Vec<String>
     } else {
         format!("{} · {}", preset.id(), sticker_status(ui, pack))
     };
-    let identity = widget(
-        Stack::row(0.0)
-            .gap_step(gap::step::CONTROL)
-            .align(AlignSpec::Center)
-            .width(LengthSpec::Px(IDENTITY_MIN))
-            .grow(1.0)
-            .shrink(1.0)
-            .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
-    )
-    .children((
-        kit::icon_tile(
-            ti::MOOD_SMILE,
-            PACKAGE_TILE,
-            if ready { Tone::Accent } else { Tone::Neutral },
-        ),
-        widget(kit::grow_column(gap::HAIR)).children((
-            widget(
-                Stack::row(0.0)
-                    .gap_step(gap::step::TIGHT)
-                    .align(AlignSpec::Center)
-                    .width(LengthSpec::Fill)
-                    .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
-            )
-            .children((
-                widget(Text::new(name.clone()).style({
-                    let mut st = Type::Strong.one_line();
-                    Arc::make_mut(&mut st.layout).flex_grow = Some(0.0);
-                    st
-                })),
-                kit::badge(ui.now_t("package-source-collab"), Tone::Accent),
-                widget(Stack::row(0.0).with_layout(|l| l.flex_shrink = Some(0.0)))
-                    .children(kit::tag(ui.now_t("packages-kind-stickers"))),
-            )),
-            widget(
-                Text::new(summary)
-                    .style(Type::Caption.one_line())
-                    .color(SemanticColorRole::Muted),
-            ),
-        )),
-    ));
-
     let mut actions = Vec::new();
     if pack
         .repository
@@ -470,19 +457,12 @@ fn sticker_row(ui: Ui, pack: &crate::stickers::PackRow, open: Signal<Vec<String>
         }));
     } else if pack.phase != Phase::NotDownloaded {
         let root = pack.root.clone();
-        actions.push(nanatype_frame::ui::controls::confirm(
+        actions.push(crate::ui::controls::confirm_icon(
             *ui,
+            ti::TRASH,
+            ui.now_t("packages-remove"),
             ui.tr("packages-remove-confirm", &[("name", name.as_str().into())]),
             ui.now_t("packages-remove"),
-            move |armed| {
-                widget(
-                    IconButton::new(ti::TRASH, ui.now_t("packages-remove"))
-                        .size(ControlSize::Small)
-                        .with_tooltip(ui.now_t("packages-remove")),
-                )
-                .on(move |_: &Activate| armed.set(true))
-                .into_any()
-            },
             move || Msg::Sticker(StickerMsg::Remove(root.clone())),
         ));
     }
@@ -491,16 +471,6 @@ fn sticker_row(ui: Ui, pack: &crate::stickers::PackRow, open: Signal<Vec<String>
         move || open.with(|o| o.contains(&id))
     };
     actions.push(fold_button(ui, &id, open, is_open.clone()));
-    let actions = widget(
-        Stack::row(0.0)
-            .gap_step(gap::step::TIGHT)
-            .align(AlignSpec::Center)
-            .wrap(true)
-            .shrink(1.0)
-            .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
-    )
-    .children(actions);
-
     let location = (pack.phase != Phase::NotDownloaded).then(|| {
         widget(caption(format!(
             "{}: {}",
@@ -508,9 +478,28 @@ fn sticker_row(ui: Ui, pack: &crate::stickers::PackRow, open: Signal<Vec<String>
             pack.root.display()
         )))
     });
-    let details = widget(Stack::column(0.0).gap_step(gap::step::TIGHT))
-        .visible(is_open)
-        .children((
+    list_entry(
+        EntryHead {
+            id,
+            glyph: ti::MOOD_SMILE,
+            active: ready,
+            title: name,
+            badges_and_tags: (
+                kit::badge(ui.now_t("package-source-collab"), Tone::Accent),
+                widget(Stack::row(0.0).with_layout(|l| l.flex_shrink = Some(0.0)))
+                    .children(kit::tag(ui.now_t("packages-kind-stickers"))),
+            ),
+            subtitle: summary,
+        },
+        actions,
+        failed.map(|e| {
+            kit::callout(
+                Tone::Danger,
+                ui.tr("stickers-failed", &[("message", e.into())]),
+            )
+        }),
+        is_open,
+        (
             widget(caption(format!(
                 "{}: {} · {}: {}",
                 ui.now_t("package-author"),
@@ -519,32 +508,8 @@ fn sticker_row(ui: Ui, pack: &crate::stickers::PackRow, open: Signal<Vec<String>
                 provided(ui, &pack.license)
             ))),
             location,
-        ));
-    widget(
-        Stack::column(0.0)
-            .gap_step(gap::step::CONTROL)
-            .padding_step(inset::step::CARD, inset::step::BAR_Y),
+        ),
     )
-    .key(id)
-    .children((
-        widget(
-            Stack::row(0.0)
-                .gap_step(gap::step::CONTROL)
-                .align(AlignSpec::Center)
-                .wrap(true)
-                .width(LengthSpec::Fill)
-                .with_layout(|l| l.row_gap = Some(LengthSpec::Px(gap::TIGHT))),
-        )
-        .children((identity, actions)),
-        failed.map(|e| {
-            kit::callout(
-                Tone::Danger,
-                ui.tr("stickers-failed", &[("message", e.into())]),
-            )
-        }),
-        details,
-    ))
-    .into_any()
 }
 
 /// The chevron that shows or folds a row's credits; `open` keeps which
@@ -589,12 +554,12 @@ pub fn settings(ui: Ui) -> AnyView {
     let packages = dynamic(
         move || {
             (
-                ui.packages.get(),
+                ui.plugins.packages.get(),
                 ui.settings
                     .with(|s| (s.disabled_packages.clone(), s.enabled_plugins.clone())),
-                ui.plugin_errors.get(),
-                ui.packages_filter.get(),
-                ui.sticker_packs.get(),
+                ui.plugins.errors.get(),
+                ui.settings_ui.packages_filter.get(),
+                ui.media.sticker_packs.get(),
             )
         },
         move |(rows, (disabled_packages, enabled_plugins), errors, filter, stickers)| {
@@ -654,18 +619,18 @@ pub fn settings(ui: Ui) -> AnyView {
                     );
                 }
             }
-            widget(Stack::row(0.0).gap_step(gap::step::CONTROL).wrap(true))
-                .children(buttons)
-                .into_any()
+            widget(
+                Stack::row(0.0)
+                    .gap_step(gap::step::CONTROL)
+                    .wrap(true)
+                    .with_layout(|l| l.row_gap = Some(LengthSpec::Px(gap::TIGHT))),
+            )
+            .children(buttons)
+            .into_any()
         },
     );
     // Sections with nothing in them take no room, so the page keeps one
     // rhythm whichever are showing.
-    let reviewing = move || {
-        ui.plugin_activation.with(Option::is_some)
-            || ui.plugin_activation_busy.get()
-            || ui.plugin_activation_error.with(Option::is_some)
-    };
     let has_commands = move || {
         ui.plugin_views
             .with(|v| v.values().any(|u| !u.commands.is_empty()))
@@ -677,9 +642,6 @@ pub fn settings(ui: Ui) -> AnyView {
         })
     };
     kit::sections((
-        widget(Stack::column(0.0))
-            .visible(reviewing)
-            .children(activation(ui)),
         packages,
         widget(Stack::column(0.0))
             .visible(has_commands)
@@ -688,6 +650,55 @@ pub fn settings(ui: Ui) -> AnyView {
             .visible(has_panels)
             .children(mounted(ui, Mount::Panel)),
     ))
+}
+
+/// Modal [`Dialog`] presenting plugin activation consent inside `settings_window`'s `OverlayHost`.
+pub fn activation_dialog(ui: Ui) -> AnyView {
+    let reviewing = move || {
+        ui.plugins.activation.with(Option::is_some)
+            || ui.plugins.activation_busy.get()
+            || ui.plugins.activation_error.with(Option::is_some)
+    };
+    let body = widget(ScrollView::new(ScrollAxes::Vertical).with_layout(|l| {
+        l.width = Some(LengthSpec::Fill);
+        l.flex_grow = Some(1.0);
+        l.flex_shrink = Some(1.0);
+        l.min_width = Some(LengthSpec::Px(0.0));
+        l.min_height = Some(LengthSpec::Px(0.0));
+    }))
+    .children(activation(ui));
+
+    let close = widget(
+        IconButton::new(ti::X, ui.now_t("packages-consent-cancel"))
+            .kind(ButtonKind::Ghost)
+            .size(ControlSize::Small)
+            .with_tooltip(ui.now_t("packages-consent-cancel")),
+    )
+    .on_cx(|_, _: &Activate, cx| {
+        cx.dispatch_program_all(Msg::Package(PackageMsg::CancelActivation));
+    });
+
+    widget(Dialog::new(ui.now_t("packages-consent-title")).size(DialogSize::capped(560.0, 88.0)))
+        .key("plugin-activation-dialog")
+        .title_icon(widget(
+            IconGlyph::new(ti::SHIELD_CHECK)
+                .size(icon::MD)
+                .role(SemanticColorRole::Warning)
+                .decorative(),
+        ))
+        .close_action(close)
+        .body(body)
+        .bind(move |d: &mut Dialog| {
+            let title: Arc<str> = ui.now_t("packages-consent-title").into();
+            if d.title != title {
+                d.title = title;
+            }
+        })
+        .open(reviewing)
+        .on_cx(|_, _: &DialogCloseRequested, cx| {
+            cx.dispatch_program_all(Msg::Package(PackageMsg::CancelActivation));
+        })
+        .into_any()
 }
 
 /// [`readable`] in the caption role.
@@ -709,7 +720,7 @@ fn provided(ui: Ui, text: &str) -> String {
     }
 }
 fn readable(value: impl Into<String>) -> Text {
-    let mut text = Text::new(value);
+    let mut text = Type::Body.text(value);
     kit::wrap_anywhere(&mut text.style);
     text
 }
@@ -752,10 +763,10 @@ pub fn activation(ui: Ui) -> AnyView {
     dynamic(
         move || {
             (
-                ui.plugin_activation.get(),
+                ui.plugins.activation.get(),
                 show_source.get(),
-                ui.plugin_activation_busy.get(),
-                ui.plugin_activation_error.get(),
+                ui.plugins.activation_busy.get(),
+                ui.plugins.activation_error.get(),
             )
         },
         move |(review, show, busy, error)| {
@@ -784,7 +795,6 @@ pub fn activation(ui: Ui) -> AnyView {
             widget(kit::panel())
                 .key("plugin-activation-review")
                 .children((
-                    Type::Title.view(ui.now_t("packages-consent-title")),
                     widget(readable(format!(
                         "{} · {}\n{}: {}\n{}: {}\n{}: {}\n{}: {}",
                         review.id,
@@ -821,7 +831,7 @@ pub fn activation(ui: Ui) -> AnyView {
                         }),
                     ),
                     kit::callout(Tone::Warning, ui.now_t("packages-consent-risk")),
-                    widget(Text::new(ui.now_t("packages-consent-data"))),
+                    widget(readable(ui.now_t("packages-consent-data"))),
                     widget(readable(reads(ui, &review.data))).key("plugin-consent-reads"),
                     widget(Stack::column(0.0).gap_step(gap::step::TIGHT)).children((
                         widget(readable(format!(
@@ -834,7 +844,7 @@ pub fn activation(ui: Ui) -> AnyView {
                             ui.now_t("packages-script-entry"),
                             review.manifest.entry().unwrap_or("")
                         ))),
-                        widget(Text::new(ui.now_t(
+                        widget(readable(ui.now_t(
                             if review.integrity.as_ref().is_some_and(|seal| {
                                 review
                                     .manifest
@@ -852,34 +862,41 @@ pub fn activation(ui: Ui) -> AnyView {
                             fingerprint(&review.digest)
                         ))),
                     )),
-                    widget(Button::new(ui.now_t("packages-review-source")))
-                        .on(move |_: &Activate| show_source.set(true)),
                     widget(
-                        kit::text_area(source)
-                            .read_only(true)
-                            .height(SOURCE_PREVIEW_H),
+                        Button::new(ui.now_t("packages-review-source"))
+                            .kind(ButtonKind::Subtle)
+                            .size(ControlSize::Small),
                     )
+                    .on(move |_: &Activate| show_source.set(true)),
+                    widget({
+                        let mut area = kit::text_area(source)
+                            .read_only(true)
+                            .height(SOURCE_PREVIEW_H);
+                        crate::ui::mono(Arc::make_mut(&mut area.style.layout));
+                        area
+                    })
                     .key("plugin-source-code"),
                     widget(Stack::column(0.0).gap_step(gap::step::TIGHT)).children((
-                        widget(Text::new(ui.now_t("packages-source-preview-limit"))),
+                        widget(caption(ui.now_t("packages-source-preview-limit"))),
                         busy.then(|| widget(readable(ui.now_t("packages-consent-confirming")))),
                     )),
                     widget(Checkbox::new(ui.now_t("packages-source-trusted"), false))
                         .key("plugin-source-trusted")
                         .bind(move |s: &mut Checkbox| {
-                            s.checked = ui.plugin_source_trusted.get();
-                            s.disabled = ui.plugin_activation_busy.get();
+                            s.checked = ui.plugins.source_trusted.get();
+                            s.disabled = ui.plugins.activation_busy.get();
                         })
-                        .on(move |e: &ToggleChanged| ui.plugin_source_trusted.set(e.checked)),
+                        .on(move |e: &ToggleChanged| ui.plugins.source_trusted.set(e.checked)),
                     widget(Stack::row(0.0).gap_step(gap::step::CONTROL).wrap(true)).children((
                         widget(
                             Button::new(ui.now_t("packages-consent-confirm"))
+                                .size(ControlSize::Small)
                                 .kind(ButtonKind::Primary),
                         )
                         .key("plugin-consent-confirm")
                         .bind(move |button: &mut Button| {
                             button.disabled =
-                                !ui.plugin_source_trusted.get() || ui.plugin_activation_busy.get()
+                                !ui.plugins.source_trusted.get() || ui.plugins.activation_busy.get()
                         })
                         .on_cx(|_, _: &Activate, cx| {
                             cx.dispatch_program_all(Msg::Package(PackageMsg::ConfirmActivation))
@@ -894,10 +911,14 @@ pub fn activation(ui: Ui) -> AnyView {
 }
 
 fn activation_cancel(ui: Ui) -> AnyView {
-    widget(Button::new(ui.now_t("packages-consent-cancel")))
-        .key("plugin-consent-cancel")
-        .on_cx(|_, _: &Activate, cx| {
-            cx.dispatch_program_all(Msg::Package(PackageMsg::CancelActivation))
-        })
-        .into_any()
+    widget(
+        Button::new(ui.now_t("packages-consent-cancel"))
+            .kind(ButtonKind::Ghost)
+            .size(ControlSize::Small),
+    )
+    .key("plugin-consent-cancel")
+    .on_cx(|_, _: &Activate, cx| {
+        cx.dispatch_program_all(Msg::Package(PackageMsg::CancelActivation))
+    })
+    .into_any()
 }

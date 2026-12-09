@@ -1,14 +1,13 @@
 //! The connection thread: identify, follow the program scene, reconnect.
 
 use std::collections::HashMap;
-use std::net::{Shutdown, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::net::TcpStream;
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, TryRecvError, unbounded};
-use nanatype_model::{LinkFault, ws_connect, ws_idle};
+use nanatype_model::{LinkFault, StopSignal, ws_connect, ws_idle};
 use serde_json::{Value, json};
 use tungstenite::{Message, WebSocket};
 
@@ -86,57 +85,6 @@ enum Command {
 
 type DeliverFn = Arc<dyn Fn(ObsEvent) + Send + Sync>;
 type EmitFn = Box<dyn Fn(ObsUpdate) + Send>;
-
-struct StopSignal {
-    stopped: AtomicBool,
-    socket: Mutex<Option<TcpStream>>,
-}
-
-struct SocketGuard<'a>(&'a StopSignal);
-
-impl Drop for SocketGuard<'_> {
-    fn drop(&mut self) {
-        *self.0.socket.lock().unwrap_or_else(|e| e.into_inner()) = None;
-    }
-}
-
-impl StopSignal {
-    fn new() -> Arc<Self> {
-        Arc::new(Self {
-            stopped: AtomicBool::new(false),
-            socket: Mutex::new(None),
-        })
-    }
-
-    fn is_stopped(&self) -> bool {
-        self.stopped.load(Ordering::Acquire)
-    }
-
-    fn cancel(&self) {
-        self.stopped.store(true, Ordering::Release);
-        let stream = self
-            .socket
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_ref()
-            .and_then(|s| s.try_clone().ok());
-        if let Some(stream) = stream {
-            let _ = stream.shutdown(Shutdown::Both);
-        }
-    }
-
-    fn attach(&self, stream: Option<TcpStream>) -> SocketGuard<'_> {
-        let mut slot = self.socket.lock().unwrap_or_else(|e| e.into_inner());
-        if self.is_stopped() {
-            if let Some(stream) = stream {
-                let _ = stream.shutdown(Shutdown::Both);
-            }
-        } else {
-            *slot = stream;
-        }
-        SocketGuard(self)
-    }
-}
 
 struct Running {
     config: ObsConfig,
@@ -240,11 +188,20 @@ fn run(config: ObsConfig, commands: Receiver<Command>, stop: Arc<StopSignal>, em
         match ended {
             Ended::Stopped => return,
             Ended::Fatal(status) => {
+                let code = match status {
+                    ObsStatus::NeedsPassword => 0u64,
+                    ObsStatus::AuthFailed => 1,
+                    _ => 2,
+                };
+                nanatype_diag::event!(crate::diag::LINK_FATAL, kind = code);
                 emit(ObsUpdate::Status(status));
                 while commands.recv().is_ok() {}
                 return;
             }
-            Ended::Dropped(fault) => emit(ObsUpdate::Status(ObsStatus::Error(fault))),
+            Ended::Dropped(fault) => {
+                nanatype_diag::report!(crate::diag::LINK_DROPPED; "{fault}");
+                emit(ObsUpdate::Status(ObsStatus::Error(fault)));
+            }
         }
         // Commands sent while away mean nothing to the next connection.
         let until = Instant::now() + RETRY_AFTER;
@@ -374,7 +331,10 @@ impl Session<'_> {
                     (self.emit)(ObsUpdate::Scenes(protocol::scene_names(&data)));
                 }
                 Some(Pending::Caption) => {}
-                Some(_) if !ok => (self.emit)(ObsUpdate::Refused(comment)),
+                Some(_) if !ok => {
+                    nanatype_diag::report!(crate::diag::REQUEST_REFUSED; "{comment}");
+                    (self.emit)(ObsUpdate::Refused(comment));
+                }
                 _ => {}
             },
             Incoming::Event { kind, data } => self.event(&kind, &data)?,

@@ -152,7 +152,6 @@ impl super::OutputTransport for Outputs {
     ) -> super::PublishOutcome {
         super::PublishOutcome {
             error: Outputs::publish(self, kind, &out.name, gpu, frame),
-            perf: None,
         }
     }
 
@@ -160,7 +159,7 @@ impl super::OutputTransport for Outputs {
         &self,
         kind: WindowKind,
         base: &crate::ui::LinkState,
-        locale: nanatype_i18n::Locale,
+        locale: crate::i18n::Locale,
     ) -> Option<crate::ui::LinkState> {
         if let crate::ui::LinkState::Connected(_) = base
             && let Some(key) = self.failure(kind)

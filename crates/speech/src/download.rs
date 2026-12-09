@@ -43,8 +43,10 @@ impl Drop for InFlightGuard {
     }
 }
 
-fn in_flight_registry() -> &'static (Mutex<BTreeSet<(PathBuf, String)>>, Condvar) {
-    static REGISTRY: OnceLock<(Mutex<BTreeSet<(PathBuf, String)>>, Condvar)> = OnceLock::new();
+type InFlightRegistry = (Mutex<BTreeSet<(PathBuf, String)>>, Condvar);
+
+fn in_flight_registry() -> &'static InFlightRegistry {
+    static REGISTRY: OnceLock<InFlightRegistry> = OnceLock::new();
     REGISTRY.get_or_init(|| (Mutex::new(BTreeSet::new()), Condvar::new()))
 }
 
@@ -533,66 +535,47 @@ fn build_candidates(
         );
     }
 
+    let push_github = |out: &mut Vec<Candidate>| {
+        push_unique(
+            out,
+            Candidate {
+                label: "GitHub".into(),
+                url: mirrors.github_url.into(),
+                via_proxy: false,
+            },
+        );
+    };
+    let push_mirrors = |out: &mut Vec<Candidate>| {
+        for (label, url) in mirrors.direct_china_mirrors {
+            push_unique(
+                out,
+                Candidate {
+                    label: (*label).into(),
+                    url: (*url).into(),
+                    via_proxy: false,
+                },
+            );
+        }
+        for (label, prefix) in GITHUB_MIRRORS {
+            push_unique(
+                out,
+                Candidate {
+                    label: (*label).into(),
+                    url: format!("{prefix}{}", mirrors.github_url),
+                    via_proxy: false,
+                },
+            );
+        }
+    };
+
     match source {
         SpeechDownloadSource::Direct => {
-            push_unique(
-                &mut out,
-                Candidate {
-                    label: "GitHub".into(),
-                    url: mirrors.github_url.into(),
-                    via_proxy: false,
-                },
-            );
-            for (label, url) in mirrors.direct_china_mirrors {
-                push_unique(
-                    &mut out,
-                    Candidate {
-                        label: (*label).into(),
-                        url: (*url).into(),
-                        via_proxy: false,
-                    },
-                );
-            }
-            for (label, prefix) in GITHUB_MIRRORS {
-                push_unique(
-                    &mut out,
-                    Candidate {
-                        label: (*label).into(),
-                        url: format!("{prefix}{}", mirrors.github_url),
-                        via_proxy: false,
-                    },
-                );
-            }
+            push_github(&mut out);
+            push_mirrors(&mut out);
         }
         SpeechDownloadSource::ChinaMirror | SpeechDownloadSource::Auto => {
-            for (label, url) in mirrors.direct_china_mirrors {
-                push_unique(
-                    &mut out,
-                    Candidate {
-                        label: (*label).into(),
-                        url: (*url).into(),
-                        via_proxy: false,
-                    },
-                );
-            }
-            for (label, prefix) in GITHUB_MIRRORS {
-                push_unique(
-                    &mut out,
-                    Candidate {
-                        label: (*label).into(),
-                        url: format!("{prefix}{}", mirrors.github_url),
-                        via_proxy: false,
-                    },
-                );
-            }
-            push_unique(
-                &mut out,
-                Candidate {
-                    label: "GitHub".into(),
-                    url: mirrors.github_url.into(),
-                    via_proxy: false,
-                },
-            );
+            push_mirrors(&mut out);
+            push_github(&mut out);
         }
     }
 
@@ -849,6 +832,21 @@ fn download_one_resumable(
     let initial_bytes = downloaded_bytes;
     let mut last_report = Instant::now() - Duration::from_secs(1);
 
+    let report_progress = |downloaded: u64| {
+        let secs = started_at.elapsed().as_secs_f64().max(0.05);
+        let bytes_per_sec = ((downloaded.saturating_sub(initial_bytes)) as f64 / secs)
+            .round()
+            .max(0.0) as u64;
+        on_progress(DownloadProgress {
+            preset,
+            stage: DownloadStage::Downloading,
+            downloaded_bytes: downloaded,
+            total_bytes: total_bytes.max(downloaded),
+            bytes_per_sec,
+            source_label: source_label.to_owned(),
+        });
+    };
+
     loop {
         if cancel.load(Ordering::Acquire) {
             return Err(AttemptError::Cancelled);
@@ -868,18 +866,7 @@ fn download_one_resumable(
             .map_err(|e| AttemptError::Transient(e.to_string()))?;
         downloaded_bytes += n as u64;
         if last_report.elapsed() >= Duration::from_millis(150) {
-            let secs = started_at.elapsed().as_secs_f64().max(0.05);
-            let bytes_per_sec = ((downloaded_bytes.saturating_sub(initial_bytes)) as f64 / secs)
-                .round()
-                .max(0.0) as u64;
-            on_progress(DownloadProgress {
-                preset,
-                stage: DownloadStage::Downloading,
-                downloaded_bytes,
-                total_bytes: total_bytes.max(downloaded_bytes),
-                bytes_per_sec,
-                source_label: source_label.to_owned(),
-            });
+            report_progress(downloaded_bytes);
             last_report = Instant::now();
         }
     }
@@ -893,18 +880,7 @@ fn download_one_resumable(
             "truncated download ({downloaded_bytes}/{exp} bytes)"
         )));
     }
-    let secs = started_at.elapsed().as_secs_f64().max(0.05);
-    let bytes_per_sec = ((downloaded_bytes.saturating_sub(initial_bytes)) as f64 / secs)
-        .round()
-        .max(0.0) as u64;
-    on_progress(DownloadProgress {
-        preset,
-        stage: DownloadStage::Downloading,
-        downloaded_bytes,
-        total_bytes: total_bytes.max(downloaded_bytes),
-        bytes_per_sec,
-        source_label: source_label.to_owned(),
-    });
+    report_progress(downloaded_bytes);
     Ok(())
 }
 

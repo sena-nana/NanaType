@@ -7,6 +7,7 @@ rust-version.workspace = true
 description = "NanaType live chat: blivechat, LAPLACE Event Bridge and 彗星号 clients"
 
 [dependencies]
+nanatype-diag.workspace = true
 nanatype-model = { workspace = true, features = ["ws"] }
 serde_json.workspace = true
 # `wss://` LAPLACE bridges; rustls and its roots already come with ureq.
@@ -14,5 +15,4 @@ tungstenite = { workspace = true, features = ["handshake", "rustls-tls-webpki-ro
 url.workspace = true
 # The one crypto provider, as ureq picks it, so the crate works on its own.
 rustls = { workspace = true, features = ["ring", "std", "tls12"] }
-crossbeam-channel.workspace = true
 ring.workspace = true

@@ -3,20 +3,17 @@ mod preview_session;
 mod preview_stage;
 mod skin_editor;
 
+pub use crate::ui::preview::{Draft, Pane, default_size, stage_pair, stage_pair_placeholder};
 use nana_ui::icons_tabler as ti;
 use nana_ui::runtime::view::{
     AnyView, IntoView, Signal, dynamic, entity_ref, on_mount, signal, widget,
 };
 use nana_ui::runtime::{Activate, SizeChanged, Stack};
 use nana_ui_core::{AlignSpec, LengthSpec};
-pub use nanatype_frame::ui::preview::{
-    Draft, InvalidProfile, Pane, StageAssets, Surface, default_size, pair_extent, sample, stage,
-    stage_pair, stage_pair_placeholder, stage_placeholder, stage_view,
-};
 
 use self::preview_session::param_schema_version;
 use self::preview_stage::preview_stage;
-use self::skin_editor::{Host, action, controls};
+use self::skin_editor::{action, controls};
 use super::controls::hint;
 use crate::msg::{Msg, SkinMsg};
 use crate::ui::Ui;
@@ -26,8 +23,6 @@ pub use self::preview_session::load_draft;
 pub(in crate::ui::settings) use self::preview_session::select;
 #[cfg(test)]
 pub(in crate::ui::settings) use self::preview_session::{change, draft};
-#[cfg(test)]
-pub(in crate::ui::settings) use self::skin_editor::{guide_save, guide_tools};
 
 /// The stage and the fields side by side: each column's basis and the
 /// least it narrows to before they stack.
@@ -41,15 +36,6 @@ pub fn set_font(ui: Ui, id: &str, history: bool, family: &str) {
 }
 
 pub fn view(ui: Ui, previewing: Signal<Option<String>>) -> AnyView {
-    view_in(ui, previewing, Host::Page)
-}
-
-/// The active skin's preview and fields as the first-run guide shows them.
-pub fn guide_view(ui: Ui) -> AnyView {
-    view_in(ui, signal(None), Host::Guide)
-}
-
-fn view_in(ui: Ui, previewing: Signal<Option<String>>, host: Host) -> AnyView {
     let width = signal(0.0_f32);
     dynamic(
         move || {
@@ -57,6 +43,7 @@ fn view_in(ui: Ui, previewing: Signal<Option<String>>, host: Host) -> AnyView {
                 .get()
                 .unwrap_or_else(|| ui.settings.with(|s| s.skin.id.clone()));
             let version = ui
+                .media
                 .skins
                 .with(|rows| param_schema_version(rows.iter().find(|r| r.id == id)));
             (id, version, ui.locale.get())
@@ -64,6 +51,7 @@ fn view_in(ui: Ui, previewing: Signal<Option<String>>, host: Host) -> AnyView {
         move |(id, _, _)| {
             let id = id.clone();
             let row = ui
+                .media
                 .skins
                 .with_untracked(|rows| rows.iter().find(|r| r.id == id).cloned());
             let Some(row) = row.filter(|r| r.skin.is_some() && r.error.is_none()) else {
@@ -93,33 +81,29 @@ fn view_in(ui: Ui, previewing: Signal<Option<String>>, host: Host) -> AnyView {
             .entity_ref(root)
             .key("skin-preview")
             .children((
-                // The guide previews the active skin only: nothing to apply.
-                (host == Host::Page).then(|| {
-                    widget(
-                        Stack::row(0.0)
-                            .gap_step(gap::step::CONTROL)
-                            .align(AlignSpec::Center)
-                            .width(LengthSpec::Fill),
-                    )
-                    .children((
-                        kit::spacer(),
-                        widget(action(ui, ti::CHECK, "common-apply"))
-                            .key("apply-preview")
-                            .visible(move || ui.settings.with(|s| s.skin.id != apply_read))
-                            .on_cx(move |_, _: &Activate, cx| {
-                                let id = apply_id.clone();
-                                cx.dispatch_program_all(super::controls::edit(move |s| {
-                                    s.skin.id = id
-                                }));
-                            }),
-                    ))
-                }),
+                widget(
+                    Stack::row(0.0)
+                        .gap_step(gap::step::CONTROL)
+                        .align(AlignSpec::Center)
+                        .width(LengthSpec::Fill),
+                )
+                .children((
+                    kit::spacer(),
+                    widget(action(ui, ti::CHECK, "common-apply"))
+                        .key("apply-preview")
+                        .visible(move || ui.settings.with(|s| s.skin.id != apply_read))
+                        .on_cx(move |_, _: &Activate, cx| {
+                            let id = apply_id.clone();
+                            cx.dispatch_program_all(super::controls::edit(move |s| s.skin.id = id));
+                        }),
+                )),
                 widget(
                     Stack::row(0.0)
                         .gap_step(gap::step::GROUP)
                         .wrap(true)
                         .align(AlignSpec::Start)
-                        .width(LengthSpec::Fill),
+                        .width(LengthSpec::Fill)
+                        .with_layout(|l| l.row_gap = Some(LengthSpec::Px(gap::GROUP))),
                 )
                 .children((
                     widget(
@@ -142,7 +126,7 @@ fn view_in(ui: Ui, previewing: Signal<Option<String>>, host: Host) -> AnyView {
                             .with_layout(|l| l.min_width = Some(LengthSpec::Px(COLUMN_MIN_W))),
                     )
                     .key("skin-preview-controls-column")
-                    .children(controls(ui, &id, skin, fallback_font, host)),
+                    .children(controls(ui, &id, skin, fallback_font)),
                 )),
             ))
             .into_any()
@@ -169,11 +153,11 @@ mod tests {
         let ui = Ui::new(
             Arc::new(Settings::default()),
             skin.clone(),
-            nanatype_i18n::Locale::ZhCn,
+            crate::i18n::Locale::ZhCn,
         );
-        ui.skins.set(Arc::new(crate::ui::skin_rows(
+        ui.media.skins.set(Arc::new(crate::ui::skin_rows(
             &registry,
-            nanatype_i18n::Locale::ZhCn,
+            crate::i18n::Locale::ZhCn,
         )));
         (ui, skin)
     }
@@ -227,16 +211,13 @@ mod tests {
     fn native_controls_edit_only_the_draft_and_save_the_browsed_skin_without_activation() {
         let (ui, base) = fixture();
         let active = ui.settings.get_untracked();
-        let source = ui.source.get_untracked();
         let history = ui.history.get_untracked();
         let id = "nanatype.night";
         let doc_id = DocumentId::new(1).unwrap();
         let mut doc = RuntimeDocument::new(doc_id);
         let render_base = base.clone();
         doc.context_mut()
-            .mount_view_root(doc_id, move || {
-                controls(ui, id, render_base, false, Host::Page)
-            })
+            .mount_view_root(doc_id, move || controls(ui, id, render_base, false))
             .unwrap();
         let mut session = RuntimeAgentSession::new(doc, 700, 1400).unwrap();
         session.flush().unwrap();
@@ -264,7 +245,6 @@ mod tests {
             .unwrap();
         assert_eq!(draft(ui, id).display.size, "42");
         assert_eq!(ui.settings.get_untracked(), active);
-        assert_eq!(ui.source.get_untracked(), source);
         assert!(Arc::ptr_eq(&ui.history.get_untracked(), &history));
         assert!(
             session
@@ -328,9 +308,7 @@ mod tests {
         let mut doc = RuntimeDocument::new(doc_id);
         let render_base = base.clone();
         doc.context_mut()
-            .mount_view_root(doc_id, move || {
-                controls(ui, id, render_base, false, Host::Page)
-            })
+            .mount_view_root(doc_id, move || controls(ui, id, render_base, false))
             .unwrap();
         let mut session = RuntimeAgentSession::new(doc, 700, 1600).unwrap();
         session.flush().unwrap();
@@ -389,48 +367,6 @@ mod tests {
     }
 
     #[test]
-    fn the_guide_saves_the_active_draft_on_next_and_undoes_beside_the_picker() {
-        let (ui, _) = fixture();
-        let id = ui.settings.with_untracked(|s| s.skin.id.clone());
-        // Nothing touched: nothing to save.
-        assert!(matches!(guide_save(ui), Ok(None)));
-        change(ui, &id, |d| d.display.size = "40".into());
-        let Ok(Some(Msg::Skin(SkinMsg::SavePersonalization { id: saved, profile }))) =
-            guide_save(ui)
-        else {
-            panic!("a save for the active skin");
-        };
-        assert_eq!(saved, id);
-        assert_eq!(profile.display.text_size, Some(40.0));
-        // Fields that do not make a profile hold Next.
-        change(ui, &id, |d| d.history.size = "abc".into());
-        assert!(guide_save(ui).is_err());
-
-        let doc_id = DocumentId::new(9).unwrap();
-        let mut doc = RuntimeDocument::new(doc_id);
-        doc.context_mut()
-            .mount_view_root(doc_id, move || guide_tools(ui))
-            .unwrap();
-        let mut session = RuntimeAgentSession::new(doc, 200, 60).unwrap();
-        // Reset keeps the draft but clears every value.
-        click(&mut session, &ui.now_t("skin-edit-reset"));
-        assert!(follows_skin(&draft(ui, &id)));
-        assert!(ui.skin_drafts.with_untracked(|m| m.contains_key(&id)));
-        click(&mut session, &ui.now_t("skin-edit-discard"));
-        assert!(!ui.skin_drafts.with_untracked(|m| m.contains_key(&id)));
-        session.flush().unwrap();
-        // With nothing to undo, both are disabled.
-        let dump = session.accessibility_dump();
-        for key in ["skin-edit-reset", "skin-edit-discard"] {
-            assert!(
-                dump.iter()
-                    .any(|n| n.label.as_deref() == Some(ui.now_t(key).as_str()) && n.disabled),
-                "{key}"
-            );
-        }
-    }
-
-    #[test]
     fn line_height_snaps_to_common_values_and_the_skins_own() {
         let values = |default| {
             line_marks(default)
@@ -442,45 +378,6 @@ mod tests {
         assert_eq!(values(1.45), [1.0, 1.2, 1.45, 2.0, 2.5, 3.0]);
         assert_eq!(values(1.5), [1.0, 1.2, 1.5, 2.0, 2.5, 3.0]);
         assert_eq!(values(1.75), [1.0, 1.2, 1.5, 1.75, 2.0, 2.5, 3.0]);
-    }
-
-    #[test]
-    fn the_guide_layout_has_no_save_row() {
-        let (ui, base) = fixture();
-        let id = "nanatype.halo";
-        let doc_id = DocumentId::new(10).unwrap();
-        let mut doc = RuntimeDocument::new(doc_id);
-        doc.context_mut()
-            .mount_view_root(doc_id, move || {
-                controls(ui, id, base.clone(), false, Host::Guide)
-            })
-            .unwrap();
-        let mut session = RuntimeAgentSession::new(doc, 700, 1400).unwrap();
-        session.flush().unwrap();
-        let dump = session.accessibility_dump();
-        for key in [
-            "skin-edit-save",
-            "skin-edit-discard",
-            "skin-edit-reset",
-            "skin-edit-saved",
-            "skin-edit-draft-hint",
-        ] {
-            let label = ui.now_t(key);
-            assert!(
-                !dump
-                    .iter()
-                    .any(|n| n.label.as_deref() == Some(label.as_str())),
-                "{key}"
-            );
-        }
-        for key in ["windows-display", "windows-history"] {
-            let label = ui.now_t(key);
-            assert!(
-                dump.iter()
-                    .any(|n| n.label.as_deref() == Some(label.as_str())),
-                "{key}"
-            );
-        }
     }
 
     fn commit_size(session: &mut RuntimeAgentSession, key: &str, text: &str) {
@@ -511,9 +408,7 @@ mod tests {
         let mut doc = RuntimeDocument::new(doc_id);
         let render_base = base.clone();
         doc.context_mut()
-            .mount_view_root(doc_id, move || {
-                controls(ui, id, render_base, false, Host::Page)
-            })
+            .mount_view_root(doc_id, move || controls(ui, id, render_base, false))
             .unwrap();
         let mut session = RuntimeAgentSession::new(doc, 700, 1400).unwrap();
         session.flush().unwrap();
@@ -574,9 +469,7 @@ mod tests {
         let mut doc = RuntimeDocument::new(doc_id);
         let render_base = base.clone();
         doc.context_mut()
-            .mount_view_root(doc_id, move || {
-                controls(ui, id, render_base, false, Host::Page)
-            })
+            .mount_view_root(doc_id, move || controls(ui, id, render_base, false))
             .unwrap();
         let mut session = RuntimeAgentSession::new(doc, 700, 1400).unwrap();
         session.flush().unwrap();
@@ -667,6 +560,11 @@ options = [{ id = "start" }, { id = "center" }]
 [params.shadow]
 type = "bool"
 default = false
+[params.tag]
+type = "text"
+default = "abcd"
+max_len = 4
+allow_empty = false
 [presets.night]
 name = { zh-CN = "夜晚" }
 values = { fur = "#2b2730", size = 32 }
@@ -699,41 +597,69 @@ align = { param = "align" }
         let mut doc = RuntimeDocument::new(doc_id);
         let render_base = base.clone();
         doc.context_mut()
-            .mount_view_root(doc_id, move || {
-                controls(ui, id, render_base, false, Host::Page)
-            })
+            .mount_view_root(doc_id, move || controls(ui, id, render_base, false))
             .unwrap();
         let mut session = RuntimeAgentSession::new(doc, 700, 1800).unwrap();
         session.flush().unwrap();
+
         let fur = session
             .accessibility_dump()
             .into_iter()
             .find(|n| {
-                n.agent_path
-                    .as_deref()
-                    .is_some_and(|p| p.contains("skin-param-fur"))
+                n.role == "text-input"
+                    && n.agent_path
+                        .as_deref()
+                        .is_some_and(|p| p.contains("skin-param-fur"))
             })
-            .expect("hex field for the colour param");
+            .expect("hex field inside ColorField for the colour param");
         session.click_node(fur.id).unwrap();
         session.type_text("zz").unwrap();
         session.flush().unwrap();
-        // Unparsable text stays in the field; the sample keeps the last
-        // valid colour and the draft can still be saved.
+        // Unparsable hex inside ColorField does not overwrite the draft value.
         let d = draft(ui, id);
-        assert!(d.params.raw.contains_key("fur"));
         assert!(!d.params.values.contains_key("fur"));
         assert!(d.profile(&base).unwrap().params.is_empty());
-        assert!(session.accessibility_dump().iter().any(|n| {
-            n.label.as_deref() == Some(ui.now_t("skin-params-invalid-color").as_str())
-        }));
 
-        change(ui, id, |d| {
-            let _ = d.params.input(&base, "fur", "#102030");
-        });
+        // Clear the ColorField hex input and type a valid hex color.
+        session.click_node(fur.id).unwrap();
+        session.key_press("End", "End", Default::default()).unwrap();
+        for _ in 0..12 {
+            session
+                .key_press("Backspace", "Backspace", Default::default())
+                .unwrap();
+        }
+        session.type_text("#102030").unwrap();
+        session.flush().unwrap();
         let p = draft(ui, id).profile(&base).unwrap();
         assert_eq!(
             p.params.get("fur"),
             Some(&nanatype_model::ParamValue::Text("#102030".into()))
+        );
+
+        // A text param keeps invalid draft text in `raw` and shows its error.
+        let tag = session
+            .accessibility_dump()
+            .into_iter()
+            .find(|n| {
+                n.role == "text-input"
+                    && n.agent_path
+                        .as_deref()
+                        .is_some_and(|p| p.contains("skin-param-tag"))
+            })
+            .expect("text field for the text param");
+        session.click_node(tag.id).unwrap();
+        session.key_press("End", "End", Default::default()).unwrap();
+        session.type_text("z").unwrap();
+        session.flush().unwrap();
+        let d = draft(ui, id);
+        assert!(d.params.raw.contains_key("tag"));
+        assert!(!d.params.values.contains_key("tag"));
+        let too_long_msg = ui.tr("skin-params-text-too-long", &[("max", 4.into())]);
+        assert!(
+            session
+                .accessibility_dump()
+                .iter()
+                .any(|n| n.label.as_deref() == Some(too_long_msg.as_str()))
         );
 
         // A preset chip applies its values; matching values light it up.
@@ -770,11 +696,76 @@ align = { param = "align" }
     }
 
     #[test]
+    fn color_param_control_fits_inside_controls_column_without_overflow() {
+        let (ui, _) = fixture();
+        let base = param_skin();
+        let id = "test.params";
+        let doc_id = DocumentId::new(6).unwrap();
+        let mut doc = RuntimeDocument::new(doc_id);
+        let render_base = base.clone();
+        doc.context_mut()
+            .mount_view_root(doc_id, move || controls(ui, id, render_base, false))
+            .unwrap();
+        let mut session = RuntimeAgentSession::new(doc, COLUMN_MIN_W as u32, 1800).unwrap();
+        session.flush().unwrap();
+
+        let dump = session.accessibility_dump();
+        let fur_nodes: Vec<_> = dump
+            .iter()
+            .filter(|n| {
+                n.agent_path
+                    .as_deref()
+                    .is_some_and(|p| p.contains("skin-param-fur"))
+            })
+            .collect();
+        assert!(!fur_nodes.is_empty(), "expected skin-param-fur nodes");
+
+        let hex_inputs: Vec<_> = fur_nodes
+            .iter()
+            .filter(|n| n.role == "text-input")
+            .collect();
+        assert_eq!(
+            hex_inputs.len(),
+            1,
+            "expected a single hex text-input inside ColorField: {hex_inputs:?}"
+        );
+
+        for node in &fur_nodes {
+            assert!(node.bounds.x >= -0.5, "node left out of bounds: {node:?}");
+            assert!(
+                node.bounds.x + node.bounds.width <= COLUMN_MIN_W + 0.5,
+                "node overflows column width {COLUMN_MIN_W}: {node:?}"
+            );
+            assert!(
+                node.bounds.width <= crate::ui::kit::field::DENSE + 1.0,
+                "color control exceeds dense width {}: {node:?}",
+                crate::ui::kit::field::DENSE
+            );
+        }
+
+        let color_outer = fur_nodes
+            .iter()
+            .max_by(|a, b| a.bounds.width.total_cmp(&b.bounds.width))
+            .unwrap();
+        let label = dump
+            .iter()
+            .find(|n| n.label.as_deref() == Some("毛色"))
+            .expect("color param label");
+        assert!(
+            label.bounds.width > 0.0,
+            "label crushed to zero width: {label:?}"
+        );
+        assert!(
+            label.bounds.x + label.bounds.width <= color_outer.bounds.x + 0.5,
+            "label overlaps color field: label={label:?}, color={color_outer:?}"
+        );
+    }
+
+    #[test]
     fn sample_does_not_write_to_live_settings_history_or_editors() {
         let (ui, base) = fixture();
         let settings = ui.settings.get_untracked();
         let history = ui.history.get_untracked();
-        let source = ui.source.get_untracked();
         let draft = ui.draft.get_untracked();
         let mut edited = load_draft(&settings, &settings.skin.id, ui);
         edited.history.size = "56".into();
@@ -782,16 +773,9 @@ align = { param = "align" }
         let mut doc = RuntimeDocument::new(doc_id);
         doc.context_mut()
             .mount_view_root(doc_id, move || {
-                sample(
-                    *ui,
-                    &base,
-                    "nanatype.night",
-                    &edited,
-                    Surface::History,
-                    Arc::default(),
-                )
-                .unwrap()
-                .0
+                crate::ui::preview::sample_history(*ui, &base, "nanatype.night", &edited)
+                    .unwrap()
+                    .0
             })
             .unwrap();
         let mut session = RuntimeAgentSession::new(doc, 300, 560).unwrap();
@@ -799,7 +783,6 @@ align = { param = "align" }
         assert_eq!(ui.settings.get_untracked(), settings);
         assert!(Arc::ptr_eq(&ui.history.get_untracked(), &history));
         assert!(Arc::ptr_eq(&ui.draft.get_untracked(), &draft));
-        assert_eq!(ui.source.get_untracked(), source);
         assert!(
             session
                 .document_mut()
@@ -843,7 +826,7 @@ align = { param = "align" }
         );
         assert!(keys.iter().any(|k| k == "apply-preview"));
         assert!(!keys.iter().any(|k| k == "play-effects"), "{keys:?}");
-        assert!(ui.skin_preview.get_untracked().is_none());
+        assert!(ui.media.skin_preview.get_untracked().is_none());
         let messages: Vec<_> = session
             .document_mut()
             .context_mut()
@@ -878,17 +861,17 @@ align = { param = "align" }
                 .take_program_messages()
                 .is_empty()
         );
-        let stage = ui.skin_preview.get_untracked().unwrap();
-        let rows = ui.skins.get_untracked();
+        let stage = ui.media.skin_preview.get_untracked().unwrap();
+        let rows = ui.media.skins.get_untracked();
         // Selecting it again, with or without effects, keeps the stage and
         // the catalogue as they are.
         crate::ui::prepare_skin_preview(ui, &registry, id, false).unwrap();
         crate::ui::prepare_skin_preview(ui, &registry, id, true).unwrap();
         assert!(Arc::ptr_eq(
-            &ui.skin_preview.get_untracked().unwrap(),
+            &ui.media.skin_preview.get_untracked().unwrap(),
             &stage
         ));
-        assert!(Arc::ptr_eq(&ui.skins.get_untracked(), &rows));
+        assert!(Arc::ptr_eq(&ui.media.skins.get_untracked(), &rows));
     }
 
     #[test]
@@ -1112,16 +1095,9 @@ align = { param = "align" }
         let mut doc = RuntimeDocument::new(doc_id);
         doc.context_mut()
             .mount_view_root(doc_id, move || {
-                sample(
-                    *ui,
-                    &base,
-                    "nanatype.celestial",
-                    &edited,
-                    Surface::History,
-                    Arc::default(),
-                )
-                .unwrap()
-                .0
+                crate::ui::preview::sample_history(*ui, &base, "nanatype.celestial", &edited)
+                    .unwrap()
+                    .0
             })
             .unwrap();
         let mut session = RuntimeAgentSession::new(doc, 160, 96).unwrap();

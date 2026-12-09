@@ -164,6 +164,11 @@ pub(crate) fn run(ctx: RunContext<'_>) -> Result<()> {
             deliver,
         );
     }
+    let preset_ready = settings.backend == SpeechBackend::Auto
+        && matches!(
+            catalog::preset_status(&data_dir, settings.preset),
+            ModelStatus::Ready(_)
+        );
     let system_language = if language.contains('-') {
         language.clone()
     } else {
@@ -172,12 +177,13 @@ pub(crate) fn run(ctx: RunContext<'_>) -> Result<()> {
             .find(|tag| tag.split('-').next() == Some(language.as_str()))
             .unwrap_or_else(|| language.clone())
     };
-    let system_permission = if language != "auto" && settings.backend != SpeechBackend::Local {
-        native::system_permission()
-    } else {
-        Err(Error::key("speech-system-unavailable"))
-    };
-    let system = system_permission.is_ok() && native::available(&system_language);
+    let system_permission =
+        if !preset_ready && language != "auto" && settings.backend != SpeechBackend::Local {
+            native::system_permission()
+        } else {
+            Err(Error::key("speech-system-unavailable"))
+        };
+    let system = !preset_ready && system_permission.is_ok() && native::available(&system_language);
     let backend = if system {
         Backend::System
     } else {

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Collect the macOS package's complete licence texts into one file.
 
-    python3 scripts/macos-licenses.py <target-triple> <out-file> [nanatype]
+    python3 scripts/macos-licenses.py <target-triple> <out-file>
 
 The macOS counterpart of scripts/package-licenses.ps1 plus the crate part of
 scripts/third-party-notices.ps1 -Texts: the same sections in the same form,
@@ -88,9 +88,7 @@ def rust_crates(target: str, package: str, product: str) -> str:
 
 def main() -> None:
     target, destination = sys.argv[1], Path(sys.argv[2])
-    package = sys.argv[3] if len(sys.argv) > 3 else "nanatype"
-    if package != "nanatype":
-        sys.exit(f"unknown package {package}")
+    package = "nanatype"
     product = "NanaType"
     sections: dict[str, str] = {}
 
@@ -109,8 +107,9 @@ def main() -> None:
         add(name, read(ROOT / "crates/plugins/runtime" / name), "plugins")
     for path in sorted((ROOT / "crates/theme/fonts").glob("*.LICENSE.txt")):
         add(path.name, read(path), "fonts")
-    # Built-in skins are compiled into the binary, so their asset licences
-    # (and Love Letter's modification notice) ship with it too.
+    # Built-in skin assets ship in the bundle resources (the default skin is
+    # also embedded as a fallback), so their licences (and Love Letter's
+    # modification notice) ship with the bundle.
     builtin = ROOT / "crates/theme/builtin"
     for pattern in ("love_letter/ARPHICPL.TXT", "love_letter/APL-*.txt", "love_letter/COPYING",
                     "love_letter/SOURCES.txt", "ink/ART-LICENSE.txt"):

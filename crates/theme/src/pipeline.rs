@@ -151,13 +151,6 @@ pub enum BoundInput {
     Node { node: usize, output: &'static str },
 }
 
-fn valid_name(id: &str) -> bool {
-    (1..=64).contains(&id.len())
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
-}
-
 /// The pipeline an output reference names, when it is well-formed.
 fn source_pipeline(source: &PortSource) -> Option<&str> {
     source.pipeline.as_deref()
@@ -248,7 +241,7 @@ pub(crate) fn validate(skin: &Skin, signatures: &[ProcessorSignature]) -> Vec<Sk
     };
     for (name, spec) in &skin.pipelines {
         let field = format!("pipelines.{name}");
-        if !valid_name(name) {
+        if !crate::wgsl::valid_program_id(name) {
             error(field, "invalid pipeline name".into());
             continue;
         }

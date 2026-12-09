@@ -1,92 +1,20 @@
 //! Anonymous Twitch IRC reader thread with cancellation-aware backoff and
 //! deadline-driven socket reads (0 Hz idle wakeups).
 use crate::{ConnectionState, Event, Room, SessionEvent, socket};
+use nanatype_model::StopSignal;
 use std::{
-    net::{Shutdown, TcpStream},
     sync::{
-        Arc, Condvar, Mutex,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        Arc,
+        atomic::{AtomicU64, Ordering},
     },
     thread,
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 pub(crate) type Deliver = Arc<dyn Fn(SessionEvent) + Send + Sync>;
 
-pub(crate) struct ReaderCancel {
-    cancelled: AtomicBool,
-    wake: Condvar,
-    socket: Mutex<Option<TcpStream>>,
-}
-
-pub(crate) struct SocketGuard<'a>(&'a ReaderCancel);
-
-impl Drop for SocketGuard<'_> {
-    fn drop(&mut self) {
-        *self.0.socket.lock().unwrap_or_else(|e| e.into_inner()) = None;
-    }
-}
-
-impl ReaderCancel {
-    pub fn new() -> Arc<Self> {
-        Arc::new(Self {
-            cancelled: AtomicBool::new(false),
-            wake: Condvar::new(),
-            socket: Mutex::new(None),
-        })
-    }
-
-    pub fn is_cancelled(&self) -> bool {
-        self.cancelled.load(Ordering::Acquire)
-    }
-
-    pub fn cancel(&self) {
-        self.cancelled.store(true, Ordering::Release);
-        let stream = self
-            .socket
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_ref()
-            .and_then(|s| s.try_clone().ok());
-        if let Some(stream) = stream {
-            let _ = stream.shutdown(Shutdown::Both);
-        }
-        self.wake.notify_all();
-    }
-
-    pub fn attach_socket(&self, stream: Option<TcpStream>) -> SocketGuard<'_> {
-        let mut slot = self.socket.lock().unwrap_or_else(|e| e.into_inner());
-        if self.is_cancelled() {
-            if let Some(s) = stream {
-                let _ = s.shutdown(Shutdown::Both);
-            }
-        } else {
-            *slot = stream;
-        }
-        SocketGuard(self)
-    }
-
-    /// Sleep up to `wait`, waking immediately on cancellation.
-    fn wait_backoff(&self, wait: Duration) -> bool {
-        let mut guard = self.socket.lock().unwrap_or_else(|e| e.into_inner());
-        let deadline = Instant::now() + wait;
-        while !self.is_cancelled() {
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            if remaining.is_zero() {
-                return true;
-            }
-            let (next, _) = self
-                .wake
-                .wait_timeout(guard, remaining)
-                .unwrap_or_else(|e| e.into_inner());
-            guard = next;
-        }
-        false
-    }
-}
-
 pub(crate) struct ReaderHandle {
-    cancel: Arc<ReaderCancel>,
+    cancel: Arc<StopSignal>,
 }
 
 impl Drop for ReaderHandle {
@@ -102,7 +30,7 @@ pub(crate) fn spawn(
     deliver: Deliver,
     on_room: impl Fn(Room) + Send + 'static,
 ) -> Result<ReaderHandle, ()> {
-    let cancel = ReaderCancel::new();
+    let cancel = StopSignal::new();
     let worker_cancel = Arc::clone(&cancel);
     thread::Builder::new()
         .name("nanatype-twitch-chat".into())
@@ -129,7 +57,7 @@ fn delay(failures: u32) -> Duration {
 pub(crate) fn receive(
     endpoint: &str,
     channel: &str,
-    cancel: &ReaderCancel,
+    cancel: &StopSignal,
     epoch: &AtomicU64,
     deliver: &Deliver,
     on_room: &dyn Fn(Room),
@@ -141,7 +69,7 @@ pub(crate) fn receive(
         })
     };
     let mut failures = 0u32;
-    while !cancel.is_cancelled() {
+    while !cancel.is_stopped() {
         emit(Event::Connection(ConnectionState::Connecting));
         let mut joined = false;
         let result = socket::run(
@@ -158,7 +86,7 @@ pub(crate) fn receive(
             },
             &emit,
         );
-        if cancel.is_cancelled() {
+        if cancel.is_stopped() {
             return;
         }
         if joined {
@@ -172,7 +100,7 @@ pub(crate) fn receive(
                 delay(failures)
             }
         };
-        if !cancel.wait_backoff(wait) {
+        if cancel.wait(wait) {
             return;
         }
     }
@@ -183,6 +111,7 @@ mod tests {
     use super::*;
     use crossbeam_channel::unbounded;
     use std::net::TcpListener;
+    use std::sync::Mutex;
     use tungstenite::Message;
 
     #[test]
@@ -226,7 +155,7 @@ mod tests {
         let (tx, rx) = unbounded();
         let epoch = Arc::new(AtomicU64::new(7));
         let joined_room = Arc::new(Mutex::new(None));
-        let cancel = ReaderCancel::new();
+        let cancel = StopSignal::new();
         let receiver = thread::spawn({
             let cancel = Arc::clone(&cancel);
             let epoch = Arc::clone(&epoch);

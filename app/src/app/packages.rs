@@ -24,11 +24,12 @@ impl App {
             .capabilities
             .contains(&nanatype_theme::PackageCapability::Lua);
         if on {
-            self.edit(|s| s.disabled_packages.retain(|p| p != &id));
-            self.refresh_skin_rows();
             if functional {
                 self.package_msg(PackageMsg::RequestActivation(id));
+                return;
             }
+            self.edit(|s| s.disabled_packages.retain(|p| p != &id));
+            self.refresh_skin_rows();
             return;
         }
         self.integrations.plugin_activation.cancel_for(&id, self.ui);
@@ -81,6 +82,7 @@ impl App {
                             );
                         self.integrations.plugins.stop(&current.id, self.ui);
                         self.edit(|s| {
+                            s.disabled_packages.retain(|p| p != &current.id);
                             if !s.enabled_plugins.contains(&current.id) {
                                 s.enabled_plugins.push(current.id.clone());
                             }
@@ -93,15 +95,10 @@ impl App {
                                 },
                             );
                         });
+                        self.refresh_skin_rows();
                         // Reconfirming identical bytes must also restart a stopped or failed worker.
                         if unchanged {
-                            self.integrations.plugins.sync(
-                                &self.appearance.registry,
-                                &self.settings.enabled_plugins,
-                                &self.settings.plugin_approvals,
-                                self.ctx.clone(),
-                                self.ui,
-                            );
+                            self.sync_plugins();
                         }
                     }
                     Ok(None) => {}
@@ -122,33 +119,20 @@ impl App {
                 self.integrations.plugins.listed(ticket, rows, self.ui)
             }
             PackageMsg::Installed(result) => self.package_installed(result),
-            PackageMsg::Exported(result) => {
-                if let Err(e) = result {
+            PackageMsg::Exported(result) => match result {
+                Ok(()) => self.notice(self.ui.now_t("common-exported"), false),
+                Err(e) => {
                     let text = self.ui.tr("skins-export-failed", &[("message", e.into())]);
                     self.notice(text, true);
                 }
-            }
-            PackageMsg::DisablePlugin(id) => {
-                self.integrations.plugin_activation.cancel_for(&id, self.ui);
-                self.integrations.plugins.stop(&id, self.ui);
-                self.edit(|s| {
-                    s.enabled_plugins.retain(|v| v != &id);
-                    s.plugin_approvals.remove(&id);
-                });
-            }
+            },
             PackageMsg::SetEnabled(id, on) => self.set_package_enabled(id, on),
             PackageMsg::Refresh => {
                 self.integrations.plugin_activation.cancel(self.ui);
                 self.appearance.registry.rescan();
                 self.refresh_skin_rows();
                 self.integrations.plugins = Default::default();
-                self.integrations.plugins.sync(
-                    &self.appearance.registry,
-                    &self.settings.enabled_plugins,
-                    &self.settings.plugin_approvals,
-                    self.ctx.clone(),
-                    self.ui,
-                );
+                self.sync_plugins();
             }
             PackageMsg::Remove(id) => match self.appearance.registry.remove(&id) {
                 Ok(()) => {
@@ -159,6 +143,9 @@ impl App {
                         s.plugin_approvals.remove(&id);
                         if s.skin.id == id {
                             s.skin.id = nanatype_theme::DEFAULT_SKIN.into();
+                        }
+                        if s.sound.pack.as_ref() == Some(&id) {
+                            s.sound.pack = None;
                         }
                     });
                     self.refresh_skin_rows();
@@ -171,7 +158,7 @@ impl App {
             PackageMsg::PluginPackagesChanged => {
                 let registry = self.appearance.registry.clone();
                 let ids = self.integrations.plugins.running();
-                crate::plugins::background("plugin-review", &self.ctx, move || {
+                crate::bg::background("plugin-review", &self.ctx, move || {
                     Msg::Package(PackageMsg::PluginPackagesReviewed(
                         crate::plugins::review_digests(&registry, &ids),
                     ))
@@ -209,7 +196,7 @@ impl App {
 
     fn review_plugin(&mut self, ticket: u64, id: String) {
         let registry = self.appearance.registry.clone();
-        if let Err(error) = crate::plugins::try_background("plugin-review", &self.ctx, move || {
+        if let Err(error) = crate::bg::try_background("plugin-review", &self.ctx, move || {
             Msg::Package(PackageMsg::ReviewReady {
                 ticket,
                 result: crate::plugins::review(&registry, &id).map(Arc::new),

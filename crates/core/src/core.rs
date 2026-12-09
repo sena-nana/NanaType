@@ -17,7 +17,9 @@ use crate::Millis;
 use crate::config::{CoreConfig, SkinCapabilities};
 use crate::draft::{Draft, DraftBox};
 use crate::feed::MessageFeed;
-use crate::view::{DisplayExit, DisplayView, HistoryRow, Reveal, SegmentReveal, ShakeView};
+use crate::view::{
+    DisplayExit, DisplayView, HistoryRow, PlaybackStatus, Reveal, SegmentReveal, ShakeView,
+};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Cmd {
@@ -281,6 +283,18 @@ impl Core {
         match &self.owner {
             DisplayOwner::Playback(a) => Some(a.player.phase()),
             _ => None,
+        }
+    }
+
+    pub fn playback_status(&self) -> PlaybackStatus {
+        match &self.owner {
+            DisplayOwner::Empty => PlaybackStatus::Idle,
+            DisplayOwner::MirrorDraft { .. } => PlaybackStatus::Mirroring,
+            DisplayOwner::Playback(active) => match active.player.phase() {
+                Phase::Gated => PlaybackStatus::Paused,
+                Phase::Revealing | Phase::Settling | Phase::Exiting => PlaybackStatus::Playing,
+                Phase::Done | Phase::Finished => PlaybackStatus::Completed,
+            },
         }
     }
 
@@ -934,25 +948,24 @@ impl Core {
             return;
         }
         let auto_ms = self.skin.overflow_auto_ms;
-        let Some(active) = self
-            .active_mut()
-            .filter(|a| a.line.as_ref().is_some_and(|l| l.id == line))
-        else {
-            return;
-        };
-        if active.player.phase() == Phase::Exiting {
-            return;
-        }
-        let (touched, effects) = active.player.paginate(breaks, auto_ms, now);
-        if touched && let Some(epoch) = self.cue_epoch.take() {
-            // Rescheduled from the same origin: talking carries on.
-            fx.cancel_epochs.push(epoch);
-        }
-        self.apply_player(effects, now, fx);
+        // Rescheduled from the same origin: talking carries on.
+        self.mutate_active_line(line, now, fx, |player| {
+            player.paginate(breaks, auto_ms, now)
+        });
     }
 
     /// Speech pacing for the active `line` (an exit freezes it).
     fn speech(
+        &mut self,
+        line: LineId,
+        now: Millis,
+        fx: &mut Effects,
+        f: impl FnOnce(&mut Player) -> (bool, Vec<PlayerEffect>),
+    ) {
+        self.mutate_active_line(line, now, fx, f);
+    }
+
+    fn mutate_active_line(
         &mut self,
         line: LineId,
         now: Millis,
@@ -1015,6 +1028,14 @@ impl Core {
         self.blank_display(fx);
     }
 
+    fn clear_entrance(&mut self, fx: &mut Effects) {
+        self.display.entrance = Entrance {
+            kind: EntranceKind::None,
+            ms: 0,
+        };
+        self.touch_display(fx);
+    }
+
     fn continue_key(&mut self, now: Millis, fx: &mut Effects) {
         let phase = self.active().map(|a| a.player.phase());
         match phase {
@@ -1029,11 +1050,7 @@ impl Core {
                     let (_, effects) = active.player.advance(now);
                     self.cancel_cues(fx);
                     self.apply_player(effects, now, fx);
-                    self.display.entrance = Entrance {
-                        kind: EntranceKind::None,
-                        ms: 0,
-                    };
-                    self.touch_display(fx);
+                    self.clear_entrance(fx);
                 }
             }
             Some(Phase::Gated) => {
@@ -1069,11 +1086,7 @@ impl Core {
                 let effects = active.player.finish_reveal(now);
                 self.cancel_cues(fx);
                 self.apply_player(effects, now, fx);
-                self.display.entrance = Entrance {
-                    kind: EntranceKind::None,
-                    ms: 0,
-                };
-                self.touch_display(fx);
+                self.clear_entrance(fx);
             }
             _ => {}
         }

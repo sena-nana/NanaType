@@ -136,12 +136,13 @@ impl App {
 
     fn install_spout_plugin(&mut self) {
         if matches!(
-            *self.ui.spout_plugin.get_untracked(),
+            *self.ui.status.spout_plugin.get_untracked(),
             SpoutPluginState::Downloading { .. }
         ) {
             return;
         }
         self.ui
+            .status
             .spout_plugin
             .set(Arc::new(SpoutPluginState::Downloading {
                 done: 0,
@@ -170,7 +171,7 @@ impl App {
                 }
             }
         };
-        self.ui.spout_plugin.set(Arc::new(state));
+        self.ui.status.spout_plugin.set(Arc::new(state));
     }
 
     fn obs_event(&mut self, event: ObsEvent) {
@@ -179,36 +180,44 @@ impl App {
         }
         match event.update {
             ObsUpdate::Status(status) => {
-                if let ObsStatus::Error(fault) = &status {
-                    nanatype_diag::report!(crate::diag::OBS_ERROR; "{fault}");
-                }
-                let refused = matches!(status, ObsStatus::AuthFailed | ObsStatus::NeedsPassword);
-                self.ui.obs.edit(|s| s.status = status);
+                let prev_error = self
+                    .ui
+                    .status
+                    .links
+                    .with_untracked(|l| matches!(l.obs, LinkState::Error(_)));
+                let failed = matches!(
+                    status,
+                    ObsStatus::AuthFailed | ObsStatus::NeedsPassword | ObsStatus::Error(_)
+                );
+                self.ui.status.obs.edit(|s| s.status = status);
                 let link = self.obs_link_state();
-                if refused && let LinkState::Error(text) = &link {
+                if failed
+                    && !prev_error
+                    && let LinkState::Error(text) = &link
+                {
                     self.notice(text.clone(), true);
                 }
-                self.ui.links.edit(|s| s.obs = link);
+                self.ui.status.links.edit(|s| s.obs = link);
             }
             ObsUpdate::Scene(scene) => {
                 let before = self
                     .ui
+                    .status
                     .obs
                     .with_untracked(|s| s.scene.as_ref().map(|s| s.name.clone()));
                 let now = scene.as_ref().map(|s| s.name.clone());
-                self.ui.obs.edit(|s| s.scene = scene);
+                self.ui.status.obs.edit(|s| s.scene = scene);
                 if let Some(name) = now
                     && before.as_ref() != Some(&name)
                 {
                     self.obs_scene_profile(&name);
                 }
                 let link = self.obs_link_state();
-                self.ui.links.edit(|s| s.obs = link);
+                self.ui.status.links.edit(|s| s.obs = link);
                 self.publish_obs_sizes();
             }
-            ObsUpdate::Scenes(scenes) => self.ui.obs.edit(|s| s.scenes = scenes),
+            ObsUpdate::Scenes(scenes) => self.ui.status.obs.edit(|s| s.scenes = scenes),
             ObsUpdate::Refused(comment) => {
-                nanatype_diag::report!(crate::diag::OBS_ERROR; "refused: {comment}");
                 let text = self.ui.tr("obs-refused", &[("reason", comment.into())]);
                 self.notice(text, true);
             }
@@ -234,7 +243,7 @@ impl App {
         self.integrations.obs.set(config);
         let renewed = self.integrations.obs.epoch() != epoch;
         let saved = self.integrations.obs_password.held();
-        self.ui.obs.edit(|s| {
+        self.ui.status.obs.edit(|s| {
             s.password_saved = saved;
             if renewed {
                 s.scene = None;
@@ -246,15 +255,15 @@ impl App {
             }
         });
         let link = self.obs_link_state();
-        self.ui.links.edit(|s| s.obs = link);
+        self.ui.status.links.edit(|s| s.obs = link);
         self.stamp_obs_sizes();
     }
 
     /// Recompute each output's live OBS bounding-box size into `RuntimeOutputSizes`.
     /// Never mutates persisted `Settings`. Returns whether any output changed.
     fn stamp_obs_sizes(&mut self) -> bool {
-        let state = self.ui.obs.get_untracked();
-        let mut sizes = self.ui.runtime_output_sizes.get_untracked();
+        let state = self.ui.status.obs.get_untracked();
+        let mut sizes = self.ui.status.runtime_output_sizes.get_untracked();
         let mut changed = false;
         for kind in KINDS {
             let size =
@@ -269,7 +278,7 @@ impl App {
             }
         }
         if changed {
-            self.ui.runtime_output_sizes.set(sizes);
+            self.ui.status.runtime_output_sizes.set(sizes);
         }
         changed
     }
@@ -283,7 +292,7 @@ impl App {
 
     /// Give the output's OBS source a bounding box at the size it is drawn.
     fn obs_fit_bounds(&mut self, kind: WindowKind) {
-        let state = self.ui.obs.get_untracked();
+        let state = self.ui.status.obs.get_untracked();
         let Some(out) = crate::output::settings_for(kind, &self.settings) else {
             return;
         };
@@ -297,7 +306,7 @@ impl App {
 
     fn obs_link_state(&self) -> LinkState {
         let locale = self.ui.locale.get_untracked();
-        let state = self.ui.obs.get_untracked();
+        let state = self.ui.status.obs.get_untracked();
         let t = |key: &str| crate::ui::I18N.t_in(locale, key);
         match &state.status {
             ObsStatus::Off => LinkState::Off,
@@ -312,6 +321,9 @@ impl App {
             },
             ObsStatus::NeedsPassword => LinkState::Error(t("obs-status-needs-password")),
             ObsStatus::AuthFailed => LinkState::Error(t("obs-status-auth-failed")),
+            ObsStatus::Error(nanatype_model::LinkFault::Refused) => {
+                LinkState::Error(t("obs-status-refused"))
+            }
             ObsStatus::Error(fault) => LinkState::Error(crate::ui::link_text::fault(locale, fault)),
         }
     }

@@ -55,16 +55,13 @@ fn card_inner(
     body_key: &str,
     action: Option<AnyView>,
 ) -> AnyView {
-    // NanaUI's empty state lays out the glyph, title, message and action;
-    // the card only frames it. Its padding is the card inset on every side,
-    // so a card in a narrow drawer stands no taller than its content needs.
+    // NanaUI's empty state lays out the glyph, title, message and action
+    // with its own vertical padding; only supply the card's horizontal inset.
     let mut style = NodeStyle::default();
     {
         let l = std::sync::Arc::make_mut(&mut style.layout);
         l.padding_left = Some(LengthSpec::Px(inset::CARD));
         l.padding_right = Some(LengthSpec::Px(inset::CARD));
-        l.padding_top = Some(LengthSpec::Px(inset::CARD));
-        l.padding_bottom = Some(LengthSpec::Px(inset::CARD));
     }
     let empty = widget(
         EmptyState::new(ui.now_t(title_key))

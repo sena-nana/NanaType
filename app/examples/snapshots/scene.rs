@@ -1,6 +1,14 @@
 //! The shared starting state: the skin, sample lines, chat, draft and status.
 
-use super::*;
+use super::fixtures::{assert_consistent, sample_chat, sample_stickers};
+use nanatype::i18n::Locale;
+use nanatype::ui::{Ui, dialogue};
+use nanatype_core::{Cmd, Core};
+use nanatype_markup::parse;
+use nanatype_settings::Settings;
+use nanatype_theme::SkinRegistry;
+use std::path::PathBuf;
+use std::sync::Arc;
 
 /// The sample content, settings and fonts every mode captures.
 pub struct Scene {
@@ -122,13 +130,14 @@ impl Scene {
         if std::env::var_os("NANATYPE_SNAPSHOT_STATIC").is_some() {
             ui.reduced_motion.set(true);
         }
-        ui.skins
+        ui.media
+            .skins
             .set(Arc::new(nanatype::ui::skin_rows(registry, locale)));
         let mut urls = nanatype::assets::skin_preview_urls(&loaded.skin, &*loaded.files);
         let chat = sample_chat(out, &mut urls);
         let stickers = sample_stickers(out, &mut urls);
         assert_eq!(stickers.len(), 4, "every sample sticker resolves");
-        ui.stickers.set(Arc::new(stickers));
+        ui.media.stickers.set(Arc::new(stickers));
         ui.asset_urls.set(Arc::new(urls));
         // The portrait the way `App::refresh_assets` finds it.
         if let (Some(root), Some(img)) = (loaded.files.root(), &skin.dialogue.portrait.image)
@@ -168,13 +177,14 @@ impl Scene {
             core.handle(Cmd::Skip, 1);
         }
         ui.chat
+            .messages
             .set(Arc::new(chat.iter().cloned().map(Arc::new).collect()));
-        ui.reply.set(Some(chat[1].quote(locale)));
-        let links = (*ui.links.get_untracked()).clone();
-        let output_status = (*ui.output_status.get_untracked()).clone();
-        let chat_source = (*ui.chat_source.get_untracked()).clone();
+        ui.chat.reply.set(Some(chat[1].quote(locale)));
+        let links = (*ui.status.links.get_untracked()).clone();
+        let output_status = (*ui.status.output.get_untracked()).clone();
+        let chat_source = (*ui.chat.source.get_untracked()).clone();
         assert_consistent(&settings, &links, &output_status, &chat_source);
-        ui.links.set(Arc::new(links));
+        ui.status.links.set(Arc::new(links));
 
         let draft = "[at=1002 name=路过的猫 avatar=blob:blive-face-1002] [b]粗体[/b]和[shake]抖动[/shake]，[wait=500]然后[pause]继续。[sticker=nana/heart][se=coin]";
         let parsed = parse(draft);
@@ -189,9 +199,6 @@ impl Scene {
                 locale,
             },
         ));
-        let mut src = ui.source.get_untracked();
-        src.text = draft.into();
-        ui.source.set(src);
         ui.display.set(Arc::new(core.display().clone()));
         ui.history.set(Arc::new(
             core.history()

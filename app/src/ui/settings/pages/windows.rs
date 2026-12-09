@@ -2,8 +2,9 @@ use super::*;
 use crate::msg::WindowMsg;
 
 /// The overlay windows, one group each, in page order.
-pub(super) const OVERLAYS: [WindowKind; 4] = [
+pub(super) const OVERLAYS: [WindowKind; 5] = [
     WindowKind::Display,
+    WindowKind::Lyrics,
     WindowKind::History,
     WindowKind::Danmaku,
     WindowKind::Input,
@@ -13,6 +14,7 @@ pub(super) const OVERLAYS: [WindowKind; 4] = [
 fn title_key(kind: WindowKind) -> &'static str {
     match kind {
         WindowKind::Display => "windows-display",
+        WindowKind::Lyrics => "windows-lyrics",
         WindowKind::History => "windows-history",
         WindowKind::Danmaku => "windows-danmaku",
         _ => "windows-input",
@@ -43,7 +45,7 @@ pub(super) fn overlay_switch(
 ) -> AnyView {
     let read = move |s: &Settings| kind.overlay(s).is_some_and(get);
     widget(
-        Switch::new("", read(&ui.settings.get_untracked()))
+        crate::ui::kit::compact_switch(read(&ui.settings.get_untracked()))
             .accessible_name(cell_name(ui, line_key, kind)),
     )
     .bind(move |s: &mut Switch| s.checked = ui.settings.with(|x| read(x)))
@@ -73,7 +75,7 @@ pub(super) fn overlay_select(
         .into_iter()
         .map(|(v, l)| SelectOption::new(v, l))
         .collect();
-    widget(Stack::row(0.0).width(LengthSpec::Px(field::SM)))
+    widget(Stack::row(0.0).width(LengthSpec::Px(field::MD)))
         .children(
             widget(
                 Select::new(Some(read(&ui.settings.get_untracked()).to_owned()))
@@ -102,18 +104,31 @@ pub(super) fn overlay_select(
 /// One overlay window's basic settings: shown, interaction, on top and its size.
 fn window_group(ui: Ui, kind: WindowKind) -> AnyView {
     let overlay = kind != WindowKind::Input;
-    let mut rows = vec![row(
-        ui,
-        "windows-visible",
-        None,
+    let visible_control = if overlay {
         overlay_switch(
             ui,
             kind,
             "windows-visible",
             |o| o.visible,
             |o, v| o.visible = v,
-        ),
-    )];
+        )
+    } else {
+        widget(
+            crate::ui::kit::compact_switch(ui.input.shown.get_untracked())
+                .accessible_name(cell_name(ui, "windows-visible", kind)),
+        )
+        .bind(move |s: &mut Switch| s.checked = ui.input.shown.get())
+        .on_cx(|_, e: &ToggleChanged, cx| {
+            let msg = if e.checked {
+                Msg::Window(WindowMsg::Show(WindowKind::Input))
+            } else {
+                Msg::Window(WindowMsg::HideInput)
+            };
+            cx.dispatch_program_all(msg);
+        })
+        .into_any()
+    };
+    let mut rows = vec![row(ui, "windows-visible", None, visible_control)];
     if overlay {
         rows.push(row(
             ui,
@@ -158,37 +173,80 @@ fn window_group(ui: Ui, kind: WindowKind) -> AnyView {
 }
 
 fn window_advanced_group(ui: Ui, kind: WindowKind) -> AnyView {
-    let display = kind == WindowKind::Display;
-    let mut rows: Vec<(Row, Shown)> = vec![(
-        row(
-            ui,
-            "windows-background",
-            Some("windows-background-tip"),
-            overlay_select(
+    let display = matches!(kind, WindowKind::Display | WindowKind::Lyrics);
+    let mut rows: Vec<(Row, Shown)> = vec![
+        (
+            row(
                 ui,
-                kind,
                 "windows-background",
-                &[
-                    ("transparent", "windows-background-transparent"),
-                    ("chroma", "windows-background-chroma"),
-                ],
-                |o| match o.background {
-                    CaptureBackground::Transparent => "transparent",
-                    CaptureBackground::Chroma { .. } => "chroma",
-                },
-                |o, v| {
-                    o.background = if v == "chroma" {
-                        CaptureBackground::Chroma {
-                            color: nanatype_model::Rgba8::rgb(0, 255, 0), // design-tokens: data
+                Some("windows-background-tip"),
+                overlay_select(
+                    ui,
+                    kind,
+                    "windows-background",
+                    &[
+                        ("transparent", "windows-background-transparent"),
+                        ("chroma", "windows-background-chroma"),
+                    ],
+                    |o| match o.background {
+                        CaptureBackground::Transparent => "transparent",
+                        CaptureBackground::Chroma { .. } => "chroma",
+                    },
+                    |o, v| {
+                        o.background = if v == "chroma" {
+                            CaptureBackground::Chroma {
+                                color: nanatype_model::Rgba8::rgb(0, 255, 0), // design-tokens: data
+                            }
+                        } else {
+                            CaptureBackground::Transparent
                         }
-                    } else {
-                        CaptureBackground::Transparent
-                    }
-                },
+                    },
+                ),
             ),
+            None,
         ),
-        None,
-    )];
+        shown_if(
+            row(
+                ui,
+                "windows-chroma-color",
+                None,
+                overlay_select(
+                    ui,
+                    kind,
+                    "windows-chroma-color",
+                    &[
+                        ("green", "windows-chroma-green"),
+                        ("blue", "windows-chroma-blue"),
+                        ("magenta", "windows-chroma-magenta"),
+                    ],
+                    |o| match o.background {
+                        CaptureBackground::Chroma { color } if color.g == 0 && color.r == 0 => {
+                            "blue"
+                        }
+                        CaptureBackground::Chroma { color } if color.g == 0 && color.r > 0 => {
+                            "magenta"
+                        }
+                        _ => "green",
+                    },
+                    |o, v| {
+                        o.background = CaptureBackground::Chroma {
+                            color: match v {
+                                "blue" => nanatype_model::Rgba8::rgb(0, 0, 255), // design-tokens: data
+                                "magenta" => nanatype_model::Rgba8::rgb(255, 0, 255), // design-tokens: data
+                                _ => nanatype_model::Rgba8::rgb(0, 255, 0), // design-tokens: data
+                            },
+                        }
+                    },
+                ),
+            ),
+            move || {
+                ui.settings.with(|s| {
+                    kind.overlay(s)
+                        .is_some_and(|o| matches!(o.background, CaptureBackground::Chroma { .. }))
+                })
+            },
+        ),
+    ];
     if display {
         rows.push((
             row(
@@ -242,24 +300,27 @@ fn window_advanced_group(ui: Ui, kind: WindowKind) -> AnyView {
 
 /// Advanced overlay settings: capture background (chroma) and vertical text.
 pub(super) fn windows_advanced(ui: Ui) -> AnyView {
-    widget(Stack::column(0.0).gap_step(gap::step::SECTION))
-        .children(
-            [WindowKind::Display, WindowKind::History, WindowKind::Danmaku]
-                .into_iter()
-                .map(|kind| {
-                    let group = window_advanced_group(ui, kind);
-                    if kind == WindowKind::Danmaku {
-                        widget(Stack::column(0.0))
-                            .visible(move || ui.settings.with(|s| s.history.chat.separate))
-                            .children(group)
-                            .into_any()
-                    } else {
-                        group
-                    }
-                })
-                .collect::<Vec<_>>(),
-        )
-        .into_any()
+    crate::ui::kit::sections(
+        [
+            WindowKind::Display,
+            WindowKind::Lyrics,
+            WindowKind::History,
+            WindowKind::Danmaku,
+        ]
+        .into_iter()
+        .map(|kind| {
+            let group = window_advanced_group(ui, kind);
+            if kind == WindowKind::Danmaku {
+                widget(Stack::column(0.0))
+                    .visible(move || ui.settings.with(|s| s.history.chat.separate))
+                    .children(group)
+                    .into_any()
+            } else {
+                group
+            }
+        })
+        .collect::<Vec<_>>(),
+    )
 }
 
 /// The size the window was dragged to ("Follow skin" until it is), and the
@@ -269,18 +330,31 @@ fn size_control(ui: Ui, kind: WindowKind) -> AnyView {
         let size = ui.settings.with(|s| kind.saved_size(s));
         match size {
             Some([w, h]) => format!("{}×{}", w.round(), h.round()),
-            None => I18N.t_in(ui.locale.get(), "windows-size-skin"),
+            None => I18N.t_in(
+                ui.locale.get(),
+                if kind == WindowKind::Input {
+                    "windows-size-default"
+                } else {
+                    "windows-size-skin"
+                },
+            ),
         }
     };
     widget(
         Stack::row(0.0)
-            .gap_step(gap::step::TIGHT)
+            .gap_step(gap::step::CONTROL)
             .align(AlignSpec::Center),
     )
     .children((
         widget(
             Text::new(text())
-                .style(Type::Small.one_line())
+                .style({
+                    let mut st = Type::Small.style();
+                    let l = Arc::make_mut(&mut st.layout);
+                    l.white_space = nana_ui_core::WhiteSpaceSpec::Nowrap;
+                    crate::ui::tnum(l);
+                    st
+                })
                 .color(SemanticColorRole::Muted),
         )
         .bind(move |t: &mut Text| {
@@ -289,36 +363,35 @@ fn size_control(ui: Ui, kind: WindowKind) -> AnyView {
                 t.value = s;
             }
         }),
-        widget(
-            IconButton::new(ti::RESTORE, ui.now_t("windows-reset"))
+        {
+            let mut btn = IconButton::new(ti::RESTORE, ui.now_t("windows-reset"))
                 .size(ControlSize::Small)
-                .with_tooltip(ui.now_t("windows-reset")),
-        )
-        .on_cx(move |_, _: &Activate, cx| {
-            cx.dispatch_program_all(Msg::Window(WindowMsg::Reset(kind)));
-        }),
+                .with_tooltip(ui.now_t("windows-reset"));
+            Arc::make_mut(&mut btn.style.layout).flex_shrink = Some(0.0);
+            widget(btn).on_cx(move |_, _: &Activate, cx| {
+                cx.dispatch_program_all(Msg::Window(WindowMsg::Reset(kind)));
+            })
+        },
     ))
     .into_any()
 }
 
 /// The overlay windows, one settings group each.
 pub(super) fn windows(ui: Ui) -> AnyView {
-    widget(Stack::column(0.0).gap_step(gap::step::SECTION))
-        .children(
-            OVERLAYS
-                .into_iter()
-                .map(|kind| {
-                    let group = window_group(ui, kind);
-                    if kind == WindowKind::Danmaku {
-                        widget(Stack::column(0.0))
-                            .visible(move || ui.settings.with(|s| s.history.chat.separate))
-                            .children(group)
-                            .into_any()
-                    } else {
-                        group
-                    }
-                })
-                .collect::<Vec<_>>(),
-        )
-        .into_any()
+    crate::ui::kit::sections(
+        OVERLAYS
+            .into_iter()
+            .map(|kind| {
+                let group = window_group(ui, kind);
+                if kind == WindowKind::Danmaku {
+                    widget(Stack::column(0.0))
+                        .visible(move || ui.settings.with(|s| s.history.chat.separate))
+                        .children(group)
+                        .into_any()
+                } else {
+                    group
+                }
+            })
+            .collect::<Vec<_>>(),
+    )
 }

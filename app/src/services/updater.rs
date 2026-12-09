@@ -25,9 +25,17 @@ pub struct Updater {
 }
 
 impl Updater {
-    /// Downloads from earlier runs were installed or abandoned: start empty.
+    /// Clean up only incomplete `.part` downloads from earlier runs so verified
+    /// packages remain cached for retry or inspection.
     pub fn new(dir: PathBuf, post: impl Fn(Event) + Send + Sync + 'static) -> Self {
-        let _ = std::fs::remove_dir_all(&dir);
+        if let Ok(entries) = std::fs::read_dir(&dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.extension().and_then(|e| e.to_str()) == Some("part") {
+                    let _ = std::fs::remove_file(path);
+                }
+            }
+        }
         Self {
             dir,
             post: Arc::new(post),
@@ -105,7 +113,7 @@ fn installed() -> bool {
 pub fn install(path: &Path, kind: Kind) -> std::io::Result<bool> {
     match kind {
         Kind::Installer => {
-            std::process::Command::new(path).spawn()?;
+            crate::shell::launch_installer(path)?;
             Ok(true)
         }
         Kind::Dmg => {
@@ -115,7 +123,7 @@ pub fn install(path: &Path, kind: Kind) -> std::io::Result<bool> {
         }
         _ => {
             if let Some(dir) = path.parent() {
-                super::reveal(dir);
+                crate::shell::reveal(dir);
             }
             Ok(false)
         }

@@ -79,17 +79,19 @@ Each crate declares its events as `static EventDescriptor` in its own `diag` mod
 
 | Domain | Prefix | Contents |
 | --- | --- | --- |
-| `0x0100` | `app.` | Lifecycle, settings loading, windows, error notices, and hotkey registration, trigger, and activation results; IDs from 100 up are the shared `nanatype-frame` part |
+| `0x0100` | `app.` | Lifecycle, settings loading, windows, error notices, and hotkey registration, trigger, and activation results |
 | `0x0101` | `settings.` | Reserved |
-| `0x0102` | `output.` | Spout/Syphon, window output state, VTS/OSC/WebSocket bridges |
-| `0x0103` | `chat.` | Shared parts such as chat images |
+| `0x0102` | `output.` | Spout/Syphon, window output state, OBS secret & Spout plugin installer failures |
+| `0x0103` | `chat.` | Chat images, Twitch emote lists, live-chat credentials |
 | `0x0107` | `twitch.` | Connection (1), connection error (2), account (3), account failure (4), warning (5), send failure (6), received chat event count (metric 50) |
 | `0x0109` | `plugins.` | Worker ready time, failures (with the tail of stderr), script errors |
 | `0x010A` | `plugin_log.` | Lines plugins write with `nana.log` |
 | `0x010B` | `update.` | Per-source check result and duration, downloads, version parse failures |
-| `0x010D` `0x010F` | `stickers.` `audio.` | Sticker preview, upload and cache cleanup failures, audio device open and loss |
+| `0x010D` `0x010F` | `stickers.` `audio.` | Sticker preview, upload and cache cleanup failures; audio device open and loss (`nanatype-audio`) |
 | `0x010E` | `skin.` | Reserved; skin loading and shader errors are currently logged as `app.error_notice` |
-| `0x0110` | `editor.` | The editor |
+| `0x0110` | `editor.` | Reserved |
+| `0x0111` | `speech.` | Dictation inventory, microphone capture, recognition errors (`nanatype-speech`) |
+| `0x0112` `0x0113` `0x0114` `0x0115` | `blive.` `obs.` `bridge.` `tts.` | Live-chat links, obs-websocket links & refusals, VTS/NanaLive/OSC/WS bridge sinks, OS TTS errors |
 | `0x01F0` | `external.` | Dependency logs |
 
 Connection and account states share one encoding: connection `0` off, `1` connecting, `2` connected, `3` disconnected or stream ended, `4` error, `5` login required; account `0` restoring, `1` signed out, `2` waiting for QR scan or verification, `3` ready, `4` expired, `5` failed.

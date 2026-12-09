@@ -86,6 +86,128 @@ pub fn ws_idle(e: &tungstenite::Error) -> bool {
     ))
 }
 
+/// Underlying `TcpStream` of a plain or rustls WebSocket stream.
+#[cfg(feature = "ws")]
+pub fn maybe_tls_tcp(
+    stream: &tungstenite::stream::MaybeTlsStream<std::net::TcpStream>,
+) -> Option<&std::net::TcpStream> {
+    match stream {
+        tungstenite::stream::MaybeTlsStream::Plain(s) => Some(s),
+        tungstenite::stream::MaybeTlsStream::Rustls(s) => Some(&s.sock),
+        _ => None,
+    }
+}
+
+/// Cancellation signal shared between a handle thread and a blocking socket worker.
+#[cfg(feature = "ws")]
+pub struct StopSignal {
+    stopped: std::sync::atomic::AtomicBool,
+    wake: std::sync::Condvar,
+    socket: std::sync::Mutex<Option<std::net::TcpStream>>,
+}
+
+/// Clears the active socket slot when dropped so a stopped handle does not hold a closed socket.
+#[cfg(feature = "ws")]
+pub struct SocketGuard<'a>(&'a StopSignal);
+
+#[cfg(feature = "ws")]
+impl Drop for SocketGuard<'_> {
+    fn drop(&mut self) {
+        *self.0.socket.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+}
+
+/// Owned [`SocketGuard`] variant for workers holding `&Arc<StopSignal>` across `&mut self` calls.
+#[cfg(feature = "ws")]
+pub struct OwnedSocketGuard(std::sync::Arc<StopSignal>);
+
+#[cfg(feature = "ws")]
+impl Drop for OwnedSocketGuard {
+    fn drop(&mut self) {
+        *self.0.socket.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+}
+
+#[cfg(feature = "ws")]
+impl StopSignal {
+    pub fn new() -> std::sync::Arc<Self> {
+        std::sync::Arc::new(Self {
+            stopped: std::sync::atomic::AtomicBool::new(false),
+            wake: std::sync::Condvar::new(),
+            socket: std::sync::Mutex::new(None),
+        })
+    }
+
+    pub fn is_stopped(&self) -> bool {
+        self.stopped.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    pub fn cancel(&self) {
+        self.stopped
+            .store(true, std::sync::atomic::Ordering::Release);
+        let stream = self
+            .socket
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .and_then(|s| s.try_clone().ok());
+        if let Some(stream) = stream {
+            let _ = stream.shutdown(std::net::Shutdown::Both);
+        }
+        self.wake.notify_all();
+    }
+
+    pub fn attach(&self, stream: Option<std::net::TcpStream>) -> SocketGuard<'_> {
+        self.attach_slot(stream);
+        SocketGuard(self)
+    }
+
+    pub fn attach_owned(
+        self: &std::sync::Arc<Self>,
+        stream: Option<std::net::TcpStream>,
+    ) -> OwnedSocketGuard {
+        self.attach_slot(stream);
+        OwnedSocketGuard(std::sync::Arc::clone(self))
+    }
+
+    fn attach_slot(&self, stream: Option<std::net::TcpStream>) {
+        let mut slot = self.socket.lock().unwrap_or_else(|e| e.into_inner());
+        if self.is_stopped() {
+            if let Some(stream) = stream {
+                let _ = stream.shutdown(std::net::Shutdown::Both);
+            }
+        } else {
+            *slot = stream;
+        }
+    }
+
+    /// Sleep for `duration`, waking early if cancelled. Returns `true` if stopped.
+    pub fn wait(&self, duration: std::time::Duration) -> bool {
+        let deadline = std::time::Instant::now() + duration;
+        let mut guard = self.socket.lock().unwrap_or_else(|e| e.into_inner());
+        while !self.is_stopped() {
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            if left.is_zero() {
+                return false;
+            }
+            let (next, _) = self
+                .wake
+                .wait_timeout(guard, left)
+                .unwrap_or_else(|e| e.into_inner());
+            guard = next;
+        }
+        true
+    }
+
+    /// Block until [`Self::cancel`] is called.
+    pub fn wait_forever(&self) {
+        let mut guard = self.socket.lock().unwrap_or_else(|e| e.into_inner());
+        while !self.is_stopped() {
+            guard = self.wake.wait(guard).unwrap_or_else(|e| e.into_inner());
+        }
+    }
+}
+
 /// Connect to the first reachable address resolved from `(host, port)`,
 /// trying IPv4 addresses before IPv6 and waiting up to `timeout` per address.
 pub fn tcp_connect_timeout(

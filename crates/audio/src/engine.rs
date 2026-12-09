@@ -7,7 +7,7 @@ use crossbeam_channel::{Receiver, RecvError, Sender, after, bounded, never, unbo
 
 use crate::mixer::{Command, Mixer};
 use crate::supervise::{Fault, PREFERRED_POLL, Supervisor, classify};
-use crate::{Bus, Pcm, Scheduled, SoundId, Voice};
+use crate::{Bus, BusLimit, Pcm, Scheduled, SoundId, Voice};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AudioError {
@@ -92,6 +92,10 @@ impl AudioHandle {
 
     pub fn set_bus(&self, bus: Bus, gain: f32) {
         self.send(Command::BusGain(bus, gain));
+    }
+
+    pub fn set_bus_limit(&self, bus: Bus, limit: BusLimit) {
+        self.send(Command::BusLimit(bus, limit));
     }
 
     /// Switch output device (`None` = system default).
@@ -273,6 +277,10 @@ impl AudioEngine {
                 loop {
                     let (stream, mut faults, mut timer) = match open(wanted.as_deref(), &rx) {
                         Ok(opened) => {
+                            nanatype_diag::event!(
+                                crate::diag::RUNNING,
+                                rate = u64::from(opened.rate)
+                            );
                             let poll = supervisor.opened(Instant::now(), opened.fell_back);
                             status(AudioStatus::Running {
                                 device: opened.device,
@@ -287,6 +295,7 @@ impl AudioEngine {
                         Err(e) => {
                             let (report, wait) = supervisor.open_failed(e.to_string());
                             if let Some(report) = report {
+                                nanatype_diag::report!(crate::diag::OPEN_FAILED; "{e}");
                                 status(report);
                             }
                             (None, never(), after(wait))
@@ -310,6 +319,9 @@ impl AudioEngine {
                                     supervisor.stream_failed(Instant::now(), fault)
                                 {
                                     if let Some(report) = report {
+                                        if let AudioStatus::Lost(ref reason) = report {
+                                            nanatype_diag::report!(crate::diag::STREAM_LOST; "{reason}");
+                                        }
                                         status(report);
                                     }
                                     break delay;

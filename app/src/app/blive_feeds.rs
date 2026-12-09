@@ -1,18 +1,17 @@
 //! Unified Bilibili-shaped chat feeds (`blivechat`, LAPLACE Event Bridge,
 //! and 彗星号) managed behind [`BliveFeedManager`].
 
+use crate::i18n::Locale;
 use nanatype_blive::{
     BliveConfig, BliveEvent, BliveHandle, BliveStatus, BliveUpdate, ChatEvent, Join, RoomKey, comet,
 };
-use nanatype_i18n::Locale;
 use nanatype_settings::{BilibiliLink, BilibiliSource, BliveRoomKind, Integrations, Settings};
 
 use super::App;
 use super::secret::LazySecret;
 use crate::chat::Platform;
 use crate::msg::{BliveFeedMsg, Msg};
-pub use crate::ui::BliveFeedKind;
-use crate::ui::{BliveFeedState, EditShared, Ui, danmaku::Link};
+use crate::ui::{BliveFeedKind, BliveFeedState, EditShared, Ui, danmaku::Link};
 
 /// Owns the three [`BliveHandle`] workers and their lazy credentials.
 pub struct BliveFeedManager {
@@ -55,6 +54,16 @@ impl BliveFeedManager {
     }
 
     pub fn configure_all(&mut self, ui: Ui, settings: &Settings) {
+        let auth_held = self.blivechat_auth.held();
+        let token_held = self.laplace_token.held();
+        ui.chat.source.edit(|cs| {
+            if auth_held {
+                cs.get_mut(BliveFeedKind::Blivechat).secret_saved = true;
+            }
+            if token_held {
+                cs.get_mut(BliveFeedKind::Laplace).secret_saved = true;
+            }
+        });
         for kind in BliveFeedKind::ALL {
             self.configure(kind, ui, settings);
         }
@@ -120,7 +129,7 @@ impl BliveFeedManager {
         let joining = client.is_some();
         handle.set(client);
         let epoch_changed = handle.epoch() != epoch;
-        ui.chat_source.edit(|cs| {
+        ui.chat.source.edit(|cs| {
             let slot = cs.get_mut(kind);
             if let Some(saved) = secret_saved {
                 slot.secret_saved = saved;
@@ -136,12 +145,6 @@ impl BliveFeedManager {
         self.update_status_line(kind, ui, &settings.integrations);
     }
 
-    pub fn refresh_status_lines(&self, ui: Ui, integrations: &Integrations) {
-        for kind in BliveFeedKind::ALL {
-            self.update_status_line(kind, ui, integrations);
-        }
-    }
-
     pub fn update_status_line(
         &self,
         kind: BliveFeedKind,
@@ -149,9 +152,9 @@ impl BliveFeedManager {
         integrations: &Integrations,
     ) -> String {
         let locale = ui.locale.get_untracked();
-        let state = ui.chat_source.with_untracked(|cs| cs.get(kind).clone());
+        let state = ui.chat.source.with_untracked(|cs| cs.get(kind).clone());
         let (text, link) = status_line_for(kind, locale, integrations, &state);
-        ui.chat_source.edit(|cs| {
+        ui.chat.source.edit(|cs| {
             let slot = cs.get_mut(kind);
             slot.text = text.clone();
             slot.link = link;
@@ -184,7 +187,40 @@ impl App {
         match msg {
             BliveFeedMsg::Event(kind, event) => self.blive_feed_event(kind, event),
             BliveFeedMsg::Link(text) => self.bilibili_link(&text),
+            BliveFeedMsg::ClearLink => self.clear_bilibili_link(),
+            BliveFeedMsg::Reconnect => self.reconnect_bilibili(),
         }
+    }
+
+    fn active_bili_link_feed(&self) -> BliveFeedKind {
+        match self.settings.integrations.bilibili.link {
+            BilibiliLink::Blivechat => BliveFeedKind::Blivechat,
+            BilibiliLink::Laplace => BliveFeedKind::Laplace,
+        }
+    }
+
+    fn clear_bilibili_link(&mut self) {
+        if let Err(e) = self.integrations.blive.blivechat_auth.set("") {
+            nanatype_diag::report!(crate::diag::BLIVECHAT_SECRET_FAILED, op = 2u64; "{e}");
+        }
+        if let Err(e) = self.integrations.blive.laplace_token.set("") {
+            nanatype_diag::report!(crate::diag::LAPLACE_SECRET_FAILED, op = 2u64; "{e}");
+        }
+        self.ui.chat.source.edit(|cs| {
+            cs.get_mut(BliveFeedKind::Blivechat).secret_saved = false;
+            cs.get_mut(BliveFeedKind::Laplace).secret_saved = false;
+        });
+        if !self.edit(clear_bilibili_link_settings) {
+            self.blive_configure_all();
+        }
+    }
+
+    fn reconnect_bilibili(&mut self) {
+        let feed = self.active_bili_link_feed();
+        self.integrations
+            .blive
+            .configure(feed, self.ui, &self.settings);
+        self.integrations.blive.handle_mut(feed).reconnect();
     }
 
     /// A chat page's OBS link: blivechat's room or LAPLACE's bridge, which
@@ -205,30 +241,36 @@ impl App {
                 return;
             }
         };
-        let kind = match link {
+        enum ParsedLink {
+            Blivechat {
+                host: String,
+                port: u16,
+                tls: bool,
+                room_kind: BliveRoomKind,
+                room_id: Option<u64>,
+            },
+            Laplace(String),
+        }
+        let parsed = match link {
             ObsLink::Blivechat(room) => {
-                let room_kind = match &room.room {
+                let (room_kind, room_id) = match &room.room {
                     RoomKey::AuthCode(code) => {
                         if let Err(e) = self.integrations.blive.blivechat_auth.set(code) {
                             nanatype_diag::report!(crate::diag::BLIVECHAT_SECRET_FAILED, op = 1u64; "{e}");
                             let text = self.ui.now_t("int-blive-auth-not-stored");
                             self.notice(text, true);
                         }
-                        BliveRoomKind::AuthCode
+                        (BliveRoomKind::AuthCode, None)
                     }
-                    RoomKey::RoomId(_) => BliveRoomKind::RoomId,
+                    RoomKey::RoomId(id) => (BliveRoomKind::RoomId, Some(*id)),
                 };
-                self.edit(|s| {
-                    let b = &mut s.integrations.blivechat;
-                    b.host = room.host;
-                    b.port = room.port;
-                    b.tls = room.tls;
-                    b.room_kind = room_kind;
-                    if let RoomKey::RoomId(id) = room.room {
-                        b.room_id = id.to_string();
-                    }
-                });
-                BilibiliLink::Blivechat
+                ParsedLink::Blivechat {
+                    host: room.host,
+                    port: room.port,
+                    tls: room.tls,
+                    room_kind,
+                    room_id,
+                }
             }
             ObsLink::Laplace(bridge) => {
                 // A link without a token is a bridge without one.
@@ -237,11 +279,33 @@ impl App {
                     let text = self.ui.now_t("int-laplace-token-not-stored");
                     self.notice(text, true);
                 }
-                self.edit(|s| s.integrations.laplace.url = bridge.address);
-                BilibiliLink::Laplace
+                ParsedLink::Laplace(bridge.address)
             }
         };
-        self.edit(|s| {
+        let kind = match parsed {
+            ParsedLink::Blivechat { .. } => BilibiliLink::Blivechat,
+            ParsedLink::Laplace(_) => BilibiliLink::Laplace,
+        };
+        let changed = self.edit(|s| {
+            match parsed {
+                ParsedLink::Blivechat {
+                    host,
+                    port,
+                    tls,
+                    room_kind,
+                    room_id,
+                } => {
+                    let b = &mut s.integrations.blivechat;
+                    b.host = host;
+                    b.port = port;
+                    b.tls = tls;
+                    b.room_kind = room_kind;
+                    if let Some(id) = room_id {
+                        b.room_id = id.to_string();
+                    }
+                }
+                ParsedLink::Laplace(url) => s.integrations.laplace.url = url,
+            }
             s.integrations
                 .set_chat_source(nanatype_settings::ChatSource::Bilibili, true);
             let b = &mut s.integrations.bilibili;
@@ -252,12 +316,15 @@ impl App {
             BilibiliLink::Blivechat => BliveFeedKind::Blivechat,
             BilibiliLink::Laplace => BliveFeedKind::Laplace,
         };
-        self.integrations
-            .blive
-            .configure(feed, self.ui, &self.settings);
+        if !changed {
+            self.integrations
+                .blive
+                .configure(feed, self.ui, &self.settings);
+        }
         if self
             .ui
-            .chat_source
+            .chat
+            .source
             .with_untracked(|cs| matches!(cs.get(feed).status, BliveStatus::Fatal(..)))
         {
             self.integrations.blive.handle_mut(feed).reconnect();
@@ -270,44 +337,11 @@ impl App {
         }
         match event.update {
             BliveUpdate::Status(status) => {
-                match &status {
-                    BliveStatus::Error(fault) => match kind {
-                        BliveFeedKind::Blivechat => {
-                            nanatype_diag::report!(crate::diag::BLIVECHAT_ERROR; "{fault}");
-                        }
-                        BliveFeedKind::Laplace => {
-                            nanatype_diag::report!(crate::diag::LAPLACE_ERROR; "{fault}");
-                        }
-                        BliveFeedKind::Comet => {
-                            nanatype_diag::report!(crate::diag::COMET_ERROR; "{fault}");
-                        }
-                    },
-                    BliveStatus::Fatal(fatal_kind, message) => match kind {
-                        BliveFeedKind::Blivechat => {
-                            nanatype_diag::report!(
-                                crate::diag::BLIVECHAT_FATAL;
-                                "{fatal_kind:?}: {message}"
-                            );
-                        }
-                        BliveFeedKind::Laplace => {
-                            nanatype_diag::report!(
-                                crate::diag::LAPLACE_FATAL;
-                                "{fatal_kind:?}: {message}"
-                            );
-                        }
-                        BliveFeedKind::Comet => {
-                            nanatype_diag::report!(
-                                crate::diag::COMET_ERROR;
-                                "{fatal_kind:?}: {message}"
-                            );
-                        }
-                    },
-                    _ => {}
-                }
                 let fatal =
                     matches!(status, BliveStatus::Fatal(..)) && kind != BliveFeedKind::Comet;
                 self.ui
-                    .chat_source
+                    .chat
+                    .source
                     .edit(|cs| cs.get_mut(kind).status = status);
                 let text = self.integrations.blive.update_status_line(
                     kind,
@@ -336,5 +370,31 @@ impl App {
             }
             chat => self.integrations.chat_assets.blive(platform, epoch, chat),
         }
+    }
+}
+
+fn clear_bilibili_link_settings(s: &mut nanatype_settings::Settings) {
+    s.integrations.bilibili.link = BilibiliLink::Blivechat;
+    s.integrations.blivechat.room_id.clear();
+    s.integrations.blivechat.room_kind = BliveRoomKind::RoomId;
+    s.integrations.laplace.url.clear();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clear_bilibili_link_resets_laplace_back_to_blivechat() {
+        let mut s = nanatype_settings::Settings::default();
+        s.integrations.bilibili.link = BilibiliLink::Laplace;
+        s.integrations.laplace.url = "ws://127.0.0.1:9696".into();
+        s.integrations.blivechat.room_id = "123".into();
+        s.integrations.blivechat.room_kind = BliveRoomKind::AuthCode;
+        clear_bilibili_link_settings(&mut s);
+        assert_eq!(s.integrations.bilibili.link, BilibiliLink::Blivechat);
+        assert!(s.integrations.laplace.url.is_empty());
+        assert!(s.integrations.blivechat.room_id.is_empty());
+        assert_eq!(s.integrations.blivechat.room_kind, BliveRoomKind::RoomId);
     }
 }

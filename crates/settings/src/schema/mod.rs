@@ -1,10 +1,11 @@
-//! Settings schema v10. Every struct is `#[serde(default)]`, so a file written
+//! Settings schema v13. Every struct is `#[serde(default)]`, so a file written
 //! by an older build loads with new fields at their defaults, and fields this
 //! build does not know are kept in `unknown` and written back unchanged.
 
 mod general;
 mod hotkeys;
 mod integrations;
+mod lyrics;
 mod playback;
 mod skin;
 
@@ -15,34 +16,39 @@ use serde_json::Value;
 
 pub use general::{
     AccessibilitySettings, AssetSettings, Character, ChromeAccent, ChromeMode, CloseAction,
-    ContrastMode, DiagnosticsSettings, General, InputMode, InputPresence, MAX_CHARACTERS,
-    MAX_MATCH_WORD_CHARS, MAX_MATCH_WORDS, ONBOARDING_STEPS, PerformanceSettings, QuickPhrase,
-    STICKER_SCALE, StreamRoute, TelegramSettings, TextMatchSettings, UI_SCALE, UpdateSettings,
+    ContrastMode, DiagnosticsSettings, General, INPUT_OPACITY, InputMode, InputPresence,
+    MAX_CHARACTERS, MAX_MATCH_WORD_CHARS, MAX_MATCH_WORDS, ONBOARDING_STEPS, PerformanceSettings,
+    QuickPhrase, STICKER_SCALE, TelegramSettings, TextMatchSettings, UI_SCALE, UpdateSettings,
+    active_character, character_named,
 };
 pub use hotkeys::{Hotkey, HotkeySettings, InputKey, InputKeys, ProfileHotkey, Refusal};
 pub use integrations::{
-    BLIVECHAT_PORT, BilibiliLink, BilibiliSettings, BilibiliSource, BliveRoomKind,
-    BlivechatSettings, COMET_PORT, ChatPanelStyle, ChatSettings, ChatSource, CometRooms,
-    CometSettings, Integrations, LAPLACE_URL, LaplaceSettings, NANALIVE_PORT, NanaLiveSettings,
-    OscSettings, TwitchSettings, VtsSettings, WsSettings,
+    AvatarBridgeSettings, BLIVECHAT_PORT, BilibiliLink, BilibiliSettings, BilibiliSource,
+    BliveRoomKind, BlivechatSettings, COMET_PORT, ChatPanelStyle, ChatSettings, ChatSource,
+    CometRooms, CometSettings, Integrations, LAPLACE_URL, LaplaceSettings, NANALIVE_PORT,
+    OscSettings, TwitchSettings, WsSettings,
+};
+pub use lyrics::{
+    LyricsInterludeBehavior, LyricsNoLyricsBehavior, LyricsProvider, LyricsRevealMode,
+    LyricsSecondaryLine, LyricsSettings, LyricsSingleLineMode, MAX_LYRICS_BLOCKED_APPS,
 };
 pub use playback::{
-    ChatFilter, DEFAULT_SPEECH_VOCAB_LIMIT, HideLatest, HistoryArchive, HistoryChat,
-    HistoryDirection, HistorySettings, HistorySync, KeystrokeScheme, MAX_SPEECH_HOTWORDS,
-    MAX_SPEECH_REPLACEMENTS, MAX_SPEECH_VOCAB_LIMIT, MIN_SPEECH_VOCAB_LIMIT, PlaybackSettings,
-    SoundSettings, SpeechBackend, SpeechDownloadSource, SpeechLoadProfile, SpeechMode,
-    SpeechModelPreset, SpeechSettings, SpeechStyleSettings, TTS_RATE, TtsSettings,
+    BUILTIN_SOUND_PACK_BUBBLE, BUILTIN_SOUND_PACK_MECHANICAL, ChatFilter,
+    DEFAULT_SPEECH_VOCAB_LIMIT, HideLatest, HistoryArchive, HistoryChat, HistoryDirection,
+    HistorySettings, HistorySync, MAX_SPEECH_HOTWORDS, MAX_SPEECH_REPLACEMENTS,
+    MAX_SPEECH_VOCAB_LIMIT, MIN_SPEECH_VOCAB_LIMIT, PlaybackSettings, SoundSettings, SpeechBackend,
+    SpeechDownloadSource, SpeechLoadProfile, SpeechMode, SpeechModelPreset, SpeechSettings,
+    SpeechStyleSettings, TTS_RATE, TtsSettings,
 };
 pub use skin::{
-    CaptureBackground, DEFAULT_SKIN, Lock, MAX_SKIN_PARAMS, NameSide, OUTPUT_MAX_LONG,
-    OUTPUT_MAX_SHORT, OUTPUT_MIN, ObsLink, OutputSettings, OverlaySettings, Overlays,
-    PARTNER_SEATS, SKIN_FRAME_RATES, SKIN_PART_SCALE, SkinOverrides, SkinPersonalization,
-    SkinSettings, SpoutOutput, SurfacePersonalization, fit_output_size, partner_output,
-    partner_output_name,
+    CaptureBackground, DEFAULT_SKIN, Lock, MAX_SCENE_PROFILES, MAX_SKIN_PARAMS, NameSide,
+    OUTPUT_MAX_LONG, OUTPUT_MAX_SHORT, OUTPUT_MIN, ObsLink, OutputSettings, OverlaySettings,
+    Overlays, PARTNER_SEATS, SKIN_FRAME_RATES, SKIN_PART_SCALE, SceneProfile, SkinOverrides,
+    SkinPersonalization, SkinSettings, SpoutOutput, SurfacePersonalization, fit_output_size,
+    partner_output, partner_output_name,
 };
-pub use skin::{MAX_SCENE_PROFILES, SceneProfile};
 
-pub const SETTINGS_SCHEMA: u32 = 11;
+pub const SETTINGS_SCHEMA: u32 = 13;
 /// Raised whenever scripts gain data or host interfaces: 1 granted events and
 /// views, 2 adds declared data reads. Older approvals must be reviewed again.
 pub const PLUGIN_CONSENT_POLICY: u32 = 2;
@@ -94,6 +100,7 @@ pub struct Settings {
     pub performance: PerformanceSettings,
     pub accessibility: AccessibilitySettings,
     pub text_match: TextMatchSettings,
+    pub lyrics: LyricsSettings,
     /// Fields from a newer build, preserved verbatim.
     #[serde(flatten)]
     pub unknown: BTreeMap<String, Value>,
@@ -123,6 +130,7 @@ impl Default for Settings {
             performance: PerformanceSettings::default(),
             accessibility: AccessibilitySettings::default(),
             text_match: TextMatchSettings::default(),
+            lyrics: LyricsSettings::default(),
             unknown: BTreeMap::new(),
         }
     }
@@ -193,37 +201,24 @@ impl Settings {
         dirty |= self.update.sanitize();
         dirty |= self.assets.sanitize();
         dirty |= self.text_match.sanitize();
+        dirty |= self.lyrics.sanitize();
         dirty
     }
 
     fn sanitize_packages(&mut self) -> bool {
-        let mut dirty = false;
-        let package_id = |id: &str| {
-            !id.is_empty()
-                && id.len() <= 64
-                && id
-                    .bytes()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._-".contains(&b))
-                && id != "."
-                && id != ".."
-        };
-        let mut plugins = BTreeSet::new();
-        let before_enabled = self.enabled_plugins.len();
-        self.enabled_plugins
-            .retain(|id| package_id(id) && plugins.insert(id.clone()));
-        if self.enabled_plugins.len() > MAX_ENABLED_PLUGINS {
-            self.enabled_plugins.truncate(MAX_ENABLED_PLUGINS);
+        fn sanitize_package_list(list: &mut Vec<String>, max: usize) -> bool {
+            let mut seen = BTreeSet::new();
+            let before = list.len();
+            list.retain(|id| nanatype_model::valid_package_id(id) && seen.insert(id.clone()));
+            if list.len() > max {
+                list.truncate(max);
+            }
+            list.len() != before
         }
-        dirty |= self.enabled_plugins.len() != before_enabled;
 
-        let mut disabled = BTreeSet::new();
-        let before_disabled = self.disabled_packages.len();
-        self.disabled_packages
-            .retain(|id| package_id(id) && disabled.insert(id.clone()));
-        if self.disabled_packages.len() > MAX_DISABLED_PACKAGES {
-            self.disabled_packages.truncate(MAX_DISABLED_PACKAGES);
-        }
-        dirty |= self.disabled_packages.len() != before_disabled;
+        let mut dirty = false;
+        dirty |= sanitize_package_list(&mut self.enabled_plugins, MAX_ENABLED_PLUGINS);
+        dirty |= sanitize_package_list(&mut self.disabled_packages, MAX_DISABLED_PACKAGES);
 
         // A package that is off runs nothing.
         let before_active = self.enabled_plugins.len();

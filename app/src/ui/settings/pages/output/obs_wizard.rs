@@ -3,7 +3,7 @@ use nana_ui::runtime::{TextInput, TextSubmitted};
 use crate::msg::ObsMsg;
 
 use super::super::*;
-use super::spout::spout_plugin;
+use super::spout::{sender_tag_for, spout_plugin};
 
 /// A step number's circle.
 const STEP_DOT: f32 = 22.0;
@@ -13,7 +13,9 @@ pub(in crate::ui::settings::pages) fn step(n: u8, body: impl IntoView) -> AnyVie
     widget(
         Stack::row(0.0)
             .gap_step(gap::step::CONTROL)
-            .align(AlignSpec::Center),
+            .align(AlignSpec::Center)
+            .width(LengthSpec::Fill)
+            .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
     )
     .children((
         widget(
@@ -37,7 +39,11 @@ pub(in crate::ui::settings::pages) fn step(n: u8, body: impl IntoView) -> AnyVie
                 .align(AlignSpec::Center)
                 .wrap(true)
                 .grow(1.0)
-                .shrink(1.0),
+                .shrink(1.0)
+                .with_layout(|l| {
+                    l.min_width = Some(LengthSpec::Px(0.0));
+                    l.row_gap = Some(LengthSpec::Px(gap::TIGHT));
+                }),
         )
         .children(body),
     ))
@@ -48,44 +54,30 @@ pub(in crate::ui::settings::pages) fn step(n: u8, body: impl IntoView) -> AnyVie
 /// header's.)
 pub(super) fn obs_guide(ui: Ui) -> Row {
     Row::inset(
-        widget(Stack::column(0.0).padding_step(inset::step::CARD, inset::step::ROW_Y))
-            .children(obs_steps(ui)),
+        widget(
+            Stack::column(0.0)
+                .padding_step(inset::step::CARD, inset::step::ROW_Y)
+                .width(LengthSpec::Fill)
+                .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
+        )
+        .children(obs_steps(ui)),
     )
 }
 
 /// A step's words, in body text.
 pub(in crate::ui::settings::pages) fn step_text(ui: Ui, key: &str) -> AnyView {
-    widget(
-        Text::new(ui.now_t(key))
-            .style(Type::Body.style())
-            .color(SemanticColorRole::Text),
-    )
-    .into_any()
+    let mut text = Text::new(ui.now_t(key))
+        .style(Type::Body.style())
+        .color(SemanticColorRole::Text);
+    let l = Arc::make_mut(&mut text.style.layout);
+    l.min_width = Some(LengthSpec::Px(0.0));
+    l.flex_shrink = Some(1.0);
+    widget(text).into_any()
 }
 
 /// The display's sender name, live, with a button that copies it.
 fn sender_tag(ui: Ui) -> AnyView {
-    widget(crate::ui::kit::tag_action_frame())
-        .children((
-            widget(Text::new(String::new()).style(Type::Small.mono())).bind(move |t: &mut Text| {
-                let name = ui.settings.with(|s| s.output.display.name.clone());
-                if t.value != name {
-                    t.value = name;
-                }
-            }),
-            widget(
-                IconButton::new(ti::COPY, ui.now_t("output-spout-copy"))
-                    .size(ControlSize::Small)
-                    .with_tooltip(ui.now_t("output-spout-copy")),
-            )
-            .on_cx(move |_, _: &Activate, cx| {
-                let name = ui
-                    .settings
-                    .with_untracked(|s| s.output.display.name.clone());
-                cx.dispatch_program_all(Msg::CopyText(name))
-            }),
-        ))
-        .into_any()
+    sender_tag_for(ui, |s| &s.output.display)
 }
 
 /// Getting the display into OBS: turn its Spout2 (Syphon) sender on before
@@ -132,19 +124,37 @@ fn obs_steps(ui: Ui) -> AnyView {
             ),
         )
     };
+    let alpha_step = dynamic(
+        move || {
+            (
+                ui.locale.get(),
+                ui.settings.with(|s| s.output.display.straight_alpha),
+            )
+        },
+        move |(_, straight)| {
+            let key = if *straight {
+                "output-obs-step-alpha-straight"
+            } else {
+                "output-obs-step-alpha"
+            };
+            let mut text = Type::Body.text(ui.now_t(key));
+            crate::ui::kit::wrap_anywhere(&mut text.style);
+            widget(text).into_any()
+        },
+    );
     let steps: Vec<AnyView> = if cfg!(windows) {
         vec![
             enable(),
             step(2, (body("output-obs-step-plugin"), spout_plugin(ui))),
             step(3, (body("output-obs-step-source"), sender)),
-            step(4, body("output-obs-step-alpha")),
+            step(4, alpha_step),
         ]
     } else if cfg!(target_os = "macos") {
         vec![
             enable(),
             step(2, body("output-obs-step-syphon")),
             step(3, (body("output-obs-step-syphon-source"), sender)),
-            step(4, body("output-obs-step-alpha")),
+            step(4, alpha_step),
         ]
     } else {
         let _ = sender;
@@ -154,7 +164,8 @@ fn obs_steps(ui: Ui) -> AnyView {
     let other = widget(
         Stack::column(0.0)
             .gap_step(gap::step::CONTROL)
-            .align(AlignSpec::Start),
+            .align(AlignSpec::Start)
+            .width(LengthSpec::Fill),
     )
     .children((
         widget(
@@ -174,19 +185,35 @@ fn obs_steps(ui: Ui) -> AnyView {
             }
         })
         .on(move |_: &Activate| other_open.set(!other_open.get_untracked())),
-        widget(Stack::column(0.0).with_layout(|l| {
-            l.padding_left = Some(LengthSpec::Px(space::MD));
-        }))
+        widget(
+            Stack::column(0.0)
+                .gap_step(gap::step::TIGHT)
+                .with_layout(|l| l.padding_left = Some(LengthSpec::Px(inset::PANEL))),
+        )
         .visible(move || other_open.get())
-        .children(hint(ui.now_t(if cfg!(target_os = "macos") {
-            "output-obs-mac"
-        } else {
-            "output-obs-window"
-        }))),
+        .children((
+            hint(ui.now_t(if cfg!(target_os = "macos") {
+                "output-obs-mac"
+            } else {
+                "output-obs-window"
+            })),
+            button(ui, "output-obs-open-windows-page", || {
+                Msg::Window(crate::msg::WindowMsg::SettingsTarget {
+                    page: crate::ui::settings::Page::LookPlayback,
+                    subtab: 3,
+                    advanced: true,
+                })
+            }),
+        )),
     ));
-    widget(Stack::column(0.0).gap_step(nana_ui_core::SpacingStep::Lg))
-        .children((steps, other))
-        .into_any()
+    widget(
+        Stack::column(0.0)
+            .gap_step(gap::step::GROUP)
+            .width(LengthSpec::Fill)
+            .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
+    )
+    .children((steps, other))
+    .into_any()
 }
 
 /// The obs-websocket password: kept in the system's secret store, never in
@@ -200,9 +227,10 @@ pub(in crate::ui::settings::pages) fn obs_password_field(ui: Ui) -> AnyView {
     };
     widget(
         Stack::row(0.0)
-            .gap_step(gap::step::TIGHT)
+            .gap_step(gap::step::CONTROL)
             .align(AlignSpec::Center)
-            .wrap(true),
+            .wrap(true)
+            .with_layout(|l| l.row_gap = Some(LengthSpec::Px(gap::TIGHT))),
     )
     .children((
         widget(Stack::row(0.0).width(LengthSpec::Px(field::SM))).children(
@@ -219,15 +247,27 @@ pub(in crate::ui::settings::pages) fn obs_password_field(ui: Ui) -> AnyView {
                 }
             })
             .on(move |e: &TextChanged| draft.set(e.value.chars().take(256).collect()))
-            .on_cx(move |_, _: &TextSubmitted, cx| cx.dispatch_program_all(save())),
+            .on_cx(move |_, _: &TextSubmitted, cx| {
+                if !draft.with_untracked(|d| d.trim().is_empty()) {
+                    cx.dispatch_program_all(save());
+                }
+            }),
         ),
-        primary(ui, "obs-password-save", save),
+        widget(
+            Button::new(ui.now_t("obs-password-save"))
+                .kind(nana_ui::ButtonKind::Primary)
+                .size(ControlSize::Small),
+        )
+        .bind(move |b: &mut Button| {
+            b.disabled = draft.with(|d| d.trim().is_empty());
+        })
+        .on_cx(move |_, _: &Activate, cx| cx.dispatch_program_all(save())),
         widget(
             Stack::row(0.0)
                 .gap_step(gap::step::TIGHT)
                 .align(AlignSpec::Center),
         )
-        .visible(move || ui.obs.get().password_saved)
+        .visible(move || ui.status.obs.get().password_saved)
         .children((
             widget(
                 Text::new(ui.now_t("obs-password-saved"))
@@ -275,40 +315,66 @@ fn obs_link_fields(ui: Ui) -> Vec<Row> {
 /// "Add a rule": the scene on air now (else OBS's first) and the profile in
 /// use (else the first). Off until there are profiles to switch to.
 fn add_scene_profile(ui: Ui) -> AnyView {
-    widget(
-        Button::new(ui.now_t("obs-scene-profile-add"))
-            .icon(ti::PLUS)
-            .size(ControlSize::Small),
-    )
-    .bind(move |b: &mut Button| {
-        let none = ui.backup.with(|b| b.profiles.is_empty());
-        if b.disabled != none {
-            b.disabled = none;
-        }
-    })
-    .on_cx(move |_, _: &Activate, cx| {
-        let obs = ui.obs.get_untracked();
-        let scene = obs
-            .scene
-            .as_ref()
-            .map(|s| s.name.clone())
-            .or_else(|| obs.scenes.first().cloned())
-            .unwrap_or_default();
-        let first = ui
-            .backup
-            .with_untracked(|b| b.profiles.first().map(|(id, _)| id.clone()));
-        cx.dispatch_program_all(edit(move |s| {
-            let Some(profile) = s.general.profile.clone().or(first) else {
-                return;
-            };
-            if s.output.obs.scene_profiles.len() < nanatype_settings::MAX_SCENE_PROFILES {
-                s.output
-                    .obs
-                    .scene_profiles
-                    .push(nanatype_settings::SceneProfile { scene, profile });
+    let reason = dynamic(
+        move || {
+            let _ = ui.locale.get();
+            let no_profiles = ui.settings_ui.backup.with(|b| b.profiles.is_empty());
+            let no_scenes = ui.status.obs.with(|o| o.scenes.is_empty());
+            match (no_profiles, no_scenes) {
+                (true, _) => Some("obs-scene-rule-need-profile"),
+                (false, true) => Some("obs-scene-rule-need-obs"),
+                (false, false) => None,
             }
-        }))
-    })
+        },
+        move |key| {
+            key.map(|k| hint(ui.now_t(k)))
+                .unwrap_or_else(|| widget(Stack::row(0.0)).into_any())
+        },
+    );
+    widget(
+        Stack::column(0.0)
+            .gap_step(gap::step::TIGHT)
+            .align(AlignSpec::End),
+    )
+    .children((
+        widget(
+            Button::new(ui.now_t("obs-scene-profile-add"))
+                .icon(ti::PLUS)
+                .size(ControlSize::Small),
+        )
+        .bind(move |b: &mut Button| {
+            let none = ui.settings_ui.backup.with(|b| b.profiles.is_empty())
+                || ui.status.obs.with(|o| o.scenes.is_empty());
+            if b.disabled != none {
+                b.disabled = none;
+            }
+        })
+        .on_cx(move |_, _: &Activate, cx| {
+            let obs = ui.status.obs.get_untracked();
+            let scene = obs
+                .scene
+                .as_ref()
+                .map(|s| s.name.clone())
+                .or_else(|| obs.scenes.first().cloned())
+                .unwrap_or_default();
+            let first = ui
+                .settings_ui
+                .backup
+                .with_untracked(|b| b.profiles.first().map(|(id, _)| id.clone()));
+            cx.dispatch_program_all(edit(move |s| {
+                let Some(profile) = s.general.profile.clone().or(first) else {
+                    return;
+                };
+                if s.output.obs.scene_profiles.len() < nanatype_settings::MAX_SCENE_PROFILES {
+                    s.output
+                        .obs
+                        .scene_profiles
+                        .push(nanatype_settings::SceneProfile { scene, profile });
+                }
+            }))
+        }),
+        reason,
+    ))
     .into_any()
 }
 
@@ -321,8 +387,8 @@ fn scene_profiles(ui: Ui) -> Row {
         move || {
             (
                 rules(),
-                ui.obs.with(|o| o.scenes.clone()),
-                ui.backup.with(|b| b.profiles.clone()),
+                ui.status.obs.with(|o| o.scenes.clone()),
+                ui.settings_ui.backup.with(|b| b.profiles.clone()),
                 ui.locale.get(),
             )
         },
@@ -379,7 +445,8 @@ fn scene_profile_line(
         Stack::row(0.0)
             .gap_step(gap::step::TIGHT)
             .align(AlignSpec::Center)
-            .wrap(true),
+            .wrap(true)
+            .with_layout(|l| l.row_gap = Some(LengthSpec::Px(gap::TIGHT))),
     )
     .children((
         select(
@@ -444,21 +511,31 @@ pub(in crate::ui::settings::pages) fn obs_address(ui: Ui) -> AnyView {
 
 /// The obs-websocket link: on, where, and the password.
 pub(super) fn obs_link(ui: Ui) -> AnyView {
-    toggled_section(
-        ui,
-        "output-obs-link",
-        row_status(
-            ui,
-            "obs-link",
-            Some("obs-link-hint"),
-            link_badge(ui, |s| &s.obs),
-            switch(
+    let mut fields = obs_link_fields(ui);
+    let profiles_row = fields.pop();
+    let enabled = |s: &Settings| s.output.obs.enabled;
+    let mut rows = vec![
+        (
+            Row::inset(row_status(
                 ui,
-                |s| s.output.obs.enabled,
-                |s, v| s.output.obs.enabled = v,
-            ),
+                "obs-link",
+                Some("obs-link-hint"),
+                link_badge(ui, |s| &s.obs),
+                switch(
+                    ui,
+                    |s| s.output.obs.enabled,
+                    |s, v| s.output.obs.enabled = v,
+                ),
+            )),
+            None,
         ),
-        |s| s.output.obs.enabled,
-        obs_link_fields(ui),
-    )
+        when_on(ui, enabled, fields),
+    ];
+    if let Some(profiles_row) = profiles_row {
+        rows.push(shown_if(profiles_row, move || {
+            ui.settings
+                .with(|s| enabled(s) && !s.output.obs.scene_profiles.is_empty())
+        }));
+    }
+    section_with(ui, "output-obs-link", rows)
 }

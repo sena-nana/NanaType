@@ -11,9 +11,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use nana_ui::runtime::view::IntoView;
+use nanatype::i18n::Locale;
 use nanatype::ui::{Ui, history};
 use nanatype_core::{Cmd, Core};
-use nanatype_i18n::Locale;
 use nanatype_settings::Settings;
 
 fn pixels_matching(image: &[u8], color: [u8; 3]) -> usize {
@@ -70,10 +70,7 @@ fn history_renders_yen_emoji_and_inline_picture() {
     image::RgbaImage::from_pixel(24, 24, image::Rgba([250, 30, 30, 255]))
         .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
         .unwrap();
-    let image_url = format!(
-        "data:image/png;base64,{}",
-        nanatype::ui::settings::base64(&png)
-    );
+    let image_url = format!("data:image/png;base64,{}", nanatype::assets::base64(&png));
     ui.asset_urls.set(Arc::new(HashMap::from([(
         "blob:history-red".to_owned(),
         image_url,

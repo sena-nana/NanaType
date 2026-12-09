@@ -35,6 +35,15 @@ impl Bus {
     }
 }
 
+/// Per-bus polyphony cap with soft fade-out ("choking") of older voices.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct BusLimit {
+    /// Maximum concurrently active (non-fading) voices on the bus; `0` = unlimited.
+    pub max_voices: u8,
+    /// Fade-out duration in milliseconds when an older voice is choked.
+    pub fade_ms: u16,
+}
+
 #[derive(Debug, Clone)]
 pub struct Voice {
     pub sound: SoundId,
@@ -58,6 +67,10 @@ struct Playing {
     bus: usize,
     /// Frames of silence before the voice starts, inside the current buffer.
     delay: usize,
+    fade_gain: f32,
+    fade_step: f32,
+    fade_delay: usize,
+    seq: u64,
 }
 
 pub(crate) enum Command {
@@ -75,6 +88,7 @@ pub(crate) enum Command {
     },
     Master(f32),
     BusGain(Bus, f32),
+    BusLimit(Bus, BusLimit),
 }
 
 pub(crate) struct Mixer {
@@ -84,6 +98,8 @@ pub(crate) struct Mixer {
     pending: Vec<(u64, Scheduled)>,
     master: f32,
     buses: [f32; 5],
+    bus_limits: [BusLimit; 5],
+    next_seq: u64,
 }
 
 impl Mixer {
@@ -95,6 +111,8 @@ impl Mixer {
             pending: Vec::with_capacity(256),
             master: 0.8,
             buses: [1.0; 5],
+            bus_limits: [BusLimit::default(); 5],
+            next_seq: 0,
         }
     }
 
@@ -119,6 +137,7 @@ impl Mixer {
             Command::Cancel { epoch } => self.pending.retain(|(e, _)| *e != epoch),
             Command::Master(g) => self.master = g.clamp(0.0, 1.0),
             Command::BusGain(bus, g) => self.buses[bus.index()] = g.clamp(0.0, 1.0),
+            Command::BusLimit(bus, limit) => self.bus_limits[bus.index()] = limit,
         }
     }
 
@@ -126,25 +145,75 @@ impl Mixer {
         let Some(pcm) = self.sounds.get(&voice.sound).cloned() else {
             return;
         };
+        let bus_idx = voice.bus.index();
+        let limit = self.bus_limits[bus_idx];
+        if limit.max_voices > 0 {
+            let fade_frames = ((f64::from(self.rate.max(1)) * f64::from(limit.fade_ms)) / 1000.0)
+                .round() as usize;
+            let fade_step = if fade_frames <= 1 {
+                1.0
+            } else {
+                1.0 / fade_frames as f32
+            };
+            let max_active = usize::from(limit.max_voices);
+            while self
+                .voices
+                .iter()
+                .filter(|v| v.bus == bus_idx && v.fade_step == 0.0)
+                .count()
+                >= max_active
+            {
+                let Some(oldest) = self
+                    .voices
+                    .iter_mut()
+                    .filter(|v| v.bus == bus_idx && v.fade_step == 0.0)
+                    .min_by_key(|v| v.seq)
+                else {
+                    break;
+                };
+                oldest.fade_step = fade_step;
+                oldest.fade_delay = delay.max(oldest.delay);
+            }
+        }
         if self.voices.len() >= MAX_VOICES {
-            // Steal the voice closest to its end.
-            if let Some((i, _)) = self.voices.iter().enumerate().max_by(|a, b| {
-                let ra = a.1.pos / a.1.pcm.frames().max(1) as f64;
-                let rb = b.1.pos / b.1.pcm.frames().max(1) as f64;
-                ra.total_cmp(&rb)
-            }) {
+            // Prefer stealing an already-fading voice; otherwise the one closest to its end.
+            let victim = self
+                .voices
+                .iter()
+                .enumerate()
+                .filter(|(_, v)| v.fade_step > 0.0)
+                .min_by(|a, b| a.1.fade_gain.total_cmp(&b.1.fade_gain))
+                .map(|(i, _)| i)
+                .or_else(|| {
+                    self.voices
+                        .iter()
+                        .enumerate()
+                        .max_by(|a, b| {
+                            let ra = a.1.pos / a.1.pcm.frames().max(1) as f64;
+                            let rb = b.1.pos / b.1.pcm.frames().max(1) as f64;
+                            ra.total_cmp(&rb)
+                        })
+                        .map(|(i, _)| i)
+                });
+            if let Some(i) = victim {
                 self.voices.swap_remove(i);
             }
         }
         let step = f64::from(pcm.rate) / f64::from(self.rate.max(1))
             * f64::from(voice.pitch.clamp(0.25, 4.0));
+        let seq = self.next_seq;
+        self.next_seq = self.next_seq.wrapping_add(1);
         self.voices.push(Playing {
             pcm,
             pos: 0.0,
             step,
             gain: voice.gain.max(0.0),
-            bus: voice.bus.index(),
+            bus: bus_idx,
             delay,
+            fade_gain: 1.0,
+            fade_step: 0.0,
+            fade_delay: 0,
+            seq,
         });
     }
 
@@ -154,22 +223,28 @@ impl Mixer {
         out.fill(0.0);
         let frames = out.len() / channels.max(1);
         let buffer_s = frames as f64 / f64::from(self.rate.max(1));
-        // Start scheduled voices due within this buffer at their exact frame.
-        let mut i = 0;
-        while i < self.pending.len() {
-            let at = self.pending[i].1.at;
-            let offset_s = if at <= now {
-                0.0
-            } else {
-                (at - now).as_secs_f64()
-            };
-            if offset_s < buffer_s {
-                let (_, s) = self.pending.swap_remove(i);
-                let delay = (offset_s * f64::from(self.rate)) as usize;
-                self.start(&s.voice, delay.min(frames.saturating_sub(1)));
-            } else {
-                i += 1;
+        // Start scheduled voices due within this buffer in chronological order.
+        let max_delay = frames.saturating_sub(1);
+        loop {
+            let mut next: Option<(usize, usize)> = None;
+            for (i, (_, s)) in self.pending.iter().enumerate() {
+                let offset_s = if s.at <= now {
+                    0.0
+                } else {
+                    (s.at - now).as_secs_f64()
+                };
+                if offset_s < buffer_s {
+                    let delay = ((offset_s * f64::from(self.rate)) as usize).min(max_delay);
+                    if next.is_none_or(|(_, best_delay)| delay < best_delay) {
+                        next = Some((i, delay));
+                    }
+                }
             }
+            let Some((idx, delay)) = next else {
+                break;
+            };
+            let (_, s) = self.pending.swap_remove(idx);
+            self.start(&s.voice, delay);
         }
         let buses = self.buses;
         let master = self.master;
@@ -183,12 +258,22 @@ impl Mixer {
             let len = v.pcm.frames() as f64;
             let start = v.delay.min(frames);
             v.delay = v.delay.saturating_sub(frames);
+            let mut alive = true;
             for f in start..frames {
                 if v.pos >= len - 1.0 {
-                    return false;
+                    alive = false;
+                    break;
                 }
-                let l = v.pcm.sample(v.pos, 0) * gain;
-                let r = v.pcm.sample(v.pos, 1) * gain;
+                if v.fade_step > 0.0 && f >= v.fade_delay {
+                    v.fade_gain -= v.fade_step;
+                    if v.fade_gain <= 0.0 {
+                        alive = false;
+                        break;
+                    }
+                }
+                let g = gain * v.fade_gain;
+                let l = v.pcm.sample(v.pos, 0) * g;
+                let r = v.pcm.sample(v.pos, 1) * g;
                 let base = f * channels;
                 match channels {
                     1 => out[base] += (l + r) * 0.5,
@@ -199,7 +284,8 @@ impl Mixer {
                 }
                 v.pos += v.step;
             }
-            v.pos < len - 1.0
+            v.fade_delay = v.fade_delay.saturating_sub(frames);
+            alive && v.pos < len - 1.0 && v.fade_gain > 0.0
         });
         // Soft limiter: transparent below ~0.6, saturating smoothly above.
         for s in out.iter_mut() {

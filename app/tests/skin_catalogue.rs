@@ -2,8 +2,8 @@
 
 mod common;
 
+use nanatype::i18n::Locale;
 use nanatype::{assets, ui};
-use nanatype_i18n::Locale;
 use nanatype_theme::{Localized, SkinRegistry, TomlTable};
 use std::sync::{Arc, Mutex};
 
@@ -14,7 +14,7 @@ static PICKER_CACHE: Mutex<()> = Mutex::new(());
 fn picker_reuses_embedded_urls_and_resolves_only_static_preview_images() {
     let _cache = PICKER_CACHE.lock().unwrap();
     let root = std::env::temp_dir().join(format!("nanatype-catalogue-{}", std::process::id()));
-    nanatype::services::media::init(&root.join("media")).unwrap();
+    nanatype::media::init(&root.join("media")).unwrap();
     let mut registry = SkinRegistry::new(Some(root.join("skins")), env!("CARGO_PKG_VERSION"));
     let first = ui::skin_rows(&registry, Locale::ZhCn);
     assert_eq!(first.len(), registry.entries().len());
@@ -64,12 +64,12 @@ fn picker_reuses_embedded_urls_and_resolves_only_static_preview_images() {
     }
     let active = registry.load("nanatype.halo").unwrap().skin;
     let ui = ui::Ui::new(Arc::new(Default::default()), active.clone(), Locale::ZhCn);
-    ui.skins.set(Arc::new(second));
+    ui.media.skins.set(Arc::new(second));
     ui::prepare_skin_preview(ui, &registry, "nanatype.forest", true).unwrap();
     assert!(ui.shader_preview.get_untracked());
     assert!(Arc::ptr_eq(&ui.skin.get_untracked(), &active));
     assert_eq!(
-        ui.skins.with_untracked(|rows| rows
+        ui.media.skins.with_untracked(|rows| rows
             .iter()
             .filter(|r| !r.skin.as_ref().unwrap().shader_programs.is_empty())
             .count()),
@@ -156,7 +156,7 @@ fn picker_reuses_embedded_urls_and_resolves_only_static_preview_images() {
             .is_some(),
         "unlisted document images must still resolve lazily from skin files"
     );
-    ui.skins.set(Arc::new(rows));
+    ui.media.skins.set(Arc::new(rows));
     let path = root.join("skins/user.forest/skin.toml");
     let mut text = std::fs::read_to_string(&path).unwrap();
     text.push_str("\n[dialogue]\nregion = [900, 260]\n");
@@ -164,7 +164,7 @@ fn picker_reuses_embedded_urls_and_resolves_only_static_preview_images() {
     ui.reduced_motion.set(false);
     ui::prepare_skin_preview(ui, &registry, "user.forest", true).unwrap();
     assert_eq!(
-        ui.skins.with_untracked(|rows| rows
+        ui.media.skins.with_untracked(|rows| rows
             .iter()
             .find(|r| r.id == "user.forest")
             .unwrap()
@@ -180,7 +180,7 @@ fn picker_reuses_embedded_urls_and_resolves_only_static_preview_images() {
     // An inherited resource keeps its owner. A local replacement is authored
     // explicitly instead of shadowing the parent's filename.
     let mut local_skin = (*loaded.skin).clone();
-    local_skin.dialogue.box_.frame.as_mut().unwrap().image = "local.png".into();
+    local_skin.meta.preview = Some("local.png".into());
     let frame_path = root.join("skins/user.forest/local.png");
     std::fs::create_dir_all(frame_path.parent().unwrap()).unwrap();
     let frame = |pixel| image::RgbaImage::from_pixel(2, 2, image::Rgba(pixel));
@@ -201,7 +201,7 @@ fn material_input_textures_are_not_loaded_by_static_previews() {
         .join("../target/material-preview-inputs")
         .join(std::process::id().to_string());
     std::fs::create_dir_all(&root).unwrap();
-    nanatype::services::media::init(&root.join("media")).unwrap();
+    nanatype::media::init(&root.join("media")).unwrap();
     let png = include_bytes!("../../crates/theme/builtin/crayon/still.png");
     std::fs::write(root.join("fallback.png"), png).unwrap();
     std::fs::write(root.join("input.png"), png).unwrap();
@@ -226,7 +226,8 @@ fn selecting_static_artwork_prepares_only_the_preview_and_keeps_motion_off() {
     let registry = common::registry();
     let active = registry.load("nanatype.halo").unwrap().skin;
     let ui = ui::Ui::new(Arc::new(Default::default()), active.clone(), Locale::ZhCn);
-    ui.skins
+    ui.media
+        .skins
         .set(Arc::new(ui::skin_rows(&registry, Locale::ZhCn)));
     for id in ["nanatype.parchment", "nanatype.sakura", "nanatype.ink"] {
         ui::prepare_skin_preview(ui, &registry, id, false).unwrap();
@@ -235,7 +236,7 @@ fn selecting_static_artwork_prepares_only_the_preview_and_keeps_motion_off() {
             "{id}: selection started motion"
         );
         assert!(registry.entry(id).unwrap().prepared_skin().is_some());
-        let preview = ui.skins.with_untracked(|rows| {
+        let preview = ui.media.skins.with_untracked(|rows| {
             rows.iter()
                 .find(|r| r.id == id)
                 .unwrap()
