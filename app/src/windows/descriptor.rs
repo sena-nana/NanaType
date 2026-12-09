@@ -156,3 +156,26 @@ pub fn descriptor(kind: WindowKind, title: &str, skin: &Skin, s: &Settings) -> W
     }
     d
 }
+
+/// Native window descriptor for a dynamic custom scene overlay (`overlays.custom`).
+pub fn descriptor_custom(
+    cfg: &nanatype_settings::SceneOverlayConfig,
+    title: &str,
+    size: (f32, f32),
+) -> WindowDescriptor {
+    let mut d = WindowDescriptor::new(title).initial_size(f64::from(size.0), f64::from(size.1));
+    d.tag = Some(format!("nt.custom.{}", cfg.id).into());
+    d.icon = icon();
+    d.transparent = !debug_opaque();
+    d.shadow = nana_ui::WindowShadow::None;
+    d.always_on_top = cfg.overlay.always_on_top;
+    d.skip_taskbar = true;
+    d.role = WindowRole::Tool;
+    d.focus_on_show = false;
+    d.constrain_to_work_area = true;
+    d.resizable = cfg.overlay.lock != Lock::Locked;
+    d.system_caption = false;
+    d.minimum_size = OVERLAY_MIN;
+    d.visible = false;
+    d
+}

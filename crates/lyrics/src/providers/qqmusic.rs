@@ -33,6 +33,8 @@ struct QqSong {
     #[serde(default)]
     albumname: String,
     #[serde(default)]
+    albummid: String,
+    #[serde(default)]
     interval: Option<u64>,
     #[serde(default)]
     singer: Vec<QqSinger>,
@@ -147,6 +149,13 @@ fn fetch_song_lyric(agent: &ureq::Agent, song: &QqSong) -> Result<Option<LyricCa
         .join(" / ");
     let has_synced = !parsed.plain_only;
 
+    let cover_url = (!song.albummid.trim().is_empty()).then(|| {
+        format!(
+            "https://y.gtimg.cn/music/photo_new/T002R300x300M000{}.jpg",
+            song.albummid.trim()
+        )
+    });
+
     Ok(Some(LyricCandidate {
         id: format!("qq:{}", song.songmid),
         source: LyricSource::QqMusic,
@@ -158,6 +167,7 @@ fn fetch_song_lyric(agent: &ureq::Agent, song: &QqSong) -> Result<Option<LyricCa
         has_word_sync: parsed.has_word_sync,
         has_translation: parsed.has_translation,
         has_romaji: parsed.has_romaji,
+        cover_url,
         lyrics: parsed,
     }))
 }

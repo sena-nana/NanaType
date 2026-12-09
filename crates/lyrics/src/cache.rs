@@ -199,6 +199,7 @@ mod tests {
             has_word_sync: false,
             has_translation: false,
             has_romaji: false,
+            cover_url: None,
             lyrics: ParsedLyrics::default(),
         };
         store.save_cached(&key, std::slice::from_ref(&candidate));

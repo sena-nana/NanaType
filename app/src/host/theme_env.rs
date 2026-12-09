@@ -74,6 +74,14 @@ impl ThemeEnv {
         });
     }
 
+    /// Initialize theme tokens for a dynamic output/overlay window (`overlays.custom`).
+    pub fn init_output_window_theme(&mut self, id: WindowId, doc: &mut RuntimeDocument, app: &App) {
+        let cx = doc.context_mut();
+        cx.set_reduced_motion(app.settings.playback.reduced_motion);
+        self.output_held.insert(id, app.appearance.theme.clone());
+        let _ = cx.set_theme_tokens(app.appearance.output_theme.clone());
+    }
+
     /// A new app theme reaches every window's document (the scene host
     /// installs it); an output window takes the plain one back before it
     /// paints, so high contrast and the UI scale never reach the broadcast.
@@ -83,7 +91,7 @@ impl ThemeEnv {
         docs: &mut HashMap<WindowId, RuntimeDocument>,
         app: &App,
     ) {
-        if !WindowKind::from_id(id).is_some_and(|k| k.canvas().is_some()) {
+        if !WindowKind::from_id(id).is_none_or(|k| k.canvas().is_some()) {
             return;
         }
         let theme = &app.appearance.theme;

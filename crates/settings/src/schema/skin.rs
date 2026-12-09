@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use nanatype_model::{Overflow, ParamValue, Rgba8, valid_param_id};
 use serde::{Deserialize, Serialize};
@@ -11,6 +11,8 @@ pub const DEFAULT_SKIN: &str = "nanatype.halo";
 pub const SKIN_FRAME_RATES: [u32; 2] = [30, 60];
 /// Most params a skin can declare, and so most values one profile keeps.
 pub const MAX_SKIN_PARAMS: usize = 64;
+/// Maximum user-configured custom scene overlays.
+pub const MAX_CUSTOM_OVERLAYS: usize = 16;
 const MAX_PARAM_TEXT_BYTES: usize = 256;
 /// The smallest and largest [`SkinPersonalization::name_scale`] and
 /// [`SkinPersonalization::decor_scale`], and their slider's step.
@@ -304,6 +306,19 @@ pub struct OverlaySettings {
     pub vertical_text: bool,
     /// Which side of vertical text the name plate stands on.
     pub vertical_name_side: NameSide,
+    /// Optional per-overlay skin package ID override; `None` follows `skin.id`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skin: Option<String>,
+    /// Optional declarative template ID rendered by this overlay.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub template: Option<String>,
+    /// Per-overlay overrides for the bound template's `[params]`.
+    #[serde(
+        default,
+        skip_serializing_if = "BTreeMap::is_empty",
+        deserialize_with = "lenient_params"
+    )]
+    pub template_params: BTreeMap<String, ParamValue>,
 }
 
 /// Where the name plate goes beside vertical text: heading the columns on
@@ -326,6 +341,33 @@ impl Default for OverlaySettings {
             size: None,
             vertical_text: false,
             vertical_name_side: NameSide::Right,
+            skin: None,
+            template: None,
+            template_params: BTreeMap::new(),
+        }
+    }
+}
+
+/// User-configured independent scene overlay backed by any template ID.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SceneOverlayConfig {
+    pub id: String,
+    pub label: String,
+    pub template: String,
+    #[serde(flatten)]
+    pub overlay: OverlaySettings,
+    pub output: SpoutOutput,
+}
+
+impl Default for SceneOverlayConfig {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            label: String::new(),
+            template: "nanatype.now_playing".into(),
+            overlay: OverlaySettings::default(),
+            output: SpoutOutput::default(),
         }
     }
 }
@@ -356,6 +398,8 @@ pub struct Overlays {
     pub history: OverlaySettings,
     pub danmaku: OverlaySettings,
     pub lyrics: OverlaySettings,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub custom: Vec<SceneOverlayConfig>,
 }
 
 impl Default for Overlays {
@@ -367,8 +411,50 @@ impl Default for Overlays {
             history: OverlaySettings::default(),
             danmaku: OverlaySettings::default(),
             lyrics: OverlaySettings::default(),
+            custom: Vec::new(),
         }
     }
+}
+
+fn valid_overlay_id(id: &str) -> bool {
+    (1..=48).contains(&id.len())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+}
+
+fn valid_template_id(id: &str) -> bool {
+    (1..=64).contains(&id.len())
+        && id.split('.').all(|seg| {
+            !seg.is_empty()
+                && seg
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+        })
+}
+
+fn sanitize_overlay(o: &mut OverlaySettings, dirty: &mut bool) {
+    if let Some([w, h]) = o.size.as_mut() {
+        clamp_f32(w, 760.0, 160.0, 8192.0, dirty);
+        clamp_f32(h, 200.0, 60.0, 8192.0, dirty);
+    }
+    if o.skin
+        .as_ref()
+        .is_some_and(|id| !nanatype_model::valid_package_id(id))
+    {
+        o.skin = None;
+        *dirty = true;
+    }
+    if o.template.as_ref().is_some_and(|t| !valid_template_id(t)) {
+        o.template = None;
+        *dirty = true;
+    }
+    let before = o.template_params.len();
+    o.template_params.retain(|id, v| param_entry_valid(id, v));
+    while o.template_params.len() > MAX_SKIN_PARAMS {
+        o.template_params.pop_last();
+    }
+    *dirty |= o.template_params.len() != before;
 }
 
 impl Overlays {
@@ -381,11 +467,13 @@ impl Overlays {
             self.danmaku.lock,
             self.lyrics.lock,
         ]
-        .contains(&Lock::Locked)
+        .into_iter()
+        .chain(self.custom.iter().map(|c| c.overlay.lock))
+        .any(|l| l == Lock::Locked)
     }
 
-    /// Lock the display, partner, history, danmaku and lyrics overlays (clicks pass
-    /// through them), or unlock them all when any broadcast overlay is locked.
+    /// Lock the display, partner, history, danmaku, lyrics and custom overlays
+    /// (clicks pass through them), or unlock them all when any broadcast overlay is locked.
     pub fn toggle_lock(&mut self) {
         let lock = if self.any_locked() {
             Lock::Interactive
@@ -398,7 +486,10 @@ impl Overlays {
             &mut self.history,
             &mut self.danmaku,
             &mut self.lyrics,
-        ] {
+        ]
+        .into_iter()
+        .chain(self.custom.iter_mut().map(|c| &mut c.overlay))
+        {
             o.lock = lock;
         }
     }
@@ -413,9 +504,29 @@ impl Overlays {
             &mut self.danmaku,
             &mut self.lyrics,
         ] {
-            if let Some([w, h]) = o.size.as_mut() {
-                clamp_f32(w, 760.0, 160.0, 8192.0, &mut dirty);
-                clamp_f32(h, 200.0, 60.0, 8192.0, &mut dirty);
+            sanitize_overlay(o, &mut dirty);
+        }
+        let mut seen = BTreeSet::new();
+        let before = self.custom.len();
+        self.custom.retain(|c| {
+            valid_overlay_id(&c.id) && valid_template_id(&c.template) && seen.insert(c.id.clone())
+        });
+        if self.custom.len() > MAX_CUSTOM_OVERLAYS {
+            self.custom.truncate(MAX_CUSTOM_OVERLAYS);
+        }
+        dirty |= self.custom.len() != before;
+        for c in &mut self.custom {
+            super::trim_take(&mut c.label, 64, &mut dirty);
+            sanitize_overlay(&mut c.overlay, &mut dirty);
+            super::trim_take(&mut c.output.name, 255, &mut dirty);
+            let obs_trimmed: String = c.output.obs_source.chars().take(255).collect();
+            if c.output.obs_source != obs_trimmed {
+                c.output.obs_source = obs_trimmed;
+                dirty = true;
+            }
+            if let Some([w, h]) = c.output.size {
+                let next = fit_output_size(f64::from(w.max(1)), f64::from(h.max(1)));
+                set_if(&mut c.output.size, next, &mut dirty);
             }
         }
         dirty

@@ -453,6 +453,12 @@ fn unknown_keys(raw: &Table, known: &Table, prefix: &str, out: &mut Vec<SkinDiag
         } else {
             format!("{prefix}.{key}")
         };
+        if prefix.is_empty() && matches!(key.as_str(), "design_system" | "templates") {
+            // Schema 4 `design_system` and `templates` deserialize strictly into typed IR structs
+            // where omitted optional fields are skipped in `known`; skipping table-diff avoids
+            // false-positive warnings on optional fields.
+            continue;
+        }
         match known.get(key) {
             None => out.push(SkinDiagnostic::warning(field, "unknown field is ignored")),
             Some(k) => unknown_in_value(value, k, &field, out),
@@ -591,6 +597,13 @@ fn load_impl(
              and feed the entrance material from a `text.stroke_time_map` pipeline",
         )]);
     }
+    let explicit_design_system = match merged.get("design_system") {
+        Some(Value::Table(_)) => merged.remove("design_system").and_then(|v| match v {
+            Value::Table(t) => Some(t),
+            _ => None,
+        }),
+        _ => None,
+    };
     let mut skin: Skin = match Value::Table(merged).try_into() {
         Ok(skin) => skin,
         Err(e) => {
@@ -607,6 +620,25 @@ fn load_impl(
             return Err(vec![diag]);
         }
     };
+    if let Some(ds_table) = explicit_design_system {
+        // Merge partial `[design_system]` overrides on top of the design system
+        // lowered from this skin's own `chrome`, `dialogue`, and `history`
+        // tokens so omitted roles inherit the skin rather than generic defaults.
+        let base_ds = crate::lower::lower_design_system(&skin);
+        match Value::try_from(&base_ds) {
+            Ok(Value::Table(mut merged_ds)) => {
+                deep_merge(&mut merged_ds, &ds_table);
+                match Value::Table(merged_ds).try_into() {
+                    Ok(ds) => skin.design_system = Some(ds),
+                    Err(e) => diagnostics.push(SkinDiagnostic::error("design_system", e.to_string())),
+                }
+            }
+            _ => diagnostics.push(SkinDiagnostic::error(
+                "design_system",
+                "failed to initialize base design system",
+            )),
+        }
+    }
     if let Ok(Value::Table(known)) = Value::try_from(&skin) {
         let mut raw = raw.clone();
         if let Some(Value::Table(dialogue)) = raw.get_mut("dialogue") {
@@ -629,6 +661,7 @@ fn load_impl(
     if prepare_shaders {
         prepare_gpu(&mut skin, &*files, true, &mut diagnostics);
     }
+    crate::lower::finalize_skin(&mut skin);
     if diagnostics.iter().any(|d| d.severity == Severity::Error) {
         diagnostics.sort_by_key(|d| std::cmp::Reverse(d.severity));
         return Err(diagnostics);
@@ -644,12 +677,14 @@ fn load_impl(
 /// Every check that needs no file: cheap enough to rerun per param change.
 pub(crate) fn validate_values(skin: &Skin, app_version: &str, out: &mut Vec<SkinDiagnostic>) {
     let meta = &skin.meta;
-    if meta.schema != SKIN_SCHEMA {
+    if !crate::is_supported_schema(meta.schema) {
         out.push(SkinDiagnostic::error(
             "meta.schema",
             format!(
-                "schema {} is unsupported by this app ({SKIN_SCHEMA})",
-                meta.schema
+                "schema {} is unsupported by this app ({} or {})",
+                meta.schema,
+                SKIN_SCHEMA,
+                crate::SKIN_SCHEMA_V4,
             ),
         ));
     }
@@ -829,6 +864,38 @@ pub(crate) fn validate_values(skin: &Skin, app_version: &str, out: &mut Vec<Skin
         ));
     }
     validate_shapes(skin, out);
+
+    if let Some(ds) = &skin.design_system {
+        ds.validate(out);
+    }
+    if skin.templates.len() > crate::MAX_TEMPLATES_PER_PACKAGE {
+        out.push(SkinDiagnostic::error(
+            "templates",
+            format!(
+                "at most {} templates per skin",
+                crate::MAX_TEMPLATES_PER_PACKAGE
+            ),
+        ));
+    }
+    for (id, tmpl) in &skin.templates {
+        crate::validate_template(id, tmpl, &skin.params, out);
+        for shader_id in tmpl.shader_references() {
+            if !skin.shaders.contains_key(shader_id) {
+                out.push(SkinDiagnostic::error(
+                    format!("templates.{id}"),
+                    format!("references undeclared shader `{shader_id}`"),
+                ));
+            }
+        }
+        for (field, mat_id) in tmpl.material_references() {
+            if !skin.materials.contains_key(mat_id) {
+                out.push(SkinDiagnostic::error(
+                    field,
+                    format!("references undeclared material `{mat_id}`"),
+                ));
+            }
+        }
+    }
 }
 
 /// Every referenced file exists, stays inside the package and parses.
@@ -992,7 +1059,7 @@ fn check_corners(field: &str, radii: [f32; 4], out: &mut Vec<SkinDiagnostic>) {
     }
 }
 
-fn check_borders(field: &str, widths: [f32; 4], out: &mut Vec<SkinDiagnostic>) {
+pub(crate) fn check_borders(field: &str, widths: [f32; 4], out: &mut Vec<SkinDiagnostic>) {
     if !widths.iter().all(|v| in_range(*v, 0.0, 64.0)) {
         out.push(SkinDiagnostic::error(field, "border width must be 0–64"));
     }
@@ -1022,7 +1089,7 @@ fn check_shadows(field: &str, layers: &[ShadowSpec], out: &mut Vec<SkinDiagnosti
 
 /// A part's gradient, corners, borders and shadow layers, reported under
 /// `prefix.gradient`, `prefix.radius`, `prefix.border_width` and `prefix.shadows`.
-fn check_shape(
+pub(crate) fn check_shape(
     prefix: &str,
     shape: &ShapeSpec,
     radius: f32,
@@ -1041,7 +1108,7 @@ fn check_shape(
 }
 
 /// Placement, shape, polygon and glyph ranges of a decoration list.
-fn check_decor(field: &str, decor: &[DecorSpec], out: &mut Vec<SkinDiagnostic>) {
+pub(crate) fn check_decor(field: &str, decor: &[DecorSpec], out: &mut Vec<SkinDiagnostic>) {
     if decor.len() > MAX_DECOR {
         out.push(SkinDiagnostic::error(
             field,

@@ -256,6 +256,8 @@ pub(super) struct Material {
     pub palette: [[f32; 4]; 4],
     /// `param(i)` slots packed from `spec.bindings` and the skin's params.
     pub slots: Box<[f32; SLOT_FLOATS]>,
+    /// Optional runtime texture overrides (e.g. live album cover art) per slot `0..2`.
+    pub dynamic_textures: [Option<Arc<nanatype_theme::ShaderTexture>>; 2],
 }
 
 impl Material {
@@ -453,8 +455,71 @@ pub fn view(
             color(skin.dialogue.text.color),
         ],
         slots,
+        dynamic_textures: [None, None],
     });
     MATERIALS.insert(id, &material);
+    Some(
+        widget(custom_gpu_view(material, 0.))
+            .on(move |e: &nana_ui::runtime::SizeChanged| {
+                *logical_size.lock().unwrap_or_else(|e| e.into_inner()) = [e.width, e.height];
+            })
+            .into_any(),
+    )
+}
+
+/// Build a scene-level shader view with optional dynamic runtime textures (e.g. album art)
+/// and optional template-level `active` schedule override.
+pub fn scene_shader_view(
+    ui: Stage,
+    skin: &Skin,
+    id: &str,
+    mut surface: Surface,
+    target: ShaderTarget,
+    dynamic_textures: [Option<Arc<nanatype_theme::ShaderTexture>>; 2],
+    active_override: &[ShaderActive],
+) -> Option<AnyView> {
+    let program = skin.shader_programs.get(id)?.clone();
+    let mut spec = skin.shaders.get(id)?.clone();
+    if !active_override.is_empty() {
+        spec.active = active_override.to_vec();
+    }
+    let slots = pack_slots(&spec.bindings, &skin.param_values);
+    if spec.intensity == 0. {
+        return None;
+    }
+    if target == ShaderTarget::Border {
+        surface.fill = Some([0.; 4]);
+        surface.gradient = None;
+    }
+    if target == ShaderTarget::Artwork {
+        surface = Surface {
+            fill: Some([1.; 4]),
+            ..Default::default()
+        };
+    }
+    let ds = skin.effective_design_system();
+    let mat_id = MATERIALS.next_id();
+    let logical_size = Arc::new(Mutex::new([0.0; 2]));
+    let material = Arc::new(Material {
+        warming: Material::new_warming(spec.static_fallback),
+        logical_size: logical_size.clone(),
+        id: mat_id,
+        ui,
+        source: Source::Display,
+        surface,
+        full_coverage: target == ShaderTarget::Artwork,
+        program,
+        spec,
+        palette: [
+            color(ds.palette.surface),
+            color(ds.palette.accent),
+            color(ds.palette.border),
+            color(ds.palette.text),
+        ],
+        slots,
+        dynamic_textures,
+    });
+    MATERIALS.insert(mat_id, &material);
     Some(
         widget(custom_gpu_view(material, 0.))
             .on(move |e: &nana_ui::runtime::SizeChanged| {

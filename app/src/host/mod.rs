@@ -239,6 +239,30 @@ fn frame_policy(
     }
 }
 
+fn custom_frame_policy(ui: crate::ui::Ui, now: u64) -> FramePolicy {
+    let fps = skin_fps(ui);
+    let disp = dialogue::frame_demand(*ui, now);
+    let lyr = dialogue::frame_demand(ui.lyrics_display(), now);
+    let media_playing = ui.media_scene.with_untracked(|m| m.playing);
+    let tick_clock = disp.tick_clock || lyr.tick_clock || media_playing;
+    let render_only = disp.render_only || lyr.render_only;
+    let next_at = match (disp.next_at, lyr.next_at) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    };
+    FramePolicy {
+        clock: Some(ui.now),
+        tick_clock,
+        demand: if tick_clock || render_only {
+            FrameDemand::Continuous(NonZeroU32::new(fps).expect("non-zero"))
+        } else {
+            next_at.map_or(FrameDemand::OnDemand, |at| {
+                FrameDemand::At(clock::instant(at))
+            })
+        },
+    }
+}
+
 /// Read a window's native handle on a managed background worker and post it as `msg`.
 fn post_native_handle(
     handle: nana_ui::WindowHandle,
@@ -335,6 +359,21 @@ impl Host {
             .is_some_and(|config| config.while_hidden && !config.suspended);
         self.sticker_gate
             .can_advance(id, input_hidden, while_hidden_output)
+    }
+
+    fn mount_custom(&mut self, id: WindowId, custom_id: String) -> Result<(), String> {
+        let doc_id = DocumentId::new(id.0 + 1).ok_or("document id")?;
+        let mut doc = RuntimeDocument::new(doc_id);
+        let ui = self.app.ui;
+        self.theme_env.init_output_window_theme(id, &mut doc, &self.app);
+        let context = doc.context_mut();
+        crate::apply_locale(context, ui.locale.get_untracked());
+        context
+            .mount_view_root(doc_id, move || dialogue::custom_overlay_window(ui, custom_id))
+            .map_err(|e| e.to_string())?;
+        self.theme_env.invalidate_doc_env(id);
+        self.docs.insert(id, doc);
+        Ok(())
     }
 
     fn mount(&mut self, id: WindowId, kind: WindowKind) -> Result<(), String> {
@@ -533,9 +572,31 @@ impl RuntimeProgram for Host {
     }
 
     fn window_material_mode_for(&self, id: WindowId) -> MaterialEffect {
-        WindowKind::from_id(id)
-            .map(|kind| kind.material_for(&self.app.settings))
-            .unwrap_or(MaterialEffect::Solid)
+        if let Some(kind) = WindowKind::from_id(id) {
+            return kind.material_for(&self.app.settings);
+        }
+        if let Some(custom_id) = self.app.shell.windows.custom_id_for_window(id) {
+            let chroma = self
+                .app
+                .settings
+                .overlays
+                .custom
+                .iter()
+                .find(|c| c.id == custom_id)
+                .is_some_and(|c| {
+                    matches!(
+                        c.overlay.background,
+                        nanatype_settings::CaptureBackground::Chroma { .. }
+                    )
+                });
+            if crate::windows::debug_opaque() || chroma {
+                MaterialEffect::Solid
+            } else {
+                MaterialEffect::Transparent
+            }
+        } else {
+            MaterialEffect::Solid
+        }
     }
 
     fn appearance_backdrop_opacity_for(&self, id: WindowId) -> f32 {
@@ -559,16 +620,30 @@ impl RuntimeProgram for Host {
         id: WindowId,
         context: &RuntimeProgramContext<Msg>,
     ) -> Result<(), String> {
-        let kind = WindowKind::from_id(id).ok_or_else(|| format!("unknown window {id:?}"))?;
         if self.docs.contains_key(&id) {
             return Ok(());
         }
+        if let Some(kind) = WindowKind::from_id(id) {
+            self.stickers.ensure_window(
+                id,
+                context.gpu(),
+                self.app.ui.reduced_motion.get_untracked(),
+            );
+            return self.mount(id, kind);
+        }
+        let custom_id = self
+            .app
+            .shell
+            .windows
+            .custom_id_for_window(id)
+            .map(str::to_owned)
+            .ok_or_else(|| format!("unknown window {id:?}"))?;
         self.stickers.ensure_window(
             id,
             context.gpu(),
             self.app.ui.reduced_motion.get_untracked(),
         );
-        self.mount(id, kind)
+        self.mount_custom(id, custom_id)
     }
 
     fn discard_window(&mut self, id: WindowId) {
@@ -623,6 +698,29 @@ impl RuntimeProgram for Host {
                     } else if kind == WindowKind::Quick {
                         post_native_handle(handle, &self.app.ctx, Msg::QuickHwnd);
                     }
+                } else if let Some(custom_id) =
+                    self.app.shell.windows.custom_id_for_window(id).map(str::to_owned)
+                {
+                    let handle = context.window();
+                    self.app.shell.windows.custom_ready(&custom_id, handle);
+                    self.app.shell.commands.push(
+                        WindowCommand::SetNativeWindowControlsVisible {
+                            id,
+                            visible: false,
+                            duration: std::time::Duration::ZERO,
+                        },
+                    );
+                    self.app
+                        .shell
+                        .windows
+                        .record_custom_geometry(&custom_id, geometry);
+                    self.app.ui.custom_overlay_sizes.update(|sizes| {
+                        let map = Arc::make_mut(sizes);
+                        map.insert(
+                            custom_id,
+                            [geometry.logical_size.0, geometry.logical_size.1],
+                        );
+                    });
                 }
             }
             WindowEvent::FocusChanged { id, focused } => {
@@ -641,6 +739,38 @@ impl RuntimeProgram for Host {
                         self.app.schedule_geometry_save();
                         return RuntimeProgramUpdate::default();
                     }
+                } else if let Some(custom_id) =
+                    self.app.shell.windows.custom_id_for_window(id).map(str::to_owned)
+                {
+                    let (w, h) = geometry.logical_size;
+                    let prev_size = self
+                        .app
+                        .shell
+                        .windows
+                        .custom_frame(&custom_id)
+                        .map(|f| (f.w as f32, f.h as f32));
+                    self.app
+                        .shell
+                        .windows
+                        .record_custom_geometry(&custom_id, geometry);
+                    self.app.ui.custom_overlay_sizes.update(|sizes| {
+                        let map = Arc::make_mut(sizes);
+                        map.insert(custom_id.clone(), [w, h]);
+                    });
+                    let size_changed =
+                        prev_size.is_some_and(|(pw, ph)| (pw - w).abs() > 1.0 || (ph - h).abs() > 1.0);
+                    if size_changed {
+                        self.app.edit(|s| {
+                            if let Some(cfg) =
+                                s.overlays.custom.iter_mut().find(|c| c.id == custom_id)
+                                && cfg.overlay.lock != nanatype_settings::Lock::Locked
+                            {
+                                cfg.overlay.size = Some([w, h]);
+                            }
+                        });
+                    }
+                    self.app.schedule_geometry_save();
+                    return RuntimeProgramUpdate::default();
                 } else {
                     return RuntimeProgramUpdate::default();
                 }
@@ -650,44 +780,77 @@ impl RuntimeProgram for Host {
                     .update_minimized(id, geometry.physical_size);
                 if let Some(kind) = WindowKind::from_id(id) {
                     viewport_sync::record_overlay_move_or_resize(&mut self.app, kind, geometry);
+                } else if let Some(custom_id) =
+                    self.app.shell.windows.custom_id_for_window(id).map(str::to_owned)
+                {
+                    let (w, h) = geometry.logical_size;
+                    self.app
+                        .shell
+                        .windows
+                        .record_custom_geometry(&custom_id, geometry);
+                    self.app.ui.custom_overlay_sizes.update(|sizes| {
+                        let map = Arc::make_mut(sizes);
+                        map.insert(custom_id.clone(), [w, h]);
+                    });
+                    self.app.edit(|s| {
+                        if let Some(cfg) =
+                            s.overlays.custom.iter_mut().find(|c| c.id == custom_id)
+                            && cfg.overlay.lock != nanatype_settings::Lock::Locked
+                        {
+                            cfg.overlay.size = Some([w, h]);
+                        }
+                    });
                 }
             }
             WindowEvent::VisibilityChanged { id, hidden } => {
                 self.sticker_gate.set_visibility(id, hidden);
             }
-            WindowEvent::CloseRequested { id } => match WindowKind::from_id(id) {
-                Some(WindowKind::Settings) | None => {
-                    self.app.shell.windows.close_settings();
-                    return RuntimeProgramUpdate {
-                        window_commands: vec![WindowCommand::Close(id)],
-                        ..RuntimeProgramUpdate::default()
-                    };
-                }
-                Some(WindowKind::TrayHint) => {
-                    self.app.shell.windows.dismiss_tray_hint();
-                    return RuntimeProgramUpdate {
-                        window_commands: vec![WindowCommand::Close(id)],
-                        ..RuntimeProgramUpdate::default()
-                    };
-                }
-                Some(WindowKind::Quick) => {
-                    self.app.update(Msg::QuickHide);
-                }
-                Some(WindowKind::Script) => {
-                    self.app.ui.input.script_form.set(None);
-                    self.app.shell.windows.close_script();
-                }
-                Some(WindowKind::Input) => {
-                    self.app.request_input_close();
-                }
-                Some(kind) => {
+            WindowEvent::CloseRequested { id } => {
+                if let Some(custom_id) =
+                    self.app.shell.windows.custom_id_for_window(id).map(str::to_owned)
+                {
                     self.app.edit(|s| {
-                        if let Some(o) = kind.overlay_mut(s) {
-                            o.visible = false;
+                        if let Some(cfg) = s.overlays.custom.iter_mut().find(|c| c.id == custom_id)
+                        {
+                            cfg.overlay.visible = false;
                         }
                     });
+                } else {
+                    match WindowKind::from_id(id) {
+                        Some(WindowKind::Settings) | None => {
+                            self.app.shell.windows.close_settings();
+                            return RuntimeProgramUpdate {
+                                window_commands: vec![WindowCommand::Close(id)],
+                                ..RuntimeProgramUpdate::default()
+                            };
+                        }
+                        Some(WindowKind::TrayHint) => {
+                            self.app.shell.windows.dismiss_tray_hint();
+                            return RuntimeProgramUpdate {
+                                window_commands: vec![WindowCommand::Close(id)],
+                                ..RuntimeProgramUpdate::default()
+                            };
+                        }
+                        Some(WindowKind::Quick) => {
+                            self.app.update(Msg::QuickHide);
+                        }
+                        Some(WindowKind::Script) => {
+                            self.app.ui.input.script_form.set(None);
+                            self.app.shell.windows.close_script();
+                        }
+                        Some(WindowKind::Input) => {
+                            self.app.request_input_close();
+                        }
+                        Some(kind) => {
+                            self.app.edit(|s| {
+                                if let Some(o) = kind.overlay_mut(s) {
+                                    o.visible = false;
+                                }
+                            });
+                        }
+                    }
                 }
-            },
+            }
             WindowEvent::Closed { id } => {
                 self.sticker_gate.clear_window(id);
                 if id == WindowKind::Settings.id() {
@@ -698,6 +861,8 @@ impl RuntimeProgram for Host {
                 }
                 if let Some(kind) = WindowKind::from_id(id) {
                     self.app.shell.windows.closed(kind);
+                } else {
+                    self.app.shell.windows.custom_closed(id);
                 }
                 if id == WindowKind::Input.id() {
                     self.app.shell.hotkeys.set_input_window(0);
@@ -781,6 +946,40 @@ impl RuntimeProgram for Host {
                 self.app.shell.commands.push(command);
                 return Ok(self.finish());
             }
+        } else if let Some(custom_id) =
+            self.app.shell.windows.custom_id_for_window(id).map(str::to_owned)
+            && let Some(lock) = self
+                .app
+                .settings
+                .overlays
+                .custom
+                .iter()
+                .find(|c| c.id == custom_id)
+                .map(|c| c.overlay.lock)
+            && let Some(command) = overlay::custom_command(
+                id,
+                lock,
+                &input.event.payload,
+                input.disposition.handled,
+                self.app.shell.windows.custom_frame(&custom_id),
+            )
+        {
+            if let WindowCommand::SetBounds { position, size, .. } = &command {
+                let (position, size) = (*position, *size);
+                self.app
+                    .shell
+                    .windows
+                    .custom_moved(&custom_id, Some(position), size);
+                self.app.edit(|s| {
+                    if let Some(cfg) =
+                        s.overlays.custom.iter_mut().find(|c| c.id == custom_id)
+                    {
+                        cfg.overlay.size = Some([size.0, size.1]);
+                    }
+                });
+            }
+            self.app.shell.commands.push(command);
+            return Ok(self.finish());
         }
         if WindowKind::from_id(id) == Some(WindowKind::Input) {
             let draft_focused = self
@@ -964,19 +1163,30 @@ impl RuntimeProgram for Host {
             return FrameDemand::At(Instant::now());
         }
         let kind = WindowKind::from_id(id);
+        let is_custom = kind.is_none()
+            && self
+                .app
+                .shell
+                .windows
+                .custom_id_for_window(id)
+                .is_some();
         let follow = if kind == Some(WindowKind::Lyrics) {
             &self.viewport.lyrics_follow
         } else {
             &self.viewport.follow
         };
-        let demand = frame_policy(
-            self.app.ui,
-            kind,
-            clock::now_ms(),
-            follow,
-            &self.viewport.pager,
-        )
-        .demand;
+        let demand = if is_custom {
+            custom_frame_policy(self.app.ui, clock::now_ms()).demand
+        } else {
+            frame_policy(
+                self.app.ui,
+                kind,
+                clock::now_ms(),
+                follow,
+                &self.viewport.pager,
+            )
+            .demand
+        };
         let demand = match demand {
             FrameDemand::Continuous(_) | FrameDemand::At(_)
                 if WindowKind::from_id(id) == Some(WindowKind::Input)
@@ -1058,12 +1268,23 @@ impl RuntimeProgram for Host {
             _ => {}
         }
         let kind = WindowKind::from_id(id);
+        let is_custom = kind.is_none()
+            && self
+                .app
+                .shell
+                .windows
+                .custom_id_for_window(id)
+                .is_some();
         let follow = if kind == Some(WindowKind::Lyrics) {
             &self.viewport.lyrics_follow
         } else {
             &self.viewport.follow
         };
-        let policy = frame_policy(self.app.ui, kind, now, follow, &self.viewport.pager);
+        let policy = if is_custom {
+            custom_frame_policy(self.app.ui, now)
+        } else {
+            frame_policy(self.app.ui, kind, now, follow, &self.viewport.pager)
+        };
         let changed = self.docs.get(&id).is_some_and(crate::needs_redraw);
         policy.advance(now, changed);
     }

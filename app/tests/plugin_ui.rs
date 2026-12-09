@@ -91,6 +91,7 @@ fn panel(caption: &str, filled: f32, extra: Option<&str>) -> PluginUpdate {
         Node::Text {
             id: "caption".into(),
             text: caption.into(),
+            role: None,
         },
         Node::Canvas {
             id: "bar".into(),
@@ -112,6 +113,7 @@ fn panel(caption: &str, filled: f32, extra: Option<&str>) -> PluginUpdate {
         children.push(Node::Text {
             id: "extra".into(),
             text: text.into(),
+            role: None,
         });
     }
     PluginUpdate {
@@ -120,9 +122,11 @@ fn panel(caption: &str, filled: f32, extra: Option<&str>) -> PluginUpdate {
             root: Node::Column {
                 id: "root".into(),
                 children,
+                gap: None,
+                surface: None,
             },
         }],
-        commands: Vec::new(),
+        ..Default::default()
     }
 }
 

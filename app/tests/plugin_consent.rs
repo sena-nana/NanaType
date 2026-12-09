@@ -997,3 +997,38 @@ fn package_metadata_and_signature_states_are_visible_in_every_locale_and_width()
         }
     }
 }
+
+#[test]
+fn consent_dialog_discloses_declared_scene_components_and_bindings() {
+    let dir = tempfile::tempdir().unwrap();
+    let registry = fixture(dir.path());
+    std::fs::write(
+        dir.path().join("example.script/package.toml"),
+        "format=1\nschema=3\nid='example.script'\nversion='1.0.0'\ncapabilities=['lua']\n\
+         author='Example author'\ncreated_at='2026-10-19'\nlicensed_to='Example Studio'\nlicense='MIT'\n\
+         [dependencies]\n'example.assets'='1.0.0'\n\
+         [lua]\nentry='main.lua'\nreads=['pkg:example.assets/words']\ncomponents=['meter_widget']\n\
+         [lua.bindings]\nbpm='number'\n",
+    )
+    .unwrap();
+    let mut reg = registry;
+    reg.rescan();
+    let review = Arc::new(review(&reg, "example.script").unwrap());
+    let ui = ui();
+    let mut activation = Activation::default();
+    ready(&mut activation, &review, ui);
+
+    let mut session = common::session()
+        .themed(false)
+        .mount(900, 1800, move || ui::plugins::activation(ui));
+    session.flush().unwrap();
+    let labels: Vec<_> = session
+        .accessibility_dump()
+        .into_iter()
+        .filter_map(|n| n.label)
+        .collect();
+    assert!(
+        labels.iter().any(|l| l.contains("meter_widget") && l.contains("bpm (number)")),
+        "consent dialog should disclose declared components and bindings: {labels:?}"
+    );
+}

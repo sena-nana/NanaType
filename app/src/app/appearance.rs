@@ -6,11 +6,18 @@ use std::sync::Arc;
 use nana_ui::CompiledTheme;
 use nanatype_theme::{LoadedSkin, Skin, SkinRegistry};
 
+pub struct PreparedOverlaySkin {
+    pub skin: Arc<Skin>,
+    pub urls: Arc<HashMap<String, String>>,
+    pub _fonts: nana_ui::HostFontScope,
+}
+
 pub struct AppearanceState {
     pub registry: SkinRegistry,
     pub loaded: LoadedSkin,
     pub skin: Arc<Skin>,
     pub lyrics_skin: Arc<Skin>,
+    pub overlay_skins: HashMap<String, PreparedOverlaySkin>,
     pub theme: Arc<CompiledTheme>,
     pub output_theme: Arc<CompiledTheme>,
     pub system_dark: bool,
@@ -80,6 +87,7 @@ impl super::App {
 
     pub(super) fn refresh_skin_rows(&mut self) {
         self.appearance.skin_reload.invalidate();
+        self.appearance.overlay_skins.clear();
         let previous = self.ui.media.skins.with_untracked(|rows| {
             rows.iter()
                 .flat_map(|r| r.image_urls.values().cloned())
@@ -87,6 +95,9 @@ impl super::App {
         });
         let locale = self.ui.locale.get_untracked();
         let off = &self.settings.disabled_packages;
+        self.ui
+            .external_templates
+            .set_if_changed(Arc::new(self.appearance.registry.external_templates(off)));
         let mut rows = crate::ui::skin_rows(&self.appearance.registry, locale);
         rows.retain(|r| !off.contains(&r.id));
         self.ui.media.skins.set(Arc::new(rows));
@@ -263,6 +274,7 @@ impl super::App {
             return;
         }
         self.appearance.skin = skin.clone();
+        self.appearance.overlay_skins.clear();
         self.audio_bus_limits();
 
         self.ui.skin.set(skin.clone());
@@ -272,6 +284,70 @@ impl super::App {
         );
         self.apply_effects(fx);
         self.apply_lyrics_skin();
+        self.sync_custom_overlay_skins();
+    }
+
+    pub(super) fn resolve_overlay_skin(
+        &mut self,
+        skin_id: Option<&str>,
+    ) -> (Arc<Skin>, Arc<HashMap<String, String>>) {
+        let Some(override_id) = skin_id
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .filter(|id| !self.settings.disabled_packages.iter().any(|p| p == *id))
+            .filter(|id| *id != self.settings.skin.id)
+        else {
+            return (
+                self.appearance.skin.clone(),
+                self.ui.asset_urls.get_untracked(),
+            );
+        };
+        if let Some(cached) = self.appearance.overlay_skins.get(override_id) {
+            return (cached.skin.clone(), cached.urls.clone());
+        }
+        let Ok(loaded) = self.appearance.registry.load(override_id) else {
+            return (
+                self.appearance.skin.clone(),
+                self.ui.asset_urls.get_untracked(),
+            );
+        };
+        let mut fonts = nana_ui::HostFontScope::new();
+        let (families, latin, _) = register_skin_fonts(
+            &loaded,
+            self.settings.skin.personalizations.get(override_id),
+            &mut fonts,
+            &mut self.appearance.builtin_fonts,
+        );
+        let (mut personalized, _) = crate::skin_theme::personalized_with_diagnostics(
+            &loaded.skin,
+            &self.settings,
+            override_id,
+        );
+        if let (Some(role), Some(family)) = (&mut personalized.fonts.latin, &latin) {
+            role.families.insert(0, family.clone());
+        }
+        let skin = Arc::new(crate::skin_theme::prepare(
+            &personalized,
+            &Default::default(),
+            &families,
+            self.ui.locale.get_untracked().tag(),
+        ));
+        let mut urls = (*self.ui.asset_urls.get_untracked()).clone();
+        urls.retain(|k, _| !k.starts_with("skin:"));
+        urls.extend(crate::assets::skin_preview_urls(
+            &loaded.skin,
+            &*loaded.files,
+        ));
+        let urls = Arc::new(urls);
+        self.appearance.overlay_skins.insert(
+            override_id.to_owned(),
+            PreparedOverlaySkin {
+                skin: skin.clone(),
+                urls: urls.clone(),
+                _fonts: fonts,
+            },
+        );
+        (skin, urls)
     }
 
     pub(super) fn apply_lyrics_skin(&mut self) {
@@ -280,10 +356,12 @@ impl super::App {
             .lyrics
             .single_line
             .resolve(self.settings.skin.single_line);
+        let override_id = self.settings.overlays.lyrics.skin.clone();
+        let (base_skin, base_urls) = self.resolve_overlay_skin(override_id.as_deref());
         let skin = if single_line == self.settings.skin.single_line {
-            self.appearance.skin.clone()
+            base_skin
         } else {
-            let mut next = (*self.appearance.skin).clone();
+            let mut next = (*base_skin).clone();
             next.dialogue.overflow = if single_line {
                 nanatype_model::Overflow::Ticker
             } else {
@@ -299,6 +377,17 @@ impl super::App {
             self.appearance.lyrics_skin = skin.clone();
             self.ui.lyrics_skin.set(skin);
         }
+        self.ui.lyrics_urls.set_if_changed(base_urls);
+    }
+
+    pub(super) fn sync_custom_overlay_skins(&mut self) {
+        let custom = self.settings.overlays.custom.clone();
+        let mut map = HashMap::with_capacity(custom.len());
+        for cfg in custom {
+            let resolved = self.resolve_overlay_skin(cfg.overlay.skin.as_deref());
+            map.insert(cfg.id, resolved);
+        }
+        self.ui.custom_overlay_skins.set(Arc::new(map));
     }
 
     /// How much `kind` zooms its content now ([`crate::windows::zoom`]).

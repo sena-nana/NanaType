@@ -227,9 +227,12 @@ impl super::App {
                 }
             }
         }
+        self.appearance.overlay_skins.clear();
         self.ui.asset_urls.set(Arc::new(urls));
         self.ui.media.stickers.set(Arc::new(rows));
         self.ui.portraits.set(Arc::new(portraits));
+        self.apply_lyrics_skin();
+        self.sync_custom_overlay_skins();
         crate::ui::retire_skin_urls(self.ui, previous);
     }
 

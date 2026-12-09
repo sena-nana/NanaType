@@ -408,6 +408,7 @@ fn every_builtin_roundtrips_through_a_toml_value_losslessly() {
         restored.shader_programs = skin.shader_programs.clone();
         restored.param_sites = skin.param_sites.clone();
         restored.param_values = skin.param_values.clone();
+        crate::finalize_skin(&mut restored);
         assert_eq!(restored, *skin, "{}", entry.id);
     }
 }

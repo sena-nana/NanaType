@@ -569,7 +569,7 @@ fn classic_artwork_exports_its_complete_static_fallback_and_keeps_special_layout
         let id = format!("nanatype.{name}");
         let original = registry.load(&id).unwrap();
         let skin = &original.skin;
-        assert_eq!(skin.meta.schema, SKIN_SCHEMA, "{name}");
+        assert!(is_supported_schema(skin.meta.schema), "{name}");
         let animated = [
             "night", "rpg", "bubble", "livechat", "terminal", "pixel", "sakura",
         ]
@@ -1978,6 +1978,9 @@ fn manifest_keys() -> std::collections::BTreeSet<String> {
         "sounds.se",
         "shaders",
         "materials",
+        "templates",
+        "design_system.surfaces.custom",
+        "design_system.typography.custom",
     ];
     fn walk(prefix: &str, v: &toml::Value, out: &mut std::collections::BTreeSet<String>) {
         match v {
@@ -2565,4 +2568,332 @@ fn nameplate_typography_parses_resolves_and_validates() {
             .iter()
             .any(|d| d.field == "dialogue.nameplate.typography.initial_weight")
     );
+}
+
+#[test]
+fn schema4_skin_with_design_system_and_now_playing_override_loads_without_warnings() {
+    let dir = tempfile::tempdir().unwrap();
+    let package_toml = r##"
+format = 1
+schema = 4
+id = "user.vinyl_studio"
+version = "1.0.0"
+capabilities = ["skin"]
+author = "Test"
+license = "CC0-1.0"
+"##;
+    let skin_toml = r##"
+[meta]
+schema = 4
+id = "user.vinyl_studio"
+
+[design_system.palette]
+appearance = "dark"
+accent = "#ff77aa"
+surface = "#1a1826ee"
+surface_alt = "#252236dd"
+surface_subtle = "#34304ccc"
+border = "#ff77aa66"
+text = "#f5f4fa"
+text_muted = "#a8a4c2"
+text_on_accent = "#12101a"
+
+[design_system.surfaces.custom.vinyl_disc]
+color = "surface_alt"
+border_color = "accent"
+border_width = 2
+radius = 999
+
+[templates.custom_now_playing]
+overrides = "nanatype.now_playing"
+default_size = [500, 140]
+overscan = 8
+
+[templates.custom_now_playing.params.show_cover]
+type = "bool"
+default = true
+
+[templates.custom_now_playing.root]
+kind = "box"
+id = "np_root"
+surface = "primary"
+when = "media.has_track"
+
+[templates.custom_now_playing.root.layout]
+width = "fill"
+height = "fill"
+padding = [14, 12, 14, 12]
+
+[[templates.custom_now_playing.root.children]]
+kind = "row"
+id = "np_row"
+gap = 12
+align = "center"
+
+[[templates.custom_now_playing.root.children.children]]
+kind = "image"
+id = "np_cover"
+when = { all = ["param.show_cover", "media.has_cover"] }
+source = "bind:media.cover"
+fit = "cover"
+radius = 999
+
+[templates.custom_now_playing.root.children.children.layout]
+width = 96
+height = 96
+
+[[templates.custom_now_playing.root.children.children]]
+kind = "column"
+id = "np_col"
+gap = 4
+
+[templates.custom_now_playing.root.children.children.layout]
+width = "fill"
+flex_grow = 1.0
+
+[[templates.custom_now_playing.root.children.children.children]]
+kind = "text"
+id = "np_title"
+text = "{media.title} — {media.artist}"
+role = "heading"
+max_lines = 1
+ellipsis = true
+
+[[templates.custom_now_playing.root.children.children.children]]
+kind = "rich_text"
+id = "np_lyric"
+when = "lyrics.has_lyrics"
+bind = "lyrics.current"
+role = "body"
+reveal_mode = "lyrics_line"
+
+[[templates.custom_now_playing.root.children.children.children]]
+kind = "progress"
+id = "np_progress"
+value = "media.progress"
+thickness = 5
+
+[[templates.custom_now_playing.root.children.children.children]]
+kind = "text"
+id = "np_time"
+text = "{media.position_ms|mm:ss} / {media.duration_ms|mm:ss}"
+role = "meta"
+
+[templates.custom_now_playing.responsive.portrait]
+kind = "box"
+id = "np_portrait_root"
+surface = "primary"
+
+[[templates.custom_now_playing.responsive.portrait.children]]
+kind = "text"
+id = "np_portrait_title"
+text = "{media.title}"
+role = "heading"
+"##;
+
+    write_skin(
+        dir.path(),
+        skin_toml,
+        &[(PACKAGE_MANIFEST, package_toml.as_bytes().to_vec())],
+    );
+    let loaded = load_dir(dir.path()).unwrap();
+    assert!(
+        loaded.warnings.is_empty(),
+        "unexpected warnings on Schema 4 skin: {:?}",
+        loaded.warnings
+    );
+    assert_eq!(loaded.skin.meta.schema, SKIN_SCHEMA_V4);
+    let resolved = resolve_template(TEMPLATE_NOW_PLAYING, &loaded.skin, None).unwrap();
+    assert!(resolved.from_skin_override);
+    assert_eq!(
+        resolved.design_system.palette.accent,
+        Rgba8::rgb(0xff, 0x77, 0xaa)
+    );
+    assert!(
+        resolved
+            .design_system
+            .resolve_surface(&SurfaceRole::Custom("vinyl_disc".into()))
+            .is_some()
+    );
+}
+
+#[test]
+fn schema_version_bounds_accept_3_and_4_reject_2_and_5() {
+    for (schema, ok) in [(2, false), (3, true), (4, true), (5, false)] {
+        let dir = tempfile::tempdir().unwrap();
+        let pkg = format!(
+            "format = 1\nschema = {schema}\nid = \"user.schema_{schema}\"\nversion = \"1.0.0\"\ncapabilities = [\"skin\"]\n"
+        );
+        let skin = format!("[meta]\nschema = {schema}\nid = \"user.schema_{schema}\"\n");
+        write_skin(dir.path(), &skin, &[(PACKAGE_MANIFEST, pkg.into_bytes())]);
+        let res = load_dir(dir.path());
+        if ok {
+            assert!(res.is_ok(), "schema {schema} should load: {:?}", res.err());
+        } else {
+            let errs = errors(res);
+            assert!(
+                errs.iter().any(|f| f == "meta.schema" || f == PACKAGE_MANIFEST),
+                "schema {schema} should fail on meta.schema or package.toml, got {errs:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn schema4_templates_fail_closed_on_undeclared_shader_material_and_invalid_bindings() {
+    // 1. Undeclared shader
+    let dir_shader = tempfile::tempdir().unwrap();
+    let pkg_shader = "format = 1\nschema = 4\nid = \"user.bad_shader\"\nversion = \"1.0.0\"\ncapabilities = [\"skin\"]\n";
+    let skin_shader = r#"
+[meta]
+schema = 4
+id = "user.bad_shader"
+
+[templates.bad]
+[templates.bad.root]
+kind = "shader"
+id = "s1"
+effect = { shader = "missing_shader", target = "background" }
+"#;
+    write_skin(
+        dir_shader.path(),
+        skin_shader,
+        &[(PACKAGE_MANIFEST, pkg_shader.as_bytes().to_vec())],
+    );
+    assert!(!errors(load_dir(dir_shader.path())).is_empty());
+
+    // 2. Undeclared material
+    let dir_mat = tempfile::tempdir().unwrap();
+    let pkg_mat = "format = 1\nschema = 4\nid = \"user.bad_mat\"\nversion = \"1.0.0\"\ncapabilities = [\"skin\"]\n";
+    let skin_mat = r#"
+[meta]
+schema = 4
+id = "user.bad_mat"
+
+[templates.bad]
+[templates.bad.root]
+kind = "decor"
+id = "d1"
+[templates.bad.root.spec]
+material = "missing_mat"
+"#;
+    write_skin(
+        dir_mat.path(),
+        skin_mat,
+        &[(PACKAGE_MANIFEST, pkg_mat.as_bytes().to_vec())],
+    );
+    assert!(!errors(load_dir(dir_mat.path())).is_empty());
+
+    // 3. Invalid binding type (image bound to media.title)
+    let dir_bind = tempfile::tempdir().unwrap();
+    let pkg_bind = "format = 1\nschema = 4\nid = \"user.bad_bind\"\nversion = \"1.0.0\"\ncapabilities = [\"skin\"]\n";
+    let skin_bind = r#"
+[meta]
+schema = 4
+id = "user.bad_bind"
+
+[templates.bad]
+[templates.bad.root]
+kind = "image"
+id = "img1"
+source = "bind:media.title"
+"#;
+    write_skin(
+        dir_bind.path(),
+        skin_bind,
+        &[(PACKAGE_MANIFEST, pkg_bind.as_bytes().to_vec())],
+    );
+    assert!(!errors(load_dir(dir_bind.path())).is_empty());
+
+    // 4. Exceeds MAX_TEMPLATE_DEPTH
+    let dir_depth = tempfile::tempdir().unwrap();
+    let pkg_depth = "format = 1\nschema = 4\nid = \"user.bad_depth\"\nversion = \"1.0.0\"\ncapabilities = [\"skin\"]\n";
+    let mut nested = String::from(
+        "[meta]\nschema = 4\nid = \"user.bad_depth\"\n[templates.deep]\n[templates.deep.root]\nkind = \"box\"\n",
+    );
+    let mut prefix = String::from("templates.deep.root");
+    for i in 0..=MAX_TEMPLATE_DEPTH {
+        prefix.push_str(".child");
+        nested.push_str(&format!("[{prefix}]\nkind = \"box\"\nid = \"n{i}\"\n"));
+    }
+    write_skin(
+        dir_depth.path(),
+        &nested,
+        &[(PACKAGE_MANIFEST, pkg_depth.as_bytes().to_vec())],
+    );
+    assert!(!errors(load_dir(dir_depth.path())).is_empty());
+}
+
+#[test]
+fn flagship_builtins_use_schema4_design_system_and_now_playing_template() {
+    let registry = SkinRegistry::new(None, APP);
+    for id in ["nanatype.halo", "nanatype.night", "nanatype.parchment"] {
+        let loaded = registry.load(id).unwrap();
+        let skin = &loaded.skin;
+        assert_eq!(skin.meta.schema, SKIN_SCHEMA_V4, "{id}");
+        assert!(skin.design_system.is_some(), "{id} missing design_system");
+        let resolved = crate::resolve_template(crate::TEMPLATE_NOW_PLAYING, skin, None).unwrap();
+        if id == "nanatype.halo" {
+            assert!(
+                !resolved.from_skin_override,
+                "halo should style the built-in nanatype.now_playing via DesignSystem"
+            );
+        } else {
+            assert!(
+                resolved.from_skin_override,
+                "{id} should provide a custom nanatype.now_playing layout"
+            );
+        }
+    }
+    let night = registry.load("nanatype.night").unwrap().skin;
+    let parchment = registry.load("nanatype.parchment").unwrap().skin;
+    let night_np = crate::resolve_template(crate::TEMPLATE_NOW_PLAYING, &night, None).unwrap();
+    let parchment_np =
+        crate::resolve_template(crate::TEMPLATE_NOW_PLAYING, &parchment, None).unwrap();
+    assert_ne!(
+        night_np.spec.root, parchment_np.spec.root,
+        "night and parchment now_playing layouts should be structurally distinct"
+    );
+}
+
+#[test]
+fn partial_schema4_design_system_inherits_lowered_skin_tokens() {
+    let tmp = tempfile::tempdir().unwrap();
+    write_skin(
+        tmp.path(),
+        r##"
+[meta]
+id = "test.partial_ds"
+version = "0.1.0"
+schema = 4
+name = { en-US = "Partial DS" }
+description = { en-US = "Partial DS" }
+
+[chrome]
+accent = "#3366ff"
+text = "#f0f4ff"
+
+[dialogue.box]
+color = "#101420ee"
+radius = 18.0
+
+[dialogue.text]
+color = "#f0f4ff"
+
+[design_system.palette]
+accent = "#ff00aa"
+"##,
+        &[],
+    );
+    let loaded = load(
+        Arc::new(DirFiles::new(tmp.path().to_path_buf())),
+        SkinOrigin::Builtin,
+        &(),
+        APP,
+    )
+    .unwrap();
+    let ds = loaded.skin.effective_design_system();
+    assert_eq!(ds.palette.accent, Rgba8::rgb(255, 0, 170));
+    assert_eq!(ds.palette.surface, Rgba8::rgba(16, 20, 32, 238));
+    assert_eq!(ds.palette.text, Rgba8::rgb(240, 244, 255));
 }

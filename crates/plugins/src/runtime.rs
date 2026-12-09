@@ -95,7 +95,16 @@ impl Api {
 
 /// Keys whose tables are always arrays, even when empty.
 const ARRAY_KEYS: &[&str] = &[
-    "requests", "logs", "views", "commands", "children", "draw", "points", "rect", "color",
+    "requests",
+    "logs",
+    "views",
+    "components",
+    "commands",
+    "children",
+    "draw",
+    "points",
+    "rect",
+    "color",
 ];
 /// Values one result may contain; the protocol's own limits are far lower.
 const MAX_RESULT_VALUES: usize = 200_000;

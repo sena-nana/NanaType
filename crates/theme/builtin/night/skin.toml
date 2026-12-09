@@ -320,3 +320,269 @@ period_s = 16.0
 source = "artwork.wgsl"
 static_fallback = true
 textures = []
+
+[design_system.palette]
+appearance = "dark"
+accent = "#ff4fb8"
+surface = "#120b1cf2"
+surface_alt = "#1d1229"
+surface_subtle = "#2a1b3dcc"
+border = "#ff4fb8aa"
+text = "#f3e9ff"
+text_muted = "#b38cff"
+text_on_accent = "#ffe3f4"
+
+[design_system.typography.body]
+font = "body"
+color = "#f3e9ff"
+size = 24.0
+line_height = 1.4
+
+[design_system.typography.heading]
+font = "name"
+color = "#ffeaf7"
+size = 18.0
+line_height = 1.3
+stroke = { color = "#ff4fb866", width = 0.7 }
+shadow = { color = "#ff4fb877", dx = 0.0, dy = 0.0, blur = 4.0 }
+
+[design_system.typography.caption]
+font = "body"
+color = "text_muted"
+size = 14.0
+line_height = 1.35
+
+[design_system.typography.meta]
+font = "accent"
+color = "text_muted"
+size = 12.0
+line_height = 1.25
+
+[design_system.surfaces.primary]
+color = "#120b1cf2"
+border_color = "#ff4fb8"
+border_width = 1.5
+glow = "#ff4fb855"
+glow_blur = 10.0
+radius = 20.0
+padding = [16.0, 12.0, 16.0, 12.0]
+
+[design_system.surfaces.pill]
+color = "#1d1229"
+border_color = "#ff4fb8"
+border_width = 1.0
+radius = 8.0
+padding = [8.0, 3.0, 8.0, 3.0]
+
+[design_system.surfaces.track]
+color = "#2a1b3dcc"
+border_width = 0.0
+radius = 999.0
+padding = [0.0, 0.0, 0.0, 0.0]
+
+[design_system.surfaces.fill]
+color = "#ff4fb8"
+border_width = 0.0
+radius = 999.0
+padding = [0.0, 0.0, 0.0, 0.0]
+
+[design_system.spacing]
+xs = 4.0
+sm = 8.0
+md = 12.0
+lg = 16.0
+xl = 24.0
+radius_sm = 6.0
+radius_md = 12.0
+radius_lg = 20.0
+
+[design_system.motion]
+entrance = "fade"
+entrance_ms = 180
+transition_ms = 220
+
+[templates."nanatype.now_playing"]
+overrides = "nanatype.now_playing"
+default_size = [460.0, 128.0]
+overscan = 10.0
+
+[templates."nanatype.now_playing".params.show_cover]
+type = "bool"
+default = true
+
+[templates."nanatype.now_playing".params.show_lyrics]
+type = "bool"
+default = true
+
+[templates."nanatype.now_playing".params.show_progress]
+type = "bool"
+default = true
+
+[templates."nanatype.now_playing".params.cover_shape]
+type = "enum"
+default = "rounded"
+options = [{ id = "rounded", name = { zh-CN = "圆角", en-US = "Rounded" } }, { id = "circle", name = { zh-CN = "圆形", en-US = "Circle" } }]
+
+[templates."nanatype.now_playing".params.compact]
+type = "bool"
+default = false
+
+[templates."nanatype.now_playing".presets.card]
+name = { zh-CN = "标准卡片", en-US = "Card" }
+order = 1
+values = { show_cover = true, show_lyrics = true, show_progress = true, cover_shape = "rounded", compact = false }
+
+[templates."nanatype.now_playing".presets.compact]
+name = { zh-CN = "紧凑横条", en-US = "Compact" }
+order = 2
+values = { show_cover = true, show_lyrics = false, show_progress = false, cover_shape = "rounded", compact = true }
+
+[templates."nanatype.now_playing".presets.vinyl]
+name = { zh-CN = "黑胶唱片", en-US = "Vinyl" }
+order = 3
+values = { show_cover = true, show_lyrics = true, show_progress = true, cover_shape = "circle", compact = false }
+
+[templates."nanatype.now_playing".root]
+kind = "box"
+id = "night_np_card"
+when = "media.has_track"
+surface = "primary"
+
+[templates."nanatype.now_playing".root.layout]
+width = "fill"
+height = "fill"
+padding = [14.0, 10.0, 14.0, 10.0]
+
+[[templates."nanatype.now_playing".root.children]]
+kind = "column"
+id = "night_np_stack"
+gap = 8.0
+
+[templates."nanatype.now_playing".root.children.layout]
+width = "fill"
+height = "fill"
+
+[[templates."nanatype.now_playing".root.children.children]]
+kind = "row"
+id = "night_np_row"
+gap = 12.0
+align = "center"
+
+[templates."nanatype.now_playing".root.children.children.layout]
+width = "fill"
+flex_grow = 1.0
+
+[[templates."nanatype.now_playing".root.children.children.children]]
+kind = "image"
+id = "night_np_cover_round"
+when = { all = ["param.show_cover", "media.has_cover", "param.cover_shape != circle"] }
+source = "bind:media.cover"
+fit = "cover"
+radius = 8.0
+
+[templates."nanatype.now_playing".root.children.children.children.layout]
+width = 76.0
+height = 76.0
+
+[[templates."nanatype.now_playing".root.children.children.children]]
+kind = "image"
+id = "night_np_cover_vinyl"
+when = { all = ["param.show_cover", "media.has_cover", "param.cover_shape == circle"] }
+source = "bind:media.cover"
+fit = "cover"
+radius = 999.0
+
+[templates."nanatype.now_playing".root.children.children.children.layout]
+width = 76.0
+height = 76.0
+
+[[templates."nanatype.now_playing".root.children.children.children]]
+kind = "column"
+id = "night_np_meta_col"
+gap = 4.0
+
+[templates."nanatype.now_playing".root.children.children.children.layout]
+width = "fill"
+flex_grow = 1.0
+
+[[templates."nanatype.now_playing".root.children.children.children.children]]
+kind = "row"
+id = "night_np_head_row"
+gap = 8.0
+justify = "space_between"
+align = "center"
+
+[templates."nanatype.now_playing".root.children.children.children.children.layout]
+width = "fill"
+
+[[templates."nanatype.now_playing".root.children.children.children.children.children]]
+kind = "text"
+id = "night_np_title"
+text = "{media.title}"
+role = "heading"
+max_lines = 1
+ellipsis = true
+
+[templates."nanatype.now_playing".root.children.children.children.children.children.layout]
+flex_grow = 1.0
+
+[[templates."nanatype.now_playing".root.children.children.children.children.children]]
+kind = "badge"
+id = "night_np_app_badge"
+when = "media.app_name"
+text = "{media.app_name}"
+surface = "pill"
+role = "meta"
+color = "#ff4fb8"
+
+[[templates."nanatype.now_playing".root.children.children.children.children]]
+kind = "text"
+id = "night_np_artist"
+when = "!param.compact"
+text = "// {media.artist}"
+role = "caption"
+max_lines = 1
+ellipsis = true
+
+[[templates."nanatype.now_playing".root.children.children.children.children]]
+kind = "text"
+id = "night_np_lyric"
+when = { all = ["param.show_lyrics", "lyrics.has_lyrics"] }
+text = "{lyrics.current}"
+role = "body"
+size = 14.0
+max_lines = 1
+ellipsis = true
+
+[[templates."nanatype.now_playing".root.children.children]]
+kind = "row"
+id = "night_np_bottom_bar"
+when = "param.show_progress"
+gap = 8.0
+align = "center"
+
+[templates."nanatype.now_playing".root.children.children.layout]
+width = "fill"
+
+[[templates."nanatype.now_playing".root.children.children.children]]
+kind = "text"
+id = "night_np_pos"
+text = "{media.position_ms|mm:ss}"
+role = "meta"
+
+[[templates."nanatype.now_playing".root.children.children.children]]
+kind = "progress"
+id = "night_np_bar"
+value = "media.progress"
+thickness = 3.0
+track_surface = "track"
+fill_surface = "fill"
+
+[templates."nanatype.now_playing".root.children.children.children.layout]
+flex_grow = 1.0
+
+[[templates."nanatype.now_playing".root.children.children.children]]
+kind = "text"
+id = "night_np_dur"
+text = "{media.duration_ms|mm:ss}"
+role = "meta"

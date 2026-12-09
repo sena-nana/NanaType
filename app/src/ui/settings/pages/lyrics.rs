@@ -3,8 +3,8 @@ use nana_ui::runtime::TextInput;
 use super::*;
 use crate::msg::LyricsMsg;
 use nanatype_settings::{
-    LyricsInterludeBehavior, LyricsNoLyricsBehavior, LyricsProvider, LyricsRevealMode,
-    LyricsSecondaryLine, LyricsSingleLineMode,
+    LyricsDisplayMode, LyricsInterludeBehavior, LyricsNoLyricsBehavior, LyricsProvider,
+    LyricsRevealMode, LyricsSecondaryLine, LyricsSingleLineMode,
 };
 
 fn provider_label_key(provider: LyricsProvider) -> &'static str {
@@ -335,6 +335,24 @@ pub(super) fn lyrics(ui: Ui) -> AnyView {
     })
     .into_any();
 
+    let display_mode_opts = select_keys(
+        ui,
+        &[
+            ("classic", "lyrics-display-mode-classic"),
+            ("now_playing", "lyrics-display-mode-now-playing"),
+            ("lyrics", "lyrics-display-mode-lyrics"),
+        ],
+    );
+
+    let now_playing_preset_opts = select_keys(
+        ui,
+        &[
+            ("card", "lyrics-now-playing-preset-card"),
+            ("compact", "lyrics-now-playing-preset-compact"),
+            ("vinyl", "lyrics-now-playing-preset-vinyl"),
+        ],
+    );
+
     let single_line_opts = select_keys(
         ui,
         &[
@@ -418,10 +436,66 @@ pub(super) fn lyrics(ui: Ui) -> AnyView {
         ],
     );
 
+    let skin_override = dynamic(
+        move || (ui.media.skins.with(|r| Arc::as_ptr(&r) as usize), ui.locale.get()),
+        move |&(_, locale)| {
+            let mut opts = vec![(String::new(), crate::ui::I18N.t_in(locale, "lyrics-skin-override-follow"))];
+            ui.media.skins.with_untracked(|rows| {
+                for r in rows.iter().filter(|r| r.skin.is_some()) {
+                    opts.push((r.id.clone(), r.name.clone()));
+                }
+            });
+            select(
+                ui,
+                opts,
+                |s| s.overlays.lyrics.skin.clone().unwrap_or_default(),
+                |s, v| {
+                    s.overlays.lyrics.skin = (!v.is_empty()).then(|| v.to_owned());
+                },
+            )
+        },
+    )
+    .into_any();
+
     let appearance_section = section(
         ui,
         "lyrics-section-appearance",
         vec![
+            row(
+                ui,
+                "lyrics-display-mode",
+                Some("lyrics-display-mode-hint"),
+                segmented(
+                    ui,
+                    display_mode_opts,
+                    |s| s.lyrics.display_mode.key().to_owned(),
+                    |s, v| {
+                        if let Some(m) = LyricsDisplayMode::from_key(v) {
+                            s.lyrics.display_mode = m;
+                            s.overlays.lyrics.template = None;
+                        }
+                    },
+                ),
+            ),
+            row(
+                ui,
+                "lyrics-now-playing-preset",
+                Some("lyrics-now-playing-preset-hint"),
+                segmented(
+                    ui,
+                    now_playing_preset_opts,
+                    |s| s.lyrics.now_playing_preset.clone(),
+                    |s, v| {
+                        s.lyrics.now_playing_preset = v.to_owned();
+                    },
+                ),
+            ),
+            row(
+                ui,
+                "lyrics-skin-override",
+                Some("lyrics-skin-override-hint"),
+                skin_override,
+            ),
             row(
                 ui,
                 "lyrics-single-line",

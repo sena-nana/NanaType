@@ -1,4 +1,4 @@
-//! Settings schema v13. Every struct is `#[serde(default)]`, so a file written
+//! Settings schema v14. Every struct is `#[serde(default)]`, so a file written
 //! by an older build loads with new fields at their defaults, and fields this
 //! build does not know are kept in `unknown` and written back unchanged.
 
@@ -29,8 +29,9 @@ pub use integrations::{
     OscSettings, TwitchSettings, WsSettings,
 };
 pub use lyrics::{
-    LyricsInterludeBehavior, LyricsNoLyricsBehavior, LyricsProvider, LyricsRevealMode,
-    LyricsSecondaryLine, LyricsSettings, LyricsSingleLineMode, MAX_LYRICS_BLOCKED_APPS,
+    LyricsDisplayMode, LyricsInterludeBehavior, LyricsNoLyricsBehavior, LyricsProvider,
+    LyricsRevealMode, LyricsSecondaryLine, LyricsSettings, LyricsSingleLineMode,
+    MAX_LYRICS_BLOCKED_APPS,
 };
 pub use playback::{
     BUILTIN_SOUND_PACK_BUBBLE, BUILTIN_SOUND_PACK_MECHANICAL, ChatFilter,
@@ -41,14 +42,14 @@ pub use playback::{
     SpeechStyleSettings, TTS_RATE, TtsSettings,
 };
 pub use skin::{
-    CaptureBackground, DEFAULT_SKIN, Lock, MAX_SCENE_PROFILES, MAX_SKIN_PARAMS, NameSide,
-    OUTPUT_MAX_LONG, OUTPUT_MAX_SHORT, OUTPUT_MIN, ObsLink, OutputSettings, OverlaySettings,
-    Overlays, PARTNER_SEATS, SKIN_FRAME_RATES, SKIN_PART_SCALE, SceneProfile, SkinOverrides,
-    SkinPersonalization, SkinSettings, SpoutOutput, SurfacePersonalization, fit_output_size,
-    partner_output, partner_output_name,
+    CaptureBackground, DEFAULT_SKIN, Lock, MAX_CUSTOM_OVERLAYS, MAX_SCENE_PROFILES,
+    MAX_SKIN_PARAMS, NameSide, OUTPUT_MAX_LONG, OUTPUT_MAX_SHORT, OUTPUT_MIN, ObsLink,
+    OutputSettings, OverlaySettings, Overlays, PARTNER_SEATS, SKIN_FRAME_RATES, SKIN_PART_SCALE,
+    SceneOverlayConfig, SceneProfile, SkinOverrides, SkinPersonalization, SkinSettings, SpoutOutput,
+    SurfacePersonalization, fit_output_size, partner_output, partner_output_name,
 };
 
-pub const SETTINGS_SCHEMA: u32 = 13;
+pub const SETTINGS_SCHEMA: u32 = 14;
 /// Raised whenever scripts gain data or host interfaces: 1 granted events and
 /// views, 2 adds declared data reads. Older approvals must be reviewed again.
 pub const PLUGIN_CONSENT_POLICY: u32 = 2;

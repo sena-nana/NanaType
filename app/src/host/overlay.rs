@@ -92,11 +92,41 @@ pub(super) fn command(
     if !interactive(kind, lock, handled) {
         return None;
     }
+    command_for_window(
+        kind.id(),
+        matches!(kind, WindowKind::Display | WindowKind::Lyrics),
+        payload,
+        frame,
+    )
+}
+
+/// Move and wheel-zoom commands for unlocked custom scene overlays (`overlays.custom`).
+pub(super) fn custom_command(
+    id: nana_ui_platform::WindowId,
+    lock: Lock,
+    payload: &InputPayload,
+    handled: bool,
+    frame: Option<Placement>,
+) -> Option<WindowCommand> {
+    if lock == Lock::Locked || handled {
+        return None;
+    }
+    command_for_window(id, true, payload, frame)
+}
+
+fn command_for_window(
+    id: nana_ui_platform::WindowId,
+    unmodified_wheel: bool,
+    payload: &InputPayload,
+    frame: Option<Placement>,
+) -> Option<WindowCommand> {
     match payload {
         InputPayload::Pointer(p) if p.phase == PointerPhase::Down && p.button == 0 => {
-            Some(WindowCommand::Drag(kind.id()))
+            Some(WindowCommand::Drag(id))
         }
-        InputPayload::Wheel(wheel) if wheel_zoom_allowed(kind, wheel.modifiers) => {
+        InputPayload::Wheel(wheel)
+            if unmodified_wheel || wheel.modifiers.control || wheel.modifiers.meta =>
+        {
             let frame = frame?;
             if ![
                 frame.x,
@@ -127,7 +157,7 @@ pub(super) fn command(
             }
             // Keep the point under the pointer in the same desktop position.
             Some(WindowCommand::SetBounds {
-                id: kind.id(),
+                id,
                 position: (
                     (frame.x + f64::from(wheel.x).clamp(0.0, frame.w) * (1.0 - scale)) as f32,
                     (frame.y + f64::from(wheel.y).clamp(0.0, frame.h) * (1.0 - scale)) as f32,

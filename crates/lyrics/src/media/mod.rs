@@ -5,7 +5,7 @@ mod stub;
 #[cfg(windows)]
 mod windows;
 
-use crate::model::{MediaSessionInfo, PlaybackState, TrackMeta};
+use crate::model::{MediaArtwork, MediaSessionInfo, PlaybackState, TrackMeta};
 
 #[derive(Debug, Clone)]
 pub struct RawSession {
@@ -17,6 +17,7 @@ pub struct RawSession {
     pub timeline_updated_wall_ms: Option<u64>,
     pub rate: f64,
     pub is_system_current: bool,
+    pub artwork: Option<MediaArtwork>,
 }
 
 pub trait MediaBackend: Send {
@@ -220,6 +221,7 @@ mod tests {
             timeline_updated_wall_ms: Some(1_000),
             rate: 1.0,
             is_system_current: current,
+            artwork: None,
         }
     }
 

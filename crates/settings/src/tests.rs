@@ -2040,3 +2040,78 @@ fn v13_without_lyrics_loads_defaults_and_sanitizes_lyrics_settings() {
     s.overlays.toggle_lock();
     assert_eq!(s.overlays.lyrics.lock, Lock::Interactive);
 }
+
+#[test]
+fn v13_to_v14_migrates_lyrics_template_and_preserves_custom_overlays_and_skin_overrides() {
+    let mut v13 = serde_json::json!({
+        "schema": 13,
+        "lyrics": {
+            "enabled": true,
+            "display_mode": "now_playing"
+        },
+        "overlays": {
+            "lyrics": {
+                "visible": true
+            }
+        }
+    });
+    assert_eq!(migrate(&mut v13), Ok(13));
+    assert_eq!(v13["schema"], SETTINGS_SCHEMA);
+    let mut migrated: Settings = serde_json::from_value(v13).unwrap();
+    assert!(migrated.unknown.is_empty(), "{:?}", migrated.unknown);
+    assert_eq!(
+        migrated.overlays.lyrics.template.as_deref(),
+        Some("nanatype.now_playing")
+    );
+    assert!(migrated.overlays.lyrics.visible);
+
+    // Custom overlays and per-overlay skin/param overrides round-trip and sanitize strictly.
+    migrated.overlays.lyrics.skin = Some("nanatype.night".into());
+    migrated
+        .overlays
+        .lyrics
+        .template_params
+        .insert("show_cover".into(), nanatype_model::ParamValue::Bool(true));
+    migrated.overlays.custom.push(SceneOverlayConfig {
+        id: "np_corner".into(),
+        label: "  Mini Player  ".into(),
+        template: "nanatype.now_playing".into(),
+        overlay: OverlaySettings {
+            visible: true,
+            lock: Lock::Locked,
+            skin: Some("invalid skin id!".into()),
+            ..Default::default()
+        },
+        output: SpoutOutput {
+            enabled: true,
+            name: "NanaType Mini".into(),
+            ..Default::default()
+        },
+    });
+    // Invalid duplicate and malformed template IDs get stripped on sanitize.
+    migrated.overlays.custom.push(SceneOverlayConfig {
+        id: "np_corner".into(),
+        template: "nanatype.now_playing".into(),
+        ..Default::default()
+    });
+    migrated.overlays.custom.push(SceneOverlayConfig {
+        id: "bad_tmpl".into(),
+        template: "INVALID TEMPLATE".into(),
+        ..Default::default()
+    });
+
+    assert!(migrated.sanitize());
+    assert_eq!(migrated.overlays.custom.len(), 1);
+    assert_eq!(migrated.overlays.custom[0].label, "Mini Player");
+    assert_eq!(migrated.overlays.custom[0].overlay.skin, None);
+    assert!(migrated.overlays.any_locked());
+
+    migrated.overlays.toggle_lock();
+    assert!(!migrated.overlays.any_locked());
+    assert_eq!(migrated.overlays.custom[0].overlay.lock, Lock::Interactive);
+
+    let json = serde_json::to_string(&migrated).unwrap();
+    let restored: Settings = serde_json::from_str(&json).unwrap();
+    assert_eq!(restored.overlays.lyrics.skin.as_deref(), Some("nanatype.night"));
+    assert_eq!(restored.overlays.custom.len(), 1);
+}

@@ -229,6 +229,54 @@ pub struct ParsedLyrics {
     pub plain_only: bool,
 }
 
+pub const MAX_ARTWORK_BYTES: usize = 4 * 1024 * 1024;
+
+/// Decoded/raw album cover art bytes with content hash and MIME type.
+#[derive(Debug, Clone)]
+pub struct MediaArtwork {
+    pub hash: String,
+    pub mime: String,
+    pub bytes: Arc<[u8]>,
+}
+
+impl PartialEq for MediaArtwork {
+    fn eq(&self, other: &Self) -> bool {
+        self.hash == other.hash && self.mime == other.mime
+    }
+}
+
+impl Eq for MediaArtwork {}
+
+impl MediaArtwork {
+    /// Sniff image format (PNG, JPEG, WebP, GIF) and construct a hashed artwork payload.
+    pub fn from_bytes(bytes: Vec<u8>) -> Option<Self> {
+        if bytes.is_empty() || bytes.len() > MAX_ARTWORK_BYTES {
+            return None;
+        }
+        let mime = sniff_image_mime(&bytes)?;
+        let hash = blake3::hash(&bytes).to_hex()[..32].to_owned();
+        Some(Self {
+            hash,
+            mime: mime.to_owned(),
+            bytes: Arc::from(bytes),
+        })
+    }
+}
+
+fn sniff_image_mime(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("image/png")
+    } else if bytes.len() >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF {
+        Some("image/jpeg")
+    } else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        Some("image/webp")
+    } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        Some("image/gif")
+    } else {
+        None
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LyricCandidate {
     pub id: String,
@@ -241,6 +289,8 @@ pub struct LyricCandidate {
     pub has_word_sync: bool,
     pub has_translation: bool,
     pub has_romaji: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover_url: Option<String>,
     pub lyrics: ParsedLyrics,
 }
 
@@ -308,6 +358,7 @@ pub struct LyricsSnapshot {
     pub selected_index: Option<usize>,
     pub user_offset_ms: i32,
     pub manual_lrc_path: Option<String>,
+    pub artwork: Option<MediaArtwork>,
 }
 
 impl Default for LyricsSnapshot {
@@ -326,6 +377,7 @@ impl Default for LyricsSnapshot {
             selected_index: None,
             user_offset_ms: 0,
             manual_lrc_path: None,
+            artwork: None,
         }
     }
 }
@@ -508,6 +560,7 @@ mod tests {
             has_word_sync: false,
             has_translation: false,
             has_romaji: false,
+            cover_url: None,
             lyrics: parsed,
         });
         let mut snap = LyricsSnapshot {

@@ -43,6 +43,14 @@ impl App {
             if s.skin.id == id {
                 s.skin.id = nanatype_theme::DEFAULT_SKIN.into();
             }
+            if s.overlays.lyrics.skin.as_deref() == Some(id.as_str()) {
+                s.overlays.lyrics.skin = None;
+            }
+            for custom in &mut s.overlays.custom {
+                if custom.overlay.skin.as_deref() == Some(id.as_str()) {
+                    custom.overlay.skin = None;
+                }
+            }
             if s.sound.pack.as_ref() == Some(&id) {
                 s.sound.pack = None;
             }
@@ -143,6 +151,14 @@ impl App {
                         s.plugin_approvals.remove(&id);
                         if s.skin.id == id {
                             s.skin.id = nanatype_theme::DEFAULT_SKIN.into();
+                        }
+                        if s.overlays.lyrics.skin.as_deref() == Some(id.as_str()) {
+                            s.overlays.lyrics.skin = None;
+                        }
+                        for custom in &mut s.overlays.custom {
+                            if custom.overlay.skin.as_deref() == Some(id.as_str()) {
+                                custom.overlay.skin = None;
+                            }
                         }
                         if s.sound.pack.as_ref() == Some(&id) {
                             s.sound.pack = None;

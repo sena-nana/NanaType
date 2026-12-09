@@ -77,11 +77,14 @@ fn individually_valid_nodes_cannot_exceed_the_combined_rendering_budget() {
                     .map(|n| Node::Text {
                         id: format!("text{n}"),
                         text: "x".repeat(8192),
+                        role: None,
                     })
                     .collect(),
+                gap: None,
+                surface: None,
             },
         }],
-        commands: vec![],
+        ..Default::default()
     };
     assert!(update.validate().is_err());
 }
@@ -327,4 +330,83 @@ fn an_unknown_log_level_is_a_script_error() {
     .unwrap();
     let error = vm.dispatch(&json!({"type": "init"})).unwrap_err();
     assert!(format!("{error:#}").contains("log level"), "{error:#}");
+}
+
+#[test]
+fn plugin_bindings_lists_empty_tables_and_themed_components_validate() {
+    use nanatype_plugins::{PluginBindingValue, PluginScalar, PluginUpdate};
+
+    let mut vm = LuaSandbox::new(
+        r#"
+      local empty_list = {}
+      return {
+        view = function()
+          return {
+            bindings = {
+              bpm = 128,
+              active = true,
+              tag = 'Hi-Res',
+              items = {
+                { label = 'Ch1', level = 0.8 },
+                { label = 'Ch2', level = 0.4 },
+              },
+              empty = empty_list,
+            },
+            components = {
+              {
+                name = 'meter',
+                root = {
+                  kind = 'row',
+                  id = 'wrap',
+                  gap = 6,
+                  surface = 'pill',
+                  children = {
+                    { kind = 'text', id = 'lbl', text = 'BPM 128', role = 'meta' },
+                    { kind = 'text', id = 'verse', text = 'Verse', role = 'custom:verse' },
+                    { kind = 'column', id = 'box', surface = 'custom:neon', children = {} },
+                    { kind = 'progress', id = 'bar', value = 0.75, width = 80, height = 6 },
+                  },
+                },
+              },
+            },
+          }
+        end,
+      }
+    "#,
+    )
+    .unwrap();
+
+    let update = vm.event(&json!({"type": "tick"})).unwrap();
+    assert_eq!(update.bindings.get("bpm"), Some(&PluginBindingValue::Number(128.0)));
+    assert_eq!(update.bindings.get("active"), Some(&PluginBindingValue::Bool(true)));
+    assert_eq!(
+        update.bindings.get("tag"),
+        Some(&PluginBindingValue::String("Hi-Res".into()))
+    );
+    assert_eq!(
+        update.bindings.get("empty"),
+        Some(&PluginBindingValue::List(vec![]))
+    );
+    assert!(matches!(
+        update.bindings.get("items"),
+        Some(PluginBindingValue::List(rows))
+            if rows.len() == 2 && rows[0].get("label") == Some(&PluginScalar::String("Ch1".into()))
+    ));
+    assert_eq!(update.components.len(), 1);
+    assert_eq!(update.components[0].name, "meter");
+
+    // Validation rejects out-of-range progress, invalid roles, bad binding keys, and duplicates.
+    for bad in [
+        r#"return {view=function() return {bindings={["BAD.Key"]=1}} end}"#,
+        r#"return {view=function() return {bindings={s=string.rep('x', 3000)}} end}"#,
+        r#"return {view=function() return {components={{name='a',root={kind='text',id='t',text='x',role='bogus'}}}} end}"#,
+        r#"return {view=function() return {components={{name='a',root={kind='text',id='t',text='x',role='title'}}}} end}"#,
+        r#"return {view=function() return {components={{name='a',root={kind='column',id='c',surface='bogus',children={}}}}} end}"#,
+        r#"return {view=function() return {components={{name='a',root={kind='progress',id='p',value=1.5}}}} end}"#,
+        r#"return {view=function() return {components={{name='dup',root={kind='text',id='t1',text='a'}},{name='dup',root={kind='text',id='t2',text='b'}}}} end}"#,
+    ] {
+        let mut bad_vm = LuaSandbox::new(bad).unwrap();
+        assert!(bad_vm.event(&json!({})).is_err(), "{bad}");
+    }
+    let _ = PluginUpdate::default();
 }

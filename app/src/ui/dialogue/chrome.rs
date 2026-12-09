@@ -185,7 +185,14 @@ pub(crate) fn canvas_size(ui: Stage, skin: &Skin) -> [f32; 2] {
     if size[0] > 0.0 && size[1] > 0.0 {
         return size;
     }
-    let (w, h) = crate::canvas::size_of(ui.display_canvas, skin, &ui.settings.get());
+    let (w, h) = ui.external_templates.with_untracked(|ext| {
+        crate::canvas::size_of_with_templates(
+            ui.display_canvas,
+            skin,
+            &ui.settings.get(),
+            Some(&**ext),
+        )
+    });
     [w, h]
 }
 

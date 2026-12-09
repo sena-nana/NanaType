@@ -1166,7 +1166,7 @@ pub(crate) fn load_shaders(skin: &mut Skin, files: &dyn SkinFiles, out: &mut Vec
     if (!skin.shaders.is_empty()
         || !skin.dialogue.shader_effects.is_empty()
         || skin.dialogue.decor.iter().any(|d| d.shader.is_some()))
-        && skin.meta.schema != crate::SKIN_SCHEMA
+        && !crate::is_supported_schema(skin.meta.schema)
     {
         errors.push((
             "meta.schema".to_owned(),
@@ -1334,7 +1334,7 @@ pub(crate) fn load_materials(
     diagnostics: &mut Vec<SkinDiagnostic>,
 ) {
     if skin.materials.len() > 16
-        || (!skin.materials.is_empty() && skin.meta.schema != crate::SKIN_SCHEMA)
+        || (!skin.materials.is_empty() && !crate::is_supported_schema(skin.meta.schema))
     {
         diagnostics.push(SkinDiagnostic::error(
             "materials",

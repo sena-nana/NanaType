@@ -462,9 +462,40 @@ impl State {
                 }
             }
         }
+        let mut dynamic_bytes = 0usize;
+        let mut slot_views = [
+            pipeline.textures[0].create_view(&Default::default()),
+            pipeline.textures[1].create_view(&Default::default()),
+        ];
+        for (slot, maybe_dyn) in material.dynamic_textures.iter().enumerate() {
+            if let Some(tex) = maybe_dyn
+                && !tex.size.contains(&0)
+                && tex.bytes.len() == tex.size[0] as usize * tex.size[1] as usize * 4
+            {
+                let dyn_tex = device.create_texture(&wgpu::TextureDescriptor {
+                    label: Some("scene dynamic shader texture"),
+                    size: wgpu::Extent3d {
+                        width: tex.size[0],
+                        height: tex.size[1],
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: wgpu::TextureFormat::Rgba8UnormSrgb,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                    view_formats: &[],
+                });
+                upload(&dyn_tex, tex.size, 4, &tex.bytes);
+                dynamic_bytes += tex.bytes.len();
+                slot_views[slot] = dyn_tex.create_view(&Default::default());
+            }
+        }
         if let Some(w) = c.gpu_work {
             w.record_realloc();
-            w.record_upload(mask.len() + SLOT_BYTES + if first { texture_bytes } else { 0 });
+            w.record_upload(
+                mask.len() + SLOT_BYTES + dynamic_bytes + if first { texture_bytes } else { 0 },
+            );
         }
         self.masks.insert(
             key,
@@ -474,12 +505,12 @@ impl State {
                 bake_uniforms: Default::default(),
                 textures: [
                     mask_texture.create_view(&Default::default()),
-                    pipeline.textures[0].create_view(&Default::default()),
-                    pipeline.textures[1].create_view(&Default::default()),
+                    slot_views[0].clone(),
+                    slot_views[1].clone(),
                 ],
                 pipeline: pipeline.clone(),
                 slots,
-                bytes: mask_bytes + SLOT_BYTES,
+                bytes: mask_bytes + SLOT_BYTES + dynamic_bytes,
                 frozen: Vec::new(),
             },
         );

@@ -1,20 +1,27 @@
+use std::collections::HashMap;
+
 use windows::Media::Control::{
     GlobalSystemMediaTransportControlsSession, GlobalSystemMediaTransportControlsSessionManager,
+    GlobalSystemMediaTransportControlsSessionMediaProperties,
     GlobalSystemMediaTransportControlsSessionPlaybackStatus,
 };
+use windows::Storage::Streams::{DataReader, IInputStream};
 use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize, RoUninitialize};
+use windows::core::Interface;
 
 use super::{MediaBackend, RawSession, friendly_app_name};
-use crate::model::{PlaybackState, TrackMeta};
+use crate::model::{MAX_ARTWORK_BYTES, MediaArtwork, PlaybackState, TrackMeta};
 
 /// Difference between Windows FILETIME epoch (1601-01-01) and Unix epoch (1970-01-01) in 100ns ticks.
 const WINDOWS_TO_UNIX_TICKS: i64 = 116_444_736_000_000_000;
 const MAX_FUTURE_SKEW_MS: u64 = 5_000;
 const MAX_PAST_AGE_MS: u64 = 24 * 60 * 60 * 1_000;
+const MAX_ARTWORK_CACHE_ENTRIES: usize = 32;
 
 pub struct WindowsSmtcBackend {
     ro_initialized: bool,
     manager: Option<GlobalSystemMediaTransportControlsSessionManager>,
+    artwork_cache: HashMap<(String, String), Option<MediaArtwork>>,
 }
 
 impl WindowsSmtcBackend {
@@ -23,6 +30,7 @@ impl WindowsSmtcBackend {
         Self {
             ro_initialized,
             manager: None,
+            artwork_cache: HashMap::new(),
         }
     }
 
@@ -77,7 +85,7 @@ impl MediaBackend for WindowsSmtcBackend {
             let Ok(session) = sessions.GetAt(i) else {
                 continue;
             };
-            if let Some(mut raw) = read_session(&session, now_wall_ms) {
+            if let Some(mut raw) = read_session(&session, now_wall_ms, &mut self.artwork_cache) {
                 if !marked_current && current_app_id.as_deref().is_some_and(|id| id == raw.app_id) {
                     raw.is_system_current = true;
                     marked_current = true;
@@ -92,6 +100,7 @@ impl MediaBackend for WindowsSmtcBackend {
 fn read_session(
     session: &GlobalSystemMediaTransportControlsSession,
     now_wall_ms: u64,
+    artwork_cache: &mut HashMap<(String, String), Option<MediaArtwork>>,
 ) -> Option<RawSession> {
     let app_id = session.SourceAppUserModelId().ok()?.to_string_lossy();
     let app_name = friendly_app_name(&app_id);
@@ -145,21 +154,59 @@ fn read_session(
         .map(|s| s.to_string_lossy().trim().to_owned())
         .unwrap_or_default();
 
+    let track = TrackMeta {
+        title,
+        artist,
+        album,
+        duration_ms: end_ms,
+    };
+    let artwork = if !track.is_empty() {
+        let cache_key = (app_id.clone(), track.key().hash);
+        if let Some(cached) = artwork_cache.get(&cache_key) {
+            cached.clone()
+        } else {
+            let art = props.as_ref().and_then(read_thumbnail);
+            if artwork_cache.len() >= MAX_ARTWORK_CACHE_ENTRIES {
+                artwork_cache.clear();
+            }
+            artwork_cache.insert(cache_key, art.clone());
+            art
+        }
+    } else {
+        None
+    };
+
     Some(RawSession {
         app_id,
         app_name,
         status,
-        track: TrackMeta {
-            title,
-            artist,
-            album,
-            duration_ms: end_ms,
-        },
+        track,
         position_ms,
         timeline_updated_wall_ms,
         rate,
         is_system_current: false,
+        artwork,
     })
+}
+
+fn read_thumbnail(
+    props: &GlobalSystemMediaTransportControlsSessionMediaProperties,
+) -> Option<MediaArtwork> {
+    let thumb_ref = props.Thumbnail().ok()?;
+    let stream = thumb_ref.OpenReadAsync().ok()?.join().ok()?;
+    let size = stream.Size().ok()?;
+    if size == 0 || size > MAX_ARTWORK_BYTES as u64 {
+        return None;
+    }
+    let input: IInputStream = stream.cast().ok()?;
+    let reader = DataReader::CreateDataReader(&input).ok()?;
+    let loaded = reader.LoadAsync(size as u32).ok()?.join().ok()?;
+    if loaded == 0 || loaded as usize > MAX_ARTWORK_BYTES {
+        return None;
+    }
+    let mut buf = vec![0u8; loaded as usize];
+    reader.ReadBytes(&mut buf).ok()?;
+    MediaArtwork::from_bytes(buf)
 }
 
 fn parse_smtc_last_updated_ms(ticks: i64, now_wall_ms: u64) -> Option<u64> {

@@ -854,3 +854,69 @@ radius = 12.0   # 1–32 logical pixels
 ```
 
 `light` 是可选的有限字形光效层，配合已有逐字入场／整段退场材质使用。遮罩只改变覆盖率，辉光、短光丝与光尘由独立 GPU 层绘制。字形几何与模糊遮罩按文字布局缓存，动画帧只更新时间；没有此配置的皮肤沿用既有渲染路径。
+
+## Schema 4：通用设计系统与场景模板
+
+自 Schema 4（`schema = 4`）起，皮肤可通过 `[design_system]` 提供通用视觉语义令牌，供所有内置场景模板（`nanatype.dialogue`、`nanatype.history`、`nanatype.lyrics`、`nanatype.now_playing`）与第三方扩展模板共同复用；原有 `[dialogue]`、`[history]` 仍完全兼容，Schema 3 皮肤也会在加载时自动降级映射出一套 `design_system`。
+
+```toml
+[design_system.palette]
+appearance = "light"            # light | dark
+accent = "#0876d0"
+surface = "#fffffff2"
+surface_alt = "#eef6fdf2"
+surface_subtle = "#e3f0fbcc"
+border = "#d7efff"
+text = "#1b2f4b"
+text_muted = "#5e7594"
+text_on_accent = "#ffffff"
+# 可选状态色：success、warning、danger
+
+[design_system.surfaces.primary]
+color = "surface"
+border_color = "border"
+border_width = 1.0
+inner_border_color = "#ffffff"
+inner_border_width = 0.0
+glow = "#0876d033"
+glow_blur = 8.0
+radius = 20.0
+padding = [16.0, 12.0, 16.0, 12.0]
+# 同时支持 card、pill、panel、track、fill，以及 gradient、shadows、frame、material
+
+[design_system.typography.heading]
+font = "name"                   # 也支持 body / caption / meta 四个标准文本角色
+color = "text"
+size = 18.0
+line_height = 1.3
+letter_spacing = 0.0
+opacity = 1.0
+
+[design_system.spacing]
+xs = 4.0
+sm = 8.0
+md = 12.0
+lg = 16.0
+xl = 24.0
+radius_sm = 6.0
+radius_md = 12.0
+radius_lg = 20.0
+
+[design_system.motion]
+entrance = "fade"
+entrance_ms = 180
+transition_ms = 220
+
+[templates."nanatype.now_playing"]
+overrides = "nanatype.now_playing"
+default_size = [460.0, 128.0]
+overscan = 8.0
+
+[templates."nanatype.now_playing".root]
+kind = "box"                    # 原语：box / row / column / overlay / text / rich_text / image / progress / badge / divider / decor / shader / list / component
+id = "card_root"
+when = "media.has_track"
+surface = "primary"
+```
+
+包清单（`package.toml`）还支持声明 `capabilities = ["template"]`（附带 `templates.toml` 模板包）以及 `[lua]` 中的 `components`、`bindings`，使第三方面板与自定义组件能与任意皮肤的设计系统无缝融合。

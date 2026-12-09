@@ -208,6 +208,7 @@ impl App {
             loaded,
             skin: skin.clone(),
             lyrics_skin: skin,
+            overlay_skins: HashMap::new(),
             theme,
             output_theme,
             system_dark,
@@ -751,6 +752,10 @@ impl App {
             self.apply_skin();
         } else if sections.contains(SettingsSections::LYRICS_SKIN) {
             self.apply_lyrics_skin();
+            self.apply_saved_sizes();
+        }
+        if sections.contains(SettingsSections::CUSTOM_OVERLAYS) {
+            self.sync_custom_overlay_skins();
         }
         if sections.contains(SettingsSections::ASSETS) {
             self.media
@@ -1566,8 +1571,19 @@ impl App {
     }
 
     pub fn window_size(&self, kind: WindowKind) -> (f32, f32) {
-        crate::windows::own_size(kind, self.zoom(kind))
-            .unwrap_or_else(|| crate::windows::size_of(kind, &self.appearance.skin, &self.settings))
+        crate::windows::own_size(kind, self.zoom(kind)).unwrap_or_else(|| {
+            let Some(canvas) = kind.canvas() else {
+                return crate::windows::size_of(kind, &self.appearance.skin, &self.settings);
+            };
+            let skin = if kind == WindowKind::Lyrics {
+                &self.appearance.lyrics_skin
+            } else {
+                &self.appearance.skin
+            };
+            self.ui.external_templates.with_untracked(|ext| {
+                crate::canvas::size_of_with_templates(canvas, skin, &self.settings, Some(&**ext))
+            })
+        })
     }
 
     /// Native window state for this frame.
@@ -1577,8 +1593,13 @@ impl App {
         let locale = self.ui.locale.get_untracked();
         let system_text = self.ui.settings_ui.system_text_scale.get_untracked();
         let quick_visible = self.quick_bar_open();
-        out.extend(self.shell.windows.reconcile(
+        let external = self.ui.external_templates.get_untracked();
+        let custom_skins = self.ui.custom_overlay_skins.get_untracked();
+        out.extend(self.shell.windows.reconcile_with_scenes(
             &self.appearance.skin,
+            &self.appearance.lyrics_skin,
+            &external,
+            &custom_skins,
             &self.settings,
             locale,
             system_text,

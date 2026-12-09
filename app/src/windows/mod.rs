@@ -41,6 +41,9 @@ pub enum WindowKind {
     TrayHint,
 }
 
+/// Base WindowId reserved for dynamically created custom scene overlays.
+pub const CUSTOM_OVERLAY_WINDOW_ID_BASE: u64 = 1000;
+
 /// Height of the input window's compact authoring toolbar inside the composer card.
 pub const TOOLBAR_H: f32 = 34.0;
 pub const INPUT_SIZE: (f32, f32) = (480.0, 560.0);
@@ -975,5 +978,53 @@ mod tests {
             !(overlap_x && overlap_y),
             "Display ({dx},{dy} {disp_size:?}) and Input ({ix},{iy} {input_size:?}) must not overlap on 1280x680"
         );
+    }
+
+    #[test]
+    fn custom_scene_overlays_reconcile_open_place_passthrough_and_close() {
+        use nanatype_settings::{MonitorKey, SceneOverlayConfig};
+        let skin = skin();
+        let mut s = Settings::default();
+        s.overlays.custom.push(SceneOverlayConfig {
+            id: "scene-1".into(),
+            label: "Now Playing Card".into(),
+            template: nanatype_theme::TEMPLATE_NOW_PLAYING.into(),
+            overlay: OverlaySettings {
+                visible: true,
+                lock: Lock::Interactive,
+                always_on_top: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+        let mut manager = WindowManager::default();
+        manager.monitors.push(MonitorInfo {
+            key: MonitorKey("test".into()),
+            work_area: [0.0, 0.0, 1920.0, 1080.0],
+            primary: true,
+        });
+        manager.ready_for_test(WindowKind::Input);
+
+        let cmds = manager.reconcile(&skin, &s, crate::i18n::Locale::EnUs, None, true, false);
+        let custom_id = manager
+            .window_id_for_custom("scene-1")
+            .expect("scene-1 allocated");
+        assert!(custom_id.0 >= CUSTOM_OVERLAY_WINDOW_ID_BASE);
+        assert!(cmds.iter().any(|c| matches!(c, WindowCommand::Open { id, .. } if *id == custom_id)));
+
+        manager.custom_ready_for_test("scene-1");
+        let cmds2 = manager.reconcile(&skin, &s, crate::i18n::Locale::EnUs, None, true, false);
+        assert!(cmds2.iter().any(|c| matches!(c, WindowCommand::SetBounds { id, .. } if *id == custom_id)));
+        assert!(cmds2.iter().any(|c| matches!(c, WindowCommand::SetAlwaysOnTop { id, always_on_top: true } if *id == custom_id)));
+
+        s.overlays.custom[0].overlay.lock = Lock::Locked;
+        let cmds3 = manager.reconcile(&skin, &s, crate::i18n::Locale::EnUs, None, true, false);
+        assert!(cmds3.iter().any(|c| matches!(c, WindowCommand::SetMousePassthrough { id, enabled: true } if *id == custom_id)));
+
+        s.overlays.custom.clear();
+        let cmds4 = manager.reconcile(&skin, &s, crate::i18n::Locale::EnUs, None, true, false);
+        assert!(cmds4.iter().any(|c| matches!(c, WindowCommand::Close(id) if *id == custom_id)));
+        manager.custom_closed(custom_id);
+        assert!(manager.window_id_for_custom("scene-1").is_none());
     }
 }

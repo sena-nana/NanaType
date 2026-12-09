@@ -121,6 +121,7 @@ fn into_candidate(rec: LrclibRecord) -> Option<LyricCandidate> {
         has_word_sync: parsed.has_word_sync,
         has_translation: parsed.has_translation,
         has_romaji: parsed.has_romaji,
+        cover_url: None,
         lyrics: parsed,
     })
 }

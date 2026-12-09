@@ -485,3 +485,248 @@ textures = ["ornament.png"]
 fill = "#e3c99a"
 scale = 0.72
 text_color = "#4a2e17"
+
+[design_system.palette]
+appearance = "light"
+accent = "#7a4824"
+surface = "#f1dfbc"
+surface_alt = "#f8ebd1"
+surface_subtle = "#e3c99acc"
+border = "#8a5a2b"
+text = "#3a2617"
+text_muted = "#6e4e35"
+text_on_accent = "#f0d79e"
+
+[design_system.typography.body]
+font = "body"
+color = "#3a2617"
+size = 24.0
+line_height = 1.4
+
+[design_system.typography.heading]
+font = "name"
+color = "#3a2617"
+size = 18.0
+line_height = 1.3
+
+[design_system.typography.caption]
+font = "body"
+color = "text_muted"
+size = 14.0
+line_height = 1.35
+
+[design_system.typography.meta]
+font = "accent"
+color = "text_muted"
+size = 12.0
+line_height = 1.25
+
+[design_system.surfaces.primary]
+color = "#f1dfbc"
+border_color = "#8a5a2b"
+border_width = 2.0
+inner_border_color = "#d9b26a"
+inner_border_width = 1.0
+radius = 6.0
+padding = [16.0, 12.0, 16.0, 12.0]
+
+[design_system.surfaces.primary.gradient]
+angle = 180.0
+center = [50.0, 50.0]
+circle = false
+kind = "linear"
+stops = [[0.0, "#f8ebd1"], [1.0, "#e9d1a4"]]
+
+[design_system.surfaces.pill]
+color = "#5c341c"
+border_color = "#d9b26a"
+border_width = 1.0
+radius = 2.0
+padding = [10.0, 3.0, 10.0, 3.0]
+
+[design_system.surfaces.track]
+color = "#e3c99acc"
+border_width = 0.0
+radius = 4.0
+padding = [0.0, 0.0, 0.0, 0.0]
+
+[design_system.surfaces.fill]
+color = "#7a4824"
+border_width = 0.0
+radius = 4.0
+padding = [0.0, 0.0, 0.0, 0.0]
+
+[design_system.spacing]
+xs = 4.0
+sm = 8.0
+md = 12.0
+lg = 16.0
+xl = 24.0
+radius_sm = 3.0
+radius_md = 6.0
+radius_lg = 10.0
+
+[design_system.motion]
+entrance = "fade"
+entrance_ms = 200
+transition_ms = 240
+
+[templates."nanatype.now_playing"]
+overrides = "nanatype.now_playing"
+default_size = [460.0, 128.0]
+overscan = 8.0
+
+[templates."nanatype.now_playing".params.show_cover]
+type = "bool"
+default = true
+
+[templates."nanatype.now_playing".params.show_lyrics]
+type = "bool"
+default = true
+
+[templates."nanatype.now_playing".params.show_progress]
+type = "bool"
+default = true
+
+[templates."nanatype.now_playing".params.cover_shape]
+type = "enum"
+default = "rounded"
+options = [{ id = "rounded", name = { zh-CN = "圆角", en-US = "Rounded" } }, { id = "circle", name = { zh-CN = "圆形", en-US = "Circle" } }]
+
+[templates."nanatype.now_playing".params.compact]
+type = "bool"
+default = false
+
+[templates."nanatype.now_playing".presets.card]
+name = { zh-CN = "标准卡片", en-US = "Card" }
+order = 1
+values = { show_cover = true, show_lyrics = true, show_progress = true, cover_shape = "rounded", compact = false }
+
+[templates."nanatype.now_playing".presets.compact]
+name = { zh-CN = "紧凑横条", en-US = "Compact" }
+order = 2
+values = { show_cover = true, show_lyrics = false, show_progress = false, cover_shape = "rounded", compact = true }
+
+[templates."nanatype.now_playing".presets.vinyl]
+name = { zh-CN = "黑胶唱片", en-US = "Vinyl" }
+order = 3
+values = { show_cover = true, show_lyrics = true, show_progress = true, cover_shape = "circle", compact = false }
+
+[templates."nanatype.now_playing".root]
+kind = "box"
+id = "parchment_np_card"
+when = "media.has_track"
+surface = "primary"
+
+[templates."nanatype.now_playing".root.layout]
+width = "fill"
+height = "fill"
+padding = [26.0, 14.0, 22.0, 14.0]
+
+[[templates."nanatype.now_playing".root.children]]
+kind = "row"
+id = "parchment_np_row"
+gap = 14.0
+align = "center"
+
+[templates."nanatype.now_playing".root.children.layout]
+width = "fill"
+height = "fill"
+
+[[templates."nanatype.now_playing".root.children.children]]
+kind = "column"
+id = "parchment_np_meta_col"
+gap = 4.0
+
+[templates."nanatype.now_playing".root.children.children.layout]
+width = "fill"
+flex_grow = 1.0
+
+[[templates."nanatype.now_playing".root.children.children.children]]
+kind = "text"
+id = "parchment_np_title"
+text = "{media.title}"
+role = "heading"
+max_lines = 1
+ellipsis = true
+
+[[templates."nanatype.now_playing".root.children.children.children]]
+kind = "text"
+id = "parchment_np_artist"
+when = "!param.compact"
+text = "{media.artist} — {media.album}"
+role = "caption"
+max_lines = 1
+ellipsis = true
+
+[[templates."nanatype.now_playing".root.children.children.children]]
+kind = "text"
+id = "parchment_np_lyric"
+when = { all = ["param.show_lyrics", "lyrics.has_lyrics"] }
+text = "「{lyrics.current}」"
+role = "body"
+size = 14.0
+max_lines = 1
+ellipsis = true
+
+[[templates."nanatype.now_playing".root.children.children.children]]
+kind = "row"
+id = "parchment_np_progress_row"
+when = "param.show_progress"
+gap = 8.0
+align = "center"
+
+[templates."nanatype.now_playing".root.children.children.children.layout]
+width = "fill"
+
+[[templates."nanatype.now_playing".root.children.children.children.children]]
+kind = "progress"
+id = "parchment_np_bar"
+value = "media.progress"
+thickness = 2.0
+track_surface = "track"
+fill_surface = "fill"
+
+[templates."nanatype.now_playing".root.children.children.children.children.layout]
+flex_grow = 1.0
+
+[[templates."nanatype.now_playing".root.children.children.children.children]]
+kind = "text"
+id = "parchment_np_dur"
+text = "{media.position_ms|mm:ss} / {media.duration_ms|mm:ss}"
+role = "meta"
+
+[[templates."nanatype.now_playing".root.children.children]]
+kind = "box"
+id = "parchment_np_cover_frame"
+when = { all = ["param.show_cover", "media.has_cover"] }
+surface = "card"
+
+[templates."nanatype.now_playing".root.children.children.layout]
+width = 84.0
+height = 84.0
+padding = [4.0, 4.0, 4.0, 4.0]
+
+[[templates."nanatype.now_playing".root.children.children.children]]
+kind = "image"
+id = "parchment_np_cover_round"
+when = "param.cover_shape != circle"
+source = "bind:media.cover"
+fit = "cover"
+radius = 3.0
+
+[templates."nanatype.now_playing".root.children.children.children.layout]
+width = "fill"
+height = "fill"
+
+[[templates."nanatype.now_playing".root.children.children.children]]
+kind = "image"
+id = "parchment_np_cover_vinyl"
+when = "param.cover_shape == circle"
+source = "bind:media.cover"
+fit = "cover"
+radius = 999.0
+
+[templates."nanatype.now_playing".root.children.children.children.layout]
+width = "fill"
+height = "fill"

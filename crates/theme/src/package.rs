@@ -14,6 +14,7 @@ pub const PACKAGE_FORMAT: u32 = 1;
 #[serde(rename_all = "snake_case")]
 pub enum PackageCapability {
     Skin,
+    Template,
     Resources,
     Lua,
     /// A sound pack: `sounds.toml` (see `crate::sound_pack`).
@@ -24,6 +25,7 @@ impl PackageCapability {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Skin => "skin",
+            Self::Template => "template",
             Self::Resources => "resources",
             Self::Lua => "lua",
             Self::Sounds => "sounds",
@@ -66,6 +68,12 @@ pub struct LuaSpec {
     /// Data references (`id` or `pkg:<dependency>/<id>`) the script may query.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub reads: Vec<String>,
+    /// Scene component names (`[components]` in `PluginUpdate`) this plugin exports.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub components: Vec<String>,
+    /// Declared `plugin.<pkg>.<field>` binding keys and their value kinds.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub bindings: BTreeMap<String, String>,
 }
 
 impl PackageManifest {
@@ -128,6 +136,11 @@ impl PackageManifest {
                 "the sounds capability and sounds.toml must appear together",
             ));
         }
+        if has(PackageCapability::Template) != exists(crate::TEMPLATES_MANIFEST) {
+            return Err(invalid(
+                "the template capability and templates.toml must appear together",
+            ));
+        }
         if let Some(entry) = self.entry()
             && !exists(entry)
         {
@@ -154,6 +167,7 @@ impl PackageManifest {
                         crate::INTEGRITY_FILE,
                         crate::load::MANIFEST,
                         crate::SOUNDS_MANIFEST,
+                        crate::TEMPLATES_MANIFEST,
                     ]
                     .contains(&path.as_str())
                     && self.entry() != Some(path)
@@ -186,7 +200,7 @@ impl PackageManifest {
         if version_tuple(&self.meta.min_app).is_none() {
             return Err(invalid("invalid min_app version"));
         }
-        if self.format != PACKAGE_FORMAT || self.meta.schema != crate::SKIN_SCHEMA {
+        if self.format != PACKAGE_FORMAT || !crate::is_supported_schema(self.meta.schema) {
             return Err(invalid(
                 "unsupported package format/schema; legacy packages must be recreated",
             ));
@@ -194,7 +208,7 @@ impl PackageManifest {
         if !valid_id(&self.meta.id)
             || !exact_version(&self.meta.version)
             || self.capabilities.is_empty()
-            || self.capabilities.len() > 4
+            || self.capabilities.len() > 5
             || self.dependencies.len() > 32
         {
             return Err(invalid(
@@ -237,6 +251,51 @@ impl PackageManifest {
                     if !declared || lua.reads[..i].contains(reference) {
                         return Err(invalid(&format!(
                             "lua.reads `{reference}` must name declared data or a declared dependency, once"
+                        )));
+                    }
+                }
+                if lua.components.len() > 16 {
+                    return Err(invalid("a script may declare at most 16 components"));
+                }
+                let mut seen_components = HashSet::new();
+                for name in &lua.components {
+                    let ok = !name.is_empty()
+                        && name.len() <= 64
+                        && name
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b));
+                    if !ok || !seen_components.insert(name.as_str()) {
+                        return Err(invalid(&format!(
+                            "invalid or duplicate lua.components entry `{name}`"
+                        )));
+                    }
+                }
+                if lua.bindings.len() > 64 {
+                    return Err(invalid("a script may declare at most 64 bindings"));
+                }
+                for (key, kind) in &lua.bindings {
+                    let key_ok = !key.is_empty()
+                        && key.len() <= 64
+                        && key.split('.').all(|seg| {
+                            !seg.is_empty()
+                                && seg.len() <= 48
+                                && seg.bytes().all(|b| {
+                                    b.is_ascii_lowercase()
+                                        || b.is_ascii_digit()
+                                        || b == b'_'
+                                        || b == b'-'
+                                })
+                        });
+                    let kind_ok = matches!(
+                        kind.as_str(),
+                        "string" | "number" | "progress" | "bool" | "color" | "list" | "any"
+                    );
+                    if !key_ok {
+                        return Err(invalid(&format!("invalid lua.bindings key `{key}`")));
+                    }
+                    if !kind_ok {
+                        return Err(invalid(&format!(
+                            "invalid lua.bindings kind `{kind}` for `{key}`"
                         )));
                     }
                 }
@@ -1083,5 +1142,104 @@ mod tests {
             table["dialogue"]["portrait"]["variants"]["smile"].as_str(),
             Some("pkg:base/smile.png")
         );
+    }
+
+    #[test]
+    fn standalone_template_package_validates_and_resolves_against_any_skin() {
+        let dir = tempfile::tempdir().unwrap();
+        let pkg_dir = dir.path().join("mini_player");
+        fs::create_dir_all(&pkg_dir).unwrap();
+
+        // Missing templates.toml must fail validate_content
+        let pkg_toml = "\
+format = 1
+schema = 4
+id = \"user.mini_player\"
+version = \"1.0.0\"
+capabilities = [\"template\"]
+";
+        fs::write(pkg_dir.join(PACKAGE_MANIFEST), pkg_toml).unwrap();
+        let files = DirFiles::new(&pkg_dir);
+        let manifest = PackageManifest::read(&files).unwrap();
+        assert!(manifest.validate_content(&files).is_err());
+
+        // Adding templates.toml makes it valid
+        let templates_toml = r#"
+[templates."user.mini_player.compact"]
+default_size = [320, 96]
+overscan = 4
+
+[templates."user.mini_player.compact".root]
+kind = "box"
+id = "card"
+surface = "card"
+
+[templates."user.mini_player.compact".root.child]
+kind = "text"
+id = "title"
+text = "{media.title}"
+role = "heading"
+"#;
+        fs::write(pkg_dir.join(crate::TEMPLATES_MANIFEST), templates_toml).unwrap();
+        manifest.validate_content(&files).unwrap();
+        let bundle = crate::load_templates_bundle(&files).unwrap();
+        assert!(bundle.templates.contains_key("user.mini_player.compact"));
+
+        // Resolves cleanly against any Schema 3 built-in skin using that skin's DesignSystem
+        let registry = SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        let parchment = registry.load("nanatype.parchment").unwrap().skin;
+        let resolved = crate::resolve_template(
+            "user.mini_player.compact",
+            &parchment,
+            Some(&bundle.templates),
+        )
+        .unwrap();
+        assert!(!resolved.from_skin_override);
+        assert_eq!(resolved.design_system.palette.accent, parchment.chrome.accent);
+
+        // templates.toml without Template capability must fail validate_content
+        let no_cap_dir = dir.path().join("no_cap");
+        fs::create_dir_all(&no_cap_dir).unwrap();
+        fs::write(
+            no_cap_dir.join(PACKAGE_MANIFEST),
+            "format = 1\nschema = 4\nid = \"user.no_cap\"\nversion = \"1.0.0\"\ncapabilities = [\"resources\"]\n",
+        )
+        .unwrap();
+        fs::write(no_cap_dir.join("note.txt"), "hi").unwrap();
+        fs::write(no_cap_dir.join(crate::TEMPLATES_MANIFEST), templates_toml).unwrap();
+        let no_cap_files = DirFiles::new(&no_cap_dir);
+        let no_cap_manifest = PackageManifest::read(&no_cap_files).unwrap();
+        assert!(no_cap_manifest.validate_content(&no_cap_files).is_err());
+    }
+
+    #[test]
+    fn lua_components_and_bindings_declarations_validate() {
+        let valid = "\
+format = 1
+schema = 4
+id = \"user.meter\"
+version = \"1.0.0\"
+capabilities = [\"lua\"]
+[lua]
+entry = \"main.lua\"
+components = [\"meter\", \"mini_bar\"]
+[lua.bindings]
+bpm = \"number\"
+\"state.label\" = \"string\"
+items = \"list\"
+";
+        let manifest = PackageManifest::parse(valid).unwrap();
+        let lua = manifest.lua.unwrap();
+        assert_eq!(lua.components, vec!["meter", "mini_bar"]);
+        assert_eq!(lua.bindings.get("items").map(String::as_str), Some("list"));
+
+        let bad_kind = valid.replace("items = \"list\"", "items = \"bogus\"");
+        assert!(PackageManifest::parse(&bad_kind).is_err());
+
+        let bad_key = valid.replace("bpm = \"number\"", "\"Bad.Key\" = \"number\"");
+        assert!(PackageManifest::parse(&bad_key).is_err());
+
+        let dup_comp = valid.replace("[\"meter\", \"mini_bar\"]", "[\"meter\", \"meter\"]");
+        assert!(PackageManifest::parse(&dup_comp).is_err());
     }
 }

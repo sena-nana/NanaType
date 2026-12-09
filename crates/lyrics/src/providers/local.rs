@@ -28,6 +28,7 @@ pub fn load_manual_file(path: &Path, track: &TrackMeta) -> Option<LyricCandidate
         has_word_sync: parsed.has_word_sync,
         has_translation: parsed.has_translation,
         has_romaji: parsed.has_romaji,
+        cover_url: None,
         lyrics: parsed,
     })
 }
@@ -106,6 +107,7 @@ pub fn search_local_dir(dir: &Path, track: &TrackMeta) -> Vec<LyricCandidate> {
             has_word_sync: parsed.has_word_sync,
             has_translation: parsed.has_translation,
             has_romaji: parsed.has_romaji,
+            cover_url: None,
             lyrics: parsed,
         });
     }

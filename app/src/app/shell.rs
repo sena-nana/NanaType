@@ -70,6 +70,7 @@ impl SettingsSections {
     pub const LYRICS: Self = Self(1 << 24);
     pub const REDUCED_MOTION: Self = Self(1 << 25);
     pub const LYRICS_SKIN: Self = Self(1 << 26);
+    pub const CUSTOM_OVERLAYS: Self = Self(1 << 27);
 
     pub fn contains(self, other: Self) -> bool {
         (self.0 & other.0) == other.0
@@ -102,8 +103,15 @@ impl SettingsSections {
         if prev.skin.id != next.skin.id {
             s.insert(Self::SKIN);
         }
-        if prev.lyrics.single_line != next.lyrics.single_line {
+        if prev.lyrics.single_line != next.lyrics.single_line
+            || prev.lyrics.display_mode != next.lyrics.display_mode
+            || prev.overlays.lyrics.skin != next.overlays.lyrics.skin
+            || prev.overlays.lyrics.template != next.overlays.lyrics.template
+        {
             s.insert(Self::LYRICS_SKIN);
+        }
+        if prev.overlays.custom != next.overlays.custom {
+            s.insert(Self::CUSTOM_OVERLAYS);
         }
         if body_profile(prev) != body_profile(next) {
             s.insert(Self::SKIN_PROFILE);

@@ -41,6 +41,8 @@ struct NeteaseArtist {
 struct NeteaseAlbum {
     #[serde(default)]
     name: String,
+    #[serde(default, rename = "picUrl")]
+    pic_url: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -159,6 +161,19 @@ fn fetch_song_lyric(
         .as_ref()
         .map(|a| a.name.clone())
         .unwrap_or_default();
+    let cover_url = song
+        .album
+        .as_ref()
+        .and_then(|a| a.pic_url.as_deref())
+        .map(str::trim)
+        .filter(|u| !u.is_empty())
+        .map(|u| {
+            if let Some(rest) = u.strip_prefix("http://") {
+                format!("https://{rest}")
+            } else {
+                u.to_owned()
+            }
+        });
     let has_synced = !parsed.plain_only;
 
     Ok(Some(LyricCandidate {
@@ -172,6 +187,7 @@ fn fetch_song_lyric(
         has_word_sync: parsed.has_word_sync,
         has_translation: parsed.has_translation,
         has_romaji: parsed.has_romaji,
+        cover_url,
         lyrics: parsed,
     }))
 }

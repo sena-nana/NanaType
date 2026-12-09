@@ -222,12 +222,22 @@ pub enum InstallOutcome {
 /// A validated package: its resolved files and, for a skin, the loaded skin.
 pub type Inspected = (Arc<dyn SkinFiles>, Option<LoadedSkin>);
 
+/// Standalone or bundled templates exported by a package with `PackageCapability::Template`.
+#[derive(Debug, Clone)]
+pub struct TemplateBundleEntry {
+    pub package_id: String,
+    pub origin: SkinOrigin,
+    pub templates: BTreeMap<String, Arc<crate::TemplateSpec>>,
+    pub errors: Vec<SkinDiagnostic>,
+}
+
 #[derive(Clone)]
 pub struct SkinRegistry {
     user_dir: Option<PathBuf>,
     app_version: String,
     entries: Vec<SkinEntry>,
     sound_packs: Vec<SoundPackEntry>,
+    templates: Vec<TemplateBundleEntry>,
     packages: Vec<(PackageManifest, SkinOrigin)>,
 }
 
@@ -288,6 +298,7 @@ impl SkinRegistry {
             app_version: app_version.into(),
             entries: Vec::new(),
             sound_packs: Vec::new(),
+            templates: Vec::new(),
             packages: Vec::new(),
         };
         registry.rescan();
@@ -310,6 +321,58 @@ impl SkinRegistry {
     /// The installed sound pack `id`, as of the last scan.
     pub fn sound_pack(&self, id: &str) -> Option<&SoundPackEntry> {
         self.sound_packs.iter().find(|p| p.id == id)
+    }
+
+    /// Installed template bundles, as of the last scan.
+    pub fn template_packages(&self) -> &[TemplateBundleEntry] {
+        &self.templates
+    }
+
+    /// Merged template definitions from all enabled template packages.
+    pub fn external_templates(
+        &self,
+        disabled_packages: &[String],
+    ) -> BTreeMap<String, crate::TemplateSpec> {
+        let mut out = BTreeMap::new();
+        for bundle in &self.templates {
+            if !bundle.errors.is_empty() || disabled_packages.contains(&bundle.package_id) {
+                continue;
+            }
+            for (id, spec) in &bundle.templates {
+                out.insert(id.clone(), (**spec).clone());
+            }
+        }
+        out
+    }
+
+    fn read_template_bundle(
+        &self,
+        package_id: String,
+        origin: SkinOrigin,
+        root: Arc<dyn SkinFiles>,
+    ) -> TemplateBundleEntry {
+        match self
+            .resolve_package(root)
+            .map_err(diagnostics)
+            .and_then(|files| crate::load_templates_bundle(&*files))
+        {
+            Ok(bundle) => TemplateBundleEntry {
+                package_id,
+                origin,
+                templates: bundle
+                    .templates
+                    .into_iter()
+                    .map(|(k, v)| (k, Arc::new(v)))
+                    .collect(),
+                errors: Vec::new(),
+            },
+            Err(errors) => TemplateBundleEntry {
+                package_id,
+                origin,
+                templates: BTreeMap::new(),
+                errors,
+            },
+        }
     }
 
     fn read_sound_pack(
@@ -381,6 +444,9 @@ impl SkinRegistry {
         };
         if package.capabilities.contains(&PackageCapability::Sounds) {
             read_sounds(&*files).map_err(diagnostics)?;
+        }
+        if package.capabilities.contains(&PackageCapability::Template) {
+            crate::load_templates_bundle(&*files)?;
         }
         // Imports validate every declared resource completely; nothing executes.
         let mut references: Vec<String> = package.data.keys().cloned().collect();
@@ -575,17 +641,26 @@ impl SkinRegistry {
     pub fn rescan(&mut self) {
         let mut entries = Vec::new();
         let mut sound_packs = Vec::new();
+        let mut templates = Vec::new();
         let mut packages = Vec::new();
 
         for b in builtins() {
-            if let Ok(package) = PackageManifest::read(&*builtin_files(b)) {
+            let files = builtin_files(b);
+            if let Ok(package) = PackageManifest::read(&*files) {
+                if package.capabilities.contains(&PackageCapability::Template) {
+                    templates.push(self.read_template_bundle(
+                        package.meta.id.clone(),
+                        SkinOrigin::Builtin,
+                        files.clone(),
+                    ));
+                }
                 packages.push((package, SkinOrigin::Builtin));
             }
             // Built-in packages do not change during this process. Keep both
             // their static catalogue and any lazily prepared GPU programs.
             entries.push(match self.entry(&b.id) {
                 Some(entry) => entry.clone(),
-                None => self.describe(b.id.clone(), builtin_files(b), SkinOrigin::Builtin),
+                None => self.describe(b.id.clone(), files, SkinOrigin::Builtin),
             });
         }
 
@@ -638,6 +713,7 @@ impl SkinRegistry {
                 let has_skin =
                     pkg.capabilities.contains(&PackageCapability::Skin) || files.exists(MANIFEST);
                 let has_sounds = pkg.capabilities.contains(&PackageCapability::Sounds);
+                let has_templates = pkg.capabilities.contains(&PackageCapability::Template);
                 let id = pkg.meta.id.clone();
                 let version = pkg.meta.version.clone();
                 let name = pkg.meta.name.clone();
@@ -645,6 +721,13 @@ impl SkinRegistry {
                 packages.push((pkg, origin.clone()));
                 if has_skin {
                     entries.push(self.describe(id.clone(), files.clone(), origin.clone()));
+                }
+                if has_templates {
+                    templates.push(self.read_template_bundle(
+                        id.clone(),
+                        origin.clone(),
+                        files.clone(),
+                    ));
                 }
                 if has_sounds {
                     let (pack, errors) = match self.read_sound_pack(files) {
@@ -670,6 +753,7 @@ impl SkinRegistry {
 
         self.entries = entries;
         self.sound_packs = sound_packs;
+        self.templates = templates;
         self.packages = packages;
     }
 
@@ -1043,5 +1127,55 @@ mod registry_tests {
                 .iter()
                 .all(|b| b.source != BuiltinSource::Embedded)
         );
+    }
+
+    #[test]
+    fn template_packages_load_respect_disable_list_and_fail_closed_when_malformed() {
+        let dir = tempfile::tempdir().unwrap();
+        let pkg_dir = dir.path().join("user.custom_np");
+        fs::create_dir_all(&pkg_dir).unwrap();
+        fs::write(
+            pkg_dir.join(PACKAGE_MANIFEST),
+            "format = 1\nschema = 4\nid = \"user.custom_np\"\nversion = \"1.0.0\"\ncapabilities = [\"template\"]\n",
+        )
+        .unwrap();
+        fs::write(
+            pkg_dir.join(crate::TEMPLATES_MANIFEST),
+            r#"
+[templates."nanatype.now_playing"]
+default_size = [360, 110]
+overscan = 4
+
+[templates."nanatype.now_playing".root]
+kind = "text"
+id = "title"
+text = "{media.title}"
+"#,
+        )
+        .unwrap();
+
+        let registry = SkinRegistry::new(Some(dir.path().to_path_buf()), "1.0.0");
+        assert_eq!(registry.template_packages().len(), 1);
+        assert!(registry.template_packages()[0].errors.is_empty());
+        let active = registry.external_templates(&[]);
+        assert!(active.contains_key(crate::TEMPLATE_NOW_PLAYING));
+        assert!(
+            registry
+                .external_templates(&["user.custom_np".into()])
+                .is_empty()
+        );
+
+        // Malformed templates.toml fails closed on import inspection and records diagnostics on rescan.
+        fs::write(
+            pkg_dir.join(crate::TEMPLATES_MANIFEST),
+            "[templates.\"bad\".root]\nkind = \"unknown_kind\"\n",
+        )
+        .unwrap();
+        let mut project = crate::PackageProject::capture(&DirFiles::new(&pkg_dir)).unwrap();
+        assert!(registry.inspect_project(&mut project).is_err());
+        let bad_reg = SkinRegistry::new(Some(dir.path().to_path_buf()), "1.0.0");
+        assert_eq!(bad_reg.template_packages().len(), 1);
+        assert!(!bad_reg.template_packages()[0].errors.is_empty());
+        assert!(bad_reg.external_templates(&[]).is_empty());
     }
 }

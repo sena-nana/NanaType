@@ -9,6 +9,11 @@ use nanatype_playback::{PacingParams, PunctPauses, TypingSoundRule};
 use serde::{Deserialize, Serialize};
 
 pub const SKIN_SCHEMA: u32 = 3;
+pub const SKIN_SCHEMA_V4: u32 = 4;
+
+pub const fn is_supported_schema(schema: u32) -> bool {
+    schema == SKIN_SCHEMA || schema == SKIN_SCHEMA_V4
+}
 
 /// Localized display strings keyed by BCP-47 tag (`zh-CN`, `en-US`, `ja-JP`).
 pub type Localized = BTreeMap<String, String>;
@@ -2000,14 +2005,53 @@ pub struct Skin {
     /// Where `{ param = … }` placeholders stood, compiled at load.
     #[serde(skip)]
     pub param_sites: std::sync::Arc<[crate::ParamSite]>,
+    /// Universal visual design system (`[design_system]`, Schema 4).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub design_system: Option<crate::DesignSystem>,
+    /// Scene templates declared or overridden by this skin (`[templates.<id>]`, Schema 4).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub templates: BTreeMap<String, crate::TemplateSpec>,
+    /// Resolved universal design system (explicit or lowered from Schema 3).
+    #[serde(skip)]
+    pub resolved_design_system: std::sync::Arc<crate::DesignSystem>,
+    /// Schema 3 lowered standard templates (`nanatype.dialogue`, `nanatype.history`).
+    #[serde(skip)]
+    pub lowered_templates: BTreeMap<String, crate::TemplateSpec>,
     /// The param values this skin currently shows (defaults after load).
     #[serde(skip)]
     pub param_values: std::sync::Arc<BTreeMap<String, crate::Resolved>>,
 }
 
 impl Skin {
+    pub fn effective_design_system(&self) -> &crate::DesignSystem {
+        if let Some(ds) = &self.design_system {
+            ds
+        } else {
+            &self.resolved_design_system
+        }
+    }
+
+    pub fn template_override_explicit(&self, template_id: &str) -> Option<&crate::TemplateSpec> {
+        self.templates.get(template_id).or_else(|| {
+            self.templates
+                .values()
+                .find(|t| t.overrides.as_deref() == Some(template_id))
+        })
+    }
+
+    pub fn template_override(&self, template_id: &str) -> Option<&crate::TemplateSpec> {
+        self.template_override_explicit(template_id)
+            .or_else(|| self.lowered_templates.get(template_id))
+    }
+
     pub fn material_references(&self) -> Vec<(&'static str, &str)> {
         let mut refs = Vec::new();
+        if let Some(ds) = &self.design_system {
+            refs.extend(ds.material_references());
+        }
+        for tmpl in self.templates.values() {
+            refs.extend(tmpl.material_references());
+        }
         if let Some(name) = &self.dialogue.reveal.entrance.material {
             refs.push(("dialogue.reveal.entrance.material", name.as_str()));
         }
@@ -2262,6 +2306,12 @@ impl Skin {
         }
         for s in self.sounds.se.values() {
             out.push(("sounds.se", s.as_str(), FileKind::Sound));
+        }
+        if let Some(ds) = &self.design_system {
+            out.extend(ds.referenced_files());
+        }
+        for tmpl in self.templates.values() {
+            out.extend(tmpl.referenced_files());
         }
         out
     }

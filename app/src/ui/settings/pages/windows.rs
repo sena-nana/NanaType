@@ -376,22 +376,468 @@ fn size_control(ui: Ui, kind: WindowKind) -> AnyView {
     .into_any()
 }
 
-/// The overlay windows, one settings group each.
-pub(super) fn windows(ui: Ui) -> AnyView {
-    crate::ui::kit::sections(
-        OVERLAYS
-            .into_iter()
-            .map(|kind| {
-                let group = window_group(ui, kind);
-                if kind == WindowKind::Danmaku {
-                    widget(Stack::column(0.0))
-                        .visible(move || ui.settings.with(|s| s.history.chat.separate))
-                        .children(group)
-                        .into_any()
-                } else {
-                    group
+fn custom_overlay_template_options(ui: Ui) -> Vec<(String, String)> {
+    let mut ids = vec![
+        nanatype_theme::TEMPLATE_NOW_PLAYING.to_owned(),
+        nanatype_theme::TEMPLATE_LYRICS.to_owned(),
+        nanatype_theme::TEMPLATE_DIALOGUE.to_owned(),
+        nanatype_theme::TEMPLATE_HISTORY.to_owned(),
+    ];
+    ui.skin.with_untracked(|sk| {
+        for id in sk.templates.keys() {
+            if !ids.contains(id) {
+                ids.push(id.clone());
+            }
+        }
+    });
+    ui.external_templates.with_untracked(|ext| {
+        for id in ext.keys() {
+            if !ids.contains(id) {
+                ids.push(id.clone());
+            }
+        }
+    });
+    let locale = ui.locale.get_untracked();
+    let tag = locale.tag();
+    let skin = ui.skin.get_untracked();
+    let external = ui.external_templates.get_untracked();
+    ids.into_iter()
+        .map(|id| {
+            let label = nanatype_theme::resolve_template(&id, &skin, Some(&*external))
+                .and_then(|r| {
+                    r.spec
+                        .name
+                        .get(tag)
+                        .or_else(|| r.spec.name.get("en-US"))
+                        .or_else(|| r.spec.name.values().next())
+                        .cloned()
+                })
+                .filter(|s| !s.is_empty())
+                .map(|n| format!("{n} ({id})"))
+                .unwrap_or_else(|| id.clone());
+            (id, label)
+        })
+        .collect()
+}
+
+fn custom_overlay_group(ui: Ui, custom_id: String, locale: Locale) -> AnyView {
+    let tmpl_opts: Vec<SelectOption> = custom_overlay_template_options(ui)
+        .into_iter()
+        .map(|(v, l)| SelectOption::new(v, l))
+        .collect();
+    let mut skin_opts = vec![SelectOption::new(
+        String::new(),
+        I18N.t_in(locale, "lyrics-skin-override-follow"),
+    )];
+    ui.media.skins.with_untracked(|rows| {
+        for r in rows.iter().filter(|r| r.skin.is_some()) {
+            skin_opts.push(SelectOption::new(r.id.clone(), r.name.clone()));
+        }
+    });
+    let lock_opts: Vec<SelectOption> = select_keys(
+        ui,
+        &[
+            ("interactive", "windows-lock-interactive"),
+            ("locked", "windows-lock-locked-short"),
+        ],
+    )
+    .into_iter()
+    .map(|(v, l)| SelectOption::new(v, l))
+    .collect();
+
+    let cid_vis_r = custom_id.clone();
+    let cid_vis_w = custom_id.clone();
+    let visible_ctl = widget(
+        crate::ui::kit::compact_switch(ui.settings.with_untracked(|s| {
+            s.overlays
+                .custom
+                .iter()
+                .find(|c| c.id == cid_vis_r)
+                .is_some_and(|c| c.overlay.visible)
+        }))
+        .accessible_name(custom_id.clone()),
+    )
+    .bind(move |s: &mut Switch| {
+        s.checked = ui.settings.with(|x| {
+            x.overlays
+                .custom
+                .iter()
+                .find(|c| c.id == cid_vis_r)
+                .is_some_and(|c| c.overlay.visible)
+        });
+    })
+    .on_cx(move |_, e: &ToggleChanged, cx| {
+        let v = e.checked;
+        let cid = cid_vis_w.clone();
+        cx.dispatch_program_all(edit(move |s| {
+            if let Some(c) = s.overlays.custom.iter_mut().find(|c| c.id == cid) {
+                c.overlay.visible = v;
+            }
+        }));
+    })
+    .into_any();
+
+    let cid_tmpl_r = custom_id.clone();
+    let cid_tmpl_w = custom_id.clone();
+    let template_ctl = widget(Stack::row(0.0).width(LengthSpec::Px(field::MD)))
+        .children(
+            widget(
+                Select::new(Some(ui.settings.with_untracked(|s| {
+                    s.overlays
+                        .custom
+                        .iter()
+                        .find(|c| c.id == cid_tmpl_r)
+                        .map(|c| c.template.clone())
+                        .unwrap_or_default()
+                })))
+                .options(tmpl_opts)
+                .accessible_name(ui.now_t("windows-custom-template"))
+                .size(ControlSize::Small),
+            )
+            .bind(move |s: &mut Select| {
+                let v: Arc<str> = ui
+                    .settings
+                    .with(|x| {
+                        x.overlays
+                            .custom
+                            .iter()
+                            .find(|c| c.id == cid_tmpl_r)
+                            .map(|c| c.template.clone())
+                            .unwrap_or_default()
+                    })
+                    .into();
+                if s.value.as_ref() != Some(&v) {
+                    s.value = Some(v);
                 }
             })
-            .collect::<Vec<_>>(),
+            .on_cx(move |_, e: &SelectChanged, cx| {
+                let v = e.value.to_string();
+                let cid = cid_tmpl_w.clone();
+                cx.dispatch_program_all(edit(move |s| {
+                    if let Some(c) = s.overlays.custom.iter_mut().find(|c| c.id == cid) {
+                        c.template = v.clone();
+                    }
+                }));
+            }),
+        )
+        .into_any();
+
+    let cid_skin_r = custom_id.clone();
+    let cid_skin_w = custom_id.clone();
+    let skin_ctl = widget(Stack::row(0.0).width(LengthSpec::Px(field::MD)))
+        .children(
+            widget(
+                Select::new(Some(ui.settings.with_untracked(|s| {
+                    s.overlays
+                        .custom
+                        .iter()
+                        .find(|c| c.id == cid_skin_r)
+                        .and_then(|c| c.overlay.skin.clone())
+                        .unwrap_or_default()
+                })))
+                .options(skin_opts)
+                .accessible_name(ui.now_t("windows-custom-skin"))
+                .size(ControlSize::Small),
+            )
+            .bind(move |s: &mut Select| {
+                let v: Arc<str> = ui
+                    .settings
+                    .with(|x| {
+                        x.overlays
+                            .custom
+                            .iter()
+                            .find(|c| c.id == cid_skin_r)
+                            .and_then(|c| c.overlay.skin.clone())
+                            .unwrap_or_default()
+                    })
+                    .into();
+                if s.value.as_ref() != Some(&v) {
+                    s.value = Some(v);
+                }
+            })
+            .on_cx(move |_, e: &SelectChanged, cx| {
+                let v = e.value.to_string();
+                let cid = cid_skin_w.clone();
+                cx.dispatch_program_all(edit(move |s| {
+                    if let Some(c) = s.overlays.custom.iter_mut().find(|c| c.id == cid) {
+                        c.overlay.skin = (!v.is_empty()).then(|| v.clone());
+                    }
+                }));
+            }),
+        )
+        .into_any();
+
+    let cid_lock_r = custom_id.clone();
+    let cid_lock_w = custom_id.clone();
+    let lock_ctl = widget(Stack::row(0.0).width(LengthSpec::Px(field::MD)))
+        .children(
+            widget(
+                Select::new(Some("interactive".to_owned()))
+                    .options(lock_opts)
+                    .accessible_name(ui.now_t("windows-lock"))
+                    .size(ControlSize::Small),
+            )
+            .bind(move |s: &mut Select| {
+                let v: Arc<str> = ui
+                    .settings
+                    .with(|x| {
+                        x.overlays
+                            .custom
+                            .iter()
+                            .find(|c| c.id == cid_lock_r)
+                            .map(|c| match c.overlay.lock {
+                                Lock::Locked => "locked",
+                                Lock::Interactive => "interactive",
+                            })
+                            .unwrap_or("interactive")
+                    })
+                    .into();
+                if s.value.as_ref() != Some(&v) {
+                    s.value = Some(v);
+                }
+            })
+            .on_cx(move |_, e: &SelectChanged, cx| {
+                let v = e.value.to_string();
+                let cid = cid_lock_w.clone();
+                cx.dispatch_program_all(edit(move |s| {
+                    if let Some(c) = s.overlays.custom.iter_mut().find(|c| c.id == cid) {
+                        c.overlay.lock = if v == "locked" {
+                            Lock::Locked
+                        } else {
+                            Lock::Interactive
+                        };
+                    }
+                }));
+            }),
+        )
+        .into_any();
+
+    let cid_top_r = custom_id.clone();
+    let cid_top_w = custom_id.clone();
+    let top_ctl = widget(
+        crate::ui::kit::compact_switch(ui.settings.with_untracked(|s| {
+            s.overlays
+                .custom
+                .iter()
+                .find(|c| c.id == cid_top_r)
+                .is_some_and(|c| c.overlay.always_on_top)
+        }))
+        .accessible_name(ui.now_t("windows-on-top")),
     )
+    .bind(move |s: &mut Switch| {
+        s.checked = ui.settings.with(|x| {
+            x.overlays
+                .custom
+                .iter()
+                .find(|c| c.id == cid_top_r)
+                .is_some_and(|c| c.overlay.always_on_top)
+        });
+    })
+    .on_cx(move |_, e: &ToggleChanged, cx| {
+        let v = e.checked;
+        let cid = cid_top_w.clone();
+        cx.dispatch_program_all(edit(move |s| {
+            if let Some(c) = s.overlays.custom.iter_mut().find(|c| c.id == cid) {
+                c.overlay.always_on_top = v;
+            }
+        }));
+    })
+    .into_any();
+
+    let cid_del = custom_id.clone();
+    let remove_ctl = widget(
+        Button::new(ui.now_t("windows-custom-remove"))
+            .kind(ButtonKind::Subtle)
+            .size(ControlSize::Small),
+    )
+    .on_cx(move |_, _: &Activate, cx| {
+        let cid = cid_del.clone();
+        cx.dispatch_program_all(edit(move |s| {
+            s.overlays.custom.retain(|c| c.id != cid);
+        }));
+    })
+    .into_any();
+
+    let cid_lbl = custom_id.clone();
+    let overlay_label = ui.settings.with_untracked(|s| {
+        s.overlays
+            .custom
+            .iter()
+            .find(|c| c.id == cid_lbl)
+            .map(|c| c.label.trim().to_owned())
+            .filter(|l| !l.is_empty())
+            .unwrap_or_else(|| cid_lbl.clone())
+    });
+    let cid_lbl_bind = custom_id.clone();
+    let title_text = widget(Text::new(overlay_label.clone()).style(Type::Strong.style())).bind(
+        move |t: &mut Text| {
+            let next = ui.settings.with(|s| {
+                s.overlays
+                    .custom
+                    .iter()
+                    .find(|c| c.id == cid_lbl_bind)
+                    .map(|c| c.label.trim().to_owned())
+                    .filter(|l| !l.is_empty())
+                    .unwrap_or_else(|| cid_lbl_bind.clone())
+            });
+            if t.value != next {
+                t.value = next;
+            }
+        },
+    );
+    let title_left = if overlay_label != custom_id {
+        widget(
+            Stack::row(0.0)
+                .gap_step(gap::step::TIGHT)
+                .align(AlignSpec::Center),
+        )
+        .children((title_text, crate::ui::kit::mono_tag(&custom_id)))
+        .into_any()
+    } else {
+        title_text.into_any()
+    };
+
+    let rows = vec![
+        Row::inset(
+            widget(
+                Stack::row(0.0)
+                    .padding_step(
+                        crate::ui::kit::inset::step::CARD,
+                        crate::ui::kit::inset::step::COMPACT_ROW_Y,
+                    )
+                    .justify(JustifySpec::SpaceBetween)
+                    .align(AlignSpec::Center)
+                    .width(LengthSpec::Fill),
+            )
+            .children((title_left, remove_ctl))
+            .into_any(),
+        ),
+        row(ui, "windows-visible", None, visible_ctl),
+        row(ui, "windows-custom-template", None, template_ctl),
+        row(ui, "windows-custom-skin", None, skin_ctl),
+        row(ui, "windows-lock", None, lock_ctl),
+        row(ui, "windows-on-top", None, top_ctl),
+    ];
+    widget(Stack::column(0.0))
+        .children(crate::ui::kit::rows(rows))
+        .into_any()
+}
+
+fn custom_overlays_section(ui: Ui) -> AnyView {
+    let add_btn = widget(
+        Button::new(ui.now_t("windows-custom-add"))
+            .kind(ButtonKind::Subtle)
+            .size(ControlSize::Small),
+    )
+    .bind(move |b: &mut Button| {
+        b.disabled = ui
+            .settings
+            .with(|s| s.overlays.custom.len() >= nanatype_settings::MAX_CUSTOM_OVERLAYS);
+    })
+    .on_cx(|_, _: &Activate, cx| {
+        cx.dispatch_program_all(edit(|s| {
+            if s.overlays.custom.len() >= nanatype_settings::MAX_CUSTOM_OVERLAYS {
+                return;
+            }
+            let mut n = 1_usize;
+            let id = loop {
+                let candidate = format!("scene-{n}");
+                if !s.overlays.custom.iter().any(|c| c.id == candidate) {
+                    break candidate;
+                }
+                n += 1;
+            };
+            s.overlays.custom.push(nanatype_settings::SceneOverlayConfig {
+                id: id.clone(),
+                label: id,
+                template: nanatype_theme::TEMPLATE_NOW_PLAYING.to_owned(),
+                overlay: nanatype_settings::OverlaySettings {
+                    visible: true,
+                    ..Default::default()
+                },
+                ..Default::default()
+            });
+        }));
+    })
+    .into_any();
+
+    let list_row = Row::inset(dynamic(
+        move || {
+            let ids: Vec<String> = ui
+                .settings
+                .with(|s| s.overlays.custom.iter().map(|c| c.id.clone()).collect());
+            let skins_ptr = ui.media.skins.with(|r| Arc::as_ptr(&r) as usize);
+            let ext_ptr = ui.external_templates.with(|e| Arc::as_ptr(&e) as usize);
+            let skin_ptr = ui.skin.with(|sk| Arc::as_ptr(&sk) as usize);
+            (ids, skins_ptr, ext_ptr, skin_ptr, ui.locale.get())
+        },
+        move |&(ref ids, _, _, _, locale)| {
+            if ids.is_empty() {
+                return widget(
+                    Stack::row(0.0).padding_step(
+                        crate::ui::kit::inset::step::CARD,
+                        crate::ui::kit::inset::step::COMPACT_ROW_Y,
+                    ),
+                )
+                .children(widget(
+                    Text::new(I18N.t_in(locale, "windows-custom-empty"))
+                        .style(Type::Small.style())
+                        .color(SemanticColorRole::Muted),
+                ))
+                .into_any();
+            }
+            let mut cards: Vec<AnyView> = Vec::with_capacity(ids.len() * 2);
+            for (idx, cid) in ids.iter().enumerate() {
+                if idx > 0 {
+                    cards.push(crate::ui::kit::divider());
+                }
+                cards.push(custom_overlay_group(ui, cid.clone(), locale));
+            }
+            widget(
+                Stack::column(0.0)
+                    .gap_step(gap::step::CONTROL)
+                    .padding_step(
+                        crate::ui::kit::inset::step::CARD,
+                        crate::ui::kit::inset::step::COMPACT_ROW_Y,
+                    )
+                    .width(LengthSpec::Fill),
+            )
+            .children(cards)
+            .into_any()
+        },
+    ));
+
+    section(
+        ui,
+        "windows-custom-section",
+        vec![
+            row(
+                ui,
+                "windows-custom-add-row",
+                Some("windows-custom-add-hint"),
+                add_btn,
+            ),
+            list_row,
+        ],
+    )
+}
+
+/// The overlay windows, one settings group each.
+pub(super) fn windows(ui: Ui) -> AnyView {
+    let mut groups: Vec<AnyView> = OVERLAYS
+        .into_iter()
+        .map(|kind| {
+            let group = window_group(ui, kind);
+            if kind == WindowKind::Danmaku {
+                widget(Stack::column(0.0))
+                    .visible(move || ui.settings.with(|s| s.history.chat.separate))
+                    .children(group)
+                    .into_any()
+            } else {
+                group
+            }
+        })
+        .collect();
+    groups.push(custom_overlays_section(ui));
+    crate::ui::kit::sections(groups)
 }

@@ -28,6 +28,7 @@ pub mod preview;
 pub mod quick;
 pub mod quote;
 pub mod rich;
+pub mod scene;
 pub mod settings;
 pub mod shader_effects;
 mod shader_guard;

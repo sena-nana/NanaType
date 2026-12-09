@@ -12,13 +12,14 @@ use nanatype_model::{
     Document, Entrance, EntranceKind, Inline, Paragraph, Rgba8, Size, Speaker, Style, TextRun,
 };
 use nanatype_settings::{
-    LyricsInterludeBehavior, LyricsNoLyricsBehavior, LyricsRevealMode, LyricsSecondaryLine,
-    LyricsSettings, Settings,
+    LyricsDisplayMode, LyricsInterludeBehavior, LyricsNoLyricsBehavior, LyricsRevealMode,
+    LyricsSecondaryLine, LyricsSettings, Settings,
 };
 
 use super::App;
 use crate::clock;
 use crate::msg::{LyricsMsg, Msg};
+use crate::ui::scene::{LyricLineItem, LyricsSceneState, MediaSceneState};
 
 const SEEK_REDRAW_TOLERANCE_MS: u64 = 450;
 
@@ -79,6 +80,14 @@ pub struct LyricsController {
     pause_since_ms: Option<u64>,
     revision: u64,
     last_rendered: Option<RenderedSignature>,
+    last_track_hash: Option<String>,
+    track_changed_ms: u64,
+    cached_cover_hash: Option<String>,
+    cached_cover_url: Option<String>,
+    cached_cover_accent: Option<Rgba8>,
+    cached_cover_texture: Option<Arc<nanatype_theme::ShaderTexture>>,
+    last_broadcast_media: Option<(Option<String>, PlaybackState, bool)>,
+    last_broadcast_lyric: Option<(String, String, bool)>,
 }
 
 impl LyricsController {
@@ -103,6 +112,14 @@ impl LyricsController {
             pause_since_ms: None,
             revision: 0,
             last_rendered: None,
+            last_track_hash: None,
+            track_changed_ms: 0,
+            cached_cover_hash: None,
+            cached_cover_url: None,
+            cached_cover_accent: None,
+            cached_cover_texture: None,
+            last_broadcast_media: None,
+            last_broadcast_lyric: None,
         }
     }
 }
@@ -415,6 +432,12 @@ impl App {
             }
         }
 
+        let mut active_index: Option<usize> = None;
+        let mut is_interlude = false;
+        let mut scene_current = String::new();
+        let mut scene_secondary = String::new();
+        let mut scene_next = String::new();
+
         let content = if hidden_by_state {
             RenderContent::Empty
         } else if let Some(track) = snap.track.as_ref() {
@@ -427,6 +450,7 @@ impl App {
 
             match resolve_timeline(&snap, now_wall, cfg.interlude_gap_ms) {
                 Some(TimelinePosition::Line {
+                    index,
                     line,
                     next,
                     lyric_pos_ms,
@@ -434,6 +458,7 @@ impl App {
                     next_transition_in_ms,
                     ..
                 }) => {
+                    active_index = Some(index);
                     if snap.timeline.status == PlaybackState::Playing
                         && let Some(wait_ms) = next_transition_in_ms
                     {
@@ -443,10 +468,12 @@ impl App {
                     }
                     let primary = line.text.trim();
                     if primary.is_empty() {
+                        is_interlude = true;
                         match cfg.interlude {
                             LyricsInterludeBehavior::Hide => RenderContent::Empty,
                             LyricsInterludeBehavior::MusicNote => {
                                 active_line_text = "♪ …".to_owned();
+                                scene_current = active_line_text.clone();
                                 RenderContent::Static {
                                     primary: "♪ …".to_owned(),
                                     speaker: speaker_label,
@@ -454,6 +481,12 @@ impl App {
                             }
                         }
                     } else {
+                        let scene_sec =
+                            secondary_text(cfg.secondary_line, false, line, next).map(str::to_owned);
+                        scene_current = primary.to_owned();
+                        scene_secondary = scene_sec.unwrap_or_default();
+                        scene_next = next.map(|n| n.text.trim().to_owned()).unwrap_or_default();
+
                         let secondary = secondary_text(cfg.secondary_line, single_line, line, next)
                             .map(str::to_owned);
                         active_line_text = primary.to_owned();
@@ -471,6 +504,7 @@ impl App {
                     TimelinePosition::Intro { until_ms, .. }
                     | TimelinePosition::Interlude { until_ms, .. },
                 ) => {
+                    is_interlude = true;
                     if snap.timeline.status == PlaybackState::Playing {
                         let wall_wait = ((until_ms as f64 / rate).ceil() as u64).clamp(16, 15_000);
                         next_wake_ms =
@@ -480,6 +514,7 @@ impl App {
                         LyricsInterludeBehavior::Hide => RenderContent::Empty,
                         LyricsInterludeBehavior::MusicNote => {
                             active_line_text = "♪ …".to_owned();
+                            scene_current = active_line_text.clone();
                             RenderContent::Static {
                                 primary: "♪ …".to_owned(),
                                 speaker: speaker_label,
@@ -508,11 +543,187 @@ impl App {
             RenderContent::Empty
         };
 
+        if cfg.display_mode == LyricsDisplayMode::NowPlaying
+            && !hidden_by_state
+            && snap.timeline.status == PlaybackState::Playing
+            && snap.track.is_some()
+        {
+            next_wake_ms = Some(next_wake_ms.map_or(500, |w| w.min(500)));
+        }
+
         if let Some(wait_ms) = next_wake_ms {
             self.session.scheduler.post_after(
                 Duration::from_millis(wait_ms),
                 Msg::Lyrics(LyricsMsg::Tick(tick_gen)),
             );
+        }
+
+        // Update cover cache and scene state signals for universal template scenes.
+        match snap.artwork.as_ref() {
+            Some(art) => {
+                if self.session.lyrics.cached_cover_hash.as_deref() != Some(art.hash.as_str()) {
+                    self.session.lyrics.cached_cover_hash = Some(art.hash.clone());
+                    self.session.lyrics.cached_cover_url =
+                        crate::media::global().and_then(|m| m.cover_bytes_url(&art.mime, &art.bytes));
+                    self.session.lyrics.cached_cover_accent =
+                        crate::media::extract_dominant_accent(&art.bytes);
+                    self.session.lyrics.cached_cover_texture =
+                        crate::media::decode_cover_shader_texture(&art.bytes, 512);
+                }
+            }
+            None => {
+                self.session.lyrics.cached_cover_hash = None;
+                self.session.lyrics.cached_cover_url = None;
+                self.session.lyrics.cached_cover_accent = None;
+                self.session.lyrics.cached_cover_texture = None;
+            }
+        }
+
+        let cur_track_hash = snap.track_key.as_ref().map(|k| k.hash.as_str());
+        if cur_track_hash != self.session.lyrics.last_track_hash.as_deref() {
+            self.session.lyrics.last_track_hash = cur_track_hash.map(str::to_owned);
+            self.session.lyrics.track_changed_ms = now_mono;
+        }
+
+        let has_track = !hidden_by_state && snap.track.is_some();
+        let duration_ms = snap
+            .timeline
+            .duration_ms
+            .or_else(|| snap.track.as_ref().and_then(|t| t.duration_ms))
+            .unwrap_or(0);
+        let position_ms = if has_track {
+            snap.timeline.position_at(now_wall)
+        } else {
+            0
+        };
+        let progress = if duration_ms > 0 {
+            (position_ms as f32 / duration_ms as f32).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let media_scene = Arc::new(if let Some(track) = snap.track.as_ref().filter(|_| has_track) {
+            MediaSceneState {
+                has_track: true,
+                title: track.title.clone(),
+                artist: track.artist.clone(),
+                album: track.album.clone(),
+                app_name: snap.active_app_name.clone().unwrap_or_default(),
+                status: snap.timeline.status,
+                playing: snap.timeline.status == PlaybackState::Playing,
+                paused: snap.timeline.status == PlaybackState::Paused,
+                position_ms,
+                duration_ms,
+                progress,
+                has_cover: self.session.lyrics.cached_cover_url.is_some(),
+                cover_url: self.session.lyrics.cached_cover_url.clone(),
+                cover_hash: self.session.lyrics.cached_cover_hash.clone(),
+                cover_accent: self.session.lyrics.cached_cover_accent,
+                cover_texture: self.session.lyrics.cached_cover_texture.clone(),
+                track_changed_ms: self.session.lyrics.track_changed_ms,
+            }
+        } else {
+            MediaSceneState::default()
+        });
+        self.ui.media_scene.set_if_changed(Arc::clone(&media_scene));
+
+        let lyrics_scene = Arc::new(if has_track {
+            let cand = snap.active_candidate();
+            let has_synced = cand.is_some_and(|c| c.has_synced);
+            let has_lyrics = cand.is_some_and(|c| !c.lyrics.lines.is_empty());
+            let lines_vec = if let Some(c) = cand {
+                let total = c.lyrics.lines.len();
+                let center = active_index.unwrap_or(0);
+                let start = center.saturating_sub(2);
+                let end = (center + 5).min(total);
+                c.lyrics.lines[start..end]
+                    .iter()
+                    .enumerate()
+                    .map(|(offset, l)| {
+                        let idx = start + offset;
+                        let next_l = c.lyrics.lines.get(idx + 1);
+                        LyricLineItem {
+                            text: l.text.trim().to_owned(),
+                            secondary: secondary_text(cfg.secondary_line, false, l, next_l)
+                                .unwrap_or_default()
+                                .to_owned(),
+                            active: active_index == Some(idx),
+                            past: active_index.is_some_and(|a| idx < a),
+                            index: idx,
+                        }
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            LyricsSceneState {
+                has_lyrics,
+                has_synced,
+                has_secondary: !scene_secondary.is_empty(),
+                is_interlude,
+                current: scene_current,
+                secondary: scene_secondary,
+                next: scene_next,
+                lines: Arc::new(lines_vec),
+            }
+        } else {
+            LyricsSceneState::default()
+        });
+        self.ui
+            .lyrics_scene
+            .set_if_changed(Arc::clone(&lyrics_scene));
+
+        if self.integrations.plugins.has_running() {
+            let media_sig = (
+                media_scene
+                    .has_track
+                    .then(|| snap.track_key.as_ref().map(|k| k.hash.clone()))
+                    .flatten(),
+                media_scene.status,
+                media_scene.has_cover,
+            );
+            if self.session.lyrics.last_broadcast_media.as_ref() != Some(&media_sig) {
+                self.session.lyrics.last_broadcast_media = Some(media_sig);
+                let status_str = match media_scene.status {
+                    PlaybackState::Playing => "playing",
+                    PlaybackState::Paused => "paused",
+                    PlaybackState::Stopped => "stopped",
+                };
+                self.integrations.plugins.broadcast(
+                    serde_json::json!({
+                        "type": "media_update",
+                        "has_track": media_scene.has_track,
+                        "title": media_scene.title,
+                        "artist": media_scene.artist,
+                        "album": media_scene.album,
+                        "app_name": media_scene.app_name,
+                        "status": status_str,
+                        "playing": media_scene.playing,
+                        "duration_ms": media_scene.duration_ms,
+                        "has_cover": media_scene.has_cover,
+                    }),
+                    self.ui,
+                );
+            }
+            let lyric_sig = (
+                lyrics_scene.current.clone(),
+                lyrics_scene.secondary.clone(),
+                lyrics_scene.is_interlude,
+            );
+            if self.session.lyrics.last_broadcast_lyric.as_ref() != Some(&lyric_sig) {
+                self.session.lyrics.last_broadcast_lyric = Some(lyric_sig);
+                self.integrations.plugins.broadcast(
+                    serde_json::json!({
+                        "type": "lyric_line",
+                        "text": lyrics_scene.current,
+                        "secondary": lyrics_scene.secondary,
+                        "is_interlude": lyrics_scene.is_interlude,
+                    }),
+                    self.ui,
+                );
+            }
+        } else {
+            self.session.lyrics.last_broadcast_media = None;
+            self.session.lyrics.last_broadcast_lyric = None;
         }
 
         let ui_state = Arc::new(build_ui_state(cfg.enabled, &snap, active_line_text));

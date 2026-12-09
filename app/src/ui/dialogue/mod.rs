@@ -20,20 +20,308 @@ pub use track::{
     frame_demand,
 };
 
-/// The local display window's dialogue box and plugin views.
+/// Merge template defaults, optional preset / lyrics flags, and per-overlay overrides.
+pub(crate) fn build_scene_params(
+    spec: &nanatype_theme::TemplateSpec,
+    preset: Option<&str>,
+    show_secondary: Option<bool>,
+    single_line: Option<bool>,
+    overrides: &std::collections::BTreeMap<String, nanatype_model::ParamValue>,
+) -> std::sync::Arc<std::collections::BTreeMap<String, nanatype_model::ParamValue>> {
+    use nanatype_model::ParamValue;
+
+    let mut params: std::collections::BTreeMap<String, ParamValue> = spec
+        .params
+        .iter()
+        .filter_map(|(k, p)| Some((k.clone(), p.default.clone()?)))
+        .collect();
+    if let Some(preset_name) = preset
+        && let Some(preset_spec) = spec.presets.get(preset_name)
+    {
+        for (k, v) in &preset_spec.values {
+            params.insert(k.clone(), v.clone());
+        }
+    }
+    if let Some(sec) = show_secondary
+        && spec.params.contains_key("show_secondary")
+    {
+        params.insert("show_secondary".to_owned(), ParamValue::Bool(sec));
+    }
+    if let Some(single) = single_line
+        && spec.params.contains_key("mode")
+    {
+        params.insert(
+            "mode".to_owned(),
+            ParamValue::Text(if single { "single" } else { "scroll" }.to_owned()),
+        );
+    }
+    for (k, v) in overrides {
+        params.insert(k.clone(), v.clone());
+    }
+    std::sync::Arc::new(params)
+}
+
+/// The local display window's dialogue box (or explicit Schema 4 scene template)
+/// and plugin views.
 pub fn display_window(ui: super::Ui) -> impl nana_ui::runtime::view::IntoView {
+    use std::sync::Arc;
+
     use nana_ui::runtime::Stack;
-    use nana_ui::runtime::view::widget;
+    use nana_ui::runtime::view::{IntoView, dynamic, signal, widget};
+    use nanatype_theme::{TEMPLATE_DIALOGUE, resolve_template};
 
     widget(Stack::column(0.)).children((
-        dialogue_box(*ui, Source::Display, None),
+        dynamic(
+            move || {
+                let (tmpl, params, single_line, vertical) = ui.settings.with(|s| {
+                    let skin_vert = ui
+                        .skin
+                        .with(|sk| crate::canvas::Canvas::Display.vertical_text(s, &sk));
+                    (
+                        s.overlays.display.template.clone(),
+                        s.overlays.display.template_params.clone(),
+                        s.skin.single_line,
+                        skin_vert,
+                    )
+                });
+                let skin_ptr = ui.skin.with(|sk| Arc::as_ptr(&sk) as usize);
+                let ext_ptr = ui.external_templates.with(|et| Arc::as_ptr(&et) as usize);
+                (tmpl, params, single_line, vertical, skin_ptr, ext_ptr)
+            },
+            move |&(ref overlay_tmpl, ref overlay_params, single_line, vertical, _, _)| {
+                let skin = ui.skin.get();
+                let explicit_skin = skin.template_override_explicit(TEMPLATE_DIALOGUE).is_some();
+                let target_id = overlay_tmpl
+                    .as_deref()
+                    .filter(|id| !id.is_empty())
+                    .or(explicit_skin.then_some(TEMPLATE_DIALOGUE));
+                if let Some(tid) = target_id {
+                    let external = ui.external_templates.get();
+                    if let Some(resolved) = resolve_template(tid, &skin, Some(&*external)) {
+                        let tmpl = Arc::new(resolved.spec.clone());
+                        let params = build_scene_params(
+                            &tmpl,
+                            None,
+                            None,
+                            Some(single_line),
+                            overlay_params,
+                        );
+                        return super::scene::render_scene(super::scene::SceneInput {
+                            stage: *ui,
+                            skin,
+                            template: tmpl,
+                            params,
+                            urls: ui.asset_urls.get(),
+                            media: ui.media_scene,
+                            lyrics: ui.lyrics_scene,
+                            display: ui.display,
+                            history: ui.history,
+                            partner: ui.partner_scene,
+                            size: ui.display_size,
+                            single_line: signal(single_line),
+                            is_vertical: signal(vertical),
+                        });
+                    }
+                }
+                dialogue_box(*ui, Source::Display, None)
+            },
+        )
+        .into_any(),
         super::plugins::mounted(ui, nanatype_plugins::Mount::Display),
     ))
 }
 
-/// The independent lyrics window's dialogue box.
+/// The independent lyrics window's dialogue box or declarative scene template.
 pub fn lyrics_window(ui: super::Ui) -> impl nana_ui::runtime::view::IntoView {
-    dialogue_box(ui.lyrics_display(), Source::Display, None)
+    use std::sync::Arc;
+
+    use nana_ui::runtime::view::{IntoView, dynamic, signal};
+    use nanatype_settings::{LyricsDisplayMode, LyricsSecondaryLine};
+
+    dynamic(
+        move || {
+            let skin = ui.lyrics_skin.get();
+            let (
+                display_mode,
+                preset,
+                show_secondary,
+                single_line,
+                vertical,
+                overlay_template,
+                overlay_params,
+            ) = ui.settings.with(|s| {
+                (
+                    s.lyrics.display_mode,
+                    s.lyrics.now_playing_preset.clone(),
+                    s.lyrics.secondary_line != LyricsSecondaryLine::Off,
+                    s.lyrics.single_line.resolve(s.skin.single_line),
+                    crate::canvas::Canvas::Lyrics.vertical_text(s, &skin),
+                    s.overlays.lyrics.template.clone(),
+                    s.overlays.lyrics.template_params.clone(),
+                )
+            });
+            let skin_ptr = Arc::as_ptr(&skin) as usize;
+            let ext_ptr = ui.external_templates.with(|et| Arc::as_ptr(&et) as usize);
+            let urls_ptr = ui.lyrics_urls.with(|u| Arc::as_ptr(&u) as usize);
+            (
+                display_mode,
+                preset,
+                show_secondary,
+                single_line,
+                vertical,
+                overlay_template,
+                overlay_params,
+                skin_ptr,
+                ext_ptr,
+                urls_ptr,
+            )
+        },
+        move |&(
+            display_mode,
+            ref preset,
+            show_secondary,
+            single_line,
+            vertical,
+            _,
+            ref overlay_params,
+            _,
+            _,
+            _,
+        )| {
+            let skin = ui.lyrics_skin.get();
+            let external = ui.external_templates.get();
+            let resolved = ui.settings.with(|s| {
+                crate::canvas::resolve_lyrics_template(s, &skin, Some(&*external))
+            });
+            let Some(resolved) = resolved else {
+                return dialogue_box(ui.lyrics_display(), Source::Display, None).into_any();
+            };
+
+            let preset_opt = (display_mode == LyricsDisplayMode::NowPlaying).then_some(preset.as_str());
+            let mode_opt = (display_mode == LyricsDisplayMode::Lyrics).then_some(single_line);
+            let params = build_scene_params(
+                &resolved.spec,
+                preset_opt,
+                Some(show_secondary),
+                mode_opt,
+                overlay_params,
+            );
+            let template = Arc::new(resolved.spec.clone());
+
+            super::scene::render_scene(super::scene::SceneInput {
+                stage: ui.lyrics_display(),
+                skin,
+                template,
+                params,
+                urls: ui.lyrics_urls.get(),
+                media: ui.media_scene,
+                lyrics: ui.lyrics_scene,
+                display: ui.lyrics_display,
+                history: ui.history,
+                partner: ui.partner_scene,
+                size: ui.lyrics_size,
+                single_line: signal(single_line),
+                is_vertical: signal(vertical),
+            })
+        },
+    )
+}
+
+/// A dynamic custom scene overlay window driven by `settings.overlays.custom`.
+pub fn custom_overlay_window(
+    ui: super::Ui,
+    custom_id: String,
+) -> impl nana_ui::runtime::view::IntoView {
+    use std::sync::Arc;
+
+    use nana_ui::runtime::{SizeChanged, Stack};
+    use nana_ui::runtime::view::{IntoView, dynamic, signal, widget};
+    use nanatype_settings::CaptureBackground;
+    use nanatype_theme::resolve_template;
+
+    let size_sig = signal([420.0_f32, 140.0]);
+    let cid_key = custom_id.clone();
+    let cid_build = custom_id;
+
+    dynamic(
+        move || {
+            let cfg = ui
+                .settings
+                .with(|s| s.overlays.custom.iter().find(|c| c.id == cid_key).cloned());
+            let ext_ptr = ui.external_templates.with(|et| Arc::as_ptr(&et) as usize);
+            let skin_ptr = ui.custom_overlay_skins.with(|m| {
+                m.get(&cid_key)
+                    .map(|(sk, urls)| (Arc::as_ptr(sk) as usize, Arc::as_ptr(urls) as usize))
+            });
+            let main_ptr = ui.skin.with(|sk| Arc::as_ptr(&sk) as usize);
+            let urls_ptr = ui.asset_urls.with(|u| Arc::as_ptr(&u) as usize);
+            (cfg, ext_ptr, skin_ptr, main_ptr, urls_ptr)
+        },
+        move |(cfg, _, _, _, _)| {
+            let Some(cfg) = cfg.as_ref() else {
+                return widget(Stack::column(0.0)).into_any();
+            };
+            let (skin, urls) = ui
+                .custom_overlay_skins
+                .with_untracked(|m| m.get(&cid_build).cloned())
+                .unwrap_or_else(|| (ui.skin.get(), ui.asset_urls.get()));
+            let external = ui.external_templates.get();
+            let Some(resolved) = resolve_template(&cfg.template, &skin, Some(&*external)) else {
+                return widget(Stack::column(0.0)).into_any();
+            };
+            let initial_size = cfg.overlay.size.unwrap_or_else(|| {
+                let pad = resolved.spec.overscan * 2.0;
+                [
+                    resolved.spec.default_size[0] + pad,
+                    resolved.spec.default_size[1] + pad,
+                ]
+            });
+            size_sig.set_if_changed(
+                ui.custom_overlay_sizes
+                    .with_untracked(|s| s.get(&cid_build).copied())
+                    .unwrap_or(initial_size),
+            );
+            let params = build_scene_params(
+                &resolved.spec,
+                None,
+                None,
+                None,
+                &cfg.overlay.template_params,
+            );
+            let tmpl = Arc::new(resolved.spec.clone());
+            let bg = match cfg.overlay.background {
+                CaptureBackground::Transparent => None,
+                CaptureBackground::Chroma { color } => Some(color),
+            };
+            let vertical = cfg.overlay.vertical_text && skin.dialogue.responsive.is_some();
+            let scene = super::scene::render_scene(super::scene::SceneInput {
+                stage: *ui,
+                skin,
+                template: tmpl,
+                params,
+                urls,
+                media: ui.media_scene,
+                lyrics: ui.lyrics_scene,
+                display: ui.display,
+                history: ui.history,
+                partner: ui.partner_scene,
+                size: size_sig,
+                single_line: signal(false),
+                is_vertical: signal(vertical),
+            });
+            widget(Stack::fill_column(0.0).with_layout(move |l| {
+                if let Some(color) = bg {
+                    l.paint_colors.background =
+                        Some(nana_ui_core::PaintColor::srgb(super::c(color)));
+                }
+            }))
+            .on(move |e: &SizeChanged| {
+                size_sig.set_if_changed([e.width, e.height]);
+            })
+            .children(scene)
+            .into_any()
+        },
+    )
 }
 
 #[cfg(test)]

@@ -2,7 +2,7 @@
 //! signals, so the input preview, the typewriter and the history list always
 //! agree on how a line looks.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, LazyLock};
 
 use crate::i18n::{Arg, I18n, Locale};
@@ -10,7 +10,7 @@ use nana_ui::runtime::view::{Computed, NodeRef, Signal, computed, node_ref, sign
 use nanatype_core::{DisplayView, HistoryRow};
 use nanatype_model::{Document, Entrance, EntranceKind};
 use nanatype_settings::Settings;
-use nanatype_theme::Skin;
+use nanatype_theme::{Skin, TemplateSpec};
 
 use crate::canvas::Canvas;
 
@@ -138,6 +138,7 @@ pub struct Stage {
     pub text_area_height: Signal<f32>,
     /// Independent display track signals for the Lyrics window (`Canvas::Lyrics`).
     pub lyrics_skin: Signal<Arc<Skin>>,
+    pub lyrics_urls: Signal<Arc<HashMap<String, String>>>,
     pub lyrics_display: Signal<Arc<DisplayView>>,
     pub lyrics_track: super::dialogue::DisplayTrackState,
     pub lyrics_now: Signal<u64>,
@@ -146,6 +147,16 @@ pub struct Stage {
     pub lyrics_text_node: NodeRef,
     pub lyrics_text_port: NodeRef,
     pub lyrics_text_scroll: Signal<super::overflow::Scroll>,
+    /// Per-custom-overlay resolved skins & URLs (`id` -> `(skin, asset_urls)`).
+    pub custom_overlay_skins: Signal<Arc<HashMap<String, (Arc<Skin>, Arc<HashMap<String, String>>)>>>,
+    /// Last measured logical sizes for open dynamic custom overlays.
+    pub custom_overlay_sizes: Signal<Arc<HashMap<String, [f32; 2]>>>,
+    /// Live media, lyrics & partner data contexts for universal scene templates.
+    pub media_scene: Signal<Arc<super::scene::MediaSceneState>>,
+    pub lyrics_scene: Signal<Arc<super::scene::LyricsSceneState>>,
+    pub partner_scene: Signal<Arc<super::scene::PartnerSceneState>>,
+    /// Merged scene templates from enabled external template packages.
+    pub external_templates: Signal<Arc<BTreeMap<String, TemplateSpec>>>,
     /// Views the running plugins mount on the display and history.
     pub plugin_views: Signal<Arc<HashMap<String, nanatype_plugins::PluginUpdate>>>,
 }
@@ -233,6 +244,7 @@ impl Stage {
             display_size: signal([0.0; 2]),
             text_area_height: signal(0.),
             lyrics_skin: signal(skin),
+            lyrics_urls: signal(Arc::new(HashMap::new())),
             lyrics_display: signal(lyrics_view),
             lyrics_track,
             lyrics_now: signal(crate::clock::now_ms()),
@@ -241,6 +253,12 @@ impl Stage {
             lyrics_text_node: node_ref(),
             lyrics_text_port: node_ref(),
             lyrics_text_scroll: signal(super::overflow::Scroll::default()),
+            custom_overlay_skins: signal(Arc::new(HashMap::new())),
+            custom_overlay_sizes: signal(Arc::new(HashMap::new())),
+            media_scene: signal(Arc::new(super::scene::MediaSceneState::default())),
+            lyrics_scene: signal(Arc::new(super::scene::LyricsSceneState::default())),
+            partner_scene: signal(Arc::new(super::scene::PartnerSceneState::default())),
+            external_templates: signal(Arc::new(BTreeMap::new())),
             plugin_views: signal(Arc::new(HashMap::new())),
         }
     }
@@ -267,6 +285,7 @@ impl Stage {
         Self {
             display_canvas: Canvas::Lyrics,
             skin: self.lyrics_skin,
+            asset_urls: self.lyrics_urls,
             display: self.lyrics_display,
             track: self.lyrics_track,
             now: self.lyrics_now,

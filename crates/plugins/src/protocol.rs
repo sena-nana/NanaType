@@ -1,5 +1,5 @@
-use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use std::collections::{BTreeMap, BTreeSet};
 
 pub const MAX_MESSAGE_BYTES: usize = 256 * 1024;
 pub const MAX_SCRIPT_BYTES: usize = 128 * 1024;
@@ -20,6 +20,92 @@ pub const MAX_DATA_QUERY_BYTES: usize = 1024;
 pub const MAX_LOG_LINES: usize = 16;
 /// Bytes of one `nana.log` message.
 pub const MAX_LOG_BYTES: usize = 512;
+/// Maximum plugin-exported binding entries per update.
+pub const MAX_PLUGIN_BINDINGS: usize = 64;
+/// Maximum plugin-registered named scene components per update.
+pub const MAX_PLUGIN_COMPONENTS: usize = 16;
+/// Maximum bytes of a single plugin binding string value.
+pub const MAX_PLUGIN_BINDING_TEXT_BYTES: usize = 2048;
+/// Maximum items in a plugin binding list.
+pub const MAX_PLUGIN_BINDING_LIST_ITEMS: usize = 64;
+/// Maximum fields in a single list item inside a plugin binding list.
+pub const MAX_PLUGIN_BINDING_ITEM_FIELDS: usize = 16;
+/// Maximum combined serialized bytes across all plugin bindings in an update.
+pub const MAX_PLUGIN_BINDINGS_BYTES: usize = 32 * 1024;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum PluginScalar {
+    Bool(bool),
+    Number(f64),
+    String(String),
+}
+
+/// Value exported by a plugin into the `plugin.<pkg>.<key>` binding namespace.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PluginBindingValue {
+    Bool(bool),
+    Number(f64),
+    String(String),
+    List(Vec<BTreeMap<String, PluginScalar>>),
+}
+
+impl Serialize for PluginBindingValue {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Bool(b) => serializer.serialize_bool(*b),
+            Self::Number(n) => serializer.serialize_f64(*n),
+            Self::String(s) => serializer.serialize_str(s),
+            Self::List(items) => items.serialize(serializer),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for PluginBindingValue {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = serde_json::Value::deserialize(deserializer)?;
+        match value {
+            serde_json::Value::Bool(b) => Ok(Self::Bool(b)),
+            serde_json::Value::Number(n) => {
+                let f = n
+                    .as_f64()
+                    .filter(|v| v.is_finite())
+                    .ok_or_else(|| serde::de::Error::custom("non-finite plugin binding number"))?;
+                Ok(Self::Number(f))
+            }
+            serde_json::Value::String(s) => Ok(Self::String(s)),
+            serde_json::Value::Array(arr) => {
+                let mut rows = Vec::with_capacity(arr.len());
+                for item in arr {
+                    let obj = item.as_object().ok_or_else(|| {
+                        serde::de::Error::custom("plugin binding list items must be objects")
+                    })?;
+                    let mut row = BTreeMap::new();
+                    for (k, v) in obj {
+                        let scalar = serde_json::from_value::<PluginScalar>(v.clone())
+                            .map_err(serde::de::Error::custom)?;
+                        row.insert(k.clone(), scalar);
+                    }
+                    rows.push(row);
+                }
+                Ok(Self::List(rows))
+            }
+            // In Lua, an empty table `{}` serializes as `{}` (rawlen == 0).
+            serde_json::Value::Object(map) if map.is_empty() => Ok(Self::List(Vec::new())),
+            _ => Err(serde::de::Error::custom(
+                "plugin binding value must be bool, number, string, or list of objects",
+            )),
+        }
+    }
+}
+
+/// Named scene component exported by a plugin for `TemplateNode::Component`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PluginComponent {
+    pub name: String,
+    pub root: Node,
+}
 
 /// A line a script wrote with `nana.log`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -118,13 +204,17 @@ pub fn bound_replies(mut replies: Vec<DataReply>) -> Vec<DataReply> {
     replies
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PluginUpdate {
     #[serde(default)]
     pub views: Vec<PluginView>,
     #[serde(default)]
     pub commands: Vec<PluginCommand>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub bindings: BTreeMap<String, PluginBindingValue>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub components: Vec<PluginComponent>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -157,20 +247,38 @@ pub enum Node {
         id: String,
         #[serde(default)]
         children: Vec<Node>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        gap: Option<f32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        surface: Option<String>,
     },
     Row {
         id: String,
         #[serde(default)]
         children: Vec<Node>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        gap: Option<f32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        surface: Option<String>,
     },
     Text {
         id: String,
         text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        role: Option<String>,
     },
     Button {
         id: String,
         text: String,
         command: String,
+    },
+    Progress {
+        id: String,
+        value: f32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        width: Option<f32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        height: Option<f32>,
     },
     Canvas {
         id: String,
@@ -216,10 +324,16 @@ impl PluginUpdate {
                         DrawCommand::Path { points, .. } => 1 + points.len() / 16,
                     })
                     .sum(),
+                Node::Progress { .. } => 1,
                 Node::Text { .. } | Node::Button { .. } => 0,
             }
         }
-        self.views.iter().map(|v| cost(&v.root)).sum()
+        self.views.iter().map(|v| cost(&v.root)).sum::<usize>()
+            + self
+                .components
+                .iter()
+                .map(|c| cost(&c.root))
+                .sum::<usize>()
     }
     pub fn validate(&self) -> Result<(), String> {
         fn id(value: &str) -> bool {
@@ -228,6 +342,46 @@ impl PluginUpdate {
                 && value
                     .bytes()
                     .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+        }
+        fn dotted_key(value: &str) -> bool {
+            !value.is_empty()
+                && value.len() <= 64
+                && value.split('.').all(|seg| {
+                    !seg.is_empty()
+                        && seg.len() <= 48
+                        && seg.bytes().all(|b| {
+                            b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-'
+                        })
+                })
+        }
+        fn surface_role(value: &str) -> bool {
+            let trimmed = value.trim();
+            if matches!(
+                trimmed,
+                "primary" | "card" | "pill" | "panel" | "track" | "fill" | "transparent"
+            ) {
+                return true;
+            }
+            let Some(custom) = trimmed.strip_prefix("custom:") else {
+                return false;
+            };
+            (1..=32).contains(&custom.len())
+                && custom
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+        }
+        fn text_role(value: &str) -> bool {
+            let trimmed = value.trim();
+            if matches!(trimmed, "body" | "heading" | "caption" | "meta") {
+                return true;
+            }
+            let Some(custom) = trimmed.strip_prefix("custom:") else {
+                return false;
+            };
+            (1..=32).contains(&custom.len())
+                && custom
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
         }
         fn finite(value: f32) -> bool {
             value.is_finite() && value.abs() <= 8192.0
@@ -246,6 +400,7 @@ impl PluginUpdate {
                 | Node::Row { id, .. }
                 | Node::Text { id, .. }
                 | Node::Button { id, .. }
+                | Node::Progress { id, .. }
                 | Node::Canvas { id, .. } => id,
             };
             if depth > 32 || *count > MAX_NODES || !id(key) || !ids.insert(key.clone()) {
@@ -255,13 +410,69 @@ impl PluginUpdate {
                 payload.0 += text.len();
             }
             match n {
-                Node::Column { children, .. } | Node::Row { children, .. } => {
+                Node::Column {
+                    children,
+                    gap,
+                    surface,
+                    ..
+                }
+                | Node::Row {
+                    children,
+                    gap,
+                    surface,
+                    ..
+                } => {
+                    if let Some(g) = gap
+                        && (!g.is_finite() || *g < 0.0 || *g > 128.0)
+                    {
+                        return Err("invalid container gap".into());
+                    }
+                    if let Some(s) = surface
+                        && !surface_role(s)
+                    {
+                        return Err("invalid container surface role".into());
+                    }
                     for child in children {
                         node(child, depth + 1, count, draws, payload, ids)?;
                     }
                 }
-                Node::Text { text, .. } | Node::Button { text, .. } if text.len() > 8192 => {
-                    return Err("component text exceeds 8 KiB".into());
+                Node::Text { text, role, .. } => {
+                    if text.len() > 8192 {
+                        return Err("component text exceeds 8 KiB".into());
+                    }
+                    if let Some(r) = role
+                        && !text_role(r)
+                    {
+                        return Err("invalid text role".into());
+                    }
+                }
+                Node::Button { text, command, .. } => {
+                    if text.len() > 8192 {
+                        return Err("component text exceeds 8 KiB".into());
+                    }
+                    if !id(command) {
+                        return Err("invalid command ID".into());
+                    }
+                }
+                Node::Progress {
+                    value,
+                    width,
+                    height,
+                    ..
+                } => {
+                    if !value.is_finite() || !(0.0..=1.0).contains(value) {
+                        return Err("invalid progress value".into());
+                    }
+                    if let Some(w) = width
+                        && (!w.is_finite() || *w <= 0.0 || *w > 4096.0)
+                    {
+                        return Err("invalid progress width".into());
+                    }
+                    if let Some(h) = height
+                        && (!h.is_finite() || *h <= 0.0 || *h > 4096.0)
+                    {
+                        return Err("invalid progress height".into());
+                    }
                 }
                 Node::Canvas {
                     width,
@@ -303,10 +514,6 @@ impl PluginUpdate {
                         }
                     }
                 }
-                Node::Button { command, .. } if !id(command) => {
-                    return Err("invalid command ID".into());
-                }
-                _ => {}
             }
             if payload.0 > 16 * 1024 || payload.1 > 8192 {
                 return Err("plugin text/geometry budget exceeded".into());
@@ -315,6 +522,12 @@ impl PluginUpdate {
         }
         if self.views.len() > 8 || self.commands.len() > 64 {
             return Err("too many views/commands".into());
+        }
+        if self.components.len() > MAX_PLUGIN_COMPONENTS {
+            return Err("too many plugin components".into());
+        }
+        if self.bindings.len() > MAX_PLUGIN_BINDINGS {
+            return Err("too many plugin bindings".into());
         }
         let mut ids = BTreeSet::new();
         let mut count = 0;
@@ -330,10 +543,81 @@ impl PluginUpdate {
                 &mut ids,
             )?;
         }
+        let mut component_names = BTreeSet::new();
+        for comp in &self.components {
+            if !id(&comp.name) || !component_names.insert(&comp.name) {
+                return Err("invalid or duplicate plugin component name".into());
+            }
+            let mut comp_ids = BTreeSet::new();
+            node(
+                &comp.root,
+                0,
+                &mut count,
+                &mut draws,
+                &mut payload,
+                &mut comp_ids,
+            )?;
+        }
         let mut commands = BTreeSet::new();
         for command in &self.commands {
             if !id(&command.id) || command.label.len() > 256 || !commands.insert(&command.id) {
                 return Err("invalid command".into());
+            }
+        }
+        let mut bindings_bytes = 0usize;
+        for (key, value) in &self.bindings {
+            if !dotted_key(key) {
+                return Err("invalid plugin binding key".into());
+            }
+            bindings_bytes += key.len();
+            match value {
+                PluginBindingValue::Bool(_) => bindings_bytes += 5,
+                PluginBindingValue::Number(n) => {
+                    if !n.is_finite() {
+                        return Err("non-finite plugin binding number".into());
+                    }
+                    bindings_bytes += 8;
+                }
+                PluginBindingValue::String(s) => {
+                    if s.len() > MAX_PLUGIN_BINDING_TEXT_BYTES {
+                        return Err("plugin binding string exceeds budget".into());
+                    }
+                    bindings_bytes += s.len();
+                }
+                PluginBindingValue::List(items) => {
+                    if items.len() > MAX_PLUGIN_BINDING_LIST_ITEMS {
+                        return Err("plugin binding list exceeds item limit".into());
+                    }
+                    for item in items {
+                        if item.len() > MAX_PLUGIN_BINDING_ITEM_FIELDS {
+                            return Err("plugin binding list item exceeds field limit".into());
+                        }
+                        for (field, scalar) in item {
+                            if !dotted_key(field) {
+                                return Err("invalid plugin binding list item key".into());
+                            }
+                            bindings_bytes += field.len();
+                            match scalar {
+                                PluginScalar::Bool(_) => bindings_bytes += 5,
+                                PluginScalar::Number(n) => {
+                                    if !n.is_finite() {
+                                        return Err("non-finite plugin binding list number".into());
+                                    }
+                                    bindings_bytes += 8;
+                                }
+                                PluginScalar::String(s) => {
+                                    if s.len() > MAX_PLUGIN_BINDING_TEXT_BYTES {
+                                        return Err("plugin binding string exceeds budget".into());
+                                    }
+                                    bindings_bytes += s.len();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if bindings_bytes > MAX_PLUGIN_BINDINGS_BYTES {
+                return Err("plugin bindings exceed budget".into());
             }
         }
         Ok(())

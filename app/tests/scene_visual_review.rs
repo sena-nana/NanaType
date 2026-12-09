@@ -1,0 +1,1023 @@
+//! Offscreen GPU visual review harness for refactored Schema 4 scenes, presets,
+//! plugin components, custom scene overlays, settings pages, and consent dialogs.
+//!
+//! When `NANATYPE_SCENE_REVIEW_DIR` is set, writes 2x PNG captures for inspection.
+
+mod common;
+
+use nana_ui::runtime::view::{signal, widget};
+use nana_ui::runtime::{OverlayHost, Stack};
+use nana_ui_core::PositionSpec;
+use nana_ui_devtools::agent::{AgentSession, RuntimeAgentSession};
+use nanatype::assets;
+use nanatype::i18n::Locale;
+use nanatype::media::{decode_cover_shader_texture, extract_dominant_accent};
+use nanatype::plugins::{Activation, review};
+use nanatype::skin_fonts::{BuiltinFontSet, register_with_nana_ui};
+use nanatype::ui::scene::{
+    LyricLineItem, LyricsSceneState, MediaSceneState, PartnerSceneState, SceneInput, render_scene,
+};
+use nanatype::ui::{self, Ui, dialogue, settings, sweep};
+use nanatype_core::{DisplayView, Reveal, SegmentReveal};
+use nanatype_lyrics::PlaybackState;
+use nanatype_model::{Document, Entrance, EntranceKind, Rgba8, Speaker};
+use nanatype_plugins::{
+    DrawCommand, Node as PluginNode, PluginBindingValue, PluginComponent, PluginUpdate,
+};
+use nanatype_settings::{
+    CaptureBackground, LyricsDisplayMode, LyricsSingleLineMode, SceneOverlayConfig,
+};
+use nanatype_theme::{
+    Anchor, AxisAlign, BindingPath, ColorRole, JustifyContent, NodeLayout, PositionMode,
+    ProgressVariant, RevealBindingMode, SizeSpec, Skin, SkinRegistry, SurfaceRole,
+    TEMPLATE_DIALOGUE, TEMPLATE_LYRICS, TEMPLATE_NOW_PLAYING, TemplateNode, TemplateSpec,
+    TextAlign, TextRole, TextTemplate, ThemeColor, resolve_template,
+};
+use std::collections::{BTreeMap, HashMap};
+use std::io::Cursor;
+use std::path::Path;
+use std::sync::Arc;
+
+const CAPTURE_ENV: &str = "NANATYPE_SCENE_REVIEW_DIR";
+const SCALE: f32 = 2.0;
+
+fn generate_cover_png(dir: &Path) -> (String, Vec<u8>) {
+    let side = 256u32;
+    let mut img = image::RgbaImage::new(side, side);
+    let cx = (side as f32 - 1.0) * 0.5;
+    let cy = (side as f32 - 1.0) * 0.5;
+    for y in 0..side {
+        for x in 0..side {
+            let u = x as f32 / side as f32;
+            let v = y as f32 / side as f32;
+            let dx = x as f32 - cx;
+            let dy = y as f32 - cy;
+            let r = (dx * dx + dy * dy).sqrt() / (side as f32 * 0.5);
+
+            // Warm dusk-to-violet gradient backdrop with stylized sunset orb & vinyl rings
+            let mut red = (32.0 + 195.0 * (1.0 - v * 0.72) + 42.0 * u).clamp(0.0, 255.0);
+            let mut green = (24.0 + 96.0 * (1.0 - v) + 52.0 * (1.0 - u)).clamp(0.0, 255.0);
+            let mut blue = (64.0 + 158.0 * v + 48.0 * (1.0 - u)).clamp(0.0, 255.0);
+
+            // Glowing horizon sun/orb slightly above center
+            let sx = (x as f32 - side as f32 * 0.50) / (side as f32 * 0.28);
+            let sy = (y as f32 - side as f32 * 0.42) / (side as f32 * 0.28);
+            let sr = (sx * sx + sy * sy).sqrt();
+            if sr < 1.0 {
+                let glow = (1.0 - sr).powf(0.6);
+                red = (red * (1.0 - glow) + 255.0 * glow).min(255.0);
+                green =
+                    (green * (1.0 - glow) + (176.0 + 60.0 * (1.0 - sy.max(0.0))) * glow).min(255.0);
+                blue = (blue * (1.0 - glow) + 128.0 * glow).min(255.0);
+            }
+
+            // Geometric horizon silhouette bars at bottom third
+            if v > 0.62 && (((u * 12.0 + v * 4.0).sin() > 0.35) || v > 0.76) {
+                red *= 0.28;
+                green *= 0.26;
+                blue *= 0.42;
+            }
+
+            // Crisp ring accent
+            if (r - 0.82).abs() < 0.012 {
+                red = (red + 70.0).min(255.0);
+                green = (green + 70.0).min(255.0);
+                blue = (blue + 90.0).min(255.0);
+            }
+
+            img.put_pixel(
+                x,
+                y,
+                image::Rgba([red as u8, green as u8, blue as u8, 255]),
+            );
+        }
+    }
+
+    let path = dir.join("cover.png");
+    let mut bytes = Vec::new();
+    img.write_to(&mut Cursor::new(&mut bytes), image::ImageFormat::Png)
+        .unwrap();
+    std::fs::write(&path, &bytes).unwrap();
+    let url = nanatype::media::url(&path, None).expect("mirrored cover URL under media base");
+    (url, bytes)
+}
+
+fn register_builtin_fonts(skins: &[&Skin], set: &mut BuiltinFontSet<nana_ui::HostFontScope>) {
+    let mut wanted = Vec::new();
+    for skin in skins {
+        for spec in [&skin.fonts.body, &skin.fonts.name, &skin.fonts.accent]
+            .into_iter()
+            .chain(skin.fonts.latin.as_ref())
+        {
+            if let Some(file) = &spec.file
+                && nanatype_theme::is_builtin_font(file)
+            {
+                wanted.push(file.as_str());
+            }
+        }
+    }
+    let errs = set.sync(wanted, nanatype_theme::builtin_font, register_with_nana_ui);
+    assert!(errs.is_empty(), "builtin font errors: {errs:?}");
+}
+
+fn realistic_media(cover_url: String, cover_bytes: &[u8]) -> MediaSceneState {
+    MediaSceneState {
+        has_track: true,
+        title: "夜に駆ける (Into The Night)".to_owned(),
+        artist: "YOASOBI".to_owned(),
+        album: "THE BOOK".to_owned(),
+        app_name: "Spotify".to_owned(),
+        status: PlaybackState::Playing,
+        playing: true,
+        paused: false,
+        position_ms: 108_000,
+        duration_ms: 261_000,
+        progress: 108_000.0 / 261_000.0,
+        has_cover: true,
+        cover_url: Some(cover_url),
+        cover_hash: Some("review-cover-v1".to_owned()),
+        cover_accent: extract_dominant_accent(cover_bytes),
+        cover_texture: decode_cover_shader_texture(cover_bytes, 256),
+        track_changed_ms: 1_000,
+    }
+}
+
+fn realistic_lyrics() -> LyricsSceneState {
+    LyricsSceneState {
+        has_lyrics: true,
+        has_synced: true,
+        has_secondary: true,
+        is_interlude: false,
+        current: "騒がしい日々に笑えない君に".to_owned(),
+        secondary: "对着在喧嚣日常中无法展露笑容的你".to_owned(),
+        next: "思い付く限り眩しい明日を".to_owned(),
+        lines: Arc::new(vec![
+            LyricLineItem {
+                text: "沈むように溶けてゆくように".to_owned(),
+                secondary: "宛如沉没般 宛如融化般".to_owned(),
+                active: false,
+                past: true,
+                index: 0,
+            },
+            LyricLineItem {
+                text: "二人だけの空が広がる夜に".to_owned(),
+                secondary: "在只属于两人的夜空展开之时".to_owned(),
+                active: false,
+                past: true,
+                index: 1,
+            },
+            LyricLineItem {
+                text: "騒がしい日々に笑えない君に".to_owned(),
+                secondary: "对着在喧嚣日常中无法展露笑容的你".to_owned(),
+                active: true,
+                past: false,
+                index: 2,
+            },
+            LyricLineItem {
+                text: "思い付く限り眩しい明日を".to_owned(),
+                secondary: "献上能想到的最耀眼的明天".to_owned(),
+                active: false,
+                past: false,
+                index: 3,
+            },
+            LyricLineItem {
+                text: "明けない夜に落ちてゆく前に".to_owned(),
+                secondary: "在坠入漫漫长夜之前".to_owned(),
+                active: false,
+                past: false,
+                index: 4,
+            },
+        ]),
+    }
+}
+
+fn template_bounds(spec: &TemplateSpec) -> (u32, u32) {
+    let pad = spec.overscan * 2.0;
+    (
+        (spec.default_size[0] + pad).ceil().max(1.0) as u32,
+        (spec.default_size[1] + pad).ceil().max(1.0) as u32,
+    )
+}
+
+fn capture_frame(
+    session: &mut RuntimeAgentSession,
+    ui: Ui,
+    now: u64,
+    elapsed: u64,
+    name: &str,
+    clear: [f32; 4],
+) {
+    session.set_gpu_renderers(sweep::renderers());
+    session.set_clear(Some(clear));
+    common::settle_shaders(|| {
+        session.flush().unwrap();
+        let _ = common::frame(session, ui, now, elapsed, name, CAPTURE_ENV);
+    });
+    common::settle(session);
+    let last = common::frame(session, ui, now, elapsed, name, CAPTURE_ENV);
+    let unique_colors = last
+        .chunks_exact(4)
+        .step_by(97)
+        .map(|px| [px[0], px[1], px[2]])
+        .collect::<std::collections::HashSet<_>>();
+    assert!(
+        unique_colors.len() > 4,
+        "{name}: captured frame appears blank/uniform"
+    );
+}
+
+fn run_capture(name: &str, f: impl FnOnce()) {
+    f();
+    println!("[OK] captured {name}");
+}
+
+fn setup_lyrics_ui(
+    skin: Arc<Skin>,
+    urls: HashMap<String, String>,
+    media: MediaSceneState,
+    lyrics: LyricsSceneState,
+    display_mode: LyricsDisplayMode,
+    preset: &str,
+    single_line: bool,
+) -> (Ui, u32, u32) {
+    let mut s = common::compact_settings();
+    s.lyrics.display_mode = display_mode;
+    s.lyrics.now_playing_preset = preset.to_owned();
+    s.lyrics.single_line = if single_line {
+        LyricsSingleLineMode::On
+    } else {
+        LyricsSingleLineMode::Off
+    };
+    let tmpl_id = match display_mode {
+        LyricsDisplayMode::NowPlaying => TEMPLATE_NOW_PLAYING,
+        LyricsDisplayMode::Lyrics => TEMPLATE_LYRICS,
+        LyricsDisplayMode::Classic => TEMPLATE_DIALOGUE,
+    };
+    let resolved =
+        resolve_template(tmpl_id, &skin, None).expect("resolved lyrics/now_playing template");
+    let (w, h) = template_bounds(&resolved.spec);
+
+    let ui = Ui::new(Arc::new(s), skin.clone(), Locale::ZhCn);
+    ui.asset_urls.set(Arc::new(urls.clone()));
+    ui.lyrics_skin.set(skin);
+    ui.lyrics_urls.set(Arc::new(urls));
+    ui.lyrics_size.set([w as f32, h as f32]);
+    ui.media_scene.set(Arc::new(media));
+    ui.lyrics_scene.set(Arc::new(lyrics));
+    (ui, w, h)
+}
+
+#[test]
+fn render_all_scenes_for_visual_review() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../target/scene-visual-review")
+        .join(std::process::id().to_string());
+    let _ = nanatype::media::init(&root.join("data"));
+    let art_dir = root.join("art");
+    std::fs::create_dir_all(&art_dir).unwrap();
+    let (cover_url, cover_bytes) = generate_cover_png(&art_dir);
+
+    let registry = common::registry();
+    let halo_loaded = registry.load("nanatype.halo").unwrap();
+    let night_loaded = registry.load("nanatype.night").unwrap();
+    let parchment_loaded = registry.load("nanatype.parchment").unwrap();
+
+    let halo_urls = assets::skin_urls(&*halo_loaded.files);
+    let night_urls = assets::skin_urls(&*night_loaded.files);
+    let parchment_urls = assets::skin_urls(&*parchment_loaded.files);
+
+    let mut font_set = BuiltinFontSet::default();
+    register_builtin_fonts(
+        &[&halo_loaded.skin, &night_loaded.skin, &parchment_loaded.skin],
+        &mut font_set,
+    );
+
+    let media = realistic_media(cover_url, &cover_bytes);
+    let lyrics = realistic_lyrics();
+
+    let studio_dark = [0.11, 0.13, 0.17, 1.0];
+    let studio_mid = [0.20, 0.22, 0.28, 1.0];
+
+    // 1. Halo NowPlaying: card, compact, vinyl
+    for (fname, preset) in [
+        ("01_now_playing_halo_card", "card"),
+        ("02_now_playing_halo_compact", "compact"),
+        ("03_now_playing_halo_vinyl", "vinyl"),
+    ] {
+        let (ui, w, h) = setup_lyrics_ui(
+            halo_loaded.skin.clone(),
+            halo_urls.clone(),
+            media.clone(),
+            lyrics.clone(),
+            LyricsDisplayMode::NowPlaying,
+            preset,
+            false,
+        );
+        let mut session = common::session()
+            .scale(SCALE)
+            .locale(Locale::ZhCn)
+            .mount(w, h, move || dialogue::lyrics_window(ui));
+        capture_frame(&mut session, ui, 2_000, 2_000, fname, studio_dark);
+    }
+
+    // 2. Night NowPlaying: card, vinyl
+    for (fname, preset) in [
+        ("04_now_playing_night_card", "card"),
+        ("05_now_playing_night_vinyl", "vinyl"),
+    ] {
+        let (ui, w, h) = setup_lyrics_ui(
+            night_loaded.skin.clone(),
+            night_urls.clone(),
+            media.clone(),
+            lyrics.clone(),
+            LyricsDisplayMode::NowPlaying,
+            preset,
+            false,
+        );
+        let mut session = common::session()
+            .scale(SCALE)
+            .locale(Locale::ZhCn)
+            .mount(w, h, move || dialogue::lyrics_window(ui));
+        capture_frame(&mut session, ui, 2_000, 2_000, fname, studio_mid);
+    }
+
+    // 3. Parchment NowPlaying: card
+    {
+        let (ui, w, h) = setup_lyrics_ui(
+            parchment_loaded.skin.clone(),
+            parchment_urls.clone(),
+            media.clone(),
+            lyrics.clone(),
+            LyricsDisplayMode::NowPlaying,
+            "card",
+            false,
+        );
+        let mut session = common::session()
+            .scale(SCALE)
+            .locale(Locale::ZhCn)
+            .mount(w, h, move || dialogue::lyrics_window(ui));
+        capture_frame(
+            &mut session,
+            ui,
+            2_000,
+            2_000,
+            "06_now_playing_parchment_card",
+            studio_dark,
+        );
+    }
+
+    // 4. Lyrics list mode (halo + night) & single-line mode (parchment)
+    run_capture("07_lyrics_list_halo", || {
+        let (ui, w, h) = setup_lyrics_ui(
+            halo_loaded.skin.clone(),
+            halo_urls.clone(),
+            media.clone(),
+            lyrics.clone(),
+            LyricsDisplayMode::Lyrics,
+            "card",
+            false,
+        );
+        let mut session = common::session()
+            .scale(SCALE)
+            .locale(Locale::ZhCn)
+            .mount(w, h, move || dialogue::lyrics_window(ui));
+        capture_frame(&mut session, ui, 2_000, 2_000, "07_lyrics_list_halo", studio_dark);
+    });
+    run_capture("08_lyrics_list_night", || {
+        let (ui, w, h) = setup_lyrics_ui(
+            night_loaded.skin.clone(),
+            night_urls.clone(),
+            media.clone(),
+            lyrics.clone(),
+            LyricsDisplayMode::Lyrics,
+            "card",
+            false,
+        );
+        let mut session = common::session()
+            .scale(SCALE)
+            .locale(Locale::ZhCn)
+            .mount(w, h, move || dialogue::lyrics_window(ui));
+        capture_frame(&mut session, ui, 2_000, 2_000, "08_lyrics_list_night", studio_mid);
+    });
+    run_capture("09_lyrics_single_parchment", || {
+        let (ui, w, h) = setup_lyrics_ui(
+            parchment_loaded.skin.clone(),
+            parchment_urls.clone(),
+            media.clone(),
+            lyrics.clone(),
+            LyricsDisplayMode::Lyrics,
+            "card",
+            true,
+        );
+        let mut session = common::session()
+            .scale(SCALE)
+            .locale(Locale::ZhCn)
+            .mount(w, h, move || dialogue::lyrics_window(ui));
+        capture_frame(
+            &mut session,
+            ui,
+            2_000,
+            2_000,
+            "09_lyrics_single_parchment",
+            studio_dark,
+        );
+    });
+
+    // 5. Plugin Component + Partner + Anchor + Vector Canvas Scene
+    run_capture("10_plugin_and_partner_scene", || {
+        let ui = Ui::new(
+            Arc::new(common::compact_settings()),
+            night_loaded.skin.clone(),
+            Locale::ZhCn,
+        );
+        ui.asset_urls.set(Arc::new(night_urls.clone()));
+        ui.media_scene.set(Arc::new(media.clone()));
+        ui.partner_scene.set(Arc::new(PartnerSceneState {
+            connected: true,
+            name: "Kagura · Co-Host".to_owned(),
+            text: "这首副歌的鼓点太棒了，大家一起打 Call！".to_owned(),
+            doc: Arc::new(Document::plain("这首副歌的鼓点太棒了，大家一起打 Call！")),
+            speaking: true,
+            avatar_url: None,
+            portrait_url: None,
+            accent: Some(Rgba8::rgb(120, 210, 255)),
+            typing: false,
+        }));
+        ui.plugin_views.set(Arc::new(HashMap::from([(
+            "studio.eq".to_owned(),
+            PluginUpdate {
+                views: Vec::new(),
+                commands: Vec::new(),
+                components: vec![PluginComponent {
+                    name: "eq_widget".to_owned(),
+                    root: PluginNode::Column {
+                        id: "eq-root".to_owned(),
+                        gap: Some(8.0),
+                        surface: Some("card".to_owned()),
+                        children: vec![
+                            PluginNode::Row {
+                                id: "eq-head".to_owned(),
+                                gap: Some(8.0),
+                                surface: None,
+                                children: vec![
+                                    PluginNode::Text {
+                                        id: "eq-title".to_owned(),
+                                        text: "LIVE ANALYZER · {prop.tag}".to_owned(),
+                                        role: Some("heading".to_owned()),
+                                    },
+                                    PluginNode::Column {
+                                        id: "eq-bpm-pill".to_owned(),
+                                        gap: Some(0.0),
+                                        surface: Some("pill".to_owned()),
+                                        children: vec![PluginNode::Text {
+                                            id: "eq-bpm".to_owned(),
+                                            text: "128 BPM".to_owned(),
+                                            role: Some("meta".to_owned()),
+                                        }],
+                                    },
+                                ],
+                            },
+                            PluginNode::Progress {
+                                id: "eq-peak".to_owned(),
+                                value: 0.72,
+                                width: Some(396.0),
+                                height: Some(8.0),
+                            },
+                            PluginNode::Canvas {
+                                id: "eq-bars".to_owned(),
+                                width: 396.0,
+                                height: 34.0,
+                                draw: vec![
+                                    DrawCommand::Rect {
+                                        rect: [0.0, 14.0, 24.0, 18.0],
+                                        color: [110, 215, 255, 255],
+                                        radius: 4.0,
+                                    },
+                                    DrawCommand::Rect {
+                                        rect: [32.0, 6.0, 24.0, 26.0],
+                                        color: [140, 230, 255, 255],
+                                        radius: 4.0,
+                                    },
+                                    DrawCommand::Rect {
+                                        rect: [64.0, 10.0, 24.0, 22.0],
+                                        color: [175, 165, 255, 255],
+                                        radius: 4.0,
+                                    },
+                                    DrawCommand::Rect {
+                                        rect: [96.0, 3.0, 24.0, 29.0],
+                                        color: [255, 140, 210, 255],
+                                        radius: 4.0,
+                                    },
+                                    DrawCommand::Rect {
+                                        rect: [128.0, 11.0, 24.0, 21.0],
+                                        color: [255, 185, 130, 255],
+                                        radius: 4.0,
+                                    },
+                                    DrawCommand::Rect {
+                                        rect: [198.0, 8.0, 18.0, 18.0],
+                                        color: [110, 240, 190, 255],
+                                        radius: 9.0,
+                                    },
+                                    DrawCommand::Path {
+                                        points: vec![
+                                            [240.0, 24.0],
+                                            [268.0, 8.0],
+                                            [296.0, 22.0],
+                                            [330.0, 5.0],
+                                            [364.0, 19.0],
+                                            [392.0, 12.0],
+                                        ],
+                                        color: [120, 220, 255, 255],
+                                        closed: false,
+                                        width: 2.5,
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                }],
+                bindings: BTreeMap::from([("peak".to_owned(), PluginBindingValue::Number(0.72))]),
+            },
+        )])));
+
+        let template = Arc::new(TemplateSpec {
+            default_size: [460.0, 256.0],
+            root: TemplateNode::Box {
+                id: Some("root".to_owned()),
+                when: None,
+                layout: NodeLayout {
+                    width: Some(SizeSpec::Fill),
+                    height: Some(SizeSpec::Fill),
+                    padding: Some([16.0; 4]),
+                    ..NodeLayout::default()
+                },
+                surface: SurfaceRole::Primary,
+                tail: None,
+                child: None,
+                children: vec![
+                    TemplateNode::Column {
+                        id: None,
+                        when: None,
+                        layout: NodeLayout {
+                            width: Some(SizeSpec::Fill),
+                            height: Some(SizeSpec::Fill),
+                            ..NodeLayout::default()
+                        },
+                        gap: 10.0,
+                        align: AxisAlign::Stretch,
+                        justify: JustifyContent::Start,
+                        children: vec![
+                            TemplateNode::Box {
+                                id: None,
+                                when: None,
+                                layout: NodeLayout {
+                                    width: Some(SizeSpec::Fill),
+                                    height: Some(SizeSpec::Auto),
+                                    padding: Some([8.0, 12.0, 8.0, 12.0]),
+                                    ..NodeLayout::default()
+                                },
+                                surface: SurfaceRole::Panel,
+                                tail: None,
+                                child: None,
+                                children: vec![TemplateNode::Column {
+                                    id: None,
+                                    when: None,
+                                    layout: NodeLayout {
+                                        width: Some(SizeSpec::Fill),
+                                        ..NodeLayout::default()
+                                    },
+                                    gap: 2.0,
+                                    align: AxisAlign::Start,
+                                    justify: JustifyContent::Start,
+                                    children: vec![
+                                        TemplateNode::Text {
+                                            id: None,
+                                            when: None,
+                                            layout: NodeLayout::default(),
+                                            text: TextTemplate("{partner.speaker.name}".to_owned()),
+                                            role: TextRole::Heading,
+                                            color: Some(ThemeColor::Legacy(ColorRole::Accent)),
+                                            size: Some(14.0),
+                                            align: Some(TextAlign::Start),
+                                            max_lines: Some(1),
+                                            ellipsis: true,
+                                        },
+                                        TemplateNode::Text {
+                                            id: None,
+                                            when: None,
+                                            layout: NodeLayout::default(),
+                                            text: TextTemplate("{partner.text}".to_owned()),
+                                            role: TextRole::Body,
+                                            color: Some(ThemeColor::Legacy(ColorRole::Text)),
+                                            size: Some(13.0),
+                                            align: Some(TextAlign::Start),
+                                            max_lines: Some(1),
+                                            ellipsis: true,
+                                        },
+                                    ],
+                                }],
+                            },
+                            TemplateNode::Component {
+                                id: None,
+                                when: None,
+                                layout: NodeLayout {
+                                    width: Some(SizeSpec::Fill),
+                                    ..NodeLayout::default()
+                                },
+                                plugin: "studio.eq".to_owned(),
+                                component: "eq_widget".to_owned(),
+                                props: BTreeMap::from([(
+                                    "tag".to_owned(),
+                                    BindingPath::parse("media.app_name").unwrap(),
+                                )]),
+                            },
+                            TemplateNode::Progress {
+                                id: None,
+                                when: None,
+                                layout: NodeLayout {
+                                    width: Some(SizeSpec::Fill),
+                                    ..NodeLayout::default()
+                                },
+                                value: BindingPath::parse("plugin.studio.eq.peak").unwrap(),
+                                max: 1.0,
+                                variant: ProgressVariant::Bar,
+                                track_surface: SurfaceRole::Track,
+                                fill_surface: SurfaceRole::Fill,
+                                thickness: 6.0,
+                            },
+                        ],
+                    },
+                    TemplateNode::Badge {
+                        id: Some("live-badge".to_owned()),
+                        when: None,
+                        layout: NodeLayout {
+                            position: PositionMode::Absolute,
+                            anchor: Some(Anchor::BottomRight),
+                            offset: Some([-12.0, -12.0]),
+                            z_index: 5,
+                            ..NodeLayout::default()
+                        },
+                        text: TextTemplate("PLUGIN + PARTNER".to_owned()),
+                        surface: SurfaceRole::Pill,
+                        text_role: TextRole::Meta,
+                    },
+                ],
+            },
+            ..TemplateSpec::default()
+        });
+
+        let size_sig = signal([460.0, 256.0]);
+        let scene_skin = night_loaded.skin.clone();
+        let scene_urls = Arc::new(night_urls.clone());
+        let mut session = common::session()
+            .scale(SCALE)
+            .locale(Locale::ZhCn)
+            .mount(460, 256, move || {
+                render_scene(SceneInput {
+                    stage: *ui,
+                    skin: scene_skin,
+                    template,
+                    params: Arc::new(BTreeMap::new()),
+                    urls: scene_urls,
+                    media: ui.media_scene,
+                    lyrics: ui.lyrics_scene,
+                    display: ui.display,
+                    history: ui.history,
+                    partner: ui.partner_scene,
+                    size: size_sig,
+                    single_line: signal(false),
+                    is_vertical: signal(false),
+                })
+            });
+        capture_frame(
+            &mut session,
+            ui,
+            2_000,
+            2_000,
+            "10_plugin_and_partner_scene",
+            studio_mid,
+        );
+        let dump = session.accessibility_dump();
+        assert!(
+            dump.iter()
+                .any(|n| n.label.as_deref() == Some("Kagura · Co-Host")),
+            "partner.speaker.name missing from accessibility tree"
+        );
+        if let Some(pill) = dump
+            .iter()
+            .find(|n| n.agent_path.as_deref().is_some_and(|p| p.ends_with("eq-bpm-pill")))
+        {
+            assert!(
+                pill.bounds.x + pill.bounds.width <= 444.0,
+                "eq-bpm-pill overflowed card edge: {:?}",
+                pill.bounds
+            );
+        }
+    });
+
+    // 6a. Custom Overlay Window with Chroma Key background + skin override
+    run_capture("11a_custom_overlay_chroma", || {
+        let mut s = common::compact_settings();
+        let mut overlay_cfg = SceneOverlayConfig {
+            id: "np-studio".to_owned(),
+            label: "OBS NowPlaying".to_owned(),
+            template: TEMPLATE_NOW_PLAYING.to_owned(),
+            ..SceneOverlayConfig::default()
+        };
+        overlay_cfg.overlay.visible = true;
+        overlay_cfg.overlay.background = CaptureBackground::Chroma {
+            color: Rgba8::rgb(0, 177, 64),
+        };
+        s.overlays.custom.push(overlay_cfg);
+        let ui = Ui::new(Arc::new(s), halo_loaded.skin.clone(), Locale::ZhCn);
+        ui.custom_overlay_skins.set(Arc::new(HashMap::from([(
+            "np-studio".to_owned(),
+            (night_loaded.skin.clone(), Arc::new(night_urls.clone())),
+        )])));
+        ui.media_scene.set(Arc::new(media));
+        ui.lyrics_scene.set(Arc::new(lyrics));
+        let resolved = resolve_template(TEMPLATE_NOW_PLAYING, &night_loaded.skin, None).unwrap();
+        let (w, h) = template_bounds(&resolved.spec);
+        let mut session = common::session()
+            .scale(SCALE)
+            .locale(Locale::ZhCn)
+            .mount(w, h, move || {
+                dialogue::custom_overlay_window(ui, "np-studio".to_owned())
+            });
+        capture_frame(
+            &mut session,
+            ui,
+            2_000,
+            2_000,
+            "11a_custom_overlay_chroma",
+            [0.0, 0.0, 0.0, 1.0],
+        );
+    });
+
+    // 6b. Schema 4 explicit `[templates."nanatype.dialogue"]` override in display_window
+    run_capture("11b_schema4_dialogue_override", || {
+        let mut skin = (*night_loaded.skin).clone();
+        skin.templates.insert(
+            TEMPLATE_DIALOGUE.to_owned(),
+            TemplateSpec {
+                default_size: [540.0, 152.0],
+                root: TemplateNode::Box {
+                    id: Some("dlg-root".to_owned()),
+                    when: None,
+                    layout: NodeLayout {
+                        width: Some(SizeSpec::Fill),
+                        height: Some(SizeSpec::Fill),
+                        padding: Some([16.0, 20.0, 16.0, 20.0]),
+                        ..NodeLayout::default()
+                    },
+                    surface: SurfaceRole::Primary,
+                    tail: None,
+                    child: None,
+                    children: vec![TemplateNode::Column {
+                        id: None,
+                        when: None,
+                        layout: NodeLayout {
+                            width: Some(SizeSpec::Fill),
+                            height: Some(SizeSpec::Fill),
+                            ..NodeLayout::default()
+                        },
+                        gap: 8.0,
+                        align: AxisAlign::Start,
+                        justify: JustifyContent::Start,
+                        children: vec![
+                            TemplateNode::Badge {
+                                id: None,
+                                when: None,
+                                layout: NodeLayout::default(),
+                                text: TextTemplate("{dialogue.speaker.name}".to_owned()),
+                                surface: SurfaceRole::Pill,
+                                text_role: TextRole::Heading,
+                            },
+                            TemplateNode::RichText {
+                                id: None,
+                                when: None,
+                                layout: NodeLayout {
+                                    width: Some(SizeSpec::Fill),
+                                    ..NodeLayout::default()
+                                },
+                                bind: BindingPath::parse("dialogue.document").unwrap(),
+                                role: TextRole::Body,
+                                reveal_mode: RevealBindingMode::Dialogue,
+                                vertical_capable: false,
+                                max_lines: Some(3),
+                            },
+                        ],
+                    }],
+                },
+                ..TemplateSpec::default()
+            },
+        );
+        let skin = Arc::new(skin);
+        let ui = Ui::new(
+            Arc::new(common::compact_settings()),
+            skin,
+            Locale::ZhCn,
+        );
+        ui.asset_urls.set(Arc::new(night_urls));
+        ui.display_size.set([540.0, 152.0]);
+
+        let text = "这里是 Schema 4 声明式对话模板，支持逐字揭示与主题系统设计令牌！";
+        let doc = Arc::new(Document::plain(text));
+        let units = doc.units().len() as u32;
+        let entrance = Entrance {
+            kind: EntranceKind::Fade,
+            ms: 240,
+        };
+        let mut view = DisplayView::empty(entrance);
+        view.revision = 1;
+        view.doc = doc;
+        view.speaker = Speaker {
+            name: "娜娜 · Nana".to_owned(),
+            ..Speaker::default()
+        };
+        view.reveal = Reveal {
+            visible_from: 0,
+            shown: 18,
+            segment: Some(SegmentReveal {
+                origin_ms: 1_000,
+                start: 18,
+                reveal_ms: (0..units.saturating_sub(18))
+                    .map(|i| i * 35)
+                    .collect::<Vec<_>>()
+                    .into(),
+            }),
+            unit_times: None,
+            hidden_from: units,
+        };
+        view.empty = false;
+        ui.display.set(Arc::new(view));
+
+        let mut session = common::session()
+            .scale(SCALE)
+            .locale(Locale::ZhCn)
+            .mount(540, 152, move || dialogue::display_window(ui));
+        capture_frame(
+            &mut session,
+            ui,
+            1_400,
+            1_400,
+            "11b_schema4_dialogue_override",
+            studio_mid,
+        );
+    });
+
+    // 7a & 7b. Settings -> Lyrics page (Light & Dark)
+    for (fname, dark) in [
+        ("12a_settings_lyrics_light", false),
+        ("12b_settings_lyrics_dark", true),
+    ] {
+        run_capture(fname, || {
+        let mut s = common::compact_settings();
+        s.lyrics.display_mode = LyricsDisplayMode::NowPlaying;
+        s.lyrics.now_playing_preset = "card".to_owned();
+        let ui = Ui::new(Arc::new(s), halo_loaded.skin.clone(), Locale::ZhCn);
+        ui.media
+            .skins
+            .set(Arc::new(ui::skin_rows(&registry, Locale::ZhCn)));
+        ui.settings_ui.page.set(settings::Page::StreamExtend);
+        ui.settings_ui.subtab.set(3);
+        let mut session = common::session()
+            .themed(dark)
+            .scale(SCALE)
+            .locale(Locale::ZhCn)
+            .mount(920, 960, move || settings::settings_window(ui));
+        capture_frame(
+            &mut session,
+            ui,
+            2_000,
+            2_000,
+            fname,
+            if dark {
+                [0.08, 0.09, 0.11, 1.0]
+            } else {
+                [0.95, 0.96, 0.98, 1.0]
+            },
+        );
+        });
+    }
+
+    // 7c. Settings -> Windows page with 2 custom scene overlays
+    run_capture("12c_settings_windows_custom", || {
+        let mut s = common::compact_settings();
+        let mut c1 = SceneOverlayConfig {
+            id: "np-obs".to_owned(),
+            label: "主舞台正在播放".to_owned(),
+            template: TEMPLATE_NOW_PLAYING.to_owned(),
+            ..SceneOverlayConfig::default()
+        };
+        c1.overlay.visible = true;
+        c1.overlay.always_on_top = true;
+        c1.overlay.skin = Some("nanatype.night".to_owned());
+        let mut c2 = SceneOverlayConfig {
+            id: "lyric-sub".to_owned(),
+            label: "副屏竖排歌词".to_owned(),
+            template: TEMPLATE_LYRICS.to_owned(),
+            ..SceneOverlayConfig::default()
+        };
+        c2.overlay.visible = false;
+        c2.overlay.background = CaptureBackground::Chroma {
+            color: Rgba8::rgb(0, 177, 64),
+        };
+        s.overlays.custom = vec![c1, c2];
+
+        let ui = Ui::new(Arc::new(s), halo_loaded.skin.clone(), Locale::ZhCn);
+        ui.media
+            .skins
+            .set(Arc::new(ui::skin_rows(&registry, Locale::ZhCn)));
+        ui.settings_ui.page.set(settings::Page::LookPlayback);
+        ui.settings_ui.subtab.set(3);
+        let mut session = common::session()
+            .themed(true)
+            .scale(SCALE)
+            .locale(Locale::ZhCn)
+            .mount(920, 1520, move || settings::settings_window(ui));
+        capture_frame(
+            &mut session,
+            ui,
+            2_000,
+            2_000,
+            "12c_settings_windows_custom",
+            [0.08, 0.09, 0.11, 1.0],
+        );
+    });
+
+    // 7d. Plugin Activation Consent Dialog disclosing components & bindings
+    run_capture("12d_plugin_consent_exports", || {
+        let pkg_root = root.join("pkgs");
+        let pkg_dir = pkg_root.join("studio.eq");
+        std::fs::create_dir_all(&pkg_dir).unwrap();
+        std::fs::write(
+            pkg_dir.join("package.toml"),
+            concat!(
+                "format = 1\n",
+                "schema = 3\n",
+                "id = 'studio.eq'\n",
+                "version = '1.2.0'\n",
+                "capabilities = ['lua']\n",
+                "author = 'Studio Nana'\n",
+                "created_at = '2026-12-09'\n",
+                "licensed_to = 'Streamer Workspace'\n",
+                "license = 'MIT'\n",
+                "[name]\n",
+                "zh-CN = '音频频谱组件扩展'\n",
+                "en-US = 'Studio Audio EQ'\n",
+                "[lua]\n",
+                "entry = 'main.lua'\n",
+                "components = ['audio.eq_bars', 'media.badge']\n",
+                "[lua.bindings]\n",
+                "'audio.peak' = 'number'\n",
+                "'audio.bpm' = 'number'\n",
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            pkg_dir.join("main.lua"),
+            "function on_event(ev)\n  return { views = {}, bindings = { ['audio.peak'] = 0.72, ['audio.bpm'] = 128 } }\nend\n",
+        )
+        .unwrap();
+
+        let pkg_registry = SkinRegistry::new(Some(pkg_root), env!("CARGO_PKG_VERSION"));
+        let rev = Arc::new(review(&pkg_registry, "studio.eq").expect("plugin activation review"));
+        let ui = Ui::new(
+            Arc::new(common::compact_settings()),
+            halo_loaded.skin.clone(),
+            Locale::ZhCn,
+        );
+        let mut act = Activation::default();
+        let ticket = act.request("studio.eq".to_owned(), ui);
+        act.complete(ticket, Ok(rev), ui).unwrap();
+
+        let mut session = common::session()
+            .themed(true)
+            .scale(SCALE)
+            .locale(Locale::ZhCn)
+            .mount(680, 740, move || {
+                widget(
+                    Stack::column(0.0).with_layout(|l| {
+                        l.position = PositionSpec::Relative;
+                    }),
+                )
+                .css(nana_ui::runtime::view::css! { width: 100%; height: 100%; })
+                .children(
+                    widget(OverlayHost::new())
+                        .css(nana_ui::runtime::view::css! { position: absolute; inset: 0; })
+                        .children(ui::plugins::activation_dialog(ui)),
+                )
+            });
+        capture_frame(
+            &mut session,
+            ui,
+            2_000,
+            2_000,
+            "12d_plugin_consent_exports",
+            [0.08, 0.09, 0.11, 1.0],
+        );
+    });
+
+    let _ = font_set;
+}

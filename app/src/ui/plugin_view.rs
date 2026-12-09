@@ -2,13 +2,17 @@
 //! tree: plugins' views on the display and history.
 use super::Stage;
 use super::kit::{Type, gap};
-use nana_ui::runtime::view::{AnyView, El, IntoView, dynamic, widget};
+use super::scene::MediaSceneState;
+use super::surface::{Surface, apply_text_style};
+use nana_ui::runtime::view::{AnyView, El, IntoView, Signal, dynamic, untrack, widget};
 use nana_ui::runtime::{
     Activate, BoxPaint, Button, ComponentView, LayoutBox, PaintContext, PaintPath, Painter, Stack,
     Text,
 };
 use nana_ui_core::{AlignSpec, ControlSize, LengthSpec, OverflowSpec};
 use nanatype_plugins::{DrawCommand, Mount, Node};
+use nanatype_theme::{DesignSystem, Skin, SurfaceRole, TextRole};
+use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
@@ -107,15 +111,31 @@ fn draw_key(draw: &[DrawCommand]) -> u64 {
 /// Sends a plugin command's event to wherever that plugin runs.
 pub type Command<M> = Arc<dyn Fn(serde_json::Value) -> M + Send + Sync>;
 
+/// Reactive template-prop values passed from `TemplateNode::Component.props`.
+pub type PropsProvider = Arc<dyn Fn() -> BTreeMap<String, String> + Send + Sync>;
+
+/// Optional skin styling context when rendering a plugin component inside a scene.
+#[derive(Clone)]
+pub struct SceneTheme {
+    pub skin: Arc<Skin>,
+    pub ds: Arc<DesignSystem>,
+    pub materials_enabled: bool,
+    pub media: Signal<Arc<MediaSceneState>>,
+}
+
+#[derive(Clone)]
+enum PlaceTarget {
+    Slot { slot: Mount, view: usize },
+    Component { name: String },
+}
+
 /// Where a mounted widget's node sits in the latest updates: its package,
-/// the mount, which of the package's views there, and the child indices
-/// down from that view's root.
+/// its target mount or component name, and the child indices down from root.
 #[derive(Clone)]
 struct Place {
     ui: Stage,
     package: String,
-    slot: Mount,
-    view: usize,
+    target: PlaceTarget,
     path: Vec<usize>,
 }
 
@@ -129,13 +149,20 @@ impl Place {
     /// The node here now, tracked; `None` once it is gone.
     fn with<R>(&self, read: impl FnOnce(&Node) -> R) -> Option<R> {
         self.ui.plugin_views.with(|updates| {
-            let view = updates
-                .get(&self.package)?
-                .views
-                .iter()
-                .filter(|view| view.slot == self.slot)
-                .nth(self.view)?;
-            let mut node = &view.root;
+            let update = updates.get(&self.package)?;
+            let mut node = match &self.target {
+                PlaceTarget::Slot { slot, view } => &update
+                    .views
+                    .iter()
+                    .filter(|v| v.slot == *slot)
+                    .nth(*view)?
+                    .root,
+                PlaceTarget::Component { name } => &update
+                    .components
+                    .iter()
+                    .find(|c| &c.name == name)?
+                    .root,
+            };
             for &index in &self.path {
                 let (Node::Column { children, .. } | Node::Row { children, .. }) = node else {
                     return None;
@@ -145,6 +172,53 @@ impl Place {
             Some(read(node))
         })
     }
+}
+
+fn parse_surface_role(name: &str) -> SurfaceRole {
+    SurfaceRole::parse(name).unwrap_or(SurfaceRole::Primary)
+}
+
+fn parse_text_role(name: &str) -> TextRole {
+    TextRole::parse(name).unwrap_or(TextRole::Body)
+}
+
+fn interpolate_props(text: &str, props: Option<&BTreeMap<String, String>>) -> String {
+    let Some(map) = props.filter(|m| !m.is_empty()) else {
+        return text.to_owned();
+    };
+    if !text.contains("{prop.") {
+        return text.to_owned();
+    }
+    let mut out = text.to_owned();
+    for (k, v) in map {
+        let needle = format!("{{prop.{k}}}");
+        if out.contains(&needle) {
+            out = out.replace(&needle, v);
+        }
+    }
+    out
+}
+
+fn build_plugin_text_style(
+    theme: Option<&SceneTheme>,
+    role: Option<&str>,
+    accent: Option<nanatype_model::Rgba8>,
+) -> nana_ui::runtime::NodeStyle {
+    let mut st = nana_ui::runtime::NodeStyle::default();
+    if let Some(t) = theme {
+        let tr = role.map(parse_text_role).unwrap_or(TextRole::Body);
+        let spec = t.ds.resolve_text_style(&tr).cloned().unwrap_or_default();
+        let l = Arc::make_mut(&mut st.layout);
+        l.min_width = Some(LengthSpec::Px(0.0));
+        l.flex_shrink = Some(1.0);
+        apply_text_style(l, &t.skin, &t.ds, &spec, accent, None, None, None);
+    } else {
+        st = Type::Body.style();
+        let l = Arc::make_mut(&mut st.layout);
+        l.min_width = Some(LengthSpec::Px(0.0));
+        l.flex_shrink = Some(1.0);
+    }
+    st
 }
 
 /// Keeps a mounted widget showing its node as updates of the same shape
@@ -167,47 +241,164 @@ fn node<M: Send + 'static>(
     n: &Node,
     command: &Command<M>,
     place: Option<&Place>,
+    theme: Option<&SceneTheme>,
+    props: Option<&PropsProvider>,
 ) -> AnyView {
     match n {
-        Node::Column { id, children } | Node::Row { id, children } => {
-            let stack = if matches!(n, Node::Row { .. }) {
-                Stack::row(0.0)
+        Node::Column {
+            id,
+            children,
+            gap: explicit_gap,
+            surface,
+        }
+        | Node::Row {
+            id,
+            children,
+            gap: explicit_gap,
+            surface,
+        } => {
+            let is_row = matches!(n, Node::Row { .. });
+            let is_pill = surface.as_deref() == Some("pill");
+            let stack = match (is_row, explicit_gap) {
+                (true, Some(g)) => Stack::row(*g)
+                    .align(AlignSpec::Center)
+                    .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
+                (true, None) => Stack::row(0.0)
                     .gap_step(gap::step::TIGHT)
                     .align(AlignSpec::Center)
-                    .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0)))
-            } else {
-                Stack::column(0.0)
+                    .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
+                (false, Some(g)) => Stack::column(*g).with_layout(move |l| {
+                    l.min_width = Some(LengthSpec::Px(0.0));
+                    if is_pill {
+                        l.width = Some(LengthSpec::Shrink);
+                        l.flex_shrink = Some(0.0);
+                    }
+                }),
+                (false, None) => Stack::column(0.0)
                     .gap_step(gap::step::CONTROL)
-                    .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0)))
+                    .with_layout(move |l| {
+                        l.min_width = Some(LengthSpec::Px(0.0));
+                        if is_pill {
+                            l.width = Some(LengthSpec::Shrink);
+                            l.flex_shrink = Some(0.0);
+                        }
+                    }),
             };
-            widget(stack)
-                .key(format!("plugin:{package}:{id}"))
-                .children(
-                    children
-                        .iter()
-                        .enumerate()
-                        .map(|(i, child)| {
-                            node(package, child, command, place.map(|p| p.child(i)).as_ref())
-                        })
-                        .collect::<Vec<_>>(),
-                )
-                .into_any()
+            let surface_spec = theme.zip(surface.as_deref()).and_then(|(t, surf_name)| {
+                let role = parse_surface_role(surf_name);
+                t.ds.resolve_surface(&role).cloned()
+            });
+            let stack = if let (Some(t), Some(spec)) = (theme, surface_spec.as_ref()) {
+                let accent = untrack(|| t.media.with(|m| m.cover_accent));
+                let surf = Surface::from_design_surface(
+                    &t.skin,
+                    &t.ds,
+                    spec,
+                    accent,
+                    None,
+                    t.materials_enabled,
+                );
+                let [pad_l, pad_t, pad_r, pad_b] = spec.padding;
+                surf.stack(stack).with_layout(move |l| {
+                    if is_pill {
+                        l.width = Some(LengthSpec::Shrink);
+                        l.flex_shrink = Some(0.0);
+                    }
+                    l.padding_left = Some(LengthSpec::Px(pad_l));
+                    l.padding_top = Some(LengthSpec::Px(pad_t));
+                    l.padding_right = Some(LengthSpec::Px(pad_r));
+                    l.padding_bottom = Some(LengthSpec::Px(pad_b));
+                })
+            } else {
+                stack
+            };
+            let mut el = widget(stack).key(format!("plugin:{package}:{id}"));
+            if let (Some(t), Some(spec)) = (theme.cloned(), surface_spec) {
+                el = el.bind(move |s: &mut Stack| {
+                    let accent = t.media.with(|m| m.cover_accent);
+                    let surf = Surface::from_design_surface(
+                        &t.skin,
+                        &t.ds,
+                        &spec,
+                        accent,
+                        None,
+                        t.materials_enabled,
+                    );
+                    let [pad_l, pad_t, pad_r, pad_b] = spec.padding;
+                    super::restyle(s, |l| {
+                        surf.apply(l);
+                        if is_pill {
+                            l.width = Some(LengthSpec::Shrink);
+                            l.flex_shrink = Some(0.0);
+                        }
+                        l.padding_left = Some(LengthSpec::Px(pad_l));
+                        l.padding_top = Some(LengthSpec::Px(pad_t));
+                        l.padding_right = Some(LengthSpec::Px(pad_r));
+                        l.padding_bottom = Some(LengthSpec::Px(pad_b));
+                    });
+                });
+            }
+            el.children(
+                children
+                    .iter()
+                    .enumerate()
+                    .map(|(i, child)| {
+                        node(
+                            package,
+                            child,
+                            command,
+                            place.map(|p| p.child(i)).as_ref(),
+                            theme,
+                            props,
+                        )
+                    })
+                    .collect::<Vec<_>>(),
+            )
+            .into_any()
         }
-        Node::Text { id, text } => follow(
-            widget(Text::new(text.clone()).style({
-                let mut st = Type::Body.style();
-                Arc::make_mut(&mut st.layout).min_width = Some(LengthSpec::Px(0.0));
-                st
-            }))
-            .key(format!("plugin:{package}:{id}")),
-            place,
-            |t: &mut Text, n| {
-                if let Node::Text { text, .. } = n {
-                    t.value.clone_from(text);
-                }
-            },
-        )
-        .into_any(),
+        Node::Text { id, text, role } => {
+            let init_props = props.map(|p| untrack(|| p()));
+            let init_text = interpolate_props(text, init_props.as_ref());
+            let init_accent = theme.and_then(|t| untrack(|| t.media.with(|m| m.cover_accent)));
+            let mut el = widget(Text::new(init_text).style(build_plugin_text_style(
+                theme,
+                role.as_deref(),
+                init_accent,
+            )))
+            .key(format!("plugin:{package}:{id}"));
+            if place.is_some() || props.is_some() || theme.is_some() {
+                let place = place.cloned();
+                let theme = theme.cloned();
+                let props = props.cloned();
+                let role = role.clone();
+                let fallback_text = text.clone();
+                el = el.bind(move |t_widget: &mut Text| {
+                    let prop_map = props.as_ref().map(|p| p());
+                    let raw = place
+                        .as_ref()
+                        .and_then(|p| {
+                            p.with(|n| match n {
+                                Node::Text { text, .. } => Some(text.clone()),
+                                _ => None,
+                            })
+                            .flatten()
+                        })
+                        .unwrap_or_else(|| fallback_text.clone());
+                    let want = interpolate_props(&raw, prop_map.as_ref());
+                    if t_widget.value != want {
+                        t_widget.value = want;
+                    }
+                    if let Some(t) = &theme {
+                        let accent = t.media.with(|m| m.cover_accent);
+                        let next_st = build_plugin_text_style(Some(t), role.as_deref(), accent);
+                        if t_widget.style != next_st {
+                            t_widget.style = next_st;
+                        }
+                    }
+                });
+            }
+            el.into_any()
+        }
         Node::Button {
             id,
             text,
@@ -215,22 +406,166 @@ fn node<M: Send + 'static>(
         } => {
             let name = name.clone();
             let command = command.clone();
-            follow(
-                widget(Button::new(text.clone()).size(ControlSize::Small))
-                    .key(format!("plugin:{package}:{id}"))
-                    .on_cx(move |_, _: &Activate, cx| {
-                        cx.dispatch_program_all(command(
-                            serde_json::json!({"type":"command","id":name}),
-                        ));
-                    }),
-                place,
-                |button: &mut Button, n| {
-                    if let Node::Button { text, .. } = n {
-                        button.label.clone_from(text);
+            let init_props = props.map(|p| untrack(|| p()));
+            let init_label = interpolate_props(text, init_props.as_ref());
+            let mut el = widget(Button::new(init_label).size(ControlSize::Small))
+                .key(format!("plugin:{package}:{id}"))
+                .on_cx(move |_, _: &Activate, cx| {
+                    cx.dispatch_program_all(command(
+                        serde_json::json!({"type":"command","id":name}),
+                    ));
+                });
+            if place.is_some() || props.is_some() {
+                let place = place.cloned();
+                let props = props.cloned();
+                let fallback_text = text.clone();
+                el = el.bind(move |button: &mut Button| {
+                    let prop_map = props.as_ref().map(|p| p());
+                    let raw = place
+                        .as_ref()
+                        .and_then(|p| {
+                            p.with(|n| match n {
+                                Node::Button { text, .. } => Some(text.clone()),
+                                _ => None,
+                            })
+                            .flatten()
+                        })
+                        .unwrap_or_else(|| fallback_text.clone());
+                    let want = interpolate_props(&raw, prop_map.as_ref());
+                    if button.label != want {
+                        button.label = want;
                     }
-                },
-            )
-            .into_any()
+                });
+            }
+            el.into_any()
+        }
+        Node::Progress {
+            id,
+            value,
+            width,
+            height,
+        } => {
+            let h = height.unwrap_or(6.0);
+            let frac = value.clamp(0.0, 1.0);
+            let specs = theme.map(|t| {
+                (
+                    t.ds.resolve_surface(&SurfaceRole::Track)
+                        .cloned()
+                        .unwrap_or_default(),
+                    t.ds.resolve_surface(&SurfaceRole::Fill)
+                        .cloned()
+                        .unwrap_or_default(),
+                )
+            });
+            let (track_surf, fill_surf) = if let (Some(t), Some((track_spec, fill_spec))) =
+                (theme, specs.as_ref())
+            {
+                let accent = untrack(|| t.media.with(|m| m.cover_accent));
+                (
+                    Some(Surface::from_design_surface(
+                        &t.skin,
+                        &t.ds,
+                        track_spec,
+                        accent,
+                        None,
+                        t.materials_enabled,
+                    )),
+                    Some(Surface::from_design_surface(
+                        &t.skin,
+                        &t.ds,
+                        fill_spec,
+                        accent,
+                        None,
+                        t.materials_enabled,
+                    )),
+                )
+            } else {
+                (None, None)
+            };
+
+            let fill_stack = match fill_surf {
+                Some(surf) => surf.stack(Stack::column(0.0)),
+                None => Stack::column(0.0).with_layout(|l| {
+                    l.paint_colors.background =
+                        Some(nana_ui_core::PaintColor::srgb([0.24, 0.59, 0.82, 1.0]));
+                }),
+            }
+            .with_layout(move |l| {
+                l.height = Some(LengthSpec::Fill);
+                l.width = Some(LengthSpec::Percent(frac * 100.0));
+            });
+
+            let mut fill_el = widget(fill_stack).key(format!("plugin:{package}:{id}:fill"));
+            if place.is_some() || theme.is_some() {
+                let place = place.cloned();
+                let theme = theme.cloned();
+                let fill_spec = specs.as_ref().map(|(_, f)| f.clone());
+                let fallback_frac = frac;
+                fill_el = fill_el.bind(move |stack: &mut Stack| {
+                    let f = place
+                        .as_ref()
+                        .and_then(|p| {
+                            p.with(|n| match n {
+                                Node::Progress { value, .. } => Some(value.clamp(0.0, 1.0)),
+                                _ => None,
+                            })
+                            .flatten()
+                        })
+                        .unwrap_or(fallback_frac);
+                    let surf = theme.as_ref().zip(fill_spec.as_ref()).map(|(t, spec)| {
+                        let accent = t.media.with(|m| m.cover_accent);
+                        Surface::from_design_surface(
+                            &t.skin,
+                            &t.ds,
+                            spec,
+                            accent,
+                            None,
+                            t.materials_enabled,
+                        )
+                    });
+                    super::restyle(stack, |l| {
+                        if let Some(surf) = &surf {
+                            surf.apply(l);
+                        }
+                        l.width = Some(LengthSpec::Percent(f * 100.0));
+                        l.height = Some(LengthSpec::Fill);
+                    });
+                });
+            }
+
+            let track_stack = match track_surf {
+                Some(surf) => surf.stack(Stack::row(0.0)),
+                None => Stack::row(0.0).with_layout(move |l| {
+                    l.paint_colors.background =
+                        Some(nana_ui_core::PaintColor::srgb([0.5, 0.5, 0.5, 0.25]));
+                    l.border_radius = Some(h * 0.5);
+                }),
+            }
+            .with_layout(move |l| {
+                l.width = Some(width.map_or(LengthSpec::Fill, LengthSpec::Px));
+                l.height = Some(LengthSpec::Px(h));
+                l.overflow_x = OverflowSpec::Hidden;
+                l.overflow_y = OverflowSpec::Hidden;
+            });
+
+            let mut track_el = widget(track_stack).key(format!("plugin:{package}:{id}"));
+            if let (Some(t), Some((track_spec, _))) = (theme.cloned(), specs) {
+                track_el = track_el.bind(move |stack: &mut Stack| {
+                    let accent = t.media.with(|m| m.cover_accent);
+                    let surf = Surface::from_design_surface(
+                        &t.skin,
+                        &t.ds,
+                        &track_spec,
+                        accent,
+                        None,
+                        t.materials_enabled,
+                    );
+                    super::restyle(stack, |l| {
+                        surf.apply(l);
+                    });
+                });
+            }
+            track_el.children(fill_el).into_any()
         }
         Node::Canvas {
             id,
@@ -279,23 +614,78 @@ fn node<M: Send + 'static>(
 /// it holds, updates are written into the widgets already there.
 #[derive(Clone, PartialEq)]
 enum Shape {
-    Column(String, Vec<Shape>),
-    Row(String, Vec<Shape>),
-    Text(String),
-    Button { id: String, command: String },
-    Canvas { id: String, width: f32, height: f32 },
+    Column {
+        id: String,
+        gap: Option<f32>,
+        surface: Option<String>,
+        children: Vec<Shape>,
+    },
+    Row {
+        id: String,
+        gap: Option<f32>,
+        surface: Option<String>,
+        children: Vec<Shape>,
+    },
+    Text {
+        id: String,
+        role: Option<String>,
+    },
+    Button {
+        id: String,
+        command: String,
+    },
+    Progress {
+        id: String,
+        width: Option<f32>,
+        height: Option<f32>,
+    },
+    Canvas {
+        id: String,
+        width: f32,
+        height: f32,
+    },
 }
 
 impl Shape {
     fn of(n: &Node) -> Self {
         let children = |children: &[Node]| children.iter().map(Self::of).collect();
         match n {
-            Node::Column { id, children: c } => Self::Column(id.clone(), children(c)),
-            Node::Row { id, children: c } => Self::Row(id.clone(), children(c)),
-            Node::Text { id, .. } => Self::Text(id.clone()),
+            Node::Column {
+                id,
+                children: c,
+                gap,
+                surface,
+            } => Self::Column {
+                id: id.clone(),
+                gap: *gap,
+                surface: surface.clone(),
+                children: children(c),
+            },
+            Node::Row {
+                id,
+                children: c,
+                gap,
+                surface,
+            } => Self::Row {
+                id: id.clone(),
+                gap: *gap,
+                surface: surface.clone(),
+                children: children(c),
+            },
+            Node::Text { id, role, .. } => Self::Text {
+                id: id.clone(),
+                role: role.clone(),
+            },
             Node::Button { id, command, .. } => Self::Button {
                 id: id.clone(),
                 command: command.clone(),
+            },
+            Node::Progress {
+                id, width, height, ..
+            } => Self::Progress {
+                id: id.clone(),
+                width: *width,
+                height: *height,
             },
             Node::Canvas {
                 id, width, height, ..
@@ -353,11 +743,10 @@ pub fn mounted<M: Send + 'static>(
                             let place = Place {
                                 ui,
                                 package: id.clone(),
-                                slot,
-                                view: index,
+                                target: PlaceTarget::Slot { slot, view: index },
                                 path: Vec::new(),
                             };
-                            node(id, &view.root, &command, Some(&place))
+                            node(id, &view.root, &command, Some(&place), None, None)
                         })
                         .collect::<Vec<_>>()
                 })
@@ -366,6 +755,60 @@ pub fn mounted<M: Send + 'static>(
         widget(Stack::column(0.0).gap_step(gap::step::CONTROL))
             .children(views)
             .into_any()
+    })
+    .into_any()
+}
+
+/// Mount a named scene component exported by `package` inside a declarative template,
+/// applying the active skin's [`DesignSystem`] styling and mutating in place when shape matches.
+pub fn scene_component<M: Send + 'static>(
+    ui: Stage,
+    package: String,
+    component: String,
+    theme: SceneTheme,
+    props: Option<PropsProvider>,
+    command: Command<M>,
+) -> AnyView {
+    let pkg_shape = package.clone();
+    let comp_shape = component.clone();
+    let shape = move || {
+        ui.plugin_views.with(|updates| {
+            updates
+                .get(&pkg_shape)
+                .and_then(|u| u.components.iter().find(|c| c.name == comp_shape))
+                .map(|c| Shape::of(&c.root))
+        })
+    };
+    dynamic(shape, move |maybe_shape| {
+        if maybe_shape.is_none() {
+            return widget(Stack::column(0.0)).into_any();
+        }
+        let Some(rendered) = ui.plugin_views.with_untracked(|updates| {
+            let comp = updates
+                .get(&package)?
+                .components
+                .iter()
+                .find(|c| c.name == component)?;
+            let place = Place {
+                ui,
+                package: package.clone(),
+                target: PlaceTarget::Component {
+                    name: component.clone(),
+                },
+                path: Vec::new(),
+            };
+            Some(node(
+                &package,
+                &comp.root,
+                &command,
+                Some(&place),
+                Some(&theme),
+                props.as_ref(),
+            ))
+        }) else {
+            return widget(Stack::column(0.0)).into_any();
+        };
+        rendered
     })
     .into_any()
 }

@@ -136,5 +136,6 @@ fn parse_player_output(
         timeline_updated_wall_ms: None,
         rate: 1.0,
         is_system_current: status == PlaybackState::Playing,
+        artwork: None,
     })
 }

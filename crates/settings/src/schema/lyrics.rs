@@ -172,11 +172,44 @@ impl LyricsInterludeBehavior {
     }
 }
 
+/// Visual template mode used by the independent lyrics / media window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LyricsDisplayMode {
+    /// Classic skin dialogue box rendering synced lines as typewriter/subtitle text.
+    #[default]
+    Classic,
+    /// Universal NowPlaying card (album cover, metadata, progress bar, inline lyric).
+    NowPlaying,
+    /// Universal composable lyrics layout (dual / single / scrolling).
+    Lyrics,
+}
+
+impl LyricsDisplayMode {
+    pub const ALL: [Self; 3] = [Self::Classic, Self::NowPlaying, Self::Lyrics];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Classic => "classic",
+            Self::NowPlaying => "now_playing",
+            Self::Lyrics => "lyrics",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|m| m.key() == key)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LyricsSettings {
     /// Master switch for SMTC / media session monitoring & lyrics fetching.
     pub enabled: bool,
+    /// Display template mode (`classic`, `now_playing`, `lyrics`).
+    pub display_mode: LyricsDisplayMode,
+    /// Preset for NowPlaying template (`card`, `compact`, `vinyl`).
+    pub now_playing_preset: String,
     /// Override single-line subtitle mode independently of the main display box.
     pub single_line: LyricsSingleLineMode,
     /// Show `♪ Title - Artist` in the dialogue box's nameplate.
@@ -209,6 +242,8 @@ impl Default for LyricsSettings {
     fn default() -> Self {
         Self {
             enabled: false,
+            display_mode: LyricsDisplayMode::Classic,
+            now_playing_preset: "card".into(),
             single_line: LyricsSingleLineMode::Follow,
             show_nameplate: true,
             secondary_line: LyricsSecondaryLine::Translation,
@@ -242,6 +277,13 @@ impl LyricsSettings {
         let mut dirty = false;
         sanitize_opt_string(&mut self.local_dir, 1024, &mut dirty);
         sanitize_opt_string(&mut self.pinned_app, 256, &mut dirty);
+        if !matches!(
+            self.now_playing_preset.as_str(),
+            "card" | "compact" | "vinyl"
+        ) {
+            self.now_playing_preset = "card".into();
+            dirty = true;
+        }
         clamp_ord(&mut self.pause_hide_secs, 0, 60, &mut dirty);
         clamp_ord(&mut self.interlude_gap_ms, 2_000, 30_000, &mut dirty);
 

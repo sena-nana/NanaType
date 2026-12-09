@@ -86,9 +86,16 @@ pub(super) struct Slot {
     pub(super) placed: bool,
 }
 
-#[derive(Default)]
+pub(super) struct CustomOverlaySlot {
+    pub(super) window_id: WindowId,
+    pub(super) slot: Slot,
+}
+
 pub struct WindowManager {
     pub(super) slots: HashMap<WindowKind, Slot>,
+    pub(super) custom_slots: HashMap<String, CustomOverlaySlot>,
+    pub(super) custom_by_window: HashMap<WindowId, String>,
+    pub(super) next_custom_id: u64,
     pub monitors: Vec<MonitorInfo>,
     pub geometry: GeometryStore,
     pub geometry_dirty: bool,
@@ -105,6 +112,27 @@ pub struct WindowManager {
     /// Last snapped `(x, y)` position to avoid re-triggering on echo `Moved` events.
     last_snapped_input: Option<(f64, f64)>,
     focus_requests: Vec<WindowKind>,
+}
+
+impl Default for WindowManager {
+    fn default() -> Self {
+        Self {
+            slots: HashMap::new(),
+            custom_slots: HashMap::new(),
+            custom_by_window: HashMap::new(),
+            next_custom_id: CUSTOM_OVERLAY_WINDOW_ID_BASE,
+            monitors: Vec::new(),
+            geometry: GeometryStore::default(),
+            geometry_dirty: false,
+            settings_wanted: false,
+            script_wanted: false,
+            tray_hint_wanted: false,
+            waiting_for_displays: false,
+            input_snap_epoch: 0,
+            last_snapped_input: None,
+            focus_requests: Vec::new(),
+        }
+    }
 }
 
 /// Compute a snapped `(x, y)` for `frame` against its monitor work area, or
@@ -249,6 +277,91 @@ impl WindowManager {
 
     pub fn frame(&self, kind: WindowKind) -> Option<Placement> {
         self.slots.get(&kind).and_then(|s| s.frame)
+    }
+
+    pub fn custom_id_for_window(&self, id: WindowId) -> Option<&str> {
+        self.custom_by_window.get(&id).map(String::as_str)
+    }
+
+    pub fn window_id_for_custom(&self, custom_id: &str) -> Option<WindowId> {
+        self.custom_slots.get(custom_id).map(|c| c.window_id)
+    }
+
+    pub fn custom_handle(&self, custom_id: &str) -> Option<&WindowHandle> {
+        self.custom_slots
+            .get(custom_id)
+            .and_then(|c| c.slot.handle.as_ref())
+    }
+
+    pub fn custom_frame(&self, custom_id: &str) -> Option<Placement> {
+        self.custom_slots
+            .get(custom_id)
+            .and_then(|c| c.slot.frame)
+    }
+
+    pub fn custom_ready(&mut self, custom_id: &str, handle: WindowHandle) {
+        if let Some(entry) = self.custom_slots.get_mut(custom_id) {
+            entry.slot.ready = true;
+            entry.slot.handle = Some(handle);
+            entry.slot.opening = false;
+            entry.slot.closing = false;
+            entry.slot.applied = None;
+            entry.slot.placed = false;
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn custom_ready_for_test(&mut self, custom_id: &str) {
+        if let Some(entry) = self.custom_slots.get_mut(custom_id) {
+            entry.slot.ready = true;
+            entry.slot.handle = None;
+            entry.slot.opening = false;
+            entry.slot.closing = false;
+            entry.slot.applied = None;
+            entry.slot.placed = false;
+        }
+    }
+
+    pub fn custom_closed(&mut self, id: WindowId) {
+        if let Some(custom_id) = self.custom_by_window.remove(&id) {
+            self.custom_slots.remove(&custom_id);
+        }
+    }
+
+    pub fn custom_moved(
+        &mut self,
+        custom_id: &str,
+        position: Option<(f32, f32)>,
+        size: (f32, f32),
+    ) {
+        let Some(entry) = self.custom_slots.get_mut(custom_id) else {
+            return;
+        };
+        let prev = entry.slot.frame;
+        let (x, y) = position
+            .map(|(x, y)| (f64::from(x), f64::from(y)))
+            .or_else(|| prev.map(|p| (p.x, p.y)))
+            .unwrap_or((0.0, 0.0));
+        let frame = Placement {
+            x,
+            y,
+            w: f64::from(size.0),
+            h: f64::from(size.1),
+        };
+        entry.slot.frame = Some(frame);
+        if entry.slot.placed && prev != Some(frame) && !self.monitors.is_empty() {
+            let key = format!("custom.{custom_id}");
+            self.geometry.remember(&self.monitors, &key, frame);
+            self.geometry_dirty = true;
+        }
+    }
+
+    pub(crate) fn record_custom_geometry(
+        &mut self,
+        custom_id: &str,
+        geometry: nana_ui_platform::WindowGeometry,
+    ) {
+        self.custom_moved(custom_id, geometry.logical_position, geometry.logical_size);
     }
 
     /// Maximized and minimized input bounds must not replace its restored frame.
@@ -437,6 +550,21 @@ impl WindowManager {
             slot.placed = false;
             slot.applied = None;
         }
+        for entry in self.custom_slots.values_mut() {
+            entry.slot.placed = false;
+            entry.slot.applied = None;
+        }
+    }
+
+    fn custom_default_place(&self, index: usize) -> Option<(f32, f32)> {
+        let m = self
+            .monitors
+            .iter()
+            .find(|m| m.primary)
+            .or_else(|| self.monitors.first())?;
+        let [x, y, _, _] = m.work_area;
+        let step = (index as f64) * 32.0;
+        Some(((x + 24.0 + step) as f32, (y + 24.0 + step) as f32))
     }
 
     /// Declaratively reconcile every managed window: open missing windows whose
@@ -452,15 +580,50 @@ impl WindowManager {
         input_visible: bool,
         quick_visible: bool,
     ) -> Vec<WindowCommand> {
+        self.reconcile_with_scenes(
+            skin,
+            skin,
+            &std::collections::BTreeMap::new(),
+            &HashMap::new(),
+            settings,
+            locale,
+            system_text,
+            input_visible,
+            quick_visible,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn reconcile_with_scenes(
+        &mut self,
+        skin: &Skin,
+        lyrics_skin: &Skin,
+        external_templates: &std::collections::BTreeMap<String, nanatype_theme::TemplateSpec>,
+        custom_skins: &HashMap<String, (std::sync::Arc<Skin>, std::sync::Arc<HashMap<String, String>>)>,
+        settings: &Settings,
+        locale: crate::i18n::Locale,
+        system_text: Option<f32>,
+        input_visible: bool,
+        quick_visible: bool,
+    ) -> Vec<WindowCommand> {
         let mut out = Vec::new();
         let monitors_known = !self.monitors.is_empty();
         let input_open = self.is_open(WindowKind::Input);
         let focus_requests = self.take_focus_requests();
 
         for kind in WindowKind::ALL {
-            let mut d = desired(kind, skin, settings, input_visible);
-            d.size = own_size(kind, zoom(kind, settings, system_text))
-                .unwrap_or_else(|| size_of(kind, skin, settings));
+            let eff_skin = if kind == WindowKind::Lyrics {
+                lyrics_skin
+            } else {
+                skin
+            };
+            let mut d = desired(kind, eff_skin, settings, input_visible);
+            d.size = own_size(kind, zoom(kind, settings, system_text)).unwrap_or_else(|| {
+                kind.canvas().map_or_else(
+                    || size_of(kind, eff_skin, settings),
+                    |c| canvas::size_of_with_templates(c, eff_skin, settings, Some(external_templates)),
+                )
+            });
             if kind == WindowKind::Danmaku && !settings.history.chat.separate {
                 d.visible = false;
             }
@@ -656,6 +819,153 @@ impl WindowManager {
             }
             slot.applied = Some(Desired { visible, ..d });
         }
+
+        // Reconcile dynamic custom scene overlays (`overlays.custom`).
+        let stale_custom: Vec<String> = self
+            .custom_slots
+            .keys()
+            .filter(|id| !settings.overlays.custom.iter().any(|c| &c.id == *id))
+            .cloned()
+            .collect();
+        for stale_id in stale_custom {
+            let remove_now = if let Some(entry) = self.custom_slots.get_mut(&stale_id) {
+                if entry.slot.ready && !entry.slot.closing {
+                    entry.slot.closing = true;
+                    out.push(WindowCommand::Close(entry.window_id));
+                    false
+                } else {
+                    !entry.slot.opening && !entry.slot.ready
+                }
+            } else {
+                false
+            };
+            if remove_now && let Some(entry) = self.custom_slots.remove(&stale_id) {
+                self.custom_by_window.remove(&entry.window_id);
+            }
+        }
+
+        for (idx, cfg) in settings.overlays.custom.iter().enumerate() {
+            let eff_skin = custom_skins
+                .get(&cfg.id)
+                .map(|(s, _)| s.as_ref())
+                .unwrap_or(skin);
+            let default_size = cfg
+                .overlay
+                .size
+                .map(|[w, h]| (w, h))
+                .unwrap_or_else(|| {
+                    nanatype_theme::resolve_template(
+                        &cfg.template,
+                        eff_skin,
+                        Some(external_templates),
+                    )
+                    .map(|r| {
+                        let pad = r.spec.overscan * 2.0;
+                        (r.spec.default_size[0] + pad, r.spec.default_size[1] + pad)
+                    })
+                    .unwrap_or((420.0, 140.0))
+                });
+            let d = Desired {
+                visible: cfg.overlay.visible,
+                passthrough: cfg.overlay.lock == Lock::Locked,
+                on_top: cfg.overlay.always_on_top,
+                resizable: cfg.overlay.lock != Lock::Locked,
+                shadow: WindowShadow::None,
+                size: default_size,
+            };
+
+            if input_open && !self.custom_slots.contains_key(&cfg.id) {
+                let window_id = WindowId(self.next_custom_id);
+                self.next_custom_id = self.next_custom_id.wrapping_add(1);
+                self.custom_by_window.insert(window_id, cfg.id.clone());
+                self.custom_slots.insert(
+                    cfg.id.clone(),
+                    CustomOverlaySlot {
+                        window_id,
+                        slot: Slot {
+                            opening: true,
+                            ..Slot::default()
+                        },
+                    },
+                );
+                let title = if cfg.label.trim().is_empty() {
+                    cfg.id.as_str()
+                } else {
+                    cfg.label.as_str()
+                };
+                out.push(WindowCommand::Open {
+                    id: window_id,
+                    settings: descriptor_custom(cfg, title, d.size),
+                });
+            }
+
+            let geo_key = format!("custom.{}", cfg.id);
+            let placement = self.geometry.restore(&self.monitors, &geo_key);
+            let default_pos = self.custom_default_place(idx);
+            let Some(entry) = self.custom_slots.get_mut(&cfg.id) else {
+                continue;
+            };
+            if !entry.slot.ready {
+                continue;
+            }
+            let window_id = entry.window_id;
+            let handle = entry.slot.handle.clone();
+            let prev = entry.slot.applied.clone();
+
+            if !entry.slot.placed && monitors_known {
+                let (pos, size) = match placement {
+                    Some(p) => ((p.x as f32, p.y as f32), d.size),
+                    None => (default_pos.unwrap_or((100.0, 100.0)), d.size),
+                };
+                out.push(WindowCommand::SetBounds {
+                    id: window_id,
+                    position: pos,
+                    size,
+                });
+                entry.slot.placed = true;
+                entry.slot.frame = Some(Placement {
+                    x: f64::from(pos.0),
+                    y: f64::from(pos.1),
+                    w: f64::from(size.0),
+                    h: f64::from(size.1),
+                });
+            } else if prev.as_ref().is_some_and(|p| p.size != d.size && !p.resizable)
+                && let Some(f) = entry.slot.frame
+            {
+                out.push(WindowCommand::SetBounds {
+                    id: window_id,
+                    position: (f.x as f32, f.y as f32),
+                    size: d.size,
+                });
+            }
+
+            if prev.as_ref().map(|p| p.passthrough) != Some(d.passthrough) {
+                out.push(WindowCommand::SetMousePassthrough {
+                    id: window_id,
+                    enabled: d.passthrough,
+                });
+            }
+            if prev.as_ref().map(|p| p.on_top) != Some(d.on_top) {
+                out.push(WindowCommand::SetAlwaysOnTop {
+                    id: window_id,
+                    always_on_top: d.on_top,
+                });
+            }
+            if prev.as_ref().map(|p| p.resizable) != Some(d.resizable)
+                && let Some(handle) = handle.as_ref()
+            {
+                drop(handle.set_resizable(d.resizable));
+            }
+            let visible =
+                d.visible && (entry.slot.placed || (!monitors_known && !self.waiting_for_displays));
+            if prev.as_ref().map(|p| p.visible) != Some(visible)
+                && let Some(handle) = handle.as_ref()
+            {
+                drop(handle.set_visible(visible));
+            }
+            entry.slot.applied = Some(Desired { visible, ..d });
+        }
+
         out
     }
 }

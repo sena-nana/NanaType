@@ -352,3 +352,86 @@ period_s = 16.0
 source = "artwork.wgsl"
 static_fallback = true
 textures = []
+
+[design_system.palette]
+appearance = "light"
+accent = "#0876d0"
+surface = "#fffffff2"
+surface_alt = "#eef6fdf2"
+surface_subtle = "#e3f0fbcc"
+border = "#d7efff"
+text = "#1b2f4b"
+text_muted = "#5e7594"
+text_on_accent = "#ffffff"
+
+[design_system.typography.body]
+font = "body"
+color = "#1b2f4b"
+size = 24.0
+line_height = 1.4
+
+[design_system.typography.heading]
+font = "name"
+color = "#1b2f4b"
+size = 18.0
+line_height = 1.3
+
+[design_system.typography.caption]
+font = "body"
+color = "text_muted"
+size = 14.0
+line_height = 1.35
+
+[design_system.typography.meta]
+font = "accent"
+color = "text_muted"
+size = 12.0
+line_height = 1.25
+
+[design_system.surfaces.primary]
+color = "#fffffff2"
+border_color = "#ffffff"
+border_width = 1.0
+radius = 26.0
+padding = [16.0, 12.0, 16.0, 12.0]
+
+[design_system.surfaces.primary.gradient]
+angle = 160.0
+center = [50.0, 50.0]
+circle = false
+kind = "linear"
+stops = [[0.0, "#fffffff7"], [1.0, "#eef6fdf2"]]
+
+[design_system.surfaces.pill]
+color = "#0876d0"
+border_color = "#d7efff"
+border_width = 0.8
+radius = 999.0
+padding = [10.0, 4.0, 10.0, 4.0]
+
+[design_system.surfaces.track]
+color = "surface_subtle"
+border_width = 0.0
+radius = 999.0
+padding = [0.0, 0.0, 0.0, 0.0]
+
+[design_system.surfaces.fill]
+color = "#0876d0"
+border_width = 0.0
+radius = 999.0
+padding = [0.0, 0.0, 0.0, 0.0]
+
+[design_system.spacing]
+xs = 4.0
+sm = 8.0
+md = 12.0
+lg = 16.0
+xl = 24.0
+radius_sm = 8.0
+radius_md = 16.0
+radius_lg = 26.0
+
+[design_system.motion]
+entrance = "fade"
+entrance_ms = 180
+transition_ms = 220

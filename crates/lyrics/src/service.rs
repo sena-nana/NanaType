@@ -9,8 +9,8 @@ use nanatype_settings::LyricsProvider;
 use crate::cache::{LyricsStore, now_unix_ms};
 use crate::media::{RawSession, create_backend, select_session, to_session_infos};
 use crate::model::{
-    FetchStatus, LyricCandidate, LyricsSnapshot, PlaybackState, TimelineAnchor, TrackKey,
-    TrackMeta,
+    FetchStatus, LyricCandidate, LyricsSnapshot, MAX_ARTWORK_BYTES, MediaArtwork, PlaybackState,
+    TimelineAnchor, TrackKey, TrackMeta,
 };
 use crate::providers::{
     build_http_agent, fetch_online, load_manual_file, search_local, sort_candidates,
@@ -65,12 +65,14 @@ struct FetchReq {
     key: TrackKey,
     track: TrackMeta,
     providers: Vec<LyricsProvider>,
+    needs_artwork: bool,
 }
 
 struct FetchRes {
     generation: u64,
     key: TrackKey,
     candidates: Vec<LyricCandidate>,
+    artwork: Option<MediaArtwork>,
     error: Option<String>,
 }
 
@@ -334,6 +336,7 @@ impl ServiceState {
         self.snapshot.selected_index = None;
         self.snapshot.user_offset_ms = 0;
         self.snapshot.manual_lrc_path = None;
+        self.snapshot.artwork = None;
         self.timeline_tracker.reset();
         self.fetch_gen = self.fetch_gen.wrapping_add(1);
     }
@@ -401,6 +404,7 @@ impl ServiceState {
                 key,
                 track,
                 providers: self.config.providers.clone(),
+                needs_artwork: self.snapshot.artwork.is_none(),
             });
         } else {
             self.snapshot.fetch_status = if self.snapshot.candidates.is_empty() {
@@ -441,6 +445,7 @@ fn snapshots_meaningfully_differ(prev: &LyricsSnapshot, next: &LyricsSnapshot) -
         || prev.selected_index != next.selected_index
         || prev.user_offset_ms != next.user_offset_ms
         || prev.manual_lrc_path != next.manual_lrc_path
+        || prev.artwork != next.artwork
         || prev.timeline.status != next.timeline.status
         || (prev.timeline.rate - next.timeline.rate).abs() > 0.01
         || prev.timeline.duration_ms != next.timeline.duration_ms
@@ -468,10 +473,19 @@ fn run_service(
             let agent = build_http_agent();
             while let Ok(req) = fetch_req_rx.recv() {
                 let (candidates, error) = fetch_online(&agent, &req.track, &req.providers);
+                let artwork = if req.needs_artwork {
+                    candidates
+                        .iter()
+                        .find_map(|c| c.cover_url.as_deref())
+                        .and_then(|url| download_artwork(&agent, url))
+                } else {
+                    None
+                };
                 let _ = fetch_res_tx.send(FetchRes {
                     generation: req.generation,
                     key: req.key,
                     candidates,
+                    artwork,
                     error,
                 });
             }
@@ -594,6 +608,11 @@ fn run_service(
                     }
                     let pref = state.store.get_override(&res.key).selected_candidate_id;
                     state.apply_candidates(merged, pref.as_deref());
+                    if state.snapshot.artwork.is_none()
+                        && let Some(art) = res.artwork
+                    {
+                        state.snapshot.artwork = Some(art);
+                    }
                     state.snapshot.fetch_status = if !state.snapshot.candidates.is_empty() {
                         FetchStatus::Found
                     } else if let Some(err) = res.error {
@@ -672,6 +691,7 @@ fn poll_once(
     );
 
     if track_changed {
+        state.snapshot.artwork = session.artwork.clone();
         if state.snapshot.track.is_some() {
             state.load_candidates_for_current_track(fetch_tx, false);
         } else {
@@ -680,7 +700,12 @@ fn poll_once(
             state.snapshot.selected_index = None;
             state.snapshot.user_offset_ms = 0;
             state.snapshot.manual_lrc_path = None;
+            state.snapshot.artwork = None;
         }
+    } else if state.snapshot.artwork.is_none()
+        && let Some(art) = &session.artwork
+    {
+        state.snapshot.artwork = Some(art.clone());
     }
 
     if track_changed || prev_status != session.status {
@@ -709,6 +734,20 @@ fn poll_once(
             );
         }
     }
+}
+
+fn download_artwork(agent: &ureq::Agent, url: &str) -> Option<MediaArtwork> {
+    if !url.starts_with("https://") {
+        return None;
+    }
+    let mut resp = agent.get(url).call().ok()?;
+    let bytes = resp
+        .body_mut()
+        .with_config()
+        .limit(MAX_ARTWORK_BYTES as u64)
+        .read_to_vec()
+        .ok()?;
+    MediaArtwork::from_bytes(bytes)
 }
 
 fn status_code(status: PlaybackState) -> u64 {
@@ -746,6 +785,7 @@ mod tests {
             timeline_updated_wall_ms,
             rate,
             is_system_current: true,
+            artwork: None,
         }
     }
 
@@ -996,5 +1036,34 @@ mod tests {
         assert_eq!(current.anchor_wall_ms, t_rate);
         assert_eq!(current.rate, 2.0);
         assert_eq!(current.position_at(t_rate + 3_000), 16_000);
+    }
+
+    #[test]
+    fn artwork_sniffing_and_snapshot_diff() {
+        let mut png = vec![0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1A, b'\n'];
+        png.extend_from_slice(&[1, 2, 3, 4]);
+        let art_a = MediaArtwork::from_bytes(png).expect("valid png header");
+        assert_eq!(art_a.mime, "image/png");
+
+        let jpg = vec![0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10];
+        let art_b = MediaArtwork::from_bytes(jpg).expect("valid jpeg header");
+        assert_eq!(art_b.mime, "image/jpeg");
+
+        assert!(MediaArtwork::from_bytes(b"not-an-image".to_vec()).is_none());
+
+        let t0 = 1_700_000_000_000u64;
+        let mut s1 = mk_snap(TimelineAnchor {
+            status: PlaybackState::Paused,
+            anchor_position_ms: 10_000,
+            anchor_wall_ms: t0,
+            rate: 1.0,
+            duration_ms: Some(240_000),
+        });
+        let mut s2 = s1.clone();
+        assert!(!snapshots_meaningfully_differ(&s1, &s2));
+        s1.artwork = Some(art_a);
+        assert!(snapshots_meaningfully_differ(&s2, &s1));
+        s2.artwork = Some(art_b);
+        assert!(snapshots_meaningfully_differ(&s1, &s2));
     }
 }

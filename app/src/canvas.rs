@@ -1,8 +1,13 @@
 //! The broadcast canvases a skin draws on and their logical sizes, apart from
 //! the native windows that show them.
 
-use nanatype_settings::{NameSide, OverlaySettings, Settings};
-use nanatype_theme::Skin;
+use std::collections::BTreeMap;
+
+use nanatype_settings::{LyricsDisplayMode, NameSide, OverlaySettings, Settings};
+use nanatype_theme::{
+    ResolvedTemplate, Skin, TEMPLATE_DIALOGUE, TEMPLATE_HISTORY, TEMPLATE_LYRICS,
+    TEMPLATE_NOW_PLAYING, TemplateSpec, resolve_template,
+};
 
 /// A surface the skin renderer lays out: the dialogue box, the history panel,
 /// or the separate viewer danmaku panel.
@@ -37,8 +42,39 @@ impl Canvas {
     }
 }
 
-/// Logical size of `canvas` for the current skin and settings.
-pub fn size_of(canvas: Canvas, skin: &Skin, s: &Settings) -> (f32, f32) {
+/// Resolve the active template for the independent Lyrics window from
+/// `overlays.lyrics.template` or `lyrics.display_mode` (returning `None` for
+/// Classic dialogue-box mode).
+pub fn resolve_lyrics_template<'a>(
+    s: &Settings,
+    skin: &'a Skin,
+    external: Option<&'a BTreeMap<String, TemplateSpec>>,
+) -> Option<ResolvedTemplate<'a>> {
+    if let Some(id) = s
+        .overlays
+        .lyrics
+        .template
+        .as_deref()
+        .filter(|id| !id.is_empty())
+    {
+        return resolve_template(id, skin, external);
+    }
+    let id = match s.lyrics.display_mode {
+        LyricsDisplayMode::Classic => return None,
+        LyricsDisplayMode::NowPlaying => TEMPLATE_NOW_PLAYING,
+        LyricsDisplayMode::Lyrics => TEMPLATE_LYRICS,
+    };
+    resolve_template(id, skin, external)
+}
+
+/// Logical size of `canvas` for the current skin, settings, and external
+/// template registry.
+pub fn size_of_with_templates(
+    canvas: Canvas,
+    skin: &Skin,
+    s: &Settings,
+    external: Option<&BTreeMap<String, TemplateSpec>>,
+) -> (f32, f32) {
     let d = &skin.dialogue;
     let profile = s.skin.personalizations.get(&s.skin.id);
     let region = if profile.is_some() {
@@ -47,20 +83,63 @@ pub fn size_of(canvas: Canvas, skin: &Skin, s: &Settings) -> (f32, f32) {
         s.skin.overrides.region.unwrap_or(d.region)
     };
     let pad = d.overscan * 2.0;
+    let template_size = |id: &str| {
+        resolve_template(id, skin, external).map(|resolved| {
+            let tpad = resolved.spec.overscan * 2.0;
+            (
+                resolved.spec.default_size[0] + tpad,
+                resolved.spec.default_size[1] + tpad,
+            )
+        })
+    };
     match canvas {
         Canvas::Display => profile
             .map_or(s.overlays.display.size, |p| p.display.size)
             .map(|[w, h]| (w, h))
+            .or_else(|| {
+                s.overlays
+                    .display
+                    .template
+                    .as_deref()
+                    .filter(|id| !id.is_empty())
+                    .or_else(|| {
+                        skin.template_override_explicit(TEMPLATE_DIALOGUE)
+                            .map(|_| TEMPLATE_DIALOGUE)
+                    })
+                    .and_then(template_size)
+            })
             .unwrap_or((region[0] + pad, region[1] + pad)),
         Canvas::Lyrics => s
             .overlays
             .lyrics
             .size
             .map(|[w, h]| (w, h))
-            .unwrap_or((d.region[0] + pad, d.region[1] + pad)),
+            .unwrap_or_else(|| {
+                if let Some(resolved) = resolve_lyrics_template(s, skin, external) {
+                    let tpad = resolved.spec.overscan * 2.0;
+                    (
+                        resolved.spec.default_size[0] + tpad,
+                        resolved.spec.default_size[1] + tpad,
+                    )
+                } else {
+                    (d.region[0] + pad, d.region[1] + pad)
+                }
+            }),
         Canvas::History => profile
             .map_or(s.overlays.history.size, |p| p.history.size)
             .map(|[w, h]| (w, h))
+            .or_else(|| {
+                s.overlays
+                    .history
+                    .template
+                    .as_deref()
+                    .filter(|id| !id.is_empty())
+                    .or_else(|| {
+                        skin.template_override_explicit(TEMPLATE_HISTORY)
+                            .map(|_| TEMPLATE_HISTORY)
+                    })
+                    .and_then(template_size)
+            })
             .unwrap_or((skin.history.width, skin.history.height)),
         Canvas::Danmaku => s
             .overlays
@@ -69,4 +148,9 @@ pub fn size_of(canvas: Canvas, skin: &Skin, s: &Settings) -> (f32, f32) {
             .map(|[w, h]| (w, h))
             .unwrap_or((skin.history.width, skin.history.height)),
     }
+}
+
+/// Logical size of `canvas` for the current skin and settings.
+pub fn size_of(canvas: Canvas, skin: &Skin, s: &Settings) -> (f32, f32) {
+    size_of_with_templates(canvas, skin, s, None)
 }

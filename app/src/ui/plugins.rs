@@ -263,6 +263,7 @@ fn package_row(
             widget(Stack::row(0.0).with_layout(|l| l.flex_shrink = Some(0.0)))
                 .children(kit::tag(ui.now_t(match cap {
                     Cap::Skin => "packages-kind-skin",
+                    Cap::Template => "packages-kind-template",
                     Cap::Resources => "packages-kind-resources",
                     Cap::Lua => "packages-kind-function",
                     Cap::Sounds => "packages-kind-sounds",
@@ -758,6 +759,33 @@ fn reads(ui: Ui, data: &nanatype_theme::DataAccess) -> String {
         )
     }
 }
+
+/// Disclose declared scene components (`[lua].components`) and bindings (`[lua].bindings`)
+/// so the consent prompt surfaces every UI and data extension the script exports.
+fn lua_exports(ui: Ui, manifest: &nanatype_theme::PackageManifest) -> Option<String> {
+    let lua = manifest.lua.as_ref()?;
+    let mut parts = Vec::new();
+    if !lua.components.is_empty() {
+        parts.push(format!(
+            "{}: {}",
+            ui.now_t("packages-consent-components"),
+            lua.components.join(", ")
+        ));
+    }
+    if !lua.bindings.is_empty() {
+        let bindings: Vec<String> = lua
+            .bindings
+            .iter()
+            .map(|(k, kind)| format!("{k} ({kind})"))
+            .collect();
+        parts.push(format!(
+            "{}: {}",
+            ui.now_t("packages-consent-bindings"),
+            bindings.join(", ")
+        ));
+    }
+    (!parts.is_empty()).then(|| parts.join("\n"))
+}
 pub fn activation(ui: Ui) -> AnyView {
     let show_source = signal(false);
     dynamic(
@@ -833,6 +861,9 @@ pub fn activation(ui: Ui) -> AnyView {
                     kit::callout(Tone::Warning, ui.now_t("packages-consent-risk")),
                     widget(readable(ui.now_t("packages-consent-data"))),
                     widget(readable(reads(ui, &review.data))).key("plugin-consent-reads"),
+                    lua_exports(ui, &review.manifest).map(|text| {
+                        widget(readable(text)).key("plugin-consent-exports")
+                    }),
                     widget(Stack::column(0.0).gap_step(gap::step::TIGHT)).children((
                         widget(readable(format!(
                             "{}: {}",

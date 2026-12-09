@@ -15,9 +15,85 @@ pub use selection::{
 };
 
 pub fn history_window(ui: super::Ui) -> impl nana_ui::runtime::view::IntoView {
-    history_window_with(*ui, true, move || {
-        super::plugins::mounted(ui, nanatype_plugins::Mount::History)
-    })
+    use std::sync::Arc;
+
+    use nana_ui::runtime::Stack;
+    use nana_ui::runtime::view::{IntoView, dynamic, signal, watch_effect, widget};
+    use nanatype_theme::{TEMPLATE_HISTORY, resolve_template};
+
+    dynamic(
+        move || {
+            let (tmpl, params) = ui.settings.with(|s| {
+                (
+                    s.overlays.history.template.clone(),
+                    s.overlays.history.template_params.clone(),
+                )
+            });
+            let skin_ptr = ui.skin.with(|sk| Arc::as_ptr(&sk) as usize);
+            let ext_ptr = ui.external_templates.with(|et| Arc::as_ptr(&et) as usize);
+            (tmpl, params, skin_ptr, ext_ptr)
+        },
+        move |&(ref overlay_tmpl, ref overlay_params, _, _)| {
+            let skin = ui.skin.get();
+            let explicit_skin = skin.template_override_explicit(TEMPLATE_HISTORY).is_some();
+            let target_id = overlay_tmpl
+                .as_deref()
+                .filter(|id| !id.is_empty())
+                .or(explicit_skin.then_some(TEMPLATE_HISTORY));
+            if let Some(tid) = target_id {
+                let external = ui.external_templates.get();
+                if let Some(resolved) = resolve_template(tid, &skin, Some(&*external)) {
+                    let tmpl = Arc::new(resolved.spec.clone());
+                    let params = super::dialogue::build_scene_params(
+                        &tmpl,
+                        None,
+                        None,
+                        None,
+                        overlay_params,
+                    );
+                    let size_sig = signal(ui.settings.with_untracked(|s| {
+                        let (w, h) = crate::canvas::size_of_with_templates(
+                            crate::canvas::Canvas::History,
+                            &skin,
+                            s,
+                            Some(&*external),
+                        );
+                        [w, h]
+                    }));
+                    watch_effect(move || {
+                        let (w, h) = (ui.history_width.get(), ui.history_height.get());
+                        if w > 0.0 && h > 0.0 {
+                            size_sig.set_if_changed([w, h]);
+                        }
+                    });
+                    return widget(Stack::fill_column(0.0))
+                        .children((
+                            super::scene::render_scene(super::scene::SceneInput {
+                                stage: *ui,
+                                skin,
+                                template: tmpl,
+                                params,
+                                urls: ui.asset_urls.get(),
+                                media: ui.media_scene,
+                                lyrics: ui.lyrics_scene,
+                                display: ui.display,
+                                history: ui.history,
+                                partner: ui.partner_scene,
+                                size: size_sig,
+                                single_line: signal(false),
+                                is_vertical: signal(false),
+                            }),
+                            super::plugins::mounted(ui, nanatype_plugins::Mount::History),
+                        ))
+                        .into_any();
+                }
+            }
+            history_window_with(*ui, true, move || {
+                super::plugins::mounted(ui, nanatype_plugins::Mount::History)
+            })
+            .into_any()
+        },
+    )
 }
 
 pub fn danmaku_window(ui: super::Ui) -> impl nana_ui::runtime::view::IntoView {

@@ -343,11 +343,11 @@ fn path_string(path: &[Seg]) -> String {
 
 /// The schema tables, read from a merged manifest before it becomes a `Skin`.
 #[derive(Debug, Default)]
-struct Schema {
-    params: BTreeMap<String, ParamSpec>,
-    groups: BTreeMap<String, ParamGroup>,
-    presets: BTreeMap<String, PresetSpec>,
-    checks: Vec<ParamCheck>,
+pub(crate) struct Schema {
+    pub(crate) params: BTreeMap<String, ParamSpec>,
+    pub(crate) groups: BTreeMap<String, ParamGroup>,
+    pub(crate) presets: BTreeMap<String, PresetSpec>,
+    pub(crate) checks: Vec<ParamCheck>,
 }
 
 fn read_schema(merged: &Table, out: &mut Vec<SkinDiagnostic>) -> Option<Schema> {
@@ -375,7 +375,7 @@ fn read_schema(merged: &Table, out: &mut Vec<SkinDiagnostic>) -> Option<Schema> 
     })
 }
 
-fn validate_schema(s: &Schema, out: &mut Vec<SkinDiagnostic>) {
+pub(crate) fn validate_schema(s: &Schema, out: &mut Vec<SkinDiagnostic>) {
     let mut err = |field: String, message: String| out.push(SkinDiagnostic::error(field, message));
     if s.params.len() > MAX_PARAMS {
         err("params".into(), format!("at most {MAX_PARAMS} params"));
@@ -870,6 +870,7 @@ fn apply(skin: &Skin, values: &BTreeMap<String, Resolved>) -> Result<Skin, Strin
         }
     }
     out.param_values = Arc::new(values.clone());
+    crate::lower::finalize_skin(&mut out);
     Ok(out)
 }
 

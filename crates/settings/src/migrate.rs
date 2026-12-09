@@ -1,4 +1,4 @@
-//! Version steps for recent `0.5.0-pre` settings schemas (v9 → v13).
+//! Version steps for recent `0.5.0-pre` settings schemas (v9 → v14).
 
 use serde_json::{Map, Value, json};
 
@@ -41,7 +41,45 @@ pub fn migrate(value: &mut Value) -> Result<u32, MigrateError> {
         v12_to_v13(obj);
         obj.insert("schema".into(), json!(13));
     }
+    if from < 14 {
+        v13_to_v14(obj);
+        obj.insert("schema".into(), json!(14));
+    }
     Ok(from)
+}
+
+/// Lyrics display modes `now_playing` / `lyrics` bind `overlays.lyrics.template`
+/// so per-overlay template selection stays consistent across Settings v14+.
+fn v13_to_v14(obj: &mut Map<String, Value>) {
+    let mode = obj
+        .get("lyrics")
+        .and_then(|l| l.get("display_mode"))
+        .and_then(Value::as_str);
+    let target = match mode {
+        Some("now_playing") => Some("nanatype.now_playing"),
+        Some("lyrics") => Some("nanatype.lyrics"),
+        _ => None,
+    };
+    let Some(template_id) = target else {
+        return;
+    };
+    let overlays = obj
+        .entry("overlays")
+        .or_insert_with(|| Value::Object(Map::new()));
+    if !overlays.is_object() {
+        return;
+    }
+    let Some(overlays_map) = overlays.as_object_mut() else {
+        return;
+    };
+    let lyrics_overlay = overlays_map
+        .entry("lyrics")
+        .or_insert_with(|| Value::Object(Map::new()));
+    if let Some(lyrics_map) = lyrics_overlay.as_object_mut()
+        && matches!(lyrics_map.get("template"), None | Some(Value::Null))
+    {
+        lyrics_map.insert("template".into(), json!(template_id));
+    }
 }
 
 /// Keystroke schemes became unified sound packs (`sound.pack`). A user who

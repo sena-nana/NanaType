@@ -10,9 +10,9 @@ use nana_ui_core::{
     TextStrokeSpec,
 };
 use nanatype_theme::{
-    BorderStyleSpec, ColorRef, DecorSpec, Dialogue, GradientKind, GradientSpec, NameplateSpec,
-    NineSlice, ShadowSpec, ShapeSpec, Skin, TextShadowSpec as SkinShadow,
-    TextStrokeSpec as SkinStroke,
+    BorderStyleSpec, ColorRef, DecorSpec, DesignSystem, Dialogue, GradientKind, GradientSpec,
+    NameplateSpec, NineSlice, ShadowSpec, ShapeSpec, Skin, SurfaceSpec, TextAlign,
+    TextShadowSpec as SkinShadow, TextStrokeSpec as SkinStroke, TextStyleSpec, ThemeColor,
 };
 
 use super::c;
@@ -276,12 +276,19 @@ pub(super) enum SurfaceKind<'a> {
 }
 
 pub fn gradient(skin: &Skin, g: &GradientSpec) -> BackgroundImage {
+    gradient_with(g, |color| skin.color(color))
+}
+
+fn gradient_with(
+    g: &GradientSpec,
+    resolve: impl Fn(ColorRef) -> nanatype_model::Rgba8,
+) -> BackgroundImage {
     let stops = g
         .stops
         .iter()
         .map(|(position, color)| GradientStop {
             position: *position,
-            color: nana_ui_core::PaintColor::srgb(c(skin.color(*color))),
+            color: nana_ui_core::PaintColor::srgb(c(resolve(*color))),
         })
         .collect();
     BackgroundImage::Gradient(match g.kind {
@@ -298,12 +305,19 @@ pub fn gradient(skin: &Skin, g: &GradientSpec) -> BackgroundImage {
 }
 
 pub fn shadow(skin: &Skin, s: &ShadowSpec) -> BoxShadowSpec {
+    shadow_with(s, |color| skin.color(color))
+}
+
+fn shadow_with(
+    s: &ShadowSpec,
+    resolve: impl Fn(ColorRef) -> nanatype_model::Rgba8,
+) -> BoxShadowSpec {
     BoxShadowSpec {
         offset_x: s.dx,
         offset_y: s.dy,
         blur_radius: s.blur,
         spread_radius: s.spread,
-        color: nana_ui_core::PaintColor::srgb(c(skin.color(s.color))),
+        color: nana_ui_core::PaintColor::srgb(c(resolve(s.color))),
         inset: s.inset,
     }
 }
@@ -612,6 +626,115 @@ impl Surface {
         ))
     }
 
+    /// Build a [`Surface`] from a universal [`DesignSystem`] [`SurfaceSpec`].
+    pub fn from_design_surface(
+        skin: &Skin,
+        ds: &DesignSystem,
+        spec: &SurfaceSpec,
+        dynamic_accent: Option<nanatype_model::Rgba8>,
+        frame_url: Option<String>,
+        materials_enabled: bool,
+    ) -> Self {
+        let resolve_ref = |cr: ColorRef| {
+            ds.resolve_color_with_dynamic(ThemeColor::from(cr), dynamic_accent, Some(skin))
+        };
+        let fill_rgba = ds.resolve_color_with_dynamic(spec.color, dynamic_accent, Some(skin));
+        let border_rgba =
+            ds.resolve_color_with_dynamic(spec.border_color, dynamic_accent, Some(skin));
+
+        let mut all_shadows = Vec::new();
+        if let Some(inner) = spec.inner_border_color {
+            all_shadows.push(BoxShadowSpec {
+                offset_x: 0.0,
+                offset_y: 0.0,
+                blur_radius: 0.0,
+                spread_radius: spec.inner_border_width.max(1.0),
+                color: nana_ui_core::PaintColor::srgb(c(ds.resolve_color_with_dynamic(
+                    inner,
+                    dynamic_accent,
+                    Some(skin),
+                ))),
+                inset: true,
+            });
+        }
+        if let Some(glow) = spec.glow {
+            all_shadows.push(BoxShadowSpec {
+                offset_x: 0.0,
+                offset_y: 0.0,
+                blur_radius: spec.glow_blur,
+                spread_radius: 0.0,
+                color: nana_ui_core::PaintColor::srgb(c(ds.resolve_color_with_dynamic(
+                    glow,
+                    dynamic_accent,
+                    Some(skin),
+                ))),
+                inset: false,
+            });
+        }
+        if let Some(sh) = &spec.shadow {
+            all_shadows.push(BoxShadowSpec {
+                offset_x: sh.dx,
+                offset_y: sh.dy,
+                blur_radius: sh.blur,
+                spread_radius: 0.0,
+                color: nana_ui_core::PaintColor::srgb(c(sh.color)),
+                inset: false,
+            });
+        }
+        for sh in &spec.shape.shadows {
+            all_shadows.push(shadow_with(sh, resolve_ref));
+        }
+
+        if let Some(frame) = &spec.frame
+            && let Some(url) = frame_url.clone()
+            && spec.shape.material.is_none()
+        {
+            let (border_image, mut widths) = nine_slice(frame, url);
+            if !frame.layout_inset {
+                widths = [0.0; 4];
+            }
+            return Self {
+                fill: (!frame.fill).then_some(c(fill_rgba)),
+                frame: Some((border_image, widths)),
+                radii: spec.shape.radii(spec.radius),
+                shadows: all_shadows
+                    .into_iter()
+                    .filter(|s| frame.fill || !s.inset)
+                    .collect(),
+                ..Self::default()
+            };
+        }
+
+        let widths = spec.shape.border_widths(spec.border_width);
+        let mut surface = Self {
+            material: materials_enabled
+                .then(|| super::materials::resolve(skin, spec.shape.material.as_deref()))
+                .flatten(),
+            border_material: materials_enabled
+                .then(|| super::materials::resolve(skin, spec.shape.border_material.as_deref()))
+                .flatten(),
+            contour: spec.shape.contour,
+            fill: (fill_rgba.a > 0).then_some(c(fill_rgba)),
+            gradient: spec
+                .shape
+                .gradient
+                .as_ref()
+                .map(|g| gradient_with(g, resolve_ref)),
+            radii: spec.shape.radii(spec.radius),
+            border: (border_rgba.a > 0 && widths.iter().any(|w| *w > 0.0)).then_some(Border {
+                widths,
+                color: c(border_rgba),
+                style: spec.shape.border_style,
+            }),
+            shadows: all_shadows,
+            ..Self::default()
+        };
+        if let Some(url) = frame_url {
+            surface.gradient = Some(BackgroundImage::url_with_fit(url, BackgroundImageFit::Stretch));
+        }
+        surface
+    }
+
     pub fn decor(skin: &Skin, d: &DecorSpec) -> Self {
         Self {
             motif: d.motif,
@@ -839,6 +962,52 @@ pub fn calc(percent: f32, px: f32) -> LengthSpec {
         LengthSpec::Percent(percent)
     } else {
         LengthSpec::percent_offset(percent, px)
+    }
+}
+
+/// Apply a universal [`DesignSystem`] [`TextStyleSpec`] onto a [`LayoutStyle`].
+pub fn apply_text_style(
+    l: &mut LayoutStyle,
+    skin: &Skin,
+    ds: &DesignSystem,
+    style: &TextStyleSpec,
+    dynamic_accent: Option<nanatype_model::Rgba8>,
+    override_color: Option<ThemeColor>,
+    override_size: Option<f32>,
+    override_align: Option<TextAlign>,
+) {
+    let font_spec = skin.fonts.role(style.font);
+    if let Some(family) = font_spec.families.first() {
+        l.text_ext.font_family = Some(family.clone());
+    }
+    l.font_weight = Some(font_spec.weight);
+    l.font_size = Some(override_size.unwrap_or(style.size));
+    l.line_height = Some(nana_ui_core::LineHeightSpec::Relative(style.line_height));
+    if style.letter_spacing != 0.0 {
+        l.text_ext.letter_spacing = Some(style.letter_spacing);
+    }
+    let resolved_color = ds.resolve_color_with_dynamic(
+        override_color.unwrap_or(style.color),
+        dynamic_accent,
+        Some(skin),
+    );
+    let color_alpha = ((f32::from(resolved_color.a) * style.opacity.clamp(0.0, 1.0)).round() as u8)
+        .min(resolved_color.a);
+    l.paint_colors.color = Some(nana_ui_core::PaintColor::srgb(c(
+        resolved_color.with_alpha(color_alpha)
+    )));
+    if let Some(stroke) = &style.stroke {
+        text_stroke(l, stroke);
+    }
+    if let Some(shadow) = &style.shadow {
+        text_shadow(l, shadow);
+    }
+    if let Some(align) = override_align.or(style.align) {
+        l.text_align = match align {
+            TextAlign::Start => nana_ui_core::TextAlignSpec::Start,
+            TextAlign::Center => nana_ui_core::TextAlignSpec::Center,
+            TextAlign::End => nana_ui_core::TextAlignSpec::End,
+        };
     }
 }
 
