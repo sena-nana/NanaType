@@ -59,7 +59,7 @@ struct RenderCtx {
     key_suffix: Option<String>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 enum ItemContext {
     Lyric(LyricLineItem),
     History(HistoryRow),
@@ -148,6 +148,42 @@ impl RenderCtx {
             None => idx.to_string(),
         })
     }
+}
+
+/// The rows of a `chat.*` list, each with a stable key.
+fn chat_list_rows(c: &ChatSceneState, path: &str) -> Arc<Vec<(String, ItemContext)>> {
+    let items = |list: &[ChatSceneItem]| {
+        list.iter()
+            .map(|it| (format!("c{}", it.seq), ItemContext::Chat(it.clone())))
+            .collect()
+    };
+    Arc::new(match path {
+        "chat.superchats" => items(&c.superchats),
+        "chat.supporters" => items(&c.supporters),
+        "chat.messages" => items(&c.messages),
+        "chat.vote.options" => c
+            .vote
+            .as_deref()
+            .map(|v| {
+                (0..v.options.len())
+                    .map(|i| {
+                        let row = super::context::vote_option_row(v, i);
+                        (format!("v{i}"), ItemContext::Generic(row))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+        "chat.songs" => c
+            .songs
+            .iter()
+            .enumerate()
+            .map(|(i, s)| {
+                let row = super::context::song_row(s, i + 1);
+                (format!("s{}", s.seq), ItemContext::Generic(row))
+            })
+            .collect(),
+        _ => Vec::new(),
+    })
 }
 
 pub fn select_responsive_root<'a>(
@@ -1466,12 +1502,7 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                             .input
                             .stage
                             .chat_scene
-                            .with(|c| match path.as_str() {
-                                "chat.superchats" => c.superchats.clone(),
-                                "chat.supporters" => c.supporters.clone(),
-                                "chat.messages" => c.messages.clone(),
-                                _ => Arc::new(Vec::new()),
-                            })
+                            .with(|c| chat_list_rows(c, &path))
                     },
                     move |rows| {
                         if rows.is_empty() {
@@ -1480,22 +1511,22 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                                 .map(|e| render_node(e, &ctx_list))
                                 .into_any();
                         }
-                        let mut slice: Vec<ChatSceneItem> =
+                        let mut slice: Vec<(String, ItemContext)> =
                             rows.iter().take(max_items).cloned().collect();
                         if reverse {
                             slice.reverse();
                         }
                         let children: Vec<AnyView> = slice
                             .into_iter()
-                            .map(|it| {
-                                // Keyed by arrival so a new message does not
+                            .map(|(key, item)| {
+                                // Keyed by identity so a new message does not
                                 // restyle the ones below it.
                                 let key_suffix = Some(match &ctx_list.key_suffix {
-                                    Some(prev) => format!("{prev}.c{}", it.seq),
-                                    None => format!("c{}", it.seq),
+                                    Some(prev) => format!("{prev}.{key}"),
+                                    None => key,
                                 });
                                 let item_ctx = RenderCtx {
-                                    item: Some(ItemContext::Chat(it)),
+                                    item: Some(item),
                                     key_suffix,
                                     ..ctx_list.clone()
                                 };

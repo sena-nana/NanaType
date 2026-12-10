@@ -2,6 +2,7 @@
 //! trees against typed runtime data contexts and renders them via NanaUI.
 
 pub mod context;
+pub mod interact;
 pub mod live;
 pub mod renderer;
 

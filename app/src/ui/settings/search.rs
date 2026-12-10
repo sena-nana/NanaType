@@ -490,6 +490,26 @@ const ENTRIES: &[Entry] = &[
         subtab: 2,
         advanced: true,
     },
+    Entry {
+        id: "interaction-vote",
+        title_key: "interact-vote-section",
+        hint_key: Some("interact-vote-options-hint"),
+        subtab_key: Some("settings-subtab-interaction"),
+        aliases: "vote poll danmaku 投票 弹幕投票 投票 アンケート",
+        page: Page::DanmakuHistory,
+        subtab: 3,
+        advanced: false,
+    },
+    Entry {
+        id: "interaction-songs",
+        title_key: "interact-song-section",
+        hint_key: Some("interact-song-keyword-hint"),
+        subtab_key: Some("settings-subtab-interaction"),
+        aliases: "song request queue 点歌 歌单 队列 リクエスト 曲",
+        page: Page::DanmakuHistory,
+        subtab: 3,
+        advanced: false,
+    },
     // Stream & Extend
     Entry {
         id: "output-obs",

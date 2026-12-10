@@ -13,6 +13,7 @@ use nanatype_theme::{
     ValueFormatter,
 };
 
+use super::interact::{SongRequest, VoteScene};
 use super::live::{ChatSceneItem, ChatSceneState, ClockSceneState};
 
 /// A context value read only when a binding asks for it, so a node tracks
@@ -515,6 +516,18 @@ fn eval_chat(path: &str, ctx: &SceneEvalCtx<'_>) -> BindingValue {
                 (slot, f)
             })
     };
+    if let Some(f) = field.strip_prefix("vote.") {
+        return eval_vote(chat.vote.as_deref(), f, now());
+    }
+    if let Some(f) = field.strip_prefix("now_song.") {
+        return match &chat.now_song {
+            Some(s) => song_field(s, f, 0),
+            None => match f {
+                "has_avatar" => BindingValue::Bool(false),
+                _ => BindingValue::None,
+            },
+        };
+    }
     for name in ["gift", "member", "superchat", "latest"] {
         if let Some((slot, f)) = latest(name) {
             return match slot {
@@ -533,6 +546,9 @@ fn eval_chat(path: &str, ctx: &SceneEvalCtx<'_>) -> BindingValue {
         "has_member" => BindingValue::Bool(chat.last_member.is_some()),
         "has_superchat" => BindingValue::Bool(chat.last_superchat.is_some()),
         "has_latest" => BindingValue::Bool(chat.last_supporter.is_some()),
+        "has_songs" | "songs" => BindingValue::Bool(!chat.songs.is_empty()),
+        "song_count" => n(chat.songs.len() as u64),
+        "has_now_song" => BindingValue::Bool(chat.now_song.is_some()),
         "superchat_count" => n(chat.superchat_count),
         "superchat_total" => BindingValue::Number(chat.superchat_total),
         "gift_count" => n(chat.gift_count),
@@ -579,6 +595,80 @@ pub fn chat_item_field(
         "fresh" => BindingValue::Bool(it.fresh(now_unix_ms())),
         _ => BindingValue::None,
     }
+}
+
+fn eval_vote(vote: Option<&VoteScene>, field: &str, now_ms: u64) -> BindingValue {
+    let Some(v) = vote else {
+        return match field {
+            "active" | "open" | "closed" | "has_timer" | "has_leader" | "options" => {
+                BindingValue::Bool(false)
+            }
+            "total" | "remaining_ms" | "option_count" => BindingValue::Number(0.0),
+            _ => BindingValue::None,
+        };
+    };
+    match field {
+        "active" => BindingValue::Bool(true),
+        "open" => BindingValue::Bool(v.open),
+        "closed" => BindingValue::Bool(!v.open),
+        "has_timer" => BindingValue::Bool(v.open && v.ends_ms.is_some()),
+        "has_leader" => BindingValue::Bool(v.leader().is_some()),
+        "options" => BindingValue::Bool(true),
+        "title" => BindingValue::String(v.title.clone()),
+        "leader" => BindingValue::String(
+            v.leader()
+                .map(|i| v.options[i].clone())
+                .unwrap_or_default(),
+        ),
+        "total" => BindingValue::Number(f64::from(v.total())),
+        "option_count" => BindingValue::Number(v.options.len() as f64),
+        "remaining_ms" => BindingValue::Number(v.remaining_ms(now_ms) as f64),
+        _ => BindingValue::None,
+    }
+}
+
+/// `item.*` of one vote option (`index` counts from 1, as viewers type it).
+pub fn vote_option_row(v: &VoteScene, i: usize) -> BTreeMap<String, BindingValue> {
+    let total = v.total();
+    let count = v.counts.get(i).copied().unwrap_or(0);
+    BTreeMap::from([
+        ("index".to_owned(), BindingValue::Number((i + 1) as f64)),
+        ("label".to_owned(), BindingValue::String(v.options[i].clone())),
+        ("count".to_owned(), BindingValue::Number(f64::from(count))),
+        (
+            "share".to_owned(),
+            BindingValue::Number(if total == 0 {
+                0.0
+            } else {
+                f64::from(count) / f64::from(total)
+            }),
+        ),
+        ("leading".to_owned(), BindingValue::Bool(v.leader() == Some(i))),
+    ])
+}
+
+/// `item.*` (or `chat.now_song.*`) of one song request; `index` from 1.
+pub fn song_field(s: &SongRequest, field: &str, index: usize) -> BindingValue {
+    match field {
+        "index" => BindingValue::Number(index as f64),
+        "song" | "text" => BindingValue::String(s.song.clone()),
+        "user" | "name" => BindingValue::String(s.user.clone()),
+        "avatar" => s
+            .avatar
+            .clone()
+            .map(BindingValue::ImageUrl)
+            .unwrap_or(BindingValue::None),
+        "has_avatar" => BindingValue::Bool(s.avatar.is_some()),
+        "at_ms" => BindingValue::Number(s.at_ms as f64),
+        _ => BindingValue::None,
+    }
+}
+
+pub fn song_row(s: &SongRequest, index: usize) -> BTreeMap<String, BindingValue> {
+    ["index", "song", "user", "avatar", "has_avatar", "at_ms"]
+        .into_iter()
+        .map(|f| (f.to_owned(), song_field(s, f, index)))
+        .collect()
 }
 
 fn eval_clock(path: &str, clock: &ClockSceneState) -> BindingValue {

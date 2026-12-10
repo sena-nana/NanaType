@@ -5,6 +5,7 @@
 mod general;
 mod hotkeys;
 mod integrations;
+mod interaction;
 mod lyrics;
 mod playback;
 mod skin;
@@ -20,6 +21,9 @@ pub use general::{
     MAX_CHARACTERS, MAX_MATCH_WORD_CHARS, MAX_MATCH_WORDS, ONBOARDING_STEPS, PerformanceSettings,
     QuickPhrase, STICKER_SCALE, TelegramSettings, TextMatchSettings, UI_SCALE, UpdateSettings,
     active_character, character_named,
+};
+pub use interaction::{
+    InteractionSettings, MAX_SONG_QUEUE, MAX_VOTE_OPTIONS, split_options,
 };
 pub use hotkeys::{Hotkey, HotkeySettings, InputKey, InputKeys, ProfileHotkey, Refusal};
 pub use integrations::{
@@ -102,6 +106,7 @@ pub struct Settings {
     pub accessibility: AccessibilitySettings,
     pub text_match: TextMatchSettings,
     pub lyrics: LyricsSettings,
+    pub interaction: InteractionSettings,
     /// Fields from a newer build, preserved verbatim.
     #[serde(flatten)]
     pub unknown: BTreeMap<String, Value>,
@@ -132,6 +137,7 @@ impl Default for Settings {
             accessibility: AccessibilitySettings::default(),
             text_match: TextMatchSettings::default(),
             lyrics: LyricsSettings::default(),
+            interaction: InteractionSettings::default(),
             unknown: BTreeMap::new(),
         }
     }
@@ -203,6 +209,7 @@ impl Settings {
         dirty |= self.assets.sanitize();
         dirty |= self.text_match.sanitize();
         dirty |= self.lyrics.sanitize();
+        dirty |= self.interaction.sanitize();
         dirty
     }
 

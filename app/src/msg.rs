@@ -475,6 +475,8 @@ pub enum Msg {
     SceneTick,
     /// Zero the live chat totals that `chat.*` bindings show.
     ResetChatStats,
+    /// Run a danmaku vote or the song queue.
+    Interact(InteractMsg),
     /// Release paused output resources at their bounded deadline.
     OutputCleanup,
     /// A scheduled wake from the timer thread.
@@ -522,6 +524,19 @@ pub enum Msg {
     Backup(BackupMsg),
     Profile(ProfileMsg),
     Lyrics(LyricsMsg),
+}
+
+/// The streamer's controls for danmaku votes and song requests.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InteractMsg {
+    /// Open a vote with the title and options in settings.
+    StartVote,
+    EndVote,
+    ClearVote,
+    /// Play the next request (or stop when the queue is empty).
+    NextSong,
+    RemoveSong(u64),
+    ClearSongs,
 }
 
 pub enum LyricsMsg {

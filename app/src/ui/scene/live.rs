@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use nanatype_blive::chat::Guard;
 
+use super::interact::{ChatLine, Interaction, SongRequest, VoteScene};
 use crate::chat::{ChatKind, ChatMessage, Platform};
 
 /// How long `chat.gift.fresh` and friends stay true after the event.
@@ -175,6 +176,12 @@ pub struct ChatSceneState {
     pub member_count: u64,
     pub member_total: f64,
     pub message_count: u64,
+    /// The running or last vote.
+    pub vote: Option<Arc<VoteScene>>,
+    /// Waiting song requests, oldest first.
+    pub songs: Arc<Vec<SongRequest>>,
+    /// The request being played.
+    pub now_song: Option<SongRequest>,
 }
 
 impl ChatSceneState {
@@ -235,6 +242,7 @@ pub struct ChatSceneTracker {
     superchats: VecDeque<ChatSceneItem>,
     supporters: VecDeque<ChatSceneItem>,
     messages: VecDeque<ChatSceneItem>,
+    interaction: Interaction,
     dirty: bool,
 }
 
@@ -274,6 +282,19 @@ impl ChatSceneTracker {
                     return;
                 }
                 self.state.message_count += 1;
+                let key = if message.user.uid.is_empty() {
+                    &message.user.name
+                } else {
+                    &message.user.uid
+                };
+                self.interaction.take(ChatLine {
+                    seq: message.seq,
+                    user: &message.user.name,
+                    user_key: format!("{platform}:{key}"),
+                    avatar: avatar.clone(),
+                    text: &text,
+                    now_ms: now_unix_ms,
+                });
                 let it = item(
                     ChatItemKind::Message,
                     text,
@@ -377,13 +398,31 @@ impl ChatSceneTracker {
 
     /// Start a new session: totals, counts and the latest events go back to
     /// nothing. Super Chats still pinned in the room stay pinned.
+    /// Votes and the song queue are left as they are.
     pub fn reset_stats(&mut self) {
         let pinned = std::mem::take(&mut self.superchats);
+        let interaction = std::mem::take(&mut self.interaction);
         *self = Self {
             superchats: pinned,
+            interaction,
             dirty: true,
             ..Self::default()
         };
+    }
+
+    /// A vote is open and closes by itself.
+    pub fn vote_timed(&self) -> bool {
+        self.interaction
+            .vote
+            .as_ref()
+            .is_some_and(|v| v.open && v.ends_ms.is_some())
+    }
+
+    /// Change the vote or the song queue; `f` says whether it changed.
+    pub fn interact(&mut self, f: impl FnOnce(&mut Interaction) -> bool) -> bool {
+        let changed = f(&mut self.interaction);
+        self.dirty |= changed;
+        changed
     }
 
     /// Super Chats the room took down.
@@ -416,6 +455,7 @@ impl ChatSceneTracker {
         if self.superchats.len() != before {
             self.dirty = true;
         }
+        self.dirty |= self.interaction.expire(now_unix_ms);
         if !std::mem::take(&mut self.dirty) {
             return None;
         }
@@ -423,6 +463,14 @@ impl ChatSceneTracker {
         refresh(&mut self.state.superchats, &self.superchats);
         refresh(&mut self.state.supporters, &self.supporters);
         refresh(&mut self.state.messages, &self.messages);
+        let it = &self.interaction;
+        if self.state.vote.as_deref() != it.vote.as_ref() {
+            self.state.vote = it.vote.clone().map(Arc::new);
+        }
+        if *self.state.songs != it.songs {
+            self.state.songs = Arc::new(it.songs.clone());
+        }
+        self.state.now_song = it.now_song.clone();
         Some(Arc::new(self.state.clone()))
     }
 }

@@ -1,0 +1,159 @@
+# Built-in `nanatype.vote`: a danmaku vote with a bar per option. Viewers
+# send an option's number; the streamer runs it from Settings → Danmaku &
+# History → Interaction.
+
+name = { zh-CN = "弹幕投票", zh-TW = "彈幕投票", en-US = "Chat vote", ja-JP = "コメント投票" }
+description = { zh-CN = "观众发送序号投票，实时显示各选项票数与占比", zh-TW = "觀眾傳送序號投票，即時顯示各選項票數與占比", en-US = "Viewers vote by number; shows each option's count and share live", ja-JP = "視聴者が番号で投票し、各選択肢の票数と割合をリアルタイム表示" }
+default_size = [420.0, 300.0]
+overscan = 10.0
+
+[params.hint]
+type = "text"
+default = "发送序号参与投票"
+name = { zh-CN = "投票提示", zh-TW = "投票提示", en-US = "How to vote", ja-JP = "投票の案内" }
+
+[params.votes_suffix]
+type = "text"
+default = "票"
+allow_empty = true
+name = { zh-CN = "票数单位", zh-TW = "票數單位", en-US = "Votes unit", ja-JP = "票の単位" }
+
+[params.winner_label]
+type = "text"
+default = "★ 胜出"
+name = { zh-CN = "胜出标记", zh-TW = "勝出標記", en-US = "Winner label", ja-JP = "勝者ラベル" }
+
+[params.show_counts]
+type = "bool"
+default = true
+name = { zh-CN = "显示票数", zh-TW = "顯示票數", en-US = "Show counts", ja-JP = "票数を表示" }
+
+[root]
+kind = "box"
+id = "vote_card"
+when = "chat.vote.active"
+surface = "primary"
+
+[root.layout]
+width = "fill"
+height = "fill"
+padding = [16.0, 14.0, 16.0, 14.0]
+
+[root.child]
+kind = "column"
+id = "vote_stack"
+gap = 10.0
+
+[root.child.layout]
+width = "fill"
+height = "fill"
+
+[[root.child.children]]
+kind = "row"
+id = "vote_head"
+gap = 10.0
+align = "center"
+
+[root.child.children.layout]
+width = "fill"
+
+[[root.child.children.children]]
+kind = "text"
+id = "vote_title"
+text = "{chat.vote.title}"
+role = "heading"
+max_lines = 2
+ellipsis = true
+
+[root.child.children.children.layout]
+flex_grow = 1.0
+flex_shrink = 1.0
+
+[[root.child.children.children]]
+kind = "badge"
+id = "vote_timer"
+when = "chat.vote.has_timer"
+text = "{chat.vote.remaining_ms|mm:ss}"
+
+[[root.child.children.children]]
+kind = "text"
+id = "vote_total"
+text = "{chat.vote.total}{param.votes_suffix}"
+role = "meta"
+color = "text_muted"
+
+[[root.child.children]]
+kind = "list"
+id = "vote_options"
+bind = "chat.vote.options"
+gap = 8.0
+max_items = 9
+
+[root.child.children.layout]
+width = "fill"
+flex_grow = 1.0
+clip = true
+
+[root.child.children.item]
+kind = "column"
+id = "vote_option"
+gap = 4.0
+
+[root.child.children.item.layout]
+width = "fill"
+
+[[root.child.children.item.children]]
+kind = "row"
+id = "vote_option_head"
+gap = 8.0
+align = "center"
+
+[root.child.children.item.children.layout]
+width = "fill"
+
+[[root.child.children.item.children.children]]
+kind = "text"
+id = "vote_option_label"
+text = "{item.index}. {item.label}"
+role = "body"
+size = 15.0
+max_lines = 1
+ellipsis = true
+
+[root.child.children.item.children.children.layout]
+flex_grow = 1.0
+flex_shrink = 1.0
+
+[[root.child.children.item.children.children]]
+kind = "text"
+id = "vote_option_winner"
+when = { all = ["chat.vote.closed", "item.leading"] }
+text = "{param.winner_label}"
+role = "meta"
+color = "accent"
+
+[[root.child.children.item.children.children]]
+kind = "text"
+id = "vote_option_count"
+when = "param.show_counts"
+text = "{item.count} · {item.share|percent}"
+role = "meta"
+color = "text_muted"
+
+[[root.child.children.item.children]]
+kind = "progress"
+id = "vote_option_bar"
+value = "item.share"
+thickness = 8.0
+
+[root.child.children.item.children.layout]
+width = "fill"
+
+[[root.child.children]]
+kind = "text"
+id = "vote_hint"
+when = "chat.vote.open"
+text = "{param.hint}"
+role = "caption"
+color = "text_muted"
+max_lines = 1

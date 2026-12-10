@@ -31,6 +31,8 @@ pub const TEMPLATE_NOW_PLAYING: &str = "nanatype.now_playing";
 pub const TEMPLATE_SUPERCHAT_BOARD: &str = "nanatype.superchat_board";
 pub const TEMPLATE_GIFT_ALERT: &str = "nanatype.gift_alert";
 pub const TEMPLATE_GOAL_BAR: &str = "nanatype.goal_bar";
+pub const TEMPLATE_VOTE: &str = "nanatype.vote";
+pub const TEMPLATE_SONG_QUEUE: &str = "nanatype.song_queue";
 
 pub const MAX_TEMPLATES_PER_PACKAGE: usize = 16;
 pub const MAX_TEMPLATE_NODES: usize = 128;
@@ -248,6 +250,22 @@ pub fn host_binding_kind(path: &str) -> Option<BindingKind> {
         | "chat.member_total"
         | "chat.revenue_total"
         | "chat.message_count" => Some(BindingKind::Number),
+        // danmaku votes and song requests
+        "chat.vote.options" | "chat.songs" => Some(BindingKind::List),
+        "chat.vote.active"
+        | "chat.vote.open"
+        | "chat.vote.closed"
+        | "chat.vote.has_timer"
+        | "chat.vote.has_leader"
+        | "chat.has_songs"
+        | "chat.has_now_song"
+        | "chat.now_song.has_avatar" => Some(BindingKind::Bool),
+        "chat.vote.title" | "chat.vote.leader" | "chat.now_song.song" | "chat.now_song.user" => {
+            Some(BindingKind::String)
+        }
+        "chat.vote.total" | "chat.vote.remaining_ms" | "chat.vote.option_count"
+        | "chat.song_count" => Some(BindingKind::Number),
+        "chat.now_song.avatar" => Some(BindingKind::Image),
         p if p.starts_with("chat.") => chat_slot_kind(p),
 
         // wall clock and session time
@@ -2007,6 +2025,14 @@ pub fn builtin_templates() -> &'static BTreeMap<String, TemplateSpec> {
             TEMPLATE_GOAL_BAR.into(),
             builtin_toml_template(include_str!("../templates/goal_bar.toml")),
         );
+        map.insert(
+            TEMPLATE_VOTE.into(),
+            builtin_toml_template(include_str!("../templates/vote.toml")),
+        );
+        map.insert(
+            TEMPLATE_SONG_QUEUE.into(),
+            builtin_toml_template(include_str!("../templates/song_queue.toml")),
+        );
         map
     })
 }
@@ -2692,7 +2718,7 @@ mod tests {
     #[test]
     fn builtin_templates_all_validate_cleanly() {
         let templates = builtin_templates();
-        assert_eq!(templates.len(), 7);
+        assert_eq!(templates.len(), 9);
         let empty = BTreeMap::new();
         for (id, spec) in templates {
             let mut diags = Vec::new();

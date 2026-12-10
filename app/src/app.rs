@@ -393,6 +393,7 @@ impl App {
         self.load_sounds();
         self.apply_services();
         self.audio_levels();
+        self.sync_song_config();
         self.scene_tick();
         if let Some(tray) = &mut self.shell.tray {
             tray.relabel(&I18N, locale);
@@ -702,6 +703,9 @@ impl App {
         }
         let prev = std::mem::replace(&mut self.settings, next);
         let sections = SettingsSections::diff(&prev, &self.settings);
+        if prev.interaction != self.settings.interaction {
+            self.sync_song_config();
+        }
 
         if sections.contains(SettingsSections::HOTKEYS) {
             self.share_input_keys();
@@ -1266,6 +1270,7 @@ impl App {
                 }
             }
             Msg::TrayErrorExpired(id) => self.tray_error_expired(id),
+            Msg::Interact(m) => self.interact_msg(m),
             Msg::ResetChatStats => {
                 self.session.chat_scene.reset_stats();
                 self.publish_chat_scene();
@@ -1344,10 +1349,55 @@ impl App {
         }
     }
 
-    /// Move the clock and the Super Chat pins on, then come back on the next
-    /// whole second while any custom overlay is configured.
+    fn interact_msg(&mut self, msg: crate::msg::InteractMsg) {
+        use crate::msg::InteractMsg as M;
+        let now = crate::clock::unix_of(crate::clock::now_ms());
+        let cfg = &self.settings.interaction;
+        let (title, options, secs) = (cfg.vote_title.clone(), cfg.vote_option_list(), cfg.vote_secs);
+        if msg == M::StartVote && options.len() < 2 {
+            self.notice(self.ui.now_t("interact-vote-need-options"), true);
+            return;
+        }
+        let changed = self.session.chat_scene.interact(|i| match msg {
+            M::StartVote => {
+                i.start_vote(title, options, now, secs);
+                true
+            }
+            M::EndVote => i.end_vote(),
+            M::ClearVote => i.clear_vote(),
+            M::NextSong => i.next_song(),
+            M::RemoveSong(seq) => i.remove_song(seq),
+            M::ClearSongs => i.clear_songs(),
+        });
+        if changed {
+            self.publish_chat_scene();
+        }
+        if msg == M::StartVote {
+            self.scene_tick();
+        }
+    }
+
+    /// How song requests are taken, from settings.
+    fn sync_song_config(&mut self) {
+        let cfg = &self.settings.interaction;
+        let next = crate::ui::scene::interact::SongConfig {
+            enabled: cfg.songs_enabled,
+            keyword: cfg.song_keyword.clone(),
+            per_user: cfg.song_per_user,
+            cap: cfg.song_cap,
+        };
+        self.session.chat_scene.interact(|i| {
+            i.config = next;
+            false
+        });
+    }
+
+    /// Move the clock, the Super Chat pins and a timed vote on, then come back
+    /// on the next whole second while a custom overlay or a timed vote needs it.
     fn scene_tick(&mut self) {
-        if self.settings.overlays.custom.is_empty() || self.session.scene_tick {
+        let needed = !self.settings.overlays.custom.is_empty()
+            || self.session.chat_scene.vote_timed();
+        if !needed || self.session.scene_tick {
             return;
         }
         self.ui

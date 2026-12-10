@@ -30,7 +30,7 @@ use nanatype_settings::{
 use nanatype_theme::{
     Anchor, AxisAlign, BindingPath, ColorRole, JustifyContent, NodeLayout, PositionMode,
     ProgressVariant, RevealBindingMode, SizeSpec, Skin, SkinRegistry, SurfaceRole,
-    TEMPLATE_DIALOGUE, TEMPLATE_LYRICS, TEMPLATE_NOW_PLAYING, TEMPLATE_SUPERCHAT_BOARD, TEMPLATE_GIFT_ALERT, TEMPLATE_GOAL_BAR,
+    TEMPLATE_DIALOGUE, TEMPLATE_LYRICS, TEMPLATE_NOW_PLAYING, TEMPLATE_SUPERCHAT_BOARD, TEMPLATE_GIFT_ALERT, TEMPLATE_GOAL_BAR, TEMPLATE_SONG_QUEUE, TEMPLATE_VOTE,
     TemplateNode, TemplateSpec, TextAlign, TextRole, TextTemplate, ThemeColor, resolve_template,
 };
 use std::collections::{BTreeMap, HashMap};
@@ -966,6 +966,119 @@ fn render_all_scenes_for_visual_review() {
             }
         });
     }
+
+    // 6e. Danmaku vote and song request queue.
+    let interaction_state = |open: bool| {
+        use nanatype::ui::scene::interact::{SongRequest, VoteScene};
+        use nanatype::ui::scene::live::ChatSceneState;
+        let now = 1_796_907_909_000_u64;
+        let song = |seq: u64, song: &str, user: &str| SongRequest {
+            seq,
+            song: song.to_owned(),
+            user: user.to_owned(),
+            avatar: None,
+            at_ms: now,
+            user_key: user.to_owned(),
+        };
+        ChatSceneState {
+            vote: Some(Arc::new(VoteScene {
+                title: "今晚吃什么？".to_owned(),
+                options: vec!["火锅".to_owned(), "烧烤".to_owned(), "寿司".to_owned()],
+                counts: vec![12, 30, 8],
+                open,
+                ends_ms: open.then_some(now + 83_000),
+            })),
+            now_song: Some(song(1, "晴天", "夜猫子")),
+            songs: Arc::new(vec![
+                song(2, "稻香", "momo"),
+                song(3, "Lemon", "星野ミナ"),
+                song(4, "夜に駆ける", "路过的旅人"),
+                song(5, "小幸运", "Mio"),
+            ]),
+            ..ChatSceneState::default()
+        }
+    };
+    for (name, template, skin, urls, open) in [
+        ("11i_vote_night_open", TEMPLATE_VOTE, night_loaded.skin.clone(), night_urls.clone(), true),
+        ("11j_vote_halo_closed", TEMPLATE_VOTE, halo_loaded.skin.clone(), halo_urls.clone(), false),
+        ("11k_song_queue_night", TEMPLATE_SONG_QUEUE, night_loaded.skin.clone(), night_urls.clone(), true),
+        ("11l_song_queue_halo", TEMPLATE_SONG_QUEUE, halo_loaded.skin.clone(), halo_urls.clone(), true),
+    ] {
+        run_capture(name, || {
+            use nanatype::ui::scene::live::ClockSceneState;
+            let mut s = common::compact_settings();
+            let mut overlay_cfg = SceneOverlayConfig {
+                id: "live".to_owned(),
+                label: "live".to_owned(),
+                template: template.to_owned(),
+                ..SceneOverlayConfig::default()
+            };
+            overlay_cfg.overlay.visible = true;
+            s.overlays.custom.push(overlay_cfg);
+            let ui = Ui::new(Arc::new(s), skin.clone(), Locale::ZhCn);
+            ui.custom_overlay_skins.set(Arc::new(HashMap::from([(
+                "live".to_owned(),
+                (skin.clone(), Arc::new(urls.clone())),
+            )])));
+            ui.chat_scene.set(Arc::new(interaction_state(open)));
+            ui.clock_scene.set(ClockSceneState {
+                unix_ms: 1_796_907_909_000,
+                session_ms: 0,
+                offset_secs: 8 * 3600,
+            });
+            let resolved = resolve_template(template, &skin, None).unwrap();
+            let (w, h) = template_bounds(&resolved.spec);
+            let mut session = common::session()
+                .scale(SCALE)
+                .locale(Locale::ZhCn)
+                .mount(w, h, move || dialogue::custom_overlay_window(ui, "live".to_owned()));
+            capture_frame(&mut session, ui, 2_000, 2_000, name, studio_dark);
+            let dump = session.accessibility_dump();
+            let expect: &[&str] = match name {
+                "11i_vote_night_open" => &["今晚吃什么？", "2. 烧烤", "30 · 60%", "1:23", "发送序号参与投票"],
+                "11j_vote_halo_closed" => &["★ 胜出", "50票"],
+                _ => &["正在播放", "晴天", "稻香", "4"],
+            };
+            for label in expect {
+                assert!(
+                    dump.iter().any(|n| n.label.as_deref() == Some(*label)),
+                    "{name}: `{label}` missing"
+                );
+            }
+        });
+    }
+
+    // 6f. Settings → Danmaku & History → Interaction, with a vote running.
+    run_capture("12e_settings_interaction", || {
+        let mut s = common::compact_settings();
+        s.interaction.vote_title = "今晚吃什么？".to_owned();
+        s.interaction.vote_options = "火锅 / 烧烤 / 寿司".to_owned();
+        s.interaction.vote_secs = 90;
+        s.interaction.songs_enabled = true;
+        let ui = Ui::new(Arc::new(s), halo_loaded.skin.clone(), Locale::ZhCn);
+        ui.chat_scene.set(Arc::new(interaction_state(true)));
+        ui.settings_ui.page.set(settings::Page::DanmakuHistory);
+        ui.settings_ui.subtab.set(3);
+        let mut session = common::session()
+            .scale(SCALE)
+            .locale(Locale::ZhCn)
+            .mount(920, 1300, move || settings::settings_window(ui));
+        capture_frame(
+            &mut session,
+            ui,
+            2_000,
+            2_000,
+            "12e_settings_interaction",
+            [0.95, 0.96, 0.98, 1.0],
+        );
+        let dump = session.accessibility_dump();
+        for label in ["开始投票", "播放下一首", "正在播放：晴天 — 夜猫子", "1. 稻香 — momo"] {
+            assert!(
+                dump.iter().any(|n| n.label.as_deref() == Some(label)),
+                "settings interaction: `{label}` missing"
+            );
+        }
+    });
 
     // 6b. Schema 4 explicit `[templates."nanatype.dialogue"]` override in display_window
     run_capture("11b_schema4_dialogue_override", || {
