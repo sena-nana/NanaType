@@ -5,10 +5,10 @@ use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use nana_ui::runtime::view::{
-    AnyView, El, IntoView, Signal, StyledComponent, dynamic, untrack, widget,
+    AnyView, El, IntoView, Signal, StyledComponent, dynamic, signal, untrack, widget,
 };
 use nana_ui::runtime::{
-    ComponentView, NodeStyle, PaintContext, PaintPath, Painter, RichTextView, Stack, Text,
+    ComponentView, NodeStyle, PaintContext, PaintPath, Painter, RichTextView, SizeChanged, Stack, Text,
 };
 use nana_ui_core::{
     AlignSpec, BackgroundImage, BackgroundImageFit, BackgroundPosition, BackgroundRepeat,
@@ -19,6 +19,7 @@ use nanatype_core::{DisplayView, HistoryRow};
 use nanatype_model::{Document, ParamValue, Rgba8};
 use nanatype_theme::{
     AxisAlign, BindingNamespace, Condition, DesignSystem, ImageFit, ImageSource, JustifyContent,
+    ListDirection,
     NodeLayout, PositionMode, ProgressVariant, SizeSpec, Skin, SurfaceRole, TemplateNode,
     TemplateSpec, ThemeColor, place,
 };
@@ -232,7 +233,9 @@ pub fn select_responsive_root<'a>(
 }
 
 /// Render a declarative [`TemplateSpec`] into a reactive NanaUI view tree.
-pub fn render_scene(input: SceneInput) -> AnyView {
+pub fn render_scene(mut input: SceneInput) -> AnyView {
+    // Fields bound to `{ param = … }` take this overlay's values.
+    input.template = input.template.with_params(&input.params);
     let ds = Arc::new(input.skin.effective_design_system().clone());
     let materials_enabled = super::super::materials::enabled(input.stage);
     let overscan = input.template.overscan;
@@ -418,6 +421,156 @@ fn attach_when<C: ComponentView + StyledComponent, K>(
     el.visible(move || ctx.eval_now(|eval_ctx| eval_condition(&cond, eval_ctx)))
 }
 
+/// A list's own stack: a column filling the width, or a row of items.
+fn list_stack(row: bool, gap: f32) -> Stack {
+    if row {
+        Stack::row(gap)
+            .align(nana_ui_core::AlignSpec::Center)
+            .with_layout(max_content)
+    } else {
+        Stack::column(gap).with_layout(|l| l.width = Some(LengthSpec::Fill))
+    }
+}
+
+/// As wide as the content on one line, never squeezed by its parent.
+fn max_content(l: &mut LayoutStyle) {
+    l.flex_shrink = Some(0.0);
+    l.width = Some(LengthSpec::MaxContent);
+}
+
+/// Marquees mounted now; while any is, custom overlays draw every frame.
+static MARQUEES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// A marquee is on screen and may be moving.
+pub fn marquees_live() -> bool {
+    MARQUEES.load(std::sync::atomic::Ordering::Relaxed) > 0
+}
+
+struct MarqueeGuard;
+
+impl MarqueeGuard {
+    fn new() -> Self {
+        MARQUEES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Self
+    }
+}
+
+impl Drop for MarqueeGuard {
+    fn drop(&mut self) {
+        MARQUEES.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// How far the line has moved at `now_ms`: one turn is `width + gap`.
+pub fn marquee_offset(now_ms: u64, speed: f32, width: f32, gap: f32, reverse: bool) -> f32 {
+    let period = width + gap;
+    if period <= 0.0 || speed <= 0.0 {
+        return 0.0;
+    }
+    let travelled = (now_ms as f64 * f64::from(speed) / 1000.0) % f64::from(period);
+    let x = travelled as f32;
+    if reverse { x - period } else { -x }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_marquee(
+    ctx: &RenderCtx,
+    id: Option<&String>,
+    when: Option<&Condition>,
+    layout: &NodeLayout,
+    speed: f32,
+    gap: f32,
+    reverse: bool,
+    children: &[TemplateNode],
+) -> AnyView {
+    let nl = layout.clone();
+    let content_w = signal(0.0_f32);
+    let content_h = signal(0.0_f32);
+    let view_w = signal(0.0_f32);
+    let now = ctx.input.stage.now;
+    let reduced = ctx.input.stage.reduced_motion;
+    // Children side by side, as one copy of the line.
+    let copy = |ctx: &RenderCtx| -> AnyView {
+        let views: Vec<AnyView> = children.iter().map(|c| render_node(c, ctx)).collect();
+        widget(
+            Stack::row(0.0)
+                .align(nana_ui_core::AlignSpec::Center)
+                .with_layout(max_content),
+        )
+        .children(views)
+        .into_any()
+    };
+    let moving = move || {
+        speed > 0.0 && content_w.get() > view_w.get() + 0.5 && !reduced.get()
+    };
+    let first = widget(Stack::row(0.0).with_layout(max_content))
+        .on(move |e: &SizeChanged| {
+            content_w.set_if_changed(e.width);
+            content_h.set_if_changed(e.height);
+        })
+        .children(copy(ctx));
+    // The second copy follows the first so the line closes up as it turns;
+    // its keys get their own suffix.
+    let twin_ctx = RenderCtx {
+        key_suffix: Some(match &ctx.key_suffix {
+            Some(prev) => format!("{prev}.marquee2"),
+            None => "marquee2".to_owned(),
+        }),
+        ..ctx.clone()
+    };
+    let second = widget(Stack::row(0.0).with_layout(max_content))
+        .visible(moving)
+        .children(copy(&twin_ctx));
+    let guard = Arc::new(MarqueeGuard::new());
+    let track = widget(
+        Stack::row(gap)
+            .align(nana_ui_core::AlignSpec::Center)
+            .with_layout(|l| {
+                // Out of the flow, so the marquee's width cannot squeeze it.
+                max_content(l);
+                l.position = PositionSpec::Absolute;
+                l.offset_left = Some(LengthSpec::Px(0.0));
+                l.offset_top = Some(LengthSpec::Px(0.0));
+            }),
+    )
+    .bind(move |s: &mut Stack| {
+        let _alive = &guard;
+        let dx = if moving() {
+            marquee_offset(now.get(), speed, content_w.get(), gap, reverse)
+        } else {
+            0.0
+        };
+        s.layout_mut().transforms.transform =
+            (dx != 0.0).then(|| affine(dx, 0.0, 0.0, 1.0));
+    })
+    .children((first, second));
+    let mut el = widget(Stack::row(0.0).align(nana_ui_core::AlignSpec::Center).with_layout(
+        move |l| {
+            l.width = Some(LengthSpec::Fill);
+            l.min_width = Some(LengthSpec::Px(0.0));
+            l.position = PositionSpec::Relative;
+            l.overflow_x = OverflowSpec::Hidden;
+            l.overflow_y = OverflowSpec::Hidden;
+            apply_node_layout(l, &nl);
+        },
+    ))
+    // As tall as the line it holds.
+    .bind(move |s: &mut Stack| {
+        let h = content_h.get();
+        if h > 0.0 {
+            s.layout_mut().min_height = Some(LengthSpec::Px(h));
+        }
+    })
+    .on(move |e: &SizeChanged| {
+        view_w.set_if_changed(e.width);
+    });
+    if let Some(key) = ctx.scoped_key(id) {
+        el = el.key(key);
+    }
+    el = attach_when(el, when, ctx);
+    el.children(track).into_any()
+}
+
 fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
     match node {
         TemplateNode::Box {
@@ -557,6 +710,15 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
             let views: Vec<AnyView> = children.iter().map(|c| render_node(c, ctx)).collect();
             el.children(views).into_any()
         }
+        TemplateNode::Marquee {
+            id,
+            when,
+            layout,
+            speed,
+            gap,
+            reverse,
+            children,
+        } => render_marquee(ctx, id.as_ref(), when.as_ref(), layout, *speed, *gap, *reverse, children),
         TemplateNode::Overlay {
             id,
             when,
@@ -1391,6 +1553,7 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
             layout,
             bind,
             gap,
+            direction,
             reverse,
             max_items,
             item,
@@ -1398,6 +1561,7 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
         } => {
             let nl = layout.clone();
             let gap = *gap;
+            let row = *direction == ListDirection::Row;
             let reverse = *reverse;
             let max_items = max_items.map(usize::from).unwrap_or(64);
             let item_tmpl = (**item).clone();
@@ -1433,7 +1597,7 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                                 render_node(&item_tmpl, &item_ctx)
                             })
                             .collect();
-                        widget(Stack::column(gap).with_layout(|l| l.width = Some(LengthSpec::Fill)))
+                        widget(list_stack(row, gap))
                             .children(children)
                             .into_any()
                     },
@@ -1465,7 +1629,7 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                                 render_node(&item_tmpl, &item_ctx)
                             })
                             .collect();
-                        widget(Stack::column(gap).with_layout(|l| l.width = Some(LengthSpec::Fill)))
+                        widget(list_stack(row, gap))
                             .children(children)
                             .into_any()
                     },
@@ -1504,7 +1668,7 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                                 render_node(&item_tmpl, &item_ctx)
                             })
                             .collect();
-                        widget(Stack::column(gap).with_layout(|l| l.width = Some(LengthSpec::Fill)))
+                        widget(list_stack(row, gap))
                             .children(children)
                             .into_any()
                     },
@@ -1548,7 +1712,7 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                                 render_node(&item_tmpl, &item_ctx)
                             })
                             .collect();
-                        widget(Stack::column(gap).with_layout(|l| l.width = Some(LengthSpec::Fill)))
+                        widget(list_stack(row, gap))
                             .children(children)
                             .into_any()
                     },
@@ -1558,8 +1722,13 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
             };
 
             let mut el = widget(Stack::column(0.0).with_layout(move |l| {
-                l.width = Some(LengthSpec::Fill);
-                l.overflow_y = OverflowSpec::Hidden;
+                if row {
+                    // As wide as its items, so a marquee can measure it.
+                    max_content(l);
+                } else {
+                    l.width = Some(LengthSpec::Fill);
+                    l.overflow_y = OverflowSpec::Hidden;
+                }
                 apply_node_layout(l, &nl);
             }));
             if let Some(key) = ctx.scoped_key(id.as_ref()) {
@@ -1881,6 +2050,7 @@ mod tests {
                             ellipsis: false,
                         },
                         TemplateNode::List {
+                            direction: Default::default(),
                             id: Some("item_list".into()),
                             when: None,
                             layout: NodeLayout::default(),
@@ -2157,4 +2327,17 @@ mod tests {
             rt_box
         );
     }
+
+    #[test]
+    fn marquee_turns_without_a_jump() {
+        use super::marquee_offset;
+        // 100 px wide, 20 px gap: one turn is 120 px.
+        assert_eq!(marquee_offset(0, 60.0, 100.0, 20.0, false), 0.0);
+        assert_eq!(marquee_offset(1_000, 60.0, 100.0, 20.0, false), -60.0);
+        assert!((marquee_offset(2_000, 60.0, 100.0, 20.0, false) - 0.0).abs() < 1e-3);
+        assert_eq!(marquee_offset(1_000, 60.0, 100.0, 20.0, true), -60.0);
+        assert_eq!(marquee_offset(500, 60.0, 100.0, 20.0, true), -90.0);
+        assert_eq!(marquee_offset(1_000, 0.0, 100.0, 20.0, false), 0.0);
+    }
+
 }

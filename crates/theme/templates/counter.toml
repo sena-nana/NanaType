@@ -27,6 +27,13 @@ name = { zh-CN = "只显示关键词", zh-TW = "只顯示關鍵詞", en-US = "Ke
 order = 2
 values = { show_counter = false, show_keywords = true }
 
+[params.value_size]
+type = "number"
+default = 56
+min = 24
+max = 120
+name = { zh-CN = "数字字号", zh-TW = "數字字號", en-US = "Number size", ja-JP = "数字のサイズ" }
+
 [root]
 kind = "box"
 id = "counter_card"
@@ -72,7 +79,7 @@ kind = "text"
 id = "counter_value"
 text = "{stream.counter.value|int}"
 role = "heading"
-size = 56.0
+size = { param = "value_size" }
 align = "center"
 
 [[root.child.children]]

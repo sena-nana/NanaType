@@ -624,6 +624,11 @@ fn walk(
                     return;
                 }
             };
+            let in_template = matches!(path.first(), Some(Seg::Key(k)) if k == "templates");
+            if in_template && !schema.params.contains_key(&id) {
+                // A template's own param: the template fills it per overlay.
+                return;
+            }
             let Some(spec) = schema.params.get(&id) else {
                 out.push(SkinDiagnostic::error(
                     field,

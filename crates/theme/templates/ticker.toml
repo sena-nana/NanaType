@@ -1,0 +1,126 @@
+# Built-in `nanatype.ticker`: the latest supporters in one line that scrolls
+# sideways without end, like a news ticker. Still while everyone fits.
+
+name = { zh-CN = "支持者跑马灯", zh-TW = "支持者跑馬燈", en-US = "Supporter ticker", ja-JP = "サポーターティッカー" }
+description = { zh-CN = "横向滚动显示最近的醒目留言、礼物和上舰", zh-TW = "橫向捲動顯示最近的醒目留言、禮物和上艦", en-US = "Scrolls the latest Super Chats, gifts and memberships sideways", ja-JP = "最近のスパチャ・ギフト・メンバー加入を横スクロール表示" }
+default_size = [900.0, 64.0]
+overscan = 10.0
+
+[params.label]
+type = "text"
+default = "感谢支持"
+allow_empty = true
+name = { zh-CN = "标签", zh-TW = "標籤", en-US = "Label", ja-JP = "ラベル" }
+
+[params.speed]
+type = "number"
+default = 80
+min = 10
+max = 400
+step = 10
+unit = "px/s"
+name = { zh-CN = "滚动速度", zh-TW = "捲動速度", en-US = "Scroll speed", ja-JP = "スクロール速度" }
+
+[params.size]
+type = "number"
+default = 17
+min = 12
+max = 40
+name = { zh-CN = "字号", zh-TW = "字號", en-US = "Text size", ja-JP = "文字サイズ" }
+
+[params.rightward]
+type = "bool"
+default = false
+name = { zh-CN = "向右滚动", zh-TW = "向右捲動", en-US = "Scroll rightward", ja-JP = "右へスクロール" }
+
+[params.show_avatar]
+type = "bool"
+default = true
+name = { zh-CN = "显示头像", zh-TW = "顯示頭像", en-US = "Show avatars", ja-JP = "アイコンを表示" }
+
+[root]
+kind = "box"
+id = "ticker_bar"
+when = "chat.has_supporters"
+surface = "primary"
+
+[root.layout]
+width = "fill"
+height = "fill"
+padding = [14.0, 6.0, 14.0, 6.0]
+
+[root.child]
+kind = "row"
+id = "ticker_row"
+gap = 12.0
+align = "center"
+
+[root.child.layout]
+width = "fill"
+height = "fill"
+
+[[root.child.children]]
+kind = "text"
+id = "ticker_label"
+when = "param.label"
+text = "{param.label}"
+role = "heading"
+color = "accent"
+size = { param = "size" }
+max_lines = 1
+
+[root.child.children.layout]
+flex_shrink = 0.0
+
+[[root.child.children]]
+kind = "marquee"
+id = "ticker"
+speed = { param = "speed" }
+gap = 64.0
+reverse = { param = "rightward" }
+
+[root.child.children.layout]
+flex_grow = 1.0
+
+[[root.child.children.children]]
+kind = "list"
+id = "ticker_list"
+bind = "chat.supporters"
+direction = "row"
+gap = 28.0
+max_items = 12
+
+[root.child.children.children.item]
+kind = "row"
+id = "ticker_item"
+gap = 8.0
+align = "center"
+
+[[root.child.children.children.item.children]]
+kind = "image"
+id = "ticker_avatar"
+when = { all = ["param.show_avatar", "item.has_avatar"] }
+source = "bind:item.avatar"
+fit = "cover"
+radius = 999.0
+
+[root.child.children.children.item.children.layout]
+width = 26.0
+height = 26.0
+
+[[root.child.children.children.item.children]]
+kind = "text"
+id = "ticker_user"
+text = "{item.user}"
+role = "body"
+size = { param = "size" }
+max_lines = 1
+
+[[root.child.children.children.item.children]]
+kind = "text"
+id = "ticker_amount"
+text = "{item.amount}"
+role = "body"
+color = "accent"
+size = { param = "size" }
+max_lines = 1

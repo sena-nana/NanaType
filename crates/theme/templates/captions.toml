@@ -8,6 +8,13 @@ description = { zh-CN = "把语音输入实时显示为字幕，说完后停留�
 default_size = [900.0, 120.0]
 overscan = 10.0
 
+[params.size]
+type = "number"
+default = 30
+min = 16
+max = 72
+name = { zh-CN = "字号", zh-TW = "字號", en-US = "Text size", ja-JP = "文字サイズ" }
+
 [params.show_panel]
 type = "bool"
 default = true
@@ -49,7 +56,7 @@ id = "captions_text"
 when = "!stream.caption.partial"
 text = "{stream.caption.text}"
 role = "heading"
-size = 30.0
+size = { param = "size" }
 align = "center"
 max_lines = 2
 ellipsis = true
@@ -60,7 +67,7 @@ id = "captions_partial"
 when = "stream.caption.partial"
 text = "{stream.caption.text}"
 role = "heading"
-size = 30.0
+size = { param = "size" }
 color = "text_muted"
 align = "center"
 max_lines = 2
@@ -72,7 +79,7 @@ id = "captions_bare"
 when = "!param.show_panel"
 text = "{stream.caption.text}"
 role = "heading"
-size = 30.0
+size = { param = "size" }
 align = "center"
 max_lines = 2
 ellipsis = true

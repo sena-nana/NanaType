@@ -913,10 +913,51 @@ default_size = [460.0, 128.0]
 overscan = 8.0
 
 [templates."nanatype.now_playing".root]
-kind = "box"                    # 原语：box / row / column / overlay / text / rich_text / image / progress / badge / divider / decor / shader / list / component
+kind = "box"                    # 原语：box / row / column / overlay / marquee / text / rich_text / image / progress / badge / divider / decor / shader / list / component
 id = "card_root"
 when = "media.has_track"
 surface = "primary"
+```
+
+### 让用户调整模板：`[params]` 与 `{ param = "…" }`
+
+模板可以像皮肤一样声明 `[params.<id>]`（`number` / `color` / `bool` / `enum` / `text`），用户在叠加层设置里调整。除了在文字和条件里读 `param.<id>`，几乎任何外观字段都能直接写成 `{ param = "<id>" }`，跟随参数取值：字号、间距、圆角、尺寸、`max_items`、跑马灯速度等。
+
+```toml
+[params.size]
+type = "number"
+default = 30
+min = 16
+max = 72
+name = { zh-CN = "字号", en-US = "Text size" }
+
+[root]
+kind = "text"
+text = "{stream.caption.text}"
+size = { param = "size" }       # 用户把字号调到 48，这里就是 48
+```
+
+- 数值会被钳制到参数的 `min`–`max`；`min`/`max`/`step` 都是整数时按整数代入（如 `max_items`）。
+- 加载时会把每个占位符代入参数的整个取值范围（最小、最大、每个枚举项、真/假）校验一遍，任何取值会让模板非法都会报错，而不是等用户调到那个值才出问题。
+- `kind`、`id`、`when`、`bind`、`source`、`plugin`、`component` 等决定结构与数据来源的字段不能写占位符；占位符只能用在 `root` 与 `responsive` 下。
+- 皮肤内 `templates.*` 里引用的参数，若不是皮肤自身的参数，就交给模板自己的 `[params]`。
+
+### 横向滚动：`marquee` 与横向 `list`
+
+`marquee` 把子节点排成一行；比自身宽时无限向左（`reverse = true` 向右）滚动，首尾之间留 `gap` 像素并无缝衔接，放得下或系统开启「减少动态效果」时静止。`speed` 为每秒像素数（0–2000，0 为静止），`gap` 默认 48。`list` 的 `direction = "row"` 让列表项横向排列，放进 `marquee` 即成跑马灯；内置的 `nanatype.ticker`（支持者跑马灯）就是这样做的：
+
+```toml
+[[root.children]]
+kind = "marquee"
+speed = { param = "speed" }
+reverse = { param = "rightward" }
+gap = 64.0
+
+[[root.children.children]]
+kind = "list"
+bind = "chat.supporters"
+direction = "row"
+gap = 28.0
 ```
 
 ### 直播数据绑定：`chat.*` 与 `clock.*`

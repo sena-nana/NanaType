@@ -30,7 +30,7 @@ use nanatype_settings::{
 use nanatype_theme::{
     Anchor, AxisAlign, BindingPath, ColorRole, JustifyContent, NodeLayout, PositionMode,
     ProgressVariant, RevealBindingMode, SizeSpec, Skin, SkinRegistry, SurfaceRole,
-    TEMPLATE_DIALOGUE, TEMPLATE_LYRICS, TEMPLATE_NOW_PLAYING, TEMPLATE_SUPERCHAT_BOARD, TEMPLATE_GIFT_ALERT, TEMPLATE_GOAL_BAR, TEMPLATE_SONG_QUEUE, TEMPLATE_VOTE, TEMPLATE_CAPTIONS, TEMPLATE_CLOCK, TEMPLATE_COUNTDOWN, TEMPLATE_COUNTER, TEMPLATE_SUPPORTERS, TEMPLATE_TODO,
+    TEMPLATE_DIALOGUE, TEMPLATE_LYRICS, TEMPLATE_NOW_PLAYING, TEMPLATE_SUPERCHAT_BOARD, TEMPLATE_GIFT_ALERT, TEMPLATE_GOAL_BAR, TEMPLATE_SONG_QUEUE, TEMPLATE_VOTE, TEMPLATE_CAPTIONS, TEMPLATE_CLOCK, TEMPLATE_COUNTDOWN, TEMPLATE_COUNTER, TEMPLATE_SUPPORTERS, TEMPLATE_TICKER, TEMPLATE_TODO,
     TemplateNode, TemplateSpec, TextAlign, TextRole, TextTemplate, ThemeColor, resolve_template,
 };
 use std::collections::{BTreeMap, HashMap};
@@ -1138,6 +1138,95 @@ fn render_all_scenes_for_visual_review() {
                 .locale(Locale::ZhCn)
                 .mount(w, h, move || dialogue::custom_overlay_window(ui, "live".to_owned()));
             capture_frame(&mut session, ui, 2_000, 2_000, name, studio_dark);
+            let dump = session.accessibility_dump();
+            for label in expect {
+                assert!(
+                    dump.iter().any(|n| n.label.as_deref() == Some(*label)),
+                    "{name}: `{label}` missing"
+                );
+            }
+        });
+    }
+
+    // 6h. A scrolling supporter ticker, and captions whose size the user set
+    // through a `{ param = "size" }` field.
+    for (name, template, skin, urls, params, now, expect) in [
+        (
+            "11s_ticker_night",
+            TEMPLATE_TICKER,
+            night_loaded.skin.clone(),
+            night_urls.clone(),
+            vec![],
+            2_000_u64,
+            &["感谢支持", "夜猫子"][..],
+        ),
+        (
+            // Most of a turn on: the line's start follows its end.
+            "11u_ticker_seam_night",
+            TEMPLATE_TICKER,
+            night_loaded.skin.clone(),
+            night_urls.clone(),
+            vec![],
+            13_000,
+            &["感谢支持"][..],
+        ),
+        (
+            "11t_captions_size_halo",
+            TEMPLATE_CAPTIONS,
+            halo_loaded.skin.clone(),
+            halo_urls.clone(),
+            vec![("size", nanatype_model::ParamValue::Number(48.0))],
+            2_000,
+            &["大家晚上好，今天我们来打第三章"][..],
+        ),
+    ] {
+        run_capture(name, || {
+            use nanatype::ui::scene::live::{ChatItemKind, ChatSceneItem, ClockSceneState};
+            let mut s = common::compact_settings();
+            let mut overlay_cfg = SceneOverlayConfig {
+                id: "live".to_owned(),
+                label: "live".to_owned(),
+                template: template.to_owned(),
+                ..SceneOverlayConfig::default()
+            };
+            overlay_cfg.overlay.visible = true;
+            for (k, v) in &params {
+                overlay_cfg.overlay.template_params.insert((*k).to_owned(), v.clone());
+            }
+            s.overlays.custom.push(overlay_cfg);
+            let ui = Ui::new(Arc::new(s), skin.clone(), Locale::ZhCn);
+            ui.custom_overlay_skins.set(Arc::new(HashMap::from([(
+                "live".to_owned(),
+                (skin.clone(), Arc::new(urls.clone())),
+            )])));
+            let mut state = stream_state();
+            let names = ["夜猫子", "momo", "星野ミナ", "路过的旅人", "Mio", "小鱼干", "白桃乌龙"];
+            state.supporters = Arc::new(
+                names
+                    .iter()
+                    .enumerate()
+                    .map(|(i, n)| ChatSceneItem {
+                        seq: i as u64 + 1,
+                        kind: ChatItemKind::Gift,
+                        user: (*n).to_owned(),
+                        amount: format!("小花花 ×{}", i + 1),
+                        ..ChatSceneItem::default()
+                    })
+                    .collect(),
+            );
+            ui.chat_scene.set(Arc::new(state));
+            ui.clock_scene.set(ClockSceneState {
+                unix_ms: 1_796_907_909_000,
+                session_ms: 0,
+                offset_secs: 8 * 3600,
+            });
+            let resolved = resolve_template(template, &skin, None).unwrap();
+            let (w, h) = template_bounds(&resolved.spec);
+            let mut session = common::session()
+                .scale(SCALE)
+                .locale(Locale::ZhCn)
+                .mount(w, h, move || dialogue::custom_overlay_window(ui, "live".to_owned()));
+            capture_frame(&mut session, ui, now, now, name, studio_dark);
             let dump = session.accessibility_dump();
             for label in expect {
                 assert!(

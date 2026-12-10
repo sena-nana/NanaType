@@ -388,6 +388,7 @@ fn custom_overlay_template_options(ui: Ui) -> Vec<(String, String)> {
         nanatype_theme::TEMPLATE_VOTE.to_owned(),
         nanatype_theme::TEMPLATE_SONG_QUEUE.to_owned(),
         nanatype_theme::TEMPLATE_SUPPORTERS.to_owned(),
+        nanatype_theme::TEMPLATE_TICKER.to_owned(),
         nanatype_theme::TEMPLATE_COUNTER.to_owned(),
         nanatype_theme::TEMPLATE_COUNTDOWN.to_owned(),
         nanatype_theme::TEMPLATE_CLOCK.to_owned(),

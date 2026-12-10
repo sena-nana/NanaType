@@ -496,6 +496,7 @@ pub fn lower_dialogue_template(skin: &Skin) -> TemplateSpec {
     });
 
     TemplateSpec {
+        param_binding: None,
         name: skin.meta.name.clone(),
         description: skin.meta.description.clone(),
         overrides: Some(TEMPLATE_DIALOGUE.into()),
@@ -514,6 +515,7 @@ pub fn lower_dialogue_template(skin: &Skin) -> TemplateSpec {
 pub fn lower_history_template(skin: &Skin) -> TemplateSpec {
     let h = &skin.history;
     let list_node = TemplateNode::List {
+        direction: Default::default(),
         id: Some("history_list".into()),
         when: None,
         layout: NodeLayout {
@@ -632,6 +634,7 @@ pub fn lower_history_template(skin: &Skin) -> TemplateSpec {
     };
 
     TemplateSpec {
+        param_binding: None,
         name: skin.meta.name.clone(),
         description: skin.meta.description.clone(),
         overrides: Some(TEMPLATE_HISTORY.into()),

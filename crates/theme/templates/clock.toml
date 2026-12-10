@@ -27,6 +27,13 @@ default = "已直播"
 allow_empty = true
 name = { zh-CN = "时长前缀", zh-TW = "時長前綴", en-US = "Time live label", ja-JP = "配信時間のラベル" }
 
+[params.time_size]
+type = "number"
+default = 44
+min = 20
+max = 120
+name = { zh-CN = "时间字号", zh-TW = "時間字號", en-US = "Time size", ja-JP = "時間のサイズ" }
+
 [root]
 kind = "box"
 id = "clock_card"
@@ -54,7 +61,7 @@ id = "clock_time"
 when = "!param.show_seconds"
 text = "{clock.time}"
 role = "heading"
-size = 44.0
+size = { param = "time_size" }
 align = "center"
 
 [[root.child.children]]
@@ -63,7 +70,7 @@ id = "clock_time_seconds"
 when = "param.show_seconds"
 text = "{clock.time_seconds}"
 role = "heading"
-size = 44.0
+size = { param = "time_size" }
 align = "center"
 
 [[root.child.children]]

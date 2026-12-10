@@ -21,6 +21,13 @@ type = "bool"
 default = false
 name = { zh-CN = "未开始时隐藏", zh-TW = "未開始時隱藏", en-US = "Hide until started", ja-JP = "開始まで隠す" }
 
+[params.time_size]
+type = "number"
+default = 52
+min = 24
+max = 120
+name = { zh-CN = "时间字号", zh-TW = "時間字號", en-US = "Time size", ja-JP = "時間のサイズ" }
+
 [root]
 kind = "box"
 id = "countdown_card"
@@ -60,7 +67,7 @@ id = "countdown_time"
 when = "!stream.countdown.done"
 text = "{stream.countdown.remaining_ms|mm:ss}"
 role = "heading"
-size = 52.0
+size = { param = "time_size" }
 align = "center"
 
 [[root.child.children]]
