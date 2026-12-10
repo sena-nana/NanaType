@@ -361,6 +361,8 @@ impl App {
     pub(super) fn blive_chat(&mut self, platform: Platform, epoch: u64, chat: ChatEvent) {
         match chat {
             ChatEvent::DeleteSuperChats { ids } => {
+                self.session.chat_scene.delete_superchats(platform, &ids);
+                self.publish_chat_scene();
                 self.session.chat.retain(|m| {
                     !(m.platform == platform
                         && matches!(m.kind, crate::chat::ChatKind::SuperChat { .. })

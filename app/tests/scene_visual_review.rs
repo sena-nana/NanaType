@@ -30,8 +30,8 @@ use nanatype_settings::{
 use nanatype_theme::{
     Anchor, AxisAlign, BindingPath, ColorRole, JustifyContent, NodeLayout, PositionMode,
     ProgressVariant, RevealBindingMode, SizeSpec, Skin, SkinRegistry, SurfaceRole,
-    TEMPLATE_DIALOGUE, TEMPLATE_LYRICS, TEMPLATE_NOW_PLAYING, TemplateNode, TemplateSpec,
-    TextAlign, TextRole, TextTemplate, ThemeColor, resolve_template,
+    TEMPLATE_DIALOGUE, TEMPLATE_LYRICS, TEMPLATE_NOW_PLAYING, TEMPLATE_SUPERCHAT_BOARD,
+    TemplateNode, TemplateSpec, TextAlign, TextRole, TextTemplate, ThemeColor, resolve_template,
 };
 use std::collections::{BTreeMap, HashMap};
 use std::io::Cursor;
@@ -753,6 +753,104 @@ fn render_all_scenes_for_visual_review() {
             [0.0, 0.0, 0.0, 1.0],
         );
     });
+
+    // 6c. Built-in Super Chat board on live chat data, in two skins.
+    for (name, skin, urls) in [
+        (
+            "11c_superchat_board_night",
+            night_loaded.skin.clone(),
+            night_urls.clone(),
+        ),
+        (
+            "11d_superchat_board_halo",
+            halo_loaded.skin.clone(),
+            halo_urls.clone(),
+        ),
+    ] {
+        run_capture(name, || {
+            use nanatype::ui::scene::live::{
+                ChatItemKind, ChatSceneItem, ChatSceneState, ClockSceneState, superchat_tier,
+            };
+            let mut s = common::compact_settings();
+            let mut overlay_cfg = SceneOverlayConfig {
+                id: "sc".to_owned(),
+                label: "SC".to_owned(),
+                template: TEMPLATE_SUPERCHAT_BOARD.to_owned(),
+                ..SceneOverlayConfig::default()
+            };
+            overlay_cfg.overlay.visible = true;
+            s.overlays.custom.push(overlay_cfg);
+            let ui = Ui::new(Arc::new(s), skin.clone(), Locale::ZhCn);
+            ui.custom_overlay_skins.set(Arc::new(HashMap::from([(
+                "sc".to_owned(),
+                (skin.clone(), Arc::new(urls.clone())),
+            )])));
+            let now = 1_796_907_909_000_u64;
+            let sc = |seq: u64, user: &str, price: u64, text: &str, age_ms: u64| {
+                let (tier, pin) = superchat_tier(price);
+                ChatSceneItem {
+                    seq,
+                    id: seq.to_string(),
+                    kind: ChatItemKind::SuperChat,
+                    platform: "blivechat",
+                    user: user.to_owned(),
+                    avatar: None,
+                    text: text.to_owned(),
+                    amount: format!("¥{price}"),
+                    gift: String::new(),
+                    num: 1,
+                    price: price as f64,
+                    tier,
+                    guard: 0,
+                    at_ms: now - age_ms,
+                    expires_ms: Some(now - age_ms + pin),
+                }
+            };
+            let superchats = vec![
+                sc(
+                    4,
+                    "星野ミナ",
+                    1000,
+                    "生日快乐！一直陪你直播到最后一刻～",
+                    600_000,
+                ),
+                sc(3, "夜猫子", 100, "今天的歌好好听，能再唱一遍吗", 120_000),
+                sc(2, "路过的旅人", 50, "加油！", 30_000),
+                sc(1, "momo", 30, "第一次打 SC，主播晚上好", 15_000),
+            ];
+            let total = superchats.iter().map(|s| s.price).sum::<f64>();
+            ui.chat_scene.set(Arc::new(ChatSceneState {
+                superchat_count: superchats.len() as u64,
+                superchat_total: total,
+                last_superchat: superchats.first().cloned(),
+                superchats: Arc::new(superchats),
+                ..ChatSceneState::default()
+            }));
+            ui.clock_scene.set(ClockSceneState {
+                unix_ms: now,
+                session_ms: 0,
+                offset_secs: 8 * 3600,
+            });
+            let resolved = resolve_template(TEMPLATE_SUPERCHAT_BOARD, &skin, None).unwrap();
+            let (w, h) = template_bounds(&resolved.spec);
+            let mut session =
+                common::session()
+                    .scale(SCALE)
+                    .locale(Locale::ZhCn)
+                    .mount(w, h, move || {
+                        dialogue::custom_overlay_window(ui, "sc".to_owned())
+                    });
+            capture_frame(&mut session, ui, 2_000, 2_000, name, studio_dark);
+            let dump = session.accessibility_dump();
+            for label in ["星野ミナ", "¥1000", "今天的歌好好听，能再唱一遍吗", "¥1180"]
+            {
+                assert!(
+                    dump.iter().any(|n| n.label.as_deref() == Some(label)),
+                    "{name}: `{label}` missing from the board"
+                );
+            }
+        });
+    }
 
     // 6b. Schema 4 explicit `[templates."nanatype.dialogue"]` override in display_window
     run_capture("11b_schema4_dialogue_override", || {

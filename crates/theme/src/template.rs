@@ -28,6 +28,7 @@ pub const TEMPLATE_DIALOGUE: &str = "nanatype.dialogue";
 pub const TEMPLATE_HISTORY: &str = "nanatype.history";
 pub const TEMPLATE_LYRICS: &str = "nanatype.lyrics";
 pub const TEMPLATE_NOW_PLAYING: &str = "nanatype.now_playing";
+pub const TEMPLATE_SUPERCHAT_BOARD: &str = "nanatype.superchat_board";
 
 pub const MAX_TEMPLATES_PER_PACKAGE: usize = 16;
 pub const MAX_TEMPLATE_NODES: usize = 128;
@@ -47,6 +48,27 @@ pub enum BindingNamespace {
     Param,
     Item,
     Overlay,
+    Chat,
+    Clock,
+}
+
+impl BindingNamespace {
+    fn from_prefix(ns: &str) -> Option<Self> {
+        Some(match ns {
+            "dialogue" => Self::Dialogue,
+            "media" => Self::Media,
+            "lyrics" => Self::Lyrics,
+            "history" => Self::History,
+            "partner" => Self::Partner,
+            "plugin" => Self::Plugin,
+            "param" => Self::Param,
+            "item" => Self::Item,
+            "overlay" => Self::Overlay,
+            "chat" => Self::Chat,
+            "clock" => Self::Clock,
+            _ => return None,
+        })
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -88,18 +110,8 @@ impl BindingPath {
         let ns_str = segments
             .next()
             .ok_or_else(|| format!("invalid binding path `{raw}`"))?;
-        let ns = match ns_str {
-            "dialogue" => BindingNamespace::Dialogue,
-            "media" => BindingNamespace::Media,
-            "lyrics" => BindingNamespace::Lyrics,
-            "history" => BindingNamespace::History,
-            "partner" => BindingNamespace::Partner,
-            "plugin" => BindingNamespace::Plugin,
-            "param" => BindingNamespace::Param,
-            "item" => BindingNamespace::Item,
-            "overlay" => BindingNamespace::Overlay,
-            _ => return Err(format!("unknown binding namespace `{ns_str}` in `{raw}`")),
-        };
+        let ns = BindingNamespace::from_prefix(ns_str)
+            .ok_or_else(|| format!("unknown binding namespace `{ns_str}` in `{raw}`"))?;
         let rest: Vec<&str> = segments.collect();
         if rest.is_empty() || rest.iter().any(|s| !valid_segment(s)) {
             return Err(format!("invalid binding segments in `{raw}`"));
@@ -120,18 +132,8 @@ impl BindingPath {
     }
 
     pub fn namespace(&self) -> BindingNamespace {
-        match self.0.split('.').next().unwrap_or("") {
-            "dialogue" => BindingNamespace::Dialogue,
-            "media" => BindingNamespace::Media,
-            "lyrics" => BindingNamespace::Lyrics,
-            "history" => BindingNamespace::History,
-            "partner" => BindingNamespace::Partner,
-            "plugin" => BindingNamespace::Plugin,
-            "param" => BindingNamespace::Param,
-            "item" => BindingNamespace::Item,
-            "overlay" => BindingNamespace::Overlay,
-            _ => unreachable!("validated on construction"),
-        }
+        BindingNamespace::from_prefix(self.0.split('.').next().unwrap_or(""))
+            .expect("validated on construction")
     }
 
     pub fn param_id(&self) -> Option<&str> {
@@ -226,6 +228,48 @@ pub fn host_binding_kind(path: &str) -> Option<BindingKind> {
         "overlay.is_portrait" | "overlay.is_single_line" | "overlay.is_vertical" => {
             Some(BindingKind::Bool)
         }
+
+        // live chat (paid events and danmaku)
+        "chat.superchats" | "chat.supporters" | "chat.messages" => Some(BindingKind::List),
+        "chat.has_superchats"
+        | "chat.has_supporters"
+        | "chat.has_messages"
+        | "chat.has_gift"
+        | "chat.has_member"
+        | "chat.has_superchat"
+        | "chat.gift.fresh"
+        | "chat.member.fresh"
+        | "chat.superchat.fresh" => Some(BindingKind::Bool),
+        "chat.superchat_count"
+        | "chat.superchat_total"
+        | "chat.gift_count"
+        | "chat.gift_total"
+        | "chat.member_count"
+        | "chat.member_total"
+        | "chat.revenue_total"
+        | "chat.message_count"
+        | "chat.gift.num"
+        | "chat.gift.price"
+        | "chat.member.num"
+        | "chat.member.price"
+        | "chat.superchat.price"
+        | "chat.superchat.tier" => Some(BindingKind::Number),
+        "chat.gift.user"
+        | "chat.gift.name"
+        | "chat.gift.amount"
+        | "chat.member.user"
+        | "chat.member.amount"
+        | "chat.superchat.user"
+        | "chat.superchat.text"
+        | "chat.superchat.amount" => Some(BindingKind::String),
+        "chat.gift.avatar" | "chat.member.avatar" | "chat.superchat.avatar" => {
+            Some(BindingKind::Image)
+        }
+
+        // wall clock and session time
+        "clock.time" | "clock.time_seconds" | "clock.date" => Some(BindingKind::String),
+        "clock.hour" | "clock.minute" | "clock.second" | "clock.weekday" | "clock.unix_ms"
+        | "clock.session_ms" => Some(BindingKind::Number),
         _ => None,
     }
 }
@@ -1932,8 +1976,17 @@ pub fn builtin_templates() -> &'static BTreeMap<String, TemplateSpec> {
         map.insert(TEMPLATE_HISTORY.into(), builtin_history_template());
         map.insert(TEMPLATE_LYRICS.into(), builtin_lyrics_template());
         map.insert(TEMPLATE_NOW_PLAYING.into(), builtin_now_playing_template());
+        map.insert(
+            TEMPLATE_SUPERCHAT_BOARD.into(),
+            builtin_toml_template(include_str!("../templates/superchat_board.toml")),
+        );
         map
     })
+}
+
+/// A built-in template written in the same TOML a template package uses.
+fn builtin_toml_template(text: &str) -> TemplateSpec {
+    toml::from_str(text).expect("built-in template TOML parses")
 }
 
 fn builtin_dialogue_template() -> TemplateSpec {
@@ -2611,7 +2664,7 @@ mod tests {
     #[test]
     fn builtin_templates_all_validate_cleanly() {
         let templates = builtin_templates();
-        assert_eq!(templates.len(), 4);
+        assert_eq!(templates.len(), 5);
         let empty = BTreeMap::new();
         for (id, spec) in templates {
             let mut diags = Vec::new();

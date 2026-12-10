@@ -250,6 +250,8 @@ impl App {
             archive: Default::default(),
             live_chat: Default::default(),
             chat: VecDeque::new(),
+            chat_scene: Default::default(),
+            scene_tick: false,
             script: Default::default(),
         };
         let blive = workers.blive;
@@ -391,6 +393,7 @@ impl App {
         self.load_sounds();
         self.apply_services();
         self.audio_levels();
+        self.scene_tick();
         if let Some(tray) = &mut self.shell.tray {
             tray.relabel(&I18N, locale);
         }
@@ -756,6 +759,7 @@ impl App {
         }
         if sections.contains(SettingsSections::CUSTOM_OVERLAYS) {
             self.sync_custom_overlay_skins();
+            self.scene_tick();
         }
         if sections.contains(SettingsSections::ASSETS) {
             self.media
@@ -1262,6 +1266,10 @@ impl App {
                 }
             }
             Msg::TrayErrorExpired(id) => self.tray_error_expired(id),
+            Msg::SceneTick => {
+                self.session.scene_tick = false;
+                self.scene_tick();
+            }
             Msg::OutputCleanup => self.refresh_output_status(),
             Msg::Wake { epoch, reason } => self.run(Cmd::Wake { epoch, reason }),
             Msg::Cue(kind) => self.run(Cmd::CueFired(kind)),
@@ -1309,11 +1317,44 @@ impl App {
             self.run(Cmd::External(item.clone()));
             self.live_record_row(&message);
         }
+        let avatar = message.user.avatar.as_ref().and_then(|a| {
+            self.ui
+                .asset_urls
+                .with_untracked(|urls| urls.get(&a.to_string()).cloned())
+        });
+        let now = crate::clock::unix_of(crate::clock::now_ms());
+        self.session.chat_scene.push(&message, avatar, now, include);
+        self.publish_chat_scene();
         self.session.chat.push_back(message);
         while self.session.chat.len() > CHAT_CAP {
             self.session.chat.pop_front();
         }
         self.publish_chat();
+    }
+
+    fn publish_chat_scene(&mut self) {
+        let now = crate::clock::unix_of(crate::clock::now_ms());
+        if let Some(state) = self.session.chat_scene.snapshot(now) {
+            self.ui.chat_scene.set(state);
+        }
+    }
+
+    /// Move the clock and the Super Chat pins on, then come back on the next
+    /// whole second while any custom overlay is configured.
+    fn scene_tick(&mut self) {
+        if self.settings.overlays.custom.is_empty() || self.session.scene_tick {
+            return;
+        }
+        self.ui
+            .clock_scene
+            .set_if_changed(crate::ui::scene::ClockSceneState::now());
+        self.publish_chat_scene();
+        let wall = crate::clock::unix_of(crate::clock::now_ms());
+        self.session.scene_tick = true;
+        self.session.scheduler.post_after(
+            Duration::from_millis(1000 - wall % 1000 + 5),
+            Msg::SceneTick,
+        );
     }
 
     fn publish_chat(&mut self) {

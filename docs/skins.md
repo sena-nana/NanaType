@@ -857,7 +857,7 @@ radius = 12.0   # 1–32 logical pixels
 
 ## Schema 4：通用设计系统与场景模板
 
-自 Schema 4（`schema = 4`）起，皮肤可通过 `[design_system]` 提供通用视觉语义令牌，供所有内置场景模板（`nanatype.dialogue`、`nanatype.history`、`nanatype.lyrics`、`nanatype.now_playing`）与第三方扩展模板共同复用；原有 `[dialogue]`、`[history]` 仍完全兼容，Schema 3 皮肤也会在加载时自动降级映射出一套 `design_system`。
+自 Schema 4（`schema = 4`）起，皮肤可通过 `[design_system]` 提供通用视觉语义令牌，供所有内置场景模板（`nanatype.dialogue`、`nanatype.history`、`nanatype.lyrics`、`nanatype.now_playing`、`nanatype.superchat_board`）与第三方扩展模板共同复用；原有 `[dialogue]`、`[history]` 仍完全兼容，Schema 3 皮肤也会在加载时自动降级映射出一套 `design_system`。
 
 ```toml
 [design_system.palette]
@@ -918,5 +918,26 @@ id = "card_root"
 when = "media.has_track"
 surface = "primary"
 ```
+
+### 直播数据绑定：`chat.*` 与 `clock.*`
+
+自定义叠加层的模板除了 `dialogue.*`、`media.*`、`lyrics.*`、`partner.*`，还能读取直播间数据和时钟。总额与计数从本次启动 NanaType 起累计，不随聊天缓冲裁剪而减少；免费礼物（银瓜子）不计入，自己发出又回显的台词也不计为弹幕。
+
+| 绑定 | 类型 | 含义 |
+| --- | --- | --- |
+| `chat.superchats` | 列表 | 仍在置顶期内的醒目留言，最新在前；到期（¥30 一分钟 … ¥2000 两小时）或被房管撤下后移除 |
+| `chat.supporters` | 列表 | 最近 20 条付费事件（醒目留言、付费礼物、上舰、Twitch Bits），最新在前 |
+| `chat.messages` | 列表 | 最近 20 条观众弹幕，最新在前 |
+| `chat.gift.*`、`chat.member.*`、`chat.superchat.*` | 同列表项字段 | 最近一次付费礼物 / 上舰 / 醒目留言；`.fresh` 在事件后 8 秒内为真，适合做感谢弹窗 |
+| `chat.superchat_count`、`chat.gift_count`、`chat.member_count`、`chat.message_count` | 数字 | 本场次数 |
+| `chat.superchat_total`、`chat.gift_total`、`chat.member_total`、`chat.revenue_total` | 数字 | 本场金额（元） |
+| `chat.has_superchats`、`chat.has_supporters`、`chat.has_messages`、`chat.has_gift`、`chat.has_member`、`chat.has_superchat` | 布尔 | 是否有内容 |
+| `clock.time`、`clock.time_seconds`、`clock.date` | 文本 | 本地时间 `21:05`、`21:05:09`、`2026-12-10` |
+| `clock.hour`、`clock.minute`、`clock.second`、`clock.weekday` | 数字 | 星期按 ISO：1 为周一，7 为周日 |
+| `clock.session_ms` | 数字 | NanaType 已运行的毫秒数，配合 `{clock.session_ms\|mm:ss}` 显示开播计时 |
+
+`chat.*` 列表的 `item.*` 字段：`user`、`avatar`（图片）、`has_avatar`、`text`、`has_text`、`kind`（`superchat` / `gift` / `member` / `paid` / `message`）、`platform`、`amount`（现成标签，如 `¥30`、`小心心 ×10`、`1月`、`100 Bits`）、`gift`、`num`、`price`（元）、`tier`（醒目留言色阶 1–6）、`guard`（1 总督、2 提督、3 舰长）、`remaining_ms` 与 `remaining`（醒目留言剩余置顶时间，1→0，可直接绑定进度条）、`fresh`。
+
+内置模板 `nanatype.superchat_board` 就是用这些绑定写成的醒目留言板，源码在 `crates/theme/templates/superchat_board.toml`，可作为自制模板的起点。时钟和置顶进度只在配置了自定义叠加层时每秒刷新一次，并且只有用到它们的节点会随之重绘。
 
 包清单（`package.toml`）还支持声明 `capabilities = ["template"]`（附带 `templates.toml` 模板包）以及 `[lua]` 中的 `components`、`bindings`，使第三方面板与自定义组件能与任意皮肤的设计系统无缝融合。

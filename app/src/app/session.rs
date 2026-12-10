@@ -30,6 +30,10 @@ pub struct SessionController {
     pub(super) live_chat: super::live::LiveChat,
     /// Live chat, oldest first, capped at the panel's size.
     pub chat: VecDeque<Arc<ChatMessage>>,
+    /// Digest of the live chat for `chat.*` scene bindings.
+    pub chat_scene: crate::ui::scene::ChatSceneTracker,
+    /// A [`Msg::SceneTick`](crate::msg::Msg::SceneTick) is on its way.
+    pub scene_tick: bool,
     pub(super) script: super::script::ScriptSession,
 }
 

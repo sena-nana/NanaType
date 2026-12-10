@@ -28,9 +28,10 @@ use super::super::shader_effects;
 use super::super::surface::{Surface, affine, apply_text_style, calc, len};
 use super::super::{Stage, c, restyle};
 use super::context::{
-    BindingValue, ListItemEval, LyricLineItem, LyricsSceneState, MediaSceneState,
+    BindingValue, LazyScene, ListItemEval, LyricLineItem, LyricsSceneState, MediaSceneState,
     PartnerSceneState, SceneEvalCtx, eval_binding, eval_condition, eval_text_template,
 };
+use super::live::{ChatSceneItem, ChatSceneState, ClockSceneState};
 
 #[derive(Clone)]
 pub struct SceneInput {
@@ -62,6 +63,7 @@ struct RenderCtx {
 enum ItemContext {
     Lyric(LyricLineItem),
     History(HistoryRow),
+    Chat(ChatSceneItem),
     Generic(BTreeMap<String, BindingValue>),
 }
 
@@ -78,6 +80,8 @@ impl RenderCtx {
         overlay_size: [f32; 2],
         is_single_line: bool,
         is_vertical: bool,
+        chat: &'a dyn Fn() -> Arc<ChatSceneState>,
+        clock: &'a dyn Fn() -> ClockSceneState,
     ) -> SceneEvalCtx<'a> {
         SceneEvalCtx {
             media,
@@ -91,9 +95,12 @@ impl RenderCtx {
             params: &self.input.params,
             urls: &self.input.urls,
             plugins,
+            chat: LazyScene::new(chat),
+            clock: LazyScene::new(clock),
             item: self.item.as_ref().map(|it| match it {
                 ItemContext::Lyric(l) => ListItemEval::Lyric(l),
                 ItemContext::History(h) => ListItemEval::History(h),
+                ItemContext::Chat(c) => ListItemEval::Chat(c),
                 ItemContext::Generic(m) => ListItemEval::Generic(m),
             }),
         }
@@ -109,6 +116,9 @@ impl RenderCtx {
         let overlay_size = self.input.size.get();
         let single_line = self.input.single_line.get();
         let is_vertical = self.input.is_vertical.get();
+        let stage = self.input.stage;
+        let chat = move || stage.chat_scene.get();
+        let clock = move || stage.clock_scene.get();
         let eval_ctx = self.eval_with(
             &media,
             &lyrics,
@@ -119,6 +129,8 @@ impl RenderCtx {
             overlay_size,
             single_line,
             is_vertical,
+            &chat,
+            &clock,
         );
         f(&eval_ctx)
     }
@@ -1430,6 +1442,55 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                                 let item_ctx = RenderCtx {
                                     item: Some(ItemContext::Generic(map)),
                                     key_suffix: ctx_list.item_key_suffix(idx),
+                                    ..ctx_list.clone()
+                                };
+                                render_node(&item_tmpl, &item_ctx)
+                            })
+                            .collect();
+                        widget(Stack::column(gap).with_layout(|l| l.width = Some(LengthSpec::Fill)))
+                            .children(children)
+                            .into_any()
+                    },
+                )
+                .into_any(),
+                BindingNamespace::Chat => dynamic(
+                    move || {
+                        let path = bind_path.clone();
+                        ctx_list
+                            .input
+                            .stage
+                            .chat_scene
+                            .with(|c| match path.as_str() {
+                                "chat.superchats" => c.superchats.clone(),
+                                "chat.supporters" => c.supporters.clone(),
+                                "chat.messages" => c.messages.clone(),
+                                _ => Arc::new(Vec::new()),
+                            })
+                    },
+                    move |rows| {
+                        if rows.is_empty() {
+                            return empty_tmpl
+                                .as_ref()
+                                .map(|e| render_node(e, &ctx_list))
+                                .into_any();
+                        }
+                        let mut slice: Vec<ChatSceneItem> =
+                            rows.iter().take(max_items).cloned().collect();
+                        if reverse {
+                            slice.reverse();
+                        }
+                        let children: Vec<AnyView> = slice
+                            .into_iter()
+                            .map(|it| {
+                                // Keyed by arrival so a new message does not
+                                // restyle the ones below it.
+                                let key_suffix = Some(match &ctx_list.key_suffix {
+                                    Some(prev) => format!("{prev}.c{}", it.seq),
+                                    None => format!("c{}", it.seq),
+                                });
+                                let item_ctx = RenderCtx {
+                                    item: Some(ItemContext::Chat(it)),
+                                    key_suffix,
                                     ..ctx_list.clone()
                                 };
                                 render_node(&item_tmpl, &item_ctx)

@@ -13,6 +13,40 @@ use nanatype_theme::{
     ValueFormatter,
 };
 
+use super::live::{ChatSceneItem, ChatSceneState, ClockSceneState};
+
+/// A context value read only when a binding asks for it, so a node tracks
+/// the signals it actually uses (the clock ticks every second).
+pub struct LazyScene<'a, T> {
+    cell: std::cell::OnceCell<T>,
+    load: &'a dyn Fn() -> T,
+}
+
+impl<'a, T> LazyScene<'a, T> {
+    pub fn new(load: &'a dyn Fn() -> T) -> Self {
+        Self {
+            cell: std::cell::OnceCell::new(),
+            load,
+        }
+    }
+
+    pub fn ready(value: T) -> Self {
+        fn never<T>() -> T {
+            unreachable!("LazyScene::ready is pre-filled")
+        }
+        let cell = std::cell::OnceCell::new();
+        let _ = cell.set(value);
+        Self {
+            cell,
+            load: &never::<T>,
+        }
+    }
+
+    pub fn get(&self) -> &T {
+        self.cell.get_or_init(|| (self.load)())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct MediaSceneState {
     pub has_track: bool,
@@ -161,6 +195,7 @@ impl BindingValue {
 pub enum ListItemEval<'a> {
     Lyric(&'a LyricLineItem),
     History(&'a HistoryRow),
+    Chat(&'a ChatSceneItem),
     Generic(&'a BTreeMap<String, BindingValue>),
 }
 
@@ -176,6 +211,8 @@ pub struct SceneEvalCtx<'a> {
     pub params: &'a BTreeMap<String, ParamValue>,
     pub urls: &'a std::collections::HashMap<String, String>,
     pub plugins: &'a std::collections::HashMap<String, PluginUpdate>,
+    pub chat: LazyScene<'a, Arc<ChatSceneState>>,
+    pub clock: LazyScene<'a, ClockSceneState>,
     pub item: Option<ListItemEval<'a>>,
 }
 
@@ -408,6 +445,9 @@ pub fn eval_binding(path: &BindingPath, ctx: &SceneEvalCtx<'_>) -> BindingValue 
         "partner.typing" | "partner.waiting" => BindingValue::Bool(ctx.partner.typing),
         "partner.seat" => BindingValue::Number(1.0),
 
+        other if other.starts_with("chat.") => eval_chat(other, ctx),
+        other if other.starts_with("clock.") => eval_clock(other, ctx.clock.get()),
+
         other => {
             if let Some(param_id) = path.param_id() {
                 return match ctx.params.get(param_id) {
@@ -433,6 +473,9 @@ pub fn eval_binding(path: &BindingPath, ctx: &SceneEvalCtx<'_>) -> BindingValue 
                         "document" => BindingValue::RichDoc(Arc::new(row.doc().clone())),
                         _ => BindingValue::None,
                     },
+                    Some(ListItemEval::Chat(it)) => {
+                        chat_item_field(it, field, || ctx.clock.get().unix_ms)
+                    }
                     Some(ListItemEval::Generic(map)) => {
                         map.get(field).cloned().unwrap_or(BindingValue::None)
                     }
@@ -451,6 +494,106 @@ pub fn eval_binding(path: &BindingPath, ctx: &SceneEvalCtx<'_>) -> BindingValue 
             }
             BindingValue::None
         }
+    }
+}
+
+fn eval_chat(path: &str, ctx: &SceneEvalCtx<'_>) -> BindingValue {
+    let chat = ctx.chat.get();
+    let now = || ctx.clock.get().unix_ms;
+    let field = path.strip_prefix("chat.").unwrap_or("");
+    let latest = |name: &str| -> Option<(&Option<ChatSceneItem>, &str)> {
+        field
+            .strip_prefix(name)
+            .and_then(|f| f.strip_prefix('.'))
+            .map(|f| {
+                let slot = match name {
+                    "gift" => &chat.last_gift,
+                    "member" => &chat.last_member,
+                    _ => &chat.last_superchat,
+                };
+                (slot, f)
+            })
+    };
+    for name in ["gift", "member", "superchat"] {
+        if let Some((slot, f)) = latest(name) {
+            return match slot {
+                Some(it) => chat_item_field(it, f, now),
+                None if f == "fresh" => BindingValue::Bool(false),
+                None => BindingValue::None,
+            };
+        }
+    }
+    let n = |v: u64| BindingValue::Number(v as f64);
+    match field {
+        "has_superchats" => BindingValue::Bool(!chat.superchats.is_empty()),
+        "has_supporters" => BindingValue::Bool(!chat.supporters.is_empty()),
+        "has_messages" => BindingValue::Bool(!chat.messages.is_empty()),
+        "has_gift" => BindingValue::Bool(chat.last_gift.is_some()),
+        "has_member" => BindingValue::Bool(chat.last_member.is_some()),
+        "has_superchat" => BindingValue::Bool(chat.last_superchat.is_some()),
+        "superchat_count" => n(chat.superchat_count),
+        "superchat_total" => BindingValue::Number(chat.superchat_total),
+        "gift_count" => n(chat.gift_count),
+        "gift_total" => BindingValue::Number(chat.gift_total),
+        "member_count" => n(chat.member_count),
+        "member_total" => BindingValue::Number(chat.member_total),
+        "revenue_total" => BindingValue::Number(chat.revenue_total()),
+        "message_count" => n(chat.message_count),
+        // Lists read as "has any" in conditions.
+        "superchats" => BindingValue::Bool(!chat.superchats.is_empty()),
+        "supporters" => BindingValue::Bool(!chat.supporters.is_empty()),
+        "messages" => BindingValue::Bool(!chat.messages.is_empty()),
+        _ => BindingValue::None,
+    }
+}
+
+/// `item.*` (or `chat.gift.*` …) fields of one chat event.
+pub fn chat_item_field(
+    it: &ChatSceneItem,
+    field: &str,
+    now_unix_ms: impl Fn() -> u64,
+) -> BindingValue {
+    match field {
+        "user" | "name" => BindingValue::String(it.user.clone()),
+        "avatar" => it
+            .avatar
+            .clone()
+            .map(BindingValue::ImageUrl)
+            .unwrap_or(BindingValue::None),
+        "has_avatar" => BindingValue::Bool(it.avatar.is_some()),
+        "text" => BindingValue::String(it.text.clone()),
+        "has_text" => BindingValue::Bool(!it.text.trim().is_empty()),
+        "kind" => BindingValue::String(it.kind.as_str().into()),
+        "platform" => BindingValue::String(it.platform.into()),
+        "amount" => BindingValue::String(it.amount.clone()),
+        "gift" => BindingValue::String(it.gift.clone()),
+        "num" => BindingValue::Number(f64::from(it.num)),
+        "price" => BindingValue::Number(it.price),
+        "tier" => BindingValue::Number(f64::from(it.tier)),
+        "guard" => BindingValue::Number(f64::from(it.guard)),
+        "at_ms" => BindingValue::Number(it.at_ms as f64),
+        "remaining_ms" => BindingValue::Number(it.remaining_ms(now_unix_ms()) as f64),
+        "remaining" => BindingValue::Number(it.remaining(now_unix_ms())),
+        "fresh" => BindingValue::Bool(it.fresh(now_unix_ms())),
+        _ => BindingValue::None,
+    }
+}
+
+fn eval_clock(path: &str, clock: &ClockSceneState) -> BindingValue {
+    let t = clock.local();
+    match path {
+        "clock.time" => BindingValue::String(format!("{:02}:{:02}", t.hour, t.minute)),
+        "clock.time_seconds" => {
+            BindingValue::String(format!("{:02}:{:02}:{:02}", t.hour, t.minute, t.second))
+        }
+        "clock.date" => BindingValue::String(format!("{:04}-{:02}-{:02}", t.year, t.month, t.day)),
+        "clock.hour" => BindingValue::Number(f64::from(t.hour)),
+        "clock.minute" => BindingValue::Number(f64::from(t.minute)),
+        "clock.second" => BindingValue::Number(f64::from(t.second)),
+        "clock.weekday" => BindingValue::Number(f64::from(t.weekday)),
+        "clock.unix_ms" => BindingValue::Number(clock.unix_ms as f64),
+        "clock.session_ms" => BindingValue::Number(clock.session_ms as f64),
+        _ => BindingValue::None,
     }
 }
 
@@ -584,6 +727,8 @@ mod tests {
             params: &params,
             urls: &urls,
             plugins: &plugins,
+            chat: LazyScene::ready(Arc::new(ChatSceneState::default())),
+            clock: LazyScene::ready(ClockSceneState::default()),
             item: None,
         };
 
@@ -634,6 +779,95 @@ mod tests {
         assert_eq!(
             eval_binding(&BindingPath::parse("partner.accent").unwrap(), &ctx),
             BindingValue::Color(Rgba8::rgb(120, 200, 255))
+        );
+    }
+
+    #[test]
+    fn chat_and_clock_bindings_read_the_live_digest() {
+        use crate::ui::scene::live::{ChatItemKind, ChatSceneItem};
+        let gift = ChatSceneItem {
+            seq: 7,
+            id: "g".into(),
+            kind: ChatItemKind::Gift,
+            platform: "blivechat",
+            user: "Mio".into(),
+            avatar: None,
+            text: String::new(),
+            amount: "小花花 ×10".into(),
+            gift: "小花花".into(),
+            num: 10,
+            price: 1.0,
+            tier: 0,
+            guard: 3,
+            at_ms: 1_796_907_905_000,
+            expires_ms: None,
+        };
+        let chat = ChatSceneState {
+            superchat_count: 2,
+            superchat_total: 130.0,
+            gift_total: 1.0,
+            last_gift: Some(gift.clone()),
+            ..ChatSceneState::default()
+        };
+        let clock = ClockSceneState {
+            unix_ms: 1_796_907_909_000,
+            session_ms: 3_725_000,
+            offset_secs: 8 * 3600,
+        };
+        let media = MediaSceneState::default();
+        let lyrics = LyricsSceneState::default();
+        let display = DisplayView::empty(Entrance {
+            kind: EntranceKind::None,
+            ms: 0,
+        });
+        let partner = PartnerSceneState::default();
+        let (params, urls, plugins) = (BTreeMap::new(), HashMap::new(), HashMap::new());
+        let ctx = |item| SceneEvalCtx {
+            media: &media,
+            lyrics: &lyrics,
+            display: &display,
+            history: &[],
+            partner: &partner,
+            overlay_size: [0.0; 2],
+            is_single_line: false,
+            is_vertical: false,
+            params: &params,
+            urls: &urls,
+            plugins: &plugins,
+            chat: LazyScene::ready(Arc::new(chat.clone())),
+            clock: LazyScene::ready(clock),
+            item,
+        };
+        let text = |t: &str, item| eval_text_template(&TextTemplate::from(t), &ctx(item));
+        assert_eq!(
+            text(
+                "{clock.date} {clock.time_seconds} · {clock.session_ms|mm:ss}",
+                None
+            ),
+            "2026-12-10 21:05:09 · 1:02:05"
+        );
+        assert_eq!(
+            text("{chat.superchat_count} SC ¥{chat.revenue_total|int}", None),
+            "2 SC ¥131"
+        );
+        assert_eq!(
+            text("{chat.gift.user}: {chat.gift.amount}", None),
+            "Mio: 小花花 ×10"
+        );
+        assert!(eval_condition(
+            &Condition::parse_shorthand("chat.gift.fresh").unwrap(),
+            &ctx(None)
+        ));
+        assert!(!eval_condition(
+            &Condition::parse_shorthand("chat.member.fresh").unwrap(),
+            &ctx(None)
+        ));
+        assert_eq!(
+            text(
+                "{item.user} {item.kind} {item.guard}",
+                Some(ListItemEval::Chat(&gift))
+            ),
+            "Mio gift 3"
         );
     }
 }

@@ -64,7 +64,7 @@ pub use template::{
     MAX_INTERPOLATION_PARTS, MAX_TEMPLATE_DEPTH, MAX_TEMPLATE_NODES,
     MAX_TEMPLATE_RESPONSIVE_RULES, MAX_TEMPLATES_PER_PACKAGE, NodeLayout, PositionMode,
     ProgressVariant, ResolvedTemplate, RevealBindingMode, SizeSpec, TEMPLATE_DIALOGUE,
-    TEMPLATE_HISTORY, TEMPLATE_LYRICS, TEMPLATE_NOW_PLAYING, TEMPLATES_MANIFEST,
+    TEMPLATE_HISTORY, TEMPLATE_LYRICS, TEMPLATE_NOW_PLAYING, TEMPLATE_SUPERCHAT_BOARD, TEMPLATES_MANIFEST,
     TemplateBreakpointRule, TemplateBundle, TemplateNode, TemplateResponsive, TemplateSpec,
     TextPart, TextTemplate, ValueFormatter, builtin_templates, host_binding_kind,
     load_templates_bundle, resolve_template, validate_template,

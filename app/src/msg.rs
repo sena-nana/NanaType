@@ -470,6 +470,9 @@ pub enum Msg {
     DismissNotice(u64),
     /// The tray stops showing error notice `id` in its tooltip.
     TrayErrorExpired(u64),
+    /// Once a second while a custom overlay is open: the clock and Super
+    /// Chat pins move on.
+    SceneTick,
     /// Release paused output resources at their bounded deadline.
     OutputCleanup,
     /// A scheduled wake from the timer thread.
