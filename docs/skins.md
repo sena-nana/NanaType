@@ -857,7 +857,7 @@ radius = 12.0   # 1–32 logical pixels
 
 ## Schema 4：通用设计系统与场景模板
 
-自 Schema 4（`schema = 4`）起，皮肤可通过 `[design_system]` 提供通用视觉语义令牌，供所有内置场景模板（`nanatype.dialogue`、`nanatype.history`、`nanatype.lyrics`、`nanatype.now_playing`）与第三方扩展模板共同复用；原有 `[dialogue]`、`[history]` 仍完全兼容，Schema 3 皮肤也会在加载时自动降级映射出一套 `design_system`。
+自 Schema 4（`schema = 4`）起，皮肤可通过 `[design_system]` 提供通用视觉语义令牌，供所有内置场景模板（`nanatype.dialogue`、`nanatype.history`、`nanatype.danmaku`、`nanatype.lyrics`、`nanatype.now_playing`）与第三方扩展模板共同复用；原有 `[dialogue]`、`[history]` 仍完全兼容，Schema 3 皮肤也会在加载时自动降级映射出一套 `design_system`。
 
 ```toml
 [design_system.palette]
@@ -913,10 +913,28 @@ default_size = [460.0, 128.0]
 overscan = 8.0
 
 [templates."nanatype.now_playing".root]
-kind = "box"                    # 原语：box / row / column / overlay / text / rich_text / image / progress / badge / divider / decor / shader / list / component
+kind = "box"                    # 原语：box / row / column / overlay / text / rich_text / image / progress / badge / divider / decor / shader / list / component / dialogue_box / message_log
 id = "card_root"
 when = "media.has_track"
 surface = "primary"
 ```
+
+### 所有直播窗口都由场景模板绘制
+
+展示、歌词、历史记录、弹幕窗口以及自定义场景窗口都只走一条路径：解析出一个模板后交给场景引擎绘制，不再按窗口区分新旧渲染器。各窗口未选择模板时使用标准模板：
+
+| 窗口 | 标准模板 |
+|---|---|
+| 展示 | `nanatype.dialogue` |
+| 歌词 | 按显示模式为 `nanatype.dialogue`（经典）、`nanatype.lyrics` 或 `nanatype.now_playing` |
+| 历史记录 | `nanatype.history` |
+| 弹幕 | `nanatype.danmaku` |
+
+选中的模板不存在时（例如模板包已卸载）回退到标准模板。皮肤不声明这三个标准模板时，加载器会生成按皮肤尺寸的同名模板，其根节点就是下面两个完整组件节点，因此 `[dialogue]`、`[history]` 中的每一项设置都会原样生效。
+
+- `kind = "dialogue_box"`：本窗口当前台词的完整对话框，包括框体、名牌、立绘、引用、装饰、继续提示、逐字显示与退场、溢出（滚动、分页、单行滚动）、竖排和着色器层，样式来自皮肤的 `[dialogue]` 与用户个性化。
+- `kind = "message_log"`：完整消息记录，包括头像、昵称、时间、气泡、引用、礼物／SC／上舰事件、入场与淡出、同一说话人合并和搜索，样式来自 `[history]`。`feed = "history"`（默认）或 `"danmaku"` 选择数据源，`search = false` 关闭搜索。
+
+两个节点都可以与其他原语组合，例如在对话框外加一层徽章或装饰；它们不能放在 `list` 的条目里。对话框按皮肤 `[dialogue]` 的 `overscan` 自行留边，所以标准模板的 `overscan` 为 0；自定义模板若再设 `overscan`，两者会叠加。
 
 包清单（`package.toml`）还支持声明 `capabilities = ["template"]`（附带 `templates.toml` 模板包）以及 `[lua]` 中的 `components`、`bindings`，使第三方面板与自定义组件能与任意皮肤的设计系统无缝融合。

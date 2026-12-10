@@ -19,7 +19,7 @@ use nanatype_core::{DisplayView, HistoryRow};
 use nanatype_model::{Document, ParamValue, Rgba8};
 use nanatype_theme::{
     AxisAlign, BindingNamespace, Condition, DesignSystem, ImageFit, ImageSource, JustifyContent,
-    NodeLayout, PositionMode, ProgressVariant, SizeSpec, Skin, SurfaceRole, TemplateNode,
+    LogFeed, NodeLayout, PositionMode, ProgressVariant, SizeSpec, Skin, SurfaceRole, TemplateNode,
     TemplateSpec, ThemeColor, place,
 };
 
@@ -1507,6 +1507,54 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
             }
             el = attach_when(el, when.as_ref(), ctx);
             el.children(comp_view).into_any()
+        }
+        TemplateNode::DialogueBox { id, when, layout } => {
+            let nl = layout.clone();
+            let mut el = widget(Stack::fill_column(0.0).with_layout(move |l| {
+                l.min_width = Some(LengthSpec::Px(0.0));
+                l.min_height = Some(LengthSpec::Px(0.0));
+                l.position = PositionSpec::Relative;
+                l.overflow_x = OverflowSpec::Visible;
+                l.overflow_y = OverflowSpec::Visible;
+                apply_node_layout(l, &nl);
+            }));
+            if let Some(key) = ctx.scoped_key(id.as_ref()) {
+                el = el.key(key);
+            }
+            el = attach_when(el, when.as_ref(), ctx);
+            el.children(super::super::dialogue::dialogue_box(
+                ctx.input.stage,
+                super::super::dialogue::Source::Display,
+                None,
+            ))
+            .into_any()
+        }
+        TemplateNode::MessageLog {
+            id,
+            when,
+            layout,
+            feed,
+            search,
+        } => {
+            let nl = layout.clone();
+            let stage = match feed {
+                LogFeed::History => ctx.input.stage,
+                LogFeed::Danmaku => ctx.input.stage.danmaku_log(),
+            };
+            let mut el = widget(Stack::fill_column(0.0).with_layout(move |l| {
+                l.min_width = Some(LengthSpec::Px(0.0));
+                l.min_height = Some(LengthSpec::Px(0.0));
+                l.position = PositionSpec::Relative;
+                apply_node_layout(l, &nl);
+            }));
+            if let Some(key) = ctx.scoped_key(id.as_ref()) {
+                el = el.key(key);
+            }
+            el = attach_when(el, when.as_ref(), ctx);
+            el.children(super::super::history::history_window_with(stage, *search, || {
+                widget(Stack::column(0.0)).into_any()
+            }))
+            .into_any()
         }
     }
 }

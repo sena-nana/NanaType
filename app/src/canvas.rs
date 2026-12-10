@@ -43,28 +43,35 @@ impl Canvas {
 }
 
 /// Resolve the active template for the independent Lyrics window from
-/// `overlays.lyrics.template` or `lyrics.display_mode` (returning `None` for
-/// Classic dialogue-box mode).
+/// `overlays.lyrics.template`, else `lyrics.display_mode` (Classic is the
+/// skin's dialogue box template).
 pub fn resolve_lyrics_template<'a>(
     s: &Settings,
     skin: &'a Skin,
     external: Option<&'a BTreeMap<String, TemplateSpec>>,
-) -> Option<ResolvedTemplate<'a>> {
-    if let Some(id) = s
-        .overlays
-        .lyrics
-        .template
-        .as_deref()
-        .filter(|id| !id.is_empty())
-    {
-        return resolve_template(id, skin, external);
-    }
-    let id = match s.lyrics.display_mode {
-        LyricsDisplayMode::Classic => return None,
+) -> ResolvedTemplate<'a> {
+    let standard = match s.lyrics.display_mode {
+        LyricsDisplayMode::Classic => TEMPLATE_DIALOGUE,
         LyricsDisplayMode::NowPlaying => TEMPLATE_NOW_PLAYING,
         LyricsDisplayMode::Lyrics => TEMPLATE_LYRICS,
     };
-    resolve_template(id, skin, external)
+    resolve_window_template(s.overlays.lyrics.template.as_deref(), standard, skin, external)
+}
+
+/// The overlay's `chosen` template, or `standard` when none is chosen or the
+/// chosen one is not installed. Standard templates are built in, so this
+/// always resolves.
+pub fn resolve_window_template<'a>(
+    chosen: Option<&str>,
+    standard: &str,
+    skin: &'a Skin,
+    external: Option<&'a BTreeMap<String, TemplateSpec>>,
+) -> ResolvedTemplate<'a> {
+    chosen
+        .filter(|id| !id.is_empty())
+        .and_then(|id| resolve_template(id, skin, external))
+        .or_else(|| resolve_template(standard, skin, external))
+        .expect("standard templates are built in")
 }
 
 /// Logical size of `canvas` for the current skin, settings, and external
@@ -115,15 +122,9 @@ pub fn size_of_with_templates(
             .size
             .map(|[w, h]| (w, h))
             .unwrap_or_else(|| {
-                if let Some(resolved) = resolve_lyrics_template(s, skin, external) {
-                    let tpad = resolved.spec.overscan * 2.0;
-                    (
-                        resolved.spec.default_size[0] + tpad,
-                        resolved.spec.default_size[1] + tpad,
-                    )
-                } else {
-                    (d.region[0] + pad, d.region[1] + pad)
-                }
+                let spec = resolve_lyrics_template(s, skin, external).spec;
+                let tpad = spec.overscan * 2.0;
+                (spec.default_size[0] + tpad, spec.default_size[1] + tpad)
             }),
         Canvas::History => profile
             .map_or(s.overlays.history.size, |p| p.history.size)
@@ -146,6 +147,14 @@ pub fn size_of_with_templates(
             .danmaku
             .size
             .map(|[w, h]| (w, h))
+            .or_else(|| {
+                s.overlays
+                    .danmaku
+                    .template
+                    .as_deref()
+                    .filter(|id| !id.is_empty())
+                    .and_then(template_size)
+            })
             .unwrap_or((skin.history.width, skin.history.height)),
     }
 }

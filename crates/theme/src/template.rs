@@ -26,6 +26,8 @@ pub const MAX_TEMPLATES_MANIFEST_BYTES: u64 = 512 * 1024;
 
 pub const TEMPLATE_DIALOGUE: &str = "nanatype.dialogue";
 pub const TEMPLATE_HISTORY: &str = "nanatype.history";
+/// The viewer danmaku log overlay.
+pub const TEMPLATE_DANMAKU: &str = "nanatype.danmaku";
 pub const TEMPLATE_LYRICS: &str = "nanatype.lyrics";
 pub const TEMPLATE_NOW_PLAYING: &str = "nanatype.now_playing";
 
@@ -600,6 +602,17 @@ pub enum RevealBindingMode {
     Instant,
 }
 
+/// Which log a [`TemplateNode::MessageLog`] shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LogFeed {
+    /// The chat history (sent lines, replies, live events).
+    #[default]
+    History,
+    /// The viewer danmaku stream.
+    Danmaku,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ImageSource {
     Asset(String),
@@ -928,6 +941,34 @@ pub enum TemplateNode {
         #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
         props: BTreeMap<String, BindingPath>,
     },
+    /// The skin's full dialogue box for this window's line: surface, name
+    /// plate, portrait, reply, decor, continue indicator, reveal and exit,
+    /// overflow (scroll, pages, ticker), vertical text and shader layers, all
+    /// styled by the skin's `[dialogue]` section and the user's personalisation.
+    DialogueBox {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        when: Option<Condition>,
+        #[serde(default)]
+        layout: NodeLayout,
+    },
+    /// The skin's scrolling message log: rows with avatars, names, times,
+    /// bubbles, replies and live events, entrance and fade, speaker groups,
+    /// search, styled by the skin's `[history]` section.
+    MessageLog {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        when: Option<Condition>,
+        #[serde(default)]
+        layout: NodeLayout,
+        #[serde(default)]
+        feed: LogFeed,
+        /// Offer the log's search field when the overlay is unlocked.
+        #[serde(default = "default_true")]
+        search: bool,
+    },
 }
 
 fn default_track_surface() -> SurfaceRole {
@@ -965,7 +1006,9 @@ impl TemplateNode {
             | Self::Decor { id, .. }
             | Self::Shader { id, .. }
             | Self::List { id, .. }
-            | Self::Component { id, .. } => id.as_deref(),
+            | Self::Component { id, .. }
+            | Self::DialogueBox { id, .. }
+            | Self::MessageLog { id, .. } => id.as_deref(),
         }
     }
 
@@ -984,7 +1027,9 @@ impl TemplateNode {
             | Self::Decor { when, .. }
             | Self::Shader { when, .. }
             | Self::List { when, .. }
-            | Self::Component { when, .. } => when.as_ref(),
+            | Self::Component { when, .. }
+            | Self::DialogueBox { when, .. }
+            | Self::MessageLog { when, .. } => when.as_ref(),
         }
     }
 
@@ -1003,7 +1048,9 @@ impl TemplateNode {
             | Self::Decor { layout, .. }
             | Self::Shader { layout, .. }
             | Self::List { layout, .. }
-            | Self::Component { layout, .. } => layout,
+            | Self::Component { layout, .. }
+            | Self::DialogueBox { layout, .. }
+            | Self::MessageLog { layout, .. } => layout,
         }
     }
 }
@@ -1827,6 +1874,16 @@ fn validate_node<'a>(
                 }
             }
         }
+        TemplateNode::DialogueBox { .. } | TemplateNode::MessageLog { .. } => {
+            // Each drives its window's single live line or log (scroll,
+            // pages, search), so it cannot repeat per list item.
+            if inside_list {
+                out.push(SkinDiagnostic::error(
+                    prefix,
+                    "dialogue_box and message_log cannot be placed inside a list item",
+                ));
+            }
+        }
     }
 }
 
@@ -1922,6 +1979,7 @@ fn l10n(zh: &str, en: &str) -> Localized {
 }
 
 /// Built-in universal scene templates (`nanatype.dialogue`, `nanatype.history`,
+/// `nanatype.danmaku`,
 /// `nanatype.lyrics`, `nanatype.now_playing`), skin-agnostic and styled by the
 /// active skin's [`DesignSystem`].
 pub fn builtin_templates() -> &'static BTreeMap<String, TemplateSpec> {
@@ -1930,6 +1988,7 @@ pub fn builtin_templates() -> &'static BTreeMap<String, TemplateSpec> {
         let mut map = BTreeMap::new();
         map.insert(TEMPLATE_DIALOGUE.into(), builtin_dialogue_template());
         map.insert(TEMPLATE_HISTORY.into(), builtin_history_template());
+        map.insert(TEMPLATE_DANMAKU.into(), builtin_danmaku_template());
         map.insert(TEMPLATE_LYRICS.into(), builtin_lyrics_template());
         map.insert(TEMPLATE_NOW_PLAYING.into(), builtin_now_playing_template());
         map
@@ -1937,162 +1996,91 @@ pub fn builtin_templates() -> &'static BTreeMap<String, TemplateSpec> {
 }
 
 fn builtin_dialogue_template() -> TemplateSpec {
-    TemplateSpec {
-        name: l10n("对话框", "Dialogue"),
-        description: l10n("经典台词展示框", "Standard dialogue box"),
-        overrides: None,
-        default_size: [760.0, 150.0],
-        overscan: 18.0,
-        supports_vertical: true,
-        params: BTreeMap::new(),
-        param_groups: BTreeMap::new(),
-        presets: BTreeMap::new(),
-        root: TemplateNode::Box {
-            id: Some("dialogue_box".into()),
-            when: Some(Condition::parse_shorthand("dialogue.visible").unwrap()),
-            layout: NodeLayout {
-                width: Some(SizeSpec::Fill),
-                height: Some(SizeSpec::Fill),
-                ..NodeLayout::default()
-            },
-            surface: SurfaceRole::Primary,
-            tail: None,
-            child: Some(Box::new(TemplateNode::Column {
-                id: Some("dialogue_body_col".into()),
-                when: None,
-                layout: NodeLayout {
-                    width: Some(SizeSpec::Fill),
-                    height: Some(SizeSpec::Fill),
-                    ..NodeLayout::default()
-                },
-                gap: 6.0,
-                align: AxisAlign::Start,
-                justify: JustifyContent::Start,
-                children: vec![
-                    TemplateNode::Badge {
-                        id: Some("speaker_badge".into()),
-                        when: Some(Condition::parse_shorthand("dialogue.has_speaker").unwrap()),
-                        layout: NodeLayout::default(),
-                        text: TextTemplate::from("{dialogue.speaker.name}"),
-                        surface: SurfaceRole::Pill,
-                        text_role: TextRole::Heading,
-                    },
-                    TemplateNode::Text {
-                        id: Some("reply_quote".into()),
-                        when: Some(Condition::parse_shorthand("dialogue.has_reply").unwrap()),
-                        layout: NodeLayout::default(),
-                        text: TextTemplate::from("{dialogue.reply.author}: {dialogue.reply.text}"),
-                        role: TextRole::Caption,
-                        color: None,
-                        size: None,
-                        align: None,
-                        max_lines: Some(1),
-                        ellipsis: true,
-                    },
-                    TemplateNode::RichText {
-                        id: Some("dialogue_text".into()),
-                        when: None,
-                        layout: NodeLayout {
-                            width: Some(SizeSpec::Fill),
-                            flex_grow: Some(1.0),
-                            ..NodeLayout::default()
-                        },
-                        bind: BindingPath::parse("dialogue.document").unwrap(),
-                        role: TextRole::Body,
-                        reveal_mode: RevealBindingMode::Dialogue,
-                        vertical_capable: true,
-                        max_lines: None,
-                    },
-                ],
-            })),
-            children: Vec::new(),
-        },
-        responsive: None,
-    }
+    dialogue_box_template(
+        l10n("对话框", "Dialogue"),
+        l10n("经典台词展示框", "Standard dialogue box"),
+        [796.0, 186.0],
+        true,
+    )
 }
 
 fn builtin_history_template() -> TemplateSpec {
+    message_log_template(
+        l10n("历史记录", "History"),
+        l10n("聊天历史记录", "Chat history log"),
+        [420.0, 560.0],
+        LogFeed::History,
+    )
+}
+
+fn builtin_danmaku_template() -> TemplateSpec {
+    message_log_template(
+        l10n("弹幕", "Danmaku"),
+        l10n("观众弹幕记录", "Viewer danmaku log"),
+        [420.0, 560.0],
+        LogFeed::Danmaku,
+    )
+}
+
+/// A template whose whole window is the skin's [`TemplateNode::DialogueBox`].
+/// The box applies the skin's overscan itself, so `default_size` is the full
+/// window and the template adds none.
+pub(crate) fn dialogue_box_template(
+    name: Localized,
+    description: Localized,
+    default_size: [f32; 2],
+    supports_vertical: bool,
+) -> TemplateSpec {
     TemplateSpec {
-        name: l10n("历史记录", "History"),
-        description: l10n("发言历史与弹幕记录流", "Speech and chat history feed"),
+        name,
+        description,
         overrides: None,
-        default_size: [420.0, 560.0],
+        default_size,
         overscan: 0.0,
-        supports_vertical: false,
+        supports_vertical,
         params: BTreeMap::new(),
         param_groups: BTreeMap::new(),
         presets: BTreeMap::new(),
-        root: TemplateNode::Box {
-            id: Some("history_panel".into()),
+        root: TemplateNode::DialogueBox {
+            id: Some("dialogue_box".into()),
             when: None,
             layout: NodeLayout {
                 width: Some(SizeSpec::Fill),
                 height: Some(SizeSpec::Fill),
                 ..NodeLayout::default()
             },
-            surface: SurfaceRole::Panel,
-            tail: None,
-            child: Some(Box::new(TemplateNode::List {
-                id: Some("history_list".into()),
-                when: None,
-                layout: NodeLayout {
-                    width: Some(SizeSpec::Fill),
-                    height: Some(SizeSpec::Fill),
-                    ..NodeLayout::default()
-                },
-                bind: BindingPath::parse("history.items").unwrap(),
-                gap: 10.0,
-                reverse: false,
-                max_items: Some(64),
-                item: Box::new(TemplateNode::Box {
-                    id: Some("history_item_card".into()),
-                    when: None,
-                    layout: NodeLayout {
-                        width: Some(SizeSpec::Fill),
-                        ..NodeLayout::default()
-                    },
-                    surface: SurfaceRole::Card,
-                    tail: None,
-                    child: Some(Box::new(TemplateNode::Column {
-                        id: Some("history_item_col".into()),
-                        when: None,
-                        layout: NodeLayout::default(),
-                        gap: 4.0,
-                        align: AxisAlign::Start,
-                        justify: JustifyContent::Start,
-                        children: vec![
-                            TemplateNode::Text {
-                                id: Some("history_item_speaker".into()),
-                                when: None,
-                                layout: NodeLayout::default(),
-                                text: TextTemplate::from("{item.speaker}"),
-                                role: TextRole::Heading,
-                                color: None,
-                                size: None,
-                                align: None,
-                                max_lines: Some(1),
-                                ellipsis: true,
-                            },
-                            TemplateNode::RichText {
-                                id: Some("history_item_body".into()),
-                                when: None,
-                                layout: NodeLayout {
-                                    width: Some(SizeSpec::Fill),
-                                    ..NodeLayout::default()
-                                },
-                                bind: BindingPath::parse("item.document").unwrap(),
-                                role: TextRole::Body,
-                                reveal_mode: RevealBindingMode::Instant,
-                                vertical_capable: false,
-                                max_lines: None,
-                            },
-                        ],
-                    })),
-                    children: Vec::new(),
-                }),
-                empty: None,
-            })),
-            children: Vec::new(),
+        },
+        responsive: None,
+    }
+}
+
+/// A template whose whole window is the skin's [`TemplateNode::MessageLog`].
+pub(crate) fn message_log_template(
+    name: Localized,
+    description: Localized,
+    default_size: [f32; 2],
+    feed: LogFeed,
+) -> TemplateSpec {
+    TemplateSpec {
+        name,
+        description,
+        overrides: None,
+        default_size,
+        overscan: 0.0,
+        supports_vertical: false,
+        params: BTreeMap::new(),
+        param_groups: BTreeMap::new(),
+        presets: BTreeMap::new(),
+        root: TemplateNode::MessageLog {
+            id: Some("message_log".into()),
+            when: None,
+            layout: NodeLayout {
+                width: Some(SizeSpec::Fill),
+                height: Some(SizeSpec::Fill),
+                ..NodeLayout::default()
+            },
+            feed,
+            search: true,
         },
         responsive: None,
     }
@@ -2611,7 +2599,7 @@ mod tests {
     #[test]
     fn builtin_templates_all_validate_cleanly() {
         let templates = builtin_templates();
-        assert_eq!(templates.len(), 4);
+        assert_eq!(templates.len(), 5);
         let empty = BTreeMap::new();
         for (id, spec) in templates {
             let mut diags = Vec::new();

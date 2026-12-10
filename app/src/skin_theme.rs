@@ -67,7 +67,61 @@ pub fn with_overrides(skin: &Skin, o: &SkinOverrides) -> Skin {
             s.dialogue.decor.iter_mut().for_each(|d| scale_decor(d, k));
         }
     }
+    if !o.is_empty() {
+        override_design_system(&mut s, o);
+        nanatype_theme::finalize_skin(&mut s);
+    }
     s
+}
+
+/// The user's colours and text size in a skin's explicit Schema 4 design
+/// system. One lowered from Schema 3 is rebuilt from the personalised fields
+/// by [`nanatype_theme::finalize_skin`] instead.
+fn override_design_system(s: &mut Skin, o: &SkinOverrides) {
+    use nanatype_theme::ThemeColor;
+    let Some(ds) = &mut s.design_system else {
+        return;
+    };
+    if let Some(c) = o.text_color {
+        ds.palette.text = c;
+        ds.typography.body.color = ThemeColor::Rgba(c);
+    }
+    if let Some(c) = o.name_color {
+        ds.surfaces.pill.color = ThemeColor::Rgba(c);
+        ds.surfaces.pill.shape.gradient = None;
+    }
+    if let Some(c) = o.box_color {
+        ds.palette.surface = c;
+        let primary = &mut ds.surfaces.primary;
+        primary.color = ThemeColor::Rgba(c);
+        primary.shape.gradient = None;
+        primary.shape.material = None;
+        primary.frame = None;
+    }
+    if let Some(c) = o.accent {
+        ds.palette.accent = c;
+    }
+    if let Some(size) = o.text_size {
+        ds.typography.body.size = size;
+    }
+}
+
+/// The profile's display text settings in a skin's explicit design system.
+fn profile_design_system(s: &mut Skin, p: &nanatype_settings::SurfacePersonalization) {
+    let Some(ds) = &mut s.design_system else {
+        return;
+    };
+    let body = &mut ds.typography.body;
+    if let Some(v) = p.text_size {
+        body.size = v;
+    }
+    if let Some(v) = p.line_height {
+        body.line_height = v;
+    }
+    if let Some(v) = p.text_color {
+        body.color = nanatype_theme::ThemeColor::Rgba(v);
+        ds.palette.text = v;
+    }
 }
 
 /// Resolve dialogue layout for `size` via [`Skin::resolve_dialogue`] and apply
@@ -243,6 +297,8 @@ pub fn personalized_with_diagnostics(
                 text.color = v;
             }
         }
+        profile_design_system(&mut skin, &profile.display);
+        nanatype_theme::finalize_skin(&mut skin);
     }
     (skin, diagnostics)
 }
@@ -573,6 +629,31 @@ mod tests {
             assert!(available(f), "{f}");
         }
         assert!(!available("No Such Font 7f3a"));
+    }
+
+    #[test]
+    fn personal_colours_reach_the_scene_design_system() {
+        // `night` declares a Schema 4 design system; `vanilla` lowers one
+        // from Schema 3. Scene templates read only the design system, so
+        // personal colours must land there for both.
+        use nanatype_theme::ThemeColor;
+        let reg = SkinRegistry::new(None, "test");
+        let box_color = nanatype_model::Rgba8::rgb(12, 34, 56);
+        let text_color = nanatype_model::Rgba8::rgb(200, 10, 20);
+        let overrides = nanatype_settings::SkinOverrides {
+            box_color: Some(box_color),
+            text_color: Some(text_color),
+            text_size: Some(41.0),
+            ..Default::default()
+        };
+        for id in ["nanatype.night", "nanatype.vanilla"] {
+            let skin = reg.load(id).expect("builtin skin loads").skin;
+            let personal = super::with_overrides(&skin, &overrides);
+            let ds = personal.effective_design_system();
+            assert_eq!(ds.surfaces.primary.color, ThemeColor::Rgba(box_color), "{id}");
+            assert_eq!(ds.typography.body.color, ThemeColor::Rgba(text_color), "{id}");
+            assert_eq!(ds.typography.body.size, 41.0, "{id}");
+        }
     }
 
     #[test]

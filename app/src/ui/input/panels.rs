@@ -664,7 +664,7 @@ pub(super) fn ruby_panel(ui: Ui) -> AnyView {
 /// Outline and shadow: colour swatches for the outline, named looks for the
 /// shadow, each with a way to take it off.
 pub(super) fn stroke_panel(ui: Ui) -> AnyView {
-    let accent = ui.skin.get_untracked().chrome.accent;
+    let accent = ui.skin.get_untracked().effective_design_system().palette.accent;
     let stroke = move |color: Rgba8| {
         Tool::Stroke(Some(Stroke {
             color,

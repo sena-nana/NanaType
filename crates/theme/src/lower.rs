@@ -1,10 +1,10 @@
 //! Schema 3 → Universal IR Lowering Adapter.
 //!
-//! Derives a complete [`DesignSystem`] and lowered [`TemplateSpec`]s for
-//! `nanatype.dialogue` and `nanatype.history` from any Schema 3 [`Skin`], so
-//! every existing built-in and third-party skin automatically styles new scene
-//! templates such as `nanatype.now_playing` and `nanatype.lyrics` without
-//! breaking existing rendering.
+//! Derives a complete [`DesignSystem`] from any Schema 3 [`Skin`], so every
+//! built-in and third-party skin styles scene templates such as
+//! `nanatype.now_playing` and `nanatype.lyrics`, and the skin-sized
+//! `nanatype.dialogue`, `nanatype.history` and `nanatype.danmaku` templates
+//! every overlay window renders through.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -12,16 +12,15 @@ use std::sync::Arc;
 use nanatype_model::Rgba8;
 
 use crate::design_system::{
-    DesignSystem, MotionTokens, PaletteSpec, SpacingTokens, SurfaceRole, SurfaceRoles,
-    SurfaceSpec, TextRole, TextStyleSpec, ThemeColor, TypographyRoles,
+    DesignSystem, MotionTokens, PaletteSpec, SpacingTokens, SurfaceRoles,
+    SurfaceSpec, TextStyleSpec, ThemeColor, TypographyRoles,
 };
 use crate::manifest::{
     Appearance, ColorRole, FontRole, HistoryEntrance, ShapeSpec, Skin, TextAlign,
 };
 use crate::template::{
-    AxisAlign, BindingPath, Condition, ImageFit, ImageSource, JustifyContent, NodeLayout,
-    PositionMode, RevealBindingMode, SizeSpec, TEMPLATE_DIALOGUE, TEMPLATE_HISTORY,
-    TemplateBreakpointRule, TemplateNode, TemplateResponsive, TemplateSpec, TextTemplate,
+    LogFeed, TEMPLATE_DANMAKU, TEMPLATE_DIALOGUE, TEMPLATE_HISTORY, TemplateSpec,
+    builtin_templates, dialogue_box_template, message_log_template,
 };
 
 fn contrasting_text(bg: Rgba8) -> Rgba8 {
@@ -337,313 +336,60 @@ pub fn lower_design_system(skin: &Skin) -> DesignSystem {
     }
 }
 
-/// Lower Schema 3 `[dialogue]` into a [`TemplateSpec`] overriding `nanatype.dialogue`.
+/// Lower Schema 3 `[dialogue]` into a [`TemplateSpec`] overriding
+/// `nanatype.dialogue`: the skin's own [`TemplateNode::DialogueBox`] sized to
+/// its region plus overscan, so every Schema 3 feature renders unchanged
+/// through the scene engine.
+///
+/// [`TemplateNode::DialogueBox`]: crate::TemplateNode::DialogueBox
 pub fn lower_dialogue_template(skin: &Skin) -> TemplateSpec {
     let d = &skin.dialogue;
-    let build_root = |resolved: &crate::manifest::Dialogue, tag: &str| -> TemplateNode {
-        let mut children = Vec::new();
-        for (i, dec) in resolved.decor.iter().enumerate() {
-            children.push(TemplateNode::Decor {
-                id: Some(format!("{tag}_decor_{i}")),
-                when: None,
-                layout: NodeLayout {
-                    position: PositionMode::Absolute,
-                    anchor: Some(dec.anchor),
-                    offset: Some(dec.offset),
-                    inset: dec.inset,
-                    z_index: match dec.layer {
-                        crate::manifest::DecorLayer::Below => -1,
-                        crate::manifest::DecorLayer::Above => 10,
-                    },
-                    opacity: dec.opacity,
-                    rotate: dec.rotate,
-                    ..NodeLayout::default()
-                },
-                spec: dec.clone(),
-            });
-        }
-        if resolved.portrait.visible
-            && let Some(img) = &resolved.portrait.image
-        {
-            children.push(TemplateNode::Image {
-                id: Some(format!("{tag}_portrait")),
-                when: Some(Condition::parse_shorthand("dialogue.has_portrait").unwrap()),
-                layout: NodeLayout {
-                    width: Some(SizeSpec::Px(resolved.portrait.size[0])),
-                    height: Some(SizeSpec::Px(resolved.portrait.size[1])),
-                    position: PositionMode::Absolute,
-                    offset: Some(resolved.portrait.offset),
-                    ..NodeLayout::default()
-                },
-                source: ImageSource::Asset(img.clone()),
-                fit: ImageFit::Contain,
-                radius: resolved.portrait.radius,
-                fallback: None,
-                blur: None,
-                tint: None,
-            });
-        }
-        if resolved.nameplate.visible {
-            children.push(TemplateNode::Badge {
-                id: Some(format!("{tag}_nameplate")),
-                when: Some(Condition::parse_shorthand("dialogue.has_speaker").unwrap()),
-                layout: NodeLayout {
-                    position: PositionMode::Absolute,
-                    anchor: Some(resolved.nameplate.anchor),
-                    offset: Some(resolved.nameplate.offset),
-                    rotate: resolved.nameplate.rotate,
-                    z_index: 5,
-                    ..NodeLayout::default()
-                },
-                text: TextTemplate::from("{dialogue.speaker.name}"),
-                surface: SurfaceRole::Pill,
-                text_role: TextRole::Heading,
-            });
-        }
-        let mut body_children = Vec::new();
-        if resolved.reply.visible {
-            body_children.push(TemplateNode::Text {
-                id: Some(format!("{tag}_reply")),
-                when: Some(Condition::parse_shorthand("dialogue.has_reply").unwrap()),
-                layout: NodeLayout {
-                    width: Some(SizeSpec::Fill),
-                    ..NodeLayout::default()
-                },
-                text: TextTemplate::from("{dialogue.reply.author}: {dialogue.reply.text}"),
-                role: TextRole::Caption,
-                color: None,
-                size: None,
-                align: None,
-                max_lines: Some(1),
-                ellipsis: true,
-            });
-        }
-        body_children.push(TemplateNode::RichText {
-            id: Some(format!("{tag}_body")),
-            when: None,
-            layout: NodeLayout {
-                width: Some(SizeSpec::Fill),
-                flex_grow: Some(1.0),
-                ..NodeLayout::default()
-            },
-            bind: BindingPath::parse("dialogue.document").unwrap(),
-            role: TextRole::Body,
-            reveal_mode: RevealBindingMode::Dialogue,
-            vertical_capable: true,
-            max_lines: None,
-        });
-        children.push(TemplateNode::Column {
-            id: Some(format!("{tag}_content")),
-            when: None,
-            layout: NodeLayout {
-                width: Some(SizeSpec::Fill),
-                height: Some(SizeSpec::Fill),
-                padding: Some(resolved.padding),
-                ..NodeLayout::default()
-            },
-            gap: 4.0,
-            align: AxisAlign::Start,
-            justify: JustifyContent::Start,
-            children: body_children,
-        });
-        TemplateNode::Box {
-            id: Some(format!("{tag}_box")),
-            when: Some(Condition::parse_shorthand("dialogue.visible").unwrap()),
-            layout: NodeLayout {
-                width: Some(SizeSpec::Fill),
-                height: Some(SizeSpec::Fill),
-                margin: Some(resolved.box_.margin),
-                ..NodeLayout::default()
-            },
-            surface: SurfaceRole::Primary,
-            tail: resolved.tail.clone(),
-            child: None,
-            children,
-        }
-    };
-
-    let root = build_root(d, "dialogue");
-    let responsive = d.responsive.as_ref().map(|resp| {
-        let mut d_portrait = d.clone();
-        resp.portrait.apply_to(&mut d_portrait);
-        let mut d_single = d.clone();
-        resp.single_line.apply_to(&mut d_single);
-        d_single.nameplate.visible = false;
-        d_single.portrait.visible = false;
-        d_single.reply.visible = false;
-
-        let rules = resp
-            .rules
-            .iter()
-            .enumerate()
-            .map(|(idx, rule)| {
-                let mut dr = d.clone();
-                rule.layout.apply_to(&mut dr);
-                TemplateBreakpointRule {
-                    max_width: rule.max_width,
-                    max_height: rule.max_height,
-                    portrait: rule.portrait,
-                    root: build_root(&dr, &format!("rule_{idx}")),
-                }
-            })
-            .collect();
-
-        TemplateResponsive {
-            portrait: Some(build_root(&d_portrait, "portrait")),
-            single_line: Some(build_root(&d_single, "single")),
-            rules,
-        }
-    });
-
+    let pad = d.overscan * 2.0;
     TemplateSpec {
-        name: skin.meta.name.clone(),
-        description: skin.meta.description.clone(),
         overrides: Some(TEMPLATE_DIALOGUE.into()),
-        default_size: d.region,
-        overscan: d.overscan,
-        supports_vertical: d.responsive.is_some(),
-        params: BTreeMap::new(),
-        param_groups: BTreeMap::new(),
-        presets: BTreeMap::new(),
-        root,
-        responsive,
+        ..dialogue_box_template(
+            standard_name(TEMPLATE_DIALOGUE),
+            standard_description(TEMPLATE_DIALOGUE),
+            [d.region[0] + pad, d.region[1] + pad],
+            d.responsive.is_some(),
+        )
     }
 }
 
-/// Lower Schema 3 `[history]` into a [`TemplateSpec`] overriding `nanatype.history`.
+/// Lower Schema 3 `[history]` into a [`TemplateSpec`] overriding
+/// `nanatype.history`: the skin's own [`TemplateNode::MessageLog`].
+///
+/// [`TemplateNode::MessageLog`]: crate::TemplateNode::MessageLog
 pub fn lower_history_template(skin: &Skin) -> TemplateSpec {
+    lower_log_template(skin, TEMPLATE_HISTORY, LogFeed::History)
+}
+
+/// Lower Schema 3 `[history]` into the danmaku log template.
+pub fn lower_danmaku_template(skin: &Skin) -> TemplateSpec {
+    lower_log_template(skin, TEMPLATE_DANMAKU, LogFeed::Danmaku)
+}
+
+fn lower_log_template(skin: &Skin, id: &str, feed: LogFeed) -> TemplateSpec {
     let h = &skin.history;
-    let list_node = TemplateNode::List {
-        id: Some("history_list".into()),
-        when: None,
-        layout: NodeLayout {
-            width: Some(SizeSpec::Fill),
-            height: Some(SizeSpec::Fill),
-            ..NodeLayout::default()
-        },
-        bind: BindingPath::parse("history.items").unwrap(),
-        gap: h.gap,
-        reverse: false,
-        max_items: Some(128),
-        item: Box::new(TemplateNode::Box {
-            id: Some("history_row".into()),
-            when: None,
-            layout: NodeLayout {
-                width: Some(SizeSpec::Fill),
-                ..NodeLayout::default()
-            },
-            surface: SurfaceRole::Card,
-            tail: None,
-            child: Some(Box::new(TemplateNode::Column {
-                id: Some("history_row_col".into()),
-                when: None,
-                layout: NodeLayout::default(),
-                gap: 4.0,
-                align: AxisAlign::Start,
-                justify: JustifyContent::Start,
-                children: vec![
-                    TemplateNode::Text {
-                        id: Some("history_speaker".into()),
-                        when: None,
-                        layout: NodeLayout::default(),
-                        text: TextTemplate::from("{item.speaker}"),
-                        role: TextRole::Heading,
-                        color: Some(ThemeColor::Rgba(h.name_color)),
-                        size: Some(h.name_size),
-                        align: None,
-                        max_lines: Some(1),
-                        ellipsis: true,
-                    },
-                    TemplateNode::RichText {
-                        id: Some("history_body".into()),
-                        when: None,
-                        layout: NodeLayout {
-                            width: Some(SizeSpec::Fill),
-                            ..NodeLayout::default()
-                        },
-                        bind: BindingPath::parse("item.document").unwrap(),
-                        role: TextRole::Body,
-                        reveal_mode: RevealBindingMode::Instant,
-                        vertical_capable: false,
-                        max_lines: None,
-                    },
-                ],
-            })),
-            children: Vec::new(),
-        }),
-        empty: None,
-    };
-
-    let mut panel_children = Vec::new();
-    for (i, dec) in h.decor.iter().enumerate() {
-        panel_children.push(TemplateNode::Decor {
-            id: Some(format!("history_decor_{i}")),
-            when: None,
-            layout: NodeLayout {
-                position: PositionMode::Absolute,
-                anchor: Some(dec.anchor),
-                offset: Some(dec.offset),
-                inset: dec.inset,
-                opacity: dec.opacity,
-                rotate: dec.rotate,
-                ..NodeLayout::default()
-            },
-            spec: dec.clone(),
-        });
-    }
-    if let Some(title) = &h.title {
-        panel_children.push(TemplateNode::Text {
-            id: Some("history_title".into()),
-            when: None,
-            layout: NodeLayout {
-                width: Some(SizeSpec::Fill),
-                padding: Some([title.padding, 0.0, title.padding, 0.0]),
-                ..NodeLayout::default()
-            },
-            text: TextTemplate(title.text.clone()),
-            role: TextRole::Heading,
-            color: Some(ThemeColor::Rgba(title.color)),
-            size: Some(title.size),
-            align: None,
-            max_lines: Some(1),
-            ellipsis: true,
-        });
-    }
-    panel_children.push(list_node);
-
-    let root = TemplateNode::Box {
-        id: Some("history_panel".into()),
-        when: None,
-        layout: NodeLayout {
-            width: Some(SizeSpec::Fill),
-            height: Some(SizeSpec::Fill),
-            padding: Some(h.panel.as_ref().map_or(h.padding, |p| p.padding)),
-            margin: Some(h.panel.as_ref().map_or(h.margin, |p| p.margin)),
-            ..NodeLayout::default()
-        },
-        surface: if h.panel.is_some() {
-            SurfaceRole::Panel
-        } else {
-            SurfaceRole::Transparent
-        },
-        tail: None,
-        child: None,
-        children: panel_children,
-    };
-
     TemplateSpec {
-        name: skin.meta.name.clone(),
-        description: skin.meta.description.clone(),
-        overrides: Some(TEMPLATE_HISTORY.into()),
-        default_size: [h.width, h.height],
-        overscan: 0.0,
-        supports_vertical: false,
-        params: BTreeMap::new(),
-        param_groups: BTreeMap::new(),
-        presets: BTreeMap::new(),
-        root,
-        responsive: None,
+        overrides: Some(id.into()),
+        ..message_log_template(
+            standard_name(id),
+            standard_description(id),
+            [h.width, h.height],
+            feed,
+        )
     }
+}
+
+
+/// The built-in template's name: a skin's lowered copy is the same template.
+fn standard_name(id: &str) -> crate::Localized {
+    builtin_templates()[id].name.clone()
+}
+
+fn standard_description(id: &str) -> crate::Localized {
+    builtin_templates()[id].description.clone()
 }
 
 /// Populate `resolved_design_system` and `lowered_templates` on `skin`.
@@ -660,6 +406,9 @@ pub fn finalize_skin(skin: &mut Skin) {
     }
     if skin.template_override_explicit(TEMPLATE_HISTORY).is_none() {
         lowered.insert(TEMPLATE_HISTORY.into(), lower_history_template(skin));
+    }
+    if skin.template_override_explicit(TEMPLATE_DANMAKU).is_none() {
+        lowered.insert(TEMPLATE_DANMAKU.into(), lower_danmaku_template(skin));
     }
     skin.lowered_templates = lowered;
 }
@@ -711,6 +460,31 @@ mod tests {
             let lyr = resolve_template(TEMPLATE_LYRICS, skin, None).unwrap();
             assert_eq!(lyr.id, TEMPLATE_LYRICS);
             assert_eq!(lyr.design_system.palette.text, skin.dialogue.text.color);
+
+            // Every window's standard template is the skin's own full
+            // component, sized as the Schema 3 window was.
+            let d = &skin.dialogue;
+            let dialogue = resolve_template(crate::TEMPLATE_DIALOGUE, skin, None).unwrap();
+            assert!(matches!(dialogue.spec.root, crate::TemplateNode::DialogueBox { .. }));
+            assert_eq!(
+                dialogue.spec.default_size,
+                [d.region[0] + d.overscan * 2.0, d.region[1] + d.overscan * 2.0],
+                "{}",
+                entry.id
+            );
+            assert_eq!(dialogue.spec.overscan, 0.0);
+            for (id, feed) in [
+                (crate::TEMPLATE_HISTORY, crate::LogFeed::History),
+                (crate::TEMPLATE_DANMAKU, crate::LogFeed::Danmaku),
+            ] {
+                let log = resolve_template(id, skin, None).unwrap();
+                assert!(
+                    matches!(log.spec.root, crate::TemplateNode::MessageLog { feed: f, .. } if f == feed),
+                    "{}: {id}",
+                    entry.id
+                );
+                assert_eq!(log.spec.default_size, [skin.history.width, skin.history.height]);
+            }
         }
     }
 }

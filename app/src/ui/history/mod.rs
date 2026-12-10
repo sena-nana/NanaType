@@ -14,20 +14,49 @@ pub use selection::{
     FadeSchedule, fade_schedule, frame_demand, row_matches, search_allowed, search_allowed_for,
 };
 
+/// The history window's scene template (the skin's message log unless the
+/// overlay picks another) and plugin views.
 pub fn history_window(ui: super::Ui) -> impl nana_ui::runtime::view::IntoView {
+    log_window(
+        ui,
+        *ui,
+        nanatype_theme::TEMPLATE_HISTORY,
+        crate::canvas::Canvas::History,
+        true,
+    )
+}
+
+/// The viewer danmaku window's scene template (the skin's danmaku log unless
+/// the overlay picks another).
+pub fn danmaku_window(ui: super::Ui) -> impl nana_ui::runtime::view::IntoView {
+    log_window(
+        ui,
+        ui.danmaku_log(),
+        nanatype_theme::TEMPLATE_DANMAKU,
+        crate::canvas::Canvas::Danmaku,
+        false,
+    )
+}
+
+/// A log window: `stage` is the log view it shows (history or danmaku), and
+/// the scene's `history.*` bindings read that same log.
+fn log_window(
+    ui: super::Ui,
+    stage: super::Stage,
+    standard: &'static str,
+    canvas: crate::canvas::Canvas,
+    plugins: bool,
+) -> impl nana_ui::runtime::view::IntoView {
     use std::sync::Arc;
 
     use nana_ui::runtime::Stack;
     use nana_ui::runtime::view::{IntoView, dynamic, signal, watch_effect, widget};
-    use nanatype_theme::{TEMPLATE_HISTORY, resolve_template};
 
     dynamic(
         move || {
             let (tmpl, params) = ui.settings.with(|s| {
-                (
-                    s.overlays.history.template.clone(),
-                    s.overlays.history.template_params.clone(),
-                )
+                let o = canvas.overlay(s);
+                (o.template.clone(), o.template_params.clone())
             });
             let skin_ptr = ui.skin.with(|sk| Arc::as_ptr(&sk) as usize);
             let ext_ptr = ui.external_templates.with(|et| Arc::as_ptr(&et) as usize);
@@ -35,72 +64,45 @@ pub fn history_window(ui: super::Ui) -> impl nana_ui::runtime::view::IntoView {
         },
         move |&(ref overlay_tmpl, ref overlay_params, _, _)| {
             let skin = ui.skin.get();
-            let explicit_skin = skin.template_override_explicit(TEMPLATE_HISTORY).is_some();
-            let target_id = overlay_tmpl
-                .as_deref()
-                .filter(|id| !id.is_empty())
-                .or(explicit_skin.then_some(TEMPLATE_HISTORY));
-            if let Some(tid) = target_id {
-                let external = ui.external_templates.get();
-                if let Some(resolved) = resolve_template(tid, &skin, Some(&*external)) {
-                    let tmpl = Arc::new(resolved.spec.clone());
-                    let params = super::dialogue::build_scene_params(
-                        &tmpl,
-                        None,
-                        None,
-                        None,
-                        overlay_params,
-                    );
-                    let size_sig = signal(ui.settings.with_untracked(|s| {
-                        let (w, h) = crate::canvas::size_of_with_templates(
-                            crate::canvas::Canvas::History,
-                            &skin,
-                            s,
-                            Some(&*external),
-                        );
-                        [w, h]
-                    }));
-                    watch_effect(move || {
-                        let (w, h) = (ui.history_width.get(), ui.history_height.get());
-                        if w > 0.0 && h > 0.0 {
-                            size_sig.set_if_changed([w, h]);
-                        }
-                    });
-                    return widget(Stack::fill_column(0.0))
-                        .children((
-                            super::scene::render_scene(super::scene::SceneInput {
-                                stage: *ui,
-                                skin,
-                                template: tmpl,
-                                params,
-                                urls: ui.asset_urls.get(),
-                                media: ui.media_scene,
-                                lyrics: ui.lyrics_scene,
-                                display: ui.display,
-                                history: ui.history,
-                                partner: ui.partner_scene,
-                                size: size_sig,
-                                single_line: signal(false),
-                                is_vertical: signal(false),
-                            }),
-                            super::plugins::mounted(ui, nanatype_plugins::Mount::History),
-                        ))
-                        .into_any();
+            let tmpl =
+                super::dialogue::window_template(stage, &skin, overlay_tmpl.as_deref(), standard);
+            let params =
+                super::dialogue::build_scene_params(&tmpl, None, None, None, overlay_params);
+            let external = ui.external_templates.get();
+            let size_sig = signal(ui.settings.with_untracked(|s| {
+                let (w, h) =
+                    crate::canvas::size_of_with_templates(canvas, &skin, s, Some(&*external));
+                [w, h]
+            }));
+            // The message log reports the window's laid-out size.
+            watch_effect(move || {
+                let (w, h) = (stage.history_width.get(), stage.history_height.get());
+                if w > 0.0 && h > 0.0 {
+                    size_sig.set_if_changed([w, h]);
                 }
-            }
-            history_window_with(*ui, true, move || {
-                super::plugins::mounted(ui, nanatype_plugins::Mount::History)
-            })
-            .into_any()
+            });
+            widget(Stack::fill_column(0.0))
+                .children((
+                    super::scene::render_scene(super::scene::SceneInput {
+                        stage,
+                        skin,
+                        template: tmpl,
+                        params,
+                        urls: ui.asset_urls.get(),
+                        media: ui.media_scene,
+                        lyrics: ui.lyrics_scene,
+                        display: ui.display,
+                        history: stage.history,
+                        partner: ui.partner_scene,
+                        size: size_sig,
+                        single_line: signal(false),
+                        is_vertical: signal(false),
+                    }),
+                    plugins.then(|| super::plugins::mounted(ui, nanatype_plugins::Mount::History)),
+                ))
+                .into_any()
         },
     )
-}
-
-pub fn danmaku_window(ui: super::Ui) -> impl nana_ui::runtime::view::IntoView {
-    use nana_ui::runtime::view::{IntoView, widget};
-    history_window_with(ui.danmaku_log(), true, || {
-        widget(nana_ui::runtime::Stack::column(0.0)).into_any()
-    })
 }
 
 #[cfg(test)]

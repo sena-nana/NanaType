@@ -280,6 +280,29 @@ impl Stage {
         }
     }
 
+    /// View of this state for a further window that shows the same line and
+    /// logs (a custom scene overlay): its dialogue box and message logs lay
+    /// out, scroll and search on their own, so they never resize or steer the
+    /// display, history and danmaku windows'.
+    pub fn mirror(self) -> Self {
+        Self {
+            history_width: signal(0.0),
+            history_height: signal(0.0),
+            history_search: signal(None),
+            history_search_field: node_ref(),
+            danmaku_width: signal(0.0),
+            danmaku_height: signal(0.0),
+            danmaku_search: signal(None),
+            danmaku_search_field: node_ref(),
+            text_node: node_ref(),
+            text_port: node_ref(),
+            text_scroll: signal(super::overflow::Scroll::default()),
+            display_size: signal([0.0; 2]),
+            text_area_height: signal(0.),
+            ..self
+        }
+    }
+
     /// View of this state whose dialogue box draws the lyrics stream on [`Canvas::Lyrics`].
     pub fn lyrics_display(self) -> Self {
         Self {

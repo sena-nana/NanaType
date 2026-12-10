@@ -382,6 +382,7 @@ fn custom_overlay_template_options(ui: Ui) -> Vec<(String, String)> {
         nanatype_theme::TEMPLATE_LYRICS.to_owned(),
         nanatype_theme::TEMPLATE_DIALOGUE.to_owned(),
         nanatype_theme::TEMPLATE_HISTORY.to_owned(),
+        nanatype_theme::TEMPLATE_DANMAKU.to_owned(),
     ];
     ui.skin.with_untracked(|sk| {
         for id in sk.templates.keys() {

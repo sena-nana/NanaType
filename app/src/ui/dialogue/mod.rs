@@ -61,14 +61,32 @@ pub(crate) fn build_scene_params(
     std::sync::Arc::new(params)
 }
 
-/// The local display window's dialogue box (or explicit Schema 4 scene template)
-/// and plugin views.
+/// The template a broadcast window renders: the overlay's chosen template, or
+/// `standard` (the skin's own, lowered from Schema 3 when it declares none)
+/// when none is chosen or the chosen one is gone.
+pub fn window_template(
+    ui: super::Stage,
+    skin: &nanatype_theme::Skin,
+    chosen: Option<&str>,
+    standard: &str,
+) -> std::sync::Arc<nanatype_theme::TemplateSpec> {
+    let external = ui.external_templates.get();
+    chosen
+        .filter(|id| !id.is_empty())
+        .and_then(|id| nanatype_theme::resolve_template(id, skin, Some(&*external)))
+        .or_else(|| nanatype_theme::resolve_template(standard, skin, Some(&*external)))
+        .map(|resolved| std::sync::Arc::new(resolved.spec.clone()))
+        .expect("standard templates are built in")
+}
+
+/// The local display window's scene template (the skin's dialogue box unless
+/// the overlay picks another) and plugin views.
 pub fn display_window(ui: super::Ui) -> impl nana_ui::runtime::view::IntoView {
     use std::sync::Arc;
 
     use nana_ui::runtime::Stack;
     use nana_ui::runtime::view::{IntoView, dynamic, signal, widget};
-    use nanatype_theme::{TEMPLATE_DIALOGUE, resolve_template};
+    use nanatype_theme::TEMPLATE_DIALOGUE;
 
     widget(Stack::column(0.)).children((
         dynamic(
@@ -90,40 +108,24 @@ pub fn display_window(ui: super::Ui) -> impl nana_ui::runtime::view::IntoView {
             },
             move |&(ref overlay_tmpl, ref overlay_params, single_line, vertical, _, _)| {
                 let skin = ui.skin.get();
-                let explicit_skin = skin.template_override_explicit(TEMPLATE_DIALOGUE).is_some();
-                let target_id = overlay_tmpl
-                    .as_deref()
-                    .filter(|id| !id.is_empty())
-                    .or(explicit_skin.then_some(TEMPLATE_DIALOGUE));
-                if let Some(tid) = target_id {
-                    let external = ui.external_templates.get();
-                    if let Some(resolved) = resolve_template(tid, &skin, Some(&*external)) {
-                        let tmpl = Arc::new(resolved.spec.clone());
-                        let params = build_scene_params(
-                            &tmpl,
-                            None,
-                            None,
-                            Some(single_line),
-                            overlay_params,
-                        );
-                        return super::scene::render_scene(super::scene::SceneInput {
-                            stage: *ui,
-                            skin,
-                            template: tmpl,
-                            params,
-                            urls: ui.asset_urls.get(),
-                            media: ui.media_scene,
-                            lyrics: ui.lyrics_scene,
-                            display: ui.display,
-                            history: ui.history,
-                            partner: ui.partner_scene,
-                            size: ui.display_size,
-                            single_line: signal(single_line),
-                            is_vertical: signal(vertical),
-                        });
-                    }
-                }
-                dialogue_box(*ui, Source::Display, None)
+                let tmpl = window_template(*ui, &skin, overlay_tmpl.as_deref(), TEMPLATE_DIALOGUE);
+                let params =
+                    build_scene_params(&tmpl, None, None, Some(single_line), overlay_params);
+                super::scene::render_scene(super::scene::SceneInput {
+                    stage: *ui,
+                    skin,
+                    template: tmpl,
+                    params,
+                    urls: ui.asset_urls.get(),
+                    media: ui.media_scene,
+                    lyrics: ui.lyrics_scene,
+                    display: ui.display,
+                    history: ui.history,
+                    partner: ui.partner_scene,
+                    size: ui.display_size,
+                    single_line: signal(single_line),
+                    is_vertical: signal(vertical),
+                })
             },
         )
         .into_any(),
@@ -135,7 +137,7 @@ pub fn display_window(ui: super::Ui) -> impl nana_ui::runtime::view::IntoView {
 pub fn lyrics_window(ui: super::Ui) -> impl nana_ui::runtime::view::IntoView {
     use std::sync::Arc;
 
-    use nana_ui::runtime::view::{IntoView, dynamic, signal};
+    use nana_ui::runtime::view::{dynamic, signal};
     use nanatype_settings::{LyricsDisplayMode, LyricsSecondaryLine};
 
     dynamic(
@@ -193,9 +195,6 @@ pub fn lyrics_window(ui: super::Ui) -> impl nana_ui::runtime::view::IntoView {
             let resolved = ui.settings.with(|s| {
                 crate::canvas::resolve_lyrics_template(s, &skin, Some(&*external))
             });
-            let Some(resolved) = resolved else {
-                return dialogue_box(ui.lyrics_display(), Source::Display, None).into_any();
-            };
 
             let preset_opt = (display_mode == LyricsDisplayMode::NowPlaying).then_some(preset.as_str());
             let mode_opt = (display_mode == LyricsDisplayMode::Lyrics).then_some(single_line);
@@ -295,7 +294,7 @@ pub fn custom_overlay_window(
             };
             let vertical = cfg.overlay.vertical_text && skin.dialogue.responsive.is_some();
             let scene = super::scene::render_scene(super::scene::SceneInput {
-                stage: *ui,
+                stage: ui.mirror(),
                 skin,
                 template: tmpl,
                 params,
