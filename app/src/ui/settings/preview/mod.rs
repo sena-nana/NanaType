@@ -665,7 +665,7 @@ align = { param = "align" }
         // A preset chip applies its values; matching values light it up.
         click(&mut session, "夜晚");
         let d = draft(ui, id);
-        assert_eq!(d.params.matching_preset(&base), Some("night"));
+        assert_eq!(d.params.matching_preset(base.param_set()), Some("night"));
         assert!(d.params.raw.is_empty());
         click(&mut session, &ui.now_t("skin-edit-save"));
         let saved = session

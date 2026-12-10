@@ -1,9 +1,12 @@
-//! Controls for the params a skin declares, generated from its schema. Edits
-//! land in the skin's unsaved draft like the other preview fields; only Save
-//! writes them to settings.
+//! Controls for declared params, generated from their schema: a skin's,
+//! edited in its unsaved preview draft (only Save writes it to settings), or
+//! a custom overlay's template, written to settings as it changes.
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use nana_ui::runtime::view::{AnyView, IntoView, dynamic, segmented_option, widget};
+use nana_ui::runtime::view::{
+    AnyView, IntoView, Signal, dynamic, segmented_option, signal, widget,
+};
 use nana_ui::runtime::{
     Activate, Chip, ColorChanged, RangeField, RangeInput, SegmentedControl, SegmentedOptionChosen,
     Select, SelectChanged, SelectOption, Stack, Switch, Text, TextChanged, TextHorizontalAlignment,
@@ -12,17 +15,14 @@ use nana_ui::runtime::{
 use nana_ui_core::ControlSize;
 use nana_ui_core::{AlignSpec, LengthSpec, OverflowSpec, SemanticColorRole};
 use nanatype_model::{ParamValue, Rgba8};
-use nanatype_theme::{ParamError, ParamSpec, ParamType, Resolved, Skin, localized};
+use nanatype_theme::{
+    ParamError, ParamSet, ParamSpec, ParamType, Resolved, Skin, TemplateSpec, localized,
+};
 
 use super::kit::{Type, field, gap};
+use super::preview::ParamDraft;
 use super::{Stage, kit};
-
-fn draft(ui: Stage, overscan: f32, id: &str) -> super::preview::Draft {
-    super::preview::draft(ui, id, Some(overscan))
-}
-fn change(ui: Stage, overscan: f32, id: &str, f: impl FnOnce(&mut super::preview::Draft)) {
-    super::preview::change(ui, id, Some(overscan), f)
-}
+use crate::msg::Msg;
 
 const READOUT_W: f32 = 56.0;
 /// Enums with this many short options or fewer show as a segmented control.
@@ -30,43 +30,133 @@ const SEGMENTED_MAX: usize = 3;
 /// Longest option label allowed in a segmented dense row before falling back to Select.
 const SEGMENTED_LABEL_MAX_CHARS: usize = 4;
 
-/// One param of the skin being previewed, cheap to move into callbacks.
+/// Where a panel's values live.
+#[derive(Clone)]
+enum Source {
+    /// A skin preview's unsaved draft.
+    Skin {
+        overscan: f32,
+        skin_id: Arc<str>,
+        skin: Arc<Skin>,
+    },
+    /// A custom overlay's saved template params. Typed text that does not
+    /// parse yet stays on the page in `raw`.
+    Overlay {
+        overlay_id: Arc<str>,
+        template: Arc<TemplateSpec>,
+        raw: Signal<BTreeMap<String, String>>,
+    },
+}
+
+impl Source {
+    fn set(&self) -> ParamSet<'_> {
+        match self {
+            Self::Skin { skin, .. } => skin.param_set(),
+            Self::Overlay { template, .. } => template.param_set(),
+        }
+    }
+
+    /// The values as the panel shows them, tracked.
+    fn draft(&self, ui: Stage) -> ParamDraft {
+        match self {
+            Self::Skin {
+                overscan, skin_id, ..
+            } => super::preview::draft(ui, skin_id, Some(*overscan)).params,
+            Self::Overlay {
+                overlay_id, raw, ..
+            } => ParamDraft {
+                values: ui.settings.with(|s| {
+                    s.overlays
+                        .custom
+                        .iter()
+                        .find(|c| *c.id == **overlay_id)
+                        .map(|c| c.overlay.template_params.clone())
+                        .unwrap_or_default()
+                }),
+                raw: raw.get(),
+            },
+        }
+    }
+
+    /// Change the values; an overlay's come back as the settings edit to send.
+    fn change(&self, ui: Stage, f: impl FnOnce(&mut ParamDraft)) -> Option<Msg> {
+        match self {
+            Self::Skin {
+                overscan, skin_id, ..
+            } => {
+                super::preview::change(ui, skin_id, Some(*overscan), |d| f(&mut d.params));
+                None
+            }
+            Self::Overlay {
+                overlay_id,
+                template,
+                raw,
+            } => {
+                let mut d = nana_ui::runtime::view::untrack(|| self.draft(ui));
+                f(&mut d);
+                raw.set(d.raw);
+                let mut values = d.values;
+                template.param_set().retain_valid(&mut values);
+                let id = overlay_id.to_string();
+                Some(super::settings::controls::edit(move |s| {
+                    if let Some(c) = s.overlays.custom.iter_mut().find(|c| c.id == id) {
+                        c.overlay.template_params = values;
+                    }
+                }))
+            }
+        }
+    }
+
+    fn key_prefix(&self) -> &'static str {
+        match self {
+            Self::Skin { .. } => "skin-param",
+            Self::Overlay { .. } => "overlay-param",
+        }
+    }
+}
+
+/// One declared param, cheap to move into callbacks.
 #[derive(Clone)]
 struct Param {
     ui: Stage,
-    overscan: f32,
-    skin_id: Arc<str>,
-    skin: Arc<Skin>,
+    source: Source,
     id: Arc<str>,
 }
 
 impl Param {
     fn spec(&self) -> &ParamSpec {
-        &self.skin.params[&*self.id]
+        &self.source.set().params[&*self.id]
     }
     fn current(&self) -> Option<Resolved> {
-        draft(self.ui, self.overscan, &self.skin_id)
-            .params
-            .current(&self.skin, &self.id)
+        self.source
+            .draft(self.ui)
+            .current(self.source.set(), &self.id)
     }
-    fn set(&self, value: ParamValue) {
-        change(self.ui, self.overscan, &self.skin_id, |d| {
-            d.params.set(&self.id, value);
-        });
+    fn set(&self, value: ParamValue) -> Option<Msg> {
+        self.source.change(self.ui, |d| d.set(&self.id, value))
     }
-    fn input(&self, text: &str) {
-        change(self.ui, self.overscan, &self.skin_id, |d| {
-            let _ = d.params.input(&self.skin, &self.id, text);
-        });
+    fn input(&self, text: &str) -> Option<Msg> {
+        let set = self.source.set();
+        self.source.change(self.ui, |d| {
+            let _ = d.input(set, &self.id, text);
+        })
     }
     /// Typed text that does not parse yet, if any.
     fn raw(&self) -> Option<String> {
-        draft(self.ui, self.overscan, &self.skin_id)
-            .params
-            .raw
-            .get(&*self.id)
-            .cloned()
+        self.source.draft(self.ui).raw.get(&*self.id).cloned()
     }
+    fn key(&self) -> String {
+        format!("{}-{}", self.source.key_prefix(), self.id)
+    }
+}
+
+/// Send an overlay's settings edit, if the change made one.
+macro_rules! send {
+    ($cx:expr, $msg:expr) => {
+        if let Some(m) = $msg {
+            $cx.dispatch_program_all(m);
+        }
+    };
 }
 
 fn locale(ui: Stage) -> String {
@@ -140,9 +230,9 @@ fn number(p: Param) -> AnyView {
                     r.value = v;
                 }
             })
-            .on(move |e: &RangeInput| {
+            .on_cx(move |_, e: &RangeInput, cx| {
                 let v = ((e.value - min) / step).round() * step + min;
-                p.set(ParamValue::Number(v.clamp(min, max)));
+                send!(cx, p.set(ParamValue::Number(v.clamp(min, max))));
             }),
         ),
         widget(
@@ -178,7 +268,7 @@ fn typed_field(p: Param, width: LengthSpec, shown: fn(Option<Resolved>) -> Strin
         let p = p.clone();
         move || p.raw().unwrap_or_else(|| shown(p.current()))
     };
-    let key = format!("skin-param-{}", p.id);
+    let key = p.key();
     widget(
         Stack::row(0.0)
             .width(width)
@@ -197,7 +287,7 @@ fn typed_field(p: Param, width: LengthSpec, shown: fn(Option<Resolved>) -> Strin
                 input.state = TextInputState::new(text);
             }
         })
-        .on(move |e: &TextChanged| p.input(&e.value)),
+        .on_cx(move |_, e: &TextChanged, cx| send!(cx, p.input(&e.value))),
     )
     .into_any()
 }
@@ -209,7 +299,7 @@ fn color(p: Param) -> AnyView {
     };
     let alpha = p.spec().alpha == Some(true);
     let label = p.spec().label(&p.id, &locale(p.ui));
-    let key = format!("skin-param-{}", p.id);
+    let key = p.key();
     let (read, write) = (p.clone(), p);
     // `ColorField` fills its parent, so the row fixes its width to match
     // every other dense control and keeps the hex input inside the frame.
@@ -227,12 +317,12 @@ fn color(p: Param) -> AnyView {
     .children(
         kit::color_field(rgba(&read), Some(label), move || rgba(&read))
             .key(key)
-            .on(move |e: &ColorChanged| {
+            .on_cx(move |_, e: &ColorChanged, cx| {
                 let mut c = crate::skin_theme::rgba8_from_f32(e.value);
                 if !alpha {
                     c.a = 255;
                 }
-                write.set(ParamValue::Text(c.to_hex()));
+                send!(cx, write.set(ParamValue::Text(c.to_hex())));
             }),
     )
     .into_any()
@@ -243,7 +333,7 @@ fn toggle(p: Param) -> AnyView {
     let read = p.clone();
     widget(Switch::new("", on(&p)))
         .bind(move |s: &mut Switch| s.checked = on(&read))
-        .on(move |e: &ToggleChanged| p.set(ParamValue::Bool(e.checked)))
+        .on_cx(move |_, e: &ToggleChanged, cx| send!(cx, p.set(ParamValue::Bool(e.checked))))
         .into_any()
 }
 
@@ -270,7 +360,9 @@ fn choice(p: Param) -> AnyView {
                 let (read, write, id) = (p.clone(), p.clone(), value.clone());
                 segmented_option(text)
                     .selected(move || chosen(&read) == id)
-                    .on(move |_: &SegmentedOptionChosen| write.set(ParamValue::Text(value.clone())))
+                    .on_cx(move |_, _: &SegmentedOptionChosen, cx| {
+                        send!(cx, write.set(ParamValue::Text(value.clone())))
+                    })
                     .into_any()
             })
             .collect();
@@ -299,7 +391,9 @@ fn choice(p: Param) -> AnyView {
                 s.value = Some(v);
             }
         })
-        .on(move |e: &SelectChanged| p.set(ParamValue::Text(e.value.to_string())))
+        .on_cx(move |_, e: &SelectChanged, cx| {
+            send!(cx, p.set(ParamValue::Text(e.value.to_string())))
+        })
         .into_any()
 }
 
@@ -343,42 +437,44 @@ fn row(p: Param) -> AnyView {
     .into_any()
 }
 
-/// "Default" and each preset; the one the draft matches is selected.
-fn presets(ui: Stage, overscan: f32, id: Arc<str>, skin: Arc<Skin>) -> AnyView {
-    let (read_id, read_skin) = (id.clone(), skin.clone());
+/// "Default" and each preset; the one the values match is selected.
+fn presets(ui: Stage, source: Source) -> AnyView {
+    let read = source.clone();
     dynamic(
         move || {
-            let d = draft(ui, overscan, &read_id).params;
-            let defaults = d.resolved(&read_skin) == read_skin.param_defaults();
+            let set = read.set();
+            let d = read.draft(ui);
+            let defaults = d.resolved(set) == set.defaults();
             let preset = (!defaults)
-                .then(|| d.matching_preset(&read_skin).map(str::to_owned))
+                .then(|| d.matching_preset(set).map(str::to_owned))
                 .flatten();
             (defaults, preset)
         },
         move |(defaults, preset)| {
             let lang = locale(ui);
-            let reset = id.clone();
+            let reset = source.clone();
             let mut chips = vec![
                 widget(
                     Chip::new(ui.now_t("skin-params-default"))
                         .selected(*defaults)
                         .size(ControlSize::Small),
                 )
-                .on(move |_: &Activate| {
-                    change(ui, overscan, &reset, |d| d.params = Default::default())
+                .on_cx(move |_, _: &Activate, cx| {
+                    send!(cx, reset.change(ui, |d| *d = ParamDraft::default()))
                 })
                 .into_any(),
             ];
-            for (name, spec) in skin.ordered_presets() {
-                let (id, skin, name_) = (id.clone(), skin.clone(), name.to_owned());
+            for (name, spec) in source.set().ordered_presets() {
+                let (source, name_) = (source.clone(), name.to_owned());
                 chips.push(
                     widget(
                         Chip::new(localized(&spec.name, &lang, name))
                             .selected(preset.as_deref() == Some(name))
                             .size(ControlSize::Small),
                     )
-                    .on(move |_: &Activate| {
-                        change(ui, overscan, &id, |d| d.params.apply_preset(&skin, &name_))
+                    .on_cx(move |_, _: &Activate, cx| {
+                        let set = source.set();
+                        send!(cx, source.change(ui, |d| d.apply_preset(set, &name_)))
                     })
                     .into_any(),
                 );
@@ -396,11 +492,11 @@ fn presets(ui: Stage, overscan: f32, id: Arc<str>, skin: Arc<Skin>) -> AnyView {
 }
 
 /// Contrast checks the draft currently fails, one caption each.
-fn warnings(ui: Stage, overscan: f32, id: Arc<str>, skin: Arc<Skin>) -> AnyView {
+fn warnings(ui: Stage, source: Source, skin: Arc<Skin>) -> AnyView {
     let read_skin = skin.clone();
     dynamic(
         move || {
-            let values = draft(ui, overscan, &id).params.resolved(&read_skin);
+            let values = source.draft(ui).resolved(read_skin.param_set());
             read_skin
                 .failed_checks(&values)
                 .into_iter()
@@ -452,11 +548,34 @@ fn warnings(ui: Stage, overscan: f32, id: Arc<str>, skin: Arc<Skin>) -> AnyView 
 /// The params section of skin `id`'s preview controls, or nothing when the
 /// skin declares none.
 pub fn view(ui: Stage, id: &str, skin: Arc<Skin>) -> Option<AnyView> {
-    let overscan = skin.dialogue.overscan;
-    if skin.params.is_empty() {
+    let source = Source::Skin {
+        overscan: skin.dialogue.overscan,
+        skin_id: id.into(),
+        skin: skin.clone(),
+    };
+    panel(ui, source, Some(skin))
+}
+
+/// The params custom overlay `overlay_id`'s template declares, written to
+/// the overlay's settings; nothing when the template declares none.
+pub fn overlay_view(ui: Stage, overlay_id: &str, template: Arc<TemplateSpec>) -> Option<AnyView> {
+    panel(
+        ui,
+        Source::Overlay {
+            overlay_id: overlay_id.into(),
+            template,
+            raw: signal(BTreeMap::new()),
+        },
+        None,
+    )
+}
+
+/// Title, presets, the params by group and, for a skin, its contrast checks.
+fn panel(ui: Stage, source: Source, checks: Option<Arc<Skin>>) -> Option<AnyView> {
+    let set = source.set();
+    if set.is_empty() {
         return None;
     }
-    let skin_id: Arc<str> = id.into();
     let lang = locale(ui);
     let mut parts: Vec<AnyView> = vec![
         // What the params are for stays a tooltip on their title.
@@ -466,25 +585,29 @@ pub fn view(ui: Stage, id: &str, skin: Arc<Skin>) -> Option<AnyView> {
                 .align(AlignSpec::Center),
         )
         .children((
-            Type::Strong.view(ui.now_t("skin-params-title")),
-            crate::ui::kit::hint_mark(ui.now_t("skin-params-hint")),
+            Type::Strong.view(ui.now_t(match source {
+                Source::Skin { .. } => "skin-params-title",
+                Source::Overlay { .. } => "overlay-params-title",
+            })),
+            crate::ui::kit::hint_mark(ui.now_t(match source {
+                Source::Skin { .. } => "skin-params-hint",
+                Source::Overlay { .. } => "overlay-params-hint",
+            })),
         ))
         .into_any(),
     ];
-    if !skin.presets.is_empty() {
-        parts.push(presets(ui, overscan, skin_id.clone(), skin.clone()));
+    if !set.presets.is_empty() {
+        parts.push(presets(ui, source.clone()));
     }
-    for (group, params) in skin.ordered_params() {
+    for (group, params) in set.ordered_params() {
         let mut group_rows: Vec<AnyView> = Vec::new();
-        if let Some((g, spec)) = group.and_then(|g| Some((g, skin.param_groups.get(g)?))) {
+        if let Some((g, spec)) = group.and_then(|g| Some((g, set.groups.get(g)?))) {
             group_rows.push(Type::Overline.view(localized(&spec.name, &lang, g)));
         }
         for (param, _) in params {
             group_rows.push(row(Param {
                 ui,
-                overscan,
-                skin_id: skin_id.clone(),
-                skin: skin.clone(),
+                source: source.clone(),
                 id: param.into(),
             }));
         }
@@ -498,14 +621,20 @@ pub fn view(ui: Stage, id: &str, skin: Arc<Skin>) -> Option<AnyView> {
             .into_any(),
         );
     }
-    parts.push(warnings(ui, overscan, skin_id, skin));
+    let key = match &source {
+        Source::Skin { .. } => "skin-params".to_owned(),
+        Source::Overlay { overlay_id, .. } => format!("overlay-params-{overlay_id}"),
+    };
+    if let Some(skin) = checks {
+        parts.push(warnings(ui, source, skin));
+    }
     Some(
         widget(
             Stack::column(0.0)
                 .gap_step(gap::step::GROUP)
                 .width(LengthSpec::Fill),
         )
-        .key("skin-params")
+        .key(key)
         .children(parts)
         .into_any(),
     )

@@ -89,6 +89,8 @@ package-data-unprotected = not covered by a signature
 # Shared skin parameter controls
 skin-params-title = Skin options
 skin-params-hint = Appearance options this skin provides. They apply to the whole skin.
+overlay-params-title = Template options
+overlay-params-hint = Options this template provides. They apply to this overlay only and save as you change them.
 skin-params-default = Default
 skin-params-invalid-number = Enter a number
 skin-params-out-of-range = Must be { $min }–{ $max }

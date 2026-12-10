@@ -1351,6 +1351,15 @@ impl Serialize for TemplateSpec {
 }
 
 impl TemplateSpec {
+    /// The params this template declares for the user to set.
+    pub fn param_set(&self) -> crate::ParamSet<'_> {
+        crate::ParamSet {
+            params: &self.params,
+            groups: &self.param_groups,
+            presets: &self.presets,
+        }
+    }
+
     /// The template with the user's `values` written into the fields bound to
     /// params; itself when nothing is bound or the values would break it.
     pub fn with_params(

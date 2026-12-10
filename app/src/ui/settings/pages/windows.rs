@@ -730,9 +730,62 @@ fn custom_overlay_group(ui: Ui, custom_id: String, locale: Locale) -> AnyView {
         row(ui, "windows-lock", None, lock_ctl),
         row(ui, "windows-on-top", None, top_ctl),
     ];
+    let params = custom_overlay_params(ui, custom_id);
     widget(Stack::column(0.0))
-        .children(crate::ui::kit::rows(rows))
+        .children((crate::ui::kit::rows(rows), params))
         .into_any()
+}
+
+/// The params the overlay's template declares, rebuilt when the overlay
+/// switches template or skin.
+fn custom_overlay_params(ui: Ui, custom_id: String) -> AnyView {
+    let read_id = custom_id.clone();
+    dynamic(
+        move || {
+            let template = ui.settings.with(|s| {
+                s.overlays
+                    .custom
+                    .iter()
+                    .find(|c| c.id == read_id)
+                    .map(|c| c.template.clone())
+                    .unwrap_or_default()
+            });
+            let skin = ui
+                .custom_overlay_skins
+                .with(|m| m.get(&read_id).map(|(sk, _)| sk.clone()))
+                .unwrap_or_else(|| ui.skin.get());
+            let external = ui.external_templates.get();
+            // Pointers, so editing a param (a settings change) keeps the panel.
+            (
+                template,
+                Arc::as_ptr(&skin) as usize,
+                Arc::as_ptr(&external) as usize,
+            )
+        },
+        move |(template, _, _)| {
+            let (skin, external) = nana_ui::runtime::view::untrack(|| {
+                (
+                    ui.custom_overlay_skins
+                        .with(|m| m.get(&custom_id).map(|(sk, _)| sk.clone()))
+                        .unwrap_or_else(|| ui.skin.get()),
+                    ui.external_templates.get(),
+                )
+            });
+            let spec = nanatype_theme::resolve_template(template, &skin, Some(&*external))
+                .map(|r| Arc::new(r.spec.clone()))?;
+            let panel = crate::ui::param_controls::overlay_view(*ui, &custom_id, spec)?;
+            Some(widget(
+                Stack::column(0.0)
+                    .padding_step(
+                        crate::ui::kit::inset::step::CARD,
+                        crate::ui::kit::inset::step::CARD,
+                    )
+                    .width(LengthSpec::Fill),
+            )
+            .children(panel))
+        },
+    )
+    .into_any()
 }
 
 fn custom_overlays_section(ui: Ui) -> AnyView {

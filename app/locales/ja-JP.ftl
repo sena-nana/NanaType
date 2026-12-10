@@ -89,6 +89,8 @@ package-data-unprotected = 署名の保護対象外
 # Shared skin parameter controls
 skin-params-title = スキンのオプション
 skin-params-hint = このスキンが用意した外観の設定です。スキン全体に適用されます。
+overlay-params-title = テンプレートの設定
+overlay-params-hint = このテンプレートが用意した設定です。このオーバーレイだけに適用され、変更はすぐ保存されます。
 skin-params-default = デフォルト
 skin-params-invalid-number = 数値を入力してください
 skin-params-out-of-range = { $min }～{ $max } の範囲で指定してください

@@ -89,6 +89,8 @@ package-data-unprotected = 未受签名保护
 # Shared skin parameter controls
 skin-params-title = 皮肤参数
 skin-params-hint = 由皮肤提供的外观选项，对整套皮肤生效
+overlay-params-title = 模板参数
+overlay-params-hint = 由模板提供的选项，只对这个叠加层生效，改动立即保存
 skin-params-default = 默认
 skin-params-invalid-number = 请输入数字
 skin-params-out-of-range = 需在 { $min }–{ $max } 之间

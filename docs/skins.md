@@ -921,7 +921,7 @@ surface = "primary"
 
 ### 让用户调整模板：`[params]` 与 `{ param = "…" }`
 
-模板可以像皮肤一样声明 `[params.<id>]`（`number` / `color` / `bool` / `enum` / `text`），用户在叠加层设置里调整。除了在文字和条件里读 `param.<id>`，几乎任何外观字段都能直接写成 `{ param = "<id>" }`，跟随参数取值：字号、间距、圆角、尺寸、`max_items`、跑马灯速度等。
+模板可以像皮肤一样声明 `[params.<id>]`（`number` / `color` / `bool` / `enum` / `text`，可用 `order`、`group`、`[presets]` 排序分组），用户在「设置 → 外观与播放 → 窗口」里该自定义叠加层下的「模板参数」中调整，改动立即保存到这个叠加层。除了在文字和条件里读 `param.<id>`，几乎任何外观字段都能直接写成 `{ param = "<id>" }`，跟随参数取值：字号、间距、圆角、尺寸、`max_items`、跑马灯速度等。
 
 ```toml
 [params.size]

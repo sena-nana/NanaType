@@ -32,6 +32,7 @@ type = "number"
 default = 56
 min = 24
 max = 120
+step = 1
 name = { zh-CN = "数字字号", zh-TW = "數字字號", en-US = "Number size", ja-JP = "数字のサイズ" }
 
 [root]

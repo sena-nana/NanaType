@@ -8,12 +8,14 @@ overscan = 10.0
 
 [params.label]
 type = "text"
+order = 1
 default = "感谢支持"
 allow_empty = true
 name = { zh-CN = "标签", zh-TW = "標籤", en-US = "Label", ja-JP = "ラベル" }
 
 [params.speed]
 type = "number"
+order = 2
 default = 80
 min = 10
 max = 400
@@ -23,18 +25,22 @@ name = { zh-CN = "滚动速度", zh-TW = "捲動速度", en-US = "Scroll speed",
 
 [params.size]
 type = "number"
+order = 3
 default = 17
 min = 12
 max = 40
+step = 1
 name = { zh-CN = "字号", zh-TW = "字號", en-US = "Text size", ja-JP = "文字サイズ" }
 
 [params.rightward]
 type = "bool"
+order = 4
 default = false
 name = { zh-CN = "向右滚动", zh-TW = "向右捲動", en-US = "Scroll rightward", ja-JP = "右へスクロール" }
 
 [params.show_avatar]
 type = "bool"
+order = 5
 default = true
 name = { zh-CN = "显示头像", zh-TW = "顯示頭像", en-US = "Show avatars", ja-JP = "アイコンを表示" }
 

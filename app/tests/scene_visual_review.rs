@@ -1289,6 +1289,76 @@ fn render_all_scenes_for_visual_review() {
         }
     });
 
+    // 6g. Settings → Look → Windows: a custom overlay's template params, and
+    // flipping one writes it to that overlay's settings.
+    run_capture("12f_settings_overlay_params", || {
+        let mut s = common::compact_settings();
+        let mut cfg = SceneOverlayConfig {
+            id: "ticker".to_owned(),
+            label: "支持者跑马灯".to_owned(),
+            template: TEMPLATE_TICKER.to_owned(),
+            ..SceneOverlayConfig::default()
+        };
+        cfg.overlay.visible = true;
+        cfg.overlay
+            .template_params
+            .insert("speed".to_owned(), nanatype_model::ParamValue::Number(120.0));
+        s.overlays.custom.push(cfg);
+        let ui = Ui::new(Arc::new(s), halo_loaded.skin.clone(), Locale::ZhCn);
+        ui.settings_ui.page.set(settings::Page::LookPlayback);
+        ui.settings_ui.subtab.set(3);
+        let mut session = common::session()
+            .scale(SCALE)
+            .locale(Locale::ZhCn)
+            .mount(920, 3400, move || settings::settings_window(ui));
+        capture_frame(
+            &mut session,
+            ui,
+            2_000,
+            2_000,
+            "12f_settings_overlay_params",
+            [0.95, 0.96, 0.98, 1.0],
+        );
+        let dump = session.accessibility_dump();
+        for label in ["滚动速度", "向右滚动", "显示头像", "120 px/s"] {
+            assert!(
+                dump.iter().any(|n| n.label.as_deref() == Some(label)),
+                "overlay params: `{label}` missing"
+            );
+        }
+        let switch = common::maybe_keyed(&session, "overlay-param-rightward")
+            .or_else(|| {
+                dump.iter()
+                    .filter(|n| n.role == "switch")
+                    .find(|n| {
+                        n.agent_path
+                            .as_deref()
+                            .is_some_and(|p| p.contains("overlay-params-ticker"))
+                    })
+                    .cloned()
+            })
+            .expect("a switch in the overlay's params");
+        let panel_before = common::maybe_keyed(&session, "overlay-params-ticker")
+            .expect("params panel")
+            .id;
+        let b = switch.bounds;
+        session
+            .click_xy(b.x + b.width / 2.0, b.y + b.height / 2.0)
+            .unwrap();
+        session.flush().unwrap();
+        let msgs = common::take_msgs(&mut session);
+        common::apply_ui_msgs(ui, msgs);
+        session.flush().unwrap();
+        let params = ui.settings.with_untracked(|s| s.overlays.custom[0].overlay.template_params.clone());
+        assert_eq!(params.get("speed"), Some(&nanatype_model::ParamValue::Number(120.0)));
+        assert_eq!(params.len(), 2, "one switch flipped: {params:?}");
+        // The panel stays mounted while its values change.
+        assert_eq!(
+            common::maybe_keyed(&session, "overlay-params-ticker").map(|n| n.id),
+            Some(panel_before)
+        );
+    });
+
     // 6b. Schema 4 explicit `[templates."nanatype.dialogue"]` override in display_window
     run_capture("11b_schema4_dialogue_override", || {
         let mut skin = (*night_loaded.skin).clone();

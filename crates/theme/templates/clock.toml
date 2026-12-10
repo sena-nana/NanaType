@@ -32,6 +32,7 @@ type = "number"
 default = 44
 min = 20
 max = 120
+step = 1
 name = { zh-CN = "时间字号", zh-TW = "時間字號", en-US = "Time size", ja-JP = "時間のサイズ" }
 
 [root]

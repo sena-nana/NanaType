@@ -41,7 +41,7 @@ pub use pipeline::{
 mod package;
 mod params;
 pub use params::{
-    EnumOption, MAX_PARAMS, ParamCheck, ParamError, ParamGroup, ParamGroupListing, ParamSite,
+    EnumOption, MAX_PARAMS, ParamCheck, ParamError, ParamGroup, ParamGroupListing, ParamSet, ParamSite,
     ParamSpec, ParamType, PresetSpec, Resolved, coerce_values, resolve as resolve_params,
     retain_valid as retain_valid_params, text_len,
 };
