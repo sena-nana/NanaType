@@ -198,6 +198,7 @@ impl App {
                     self.notice(text.clone(), true);
                 }
                 self.ui.status.links.edit(|s| s.obs = link);
+                self.sync_obs_scene();
             }
             ObsUpdate::Scene(scene) => {
                 let before = self
@@ -215,6 +216,7 @@ impl App {
                 let link = self.obs_link_state();
                 self.ui.status.links.edit(|s| s.obs = link);
                 self.publish_obs_sizes();
+                self.sync_obs_scene();
             }
             ObsUpdate::Scenes(scenes) => self.ui.status.obs.edit(|s| s.scenes = scenes),
             ObsUpdate::Refused(comment) => {
@@ -257,6 +259,7 @@ impl App {
         let link = self.obs_link_state();
         self.ui.status.links.edit(|s| s.obs = link);
         self.stamp_obs_sizes();
+        self.sync_obs_scene();
     }
 
     /// Recompute each output's live OBS bounding-box size into `RuntimeOutputSizes`.

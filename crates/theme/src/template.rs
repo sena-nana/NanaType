@@ -33,6 +33,12 @@ pub const TEMPLATE_GIFT_ALERT: &str = "nanatype.gift_alert";
 pub const TEMPLATE_GOAL_BAR: &str = "nanatype.goal_bar";
 pub const TEMPLATE_VOTE: &str = "nanatype.vote";
 pub const TEMPLATE_SONG_QUEUE: &str = "nanatype.song_queue";
+pub const TEMPLATE_COUNTER: &str = "nanatype.counter";
+pub const TEMPLATE_COUNTDOWN: &str = "nanatype.countdown";
+pub const TEMPLATE_CLOCK: &str = "nanatype.clock";
+pub const TEMPLATE_TODO: &str = "nanatype.todo";
+pub const TEMPLATE_CAPTIONS: &str = "nanatype.captions";
+pub const TEMPLATE_SUPPORTERS: &str = "nanatype.supporters";
 
 pub const MAX_TEMPLATES_PER_PACKAGE: usize = 16;
 pub const MAX_TEMPLATE_NODES: usize = 128;
@@ -54,6 +60,7 @@ pub enum BindingNamespace {
     Overlay,
     Chat,
     Clock,
+    Stream,
 }
 
 impl BindingNamespace {
@@ -70,6 +77,7 @@ impl BindingNamespace {
             "overlay" => Self::Overlay,
             "chat" => Self::Chat,
             "clock" => Self::Clock,
+            "stream" => Self::Stream,
             _ => return None,
         })
     }
@@ -266,12 +274,37 @@ pub fn host_binding_kind(path: &str) -> Option<BindingKind> {
         "chat.vote.total" | "chat.vote.remaining_ms" | "chat.vote.option_count"
         | "chat.song_count" => Some(BindingKind::Number),
         "chat.now_song.avatar" => Some(BindingKind::Image),
+        // keywords counted in danmaku
+        "chat.keywords" => Some(BindingKind::List),
+        "chat.has_keywords" => Some(BindingKind::Bool),
+        "chat.keyword_total" => Some(BindingKind::Number),
         p if p.starts_with("chat.") => chat_slot_kind(p),
 
         // wall clock and session time
         "clock.time" | "clock.time_seconds" | "clock.date" => Some(BindingKind::String),
         "clock.hour" | "clock.minute" | "clock.second" | "clock.weekday" | "clock.unix_ms"
         | "clock.session_ms" => Some(BindingKind::Number),
+
+        // stream widgets, captions and OBS
+        "stream.todos" => Some(BindingKind::List),
+        "stream.counter.label" | "stream.countdown.label" | "stream.caption.text"
+        | "stream.obs.scene" => Some(BindingKind::String),
+        "stream.counter.value"
+        | "stream.countdown.remaining_ms"
+        | "stream.countdown.total_ms"
+        | "stream.todo_count"
+        | "stream.todo_done" => Some(BindingKind::Number),
+        "stream.countdown.progress" | "stream.todo_progress" => Some(BindingKind::Progress),
+        "stream.countdown.active"
+        | "stream.countdown.running"
+        | "stream.countdown.paused"
+        | "stream.countdown.done"
+        | "stream.countdown.has_label"
+        | "stream.counter.has_label"
+        | "stream.has_todos"
+        | "stream.caption.active"
+        | "stream.caption.partial"
+        | "stream.obs.connected" => Some(BindingKind::Bool),
         _ => None,
     }
 }
@@ -2033,6 +2066,30 @@ pub fn builtin_templates() -> &'static BTreeMap<String, TemplateSpec> {
             TEMPLATE_SONG_QUEUE.into(),
             builtin_toml_template(include_str!("../templates/song_queue.toml")),
         );
+        map.insert(
+            TEMPLATE_COUNTER.into(),
+            builtin_toml_template(include_str!("../templates/counter.toml")),
+        );
+        map.insert(
+            TEMPLATE_COUNTDOWN.into(),
+            builtin_toml_template(include_str!("../templates/countdown.toml")),
+        );
+        map.insert(
+            TEMPLATE_CLOCK.into(),
+            builtin_toml_template(include_str!("../templates/clock.toml")),
+        );
+        map.insert(
+            TEMPLATE_TODO.into(),
+            builtin_toml_template(include_str!("../templates/todo.toml")),
+        );
+        map.insert(
+            TEMPLATE_CAPTIONS.into(),
+            builtin_toml_template(include_str!("../templates/captions.toml")),
+        );
+        map.insert(
+            TEMPLATE_SUPPORTERS.into(),
+            builtin_toml_template(include_str!("../templates/supporters.toml")),
+        );
         map
     })
 }
@@ -2718,7 +2775,7 @@ mod tests {
     #[test]
     fn builtin_templates_all_validate_cleanly() {
         let templates = builtin_templates();
-        assert_eq!(templates.len(), 9);
+        assert_eq!(templates.len(), 15);
         let empty = BTreeMap::new();
         for (id, spec) in templates {
             let mut diags = Vec::new();

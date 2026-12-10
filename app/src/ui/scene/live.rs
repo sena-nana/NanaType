@@ -8,6 +8,7 @@ use std::sync::Arc;
 use nanatype_blive::chat::Guard;
 
 use super::interact::{ChatLine, Interaction, SongRequest, VoteScene};
+use super::stream::StreamState;
 use crate::chat::{ChatKind, ChatMessage, Platform};
 
 /// How long `chat.gift.fresh` and friends stay true after the event.
@@ -84,8 +85,9 @@ fn civil(days: i64) -> (i64, u32, u32) {
     (yoe + era * 400 + i64::from(m <= 2), m, d)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ChatItemKind {
+    #[default]
     Message,
     SuperChat,
     Gift,
@@ -107,7 +109,7 @@ impl ChatItemKind {
 }
 
 /// One chat event as templates see it (`item.*` inside `chat.*` lists).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct ChatSceneItem {
     pub seq: u64,
     /// The platform's message id (Super Chats are taken down by it).
@@ -182,6 +184,17 @@ pub struct ChatSceneState {
     pub songs: Arc<Vec<SongRequest>>,
     /// The request being played.
     pub now_song: Option<SongRequest>,
+    /// How many danmaku held each counted keyword this session.
+    pub keywords: Arc<Vec<KeywordCount>>,
+    /// The counter, countdown, to-do list, captions and OBS scene.
+    pub stream: Arc<StreamState>,
+}
+
+/// A keyword counted in danmaku.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct KeywordCount {
+    pub word: String,
+    pub count: u64,
 }
 
 impl ChatSceneState {
@@ -243,6 +256,10 @@ pub struct ChatSceneTracker {
     supporters: VecDeque<ChatSceneItem>,
     messages: VecDeque<ChatSceneItem>,
     interaction: Interaction,
+    keywords: Vec<KeywordCount>,
+    stream: StreamState,
+    /// When the last finished caption leaves, unix milliseconds.
+    caption_until: Option<u64>,
     dirty: bool,
 }
 
@@ -282,6 +299,14 @@ impl ChatSceneTracker {
                     return;
                 }
                 self.state.message_count += 1;
+                if !self.keywords.is_empty() {
+                    let lower = text.to_lowercase();
+                    for k in &mut self.keywords {
+                        if lower.contains(&k.word.to_lowercase()) {
+                            k.count += 1;
+                        }
+                    }
+                }
                 let key = if message.user.uid.is_empty() {
                     &message.user.name
                 } else {
@@ -402,12 +427,72 @@ impl ChatSceneTracker {
     pub fn reset_stats(&mut self) {
         let pinned = std::mem::take(&mut self.superchats);
         let interaction = std::mem::take(&mut self.interaction);
+        let mut keywords = std::mem::take(&mut self.keywords);
+        for k in &mut keywords {
+            k.count = 0;
+        }
+        let stream = std::mem::take(&mut self.stream);
+        let caption_until = self.caption_until;
         *self = Self {
             superchats: pinned,
             interaction,
+            keywords,
+            stream,
+            caption_until,
             dirty: true,
             ..Self::default()
         };
+    }
+
+    /// The words to count; a word kept from before keeps its count.
+    pub fn set_keywords(&mut self, words: Vec<String>) {
+        if self.keywords.iter().map(|k| &k.word).eq(words.iter()) {
+            return;
+        }
+        let old = std::mem::take(&mut self.keywords);
+        self.keywords = words
+            .into_iter()
+            .map(|word| {
+                let count = old.iter().find(|k| k.word == word).map_or(0, |k| k.count);
+                KeywordCount { word, count }
+            })
+            .collect();
+        self.dirty = true;
+    }
+
+    /// Change the counter, countdown, to-do list or OBS scene; `f` says
+    /// whether it changed.
+    pub fn stream(&mut self, f: impl FnOnce(&mut StreamState) -> bool) -> bool {
+        let changed = f(&mut self.stream);
+        self.dirty |= changed;
+        changed
+    }
+
+    pub fn stream_state(&self) -> &StreamState {
+        &self.stream
+    }
+
+    /// Dictation said `text`; a finished line stays `linger_ms` after it.
+    pub fn caption(&mut self, text: &str, partial: bool, now_unix_ms: u64, linger_ms: u64) {
+        let text = text.trim();
+        if text.is_empty() && partial {
+            return;
+        }
+        self.caption_until = (!partial).then_some(now_unix_ms + linger_ms);
+        if self.stream.caption != text || self.stream.caption_partial != partial {
+            self.stream.caption = text.to_owned();
+            self.stream.caption_partial = partial;
+            self.dirty = true;
+        }
+    }
+
+    /// Something on screen counts down by the second.
+    pub fn ticking(&self, now_unix_ms: u64) -> bool {
+        self.stream.countdown.running(now_unix_ms) || self.caption_until.is_some()
+    }
+
+    pub fn vote_open(&self) -> bool {
+        self.interaction.vote.as_ref().is_some_and(|v| v.open)
     }
 
     /// A vote is open and closes by itself.
@@ -456,6 +541,11 @@ impl ChatSceneTracker {
             self.dirty = true;
         }
         self.dirty |= self.interaction.expire(now_unix_ms);
+        if self.caption_until.is_some_and(|end| end <= now_unix_ms) {
+            self.caption_until = None;
+            self.stream.caption.clear();
+            self.dirty = true;
+        }
         if !std::mem::take(&mut self.dirty) {
             return None;
         }
@@ -471,6 +561,12 @@ impl ChatSceneTracker {
             self.state.songs = Arc::new(it.songs.clone());
         }
         self.state.now_song = it.now_song.clone();
+        if *self.state.keywords != self.keywords {
+            self.state.keywords = Arc::new(self.keywords.clone());
+        }
+        if *self.state.stream != self.stream {
+            self.state.stream = Arc::new(self.stream.clone());
+        }
         Some(Arc::new(self.state.clone()))
     }
 }
@@ -623,4 +719,29 @@ mod tests {
         assert_eq!((t.hour, t.minute, t.second), (21, 5, 9));
         assert_eq!(t.weekday, 4);
     }
+
+    #[test]
+    fn keywords_count_danmaku_and_captions_fade() {
+        let mut t = ChatSceneTracker::default();
+        t.set_keywords(vec!["草".into(), "www".into()]);
+        t.push(&message(1, ChatKind::Text, "草草草 WWW"), None, 0, true);
+        t.push(&message(2, ChatKind::Text, "草"), None, 0, true);
+        t.push(&message(3, ChatKind::Text, "草"), None, 0, false);
+        let s = t.snapshot(0).unwrap();
+        let counts: Vec<_> = s.keywords.iter().map(|k| (k.word.as_str(), k.count)).collect();
+        assert_eq!(counts, [("草", 2), ("www", 1)]);
+        t.set_keywords(vec!["www".into()]);
+        assert_eq!(t.snapshot(0).unwrap().keywords[0].count, 1);
+        t.reset_stats();
+        assert_eq!(t.snapshot(0).unwrap().keywords[0].count, 0);
+
+        t.caption("你好", true, 1_000, 5_000);
+        assert!(t.snapshot(1_000).unwrap().stream.caption_partial);
+        t.caption("你好世界", false, 2_000, 5_000);
+        assert!(t.ticking(2_000));
+        assert_eq!(t.snapshot(6_000).unwrap().stream.caption, "你好世界");
+        assert_eq!(t.snapshot(7_000).unwrap().stream.caption, "");
+        assert!(!t.ticking(7_000));
+    }
+
 }

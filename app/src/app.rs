@@ -393,7 +393,7 @@ impl App {
         self.load_sounds();
         self.apply_services();
         self.audio_levels();
-        self.sync_song_config();
+        self.sync_interaction();
         self.scene_tick();
         if let Some(tray) = &mut self.shell.tray {
             tray.relabel(&I18N, locale);
@@ -704,7 +704,7 @@ impl App {
         let prev = std::mem::replace(&mut self.settings, next);
         let sections = SettingsSections::diff(&prev, &self.settings);
         if prev.interaction != self.settings.interaction {
-            self.sync_song_config();
+            self.sync_interaction();
         }
 
         if sections.contains(SettingsSections::HOTKEYS) {
@@ -1354,11 +1354,31 @@ impl App {
         let now = crate::clock::unix_of(crate::clock::now_ms());
         let cfg = &self.settings.interaction;
         let (title, options, secs) = (cfg.vote_title.clone(), cfg.vote_option_list(), cfg.vote_secs);
+        let msg = match msg {
+            M::ToggleVote if self.session.chat_scene.vote_open() => M::EndVote,
+            M::ToggleVote => M::StartVote,
+            other => other,
+        };
+        if matches!(msg, M::ToggleCountdown | M::ResetCountdown) {
+            if self.session.chat_scene.stream(|s| {
+                if msg == M::ToggleCountdown {
+                    s.countdown.toggle(now);
+                } else {
+                    s.countdown.reset();
+                }
+                true
+            }) {
+                self.publish_chat_scene();
+                self.scene_tick();
+            }
+            return;
+        }
         if msg == M::StartVote && options.len() < 2 {
             self.notice(self.ui.now_t("interact-vote-need-options"), true);
             return;
         }
         let changed = self.session.chat_scene.interact(|i| match msg {
+            M::ToggleVote | M::ToggleCountdown | M::ResetCountdown => false,
             M::StartVote => {
                 i.start_vote(title, options, now, secs);
                 true
@@ -1377,26 +1397,92 @@ impl App {
         }
     }
 
-    /// How song requests are taken, from settings.
-    fn sync_song_config(&mut self) {
+    /// Song request rules, counted keywords, the counter, the countdown's
+    /// length and the to-do list, from settings.
+    fn sync_interaction(&mut self) {
         let cfg = &self.settings.interaction;
         let next = crate::ui::scene::interact::SongConfig {
             enabled: cfg.songs_enabled,
             keyword: cfg.song_keyword.clone(),
+            cancel_keyword: cfg.song_cancel_keyword.clone(),
             per_user: cfg.song_per_user,
             cap: cfg.song_cap,
         };
-        self.session.chat_scene.interact(|i| {
+        let keywords = cfg.keyword_list();
+        let todos: Vec<crate::ui::scene::stream::TodoScene> = cfg
+            .todos
+            .iter()
+            .map(|t| crate::ui::scene::stream::TodoScene {
+                text: t.text.clone(),
+                done: t.done,
+            })
+            .collect();
+        let (label, value) = (cfg.counter_label.clone(), cfg.counter_value);
+        let (cd_label, cd_ms) = (cfg.countdown_label.clone(), u64::from(cfg.countdown_secs) * 1000);
+        let tracker = &mut self.session.chat_scene;
+        tracker.interact(|i| {
             i.config = next;
             false
         });
+        tracker.set_keywords(keywords);
+        tracker.stream(|s| {
+            let before = s.clone();
+            s.counter_label = label;
+            s.counter = value;
+            if *s.todos != todos {
+                s.todos = Arc::new(todos);
+            }
+            s.countdown.label = cd_label;
+            s.countdown.set_total(cd_ms);
+            *s != before
+        });
+        self.publish_chat_scene();
+    }
+
+    /// Dictation stopped: a caption still being heard is done.
+    pub(super) fn end_caption(&mut self) {
+        let s = self.session.chat_scene.stream_state();
+        if s.caption_partial {
+            let text = s.caption.clone();
+            self.speech_caption(&text, false);
+        }
+    }
+
+    /// The OBS program scene, for `stream.obs.*`.
+    pub(super) fn sync_obs_scene(&mut self) {
+        let (connected, scene) = self.ui.status.obs.with_untracked(|o| {
+            (
+                matches!(o.status, nanatype_obs::ObsStatus::Connected),
+                o.scene.as_ref().map(|s| s.name.clone()).unwrap_or_default(),
+            )
+        });
+        let changed = self.session.chat_scene.stream(|s| {
+            let changed = s.obs_connected != connected || s.obs_scene != scene;
+            s.obs_connected = connected;
+            s.obs_scene = scene;
+            changed
+        });
+        if changed {
+            self.publish_chat_scene();
+        }
+    }
+
+    /// Dictation heard `text`, for `stream.caption.*`.
+    pub(super) fn speech_caption(&mut self, text: &str, partial: bool) {
+        let now = crate::clock::unix_of(crate::clock::now_ms());
+        let linger = u64::from(self.settings.interaction.caption_secs.max(1)) * 1000;
+        self.session.chat_scene.caption(text, partial, now, linger);
+        self.publish_chat_scene();
+        self.scene_tick();
     }
 
     /// Move the clock, the Super Chat pins and a timed vote on, then come back
     /// on the next whole second while a custom overlay or a timed vote needs it.
     fn scene_tick(&mut self) {
+        let wall = crate::clock::unix_of(crate::clock::now_ms());
         let needed = !self.settings.overlays.custom.is_empty()
-            || self.session.chat_scene.vote_timed();
+            || self.session.chat_scene.vote_timed()
+            || self.session.chat_scene.ticking(wall);
         if !needed || self.session.scene_tick {
             return;
         }
@@ -1639,6 +1725,11 @@ impl App {
             | GlobalAction::NextCharacter
             | GlobalAction::PrevCharacter
             | GlobalAction::NextProfile
+            | GlobalAction::ToggleVote
+            | GlobalAction::NextSong
+            | GlobalAction::ToggleCountdown
+            | GlobalAction::CounterUp
+            | GlobalAction::CounterDown
             | GlobalAction::Character(_) => {
                 if let Some(msg) = action.message() {
                     self.update(msg);

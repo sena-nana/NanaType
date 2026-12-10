@@ -182,6 +182,21 @@ fn chat_list_rows(c: &ChatSceneState, path: &str) -> Arc<Vec<(String, ItemContex
                 (format!("s{}", s.seq), ItemContext::Generic(row))
             })
             .collect(),
+        "chat.keywords" => (0..c.keywords.len())
+            .map(|i| {
+                let row = super::context::keyword_row(&c.keywords, i);
+                (format!("k{i}"), ItemContext::Generic(row))
+            })
+            .collect(),
+        "stream.todos" => c
+            .stream
+            .todos
+            .iter()
+            .enumerate()
+            .map(|(i, t)| {
+                (format!("t{i}"), ItemContext::Generic(super::context::todo_row(t, i)))
+            })
+            .collect(),
         _ => Vec::new(),
     })
 }
@@ -1495,7 +1510,7 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                     },
                 )
                 .into_any(),
-                BindingNamespace::Chat => dynamic(
+                BindingNamespace::Chat | BindingNamespace::Stream => dynamic(
                     move || {
                         let path = bind_path.clone();
                         ctx_list

@@ -857,7 +857,7 @@ radius = 12.0   # 1–32 logical pixels
 
 ## Schema 4：通用设计系统与场景模板
 
-自 Schema 4（`schema = 4`）起，皮肤可通过 `[design_system]` 提供通用视觉语义令牌，供所有内置场景模板（`nanatype.dialogue`、`nanatype.history`、`nanatype.lyrics`、`nanatype.now_playing`、`nanatype.superchat_board`、`nanatype.gift_alert`、`nanatype.goal_bar`、`nanatype.vote`、`nanatype.song_queue`）与第三方扩展模板共同复用；原有 `[dialogue]`、`[history]` 仍完全兼容，Schema 3 皮肤也会在加载时自动降级映射出一套 `design_system`。
+自 Schema 4（`schema = 4`）起，皮肤可通过 `[design_system]` 提供通用视觉语义令牌，供所有内置场景模板（`nanatype.dialogue`、`nanatype.history`、`nanatype.lyrics`、`nanatype.now_playing`、`nanatype.superchat_board`、`nanatype.gift_alert`、`nanatype.goal_bar`、`nanatype.vote`、`nanatype.song_queue`、`nanatype.supporters`、`nanatype.counter`、`nanatype.countdown`、`nanatype.clock`、`nanatype.todo`、`nanatype.captions`）与第三方扩展模板共同复用；原有 `[dialogue]`、`[history]` 仍完全兼容，Schema 3 皮肤也会在加载时自动降级映射出一套 `design_system`。
 
 ```toml
 [design_system.palette]
@@ -939,16 +939,29 @@ surface = "primary"
 | `chat.songs` | 列表 | 排队中的点歌，先到先播；`item.index`、`song`、`user`、`avatar`、`has_avatar` |
 | `chat.now_song.song`、`chat.now_song.user`、`chat.now_song.avatar` | 文本 / 图片 | 正在播放的点歌 |
 | `chat.song_count`、`chat.has_songs`、`chat.has_now_song` | 数字 / 布尔 | 队列长度与状态 |
+| `chat.keywords` | 列表 | 弹幕关键词计数；`item.index`、`word`、`count`、`share`（占全部关键词命中的比例）、`leading` |
+| `chat.has_keywords`、`chat.keyword_total` | 布尔 / 数字 | 是否设置了关键词、命中总数 |
+| `stream.counter.label`、`stream.counter.value`、`stream.counter.has_label` | 文本 / 数字 / 布尔 | 主播手动计数器（如死亡次数） |
+| `stream.countdown.label`、`stream.countdown.remaining_ms`、`stream.countdown.total_ms`、`stream.countdown.progress` | 文本 / 数字 / 进度 | 倒计时；`progress` 从 1 走到 0 |
+| `stream.countdown.active`、`running`、`paused`、`done`、`has_label` | 布尔 | 已开始 / 进行中 / 暂停 / 时间到 / 有名称 |
+| `stream.todos` | 列表 | 待办清单；`item.index`、`text`、`done` |
+| `stream.has_todos`、`stream.todo_count`、`stream.todo_done`、`stream.todo_progress` | 布尔 / 数字 / 进度 | 清单状态与完成比例 |
+| `stream.caption.text`、`stream.caption.active`、`stream.caption.partial` | 文本 / 布尔 | 语音输入的实时字幕；`partial` 为仍在识别 |
+| `stream.obs.connected`、`stream.obs.scene` | 布尔 / 文本 | OBS 连接状态与当前节目场景名 |
 | `clock.time`、`clock.time_seconds`、`clock.date` | 文本 | 本地时间 `21:05`、`21:05:09`、`2026-12-10` |
 | `clock.hour`、`clock.minute`、`clock.second`、`clock.weekday` | 数字 | 星期按 ISO：1 为周一，7 为周日 |
 | `clock.session_ms` | 数字 | NanaType 已运行的毫秒数，配合 `{clock.session_ms\|mm:ss}` 显示开播计时 |
 
 `chat.*` 列表的 `item.*` 字段：`user`、`avatar`（图片）、`has_avatar`、`text`、`has_text`、`kind`（`superchat` / `gift` / `member` / `paid` / `message`）、`platform`、`amount`（现成标签，如 `¥30`、`小心心 ×10`、`1月`、`100 Bits`）、`gift`、`num`、`price`（元）、`tier`（醒目留言色阶 1–6）、`guard`（1 总督、2 提督、3 舰长）、`remaining_ms` 与 `remaining`（醒目留言剩余置顶时间，1→0，可直接绑定进度条）、`fresh`。
 
-弹幕投票与点歌在「设置 → 弹幕与历史 → 互动」里配置和操作：填好标题和选项（用 `/` 分隔，最多 9 个）后点「开始投票」，观众发送序号（`1`、`２`、`#3`）或选项文字即可投票，每人一票、改投以最后一次为准；设了时长会自动结束。开启点歌后，以关键词开头的弹幕（默认「点歌 歌名」）进入队列，同名歌曲不重复，每人排队数与队列上限可调；主播点「播放下一首」把队首移到 `chat.now_song`。清零本场统计不会影响投票和点歌队列。
+弹幕投票与点歌在「设置 → 弹幕与历史 → 互动」里配置和操作：填好标题和选项（用 `/` 分隔，最多 9 个）后点「开始投票」，观众发送序号（`1`、`２`、`#3`）或选项文字即可投票，每人一票、改投以最后一次为准；设了时长会自动结束。开启点歌后，以关键词开头的弹幕（默认「点歌 歌名」）进入队列，同名歌曲不重复，每人排队数与队列上限可调；主播点「播放下一首」把队首移到 `chat.now_song`。观众发送取消关键词（默认「取消点歌」）可撤回自己最近点的一首。清零本场统计不会影响投票和点歌队列，但会把关键词计数归零。
+
+同一页还有计数器、弹幕关键词、倒计时、待办清单和字幕停留时间；计数器、待办与倒计时长度会保存在设置里。「快捷键 → 直播互动」可以绑定开始/结束投票、下一首、开始/暂停倒计时和计数器 ±1。
+
+`stream.obs.scene` 可以让组件只在某个 OBS 场景出现，例如 `when = "stream.obs.scene == 聊天"`；需要先在「直播与扩展」里连上 OBS。
 
 上舰的 `amount` 是 `舰长`、`提督 ×3月` 这样的标签。进度条除了固定的 `max`，还可以用 `max_bind` 从绑定读取上限，例如 `max_bind = "param.goal"`。
 
-内置的 `nanatype.superchat_board`（醒目留言板）、`nanatype.gift_alert`（礼物感谢弹窗）和 `nanatype.goal_bar`（目标进度条）、`nanatype.vote`（弹幕投票）和 `nanatype.song_queue`（点歌队列）都是用这些绑定写成的，源码在 `crates/theme/templates/`，可作为自制模板的起点。时钟和置顶进度只在配置了自定义叠加层时每秒刷新一次，并且只有用到它们的节点会随之重绘。
+内置的 `nanatype.superchat_board`（醒目留言板）、`nanatype.gift_alert`（礼物感谢弹窗）和 `nanatype.goal_bar`（目标进度条）、`nanatype.vote`（弹幕投票）和 `nanatype.song_queue`（点歌队列）、`nanatype.supporters`（最近支持）、`nanatype.counter`（计数器）、`nanatype.countdown`（倒计时）、`nanatype.clock`（时钟）、`nanatype.todo`（待办清单）和 `nanatype.captions`（语音字幕）都是用这些绑定写成的，源码在 `crates/theme/templates/`，可作为自制模板的起点。时钟和置顶进度只在配置了自定义叠加层时每秒刷新一次，并且只有用到它们的节点会随之重绘。
 
 包清单（`package.toml`）还支持声明 `capabilities = ["template"]`（附带 `templates.toml` 模板包）以及 `[lua]` 中的 `components`、`bindings`，使第三方面板与自定义组件能与任意皮肤的设计系统无缝融合。

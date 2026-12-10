@@ -405,6 +405,16 @@ fn profile_rows(ui: Ui) -> Row {
     )
 }
 
+/// Live controls for votes, songs, the countdown and the counter
+/// (Danmaku & History › Interaction), listed in their own section.
+const STREAM_ACTIONS: [GlobalAction; 5] = [
+    GlobalAction::ToggleVote,
+    GlobalAction::NextSong,
+    GlobalAction::ToggleCountdown,
+    GlobalAction::CounterUp,
+    GlobalAction::CounterDown,
+];
+
 pub(super) fn hotkeys(ui: Ui) -> AnyView {
     let rows = |actions: Vec<Shortcut>| -> Vec<Row> {
         actions
@@ -415,10 +425,11 @@ pub(super) fn hotkeys(ui: Ui) -> AnyView {
     let global = rows(
         GlobalAction::ALL
             .into_iter()
-            .filter(|a| !CHARACTER_CYCLE.contains(a))
+            .filter(|a| !CHARACTER_CYCLE.contains(a) && !STREAM_ACTIONS.contains(a))
             .map(Shortcut::Global)
             .collect(),
     );
+    let stream = rows(STREAM_ACTIONS.into_iter().map(Shortcut::Global).collect());
     let input = |chat: bool| {
         rows(
             InputKey::ALL
@@ -430,6 +441,7 @@ pub(super) fn hotkeys(ui: Ui) -> AnyView {
     };
     crate::ui::kit::sections((
         section(ui, "hotkeys-global", global),
+        section(ui, "hotkeys-stream", stream),
         section(ui, "hotkeys-local", input(false)),
         section(ui, "hotkeys-chat", input(true)),
         jump_section(

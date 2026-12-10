@@ -14,7 +14,8 @@ use nanatype_theme::{
 };
 
 use super::interact::{SongRequest, VoteScene};
-use super::live::{ChatSceneItem, ChatSceneState, ClockSceneState};
+use super::live::{ChatSceneItem, ChatSceneState, ClockSceneState, KeywordCount};
+use super::stream::{StreamState, TodoScene};
 
 /// A context value read only when a binding asks for it, so a node tracks
 /// the signals it actually uses (the clock ticks every second).
@@ -448,6 +449,9 @@ pub fn eval_binding(path: &BindingPath, ctx: &SceneEvalCtx<'_>) -> BindingValue 
 
         other if other.starts_with("chat.") => eval_chat(other, ctx),
         other if other.starts_with("clock.") => eval_clock(other, ctx.clock.get()),
+        other if other.starts_with("stream.") => {
+            eval_stream(other, &ctx.chat.get().stream, ctx.clock.get().unix_ms)
+        }
 
         other => {
             if let Some(param_id) = path.param_id() {
@@ -549,6 +553,8 @@ fn eval_chat(path: &str, ctx: &SceneEvalCtx<'_>) -> BindingValue {
         "has_songs" | "songs" => BindingValue::Bool(!chat.songs.is_empty()),
         "song_count" => n(chat.songs.len() as u64),
         "has_now_song" => BindingValue::Bool(chat.now_song.is_some()),
+        "has_keywords" | "keywords" => BindingValue::Bool(!chat.keywords.is_empty()),
+        "keyword_total" => n(chat.keywords.iter().map(|k| k.count).sum()),
         "superchat_count" => n(chat.superchat_count),
         "superchat_total" => BindingValue::Number(chat.superchat_total),
         "gift_count" => n(chat.gift_count),
@@ -669,6 +675,74 @@ pub fn song_row(s: &SongRequest, index: usize) -> BTreeMap<String, BindingValue>
         .into_iter()
         .map(|f| (f.to_owned(), song_field(s, f, index)))
         .collect()
+}
+
+/// One counted keyword as a list row: `index`, `word`, `count`, `share`
+/// (of all keyword hits) and `leading`.
+pub fn keyword_row(all: &[KeywordCount], i: usize) -> BTreeMap<String, BindingValue> {
+    let k = &all[i];
+    let total: u64 = all.iter().map(|k| k.count).sum();
+    let top = all.iter().map(|k| k.count).max().unwrap_or(0);
+    let lead = top > 0 && k.count == top && all.iter().filter(|o| o.count == top).count() == 1;
+    BTreeMap::from([
+        ("index".to_owned(), BindingValue::Number((i + 1) as f64)),
+        ("word".to_owned(), BindingValue::String(k.word.clone())),
+        ("label".to_owned(), BindingValue::String(k.word.clone())),
+        ("count".to_owned(), BindingValue::Number(k.count as f64)),
+        (
+            "share".to_owned(),
+            BindingValue::Number(if total == 0 {
+                0.0
+            } else {
+                k.count as f64 / total as f64
+            }),
+        ),
+        ("leading".to_owned(), BindingValue::Bool(lead)),
+    ])
+}
+
+/// One to-do as a list row: `index`, `text`, `done`.
+pub fn todo_row(t: &TodoScene, i: usize) -> BTreeMap<String, BindingValue> {
+    BTreeMap::from([
+        ("index".to_owned(), BindingValue::Number((i + 1) as f64)),
+        ("text".to_owned(), BindingValue::String(t.text.clone())),
+        ("done".to_owned(), BindingValue::Bool(t.done)),
+    ])
+}
+
+fn eval_stream(path: &str, s: &StreamState, now: u64) -> BindingValue {
+    let c = &s.countdown;
+    let todo_total = s.todos.len();
+    match path.strip_prefix("stream.").unwrap_or("") {
+        "counter.label" => BindingValue::String(s.counter_label.clone()),
+        "counter.has_label" => BindingValue::Bool(!s.counter_label.trim().is_empty()),
+        "counter.value" => BindingValue::Number(s.counter as f64),
+        "countdown.label" => BindingValue::String(c.label.clone()),
+        "countdown.has_label" => BindingValue::Bool(!c.label.trim().is_empty()),
+        "countdown.remaining_ms" => BindingValue::Number(c.remaining_ms(now) as f64),
+        "countdown.total_ms" => BindingValue::Number(c.total_ms as f64),
+        "countdown.progress" => BindingValue::Number(c.progress(now)),
+        "countdown.active" => BindingValue::Bool(c.started),
+        "countdown.running" => BindingValue::Bool(c.running(now)),
+        "countdown.paused" => {
+            BindingValue::Bool(c.started && !c.running(now) && !c.done(now))
+        }
+        "countdown.done" => BindingValue::Bool(c.done(now)),
+        "todos" | "has_todos" => BindingValue::Bool(todo_total > 0),
+        "todo_count" => BindingValue::Number(todo_total as f64),
+        "todo_done" => BindingValue::Number(s.todo_done() as f64),
+        "todo_progress" => BindingValue::Number(if todo_total == 0 {
+            0.0
+        } else {
+            s.todo_done() as f64 / todo_total as f64
+        }),
+        "caption.text" => BindingValue::String(s.caption.clone()),
+        "caption.active" => BindingValue::Bool(!s.caption.is_empty()),
+        "caption.partial" => BindingValue::Bool(s.caption_partial),
+        "obs.connected" => BindingValue::Bool(s.obs_connected),
+        "obs.scene" => BindingValue::String(s.obs_scene.clone()),
+        _ => BindingValue::None,
+    }
 }
 
 fn eval_clock(path: &str, clock: &ClockSceneState) -> BindingValue {

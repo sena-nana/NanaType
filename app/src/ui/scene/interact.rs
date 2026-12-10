@@ -54,6 +54,8 @@ pub struct SongRequest {
 pub struct SongConfig {
     pub enabled: bool,
     pub keyword: String,
+    /// A viewer sending this takes back their latest request.
+    pub cancel_keyword: String,
     pub per_user: u32,
     pub cap: u32,
 }
@@ -63,6 +65,7 @@ impl Default for SongConfig {
         Self {
             enabled: false,
             keyword: "点歌".into(),
+            cancel_keyword: "取消点歌".into(),
             per_user: 1,
             cap: 30,
         }
@@ -167,6 +170,14 @@ impl Interaction {
         let cfg = &self.config;
         if !cfg.enabled {
             return false;
+        }
+        let cancel = cfg.cancel_keyword.trim();
+        if !cancel.is_empty() && text == cancel {
+            let Some(at) = self.songs.iter().rposition(|s| s.user_key == line.user_key) else {
+                return false;
+            };
+            self.songs.remove(at);
+            return true;
         }
         let Some(song) = song_title(text, &cfg.keyword) else {
             return false;
@@ -297,6 +308,7 @@ mod tests {
             keyword: "点歌".into(),
             per_user: 1,
             cap: 3,
+            ..SongConfig::default()
         };
         assert!(i.take(line(2, "a", "点歌 晴天")));
         assert!(!i.take(line(3, "a", "点歌 稻香")), "one each");
@@ -318,4 +330,19 @@ mod tests {
         assert!(i.clear_songs());
         assert!(i.now_song.is_none());
     }
+
+    #[test]
+    fn a_viewer_can_take_back_their_latest_request() {
+        let mut i = Interaction::default();
+        i.config.enabled = true;
+        i.config.per_user = 0;
+        assert!(i.take(line(1, "a", "点歌 晴天")));
+        assert!(i.take(line(2, "b", "点歌 稻香")));
+        assert!(i.take(line(3, "a", "点歌 Lemon")));
+        assert!(!i.take(line(4, "c", "取消点歌")));
+        assert!(i.take(line(5, "a", "取消点歌")));
+        let left: Vec<_> = i.songs.iter().map(|s| s.song.as_str()).collect();
+        assert_eq!(left, ["晴天", "稻香"]);
+    }
+
 }

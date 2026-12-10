@@ -3,6 +3,7 @@
 
 pub mod context;
 pub mod interact;
+pub mod stream;
 pub mod live;
 pub mod renderer;
 

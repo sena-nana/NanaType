@@ -387,6 +387,12 @@ fn custom_overlay_template_options(ui: Ui) -> Vec<(String, String)> {
         nanatype_theme::TEMPLATE_GOAL_BAR.to_owned(),
         nanatype_theme::TEMPLATE_VOTE.to_owned(),
         nanatype_theme::TEMPLATE_SONG_QUEUE.to_owned(),
+        nanatype_theme::TEMPLATE_SUPPORTERS.to_owned(),
+        nanatype_theme::TEMPLATE_COUNTER.to_owned(),
+        nanatype_theme::TEMPLATE_COUNTDOWN.to_owned(),
+        nanatype_theme::TEMPLATE_CLOCK.to_owned(),
+        nanatype_theme::TEMPLATE_TODO.to_owned(),
+        nanatype_theme::TEMPLATE_CAPTIONS.to_owned(),
     ];
     ui.skin.with_untracked(|sk| {
         for id in sk.templates.keys() {

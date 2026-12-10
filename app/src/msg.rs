@@ -50,6 +50,14 @@ pub enum GlobalAction {
     PrevCharacter,
     NextProfile,
     ToggleLyrics,
+    /// Start a danmaku vote, or end the one running.
+    ToggleVote,
+    /// Play the next song request.
+    NextSong,
+    /// Start, pause or resume the countdown.
+    ToggleCountdown,
+    CounterUp,
+    CounterDown,
     /// Quick phrase `n` (Settings › Assets), inserted or sent like its menu
     /// item. Not in [`Self::ALL`]: phrases come and go with the settings.
     Phrase(usize),
@@ -62,7 +70,7 @@ pub enum GlobalAction {
 
 impl GlobalAction {
     /// The fixed actions, in the order the Hotkeys page lists them.
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 22] = [
         Self::Summon,
         Self::QuickInput,
         Self::ShowChat,
@@ -80,6 +88,11 @@ impl GlobalAction {
         Self::NextCharacter,
         Self::PrevCharacter,
         Self::NextProfile,
+        Self::ToggleVote,
+        Self::NextSong,
+        Self::ToggleCountdown,
+        Self::CounterUp,
+        Self::CounterDown,
     ];
 
     /// Whether the action brings the input window forward. On Windows the
@@ -114,6 +127,11 @@ impl GlobalAction {
             Self::NextCharacter => "hotkeys-next-character",
             Self::PrevCharacter => "hotkeys-prev-character",
             Self::NextProfile => "hotkeys-next-profile",
+            Self::ToggleVote => "hotkeys-toggle-vote",
+            Self::NextSong => "hotkeys-next-song",
+            Self::ToggleCountdown => "hotkeys-toggle-countdown",
+            Self::CounterUp => "hotkeys-counter-up",
+            Self::CounterDown => "hotkeys-counter-down",
             Self::Phrase(_) => "assets-phrase-hotkey",
             Self::Character(_) => "general-character-hotkey",
             Self::Profile(_) => "profile-hotkey",
@@ -182,6 +200,13 @@ impl GlobalAction {
                 s.general.select_character(i)
             })),
             Self::NextProfile => Msg::Profile(ProfileMsg::Next),
+            Self::ToggleVote => Msg::Interact(InteractMsg::ToggleVote),
+            Self::NextSong => Msg::Interact(InteractMsg::NextSong),
+            Self::ToggleCountdown => Msg::Interact(InteractMsg::ToggleCountdown),
+            Self::CounterUp => Msg::Edit(Box::new(|s: &mut Settings| s.interaction.bump_counter(1))),
+            Self::CounterDown => {
+                Msg::Edit(Box::new(|s: &mut Settings| s.interaction.bump_counter(-1)))
+            }
             _ => return None,
         })
     }
@@ -206,6 +231,11 @@ impl GlobalAction {
             Self::NextCharacter => h.next_character.as_ref(),
             Self::PrevCharacter => h.prev_character.as_ref(),
             Self::NextProfile => h.next_profile.as_ref(),
+            Self::ToggleVote => h.toggle_vote.as_ref(),
+            Self::NextSong => h.next_song.as_ref(),
+            Self::ToggleCountdown => h.toggle_countdown.as_ref(),
+            Self::CounterUp => h.counter_up.as_ref(),
+            Self::CounterDown => h.counter_down.as_ref(),
             Self::Phrase(i) => s.assets.phrases.get(i)?.hotkey.as_ref(),
             Self::Character(i) => s.general.characters.get(i)?.hotkey.as_ref(),
             Self::Profile(i) => s.hotkeys.profiles.get(i)?.hotkey.as_ref(),
@@ -258,6 +288,11 @@ impl GlobalAction {
             Self::NextCharacter => &mut h.next_character,
             Self::PrevCharacter => &mut h.prev_character,
             Self::NextProfile => &mut h.next_profile,
+            Self::ToggleVote => &mut h.toggle_vote,
+            Self::NextSong => &mut h.next_song,
+            Self::ToggleCountdown => &mut h.toggle_countdown,
+            Self::CounterUp => &mut h.counter_up,
+            Self::CounterDown => &mut h.counter_down,
             Self::Phrase(_) | Self::Character(_) | Self::Profile(_) => {
                 unreachable!("handled above")
             }
@@ -537,6 +572,11 @@ pub enum InteractMsg {
     NextSong,
     RemoveSong(u64),
     ClearSongs,
+    /// Start a vote, or end the one running.
+    ToggleVote,
+    /// Start, pause or resume the countdown.
+    ToggleCountdown,
+    ResetCountdown,
 }
 
 pub enum LyricsMsg {

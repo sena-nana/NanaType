@@ -193,7 +193,7 @@ fn subtabs_switch_within_merged_pages() {
         (Page::TypingHotkeys, 2),
         (Page::LookPlayback, 4),
         (Page::AssetsVoice, 2),
-        (Page::DanmakuHistory, 3),
+        (Page::DanmakuHistory, 4),
         (Page::StreamExtend, 4),
     ] {
         assert_eq!(page.subtabs().len(), expected_tabs);

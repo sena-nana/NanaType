@@ -1,0 +1,134 @@
+# Built-in `nanatype.counter`: the streamer's counter (deaths, wins…) and,
+# below it, how often chat said each counted keyword. Driven from Settings →
+# Danmaku & History → Interaction, or the Stream interaction hotkeys.
+
+name = { zh-CN = "计数器", zh-TW = "計數器", en-US = "Counter", ja-JP = "カウンター" }
+description = { zh-CN = "大号显示手动计数（如死亡次数），可附带弹幕关键词统计", zh-TW = "大字顯示手動計數（如死亡次數），可附帶彈幕關鍵詞統計", en-US = "A big manual count (deaths, wins…) with optional chat keyword counts", ja-JP = "手動カウント（デス数など）を大きく表示し、コメントのキーワード集計も添えられます" }
+default_size = [320.0, 340.0]
+overscan = 10.0
+
+[params.show_counter]
+type = "bool"
+default = true
+name = { zh-CN = "显示计数器", zh-TW = "顯示計數器", en-US = "Show the counter", ja-JP = "カウンターを表示" }
+
+[params.show_keywords]
+type = "bool"
+default = true
+name = { zh-CN = "显示关键词统计", zh-TW = "顯示關鍵詞統計", en-US = "Show keyword counts", ja-JP = "キーワード集計を表示" }
+
+[presets.counter]
+name = { zh-CN = "只显示计数", zh-TW = "只顯示計數", en-US = "Counter only", ja-JP = "カウントのみ" }
+order = 1
+values = { show_counter = true, show_keywords = false }
+
+[presets.keywords]
+name = { zh-CN = "只显示关键词", zh-TW = "只顯示關鍵詞", en-US = "Keywords only", ja-JP = "キーワードのみ" }
+order = 2
+values = { show_counter = false, show_keywords = true }
+
+[root]
+kind = "box"
+id = "counter_card"
+surface = "primary"
+
+[root.layout]
+width = "fill"
+height = "fill"
+padding = [16.0, 14.0, 16.0, 14.0]
+
+[root.child]
+kind = "column"
+id = "counter_stack"
+gap = 10.0
+
+[root.child.layout]
+width = "fill"
+height = "fill"
+
+[[root.child.children]]
+kind = "column"
+id = "counter_main"
+when = "param.show_counter"
+gap = 2.0
+align = "center"
+
+[root.child.children.layout]
+width = "fill"
+
+[[root.child.children.children]]
+kind = "text"
+id = "counter_label"
+when = "stream.counter.has_label"
+text = "{stream.counter.label}"
+role = "meta"
+color = "text_muted"
+align = "center"
+max_lines = 1
+ellipsis = true
+
+[[root.child.children.children]]
+kind = "text"
+id = "counter_value"
+text = "{stream.counter.value|int}"
+role = "heading"
+size = 56.0
+align = "center"
+
+[[root.child.children]]
+kind = "list"
+id = "counter_keywords"
+when = { all = ["param.show_keywords", "chat.has_keywords"] }
+bind = "chat.keywords"
+gap = 6.0
+max_items = 8
+
+[root.child.children.layout]
+width = "fill"
+flex_grow = 1.0
+clip = true
+
+[root.child.children.item]
+kind = "column"
+id = "counter_kw"
+gap = 3.0
+
+[root.child.children.item.layout]
+width = "fill"
+
+[[root.child.children.item.children]]
+kind = "row"
+id = "counter_kw_head"
+gap = 8.0
+align = "center"
+
+[root.child.children.item.children.layout]
+width = "fill"
+
+[[root.child.children.item.children.children]]
+kind = "text"
+id = "counter_kw_word"
+text = "{item.word}"
+role = "body"
+max_lines = 1
+ellipsis = true
+
+[root.child.children.item.children.children.layout]
+flex_grow = 1.0
+flex_shrink = 1.0
+
+[[root.child.children.item.children.children]]
+kind = "text"
+id = "counter_kw_count"
+text = "{item.count|int}"
+role = "meta"
+color = "accent"
+
+[[root.child.children.item.children]]
+kind = "progress"
+id = "counter_kw_bar"
+value = "item.share"
+thickness = 5.0
+
+[root.child.children.item.children.layout]
+width = "fill"

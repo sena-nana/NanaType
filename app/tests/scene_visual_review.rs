@@ -30,7 +30,7 @@ use nanatype_settings::{
 use nanatype_theme::{
     Anchor, AxisAlign, BindingPath, ColorRole, JustifyContent, NodeLayout, PositionMode,
     ProgressVariant, RevealBindingMode, SizeSpec, Skin, SkinRegistry, SurfaceRole,
-    TEMPLATE_DIALOGUE, TEMPLATE_LYRICS, TEMPLATE_NOW_PLAYING, TEMPLATE_SUPERCHAT_BOARD, TEMPLATE_GIFT_ALERT, TEMPLATE_GOAL_BAR, TEMPLATE_SONG_QUEUE, TEMPLATE_VOTE,
+    TEMPLATE_DIALOGUE, TEMPLATE_LYRICS, TEMPLATE_NOW_PLAYING, TEMPLATE_SUPERCHAT_BOARD, TEMPLATE_GIFT_ALERT, TEMPLATE_GOAL_BAR, TEMPLATE_SONG_QUEUE, TEMPLATE_VOTE, TEMPLATE_CAPTIONS, TEMPLATE_CLOCK, TEMPLATE_COUNTDOWN, TEMPLATE_COUNTER, TEMPLATE_SUPPORTERS, TEMPLATE_TODO,
     TemplateNode, TemplateSpec, TextAlign, TextRole, TextTemplate, ThemeColor, resolve_template,
 };
 use std::collections::{BTreeMap, HashMap};
@@ -1048,6 +1048,106 @@ fn render_all_scenes_for_visual_review() {
         });
     }
 
+    // 6g. Counter, countdown, clock, to-do list, captions and supporters.
+    let stream_state = || {
+        use nanatype::ui::scene::live::{ChatItemKind, ChatSceneItem, ChatSceneState, KeywordCount};
+        use nanatype::ui::scene::stream::{Countdown, StreamState, TodoScene};
+        let now = 1_796_907_909_000_u64;
+        let todo = |text: &str, done: bool| TodoScene {
+            text: text.to_owned(),
+            done,
+        };
+        let sup = |seq: u64, kind: ChatItemKind, user: &str, amount: &str| ChatSceneItem {
+            seq,
+            kind,
+            user: user.to_owned(),
+            amount: amount.to_owned(),
+            ..ChatSceneItem::default()
+        };
+        let mut base = interaction_state(true);
+        base.keywords = Arc::new(vec![
+            KeywordCount { word: "草".into(), count: 128 },
+            KeywordCount { word: "666".into(), count: 64 },
+            KeywordCount { word: "晚安".into(), count: 12 },
+        ]);
+        base.supporters = Arc::new(vec![
+            sup(1, ChatItemKind::SuperChat, "夜猫子", "¥50"),
+            sup(2, ChatItemKind::Gift, "momo", "小花花 ×10"),
+            sup(3, ChatItemKind::Member, "星野ミナ", "舰长 ×1月"),
+            sup(4, ChatItemKind::Gift, "路过的旅人", "牛哇 ×3"),
+        ]);
+        base.superchat_total = 50.0;
+        base.gift_total = 13.0;
+        base.member_total = 138.0;
+        base.stream = Arc::new(StreamState {
+            counter_label: "死亡次数".into(),
+            counter: 23,
+            countdown: Countdown {
+                label: "休息结束".into(),
+                total_ms: 300_000,
+                ends_ms: Some(now + 187_000),
+                left_ms: 0,
+                started: true,
+            },
+            todos: Arc::new(vec![
+                todo("通关第三章", true),
+                todo("收集全部星星", false),
+                todo("挑战隐藏 Boss", false),
+            ]),
+            caption: "大家晚上好，今天我们来打第三章".into(),
+            caption_partial: false,
+            obs_connected: true,
+            obs_scene: "游戏".into(),
+        });
+        ChatSceneState { ..base }
+    };
+    for (name, template, skin, urls, expect) in [
+        ("11m_counter_night", TEMPLATE_COUNTER, night_loaded.skin.clone(), night_urls.clone(), &["死亡次数", "23", "草", "128"][..]),
+        ("11n_countdown_halo", TEMPLATE_COUNTDOWN, halo_loaded.skin.clone(), halo_urls.clone(), &["休息结束", "3:07"][..]),
+        ("11o_clock_night", TEMPLATE_CLOCK, night_loaded.skin.clone(), night_urls.clone(), &["2026-12-10", "已直播 1:00:00"][..]),
+        ("11p_todo_halo", TEMPLATE_TODO, halo_loaded.skin.clone(), halo_urls.clone(), &["今日目标", "1/3", "收集全部星星"][..]),
+        ("11q_captions_night", TEMPLATE_CAPTIONS, night_loaded.skin.clone(), night_urls.clone(), &["大家晚上好，今天我们来打第三章"][..]),
+        ("11r_supporters_halo", TEMPLATE_SUPPORTERS, halo_loaded.skin.clone(), halo_urls.clone(), &["感谢支持", "¥201", "舰长 ×1月"][..]),
+    ] {
+        run_capture(name, || {
+            use nanatype::ui::scene::live::ClockSceneState;
+            let mut s = common::compact_settings();
+            let mut overlay_cfg = SceneOverlayConfig {
+                id: "live".to_owned(),
+                label: "live".to_owned(),
+                template: template.to_owned(),
+                ..SceneOverlayConfig::default()
+            };
+            overlay_cfg.overlay.visible = true;
+            s.overlays.custom.push(overlay_cfg);
+            let ui = Ui::new(Arc::new(s), skin.clone(), Locale::ZhCn);
+            ui.custom_overlay_skins.set(Arc::new(HashMap::from([(
+                "live".to_owned(),
+                (skin.clone(), Arc::new(urls.clone())),
+            )])));
+            ui.chat_scene.set(Arc::new(stream_state()));
+            ui.clock_scene.set(ClockSceneState {
+                unix_ms: 1_796_907_909_000,
+                session_ms: 3_600_000,
+                offset_secs: 8 * 3600,
+            });
+            let resolved = resolve_template(template, &skin, None).unwrap();
+            let (w, h) = template_bounds(&resolved.spec);
+            let mut session = common::session()
+                .scale(SCALE)
+                .locale(Locale::ZhCn)
+                .mount(w, h, move || dialogue::custom_overlay_window(ui, "live".to_owned()));
+            capture_frame(&mut session, ui, 2_000, 2_000, name, studio_dark);
+            let dump = session.accessibility_dump();
+            for label in expect {
+                assert!(
+                    dump.iter().any(|n| n.label.as_deref() == Some(*label)),
+                    "{name}: `{label}` missing"
+                );
+            }
+        });
+    }
+
     // 6f. Settings → Danmaku & History → Interaction, with a vote running.
     run_capture("12e_settings_interaction", || {
         let mut s = common::compact_settings();
@@ -1055,14 +1155,26 @@ fn render_all_scenes_for_visual_review() {
         s.interaction.vote_options = "火锅 / 烧烤 / 寿司".to_owned();
         s.interaction.vote_secs = 90;
         s.interaction.songs_enabled = true;
+        s.interaction.keywords = "草 / 666 / 晚安".to_owned();
+        s.interaction.counter_value = 23;
+        s.interaction.countdown_label = "休息结束".to_owned();
+        s.interaction.todos = vec![
+            nanatype_settings::TodoItem { text: "通关第三章".into(), done: true },
+            nanatype_settings::TodoItem { text: "收集全部星星".into(), done: false },
+        ];
         let ui = Ui::new(Arc::new(s), halo_loaded.skin.clone(), Locale::ZhCn);
-        ui.chat_scene.set(Arc::new(interaction_state(true)));
+        ui.chat_scene.set(Arc::new(stream_state()));
+        ui.clock_scene.set(nanatype::ui::scene::live::ClockSceneState {
+            unix_ms: 1_796_907_909_000,
+            session_ms: 0,
+            offset_secs: 8 * 3600,
+        });
         ui.settings_ui.page.set(settings::Page::DanmakuHistory);
         ui.settings_ui.subtab.set(3);
         let mut session = common::session()
             .scale(SCALE)
             .locale(Locale::ZhCn)
-            .mount(920, 1300, move || settings::settings_window(ui));
+            .mount(920, 2900, move || settings::settings_window(ui));
         capture_frame(
             &mut session,
             ui,
@@ -1072,7 +1184,15 @@ fn render_all_scenes_for_visual_review() {
             [0.95, 0.96, 0.98, 1.0],
         );
         let dump = session.accessibility_dump();
-        for label in ["开始投票", "播放下一首", "正在播放：晴天 — 夜猫子", "1. 稻香 — momo"] {
+        for label in [
+            "开始投票",
+            "播放下一首",
+            "正在播放：晴天 — 夜猫子",
+            "1. 稻香 — momo",
+            "进行中 · 剩余 03:07",
+            "✓ 通关第三章",
+            "草 · 128   666 · 64   晚安 · 12",
+        ] {
             assert!(
                 dump.iter().any(|n| n.label.as_deref() == Some(label)),
                 "settings interaction: `{label}` missing"

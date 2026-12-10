@@ -1,0 +1,125 @@
+# Built-in `nanatype.supporters`: the latest paid events (Super Chats,
+# gifts, memberships), newest first, as a compact thank-you roll.
+
+name = { zh-CN = "最近支持", zh-TW = "最近支持", en-US = "Recent supporters", ja-JP = "最近のサポーター" }
+description = { zh-CN = "列出最近的醒目留言、礼物和上舰，附本场合计", zh-TW = "列出最近的醒目留言、禮物和上艦，附本場合計", en-US = "Lists the latest Super Chats, gifts and memberships with the session total", ja-JP = "最近のスパチャ・ギフト・メンバー加入と配信の合計を表示" }
+default_size = [340.0, 320.0]
+overscan = 10.0
+
+[params.title]
+type = "text"
+default = "感谢支持"
+name = { zh-CN = "标题", zh-TW = "標題", en-US = "Title", ja-JP = "タイトル" }
+
+[params.show_total]
+type = "bool"
+default = true
+name = { zh-CN = "显示本场合计", zh-TW = "顯示本場合計", en-US = "Show session total", ja-JP = "配信の合計を表示" }
+
+[params.show_avatar]
+type = "bool"
+default = true
+name = { zh-CN = "显示头像", zh-TW = "顯示頭像", en-US = "Show avatars", ja-JP = "アイコンを表示" }
+
+[root]
+kind = "box"
+id = "sup_panel"
+when = "chat.has_supporters"
+surface = "panel"
+
+[root.layout]
+width = "fill"
+height = "fill"
+padding = [14.0, 12.0, 14.0, 12.0]
+
+[root.child]
+kind = "column"
+id = "sup_stack"
+gap = 8.0
+
+[root.child.layout]
+width = "fill"
+height = "fill"
+
+[[root.child.children]]
+kind = "row"
+id = "sup_head"
+gap = 8.0
+align = "center"
+
+[root.child.children.layout]
+width = "fill"
+
+[[root.child.children.children]]
+kind = "text"
+id = "sup_title"
+text = "{param.title}"
+role = "heading"
+max_lines = 1
+ellipsis = true
+
+[root.child.children.children.layout]
+flex_grow = 1.0
+flex_shrink = 1.0
+
+[[root.child.children.children]]
+kind = "text"
+id = "sup_total"
+when = { all = ["param.show_total", "chat.revenue_total"] }
+text = "¥{chat.revenue_total|int}"
+role = "heading"
+color = "accent"
+
+[[root.child.children]]
+kind = "list"
+id = "sup_list"
+bind = "chat.supporters"
+gap = 6.0
+max_items = 6
+
+[root.child.children.layout]
+width = "fill"
+flex_grow = 1.0
+clip = true
+
+[root.child.children.item]
+kind = "row"
+id = "sup_row"
+gap = 10.0
+align = "center"
+
+[root.child.children.item.layout]
+width = "fill"
+
+[[root.child.children.item.children]]
+kind = "image"
+id = "sup_avatar"
+when = { all = ["param.show_avatar", "item.has_avatar"] }
+source = "bind:item.avatar"
+fit = "cover"
+radius = 999.0
+
+[root.child.children.item.children.layout]
+width = 28.0
+height = 28.0
+
+[[root.child.children.item.children]]
+kind = "text"
+id = "sup_user"
+text = "{item.user}"
+role = "body"
+size = 15.0
+max_lines = 1
+ellipsis = true
+
+[root.child.children.item.children.layout]
+flex_grow = 1.0
+flex_shrink = 1.0
+
+[[root.child.children.item.children]]
+kind = "text"
+id = "sup_amount"
+text = "{item.amount}"
+role = "meta"
+color = "accent"
+max_lines = 1
