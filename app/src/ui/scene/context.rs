@@ -509,12 +509,13 @@ fn eval_chat(path: &str, ctx: &SceneEvalCtx<'_>) -> BindingValue {
                 let slot = match name {
                     "gift" => &chat.last_gift,
                     "member" => &chat.last_member,
+                    "latest" => &chat.last_supporter,
                     _ => &chat.last_superchat,
                 };
                 (slot, f)
             })
     };
-    for name in ["gift", "member", "superchat"] {
+    for name in ["gift", "member", "superchat", "latest"] {
         if let Some((slot, f)) = latest(name) {
             return match slot {
                 Some(it) => chat_item_field(it, f, now),
@@ -531,6 +532,7 @@ fn eval_chat(path: &str, ctx: &SceneEvalCtx<'_>) -> BindingValue {
         "has_gift" => BindingValue::Bool(chat.last_gift.is_some()),
         "has_member" => BindingValue::Bool(chat.last_member.is_some()),
         "has_superchat" => BindingValue::Bool(chat.last_superchat.is_some()),
+        "has_latest" => BindingValue::Bool(chat.last_supporter.is_some()),
         "superchat_count" => n(chat.superchat_count),
         "superchat_total" => BindingValue::Number(chat.superchat_total),
         "gift_count" => n(chat.gift_count),

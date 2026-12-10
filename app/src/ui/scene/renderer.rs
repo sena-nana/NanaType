@@ -944,6 +944,7 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
             layout,
             value,
             max,
+            max_bind,
             variant,
             track_surface,
             fill_surface,
@@ -951,7 +952,19 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
         } => {
             let nl = layout.clone();
             let value_path = value.clone();
-            let max_val = (*max).max(1e-5);
+            let static_max = (*max).max(1e-5);
+            let max_path = max_bind.clone();
+            // Share of the bar to fill: value over the bound maximum, or the
+            // static `max` while that binding reads as nothing.
+            let frac_of = move |ec: &SceneEvalCtx<'_>| -> f32 {
+                let max_val = max_path
+                    .as_ref()
+                    .and_then(|p| eval_binding(p, ec).as_number())
+                    .filter(|m| m.is_finite() && *m > 0.0)
+                    .map_or(static_max, |m| m as f32);
+                (eval_binding(&value_path, ec).as_number().unwrap_or(0.0) as f32 / max_val)
+                    .clamp(0.0, 1.0)
+            };
             let thickness = *thickness;
             let ds = ctx.design_system.clone();
             let skin = ctx.input.skin.clone();
@@ -992,9 +1005,7 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                         },
                     ))
                     .bind(move |s: &mut Stack| {
-                        let frac = match ctx_bind.eval_now(|ec| eval_binding(&value_path, ec)) {
-                            v => (v.as_number().unwrap_or(0.0) as f32 / max_val).clamp(0.0, 1.0),
-                        };
+                        let frac = ctx_bind.eval_now(&frac_of);
                         let accent = ctx_bind.input.media.with(|m| m.cover_accent);
                         let surf = Surface::from_design_surface(
                             &skin_fill,
@@ -1047,12 +1058,7 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                     let ds_ring = ds.clone();
                     let skin_ring = skin.clone();
                     el = el.bind(move |s: &mut Stack| {
-                        let frac = (ctx_bind
-                            .eval_now(|ec| eval_binding(&value_path, ec))
-                            .as_number()
-                            .unwrap_or(0.0) as f32
-                            / max_val)
-                            .clamp(0.0, 1.0);
+                        let frac = ctx_bind.eval_now(&frac_of);
                         let accent = ctx_bind.input.media.with(|m| m.cover_accent);
                         let track_rgba = ds_ring.resolve_color_with_dynamic(
                             track_col_ref,

@@ -473,6 +473,8 @@ pub enum Msg {
     /// Once a second while a custom overlay is open: the clock and Super
     /// Chat pins move on.
     SceneTick,
+    /// Zero the live chat totals that `chat.*` bindings show.
+    ResetChatStats,
     /// Release paused output resources at their bounded deadline.
     OutputCleanup,
     /// A scheduled wake from the timer thread.

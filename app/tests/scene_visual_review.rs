@@ -30,7 +30,7 @@ use nanatype_settings::{
 use nanatype_theme::{
     Anchor, AxisAlign, BindingPath, ColorRole, JustifyContent, NodeLayout, PositionMode,
     ProgressVariant, RevealBindingMode, SizeSpec, Skin, SkinRegistry, SurfaceRole,
-    TEMPLATE_DIALOGUE, TEMPLATE_LYRICS, TEMPLATE_NOW_PLAYING, TEMPLATE_SUPERCHAT_BOARD,
+    TEMPLATE_DIALOGUE, TEMPLATE_LYRICS, TEMPLATE_NOW_PLAYING, TEMPLATE_SUPERCHAT_BOARD, TEMPLATE_GIFT_ALERT, TEMPLATE_GOAL_BAR,
     TemplateNode, TemplateSpec, TextAlign, TextRole, TextTemplate, ThemeColor, resolve_template,
 };
 use std::collections::{BTreeMap, HashMap};
@@ -292,6 +292,7 @@ fn render_all_scenes_for_visual_review() {
         &mut font_set,
     );
 
+    let avatar_url = cover_url.clone();
     let media = realistic_media(cover_url, &cover_bytes);
     let lyrics = realistic_lyrics();
 
@@ -640,6 +641,7 @@ fn render_all_scenes_for_visual_review() {
                                 },
                                 value: BindingPath::parse("plugin.studio.eq.peak").unwrap(),
                                 max: 1.0,
+                                max_bind: None,
                                 variant: ProgressVariant::Bar,
                                 track_surface: SurfaceRole::Track,
                                 fill_surface: SurfaceRole::Fill,
@@ -847,6 +849,119 @@ fn render_all_scenes_for_visual_review() {
                 assert!(
                     dump.iter().any(|n| n.label.as_deref() == Some(label)),
                     "{name}: `{label}` missing from the board"
+                );
+            }
+        });
+    }
+
+    // 6d. Thank-you alert and goal bar on a live session digest.
+    for (name, template, skin, urls, params) in [
+        (
+            "11e_gift_alert_night",
+            TEMPLATE_GIFT_ALERT,
+            night_loaded.skin.clone(),
+            night_urls.clone(),
+            vec![],
+        ),
+        (
+            "11f_gift_alert_halo",
+            TEMPLATE_GIFT_ALERT,
+            halo_loaded.skin.clone(),
+            halo_urls.clone(),
+            vec![],
+        ),
+        (
+            "11g_goal_bar_night",
+            TEMPLATE_GOAL_BAR,
+            night_loaded.skin.clone(),
+            night_urls.clone(),
+            vec![
+                ("title", nanatype_model::ParamValue::Text("新衣装目标".into())),
+                ("goal", nanatype_model::ParamValue::Number(2000.0)),
+            ],
+        ),
+        (
+            "11h_goal_bar_halo_members",
+            TEMPLATE_GOAL_BAR,
+            halo_loaded.skin.clone(),
+            halo_urls.clone(),
+            vec![
+                ("metric", nanatype_model::ParamValue::Text("members".into())),
+                ("goal", nanatype_model::ParamValue::Number(10.0)),
+            ],
+        ),
+    ] {
+        run_capture(name, || {
+            use nanatype::ui::scene::live::{
+                ChatItemKind, ChatSceneItem, ChatSceneState, ClockSceneState,
+            };
+            let mut s = common::compact_settings();
+            let mut overlay_cfg = SceneOverlayConfig {
+                id: "live".to_owned(),
+                label: "live".to_owned(),
+                template: template.to_owned(),
+                ..SceneOverlayConfig::default()
+            };
+            overlay_cfg.overlay.visible = true;
+            for (k, v) in params {
+                overlay_cfg.overlay.template_params.insert(k.to_owned(), v);
+            }
+            s.overlays.custom.push(overlay_cfg);
+            let ui = Ui::new(Arc::new(s), skin.clone(), Locale::ZhCn);
+            ui.custom_overlay_skins.set(Arc::new(HashMap::from([(
+                "live".to_owned(),
+                (skin.clone(), Arc::new(urls.clone())),
+            )])));
+            let now = 1_796_907_909_000_u64;
+            let member = ChatSceneItem {
+                seq: 12,
+                id: "m".into(),
+                kind: ChatItemKind::Member,
+                platform: "blivechat",
+                user: "星野ミナ".into(),
+                avatar: Some(avatar_url.clone()),
+                text: String::new(),
+                amount: "舰长".into(),
+                gift: String::new(),
+                num: 1,
+                price: 198.0,
+                tier: 0,
+                guard: 3,
+                at_ms: now - 2_000,
+                expires_ms: None,
+            };
+            ui.chat_scene.set(Arc::new(ChatSceneState {
+                last_member: Some(member.clone()),
+                last_supporter: Some(member),
+                superchat_total: 1180.0,
+                gift_total: 86.0,
+                member_total: 198.0,
+                member_count: 7,
+                message_count: 3421,
+                ..ChatSceneState::default()
+            }));
+            ui.clock_scene.set(ClockSceneState {
+                unix_ms: now,
+                session_ms: 0,
+                offset_secs: 8 * 3600,
+            });
+            let resolved = resolve_template(template, &skin, None).unwrap();
+            let (w, h) = template_bounds(&resolved.spec);
+            let mut session = common::session()
+                .scale(SCALE)
+                .locale(Locale::ZhCn)
+                .mount(w, h, move || dialogue::custom_overlay_window(ui, "live".to_owned()));
+            capture_frame(&mut session, ui, 2_000, 2_000, name, studio_dark);
+            let dump = session.accessibility_dump();
+            let expect: &[&str] = match name {
+                n if n.starts_with("11e") || n.starts_with("11f") => &["星野ミナ", "舰长", "THANK YOU!"],
+                "11g_goal_bar_night" => &["新衣装目标", "¥1464 / ¥2000"],
+                _ => &["GOAL", "7 / 10"],
+            };
+            for label in expect {
+                assert!(
+                    dump.iter().any(|n| n.label.as_deref() == Some(*label)),
+                    "{name}: `{label}` missing"
                 );
             }
         });

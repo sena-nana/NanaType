@@ -383,6 +383,8 @@ fn custom_overlay_template_options(ui: Ui) -> Vec<(String, String)> {
         nanatype_theme::TEMPLATE_DIALOGUE.to_owned(),
         nanatype_theme::TEMPLATE_HISTORY.to_owned(),
         nanatype_theme::TEMPLATE_SUPERCHAT_BOARD.to_owned(),
+        nanatype_theme::TEMPLATE_GIFT_ALERT.to_owned(),
+        nanatype_theme::TEMPLATE_GOAL_BAR.to_owned(),
     ];
     ui.skin.with_untracked(|sk| {
         for id in sk.templates.keys() {
@@ -742,6 +744,16 @@ fn custom_overlays_section(ui: Ui) -> AnyView {
     })
     .into_any();
 
+    let reset_btn = widget(
+        Button::new(ui.now_t("windows-custom-stats-reset"))
+            .kind(ButtonKind::Subtle)
+            .size(ControlSize::Small),
+    )
+    .on_cx(|_, _: &Activate, cx| {
+        cx.dispatch_program_all(Msg::ResetChatStats);
+    })
+    .into_any();
+
     let list_row = Row::inset(dynamic(
         move || {
             let ids: Vec<String> = ui
@@ -799,6 +811,12 @@ fn custom_overlays_section(ui: Ui) -> AnyView {
                 add_btn,
             ),
             list_row,
+            row(
+                ui,
+                "windows-custom-stats-row",
+                Some("windows-custom-stats-hint"),
+                reset_btn,
+            ),
         ],
     )
 }

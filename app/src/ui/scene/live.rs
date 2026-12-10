@@ -166,6 +166,8 @@ pub struct ChatSceneState {
     pub last_gift: Option<ChatSceneItem>,
     pub last_member: Option<ChatSceneItem>,
     pub last_superchat: Option<ChatSceneItem>,
+    /// The latest paid event of any kind (for thank-you alerts).
+    pub last_supporter: Option<ChatSceneItem>,
     pub superchat_count: u64,
     pub superchat_total: f64,
     pub gift_count: u64,
@@ -199,6 +201,21 @@ fn guard_level(guard: Guard) -> u8 {
         Guard::Governor => 1,
         Guard::Admiral => 2,
         Guard::Captain => 3,
+    }
+}
+
+/// `舰长`, or `提督 ×3月` for several months; Bilibili's own words.
+fn member_label(guard: Guard, num: u32, unit: &str) -> String {
+    let name = match guard {
+        Guard::Governor => "总督",
+        Guard::Admiral => "提督",
+        Guard::Captain => "舰长",
+        Guard::None => return format!("{num}{unit}"),
+    };
+    if num <= 1 {
+        name.to_owned()
+    } else {
+        format!("{name} ×{num}{unit}")
     }
 }
 
@@ -284,7 +301,7 @@ impl ChatSceneTracker {
                 self.state.superchat_total += *price as f64;
                 self.state.last_superchat = Some(it.clone());
                 push_capped(&mut self.superchats, it.clone(), SUPERCHATS_CAP);
-                push_capped(&mut self.supporters, it, SUPPORTERS_CAP);
+                self.support(it);
             }
             ChatKind::Gift { name, num, coin } => {
                 // Free gifts (silver seeds) would drown the paid ones.
@@ -304,14 +321,14 @@ impl ChatSceneTracker {
                 self.state.gift_count += 1;
                 self.state.gift_total += price;
                 self.state.last_gift = Some(it.clone());
-                push_capped(&mut self.supporters, it, SUPPORTERS_CAP);
+                self.support(it);
             }
             ChatKind::Member { num, unit, coin } => {
                 let price = *coin as f64 / 1000.0;
                 let it = item(
                     ChatItemKind::Member,
                     text,
-                    format!("{num}{unit}"),
+                    member_label(message.guard, *num, unit),
                     String::new(),
                     *num,
                     price,
@@ -320,7 +337,7 @@ impl ChatSceneTracker {
                 self.state.member_count += u64::from(*num.max(&1));
                 self.state.member_total += price;
                 self.state.last_member = Some(it.clone());
-                push_capped(&mut self.supporters, it, SUPPORTERS_CAP);
+                self.support(it);
             }
             ChatKind::GiftMemberships { count } => {
                 let it = item(
@@ -334,7 +351,7 @@ impl ChatSceneTracker {
                 );
                 self.state.member_count += u64::from(*count);
                 self.state.last_member = Some(it.clone());
-                push_capped(&mut self.supporters, it, SUPPORTERS_CAP);
+                self.support(it);
             }
             ChatKind::Paid { amount, .. } => {
                 let it = item(
@@ -346,11 +363,27 @@ impl ChatSceneTracker {
                     0.0,
                     0,
                 );
-                push_capped(&mut self.supporters, it, SUPPORTERS_CAP);
+                self.support(it);
             }
             ChatKind::Notice { .. } => return,
         }
         self.dirty = true;
+    }
+
+    fn support(&mut self, item: ChatSceneItem) {
+        self.state.last_supporter = Some(item.clone());
+        push_capped(&mut self.supporters, item, SUPPORTERS_CAP);
+    }
+
+    /// Start a new session: totals, counts and the latest events go back to
+    /// nothing. Super Chats still pinned in the room stay pinned.
+    pub fn reset_stats(&mut self) {
+        let pinned = std::mem::take(&mut self.superchats);
+        *self = Self {
+            superchats: pinned,
+            dirty: true,
+            ..Self::default()
+        };
     }
 
     /// Super Chats the room took down.
@@ -363,9 +396,11 @@ impl ChatSceneTracker {
         let before = self.superchats.len() + self.supporters.len();
         self.superchats.retain(|s| !gone(s));
         self.supporters.retain(|s| !gone(s));
-        if self.state.last_superchat.as_ref().is_some_and(gone) {
-            self.state.last_superchat = None;
-            self.dirty = true;
+        for slot in [&mut self.state.last_superchat, &mut self.state.last_supporter] {
+            if slot.as_ref().is_some_and(gone) {
+                *slot = None;
+                self.dirty = true;
+            }
         }
         if self.superchats.len() + self.supporters.len() != before {
             self.dirty = true;
@@ -504,9 +539,27 @@ mod tests {
         assert_eq!(s.messages.len(), 1);
         assert_eq!(s.supporters.len(), 2);
         assert_eq!(s.supporters[0].kind, ChatItemKind::Member);
+        assert_eq!(s.supporters[0].amount, "舰长");
+        assert_eq!(s.last_supporter.as_ref().unwrap().seq, 3);
         assert_eq!(s.last_gift.as_ref().unwrap().amount, "小花花 ×10");
         assert!(s.last_gift.as_ref().unwrap().fresh(ALERT_MS - 1));
         assert!(!s.last_gift.as_ref().unwrap().fresh(ALERT_MS));
+    }
+
+    #[test]
+    fn reset_zeroes_the_session_but_keeps_pinned_superchats() {
+        let mut t = ChatSceneTracker::default();
+        let gift = ChatKind::Gift { name: "花".into(), num: 1, coin: 5_000 };
+        t.push(&message(1, gift, ""), None, 0, true);
+        t.push(&message(2, ChatKind::SuperChat { price: 50 }, "pin"), None, 0, true);
+        t.push(&message(3, ChatKind::Text, "hi"), None, 0, true);
+        t.snapshot(0);
+        t.reset_stats();
+        let s = t.snapshot(1).unwrap();
+        assert_eq!(s.revenue_total(), 0.0);
+        assert_eq!((s.gift_count, s.superchat_count, s.message_count), (0, 0, 0));
+        assert!(s.last_supporter.is_none() && s.messages.is_empty() && s.supporters.is_empty());
+        assert_eq!(s.superchats.len(), 1, "the room still shows it");
     }
 
     #[test]

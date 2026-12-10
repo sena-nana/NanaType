@@ -29,6 +29,8 @@ pub const TEMPLATE_HISTORY: &str = "nanatype.history";
 pub const TEMPLATE_LYRICS: &str = "nanatype.lyrics";
 pub const TEMPLATE_NOW_PLAYING: &str = "nanatype.now_playing";
 pub const TEMPLATE_SUPERCHAT_BOARD: &str = "nanatype.superchat_board";
+pub const TEMPLATE_GIFT_ALERT: &str = "nanatype.gift_alert";
+pub const TEMPLATE_GOAL_BAR: &str = "nanatype.goal_bar";
 
 pub const MAX_TEMPLATES_PER_PACKAGE: usize = 16;
 pub const MAX_TEMPLATE_NODES: usize = 128;
@@ -237,9 +239,7 @@ pub fn host_binding_kind(path: &str) -> Option<BindingKind> {
         | "chat.has_gift"
         | "chat.has_member"
         | "chat.has_superchat"
-        | "chat.gift.fresh"
-        | "chat.member.fresh"
-        | "chat.superchat.fresh" => Some(BindingKind::Bool),
+        | "chat.has_latest" => Some(BindingKind::Bool),
         "chat.superchat_count"
         | "chat.superchat_total"
         | "chat.gift_count"
@@ -247,24 +247,8 @@ pub fn host_binding_kind(path: &str) -> Option<BindingKind> {
         | "chat.member_count"
         | "chat.member_total"
         | "chat.revenue_total"
-        | "chat.message_count"
-        | "chat.gift.num"
-        | "chat.gift.price"
-        | "chat.member.num"
-        | "chat.member.price"
-        | "chat.superchat.price"
-        | "chat.superchat.tier" => Some(BindingKind::Number),
-        "chat.gift.user"
-        | "chat.gift.name"
-        | "chat.gift.amount"
-        | "chat.member.user"
-        | "chat.member.amount"
-        | "chat.superchat.user"
-        | "chat.superchat.text"
-        | "chat.superchat.amount" => Some(BindingKind::String),
-        "chat.gift.avatar" | "chat.member.avatar" | "chat.superchat.avatar" => {
-            Some(BindingKind::Image)
-        }
+        | "chat.message_count" => Some(BindingKind::Number),
+        p if p.starts_with("chat.") => chat_slot_kind(p),
 
         // wall clock and session time
         "clock.time" | "clock.time_seconds" | "clock.date" => Some(BindingKind::String),
@@ -272,6 +256,24 @@ pub fn host_binding_kind(path: &str) -> Option<BindingKind> {
         | "clock.session_ms" => Some(BindingKind::Number),
         _ => None,
     }
+}
+
+/// `chat.gift.*`, `chat.member.*`, `chat.superchat.*` and `chat.latest.*`:
+/// the latest event of that kind, with the same fields as a chat list item.
+fn chat_slot_kind(path: &str) -> Option<BindingKind> {
+    let rest = path.strip_prefix("chat.")?;
+    let (slot, field) = rest.split_once('.')?;
+    if !matches!(slot, "gift" | "member" | "superchat" | "latest") {
+        return None;
+    }
+    Some(match field {
+        "user" | "text" | "amount" | "gift" | "kind" | "platform" => BindingKind::String,
+        "avatar" => BindingKind::Image,
+        "num" | "price" | "tier" | "guard" | "at_ms" | "remaining_ms" => BindingKind::Number,
+        "remaining" => BindingKind::Progress,
+        "fresh" | "has_avatar" | "has_text" => BindingKind::Bool,
+        _ => return None,
+    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -884,6 +886,10 @@ pub enum TemplateNode {
         value: BindingPath,
         #[serde(default = "default_one")]
         max: f32,
+        /// A binding that sets the full value at runtime (e.g. `param.goal`);
+        /// `max` applies while it reads as zero or nothing.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_bind: Option<BindingPath>,
         #[serde(default)]
         variant: ProgressVariant,
         #[serde(default = "default_track_surface")]
@@ -1753,9 +1759,22 @@ fn validate_node<'a>(
         TemplateNode::Progress {
             value,
             max,
+            max_bind,
             thickness,
             ..
         } => {
+            if let Some(bind) = max_bind {
+                match ctx.resolve_binding_kind(bind, inside_list) {
+                    Ok(kind) if kind.matches(BindingKind::Number) => {}
+                    Ok(kind) => out.push(SkinDiagnostic::error(
+                        format!("{prefix}.max_bind"),
+                        format!("binding `{bind}` has kind {kind:?}, expected number"),
+                    )),
+                    Err(err) => {
+                        out.push(SkinDiagnostic::error(format!("{prefix}.max_bind"), err))
+                    }
+                }
+            }
             match ctx.resolve_binding_kind(value, inside_list) {
                 Ok(kind) if kind.matches(BindingKind::Progress) => {}
                 Ok(kind) => out.push(SkinDiagnostic::error(
@@ -1979,6 +1998,14 @@ pub fn builtin_templates() -> &'static BTreeMap<String, TemplateSpec> {
         map.insert(
             TEMPLATE_SUPERCHAT_BOARD.into(),
             builtin_toml_template(include_str!("../templates/superchat_board.toml")),
+        );
+        map.insert(
+            TEMPLATE_GIFT_ALERT.into(),
+            builtin_toml_template(include_str!("../templates/gift_alert.toml")),
+        );
+        map.insert(
+            TEMPLATE_GOAL_BAR.into(),
+            builtin_toml_template(include_str!("../templates/goal_bar.toml")),
         );
         map
     })
@@ -2628,6 +2655,7 @@ fn builtin_now_playing_template() -> TemplateSpec {
                                         },
                                         value: BindingPath::parse("media.progress").unwrap(),
                                         max: 1.0,
+                                        max_bind: None,
                                         variant: ProgressVariant::Bar,
                                         track_surface: SurfaceRole::Track,
                                         fill_surface: SurfaceRole::Fill,
@@ -2664,7 +2692,7 @@ mod tests {
     #[test]
     fn builtin_templates_all_validate_cleanly() {
         let templates = builtin_templates();
-        assert_eq!(templates.len(), 5);
+        assert_eq!(templates.len(), 7);
         let empty = BTreeMap::new();
         for (id, spec) in templates {
             let mut diags = Vec::new();
@@ -2756,6 +2784,7 @@ mod tests {
                     layout: NodeLayout::default(),
                     value: BindingPath::parse("media.title").unwrap(),
                     max: 1.0,
+                    max_bind: None,
                     variant: ProgressVariant::Bar,
                     track_surface: SurfaceRole::Track,
                     fill_surface: SurfaceRole::Fill,

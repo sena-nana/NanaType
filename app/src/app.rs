@@ -1266,6 +1266,11 @@ impl App {
                 }
             }
             Msg::TrayErrorExpired(id) => self.tray_error_expired(id),
+            Msg::ResetChatStats => {
+                self.session.chat_scene.reset_stats();
+                self.publish_chat_scene();
+                self.notice(self.ui.now_t("windows-custom-stats-done"), false);
+            }
             Msg::SceneTick => {
                 self.session.scene_tick = false;
                 self.scene_tick();
