@@ -617,7 +617,7 @@ pub enum NameplatePlacement {
     ColumnEnd,
 }
 
-/// Which log a [`TemplateNode::MessageLog`] shows.
+/// Which log a [`TemplateNode::LogFrame`] shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LogFeed {
@@ -1085,10 +1085,10 @@ pub enum TemplateNode {
         #[serde(default)]
         layout: NodeLayout,
     },
-    /// The skin's scrolling message log: rows with avatars, names, times,
-    /// bubbles, replies and live events, entrance and fade, speaker groups,
-    /// search, styled by the skin's `[history]` section.
-    MessageLog {
+    /// The message log's frame: the skin's `[history]` margin, the window's
+    /// size report and the unlocked overlay's placeholder, for the rows of
+    /// `feed`. Every other `log_*` part draws inside one, in child order.
+    LogFrame {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         id: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1097,9 +1097,59 @@ pub enum TemplateNode {
         layout: NodeLayout,
         #[serde(default)]
         feed: LogFeed,
-        /// Offer the log's search field when the overlay is unlocked.
-        #[serde(default = "default_true")]
-        search: bool,
+        #[serde(default)]
+        children: Vec<TemplateNode>,
+    },
+    /// The log's panel (`[history.panel]`), holding its children.
+    LogPanel {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        when: Option<Condition>,
+        #[serde(default)]
+        layout: NodeLayout,
+        #[serde(default)]
+        children: Vec<TemplateNode>,
+    },
+    /// The log's still ornaments on one layer (`[[history.decor]]`).
+    LogDecor {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        when: Option<Condition>,
+        #[serde(default)]
+        layout: NodeLayout,
+        #[serde(default)]
+        layer: DecorLayer,
+    },
+    /// The log's title bar (`[history.title]`).
+    LogTitle {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        when: Option<Condition>,
+        #[serde(default)]
+        layout: NodeLayout,
+    },
+    /// The rows: avatars, names, times, bubbles, replies and live events,
+    /// entrance and fade, speaker groups, scrolling.
+    LogList {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        when: Option<Condition>,
+        #[serde(default)]
+        layout: NodeLayout,
+    },
+    /// The search button that unfolds into a field while the overlay is
+    /// unlocked.
+    LogSearch {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        when: Option<Condition>,
+        #[serde(default)]
+        layout: NodeLayout,
     },
 }
 
@@ -1151,7 +1201,12 @@ impl TemplateNode {
             | Self::DialogueTail { id, .. }
             | Self::DialogueContinue { id, .. }
             | Self::DialogueSweep { id, .. }
-            | Self::MessageLog { id, .. } => id.as_deref(),
+            | Self::LogFrame { id, .. }
+            | Self::LogPanel { id, .. }
+            | Self::LogDecor { id, .. }
+            | Self::LogTitle { id, .. }
+            | Self::LogList { id, .. }
+            | Self::LogSearch { id, .. } => id.as_deref(),
         }
     }
 
@@ -1183,7 +1238,12 @@ impl TemplateNode {
             | Self::DialogueTail { when, .. }
             | Self::DialogueContinue { when, .. }
             | Self::DialogueSweep { when, .. }
-            | Self::MessageLog { when, .. } => when.as_ref(),
+            | Self::LogFrame { when, .. }
+            | Self::LogPanel { when, .. }
+            | Self::LogDecor { when, .. }
+            | Self::LogTitle { when, .. }
+            | Self::LogList { when, .. }
+            | Self::LogSearch { when, .. } => when.as_ref(),
         }
     }
 
@@ -1215,7 +1275,12 @@ impl TemplateNode {
             | Self::DialogueTail { layout, .. }
             | Self::DialogueContinue { layout, .. }
             | Self::DialogueSweep { layout, .. }
-            | Self::MessageLog { layout, .. } => layout,
+            | Self::LogFrame { layout, .. }
+            | Self::LogPanel { layout, .. }
+            | Self::LogDecor { layout, .. }
+            | Self::LogTitle { layout, .. }
+            | Self::LogList { layout, .. }
+            | Self::LogSearch { layout, .. } => layout,
         }
     }
 }
@@ -1389,7 +1454,9 @@ fn collect_node_files<'a>(node: &'a TemplateNode, out: &mut Vec<(&'static str, &
         | TemplateNode::Overlay { children, .. }
         | TemplateNode::DialogueFrame { children, .. }
         | TemplateNode::DialogueSurface { children, .. }
-        | TemplateNode::DialogueContent { children, .. } => {
+        | TemplateNode::DialogueContent { children, .. }
+        | TemplateNode::LogFrame { children, .. }
+        | TemplateNode::LogPanel { children, .. } => {
             for c in children {
                 collect_node_files(c, out);
             }
@@ -1427,7 +1494,9 @@ fn collect_node_shaders<'a>(node: &'a TemplateNode, out: &mut Vec<&'a str>) {
         | TemplateNode::Overlay { children, .. }
         | TemplateNode::DialogueFrame { children, .. }
         | TemplateNode::DialogueSurface { children, .. }
-        | TemplateNode::DialogueContent { children, .. } => {
+        | TemplateNode::DialogueContent { children, .. }
+        | TemplateNode::LogFrame { children, .. }
+        | TemplateNode::LogPanel { children, .. } => {
             for c in children {
                 collect_node_shaders(c, out);
             }
@@ -1467,7 +1536,9 @@ fn collect_node_materials<'a>(node: &'a TemplateNode, out: &mut Vec<(&'static st
         | TemplateNode::Overlay { children, .. }
         | TemplateNode::DialogueFrame { children, .. }
         | TemplateNode::DialogueSurface { children, .. }
-        | TemplateNode::DialogueContent { children, .. } => {
+        | TemplateNode::DialogueContent { children, .. }
+        | TemplateNode::LogFrame { children, .. }
+        | TemplateNode::LogPanel { children, .. } => {
             for c in children {
                 collect_node_materials(c, out);
             }
@@ -1625,6 +1696,8 @@ pub fn validate_template(
         skin_params,
         in_dialogue: std::cell::Cell::new(false),
         dialogue_frames: std::cell::Cell::new(0),
+        in_log: std::cell::Cell::new(false),
+        log_frames: std::cell::Cell::new(0),
     };
     validate_tree(&format!("{prefix}.root"), &spec.root, &ctx, out);
 
@@ -1660,6 +1733,10 @@ struct ValidationCtx<'a> {
     in_dialogue: std::cell::Cell<bool>,
     /// `dialogue_frame`s seen in the current tree.
     dialogue_frames: std::cell::Cell<u32>,
+    /// Whether validation is inside a `log_frame`.
+    in_log: std::cell::Cell<bool>,
+    /// `log_frame`s seen in the current tree.
+    log_frames: std::cell::Cell<u32>,
 }
 
 impl ValidationCtx<'_> {
@@ -1713,6 +1790,8 @@ fn validate_tree(
     let mut node_count = 0usize;
     ctx.in_dialogue.set(false);
     ctx.dialogue_frames.set(0);
+    ctx.in_log.set(false);
+    ctx.log_frames.set(0);
     validate_node(
         prefix,
         root,
@@ -2056,16 +2135,53 @@ fn validate_node<'a>(
                 }
             }
         }
-        TemplateNode::MessageLog { .. } => {
-            // It drives its window's single live log (scroll, search), so it
-            // cannot repeat per list item.
-            if inside_list {
+        TemplateNode::LogFrame { children, .. } => {
+            // The frame owns its window's one live log: its scroll and search.
+            if inside_list || ctx.in_log.get() {
                 out.push(SkinDiagnostic::error(
                     prefix,
-                    "message_log cannot be placed inside a list item",
+                    "log_frame cannot be inside a list item or another log_frame",
+                ));
+            } else if ctx.log_frames.replace(ctx.log_frames.get() + 1) == 1 {
+                out.push(SkinDiagnostic::error(
+                    prefix,
+                    "a template holds at most one log_frame",
                 ));
             }
+            let was_in_log = ctx.in_log.replace(true);
+            for (i, c) in children.iter().enumerate() {
+                validate_node(
+                    &format!("{prefix}.children.{i}"),
+                    c,
+                    depth + 1,
+                    inside_list,
+                    node_count,
+                    seen_ids,
+                    ctx,
+                    out,
+                );
+            }
+            ctx.in_log.set(was_in_log);
         }
+        TemplateNode::LogPanel { children, .. } => {
+            log_part(prefix, ctx, out);
+            for (i, c) in children.iter().enumerate() {
+                validate_node(
+                    &format!("{prefix}.children.{i}"),
+                    c,
+                    depth + 1,
+                    inside_list,
+                    node_count,
+                    seen_ids,
+                    ctx,
+                    out,
+                );
+            }
+        }
+        TemplateNode::LogDecor { .. }
+        | TemplateNode::LogTitle { .. }
+        | TemplateNode::LogList { .. }
+        | TemplateNode::LogSearch { .. } => log_part(prefix, ctx, out),
         TemplateNode::DialogueFrame { children, .. } => {
             // The frame owns the window's one live line: its layout, scroll
             // and pages.
@@ -2129,6 +2245,16 @@ fn dialogue_part(prefix: &str, ctx: &ValidationCtx<'_>, out: &mut Vec<SkinDiagno
         out.push(SkinDiagnostic::error(
             prefix,
             "dialogue parts must be inside a dialogue_frame",
+        ));
+    }
+}
+
+/// A `log_*` part draws from its frame's rows and skin.
+fn log_part(prefix: &str, ctx: &ValidationCtx<'_>, out: &mut Vec<SkinDiagnostic>) {
+    if !ctx.in_log.get() {
+        out.push(SkinDiagnostic::error(
+            prefix,
+            "log parts must be inside a log_frame",
         ));
     }
 }
@@ -2348,7 +2474,59 @@ pub(crate) fn dialogue_box_template(
     }
 }
 
-/// A template whose whole window is the skin's [`TemplateNode::MessageLog`].
+/// The skin's whole message log for `feed`, part by part: the panel with
+/// its ornaments, title and rows, and the search button over it.
+pub fn log_tree(feed: LogFeed) -> TemplateNode {
+    let bare = NodeLayout::default;
+    TemplateNode::LogFrame {
+        id: None,
+        when: None,
+        layout: NodeLayout {
+            width: Some(SizeSpec::Fill),
+            height: Some(SizeSpec::Fill),
+            ..NodeLayout::default()
+        },
+        feed,
+        children: vec![
+            TemplateNode::LogPanel {
+                id: None,
+                when: None,
+                layout: bare(),
+                children: vec![
+                    TemplateNode::LogDecor {
+                        id: None,
+                        when: None,
+                        layout: bare(),
+                        layer: DecorLayer::Below,
+                    },
+                    TemplateNode::LogTitle {
+                        id: None,
+                        when: None,
+                        layout: bare(),
+                    },
+                    TemplateNode::LogList {
+                        id: None,
+                        when: None,
+                        layout: bare(),
+                    },
+                    TemplateNode::LogDecor {
+                        id: None,
+                        when: None,
+                        layout: bare(),
+                        layer: DecorLayer::Above,
+                    },
+                ],
+            },
+            TemplateNode::LogSearch {
+                id: None,
+                when: None,
+                layout: bare(),
+            },
+        ],
+    }
+}
+
+/// A template whose whole window is the skin's message log ([`log_tree`]).
 pub(crate) fn message_log_template(
     name: Localized,
     description: Localized,
@@ -2365,17 +2543,7 @@ pub(crate) fn message_log_template(
         params: BTreeMap::new(),
         param_groups: BTreeMap::new(),
         presets: BTreeMap::new(),
-        root: TemplateNode::MessageLog {
-            id: Some("message_log".into()),
-            when: None,
-            layout: NodeLayout {
-                width: Some(SizeSpec::Fill),
-                height: Some(SizeSpec::Fill),
-                ..NodeLayout::default()
-            },
-            feed,
-            search: true,
-        },
+        root: log_tree(feed),
         responsive: None,
     }
 }
@@ -2955,6 +3123,48 @@ mod tests {
         assert_eq!(
             errors(frame(vec![frame(vec![])])),
             ["dialogue_frame cannot be inside a list item or another dialogue_frame"]
+        );
+    }
+
+    #[test]
+    fn log_parts_need_one_enclosing_frame() {
+        let errors = |root: TemplateNode| {
+            let spec = TemplateSpec {
+                root,
+                ..message_log_template(
+                    Localized::default(),
+                    Localized::default(),
+                    [400.0, 400.0],
+                    LogFeed::History,
+                )
+            };
+            let mut diags = Vec::new();
+            validate_template("t", &spec, &BTreeMap::new(), &mut diags);
+            diags
+                .into_iter()
+                .filter(|d| d.severity == crate::Severity::Error)
+                .map(|d| d.message)
+                .collect::<Vec<_>>()
+        };
+        let list = || TemplateNode::LogList {
+            id: None,
+            when: None,
+            layout: NodeLayout::default(),
+        };
+        let frame = |children| TemplateNode::LogFrame {
+            id: None,
+            when: None,
+            layout: NodeLayout::default(),
+            feed: LogFeed::Danmaku,
+            children,
+        };
+
+        assert!(errors(log_tree(LogFeed::History)).is_empty());
+        assert!(errors(frame(vec![list()])).is_empty());
+        assert_eq!(errors(list()), ["log parts must be inside a log_frame"]);
+        assert_eq!(
+            errors(frame(vec![frame(vec![])])),
+            ["log_frame cannot be inside a list item or another log_frame"]
         );
     }
 

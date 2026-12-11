@@ -356,9 +356,8 @@ pub fn lower_dialogue_template(skin: &Skin) -> TemplateSpec {
 }
 
 /// Lower Schema 3 `[history]` into a [`TemplateSpec`] overriding
-/// `nanatype.history`: the skin's own [`TemplateNode::MessageLog`].
-///
-/// [`TemplateNode::MessageLog`]: crate::TemplateNode::MessageLog
+/// `nanatype.history`: the skin's message log part by part
+/// ([`log_tree`](crate::log_tree)).
 pub fn lower_history_template(skin: &Skin) -> TemplateSpec {
     lower_log_template(skin, TEMPLATE_HISTORY, LogFeed::History)
 }
@@ -478,7 +477,7 @@ mod tests {
             ] {
                 let log = resolve_template(id, skin, None).unwrap();
                 assert!(
-                    matches!(log.spec.root, crate::TemplateNode::MessageLog { feed: f, .. } if f == feed),
+                    log.spec.root == crate::log_tree(feed),
                     "{}: {id}",
                     entry.id
                 );

@@ -913,7 +913,7 @@ default_size = [460.0, 128.0]
 overscan = 8.0
 
 [templates."nanatype.now_playing".root]
-kind = "box"                    # 原语：box / row / column / overlay / text / rich_text / image / progress / badge / divider / decor / shader / list / component / dialogue_* / message_log
+kind = "box"                    # 原语：box / row / column / overlay / text / rich_text / image / progress / badge / divider / decor / shader / list / component / dialogue_* / log_*
 id = "card_root"
 when = "media.has_track"
 surface = "primary"
@@ -930,7 +930,7 @@ surface = "primary"
 | 历史记录 | `nanatype.history` |
 | 弹幕 | `nanatype.danmaku` |
 
-选中的模板不存在时（例如模板包已卸载）回退到标准模板。皮肤不声明这三个标准模板时，加载器会生成按皮肤尺寸的同名模板，其中对话框由下面的对话框部件逐个拼成，消息记录是一个完整组件节点，因此 `[dialogue]`、`[history]` 中的每一项设置都会原样生效。
+选中的模板不存在时（例如模板包已卸载）回退到标准模板。皮肤不声明这三个标准模板时，加载器会生成按皮肤尺寸的同名模板，对话框与消息记录都由下面的部件逐个拼成，因此 `[dialogue]`、`[history]` 中的每一项设置都会原样生效。
 
 对话框部件都取自同一句台词与皮肤的 `[dialogue]`（含用户个性化），按子节点顺序从下往上叠放：
 
@@ -951,8 +951,20 @@ surface = "primary"
 
 标准顺序为：`dialogue_frame` 下依次放 `decor(below)`、`tail(below)`、`shaders(below)`、`dialogue_surface`（内含 `sweep`、`shaders(above)`、`dialogue_content`〔`nameplate(column_start)`、`reply`、`text`、`nameplate(column_end)`〕）、`tail(above)`、`decor(above)`、`portrait`、`nameplate`、`continue`。省略某个部件即不画它；调换顺序会改变叠放次序。覆盖类部件（装饰、着色器、尾巴、立绘、锚定名牌、继续提示、扫光）铺满所在的框；给它们设置 `layout` 或 `when` 时会多包一层同样铺满的容器。
 
-- `kind = "message_log"`：完整消息记录，包括头像、昵称、时间、气泡、引用、礼物／SC／上舰事件、入场与淡出、同一说话人合并和搜索，样式来自 `[history]`。`feed = "history"`（默认）或 `"danmaku"` 选择数据源，`search = false` 关闭搜索。
+消息记录部件取自同一份记录与皮肤的 `[history]`：
 
-对话框部件与 `message_log` 都可以与其他原语组合，例如在框内文字栏里加一个徽章；它们不能放在 `list` 的条目里。`dialogue_frame` 按皮肤 `[dialogue]` 的 `overscan` 自行留边，所以标准模板的 `overscan` 为 0；自定义模板若再设 `overscan`，两者会叠加。
+| 节点 | 内容 |
+|---|---|
+| `log_frame` | 消息记录外框：`margin`、窗口尺寸上报、未锁定时的占位框。`feed = "history"`（默认）或 `"danmaku"` 选择数据源。其他 `log_*` 部件都必须在它里面，一个模板最多一个。 |
+| `log_panel` | 面板（`[history.panel]`），子节点画在面板内。 |
+| `log_decor` | 静态装饰，`layer = "below"` 或 `"above"`，窗口矮时随之缩小。 |
+| `log_title` | 标题栏（`[history.title]`），窗口矮时隐藏。 |
+| `log_list` | 消息行：头像、昵称、时间、气泡、引用、礼物／SC／上舰事件、入场与淡出、同一说话人合并与滚动，占满面板剩余高度。 |
+| `log_search` | 未锁定时角落的搜索按钮，展开为搜索框；省略即不提供搜索。 |
+
+标准顺序为：`log_frame` 下放 `log_panel`（内含 `decor(below)`、`title`、`list`、`decor(above)`），再放 `log_search`。
+
+
+对话框部件与消息记录部件都可以与其他原语组合，例如在框内文字栏里加一个徽章；它们不能放在 `list` 的条目里。`dialogue_frame` 按皮肤 `[dialogue]` 的 `overscan` 自行留边，所以标准模板的 `overscan` 为 0；自定义模板若再设 `overscan`，两者会叠加。
 
 包清单（`package.toml`）还支持声明 `capabilities = ["template"]`（附带 `templates.toml` 模板包）以及 `[lua]` 中的 `components`、`bindings`，使第三方面板与自定义组件能与任意皮肤的设计系统无缝融合。

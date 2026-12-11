@@ -27,6 +27,7 @@ use super::super::rich::{Env, Look, MentionLook, RevealPlan, to_rich_with_palett
 use super::super::shader_effects;
 use super::super::surface::{Surface, affine, apply_text_style, calc, len};
 use super::super::dialogue::{DialogueScope, Source as DialogueSource};
+use super::super::history::LogScope;
 use super::super::{Stage, c, restyle};
 use super::context::{
     BindingValue, ListItemEval, LyricLineItem, LyricsSceneState, MediaSceneState,
@@ -62,6 +63,8 @@ struct RenderCtx {
     key_suffix: Option<String>,
     /// The enclosing `dialogue_frame`'s scope, for its parts.
     dialogue: Option<DialogueScope>,
+    /// The enclosing `log_frame`'s scope, for its parts.
+    log: Option<LogScope>,
 }
 
 #[derive(Clone)]
@@ -216,6 +219,7 @@ pub fn render_scene(input: SceneInput) -> AnyView {
                         item: None,
                         key_suffix: None,
                         dialogue: None,
+                        log: None,
                     };
                     render_node(root, &ctx)
                 },
@@ -1589,18 +1593,28 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
             };
             dialogue_part(view, id, when, layout, layer, ctx)
         }
-        TemplateNode::MessageLog {
+        TemplateNode::LogFrame {
             id,
             when,
             layout,
             feed,
-            search,
+            children,
         } => {
+            use super::super::history as h;
             let nl = layout.clone();
             let stage = match feed {
                 LogFeed::History => ctx.input.stage,
                 LogFeed::Danmaku => ctx.input.stage.danmaku_log(),
             };
+            let children = children.clone();
+            let parts_ctx = ctx.clone();
+            let frame = h::log_frame(stage, move |scope| {
+                let ctx = RenderCtx {
+                    log: Some(scope.clone()),
+                    ..parts_ctx.clone()
+                };
+                children.iter().map(|c| render_node(c, &ctx)).collect()
+            });
             let mut el = widget(Stack::fill_column(0.0).with_layout(move |l| {
                 l.min_width = Some(LengthSpec::Px(0.0));
                 l.min_height = Some(LengthSpec::Px(0.0));
@@ -1610,19 +1624,44 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
             if let Some(key) = ctx.scoped_key(id.as_ref()) {
                 el = el.key(key);
             }
-            el = attach_when(el, when.as_ref(), ctx);
-            el.children(super::super::history::history_window_with(stage, *search, || {
-                widget(Stack::column(0.0)).into_any()
-            }))
-            .into_any()
+            attach_when(el, when.as_ref(), ctx).children(frame).into_any()
+        }
+        TemplateNode::LogPanel {
+            id,
+            when,
+            layout,
+            children,
+        } => {
+            let Some(scope) = &ctx.log else {
+                return ().into_any();
+            };
+            let views: Vec<AnyView> = children.iter().map(|c| render_node(c, ctx)).collect();
+            dialogue_part(super::super::history::log_panel(scope, views), id, when, layout, false, ctx)
+        }
+        TemplateNode::LogDecor { id, when, layout, .. }
+        | TemplateNode::LogTitle { id, when, layout }
+        | TemplateNode::LogList { id, when, layout }
+        | TemplateNode::LogSearch { id, when, layout } => {
+            use super::super::history as h;
+            let Some(scope) = &ctx.log else {
+                return ().into_any();
+            };
+            let view = match node {
+                TemplateNode::LogDecor { layer, .. } => h::log_decor(scope, *layer),
+                TemplateNode::LogTitle { .. } => h::log_title(scope),
+                TemplateNode::LogList { .. } => h::log_list(scope),
+                TemplateNode::LogSearch { .. } => h::log_search(scope),
+                _ => unreachable!(),
+            };
+            dialogue_part(view, id, when, layout, false, ctx)
         }
     }
 }
 
-/// A dialogue part as it is, or, when the template gives it an id, a
-/// condition or layout, in a wrapper carrying them. A `layer` part covers its
-/// frame or box, so its wrapper does too; any other part keeps its place in
-/// the flow.
+/// A dialogue or log part as it is, or, when the template gives it an id,
+/// a condition or layout, in a wrapper carrying them. A `layer` part covers
+/// its frame or box, so its wrapper does too; any other part keeps its place
+/// in the flow.
 fn dialogue_part(
     view: AnyView,
     id: &Option<String>,

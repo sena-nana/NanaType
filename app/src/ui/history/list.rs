@@ -322,13 +322,57 @@ pub fn history_window(ui: Stage) -> impl IntoView {
 }
 
 /// [`history_window`] with `overlay` (the plugin views) above the
-/// log, and with `search` a search button in its corner.
+/// log, and with `search` a search button in its corner: the standard log
+/// parts composed directly.
 pub fn history_window_with(
     ui: Stage,
     search: bool,
     overlay: impl Fn() -> AnyView + Send + Sync + 'static,
 ) -> impl IntoView {
-    let overlay = Arc::new(overlay);
+    log_frame(ui, move |scope| {
+        vec![
+            log_panel(
+                scope,
+                vec![
+                    log_decor(scope, DecorLayer::Below),
+                    log_title(scope),
+                    log_list(scope),
+                    log_decor(scope, DecorLayer::Above),
+                    overlay(),
+                ],
+            ),
+            search.then(|| log_search(scope)).into_any(),
+        ]
+    })
+}
+
+/// What every part of one message log draws from: the log's stage, the
+/// skin and settings it was built for, and the rows it shows.
+#[derive(Clone)]
+pub struct LogScope {
+    ui: Stage,
+    skin: Arc<Skin>,
+    settings: Arc<nanatype_settings::Settings>,
+    shown_rows: Computed<Arc<Vec<HistoryRow>>>,
+    items: Computed<Vec<u64>>,
+    follows: Computed<Vec<u64>>,
+    /// Moves the list as rows arrive, when the skin animates entrances.
+    slide: Option<Slide>,
+    col_w: Computed<f32>,
+    vp_h: Computed<f32>,
+    is_compact: Computed<bool>,
+    materials_on: bool,
+}
+
+/// The message log's frame: the skin's margin, the window's size report
+/// and the unlocked overlay's placeholder. `parts` builds what it holds
+/// from its scope. Rebuilding mounts every row anew, so only what the log is
+/// drawn from rebuilds it: not every edit, which replaces the whole
+/// settings value, and never viewport width/height changes.
+pub fn log_frame(
+    ui: Stage,
+    parts: impl Fn(&LogScope) -> Vec<AnyView> + Send + Sync + 'static,
+) -> AnyView {
     let shown_rows = computed(move || visible_rows(ui));
     let items =
         computed(move || shown_rows.with(|rows| rows.iter().map(|r| r.key).collect::<Vec<_>>()));
@@ -339,9 +383,6 @@ pub fn history_window_with(
         let dir = ui.settings.with(|s| s.history.direction);
         shown_rows.with(|rows| follow_ups(rows, dir))
     });
-    // Rebuilding mounts every row anew, so only what the log is drawn from
-    // rebuilds it: not every edit, which replaces the whole settings value,
-    // and never viewport width/height changes.
     let key = move || {
         let skin = ui.skin.get();
         (
@@ -354,14 +395,10 @@ pub fn history_window_with(
     dynamic(key, move |_| {
         let skin = ui.skin.get_untracked();
         let settings = ui.settings.get_untracked();
-        let materials_on = super::super::materials::enabled(ui);
         let reduced = ui.reduced_motion.get_untracked();
-        let ms = std::time::Duration::from_millis(u64::from(skin.history.entrance_ms.min(2000)));
-        let glide = glide_ease(&skin.history);
-        let transition = entrance(&skin.history, reduced).map(|(transition, _)| transition);
-        let direction = settings.history.direction;
-        let bottom_to_top = direction == nanatype_settings::HistoryDirection::BottomToTop;
-        let slide = transition.is_some().then(|| Slide::new(items, direction));
+        let slide = entrance(&skin.history, reduced)
+            .is_some()
+            .then(|| Slide::new(items, settings.history.direction));
         let col_w = computed({
             let skin = skin.clone();
             let settings = settings.clone();
@@ -373,149 +410,24 @@ pub fn history_window_with(
             move || viewport_height(ui, &skin, &settings)
         });
         let is_compact = computed(move || vp_h.get() < 180.0);
-
-        let row_signals: Arc<Mutex<HashMap<u64, Signal<HistoryRow>>>> = Arc::default();
-        let row_signals_effect = row_signals.clone();
-        watch_effect(move || {
-            shown_rows.with(|rows| sync_row_signals(&row_signals_effect, rows));
-        });
-
-        let row_slide = slide.clone();
-        let row_skin = skin.clone();
-        let row_settings = settings.clone();
-        let is_inline_skin = skin.history.layout == HistoryLayout::Inline;
-        let list = each(
+        let scope = LogScope {
+            ui,
+            materials_on: super::super::materials::enabled(ui),
+            skin,
+            settings,
+            shown_rows,
             items,
-            |k: &u64| *k,
-            move |k: u64| {
-                let Some(row_sig) = row_signal_for(&row_signals, shown_rows, k) else {
-                    return widget(Stack::row(0.0)).into_any();
-                };
-                let slide = row_slide.clone();
-                let skin = row_skin.clone();
-                let settings = row_settings.clone();
-                let h_for_key = skin.history.clone();
-                dynamic(
-                    move || {
-                        let inline_mode = is_inline_skin.then(|| {
-                            let cw = col_w.get();
-                            (cw >= 160.0, inline_time_fits(&h_for_key, cw))
-                        });
-                        (
-                            items.with(|i| i.first() == Some(&k)),
-                            follows.with(|f| f.contains(&k)),
-                            inline_mode,
-                        )
-                    },
-                    move |(first, f, _)| {
-                        entry_view(
-                            ui,
-                            row_sig,
-                            k,
-                            *first,
-                            *f,
-                            slide.clone(),
-                            items,
-                            skin.clone(),
-                            settings.clone(),
-                            col_w,
-                        )
-                    },
-                )
-                .into_any()
-            },
-        );
-        let list = match transition {
-            Some(t) => list.transition(t),
-            None => list,
+            follows,
+            slide,
+            col_w,
+            vp_h,
+            is_compact,
         };
-        let list = match &slide {
-            Some(slide) => {
-                let travel = slide.travel;
-                widget(Stack::column(0.0).width(LengthSpec::Fill))
-                    .bind(move |s: &mut Stack| {
-                        s.layout_mut().transforms.transform =
-                            Some(affine(0.0, -travel.get(), 0.0, 1.0));
-                    })
-                    .animate([Implicit::new(AnimatableProperty::Transform, ms).ease(glide)])
-                    .children(list)
-                    .into_any()
-            }
-            None => list.into_any(),
-        };
-        let h = &skin.history;
+        let h = &scope.skin.history;
         let [mt, mr, mb, ml] = h.panel.as_ref().map_or(h.margin, |p| p.margin);
-        let [pl, pt, pr, pb] = h.panel.as_ref().map_or(h.padding, |p| p.padding);
-        let panel_surface = Surface::history_panel(&skin).map(|s| s.materials(materials_on));
         let unlocked = ui
             .settings
             .with_untracked(|x| ui.log_canvas.overlay(x).lock != nanatype_settings::Lock::Locked);
-        let compact_height = computed(move || {
-            let height = vp_h.get();
-            (height < 180.0).then_some(height)
-        });
-        let decor_layer = |layer: DecorLayer| -> AnyView {
-            if !h.decor.iter().any(|d| d.layer == layer) {
-                return widget(Stack::row(0.0)).into_any();
-            }
-            let skin = skin.clone();
-            dynamic(
-                move || compact_height.get().map(|h| h.to_bits()),
-                move |compact_bits| {
-                    let compact_h = compact_bits.map(f32::from_bits);
-                    let children: Vec<AnyView> = skin
-                        .history
-                        .decor
-                        .iter()
-                        .filter(|d| d.layer == layer)
-                        .map(|d| {
-                            let image = d.image.as_ref().and_then(|path| {
-                                ui.asset_urls.with_untracked(|urls| {
-                                    urls.get(&format!("skin:{path}")).cloned()
-                                })
-                            });
-                            let mut decor = d.clone();
-                            if let Some(height) = compact_h {
-                                let extent = decor
-                                    .size
-                                    .iter()
-                                    .filter_map(|v| match v {
-                                        nanatype_theme::Len::Px(v) => Some(*v),
-                                        _ => None,
-                                    })
-                                    .fold(1.0_f32, f32::max);
-                                let scale = (height * 0.25 / extent).min(1.0);
-                                for v in &mut decor.size {
-                                    if let nanatype_theme::Len::Px(v) = v {
-                                        *v *= scale;
-                                    }
-                                }
-                                decor.offset = decor.offset.map(|v| v * scale);
-                                decor.text_size *= scale;
-                            }
-                            dialogue::decor(
-                                &skin,
-                                &decor,
-                                None::<fn() -> bool>,
-                                image,
-                                materials_on,
-                            )
-                        })
-                        .collect();
-                    widget(Stack::row(0.0)).children(children).into_any()
-                },
-            )
-            .into_any()
-        };
-        let (below, above) = (
-            decor_layer(DecorLayer::Below),
-            decor_layer(DecorLayer::Above),
-        );
-        let title = h.title.as_ref().map(|t| {
-            widget(Stack::row(0.0).width(LengthSpec::Fill))
-                .visible(move || !is_compact.get())
-                .children(title_view(&skin, t))
-        });
         widget(Stack::fill_column(0.0))
             .bind(move |s: &mut Stack| {
                 let compact = is_compact.get();
@@ -540,79 +452,257 @@ pub fn history_window_with(
                     };
                     dialogue::empty_placeholder(ui, id, key, move || log_presence(ui))
                 }),
-                widget(
-                    Surface::optional_stack(panel_surface.as_ref(), Stack::fill_column(0.0))
-                        .with_layout(move |l| {
-                            l.position = PositionSpec::Relative;
-                        }),
-                )
-                .children((
-                    below,
-                    title,
-                    // Takes the panel's height left under the title (and no
-                    // more), so the list scrolls inside it instead of running
-                    // past the window's foot.
-                    {
-                        let scroll = widget(
-                            ScrollView::new(ScrollAxes::Vertical)
-                                .follow_end(bottom_to_top)
-                                .with_layout(|l| {
-                                    l.flex_grow = Some(1.0);
-                                    l.flex_shrink = Some(1.0);
-                                    l.min_height = Some(LengthSpec::Px(0.0));
-                                }),
-                        );
-                        let travel_sig = slide.as_ref().map(|s| s.travel);
-                        let justify = if bottom_to_top {
-                            nana_ui_core::JustifySpec::End
-                        } else {
-                            nana_ui_core::JustifySpec::Start
-                        };
-                        let content = widget(Stack::column(0.0).with_layout(move |l| {
-                            // `TopToBottom` starts at the top and puts the newest row first;
-                            // `BottomToTop` anchors short logs to the bottom and `follow_end`
-                            // keeps overflowing logs scrolled to the newest row at the end.
-                            l.min_height = Some(LengthSpec::Percent(100.0));
-                            l.justify_content = justify;
-                        }))
-                        .bind(move |s: &mut Stack| {
-                            let compact = is_compact.get();
-                            let l = s.layout_mut();
-                            l.padding_left = Some(LengthSpec::Px(pl));
-                            l.padding_top =
-                                Some(LengthSpec::Px(if compact { pt.min(4.0) } else { pt }));
-                            l.padding_right = Some(LengthSpec::Px(pr));
-                            l.padding_bottom =
-                                Some(LengthSpec::Px(if compact { pb.min(4.0) } else { pb }));
-                            if let Some(travel) = travel_sig {
-                                l.transforms.transform = Some(affine(0.0, travel.get(), 0.0, 1.0));
-                            }
-                        });
-                        match slide {
-                            Some(slide) => {
-                                let viewport = slide.clone();
-                                scroll
-                                    .on(move |e: &SizeChanged| {
-                                        viewport.viewport_laid_out(e.height);
-                                    })
-                                    .children(
-                                        content
-                                            .on(move |e: &SizeChanged| {
-                                                slide.content_laid_out(e.height);
-                                            })
-                                            .children(list),
-                                    )
-                                    .into_any()
-                            }
-                            None => scroll.children(content.children(list)).into_any(),
-                        }
-                    },
-                    above,
-                    overlay(),
-                )),
-                search.then(|| search_bar(ui)),
+                parts(&scope),
             ))
+            .into_any()
     })
+    .into_any()
+}
+
+/// The log's panel (`[history.panel]`), holding `children`.
+pub fn log_panel(scope: &LogScope, children: Vec<AnyView>) -> AnyView {
+    let panel_surface =
+        Surface::history_panel(&scope.skin).map(|s| s.materials(scope.materials_on));
+    widget(
+        Surface::optional_stack(panel_surface.as_ref(), Stack::fill_column(0.0)).with_layout(
+            move |l| {
+                l.position = PositionSpec::Relative;
+            },
+        ),
+    )
+    .children(children)
+    .into_any()
+}
+
+/// The log's still ornaments on `layer` (`[[history.decor]]`), shrunk with
+/// a compact window.
+pub fn log_decor(scope: &LogScope, layer: DecorLayer) -> AnyView {
+    let ui = scope.ui;
+    let skin = scope.skin.clone();
+    let h = &skin.history;
+    let materials_on = scope.materials_on;
+    let vp_h = scope.vp_h;
+    let compact_height = computed(move || {
+        let height = vp_h.get();
+        (height < 180.0).then_some(height)
+    });
+    if !h.decor.iter().any(|d| d.layer == layer) {
+        return widget(Stack::row(0.0)).into_any();
+    }
+    let skin = skin.clone();
+    dynamic(
+        move || compact_height.get().map(|h| h.to_bits()),
+        move |compact_bits| {
+            let compact_h = compact_bits.map(f32::from_bits);
+            let children: Vec<AnyView> = skin
+                .history
+                .decor
+                .iter()
+                .filter(|d| d.layer == layer)
+                .map(|d| {
+                    let image = d.image.as_ref().and_then(|path| {
+                        ui.asset_urls.with_untracked(|urls| {
+                            urls.get(&format!("skin:{path}")).cloned()
+                        })
+                    });
+                    let mut decor = d.clone();
+                    if let Some(height) = compact_h {
+                        let extent = decor
+                            .size
+                            .iter()
+                            .filter_map(|v| match v {
+                                nanatype_theme::Len::Px(v) => Some(*v),
+                                _ => None,
+                            })
+                            .fold(1.0_f32, f32::max);
+                        let scale = (height * 0.25 / extent).min(1.0);
+                        for v in &mut decor.size {
+                            if let nanatype_theme::Len::Px(v) = v {
+                                *v *= scale;
+                            }
+                        }
+                        decor.offset = decor.offset.map(|v| v * scale);
+                        decor.text_size *= scale;
+                    }
+                    dialogue::decor(
+                        &skin,
+                        &decor,
+                        None::<fn() -> bool>,
+                        image,
+                        materials_on,
+                    )
+                })
+                .collect();
+            widget(Stack::row(0.0)).children(children).into_any()
+        },
+    )
+    .into_any()
+}
+
+/// The log's title bar (`[history.title]`), hidden in a compact window.
+pub fn log_title(scope: &LogScope) -> AnyView {
+    let is_compact = scope.is_compact;
+    scope
+        .skin
+        .history
+        .title
+        .as_ref()
+        .map(|t| {
+            widget(Stack::row(0.0).width(LengthSpec::Fill))
+                .visible(move || !is_compact.get())
+                .children(title_view(&scope.skin, t))
+        })
+        .into_any()
+}
+
+/// The search button that unfolds into a field.
+pub fn log_search(scope: &LogScope) -> AnyView {
+    search_bar(scope.ui)
+}
+
+/// The rows, scrolling in what height the panel leaves them.
+pub fn log_list(scope: &LogScope) -> AnyView {
+    let ui = scope.ui;
+    let skin = scope.skin.clone();
+    let settings = scope.settings.clone();
+    let shown_rows = scope.shown_rows;
+    let items = scope.items;
+    let follows = scope.follows;
+    let col_w = scope.col_w;
+    let is_compact = scope.is_compact;
+    let slide = scope.slide.clone();
+    let reduced = ui.reduced_motion.get_untracked();
+    let ms = std::time::Duration::from_millis(u64::from(skin.history.entrance_ms.min(2000)));
+    let glide = glide_ease(&skin.history);
+    let transition = entrance(&skin.history, reduced).map(|(transition, _)| transition);
+    let bottom_to_top = settings.history.direction == nanatype_settings::HistoryDirection::BottomToTop;
+
+    let row_signals: Arc<Mutex<HashMap<u64, Signal<HistoryRow>>>> = Arc::default();
+    let row_signals_effect = row_signals.clone();
+    watch_effect(move || {
+        shown_rows.with(|rows| sync_row_signals(&row_signals_effect, rows));
+    });
+
+    let row_slide = slide.clone();
+    let row_skin = skin.clone();
+    let row_settings = settings.clone();
+    let is_inline_skin = skin.history.layout == HistoryLayout::Inline;
+    let list = each(
+        items,
+        |k: &u64| *k,
+        move |k: u64| {
+            let Some(row_sig) = row_signal_for(&row_signals, shown_rows, k) else {
+                return widget(Stack::row(0.0)).into_any();
+            };
+            let slide = row_slide.clone();
+            let skin = row_skin.clone();
+            let settings = row_settings.clone();
+            let h_for_key = skin.history.clone();
+            dynamic(
+                move || {
+                    let inline_mode = is_inline_skin.then(|| {
+                        let cw = col_w.get();
+                        (cw >= 160.0, inline_time_fits(&h_for_key, cw))
+                    });
+                    (
+                        items.with(|i| i.first() == Some(&k)),
+                        follows.with(|f| f.contains(&k)),
+                        inline_mode,
+                    )
+                },
+                move |(first, f, _)| {
+                    entry_view(
+                        ui,
+                        row_sig,
+                        k,
+                        *first,
+                        *f,
+                        slide.clone(),
+                        items,
+                        skin.clone(),
+                        settings.clone(),
+                        col_w,
+                    )
+                },
+            )
+            .into_any()
+        },
+    );
+    let list = match transition {
+        Some(t) => list.transition(t),
+        None => list,
+    };
+    let list = match &slide {
+        Some(slide) => {
+            let travel = slide.travel;
+            widget(Stack::column(0.0).width(LengthSpec::Fill))
+                .bind(move |s: &mut Stack| {
+                    s.layout_mut().transforms.transform =
+                        Some(affine(0.0, -travel.get(), 0.0, 1.0));
+                })
+                .animate([Implicit::new(AnimatableProperty::Transform, ms).ease(glide)])
+                .children(list)
+                .into_any()
+        }
+        None => list.into_any(),
+    };
+    let h = &skin.history;
+    let [pl, pt, pr, pb] = h.panel.as_ref().map_or(h.padding, |p| p.padding);
+    // Takes the panel's height left under the title (and no more), so the
+    // list scrolls inside it instead of running past the window's foot.
+    let scroll = widget(
+        ScrollView::new(ScrollAxes::Vertical)
+            .follow_end(bottom_to_top)
+            .with_layout(|l| {
+                l.flex_grow = Some(1.0);
+                l.flex_shrink = Some(1.0);
+                l.min_height = Some(LengthSpec::Px(0.0));
+            }),
+    );
+    let travel_sig = slide.as_ref().map(|s| s.travel);
+    let justify = if bottom_to_top {
+        nana_ui_core::JustifySpec::End
+    } else {
+        nana_ui_core::JustifySpec::Start
+    };
+    let content = widget(Stack::column(0.0).with_layout(move |l| {
+        // `TopToBottom` starts at the top and puts the newest row first;
+        // `BottomToTop` anchors short logs to the bottom and `follow_end`
+        // keeps overflowing logs scrolled to the newest row at the end.
+        l.min_height = Some(LengthSpec::Percent(100.0));
+        l.justify_content = justify;
+    }))
+    .bind(move |s: &mut Stack| {
+        let compact = is_compact.get();
+        let l = s.layout_mut();
+        l.padding_left = Some(LengthSpec::Px(pl));
+        l.padding_top =
+            Some(LengthSpec::Px(if compact { pt.min(4.0) } else { pt }));
+        l.padding_right = Some(LengthSpec::Px(pr));
+        l.padding_bottom =
+            Some(LengthSpec::Px(if compact { pb.min(4.0) } else { pb }));
+        if let Some(travel) = travel_sig {
+            l.transforms.transform = Some(affine(0.0, travel.get(), 0.0, 1.0));
+        }
+    });
+    match slide {
+        Some(slide) => {
+            let viewport = slide.clone();
+            scroll
+                .on(move |e: &SizeChanged| {
+                    viewport.viewport_laid_out(e.height);
+                })
+                .children(
+                    content
+                        .on(move |e: &SizeChanged| {
+                            slide.content_laid_out(e.height);
+                        })
+                        .children(list),
+                )
+                .into_any()
+        }
+        None => scroll.children(content.children(list)).into_any(),
+    }
 }
 
 /// A quiet search button in the window's top corner that unfolds into a
