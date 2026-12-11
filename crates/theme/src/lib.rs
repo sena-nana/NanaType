@@ -66,6 +66,7 @@ pub use template::{
     MAX_TEMPLATE_RESPONSIVE_RULES, MAX_TEMPLATES_PER_PACKAGE, NodeLayout, PositionMode,
     ProgressVariant, ResolvedTemplate, RevealBindingMode, SizeSpec, TEMPLATE_DIALOGUE,
     TEMPLATE_DANMAKU, TEMPLATE_HISTORY, TEMPLATE_LYRICS, TEMPLATE_NOW_PLAYING, TEMPLATES_MANIFEST, LogFeed,
+    NameplatePlacement, dialogue_tree,
     TemplateBreakpointRule, TemplateBundle, TemplateNode, TemplateResponsive, TemplateSpec,
     TextPart, TextTemplate, ValueFormatter, builtin_templates, host_binding_kind,
     load_templates_bundle, resolve_template, validate_template,

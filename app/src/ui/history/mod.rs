@@ -97,6 +97,7 @@ fn log_window(
                         size: size_sig,
                         single_line: signal(false),
                         is_vertical: signal(false),
+                        dialogue_source: crate::ui::dialogue::Source::Display,
                     }),
                     plugins.then(|| super::plugins::mounted(ui, nanatype_plugins::Mount::History)),
                 ))

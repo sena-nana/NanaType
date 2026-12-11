@@ -38,8 +38,6 @@ use crate::canvas::Canvas;
 pub enum Source {
     /// The typewriter: the display view with its reveal.
     Display,
-    /// The input window: the editor sits where the text goes.
-    Draft,
     /// The skin picker's sample: a fixed line, nothing animating on the box.
     Preview,
 }
@@ -82,14 +80,6 @@ impl BoxCtx {
             frame.and_then(|f| self.url(&f.image)),
             materials_enabled,
         )
-    }
-}
-
-fn base_resolved(skin: &Skin) -> ResolvedDialogue {
-    ResolvedDialogue {
-        dialogue: skin.dialogue.clone(),
-        decor_indices: (0..skin.dialogue.decor.len()).collect(),
-        portrait: false,
     }
 }
 
@@ -197,9 +187,6 @@ pub(crate) fn canvas_size(ui: Stage, skin: &Skin) -> [f32; 2] {
 }
 
 fn resolve_ctx_dialogue(ui: Stage, ctx: &BoxCtx) -> ResolvedDialogue {
-    if ctx.source == Source::Draft {
-        return base_resolved(&ctx.skin);
-    }
     let [w, h] = canvas_size(ui, &ctx.skin);
     let (mut resolved, left) = ui.settings.with(|s| {
         (
@@ -235,13 +222,72 @@ fn mirror_plate(d: &mut Dialogue) {
     }
 }
 
-/// A complete dialogue box filling its parent (region + overscan). In the
-/// input window `editor` takes the text's place; it is built once so it
-/// keeps its selection and undo history.
-pub fn dialogue_box(ui: Stage, source: Source, editor: Option<AnyView>) -> AnyView {
-    if let Some(editor) = editor {
-        return box_view(ui, BoxCtx::active(ui, source), editor).into_any();
+/// What every dialogue part of one frame draws from: the window's stage,
+/// the skin the frame was built for, and the box's layout for the window's
+/// current size and writing direction.
+#[derive(Clone)]
+pub struct DialogueScope {
+    ui: Stage,
+    ctx: BoxCtx,
+    resolved: Computed<Arc<ResolvedDialogue>>,
+    single_line: bool,
+    overscan: f32,
+    material_padding: bool,
+}
+
+impl DialogueScope {
+    fn new(ui: Stage, ctx: BoxCtx) -> Self {
+        let resolved_ctx = ctx.clone();
+        let resolved = computed(move || Arc::new(resolve_ctx_dialogue(ui, &resolved_ctx)));
+        Self {
+            ui,
+            single_line: ctx.skin.dialogue.overflow.unwrapped(),
+            overscan: ctx.skin.dialogue.overscan,
+            material_padding: ctx.skin.dialogue.box_.shape.material.is_some(),
+            ctx,
+            resolved,
+        }
     }
+}
+
+/// The skin's dialogue box for `source` on its own, drawn from the skin's
+/// `nanatype.dialogue` template exactly as the display window draws it.
+pub fn dialogue_box(ui: Stage, source: Source) -> AnyView {
+    let skin = ui.skin.get_untracked();
+    let external = ui.external_templates.get_untracked();
+    let template = nanatype_theme::resolve_template(
+        nanatype_theme::TEMPLATE_DIALOGUE,
+        &skin,
+        Some(&*external),
+    )
+    .map(|resolved| Arc::new(resolved.spec.clone()))
+    .expect("the dialogue template is built in");
+    super::super::scene::render_scene(super::super::scene::SceneInput {
+        stage: ui,
+        skin,
+        template,
+        params: Arc::default(),
+        urls: ui.asset_urls.get_untracked(),
+        media: ui.media_scene,
+        lyrics: ui.lyrics_scene,
+        display: ui.display,
+        history: ui.history,
+        partner: ui.partner_scene,
+        size: ui.display_size,
+        single_line: nana_ui::runtime::view::signal(false),
+        is_vertical: nana_ui::runtime::view::signal(false),
+        dialogue_source: source,
+    })
+}
+
+/// The dialogue box's frame for `source`. `parts` builds what the frame
+/// holds from its scope, in stacking order. The whole frame is rebuilt when
+/// the skin or a setting the parts bake in changes.
+pub fn dialogue_frame(
+    ui: Stage,
+    source: Source,
+    parts: impl Fn(&DialogueScope) -> Vec<AnyView> + Send + Sync + 'static,
+) -> AnyView {
     if source == Source::Display {
         ui.track.reset(ui.display.get_untracked());
         let mut mounted_initial = true;
@@ -271,11 +317,9 @@ pub fn dialogue_box(ui: Stage, source: Source, editor: Option<AnyView>) -> AnyVi
         )
     };
     dynamic(key, move |_| {
-        box_view(
-            ui,
-            BoxCtx::active(ui, source),
-            content(ui, source).into_any(),
-        )
+        let scope = DialogueScope::new(ui, BoxCtx::active(ui, source));
+        let held = parts(&scope);
+        frame_view(&scope, held).into_any()
     })
     .into_any()
 }
@@ -354,7 +398,7 @@ pub fn preview_box(ui: Stage, ctx: BoxCtx, doc: &Document) -> AnyView {
     ui.preview_text_exit_ms
         .set(text_exit_ms(&skin, materials_enabled));
     ui.preview_display.set(Arc::new(display));
-    dialogue_box(ui, Source::Preview, None)
+    dialogue_box(ui, Source::Preview)
 }
 
 /// An absolutely placed overlay that never takes the pointer.
@@ -418,39 +462,32 @@ fn single_line_bounds(
     }
 }
 
-/// The box and everything around it:
+/// The frame and what it holds:
 ///
 /// ```text
 /// outer (overscan + margin)
 ///  └ frame (the box's border box; fade and shake move all of it)
-///     ├ decor below ├ tail shadow
-///     ├ box └ text
-///     ├ tail ├ decor above ├ portrait ├ name plate ├ continue mark
+///     └ parts, in stacking order (the standard tree: decor below, tail
+///       shadow, shaders below, box ⟨sweep, shaders above, content ⟨plate,
+///       reply, text, plate⟩⟩, tail, decor above, portrait, name plate,
+///       continue mark)
 /// ```
-fn box_view(ui: Stage, ctx: BoxCtx, content: AnyView) -> impl IntoView {
+fn frame_view(scope: &DialogueScope, parts: Vec<AnyView>) -> impl IntoView {
+    let ui = scope.ui;
+    let ctx = scope.ctx.clone();
     let source = ctx.source;
-    let single_line = source != Source::Draft && ctx.skin.dialogue.overflow.unwrapped();
-    let overscan = ctx.skin.dialogue.overscan;
-    let material_padding = ctx.skin.dialogue.box_.shape.material.is_some();
-    let resolved_ctx = ctx.clone();
-    let resolved: Computed<Arc<ResolvedDialogue>> =
-        computed(move || Arc::new(resolve_ctx_dialogue(ui, &resolved_ctx)));
-    let plain =
-        move || source == Source::Draft && !ui.settings.with(|s| s.general.input_skin_preview);
+    let single_line = scope.single_line;
+    let overscan = scope.overscan;
+    let material_padding = scope.material_padding;
+    let resolved = scope.resolved;
 
     let outer_layout = move |l: &mut LayoutStyle| {
-        let (overscan, margin) = if source == Source::Draft {
-            ui.skin
-                .with(|s| (s.dialogue.overscan, s.dialogue.box_.margin))
-        } else {
-            (overscan, resolved.with(|r| r.dialogue.box_.margin))
-        };
-        let [top, right, bottom, left] =
-            margin.map(|m| LengthSpec::Px(if plain() { 16.0 } else { overscan + m }));
+        let margin = resolved.with(|r| r.dialogue.box_.margin);
+        let [top, right, bottom, left] = margin.map(|m| LengthSpec::Px(overscan + m));
         l.min_width = Some(LengthSpec::Px(0.0));
         l.min_height = Some(LengthSpec::Px(0.0));
         let cap = |v| match v {
-            LengthSpec::Px(px) if source != Source::Draft => LengthSpec::min2(
+            LengthSpec::Px(px) => LengthSpec::min2(
                 nana_ui_core::LengthAtom::Px(px),
                 nana_ui_core::LengthAtom::Percent(20.0),
             ),
@@ -462,7 +499,7 @@ fn box_view(ui: Stage, ctx: BoxCtx, content: AnyView) -> impl IntoView {
         l.padding_bottom = Some(cap(bottom));
         l.align_items = AlignSpec::Center;
         if single_line {
-            l.justify_content = if !plain() && !vertical_text(ui) {
+            l.justify_content = if !vertical_text(ui) {
                 JustifySpec::Center
             } else {
                 JustifySpec::Start
@@ -471,9 +508,7 @@ fn box_view(ui: Stage, ctx: BoxCtx, content: AnyView) -> impl IntoView {
     };
     let mut outer =
         widget(Stack::fill_column(0.0).with_layout(outer_layout)).on(move |e: &SizeChanged| {
-            if source != Source::Draft {
-                ui.display_size.set_if_changed([e.width, e.height]);
-            }
+            ui.display_size.set_if_changed([e.width, e.height]);
         });
     outer = outer.bind(move |s: &mut Stack| restyle(s, outer_layout));
 
@@ -484,14 +519,8 @@ fn box_view(ui: Stage, ctx: BoxCtx, content: AnyView) -> impl IntoView {
     let frame_layout = {
         let frame_skin = ctx.skin.clone();
         Arc::new(move |l: &mut LayoutStyle| {
-            let fraction = if plain() {
-                1.0
-            } else if source == Source::Draft {
-                ui.skin.with(|s| s.dialogue.box_.width_fraction)
-            } else {
-                resolved.with(|r| r.dialogue.box_.width_fraction)
-            };
-            if single_line && !plain() {
+            let fraction = resolved.with(|r| r.dialogue.box_.width_fraction);
+            if single_line {
                 if !vertical_text(ui) {
                     let bounds = resolved.with(|r| {
                         single_line_bounds(
@@ -557,37 +586,47 @@ fn box_view(ui: Stage, ctx: BoxCtx, content: AnyView) -> impl IntoView {
         });
     }
 
-    let shaders = responsive_shaders(ui, &ctx, resolved, DecorLayer::Above);
-    let shaders_below = responsive_shaders(ui, &ctx, resolved, DecorLayer::Below);
-    let box_ctx = ctx.clone();
+    let frame = frame.children(parts);
+    let placeholder = drag_window.then(|| {
+        let placeholder_key = if ui.display_canvas == Canvas::Lyrics {
+            "lyrics-placeholder"
+        } else {
+            "display-placeholder"
+        };
+        empty_placeholder(
+            ui,
+            "dialogue-empty-placeholder",
+            placeholder_key,
+            move || {
+                let view = drawn(ui);
+                box_presence(ui, &view, ui.now.get(), ui.reduced_motion.get()).0
+            },
+        )
+    });
+    outer.children((placeholder, frame))
+}
+
+/// The box itself, holding `children`, with the shader artwork's error
+/// notice over them.
+pub fn dialogue_surface(scope: &DialogueScope, children: Vec<AnyView>) -> AnyView {
+    let ui = scope.ui;
+    let single_line = scope.single_line;
+    let overscan = scope.overscan;
+    let material_padding = scope.material_padding;
+    let resolved = scope.resolved;
+    let box_ctx = scope.ctx.clone();
     let box_stack = move || {
         let materials_enabled = super::super::materials::enabled(ui);
-        let (surface, padding) = if plain() {
-            (Surface::default(), [0.0; 4])
-        } else if source == Source::Draft {
-            let skin = ui.skin.get();
-            let padding = skin.dialogue.padding;
-            let draft_ctx = BoxCtx {
-                skin: skin.clone(),
-                urls: ui.asset_urls.get(),
-                source,
-                preview_name: String::new(),
-            };
-            let draft_resolved = base_resolved(&skin);
-            let mut surface = draft_ctx.box_surface_for(&draft_resolved, materials_enabled);
-            if draft_resolved.has_shader_artwork() {
-                surface = surface.artwork_shell();
-            }
-            (surface, padding)
-        } else {
+        let surface = {
             let r = resolved.get();
-            let mut surface = box_ctx.box_surface_for(&r, materials_enabled);
+            let surface = box_ctx.box_surface_for(&r, materials_enabled);
             if r.has_shader_artwork() {
-                surface = surface.artwork_shell();
+                surface.artwork_shell()
+            } else {
+                surface
             }
-            (surface, r.dialogue.padding)
         };
-        let horizontal_single = single_line && !plain() && !vertical_text(ui);
+        let horizontal_single = single_line && !vertical_text(ui);
         let bounds = horizontal_single.then(|| {
             resolved.with(|r| {
                 single_line_bounds(
@@ -615,160 +654,199 @@ fn box_view(ui: Stage, ctx: BoxCtx, content: AnyView) -> impl IntoView {
                 l.min_width = Some(LengthSpec::Px(0.0));
                 l.min_height = Some(LengthSpec::Px(0.0));
                 l.position = PositionSpec::Relative;
-                let horizontal = |px| {
-                    if source == Source::Draft {
-                        LengthSpec::min2(
-                            nana_ui_core::LengthAtom::Px(px),
-                            nana_ui_core::LengthAtom::Percent(30.0),
-                        )
-                    } else {
-                        LengthSpec::Px(px)
-                    }
-                };
-                let p = if source == Source::Draft {
-                    padding
-                } else {
-                    [0.; 4]
-                };
-                l.padding_left = Some(horizontal(p[0]));
-                l.padding_top = Some(LengthSpec::Px(p[1]));
-                l.padding_right = Some(horizontal(p[2]));
-                l.padding_bottom = Some(LengthSpec::Px(p[3]));
+                l.padding_left = Some(LengthSpec::Px(0.));
+                l.padding_top = Some(LengthSpec::Px(0.));
+                l.padding_right = Some(LengthSpec::Px(0.));
+                l.padding_bottom = Some(LengthSpec::Px(0.));
             })
     };
-    let mut the_box = widget(box_stack()).key("dialogue-box");
-    the_box = the_box.bind(move |s: &mut Stack| *s = box_stack());
-    let text = text_port(ui, source, single_line, &ctx.skin, resolved, content);
-    let text_skin = ctx.skin.clone();
-    let text = if source == Source::Draft {
-        text
-    } else {
-        widget(Stack::fill_column(0.))
-            .bind(move |s: &mut Stack| {
-                let vertical = ui
-                    .settings
-                    .with(|s| ui.display_canvas.vertical_text(s, &text_skin));
-                let horizontal_single = single_line && !vertical;
-                let (padding, bounds) = resolved.with(|r| {
-                    (
-                        r.dialogue.padding,
-                        horizontal_single.then(|| {
-                            single_line_bounds(
-                                canvas_size(ui, &text_skin),
-                                overscan,
-                                &r.dialogue,
-                                material_padding,
-                            )
-                        }),
-                    )
-                });
-                restyle(s, |l| {
-                    if let Some(bounds) = &bounds {
-                        l.width = Some(LengthSpec::Shrink);
-                        l.height = Some(LengthSpec::Shrink);
-                        l.max_width = Some(LengthSpec::Px(bounds.max_frame_w));
-                        l.max_height = Some(LengthSpec::Px(bounds.avail_h));
-                        l.flex_grow = Some(0.0);
-                    } else if single_line {
-                        l.width = Some(LengthSpec::Percent(100.0));
-                        l.height = Some(LengthSpec::Percent(100.0));
-                        l.max_width = None;
-                        l.max_height = None;
-                        l.flex_grow = Some(1.0);
-                    }
-                    l.direction = Some(if vertical {
-                        nana_ui_core::FlexDirection::Row
-                    } else {
-                        nana_ui_core::FlexDirection::Column
-                    });
-                    l.flex_reverse = vertical;
-                    let cap = |px, percent| {
-                        LengthSpec::min2(
-                            nana_ui_core::LengthAtom::Px(px),
-                            nana_ui_core::LengthAtom::Percent(percent),
-                        )
-                    };
-                    l.padding_left = Some(if vertical {
-                        LengthSpec::Px(padding[0])
-                    } else if let Some(bounds) = &bounds {
-                        LengthSpec::Px(bounds.pad[0])
-                    } else {
-                        cap(padding[0], 25.0)
-                    });
-                    l.padding_top = Some(if vertical {
-                        LengthSpec::Px(padding[1])
-                    } else if let Some(bounds) = &bounds {
-                        LengthSpec::Px(bounds.pad[1])
-                    } else {
-                        cap(padding[1], 20.0)
-                    });
-                    l.padding_right = Some(if vertical {
-                        LengthSpec::Px(padding[2])
-                    } else if let Some(bounds) = &bounds {
-                        LengthSpec::Px(bounds.pad[2])
-                    } else if material_padding {
-                        LengthSpec::min2(
-                            nana_ui_core::LengthAtom::Px(padding[2]),
-                            nana_ui_core::LengthAtom::Percent(18.),
-                        )
-                    } else {
-                        cap(padding[2], 25.0)
-                    });
-                    l.padding_bottom = Some(if vertical {
-                        LengthSpec::Px(padding[3])
-                    } else if let Some(bounds) = &bounds {
-                        LengthSpec::Px(bounds.pad[3])
-                    } else {
-                        cap(padding[3], 20.0)
-                    });
-                    l.min_width = Some(LengthSpec::Px(0.));
-                    l.min_height = Some(LengthSpec::Px(0.));
-                });
-            })
-            .children((
-                column_nameplate(ui, &ctx, resolved, false),
-                (source == Source::Display).then(|| reply_quote(ui)),
-                text,
-                column_nameplate(ui, &ctx, resolved, true),
-            ))
-            .into_any()
-    };
-    let the_box = the_box.children((
-        input_skin_layer(ui, &ctx, resolved, sweep_layer),
-        shaders,
-        text,
-        shader_error_overlay(ui, &ctx, resolved),
-    ));
+    widget(box_stack())
+        .key("dialogue-box")
+        .bind(move |s: &mut Stack| *s = box_stack())
+        .children((children, shader_error_overlay(ui, &scope.ctx, resolved)))
+        .into_any()
+}
 
-    let placeholder = drag_window.then(|| {
-        let placeholder_key = if ui.display_canvas == Canvas::Lyrics {
-            "lyrics-placeholder"
-        } else {
-            "display-placeholder"
-        };
-        empty_placeholder(
-            ui,
-            "dialogue-empty-placeholder",
-            placeholder_key,
-            move || {
-                let view = drawn(ui);
-                box_presence(ui, &view, ui.now.get(), ui.reduced_motion.get()).0
-            },
-        )
-    });
-    outer.children((
-        placeholder,
-        frame.children((
-            input_skin_layer(ui, &ctx, resolved, |ui, ctx, resolved| {
-                skin_surroundings(ui, ctx, resolved, DecorLayer::Below)
-            }),
-            shaders_below,
-            the_box,
-            input_skin_layer(ui, &ctx, resolved, |ui, ctx, resolved| {
-                skin_surroundings(ui, ctx, resolved, DecorLayer::Above)
-            }),
-        )),
-    ))
+/// The text column inside the box's padding, holding `children`.
+pub fn dialogue_content(scope: &DialogueScope, children: Vec<AnyView>) -> AnyView {
+    let ui = scope.ui;
+    let single_line = scope.single_line;
+    let overscan = scope.overscan;
+    let material_padding = scope.material_padding;
+    let resolved = scope.resolved;
+    let text_skin = scope.ctx.skin.clone();
+    widget(Stack::fill_column(0.))
+        .bind(move |s: &mut Stack| {
+            let vertical = ui
+                .settings
+                .with(|s| ui.display_canvas.vertical_text(s, &text_skin));
+            let horizontal_single = single_line && !vertical;
+            let (padding, bounds) = resolved.with(|r| {
+                (
+                    r.dialogue.padding,
+                    horizontal_single.then(|| {
+                        single_line_bounds(
+                            canvas_size(ui, &text_skin),
+                            overscan,
+                            &r.dialogue,
+                            material_padding,
+                        )
+                    }),
+                )
+            });
+            restyle(s, |l| {
+                if let Some(bounds) = &bounds {
+                    l.width = Some(LengthSpec::Shrink);
+                    l.height = Some(LengthSpec::Shrink);
+                    l.max_width = Some(LengthSpec::Px(bounds.max_frame_w));
+                    l.max_height = Some(LengthSpec::Px(bounds.avail_h));
+                    l.flex_grow = Some(0.0);
+                } else if single_line {
+                    l.width = Some(LengthSpec::Percent(100.0));
+                    l.height = Some(LengthSpec::Percent(100.0));
+                    l.max_width = None;
+                    l.max_height = None;
+                    l.flex_grow = Some(1.0);
+                }
+                l.direction = Some(if vertical {
+                    nana_ui_core::FlexDirection::Row
+                } else {
+                    nana_ui_core::FlexDirection::Column
+                });
+                l.flex_reverse = vertical;
+                let cap = |px, percent| {
+                    LengthSpec::min2(
+                        nana_ui_core::LengthAtom::Px(px),
+                        nana_ui_core::LengthAtom::Percent(percent),
+                    )
+                };
+                l.padding_left = Some(if vertical {
+                    LengthSpec::Px(padding[0])
+                } else if let Some(bounds) = &bounds {
+                    LengthSpec::Px(bounds.pad[0])
+                } else {
+                    cap(padding[0], 25.0)
+                });
+                l.padding_top = Some(if vertical {
+                    LengthSpec::Px(padding[1])
+                } else if let Some(bounds) = &bounds {
+                    LengthSpec::Px(bounds.pad[1])
+                } else {
+                    cap(padding[1], 20.0)
+                });
+                l.padding_right = Some(if vertical {
+                    LengthSpec::Px(padding[2])
+                } else if let Some(bounds) = &bounds {
+                    LengthSpec::Px(bounds.pad[2])
+                } else if material_padding {
+                    LengthSpec::min2(
+                        nana_ui_core::LengthAtom::Px(padding[2]),
+                        nana_ui_core::LengthAtom::Percent(18.),
+                    )
+                } else {
+                    cap(padding[2], 25.0)
+                });
+                l.padding_bottom = Some(if vertical {
+                    LengthSpec::Px(padding[3])
+                } else if let Some(bounds) = &bounds {
+                    LengthSpec::Px(bounds.pad[3])
+                } else {
+                    cap(padding[3], 20.0)
+                });
+                l.min_width = Some(LengthSpec::Px(0.));
+                l.min_height = Some(LengthSpec::Px(0.));
+            });
+        })
+        .children(children)
+        .into_any()
+}
+
+/// The line's text in its port, scrolled and paged by the host.
+pub fn dialogue_text(scope: &DialogueScope) -> AnyView {
+    let source = scope.ctx.source;
+    text_port(
+        scope.ui,
+        source,
+        scope.single_line,
+        &scope.ctx.skin,
+        scope.resolved,
+        line_text(scope.ui, source).into_any(),
+    )
+}
+
+/// The quoted chat message, on the typewriter only.
+pub fn dialogue_reply(scope: &DialogueScope) -> AnyView {
+    (scope.ctx.source == Source::Display)
+        .then(|| reply_quote(scope.ui))
+        .into_any()
+}
+
+/// The name plate at `placement`.
+pub fn dialogue_nameplate(
+    scope: &DialogueScope,
+    placement: nanatype_theme::NameplatePlacement,
+) -> AnyView {
+    use nanatype_theme::NameplatePlacement as P;
+    match placement {
+        P::Anchored => input_skin_layer(scope.ui, &scope.ctx, scope.resolved, nameplate),
+        P::ColumnStart => column_nameplate(scope.ui, &scope.ctx, scope.resolved, false),
+        P::ColumnEnd => column_nameplate(scope.ui, &scope.ctx, scope.resolved, true),
+    }
+}
+
+pub fn dialogue_portrait(scope: &DialogueScope) -> AnyView {
+    input_skin_layer(scope.ui, &scope.ctx, scope.resolved, |ui, ctx, r| {
+        portrait(ui, ctx, &r.dialogue).into_any()
+    })
+}
+
+/// The skin's still ornaments on `layer`.
+pub fn dialogue_decor(scope: &DialogueScope, layer: DecorLayer) -> AnyView {
+    input_skin_layer(
+        scope.ui,
+        &scope.ctx,
+        scope.resolved,
+        match layer {
+            DecorLayer::Below => |ui, ctx, r| decor_views(ui, ctx, r, DecorLayer::Below).into_any(),
+            DecorLayer::Above => |ui, ctx, r| decor_views(ui, ctx, r, DecorLayer::Above).into_any(),
+        },
+    )
+}
+
+/// The tail: its shadow below the box, itself above.
+pub fn dialogue_tail(scope: &DialogueScope, layer: DecorLayer) -> AnyView {
+    fn build(ui: Stage, ctx: &BoxCtx, r: &ResolvedDialogue, layer: DecorLayer) -> AnyView {
+        let surface = ctx.box_surface_for(r, super::super::materials::enabled(ui));
+        let (below, above) = tail(&ctx.skin, r, &surface);
+        match layer {
+            DecorLayer::Below => below.into_any(),
+            DecorLayer::Above => above.into_any(),
+        }
+    }
+    input_skin_layer(
+        scope.ui,
+        &scope.ctx,
+        scope.resolved,
+        match layer {
+            DecorLayer::Below => |ui, ctx, r| build(ui, ctx, r, DecorLayer::Below),
+            DecorLayer::Above => |ui, ctx, r| build(ui, ctx, r, DecorLayer::Above),
+        },
+    )
+}
+
+/// The skin's GPU programs on `layer`, with the ornaments they paint.
+pub fn dialogue_shaders(scope: &DialogueScope, layer: DecorLayer) -> AnyView {
+    responsive_shaders(scope.ui, &scope.ctx, scope.resolved, layer)
+}
+
+pub fn dialogue_continue(scope: &DialogueScope) -> AnyView {
+    input_skin_layer(scope.ui, &scope.ctx, scope.resolved, |ui, ctx, r| {
+        continue_indicator(ui, ctx, &r.dialogue).into_any()
+    })
+}
+
+pub fn dialogue_sweep(scope: &DialogueScope) -> AnyView {
+    input_skin_layer(scope.ui, &scope.ctx, scope.resolved, sweep_layer)
 }
 
 /// A dashed outline of the window, shown as its content (`presence`, 0..1)
@@ -825,10 +903,7 @@ fn shader_error_overlay(
     let ctx = ctx.clone();
     dynamic(
         move || {
-            let err = if ctx.source == Source::Draft {
-                let draft_resolved = base_resolved(&ctx.skin);
-                super::super::shader_effects::artwork_error(ui, &ctx.skin, &draft_resolved)
-            } else {
+            let err = {
                 let r = resolved.get();
                 super::super::shader_effects::artwork_error(ui, &ctx.skin, &r)
             };
@@ -906,7 +981,7 @@ fn shader_layers(
         let Some(id) = &dec.shader else {
             continue;
         };
-        if !decor_shown(&ctx.skin, dec, ctx.source) {
+        if !decor_shown(&ctx.skin, dec) {
             continue;
         }
         let shape =
@@ -935,7 +1010,6 @@ fn shader_layers(
                 Source::Preview => true,
                 _ if dec.when != DecorWhen::Speaker => true,
                 Source::Display => !drawn(ui).speaker.name.trim().is_empty(),
-                Source::Draft => ui.speaker.with(|s| !s.name.trim().is_empty()),
             })
             .children(v)
             .into_any(),
@@ -950,21 +1024,6 @@ fn responsive_shaders(
     resolved: Computed<Arc<ResolvedDialogue>>,
     layer: DecorLayer,
 ) -> AnyView {
-    if ctx.source == Source::Draft {
-        return input_skin_layer(
-            ui,
-            ctx,
-            resolved,
-            match layer {
-                DecorLayer::Above => {
-                    |ui, ctx, resolved| shader_art(ui, ctx, resolved, DecorLayer::Above)
-                }
-                DecorLayer::Below => {
-                    |ui, ctx, resolved| shader_art(ui, ctx, resolved, DecorLayer::Below)
-                }
-            },
-        );
-    }
     let ctx = ctx.clone();
     dynamic(
         move || ui.display_size.get(),
@@ -983,86 +1042,35 @@ fn shader_art(ui: Stage, ctx: &BoxCtx, resolved: &ResolvedDialogue, layer: Decor
         .dialogue
         .decor
         .iter()
-        .filter(|d| d.layer == layer && d.shader.is_some() && decor_shown(&ctx.skin, d, ctx.source))
+        .filter(|d| d.layer == layer && d.shader.is_some() && decor_shown(&ctx.skin, d))
         .map(|d| decor_view(ui, ctx, d))
         .collect();
     (art, layers).into_any()
 }
 
-/// Rebuild only skin layers when the draft's skin or resolved images change.
-/// Both editors stay outside these scopes, retaining selection and undo history.
+/// A skin layer rebuilt from the resolved layout when the window's size or
+/// writing direction changes.
 fn input_skin_layer(
     ui: Stage,
     ctx: &BoxCtx,
     resolved: Computed<Arc<ResolvedDialogue>>,
     build: fn(Stage, &BoxCtx, &ResolvedDialogue) -> AnyView,
 ) -> AnyView {
-    if ctx.source != Source::Draft {
-        let ctx = ctx.clone();
-        let skin = ctx.skin.clone();
-        let key = move || {
-            let sides = ui.settings.with(|s| {
-                let canvas = ui.display_canvas;
-                (
-                    canvas.vertical_text(s, &skin),
-                    canvas.name_on_left(s, &skin),
-                )
-            });
-            (ui.display_size.get(), sides)
-        };
-        return dynamic(key, move |_| build(ui, &ctx, &nana_ui::runtime::view::untrack(|| resolved.get())))
-            .css(nana_ui::runtime::view::css! { position: absolute; inset: 0; pointer-events: none; overflow: visible; })
-            .into_any();
-    }
-    dynamic(
-        move || {
+    let ctx = ctx.clone();
+    let skin = ctx.skin.clone();
+    let key = move || {
+        let sides = ui.settings.with(|s| {
+            let canvas = ui.display_canvas;
             (
-                ui.skin.get(),
-                ui.asset_urls.get(),
-                ui.settings.with(|s| s.general.input_skin_preview),
+                canvas.vertical_text(s, &skin),
+                canvas.name_on_left(s, &skin),
             )
-        },
-        move |(skin, urls, preview)| {
-            preview.then(|| {
-                let draft_resolved = base_resolved(skin);
-                build(
-                    ui,
-                    &BoxCtx {
-                        skin: skin.clone(),
-                        urls: urls.clone(),
-                        source: Source::Draft,
-                        preview_name: String::new(),
-                    },
-                    &draft_resolved,
-                )
-            })
-        },
-    )
-    .css(nana_ui::runtime::view::css! { position: absolute; inset: 0; pointer-events: none; overflow: visible; })
-    .into_any()
-}
-
-fn skin_surroundings(
-    ui: Stage,
-    ctx: &BoxCtx,
-    resolved: &ResolvedDialogue,
-    layer: DecorLayer,
-) -> AnyView {
-    let materials_enabled = super::super::materials::enabled(ui);
-    let surface = ctx.box_surface_for(resolved, materials_enabled);
-    let (tail_below, tail_above) = tail(&ctx.skin, resolved, &surface);
-    let decor = decor_views(ui, ctx, resolved, layer);
-    match layer {
-        DecorLayer::Below => (decor, tail_below).into_any(),
-        DecorLayer::Above => (
-            tail_above,
-            decor,
-            portrait(ui, ctx, &resolved.dialogue),
-            nameplate(ui, ctx, resolved),
-            continue_indicator(ui, ctx, &resolved.dialogue),
-        )
-            .into_any(),
-    }
+        });
+        (ui.display_size.get(), sides)
+    };
+    dynamic(key, move |_| build(ui, &ctx, &nana_ui::runtime::view::untrack(|| resolved.get())))
+        .css(nana_ui::runtime::view::css! { position: absolute; inset: 0; pointer-events: none; overflow: visible; })
+        .into_any()
 }
 
 fn sweep_layer(ui: Stage, ctx: &BoxCtx, resolved: &ResolvedDialogue) -> AnyView {
@@ -1077,7 +1085,6 @@ fn sweep_layer(ui: Stage, ctx: &BoxCtx, resolved: &ResolvedDialogue) -> AnyView 
                     && ui.settings.with(|s| s.skin.motion)
                     && match source {
                         Source::Display => !drawn(ui).empty,
-                        Source::Draft => true,
                         Source::Preview => false,
                     }
             },
@@ -1209,9 +1216,7 @@ fn text_port(
         }
     };
     let mut port = widget(port_stack()).on(move |e: &SizeChanged| {
-        if source != Source::Draft {
-            ui.text_area_height.set_if_changed(e.height);
-        }
+        ui.text_area_height.set_if_changed(e.height);
     });
     if single_line {
         port = port.bind(move |s: &mut Stack| *s = port_stack());
@@ -1262,7 +1267,7 @@ fn text_port(
 }
 
 /// The typewriter's text, rebuilt when the display view changes.
-fn content(ui: Stage, source: Source) -> impl IntoView {
+fn line_text(ui: Stage, source: Source) -> impl IntoView {
     dynamic(
         move || drawn_for(ui, source).revision,
         move |_| {
@@ -1316,7 +1321,6 @@ fn speaker(ui: Stage, ctx: &BoxCtx) -> impl Fn() -> String + Send + 'static {
     let preview = ctx.preview_name.clone();
     move || match source {
         Source::Display => drawn(ui).speaker.name.clone(),
-        Source::Draft => ui.speaker.with(|s| s.name.clone()),
         Source::Preview => preview.clone(),
     }
 }
@@ -1326,7 +1330,6 @@ fn speaker_color(ui: Stage, ctx: &BoxCtx) -> impl Fn() -> Option<Rgba8> + Send +
     let source = ctx.source;
     move || match source {
         Source::Display => drawn(ui).speaker.color,
-        Source::Draft => ui.speaker.with(|s| s.color),
         Source::Preview => None,
     }
 }
@@ -1350,7 +1353,6 @@ fn has_speaker(ui: Stage, ctx: &BoxCtx) -> impl Fn() -> bool + Send + 'static {
             let v = drawn(ui);
             !v.empty && !v.speaker.name.trim().is_empty()
         }
-        Source::Draft => ui.speaker.with(|s| !s.name.trim().is_empty()),
         Source::Preview => preview,
     }
 }
@@ -1533,16 +1535,11 @@ fn column_nameplate(
 pub(super) fn nameplate(ui: Stage, ctx: &BoxCtx, resolved: &ResolvedDialogue) -> AnyView {
     let skin = &ctx.skin;
     let d = &resolved.dialogue;
-    let source = ctx.source;
     let p = &d.nameplate;
-    let (vertical, left) = if source == Source::Draft {
-        (false, false)
-    } else {
-        ui.settings.with_untracked(|s| {
-            let canvas = ui.display_canvas;
-            (canvas.vertical_text(s, skin), canvas.name_on_left(s, skin))
-        })
-    };
+    let (vertical, left) = ui.settings.with_untracked(|s| {
+        let canvas = ui.display_canvas;
+        (canvas.vertical_text(s, skin), canvas.name_on_left(s, skin))
+    });
     if plate_in_column(p, vertical, left) {
         return None::<AnyView>.into_any();
     }
@@ -1573,7 +1570,7 @@ pub(super) fn nameplate(ui: Stage, ctx: &BoxCtx, resolved: &ResolvedDialogue) ->
         materials_enabled,
     );
     let mut st = plate_label_style(ui, skin, d);
-    if right_clearance > 0.0 || ctx.source != Source::Draft {
+    {
         let l = Arc::make_mut(&mut st.layout);
         l.min_width = Some(LengthSpec::Px(0.0));
         l.max_width = Some(LengthSpec::Percent(100.0));
@@ -1606,7 +1603,7 @@ pub(super) fn nameplate(ui: Stage, ctx: &BoxCtx, resolved: &ResolvedDialogue) ->
                     .stack(Stack::row(0.0).padding_xy(pad[0], pad[1]))
                     .with_layout(move |l| {
                         l.transforms.transform = Some(affine(ox, oy, rotate, 1.0));
-                        if right_clearance > 0.0 || source != Source::Draft {
+                        {
                             let inward = if anchor_frac(anchor)[0] >= 1.0 {
                                 -ox
                             } else {
@@ -1672,7 +1669,6 @@ fn portrait(ui: Stage, ctx: &BoxCtx, d: &Dialogue) -> impl IntoView + use<> {
                 .cloned()
         });
         let avatar = match source {
-            Source::Draft => ui.speaker.get().avatar,
             Source::Display => drawn(ui).speaker.avatar.clone(),
             Source::Preview => None,
         };
@@ -1699,15 +1695,12 @@ fn decor_view(ui: Stage, ctx: &BoxCtx, dec: &DecorSpec) -> AnyView {
             let live = match source {
                 Source::Display => !view.empty,
                 Source::Preview => ui.shader_preview.get(),
-                Source::Draft => true,
             };
             motion_enabled
                 && live
                 && ui.settings.with(|s| s.skin.advanced_effects)
                 && !ui.reduced_motion.get()
-                && (source == Source::Draft
-                    || !speaker_only
-                    || !view.speaker.name.trim().is_empty())
+                && (!speaker_only || !view.speaker.name.trim().is_empty())
         },
         move |animate| {
             let speaker = speaker_only.then(|| has_speaker(ui, &ctx));
@@ -1726,11 +1719,10 @@ fn decor_view(ui: Stage, ctx: &BoxCtx, dec: &DecorSpec) -> AnyView {
 }
 
 /// Whether a decor belongs on a box of `source` at all.
-fn decor_shown(skin: &Skin, dec: &DecorSpec, source: Source) -> bool {
+fn decor_shown(skin: &Skin, dec: &DecorSpec) -> bool {
     match dec.when {
-        DecorWhen::Always => true,
+        DecorWhen::Always | DecorWhen::Display => true,
         DecorWhen::Speaker => !skin.speaker_decor_hidden,
-        DecorWhen::Display => source != Source::Draft,
     }
 }
 
@@ -1819,7 +1811,7 @@ fn decor_views(
         .dialogue
         .decor
         .iter()
-        .filter(|d| d.layer == layer && d.shader.is_none() && decor_shown(&ctx.skin, d, ctx.source))
+        .filter(|d| d.layer == layer && d.shader.is_none() && decor_shown(&ctx.skin, d))
         .map(|d| decor_view(ui, ctx, d))
         .collect()
 }
@@ -1983,7 +1975,6 @@ fn continue_indicator_on(
                         let v = drawn(ui);
                         v.continue_indicator && !v.empty
                     }
-                    Source::Draft => false,
                     Source::Preview => true,
                 }
                 && !super::super::shader_effects::owns_continue(ui, source, &skin)

@@ -687,6 +687,7 @@ fn render_all_scenes_for_visual_review() {
                     size: size_sig,
                     single_line: signal(false),
                     is_vertical: signal(false),
+                    dialogue_source: nanatype::ui::dialogue::Source::Display,
                 })
             });
         capture_frame(

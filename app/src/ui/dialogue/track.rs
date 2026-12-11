@@ -167,14 +167,14 @@ pub(super) fn drawn(ui: Stage) -> Arc<DisplayView> {
 pub(super) fn drawn_for(ui: Stage, source: Source) -> Arc<DisplayView> {
     match source {
         Source::Preview => ui.preview_display.get(),
-        Source::Display | Source::Draft => ui.track.drawn(),
+        Source::Display => ui.track.drawn(),
     }
 }
 
 pub(super) fn drawn_untracked_for(ui: Stage, source: Source) -> Arc<DisplayView> {
     match source {
         Source::Preview => ui.preview_display.get_untracked(),
-        Source::Display | Source::Draft => ui.track.drawn_untracked(),
+        Source::Display => ui.track.drawn_untracked(),
     }
 }
 

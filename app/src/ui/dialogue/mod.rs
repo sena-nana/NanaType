@@ -11,7 +11,11 @@ mod chrome;
 mod text_node;
 mod track;
 
-pub use chrome::{BoxCtx, Source, dialogue_box, preview_box};
+pub use chrome::{
+    BoxCtx, DialogueScope, Source, dialogue_box, dialogue_content, dialogue_continue,
+    dialogue_decor, dialogue_frame, dialogue_nameplate, dialogue_portrait, dialogue_reply,
+    dialogue_shaders, dialogue_surface, dialogue_sweep, dialogue_tail, dialogue_text, preview_box,
+};
 pub(crate) use chrome::{canvas_size, decor, empty_placeholder, vertical_text};
 pub use text_node::{Base, Timing, document, has_effects, resolve_entrance};
 pub(crate) use track::fresh_preview_line;
@@ -125,6 +129,7 @@ pub fn display_window(ui: super::Ui) -> impl nana_ui::runtime::view::IntoView {
                     size: ui.display_size,
                     single_line: signal(single_line),
                     is_vertical: signal(vertical),
+                    dialogue_source: crate::ui::dialogue::Source::Display,
                 })
             },
         )
@@ -221,6 +226,7 @@ pub fn lyrics_window(ui: super::Ui) -> impl nana_ui::runtime::view::IntoView {
                 size: ui.lyrics_size,
                 single_line: signal(single_line),
                 is_vertical: signal(vertical),
+                dialogue_source: crate::ui::dialogue::Source::Display,
             })
         },
     )
@@ -307,6 +313,7 @@ pub fn custom_overlay_window(
                 size: size_sig,
                 single_line: signal(false),
                 is_vertical: signal(vertical),
+                dialogue_source: crate::ui::dialogue::Source::Display,
             });
             widget(Stack::fill_column(0.0).with_layout(move |l| {
                 if let Some(color) = bg {
@@ -481,7 +488,7 @@ mod decor_tests {
             let id = DocumentId::new(1).unwrap();
             let mut doc = RuntimeDocument::new(id);
             doc.context_mut()
-                .mount_view_root(id, move || dialogue_box(ui, Source::Display, None))
+                .mount_view_root(id, move || dialogue_box(ui, Source::Display))
                 .unwrap();
             let mut session = RuntimeAgentSession::new(doc, w, h).unwrap();
             // A pinned plate's gap to the text on the right, which the left
@@ -606,7 +613,7 @@ mod decor_tests {
         let id = DocumentId::new(1).unwrap();
         let mut doc = RuntimeDocument::new(id);
         doc.context_mut()
-            .mount_view_root(id, move || dialogue_box(ui, Source::Display, None))
+            .mount_view_root(id, move || dialogue_box(ui, Source::Display))
             .unwrap();
         let mut session = RuntimeAgentSession::new(doc, 760, 220).unwrap();
         session.flush().unwrap();
@@ -749,7 +756,7 @@ mod decor_tests {
         let id = DocumentId::new(1).unwrap();
         let mut doc = RuntimeDocument::new(id);
         doc.context_mut()
-            .mount_view_root(id, move || dialogue_box(ui, Source::Display, None))
+            .mount_view_root(id, move || dialogue_box(ui, Source::Display))
             .unwrap();
         let mut session = RuntimeAgentSession::new(doc, 300, 240).unwrap();
         session.flush().unwrap();
@@ -810,7 +817,7 @@ mod decor_tests {
             let id = DocumentId::new(1).unwrap();
             let mut doc = RuntimeDocument::new(id);
             doc.context_mut()
-                .mount_view_root(id, move || dialogue_box(ui, Source::Display, None))
+                .mount_view_root(id, move || dialogue_box(ui, Source::Display))
                 .unwrap();
             let mut session = RuntimeAgentSession::new(doc, 920, 230).unwrap();
             session.flush().unwrap();
@@ -868,7 +875,7 @@ mod decor_tests {
         let id = DocumentId::new(1).unwrap();
         let mut doc = RuntimeDocument::new(id);
         doc.context_mut()
-            .mount_view_root(id, move || dialogue_box(ui, Source::Display, None))
+            .mount_view_root(id, move || dialogue_box(ui, Source::Display))
             .unwrap();
         let mut session = RuntimeAgentSession::new(doc, 920, 230).unwrap();
 
@@ -996,7 +1003,7 @@ mod decor_tests {
             let id = DocumentId::new(1).unwrap();
             let mut doc = RuntimeDocument::new(id);
             doc.context_mut()
-                .mount_view_root(id, move || dialogue_box(ui, Source::Display, None))
+                .mount_view_root(id, move || dialogue_box(ui, Source::Display))
                 .unwrap();
             let mut session = RuntimeAgentSession::new(doc, 920, 230).unwrap();
 
@@ -1113,7 +1120,7 @@ mod decor_tests {
             let id = DocumentId::new(1).unwrap();
             let mut doc = RuntimeDocument::new(id);
             doc.context_mut()
-                .mount_view_root(id, move || dialogue_box(ui, Source::Display, None))
+                .mount_view_root(id, move || dialogue_box(ui, Source::Display))
                 .unwrap();
             let mut session = RuntimeAgentSession::new(doc, 920, 230).unwrap();
 
@@ -1191,7 +1198,7 @@ mod decor_tests {
         let id = DocumentId::new(1).unwrap();
         let mut doc = RuntimeDocument::new(id);
         doc.context_mut()
-            .mount_view_root(id, move || dialogue_box(ui, Source::Display, None))
+            .mount_view_root(id, move || dialogue_box(ui, Source::Display))
             .unwrap();
         let mut session = RuntimeAgentSession::new(doc, 780, 210).unwrap();
         session.flush().unwrap();
@@ -1256,7 +1263,7 @@ mod decor_tests {
         let id = DocumentId::new(1).unwrap();
         let mut doc = RuntimeDocument::new(id);
         doc.context_mut()
-            .mount_view_root(id, move || dialogue_box(ui, Source::Display, None))
+            .mount_view_root(id, move || dialogue_box(ui, Source::Display))
             .unwrap();
         let mut session = RuntimeAgentSession::new(doc, 920, 230).unwrap();
         session.flush().unwrap();
@@ -1350,7 +1357,7 @@ mod decor_tests {
             let id = DocumentId::new(1).unwrap();
             let mut doc = RuntimeDocument::new(id);
             doc.context_mut()
-                .mount_view_root(id, move || dialogue_box(ui, Source::Display, None))
+                .mount_view_root(id, move || dialogue_box(ui, Source::Display))
                 .unwrap();
             let mut session = RuntimeAgentSession::new(doc, w, h).unwrap();
             session.set_gpu_renderers(super::super::sweep::renderers());
@@ -1514,7 +1521,7 @@ mod sticker_reveal_tests {
         clock(&mut doc, 1000);
         crate::clock::capture_at(1000, || {
             doc.context_mut()
-                .mount_view_root(id, move || dialogue_box(ui, Source::Display, None))
+                .mount_view_root(id, move || dialogue_box(ui, Source::Display))
                 .unwrap()
         });
         let mut session = RuntimeAgentSession::new(doc, SIZE.width, SIZE.height).unwrap();
@@ -1629,7 +1636,7 @@ mod reveal_end_tests {
         clock(&mut doc, 1000);
         crate::clock::capture_at(1000, || {
             doc.context_mut()
-                .mount_view_root(id, move || dialogue_box(ui, Source::Display, None))
+                .mount_view_root(id, move || dialogue_box(ui, Source::Display))
                 .unwrap()
         });
         let mut session = RuntimeAgentSession::new(doc, SIZE.width, SIZE.height).unwrap();

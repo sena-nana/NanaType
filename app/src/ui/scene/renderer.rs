@@ -26,6 +26,7 @@ use nanatype_theme::{
 use super::super::rich::{Env, Look, MentionLook, RevealPlan, to_rich_with_palette};
 use super::super::shader_effects;
 use super::super::surface::{Surface, affine, apply_text_style, calc, len};
+use super::super::dialogue::{DialogueScope, Source as DialogueSource};
 use super::super::{Stage, c, restyle};
 use super::context::{
     BindingValue, ListItemEval, LyricLineItem, LyricsSceneState, MediaSceneState,
@@ -47,6 +48,9 @@ pub struct SceneInput {
     pub size: Signal<[f32; 2]>,
     pub single_line: Signal<bool>,
     pub is_vertical: Signal<bool>,
+    /// What the template's `dialogue_*` parts show: the window's line, or a
+    /// skin picker's sample.
+    pub dialogue_source: DialogueSource,
 }
 
 #[derive(Clone)]
@@ -56,6 +60,8 @@ struct RenderCtx {
     materials_enabled: bool,
     item: Option<ItemContext>,
     key_suffix: Option<String>,
+    /// The enclosing `dialogue_frame`'s scope, for its parts.
+    dialogue: Option<DialogueScope>,
 }
 
 #[derive(Clone)]
@@ -209,6 +215,7 @@ pub fn render_scene(input: SceneInput) -> AnyView {
                         materials_enabled,
                         item: None,
                         key_suffix: None,
+                        dialogue: None,
                     };
                     render_node(root, &ctx)
                 },
@@ -1508,26 +1515,79 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
             el = attach_when(el, when.as_ref(), ctx);
             el.children(comp_view).into_any()
         }
-        TemplateNode::DialogueBox { id, when, layout } => {
-            let nl = layout.clone();
-            let mut el = widget(Stack::fill_column(0.0).with_layout(move |l| {
-                l.min_width = Some(LengthSpec::Px(0.0));
-                l.min_height = Some(LengthSpec::Px(0.0));
-                l.position = PositionSpec::Relative;
-                l.overflow_x = OverflowSpec::Visible;
-                l.overflow_y = OverflowSpec::Visible;
-                apply_node_layout(l, &nl);
-            }));
-            if let Some(key) = ctx.scoped_key(id.as_ref()) {
-                el = el.key(key);
-            }
-            el = attach_when(el, when.as_ref(), ctx);
-            el.children(super::super::dialogue::dialogue_box(
-                ctx.input.stage,
-                super::super::dialogue::Source::Display,
-                None,
-            ))
-            .into_any()
+        TemplateNode::DialogueFrame {
+            id,
+            when,
+            layout,
+            children,
+        } => {
+            use super::super::dialogue as d;
+            let children = children.clone();
+            let parts_ctx = ctx.clone();
+            let frame = d::dialogue_frame(ctx.input.stage, ctx.input.dialogue_source, move |scope| {
+                let ctx = RenderCtx {
+                    dialogue: Some(scope.clone()),
+                    ..parts_ctx.clone()
+                };
+                children.iter().map(|c| render_node(c, &ctx)).collect()
+            });
+            dialogue_part(frame, id, when, layout, false, ctx)
+        }
+        TemplateNode::DialogueSurface {
+            id,
+            when,
+            layout,
+            children,
+        }
+        | TemplateNode::DialogueContent {
+            id,
+            when,
+            layout,
+            children,
+        } => {
+            use super::super::dialogue as d;
+            let Some(scope) = &ctx.dialogue else {
+                return ().into_any();
+            };
+            let views: Vec<AnyView> = children.iter().map(|c| render_node(c, ctx)).collect();
+            let view = if matches!(node, TemplateNode::DialogueSurface { .. }) {
+                d::dialogue_surface(scope, views)
+            } else {
+                d::dialogue_content(scope, views)
+            };
+            dialogue_part(view, id, when, layout, false, ctx)
+        }
+        TemplateNode::DialogueText { id, when, layout }
+        | TemplateNode::DialogueReply { id, when, layout }
+        | TemplateNode::DialoguePortrait { id, when, layout }
+        | TemplateNode::DialogueContinue { id, when, layout }
+        | TemplateNode::DialogueSweep { id, when, layout }
+        | TemplateNode::DialogueNameplate { id, when, layout, .. }
+        | TemplateNode::DialogueDecor { id, when, layout, .. }
+        | TemplateNode::DialogueShaders { id, when, layout, .. }
+        | TemplateNode::DialogueTail { id, when, layout, .. } => {
+            use super::super::dialogue as d;
+            let Some(scope) = &ctx.dialogue else {
+                return ().into_any();
+            };
+            let (view, layer) = match node {
+                TemplateNode::DialogueText { .. } => (d::dialogue_text(scope), false),
+                TemplateNode::DialogueReply { .. } => (d::dialogue_reply(scope), false),
+                TemplateNode::DialoguePortrait { .. } => (d::dialogue_portrait(scope), true),
+                TemplateNode::DialogueContinue { .. } => (d::dialogue_continue(scope), true),
+                TemplateNode::DialogueSweep { .. } => (d::dialogue_sweep(scope), true),
+                TemplateNode::DialogueNameplate { placement, .. } => (
+                    d::dialogue_nameplate(scope, *placement),
+                    *placement == nanatype_theme::NameplatePlacement::Anchored,
+                ),
+                TemplateNode::DialogueDecor { layer, .. } => (d::dialogue_decor(scope, *layer), true),
+                TemplateNode::DialogueShaders { layer, .. } => {
+                    (d::dialogue_shaders(scope, *layer), true)
+                }
+                TemplateNode::DialogueTail { layer, .. } => (d::dialogue_tail(scope, *layer), true),
+                _ => unreachable!(),
+            };
+            dialogue_part(view, id, when, layout, layer, ctx)
         }
         TemplateNode::MessageLog {
             id,
@@ -1557,6 +1617,45 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
             .into_any()
         }
     }
+}
+
+/// A dialogue part as it is, or, when the template gives it an id, a
+/// condition or layout, in a wrapper carrying them. A `layer` part covers its
+/// frame or box, so its wrapper does too; any other part keeps its place in
+/// the flow.
+fn dialogue_part(
+    view: AnyView,
+    id: &Option<String>,
+    when: &Option<Condition>,
+    layout: &NodeLayout,
+    layer: bool,
+    ctx: &RenderCtx,
+) -> AnyView {
+    if id.is_none() && when.is_none() && *layout == NodeLayout::default() {
+        return view;
+    }
+    let nl = layout.clone();
+    let mut el = widget(Stack::fill_column(0.0).with_layout(move |l| {
+        l.min_width = Some(LengthSpec::Px(0.0));
+        l.min_height = Some(LengthSpec::Px(0.0));
+        l.overflow_x = OverflowSpec::Visible;
+        l.overflow_y = OverflowSpec::Visible;
+        if layer {
+            l.position = PositionSpec::Absolute;
+            l.offset_top = Some(LengthSpec::Px(0.0));
+            l.offset_right = Some(LengthSpec::Px(0.0));
+            l.offset_bottom = Some(LengthSpec::Px(0.0));
+            l.offset_left = Some(LengthSpec::Px(0.0));
+            l.pointer_events = Some(PointerEventsSpec::None);
+        } else {
+            l.position = PositionSpec::Relative;
+        }
+        apply_node_layout(l, &nl);
+    }));
+    if let Some(key) = ctx.scoped_key(id.as_ref()) {
+        el = el.key(key);
+    }
+    attach_when(el, when.as_ref(), ctx).children(view).into_any()
 }
 
 struct RingPainter {
@@ -1683,6 +1782,7 @@ mod tests {
                 size: size_sig,
                 single_line: single_sig,
                 is_vertical: signal(false),
+                dialogue_source: crate::ui::dialogue::Source::Display,
             };
 
             let id = DocumentId::new(1).unwrap();
@@ -1865,6 +1965,7 @@ mod tests {
             size: signal([460.0, 140.0]),
             single_line: signal(false),
             is_vertical: signal(false),
+            dialogue_source: crate::ui::dialogue::Source::Display,
         };
 
         let id = DocumentId::new(1).unwrap();
@@ -2046,6 +2147,7 @@ mod tests {
             size: signal([480.0, 180.0]),
             single_line: signal(false),
             is_vertical: vert_sig,
+            dialogue_source: crate::ui::dialogue::Source::Display,
         };
 
         let id = DocumentId::new(1).unwrap();

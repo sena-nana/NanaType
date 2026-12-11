@@ -15,7 +15,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use crate::design_system::{DesignSystem, SurfaceRole, TextRole, ThemeColor};
 use crate::load::SkinDiagnostic;
 use crate::manifest::{
-    Anchor, DecorSpec, FileKind, Len, Localized, Skin, TailSpec, TextAlign,
+    Anchor, DecorLayer, DecorSpec, FileKind, Len, Localized, Skin, TailSpec, TextAlign,
 };
 use crate::package::{clean_resource_path, valid_id};
 use crate::params::{EnumOption, ParamGroup, ParamSpec, ParamType, PresetSpec, validate_schema};
@@ -602,6 +602,21 @@ pub enum RevealBindingMode {
     Instant,
 }
 
+/// Where a [`TemplateNode::DialogueNameplate`] stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NameplatePlacement {
+    /// At the skin's anchor on the box, above the box's other layers.
+    #[default]
+    Anchored,
+    /// In the text column before the text: a vertical plate that stands in
+    /// the columns heads them.
+    ColumnStart,
+    /// In the text column after the text: a vertical plate mirrored to the
+    /// left closes them.
+    ColumnEnd,
+}
+
 /// Which log a [`TemplateNode::MessageLog`] shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -941,11 +956,128 @@ pub enum TemplateNode {
         #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
         props: BTreeMap<String, BindingPath>,
     },
-    /// The skin's full dialogue box for this window's line: surface, name
-    /// plate, portrait, reply, decor, continue indicator, reveal and exit,
-    /// overflow (scroll, pages, ticker), vertical text and shader layers, all
-    /// styled by the skin's `[dialogue]` section and the user's personalisation.
-    DialogueBox {
+    /// The dialogue box's frame for this window's line: the window's overscan
+    /// and the box's margin, width and single-line bounds, the box's
+    /// entrance, exit and shake, and the unlocked overlay's placeholder.
+    /// Every other `dialogue_*` part draws inside one, in child order.
+    DialogueFrame {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        when: Option<Condition>,
+        #[serde(default)]
+        layout: NodeLayout,
+        #[serde(default)]
+        children: Vec<TemplateNode>,
+    },
+    /// The box itself (`[dialogue.box]`: fill, border, frame, material,
+    /// contour, shadows, or the shader artwork's shell), with its children
+    /// inside it and the artwork's error notice over them.
+    DialogueSurface {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        when: Option<Condition>,
+        #[serde(default)]
+        layout: NodeLayout,
+        #[serde(default)]
+        children: Vec<TemplateNode>,
+    },
+    /// The text column inside the box's padding: top to bottom, or right to
+    /// left for vertical writing.
+    DialogueContent {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        when: Option<Condition>,
+        #[serde(default)]
+        layout: NodeLayout,
+        #[serde(default)]
+        children: Vec<TemplateNode>,
+    },
+    /// The line's text: reveal, entrance and exit, presentation effects,
+    /// and overflow (scroll, pages, single-line ticker).
+    DialogueText {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        when: Option<Condition>,
+        #[serde(default)]
+        layout: NodeLayout,
+    },
+    /// The quoted chat message the line answers (`[dialogue.reply]`).
+    DialogueReply {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        when: Option<Condition>,
+        #[serde(default)]
+        layout: NodeLayout,
+    },
+    /// The speaker's name plate (`[dialogue.nameplate]`).
+    DialogueNameplate {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        when: Option<Condition>,
+        #[serde(default)]
+        layout: NodeLayout,
+        #[serde(default)]
+        placement: NameplatePlacement,
+    },
+    /// The speaker's portrait (`[dialogue.portrait]`).
+    DialoguePortrait {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        when: Option<Condition>,
+        #[serde(default)]
+        layout: NodeLayout,
+    },
+    /// The skin's still ornaments on one layer (`[[dialogue.decor]]`).
+    DialogueDecor {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        when: Option<Condition>,
+        #[serde(default)]
+        layout: NodeLayout,
+        #[serde(default)]
+        layer: DecorLayer,
+    },
+    /// The skin's GPU programs on one layer, with the ornaments they paint.
+    DialogueShaders {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        when: Option<Condition>,
+        #[serde(default)]
+        layout: NodeLayout,
+        #[serde(default)]
+        layer: DecorLayer,
+    },
+    /// The box's tail (`[dialogue.tail]`): its shadow below, itself above.
+    DialogueTail {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        when: Option<Condition>,
+        #[serde(default)]
+        layout: NodeLayout,
+        #[serde(default)]
+        layer: DecorLayer,
+    },
+    /// The mark that waits for the next line (`[dialogue.continue]`).
+    DialogueContinue {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        when: Option<Condition>,
+        #[serde(default)]
+        layout: NodeLayout,
+    },
+    /// The light sweeping across the box (`[dialogue.sweep]`).
+    DialogueSweep {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         id: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1007,7 +1139,18 @@ impl TemplateNode {
             | Self::Shader { id, .. }
             | Self::List { id, .. }
             | Self::Component { id, .. }
-            | Self::DialogueBox { id, .. }
+            | Self::DialogueFrame { id, .. }
+            | Self::DialogueSurface { id, .. }
+            | Self::DialogueContent { id, .. }
+            | Self::DialogueText { id, .. }
+            | Self::DialogueReply { id, .. }
+            | Self::DialogueNameplate { id, .. }
+            | Self::DialoguePortrait { id, .. }
+            | Self::DialogueDecor { id, .. }
+            | Self::DialogueShaders { id, .. }
+            | Self::DialogueTail { id, .. }
+            | Self::DialogueContinue { id, .. }
+            | Self::DialogueSweep { id, .. }
             | Self::MessageLog { id, .. } => id.as_deref(),
         }
     }
@@ -1028,7 +1171,18 @@ impl TemplateNode {
             | Self::Shader { when, .. }
             | Self::List { when, .. }
             | Self::Component { when, .. }
-            | Self::DialogueBox { when, .. }
+            | Self::DialogueFrame { when, .. }
+            | Self::DialogueSurface { when, .. }
+            | Self::DialogueContent { when, .. }
+            | Self::DialogueText { when, .. }
+            | Self::DialogueReply { when, .. }
+            | Self::DialogueNameplate { when, .. }
+            | Self::DialoguePortrait { when, .. }
+            | Self::DialogueDecor { when, .. }
+            | Self::DialogueShaders { when, .. }
+            | Self::DialogueTail { when, .. }
+            | Self::DialogueContinue { when, .. }
+            | Self::DialogueSweep { when, .. }
             | Self::MessageLog { when, .. } => when.as_ref(),
         }
     }
@@ -1049,7 +1203,18 @@ impl TemplateNode {
             | Self::Shader { layout, .. }
             | Self::List { layout, .. }
             | Self::Component { layout, .. }
-            | Self::DialogueBox { layout, .. }
+            | Self::DialogueFrame { layout, .. }
+            | Self::DialogueSurface { layout, .. }
+            | Self::DialogueContent { layout, .. }
+            | Self::DialogueText { layout, .. }
+            | Self::DialogueReply { layout, .. }
+            | Self::DialogueNameplate { layout, .. }
+            | Self::DialoguePortrait { layout, .. }
+            | Self::DialogueDecor { layout, .. }
+            | Self::DialogueShaders { layout, .. }
+            | Self::DialogueTail { layout, .. }
+            | Self::DialogueContinue { layout, .. }
+            | Self::DialogueSweep { layout, .. }
             | Self::MessageLog { layout, .. } => layout,
         }
     }
@@ -1221,7 +1386,10 @@ fn collect_node_files<'a>(node: &'a TemplateNode, out: &mut Vec<(&'static str, &
         }
         TemplateNode::Row { children, .. }
         | TemplateNode::Column { children, .. }
-        | TemplateNode::Overlay { children, .. } => {
+        | TemplateNode::Overlay { children, .. }
+        | TemplateNode::DialogueFrame { children, .. }
+        | TemplateNode::DialogueSurface { children, .. }
+        | TemplateNode::DialogueContent { children, .. } => {
             for c in children {
                 collect_node_files(c, out);
             }
@@ -1256,7 +1424,10 @@ fn collect_node_shaders<'a>(node: &'a TemplateNode, out: &mut Vec<&'a str>) {
         }
         TemplateNode::Row { children, .. }
         | TemplateNode::Column { children, .. }
-        | TemplateNode::Overlay { children, .. } => {
+        | TemplateNode::Overlay { children, .. }
+        | TemplateNode::DialogueFrame { children, .. }
+        | TemplateNode::DialogueSurface { children, .. }
+        | TemplateNode::DialogueContent { children, .. } => {
             for c in children {
                 collect_node_shaders(c, out);
             }
@@ -1293,7 +1464,10 @@ fn collect_node_materials<'a>(node: &'a TemplateNode, out: &mut Vec<(&'static st
         }
         TemplateNode::Row { children, .. }
         | TemplateNode::Column { children, .. }
-        | TemplateNode::Overlay { children, .. } => {
+        | TemplateNode::Overlay { children, .. }
+        | TemplateNode::DialogueFrame { children, .. }
+        | TemplateNode::DialogueSurface { children, .. }
+        | TemplateNode::DialogueContent { children, .. } => {
             for c in children {
                 collect_node_materials(c, out);
             }
@@ -1449,6 +1623,8 @@ pub fn validate_template(
     let ctx = ValidationCtx {
         template_params: &spec.params,
         skin_params,
+        in_dialogue: std::cell::Cell::new(false),
+        dialogue_frames: std::cell::Cell::new(0),
     };
     validate_tree(&format!("{prefix}.root"), &spec.root, &ctx, out);
 
@@ -1480,6 +1656,10 @@ pub fn validate_template(
 struct ValidationCtx<'a> {
     template_params: &'a BTreeMap<String, ParamSpec>,
     skin_params: &'a BTreeMap<String, ParamSpec>,
+    /// Whether validation is inside a `dialogue_frame`.
+    in_dialogue: std::cell::Cell<bool>,
+    /// `dialogue_frame`s seen in the current tree.
+    dialogue_frames: std::cell::Cell<u32>,
 }
 
 impl ValidationCtx<'_> {
@@ -1531,6 +1711,8 @@ fn validate_tree(
 ) {
     let mut seen_ids = HashSet::new();
     let mut node_count = 0usize;
+    ctx.in_dialogue.set(false);
+    ctx.dialogue_frames.set(0);
     validate_node(
         prefix,
         root,
@@ -1874,16 +2056,80 @@ fn validate_node<'a>(
                 }
             }
         }
-        TemplateNode::DialogueBox { .. } | TemplateNode::MessageLog { .. } => {
-            // Each drives its window's single live line or log (scroll,
-            // pages, search), so it cannot repeat per list item.
+        TemplateNode::MessageLog { .. } => {
+            // It drives its window's single live log (scroll, search), so it
+            // cannot repeat per list item.
             if inside_list {
                 out.push(SkinDiagnostic::error(
                     prefix,
-                    "dialogue_box and message_log cannot be placed inside a list item",
+                    "message_log cannot be placed inside a list item",
                 ));
             }
         }
+        TemplateNode::DialogueFrame { children, .. } => {
+            // The frame owns the window's one live line: its layout, scroll
+            // and pages.
+            if inside_list || ctx.in_dialogue.get() {
+                out.push(SkinDiagnostic::error(
+                    prefix,
+                    "dialogue_frame cannot be inside a list item or another dialogue_frame",
+                ));
+            } else if ctx.dialogue_frames.replace(ctx.dialogue_frames.get() + 1) == 1 {
+                out.push(SkinDiagnostic::error(
+                    prefix,
+                    "a template holds at most one dialogue_frame",
+                ));
+            }
+            let was_in_dialogue = ctx.in_dialogue.replace(true);
+            for (i, c) in children.iter().enumerate() {
+                validate_node(
+                    &format!("{prefix}.children.{i}"),
+                    c,
+                    depth + 1,
+                    inside_list,
+                    node_count,
+                    seen_ids,
+                    ctx,
+                    out,
+                );
+            }
+            ctx.in_dialogue.set(was_in_dialogue);
+        }
+        TemplateNode::DialogueSurface { children, .. }
+        | TemplateNode::DialogueContent { children, .. } => {
+            dialogue_part(prefix, ctx, out);
+            for (i, c) in children.iter().enumerate() {
+                validate_node(
+                    &format!("{prefix}.children.{i}"),
+                    c,
+                    depth + 1,
+                    inside_list,
+                    node_count,
+                    seen_ids,
+                    ctx,
+                    out,
+                );
+            }
+        }
+        TemplateNode::DialogueText { .. }
+        | TemplateNode::DialogueReply { .. }
+        | TemplateNode::DialogueNameplate { .. }
+        | TemplateNode::DialoguePortrait { .. }
+        | TemplateNode::DialogueDecor { .. }
+        | TemplateNode::DialogueShaders { .. }
+        | TemplateNode::DialogueTail { .. }
+        | TemplateNode::DialogueContinue { .. }
+        | TemplateNode::DialogueSweep { .. } => dialogue_part(prefix, ctx, out),
+    }
+}
+
+/// A `dialogue_*` part draws from its frame's line and layout.
+fn dialogue_part(prefix: &str, ctx: &ValidationCtx<'_>, out: &mut Vec<SkinDiagnostic>) {
+    if !ctx.in_dialogue.get() {
+        out.push(SkinDiagnostic::error(
+            prefix,
+            "dialogue parts must be inside a dialogue_frame",
+        ));
     }
 }
 
@@ -2022,9 +2268,65 @@ fn builtin_danmaku_template() -> TemplateSpec {
     )
 }
 
-/// A template whose whole window is the skin's [`TemplateNode::DialogueBox`].
-/// The box applies the skin's overscan itself, so `default_size` is the full
-/// window and the template adds none.
+/// The skin's whole dialogue box, part by part, in the order the parts
+/// stack: what lies under the box, the box with its text, then what lies
+/// over it.
+pub fn dialogue_tree() -> TemplateNode {
+    fn part(kind: fn(Option<String>, Option<Condition>, NodeLayout) -> TemplateNode, _role: &str) -> TemplateNode {
+        kind(None, None, NodeLayout::default())
+    }
+    let layer = |_role: &str, layer: DecorLayer, kind: fn(Option<String>, Option<Condition>, NodeLayout, DecorLayer) -> TemplateNode| {
+        kind(None, None, NodeLayout::default(), layer)
+    };
+    let decor = |id, when, layout, layer| TemplateNode::DialogueDecor { id, when, layout, layer };
+    let shaders = |id, when, layout, layer| TemplateNode::DialogueShaders { id, when, layout, layer };
+    let tail = |id, when, layout, layer| TemplateNode::DialogueTail { id, when, layout, layer };
+    let plate = |_role: &str, placement| TemplateNode::DialogueNameplate {
+        id: None,
+        when: None,
+        layout: NodeLayout::default(),
+        placement,
+    };
+    TemplateNode::DialogueFrame {
+        id: None,
+        when: None,
+        layout: NodeLayout::default(),
+        children: vec![
+            layer("decor_below", DecorLayer::Below, decor),
+            layer("tail_shadow", DecorLayer::Below, tail),
+            layer("shaders_below", DecorLayer::Below, shaders),
+            TemplateNode::DialogueSurface {
+                id: None,
+                when: None,
+                layout: NodeLayout::default(),
+                children: vec![
+                    part(|id, when, layout| TemplateNode::DialogueSweep { id, when, layout }, "sweep"),
+                    layer("shaders_above", DecorLayer::Above, shaders),
+                    TemplateNode::DialogueContent {
+                        id: None,
+                        when: None,
+                        layout: NodeLayout::default(),
+                        children: vec![
+                            plate("nameplate_column_start", NameplatePlacement::ColumnStart),
+                            part(|id, when, layout| TemplateNode::DialogueReply { id, when, layout }, "reply"),
+                            part(|id, when, layout| TemplateNode::DialogueText { id, when, layout }, "text"),
+                            plate("nameplate_column_end", NameplatePlacement::ColumnEnd),
+                        ],
+                    },
+                ],
+            },
+            layer("tail", DecorLayer::Above, tail),
+            layer("decor_above", DecorLayer::Above, decor),
+            part(|id, when, layout| TemplateNode::DialoguePortrait { id, when, layout }, "portrait"),
+            plate("nameplate", NameplatePlacement::Anchored),
+            part(|id, when, layout| TemplateNode::DialogueContinue { id, when, layout }, "continue"),
+        ],
+    }
+}
+
+/// A template whose whole window is the skin's dialogue box
+/// ([`dialogue_tree`]). The frame applies the skin's overscan itself, so
+/// `default_size` is the full window and the template adds none.
 pub(crate) fn dialogue_box_template(
     name: Localized,
     description: Localized,
@@ -2041,15 +2343,7 @@ pub(crate) fn dialogue_box_template(
         params: BTreeMap::new(),
         param_groups: BTreeMap::new(),
         presets: BTreeMap::new(),
-        root: TemplateNode::DialogueBox {
-            id: Some("dialogue_box".into()),
-            when: None,
-            layout: NodeLayout {
-                width: Some(SizeSpec::Fill),
-                height: Some(SizeSpec::Fill),
-                ..NodeLayout::default()
-            },
-        },
+        root: dialogue_tree(),
         responsive: None,
     }
 }
@@ -2610,6 +2904,58 @@ mod tests {
                 .collect();
             assert!(errors.is_empty(), "{id} validation errors: {errors:?}");
         }
+    }
+
+    #[test]
+    fn dialogue_parts_need_one_enclosing_frame() {
+        let errors = |root: TemplateNode| {
+            let spec = TemplateSpec {
+                root,
+                ..dialogue_box_template(Localized::default(), Localized::default(), [400.0, 200.0], false)
+            };
+            let mut diags = Vec::new();
+            validate_template("t", &spec, &BTreeMap::new(), &mut diags);
+            diags
+                .into_iter()
+                .filter(|d| d.severity == crate::Severity::Error)
+                .map(|d| d.message)
+                .collect::<Vec<_>>()
+        };
+        let text = || TemplateNode::DialogueText {
+            id: None,
+            when: None,
+            layout: NodeLayout::default(),
+        };
+        let frame = |children| TemplateNode::DialogueFrame {
+            id: None,
+            when: None,
+            layout: NodeLayout::default(),
+            children,
+        };
+        let column = |children| TemplateNode::Column {
+            id: None,
+            when: None,
+            layout: NodeLayout::default(),
+            gap: 0.0,
+            align: Default::default(),
+            justify: Default::default(),
+            children,
+        };
+
+        assert!(errors(dialogue_tree()).is_empty());
+        assert!(errors(column(vec![frame(vec![column(vec![text()])])])).is_empty());
+        assert_eq!(
+            errors(column(vec![text()])),
+            ["dialogue parts must be inside a dialogue_frame"]
+        );
+        assert_eq!(
+            errors(column(vec![frame(vec![]), frame(vec![])])),
+            ["a template holds at most one dialogue_frame"]
+        );
+        assert_eq!(
+            errors(frame(vec![frame(vec![])])),
+            ["dialogue_frame cannot be inside a list item or another dialogue_frame"]
+        );
     }
 
     #[test]

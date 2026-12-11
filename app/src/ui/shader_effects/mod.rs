@@ -30,7 +30,6 @@ pub(super) const SLOT_BYTES: usize = SLOT_FLOATS * 4;
 /// Events of a program at rest: settled, fully revealed, no continue mark.
 pub(super) const REST_EVENTS: [f32; 4] = [2., 2., 1., 0.];
 /// The input box holds a shown line; no typing events.
-pub(super) const DRAFT_EVENTS: [f32; 4] = [2., 2., 1., 1.];
 /// Stillness values when idle (`idle_age`, `prev_idle_age`, `activity_age`, reserved).
 pub(super) const REST_IDLE: [f32; 4] = [0., 0., 10., 0.];
 
@@ -208,38 +207,14 @@ pub fn preview_animating(ui: Stage) -> bool {
         })
 }
 
-/// Whether the input window's skin preview has programs that move or still
-/// compile, so the window needs frames. Its box holds them only while the
-/// preview is on.
-pub fn input_animating(ui: Stage) -> bool {
-    input_wake(ui) != Wake::Idle
-}
-
-/// When the input window's skin preview next changes.
-pub fn input_wake(ui: Stage) -> Wake {
+/// When the input window next needs a frame: only while a GPU policy notice
+/// is showing.
+pub fn input_wake(_ui: Stage) -> Wake {
     if policy::has_notices() {
-        return Wake::Continuous;
+        Wake::Continuous
+    } else {
+        Wake::Idle
     }
-    if warming(ui, Source::Draft) {
-        return Wake::Continuous;
-    }
-    if !enabled(ui) || !ui.settings.with_untracked(|s| s.general.input_skin_preview) {
-        return Wake::Idle;
-    }
-    // Never read a signal under the registry lock (see `warming`).
-    let materials = MATERIALS.snapshot();
-    let now = crate::clock::frame_ms();
-    materials
-        .into_iter()
-        .filter(|m| {
-            m.source == Source::Draft
-                && m.ui.draft == ui.draft
-                && m.spec.animated
-                && m.spec.intensity > 0.
-                && !stopped(&m.program.hash)
-                && active(&m.spec, DRAFT_EVENTS)
-        })
-        .fold(Wake::Idle, |wake, m| wake.or(next_frame(&m.spec, now)))
 }
 
 pub(super) struct Material {
@@ -376,8 +351,6 @@ fn warming(ui: Stage, source: Source) -> bool {
             && m.is_warming()
             && if source == Source::Preview {
                 m.ui.now == ui.now && ui.live_preview.get()
-            } else if source == Source::Draft {
-                m.ui.draft == ui.draft
             } else {
                 m.ui.display == ui.display && !ui.display.with_untracked(|d| d.empty)
             }

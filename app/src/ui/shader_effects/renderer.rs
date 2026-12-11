@@ -19,7 +19,7 @@ use super::compiler::{
 };
 use super::policy::{MaterialGate, store};
 use super::{
-    CacheStats, DRAFT_EVENTS, MATERIALS, Material, RENDERER, REST_EVENTS, REST_IDLE, SLOT_BYTES,
+    CacheStats, MATERIALS, Material, RENDERER, REST_EVENTS, REST_IDLE, SLOT_BYTES,
     event_values_with_idle, playing, stepped,
 };
 
@@ -729,8 +729,6 @@ impl Renderer {
             };
             let (events, idle) = if !animated {
                 (REST_EVENTS, REST_IDLE)
-            } else if m.source == Source::Draft {
-                (DRAFT_EVENTS, REST_IDLE)
             } else {
                 event_values_with_idle(m.ui, m.source, now)
             };

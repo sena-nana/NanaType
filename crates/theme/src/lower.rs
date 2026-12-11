@@ -337,11 +337,10 @@ pub fn lower_design_system(skin: &Skin) -> DesignSystem {
 }
 
 /// Lower Schema 3 `[dialogue]` into a [`TemplateSpec`] overriding
-/// `nanatype.dialogue`: the skin's own [`TemplateNode::DialogueBox`] sized to
-/// its region plus overscan, so every Schema 3 feature renders unchanged
-/// through the scene engine.
-///
-/// [`TemplateNode::DialogueBox`]: crate::TemplateNode::DialogueBox
+/// `nanatype.dialogue`: the skin's dialogue box part by part
+/// ([`dialogue_tree`](crate::dialogue_tree)) sized to its region plus
+/// overscan, so every Schema 3 feature renders unchanged through the scene
+/// engine.
 pub fn lower_dialogue_template(skin: &Skin) -> TemplateSpec {
     let d = &skin.dialogue;
     let pad = d.overscan * 2.0;
@@ -465,7 +464,7 @@ mod tests {
             // component, sized as the Schema 3 window was.
             let d = &skin.dialogue;
             let dialogue = resolve_template(crate::TEMPLATE_DIALOGUE, skin, None).unwrap();
-            assert!(matches!(dialogue.spec.root, crate::TemplateNode::DialogueBox { .. }));
+            assert_eq!(dialogue.spec.root, crate::dialogue_tree());
             assert_eq!(
                 dialogue.spec.default_size,
                 [d.region[0] + d.overscan * 2.0, d.region[1] + d.overscan * 2.0],

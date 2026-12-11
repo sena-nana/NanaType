@@ -913,7 +913,7 @@ default_size = [460.0, 128.0]
 overscan = 8.0
 
 [templates."nanatype.now_playing".root]
-kind = "box"                    # 原语：box / row / column / overlay / text / rich_text / image / progress / badge / divider / decor / shader / list / component / dialogue_box / message_log
+kind = "box"                    # 原语：box / row / column / overlay / text / rich_text / image / progress / badge / divider / decor / shader / list / component / dialogue_* / message_log
 id = "card_root"
 when = "media.has_track"
 surface = "primary"
@@ -930,11 +930,29 @@ surface = "primary"
 | 历史记录 | `nanatype.history` |
 | 弹幕 | `nanatype.danmaku` |
 
-选中的模板不存在时（例如模板包已卸载）回退到标准模板。皮肤不声明这三个标准模板时，加载器会生成按皮肤尺寸的同名模板，其根节点就是下面两个完整组件节点，因此 `[dialogue]`、`[history]` 中的每一项设置都会原样生效。
+选中的模板不存在时（例如模板包已卸载）回退到标准模板。皮肤不声明这三个标准模板时，加载器会生成按皮肤尺寸的同名模板，其中对话框由下面的对话框部件逐个拼成，消息记录是一个完整组件节点，因此 `[dialogue]`、`[history]` 中的每一项设置都会原样生效。
 
-- `kind = "dialogue_box"`：本窗口当前台词的完整对话框，包括框体、名牌、立绘、引用、装饰、继续提示、逐字显示与退场、溢出（滚动、分页、单行滚动）、竖排和着色器层，样式来自皮肤的 `[dialogue]` 与用户个性化。
+对话框部件都取自同一句台词与皮肤的 `[dialogue]`（含用户个性化），按子节点顺序从下往上叠放：
+
+| 节点 | 内容 |
+|---|---|
+| `dialogue_frame` | 对话框外框：overscan 与 `margin`、宽度比例与单行约束、入场退场与震动、未锁定时的占位框，并测量窗口尺寸。其他部件都必须在它里面，一个模板最多一个。 |
+| `dialogue_surface` | 框体本身（填充、描边、边框图、材质、轮廓、阴影或着色器画框），子节点画在框内，着色器出错提示盖在最上。 |
+| `dialogue_content` | 框内按 `padding` 排列的文字栏，竖排时从右向左。 |
+| `dialogue_text` | 台词：逐字显示、入场退场、演出效果与溢出（滚动、分页、单行滚动）。 |
+| `dialogue_reply` | 台词回复的弹幕引用（`[dialogue.reply]`）。 |
+| `dialogue_nameplate` | 名牌。`placement = "anchored"`（默认，按皮肤锚点贴在框上）、`"column_start"` / `"column_end"`（竖排名牌排进文字栏首／尾）。 |
+| `dialogue_portrait` | 立绘。 |
+| `dialogue_decor` | 静态装饰，`layer = "below"` 或 `"above"`。 |
+| `dialogue_shaders` | 着色器层及其绘制的装饰，`layer = "below"` 或 `"above"`。 |
+| `dialogue_tail` | 尾巴：`layer = "below"` 为尾巴阴影，`"above"` 为尾巴。 |
+| `dialogue_continue` | 等待下一句的继续提示。 |
+| `dialogue_sweep` | 扫过框体的光。 |
+
+标准顺序为：`dialogue_frame` 下依次放 `decor(below)`、`tail(below)`、`shaders(below)`、`dialogue_surface`（内含 `sweep`、`shaders(above)`、`dialogue_content`〔`nameplate(column_start)`、`reply`、`text`、`nameplate(column_end)`〕）、`tail(above)`、`decor(above)`、`portrait`、`nameplate`、`continue`。省略某个部件即不画它；调换顺序会改变叠放次序。覆盖类部件（装饰、着色器、尾巴、立绘、锚定名牌、继续提示、扫光）铺满所在的框；给它们设置 `layout` 或 `when` 时会多包一层同样铺满的容器。
+
 - `kind = "message_log"`：完整消息记录，包括头像、昵称、时间、气泡、引用、礼物／SC／上舰事件、入场与淡出、同一说话人合并和搜索，样式来自 `[history]`。`feed = "history"`（默认）或 `"danmaku"` 选择数据源，`search = false` 关闭搜索。
 
-两个节点都可以与其他原语组合，例如在对话框外加一层徽章或装饰；它们不能放在 `list` 的条目里。对话框按皮肤 `[dialogue]` 的 `overscan` 自行留边，所以标准模板的 `overscan` 为 0；自定义模板若再设 `overscan`，两者会叠加。
+对话框部件与 `message_log` 都可以与其他原语组合，例如在框内文字栏里加一个徽章；它们不能放在 `list` 的条目里。`dialogue_frame` 按皮肤 `[dialogue]` 的 `overscan` 自行留边，所以标准模板的 `overscan` 为 0；自定义模板若再设 `overscan`，两者会叠加。
 
 包清单（`package.toml`）还支持声明 `capabilities = ["template"]`（附带 `templates.toml` 模板包）以及 `[lua]` 中的 `components`、`bindings`，使第三方面板与自定义组件能与任意皮肤的设计系统无缝融合。
