@@ -1,0 +1,86 @@
+# Built-in `nanatype.captions`: what the streamer is saying, from speech
+# input, shown as live captions. The text greys out while still being
+# recognised and fades after the time set in Settings → Danmaku & History →
+# Interaction.
+
+name = { zh-CN = "语音字幕", zh-TW = "語音字幕", en-US = "Speech captions", ja-JP = "音声字幕" }
+description = { zh-CN = "把语音输入实时显示为字幕，说完后停留数秒再消失", zh-TW = "把語音輸入即時顯示為字幕，說完後停留數秒再消失", en-US = "Shows speech input as live captions that fade a few seconds after you stop", ja-JP = "音声入力をリアルタイム字幕として表示し、話し終えて数秒後に消えます" }
+default_size = [900.0, 120.0]
+overscan = 10.0
+
+[params.size]
+type = "number"
+default = 30
+min = 16
+max = 72
+step = 1
+name = { zh-CN = "字号", zh-TW = "字號", en-US = "Text size", ja-JP = "文字サイズ" }
+
+[params.show_panel]
+type = "bool"
+default = true
+name = { zh-CN = "显示底板", zh-TW = "顯示底板", en-US = "Show backdrop", ja-JP = "背景を表示" }
+
+[root]
+kind = "column"
+id = "captions_root"
+when = "stream.caption.active"
+align = "center"
+justify = "end"
+
+[root.layout]
+width = "fill"
+height = "fill"
+
+[[root.children]]
+kind = "box"
+id = "captions_panel"
+when = "param.show_panel"
+surface = "primary"
+
+[root.children.layout]
+width = "fill"
+max_width = 1600.0
+padding = [18.0, 10.0, 18.0, 10.0]
+
+[root.children.child]
+kind = "column"
+id = "captions_panel_col"
+align = "center"
+
+[root.children.child.layout]
+width = "fill"
+
+[[root.children.child.children]]
+kind = "text"
+id = "captions_text"
+when = "!stream.caption.partial"
+text = "{stream.caption.text}"
+role = "heading"
+size = { param = "size" }
+align = "center"
+max_lines = 2
+ellipsis = true
+
+[[root.children.child.children]]
+kind = "text"
+id = "captions_partial"
+when = "stream.caption.partial"
+text = "{stream.caption.text}"
+role = "heading"
+size = { param = "size" }
+color = "text_muted"
+align = "center"
+max_lines = 2
+ellipsis = true
+
+[[root.children]]
+kind = "text"
+id = "captions_bare"
+when = "!param.show_panel"
+text = "{stream.caption.text}"
+role = "heading"
+size = { param = "size" }
+align = "center"
+max_lines = 2
+ellipsis = true

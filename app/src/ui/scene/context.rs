@@ -13,6 +13,42 @@ use nanatype_theme::{
     ValueFormatter,
 };
 
+use super::interact::{SongRequest, VoteScene};
+use super::live::{ChatSceneItem, ChatSceneState, ClockSceneState, KeywordCount};
+use super::stream::{StreamState, TodoScene};
+
+/// A context value read only when a binding asks for it, so a node tracks
+/// the signals it actually uses (the clock ticks every second).
+pub struct LazyScene<'a, T> {
+    cell: std::cell::OnceCell<T>,
+    load: &'a dyn Fn() -> T,
+}
+
+impl<'a, T> LazyScene<'a, T> {
+    pub fn new(load: &'a dyn Fn() -> T) -> Self {
+        Self {
+            cell: std::cell::OnceCell::new(),
+            load,
+        }
+    }
+
+    pub fn ready(value: T) -> Self {
+        fn never<T>() -> T {
+            unreachable!("LazyScene::ready is pre-filled")
+        }
+        let cell = std::cell::OnceCell::new();
+        let _ = cell.set(value);
+        Self {
+            cell,
+            load: &never::<T>,
+        }
+    }
+
+    pub fn get(&self) -> &T {
+        self.cell.get_or_init(|| (self.load)())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct MediaSceneState {
     pub has_track: bool,
@@ -161,6 +197,7 @@ impl BindingValue {
 pub enum ListItemEval<'a> {
     Lyric(&'a LyricLineItem),
     History(&'a HistoryRow),
+    Chat(&'a ChatSceneItem),
     Generic(&'a BTreeMap<String, BindingValue>),
 }
 
@@ -176,6 +213,8 @@ pub struct SceneEvalCtx<'a> {
     pub params: &'a BTreeMap<String, ParamValue>,
     pub urls: &'a std::collections::HashMap<String, String>,
     pub plugins: &'a std::collections::HashMap<String, PluginUpdate>,
+    pub chat: LazyScene<'a, Arc<ChatSceneState>>,
+    pub clock: LazyScene<'a, ClockSceneState>,
     pub item: Option<ListItemEval<'a>>,
 }
 
@@ -408,6 +447,12 @@ pub fn eval_binding(path: &BindingPath, ctx: &SceneEvalCtx<'_>) -> BindingValue 
         "partner.typing" | "partner.waiting" => BindingValue::Bool(ctx.partner.typing),
         "partner.seat" => BindingValue::Number(1.0),
 
+        other if other.starts_with("chat.") => eval_chat(other, ctx),
+        other if other.starts_with("clock.") => eval_clock(other, ctx.clock.get()),
+        other if other.starts_with("stream.") => {
+            eval_stream(other, &ctx.chat.get().stream, ctx.clock.get().unix_ms)
+        }
+
         other => {
             if let Some(param_id) = path.param_id() {
                 return match ctx.params.get(param_id) {
@@ -433,6 +478,9 @@ pub fn eval_binding(path: &BindingPath, ctx: &SceneEvalCtx<'_>) -> BindingValue 
                         "document" => BindingValue::RichDoc(Arc::new(row.doc().clone())),
                         _ => BindingValue::None,
                     },
+                    Some(ListItemEval::Chat(it)) => {
+                        chat_item_field(it, field, || ctx.clock.get().unix_ms)
+                    }
                     Some(ListItemEval::Generic(map)) => {
                         map.get(field).cloned().unwrap_or(BindingValue::None)
                     }
@@ -451,6 +499,267 @@ pub fn eval_binding(path: &BindingPath, ctx: &SceneEvalCtx<'_>) -> BindingValue 
             }
             BindingValue::None
         }
+    }
+}
+
+fn eval_chat(path: &str, ctx: &SceneEvalCtx<'_>) -> BindingValue {
+    let chat = ctx.chat.get();
+    let now = || ctx.clock.get().unix_ms;
+    let field = path.strip_prefix("chat.").unwrap_or("");
+    let latest = |name: &str| -> Option<(&Option<ChatSceneItem>, &str)> {
+        field
+            .strip_prefix(name)
+            .and_then(|f| f.strip_prefix('.'))
+            .map(|f| {
+                let slot = match name {
+                    "gift" => &chat.last_gift,
+                    "member" => &chat.last_member,
+                    "latest" => &chat.last_supporter,
+                    _ => &chat.last_superchat,
+                };
+                (slot, f)
+            })
+    };
+    if let Some(f) = field.strip_prefix("vote.") {
+        return eval_vote(chat.vote.as_deref(), f, now());
+    }
+    if let Some(f) = field.strip_prefix("now_song.") {
+        return match &chat.now_song {
+            Some(s) => song_field(s, f, 0),
+            None => match f {
+                "has_avatar" => BindingValue::Bool(false),
+                _ => BindingValue::None,
+            },
+        };
+    }
+    for name in ["gift", "member", "superchat", "latest"] {
+        if let Some((slot, f)) = latest(name) {
+            return match slot {
+                Some(it) => chat_item_field(it, f, now),
+                None if f == "fresh" => BindingValue::Bool(false),
+                None => BindingValue::None,
+            };
+        }
+    }
+    let n = |v: u64| BindingValue::Number(v as f64);
+    match field {
+        "has_superchats" => BindingValue::Bool(!chat.superchats.is_empty()),
+        "has_supporters" => BindingValue::Bool(!chat.supporters.is_empty()),
+        "has_messages" => BindingValue::Bool(!chat.messages.is_empty()),
+        "has_gift" => BindingValue::Bool(chat.last_gift.is_some()),
+        "has_member" => BindingValue::Bool(chat.last_member.is_some()),
+        "has_superchat" => BindingValue::Bool(chat.last_superchat.is_some()),
+        "has_latest" => BindingValue::Bool(chat.last_supporter.is_some()),
+        "has_songs" | "songs" => BindingValue::Bool(!chat.songs.is_empty()),
+        "song_count" => n(chat.songs.len() as u64),
+        "has_now_song" => BindingValue::Bool(chat.now_song.is_some()),
+        "has_keywords" | "keywords" => BindingValue::Bool(!chat.keywords.is_empty()),
+        "keyword_total" => n(chat.keywords.iter().map(|k| k.count).sum()),
+        "superchat_count" => n(chat.superchat_count),
+        "superchat_total" => BindingValue::Number(chat.superchat_total),
+        "gift_count" => n(chat.gift_count),
+        "gift_total" => BindingValue::Number(chat.gift_total),
+        "member_count" => n(chat.member_count),
+        "member_total" => BindingValue::Number(chat.member_total),
+        "revenue_total" => BindingValue::Number(chat.revenue_total()),
+        "message_count" => n(chat.message_count),
+        // Lists read as "has any" in conditions.
+        "superchats" => BindingValue::Bool(!chat.superchats.is_empty()),
+        "supporters" => BindingValue::Bool(!chat.supporters.is_empty()),
+        "messages" => BindingValue::Bool(!chat.messages.is_empty()),
+        _ => BindingValue::None,
+    }
+}
+
+/// `item.*` (or `chat.gift.*` …) fields of one chat event.
+pub fn chat_item_field(
+    it: &ChatSceneItem,
+    field: &str,
+    now_unix_ms: impl Fn() -> u64,
+) -> BindingValue {
+    match field {
+        "user" | "name" => BindingValue::String(it.user.clone()),
+        "avatar" => it
+            .avatar
+            .clone()
+            .map(BindingValue::ImageUrl)
+            .unwrap_or(BindingValue::None),
+        "has_avatar" => BindingValue::Bool(it.avatar.is_some()),
+        "text" => BindingValue::String(it.text.clone()),
+        "has_text" => BindingValue::Bool(!it.text.trim().is_empty()),
+        "kind" => BindingValue::String(it.kind.as_str().into()),
+        "platform" => BindingValue::String(it.platform.into()),
+        "amount" => BindingValue::String(it.amount.clone()),
+        "gift" => BindingValue::String(it.gift.clone()),
+        "num" => BindingValue::Number(f64::from(it.num)),
+        "price" => BindingValue::Number(it.price),
+        "tier" => BindingValue::Number(f64::from(it.tier)),
+        "guard" => BindingValue::Number(f64::from(it.guard)),
+        "at_ms" => BindingValue::Number(it.at_ms as f64),
+        "remaining_ms" => BindingValue::Number(it.remaining_ms(now_unix_ms()) as f64),
+        "remaining" => BindingValue::Number(it.remaining(now_unix_ms())),
+        "fresh" => BindingValue::Bool(it.fresh(now_unix_ms())),
+        _ => BindingValue::None,
+    }
+}
+
+fn eval_vote(vote: Option<&VoteScene>, field: &str, now_ms: u64) -> BindingValue {
+    let Some(v) = vote else {
+        return match field {
+            "active" | "open" | "closed" | "has_timer" | "has_leader" | "options" => {
+                BindingValue::Bool(false)
+            }
+            "total" | "remaining_ms" | "option_count" => BindingValue::Number(0.0),
+            _ => BindingValue::None,
+        };
+    };
+    match field {
+        "active" => BindingValue::Bool(true),
+        "open" => BindingValue::Bool(v.open),
+        "closed" => BindingValue::Bool(!v.open),
+        "has_timer" => BindingValue::Bool(v.open && v.ends_ms.is_some()),
+        "has_leader" => BindingValue::Bool(v.leader().is_some()),
+        "options" => BindingValue::Bool(true),
+        "title" => BindingValue::String(v.title.clone()),
+        "leader" => BindingValue::String(
+            v.leader()
+                .map(|i| v.options[i].clone())
+                .unwrap_or_default(),
+        ),
+        "total" => BindingValue::Number(f64::from(v.total())),
+        "option_count" => BindingValue::Number(v.options.len() as f64),
+        "remaining_ms" => BindingValue::Number(v.remaining_ms(now_ms) as f64),
+        _ => BindingValue::None,
+    }
+}
+
+/// `item.*` of one vote option (`index` counts from 1, as viewers type it).
+pub fn vote_option_row(v: &VoteScene, i: usize) -> BTreeMap<String, BindingValue> {
+    let total = v.total();
+    let count = v.counts.get(i).copied().unwrap_or(0);
+    BTreeMap::from([
+        ("index".to_owned(), BindingValue::Number((i + 1) as f64)),
+        ("label".to_owned(), BindingValue::String(v.options[i].clone())),
+        ("count".to_owned(), BindingValue::Number(f64::from(count))),
+        (
+            "share".to_owned(),
+            BindingValue::Number(if total == 0 {
+                0.0
+            } else {
+                f64::from(count) / f64::from(total)
+            }),
+        ),
+        ("leading".to_owned(), BindingValue::Bool(v.leader() == Some(i))),
+    ])
+}
+
+/// `item.*` (or `chat.now_song.*`) of one song request; `index` from 1.
+pub fn song_field(s: &SongRequest, field: &str, index: usize) -> BindingValue {
+    match field {
+        "index" => BindingValue::Number(index as f64),
+        "song" | "text" => BindingValue::String(s.song.clone()),
+        "user" | "name" => BindingValue::String(s.user.clone()),
+        "avatar" => s
+            .avatar
+            .clone()
+            .map(BindingValue::ImageUrl)
+            .unwrap_or(BindingValue::None),
+        "has_avatar" => BindingValue::Bool(s.avatar.is_some()),
+        "at_ms" => BindingValue::Number(s.at_ms as f64),
+        _ => BindingValue::None,
+    }
+}
+
+pub fn song_row(s: &SongRequest, index: usize) -> BTreeMap<String, BindingValue> {
+    ["index", "song", "user", "avatar", "has_avatar", "at_ms"]
+        .into_iter()
+        .map(|f| (f.to_owned(), song_field(s, f, index)))
+        .collect()
+}
+
+/// One counted keyword as a list row: `index`, `word`, `count`, `share`
+/// (of all keyword hits) and `leading`.
+pub fn keyword_row(all: &[KeywordCount], i: usize) -> BTreeMap<String, BindingValue> {
+    let k = &all[i];
+    let total: u64 = all.iter().map(|k| k.count).sum();
+    let top = all.iter().map(|k| k.count).max().unwrap_or(0);
+    let lead = top > 0 && k.count == top && all.iter().filter(|o| o.count == top).count() == 1;
+    BTreeMap::from([
+        ("index".to_owned(), BindingValue::Number((i + 1) as f64)),
+        ("word".to_owned(), BindingValue::String(k.word.clone())),
+        ("label".to_owned(), BindingValue::String(k.word.clone())),
+        ("count".to_owned(), BindingValue::Number(k.count as f64)),
+        (
+            "share".to_owned(),
+            BindingValue::Number(if total == 0 {
+                0.0
+            } else {
+                k.count as f64 / total as f64
+            }),
+        ),
+        ("leading".to_owned(), BindingValue::Bool(lead)),
+    ])
+}
+
+/// One to-do as a list row: `index`, `text`, `done`.
+pub fn todo_row(t: &TodoScene, i: usize) -> BTreeMap<String, BindingValue> {
+    BTreeMap::from([
+        ("index".to_owned(), BindingValue::Number((i + 1) as f64)),
+        ("text".to_owned(), BindingValue::String(t.text.clone())),
+        ("done".to_owned(), BindingValue::Bool(t.done)),
+    ])
+}
+
+fn eval_stream(path: &str, s: &StreamState, now: u64) -> BindingValue {
+    let c = &s.countdown;
+    let todo_total = s.todos.len();
+    match path.strip_prefix("stream.").unwrap_or("") {
+        "counter.label" => BindingValue::String(s.counter_label.clone()),
+        "counter.has_label" => BindingValue::Bool(!s.counter_label.trim().is_empty()),
+        "counter.value" => BindingValue::Number(s.counter as f64),
+        "countdown.label" => BindingValue::String(c.label.clone()),
+        "countdown.has_label" => BindingValue::Bool(!c.label.trim().is_empty()),
+        "countdown.remaining_ms" => BindingValue::Number(c.remaining_ms(now) as f64),
+        "countdown.total_ms" => BindingValue::Number(c.total_ms as f64),
+        "countdown.progress" => BindingValue::Number(c.progress(now)),
+        "countdown.active" => BindingValue::Bool(c.started),
+        "countdown.running" => BindingValue::Bool(c.running(now)),
+        "countdown.paused" => {
+            BindingValue::Bool(c.started && !c.running(now) && !c.done(now))
+        }
+        "countdown.done" => BindingValue::Bool(c.done(now)),
+        "todos" | "has_todos" => BindingValue::Bool(todo_total > 0),
+        "todo_count" => BindingValue::Number(todo_total as f64),
+        "todo_done" => BindingValue::Number(s.todo_done() as f64),
+        "todo_progress" => BindingValue::Number(if todo_total == 0 {
+            0.0
+        } else {
+            s.todo_done() as f64 / todo_total as f64
+        }),
+        "caption.text" => BindingValue::String(s.caption.clone()),
+        "caption.active" => BindingValue::Bool(!s.caption.is_empty()),
+        "caption.partial" => BindingValue::Bool(s.caption_partial),
+        "obs.connected" => BindingValue::Bool(s.obs_connected),
+        "obs.scene" => BindingValue::String(s.obs_scene.clone()),
+        _ => BindingValue::None,
+    }
+}
+
+fn eval_clock(path: &str, clock: &ClockSceneState) -> BindingValue {
+    let t = clock.local();
+    match path {
+        "clock.time" => BindingValue::String(format!("{:02}:{:02}", t.hour, t.minute)),
+        "clock.time_seconds" => {
+            BindingValue::String(format!("{:02}:{:02}:{:02}", t.hour, t.minute, t.second))
+        }
+        "clock.date" => BindingValue::String(format!("{:04}-{:02}-{:02}", t.year, t.month, t.day)),
+        "clock.hour" => BindingValue::Number(f64::from(t.hour)),
+        "clock.minute" => BindingValue::Number(f64::from(t.minute)),
+        "clock.second" => BindingValue::Number(f64::from(t.second)),
+        "clock.weekday" => BindingValue::Number(f64::from(t.weekday)),
+        "clock.unix_ms" => BindingValue::Number(clock.unix_ms as f64),
+        "clock.session_ms" => BindingValue::Number(clock.session_ms as f64),
+        _ => BindingValue::None,
     }
 }
 
@@ -584,6 +893,8 @@ mod tests {
             params: &params,
             urls: &urls,
             plugins: &plugins,
+            chat: LazyScene::ready(Arc::new(ChatSceneState::default())),
+            clock: LazyScene::ready(ClockSceneState::default()),
             item: None,
         };
 
@@ -634,6 +945,95 @@ mod tests {
         assert_eq!(
             eval_binding(&BindingPath::parse("partner.accent").unwrap(), &ctx),
             BindingValue::Color(Rgba8::rgb(120, 200, 255))
+        );
+    }
+
+    #[test]
+    fn chat_and_clock_bindings_read_the_live_digest() {
+        use crate::ui::scene::live::{ChatItemKind, ChatSceneItem};
+        let gift = ChatSceneItem {
+            seq: 7,
+            id: "g".into(),
+            kind: ChatItemKind::Gift,
+            platform: "blivechat",
+            user: "Mio".into(),
+            avatar: None,
+            text: String::new(),
+            amount: "小花花 ×10".into(),
+            gift: "小花花".into(),
+            num: 10,
+            price: 1.0,
+            tier: 0,
+            guard: 3,
+            at_ms: 1_796_907_905_000,
+            expires_ms: None,
+        };
+        let chat = ChatSceneState {
+            superchat_count: 2,
+            superchat_total: 130.0,
+            gift_total: 1.0,
+            last_gift: Some(gift.clone()),
+            ..ChatSceneState::default()
+        };
+        let clock = ClockSceneState {
+            unix_ms: 1_796_907_909_000,
+            session_ms: 3_725_000,
+            offset_secs: 8 * 3600,
+        };
+        let media = MediaSceneState::default();
+        let lyrics = LyricsSceneState::default();
+        let display = DisplayView::empty(Entrance {
+            kind: EntranceKind::None,
+            ms: 0,
+        });
+        let partner = PartnerSceneState::default();
+        let (params, urls, plugins) = (BTreeMap::new(), HashMap::new(), HashMap::new());
+        let ctx = |item| SceneEvalCtx {
+            media: &media,
+            lyrics: &lyrics,
+            display: &display,
+            history: &[],
+            partner: &partner,
+            overlay_size: [0.0; 2],
+            is_single_line: false,
+            is_vertical: false,
+            params: &params,
+            urls: &urls,
+            plugins: &plugins,
+            chat: LazyScene::ready(Arc::new(chat.clone())),
+            clock: LazyScene::ready(clock),
+            item,
+        };
+        let text = |t: &str, item| eval_text_template(&TextTemplate::from(t), &ctx(item));
+        assert_eq!(
+            text(
+                "{clock.date} {clock.time_seconds} · {clock.session_ms|mm:ss}",
+                None
+            ),
+            "2026-12-10 21:05:09 · 1:02:05"
+        );
+        assert_eq!(
+            text("{chat.superchat_count} SC ¥{chat.revenue_total|int}", None),
+            "2 SC ¥131"
+        );
+        assert_eq!(
+            text("{chat.gift.user}: {chat.gift.amount}", None),
+            "Mio: 小花花 ×10"
+        );
+        assert!(eval_condition(
+            &Condition::parse_shorthand("chat.gift.fresh").unwrap(),
+            &ctx(None)
+        ));
+        assert!(!eval_condition(
+            &Condition::parse_shorthand("chat.member.fresh").unwrap(),
+            &ctx(None)
+        ));
+        assert_eq!(
+            text(
+                "{item.user} {item.kind} {item.guard}",
+                Some(ListItemEval::Chat(&gift))
+            ),
+            "Mio gift 3"
         );
     }
 }

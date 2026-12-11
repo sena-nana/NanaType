@@ -1,0 +1,154 @@
+# Built-in `nanatype.goal_bar`: progress toward a stream goal in revenue,
+# memberships or danmaku, counted since launch or the last reset.
+
+name = { zh-CN = "目标进度条", zh-TW = "目標進度條", en-US = "Goal bar", ja-JP = "目標バー" }
+description = { zh-CN = "显示本场营收、上舰数或弹幕数距离目标还有多远", zh-TW = "顯示本場營收、上艦數或彈幕數距離目標還有多遠", en-US = "Shows how close this stream's revenue, memberships or chat count is to a goal", ja-JP = "今回の配信の収益・メンバー数・コメント数の目標達成度を表示します" }
+default_size = [460.0, 84.0]
+overscan = 10.0
+
+[params.title]
+type = "text"
+default = "GOAL"
+name = { zh-CN = "目标名称", zh-TW = "目標名稱", en-US = "Goal name", ja-JP = "目標名" }
+
+[params.metric]
+type = "enum"
+default = "revenue"
+name = { zh-CN = "统计内容", zh-TW = "統計內容", en-US = "Counts", ja-JP = "集計対象" }
+options = [
+    { id = "revenue", name = { zh-CN = "营收（醒目留言 + 礼物 + 上舰，元）", zh-TW = "營收（醒目留言 + 禮物 + 上艦，元）", en-US = "Revenue (Super Chats + gifts + memberships, ¥)", ja-JP = "収益（スパチャ + ギフト + メンバー、元）" } },
+    { id = "superchat", name = { zh-CN = "醒目留言金额（元）", zh-TW = "醒目留言金額（元）", en-US = "Super Chat revenue (¥)", ja-JP = "スーパーチャット金額（元）" } },
+    { id = "members", name = { zh-CN = "上舰人数", zh-TW = "上艦人數", en-US = "Memberships", ja-JP = "メンバー加入数" } },
+    { id = "messages", name = { zh-CN = "弹幕条数", zh-TW = "彈幕條數", en-US = "Chat messages", ja-JP = "コメント数" } },
+]
+
+[params.goal]
+type = "number"
+default = 1000.0
+min = 1.0
+max = 10000000.0
+step = 1.0
+name = { zh-CN = "目标值", zh-TW = "目標值", en-US = "Goal", ja-JP = "目標値" }
+
+[params.show_numbers]
+type = "bool"
+default = true
+name = { zh-CN = "显示当前值 / 目标值", zh-TW = "顯示目前值 / 目標值", en-US = "Show current / goal", ja-JP = "現在値 / 目標値を表示" }
+
+[root]
+kind = "box"
+id = "goal_card"
+surface = "primary"
+
+[root.layout]
+width = "fill"
+height = "fill"
+padding = [16.0, 12.0, 16.0, 12.0]
+
+[root.child]
+kind = "column"
+id = "goal_stack"
+gap = 10.0
+justify = "center"
+
+[root.child.layout]
+width = "fill"
+height = "fill"
+
+[[root.child.children]]
+kind = "row"
+id = "goal_head"
+gap = 10.0
+align = "center"
+justify = "space_between"
+
+[root.child.children.layout]
+width = "fill"
+
+[[root.child.children.children]]
+kind = "text"
+id = "goal_title"
+text = "{param.title}"
+role = "heading"
+max_lines = 1
+ellipsis = true
+
+[root.child.children.children.layout]
+flex_grow = 1.0
+flex_shrink = 1.0
+
+[[root.child.children.children]]
+kind = "text"
+id = "goal_num_revenue"
+when = { all = ["param.show_numbers", "param.metric == revenue"] }
+text = "¥{chat.revenue_total|int} / ¥{param.goal|int}"
+role = "heading"
+color = "text_muted"
+
+[[root.child.children.children]]
+kind = "text"
+id = "goal_num_superchat"
+when = { all = ["param.show_numbers", "param.metric == superchat"] }
+text = "¥{chat.superchat_total|int} / ¥{param.goal|int}"
+role = "heading"
+color = "text_muted"
+
+[[root.child.children.children]]
+kind = "text"
+id = "goal_num_members"
+when = { all = ["param.show_numbers", "param.metric == members"] }
+text = "{chat.member_count} / {param.goal|int}"
+role = "heading"
+color = "text_muted"
+
+[[root.child.children.children]]
+kind = "text"
+id = "goal_num_messages"
+when = { all = ["param.show_numbers", "param.metric == messages"] }
+text = "{chat.message_count} / {param.goal|int}"
+role = "heading"
+color = "text_muted"
+
+[[root.child.children]]
+kind = "progress"
+id = "goal_bar_revenue"
+when = "param.metric == revenue"
+value = "chat.revenue_total"
+max_bind = "param.goal"
+thickness = 10.0
+
+[root.child.children.layout]
+width = "fill"
+
+[[root.child.children]]
+kind = "progress"
+id = "goal_bar_superchat"
+when = "param.metric == superchat"
+value = "chat.superchat_total"
+max_bind = "param.goal"
+thickness = 10.0
+
+[root.child.children.layout]
+width = "fill"
+
+[[root.child.children]]
+kind = "progress"
+id = "goal_bar_members"
+when = "param.metric == members"
+value = "chat.member_count"
+max_bind = "param.goal"
+thickness = 10.0
+
+[root.child.children.layout]
+width = "fill"
+
+[[root.child.children]]
+kind = "progress"
+id = "goal_bar_messages"
+when = "param.metric == messages"
+value = "chat.message_count"
+max_bind = "param.goal"
+thickness = 10.0
+
+[root.child.children.layout]
+width = "fill"

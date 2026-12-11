@@ -119,6 +119,7 @@ impl Page {
                 "settings-subtab-platforms",
                 "settings-subtab-chat-panel",
                 "settings-subtab-history",
+                "settings-subtab-interaction",
             ],
             Self::StreamExtend => &[
                 "settings-subtab-output",

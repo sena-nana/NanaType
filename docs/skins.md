@@ -857,7 +857,7 @@ radius = 12.0   # 1–32 logical pixels
 
 ## Schema 4：通用设计系统与场景模板
 
-自 Schema 4（`schema = 4`）起，皮肤可通过 `[design_system]` 提供通用视觉语义令牌，供所有内置场景模板（`nanatype.dialogue`、`nanatype.history`、`nanatype.danmaku`、`nanatype.lyrics`、`nanatype.now_playing`）与第三方扩展模板共同复用；原有 `[dialogue]`、`[history]` 仍完全兼容，Schema 3 皮肤也会在加载时自动降级映射出一套 `design_system`。
+自 Schema 4（`schema = 4`）起，皮肤可通过 `[design_system]` 提供通用视觉语义令牌，供所有内置场景模板（`nanatype.dialogue`、`nanatype.history`、`nanatype.danmaku`、`nanatype.lyrics`、`nanatype.now_playing`、`nanatype.superchat_board`、`nanatype.gift_alert`、`nanatype.goal_bar`、`nanatype.vote`、`nanatype.song_queue`、`nanatype.supporters`、`nanatype.counter`、`nanatype.countdown`、`nanatype.clock`、`nanatype.todo`、`nanatype.captions`）与第三方扩展模板共同复用；原有 `[dialogue]`、`[history]` 仍完全兼容，Schema 3 皮肤也会在加载时自动降级映射出一套 `design_system`。
 
 ```toml
 [design_system.palette]
@@ -913,7 +913,7 @@ default_size = [460.0, 128.0]
 overscan = 8.0
 
 [templates."nanatype.now_playing".root]
-kind = "box"                    # 原语：box / row / column / overlay / text / rich_text / image / progress / badge / divider / decor / shader / list / component / dialogue_* / log_*
+kind = "box"                    # 原语：box / row / column / overlay / marquee / text / rich_text / image / progress / badge / divider / decor / shader / list / component / dialogue_* / log_*
 id = "card_root"
 when = "media.has_track"
 surface = "primary"
@@ -982,5 +982,91 @@ notice:  log_row[ bubble[ notice_line[ icon, name, fill[text], badge ] ] ]
 
 
 对话框部件与消息记录部件都可以与其他原语组合，例如在框内文字栏里加一个徽章；它们不能放在 `list` 的条目里。`dialogue_frame` 按皮肤 `[dialogue]` 的 `overscan` 自行留边，所以标准模板的 `overscan` 为 0；自定义模板若再设 `overscan`，两者会叠加。
+
+### 让用户调整模板：`[params]` 与 `{ param = "…" }`
+
+模板可以像皮肤一样声明 `[params.<id>]`（`number` / `color` / `bool` / `enum` / `text`，可用 `order`、`group`、`[presets]` 排序分组），用户在「设置 → 外观与播放 → 窗口」里该自定义叠加层下的「模板参数」中调整，改动立即保存到这个叠加层。除了在文字和条件里读 `param.<id>`，几乎任何外观字段都能直接写成 `{ param = "<id>" }`，跟随参数取值：字号、间距、圆角、尺寸、`max_items`、跑马灯速度等。
+
+```toml
+[params.size]
+type = "number"
+default = 30
+min = 16
+max = 72
+name = { zh-CN = "字号", en-US = "Text size" }
+
+[root]
+kind = "text"
+text = "{stream.caption.text}"
+size = { param = "size" }       # 用户把字号调到 48，这里就是 48
+```
+
+- 数值会被钳制到参数的 `min`–`max`；`min`/`max`/`step` 都是整数时按整数代入（如 `max_items`）。
+- 加载时会把每个占位符代入参数的整个取值范围（最小、最大、每个枚举项、真/假）校验一遍，任何取值会让模板非法都会报错，而不是等用户调到那个值才出问题。
+- `kind`、`id`、`when`、`bind`、`source`、`plugin`、`component` 等决定结构与数据来源的字段不能写占位符；占位符只能用在 `root` 与 `responsive` 下。
+- 皮肤内 `templates.*` 里引用的参数，若不是皮肤自身的参数，就交给模板自己的 `[params]`。
+
+### 横向滚动：`marquee` 与横向 `list`
+
+`marquee` 把子节点排成一行；比自身宽时无限向左（`reverse = true` 向右）滚动，首尾之间留 `gap` 像素并无缝衔接，放得下或系统开启「减少动态效果」时静止。`speed` 为每秒像素数（0–2000，0 为静止），`gap` 默认 48。`list` 的 `direction = "row"` 让列表项横向排列，放进 `marquee` 即成跑马灯；内置的 `nanatype.ticker`（支持者跑马灯）就是这样做的：
+
+```toml
+[[root.children]]
+kind = "marquee"
+speed = { param = "speed" }
+reverse = { param = "rightward" }
+gap = 64.0
+
+[[root.children.children]]
+kind = "list"
+bind = "chat.supporters"
+direction = "row"
+gap = 28.0
+```
+
+### 直播数据绑定：`chat.*` 与 `clock.*`
+
+自定义叠加层的模板除了 `dialogue.*`、`media.*`、`lyrics.*`、`partner.*`，还能读取直播间数据和时钟。总额与计数从本次启动 NanaType 或上次在「设置 → 悬浮窗 → 本场直播统计」清零起累计，不随聊天缓冲裁剪而减少；免费礼物（银瓜子）不计入，自己发出又回显的台词也不计为弹幕。
+
+| 绑定 | 类型 | 含义 |
+| --- | --- | --- |
+| `chat.superchats` | 列表 | 仍在置顶期内的醒目留言，最新在前；到期（¥30 一分钟 … ¥2000 两小时）或被房管撤下后移除 |
+| `chat.supporters` | 列表 | 最近 20 条付费事件（醒目留言、付费礼物、上舰、Twitch Bits），最新在前 |
+| `chat.messages` | 列表 | 最近 20 条观众弹幕，最新在前 |
+| `chat.gift.*`、`chat.member.*`、`chat.superchat.*`、`chat.latest.*` | 同列表项字段 | 最近一次付费礼物 / 上舰 / 醒目留言 / 任意付费事件；`.fresh` 在事件后 8 秒内为真，适合做感谢弹窗 |
+| `chat.superchat_count`、`chat.gift_count`、`chat.member_count`、`chat.message_count` | 数字 | 本场次数 |
+| `chat.superchat_total`、`chat.gift_total`、`chat.member_total`、`chat.revenue_total` | 数字 | 本场金额（元） |
+| `chat.has_superchats`、`chat.has_supporters`、`chat.has_messages`、`chat.has_gift`、`chat.has_member`、`chat.has_superchat`、`chat.has_latest` | 布尔 | 是否有内容 |
+| `chat.vote.options` | 列表 | 当前或上一次弹幕投票的选项；`item.index`（从 1 开始）、`label`、`count`、`share`（0–1，可绑进度条）、`leading`（唯一领先时为真） |
+| `chat.vote.active`、`chat.vote.open`、`chat.vote.closed`、`chat.vote.has_timer`、`chat.vote.has_leader` | 布尔 | 有投票 / 进行中 / 已结束 / 有倒计时 / 有唯一领先项 |
+| `chat.vote.title`、`chat.vote.leader` | 文本 | 投票标题、领先选项 |
+| `chat.vote.total`、`chat.vote.remaining_ms`、`chat.vote.option_count` | 数字 | 总票数、剩余毫秒（配合 `\|mm:ss`）、选项数 |
+| `chat.songs` | 列表 | 排队中的点歌，先到先播；`item.index`、`song`、`user`、`avatar`、`has_avatar` |
+| `chat.now_song.song`、`chat.now_song.user`、`chat.now_song.avatar` | 文本 / 图片 | 正在播放的点歌 |
+| `chat.song_count`、`chat.has_songs`、`chat.has_now_song` | 数字 / 布尔 | 队列长度与状态 |
+| `chat.keywords` | 列表 | 弹幕关键词计数；`item.index`、`word`、`count`、`share`（占全部关键词命中的比例）、`leading` |
+| `chat.has_keywords`、`chat.keyword_total` | 布尔 / 数字 | 是否设置了关键词、命中总数 |
+| `stream.counter.label`、`stream.counter.value`、`stream.counter.has_label` | 文本 / 数字 / 布尔 | 主播手动计数器（如死亡次数） |
+| `stream.countdown.label`、`stream.countdown.remaining_ms`、`stream.countdown.total_ms`、`stream.countdown.progress` | 文本 / 数字 / 进度 | 倒计时；`progress` 从 1 走到 0 |
+| `stream.countdown.active`、`running`、`paused`、`done`、`has_label` | 布尔 | 已开始 / 进行中 / 暂停 / 时间到 / 有名称 |
+| `stream.todos` | 列表 | 待办清单；`item.index`、`text`、`done` |
+| `stream.has_todos`、`stream.todo_count`、`stream.todo_done`、`stream.todo_progress` | 布尔 / 数字 / 进度 | 清单状态与完成比例 |
+| `stream.caption.text`、`stream.caption.active`、`stream.caption.partial` | 文本 / 布尔 | 语音输入的实时字幕；`partial` 为仍在识别 |
+| `stream.obs.connected`、`stream.obs.scene` | 布尔 / 文本 | OBS 连接状态与当前节目场景名 |
+| `clock.time`、`clock.time_seconds`、`clock.date` | 文本 | 本地时间 `21:05`、`21:05:09`、`2026-12-10` |
+| `clock.hour`、`clock.minute`、`clock.second`、`clock.weekday` | 数字 | 星期按 ISO：1 为周一，7 为周日 |
+| `clock.session_ms` | 数字 | NanaType 已运行的毫秒数，配合 `{clock.session_ms\|mm:ss}` 显示开播计时 |
+
+`chat.*` 列表的 `item.*` 字段：`user`、`avatar`（图片）、`has_avatar`、`text`、`has_text`、`kind`（`superchat` / `gift` / `member` / `paid` / `message`）、`platform`、`amount`（现成标签，如 `¥30`、`小心心 ×10`、`1月`、`100 Bits`）、`gift`、`num`、`price`（元）、`tier`（醒目留言色阶 1–6）、`guard`（1 总督、2 提督、3 舰长）、`remaining_ms` 与 `remaining`（醒目留言剩余置顶时间，1→0，可直接绑定进度条）、`fresh`。
+
+弹幕投票与点歌在「设置 → 弹幕与历史 → 互动」里配置和操作：填好标题和选项（用 `/` 分隔，最多 9 个）后点「开始投票」，观众发送序号（`1`、`２`、`#3`）或选项文字即可投票，每人一票、改投以最后一次为准；设了时长会自动结束。开启点歌后，以关键词开头的弹幕（默认「点歌 歌名」）进入队列，同名歌曲不重复，每人排队数与队列上限可调；主播点「播放下一首」把队首移到 `chat.now_song`。观众发送取消关键词（默认「取消点歌」）可撤回自己最近点的一首。清零本场统计不会影响投票和点歌队列，但会把关键词计数归零。
+
+同一页还有计数器、弹幕关键词、倒计时、待办清单和字幕停留时间；计数器、待办与倒计时长度会保存在设置里。「快捷键 → 直播互动」可以绑定开始/结束投票、下一首、开始/暂停倒计时和计数器 ±1。
+
+`stream.obs.scene` 可以让组件只在某个 OBS 场景出现，例如 `when = "stream.obs.scene == 聊天"`；需要先在「直播与扩展」里连上 OBS。
+
+上舰的 `amount` 是 `舰长`、`提督 ×3月` 这样的标签。进度条除了固定的 `max`，还可以用 `max_bind` 从绑定读取上限，例如 `max_bind = "param.goal"`。
+
+内置的 `nanatype.superchat_board`（醒目留言板）、`nanatype.gift_alert`（礼物感谢弹窗）和 `nanatype.goal_bar`（目标进度条）、`nanatype.vote`（弹幕投票）和 `nanatype.song_queue`（点歌队列）、`nanatype.supporters`（最近支持）、`nanatype.counter`（计数器）、`nanatype.countdown`（倒计时）、`nanatype.clock`（时钟）、`nanatype.todo`（待办清单）和 `nanatype.captions`（语音字幕）都是用这些绑定写成的，源码在 `crates/theme/templates/`，可作为自制模板的起点。时钟和置顶进度只在配置了自定义叠加层时每秒刷新一次，并且只有用到它们的节点会随之重绘。
 
 包清单（`package.toml`）还支持声明 `capabilities = ["template"]`（附带 `templates.toml` 模板包）以及 `[lua]` 中的 `components`、`bindings`，使第三方面板与自定义组件能与任意皮肤的设计系统无缝融合。

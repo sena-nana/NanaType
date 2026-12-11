@@ -604,6 +604,13 @@ fn load_impl(
         }),
         _ => None,
     };
+    let template_bindings = match crate::template::prepare_template_tables(&mut merged, MANIFEST) {
+        Ok(b) => b,
+        Err(mut errors) => {
+            diagnostics.append(&mut errors);
+            return Err(diagnostics);
+        }
+    };
     let mut skin: Skin = match Value::Table(merged).try_into() {
         Ok(skin) => skin,
         Err(e) => {
@@ -620,6 +627,11 @@ fn load_impl(
             return Err(vec![diag]);
         }
     };
+    for (id, b) in template_bindings {
+        if let Some(t) = skin.templates.get_mut(&id) {
+            t.param_binding = Some(Arc::new(b));
+        }
+    }
     if let Some(ds_table) = explicit_design_system {
         // Merge partial `[design_system]` overrides on top of the design system
         // lowered from this skin's own `chrome`, `dialogue`, and `history`

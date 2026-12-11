@@ -247,6 +247,14 @@ pub struct HotkeySettings {
     pub prev_character: Option<Hotkey>,
     /// Switch to the next profile in the list.
     pub next_profile: Option<Hotkey>,
+    /// Start a danmaku vote, or end the one running.
+    pub toggle_vote: Option<Hotkey>,
+    /// Play the next song request.
+    pub next_song: Option<Hotkey>,
+    /// Start, pause or resume the countdown.
+    pub toggle_countdown: Option<Hotkey>,
+    pub counter_up: Option<Hotkey>,
+    pub counter_down: Option<Hotkey>,
     /// Switch to one profile, by its id. Global like every hotkey here (a
     /// profile never brings or takes these); one entry per saved profile.
     pub profiles: Vec<ProfileHotkey>,
@@ -285,6 +293,11 @@ impl Default for HotkeySettings {
             next_character: None,
             prev_character: None,
             next_profile: None,
+            toggle_vote: None,
+            next_song: None,
+            toggle_countdown: None,
+            counter_up: None,
+            counter_down: None,
             profiles: Vec::new(),
             input: InputKeys::default(),
         }
@@ -292,7 +305,7 @@ impl Default for HotkeySettings {
 }
 
 impl HotkeySettings {
-    pub(crate) fn global_slots_mut(&mut self) -> [&mut Option<Hotkey>; 17] {
+    pub(crate) fn global_slots_mut(&mut self) -> [&mut Option<Hotkey>; 22] {
         [
             &mut self.summon,
             &mut self.quick_input,
@@ -311,6 +324,11 @@ impl HotkeySettings {
             &mut self.next_character,
             &mut self.prev_character,
             &mut self.next_profile,
+            &mut self.toggle_vote,
+            &mut self.next_song,
+            &mut self.toggle_countdown,
+            &mut self.counter_up,
+            &mut self.counter_down,
         ]
     }
 }

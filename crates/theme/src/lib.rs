@@ -42,7 +42,7 @@ pub use pipeline::{
 mod package;
 mod params;
 pub use params::{
-    EnumOption, MAX_PARAMS, ParamCheck, ParamError, ParamGroup, ParamGroupListing, ParamSite,
+    EnumOption, MAX_PARAMS, ParamCheck, ParamError, ParamGroup, ParamGroupListing, ParamSet, ParamSite,
     ParamSpec, ParamType, PresetSpec, Resolved, coerce_values, resolve as resolve_params,
     retain_valid as retain_valid_params, text_len,
 };
@@ -59,13 +59,18 @@ mod responsive;
 pub use responsive::*;
 mod shipped;
 mod template;
+mod template_params;
+pub use template_params::TemplateParamBinding;
 pub use template::{
     AxisAlign, BindingKind, BindingNamespace, BindingPath, Condition, ConditionLiteral,
     DynamicTextureSlot, ImageFit, ImageSource, JustifyContent, MAX_CONDITION_DEPTH,
     MAX_INTERPOLATION_PARTS, MAX_TEMPLATE_DEPTH, MAX_TEMPLATE_NODES,
     MAX_TEMPLATE_RESPONSIVE_RULES, MAX_TEMPLATES_PER_PACKAGE, NodeLayout, PositionMode,
     ProgressVariant, ResolvedTemplate, RevealBindingMode, SizeSpec, TEMPLATE_DIALOGUE,
-    TEMPLATE_DANMAKU, TEMPLATE_HISTORY, TEMPLATE_LYRICS, TEMPLATE_NOW_PLAYING, TEMPLATES_MANIFEST, LogFeed,
+    TEMPLATE_DANMAKU, TEMPLATE_HISTORY, TEMPLATE_LYRICS, TEMPLATE_NOW_PLAYING,
+    TEMPLATE_SUPERCHAT_BOARD, TEMPLATE_GIFT_ALERT, TEMPLATE_GOAL_BAR, TEMPLATE_SONG_QUEUE,
+    TEMPLATE_VOTE, TEMPLATE_CAPTIONS, TEMPLATE_CLOCK, TEMPLATE_COUNTDOWN, TEMPLATE_COUNTER,
+    TEMPLATE_SUPPORTERS, TEMPLATE_TICKER, TEMPLATE_TODO, TEMPLATES_MANIFEST, ListDirection, LogFeed,
     LogField, LogRows, LogSection, NameplatePlacement, dialogue_tree, log_tree,
     TemplateBreakpointRule, TemplateBundle, TemplateNode, TemplateResponsive, TemplateSpec,
     TextPart, TextTemplate, ValueFormatter, builtin_templates, host_binding_kind,

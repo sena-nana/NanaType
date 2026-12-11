@@ -345,6 +345,7 @@ pub fn lower_dialogue_template(skin: &Skin) -> TemplateSpec {
     let d = &skin.dialogue;
     let pad = d.overscan * 2.0;
     TemplateSpec {
+        param_binding: None,
         overrides: Some(TEMPLATE_DIALOGUE.into()),
         ..dialogue_box_template(
             standard_name(TEMPLATE_DIALOGUE),

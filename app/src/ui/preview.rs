@@ -1,6 +1,7 @@
 //! Isolated, scaled samples of a skin through the real dialogue, history and
 //! input renderers. Samples use private signals: no live draft, history or
 //! source is written.
+use nanatype_theme::ParamSet;
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex, Weak};
 
@@ -99,21 +100,21 @@ pub struct ParamDraft {
 }
 
 impl ParamDraft {
-    /// The value `id` currently shows: the draft's, else the skin default.
-    pub fn current(&self, skin: &Skin, id: &str) -> Option<nanatype_theme::Resolved> {
-        let spec = skin.params.get(id)?;
+    /// The value `id` currently shows: the draft's, else the default.
+    pub fn current(&self, set: ParamSet<'_>, id: &str) -> Option<nanatype_theme::Resolved> {
+        let spec = set.params.get(id)?;
         self.values
             .get(id)
             .and_then(|v| spec.coerce(v).ok())
-            .or_else(|| skin.param_defaults().remove(id))
+            .or_else(|| spec.default_resolved())
     }
 
     /// Every param's current value.
     pub fn resolved(
         &self,
-        skin: &Skin,
+        set: ParamSet<'_>,
     ) -> std::collections::BTreeMap<String, nanatype_theme::Resolved> {
-        nanatype_theme::coerce_values(skin, &self.values, &mut Vec::new())
+        set.coerce(&self.values, &mut Vec::new())
     }
 
     pub fn set(&mut self, id: &str, value: nanatype_model::ParamValue) {
@@ -125,11 +126,11 @@ impl ParamDraft {
     /// otherwise kept aside so the field can show what is wrong.
     pub fn input(
         &mut self,
-        skin: &Skin,
+        set: ParamSet<'_>,
         id: &str,
         text: &str,
     ) -> Result<(), nanatype_theme::ParamError> {
-        let Some(spec) = skin.params.get(id) else {
+        let Some(spec) = set.params.get(id) else {
             return Ok(());
         };
         match spec.parse_input(text) {
@@ -145,20 +146,20 @@ impl ParamDraft {
     }
 
     /// Apply a preset: its values, and every other param back to default.
-    pub fn apply_preset(&mut self, skin: &Skin, preset: &str) {
-        if let Some(values) = skin.preset_values(preset) {
+    pub fn apply_preset(&mut self, set: ParamSet<'_>, preset: &str) {
+        if let Some(values) = set.preset_values(preset) {
             self.raw.clear();
             self.values = values.into_iter().map(|(k, v)| (k, v.to_value())).collect();
         }
     }
 
     /// The preset whose values the draft shows exactly, if any.
-    pub fn matching_preset<'a>(&self, skin: &'a Skin) -> Option<&'a str> {
-        let current = self.resolved(skin);
-        skin.ordered_presets()
+    pub fn matching_preset<'a>(&self, set: ParamSet<'a>) -> Option<&'a str> {
+        let current = self.resolved(set);
+        set.ordered_presets()
             .into_iter()
             .map(|(id, _)| id)
-            .find(|id| skin.preset_values(id).as_ref() == Some(&current))
+            .find(|id| set.preset_values(id).as_ref() == Some(&current))
     }
 }
 

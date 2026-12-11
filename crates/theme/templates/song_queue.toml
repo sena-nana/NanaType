@@ -1,0 +1,191 @@
+# Built-in `nanatype.song_queue`: the song playing and the requests waiting.
+# Viewers send the request keyword and a song name; the streamer moves the
+# queue on from Settings → Danmaku & History → Interaction.
+
+name = { zh-CN = "点歌队列", zh-TW = "點歌佇列", en-US = "Song requests", ja-JP = "リクエスト曲" }
+description = { zh-CN = "显示正在播放的点歌和排队中的歌曲", zh-TW = "顯示正在播放的點歌和排隊中的歌曲", en-US = "Shows the request playing and the songs waiting", ja-JP = "再生中のリクエストと待ちの曲を表示" }
+default_size = [380.0, 420.0]
+overscan = 10.0
+
+[params.title]
+type = "text"
+default = "点歌列表"
+name = { zh-CN = "标题", zh-TW = "標題", en-US = "Title", ja-JP = "タイトル" }
+
+[params.now_label]
+type = "text"
+default = "正在播放"
+name = { zh-CN = "正在播放标签", zh-TW = "正在播放標籤", en-US = "Now playing label", ja-JP = "再生中ラベル" }
+
+[params.empty_text]
+type = "text"
+default = "发送「点歌 歌名」来点歌"
+allow_empty = true
+name = { zh-CN = "空队列提示", zh-TW = "空佇列提示", en-US = "Empty queue text", ja-JP = "空のときの案内" }
+
+[params.show_user]
+type = "bool"
+default = true
+name = { zh-CN = "显示点歌人", zh-TW = "顯示點歌人", en-US = "Show who asked", ja-JP = "リクエストした人を表示" }
+
+[params.hide_when_empty]
+type = "bool"
+default = false
+name = { zh-CN = "没有点歌时隐藏", zh-TW = "沒有點歌時隱藏", en-US = "Hide when empty", ja-JP = "空のときは隠す" }
+
+[root]
+kind = "box"
+id = "songs_panel"
+when = { any = ["chat.has_songs", "chat.has_now_song", "!param.hide_when_empty"] }
+surface = "panel"
+
+[root.layout]
+width = "fill"
+height = "fill"
+padding = [14.0, 12.0, 14.0, 12.0]
+
+[root.child]
+kind = "column"
+id = "songs_stack"
+gap = 10.0
+
+[root.child.layout]
+width = "fill"
+height = "fill"
+
+[[root.child.children]]
+kind = "row"
+id = "songs_head"
+gap = 8.0
+align = "center"
+
+[root.child.children.layout]
+width = "fill"
+
+[[root.child.children.children]]
+kind = "text"
+id = "songs_title"
+text = "{param.title}"
+role = "heading"
+max_lines = 1
+ellipsis = true
+
+[root.child.children.children.layout]
+flex_grow = 1.0
+flex_shrink = 1.0
+
+[[root.child.children.children]]
+kind = "text"
+id = "songs_count"
+when = "chat.has_songs"
+text = "{chat.song_count}"
+role = "heading"
+color = "text_muted"
+
+# The request playing now.
+[[root.child.children]]
+kind = "box"
+id = "songs_now"
+when = "chat.has_now_song"
+surface = "card"
+
+[root.child.children.layout]
+width = "fill"
+padding = [12.0, 9.0, 12.0, 9.0]
+
+[root.child.children.child]
+kind = "column"
+id = "songs_now_col"
+gap = 2.0
+
+[[root.child.children.child.children]]
+kind = "text"
+id = "songs_now_label"
+text = "{param.now_label}"
+role = "meta"
+color = "accent"
+
+[[root.child.children.child.children]]
+kind = "text"
+id = "songs_now_song"
+text = "{chat.now_song.song}"
+role = "heading"
+max_lines = 1
+ellipsis = true
+
+[[root.child.children.child.children]]
+kind = "text"
+id = "songs_now_user"
+when = "param.show_user"
+text = "{chat.now_song.user}"
+role = "caption"
+color = "text_muted"
+max_lines = 1
+ellipsis = true
+
+# The requests waiting.
+[[root.child.children]]
+kind = "list"
+id = "songs_list"
+bind = "chat.songs"
+gap = 6.0
+max_items = 12
+
+[root.child.children.layout]
+width = "fill"
+flex_grow = 1.0
+clip = true
+
+[root.child.children.item]
+kind = "row"
+id = "songs_row"
+gap = 10.0
+align = "center"
+
+[root.child.children.item.layout]
+width = "fill"
+padding = [4.0, 2.0, 4.0, 2.0]
+
+[[root.child.children.item.children]]
+kind = "text"
+id = "songs_row_index"
+text = "{item.index}"
+role = "meta"
+color = "accent"
+
+[root.child.children.item.children.layout]
+min_width = 20.0
+
+[[root.child.children.item.children]]
+kind = "text"
+id = "songs_row_song"
+text = "{item.song}"
+role = "body"
+size = 15.0
+max_lines = 1
+ellipsis = true
+
+[root.child.children.item.children.layout]
+flex_grow = 1.0
+flex_shrink = 1.0
+
+[[root.child.children.item.children]]
+kind = "text"
+id = "songs_row_user"
+when = "param.show_user"
+text = "{item.user}"
+role = "caption"
+color = "text_muted"
+max_lines = 1
+ellipsis = true
+
+[root.child.children.item.children.layout]
+max_width = 120.0
+
+[root.child.children.empty]
+kind = "text"
+id = "songs_empty"
+when = "!chat.has_now_song"
+text = "{param.empty_text}"
+role = "caption"
+color = "text_muted"

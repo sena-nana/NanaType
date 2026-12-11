@@ -30,6 +30,18 @@ pub const TEMPLATE_HISTORY: &str = "nanatype.history";
 pub const TEMPLATE_DANMAKU: &str = "nanatype.danmaku";
 pub const TEMPLATE_LYRICS: &str = "nanatype.lyrics";
 pub const TEMPLATE_NOW_PLAYING: &str = "nanatype.now_playing";
+pub const TEMPLATE_SUPERCHAT_BOARD: &str = "nanatype.superchat_board";
+pub const TEMPLATE_GIFT_ALERT: &str = "nanatype.gift_alert";
+pub const TEMPLATE_GOAL_BAR: &str = "nanatype.goal_bar";
+pub const TEMPLATE_VOTE: &str = "nanatype.vote";
+pub const TEMPLATE_SONG_QUEUE: &str = "nanatype.song_queue";
+pub const TEMPLATE_COUNTER: &str = "nanatype.counter";
+pub const TEMPLATE_COUNTDOWN: &str = "nanatype.countdown";
+pub const TEMPLATE_CLOCK: &str = "nanatype.clock";
+pub const TEMPLATE_TODO: &str = "nanatype.todo";
+pub const TEMPLATE_CAPTIONS: &str = "nanatype.captions";
+pub const TEMPLATE_SUPPORTERS: &str = "nanatype.supporters";
+pub const TEMPLATE_TICKER: &str = "nanatype.ticker";
 
 pub const MAX_TEMPLATES_PER_PACKAGE: usize = 16;
 pub const MAX_TEMPLATE_NODES: usize = 128;
@@ -49,6 +61,29 @@ pub enum BindingNamespace {
     Param,
     Item,
     Overlay,
+    Chat,
+    Clock,
+    Stream,
+}
+
+impl BindingNamespace {
+    fn from_prefix(ns: &str) -> Option<Self> {
+        Some(match ns {
+            "dialogue" => Self::Dialogue,
+            "media" => Self::Media,
+            "lyrics" => Self::Lyrics,
+            "history" => Self::History,
+            "partner" => Self::Partner,
+            "plugin" => Self::Plugin,
+            "param" => Self::Param,
+            "item" => Self::Item,
+            "overlay" => Self::Overlay,
+            "chat" => Self::Chat,
+            "clock" => Self::Clock,
+            "stream" => Self::Stream,
+            _ => return None,
+        })
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -90,18 +125,8 @@ impl BindingPath {
         let ns_str = segments
             .next()
             .ok_or_else(|| format!("invalid binding path `{raw}`"))?;
-        let ns = match ns_str {
-            "dialogue" => BindingNamespace::Dialogue,
-            "media" => BindingNamespace::Media,
-            "lyrics" => BindingNamespace::Lyrics,
-            "history" => BindingNamespace::History,
-            "partner" => BindingNamespace::Partner,
-            "plugin" => BindingNamespace::Plugin,
-            "param" => BindingNamespace::Param,
-            "item" => BindingNamespace::Item,
-            "overlay" => BindingNamespace::Overlay,
-            _ => return Err(format!("unknown binding namespace `{ns_str}` in `{raw}`")),
-        };
+        let ns = BindingNamespace::from_prefix(ns_str)
+            .ok_or_else(|| format!("unknown binding namespace `{ns_str}` in `{raw}`"))?;
         let rest: Vec<&str> = segments.collect();
         if rest.is_empty() || rest.iter().any(|s| !valid_segment(s)) {
             return Err(format!("invalid binding segments in `{raw}`"));
@@ -122,18 +147,8 @@ impl BindingPath {
     }
 
     pub fn namespace(&self) -> BindingNamespace {
-        match self.0.split('.').next().unwrap_or("") {
-            "dialogue" => BindingNamespace::Dialogue,
-            "media" => BindingNamespace::Media,
-            "lyrics" => BindingNamespace::Lyrics,
-            "history" => BindingNamespace::History,
-            "partner" => BindingNamespace::Partner,
-            "plugin" => BindingNamespace::Plugin,
-            "param" => BindingNamespace::Param,
-            "item" => BindingNamespace::Item,
-            "overlay" => BindingNamespace::Overlay,
-            _ => unreachable!("validated on construction"),
-        }
+        BindingNamespace::from_prefix(self.0.split('.').next().unwrap_or(""))
+            .expect("validated on construction")
     }
 
     pub fn param_id(&self) -> Option<&str> {
@@ -228,8 +243,91 @@ pub fn host_binding_kind(path: &str) -> Option<BindingKind> {
         "overlay.is_portrait" | "overlay.is_single_line" | "overlay.is_vertical" => {
             Some(BindingKind::Bool)
         }
+
+        // live chat (paid events and danmaku)
+        "chat.superchats" | "chat.supporters" | "chat.messages" => Some(BindingKind::List),
+        "chat.has_superchats"
+        | "chat.has_supporters"
+        | "chat.has_messages"
+        | "chat.has_gift"
+        | "chat.has_member"
+        | "chat.has_superchat"
+        | "chat.has_latest" => Some(BindingKind::Bool),
+        "chat.superchat_count"
+        | "chat.superchat_total"
+        | "chat.gift_count"
+        | "chat.gift_total"
+        | "chat.member_count"
+        | "chat.member_total"
+        | "chat.revenue_total"
+        | "chat.message_count" => Some(BindingKind::Number),
+        // danmaku votes and song requests
+        "chat.vote.options" | "chat.songs" => Some(BindingKind::List),
+        "chat.vote.active"
+        | "chat.vote.open"
+        | "chat.vote.closed"
+        | "chat.vote.has_timer"
+        | "chat.vote.has_leader"
+        | "chat.has_songs"
+        | "chat.has_now_song"
+        | "chat.now_song.has_avatar" => Some(BindingKind::Bool),
+        "chat.vote.title" | "chat.vote.leader" | "chat.now_song.song" | "chat.now_song.user" => {
+            Some(BindingKind::String)
+        }
+        "chat.vote.total" | "chat.vote.remaining_ms" | "chat.vote.option_count"
+        | "chat.song_count" => Some(BindingKind::Number),
+        "chat.now_song.avatar" => Some(BindingKind::Image),
+        // keywords counted in danmaku
+        "chat.keywords" => Some(BindingKind::List),
+        "chat.has_keywords" => Some(BindingKind::Bool),
+        "chat.keyword_total" => Some(BindingKind::Number),
+        p if p.starts_with("chat.") => chat_slot_kind(p),
+
+        // wall clock and session time
+        "clock.time" | "clock.time_seconds" | "clock.date" => Some(BindingKind::String),
+        "clock.hour" | "clock.minute" | "clock.second" | "clock.weekday" | "clock.unix_ms"
+        | "clock.session_ms" => Some(BindingKind::Number),
+
+        // stream widgets, captions and OBS
+        "stream.todos" => Some(BindingKind::List),
+        "stream.counter.label" | "stream.countdown.label" | "stream.caption.text"
+        | "stream.obs.scene" => Some(BindingKind::String),
+        "stream.counter.value"
+        | "stream.countdown.remaining_ms"
+        | "stream.countdown.total_ms"
+        | "stream.todo_count"
+        | "stream.todo_done" => Some(BindingKind::Number),
+        "stream.countdown.progress" | "stream.todo_progress" => Some(BindingKind::Progress),
+        "stream.countdown.active"
+        | "stream.countdown.running"
+        | "stream.countdown.paused"
+        | "stream.countdown.done"
+        | "stream.countdown.has_label"
+        | "stream.counter.has_label"
+        | "stream.has_todos"
+        | "stream.caption.active"
+        | "stream.caption.partial"
+        | "stream.obs.connected" => Some(BindingKind::Bool),
         _ => None,
     }
+}
+
+/// `chat.gift.*`, `chat.member.*`, `chat.superchat.*` and `chat.latest.*`:
+/// the latest event of that kind, with the same fields as a chat list item.
+fn chat_slot_kind(path: &str) -> Option<BindingKind> {
+    let rest = path.strip_prefix("chat.")?;
+    let (slot, field) = rest.split_once('.')?;
+    if !matches!(slot, "gift" | "member" | "superchat" | "latest") {
+        return None;
+    }
+    Some(match field {
+        "user" | "text" | "amount" | "gift" | "kind" | "platform" => BindingKind::String,
+        "avatar" => BindingKind::Image,
+        "num" | "price" | "tier" | "guard" | "at_ms" | "remaining_ms" => BindingKind::Number,
+        "remaining" => BindingKind::Progress,
+        "fresh" | "has_avatar" | "has_text" => BindingKind::Bool,
+        _ => return None,
+    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -1021,6 +1119,27 @@ pub enum TemplateNode {
         #[serde(default)]
         children: Vec<TemplateNode>,
     },
+    /// Its children in one line that scrolls sideways without end while it
+    /// is wider than the marquee, and stays still while it fits.
+    Marquee {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        when: Option<Condition>,
+        #[serde(default)]
+        layout: NodeLayout,
+        /// Pixels per second; 0 holds it still.
+        #[serde(default = "default_marquee_speed")]
+        speed: f32,
+        /// Space between the end of the line and its next turn.
+        #[serde(default = "default_marquee_gap")]
+        gap: f32,
+        /// Scroll toward the right instead of the left.
+        #[serde(default)]
+        reverse: bool,
+        #[serde(default)]
+        children: Vec<TemplateNode>,
+    },
     Text {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         id: Option<String>,
@@ -1088,6 +1207,10 @@ pub enum TemplateNode {
         value: BindingPath,
         #[serde(default = "default_one")]
         max: f32,
+        /// A binding that sets the full value at runtime (e.g. `param.goal`);
+        /// `max` applies while it reads as zero or nothing.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_bind: Option<BindingPath>,
         #[serde(default)]
         variant: ProgressVariant,
         #[serde(default = "default_track_surface")]
@@ -1156,6 +1279,9 @@ pub enum TemplateNode {
         bind: BindingPath,
         #[serde(default)]
         gap: f32,
+        /// `row` lays items side by side (put it in a `marquee` to scroll).
+        #[serde(default, skip_serializing_if = "ListDirection::is_column")]
+        direction: ListDirection,
         #[serde(default)]
         reverse: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1429,6 +1555,27 @@ fn default_border_color() -> ThemeColor {
 fn default_progress_thickness() -> f32 {
     4.0
 }
+fn default_marquee_speed() -> f32 {
+    60.0
+}
+fn default_marquee_gap() -> f32 {
+    48.0
+}
+
+/// Which way a list lays its items out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ListDirection {
+    #[default]
+    Column,
+    Row,
+}
+
+impl ListDirection {
+    fn is_column(&self) -> bool {
+        *self == Self::Column
+    }
+}
 
 impl TemplateNode {
     pub fn id(&self) -> Option<&str> {
@@ -1437,6 +1584,7 @@ impl TemplateNode {
             | Self::Row { id, .. }
             | Self::Column { id, .. }
             | Self::Overlay { id, .. }
+            | Self::Marquee { id, .. }
             | Self::Text { id, .. }
             | Self::RichText { id, .. }
             | Self::Image { id, .. }
@@ -1477,6 +1625,7 @@ impl TemplateNode {
             | Self::Row { when, .. }
             | Self::Column { when, .. }
             | Self::Overlay { when, .. }
+            | Self::Marquee { when, .. }
             | Self::Text { when, .. }
             | Self::RichText { when, .. }
             | Self::Image { when, .. }
@@ -1517,6 +1666,7 @@ impl TemplateNode {
             | Self::Row { layout, .. }
             | Self::Column { layout, .. }
             | Self::Overlay { layout, .. }
+            | Self::Marquee { layout, .. }
             | Self::Text { layout, .. }
             | Self::RichText { layout, .. }
             | Self::Image { layout, .. }
@@ -1593,8 +1743,8 @@ pub struct TemplateResponsive {
 }
 
 /// Complete declarative template definition.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(try_from = "toml::Table")]
 pub struct TemplateSpec {
     #[serde(skip_serializing_if = "Localized::is_empty")]
     pub name: Localized,
@@ -1615,11 +1765,165 @@ pub struct TemplateSpec {
     pub root: TemplateNode,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub responsive: Option<TemplateResponsive>,
+    /// Fields that hold `{ param = "<id>" }`, filled per overlay from the
+    /// user's values (see [`TemplateSpec::with_params`]).
+    #[serde(skip)]
+    pub param_binding: Option<std::sync::Arc<crate::TemplateParamBinding>>,
+}
+
+/// [`TemplateSpec`] as read, once its placeholders hold defaults.
+#[derive(Deserialize)]
+#[serde(default)]
+struct TemplateSpecIn {
+    #[serde(skip_serializing_if = "Localized::is_empty")]
+    name: Localized,
+    #[serde(skip_serializing_if = "Localized::is_empty")]
+    description: Localized,
+    /// Standard template ID overridden by this template (e.g. `nanatype.now_playing`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    overrides: Option<String>,
+    default_size: [f32; 2],
+    overscan: f32,
+    supports_vertical: bool,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    params: BTreeMap<String, ParamSpec>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    param_groups: BTreeMap<String, ParamGroup>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    presets: BTreeMap<String, PresetSpec>,
+    root: TemplateNode,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    responsive: Option<TemplateResponsive>,
+}
+
+impl Default for TemplateSpecIn {
+    fn default() -> Self {
+        let d = TemplateSpec::default();
+        Self {
+            name: d.name,
+            description: d.description,
+            overrides: d.overrides,
+            default_size: d.default_size,
+            overscan: d.overscan,
+            supports_vertical: d.supports_vertical,
+            params: d.params,
+            param_groups: d.param_groups,
+            presets: d.presets,
+            root: d.root,
+            responsive: d.responsive,
+        }
+    }
+}
+
+impl TryFrom<toml::Table> for TemplateSpec {
+    type Error = String;
+
+    /// `{ param = "<id>" }` placeholders take their params' defaults first
+    /// (see [`crate::TemplateParamBinding`]).
+    fn try_from(mut table: toml::Table) -> Result<Self, String> {
+        let binding = crate::template_params::prepare(&mut table)?;
+        let d: TemplateSpecIn = toml::Value::Table(table)
+            .try_into()
+            .map_err(|e: toml::de::Error| e.to_string().trim().to_owned())?;
+        Ok(Self {
+            name: d.name,
+            description: d.description,
+            overrides: d.overrides,
+            default_size: d.default_size,
+            overscan: d.overscan,
+            supports_vertical: d.supports_vertical,
+            params: d.params,
+            param_groups: d.param_groups,
+            presets: d.presets,
+            root: d.root,
+            responsive: d.responsive,
+            param_binding: binding.map(std::sync::Arc::new),
+        })
+    }
+}
+
+/// [`TemplateSpec`] as written out, before its placeholders go back.
+#[derive(Serialize)]
+struct TemplateSpecOut<'a> {
+    #[serde(skip_serializing_if = "Localized::is_empty")]
+    name: &'a Localized,
+    #[serde(skip_serializing_if = "Localized::is_empty")]
+    description: &'a Localized,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    overrides: &'a Option<String>,
+    default_size: [f32; 2],
+    overscan: f32,
+    supports_vertical: bool,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    params: &'a BTreeMap<String, ParamSpec>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    param_groups: &'a BTreeMap<String, ParamGroup>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    presets: &'a BTreeMap<String, PresetSpec>,
+    root: &'a TemplateNode,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    responsive: &'a Option<TemplateResponsive>,
+}
+
+impl Serialize for TemplateSpec {
+    /// Fields bound to params are written as `{ param = "<id>" }` again, so
+    /// a template saved and loaded keeps its bindings.
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let out = TemplateSpecOut {
+            name: &self.name,
+            description: &self.description,
+            overrides: &self.overrides,
+            default_size: self.default_size,
+            overscan: self.overscan,
+            supports_vertical: self.supports_vertical,
+            params: &self.params,
+            param_groups: &self.param_groups,
+            presets: &self.presets,
+            root: &self.root,
+            responsive: &self.responsive,
+        };
+        let Some(binding) = &self.param_binding else {
+            return out.serialize(serializer);
+        };
+        let mut table = match toml::Table::try_from(&out) {
+            Ok(t) => t,
+            Err(e) => return Err(serde::ser::Error::custom(e)),
+        };
+        binding.restore(&mut table);
+        table.serialize(serializer)
+    }
+}
+
+impl TemplateSpec {
+    /// The params this template declares for the user to set.
+    pub fn param_set(&self) -> crate::ParamSet<'_> {
+        crate::ParamSet {
+            params: &self.params,
+            groups: &self.param_groups,
+            presets: &self.presets,
+        }
+    }
+
+    /// The template with the user's `values` written into the fields bound to
+    /// params; itself when nothing is bound or the values would break it.
+    pub fn with_params(
+        self: &std::sync::Arc<Self>,
+        values: &BTreeMap<String, nanatype_model::ParamValue>,
+    ) -> std::sync::Arc<Self> {
+        match &self.param_binding {
+            Some(b) => b
+                .apply(self, values)
+                .map(std::sync::Arc::new)
+                .unwrap_or_else(|| self.clone()),
+            None => self.clone(),
+        }
+    }
 }
 
 impl Default for TemplateSpec {
     fn default() -> Self {
         Self {
+            param_binding: None,
             name: Localized::new(),
             description: Localized::new(),
             overrides: None,
@@ -1719,6 +2023,7 @@ fn collect_node_files<'a>(node: &'a TemplateNode, out: &mut Vec<(&'static str, &
         TemplateNode::Row { children, .. }
         | TemplateNode::Column { children, .. }
         | TemplateNode::Overlay { children, .. }
+        | TemplateNode::Marquee { children, .. }
         | TemplateNode::DialogueFrame { children, .. }
         | TemplateNode::DialogueSurface { children, .. }
         | TemplateNode::DialogueContent { children, .. }
@@ -1759,6 +2064,7 @@ fn collect_node_shaders<'a>(node: &'a TemplateNode, out: &mut Vec<&'a str>) {
         TemplateNode::Row { children, .. }
         | TemplateNode::Column { children, .. }
         | TemplateNode::Overlay { children, .. }
+        | TemplateNode::Marquee { children, .. }
         | TemplateNode::DialogueFrame { children, .. }
         | TemplateNode::DialogueSurface { children, .. }
         | TemplateNode::DialogueContent { children, .. }
@@ -1801,6 +2107,7 @@ fn collect_node_materials<'a>(node: &'a TemplateNode, out: &mut Vec<(&'static st
         TemplateNode::Row { children, .. }
         | TemplateNode::Column { children, .. }
         | TemplateNode::Overlay { children, .. }
+        | TemplateNode::Marquee { children, .. }
         | TemplateNode::DialogueFrame { children, .. }
         | TemplateNode::DialogueSurface { children, .. }
         | TemplateNode::DialogueContent { children, .. }
@@ -1827,6 +2134,28 @@ pub struct TemplateBundle {
     pub templates: BTreeMap<String, TemplateSpec>,
 }
 
+/// Replace `{ param = … }` placeholders under `templates.<id>` in a manifest
+/// table, returning where they stood for each template that has any.
+pub(crate) fn prepare_template_tables(
+    manifest: &mut toml::Table,
+    file: &str,
+) -> Result<Vec<(String, crate::TemplateParamBinding)>, Vec<SkinDiagnostic>> {
+    let Some(toml::Value::Table(templates)) = manifest.get_mut("templates") else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::new();
+    let mut errors = Vec::new();
+    for (id, value) in templates.iter_mut() {
+        let toml::Value::Table(t) = value else { continue };
+        match crate::template_params::prepare(t) {
+            Ok(Some(b)) => out.push((id.clone(), b)),
+            Ok(None) => {}
+            Err(e) => errors.push(SkinDiagnostic::error(file, format!("templates.{id}.{e}"))),
+        }
+    }
+    if errors.is_empty() { Ok(out) } else { Err(errors) }
+}
+
 /// Load and validate a standalone `templates.toml` bundle.
 pub fn load_templates_bundle(files: &dyn crate::SkinFiles) -> Result<TemplateBundle, Vec<SkinDiagnostic>> {
     let bytes = files
@@ -1840,8 +2169,17 @@ pub fn load_templates_bundle(files: &dyn crate::SkinFiles) -> Result<TemplateBun
     }
     let text = String::from_utf8(bytes)
         .map_err(|_| vec![SkinDiagnostic::error(TEMPLATES_MANIFEST, "templates.toml is not UTF-8")])?;
-    let bundle: TemplateBundle = toml::from_str(&text)
+    let mut table: toml::Table = toml::from_str(&text)
         .map_err(|e| vec![SkinDiagnostic::error(TEMPLATES_MANIFEST, e.to_string().trim().to_owned())])?;
+    let bindings = prepare_template_tables(&mut table, TEMPLATES_MANIFEST)?;
+    let mut bundle: TemplateBundle = toml::Value::Table(table)
+        .try_into()
+        .map_err(|e: toml::de::Error| vec![SkinDiagnostic::error(TEMPLATES_MANIFEST, e.to_string().trim().to_owned())])?;
+    for (id, b) in bindings {
+        if let Some(spec) = bundle.templates.get_mut(&id) {
+            spec.param_binding = Some(std::sync::Arc::new(b));
+        }
+    }
 
     let mut diags = Vec::new();
     if bundle.templates.is_empty() {
@@ -1918,6 +2256,12 @@ pub fn validate_template(
     out: &mut Vec<SkinDiagnostic>,
 ) {
     let prefix = format!("templates.{id}");
+    // A bound field must stay valid across its param's whole range.
+    if let Some(binding) = &spec.param_binding {
+        for problem in binding.check_range(spec, id) {
+            out.push(SkinDiagnostic::error(prefix.clone(), problem));
+        }
+    }
     if !valid_id(id) {
         out.push(SkinDiagnostic::error(
             format!("{prefix}.id"),
@@ -2198,6 +2542,34 @@ fn validate_node<'a>(
                 );
             }
         }
+        TemplateNode::Marquee {
+            speed,
+            gap,
+            children,
+            ..
+        } => {
+            if !in_range(*speed, 0.0, 2000.0) {
+                out.push(SkinDiagnostic::error(
+                    format!("{prefix}.speed"),
+                    "speed must be 0–2000 pixels a second",
+                ));
+            }
+            if !in_range(*gap, 0.0, 2048.0) {
+                out.push(SkinDiagnostic::error(format!("{prefix}.gap"), "gap must be 0–2048"));
+            }
+            for (i, c) in children.iter().enumerate() {
+                validate_node(
+                    &format!("{prefix}.children.{i}"),
+                    c,
+                    depth + 1,
+                    inside_list,
+                    node_count,
+                    seen_ids,
+                    ctx,
+                    out,
+                );
+            }
+        }
         TemplateNode::Overlay { children, .. } => {
             for (i, c) in children.iter().enumerate() {
                 validate_node(
@@ -2284,9 +2656,22 @@ fn validate_node<'a>(
         TemplateNode::Progress {
             value,
             max,
+            max_bind,
             thickness,
             ..
         } => {
+            if let Some(bind) = max_bind {
+                match ctx.resolve_binding_kind(bind, inside_list) {
+                    Ok(kind) if kind.matches(BindingKind::Number) => {}
+                    Ok(kind) => out.push(SkinDiagnostic::error(
+                        format!("{prefix}.max_bind"),
+                        format!("binding `{bind}` has kind {kind:?}, expected number"),
+                    )),
+                    Err(err) => {
+                        out.push(SkinDiagnostic::error(format!("{prefix}.max_bind"), err))
+                    }
+                }
+            }
             match ctx.resolve_binding_kind(value, inside_list) {
                 Ok(kind) if kind.matches(BindingKind::Progress) => {}
                 Ok(kind) => out.push(SkinDiagnostic::error(
@@ -2695,8 +3080,62 @@ pub fn builtin_templates() -> &'static BTreeMap<String, TemplateSpec> {
         map.insert(TEMPLATE_DANMAKU.into(), builtin_danmaku_template());
         map.insert(TEMPLATE_LYRICS.into(), builtin_lyrics_template());
         map.insert(TEMPLATE_NOW_PLAYING.into(), builtin_now_playing_template());
+        map.insert(
+            TEMPLATE_SUPERCHAT_BOARD.into(),
+            builtin_toml_template(include_str!("../templates/superchat_board.toml")),
+        );
+        map.insert(
+            TEMPLATE_GIFT_ALERT.into(),
+            builtin_toml_template(include_str!("../templates/gift_alert.toml")),
+        );
+        map.insert(
+            TEMPLATE_GOAL_BAR.into(),
+            builtin_toml_template(include_str!("../templates/goal_bar.toml")),
+        );
+        map.insert(
+            TEMPLATE_VOTE.into(),
+            builtin_toml_template(include_str!("../templates/vote.toml")),
+        );
+        map.insert(
+            TEMPLATE_SONG_QUEUE.into(),
+            builtin_toml_template(include_str!("../templates/song_queue.toml")),
+        );
+        map.insert(
+            TEMPLATE_COUNTER.into(),
+            builtin_toml_template(include_str!("../templates/counter.toml")),
+        );
+        map.insert(
+            TEMPLATE_COUNTDOWN.into(),
+            builtin_toml_template(include_str!("../templates/countdown.toml")),
+        );
+        map.insert(
+            TEMPLATE_CLOCK.into(),
+            builtin_toml_template(include_str!("../templates/clock.toml")),
+        );
+        map.insert(
+            TEMPLATE_TODO.into(),
+            builtin_toml_template(include_str!("../templates/todo.toml")),
+        );
+        map.insert(
+            TEMPLATE_CAPTIONS.into(),
+            builtin_toml_template(include_str!("../templates/captions.toml")),
+        );
+        map.insert(
+            TEMPLATE_SUPPORTERS.into(),
+            builtin_toml_template(include_str!("../templates/supporters.toml")),
+        );
+        map.insert(
+            TEMPLATE_TICKER.into(),
+            builtin_toml_template(include_str!("../templates/ticker.toml")),
+        );
         map
     })
+}
+
+/// A built-in template written in the same TOML a template package uses.
+fn builtin_toml_template(text: &str) -> TemplateSpec {
+    crate::template_params::parse(toml::from_str(text).expect("built-in template TOML parses"))
+        .expect("built-in template parses")
 }
 
 fn builtin_dialogue_template() -> TemplateSpec {
@@ -2792,6 +3231,7 @@ pub(crate) fn dialogue_box_template(
     supports_vertical: bool,
 ) -> TemplateSpec {
     TemplateSpec {
+        param_binding: None,
         name,
         description,
         overrides: None,
@@ -2867,6 +3307,7 @@ pub(crate) fn message_log_template(
     feed: LogFeed,
 ) -> TemplateSpec {
     TemplateSpec {
+        param_binding: None,
         name,
         description,
         overrides: None,
@@ -2917,6 +3358,7 @@ fn builtin_lyrics_template() -> TemplateSpec {
     );
 
     TemplateSpec {
+        param_binding: None,
         name: l10n("歌词显示", "Lyrics"),
         description: l10n(
             "支持双行、单行与多行滚动的通用歌词模板",
@@ -2985,6 +3427,7 @@ fn builtin_lyrics_template() -> TemplateSpec {
                         ellipsis: true,
                     },
                     TemplateNode::List {
+                        direction: Default::default(),
                         id: Some("lyrics_scroll_list".into()),
                         when: Some(Condition::parse_shorthand("param.mode == scroll").unwrap()),
                         layout: NodeLayout {
@@ -3184,6 +3627,7 @@ fn builtin_now_playing_template() -> TemplateSpec {
     );
 
     TemplateSpec {
+        param_binding: None,
         name: l10n("正在播放", "Now Playing"),
         description: l10n(
             "展示专辑封面、曲目信息、进度条与当前歌词",
@@ -3358,6 +3802,7 @@ fn builtin_now_playing_template() -> TemplateSpec {
                                         },
                                         value: BindingPath::parse("media.progress").unwrap(),
                                         max: 1.0,
+                                        max_bind: None,
                                         variant: ProgressVariant::Bar,
                                         track_surface: SurfaceRole::Track,
                                         fill_surface: SurfaceRole::Fill,
@@ -3394,7 +3839,7 @@ mod tests {
     #[test]
     fn builtin_templates_all_validate_cleanly() {
         let templates = builtin_templates();
-        assert_eq!(templates.len(), 5);
+        assert_eq!(templates.len(), 17);
         let empty = BTreeMap::new();
         for (id, spec) in templates {
             let mut diags = Vec::new();
@@ -3621,6 +4066,7 @@ mod tests {
                     layout: NodeLayout::default(),
                     value: BindingPath::parse("media.title").unwrap(),
                     max: 1.0,
+                    max_bind: None,
                     variant: ProgressVariant::Bar,
                     track_surface: SurfaceRole::Track,
                     fill_surface: SurfaceRole::Fill,

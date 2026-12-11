@@ -1,0 +1,228 @@
+# Built-in `nanatype.superchat_board`: pinned Super Chats, newest first, each
+# with Bilibili's tier colour and a bar for the pin time left. Styled by the
+# active skin's design system like every built-in template.
+
+name = { zh-CN = "醒目留言板", zh-TW = "醒目留言板", en-US = "Super Chat board", ja-JP = "スーパーチャットボード" }
+description = { zh-CN = "置顶显示直播间的醒目留言，按金额配色，到期自动消失", zh-TW = "置頂顯示直播間的醒目留言，依金額配色，到期自動消失", en-US = "Pins the room's Super Chats, coloured by tier, until they expire", ja-JP = "スーパーチャットを金額の色で固定表示し、期限で消えます" }
+default_size = [380.0, 480.0]
+overscan = 10.0
+
+[params.title]
+type = "text"
+default = "SUPER CHAT"
+name = { zh-CN = "标题", zh-TW = "標題", en-US = "Title", ja-JP = "タイトル" }
+
+[params.show_header]
+type = "bool"
+default = true
+name = { zh-CN = "显示标题与总额", zh-TW = "顯示標題與總額", en-US = "Show title and total", ja-JP = "タイトルと合計を表示" }
+
+[params.show_avatar]
+type = "bool"
+default = true
+name = { zh-CN = "显示头像", zh-TW = "顯示頭像", en-US = "Show avatars", ja-JP = "アイコンを表示" }
+
+[params.show_timer]
+type = "bool"
+default = true
+name = { zh-CN = "显示剩余时间条", zh-TW = "顯示剩餘時間條", en-US = "Show time-left bar", ja-JP = "残り時間バーを表示" }
+
+[params.hide_when_empty]
+type = "bool"
+default = true
+name = { zh-CN = "没有留言时隐藏", zh-TW = "沒有留言時隱藏", en-US = "Hide when empty", ja-JP = "空のときは隠す" }
+
+[presets.board]
+name = { zh-CN = "完整面板", zh-TW = "完整面板", en-US = "Full board", ja-JP = "フルボード" }
+order = 1
+values = { show_header = true, show_avatar = true, show_timer = true, hide_when_empty = true }
+
+[presets.minimal]
+name = { zh-CN = "极简列表", zh-TW = "極簡列表", en-US = "Minimal list", ja-JP = "ミニマル" }
+order = 2
+values = { show_header = false, show_avatar = false, show_timer = false, hide_when_empty = true }
+
+[root]
+kind = "box"
+id = "sc_board"
+when = { any = ["chat.has_superchats", "!param.hide_when_empty"] }
+surface = "panel"
+
+[root.layout]
+width = "fill"
+height = "fill"
+padding = [14.0, 12.0, 14.0, 12.0]
+
+[root.child]
+kind = "column"
+id = "sc_stack"
+gap = 10.0
+
+[root.child.layout]
+width = "fill"
+height = "fill"
+
+# Header: title and the session's Super Chat total.
+[[root.child.children]]
+kind = "row"
+id = "sc_header"
+when = "param.show_header"
+gap = 8.0
+align = "center"
+justify = "space_between"
+
+[root.child.children.layout]
+width = "fill"
+
+[[root.child.children.children]]
+kind = "text"
+id = "sc_title"
+text = "{param.title}"
+role = "heading"
+max_lines = 1
+ellipsis = true
+
+[root.child.children.children.layout]
+flex_grow = 1.0
+
+[[root.child.children.children]]
+kind = "text"
+id = "sc_total"
+when = "chat.superchat_total"
+text = "¥{chat.superchat_total|int}"
+role = "heading"
+color = "text_muted"
+
+# The pinned Super Chats.
+[[root.child.children]]
+kind = "list"
+id = "sc_list"
+bind = "chat.superchats"
+gap = 8.0
+max_items = 8
+
+[root.child.children.layout]
+width = "fill"
+flex_grow = 1.0
+clip = true
+
+[root.child.children.item]
+kind = "box"
+id = "sc_card"
+surface = "card"
+
+[root.child.children.item.layout]
+width = "fill"
+padding = [12.0, 9.0, 12.0, 9.0]
+
+[root.child.children.item.child]
+kind = "column"
+id = "sc_card_col"
+gap = 6.0
+
+[root.child.children.item.child.layout]
+width = "fill"
+
+[[root.child.children.item.child.children]]
+kind = "row"
+id = "sc_card_head"
+gap = 8.0
+align = "center"
+
+[root.child.children.item.child.children.layout]
+width = "fill"
+
+[[root.child.children.item.child.children.children]]
+kind = "image"
+id = "sc_avatar"
+when = { all = ["param.show_avatar", "item.has_avatar"] }
+source = "bind:item.avatar"
+fit = "cover"
+radius = 999.0
+
+[root.child.children.item.child.children.children.layout]
+width = 30.0
+height = 30.0
+
+[[root.child.children.item.child.children.children]]
+kind = "text"
+id = "sc_user"
+text = "{item.user}"
+role = "heading"
+max_lines = 1
+ellipsis = true
+
+[root.child.children.item.child.children.children.layout]
+flex_grow = 1.0
+
+# Price in Bilibili's tier colours (¥30 / 50 / 100 / 500 / 1000 / 2000).
+[[root.child.children.item.child.children.children]]
+kind = "text"
+id = "sc_price_t1"
+when = "item.tier == 1"
+text = "{item.amount}"
+role = "heading"
+color = "#2a60b2"
+
+[[root.child.children.item.child.children.children]]
+kind = "text"
+id = "sc_price_t2"
+when = "item.tier == 2"
+text = "{item.amount}"
+role = "heading"
+color = "#427d9e"
+
+[[root.child.children.item.child.children.children]]
+kind = "text"
+id = "sc_price_t3"
+when = "item.tier == 3"
+text = "{item.amount}"
+role = "heading"
+color = "#e2b52b"
+
+[[root.child.children.item.child.children.children]]
+kind = "text"
+id = "sc_price_t4"
+when = "item.tier == 4"
+text = "{item.amount}"
+role = "heading"
+color = "#e09443"
+
+[[root.child.children.item.child.children.children]]
+kind = "text"
+id = "sc_price_t5"
+when = "item.tier == 5"
+text = "{item.amount}"
+role = "heading"
+color = "#e54d4d"
+
+[[root.child.children.item.child.children.children]]
+kind = "text"
+id = "sc_price_t6"
+when = "item.tier == 6"
+text = "{item.amount}"
+role = "heading"
+color = "#ab1a32"
+
+[[root.child.children.item.child.children]]
+kind = "text"
+id = "sc_text"
+when = "item.has_text"
+text = "{item.text}"
+role = "body"
+size = 15.0
+max_lines = 4
+ellipsis = true
+
+[root.child.children.item.child.children.layout]
+width = "fill"
+
+[[root.child.children.item.child.children]]
+kind = "progress"
+id = "sc_timer"
+when = "param.show_timer"
+value = "item.remaining"
+thickness = 3.0
+
+[root.child.children.item.child.children.layout]
+width = "fill"

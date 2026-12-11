@@ -171,9 +171,11 @@ fn frame_policy(
                 (Some(a), Some(b)) => Some(a.min(b)),
                 (a, b) => a.or(b),
             };
+            let marquee = crate::ui::scene::renderer::marquees_live()
+                && !stage.reduced_motion.get_untracked();
             (
                 stage.now,
-                scene.tick_clock,
+                scene.tick_clock || marquee,
                 scene.render_only || follow_wants,
                 next_at,
                 skin_fps,
@@ -244,7 +246,10 @@ fn custom_frame_policy(ui: crate::ui::Ui, now: u64) -> FramePolicy {
     let disp = dialogue::frame_demand(*ui, now);
     let lyr = dialogue::frame_demand(ui.lyrics_display(), now);
     let media_playing = ui.media_scene.with_untracked(|m| m.playing);
-    let tick_clock = disp.tick_clock || lyr.tick_clock || media_playing;
+    // A marquee moves by the clock, so it needs one every frame.
+    let marquee = crate::ui::scene::renderer::marquees_live()
+        && !ui.reduced_motion.get_untracked();
+    let tick_clock = disp.tick_clock || lyr.tick_clock || media_playing || marquee;
     let render_only = disp.render_only || lyr.render_only;
     let next_at = match (disp.next_at, lyr.next_at) {
         (Some(a), Some(b)) => Some(a.min(b)),

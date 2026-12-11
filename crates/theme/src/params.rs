@@ -307,7 +307,7 @@ impl ParamSpec {
         self.coerce(&value).map(|r| r.to_value())
     }
 
-    fn default_resolved(&self) -> Option<Resolved> {
+    pub fn default_resolved(&self) -> Option<Resolved> {
         self.coerce(self.default.as_ref()?).ok()
     }
 }
@@ -624,6 +624,11 @@ fn walk(
                     return;
                 }
             };
+            let in_template = matches!(path.first(), Some(Seg::Key(k)) if k == "templates");
+            if in_template && !schema.params.contains_key(&id) {
+                // A template's own param: the template fills it per overlay.
+                return;
+            }
             let Some(spec) = schema.params.get(&id) else {
                 out.push(SkinDiagnostic::error(
                     field,
@@ -728,13 +733,130 @@ pub(crate) fn compile(
     sites.into()
 }
 
-impl Skin {
+/// A declared param schema — a skin's or a template's — with the helpers
+/// the settings page needs to list, reset and check its values.
+#[derive(Clone, Copy)]
+pub struct ParamSet<'a> {
+    pub params: &'a BTreeMap<String, ParamSpec>,
+    pub groups: &'a BTreeMap<String, ParamGroup>,
+    pub presets: &'a BTreeMap<String, PresetSpec>,
+}
+
+impl<'a> ParamSet<'a> {
+    pub fn is_empty(&self) -> bool {
+        self.params.is_empty()
+    }
+
     /// Each declared param at its default.
-    pub fn param_defaults(&self) -> BTreeMap<String, Resolved> {
+    pub fn defaults(&self) -> BTreeMap<String, Resolved> {
         self.params
             .iter()
             .filter_map(|(id, p)| Some((id.clone(), p.default_resolved()?)))
             .collect()
+    }
+
+    /// Presets in display order.
+    pub fn ordered_presets(&self) -> Vec<(&'a str, &'a PresetSpec)> {
+        let mut v: Vec<_> = self.presets.iter().map(|(k, p)| (k.as_str(), p)).collect();
+        v.sort_by_key(|(id, p)| (p.order.unwrap_or(i32::MAX), *id));
+        v
+    }
+
+    /// Groups in display order, each with its params in order. Params without
+    /// a group come last under `None`.
+    pub fn ordered_params(&self) -> Vec<ParamGroupListing<'a>> {
+        let mut groups: Vec<_> = self.groups.iter().collect();
+        groups.sort_by_key(|(id, g)| (g.order.unwrap_or(i32::MAX), id.as_str()));
+        let mut out = Vec::new();
+        let params = self.params;
+        let sorted = |group: Option<&str>| {
+            let mut v: Vec<_> = params
+                .iter()
+                .filter(|(_, p)| p.group.as_deref() == group)
+                .map(|(k, p)| (k.as_str(), p))
+                .collect();
+            v.sort_by_key(|(id, p)| (p.order.unwrap_or(i32::MAX), *id));
+            v
+        };
+        for (id, _) in groups {
+            let params = sorted(Some(id));
+            if !params.is_empty() {
+                out.push((Some(id.as_str()), params));
+            }
+        }
+        let rest = sorted(None);
+        if !rest.is_empty() {
+            out.push((None, rest));
+        }
+        out
+    }
+
+    /// A preset's full value set: its own values over the defaults.
+    pub fn preset_values(&self, id: &str) -> Option<BTreeMap<String, Resolved>> {
+        let preset = self.presets.get(id)?;
+        let mut values = self.defaults();
+        for (key, value) in &preset.values {
+            if let (Some(spec), Some(slot)) = (self.params.get(key), values.get_mut(key))
+                && let Ok(v) = spec.coerce(value)
+            {
+                *slot = v;
+            }
+        }
+        Some(values)
+    }
+
+    /// Stored values over the defaults; unknown ids and values that no longer
+    /// fit fall back to the default with a warning.
+    pub fn coerce(
+        &self,
+        values: &BTreeMap<String, ParamValue>,
+        out: &mut Vec<SkinDiagnostic>,
+    ) -> BTreeMap<String, Resolved> {
+        let mut resolved = self.defaults();
+        for (id, value) in values {
+            let field = format!("params.{id}");
+            match (self.params.get(id), resolved.get_mut(id)) {
+                (Some(spec), Some(slot)) => match spec.coerce(value) {
+                    Ok(v) => *slot = v,
+                    Err(e) => out.push(SkinDiagnostic::warning(
+                        field,
+                        format!("saved value is invalid ({e}); using the default"),
+                    )),
+                },
+                _ => out.push(SkinDiagnostic::warning(
+                    field,
+                    "saved value is for a param this skin no longer has",
+                )),
+            }
+        }
+        resolved
+    }
+
+    /// Keep only the entries of `values` that fit and differ from the default.
+    pub fn retain_valid(&self, values: &mut BTreeMap<String, ParamValue>) {
+        let defaults = self.defaults();
+        values.retain(|id, value| {
+            self.params
+                .get(id)
+                .and_then(|spec| spec.coerce(value).ok())
+                .is_some_and(|v| defaults.get(id) != Some(&v))
+        });
+    }
+}
+
+impl Skin {
+    /// The params this skin declares.
+    pub fn param_set(&self) -> ParamSet<'_> {
+        ParamSet {
+            params: &self.params,
+            groups: &self.param_groups,
+            presets: &self.presets,
+        }
+    }
+
+    /// Each declared param at its default.
+    pub fn param_defaults(&self) -> BTreeMap<String, Resolved> {
+        self.param_set().defaults()
     }
 
     /// Params bound by any shader slot.
@@ -766,52 +888,18 @@ impl Skin {
 
     /// Presets in display order.
     pub fn ordered_presets(&self) -> Vec<(&str, &PresetSpec)> {
-        let mut v: Vec<_> = self.presets.iter().map(|(k, p)| (k.as_str(), p)).collect();
-        v.sort_by_key(|(id, p)| (p.order.unwrap_or(i32::MAX), *id));
-        v
+        self.param_set().ordered_presets()
     }
 
     /// Groups in display order, each with its params in order. Params without
     /// a group come last under `None`.
     pub fn ordered_params(&self) -> Vec<ParamGroupListing<'_>> {
-        let mut groups: Vec<_> = self.param_groups.iter().collect();
-        groups.sort_by_key(|(id, g)| (g.order.unwrap_or(i32::MAX), id.as_str()));
-        let mut out = Vec::new();
-        let sorted = |group: Option<&str>| {
-            let mut v: Vec<_> = self
-                .params
-                .iter()
-                .filter(|(_, p)| p.group.as_deref() == group)
-                .map(|(k, p)| (k.as_str(), p))
-                .collect();
-            v.sort_by_key(|(id, p)| (p.order.unwrap_or(i32::MAX), *id));
-            v
-        };
-        for (id, _) in groups {
-            let params = sorted(Some(id));
-            if !params.is_empty() {
-                out.push((Some(id.as_str()), params));
-            }
-        }
-        let rest = sorted(None);
-        if !rest.is_empty() {
-            out.push((None, rest));
-        }
-        out
+        self.param_set().ordered_params()
     }
 
     /// A preset's full value set: its own values over the defaults.
     pub fn preset_values(&self, id: &str) -> Option<BTreeMap<String, Resolved>> {
-        let preset = self.presets.get(id)?;
-        let mut values = self.param_defaults();
-        for (key, value) in &preset.values {
-            if let (Some(spec), Some(slot)) = (self.params.get(key), values.get_mut(key))
-                && let Ok(v) = spec.coerce(value)
-            {
-                *slot = v;
-            }
-        }
-        Some(values)
+        self.param_set().preset_values(id)
     }
 }
 
@@ -822,36 +910,13 @@ pub fn coerce_values(
     values: &BTreeMap<String, ParamValue>,
     out: &mut Vec<SkinDiagnostic>,
 ) -> BTreeMap<String, Resolved> {
-    let mut resolved = skin.param_defaults();
-    for (id, value) in values {
-        let field = format!("params.{id}");
-        match (skin.params.get(id), resolved.get_mut(id)) {
-            (Some(spec), Some(slot)) => match spec.coerce(value) {
-                Ok(v) => *slot = v,
-                Err(e) => out.push(SkinDiagnostic::warning(
-                    field,
-                    format!("saved value is invalid ({e}); using the default"),
-                )),
-            },
-            _ => out.push(SkinDiagnostic::warning(
-                field,
-                "saved value is for a param this skin no longer has",
-            )),
-        }
-    }
-    resolved
+    skin.param_set().coerce(values, out)
 }
 
 /// Keep only the entries of `values` that fit `skin`'s schema and differ
 /// from the default.
 pub fn retain_valid(skin: &Skin, values: &mut BTreeMap<String, ParamValue>) {
-    let defaults = skin.param_defaults();
-    values.retain(|id, value| {
-        skin.params
-            .get(id)
-            .and_then(|spec| spec.coerce(value).ok())
-            .is_some_and(|v| defaults.get(id) != Some(&v))
-    });
+    skin.param_set().retain_valid(values)
 }
 
 /// `skin` with `values` written directly into its typed param sites without

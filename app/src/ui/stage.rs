@@ -155,6 +155,9 @@ pub struct Stage {
     pub media_scene: Signal<Arc<super::scene::MediaSceneState>>,
     pub lyrics_scene: Signal<Arc<super::scene::LyricsSceneState>>,
     pub partner_scene: Signal<Arc<super::scene::PartnerSceneState>>,
+    /// Live chat digest and wall clock for `chat.*` / `clock.*` bindings.
+    pub chat_scene: Signal<Arc<super::scene::ChatSceneState>>,
+    pub clock_scene: Signal<super::scene::ClockSceneState>,
     /// Merged scene templates from enabled external template packages.
     pub external_templates: Signal<Arc<BTreeMap<String, TemplateSpec>>>,
     /// Views the running plugins mount on the display and history.
@@ -258,6 +261,8 @@ impl Stage {
             media_scene: signal(Arc::new(super::scene::MediaSceneState::default())),
             lyrics_scene: signal(Arc::new(super::scene::LyricsSceneState::default())),
             partner_scene: signal(Arc::new(super::scene::PartnerSceneState::default())),
+            chat_scene: signal(Arc::new(super::scene::ChatSceneState::default())),
+            clock_scene: signal(super::scene::ClockSceneState::now()),
             external_templates: signal(Arc::new(BTreeMap::new())),
             plugin_views: signal(Arc::new(HashMap::new())),
         }

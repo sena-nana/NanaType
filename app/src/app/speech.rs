@@ -702,11 +702,13 @@ impl App {
                     Event::Pending(id) => self.session.speech.controller.pending(id),
                     Event::Partial(id, text) => {
                         if self.session.speech.controller.accepts_partial(id) {
+                            self.speech_caption(&text, true);
                             self.session.speech.controller.partial = text;
                         }
                     }
                     Event::Final(id, text) => {
                         for text in self.session.speech.controller.final_text(id, text) {
+                            self.speech_caption(&text, false);
                             append_snapshot(&mut self.session.speech.dictated_snapshot, &text);
                             let doc = append_plain(self.session.core.draft(), &text);
                             self.set_draft(doc, self.session.core.draft_meta());
@@ -714,6 +716,7 @@ impl App {
                         self.session.speech.session_draft_version = self.draft.version();
                     }
                     Event::Stopped => {
+                        self.end_caption();
                         if self.session.speech.download_cancel.is_none() {
                             self.session.speech.state.downloading = None;
                         }

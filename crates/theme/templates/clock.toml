@@ -1,0 +1,98 @@
+# Built-in `nanatype.clock`: the local time, the date and how long the
+# stream has been running.
+
+name = { zh-CN = "时钟", zh-TW = "時鐘", en-US = "Clock", ja-JP = "時計" }
+description = { zh-CN = "显示当前时间、日期和本场直播时长", zh-TW = "顯示目前時間、日期和本場直播時長", en-US = "The time, the date and how long you have been live", ja-JP = "現在時刻・日付・配信時間を表示" }
+default_size = [300.0, 130.0]
+overscan = 10.0
+
+[params.show_seconds]
+type = "bool"
+default = false
+name = { zh-CN = "显示秒", zh-TW = "顯示秒", en-US = "Show seconds", ja-JP = "秒を表示" }
+
+[params.show_date]
+type = "bool"
+default = true
+name = { zh-CN = "显示日期", zh-TW = "顯示日期", en-US = "Show the date", ja-JP = "日付を表示" }
+
+[params.show_session]
+type = "bool"
+default = true
+name = { zh-CN = "显示直播时长", zh-TW = "顯示直播時長", en-US = "Show time live", ja-JP = "配信時間を表示" }
+
+[params.session_label]
+type = "text"
+default = "已直播"
+allow_empty = true
+name = { zh-CN = "时长前缀", zh-TW = "時長前綴", en-US = "Time live label", ja-JP = "配信時間のラベル" }
+
+[params.time_size]
+type = "number"
+default = 44
+min = 20
+max = 120
+step = 1
+name = { zh-CN = "时间字号", zh-TW = "時間字號", en-US = "Time size", ja-JP = "時間のサイズ" }
+
+[root]
+kind = "box"
+id = "clock_card"
+surface = "primary"
+
+[root.layout]
+width = "fill"
+height = "fill"
+padding = [16.0, 12.0, 16.0, 12.0]
+
+[root.child]
+kind = "column"
+id = "clock_stack"
+gap = 2.0
+align = "center"
+justify = "center"
+
+[root.child.layout]
+width = "fill"
+height = "fill"
+
+[[root.child.children]]
+kind = "text"
+id = "clock_time"
+when = "!param.show_seconds"
+text = "{clock.time}"
+role = "heading"
+size = { param = "time_size" }
+align = "center"
+
+[[root.child.children]]
+kind = "text"
+id = "clock_time_seconds"
+when = "param.show_seconds"
+text = "{clock.time_seconds}"
+role = "heading"
+size = { param = "time_size" }
+align = "center"
+
+[[root.child.children]]
+kind = "row"
+id = "clock_meta"
+gap = 12.0
+align = "center"
+justify = "center"
+
+[[root.child.children.children]]
+kind = "text"
+id = "clock_date"
+when = "param.show_date"
+text = "{clock.date}"
+role = "meta"
+color = "text_muted"
+
+[[root.child.children.children]]
+kind = "text"
+id = "clock_session"
+when = "param.show_session"
+text = "{param.session_label} {clock.session_ms|mm:ss}"
+role = "meta"
+color = "accent"

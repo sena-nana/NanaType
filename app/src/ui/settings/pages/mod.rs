@@ -21,6 +21,7 @@ mod general;
 mod history;
 mod hotkeys;
 mod integrations;
+mod interaction;
 mod lyrics;
 mod output;
 mod platforms;
@@ -222,6 +223,7 @@ pub fn page(ui: Ui, page: Page) -> AnyView {
                         history::history_advanced(ui),
                     ),
                 )),
+                3 => interaction::interaction(ui),
                 _ => platforms::platforms(ui),
             };
             crate::ui::kit::sections((

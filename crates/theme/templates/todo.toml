@@ -1,0 +1,170 @@
+# Built-in `nanatype.todo`: the stream's to-do list and how much of it is
+# done. Items are added and ticked in Settings → Danmaku & History →
+# Interaction.
+
+name = { zh-CN = "待办清单", zh-TW = "待辦清單", en-US = "To-do list", ja-JP = "やることリスト" }
+description = { zh-CN = "显示本场直播的目标清单与完成进度", zh-TW = "顯示本場直播的目標清單與完成進度", en-US = "The stream's goals and how many are done", ja-JP = "配信の目標リストと達成状況を表示" }
+default_size = [340.0, 360.0]
+overscan = 10.0
+
+[params.title]
+type = "text"
+default = "今日目标"
+name = { zh-CN = "标题", zh-TW = "標題", en-US = "Title", ja-JP = "タイトル" }
+
+[params.show_progress]
+type = "bool"
+default = true
+name = { zh-CN = "显示进度", zh-TW = "顯示進度", en-US = "Show progress", ja-JP = "進捗を表示" }
+
+[params.hide_done]
+type = "bool"
+default = false
+name = { zh-CN = "隐藏已完成", zh-TW = "隱藏已完成", en-US = "Hide finished items", ja-JP = "完了済みを隠す" }
+
+[root]
+kind = "box"
+id = "todo_panel"
+when = "stream.has_todos"
+surface = "panel"
+
+[root.layout]
+width = "fill"
+height = "fill"
+padding = [14.0, 12.0, 14.0, 12.0]
+
+[root.child]
+kind = "column"
+id = "todo_stack"
+gap = 10.0
+
+[root.child.layout]
+width = "fill"
+height = "fill"
+
+[[root.child.children]]
+kind = "row"
+id = "todo_head"
+gap = 8.0
+align = "center"
+
+[root.child.children.layout]
+width = "fill"
+
+[[root.child.children.children]]
+kind = "text"
+id = "todo_title"
+text = "{param.title}"
+role = "heading"
+max_lines = 1
+ellipsis = true
+
+[root.child.children.children.layout]
+flex_grow = 1.0
+flex_shrink = 1.0
+
+[[root.child.children.children]]
+kind = "text"
+id = "todo_count"
+when = "param.show_progress"
+text = "{stream.todo_done|int}/{stream.todo_count|int}"
+role = "heading"
+color = "accent"
+
+[[root.child.children]]
+kind = "progress"
+id = "todo_bar"
+when = "param.show_progress"
+value = "stream.todo_progress"
+thickness = 6.0
+
+[root.child.children.layout]
+width = "fill"
+
+[[root.child.children]]
+kind = "list"
+id = "todo_list"
+bind = "stream.todos"
+gap = 6.0
+max_items = 12
+
+[root.child.children.layout]
+width = "fill"
+flex_grow = 1.0
+clip = true
+
+[root.child.children.item]
+kind = "column"
+id = "todo_item"
+
+[root.child.children.item.layout]
+width = "fill"
+
+[[root.child.children.item.children]]
+kind = "row"
+id = "todo_open"
+when = "!item.done"
+gap = 10.0
+align = "center"
+
+[root.child.children.item.children.layout]
+width = "fill"
+
+[[root.child.children.item.children.children]]
+kind = "text"
+id = "todo_open_mark"
+text = "○"
+role = "body"
+color = "text_muted"
+align = "center"
+
+[root.child.children.item.children.children.layout]
+min_width = 22.0
+
+[[root.child.children.item.children.children]]
+kind = "text"
+id = "todo_open_text"
+text = "{item.text}"
+role = "body"
+size = 15.0
+max_lines = 2
+ellipsis = true
+
+[root.child.children.item.children.children.layout]
+flex_grow = 1.0
+flex_shrink = 1.0
+
+[[root.child.children.item.children]]
+kind = "row"
+id = "todo_done"
+when = { all = ["item.done", "!param.hide_done"] }
+gap = 10.0
+align = "center"
+
+[root.child.children.item.children.layout]
+width = "fill"
+
+[[root.child.children.item.children.children]]
+kind = "text"
+id = "todo_done_mark"
+text = "✓"
+role = "body"
+color = "accent"
+align = "center"
+
+[root.child.children.item.children.children.layout]
+min_width = 22.0
+
+[[root.child.children.item.children.children]]
+kind = "text"
+id = "todo_done_text"
+text = "{item.text}"
+role = "body"
+size = 15.0
+color = "text_muted"
+max_lines = 2
+ellipsis = true
+
+[root.child.children.item.children.children.layout]
+flex_grow = 1.0
+flex_shrink = 1.0
