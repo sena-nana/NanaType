@@ -10,3 +10,4 @@ pub use context::{
     format_value,
 };
 pub use renderer::{SceneInput, render_scene, select_responsive_root};
+pub(crate) use renderer::apply_node_layout;

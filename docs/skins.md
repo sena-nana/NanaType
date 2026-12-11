@@ -964,6 +964,22 @@ surface = "primary"
 
 标准顺序为：`log_frame` 下放 `log_panel`（内含 `decor(below)`、`title`、`list`、`decor(above)`），再放 `log_search`。
 
+`log_list` 的每一行也由部件拼成。`[…log_list.rows]` 下按行的种类各有一棵树：`stacked`（普通聊天与主播台词）、`inline`（`[history] layout = "inline"` 且窗口够宽时）、`card`（礼物、SC、上舰卡片）、`notice`（通知行）。省略的种类使用标准树。每棵树的根是 `log_row`（头像槽与内容横排，按用户设置随时间淡出），其中只能放下面两种部件，且不接受 `when`：
+
+- `kind = "log_row_field"`，`field` 为 `avatar`（头像；同一说话人的后续行只留占位）、`name`、`role`（主播／观众）、`time`、`reply`（引用的弹幕）、`text`（正文，含逐字显示与贴纸）、`icon`（事件图标）、`badge`（金额）。用户设置或本行内容不需要时自动省略。
+- `kind = "log_row_section"`，`section` 决定排布：`bubble`（气泡或事件卡片底板）、`entry`（堆叠行的纵列）、`header`（名字、身份、时间一行，窄窗换行）、`quoted`（引用叠在气泡上方）、`marks`（图标、金额与正文并排）、`inline`、`inline_quote`、`inline_line`（内联行的引用行与同基线主行）、`fill`（占满剩余宽度）、`card_inner`、`card_text`、`card_head`（卡片布局）、`notice_line`（通知单行）。
+
+标准树：
+
+```text
+stacked: log_row[ avatar, entry[ header[name, role, time], quoted[ reply, bubble[ marks[icon, badge, text] ] ] ] ]
+inline:  log_row[ avatar, inline[ inline_quote[reply], inline_line[ name, fill[ bubble[ marks[icon, badge, text] ] ], time ] ] ]
+card:    log_row[ bubble[ card_inner[ avatar, card_text[ card_head[icon, name, fill, badge, time], text ] ] ] ]
+notice:  log_row[ bubble[ notice_line[ icon, name, fill[text], badge ] ] ]
+```
+
+例如去掉 `stacked` 里的 `header` 即得到只有头像和气泡的聊天行；把 `time` 移到 `quoted` 之后即把时间放在气泡下方。
+
 
 对话框部件与消息记录部件都可以与其他原语组合，例如在框内文字栏里加一个徽章；它们不能放在 `list` 的条目里。`dialogue_frame` 按皮肤 `[dialogue]` 的 `overscan` 自行留边，所以标准模板的 `overscan` 为 0；自定义模板若再设 `overscan`，两者会叠加。
 

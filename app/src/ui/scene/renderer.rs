@@ -238,7 +238,7 @@ fn size_to_len(spec: SizeSpec) -> LengthSpec {
     }
 }
 
-fn apply_node_layout(l: &mut LayoutStyle, nl: &NodeLayout) {
+pub(crate) fn apply_node_layout(l: &mut LayoutStyle, nl: &NodeLayout) {
     if let Some(w) = nl.width {
         l.width = Some(size_to_len(w));
     }
@@ -1640,7 +1640,7 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
         }
         TemplateNode::LogDecor { id, when, layout, .. }
         | TemplateNode::LogTitle { id, when, layout }
-        | TemplateNode::LogList { id, when, layout }
+        | TemplateNode::LogList { id, when, layout, .. }
         | TemplateNode::LogSearch { id, when, layout } => {
             use super::super::history as h;
             let Some(scope) = &ctx.log else {
@@ -1649,12 +1649,19 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
             let view = match node {
                 TemplateNode::LogDecor { layer, .. } => h::log_decor(scope, *layer),
                 TemplateNode::LogTitle { .. } => h::log_title(scope),
-                TemplateNode::LogList { .. } => h::log_list(scope),
+                TemplateNode::LogList { rows, .. } => {
+                    h::log_list(scope, Arc::new((**rows).clone()))
+                }
                 TemplateNode::LogSearch { .. } => h::log_search(scope),
                 _ => unreachable!(),
             };
             dialogue_part(view, id, when, layout, false, ctx)
         }
+        // Row parts live only in a `log_list`'s rows, which the list builds
+        // itself; validation keeps them out of the template proper.
+        TemplateNode::LogRow { .. }
+        | TemplateNode::LogRowField { .. }
+        | TemplateNode::LogRowSection { .. } => ().into_any(),
     }
 }
 

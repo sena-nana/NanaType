@@ -617,6 +617,226 @@ pub enum NameplatePlacement {
     ColumnEnd,
 }
 
+/// What a [`TemplateNode::LogRowField`] shows of its row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LogField {
+    /// The speaker's picture on their initial; a grouped follow-up keeps
+    /// only its slot.
+    Avatar,
+    /// The speaker's name, on the skin's name plate if any.
+    Name,
+    /// Whether the speaker is the host or a viewer, once chat shares the
+    /// history.
+    Role,
+    /// When the line was said.
+    Time,
+    /// The chat message the line answers.
+    Reply,
+    /// The line itself: reveal, stickers and the event's dress.
+    Text,
+    /// An event's mark (gift, paid message, membership, notice).
+    Icon,
+    /// An event's amount.
+    Badge,
+}
+
+/// How a [`TemplateNode::LogRowSection`] lays out its children.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LogSection {
+    /// The bubble (`[history]` bubble, or the event's card): its fill,
+    /// border, frame and padding, as wide as its text allows.
+    Bubble,
+    /// A stacked row's column: header over bubble, centered when the skin
+    /// centers rows.
+    Entry,
+    /// The name, role and time line, wrapping in a narrow window. Left out
+    /// when the row shows neither name nor time.
+    Header,
+    /// The reply quote stacked over the bubble, when the row has a reply.
+    Quoted,
+    /// An event's icon and badge beside its text, when it has either.
+    Marks,
+    /// An inline row's column: the reply line over the line.
+    Inline,
+    /// An inline row's reply line, indented past the name column.
+    InlineQuote,
+    /// An inline row's line: name, text and time on one baseline.
+    InlineLine,
+    /// Takes the spare width, pushing what follows to the far edge.
+    Fill,
+    /// A card's avatar beside its text column.
+    CardInner,
+    /// A card's head over its text.
+    CardText,
+    /// A card's head: icon, name, amount and time.
+    CardHead,
+    /// A notice's single line.
+    NoticeLine,
+}
+
+/// The row a [`TemplateNode::LogList`] builds for each kind of row.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LogRows {
+    /// A chat or host line in a stacked log.
+    #[serde(default = "standard_stacked_row")]
+    pub stacked: TemplateNode,
+    /// A chat or host line in an inline log (`[history] layout = "inline"`,
+    /// in a window wide enough).
+    #[serde(default = "standard_inline_row")]
+    pub inline: TemplateNode,
+    /// An event drawn as a card.
+    #[serde(default = "standard_card_row")]
+    pub card: TemplateNode,
+    /// An event drawn as a notice.
+    #[serde(default = "standard_notice_row")]
+    pub notice: TemplateNode,
+}
+
+impl Default for LogRows {
+    fn default() -> Self {
+        Self {
+            stacked: standard_stacked_row(),
+            inline: standard_inline_row(),
+            card: standard_card_row(),
+            notice: standard_notice_row(),
+        }
+    }
+}
+
+fn field(field: LogField) -> TemplateNode {
+    TemplateNode::LogRowField {
+        id: None,
+        when: None,
+        layout: NodeLayout::default(),
+        field,
+    }
+}
+
+fn section(section: LogSection, children: Vec<TemplateNode>) -> TemplateNode {
+    TemplateNode::LogRowSection {
+        id: None,
+        when: None,
+        layout: NodeLayout::default(),
+        section,
+        children,
+    }
+}
+
+fn log_row(children: Vec<TemplateNode>) -> TemplateNode {
+    TemplateNode::LogRow {
+        id: None,
+        when: None,
+        layout: NodeLayout::default(),
+        children,
+    }
+}
+
+fn marked_bubble() -> TemplateNode {
+    section(
+        LogSection::Bubble,
+        vec![section(
+            LogSection::Marks,
+            vec![
+                field(LogField::Icon),
+                field(LogField::Badge),
+                field(LogField::Text),
+            ],
+        )],
+    )
+}
+
+/// Avatar, then the header over the quoted bubble.
+pub fn standard_stacked_row() -> TemplateNode {
+    log_row(vec![
+        field(LogField::Avatar),
+        section(
+            LogSection::Entry,
+            vec![
+                section(
+                    LogSection::Header,
+                    vec![
+                        field(LogField::Name),
+                        field(LogField::Role),
+                        field(LogField::Time),
+                    ],
+                ),
+                section(
+                    LogSection::Quoted,
+                    vec![field(LogField::Reply), marked_bubble()],
+                ),
+            ],
+        ),
+    ])
+}
+
+/// Avatar, then the reply line over name, text and time on one baseline.
+pub fn standard_inline_row() -> TemplateNode {
+    log_row(vec![
+        field(LogField::Avatar),
+        section(
+            LogSection::Inline,
+            vec![
+                section(LogSection::InlineQuote, vec![field(LogField::Reply)]),
+                section(
+                    LogSection::InlineLine,
+                    vec![
+                        field(LogField::Name),
+                        section(LogSection::Fill, vec![marked_bubble()]),
+                        field(LogField::Time),
+                    ],
+                ),
+            ],
+        ),
+    ])
+}
+
+/// A card: avatar beside icon, name, amount and time over the text.
+pub fn standard_card_row() -> TemplateNode {
+    log_row(vec![section(
+        LogSection::Bubble,
+        vec![section(
+            LogSection::CardInner,
+            vec![
+                field(LogField::Avatar),
+                section(
+                    LogSection::CardText,
+                    vec![
+                        section(
+                            LogSection::CardHead,
+                            vec![
+                                field(LogField::Icon),
+                                field(LogField::Name),
+                                section(LogSection::Fill, vec![]),
+                                field(LogField::Badge),
+                                field(LogField::Time),
+                            ],
+                        ),
+                        field(LogField::Text),
+                    ],
+                ),
+            ],
+        )],
+    )])
+}
+
+/// A notice: icon, name, text and amount on one line.
+pub fn standard_notice_row() -> TemplateNode {
+    log_row(vec![section(
+        LogSection::Bubble,
+        vec![section(
+            LogSection::NoticeLine,
+            vec![
+                field(LogField::Icon),
+                field(LogField::Name),
+                section(LogSection::Fill, vec![field(LogField::Text)]),
+                field(LogField::Badge),
+            ],
+        )],
+    )])
+}
+
 /// Which log a [`TemplateNode::LogFrame`] shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1140,6 +1360,44 @@ pub enum TemplateNode {
         when: Option<Condition>,
         #[serde(default)]
         layout: NodeLayout,
+        /// How each kind of row is built from `log_row` parts.
+        #[serde(default)]
+        rows: Box<LogRows>,
+    },
+    /// One row of a `log_list`: its avatar slot and content side by side,
+    /// fading with age when the user asks. Only a [`LogRows`] tree holds one.
+    LogRow {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        when: Option<Condition>,
+        #[serde(default)]
+        layout: NodeLayout,
+        #[serde(default)]
+        children: Vec<TemplateNode>,
+    },
+    /// One of the row's fields ([`LogField`]); nothing when the row or the
+    /// user's settings leave it out.
+    LogRowField {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        when: Option<Condition>,
+        #[serde(default)]
+        layout: NodeLayout,
+        field: LogField,
+    },
+    /// A container laying out row parts ([`LogSection`]).
+    LogRowSection {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        when: Option<Condition>,
+        #[serde(default)]
+        layout: NodeLayout,
+        section: LogSection,
+        #[serde(default)]
+        children: Vec<TemplateNode>,
     },
     /// The search button that unfolds into a field while the overlay is
     /// unlocked.
@@ -1206,6 +1464,9 @@ impl TemplateNode {
             | Self::LogDecor { id, .. }
             | Self::LogTitle { id, .. }
             | Self::LogList { id, .. }
+            | Self::LogRow { id, .. }
+            | Self::LogRowField { id, .. }
+            | Self::LogRowSection { id, .. }
             | Self::LogSearch { id, .. } => id.as_deref(),
         }
     }
@@ -1243,6 +1504,9 @@ impl TemplateNode {
             | Self::LogDecor { when, .. }
             | Self::LogTitle { when, .. }
             | Self::LogList { when, .. }
+            | Self::LogRow { when, .. }
+            | Self::LogRowField { when, .. }
+            | Self::LogRowSection { when, .. }
             | Self::LogSearch { when, .. } => when.as_ref(),
         }
     }
@@ -1280,6 +1544,9 @@ impl TemplateNode {
             | Self::LogDecor { layout, .. }
             | Self::LogTitle { layout, .. }
             | Self::LogList { layout, .. }
+            | Self::LogRow { layout, .. }
+            | Self::LogRowField { layout, .. }
+            | Self::LogRowSection { layout, .. }
             | Self::LogSearch { layout, .. } => layout,
         }
     }
@@ -2178,9 +2445,30 @@ fn validate_node<'a>(
                 );
             }
         }
+        TemplateNode::LogList { rows, .. } => {
+            log_part(prefix, ctx, out);
+            for (name, root) in [
+                ("stacked", &rows.stacked),
+                ("inline", &rows.inline),
+                ("card", &rows.card),
+                ("notice", &rows.notice),
+            ] {
+                let at = format!("{prefix}.rows.{name}");
+                if !matches!(root, TemplateNode::LogRow { .. }) {
+                    out.push(SkinDiagnostic::error(&at, "a row's root must be a log_row"));
+                }
+                let mut count = 0usize;
+                validate_row_node(&at, root, 1, &mut count, out);
+            }
+        }
+        TemplateNode::LogRow { .. }
+        | TemplateNode::LogRowField { .. }
+        | TemplateNode::LogRowSection { .. } => out.push(SkinDiagnostic::error(
+            prefix,
+            "log row parts belong in a log_list's rows",
+        )),
         TemplateNode::LogDecor { .. }
         | TemplateNode::LogTitle { .. }
-        | TemplateNode::LogList { .. }
         | TemplateNode::LogSearch { .. } => log_part(prefix, ctx, out),
         TemplateNode::DialogueFrame { children, .. } => {
             // The frame owns the window's one live line: its layout, scroll
@@ -2246,6 +2534,50 @@ fn dialogue_part(prefix: &str, ctx: &ValidationCtx<'_>, out: &mut Vec<SkinDiagno
             prefix,
             "dialogue parts must be inside a dialogue_frame",
         ));
+    }
+}
+
+/// A node of a [`LogRows`] tree: only row parts, and no conditions (a row's
+/// fields leave themselves out).
+fn validate_row_node(
+    prefix: &str,
+    node: &TemplateNode,
+    depth: usize,
+    count: &mut usize,
+    out: &mut Vec<SkinDiagnostic>,
+) {
+    *count += 1;
+    if *count > MAX_TEMPLATE_NODES || depth > MAX_TEMPLATE_DEPTH {
+        if *count == MAX_TEMPLATE_NODES + 1 || depth == MAX_TEMPLATE_DEPTH + 1 {
+            out.push(SkinDiagnostic::error(prefix, "row template is too large"));
+        }
+        return;
+    }
+    if node.when().is_some() {
+        out.push(SkinDiagnostic::error(
+            format!("{prefix}.when"),
+            "log row parts take no conditions",
+        ));
+    }
+    validate_layout(&format!("{prefix}.layout"), node.layout(), out);
+    let children = match node {
+        TemplateNode::LogRow { children, .. } if depth == 1 => children,
+        TemplateNode::LogRowSection { children, .. } => children,
+        TemplateNode::LogRowField { .. } => return,
+        TemplateNode::LogRow { .. } => {
+            out.push(SkinDiagnostic::error(prefix, "a log_row cannot hold another"));
+            return;
+        }
+        _ => {
+            out.push(SkinDiagnostic::error(
+                prefix,
+                "a row holds only log_row_field and log_row_section parts",
+            ));
+            return;
+        }
+    };
+    for (i, c) in children.iter().enumerate() {
+        validate_row_node(&format!("{prefix}.children.{i}"), c, depth + 1, count, out);
     }
 }
 
@@ -2508,6 +2840,7 @@ pub fn log_tree(feed: LogFeed) -> TemplateNode {
                         id: None,
                         when: None,
                         layout: bare(),
+                        rows: Box::default(),
                     },
                     TemplateNode::LogDecor {
                         id: None,
@@ -3150,6 +3483,7 @@ mod tests {
             id: None,
             when: None,
             layout: NodeLayout::default(),
+            rows: Box::default(),
         };
         let frame = |children| TemplateNode::LogFrame {
             id: None,
@@ -3160,6 +3494,46 @@ mod tests {
         };
 
         assert!(errors(log_tree(LogFeed::History)).is_empty());
+
+        // A row holds only row parts, under one `log_row`, without
+        // conditions; row parts belong nowhere else.
+        let rows = |stacked| TemplateNode::LogList {
+            id: None,
+            when: None,
+            layout: NodeLayout::default(),
+            rows: Box::new(LogRows {
+                stacked,
+                ..LogRows::default()
+            }),
+        };
+        let time = TemplateNode::LogRowField {
+            id: None,
+            when: None,
+            layout: NodeLayout::default(),
+            field: LogField::Time,
+        };
+        assert!(errors(frame(vec![rows(log_row(vec![time.clone()]))])).is_empty());
+        assert_eq!(
+            errors(frame(vec![rows(time.clone())])),
+            ["a row's root must be a log_row"]
+        );
+        assert_eq!(
+            errors(frame(vec![rows(log_row(vec![list()]))])),
+            ["a row holds only log_row_field and log_row_section parts"]
+        );
+        assert_eq!(
+            errors(frame(vec![rows(log_row(vec![TemplateNode::LogRowField {
+                id: None,
+                when: Some(Condition::parse_shorthand("media.paused").unwrap()),
+                layout: NodeLayout::default(),
+                field: LogField::Time,
+            }]))])),
+            ["log row parts take no conditions"]
+        );
+        assert_eq!(
+            errors(frame(vec![time])),
+            ["log row parts belong in a log_list's rows"]
+        );
         assert!(errors(frame(vec![list()])).is_empty());
         assert_eq!(errors(list()), ["log parts must be inside a log_frame"]);
         assert_eq!(

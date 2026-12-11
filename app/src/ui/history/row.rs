@@ -10,7 +10,7 @@ use nanatype_core::HistoryRow;
 use nanatype_model::{Document, Entrance, Inline, Rgba8, SourceKind, Stroke};
 use nanatype_theme::{
     AvatarShape, HistoryAlign, HistoryEase, HistoryEntrance, HistoryEventLayout, HistoryLayout,
-    Skin,
+    LogField, LogRows, LogSection, Skin, TemplateNode,
 };
 
 use super::super::dialogue::{Base, Timing, document};
@@ -375,261 +375,444 @@ thread_local! {
     pub(super) static ROWS_BUILT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-pub(super) fn message_view(
+/// Which of a log's row trees a row is built from.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RowMode {
+    Stacked,
+    Inline,
+    Card,
+    Notice,
+}
+
+/// What every part of one row draws from: the row, the skin and settings it
+/// was built for, and the styles and sizes its parts share.
+#[derive(Clone)]
+struct RowScope {
     ui: Stage,
     row_sig: Signal<HistoryRow>,
-    follows: bool,
+    row: HistoryRow,
     skin: Arc<Skin>,
     settings: Arc<nanatype_settings::Settings>,
+    h: nanatype_theme::History,
     col_w: Computed<f32>,
-) -> AnyView {
-    #[cfg(test)]
-    ROWS_BUILT.set(ROWS_BUILT.get() + 1);
-    let materials_on = super::super::materials::enabled(ui);
-    let h = skin.history.clone();
-    let backdrop = h
-        .panel
-        .as_ref()
-        .and_then(|p| super::super::quote::backdrop(p.color, false));
-    let exposed = backdrop.is_none();
-    let show_avatar = settings.history.show_avatar && h.avatar.shape != AvatarShape::None;
-    let cw = nana_ui::runtime::view::untrack(|| col_w.get());
-    let row = row_sig.get_untracked();
-    let inline = h.layout == HistoryLayout::Inline && cw >= 160.0;
-    let centered = h.align == HistoryAlign::Center && !inline;
-    let look = EventLook::of(&skin, &row.item);
-    // A card or a notice is the whole row: it neither groups nor sits in
-    // the name and time columns.
-    let boxed = look
-        .as_ref()
-        .map(|l| l.layout)
-        .filter(|l| *l != HistoryEventLayout::Bubble);
-    // Echo-Live's log names every line; bubble lists group.
-    let follows = follows && !inline && boxed.is_none();
-    let size = h.avatar.size;
-    let radius = match h.avatar.shape {
-        AvatarShape::Circle => size / 2.0,
-        _ => h.avatar.radius.unwrap_or(size * 0.18),
-    };
-    // Chat rows name a saved picture (`blob:…`); the local speaker's avatar
-    // is a path or a URL.
-    let chat = row.item.kind != SourceKind::Typewriter;
-    let bubble_opacity = match &look {
-        Some(look) => look.opacity,
-        None if chat => h.chat.bubble_opacity.clamp(0.0, 1.0),
-        None => 1.0,
-    };
-    let quote = row
-        .item
-        .reply
-        .clone()
-        .filter(|_| settings.history.show_quote && h.reply.visible)
-        .map(|reply| {
-            // The quote sits above the bubble, on the panel (if any).
-            super::super::quote::quote_view(ui, &skin, &h.reply, &reply, &h.text, backdrop)
+    /// The column's width when the row was built.
+    cw: f32,
+    mode: RowMode,
+    follows: bool,
+    centered: bool,
+    exposed: bool,
+    backdrop: Option<Rgba8>,
+    look: Option<EventLook>,
+    show_avatar: bool,
+    show_name: bool,
+    show_time: bool,
+    chat: bool,
+    has_reply: bool,
+    has_marks: bool,
+    has_text: bool,
+    // The avatar.
+    size: f32,
+    radius: f32,
+    fill: Rgba8,
+    fill_gradient: Option<BackgroundImage>,
+    ring: Option<(f32, [f32; 4])>,
+    // Name and time.
+    name_style: NodeStyle,
+    time_style: NodeStyle,
+    card_styles: Option<(NodeStyle, NodeStyle)>,
+    name_plate: Option<Surface>,
+    plate_pad: [f32; 2],
+    plate_border: f32,
+    role_w_est: f32,
+    time_w_est: f32,
+    // The bubble.
+    bubble_surface: Surface,
+    bubble_opacity: f32,
+    pad: [f32; 2],
+    surface_alpha: f32,
+    mark_size: f32,
+    badge_size: f32,
+    avatar_extra: f32,
+}
+
+impl RowScope {
+    fn new(
+        ui: Stage,
+        row_sig: Signal<HistoryRow>,
+        follows: bool,
+        skin: Arc<Skin>,
+        settings: Arc<nanatype_settings::Settings>,
+        col_w: Computed<f32>,
+    ) -> Self {
+        let materials_on = super::super::materials::enabled(ui);
+        let h = skin.history.clone();
+        let backdrop = h
+            .panel
+            .as_ref()
+            .and_then(|p| super::super::quote::backdrop(p.color, false));
+        let exposed = backdrop.is_none();
+        let show_avatar = settings.history.show_avatar && h.avatar.shape != AvatarShape::None;
+        let cw = nana_ui::runtime::view::untrack(|| col_w.get());
+        let row = row_sig.get_untracked();
+        let inline = h.layout == HistoryLayout::Inline && cw >= 160.0;
+        let centered = h.align == HistoryAlign::Center && !inline;
+        let look = EventLook::of(&skin, &row.item);
+        // A card or a notice is the whole row: it neither groups nor sits in
+        // the name and time columns.
+        let boxed = look
+            .as_ref()
+            .map(|l| l.layout)
+            .filter(|l| *l != HistoryEventLayout::Bubble);
+        let mode = match boxed {
+            Some(HistoryEventLayout::Notice) => RowMode::Notice,
+            Some(_) => RowMode::Card,
+            None if inline => RowMode::Inline,
+            None => RowMode::Stacked,
+        };
+        // Echo-Live's log names every line; bubble lists group.
+        let follows = follows && !inline && boxed.is_none();
+        let size = h.avatar.size;
+        let radius = match h.avatar.shape {
+            AvatarShape::Circle => size / 2.0,
+            _ => h.avatar.radius.unwrap_or(size * 0.18),
+        };
+        // Chat rows name a saved picture (`blob:…`); the local speaker's
+        // avatar is a path or a URL.
+        let chat = row.item.kind != SourceKind::Typewriter;
+        let bubble_opacity = match &look {
+            Some(look) => look.opacity,
+            None if chat => h.chat.bubble_opacity.clamp(0.0, 1.0),
+            None => 1.0,
+        };
+        let has_reply =
+            row.item.reply.is_some() && settings.history.show_quote && h.reply.visible;
+        // All picture-less speakers use the skin's palette. Real profile
+        // pictures remain intact; speaker identity is carried by the name
+        // and role label.
+        let accent = skin.chrome.accent;
+        let (fill, fill_gradient) = match h.avatar.color {
+            Some(col) => (skin.color(col), None),
+            None => (accent, Some(avatar_gradient(accent, lighten(accent, 0.35)))),
+        };
+        let ring = h
+            .avatar
+            .ring_color
+            .filter(|_| h.avatar.ring_width > 0.0)
+            .map(|col| (h.avatar.ring_width, c(skin.color(col))));
+
+        let mut name_style = NodeStyle::default();
+        {
+            let l = Arc::make_mut(&mut name_style.layout);
+            l.paint.text_material = materials_on
+                .then(|| super::super::materials::resolve(&skin, h.text.material.as_deref()))
+                .flatten();
+            l.font_size = Some(h.name_size);
+            l.font_weight = Some(h.name_weight);
+            l.text_ext.font_family = skin.fonts.name.families.first().cloned();
+            l.paint_colors.color = Some(nana_ui_core::PaintColor::srgb(c(h.name_color)));
+            if let Some(p) = &h.name_plate {
+                l.paint_colors.color =
+                    Some(nana_ui_core::PaintColor::srgb(c(skin.color(p.text_color))));
+            } else if let Some(col) = look.as_ref().and_then(|l| l.style.name_color) {
+                l.paint_colors.color = Some(nana_ui_core::PaintColor::srgb(c(skin.color(col))));
+            }
+            if let Some(stroke) = &h.name_stroke {
+                surface::text_stroke(l, stroke);
+            } else if exposed && h.name_plate.is_none() {
+                surface::text_stroke(
+                    l,
+                    &nanatype_theme::TextStrokeSpec {
+                        color: crate::skin_theme::on(h.name_color),
+                        width: 1.0,
+                    },
+                );
+            }
+        }
+        let name_plate = Surface::history_name_plate(&skin).map(|s| s.materials(materials_on));
+        let plate_pad = h.name_plate.as_ref().map_or([0.0; 2], |p| p.padding);
+        let plate_border = name_plate
+            .as_ref()
+            .and_then(|p| p.border.as_ref())
+            .map_or(0.0, |b| b.widths[1] + b.widths[3]);
+        let mut time_style = NodeStyle::default();
+        {
+            let l = Arc::make_mut(&mut time_style.layout);
+            l.font_size = Some(time_size(&h));
+            l.font_weight = Some(skin.fonts.body.weight);
+            l.text_ext.font_family = skin.fonts.body.families.first().cloned();
+            l.paint_colors.color = Some(nana_ui_core::PaintColor::srgb(c(h.time_color)));
+            if exposed {
+                surface::text_stroke(
+                    l,
+                    &nanatype_theme::TextStrokeSpec {
+                        color: crate::skin_theme::on(h.time_color),
+                        width: 1.0,
+                    },
+                );
+            }
+            l.white_space = nana_ui_core::WhiteSpaceSpec::Nowrap;
+            super::super::tnum(l);
+        }
+        let show_name = settings.history.show_name && !row.item.author.is_empty() && !follows;
+        let show_time =
+            settings.history.show_time && !follows && (!inline || inline_time_fits(&h, cw));
+        let shows_role = show_name
+            && !inline
+            && ui.log_canvas == crate::canvas::Canvas::History
+            && (chat || !settings.history.chat.separate);
+        // On a card the name and the time sit on the event's own colour.
+        let card_styles = look.as_ref().map(|look| {
+            let (mut name, mut time) = (name_style.clone(), time_style.clone());
+            let opaque = look.fill.a >= 128;
+            for (style, color) in [(&mut name, look.name), (&mut time, look.text)] {
+                let l = Arc::make_mut(&mut style.layout);
+                l.paint_colors.color = Some(nana_ui_core::PaintColor::srgb(c(color)));
+                if opaque {
+                    l.paint.text_stroke = None;
+                }
+            }
+            // A long name gives way to the amount and time beside it.
+            {
+                let nl = Arc::make_mut(&mut name.layout);
+                nl.min_width = Some(LengthSpec::Px(0.0));
+                nl.flex_shrink = Some(1.0);
+            }
+            {
+                let tl = Arc::make_mut(&mut time.layout);
+                tl.flex_shrink = Some(0.0);
+                tl.opacity = Some(0.7);
+            }
+            (name, time)
         });
-    // All picture-less speakers use the skin's palette. Real profile pictures
-    // remain intact; speaker identity is carried by the name and role label.
-    let accent = skin.chrome.accent;
-    let (fill, fill_gradient) = match h.avatar.color {
-        Some(col) => (skin.color(col), None),
-        None => (accent, Some(avatar_gradient(accent, lighten(accent, 0.35)))),
-    };
-    let ring = h
-        .avatar
-        .ring_color
-        .filter(|_| h.avatar.ring_width > 0.0)
-        .map(|col| (h.avatar.ring_width, c(skin.color(col))));
-    let mut initial_style = NodeStyle::default();
-    {
-        let l = Arc::make_mut(&mut initial_style.layout);
-        l.font_size = Some(h.name_size.min(size * 0.7));
-        l.line_height = Some(nana_ui_core::LineHeightSpec::Relative(1.0));
-        l.font_weight = Some(h.name_weight);
-        l.text_ext.font_family = skin.fonts.name.families.first().cloned();
-        l.paint_colors.color = Some(nana_ui_core::PaintColor::srgb(c(
-            if crate::skin_theme::contrast(h.text.color, fill) >= 4.5 {
-                h.text.color
-            } else {
-                crate::skin_theme::on(fill)
-            },
-        )));
+        let role_w_est = if shows_role {
+            time_size(&h).max(11.0) * 2.4 + ITEM_GAP
+        } else {
+            0.0
+        };
+        let time_w_est = if show_time {
+            time_size(&h) * if h.time_seconds { 4.6 } else { 2.9 } + ITEM_GAP
+        } else {
+            0.0
+        };
+
+        let pad = look.as_ref().map_or(h.bubble_padding, |l| l.pad);
+        let frame_url = h.bubble_frame.as_ref().and_then(|f| {
+            ui.asset_urls
+                .with_untracked(|m| m.get(&format!("skin:{}", f.image)).cloned())
+        });
+        let mut bubble_surface = match &look {
+            Some(look) => look.surface(&skin, frame_url),
+            None => Surface::bubble(&skin, frame_url),
+        }
+        .materials(materials_on);
+        // How much of what is behind the row its artwork hides.
+        let surface_alpha =
+            f32::from(look.as_ref().map_or(h.bubble_color, |l| l.fill).a) * bubble_opacity;
+        if follows {
+            // Only a group's first bubble points at the avatar.
+            bubble_surface.radii[0] = bubble_surface.radii[0].max(h.bubble_radius);
+        }
+        let mark_size = (h.text.size * look.as_ref().map_or(1.0, |l| l.scale)).max(9.0);
+        let badge_size = (mark_size * 0.72).max(10.0);
+        let has_marks = look.as_ref().is_some_and(|l| {
+            l.icon_view(&skin, mark_size).is_some() || l.badge_view(&skin, badge_size).is_some()
+        });
+        let has_text = look
+            .as_ref()
+            .map(|look| look.dress(row.doc()))
+            .is_none_or(|doc| !doc.is_blank());
+        let avatar_extra = if show_avatar { size + AVATAR_GAP } else { 0.0 };
+        Self {
+            ui,
+            row_sig,
+            row,
+            skin,
+            settings,
+            h,
+            col_w,
+            cw,
+            mode,
+            follows,
+            centered,
+            exposed,
+            backdrop,
+            look,
+            show_avatar,
+            show_name,
+            show_time,
+            chat,
+            has_reply,
+            has_marks,
+            has_text,
+            size,
+            radius,
+            fill,
+            fill_gradient,
+            ring,
+            name_style,
+            time_style,
+            card_styles,
+            name_plate,
+            plate_pad,
+            plate_border,
+            role_w_est,
+            time_w_est,
+            bubble_surface,
+            bubble_opacity,
+            pad,
+            surface_alpha,
+            mark_size,
+            badge_size,
+            avatar_extra,
+        }
     }
-    let avatar: AnyView = if show_avatar && follows {
-        // The group's later rows keep the slot, so bubbles line up.
-        widget(
-            Stack::row(0.0)
-                .width(LengthSpec::Px(size))
-                .with_layout(|l| l.flex_shrink = Some(0.0)),
-        )
-        .into_any()
-    } else if show_avatar {
+
+    fn inline(&self) -> bool {
+        self.mode == RowMode::Inline
+    }
+
+    fn boxed(&self) -> bool {
+        matches!(self.mode, RowMode::Card | RowMode::Notice)
+    }
+
+    /// How wide the name may grow in a column `cw` wide.
+    fn max_name_for(&self) -> impl Fn(f32) -> f32 + Clone + Send + Sync + 'static {
+        let h = self.h.clone();
+        let (inline, show_time) = (self.inline(), self.show_time);
+        let (role_w, time_w) = (self.role_w_est, self.time_w_est);
+        move |cw: f32| {
+            if inline {
+                inline_name_width(&h, cw, show_time)
+            } else {
+                cw - role_w - time_w - ITEM_GAP
+            }
+            .max(32.0)
+        }
+    }
+
+    /// How wide the bubble may grow. Inline rows share the column with the
+    /// name and the time; the time's width is estimated from its digits.
+    fn bubble_max(&self) -> impl Fn() -> f32 + Clone + Send + Sync + 'static {
+        let h = self.h.clone();
+        let (inline, show_name, show_time) = (self.inline(), self.show_name, self.show_time);
+        let col_w = self.col_w;
+        move || {
+            let cw = col_w.get();
+            if inline {
+                let name_w = if show_name {
+                    inline_name_width(&h, cw, show_time) + AVATAR_GAP
+                } else {
+                    0.0
+                };
+                let digits = if h.time_seconds { 4.6 } else { 2.9 };
+                let time_w = if show_time {
+                    time_size(&h) * digits + AVATAR_GAP
+                } else {
+                    0.0
+                };
+                (cw - name_w - time_w).max(1.0)
+            } else {
+                cw
+            }
+        }
+    }
+
+    fn card_styles(&self) -> (NodeStyle, NodeStyle) {
+        self.card_styles.clone().unwrap_or_default()
+    }
+
+    // ---- fields
+
+    fn avatar(&self) -> Option<AnyView> {
+        if !self.show_avatar {
+            return None;
+        }
+        let size = self.size;
+        if self.follows {
+            // The group's later rows keep the slot, so bubbles line up.
+            return Some(
+                widget(
+                    Stack::row(0.0)
+                        .width(LengthSpec::Px(size))
+                        .with_layout(|l| l.flex_shrink = Some(0.0)),
+                )
+                .into_any(),
+            );
+        }
+        let h = &self.h;
+        let mut initial_style = NodeStyle::default();
+        {
+            let l = Arc::make_mut(&mut initial_style.layout);
+            l.font_size = Some(h.name_size.min(size * 0.7));
+            l.line_height = Some(nana_ui_core::LineHeightSpec::Relative(1.0));
+            l.font_weight = Some(h.name_weight);
+            l.text_ext.font_family = self.skin.fonts.name.families.first().cloned();
+            l.paint_colors.color = Some(nana_ui_core::PaintColor::srgb(c(
+                if crate::skin_theme::contrast(h.text.color, self.fill) >= 4.5 {
+                    h.text.color
+                } else {
+                    crate::skin_theme::on(self.fill)
+                },
+            )));
+        }
         // The initial on its colour, with the picture laid over it: a
         // picture still loading (or unreadable) leaves the initial showing.
-        let asset = row.item.avatar.clone();
-        widget(
-            Stack::row(0.0)
-                .width(LengthSpec::Px(size))
-                .height(LengthSpec::Px(size))
-                .align(AlignSpec::Center)
-                .justify(nana_ui_core::JustifySpec::Center)
-                .with_layout(move |l| {
-                    l.position = PositionSpec::Relative;
-                    l.border_radius = Some(radius);
-                    l.flex_shrink = Some(0.0);
-                    if let Some((w, col)) = ring {
-                        l.border_width = Some(w);
-                        l.paint_colors.border = Some(nana_ui_core::PaintColor::srgb(col));
-                        l.border_style = Some(nana_ui_core::BorderStyle::Solid);
-                    }
-                    l.overflow_x = OverflowSpec::Hidden;
-                    l.overflow_y = OverflowSpec::Hidden;
-                    l.paint_colors.background = Some(nana_ui_core::PaintColor::srgb(c(fill)));
-                    l.paint.background_layers = fill_gradient.into_iter().collect();
-                }),
-        )
-        .children((
+        let asset = self.row.item.avatar.clone();
+        let (radius, ring, fill, fill_gradient) =
+            (self.radius, self.ring, self.fill, self.fill_gradient.clone());
+        Some(
             widget(
-                Text::new(initial(&row.item.author))
-                    .decorative()
-                    .style(initial_style),
-            ),
-            Some(super::super::avatar::reactive_picture(ui, asset, radius)),
-        ))
-        .into_any()
-    } else {
-        widget(Stack::row(0.0)).into_any()
-    };
+                Stack::row(0.0)
+                    .width(LengthSpec::Px(size))
+                    .height(LengthSpec::Px(size))
+                    .align(AlignSpec::Center)
+                    .justify(nana_ui_core::JustifySpec::Center)
+                    .with_layout(move |l| {
+                        l.position = PositionSpec::Relative;
+                        l.border_radius = Some(radius);
+                        l.flex_shrink = Some(0.0);
+                        if let Some((w, col)) = ring {
+                            l.border_width = Some(w);
+                            l.paint_colors.border = Some(nana_ui_core::PaintColor::srgb(col));
+                            l.border_style = Some(nana_ui_core::BorderStyle::Solid);
+                        }
+                        l.overflow_x = OverflowSpec::Hidden;
+                        l.overflow_y = OverflowSpec::Hidden;
+                        l.paint_colors.background =
+                            Some(nana_ui_core::PaintColor::srgb(c(fill)));
+                        l.paint.background_layers = fill_gradient.clone().into_iter().collect();
+                    }),
+            )
+            .children((
+                widget(
+                    Text::new(initial(&self.row.item.author))
+                        .decorative()
+                        .style(initial_style),
+                ),
+                Some(super::super::avatar::reactive_picture(self.ui, asset, radius)),
+            ))
+            .into_any(),
+        )
+    }
 
-    let mut name_style = NodeStyle::default();
-    {
-        let l = Arc::make_mut(&mut name_style.layout);
-        l.paint.text_material = materials_on
-            .then(|| super::super::materials::resolve(&skin, h.text.material.as_deref()))
-            .flatten();
-        l.font_size = Some(h.name_size);
-        l.font_weight = Some(h.name_weight);
-        l.text_ext.font_family = skin.fonts.name.families.first().cloned();
-        l.paint_colors.color = Some(nana_ui_core::PaintColor::srgb(c(h.name_color)));
-        if let Some(p) = &h.name_plate {
-            l.paint_colors.color =
-                Some(nana_ui_core::PaintColor::srgb(c(skin.color(p.text_color))));
-        } else if let Some(col) = look.as_ref().and_then(|l| l.style.name_color) {
-            l.paint_colors.color = Some(nana_ui_core::PaintColor::srgb(c(skin.color(col))));
-        }
-        if let Some(stroke) = &h.name_stroke {
-            surface::text_stroke(l, stroke);
-        } else if exposed && h.name_plate.is_none() {
-            surface::text_stroke(
-                l,
-                &nanatype_theme::TextStrokeSpec {
-                    color: crate::skin_theme::on(h.name_color),
-                    width: 1.0,
-                },
-            );
-        }
-    }
-    let name_plate = Surface::history_name_plate(&skin).map(|s| s.materials(materials_on));
-    let plate_pad = h.name_plate.as_ref().map_or([0.0; 2], |p| p.padding);
-    let plate_border = name_plate
-        .as_ref()
-        .and_then(|p| p.border.as_ref())
-        .map_or(0.0, |b| b.widths[1] + b.widths[3]);
-    let mut time_style = NodeStyle::default();
-    {
-        let l = Arc::make_mut(&mut time_style.layout);
-        l.font_size = Some(time_size(&h));
-        l.font_weight = Some(skin.fonts.body.weight);
-        l.text_ext.font_family = skin.fonts.body.families.first().cloned();
-        l.paint_colors.color = Some(nana_ui_core::PaintColor::srgb(c(h.time_color)));
-        if exposed {
-            surface::text_stroke(
-                l,
-                &nanatype_theme::TextStrokeSpec {
-                    color: crate::skin_theme::on(h.time_color),
-                    width: 1.0,
-                },
-            );
-        }
-        l.white_space = nana_ui_core::WhiteSpaceSpec::Nowrap;
-        super::super::tnum(l);
-    }
-    let show_name = settings.history.show_name && !row.item.author.is_empty() && !follows;
-    let show_time = settings.history.show_time && !follows && (!inline || inline_time_fits(&h, cw));
-    // Who is talking, once live chat shares the history list.
-    let role = (show_name
-        && !inline
-        && ui.log_canvas == crate::canvas::Canvas::History
-        && (chat || !settings.history.chat.separate))
-        .then(|| {
-            let key = if chat {
-                "history-role-viewer"
-            } else {
-                "history-role-host"
-            };
-            let mut role_style = time_style.clone();
-            {
-                let l = Arc::make_mut(&mut role_style.layout);
-                l.font_size = Some(time_size(&h).max(11.0));
-                l.flex_shrink = Some(0.0);
-            }
-            widget(Text::new(ui.now_t(key)).style(role_style))
-        });
-    // On a card the name and the time sit on the event's own colour.
-    let card_styles = look.as_ref().map(|look| {
-        let (mut name, mut time) = (name_style.clone(), time_style.clone());
-        let opaque = look.fill.a >= 128;
-        for (style, color) in [(&mut name, look.name), (&mut time, look.text)] {
-            let l = Arc::make_mut(&mut style.layout);
-            l.paint_colors.color = Some(nana_ui_core::PaintColor::srgb(c(color)));
-            if opaque {
-                l.paint.text_stroke = None;
-            }
-        }
-        // A long name gives way to the amount and time beside it.
+    /// The name on its plate, as wide as the role and time beside it allow.
+    fn plated_name(&self) -> AnyView {
+        let col_w = self.col_w;
+        let (plate_pad, plate_border) = (self.plate_pad, self.plate_border);
+        let mut name_style = self.name_style.clone();
         {
-            let nl = Arc::make_mut(&mut name.layout);
-            nl.min_width = Some(LengthSpec::Px(0.0));
-            nl.flex_shrink = Some(1.0);
+            let l = Arc::make_mut(&mut name_style.layout);
+            // A longer role or time shrinks the plate further: the name
+            // shrinks with it, so its ellipsis stays inside rather than
+            // clipped.
+            l.min_width = Some(LengthSpec::Px(0.0));
+            l.flex_shrink = Some(1.0);
         }
-        {
-            let tl = Arc::make_mut(&mut time.layout);
-            tl.flex_shrink = Some(0.0);
-            tl.opacity = Some(0.7);
-        }
-        (name, time)
-    });
-    let h_name_calc = h.clone();
-    let role_w_est = if role.is_some() {
-        time_size(&h).max(11.0) * 2.4 + ITEM_GAP
-    } else {
-        0.0
-    };
-    let time_w_est = if show_time {
-        time_size(&h) * if h.time_seconds { 4.6 } else { 2.9 } + ITEM_GAP
-    } else {
-        0.0
-    };
-    let max_name_for = move |cw: f32| {
-        if inline {
-            inline_name_width(&h_name_calc, cw, show_time)
-        } else {
-            cw - role_w_est - time_w_est - ITEM_GAP
-        }
-        .max(32.0)
-    };
-    let name = show_name.then(|| {
-        let plate = name_plate.clone();
-        let l = Arc::make_mut(&mut name_style.layout);
-        // A longer role or time shrinks the plate further: the name
-        // shrinks with it, so its ellipsis stays inside rather than clipped.
-        l.min_width = Some(LengthSpec::Px(0.0));
-        l.flex_shrink = Some(1.0);
-        let max_name_text = max_name_for.clone();
-        let max_name_plate = max_name_for.clone();
+        let max_name_text = self.max_name_for();
+        let max_name_plate = self.max_name_for();
         widget(
             Surface::optional_stack(
-                plate.as_ref(),
+                self.name_plate.as_ref(),
                 Stack::row(0.0).padding_xy(plate_pad[0], plate_pad[1]),
             )
             .with_layout(|l| {
@@ -643,7 +826,7 @@ pub(super) fn message_view(
         })
         .children(
             widget(
-                Text::new(h.name(&row.item.author))
+                Text::new(self.h.name(&self.row.item.author))
                     .style(name_style)
                     .truncating(),
             )
@@ -654,382 +837,491 @@ pub(super) fn message_view(
                 ));
             }),
         )
-    });
-    let time = show_time
-        .then(|| widget(Text::new(local_time(row.item.at, h.time_seconds)).style(time_style)));
-
-    let pad = look.as_ref().map_or(h.bubble_padding, |l| l.pad);
-    let frame_url = h.bubble_frame.as_ref().and_then(|f| {
-        ui.asset_urls
-            .with_untracked(|m| m.get(&format!("skin:{}", f.image)).cloned())
-    });
-    let mut bubble_surface = match &look {
-        Some(look) => look.surface(&skin, frame_url),
-        None => Surface::bubble(&skin, frame_url),
-    }
-    .materials(materials_on);
-    // How much of what is behind the row its artwork hides.
-    let surface_alpha =
-        f32::from(look.as_ref().map_or(h.bubble_color, |l| l.fill).a) * bubble_opacity;
-    let event_doc = look.as_ref().map(|look| look.dress(row.doc()));
-    let body_look = look.clone();
-    if follows {
-        // Only a group's first bubble points at the avatar.
-        bubble_surface.radii[0] = bubble_surface.radii[0].max(h.bubble_radius);
-    }
-    let body_skin = skin.clone();
-    let reduced_motion = ui.reduced_motion.get_untracked();
-    let sticker_scale = settings.assets.sticker_scale;
-    let body = dynamic(
-        move || {
-            row_sig.with(|r| {
-                (
-                    r.reveal.is_some(),
-                    r.reveal.as_ref().map(|x| {
-                        (
-                            x.shown,
-                            x.hidden_from,
-                            x.segment.as_ref().map(|s| s.origin_ms),
-                        )
-                    }),
-                )
-            })
-        },
-        move |_| {
-            let row = row_sig.get_untracked();
-            let skin = body_skin.clone();
-            let entrance = Entrance {
-                kind: skin.dialogue.reveal.entrance.kind,
-                ms: skin.dialogue.reveal.entrance.ms,
-            };
-            let mut base = Base::history(&skin, entrance, reduced_motion);
-            base.sticker_scale = sticker_scale;
-            if row.item.kind != SourceKind::Typewriter {
-                let scale = body_look
-                    .as_ref()
-                    .map_or(skin.history.chat.text_scale, |l| l.scale);
-                if scale.is_finite() && scale > 0.0 {
-                    base.size *= scale.clamp(0.3, 3.0);
-                }
-            }
-            if let Some(look) = body_look.as_ref().filter(|l| l.text != base.color) {
-                base.color = look.text;
-                // An outline or glow drawn for the skin's own ink would
-                // smear a colour chosen for this fill.
-                if look.fill.a >= 128 {
-                    base.stroke = None;
-                    base.shadow = None;
-                }
-            }
-            let dressed = body_look.as_ref().map(|look| look.dress(row.doc()));
-            let doc = dressed.as_ref().unwrap_or_else(|| row.doc());
-            let timing = match &row.reveal {
-                Some(r) => Timing::Reveal(r.clone()),
-                None => Timing::Static,
-            };
-            let see_through = exposed && surface_alpha < 128.0;
-            if see_through && base.stroke.is_none() {
-                document(ui, &transparent_text(doc, base.color), &base, timing)
-            } else {
-                document(ui, doc, &base, timing)
-            }
-        },
-    );
-    // Inline rows share the column with the name and the time; the time's
-    // width is estimated from its digits.
-    let h_bubble = h.clone();
-    let bubble_max = move || {
-        let cw = col_w.get();
-        if inline {
-            let name_w = if show_name {
-                inline_name_width(&h_bubble, cw, show_time) + AVATAR_GAP
-            } else {
-                0.0
-            };
-            let digits = if h_bubble.time_seconds { 4.6 } else { 2.9 };
-            let time_w = if show_time {
-                time_size(&h_bubble) * digits + AVATAR_GAP
-            } else {
-                0.0
-            };
-            (cw - name_w - time_w).max(1.0)
-        } else {
-            cw
-        }
-    };
-    let mark_size = (h.text.size * look.as_ref().map_or(1.0, |l| l.scale)).max(9.0);
-    let badge_size = (mark_size * 0.72).max(10.0);
-    let icon = look.as_ref().and_then(|l| l.icon_view(&skin, mark_size));
-    let badge = look.as_ref().and_then(|l| l.badge_view(&skin, badge_size));
-    let has_text = event_doc.as_ref().is_none_or(|doc| !doc.is_blank());
-    let text_slot = |body: AnyView| {
-        widget(Stack::row(0.0).width(LengthSpec::Shrink).with_layout(|l| {
-            l.flex_shrink = Some(1.0);
-            l.min_width = Some(LengthSpec::Px(0.0));
-        }))
-        .children(body)
         .into_any()
-    };
-    let avatar_extra = if show_avatar { size + AVATAR_GAP } else { 0.0 };
-    if let Some(layout) = boxed {
-        let (name_style, time_style) = card_styles.clone().unwrap_or_default();
-        let row_w = move || col_w.get() + avatar_extra;
-        let content = match layout {
-            HistoryEventLayout::Notice => {
-                let line = widget(
+    }
+
+    fn name(&self) -> Option<AnyView> {
+        if !self.show_name {
+            return None;
+        }
+        let col_w = self.col_w;
+        Some(match self.mode {
+            RowMode::Stacked => self.plated_name(),
+            RowMode::Inline => {
+                let h = self.h.clone();
+                let show_time = self.show_time;
+                widget(Stack::row(0.0).with_layout(|l| l.flex_shrink = Some(0.0)))
+                    .bind(move |s: &mut Stack| {
+                        s.layout_mut().width =
+                            Some(LengthSpec::Px(inline_name_width(&h, col_w.get(), show_time)));
+                    })
+                    .children(self.plated_name())
+                    .into_any()
+            }
+            RowMode::Card => widget(Stack::row(0.0).with_layout(|l| {
+                l.min_width = Some(LengthSpec::Px(0.0));
+                l.flex_shrink = Some(1.0);
+                l.overflow_x = OverflowSpec::Hidden;
+            }))
+            .children(widget(
+                Text::new(self.row.item.author.clone())
+                    .style(self.card_styles().0)
+                    .truncating(),
+            ))
+            .into_any(),
+            RowMode::Notice => {
+                let avatar_extra = self.avatar_extra;
+                let mut style = self.card_styles().0;
+                Arc::make_mut(&mut style.layout).max_width =
+                    Some(LengthSpec::Px(((self.cw + avatar_extra) * 0.4).max(32.0)));
+                widget(
+                    Text::new(self.row.item.author.clone())
+                        .style(style)
+                        .truncating(),
+                )
+                .bind(move |t: &mut Text| {
+                    let rw = col_w.get() + avatar_extra;
+                    Arc::make_mut(&mut t.style.layout).max_width =
+                        Some(LengthSpec::Px((rw * 0.4).max(32.0)));
+                })
+                .into_any()
+            }
+        })
+    }
+
+    /// Who is talking, once live chat shares the history list.
+    fn role(&self) -> Option<AnyView> {
+        let shows = self.show_name
+            && !self.inline()
+            && self.ui.log_canvas == crate::canvas::Canvas::History
+            && (self.chat || !self.settings.history.chat.separate);
+        shows.then(|| {
+            let key = if self.chat {
+                "history-role-viewer"
+            } else {
+                "history-role-host"
+            };
+            let mut role_style = self.time_style.clone();
+            {
+                let l = Arc::make_mut(&mut role_style.layout);
+                l.font_size = Some(time_size(&self.h).max(11.0));
+                l.flex_shrink = Some(0.0);
+            }
+            widget(Text::new(self.ui.now_t(key)).style(role_style)).into_any()
+        })
+    }
+
+    fn time(&self) -> Option<AnyView> {
+        let at = local_time(self.row.item.at, self.h.time_seconds);
+        match self.mode {
+            RowMode::Stacked => self
+                .show_time
+                .then(|| widget(Text::new(at).style(self.time_style.clone())).into_any()),
+            RowMode::Inline => self.show_time.then(|| {
+                widget(Stack::row(0.0).with_layout(|l| {
+                    l.flex_shrink = Some(0.0);
+                }))
+                .children(widget(Text::new(at).style(self.time_style.clone())))
+                .into_any()
+            }),
+            RowMode::Card | RowMode::Notice => self.settings.history.show_time.then(|| {
+                let (col_w, avatar_extra, pad) = (self.col_w, self.avatar_extra, self.pad);
+                widget(Text::new(at).style(self.card_styles().1))
+                    .visible(move || {
+                        (col_w.get() + avatar_extra) - avatar_extra - 2.0 * pad[0] >= 200.0
+                    })
+                    .into_any()
+            }),
+        }
+    }
+
+    fn reply(&self) -> Option<AnyView> {
+        if !self.has_reply {
+            return None;
+        }
+        let reply = self.row.item.reply.as_ref()?;
+        // The quote sits above the bubble, on the panel (if any).
+        Some(super::super::quote::quote_view(
+            self.ui,
+            &self.skin,
+            &self.h.reply,
+            reply,
+            &self.h.text,
+            self.backdrop,
+        ))
+    }
+
+    fn icon(&self) -> Option<AnyView> {
+        self.look
+            .as_ref()
+            .and_then(|l| l.icon_view(&self.skin, self.mark_size))
+    }
+
+    fn badge(&self) -> Option<AnyView> {
+        let badge = self
+            .look
+            .as_ref()
+            .and_then(|l| l.badge_view(&self.skin, self.badge_size))?;
+        Some(if self.mode == RowMode::Card {
+            widget(Stack::row(0.0).with_layout(|l| l.flex_shrink = Some(0.0)))
+                .children(badge)
+                .into_any()
+        } else {
+            badge
+        })
+    }
+
+    /// The line's document, revealed as it types.
+    fn body(&self) -> AnyView {
+        let ui = self.ui;
+        let row_sig = self.row_sig;
+        let body_skin = self.skin.clone();
+        let body_look = self.look.clone();
+        let reduced_motion = ui.reduced_motion.get_untracked();
+        let sticker_scale = self.settings.assets.sticker_scale;
+        let (exposed, surface_alpha) = (self.exposed, self.surface_alpha);
+        dynamic(
+            move || {
+                row_sig.with(|r| {
+                    (
+                        r.reveal.is_some(),
+                        r.reveal.as_ref().map(|x| {
+                            (
+                                x.shown,
+                                x.hidden_from,
+                                x.segment.as_ref().map(|s| s.origin_ms),
+                            )
+                        }),
+                    )
+                })
+            },
+            move |_| {
+                let row = row_sig.get_untracked();
+                let skin = body_skin.clone();
+                let entrance = Entrance {
+                    kind: skin.dialogue.reveal.entrance.kind,
+                    ms: skin.dialogue.reveal.entrance.ms,
+                };
+                let mut base = Base::history(&skin, entrance, reduced_motion);
+                base.sticker_scale = sticker_scale;
+                if row.item.kind != SourceKind::Typewriter {
+                    let scale = body_look
+                        .as_ref()
+                        .map_or(skin.history.chat.text_scale, |l| l.scale);
+                    if scale.is_finite() && scale > 0.0 {
+                        base.size *= scale.clamp(0.3, 3.0);
+                    }
+                }
+                if let Some(look) = body_look.as_ref().filter(|l| l.text != base.color) {
+                    base.color = look.text;
+                    // An outline or glow drawn for the skin's own ink would
+                    // smear a colour chosen for this fill.
+                    if look.fill.a >= 128 {
+                        base.stroke = None;
+                        base.shadow = None;
+                    }
+                }
+                let dressed = body_look.as_ref().map(|look| look.dress(row.doc()));
+                let doc = dressed.as_ref().unwrap_or_else(|| row.doc());
+                let timing = match &row.reveal {
+                    Some(r) => Timing::Reveal(r.clone()),
+                    None => Timing::Static,
+                };
+                let see_through = exposed && surface_alpha < 128.0;
+                if see_through && base.stroke.is_none() {
+                    document(ui, &transparent_text(doc, base.color), &base, timing)
+                } else {
+                    document(ui, doc, &base, timing)
+                }
+            },
+        )
+        .into_any()
+    }
+
+    fn text(&self) -> Option<AnyView> {
+        if self.boxed() {
+            return self.has_text.then(|| self.body());
+        }
+        if !self.has_marks {
+            return Some(self.body());
+        }
+        self.has_text.then(|| {
+            widget(Stack::row(0.0).width(LengthSpec::Shrink).with_layout(|l| {
+                l.flex_shrink = Some(1.0);
+                l.min_width = Some(LengthSpec::Px(0.0));
+            }))
+            .children(self.body())
+            .into_any()
+        })
+    }
+
+    fn field(&self, field: LogField) -> Option<AnyView> {
+        match field {
+            LogField::Avatar => self.avatar(),
+            LogField::Name => self.name(),
+            LogField::Role => self.role(),
+            LogField::Time => self.time(),
+            LogField::Reply => self.reply(),
+            LogField::Text => self.text(),
+            LogField::Icon => self.icon(),
+            LogField::Badge => self.badge(),
+        }
+    }
+
+    // ---- sections
+
+    fn section(&self, section: LogSection, children: &[TemplateNode]) -> Option<AnyView> {
+        let kids = || -> Vec<AnyView> { children.iter().map(|c| self.node(c)).collect() };
+        let col_w = self.col_w;
+        let centered = self.centered;
+        Some(match section {
+            LogSection::Bubble => {
+                let body = kids().into_any();
+                if self.boxed() {
+                    let avatar_extra = self.avatar_extra;
+                    bubble_view_with(
+                        self.bubble_surface.clone(),
+                        self.bubble_opacity,
+                        self.pad,
+                        true,
+                        move || col_w.get() + avatar_extra,
+                        body,
+                    )
+                } else {
+                    bubble_view_with(
+                        self.bubble_surface.clone(),
+                        self.bubble_opacity,
+                        self.pad,
+                        false,
+                        self.bubble_max(),
+                        body,
+                    )
+                }
+            }
+            LogSection::Entry => widget(Stack::column(ITEM_GAP).with_layout(move |l| {
+                l.min_width = Some(LengthSpec::Px(0.0));
+                l.align_items = if centered {
+                    AlignSpec::Center
+                } else {
+                    AlignSpec::Start
+                };
+            }))
+            .bind(move |s: &mut Stack| {
+                s.layout_mut().width = Some(LengthSpec::Px(col_w.get()));
+            })
+            .children(kids())
+            .into_any(),
+            LogSection::Header => {
+                if !self.show_name && !self.show_time {
+                    return None;
+                }
+                widget(
                     Stack::row(ITEM_GAP)
-                        .width(LengthSpec::Fill)
+                        .align(AlignSpec::Center)
+                        .justify(if centered {
+                            nana_ui_core::JustifySpec::Center
+                        } else {
+                            nana_ui_core::JustifySpec::Start
+                        })
+                        .width(LengthSpec::Fill),
+                )
+                .bind(move |s: &mut Stack| {
+                    s.layout_mut().flex_wrap = if col_w.get() < 180.0 {
+                        FlexWrap::Wrap
+                    } else {
+                        FlexWrap::NoWrap
+                    };
+                })
+                .children(kids())
+                .into_any()
+            }
+            LogSection::Quoted => {
+                if !self.has_reply {
+                    return Some(kids().into_any());
+                }
+                let bubble_max = self.bubble_max();
+                widget(
+                    Stack::column(QUOTE_GAP)
+                        .width(LengthSpec::Shrink)
+                        .with_layout(move |l| {
+                            l.align_items = if centered {
+                                AlignSpec::Center
+                            } else {
+                                AlignSpec::Start
+                            };
+                        }),
+                )
+                .bind(move |s: &mut Stack| {
+                    s.layout_mut().max_width = Some(LengthSpec::Px(bubble_max()));
+                })
+                .children(kids())
+                .into_any()
+            }
+            LogSection::Marks => {
+                if !self.has_marks {
+                    return Some(kids().into_any());
+                }
+                widget(
+                    Stack::row(ITEM_GAP)
+                        .width(LengthSpec::Shrink)
                         .with_layout(|l| {
                             l.align_items = AlignSpec::Baseline;
                             l.min_width = Some(LengthSpec::Px(0.0));
                         }),
                 )
-                .children((
-                    icon,
-                    show_name.then(|| {
-                        let mut style = name_style;
-                        Arc::make_mut(&mut style.layout).max_width =
-                            Some(LengthSpec::Px(((cw + avatar_extra) * 0.4).max(32.0)));
-                        widget(Text::new(row.item.author.clone()).style(style).truncating()).bind(
-                            move |t: &mut Text| {
-                                let rw = col_w.get() + avatar_extra;
-                                Arc::make_mut(&mut t.style.layout).max_width =
-                                    Some(LengthSpec::Px((rw * 0.4).max(32.0)));
-                            },
-                        )
-                    }),
-                    // Takes the spare width, so the amount sits at the right
-                    // edge.
-                    widget(Stack::row(0.0).with_layout(|l| {
-                        l.flex_grow = Some(1.0);
-                        l.flex_shrink = Some(1.0);
-                        l.min_width = Some(LengthSpec::Px(0.0));
-                    }))
-                    .children(has_text.then(|| body.into_any())),
-                    badge,
-                ));
-                bubble_view_with(
-                    bubble_surface,
-                    bubble_opacity,
-                    pad,
-                    true,
-                    row_w,
-                    line.into_any(),
-                )
+                .children(kids())
+                .into_any()
             }
-            _ => {
-                let head = widget(
-                    Stack::row(ITEM_GAP)
-                        .align(AlignSpec::Center)
-                        .width(LengthSpec::Fill)
-                        .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
-                )
-                .children((
-                    icon,
-                    show_name.then(|| {
-                        widget(Stack::row(0.0).with_layout(|l| {
-                            l.min_width = Some(LengthSpec::Px(0.0));
-                            l.flex_shrink = Some(1.0);
-                            l.overflow_x = OverflowSpec::Hidden;
-                        }))
-                        .children(widget(
-                            Text::new(row.item.author.clone())
-                                .style(name_style)
-                                .truncating(),
-                        ))
-                    }),
-                    // Takes the spare width: the amount and the time sit at
-                    // the right edge.
-                    widget(Stack::row(0.0).with_layout(|l| {
-                        l.flex_grow = Some(1.0);
-                    })),
-                    badge.map(|b| {
-                        widget(Stack::row(0.0).with_layout(|l| l.flex_shrink = Some(0.0)))
-                            .children(b)
-                    }),
-                    settings.history.show_time.then(|| {
-                        widget(Text::new(local_time(row.item.at, h.time_seconds)).style(time_style))
-                            .visible(move || {
-                                (col_w.get() + avatar_extra) - avatar_extra - 2.0 * pad[0] >= 200.0
-                            })
-                    }),
-                ));
-                let text = widget(Stack::column(CARD_BODY_GAP).with_layout(|l| {
-                    l.flex_grow = Some(1.0);
-                    l.flex_shrink = Some(1.0);
-                    l.min_width = Some(LengthSpec::Px(0.0));
-                }))
-                .children((head, has_text.then(|| body.into_any())));
-                let inner = widget(
-                    Stack::row(AVATAR_GAP)
-                        .align(if has_text {
-                            AlignSpec::Start
-                        } else {
-                            AlignSpec::Center
-                        })
-                        .width(LengthSpec::Fill),
-                )
-                .children((show_avatar.then_some(avatar), text));
-                bubble_view_with(
-                    bubble_surface,
-                    bubble_opacity,
-                    pad,
-                    true,
-                    row_w,
-                    inner.into_any(),
-                )
-            }
-        };
-        return row_frame(ui, &settings, &h, row.item.at, None, content);
-    }
-    let body = if icon.is_some() || badge.is_some() {
-        widget(
-            Stack::row(ITEM_GAP)
-                .width(LengthSpec::Shrink)
-                .with_layout(|l| {
-                    l.align_items = AlignSpec::Baseline;
-                    l.min_width = Some(LengthSpec::Px(0.0));
-                }),
-        )
-        .children((icon, badge, has_text.then(|| text_slot(body.into_any()))))
-        .into_any()
-    } else {
-        body.into_any()
-    };
-    let bubble = bubble_view_with(
-        bubble_surface,
-        bubble_opacity,
-        pad,
-        false,
-        bubble_max.clone(),
-        body,
-    );
-    // Inline rows put the quote on its own line above the whole row (over
-    // the text column), so the name, the first line and the time keep
-    // sharing a baseline; stacked rows put it straight above the bubble.
-    let (quote, inline_quote) = if inline { (None, quote) } else { (quote, None) };
-    let bubble = match quote {
-        Some(q) => widget(
-            Stack::column(QUOTE_GAP)
-                .width(LengthSpec::Shrink)
-                .with_layout(move |l| {
-                    l.align_items = if centered {
-                        AlignSpec::Center
-                    } else {
-                        AlignSpec::Start
-                    };
-                }),
-        )
-        .bind(move |s: &mut Stack| {
-            s.layout_mut().max_width = Some(LengthSpec::Px(bubble_max()));
-        })
-        .children((q, bubble))
-        .into_any(),
-        None => bubble,
-    };
-
-    // Inline skins keep their name/body/time baseline.
-    let content = if inline {
-        let h_inline = h.clone();
-        let name_w = move |cw: f32| inline_name_width(&h_inline, cw, show_time);
-        let quote_line = inline_quote.map(|q| {
-            let name_w_q = name_w.clone();
-            widget(Stack::column(0.0).with_layout(|l| {
+            LogSection::Inline => widget(Stack::column(QUOTE_GAP).with_layout(|l| {
                 l.min_width = Some(LengthSpec::Px(0.0));
-                l.flex_shrink = Some(0.0);
+                l.align_items = AlignSpec::Start;
             }))
             .bind(move |s: &mut Stack| {
-                let cw = col_w.get();
-                let indent = if show_name {
-                    name_w_q(cw) + AVATAR_GAP
-                } else {
-                    0.0
-                };
-                let l = s.layout_mut();
-                l.margin_left = Some(LengthSpec::Px(indent));
-                l.width = Some(LengthSpec::Px((cw - indent).max(40.0)));
+                s.layout_mut().width = Some(LengthSpec::Px(col_w.get()));
             })
-            .children(q)
-        });
-        let line = widget(Stack::row(AVATAR_GAP).with_layout(|l| {
-            l.min_width = Some(LengthSpec::Px(0.0));
-            // Name, first line and time share a baseline.
-            l.align_items = AlignSpec::Baseline;
-        }))
-        .bind(move |s: &mut Stack| {
-            s.layout_mut().width = Some(LengthSpec::Px(col_w.get()));
-        })
-        .children((
-            name.map(|n| {
-                widget(Stack::row(0.0).with_layout(|l| l.flex_shrink = Some(0.0)))
-                    .bind(move |s: &mut Stack| {
-                        s.layout_mut().width = Some(LengthSpec::Px(name_w(col_w.get())));
-                    })
-                    .children(n)
-            }),
-            // Takes the spare width, so the time sits at the right edge.
-            widget(Stack::row(0.0).with_layout(|l| {
+            .children(kids())
+            .into_any(),
+            LogSection::InlineQuote => {
+                if !self.has_reply {
+                    return None;
+                }
+                // The quote gets its own line above the whole row, over the
+                // text column, so the name, the first line and the time keep
+                // sharing a baseline.
+                let h = self.h.clone();
+                let (show_name, show_time) = (self.show_name, self.show_time);
+                widget(Stack::column(0.0).with_layout(|l| {
+                    l.min_width = Some(LengthSpec::Px(0.0));
+                    l.flex_shrink = Some(0.0);
+                }))
+                .bind(move |s: &mut Stack| {
+                    let cw = col_w.get();
+                    let indent = if show_name {
+                        inline_name_width(&h, cw, show_time) + AVATAR_GAP
+                    } else {
+                        0.0
+                    };
+                    let l = s.layout_mut();
+                    l.margin_left = Some(LengthSpec::Px(indent));
+                    l.width = Some(LengthSpec::Px((cw - indent).max(40.0)));
+                })
+                .children(kids())
+                .into_any()
+            }
+            LogSection::InlineLine => widget(Stack::row(AVATAR_GAP).with_layout(|l| {
+                l.min_width = Some(LengthSpec::Px(0.0));
+                // Name, first line and time share a baseline.
+                l.align_items = AlignSpec::Baseline;
+            }))
+            .bind(move |s: &mut Stack| {
+                s.layout_mut().width = Some(LengthSpec::Px(col_w.get()));
+            })
+            .children(kids())
+            .into_any(),
+            LogSection::Fill => widget(Stack::row(0.0).with_layout(|l| {
                 l.flex_grow = Some(1.0);
                 l.flex_shrink = Some(1.0);
                 l.min_width = Some(LengthSpec::Px(0.0));
             }))
-            .children(bubble),
-            time.map(|t| {
-                widget(Stack::row(0.0).with_layout(|l| {
-                    l.flex_shrink = Some(0.0);
-                }))
-                .children(t)
-            }),
-        ));
-        widget(Stack::column(QUOTE_GAP).with_layout(|l| {
-            l.min_width = Some(LengthSpec::Px(0.0));
-            l.align_items = AlignSpec::Start;
-        }))
-        .bind(move |s: &mut Stack| {
-            s.layout_mut().width = Some(LengthSpec::Px(col_w.get()));
-        })
-        .children((quote_line, line))
-        .into_any()
-    } else {
-        let header = (name.is_some() || time.is_some()).then(|| {
-            widget(
-                Stack::row(ITEM_GAP)
-                    .align(AlignSpec::Center)
-                    .justify(if centered {
-                        nana_ui_core::JustifySpec::Center
+            .children(kids())
+            .into_any(),
+            LogSection::CardInner => widget(
+                Stack::row(AVATAR_GAP)
+                    .align(if self.has_text {
+                        AlignSpec::Start
                     } else {
-                        nana_ui_core::JustifySpec::Start
+                        AlignSpec::Center
                     })
                     .width(LengthSpec::Fill),
             )
-            .bind(move |s: &mut Stack| {
-                s.layout_mut().flex_wrap = if col_w.get() < 180.0 {
-                    FlexWrap::Wrap
-                } else {
-                    FlexWrap::NoWrap
-                };
-            })
-            .children((name, role, time))
-            .into_any()
-        });
-        widget(Stack::column(ITEM_GAP).with_layout(move |l| {
-            l.min_width = Some(LengthSpec::Px(0.0));
-            l.align_items = if centered {
-                AlignSpec::Center
-            } else {
-                AlignSpec::Start
-            };
-        }))
-        .bind(move |s: &mut Stack| {
-            s.layout_mut().width = Some(LengthSpec::Px(col_w.get()));
+            .children(kids())
+            .into_any(),
+            LogSection::CardText => widget(Stack::column(CARD_BODY_GAP).with_layout(|l| {
+                l.flex_grow = Some(1.0);
+                l.flex_shrink = Some(1.0);
+                l.min_width = Some(LengthSpec::Px(0.0));
+            }))
+            .children(kids())
+            .into_any(),
+            LogSection::CardHead => widget(
+                Stack::row(ITEM_GAP)
+                    .align(AlignSpec::Center)
+                    .width(LengthSpec::Fill)
+                    .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
+            )
+            .children(kids())
+            .into_any(),
+            LogSection::NoticeLine => widget(
+                Stack::row(ITEM_GAP)
+                    .width(LengthSpec::Fill)
+                    .with_layout(|l| {
+                        l.align_items = AlignSpec::Baseline;
+                        l.min_width = Some(LengthSpec::Px(0.0));
+                    }),
+            )
+            .children(kids())
+            .into_any(),
         })
-        .children((header, bubble))
-        .into_any()
-    };
+    }
 
-    // Only keep an avatar slot when `show_avatar` is enabled.
-    let avatar = show_avatar.then_some(avatar);
-    row_frame(ui, &settings, &h, row.item.at, avatar, content)
+    /// A row tree's node, in a wrapper when the template gives it an id or
+    /// layout.
+    fn node(&self, node: &TemplateNode) -> AnyView {
+        let view = match node {
+            TemplateNode::LogRow { children, .. } => {
+                let kids: Vec<AnyView> = children.iter().map(|c| self.node(c)).collect();
+                Some(row_frame(
+                    self.ui,
+                    &self.settings,
+                    &self.h,
+                    self.row.item.at,
+                    kids,
+                ))
+            }
+            TemplateNode::LogRowField { field, .. } => self.field(*field),
+            TemplateNode::LogRowSection {
+                section, children, ..
+            } => self.section(*section, children),
+            // Validation keeps everything else out of a row.
+            _ => None,
+        };
+        let (id, layout) = (node.id(), node.layout());
+        match view {
+            Some(view) if id.is_some() || *layout != nanatype_theme::NodeLayout::default() => {
+                let nl = layout.clone();
+                let mut el = widget(Stack::row(0.0).with_layout(move |l| {
+                    l.min_width = Some(LengthSpec::Px(0.0));
+                    super::super::scene::apply_node_layout(l, &nl);
+                }));
+                if let Some(id) = id {
+                    el = el.key(format!("{id}-{}", self.row.key));
+                }
+                el.children(view).into_any()
+            }
+            view => view.into_any(),
+        }
+    }
+}
+
+pub(super) fn message_view(
+    ui: Stage,
+    row_sig: Signal<HistoryRow>,
+    follows: bool,
+    skin: Arc<Skin>,
+    settings: Arc<nanatype_settings::Settings>,
+    col_w: Computed<f32>,
+    rows: &LogRows,
+) -> AnyView {
+    #[cfg(test)]
+    ROWS_BUILT.set(ROWS_BUILT.get() + 1);
+    let scope = RowScope::new(ui, row_sig, follows, skin, settings, col_w);
+    let tree = match scope.mode {
+        RowMode::Stacked => &rows.stacked,
+        RowMode::Inline => &rows.inline,
+        RowMode::Card => &rows.card,
+        RowMode::Notice => &rows.notice,
+    };
+    scope.node(tree)
 }
 
 /// A finished row: its avatar slot and content, fading with age when the
@@ -1039,8 +1331,7 @@ fn row_frame(
     settings: &nanatype_settings::Settings,
     h: &nanatype_theme::History,
     at: u64,
-    avatar: Option<AnyView>,
-    content: AnyView,
+    children: Vec<AnyView>,
 ) -> AnyView {
     let fade_after = settings.history.fade_after_s;
     let view = widget(
@@ -1054,7 +1345,7 @@ fn row_frame(
         }
         s.layout_mut().opacity = Some(row_opacity(ui, at, fade_after));
     })
-    .children((avatar, content))
+    .children(children)
     .into_any();
     if h.row_padding > 0.0 {
         widget(
