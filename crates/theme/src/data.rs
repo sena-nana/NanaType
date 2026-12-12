@@ -711,18 +711,11 @@ impl DataAccess {
         snapshot: &crate::PackageProject,
         manifest: &PackageManifest,
     ) -> Result<Self, String> {
-        let mut reads: Vec<&str> = manifest
+        let reads: Vec<&str> = manifest
             .script
             .as_ref()
             .map(|s| s.reads.iter().map(String::as_str).collect())
             .unwrap_or_default();
-        if let Some(lua) = &manifest.lua {
-            for r in &lua.reads {
-                if !reads.contains(&r.as_str()) {
-                    reads.push(r.as_str());
-                }
-            }
-        }
         let mut items = BTreeMap::new();
         let mut total = 0u64;
         let mut owners: HashMap<Option<&str>, (PackageManifest, Option<crate::SealStatus>)> =

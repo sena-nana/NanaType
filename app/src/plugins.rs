@@ -145,7 +145,7 @@ pub fn review(registry: &SkinRegistry, id: &str) -> Result<ActivationReview, Str
     if source.len() > nanatype_plugins::MAX_SCRIPT_BYTES {
         return Err("plugin source exceeds budget".into());
     }
-    nanatype_plugins::JsSandbox::check_source(&source)?;
+    nanatype_plugins::JsSandbox::check_source(&source).map_err(|e| e.to_string())?;
 
     let memory_limit_bytes = manifest
         .script

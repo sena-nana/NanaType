@@ -32,7 +32,6 @@ pub fn fixture_package(dir: &std::path::Path) {
         capabilities: vec![PackageCapability::Skin],
         dependencies,
         catalogue_order: 0,
-        lua: None,
         script: None,
         data: Default::default(),
         created_at: String::new(),

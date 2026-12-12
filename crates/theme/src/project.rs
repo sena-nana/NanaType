@@ -438,9 +438,9 @@ mod tests {
     fn project() -> PackageProject {
         PackageProject {
             files: BTreeMap::from([
-                (PACKAGE_MANIFEST.into(),b"format=1\nschema=3\nid='mixed.test'\nversion='1.0.0'\ncapabilities=['skin','resources','lua']\nauthor='Author'\ncreated_at='2026-10-19'\nlicensed_to='Studio'\n[lua]\nentry='main.lua'\n".to_vec()),
+                (PACKAGE_MANIFEST.into(),b"format=1\nschema=4\nid='mixed.test'\nversion='1.0.0'\ncapabilities=['skin','resources','template','script']\nauthor='Author'\ncreated_at='2026-10-19'\nlicensed_to='Studio'\n".to_vec()),
                 ("skin.toml".into(),b"[chrome]\naccent='#123456'\n".to_vec()),
-                ("main.lua".into(),b"return {}".to_vec()),
+                ("templates/widget.vue".into(),b"<script setup>\nimport { reactive } from '@nanatype/vue';\nconst s = reactive({ ok: true });\n</script>\n<template><Text id=\"t\">{{ state.ok }}</Text></template>\n".to_vec()),
                 ("notes.txt".into(),b"editable".to_vec()),
             ]),
             ..Default::default()
@@ -450,12 +450,12 @@ mod tests {
     fn selective_seals_detect_tampering_and_preserve_editable_files() {
         let mut p = project();
         let key = SealIdentity::generate().unwrap();
-        let status = p.seal(&key, &BTreeSet::from(["main.lua".into()])).unwrap();
+        let status = p.seal(&key, &BTreeSet::from(["templates/widget.vue".into()])).unwrap();
         assert_eq!(status.fingerprint, key.fingerprint());
         p.set("notes.txt", b"changed".to_vec()).unwrap();
         assert!(verify_integrity(&p).unwrap().is_some());
-        assert!(p.set("main.lua", b"return {evil=true}".to_vec()).is_err());
-        p.files.insert("main.lua".into(), b"tampered".to_vec());
+        assert!(p.set("templates/widget.vue", b"<template><Text id=\"t\">evil</Text></template>".to_vec()).is_err());
+        p.files.insert("templates/widget.vue".into(), b"tampered".to_vec());
         assert!(verify_integrity(&p).is_err());
     }
     #[test]
@@ -463,11 +463,11 @@ mod tests {
         let mut p = project();
         p.seal(&SealIdentity::generate().unwrap(), &BTreeSet::new())
             .unwrap();
-        assert_eq!(p.read("main.lua").unwrap(), b"return {}");
+        assert!(p.read("templates/widget.vue").unwrap().starts_with(b"<script setup>"));
         let mut extra = p.clone();
         extra
             .files
-            .insert("extra.lua".into(), b"return {}".to_vec());
+            .insert("templates/extra.vue".into(), b"<template><Text id=\"x\">x</Text></template>".to_vec());
         assert!(verify_integrity(&extra).is_err());
         p.files
             .get_mut(PACKAGE_MANIFEST)
@@ -480,7 +480,7 @@ mod tests {
         let mut p = project();
         p.seal(
             &SealIdentity::generate().unwrap(),
-            &BTreeSet::from(["main.lua".into()]),
+            &BTreeSet::from(["templates/widget.vue".into()]),
         )
         .unwrap();
         let dir = tempfile::tempdir().unwrap();
@@ -520,12 +520,12 @@ mod tests {
         let mut p = project();
         p.seal(
             &SealIdentity::generate().unwrap(),
-            &BTreeSet::from(["main.lua".into()]),
+            &BTreeSet::from(["templates/widget.vue".into()]),
         )
         .unwrap();
         let mut seal: PackageSeal = serde_json::from_slice(&p.files[INTEGRITY_FILE]).unwrap();
-        seal.protected.remove("main.lua");
-        seal.editable.insert("main.lua".into());
+        seal.protected.remove("templates/widget.vue");
+        seal.editable.insert("templates/widget.vue".into());
         p.files
             .insert(INTEGRITY_FILE.into(), serde_json::to_vec(&seal).unwrap());
         assert!(

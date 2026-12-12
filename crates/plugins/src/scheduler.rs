@@ -443,26 +443,51 @@ fn scheduler_loop(rx: Receiver<SchedulerCmd>) {
                             },
                         );
 
-                        if let Some(init_dispatch) = initial {
-                            match resolve_data_rounds(&mut slot, init_dispatch) {
-                                Ok(final_dispatch) => {
-                                    handle.subscribed_mask.store(
-                                        final_dispatch.update.subscribed_events.0,
-                                        Ordering::Release,
-                                    );
-                                    (slot.on_response)(
-                                        generation,
-                                        ScriptResponse::Update {
-                                            update: final_dispatch.update,
-                                            requests: final_dispatch.requests,
-                                            logs: final_dispatch.logs,
-                                            dropped_logs: final_dispatch.dropped_logs,
-                                        },
-                                    );
+                        let startup_result = (|| -> wasmtime::Result<Option<Dispatch>> {
+                            let mut combined = match initial {
+                                Some(init_dispatch) => {
+                                    Some(resolve_data_rounds(&mut slot, init_dispatch)?)
                                 }
-                                Err(err) => {
-                                    handle_slot_error(&mut slot, err, 0);
-                                }
+                                None => None,
+                            };
+                            if slot
+                                .vm
+                                .as_ref()
+                                .is_some_and(|vm| vm.subscribed_events().matches("init"))
+                            {
+                                let init_event = slot
+                                    .vm
+                                    .as_mut()
+                                    .ok_or_else(|| wasmtime::format_err!("plugin unloaded"))?
+                                    .dispatch(&serde_json::json!({ "type": "init" }))?;
+                                let resolved = resolve_data_rounds(&mut slot, init_event)?;
+                                combined = Some(match combined {
+                                    Some(prev) => merge_dispatches(prev, resolved),
+                                    None => resolved,
+                                });
+                            }
+                            Ok(combined)
+                        })();
+
+                        match startup_result {
+                            Ok(Some(final_dispatch)) => {
+                                handle.subscribed_mask.store(
+                                    final_dispatch.update.subscribed_events.0,
+                                    Ordering::Release,
+                                );
+                                (slot.on_response)(
+                                    generation,
+                                    ScriptResponse::Update {
+                                        update: final_dispatch.update,
+                                        requests: final_dispatch.requests,
+                                        logs: final_dispatch.logs,
+                                        dropped_logs: final_dispatch.dropped_logs,
+                                    },
+                                );
+                            }
+                            Ok(None) => {}
+                            Err(err) => {
+                                handle_slot_error(&mut slot, err, 0);
                             }
                         }
                         slots.insert(spec.id, slot);
@@ -537,6 +562,44 @@ fn scheduler_loop(rx: Receiver<SchedulerCmd>) {
     }
 }
 
+fn append_logs(
+    logs: &mut Vec<crate::PluginLog>,
+    dropped_logs: &mut u32,
+    mut incoming: Vec<crate::PluginLog>,
+    incoming_dropped: u32,
+) {
+    if logs.len() < crate::MAX_LOG_LINES {
+        let room = crate::MAX_LOG_LINES - logs.len();
+        let extra = incoming.len().saturating_sub(room) as u32;
+        logs.extend(incoming.drain(..).take(room));
+        *dropped_logs += extra + incoming_dropped;
+    } else {
+        *dropped_logs += incoming.len() as u32 + incoming_dropped;
+    }
+}
+
+fn merge_dispatches(mut base: Dispatch, mut next: Dispatch) -> Dispatch {
+    base.update.state_diff.extend(next.update.state_diff);
+    if !next.update.canvases.is_empty() {
+        base.update
+            .canvases
+            .retain(|c| !next.update.canvases.iter().any(|n| n.id == c.id));
+        base.update.canvases.extend(next.update.canvases);
+    }
+    if next.update.commands.is_some() {
+        base.update.commands = next.update.commands;
+    }
+    base.update.subscribed_events = next.update.subscribed_events;
+    base.requests = next.requests;
+    append_logs(
+        &mut base.logs,
+        &mut base.dropped_logs,
+        std::mem::take(&mut next.logs),
+        next.dropped_logs,
+    );
+    base
+}
+
 fn resolve_data_rounds(
     slot: &mut PluginSlot,
     mut dispatch: Dispatch,
@@ -572,14 +635,12 @@ fn resolve_data_rounds(
         if dispatch.update.commands.is_some() {
             accumulated_commands = dispatch.update.commands.take();
         }
-        if logs.len() < crate::MAX_LOG_LINES {
-            let room = crate::MAX_LOG_LINES - logs.len();
-            let extra = dispatch.logs.len().saturating_sub(room) as u32;
-            logs.extend(dispatch.logs.drain(..).take(room));
-            dropped_logs += extra + dispatch.dropped_logs;
-        } else {
-            dropped_logs += dispatch.logs.len() as u32 + dispatch.dropped_logs;
-        }
+        append_logs(
+            &mut logs,
+            &mut dropped_logs,
+            std::mem::take(&mut dispatch.logs),
+            dispatch.dropped_logs,
+        );
     }
 
     dispatch.update.state_diff = accumulated_state;

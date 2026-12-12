@@ -23,7 +23,7 @@ format = 1
 schema = 3
 id = "my.sakura"
 version = "1.0.0"
-capabilities = ["skin"]          # 可组合 skin、resources、lua
+capabilities = ["skin"]          # 可组合 skin、resources、template、script、sounds
 name = { zh-CN = "樱", en-US = "Sakura" }
 author = "你的名字"
 license = "CC-BY-4.0"
@@ -34,7 +34,7 @@ base = "nanatype.halo"           # 可选，只继承配置
 "my.shared" = "1.0.0"
 ```
 
-`package.toml` 严格解析，未知键会拒绝加载；声明的能力须与内容一致：`skin` 对应 `skin.toml`，`lua` 的入口文件必须存在，`resources` 须携带资源文件。`skin.toml` 仅保存样式。包内文件使用相对路径；跨包引用使用 `pkg:my.shared/images/paper.png`。常用字体继续使用 `builtin:fonts/LXGWWenKai-Regular.ttf`。只有声明的依赖闭包可见；缺失、版本不符、冲突、循环和路径越界均会拒绝加载。继承来的相对资源保留父包所属命名空间，避免被子包同名文件覆盖。
+`package.toml` 严格解析，未知键会拒绝加载；声明的能力须与内容一致：`skin` 对应 `skin.toml`，`template` / `script` 对应 `templates/*.vue`，`resources` 须携带资源文件。`skin.toml` 仅保存样式。包内文件使用相对路径；跨包引用使用 `pkg:my.shared/images/paper.png`。常用字体继续使用 `builtin:fonts/LXGWWenKai-Regular.ttf`。只有声明的依赖闭包可见；缺失、版本不符、冲突、循环和路径越界均会拒绝加载。继承来的相对资源保留父包所属命名空间，避免被子包同名文件覆盖。
 
 导出会携带完整依赖和授权文件，依赖保存在 `dependencies/<包ID>/` 下；同一依赖闭包内每个 ID 固定一个精确版本。引用其他包的资源不会执行该包的脚本。详情见[功能插件接口](plugins.md)。
 
@@ -532,7 +532,7 @@ material = "pencil"
 
 ### 声明式处理管线
 
-仅供 Shader 使用的数据由宿主的已注册处理器转换，不运行 Lua。数据在 `package.toml` 以 `[data.<id>]` 声明（见[统一包整体设计](package-design.md)）；`skin.toml` 的 `[pipelines.<名称>]` 选择处理器 `processor` 及版本 `version`，在 `inputs` 中把每个输入绑定到数据引用 `{ data = "<id>" }`（依赖包写作 `pkg:<包ID>/<id>`）或另一条管线的输出 `{ pipeline = "…", output = "…" }`，`params` 只接受处理器声明的有限数值。材质的 `textures` 槽可写为 `{ pipeline = "…", output = "…" }`，`uniforms` 绑定 `vec4` 输出，依次排在静态 `params` 之后。
+仅供 Shader 使用的数据由宿主的已注册处理器转换，不运行脚本。数据在 `package.toml` 以 `[data.<id>]` 声明（见[统一包整体设计](package-design.md)）；`skin.toml` 的 `[pipelines.<名称>]` 选择处理器 `processor` 及版本 `version`，在 `inputs` 中把每个输入绑定到数据引用 `{ data = "<id>" }`（依赖包写作 `pkg:<包ID>/<id>`）或另一条管线的输出 `{ pipeline = "…", output = "…" }`，`params` 只接受处理器声明的有限数值。材质的 `textures` 槽可写为 `{ pipeline = "…", output = "…" }`，`uniforms` 绑定 `vec4` 输出，依次排在静态 `params` 之后。
 
 ```toml
 [pipelines.stroke_map]
@@ -1081,4 +1081,4 @@ defineParams({
 
 内置的 `nanatype.superchat_board`（醒目留言板）、`nanatype.gift_alert`（礼物感谢弹窗）和 `nanatype.goal_bar`（目标进度条）、`nanatype.vote`（弹幕投票）和 `nanatype.song_queue`（点歌队列）、`nanatype.supporters`（最近支持）、`nanatype.counter`（计数器）、`nanatype.countdown`（倒计时）、`nanatype.clock`（时钟）、`nanatype.todo`（待办清单）和 `nanatype.captions`（语音字幕）都是用这些绑定写成的，源码在 `crates/theme/templates/`，可作为自制模板的起点。时钟和置顶进度只在配置了自定义叠加层时每秒刷新一次，并且只有用到它们的节点会随之重绘。
 
-包清单（`package.toml`）还支持声明 `capabilities = ["template"]`（附带 `templates/*.vue` 单文件组件模板包）以及 `[lua]` 中的 `components`、`bindings`，使第三方面板与自定义组件能与任意皮肤的设计系统无缝融合。
+包清单（`package.toml`）还支持声明 `capabilities = ["template"]` / `["template", "script"]`（附带 `templates/*.vue` 单文件组件模板包）以及 `[script]` 中的 `reads`、`memory_mb`，使第三方面板与自定义组件能与任意皮肤的设计系统无缝融合。

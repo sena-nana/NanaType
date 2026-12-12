@@ -65,10 +65,10 @@ fn default_target(field: &str) -> Option<DiagnosticTarget> {
             ],
         });
     }
-    if let Some(rest) = field.strip_prefix("lua.") {
+    if let Some(rest) = field.strip_prefix("script.") {
         return Some(DiagnosticTarget::Manifest {
             file: crate::PACKAGE_MANIFEST.into(),
-            keys: vec!["lua".into(), rest.into()],
+            keys: vec!["script".into(), rest.into()],
         });
     }
     if let Some(rest) = field.strip_prefix("meta.") {

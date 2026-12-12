@@ -16,7 +16,6 @@ pub enum PackageCapability {
     Skin,
     Template,
     Resources,
-    Lua,
     Script,
     /// A sound pack: `sounds.toml` (see `crate::sound_pack`).
     Sounds,
@@ -28,7 +27,6 @@ impl PackageCapability {
             Self::Skin => "skin",
             Self::Template => "template",
             Self::Resources => "resources",
-            Self::Lua => "lua",
             Self::Script => "script",
             Self::Sounds => "sounds",
         }
@@ -45,9 +43,6 @@ pub struct PackageManifest {
     pub dependencies: BTreeMap<String, String>,
     #[serde(default)]
     pub catalogue_order: u32,
-    /// Script entry and the declared data it may read.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub lua: Option<LuaSpec>,
     /// Optional `[script]` policy for `capabilities = ["script"]` Vue SFC packages.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub script: Option<ScriptSpec>,
@@ -76,27 +71,7 @@ pub struct ScriptSpec {
     pub memory_mb: Option<u32>,
 }
 
-/// `[lua]`: everything a script is granted is listed here.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct LuaSpec {
-    /// Lua source entry; never a native module or bytecode.
-    pub entry: String,
-    /// Data references (`id` or `pkg:<dependency>/<id>`) the script may query.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub reads: Vec<String>,
-    /// Scene component names (`[components]` in `PluginUpdate`) this plugin exports.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub components: Vec<String>,
-    /// Declared `plugin.<pkg>.<field>` binding keys and their value kinds.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub bindings: BTreeMap<String, String>,
-}
-
 impl PackageManifest {
-    pub fn entry(&self) -> Option<&str> {
-        self.lua.as_ref().map(|l| l.entry.as_str())
-    }
     pub fn to_toml(&self) -> Result<String, FileError> {
         self.validate()?;
         toml::to_string_pretty(self).map_err(|e| FileError::Io(e.to_string()))
@@ -176,11 +151,6 @@ impl PackageManifest {
                 "the template/script capability and templates/*.vue must appear together",
             ));
         }
-        if let Some(entry) = self.entry()
-            && !exists(entry)
-        {
-            return Err(invalid("the Lua entry does not exist"));
-        }
         for (id, spec) in &self.data {
             if !exists(&spec.path) {
                 return Err(invalid(&format!("data.{id} file does not exist")));
@@ -206,7 +176,6 @@ impl PackageManifest {
                     ]
                     .contains(&path.as_str())
                     && !(path.starts_with("templates/") && path.ends_with(".vue"))
-                    && self.entry() != Some(path)
             })
         {
             return Err(invalid("the resources capability needs resource files"));
@@ -244,7 +213,7 @@ impl PackageManifest {
         if !valid_id(&self.meta.id)
             || !exact_version(&self.meta.version)
             || self.capabilities.is_empty()
-            || self.capabilities.len() > 6
+            || self.capabilities.len() > 5
             || self.dependencies.len() > 32
         {
             return Err(invalid(
@@ -263,72 +232,6 @@ impl PackageManifest {
         }
         for (id, spec) in &self.data {
             spec.validate(id).map_err(|e| invalid(&e))?;
-        }
-        match (
-            &self.lua,
-            self.capabilities.contains(&PackageCapability::Lua),
-        ) {
-            (Some(lua), true) => {
-                clean_path(&lua.entry)?;
-                if !lua.entry.ends_with(".lua") {
-                    return Err(invalid("Lua entry must be source (.lua)"));
-                }
-                validate_reads(
-                    &lua.reads,
-                    &self.meta.id,
-                    &self.data,
-                    &self.dependencies,
-                    "lua.reads",
-                )?;
-                if lua.components.len() > 16 {
-                    return Err(invalid("a script may declare at most 16 components"));
-                }
-                let mut seen_components = HashSet::new();
-                for name in &lua.components {
-                    let ok = !name.is_empty()
-                        && name.len() <= 64
-                        && name
-                            .bytes()
-                            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b));
-                    if !ok || !seen_components.insert(name.as_str()) {
-                        return Err(invalid(&format!(
-                            "invalid or duplicate lua.components entry `{name}`"
-                        )));
-                    }
-                }
-                if lua.bindings.len() > 64 {
-                    return Err(invalid("a script may declare at most 64 bindings"));
-                }
-                for (key, kind) in &lua.bindings {
-                    let key_ok = !key.is_empty()
-                        && key.len() <= 64
-                        && key.split('.').all(|seg| {
-                            !seg.is_empty()
-                                && seg.len() <= 48
-                                && seg.bytes().all(|b| {
-                                    b.is_ascii_lowercase()
-                                        || b.is_ascii_digit()
-                                        || b == b'_'
-                                        || b == b'-'
-                                })
-                        });
-                    let kind_ok = matches!(
-                        kind.as_str(),
-                        "string" | "number" | "progress" | "bool" | "color" | "list" | "any"
-                    );
-                    if !key_ok {
-                        return Err(invalid(&format!("invalid lua.bindings key `{key}`")));
-                    }
-                    if !kind_ok {
-                        return Err(invalid(&format!(
-                            "invalid lua.bindings kind `{kind}` for `{key}`"
-                        )));
-                    }
-                }
-            }
-            (None, true) => return Err(invalid("Lua package needs [lua] entry")),
-            (Some(_), false) => return Err(invalid("[lua] requires the lua capability")),
-            (None, false) => {}
         }
         if let Some(script) = &self.script {
             if !self.capabilities.contains(&PackageCapability::Script) {
@@ -384,7 +287,6 @@ const ROOT_KEYS: &[&str] = &[
     "capabilities",
     "dependencies",
     "catalogue_order",
-    "lua",
     "script",
     "data",
     "created_at",
@@ -797,7 +699,6 @@ mod tests {
                 .map(|(k, v)| (k.to_string(), v.to_string()))
                 .collect(),
             catalogue_order: 0,
-            lua: None,
             script: None,
             data: Default::default(),
             created_at: String::new(),
@@ -1016,10 +917,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let archive = dir.path().join("wrapped.ntpkg");
         let mut zip = zip::ZipWriter::new(fs::File::create(&archive).unwrap());
-        let metadata = "format=1\nschema=3\nid='example.function'\nversion='1.0.0'\ncapabilities=['lua']\n[lua]\nentry='main.lua'\n";
+        let metadata = "format=1\nschema=4\nid='example.function'\nversion='1.0.0'\ncapabilities=['template','script']\n";
+        let vue = "<script setup>\nimport { reactive } from '@nanatype/vue';\nconst s = reactive({ n: 0 });\n</script>\n<template><Text id=\"t\">{{ state.n }}</Text></template>\n";
         for (path, bytes) in [
             ("wrapper/package.toml", metadata),
-            ("wrapper/main.lua", "while true do end"),
+            ("wrapper/templates/counter.vue", vue),
         ] {
             zip.start_file(path, zip::write::SimpleFileOptions::default())
                 .unwrap();
@@ -1039,9 +941,9 @@ mod tests {
             registry
                 .package_files("example.function")
                 .unwrap()
-                .read("main.lua")
+                .read("templates/counter.vue")
                 .unwrap(),
-            b"while true do end"
+            vue.as_bytes()
         );
     }
 
@@ -1105,7 +1007,7 @@ mod tests {
         assert!(PackageManifest::parse(valid).is_ok());
         for typo in [
             "licenced_to='Someone'",
-            "capability=['lua']",
+            "capability=['script']",
             "[dependency]\n'y'='1.0.0'",
         ] {
             let error = PackageManifest::parse(&format!("{valid}{typo}\n"))
@@ -1166,11 +1068,16 @@ mod tests {
         fs::create_dir_all(dir.path().join("script")).unwrap();
         fs::write(
             dir.path().join("script").join(PACKAGE_MANIFEST),
-            "format=1\nschema=3\nid='script'\nversion='1.0.0'\ncapabilities=['lua']\n[lua]\nentry='main.lua'\n",
+            "format=1\nschema=4\nid='script'\nversion='1.0.0'\ncapabilities=['script']\n",
         )
         .unwrap();
-        assert!(fails("script").contains("entry"));
-        fs::write(dir.path().join("script/main.lua"), "return {}").unwrap();
+        assert!(fails("script").contains("templates/*.vue"));
+        fs::create_dir_all(dir.path().join("script/templates")).unwrap();
+        fs::write(
+            dir.path().join("script/templates/widget.vue"),
+            "<script setup>\nimport { reactive } from '@nanatype/vue';\nconst s = reactive({ ok: true });\n</script>\n<template><Text id=\"t\">{{ state.ok }}</Text></template>\n",
+        )
+        .unwrap();
         assert!(registry.package_files("script").is_ok());
     }
     #[test]
@@ -1282,33 +1189,38 @@ defineMeta({
     }
 
     #[test]
-    fn lua_components_and_bindings_declarations_validate() {
+    fn script_spec_reads_and_memory_mb_validate() {
         let valid = "\
 format = 1
 schema = 4
 id = \"user.meter\"
 version = \"1.0.0\"
-capabilities = [\"lua\"]
-[lua]
-entry = \"main.lua\"
-components = [\"meter\", \"mini_bar\"]
-[lua.bindings]
-bpm = \"number\"
-\"state.label\" = \"string\"
-items = \"list\"
+capabilities = [\"resources\", \"template\", \"script\"]
+[data.notes]
+path = \"notes.txt\"
+format = \"text\"
+format_version = 1
+source = \"author\"
+license = \"MIT\"
+[script]
+reads = [\"notes\"]
+memory_mb = 4
 ";
         let manifest = PackageManifest::parse(valid).unwrap();
-        let lua = manifest.lua.unwrap();
-        assert_eq!(lua.components, vec!["meter", "mini_bar"]);
-        assert_eq!(lua.bindings.get("items").map(String::as_str), Some("list"));
+        let script = manifest.script.unwrap();
+        assert_eq!(script.reads, vec!["notes"]);
+        assert_eq!(script.memory_mb, Some(4));
 
-        let bad_kind = valid.replace("items = \"list\"", "items = \"bogus\"");
-        assert!(PackageManifest::parse(&bad_kind).is_err());
+        let bad_mem_zero = valid.replace("memory_mb = 4", "memory_mb = 0");
+        assert!(PackageManifest::parse(&bad_mem_zero).is_err());
 
-        let bad_key = valid.replace("bpm = \"number\"", "\"Bad.Key\" = \"number\"");
-        assert!(PackageManifest::parse(&bad_key).is_err());
+        let bad_mem_high = valid.replace("memory_mb = 4", "memory_mb = 32");
+        assert!(PackageManifest::parse(&bad_mem_high).is_err());
 
-        let dup_comp = valid.replace("[\"meter\", \"mini_bar\"]", "[\"meter\", \"meter\"]");
-        assert!(PackageManifest::parse(&dup_comp).is_err());
+        let bad_read = valid.replace("reads = [\"notes\"]", "reads = [\"missing\"]");
+        assert!(PackageManifest::parse(&bad_read).is_err());
+
+        let no_script_cap = valid.replace("[\"resources\", \"template\", \"script\"]", "[\"resources\", \"template\"]");
+        assert!(PackageManifest::parse(&no_script_cap).is_err());
     }
 }

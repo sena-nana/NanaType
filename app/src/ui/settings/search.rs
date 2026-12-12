@@ -616,7 +616,7 @@ const ENTRIES: &[Entry] = &[
         title_key: "settings-subtab-packages",
         hint_key: None,
         subtab_key: Some("settings-subtab-packages"),
-        aliases: "plugin package lua ntpkg 插件 资源包 プラグイン",
+        aliases: "plugin package script js vue ntpkg 插件 资源包 プラグイン",
         page: Page::StreamExtend,
         subtab: 2,
         advanced: false,

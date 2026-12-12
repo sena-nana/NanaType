@@ -48,7 +48,7 @@ pub use params::{
 };
 mod project;
 pub use package::{
-    LuaSpec, PACKAGE_FORMAT, PACKAGE_MANIFEST, PackageCapability, PackageManifest, ScriptSpec,
+    PACKAGE_FORMAT, PACKAGE_MANIFEST, PackageCapability, PackageManifest, ScriptSpec,
     clean_resource_path,
 };
 mod ts_strip;

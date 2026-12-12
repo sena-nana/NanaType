@@ -1887,14 +1887,15 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                 },
                 move |tmpl| {
                     if let Some(tmpl) = tmpl {
-                        let mut next_input = (*ctx_comp.input).clone();
+                        let mut next_input = ctx_comp.input.clone();
                         next_input.template = Arc::new(tmpl.clone());
                         next_input.script_package = Some(pkg_owner.clone());
                         let sub = RenderCtx {
-                            input: Arc::new(next_input),
+                            input: next_input,
                             design_system: ctx_comp.design_system.clone(),
                             materials_enabled: ctx_comp.materials_enabled,
                             dialogue: ctx_comp.dialogue.clone(),
+                            log: ctx_comp.log.clone(),
                             item: ctx_comp.item,
                             key_suffix: ctx_comp.scoped_key(Some(&comp_name)),
                         };
@@ -1935,7 +1936,7 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
             let slots = slots.clone();
             let click_command = actions.get("click").cloned();
             let click_pkg = ctx.input.script_package.clone();
-            let canvas_sig = if *component == nanatype_theme::KitComponent::NanaCanvas {
+            let canvas_sig = if component == nanatype_theme::KitComponent::NanaCanvas {
                 match (ctx.input.script_package.as_deref(), id.as_deref()) {
                     (Some(pkg), Some(cid)) => Some(ctx.input.stage.plugin_canvas_signal(pkg, cid)),
                     _ => None,

@@ -472,18 +472,6 @@ impl SkinRegistry {
                     )]
                 })?;
         }
-        if let Some(entry) = package.entry() {
-            let source = files.read(entry).map_err(diagnostics)?;
-            if source.len() > 128 * 1024
-                || source.first() == Some(&0x1b)
-                || std::str::from_utf8(&source).is_err()
-            {
-                return Err(vec![SkinDiagnostic::error(
-                    "lua.entry",
-                    "plugin entry must be bounded UTF-8 Lua source",
-                )]);
-            }
-        }
         Ok((files, skin))
     }
 
@@ -1072,7 +1060,6 @@ impl SkinRegistry {
             capabilities: vec![PackageCapability::Skin],
             dependencies: BTreeMap::from([(base.into(), parent.meta.version)]),
             catalogue_order: 0,
-            lua: None,
             script: None,
             data: Default::default(),
             created_at: String::new(),

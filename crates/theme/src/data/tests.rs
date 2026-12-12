@@ -356,13 +356,18 @@ fn plugin_access_is_limited_to_declared_reads_of_the_reviewed_snapshot() {
     fs::create_dir_all(&app).unwrap();
     fs::write(
         app.join(PACKAGE_MANIFEST),
-        "format=1\nschema=3\nid='example.app'\nversion='1.0.0'\ncapabilities=['lua','resources']\n\
+        "format=1\nschema=4\nid='example.app'\nversion='1.0.0'\ncapabilities=['template','script','resources']\n\
          [dependencies]\n'example.words'='1.0.0'\n\
-         [lua]\nentry='main.lua'\nreads=['pkg:example.words/common']\n\
+         [script]\nreads=['pkg:example.words/common']\n\
          [data.hidden]\npath='hidden.txt'\nformat='text'\nformat_version=1\nsource='s'\nlicense='l'\n",
     )
     .unwrap();
-    fs::write(app.join("main.lua"), "return {}").unwrap();
+    fs::create_dir_all(app.join("templates")).unwrap();
+    fs::write(
+        app.join("templates/app.vue"),
+        "<script setup>\nimport { useData } from '@nanatype/vue';\nconst d = useData('pkg:example.words/common');\n</script>\n<template><Text id=\"t\">{{ d }}</Text></template>\n",
+    )
+    .unwrap();
     fs::write(app.join("hidden.txt"), "not granted").unwrap();
     let registry = SkinRegistry::new(Some(dir.path().into()), "1.0.0");
     let snapshot =
@@ -423,11 +428,11 @@ fn love_letter_declares_its_stroke_data_with_source_and_license_and_no_script() 
     let registry = SkinRegistry::new(None, "1.0.0");
     let files = registry.package_files("nanatype.love_letter").unwrap();
     let manifest = PackageManifest::read(&*files).unwrap();
-    assert!(manifest.lua.is_none());
+    assert!(manifest.script.is_none());
     assert!(
         !manifest
             .capabilities
-            .contains(&crate::PackageCapability::Lua)
+            .contains(&crate::PackageCapability::Script)
     );
     let (spec, path) = resolve_data(&*files, "strokes").unwrap();
     assert_eq!((spec.format, spec.format_version), (DataFormat::Nthz, 1));

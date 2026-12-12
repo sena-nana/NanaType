@@ -461,7 +461,6 @@ fn main() {
                 .clone(),
         )]),
         catalogue_order: 0,
-        lua: None,
         script: None,
         data: Default::default(),
         created_at: String::new(),

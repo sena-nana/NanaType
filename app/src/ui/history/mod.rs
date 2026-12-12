@@ -87,25 +87,23 @@ fn log_window(
                 }
             });
             widget(Stack::fill_column(0.0))
-                .children((
-                    super::scene::render_scene(super::scene::SceneInput {
-                        stage,
-                        skin,
-                        template: tmpl,
-                        params,
-                        urls: ui.asset_urls.get(),
-                        media: ui.media_scene,
-                        lyrics: ui.lyrics_scene,
-                        display: ui.display,
-                        history: stage.history,
-                        partner: ui.partner_scene,
-                        size: size_sig,
-                        single_line: signal(false),
-                        is_vertical: signal(false),
-                        dialogue_source: crate::ui::dialogue::Source::Display,
-                        script_package: None,
-                    })
-                ))
+                .children(super::scene::render_scene(super::scene::SceneInput {
+                    stage,
+                    skin,
+                    template: tmpl,
+                    params,
+                    urls: ui.asset_urls.get(),
+                    media: ui.media_scene,
+                    lyrics: ui.lyrics_scene,
+                    display: ui.display,
+                    history: stage.history,
+                    partner: ui.partner_scene,
+                    size: size_sig,
+                    single_line: signal(false),
+                    is_vertical: signal(false),
+                    dialogue_source: crate::ui::dialogue::Source::Display,
+                    script_package: None,
+                }))
                 .into_any()
         },
     )

@@ -315,7 +315,7 @@ fn package_row(
                     Cap::Skin => "packages-kind-skin",
                     Cap::Template => "packages-kind-template",
                     Cap::Resources => "packages-kind-resources",
-                    Cap::Lua | Cap::Script => "packages-kind-function",
+                    Cap::Script => "packages-kind-function",
                     Cap::Sounds => "packages-kind-sounds",
                 })))
                 .into_any()
@@ -715,7 +715,7 @@ pub fn settings(ui: Ui) -> AnyView {
         move |(enabled, templates, owners, skin)| {
             let mut views = Vec::new();
             for (tmpl_id, spec) in templates.iter() {
-                if nanatype_theme::builtin_templates().iter().any(|b| b == tmpl_id) {
+                if nanatype_theme::builtin_templates().contains_key(tmpl_id) {
                     continue;
                 }
                 let Some(pkg) = owners.get(tmpl_id) else {
@@ -759,7 +759,7 @@ pub fn settings(ui: Ui) -> AnyView {
         let templates = ui.external_templates.get();
         let owners = ui.external_template_owners.get();
         templates.keys().any(|tmpl_id| {
-            !nanatype_theme::builtin_templates().iter().any(|b| b == tmpl_id)
+            !nanatype_theme::builtin_templates().contains_key(tmpl_id)
                 && owners.get(tmpl_id).is_some_and(|pkg| enabled.contains(pkg))
         })
     };

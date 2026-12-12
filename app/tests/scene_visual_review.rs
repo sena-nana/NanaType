@@ -517,6 +517,7 @@ fn render_all_scenes_for_visual_review() {
                         gap: 8.0,
                         align: AxisAlign::Center,
                         justify: JustifyContent::Start,
+                        wrap: false,
                         children: vec![
                             TemplateNode::Text {
                                 id: Some("eq-title".to_owned()),

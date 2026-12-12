@@ -276,7 +276,7 @@ fn approval_requires_explicit_trust_and_exact_script_and_dependency_content() {
     .unwrap();
     let after = review(&registry, "example.script").unwrap();
     assert!(
-        after.source.contains("while true"),
+        after.source.contains("while (true)"),
         "reviewing a script must never execute it"
     );
     assert!(!approval_matches(&after, Some(&approval)));

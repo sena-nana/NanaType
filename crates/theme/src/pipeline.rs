@@ -1,6 +1,6 @@
 //! Declarative host processing. Registered processors turn declared data and
 //! explicit render context into material textures and uniforms; there are no
-//! expressions, dynamic parsers or scripts, and nothing here starts Lua.
+//! expressions, dynamic parsers or scripts, and nothing here starts scripts.
 use crate::{DataFormat, LoadedData, Skin, SkinDiagnostic, SkinFiles};
 use serde::{Deserialize, Serialize};
 use std::{
