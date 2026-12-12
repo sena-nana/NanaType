@@ -1166,7 +1166,7 @@ defineMeta({
         ext.insert("ext.strict_kit".to_owned(), compiled.spec);
 
         let registry = SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
-        let halo = registry.load("nanatype.halo").unwrap().skin;
+        let subtitle = registry.load("nanatype.subtitle").unwrap().skin;
 
         let mut settings = Settings::default();
         settings.overlays.custom.push(SceneOverlayConfig {
@@ -1176,13 +1176,13 @@ defineMeta({
             ..Default::default()
         });
 
-        let ui = Ui::new(Arc::new(settings), halo.clone(), Locale::EnUs);
+        let ui = Ui::new(Arc::new(settings), subtitle.clone(), Locale::EnUs);
         ui.external_templates.set(Arc::new(ext));
         ui.media
             .skins
             .set(Arc::new(crate::ui::skin_rows(&registry, Locale::EnUs)));
 
-        let tmpl_opts = custom_overlay_template_options(ui, &halo, false, Locale::EnUs);
+        let tmpl_opts = custom_overlay_template_options(ui, &subtitle, false, Locale::EnUs);
         let strict_opt = tmpl_opts
             .iter()
             .find(|o| &*o.value == "ext.strict_kit")

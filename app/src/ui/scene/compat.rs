@@ -389,7 +389,7 @@ defineMeta({
 </script>
 <template>
   <NanaCard>
-    <NanaBadge label="LIVE" />
+    <NanaProgress :value="0.5" />
   </NanaCard>
 </template>
 "#;
@@ -398,18 +398,19 @@ defineMeta({
         external.insert("ext.compat_card".to_owned(), compiled.spec.clone());
 
         let registry = SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
-        let halo = registry.load("nanatype.halo").unwrap().skin;
-        // `nanatype.halo` does not declare `[skin.kit]` components yet.
-        assert!(!halo.provided_components.contains_key(&KitComponent::NanaCard));
+        let subtitle = registry.load("nanatype.subtitle").unwrap().skin;
+        // `nanatype.subtitle` only imports dialogue/badge kit components and omits card/progress.
+        assert!(!subtitle.provided_components.contains_key(&KitComponent::NanaCard));
+        assert!(!subtitle.provided_components.contains_key(&KitComponent::NanaProgress));
 
-        let compat = check_skin_template(&halo, &compiled.spec);
+        let compat = check_skin_template(&subtitle, &compiled.spec);
         assert!(!compat.compatible);
         assert!(compat.missing_components.contains(&KitComponent::NanaCard));
-        assert!(compat.missing_components.contains(&KitComponent::NanaBadge));
+        assert!(compat.missing_components.contains(&KitComponent::NanaProgress));
 
         let short = format_compat_short(&compat, Locale::EnUs).unwrap();
         assert!(short.contains("NanaCard"));
-        assert!(short.contains("NanaBadge"));
+        assert!(short.contains("NanaProgress"));
 
         let full = format_compat_reason("ext.compat_card", &compat, Locale::ZhCn).unwrap();
         assert!(full.contains("NanaCard"));
@@ -422,7 +423,7 @@ defineMeta({
             template: "ext.compat_card".into(),
             ..Default::default()
         });
-        let issues = check_skin_against_active_overlays(&halo, &settings, Some(&external));
+        let issues = check_skin_against_active_overlays(&subtitle, &settings, Some(&external));
         assert_eq!(issues.len(), 1);
         assert_eq!(issues[0].template_id, "ext.compat_card");
         assert!(!issues[0].compat.compatible);
@@ -464,7 +465,7 @@ kind = "column"
 
         let reg = SkinRegistry::new(Some(tmp.clone()), env!("CARGO_PKG_VERSION"));
         assert_eq!(reg.template_packages().len(), 2);
-        let diags = check_package_diagnostics(&reg, &halo, &settings, None, Locale::EnUs);
+        let diags = check_package_diagnostics(&reg, &subtitle, &settings, None, Locale::EnUs);
         let bad_msgs = diags
             .get("user.bad_override")
             .expect("validate_override_params failure should surface");
