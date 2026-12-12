@@ -435,3 +435,20 @@ radius_lg = 26.0
 entrance = "fade"
 entrance_ms = 180
 transition_ms = 220
+[skin.kit]
+version = 1
+import = [
+    "nana_frame",
+    "nana_panel",
+    "nana_card",
+    "nana_badge",
+    "nana_progress",
+    "nana_divider",
+    "nana_avatar",
+    "nana_header",
+    "nana_list_item",
+    "nana_alert",
+    "nana_stat",
+    "nana_dialogue",
+    "nana_canvas",
+]

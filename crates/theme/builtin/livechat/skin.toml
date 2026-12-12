@@ -674,3 +674,18 @@ period_s = 16.0
 source = "artwork.wgsl"
 static_fallback = true
 textures = []
+
+[skin.kit]
+version = 1
+import = [
+    "nana_frame",
+    "nana_panel",
+    "nana_card",
+    "nana_badge",
+    "nana_progress",
+    "nana_divider",
+    "nana_avatar",
+    "nana_header",
+    "nana_list_item",
+    "nana_alert",
+]

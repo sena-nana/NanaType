@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 use std::sync::OnceLock;
 
+#[cfg(test)]
 use nanatype_model::ParamValue;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -2463,6 +2464,80 @@ pub(crate) fn prepare_template_tables(
     if errors.is_empty() { Ok(out) } else { Err(errors) }
 }
 
+/// Compile all `templates/*.vue` files found in `files` and insert them into `dest`.
+pub(crate) fn load_vue_templates_into(
+    files: &dyn crate::SkinFiles,
+    dest: &mut BTreeMap<String, TemplateSpec>,
+    diags: &mut Vec<SkinDiagnostic>,
+) {
+    let mut vue_paths: Vec<String> = files
+        .list()
+        .into_iter()
+        .filter(|p| p.starts_with("templates/") && p.ends_with(".vue"))
+        .collect();
+    if vue_paths.is_empty() {
+        return;
+    }
+    vue_paths.sort();
+
+    let script_policy = files
+        .cached_package_manifest()
+        .cloned()
+        .or_else(|| PackageManifest::read(files).ok())
+        .map_or(crate::vue_sfc::ScriptPolicy::DeclarativeOnly, |m| {
+            if m.capabilities.contains(&PackageCapability::Script) {
+                crate::vue_sfc::ScriptPolicy::AllowRuntime
+            } else {
+                crate::vue_sfc::ScriptPolicy::DeclarativeOnly
+            }
+        });
+
+    for path in vue_paths {
+        let Some(stem) = path
+            .strip_prefix("templates/")
+            .and_then(|s| s.strip_suffix(".vue"))
+        else {
+            continue;
+        };
+        let id = stem.to_owned();
+        if dest.contains_key(&id) {
+            diags.push(SkinDiagnostic::error(
+                path.clone(),
+                format!("duplicate template id `{id}` (already defined in manifest)"),
+            ));
+            continue;
+        }
+        let bytes = match files.read(&path) {
+            Ok(b) => b,
+            Err(e) => {
+                diags.push(SkinDiagnostic::error(path, e.to_string()));
+                continue;
+            }
+        };
+        if bytes.len() as u64 > MAX_TEMPLATES_MANIFEST_BYTES {
+            diags.push(SkinDiagnostic::error(
+                path,
+                "template SFC exceeds 512 KiB",
+            ));
+            continue;
+        }
+        let text = match String::from_utf8(bytes) {
+            Ok(t) => t,
+            Err(_) => {
+                diags.push(SkinDiagnostic::error(path, "template SFC is not UTF-8"));
+                continue;
+            }
+        };
+        match crate::vue_sfc::compile_sfc_with_policy(&path, &text, script_policy) {
+            Ok(compiled) => {
+                diags.extend(compiled.diagnostics);
+                dest.insert(id, compiled.spec);
+            }
+            Err(mut errs) => diags.append(&mut errs),
+        }
+    }
+}
+
 /// Load and validate a template bundle from `templates.toml` and/or `templates/*.vue`.
 pub fn load_templates_bundle(files: &dyn crate::SkinFiles) -> Result<TemplateBundle, Vec<SkinDiagnostic>> {
     let mut bundle = if files.exists(TEMPLATES_MANIFEST) {
@@ -2495,70 +2570,8 @@ pub fn load_templates_bundle(files: &dyn crate::SkinFiles) -> Result<TemplateBun
         }
     };
 
-    let script_policy = files
-        .cached_package_manifest()
-        .cloned()
-        .or_else(|| PackageManifest::read(files).ok())
-        .map_or(crate::vue_sfc::ScriptPolicy::DeclarativeOnly, |m| {
-            if m.capabilities.contains(&PackageCapability::Script) {
-                crate::vue_sfc::ScriptPolicy::AllowRuntime
-            } else {
-                crate::vue_sfc::ScriptPolicy::DeclarativeOnly
-            }
-        });
-
-    let mut vue_paths: Vec<String> = files
-        .list()
-        .into_iter()
-        .filter(|p| p.starts_with("templates/") && p.ends_with(".vue"))
-        .collect();
-    vue_paths.sort();
-
     let mut diags = Vec::new();
-    for path in vue_paths {
-        let Some(stem) = path
-            .strip_prefix("templates/")
-            .and_then(|s| s.strip_suffix(".vue"))
-        else {
-            continue;
-        };
-        let id = stem.to_owned();
-        if bundle.templates.contains_key(&id) {
-            diags.push(SkinDiagnostic::error(
-                path.clone(),
-                format!("duplicate template id `{id}` (already defined in templates.toml)"),
-            ));
-            continue;
-        }
-        let bytes = match files.read(&path) {
-            Ok(b) => b,
-            Err(e) => {
-                diags.push(SkinDiagnostic::error(path, e.to_string()));
-                continue;
-            }
-        };
-        if bytes.len() as u64 > MAX_TEMPLATES_MANIFEST_BYTES {
-            diags.push(SkinDiagnostic::error(
-                path,
-                "template SFC exceeds 512 KiB",
-            ));
-            continue;
-        }
-        let text = match String::from_utf8(bytes) {
-            Ok(t) => t,
-            Err(_) => {
-                diags.push(SkinDiagnostic::error(path, "template SFC is not UTF-8"));
-                continue;
-            }
-        };
-        match crate::vue_sfc::compile_sfc_with_policy(&path, &text, script_policy) {
-            Ok(compiled) => {
-                diags.extend(compiled.diagnostics);
-                bundle.templates.insert(id, compiled.spec);
-            }
-            Err(mut errs) => diags.append(&mut errs),
-        }
-    }
+    load_vue_templates_into(files, &mut bundle.templates, &mut diags);
 
     if bundle.templates.is_empty() && diags.is_empty() {
         diags.push(SkinDiagnostic::error(
@@ -3527,6 +3540,7 @@ fn in_range(v: f32, lo: f32, hi: f32) -> bool {
     v.is_finite() && (lo..=hi).contains(&v)
 }
 
+#[cfg(test)]
 fn l10n(zh: &str, en: &str) -> Localized {
     let mut m = Localized::new();
     m.insert("zh-CN".into(), zh.into());
@@ -3534,13 +3548,21 @@ fn l10n(zh: &str, en: &str) -> Localized {
     m
 }
 
+include!(concat!(env!("OUT_DIR"), "/builtin_templates.rs"));
+
 /// Built-in universal scene templates (`nanatype.dialogue`, `nanatype.history`,
-/// `nanatype.danmaku`,
-/// `nanatype.lyrics`, `nanatype.now_playing`), skin-agnostic and styled by the
-/// active skin's [`DesignSystem`].
+/// `nanatype.danmaku`, `nanatype.lyrics`, `nanatype.now_playing`, and all
+/// stream/widget overlays), precompiled at build time from `templates/*.vue`
+/// with zero runtime `.vue` parsing overhead.
 pub fn builtin_templates() -> &'static BTreeMap<String, TemplateSpec> {
     static TEMPLATES: OnceLock<BTreeMap<String, TemplateSpec>> = OnceLock::new();
-    TEMPLATES.get_or_init(|| {
+    TEMPLATES.get_or_init(precompiled_builtin_templates)
+}
+
+/// Legacy TOML and hand-built definitions kept during Wave 2a for golden
+/// equivalence verification (deleted in Wave 2b).
+#[cfg(test)]
+pub(crate) fn legacy_builtin_templates() -> BTreeMap<String, TemplateSpec> {
         let mut map = BTreeMap::new();
         map.insert(TEMPLATE_DIALOGUE.into(), builtin_dialogue_template());
         map.insert(TEMPLATE_HISTORY.into(), builtin_history_template());
@@ -3599,15 +3621,16 @@ pub fn builtin_templates() -> &'static BTreeMap<String, TemplateSpec> {
             spec.refresh_static_usage();
         }
         map
-    })
 }
 
 /// A built-in template written in the same TOML a template package uses.
+#[cfg(test)]
 fn builtin_toml_template(text: &str) -> TemplateSpec {
     crate::template_params::parse(toml::from_str(text).expect("built-in template TOML parses"))
         .expect("built-in template parses")
 }
 
+#[cfg(test)]
 fn builtin_dialogue_template() -> TemplateSpec {
     dialogue_box_template(
         l10n("对话框", "Dialogue"),
@@ -3617,6 +3640,7 @@ fn builtin_dialogue_template() -> TemplateSpec {
     )
 }
 
+#[cfg(test)]
 fn builtin_history_template() -> TemplateSpec {
     message_log_template(
         l10n("历史记录", "History"),
@@ -3626,6 +3650,7 @@ fn builtin_history_template() -> TemplateSpec {
     )
 }
 
+#[cfg(test)]
 fn builtin_danmaku_template() -> TemplateSpec {
     message_log_template(
         l10n("弹幕", "Danmaku"),
@@ -3800,6 +3825,7 @@ pub(crate) fn message_log_template(
     }
 }
 
+#[cfg(test)]
 fn builtin_lyrics_template() -> TemplateSpec {
     let mut params = BTreeMap::new();
     params.insert(
@@ -4008,6 +4034,7 @@ fn builtin_lyrics_template() -> TemplateSpec {
     }
 }
 
+#[cfg(test)]
 fn builtin_now_playing_template() -> TemplateSpec {
     let mut params = BTreeMap::new();
     params.insert(
@@ -4476,12 +4503,23 @@ mod tests {
 
     #[test]
     fn template_node_toml_roundtrip_all_variants() {
-        let bundle = TemplateBundle {
-            templates: builtin_templates().clone(),
+        let legacy_bundle = TemplateBundle {
+            templates: legacy_builtin_templates(),
         };
-        let encoded = toml::to_string(&bundle).unwrap();
+        let encoded = toml::to_string(&legacy_bundle).unwrap();
         let decoded: TemplateBundle = toml::from_str(&encoded).unwrap();
-        assert_eq!(bundle, decoded);
+        assert_eq!(legacy_bundle, decoded);
+
+        let mut vue_templates = builtin_templates().clone();
+        for spec in vue_templates.values_mut() {
+            spec.typed_param_binding = None;
+        }
+        let vue_bundle = TemplateBundle {
+            templates: vue_templates,
+        };
+        let vue_encoded = toml::to_string(&vue_bundle).unwrap();
+        let vue_decoded: TemplateBundle = toml::from_str(&vue_encoded).unwrap();
+        assert_eq!(vue_bundle, vue_decoded);
     }
 
     #[test]
@@ -4587,5 +4625,192 @@ mod tests {
         let mut diags = Vec::new();
         validate_template("test.bad", &bad, &BTreeMap::new(), &mut diags);
         assert!(diags.len() >= 5, "expected 5 errors, got: {diags:?}");
+    }
+
+    #[test]
+    fn precompiled_builtin_templates_match_vue_sfc_compiler_exactly() {
+        let builtins = builtin_templates();
+        assert_eq!(builtins.len(), 17);
+
+        let files: [(&str, &str, &str); 17] = [
+            (TEMPLATE_DIALOGUE, "dialogue.vue", include_str!("../templates/dialogue.vue")),
+            (TEMPLATE_HISTORY, "history.vue", include_str!("../templates/history.vue")),
+            (TEMPLATE_DANMAKU, "danmaku.vue", include_str!("../templates/danmaku.vue")),
+            (TEMPLATE_LYRICS, "lyrics.vue", include_str!("../templates/lyrics.vue")),
+            (TEMPLATE_NOW_PLAYING, "now_playing.vue", include_str!("../templates/now_playing.vue")),
+            (TEMPLATE_CAPTIONS, "captions.vue", include_str!("../templates/captions.vue")),
+            (TEMPLATE_CLOCK, "clock.vue", include_str!("../templates/clock.vue")),
+            (TEMPLATE_COUNTDOWN, "countdown.vue", include_str!("../templates/countdown.vue")),
+            (TEMPLATE_COUNTER, "counter.vue", include_str!("../templates/counter.vue")),
+            (TEMPLATE_GIFT_ALERT, "gift_alert.vue", include_str!("../templates/gift_alert.vue")),
+            (TEMPLATE_GOAL_BAR, "goal_bar.vue", include_str!("../templates/goal_bar.vue")),
+            (TEMPLATE_SONG_QUEUE, "song_queue.vue", include_str!("../templates/song_queue.vue")),
+            (TEMPLATE_SUPERCHAT_BOARD, "superchat_board.vue", include_str!("../templates/superchat_board.vue")),
+            (TEMPLATE_SUPPORTERS, "supporters.vue", include_str!("../templates/supporters.vue")),
+            (TEMPLATE_TICKER, "ticker.vue", include_str!("../templates/ticker.vue")),
+            (TEMPLATE_TODO, "todo.vue", include_str!("../templates/todo.vue")),
+            (TEMPLATE_VOTE, "vote.vue", include_str!("../templates/vote.vue")),
+        ];
+
+        for (id, file, src) in files {
+            let compiled = crate::vue_sfc::compile_sfc(file, src)
+                .unwrap_or_else(|e| panic!("{file} compile_sfc error: {e:?}"));
+            let precompiled = builtins
+                .get(id)
+                .unwrap_or_else(|| panic!("missing precompiled {id}"));
+            assert_eq!(
+                precompiled, &compiled.spec,
+                "{id}: OUT_DIR precompiled spec drifted from compile_sfc"
+            );
+            assert!(
+                !precompiled.used_components.is_empty(),
+                "{id}: expected at least one Skin Kit v1 component"
+            );
+        }
+    }
+
+    #[test]
+    fn builtin_templates_golden_equivalence_with_legacy() {
+        let current = builtin_templates();
+        let legacy = legacy_builtin_templates();
+        assert_eq!(current.len(), legacy.len());
+        assert_eq!(
+            current.keys().collect::<Vec<_>>(),
+            legacy.keys().collect::<Vec<_>>()
+        );
+
+        for (id, leg) in &legacy {
+            let cur = current.get(id).expect("matching id in builtin_templates");
+            assert_eq!(cur.default_size, leg.default_size, "{id}: default_size");
+            assert_eq!(cur.overscan, leg.overscan, "{id}: overscan");
+            assert_eq!(cur.supports_vertical, leg.supports_vertical, "{id}: supports_vertical");
+
+            // Params: exact keys, types, defaults, bounds, options.
+            assert_eq!(
+                cur.params.keys().collect::<Vec<_>>(),
+                leg.params.keys().collect::<Vec<_>>(),
+                "{id}: param keys"
+            );
+            for (pid, leg_p) in &leg.params {
+                let cur_p = &cur.params[pid];
+                assert_eq!(cur_p.kind, leg_p.kind, "{id}.{pid}: kind");
+                assert_eq!(cur_p.default, leg_p.default, "{id}.{pid}: default");
+                assert_eq!(cur_p.min, leg_p.min, "{id}.{pid}: min");
+                assert_eq!(cur_p.max, leg_p.max, "{id}.{pid}: max");
+                assert_eq!(cur_p.step, leg_p.step, "{id}.{pid}: step");
+                assert_eq!(cur_p.allow_empty, leg_p.allow_empty, "{id}.{pid}: allow_empty");
+                assert_eq!(
+                    cur_p.options.iter().map(|o| &o.id).collect::<Vec<_>>(),
+                    leg_p.options.iter().map(|o| &o.id).collect::<Vec<_>>(),
+                    "{id}.{pid}: enum options"
+                );
+            }
+
+            // Presets: exact keys and values.
+            assert_eq!(
+                cur.presets.keys().collect::<Vec<_>>(),
+                leg.presets.keys().collect::<Vec<_>>(),
+                "{id}: preset keys"
+            );
+            for (pr_id, leg_pr) in &leg.presets {
+                let cur_pr = &cur.presets[pr_id];
+                assert_eq!(cur_pr.values, leg_pr.values, "{id}.presets.{pr_id}: values");
+            }
+
+            // Static namespaces: all 14 non-opaque templates match; dialogue/history/danmaku gain
+            // explicit namespaces in their Vue SFC representations.
+            if !matches!(id.as_str(), TEMPLATE_DIALOGUE | TEMPLATE_HISTORY | TEMPLATE_DANMAKU) {
+                assert_eq!(
+                    cur.used_namespaces, leg.used_namespaces,
+                    "{id}: used_namespaces"
+                );
+            }
+            assert!(!cur.used_components.is_empty(), "{id}: used_components");
+        }
+    }
+
+    #[test]
+    fn all_28_builtin_skins_validate_kit_compatibility_and_overrides() {
+        let registry = crate::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        let entries = registry.entries();
+        assert_eq!(entries.len(), 28, "expected all 28 built-in skins");
+        assert!(
+            registry.template_packages().is_empty(),
+            "skin-only overrides in night/parchment must not register as external template packages"
+        );
+
+        let builtins = builtin_templates();
+        let specialized = [
+            "nanatype.subtitle",
+            "nanatype.adv",
+            "nanatype.livechat",
+            "nanatype.echo_void",
+        ];
+
+        for entry in entries {
+            let loaded = registry
+                .load(&entry.id)
+                .unwrap_or_else(|e| panic!("failed to load {}: {e:?}", entry.id));
+            let skin = &loaded.skin;
+            assert!(
+                skin.skin_kit.is_some(),
+                "{}: missing explicit [skin.kit]",
+                entry.id
+            );
+
+            if !specialized.contains(&entry.id.as_str()) {
+                assert_eq!(
+                    skin.provided_components.len(),
+                    KitComponent::ALL.len(),
+                    "{}: general skin must support all 13 Skin Kit v1 components",
+                    entry.id
+                );
+                for (tmpl_id, spec) in builtins {
+                    let compat = crate::check_skin_template_compat(skin, &spec.used_components);
+                    assert!(
+                        compat.compatible,
+                        "{} should be compatible with {tmpl_id}, got {:?}",
+                        entry.id, compat.reasons
+                    );
+                }
+            }
+        }
+
+        // Purpose-built specialized skins validate meaningfully.
+        let subtitle = registry.load("nanatype.subtitle").unwrap().skin;
+        assert!(crate::check_skin_template_compat(&subtitle, &builtins[TEMPLATE_DIALOGUE].used_components).compatible);
+        let sub_np = crate::check_skin_template_compat(&subtitle, &builtins[TEMPLATE_NOW_PLAYING].used_components);
+        assert!(!sub_np.compatible);
+        assert!(!sub_np.missing_components.is_empty());
+
+        let adv = registry.load("nanatype.adv").unwrap().skin;
+        assert!(crate::check_skin_template_compat(&adv, &builtins[TEMPLATE_DIALOGUE].used_components).compatible);
+        assert!(!crate::check_skin_template_compat(&adv, &builtins[TEMPLATE_VOTE].used_components).compatible);
+
+        let livechat = registry.load("nanatype.livechat").unwrap().skin;
+        assert!(crate::check_skin_template_compat(&livechat, &builtins[TEMPLATE_DANMAKU].used_components).compatible);
+        assert!(crate::check_skin_template_compat(&livechat, &builtins[TEMPLATE_SUPERCHAT_BOARD].used_components).compatible);
+        assert!(!crate::check_skin_template_compat(&livechat, &builtins[TEMPLATE_DIALOGUE].used_components).compatible);
+
+        let echo_void = registry.load("nanatype.echo_void").unwrap().skin;
+        assert!(crate::check_skin_template_compat(&echo_void, &builtins[TEMPLATE_DIALOGUE].used_components).compatible);
+        assert!(!crate::check_skin_template_compat(&echo_void, &builtins[TEMPLATE_TODO].used_components).compatible);
+
+        // Night & Parchment custom now_playing.vue overrides + custom kit styling.
+        let night = registry.load("nanatype.night").unwrap().skin;
+        let parchment = registry.load("nanatype.parchment").unwrap().skin;
+        let celestial = registry.load("nanatype.celestial").unwrap().skin;
+        assert!(night.provided_components[&KitComponent::NanaFrame].surface.glow.is_some());
+        assert!(celestial.provided_components[&KitComponent::NanaFrame].surface.inner_border_width > 0.0);
+
+        for (id, skin) in [("night", &night), ("parchment", &parchment)] {
+            let np = resolve_template(TEMPLATE_NOW_PLAYING, skin, None).unwrap();
+            assert!(np.from_skin_override, "{id} should override now_playing");
+            assert!(!np.spec.used_components.is_empty(), "{id} override should use Kit components");
+            crate::validate_override_params(&builtins[TEMPLATE_NOW_PLAYING].params, &np.spec.params)
+                .unwrap_or_else(|e| panic!("{id} override params invalid: {e:?}"));
+            let compat = crate::check_skin_template_compat(skin, &np.spec.used_components);
+            assert!(compat.compatible, "{id} override compat failed: {:?}", compat.reasons);
+        }
     }
 }

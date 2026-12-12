@@ -221,3 +221,10 @@ radius = 4.0
 padding = [12.0, 6.0]
 icon = "♥"
 badge = { color = "#ffd27f", text_color = "#1e1e22", radius = 3.0 }
+
+[skin.kit]
+version = 1
+import = [
+    "nana_dialogue",
+    "nana_badge",
+]

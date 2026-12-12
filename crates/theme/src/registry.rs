@@ -648,11 +648,18 @@ impl SkinRegistry {
             let files = builtin_files(b);
             if let Ok(package) = PackageManifest::read(&*files) {
                 if package.capabilities.contains(&PackageCapability::Template) {
-                    templates.push(self.read_template_bundle(
+                    let has_skin = package.capabilities.contains(&PackageCapability::Skin);
+                    let entry = self.read_template_bundle(
                         package.meta.id.clone(),
                         SkinOrigin::Builtin,
                         files.clone(),
-                    ));
+                    );
+                    if !has_skin
+                        || !entry.errors.is_empty()
+                        || entry.templates.values().any(|t| t.overrides.is_none())
+                    {
+                        templates.push(entry);
+                    }
                 }
                 packages.push((package, SkinOrigin::Builtin));
             }
@@ -723,11 +730,17 @@ impl SkinRegistry {
                     entries.push(self.describe(id.clone(), files.clone(), origin.clone()));
                 }
                 if has_templates {
-                    templates.push(self.read_template_bundle(
+                    let entry = self.read_template_bundle(
                         id.clone(),
                         origin.clone(),
                         files.clone(),
-                    ));
+                    );
+                    if !has_skin
+                        || !entry.errors.is_empty()
+                        || entry.templates.values().any(|t| t.overrides.is_none())
+                    {
+                        templates.push(entry);
+                    }
                 }
                 if has_sounds {
                     let (pack, errors) = match self.read_sound_pack(files) {

@@ -476,3 +476,48 @@ params = [1.0, 0.0, 1.0, 1.0]
 period_s = 16.0
 source = "artwork.wgsl"
 static_fallback = true
+[skin.kit]
+version = 1
+import = [
+    "nana_frame",
+    "nana_panel",
+    "nana_card",
+    "nana_badge",
+    "nana_progress",
+    "nana_divider",
+    "nana_avatar",
+    "nana_header",
+    "nana_list_item",
+    "nana_alert",
+    "nana_stat",
+    "nana_dialogue",
+    "nana_canvas",
+]
+[components.nana_frame.surface]
+color = "#1b1638f2"
+border_color = "#c9a35a"
+border_width = 1.5
+inner_border_color = "#e7cc94aa"
+inner_border_width = 0.8
+glow = "#c9a35a44"
+glow_blur = 8.0
+radius = 16.0
+
+[components.nana_panel.surface]
+color = "#1b1638eb"
+border_color = "#c9a35a"
+border_width = 1.2
+inner_border_color = "#e7cc9480"
+inner_border_width = 0.6
+radius = 14.0
+
+[components.nana_card.surface]
+color = "#221848f0"
+border_color = "#c9a35a"
+border_width = 1.0
+inner_border_color = "#e7cc9466"
+inner_border_width = 0.5
+radius = 12.0
+
+[components.nana_divider.surface]
+color = "#c9a35a"

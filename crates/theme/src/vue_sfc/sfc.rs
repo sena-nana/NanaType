@@ -429,13 +429,13 @@ fn find_matching_template_close(source: &str, open_end: usize) -> Option<(usize,
     let mut i = open_end;
 
     while i < bytes.len() {
-        if source[i..].starts_with("<!--") {
-            let rel = source[i + 4..].find("-->")?;
-            i = i + 4 + rel + 3;
-            continue;
-        }
         if bytes[i] != b'<' {
             i += 1;
+            continue;
+        }
+        if bytes[i..].starts_with(b"<!--") {
+            let rel = source[i + 4..].find("-->")?;
+            i = i + 4 + rel + 3;
             continue;
         }
         if source[i..].starts_with("</template") {
@@ -493,13 +493,13 @@ fn find_raw_block_close(
     let mut i = open_end;
 
     while i < bytes.len() {
-        if js_strings && source[i..].starts_with("//") {
+        if js_strings && bytes[i..].starts_with(b"//") {
             while i < bytes.len() && bytes[i] != b'\n' {
                 i += 1;
             }
             continue;
         }
-        if source[i..].starts_with("/*") {
+        if bytes[i..].starts_with(b"/*") {
             if let Some(rel) = source[i + 2..].find("*/") {
                 i = i + 2 + rel + 2;
                 continue;

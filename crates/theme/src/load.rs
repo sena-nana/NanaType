@@ -439,6 +439,16 @@ fn standalone_manifest_inner(skin: &Skin, include_meta: bool) -> Result<Table, t
         skin_tbl.insert("kit".into(), kit_val);
         table.insert("skin".into(), Value::Table(skin_tbl));
     }
+    if !skin.vue_template_ids.is_empty()
+        && let Some(Value::Table(tmpls)) = table.get_mut("templates")
+    {
+        for id in &skin.vue_template_ids {
+            tmpls.remove(id);
+        }
+        if tmpls.is_empty() {
+            table.remove("templates");
+        }
+    }
     prune(&mut table, &DEFAULT_TABLE);
     Ok(table)
 }
@@ -694,6 +704,14 @@ fn load_impl(
     } else {
         Arc::new(LayeredFiles { layers })
     };
+    let before_keys: std::collections::BTreeSet<String> =
+        skin.templates.keys().cloned().collect();
+    crate::template::load_vue_templates_into(&*files, &mut skin.templates, &mut diagnostics);
+    for k in skin.templates.keys() {
+        if !before_keys.contains(k) {
+            skin.vue_template_ids.insert(k.clone());
+        }
+    }
     validate_values(&skin, app_version, &mut diagnostics);
     validate_files(&skin, &*files, &mut diagnostics);
     crate::params::finish(&mut skin, sites, app_version, &mut diagnostics);

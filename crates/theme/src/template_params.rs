@@ -216,6 +216,7 @@ pub(crate) fn prepare(table: &mut Table) -> Result<Option<TemplateParamBinding>,
 }
 
 /// Parse one template from its table, placeholders and all.
+#[cfg(test)]
 pub(crate) fn parse(mut table: Table) -> Result<TemplateSpec, String> {
     let binding = prepare(&mut table)?;
     let mut spec: TemplateSpec = Value::Table(table)

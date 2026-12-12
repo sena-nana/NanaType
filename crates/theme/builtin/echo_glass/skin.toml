@@ -711,3 +711,20 @@ text_color = "#ffffff"
 name_color = "#ffffff"
 icon_color = "#ffffff"
 badge = { color = "#ffffff", text_color = "#1a62be", radius = 999.0 }
+[skin.kit]
+version = 1
+import = [
+    "nana_frame",
+    "nana_panel",
+    "nana_card",
+    "nana_badge",
+    "nana_progress",
+    "nana_divider",
+    "nana_avatar",
+    "nana_header",
+    "nana_list_item",
+    "nana_alert",
+    "nana_stat",
+    "nana_dialogue",
+    "nana_canvas",
+]

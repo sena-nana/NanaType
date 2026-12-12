@@ -879,9 +879,24 @@ fn compile_concrete_element(
             }
         }
         "marquee" => {
-            let speed = parse_f32_attr(attrs, "speed").unwrap_or(60.0);
+            let speed = resolve_f32_or_param(
+                attrs,
+                "speed",
+                None,
+                ParamField::MarqueeSpeed,
+                node_path,
+                ctx,
+            )
+            .unwrap_or(60.0);
             let gap = parse_f32_attr(attrs, "gap").or(style.gap).unwrap_or(48.0);
-            let reverse = has_bool_attr(attrs, "reverse");
+            let reverse = resolve_bool_or_param(
+                attrs,
+                "reverse",
+                ParamField::MarqueeReverse,
+                node_path,
+                ctx,
+            )
+            .unwrap_or(false);
             let compiled_children = compile_sibling_list(children, loop_alias, node_path, true, ctx);
             TemplateNode::Marquee {
                 id,

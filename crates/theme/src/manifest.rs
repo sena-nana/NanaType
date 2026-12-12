@@ -2,7 +2,7 @@
 //! what differs from its `base`. Inheritance is a deep merge of TOML tables
 //! before this schema is applied (see [`crate::load`]).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use nanatype_model::{EntranceKind, Overflow, Rgba8};
 use nanatype_playback::{PacingParams, PunctPauses, TypingSoundRule};
@@ -2029,6 +2029,9 @@ pub struct Skin {
     /// Resolved Skin Kit components (only explicitly imported, overridden, or inherited).
     #[serde(skip)]
     pub provided_components: BTreeMap<crate::KitComponent, crate::KitComponentStyle>,
+    /// Template IDs loaded from `templates/*.vue` (kept as files on export, not serialized into `skin.toml`).
+    #[serde(skip)]
+    pub(crate) vue_template_ids: BTreeSet<String>,
 }
 
 impl Skin {
