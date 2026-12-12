@@ -183,7 +183,6 @@ pub fn compile_template(
         used_components: Vec::new(),
         used_namespaces: Vec::new(),
         used_state_keys: Vec::new(),
-        param_binding: None,
         typed_param_binding: (!ctx.sites.is_empty()).then(|| {
             Arc::new(TypedParamBinding {
                 sites: ctx.sites,

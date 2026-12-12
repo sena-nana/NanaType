@@ -2150,7 +2150,6 @@ fn emit_builder_fn(fn_name: &str, spec: &CompiledSpec, out: &mut String) {
         .collect();
     let _ = writeln!(out, "        used_namespaces: vec![{}],", nss.join(", "));
     out.push_str("        used_state_keys: Vec::new(),\n");
-    out.push_str("        param_binding: None,\n");
     if spec.sites.is_empty() {
         out.push_str("        typed_param_binding: None,\n");
     } else {

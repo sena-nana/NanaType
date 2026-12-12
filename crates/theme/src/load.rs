@@ -439,16 +439,6 @@ fn standalone_manifest_inner(skin: &Skin, include_meta: bool) -> Result<Table, t
         skin_tbl.insert("kit".into(), kit_val);
         table.insert("skin".into(), Value::Table(skin_tbl));
     }
-    if !skin.vue_template_ids.is_empty()
-        && let Some(Value::Table(tmpls)) = table.get_mut("templates")
-    {
-        for id in &skin.vue_template_ids {
-            tmpls.remove(id);
-        }
-        if tmpls.is_empty() {
-            table.remove("templates");
-        }
-    }
     prune(&mut table, &DEFAULT_TABLE);
     Ok(table)
 }
@@ -473,10 +463,10 @@ fn unknown_keys(raw: &Table, known: &Table, prefix: &str, out: &mut Vec<SkinDiag
         if prefix.is_empty()
             && matches!(
                 key.as_str(),
-                "design_system" | "templates" | "skin" | "components"
+                "design_system" | "skin" | "components"
             )
         {
-            // Schema 4 `design_system`, `templates`, `skin`, and `components` are parsed and
+            // Schema 4 `design_system`, `skin`, and `components` are parsed and
             // validated directly into typed IR structs; skipping table-diff avoids
             // false-positive warnings on optional fields.
             continue;
@@ -629,13 +619,6 @@ fn load_impl(
     let parsed_skin_kit = crate::skin_kit::extract_skin_kit_table(&mut merged, &mut diagnostics);
     let explicit_components =
         crate::skin_kit::extract_components_table(&mut merged, &mut diagnostics);
-    let template_bindings = match crate::template::prepare_template_tables(&mut merged, MANIFEST) {
-        Ok(b) => b,
-        Err(mut errors) => {
-            diagnostics.append(&mut errors);
-            return Err(diagnostics);
-        }
-    };
     let mut skin: Skin = match Value::Table(merged).try_into() {
         Ok(skin) => skin,
         Err(e) => {
@@ -652,11 +635,6 @@ fn load_impl(
             return Err(vec![diag]);
         }
     };
-    for (id, b) in template_bindings {
-        if let Some(t) = skin.templates.get_mut(&id) {
-            t.param_binding = Some(Arc::new(b));
-        }
-    }
     if let Some(ds_table) = explicit_design_system {
         // Merge partial `[design_system]` overrides on top of the design system
         // lowered from this skin's own `chrome`, `dialogue`, and `history`
@@ -704,14 +682,7 @@ fn load_impl(
     } else {
         Arc::new(LayeredFiles { layers })
     };
-    let before_keys: std::collections::BTreeSet<String> =
-        skin.templates.keys().cloned().collect();
     crate::template::load_vue_templates_into(&*files, &mut skin.templates, &mut diagnostics);
-    for k in skin.templates.keys() {
-        if !before_keys.contains(k) {
-            skin.vue_template_ids.insert(k.clone());
-        }
-    }
     validate_values(&skin, app_version, &mut diagnostics);
     validate_files(&skin, &*files, &mut diagnostics);
     crate::params::finish(&mut skin, sites, app_version, &mut diagnostics);

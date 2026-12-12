@@ -2033,11 +2033,7 @@ fn docs_name_every_manifest_key() {
     let docs = repo_file("docs/skins.md");
     let missing: Vec<String> = manifest_keys()
         .into_iter()
-        .filter(|path| {
-            // Skin Kit v1 manifest keys pending Wave 2b `docs/skins.md` documentation update.
-            !matches!(path.as_str(), "skin.kit" | "skin.kit.import" | "components")
-                && !mentions_key(&docs, path.rsplit('.').next().unwrap())
-        })
+        .filter(|path| !mentions_key(&docs, path.rsplit('.').next().unwrap()))
         .collect();
     assert!(missing.is_empty(), "docs/skins.md never names {missing:?}");
     for section in [
@@ -2583,7 +2579,7 @@ format = 1
 schema = 4
 id = "user.vinyl_studio"
 version = "1.0.0"
-capabilities = ["skin"]
+capabilities = ["skin", "template"]
 author = "Test"
 license = "CC0-1.0"
 "##;
@@ -2608,115 +2604,62 @@ color = "surface_alt"
 border_color = "accent"
 border_width = 2
 radius = 999
-
-[templates.custom_now_playing]
-overrides = "nanatype.now_playing"
-default_size = [500, 140]
-overscan = 8
-
-[templates.custom_now_playing.params.show_cover]
-type = "bool"
-default = true
-
-[templates.custom_now_playing.params.show_lyrics]
-type = "bool"
-default = true
-
-[templates.custom_now_playing.params.show_progress]
-type = "bool"
-default = true
-
-[templates.custom_now_playing.params.cover_shape]
-type = "enum"
-default = "rounded"
-options = [{ id = "rounded", name = { en-US = "Rounded" } }, { id = "circle", name = { en-US = "Circle" } }]
-
-[templates.custom_now_playing.params.compact]
-type = "bool"
-default = false
-
-[templates.custom_now_playing.root]
-kind = "box"
-id = "np_root"
-surface = "primary"
-when = "media.has_track"
-
-[templates.custom_now_playing.root.layout]
-width = "fill"
-height = "fill"
-padding = [14, 12, 14, 12]
-
-[[templates.custom_now_playing.root.children]]
-kind = "row"
-id = "np_row"
-gap = 12
-align = "center"
-
-[[templates.custom_now_playing.root.children.children]]
-kind = "image"
-id = "np_cover"
-when = { all = ["param.show_cover", "media.has_cover"] }
-source = "bind:media.cover"
-fit = "cover"
-radius = 999
-
-[templates.custom_now_playing.root.children.children.layout]
-width = 96
-height = 96
-
-[[templates.custom_now_playing.root.children.children]]
-kind = "column"
-id = "np_col"
-gap = 4
-
-[templates.custom_now_playing.root.children.children.layout]
-width = "fill"
-flex_grow = 1.0
-
-[[templates.custom_now_playing.root.children.children.children]]
-kind = "text"
-id = "np_title"
-text = "{media.title} — {media.artist}"
-role = "heading"
-max_lines = 1
-ellipsis = true
-
-[[templates.custom_now_playing.root.children.children.children]]
-kind = "rich_text"
-id = "np_lyric"
-when = "lyrics.has_lyrics"
-bind = "lyrics.current"
-role = "body"
-reveal_mode = "lyrics_line"
-
-[[templates.custom_now_playing.root.children.children.children]]
-kind = "progress"
-id = "np_progress"
-value = "media.progress"
-thickness = 5
-
-[[templates.custom_now_playing.root.children.children.children]]
-kind = "text"
-id = "np_time"
-text = "{media.position_ms|mm:ss} / {media.duration_ms|mm:ss}"
-role = "meta"
-
-[templates.custom_now_playing.responsive.portrait]
-kind = "box"
-id = "np_portrait_root"
-surface = "primary"
-
-[[templates.custom_now_playing.responsive.portrait.children]]
-kind = "text"
-id = "np_portrait_title"
-text = "{media.title}"
-role = "heading"
 "##;
+    let np_vue = r#"<script setup>
+defineMeta({
+  overrides: "nanatype.now_playing",
+  default_size: [500, 140],
+  overscan: 8,
+});
+defineParams({
+  show_cover: { type: "bool", default: true },
+  show_lyrics: { type: "bool", default: true },
+  show_progress: { type: "bool", default: true },
+  cover_shape: {
+    type: "enum",
+    default: "rounded",
+    options: [
+      { id: "rounded", name: { "en-US": "Rounded" } },
+      { id: "circle", name: { "en-US": "Circle" } },
+    ],
+  },
+  compact: { type: "bool", default: false },
+});
+</script>
+<template>
+  <Box v-if="media.has_track" id="np_root" surface="primary" class="np-root">
+    <Row id="np_row" gap="12" align="center">
+      <Img
+        v-if="param.show_cover && media.has_cover"
+        id="np_cover"
+        :src="media.cover"
+        fit="cover"
+        radius="999"
+        class="np-cover"
+      />
+      <Col id="np_col" gap="4" class="np-col">
+        <Text id="np_title" role="heading" max-lines="1" ellipsis>{{ media.title }} — {{ media.artist }}</Text>
+        <RichText v-if="lyrics.has_lyrics" id="np_lyric" bind="lyrics.current" role="body" reveal="lyrics_line" />
+        <Progress id="np_progress" :value="media.progress" thickness="5" />
+        <Text id="np_time" role="meta">{{ media.position_ms | mm:ss }} / {{ media.duration_ms | mm:ss }}</Text>
+      </Col>
+    </Row>
+  </Box>
+</template>
+<style scoped>
+.np-root { width: fill; height: fill; padding: 14px 12px; }
+.np-cover { width: 96px; height: 96px; }
+.np-col { width: fill; flex-grow: 1; }
+</style>
+"#;
 
     write_skin(
         dir.path(),
         skin_toml,
-        &[(PACKAGE_MANIFEST, package_toml.as_bytes().to_vec())],
+        &[
+            (PACKAGE_MANIFEST, package_toml.as_bytes().to_vec()),
+            ("templates/custom_now_playing.vue", np_vue.as_bytes().to_vec()),
+        ],
     );
     let loaded = load_dir(dir.path()).unwrap();
     assert!(
@@ -2765,83 +2708,68 @@ fn schema_version_bounds_accept_3_and_4_reject_2_and_5() {
 fn schema4_templates_fail_closed_on_undeclared_shader_material_and_invalid_bindings() {
     // 1. Undeclared shader
     let dir_shader = tempfile::tempdir().unwrap();
-    let pkg_shader = "format = 1\nschema = 4\nid = \"user.bad_shader\"\nversion = \"1.0.0\"\ncapabilities = [\"skin\"]\n";
-    let skin_shader = r#"
-[meta]
-schema = 4
-id = "user.bad_shader"
-
-[templates.bad]
-[templates.bad.root]
-kind = "shader"
-id = "s1"
-effect = { shader = "missing_shader", target = "background" }
-"#;
+    let pkg_shader = "format = 1\nschema = 4\nid = \"user.bad_shader\"\nversion = \"1.0.0\"\ncapabilities = [\"skin\", \"template\"]\n";
+    let skin_shader = "[meta]\nschema = 4\nid = \"user.bad_shader\"\n";
+    let vue_shader = "<template><Shader id=\"s1\" shader=\"missing_shader\" target=\"background\" /></template>\n";
     write_skin(
         dir_shader.path(),
         skin_shader,
-        &[(PACKAGE_MANIFEST, pkg_shader.as_bytes().to_vec())],
+        &[
+            (PACKAGE_MANIFEST, pkg_shader.as_bytes().to_vec()),
+            ("templates/bad.vue", vue_shader.as_bytes().to_vec()),
+        ],
     );
     assert!(!errors(load_dir(dir_shader.path())).is_empty());
 
     // 2. Undeclared material
     let dir_mat = tempfile::tempdir().unwrap();
-    let pkg_mat = "format = 1\nschema = 4\nid = \"user.bad_mat\"\nversion = \"1.0.0\"\ncapabilities = [\"skin\"]\n";
-    let skin_mat = r#"
-[meta]
-schema = 4
-id = "user.bad_mat"
-
-[templates.bad]
-[templates.bad.root]
-kind = "decor"
-id = "d1"
-[templates.bad.root.spec]
-material = "missing_mat"
-"#;
+    let pkg_mat = "format = 1\nschema = 4\nid = \"user.bad_mat\"\nversion = \"1.0.0\"\ncapabilities = [\"skin\", \"template\"]\n";
+    let skin_mat = "[meta]\nschema = 4\nid = \"user.bad_mat\"\n";
+    let vue_mat = "<template><Decor id=\"d1\" material=\"missing_mat\" /></template>\n";
     write_skin(
         dir_mat.path(),
         skin_mat,
-        &[(PACKAGE_MANIFEST, pkg_mat.as_bytes().to_vec())],
+        &[
+            (PACKAGE_MANIFEST, pkg_mat.as_bytes().to_vec()),
+            ("templates/bad.vue", vue_mat.as_bytes().to_vec()),
+        ],
     );
     assert!(!errors(load_dir(dir_mat.path())).is_empty());
 
     // 3. Invalid binding type (image bound to media.title)
     let dir_bind = tempfile::tempdir().unwrap();
-    let pkg_bind = "format = 1\nschema = 4\nid = \"user.bad_bind\"\nversion = \"1.0.0\"\ncapabilities = [\"skin\"]\n";
-    let skin_bind = r#"
-[meta]
-schema = 4
-id = "user.bad_bind"
-
-[templates.bad]
-[templates.bad.root]
-kind = "image"
-id = "img1"
-source = "bind:media.title"
-"#;
+    let pkg_bind = "format = 1\nschema = 4\nid = \"user.bad_bind\"\nversion = \"1.0.0\"\ncapabilities = [\"skin\", \"template\"]\n";
+    let skin_bind = "[meta]\nschema = 4\nid = \"user.bad_bind\"\n";
+    let vue_bind = "<template><Img id=\"img1\" :src=\"media.title\" /></template>\n";
     write_skin(
         dir_bind.path(),
         skin_bind,
-        &[(PACKAGE_MANIFEST, pkg_bind.as_bytes().to_vec())],
+        &[
+            (PACKAGE_MANIFEST, pkg_bind.as_bytes().to_vec()),
+            ("templates/bad.vue", vue_bind.as_bytes().to_vec()),
+        ],
     );
     assert!(!errors(load_dir(dir_bind.path())).is_empty());
 
     // 4. Exceeds MAX_TEMPLATE_DEPTH
     let dir_depth = tempfile::tempdir().unwrap();
-    let pkg_depth = "format = 1\nschema = 4\nid = \"user.bad_depth\"\nversion = \"1.0.0\"\ncapabilities = [\"skin\"]\n";
-    let mut nested = String::from(
-        "[meta]\nschema = 4\nid = \"user.bad_depth\"\n[templates.deep]\n[templates.deep.root]\nkind = \"box\"\n",
-    );
-    let mut prefix = String::from("templates.deep.root");
+    let pkg_depth = "format = 1\nschema = 4\nid = \"user.bad_depth\"\nversion = \"1.0.0\"\ncapabilities = [\"skin\", \"template\"]\n";
+    let skin_depth = "[meta]\nschema = 4\nid = \"user.bad_depth\"\n";
+    let mut vue_depth = String::from("<template>\n");
     for i in 0..=MAX_TEMPLATE_DEPTH {
-        prefix.push_str(".child");
-        nested.push_str(&format!("[{prefix}]\nkind = \"box\"\nid = \"n{i}\"\n"));
+        vue_depth.push_str(&format!("<Box id=\"n{i}\">"));
     }
+    for _ in 0..=MAX_TEMPLATE_DEPTH {
+        vue_depth.push_str("</Box>");
+    }
+    vue_depth.push_str("\n</template>\n");
     write_skin(
         dir_depth.path(),
-        &nested,
-        &[(PACKAGE_MANIFEST, pkg_depth.as_bytes().to_vec())],
+        skin_depth,
+        &[
+            (PACKAGE_MANIFEST, pkg_depth.as_bytes().to_vec()),
+            ("templates/deep.vue", vue_depth.as_bytes().to_vec()),
+        ],
     );
     assert!(!errors(load_dir(dir_depth.path())).is_empty());
 }

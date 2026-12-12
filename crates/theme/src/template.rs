@@ -9,8 +9,6 @@ use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 use std::sync::OnceLock;
 
-#[cfg(test)]
-use nanatype_model::ParamValue;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::design_system::{DesignSystem, SurfaceRole, TextRole, ThemeColor};
@@ -23,8 +21,7 @@ use crate::params::{EnumOption, ParamGroup, ParamSpec, ParamType, PresetSpec, va
 use crate::skin_kit::{KitComponent, KitDensity};
 use crate::wgsl::{ShaderActive, ShaderEffect};
 
-pub const TEMPLATES_MANIFEST: &str = "templates.toml";
-pub const MAX_TEMPLATES_MANIFEST_BYTES: u64 = 512 * 1024;
+pub const MAX_TEMPLATE_SFC_BYTES: u64 = 512 * 1024;
 
 pub const TEMPLATE_DIALOGUE: &str = "nanatype.dialogue";
 pub const TEMPLATE_HISTORY: &str = "nanatype.history";
@@ -1792,8 +1789,8 @@ pub struct TemplateResponsive {
 }
 
 /// Complete declarative template definition.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(try_from = "toml::Table")]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct TemplateSpec {
     #[serde(skip_serializing_if = "Localized::is_empty")]
     pub name: Localized,
@@ -1823,160 +1820,9 @@ pub struct TemplateSpec {
     /// Script `state.*` keys statically referenced by this template.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub used_state_keys: Vec<String>,
-    /// Fields that hold `{ param = "<id>" }`, filled per overlay from the
-    /// user's values (see [`TemplateSpec::with_params`]).
-    #[serde(skip)]
-    pub param_binding: Option<std::sync::Arc<crate::TemplateParamBinding>>,
     /// Format-agnostic typed parameter binding sites (zero-TOML patching).
     #[serde(skip)]
     pub typed_param_binding: Option<std::sync::Arc<crate::template_params::TypedParamBinding>>,
-}
-
-/// [`TemplateSpec`] as read, once its placeholders hold defaults.
-#[derive(Deserialize)]
-#[serde(default)]
-struct TemplateSpecIn {
-    #[serde(skip_serializing_if = "Localized::is_empty")]
-    name: Localized,
-    #[serde(skip_serializing_if = "Localized::is_empty")]
-    description: Localized,
-    /// Standard template ID overridden by this template (e.g. `nanatype.now_playing`).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    overrides: Option<String>,
-    default_size: [f32; 2],
-    overscan: f32,
-    supports_vertical: bool,
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    params: BTreeMap<String, ParamSpec>,
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    param_groups: BTreeMap<String, ParamGroup>,
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    presets: BTreeMap<String, PresetSpec>,
-    root: TemplateNode,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    responsive: Option<TemplateResponsive>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    used_components: Vec<KitComponent>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    used_namespaces: Vec<BindingNamespace>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    used_state_keys: Vec<String>,
-}
-
-impl Default for TemplateSpecIn {
-    fn default() -> Self {
-        let d = TemplateSpec::default();
-        Self {
-            name: d.name,
-            description: d.description,
-            overrides: d.overrides,
-            default_size: d.default_size,
-            overscan: d.overscan,
-            supports_vertical: d.supports_vertical,
-            params: d.params,
-            param_groups: d.param_groups,
-            presets: d.presets,
-            root: d.root,
-            responsive: d.responsive,
-            used_components: d.used_components,
-            used_namespaces: d.used_namespaces,
-            used_state_keys: d.used_state_keys,
-        }
-    }
-}
-
-impl TryFrom<toml::Table> for TemplateSpec {
-    type Error = String;
-
-    /// `{ param = "<id>" }` placeholders take their params' defaults first
-    /// (see [`crate::TemplateParamBinding`]).
-    fn try_from(mut table: toml::Table) -> Result<Self, String> {
-        let binding = crate::template_params::prepare(&mut table)?;
-        let d: TemplateSpecIn = toml::Value::Table(table)
-            .try_into()
-            .map_err(|e: toml::de::Error| e.to_string().trim().to_owned())?;
-        let mut spec = Self {
-            name: d.name,
-            description: d.description,
-            overrides: d.overrides,
-            default_size: d.default_size,
-            overscan: d.overscan,
-            supports_vertical: d.supports_vertical,
-            params: d.params,
-            param_groups: d.param_groups,
-            presets: d.presets,
-            root: d.root,
-            responsive: d.responsive,
-            used_components: d.used_components,
-            used_namespaces: d.used_namespaces,
-            used_state_keys: d.used_state_keys,
-            param_binding: binding.map(std::sync::Arc::new),
-            typed_param_binding: None,
-        };
-        spec.refresh_static_usage();
-        Ok(spec)
-    }
-}
-
-/// [`TemplateSpec`] as written out, before its placeholders go back.
-#[derive(Serialize)]
-struct TemplateSpecOut<'a> {
-    #[serde(skip_serializing_if = "Localized::is_empty")]
-    name: &'a Localized,
-    #[serde(skip_serializing_if = "Localized::is_empty")]
-    description: &'a Localized,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    overrides: &'a Option<String>,
-    default_size: [f32; 2],
-    overscan: f32,
-    supports_vertical: bool,
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    params: &'a BTreeMap<String, ParamSpec>,
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    param_groups: &'a BTreeMap<String, ParamGroup>,
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    presets: &'a BTreeMap<String, PresetSpec>,
-    root: &'a TemplateNode,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    responsive: &'a Option<TemplateResponsive>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    used_components: &'a Vec<KitComponent>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    used_namespaces: &'a Vec<BindingNamespace>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    used_state_keys: &'a Vec<String>,
-}
-
-impl Serialize for TemplateSpec {
-    /// Fields bound to params are written as `{ param = "<id>" }` again, so
-    /// a template saved and loaded keeps its bindings.
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let out = TemplateSpecOut {
-            name: &self.name,
-            description: &self.description,
-            overrides: &self.overrides,
-            default_size: self.default_size,
-            overscan: self.overscan,
-            supports_vertical: self.supports_vertical,
-            params: &self.params,
-            param_groups: &self.param_groups,
-            presets: &self.presets,
-            root: &self.root,
-            responsive: &self.responsive,
-            used_components: &self.used_components,
-            used_namespaces: &self.used_namespaces,
-            used_state_keys: &self.used_state_keys,
-        };
-        let Some(binding) = &self.param_binding else {
-            return out.serialize(serializer);
-        };
-        let mut table = match toml::Table::try_from(&out) {
-            Ok(t) => t,
-            Err(e) => return Err(serde::ser::Error::custom(e)),
-        };
-        binding.restore(&mut table);
-        table.serialize(serializer)
-    }
 }
 
 impl TemplateSpec {
@@ -1995,14 +1841,8 @@ impl TemplateSpec {
         self: &std::sync::Arc<Self>,
         values: &BTreeMap<String, nanatype_model::ParamValue>,
     ) -> std::sync::Arc<Self> {
-        if let Some(tb) = &self.typed_param_binding {
-            return tb
-                .apply(self, values)
-                .map(std::sync::Arc::new)
-                .unwrap_or_else(|| self.clone());
-        }
-        match &self.param_binding {
-            Some(b) => b
+        match &self.typed_param_binding {
+            Some(tb) => tb
                 .apply(self, values)
                 .map(std::sync::Arc::new)
                 .unwrap_or_else(|| self.clone()),
@@ -2014,7 +1854,6 @@ impl TemplateSpec {
 impl Default for TemplateSpec {
     fn default() -> Self {
         Self {
-            param_binding: None,
             typed_param_binding: None,
             name: Localized::new(),
             description: Localized::new(),
@@ -2435,33 +2274,11 @@ fn collect_node_materials<'a>(node: &'a TemplateNode, out: &mut Vec<(&'static st
     }
 }
 
-/// Standalone `templates.toml` manifest used by `capabilities = ["template"]` packages.
+/// Standalone template bundle compiled from `templates/*.vue` in `capabilities = ["template"]` packages.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TemplateBundle {
     pub templates: BTreeMap<String, TemplateSpec>,
-}
-
-/// Replace `{ param = … }` placeholders under `templates.<id>` in a manifest
-/// table, returning where they stood for each template that has any.
-pub(crate) fn prepare_template_tables(
-    manifest: &mut toml::Table,
-    file: &str,
-) -> Result<Vec<(String, crate::TemplateParamBinding)>, Vec<SkinDiagnostic>> {
-    let Some(toml::Value::Table(templates)) = manifest.get_mut("templates") else {
-        return Ok(Vec::new());
-    };
-    let mut out = Vec::new();
-    let mut errors = Vec::new();
-    for (id, value) in templates.iter_mut() {
-        let toml::Value::Table(t) = value else { continue };
-        match crate::template_params::prepare(t) {
-            Ok(Some(b)) => out.push((id.clone(), b)),
-            Ok(None) => {}
-            Err(e) => errors.push(SkinDiagnostic::error(file, format!("templates.{id}.{e}"))),
-        }
-    }
-    if errors.is_empty() { Ok(out) } else { Err(errors) }
 }
 
 /// Compile all `templates/*.vue` files found in `files` and insert them into `dest`.
@@ -2514,7 +2331,7 @@ pub(crate) fn load_vue_templates_into(
                 continue;
             }
         };
-        if bytes.len() as u64 > MAX_TEMPLATES_MANIFEST_BYTES {
+        if bytes.len() as u64 > MAX_TEMPLATE_SFC_BYTES {
             diags.push(SkinDiagnostic::error(
                 path,
                 "template SFC exceeds 512 KiB",
@@ -2538,36 +2355,10 @@ pub(crate) fn load_vue_templates_into(
     }
 }
 
-/// Load and validate a template bundle from `templates.toml` and/or `templates/*.vue`.
+/// Load and validate a template bundle from `templates/*.vue`.
 pub fn load_templates_bundle(files: &dyn crate::SkinFiles) -> Result<TemplateBundle, Vec<SkinDiagnostic>> {
-    let mut bundle = if files.exists(TEMPLATES_MANIFEST) {
-        let bytes = files
-            .read(TEMPLATES_MANIFEST)
-            .map_err(|e| vec![SkinDiagnostic::error(TEMPLATES_MANIFEST, e.to_string())])?;
-        if bytes.len() as u64 > MAX_TEMPLATES_MANIFEST_BYTES {
-            return Err(vec![SkinDiagnostic::error(
-                TEMPLATES_MANIFEST,
-                "templates.toml exceeds 512 KiB",
-            )]);
-        }
-        let text = String::from_utf8(bytes)
-            .map_err(|_| vec![SkinDiagnostic::error(TEMPLATES_MANIFEST, "templates.toml is not UTF-8")])?;
-        let mut table: toml::Table = toml::from_str(&text)
-            .map_err(|e| vec![SkinDiagnostic::error(TEMPLATES_MANIFEST, e.to_string().trim().to_owned())])?;
-        let bindings = prepare_template_tables(&mut table, TEMPLATES_MANIFEST)?;
-        let mut bundle: TemplateBundle = toml::Value::Table(table)
-            .try_into()
-            .map_err(|e: toml::de::Error| vec![SkinDiagnostic::error(TEMPLATES_MANIFEST, e.to_string().trim().to_owned())])?;
-        for (id, b) in bindings {
-            if let Some(spec) = bundle.templates.get_mut(&id) {
-                spec.param_binding = Some(std::sync::Arc::new(b));
-            }
-        }
-        bundle
-    } else {
-        TemplateBundle {
-            templates: BTreeMap::new(),
-        }
+    let mut bundle = TemplateBundle {
+        templates: BTreeMap::new(),
     };
 
     let mut diags = Vec::new();
@@ -2575,8 +2366,8 @@ pub fn load_templates_bundle(files: &dyn crate::SkinFiles) -> Result<TemplateBun
 
     if bundle.templates.is_empty() && diags.is_empty() {
         diags.push(SkinDiagnostic::error(
-            TEMPLATES_MANIFEST,
-            "template package must define at least one [templates.<id>] or templates/*.vue entry",
+            "templates",
+            "template package must define at least one templates/*.vue entry",
         ));
     }
     if bundle.templates.len() > MAX_TEMPLATES_PER_PACKAGE {
@@ -2618,7 +2409,7 @@ pub struct ResolvedTemplate<'a> {
 }
 
 /// Resolve `template_id` in priority order:
-/// 1. Explicit Schema 4 `[templates.<id>]` or `overrides == template_id` in `skin`
+/// 1. Explicit `templates/*.vue` or `overrides == template_id` in `skin`
 /// 2. Lowered Schema 3 template (`skin.lowered_templates`)
 /// 3. External template registry (`extra_templates`, e.g. from `capabilities = ["template"]` packages)
 /// 4. Built-in universal templates (`builtin_templates()`)
@@ -2660,11 +2451,6 @@ pub fn validate_template(
 ) {
     let prefix = format!("templates.{id}");
     // A bound field must stay valid across its param's whole range.
-    if let Some(binding) = &spec.param_binding {
-        for problem in binding.check_range(spec, id) {
-            out.push(SkinDiagnostic::error(prefix.clone(), problem));
-        }
-    }
     if let Some(binding) = &spec.typed_param_binding {
         for problem in binding.check_range(spec, id) {
             out.push(SkinDiagnostic::error(prefix.clone(), problem));
@@ -3540,14 +3326,6 @@ fn in_range(v: f32, lo: f32, hi: f32) -> bool {
     v.is_finite() && (lo..=hi).contains(&v)
 }
 
-#[cfg(test)]
-fn l10n(zh: &str, en: &str) -> Localized {
-    let mut m = Localized::new();
-    m.insert("zh-CN".into(), zh.into());
-    m.insert("en-US".into(), en.into());
-    m
-}
-
 include!(concat!(env!("OUT_DIR"), "/builtin_templates.rs"));
 
 /// Built-in universal scene templates (`nanatype.dialogue`, `nanatype.history`,
@@ -3557,107 +3335,6 @@ include!(concat!(env!("OUT_DIR"), "/builtin_templates.rs"));
 pub fn builtin_templates() -> &'static BTreeMap<String, TemplateSpec> {
     static TEMPLATES: OnceLock<BTreeMap<String, TemplateSpec>> = OnceLock::new();
     TEMPLATES.get_or_init(precompiled_builtin_templates)
-}
-
-/// Legacy TOML and hand-built definitions kept during Wave 2a for golden
-/// equivalence verification (deleted in Wave 2b).
-#[cfg(test)]
-pub(crate) fn legacy_builtin_templates() -> BTreeMap<String, TemplateSpec> {
-        let mut map = BTreeMap::new();
-        map.insert(TEMPLATE_DIALOGUE.into(), builtin_dialogue_template());
-        map.insert(TEMPLATE_HISTORY.into(), builtin_history_template());
-        map.insert(TEMPLATE_DANMAKU.into(), builtin_danmaku_template());
-        map.insert(TEMPLATE_LYRICS.into(), builtin_lyrics_template());
-        map.insert(TEMPLATE_NOW_PLAYING.into(), builtin_now_playing_template());
-        map.insert(
-            TEMPLATE_SUPERCHAT_BOARD.into(),
-            builtin_toml_template(include_str!("../templates/superchat_board.toml")),
-        );
-        map.insert(
-            TEMPLATE_GIFT_ALERT.into(),
-            builtin_toml_template(include_str!("../templates/gift_alert.toml")),
-        );
-        map.insert(
-            TEMPLATE_GOAL_BAR.into(),
-            builtin_toml_template(include_str!("../templates/goal_bar.toml")),
-        );
-        map.insert(
-            TEMPLATE_VOTE.into(),
-            builtin_toml_template(include_str!("../templates/vote.toml")),
-        );
-        map.insert(
-            TEMPLATE_SONG_QUEUE.into(),
-            builtin_toml_template(include_str!("../templates/song_queue.toml")),
-        );
-        map.insert(
-            TEMPLATE_COUNTER.into(),
-            builtin_toml_template(include_str!("../templates/counter.toml")),
-        );
-        map.insert(
-            TEMPLATE_COUNTDOWN.into(),
-            builtin_toml_template(include_str!("../templates/countdown.toml")),
-        );
-        map.insert(
-            TEMPLATE_CLOCK.into(),
-            builtin_toml_template(include_str!("../templates/clock.toml")),
-        );
-        map.insert(
-            TEMPLATE_TODO.into(),
-            builtin_toml_template(include_str!("../templates/todo.toml")),
-        );
-        map.insert(
-            TEMPLATE_CAPTIONS.into(),
-            builtin_toml_template(include_str!("../templates/captions.toml")),
-        );
-        map.insert(
-            TEMPLATE_SUPPORTERS.into(),
-            builtin_toml_template(include_str!("../templates/supporters.toml")),
-        );
-        map.insert(
-            TEMPLATE_TICKER.into(),
-            builtin_toml_template(include_str!("../templates/ticker.toml")),
-        );
-        for spec in map.values_mut() {
-            spec.refresh_static_usage();
-        }
-        map
-}
-
-/// A built-in template written in the same TOML a template package uses.
-#[cfg(test)]
-fn builtin_toml_template(text: &str) -> TemplateSpec {
-    crate::template_params::parse(toml::from_str(text).expect("built-in template TOML parses"))
-        .expect("built-in template parses")
-}
-
-#[cfg(test)]
-fn builtin_dialogue_template() -> TemplateSpec {
-    dialogue_box_template(
-        l10n("对话框", "Dialogue"),
-        l10n("经典台词展示框", "Standard dialogue box"),
-        [796.0, 186.0],
-        true,
-    )
-}
-
-#[cfg(test)]
-fn builtin_history_template() -> TemplateSpec {
-    message_log_template(
-        l10n("历史记录", "History"),
-        l10n("聊天历史记录", "Chat history log"),
-        [420.0, 560.0],
-        LogFeed::History,
-    )
-}
-
-#[cfg(test)]
-fn builtin_danmaku_template() -> TemplateSpec {
-    message_log_template(
-        l10n("弹幕", "Danmaku"),
-        l10n("观众弹幕记录", "Viewer danmaku log"),
-        [420.0, 560.0],
-        LogFeed::Danmaku,
-    )
 }
 
 /// The skin's whole dialogue box, part by part, in the order the parts
@@ -3726,7 +3403,6 @@ pub(crate) fn dialogue_box_template(
     supports_vertical: bool,
 ) -> TemplateSpec {
     TemplateSpec {
-        param_binding: None,
         typed_param_binding: None,
         name,
         description,
@@ -3806,7 +3482,6 @@ pub(crate) fn message_log_template(
     feed: LogFeed,
 ) -> TemplateSpec {
     TemplateSpec {
-        param_binding: None,
         typed_param_binding: None,
         name,
         description,
@@ -3822,527 +3497,6 @@ pub(crate) fn message_log_template(
         used_components: Vec::new(),
         used_namespaces: Vec::new(),
         used_state_keys: Vec::new(),
-    }
-}
-
-#[cfg(test)]
-fn builtin_lyrics_template() -> TemplateSpec {
-    let mut params = BTreeMap::new();
-    params.insert(
-        "mode".into(),
-        ParamSpec {
-            kind: ParamType::Enum,
-            default: Some(ParamValue::Text("dual".into())),
-            name: l10n("显示模式", "Display mode"),
-            options: vec![
-                EnumOption {
-                    id: "dual".into(),
-                    name: l10n("双行歌词", "Dual line"),
-                },
-                EnumOption {
-                    id: "single".into(),
-                    name: l10n("单行歌词", "Single line"),
-                },
-                EnumOption {
-                    id: "scroll".into(),
-                    name: l10n("多行滚动", "Scrolling list"),
-                },
-            ],
-            ..ParamSpec::default()
-        },
-    );
-    params.insert(
-        "show_secondary".into(),
-        ParamSpec {
-            kind: ParamType::Bool,
-            default: Some(ParamValue::Bool(true)),
-            name: l10n("显示译文/罗马音", "Show translation / romaji"),
-            ..ParamSpec::default()
-        },
-    );
-
-    TemplateSpec {
-        param_binding: None,
-        typed_param_binding: None,
-        name: l10n("歌词显示", "Lyrics"),
-        description: l10n(
-            "支持双行、单行与多行滚动的通用歌词模板",
-            "Universal lyrics overlay supporting dual, single, and scrolling lines",
-        ),
-        overrides: None,
-        default_size: [620.0, 200.0],
-        overscan: 12.0,
-        supports_vertical: false,
-        params,
-        param_groups: BTreeMap::new(),
-        presets: BTreeMap::new(),
-        used_components: Vec::new(),
-        used_namespaces: Vec::new(),
-        used_state_keys: Vec::new(),
-        root: TemplateNode::Box {
-            id: Some("lyrics_surface".into()),
-            when: Some(Condition::parse_shorthand("lyrics.has_lyrics").unwrap()),
-            layout: NodeLayout {
-                width: Some(SizeSpec::Fill),
-                height: Some(SizeSpec::Fill),
-                padding: Some([20.0, 14.0, 20.0, 14.0]),
-                ..NodeLayout::default()
-            },
-            surface: SurfaceRole::Primary,
-            tail: None,
-            child: Some(Box::new(TemplateNode::Column {
-                id: Some("lyrics_stack".into()),
-                when: None,
-                layout: NodeLayout {
-                    width: Some(SizeSpec::Fill),
-                    height: Some(SizeSpec::Fill),
-                    ..NodeLayout::default()
-                },
-                gap: 6.0,
-                align: AxisAlign::Center,
-                justify: JustifyContent::Center,
-                children: vec![
-                    TemplateNode::RichText {
-                        id: Some("lyrics_primary".into()),
-                        when: Some(Condition::parse_shorthand("param.mode != scroll").unwrap()),
-                        layout: NodeLayout {
-                            width: Some(SizeSpec::Fill),
-                            ..NodeLayout::default()
-                        },
-                        bind: BindingPath::parse("lyrics.current_doc").unwrap(),
-                        role: TextRole::Body,
-                        reveal_mode: RevealBindingMode::LyricsWordSync,
-                        vertical_capable: false,
-                        max_lines: Some(2),
-                    },
-                    TemplateNode::Text {
-                        id: Some("lyrics_secondary".into()),
-                        when: Some(Condition::All(vec![
-                            Condition::parse_shorthand("param.mode == dual").unwrap(),
-                            Condition::parse_shorthand("param.show_secondary").unwrap(),
-                            Condition::parse_shorthand("lyrics.has_secondary").unwrap(),
-                        ])),
-                        layout: NodeLayout {
-                            width: Some(SizeSpec::Fill),
-                            ..NodeLayout::default()
-                        },
-                        text: TextTemplate::from("{lyrics.secondary}"),
-                        role: TextRole::Caption,
-                        color: None,
-                        size: None,
-                        align: Some(TextAlign::Center),
-                        max_lines: Some(1),
-                        ellipsis: true,
-                    },
-                    TemplateNode::List {
-                        direction: Default::default(),
-                        id: Some("lyrics_scroll_list".into()),
-                        when: Some(Condition::parse_shorthand("param.mode == scroll").unwrap()),
-                        layout: NodeLayout {
-                            width: Some(SizeSpec::Fill),
-                            flex_grow: Some(1.0),
-                            ..NodeLayout::default()
-                        },
-                        bind: BindingPath::parse("lyrics.lines").unwrap(),
-                        key_expr: None,
-                        gap: 6.0,
-                        reverse: false,
-                        max_items: Some(16),
-                        item: Box::new(TemplateNode::Column {
-                            id: Some("lyrics_scroll_item".into()),
-                            when: None,
-                            layout: NodeLayout {
-                                width: Some(SizeSpec::Fill),
-                                ..NodeLayout::default()
-                            },
-                            gap: 2.0,
-                            align: AxisAlign::Center,
-                            justify: JustifyContent::Center,
-                            children: vec![
-                                TemplateNode::Text {
-                                    id: Some("lyrics_scroll_active".into()),
-                                    when: Some(Condition::parse_shorthand("item.active").unwrap()),
-                                    layout: NodeLayout {
-                                        width: Some(SizeSpec::Fill),
-                                        ..NodeLayout::default()
-                                    },
-                                    text: TextTemplate::from("{item.text}"),
-                                    role: TextRole::Heading,
-                                    color: Some(ThemeColor::Legacy(crate::ColorRole::Accent)),
-                                    size: Some(19.0),
-                                    align: Some(TextAlign::Center),
-                                    max_lines: Some(1),
-                                    ellipsis: true,
-                                },
-                                TemplateNode::Text {
-                                    id: Some("lyrics_scroll_active_sub".into()),
-                                    when: Some(Condition::All(vec![
-                                        Condition::parse_shorthand("item.active").unwrap(),
-                                        Condition::parse_shorthand("param.show_secondary").unwrap(),
-                                        Condition::parse_shorthand("item.secondary").unwrap(),
-                                    ])),
-                                    layout: NodeLayout {
-                                        width: Some(SizeSpec::Fill),
-                                        ..NodeLayout::default()
-                                    },
-                                    text: TextTemplate::from("{item.secondary}"),
-                                    role: TextRole::Caption,
-                                    color: None,
-                                    size: Some(13.5),
-                                    align: Some(TextAlign::Center),
-                                    max_lines: Some(1),
-                                    ellipsis: true,
-                                },
-                                TemplateNode::Text {
-                                    id: Some("lyrics_scroll_inactive".into()),
-                                    when: Some(Condition::parse_shorthand("!item.active").unwrap()),
-                                    layout: NodeLayout {
-                                        width: Some(SizeSpec::Fill),
-                                        ..NodeLayout::default()
-                                    },
-                                    text: TextTemplate::from("{item.text}"),
-                                    role: TextRole::Caption,
-                                    color: None,
-                                    size: Some(14.5),
-                                    align: Some(TextAlign::Center),
-                                    max_lines: Some(1),
-                                    ellipsis: true,
-                                },
-                            ],
-                        }),
-                        empty: Some(Box::new(TemplateNode::Text {
-                            id: Some("lyrics_scroll_empty".into()),
-                            when: None,
-                            layout: NodeLayout {
-                                width: Some(SizeSpec::Fill),
-                                ..NodeLayout::default()
-                            },
-                            text: TextTemplate::from("{lyrics.current}"),
-                            role: TextRole::Body,
-                            color: None,
-                            size: Some(18.0),
-                            align: Some(TextAlign::Center),
-                            max_lines: Some(2),
-                            ellipsis: true,
-                        })),
-                    },
-                ],
-            })),
-            children: Vec::new(),
-        },
-        responsive: None,
-    }
-}
-
-#[cfg(test)]
-fn builtin_now_playing_template() -> TemplateSpec {
-    let mut params = BTreeMap::new();
-    params.insert(
-        "show_cover".into(),
-        ParamSpec {
-            kind: ParamType::Bool,
-            default: Some(ParamValue::Bool(true)),
-            name: l10n("显示专辑封面", "Show album art"),
-            ..ParamSpec::default()
-        },
-    );
-    params.insert(
-        "show_lyrics".into(),
-        ParamSpec {
-            kind: ParamType::Bool,
-            default: Some(ParamValue::Bool(true)),
-            name: l10n("内嵌当前歌词", "Show current lyric"),
-            ..ParamSpec::default()
-        },
-    );
-    params.insert(
-        "show_progress".into(),
-        ParamSpec {
-            kind: ParamType::Bool,
-            default: Some(ParamValue::Bool(true)),
-            name: l10n("显示播放进度条", "Show progress bar"),
-            ..ParamSpec::default()
-        },
-    );
-    params.insert(
-        "cover_shape".into(),
-        ParamSpec {
-            kind: ParamType::Enum,
-            default: Some(ParamValue::Text("rounded".into())),
-            name: l10n("封面形状", "Cover shape"),
-            options: vec![
-                EnumOption {
-                    id: "rounded".into(),
-                    name: l10n("圆角方形", "Rounded"),
-                },
-                EnumOption {
-                    id: "circle".into(),
-                    name: l10n("圆形黑胶", "Vinyl circle"),
-                },
-            ],
-            ..ParamSpec::default()
-        },
-    );
-    params.insert(
-        "compact".into(),
-        ParamSpec {
-            kind: ParamType::Bool,
-            default: Some(ParamValue::Bool(false)),
-            name: l10n("紧凑布局", "Compact layout"),
-            ..ParamSpec::default()
-        },
-    );
-
-    let mut presets = BTreeMap::new();
-    presets.insert(
-        "card".into(),
-        PresetSpec {
-            name: l10n("标准卡片", "Card"),
-            order: Some(1),
-            values: BTreeMap::from([
-                ("show_cover".into(), ParamValue::Bool(true)),
-                ("show_lyrics".into(), ParamValue::Bool(true)),
-                ("show_progress".into(), ParamValue::Bool(true)),
-                ("cover_shape".into(), ParamValue::Text("rounded".into())),
-                ("compact".into(), ParamValue::Bool(false)),
-            ]),
-        },
-    );
-    presets.insert(
-        "compact".into(),
-        PresetSpec {
-            name: l10n("紧凑迷你", "Compact"),
-            order: Some(2),
-            values: BTreeMap::from([
-                ("show_cover".into(), ParamValue::Bool(true)),
-                ("show_lyrics".into(), ParamValue::Bool(false)),
-                ("show_progress".into(), ParamValue::Bool(false)),
-                ("compact".into(), ParamValue::Bool(true)),
-            ]),
-        },
-    );
-    presets.insert(
-        "vinyl".into(),
-        PresetSpec {
-            name: l10n("黑胶唱片", "Vinyl"),
-            order: Some(3),
-            values: BTreeMap::from([
-                ("show_cover".into(), ParamValue::Bool(true)),
-                ("show_lyrics".into(), ParamValue::Bool(true)),
-                ("show_progress".into(), ParamValue::Bool(true)),
-                ("cover_shape".into(), ParamValue::Text("circle".into())),
-                ("compact".into(), ParamValue::Bool(false)),
-            ]),
-        },
-    );
-
-    TemplateSpec {
-        param_binding: None,
-        typed_param_binding: None,
-        name: l10n("正在播放", "Now Playing"),
-        description: l10n(
-            "展示专辑封面、曲目信息、进度条与当前歌词",
-            "Album cover, track metadata, progress bar, and live lyric line",
-        ),
-        overrides: None,
-        default_size: [460.0, 128.0],
-        overscan: 8.0,
-        supports_vertical: false,
-        params,
-        param_groups: BTreeMap::new(),
-        presets,
-        used_components: Vec::new(),
-        used_namespaces: Vec::new(),
-        used_state_keys: Vec::new(),
-        root: TemplateNode::Box {
-            id: Some("now_playing_card".into()),
-            when: Some(Condition::parse_shorthand("media.has_track").unwrap()),
-            layout: NodeLayout {
-                width: Some(SizeSpec::Fill),
-                height: Some(SizeSpec::Fill),
-                padding: Some([14.0, 12.0, 14.0, 12.0]),
-                ..NodeLayout::default()
-            },
-            surface: SurfaceRole::Primary,
-            tail: None,
-            child: Some(Box::new(TemplateNode::Row {
-                id: Some("now_playing_row".into()),
-                when: None,
-                layout: NodeLayout {
-                    width: Some(SizeSpec::Fill),
-                    height: Some(SizeSpec::Fill),
-                    ..NodeLayout::default()
-                },
-                gap: 14.0,
-                align: AxisAlign::Center,
-                justify: JustifyContent::Start,
-                wrap: false,
-                children: vec![
-                    TemplateNode::Image {
-                        id: Some("album_cover_rounded".into()),
-                        when: Some(Condition::All(vec![
-                            Condition::parse_shorthand("param.show_cover").unwrap(),
-                            Condition::parse_shorthand("media.has_cover").unwrap(),
-                            Condition::parse_shorthand("param.cover_shape != circle").unwrap(),
-                        ])),
-                        layout: NodeLayout {
-                            width: Some(SizeSpec::Px(96.0)),
-                            height: Some(SizeSpec::Px(96.0)),
-                            clip: true,
-                            ..NodeLayout::default()
-                        },
-                        source: ImageSource::Bind(BindingPath::parse("media.cover").unwrap()),
-                        fit: ImageFit::Cover,
-                        radius: 12.0,
-                        fallback: None,
-                        blur: None,
-                        tint: None,
-                    },
-                    TemplateNode::Image {
-                        id: Some("album_cover_circle".into()),
-                        when: Some(Condition::All(vec![
-                            Condition::parse_shorthand("param.show_cover").unwrap(),
-                            Condition::parse_shorthand("media.has_cover").unwrap(),
-                            Condition::parse_shorthand("param.cover_shape == circle").unwrap(),
-                        ])),
-                        layout: NodeLayout {
-                            width: Some(SizeSpec::Px(96.0)),
-                            height: Some(SizeSpec::Px(96.0)),
-                            clip: true,
-                            ..NodeLayout::default()
-                        },
-                        source: ImageSource::Bind(BindingPath::parse("media.cover").unwrap()),
-                        fit: ImageFit::Cover,
-                        radius: 999.0,
-                        fallback: None,
-                        blur: None,
-                        tint: None,
-                    },
-                    TemplateNode::Column {
-                        id: Some("track_info_col".into()),
-                        when: None,
-                        layout: NodeLayout {
-                            width: Some(SizeSpec::Fill),
-                            flex_grow: Some(1.0),
-                            ..NodeLayout::default()
-                        },
-                        gap: 4.0,
-                        align: AxisAlign::Start,
-                        justify: JustifyContent::Center,
-                        children: vec![
-                            TemplateNode::Text {
-                                id: Some("track_title".into()),
-                                when: None,
-                                layout: NodeLayout {
-                                    width: Some(SizeSpec::Fill),
-                                    ..NodeLayout::default()
-                                },
-                                text: TextTemplate::from("{media.title}"),
-                                role: TextRole::Heading,
-                                color: None,
-                                size: None,
-                                align: Some(TextAlign::Start),
-                                max_lines: Some(1),
-                                ellipsis: true,
-                            },
-                            TemplateNode::Text {
-                                id: Some("track_artist".into()),
-                                when: None,
-                                layout: NodeLayout {
-                                    width: Some(SizeSpec::Fill),
-                                    ..NodeLayout::default()
-                                },
-                                text: TextTemplate::from("{media.artist}"),
-                                role: TextRole::Caption,
-                                color: None,
-                                size: None,
-                                align: Some(TextAlign::Start),
-                                max_lines: Some(1),
-                                ellipsis: true,
-                            },
-                            TemplateNode::Text {
-                                id: Some("track_lyric".into()),
-                                when: Some(Condition::All(vec![
-                                    Condition::parse_shorthand("param.show_lyrics").unwrap(),
-                                    Condition::parse_shorthand("!param.compact").unwrap(),
-                                    Condition::parse_shorthand("lyrics.has_lyrics").unwrap(),
-                                ])),
-                                layout: NodeLayout {
-                                    width: Some(SizeSpec::Fill),
-                                    ..NodeLayout::default()
-                                },
-                                text: TextTemplate::from("{lyrics.current}"),
-                                role: TextRole::Body,
-                                color: None,
-                                size: Some(14.0),
-                                align: Some(TextAlign::Start),
-                                max_lines: Some(1),
-                                ellipsis: true,
-                            },
-                            TemplateNode::Row {
-                                id: Some("progress_row".into()),
-                                when: Some(Condition::All(vec![
-                                    Condition::parse_shorthand("param.show_progress").unwrap(),
-                                    Condition::parse_shorthand("!param.compact").unwrap(),
-                                ])),
-                                layout: NodeLayout {
-                                    width: Some(SizeSpec::Fill),
-                                    margin: Some([0.0, 4.0, 0.0, 0.0]),
-                                    ..NodeLayout::default()
-                                },
-                                gap: 8.0,
-                                align: AxisAlign::Center,
-                                justify: JustifyContent::Start,
-                                wrap: false,
-                                children: vec![
-                                    TemplateNode::Text {
-                                        id: Some("time_pos".into()),
-                                        when: None,
-                                        layout: NodeLayout::default(),
-                                        text: TextTemplate::from("{media.position_ms|mm:ss}"),
-                                        role: TextRole::Meta,
-                                        color: None,
-                                        size: None,
-                                        align: None,
-                                        max_lines: Some(1),
-                                        ellipsis: false,
-                                    },
-                                    TemplateNode::Progress {
-                                        id: Some("track_progress".into()),
-                                        when: None,
-                                        layout: NodeLayout {
-                                            flex_grow: Some(1.0),
-                                            ..NodeLayout::default()
-                                        },
-                                        value: BindingPath::parse("media.progress").unwrap(),
-                                        max: 1.0,
-                                        max_bind: None,
-                                        variant: ProgressVariant::Bar,
-                                        track_surface: SurfaceRole::Track,
-                                        fill_surface: SurfaceRole::Fill,
-                                        thickness: 4.0,
-                                    },
-                                    TemplateNode::Text {
-                                        id: Some("time_dur".into()),
-                                        when: None,
-                                        layout: NodeLayout::default(),
-                                        text: TextTemplate::from("{media.duration_ms|mm:ss}"),
-                                        role: TextRole::Meta,
-                                        color: None,
-                                        size: None,
-                                        align: None,
-                                        max_lines: Some(1),
-                                        ellipsis: false,
-                                    },
-                                ],
-                            },
-                        ],
-                    },
-                ],
-            })),
-            children: Vec::new(),
-        },
-        responsive: None,
     }
 }
 
@@ -4503,13 +3657,6 @@ mod tests {
 
     #[test]
     fn template_node_toml_roundtrip_all_variants() {
-        let legacy_bundle = TemplateBundle {
-            templates: legacy_builtin_templates(),
-        };
-        let encoded = toml::to_string(&legacy_bundle).unwrap();
-        let decoded: TemplateBundle = toml::from_str(&encoded).unwrap();
-        assert_eq!(legacy_bundle, decoded);
-
         let mut vue_templates = builtin_templates().clone();
         for spec in vue_templates.values_mut() {
             spec.typed_param_binding = None;
@@ -4552,7 +3699,7 @@ mod tests {
 
     #[test]
     fn validation_rejects_bad_bindings_and_item_outside_list() {
-        let mut bad = builtin_now_playing_template();
+        let mut bad = builtin_templates()[TEMPLATE_NOW_PLAYING].clone();
         bad.root = TemplateNode::Column {
             id: Some("bad".into()),
             when: None,
@@ -4666,66 +3813,6 @@ mod tests {
                 !precompiled.used_components.is_empty(),
                 "{id}: expected at least one Skin Kit v1 component"
             );
-        }
-    }
-
-    #[test]
-    fn builtin_templates_golden_equivalence_with_legacy() {
-        let current = builtin_templates();
-        let legacy = legacy_builtin_templates();
-        assert_eq!(current.len(), legacy.len());
-        assert_eq!(
-            current.keys().collect::<Vec<_>>(),
-            legacy.keys().collect::<Vec<_>>()
-        );
-
-        for (id, leg) in &legacy {
-            let cur = current.get(id).expect("matching id in builtin_templates");
-            assert_eq!(cur.default_size, leg.default_size, "{id}: default_size");
-            assert_eq!(cur.overscan, leg.overscan, "{id}: overscan");
-            assert_eq!(cur.supports_vertical, leg.supports_vertical, "{id}: supports_vertical");
-
-            // Params: exact keys, types, defaults, bounds, options.
-            assert_eq!(
-                cur.params.keys().collect::<Vec<_>>(),
-                leg.params.keys().collect::<Vec<_>>(),
-                "{id}: param keys"
-            );
-            for (pid, leg_p) in &leg.params {
-                let cur_p = &cur.params[pid];
-                assert_eq!(cur_p.kind, leg_p.kind, "{id}.{pid}: kind");
-                assert_eq!(cur_p.default, leg_p.default, "{id}.{pid}: default");
-                assert_eq!(cur_p.min, leg_p.min, "{id}.{pid}: min");
-                assert_eq!(cur_p.max, leg_p.max, "{id}.{pid}: max");
-                assert_eq!(cur_p.step, leg_p.step, "{id}.{pid}: step");
-                assert_eq!(cur_p.allow_empty, leg_p.allow_empty, "{id}.{pid}: allow_empty");
-                assert_eq!(
-                    cur_p.options.iter().map(|o| &o.id).collect::<Vec<_>>(),
-                    leg_p.options.iter().map(|o| &o.id).collect::<Vec<_>>(),
-                    "{id}.{pid}: enum options"
-                );
-            }
-
-            // Presets: exact keys and values.
-            assert_eq!(
-                cur.presets.keys().collect::<Vec<_>>(),
-                leg.presets.keys().collect::<Vec<_>>(),
-                "{id}: preset keys"
-            );
-            for (pr_id, leg_pr) in &leg.presets {
-                let cur_pr = &cur.presets[pr_id];
-                assert_eq!(cur_pr.values, leg_pr.values, "{id}.presets.{pr_id}: values");
-            }
-
-            // Static namespaces: all 14 non-opaque templates match; dialogue/history/danmaku gain
-            // explicit namespaces in their Vue SFC representations.
-            if !matches!(id.as_str(), TEMPLATE_DIALOGUE | TEMPLATE_HISTORY | TEMPLATE_DANMAKU) {
-                assert_eq!(
-                    cur.used_namespaces, leg.used_namespaces,
-                    "{id}: used_namespaces"
-                );
-            }
-            assert!(!cur.used_components.is_empty(), "{id}: used_components");
         }
     }
 

@@ -152,9 +152,9 @@ impl PackageManifest {
                 "the sounds capability and sounds.toml must appear together",
             ));
         }
-        if has(PackageCapability::Template) != (exists(crate::TEMPLATES_MANIFEST) || has_vue_templates) {
+        if has(PackageCapability::Template) != has_vue_templates {
             return Err(invalid(
-                "the template capability and templates.toml or templates/*.vue must appear together",
+                "the template capability and templates/*.vue must appear together",
             ));
         }
         if let Some(entry) = self.entry()
@@ -184,7 +184,6 @@ impl PackageManifest {
                         crate::INTEGRITY_FILE,
                         crate::load::MANIFEST,
                         crate::SOUNDS_MANIFEST,
-                        crate::TEMPLATES_MANIFEST,
                     ]
                     .contains(&path.as_str())
                     && !(path.starts_with("templates/") && path.ends_with(".vue"))
@@ -1168,7 +1167,7 @@ mod tests {
         let pkg_dir = dir.path().join("mini_player");
         fs::create_dir_all(&pkg_dir).unwrap();
 
-        // Missing templates.toml must fail validate_content
+        // Missing templates/*.vue must fail validate_content
         let pkg_toml = "\
 format = 1
 schema = 4
@@ -1181,24 +1180,21 @@ capabilities = [\"template\"]
         let manifest = PackageManifest::read(&files).unwrap();
         assert!(manifest.validate_content(&files).is_err());
 
-        // Adding templates.toml makes it valid
-        let templates_toml = r#"
-[templates."user.mini_player.compact"]
-default_size = [320, 96]
-overscan = 4
-
-[templates."user.mini_player.compact".root]
-kind = "box"
-id = "card"
-surface = "card"
-
-[templates."user.mini_player.compact".root.child]
-kind = "text"
-id = "title"
-text = "{media.title}"
-role = "heading"
+        // Adding templates/user.mini_player.compact.vue makes it valid
+        let sfc = r#"<script setup>
+defineMeta({
+  default_size: [320, 96],
+  overscan: 4,
+});
+</script>
+<template>
+  <NanaCard id="card">
+    <Text id="title" role="heading">{{ media.title }}</Text>
+  </NanaCard>
+</template>
 "#;
-        fs::write(pkg_dir.join(crate::TEMPLATES_MANIFEST), templates_toml).unwrap();
+        fs::create_dir_all(pkg_dir.join("templates")).unwrap();
+        fs::write(pkg_dir.join("templates/user.mini_player.compact.vue"), sfc).unwrap();
         manifest.validate_content(&files).unwrap();
         let bundle = crate::load_templates_bundle(&files).unwrap();
         assert!(bundle.templates.contains_key("user.mini_player.compact"));
@@ -1215,16 +1211,16 @@ role = "heading"
         assert!(!resolved.from_skin_override);
         assert_eq!(resolved.design_system.palette.accent, parchment.chrome.accent);
 
-        // templates.toml without Template capability must fail validate_content
+        // templates/*.vue without Template capability must fail validate_content
         let no_cap_dir = dir.path().join("no_cap");
-        fs::create_dir_all(&no_cap_dir).unwrap();
+        fs::create_dir_all(no_cap_dir.join("templates")).unwrap();
         fs::write(
             no_cap_dir.join(PACKAGE_MANIFEST),
             "format = 1\nschema = 4\nid = \"user.no_cap\"\nversion = \"1.0.0\"\ncapabilities = [\"resources\"]\n",
         )
         .unwrap();
         fs::write(no_cap_dir.join("note.txt"), "hi").unwrap();
-        fs::write(no_cap_dir.join(crate::TEMPLATES_MANIFEST), templates_toml).unwrap();
+        fs::write(no_cap_dir.join("templates/user.mini_player.compact.vue"), sfc).unwrap();
         let no_cap_files = DirFiles::new(&no_cap_dir);
         let no_cap_manifest = PackageManifest::read(&no_cap_files).unwrap();
         assert!(no_cap_manifest.validate_content(&no_cap_files).is_err());

@@ -340,13 +340,13 @@ border_width = 0.0
 font = "accent"
 image = "ornament.png"
 layer = "above"
-offset = [-12.0, 4.0]
+offset = [-40.0, 6.0]
 opacity = 1.0
 polygon = []
 radius = 0.0
 rotate = 0.0
 shadows = []
-size = [48.0, 48.0]
+size = [42.0, 42.0]
 text = ""
 text_color = "text"
 text_size = 16.0
@@ -510,6 +510,51 @@ border_width = 1.2
 inner_border_color = "#e7cc9480"
 inner_border_width = 0.6
 radius = 14.0
+
+[[components.nana_panel.surface.decor]]
+anchor = "top_right"
+border_style = "solid"
+border_width = 0.0
+font = "accent"
+image = "ornament.png"
+layer = "above"
+offset = [-10.0, 6.0]
+opacity = 1.0
+polygon = []
+radius = 0.0
+rotate = 0.0
+shadows = []
+size = [42.0, 42.0]
+text = ""
+text_color = "text"
+text_size = 16.0
+when = "always"
+
+[[components.nana_panel.surface.decor]]
+anchor = "bottom_right"
+border_style = "solid"
+border_width = 0.0
+color = "#e7cc94"
+font = "accent"
+layer = "below"
+motif = "orbit"
+offset = [-12.0, -12.0]
+opacity = 0.11999999731779099
+polygon = []
+radius = 0.0
+rotate = 0.0
+shadows = []
+size = [96.0, 96.0]
+text = ""
+text_color = "text"
+text_size = 16.0
+when = "always"
+
+[components.nana_header.surface]
+padding = [4.0, 74.0, 8.0, 0.0]
+
+[components.nana_header.layout]
+padding = [4.0, 74.0, 8.0, 0.0]
 
 [components.nana_card.surface]
 color = "#221848f0"

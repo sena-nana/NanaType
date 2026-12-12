@@ -274,7 +274,7 @@ pub fn check_global_skin_compat_for_ui(
     ((!short.is_empty()).then_some(short), full)
 }
 
-/// Check all `[templates.*]` / `templates/*.vue` declared inside `skin` against `skin` itself.
+/// Check all `templates/*.vue` declared inside `skin` against `skin` itself.
 pub fn check_skin_own_templates(skin: &Skin) -> Vec<TemplateCompatIssue> {
     skin.templates
         .iter()
@@ -435,20 +435,24 @@ defineMeta({
         ));
         let _ = std::fs::remove_dir_all(&tmp);
         let bad_override_pkg = tmp.join("user.bad_override");
-        std::fs::create_dir_all(&bad_override_pkg).unwrap();
+        std::fs::create_dir_all(bad_override_pkg.join("templates")).unwrap();
         std::fs::write(
             bad_override_pkg.join("package.toml"),
             "format = 1\nschema = 4\nid = \"user.bad_override\"\nversion = \"0.1.0\"\ncapabilities = [\"template\"]\n",
         )
         .unwrap();
         std::fs::write(
-            bad_override_pkg.join("templates.toml"),
+            bad_override_pkg.join("templates/user.bad_override.np.vue"),
             format!(
-                r#"[templates."user.bad_override.np"]
-overrides = "{TEMPLATE_NOW_PLAYING}"
-default_size = [400, 120]
-[templates."user.bad_override.np".root]
-kind = "column"
+                r#"<script setup>
+defineMeta({{
+  overrides: "{TEMPLATE_NOW_PLAYING}",
+  default_size: [400, 120],
+}});
+</script>
+<template>
+  <Col />
+</template>
 "#
             ),
         )

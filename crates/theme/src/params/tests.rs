@@ -410,7 +410,7 @@ fn every_builtin_roundtrips_through_a_toml_value_losslessly() {
         restored.param_values = skin.param_values.clone();
         restored.skin_kit = skin.skin_kit.clone();
         restored.provided_components = skin.provided_components.clone();
-        restored.vue_template_ids = skin.vue_template_ids.clone();
+        restored.templates = skin.templates.clone();
         crate::finalize_skin(&mut restored);
         assert_eq!(restored, *skin, "{}", entry.id);
     }

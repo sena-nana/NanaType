@@ -2,7 +2,7 @@
 //! what differs from its `base`. Inheritance is a deep merge of TOML tables
 //! before this schema is applied (see [`crate::load`]).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use nanatype_model::{EntranceKind, Overflow, Rgba8};
 use nanatype_playback::{PacingParams, PunctPauses, TypingSoundRule};
@@ -2008,8 +2008,8 @@ pub struct Skin {
     /// Universal visual design system (`[design_system]`, Schema 4).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub design_system: Option<crate::DesignSystem>,
-    /// Scene templates declared or overridden by this skin (`[templates.<id>]`, Schema 4).
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    /// Scene templates declared or overridden by this skin (`templates/*.vue`).
+    #[serde(skip)]
     pub templates: BTreeMap<String, crate::TemplateSpec>,
     /// Resolved universal design system (explicit or lowered from Schema 3).
     #[serde(skip)]
@@ -2029,9 +2029,6 @@ pub struct Skin {
     /// Resolved Skin Kit components (only explicitly imported, overridden, or inherited).
     #[serde(skip)]
     pub provided_components: BTreeMap<crate::KitComponent, crate::KitComponentStyle>,
-    /// Template IDs loaded from `templates/*.vue` (kept as files on export, not serialized into `skin.toml`).
-    #[serde(skip)]
-    pub(crate) vue_template_ids: BTreeSet<String>,
 }
 
 impl Skin {

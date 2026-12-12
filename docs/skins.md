@@ -907,17 +907,38 @@ entrance = "fade"
 entrance_ms = 180
 transition_ms = 220
 
-[templates."nanatype.now_playing"]
-overrides = "nanatype.now_playing"
-default_size = [460.0, 128.0]
-overscan = 8.0
+# Skin Kit v1：显式声明皮肤提供的组件（省略则不隐式回退，兼容性校验会标出缺失项）
+[skin.kit]
+version = 1
+import_from = "nanatype.base"   # 默认 "nanatype.base"，也可填写其他已安装皮肤 ID
+import = [
+  "nana_frame", "nana_panel", "nana_card", "nana_badge",
+  "nana_progress", "nana_divider", "nana_avatar",
+  "nana_header", "nana_list_item", "nana_alert", "nana_stat",
+  "nana_dialogue", "nana_canvas",
+]
 
-[templates."nanatype.now_playing".root]
-kind = "box"                    # 原语：box / row / column / overlay / marquee / text / rich_text / image / progress / badge / divider / decor / shader / list / component / dialogue_* / log_*
-id = "card_root"
-when = "media.has_track"
-surface = "primary"
+# 覆写单个 Skin Kit 组件样式（支持 surface、heading/body/meta、layout、variants、density）
+[components.nana_frame.surface]
+color = "surface"
+border_color = "accent"
+border_width = 1.5
+glow = "#0876d044"
+glow_blur = 8.0
+radius = 16.0
+
+[components.nana_header.layout]
+padding = [4.0, 12.0, 8.0, 0.0]
 ```
+
+### Skin Kit v1（`[skin.kit]` 与 `[components.*]`）
+
+- `[skin.kit]`：声明皮肤实现的组件契约版本（`version = 1`）、继承来源（`import_from`，默认 `"nanatype.base"`，也可引用任意已安装皮肤并支持经 `meta.base` 链合并）以及显式导入列表（`import`）。皮肤仅提供自身显式导入、覆写或继承的组件；缺少模板所需组件时，界面选择器和加载器会给出明确的兼容性提示（或由用户在叠加层设置中开启「强制使用通用模板」）。
+- `[components.<name>]`：按 `snake_case` 组件名定制外观（`nana_frame`、`nana_panel`、`nana_card`、`nana_badge`、`nana_progress`、`nana_divider`、`nana_avatar`、`nana_header`、`nana_list_item`、`nana_alert`、`nana_stat`、`nana_dialogue`、`nana_canvas`），支持 `surface`（含 `decor`、`frame`、`material`、`glow`）、`heading`/`body`/`meta` 文本角色与样式、`layout`（`padding`、`gap`、`item_gap`、宽高限制）、`variants`（`default`、`muted`、`accent`、`warning`、`danger`、`subtle` 及自定义变体）和 `density`（`compact`、`normal`、`roomy`）。
+
+### Vue SFC 场景模板（`templates/*.vue`）
+
+皮肤包或独立模板包（`capabilities = ["template"]`）均以 `templates/<name>.vue` 单文件组件编写模板：`<script setup>` 通过 `defineMeta`、`defineParams`、`definePresets` 声明元数据与参数，`<template>` 使用 `<NanaFrame>`、`<NanaPanel>`、`<NanaHeader>`、`<Col>`、`<Row>`、`<Text>`、`<Img>`、`v-if` / `v-for` 与 `{{ expr }}` 绑定，`defineMeta({ overrides: "nanatype.now_playing" })` 可覆写内置标准模板（皮肤覆写需包含原模板全部必需参数），`<style scoped>` 声明布局与排版规则。
 
 ### 所有直播窗口都由场景模板绘制
 
@@ -983,45 +1004,36 @@ notice:  log_row[ bubble[ notice_line[ icon, name, fill[text], badge ] ] ]
 
 对话框部件与消息记录部件都可以与其他原语组合，例如在框内文字栏里加一个徽章；它们不能放在 `list` 的条目里。`dialogue_frame` 按皮肤 `[dialogue]` 的 `overscan` 自行留边，所以标准模板的 `overscan` 为 0；自定义模板若再设 `overscan`，两者会叠加。
 
-### 让用户调整模板：`[params]` 与 `{ param = "…" }`
+### 让用户调整模板：`defineParams` 与动态属性绑定
 
-模板可以像皮肤一样声明 `[params.<id>]`（`number` / `color` / `bool` / `enum` / `text`，可用 `order`、`group`、`[presets]` 排序分组），用户在「设置 → 外观与播放 → 窗口」里该自定义叠加层下的「模板参数」中调整，改动立即保存到这个叠加层。除了在文字和条件里读 `param.<id>`，几乎任何外观字段都能直接写成 `{ param = "<id>" }`，跟随参数取值：字号、间距、圆角、尺寸、`max_items`、跑马灯速度等。
+模板可以在 `<script setup>` 中使用 `defineParams({ ... })`（支持 `number` / `color` / `bool` / `enum` / `text`，可用 `order`、`group`、`definePresets` 排序分组），用户在「设置 → 外观与播放 → 窗口」里该自定义叠加层下的「模板参数」中调整，改动立即保存到这个叠加层。除了在文本插值和 `v-if` 条件里读取 `param.<id>`，外观与布局属性（如 `:size="param.size"`、`:gap="param.gap"`、`speed`、`reverse`、`max-items` 等）也会编译为强类型的 `TypedParamBinding` 绑定点：
 
-```toml
-[params.size]
-type = "number"
-default = 30
-min = 16
-max = 72
-name = { zh-CN = "字号", en-US = "Text size" }
+```vue
+<script setup>
+defineParams({
+  size: { type: "number", default: 30, min: 16, max: 72, name: { "zh-CN": "字号", "en-US": "Text size" } },
+});
+</script>
 
-[root]
-kind = "text"
-text = "{stream.caption.text}"
-size = { param = "size" }       # 用户把字号调到 48，这里就是 48
+<template>
+  <Text :size="param.size">{{ stream.caption.text }}</Text>
+</template>
 ```
 
-- 数值会被钳制到参数的 `min`–`max`；`min`/`max`/`step` 都是整数时按整数代入（如 `max_items`）。
-- 加载时会把每个占位符代入参数的整个取值范围（最小、最大、每个枚举项、真/假）校验一遍，任何取值会让模板非法都会报错，而不是等用户调到那个值才出问题。
-- `kind`、`id`、`when`、`bind`、`source`、`plugin`、`component` 等决定结构与数据来源的字段不能写占位符；占位符只能用在 `root` 与 `responsive` 下。
-- 皮肤内 `templates.*` 里引用的参数，若不是皮肤自身的参数，就交给模板自己的 `[params]`。
+- 数值会被钳制到参数的 `min`–`max`；`min`/`max`/`step` 都是整数时按整数代入（如 `max-items`）。
+- 加载与编译时会把每个绑定点代入参数的整个取值范围（最小、最大、每个枚举项、真/假）校验一遍，任何取值会让模板非法都会报错，而不是等用户调到那个值才出问题。
+- 决定结构与数据来源的属性（如 `v-if`、`:src`、`bind`、`shader`、`id`）只能引用数据绑定或条件表达式。
 
-### 横向滚动：`marquee` 与横向 `list`
+### 横向滚动：`<Marquee>` 与横向 `<List>`
 
-`marquee` 把子节点排成一行；比自身宽时无限向左（`reverse = true` 向右）滚动，首尾之间留 `gap` 像素并无缝衔接，放得下或系统开启「减少动态效果」时静止。`speed` 为每秒像素数（0–2000，0 为静止），`gap` 默认 48。`list` 的 `direction = "row"` 让列表项横向排列，放进 `marquee` 即成跑马灯；内置的 `nanatype.ticker`（支持者跑马灯）就是这样做的：
+`<Marquee>` 把子节点排成一行；比自身宽时无限向左（`reverse` 向右）滚动，首尾之间留 `gap` 像素并无缝衔接，放得下或系统开启「减少动态效果」时静止。`speed` 为每秒像素数（0–2000，0 为静止），`gap` 默认 48。`<List>` 的 `direction="row"` 让列表项横向排列，放进 `<Marquee>` 即成跑马灯；内置的 `nanatype.ticker`（支持者跑马灯）就是这样做的：
 
-```toml
-[[root.children]]
-kind = "marquee"
-speed = { param = "speed" }
-reverse = { param = "rightward" }
-gap = 64.0
-
-[[root.children.children]]
-kind = "list"
-bind = "chat.supporters"
-direction = "row"
-gap = 28.0
+```vue
+<Marquee :speed="param.speed" :reverse="param.rightward" gap="64">
+  <template v-for="item in chat.supporters" :key="item.id" direction="row" gap="28">
+    <Text>{{ item.user }} {{ item.amount }}</Text>
+  </template>
+</Marquee>
 ```
 
 ### 直播数据绑定：`chat.*` 与 `clock.*`
@@ -1069,4 +1081,4 @@ gap = 28.0
 
 内置的 `nanatype.superchat_board`（醒目留言板）、`nanatype.gift_alert`（礼物感谢弹窗）和 `nanatype.goal_bar`（目标进度条）、`nanatype.vote`（弹幕投票）和 `nanatype.song_queue`（点歌队列）、`nanatype.supporters`（最近支持）、`nanatype.counter`（计数器）、`nanatype.countdown`（倒计时）、`nanatype.clock`（时钟）、`nanatype.todo`（待办清单）和 `nanatype.captions`（语音字幕）都是用这些绑定写成的，源码在 `crates/theme/templates/`，可作为自制模板的起点。时钟和置顶进度只在配置了自定义叠加层时每秒刷新一次，并且只有用到它们的节点会随之重绘。
 
-包清单（`package.toml`）还支持声明 `capabilities = ["template"]`（附带 `templates.toml` 模板包）以及 `[lua]` 中的 `components`、`bindings`，使第三方面板与自定义组件能与任意皮肤的设计系统无缝融合。
+包清单（`package.toml`）还支持声明 `capabilities = ["template"]`（附带 `templates/*.vue` 单文件组件模板包）以及 `[lua]` 中的 `components`、`bindings`，使第三方面板与自定义组件能与任意皮肤的设计系统无缝融合。

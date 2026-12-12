@@ -1146,23 +1146,23 @@ mod registry_tests {
     fn template_packages_load_respect_disable_list_and_fail_closed_when_malformed() {
         let dir = tempfile::tempdir().unwrap();
         let pkg_dir = dir.path().join("user.custom_np");
-        fs::create_dir_all(&pkg_dir).unwrap();
+        fs::create_dir_all(pkg_dir.join("templates")).unwrap();
         fs::write(
             pkg_dir.join(PACKAGE_MANIFEST),
             "format = 1\nschema = 4\nid = \"user.custom_np\"\nversion = \"1.0.0\"\ncapabilities = [\"template\"]\n",
         )
         .unwrap();
         fs::write(
-            pkg_dir.join(crate::TEMPLATES_MANIFEST),
-            r#"
-[templates."nanatype.now_playing"]
-default_size = [360, 110]
-overscan = 4
-
-[templates."nanatype.now_playing".root]
-kind = "text"
-id = "title"
-text = "{media.title}"
+            pkg_dir.join("templates/nanatype.now_playing.vue"),
+            r#"<script setup>
+defineMeta({
+  default_size: [360, 110],
+  overscan: 4,
+});
+</script>
+<template>
+  <Text id="title">{{ media.title }}</Text>
+</template>
 "#,
         )
         .unwrap();
@@ -1178,10 +1178,10 @@ text = "{media.title}"
                 .is_empty()
         );
 
-        // Malformed templates.toml fails closed on import inspection and records diagnostics on rescan.
+        // Malformed Vue SFC fails closed on import inspection and records diagnostics on rescan.
         fs::write(
-            pkg_dir.join(crate::TEMPLATES_MANIFEST),
-            "[templates.\"bad\".root]\nkind = \"unknown_kind\"\n",
+            pkg_dir.join("templates/nanatype.now_playing.vue"),
+            "<template><UnknownTag /></template>\n",
         )
         .unwrap();
         let mut project = crate::PackageProject::capture(&DirFiles::new(&pkg_dir)).unwrap();
