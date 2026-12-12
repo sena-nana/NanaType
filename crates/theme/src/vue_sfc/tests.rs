@@ -1,0 +1,544 @@
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use nanatype_model::ParamValue;
+
+use crate::design_system::ThemeColor;
+use crate::load::DiagnosticTarget;
+use crate::manifest::ColorRole;
+use crate::package::{PackageCapability, PackageManifest};
+use crate::template::{
+    AxisAlign, BindingNamespace, Condition, JustifyContent, KitComponent, KitDensity,
+    KitPropValue, NodeLayout, PositionMode, SizeSpec, TemplateNode,
+};
+use crate::template_params::{NodeStep, ParamField};
+
+use super::*;
+
+#[test]
+fn declarative_sfc_compiles_with_zero_wasm_and_tracks_usage() {
+    let src = r#"
+<script setup>
+defineMeta({
+  name: { "zh-CN": "音乐卡片", "en-US": "Music Card" },
+  description: "Compact media overlay",
+  default_size: [440, 128],
+  overscan: 8,
+});
+
+defineParams({
+  show_cover: { type: "bool", default: true, name: "Show Cover" },
+  card_gap: { type: "number", default: 12, min: 4, max: 32, step: 1, name: "Gap" },
+  density: {
+    type: "enum",
+    default: "normal",
+    options: [{ id: "compact" }, { id: "normal" }, { id: "roomy" }],
+    name: "Density",
+  },
+});
+
+definePresets({
+  compact: { name: "Compact", order: 1, values: { show_cover: false, density: "compact" } },
+});
+</script>
+
+<template>
+  <NanaCard v-if="media.has_track" :density="param.density" variant="default" class="card">
+    <template #decor>
+      <NanaBadge :text="media.app_name" />
+    </template>
+    <div class="row body-row" :gap="param.card_gap">
+      <NanaAvatar v-if="param.show_cover && media.has_cover" :src="media.cover" class="cover" />
+      <Col flex-grow="1" gap="4">
+        <NanaHeader :title="media.title" :subtitle="media.artist" />
+        <Text v-if="media.playing" class="status-playing">PLAYING {{ media.position_ms | mm:ss }}</Text>
+        <Text v-else-if="media.paused" class="status-paused">PAUSED</Text>
+        <Text v-else>STOPPED</Text>
+        <NanaProgress :value="media.progress" />
+      </Col>
+    </div>
+  </NanaCard>
+</template>
+
+<style scoped>
+.card {
+  width: fill;
+  height: fill;
+  padding: 12px 16px;
+}
+.body-row {
+  align-items: center;
+  justify-content: space-between;
+}
+.cover {
+  width: 64px;
+  height: 64px;
+  border-radius: 10px;
+}
+.status-playing {
+  color: var(--accent);
+}
+.status-paused {
+  color: var(--text-muted);
+}
+</style>
+"#;
+
+    let compiled = compile_sfc("music.vue", src).expect("declarative SFC compiles");
+    assert_eq!(compiled.script, ScriptArtifact::None);
+
+    let spec = &compiled.spec;
+    assert_eq!(spec.default_size, [440.0, 128.0]);
+    assert_eq!(spec.overscan, 8.0);
+    assert_eq!(spec.params.len(), 3);
+    assert_eq!(spec.presets.len(), 1);
+
+    // Used Skin Kit components collected and sorted
+    assert_eq!(
+        spec.used_components,
+        vec![
+            KitComponent::NanaCard,
+            KitComponent::NanaHeader,
+            KitComponent::NanaBadge,
+            KitComponent::NanaProgress,
+            KitComponent::NanaAvatar,
+        ]
+    );
+    // Used namespaces statically collected
+    assert_eq!(
+        spec.used_namespaces,
+        vec![BindingNamespace::Media, BindingNamespace::Param]
+    );
+    assert!(spec.used_state_keys.is_empty());
+
+    // CSS padding: `12px 16px` => [left=16, top=12, right=16, bottom=12]
+    assert_eq!(spec.root.layout().padding, Some([16.0, 12.0, 16.0, 12.0]));
+    assert_eq!(spec.root.layout().width, Some(SizeSpec::Fill));
+
+    // Verify v-if / v-else-if / v-else conditions and style token folding
+    let TemplateNode::KitComponent {
+        component,
+        density,
+        slots,
+        ..
+    } = &spec.root
+    else {
+        panic!("expected NanaCard root");
+    };
+    assert_eq!(*component, KitComponent::NanaCard);
+    assert_eq!(*density, Some(KitDensity::Normal));
+    assert!(slots.contains_key("decor"));
+    let TemplateNode::Row {
+        gap,
+        align,
+        justify,
+        children,
+        ..
+    } = &slots["default"][0]
+    else {
+        panic!("expected Row in default slot");
+    };
+    assert_eq!(*gap, 12.0);
+    assert_eq!(*align, AxisAlign::Center);
+    assert_eq!(*justify, JustifyContent::SpaceBetween);
+
+    let TemplateNode::Column { children: col_children, .. } = &children[1] else {
+        panic!("expected Column");
+    };
+    let TemplateNode::Text { color, text, .. } = &col_children[1] else {
+        panic!("expected playing Text");
+    };
+    assert_eq!(*color, Some(ThemeColor::Legacy(ColorRole::Accent)));
+    assert_eq!(text.0, "PLAYING {media.position_ms|mm:ss}");
+
+    let TemplateNode::Text { when, color: paused_color, .. } = &col_children[2] else {
+        panic!("expected paused Text");
+    };
+    assert_eq!(*paused_color, Some(ThemeColor::TextMuted));
+    assert!(matches!(when, Some(Condition::All(_))));
+
+    let TemplateNode::Text { when: else_when, .. } = &col_children[3] else {
+        panic!("expected stopped Text");
+    };
+    assert!(matches!(else_when, Some(Condition::Not(_))));
+
+    // Verify direct in-memory typed ParamSite patching without TOML serialization
+    let arc_spec = Arc::new(spec.clone());
+    let patched = arc_spec.with_params(&BTreeMap::from([
+        ("card_gap".to_owned(), ParamValue::Number(24.7)),
+        ("density".to_owned(), ParamValue::Text("compact".into())),
+    ]));
+    let TemplateNode::KitComponent {
+        density: new_density,
+        slots: new_slots,
+        ..
+    } = &patched.root
+    else {
+        panic!("expected NanaCard");
+    };
+    assert_eq!(*new_density, Some(KitDensity::Compact));
+    let TemplateNode::Row { gap: new_gap, .. } = &new_slots["default"][0] else {
+        panic!("expected Row");
+    };
+    assert_eq!(*new_gap, 25.0);
+}
+
+#[test]
+fn rejects_untranspiled_typescript_with_source_location() {
+    let src = "<script setup lang=\"ts\">\nconst x: number = 1;\n</script>\n<template><Box /></template>";
+    let errs = compile_sfc("bad_ts.vue", src).unwrap_err();
+    assert!(
+        errs.iter()
+            .any(|d| d.message.contains("strip TypeScript") && matches!(&d.target, Some(DiagnosticTarget::Source { file, line: 1, .. }) if file == "bad_ts.vue")),
+        "unexpected diagnostics: {errs:?}"
+    );
+}
+
+#[test]
+fn fails_closed_on_runtime_script_in_declarative_mode_and_allows_in_runtime_mode() {
+    let src = r#"
+<script setup>
+defineMeta({ name: "Interactive Counter" });
+const state = reactive({ clicks: 0, label: "Ready" });
+const doubled = computed(() => state.clicks * 2);
+onEvent("danmaku", () => { state.clicks += 1; });
+onTick(() => {});
+defineCommand("reset", () => { state.clicks = 0; });
+const cfg = useData("local_cfg");
+drawCanvas("chart", () => {});
+exportBinding("clicks", () => state.clicks);
+</script>
+
+<template>
+  <NanaPanel @click="reset">
+    <NanaStat :label="state.label" :value="state.clicks" />
+    <Text>{{ state.doubled }}</Text>
+    <NanaCanvas id="chart" />
+  </NanaPanel>
+</template>
+"#;
+
+    // DeclarativeOnly must fail closed with source line/column
+    let errs = compile_sfc_with_policy("counter.vue", src, ScriptPolicy::DeclarativeOnly)
+        .unwrap_err();
+    assert!(
+        errs.iter().any(|d| {
+            d.field == "script.runtime"
+                && matches!(
+                    &d.target,
+                    Some(DiagnosticTarget::Source { file, line: 4, .. }) if file == "counter.vue"
+                )
+        }),
+        "expected line 4 runtime error, got: {errs:?}"
+    );
+
+    // AllowRuntime compiles cleanly and detects all 8 runtime APIs + state keys + actions
+    let compiled = compile_sfc_with_policy("counter.vue", src, ScriptPolicy::AllowRuntime)
+        .expect("runtime mode compiles");
+    let ScriptArtifact::Module {
+        source,
+        used_apis,
+        declared_state_keys,
+        declared_commands,
+    } = &compiled.script
+    else {
+        panic!("expected ScriptArtifact::Module");
+    };
+    assert!(!source.contains("defineMeta"));
+    assert_eq!(used_apis.len(), 8);
+    assert!(declared_state_keys.contains(&"clicks".to_owned()));
+    assert!(declared_state_keys.contains(&"label".to_owned()));
+    assert!(declared_state_keys.contains(&"doubled".to_owned()));
+    assert_eq!(declared_commands, &vec!["reset".to_owned()]);
+    assert_eq!(
+        compiled.spec.used_namespaces,
+        vec![BindingNamespace::State]
+    );
+    assert_eq!(
+        compiled.spec.used_state_keys,
+        vec!["clicks".to_owned(), "doubled".to_owned(), "label".to_owned()]
+    );
+    let TemplateNode::KitComponent { actions, .. } = &compiled.spec.root else {
+        panic!("expected NanaPanel");
+    };
+    assert_eq!(actions.get("click").map(String::as_str), Some("reset"));
+}
+
+#[test]
+fn v_for_list_compiles_with_key_expr_and_alias_rewriting() {
+    let src = r#"
+<template>
+  <NanaFrame>
+    <NanaListItem
+      v-for="msg in chat.superchats"
+      :key="msg.id"
+      :title="msg.user"
+      :subtitle="msg.text"
+    >
+      <template #trailing>
+        <NanaBadge class="tier-badge">{{ msg.amount }}</NanaBadge>
+      </template>
+    </NanaListItem>
+  </NanaFrame>
+</template>
+"#;
+    let compiled = compile_sfc("sc.vue", src).expect("list template compiles");
+    assert_eq!(
+        compiled.spec.used_components,
+        vec![
+            KitComponent::NanaFrame,
+            KitComponent::NanaListItem,
+            KitComponent::NanaBadge,
+        ]
+    );
+    assert_eq!(
+        compiled.spec.used_namespaces,
+        vec![BindingNamespace::Item, BindingNamespace::Chat]
+    );
+    let TemplateNode::KitComponent { slots, .. } = &compiled.spec.root else {
+        panic!("expected NanaFrame");
+    };
+    let TemplateNode::List {
+        bind,
+        key_expr,
+        item,
+        ..
+    } = &slots["default"][0]
+    else {
+        panic!("expected List");
+    };
+    assert_eq!(bind.as_str(), "chat.superchats");
+    assert_eq!(key_expr.as_deref(), Some("item.id"));
+    let TemplateNode::KitComponent {
+        component,
+        props,
+        slots: item_slots,
+        ..
+    } = item.as_ref()
+    else {
+        panic!("expected NanaListItem");
+    };
+    assert_eq!(*component, KitComponent::NanaListItem);
+    assert_eq!(
+        props.get("title"),
+        Some(&KitPropValue::Bind(crate::BindingPath::parse("item.user").unwrap()))
+    );
+    let TemplateNode::KitComponent {
+        props: badge_props,
+        slots: badge_slots,
+        ..
+    } = &item_slots["trailing"][0]
+    else {
+        panic!("expected NanaBadge in trailing slot");
+    };
+    assert!(badge_props.is_empty());
+    let TemplateNode::Text { text, .. } = &badge_slots["default"][0] else {
+        panic!("expected Text inside badge");
+    };
+    assert_eq!(text.0, "{item.amount}");
+}
+
+#[test]
+fn all_13_kit_components_and_layout_primitives_compile() {
+    let src = r#"
+<template>
+  <NanaFrame>
+    <NanaPanel>
+      <NanaHeader title="Stream" />
+      <NanaAlert variant="warning" title="Notice" />
+      <NanaCard>
+        <Row gap="8">
+          <NanaAvatar :src="media.cover" />
+          <NanaStat label="Count" :value="stream.counter.value" />
+          <Spacer />
+          <NanaBadge text="LIVE" />
+        </Row>
+        <NanaDivider />
+        <NanaListItem title="Item" />
+        <NanaProgress :value="media.progress" />
+        <NanaDialogue />
+        <NanaCanvas />
+      </NanaCard>
+    </NanaPanel>
+  </NanaFrame>
+</template>
+"#;
+    let compiled = compile_sfc("all_kit.vue", src).expect("all 13 kit components compile");
+    assert_eq!(compiled.spec.used_components.len(), 13);
+    for comp in KitComponent::ALL {
+        assert!(
+            compiled.spec.used_components.contains(&comp),
+            "missing component {comp:?}"
+        );
+    }
+}
+
+#[test]
+fn style_compiler_accepts_layout_tokens_and_rejects_hardcoded_colors_and_complex_selectors() {
+    let valid = r#"
+<template>
+  <Box class="panel">
+    <Text class="tier">Tier 3</Text>
+    <Image src="cover.png" class="thumb" />
+  </Box>
+</template>
+<style scoped>
+.panel {
+  width: 320px;
+  min-width: 200px;
+  max-width: 500px;
+  height: 120px;
+  min-height: 80px;
+  max-height: 400px;
+  padding: 8px 12px 10px 14px;
+  margin: 4px;
+  flex-grow: 1;
+  flex-shrink: 0;
+  overflow: hidden;
+  position: absolute;
+  inset: 1px 2px 3px 4px;
+  z-index: 5;
+  opacity: 0.9;
+}
+.tier {
+  color: var(--sc-tier-3);
+}
+.thumb {
+  border-radius: 16px;
+}
+</style>
+"#;
+    let compiled = compile_sfc("styled.vue", valid).expect("valid scoped style compiles");
+    assert_eq!(
+        compiled.spec.root.layout(),
+        &NodeLayout {
+            width: Some(SizeSpec::Px(320.0)),
+            height: Some(SizeSpec::Px(120.0)),
+            min_width: Some(200.0),
+            max_width: Some(500.0),
+            min_height: Some(80.0),
+            max_height: Some(400.0),
+            flex_grow: Some(1.0),
+            flex_shrink: Some(0.0),
+            // CSS padding: 8 12 10 14 => [left=14, top=8, right=12, bottom=10]
+            padding: Some([14.0, 8.0, 12.0, 10.0]),
+            margin: Some([4.0, 4.0, 4.0, 4.0]),
+            position: PositionMode::Absolute,
+            anchor: None,
+            offset: None,
+            inset: Some([1.0, 2.0, 3.0, 4.0]),
+            z_index: 5,
+            opacity: 0.9,
+            rotate: 0.0,
+            clip: true,
+        }
+    );
+
+    let bad_cases = [
+        ("hardcoded color", ".a { color: #ff0000; }", "style.color"),
+        ("background color", ".a { background-color: #112233; }", "style.background-color"),
+        ("border color", ".a { border-color: red; }", "style.border-color"),
+        ("pseudo-class", ".a:hover { opacity: 0.5; }", "style.selector"),
+        ("descendant combinator", ".a .b { gap: 4px; }", "style.selector"),
+        ("element chain", "div.a { gap: 4px; }", "style.selector"),
+        ("id selector", "#foo { gap: 4px; }", "style.selector"),
+        ("unknown css var", ".a { color: var(--custom-color); }", "style.color"),
+    ];
+
+    for (label, css, expected_field) in bad_cases {
+        let sfc = format!("<template><Box class=\"a\" /></template>\n<style scoped>\n{css}\n</style>");
+        let errs = compile_sfc("bad.vue", &sfc).unwrap_err();
+        assert!(
+            errs.iter().any(|d| d.field == expected_field
+                && matches!(d.target, Some(DiagnosticTarget::Source { line: 3, .. }))),
+            "{label}: expected `{expected_field}` at line 3, got: {errs:?}"
+        );
+    }
+}
+
+#[test]
+fn typed_param_site_patches_without_toml_and_clamps_values() {
+    let src = r#"
+<script setup>
+defineParams({
+  size: { type: "number", default: 20, min: 10, max: 40 },
+  align: { type: "enum", default: "start", options: [{ id: "start" }, { id: "center" }, { id: "end" }] },
+});
+</script>
+<template>
+  <Col :align="param.align">
+    <Text :size="param.size">Hello</Text>
+  </Col>
+</template>
+"#;
+    let mut spec = compile_sfc("params.vue", src).unwrap().spec;
+    let binding = spec.typed_param_binding.clone().unwrap();
+    assert_eq!(binding.sites.len(), 2);
+    assert_eq!(
+        binding.sites[1],
+        crate::template_params::ParamSite {
+            path: vec![NodeStep::Root, NodeStep::Child(0)],
+            field: ParamField::TextSize,
+            param: "size".into(),
+            integer: true,
+        }
+    );
+
+    let changed = binding.apply_in_place(
+        &mut spec,
+        &BTreeMap::from([
+            ("size".to_owned(), ParamValue::Number(99.4)),
+            ("align".to_owned(), ParamValue::Text("center".into())),
+        ]),
+    );
+    assert!(changed);
+    let TemplateNode::Column {
+        align, children, ..
+    } = &spec.root
+    else {
+        panic!("expected Column");
+    };
+    assert_eq!(*align, AxisAlign::Center);
+    let TemplateNode::Text { size, .. } = &children[0] else {
+        panic!("expected Text");
+    };
+    assert_eq!(*size, Some(40.0));
+}
+
+#[test]
+fn package_capability_script_parses_and_validates() {
+    let raw = "\
+format = 1
+schema = 4
+id = \"user.vue_widget\"
+version = \"1.0.0\"
+capabilities = [\"template\", \"script\"]
+";
+    let manifest = PackageManifest::parse(raw).unwrap();
+    assert_eq!(
+        manifest.capabilities,
+        vec![PackageCapability::Template, PackageCapability::Script]
+    );
+    assert_eq!(PackageCapability::Script.as_str(), "script");
+}
+
+#[test]
+fn rejects_non_literal_script_macros_and_orphan_v_else() {
+    let bad_macro = r#"
+<script setup>
+const n = "x";
+defineMeta({ name: n });
+</script>
+<template><Box /></template>
+"#;
+    let errs = compile_sfc_with_policy("bad_macro.vue", bad_macro, ScriptPolicy::AllowRuntime)
+        .unwrap_err();
+    assert!(errs.iter().any(|d| d.field == "script.macro"));
+
+    let bad_else = "<template>\n  <Text v-else>Orphan</Text>\n</template>";
+    let errs = compile_sfc("bad_else.vue", bad_else).unwrap_err();
+    assert!(
+        errs.iter()
+            .any(|d| matches!(d.target, Some(DiagnosticTarget::Source { line: 2, .. })))
+    );
+}

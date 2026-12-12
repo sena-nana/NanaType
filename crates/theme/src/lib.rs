@@ -60,13 +60,13 @@ pub use responsive::*;
 mod shipped;
 mod template;
 mod template_params;
-pub use template_params::TemplateParamBinding;
+pub use template_params::{TemplateParamBinding, TypedParamBinding};
 pub use template::{
     AxisAlign, BindingKind, BindingNamespace, BindingPath, Condition, ConditionLiteral,
-    DynamicTextureSlot, ImageFit, ImageSource, JustifyContent, MAX_CONDITION_DEPTH,
-    MAX_INTERPOLATION_PARTS, MAX_TEMPLATE_DEPTH, MAX_TEMPLATE_NODES,
-    MAX_TEMPLATE_RESPONSIVE_RULES, MAX_TEMPLATES_PER_PACKAGE, NodeLayout, PositionMode,
-    ProgressVariant, ResolvedTemplate, RevealBindingMode, SizeSpec, TEMPLATE_DIALOGUE,
+    DynamicTextureSlot, ImageFit, ImageSource, JustifyContent, KitComponent, KitDensity,
+    KitPropValue, MAX_CONDITION_DEPTH, MAX_INTERPOLATION_PARTS, MAX_TEMPLATE_DEPTH,
+    MAX_TEMPLATE_NODES, MAX_TEMPLATE_RESPONSIVE_RULES, MAX_TEMPLATES_PER_PACKAGE, NodeLayout,
+    PositionMode, ProgressVariant, ResolvedTemplate, RevealBindingMode, SizeSpec, TEMPLATE_DIALOGUE,
     TEMPLATE_DANMAKU, TEMPLATE_HISTORY, TEMPLATE_LYRICS, TEMPLATE_NOW_PLAYING,
     TEMPLATE_SUPERCHAT_BOARD, TEMPLATE_GIFT_ALERT, TEMPLATE_GOAL_BAR, TEMPLATE_SONG_QUEUE,
     TEMPLATE_VOTE, TEMPLATE_CAPTIONS, TEMPLATE_CLOCK, TEMPLATE_COUNTDOWN, TEMPLATE_COUNTER,
@@ -76,6 +76,8 @@ pub use template::{
     TextPart, TextTemplate, ValueFormatter, builtin_templates, host_binding_kind,
     load_templates_bundle, resolve_template, validate_template,
 };
+mod vue_sfc;
+pub use vue_sfc::*;
 mod wgsl;
 pub use wgsl::*;
 mod sound_pack;

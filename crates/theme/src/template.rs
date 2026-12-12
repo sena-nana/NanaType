@@ -50,7 +50,8 @@ pub const MAX_TEMPLATE_RESPONSIVE_RULES: usize = 16;
 pub const MAX_CONDITION_DEPTH: usize = 8;
 pub const MAX_INTERPOLATION_PARTS: usize = 16;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum BindingNamespace {
     Dialogue,
     Media,
@@ -64,6 +65,7 @@ pub enum BindingNamespace {
     Chat,
     Clock,
     Stream,
+    State,
 }
 
 impl BindingNamespace {
@@ -81,6 +83,7 @@ impl BindingNamespace {
             "chat" => Self::Chat,
             "clock" => Self::Clock,
             "stream" => Self::Stream,
+            "state" => Self::State,
             _ => return None,
         })
     }
@@ -128,7 +131,12 @@ impl BindingPath {
         let ns = BindingNamespace::from_prefix(ns_str)
             .ok_or_else(|| format!("unknown binding namespace `{ns_str}` in `{raw}`"))?;
         let rest: Vec<&str> = segments.collect();
-        if rest.is_empty() || rest.iter().any(|s| !valid_segment(s)) {
+        let seg_ok = if ns == BindingNamespace::State {
+            rest.iter().all(|s| valid_state_segment(s))
+        } else {
+            rest.iter().all(|s| valid_segment(s))
+        };
+        if rest.is_empty() || !seg_ok {
             return Err(format!("invalid binding segments in `{raw}`"));
         }
         if ns == BindingNamespace::Param && rest.len() != 1 {
@@ -162,6 +170,12 @@ fn valid_segment(s: &str) -> bool {
     (1..=48).contains(&s.len())
         && s.bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+}
+
+fn valid_state_segment(s: &str) -> bool {
+    (1..=48).contains(&s.len())
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
 impl fmt::Display for BindingPath {
@@ -1056,6 +1070,127 @@ fn default_one() -> f32 {
     1.0
 }
 
+/// Self-contained Skin Kit v1 component tag (to be unified with `skin_kit::KitComponent` in Wave 2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KitComponent {
+    NanaFrame,
+    NanaPanel,
+    NanaCard,
+    NanaHeader,
+    NanaListItem,
+    NanaAlert,
+    NanaBadge,
+    NanaProgress,
+    NanaDivider,
+    NanaAvatar,
+    NanaStat,
+    NanaDialogue,
+    NanaCanvas,
+}
+
+impl KitComponent {
+    pub const ALL: [Self; 13] = [
+        Self::NanaFrame,
+        Self::NanaPanel,
+        Self::NanaCard,
+        Self::NanaHeader,
+        Self::NanaListItem,
+        Self::NanaAlert,
+        Self::NanaBadge,
+        Self::NanaProgress,
+        Self::NanaDivider,
+        Self::NanaAvatar,
+        Self::NanaStat,
+        Self::NanaDialogue,
+        Self::NanaCanvas,
+    ];
+
+    pub fn from_tag(tag: &str) -> Option<Self> {
+        match tag.trim() {
+            "NanaFrame" | "nana-frame" | "nana_frame" => Some(Self::NanaFrame),
+            "NanaPanel" | "nana-panel" | "nana_panel" => Some(Self::NanaPanel),
+            "NanaCard" | "nana-card" | "nana_card" => Some(Self::NanaCard),
+            "NanaHeader" | "nana-header" | "nana_header" => Some(Self::NanaHeader),
+            "NanaListItem" | "nana-list-item" | "nana_list_item" => Some(Self::NanaListItem),
+            "NanaAlert" | "nana-alert" | "nana_alert" => Some(Self::NanaAlert),
+            "NanaBadge" | "nana-badge" | "nana_badge" => Some(Self::NanaBadge),
+            "NanaProgress" | "nana-progress" | "nana_progress" => Some(Self::NanaProgress),
+            "NanaDivider" | "nana-divider" | "nana_divider" => Some(Self::NanaDivider),
+            "NanaAvatar" | "nana-avatar" | "nana_avatar" => Some(Self::NanaAvatar),
+            "NanaStat" | "nana-stat" | "nana_stat" => Some(Self::NanaStat),
+            "NanaDialogue" | "nana-dialogue" | "nana_dialogue" => Some(Self::NanaDialogue),
+            "NanaCanvas" | "nana-canvas" | "nana_canvas" => Some(Self::NanaCanvas),
+            _ => None,
+        }
+    }
+
+    pub fn tag_name(self) -> &'static str {
+        match self {
+            Self::NanaFrame => "NanaFrame",
+            Self::NanaPanel => "NanaPanel",
+            Self::NanaCard => "NanaCard",
+            Self::NanaHeader => "NanaHeader",
+            Self::NanaListItem => "NanaListItem",
+            Self::NanaAlert => "NanaAlert",
+            Self::NanaBadge => "NanaBadge",
+            Self::NanaProgress => "NanaProgress",
+            Self::NanaDivider => "NanaDivider",
+            Self::NanaAvatar => "NanaAvatar",
+            Self::NanaStat => "NanaStat",
+            Self::NanaDialogue => "NanaDialogue",
+            Self::NanaCanvas => "NanaCanvas",
+        }
+    }
+
+    pub fn snake_name(self) -> &'static str {
+        match self {
+            Self::NanaFrame => "nana_frame",
+            Self::NanaPanel => "nana_panel",
+            Self::NanaCard => "nana_card",
+            Self::NanaHeader => "nana_header",
+            Self::NanaListItem => "nana_list_item",
+            Self::NanaAlert => "nana_alert",
+            Self::NanaBadge => "nana_badge",
+            Self::NanaProgress => "nana_progress",
+            Self::NanaDivider => "nana_divider",
+            Self::NanaAvatar => "nana_avatar",
+            Self::NanaStat => "nana_stat",
+            Self::NanaDialogue => "nana_dialogue",
+            Self::NanaCanvas => "nana_canvas",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KitDensity {
+    Compact,
+    #[default]
+    Normal,
+    Roomy,
+}
+
+impl KitDensity {
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim() {
+            "compact" => Some(Self::Compact),
+            "normal" => Some(Self::Normal),
+            "roomy" => Some(Self::Roomy),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
+pub enum KitPropValue {
+    Bind(BindingPath),
+    Text(TextTemplate),
+    Number(f64),
+    Bool(bool),
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum TemplateNode {
@@ -1277,6 +1412,8 @@ pub enum TemplateNode {
         #[serde(default)]
         layout: NodeLayout,
         bind: BindingPath,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        key_expr: Option<String>,
         #[serde(default)]
         gap: f32,
         /// `row` lays items side by side (put it in a `marquee` to scroll).
@@ -1301,6 +1438,25 @@ pub enum TemplateNode {
         component: String,
         #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
         props: BTreeMap<String, BindingPath>,
+    },
+    KitComponent {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        when: Option<Condition>,
+        #[serde(default)]
+        layout: NodeLayout,
+        component: KitComponent,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        variant: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        density: Option<KitDensity>,
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        props: BTreeMap<String, KitPropValue>,
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        slots: BTreeMap<String, Vec<TemplateNode>>,
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        actions: BTreeMap<String, String>,
     },
     /// The dialogue box's frame for this window's line: the window's overscan
     /// and the box's margin, width and single-line bounds, the box's
@@ -1595,6 +1751,7 @@ impl TemplateNode {
             | Self::Shader { id, .. }
             | Self::List { id, .. }
             | Self::Component { id, .. }
+            | Self::KitComponent { id, .. }
             | Self::DialogueFrame { id, .. }
             | Self::DialogueSurface { id, .. }
             | Self::DialogueContent { id, .. }
@@ -1636,6 +1793,7 @@ impl TemplateNode {
             | Self::Shader { when, .. }
             | Self::List { when, .. }
             | Self::Component { when, .. }
+            | Self::KitComponent { when, .. }
             | Self::DialogueFrame { when, .. }
             | Self::DialogueSurface { when, .. }
             | Self::DialogueContent { when, .. }
@@ -1677,6 +1835,7 @@ impl TemplateNode {
             | Self::Shader { layout, .. }
             | Self::List { layout, .. }
             | Self::Component { layout, .. }
+            | Self::KitComponent { layout, .. }
             | Self::DialogueFrame { layout, .. }
             | Self::DialogueSurface { layout, .. }
             | Self::DialogueContent { layout, .. }
@@ -1765,10 +1924,22 @@ pub struct TemplateSpec {
     pub root: TemplateNode,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub responsive: Option<TemplateResponsive>,
+    /// Skin Kit v1 components statically referenced by this template.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub used_components: Vec<KitComponent>,
+    /// Binding namespaces statically referenced by this template.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub used_namespaces: Vec<BindingNamespace>,
+    /// Script `state.*` keys statically referenced by this template.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub used_state_keys: Vec<String>,
     /// Fields that hold `{ param = "<id>" }`, filled per overlay from the
     /// user's values (see [`TemplateSpec::with_params`]).
     #[serde(skip)]
     pub param_binding: Option<std::sync::Arc<crate::TemplateParamBinding>>,
+    /// Format-agnostic typed parameter binding sites (zero-TOML patching).
+    #[serde(skip)]
+    pub typed_param_binding: Option<std::sync::Arc<crate::template_params::TypedParamBinding>>,
 }
 
 /// [`TemplateSpec`] as read, once its placeholders hold defaults.
@@ -1794,6 +1965,12 @@ struct TemplateSpecIn {
     root: TemplateNode,
     #[serde(skip_serializing_if = "Option::is_none")]
     responsive: Option<TemplateResponsive>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    used_components: Vec<KitComponent>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    used_namespaces: Vec<BindingNamespace>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    used_state_keys: Vec<String>,
 }
 
 impl Default for TemplateSpecIn {
@@ -1811,6 +1988,9 @@ impl Default for TemplateSpecIn {
             presets: d.presets,
             root: d.root,
             responsive: d.responsive,
+            used_components: d.used_components,
+            used_namespaces: d.used_namespaces,
+            used_state_keys: d.used_state_keys,
         }
     }
 }
@@ -1825,7 +2005,7 @@ impl TryFrom<toml::Table> for TemplateSpec {
         let d: TemplateSpecIn = toml::Value::Table(table)
             .try_into()
             .map_err(|e: toml::de::Error| e.to_string().trim().to_owned())?;
-        Ok(Self {
+        let mut spec = Self {
             name: d.name,
             description: d.description,
             overrides: d.overrides,
@@ -1837,8 +2017,14 @@ impl TryFrom<toml::Table> for TemplateSpec {
             presets: d.presets,
             root: d.root,
             responsive: d.responsive,
+            used_components: d.used_components,
+            used_namespaces: d.used_namespaces,
+            used_state_keys: d.used_state_keys,
             param_binding: binding.map(std::sync::Arc::new),
-        })
+            typed_param_binding: None,
+        };
+        spec.refresh_static_usage();
+        Ok(spec)
     }
 }
 
@@ -1863,6 +2049,12 @@ struct TemplateSpecOut<'a> {
     root: &'a TemplateNode,
     #[serde(skip_serializing_if = "Option::is_none")]
     responsive: &'a Option<TemplateResponsive>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    used_components: &'a Vec<KitComponent>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    used_namespaces: &'a Vec<BindingNamespace>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    used_state_keys: &'a Vec<String>,
 }
 
 impl Serialize for TemplateSpec {
@@ -1881,6 +2073,9 @@ impl Serialize for TemplateSpec {
             presets: &self.presets,
             root: &self.root,
             responsive: &self.responsive,
+            used_components: &self.used_components,
+            used_namespaces: &self.used_namespaces,
+            used_state_keys: &self.used_state_keys,
         };
         let Some(binding) = &self.param_binding else {
             return out.serialize(serializer);
@@ -1910,6 +2105,12 @@ impl TemplateSpec {
         self: &std::sync::Arc<Self>,
         values: &BTreeMap<String, nanatype_model::ParamValue>,
     ) -> std::sync::Arc<Self> {
+        if let Some(tb) = &self.typed_param_binding {
+            return tb
+                .apply(self, values)
+                .map(std::sync::Arc::new)
+                .unwrap_or_else(|| self.clone());
+        }
         match &self.param_binding {
             Some(b) => b
                 .apply(self, values)
@@ -1924,6 +2125,7 @@ impl Default for TemplateSpec {
     fn default() -> Self {
         Self {
             param_binding: None,
+            typed_param_binding: None,
             name: Localized::new(),
             description: Localized::new(),
             overrides: None,
@@ -1947,6 +2149,9 @@ impl Default for TemplateSpec {
                 children: Vec::new(),
             },
             responsive: None,
+            used_components: Vec::new(),
+            used_namespaces: Vec::new(),
+            used_state_keys: Vec::new(),
         }
     }
 }
@@ -1985,6 +2190,198 @@ impl TemplateSpec {
                 .chain(r.rules.iter().map(|rule| &rule.root))
         });
         std::iter::once(&self.root).chain(resp)
+    }
+
+    /// Recompute `used_components`, `used_namespaces`, and `used_state_keys` from all node trees.
+    pub fn refresh_static_usage(&mut self) {
+        let mut components = HashSet::new();
+        let mut namespaces = HashSet::new();
+        let mut state_keys = HashSet::new();
+        for root in self.all_roots() {
+            collect_static_usage(root, &mut components, &mut namespaces, &mut state_keys);
+        }
+        let mut comp_vec: Vec<KitComponent> = components.into_iter().collect();
+        comp_vec.sort();
+        self.used_components = comp_vec;
+        let mut ns_vec: Vec<BindingNamespace> = namespaces.into_iter().collect();
+        ns_vec.sort();
+        self.used_namespaces = ns_vec;
+        let mut key_vec: Vec<String> = state_keys.into_iter().collect();
+        key_vec.sort();
+        self.used_state_keys = key_vec;
+    }
+}
+
+fn record_binding_path(
+    path: &BindingPath,
+    namespaces: &mut HashSet<BindingNamespace>,
+    state_keys: &mut HashSet<String>,
+) {
+    let ns = path.namespace();
+    namespaces.insert(ns);
+    if ns == BindingNamespace::State
+        && let Some(key) = path.as_str().strip_prefix("state.")
+    {
+        state_keys.insert(key.to_owned());
+    }
+}
+
+fn record_text_template(
+    tmpl: &TextTemplate,
+    namespaces: &mut HashSet<BindingNamespace>,
+    state_keys: &mut HashSet<String>,
+) {
+    if let Ok(parts) = tmpl.parse_parts() {
+        for part in parts {
+            if let TextPart::Binding { path, .. } = part {
+                record_binding_path(&path, namespaces, state_keys);
+            }
+        }
+    }
+}
+
+fn collect_static_usage(
+    node: &TemplateNode,
+    components: &mut HashSet<KitComponent>,
+    namespaces: &mut HashSet<BindingNamespace>,
+    state_keys: &mut HashSet<String>,
+) {
+    if let Some(cond) = node.when() {
+        let mut paths = Vec::new();
+        cond.collect_paths(&mut paths);
+        for p in paths {
+            record_binding_path(p, namespaces, state_keys);
+        }
+    }
+    match node {
+        TemplateNode::Box {
+            child, children, ..
+        } => {
+            if let Some(c) = child {
+                collect_static_usage(c, components, namespaces, state_keys);
+            }
+            for c in children {
+                collect_static_usage(c, components, namespaces, state_keys);
+            }
+        }
+        TemplateNode::Row { children, .. }
+        | TemplateNode::Column { children, .. }
+        | TemplateNode::Overlay { children, .. }
+        | TemplateNode::Marquee { children, .. }
+        | TemplateNode::LogRow { children, .. }
+        | TemplateNode::LogRowSection { children, .. } => {
+            for c in children {
+                collect_static_usage(c, components, namespaces, state_keys);
+            }
+        }
+        TemplateNode::DialogueFrame { children, .. }
+        | TemplateNode::DialogueSurface { children, .. }
+        | TemplateNode::DialogueContent { children, .. } => {
+            namespaces.insert(BindingNamespace::Dialogue);
+            for c in children {
+                collect_static_usage(c, components, namespaces, state_keys);
+            }
+        }
+        TemplateNode::DialogueText { .. }
+        | TemplateNode::DialogueReply { .. }
+        | TemplateNode::DialogueNameplate { .. }
+        | TemplateNode::DialoguePortrait { .. }
+        | TemplateNode::DialogueDecor { .. }
+        | TemplateNode::DialogueShaders { .. }
+        | TemplateNode::DialogueTail { .. }
+        | TemplateNode::DialogueContinue { .. }
+        | TemplateNode::DialogueSweep { .. } => {
+            namespaces.insert(BindingNamespace::Dialogue);
+        }
+        TemplateNode::LogFrame { feed, children, .. } => {
+            match feed {
+                LogFeed::History => {
+                    namespaces.insert(BindingNamespace::History);
+                }
+                LogFeed::Danmaku => {
+                    namespaces.insert(BindingNamespace::Chat);
+                }
+            }
+            for c in children {
+                collect_static_usage(c, components, namespaces, state_keys);
+            }
+        }
+        TemplateNode::LogPanel { children, .. } => {
+            namespaces.insert(BindingNamespace::History);
+            for c in children {
+                collect_static_usage(c, components, namespaces, state_keys);
+            }
+        }
+        TemplateNode::LogList { .. }
+        | TemplateNode::LogDecor { .. }
+        | TemplateNode::LogTitle { .. }
+        | TemplateNode::LogSearch { .. }
+        | TemplateNode::LogRowField { .. } => {
+            namespaces.insert(BindingNamespace::History);
+        }
+        TemplateNode::Text { text, .. } | TemplateNode::Badge { text, .. } => {
+            record_text_template(text, namespaces, state_keys);
+        }
+        TemplateNode::RichText { bind, .. } => {
+            record_binding_path(bind, namespaces, state_keys);
+        }
+        TemplateNode::Image {
+            source: ImageSource::Bind(bind),
+            ..
+        } => {
+            record_binding_path(bind, namespaces, state_keys);
+        }
+        TemplateNode::Progress {
+            value, max_bind, ..
+        } => {
+            record_binding_path(value, namespaces, state_keys);
+            if let Some(mb) = max_bind {
+                record_binding_path(mb, namespaces, state_keys);
+            }
+        }
+        TemplateNode::Shader {
+            dynamic_textures, ..
+        } => {
+            for dt in dynamic_textures {
+                record_binding_path(&dt.bind, namespaces, state_keys);
+            }
+        }
+        TemplateNode::List {
+            bind, item, empty, ..
+        } => {
+            record_binding_path(bind, namespaces, state_keys);
+            collect_static_usage(item, components, namespaces, state_keys);
+            if let Some(e) = empty {
+                collect_static_usage(e, components, namespaces, state_keys);
+            }
+        }
+        TemplateNode::Component { props, .. } => {
+            namespaces.insert(BindingNamespace::Plugin);
+            for p in props.values() {
+                record_binding_path(p, namespaces, state_keys);
+            }
+        }
+        TemplateNode::KitComponent {
+            component,
+            props,
+            slots,
+            ..
+        } => {
+            components.insert(*component);
+            for val in props.values() {
+                match val {
+                    KitPropValue::Bind(p) => record_binding_path(p, namespaces, state_keys),
+                    KitPropValue::Text(t) => record_text_template(t, namespaces, state_keys),
+                    KitPropValue::Number(_) | KitPropValue::Bool(_) => {}
+                }
+            }
+            for children in slots.values() {
+                for c in children {
+                    collect_static_usage(c, components, namespaces, state_keys);
+                }
+            }
+        }
+        TemplateNode::Image { .. } | TemplateNode::Divider { .. } | TemplateNode::Decor { .. } => {}
     }
 }
 
@@ -2039,6 +2436,13 @@ fn collect_node_files<'a>(node: &'a TemplateNode, out: &mut Vec<(&'static str, &
                 collect_node_files(e, out);
             }
         }
+        TemplateNode::KitComponent { slots, .. } => {
+            for children in slots.values() {
+                for c in children {
+                    collect_node_files(c, out);
+                }
+            }
+        }
         _ => {}
     }
 }
@@ -2078,6 +2482,13 @@ fn collect_node_shaders<'a>(node: &'a TemplateNode, out: &mut Vec<&'a str>) {
             collect_node_shaders(item, out);
             if let Some(e) = empty {
                 collect_node_shaders(e, out);
+            }
+        }
+        TemplateNode::KitComponent { slots, .. } => {
+            for children in slots.values() {
+                for c in children {
+                    collect_node_shaders(c, out);
+                }
             }
         }
         _ => {}
@@ -2121,6 +2532,13 @@ fn collect_node_materials<'a>(node: &'a TemplateNode, out: &mut Vec<(&'static st
             collect_node_materials(item, out);
             if let Some(e) = empty {
                 collect_node_materials(e, out);
+            }
+        }
+        TemplateNode::KitComponent { slots, .. } => {
+            for children in slots.values() {
+                for c in children {
+                    collect_node_materials(c, out);
+                }
             }
         }
         _ => {}
@@ -2262,6 +2680,11 @@ pub fn validate_template(
             out.push(SkinDiagnostic::error(prefix.clone(), problem));
         }
     }
+    if let Some(binding) = &spec.typed_param_binding {
+        for problem in binding.check_range(spec, id) {
+            out.push(SkinDiagnostic::error(prefix.clone(), problem));
+        }
+    }
     if !valid_id(id) {
         out.push(SkinDiagnostic::error(
             format!("{prefix}.id"),
@@ -2385,6 +2808,7 @@ impl ValidationCtx<'_> {
                 }
                 Ok(BindingKind::Any)
             }
+            BindingNamespace::State => Ok(BindingKind::Any),
             _ => host_binding_kind(path.as_str())
                 .ok_or_else(|| format!("unknown host binding path `{path}`")),
         }
@@ -2732,6 +3156,7 @@ fn validate_node<'a>(
         }
         TemplateNode::List {
             bind,
+            key_expr,
             gap,
             item,
             empty,
@@ -2744,6 +3169,19 @@ fn validate_node<'a>(
                     format!("binding `{bind}` has kind {kind:?}, expected list"),
                 )),
                 Err(err) => out.push(SkinDiagnostic::error(format!("{prefix}.bind"), err)),
+            }
+            if let Some(key) = key_expr {
+                let trimmed = key.trim();
+                if trimmed.is_empty() {
+                    out.push(SkinDiagnostic::error(
+                        format!("{prefix}.key_expr"),
+                        "list `:key` expression cannot be empty",
+                    ));
+                } else if trimmed.starts_with("item.")
+                    && let Err(err) = BindingPath::parse(trimmed)
+                {
+                    out.push(SkinDiagnostic::error(format!("{prefix}.key_expr"), err));
+                }
             }
             if !in_range(*gap, 0.0, 512.0) {
                 out.push(SkinDiagnostic::error(
@@ -2784,6 +3222,63 @@ fn validate_node<'a>(
             for (k, p) in props {
                 if let Err(err) = ctx.resolve_binding_kind(p, inside_list) {
                     out.push(SkinDiagnostic::error(format!("{prefix}.props.{k}"), err));
+                }
+            }
+        }
+        TemplateNode::KitComponent {
+            variant,
+            props,
+            slots,
+            actions,
+            ..
+        } => {
+            if let Some(v) = variant
+                && (v.trim().is_empty() || v.len() > 32)
+            {
+                out.push(SkinDiagnostic::error(
+                    format!("{prefix}.variant"),
+                    "kit component variant must be 1–32 characters",
+                ));
+            }
+            for (k, val) in props {
+                match val {
+                    KitPropValue::Bind(p) => {
+                        if let Err(err) = ctx.resolve_binding_kind(p, inside_list) {
+                            out.push(SkinDiagnostic::error(format!("{prefix}.props.{k}"), err));
+                        }
+                    }
+                    KitPropValue::Text(tmpl) => {
+                        validate_text_template(&format!("{prefix}.props.{k}"), tmpl, inside_list, ctx, out);
+                    }
+                    KitPropValue::Number(_) | KitPropValue::Bool(_) => {}
+                }
+            }
+            for (ev, handler) in actions {
+                if ev.trim().is_empty() || handler.trim().is_empty() {
+                    out.push(SkinDiagnostic::error(
+                        format!("{prefix}.actions"),
+                        "action event and handler name must be non-empty",
+                    ));
+                }
+            }
+            for (slot_name, children) in slots {
+                if slot_name.trim().is_empty() {
+                    out.push(SkinDiagnostic::error(
+                        format!("{prefix}.slots"),
+                        "slot name cannot be empty",
+                    ));
+                }
+                for (i, c) in children.iter().enumerate() {
+                    validate_node(
+                        &format!("{prefix}.slots.{slot_name}.{i}"),
+                        c,
+                        depth + 1,
+                        inside_list,
+                        node_count,
+                        seen_ids,
+                        ctx,
+                        out,
+                    );
                 }
             }
         }
@@ -3128,6 +3623,9 @@ pub fn builtin_templates() -> &'static BTreeMap<String, TemplateSpec> {
             TEMPLATE_TICKER.into(),
             builtin_toml_template(include_str!("../templates/ticker.toml")),
         );
+        for spec in map.values_mut() {
+            spec.refresh_static_usage();
+        }
         map
     })
 }
@@ -3232,6 +3730,7 @@ pub(crate) fn dialogue_box_template(
 ) -> TemplateSpec {
     TemplateSpec {
         param_binding: None,
+        typed_param_binding: None,
         name,
         description,
         overrides: None,
@@ -3243,6 +3742,9 @@ pub(crate) fn dialogue_box_template(
         presets: BTreeMap::new(),
         root: dialogue_tree(),
         responsive: None,
+        used_components: Vec::new(),
+        used_namespaces: Vec::new(),
+        used_state_keys: Vec::new(),
     }
 }
 
@@ -3308,6 +3810,7 @@ pub(crate) fn message_log_template(
 ) -> TemplateSpec {
     TemplateSpec {
         param_binding: None,
+        typed_param_binding: None,
         name,
         description,
         overrides: None,
@@ -3319,6 +3822,9 @@ pub(crate) fn message_log_template(
         presets: BTreeMap::new(),
         root: log_tree(feed),
         responsive: None,
+        used_components: Vec::new(),
+        used_namespaces: Vec::new(),
+        used_state_keys: Vec::new(),
     }
 }
 
@@ -3359,6 +3865,7 @@ fn builtin_lyrics_template() -> TemplateSpec {
 
     TemplateSpec {
         param_binding: None,
+        typed_param_binding: None,
         name: l10n("歌词显示", "Lyrics"),
         description: l10n(
             "支持双行、单行与多行滚动的通用歌词模板",
@@ -3371,6 +3878,9 @@ fn builtin_lyrics_template() -> TemplateSpec {
         params,
         param_groups: BTreeMap::new(),
         presets: BTreeMap::new(),
+        used_components: Vec::new(),
+        used_namespaces: Vec::new(),
+        used_state_keys: Vec::new(),
         root: TemplateNode::Box {
             id: Some("lyrics_surface".into()),
             when: Some(Condition::parse_shorthand("lyrics.has_lyrics").unwrap()),
@@ -3436,6 +3946,7 @@ fn builtin_lyrics_template() -> TemplateSpec {
                             ..NodeLayout::default()
                         },
                         bind: BindingPath::parse("lyrics.lines").unwrap(),
+                        key_expr: None,
                         gap: 6.0,
                         reverse: false,
                         max_items: Some(16),
@@ -3628,6 +4139,7 @@ fn builtin_now_playing_template() -> TemplateSpec {
 
     TemplateSpec {
         param_binding: None,
+        typed_param_binding: None,
         name: l10n("正在播放", "Now Playing"),
         description: l10n(
             "展示专辑封面、曲目信息、进度条与当前歌词",
@@ -3640,6 +4152,9 @@ fn builtin_now_playing_template() -> TemplateSpec {
         params,
         param_groups: BTreeMap::new(),
         presets,
+        used_components: Vec::new(),
+        used_namespaces: Vec::new(),
+        used_state_keys: Vec::new(),
         root: TemplateNode::Box {
             id: Some("now_playing_card".into()),
             when: Some(Condition::parse_shorthand("media.has_track").unwrap()),

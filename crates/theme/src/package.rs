@@ -17,6 +17,7 @@ pub enum PackageCapability {
     Template,
     Resources,
     Lua,
+    Script,
     /// A sound pack: `sounds.toml` (see `crate::sound_pack`).
     Sounds,
 }
@@ -28,6 +29,7 @@ impl PackageCapability {
             Self::Template => "template",
             Self::Resources => "resources",
             Self::Lua => "lua",
+            Self::Script => "script",
             Self::Sounds => "sounds",
         }
     }
@@ -208,7 +210,7 @@ impl PackageManifest {
         if !valid_id(&self.meta.id)
             || !exact_version(&self.meta.version)
             || self.capabilities.is_empty()
-            || self.capabilities.len() > 5
+            || self.capabilities.len() > 6
             || self.dependencies.len() > 32
         {
             return Err(invalid(
