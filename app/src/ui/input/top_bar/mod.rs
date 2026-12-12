@@ -12,7 +12,7 @@ use nana_ui::runtime::{
 };
 use nana_ui_core::{
     AlignSpec, ControlSize, HitTestBehavior, LengthSpec, OverflowSpec, PointerEventsSpec,
-    PositionSpec, RadiusTier, SemanticColorRole,
+    PositionSpec, RadiusTier, SemanticColorRole, StatusTone,
 };
 use nanatype_settings::{InputMode, Lock, Settings};
 

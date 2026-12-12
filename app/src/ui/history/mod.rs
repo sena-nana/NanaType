@@ -57,18 +57,23 @@ fn log_window(
 
     dynamic(
         move || {
-            let (tmpl, params) = ui.settings.with(|s| {
+            let (tmpl, params, force_universal) = ui.settings.with(|s| {
                 let o = canvas.overlay(s);
-                (o.template.clone(), o.template_params.clone())
+                (o.template.clone(), o.template_params.clone(), o.force_universal_template)
             });
             let skin_ptr = ui.skin.with(|sk| Arc::as_ptr(&sk) as usize);
             let ext_ptr = ui.external_templates.with(|et| Arc::as_ptr(&et) as usize);
-            (tmpl, params, skin_ptr, ext_ptr)
+            (tmpl, params, force_universal, skin_ptr, ext_ptr)
         },
-        move |&(ref overlay_tmpl, ref overlay_params, _, _)| {
+        move |&(ref overlay_tmpl, ref overlay_params, force_universal, _, _)| {
             let skin = ui.skin.get();
-            let tmpl =
-                super::dialogue::window_template(stage, &skin, overlay_tmpl.as_deref(), standard);
+            let tmpl = super::dialogue::window_template_with_policy(
+                stage,
+                &skin,
+                overlay_tmpl.as_deref(),
+                standard,
+                force_universal,
+            );
             let params =
                 super::dialogue::build_scene_params(&tmpl, None, None, None, overlay_params);
             let external = ui.external_templates.get();

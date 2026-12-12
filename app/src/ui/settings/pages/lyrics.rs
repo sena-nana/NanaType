@@ -437,104 +437,231 @@ pub(super) fn lyrics(ui: Ui) -> AnyView {
     );
 
     let skin_override = dynamic(
-        move || (ui.media.skins.with(|r| Arc::as_ptr(&r) as usize), ui.locale.get()),
-        move |&(_, locale)| {
-            let mut opts = vec![(String::new(), crate::ui::I18N.t_in(locale, "lyrics-skin-override-follow"))];
+        move || {
+            let (mode, tmpl, force_uni) = ui.settings.with(|s| {
+                (
+                    s.lyrics.display_mode,
+                    s.overlays.lyrics.template.clone(),
+                    s.overlays.lyrics.force_universal_template,
+                )
+            });
+            (
+                ui.media.skins.with(|r| Arc::as_ptr(r) as usize),
+                ui.external_templates.with(|e| Arc::as_ptr(e) as usize),
+                ui.skin.with(|sk| Arc::as_ptr(sk) as usize),
+                mode,
+                tmpl,
+                force_uni,
+                ui.locale.get(),
+            )
+        },
+        move |&(_, _, _, _, _, _, locale)| {
+            let external = ui.external_templates.get_untracked();
+            let global_skin = ui.skin.get_untracked();
+            let check_for_skin = |sk: &nanatype_theme::Skin| -> Option<String> {
+                let resolved = ui
+                    .settings
+                    .with_untracked(|s| crate::canvas::resolve_lyrics_template(s, sk, Some(&*external)));
+                let compat = crate::ui::scene::check_skin_template(sk, resolved.spec);
+                crate::ui::scene::format_compat_short(&compat, locale)
+            };
+            let mut follow = SelectOption::new(
+                String::new(),
+                crate::ui::I18N.t_in(locale, "lyrics-skin-override-follow"),
+            );
+            if let Some(reason) = check_for_skin(&global_skin) {
+                follow = follow.hint(reason).disabled(true);
+            }
+            let mut opts = vec![follow];
             ui.media.skins.with_untracked(|rows| {
-                for r in rows.iter().filter(|r| r.skin.is_some()) {
-                    opts.push((r.id.clone(), r.name.clone()));
+                for r in rows.iter() {
+                    let Some(skin) = r.skin.as_ref() else {
+                        continue;
+                    };
+                    let mut opt = SelectOption::new(r.id.clone(), r.name.clone());
+                    if let Some(reason) = check_for_skin(skin) {
+                        opt = opt.hint(reason).disabled(true);
+                    }
+                    opts.push(opt);
                 }
             });
-            select(
-                ui,
-                opts,
-                |s| s.overlays.lyrics.skin.clone().unwrap_or_default(),
-                |s, v| {
-                    s.overlays.lyrics.skin = (!v.is_empty()).then(|| v.to_owned());
-                },
-            )
+            widget(Stack::row(0.0).width(LengthSpec::Px(crate::ui::kit::field::MD)))
+                .children(
+                    widget(
+                        Select::new(Some(
+                            ui.settings
+                                .with_untracked(|s| s.overlays.lyrics.skin.clone().unwrap_or_default()),
+                        ))
+                        .options(opts)
+                        .size(ControlSize::Small),
+                    )
+                    .bind(move |s: &mut Select| {
+                        let v: Arc<str> = ui
+                            .settings
+                            .with(|x| x.overlays.lyrics.skin.clone().unwrap_or_default())
+                            .into();
+                        if s.value.as_ref() != Some(&v) {
+                            s.value = Some(v);
+                        }
+                    })
+                    .on_cx(move |_, e: &SelectChanged, cx| {
+                        let v = e.value.to_string();
+                        let ext = ui.external_templates.get_untracked();
+                        let candidate_skin = if v.is_empty() {
+                            Some(ui.skin.get_untracked())
+                        } else {
+                            ui.media.skins.with_untracked(|rows| {
+                                rows.iter().find(|r| r.id == v).and_then(|r| r.skin.clone())
+                            })
+                        };
+                        if let Some(sk) = candidate_skin {
+                            let resolved = ui.settings.with_untracked(|s| {
+                                crate::canvas::resolve_lyrics_template(s, &sk, Some(&*ext))
+                            });
+                            let compat = crate::ui::scene::check_skin_template(&sk, resolved.spec);
+                            if !compat.compatible {
+                                return;
+                            }
+                        }
+                        cx.dispatch_program_all(edit(move |s| {
+                            s.overlays.lyrics.skin = (!v.is_empty()).then(|| v.to_owned());
+                        }));
+                    }),
+                )
+                .into_any()
         },
     )
     .into_any();
 
-    let appearance_section = section(
+    let lyrics_compat_message = move || -> Option<String> {
+        let locale = ui.locale.get();
+        let skin = ui.lyrics_skin.get();
+        let external = ui.external_templates.get();
+        let resolved =
+            ui.settings
+                .with(|s| crate::canvas::resolve_lyrics_template(s, &skin, Some(&*external)));
+        let compat = crate::ui::scene::check_skin_template(&skin, resolved.spec);
+        crate::ui::scene::format_compat_reason(&resolved.id, &compat, locale)
+    };
+    let lyrics_compat_row = shown_if(
+        block(dynamic(lyrics_compat_message, move |msg| {
+            msg.as_ref().map(|text| {
+                crate::ui::kit::callout(crate::ui::kit::Tone::Danger, text.clone())
+            })
+        })),
+        move || lyrics_compat_message().is_some(),
+    );
+
+    let appearance_section = section_with(
         ui,
         "lyrics-section-appearance",
         vec![
-            row(
-                ui,
-                "lyrics-display-mode",
-                Some("lyrics-display-mode-hint"),
-                segmented(
+            (
+                row(
                     ui,
-                    display_mode_opts,
-                    |s| s.lyrics.display_mode.key().to_owned(),
-                    |s, v| {
-                        if let Some(m) = LyricsDisplayMode::from_key(v) {
-                            s.lyrics.display_mode = m;
-                            s.overlays.lyrics.template = None;
-                        }
-                    },
+                    "lyrics-display-mode",
+                    Some("lyrics-display-mode-hint"),
+                    segmented(
+                        ui,
+                        display_mode_opts,
+                        |s| s.lyrics.display_mode.key().to_owned(),
+                        |s, v| {
+                            if let Some(m) = LyricsDisplayMode::from_key(v) {
+                                s.lyrics.display_mode = m;
+                                s.overlays.lyrics.template = None;
+                            }
+                        },
+                    ),
                 ),
-            ),
-            row(
-                ui,
-                "lyrics-now-playing-preset",
-                Some("lyrics-now-playing-preset-hint"),
-                segmented(
-                    ui,
-                    now_playing_preset_opts,
-                    |s| s.lyrics.now_playing_preset.clone(),
-                    |s, v| {
-                        s.lyrics.now_playing_preset = v.to_owned();
-                    },
-                ),
-            ),
-            row(
-                ui,
-                "lyrics-skin-override",
-                Some("lyrics-skin-override-hint"),
-                skin_override,
-            ),
-            row(
-                ui,
-                "lyrics-single-line",
                 None,
-                segmented(
-                    ui,
-                    single_line_opts,
-                    |s| s.lyrics.single_line.key().to_owned(),
-                    |s, v| {
-                        if let Some(m) = LyricsSingleLineMode::from_key(v) {
-                            s.lyrics.single_line = m;
-                        }
-                    },
-                ),
             ),
-            row(
-                ui,
-                "lyrics-show-nameplate",
+            (
+                row(
+                    ui,
+                    "lyrics-now-playing-preset",
+                    Some("lyrics-now-playing-preset-hint"),
+                    segmented(
+                        ui,
+                        now_playing_preset_opts,
+                        |s| s.lyrics.now_playing_preset.clone(),
+                        |s, v| {
+                            s.lyrics.now_playing_preset = v.to_owned();
+                        },
+                    ),
+                ),
                 None,
-                switch(
-                    ui,
-                    |s| s.lyrics.show_nameplate,
-                    |s, v| s.lyrics.show_nameplate = v,
-                ),
             ),
-            row(
-                ui,
-                "lyrics-secondary-line",
-                Some("lyrics-secondary-line-hint"),
-                select(
+            (
+                row(
                     ui,
-                    secondary_opts,
-                    |s| s.lyrics.secondary_line.key().to_owned(),
-                    |s, v| {
-                        if let Some(mode) = LyricsSecondaryLine::from_key(v) {
-                            s.lyrics.secondary_line = mode;
-                        }
-                    },
+                    "lyrics-skin-override",
+                    Some("lyrics-skin-override-hint"),
+                    skin_override,
                 ),
+                None,
+            ),
+            (
+                row(
+                    ui,
+                    "lyrics-force-universal",
+                    Some("lyrics-force-universal-hint"),
+                    switch(
+                        ui,
+                        |s| s.overlays.lyrics.force_universal_template,
+                        |s, v| s.overlays.lyrics.force_universal_template = v,
+                    ),
+                ),
+                None,
+            ),
+            lyrics_compat_row,
+            (
+                row(
+                    ui,
+                    "lyrics-single-line",
+                    None,
+                    segmented(
+                        ui,
+                        single_line_opts,
+                        |s| s.lyrics.single_line.key().to_owned(),
+                        |s, v| {
+                            if let Some(m) = LyricsSingleLineMode::from_key(v) {
+                                s.lyrics.single_line = m;
+                            }
+                        },
+                    ),
+                ),
+                None,
+            ),
+            (
+                row(
+                    ui,
+                    "lyrics-show-nameplate",
+                    None,
+                    switch(
+                        ui,
+                        |s| s.lyrics.show_nameplate,
+                        |s, v| s.lyrics.show_nameplate = v,
+                    ),
+                ),
+                None,
+            ),
+            (
+                row(
+                    ui,
+                    "lyrics-secondary-line",
+                    Some("lyrics-secondary-line-hint"),
+                    select(
+                        ui,
+                        secondary_opts,
+                        |s| s.lyrics.secondary_line.key().to_owned(),
+                        |s, v| {
+                            if let Some(mode) = LyricsSecondaryLine::from_key(v) {
+                                s.lyrics.secondary_line = mode;
+                            }
+                        },
+                    ),
+                ),
+                None,
             ),
         ],
     );

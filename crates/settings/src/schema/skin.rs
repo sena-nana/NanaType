@@ -292,6 +292,10 @@ pub enum CaptureBackground {
     Chroma { color: Rgba8 },
 }
 
+fn is_false(v: &bool) -> bool {
+    !*v
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct OverlaySettings {
@@ -312,6 +316,10 @@ pub struct OverlaySettings {
     /// Optional declarative template ID rendered by this overlay.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub template: Option<String>,
+    /// Opt out of the active skin's custom `overrides` template and render
+    /// the universal built-in or external template instead.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub force_universal_template: bool,
     /// Per-overlay overrides for the bound template's `[params]`.
     #[serde(
         default,
@@ -343,6 +351,7 @@ impl Default for OverlaySettings {
             vertical_name_side: NameSide::Right,
             skin: None,
             template: None,
+            force_universal_template: false,
             template_params: BTreeMap::new(),
         }
     }

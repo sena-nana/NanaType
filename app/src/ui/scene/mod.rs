@@ -1,12 +1,21 @@
 //! Universal Scene Engine: evaluates declarative [`nanatype_theme::TemplateSpec`]
 //! trees against typed runtime data contexts and renders them via NanaUI.
 
+pub mod compat;
 pub mod context;
 pub mod interact;
 pub mod kit;
 pub mod live;
 pub mod renderer;
 pub mod stream;
+
+pub use compat::{
+    GlobalSkinCompatKey, PackageDiagSeverity, PackageDiagnostic, TemplateCompatIssue,
+    check_global_skin_compat_for_ui, check_package_diagnostics,
+    check_skin_against_active_overlays, check_skin_for_template_id, check_skin_own_templates,
+    check_skin_template, format_compat_issues, format_compat_reason, format_compat_short,
+    format_skin_diagnostics, global_skin_compat_key, missing_component_names,
+};
 
 pub use context::{
     BindingValue, LazyScene, ListItemEval, LyricLineItem, LyricsSceneState, MediaSceneState,

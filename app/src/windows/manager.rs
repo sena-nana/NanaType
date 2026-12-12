@@ -854,10 +854,11 @@ impl WindowManager {
                 .size
                 .map(|[w, h]| (w, h))
                 .unwrap_or_else(|| {
-                    nanatype_theme::resolve_template(
+                    crate::canvas::resolve_overlay_template(
                         &cfg.template,
                         eff_skin,
                         Some(external_templates),
+                        cfg.overlay.force_universal_template,
                     )
                     .map(|r| {
                         let pad = r.spec.overscan * 2.0;

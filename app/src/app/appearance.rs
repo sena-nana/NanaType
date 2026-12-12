@@ -111,6 +111,19 @@ impl super::App {
             self.apply_skin();
             self.load_sounds();
         }
+        self.refresh_package_diagnostics();
+    }
+
+    pub(super) fn refresh_package_diagnostics(&self) {
+        let external = self.ui.external_templates.get_untracked();
+        let diags = crate::ui::scene::check_package_diagnostics(
+            &self.appearance.registry,
+            &self.appearance.skin,
+            &self.settings,
+            Some(&*external),
+            self.ui.locale.get_untracked(),
+        );
+        self.ui.plugins.validation_diagnostics.set(Arc::new(diags));
     }
 
     pub(super) fn reload_skin(&mut self, from_scan: bool) {
@@ -285,6 +298,7 @@ impl super::App {
         self.apply_effects(fx);
         self.apply_lyrics_skin();
         self.sync_custom_overlay_skins();
+        self.refresh_package_diagnostics();
     }
 
     pub(super) fn resolve_overlay_skin(

@@ -2157,3 +2157,36 @@ fn v13_to_v14_migrates_lyrics_template_and_preserves_custom_overlays_and_skin_ov
     );
     assert_eq!(restored.overlays.custom.len(), 1);
 }
+
+#[test]
+fn force_universal_template_defaults_false_and_round_trips() {
+    let legacy_json = serde_json::json!({
+        "schema": SETTINGS_SCHEMA,
+        "overlays": {
+            "lyrics": { "visible": true, "template": "nanatype.now_playing" },
+            "custom": [
+                { "id": "scene-1", "label": "NP", "template": "nanatype.now_playing", "visible": true }
+            ]
+        }
+    });
+    let mut loaded: Settings = serde_json::from_value(legacy_json).unwrap();
+    assert!(!loaded.overlays.display.force_universal_template);
+    assert!(!loaded.overlays.lyrics.force_universal_template);
+    assert!(!loaded.overlays.custom[0].overlay.force_universal_template);
+
+    // Default false is omitted on serialization to keep older JSON compact.
+    let serialized = serde_json::to_value(&loaded).unwrap();
+    assert!(serialized["overlays"]["lyrics"]
+        .get("force_universal_template")
+        .is_none());
+
+    loaded.overlays.lyrics.force_universal_template = true;
+    loaded.overlays.custom[0].overlay.force_universal_template = true;
+    assert!(!loaded.sanitize());
+
+    let json = serde_json::to_string(&loaded).unwrap();
+    let round_trip: Settings = serde_json::from_str(&json).unwrap();
+    assert!(round_trip.overlays.lyrics.force_universal_template);
+    assert!(round_trip.overlays.custom[0].overlay.force_universal_template);
+    assert!(!round_trip.overlays.display.force_universal_template);
+}

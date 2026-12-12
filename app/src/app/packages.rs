@@ -124,7 +124,8 @@ impl App {
                 )
             }
             PackageMsg::Listed { ticket, rows } => {
-                self.integrations.plugins.listed(ticket, rows, self.ui)
+                self.integrations.plugins.listed(ticket, rows, self.ui);
+                self.refresh_package_diagnostics();
             }
             PackageMsg::Installed(result) => self.package_installed(result),
             PackageMsg::Exported(result) => match result {
@@ -137,6 +138,7 @@ impl App {
             PackageMsg::SetEnabled(id, on) => self.set_package_enabled(id, on),
             PackageMsg::Refresh => {
                 self.integrations.plugin_activation.cancel(self.ui);
+                self.ui.plugins.import_diagnostic.set(None);
                 self.appearance.registry.rescan();
                 self.refresh_skin_rows();
                 self.integrations.plugins = Default::default();

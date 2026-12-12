@@ -1099,6 +1099,7 @@ impl App {
         match result {
             Ok((outcome, registry)) => {
                 self.integrations.plugin_activation.cancel(self.ui);
+                self.ui.plugins.import_diagnostic.set(None);
                 self.appearance.registry = *registry;
                 self.appearance.skin_reload.invalidate();
                 self.refresh_skin_rows();
@@ -1121,10 +1122,45 @@ impl App {
                 // An updated dependency may change another plugin's reviewed closure.
                 self.integrations.plugins = Default::default();
                 self.sync_plugins();
+                let locale = self.ui.locale.get_untracked();
+                let external = self.ui.external_templates.get_untracked();
+                let skin_compat_block = self
+                    .appearance
+                    .registry
+                    .entry(&id)
+                    .and_then(|e| e.prepared_skin().or(e.skin.as_ref()))
+                    .and_then(|sk| {
+                        let issues = crate::ui::scene::check_skin_against_active_overlays(
+                            sk,
+                            &self.settings,
+                            Some(&*external),
+                        );
+                        crate::ui::scene::format_compat_issues(&issues, locale)
+                    });
                 if id == self.settings.skin.id {
                     self.reload_skin(true);
                 } else if self.appearance.registry.entry(&id).is_some() {
-                    self.edit(|s| s.skin.id = id.clone());
+                    if let Some(reason) = &skin_compat_block {
+                        let msg = self.ui.tr(
+                            "packages-compat-warning",
+                            &[("details", reason.as_str().into())],
+                        );
+                        self.ui.plugins.import_diagnostic.set(Some(msg.clone()));
+                        self.notice(msg, true);
+                    } else {
+                        self.edit(|s| s.skin.id = id.clone());
+                    }
+                }
+                if skin_compat_block.is_none()
+                    && let Some(diags) = self
+                        .ui
+                        .plugins
+                        .validation_diagnostics
+                        .with_untracked(|map| map.get(&id).cloned())
+                {
+                    for diag in diags {
+                        self.notice(diag.message, true);
+                    }
                 }
                 if self.settings.sound.pack.as_deref() == Some(id.as_str()) {
                     // Re-sync and re-decode unconditionally: audio files may have
@@ -1157,8 +1193,9 @@ impl App {
                 }
             }
             Err(errors) => {
-                let detail = errors.first().map(|d| d.to_string()).unwrap_or_default();
+                let detail = crate::ui::scene::format_skin_diagnostics(&errors);
                 let text = format!("{}: {detail}", self.ui.now_t("skins-import-failed"));
+                self.ui.plugins.import_diagnostic.set(Some(text.clone()));
                 self.notice(text, true);
             }
         }

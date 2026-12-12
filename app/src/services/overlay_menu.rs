@@ -103,6 +103,7 @@ pub(crate) struct Snapshot {
     kind: WindowKind,
     settings: Arc<Settings>,
     skins: Arc<Vec<SkinRow>>,
+    external_templates: Arc<std::collections::BTreeMap<String, nanatype_theme::TemplateSpec>>,
     locale: Locale,
     history_empty: bool,
     danmaku_empty: bool,
@@ -119,6 +120,7 @@ impl Snapshot {
             kind,
             settings,
             skins: ui.media.skins.get_untracked(),
+            external_templates: ui.external_templates.get_untracked(),
             locale: ui.locale.get_untracked(),
             history_empty: ui.history.get_untracked().is_empty(),
             danmaku_empty: ui.danmaku.get_untracked().is_empty(),
@@ -127,10 +129,18 @@ impl Snapshot {
 
     pub(crate) fn enabled(&self, action: &Action) -> bool {
         match action {
-            Action::Skin(id) => self
-                .skins
-                .iter()
-                .any(|skin| skin.id == *id && skin.error.is_none()),
+            Action::Skin(id) => self.skins.iter().any(|skin| {
+                skin.id == *id
+                    && skin.error.is_none()
+                    && skin.skin.as_deref().is_none_or(|sk| {
+                        crate::ui::scene::check_skin_against_active_overlays(
+                            sk,
+                            &self.settings,
+                            Some(&*self.external_templates),
+                        )
+                        .is_empty()
+                    })
+            }),
             Action::Continue | Action::Skip => {
                 self.kind == WindowKind::Display
                     && self.settings.general.input_mode != InputMode::Mirror

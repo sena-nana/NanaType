@@ -74,13 +74,27 @@ pub fn window_template(
     chosen: Option<&str>,
     standard: &str,
 ) -> std::sync::Arc<nanatype_theme::TemplateSpec> {
+    window_template_with_policy(ui, skin, chosen, standard, false)
+}
+
+/// Like [`window_template`], honoring `force_universal` to bypass skin
+/// `overrides` templates in favor of universal built-in or external templates.
+pub fn window_template_with_policy(
+    ui: super::Stage,
+    skin: &nanatype_theme::Skin,
+    chosen: Option<&str>,
+    standard: &str,
+    force_universal: bool,
+) -> std::sync::Arc<nanatype_theme::TemplateSpec> {
     let external = ui.external_templates.get();
-    chosen
-        .filter(|id| !id.is_empty())
-        .and_then(|id| nanatype_theme::resolve_template(id, skin, Some(&*external)))
-        .or_else(|| nanatype_theme::resolve_template(standard, skin, Some(&*external)))
-        .map(|resolved| std::sync::Arc::new(resolved.spec.clone()))
-        .expect("standard templates are built in")
+    let resolved = crate::canvas::resolve_window_template(
+        chosen,
+        standard,
+        skin,
+        Some(&*external),
+        force_universal,
+    );
+    std::sync::Arc::new(resolved.spec.clone())
 }
 
 /// The local display window's scene template (the skin's dialogue box unless
@@ -95,24 +109,31 @@ pub fn display_window(ui: super::Ui) -> impl nana_ui::runtime::view::IntoView {
     widget(Stack::column(0.)).children((
         dynamic(
             move || {
-                let (tmpl, params, single_line, vertical) = ui.settings.with(|s| {
+                let (tmpl, params, force_universal, single_line, vertical) = ui.settings.with(|s| {
                     let skin_vert = ui
                         .skin
                         .with(|sk| crate::canvas::Canvas::Display.vertical_text(s, &sk));
                     (
                         s.overlays.display.template.clone(),
                         s.overlays.display.template_params.clone(),
+                        s.overlays.display.force_universal_template,
                         s.skin.single_line,
                         skin_vert,
                     )
                 });
                 let skin_ptr = ui.skin.with(|sk| Arc::as_ptr(&sk) as usize);
                 let ext_ptr = ui.external_templates.with(|et| Arc::as_ptr(&et) as usize);
-                (tmpl, params, single_line, vertical, skin_ptr, ext_ptr)
+                (tmpl, params, force_universal, single_line, vertical, skin_ptr, ext_ptr)
             },
-            move |&(ref overlay_tmpl, ref overlay_params, single_line, vertical, _, _)| {
+            move |&(ref overlay_tmpl, ref overlay_params, force_universal, single_line, vertical, _, _)| {
                 let skin = ui.skin.get();
-                let tmpl = window_template(*ui, &skin, overlay_tmpl.as_deref(), TEMPLATE_DIALOGUE);
+                let tmpl = window_template_with_policy(
+                    *ui,
+                    &skin,
+                    overlay_tmpl.as_deref(),
+                    TEMPLATE_DIALOGUE,
+                    force_universal,
+                );
                 let params =
                     build_scene_params(&tmpl, None, None, Some(single_line), overlay_params);
                 super::scene::render_scene(super::scene::SceneInput {
@@ -156,6 +177,7 @@ pub fn lyrics_window(ui: super::Ui) -> impl nana_ui::runtime::view::IntoView {
                 vertical,
                 overlay_template,
                 overlay_params,
+                force_universal,
             ) = ui.settings.with(|s| {
                 (
                     s.lyrics.display_mode,
@@ -165,6 +187,7 @@ pub fn lyrics_window(ui: super::Ui) -> impl nana_ui::runtime::view::IntoView {
                     crate::canvas::Canvas::Lyrics.vertical_text(s, &skin),
                     s.overlays.lyrics.template.clone(),
                     s.overlays.lyrics.template_params.clone(),
+                    s.overlays.lyrics.force_universal_template,
                 )
             });
             let skin_ptr = Arc::as_ptr(&skin) as usize;
@@ -178,6 +201,7 @@ pub fn lyrics_window(ui: super::Ui) -> impl nana_ui::runtime::view::IntoView {
                 vertical,
                 overlay_template,
                 overlay_params,
+                force_universal,
                 skin_ptr,
                 ext_ptr,
                 urls_ptr,
@@ -191,6 +215,7 @@ pub fn lyrics_window(ui: super::Ui) -> impl nana_ui::runtime::view::IntoView {
             vertical,
             _,
             ref overlay_params,
+            _,
             _,
             _,
             _,
@@ -242,7 +267,6 @@ pub fn custom_overlay_window(
     use nana_ui::runtime::{SizeChanged, Stack};
     use nana_ui::runtime::view::{IntoView, dynamic, signal, widget};
     use nanatype_settings::CaptureBackground;
-    use nanatype_theme::resolve_template;
 
     let size_sig = signal([420.0_f32, 140.0]);
     let cid_key = custom_id.clone();
@@ -271,7 +295,12 @@ pub fn custom_overlay_window(
                 .with_untracked(|m| m.get(&cid_build).cloned())
                 .unwrap_or_else(|| (ui.skin.get(), ui.asset_urls.get()));
             let external = ui.external_templates.get();
-            let Some(resolved) = resolve_template(&cfg.template, &skin, Some(&*external)) else {
+            let Some(resolved) = crate::canvas::resolve_overlay_template(
+                &cfg.template,
+                &skin,
+                Some(&*external),
+                cfg.overlay.force_universal_template,
+            ) else {
                 return widget(Stack::column(0.0)).into_any();
             };
             let initial_size = cfg.overlay.size.unwrap_or_else(|| {

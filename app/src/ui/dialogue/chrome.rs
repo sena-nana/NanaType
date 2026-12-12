@@ -255,10 +255,13 @@ impl DialogueScope {
 pub fn dialogue_box(ui: Stage, source: Source) -> AnyView {
     let skin = ui.skin.get_untracked();
     let external = ui.external_templates.get_untracked();
-    let template = nanatype_theme::resolve_template(
+    let force_universal = source == Source::Display
+        && ui.settings.with_untracked(|s| ui.display_canvas.overlay(s).force_universal_template);
+    let template = crate::canvas::resolve_overlay_template(
         nanatype_theme::TEMPLATE_DIALOGUE,
         &skin,
         Some(&*external),
+        force_universal,
     )
     .map(|resolved| Arc::new(resolved.spec.clone()))
     .expect("the dialogue template is built in");

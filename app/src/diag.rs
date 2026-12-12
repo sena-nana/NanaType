@@ -292,6 +292,14 @@ pub static SHADER_GUARD_FAILED: EventDescriptor =
 /// or blocked by the crash guard.
 pub static SHADER_DISABLED: EventDescriptor =
     EventDescriptor::new(APP, 106, "app.shader_disabled", Severity::Warn, &[]);
+/// A skin and template pair failed strict Skin Kit compatibility checking.
+pub static SKIN_TEMPLATE_INCOMPATIBLE: EventDescriptor = EventDescriptor::new(
+    APP,
+    107,
+    "app.skin_template_incompatible",
+    Severity::Warn,
+    &[],
+);
 pub static BACKGROUND_UNAVAILABLE: EventDescriptor = EventDescriptor::new(
     PLUGINS,
     100,
@@ -371,6 +379,7 @@ pub static EVENTS: &[&EventDescriptor] = &[
     &WORKER_UNAVAILABLE,
     &SHADER_GUARD_FAILED,
     &SHADER_DISABLED,
+    &SKIN_TEMPLATE_INCOMPATIBLE,
     &BACKGROUND_UNAVAILABLE,
     &SETTINGS_LOADED,
     &SETTINGS_QUARANTINED,

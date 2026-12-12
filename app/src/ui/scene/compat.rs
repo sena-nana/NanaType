@@ -1,0 +1,483 @@
+//! Skin Kit compatibility preflight checks and localized diagnostic formatting.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+use nanatype_settings::Settings;
+use nanatype_theme::{
+    Skin, SkinDiagnostic, SkinRegistry, SkinTemplateCompat, TEMPLATE_DANMAKU, TEMPLATE_DIALOGUE,
+    TEMPLATE_HISTORY, TemplateSpec, check_skin_template_compat,
+};
+
+use crate::canvas::{
+    resolve_lyrics_template, resolve_overlay_template, resolve_window_template,
+};
+use crate::i18n::Locale;
+use crate::ui::I18N;
+
+/// One incompatible `(template, skin)` compatibility finding.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TemplateCompatIssue {
+    pub template_id: String,
+    pub compat: SkinTemplateCompat,
+}
+
+/// Severity of a package validation or compatibility diagnostic shown in the UI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PackageDiagSeverity {
+    Warning,
+    Error,
+}
+
+/// Diagnostic surfaced on a package row or import notice.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PackageDiagnostic {
+    pub severity: PackageDiagSeverity,
+    pub message: String,
+}
+
+/// Check strict Skin Kit compatibility between `skin` and `template`.
+pub fn check_skin_template(skin: &Skin, template: &TemplateSpec) -> SkinTemplateCompat {
+    check_skin_template_compat(skin, &template.used_components)
+}
+
+/// Format missing `KitComponent` names (e.g. `"NanaCard, NanaBadge"`).
+pub fn missing_component_names(compat: &SkinTemplateCompat) -> String {
+    compat
+        .missing_components
+        .iter()
+        .map(|c| c.pascal_case_name())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Compact localized reason suitable for a dropdown hint or card caption.
+pub fn format_compat_short(compat: &SkinTemplateCompat, locale: Locale) -> Option<String> {
+    if compat.compatible {
+        return None;
+    }
+    let mut parts = Vec::new();
+    if let Some((found, expected)) = compat.kit_version_mismatch {
+        parts.push(I18N.tr_in(
+            locale,
+            "compat-kit-version-short",
+            &[
+                ("found", u64::from(found).into()),
+                ("expected", u64::from(expected).into()),
+            ],
+        ));
+    }
+    if !compat.missing_components.is_empty() {
+        parts.push(I18N.tr_in(
+            locale,
+            "compat-missing-short",
+            &[("components", missing_component_names(compat).into())],
+        ));
+    }
+    if parts.is_empty() && !compat.reasons.is_empty() {
+        parts.push(compat.reasons.join("; "));
+    }
+    (!parts.is_empty()).then(|| parts.join(" · "))
+}
+
+/// Localized full diagnostic sentence for a `(template_id, compat)` failure.
+pub fn format_compat_reason(
+    template_id: &str,
+    compat: &SkinTemplateCompat,
+    locale: Locale,
+) -> Option<String> {
+    if compat.compatible {
+        return None;
+    }
+    let mut parts = Vec::new();
+    if let Some((found, expected)) = compat.kit_version_mismatch {
+        parts.push(I18N.tr_in(
+            locale,
+            "compat-kit-version-mismatch",
+            &[
+                ("template", template_id.into()),
+                ("found", u64::from(found).into()),
+                ("expected", u64::from(expected).into()),
+            ],
+        ));
+    }
+    if !compat.missing_components.is_empty() {
+        parts.push(I18N.tr_in(
+            locale,
+            "compat-missing-components",
+            &[
+                ("template", template_id.into()),
+                ("components", missing_component_names(compat).into()),
+            ],
+        ));
+    }
+    if parts.is_empty() && !compat.reasons.is_empty() {
+        parts.push(compat.reasons.join("; "));
+    }
+    (!parts.is_empty()).then(|| parts.join(" "))
+}
+
+/// Format a list of template compatibility issues into one concise localized message.
+pub fn format_compat_issues(issues: &[TemplateCompatIssue], locale: Locale) -> Option<String> {
+    if issues.is_empty() {
+        return None;
+    }
+    let formatted: Vec<String> = issues
+        .iter()
+        .filter_map(|issue| format_compat_reason(&issue.template_id, &issue.compat, locale))
+        .collect();
+    (!formatted.is_empty()).then(|| formatted.join("\n"))
+}
+
+/// Format one or more [`SkinDiagnostic`] entries into a readable multi-line detail string.
+pub fn format_skin_diagnostics(errors: &[SkinDiagnostic]) -> String {
+    errors
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Check compatibility for `template_id` resolved against `skin` and `external`.
+pub fn check_skin_for_template_id(
+    skin: &Skin,
+    template_id: &str,
+    external: Option<&BTreeMap<String, TemplateSpec>>,
+    force_universal: bool,
+) -> Option<SkinTemplateCompat> {
+    let resolved = resolve_overlay_template(template_id, skin, external, force_universal)?;
+    Some(check_skin_template(skin, resolved.spec))
+}
+
+/// Check `skin` against every active overlay whose effective skin follows `settings.skin.id`.
+pub fn check_skin_against_active_overlays(
+    skin: &Skin,
+    settings: &Settings,
+    external: Option<&BTreeMap<String, TemplateSpec>>,
+) -> Vec<TemplateCompatIssue> {
+    let mut issues = Vec::new();
+    let mut seen = HashSet::new();
+
+    let mut push_resolved = |resolved: nanatype_theme::ResolvedTemplate<'_>| {
+        let compat = check_skin_template(skin, resolved.spec);
+        if !compat.compatible && seen.insert(resolved.id.clone()) {
+            issues.push(TemplateCompatIssue {
+                template_id: resolved.id,
+                compat,
+            });
+        }
+    };
+
+    push_resolved(resolve_window_template(
+        settings.overlays.display.template.as_deref(),
+        TEMPLATE_DIALOGUE,
+        skin,
+        external,
+        settings.overlays.display.force_universal_template,
+    ));
+    push_resolved(resolve_window_template(
+        settings.overlays.history.template.as_deref(),
+        TEMPLATE_HISTORY,
+        skin,
+        external,
+        settings.overlays.history.force_universal_template,
+    ));
+    if settings.history.chat.separate {
+        push_resolved(resolve_window_template(
+            settings.overlays.danmaku.template.as_deref(),
+            TEMPLATE_DANMAKU,
+            skin,
+            external,
+            settings.overlays.danmaku.force_universal_template,
+        ));
+    }
+    if settings.overlays.lyrics.skin.is_none() {
+        push_resolved(resolve_lyrics_template(settings, skin, external));
+    }
+    for cfg in &settings.overlays.custom {
+        if cfg.overlay.skin.is_none()
+            && let Some(resolved) = resolve_overlay_template(
+                &cfg.template,
+                skin,
+                external,
+                cfg.overlay.force_universal_template,
+            )
+        {
+            push_resolved(resolved);
+        }
+    }
+
+    issues
+}
+
+/// Lightweight signature of overlay template/policy settings that affect
+/// which Skin Kit components the global skin must provide.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GlobalSkinCompatKey {
+    pub display_template: Option<String>,
+    pub display_force_universal: bool,
+    pub history_template: Option<String>,
+    pub history_force_universal: bool,
+    pub separate_danmaku: bool,
+    pub danmaku_template: Option<String>,
+    pub danmaku_force_universal: bool,
+    pub lyrics_skin: Option<String>,
+    pub lyrics_mode: nanatype_settings::LyricsDisplayMode,
+    pub lyrics_template: Option<String>,
+    pub lyrics_force_universal: bool,
+    pub custom_following_global: Vec<(String, bool)>,
+}
+
+/// Extract a [`GlobalSkinCompatKey`] from `s` for reactive UI dependency tracking.
+pub fn global_skin_compat_key(s: &Settings) -> GlobalSkinCompatKey {
+    GlobalSkinCompatKey {
+        display_template: s.overlays.display.template.clone(),
+        display_force_universal: s.overlays.display.force_universal_template,
+        history_template: s.overlays.history.template.clone(),
+        history_force_universal: s.overlays.history.force_universal_template,
+        separate_danmaku: s.history.chat.separate,
+        danmaku_template: s.overlays.danmaku.template.clone(),
+        danmaku_force_universal: s.overlays.danmaku.force_universal_template,
+        lyrics_skin: s.overlays.lyrics.skin.clone(),
+        lyrics_mode: s.lyrics.display_mode,
+        lyrics_template: s.overlays.lyrics.template.clone(),
+        lyrics_force_universal: s.overlays.lyrics.force_universal_template,
+        custom_following_global: s
+            .overlays
+            .custom
+            .iter()
+            .filter(|c| c.overlay.skin.is_none())
+            .map(|c| (c.template.clone(), c.overlay.force_universal_template))
+            .collect(),
+    }
+}
+
+/// Check `skin` against active global-skin overlays using `ui`'s current
+/// settings and external templates, returning `(short_hint, full_reason)`.
+pub fn check_global_skin_compat_for_ui(
+    ui: crate::ui::Stage,
+    skin: &Skin,
+    locale: Locale,
+) -> (Option<String>, Option<String>) {
+    let external = ui.external_templates.get_untracked();
+    let issues = ui.settings.with_untracked(|s| {
+        check_skin_against_active_overlays(skin, s, Some(&*external))
+    });
+    if issues.is_empty() {
+        return (None, None);
+    }
+    let short = issues
+        .iter()
+        .filter_map(|issue| format_compat_short(&issue.compat, locale))
+        .collect::<Vec<_>>()
+        .join(" · ");
+    let full = format_compat_issues(&issues, locale);
+    ((!short.is_empty()).then_some(short), full)
+}
+
+/// Check all `[templates.*]` / `templates/*.vue` declared inside `skin` against `skin` itself.
+pub fn check_skin_own_templates(skin: &Skin) -> Vec<TemplateCompatIssue> {
+    skin.templates
+        .iter()
+        .filter_map(|(id, spec)| {
+            let compat = check_skin_template(skin, spec);
+            (!compat.compatible).then(|| TemplateCompatIssue {
+                template_id: id.clone(),
+                compat,
+            })
+        })
+        .collect()
+}
+
+/// Collect package validation (`validate_override_params`, manifest/SFC errors)
+/// and Skin Kit compatibility diagnostics for all installed packages.
+pub fn check_package_diagnostics(
+    registry: &SkinRegistry,
+    active_skin: &Skin,
+    settings: &Settings,
+    external: Option<&BTreeMap<String, TemplateSpec>>,
+    locale: Locale,
+) -> HashMap<String, Vec<PackageDiagnostic>> {
+    let mut out: HashMap<String, Vec<PackageDiagnostic>> = HashMap::new();
+
+    for entry in registry.entries() {
+        let diags = out.entry(entry.id.clone()).or_default();
+        if !entry.errors.is_empty() {
+            diags.push(PackageDiagnostic {
+                severity: PackageDiagSeverity::Error,
+                message: I18N.tr_in(
+                    locale,
+                    "packages-validation-failed",
+                    &[("details", format_skin_diagnostics(&entry.errors).into())],
+                ),
+            });
+        }
+        if let Some(skin) = entry.prepared_skin().or(entry.skin.as_ref()) {
+            let mut issues = check_skin_own_templates(skin);
+            if settings.skin.id == entry.id {
+                for issue in check_skin_against_active_overlays(skin, settings, external) {
+                    if !issues.iter().any(|existing| existing.template_id == issue.template_id) {
+                        issues.push(issue);
+                    }
+                }
+            }
+            if let Some(summary) = format_compat_issues(&issues, locale) {
+                diags.push(PackageDiagnostic {
+                    severity: PackageDiagSeverity::Warning,
+                    message: I18N.tr_in(
+                        locale,
+                        "packages-compat-warning",
+                        &[("details", summary.into())],
+                    ),
+                });
+            }
+        }
+    }
+
+    for bundle in registry.template_packages() {
+        let diags = out.entry(bundle.package_id.clone()).or_default();
+        if !bundle.errors.is_empty() {
+            diags.push(PackageDiagnostic {
+                severity: PackageDiagSeverity::Error,
+                message: I18N.tr_in(
+                    locale,
+                    "packages-validation-failed",
+                    &[("details", format_skin_diagnostics(&bundle.errors).into())],
+                ),
+            });
+        }
+        let issues: Vec<TemplateCompatIssue> = bundle
+            .templates
+            .iter()
+            .filter_map(|(tmpl_id, spec)| {
+                let compat = check_skin_template(active_skin, spec);
+                (!compat.compatible).then(|| TemplateCompatIssue {
+                    template_id: tmpl_id.clone(),
+                    compat,
+                })
+            })
+            .collect();
+        if let Some(summary) = format_compat_issues(&issues, locale) {
+            diags.push(PackageDiagnostic {
+                severity: PackageDiagSeverity::Warning,
+                message: I18N.tr_in(
+                    locale,
+                    "packages-compat-warning",
+                    &[("details", summary.into())],
+                ),
+            });
+        }
+    }
+
+    out.retain(|_, list| !list.is_empty());
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nanatype_theme::{KitComponent, TEMPLATE_NOW_PLAYING, compile_sfc};
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn missing_kit_component_fails_compat_and_surfaces_in_preflight_and_package_diagnostics() {
+        let sfc = r#"
+<script setup>
+defineMeta({
+  name: "Compat Card",
+  default_size: [400, 140]
+})
+</script>
+<template>
+  <NanaCard>
+    <NanaBadge label="LIVE" />
+  </NanaCard>
+</template>
+"#;
+        let compiled = compile_sfc("compat_card.vue", sfc).unwrap();
+        let mut external = BTreeMap::new();
+        external.insert("ext.compat_card".to_owned(), compiled.spec.clone());
+
+        let registry = SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        let halo = registry.load("nanatype.halo").unwrap().skin;
+        // `nanatype.halo` does not declare `[skin.kit]` components yet.
+        assert!(!halo.provided_components.contains_key(&KitComponent::NanaCard));
+
+        let compat = check_skin_template(&halo, &compiled.spec);
+        assert!(!compat.compatible);
+        assert!(compat.missing_components.contains(&KitComponent::NanaCard));
+        assert!(compat.missing_components.contains(&KitComponent::NanaBadge));
+
+        let short = format_compat_short(&compat, Locale::EnUs).unwrap();
+        assert!(short.contains("NanaCard"));
+        assert!(short.contains("NanaBadge"));
+
+        let full = format_compat_reason("ext.compat_card", &compat, Locale::ZhCn).unwrap();
+        assert!(full.contains("NanaCard"));
+        assert!(full.contains("ext.compat_card"));
+
+        let mut settings = Settings::default();
+        settings.overlays.custom.push(nanatype_settings::SceneOverlayConfig {
+            id: "scene-1".into(),
+            label: "Compat".into(),
+            template: "ext.compat_card".into(),
+            ..Default::default()
+        });
+        let issues = check_skin_against_active_overlays(&halo, &settings, Some(&external));
+        assert_eq!(issues.len(), 1);
+        assert_eq!(issues[0].template_id, "ext.compat_card");
+        assert!(!issues[0].compat.compatible);
+
+        // Verify `check_package_diagnostics` surfaces both `SkinTemplateCompat` and `validate_override_params`.
+        let tmp = std::env::temp_dir().join(format!(
+            "nanatype-compat-diag-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let bad_override_pkg = tmp.join("user.bad_override");
+        std::fs::create_dir_all(&bad_override_pkg).unwrap();
+        std::fs::write(
+            bad_override_pkg.join("package.toml"),
+            "format = 1\nschema = 4\nid = \"user.bad_override\"\nversion = \"0.1.0\"\ncapabilities = [\"template\"]\n",
+        )
+        .unwrap();
+        std::fs::write(
+            bad_override_pkg.join("templates.toml"),
+            format!(
+                r#"[templates."user.bad_override.np"]
+overrides = "{TEMPLATE_NOW_PLAYING}"
+default_size = [400, 120]
+[templates."user.bad_override.np".root]
+kind = "column"
+"#
+            ),
+        )
+        .unwrap();
+
+        let compat_pkg = tmp.join("user.kit_card");
+        std::fs::create_dir_all(compat_pkg.join("templates")).unwrap();
+        std::fs::write(
+            compat_pkg.join("package.toml"),
+            "format = 1\nschema = 4\nid = \"user.kit_card\"\nversion = \"0.1.0\"\ncapabilities = [\"template\"]\n",
+        )
+        .unwrap();
+        std::fs::write(compat_pkg.join("templates/card.vue"), sfc).unwrap();
+
+        let reg = SkinRegistry::new(Some(tmp.clone()), env!("CARGO_PKG_VERSION"));
+        assert_eq!(reg.template_packages().len(), 2);
+        let diags = check_package_diagnostics(&reg, &halo, &settings, None, Locale::EnUs);
+        let bad_msgs = diags
+            .get("user.bad_override")
+            .expect("validate_override_params failure should surface");
+        assert!(bad_msgs.iter().any(|d| d.severity == PackageDiagSeverity::Error
+            && d.message.contains("missing required base param")));
+
+        let compat_msgs = diags
+            .get("user.kit_card")
+            .expect("SkinTemplateCompat failure should surface");
+        assert!(compat_msgs
+            .iter()
+            .any(|d| d.severity == PackageDiagSeverity::Warning && d.message.contains("NanaCard")));
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+}

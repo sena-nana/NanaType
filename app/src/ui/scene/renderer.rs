@@ -285,6 +285,16 @@ pub fn select_responsive_root<'a>(
 pub fn render_scene(mut input: SceneInput) -> AnyView {
     // Fields bound to `{ param = … }` take this overlay's values.
     input.template = input.template.with_params(&input.params);
+    let compat = super::compat::check_skin_template(&input.skin, &input.template);
+    if !compat.compatible {
+        nanatype_diag::report!(
+            crate::diag::SKIN_TEMPLATE_INCOMPATIBLE;
+            "skin={} template={} reasons={}",
+            input.skin.meta.id,
+            input.template.name.values().next().map(String::as_str).unwrap_or(""),
+            compat.reasons.join("; ")
+        );
+    }
     let ds = Arc::new(input.skin.effective_design_system().clone());
     let materials_enabled = super::super::materials::enabled(input.stage);
     let overscan = input.template.overscan;

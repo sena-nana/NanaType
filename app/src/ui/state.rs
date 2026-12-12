@@ -160,6 +160,9 @@ pub struct OnboardingUi {
 pub struct PluginsUi {
     pub packages: Signal<Arc<Vec<crate::plugins::PackageRow>>>,
     pub errors: Signal<Arc<HashMap<String, String>>>,
+    pub validation_diagnostics:
+        Signal<Arc<HashMap<String, Vec<crate::ui::scene::PackageDiagnostic>>>>,
+    pub import_diagnostic: Signal<Option<String>>,
     pub activation: Signal<Option<Arc<crate::plugins::ActivationReview>>>,
     pub source_trusted: Signal<bool>,
     pub activation_busy: Signal<bool>,
@@ -324,6 +327,8 @@ impl Ui {
             plugins: PluginsUi {
                 packages: signal(Arc::new(Vec::new())),
                 errors: signal(Arc::new(HashMap::new())),
+                validation_diagnostics: signal(Arc::new(HashMap::new())),
+                import_diagnostic: signal(None),
                 activation: signal(None),
                 source_trusted: signal(false),
                 activation_busy: signal(false),

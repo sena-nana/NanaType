@@ -225,6 +225,7 @@ fn package_row(
     row: &crate::plugins::PackageRow,
     on: bool,
     error: Option<&String>,
+    validation_diags: &[crate::ui::scene::PackageDiagnostic],
     open: Signal<Vec<String>>,
 ) -> AnyView {
     use nanatype_theme::PackageCapability as Cap;
@@ -360,6 +361,16 @@ fn package_row(
         (
             tampered,
             error.map(|e| kit::callout(Tone::Danger, e.clone())),
+            validation_diags
+                .iter()
+                .map(|diag| {
+                    let tone = match diag.severity {
+                        crate::ui::scene::PackageDiagSeverity::Error => Tone::Danger,
+                        crate::ui::scene::PackageDiagSeverity::Warning => Tone::Warning,
+                    };
+                    kit::callout(tone, diag.message.clone())
+                })
+                .collect::<Vec<_>>(),
         ),
         is_open,
         (
@@ -552,6 +563,13 @@ pub fn settings(ui: Ui) -> AnyView {
     // Which rows show their credits; kept here so a reload of the list (a
     // setting changed, a download moved on) leaves them as they were.
     let open: Signal<Vec<String>> = signal(Vec::new());
+    let import_banner = dynamic(
+        move || ui.plugins.import_diagnostic.get(),
+        move |diag| {
+            diag.as_ref()
+                .map(|msg| kit::callout(Tone::Danger, msg.clone()))
+        },
+    );
     let packages = dynamic(
         move || {
             (
@@ -559,11 +577,12 @@ pub fn settings(ui: Ui) -> AnyView {
                 ui.settings
                     .with(|s| (s.disabled_packages.clone(), s.enabled_plugins.clone())),
                 ui.plugins.errors.get(),
+                ui.plugins.validation_diagnostics.get(),
                 ui.settings_ui.packages_filter.get(),
                 ui.media.sticker_packs.get(),
             )
         },
-        move |(rows, (disabled_packages, enabled_plugins), errors, filter, stickers)| {
+        move |(rows, (disabled_packages, enabled_plugins), errors, validation_diags, filter, stickers)| {
             let collab: Vec<_> = stickers.iter().filter(|p| p.preset.is_some()).collect();
             if rows.is_empty() && collab.is_empty() {
                 return kit::empty_state::<Msg>(ui.now_t("packages-none"), None);
@@ -579,9 +598,16 @@ pub fn settings(ui: Ui) -> AnyView {
                             .capabilities
                             .contains(&nanatype_theme::PackageCapability::Lua)
                             || enabled_plugins.contains(id));
-                    filter
-                        .admits(on)
-                        .then(|| (package_row(ui, row, on, errors.get(id), open), None))
+                    let pkg_diags = validation_diags
+                        .get(id)
+                        .map(Vec::as_slice)
+                        .unwrap_or(&[]);
+                    filter.admits(on).then(|| {
+                        (
+                            package_row(ui, row, on, errors.get(id), pkg_diags, open),
+                            None,
+                        )
+                    })
                 })
                 .chain(
                     collab
@@ -643,6 +669,9 @@ pub fn settings(ui: Ui) -> AnyView {
         })
     };
     kit::sections((
+        widget(Stack::column(0.0))
+            .visible(move || ui.plugins.import_diagnostic.with(Option::is_some))
+            .children(import_banner),
         packages,
         widget(Stack::column(0.0))
             .visible(has_commands)

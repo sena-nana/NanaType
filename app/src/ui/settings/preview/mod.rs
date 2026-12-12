@@ -4,6 +4,7 @@ mod preview_stage;
 mod skin_editor;
 
 pub use crate::ui::preview::{Draft, Pane, default_size, stage_pair, stage_pair_placeholder};
+use std::sync::Arc;
 use nana_ui::icons_tabler as ti;
 use nana_ui::runtime::view::{
     AnyView, IntoView, Signal, dynamic, entity_ref, on_mount, signal, widget,
@@ -46,9 +47,13 @@ pub fn view(ui: Ui, previewing: Signal<Option<String>>) -> AnyView {
                 .media
                 .skins
                 .with(|rows| param_schema_version(rows.iter().find(|r| r.id == id)));
-            (id, version, ui.locale.get())
+            let compat_key = ui
+                .settings
+                .with(|s| crate::ui::scene::global_skin_compat_key(s));
+            let ext_ptr = ui.external_templates.with(|e| Arc::as_ptr(e) as usize);
+            (id, version, ui.locale.get(), compat_key, ext_ptr)
         },
-        move |(id, _, _)| {
+        move |(id, _, locale, _, _)| {
             let id = id.clone();
             let row = ui
                 .media
@@ -58,6 +63,11 @@ pub fn view(ui: Ui, previewing: Signal<Option<String>>) -> AnyView {
                 return hint(ui.now_t("skin-edit-unavailable"));
             };
             let skin = row.skin.clone().expect("checked above");
+            let (_, compat_reason) =
+                crate::ui::scene::check_global_skin_compat_for_ui(*ui, &skin, *locale);
+            let incompatible = compat_reason.is_some();
+            let compat_callout = compat_reason
+                .map(|msg| kit::callout(kit::Tone::Danger, msg));
             let fallback_font = row.fallback_font;
             let apply_id = id.clone();
             let apply_read = id.clone();
@@ -89,14 +99,18 @@ pub fn view(ui: Ui, previewing: Signal<Option<String>>) -> AnyView {
                 )
                 .children((
                     kit::spacer(),
-                    widget(action(ui, ti::CHECK, "common-apply"))
+                    widget(action(ui, ti::CHECK, "common-apply").disabled(incompatible))
                         .key("apply-preview")
                         .visible(move || ui.settings.with(|s| s.skin.id != apply_read))
                         .on_cx(move |_, _: &Activate, cx| {
+                            if incompatible {
+                                return;
+                            }
                             let id = apply_id.clone();
                             cx.dispatch_program_all(super::controls::edit(move |s| s.skin.id = id));
                         }),
                 )),
+                compat_callout,
                 widget(
                     Stack::row(0.0)
                         .gap_step(gap::step::GROUP)

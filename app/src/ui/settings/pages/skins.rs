@@ -46,14 +46,21 @@ pub(super) fn library(ui: Ui) -> AnyView {
         move || {
             (
                 ui.media.skins.get(),
-                ui.settings.with(|s| s.skin.id.clone()),
+                ui.settings.with(|s| {
+                    (
+                        s.skin.id.clone(),
+                        crate::ui::scene::global_skin_compat_key(s),
+                    )
+                }),
+                ui.external_templates.with(|e| Arc::as_ptr(e) as usize),
                 filter.get(),
                 grid.get(),
                 ui.chrome_dark.get(),
+                ui.locale.get(),
             )
         },
-        move |(_, active, shown, grid, _)| {
-            let locale = ui.locale.get_untracked();
+        move |(_, (active, _), _, shown, grid, _, locale)| {
+            let locale = *locale;
             let skins = ui.media.skins.get_untracked();
             let rows = skins
                 .iter()
@@ -300,6 +307,25 @@ pub(super) fn apply_button(
     )
     .visible(shown)
     .on_cx(move |_, _: &Activate, cx| {
+        let allowed = ui.media.skins.with_untracked(|rows| {
+            rows.iter()
+                .find(|r| r.id == id)
+                .is_some_and(|r| {
+                    r.error.is_none()
+                        && r.skin.as_deref().is_none_or(|sk| {
+                            crate::ui::scene::check_global_skin_compat_for_ui(
+                                *ui,
+                                sk,
+                                ui.locale.get_untracked(),
+                            )
+                            .1
+                            .is_none()
+                        })
+                })
+        });
+        if !allowed {
+            return;
+        }
         let id = id.clone();
         cx.dispatch_program_all(edit(move |s| s.skin.id = id));
     })
@@ -406,8 +432,27 @@ pub(super) fn skin_list_row(
             .compact(true),
         ))
     });
-    let detail = detail_line(ui, skin, locale);
-    let usable = skin.error.is_none();
+    let (compat_short, compat_full) = skin
+        .skin
+        .as_deref()
+        .map_or((None, None), |sk| {
+            crate::ui::scene::check_global_skin_compat_for_ui(*ui, sk, locale)
+        });
+    let incompat_badge = compat_full.as_ref().map(|_| {
+        unshrinking(widget(
+            StatusBadge::new(
+                I18N.t_in(locale, "skins-incompatible"),
+                StatusTone::Danger,
+            )
+            .compact(true),
+        ))
+    });
+    let mut detail = detail_line(ui, skin, locale);
+    if let Some(reason) = compat_full.as_deref() {
+        detail = format!("{detail} · {reason}");
+    }
+    let usable = skin.error.is_none() && compat_full.is_none();
+    let _ = compat_short;
     let previewed = previewed(ui, previewing, skin.id.clone());
     let trailing = widget(
         Stack::row(0.0)
@@ -480,6 +525,7 @@ pub(super) fn skin_list_row(
                         .into_iter()
                         .map(unshrinking)
                         .collect::<Vec<_>>(),
+                    incompat_badge,
                     fallback,
                 )),
                 hint(detail),
@@ -596,12 +642,19 @@ pub(super) fn skin_card(
     previewing: Signal<Option<String>>,
     locale: Locale,
 ) -> AnyView {
-    let usable = skin.error.is_none();
+    let (compat_short, compat_full) = skin
+        .skin
+        .as_deref()
+        .map_or((None, None), |sk| {
+            crate::ui::scene::check_global_skin_compat_for_ui(*ui, sk, locale)
+        });
+    let usable = skin.error.is_none() && compat_full.is_none();
     let previewed = previewed(ui, previewing, skin.id.clone());
     let well = super::skin_grid::thumb_well(skin, THUMB_H, ui.chrome_dark.get_untracked());
-    let (tags, tone) = match &skin.error {
-        Some(_) => (I18N.t_in(locale, "skins-broken"), SemanticColorRole::Danger),
-        None => (tag_line(locale, skin), SemanticColorRole::Muted),
+    let (tags, tone) = match (&skin.error, &compat_short) {
+        (Some(_), _) => (I18N.t_in(locale, "skins-broken"), SemanticColorRole::Danger),
+        (None, Some(reason)) => (reason.clone(), SemanticColorRole::Danger),
+        (None, None) => (tag_line(locale, skin), SemanticColorRole::Muted),
     };
     // "· Fallback font" never shrinks: when the line is too long for the
     // card (English, Japanese), the tags are cut, not the hint.
@@ -647,6 +700,15 @@ pub(super) fn skin_card(
         // The current skin's badge takes the Apply button's place, off the
         // thumbnail, so no box is covered.
         current.then(|| unshrinking(current_badge(ui))),
+        (!current && !usable && compat_full.is_some()).then(|| {
+            unshrinking(widget(
+                StatusBadge::new(
+                    I18N.t_in(locale, "skins-incompatible"),
+                    StatusTone::Danger,
+                )
+                .compact(true),
+            ))
+        }),
         (!current && usable)
             .then(|| unshrinking(apply_button(ui, skin.id.clone(), previewed.clone()))),
         skin_actions(ui, skin, locale),

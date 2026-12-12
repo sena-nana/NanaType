@@ -56,12 +56,15 @@ pub(in crate::ui::input) fn appearance_card(ui: Ui) -> AnyView {
             (
                 ui.locale.get(),
                 ui.media.skins.with(|rows| Arc::as_ptr(rows) as usize),
+                ui.external_templates.with(|e| Arc::as_ptr(e) as usize),
+                ui.settings.with(|s| crate::ui::scene::global_skin_compat_key(s)),
                 ui.chrome_dark.get(),
                 popup::popover_width(InputPopupPanel::Appearance, ui.input.width.get())
                     < SKIN_GRID_NARROW_W,
             )
         },
-        move |(_, _, dark, narrow)| {
+        move |(locale, _, _, _, dark, narrow)| {
+            let locale = *locale;
             let rows = ui.media.skins.get_untracked();
             let cols = if *narrow { 2.0 } else { 3.0 };
             let col_pct = 100.0 / cols;
@@ -74,6 +77,13 @@ pub(in crate::ui::input) fn appearance_card(ui: Ui) -> AnyView {
                     let id_for_style = id.clone();
                     let initial_active = ui.settings.with_untracked(|s| s.skin.id == id);
                     let well = crate::ui::settings::skin_grid::thumb_well(row, SKIN_THUMB_H, *dark);
+                    let (compat_short, compat_full) = row
+                        .skin
+                        .as_deref()
+                        .map_or((None, None), |sk| {
+                            crate::ui::scene::check_global_skin_compat_for_ui(*ui, sk, locale)
+                        });
+                    let incompatible = compat_full.is_some();
 
                     let label_row = widget(
                         Stack::row(0.0)
@@ -88,6 +98,15 @@ pub(in crate::ui::input) fn appearance_card(ui: Ui) -> AnyView {
                                 .decorative()
                                 .style(Type::Small.one_line()),
                         ),
+                        incompatible.then(|| {
+                            widget(
+                                StatusBadge::new(
+                                    I18N.t_in(locale, "skins-incompatible"),
+                                    StatusTone::Danger,
+                                )
+                                .compact(true),
+                            )
+                        }),
                         widget(
                             IconGlyph::new(ti::CHECK)
                                 .size(icon::SM)
@@ -97,21 +116,33 @@ pub(in crate::ui::input) fn appearance_card(ui: Ui) -> AnyView {
                         .visible(move || ui.settings.with(|s| s.skin.id == id_for_check)),
                     ));
 
+                    let compat_note = compat_short.map(|reason| {
+                        widget(
+                            Text::new(reason)
+                                .decorative()
+                                .style(Type::Caption.one_line())
+                                .color(SemanticColorRole::Danger),
+                        )
+                    });
+
                     let body = widget(
                         Stack::column(0.0)
                             .gap_step(gap::step::TIGHT)
                             .width(LengthSpec::Fill)
                             .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
                     )
-                    .children((well, label_row));
+                    .children((well, label_row, compat_note));
 
                     let b = Button::new("")
-                        .accessible_name(row.name.clone())
+                        .accessible_name(match &compat_full {
+                            Some(reason) => format!("{} ({reason})", row.name),
+                            None => row.name.clone(),
+                        })
                         .kind(ButtonKind::Ghost)
                         .size(ControlSize::Small)
                         .style(skin_thumb_card_style(initial_active));
 
-                    let broken = row.error.is_some();
+                    let broken = row.error.is_some() || incompatible;
                     let card_btn = widget(b)
                         .key(format!("input-skin-choice-{}", row.id))
                         .bind(move |b: &mut Button| {
