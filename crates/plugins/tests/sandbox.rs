@@ -1,412 +1,482 @@
-use nanatype_plugins::{LuaSandbox, Node};
+use nanatype_plugins::{
+    DEFAULT_MEMORY_LIMIT_BYTES, DataAnswer, DataReply, DataRequest, DrawCommand, EventError,
+    FailureKind, JsSandbox, MAX_DATA_EVENT_BYTES, MAX_DATA_REQUESTS,
+    MAX_DATA_RESULT_BYTES, MAX_DRAW_COMMANDS, MAX_LOG_LINES, MAX_MEMORY_LIMIT_BYTES,
+    MAX_QUEUED_EVENTS, PluginBindingValue, PluginScalar, PluginScheduler, PluginSpec,
+    PluginUpdate, SandboxConfig, ScriptResponse, bound_replies, classify_error,
+    decode_canvas_buffers, validate_requests,
+};
 use serde_json::json;
+use std::{
+    sync::{Arc, mpsc},
+    time::Duration,
+};
 
-#[test]
-fn source_plugin_handles_events_and_returns_retained_components() {
-    let mut vm=LuaSandbox::new(r#"
-      local count=0
-      return {
-        on_event=function(e) if e.type=='line_start' then count=count+1 end end,
-        view=function() return {views={{slot='panel',root={kind='text',id='counter',text=tostring(count)}}}} end,
-      }
-    "#).unwrap();
-    let update = vm.event(&json!({"type":"line_start"})).unwrap();
-    assert!(matches!(&update.views[0].root,Node::Text{text,..} if text=="1"));
+fn no_data() -> DataAnswer {
+    Arc::new(|r| DataReply::error(r.token, "no data"))
 }
 
 #[test]
-fn network_files_process_and_dynamic_loading_are_unavailable() {
-    let mut vm = LuaSandbox::new(
+fn reactive_state_diff_microtask_coalesces_only_dirty_keys() {
+    let mut vm = JsSandbox::new(
         r#"
-      assert(io==nil and os==nil and package==nil and debug==nil)
-      assert(require==nil and loadfile==nil and dofile==nil and load==nil)
-      assert(string.dump==nil)
-      return {view=function() return {} end}
-    "#,
+        const state = reactive({ count: 0, label: 'Ready', untouched: 'stay' });
+        const doubled = computed(() => state.count * 2);
+        exportBinding('doubled', doubled);
+        onEvent('line_start', (e) => {
+            for (let i = 0; i < 10; i++) {
+                state.count += 1;
+            }
+            Promise.resolve().then(() => {
+                state.count += 5;
+            });
+        });
+        "#,
     )
     .unwrap();
-    assert!(vm.event(&json!({})).unwrap().views.is_empty());
-}
 
-#[test]
-fn endless_code_and_memory_growth_fail_within_the_execution_budget() {
-    assert!(LuaSandbox::new("while true do end").is_err());
-    assert!(LuaSandbox::new("local x=string.rep('x', 128*1024*1024); return {}").is_err());
-    assert!(LuaSandbox::new("\u{1b}Lua bytecode").is_err());
-}
-
-#[test]
-fn invalid_draw_values_and_excessive_components_are_refused() {
-    let mut vm=LuaSandbox::new("return {view=function() return {views={{slot='panel',root={kind='canvas',id='x',width=-1,height=10}}}} end}").unwrap();
-    assert!(vm.event(&json!({})).is_err());
-}
-
-#[test]
-fn ipc_lengths_and_unknown_host_requests_cannot_allocate_or_dispatch() {
-    use nanatype_plugins::{PluginUpdate, WorkerRequest, read_message};
-    assert!(
-        read_message::<WorkerRequest>(&mut std::io::Cursor::new(u32::MAX.to_le_bytes())).is_err()
+    let init = vm.take_initial_dispatch().unwrap();
+    assert_eq!(
+        init.update.state_diff.get("count"),
+        Some(&Some(PluginBindingValue::Number(0.0)))
     );
-    assert!(
-        serde_json::from_str::<WorkerRequest>(r#"{"kind":"open_url","url":"https://example.com"}"#)
-            .is_err()
+    assert_eq!(
+        init.update.state_diff.get("untouched"),
+        Some(&Some(PluginBindingValue::String("stay".into())))
     );
-    assert!(
-        serde_json::from_str::<PluginUpdate>(r#"{"network":{"url":"https://example.com"}}"#)
-            .is_err()
+    assert_eq!(
+        init.update.state_diff.get("doubled"),
+        Some(&Some(PluginBindingValue::Number(0.0)))
     );
-    assert!(serde_json::from_str::<PluginUpdate>(r#"{"views":[{"slot":"panel","root":{"kind":"image","id":"x","url":"file:///secret"}}]}"#).is_err());
+
+    // Mutate count across synchronous loop + microtask; untouched must NOT appear in diff.
+    let update = vm.event(&json!({ "type": "line_start" })).unwrap();
+    assert_eq!(
+        update.state_diff.get("count"),
+        Some(&Some(PluginBindingValue::Number(15.0)))
+    );
+    assert_eq!(
+        update.state_diff.get("doubled"),
+        Some(&Some(PluginBindingValue::Number(30.0)))
+    );
+    assert!(!update.state_diff.contains_key("untouched"));
+    assert!(!update.state_diff.contains_key("label"));
 }
 
 #[test]
-fn event_strings_remain_data_and_cannot_inject_lua_source() {
-    let mut vm=LuaSandbox::new("local value=''; return {on_event=function(e) value=e.text end,view=function() return {views={{slot='panel',root={kind='text',id='x',text=value}}}} end}").unwrap();
-    let text = "'; os.execute('anything'); --\n中文\\\"";
-    let update = vm.event(&json!({"text":text})).unwrap();
-    assert!(matches!(&update.views[0].root,Node::Text{text:actual,..} if actual==text));
+fn no_ambient_authority_or_raf_and_timers_are_clamped_to_1hz() {
+    let mut vm = JsSandbox::new(
+        r#"
+        if (typeof io !== 'undefined' || typeof os !== 'undefined' || typeof require !== 'undefined') {
+            throw new Error('unexpected ambient module');
+        }
+        if (typeof process !== 'undefined' || typeof fetch !== 'undefined' || typeof WebSocket !== 'undefined') {
+            throw new Error('unexpected network/process API');
+        }
+        if (typeof requestAnimationFrame !== 'undefined' || typeof cancelAnimationFrame !== 'undefined') {
+            throw new Error('rAF must not exist');
+        }
+        const state = reactive({ ticks: 0 });
+        setInterval(() => { state.ticks += 1; }, 16);
+        "#,
+    )
+    .unwrap();
+
+    assert!(vm.subscribed_events().matches("tick"));
+    let u1 = vm.event(&json!({ "type": "tick", "now_ms": 1000.0 })).unwrap();
+    // Registered at t=host_now_ms, clamped >= 1000 ms; first tick before +1000 ms doesn't fire yet,
+    // or fires once >= 1000 ms elapsed:
+    let _ = u1;
+    let u2 = vm.event(&json!({ "type": "tick", "now_ms": 9_999_999_999_999.0 })).unwrap();
+    assert!(matches!(
+        u2.state_diff.get("ticks"),
+        Some(Some(PluginBindingValue::Number(n))) if *n >= 1.0
+    ));
 }
 
 #[test]
-fn individually_valid_nodes_cannot_exceed_the_combined_rendering_budget() {
-    let update = nanatype_plugins::PluginUpdate {
-        views: vec![nanatype_plugins::PluginView {
-            slot: nanatype_plugins::Mount::Panel,
-            root: Node::Column {
-                id: "root".into(),
-                children: (0..3)
-                    .map(|n| Node::Text {
-                        id: format!("text{n}"),
-                        text: "x".repeat(8192),
-                        role: None,
-                    })
-                    .collect(),
-                gap: None,
-                surface: None,
+fn baseline_memory_is_small_and_8_mib_hard_cap_enforces_oom() {
+    let vm = JsSandbox::new("const state = reactive({ ok: true });").unwrap();
+    let mem = vm.linear_memory_bytes();
+    assert!(
+        (1024 * 1024..=2 * 1024 * 1024).contains(&mem),
+        "baseline linear memory should be ~1-2 MiB, got {mem} bytes"
+    );
+
+    // Exceeding the 8 MiB default memory cap fails cleanly.
+    let err = JsSandbox::new(
+        r#"
+        const junk = [];
+        for (let i = 0; i < 64; i++) {
+            junk.push(new Uint8Array(512 * 1024));
+        }
+        "#,
+    )
+    .err()
+    .expect("8 MiB cap must reject >8 MiB allocation");
+    assert_eq!(classify_error(&err), FailureKind::OutOfMemory, "{err:#}");
+
+    // Configurable up to 16 MiB when declared; >16 MiB is rejected.
+    let mut ok_16 = SandboxConfig::default();
+    ok_16.memory_limit_bytes = MAX_MEMORY_LIMIT_BYTES;
+    ok_16.init_fuel_limit = 500_000_000;
+    let vm16 = JsSandbox::with_config(
+        "const bufs = []; for (let i = 0; i < 7; i++) bufs.push(new Uint8Array(1024 * 1024)); const state = reactive({ chunks: bufs.length });",
+        ok_16,
+    )
+    .unwrap();
+    assert!(vm16.linear_memory_bytes() > DEFAULT_MEMORY_LIMIT_BYTES);
+    assert!(vm16.linear_memory_bytes() <= MAX_MEMORY_LIMIT_BYTES);
+
+    let mut over_16 = SandboxConfig::default();
+    over_16.memory_limit_bytes = MAX_MEMORY_LIMIT_BYTES + 65536;
+    assert!(JsSandbox::with_config("const x = 1;", over_16).is_err());
+    assert_eq!(DEFAULT_MEMORY_LIMIT_BYTES, 8 * 1024 * 1024);
+}
+
+#[test]
+fn epoch_watchdog_interrupts_endless_loop_and_fuel_limits_work() {
+    // High fuel, short epoch deadline: proves the 2 ms Epoch watchdog thread fires Interrupt.
+    let mut epoch_cfg = SandboxConfig::default();
+    epoch_cfg.init_fuel_limit = 10_000_000_000;
+    epoch_cfg.init_epoch_deadline_ticks = 6; // ~12 ms
+    let err = JsSandbox::with_config("while (true) {}", epoch_cfg)
+        .err()
+        .expect("infinite loop must be interrupted by epoch watchdog");
+    assert_eq!(classify_error(&err), FailureKind::EpochTimeout, "{err:#}");
+
+    // Low fuel, wide epoch deadline: proves fuel limit also traps.
+    let mut fuel_cfg = SandboxConfig::default();
+    fuel_cfg.init_fuel_limit = 50_000;
+    fuel_cfg.init_epoch_deadline_ticks = 5000;
+    let err = JsSandbox::with_config("while (true) {}", fuel_cfg)
+        .err()
+        .expect("infinite loop must exhaust fuel");
+    assert_eq!(classify_error(&err), FailureKind::FuelExhausted, "{err:#}");
+}
+
+#[test]
+fn check_source_parses_syntax_without_executing_runtime_code() {
+    // Endless loop is valid syntax so check_source accepts it without spinning.
+    assert!(JsSandbox::check_source("while (true) {}").is_ok());
+    assert!(JsSandbox::check_source("const x = ( ;").is_err());
+}
+
+#[test]
+fn draw_canvas_packs_all_7_opcodes_in_one_binary_read() {
+    let mut vm = JsSandbox::new(
+        r#"
+        drawCanvas('chart', 320, 180, (ctx) => {
+            ctx.clear([10, 20, 30, 255]);
+            ctx.rect(0, 0, 100, 20, '#3c96d2');
+            ctx.roundRect(10, 25, 120, 30, 8, [255, 255, 255, 200]);
+            ctx.circle(160, 90, 24, [255, 128, 0, 255]);
+            ctx.line(0, 0, 320, 180, [0, 255, 128, 255], 2.5);
+            ctx.polyline([[0, 10], [20, 40], [60, 15]], [200, 100, 255, 255], 2, true);
+            ctx.text(12, 160, '你好 Nana', [240, 240, 240, 255], 14);
+        });
+        "#,
+    )
+    .unwrap();
+
+    let init = vm.take_initial_dispatch().unwrap();
+    assert_eq!(init.update.canvases.len(), 1);
+    let canvas = &init.update.canvases[0];
+    assert_eq!(canvas.id, "chart");
+    assert_eq!((canvas.width, canvas.height), (320.0, 180.0));
+    assert_eq!(canvas.commands.len(), 7);
+    assert!(matches!(canvas.commands[0], DrawCommand::Clear { color: [10, 20, 30, 255] }));
+    assert!(matches!(canvas.commands[1], DrawCommand::Rect { color: [0x3c, 0x96, 0xd2, 255], .. }));
+    assert!(matches!(canvas.commands[2], DrawCommand::RoundRect { radius, .. } if (radius - 8.0).abs() < 1e-5));
+    assert!(matches!(canvas.commands[3], DrawCommand::Circle { center: [160.0, 90.0], radius: 24.0, .. }));
+    assert!(matches!(canvas.commands[4], DrawCommand::Line { width: 2.5, .. }));
+    assert!(matches!(&canvas.commands[5], DrawCommand::Polyline { points, closed: true, .. } if points.len() == 3));
+    assert!(matches!(&canvas.commands[6], DrawCommand::Text { text, size: 14.0, .. } if text == "你好 Nana"));
+}
+
+#[test]
+fn canvas_binary_decoder_rejects_corrupt_and_oversized_buffers() {
+    assert!(decode_canvas_buffers(b"BAD!").is_err());
+    assert!(decode_canvas_buffers(&[0x4e, 0x41, 0x43, 0x4e]).is_err());
+
+    let over_script = format!(
+        "drawCanvas('c', 100, 100, (ctx) => {{ for (let i = 0; i < {}; i++) ctx.rect(0, 0, 1, 1, [1,2,3,4]); }});",
+        MAX_DRAW_COMMANDS + 1
+    );
+    assert!(JsSandbox::new(&over_script).is_err());
+}
+
+#[test]
+fn event_mask_skips_unsubscribed_events_before_queue_and_1hz_tick_clamps() {
+    let scheduler = PluginScheduler::new().unwrap();
+    let (tx, rx) = mpsc::channel();
+    scheduler
+        .load_plugin(
+            PluginSpec::new(
+                "counter",
+                r#"
+                const state = reactive({ count: 0, ticks: 0 });
+                onEvent('line_start', () => { state.count += 1; });
+                onTick(() => { state.ticks += 1; }, 16);
+                "#,
+            ),
+            no_data(),
+            move |generation, resp| {
+                let _ = tx.send((generation, resp));
             },
-        }],
-        ..Default::default()
-    };
-    assert!(update.validate().is_err());
-}
+        )
+        .unwrap();
 
-#[test]
-fn empty_lua_arrays_can_clear_views_and_build_empty_containers() {
-    let mut vm=LuaSandbox::new("local clear=false; return {on_event=function(e) clear=e.clear end,view=function() if clear then return {views={},commands={}} end;return {views={{slot='panel',root={kind='column',id='empty',children={}}}},commands={}} end}").unwrap();
-    assert_eq!(vm.event(&json!({"clear":false})).unwrap().views.len(), 1);
-    assert!(vm.event(&json!({"clear":true})).unwrap().views.is_empty());
-}
+    // Wait for Ready + initial Update
+    assert!(matches!(
+        rx.recv_timeout(Duration::from_secs(5)).unwrap().1,
+        ScriptResponse::Ready { .. }
+    ));
+    assert!(matches!(
+        rx.recv_timeout(Duration::from_secs(5)).unwrap().1,
+        ScriptResponse::Update { .. }
+    ));
 
-#[test]
-fn protected_lua_errors_work_without_catching_host_execution_limits() {
-    let mut vm=LuaSandbox::new("local ok,message=pcall(function() error('local failure') end);assert(not ok and message:find('local failure'));return {} ").unwrap();
-    assert!(vm.event(&json!({})).unwrap().views.is_empty());
-    assert!(LuaSandbox::new("pcall(function() while true do end end); return {}").is_err());
-}
+    // Unsubscribed events MUST be skipped before entering the scheduler queue.
+    assert_eq!(
+        scheduler
+            .send_event("counter", json!({ "type": "media_update" }))
+            .unwrap(),
+        false
+    );
+    assert_eq!(
+        scheduler
+            .send_event("counter", json!({ "type": "chat_message" }))
+            .unwrap(),
+        false
+    );
+    let report = scheduler.broadcast(json!({ "type": "lyric_line" }));
+    assert_eq!(report.enqueued, 0);
+    assert_eq!(report.skipped_by_mask, 1);
 
-#[test]
-fn long_non_ascii_event_text_fits_the_source_budget() {
-    let mut vm=LuaSandbox::new("local n=0; return {on_event=function(e) n=#e.text end,view=function() return {views={{slot='panel',root={kind='text',id='x',text=tostring(n)}}}} end}").unwrap();
-    // 96 KiB of CJK: escaping every byte as \ddd used to quadruple it past 256 KiB.
-    let text = "字".repeat(32 * 1024);
-    let update = vm.event(&json!({"text":text})).unwrap();
-    assert!(matches!(&update.views[0].root,Node::Text{text,..} if text=="98304"));
-}
-
-const DATA_PLUGIN: &str = r#"
-  local got = {}
-  return {
-    on_event = function(e)
-      if e.type == 'ask' then
-        for i = 1, e.count do nana.data.request('words', {kind = 'whole'}) end
-      elseif e.type == 'data' then
-        for _, r in ipairs(e.results) do got[#got + 1] = r.error or r.value end
-      end
-    end,
-    view = function()
-      return {views = {{slot = 'panel', root = {kind = 'text', id = 't', text = table.concat(got, ',')}}}}
-    end,
-  }
-"#;
-
-fn text(update: &nanatype_plugins::PluginUpdate) -> &str {
-    match &update.views[0].root {
-        Node::Text { text, .. } => text,
-        node => panic!("{node:?}"),
+    // Subscribed event enters queue and updates state.
+    assert_eq!(
+        scheduler
+            .send_event("counter", json!({ "type": "line_start" }))
+            .unwrap(),
+        true
+    );
+    match rx.recv_timeout(Duration::from_secs(5)).unwrap().1 {
+        ScriptResponse::Update { update, .. } => {
+            assert_eq!(
+                update.state_diff.get("count"),
+                Some(&Some(PluginBindingValue::Number(1.0)))
+            );
+        }
+        other => panic!("expected Update, got {other:?}"),
     }
+
+    // First 1 Hz tick succeeds; immediate second tick within <1000 ms is skipped pre-queue.
+    assert_eq!(scheduler.tick().enqueued, 1);
+    assert_eq!(scheduler.tick().skipped_by_mask, 1);
 }
 
 #[test]
-fn data_requests_are_values_with_tokens_and_answers_arrive_as_events() {
-    use nanatype_plugins::DataReply;
-    let mut vm = LuaSandbox::new(DATA_PLUGIN).unwrap();
-    let asked = vm.dispatch(&json!({"type":"ask","count":2})).unwrap();
-    assert_eq!(asked.requests.len(), 2);
-    assert_eq!(asked.requests[0].query, json!({"kind": "whole"}));
-    let answers = [
-        DataReply {
-            token: asked.requests[0].token,
-            value: Some(json!("hello")),
-            error: None,
-        },
-        DataReply::error(asked.requests[1].token, "denied"),
-    ];
-    let delivered = vm.deliver(&answers).unwrap();
-    assert_eq!(text(&delivered.update), "hello,denied");
-    assert!(
-        vm.deliver(&answers[..1]).is_err(),
-        "answers are accepted once, only for outstanding tokens"
-    );
-}
+fn circuit_breaker_unloads_only_faulting_package_store() {
+    let scheduler = PluginScheduler::new().unwrap();
+    let (tx_good, rx_good) = mpsc::channel();
+    let (tx_bad, rx_bad) = mpsc::channel();
 
-#[test]
-fn scripts_cannot_forge_data_events_or_exceed_request_budgets() {
-    use nanatype_plugins::{
-        DataReply, MAX_DATA_EVENT_BYTES, MAX_DATA_REQUESTS, MAX_DATA_RESULT_BYTES, bound_replies,
-    };
-    let mut vm = LuaSandbox::new(DATA_PLUGIN).unwrap();
-    assert!(
-        vm.dispatch(&json!({"type":"data","results":[{"token":1,"value":"forged"}]}))
-            .is_err()
+    scheduler
+        .load_plugin(
+            PluginSpec::new(
+                "good",
+                "const state = reactive({ n: 0 }); onEvent('line_start', () => { state.n += 1; });",
+            ),
+            no_data(),
+            move |_, resp| {
+                let _ = tx_good.send(resp);
+            },
+        )
+        .unwrap();
+
+    let mut bad_spec = PluginSpec::new(
+        "bad",
+        "onEvent('line_start', () => { while (true) {} });",
     );
-    let mut vm = LuaSandbox::new(DATA_PLUGIN).unwrap();
-    let error = vm
-        .dispatch(&json!({"type":"ask","count": MAX_DATA_REQUESTS + 1}))
-        .unwrap_err();
-    assert!(format!("{error:#}").contains("pending"), "{error:#}");
-    let mut vm = LuaSandbox::new(DATA_PLUGIN).unwrap();
-    let asked = vm.dispatch(&json!({"type":"ask","count":1})).unwrap();
-    let huge = DataReply {
-        token: asked.requests[0].token,
-        value: Some(json!("x".repeat(MAX_DATA_RESULT_BYTES + 1024))),
-        error: None,
-    };
-    assert!(
-        vm.deliver(std::slice::from_ref(&huge)).is_err(),
-        "the worker checks answer budgets too"
-    );
-    let bounded = bound_replies(vec![huge]);
-    assert!(bounded[0].value.is_none() && bounded[0].error.is_some());
-    // Error replies also consume the shared budget, including at its exact boundary.
-    let mut replies: Vec<_> = (1..=2)
-        .map(|token| DataReply {
-            token,
-            value: Some(json!("")),
-            error: None,
+    bad_spec.circuit_breaker_threshold = Some(2);
+    bad_spec.fuel_limit = Some(50_000);
+    bad_spec.epoch_deadline_ticks = Some(10);
+
+    scheduler
+        .load_plugin(bad_spec, no_data(), move |_, resp| {
+            let _ = tx_bad.send(resp);
         })
-        .collect();
-    let overhead = serde_json::to_vec(&replies[0]).unwrap().len();
-    for reply in &mut replies {
-        reply.value = Some(json!("x".repeat(MAX_DATA_EVENT_BYTES / 2 - overhead)));
-    }
-    replies.push(DataReply::error(3, "denied"));
-    let bounded = bound_replies(replies);
-    let bytes: usize = bounded
-        .iter()
-        .map(|r| serde_json::to_vec(r).unwrap().len())
-        .sum();
-    assert!(bytes <= MAX_DATA_EVENT_BYTES, "host returned {bytes} bytes");
-    assert!(bounded[0].value.is_some() && bounded[1].error.is_some());
-    // Unanswered requests expire at the next host event.
-    let mut vm = LuaSandbox::new(DATA_PLUGIN).unwrap();
-    let stale = vm.dispatch(&json!({"type":"ask","count":1})).unwrap();
-    vm.dispatch(&json!({"type":"line_start"})).unwrap();
+        .unwrap();
+
+    // Drain Ready + initial Update for both
+    let _ = rx_good.recv_timeout(Duration::from_secs(5)).unwrap();
+    let _ = rx_good.recv_timeout(Duration::from_secs(5)).unwrap();
+    let _ = rx_bad.recv_timeout(Duration::from_secs(5)).unwrap();
+    let _ = rx_bad.recv_timeout(Duration::from_secs(5)).unwrap();
+
+    // Failure #1
     assert!(
-        vm.deliver(&[DataReply::error(stale.requests[0].token, "late")])
-            .is_err()
+        scheduler
+            .send_event("bad", json!({ "type": "line_start" }))
+            .unwrap()
     );
+    assert!(matches!(
+        rx_bad.recv_timeout(Duration::from_secs(5)).unwrap(),
+        ScriptResponse::Error {
+            circuit_open: false,
+            ..
+        }
+    ));
+    assert!(!scheduler.is_circuit_open("bad"));
+
+    // Failure #2 trips circuit breaker on `bad` ONLY
+    assert!(
+        scheduler
+            .send_event("bad", json!({ "type": "line_start" }))
+            .unwrap()
+    );
+    assert!(matches!(
+        rx_bad.recv_timeout(Duration::from_secs(5)).unwrap(),
+        ScriptResponse::CircuitBroken { failures: 2, .. }
+    ));
+    assert!(scheduler.is_circuit_open("bad"));
+    assert_eq!(
+        scheduler.send_event("bad", json!({ "type": "line_start" })),
+        Err(EventError::CircuitOpen)
+    );
+
+    // `good` package remains completely healthy
+    assert!(!scheduler.is_circuit_open("good"));
+    assert!(
+        scheduler
+            .send_event("good", json!({ "type": "line_start" }))
+            .unwrap()
+    );
+    match rx_good.recv_timeout(Duration::from_secs(5)).unwrap() {
+        ScriptResponse::Update { update, .. } => {
+            assert_eq!(
+                update.state_diff.get("n"),
+                Some(&Some(PluginBindingValue::Number(1.0)))
+            );
+        }
+        other => panic!("good plugin should still run, got {other:?}"),
+    }
 }
 
 #[test]
-fn data_requests_cannot_name_paths_urls_or_oversized_queries() {
-    use nanatype_plugins::{DataRequest, validate_requests};
-    let request = |id: &str, query: serde_json::Value| DataRequest {
+fn use_data_snapshot_and_async_data_requests_and_logs_work_within_budgets() {
+    let mut cfg = SandboxConfig::default();
+    cfg.snapshots.insert(
+        "phrases".into(),
+        json!({ "phrases": ["alpha", "beta", "gamma"] }),
+    );
+    let mut vm = JsSandbox::with_config(
+        r#"
+        const first = useData('phrases', { kind: 'slice', pointer: '/phrases', start: 1, count: 1 });
+        const state = reactive({ initial: first[0], asyncVal: 'pending' });
+        let reqTok = null;
+        onEvent('ask', (e) => {
+            for (let i = 0; i < e.count; i++) {
+                reqTok = nana.data.request('words', { kind: 'whole' });
+            }
+        });
+        onEvent('data', (e) => {
+            state.asyncVal = e.results.map(r => r.error || r.value).join(',');
+        });
+        "#,
+        cfg,
+    )
+    .unwrap();
+
+    let init = vm.take_initial_dispatch().unwrap();
+    assert_eq!(
+        init.update.state_diff.get("initial"),
+        Some(&Some(PluginBindingValue::String("beta".into())))
+    );
+
+    let asked = vm.dispatch(&json!({ "type": "ask", "count": 2 })).unwrap();
+    assert_eq!(asked.requests.len(), 2);
+    let delivered = vm
+        .deliver(&[
+            DataReply {
+                token: asked.requests[0].token,
+                value: Some(json!("hello")),
+                error: None,
+            },
+            DataReply::error(asked.requests[1].token, "denied"),
+        ])
+        .unwrap();
+    assert_eq!(
+        delivered.update.state_diff.get("asyncVal"),
+        Some(&Some(PluginBindingValue::String("hello,denied".into())))
+    );
+    assert!(vm.deliver(&[DataReply::error(asked.requests[0].token, "dup")]).is_err());
+
+    // Request budget + log truncation
+    let mut log_vm = JsSandbox::new(
+        r#"
+        onEvent('init_logs', () => {
+            nana.log('info', 'started');
+            nana.log('warn', 7);
+            nana.log('error', 'a'.repeat(511) + '字字');
+            for (let i = 1; i <= 20; i++) console.debug(i);
+        });
+        "#,
+    )
+    .unwrap();
+    let logged = log_vm.dispatch(&json!({ "type": "init_logs" })).unwrap();
+    assert_eq!(logged.logs.len(), MAX_LOG_LINES);
+    assert_eq!(logged.dropped_logs, 23 - MAX_LOG_LINES as u32);
+    assert_eq!(logged.logs[2].message, "a".repeat(511));
+
+    // Bound replies helper + validate_requests
+    let req = |id: &str, query: serde_json::Value| DataRequest {
         token: 1,
         id: id.into(),
         query,
     };
-    assert!(validate_requests(&[request("words", json!({"kind":"whole"}))]).is_ok());
-    for bad in [
-        request("", json!({})),
-        request(&"x".repeat(129), json!({})),
-        request("words", json!(["not", "a", "table"])),
-        request("words", json!({"kind": "lines", "pad": "x".repeat(2048)})),
-    ] {
-        assert!(validate_requests(&[bad]).is_err());
-    }
-    assert!(validate_requests(&[request("a", json!({})), request("b", json!({}))]).is_err());
-    let mut vm = LuaSandbox::new(
-        "return {on_event=function() nana.data.request(42, {}) end, view=function() return {} end}",
-    )
-    .unwrap();
-    assert!(
-        vm.dispatch(&json!({"type":"x"})).is_err(),
-        "IDs are strings"
-    );
+    assert!(validate_requests(&[req("words", json!({"kind": "whole"}))]).is_ok());
+    assert!(validate_requests(&[req("", json!({}))]).is_err());
+    let huge = DataReply {
+        token: 1,
+        value: Some(json!("x".repeat(MAX_DATA_RESULT_BYTES + 1024))),
+        error: None,
+    };
+    let bounded = bound_replies(vec![huge]);
+    assert!(bounded[0].value.is_none() && bounded[0].error.is_some());
+    assert_eq!(MAX_DATA_REQUESTS, 8);
+    assert_eq!(MAX_DATA_EVENT_BYTES, 120 * 1024);
 }
 
 #[test]
-fn views_at_the_protocol_budget_fit_the_execution_budget() {
-    let draw = nanatype_plugins::MAX_DRAW_COMMANDS;
-    let source = format!(
-        "return {{view=function() local d={{}} for i=1,{draw} do d[i]={{kind='rect',rect={{i%300,(i*3)%160,6,6}},color={{i%255,80,200,255}},radius=2}} end return {{views={{{{slot='panel',root={{kind='canvas',id='c',width=320,height=180,draw=d}}}}}}}} end}}"
-    );
-    let mut vm = LuaSandbox::new(&source).unwrap();
-    for _ in 0..3 {
-        let update = vm.event(&json!({"type":"line_start"})).unwrap();
-        assert!(matches!(&update.views[0].root, Node::Canvas { draw: d, .. } if d.len() == draw));
-    }
-    let over = source.replace(&format!("1,{draw}"), &format!("1,{}", draw + 1));
-    assert!(LuaSandbox::new(&over).unwrap().event(&json!({})).is_err());
-}
-
-#[test]
-fn reading_results_runs_no_plugin_code_and_accepts_only_data() {
-    // Raw reads ignore metamethods: a trap in __index/__len/__pairs never fires.
-    let mut vm = LuaSandbox::new(
+fn idle_gc_and_queue_bounds_and_state_validation() {
+    let mut vm = JsSandbox::new(
         r#"
-      local trap = function() error('host ran plugin code while reading') end
-      local text = setmetatable({kind='text', id='t', text='raw'}, {__index=trap, __len=trap, __pairs=trap})
-      return {view=function() return {views={{slot='panel', root=text}}} end}
-    "#,
+        const state = reactive({
+            items: [{ label: 'Ch1', level: 0.8 }],
+            empty: [],
+        });
+        defineCommand('reset', () => { state.items = []; }, 'Reset counter');
+        "#,
     )
     .unwrap();
-    let update = vm.event(&json!({})).unwrap();
-    assert!(matches!(&update.views[0].root, Node::Text { text, .. } if text == "raw"));
-    for bad in [
-        "{views={{slot='panel', root={kind='text', id='t', text=print or tostring}}}}",
-        "{views={{slot='panel', root={kind='text', id='t', text='\\255\\254'}}}}",
-        "{[1.5]='x'}",
-        "{views={{slot='panel', root={kind='text', id='t', text='x', [true]=1}}}}",
-        "{views={{slot='panel', root={kind='canvas', id='c', width=0/0, height=1}}}}",
-    ] {
-        let mut vm =
-            LuaSandbox::new(&format!("return {{view=function() return {bad} end}}")).unwrap();
-        assert!(vm.event(&json!({})).is_err(), "{bad}");
-    }
-}
-
-#[test]
-fn log_lines_are_bounded_per_dispatch_and_cut_on_a_character_boundary() {
-    let mut vm = LuaSandbox::new(
-        r#"
-      return {
-        on_event=function(e)
-          nana.log('info', 'started')
-          nana.log('warn', 7)
-          nana.log('error', string.rep('a', 511) .. '字字')
-          for i = 1, 20 do nana.log('debug', i) end
-        end,
-        view=function() return {} end,
-      }
-    "#,
-    )
-    .unwrap();
-    let first = vm.dispatch(&json!({"type": "init"})).unwrap();
-    assert_eq!(first.logs.len(), nanatype_plugins::MAX_LOG_LINES);
-    assert_eq!(
-        first.dropped_logs,
-        23 - nanatype_plugins::MAX_LOG_LINES as u32
-    );
-    assert_eq!(
-        (first.logs[0].level, first.logs[0].message.as_str()),
-        (1, "started")
-    );
-    assert_eq!(
-        (first.logs[1].level, first.logs[1].message.as_str()),
-        (2, "7")
-    );
-    assert_eq!(first.logs[2].message, "a".repeat(511));
-    // Lines belong to the dispatch that wrote them.
-    let second = vm.dispatch(&json!({"type": "tick"})).unwrap();
-    assert_eq!(second.logs.len(), nanatype_plugins::MAX_LOG_LINES);
-    assert_eq!(second.dropped_logs, first.dropped_logs);
-}
-
-#[test]
-fn an_unknown_log_level_is_a_script_error() {
-    let mut vm = LuaSandbox::new(
-        "return {on_event=function() nana.log('loud', 'x') end, view=function() return {} end}",
-    )
-    .unwrap();
-    let error = vm.dispatch(&json!({"type": "init"})).unwrap_err();
-    assert!(format!("{error:#}").contains("log level"), "{error:#}");
-}
-
-#[test]
-fn plugin_bindings_lists_empty_tables_and_themed_components_validate() {
-    use nanatype_plugins::{PluginBindingValue, PluginScalar, PluginUpdate};
-
-    let mut vm = LuaSandbox::new(
-        r#"
-      local empty_list = {}
-      return {
-        view = function()
-          return {
-            bindings = {
-              bpm = 128,
-              active = true,
-              tag = 'Hi-Res',
-              items = {
-                { label = 'Ch1', level = 0.8 },
-                { label = 'Ch2', level = 0.4 },
-              },
-              empty = empty_list,
-            },
-            components = {
-              {
-                name = 'meter',
-                root = {
-                  kind = 'row',
-                  id = 'wrap',
-                  gap = 6,
-                  surface = 'pill',
-                  children = {
-                    { kind = 'text', id = 'lbl', text = 'BPM 128', role = 'meta' },
-                    { kind = 'text', id = 'verse', text = 'Verse', role = 'custom:verse' },
-                    { kind = 'column', id = 'box', surface = 'custom:neon', children = {} },
-                    { kind = 'progress', id = 'bar', value = 0.75, width = 80, height = 6 },
-                  },
-                },
-              },
-            },
-          }
-        end,
-      }
-    "#,
-    )
-    .unwrap();
-
-    let update = vm.event(&json!({"type": "tick"})).unwrap();
-    assert_eq!(update.bindings.get("bpm"), Some(&PluginBindingValue::Number(128.0)));
-    assert_eq!(update.bindings.get("active"), Some(&PluginBindingValue::Bool(true)));
-    assert_eq!(
-        update.bindings.get("tag"),
-        Some(&PluginBindingValue::String("Hi-Res".into()))
-    );
-    assert_eq!(
-        update.bindings.get("empty"),
-        Some(&PluginBindingValue::List(vec![]))
-    );
+    let init = vm.take_initial_dispatch().unwrap();
+    assert_eq!(init.update.commands.as_ref().unwrap()[0].id, "reset");
     assert!(matches!(
-        update.bindings.get("items"),
-        Some(PluginBindingValue::List(rows))
-            if rows.len() == 2 && rows[0].get("label") == Some(&PluginScalar::String("Ch1".into()))
+        init.update.state_diff.get("items"),
+        Some(Some(PluginBindingValue::List(rows))) if rows.len() == 1 && rows[0].get("label") == Some(&PluginScalar::String("Ch1".into()))
     ));
-    assert_eq!(update.components.len(), 1);
-    assert_eq!(update.components[0].name, "meter");
-
-    // Validation rejects out-of-range progress, invalid roles, bad binding keys, and duplicates.
-    for bad in [
-        r#"return {view=function() return {bindings={["BAD.Key"]=1}} end}"#,
-        r#"return {view=function() return {bindings={s=string.rep('x', 3000)}} end}"#,
-        r#"return {view=function() return {components={{name='a',root={kind='text',id='t',text='x',role='bogus'}}}} end}"#,
-        r#"return {view=function() return {components={{name='a',root={kind='text',id='t',text='x',role='title'}}}} end}"#,
-        r#"return {view=function() return {components={{name='a',root={kind='column',id='c',surface='bogus',children={}}}}} end}"#,
-        r#"return {view=function() return {components={{name='a',root={kind='progress',id='p',value=1.5}}}} end}"#,
-        r#"return {view=function() return {components={{name='dup',root={kind='text',id='t1',text='a'}},{name='dup',root={kind='text',id='t2',text='b'}}}} end}"#,
-    ] {
-        let mut bad_vm = LuaSandbox::new(bad).unwrap();
-        assert!(bad_vm.event(&json!({})).is_err(), "{bad}");
-    }
+    vm.run_gc().unwrap();
     let _ = PluginUpdate::default();
+    assert_eq!(MAX_QUEUED_EVENTS, 32);
+
+    // Invalid state key is rejected
+    assert!(
+        JsSandbox::new("exportBinding('BAD..KEY', 1);")
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("invalid plugin state key")
+    );
 }

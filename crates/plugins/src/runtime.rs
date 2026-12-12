@@ -1,149 +1,179 @@
-//! Only the application's pinned interpreter is instantiated, never plugin Wasm.
+//! In-process QuickJS-NG Wasmtime runtime. Only the application's pinned
+//! 0-import QuickJS-NG interpreter is instantiated, never package-supplied Wasm.
+
 use crate::{
-    DataReply, DataRequest, MAX_DATA_EVENT_BYTES, MAX_DATA_REQUESTS, MAX_DATA_RESULT_BYTES,
-    MAX_MESSAGE_BYTES, MAX_SCRIPT_BYTES, PluginLog, PluginUpdate,
+    DEFAULT_MEMORY_LIMIT_BYTES, DataReply, DataRequest, EventMask, MAX_DATA_EVENT_BYTES,
+    MAX_DATA_REQUESTS, MAX_DATA_RESULT_BYTES, MAX_MEMORY_LIMIT_BYTES, MAX_MESSAGE_BYTES,
+    MAX_SCRIPT_BYTES, PluginBindingValue, PluginCommand, PluginLog, PluginUpdate,
+    decode_canvas_buffers, validate_logs, validate_requests,
 };
+use serde::Deserialize;
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     sync::{Arc, Condvar, Mutex, OnceLock},
-    time::Duration,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use wasmtime::{
-    Caller, Config, Engine, Extern, ExternType, Instance, Linker, Memory, Module, Store,
-    StoreLimits, StoreLimitsBuilder, TypedFunc, Val,
+    Config, Engine, Instance, InstancePre, Linker, Memory, Module, Store, StoreLimits,
+    StoreLimitsBuilder, Trap, TypedFunc, bail, format_err,
 };
-use wasmtime::{Result, bail, format_err};
 
-const COMPILED_VM: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/lua.cwasm"));
-const PRELUDE: &str = include_str!("../runtime/prelude.lua");
-const BOOTSTRAP: &str = include_str!("../runtime/bootstrap.lua");
-const FUEL: u64 = 20_000_000;
-/// Reading a result is host work bounded by `MAX_RESULT_VALUES`; it gets its
-/// own budget so the plugin's compute limit stays `FUEL`.
-const READ_FUEL: u64 = 50_000_000;
-const MEMORY: usize = 32 * 1024 * 1024;
+const COMPILED_VM: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/quickjs-ng.cwasm"));
+const PRELUDE: &str = include_str!("../runtime/__nanatype_prelude.js");
+
+pub const DEFAULT_FUEL: u64 = 20_000_000;
+pub const DEFAULT_INIT_FUEL: u64 = DEFAULT_FUEL * 5;
+/// 25 ticks * 2 ms = ~50 ms per event dispatch.
+pub const DEFAULT_EPOCH_DEADLINE_TICKS: u64 = 25;
+/// 100 ticks * 2 ms = ~200 ms for script startup.
+pub const DEFAULT_INIT_EPOCH_DEADLINE_TICKS: u64 = 100;
+
 const INITIAL_SCRATCH: usize = 4096;
+const STACK_LIMIT_BYTES: u32 = 512 * 1024;
+const JS_EVAL_TYPE_GLOBAL: i32 = 0;
+const JS_EVAL_FLAG_COMPILE_ONLY: i32 = 1 << 5;
+const HOST_RESULT_BYTES: usize = 40;
 
-#[derive(Debug)]
-struct LuaLongjmp;
-impl std::fmt::Display for LuaLongjmp {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Lua protected exception")
+#[derive(Debug, Clone)]
+pub struct SandboxConfig {
+    /// Linear memory limit in bytes (default 8 MiB, max 16 MiB).
+    pub memory_limit_bytes: usize,
+    /// Fuel budget per event dispatch.
+    pub fuel_limit: u64,
+    /// Fuel budget for runtime initialization & top-level script evaluation.
+    pub init_fuel_limit: u64,
+    /// Watchdog 2 ms epoch ticks allowed per event dispatch.
+    pub epoch_deadline_ticks: u64,
+    /// Watchdog 2 ms epoch ticks allowed for initialization.
+    pub init_epoch_deadline_ticks: u64,
+    /// Host data snapshots readable synchronously via `useData(id, query?)`.
+    pub snapshots: BTreeMap<String, serde_json::Value>,
+}
+
+impl Default for SandboxConfig {
+    fn default() -> Self {
+        Self {
+            memory_limit_bytes: DEFAULT_MEMORY_LIMIT_BYTES,
+            fuel_limit: DEFAULT_FUEL,
+            init_fuel_limit: DEFAULT_INIT_FUEL,
+            epoch_deadline_ticks: DEFAULT_EPOCH_DEADLINE_TICKS,
+            init_epoch_deadline_ticks: DEFAULT_INIT_EPOCH_DEADLINE_TICKS,
+            snapshots: BTreeMap::new(),
+        }
     }
 }
-impl std::error::Error for LuaLongjmp {}
 
-/// Raw Lua C API entry points used to push events and read results without
-/// per-event Lua parsing or compilation.
+/// Classification of a sandbox failure for circuit breaker decisions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FailureKind {
+    FuelExhausted,
+    EpochTimeout,
+    OutOfMemory,
+    ScriptError,
+    RuntimeTrap,
+}
+
+impl FailureKind {
+    /// Whether this failure represents a resource/budget violation that should
+    /// count toward tripping the package's circuit breaker.
+    pub fn trips_circuit_breaker(self) -> bool {
+        matches!(
+            self,
+            Self::FuelExhausted | Self::EpochTimeout | Self::OutOfMemory | Self::RuntimeTrap
+        )
+    }
+}
+
+/// Classify a runtime error returned by [`JsSandbox`].
+pub fn classify_error(err: &wasmtime::Error) -> FailureKind {
+    if let Some(trap) = err.downcast_ref::<Trap>() {
+        return match trap {
+            Trap::OutOfFuel => FailureKind::FuelExhausted,
+            Trap::Interrupt => FailureKind::EpochTimeout,
+            _ => FailureKind::RuntimeTrap,
+        };
+    }
+    let msg = format!("{err:#}");
+    let lower = msg.to_ascii_lowercase();
+    if lower.contains("out of fuel") || lower.contains("fuel") {
+        FailureKind::FuelExhausted
+    } else if lower.contains("interrupt") || lower.contains("epoch") {
+        FailureKind::EpochTimeout
+    } else if lower.contains("out of memory")
+        || lower.contains("memory exhausted")
+        || lower.contains("allocation failed")
+        || lower.contains("failed to grow memory")
+        || lower.contains("memory limit")
+    {
+        FailureKind::OutOfMemory
+    } else if lower.contains("wasm trap") || lower.contains("unreachable") {
+        FailureKind::RuntimeTrap
+    } else {
+        FailureKind::ScriptError
+    }
+}
+
+/// What one dispatch produced: incremental state diff, packed canvas draws,
+/// commands, data requests, and log lines.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Dispatch {
+    pub update: PluginUpdate,
+    pub requests: Vec<DataRequest>,
+    pub logs: Vec<PluginLog>,
+    /// Lines past the per-dispatch budget.
+    pub dropped_logs: u32,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MetaEnvelope {
+    #[serde(default)]
+    commands: Option<Vec<PluginCommand>>,
+    #[serde(default)]
+    requests: Vec<DataRequest>,
+    #[serde(default)]
+    logs: Vec<PluginLog>,
+    #[serde(default)]
+    dropped_logs: u32,
+}
+
 struct Api {
-    malloc: TypedFunc<i32, i32>,
-    free: TypedFunc<i32, ()>,
-    kind: TypedFunc<(i32, i32), i32>,
-    next: TypedFunc<(i32, i32), i32>,
-    rawlen: TypedFunc<(i32, i32), i64>,
-    rawgeti: TypedFunc<(i32, i32, i64), i32>,
-    isinteger: TypedFunc<(i32, i32), i32>,
-    tointegerx: TypedFunc<(i32, i32, i32), i64>,
-    tonumberx: TypedFunc<(i32, i32, i32), f64>,
-    toboolean: TypedFunc<(i32, i32), i32>,
-    tolstring: TypedFunc<(i32, i32, i32), i32>,
-    absindex: TypedFunc<(i32, i32), i32>,
-    settop: TypedFunc<(i32, i32), ()>,
-    checkstack: TypedFunc<(i32, i32), i32>,
-    pushvalue: TypedFunc<(i32, i32), ()>,
-    pushnil: TypedFunc<i32, ()>,
-    pushboolean: TypedFunc<(i32, i32), ()>,
-    pushinteger: TypedFunc<(i32, i64), ()>,
-    pushnumber: TypedFunc<(i32, f64), ()>,
-    pushlstring: TypedFunc<(i32, i32, i32), i32>,
-    createtable: TypedFunc<(i32, i32, i32), ()>,
-    rawset: TypedFunc<(i32, i32), ()>,
-    rawseti: TypedFunc<(i32, i32, i64), ()>,
-    pcallk: TypedFunc<(i32, i32, i32, i32, i32, i32), i32>,
+    qjs_init: TypedFunc<(u32, u32), u32>,
+    qjs_set_memory_limit: TypedFunc<u32, ()>,
+    qjs_alloc: TypedFunc<u32, u32>,
+    qjs_free: TypedFunc<u32, ()>,
+    qjs_set_now_ms: TypedFunc<f64, ()>,
+    qjs_eval: TypedFunc<(u32, u32, u32, i32), i32>,
+    qjs_dispatch: TypedFunc<(u32, u32), i32>,
+    qjs_run_gc: TypedFunc<(), ()>,
+    qjs_mem_used: TypedFunc<(), u32>,
+    qjs_destroy: TypedFunc<(), ()>,
 }
 
 impl Api {
-    fn new(instance: &Instance, store: &mut Store<StoreLimits>) -> Result<Self> {
+    fn new(instance: &Instance, store: &mut Store<StoreLimits>) -> wasmtime::Result<Self> {
         Ok(Self {
-            malloc: instance.get_typed_func(&mut *store, "malloc")?,
-            free: instance.get_typed_func(&mut *store, "free")?,
-            kind: instance.get_typed_func(&mut *store, "lua_type")?,
-            next: instance.get_typed_func(&mut *store, "lua_next")?,
-            rawlen: instance.get_typed_func(&mut *store, "lua_rawlen")?,
-            rawgeti: instance.get_typed_func(&mut *store, "lua_rawgeti")?,
-            isinteger: instance.get_typed_func(&mut *store, "lua_isinteger")?,
-            tointegerx: instance.get_typed_func(&mut *store, "lua_tointegerx")?,
-            tonumberx: instance.get_typed_func(&mut *store, "lua_tonumberx")?,
-            toboolean: instance.get_typed_func(&mut *store, "lua_toboolean")?,
-            tolstring: instance.get_typed_func(&mut *store, "lua_tolstring")?,
-            absindex: instance.get_typed_func(&mut *store, "lua_absindex")?,
-            settop: instance.get_typed_func(&mut *store, "lua_settop")?,
-            checkstack: instance.get_typed_func(&mut *store, "lua_checkstack")?,
-            pushvalue: instance.get_typed_func(&mut *store, "lua_pushvalue")?,
-            pushnil: instance.get_typed_func(&mut *store, "lua_pushnil")?,
-            pushboolean: instance.get_typed_func(&mut *store, "lua_pushboolean")?,
-            pushinteger: instance.get_typed_func(&mut *store, "lua_pushinteger")?,
-            pushnumber: instance.get_typed_func(&mut *store, "lua_pushnumber")?,
-            pushlstring: instance.get_typed_func(&mut *store, "lua_pushlstring")?,
-            createtable: instance.get_typed_func(&mut *store, "lua_createtable")?,
-            rawset: instance.get_typed_func(&mut *store, "lua_rawset")?,
-            rawseti: instance.get_typed_func(&mut *store, "lua_rawseti")?,
-            pcallk: instance.get_typed_func(&mut *store, "lua_pcallk")?,
+            qjs_init: instance.get_typed_func(&mut *store, "qjs_init")?,
+            qjs_set_memory_limit: instance.get_typed_func(&mut *store, "qjs_set_memory_limit")?,
+            qjs_alloc: instance.get_typed_func(&mut *store, "qjs_alloc")?,
+            qjs_free: instance.get_typed_func(&mut *store, "qjs_free")?,
+            qjs_set_now_ms: instance.get_typed_func(&mut *store, "qjs_set_now_ms")?,
+            qjs_eval: instance.get_typed_func(&mut *store, "qjs_eval")?,
+            qjs_dispatch: instance.get_typed_func(&mut *store, "qjs_dispatch")?,
+            qjs_run_gc: instance.get_typed_func(&mut *store, "qjs_run_gc")?,
+            qjs_mem_used: instance.get_typed_func(&mut *store, "qjs_mem_used")?,
+            qjs_destroy: instance.get_typed_func(&mut *store, "qjs_destroy")?,
         })
     }
 }
 
-/// Keys whose tables are always arrays, even when empty.
-const ARRAY_KEYS: &[&str] = &[
-    "requests",
-    "logs",
-    "views",
-    "components",
-    "commands",
-    "children",
-    "draw",
-    "points",
-    "rect",
-    "color",
-];
-/// Values one result may contain; the protocol's own limits are far lower.
-const MAX_RESULT_VALUES: usize = 200_000;
-const MAX_RESULT_DEPTH: usize = 40;
-
-pub struct LuaSandbox {
-    store: Store<StoreLimits>,
-    instance: Instance,
-    memory: Memory,
-    api: Api,
-    state: i32,
-    len_ptr: i32,
-    scratch_ptr: i32,
-    scratch_cap: usize,
-    epoch_gate: Arc<EpochGate>,
-    /// Data request tokens awaiting an answer from the host.
-    pending: BTreeSet<u32>,
-}
-
-/// What one dispatch produced: the view, any data requests and `nana.log` lines.
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Dispatch {
-    pub update: PluginUpdate,
-    #[serde(default)]
-    pub requests: Vec<DataRequest>,
-    #[serde(default)]
-    pub logs: Vec<PluginLog>,
-    /// Lines past the per-dispatch budget.
-    #[serde(default)]
-    pub dropped_logs: u32,
-}
-
-struct EpochGate {
+pub(crate) struct EpochGate {
     active_calls: Mutex<usize>,
     wake: Condvar,
 }
 
 struct EpochGuard(Arc<EpochGate>);
+
 impl EpochGuard {
     fn enter(gate: Arc<EpochGate>) -> Self {
         {
@@ -156,6 +186,7 @@ impl EpochGuard {
         Self(gate)
     }
 }
+
 impl Drop for EpochGuard {
     fn drop(&mut self) {
         let mut active = self
@@ -167,22 +198,114 @@ impl Drop for EpochGuard {
     }
 }
 
-struct Runtime {
-    engine: Engine,
-    module: Module,
-    epoch_gate: Arc<EpochGate>,
+struct PreInitSnapshot {
+    memory: Vec<u8>,
+    res_ptr: usize,
+    name_ptr: u32,
+    scratch_ptr: u32,
 }
 
-fn engine() -> Result<&'static Runtime> {
-    static ENGINE: OnceLock<std::result::Result<Runtime, String>> = OnceLock::new();
-    ENGINE
+struct SharedRuntime {
+    engine: Engine,
+    instance_pre: InstancePre<StoreLimits>,
+    epoch_gate: Arc<EpochGate>,
+    snapshot: PreInitSnapshot,
+}
+
+fn build_pre_init_snapshot(
+    engine: &Engine,
+    instance_pre: &InstancePre<StoreLimits>,
+) -> wasmtime::Result<PreInitSnapshot> {
+    let limits = StoreLimitsBuilder::new()
+        .memory_size(DEFAULT_MEMORY_LIMIT_BYTES)
+        .instances(1)
+        .tables(1)
+        .memories(1)
+        .build();
+    let mut store = Store::new(engine, limits);
+    store.limiter(|s| s);
+    store.set_fuel(DEFAULT_INIT_FUEL)?;
+    store.set_epoch_deadline(DEFAULT_INIT_EPOCH_DEADLINE_TICKS);
+
+    let instance = instance_pre.instantiate(&mut store)?;
+    if let Some(init_fn) = instance.get_func(&mut store, "_initialize") {
+        init_fn.typed::<(), ()>(&store)?.call(&mut store, ())?;
+    }
+    let memory = instance
+        .get_memory(&mut store, "memory")
+        .ok_or_else(|| format_err!("missing interpreter memory"))?;
+    let api = Api::new(&instance, &mut store)?;
+    let js_heap_limit = DEFAULT_MEMORY_LIMIT_BYTES
+        .saturating_sub(1536 * 1024)
+        .max(512 * 1024) as u32;
+    let res_ptr = api.qjs_init.call(&mut store, (js_heap_limit, STACK_LIMIT_BYTES))?;
+    if res_ptr == 0 {
+        bail!("QuickJS-NG template initialization failed");
+    }
+    let name_bytes = b"<plugin>\0";
+    let name_ptr = api.qjs_alloc.call(&mut store, name_bytes.len() as u32)?;
+    let scratch_ptr = api.qjs_alloc.call(&mut store, INITIAL_SCRATCH as u32)?;
+    if name_ptr == 0 || scratch_ptr == 0 {
+        bail!("QuickJS-NG template scratch allocation failed");
+    }
+    memory.write(&mut store, name_ptr as usize, name_bytes)?;
+
+    let prelude_bytes = PRELUDE.as_bytes();
+    let prelude_ptr = api
+        .qjs_alloc
+        .call(&mut store, (prelude_bytes.len() + 1) as u32)?;
+    if prelude_ptr == 0 {
+        bail!("QuickJS-NG prelude allocation failed");
+    }
+    memory.write(&mut store, prelude_ptr as usize, prelude_bytes)?;
+    memory.write(
+        &mut store,
+        prelude_ptr as usize + prelude_bytes.len(),
+        &[0],
+    )?;
+    let rc = api.qjs_eval.call(
+        &mut store,
+        (
+            prelude_ptr,
+            prelude_bytes.len() as u32,
+            name_ptr,
+            JS_EVAL_TYPE_GLOBAL,
+        ),
+    )?;
+    api.qjs_free.call(&mut store, prelude_ptr)?;
+    if rc != 0 {
+        bail!("QuickJS-NG prelude initialization failed");
+    }
+    api.qjs_run_gc.call(&mut store, ())?;
+
+    Ok(PreInitSnapshot {
+        memory: memory.data(&store).to_vec(),
+        res_ptr: res_ptr as usize,
+        name_ptr,
+        scratch_ptr,
+    })
+}
+
+fn shared_runtime() -> wasmtime::Result<&'static SharedRuntime> {
+    static RUNTIME: OnceLock<std::result::Result<SharedRuntime, String>> = OnceLock::new();
+    RUNTIME
         .get_or_init(|| {
-            let build = || -> Result<Runtime> {
+            let build = || -> wasmtime::Result<SharedRuntime> {
                 let mut config = Config::new();
-                config.consume_fuel(true);
-                config.epoch_interruption(true);
+                config
+                    .consume_fuel(true)
+                    .epoch_interruption(true)
+                    .memory_reservation(0)
+                    .memory_reservation_for_growth(0)
+                    .memory_guard_size(0);
                 let engine = Engine::new(&config)?;
                 let module = fixed_module(&engine)?;
+                if module.imports().len() != 0 {
+                    bail!("pinned QuickJS-NG module must have 0 imports");
+                }
+                let linker = Linker::<StoreLimits>::new(&engine);
+                let instance_pre = linker.instantiate_pre(&module)?;
+                let snapshot = build_pre_init_snapshot(&engine, &instance_pre)?;
                 let epoch_gate = Arc::new(EpochGate {
                     active_calls: Mutex::new(0),
                     wake: Condvar::new(),
@@ -190,7 +313,7 @@ fn engine() -> Result<&'static Runtime> {
                 let clock = engine.clone();
                 let gate = epoch_gate.clone();
                 std::thread::Builder::new()
-                    .name("plugin-deadline".into())
+                    .name("plugin-epoch-watchdog".into())
                     .spawn(move || {
                         loop {
                             let mut active =
@@ -209,10 +332,11 @@ fn engine() -> Result<&'static Runtime> {
                             }
                         }
                     })?;
-                Ok(Runtime {
+                Ok(SharedRuntime {
                     engine,
-                    module,
+                    instance_pre,
                     epoch_gate,
+                    snapshot,
                 })
             };
             build().map_err(|e| e.to_string())
@@ -222,415 +346,220 @@ fn engine() -> Result<&'static Runtime> {
 }
 
 #[allow(unsafe_code)]
-fn fixed_module(engine: &Engine) -> Result<Module> {
+fn fixed_module(engine: &Engine) -> wasmtime::Result<Module> {
     // SAFETY: bytes are embedded directly from this crate's build.rs, which
     // verifies the pinned Wasm SHA-256 and compiles it for TARGET using the
-    // locked Wasmtime version and identical fuel/epoch configuration. No
-    // filesystem cache, package data, plugin input or IPC bytes reach this API.
+    // locked Wasmtime version and matching Config settings. No filesystem
+    // cache, package data, or plugin input reaches this API.
     unsafe { Module::deserialize(engine, COMPILED_VM) }
 }
 
-impl LuaSandbox {
-    pub fn new(source: &str) -> Result<Self> {
-        Self::create(source, true)
+fn host_now_ms() -> f64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_secs_f64() * 1000.0)
+}
+
+/// Isolated QuickJS-NG sandbox backed by a single Wasmtime `Store`.
+pub struct JsSandbox {
+    store: Store<StoreLimits>,
+    memory: Memory,
+    api: Api,
+    config: SandboxConfig,
+    res_ptr: usize,
+    name_ptr: u32,
+    scratch_ptr: u32,
+    scratch_cap: usize,
+    epoch_gate: Arc<EpochGate>,
+    subscribed_events: EventMask,
+    pending_tokens: BTreeSet<u32>,
+    initial_dispatch: Option<Dispatch>,
+}
+
+impl JsSandbox {
+    /// Instantiate a QuickJS-NG sandbox with default 8 MiB memory cap and evaluate `source`.
+    pub fn new(source: &str) -> wasmtime::Result<Self> {
+        Self::with_config(source, SandboxConfig::default())
     }
-    /// Compile with the pinned interpreter without executing the supplied chunk.
-    pub fn check_source(source: &str) -> Result<()> {
-        Self::create(source, false).map(|_| ())
+
+    /// Instantiate a QuickJS-NG sandbox with explicit [`SandboxConfig`].
+    pub fn with_config(source: &str, config: SandboxConfig) -> wasmtime::Result<Self> {
+        Self::create(source, config, true)
     }
-    fn create(source: &str, execute: bool) -> Result<Self> {
-        if source.len() > MAX_SCRIPT_BYTES || source.as_bytes().first() == Some(&0x1b) {
-            bail!("only bounded Lua source is accepted");
+
+    /// Compile JS syntax with the pinned QuickJS-NG parser without executing it.
+    pub fn check_source(source: &str) -> wasmtime::Result<()> {
+        Self::create(source, SandboxConfig::default(), false).map(|_| ())
+    }
+
+    fn create(
+        source: &str,
+        mut config: SandboxConfig,
+        execute: bool,
+    ) -> wasmtime::Result<Self> {
+        if source.len() > MAX_SCRIPT_BYTES {
+            bail!("plugin source exceeds {} byte budget", MAX_SCRIPT_BYTES);
         }
-        let runtime = engine()?;
+        if config.memory_limit_bytes > MAX_MEMORY_LIMIT_BYTES {
+            bail!(
+                "plugin memory limit {} exceeds maximum {} bytes",
+                config.memory_limit_bytes,
+                MAX_MEMORY_LIMIT_BYTES
+            );
+        }
+        config.memory_limit_bytes = config.memory_limit_bytes.max(2 * 1024 * 1024);
+
+        let runtime = shared_runtime()?;
         let _epoch = EpochGuard::enter(runtime.epoch_gate.clone());
         let limits = StoreLimitsBuilder::new()
-            .memory_size(MEMORY)
+            .memory_size(config.memory_limit_bytes)
             .instances(1)
             .tables(1)
             .memories(1)
             .build();
         let mut store = Store::new(&runtime.engine, limits);
         store.limiter(|s| s);
-        store.set_fuel(FUEL * 5)?;
-        store.set_epoch_deadline(250);
-        let mut linker = Linker::new(&runtime.engine);
-        for import in runtime.module.imports() {
-            let ExternType::Func(ty) = import.ty() else {
-                bail!("unexpected interpreter import");
-            };
-            let name = import.name().to_owned();
-            // This is not a WASI linker: filesystem/process imports always trap.
-            linker.func_new(
-                import.module(),
-                import.name(),
-                ty,
-                move |mut caller: Caller<'_, StoreLimits>, params, results| {
-                    match name.as_str() {
-                        "invoke_vii" => {
-                            let saved = caller
-                                .get_export("stackSave")
-                                .and_then(Extern::into_func)
-                                .ok_or_else(|| format_err!("missing stack save"))?
-                                .typed::<(), i32>(&caller)?
-                                .call(&mut caller, ())?;
-                            let table = caller
-                                .get_export("__indirect_function_table")
-                                .and_then(Extern::into_table)
-                                .ok_or_else(|| format_err!("missing function table"))?;
-                            let function = table
-                                .get(&mut caller, params[0].i32().unwrap() as u64)
-                                .and_then(|v| v.as_func().flatten().copied())
-                                .ok_or_else(|| format_err!("invalid callback"))?;
-                            if let Err(error) = function.call(&mut caller, &params[1..], &mut []) {
-                                // Match the pinned Emscripten invoke_vii contract.
-                                // Fuel, deadline, denied imports and native traps
-                                // never become catchable Lua exceptions.
-                                if !error.is::<LuaLongjmp>() {
-                                    return Err(error);
-                                }
-                                caller
-                                    .get_export("stackRestore")
-                                    .and_then(Extern::into_func)
-                                    .ok_or_else(|| format_err!("missing stack restore"))?
-                                    .typed::<i32, ()>(&caller)?
-                                    .call(&mut caller, saved)?;
-                                caller
-                                    .get_export("setThrew")
-                                    .and_then(Extern::into_func)
-                                    .ok_or_else(|| format_err!("missing exception bridge"))?
-                                    .typed::<(i32, i32), ()>(&caller)?
-                                    .call(&mut caller, (1, 0))?;
-                            }
-                        }
-                        "_emscripten_throw_longjmp" => {
-                            return Err(wasmtime::Error::new(LuaLongjmp));
-                        }
-                        "emscripten_resize_heap" => {
-                            results[0] = Val::I32(0);
-                        }
-                        "environ_sizes_get" => {
-                            let memory = caller
-                                .get_export("memory")
-                                .and_then(Extern::into_memory)
-                                .ok_or_else(|| format_err!("missing memory"))?;
-                            for p in params {
-                                memory.write(&mut caller, p.i32().unwrap() as usize, &[0; 4])?;
-                            }
-                            results[0] = Val::I32(0);
-                        }
-                        "environ_get" => {
-                            results[0] = Val::I32(0);
-                        }
-                        "emscripten_date_now" => {
-                            results[0] = Val::F64(0f64.to_bits());
-                        }
-                        "_emscripten_get_now_is_monotonic" => {
-                            results[0] = Val::I32(1);
-                        }
-                        _ => bail!("denied interpreter import: {name}"),
-                    }
-                    Ok(())
-                },
-            )?;
-        }
-        let instance = linker.instantiate(&mut store, &runtime.module)?;
-        instance
-            .get_typed_func::<(), ()>(&mut store, "emscripten_stack_init")?
-            .call(&mut store, ())?;
-        instance
-            .get_typed_func::<(), ()>(&mut store, "__wasm_call_ctors")?
-            .call(&mut store, ())?;
-        let state = instance
-            .get_typed_func::<(), i32>(&mut store, "luaL_newstate")?
-            .call(&mut store, ())?;
-        if state == 0 {
-            bail!("Lua allocation failed");
-        }
+        store.set_fuel(config.init_fuel_limit)?;
+        store.set_epoch_deadline(config.init_epoch_deadline_ticks);
+
+        let instance = runtime.instance_pre.instantiate(&mut store)?;
         let memory = instance
             .get_memory(&mut store, "memory")
             .ok_or_else(|| format_err!("missing interpreter memory"))?;
         let api = Api::new(&instance, &mut store)?;
-        let len_ptr = api.malloc.call(&mut store, 4)?;
-        let scratch_ptr = api.malloc.call(&mut store, INITIAL_SCRATCH as i32)?;
-        if len_ptr == 0 || scratch_ptr == 0 {
-            bail!("interpreter memory exhausted");
-        }
+
+        let js_heap_limit = config
+            .memory_limit_bytes
+            .saturating_sub(1536 * 1024)
+            .max(512 * 1024) as u32;
+
+        let (res_ptr, name_ptr, scratch_ptr) = if execute {
+            // Fast path (< 1 ms): restore clean pre-initialized QuickJS-NG + prelude snapshot.
+            let snap = &runtime.snapshot;
+            let current_pages = memory.size(&store);
+            let target_pages = (snap.memory.len() / 65536) as u64;
+            if target_pages > current_pages {
+                memory.grow(&mut store, target_pages - current_pages)?;
+            }
+            memory.write(&mut store, 0, &snap.memory)?;
+            api.qjs_set_memory_limit.call(&mut store, js_heap_limit)?;
+            api.qjs_set_now_ms.call(&mut store, host_now_ms())?;
+            (snap.res_ptr, snap.name_ptr, snap.scratch_ptr)
+        } else {
+            if let Some(init_fn) = instance.get_func(&mut store, "_initialize") {
+                init_fn.typed::<(), ()>(&store)?.call(&mut store, ())?;
+            }
+            let res_ptr = api
+                .qjs_init
+                .call(&mut store, (js_heap_limit, STACK_LIMIT_BYTES))?;
+            if res_ptr == 0 {
+                bail!("QuickJS-NG initialization failed (out of memory)");
+            }
+            let name_bytes = b"<plugin>\0";
+            let name_ptr = api.qjs_alloc.call(&mut store, name_bytes.len() as u32)?;
+            let scratch_ptr = api.qjs_alloc.call(&mut store, INITIAL_SCRATCH as u32)?;
+            if name_ptr == 0 || scratch_ptr == 0 {
+                bail!("QuickJS-NG scratch allocation failed (out of memory)");
+            }
+            memory.write(&mut store, name_ptr as usize, name_bytes)?;
+            (res_ptr as usize, name_ptr, scratch_ptr)
+        };
+
         let mut vm = Self {
             store,
-            instance,
             memory,
             api,
-            state,
-            len_ptr,
+            config,
+            res_ptr,
+            name_ptr,
             scratch_ptr,
             scratch_cap: INITIAL_SCRATCH,
             epoch_gate: runtime.epoch_gate.clone(),
-            pending: BTreeSet::new(),
+            subscribed_events: EventMask::NONE,
+            pending_tokens: BTreeSet::new(),
+            initial_dispatch: None,
         };
-        for (name, global) in [
-            ("luaopen_base", "_G"),
-            ("luaopen_table", "table"),
-            ("luaopen_string", "string"),
-            ("luaopen_math", "math"),
-            ("luaopen_utf8", "utf8"),
-        ] {
-            vm.instance
-                .get_typed_func::<i32, i32>(&mut vm.store, name)?
-                .call(&mut vm.store, state)?;
-            let pointer = vm.allocate(global.as_bytes(), true)?;
-            vm.instance
-                .get_typed_func::<(i32, i32), ()>(&mut vm.store, "lua_setglobal")?
-                .call(&mut vm.store, (state, pointer))?;
-            vm.free(pointer)?;
+
+        if !execute {
+            vm.eval_cstr(source.as_bytes(), JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY)?;
+            return Ok(vm);
         }
-        vm.eval("io=nil; os=nil; package=nil; debug=nil; require=nil; dofile=nil; loadfile=nil; load=nil; print=nil; warn=nil; collectgarbage=nil; string.dump=nil; return ''")?;
-        vm.eval(&format!("{PRELUDE}\nreturn ''"))?;
-        let script = format!("local plugin=(function()\n{source}\nend)()\n{BOOTSTRAP}");
-        if execute {
-            // Leaves the precompiled `__nana_dispatch` closure at stack index 1.
-            vm.call(&script)?;
-        } else {
-            vm.load(source)?;
+
+        if !vm.config.snapshots.is_empty() {
+            let snap_event = serde_json::json!({
+                "type": "__init_snapshots",
+                "snapshots": vm.config.snapshots,
+                "now_ms": host_now_ms(),
+            });
+            let bytes = serde_json::to_vec(&snap_event)?;
+            if bytes.len() > MAX_MESSAGE_BYTES {
+                bail!("initial data snapshots exceed budget");
+            }
+            vm.dispatch_raw(&bytes)?;
         }
+
+        vm.eval_cstr(source.as_bytes(), JS_EVAL_TYPE_GLOBAL)?;
+        let initial = vm.read_host_result()?;
+        vm.initial_dispatch = Some(initial);
         Ok(vm)
     }
-    fn allocate(&mut self, bytes: &[u8], zero: bool) -> Result<i32> {
-        let len = bytes.len() + usize::from(zero);
-        let p = self.api.malloc.call(&mut self.store, len as i32)?;
-        if p == 0 {
-            bail!("interpreter memory exhausted");
-        }
-        self.memory.write(&mut self.store, p as usize, bytes)?;
-        if zero {
-            self.memory
-                .write(&mut self.store, p as usize + bytes.len(), &[0])?;
-        }
-        Ok(p)
+
+    /// Take the initial [`Dispatch`] produced during top-level script setup (if any).
+    pub fn take_initial_dispatch(&mut self) -> Option<Dispatch> {
+        self.initial_dispatch.take()
     }
-    fn free(&mut self, p: i32) -> Result<()> {
-        self.api.free.call(&mut self.store, p)?;
+
+    /// Subscribed event bitmask registered by `onEvent`, `onTick`, and `defineCommand`.
+    pub fn subscribed_events(&self) -> EventMask {
+        self.subscribed_events
+    }
+
+    /// Current Wasmtime linear memory size in bytes.
+    pub fn linear_memory_bytes(&self) -> usize {
+        self.memory.data_size(&self.store)
+    }
+
+    /// Current QuickJS-NG allocated JS heap bytes.
+    pub fn js_heap_bytes(&mut self) -> wasmtime::Result<usize> {
+        let _epoch = EpochGuard::enter(self.epoch_gate.clone());
+        self.store.set_fuel(self.config.fuel_limit)?;
+        self.store
+            .set_epoch_deadline(self.config.epoch_deadline_ticks);
+        Ok(self.api.qjs_mem_used.call(&mut self.store, ())? as usize)
+    }
+
+    /// Trigger QuickJS-NG cycle-collecting GC (`JS_RunGC`) during idle periods.
+    pub fn run_gc(&mut self) -> wasmtime::Result<()> {
+        let _epoch = EpochGuard::enter(self.epoch_gate.clone());
+        self.store.set_fuel(self.config.fuel_limit)?;
+        self.store
+            .set_epoch_deadline(self.config.epoch_deadline_ticks);
+        self.api.qjs_run_gc.call(&mut self.store, ())?;
         Ok(())
     }
-    /// Load `source`, leaving its compiled chunk on the Lua stack.
-    fn load(&mut self, source: &str) -> Result<()> {
-        self.store.set_fuel(FUEL)?;
-        self.store.set_epoch_deadline(25);
-        self.api.settop.call(&mut self.store, (self.state, 0))?;
-        let pointer = self.allocate(source.as_bytes(), false)?;
-        let name = self.allocate(b"plugin", true)?;
-        let mode = self.allocate(b"t", true)?;
-        let status = self
-            .instance
-            .get_typed_func::<(i32, i32, i32, i32, i32), i32>(&mut self.store, "luaL_loadbufferx")?
-            .call(
-                &mut self.store,
-                (self.state, pointer, source.len() as i32, name, mode),
-            )?;
-        self.free(pointer)?;
-        self.free(name)?;
-        self.free(mode)?;
-        if status != 0 {
-            let detail = self.error_detail()?;
-            bail!("invalid Lua source: {detail}");
-        }
-        Ok(())
-    }
-    fn call(&mut self, source: &str) -> Result<()> {
-        self.load(source)?;
-        let status = self
-            .api
-            .pcallk
-            .call(&mut self.store, (self.state, 0, 1, 0, 0, 0))?;
-        if status != 0 {
-            let detail = self.error_detail()?;
-            bail!("Lua execution failed: {detail}");
-        }
-        Ok(())
-    }
-    fn eval(&mut self, source: &str) -> Result<String> {
-        self.call(source)?;
-        let p = self
-            .api
-            .tolstring
-            .call(&mut self.store, (self.state, -1, self.len_ptr))?;
-        if p == 0 {
-            return Ok(String::new());
-        }
-        let mut n = [0; 4];
-        self.memory
-            .read(&self.store, self.len_ptr as usize, &mut n)?;
-        let n = u32::from_le_bytes(n) as usize;
-        if n > MAX_MESSAGE_BYTES {
-            bail!("plugin result too large");
-        }
-        let mut bytes = vec![0; n];
-        self.memory.read(&self.store, p as usize, &mut bytes)?;
-        Ok(String::from_utf8(bytes)?)
-    }
-    fn error_detail(&mut self) -> Result<String> {
-        let p = self
-            .api
-            .tolstring
-            .call(&mut self.store, (self.state, -1, self.len_ptr))?;
-        let mut bytes = [0; 4];
-        self.memory
-            .read(&self.store, self.len_ptr as usize, &mut bytes)?;
-        let count = (u32::from_le_bytes(bytes) as usize).min(4096);
-        let mut detail = vec![0; count];
-        if p != 0 {
-            self.memory.read(&self.store, p as usize, &mut detail)?;
-        }
-        Ok(String::from_utf8_lossy(&detail).into_owned())
-    }
-    fn push_str(&mut self, s: &str) -> Result<()> {
-        let bytes = s.as_bytes();
-        if bytes.is_empty() {
-            self.api
-                .pushlstring
-                .call(&mut self.store, (self.state, self.scratch_ptr, 0))?;
-            return Ok(());
-        }
-        if bytes.len() > self.scratch_cap {
-            if bytes.len() > MAX_MESSAGE_BYTES {
-                bail!("event too large");
-            }
-            let new_cap = bytes.len().next_power_of_two().min(MAX_MESSAGE_BYTES);
-            let new_ptr = self.api.malloc.call(&mut self.store, new_cap as i32)?;
-            if new_ptr == 0 {
-                bail!("interpreter memory exhausted");
-            }
-            self.api.free.call(&mut self.store, self.scratch_ptr)?;
-            self.scratch_ptr = new_ptr;
-            self.scratch_cap = new_cap;
-        }
-        self.memory
-            .write(&mut self.store, self.scratch_ptr as usize, bytes)?;
-        self.api.pushlstring.call(
-            &mut self.store,
-            (self.state, self.scratch_ptr, bytes.len() as i32),
-        )?;
-        Ok(())
-    }
-    fn push_value(
-        &mut self,
-        value: &serde_json::Value,
-        depth: usize,
-        bytes: &mut usize,
-    ) -> Result<()> {
-        use serde_json::Value;
-        if depth >= MAX_RESULT_DEPTH {
-            bail!("event nesting limit");
-        }
-        match value {
-            Value::Null => {
-                *bytes += 4;
-                if *bytes > MAX_MESSAGE_BYTES {
-                    bail!("event too large");
-                }
-                self.api.pushnil.call(&mut self.store, self.state)?;
-            }
-            Value::Bool(b) => {
-                *bytes += 5;
-                if *bytes > MAX_MESSAGE_BYTES {
-                    bail!("event too large");
-                }
-                self.api
-                    .pushboolean
-                    .call(&mut self.store, (self.state, i32::from(*b)))?;
-            }
-            Value::Number(n) => {
-                *bytes += 8;
-                if *bytes > MAX_MESSAGE_BYTES {
-                    bail!("event too large");
-                }
-                if let Some(i) = n.as_i64() {
-                    self.api
-                        .pushinteger
-                        .call(&mut self.store, (self.state, i))?;
-                } else if let Some(u) = n.as_u64() {
-                    if let Ok(i) = i64::try_from(u) {
-                        self.api
-                            .pushinteger
-                            .call(&mut self.store, (self.state, i))?;
-                    } else {
-                        self.api
-                            .pushnumber
-                            .call(&mut self.store, (self.state, u as f64))?;
-                    }
-                } else if let Some(f) = n.as_f64() {
-                    self.api.pushnumber.call(&mut self.store, (self.state, f))?;
-                }
-            }
-            Value::String(s) => {
-                *bytes += s.len() + 2;
-                if *bytes > MAX_MESSAGE_BYTES {
-                    bail!("event too large");
-                }
-                self.push_str(s)?;
-            }
-            Value::Array(a) => {
-                *bytes += 2;
-                if *bytes > MAX_MESSAGE_BYTES {
-                    bail!("event too large");
-                }
-                if self.api.checkstack.call(&mut self.store, (self.state, 4))? == 0 {
-                    bail!("Lua stack exhausted");
-                }
-                self.api.createtable.call(
-                    &mut self.store,
-                    (self.state, a.len().min(i32::MAX as usize) as i32, 0),
-                )?;
-                for (i, item) in a.iter().enumerate() {
-                    *bytes += 1;
-                    self.push_value(item, depth + 1, bytes)?;
-                    self.api
-                        .rawseti
-                        .call(&mut self.store, (self.state, -2, (i + 1) as i64))?;
-                }
-            }
-            Value::Object(o) => {
-                *bytes += 2;
-                if *bytes > MAX_MESSAGE_BYTES {
-                    bail!("event too large");
-                }
-                if self.api.checkstack.call(&mut self.store, (self.state, 4))? == 0 {
-                    bail!("Lua stack exhausted");
-                }
-                self.api.createtable.call(
-                    &mut self.store,
-                    (self.state, 0, o.len().min(i32::MAX as usize) as i32),
-                )?;
-                for (k, v) in o {
-                    *bytes += k.len() + 3;
-                    if *bytes > MAX_MESSAGE_BYTES {
-                        bail!("event too large");
-                    }
-                    self.push_str(k)?;
-                    self.push_value(v, depth + 1, bytes)?;
-                    self.api.rawset.call(&mut self.store, (self.state, -3))?;
-                }
-            }
-        }
-        Ok(())
-    }
-    /// Dispatch a host event and return the view; data requests are dropped.
-    pub fn event(&mut self, event: &serde_json::Value) -> Result<PluginUpdate> {
+
+    /// Dispatch a host event and return only the [`PluginUpdate`].
+    pub fn event(&mut self, event: &serde_json::Value) -> wasmtime::Result<PluginUpdate> {
         self.dispatch(event).map(|d| d.update)
     }
-    /// Dispatch a host event. `data` events only come from [`Self::deliver`].
-    pub fn dispatch(&mut self, event: &serde_json::Value) -> Result<Dispatch> {
-        if event.get("type").and_then(|t| t.as_str()) == Some("data") {
+
+    /// Dispatch a host event. `data` events come from [`Self::deliver`] only.
+    pub fn dispatch(&mut self, event: &serde_json::Value) -> wasmtime::Result<Dispatch> {
+        let ty = event.get("type").and_then(|t| t.as_str());
+        if ty == Some("data") {
             bail!("data events are delivered by the host only");
         }
-        self.pending.clear();
-        self.run(event)
+        if ty != Some("tick") {
+            self.pending_tokens.clear();
+        }
+        self.run_event(event)
     }
-    /// Deliver answers to outstanding requests as a `data` event.
-    pub fn deliver(&mut self, results: &[DataReply]) -> Result<Dispatch> {
+
+    /// Deliver answers to outstanding data requests as a `data` event.
+    pub fn deliver(&mut self, results: &[DataReply]) -> wasmtime::Result<Dispatch> {
         let mut total = 0;
         for reply in results {
-            if !self.pending.remove(&reply.token) {
+            if !self.pending_tokens.remove(&reply.token) {
                 bail!("data answer for an unknown request");
             }
             let len = serde_json::to_vec(reply)?.len();
@@ -639,145 +568,192 @@ impl LuaSandbox {
                 bail!("data answers exceed budget");
             }
         }
-        self.run(&serde_json::json!({"type": "data", "results": results}))
+        self.run_event(&serde_json::json!({ "type": "data", "results": results }))
     }
-    fn run(&mut self, event: &serde_json::Value) -> Result<Dispatch> {
-        let _epoch = EpochGuard::enter(self.epoch_gate.clone());
-        self.store.set_fuel(FUEL)?;
-        self.store.set_epoch_deadline(25);
-        // Stack slot 1 holds the precompiled `__nana_dispatch` closure.
-        self.api.settop.call(&mut self.store, (self.state, 1))?;
-        self.api.pushvalue.call(&mut self.store, (self.state, 1))?;
-        let mut bytes = 0usize;
-        self.push_value(event, 0, &mut bytes)?;
-        let status = self
-            .api
-            .pcallk
-            .call(&mut self.store, (self.state, 1, 1, 0, 0, 0))?;
-        if status != 0 {
-            let detail = self.error_detail()?;
-            self.api.settop.call(&mut self.store, (self.state, 1))?;
-            bail!("Lua execution failed: {detail}");
+
+    fn run_event(&mut self, event: &serde_json::Value) -> wasmtime::Result<Dispatch> {
+        let now = host_now_ms();
+        let mut payload = event.clone();
+        if let Some(obj) = payload.as_object_mut()
+            && !obj.contains_key("now_ms")
+        {
+            obj.insert("now_ms".into(), serde_json::json!(now));
         }
-        self.store.set_fuel(READ_FUEL)?;
-        // Host work bounded by value count, not plugin time: a wider window.
-        self.store.set_epoch_deadline(250);
-        let mut walk = Walk {
-            values: 0,
-            bytes: 0,
-            length: self.len_ptr,
+        let bytes = serde_json::to_vec(&payload)?;
+        if bytes.len() > MAX_MESSAGE_BYTES {
+            bail!("event exceeds size budget");
+        }
+        let _epoch = EpochGuard::enter(self.epoch_gate.clone());
+        self.store.set_fuel(self.config.fuel_limit)?;
+        self.store
+            .set_epoch_deadline(self.config.epoch_deadline_ticks);
+        self.api.qjs_set_now_ms.call(&mut self.store, now)?;
+        self.dispatch_raw(&bytes)?;
+        self.read_host_result()
+    }
+
+    fn write_scratch_nul(&mut self, bytes: &[u8]) -> wasmtime::Result<(u32, u32)> {
+        let needed = bytes.len() + 1;
+        if needed > MAX_MESSAGE_BYTES + 1 {
+            bail!("input payload exceeds {} byte budget", MAX_MESSAGE_BYTES);
+        }
+        if needed > self.scratch_cap {
+            let new_cap = needed.next_power_of_two().min(MAX_MESSAGE_BYTES + 1);
+            let new_ptr = self.api.qjs_alloc.call(&mut self.store, new_cap as u32)?;
+            if new_ptr == 0 {
+                bail!("QuickJS-NG scratch allocation failed (out of memory)");
+            }
+            self.api.qjs_free.call(&mut self.store, self.scratch_ptr)?;
+            self.scratch_ptr = new_ptr;
+            self.scratch_cap = new_cap;
+        }
+        self.memory
+            .write(&mut self.store, self.scratch_ptr as usize, bytes)?;
+        self.memory
+            .write(&mut self.store, self.scratch_ptr as usize + bytes.len(), &[0])?;
+        Ok((self.scratch_ptr, bytes.len() as u32))
+    }
+
+    fn eval_cstr(&mut self, code: &[u8], flags: i32) -> wasmtime::Result<()> {
+        let (ptr, len) = self.write_scratch_nul(code)?;
+        let rc = self
+            .api
+            .qjs_eval
+            .call(&mut self.store, (ptr, len, self.name_ptr, flags))?;
+        if rc != 0 {
+            let err = self.read_last_error()?;
+            bail!("JS error: {err}");
+        }
+        Ok(())
+    }
+
+    fn dispatch_raw(&mut self, json_bytes: &[u8]) -> wasmtime::Result<()> {
+        let (ptr, len) = self.write_scratch_nul(json_bytes)?;
+        let rc = self.api.qjs_dispatch.call(&mut self.store, (ptr, len))?;
+        if rc != 0 {
+            let err = self.read_last_error()?;
+            bail!("JS dispatch error: {err}");
+        }
+        Ok(())
+    }
+
+    fn read_header(&self) -> wasmtime::Result<[u32; 10]> {
+        let mut raw = [0u8; HOST_RESULT_BYTES];
+        self.memory.read(&self.store, self.res_ptr, &mut raw)?;
+        let mut words = [0u32; 10];
+        for (i, chunk) in raw.chunks_exact(4).enumerate() {
+            words[i] = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+        }
+        Ok(words)
+    }
+
+    fn read_last_error(&self) -> wasmtime::Result<String> {
+        let [_, _, _, _, _, _, err_ptr, err_len, _, _] = self.read_header()?;
+        if err_ptr == 0 || err_len == 0 {
+            return Ok("unknown QuickJS-NG error".into());
+        }
+        let len = (err_len as usize).min(4096);
+        let mut buf = vec![0u8; len];
+        self.memory.read(&self.store, err_ptr as usize, &mut buf)?;
+        Ok(String::from_utf8_lossy(&buf).into_owned())
+    }
+
+    fn read_host_result(&mut self) -> wasmtime::Result<Dispatch> {
+        let [
+            diff_ptr,
+            diff_len,
+            canvas_ptr,
+            canvas_len,
+            meta_ptr,
+            meta_len,
+            _err_ptr,
+            _err_len,
+            mask_lo,
+            mask_hi,
+        ] = self.read_header()?;
+
+        let subscribed_events = EventMask::from_parts(mask_lo, mask_hi);
+        self.subscribed_events = subscribed_events;
+
+        // 1. State diff read in 1 memory.read(ptr, len)
+        let mut state_diff = BTreeMap::new();
+        if diff_len > 0 {
+            let len = diff_len as usize;
+            if len > MAX_MESSAGE_BYTES {
+                bail!("plugin state diff exceeds {} byte budget", MAX_MESSAGE_BYTES);
+            }
+            let mut buf = vec![0u8; len];
+            self.memory.read(&self.store, diff_ptr as usize, &mut buf)?;
+            let raw: BTreeMap<String, serde_json::Value> = serde_json::from_slice(&buf)?;
+            for (k, v) in raw {
+                if v.is_null() {
+                    state_diff.insert(k, None);
+                } else {
+                    let parsed = PluginBindingValue::from_json(v).map_err(|e| format_err!("{e}"))?;
+                    state_diff.insert(k, Some(parsed));
+                }
+            }
+        }
+
+        // 2. Packed binary DrawCommand canvas buffers read in 1 memory.read(ptr, len)
+        let canvases = if canvas_len > 0 {
+            let len = canvas_len as usize;
+            if len > MAX_MESSAGE_BYTES {
+                bail!(
+                    "plugin canvas buffer exceeds {} byte budget",
+                    MAX_MESSAGE_BYTES
+                );
+            }
+            let mut buf = vec![0u8; len];
+            self.memory
+                .read(&self.store, canvas_ptr as usize, &mut buf)?;
+            decode_canvas_buffers(&buf).map_err(|e| format_err!("{e}"))?
+        } else {
+            Vec::new()
         };
-        let value = self.read(-1, 0, None, &mut walk);
-        self.api.settop.call(&mut self.store, (self.state, 1))?;
-        let dispatch: Dispatch = serde_json::from_value(value?)?;
-        dispatch.update.validate().map_err(|e| format_err!(e))?;
-        crate::validate_requests(&dispatch.requests).map_err(|e| format_err!(e))?;
-        crate::validate_logs(&dispatch.logs).map_err(|e| format_err!(e))?;
-        self.pending
-            .extend(dispatch.requests.iter().map(|r| r.token));
-        if self.pending.len() > MAX_DATA_REQUESTS {
+
+        // 3. Meta (commands, data requests, logs) read in 1 memory.read(ptr, len)
+        let meta = if meta_len > 0 {
+            let len = meta_len as usize;
+            if len > MAX_MESSAGE_BYTES {
+                bail!("plugin meta exceeds {} byte budget", MAX_MESSAGE_BYTES);
+            }
+            let mut buf = vec![0u8; len];
+            self.memory.read(&self.store, meta_ptr as usize, &mut buf)?;
+            serde_json::from_slice::<MetaEnvelope>(&buf)?
+        } else {
+            MetaEnvelope::default()
+        };
+
+        let update = PluginUpdate {
+            state_diff,
+            canvases,
+            commands: meta.commands,
+            subscribed_events,
+        };
+        update.validate().map_err(|e| format_err!("{e}"))?;
+        validate_requests(&meta.requests).map_err(|e| format_err!("{e}"))?;
+        validate_logs(&meta.logs).map_err(|e| format_err!("{e}"))?;
+
+        self.pending_tokens
+            .extend(meta.requests.iter().map(|r| r.token));
+        if self.pending_tokens.len() > MAX_DATA_REQUESTS {
             bail!("too many pending data requests");
         }
-        Ok(dispatch)
-    }
-}
 
-struct Walk {
-    values: usize,
-    bytes: usize,
-    /// Scratch `size_t` for string lengths.
-    length: i32,
-}
-
-impl LuaSandbox {
-    /// Convert a Lua value to JSON through raw C API reads: no Lua code,
-    /// metamethods or plugin functions run while the host reads a result.
-    fn read(
-        &mut self,
-        index: i32,
-        depth: usize,
-        key: Option<&str>,
-        walk: &mut Walk,
-    ) -> Result<serde_json::Value> {
-        use serde_json::Value;
-        walk.values += 1;
-        if depth >= MAX_RESULT_DEPTH || walk.values > MAX_RESULT_VALUES {
-            bail!("response nesting or size limit");
-        }
-        let (store, api, state) = (&mut self.store, &self.api, self.state);
-        let index = api.absindex.call(&mut *store, (state, index))?;
-        // Approximate encoded size: separators plus the value itself.
-        walk.bytes += 1;
-        Ok(match api.kind.call(&mut *store, (state, index))? {
-            0 => {
-                walk.bytes += 4;
-                Value::Null
-            }
-            1 => {
-                walk.bytes += 5;
-                Value::Bool(api.toboolean.call(&mut *store, (state, index))? != 0)
-            }
-            3 => {
-                if api.isinteger.call(&mut *store, (state, index))? != 0 {
-                    let n = api.tointegerx.call(&mut *store, (state, index, 0))?;
-                    walk.bytes += n.checked_ilog10().map_or(1, |d| d as usize + 2);
-                    Value::from(n)
-                } else {
-                    walk.bytes += 24;
-                    let n = api.tonumberx.call(&mut *store, (state, index, 0))?;
-                    Value::Number(
-                        serde_json::Number::from_f64(n)
-                            .ok_or_else(|| format_err!("non-finite number in result"))?,
-                    )
-                }
-            }
-            4 => Value::String(self.string(index, walk)?),
-            5 => {
-                let len = self.api.rawlen.call(&mut self.store, (state, index))?;
-                if len > 0 || key.is_some_and(|k| ARRAY_KEYS.contains(&k)) {
-                    let mut items = Vec::new();
-                    for i in 1..=len {
-                        self.api.rawgeti.call(&mut self.store, (state, index, i))?;
-                        let item = self.read(-1, depth + 1, None, walk);
-                        self.api.settop.call(&mut self.store, (state, -2))?;
-                        items.push(item?);
-                    }
-                    Value::Array(items)
-                } else {
-                    let mut object = serde_json::Map::new();
-                    self.api.pushnil.call(&mut self.store, state)?;
-                    while self.api.next.call(&mut self.store, (state, index))? != 0 {
-                        // A non-string key is rejected before it could be converted in place.
-                        if self.api.kind.call(&mut self.store, (state, -2))? != 4 {
-                            bail!("object keys must be strings");
-                        }
-                        let name = self.string(-2, walk)?;
-                        walk.bytes += 1;
-                        let value = self.read(-1, depth + 1, Some(&name), walk);
-                        self.api.settop.call(&mut self.store, (state, -2))?;
-                        object.insert(name, value?);
-                    }
-                    Value::Object(object)
-                }
-            }
-            _ => bail!("only data values may cross the host boundary"),
+        Ok(Dispatch {
+            update,
+            requests: meta.requests,
+            logs: meta.logs,
+            dropped_logs: meta.dropped_logs,
         })
     }
-    fn string(&mut self, index: i32, walk: &mut Walk) -> Result<String> {
-        let p = self
-            .api
-            .tolstring
-            .call(&mut self.store, (self.state, index, walk.length))?;
-        let mut n = [0; 4];
-        self.memory
-            .read(&self.store, walk.length as usize, &mut n)?;
-        let n = u32::from_le_bytes(n) as usize;
-        walk.bytes += n + 2;
-        if walk.bytes > MAX_MESSAGE_BYTES {
-            bail!("plugin result too large");
-        }
-        let mut bytes = vec![0; n];
-        self.memory.read(&self.store, p as usize, &mut bytes)?;
-        String::from_utf8(bytes).map_err(|_| format_err!("strings must be UTF-8"))
+}
+
+impl Drop for JsSandbox {
+    fn drop(&mut self) {
+        let _ = self.store.set_fuel(1_000_000);
+        let _ = self.store.set_epoch_deadline(100);
+        let _ = self.api.qjs_destroy.call(&mut self.store, ());
     }
 }

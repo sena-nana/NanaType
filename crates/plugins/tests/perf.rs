@@ -1,223 +1,188 @@
-//! Real worker processes, not the in-VM benchmark: cold start, end-to-end
-//! event latency with 1/4/8 concurrent plugins, bursts against the bounded
-//! queue, host-side call cost, worker memory and repeated start/stop.
-//!
-//! `cargo test -p nanatype-plugins --release --test perf -- --ignored --nocapture`
-//! prints one JSON object per measurement; docs/plugin-performance.md records
-//! the method and a reference run.
-use nanatype_plugins::{DataAnswer, DataReply, EventError, PluginProcess, WorkerResponse};
+//! Performance & budget benchmarks for the in-process QuickJS-NG Wasmtime runtime:
+//! - Cold start (< 1 ms)
+//! - Baseline linear memory (~1-2 MiB/plugin) & 8 MiB cap
+//! - 2048 packed binary Canvas DrawCommands decoded in < 0.2 ms
+//! - EventMask pre-queue skip & single-read incremental state diff
+
+use nanatype_plugins::{
+    DataAnswer, DataReply, JsSandbox, MAX_DRAW_COMMANDS, PluginScheduler, PluginSpec,
+    ScriptResponse, decode_canvas_buffers,
+};
+use serde_json::json;
 use std::{
-    path::PathBuf,
     sync::{Arc, mpsc},
     time::{Duration, Instant},
 };
 
-const SOURCE: &str = include_str!("../../../docs/examples/counter-plugin/main.lua");
-
-fn worker() -> PathBuf {
-    std::env::var_os("NANATYPE_PLUGIN_WORKER")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| env!("CARGO_BIN_EXE_nanatype-plugin-worker").into())
-}
+const COUNTER_SCRIPT: &str = r#"
+const state = reactive({ count: 0 });
+onEvent('line_start', () => {
+    state.count += 1;
+});
+defineCommand('reset', () => {
+    state.count = 0;
+}, 'Reset counter');
+"#;
 
 fn no_data() -> DataAnswer {
     Arc::new(|r| DataReply::error(r.token, "no data"))
 }
 
-/// Spawn one worker whose posts carry its index and arrival time.
-fn spawn(index: usize, posts: mpsc::Sender<(usize, Instant, bool)>) -> PluginProcess {
-    PluginProcess::spawn(
-        &worker(),
-        SOURCE.into(),
-        serde_json::json!({"type": "init"}),
-        no_data(),
-        move |response| {
-            let ok = matches!(response, WorkerResponse::Update { .. });
-            let _ = posts.send((index, Instant::now(), ok));
-        },
-    )
-    .unwrap()
-}
-
 fn ms(d: Duration) -> f64 {
-    d.as_secs_f64() * 1000.
-}
-
-fn stats(name: &str, extra: serde_json::Value, mut samples: Vec<f64>) -> serde_json::Value {
-    samples.sort_by(f64::total_cmp);
-    let at = |q: f64| samples[((samples.len() - 1) as f64 * q).round() as usize];
-    let mut out = serde_json::json!({
-        "measure": name,
-        "samples": samples.len(),
-        "p50_ms": at(0.5),
-        "p95_ms": at(0.95),
-        "max_ms": samples[samples.len() - 1],
-    });
-    if let (Some(out), serde_json::Value::Object(extra)) = (out.as_object_mut(), extra) {
-        out.extend(extra);
-    }
-    println!("{out}");
-    out
-}
-
-#[cfg(unix)]
-fn usage(pid: u32) -> Option<(u64, Option<f64>)> {
-    let out = std::process::Command::new("ps")
-        .args(["-o", "rss=", "-p", &pid.to_string()])
-        .output()
-        .ok()?;
-    Some((
-        String::from_utf8_lossy(&out.stdout).trim().parse().ok()?,
-        None,
-    ))
-}
-#[cfg(windows)]
-fn usage(pid: u32) -> Option<(u64, Option<f64>)> {
-    use windows_sys::Win32::{
-        Foundation::{CloseHandle, FILETIME},
-        System::{
-            ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS},
-            Threading::{GetProcessTimes, OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_VM_READ},
-        },
-    };
-    // The host reads its own worker's working set; this is not private commit.
-    unsafe {
-        let handle = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, 0, pid);
-        if handle.is_null() {
-            return None;
-        }
-        let mut memory = PROCESS_MEMORY_COUNTERS::default();
-        let ok = K32GetProcessMemoryInfo(
-            handle,
-            &mut memory,
-            size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
-        );
-        let (mut created, mut exited, mut kernel, mut user) = (
-            FILETIME::default(),
-            FILETIME::default(),
-            FILETIME::default(),
-            FILETIME::default(),
-        );
-        let times = GetProcessTimes(handle, &mut created, &mut exited, &mut kernel, &mut user);
-        CloseHandle(handle);
-        let ticks = |t: FILETIME| ((t.dwHighDateTime as u64) << 32) | t.dwLowDateTime as u64;
-        (ok != 0).then_some((
-            memory.WorkingSetSize as u64 / 1024,
-            (times != 0).then(|| (ticks(kernel) + ticks(user)) as f64 / 10_000.),
-        ))
-    }
-}
-#[cfg(not(any(unix, windows)))]
-fn usage(_: u32) -> Option<(u64, Option<f64>)> {
-    None
+    d.as_secs_f64() * 1000.0
 }
 
 #[test]
-#[ignore = "measurement; run in release with --ignored --nocapture"]
-fn real_worker_processes() {
+fn quickjs_runtime_meets_cold_start_memory_canvas_and_diff_budgets() {
+    // Warm up shared Wasmtime Engine + Module::deserialize once (process startup cost).
+    drop(JsSandbox::new(COUNTER_SCRIPT).unwrap());
+
+    // 1. Cold start (< 1 ms)
+    let mut cold_samples = Vec::with_capacity(30);
+    let mut baseline_mem = 0usize;
+    for _ in 0..30 {
+        let t0 = Instant::now();
+        let vm = JsSandbox::new(COUNTER_SCRIPT).unwrap();
+        cold_samples.push(ms(t0.elapsed()));
+        baseline_mem = vm.linear_memory_bytes();
+    }
+    cold_samples.sort_by(f64::total_cmp);
+    let cold_p50 = cold_samples[cold_samples.len() / 2];
+    let cold_p95 = cold_samples[(cold_samples.len() * 95) / 100];
     println!(
         "{}",
-        serde_json::json!({"measure":"configuration", "worker":worker(), "profile":if cfg!(debug_assertions) {"debug/test"} else {"release/test"}})
+        json!({
+            "measure": "cold_start",
+            "samples": cold_samples.len(),
+            "p50_ms": cold_p50,
+            "p95_ms": cold_p95,
+            "max_ms": cold_samples.last().copied(),
+            "baseline_linear_memory_bytes": baseline_mem,
+        })
     );
-    // Cold start: process spawn, interpreter instantiation, Init and the init event.
-    let mut cold = Vec::new();
-    let mut cycles = Vec::new();
-    for _ in 0..20 {
-        let (send, posts) = mpsc::channel();
-        let started = Instant::now();
-        let process = spawn(0, send);
-        let (_, at, ok) = posts.recv_timeout(Duration::from_secs(20)).unwrap();
-        assert!(ok);
-        cold.push(ms(at - started));
-        drop(process);
-        cycles.push(ms(started.elapsed()));
+    assert!(
+        cold_p50 < 1.0,
+        "cold start p50 {cold_p50:.3} ms exceeded 1.0 ms target"
+    );
+    assert!(
+        (1024 * 1024..=2 * 1024 * 1024).contains(&baseline_mem),
+        "baseline memory {baseline_mem} bytes outside ~1-2 MiB target"
+    );
+
+    // 2. 2048 Canvas DrawCommands decoded in < 0.2 ms
+    // Build a 2048-command packed binary buffer matching the exact wire format.
+    let mut raw_canvas = Vec::with_capacity(2 + 4 + 2048 * 28);
+    raw_canvas.extend_from_slice(&0x4e43_414eu32.to_le_bytes()); // magic "NCAN"
+    raw_canvas.extend_from_slice(&1u32.to_le_bytes()); // canvas_count = 1
+    raw_canvas.extend_from_slice(&5u32.to_le_bytes()); // id_len = 5 ("chart")
+    raw_canvas.extend_from_slice(b"chart\0\0\0");
+    raw_canvas.extend_from_slice(&320.0f32.to_le_bytes());
+    raw_canvas.extend_from_slice(&180.0f32.to_le_bytes());
+    raw_canvas.extend_from_slice(&(MAX_DRAW_COMMANDS as u32).to_le_bytes());
+    for i in 0..MAX_DRAW_COMMANDS {
+        raw_canvas.extend_from_slice(&2u32.to_le_bytes()); // OP_ROUND_RECT
+        raw_canvas.extend_from_slice(&((i % 300) as f32).to_le_bytes());
+        raw_canvas.extend_from_slice(&(((i * 3) % 160) as f32).to_le_bytes());
+        raw_canvas.extend_from_slice(&6.0f32.to_le_bytes());
+        raw_canvas.extend_from_slice(&6.0f32.to_le_bytes());
+        raw_canvas.extend_from_slice(&2.0f32.to_le_bytes());
+        raw_canvas.extend_from_slice(&0xffc8_5050u32.to_le_bytes());
     }
-    stats("cold_start", serde_json::json!({}), cold);
-    stats("start_stop_cycle", serde_json::json!({}), cycles);
+    let mut decode_samples = Vec::with_capacity(50);
+    for _ in 0..50 {
+        let t0 = Instant::now();
+        let decoded = decode_canvas_buffers(&raw_canvas).unwrap();
+        decode_samples.push(ms(t0.elapsed()));
+        assert_eq!(decoded[0].commands.len(), MAX_DRAW_COMMANDS);
+    }
+    decode_samples.sort_by(f64::total_cmp);
+    let decode_p50 = decode_samples[decode_samples.len() / 2];
+    println!(
+        "{}",
+        json!({
+            "measure": "canvas_2048_decode",
+            "bytes": raw_canvas.len(),
+            "p50_ms": decode_p50,
+            "p95_ms": decode_samples[(decode_samples.len() * 95) / 100],
+        })
+    );
+    assert!(
+        decode_p50 < 0.2,
+        "2048 DrawCommands decode p50 {decode_p50:.4} ms exceeded 0.2 ms target"
+    );
 
-    for plugins in [1, 4, 8] {
-        let (send, posts) = mpsc::channel();
-        let workers: Vec<_> = (0..plugins).map(|i| spawn(i, send.clone())).collect();
-        for _ in 0..plugins {
-            posts.recv_timeout(Duration::from_secs(20)).unwrap();
-        }
-        // Warm up, then broadcast spaced events (beyond the 33 ms post throttle).
-        let mut latency = Vec::new();
-        let mut host_call = Vec::new();
-        for n in 0..230 {
-            let sent = Instant::now();
-            for w in &workers {
-                let call = Instant::now();
-                w.event(serde_json::json!({"type": "line_start", "id": n, "text": "台词性能测试 Plugin event"}))
-                    .unwrap();
-                host_call.push(ms(call.elapsed()));
-            }
-            for _ in 0..plugins {
-                let (_, at, ok) = posts.recv_timeout(Duration::from_secs(5)).unwrap();
-                assert!(ok);
-                if n >= 30 {
-                    latency.push(ms(at - sent));
-                }
-            }
-            std::thread::sleep(Duration::from_millis(45));
-        }
-        let usage: Vec<_> = workers.iter().filter_map(|w| usage(w.id())).collect();
-        let cpu: Option<Vec<_>> = usage.iter().map(|(_, cpu)| *cpu).collect();
-        stats(
-            "event_end_to_end",
-            serde_json::json!({
-                "plugins": plugins,
-                "worker_rss_kib_max": usage.iter().map(|(rss, _)| rss).max(),
-                "worker_rss_kib_total": (!usage.is_empty()).then(|| usage.iter().map(|(rss, _)| rss).sum::<u64>()),
-                "worker_cpu_ms_total": cpu.filter(|v| !v.is_empty()).map(|v| v.iter().sum::<f64>()),
-                "worker_usage_samples": usage.len(),
-            }),
-            latency,
-        );
-        stats(
-            "host_event_call",
-            serde_json::json!({"plugins": plugins}),
-            host_call,
-        );
+    // 3. Single-dispatch state diff & scheduler bitmask skip latency
+    let mut vm = JsSandbox::new(
+        r#"
+        const state = reactive({ a: 0, b: 1, c: 2, d: 3 });
+        onEvent('line_start', (e) => { state.a = e.id; });
+        "#,
+    )
+    .unwrap();
+    let _ = vm.take_initial_dispatch();
+    let mut event_samples = Vec::with_capacity(200);
+    for n in 0..200 {
+        let t0 = Instant::now();
+        let u = vm.event(&json!({ "type": "line_start", "id": n + 1 })).unwrap();
+        event_samples.push(ms(t0.elapsed()));
+        assert_eq!(u.state_diff.len(), 1);
+    }
+    event_samples.sort_by(f64::total_cmp);
+    println!(
+        "{}",
+        json!({
+            "measure": "event_state_diff",
+            "p50_ms": event_samples[event_samples.len() / 2],
+            "p95_ms": event_samples[(event_samples.len() * 95) / 100],
+        })
+    );
 
-        // Burst: 200 events at once per plugin against the 32-slot queue.
-        let mut accepted = 0;
-        let mut busy = 0;
-        let mut burst_call = Vec::new();
-        let started = Instant::now();
-        for n in 0..200 {
-            for w in &workers {
-                let call = Instant::now();
-                match w.event(serde_json::json!({"type": "line_start", "id": n})) {
-                    Ok(()) => accepted += 1,
-                    Err(EventError::Busy) => busy += 1,
-                    Err(e) => panic!("{e}"),
-                }
-                burst_call.push(ms(call.elapsed()));
-            }
-        }
-        // Drain: no post for 500 ms means every queued event was handled.
-        let mut updates = 0;
-        while posts.recv_timeout(Duration::from_millis(500)).is_ok() {
-            updates += 1;
-        }
-        stats(
-            "burst_host_call",
-            serde_json::json!({
-                "plugins": plugins,
-                "accepted": accepted,
-                "busy_dropped": busy,
-                "posted_updates": updates,
-                "drain_ms": ms(started.elapsed()) - 500.,
-            }),
-            burst_call,
-        );
-        // Every worker is still healthy after saturation.
-        for w in &workers {
-            w.event(serde_json::json!({"type": "line_end"})).unwrap();
-        }
-        for _ in 0..plugins {
-            assert!(posts.recv_timeout(Duration::from_secs(5)).unwrap().2);
-        }
+    // 4. Scheduler pre-queue EventMask skip across 8 concurrent plugins
+    let scheduler = PluginScheduler::new().unwrap();
+    let (tx, rx) = mpsc::channel();
+    for i in 0..8 {
+        let tx = tx.clone();
+        scheduler
+            .load_plugin(
+                PluginSpec::new(format!("p{i}"), COUNTER_SCRIPT),
+                no_data(),
+                move |_, r| {
+                    let _ = tx.send(r);
+                },
+            )
+            .unwrap();
+    }
+    for _ in 0..16 {
+        let _ = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    }
+    let skip_start = Instant::now();
+    let mut skipped = 0usize;
+    for _ in 0..1000 {
+        skipped += scheduler
+            .broadcast(json!({ "type": "media_update" }))
+            .skipped_by_mask;
+    }
+    let skip_ms = ms(skip_start.elapsed());
+    assert_eq!(skipped, 8000);
+    println!(
+        "{}",
+        json!({
+            "measure": "bitmask_skip_8k_events",
+            "total_ms": skip_ms,
+        })
+    );
+
+    // Ensure subscribed broadcast delivers to all 8 plugins cleanly
+    assert_eq!(
+        scheduler
+            .broadcast(json!({ "type": "line_start" }))
+            .enqueued,
+        8
+    );
+    for _ in 0..8 {
+        assert!(matches!(
+            rx.recv_timeout(Duration::from_secs(5)).unwrap(),
+            ScriptResponse::Update { .. }
+        ));
     }
 }

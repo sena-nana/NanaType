@@ -1,29 +1,42 @@
-//! Compile only the pinned application interpreter, never user-provided modules.
+//! Compile only the pinned application QuickJS-NG interpreter, never user-provided modules.
 use sha2::{Digest, Sha256};
+
+const PINNED_QUICKJS_SHA256: &str =
+    "fa4627ecda6ab97bf980ee6c28d33cc5b3de0917adab5e6da8d52545d677c7fb";
+
 fn main() {
-    println!("cargo:rerun-if-changed=runtime/lua.wasm");
-    let wasm = std::fs::read("runtime/lua.wasm").expect("pinned Lua interpreter");
+    println!("cargo:rerun-if-changed=runtime/quickjs-ng.wasm");
+    let wasm = std::fs::read("runtime/quickjs-ng.wasm").expect("pinned QuickJS-NG interpreter");
     assert_eq!(
         format!("{:x}", Sha256::digest(&wasm)),
-        "95f3f19ddb740125883bc41d5ec670cd0828e7b58c8bdad385323cbff497b55c",
-        "Lua interpreter differs from the reviewed artifact"
+        PINNED_QUICKJS_SHA256,
+        "QuickJS-NG interpreter differs from the reviewed artifact"
     );
+
     let mut config = wasmtime::Config::new();
-    config.consume_fuel(true).epoch_interruption(true);
+    config
+        .consume_fuel(true)
+        .epoch_interruption(true)
+        .memory_reservation(0)
+        .memory_reservation_for_growth(0)
+        .memory_guard_size(0);
     config
         .target(&std::env::var("TARGET").unwrap())
         .expect("supported plugin target");
+
     let engine = wasmtime::Engine::new(&config).expect("interpreter compiler");
     // Windows build-script main threads have a small default stack. Large
     // interpreter functions need a larger compilation stack in release too.
     let compiled = std::thread::Builder::new()
-        .name("compile-pinned-lua".into())
+        .name("compile-pinned-quickjs".into())
         .stack_size(16 * 1024 * 1024)
         .spawn(move || engine.precompile_module(&wasm))
         .expect("start interpreter compiler")
         .join()
         .expect("interpreter compiler thread")
-        .expect("compile pinned Lua interpreter");
-    let output = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("lua.cwasm");
+        .expect("compile pinned QuickJS-NG interpreter");
+
+    let output =
+        std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("quickjs-ng.cwasm");
     std::fs::write(output, compiled).expect("write application-owned interpreter artifact");
 }

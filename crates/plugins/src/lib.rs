@@ -1,15 +1,16 @@
-//! Plugins have no ambient authority. Only bounded value messages cross the boundary.
+//! In-process QuickJS-NG Wasm plugins. Zero ambient authority; only bounded
+//! state diffs, packed binary canvas draw commands, and host data messages cross
+//! the boundary.
 #![deny(unsafe_code)]
-#[cfg(windows)]
-mod app_container;
+
 pub mod diag;
-mod os_sandbox;
-mod process;
 mod protocol;
 mod runtime;
-pub use os_sandbox::{Confinement, confine_worker};
-pub use process::{
-    DataAnswer, EventError, PluginProcess, WORKER_ARG, check_source_in_worker, run_worker,
-};
+mod scheduler;
+
 pub use protocol::*;
-pub use runtime::{Dispatch, LuaSandbox};
+pub use runtime::{
+    DEFAULT_EPOCH_DEADLINE_TICKS, DEFAULT_FUEL, DEFAULT_INIT_EPOCH_DEADLINE_TICKS,
+    DEFAULT_INIT_FUEL, Dispatch, FailureKind, JsSandbox, SandboxConfig, classify_error,
+};
+pub use scheduler::{BroadcastReport, PluginScheduler, PluginSpec, ResponseCallback};

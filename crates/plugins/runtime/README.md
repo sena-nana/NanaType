@@ -1,11 +1,29 @@
-# Pinned interpreter
+# Pinned QuickJS-NG Interpreter
 
-`lua.wasm` is the Lua interpreter distributed by [Wasmoon 1.16.0](https://github.com/ceifa/wasmoon/tree/87c783a8d0bf65afeda933fa47d8dc996be53bb3), from the npm registry tarball `https://registry.npmjs.org/wasmoon/-/wasmoon-1.16.0.tgz`.
+`quickjs-ng.wasm` is a capability-free, zero-import WebAssembly reactor build of [QuickJS-NG](https://github.com/quickjs-ng/quickjs) (sourced from `rquickjs-sys 0.15.0`) paired with the thin host ABI shim [`qjs_host.c`](qjs_host.c).
 
-- npm archive SHA-512 (base64): `FlRLb15WwAOz1A9OQDbf6oOKKSiefi5VK0ZRF2wgH9xk3o5SnU11tNPaOnQuAh1Ucr66cwwvVXaeVRaFdRBt5g==`
-- Wasm SHA-256: `95f3f19ddb740125883bc41d5ec670cd0828e7b58c8bdad385323cbff497b55c`
-- Size: 271581 bytes.
+- **Wasm SHA-256**: `fa4627ecda6ab97bf980ee6c28d33cc5b3de0917adab5e6da8d52545d677c7fb`
+- **Size**: `713159` bytes
+- **Imports**: `0` (all WASI OS-tail syscall wrappers are stubbed in `qjs_host.c`; no filesystem, network, clock, or process authority)
+- **Baseline Linear Memory**: `18` Wasm pages (`1.125 MiB`)
 
-The archive integrity was verified before extracting `package/dist/glue.wasm`. The application's interpreter is embedded at build time; packages cannot supply a replacement. No JavaScript glue or Wasmoon filesystem implementation is executed. Wasmtime's linker handles the necessary internal callback trampoline, exposes an empty environment, and traps filesystem/process imports. Only base, table, string, math and UTF-8 Lua libraries are opened; unsafe entry points are removed before author code runs.
+QuickJS-NG is MIT licensed (`QUICKJS-LICENSE`). Preserve it when redistributing.
 
-Wasmoon is MIT licensed (`WASMOON-LICENSE`); Lua's copyright and MIT license are in `LUA-LICENSE`. Preserve both when redistributing. Rebuilding the binary requires the pinned upstream source and its Emscripten build, outside application startup. The normal Rust build verifies this artifact and precompiles it into an application-owned native Wasmtime module for TARGET, with fuel and epoch interruption enabled. Worker startup deserializes only these embedded build bytes, never a package-supplied artifact or writable filesystem cache. The runtime dependency excludes the compiler; the normal build performs no interpreter downloads.
+## Rebuilding `quickjs-ng.wasm`
+
+Using `zig cc` (`0.17.1`) and the pinned `rquickjs-sys 0.15.0` QuickJS-NG C sources (PowerShell 5.1):
+
+```powershell
+$zig = "C:\Users\Administrator\AppData\Local\Microsoft\WinGet\Packages\zig.zig_Microsoft.Winget.Source_8wekyb3d8bbwe\zig-x86_64-windows-0.17.1\zig.exe"
+$qjs = "G:\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\rquickjs-sys-0.15.0\quickjs"
+& $zig cc -target wasm32-wasi -Oz -mexec-model=reactor "-Wl,-z,stack-size=1048576" `
+  -D_GNU_SOURCE -DEMSCRIPTEN=1 -DFE_DOWNWARD=0 -DFE_UPWARD=0 -DNDEBUG `
+  -I $qjs `
+  "$qjs\quickjs.c" "$qjs\libregexp.c" "$qjs\libunicode.c" "$qjs\dtoa.c" `
+  "crates\plugins\runtime\qjs_host.c" `
+  -o "crates\plugins\runtime\quickjs-ng.wasm"
+```
+
+After rebuilding, update `PINNED_QUICKJS_SHA256` in `crates/plugins/build.rs` and the metadata above.
+
+`build.rs` verifies the SHA-256 at build time and precompiles `quickjs-ng.wasm` with Wasmtime (`consume_fuel`, `epoch_interruption`, `memory_reservation(0)`, `memory_guard_size(0)`) into `$OUT_DIR/quickjs-ng.cwasm`. At runtime, `nanatype-plugins` deserializes only those embedded bytes inside the host process—never package-supplied Wasm or writable disk caches.
