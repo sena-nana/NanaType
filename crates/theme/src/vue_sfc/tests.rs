@@ -7,9 +7,10 @@ use crate::design_system::ThemeColor;
 use crate::load::DiagnosticTarget;
 use crate::manifest::ColorRole;
 use crate::package::{PackageCapability, PackageManifest};
+use crate::skin_kit::{KitComponent, KitDensity};
 use crate::template::{
-    AxisAlign, BindingNamespace, Condition, JustifyContent, KitComponent, KitDensity,
-    KitPropValue, NodeLayout, PositionMode, SizeSpec, TemplateNode,
+    AxisAlign, BindingNamespace, Condition, JustifyContent, KitPropValue, NodeLayout, PositionMode,
+    SizeSpec, TemplateNode,
 };
 use crate::template_params::{NodeStep, ParamField};
 
@@ -98,10 +99,10 @@ definePresets({
         spec.used_components,
         vec![
             KitComponent::NanaCard,
-            KitComponent::NanaHeader,
             KitComponent::NanaBadge,
             KitComponent::NanaProgress,
             KitComponent::NanaAvatar,
+            KitComponent::NanaHeader,
         ]
     );
     // Used namespaces statically collected
@@ -287,8 +288,8 @@ fn v_for_list_compiles_with_key_expr_and_alias_rewriting() {
         compiled.spec.used_components,
         vec![
             KitComponent::NanaFrame,
-            KitComponent::NanaListItem,
             KitComponent::NanaBadge,
+            KitComponent::NanaListItem,
         ]
     );
     assert_eq!(
@@ -540,5 +541,69 @@ defineMeta({ name: n });
     assert!(
         errs.iter()
             .any(|d| matches!(d.target, Some(DiagnosticTarget::Source { line: 2, .. })))
+    );
+}
+
+#[test]
+fn load_templates_bundle_loads_vue_sfcs_and_validates_override_params() {
+    use crate::files::MemoryFiles;
+    use crate::template::load_templates_bundle;
+
+    let ok_vue = br#"
+<script setup>
+defineMeta({
+  overrides: "nanatype.now_playing",
+  default_size: [460, 128]
+})
+defineParams({
+  show_cover: { type: "bool", default: true },
+  show_lyrics: { type: "bool", default: true },
+  show_progress: { type: "bool", default: true },
+  cover_shape: {
+    type: "enum",
+    default: "rounded",
+    options: [
+      { id: "rounded", name: "Rounded" },
+      { id: "circle", name: "Circle" }
+    ]
+  },
+  compact: { type: "bool", default: false }
+})
+</script>
+<template>
+  <NanaFrame>
+    <NanaHeader :title="media.title" :subtitle="media.artist" />
+  </NanaFrame>
+</template>
+"#;
+    let files = MemoryFiles::new(&[("templates/custom.now_playing.vue", ok_vue)]);
+    let bundle = load_templates_bundle(&files).unwrap();
+    let spec = bundle.templates.get("custom.now_playing").unwrap();
+    assert_eq!(
+        spec.used_components,
+        vec![KitComponent::NanaFrame, KitComponent::NanaHeader]
+    );
+
+    // Override missing required base params from `nanatype.now_playing` must fail closed.
+    let bad_vue = br#"
+<script setup>
+defineMeta({
+  overrides: "nanatype.now_playing",
+  default_size: [460, 128]
+})
+defineParams({
+  show_cover: { type: "bool", default: true }
+})
+</script>
+<template>
+  <NanaFrame />
+</template>
+"#;
+    let bad_files = MemoryFiles::new(&[("templates/bad.now_playing.vue", bad_vue)]);
+    let errs = load_templates_bundle(&bad_files).unwrap_err();
+    assert!(
+        errs.iter()
+            .any(|d| d.field == "templates.bad.now_playing.overrides"),
+        "expected override param validation error, got {errs:?}"
     );
 }

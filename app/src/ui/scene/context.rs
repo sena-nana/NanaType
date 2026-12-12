@@ -1003,6 +1003,28 @@ pub fn collect_node_namespaces(
                 out.insert(bp.namespace());
             }
         }
+        TemplateNode::KitComponent {
+            when, props, slots, ..
+        } => {
+            collect_when(when, out);
+            for val in props.values() {
+                match val {
+                    nanatype_theme::KitPropValue::Bind(bp) => {
+                        out.insert(bp.namespace());
+                    }
+                    nanatype_theme::KitPropValue::Text(tmpl) => {
+                        collect_text_template_namespaces(tmpl, out);
+                    }
+                    nanatype_theme::KitPropValue::Number(_)
+                    | nanatype_theme::KitPropValue::Bool(_) => {}
+                }
+            }
+            for nodes in slots.values() {
+                for child in nodes {
+                    collect_node_namespaces(child, out);
+                }
+            }
+        }
     }
 }
 

@@ -141,6 +141,36 @@ impl KitComponent {
         Self::from_snake_case(raw).or_else(|| Self::from_pascal_case(raw))
     }
 
+    /// Parse a template tag in `PascalCase`, `kebab-case`, or `snake_case` (e.g. `<NanaCard>` / `<nana-card>`).
+    pub fn from_tag(tag: &str) -> Option<Self> {
+        match tag.trim() {
+            "NanaFrame" | "nana-frame" | "nana_frame" => Some(Self::NanaFrame),
+            "NanaPanel" | "nana-panel" | "nana_panel" => Some(Self::NanaPanel),
+            "NanaCard" | "nana-card" | "nana_card" => Some(Self::NanaCard),
+            "NanaBadge" | "nana-badge" | "nana_badge" => Some(Self::NanaBadge),
+            "NanaProgress" | "nana-progress" | "nana_progress" => Some(Self::NanaProgress),
+            "NanaDivider" | "nana-divider" | "nana_divider" => Some(Self::NanaDivider),
+            "NanaAvatar" | "nana-avatar" | "nana_avatar" => Some(Self::NanaAvatar),
+            "NanaHeader" | "nana-header" | "nana_header" => Some(Self::NanaHeader),
+            "NanaListItem" | "nana-list-item" | "nana_list_item" => Some(Self::NanaListItem),
+            "NanaAlert" | "nana-alert" | "nana_alert" => Some(Self::NanaAlert),
+            "NanaStat" | "nana-stat" | "nana_stat" => Some(Self::NanaStat),
+            "NanaDialogue" | "nana-dialogue" | "nana_dialogue" => Some(Self::NanaDialogue),
+            "NanaCanvas" | "nana-canvas" | "nana_canvas" => Some(Self::NanaCanvas),
+            _ => None,
+        }
+    }
+
+    /// Alias for [`Self::pascal_case_name`].
+    pub const fn tag_name(self) -> &'static str {
+        self.pascal_case_name()
+    }
+
+    /// Alias for [`Self::snake_case_name`].
+    pub const fn snake_name(self) -> &'static str {
+        self.snake_case_name()
+    }
+
     /// Whether this component is an atomic/container primitive.
     pub const fn is_atomic(self) -> bool {
         matches!(
@@ -221,7 +251,7 @@ impl KitDensity {
     }
 
     pub fn parse(raw: &str) -> Option<Self> {
-        match raw.trim() {
+        match raw.trim().to_ascii_lowercase().as_str() {
             "compact" => Some(Self::Compact),
             "normal" => Some(Self::Normal),
             "roomy" => Some(Self::Roomy),

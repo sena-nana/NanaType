@@ -265,7 +265,7 @@ fn package_row(
                     Cap::Skin => "packages-kind-skin",
                     Cap::Template => "packages-kind-template",
                     Cap::Resources => "packages-kind-resources",
-                    Cap::Lua => "packages-kind-function",
+                    Cap::Lua | Cap::Script => "packages-kind-function",
                     Cap::Sounds => "packages-kind-sounds",
                 })))
                 .into_any()

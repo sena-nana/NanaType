@@ -17,8 +17,9 @@ use crate::load::SkinDiagnostic;
 use crate::manifest::{
     Anchor, DecorLayer, DecorSpec, FileKind, Len, Localized, Skin, TailSpec, TextAlign,
 };
-use crate::package::{clean_resource_path, valid_id};
+use crate::package::{PackageCapability, PackageManifest, clean_resource_path, valid_id};
 use crate::params::{EnumOption, ParamGroup, ParamSpec, ParamType, PresetSpec, validate_schema};
+use crate::skin_kit::{KitComponent, KitDensity};
 use crate::wgsl::{ShaderActive, ShaderEffect};
 
 pub const TEMPLATES_MANIFEST: &str = "templates.toml";
@@ -1068,118 +1069,6 @@ fn default_true() -> bool {
 
 fn default_one() -> f32 {
     1.0
-}
-
-/// Self-contained Skin Kit v1 component tag (to be unified with `skin_kit::KitComponent` in Wave 2).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum KitComponent {
-    NanaFrame,
-    NanaPanel,
-    NanaCard,
-    NanaHeader,
-    NanaListItem,
-    NanaAlert,
-    NanaBadge,
-    NanaProgress,
-    NanaDivider,
-    NanaAvatar,
-    NanaStat,
-    NanaDialogue,
-    NanaCanvas,
-}
-
-impl KitComponent {
-    pub const ALL: [Self; 13] = [
-        Self::NanaFrame,
-        Self::NanaPanel,
-        Self::NanaCard,
-        Self::NanaHeader,
-        Self::NanaListItem,
-        Self::NanaAlert,
-        Self::NanaBadge,
-        Self::NanaProgress,
-        Self::NanaDivider,
-        Self::NanaAvatar,
-        Self::NanaStat,
-        Self::NanaDialogue,
-        Self::NanaCanvas,
-    ];
-
-    pub fn from_tag(tag: &str) -> Option<Self> {
-        match tag.trim() {
-            "NanaFrame" | "nana-frame" | "nana_frame" => Some(Self::NanaFrame),
-            "NanaPanel" | "nana-panel" | "nana_panel" => Some(Self::NanaPanel),
-            "NanaCard" | "nana-card" | "nana_card" => Some(Self::NanaCard),
-            "NanaHeader" | "nana-header" | "nana_header" => Some(Self::NanaHeader),
-            "NanaListItem" | "nana-list-item" | "nana_list_item" => Some(Self::NanaListItem),
-            "NanaAlert" | "nana-alert" | "nana_alert" => Some(Self::NanaAlert),
-            "NanaBadge" | "nana-badge" | "nana_badge" => Some(Self::NanaBadge),
-            "NanaProgress" | "nana-progress" | "nana_progress" => Some(Self::NanaProgress),
-            "NanaDivider" | "nana-divider" | "nana_divider" => Some(Self::NanaDivider),
-            "NanaAvatar" | "nana-avatar" | "nana_avatar" => Some(Self::NanaAvatar),
-            "NanaStat" | "nana-stat" | "nana_stat" => Some(Self::NanaStat),
-            "NanaDialogue" | "nana-dialogue" | "nana_dialogue" => Some(Self::NanaDialogue),
-            "NanaCanvas" | "nana-canvas" | "nana_canvas" => Some(Self::NanaCanvas),
-            _ => None,
-        }
-    }
-
-    pub fn tag_name(self) -> &'static str {
-        match self {
-            Self::NanaFrame => "NanaFrame",
-            Self::NanaPanel => "NanaPanel",
-            Self::NanaCard => "NanaCard",
-            Self::NanaHeader => "NanaHeader",
-            Self::NanaListItem => "NanaListItem",
-            Self::NanaAlert => "NanaAlert",
-            Self::NanaBadge => "NanaBadge",
-            Self::NanaProgress => "NanaProgress",
-            Self::NanaDivider => "NanaDivider",
-            Self::NanaAvatar => "NanaAvatar",
-            Self::NanaStat => "NanaStat",
-            Self::NanaDialogue => "NanaDialogue",
-            Self::NanaCanvas => "NanaCanvas",
-        }
-    }
-
-    pub fn snake_name(self) -> &'static str {
-        match self {
-            Self::NanaFrame => "nana_frame",
-            Self::NanaPanel => "nana_panel",
-            Self::NanaCard => "nana_card",
-            Self::NanaHeader => "nana_header",
-            Self::NanaListItem => "nana_list_item",
-            Self::NanaAlert => "nana_alert",
-            Self::NanaBadge => "nana_badge",
-            Self::NanaProgress => "nana_progress",
-            Self::NanaDivider => "nana_divider",
-            Self::NanaAvatar => "nana_avatar",
-            Self::NanaStat => "nana_stat",
-            Self::NanaDialogue => "nana_dialogue",
-            Self::NanaCanvas => "nana_canvas",
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum KitDensity {
-    Compact,
-    #[default]
-    Normal,
-    Roomy,
-}
-
-impl KitDensity {
-    pub fn parse(raw: &str) -> Option<Self> {
-        match raw.trim() {
-            "compact" => Some(Self::Compact),
-            "normal" => Some(Self::Normal),
-            "roomy" => Some(Self::Roomy),
-            _ => None,
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -2574,36 +2463,107 @@ pub(crate) fn prepare_template_tables(
     if errors.is_empty() { Ok(out) } else { Err(errors) }
 }
 
-/// Load and validate a standalone `templates.toml` bundle.
+/// Load and validate a template bundle from `templates.toml` and/or `templates/*.vue`.
 pub fn load_templates_bundle(files: &dyn crate::SkinFiles) -> Result<TemplateBundle, Vec<SkinDiagnostic>> {
-    let bytes = files
-        .read(TEMPLATES_MANIFEST)
-        .map_err(|e| vec![SkinDiagnostic::error(TEMPLATES_MANIFEST, e.to_string())])?;
-    if bytes.len() as u64 > MAX_TEMPLATES_MANIFEST_BYTES {
-        return Err(vec![SkinDiagnostic::error(
-            TEMPLATES_MANIFEST,
-            "templates.toml exceeds 512 KiB",
-        )]);
-    }
-    let text = String::from_utf8(bytes)
-        .map_err(|_| vec![SkinDiagnostic::error(TEMPLATES_MANIFEST, "templates.toml is not UTF-8")])?;
-    let mut table: toml::Table = toml::from_str(&text)
-        .map_err(|e| vec![SkinDiagnostic::error(TEMPLATES_MANIFEST, e.to_string().trim().to_owned())])?;
-    let bindings = prepare_template_tables(&mut table, TEMPLATES_MANIFEST)?;
-    let mut bundle: TemplateBundle = toml::Value::Table(table)
-        .try_into()
-        .map_err(|e: toml::de::Error| vec![SkinDiagnostic::error(TEMPLATES_MANIFEST, e.to_string().trim().to_owned())])?;
-    for (id, b) in bindings {
-        if let Some(spec) = bundle.templates.get_mut(&id) {
-            spec.param_binding = Some(std::sync::Arc::new(b));
+    let mut bundle = if files.exists(TEMPLATES_MANIFEST) {
+        let bytes = files
+            .read(TEMPLATES_MANIFEST)
+            .map_err(|e| vec![SkinDiagnostic::error(TEMPLATES_MANIFEST, e.to_string())])?;
+        if bytes.len() as u64 > MAX_TEMPLATES_MANIFEST_BYTES {
+            return Err(vec![SkinDiagnostic::error(
+                TEMPLATES_MANIFEST,
+                "templates.toml exceeds 512 KiB",
+            )]);
+        }
+        let text = String::from_utf8(bytes)
+            .map_err(|_| vec![SkinDiagnostic::error(TEMPLATES_MANIFEST, "templates.toml is not UTF-8")])?;
+        let mut table: toml::Table = toml::from_str(&text)
+            .map_err(|e| vec![SkinDiagnostic::error(TEMPLATES_MANIFEST, e.to_string().trim().to_owned())])?;
+        let bindings = prepare_template_tables(&mut table, TEMPLATES_MANIFEST)?;
+        let mut bundle: TemplateBundle = toml::Value::Table(table)
+            .try_into()
+            .map_err(|e: toml::de::Error| vec![SkinDiagnostic::error(TEMPLATES_MANIFEST, e.to_string().trim().to_owned())])?;
+        for (id, b) in bindings {
+            if let Some(spec) = bundle.templates.get_mut(&id) {
+                spec.param_binding = Some(std::sync::Arc::new(b));
+            }
+        }
+        bundle
+    } else {
+        TemplateBundle {
+            templates: BTreeMap::new(),
+        }
+    };
+
+    let script_policy = files
+        .cached_package_manifest()
+        .cloned()
+        .or_else(|| PackageManifest::read(files).ok())
+        .map_or(crate::vue_sfc::ScriptPolicy::DeclarativeOnly, |m| {
+            if m.capabilities.contains(&PackageCapability::Script) {
+                crate::vue_sfc::ScriptPolicy::AllowRuntime
+            } else {
+                crate::vue_sfc::ScriptPolicy::DeclarativeOnly
+            }
+        });
+
+    let mut vue_paths: Vec<String> = files
+        .list()
+        .into_iter()
+        .filter(|p| p.starts_with("templates/") && p.ends_with(".vue"))
+        .collect();
+    vue_paths.sort();
+
+    let mut diags = Vec::new();
+    for path in vue_paths {
+        let Some(stem) = path
+            .strip_prefix("templates/")
+            .and_then(|s| s.strip_suffix(".vue"))
+        else {
+            continue;
+        };
+        let id = stem.to_owned();
+        if bundle.templates.contains_key(&id) {
+            diags.push(SkinDiagnostic::error(
+                path.clone(),
+                format!("duplicate template id `{id}` (already defined in templates.toml)"),
+            ));
+            continue;
+        }
+        let bytes = match files.read(&path) {
+            Ok(b) => b,
+            Err(e) => {
+                diags.push(SkinDiagnostic::error(path, e.to_string()));
+                continue;
+            }
+        };
+        if bytes.len() as u64 > MAX_TEMPLATES_MANIFEST_BYTES {
+            diags.push(SkinDiagnostic::error(
+                path,
+                "template SFC exceeds 512 KiB",
+            ));
+            continue;
+        }
+        let text = match String::from_utf8(bytes) {
+            Ok(t) => t,
+            Err(_) => {
+                diags.push(SkinDiagnostic::error(path, "template SFC is not UTF-8"));
+                continue;
+            }
+        };
+        match crate::vue_sfc::compile_sfc_with_policy(&path, &text, script_policy) {
+            Ok(compiled) => {
+                diags.extend(compiled.diagnostics);
+                bundle.templates.insert(id, compiled.spec);
+            }
+            Err(mut errs) => diags.append(&mut errs),
         }
     }
 
-    let mut diags = Vec::new();
-    if bundle.templates.is_empty() {
+    if bundle.templates.is_empty() && diags.is_empty() {
         diags.push(SkinDiagnostic::error(
             TEMPLATES_MANIFEST,
-            "template package must define at least one [templates.<id>] entry",
+            "template package must define at least one [templates.<id>] or templates/*.vue entry",
         ));
     }
     if bundle.templates.len() > MAX_TEMPLATES_PER_PACKAGE {
@@ -2613,8 +2573,20 @@ pub fn load_templates_bundle(files: &dyn crate::SkinFiles) -> Result<TemplateBun
         ));
     }
     let empty_skin_params = BTreeMap::new();
+    let builtins = builtin_templates();
     for (id, spec) in &bundle.templates {
         validate_template(id, spec, &empty_skin_params, &mut diags);
+        if let Some(over) = &spec.overrides
+            && let Some(base) = (over != id)
+                .then(|| bundle.templates.get(over))
+                .flatten()
+                .or_else(|| builtins.get(over.as_str()))
+            && let Err(errs) = crate::skin_kit::validate_override_params(&base.params, &spec.params)
+        {
+            for err in errs {
+                diags.push(SkinDiagnostic::error(format!("templates.{id}.overrides"), err));
+            }
+        }
     }
     if diags.iter().any(|d| d.severity == crate::Severity::Error) {
         return Err(diags);

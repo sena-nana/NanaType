@@ -8,11 +8,11 @@ use nanatype_model::ParamValue;
 use crate::design_system::{SurfaceRole, TextRole, ThemeColor};
 use crate::load::SkinDiagnostic;
 use crate::manifest::TextAlign;
+use crate::skin_kit::{KitComponent, KitDensity};
 use crate::template::{
     AxisAlign, BindingPath, Condition, ConditionLiteral, ImageFit, ImageSource, JustifyContent,
-    KitComponent, KitDensity, KitPropValue, ListDirection, MAX_CONDITION_DEPTH, NodeLayout,
-    ProgressVariant, RevealBindingMode, SizeSpec, TemplateNode, TemplateSpec, TextTemplate,
-    ValueFormatter,
+    KitPropValue, ListDirection, MAX_CONDITION_DEPTH, NodeLayout, ProgressVariant,
+    RevealBindingMode, SizeSpec, TemplateNode, TemplateSpec, TextTemplate, ValueFormatter,
 };
 use crate::template_params::{
     NodeStep, ParamField, ParamSite, TypedParamBinding, is_whole_number_param,

@@ -4,8 +4,7 @@
 //! skin's [`DesignSystem`], [`Surface`], and [`apply_text_style`] primitives,
 //! reusing host [`dialogue`], [`avatar`], and [`shader_effects`] helpers.
 //!
-//! All types mirror `nanatype_theme::skin_kit` (`SKIN_KIT_VERSION = 1`) so Wave 2
-//! integration can bind [`nanatype_theme::KitComponentStyle`] directly.
+//! Unified onto `nanatype_theme::skin_kit` (`SKIN_KIT_VERSION = 1`).
 
 use std::collections::{BTreeMap, HashMap};
 use std::hash::{Hash, Hasher};
@@ -33,259 +32,38 @@ use super::super::surface::{Surface, apply_text_style};
 use super::super::{Stage, c, tnum};
 use super::renderer::{RingPainter, apply_node_layout};
 
-pub const SKIN_KIT_VERSION: u32 = 1;
+pub use nanatype_theme::{
+    KitComponent, KitComponentStyle, KitDensity, KitDensityPatch, KitLayoutHints, KitTextSlot,
+    KitVariant, KitVariantPatch, SKIN_KIT_VERSION, STANDARD_VARIANTS, resolve_base_kit_component,
+};
 
-pub const STANDARD_VARIANTS: [&str; 6] =
-    ["default", "muted", "accent", "warning", "danger", "subtle"];
-
-/// The 13 medium-granularity Skin Kit v1 components.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum KitComponent {
-    NanaFrame,
-    NanaPanel,
-    NanaCard,
-    NanaBadge,
-    NanaProgress,
-    NanaDivider,
-    NanaAvatar,
-    NanaHeader,
-    NanaListItem,
-    NanaAlert,
-    NanaStat,
-    NanaDialogue,
-    NanaCanvas,
-}
-
-impl KitComponent {
-    pub const ALL: [Self; 13] = [
-        Self::NanaFrame,
-        Self::NanaPanel,
-        Self::NanaCard,
-        Self::NanaBadge,
-        Self::NanaProgress,
-        Self::NanaDivider,
-        Self::NanaAvatar,
-        Self::NanaHeader,
-        Self::NanaListItem,
-        Self::NanaAlert,
-        Self::NanaStat,
-        Self::NanaDialogue,
-        Self::NanaCanvas,
-    ];
-
-    pub const fn pascal_case_name(self) -> &'static str {
-        match self {
-            Self::NanaFrame => "NanaFrame",
-            Self::NanaPanel => "NanaPanel",
-            Self::NanaCard => "NanaCard",
-            Self::NanaBadge => "NanaBadge",
-            Self::NanaProgress => "NanaProgress",
-            Self::NanaDivider => "NanaDivider",
-            Self::NanaAvatar => "NanaAvatar",
-            Self::NanaHeader => "NanaHeader",
-            Self::NanaListItem => "NanaListItem",
-            Self::NanaAlert => "NanaAlert",
-            Self::NanaStat => "NanaStat",
-            Self::NanaDialogue => "NanaDialogue",
-            Self::NanaCanvas => "NanaCanvas",
-        }
-    }
-
-    pub const fn snake_case_name(self) -> &'static str {
-        match self {
-            Self::NanaFrame => "nana_frame",
-            Self::NanaPanel => "nana_panel",
-            Self::NanaCard => "nana_card",
-            Self::NanaBadge => "nana_badge",
-            Self::NanaProgress => "nana_progress",
-            Self::NanaDivider => "nana_divider",
-            Self::NanaAvatar => "nana_avatar",
-            Self::NanaHeader => "nana_header",
-            Self::NanaListItem => "nana_list_item",
-            Self::NanaAlert => "nana_alert",
-            Self::NanaStat => "nana_stat",
-            Self::NanaDialogue => "nana_dialogue",
-            Self::NanaCanvas => "nana_canvas",
-        }
-    }
-
-    pub fn from_pascal_case(raw: &str) -> Option<Self> {
-        Self::ALL
-            .into_iter()
-            .find(|c| c.pascal_case_name() == raw.trim())
-    }
-
-    pub fn from_snake_case(raw: &str) -> Option<Self> {
-        Self::ALL
-            .into_iter()
-            .find(|c| c.snake_case_name() == raw.trim())
-    }
-
-    pub fn parse(raw: &str) -> Option<Self> {
-        Self::from_pascal_case(raw).or_else(|| Self::from_snake_case(raw))
+const fn density_padding_scale(density: KitDensity) -> f32 {
+    match density {
+        KitDensity::Compact => 0.72,
+        KitDensity::Normal => 1.0,
+        KitDensity::Roomy => 1.30,
     }
 }
 
-/// Density preset for Skin Kit components. Adjusts spacing/padding safely
-/// without ever overriding caller-specified `width` or `height`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
-pub enum KitDensity {
-    Compact,
-    #[default]
-    Normal,
-    Roomy,
-}
-
-impl KitDensity {
-    pub fn parse(raw: &str) -> Option<Self> {
-        match raw.trim().to_ascii_lowercase().as_str() {
-            "compact" => Some(Self::Compact),
-            "normal" => Some(Self::Normal),
-            "roomy" => Some(Self::Roomy),
-            _ => None,
-        }
-    }
-
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Compact => "compact",
-            Self::Normal => "normal",
-            Self::Roomy => "roomy",
-        }
-    }
-
-    pub const fn padding_scale(self) -> f32 {
-        match self {
-            Self::Compact => 0.72,
-            Self::Normal => 1.0,
-            Self::Roomy => 1.30,
-        }
-    }
-
-    pub const fn spacing_scale(self) -> f32 {
-        match self {
-            Self::Compact => 0.75,
-            Self::Normal => 1.0,
-            Self::Roomy => 1.25,
-        }
-    }
-
-    pub fn scale_padding(self, pad: [f32; 4]) -> [f32; 4] {
-        let s = self.padding_scale();
-        pad.map(|p| if p > 0.0 { (p * s).max(2.0).round() } else { 0.0 })
-    }
-
-    pub fn scale_gap(self, gap: f32) -> f32 {
-        if gap > 0.0 {
-            (gap * self.spacing_scale()).max(2.0).round()
-        } else {
-            0.0
-        }
+const fn density_spacing_scale(density: KitDensity) -> f32 {
+    match density {
+        KitDensity::Compact => 0.75,
+        KitDensity::Normal => 1.0,
+        KitDensity::Roomy => 1.25,
     }
 }
 
-/// Standard Skin Kit semantic variants.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
-pub enum KitVariant {
-    #[default]
-    Default,
-    Muted,
-    Accent,
-    Warning,
-    Danger,
-    Subtle,
+fn scale_density_padding(density: KitDensity, pad: [f32; 4]) -> [f32; 4] {
+    let s = density_padding_scale(density);
+    pad.map(|p| if p > 0.0 { (p * s).max(2.0).round() } else { 0.0 })
 }
 
-impl KitVariant {
-    pub fn parse(raw: &str) -> Option<Self> {
-        match raw.trim().to_ascii_lowercase().as_str() {
-            "default" => Some(Self::Default),
-            "muted" => Some(Self::Muted),
-            "accent" => Some(Self::Accent),
-            "warning" => Some(Self::Warning),
-            "danger" => Some(Self::Danger),
-            "subtle" => Some(Self::Subtle),
-            _ => None,
-        }
+fn scale_density_gap(density: KitDensity, gap: f32) -> f32 {
+    if gap > 0.0 {
+        (gap * density_spacing_scale(density)).max(2.0).round()
+    } else {
+        0.0
     }
-
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Default => "default",
-            Self::Muted => "muted",
-            Self::Accent => "accent",
-            Self::Warning => "warning",
-            Self::Danger => "danger",
-            Self::Subtle => "subtle",
-        }
-    }
-}
-
-/// Typography slot assignment for a Skin Kit component.
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct KitTextSlot {
-    pub role: Option<TextRole>,
-    pub style: Option<TextStyleSpec>,
-}
-
-impl KitTextSlot {
-    pub fn role(role: TextRole) -> Self {
-        Self {
-            role: Some(role),
-            style: None,
-        }
-    }
-
-    pub fn resolve(&self, ds: &DesignSystem, fallback: TextRole) -> TextStyleSpec {
-        if let Some(style) = &self.style {
-            return style.clone();
-        }
-        let role = self.role.as_ref().unwrap_or(&fallback);
-        ds.resolve_text_style(role).cloned().unwrap_or_default()
-    }
-}
-
-/// Layout hints for a Skin Kit component; never overrides explicit caller `width`/`height`.
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct KitLayoutHints {
-    pub min_width: Option<f32>,
-    pub max_width: Option<f32>,
-    pub min_height: Option<f32>,
-    pub max_height: Option<f32>,
-    pub padding: Option<[f32; 4]>,
-    pub gap: Option<f32>,
-    pub item_gap: Option<f32>,
-}
-
-/// Per-variant token adjustments for a Skin Kit component.
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct KitVariantPatch {
-    pub color: Option<ThemeColor>,
-    pub border_color: Option<ThemeColor>,
-    pub border_width: Option<f32>,
-    pub text_color: Option<ThemeColor>,
-}
-
-/// Per-density spacing/padding adjustments for a Skin Kit component.
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct KitDensityPatch {
-    pub padding: Option<[f32; 4]>,
-    pub padding_scale: Option<f32>,
-    pub gap: Option<f32>,
-    pub item_gap: Option<f32>,
-    pub spacing_scale: Option<f32>,
-}
-
-/// Style contract for one Skin Kit component (ready to bind `nanatype_theme::KitComponentStyle`).
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct KitComponentStyle {
-    pub surface: SurfaceSpec,
-    pub heading: Option<KitTextSlot>,
-    pub body: Option<KitTextSlot>,
-    pub meta: Option<KitTextSlot>,
-    pub layout: KitLayoutHints,
-    pub variants: BTreeMap<String, KitVariantPatch>,
-    pub density: BTreeMap<KitDensity, KitDensityPatch>,
 }
 
 /// Resolved visual tokens for rendering a Skin Kit component instance.
@@ -304,280 +82,75 @@ pub struct ResolvedKitStyle {
     pub max_height: Option<f32>,
 }
 
-impl KitComponentStyle {
-    /// Resolve base Skin Kit style tokens for `component` from `DesignSystem`.
-    pub fn default_for(ds: &DesignSystem, component: KitComponent) -> Self {
-        let sp = &ds.spacing;
-        let surf = |role: SurfaceRole| ds.resolve_surface(&role).cloned().unwrap_or_default();
-        match component {
-            KitComponent::NanaFrame => Self {
-                surface: surf(SurfaceRole::Primary),
-                heading: Some(KitTextSlot::role(TextRole::Heading)),
-                body: Some(KitTextSlot::role(TextRole::Body)),
-                meta: Some(KitTextSlot::role(TextRole::Meta)),
-                layout: KitLayoutHints {
-                    gap: Some(sp.md),
-                    item_gap: Some(sp.sm),
-                    ..Default::default()
-                },
-                ..Default::default()
-            },
-            KitComponent::NanaPanel => Self {
-                surface: surf(SurfaceRole::Panel),
-                heading: Some(KitTextSlot::role(TextRole::Heading)),
-                body: Some(KitTextSlot::role(TextRole::Body)),
-                meta: Some(KitTextSlot::role(TextRole::Caption)),
-                layout: KitLayoutHints {
-                    gap: Some(sp.md),
-                    item_gap: Some(sp.sm),
-                    ..Default::default()
-                },
-                ..Default::default()
-            },
-            KitComponent::NanaCard => Self {
-                surface: surf(SurfaceRole::Card),
-                heading: Some(KitTextSlot::role(TextRole::Heading)),
-                body: Some(KitTextSlot::role(TextRole::Body)),
-                meta: Some(KitTextSlot::role(TextRole::Caption)),
-                layout: KitLayoutHints {
-                    gap: Some(sp.sm),
-                    item_gap: Some(sp.xs),
-                    ..Default::default()
-                },
-                ..Default::default()
-            },
-            KitComponent::NanaBadge => Self {
-                surface: surf(SurfaceRole::Pill),
-                heading: Some(KitTextSlot::role(TextRole::Caption)),
-                body: Some(KitTextSlot::role(TextRole::Caption)),
-                meta: Some(KitTextSlot::role(TextRole::Meta)),
-                layout: KitLayoutHints {
-                    padding: Some([sp.sm, sp.xs, sp.sm, sp.xs]),
-                    gap: Some(sp.xs),
-                    item_gap: Some(sp.xs),
-                    ..Default::default()
-                },
-                ..Default::default()
-            },
-            KitComponent::NanaProgress => Self {
-                surface: surf(SurfaceRole::Track),
-                heading: Some(KitTextSlot::role(TextRole::Caption)),
-                body: Some(KitTextSlot::role(TextRole::Meta)),
-                meta: Some(KitTextSlot::role(TextRole::Meta)),
-                layout: KitLayoutHints {
-                    padding: Some([0.0; 4]),
-                    gap: Some(sp.xs),
-                    item_gap: Some(sp.xs),
-                    min_height: Some(6.0),
-                    ..Default::default()
-                },
-                ..Default::default()
-            },
-            KitComponent::NanaDivider => Self {
-                surface: SurfaceSpec {
-                    color: ThemeColor::Legacy(ColorRole::Border),
-                    border_width: 0.0,
-                    radius: 0.0,
-                    padding: [0.0; 4],
-                    ..Default::default()
-                },
-                layout: KitLayoutHints {
-                    padding: Some([0.0; 4]),
-                    gap: Some(sp.sm),
-                    item_gap: Some(0.0),
-                    ..Default::default()
-                },
-                ..Default::default()
-            },
-            KitComponent::NanaAvatar => Self {
-                surface: SurfaceSpec {
-                    color: ThemeColor::Legacy(ColorRole::Accent),
-                    border_color: ThemeColor::Legacy(ColorRole::Border),
-                    border_width: 0.0,
-                    radius: 999.0,
-                    padding: [0.0; 4],
-                    ..Default::default()
-                },
-                heading: Some(KitTextSlot::role(TextRole::Heading)),
-                body: Some(KitTextSlot::role(TextRole::Body)),
-                meta: Some(KitTextSlot::role(TextRole::Meta)),
-                layout: KitLayoutHints {
-                    padding: Some([0.0; 4]),
-                    gap: Some(0.0),
-                    item_gap: Some(0.0),
-                    ..Default::default()
-                },
-                ..Default::default()
-            },
-            KitComponent::NanaHeader => Self {
-                surface: SurfaceSpec {
-                    color: ThemeColor::Rgba(Rgba8::rgba(0, 0, 0, 0)),
-                    border_color: ThemeColor::Legacy(ColorRole::Border),
-                    border_width: 0.0,
-                    radius: 0.0,
-                    padding: [0.0, 0.0, 0.0, sp.xs],
-                    ..Default::default()
-                },
-                heading: Some(KitTextSlot::role(TextRole::Heading)),
-                body: Some(KitTextSlot::role(TextRole::Caption)),
-                meta: Some(KitTextSlot::role(TextRole::Meta)),
-                layout: KitLayoutHints {
-                    gap: Some(sp.sm),
-                    item_gap: Some(sp.xs),
-                    ..Default::default()
-                },
-                ..Default::default()
-            },
-            KitComponent::NanaListItem => Self {
-                surface: SurfaceSpec {
-                    color: ThemeColor::SurfaceAlt,
-                    border_color: ThemeColor::Legacy(ColorRole::Border),
-                    border_width: 0.0,
-                    radius: sp.radius_sm,
-                    padding: [sp.md, sp.sm, sp.md, sp.sm],
-                    ..Default::default()
-                },
-                heading: Some(KitTextSlot::role(TextRole::Body)),
-                body: Some(KitTextSlot::role(TextRole::Caption)),
-                meta: Some(KitTextSlot::role(TextRole::Meta)),
-                layout: KitLayoutHints {
-                    gap: Some(sp.sm),
-                    item_gap: Some(sp.xs),
-                    ..Default::default()
-                },
-                ..Default::default()
-            },
-            KitComponent::NanaAlert => Self {
-                surface: SurfaceSpec {
-                    color: ThemeColor::SurfaceAlt,
-                    border_color: ThemeColor::Legacy(ColorRole::Accent),
-                    border_width: 1.0,
-                    radius: sp.radius_md,
-                    padding: [sp.md, sp.sm, sp.md, sp.sm],
-                    ..Default::default()
-                },
-                heading: Some(KitTextSlot::role(TextRole::Heading)),
-                body: Some(KitTextSlot::role(TextRole::Body)),
-                meta: Some(KitTextSlot::role(TextRole::Meta)),
-                layout: KitLayoutHints {
-                    gap: Some(sp.sm),
-                    item_gap: Some(sp.xs),
-                    ..Default::default()
-                },
-                ..Default::default()
-            },
-            KitComponent::NanaStat => Self {
-                surface: surf(SurfaceRole::Card),
-                heading: Some(KitTextSlot::role(TextRole::Heading)),
-                body: Some(KitTextSlot::role(TextRole::Body)),
-                meta: Some(KitTextSlot::role(TextRole::Meta)),
-                layout: KitLayoutHints {
-                    gap: Some(sp.xs),
-                    item_gap: Some(sp.xs),
-                    ..Default::default()
-                },
-                ..Default::default()
-            },
-            KitComponent::NanaDialogue => Self {
-                surface: surf(SurfaceRole::Primary),
-                heading: Some(KitTextSlot::role(TextRole::Heading)),
-                body: Some(KitTextSlot::role(TextRole::Body)),
-                meta: Some(KitTextSlot::role(TextRole::Meta)),
-                layout: KitLayoutHints {
-                    gap: Some(sp.sm),
-                    item_gap: Some(sp.xs),
-                    ..Default::default()
-                },
-                ..Default::default()
-            },
-            KitComponent::NanaCanvas => Self {
-                surface: SurfaceSpec {
-                    color: ThemeColor::Rgba(Rgba8::rgba(0, 0, 0, 0)),
-                    border_width: 0.0,
-                    radius: sp.radius_sm,
-                    padding: [0.0; 4],
-                    ..Default::default()
-                },
-                layout: KitLayoutHints {
-                    padding: Some([0.0; 4]),
-                    gap: Some(0.0),
-                    item_gap: Some(0.0),
-                    ..Default::default()
-                },
-                ..Default::default()
-            },
+/// Resolve surface, typography, padding, and spacing from a [`KitComponentStyle`]
+/// for `density` and `variant`.
+pub fn resolve_kit_style(
+    style: &KitComponentStyle,
+    ds: &DesignSystem,
+    component: KitComponent,
+    density: KitDensity,
+    variant: Option<&str>,
+) -> ResolvedKitStyle {
+    let mut surface = style.surface.clone();
+    let mut heading = style
+        .heading
+        .as_ref()
+        .map_or_else(|| ds.typography.heading.clone(), |s| s.resolve(ds, TextRole::Heading));
+    let mut body = style
+        .body
+        .as_ref()
+        .map_or_else(|| ds.typography.body.clone(), |s| s.resolve(ds, TextRole::Body));
+    let mut meta = style
+        .meta
+        .as_ref()
+        .map_or_else(|| ds.typography.meta.clone(), |s| s.resolve(ds, TextRole::Meta));
+
+    if let Some(v_name) = variant.map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(patch) = style.variants.get(v_name) {
+            apply_variant_patch(&mut surface, &mut heading, &mut body, &mut meta, patch);
+        } else if let Some(std_var) = KitVariant::parse(v_name) {
+            apply_standard_variant(component, std_var, &mut surface, &mut heading, &mut body, &mut meta);
         }
     }
 
-    /// Resolve surface, typography, padding, and spacing for `density` and `variant`.
-    pub fn resolve(
-        &self,
-        ds: &DesignSystem,
-        component: KitComponent,
-        density: KitDensity,
-        variant: Option<&str>,
-    ) -> ResolvedKitStyle {
-        let mut surface = self.surface.clone();
-        let mut heading = self
-            .heading
-            .as_ref()
-            .map_or_else(|| ds.typography.heading.clone(), |s| s.resolve(ds, TextRole::Heading));
-        let mut body = self
-            .body
-            .as_ref()
-            .map_or_else(|| ds.typography.body.clone(), |s| s.resolve(ds, TextRole::Body));
-        let mut meta = self
-            .meta
-            .as_ref()
-            .map_or_else(|| ds.typography.meta.clone(), |s| s.resolve(ds, TextRole::Meta));
+    let base_pad = style.layout.padding.unwrap_or(surface.padding);
+    let base_gap = style.layout.gap.unwrap_or(ds.spacing.sm);
+    let base_item_gap = style.layout.item_gap.unwrap_or(ds.spacing.xs);
 
-        if let Some(v_name) = variant.map(str::trim).filter(|s| !s.is_empty()) {
-            if let Some(patch) = self.variants.get(v_name) {
-                apply_variant_patch(&mut surface, &mut heading, &mut body, &mut meta, patch);
-            } else if let Some(std_var) = KitVariant::parse(v_name) {
-                apply_standard_variant(component, std_var, &mut surface, &mut heading, &mut body, &mut meta);
-            }
-        }
+    let (padding, gap, item_gap) = if let Some(patch) = style.density.get(&density) {
+        let p_scale = patch.padding_scale.unwrap_or_else(|| density_padding_scale(density));
+        let s_scale = patch.spacing_scale.unwrap_or_else(|| density_spacing_scale(density));
+        let pad = patch.padding.unwrap_or_else(|| {
+            base_pad.map(|p| if p > 0.0 { (p * p_scale).max(2.0).round() } else { 0.0 })
+        });
+        let g = patch.gap.unwrap_or_else(|| {
+            if base_gap > 0.0 { (base_gap * s_scale).max(2.0).round() } else { 0.0 }
+        });
+        let ig = patch.item_gap.unwrap_or_else(|| {
+            if base_item_gap > 0.0 { (base_item_gap * s_scale).max(1.0).round() } else { 0.0 }
+        });
+        (pad, g, ig)
+    } else {
+        (
+            scale_density_padding(density, base_pad),
+            scale_density_gap(density, base_gap),
+            scale_density_gap(density, base_item_gap),
+        )
+    };
+    surface.padding = padding;
 
-        let base_pad = self.layout.padding.unwrap_or(surface.padding);
-        let base_gap = self.layout.gap.unwrap_or(ds.spacing.sm);
-        let base_item_gap = self.layout.item_gap.unwrap_or(ds.spacing.xs);
-
-        let (padding, gap, item_gap) = if let Some(patch) = self.density.get(&density) {
-            let p_scale = patch.padding_scale.unwrap_or_else(|| density.padding_scale());
-            let s_scale = patch.spacing_scale.unwrap_or_else(|| density.spacing_scale());
-            let pad = patch.padding.unwrap_or_else(|| {
-                base_pad.map(|p| if p > 0.0 { (p * p_scale).max(2.0).round() } else { 0.0 })
-            });
-            let g = patch.gap.unwrap_or_else(|| {
-                if base_gap > 0.0 { (base_gap * s_scale).max(2.0).round() } else { 0.0 }
-            });
-            let ig = patch.item_gap.unwrap_or_else(|| {
-                if base_item_gap > 0.0 { (base_item_gap * s_scale).max(1.0).round() } else { 0.0 }
-            });
-            (pad, g, ig)
-        } else {
-            (
-                density.scale_padding(base_pad),
-                density.scale_gap(base_gap),
-                density.scale_gap(base_item_gap),
-            )
-        };
-        surface.padding = padding;
-
-        ResolvedKitStyle {
-            surface,
-            heading,
-            body,
-            meta,
-            padding,
-            gap,
-            item_gap,
-            min_width: self.layout.min_width,
-            max_width: self.layout.max_width,
-            min_height: self.layout.min_height,
-            max_height: self.layout.max_height,
-        }
+    ResolvedKitStyle {
+        surface,
+        heading,
+        body,
+        meta,
+        padding,
+        gap,
+        item_gap,
+        min_width: style.layout.min_width,
+        max_width: style.layout.max_width,
+        min_height: style.layout.min_height,
+        max_height: style.layout.max_height,
     }
 }
 
@@ -597,10 +170,23 @@ fn apply_variant_patch(
     if let Some(bw) = patch.border_width {
         surface.border_width = bw;
     }
-    if let Some(tc) = patch.text_color {
-        heading.color = tc;
-        body.color = tc;
-        meta.color = tc;
+    if let Some(glow) = patch.glow {
+        surface.glow = Some(glow);
+    }
+    if let Some(hc) = patch.heading_color {
+        heading.color = hc;
+    }
+    if let Some(bc) = patch.body_color {
+        body.color = bc;
+    }
+    if let Some(mc) = patch.meta_color {
+        meta.color = mc;
+    }
+    if let Some(opacity) = patch.opacity {
+        let op = opacity.clamp(0.0, 1.0);
+        heading.opacity = (heading.opacity * op).clamp(0.0, 1.0);
+        body.opacity = (body.opacity * op).clamp(0.0, 1.0);
+        meta.opacity = (meta.opacity * op).clamp(0.0, 1.0);
     }
 }
 
@@ -677,6 +263,7 @@ pub struct KitContext {
 impl KitContext {
     pub fn new(skin: Arc<Skin>) -> Self {
         let ds = Arc::new(skin.effective_design_system().clone());
+        let overrides = skin.provided_components.clone();
         Self {
             skin,
             ds,
@@ -686,7 +273,7 @@ impl KitContext {
             stage: None,
             dialogue: None,
             dialogue_source: DialogueSource::Display,
-            overrides: BTreeMap::new(),
+            overrides,
         }
     }
 
@@ -700,8 +287,8 @@ impl KitContext {
             .overrides
             .get(&component)
             .cloned()
-            .unwrap_or_else(|| KitComponentStyle::default_for(&self.ds, component));
-        base.resolve(&self.ds, component, density, variant)
+            .unwrap_or_else(|| resolve_base_kit_component(&self.ds, component));
+        resolve_kit_style(&base, &self.ds, component, density, variant)
     }
 
     fn resolve_color(&self, color: ThemeColor) -> Rgba8 {

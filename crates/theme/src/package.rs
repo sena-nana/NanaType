@@ -120,7 +120,8 @@ impl PackageManifest {
         let invalid = |message: &str| FileError::Io(format!("package.toml: {message}"));
         let has = |c| self.capabilities.contains(&c);
         // Listing, not reading: payloads stay unread until budgets are checked.
-        let listed = has(PackageCapability::Resources).then(|| files.list());
+        let listed = (has(PackageCapability::Resources) || has(PackageCapability::Template))
+            .then(|| files.list());
         let listed_set: Option<HashSet<&str>> = listed
             .as_deref()
             .map(|paths| paths.iter().map(String::as_str).collect());
@@ -128,6 +129,19 @@ impl PackageManifest {
             Some(set) => set.contains(path),
             None => files.exists(path),
         };
+        let has_vue_templates = listed
+            .as_deref()
+            .map(|paths| {
+                paths
+                    .iter()
+                    .any(|p| p.starts_with("templates/") && p.ends_with(".vue"))
+            })
+            .unwrap_or_else(|| {
+                files
+                    .list()
+                    .iter()
+                    .any(|p| p.starts_with("templates/") && p.ends_with(".vue"))
+            });
         if has(PackageCapability::Skin) != exists(crate::load::MANIFEST) {
             return Err(invalid(
                 "the skin capability and skin.toml must appear together",
@@ -138,9 +152,9 @@ impl PackageManifest {
                 "the sounds capability and sounds.toml must appear together",
             ));
         }
-        if has(PackageCapability::Template) != exists(crate::TEMPLATES_MANIFEST) {
+        if has(PackageCapability::Template) != (exists(crate::TEMPLATES_MANIFEST) || has_vue_templates) {
             return Err(invalid(
-                "the template capability and templates.toml must appear together",
+                "the template capability and templates.toml or templates/*.vue must appear together",
             ));
         }
         if let Some(entry) = self.entry()
@@ -160,7 +174,8 @@ impl PackageManifest {
                 });
             }
         }
-        if let Some(listed) = &listed
+        if has(PackageCapability::Resources)
+            && let Some(listed) = &listed
             && !listed.iter().any(|path| {
                 !path.starts_with("pkg:")
                     && !path.starts_with("dependencies/")
@@ -172,6 +187,7 @@ impl PackageManifest {
                         crate::TEMPLATES_MANIFEST,
                     ]
                     .contains(&path.as_str())
+                    && !(path.starts_with("templates/") && path.ends_with(".vue"))
                     && self.entry() != Some(path)
             })
         {

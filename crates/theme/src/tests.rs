@@ -2613,6 +2613,23 @@ overscan = 8
 type = "bool"
 default = true
 
+[templates.custom_now_playing.params.show_lyrics]
+type = "bool"
+default = true
+
+[templates.custom_now_playing.params.show_progress]
+type = "bool"
+default = true
+
+[templates.custom_now_playing.params.cover_shape]
+type = "enum"
+default = "rounded"
+options = [{ id = "rounded", name = { en-US = "Rounded" } }, { id = "circle", name = { en-US = "Circle" } }]
+
+[templates.custom_now_playing.params.compact]
+type = "bool"
+default = false
+
 [templates.custom_now_playing.root]
 kind = "box"
 id = "np_root"

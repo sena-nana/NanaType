@@ -925,8 +925,23 @@ pub(crate) fn validate_values(skin: &Skin, app_version: &str, out: &mut Vec<Skin
             ),
         ));
     }
+    let builtins = crate::template::builtin_templates();
     for (id, tmpl) in &skin.templates {
         crate::validate_template(id, tmpl, &skin.params, out);
+        if let Some(over) = &tmpl.overrides
+            && let Some(base) = (over.as_str() != id.as_str())
+                .then(|| skin.templates.get(over.as_str()))
+                .flatten()
+                .or_else(|| builtins.get(over.as_str()))
+            && let Err(errs) = crate::skin_kit::validate_override_params(&base.params, &tmpl.params)
+        {
+            for err in errs {
+                out.push(SkinDiagnostic::error(
+                    format!("templates.{id}.overrides"),
+                    err,
+                ));
+            }
+        }
         for shader_id in tmpl.shader_references() {
             if !skin.shaders.contains_key(shader_id) {
                 out.push(SkinDiagnostic::error(

@@ -20,8 +20,9 @@ use nanatype_core::{DisplayView, HistoryRow};
 use nanatype_model::{Document, ParamValue, Rgba8};
 use nanatype_theme::{
     AxisAlign, BindingNamespace, Condition, DesignSystem, ImageFit, ImageSource, JustifyContent,
-    ListDirection, LogFeed, NodeLayout, PositionMode, ProgressVariant, SizeSpec, Skin, SurfaceRole,
-    SurfaceSpec, TemplateNode, TemplateSpec, TextStyleSpec, ThemeColor, place,
+    KitPropValue, ListDirection, LogFeed, NodeLayout, PositionMode, ProgressVariant, SizeSpec,
+    Skin, SurfaceRole, SurfaceSpec, TemplateNode, TemplateSpec, TextPart, TextStyleSpec,
+    ThemeColor, place, resolve_base_kit_component,
 };
 
 use super::super::rich::{Env, Look, MentionLook, RevealPlan, to_rich_with_palette};
@@ -34,6 +35,7 @@ use super::context::{
     BindingValue, LazyScene, ListItemOwned, LyricsSceneState, MediaSceneState,
     PartnerSceneState, SceneEvalCtx, eval_binding, eval_condition, eval_text_template,
 };
+use super::kit::{KitContext, KitProps, KitSlots, render_kit_component};
 use super::live::{ChatSceneItem, ChatSceneState};
 
 #[derive(Clone)]
@@ -1674,6 +1676,7 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
             direction,
             reverse,
             max_items,
+            key_expr: _,
             item,
             empty,
         } => {
@@ -1890,6 +1893,152 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
             }
             el = attach_when(el, when.as_ref(), ctx);
             el.children(comp_view).into_any()
+        }
+        TemplateNode::KitComponent {
+            id,
+            when,
+            layout,
+            component,
+            variant,
+            density,
+            props,
+            slots,
+            actions: _,
+        } => {
+            let id = id.clone();
+            let layout = layout.clone();
+            let component = *component;
+            let variant = variant.clone();
+            let density = *density;
+            let props = props.clone();
+            let props_for_key = props.clone();
+            let slots = slots.clone();
+            let ctx_kit = ctx.clone();
+
+            let style_spec = ctx
+                .input
+                .skin
+                .provided_components
+                .get(&component)
+                .cloned()
+                .unwrap_or_else(|| resolve_base_kit_component(&ctx.design_system, component));
+            let needs_accent = surface_uses_dynamic_accent(&style_spec.surface);
+            let has_dynamic_props = props.values().any(|v| match v {
+                KitPropValue::Bind(_) => true,
+                KitPropValue::Text(tmpl) => tmpl
+                    .parse_parts()
+                    .map(|parts| {
+                        parts
+                            .iter()
+                            .any(|p| matches!(p, TextPart::Binding { .. }))
+                    })
+                    .unwrap_or(false),
+                KitPropValue::Number(_) | KitPropValue::Bool(_) => false,
+            });
+
+            let render_once = move |eval_ctx: &SceneEvalCtx<'_>, dynamic_accent: Option<Rgba8>| {
+                let mut kp = KitProps {
+                    id: ctx_kit.scoped_key(id.as_ref()),
+                    layout: layout.clone(),
+                    density: density.unwrap_or_default(),
+                    variant: variant.clone(),
+                    ..Default::default()
+                };
+                for (name, val) in &props {
+                    let bv = match val {
+                        KitPropValue::Bind(path) => eval_binding(path, eval_ctx),
+                        KitPropValue::Text(tmpl) => {
+                            BindingValue::String(eval_text_template(tmpl, eval_ctx))
+                        }
+                        KitPropValue::Number(n) => BindingValue::Number(*n),
+                        KitPropValue::Bool(b) => BindingValue::Bool(*b),
+                    };
+                    kp.apply_binding(name, &bv);
+                }
+                let kit_ctx = KitContext {
+                    skin: ctx_kit.input.skin.clone(),
+                    ds: ctx_kit.design_system.clone(),
+                    urls: ctx_kit.input.urls.clone(),
+                    materials_enabled: ctx_kit.materials_enabled,
+                    dynamic_accent,
+                    stage: Some(ctx_kit.input.stage),
+                    dialogue: ctx_kit.dialogue.clone(),
+                    dialogue_source: ctx_kit.input.dialogue_source,
+                    overrides: ctx_kit.input.skin.provided_components.clone(),
+                };
+                let slot_views: BTreeMap<String, Vec<AnyView>> = slots
+                    .iter()
+                    .map(|(k, nodes)| {
+                        (
+                            k.clone(),
+                            nodes.iter().map(|n| render_node(n, &ctx_kit)).collect(),
+                        )
+                    })
+                    .collect();
+                render_kit_component(component, &kit_ctx, &kp, KitSlots::from_map(slot_views))
+            };
+
+            let ctx_dyn = ctx.clone();
+            let render_inner = move || -> AnyView {
+                if has_dynamic_props || needs_accent {
+                    let ctx_key = ctx_dyn.clone();
+                    let ctx_eval = ctx_dyn.clone();
+                    let render_dyn = render_once.clone();
+                    let props_key = props_for_key.clone();
+                    let media_sig = ctx_dyn.input.media;
+                    dynamic(
+                        move || {
+                            let accent = if needs_accent {
+                                media_sig.with(|m| m.cover_accent)
+                            } else {
+                                None
+                            };
+                            let vals: Vec<(String, String)> = ctx_key.eval_now(|ec| {
+                                props_key
+                                    .iter()
+                                    .map(|(k, v)| {
+                                        let s = match v {
+                                            KitPropValue::Bind(path) => {
+                                                eval_binding(path, ec).as_text()
+                                            }
+                                            KitPropValue::Text(tmpl) => {
+                                                eval_text_template(tmpl, ec)
+                                            }
+                                            KitPropValue::Number(n) => n.to_string(),
+                                            KitPropValue::Bool(b) => b.to_string(),
+                                        };
+                                        (k.clone(), s)
+                                    })
+                                    .collect()
+                            });
+                            (accent, vals)
+                        },
+                        move |_| {
+                            let accent = if needs_accent {
+                                untrack(|| media_sig.with(|m| m.cover_accent))
+                            } else {
+                                None
+                            };
+                            untrack(|| ctx_eval.eval_now(|ec| render_dyn(ec, accent)))
+                        },
+                    )
+                    .into_any()
+                } else {
+                    let accent = untrack(|| ctx_dyn.input.media.with(|m| m.cover_accent));
+                    ctx_dyn.eval_now(|ec| render_once(ec, accent))
+                }
+            };
+
+            if let Some(cond) = when.clone() {
+                let ctx_when = ctx.clone();
+                when_view(
+                    move || ctx_when.eval_now(|ec| eval_condition(&cond, ec)),
+                    render_inner,
+                )
+                .into_any()
+            } else {
+                render_inner()
+            }
         }
         TemplateNode::DialogueFrame {
             id,
@@ -2342,6 +2491,7 @@ mod tests {
                             gap: 4.0,
                             reverse: false,
                             max_items: None,
+                            key_expr: None,
                             item: Box::new(TemplateNode::Text {
                                 id: None,
                                 when: None,
@@ -2682,6 +2832,7 @@ mod tests {
                     direction: ListDirection::Column,
                     reverse: false,
                     max_items: None,
+                    key_expr: None,
                     item: Box::new(TemplateNode::Text {
                         id: Some("row_txt".into()),
                         when: None,
@@ -2954,5 +3105,102 @@ mod tests {
         }));
         session.screenshot_rgba().unwrap();
         assert_eq!(partner_evals.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn vue_sfc_kit_components_render_end_to_end_through_scene_engine() {
+        let sfc = r#"
+<script setup>
+defineMeta({
+  name: "Vue Kit Card",
+  default_size: [420, 160]
+})
+</script>
+<template>
+  <NanaFrame density="compact">
+    <NanaCard variant="accent">
+      <template #title>
+        <Text>{{ media.title }}</Text>
+      </template>
+      <template #trailing>
+        <NanaBadge label="SFC" variant="accent" />
+      </template>
+      <NanaStat label="ARTIST" :value="media.artist" />
+      <NanaProgress :value="media.progress" />
+    </NanaCard>
+  </NanaFrame>
+</template>
+"#;
+        let compiled = nanatype_theme::compile_sfc("card.vue", sfc).unwrap();
+        let registry = SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        let skin = registry.load("nanatype.halo").unwrap().skin;
+        let stage = Stage::new(
+            Arc::new(Settings::default()),
+            skin.clone(),
+            crate::i18n::Locale::EnUs,
+        );
+        stage.media_scene.set(Arc::new(MediaSceneState {
+            has_track: true,
+            title: "Starlight".into(),
+            artist: "Muse".into(),
+            progress: 0.5,
+            ..Default::default()
+        }));
+
+        let input = SceneInput {
+            stage,
+            skin,
+            template: Arc::new(compiled.spec),
+            params: Arc::new(BTreeMap::new()),
+            urls: Arc::new(HashMap::new()),
+            media: stage.media_scene,
+            lyrics: stage.lyrics_scene,
+            display: stage.lyrics_display,
+            history: stage.history,
+            partner: stage.partner_scene,
+            size: signal([420.0, 160.0]),
+            single_line: signal(false),
+            is_vertical: signal(false),
+            dialogue_source: crate::ui::dialogue::Source::Display,
+        };
+
+        let id = DocumentId::new(1).unwrap();
+        let mut doc = RuntimeDocument::new(id);
+        doc.context_mut()
+            .mount_view_root(id, move || render_scene(input.clone()))
+            .unwrap();
+        let mut session = RuntimeAgentSession::new(doc, 420, 160).unwrap();
+        session.screenshot_rgba().unwrap();
+
+        let labels: Vec<String> = session
+            .accessibility_dump()
+            .into_iter()
+            .filter_map(|n| n.label)
+            .collect();
+        for expected in ["Starlight", "SFC", "ARTIST", "Muse"] {
+            assert!(
+                labels.iter().any(|l| l == expected),
+                "missing expected Vue Kit label `{expected}` in {labels:?}"
+            );
+        }
+
+        // Verify reactive media_scene mutation updates bound KitComponent props.
+        stage.media_scene.set(Arc::new(MediaSceneState {
+            has_track: true,
+            title: "Supermassive".into(),
+            artist: "Muse".into(),
+            progress: 0.8,
+            ..Default::default()
+        }));
+        session.screenshot_rgba().unwrap();
+        let updated: Vec<String> = session
+            .accessibility_dump()
+            .into_iter()
+            .filter_map(|n| n.label)
+            .collect();
+        assert!(
+            updated.iter().any(|l| l == "Supermassive"),
+            "expected reactive title update in {updated:?}"
+        );
     }
 }
