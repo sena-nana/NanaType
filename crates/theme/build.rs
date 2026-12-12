@@ -64,10 +64,10 @@ fn embed_default_skin(dir: &Path) {
          static EMBEDDED_DEFAULT: &[(&str, &[u8])] = &[\n",
     );
     for path in files {
+        let rel = format!("/builtin/{DEFAULT_SKIN_DIR}/{path}");
         let _ = writeln!(
             out,
-            "    ({path:?}, include_bytes!({:?})),",
-            dir.join(&path).display().to_string()
+            "    ({path:?}, include_bytes!(concat!(env!(\"CARGO_MANIFEST_DIR\"), {rel:?}))),"
         );
     }
     out.push_str("];\n");

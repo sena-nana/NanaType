@@ -26,7 +26,7 @@ $project = @("LICENSE", "LICENSE-MIT", "THIRD_PARTY_NOTICES.md")
 foreach ($name in $project) {
     Add-LicenseSource $name (Join-Path $repoRoot $name) "project"
 }
-foreach ($name in @("WASMOON-LICENSE", "LUA-LICENSE")) {
+foreach ($name in @("QUICKJS-LICENSE")) {
     Add-LicenseSource $name (Join-Path $repoRoot "crates\plugins\runtime\$name") "plugins"
 }
 foreach ($file in (Get-ChildItem (Join-Path $repoRoot "crates\theme\fonts\*.LICENSE.txt") -File | Sort-Object Name)) {

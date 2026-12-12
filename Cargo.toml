@@ -133,9 +133,8 @@ debug = "line-tables-only"
 [profile.dev.package.nana-ui-scene]
 debug-assertions = false
 
-# Result extraction crosses the Lua C API thousands of times for a full canvas.
-# Keep both sides of those Wasmtime calls optimized in dev/test too, so debug
-# overhead does not exhaust the same 200 ms response deadline as shipped builds.
+# Keep QuickJS-NG Wasmtime runtime + host state/canvas marshaling optimized
+# in dev/test too, so debug builds stay well within event dispatch deadlines.
 [profile.dev.package.nanatype-plugins]
 opt-level = 2
 

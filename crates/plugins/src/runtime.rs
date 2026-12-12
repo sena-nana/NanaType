@@ -21,7 +21,7 @@ use wasmtime::{
 const COMPILED_VM: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/quickjs-ng.cwasm"));
 const PRELUDE: &str = include_str!("../runtime/__nanatype_prelude.js");
 
-pub const DEFAULT_FUEL: u64 = 20_000_000;
+pub const DEFAULT_FUEL: u64 = 100_000_000;
 pub const DEFAULT_INIT_FUEL: u64 = DEFAULT_FUEL * 5;
 /// 25 ticks * 2 ms = ~50 ms per event dispatch.
 pub const DEFAULT_EPOCH_DEADLINE_TICKS: u64 = 25;

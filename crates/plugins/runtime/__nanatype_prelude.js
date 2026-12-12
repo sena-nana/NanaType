@@ -421,7 +421,7 @@
   const OP_POLYLINE = 5;
   const OP_TEXT = 6;
 
-  let canvasAb = new ArrayBuffer(16384);
+  let canvasAb = new ArrayBuffer(65536);
   let canvasU8 = new Uint8Array(canvasAb);
   let canvasU32 = new Uint32Array(canvasAb);
   let canvasF32 = new Float32Array(canvasAb);
@@ -450,11 +450,11 @@
     if (typeof color === 'number') {
       return color >>> 0;
     }
-    if (Array.isArray(color)) {
-      const r = (color[0] | 0) & 0xff;
-      const g = (color[1] | 0) & 0xff;
-      const b = (color[2] | 0) & 0xff;
-      const a = color.length >= 4 ? (color[3] | 0) & 0xff : 255;
+    if (color !== null && typeof color === 'object') {
+      const r = color[0] & 0xff;
+      const g = color[1] & 0xff;
+      const b = color[2] & 0xff;
+      const a = color.length >= 4 ? color[3] & 0xff : 255;
       return (r | (g << 8) | (b << 16) | (a << 24)) >>> 0;
     }
     if (typeof color === 'string' && color.charCodeAt(0) === 35) {

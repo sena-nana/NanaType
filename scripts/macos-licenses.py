@@ -103,7 +103,7 @@ def main() -> None:
 
     for name in ("LICENSE", "LICENSE-MIT", "THIRD_PARTY_NOTICES.md"):
         add(name, read(ROOT / name), "project")
-    for name in ("WASMOON-LICENSE", "LUA-LICENSE"):
+    for name in ("QUICKJS-LICENSE",):
         add(name, read(ROOT / "crates/plugins/runtime" / name), "plugins")
     for path in sorted((ROOT / "crates/theme/fonts").glob("*.LICENSE.txt")):
         add(path.name, read(path), "fonts")

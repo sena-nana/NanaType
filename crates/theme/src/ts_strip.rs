@@ -5,14 +5,22 @@
 //! Authoring/export tooling (`PackageProject::export` / `SkinRegistry::export`)
 //! strips TypeScript type annotations cleanly before writing `.ntpkg` archives.
 
+#[cfg(feature = "ts-export")]
 use std::path::Path;
 
+#[cfg(feature = "ts-export")]
 use oxc_allocator::Allocator;
+#[cfg(feature = "ts-export")]
 use oxc_ast::ast::Statement;
+#[cfg(feature = "ts-export")]
 use oxc_codegen::{Codegen, CodegenOptions, IndentChar};
+#[cfg(feature = "ts-export")]
 use oxc_parser::Source;
+#[cfg(feature = "ts-export")]
 use oxc_semantic::SemanticBuilder;
+#[cfg(feature = "ts-export")]
 use oxc_span::SourceType;
+#[cfg(feature = "ts-export")]
 use oxc_transformer::{TransformOptions, Transformer};
 
 use crate::FileError;
@@ -42,6 +50,7 @@ fn script_ts_lang(attrs: &[SfcAttr]) -> Option<&str> {
         .filter(|v| is_typescript_lang(v))
 }
 
+#[cfg(feature = "ts-export")]
 fn is_nanatype_vue_import(stmt: &Statement<'_>) -> bool {
     let Statement::ImportDeclaration(decl) = stmt else {
         return false;
@@ -49,6 +58,7 @@ fn is_nanatype_vue_import(stmt: &Statement<'_>) -> bool {
     decl.source.value == "@nanatype/vue"
 }
 
+#[cfg(feature = "ts-export")]
 fn format_diagnostics<D: std::fmt::Display>(
     file: &str,
     diagnostics: impl IntoIterator<Item = D>,
@@ -62,6 +72,7 @@ fn format_diagnostics<D: std::fmt::Display>(
 }
 
 /// Strip TypeScript syntax from a `<script setup lang="ts">` body into clean JS.
+#[cfg(feature = "ts-export")]
 pub fn strip_typescript_script(
     file: &str,
     code: &str,
@@ -111,6 +122,18 @@ pub fn strip_typescript_script(
     Ok(codegen.code)
 }
 
+#[cfg(not(feature = "ts-export"))]
+pub fn strip_typescript_script(
+    file: &str,
+    _code: &str,
+    _is_tsx: bool,
+) -> Result<String, FileError> {
+    Err(FileError::Io(format!(
+        "{file}: TypeScript transpilation requires the `ts-export` feature on `nanatype-theme`"
+    )))
+}
+
+#[cfg(feature = "ts-export")]
 fn rebuild_script_open_tag(attrs: &[SfcAttr]) -> String {
     let mut parts = Vec::with_capacity(attrs.len());
     for attr in attrs {
@@ -141,24 +164,35 @@ pub fn strip_sfc_typescript(file: &str, sfc_source: &str) -> Result<String, File
         return Ok(sfc_source.to_owned());
     };
 
-    let is_tsx = lang.trim().eq_ignore_ascii_case("tsx");
-    let raw_script = &sfc_source[block.open_end..block.content_end];
-    let stripped_js = strip_typescript_script(file, raw_script, is_tsx)?;
-
-    let mut out = String::with_capacity(sfc_source.len());
-    out.push_str(&sfc_source[..block.tag_start]);
-    out.push_str(&rebuild_script_open_tag(&block.attrs));
-    let trimmed = stripped_js.trim();
-    if !trimmed.is_empty() {
-        out.push('\n');
-        out.push_str(trimmed);
+    #[cfg(not(feature = "ts-export"))]
+    {
+        let _ = lang;
+        return Err(FileError::Io(format!(
+            "{file}: `<script lang=\"{lang}\">` requires the `ts-export` feature on `nanatype-theme` to strip TypeScript before packaging"
+        )));
     }
-    out.push('\n');
-    out.push_str(&sfc_source[block.content_end..]);
-    Ok(out)
+
+    #[cfg(feature = "ts-export")]
+    {
+        let is_tsx = lang.trim().eq_ignore_ascii_case("tsx");
+        let raw_script = &sfc_source[block.open_end..block.content_end];
+        let stripped_js = strip_typescript_script(file, raw_script, is_tsx)?;
+
+        let mut out = String::with_capacity(sfc_source.len());
+        out.push_str(&sfc_source[..block.tag_start]);
+        out.push_str(&rebuild_script_open_tag(&block.attrs));
+        let trimmed = stripped_js.trim();
+        if !trimmed.is_empty() {
+            out.push('\n');
+            out.push_str(trimmed);
+        }
+        out.push('\n');
+        out.push_str(&sfc_source[block.content_end..]);
+        Ok(out)
+    }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "ts-export"))]
 mod tests {
     use super::*;
     use crate::vue_sfc::{ScriptArtifact, ScriptPolicy, compile_sfc, compile_sfc_with_policy};
