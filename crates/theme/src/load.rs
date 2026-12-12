@@ -432,6 +432,13 @@ fn standalone_manifest_inner(skin: &Skin, include_meta: bool) -> Result<Table, t
     if let Some(Value::Table(dialogue)) = table.get_mut("dialogue") {
         prune_responsive(dialogue);
     }
+    if let Some(kit) = &resolved.skin_kit
+        && let Ok(kit_val) = Value::try_from(kit)
+    {
+        let mut skin_tbl = Table::new();
+        skin_tbl.insert("kit".into(), kit_val);
+        table.insert("skin".into(), Value::Table(skin_tbl));
+    }
     prune(&mut table, &DEFAULT_TABLE);
     Ok(table)
 }
@@ -453,9 +460,14 @@ fn unknown_keys(raw: &Table, known: &Table, prefix: &str, out: &mut Vec<SkinDiag
         } else {
             format!("{prefix}.{key}")
         };
-        if prefix.is_empty() && matches!(key.as_str(), "design_system" | "templates") {
-            // Schema 4 `design_system` and `templates` deserialize strictly into typed IR structs
-            // where omitted optional fields are skipped in `known`; skipping table-diff avoids
+        if prefix.is_empty()
+            && matches!(
+                key.as_str(),
+                "design_system" | "templates" | "skin" | "components"
+            )
+        {
+            // Schema 4 `design_system`, `templates`, `skin`, and `components` are parsed and
+            // validated directly into typed IR structs; skipping table-diff avoids
             // false-positive warnings on optional fields.
             continue;
         }
@@ -604,6 +616,9 @@ fn load_impl(
         }),
         _ => None,
     };
+    let parsed_skin_kit = crate::skin_kit::extract_skin_kit_table(&mut merged, &mut diagnostics);
+    let explicit_components =
+        crate::skin_kit::extract_components_table(&mut merged, &mut diagnostics);
     let template_bindings = match crate::template::prepare_template_tables(&mut merged, MANIFEST) {
         Ok(b) => b,
         Err(mut errors) => {
@@ -651,6 +666,19 @@ fn load_impl(
             )),
         }
     }
+    let effective_ds = skin
+        .design_system
+        .clone()
+        .unwrap_or_else(|| crate::lower::lower_design_system(&skin));
+    crate::skin_kit::resolve_skin_kit_for_load(
+        &mut skin,
+        parsed_skin_kit,
+        explicit_components,
+        &chain,
+        &effective_ds,
+        resolver,
+        &mut diagnostics,
+    );
     if let Ok(Value::Table(known)) = Value::try_from(&skin) {
         let mut raw = raw.clone();
         if let Some(Value::Table(dialogue)) = raw.get_mut("dialogue") {
@@ -879,6 +907,14 @@ pub(crate) fn validate_values(skin: &Skin, app_version: &str, out: &mut Vec<Skin
 
     if let Some(ds) = &skin.design_system {
         ds.validate(out);
+    }
+    for (comp, style) in &skin.provided_components {
+        crate::skin_kit::validate_component_style(*comp, style, out);
+    }
+    for (comp, style) in &skin.components {
+        if !skin.provided_components.contains_key(comp) {
+            crate::skin_kit::validate_component_style(*comp, style, out);
+        }
     }
     if skin.templates.len() > crate::MAX_TEMPLATES_PER_PACKAGE {
         out.push(SkinDiagnostic::error(

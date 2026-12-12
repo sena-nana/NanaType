@@ -103,6 +103,13 @@ pub use load::{
     standalone_manifest,
 };
 pub use manifest::*;
+mod skin_kit;
+pub use skin_kit::{
+    KitComponent, KitComponentStyle, KitDensity, KitDensityPatch, KitLayoutHints, KitTextSlot,
+    KitVariant, KitVariantPatch, SKIN_KIT_VERSION, STANDARD_VARIANTS, SkinKitConfig,
+    SkinTemplateCompat, all_base_kit_components, check_skin_template_compat,
+    resolve_base_kit_component, validate_override_params,
+};
 pub use registry::{
     DEFAULT_SKIN, InstallOutcome, SkinEntry, SkinRegistry, TemplateBundleEntry, builtin_dir,
 };

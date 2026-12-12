@@ -2020,6 +2020,15 @@ pub struct Skin {
     /// The param values this skin currently shows (defaults after load).
     #[serde(skip)]
     pub param_values: std::sync::Arc<BTreeMap<String, crate::Resolved>>,
+    /// Skin Kit v1 configuration (`[skin.kit]`).
+    #[serde(skip)]
+    pub skin_kit: Option<crate::SkinKitConfig>,
+    /// Explicit Skin Kit component overrides (`[components.<snake_case_name>]`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub components: BTreeMap<crate::KitComponent, crate::KitComponentStyle>,
+    /// Resolved Skin Kit components (only explicitly imported, overridden, or inherited).
+    #[serde(skip)]
+    pub provided_components: BTreeMap<crate::KitComponent, crate::KitComponentStyle>,
 }
 
 impl Skin {
@@ -2029,6 +2038,18 @@ impl Skin {
         } else {
             &self.resolved_design_system
         }
+    }
+
+    pub fn kit_component(&self, component: crate::KitComponent) -> Option<&crate::KitComponentStyle> {
+        self.provided_components.get(&component)
+    }
+
+    pub fn has_kit_component(&self, component: crate::KitComponent) -> bool {
+        self.provided_components.contains_key(&component)
+    }
+
+    pub fn provided_kit_components(&self) -> &BTreeMap<crate::KitComponent, crate::KitComponentStyle> {
+        &self.provided_components
     }
 
     pub fn template_override_explicit(&self, template_id: &str) -> Option<&crate::TemplateSpec> {
@@ -2051,6 +2072,14 @@ impl Skin {
         }
         for tmpl in self.templates.values() {
             refs.extend(tmpl.material_references());
+        }
+        for style in self.provided_components.values() {
+            refs.extend(style.material_references());
+        }
+        for (comp, style) in &self.components {
+            if !self.provided_components.contains_key(comp) {
+                refs.extend(style.material_references());
+            }
         }
         if let Some(name) = &self.dialogue.reveal.entrance.material {
             refs.push(("dialogue.reveal.entrance.material", name.as_str()));
@@ -2312,6 +2341,14 @@ impl Skin {
         }
         for tmpl in self.templates.values() {
             out.extend(tmpl.referenced_files());
+        }
+        for style in self.provided_components.values() {
+            out.extend(style.referenced_files());
+        }
+        for (comp, style) in &self.components {
+            if !self.provided_components.contains_key(comp) {
+                out.extend(style.referenced_files());
+            }
         }
         out
     }

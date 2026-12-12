@@ -1,0 +1,1853 @@
+//! Skin Kit v1 contract, base-kit resolution, and compatibility validation.
+//!
+//! Skin Kit v1 defines the 13 medium-granularity UI components (`NanaFrame`
+//! through `NanaCanvas`), density/variant patching, `[skin.kit]` imports, and
+//! `[components.<snake_case_name>]` overrides in `skin.toml`.
+//!
+//! A skin ONLY provides a component when it explicitly defines
+//! `[components.<name>]`, explicitly names it in `[skin.kit].import`, or
+//! inherits it from a parent skin (`meta.base`). Missing components are NEVER
+//! silently populated onto a skin.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+
+use nanatype_model::Rgba8;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use toml::{Table, Value};
+
+use crate::design_system::{
+    DesignSystem, SurfaceSpec, TextRole, TextStyleSpec, ThemeColor, valid_role_id,
+};
+use crate::load::{
+    BaseResolver, SkinDiagnostic, check_borders, check_decor, check_shape, deep_merge,
+};
+use crate::manifest::{ColorRole, FileKind, ShapeSpec, Skin};
+use crate::params::{ParamSpec, ParamType};
+
+/// Current Skin Kit contract version.
+pub const SKIN_KIT_VERSION: u32 = 1;
+
+/// Canonical base-kit import source identifier.
+pub const BASE_KIT_SOURCE: &str = "nanatype.base";
+
+const MAX_IMPORT_DEPTH: usize = 8;
+
+/// Standard variant names supported across Skin Kit components.
+pub const STANDARD_VARIANTS: [&str; 6] = [
+    "default",
+    "muted",
+    "accent",
+    "warning",
+    "danger",
+    "subtle",
+];
+
+/// Locked set of 13 medium-granularity Skin Kit v1 components.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum KitComponent {
+    // Atomic / Container
+    NanaFrame,
+    NanaPanel,
+    NanaCard,
+    NanaBadge,
+    NanaProgress,
+    NanaDivider,
+    NanaAvatar,
+    // Composite
+    NanaHeader,
+    NanaListItem,
+    NanaAlert,
+    NanaStat,
+    // Specialized primitives
+    NanaDialogue,
+    NanaCanvas,
+}
+
+impl KitComponent {
+    /// All 13 Skin Kit v1 components in canonical order.
+    pub const ALL: [Self; 13] = [
+        Self::NanaFrame,
+        Self::NanaPanel,
+        Self::NanaCard,
+        Self::NanaBadge,
+        Self::NanaProgress,
+        Self::NanaDivider,
+        Self::NanaAvatar,
+        Self::NanaHeader,
+        Self::NanaListItem,
+        Self::NanaAlert,
+        Self::NanaStat,
+        Self::NanaDialogue,
+        Self::NanaCanvas,
+    ];
+
+    /// Canonical `snake_case` name used in `skin.toml` (`[components.<name>]` and `[skin.kit].import`).
+    pub const fn snake_case_name(self) -> &'static str {
+        match self {
+            Self::NanaFrame => "nana_frame",
+            Self::NanaPanel => "nana_panel",
+            Self::NanaCard => "nana_card",
+            Self::NanaBadge => "nana_badge",
+            Self::NanaProgress => "nana_progress",
+            Self::NanaDivider => "nana_divider",
+            Self::NanaAvatar => "nana_avatar",
+            Self::NanaHeader => "nana_header",
+            Self::NanaListItem => "nana_list_item",
+            Self::NanaAlert => "nana_alert",
+            Self::NanaStat => "nana_stat",
+            Self::NanaDialogue => "nana_dialogue",
+            Self::NanaCanvas => "nana_canvas",
+        }
+    }
+
+    /// Canonical `PascalCase` tag name used in Vue SFC templates (`<NanaCard>`).
+    pub const fn pascal_case_name(self) -> &'static str {
+        match self {
+            Self::NanaFrame => "NanaFrame",
+            Self::NanaPanel => "NanaPanel",
+            Self::NanaCard => "NanaCard",
+            Self::NanaBadge => "NanaBadge",
+            Self::NanaProgress => "NanaProgress",
+            Self::NanaDivider => "NanaDivider",
+            Self::NanaAvatar => "NanaAvatar",
+            Self::NanaHeader => "NanaHeader",
+            Self::NanaListItem => "NanaListItem",
+            Self::NanaAlert => "NanaAlert",
+            Self::NanaStat => "NanaStat",
+            Self::NanaDialogue => "NanaDialogue",
+            Self::NanaCanvas => "NanaCanvas",
+        }
+    }
+
+    /// Parse a `snake_case` component name (e.g. `"nana_card"`).
+    pub fn from_snake_case(raw: &str) -> Option<Self> {
+        let trimmed = raw.trim();
+        Self::ALL
+            .into_iter()
+            .find(|c| c.snake_case_name() == trimmed)
+    }
+
+    /// Parse a `PascalCase` component tag name (e.g. `"NanaCard"`).
+    pub fn from_pascal_case(raw: &str) -> Option<Self> {
+        let trimmed = raw.trim();
+        Self::ALL
+            .into_iter()
+            .find(|c| c.pascal_case_name() == trimmed)
+    }
+
+    /// Parse either `snake_case` or `PascalCase` component name.
+    pub fn parse(raw: &str) -> Option<Self> {
+        Self::from_snake_case(raw).or_else(|| Self::from_pascal_case(raw))
+    }
+
+    /// Whether this component is an atomic/container primitive.
+    pub const fn is_atomic(self) -> bool {
+        matches!(
+            self,
+            Self::NanaFrame
+                | Self::NanaPanel
+                | Self::NanaCard
+                | Self::NanaBadge
+                | Self::NanaProgress
+                | Self::NanaDivider
+                | Self::NanaAvatar
+        )
+    }
+
+    /// Whether this component is a composite component.
+    pub const fn is_composite(self) -> bool {
+        matches!(
+            self,
+            Self::NanaHeader | Self::NanaListItem | Self::NanaAlert | Self::NanaStat
+        )
+    }
+
+    /// Whether this component is a specialized primitive.
+    pub const fn is_specialized(self) -> bool {
+        matches!(self, Self::NanaDialogue | Self::NanaCanvas)
+    }
+}
+
+impl fmt::Display for KitComponent {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.snake_case_name())
+    }
+}
+
+impl Serialize for KitComponent {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.snake_case_name())
+    }
+}
+
+impl<'de> Deserialize<'de> for KitComponent {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = String::deserialize(deserializer)?;
+        Self::parse(&raw).ok_or_else(|| {
+            serde::de::Error::custom(format!(
+                "unknown Skin Kit component `{raw}` (expected one of {})",
+                Self::ALL
+                    .iter()
+                    .map(|c| c.snake_case_name())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ))
+        })
+    }
+}
+
+/// Density presets for Skin Kit components.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum KitDensity {
+    Compact,
+    #[default]
+    Normal,
+    Roomy,
+}
+
+impl KitDensity {
+    pub const ALL: [Self; 3] = [Self::Compact, Self::Normal, Self::Roomy];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Compact => "compact",
+            Self::Normal => "normal",
+            Self::Roomy => "roomy",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim() {
+            "compact" => Some(Self::Compact),
+            "normal" => Some(Self::Normal),
+            "roomy" => Some(Self::Roomy),
+            _ => None,
+        }
+    }
+}
+
+impl fmt::Display for KitDensity {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// Standard visual variants aligned across `@scene-engine` and `@vue-compiler`.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum KitVariant {
+    #[default]
+    Default,
+    Muted,
+    Accent,
+    Warning,
+    Danger,
+    Subtle,
+}
+
+impl KitVariant {
+    pub const ALL: [Self; 6] = [
+        Self::Default,
+        Self::Muted,
+        Self::Accent,
+        Self::Warning,
+        Self::Danger,
+        Self::Subtle,
+    ];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Default => "default",
+            Self::Muted => "muted",
+            Self::Accent => "accent",
+            Self::Warning => "warning",
+            Self::Danger => "danger",
+            Self::Subtle => "subtle",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim() {
+            "default" => Some(Self::Default),
+            "muted" => Some(Self::Muted),
+            "accent" => Some(Self::Accent),
+            "warning" => Some(Self::Warning),
+            "danger" => Some(Self::Danger),
+            "subtle" => Some(Self::Subtle),
+            _ => None,
+        }
+    }
+}
+
+impl fmt::Display for KitVariant {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// Optional text role or explicit style override for a component text slot (`heading`, `body`, `meta`).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct KitTextSlot {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub role: Option<TextRole>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub style: Option<TextStyleSpec>,
+}
+
+impl KitTextSlot {
+    pub fn from_role(role: TextRole) -> Self {
+        Self {
+            role: Some(role),
+            style: None,
+        }
+    }
+
+    pub fn from_style(style: TextStyleSpec) -> Self {
+        Self {
+            role: None,
+            style: Some(style),
+        }
+    }
+
+    /// Resolve this slot against a [`DesignSystem`], falling back to `default_role`.
+    pub fn resolve(&self, ds: &DesignSystem, default_role: TextRole) -> TextStyleSpec {
+        if let Some(style) = &self.style {
+            return style.clone();
+        }
+        let role = self.role.as_ref().unwrap_or(&default_role);
+        ds.resolve_text_style(role)
+            .cloned()
+            .unwrap_or_else(|| {
+                ds.resolve_text_style(&default_role)
+                    .cloned()
+                    .unwrap_or_default()
+            })
+    }
+}
+
+/// Layout bounds, padding, and spacing hints for a Skin Kit component.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct KitLayoutHints {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min_width: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_width: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min_height: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_height: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub padding: Option<[f32; 4]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gap: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub item_gap: Option<f32>,
+}
+
+/// Visual patch applied by a component variant (`default`, `muted`, `accent`, `warning`, `danger`, `subtle`, or custom).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct KitVariantPatch {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<ThemeColor>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub border_color: Option<ThemeColor>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub border_width: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub glow: Option<ThemeColor>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub heading_color: Option<ThemeColor>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub body_color: Option<ThemeColor>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub meta_color: Option<ThemeColor>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub opacity: Option<f32>,
+}
+
+/// Safe padding/spacing adjustments for a [`KitDensity`] without overriding caller width/height.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct KitDensityPatch {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub padding: Option<[f32; 4]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub padding_scale: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gap: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub item_gap: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spacing_scale: Option<f32>,
+}
+
+/// Complete style specification for a Skin Kit v1 component.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct KitComponentStyle {
+    pub surface: SurfaceSpec,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub heading: Option<KitTextSlot>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub body: Option<KitTextSlot>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub meta: Option<KitTextSlot>,
+    #[serde(default)]
+    pub layout: KitLayoutHints,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub variants: BTreeMap<String, KitVariantPatch>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub density: BTreeMap<KitDensity, KitDensityPatch>,
+}
+
+impl KitComponentStyle {
+    /// Return a copy of this style with a named variant patch applied (if declared).
+    pub fn apply_variant(&self, variant: &str) -> Self {
+        let mut out = self.clone();
+        let Some(patch) = self.variants.get(variant) else {
+            return out;
+        };
+        if let Some(color) = patch.color {
+            out.surface.color = color;
+        }
+        if let Some(border_color) = patch.border_color {
+            out.surface.border_color = border_color;
+        }
+        if let Some(border_width) = patch.border_width {
+            out.surface.border_width = border_width;
+        }
+        if let Some(glow) = patch.glow {
+            out.surface.glow = Some(glow);
+        }
+        apply_slot_color(&mut out.heading, patch.heading_color, TextRole::Heading);
+        apply_slot_color(&mut out.body, patch.body_color, TextRole::Body);
+        apply_slot_color(&mut out.meta, patch.meta_color, TextRole::Meta);
+        if let Some(opacity) = patch.opacity {
+            for slot in [&mut out.heading, &mut out.body, &mut out.meta]
+                .into_iter()
+                .flatten()
+            {
+                if let Some(style) = &mut slot.style {
+                    style.opacity = (style.opacity * opacity).clamp(0.0, 1.0);
+                }
+            }
+        }
+        out
+    }
+
+    /// Return a copy of this style with safe padding/spacing density adjustments applied.
+    ///
+    /// Caller width/height bounds (`min_width`, `max_width`, `min_height`, `max_height`)
+    /// are never modified by density patches.
+    pub fn apply_density(&self, density: KitDensity) -> Self {
+        let mut out = self.clone();
+        let Some(patch) = self.density.get(&density) else {
+            return out;
+        };
+        if let Some(padding) = patch.padding {
+            out.surface.padding = padding;
+            out.layout.padding = Some(padding);
+        } else if let Some(scale) = patch.padding_scale {
+            let s = scale.max(0.0);
+            out.surface.padding = out.surface.padding.map(|v| v * s);
+            if let Some(pad) = &mut out.layout.padding {
+                *pad = pad.map(|v| v * s);
+            }
+        }
+        if let Some(gap) = patch.gap {
+            out.layout.gap = Some(gap);
+        } else if let Some(scale) = patch.spacing_scale {
+            let s = scale.max(0.0);
+            if let Some(gap) = &mut out.layout.gap {
+                *gap *= s;
+            }
+        }
+        if let Some(item_gap) = patch.item_gap {
+            out.layout.item_gap = Some(item_gap);
+        } else if let Some(scale) = patch.spacing_scale {
+            let s = scale.max(0.0);
+            if let Some(item_gap) = &mut out.layout.item_gap {
+                *item_gap *= s;
+            }
+        }
+        out
+    }
+
+    /// Resolve a component style with optional variant and density patches applied.
+    pub fn resolve(&self, variant: Option<&str>, density: Option<KitDensity>) -> Self {
+        let styled = match variant {
+            Some(v) => self.apply_variant(v),
+            None => self.clone(),
+        };
+        match density {
+            Some(d) => styled.apply_density(d),
+            None => styled,
+        }
+    }
+
+    /// Files referenced by this component's surface (`frame`, `decor`).
+    pub fn referenced_files(&self) -> Vec<(&'static str, &str, FileKind)> {
+        let mut out = Vec::new();
+        if let Some(frame) = &self.surface.frame {
+            out.push((
+                "components.surface.frame",
+                frame.image.as_str(),
+                FileKind::NineSlice(frame.slice),
+            ));
+        }
+        for dec in &self.surface.decor {
+            if let Some(image) = &dec.image {
+                out.push(("components.surface.decor.image", image.as_str(), FileKind::Image));
+            }
+        }
+        out
+    }
+
+    /// Materials referenced by this component's surface or text slots.
+    pub fn material_references(&self) -> Vec<(&'static str, &str)> {
+        let mut refs = Vec::new();
+        if let Some(m) = &self.surface.shape.material {
+            refs.push(("components.surface.material", m.as_str()));
+        }
+        if let Some(m) = &self.surface.shape.border_material {
+            refs.push(("components.surface.border_material", m.as_str()));
+        }
+        for dec in &self.surface.decor {
+            if let Some(m) = &dec.shape.material {
+                refs.push(("components.surface.decor.material", m.as_str()));
+            }
+            if let Some(m) = &dec.shape.border_material {
+                refs.push(("components.surface.decor.border_material", m.as_str()));
+            }
+        }
+        for slot in [&self.heading, &self.body, &self.meta].into_iter().flatten() {
+            if let Some(style) = &slot.style
+                && let Some(m) = &style.material
+            {
+                refs.push(("components.text.material", m.as_str()));
+            }
+        }
+        refs
+    }
+}
+
+fn apply_slot_color(slot: &mut Option<KitTextSlot>, color: Option<ThemeColor>, default_role: TextRole) {
+    let Some(color) = color else { return };
+    match slot {
+        Some(existing) => match &mut existing.style {
+            Some(style) => style.color = color,
+            None => {
+                existing.style = Some(TextStyleSpec {
+                    color,
+                    ..TextStyleSpec::default()
+                });
+            }
+        },
+        None => {
+            *slot = Some(KitTextSlot {
+                role: Some(default_role),
+                style: Some(TextStyleSpec {
+                    color,
+                    ..TextStyleSpec::default()
+                }),
+            });
+        }
+    }
+}
+
+/// `[skin.kit]` configuration parsed from `skin.toml`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SkinKitConfig {
+    pub version: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub import_from: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub import: Vec<KitComponent>,
+}
+
+impl Default for SkinKitConfig {
+    fn default() -> Self {
+        Self {
+            version: SKIN_KIT_VERSION,
+            import_from: None,
+            import: Vec::new(),
+        }
+    }
+}
+
+/// Result of strict Skin Kit compatibility verification between a [`Skin`] and a template.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SkinTemplateCompat {
+    pub compatible: bool,
+    pub missing_components: Vec<KitComponent>,
+    /// `(found_version, expected_version)` when `[skin.kit].version != SKIN_KIT_VERSION`.
+    pub kit_version_mismatch: Option<(u32, u32)>,
+    pub reasons: Vec<String>,
+}
+
+fn standard_variants() -> BTreeMap<String, KitVariantPatch> {
+    let mut map = BTreeMap::new();
+    map.insert(KitVariant::Default.as_str().into(), KitVariantPatch::default());
+    map.insert(
+        KitVariant::Muted.as_str().into(),
+        KitVariantPatch {
+            color: Some(ThemeColor::SurfaceSubtle),
+            heading_color: Some(ThemeColor::TextMuted),
+            body_color: Some(ThemeColor::TextMuted),
+            meta_color: Some(ThemeColor::TextMuted),
+            ..KitVariantPatch::default()
+        },
+    );
+    map.insert(
+        KitVariant::Accent.as_str().into(),
+        KitVariantPatch {
+            color: Some(ThemeColor::Legacy(ColorRole::Accent)),
+            border_color: Some(ThemeColor::Legacy(ColorRole::Accent)),
+            heading_color: Some(ThemeColor::TextOnAccent),
+            body_color: Some(ThemeColor::TextOnAccent),
+            meta_color: Some(ThemeColor::TextOnAccent),
+            ..KitVariantPatch::default()
+        },
+    );
+    map.insert(
+        KitVariant::Warning.as_str().into(),
+        KitVariantPatch {
+            color: Some(ThemeColor::SurfaceAlt),
+            border_color: Some(ThemeColor::Warning),
+            border_width: Some(1.5),
+            heading_color: Some(ThemeColor::Warning),
+            ..KitVariantPatch::default()
+        },
+    );
+    map.insert(
+        KitVariant::Danger.as_str().into(),
+        KitVariantPatch {
+            color: Some(ThemeColor::SurfaceAlt),
+            border_color: Some(ThemeColor::Danger),
+            border_width: Some(1.5),
+            heading_color: Some(ThemeColor::Danger),
+            ..KitVariantPatch::default()
+        },
+    );
+    map.insert(
+        KitVariant::Subtle.as_str().into(),
+        KitVariantPatch {
+            color: Some(ThemeColor::SurfaceSubtle),
+            border_width: Some(0.0),
+            opacity: Some(0.92),
+            ..KitVariantPatch::default()
+        },
+    );
+    map
+}
+
+fn standard_densities() -> BTreeMap<KitDensity, KitDensityPatch> {
+    let mut map = BTreeMap::new();
+    map.insert(
+        KitDensity::Compact,
+        KitDensityPatch {
+            padding_scale: Some(0.75),
+            spacing_scale: Some(0.75),
+            ..KitDensityPatch::default()
+        },
+    );
+    map.insert(
+        KitDensity::Normal,
+        KitDensityPatch {
+            padding_scale: Some(1.0),
+            spacing_scale: Some(1.0),
+            ..KitDensityPatch::default()
+        },
+    );
+    map.insert(
+        KitDensity::Roomy,
+        KitDensityPatch {
+            padding_scale: Some(1.25),
+            spacing_scale: Some(1.25),
+            ..KitDensityPatch::default()
+        },
+    );
+    map
+}
+
+/// Derive a canonical base-kit [`KitComponentStyle`] for `component` from `ds`.
+///
+/// Note: This is an explicit resolver used when `[skin.kit].import` or
+/// `[components.<name>]` resolves against `nanatype.base`. It is NEVER
+/// silently populated onto skins that did not declare or inherit the component.
+pub fn resolve_base_kit_component(ds: &DesignSystem, component: KitComponent) -> KitComponentStyle {
+    let variants = standard_variants();
+    let density = standard_densities();
+
+    match component {
+        KitComponent::NanaFrame => KitComponentStyle {
+            surface: ds.surfaces.primary.clone(),
+            heading: Some(KitTextSlot::from_role(TextRole::Heading)),
+            body: Some(KitTextSlot::from_role(TextRole::Body)),
+            meta: Some(KitTextSlot::from_role(TextRole::Meta)),
+            layout: KitLayoutHints {
+                padding: Some(ds.surfaces.primary.padding),
+                gap: Some(ds.spacing.md),
+                item_gap: Some(ds.spacing.sm),
+                ..KitLayoutHints::default()
+            },
+            variants,
+            density,
+        },
+        KitComponent::NanaPanel => KitComponentStyle {
+            surface: ds.surfaces.panel.clone(),
+            heading: Some(KitTextSlot::from_role(TextRole::Heading)),
+            body: Some(KitTextSlot::from_role(TextRole::Body)),
+            meta: Some(KitTextSlot::from_role(TextRole::Meta)),
+            layout: KitLayoutHints {
+                padding: Some(ds.surfaces.panel.padding),
+                gap: Some(ds.spacing.md),
+                item_gap: Some(ds.spacing.sm),
+                ..KitLayoutHints::default()
+            },
+            variants,
+            density,
+        },
+        KitComponent::NanaCard => KitComponentStyle {
+            surface: ds.surfaces.card.clone(),
+            heading: Some(KitTextSlot::from_role(TextRole::Heading)),
+            body: Some(KitTextSlot::from_role(TextRole::Body)),
+            meta: Some(KitTextSlot::from_role(TextRole::Meta)),
+            layout: KitLayoutHints {
+                padding: Some(ds.surfaces.card.padding),
+                gap: Some(ds.spacing.sm),
+                item_gap: Some(ds.spacing.xs),
+                ..KitLayoutHints::default()
+            },
+            variants,
+            density,
+        },
+        KitComponent::NanaBadge => KitComponentStyle {
+            surface: ds.surfaces.pill.clone(),
+            heading: None,
+            body: Some(KitTextSlot::from_role(TextRole::Caption)),
+            meta: Some(KitTextSlot::from_role(TextRole::Meta)),
+            layout: KitLayoutHints {
+                padding: Some(ds.surfaces.pill.padding),
+                gap: Some(ds.spacing.xs),
+                ..KitLayoutHints::default()
+            },
+            variants,
+            density,
+        },
+        KitComponent::NanaProgress => KitComponentStyle {
+            surface: ds.surfaces.track.clone(),
+            heading: None,
+            body: None,
+            meta: Some(KitTextSlot::from_role(TextRole::Meta)),
+            layout: KitLayoutHints {
+                min_height: Some(6.0),
+                gap: Some(ds.spacing.xs),
+                ..KitLayoutHints::default()
+            },
+            variants,
+            density,
+        },
+        KitComponent::NanaDivider => KitComponentStyle {
+            surface: SurfaceSpec {
+                color: ThemeColor::Legacy(ColorRole::Border),
+                border_color: ThemeColor::Rgba(Rgba8::TRANSPARENT),
+                border_width: 0.0,
+                radius: 0.0,
+                padding: [0.0; 4],
+                ..SurfaceSpec::default()
+            },
+            heading: None,
+            body: None,
+            meta: None,
+            layout: KitLayoutHints {
+                min_height: Some(1.0),
+                gap: Some(ds.spacing.sm),
+                ..KitLayoutHints::default()
+            },
+            variants,
+            density,
+        },
+        KitComponent::NanaAvatar => KitComponentStyle {
+            surface: SurfaceSpec {
+                color: ThemeColor::SurfaceSubtle,
+                border_color: ThemeColor::Legacy(ColorRole::Accent),
+                border_width: 1.5,
+                radius: 999.0,
+                padding: [0.0; 4],
+                ..SurfaceSpec::default()
+            },
+            heading: None,
+            body: None,
+            meta: Some(KitTextSlot::from_role(TextRole::Meta)),
+            layout: KitLayoutHints {
+                min_width: Some(24.0),
+                min_height: Some(24.0),
+                ..KitLayoutHints::default()
+            },
+            variants,
+            density,
+        },
+        KitComponent::NanaHeader => {
+            let padding = [ds.spacing.xs, 0.0, ds.spacing.sm, 0.0];
+            KitComponentStyle {
+                surface: SurfaceSpec {
+                    color: ThemeColor::Rgba(Rgba8::TRANSPARENT),
+                    border_color: ThemeColor::Legacy(ColorRole::Border),
+                    border_width: 0.0,
+                    radius: 0.0,
+                    padding,
+                    ..SurfaceSpec::default()
+                },
+                heading: Some(KitTextSlot::from_role(TextRole::Heading)),
+                body: Some(KitTextSlot::from_role(TextRole::Caption)),
+                meta: Some(KitTextSlot::from_role(TextRole::Meta)),
+                layout: KitLayoutHints {
+                    padding: Some(padding),
+                    gap: Some(ds.spacing.sm),
+                    item_gap: Some(ds.spacing.xs),
+                    ..KitLayoutHints::default()
+                },
+                variants,
+                density,
+            }
+        }
+        KitComponent::NanaListItem => {
+            let padding = [ds.spacing.sm, ds.spacing.md, ds.spacing.sm, ds.spacing.md];
+            KitComponentStyle {
+                surface: SurfaceSpec {
+                    radius: ds.spacing.radius_sm,
+                    padding,
+                    ..ds.surfaces.card.clone()
+                },
+                heading: Some(KitTextSlot::from_role(TextRole::Heading)),
+                body: Some(KitTextSlot::from_role(TextRole::Body)),
+                meta: Some(KitTextSlot::from_role(TextRole::Meta)),
+                layout: KitLayoutHints {
+                    padding: Some(padding),
+                    gap: Some(ds.spacing.sm),
+                    item_gap: Some(ds.spacing.xs),
+                    ..KitLayoutHints::default()
+                },
+                variants,
+                density,
+            }
+        }
+        KitComponent::NanaAlert => {
+            let padding = [ds.spacing.sm, ds.spacing.md, ds.spacing.sm, ds.spacing.md];
+            KitComponentStyle {
+                surface: SurfaceSpec {
+                    color: ThemeColor::SurfaceAlt,
+                    border_color: ThemeColor::Legacy(ColorRole::Accent),
+                    border_width: 1.5,
+                    radius: ds.spacing.radius_md,
+                    padding,
+                    ..ds.surfaces.card.clone()
+                },
+                heading: Some(KitTextSlot::from_role(TextRole::Heading)),
+                body: Some(KitTextSlot::from_role(TextRole::Body)),
+                meta: Some(KitTextSlot::from_role(TextRole::Meta)),
+                layout: KitLayoutHints {
+                    padding: Some(padding),
+                    gap: Some(ds.spacing.xs),
+                    item_gap: Some(ds.spacing.xs),
+                    ..KitLayoutHints::default()
+                },
+                variants,
+                density,
+            }
+        }
+        KitComponent::NanaStat => KitComponentStyle {
+            surface: ds.surfaces.card.clone(),
+            heading: Some(KitTextSlot::from_role(TextRole::Heading)),
+            body: Some(KitTextSlot::from_role(TextRole::Caption)),
+            meta: Some(KitTextSlot::from_role(TextRole::Meta)),
+            layout: KitLayoutHints {
+                padding: Some(ds.surfaces.card.padding),
+                gap: Some(ds.spacing.xs),
+                ..KitLayoutHints::default()
+            },
+            variants,
+            density,
+        },
+        KitComponent::NanaDialogue => KitComponentStyle {
+            surface: ds.surfaces.primary.clone(),
+            heading: Some(KitTextSlot::from_role(TextRole::Heading)),
+            body: Some(KitTextSlot::from_role(TextRole::Body)),
+            meta: Some(KitTextSlot::from_role(TextRole::Caption)),
+            layout: KitLayoutHints {
+                padding: Some(ds.surfaces.primary.padding),
+                gap: Some(ds.spacing.sm),
+                item_gap: Some(ds.spacing.xs),
+                ..KitLayoutHints::default()
+            },
+            variants,
+            density,
+        },
+        KitComponent::NanaCanvas => KitComponentStyle {
+            surface: SurfaceSpec {
+                color: ThemeColor::SurfaceSubtle,
+                border_color: ThemeColor::Legacy(ColorRole::Border),
+                border_width: 0.0,
+                radius: ds.spacing.radius_sm,
+                padding: [0.0; 4],
+                ..SurfaceSpec::default()
+            },
+            heading: None,
+            body: None,
+            meta: Some(KitTextSlot::from_role(TextRole::Meta)),
+            layout: KitLayoutHints {
+                padding: Some([0.0; 4]),
+                gap: Some(0.0),
+                ..KitLayoutHints::default()
+            },
+            variants,
+            density,
+        },
+    }
+}
+
+/// Resolve all 13 base-kit component styles from `ds`.
+pub fn all_base_kit_components(ds: &DesignSystem) -> BTreeMap<KitComponent, KitComponentStyle> {
+    KitComponent::ALL
+        .into_iter()
+        .map(|component| (component, resolve_base_kit_component(ds, component)))
+        .collect()
+}
+
+/// Strictly verify whether `skin` satisfies all Skin Kit components used by a template.
+///
+/// Enforces strict zero-fallback compatibility: any used component missing from
+/// `skin.provided_components` sets `compatible = false`.
+pub fn check_skin_template_compat(
+    skin: &Skin,
+    used_components: &[KitComponent],
+) -> SkinTemplateCompat {
+    let mut reasons = Vec::new();
+    let mut kit_version_mismatch = None;
+
+    if let Some(cfg) = &skin.skin_kit
+        && cfg.version != SKIN_KIT_VERSION
+    {
+        kit_version_mismatch = Some((cfg.version, SKIN_KIT_VERSION));
+        reasons.push(format!(
+            "skin kit version {} does not match supported version {}",
+            cfg.version, SKIN_KIT_VERSION
+        ));
+    }
+
+    let unique_used: BTreeSet<KitComponent> = used_components.iter().copied().collect();
+    let mut missing_components = Vec::new();
+    for component in unique_used {
+        if !skin.provided_components.contains_key(&component) {
+            missing_components.push(component);
+        }
+    }
+
+    if !missing_components.is_empty() {
+        let names = missing_components
+            .iter()
+            .map(|c| c.snake_case_name())
+            .collect::<Vec<_>>()
+            .join(", ");
+        reasons.push(format!("skin is missing required kit components: {names}"));
+    }
+
+    let compatible = kit_version_mismatch.is_none() && missing_components.is_empty();
+    SkinTemplateCompat {
+        compatible,
+        missing_components,
+        kit_version_mismatch,
+        reasons,
+    }
+}
+
+/// Validate superset compatibility when a template overrides a base template's params.
+///
+/// Every param in `base_params` must exist in `override_params` with matching [`ParamType`],
+/// and for [`ParamType::Enum`] params, every option `id` in `base_params` must be present
+/// in `override_params`. Extra params and extra enum options are permitted.
+pub fn validate_override_params(
+    base_params: &BTreeMap<String, ParamSpec>,
+    override_params: &BTreeMap<String, ParamSpec>,
+) -> Result<(), Vec<String>> {
+    let mut errors = Vec::new();
+
+    for (id, base_spec) in base_params {
+        let Some(over_spec) = override_params.get(id) else {
+            errors.push(format!("missing required base param `{id}`"));
+            continue;
+        };
+        if over_spec.kind != base_spec.kind {
+            errors.push(format!(
+                "param `{id}` type mismatch: expected `{}`, got `{}`",
+                param_type_name(base_spec.kind),
+                param_type_name(over_spec.kind),
+            ));
+            continue;
+        }
+        if base_spec.kind == ParamType::Enum {
+            let over_options: BTreeSet<&str> =
+                over_spec.options.iter().map(|o| o.id.as_str()).collect();
+            for opt in &base_spec.options {
+                if !over_options.contains(opt.id.as_str()) {
+                    errors.push(format!(
+                        "enum param `{id}` missing required base option `{}`",
+                        opt.id
+                    ));
+                }
+            }
+        }
+    }
+
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors)
+    }
+}
+
+fn param_type_name(kind: ParamType) -> &'static str {
+    match kind {
+        ParamType::Number => "number",
+        ParamType::Color => "color",
+        ParamType::Bool => "bool",
+        ParamType::Enum => "enum",
+        ParamType::Text => "text",
+    }
+}
+
+/// Parse `[skin.kit]` from a raw manifest table, emitting diagnostics for malformed fields.
+pub(crate) fn extract_skin_kit_table(
+    merged: &mut Table,
+    out: &mut Vec<SkinDiagnostic>,
+) -> Option<SkinKitConfig> {
+    let skin_val = merged.remove("skin")?;
+    let Value::Table(mut skin_tbl) = skin_val else {
+        out.push(SkinDiagnostic::error("skin", "`[skin]` must be a table"));
+        return None;
+    };
+    let kit_val = skin_tbl.remove("kit");
+    for extra_key in skin_tbl.keys() {
+        out.push(SkinDiagnostic::warning(
+            format!("skin.{extra_key}"),
+            "unknown field is ignored",
+        ));
+    }
+    let kit_val = kit_val?;
+    let Value::Table(kit_tbl) = kit_val else {
+        out.push(SkinDiagnostic::error(
+            "skin.kit",
+            "`[skin.kit]` must be a table",
+        ));
+        return None;
+    };
+    for extra_key in kit_tbl.keys() {
+        if !matches!(extra_key.as_str(), "version" | "import_from" | "import") {
+            out.push(SkinDiagnostic::warning(
+                format!("skin.kit.{extra_key}"),
+                "unknown field is ignored",
+            ));
+        }
+    }
+    match Value::Table(kit_tbl).try_into::<SkinKitConfig>() {
+        Ok(cfg) => Some(cfg),
+        Err(e) => {
+            out.push(SkinDiagnostic::error("skin.kit", e.to_string().trim().to_owned()));
+            None
+        }
+    }
+}
+
+/// Remove `[components]` from `merged` and validate its top-level component keys.
+pub(crate) fn extract_components_table(
+    merged: &mut Table,
+    out: &mut Vec<SkinDiagnostic>,
+) -> BTreeMap<KitComponent, Table> {
+    let mut parsed = BTreeMap::new();
+    let Some(val) = merged.remove("components") else {
+        return parsed;
+    };
+    let Value::Table(tbl) = val else {
+        out.push(SkinDiagnostic::error(
+            "components",
+            "`[components]` must be a table",
+        ));
+        return parsed;
+    };
+    for (key, value) in tbl {
+        let Some(component) = KitComponent::from_snake_case(&key) else {
+            out.push(SkinDiagnostic::error(
+                format!("components.{key}"),
+                format!("unknown or non-snake_case Skin Kit component `{key}`"),
+            ));
+            continue;
+        };
+        let Value::Table(comp_tbl) = value else {
+            out.push(SkinDiagnostic::error(
+                format!("components.{key}"),
+                format!("`[components.{key}]` must be a table"),
+            ));
+            continue;
+        };
+        parsed.insert(component, comp_tbl);
+    }
+    parsed
+}
+
+/// Resolve `[skin.kit]` and `[components.<name>]` for `skin` without silently adding missing components.
+pub(crate) fn resolve_skin_kit_for_load(
+    skin: &mut Skin,
+    skin_kit: Option<SkinKitConfig>,
+    explicit_components: BTreeMap<KitComponent, Table>,
+    chain: &[Table],
+    effective_ds: &DesignSystem,
+    resolver: &dyn BaseResolver,
+    out: &mut Vec<SkinDiagnostic>,
+) {
+    let mut visited = BTreeSet::new();
+    if !skin.meta.id.is_empty() {
+        visited.insert(skin.meta.id.clone());
+    }
+
+    let mut provided = BTreeMap::new();
+
+    // 1. Replay ancestor layers (excluding `chain[0]` which is the skin itself) from root down
+    //    so inherited `[skin.kit].import` declarations are preserved even if a child overrides
+    //    `[skin.kit].import`.
+    for ancestor in chain.iter().skip(1).rev() {
+        if let Some(cfg) = parse_skin_kit_lenient(ancestor) {
+            resolve_imports_into(
+                &cfg,
+                effective_ds,
+                resolver,
+                &mut visited,
+                &mut provided,
+                out,
+                false,
+            );
+        }
+    }
+
+    // 2. Apply this skin's `[skin.kit]` (or inherited `[skin.kit]` if child omitted it).
+    if let Some(cfg) = &skin_kit {
+        if cfg.version != SKIN_KIT_VERSION {
+            out.push(SkinDiagnostic::error(
+                "skin.kit.version",
+                format!(
+                    "unsupported skin kit version {} (expected {})",
+                    cfg.version, SKIN_KIT_VERSION
+                ),
+            ));
+        }
+        let overwrite_with_source = cfg
+            .import_from
+            .as_deref()
+            .is_some_and(|s| s != BASE_KIT_SOURCE);
+        resolve_imports_into(
+            cfg,
+            effective_ds,
+            resolver,
+            &mut visited,
+            &mut provided,
+            out,
+            overwrite_with_source,
+        );
+    }
+
+    // 3. Merge explicit `[components.<snake_case_name>]` overrides (already deep-merged across `chain`).
+    let mut resolved_overrides = BTreeMap::new();
+    for (component, comp_tbl) in explicit_components {
+        let base_style = provided
+            .get(&component)
+            .cloned()
+            .unwrap_or_else(|| resolve_base_kit_component(effective_ds, component));
+        let Ok(Value::Table(mut merged_tbl)) = Value::try_from(&base_style) else {
+            out.push(SkinDiagnostic::error(
+                format!("components.{}", component.snake_case_name()),
+                "failed to initialize base kit component style",
+            ));
+            continue;
+        };
+        deep_merge(&mut merged_tbl, &comp_tbl);
+        match Value::Table(merged_tbl).try_into::<KitComponentStyle>() {
+            Ok(style) => {
+                provided.insert(component, style.clone());
+                resolved_overrides.insert(component, style);
+            }
+            Err(e) => {
+                out.push(SkinDiagnostic::error(
+                    format!("components.{}", component.snake_case_name()),
+                    e.to_string().trim().to_owned(),
+                ));
+            }
+        }
+    }
+
+    skin.skin_kit = skin_kit;
+    skin.components = resolved_overrides;
+    skin.provided_components = provided;
+}
+
+fn parse_skin_kit_lenient(table: &Table) -> Option<SkinKitConfig> {
+    let kit_val = table.get("skin")?.as_table()?.get("kit")?;
+    kit_val.clone().try_into::<SkinKitConfig>().ok()
+}
+
+fn resolve_imports_into(
+    cfg: &SkinKitConfig,
+    effective_ds: &DesignSystem,
+    resolver: &dyn BaseResolver,
+    visited: &mut BTreeSet<String>,
+    provided: &mut BTreeMap<KitComponent, KitComponentStyle>,
+    out: &mut Vec<SkinDiagnostic>,
+    overwrite_existing: bool,
+) {
+    if cfg.import.is_empty() {
+        if let Some(source) = cfg.import_from.as_deref()
+            && source != BASE_KIT_SOURCE
+            && resolver.base(source).is_none()
+        {
+            out.push(SkinDiagnostic::error(
+                "skin.kit.import_from",
+                format!("skin `{source}` is not installed"),
+            ));
+        }
+        return;
+    }
+
+    let source = cfg.import_from.as_deref().unwrap_or(BASE_KIT_SOURCE);
+    if source == BASE_KIT_SOURCE {
+        for &comp in &cfg.import {
+            if overwrite_existing || !provided.contains_key(&comp) {
+                provided.insert(comp, resolve_base_kit_component(effective_ds, comp));
+            }
+        }
+        return;
+    }
+
+    let Some(source_components) =
+        resolve_external_skin_components(source, resolver, visited, out)
+    else {
+        return;
+    };
+    for &comp in &cfg.import {
+        if let Some(style) = source_components.get(&comp) {
+            if overwrite_existing || !provided.contains_key(&comp) {
+                provided.insert(comp, style.clone());
+            }
+        } else {
+            out.push(SkinDiagnostic::error(
+                "skin.kit.import",
+                format!(
+                    "skin `{source}` does not provide component `{}`",
+                    comp.snake_case_name()
+                ),
+            ));
+        }
+    }
+}
+
+fn resolve_external_skin_components(
+    source_id: &str,
+    resolver: &dyn BaseResolver,
+    visited: &mut BTreeSet<String>,
+    out: &mut Vec<SkinDiagnostic>,
+) -> Option<BTreeMap<KitComponent, KitComponentStyle>> {
+    if visited.contains(source_id) || visited.len() >= MAX_IMPORT_DEPTH {
+        out.push(SkinDiagnostic::error(
+            "skin.kit.import_from",
+            format!("skin kit import cycle or depth > {MAX_IMPORT_DEPTH}: `{source_id}`"),
+        ));
+        return None;
+    }
+    let Some((raw, _)) = resolver.base(source_id) else {
+        out.push(SkinDiagnostic::error(
+            "skin.kit.import_from",
+            format!("skin `{source_id}` is not installed"),
+        ));
+        return None;
+    };
+    visited.insert(source_id.to_owned());
+
+    // Collect `meta.base` chain for the source skin.
+    let mut chain = vec![raw];
+    let mut next_base = chain[0]
+        .get("meta")
+        .and_then(Value::as_table)
+        .and_then(|m| m.get("base"))
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    let mut seen_bases = BTreeSet::new();
+    while let Some(base_id) = next_base.take() {
+        if seen_bases.contains(&base_id) || seen_bases.len() >= MAX_IMPORT_DEPTH {
+            break;
+        }
+        seen_bases.insert(base_id.clone());
+        let Some((base_raw, _)) = resolver.base(&base_id) else {
+            break;
+        };
+        next_base = base_raw
+            .get("meta")
+            .and_then(Value::as_table)
+            .and_then(|m| m.get("base"))
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        chain.push(base_raw);
+    }
+
+    let mut merged = Table::new();
+    for layer in chain.iter().rev() {
+        deep_merge(&mut merged, layer);
+    }
+    let mut dummy_diags = Vec::new();
+    let cfg = extract_skin_kit_table(&mut merged, &mut dummy_diags);
+    let explicit_comps = extract_components_table(&mut merged, &mut dummy_diags);
+    let ds = merged
+        .get("design_system")
+        .and_then(|v| v.clone().try_into::<DesignSystem>().ok())
+        .unwrap_or_default();
+
+    let mut result = BTreeMap::new();
+    for ancestor in chain.iter().skip(1).rev() {
+        if let Some(anc_cfg) = parse_skin_kit_lenient(ancestor) {
+            resolve_imports_into(&anc_cfg, &ds, resolver, visited, &mut result, out, false);
+        }
+    }
+    if let Some(cfg) = &cfg {
+        resolve_imports_into(cfg, &ds, resolver, visited, &mut result, out, true);
+    }
+    for (comp, comp_tbl) in explicit_comps {
+        let base_style = result
+            .get(&comp)
+            .cloned()
+            .unwrap_or_else(|| resolve_base_kit_component(&ds, comp));
+        if let Ok(Value::Table(mut merged_tbl)) = Value::try_from(&base_style) {
+            deep_merge(&mut merged_tbl, &comp_tbl);
+            if let Ok(style) = Value::Table(merged_tbl).try_into::<KitComponentStyle>() {
+                result.insert(comp, style);
+            }
+        }
+    }
+
+    visited.remove(source_id);
+    Some(result)
+}
+
+/// Validate a resolved [`KitComponentStyle`] and emit diagnostics for invalid values.
+pub(crate) fn validate_component_style(
+    component: KitComponent,
+    style: &KitComponentStyle,
+    out: &mut Vec<SkinDiagnostic>,
+) {
+    let prefix = format!("components.{}", component.snake_case_name());
+    let surf_prefix = format!("{prefix}.surface");
+
+    if !style.surface.padding.iter().all(|v| in_range(*v, 0.0, 1024.0)) {
+        out.push(SkinDiagnostic::error(
+            format!("{surf_prefix}.padding"),
+            "must be 0–1024",
+        ));
+    }
+    if !in_range(style.surface.glow_blur, 0.0, 200.0) {
+        out.push(SkinDiagnostic::error(
+            format!("{surf_prefix}.glow_blur"),
+            "must be 0–200",
+        ));
+    }
+    let shape: &ShapeSpec = &style.surface.shape;
+    check_shape(
+        &surf_prefix,
+        shape,
+        style.surface.radius,
+        style.surface.border_width,
+        &shape.shadows,
+        out,
+    );
+    check_borders(
+        &format!("{surf_prefix}.inner_border_width"),
+        [style.surface.inner_border_width; 4],
+        out,
+    );
+    check_decor(&format!("{surf_prefix}.decor"), &style.surface.decor, out);
+
+    for (slot_name, slot) in [
+        ("heading", &style.heading),
+        ("body", &style.body),
+        ("meta", &style.meta),
+    ] {
+        let Some(slot) = slot else { continue };
+        if let Some(ts) = &slot.style {
+            let sp = format!("{prefix}.{slot_name}.style");
+            if !in_range(ts.size, 4.0, 400.0) {
+                out.push(SkinDiagnostic::error(
+                    format!("{sp}.size"),
+                    "font size must be 4–400",
+                ));
+            }
+            if !in_range(ts.line_height, 0.8, 4.0) {
+                out.push(SkinDiagnostic::error(
+                    format!("{sp}.line_height"),
+                    "must be 0.8–4",
+                ));
+            }
+            if !in_range(ts.opacity, 0.0, 1.0) {
+                out.push(SkinDiagnostic::error(
+                    format!("{sp}.opacity"),
+                    "must be 0–1",
+                ));
+            }
+        }
+    }
+
+    let l = &style.layout;
+    for (field, val, hi) in [
+        ("min_width", l.min_width, 8192.0),
+        ("max_width", l.max_width, 8192.0),
+        ("min_height", l.min_height, 8192.0),
+        ("max_height", l.max_height, 8192.0),
+        ("gap", l.gap, 1024.0),
+        ("item_gap", l.item_gap, 1024.0),
+    ] {
+        if let Some(v) = val
+            && !in_range(v, 0.0, hi)
+        {
+            out.push(SkinDiagnostic::error(
+                format!("{prefix}.layout.{field}"),
+                format!("must be 0–{hi}"),
+            ));
+        }
+    }
+    if l.padding
+        .is_some_and(|p| !p.iter().all(|v| in_range(*v, 0.0, 1024.0)))
+    {
+        out.push(SkinDiagnostic::error(
+            format!("{prefix}.layout.padding"),
+            "must be 0–1024",
+        ));
+    }
+
+    for (variant_name, patch) in &style.variants {
+        let vp = format!("{prefix}.variants.{variant_name}");
+        if !valid_role_id(variant_name) {
+            out.push(SkinDiagnostic::error(
+                &vp,
+                "variant id must be 1–32 chars of a-z, 0-9, `_`, `-`",
+            ));
+        }
+        if patch.border_width.is_some_and(|w| !in_range(w, 0.0, 64.0)) {
+            out.push(SkinDiagnostic::error(
+                format!("{vp}.border_width"),
+                "border width must be 0–64",
+            ));
+        }
+        if patch.opacity.is_some_and(|o| !in_range(o, 0.0, 1.0)) {
+            out.push(SkinDiagnostic::error(
+                format!("{vp}.opacity"),
+                "must be 0–1",
+            ));
+        }
+    }
+
+    for (density, patch) in &style.density {
+        let dp = format!("{prefix}.density.{}", density.as_str());
+        if patch
+            .padding
+            .is_some_and(|p| !p.iter().all(|v| in_range(*v, 0.0, 1024.0)))
+        {
+            out.push(SkinDiagnostic::error(
+                format!("{dp}.padding"),
+                "must be 0–1024",
+            ));
+        }
+        for (field, val, hi) in [
+            ("padding_scale", patch.padding_scale, 4.0),
+            ("gap", patch.gap, 1024.0),
+            ("item_gap", patch.item_gap, 1024.0),
+            ("spacing_scale", patch.spacing_scale, 4.0),
+        ] {
+            if let Some(v) = val
+                && !in_range(v, 0.0, hi)
+            {
+                out.push(SkinDiagnostic::error(
+                    format!("{dp}.{field}"),
+                    format!("must be 0–{hi}"),
+                ));
+            }
+        }
+    }
+}
+
+fn in_range(v: f32, lo: f32, hi: f32) -> bool {
+    v.is_finite() && (lo..=hi).contains(&v)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+    use std::sync::Arc;
+
+    use super::*;
+    use crate::files::MemoryFiles;
+    use crate::load::{SkinOrigin, load};
+    use crate::params::EnumOption;
+
+    #[test]
+    fn kit_component_tags_roundtrip_all_13() {
+        assert_eq!(KitComponent::ALL.len(), 13);
+        let mut snake_seen = BTreeSet::new();
+        let mut pascal_seen = BTreeSet::new();
+        for comp in KitComponent::ALL {
+            let snake = comp.snake_case_name();
+            let pascal = comp.pascal_case_name();
+            assert!(snake_seen.insert(snake), "duplicate snake_case {snake}");
+            assert!(pascal_seen.insert(pascal), "duplicate PascalCase {pascal}");
+            assert_eq!(KitComponent::from_snake_case(snake), Some(comp));
+            assert_eq!(KitComponent::from_pascal_case(pascal), Some(comp));
+            assert_eq!(KitComponent::parse(snake), Some(comp));
+            assert_eq!(KitComponent::parse(pascal), Some(comp));
+        }
+    }
+
+    #[test]
+    fn base_kit_resolves_all_13_and_applies_variant_and_density_safely() {
+        let ds = DesignSystem::default();
+        let all = all_base_kit_components(&ds);
+        assert_eq!(all.len(), 13);
+
+        let card = resolve_base_kit_component(&ds, KitComponent::NanaCard);
+        for v in STANDARD_VARIANTS {
+            assert!(card.variants.contains_key(v), "missing standard variant {v}");
+        }
+        let accent = card.resolve(Some("accent"), Some(KitDensity::Compact));
+        assert_eq!(accent.surface.color, ThemeColor::Legacy(ColorRole::Accent));
+        assert_eq!(
+            accent.surface.padding,
+            card.surface.padding.map(|p| p * 0.75)
+        );
+        // Density must not invent or override caller width/height bounds.
+        assert_eq!(accent.layout.min_width, card.layout.min_width);
+        assert_eq!(accent.layout.max_width, card.layout.max_width);
+        assert_eq!(accent.layout.min_height, card.layout.min_height);
+        assert_eq!(accent.layout.max_height, card.layout.max_height);
+    }
+
+    #[test]
+    fn skin_kit_explicit_imports_never_silently_populate_missing_components() {
+        let files = MemoryFiles::new(&[(
+            "skin.toml",
+            br#"
+[meta]
+schema = 4
+id = "user.kit_partial"
+version = "1.0.0"
+
+[skin.kit]
+version = 1
+import = ["nana_card", "nana_badge"]
+
+[components.nana_card.surface]
+radius = 22
+"#,
+        )]);
+        let loaded = load(Arc::new(files), SkinOrigin::Builtin, &(), "0.1.0").unwrap();
+        assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+        let skin = &loaded.skin;
+        assert_eq!(skin.provided_components.len(), 2);
+        assert!(skin.provided_components.contains_key(&KitComponent::NanaCard));
+        assert!(skin.provided_components.contains_key(&KitComponent::NanaBadge));
+        assert!(!skin.provided_components.contains_key(&KitComponent::NanaAlert));
+        assert_eq!(
+            skin.provided_components[&KitComponent::NanaCard].surface.radius,
+            22.0
+        );
+
+        let ok = check_skin_template_compat(
+            skin,
+            &[KitComponent::NanaCard, KitComponent::NanaBadge],
+        );
+        assert!(ok.compatible);
+        assert!(ok.missing_components.is_empty());
+
+        let fail = check_skin_template_compat(
+            skin,
+            &[KitComponent::NanaCard, KitComponent::NanaAlert],
+        );
+        assert!(!fail.compatible);
+        assert_eq!(fail.missing_components, vec![KitComponent::NanaAlert]);
+
+        // Standalone manifest preserves [skin.kit] and [components.*].
+        let standalone = crate::load::standalone_manifest(skin).unwrap();
+        assert!(standalone.get("skin").and_then(|s| s.get("kit")).is_some());
+        assert!(standalone.get("components").and_then(|c| c.get("nana_card")).is_some());
+    }
+
+    #[test]
+    fn skin_without_kit_config_loads_empty_provided_components_and_fails_strict_compat() {
+        let files = MemoryFiles::new(&[(
+            "skin.toml",
+            br#"
+[meta]
+schema = 4
+id = "user.no_kit"
+version = "1.0.0"
+"#,
+        )]);
+        let loaded = load(Arc::new(files), SkinOrigin::Builtin, &(), "0.1.0").unwrap();
+        assert!(loaded.skin.skin_kit.is_none());
+        assert!(loaded.skin.provided_components.is_empty());
+
+        let compat = check_skin_template_compat(&loaded.skin, &[KitComponent::NanaPanel]);
+        assert!(!compat.compatible);
+        assert_eq!(compat.missing_components, vec![KitComponent::NanaPanel]);
+        assert!(compat.kit_version_mismatch.is_none());
+    }
+
+    #[test]
+    fn skin_kit_rejects_bad_version_and_unknown_component() {
+        let bad_ver = MemoryFiles::new(&[(
+            "skin.toml",
+            br#"
+[meta]
+schema = 4
+id = "user.bad_kit_ver"
+version = "1.0.0"
+
+[skin.kit]
+version = 2
+import = ["nana_card"]
+"#,
+        )]);
+        let errs = load(Arc::new(bad_ver), SkinOrigin::Builtin, &(), "0.1.0").unwrap_err();
+        assert!(errs.iter().any(|d| d.field == "skin.kit.version"));
+
+        let bad_comp = MemoryFiles::new(&[(
+            "skin.toml",
+            br#"
+[meta]
+schema = 4
+id = "user.bad_comp"
+version = "1.0.0"
+
+[components.nana_unknown]
+"#,
+        )]);
+        let errs = load(Arc::new(bad_comp), SkinOrigin::Builtin, &(), "0.1.0").unwrap_err();
+        assert!(errs.iter().any(|d| d.field == "components.nana_unknown"));
+    }
+
+    #[test]
+    fn compat_reports_kit_version_mismatch() {
+        let mut provided_components = BTreeMap::new();
+        provided_components.insert(
+            KitComponent::NanaCard,
+            resolve_base_kit_component(&DesignSystem::default(), KitComponent::NanaCard),
+        );
+        let skin = Skin {
+            skin_kit: Some(SkinKitConfig {
+                version: 99,
+                import_from: None,
+                import: vec![KitComponent::NanaCard],
+            }),
+            provided_components,
+            ..Skin::default()
+        };
+        let compat = check_skin_template_compat(&skin, &[KitComponent::NanaCard]);
+        assert!(!compat.compatible);
+        assert_eq!(compat.kit_version_mismatch, Some((99, SKIN_KIT_VERSION)));
+        assert!(compat.missing_components.is_empty());
+    }
+
+    struct MapResolver(BTreeMap<String, (Table, Arc<dyn crate::SkinFiles>)>);
+    impl BaseResolver for MapResolver {
+        fn base(&self, id: &str) -> Option<(Table, Arc<dyn crate::SkinFiles>)> {
+            self.0.get(id).cloned()
+        }
+    }
+
+    #[test]
+    fn child_skin_inherits_parent_provided_components_without_silent_extras() {
+        let parent_toml: &'static str = r#"
+[meta]
+schema = 4
+id = "user.parent_kit"
+version = "1.0.0"
+
+[skin.kit]
+version = 1
+import = ["nana_card"]
+
+[components.nana_card.surface]
+radius = 18
+"#;
+        let child_toml: &'static str = r#"
+[meta]
+schema = 4
+id = "user.child_kit"
+base = "user.parent_kit"
+version = "1.0.0"
+
+[skin.kit]
+version = 1
+import = ["nana_badge"]
+"#;
+        let parent_files: Arc<dyn crate::SkinFiles> =
+            Arc::new(MemoryFiles::new(&[("skin.toml", parent_toml.as_bytes())]));
+        let parent_tbl: Table = parent_toml.parse().unwrap();
+        let resolver = MapResolver(BTreeMap::from([(
+            "user.parent_kit".into(),
+            (parent_tbl, parent_files),
+        )]));
+
+        let child_files = Arc::new(MemoryFiles::new(&[("skin.toml", child_toml.as_bytes())]));
+        let loaded = load(child_files, SkinOrigin::Builtin, &resolver, "0.1.0").unwrap();
+        let skin = &loaded.skin;
+
+        assert!(skin.provided_components.contains_key(&KitComponent::NanaCard));
+        assert!(skin.provided_components.contains_key(&KitComponent::NanaBadge));
+        assert!(!skin.provided_components.contains_key(&KitComponent::NanaDialogue));
+        assert_eq!(
+            skin.provided_components[&KitComponent::NanaCard].surface.radius,
+            18.0
+        );
+    }
+
+    #[test]
+    fn import_from_external_skin_succeeds_and_rejects_missing_component() {
+        let source_toml: &'static str = r#"
+[meta]
+schema = 4
+id = "user.source_kit"
+version = "1.0.0"
+
+[skin.kit]
+version = 1
+import = ["nana_alert"]
+
+[components.nana_alert.surface]
+radius = 14
+"#;
+        let ok_toml: &'static str = r#"
+[meta]
+schema = 4
+id = "user.consumer_ok"
+version = "1.0.0"
+
+[skin.kit]
+version = 1
+import_from = "user.source_kit"
+import = ["nana_alert"]
+"#;
+        let missing_toml: &'static str = r#"
+[meta]
+schema = 4
+id = "user.consumer_missing"
+version = "1.0.0"
+
+[skin.kit]
+version = 1
+import_from = "user.source_kit"
+import = ["nana_card"]
+"#;
+        let source_files: Arc<dyn crate::SkinFiles> =
+            Arc::new(MemoryFiles::new(&[("skin.toml", source_toml.as_bytes())]));
+        let source_tbl: Table = source_toml.parse().unwrap();
+        let resolver = MapResolver(BTreeMap::from([(
+            "user.source_kit".into(),
+            (source_tbl, source_files),
+        )]));
+
+        let loaded = load(
+            Arc::new(MemoryFiles::new(&[("skin.toml", ok_toml.as_bytes())])),
+            SkinOrigin::Builtin,
+            &resolver,
+            "0.1.0",
+        )
+        .unwrap();
+        assert_eq!(
+            loaded.skin.provided_components[&KitComponent::NanaAlert].surface.radius,
+            14.0
+        );
+
+        let errs = load(
+            Arc::new(MemoryFiles::new(&[("skin.toml", missing_toml.as_bytes())])),
+            SkinOrigin::Builtin,
+            &resolver,
+            "0.1.0",
+        )
+        .unwrap_err();
+        assert!(errs.iter().any(|d| d.field == "skin.kit.import"));
+    }
+
+    #[test]
+    fn validate_override_params_enforces_superset_and_enum_options() {
+        let mut base = BTreeMap::new();
+        base.insert(
+            "mode".into(),
+            ParamSpec {
+                kind: ParamType::Enum,
+                options: vec![
+                    EnumOption {
+                        id: "compact".into(),
+                        ..Default::default()
+                    },
+                    EnumOption {
+                        id: "full".into(),
+                        ..Default::default()
+                    },
+                ],
+                ..Default::default()
+            },
+        );
+        base.insert(
+            "show_cover".into(),
+            ParamSpec {
+                kind: ParamType::Bool,
+                ..Default::default()
+            },
+        );
+
+        // Superset with extra param and extra enum option succeeds.
+        let mut ok_override = base.clone();
+        ok_override.get_mut("mode").unwrap().options.push(EnumOption {
+            id: "ultra".into(),
+            ..Default::default()
+        });
+        ok_override.insert(
+            "accent_glow".into(),
+            ParamSpec {
+                kind: ParamType::Number,
+                ..Default::default()
+            },
+        );
+        assert!(validate_override_params(&base, &ok_override).is_ok());
+
+        // Missing base param fails.
+        let mut missing_param = base.clone();
+        missing_param.remove("show_cover");
+        let err = validate_override_params(&base, &missing_param).unwrap_err();
+        assert!(err.iter().any(|e| e.contains("show_cover")));
+
+        // Type mismatch fails.
+        let mut wrong_type = base.clone();
+        wrong_type.get_mut("show_cover").unwrap().kind = ParamType::Number;
+        let err = validate_override_params(&base, &wrong_type).unwrap_err();
+        assert!(err.iter().any(|e| e.contains("type mismatch")));
+
+        // Missing enum option fails.
+        let mut missing_opt = base.clone();
+        missing_opt.get_mut("mode").unwrap().options.pop();
+        let err = validate_override_params(&base, &missing_opt).unwrap_err();
+        assert!(err.iter().any(|e| e.contains("full")));
+    }
+}
