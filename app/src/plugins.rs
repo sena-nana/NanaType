@@ -1,12 +1,17 @@
-//! Package catalogue and per-plugin process lifetimes. Only local UI events return.
+//! Package catalogue and in-process QuickJS-NG plugin lifetimes. Only local UI events return.
 use crate::ui::EditShared;
 use crate::{
     msg::{Msg, PackageMsg},
     ui::Ui,
 };
 use nana_ui::RuntimeProgramContext;
-use nanatype_plugins::{PluginUpdate, WorkerResponse};
-use nanatype_theme::{PackageCapability, PackageManifest, SkinRegistry};
+use nanatype_plugins::{
+    PluginBindingValue, PluginScalar, PluginSpec, PluginUpdate, ScriptResponse,
+};
+use nanatype_theme::{
+    PackageCapability, PackageManifest, ScriptArtifact, ScriptPolicy, SkinRegistry,
+    compile_sfc_with_policy,
+};
 use std::{
     collections::HashMap,
     sync::{
@@ -14,7 +19,7 @@ use std::{
         atomic::{AtomicU64, Ordering},
     },
 };
-static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
+
 /// Global request identities, shared by syncs, listings and consent sessions;
 /// replacing an owner never reuses one of its outstanding tickets.
 static NEXT_TICKET: AtomicU64 = AtomicU64::new(1);
@@ -22,7 +27,7 @@ static NEXT_TICKET: AtomicU64 = AtomicU64::new(1);
 mod activation;
 mod host;
 pub use activation::Activation;
-pub use host::{Worker, data_answer};
+pub use host::{ScriptHost, data_answer, initial_snapshots};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct PackageRow {
@@ -58,26 +63,96 @@ pub struct ActivationReview {
     pub digest: String,
     pub integrity: Option<nanatype_theme::SealStatus>,
     pub origin: nanatype_theme::SkinOrigin,
+    /// Relative paths of `.vue` files carrying `<script setup>` runtime modules.
+    pub script_files: Vec<String>,
+    /// Declared reactive `state.*` keys extracted statically for consent disclosure.
+    pub state_keys: Vec<String>,
+    /// Declared command IDs extracted statically for consent disclosure.
+    pub commands: Vec<String>,
+    /// Compiled runtime JS module source shown for consent review.
     pub source: String,
     pub location: String,
     /// Folders of the package and its dependencies, watched while it runs.
     pub roots: Vec<std::path::PathBuf>,
     /// Exactly the declared data the script may query, from this snapshot.
     pub data: Arc<nanatype_theme::DataAccess>,
+    /// Optional per-package linear memory cap derived from `[script].memory_mb`.
+    pub memory_limit_bytes: Option<usize>,
 }
+
 pub fn review(registry: &SkinRegistry, id: &str) -> Result<ActivationReview, String> {
     let files = registry.package_files(id).map_err(|e| e.to_string())?;
     let project = nanatype_theme::PackageProject::capture(&*files).map_err(|e| e.to_string())?;
     let manifest = project.manifest().map_err(|e| e.to_string())?;
-    if !manifest.capabilities.contains(&PackageCapability::Lua) {
-        return Err("package does not provide Lua".into());
+    if !manifest.capabilities.contains(&PackageCapability::Script) {
+        return Err("package does not provide script".into());
     }
-    let entry = manifest.entry().ok_or("missing Lua entry")?;
-    let bytes = project.files.get(entry).ok_or("missing Lua source")?;
-    if bytes.len() > nanatype_plugins::MAX_SCRIPT_BYTES {
+
+    let mut script_files = Vec::new();
+    let mut state_keys = Vec::new();
+    let mut commands = Vec::new();
+    let mut modules = Vec::new();
+
+    for (path, bytes) in &project.files {
+        if !path.starts_with("templates/") || !path.ends_with(".vue") {
+            continue;
+        }
+        let text = std::str::from_utf8(bytes)
+            .map_err(|e| format!("{path}: invalid UTF-8: {e}"))?;
+        let compiled = compile_sfc_with_policy(path, text, ScriptPolicy::AllowRuntime)
+            .map_err(|diags| {
+                diags
+                    .into_iter()
+                    .map(|d| d.message)
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            })?;
+        if let ScriptArtifact::Module {
+            source,
+            declared_state_keys,
+            declared_commands,
+            ..
+        } = compiled.script
+        {
+            script_files.push(path.clone());
+            for key in declared_state_keys {
+                if !state_keys.contains(&key) {
+                    state_keys.push(key);
+                }
+            }
+            for cmd in declared_commands {
+                if !commands.contains(&cmd) {
+                    commands.push(cmd);
+                }
+            }
+            modules.push(source);
+        }
+    }
+
+    if modules.is_empty() {
+        return Err("script package has no templates/*.vue with runtime <script setup>".into());
+    }
+
+    let source = if modules.len() == 1 {
+        modules.into_iter().next().unwrap_or_default()
+    } else {
+        modules
+            .into_iter()
+            .map(|m| format!("(() => {{\n{m}\n}})();"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    if source.len() > nanatype_plugins::MAX_SCRIPT_BYTES {
         return Err("plugin source exceeds budget".into());
     }
-    let source = String::from_utf8(bytes.clone()).map_err(|e| e.to_string())?;
+    nanatype_plugins::JsSandbox::check_source(&source)?;
+
+    let memory_limit_bytes = manifest
+        .script
+        .as_ref()
+        .and_then(|s| s.memory_mb)
+        .map(|mb| (mb as usize) * 1024 * 1024);
+
     let data = Arc::new(nanatype_theme::DataAccess::for_plugin(&project, &manifest)?);
     let origin = registry
         .packages()
@@ -93,13 +168,18 @@ pub fn review(registry: &SkinRegistry, id: &str) -> Result<ActivationReview, Str
         digest: project.digest(),
         integrity: nanatype_theme::verify_integrity(&project).map_err(|e| e.to_string())?,
         manifest,
+        script_files,
+        state_keys,
+        commands,
         source,
         location: files
             .root()
             .map(|p| p.display().to_string())
             .unwrap_or_else(|| "builtin".into()),
+        memory_limit_bytes,
     })
 }
+
 pub fn approval_matches(
     review: &ActivationReview,
     approval: Option<&nanatype_settings::PluginApproval>,
@@ -124,6 +204,7 @@ pub fn review_digests(
         })
         .collect()
 }
+
 /// Plugins whose content no longer matches what they were started with.
 pub fn changed<'a>(
     running: impl IntoIterator<Item = (&'a str, u64, &'a str)>,
@@ -143,10 +224,10 @@ pub fn changed<'a>(
 
 struct Running {
     generation: u64,
-    /// The reviewed content this process was started from.
+    /// The reviewed content this instance was started from.
     digest: String,
     roots: Vec<std::path::PathBuf>,
-    process: Worker,
+    ready: bool,
 }
 
 /// Reviews finished off the UI thread, tagged with the sync that asked.
@@ -154,6 +235,7 @@ pub type Reviews = Vec<(String, Result<Arc<ActivationReview>, String>)>;
 
 #[derive(Default)]
 pub struct Manager {
+    host: ScriptHost,
     running: HashMap<String, Running>,
     watch: Option<crate::services::watch::Watch>,
     /// The newest sync; reviews from an older one are ignored.
@@ -161,20 +243,66 @@ pub struct Manager {
     /// The newest package listing request.
     listing: u64,
 }
+
+fn plugin_binding_to_scene(value: &PluginBindingValue) -> crate::ui::scene::BindingValue {
+    use crate::ui::scene::BindingValue;
+    match value {
+        PluginBindingValue::Bool(b) => BindingValue::Bool(*b),
+        PluginBindingValue::Number(n) => BindingValue::Number(*n),
+        PluginBindingValue::String(s) => BindingValue::String(s.clone()),
+        PluginBindingValue::List(items) => BindingValue::List(Arc::new(
+            items
+                .iter()
+                .map(|row| {
+                    row.iter()
+                        .map(|(k, v)| {
+                            let bv = match v {
+                                PluginScalar::Bool(b) => BindingValue::Bool(*b),
+                                PluginScalar::Number(n) => BindingValue::Number(*n),
+                                PluginScalar::String(s) => BindingValue::String(s.clone()),
+                            };
+                            (k.clone(), bv)
+                        })
+                        .collect()
+                })
+                .collect(),
+        )),
+    }
+}
+
+fn apply_plugin_update(id: &str, update: &PluginUpdate, ui: Ui) {
+    for (key, value) in &update.state_diff {
+        let bv = value
+            .as_ref()
+            .map_or(crate::ui::scene::BindingValue::None, plugin_binding_to_scene);
+        ui.set_plugin_state(id, key, bv);
+    }
+    for canvas in &update.canvases {
+        ui.set_plugin_canvas(id, canvas.clone());
+    }
+    if let Some(commands) = &update.commands {
+        ui.plugin_commands.edit(|map| {
+            if commands.is_empty() {
+                map.remove(id);
+            } else {
+                map.insert(id.into(), commands.clone());
+            }
+        });
+    }
+}
+
 impl Manager {
     pub fn has_running(&self) -> bool {
         !self.running.is_empty()
     }
+
     pub fn running(&self) -> Vec<(String, u64)> {
         self.running
             .iter()
             .map(|(id, r)| (id.clone(), r.generation))
             .collect()
     }
-    /// Available after the first worker response, never waits for process creation.
-    pub fn process_id(&self, id: &str) -> Option<u32> {
-        self.running.get(id)?.process.id()
-    }
+
     /// Stop plugins whose package or dependencies changed since they started;
     /// they need a fresh review and consent.
     pub fn revalidate(&mut self, reviewed: &[(String, u64, Result<String, String>)], ui: Ui) {
@@ -188,6 +316,7 @@ impl Manager {
             self.remove(&id, Some(ui.now_t("packages-consent-required")), ui);
         }
     }
+
     /// Watch the folders of every running plugin and its dependencies.
     fn refresh_watch(&mut self, ctx: &RuntimeProgramContext<Msg>) {
         let mut roots: Vec<_> = self
@@ -211,14 +340,24 @@ impl Manager {
             )
         });
     }
+
     pub fn stop(&mut self, id: &str, ui: Ui) {
         self.remove(id, None, ui);
     }
-    fn remove(&mut self, id: &str, error: Option<String>, ui: Ui) {
-        self.running.remove(id);
-        ui.plugin_views.edit(|views| {
-            views.remove(id);
+
+    fn clear_ui_outputs(id: &str, ui: Ui) {
+        ui.clear_plugin_state(id);
+        ui.clear_plugin_canvases(id);
+        ui.plugin_commands.edit(|cmds| {
+            cmds.remove(id);
         });
+    }
+
+    fn remove(&mut self, id: &str, error: Option<String>, ui: Ui) {
+        if self.running.remove(id).is_some() {
+            self.host.unload_plugin(id);
+        }
+        Self::clear_ui_outputs(id, ui);
         ui.plugins.errors.edit(|errors| match error {
             Some(message) => {
                 errors.insert(id.into(), message);
@@ -228,6 +367,7 @@ impl Manager {
             }
         });
     }
+
     /// List packages and verify their signatures in the background.
     pub fn refresh(&mut self, registry: &SkinRegistry, ctx: &RuntimeProgramContext<Msg>) {
         self.listing = NEXT_TICKET.fetch_add(1, Ordering::Relaxed);
@@ -239,11 +379,13 @@ impl Manager {
             })
         });
     }
+
     pub fn listed(&self, ticket: u64, rows: Vec<PackageRow>, ui: Ui) {
         if ticket == self.listing {
             ui.plugins.packages.set(Arc::new(rows));
         }
     }
+
     /// Stop what is no longer approved now; review the rest in the background
     /// and start it from [`Self::start_reviewed`].
     pub fn sync(
@@ -255,14 +397,20 @@ impl Manager {
         ui: Ui,
     ) {
         self.refresh(registry, &ctx);
-        self.running.retain(|id, running| {
-            enabled.contains(id)
-                && approvals
-                    .get(id)
-                    .is_some_and(|a| a.matches(&running.digest))
-        });
-        ui.plugin_views
-            .edit(|views| views.retain(|id, _| self.running.contains_key(id)));
+        let stale: Vec<String> = self
+            .running
+            .iter()
+            .filter(|(id, running)| {
+                !enabled.contains(id)
+                    || !approvals
+                        .get(*id)
+                        .is_some_and(|a| a.matches(&running.digest))
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in stale {
+            self.remove(&id, None, ui);
+        }
         self.refresh_watch(&ctx);
         self.ticket = NEXT_TICKET.fetch_add(1, Ordering::Relaxed);
         let pending: Vec<String> = enabled
@@ -288,6 +436,7 @@ impl Manager {
             })
         });
     }
+
     /// Start reviewed plugins whose approval still matches their content.
     pub fn start_reviewed(
         &mut self,
@@ -306,13 +455,11 @@ impl Manager {
                 continue;
             }
             let result = reviewed.and_then(|reviewed| {
-                let executable = std::env::current_exe().map_err(|e| e.to_string())?;
                 let plugin_id = id.clone();
                 let dispatch = ctx.clone();
                 self.start(
                     &reviewed,
                     approvals.get(&id),
-                    &executable,
                     move |generation, response| {
                         dispatch.dispatch(Msg::Package(PackageMsg::PluginResult {
                             id: plugin_id.clone(),
@@ -329,99 +476,85 @@ impl Manager {
         }
         self.refresh_watch(&ctx);
     }
-    /// Start one immutable snapshot, enforcing approval at the process boundary.
-    /// The host supplies its executable and dispatch callback; tests use the
-    /// same path with the production worker executable.
+
+    /// Start one immutable snapshot inside the QuickJS-NG Wasm scheduler,
+    /// enforcing approval before loading.
     pub fn start(
         &mut self,
         reviewed: &ActivationReview,
         approval: Option<&nanatype_settings::PluginApproval>,
-        executable: &std::path::Path,
-        post: impl Fn(u64, WorkerResponse) + Send + 'static,
+        post: impl Fn(u64, ScriptResponse) + Send + Sync + 'static,
         ui: Ui,
     ) -> Result<(), String> {
         if !approval_matches(reviewed, approval) {
             return Err(ui.now_t("packages-consent-required"));
         }
-        let reads: Vec<_> = reviewed
-            .data
-            .disclosures()
-            .map(|d| d.reference.clone())
-            .collect();
-        let generation = NEXT_GENERATION.fetch_add(1, Ordering::Relaxed);
-        let process = Worker::spawn(
-            executable,
-            reviewed.source.clone(),
-            serde_json::json!({"type": "init", "reads": reads}),
-            data_answer(reviewed.data.clone()),
-            move |response| post(generation, response),
-        )?;
+        let mut spec = PluginSpec::new(reviewed.id.clone(), reviewed.source.clone());
+        spec.memory_limit_bytes = reviewed.memory_limit_bytes;
+        spec.snapshots = initial_snapshots(&reviewed.data);
+        let generation =
+            self.host
+                .load_plugin(spec, data_answer(reviewed.data.clone()), post)?;
         self.running.insert(
             reviewed.id.clone(),
             Running {
                 generation,
                 digest: reviewed.digest.clone(),
                 roots: reviewed.roots.clone(),
-                process,
+                ready: false,
             },
         );
         Ok(())
     }
+
     pub fn event(&mut self, id: &str, event: serde_json::Value) -> Result<(), String> {
-        self.running
-            .get(id)
-            .ok_or_else(|| "plugin is not running".to_owned())?
-            .process
-            .event(event)
+        if !self.running.contains_key(id) {
+            return Err("plugin is not running".to_owned());
+        }
+        self.host
+            .send_event(id, event)
+            .map(|_| ())
             .map_err(|e| e.to_string())
     }
-    /// A plugin that cannot keep up (a busy chat) misses events; only a
-    /// stopped worker is removed.
-    pub fn broadcast(&mut self, event: serde_json::Value, ui: Ui) {
-        let stopped: Vec<_> = self
-            .running
-            .iter()
-            .filter(|(_, running)| {
-                running.process.event(event.clone()) == Err(nanatype_plugins::EventError::Stopped)
-            })
-            .map(|(id, _)| id.clone())
-            .collect();
-        for id in stopped {
-            self.remove(
-                &id,
-                Some(nanatype_plugins::EventError::Stopped.to_string()),
-                ui,
-            );
-        }
+
+    /// Broadcast a host event to all subscribed running plugins; plugins whose
+    /// `EventMask` does not match are skipped before queueing.
+    pub fn broadcast(&mut self, event: serde_json::Value, _ui: Ui) {
+        let _ = self.host.broadcast(event);
     }
 
-    pub fn receive(&mut self, id: &str, generation: u64, response: &WorkerResponse, ui: Ui) {
-        if !self
-            .running
-            .get(id)
-            .is_some_and(|r| r.generation == generation)
-        {
+    /// Dispatch a rate-limited 1 Hz `tick` event to subscribed running plugins.
+    pub fn tick(&mut self) {
+        let _ = self.host.tick();
+    }
+
+    pub fn receive(&mut self, id: &str, generation: u64, response: &ScriptResponse, ui: Ui) {
+        let Some(entry) = self.running.get_mut(id) else {
+            return;
+        };
+        if entry.generation != generation {
             return;
         }
-        let result: Result<Option<&PluginUpdate>, String> = match response {
-            WorkerResponse::Update { update, .. } => update.validate().map(|_| Some(update)),
-            WorkerResponse::Error { message } => Err(message.clone()),
-            WorkerResponse::Ready => Ok(None),
-            WorkerResponse::Log { lines, dropped } => {
-                crate::diag::plugin_log(id, lines, *dropped);
-                Ok(None)
+        let was_ready = entry.ready;
+        match response {
+            ScriptResponse::Ready { .. } => {
+                entry.ready = true;
             }
-        };
-        match result {
-            Ok(Some(update)) => {
-                if !ui
-                    .plugin_views
-                    .with_untracked(|views| views.get(id) == Some(update))
-                {
-                    ui.plugin_views.edit(|views| {
-                        views.insert(id.into(), update.clone());
-                    });
+            ScriptResponse::Update {
+                update,
+                logs,
+                dropped_logs,
+                ..
+            } => {
+                entry.ready = true;
+                if !logs.is_empty() || *dropped_logs > 0 {
+                    crate::diag::plugin_log(id, logs, *dropped_logs);
                 }
+                if let Err(message) = update.validate() {
+                    self.remove(id, Some(message), ui);
+                    return;
+                }
+                apply_plugin_update(id, update, ui);
                 if ui
                     .plugins
                     .errors
@@ -432,9 +565,20 @@ impl Manager {
                     });
                 }
             }
-            Ok(None) => {}
-            Err(message) => {
-                self.remove(id, Some(message), ui);
+            ScriptResponse::Error {
+                message,
+                circuit_open,
+            } => {
+                if *circuit_open || !was_ready {
+                    self.remove(id, Some(message.clone()), ui);
+                } else {
+                    ui.plugins.errors.edit(|errors| {
+                        errors.insert(id.into(), message.clone());
+                    });
+                }
+            }
+            ScriptResponse::CircuitBroken { reason, .. } => {
+                self.remove(id, Some(reason.clone()), ui);
             }
         }
     }

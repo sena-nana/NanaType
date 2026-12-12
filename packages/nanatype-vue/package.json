@@ -1,0 +1,15 @@
+{
+  "name": "@nanatype/vue",
+  "version": "1.0.0",
+  "description": "TypeScript declarations for NanaType Vue 3 SFC templates and scripted plugins",
+  "types": "nanatype-vue.d.ts",
+  "files": [
+    "nanatype-vue.d.ts"
+  ],
+  "license": "MIT",
+  "exports": {
+    ".": {
+      "types": "./nanatype-vue.d.ts"
+    }
+  }
+}

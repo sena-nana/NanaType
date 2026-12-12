@@ -12,7 +12,8 @@ use std::sync::Arc;
 
 use nana_ui::runtime::view::{AnyView, IntoView, widget};
 use nana_ui::runtime::{
-    BoxPaint, LayoutBox, NodeStyle, PaintContext, PaintPath, Painter, Stack, Text,
+    BoxPaint, LayoutBox, NodeStyle, PaintContext, PaintPath, PaintText, Painter, Stack, Text,
+    TextHorizontalAlignment, TextVerticalAlignment,
 };
 use nana_ui_core::{
     AlignSpec, BackgroundImage, BackgroundImageFit, JustifySpec, LayoutStyle, LengthSpec,
@@ -1331,16 +1332,43 @@ impl KitCanvasPainter {
         for cmd in &draw {
             std::mem::discriminant(cmd).hash(&mut hash);
             match cmd {
-                DrawCommand::Rect {
-                    rect,
-                    color,
-                    radius,
-                } => {
+                DrawCommand::Clear { color } => {
+                    color.hash(&mut hash);
+                }
+                DrawCommand::Rect { rect, color } => {
                     rect.map(f32::to_bits).hash(&mut hash);
                     color.hash(&mut hash);
-                    radius.to_bits().hash(&mut hash);
                 }
-                DrawCommand::Path {
+                DrawCommand::RoundRect {
+                    rect,
+                    radius,
+                    color,
+                } => {
+                    rect.map(f32::to_bits).hash(&mut hash);
+                    radius.to_bits().hash(&mut hash);
+                    color.hash(&mut hash);
+                }
+                DrawCommand::Circle {
+                    center,
+                    radius,
+                    color,
+                } => {
+                    center.map(f32::to_bits).hash(&mut hash);
+                    radius.to_bits().hash(&mut hash);
+                    color.hash(&mut hash);
+                }
+                DrawCommand::Line {
+                    from,
+                    to,
+                    width,
+                    color,
+                } => {
+                    from.map(f32::to_bits).hash(&mut hash);
+                    to.map(f32::to_bits).hash(&mut hash);
+                    width.to_bits().hash(&mut hash);
+                    color.hash(&mut hash);
+                }
+                DrawCommand::Polyline {
                     points,
                     color,
                     closed,
@@ -1354,6 +1382,17 @@ impl KitCanvasPainter {
                     closed.hash(&mut hash);
                     width.to_bits().hash(&mut hash);
                 }
+                DrawCommand::Text {
+                    pos,
+                    text,
+                    color,
+                    size,
+                } => {
+                    pos.map(f32::to_bits).hash(&mut hash);
+                    text.hash(&mut hash);
+                    color.hash(&mut hash);
+                    size.to_bits().hash(&mut hash);
+                }
             }
         }
         Self {
@@ -1361,6 +1400,10 @@ impl KitCanvasPainter {
             key: hash.finish(),
         }
     }
+}
+
+fn rgba8_to_f32(color: [u8; 4]) -> [f32; 4] {
+    color.map(|ch| f32::from(ch) / 255.0)
 }
 
 impl Painter for KitCanvasPainter {
@@ -1378,10 +1421,34 @@ impl Painter for KitCanvasPainter {
         cx.translate(b.x, b.y);
         for cmd in &self.draw {
             match cmd {
-                DrawCommand::Rect {
+                DrawCommand::Clear { color } => {
+                    cx.rounded_rect(
+                        LayoutBox {
+                            x: 0.0,
+                            y: 0.0,
+                            width: b.width,
+                            height: b.height,
+                        },
+                        0.0,
+                        BoxPaint::fill(rgba8_to_f32(*color)),
+                    );
+                }
+                DrawCommand::Rect { rect, color } => {
+                    cx.rounded_rect(
+                        LayoutBox {
+                            x: rect[0],
+                            y: rect[1],
+                            width: rect[2],
+                            height: rect[3],
+                        },
+                        0.0,
+                        BoxPaint::fill(rgba8_to_f32(*color)),
+                    );
+                }
+                DrawCommand::RoundRect {
                     rect,
-                    color,
                     radius,
+                    color,
                 } => {
                     cx.rounded_rect(
                         LayoutBox {
@@ -1391,10 +1458,40 @@ impl Painter for KitCanvasPainter {
                             height: rect[3],
                         },
                         *radius,
-                        BoxPaint::fill(color.map(|ch| f32::from(ch) / 255.0)),
+                        BoxPaint::fill(rgba8_to_f32(*color)),
                     );
                 }
-                DrawCommand::Path {
+                DrawCommand::Circle {
+                    center,
+                    radius,
+                    color,
+                } => {
+                    if *radius > 0.0 {
+                        let r = *radius;
+                        cx.rounded_rect(
+                            LayoutBox {
+                                x: center[0] - r,
+                                y: center[1] - r,
+                                width: r * 2.0,
+                                height: r * 2.0,
+                            },
+                            r,
+                            BoxPaint::fill(rgba8_to_f32(*color)),
+                        );
+                    }
+                }
+                DrawCommand::Line {
+                    from,
+                    to,
+                    width,
+                    color,
+                } => {
+                    let mut path = PaintPath::new();
+                    path.move_to(from[0], from[1]);
+                    path.line_to(to[0], to[1]);
+                    cx.stroke_path(&path, width.max(1.0), rgba8_to_f32(*color));
+                }
+                DrawCommand::Polyline {
                     points,
                     color,
                     closed,
@@ -1410,11 +1507,35 @@ impl Painter for KitCanvasPainter {
                     if *closed {
                         path.close();
                     }
-                    let rgba = color.map(|ch| f32::from(ch) / 255.0);
+                    let rgba = rgba8_to_f32(*color);
                     if *width > 0.0 {
                         cx.stroke_path(&path, *width, rgba);
                     } else {
                         cx.fill_path(&path, rgba);
+                    }
+                }
+                DrawCommand::Text {
+                    pos,
+                    text,
+                    color,
+                    size,
+                } => {
+                    if !text.is_empty() {
+                        let mut pt = PaintText::new(text.as_str())
+                            .color(rgba8_to_f32(*color))
+                            .align(TextHorizontalAlignment::Start, TextVerticalAlignment::Top);
+                        if *size > 0.0 {
+                            pt = pt.size(*size);
+                        }
+                        cx.text(
+                            LayoutBox {
+                                x: pos[0],
+                                y: pos[1],
+                                width: (b.width - pos[0]).max(1.0),
+                                height: (b.height - pos[1]).max(1.0),
+                            },
+                            pt,
+                        );
                     }
                 }
             }
@@ -1671,7 +1792,7 @@ mod tests {
                                                                 height: Some(SizeSpec::Px(20.0)),
                                                                 ..Default::default()
                                                             },
-                                                            draw: vec![DrawCommand::Rect {
+                                                            draw: vec![DrawCommand::RoundRect {
                                                                 rect: [0.0, 0.0, 120.0, 40.0],
                                                                 color: [255, 80, 120, 255],
                                                                 radius: 4.0,

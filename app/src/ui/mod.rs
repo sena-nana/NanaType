@@ -22,7 +22,6 @@ pub mod overflow;
 pub mod param_controls;
 pub mod pipeline;
 pub mod playbook;
-pub mod plugin_view;
 pub mod plugins;
 pub mod preview;
 pub mod quick;

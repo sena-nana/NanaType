@@ -98,6 +98,17 @@ impl super::App {
         self.ui
             .external_templates
             .set_if_changed(Arc::new(self.appearance.registry.external_templates(off)));
+        let mut owners = std::collections::BTreeMap::new();
+        for bundle in self.appearance.registry.template_packages() {
+            if bundle.errors.is_empty() && !off.contains(&bundle.package_id) {
+                for id in bundle.templates.keys() {
+                    owners.insert(id.clone(), bundle.package_id.clone());
+                }
+            }
+        }
+        self.ui
+            .external_template_owners
+            .set_if_changed(Arc::new(owners));
         let mut rows = crate::ui::skin_rows(&self.appearance.registry, locale);
         rows.retain(|r| !off.contains(&r.id));
         self.ui.media.skins.set(Arc::new(rows));

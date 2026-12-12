@@ -48,6 +48,9 @@ pub struct PackageManifest {
     /// Script entry and the declared data it may read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lua: Option<LuaSpec>,
+    /// Optional `[script]` policy for `capabilities = ["script"]` Vue SFC packages.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script: Option<ScriptSpec>,
     /// Declared data resources, shared by skins, pipelines and scripts.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub data: BTreeMap<String, crate::DataSpec>,
@@ -59,6 +62,18 @@ pub struct PackageManifest {
     /// `id@x.y.z` of the package an unsigned derived copy was made from.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub derived_from: String,
+}
+
+/// `[script]`: optional declared data reads and memory budget for Vue `<script setup>` packages.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ScriptSpec {
+    /// Data references (`id` or `pkg:<dependency>/<id>`) scripts in `templates/*.vue` may query.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reads: Vec<String>,
+    /// Optional per-package Wasm linear memory cap in MiB (default 8, max 16).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_mb: Option<u32>,
 }
 
 /// `[lua]`: everything a script is granted is listed here.
@@ -120,7 +135,9 @@ impl PackageManifest {
         let invalid = |message: &str| FileError::Io(format!("package.toml: {message}"));
         let has = |c| self.capabilities.contains(&c);
         // Listing, not reading: payloads stay unread until budgets are checked.
-        let listed = (has(PackageCapability::Resources) || has(PackageCapability::Template))
+        let listed = (has(PackageCapability::Resources)
+            || has(PackageCapability::Template)
+            || has(PackageCapability::Script))
             .then(|| files.list());
         let listed_set: Option<HashSet<&str>> = listed
             .as_deref()
@@ -152,9 +169,11 @@ impl PackageManifest {
                 "the sounds capability and sounds.toml must appear together",
             ));
         }
-        if has(PackageCapability::Template) != has_vue_templates {
+        if (has(PackageCapability::Template) || has(PackageCapability::Script))
+            != has_vue_templates
+        {
             return Err(invalid(
-                "the template capability and templates/*.vue must appear together",
+                "the template/script capability and templates/*.vue must appear together",
             ));
         }
         if let Some(entry) = self.entry()
@@ -254,23 +273,13 @@ impl PackageManifest {
                 if !lua.entry.ends_with(".lua") {
                     return Err(invalid("Lua entry must be source (.lua)"));
                 }
-                if lua.reads.len() > 32 {
-                    return Err(invalid("a script may declare at most 32 reads"));
-                }
-                for (i, reference) in lua.reads.iter().enumerate() {
-                    let (package, id) =
-                        crate::data::split_reference(reference).map_err(|e| invalid(&e))?;
-                    let declared = match package {
-                        None => self.data.contains_key(id),
-                        Some(package) if package == self.meta.id => self.data.contains_key(id),
-                        Some(package) => self.dependencies.contains_key(package),
-                    };
-                    if !declared || lua.reads[..i].contains(reference) {
-                        return Err(invalid(&format!(
-                            "lua.reads `{reference}` must name declared data or a declared dependency, once"
-                        )));
-                    }
-                }
+                validate_reads(
+                    &lua.reads,
+                    &self.meta.id,
+                    &self.data,
+                    &self.dependencies,
+                    "lua.reads",
+                )?;
                 if lua.components.len() > 16 {
                     return Err(invalid("a script may declare at most 16 components"));
                 }
@@ -321,8 +330,52 @@ impl PackageManifest {
             (Some(_), false) => return Err(invalid("[lua] requires the lua capability")),
             (None, false) => {}
         }
+        if let Some(script) = &self.script {
+            if !self.capabilities.contains(&PackageCapability::Script) {
+                return Err(invalid("[script] requires the script capability"));
+            }
+            validate_reads(
+                &script.reads,
+                &self.meta.id,
+                &self.data,
+                &self.dependencies,
+                "script.reads",
+            )?;
+            if let Some(mb) = script.memory_mb
+                && !(1..=16).contains(&mb)
+            {
+                return Err(invalid("script.memory_mb must be between 1 and 16 MiB"));
+            }
+        }
         Ok(())
     }
+}
+
+fn validate_reads(
+    reads: &[String],
+    package_id: &str,
+    data: &BTreeMap<String, crate::DataSpec>,
+    dependencies: &BTreeMap<String, String>,
+    field: &str,
+) -> Result<(), FileError> {
+    let invalid = |message: &str| FileError::Io(format!("package.toml: {message}"));
+    if reads.len() > 32 {
+        return Err(invalid("a script may declare at most 32 reads"));
+    }
+    for (i, reference) in reads.iter().enumerate() {
+        let (package, id) = crate::data::split_reference(reference).map_err(|e| invalid(&e))?;
+        let declared = match package {
+            None => data.contains_key(id),
+            Some(pkg) if pkg == package_id => data.contains_key(id),
+            Some(pkg) => dependencies.contains_key(pkg),
+        };
+        if !declared || reads[..i].contains(reference) {
+            return Err(invalid(&format!(
+                "{field} `{reference}` must name declared data or a declared dependency, once"
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// Every accepted top-level key of `package.toml`, including flattened `Meta`.
@@ -332,6 +385,7 @@ const ROOT_KEYS: &[&str] = &[
     "dependencies",
     "catalogue_order",
     "lua",
+    "script",
     "data",
     "created_at",
     "licensed_to",
@@ -744,6 +798,7 @@ mod tests {
                 .collect(),
             catalogue_order: 0,
             lua: None,
+            script: None,
             data: Default::default(),
             created_at: String::new(),
             licensed_to: String::new(),

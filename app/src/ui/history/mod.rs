@@ -18,14 +18,13 @@ pub use selection::{
 };
 
 /// The history window's scene template (the skin's message log unless the
-/// overlay picks another) and plugin views.
+/// overlay picks another).
 pub fn history_window(ui: super::Ui) -> impl nana_ui::runtime::view::IntoView {
     log_window(
         ui,
         *ui,
         nanatype_theme::TEMPLATE_HISTORY,
         crate::canvas::Canvas::History,
-        true,
     )
 }
 
@@ -37,7 +36,6 @@ pub fn danmaku_window(ui: super::Ui) -> impl nana_ui::runtime::view::IntoView {
         ui.danmaku_log(),
         nanatype_theme::TEMPLATE_DANMAKU,
         crate::canvas::Canvas::Danmaku,
-        false,
     )
 }
 
@@ -48,7 +46,6 @@ fn log_window(
     stage: super::Stage,
     standard: &'static str,
     canvas: crate::canvas::Canvas,
-    plugins: bool,
 ) -> impl nana_ui::runtime::view::IntoView {
     use std::sync::Arc;
 
@@ -106,8 +103,8 @@ fn log_window(
                         single_line: signal(false),
                         is_vertical: signal(false),
                         dialogue_source: crate::ui::dialogue::Source::Display,
-                    }),
-                    plugins.then(|| super::plugins::mounted(ui, nanatype_plugins::Mount::History)),
+                        script_package: None,
+                    })
                 ))
                 .into_any()
         },

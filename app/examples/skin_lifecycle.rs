@@ -462,6 +462,7 @@ fn main() {
         )]),
         catalogue_order: 0,
         lua: None,
+        script: None,
         data: Default::default(),
         created_at: String::new(),
         licensed_to: String::new(),

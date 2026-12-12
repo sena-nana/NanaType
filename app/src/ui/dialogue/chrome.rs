@@ -280,6 +280,7 @@ pub fn dialogue_box(ui: Stage, source: Source) -> AnyView {
         single_line: nana_ui::runtime::view::signal(false),
         is_vertical: nana_ui::runtime::view::signal(false),
         dialogue_source: source,
+        script_package: None,
     })
 }
 

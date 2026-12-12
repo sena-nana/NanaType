@@ -57,6 +57,7 @@ fn write_skin(dir: &Path, manifest: &str, files: &[(&str, Vec<u8>)]) {
             dependencies,
             catalogue_order: 0,
             lua: None,
+            script: None,
             data: Default::default(),
             created_at: String::new(),
             licensed_to: String::new(),

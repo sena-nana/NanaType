@@ -7,7 +7,6 @@ use std::sync::Arc;
 use nanatype_core::{DisplayView, HistoryRow};
 use nanatype_lyrics::PlaybackState;
 use nanatype_model::{Document, ParamValue, Rgba8};
-use nanatype_plugins::{PluginBindingValue, PluginScalar, PluginUpdate};
 use nanatype_theme::{
     BindingPath, Condition, ConditionLiteral, ShaderTexture, TextPart, TextTemplate,
     ValueFormatter,
@@ -157,6 +156,7 @@ pub enum BindingValue {
     Color(Rgba8),
     ImageUrl(String),
     RichDoc(Arc<Document>),
+    List(Arc<Vec<BTreeMap<String, BindingValue>>>),
 }
 
 impl BindingValue {
@@ -168,6 +168,7 @@ impl BindingValue {
             Self::String(s) | Self::ImageUrl(s) => !s.trim().is_empty(),
             Self::Color(c) => c.a > 0,
             Self::RichDoc(d) => !d.plain_text().trim().is_empty(),
+            Self::List(items) => !items.is_empty(),
         }
     }
 
@@ -194,6 +195,7 @@ impl BindingValue {
             Self::String(s) | Self::ImageUrl(s) => s.clone(),
             Self::Color(c) => c.to_hex(),
             Self::RichDoc(d) => d.plain_text(),
+            Self::List(items) => items.len().to_string(),
         }
     }
 }
@@ -235,55 +237,11 @@ pub struct SceneEvalCtx<'a> {
     pub is_vertical: LazyScene<'a, bool>,
     pub params: &'a BTreeMap<String, ParamValue>,
     pub urls: &'a std::collections::HashMap<String, String>,
-    pub plugins: LazyScene<'a, Arc<std::collections::HashMap<String, PluginUpdate>>>,
     pub chat: LazyScene<'a, Arc<ChatSceneState>>,
     pub clock: LazyScene<'a, ClockSceneState>,
     pub item: Option<ListItemEval<'a>>,
     pub(crate) lazy_item: Option<LazyScene<'a, Option<Arc<ListItemOwned>>>>,
-}
-
-/// Resolve a `plugin.<pkg>.<field>` binding against active plugin outputs,
-/// matching the longest installed package ID prefix (supporting dotted IDs).
-pub fn resolve_plugin_binding<'a>(
-    path: &str,
-    plugins: &'a std::collections::HashMap<String, PluginUpdate>,
-) -> Option<&'a PluginBindingValue> {
-    let rest = path.strip_prefix("plugin.")?;
-    let mut best: Option<(&str, &PluginUpdate, &str)> = None;
-    for (pkg_id, update) in plugins {
-        if let Some(field) = rest.strip_prefix(pkg_id).and_then(|s| s.strip_prefix('.'))
-            && best.is_none_or(|(prev_id, _, _)| pkg_id.len() > prev_id.len())
-        {
-            best = Some((pkg_id.as_str(), update, field));
-        }
-    }
-    let (_, update, field) = best?;
-    update.bindings.get(field)
-}
-
-/// Resolve a `plugin.<pkg>.<list>` binding as item maps for `TemplateNode::List`.
-pub fn eval_plugin_list(
-    path: &str,
-    plugins: &std::collections::HashMap<String, PluginUpdate>,
-) -> Vec<BTreeMap<String, BindingValue>> {
-    match resolve_plugin_binding(path, plugins) {
-        Some(PluginBindingValue::List(items)) => items
-            .iter()
-            .map(|row| {
-                row.iter()
-                    .map(|(k, v)| {
-                        let val = match v {
-                            PluginScalar::Bool(b) => BindingValue::Bool(*b),
-                            PluginScalar::Number(n) => BindingValue::Number(*n),
-                            PluginScalar::String(s) => BindingValue::String(s.clone()),
-                        };
-                        (k.clone(), val)
-                    })
-                    .collect()
-            })
-            .collect(),
-        _ => Vec::new(),
-    }
+    pub state_lookup: Option<&'a dyn Fn(&str) -> BindingValue>,
 }
 
 pub fn format_value(val: &BindingValue, fmt: ValueFormatter) -> String {
@@ -539,15 +497,10 @@ pub fn eval_binding(path: &BindingPath, ctx: &SceneEvalCtx<'_>) -> BindingValue 
                 }
                 return BindingValue::None;
             }
-            if other.starts_with("plugin.")
-                && let Some(binding) = resolve_plugin_binding(other, ctx.plugins.get())
-            {
-                return match binding {
-                    PluginBindingValue::Bool(b) => BindingValue::Bool(*b),
-                    PluginBindingValue::Number(n) => BindingValue::Number(*n),
-                    PluginBindingValue::String(s) => BindingValue::String(s.clone()),
-                    PluginBindingValue::List(items) => BindingValue::Bool(!items.is_empty()),
-                };
+            if let Some(key) = other.strip_prefix("state.") {
+                return ctx
+                    .state_lookup
+                    .map_or(BindingValue::None, |lookup| lookup(key));
             }
             BindingValue::None
         }
@@ -1094,23 +1047,18 @@ mod tests {
             ("mode".into(), ParamValue::Text("dual".into())),
         ]);
         let urls = HashMap::new();
-        let plugins = HashMap::from([(
-            "example.music".to_owned(),
-            PluginUpdate {
-                bindings: BTreeMap::from([
-                    ("bpm".to_owned(), PluginBindingValue::Number(124.0)),
-                    ("tag".to_owned(), PluginBindingValue::String("FLAC".into())),
-                    (
-                        "items".to_owned(),
-                        PluginBindingValue::List(vec![BTreeMap::from([(
-                            "label".to_owned(),
-                            PluginScalar::String("Ch1".into()),
-                        )])]),
-                    ),
-                ]),
-                ..Default::default()
-            },
-        )]);
+        let state_map = BTreeMap::from([
+            ("bpm".to_owned(), BindingValue::Number(124.0)),
+            ("tag".to_owned(), BindingValue::String("FLAC".into())),
+            (
+                "items".to_owned(),
+                BindingValue::List(Arc::new(vec![BTreeMap::from([(
+                    "label".to_owned(),
+                    BindingValue::String("Ch1".into()),
+                )])])),
+            ),
+        ]);
+        let state_lookup = |key: &str| state_map.get(key).cloned().unwrap_or(BindingValue::None);
         let partner = PartnerSceneState {
             connected: true,
             name: "Aria".into(),
@@ -1133,11 +1081,11 @@ mod tests {
             is_vertical: LazyScene::ready(false),
             params: &params,
             urls: &urls,
-            plugins: LazyScene::ready(Arc::new(plugins.clone())),
             chat: LazyScene::ready(Arc::new(ChatSceneState::default())),
             clock: LazyScene::ready(ClockSceneState::default()),
             item: None,
             lazy_item: None,
+            state_lookup: Some(&state_lookup),
         };
 
         assert_eq!(
@@ -1149,16 +1097,17 @@ mod tests {
         );
         assert_eq!(
             eval_text_template(
-                &TextTemplate::from("{media.progress|percent} {media.title|upper} {plugin.example.music.bpm} {plugin.example.music.tag}"),
+                &TextTemplate::from("{media.progress|percent} {media.title|upper} {state.bpm} {state.tag}"),
                 &ctx
             ),
             "42% MIDNIGHT CITY 124 FLAC"
         );
-        let list_rows = eval_plugin_list("plugin.example.music.items", &plugins);
-        assert_eq!(list_rows.len(), 1);
         assert_eq!(
-            list_rows[0].get("label"),
-            Some(&BindingValue::String("Ch1".into()))
+            eval_binding(&BindingPath::parse("state.items").unwrap(), &ctx),
+            BindingValue::List(Arc::new(vec![BTreeMap::from([(
+                "label".to_owned(),
+                BindingValue::String("Ch1".into()),
+            )])]))
         );
         assert!(eval_condition(
             &Condition::All(vec![
@@ -1166,7 +1115,7 @@ mod tests {
                 Condition::parse_shorthand("!media.paused").unwrap(),
                 Condition::parse_shorthand("media.status == playing").unwrap(),
                 Condition::parse_shorthand("param.mode != scroll").unwrap(),
-                Condition::parse_shorthand("plugin.example.music.items").unwrap(),
+                Condition::parse_shorthand("state.items").unwrap(),
                 Condition::parse_shorthand("partner.connected").unwrap(),
                 Condition::parse_shorthand("partner.speaking").unwrap(),
                 Condition::parse_shorthand("!partner.typing").unwrap(),
@@ -1229,7 +1178,7 @@ mod tests {
             ms: 0,
         });
         let partner = PartnerSceneState::default();
-        let (params, urls, plugins) = (BTreeMap::new(), HashMap::new(), HashMap::new());
+        let (params, urls) = (BTreeMap::new(), HashMap::new());
         let ctx = |item| SceneEvalCtx {
             media: LazyScene::ready(Arc::new(media.clone())),
             lyrics: LazyScene::ready(Arc::new(lyrics.clone())),
@@ -1241,11 +1190,11 @@ mod tests {
             is_vertical: LazyScene::ready(false),
             params: &params,
             urls: &urls,
-            plugins: LazyScene::ready(Arc::new(plugins.clone())),
             chat: LazyScene::ready(Arc::new(chat.clone())),
             clock: LazyScene::ready(clock),
             item,
             lazy_item: None,
+            state_lookup: None,
         };
         let text = |t: &str, item| eval_text_template(&TextTemplate::from(t), &ctx(item));
         assert_eq!(
@@ -1292,7 +1241,6 @@ mod tests {
         let size_reads = AtomicUsize::new(0);
         let single_reads = AtomicUsize::new(0);
         let vert_reads = AtomicUsize::new(0);
-        let plugin_reads = AtomicUsize::new(0);
         let chat_reads = AtomicUsize::new(0);
         let clock_reads = AtomicUsize::new(0);
 
@@ -1334,10 +1282,6 @@ mod tests {
             vert_reads.fetch_add(1, Ordering::SeqCst);
             false
         };
-        let load_plugins = || {
-            plugin_reads.fetch_add(1, Ordering::SeqCst);
-            Arc::new(HashMap::new())
-        };
         let load_chat = || {
             chat_reads.fetch_add(1, Ordering::SeqCst);
             Arc::new(ChatSceneState::default())
@@ -1363,11 +1307,11 @@ mod tests {
             is_vertical: LazyScene::new(&load_vert),
             params: &params,
             urls: &urls,
-            plugins: LazyScene::new(&load_plugins),
             chat: LazyScene::new(&load_chat),
             clock: LazyScene::new(&load_clock),
             item: None,
             lazy_item: None,
+            state_lookup: None,
         };
 
         // Evaluate only a `media.title` binding: only `media` is loaded, once.
@@ -1381,7 +1325,6 @@ mod tests {
         assert_eq!(size_reads.load(Ordering::SeqCst), 0);
         assert_eq!(single_reads.load(Ordering::SeqCst), 0);
         assert_eq!(vert_reads.load(Ordering::SeqCst), 0);
-        assert_eq!(plugin_reads.load(Ordering::SeqCst), 0);
         assert_eq!(chat_reads.load(Ordering::SeqCst), 0);
         assert_eq!(clock_reads.load(Ordering::SeqCst), 0);
 

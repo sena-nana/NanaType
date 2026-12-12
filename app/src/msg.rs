@@ -701,7 +701,7 @@ pub enum PackageMsg {
     PluginResult {
         id: String,
         generation: u64,
-        response: std::sync::Arc<nanatype_plugins::WorkerResponse>,
+        response: std::sync::Arc<nanatype_plugins::ScriptResponse>,
     },
 }
 

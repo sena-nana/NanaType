@@ -160,8 +160,21 @@ pub struct Stage {
     pub clock_scene: Signal<super::scene::ClockSceneState>,
     /// Merged scene templates from enabled external template packages.
     pub external_templates: Signal<Arc<BTreeMap<String, TemplateSpec>>>,
-    /// Views the running plugins mount on the display and history.
-    pub plugin_views: Signal<Arc<HashMap<String, nanatype_plugins::PluginUpdate>>>,
+    /// Template ID -> owning package ID for external templates (`state.*` / `NanaCanvas`).
+    pub external_template_owners: Signal<Arc<BTreeMap<String, String>>>,
+    /// Fine-grained per-field reactive state signals for scripted `.vue` packages (`(package_id, key)`).
+    pub plugin_state:
+        Signal<Arc<std::sync::Mutex<BTreeMap<(String, String), Signal<super::scene::BindingValue>>>>>,
+    /// Fine-grained per-canvas draw buffers for scripted `.vue` packages (`(package_id, canvas_id)`).
+    pub plugin_canvases: Signal<
+        Arc<
+            std::sync::Mutex<
+                BTreeMap<(String, String), Signal<Arc<nanatype_plugins::CanvasBuffer>>>,
+            >,
+        >,
+    >,
+    /// Declared local commands for running scripted `.vue` packages (`package_id -> commands`).
+    pub plugin_commands: Signal<Arc<BTreeMap<String, Vec<nanatype_plugins::PluginCommand>>>>,
 }
 
 impl Stage {
@@ -264,7 +277,10 @@ impl Stage {
             chat_scene: signal(Arc::new(super::scene::ChatSceneState::default())),
             clock_scene: signal(super::scene::ClockSceneState::now()),
             external_templates: signal(Arc::new(BTreeMap::new())),
-            plugin_views: signal(Arc::new(HashMap::new())),
+            external_template_owners: signal(Arc::new(BTreeMap::new())),
+            plugin_state: signal(Arc::new(std::sync::Mutex::new(BTreeMap::new()))),
+            plugin_canvases: signal(Arc::new(std::sync::Mutex::new(BTreeMap::new()))),
+            plugin_commands: signal(Arc::new(BTreeMap::new())),
         }
     }
 
@@ -356,6 +372,86 @@ impl Stage {
 
     pub fn tr(self, key: &str, args: &[(&str, Arg<'_>)]) -> String {
         I18N.tr_in(self.locale.get(), key, args)
+    }
+
+    /// Return (or lazily create) the per-field reactive signal for `(package, key)`.
+    pub fn plugin_state_signal(&self, package: &str, key: &str) -> Signal<super::scene::BindingValue> {
+        self.plugin_state.with_untracked(|map| {
+            let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
+            *guard
+                .entry((package.to_owned(), key.to_owned()))
+                .or_insert_with(|| signal(super::scene::BindingValue::None))
+        })
+    }
+
+    /// Update a single `(package, key)` reactive state signal without invalidating other fields.
+    pub fn set_plugin_state(&self, package: &str, key: &str, value: super::scene::BindingValue) {
+        let sig = self.plugin_state_signal(package, key);
+        sig.set_if_changed(value);
+    }
+
+    /// Reset all reactive `state.*` fields belonging to `package` back to `BindingValue::None`.
+    pub fn clear_plugin_state(&self, package: &str) {
+        let signals: Vec<Signal<super::scene::BindingValue>> =
+            self.plugin_state.with_untracked(|map| {
+                let guard = map.lock().unwrap_or_else(|e| e.into_inner());
+                guard
+                    .iter()
+                    .filter(|((pkg, _), _)| pkg == package)
+                    .map(|(_, sig)| *sig)
+                    .collect()
+            });
+        for sig in signals {
+            sig.set_if_changed(super::scene::BindingValue::None);
+        }
+    }
+
+    /// Return (or lazily create) the per-canvas reactive signal for `(package, canvas_id)`.
+    pub fn plugin_canvas_signal(
+        &self,
+        package: &str,
+        canvas_id: &str,
+    ) -> Signal<Arc<nanatype_plugins::CanvasBuffer>> {
+        self.plugin_canvases.with_untracked(|map| {
+            let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
+            *guard
+                .entry((package.to_owned(), canvas_id.to_owned()))
+                .or_insert_with(|| {
+                    signal(Arc::new(nanatype_plugins::CanvasBuffer {
+                        id: canvas_id.to_owned(),
+                        width: 0.0,
+                        height: 0.0,
+                        commands: Vec::new(),
+                    }))
+                })
+        })
+    }
+
+    /// Update a single `(package, canvas_id)` draw buffer signal without invalidating siblings.
+    pub fn set_plugin_canvas(&self, package: &str, buffer: nanatype_plugins::CanvasBuffer) {
+        let sig = self.plugin_canvas_signal(package, &buffer.id);
+        sig.set_if_changed(Arc::new(buffer));
+    }
+
+    /// Clear all `NanaCanvas` draw command buffers belonging to `package`.
+    pub fn clear_plugin_canvases(&self, package: &str) {
+        let entries: Vec<(String, Signal<Arc<nanatype_plugins::CanvasBuffer>>)> =
+            self.plugin_canvases.with_untracked(|map| {
+                let guard = map.lock().unwrap_or_else(|e| e.into_inner());
+                guard
+                    .iter()
+                    .filter(|((pkg, _), _)| pkg == package)
+                    .map(|((_, id), sig)| (id.clone(), *sig))
+                    .collect()
+            });
+        for (id, sig) in entries {
+            sig.set_if_changed(Arc::new(nanatype_plugins::CanvasBuffer {
+                id,
+                width: 0.0,
+                height: 0.0,
+                commands: Vec::new(),
+            }));
+        }
     }
 }
 

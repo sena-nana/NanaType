@@ -156,12 +156,18 @@ fn changed_content_invalid_signatures_and_worker_creation_errors_reset_trust() {
     let registry = fixture(dir.path());
     let ui = ui();
     let mut activation = Activation::default();
-    for path in ["example.script/main.lua", "example.assets/note.txt"] {
+    for (path, body) in [
+        (
+            "example.script/templates/widget.vue",
+            "<script setup>\nconst state = reactive({ bpm: 140 });\n</script>\n<template><NanaPanel id=\"p\" /></template>",
+        ),
+        ("example.assets/note.txt", "-- changed content"),
+    ] {
         let before = Arc::new(review(&registry, "example.script").unwrap());
         ready(&mut activation, &before, ui);
         ui.plugins.source_trusted.set(true);
         let (ticket, _) = activation.confirm(ui).unwrap();
-        std::fs::write(dir.path().join(path), "-- changed content").unwrap();
+        std::fs::write(dir.path().join(path), body).unwrap();
         let current = Arc::new(review(&registry, "example.script").unwrap());
         assert!(activation.complete(ticket, Ok(current), ui).is_err());
         assert!(ui.plugins.activation.get_untracked().is_none());
@@ -174,7 +180,7 @@ fn changed_content_invalid_signatures_and_worker_creation_errors_reset_trust() {
     project
         .seal(
             &nanatype_theme::SealIdentity::generate().unwrap(),
-            &["main.lua".into()].into(),
+            &["templates/widget.vue".into()].into(),
         )
         .unwrap();
     let script = dir.path().join("example.script");
@@ -187,7 +193,7 @@ fn changed_content_invalid_signatures_and_worker_creation_errors_reset_trust() {
     ready(&mut activation, &before, ui);
     ui.plugins.source_trusted.set(true);
     let (ticket, _) = activation.confirm(ui).unwrap();
-    std::fs::write(script.join("main.lua"), "tampered").unwrap();
+    std::fs::write(script.join("templates/widget.vue"), "tampered").unwrap();
     let failed = review(&registry, "example.script").map(Arc::new);
     assert!(failed.is_err());
     assert!(activation.complete(ticket, failed, ui).is_err());
@@ -212,12 +218,11 @@ fn changed_content_invalid_signatures_and_worker_creation_errors_reset_trust() {
     assert!(!ui.plugins.source_trusted.get_untracked());
 }
 fn fixture(root: &std::path::Path) -> nanatype_theme::SkinRegistry {
-    for id in ["example.script", "example.assets"] {
-        std::fs::create_dir_all(root.join(id)).unwrap();
-    }
+    std::fs::create_dir_all(root.join("example.script/templates")).unwrap();
+    std::fs::create_dir_all(root.join("example.assets")).unwrap();
     std::fs::write(
         root.join("example.assets/package.toml"),
-        "format=1\nschema=3\nid='example.assets'\nversion='1.0.0'\ncapabilities=['resources']\n\
+        "format=1\nschema=4\nid='example.assets'\nversion='1.0.0'\ncapabilities=['resources']\n\
          [data.words]\npath='words.json'\nformat='json'\nformat_version=1\nsource='Example word list'\nlicense='CC0-1.0'\n\
          [data.private]\npath='private.txt'\nformat='text'\nformat_version=1\nsource='Example'\nlicense='CC0-1.0'\n",
     )
@@ -225,10 +230,17 @@ fn fixture(root: &std::path::Path) -> nanatype_theme::SkinRegistry {
     std::fs::write(root.join("example.assets/note.txt"), "data").unwrap();
     std::fs::write(root.join("example.assets/words.json"), r#"["hello"]"#).unwrap();
     std::fs::write(root.join("example.assets/private.txt"), "not granted").unwrap();
-    std::fs::write(root.join("example.script/package.toml"),"format=1\nschema=3\nid='example.script'\nversion='1.0.0'\ncapabilities=['lua']\nauthor='Example author'\ncreated_at='2026-10-19'\nlicensed_to='Example Studio'\nlicense='MIT'\n[dependencies]\n'example.assets'='1.0.0'\n[lua]\nentry='main.lua'\nreads=['pkg:example.assets/words']\n").unwrap();
     std::fs::write(
-        root.join("example.script/main.lua"),
-        "return {view=function() return {views={}} end}",
+        root.join("example.script/package.toml"),
+        "format=1\nschema=4\nid='example.script'\nversion='1.0.0'\ncapabilities=['template','script']\n\
+         author='Example author'\ncreated_at='2026-10-19'\nlicensed_to='Example Studio'\nlicense='MIT'\n\
+         [dependencies]\n'example.assets'='1.0.0'\n\
+         [script]\nreads=['pkg:example.assets/words']\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("example.script/templates/widget.vue"),
+        "<script setup>\nconst state = reactive({ bpm: 120 });\ndefineCommand(\"reset\", () => { state.bpm = 120; }, \"Reset\");\n</script>\n<template><NanaPanel id=\"p\"><Text role=\"body\">{{ state.bpm }}</Text></NanaPanel></template>\n",
     )
     .unwrap();
     nanatype_theme::SkinRegistry::new(Some(root.into()), "1.0.0")
@@ -258,8 +270,8 @@ fn approval_requires_explicit_trust_and_exact_script_and_dependency_content() {
     let after = review(&registry, "example.script").unwrap();
     assert!(!approval_matches(&after, Some(&approval)));
     std::fs::write(
-        dir.path().join("example.script/main.lua"),
-        "while true do end",
+        dir.path().join("example.script/templates/widget.vue"),
+        "<script setup>\nwhile (true) {}\n</script>\n<template><NanaPanel id=\"p\" /></template>\n",
     )
     .unwrap();
     let after = review(&registry, "example.script").unwrap();
@@ -356,7 +368,9 @@ fn rollback_signature_removal_and_revocation_all_require_new_consent() {
     let files = registry.package_files("example.script").unwrap();
     let mut project = nanatype_theme::PackageProject::capture(&*files).unwrap();
     let identity = nanatype_theme::SealIdentity::generate().unwrap();
-    let protected = ["package.toml", "main.lua"].map(String::from).into();
+    let protected = ["package.toml", "templates/widget.vue"]
+        .map(String::from)
+        .into();
     project.seal(&identity, &protected).unwrap();
     std::fs::write(
         script.join(nanatype_theme::INTEGRITY_FILE),
@@ -406,7 +420,7 @@ fn running_plugins_are_stopped_when_their_package_or_dependency_changes_on_disk(
         ids,
         "a dependency edit invalidates the running instance"
     );
-    std::fs::remove_file(dir.path().join("example.script/main.lua")).unwrap();
+    std::fs::remove_file(dir.path().join("example.script/templates/widget.vue")).unwrap();
     let reviewed = review_digests(&registry, &targets);
     assert!(reviewed[0].2.is_err());
     assert_eq!(
@@ -420,38 +434,19 @@ fn running_plugins_are_stopped_when_their_package_or_dependency_changes_on_disk(
     );
 }
 
-#[cfg(windows)]
-fn alive(pid: u32) -> bool {
-    use windows::Win32::{
-        Foundation::CloseHandle,
-        System::Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
-    };
-    // Query only our own fixture worker; no user process is modified.
-    unsafe {
-        let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
-            return false;
-        };
-        let mut code = 0;
-        let running = GetExitCodeProcess(handle, &mut code).is_ok() && code == 259;
-        let _ = CloseHandle(handle);
-        running
-    }
-}
-
-#[cfg(unix)]
-fn alive(pid: u32) -> bool {
-    std::process::Command::new("kill")
-        .args(["-0", &pid.to_string()])
-        .stderr(std::process::Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success())
-}
-
 #[test]
-fn production_workers_require_approval_stop_on_changes_and_ignore_late_responses() {
+fn script_runtimes_require_approval_stop_on_changes_and_ignore_late_responses() {
+    let recv_update = |rx: &mpsc::Receiver<(u64, nanatype_plugins::ScriptResponse)>| loop {
+        let (generation, resp) = rx.recv_timeout(Duration::from_secs(20)).unwrap();
+        match resp {
+            nanatype_plugins::ScriptResponse::Ready { .. } => continue,
+            nanatype_plugins::ScriptResponse::Update { .. } => return (generation, resp),
+            other => panic!("unexpected response: {other:?}"),
+        }
+    };
     for change in [
         "disable",
-        "example.script/main.lua",
+        "example.script/templates/widget.vue",
         "example.assets/note.txt",
     ] {
         let dir = tempfile::tempdir().unwrap();
@@ -459,7 +454,6 @@ fn production_workers_require_approval_stop_on_changes_and_ignore_late_responses
         let reviewed = review(&registry, "example.script").unwrap();
         let ui = ui();
         let mut manager = Manager::default();
-        let worker = std::path::Path::new(env!("CARGO_BIN_EXE_nanatype"));
         let mut settings = Settings {
             enabled_plugins: vec![reviewed.id.clone()],
             ..Default::default()
@@ -470,7 +464,6 @@ fn production_workers_require_approval_stop_on_changes_and_ignore_late_responses
             manager.start(
                 &reviewed,
                 approval,
-                worker,
                 move |generation, response| {
                     let _ = tx.send((generation, response));
                 },
@@ -479,7 +472,7 @@ fn production_workers_require_approval_stop_on_changes_and_ignore_late_responses
         };
         assert!(
             start(&mut manager, None).is_err(),
-            "legacy enabled IDs cannot start a worker"
+            "legacy enabled IDs cannot start a script runtime"
         );
         assert!(!manager.has_running());
         for (trusted_source, policy, digest) in [
@@ -513,28 +506,26 @@ fn production_workers_require_approval_stop_on_changes_and_ignore_late_responses
         start(&mut manager, Some(&approval)).unwrap();
         assert!(
             called.elapsed() < Duration::from_millis(500),
-            "process creation must not block the UI"
+            "script load must not block the UI"
         );
-        let (generation, response) = rx.recv_timeout(Duration::from_secs(20)).unwrap();
-        assert!(
-            matches!(response, nanatype_plugins::WorkerResponse::Update { .. }),
-            "{response:?}"
-        );
+        let (generation, response) = recv_update(&rx);
         manager.receive(&reviewed.id, generation, &response, ui);
-        let pid = manager.process_id(&reviewed.id).unwrap();
-        assert!(ui.plugin_views.get_untracked().contains_key(&reviewed.id));
-        assert!(alive(pid));
+        assert_eq!(
+            ui.plugin_state_signal(&reviewed.id, "bpm").get_untracked(),
+            nanatype::ui::scene::BindingValue::Number(120.0)
+        );
         if change == "disable" {
             manager.stop(&reviewed.id, ui);
             settings.enabled_plugins.clear();
             settings.plugin_approvals.remove(&reviewed.id);
             assert!(settings.plugin_approvals.is_empty());
         } else {
-            std::fs::write(
-                dir.path().join(change),
-                "return {view=function() return {views={}} end} -- changed",
-            )
-            .unwrap();
+            let new_content = if change.ends_with(".vue") {
+                "<script setup>\nconst state = reactive({ bpm: 132 });\n</script>\n<template><NanaPanel id=\"p\"><Text role=\"body\">{{ state.bpm }}</Text></NanaPanel></template>\n"
+            } else {
+                "updated note content"
+            };
+            std::fs::write(dir.path().join(change), new_content).unwrap();
             manager.revalidate(&review_digests(&registry, &manager.running()), ui);
             let current = review(&registry, &reviewed.id).unwrap();
             assert!(!approval_matches(
@@ -543,14 +534,12 @@ fn production_workers_require_approval_stop_on_changes_and_ignore_late_responses
             ));
         }
         assert!(!manager.has_running());
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while alive(pid) && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        assert!(!alive(pid), "{change}: worker {pid} was not reaped");
         manager.receive(&reviewed.id, generation, &response, ui);
-        assert!(!ui.plugin_views.get_untracked().contains_key(&reviewed.id));
-        // A fresh approval starts current bytes with a new process generation.
+        assert_eq!(
+            ui.plugin_state_signal(&reviewed.id, "bpm").get_untracked(),
+            nanatype::ui::scene::BindingValue::None
+        );
+        // A fresh approval starts current bytes with a new generation.
         let current = review(&registry, &reviewed.id).unwrap();
         let approval = PluginApproval {
             digest: current.digest.clone(),
@@ -561,27 +550,24 @@ fn production_workers_require_approval_stop_on_changes_and_ignore_late_responses
             .start(
                 &current,
                 Some(&approval),
-                worker,
                 move |generation, response| {
                     let _ = tx.send((generation, response));
                 },
                 ui,
             )
             .unwrap();
-        let (new_generation, new_response) = new_rx.recv_timeout(Duration::from_secs(20)).unwrap();
-        let new_pid = manager.process_id(&reviewed.id).unwrap();
-        assert!(
-            matches!(
-                new_response,
-                nanatype_plugins::WorkerResponse::Update { .. }
-            ),
-            "{new_response:?}"
-        );
+        let (new_generation, new_response) = recv_update(&new_rx);
         assert_ne!(new_generation, generation);
         manager.receive(&reviewed.id, generation, &response, ui);
-        assert!(!ui.plugin_views.get_untracked().contains_key(&reviewed.id));
+        assert_eq!(
+            ui.plugin_state_signal(&reviewed.id, "bpm").get_untracked(),
+            nanatype::ui::scene::BindingValue::None
+        );
         manager.receive(&reviewed.id, new_generation, &new_response, ui);
-        assert!(ui.plugin_views.get_untracked().contains_key(&reviewed.id));
+        assert!(matches!(
+            ui.plugin_state_signal(&reviewed.id, "bpm").get_untracked(),
+            nanatype::ui::scene::BindingValue::Number(_)
+        ));
         manager.revalidate(
             &[(
                 reviewed.id.clone(),
@@ -591,16 +577,12 @@ fn production_workers_require_approval_stop_on_changes_and_ignore_late_responses
             ui,
         );
         assert_eq!(
-            manager.process_id(&reviewed.id),
-            Some(new_pid),
-            "an old check must not stop a replacement process"
+            manager.running(),
+            vec![(reviewed.id.clone(), new_generation)],
+            "an old check must not stop a replacement instance"
         );
         manager.stop(&reviewed.id, ui);
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while alive(new_pid) && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        assert!(!alive(new_pid));
+        assert!(!manager.has_running());
     }
 }
 fn messages(session: &mut RuntimeAgentSession) -> Vec<Msg> {
@@ -809,11 +791,16 @@ fn complete_source_can_be_reviewed_without_granting_execution_consent() {
     let dir = tempfile::tempdir().unwrap();
     let registry = fixture(dir.path());
     let source = format!(
-        "{}\nreturn {{}} -- FULL_SOURCE_END",
-        "-- inspectable source\n".repeat(900)
+        "{}\nconst state = reactive({{ done: \"FULL_SOURCE_END\" }});",
+        "// inspectable source\n".repeat(900)
     );
-    std::fs::write(dir.path().join("example.script/main.lua"), &source).unwrap();
+    std::fs::write(
+        dir.path().join("example.script/templates/widget.vue"),
+        format!("<script setup>\n{source}\n</script>\n<template><NanaPanel id=\"p\" /></template>"),
+    )
+    .unwrap();
     let review = Arc::new(review(&registry, "example.script").unwrap());
+    let expected_source = review.source.clone();
     let ui = Ui::new(
         Arc::new(Settings::default()),
         Arc::new(Default::default()),
@@ -843,7 +830,7 @@ fn complete_source_can_be_reviewed_without_granting_execution_consent() {
         session
             .accessibility_dump()
             .iter()
-            .any(|n| n.value.as_deref().is_some_and(|v| v == source))
+            .any(|n| n.value.as_deref().is_some_and(|v| v == expected_source))
     );
     assert!(!ui.plugins.source_trusted.get_untracked());
     assert!(messages(&mut session).is_empty());
@@ -868,7 +855,9 @@ fn package_metadata_and_signature_states_are_visible_in_every_locale_and_width()
     let files = registry.package_files("example.script").unwrap();
     let mut project = nanatype_theme::PackageProject::capture(&*files).unwrap();
     let key = nanatype_theme::SealIdentity::generate().unwrap();
-    let seal = project.seal(&key, &["main.lua".into()].into()).unwrap();
+    let seal = project
+        .seal(&key, &["templates/widget.vue".into()].into())
+        .unwrap();
     let fingerprint = seal
         .fingerprint
         .as_bytes()
@@ -906,7 +895,7 @@ fn package_metadata_and_signature_states_are_visible_in_every_locale_and_width()
                 (
                     "invalid",
                     imported.clone(),
-                    Err("protected file was modified: main.lua".to_owned()),
+                    Err("protected file was modified: templates/widget.vue".to_owned()),
                     "package-integrity-failed",
                 ),
             ] {
@@ -973,7 +962,7 @@ fn package_metadata_and_signature_states_are_visible_in_every_locale_and_width()
                     assert!(
                         labels
                             .iter()
-                            .any(|l| l.contains("protected file was modified: main.lua"))
+                            .any(|l| l.contains("protected file was modified: templates/widget.vue"))
                     );
                 }
                 ui.plugins.activation_busy.set(true);
@@ -1002,18 +991,7 @@ fn package_metadata_and_signature_states_are_visible_in_every_locale_and_width()
 fn consent_dialog_discloses_declared_scene_components_and_bindings() {
     let dir = tempfile::tempdir().unwrap();
     let registry = fixture(dir.path());
-    std::fs::write(
-        dir.path().join("example.script/package.toml"),
-        "format=1\nschema=3\nid='example.script'\nversion='1.0.0'\ncapabilities=['lua']\n\
-         author='Example author'\ncreated_at='2026-10-19'\nlicensed_to='Example Studio'\nlicense='MIT'\n\
-         [dependencies]\n'example.assets'='1.0.0'\n\
-         [lua]\nentry='main.lua'\nreads=['pkg:example.assets/words']\ncomponents=['meter_widget']\n\
-         [lua.bindings]\nbpm='number'\n",
-    )
-    .unwrap();
-    let mut reg = registry;
-    reg.rescan();
-    let review = Arc::new(review(&reg, "example.script").unwrap());
+    let review = Arc::new(review(&registry, "example.script").unwrap());
     let ui = ui();
     let mut activation = Activation::default();
     ready(&mut activation, &review, ui);
@@ -1028,7 +1006,7 @@ fn consent_dialog_discloses_declared_scene_components_and_bindings() {
         .filter_map(|n| n.label)
         .collect();
     assert!(
-        labels.iter().any(|l| l.contains("meter_widget") && l.contains("bpm (number)")),
-        "consent dialog should disclose declared components and bindings: {labels:?}"
+        labels.iter().any(|l| l.contains("reset") && l.contains("bpm")),
+        "consent dialog should disclose declared commands and state keys: {labels:?}"
     );
 }

@@ -1177,7 +1177,7 @@ impl App {
                 {
                     self.edit(|s| s.sound.pack = Some(id.clone()));
                 }
-                let has_lua = self
+                let has_script = self
                     .appearance
                     .registry
                     .packages()
@@ -1185,9 +1185,9 @@ impl App {
                     .any(|(m, _)| {
                         m.meta.id == id
                             && m.capabilities
-                                .contains(&nanatype_theme::PackageCapability::Lua)
+                                .contains(&nanatype_theme::PackageCapability::Script)
                     });
-                if has_lua && !self.settings.enabled_plugins.contains(&id) {
+                if has_script && !self.settings.enabled_plugins.contains(&id) {
                     self.open_settings_target(crate::ui::settings::Page::StreamExtend, 2, false);
                     self.package_msg(PackageMsg::RequestActivation(id));
                 }
@@ -1517,11 +1517,16 @@ impl App {
     /// on the next whole second while a custom overlay or a timed vote needs it.
     fn scene_tick(&mut self) {
         let wall = crate::clock::unix_of(crate::clock::now_ms());
+        let has_plugins = self.integrations.plugins.has_running();
         let needed = !self.settings.overlays.custom.is_empty()
             || self.session.chat_scene.vote_timed()
-            || self.session.chat_scene.ticking(wall);
+            || self.session.chat_scene.ticking(wall)
+            || has_plugins;
         if !needed || self.session.scene_tick {
             return;
+        }
+        if has_plugins {
+            self.integrations.plugins.tick();
         }
         self.ui
             .clock_scene

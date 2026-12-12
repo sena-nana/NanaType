@@ -95,6 +95,13 @@ image = { version = "0.25", default-features = false }
 imagesize = "0.15"
 objc2 = "0.6"
 objc2-app-kit = "0.3"
+oxc_allocator = "0.162.0"
+oxc_ast = "0.162.0"
+oxc_codegen = { version = "0.162.0", default-features = false }
+oxc_parser = { version = "0.162.0", default-features = false }
+oxc_semantic = "0.162.0"
+oxc_span = "0.162.0"
+oxc_transformer = "0.162.0"
 pollster = "1"
 raw-window-handle = "0.6"
 # AES-GCM for 彗星号 frames; the same ring rustls already uses.

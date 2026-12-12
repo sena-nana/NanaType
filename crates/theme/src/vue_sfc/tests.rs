@@ -607,3 +607,33 @@ defineParams({
         "expected override param validation error, got {errs:?}"
     );
 }
+
+#[test]
+fn example_scripted_vue_plugins_install_and_compile_cleanly() {
+    let examples = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/examples");
+    let dir = tempfile::tempdir().unwrap();
+    let mut registry = crate::SkinRegistry::new(Some(dir.path().into()), "1.0.0");
+    for name in ["counter-plugin", "phrase-plugin"] {
+        registry
+            .install(&examples.join(format!("{name}.ntpkg")))
+            .unwrap_or_else(|e| panic!("{name}: {e:?}"));
+    }
+
+    let counter_files = registry.package_files("example.counter").unwrap();
+    let counter_bundle = crate::load_templates_bundle(&*counter_files).unwrap();
+    let counter_spec = counter_bundle.templates.get("counter").unwrap();
+    assert!(counter_spec.used_components.contains(&KitComponent::NanaPanel));
+    assert!(counter_spec.used_components.contains(&KitComponent::NanaCanvas));
+    assert!(counter_spec.used_namespaces.contains(&BindingNamespace::State));
+    assert!(counter_spec.used_state_keys.contains(&"label".to_owned()));
+
+    let phrase_files = registry.package_files("example.phrases").unwrap();
+    let phrase_project = crate::PackageProject::capture(&*phrase_files).unwrap();
+    let phrase_manifest = phrase_project.manifest().unwrap();
+    let data = crate::DataAccess::for_plugin(&phrase_project, &phrase_manifest).unwrap();
+    assert_eq!(data.disclosures().count(), 1);
+    let phrase_bundle = crate::load_templates_bundle(&*phrase_files).unwrap();
+    let phrase_spec = phrase_bundle.templates.get("phrase").unwrap();
+    assert!(phrase_spec.used_components.contains(&KitComponent::NanaCard));
+    assert!(phrase_spec.used_state_keys.contains(&"phrase".to_owned()));
+}

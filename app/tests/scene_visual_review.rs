@@ -15,23 +15,25 @@ use nanatype::media::{decode_cover_shader_texture, extract_dominant_accent};
 use nanatype::plugins::{Activation, review};
 use nanatype::skin_fonts::{BuiltinFontSet, register_with_nana_ui};
 use nanatype::ui::scene::{
-    LyricLineItem, LyricsSceneState, MediaSceneState, PartnerSceneState, SceneInput, render_scene,
+    BindingValue, LyricLineItem, LyricsSceneState, MediaSceneState, PartnerSceneState, SceneInput,
+    render_scene,
 };
 use nanatype::ui::{self, Ui, dialogue, settings, sweep};
 use nanatype_core::{DisplayView, Reveal, SegmentReveal};
 use nanatype_lyrics::PlaybackState;
 use nanatype_model::{Document, Entrance, EntranceKind, Rgba8, Speaker};
-use nanatype_plugins::{
-    DrawCommand, Node as PluginNode, PluginBindingValue, PluginComponent, PluginUpdate,
-};
+use nanatype_plugins::{CanvasBuffer, DrawCommand};
 use nanatype_settings::{
     CaptureBackground, LyricsDisplayMode, LyricsSingleLineMode, SceneOverlayConfig,
 };
 use nanatype_theme::{
-    Anchor, AxisAlign, BindingPath, ColorRole, JustifyContent, NodeLayout, PositionMode,
-    ProgressVariant, RevealBindingMode, SizeSpec, Skin, SkinRegistry, SurfaceRole,
-    TEMPLATE_DIALOGUE, TEMPLATE_LYRICS, TEMPLATE_NOW_PLAYING, TEMPLATE_SUPERCHAT_BOARD, TEMPLATE_GIFT_ALERT, TEMPLATE_GOAL_BAR, TEMPLATE_SONG_QUEUE, TEMPLATE_VOTE, TEMPLATE_CAPTIONS, TEMPLATE_CLOCK, TEMPLATE_COUNTDOWN, TEMPLATE_COUNTER, TEMPLATE_SUPPORTERS, TEMPLATE_TICKER, TEMPLATE_TODO,
-    TemplateNode, TemplateSpec, TextAlign, TextRole, TextTemplate, ThemeColor, resolve_template,
+    Anchor, AxisAlign, BindingPath, ColorRole, JustifyContent, KitComponent, KitPropValue,
+    NodeLayout, PositionMode, ProgressVariant, RevealBindingMode, SizeSpec, Skin, SkinRegistry,
+    SurfaceRole, TEMPLATE_DIALOGUE, TEMPLATE_LYRICS, TEMPLATE_NOW_PLAYING,
+    TEMPLATE_SUPERCHAT_BOARD, TEMPLATE_GIFT_ALERT, TEMPLATE_GOAL_BAR, TEMPLATE_SONG_QUEUE,
+    TEMPLATE_VOTE, TEMPLATE_CAPTIONS, TEMPLATE_CLOCK, TEMPLATE_COUNTDOWN, TEMPLATE_COUNTER,
+    TEMPLATE_SUPPORTERS, TEMPLATE_TICKER, TEMPLATE_TODO, TemplateNode, TemplateSpec, TextAlign,
+    TextRole, TextTemplate, ThemeColor, resolve_template,
 };
 use std::collections::{BTreeMap, HashMap};
 use std::io::Cursor;
@@ -444,101 +446,137 @@ fn render_all_scenes_for_visual_review() {
             accent: Some(Rgba8::rgb(120, 210, 255)),
             typing: false,
         }));
-        ui.plugin_views.set(Arc::new(HashMap::from([(
-            "studio.eq".to_owned(),
-            PluginUpdate {
-                views: Vec::new(),
-                commands: Vec::new(),
-                components: vec![PluginComponent {
-                    name: "eq_widget".to_owned(),
-                    root: PluginNode::Column {
-                        id: "eq-root".to_owned(),
-                        gap: Some(8.0),
-                        surface: Some("card".to_owned()),
+        ui.set_plugin_state("studio.eq", "peak", BindingValue::Number(0.72));
+        ui.set_plugin_canvas(
+            "studio.eq",
+            CanvasBuffer {
+                id: "eq-bars".to_owned(),
+                width: 396.0,
+                height: 34.0,
+                commands: vec![
+                    DrawCommand::RoundRect {
+                        rect: [0.0, 14.0, 24.0, 18.0],
+                        radius: 4.0,
+                        color: [110, 215, 255, 255],
+                    },
+                    DrawCommand::RoundRect {
+                        rect: [32.0, 6.0, 24.0, 26.0],
+                        radius: 4.0,
+                        color: [140, 230, 255, 255],
+                    },
+                    DrawCommand::RoundRect {
+                        rect: [64.0, 10.0, 24.0, 22.0],
+                        radius: 4.0,
+                        color: [175, 165, 255, 255],
+                    },
+                    DrawCommand::RoundRect {
+                        rect: [96.0, 3.0, 24.0, 29.0],
+                        radius: 4.0,
+                        color: [255, 140, 210, 255],
+                    },
+                    DrawCommand::RoundRect {
+                        rect: [128.0, 11.0, 24.0, 21.0],
+                        radius: 4.0,
+                        color: [255, 185, 130, 255],
+                    },
+                    DrawCommand::RoundRect {
+                        rect: [198.0, 8.0, 18.0, 18.0],
+                        radius: 9.0,
+                        color: [110, 240, 190, 255],
+                    },
+                    DrawCommand::Polyline {
+                        points: vec![
+                            [240.0, 24.0],
+                            [268.0, 8.0],
+                            [296.0, 22.0],
+                            [330.0, 5.0],
+                            [364.0, 19.0],
+                            [392.0, 12.0],
+                        ],
+                        color: [120, 220, 255, 255],
+                        closed: false,
+                        width: 2.5,
+                    },
+                ],
+            },
+        );
+        let eq_widget = TemplateSpec {
+            default_size: [420.0, 110.0],
+            root: TemplateNode::Column {
+                id: Some("eq-root".to_owned()),
+                when: None,
+                layout: NodeLayout::default(),
+                gap: 8.0,
+                align: AxisAlign::Start,
+                justify: JustifyContent::Start,
+                children: vec![
+                    TemplateNode::Row {
+                        id: Some("eq-head".to_owned()),
+                        when: None,
+                        layout: NodeLayout::default(),
+                        gap: 8.0,
+                        align: AxisAlign::Center,
+                        justify: JustifyContent::Start,
                         children: vec![
-                            PluginNode::Row {
-                                id: "eq-head".to_owned(),
-                                gap: Some(8.0),
-                                surface: None,
-                                children: vec![
-                                    PluginNode::Text {
-                                        id: "eq-title".to_owned(),
-                                        text: "LIVE ANALYZER · {prop.tag}".to_owned(),
-                                        role: Some("heading".to_owned()),
-                                    },
-                                    PluginNode::Column {
-                                        id: "eq-bpm-pill".to_owned(),
-                                        gap: Some(0.0),
-                                        surface: Some("pill".to_owned()),
-                                        children: vec![PluginNode::Text {
-                                            id: "eq-bpm".to_owned(),
-                                            text: "128 BPM".to_owned(),
-                                            role: Some("meta".to_owned()),
-                                        }],
-                                    },
-                                ],
+                            TemplateNode::Text {
+                                id: Some("eq-title".to_owned()),
+                                when: None,
+                                layout: NodeLayout::default(),
+                                text: TextTemplate("LIVE ANALYZER · {media.app_name}".to_owned()),
+                                role: TextRole::Heading,
+                                color: None,
+                                size: None,
+                                align: None,
+                                max_lines: None,
+                                ellipsis: false,
                             },
-                            PluginNode::Progress {
-                                id: "eq-peak".to_owned(),
-                                value: 0.72,
-                                width: Some(396.0),
-                                height: Some(8.0),
-                            },
-                            PluginNode::Canvas {
-                                id: "eq-bars".to_owned(),
-                                width: 396.0,
-                                height: 34.0,
-                                draw: vec![
-                                    DrawCommand::Rect {
-                                        rect: [0.0, 14.0, 24.0, 18.0],
-                                        color: [110, 215, 255, 255],
-                                        radius: 4.0,
-                                    },
-                                    DrawCommand::Rect {
-                                        rect: [32.0, 6.0, 24.0, 26.0],
-                                        color: [140, 230, 255, 255],
-                                        radius: 4.0,
-                                    },
-                                    DrawCommand::Rect {
-                                        rect: [64.0, 10.0, 24.0, 22.0],
-                                        color: [175, 165, 255, 255],
-                                        radius: 4.0,
-                                    },
-                                    DrawCommand::Rect {
-                                        rect: [96.0, 3.0, 24.0, 29.0],
-                                        color: [255, 140, 210, 255],
-                                        radius: 4.0,
-                                    },
-                                    DrawCommand::Rect {
-                                        rect: [128.0, 11.0, 24.0, 21.0],
-                                        color: [255, 185, 130, 255],
-                                        radius: 4.0,
-                                    },
-                                    DrawCommand::Rect {
-                                        rect: [198.0, 8.0, 18.0, 18.0],
-                                        color: [110, 240, 190, 255],
-                                        radius: 9.0,
-                                    },
-                                    DrawCommand::Path {
-                                        points: vec![
-                                            [240.0, 24.0],
-                                            [268.0, 8.0],
-                                            [296.0, 22.0],
-                                            [330.0, 5.0],
-                                            [364.0, 19.0],
-                                            [392.0, 12.0],
-                                        ],
-                                        color: [120, 220, 255, 255],
-                                        closed: false,
-                                        width: 2.5,
-                                    },
-                                ],
+                            TemplateNode::Badge {
+                                id: Some("eq-bpm-pill".to_owned()),
+                                when: None,
+                                layout: NodeLayout::default(),
+                                text: TextTemplate("128 BPM".to_owned()),
+                                surface: SurfaceRole::Pill,
+                                text_role: TextRole::Meta,
                             },
                         ],
                     },
-                }],
-                bindings: BTreeMap::from([("peak".to_owned(), PluginBindingValue::Number(0.72))]),
+                    TemplateNode::KitComponent {
+                        id: Some("eq-peak".to_owned()),
+                        when: None,
+                        layout: NodeLayout {
+                            width: Some(SizeSpec::Px(396.0)),
+                            height: Some(SizeSpec::Px(8.0)),
+                            ..NodeLayout::default()
+                        },
+                        component: KitComponent::NanaProgress,
+                        variant: None,
+                        density: None,
+                        props: BTreeMap::from([("value".to_owned(), KitPropValue::Number(0.72))]),
+                        slots: BTreeMap::new(),
+                        actions: BTreeMap::new(),
+                    },
+                    TemplateNode::KitComponent {
+                        id: Some("eq-bars".to_owned()),
+                        when: None,
+                        layout: NodeLayout {
+                            width: Some(SizeSpec::Px(396.0)),
+                            height: Some(SizeSpec::Px(34.0)),
+                            ..NodeLayout::default()
+                        },
+                        component: KitComponent::NanaCanvas,
+                        variant: None,
+                        density: None,
+                        props: BTreeMap::new(),
+                        slots: BTreeMap::new(),
+                        actions: BTreeMap::new(),
+                    },
+                ],
             },
+            ..TemplateSpec::default()
+        };
+        ui.external_templates.set(Arc::new(BTreeMap::from([(
+            "studio.eq.eq_widget".to_owned(),
+            eq_widget,
         )])));
 
         let template = Arc::new(TemplateSpec {
@@ -639,7 +677,7 @@ fn render_all_scenes_for_visual_review() {
                                     width: Some(SizeSpec::Fill),
                                     ..NodeLayout::default()
                                 },
-                                value: BindingPath::parse("plugin.studio.eq.peak").unwrap(),
+                                value: BindingPath::parse("state.peak").unwrap(),
                                 max: 1.0,
                                 max_bind: None,
                                 variant: ProgressVariant::Bar,
@@ -690,6 +728,7 @@ fn render_all_scenes_for_visual_review() {
                     single_line: signal(false),
                     is_vertical: signal(false),
                     dialogue_source: nanatype::ui::dialogue::Source::Display,
+                    script_package: Some("studio.eq".to_owned()),
                 })
             });
         capture_frame(
@@ -1556,15 +1595,15 @@ fn render_all_scenes_for_visual_review() {
     run_capture("12d_plugin_consent_exports", || {
         let pkg_root = root.join("pkgs");
         let pkg_dir = pkg_root.join("studio.eq");
-        std::fs::create_dir_all(&pkg_dir).unwrap();
+        std::fs::create_dir_all(pkg_dir.join("templates")).unwrap();
         std::fs::write(
             pkg_dir.join("package.toml"),
             concat!(
                 "format = 1\n",
-                "schema = 3\n",
+                "schema = 4\n",
                 "id = 'studio.eq'\n",
                 "version = '1.2.0'\n",
-                "capabilities = ['lua']\n",
+                "capabilities = ['template', 'script']\n",
                 "author = 'Studio Nana'\n",
                 "created_at = '2026-12-09'\n",
                 "licensed_to = 'Streamer Workspace'\n",
@@ -1572,18 +1611,20 @@ fn render_all_scenes_for_visual_review() {
                 "[name]\n",
                 "zh-CN = '音频频谱组件扩展'\n",
                 "en-US = 'Studio Audio EQ'\n",
-                "[lua]\n",
-                "entry = 'main.lua'\n",
-                "components = ['audio.eq_bars', 'media.badge']\n",
-                "[lua.bindings]\n",
-                "'audio.peak' = 'number'\n",
-                "'audio.bpm' = 'number'\n",
+                "[script]\n",
+                "memory_mb = 8\n",
             ),
         )
         .unwrap();
         std::fs::write(
-            pkg_dir.join("main.lua"),
-            "function on_event(ev)\n  return { views = {}, bindings = { ['audio.peak'] = 0.72, ['audio.bpm'] = 128 } }\nend\n",
+            pkg_dir.join("templates/eq.vue"),
+            concat!(
+                "<script setup>\n",
+                "const state = reactive({ peak: 0.72, bpm: 128 });\n",
+                "defineCommand('reset_peak', () => { state.peak = 0; }, 'Reset Peak');\n",
+                "</script>\n",
+                "<template><NanaPanel id=\"eq\"><NanaCanvas id=\"eq-bars\" /></NanaPanel></template>\n",
+            ),
         )
         .unwrap();
 

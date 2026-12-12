@@ -711,7 +711,18 @@ impl DataAccess {
         snapshot: &crate::PackageProject,
         manifest: &PackageManifest,
     ) -> Result<Self, String> {
-        let reads = manifest.lua.as_ref().map_or(&[][..], |l| &l.reads[..]);
+        let mut reads: Vec<&str> = manifest
+            .script
+            .as_ref()
+            .map(|s| s.reads.iter().map(String::as_str).collect())
+            .unwrap_or_default();
+        if let Some(lua) = &manifest.lua {
+            for r in &lua.reads {
+                if !reads.contains(&r.as_str()) {
+                    reads.push(r.as_str());
+                }
+            }
+        }
         let mut items = BTreeMap::new();
         let mut total = 0u64;
         let mut owners: HashMap<Option<&str>, (PackageManifest, Option<crate::SealStatus>)> =
@@ -750,7 +761,7 @@ impl DataAccess {
                 .as_ref()
                 .is_some_and(|seal| seal.protected.contains(&spec.path));
             let disclosure = DataDisclosure {
-                reference: reference.clone(),
+                reference: reference.to_owned(),
                 owner,
                 id: id.into(),
                 format: spec.format,
@@ -761,7 +772,7 @@ impl DataAccess {
                 protected,
             };
             items.insert(
-                reference.clone(),
+                reference.to_owned(),
                 AccessItem {
                     disclosure,
                     spec,

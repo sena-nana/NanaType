@@ -98,7 +98,30 @@ fn session(registry: &SkinRegistry, name: &'static str, track: usize) -> (Ui, Ru
             .set(Arc::new(core.history().iter().cloned().collect()));
         let doc = common::mount_doc((track + 1) as u64, Some(false), move || {
             if name == "plugin_heavy" {
-                nanatype::ui::plugins::mounted(ui, nanatype_plugins::Mount::Panel).into_any()
+                let compiled = nanatype_theme::compile_sfc_with_policy(
+                    "heavy-plugin.vue",
+                    include_str!("../tests/fixtures/heavy-plugin.vue"),
+                    nanatype_theme::ScriptPolicy::AllowRuntime,
+                )
+                .unwrap();
+                nanatype::ui::scene::render_scene(nanatype::ui::scene::SceneInput {
+                    stage: *ui,
+                    skin: ui.skin.get(),
+                    template: Arc::new(compiled.spec),
+                    params: Arc::new(std::collections::BTreeMap::new()),
+                    urls: ui.asset_urls.get(),
+                    media: ui.media_scene,
+                    lyrics: ui.lyrics_scene,
+                    display: ui.display,
+                    history: ui.history,
+                    partner: ui.partner_scene,
+                    size: nana_ui::runtime::view::signal([960.0, 540.0]),
+                    single_line: nana_ui::runtime::view::signal(false),
+                    is_vertical: nana_ui::runtime::view::signal(false),
+                    dialogue_source: nanatype::ui::dialogue::Source::Display,
+                    script_package: Some("example.heavy".into()),
+                })
+                .into_any()
             } else if name == "chat_1000" {
                 danmaku::chat_panel(ui).into_any()
             } else if track == 2 {
@@ -231,8 +254,16 @@ fn main() {
         }
         let multi = name == "multi_output" || name.ends_with("_multi_output");
         let mut plugin = (name == "plugin_heavy").then(|| {
-            nanatype_plugins::LuaSandbox::new(include_str!("../tests/fixtures/heavy-plugin.lua"))
-                .unwrap()
+            let compiled = nanatype_theme::compile_sfc_with_policy(
+                "heavy-plugin.vue",
+                include_str!("../tests/fixtures/heavy-plugin.vue"),
+                nanatype_theme::ScriptPolicy::AllowRuntime,
+            )
+            .unwrap();
+            let nanatype_theme::ScriptArtifact::Module { source, .. } = compiled.script else {
+                panic!("expected runtime module");
+            };
+            nanatype_plugins::JsSandbox::new(&source).unwrap()
         });
         let mut sessions: Vec<_> = (0..if multi { 3 } else { 1 })
             .map(|i| session(&registry, name, i))
@@ -286,11 +317,43 @@ fn main() {
                 clock::capture_at(ms, || {
                     for (i, (ui, session)) in sessions.iter_mut().enumerate() {
                         if let Some(update) = &update {
-                            ui.plugin_views
-                                .set(Arc::new(std::collections::HashMap::from([(
-                                    "example.heavy".into(),
-                                    update.clone(),
-                                )])));
+                            for (k, v) in &update.state_diff {
+                                let bv = match v {
+                                    Some(nanatype_plugins::PluginBindingValue::Bool(b)) => {
+                                        nanatype::ui::scene::BindingValue::Bool(*b)
+                                    }
+                                    Some(nanatype_plugins::PluginBindingValue::Number(n)) => {
+                                        nanatype::ui::scene::BindingValue::Number(*n)
+                                    }
+                                    Some(nanatype_plugins::PluginBindingValue::String(s)) => {
+                                        nanatype::ui::scene::BindingValue::String(s.clone())
+                                    }
+                                    Some(nanatype_plugins::PluginBindingValue::List(items)) => {
+                                        nanatype::ui::scene::BindingValue::List(Arc::new(
+                                            items
+                                                .iter()
+                                                .map(|row| {
+                                                    row.iter()
+                                                        .map(|(rk, rv)| {
+                                                            let bv = match rv {
+                                                                nanatype_plugins::PluginScalar::Bool(b) => nanatype::ui::scene::BindingValue::Bool(*b),
+                                                                nanatype_plugins::PluginScalar::Number(n) => nanatype::ui::scene::BindingValue::Number(*n),
+                                                                nanatype_plugins::PluginScalar::String(s) => nanatype::ui::scene::BindingValue::String(s.clone()),
+                                                            };
+                                                            (rk.clone(), bv)
+                                                        })
+                                                        .collect()
+                                                })
+                                                .collect(),
+                                        ))
+                                    }
+                                    None => nanatype::ui::scene::BindingValue::None,
+                                };
+                                ui.set_plugin_state("example.heavy", k, bv);
+                            }
+                            for buf in &update.canvases {
+                                ui.set_plugin_canvas("example.heavy", buf.clone());
+                            }
                         }
                         let _ = i;
                         let track_ui = *ui;

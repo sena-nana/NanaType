@@ -56,6 +56,8 @@ pub struct SceneInput {
     /// What the template's `dialogue_*` parts show: the window's line, or a
     /// skin picker's sample.
     pub dialogue_source: DialogueSource,
+    /// Owning package ID for `state.*` and `<NanaCanvas>` bindings (when scripted).
+    pub script_package: Option<String>,
 }
 
 #[derive(Clone)]
@@ -91,7 +93,6 @@ impl RenderCtx {
         let display = || input.display.get();
         let history = || input.history.get();
         let partner = || input.partner.get();
-        let plugins = || stage.plugin_views.get();
         let overlay_size = || input.size.get();
         let is_single_line = || input.single_line.get();
         let is_vertical = || input.is_vertical.get();
@@ -99,6 +100,12 @@ impl RenderCtx {
         let clock = || stage.clock_scene.get();
         let item_sig = self.item;
         let lazy_item_loader = || item_sig.map(|sig| sig.get());
+        let pkg_id = input.script_package.as_deref();
+        let state_lookup = |key: &str| -> BindingValue {
+            pkg_id.map_or(BindingValue::None, |pkg| {
+                stage.plugin_state_signal(pkg, key).get()
+            })
+        };
 
         let eval_ctx = SceneEvalCtx {
             media: LazyScene::new(&media),
@@ -111,11 +118,11 @@ impl RenderCtx {
             is_vertical: LazyScene::new(&is_vertical),
             params: &input.params,
             urls: &input.urls,
-            plugins: LazyScene::new(&plugins),
             chat: LazyScene::new(&chat),
             clock: LazyScene::new(&clock),
             item: None,
             lazy_item: self.item.is_some().then(|| LazyScene::new(&lazy_item_loader)),
+            state_lookup: Some(&state_lookup),
         };
         f(&eval_ctx)
     }
@@ -1734,15 +1741,20 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                         Arc::new(slice)
                     }))
                 }
-                BindingNamespace::Plugin => {
+                BindingNamespace::State => {
                     let ctx_src = ctx_list.clone();
                     let path = bind_path.clone();
                     Some(computed(move || {
-                        let rows = ctx_src
-                            .input
-                            .stage
-                            .plugin_views
-                            .with(|p| super::context::eval_plugin_list(&path, p));
+                        let key = path.as_str().strip_prefix("state.").unwrap_or("");
+                        let rows = match ctx_src.input.script_package.as_deref() {
+                            Some(pkg) => {
+                                match ctx_src.input.stage.plugin_state_signal(pkg, key).get() {
+                                    BindingValue::List(items) => items.as_ref().clone(),
+                                    _ => Vec::new(),
+                                }
+                            }
+                            None => Vec::new(),
+                        };
                         let mut used = HashSet::new();
                         let mut slice: Vec<(String, ListItemOwned)> = rows
                             .into_iter()
@@ -1759,6 +1771,7 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                         Arc::new(slice)
                     }))
                 }
+                BindingNamespace::Plugin => None,
                 BindingNamespace::Chat | BindingNamespace::Stream => {
                     let ctx_src = ctx_list.clone();
                     let path = bind_path.clone();
@@ -1857,42 +1870,39 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
             layout,
             plugin,
             component,
-            props,
+            props: _,
         } => {
             let nl = layout.clone();
-            let pkg = plugin.clone();
+            let pkg_lookup = plugin.clone();
+            let pkg_owner = plugin.clone();
             let comp = component.clone();
-            let theme = super::super::plugin_view::SceneTheme {
-                skin: ctx.input.skin.clone(),
-                ds: ctx.design_system.clone(),
-                materials_enabled: ctx.materials_enabled,
-                media: ctx.input.media,
-            };
-            let props_provider: Option<super::super::plugin_view::PropsProvider> =
-                (!props.is_empty()).then(|| {
-                    let props_map = props.clone();
-                    let ctx_props = ctx.clone();
-                    Arc::new(move || {
-                        ctx_props.eval_now(|eval_ctx| {
-                            props_map
-                                .iter()
-                                .map(|(k, bp)| (k.clone(), eval_binding(bp, eval_ctx).as_text()))
-                                .collect()
-                        })
-                    }) as super::super::plugin_view::PropsProvider
-                });
-            let comp_view = super::super::plugin_view::scene_component(
-                ctx.input.stage,
-                pkg.clone(),
-                comp,
-                theme,
-                props_provider,
-                Arc::new(move |event| {
-                    crate::msg::Msg::Package(crate::msg::PackageMsg::PluginInput {
-                        id: pkg.clone(),
-                        event,
-                    })
-                }),
+            let comp_name = component.clone();
+            let ctx_comp = ctx.clone();
+            let comp_view = dynamic(
+                move || {
+                    let ext = ctx_comp.input.stage.external_templates.get();
+                    ext.get(&format!("{pkg_lookup}.{comp}"))
+                        .or_else(|| ext.get(&comp))
+                        .cloned()
+                },
+                move |tmpl| {
+                    if let Some(tmpl) = tmpl {
+                        let mut next_input = (*ctx_comp.input).clone();
+                        next_input.template = Arc::new(tmpl.clone());
+                        next_input.script_package = Some(pkg_owner.clone());
+                        let sub = RenderCtx {
+                            input: Arc::new(next_input),
+                            design_system: ctx_comp.design_system.clone(),
+                            materials_enabled: ctx_comp.materials_enabled,
+                            dialogue: ctx_comp.dialogue.clone(),
+                            item: ctx_comp.item,
+                            key_suffix: ctx_comp.scoped_key(Some(&comp_name)),
+                        };
+                        render_node(&tmpl.root, &sub)
+                    } else {
+                        widget(Stack::column(0.0)).into_any()
+                    }
+                },
             );
             let mut el = widget(Stack::column(0.0).with_layout(move |l| {
                 l.min_width = Some(LengthSpec::Px(0.0));
@@ -1913,7 +1923,7 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
             density,
             props,
             slots,
-            actions: _,
+            actions,
         } => {
             let id = id.clone();
             let layout = layout.clone();
@@ -1923,6 +1933,16 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
             let props = props.clone();
             let props_for_key = props.clone();
             let slots = slots.clone();
+            let click_command = actions.get("click").cloned();
+            let click_pkg = ctx.input.script_package.clone();
+            let canvas_sig = if *component == nanatype_theme::KitComponent::NanaCanvas {
+                match (ctx.input.script_package.as_deref(), id.as_deref()) {
+                    (Some(pkg), Some(cid)) => Some(ctx.input.stage.plugin_canvas_signal(pkg, cid)),
+                    _ => None,
+                }
+            } else {
+                None
+            };
             let ctx_kit = ctx.clone();
 
             let style_spec = ctx
@@ -1946,7 +1966,9 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                 KitPropValue::Number(_) | KitPropValue::Bool(_) => false,
             });
 
-            let render_once = move |eval_ctx: &SceneEvalCtx<'_>, dynamic_accent: Option<Rgba8>| {
+            let render_once = move |eval_ctx: &SceneEvalCtx<'_>,
+                                    dynamic_accent: Option<Rgba8>,
+                                    canvas_buf: Option<Arc<nanatype_plugins::CanvasBuffer>>| {
                 let mut kp = KitProps {
                     id: ctx_kit.scoped_key(id.as_ref()),
                     layout: layout.clone(),
@@ -1964,6 +1986,9 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                         KitPropValue::Bool(b) => BindingValue::Bool(*b),
                     };
                     kp.apply_binding(name, &bv);
+                }
+                if let Some(buf) = canvas_buf {
+                    kp.draw = buf.commands.clone();
                 }
                 let kit_ctx = KitContext {
                     skin: ctx_kit.input.skin.clone(),
@@ -1985,12 +2010,30 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                         )
                     })
                     .collect();
-                render_kit_component(component, &kit_ctx, &kp, KitSlots::from_map(slot_views))
+                let view =
+                    render_kit_component(component, &kit_ctx, &kp, KitSlots::from_map(slot_views));
+                if let (Some(cmd), Some(pkg)) = (click_command.clone(), click_pkg.clone()) {
+                    widget(Stack::column(0.0).with_layout(|l| {
+                        l.pointer_events = Some(PointerEventsSpec::Auto);
+                    }))
+                    .on_cx(move |_, _: &nana_ui::runtime::Activate, cx| {
+                        cx.dispatch_program_all(crate::msg::Msg::Package(
+                            crate::msg::PackageMsg::PluginCommand {
+                                id: pkg.clone(),
+                                command: cmd.clone(),
+                            },
+                        ));
+                    })
+                    .children(view)
+                    .into_any()
+                } else {
+                    view
+                }
             };
 
             let ctx_dyn = ctx.clone();
             let render_inner = move || -> AnyView {
-                if has_dynamic_props || needs_accent {
+                if has_dynamic_props || needs_accent || canvas_sig.is_some() {
                     let ctx_key = ctx_dyn.clone();
                     let ctx_eval = ctx_dyn.clone();
                     let render_dyn = render_once.clone();
@@ -2003,6 +2046,7 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                             } else {
                                 None
                             };
+                            let canvas_buf = canvas_sig.map(|sig| sig.get());
                             let vals: Vec<(String, String)> = ctx_key.eval_now(|ec| {
                                 props_key
                                     .iter()
@@ -2021,7 +2065,7 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                                     })
                                     .collect()
                             });
-                            (accent, vals)
+                            (accent, vals, canvas_buf)
                         },
                         move |_| {
                             let accent = if needs_accent {
@@ -2029,13 +2073,14 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                             } else {
                                 None
                             };
-                            untrack(|| ctx_eval.eval_now(|ec| render_dyn(ec, accent)))
+                            let canvas_buf = canvas_sig.map(|sig| untrack(|| sig.get()));
+                            untrack(|| ctx_eval.eval_now(|ec| render_dyn(ec, accent, canvas_buf)))
                         },
                     )
                     .into_any()
                 } else {
                     let accent = untrack(|| ctx_dyn.input.media.with(|m| m.cover_accent));
-                    ctx_dyn.eval_now(|ec| render_once(ec, accent))
+                    ctx_dyn.eval_now(|ec| render_once(ec, accent, None))
                 }
             };
 
@@ -2360,6 +2405,7 @@ mod tests {
                 single_line: single_sig,
                 is_vertical: signal(false),
                 dialogue_source: crate::ui::dialogue::Source::Display,
+                script_package: None,
             };
 
             let id = DocumentId::new(1).unwrap();
@@ -2390,63 +2436,63 @@ mod tests {
 
     #[test]
     fn plugin_bindings_lists_and_components_render_and_update_reactively() {
-        use nanatype_plugins::LuaSandbox;
-        use nanatype_theme::{BindingPath, TextRole, TextTemplate};
+        use nanatype_plugins::{JsSandbox, PluginBindingValue, PluginScalar};
+        use nanatype_theme::{BindingPath, KitComponent, KitPropValue, TextRole, TextTemplate};
 
-        let mut vm = LuaSandbox::new(
+        let mut vm = JsSandbox::new(
             r#"
-          local current_tag = 'INIT-TAG'
-          local current_bpm = 120
-          return {
-            on_event = function(e)
-              if e.type == 'media_update' then
-                current_tag = e.title or 'NONE'
-                current_bpm = (e.title == 'Song B') and 140 or 128
-              end
-            end,
-            view = function()
-              return {
-                bindings = {
-                  tag = current_tag,
-                  bpm = current_bpm,
-                  items = {
-                    { label = current_tag .. ' · ' .. tostring(current_bpm) .. ' BPM' },
-                  },
-                },
-                components = {
-                  {
-                    name = 'meter',
-                    root = {
-                      kind = 'row',
-                      id = 'wrap',
-                      gap = 6,
-                      surface = 'pill',
-                      children = {
-                        { kind = 'text', id = 'comp_lbl', text = 'COMP:' .. current_tag, role = 'meta' },
-                        { kind = 'progress', id = 'comp_bar', value = 0.65, width = 80, height = 6 },
-                        {
-                          kind = 'canvas',
-                          id = 'comp_canvas',
-                          width = 20,
-                          height = 12,
-                          draw = {
-                            { kind = 'rect', rect = {0, 0, 12, 12}, color = {80, 180, 240, 255}, radius = 2 },
-                          },
-                        },
-                      },
-                    },
-                  },
-                },
-              }
-            end,
+          const state = reactive({
+            tag: "INIT-TAG",
+            bpm: 120,
+            items: [{ label: "INIT-TAG · 120 BPM" }],
+          });
+          function redraw() {
+            drawCanvas("comp_canvas", 20, 12, (ctx) => {
+              ctx.roundRect(0, 0, 12, 12, 2, [80, 180, 240, 255]);
+            });
           }
+          onEvent("media_update", (e) => {
+            state.tag = e.title || "NONE";
+            state.bpm = e.title === "Song B" ? 140 : 128;
+            state.items = [{ label: state.tag + " · " + state.bpm + " BPM" }];
+            redraw();
+          });
+          redraw();
         "#,
         )
         .unwrap();
 
-        let first_update = vm
-            .event(&serde_json::json!({"type": "media_update", "title": "Song A"}))
-            .unwrap();
+        let apply_update = |stage: &Stage, update: nanatype_plugins::PluginUpdate| {
+            for (k, val) in update.state_diff {
+                let bv = match val {
+                    Some(PluginBindingValue::Bool(b)) => BindingValue::Bool(b),
+                    Some(PluginBindingValue::Number(n)) => BindingValue::Number(n),
+                    Some(PluginBindingValue::String(s)) => BindingValue::String(s),
+                    Some(PluginBindingValue::List(items)) => BindingValue::List(Arc::new(
+                        items
+                            .into_iter()
+                            .map(|row| {
+                                row.into_iter()
+                                    .map(|(rk, rv)| {
+                                        let v = match rv {
+                                            PluginScalar::Bool(b) => BindingValue::Bool(b),
+                                            PluginScalar::Number(n) => BindingValue::Number(n),
+                                            PluginScalar::String(s) => BindingValue::String(s),
+                                        };
+                                        (rk, v)
+                                    })
+                                    .collect()
+                            })
+                            .collect(),
+                    )),
+                    None => BindingValue::None,
+                };
+                stage.set_plugin_state("example.music", &k, bv);
+            }
+            for buf in update.canvases {
+                stage.set_plugin_canvas("example.music", buf);
+            }
+        };
 
         let registry = SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         let skin = registry.load("nanatype.halo").unwrap().skin;
@@ -2455,9 +2501,12 @@ mod tests {
             skin.clone(),
             crate::i18n::Locale::ZhCn,
         );
-        stage
-            .plugin_views
-            .set(Arc::new(HashMap::from([("example.music".into(), first_update)])));
+        let init_update = vm.take_initial_dispatch().unwrap().update;
+        apply_update(&stage, init_update);
+        let first_update = vm
+            .event(&serde_json::json!({"type": "media_update", "title": "Song A"}))
+            .unwrap();
+        apply_update(&stage, first_update);
 
         let template = Arc::new(TemplateSpec {
             default_size: [460.0, 140.0],
@@ -2485,7 +2534,7 @@ mod tests {
                             id: Some("tag_txt".into()),
                             when: None,
                             layout: NodeLayout::default(),
-                            text: TextTemplate::from("TAG:{plugin.example.music.tag}"),
+                            text: TextTemplate::from("TAG:{state.tag}"),
                             role: TextRole::Body,
                             color: None,
                             size: None,
@@ -2498,7 +2547,7 @@ mod tests {
                             id: Some("item_list".into()),
                             when: None,
                             layout: NodeLayout::default(),
-                            bind: BindingPath::parse("plugin.example.music.items").unwrap(),
+                            bind: BindingPath::parse("state.items").unwrap(),
                             gap: 4.0,
                             reverse: false,
                             max_items: None,
@@ -2517,13 +2566,34 @@ mod tests {
                             }),
                             empty: None,
                         },
-                        TemplateNode::Component {
-                            id: Some("meter_slot".into()),
+                        TemplateNode::KitComponent {
+                            id: Some("comp_badge".into()),
                             when: None,
                             layout: NodeLayout::default(),
-                            plugin: "example.music".into(),
-                            component: "meter".into(),
+                            component: KitComponent::NanaBadge,
+                            variant: Some("accent".into()),
+                            density: None,
+                            props: BTreeMap::from([(
+                                "text".into(),
+                                KitPropValue::Text(TextTemplate::from("COMP:{state.tag}")),
+                            )]),
+                            slots: BTreeMap::new(),
+                            actions: BTreeMap::new(),
+                        },
+                        TemplateNode::KitComponent {
+                            id: Some("comp_canvas".into()),
+                            when: None,
+                            layout: NodeLayout {
+                                width: Some(SizeSpec::Px(20.0)),
+                                height: Some(SizeSpec::Px(12.0)),
+                                ..NodeLayout::default()
+                            },
+                            component: KitComponent::NanaCanvas,
+                            variant: None,
+                            density: None,
                             props: BTreeMap::new(),
+                            slots: BTreeMap::new(),
+                            actions: BTreeMap::new(),
                         },
                     ],
                 }],
@@ -2546,6 +2616,7 @@ mod tests {
             single_line: signal(false),
             is_vertical: signal(false),
             dialogue_source: crate::ui::dialogue::Source::Display,
+            script_package: Some("example.music".into()),
         };
 
         let id = DocumentId::new(1).unwrap();
@@ -2568,10 +2639,7 @@ mod tests {
         let second_update = vm
             .event(&serde_json::json!({"type": "media_update", "title": "Song B"}))
             .unwrap();
-        stage.plugin_views.set(Arc::new(HashMap::from([(
-            "example.music".into(),
-            second_update,
-        )])));
+        apply_update(&stage, second_update);
         session.screenshot_rgba().unwrap();
 
         let dump2 = session.accessibility_dump();
@@ -2587,37 +2655,10 @@ mod tests {
     #[test]
     fn rich_text_reveal_vertical_anchor_partner_and_component_props_render_cleanly() {
         use nanatype_model::{Document, Rgba8};
-        use nanatype_plugins::LuaSandbox;
         use nanatype_theme::{
-            Anchor, BindingPath, NodeLayout, PositionMode, RevealBindingMode, SizeSpec,
-            TemplateNode, TemplateSpec, TextRole, TextTemplate,
+            Anchor, BindingPath, KitComponent, KitPropValue, NodeLayout, PositionMode,
+            RevealBindingMode, SizeSpec, TemplateNode, TemplateSpec, TextRole, TextTemplate,
         };
-
-        let mut vm = LuaSandbox::new(
-            r#"
-          return {
-            view = function()
-              return {
-                components = {
-                  {
-                    name = 'badge_slot',
-                    root = {
-                      kind = 'row',
-                      id = 'row',
-                      surface = 'pill',
-                      children = {
-                        { kind = 'text', id = 'txt', text = 'PROP:{prop.heading}', role = 'meta' },
-                      },
-                    },
-                  },
-                },
-              }
-            end,
-          }
-        "#,
-        )
-        .unwrap();
-        let update = vm.event(&serde_json::json!({})).unwrap();
 
         let registry = SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         let skin = registry.load("nanatype.halo").unwrap().skin;
@@ -2626,10 +2667,6 @@ mod tests {
             skin.clone(),
             crate::i18n::Locale::EnUs,
         );
-        stage.plugin_views.set(Arc::new(HashMap::from([(
-            "example.props".into(),
-            update,
-        )])));
         stage.partner_scene.set(Arc::new(PartnerSceneState {
             connected: true,
             name: "CoopPartner".into(),
@@ -2696,16 +2733,19 @@ mod tests {
                         max_lines: None,
                         ellipsis: false,
                     },
-                    TemplateNode::Component {
+                    TemplateNode::KitComponent {
                         id: Some("comp".into()),
                         when: None,
                         layout: NodeLayout::default(),
-                        plugin: "example.props".into(),
-                        component: "badge_slot".into(),
+                        component: KitComponent::NanaBadge,
+                        variant: Some("pill".into()),
+                        density: None,
                         props: BTreeMap::from([(
-                            "heading".into(),
-                            BindingPath::parse("media.title").unwrap(),
+                            "text".into(),
+                            KitPropValue::Text(TextTemplate::from("PROP:{media.title}")),
                         )]),
+                        slots: BTreeMap::new(),
+                        actions: BTreeMap::new(),
                     },
                 ],
             },
@@ -2728,6 +2768,7 @@ mod tests {
             single_line: signal(false),
             is_vertical: vert_sig,
             dialogue_source: crate::ui::dialogue::Source::Display,
+            script_package: None,
         };
 
         let id = DocumentId::new(1).unwrap();
@@ -2888,6 +2929,7 @@ mod tests {
             single_line: signal(false),
             is_vertical: signal(false),
             dialogue_source: crate::ui::dialogue::Source::Display,
+            script_package: None,
         };
 
         let id = DocumentId::new(1).unwrap();
@@ -3049,6 +3091,7 @@ mod tests {
             single_line: signal(false),
             is_vertical: signal(false),
             dialogue_source: crate::ui::dialogue::Source::Display,
+            script_package: None,
         };
 
         let ctx_probe = RenderCtx {
@@ -3173,6 +3216,7 @@ defineMeta({
             single_line: signal(false),
             is_vertical: signal(false),
             dialogue_source: crate::ui::dialogue::Source::Display,
+            script_package: None,
         };
 
         let id = DocumentId::new(1).unwrap();
@@ -3213,5 +3257,107 @@ defineMeta({
             updated.iter().any(|l| l == "Supermassive"),
             "expected reactive title update in {updated:?}"
         );
+    }
+
+    #[test]
+    fn state_signals_update_per_field_without_invalidating_unrelated_bindings() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use nanatype_theme::{ScriptPolicy, compile_sfc_with_policy};
+
+        let registry = SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        let skin = registry.load("nanatype.halo").unwrap().skin;
+        let stage = Stage::new(
+            Arc::new(Settings::default()),
+            skin.clone(),
+            crate::i18n::Locale::EnUs,
+        );
+
+        let pkg = "example.counter";
+        stage.set_plugin_state(pkg, "count", BindingValue::Number(1.0));
+        stage.set_plugin_state(pkg, "label", BindingValue::String("Ready".into()));
+
+        let count_sig = stage.plugin_state_signal(pkg, "count");
+        let label_sig = stage.plugin_state_signal(pkg, "label");
+        let label_reads = Arc::new(AtomicUsize::new(0));
+        let count_reads = Arc::new(AtomicUsize::new(0));
+
+        let label_counter = label_reads.clone();
+        let count_counter = count_reads.clone();
+        let label_computed = computed(move || {
+            label_counter.fetch_add(1, Ordering::SeqCst);
+            label_sig.get().as_text()
+        });
+        let count_computed = computed(move || {
+            count_counter.fetch_add(1, Ordering::SeqCst);
+            count_sig.get().as_text()
+        });
+        assert_eq!(label_computed.get(), "Ready");
+        assert_eq!(count_computed.get(), "1");
+        assert_eq!(label_reads.load(Ordering::SeqCst), 1);
+        assert_eq!(count_reads.load(Ordering::SeqCst), 1);
+
+        let compiled = compile_sfc_with_policy(
+            "counter.vue",
+            r#"
+<script setup>
+const state = reactive({ count: 0, label: "Ready" });
+</script>
+<template>
+  <NanaPanel id="panel">
+    <Text id="count">{{ state.count }}</Text>
+    <Text id="label">{{ state.label }}</Text>
+  </NanaPanel>
+</template>
+"#,
+            ScriptPolicy::AllowRuntime,
+        )
+        .unwrap();
+
+        let input = SceneInput {
+            stage,
+            skin,
+            template: Arc::new(compiled.spec),
+            params: Arc::new(BTreeMap::new()),
+            urls: Arc::new(HashMap::new()),
+            media: stage.media_scene,
+            lyrics: stage.lyrics_scene,
+            display: stage.lyrics_display,
+            history: stage.history,
+            partner: stage.partner_scene,
+            size: signal([320.0, 120.0]),
+            single_line: signal(false),
+            is_vertical: signal(false),
+            dialogue_source: crate::ui::dialogue::Source::Display,
+            script_package: Some(pkg.into()),
+        };
+
+        let id = DocumentId::new(1).unwrap();
+        let mut doc = RuntimeDocument::new(id);
+        doc.context_mut()
+            .mount_view_root(id, move || render_scene(input.clone()))
+            .unwrap();
+        let mut session = RuntimeAgentSession::new(doc, 320, 120).unwrap();
+        session.screenshot_rgba().unwrap();
+
+        // Mutating `state.count` must only invalidate `count`, never `label`.
+        stage.set_plugin_state(pkg, "count", BindingValue::Number(2.0));
+        session.screenshot_rgba().unwrap();
+        assert_eq!(count_computed.get(), "2");
+        assert_eq!(label_computed.get(), "Ready");
+        assert_eq!(count_reads.load(Ordering::SeqCst), 2);
+        assert_eq!(label_reads.load(Ordering::SeqCst), 1);
+
+        let labels: Vec<String> = session
+            .accessibility_dump()
+            .into_iter()
+            .filter_map(|n| n.label)
+            .collect();
+        assert!(labels.iter().any(|l| l == "2"), "missing updated count in {labels:?}");
+        assert!(labels.iter().any(|l| l == "Ready"), "missing label in {labels:?}");
+
+        // Clearing package state resets signals cleanly.
+        stage.clear_plugin_state(pkg);
+        assert_eq!(count_sig.get_untracked(), BindingValue::None);
+        assert_eq!(label_sig.get_untracked(), BindingValue::None);
     }
 }

@@ -151,11 +151,11 @@ pub fn display_window(ui: super::Ui) -> impl nana_ui::runtime::view::IntoView {
                     single_line: signal(single_line),
                     is_vertical: signal(vertical),
                     dialogue_source: crate::ui::dialogue::Source::Display,
+                    script_package: None,
                 })
             },
         )
         .into_any(),
-        super::plugins::mounted(ui, nanatype_plugins::Mount::Display),
     ))
 }
 
@@ -252,6 +252,7 @@ pub fn lyrics_window(ui: super::Ui) -> impl nana_ui::runtime::view::IntoView {
                 single_line: signal(single_line),
                 is_vertical: signal(vertical),
                 dialogue_source: crate::ui::dialogue::Source::Display,
+                script_package: None,
             })
         },
     )
@@ -328,6 +329,9 @@ pub fn custom_overlay_window(
                 CaptureBackground::Chroma { color } => Some(color),
             };
             let vertical = cfg.overlay.vertical_text && skin.dialogue.responsive.is_some();
+            let script_package = ui
+                .external_template_owners
+                .with_untracked(|owners| owners.get(&resolved.id).cloned());
             let scene = super::scene::render_scene(super::scene::SceneInput {
                 stage: ui.mirror(),
                 skin,
@@ -343,6 +347,7 @@ pub fn custom_overlay_window(
                 single_line: signal(false),
                 is_vertical: signal(vertical),
                 dialogue_source: crate::ui::dialogue::Source::Display,
+                script_package,
             });
             widget(Stack::fill_column(0.0).with_layout(move |l| {
                 if let Some(color) = bg {

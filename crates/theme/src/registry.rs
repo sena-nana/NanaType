@@ -445,7 +445,9 @@ impl SkinRegistry {
         if package.capabilities.contains(&PackageCapability::Sounds) {
             read_sounds(&*files).map_err(diagnostics)?;
         }
-        if package.capabilities.contains(&PackageCapability::Template) {
+        if package.capabilities.contains(&PackageCapability::Template)
+            || package.capabilities.contains(&PackageCapability::Script)
+        {
             crate::load_templates_bundle(&*files)?;
         }
         // Imports validate every declared resource completely; nothing executes.
@@ -647,7 +649,9 @@ impl SkinRegistry {
         for b in builtins() {
             let files = builtin_files(b);
             if let Ok(package) = PackageManifest::read(&*files) {
-                if package.capabilities.contains(&PackageCapability::Template) {
+                if package.capabilities.contains(&PackageCapability::Template)
+                    || package.capabilities.contains(&PackageCapability::Script)
+                {
                     let has_skin = package.capabilities.contains(&PackageCapability::Skin);
                     let entry = self.read_template_bundle(
                         package.meta.id.clone(),
@@ -720,7 +724,8 @@ impl SkinRegistry {
                 let has_skin =
                     pkg.capabilities.contains(&PackageCapability::Skin) || files.exists(MANIFEST);
                 let has_sounds = pkg.capabilities.contains(&PackageCapability::Sounds);
-                let has_templates = pkg.capabilities.contains(&PackageCapability::Template);
+                let has_templates = pkg.capabilities.contains(&PackageCapability::Template)
+                    || pkg.capabilities.contains(&PackageCapability::Script);
                 let id = pkg.meta.id.clone();
                 let version = pkg.meta.version.clone();
                 let name = pkg.meta.name.clone();
@@ -1009,6 +1014,15 @@ impl SkinRegistry {
                     toml::to_string_pretty(&package)
                         .map_err(|e| FileError::Io(e.to_string()))?
                         .into_bytes()
+                } else if path.ends_with(".vue") {
+                    let raw = files.read(&path)?;
+                    let text =
+                        std::str::from_utf8(&raw).map_err(|e| FileError::Io(e.to_string()))?;
+                    if crate::ts_strip::sfc_has_typescript(text) {
+                        crate::ts_strip::strip_sfc_typescript(&path, text)?.into_bytes()
+                    } else {
+                        raw
+                    }
                 } else {
                     files.read(&path)?
                 };
@@ -1059,6 +1073,7 @@ impl SkinRegistry {
             dependencies: BTreeMap::from([(base.into(), parent.meta.version)]),
             catalogue_order: 0,
             lua: None,
+            script: None,
             data: Default::default(),
             created_at: String::new(),
             licensed_to: String::new(),

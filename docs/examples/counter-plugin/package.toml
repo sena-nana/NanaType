@@ -1,12 +1,9 @@
 format = 1
-schema = 3
+schema = 4
 id = "example.counter"
 version = "1.0.0"
 name = { zh-CN = "台词计数器", en-US = "Line counter", ja-JP = "セリフカウンター" }
-description = { zh-CN = "统计播放台词，演示自定义组件、画布和本地命令", en-US = "Custom components, canvas and local commands" }
+description = { zh-CN = "统计播放台词，演示 Skin Kit 组件、画布和本地命令", en-US = "Skin Kit components, canvas and local commands", ja-JP = "Skin Kit コンポーネント、キャンバスとローカルコマンド" }
 author = "NanaType"
 license = "MIT"
-capabilities = ["lua"]
-
-[lua]
-entry = "main.lua"
+capabilities = ["template", "script"]

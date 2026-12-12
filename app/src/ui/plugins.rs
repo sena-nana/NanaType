@@ -15,7 +15,6 @@ use nana_ui::runtime::{
     ScrollView, SegmentedControl, SegmentedOptionChosen, Stack, Switch, Text, ToggleChanged,
 };
 use nana_ui_core::{AlignSpec, ControlSize, DialogSize, LengthSpec, SemanticColorRole};
-use nanatype_plugins::Mount;
 use std::sync::Arc;
 
 /// The script source shown for review before it is trusted.
@@ -26,18 +25,68 @@ const PACKAGE_TILE: f32 = 28.0;
 /// line of their own.
 const IDENTITY_MIN: f32 = 200.0;
 
-pub use crate::ui::plugin_view::{Provenance, fingerprint, integrity_label, provenance_label};
+/// What a package's signature check found, as a line of copy.
+pub fn integrity_label(
+    ui: crate::ui::Stage,
+    status: &Result<Option<nanatype_theme::SealStatus>, String>,
+) -> String {
+    match status {
+        Ok(Some(s)) => format!(
+            "{} · {} · {} {}",
+            ui.now_t("package-signature-valid"),
+            fingerprint(&s.fingerprint),
+            s.protected.len(),
+            ui.now_t("package-protected-files")
+        ),
+        Ok(None) => ui.now_t("package-unsigned"),
+        Err(error) => format!("{}: {error}", ui.now_t("package-integrity-failed")),
+    }
+}
 
-/// The live plugins' views at `slot`; their events go back to the plugin.
-pub fn mounted(ui: Ui, slot: Mount) -> AnyView {
-    crate::ui::plugin_view::mounted(*ui, slot, |id| {
-        Arc::new(move |event| {
-            Msg::Package(PackageMsg::PluginInput {
-                id: id.clone(),
-                event,
-            })
-        })
-    })
+/// Where an installed package comes from, as the package lists show it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Provenance {
+    /// Shipped inside NanaType.
+    Builtin,
+    /// Imported from a file or folder; nothing vouches for its source.
+    ThirdParty,
+    /// Its seal no longer matches its files.
+    Tampered,
+}
+
+impl Provenance {
+    pub fn of(
+        origin: &nanatype_theme::SkinOrigin,
+        integrity: &Result<Option<nanatype_theme::SealStatus>, String>,
+    ) -> Self {
+        use nanatype_theme::SkinOrigin;
+        match origin {
+            SkinOrigin::Builtin => Self::Builtin,
+            _ if integrity.is_err() => Self::Tampered,
+            SkinOrigin::Directory(_) | SkinOrigin::Archive(_) => Self::ThirdParty,
+        }
+    }
+}
+
+/// The source badge: built-in, third-party, or the failed integrity check.
+pub fn provenance_label(
+    ui: crate::ui::Stage,
+    provenance: Provenance,
+    integrity: &Result<Option<nanatype_theme::SealStatus>, String>,
+) -> String {
+    match provenance {
+        Provenance::Builtin => ui.now_t("package-source-builtin"),
+        Provenance::ThirdParty => ui.now_t("package-source-third-party"),
+        Provenance::Tampered => integrity_label(ui, integrity),
+    }
+}
+
+pub fn fingerprint(hash: &str) -> String {
+    hash.as_bytes()
+        .chunks(8)
+        .map(|b| String::from_utf8_lossy(b).into_owned())
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Which installed packages the Packages page lists.
@@ -232,7 +281,7 @@ fn package_row(
     let package = &row.manifest;
     let id = package.meta.id.clone();
     let name = nanatype_theme::localized(&package.meta.name, ui.locale.get_untracked().tag(), &id);
-    let functional = package.capabilities.contains(&Cap::Lua);
+    let functional = package.capabilities.contains(&Cap::Script);
     let builtin = row.origin == nanatype_theme::SkinOrigin::Builtin;
     let glyph = if functional {
         ti::CODE
@@ -596,7 +645,7 @@ pub fn settings(ui: Ui) -> AnyView {
                         && (!row
                             .manifest
                             .capabilities
-                            .contains(&nanatype_theme::PackageCapability::Lua)
+                            .contains(&nanatype_theme::PackageCapability::Script)
                             || enabled_plugins.contains(id));
                     let pkg_diags = validation_diags
                         .get(id)
@@ -625,13 +674,11 @@ pub fn settings(ui: Ui) -> AnyView {
         },
     );
     let commands = dynamic(
-        move || ui.plugin_views.get(),
-        move |updates| {
+        move || ui.plugin_commands.get(),
+        move |cmds| {
             let mut buttons = Vec::new();
-            let mut packages: Vec<_> = updates.iter().collect();
-            packages.sort_by_key(|(id, _)| *id);
-            for (id, update) in packages {
-                for command in &update.commands {
+            for (id, list) in cmds.iter() {
+                for command in list {
                     let id = id.clone();
                     let command_id = command.id.clone();
                     buttons.push(
@@ -656,16 +703,64 @@ pub fn settings(ui: Ui) -> AnyView {
             .into_any()
         },
     );
+    let panels = dynamic(
+        move || {
+            (
+                ui.settings.with(|s| s.enabled_plugins.clone()),
+                ui.external_templates.get(),
+                ui.external_template_owners.get(),
+                ui.skin.get(),
+            )
+        },
+        move |(enabled, templates, owners, skin)| {
+            let mut views = Vec::new();
+            for (tmpl_id, spec) in templates.iter() {
+                if nanatype_theme::builtin_templates().iter().any(|b| b == tmpl_id) {
+                    continue;
+                }
+                let Some(pkg) = owners.get(tmpl_id) else {
+                    continue;
+                };
+                if !enabled.contains(pkg) {
+                    continue;
+                }
+                let scene = crate::ui::scene::render_scene(crate::ui::scene::SceneInput {
+                    stage: *ui,
+                    skin: skin.clone(),
+                    template: Arc::new(spec.clone()),
+                    params: Arc::new(std::collections::BTreeMap::new()),
+                    urls: ui.asset_urls.get(),
+                    media: ui.media_scene,
+                    lyrics: ui.lyrics_scene,
+                    display: ui.display,
+                    history: ui.history,
+                    partner: ui.partner_scene,
+                    size: signal(spec.default_size),
+                    single_line: signal(false),
+                    is_vertical: signal(false),
+                    dialogue_source: crate::ui::dialogue::Source::Display,
+                    script_package: Some(pkg.clone()),
+                });
+                views.push(widget(kit::panel()).key(format!("plugin-panel:{pkg}:{tmpl_id}")).children(scene).into_any());
+            }
+            widget(Stack::column(0.0).gap_step(gap::step::CONTROL))
+                .children(views)
+                .into_any()
+        },
+    );
     // Sections with nothing in them take no room, so the page keeps one
     // rhythm whichever are showing.
     let has_commands = move || {
-        ui.plugin_views
-            .with(|v| v.values().any(|u| !u.commands.is_empty()))
+        ui.plugin_commands
+            .with(|c| c.values().any(|list| !list.is_empty()))
     };
     let has_panels = move || {
-        ui.plugin_views.with(|v| {
-            v.values()
-                .any(|u| u.views.iter().any(|w| w.slot == Mount::Panel))
+        let enabled = ui.settings.with(|s| s.enabled_plugins.clone());
+        let templates = ui.external_templates.get();
+        let owners = ui.external_template_owners.get();
+        templates.keys().any(|tmpl_id| {
+            !nanatype_theme::builtin_templates().iter().any(|b| b == tmpl_id)
+                && owners.get(tmpl_id).is_some_and(|pkg| enabled.contains(pkg))
         })
     };
     kit::sections((
@@ -678,7 +773,7 @@ pub fn settings(ui: Ui) -> AnyView {
             .children(commands),
         widget(Stack::column(0.0))
             .visible(has_panels)
-            .children(mounted(ui, Mount::Panel)),
+            .children(panels),
     ))
 }
 
@@ -789,28 +884,22 @@ fn reads(ui: Ui, data: &nanatype_theme::DataAccess) -> String {
     }
 }
 
-/// Disclose declared scene components (`[lua].components`) and bindings (`[lua].bindings`)
+/// Disclose statically extracted reactive state bindings and declared commands
 /// so the consent prompt surfaces every UI and data extension the script exports.
-fn lua_exports(ui: Ui, manifest: &nanatype_theme::PackageManifest) -> Option<String> {
-    let lua = manifest.lua.as_ref()?;
+fn script_exports(ui: Ui, review: &crate::plugins::ActivationReview) -> Option<String> {
     let mut parts = Vec::new();
-    if !lua.components.is_empty() {
+    if !review.commands.is_empty() {
         parts.push(format!(
             "{}: {}",
             ui.now_t("packages-consent-components"),
-            lua.components.join(", ")
+            review.commands.join(", ")
         ));
     }
-    if !lua.bindings.is_empty() {
-        let bindings: Vec<String> = lua
-            .bindings
-            .iter()
-            .map(|(k, kind)| format!("{k} ({kind})"))
-            .collect();
+    if !review.state_keys.is_empty() {
         parts.push(format!(
             "{}: {}",
             ui.now_t("packages-consent-bindings"),
-            bindings.join(", ")
+            review.state_keys.join(", ")
         ));
     }
     (!parts.is_empty()).then(|| parts.join("\n"))
@@ -890,7 +979,7 @@ pub fn activation(ui: Ui) -> AnyView {
                     kit::callout(Tone::Warning, ui.now_t("packages-consent-risk")),
                     widget(readable(ui.now_t("packages-consent-data"))),
                     widget(readable(reads(ui, &review.data))).key("plugin-consent-reads"),
-                    lua_exports(ui, &review.manifest).map(|text| {
+                    script_exports(ui, &review).map(|text| {
                         widget(readable(text)).key("plugin-consent-exports")
                     }),
                     widget(Stack::column(0.0).gap_step(gap::step::TIGHT)).children((
@@ -902,14 +991,15 @@ pub fn activation(ui: Ui) -> AnyView {
                         widget(readable(format!(
                             "{}: {}",
                             ui.now_t("packages-script-entry"),
-                            review.manifest.entry().unwrap_or("")
+                            review.script_files.join(", ")
                         ))),
                         widget(readable(ui.now_t(
                             if review.integrity.as_ref().is_some_and(|seal| {
-                                review
-                                    .manifest
-                                    .entry()
-                                    .is_some_and(|entry| seal.protected.contains(entry))
+                                !review.script_files.is_empty()
+                                    && review
+                                        .script_files
+                                        .iter()
+                                        .all(|entry| seal.protected.contains(entry))
                             }) {
                                 "packages-entry-protected"
                             } else {

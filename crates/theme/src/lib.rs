@@ -48,9 +48,11 @@ pub use params::{
 };
 mod project;
 pub use package::{
-    LuaSpec, PACKAGE_FORMAT, PACKAGE_MANIFEST, PackageCapability, PackageManifest,
+    LuaSpec, PACKAGE_FORMAT, PACKAGE_MANIFEST, PackageCapability, PackageManifest, ScriptSpec,
     clean_resource_path,
 };
+mod ts_strip;
+pub use ts_strip::{is_typescript_lang, sfc_has_typescript, strip_sfc_typescript, strip_typescript_script};
 pub use project::{
     INTEGRITY_FILE, PackageProject, PackageSeal, SealIdentity, SealStatus, verify_integrity,
 };

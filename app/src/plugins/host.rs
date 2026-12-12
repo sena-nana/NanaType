@@ -1,12 +1,12 @@
-//! Plugin worker processes.
-use crossbeam_channel::{Sender, bounded};
-use nanatype_plugins::{PluginProcess, WorkerResponse};
-use std::sync::{
-    Arc, Mutex,
-    atomic::{AtomicBool, Ordering},
-};
+//! In-process QuickJS-NG plugin host and bounded data snapshots.
 
-/// Answer a worker's data requests from one reviewed snapshot, by value.
+use nanatype_plugins::{
+    BroadcastReport, EventError, PluginScheduler, PluginSpec, ScriptResponse,
+};
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+
+/// Answer a plugin's async data requests from one reviewed snapshot, by value.
 pub fn data_answer(data: Arc<nanatype_theme::DataAccess>) -> nanatype_plugins::DataAnswer {
     Arc::new(
         move |request| match data.answer(&request.id, &request.query) {
@@ -20,178 +20,147 @@ pub fn data_answer(data: Arc<nanatype_theme::DataAccess>) -> nanatype_plugins::D
     )
 }
 
-enum WorkerState {
-    Pending(Vec<serde_json::Value>),
-    Running(PluginProcess),
-    Stopped,
+/// Pre-populate synchronous snapshots for `useData(id)` from declared `text`/`json` reads.
+pub fn initial_snapshots(data: &nanatype_theme::DataAccess) -> BTreeMap<String, serde_json::Value> {
+    let mut snapshots = BTreeMap::new();
+    let whole = serde_json::json!({"kind": "whole"});
+    for disclosure in data.disclosures() {
+        if disclosure.format == nanatype_theme::DataFormat::Nthz {
+            continue;
+        }
+        if let Ok(value) = data.answer(&disclosure.reference, &whole) {
+            snapshots.insert(disclosure.reference.clone(), value);
+        }
+    }
+    snapshots
 }
 
-/// Creates and reaps the OS process off the UI thread. Pending events share
-/// the production queue budget.
-pub struct Worker {
-    state: Arc<Mutex<WorkerState>>,
-    cancelled: Arc<AtomicBool>,
-    wake: Sender<Option<WorkerResponse>>,
+/// Lazily started in-process [`PluginScheduler`] host wrapper.
+///
+/// Leaves zero background threads running while zero script plugins are active.
+#[derive(Default)]
+pub struct ScriptHost {
+    scheduler: Mutex<Option<PluginScheduler>>,
 }
-impl Worker {
-    pub fn spawn(
-        executable: &std::path::Path,
-        source: String,
-        init: serde_json::Value,
-        answer: nanatype_plugins::DataAnswer,
-        post: impl Fn(WorkerResponse) + Send + 'static,
-    ) -> Result<Self, String> {
-        let executable = executable.to_owned();
-        Self::launch(
-            move |output| {
-                PluginProcess::spawn(&executable, source, init, answer, move |response| {
-                    let _ = output.send(Some(response));
-                })
-                .map_err(|e| e.to_string())
-            },
-            post,
-        )
+
+impl ScriptHost {
+    fn ensure_scheduler(&self) -> Result<(), String> {
+        let mut guard = self.scheduler.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.is_none() {
+            *guard = Some(PluginScheduler::new().map_err(|e| e.to_string())?);
+        }
+        Ok(())
     }
-    fn launch(
-        create: impl FnOnce(Sender<Option<WorkerResponse>>) -> Result<PluginProcess, String>
-        + Send
-        + 'static,
-        post: impl Fn(WorkerResponse) + Send + 'static,
-    ) -> Result<Self, String> {
-        let state = Arc::new(Mutex::new(WorkerState::Pending(Vec::new())));
-        let cancelled = Arc::new(AtomicBool::new(false));
-        let (wake, responses) = bounded(1);
-        let (owned, stopped, output) = (state.clone(), cancelled.clone(), wake.clone());
-        std::thread::Builder::new()
-            .name("plugin-owner".into())
-            .spawn(move || {
-                let run = || -> Result<(), String> {
-                    if stopped.load(Ordering::Relaxed) {
-                        return Ok(());
-                    }
-                    let process = create(output)?;
-                    {
-                        let mut state = owned.lock().unwrap_or_else(|e| e.into_inner());
-                        if stopped.load(Ordering::Relaxed) {
-                            return Ok(());
-                        }
-                        if let WorkerState::Pending(events) = &mut *state {
-                            for event in events.drain(..) {
-                                process.event(event).map_err(|e| e.to_string())?;
-                            }
-                        }
-                        *state = WorkerState::Running(process);
-                    }
-                    while let Ok(Some(response)) = responses.recv() {
-                        if stopped.load(Ordering::Relaxed) {
-                            break;
-                        }
-                        let failed = matches!(response, WorkerResponse::Error { .. });
-                        post(response);
-                        if failed {
-                            break;
-                        }
-                    }
-                    Ok(())
-                };
-                let result = run();
-                let process = std::mem::replace(
-                    &mut *owned.lock().unwrap_or_else(|e| e.into_inner()),
-                    WorkerState::Stopped,
-                );
-                drop(process);
-                if let Err(message) = result
-                    && !stopped.load(Ordering::Relaxed)
-                {
-                    post(WorkerResponse::Error { message });
-                }
-            })
-            .map_err(|e| e.to_string())?;
-        Ok(Self {
-            state,
-            cancelled,
-            wake,
-        })
+
+    pub fn load_plugin(
+        &self,
+        spec: PluginSpec,
+        data: nanatype_plugins::DataAnswer,
+        on_response: impl Fn(u64, ScriptResponse) + Send + Sync + 'static,
+    ) -> Result<u64, String> {
+        self.ensure_scheduler()?;
+        let guard = self.scheduler.lock().unwrap_or_else(|e| e.into_inner());
+        let scheduler = guard.as_ref().expect("scheduler initialized");
+        scheduler
+            .load_plugin(spec, data, on_response)
+            .map_err(|e| e.to_string())
     }
-    pub fn id(&self) -> Option<u32> {
-        match &*self.state.lock().unwrap_or_else(|e| e.into_inner()) {
-            WorkerState::Running(process) => Some(process.id()),
-            _ => None,
+
+    pub fn unload_plugin(&self, id: &str) {
+        let guard = self.scheduler.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(scheduler) = guard.as_ref() {
+            scheduler.unload_plugin(id);
         }
     }
-    pub fn event(&self, event: serde_json::Value) -> Result<(), nanatype_plugins::EventError> {
-        use nanatype_plugins::EventError;
-        match &mut *self.state.lock().unwrap_or_else(|e| e.into_inner()) {
-            WorkerState::Pending(events) => {
-                if serde_json::to_vec(&event)
-                    .map_err(|_| EventError::TooLarge)?
-                    .len()
-                    > nanatype_plugins::MAX_MESSAGE_BYTES / 2
-                {
-                    return Err(EventError::TooLarge);
-                }
-                if events.len() == nanatype_plugins::MAX_QUEUED_EVENTS {
-                    return Err(EventError::Busy);
-                }
-                events.push(event);
-                Ok(())
-            }
-            WorkerState::Running(process) => process.event(event),
-            WorkerState::Stopped => Err(EventError::Stopped),
-        }
+
+    pub fn send_event(&self, id: &str, event: serde_json::Value) -> Result<bool, EventError> {
+        let guard = self.scheduler.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(scheduler) = guard.as_ref() else {
+            return Err(EventError::Stopped);
+        };
+        scheduler.send_event(id, event)
     }
-}
-impl Drop for Worker {
-    fn drop(&mut self) {
-        self.cancelled.store(true, Ordering::Relaxed);
-        let _ = self.wake.try_send(None);
+
+    pub fn broadcast(&self, event: serde_json::Value) -> BroadcastReport {
+        let guard = self.scheduler.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(scheduler) = guard.as_ref() else {
+            return BroadcastReport::default();
+        };
+        scheduler.broadcast(event)
+    }
+
+    pub fn tick(&self) -> BroadcastReport {
+        let guard = self.scheduler.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(scheduler) = guard.as_ref() else {
+            return BroadcastReport::default();
+        };
+        scheduler.tick()
     }
 }
 
 #[cfg(test)]
-mod worker_tests {
+mod host_tests {
     use super::*;
-    use crossbeam_channel::{RecvTimeoutError, unbounded};
+    use crossbeam_channel::unbounded;
     use std::time::Duration;
 
     #[test]
-    fn cancel_during_start_bounds_pending_events_and_discards_late_failure() {
-        let (entered, started) = unbounded();
-        let (release, gate) = unbounded();
-        let (posted, results) = unbounded();
-        let worker = Worker::launch(
-            move |_| {
-                entered.send(()).unwrap();
-                gate.recv_timeout(Duration::from_secs(5)).unwrap();
-                Err("late process creation failure".into())
+    fn lazy_script_host_runs_in_process_and_unloads_cleanly() {
+        let host = ScriptHost::default();
+        assert_eq!(host.tick(), BroadcastReport::default());
+
+        let (tx, rx) = unbounded();
+        let data: nanatype_plugins::DataAnswer = Arc::new(|req| {
+            nanatype_plugins::DataReply::error(req.token, "unused".to_owned())
+        });
+        let spec = PluginSpec::new(
+            "test.counter",
+            r#"
+            const state = reactive({ count: 0 });
+            onEvent("line_start", () => { state.count += 1; });
+            "#,
+        );
+        let generation = host
+            .load_plugin(spec, data, move |generation, resp| {
+                let _ = tx.send((generation, resp));
+            })
+            .unwrap();
+        assert!(generation >= 1);
+
+        let first = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(first.0, generation);
+        let first_update = match first.1 {
+            ScriptResponse::Update { update, .. } => update,
+            ScriptResponse::Ready { .. } => match rx.recv_timeout(Duration::from_secs(5)).unwrap().1 {
+                ScriptResponse::Update { update, .. } => update,
+                other => panic!("unexpected response after Ready: {other:?}"),
             },
-            move |response| {
-                posted.send(response).unwrap();
-            },
-        )
-        .unwrap();
-        started.recv_timeout(Duration::from_secs(5)).unwrap();
-        for _ in 0..nanatype_plugins::MAX_QUEUED_EVENTS {
-            worker.event(serde_json::json!({"type":"tick"})).unwrap();
+            other => panic!("unexpected initial response: {other:?}"),
+        };
+        assert_eq!(
+            first_update.state_diff.get("count").and_then(|v| v.as_ref()),
+            Some(&nanatype_plugins::PluginBindingValue::Number(0.0))
+        );
+
+        assert_eq!(
+            host.send_event("test.counter", serde_json::json!({"type": "line_start"})),
+            Ok(true)
+        );
+        let second = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        match second.1 {
+            ScriptResponse::Update { update, .. } => {
+                assert_eq!(
+                    update.state_diff.get("count").and_then(|v| v.as_ref()),
+                    Some(&nanatype_plugins::PluginBindingValue::Number(1.0))
+                );
+            }
+            other => panic!("unexpected event response: {other:?}"),
         }
+
+        host.unload_plugin("test.counter");
         assert_eq!(
-            worker.event(serde_json::json!({})),
-            Err(nanatype_plugins::EventError::Busy)
-        );
-        assert_eq!(
-            worker.event(serde_json::json!(
-                "x".repeat(nanatype_plugins::MAX_MESSAGE_BYTES)
-            )),
-            Err(nanatype_plugins::EventError::TooLarge)
-        );
-        drop(worker);
-        release.send(()).unwrap();
-        assert!(
-            matches!(
-                results.recv_timeout(Duration::from_secs(5)),
-                Err(RecvTimeoutError::Disconnected)
-            ),
-            "cancelled work must exit without publishing an error"
+            host.send_event("test.counter", serde_json::json!({"type": "line_start"})),
+            Err(EventError::Stopped)
         );
     }
 }

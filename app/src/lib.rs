@@ -59,9 +59,6 @@ pub(crate) const LICENSE_TEXT: &str = concat!(
 
 /// Run the application; returns when the user quits.
 pub fn run() -> ExitCode {
-    if worker_entry() {
-        return ExitCode::SUCCESS;
-    }
     let paths = paths::Paths::of_app();
     let startup = nanatype_settings::peek_startup(&paths.settings());
     // The renderer picks its GPU from the environment once, at startup; the
@@ -105,17 +102,6 @@ pub fn run() -> ExitCode {
             ExitCode::FAILURE
         }
     }
-}
-
-/// Run as a plugin worker when this process was started as one. The app calls
-/// this first in `main`: the host re-launches its own executable with
-/// [`nanatype_plugins::WORKER_ARG`], so plugins need no extra binary.
-pub(crate) fn worker_entry() -> bool {
-    if std::env::args().nth(1).as_deref() == Some(nanatype_plugins::WORKER_ARG) {
-        nanatype_plugins::run_worker();
-        return true;
-    }
-    false
 }
 
 /// The interface language the settings ask for, else the system's.

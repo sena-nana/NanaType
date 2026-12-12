@@ -33,6 +33,7 @@ pub fn fixture_package(dir: &std::path::Path) {
         dependencies,
         catalogue_order: 0,
         lua: None,
+        script: None,
         data: Default::default(),
         created_at: String::new(),
         licensed_to: String::new(),

@@ -22,7 +22,7 @@ impl App {
         }
         let functional = manifest
             .capabilities
-            .contains(&nanatype_theme::PackageCapability::Lua);
+            .contains(&nanatype_theme::PackageCapability::Script);
         if on {
             if functional {
                 self.package_msg(PackageMsg::RequestActivation(id));
@@ -121,7 +121,8 @@ impl App {
                     &self.settings.plugin_approvals,
                     self.ctx.clone(),
                     self.ui,
-                )
+                );
+                self.scene_tick();
             }
             PackageMsg::Listed { ticket, rows } => {
                 self.integrations.plugins.listed(ticket, rows, self.ui);
@@ -194,10 +195,9 @@ impl App {
                 .plugins
                 .receive(&id, generation, &response, self.ui),
             PackageMsg::PluginCommand { id, command } => {
-                let allowed = self.ui.plugin_views.with_untracked(|views| {
-                    views
-                        .get(&id)
-                        .is_some_and(|u| u.commands.iter().any(|c| c.id == command))
+                let allowed = self.ui.plugin_commands.with_untracked(|cmds| {
+                    cmds.get(&id)
+                        .is_some_and(|list| list.iter().any(|c| c.id == command))
                 });
                 if allowed {
                     let _ = self

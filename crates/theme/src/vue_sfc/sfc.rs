@@ -104,6 +104,73 @@ pub struct SfcDocument {
     pub style: Option<SfcBlock>,
 }
 
+/// Byte span and attributes of the first top-level `<script ...>` block in an SFC.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ScriptBlockSpan {
+    pub tag_start: usize,
+    pub open_end: usize,
+    pub content_end: usize,
+    pub attrs: Vec<SfcAttr>,
+}
+
+/// Locate the top-level `<script ...>` block without rejecting `lang="ts"`.
+pub(crate) fn find_script_block(source: &str) -> Result<Option<ScriptBlockSpan>, String> {
+    let bytes = source.as_bytes();
+    let mut pos = 0usize;
+
+    while pos < bytes.len() {
+        while pos < bytes.len() && bytes[pos].is_ascii_whitespace() {
+            pos += 1;
+        }
+        if pos >= bytes.len() {
+            break;
+        }
+        if source[pos..].starts_with("<!--") {
+            let rel = source[pos + 4..]
+                .find("-->")
+                .ok_or_else(|| "unclosed HTML comment".to_owned())?;
+            pos = pos + 4 + rel + 3;
+            continue;
+        }
+        if bytes[pos] != b'<' {
+            return Err("unexpected text outside top-level SFC blocks".to_owned());
+        }
+        let tag_start = pos;
+        let (tag, attrs, open_end, self_closing) =
+            parse_open_tag(source, pos).ok_or_else(|| "malformed top-level SFC tag".to_owned())?;
+        if self_closing {
+            pos = open_end;
+            continue;
+        }
+        match tag.as_str() {
+            "template" => {
+                let (_, next_pos) = find_matching_template_close(source, open_end)
+                    .ok_or_else(|| "unclosed `<template>` block".to_owned())?;
+                pos = next_pos;
+            }
+            "script" => {
+                let (content_end, _) = find_raw_block_close(source, open_end, "script", true)
+                    .ok_or_else(|| "unclosed `<script>` block".to_owned())?;
+                return Ok(Some(ScriptBlockSpan {
+                    tag_start,
+                    open_end,
+                    content_end,
+                    attrs,
+                }));
+            }
+            "style" => {
+                let (_, next_pos) = find_raw_block_close(source, open_end, "style", false)
+                    .ok_or_else(|| "unclosed `<style>` block".to_owned())?;
+                pos = next_pos;
+            }
+            _ => {
+                pos = open_end;
+            }
+        }
+    }
+    Ok(None)
+}
+
 /// Split a Vue 3 SFC into `<template>`, `<script setup>`, and `<style scoped>`.
 ///
 /// Rejects untranspiled TypeScript (`lang="ts"` / `lang="tsx"` / `lang="typescript"`),

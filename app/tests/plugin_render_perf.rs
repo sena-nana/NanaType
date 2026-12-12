@@ -1,37 +1,96 @@
-//! UI-thread cost of host-rendered plugin views at the protocol's limits.
+//! UI-thread cost of host-rendered Vue SFC + QuickJS-NG plugin views at the protocol's limits.
 //! `cargo test -p nanatype --release --test plugin_render_perf -- --ignored --nocapture`
 mod common;
 
+use nana_ui::runtime::view::signal;
 use nana_ui_devtools::agent::AgentSession;
 use nanatype::i18n::Locale;
-use nanatype::ui::{self, Ui};
-use nanatype_plugins::{LuaSandbox, Mount};
-use std::{collections::HashMap, sync::Arc, time::Instant};
+use nanatype::ui::Ui;
+use nanatype::ui::scene::{BindingValue, SceneInput, render_scene};
+use nanatype_plugins::{JsSandbox, PluginBindingValue, PluginScalar, PluginUpdate};
+use nanatype_theme::{ScriptArtifact, ScriptPolicy, compile_sfc_with_policy};
+use std::{collections::BTreeMap, sync::Arc, time::Instant};
 
 /// A canvas near the draw budget plus 60 text rows, shared with gpu_perf.
-const HEAVY: &str = include_str!("fixtures/heavy-plugin.lua");
+const HEAVY: &str = include_str!("fixtures/heavy-plugin.vue");
 
 fn ms(samples: &mut [f64], q: f64) -> f64 {
     samples.sort_by(f64::total_cmp);
     samples[((samples.len() - 1) as f64 * q).round() as usize]
 }
 
+fn to_scene_value(val: PluginBindingValue) -> BindingValue {
+    match val {
+        PluginBindingValue::Bool(b) => BindingValue::Bool(b),
+        PluginBindingValue::Number(n) => BindingValue::Number(n),
+        PluginBindingValue::String(s) => BindingValue::String(s),
+        PluginBindingValue::List(items) => BindingValue::List(Arc::new(
+            items
+                .into_iter()
+                .map(|row| {
+                    row.into_iter()
+                        .map(|(k, v)| {
+                            let bv = match v {
+                                PluginScalar::Bool(b) => BindingValue::Bool(b),
+                                PluginScalar::Number(n) => BindingValue::Number(n),
+                                PluginScalar::String(s) => BindingValue::String(s),
+                            };
+                            (k, bv)
+                        })
+                        .collect()
+                })
+                .collect(),
+        )),
+    }
+}
+
+fn apply_update(ui: Ui, pkg: &str, update: PluginUpdate) {
+    for (k, v) in update.state_diff {
+        ui.set_plugin_state(pkg, &k, v.map_or(BindingValue::None, to_scene_value));
+    }
+    for buf in update.canvases {
+        ui.set_plugin_canvas(pkg, buf);
+    }
+}
+
 #[test]
 #[ignore = "measurement; run in release with --ignored --nocapture"]
 fn heavy_plugin_views_render_within_frame_budget() {
-    let mut vm = LuaSandbox::new(HEAVY).unwrap();
+    let compiled =
+        compile_sfc_with_policy("heavy-plugin.vue", HEAVY, ScriptPolicy::AllowRuntime).unwrap();
+    let ScriptArtifact::Module { source, .. } = compiled.script else {
+        panic!("expected runtime module");
+    };
+    let mut vm = JsSandbox::new(&source).unwrap();
     let root = Ui::new(
         Arc::new(Default::default()),
         Arc::new(Default::default()),
         Locale::ZhCn,
     );
-    let first = vm.event(&serde_json::json!({"type": "init"})).unwrap();
+    let first = vm.take_initial_dispatch().unwrap().update;
     first.validate().unwrap();
-    root.plugin_views
-        .set(Arc::new(HashMap::from([("example.heavy".into(), first)])));
+    apply_update(root, "example.heavy", first);
+    let template = Arc::new(compiled.spec);
+    let input = SceneInput {
+        stage: *root,
+        skin: root.skin.get(),
+        template,
+        params: Arc::new(BTreeMap::new()),
+        urls: root.asset_urls.get(),
+        media: root.media_scene,
+        lyrics: root.lyrics_scene,
+        display: root.display,
+        history: root.history,
+        partner: root.partner_scene,
+        size: signal([340.0, 1400.0]),
+        single_line: signal(false),
+        is_vertical: signal(false),
+        dialogue_source: nanatype::ui::dialogue::Source::Display,
+        script_package: Some("example.heavy".into()),
+    };
     let mut session = common::session()
         .themed(false)
-        .mount(340, 1400, move || ui::plugins::mounted(root, Mount::Panel));
+        .mount(340, 1400, move || render_scene(input.clone()));
     session.set_clear(Some([0.; 4]));
     let _ = session.screenshot_rgba().unwrap();
     let (mut changed, mut idle, mut validate) = (Vec::new(), Vec::new(), Vec::new());
@@ -43,8 +102,7 @@ fn heavy_plugin_views_render_within_frame_budget() {
         update.validate().unwrap();
         validate.push(started.elapsed().as_secs_f64() * 1000.);
         let started = Instant::now();
-        root.plugin_views
-            .set(Arc::new(HashMap::from([("example.heavy".into(), update)])));
+        apply_update(root, "example.heavy", update);
         let _ = session.screenshot_rgba().unwrap();
         changed.push(started.elapsed().as_secs_f64() * 1000.);
         let started = Instant::now();

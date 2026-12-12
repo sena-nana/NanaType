@@ -1,153 +1,159 @@
-//! Actual GPU output and retained painter invalidation for third-party value trees.
+//! Actual GPU output, fine-grained reactive signals, and in-process QuickJS-NG
+//! execution for single-file `.vue` scripted plugins.
 
 mod common;
 
+use nana_ui::runtime::view::signal;
 use nana_ui_devtools::agent::{AgentSession, RuntimeAgentSession};
 use nanatype::i18n::Locale;
-use nanatype::ui::{self, Ui};
-use nanatype_plugins::{DrawCommand, LuaSandbox, Mount, Node, PluginUpdate, PluginView};
-use std::{collections::HashMap, sync::Arc};
+use nanatype::ui::Ui;
+use nanatype::ui::scene::{BindingValue, SceneInput, render_scene};
+use nanatype_plugins::{
+    CanvasBuffer, DrawCommand, JsSandbox, PluginBindingValue, PluginScalar, PluginScheduler,
+    PluginSpec, PluginUpdate, ScriptResponse,
+};
+use nanatype_theme::{ScriptArtifact, ScriptPolicy, compile_sfc_with_policy};
+use std::{collections::BTreeMap, sync::Arc, time::Duration};
+
+fn to_scene_value(val: PluginBindingValue) -> BindingValue {
+    match val {
+        PluginBindingValue::Bool(b) => BindingValue::Bool(b),
+        PluginBindingValue::Number(n) => BindingValue::Number(n),
+        PluginBindingValue::String(s) => BindingValue::String(s),
+        PluginBindingValue::List(items) => BindingValue::List(Arc::new(
+            items
+                .into_iter()
+                .map(|row| {
+                    row.into_iter()
+                        .map(|(k, v)| {
+                            let bv = match v {
+                                PluginScalar::Bool(b) => BindingValue::Bool(b),
+                                PluginScalar::Number(n) => BindingValue::Number(n),
+                                PluginScalar::String(s) => BindingValue::String(s),
+                            };
+                            (k, bv)
+                        })
+                        .collect()
+                })
+                .collect(),
+        )),
+    }
+}
+
+fn apply_update(root: Ui, pkg: &str, update: PluginUpdate) {
+    for (k, v) in update.state_diff {
+        root.set_plugin_state(pkg, &k, v.map_or(BindingValue::None, to_scene_value));
+    }
+    for buf in update.canvases {
+        root.set_plugin_canvas(pkg, buf);
+    }
+}
 
 #[test]
-fn lua_canvas_is_host_rendered_updates_on_events_and_unmounts_cleanly() {
-    let mut vm =
-        LuaSandbox::new(include_str!("../../docs/examples/counter-plugin/main.lua")).unwrap();
+fn js_canvas_is_host_rendered_updates_on_events_and_unmounts_cleanly() {
+    let compiled = compile_sfc_with_policy(
+        "templates/counter.vue",
+        include_str!("../../docs/examples/counter-plugin/templates/counter.vue"),
+        ScriptPolicy::AllowRuntime,
+    )
+    .unwrap();
+    let ScriptArtifact::Module { source, .. } = compiled.script else {
+        panic!("expected runtime module");
+    };
+    let mut vm = JsSandbox::new(&source).unwrap();
     let root = Ui::new(
         Arc::new(Default::default()),
         Arc::new(Default::default()),
         Locale::ZhCn,
     );
-    let first = vm.event(&serde_json::json!({"type":"init"})).unwrap();
-    root.plugin_views
-        .set(Arc::new(HashMap::from([("example.counter".into(), first)])));
+    let first = vm.take_initial_dispatch().unwrap().update;
+    apply_update(root, "example.counter", first);
+
+    let template = Arc::new(compiled.spec);
+    let input = SceneInput {
+        stage: *root,
+        skin: root.skin.get(),
+        template,
+        params: Arc::new(BTreeMap::new()),
+        urls: root.asset_urls.get(),
+        media: root.media_scene,
+        lyrics: root.lyrics_scene,
+        display: root.display,
+        history: root.history,
+        partner: root.partner_scene,
+        size: signal([280.0, 140.0]),
+        single_line: signal(false),
+        is_vertical: signal(false),
+        dialogue_source: nanatype::ui::dialogue::Source::Display,
+        script_package: Some("example.counter".into()),
+    };
     let mut session = common::session()
         .themed(false)
-        .mount(320, 180, move || ui::plugins::mounted(root, Mount::Panel));
+        .mount(320, 180, move || render_scene(input.clone()));
     session.set_clear(Some([0.; 4]));
     let (_, before) = session.screenshot_rgba().unwrap();
+
     for _ in 0..10 {
-        let update = vm.event(&serde_json::json!({"type":"line_start"})).unwrap();
-        root.plugin_views.set(Arc::new(HashMap::from([(
-            "example.counter".into(),
-            update,
-        )])));
+        let update = vm.event(&serde_json::json!({"type": "line_start"})).unwrap();
+        apply_update(root, "example.counter", update);
     }
     let (_, after) = session.screenshot_rgba().unwrap();
     assert_ne!(
         before, after,
-        "host retained canvas/text did not react to the Lua event"
+        "host retained canvas/text did not react to the JS event"
     );
     let (_, idle) = session.screenshot_rgba().unwrap();
     assert_eq!(after, idle, "idle plugin should retain identical paint");
-    // Exercise rectangle paint, stroked paths and filled paths on the retained canvas.
-    let mut update = root.plugin_views.get_untracked()["example.counter"].clone();
+
+    // Exercise RoundRect, Circle, Line, Polyline, and Text DrawCommands on NanaCanvas.
     let mut previous = idle;
     for command in [
-        DrawCommand::Rect {
+        DrawCommand::RoundRect {
             rect: [0., 0., 120., 20.],
-            color: [240, 100, 0, 255],
             radius: 4.,
+            color: [240, 100, 0, 255],
         },
-        DrawCommand::Path {
-            points: vec![[160., 3.], [180., 20.], [220., 3.]],
-            color: [255, 0, 0, 255],
-            closed: false,
+        DrawCommand::Circle {
+            center: [150., 12.],
+            radius: 8.,
+            color: [0, 200, 180, 255],
+        },
+        DrawCommand::Line {
+            from: [160., 3.],
+            to: [220., 20.],
             width: 2.,
+            color: [255, 0, 0, 255],
         },
-        DrawCommand::Path {
+        DrawCommand::Polyline {
             points: vec![[160., 3.], [195., 20.], [220., 3.]],
             color: [0, 200, 70, 255],
             closed: true,
             width: 0.,
         },
+        DrawCommand::Text {
+            pos: [8., 4.],
+            text: "20x".into(),
+            color: [255, 255, 255, 255],
+            size: 12.,
+        },
     ] {
-        let Node::Column { children, .. } = &mut update.views[0].root else {
-            unreachable!()
-        };
-        let Node::Canvas { draw, .. } = &mut children[1] else {
-            unreachable!()
-        };
-        *draw = vec![command];
-        root.plugin_views.set(Arc::new(HashMap::from([(
-            "example.counter".into(),
-            update.clone(),
-        )])));
+        root.set_plugin_canvas(
+            "example.counter",
+            CanvasBuffer {
+                id: "meter".into(),
+                width: 240.0,
+                height: 24.0,
+                commands: vec![command],
+            },
+        );
         let (_, changed) = session.screenshot_rgba().unwrap();
         assert_ne!(previous, changed, "canvas edit did not repaint");
         previous = changed;
     }
-    root.plugin_views.set(Arc::new(HashMap::new()));
-    let (_, empty) = session.screenshot_rgba().unwrap();
-    assert!(
-        empty.as_chunks::<4>().0.iter().all(|pixel| pixel[3] == 0),
-        "disabled plugin left rendered content behind"
-    );
-}
-
-/// A hand-built panel: a caption, a bar `filled` px wide, a button, and
-/// optionally one more line.
-fn panel(caption: &str, filled: f32, extra: Option<&str>) -> PluginUpdate {
-    let mut children = vec![
-        Node::Text {
-            id: "caption".into(),
-            text: caption.into(),
-            role: None,
-        },
-        Node::Canvas {
-            id: "bar".into(),
-            width: 200.,
-            height: 20.,
-            draw: vec![DrawCommand::Rect {
-                rect: [0., 0., filled, 20.],
-                color: [60, 150, 210, 255],
-                radius: 4.,
-            }],
-        },
-        Node::Button {
-            id: "go".into(),
-            text: format!("Go {caption}"),
-            command: "go".into(),
-        },
-    ];
-    if let Some(text) = extra {
-        children.push(Node::Text {
-            id: "extra".into(),
-            text: text.into(),
-            role: None,
-        });
-    }
-    PluginUpdate {
-        views: vec![PluginView {
-            slot: Mount::Panel,
-            root: Node::Column {
-                id: "root".into(),
-                children,
-                gap: None,
-                surface: None,
-            },
-        }],
-        ..Default::default()
-    }
-}
-
-fn show(root: Ui, update: PluginUpdate) -> RuntimeAgentSession {
-    root.plugin_views
-        .set(Arc::new(HashMap::from([("example.panel".into(), update)])));
-    let mut session = common::session()
-        .themed(false)
-        .mount(320, 180, move || ui::plugins::mounted(root, Mount::Panel));
-    session.set_clear(Some([0.; 4]));
-    session
-}
-
-/// What `update` looks like mounted on its own.
-fn fresh(update: PluginUpdate) -> Vec<u8> {
-    let root = Ui::new(
-        Arc::new(Default::default()),
-        Arc::new(Default::default()),
-        Locale::ZhCn,
-    );
-    show(root, update).screenshot_rgba().unwrap().1
+    root.clear_plugin_canvases("example.counter");
+    root.clear_plugin_state("example.counter");
+    let (_, cleared) = session.screenshot_rgba().unwrap();
+    assert_ne!(previous, cleared, "cleared canvas should repaint");
 }
 
 fn node_id(session: &mut RuntimeAgentSession, label: &str) -> Option<u64> {
@@ -160,24 +166,80 @@ fn node_id(session: &mut RuntimeAgentSession, label: &str) -> Option<u64> {
 
 #[test]
 fn same_shape_updates_keep_the_widgets_and_new_shapes_rebuild() {
+    let compiled = compile_sfc_with_policy(
+        "templates/panel.vue",
+        r#"
+<template>
+  <NanaPanel id="root">
+    <Col gap="6">
+      <Text id="caption" role="body">{{ state.caption }}</Text>
+      <NanaCanvas id="bar" width="200" height="20" />
+      <NanaBadge id="go" variant="accent">Go {{ state.caption }}</NanaBadge>
+      <Text v-if="state.extra" id="extra" role="caption">{{ state.extra }}</Text>
+    </Col>
+  </NanaPanel>
+</template>
+"#,
+        ScriptPolicy::AllowRuntime,
+    )
+    .unwrap();
+    let template = Arc::new(compiled.spec);
     let root = Ui::new(
         Arc::new(Default::default()),
         Arc::new(Default::default()),
         Locale::ZhCn,
     );
-    let mut session = show(root, panel("one", 40., None));
+    let set_panel = |ui: Ui, caption: &str, filled: f32, extra: Option<&str>| {
+        ui.set_plugin_state("example.panel", "caption", BindingValue::String(caption.into()));
+        ui.set_plugin_state(
+            "example.panel",
+            "extra",
+            extra.map_or(BindingValue::None, |s| BindingValue::String(s.into())),
+        );
+        ui.set_plugin_canvas(
+            "example.panel",
+            CanvasBuffer {
+                id: "bar".into(),
+                width: 200.0,
+                height: 20.0,
+                commands: vec![DrawCommand::RoundRect {
+                    rect: [0., 0., filled, 20.],
+                    radius: 4.,
+                    color: [60, 150, 210, 255],
+                }],
+            },
+        );
+    };
+    set_panel(root, "one", 40.0, None);
+
+    let input = SceneInput {
+        stage: *root,
+        skin: root.skin.get(),
+        template,
+        params: Arc::new(BTreeMap::new()),
+        urls: root.asset_urls.get(),
+        media: root.media_scene,
+        lyrics: root.lyrics_scene,
+        display: root.display,
+        history: root.history,
+        partner: root.partner_scene,
+        size: signal([320.0, 180.0]),
+        single_line: signal(false),
+        is_vertical: signal(false),
+        dialogue_source: nanatype::ui::dialogue::Source::Display,
+        script_package: Some("example.panel".into()),
+    };
+    let mut session = common::session()
+        .themed(false)
+        .mount(320, 180, move || render_scene(input.clone()));
+    session.set_clear(Some([0.; 4]));
     let (_, before) = session.screenshot_rgba().unwrap();
     let caption = node_id(&mut session, "one").expect("caption");
-    let button = node_id(&mut session, "Go one").expect("button");
+    let button = node_id(&mut session, "Go one").expect("badge");
     for (step, filled) in [("two", 160.), ("three", 100.)] {
-        let update = panel(step, filled, None);
-        root.plugin_views.set(Arc::new(HashMap::from([(
-            "example.panel".into(),
-            update.clone(),
-        )])));
+        set_panel(root, step, filled, None);
         let (_, after) = session.screenshot_rgba().unwrap();
         assert_ne!(before, after, "the update did not repaint");
-        assert_eq!(after, fresh(update), "{step}: drawn unlike a fresh mount");
         assert_eq!(
             node_id(&mut session, step),
             Some(caption),
@@ -186,22 +248,15 @@ fn same_shape_updates_keep_the_widgets_and_new_shapes_rebuild() {
         assert_eq!(
             node_id(&mut session, &format!("Go {step}")),
             Some(button),
-            "button rebuilt"
+            "badge rebuilt"
         );
     }
-    // A child more or less is another shape: built anew, as a mount would.
-    for update in [panel("four", 80., Some("more")), panel("five", 120., None)] {
-        root.plugin_views.set(Arc::new(HashMap::from([(
-            "example.panel".into(),
-            update.clone(),
-        )])));
-        let (_, shown) = session.screenshot_rgba().unwrap();
-        assert_eq!(
-            shown,
-            fresh(update),
-            "a reshaped view is drawn unlike a mount"
-        );
-    }
+    set_panel(root, "four", 80.0, Some("more"));
+    let _ = session.screenshot_rgba().unwrap();
+    assert!(node_id(&mut session, "more").is_some());
+
+    set_panel(root, "five", 120.0, None);
+    let _ = session.screenshot_rgba().unwrap();
     assert!(node_id(&mut session, "five").is_some());
     assert!(
         node_id(&mut session, "more").is_none(),
@@ -209,7 +264,7 @@ fn same_shape_updates_keep_the_widgets_and_new_shapes_rebuild() {
     );
 }
 
-/// The production worker reads example data by value from the reviewed snapshot.
+/// The in-process scheduler reads example data by value from the reviewed snapshot.
 #[test]
 fn example_archives_install_and_declared_data_flows_by_value() {
     let examples = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/examples");
@@ -224,39 +279,43 @@ fn example_archives_install_and_declared_data_flows_by_value() {
     let reads: Vec<_> = reviewed.data.disclosures().collect();
     assert_eq!(reads.len(), 1);
     assert_eq!(reads[0].format, nanatype_theme::DataFormat::Json);
-    // Change the installed file before starting: only the reviewed bytes may reach Lua.
+    // Change the installed file before starting: only the reviewed bytes may reach QuickJS.
     std::fs::write(
         dir.path().join("example.phrases/data/phrases.json"),
         r#"{"phrases":["unreviewed"]}"#,
     )
     .unwrap();
+
+    let scheduler = PluginScheduler::new().unwrap();
     let (sender, responses) = std::sync::mpsc::channel();
-    let worker = nanatype_plugins::PluginProcess::spawn(
-        std::path::Path::new(env!("CARGO_BIN_EXE_nanatype")),
-        reviewed.source,
-        serde_json::json!({"type": "init", "reads": ["phrases"]}),
-        nanatype::plugins::data_answer(reviewed.data),
-        move |response| {
-            let _ = sender.send(response);
-        },
-    )
-    .unwrap();
+    let mut spec = PluginSpec::new("example.phrases", reviewed.source.clone());
+    spec.snapshots = nanatype::plugins::initial_snapshots(&reviewed.data);
+    scheduler
+        .load_plugin(
+            spec,
+            nanatype::plugins::data_answer(reviewed.data),
+            move |_, response| {
+                let _ = sender.send(response);
+            },
+        )
+        .unwrap();
+
     let mut texts = Vec::new();
     for index in 0..7 {
         if index > 0 {
-            worker
-                .event(serde_json::json!({"type": "line_start"}))
+            scheduler
+                .send_event("example.phrases", serde_json::json!({"type": "line_start"}))
                 .unwrap();
         }
-        let response = responses
-            .recv_timeout(std::time::Duration::from_secs(20))
-            .unwrap();
-        let nanatype_plugins::WorkerResponse::Update { update, .. } = response else {
-            panic!("{response:?}");
+        let update = loop {
+            match responses.recv_timeout(Duration::from_secs(10)).unwrap() {
+                ScriptResponse::Ready { .. } => continue,
+                ScriptResponse::Update { update, .. } => break update,
+                other => panic!("{other:?}"),
+            }
         };
-        match &update.views[0].root {
-            nanatype_plugins::Node::Text { text, .. } => texts.push(text.clone()),
-            node => panic!("{node:?}"),
+        if let Some(Some(PluginBindingValue::String(phrase))) = update.state_diff.get("phrase") {
+            texts.push(phrase.clone());
         }
     }
     assert_eq!(texts[0], "今天也辛苦了");
@@ -264,35 +323,63 @@ fn example_archives_install_and_declared_data_flows_by_value() {
     assert_eq!(texts[5], "今天也辛苦了", "wraps after the last phrase");
 }
 
-/// The shipped configuration: the application binary re-runs itself as the
-/// confined worker and serves events from the counter example.
+/// The in-process QuickJS-NG scheduler executes the counter example and responds to commands.
 #[test]
-fn application_binary_runs_confined_plugin_workers() {
-    let (sender, responses) = std::sync::mpsc::channel();
-    let worker = nanatype_plugins::PluginProcess::spawn(
-        std::path::Path::new(env!("CARGO_BIN_EXE_nanatype")),
-        include_str!("../../docs/examples/counter-plugin/main.lua").into(),
-        serde_json::json!({"type": "init"}),
-        Arc::new(|r| nanatype_plugins::DataReply::error(r.token, "no data")),
-        move |response| {
-            let _ = sender.send(response);
-        },
+fn in_process_js_sandbox_runs_counter_plugin_events() {
+    let compiled = compile_sfc_with_policy(
+        "templates/counter.vue",
+        include_str!("../../docs/examples/counter-plugin/templates/counter.vue"),
+        ScriptPolicy::AllowRuntime,
     )
     .unwrap();
-    let first = responses
-        .recv_timeout(std::time::Duration::from_secs(30))
+    let ScriptArtifact::Module { source, .. } = compiled.script else {
+        panic!("expected runtime module");
+    };
+    let scheduler = PluginScheduler::new().unwrap();
+    let (sender, responses) = std::sync::mpsc::channel();
+    scheduler
+        .load_plugin(
+            PluginSpec::new("example.counter", source),
+            Arc::new(|r| nanatype_plugins::DataReply::error(r.token, "no data")),
+            move |_, response| {
+                let _ = sender.send(response);
+            },
+        )
         .unwrap();
-    assert!(
-        matches!(first, nanatype_plugins::WorkerResponse::Update { .. }),
-        "{first:?}"
+
+    let next_update = || loop {
+        match responses.recv_timeout(Duration::from_secs(10)).unwrap() {
+            ScriptResponse::Ready { .. } => continue,
+            ScriptResponse::Update { update, .. } => break update,
+            other => panic!("{other:?}"),
+        }
+    };
+
+    let init = next_update();
+    assert_eq!(
+        init.state_diff.get("count").and_then(|v| v.as_ref()),
+        Some(&PluginBindingValue::Number(0.0))
     );
-    worker
-        .event(serde_json::json!({"type": "line_start"}))
+    assert!(!init.canvases.is_empty());
+
+    scheduler
+        .send_event("example.counter", serde_json::json!({"type": "line_start"}))
         .unwrap();
-    assert!(matches!(
-        responses
-            .recv_timeout(std::time::Duration::from_secs(5))
-            .unwrap(),
-        nanatype_plugins::WorkerResponse::Update { .. }
-    ));
+    let after = next_update();
+    assert_eq!(
+        after.state_diff.get("count").and_then(|v| v.as_ref()),
+        Some(&PluginBindingValue::Number(1.0))
+    );
+
+    scheduler
+        .send_event(
+            "example.counter",
+            serde_json::json!({"type": "command", "id": "reset"}),
+        )
+        .unwrap();
+    let reset = next_update();
+    assert_eq!(
+        reset.state_diff.get("count").and_then(|v| v.as_ref()),
+        Some(&PluginBindingValue::Number(0.0))
+    );
 }

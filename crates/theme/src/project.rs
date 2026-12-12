@@ -346,10 +346,49 @@ impl PackageProject {
             .remove(INTEGRITY_FILE);
         verify_integrity(self)?.ok_or_else(|| error("seal was not created"))
     }
+    /// Strip TypeScript (`<script setup lang="ts">`) from any `.vue` files in the
+    /// project into pure JS `<script setup>` before packaging or sealing.
+    pub fn strip_typescript(&mut self) -> Result<bool, FileError> {
+        let vue_paths: Vec<String> = self
+            .files
+            .keys()
+            .filter(|p| p.ends_with(".vue"))
+            .cloned()
+            .collect();
+        let mut changed = false;
+        for path in vue_paths {
+            let text = std::str::from_utf8(&self.files[&path]).map_err(error)?;
+            if !crate::ts_strip::sfc_has_typescript(text) {
+                continue;
+            }
+            let stripped = crate::ts_strip::strip_sfc_typescript(&path, text)?;
+            self.files.insert(path.clone(), stripped.into_bytes());
+            changed = true;
+        }
+        if changed {
+            self.check_budget()?;
+            self.invalidate_hashes();
+        }
+        Ok(changed)
+    }
     pub fn export(&self, dest: &Path) -> Result<(), FileError> {
         self.check_budget()?;
         self.manifest()?;
-        verify_integrity(self)?;
+        let sealed = verify_integrity(self)?;
+        let has_ts = self.files.iter().any(|(path, bytes)| {
+            path.ends_with(".vue")
+                && std::str::from_utf8(bytes).is_ok_and(crate::ts_strip::sfc_has_typescript)
+        });
+        if has_ts {
+            if sealed.is_some() {
+                return Err(error(
+                    "signed package contains untranspiled TypeScript; strip TypeScript before sealing",
+                ));
+            }
+            let mut clean = self.clone();
+            clean.strip_typescript()?;
+            return clean.write_zip(dest);
+        }
         self.write_zip(dest)
     }
     /// The files as a zip, unchecked (drafts may be unfinished).
@@ -503,5 +542,49 @@ mod tests {
                 .is_err()
         );
         assert_eq!(p.files, original);
+    }
+
+    #[test]
+    fn export_strips_typescript_so_installed_ntpkg_compiles_without_lang_ts() {
+        let ts_vue = br#"<script setup lang="ts">
+import { defineMeta, reactive, onEvent } from '@nanatype/vue';
+
+interface State { count: number }
+
+defineMeta({ name: "TS Counter", default_size: [280, 120] });
+const state = reactive<State>({ count: 0 });
+onEvent("line_start", () => { state.count += 1; });
+</script>
+<template>
+  <NanaFrame>
+    <NanaStat label="Count" :value="state.count" />
+  </NanaFrame>
+</template>
+"#;
+        let project = PackageProject {
+            files: BTreeMap::from([
+                (
+                    PACKAGE_MANIFEST.into(),
+                    b"format=1\nschema=4\nid='example.ts'\nversion='1.0.0'\ncapabilities=['template','script']\n"
+                        .to_vec(),
+                ),
+                ("templates/counter.vue".into(), ts_vue.to_vec()),
+            ]),
+            ..Default::default()
+        };
+        // Runtime loader must reject the untranspiled TS source
+        assert!(crate::load_templates_bundle(&project).is_err());
+
+        let dir = tempfile::tempdir().unwrap();
+        let archive = dir.path().join("ts.ntpkg");
+        project.export(&archive).unwrap();
+
+        let mut registry = crate::SkinRegistry::new(Some(dir.path().join("installed")), "1.0.0");
+        registry.install(&archive).unwrap();
+        let files = registry.package_files("example.ts").unwrap();
+        let exported_vue = String::from_utf8(files.read("templates/counter.vue").unwrap()).unwrap();
+        assert!(!crate::sfc_has_typescript(&exported_vue));
+        let bundle = crate::load_templates_bundle(&*files).unwrap();
+        assert!(bundle.templates.contains_key("counter"));
     }
 }

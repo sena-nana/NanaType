@@ -661,7 +661,6 @@ pub fn input_window(ui: Ui) -> WithRefs<impl IntoView, (EditorRef, ToastsRef)> {
         (
             onboarding_stage,
             chat_pane,
-            super::super::plugins::mounted(ui, nanatype_plugins::Mount::Input),
             super::super::speech::status(ui),
             composer_wrap,
         ),
