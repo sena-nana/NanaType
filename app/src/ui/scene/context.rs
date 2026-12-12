@@ -47,6 +47,10 @@ impl<'a, T> LazyScene<'a, T> {
     pub fn get(&self) -> &T {
         self.cell.get_or_init(|| (self.load)())
     }
+
+    pub fn is_loaded(&self) -> bool {
+        self.cell.get().is_some()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -201,21 +205,41 @@ pub enum ListItemEval<'a> {
     Generic(&'a BTreeMap<String, BindingValue>),
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum ListItemOwned {
+    Lyric(LyricLineItem),
+    History(HistoryRow),
+    Chat(ChatSceneItem),
+    Generic(BTreeMap<String, BindingValue>),
+}
+
+impl ListItemOwned {
+    pub(crate) fn as_eval(&self) -> ListItemEval<'_> {
+        match self {
+            Self::Lyric(l) => ListItemEval::Lyric(l),
+            Self::History(h) => ListItemEval::History(h),
+            Self::Chat(c) => ListItemEval::Chat(c),
+            Self::Generic(m) => ListItemEval::Generic(m),
+        }
+    }
+}
+
 pub struct SceneEvalCtx<'a> {
-    pub media: &'a MediaSceneState,
-    pub lyrics: &'a LyricsSceneState,
-    pub display: &'a DisplayView,
-    pub history: &'a [HistoryRow],
-    pub partner: &'a PartnerSceneState,
-    pub overlay_size: [f32; 2],
-    pub is_single_line: bool,
-    pub is_vertical: bool,
+    pub media: LazyScene<'a, Arc<MediaSceneState>>,
+    pub lyrics: LazyScene<'a, Arc<LyricsSceneState>>,
+    pub display: LazyScene<'a, Arc<DisplayView>>,
+    pub history: LazyScene<'a, Arc<Vec<HistoryRow>>>,
+    pub partner: LazyScene<'a, Arc<PartnerSceneState>>,
+    pub overlay_size: LazyScene<'a, [f32; 2]>,
+    pub is_single_line: LazyScene<'a, bool>,
+    pub is_vertical: LazyScene<'a, bool>,
     pub params: &'a BTreeMap<String, ParamValue>,
     pub urls: &'a std::collections::HashMap<String, String>,
-    pub plugins: &'a std::collections::HashMap<String, PluginUpdate>,
+    pub plugins: LazyScene<'a, Arc<std::collections::HashMap<String, PluginUpdate>>>,
     pub chat: LazyScene<'a, Arc<ChatSceneState>>,
     pub clock: LazyScene<'a, ClockSceneState>,
     pub item: Option<ListItemEval<'a>>,
+    pub(crate) lazy_item: Option<LazyScene<'a, Option<Arc<ListItemOwned>>>>,
 }
 
 /// Resolve a `plugin.<pkg>.<field>` binding against active plugin outputs,
@@ -298,20 +322,22 @@ pub fn format_value(val: &BindingValue, fmt: ValueFormatter) -> String {
 pub fn eval_binding(path: &BindingPath, ctx: &SceneEvalCtx<'_>) -> BindingValue {
     match path.as_str() {
         // dialogue
-        "dialogue.document" => BindingValue::RichDoc(ctx.display.doc.clone()),
-        "dialogue.text" => BindingValue::String(ctx.display.doc.plain_text()),
-        "dialogue.speaker.name" => BindingValue::String(ctx.display.speaker.name.clone()),
+        "dialogue.document" => BindingValue::RichDoc(ctx.display.get().doc.clone()),
+        "dialogue.text" => BindingValue::String(ctx.display.get().doc.plain_text()),
+        "dialogue.speaker.name" => BindingValue::String(ctx.display.get().speaker.name.clone()),
         "dialogue.speaker.color" => ctx
             .display
+            .get()
             .speaker
             .color
             .map(BindingValue::Color)
             .unwrap_or(BindingValue::None),
         "dialogue.has_speaker" => {
-            BindingValue::Bool(!ctx.display.speaker.name.trim().is_empty())
+            BindingValue::Bool(!ctx.display.get().speaker.name.trim().is_empty())
         }
         "dialogue.portrait" => ctx
             .display
+            .get()
             .speaker
             .avatar
             .as_deref()
@@ -321,6 +347,7 @@ pub fn eval_binding(path: &BindingPath, ctx: &SceneEvalCtx<'_>) -> BindingValue 
             .unwrap_or(BindingValue::None),
         "dialogue.has_portrait" => BindingValue::Bool(
             ctx.display
+                .get()
                 .speaker
                 .avatar
                 .as_deref()
@@ -328,6 +355,7 @@ pub fn eval_binding(path: &BindingPath, ctx: &SceneEvalCtx<'_>) -> BindingValue 
         ),
         "dialogue.reply.text" => BindingValue::String(
             ctx.display
+                .get()
                 .reply
                 .as_ref()
                 .map(|r| r.text.clone())
@@ -335,6 +363,7 @@ pub fn eval_binding(path: &BindingPath, ctx: &SceneEvalCtx<'_>) -> BindingValue 
         ),
         "dialogue.reply.author" => BindingValue::String(
             ctx.display
+                .get()
                 .reply
                 .as_ref()
                 .map(|r| r.user.name.clone())
@@ -342,6 +371,7 @@ pub fn eval_binding(path: &BindingPath, ctx: &SceneEvalCtx<'_>) -> BindingValue 
         ),
         "dialogue.reply.avatar" => ctx
             .display
+            .get()
             .reply
             .as_ref()
             .and_then(|r| r.user.avatar.as_ref())
@@ -349,108 +379,122 @@ pub fn eval_binding(path: &BindingPath, ctx: &SceneEvalCtx<'_>) -> BindingValue 
             .and_then(|k| ctx.urls.get(&k).cloned())
             .map(BindingValue::ImageUrl)
             .unwrap_or(BindingValue::None),
-        "dialogue.has_reply" => BindingValue::Bool(ctx.display.reply.is_some()),
-        "dialogue.waiting" => BindingValue::Bool(ctx.display.continue_indicator),
-        "dialogue.visible" => BindingValue::Bool(!ctx.display.empty),
-        "dialogue.empty" => BindingValue::Bool(ctx.display.empty),
+        "dialogue.has_reply" => BindingValue::Bool(ctx.display.get().reply.is_some()),
+        "dialogue.waiting" => BindingValue::Bool(ctx.display.get().continue_indicator),
+        "dialogue.visible" => BindingValue::Bool(!ctx.display.get().empty),
+        "dialogue.empty" => BindingValue::Bool(ctx.display.get().empty),
 
         // media
-        "media.title" => BindingValue::String(ctx.media.title.clone()),
-        "media.artist" => BindingValue::String(ctx.media.artist.clone()),
-        "media.album" => BindingValue::String(ctx.media.album.clone()),
-        "media.app_name" => BindingValue::String(ctx.media.app_name.clone()),
+        "media.title" => BindingValue::String(ctx.media.get().title.clone()),
+        "media.artist" => BindingValue::String(ctx.media.get().artist.clone()),
+        "media.album" => BindingValue::String(ctx.media.get().album.clone()),
+        "media.app_name" => BindingValue::String(ctx.media.get().app_name.clone()),
         "media.status" => BindingValue::String(
-            match ctx.media.status {
+            match ctx.media.get().status {
                 PlaybackState::Playing => "playing",
                 PlaybackState::Paused => "paused",
                 PlaybackState::Stopped => "stopped",
             }
             .into(),
         ),
-        "media.playing" => BindingValue::Bool(ctx.media.playing),
-        "media.paused" => BindingValue::Bool(ctx.media.paused),
-        "media.has_track" => BindingValue::Bool(ctx.media.has_track),
-        "media.position_ms" => BindingValue::Number(ctx.media.position_ms as f64),
-        "media.duration_ms" => BindingValue::Number(ctx.media.duration_ms as f64),
-        "media.progress" => BindingValue::Number(f64::from(ctx.media.progress)),
-        "media.has_cover" => BindingValue::Bool(ctx.media.has_cover),
+        "media.playing" => BindingValue::Bool(ctx.media.get().playing),
+        "media.paused" => BindingValue::Bool(ctx.media.get().paused),
+        "media.has_track" => BindingValue::Bool(ctx.media.get().has_track),
+        "media.position_ms" => BindingValue::Number(ctx.media.get().position_ms as f64),
+        "media.duration_ms" => BindingValue::Number(ctx.media.get().duration_ms as f64),
+        "media.progress" => BindingValue::Number(f64::from(ctx.media.get().progress)),
+        "media.has_cover" => BindingValue::Bool(ctx.media.get().has_cover),
         "media.cover" => ctx
             .media
+            .get()
             .cover_url
             .clone()
             .map(BindingValue::ImageUrl)
             .unwrap_or(BindingValue::None),
         "media.cover_accent" => ctx
             .media
+            .get()
             .cover_accent
             .map(BindingValue::Color)
             .unwrap_or(BindingValue::None),
 
         // lyrics
-        "lyrics.current" => BindingValue::String(ctx.lyrics.current.clone()),
+        "lyrics.current" => BindingValue::String(ctx.lyrics.get().current.clone()),
         "lyrics.current_doc" => {
-            if (ctx.display.empty || ctx.display.doc.plain_text().trim().is_empty())
-                && !ctx.lyrics.current.trim().is_empty()
-            {
-                BindingValue::RichDoc(Arc::new(Document::plain(&ctx.lyrics.current)))
-            } else {
-                BindingValue::RichDoc(ctx.display.doc.clone())
+            let display = ctx.display.get();
+            if display.empty || display.doc.plain_text().trim().is_empty() {
+                let lyrics = ctx.lyrics.get();
+                if !lyrics.current.trim().is_empty() {
+                    return BindingValue::RichDoc(Arc::new(Document::plain(&lyrics.current)));
+                }
             }
+            BindingValue::RichDoc(display.doc.clone())
         }
-        "lyrics.secondary" => BindingValue::String(ctx.lyrics.secondary.clone()),
-        "lyrics.next" => BindingValue::String(ctx.lyrics.next.clone()),
-        "lyrics.has_lyrics" => BindingValue::Bool(ctx.lyrics.has_lyrics),
-        "lyrics.has_synced" => BindingValue::Bool(ctx.lyrics.has_synced),
-        "lyrics.has_secondary" => BindingValue::Bool(ctx.lyrics.has_secondary),
-        "lyrics.is_interlude" => BindingValue::Bool(ctx.lyrics.is_interlude),
+        "lyrics.secondary" => BindingValue::String(ctx.lyrics.get().secondary.clone()),
+        "lyrics.next" => BindingValue::String(ctx.lyrics.get().next.clone()),
+        "lyrics.has_lyrics" => BindingValue::Bool(ctx.lyrics.get().has_lyrics),
+        "lyrics.has_synced" => BindingValue::Bool(ctx.lyrics.get().has_synced),
+        "lyrics.has_secondary" => BindingValue::Bool(ctx.lyrics.get().has_secondary),
+        "lyrics.is_interlude" => BindingValue::Bool(ctx.lyrics.get().is_interlude),
 
         // history
-        "history.has_items" => BindingValue::Bool(!ctx.history.is_empty()),
+        "history.has_items" => BindingValue::Bool(!ctx.history.get().is_empty()),
         "history.title" => BindingValue::String("HISTORY".into()),
 
         // overlay
-        "overlay.width" => BindingValue::Number(f64::from(ctx.overlay_size[0])),
-        "overlay.height" => BindingValue::Number(f64::from(ctx.overlay_size[1])),
-        "overlay.is_portrait" => BindingValue::Bool(
-            ctx.overlay_size[0] > 0.0 && ctx.overlay_size[1] > ctx.overlay_size[0],
-        ),
-        "overlay.is_single_line" => BindingValue::Bool(ctx.is_single_line),
-        "overlay.is_vertical" => BindingValue::Bool(ctx.is_vertical),
+        "overlay.width" => BindingValue::Number(f64::from(ctx.overlay_size.get()[0])),
+        "overlay.height" => BindingValue::Number(f64::from(ctx.overlay_size.get()[1])),
+        "overlay.is_portrait" => {
+            let size = *ctx.overlay_size.get();
+            BindingValue::Bool(size[0] > 0.0 && size[1] > size[0])
+        }
+        "overlay.is_single_line" => BindingValue::Bool(*ctx.is_single_line.get()),
+        "overlay.is_vertical" => BindingValue::Bool(*ctx.is_vertical.get()),
 
         // partner
-        "partner.connected" => BindingValue::Bool(ctx.partner.connected),
-        "partner.name" | "partner.speaker.name" => BindingValue::String(ctx.partner.name.clone()),
-        "partner.has_speaker" => BindingValue::Bool(!ctx.partner.name.trim().is_empty()),
-        "partner.text" => BindingValue::String(ctx.partner.text.clone()),
-        "partner.doc" | "partner.document" => BindingValue::RichDoc(ctx.partner.doc.clone()),
-        "partner.speaking" => BindingValue::Bool(ctx.partner.speaking),
-        "partner.visible" => BindingValue::Bool(
-            ctx.partner.connected && (!ctx.partner.text.trim().is_empty() || ctx.partner.speaking),
-        ),
+        "partner.connected" => BindingValue::Bool(ctx.partner.get().connected),
+        "partner.name" | "partner.speaker.name" => {
+            BindingValue::String(ctx.partner.get().name.clone())
+        }
+        "partner.has_speaker" => {
+            BindingValue::Bool(!ctx.partner.get().name.trim().is_empty())
+        }
+        "partner.text" => BindingValue::String(ctx.partner.get().text.clone()),
+        "partner.doc" | "partner.document" => BindingValue::RichDoc(ctx.partner.get().doc.clone()),
+        "partner.speaking" => BindingValue::Bool(ctx.partner.get().speaking),
+        "partner.visible" => {
+            let partner = ctx.partner.get();
+            BindingValue::Bool(
+                partner.connected && (!partner.text.trim().is_empty() || partner.speaking),
+            )
+        }
         "partner.avatar" => ctx
             .partner
+            .get()
             .avatar_url
             .clone()
             .map(BindingValue::ImageUrl)
             .unwrap_or(BindingValue::None),
         "partner.portrait" => ctx
             .partner
+            .get()
             .portrait_url
             .clone()
             .map(BindingValue::ImageUrl)
             .unwrap_or(BindingValue::None),
         "partner.accent" | "partner.speaker.color" => ctx
             .partner
+            .get()
             .accent
             .map(BindingValue::Color)
             .unwrap_or(BindingValue::None),
-        "partner.typing" | "partner.waiting" => BindingValue::Bool(ctx.partner.typing),
+        "partner.typing" | "partner.waiting" => BindingValue::Bool(ctx.partner.get().typing),
         "partner.seat" => BindingValue::Number(1.0),
 
         other if other.starts_with("chat.") => eval_chat(other, ctx),
         other if other.starts_with("clock.") => eval_clock(other, ctx.clock.get()),
         other if other.starts_with("stream.") => {
-            eval_stream(other, &ctx.chat.get().stream, ctx.clock.get().unix_ms)
+            eval_stream(other, &ctx.chat.get().stream, || ctx.clock.get().unix_ms)
         }
 
         other => {
@@ -463,8 +507,8 @@ pub fn eval_binding(path: &BindingPath, ctx: &SceneEvalCtx<'_>) -> BindingValue 
                 };
             }
             if let Some(field) = other.strip_prefix("item.") {
-                return match &ctx.item {
-                    Some(ListItemEval::Lyric(line)) => match field {
+                let eval_item = |item: &ListItemEval<'_>| match item {
+                    ListItemEval::Lyric(line) => match field {
                         "text" => BindingValue::String(line.text.clone()),
                         "secondary" => BindingValue::String(line.secondary.clone()),
                         "active" => BindingValue::Bool(line.active),
@@ -472,23 +516,31 @@ pub fn eval_binding(path: &BindingPath, ctx: &SceneEvalCtx<'_>) -> BindingValue 
                         "index" => BindingValue::Number(line.index as f64),
                         _ => BindingValue::None,
                     },
-                    Some(ListItemEval::History(row)) => match field {
+                    ListItemEval::History(row) => match field {
                         "speaker" => BindingValue::String(row.item.author.clone()),
                         "text" => BindingValue::String(row.doc().plain_text()),
                         "document" => BindingValue::RichDoc(Arc::new(row.doc().clone())),
                         _ => BindingValue::None,
                     },
-                    Some(ListItemEval::Chat(it)) => {
+                    ListItemEval::Chat(it) => {
                         chat_item_field(it, field, || ctx.clock.get().unix_ms)
                     }
-                    Some(ListItemEval::Generic(map)) => {
+                    ListItemEval::Generic(map) => {
                         map.get(field).cloned().unwrap_or(BindingValue::None)
                     }
-                    None => BindingValue::None,
                 };
+                if let Some(item) = &ctx.item {
+                    return eval_item(item);
+                }
+                if let Some(lazy) = &ctx.lazy_item
+                    && let Some(owned) = lazy.get().as_ref()
+                {
+                    return eval_item(&owned.as_eval());
+                }
+                return BindingValue::None;
             }
             if other.starts_with("plugin.")
-                && let Some(binding) = resolve_plugin_binding(other, ctx.plugins)
+                && let Some(binding) = resolve_plugin_binding(other, ctx.plugins.get())
             {
                 return match binding {
                     PluginBindingValue::Bool(b) => BindingValue::Bool(*b),
@@ -521,7 +573,7 @@ fn eval_chat(path: &str, ctx: &SceneEvalCtx<'_>) -> BindingValue {
             })
     };
     if let Some(f) = field.strip_prefix("vote.") {
-        return eval_vote(chat.vote.as_deref(), f, now());
+        return eval_vote(chat.vote.as_deref(), f, now);
     }
     if let Some(f) = field.strip_prefix("now_song.") {
         return match &chat.now_song {
@@ -603,7 +655,7 @@ pub fn chat_item_field(
     }
 }
 
-fn eval_vote(vote: Option<&VoteScene>, field: &str, now_ms: u64) -> BindingValue {
+fn eval_vote(vote: Option<&VoteScene>, field: &str, now_ms: impl Fn() -> u64) -> BindingValue {
     let Some(v) = vote else {
         return match field {
             "active" | "open" | "closed" | "has_timer" | "has_leader" | "options" => {
@@ -628,7 +680,7 @@ fn eval_vote(vote: Option<&VoteScene>, field: &str, now_ms: u64) -> BindingValue
         ),
         "total" => BindingValue::Number(f64::from(v.total())),
         "option_count" => BindingValue::Number(v.options.len() as f64),
-        "remaining_ms" => BindingValue::Number(v.remaining_ms(now_ms) as f64),
+        "remaining_ms" => BindingValue::Number(v.remaining_ms(now_ms()) as f64),
         _ => BindingValue::None,
     }
 }
@@ -710,7 +762,7 @@ pub fn todo_row(t: &TodoScene, i: usize) -> BTreeMap<String, BindingValue> {
     ])
 }
 
-fn eval_stream(path: &str, s: &StreamState, now: u64) -> BindingValue {
+fn eval_stream(path: &str, s: &StreamState, now: impl Fn() -> u64) -> BindingValue {
     let c = &s.countdown;
     let todo_total = s.todos.len();
     match path.strip_prefix("stream.").unwrap_or("") {
@@ -719,15 +771,16 @@ fn eval_stream(path: &str, s: &StreamState, now: u64) -> BindingValue {
         "counter.value" => BindingValue::Number(s.counter as f64),
         "countdown.label" => BindingValue::String(c.label.clone()),
         "countdown.has_label" => BindingValue::Bool(!c.label.trim().is_empty()),
-        "countdown.remaining_ms" => BindingValue::Number(c.remaining_ms(now) as f64),
+        "countdown.remaining_ms" => BindingValue::Number(c.remaining_ms(now()) as f64),
         "countdown.total_ms" => BindingValue::Number(c.total_ms as f64),
-        "countdown.progress" => BindingValue::Number(c.progress(now)),
+        "countdown.progress" => BindingValue::Number(c.progress(now())),
         "countdown.active" => BindingValue::Bool(c.started),
-        "countdown.running" => BindingValue::Bool(c.running(now)),
+        "countdown.running" => BindingValue::Bool(c.running(now())),
         "countdown.paused" => {
-            BindingValue::Bool(c.started && !c.running(now) && !c.done(now))
+            let t = now();
+            BindingValue::Bool(c.started && !c.running(t) && !c.done(t))
         }
-        "countdown.done" => BindingValue::Bool(c.done(now)),
+        "countdown.done" => BindingValue::Bool(c.done(now())),
         "todos" | "has_todos" => BindingValue::Bool(todo_total > 0),
         "todo_count" => BindingValue::Number(todo_total as f64),
         "todo_done" => BindingValue::Number(s.todo_done() as f64),
@@ -784,6 +837,172 @@ fn compare_literal(val: &BindingValue, lit: &ConditionLiteral) -> bool {
             .as_number()
             .is_some_and(|vn| (vn - *n).abs() < 1e-6),
         ConditionLiteral::String(s) => val.as_text() == *s,
+    }
+}
+
+pub fn collect_text_template_namespaces(
+    tmpl: &TextTemplate,
+    out: &mut std::collections::HashSet<nanatype_theme::BindingNamespace>,
+) {
+    if let Ok(parts) = tmpl.parse_parts() {
+        for part in parts {
+            if let TextPart::Binding { path, .. } = part {
+                out.insert(path.namespace());
+            }
+        }
+    }
+}
+
+pub fn collect_condition_namespaces(
+    cond: &Condition,
+    out: &mut std::collections::HashSet<nanatype_theme::BindingNamespace>,
+) {
+    match cond {
+        Condition::All(list) | Condition::Any(list) => {
+            for c in list {
+                collect_condition_namespaces(c, out);
+            }
+        }
+        Condition::Not(inner) => collect_condition_namespaces(inner, out),
+        Condition::Truthy(path) | Condition::Eq(path, _) | Condition::Ne(path, _) => {
+            out.insert(path.namespace());
+        }
+    }
+}
+
+pub fn collect_node_namespaces(
+    node: &nanatype_theme::TemplateNode,
+    out: &mut std::collections::HashSet<nanatype_theme::BindingNamespace>,
+) {
+    use nanatype_theme::{ImageSource, TemplateNode};
+
+    let collect_when = |when: &Option<Condition>,
+                        out: &mut std::collections::HashSet<nanatype_theme::BindingNamespace>| {
+        if let Some(cond) = when {
+            collect_condition_namespaces(cond, out);
+        }
+    };
+
+    match node {
+        TemplateNode::Box {
+            when,
+            child,
+            children,
+            ..
+        } => {
+            collect_when(when, out);
+            if let Some(c) = child {
+                collect_node_namespaces(c, out);
+            }
+            for c in children {
+                collect_node_namespaces(c, out);
+            }
+        }
+        TemplateNode::Row { when, children, .. }
+        | TemplateNode::Column { when, children, .. }
+        | TemplateNode::Overlay { when, children, .. }
+        | TemplateNode::Marquee { when, children, .. }
+        | TemplateNode::DialogueFrame { when, children, .. }
+        | TemplateNode::DialogueSurface { when, children, .. }
+        | TemplateNode::DialogueContent { when, children, .. }
+        | TemplateNode::LogFrame { when, children, .. }
+        | TemplateNode::LogPanel { when, children, .. }
+        | TemplateNode::LogRow { when, children, .. }
+        | TemplateNode::LogRowSection { when, children, .. } => {
+            collect_when(when, out);
+            for c in children {
+                collect_node_namespaces(c, out);
+            }
+        }
+        TemplateNode::Text { when, text, .. } => {
+            collect_when(when, out);
+            collect_text_template_namespaces(text, out);
+        }
+        TemplateNode::RichText { when, bind, .. } => {
+            collect_when(when, out);
+            out.insert(bind.namespace());
+            if bind.namespace() == nanatype_theme::BindingNamespace::Lyrics
+                && bind.as_str() == "lyrics.current_doc"
+            {
+                out.insert(nanatype_theme::BindingNamespace::Dialogue);
+            }
+        }
+        TemplateNode::Image { when, source, .. } => {
+            collect_when(when, out);
+            if let ImageSource::Bind(path) = source {
+                out.insert(path.namespace());
+            }
+        }
+        TemplateNode::Progress {
+            when,
+            value,
+            max_bind,
+            ..
+        } => {
+            collect_when(when, out);
+            out.insert(value.namespace());
+            if let Some(mb) = max_bind {
+                out.insert(mb.namespace());
+            }
+        }
+        TemplateNode::Badge { when, text, .. } => {
+            collect_when(when, out);
+            collect_text_template_namespaces(text, out);
+        }
+        TemplateNode::Divider { when, .. }
+        | TemplateNode::Decor { when, .. }
+        | TemplateNode::DialogueText { when, .. }
+        | TemplateNode::DialogueReply { when, .. }
+        | TemplateNode::DialoguePortrait { when, .. }
+        | TemplateNode::DialogueContinue { when, .. }
+        | TemplateNode::DialogueSweep { when, .. }
+        | TemplateNode::DialogueNameplate { when, .. }
+        | TemplateNode::DialogueDecor { when, .. }
+        | TemplateNode::DialogueShaders { when, .. }
+        | TemplateNode::DialogueTail { when, .. }
+        | TemplateNode::LogDecor { when, .. }
+        | TemplateNode::LogTitle { when, .. }
+        | TemplateNode::LogSearch { when, .. }
+        | TemplateNode::LogRowField { when, .. } => {
+            collect_when(when, out);
+        }
+        TemplateNode::LogList { when, rows, .. } => {
+            collect_when(when, out);
+            collect_node_namespaces(&rows.stacked, out);
+            collect_node_namespaces(&rows.inline, out);
+            collect_node_namespaces(&rows.card, out);
+            collect_node_namespaces(&rows.notice, out);
+        }
+        TemplateNode::Shader {
+            when,
+            dynamic_textures,
+            ..
+        } => {
+            collect_when(when, out);
+            for dt in dynamic_textures {
+                out.insert(dt.bind.namespace());
+            }
+        }
+        TemplateNode::List {
+            when,
+            bind,
+            item,
+            empty,
+            ..
+        } => {
+            collect_when(when, out);
+            out.insert(bind.namespace());
+            collect_node_namespaces(item, out);
+            if let Some(e) = empty {
+                collect_node_namespaces(e, out);
+            }
+        }
+        TemplateNode::Component { when, props, .. } => {
+            collect_when(when, out);
+            for bp in props.values() {
+                out.insert(bp.namespace());
+            }
+        }
     }
 }
 
@@ -882,20 +1101,21 @@ mod tests {
             typing: false,
         };
         let ctx = SceneEvalCtx {
-            media: &media,
-            lyrics: &lyrics,
-            display: &display,
-            history: &[],
-            partner: &partner,
-            overlay_size: [460.0, 128.0],
-            is_single_line: false,
-            is_vertical: false,
+            media: LazyScene::ready(Arc::new(media)),
+            lyrics: LazyScene::ready(Arc::new(lyrics)),
+            display: LazyScene::ready(Arc::new(display)),
+            history: LazyScene::ready(Arc::new(Vec::new())),
+            partner: LazyScene::ready(Arc::new(partner)),
+            overlay_size: LazyScene::ready([460.0, 128.0]),
+            is_single_line: LazyScene::ready(false),
+            is_vertical: LazyScene::ready(false),
             params: &params,
             urls: &urls,
-            plugins: &plugins,
+            plugins: LazyScene::ready(Arc::new(plugins.clone())),
             chat: LazyScene::ready(Arc::new(ChatSceneState::default())),
             clock: LazyScene::ready(ClockSceneState::default()),
             item: None,
+            lazy_item: None,
         };
 
         assert_eq!(
@@ -989,20 +1209,21 @@ mod tests {
         let partner = PartnerSceneState::default();
         let (params, urls, plugins) = (BTreeMap::new(), HashMap::new(), HashMap::new());
         let ctx = |item| SceneEvalCtx {
-            media: &media,
-            lyrics: &lyrics,
-            display: &display,
-            history: &[],
-            partner: &partner,
-            overlay_size: [0.0; 2],
-            is_single_line: false,
-            is_vertical: false,
+            media: LazyScene::ready(Arc::new(media.clone())),
+            lyrics: LazyScene::ready(Arc::new(lyrics.clone())),
+            display: LazyScene::ready(Arc::new(display.clone())),
+            history: LazyScene::ready(Arc::new(Vec::new())),
+            partner: LazyScene::ready(Arc::new(partner.clone())),
+            overlay_size: LazyScene::ready([0.0; 2]),
+            is_single_line: LazyScene::ready(false),
+            is_vertical: LazyScene::ready(false),
             params: &params,
             urls: &urls,
-            plugins: &plugins,
+            plugins: LazyScene::ready(Arc::new(plugins.clone())),
             chat: LazyScene::ready(Arc::new(chat.clone())),
             clock: LazyScene::ready(clock),
             item,
+            lazy_item: None,
         };
         let text = |t: &str, item| eval_text_template(&TextTemplate::from(t), &ctx(item));
         assert_eq!(
@@ -1035,5 +1256,119 @@ mod tests {
             ),
             "Mio gift 3"
         );
+    }
+
+    #[test]
+    fn lazy_scene_only_reads_referenced_namespaces() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let media_reads = AtomicUsize::new(0);
+        let lyrics_reads = AtomicUsize::new(0);
+        let display_reads = AtomicUsize::new(0);
+        let history_reads = AtomicUsize::new(0);
+        let partner_reads = AtomicUsize::new(0);
+        let size_reads = AtomicUsize::new(0);
+        let single_reads = AtomicUsize::new(0);
+        let vert_reads = AtomicUsize::new(0);
+        let plugin_reads = AtomicUsize::new(0);
+        let chat_reads = AtomicUsize::new(0);
+        let clock_reads = AtomicUsize::new(0);
+
+        let load_media = || {
+            media_reads.fetch_add(1, Ordering::SeqCst);
+            Arc::new(MediaSceneState {
+                title: "Lazy Song".into(),
+                ..Default::default()
+            })
+        };
+        let load_lyrics = || {
+            lyrics_reads.fetch_add(1, Ordering::SeqCst);
+            Arc::new(LyricsSceneState::default())
+        };
+        let load_display = || {
+            display_reads.fetch_add(1, Ordering::SeqCst);
+            Arc::new(DisplayView::empty(Entrance {
+                kind: EntranceKind::None,
+                ms: 0,
+            }))
+        };
+        let load_history = || {
+            history_reads.fetch_add(1, Ordering::SeqCst);
+            Arc::new(Vec::new())
+        };
+        let load_partner = || {
+            partner_reads.fetch_add(1, Ordering::SeqCst);
+            Arc::new(PartnerSceneState::default())
+        };
+        let load_size = || {
+            size_reads.fetch_add(1, Ordering::SeqCst);
+            [320.0, 120.0]
+        };
+        let load_single = || {
+            single_reads.fetch_add(1, Ordering::SeqCst);
+            false
+        };
+        let load_vert = || {
+            vert_reads.fetch_add(1, Ordering::SeqCst);
+            false
+        };
+        let load_plugins = || {
+            plugin_reads.fetch_add(1, Ordering::SeqCst);
+            Arc::new(HashMap::new())
+        };
+        let load_chat = || {
+            chat_reads.fetch_add(1, Ordering::SeqCst);
+            Arc::new(ChatSceneState::default())
+        };
+        let load_clock = || {
+            clock_reads.fetch_add(1, Ordering::SeqCst);
+            ClockSceneState {
+                unix_ms: 1_796_907_909_000,
+                session_ms: 5_000,
+                offset_secs: 0,
+            }
+        };
+
+        let (params, urls) = (BTreeMap::new(), HashMap::new());
+        let ctx = SceneEvalCtx {
+            media: LazyScene::new(&load_media),
+            lyrics: LazyScene::new(&load_lyrics),
+            display: LazyScene::new(&load_display),
+            history: LazyScene::new(&load_history),
+            partner: LazyScene::new(&load_partner),
+            overlay_size: LazyScene::new(&load_size),
+            is_single_line: LazyScene::new(&load_single),
+            is_vertical: LazyScene::new(&load_vert),
+            params: &params,
+            urls: &urls,
+            plugins: LazyScene::new(&load_plugins),
+            chat: LazyScene::new(&load_chat),
+            clock: LazyScene::new(&load_clock),
+            item: None,
+            lazy_item: None,
+        };
+
+        // Evaluate only a `media.title` binding: only `media` is loaded, once.
+        let out = eval_text_template(&TextTemplate::from("{media.title} - {media.title}"), &ctx);
+        assert_eq!(out, "Lazy Song - Lazy Song");
+        assert_eq!(media_reads.load(Ordering::SeqCst), 1);
+        assert_eq!(lyrics_reads.load(Ordering::SeqCst), 0);
+        assert_eq!(display_reads.load(Ordering::SeqCst), 0);
+        assert_eq!(history_reads.load(Ordering::SeqCst), 0);
+        assert_eq!(partner_reads.load(Ordering::SeqCst), 0);
+        assert_eq!(size_reads.load(Ordering::SeqCst), 0);
+        assert_eq!(single_reads.load(Ordering::SeqCst), 0);
+        assert_eq!(vert_reads.load(Ordering::SeqCst), 0);
+        assert_eq!(plugin_reads.load(Ordering::SeqCst), 0);
+        assert_eq!(chat_reads.load(Ordering::SeqCst), 0);
+        assert_eq!(clock_reads.load(Ordering::SeqCst), 0);
+
+        // Evaluating a non-timer stream binding reads `chat` only, NOT `clock`.
+        assert_eq!(
+            eval_binding(&BindingPath::parse("stream.counter.value").unwrap(), &ctx),
+            BindingValue::Number(0.0)
+        );
+        assert_eq!(chat_reads.load(Ordering::SeqCst), 1);
+        assert_eq!(clock_reads.load(Ordering::SeqCst), 0);
     }
 }

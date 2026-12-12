@@ -1,11 +1,12 @@
 //! Declarative [`TemplateNode`] → NanaUI runtime renderer.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::{Hash, Hasher};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use nana_ui::runtime::view::{
-    AnyView, El, IntoView, Signal, StyledComponent, dynamic, signal, untrack, widget,
+    AnyView, Computed, El, IntoView, Signal, StyledComponent, computed, dynamic, each, signal,
+    untrack, watch_effect, when as when_view, widget,
 };
 use nana_ui::runtime::{
     ComponentView, NodeStyle, PaintContext, PaintPath, Painter, RichTextView, SizeChanged, Stack, Text,
@@ -20,8 +21,7 @@ use nanatype_model::{Document, ParamValue, Rgba8};
 use nanatype_theme::{
     AxisAlign, BindingNamespace, Condition, DesignSystem, ImageFit, ImageSource, JustifyContent,
     ListDirection, LogFeed, NodeLayout, PositionMode, ProgressVariant, SizeSpec, Skin, SurfaceRole,
-    TemplateNode,
-    TemplateSpec, ThemeColor, place,
+    SurfaceSpec, TemplateNode, TemplateSpec, TextStyleSpec, ThemeColor, place,
 };
 
 use super::super::rich::{Env, Look, MentionLook, RevealPlan, to_rich_with_palette};
@@ -31,10 +31,10 @@ use super::super::dialogue::{DialogueScope, Source as DialogueSource};
 use super::super::history::LogScope;
 use super::super::{Stage, c, restyle};
 use super::context::{
-    BindingValue, LazyScene, ListItemEval, LyricLineItem, LyricsSceneState, MediaSceneState,
+    BindingValue, LazyScene, ListItemOwned, LyricsSceneState, MediaSceneState,
     PartnerSceneState, SceneEvalCtx, eval_binding, eval_condition, eval_text_template,
 };
-use super::live::{ChatSceneItem, ChatSceneState, ClockSceneState};
+use super::live::{ChatSceneItem, ChatSceneState};
 
 #[derive(Clone)]
 pub struct SceneInput {
@@ -61,7 +61,7 @@ struct RenderCtx {
     input: SceneInput,
     design_system: Arc<DesignSystem>,
     materials_enabled: bool,
-    item: Option<ItemContext>,
+    item: Option<Signal<Arc<ListItemOwned>>>,
     key_suffix: Option<String>,
     /// The enclosing `dialogue_frame`'s scope, for its parts.
     dialogue: Option<DialogueScope>,
@@ -69,79 +69,52 @@ struct RenderCtx {
     log: Option<LogScope>,
 }
 
-#[derive(Clone, PartialEq)]
-enum ItemContext {
-    Lyric(LyricLineItem),
-    History(HistoryRow),
-    Chat(ChatSceneItem),
-    Generic(BTreeMap<String, BindingValue>),
+fn surface_uses_dynamic_accent(spec: &SurfaceSpec) -> bool {
+    spec.color == ThemeColor::DynamicCoverAccent
+        || spec.border_color == ThemeColor::DynamicCoverAccent
+        || spec.inner_border_color == Some(ThemeColor::DynamicCoverAccent)
+        || spec.glow == Some(ThemeColor::DynamicCoverAccent)
+}
+
+fn text_style_uses_dynamic_accent(spec: &TextStyleSpec) -> bool {
+    spec.color == ThemeColor::DynamicCoverAccent
 }
 
 impl RenderCtx {
-    #[allow(clippy::too_many_arguments)]
-    fn eval_with<'a>(
-        &'a self,
-        media: &'a MediaSceneState,
-        lyrics: &'a LyricsSceneState,
-        display: &'a DisplayView,
-        history: &'a [HistoryRow],
-        partner: &'a PartnerSceneState,
-        plugins: &'a HashMap<String, nanatype_plugins::PluginUpdate>,
-        overlay_size: [f32; 2],
-        is_single_line: bool,
-        is_vertical: bool,
-        chat: &'a dyn Fn() -> Arc<ChatSceneState>,
-        clock: &'a dyn Fn() -> ClockSceneState,
-    ) -> SceneEvalCtx<'a> {
-        SceneEvalCtx {
-            media,
-            lyrics,
-            display,
-            history,
-            partner,
-            overlay_size,
-            is_single_line,
-            is_vertical,
-            params: &self.input.params,
-            urls: &self.input.urls,
-            plugins,
-            chat: LazyScene::new(chat),
-            clock: LazyScene::new(clock),
-            item: self.item.as_ref().map(|it| match it {
-                ItemContext::Lyric(l) => ListItemEval::Lyric(l),
-                ItemContext::History(h) => ListItemEval::History(h),
-                ItemContext::Chat(c) => ListItemEval::Chat(c),
-                ItemContext::Generic(m) => ListItemEval::Generic(m),
-            }),
-        }
-    }
-
     fn eval_now<R>(&self, f: impl FnOnce(&SceneEvalCtx<'_>) -> R) -> R {
-        let media = self.input.media.get();
-        let lyrics = self.input.lyrics.get();
-        let display = self.input.display.get();
-        let history = self.input.history.get();
-        let partner = self.input.partner.get();
-        let plugins = self.input.stage.plugin_views.get();
-        let overlay_size = self.input.size.get();
-        let single_line = self.input.single_line.get();
-        let is_vertical = self.input.is_vertical.get();
-        let stage = self.input.stage;
-        let chat = move || stage.chat_scene.get();
-        let clock = move || stage.clock_scene.get();
-        let eval_ctx = self.eval_with(
-            &media,
-            &lyrics,
-            &display,
-            &history,
-            &partner,
-            &plugins,
-            overlay_size,
-            single_line,
-            is_vertical,
-            &chat,
-            &clock,
-        );
+        let input = &self.input;
+        let stage = input.stage;
+        let media = || input.media.get();
+        let lyrics = || input.lyrics.get();
+        let display = || input.display.get();
+        let history = || input.history.get();
+        let partner = || input.partner.get();
+        let plugins = || stage.plugin_views.get();
+        let overlay_size = || input.size.get();
+        let is_single_line = || input.single_line.get();
+        let is_vertical = || input.is_vertical.get();
+        let chat = || stage.chat_scene.get();
+        let clock = || stage.clock_scene.get();
+        let item_sig = self.item;
+        let lazy_item_loader = || item_sig.map(|sig| sig.get());
+
+        let eval_ctx = SceneEvalCtx {
+            media: LazyScene::new(&media),
+            lyrics: LazyScene::new(&lyrics),
+            display: LazyScene::new(&display),
+            history: LazyScene::new(&history),
+            partner: LazyScene::new(&partner),
+            overlay_size: LazyScene::new(&overlay_size),
+            is_single_line: LazyScene::new(&is_single_line),
+            is_vertical: LazyScene::new(&is_vertical),
+            params: &input.params,
+            urls: &input.urls,
+            plugins: LazyScene::new(&plugins),
+            chat: LazyScene::new(&chat),
+            clock: LazyScene::new(&clock),
+            item: None,
+            lazy_item: self.item.is_some().then(|| LazyScene::new(&lazy_item_loader)),
+        };
         f(&eval_ctx)
     }
 
@@ -151,23 +124,16 @@ impl RenderCtx {
             None => k.clone(),
         })
     }
-
-    fn item_key_suffix(&self, idx: usize) -> Option<String> {
-        Some(match &self.key_suffix {
-            Some(prev) => format!("{prev}.{idx}"),
-            None => idx.to_string(),
-        })
-    }
 }
 
 /// The rows of a `chat.*` list, each with a stable key.
-fn chat_list_rows(c: &ChatSceneState, path: &str) -> Arc<Vec<(String, ItemContext)>> {
+fn chat_list_rows(c: &ChatSceneState, path: &str) -> Vec<(String, ListItemOwned)> {
     let items = |list: &[ChatSceneItem]| {
         list.iter()
-            .map(|it| (format!("c{}", it.seq), ItemContext::Chat(it.clone())))
+            .map(|it| (format!("c{}", it.seq), ListItemOwned::Chat(it.clone())))
             .collect()
     };
-    Arc::new(match path {
+    match path {
         "chat.superchats" => items(&c.superchats),
         "chat.supporters" => items(&c.supporters),
         "chat.messages" => items(&c.messages),
@@ -178,7 +144,7 @@ fn chat_list_rows(c: &ChatSceneState, path: &str) -> Arc<Vec<(String, ItemContex
                 (0..v.options.len())
                     .map(|i| {
                         let row = super::context::vote_option_row(v, i);
-                        (format!("v{i}"), ItemContext::Generic(row))
+                        (format!("v{i}"), ListItemOwned::Generic(row))
                     })
                     .collect()
             })
@@ -189,13 +155,13 @@ fn chat_list_rows(c: &ChatSceneState, path: &str) -> Arc<Vec<(String, ItemContex
             .enumerate()
             .map(|(i, s)| {
                 let row = super::context::song_row(s, i + 1);
-                (format!("s{}", s.seq), ItemContext::Generic(row))
+                (format!("s{}", s.seq), ListItemOwned::Generic(row))
             })
             .collect(),
         "chat.keywords" => (0..c.keywords.len())
             .map(|i| {
                 let row = super::context::keyword_row(&c.keywords, i);
-                (format!("k{i}"), ItemContext::Generic(row))
+                (format!("k{i}"), ListItemOwned::Generic(row))
             })
             .collect(),
         "stream.todos" => c
@@ -204,11 +170,83 @@ fn chat_list_rows(c: &ChatSceneState, path: &str) -> Arc<Vec<(String, ItemContex
             .iter()
             .enumerate()
             .map(|(i, t)| {
-                (format!("t{i}"), ItemContext::Generic(super::context::todo_row(t, i)))
+                (format!("t{i}"), ListItemOwned::Generic(super::context::todo_row(t, i)))
             })
             .collect(),
         _ => Vec::new(),
-    })
+    }
+}
+
+fn sync_list_item_signals(
+    map: &Mutex<HashMap<String, Signal<Arc<ListItemOwned>>>>,
+    rows: &[(String, ListItemOwned)],
+) {
+    let mut map = map.lock().unwrap();
+    for (key, item) in rows {
+        if let Some(sig) = map.get(key).copied() {
+            let next = Arc::new(item.clone());
+            sig.try_set_if_changed(next);
+        }
+    }
+    map.retain(|k, sig| sig.defined_at().is_some() && rows.iter().any(|(rk, _)| rk == k));
+}
+
+fn list_item_signal_for(
+    map: &Mutex<HashMap<String, Signal<Arc<ListItemOwned>>>>,
+    rows: Computed<Arc<Vec<(String, ListItemOwned)>>>,
+    key: &str,
+) -> Option<Signal<Arc<ListItemOwned>>> {
+    if let Some(sig) = map
+        .lock()
+        .unwrap()
+        .get(key)
+        .copied()
+        .filter(|sig| sig.defined_at().is_some())
+    {
+        return Some(sig);
+    }
+    let found = untrack(|| {
+        rows.with(|list| {
+            list.iter()
+                .find(|(rk, _)| rk == key)
+                .map(|(_, item)| Arc::new(item.clone()))
+        })
+    })?;
+    let mut guard = map.lock().unwrap();
+    let entry = guard.entry(key.to_owned());
+    let sig = match entry {
+        std::collections::hash_map::Entry::Occupied(mut o) => {
+            if o.get().defined_at().is_none() {
+                *o.get_mut() = signal(found);
+            }
+            *o.get()
+        }
+        std::collections::hash_map::Entry::Vacant(v) => *v.insert(signal(found)),
+    };
+    Some(sig)
+}
+
+fn plugin_row_key(
+    row: &BTreeMap<String, BindingValue>,
+    idx: usize,
+    used: &mut HashSet<String>,
+) -> String {
+    let base = row
+        .get("id")
+        .or_else(|| row.get("key"))
+        .and_then(|v| match v {
+            BindingValue::String(s) if !s.trim().is_empty() => Some(format!("p:{s}")),
+            BindingValue::Number(n) if n.is_finite() => Some(format!("p:{}", v.as_text())),
+            _ => None,
+        })
+        .unwrap_or_else(|| format!("p{idx}"));
+    if used.insert(base.clone()) {
+        base
+    } else {
+        let fallback = format!("{base}#{idx}");
+        used.insert(fallback.clone());
+        fallback
+    }
 }
 
 pub fn select_responsive_root<'a>(
@@ -603,6 +641,10 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
             let media_sig = ctx.input.media;
             let role_for_surface = role.clone();
 
+            let surface_spec_opt = ds.resolve_surface(&role).cloned();
+            let needs_accent = surface_spec_opt
+                .as_ref()
+                .is_some_and(surface_uses_dynamic_accent);
             let build_surface = move |accent: Option<Rgba8>| -> Surface {
                 let mut surf = match ds.resolve_surface(&role_for_surface) {
                     Some(spec) => {
@@ -627,14 +669,19 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                 surf
             };
 
-            let init_surface = build_surface(untrack(|| media_sig.with(|m| m.cover_accent)));
+            let init_accent = if needs_accent {
+                untrack(|| media_sig.with(|m| m.cover_accent))
+            } else {
+                None
+            };
+            let init_surface = build_surface(init_accent);
             let mut stack = init_surface.stack(Stack::column(0.0)).with_layout(|l| {
                 l.min_width = Some(LengthSpec::Px(0.0));
                 l.min_height = Some(LengthSpec::Px(0.0));
                 l.position = PositionSpec::Relative;
                 apply_node_layout(l, &nl);
             });
-            if let Some(surface_spec) = ctx.design_system.resolve_surface(&role)
+            if let Some(surface_spec) = &surface_spec_opt
                 && nl.padding.is_none()
             {
                 let [left, top, right, bottom] = surface_spec.padding;
@@ -650,14 +697,16 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
             if let Some(key) = ctx.scoped_key(id.as_ref()) {
                 el = el.key(key);
             }
-            el = el.bind(move |s: &mut Stack| {
-                let accent = media_sig.with(|m| m.cover_accent);
-                let surf = build_surface(accent);
-                restyle(s, |l| {
-                    surf.apply(l);
-                    apply_node_layout(l, &nl);
+            if needs_accent {
+                el = el.bind(move |s: &mut Stack| {
+                    let accent = media_sig.with(|m| m.cover_accent);
+                    let surf = build_surface(accent);
+                    restyle(s, |l| {
+                        surf.apply(l);
+                        apply_node_layout(l, &nl);
+                    });
                 });
-            });
+            }
             el = attach_when(el, when.as_ref(), ctx);
 
             if let Some(c_node) = child {
@@ -777,6 +826,8 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
             let max_lines = *max_lines;
             let ellipsis = *ellipsis;
 
+            let needs_accent = color_override == Some(ThemeColor::DynamicCoverAccent)
+                || (color_override.is_none() && text_style_uses_dynamic_accent(&style_spec));
             let build_style = move |accent: Option<Rgba8>| {
                 let mut st = NodeStyle::default();
                 let l = Arc::make_mut(&mut st.layout);
@@ -805,7 +856,11 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                 st
             };
 
-            let init_accent = untrack(|| ctx.input.media.with(|m| m.cover_accent));
+            let init_accent = if needs_accent {
+                untrack(|| ctx.input.media.with(|m| m.cover_accent))
+            } else {
+                None
+            };
             let mut text_widget = Text::new("").style(build_style(init_accent));
             if ellipsis {
                 text_widget = text_widget.truncating();
@@ -819,14 +874,20 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
             }
             el = el.bind(move |t: &mut Text| {
                 let (val, accent) = ctx_bind.eval_now(|eval_ctx| {
-                    (eval_text_template(&tmpl, eval_ctx), eval_ctx.media.cover_accent)
+                    let val = eval_text_template(&tmpl, eval_ctx);
+                    let accent = needs_accent
+                        .then(|| eval_ctx.media.get().cover_accent)
+                        .flatten();
+                    (val, accent)
                 });
                 if t.value != val {
                     t.value = val;
                 }
-                let next_st = build_style(accent);
-                if t.style != next_st {
-                    t.style = next_st;
+                if needs_accent {
+                    let next_st = build_style(accent);
+                    if t.style != next_st {
+                        t.style = next_st;
+                    }
                 }
             });
             attach_when(el, when.as_ref(), ctx).into_any()
@@ -923,9 +984,14 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                 })
             };
 
+            let needs_accent = text_style_uses_dynamic_accent(&style_spec);
             let content = if reveal_mode == RevealBindingMode::Instant {
-                let init_accent = untrack(|| ctx.input.media.with(|m| m.cover_accent));
-                let init_vert = untrack(|| ctx.input.is_vertical.get());
+                let init_accent = if needs_accent {
+                    untrack(|| ctx.input.media.with(|m| m.cover_accent))
+                } else {
+                    None
+                };
+                let init_vert = vertical_capable && untrack(|| ctx.input.is_vertical.get());
                 let mut el = widget(
                     RichTextView::new(RichText::default())
                         .decorative()
@@ -944,7 +1010,11 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                             BindingValue::RichDoc(d) => d,
                             other => Arc::new(Document::plain(&other.as_text())),
                         };
-                        (doc, eval_ctx.media.cover_accent, eval_ctx.is_vertical)
+                        let accent = needs_accent
+                            .then(|| eval_ctx.media.get().cover_accent)
+                            .flatten();
+                        let vertical = vertical_capable && *eval_ctx.is_vertical.get();
+                        (doc, accent, vertical)
                     });
                     let look = build_look(accent);
                     let env = Env {
@@ -973,7 +1043,9 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                     move || {
                         let display = ctx_key.input.display.get();
                         let reduced = ctx_key.input.stage.reduced_motion.get();
-                        let accent = ctx_key.input.media.with(|m| m.cover_accent);
+                        let accent = needs_accent
+                            .then(|| ctx_key.input.media.with(|m| m.cover_accent))
+                            .flatten();
                         let vertical = vertical_capable && ctx_key.input.is_vertical.get();
                         let lyric_text = is_lyrics_bind
                             .then(|| ctx_key.input.lyrics.with(|l| l.current.clone()));
@@ -999,15 +1071,16 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                                     other => Arc::new(Document::plain(&other.as_text())),
                                 };
                                 let doc_units = doc.units().len() as u32;
+                                let display = eval_ctx.display.get();
                                 let reveal_val = if is_dialogue_bind
-                                    || (!eval_ctx.display.empty
-                                        && eval_ctx.display.doc.units().len() as u32 == doc_units)
+                                    || (!display.empty
+                                        && display.doc.units().len() as u32 == doc_units)
                                 {
-                                    eval_ctx.display.reveal.clone()
+                                    display.reveal.clone()
                                 } else {
                                     nanatype_core::Reveal::full(doc_units)
                                 };
-                                (doc, reveal_val, eval_ctx.display.entrance)
+                                (doc, reveal_val, display.entrance)
                             })
                         });
                         let look = build_look(accent);
@@ -1047,7 +1120,11 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                                     BindingValue::RichDoc(d) => d,
                                     other => Arc::new(Document::plain(&other.as_text())),
                                 };
-                                (doc, eval_ctx.media.cover_accent, eval_ctx.is_vertical)
+                                let accent = needs_accent
+                                    .then(|| eval_ctx.media.get().cover_accent)
+                                    .flatten();
+                                let vertical = vertical_capable && *eval_ctx.is_vertical.get();
+                                (doc, accent, vertical)
                             });
                             let look = build_look(accent);
                             let env = Env {
@@ -1115,6 +1192,7 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
             let skin = ctx.input.skin.clone();
             let ctx_bind = ctx.clone();
 
+            let needs_accent = tint == Some(ThemeColor::DynamicCoverAccent);
             let stack = Stack::column(0.0).with_layout(|l| {
                 l.border_radius = Some(radius);
                 l.overflow_x = OverflowSpec::Hidden;
@@ -1138,7 +1216,10 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                         },
                     }
                     .or_else(|| fallback_url.clone());
-                    (url, eval_ctx.media.cover_accent)
+                    let accent = needs_accent
+                        .then(|| eval_ctx.media.get().cover_accent)
+                        .flatten();
+                    (url, accent)
                 });
 
                 restyle(s, |l| {
@@ -1202,7 +1283,13 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                 ProgressVariant::Bar => {
                     let track_spec = ds.resolve_surface(&track_role).cloned().unwrap_or_default();
                     let fill_spec = ds.resolve_surface(&fill_role).cloned().unwrap_or_default();
-                    let init_accent = untrack(|| ctx.input.media.with(|m| m.cover_accent));
+                    let needs_accent = surface_uses_dynamic_accent(&track_spec)
+                        || surface_uses_dynamic_accent(&fill_spec);
+                    let init_accent = if needs_accent {
+                        untrack(|| ctx.input.media.with(|m| m.cover_accent))
+                    } else {
+                        None
+                    };
                     let init_track_surf = Surface::from_design_surface(
                         &skin,
                         &ds,
@@ -1222,6 +1309,7 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
 
                     let ds_fill = ds.clone();
                     let skin_fill = skin.clone();
+                    let fill_needs_accent = surface_uses_dynamic_accent(&fill_spec);
                     let fill_el = widget(init_fill_surf.stack(Stack::column(0.0)).with_layout(
                         move |l| {
                             l.height = Some(LengthSpec::Fill);
@@ -1230,7 +1318,11 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                     ))
                     .bind(move |s: &mut Stack| {
                         let frac = ctx_bind.eval_now(&frac_of);
-                        let accent = ctx_bind.input.media.with(|m| m.cover_accent);
+                        let accent = if fill_needs_accent {
+                            ctx_bind.input.media.with(|m| m.cover_accent)
+                        } else {
+                            None
+                        };
                         let surf = Surface::from_design_surface(
                             &skin_fill,
                             &ds_fill,
@@ -1270,6 +1362,8 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                         .map_or(ThemeColor::Legacy(nanatype_theme::ColorRole::Accent), |s| {
                             s.color
                         });
+                    let needs_accent = track_col_ref == ThemeColor::DynamicCoverAccent
+                        || fill_col_ref == ThemeColor::DynamicCoverAccent;
                     let mut el = widget(
                         Stack::column(0.0)
                             .width(LengthSpec::Px(32.0))
@@ -1283,7 +1377,11 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                     let skin_ring = skin.clone();
                     el = el.bind(move |s: &mut Stack| {
                         let frac = ctx_bind.eval_now(&frac_of);
-                        let accent = ctx_bind.input.media.with(|m| m.cover_accent);
+                        let accent = if needs_accent {
+                            ctx_bind.input.media.with(|m| m.cover_accent)
+                        } else {
+                            None
+                        };
                         let track_rgba = ds_ring.resolve_color_with_dynamic(
                             track_col_ref,
                             accent,
@@ -1381,6 +1479,9 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
             let skin = ctx.input.skin.clone();
             let media_sig = ctx.input.media;
 
+            let needs_accent = col == ThemeColor::DynamicCoverAccent;
+            let static_rgba = (!needs_accent).then(|| ds.resolve_color_with_dynamic(col, None, Some(&skin)));
+
             let stack = Stack::column(0.0).with_layout(move |l| {
                 if vertical {
                     l.width = Some(LengthSpec::Px(thickness));
@@ -1389,19 +1490,24 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                     l.width = Some(LengthSpec::Fill);
                     l.height = Some(LengthSpec::Px(thickness));
                 }
+                if let Some(rgba) = static_rgba {
+                    l.paint_colors.background = Some(nana_ui_core::PaintColor::srgb(c(rgba)));
+                }
                 apply_node_layout(l, &nl);
             });
             let mut el = widget(stack);
             if let Some(key) = ctx.scoped_key(id.as_ref()) {
                 el = el.key(key);
             }
-            el = el.bind(move |s: &mut Stack| {
-                let accent = media_sig.with(|m| m.cover_accent);
-                let rgba = ds.resolve_color_with_dynamic(col, accent, Some(&skin));
-                restyle(s, |l| {
-                    l.paint_colors.background = Some(nana_ui_core::PaintColor::srgb(c(rgba)));
+            if needs_accent {
+                el = el.bind(move |s: &mut Stack| {
+                    let accent = media_sig.with(|m| m.cover_accent);
+                    let rgba = ds.resolve_color_with_dynamic(col, accent, Some(&skin));
+                    restyle(s, |l| {
+                        l.paint_colors.background = Some(nana_ui_core::PaintColor::srgb(c(rgba)));
+                    });
                 });
-            });
+            }
             attach_when(el, when.as_ref(), ctx).into_any()
         }
         TemplateNode::Decor {
@@ -1486,9 +1592,10 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                             _ => None,
                         })
                         .collect();
+                    let media = eval_ctx.media.get();
                     (
-                        eval_ctx.media.cover_hash.clone(),
-                        eval_ctx.media.cover_accent,
+                        media.cover_hash.clone(),
+                        media.cover_accent,
                         bound_urls,
                     )
                 })
@@ -1505,7 +1612,7 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                             }
                             let idx = usize::from(dt.slot);
                             if dt.bind.as_str() == "media.cover" {
-                                textures[idx] = eval_ctx.media.cover_texture.clone();
+                                textures[idx] = eval_ctx.media.get().cover_texture.clone();
                             } else if let BindingValue::ImageUrl(url) =
                                 eval_binding(&dt.bind, eval_ctx)
                                 && let Some(path) = crate::assets::file_path(&url)
@@ -1515,7 +1622,7 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                                     crate::media::decode_cover_shader_texture(&bytes, 256);
                             }
                         }
-                        (eval_ctx.media.clone(), textures)
+                        (eval_ctx.media.get().clone(), textures)
                     })
                 });
                 let surf = ctx_build
@@ -1581,155 +1688,138 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
             let bind_path = bind.as_str().to_owned();
             let ctx_list = ctx.clone();
 
-            let list_view = match bind_ns {
-                BindingNamespace::Lyrics => dynamic(
-                    move || ctx_list.input.lyrics.with(|l| l.lines.clone()),
-                    move |lines| {
-                        if lines.is_empty() {
-                            return empty_tmpl
-                                .as_ref()
-                                .map(|e| render_node(e, &ctx_list))
-                                .into_any();
-                        }
-                        let mut slice: Vec<LyricLineItem> =
-                            lines.iter().take(max_items).cloned().collect();
+            let rows_computed: Option<Computed<Arc<Vec<(String, ListItemOwned)>>>> = match bind_ns {
+                BindingNamespace::Lyrics => {
+                    let ctx_src = ctx_list.clone();
+                    Some(computed(move || {
+                        let mut slice: Vec<(String, ListItemOwned)> = ctx_src.input.lyrics.with(|l| {
+                            l.lines
+                                .iter()
+                                .take(max_items)
+                                .map(|li| (format!("l{}", li.index), ListItemOwned::Lyric(li.clone())))
+                                .collect()
+                        });
                         if reverse {
                             slice.reverse();
                         }
-                        let children: Vec<AnyView> = slice
-                            .into_iter()
-                            .enumerate()
-                            .map(|(idx, li)| {
-                                let item_ctx = RenderCtx {
-                                    item: Some(ItemContext::Lyric(li)),
-                                    key_suffix: ctx_list.item_key_suffix(idx),
-                                    ..ctx_list.clone()
-                                };
-                                render_node(&item_tmpl, &item_ctx)
-                            })
-                            .collect();
-                        widget(list_stack(row, gap))
-                            .children(children)
-                            .into_any()
-                    },
-                )
-                .into_any(),
-                BindingNamespace::History => dynamic(
-                    move || ctx_list.input.history.get(),
-                    move |rows| {
-                        if rows.is_empty() {
-                            return empty_tmpl
-                                .as_ref()
-                                .map(|e| render_node(e, &ctx_list))
-                                .into_any();
-                        }
-                        let start = rows.len().saturating_sub(max_items);
-                        let mut slice: Vec<HistoryRow> = rows[start..].to_vec();
+                        Arc::new(slice)
+                    }))
+                }
+                BindingNamespace::History => {
+                    let ctx_src = ctx_list.clone();
+                    Some(computed(move || {
+                        let mut slice: Vec<(String, ListItemOwned)> = ctx_src.input.history.with(|rows| {
+                            let start = rows.len().saturating_sub(max_items);
+                            rows[start..]
+                                .iter()
+                                .map(|hr| (format!("h{}", hr.key), ListItemOwned::History(hr.clone())))
+                                .collect()
+                        });
                         if reverse {
                             slice.reverse();
                         }
-                        let children: Vec<AnyView> = slice
-                            .into_iter()
-                            .enumerate()
-                            .map(|(idx, hr)| {
-                                let item_ctx = RenderCtx {
-                                    item: Some(ItemContext::History(hr)),
-                                    key_suffix: ctx_list.item_key_suffix(idx),
-                                    ..ctx_list.clone()
-                                };
-                                render_node(&item_tmpl, &item_ctx)
-                            })
-                            .collect();
-                        widget(list_stack(row, gap))
-                            .children(children)
-                            .into_any()
-                    },
-                )
-                .into_any(),
-                BindingNamespace::Plugin => dynamic(
-                    move || {
-                        let path = bind_path.clone();
-                        ctx_list
+                        Arc::new(slice)
+                    }))
+                }
+                BindingNamespace::Plugin => {
+                    let ctx_src = ctx_list.clone();
+                    let path = bind_path.clone();
+                    Some(computed(move || {
+                        let rows = ctx_src
                             .input
                             .stage
                             .plugin_views
-                            .with(|p| super::context::eval_plugin_list(&path, p))
-                    },
-                    move |rows| {
-                        if rows.is_empty() {
-                            return empty_tmpl
-                                .as_ref()
-                                .map(|e| render_node(e, &ctx_list))
-                                .into_any();
-                        }
-                        let mut slice: Vec<BTreeMap<String, BindingValue>> =
-                            rows.iter().take(max_items).cloned().collect();
+                            .with(|p| super::context::eval_plugin_list(&path, p));
+                        let mut used = HashSet::new();
+                        let mut slice: Vec<(String, ListItemOwned)> = rows
+                            .into_iter()
+                            .take(max_items)
+                            .enumerate()
+                            .map(|(idx, map)| {
+                                let k = plugin_row_key(&map, idx, &mut used);
+                                (k, ListItemOwned::Generic(map))
+                            })
+                            .collect();
                         if reverse {
                             slice.reverse();
                         }
-                        let children: Vec<AnyView> = slice
-                            .into_iter()
-                            .enumerate()
-                            .map(|(idx, map)| {
-                                let item_ctx = RenderCtx {
-                                    item: Some(ItemContext::Generic(map)),
-                                    key_suffix: ctx_list.item_key_suffix(idx),
-                                    ..ctx_list.clone()
-                                };
-                                render_node(&item_tmpl, &item_ctx)
-                            })
-                            .collect();
-                        widget(list_stack(row, gap))
-                            .children(children)
-                            .into_any()
-                    },
-                )
-                .into_any(),
-                BindingNamespace::Chat | BindingNamespace::Stream => dynamic(
-                    move || {
-                        let path = bind_path.clone();
-                        ctx_list
+                        Arc::new(slice)
+                    }))
+                }
+                BindingNamespace::Chat | BindingNamespace::Stream => {
+                    let ctx_src = ctx_list.clone();
+                    let path = bind_path.clone();
+                    Some(computed(move || {
+                        let all_rows = ctx_src
                             .input
                             .stage
                             .chat_scene
-                            .with(|c| chat_list_rows(c, &path))
-                    },
-                    move |rows| {
-                        if rows.is_empty() {
-                            return empty_tmpl
-                                .as_ref()
-                                .map(|e| render_node(e, &ctx_list))
-                                .into_any();
-                        }
-                        let mut slice: Vec<(String, ItemContext)> =
-                            rows.iter().take(max_items).cloned().collect();
+                            .with(|c| chat_list_rows(c, &path));
+                        let mut slice: Vec<(String, ListItemOwned)> =
+                            all_rows.into_iter().take(max_items).collect();
                         if reverse {
                             slice.reverse();
                         }
-                        let children: Vec<AnyView> = slice
-                            .into_iter()
-                            .map(|(key, item)| {
-                                // Keyed by identity so a new message does not
-                                // restyle the ones below it.
-                                let key_suffix = Some(match &ctx_list.key_suffix {
-                                    Some(prev) => format!("{prev}.{key}"),
-                                    None => key,
-                                });
-                                let item_ctx = RenderCtx {
-                                    item: Some(item),
-                                    key_suffix,
-                                    ..ctx_list.clone()
-                                };
-                                render_node(&item_tmpl, &item_ctx)
-                            })
-                            .collect();
-                        widget(list_stack(row, gap))
-                            .children(children)
-                            .into_any()
+                        Arc::new(slice)
+                    }))
+                }
+                _ => None,
+            };
+
+            let list_view = if let Some(source_rows) = rows_computed {
+                let item_signals: Arc<Mutex<HashMap<String, Signal<Arc<ListItemOwned>>>>> =
+                    Arc::default();
+                let signals_effect = item_signals.clone();
+                watch_effect(move || {
+                    source_rows.with(|rows| sync_list_item_signals(&signals_effect, rows));
+                });
+                let keys = computed(move || {
+                    source_rows.with(|rows| rows.iter().map(|(k, _)| k.clone()).collect::<Vec<_>>())
+                });
+                let is_empty = computed(move || keys.with(Vec::is_empty));
+                let ctx_row = ctx_list.clone();
+                let signals_row = item_signals;
+                let mut stack_el = widget(list_stack(row, gap));
+                if empty_tmpl.is_some() {
+                    stack_el = stack_el.visible(move || !is_empty.get());
+                }
+                let each_el = each(
+                    keys,
+                    |k: &String| k.clone(),
+                    move |key: String| {
+                        let Some(item_sig) =
+                            list_item_signal_for(&signals_row, source_rows, &key)
+                        else {
+                            return widget(Stack::row(0.0)).into_any();
+                        };
+                        let key_suffix = Some(match &ctx_row.key_suffix {
+                            Some(prev) => format!("{prev}.{key}"),
+                            None => key,
+                        });
+                        let item_ctx = RenderCtx {
+                            item: Some(item_sig),
+                            key_suffix,
+                            ..ctx_row.clone()
+                        };
+                        render_node(&item_tmpl, &item_ctx)
                     },
                 )
-                .into_any(),
-                _ => widget(Stack::column(0.0)).into_any(),
+                .container(stack_el);
+
+                if let Some(empty_node) = empty_tmpl {
+                    let ctx_empty = ctx_list.clone();
+                    let empty_view = when_view(
+                        move || is_empty.get(),
+                        move || render_node(&empty_node, &ctx_empty),
+                    );
+                    widget(list_stack(row, 0.0))
+                        .children((each_el.into_any(), empty_view.into_any()))
+                        .into_any()
+                } else {
+                    each_el.into_any()
+                }
+            } else {
+                widget(Stack::column(0.0)).into_any()
             };
 
             let mut el = widget(Stack::column(0.0).with_layout(move |l| {
@@ -1986,11 +2076,11 @@ fn dialogue_part(
     attach_when(el, when.as_ref(), ctx).children(view).into_any()
 }
 
-struct RingPainter {
-    progress: f32,
-    thickness: f32,
-    track: [f32; 4],
-    fill: [f32; 4],
+pub(crate) struct RingPainter {
+    pub(crate) progress: f32,
+    pub(crate) thickness: f32,
+    pub(crate) track: [f32; 4],
+    pub(crate) fill: [f32; 4],
 }
 
 impl Painter for RingPainter {
@@ -2536,4 +2626,333 @@ mod tests {
         assert_eq!(marquee_offset(1_000, 0.0, 100.0, 20.0, false), 0.0);
     }
 
+    #[test]
+    fn keyed_list_retains_existing_siblings_when_item_added_or_updated() {
+        use super::super::context::LyricLineItem;
+        use nanatype_theme::{BindingPath, NodeLayout, SizeSpec, TemplateNode, TemplateSpec, TextRole, TextTemplate};
+
+        let registry = SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        let skin = registry.load("nanatype.halo").unwrap().skin;
+        let stage = Stage::new(
+            Arc::new(Settings::default()),
+            skin.clone(),
+            crate::i18n::Locale::EnUs,
+        );
+        stage.lyrics_scene.set(Arc::new(LyricsSceneState {
+            has_lyrics: true,
+            lines: Arc::new(vec![
+                LyricLineItem {
+                    text: "Line One".into(),
+                    secondary: String::new(),
+                    active: true,
+                    past: false,
+                    index: 0,
+                },
+                LyricLineItem {
+                    text: "Line Two".into(),
+                    secondary: String::new(),
+                    active: false,
+                    past: false,
+                    index: 1,
+                },
+            ]),
+            ..Default::default()
+        }));
+
+        let template = Arc::new(TemplateSpec {
+            default_size: [400.0, 200.0],
+            overscan: 0.0,
+            root: TemplateNode::Box {
+                id: Some("root".into()),
+                when: None,
+                layout: NodeLayout {
+                    width: Some(SizeSpec::Fill),
+                    height: Some(SizeSpec::Fill),
+                    ..NodeLayout::default()
+                },
+                surface: nanatype_theme::SurfaceRole::Primary,
+                tail: None,
+                child: None,
+                children: vec![TemplateNode::List {
+                    id: Some("lyric_list".into()),
+                    when: None,
+                    layout: NodeLayout::default(),
+                    bind: BindingPath::parse("lyrics.lines").unwrap(),
+                    gap: 4.0,
+                    direction: ListDirection::Column,
+                    reverse: false,
+                    max_items: None,
+                    item: Box::new(TemplateNode::Text {
+                        id: Some("row_txt".into()),
+                        when: None,
+                        layout: NodeLayout::default(),
+                        text: TextTemplate::from("{item.text}"),
+                        role: TextRole::Body,
+                        color: None,
+                        size: None,
+                        align: None,
+                        max_lines: None,
+                        ellipsis: false,
+                    }),
+                    empty: Some(Box::new(TemplateNode::Text {
+                        id: Some("empty_txt".into()),
+                        when: None,
+                        layout: NodeLayout::default(),
+                        text: TextTemplate::from("EMPTY"),
+                        role: TextRole::Meta,
+                        color: None,
+                        size: None,
+                        align: None,
+                        max_lines: None,
+                        ellipsis: false,
+                    })),
+                }],
+            },
+            ..Default::default()
+        });
+
+        let input = SceneInput {
+            stage,
+            skin,
+            template,
+            params: Arc::new(BTreeMap::new()),
+            urls: Arc::new(HashMap::new()),
+            media: stage.media_scene,
+            lyrics: stage.lyrics_scene,
+            display: stage.lyrics_display,
+            history: stage.history,
+            partner: stage.partner_scene,
+            size: signal([400.0, 200.0]),
+            single_line: signal(false),
+            is_vertical: signal(false),
+            dialogue_source: crate::ui::dialogue::Source::Display,
+        };
+
+        let id = DocumentId::new(1).unwrap();
+        let mut doc = RuntimeDocument::new(id);
+        doc.context_mut()
+            .mount_view_root(id, move || render_scene(input.clone()))
+            .unwrap();
+        let mut session = RuntimeAgentSession::new(doc, 400, 200).unwrap();
+        session.screenshot_rgba().unwrap();
+
+        let find_node_id = |session: &RuntimeAgentSession, text: &str| {
+            session
+                .accessibility_dump()
+                .into_iter()
+                .find(|n| n.label.as_deref() == Some(text))
+                .map(|n| n.id)
+        };
+
+        let line1_id_before = find_node_id(&session, "Line One").expect("Line One mounted");
+        let line2_id_before = find_node_id(&session, "Line Two").expect("Line Two mounted");
+
+        // Append Line Three and update Line One's active flag; Line Two should keep the exact same StableNodeId.
+        stage.lyrics_scene.set(Arc::new(LyricsSceneState {
+            has_lyrics: true,
+            lines: Arc::new(vec![
+                LyricLineItem {
+                    text: "Line One (edited)".into(),
+                    secondary: String::new(),
+                    active: false,
+                    past: true,
+                    index: 0,
+                },
+                LyricLineItem {
+                    text: "Line Two".into(),
+                    secondary: String::new(),
+                    active: true,
+                    past: false,
+                    index: 1,
+                },
+                LyricLineItem {
+                    text: "Line Three".into(),
+                    secondary: String::new(),
+                    active: false,
+                    past: false,
+                    index: 2,
+                },
+            ]),
+            ..Default::default()
+        }));
+        session.screenshot_rgba().unwrap();
+
+        let line1_id_after = find_node_id(&session, "Line One (edited)").expect("Line One updated");
+        let line2_id_after = find_node_id(&session, "Line Two").expect("Line Two still mounted");
+        let line3_id_after = find_node_id(&session, "Line Three").expect("Line Three added");
+
+        assert_eq!(
+            line1_id_before, line1_id_after,
+            "keyed item 0 should update in place without remounting"
+        );
+        assert_eq!(
+            line2_id_before, line2_id_after,
+            "unchanged sibling item 1 should keep its retained node id"
+        );
+        assert_ne!(line2_id_after, line3_id_after);
+
+        // Clear list to verify empty state mounts cleanly.
+        stage.lyrics_scene.set(Arc::new(LyricsSceneState::default()));
+        session.screenshot_rgba().unwrap();
+        assert!(
+            find_node_id(&session, "EMPTY").is_some(),
+            "empty fallback should appear when list becomes empty"
+        );
+    }
+
+    #[test]
+    fn lazy_signal_subscription_skips_unaffected_namespaces_in_render_scene() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use super::super::live::ClockSceneState;
+        use nanatype_theme::{BindingPath, NodeLayout, SizeSpec, TemplateNode, TemplateSpec, TextRole, TextTemplate};
+
+        let registry = SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        let skin = registry.load("nanatype.halo").unwrap().skin;
+        let stage = Stage::new(
+            Arc::new(Settings::default()),
+            skin.clone(),
+            crate::i18n::Locale::EnUs,
+        );
+
+        let partner_evals = Arc::new(AtomicUsize::new(0));
+        let partner_evals_hook = partner_evals.clone();
+
+        // Build a scene referencing only `media.title` and `partner.name` (in separate nodes),
+        // with a static `clock`-free template so mutating `clock_scene` or `history` never re-runs.
+        let template = Arc::new(TemplateSpec {
+            default_size: [360.0, 120.0],
+            overscan: 0.0,
+            root: TemplateNode::Column {
+                id: Some("col".into()),
+                when: None,
+                layout: NodeLayout {
+                    width: Some(SizeSpec::Fill),
+                    height: Some(SizeSpec::Fill),
+                    ..NodeLayout::default()
+                },
+                gap: 4.0,
+                align: AxisAlign::Start,
+                justify: JustifyContent::Start,
+                children: vec![
+                    TemplateNode::Text {
+                        id: Some("media_txt".into()),
+                        when: None,
+                        layout: NodeLayout::default(),
+                        text: TextTemplate::from("{media.title}"),
+                        role: TextRole::Body,
+                        color: None,
+                        size: None,
+                        align: None,
+                        max_lines: None,
+                        ellipsis: false,
+                    },
+                    TemplateNode::Text {
+                        id: Some("partner_txt".into()),
+                        when: None,
+                        layout: NodeLayout::default(),
+                        text: TextTemplate::from("{partner.name}"),
+                        role: TextRole::Meta,
+                        color: None,
+                        size: None,
+                        align: None,
+                        max_lines: None,
+                        ellipsis: false,
+                    },
+                ],
+            },
+            ..Default::default()
+        });
+
+        stage.partner_scene.set(Arc::new(PartnerSceneState {
+            name: "Aria".into(),
+            ..Default::default()
+        }));
+        stage.media_scene.set(Arc::new(MediaSceneState {
+            title: "Track A".into(),
+            ..Default::default()
+        }));
+
+        let input = SceneInput {
+            stage,
+            skin,
+            template,
+            params: Arc::new(BTreeMap::new()),
+            urls: Arc::new(HashMap::new()),
+            media: stage.media_scene,
+            lyrics: stage.lyrics_scene,
+            display: stage.lyrics_display,
+            history: stage.history,
+            partner: stage.partner_scene,
+            size: signal([360.0, 120.0]),
+            single_line: signal(false),
+            is_vertical: signal(false),
+            dialogue_source: crate::ui::dialogue::Source::Display,
+        };
+
+        let ctx_probe = RenderCtx {
+            input: input.clone(),
+            design_system: Arc::new(input.skin.effective_design_system().clone()),
+            materials_enabled: false,
+            item: None,
+            key_suffix: None,
+            dialogue: None,
+            log: None,
+        };
+        let partner_bp = BindingPath::parse("partner.name").unwrap();
+
+        let id = DocumentId::new(1).unwrap();
+        let mut doc = RuntimeDocument::new(id);
+        doc.context_mut()
+            .mount_view_root(id, move || {
+                let last_partner = signal(String::new());
+                watch_effect(move || {
+                    partner_evals_hook.fetch_add(1, Ordering::SeqCst);
+                    let val = ctx_probe.eval_now(|ec| eval_binding(&partner_bp, ec).as_text());
+                    last_partner.set_if_changed(val);
+                });
+                render_scene(input.clone())
+            })
+            .unwrap();
+        let mut session = RuntimeAgentSession::new(doc, 360, 120).unwrap();
+        session.screenshot_rgba().unwrap();
+        assert_eq!(partner_evals.load(Ordering::SeqCst), 1);
+
+        // Mutating unrelated signals (`clock_scene`, `media_scene`, `lyrics_scene`)
+        // MUST NOT re-trigger the `partner.name` observer!
+        stage.clock_scene.set(ClockSceneState {
+            unix_ms: 9_999_000,
+            session_ms: 1_000,
+            offset_secs: 0,
+        });
+        stage.media_scene.set(Arc::new(MediaSceneState {
+            title: "Track B".into(),
+            ..Default::default()
+        }));
+        stage.lyrics_scene.set(Arc::new(LyricsSceneState {
+            current: "New lyric".into(),
+            ..Default::default()
+        }));
+        session.screenshot_rgba().unwrap();
+        assert_eq!(
+            partner_evals.load(Ordering::SeqCst),
+            1,
+            "unaffected signal mutations must not re-run unsubscribed LazyScene observer"
+        );
+
+        let labels: Vec<String> = session
+            .accessibility_dump()
+            .into_iter()
+            .filter_map(|n| n.label)
+            .collect();
+        assert!(labels.contains(&"Track B".to_owned()), "media_txt should update: {labels:?}");
+        assert!(labels.contains(&"Aria".to_owned()), "partner_txt should remain: {labels:?}");
+
+        // Mutating `partner_scene` DOES re-trigger the `partner.name` observer.
+        stage.partner_scene.set(Arc::new(PartnerSceneState {
+            name: "Mio".into(),
+            ..Default::default()
+        }));
+        session.screenshot_rgba().unwrap();
+        assert_eq!(partner_evals.load(Ordering::SeqCst), 2);
+    }
 }
