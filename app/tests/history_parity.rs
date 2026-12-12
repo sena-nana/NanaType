@@ -176,7 +176,8 @@ fn a_skins_row_tree_decides_what_each_row_shows() {
             )],
         )],
     };
-    let mut spec = nanatype_theme::lower_history_template(&base);
+    let mut spec = nanatype_theme::builtin_templates()[nanatype_theme::TEMPLATE_HISTORY].clone();
+    spec.root = nanatype_theme::log_tree(nanatype_theme::LogFeed::History);
     let TemplateNode::LogFrame { children, .. } = &mut spec.root else {
         panic!("the history template is a log frame");
     };

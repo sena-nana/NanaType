@@ -1,8 +1,8 @@
 //! Skin Kit v1 host authoritative renderers.
 //!
-//! Renders the 13 medium-granularity Skin Kit v1 components using the active
+//! Renders the 14 medium-granularity Skin Kit v1 components using the active
 //! skin's [`DesignSystem`], [`Surface`], and [`apply_text_style`] primitives,
-//! reusing host [`dialogue`], [`avatar`], and [`shader_effects`] helpers.
+//! reusing host [`dialogue`], [`history`], [`avatar`], and [`shader_effects`] helpers.
 //!
 //! Unified onto `nanatype_theme::skin_kit` (`SKIN_KIT_VERSION = 1`).
 
@@ -22,12 +22,13 @@ use nana_ui_core::{
 use nanatype_model::Rgba8;
 use nanatype_plugins::DrawCommand;
 use nanatype_theme::{
-    ColorRole, DecorLayer, DesignSystem, NodeLayout, ProgressVariant, SizeSpec, Skin, SurfaceRole,
-    SurfaceSpec, TextAlign, TextRole, TextStyleSpec, ThemeColor,
+    ColorRole, DecorLayer, DesignSystem, LogRows, NodeLayout, ProgressVariant, SizeSpec, Skin,
+    SurfaceRole, SurfaceSpec, TextAlign, TextRole, TextStyleSpec, ThemeColor,
 };
 
 use super::super::avatar::{asset_avatar, reactive_picture};
 use super::super::dialogue::{self, DialogueScope, Source as DialogueSource};
+use super::super::history;
 use super::super::shader_effects;
 use super::super::surface::{Surface, apply_text_style};
 use super::super::{Stage, c, tnum};
@@ -381,6 +382,7 @@ pub struct KitProps {
     pub vertical: bool,
     pub size: Option<f32>,
     pub active: bool,
+    pub feed: Option<String>,
     pub draw: Vec<DrawCommand>,
 }
 
@@ -425,6 +427,7 @@ impl KitProps {
             "vertical" => self.vertical = val.is_truthy(),
             "size" => self.size = val.as_number().map(|n| n as f32),
             "active" => self.active = val.is_truthy(),
+            "feed" => self.feed = Some(val.as_text()),
             _ => {}
         }
     }
@@ -668,6 +671,7 @@ pub fn render_kit_component(
         KitComponent::NanaAlert => render_nana_alert(ctx, props, slots),
         KitComponent::NanaStat => render_nana_stat(ctx, props, slots),
         KitComponent::NanaDialogue => render_nana_dialogue(ctx, props, slots),
+        KitComponent::NanaLog => render_nana_log(ctx, props, slots),
         KitComponent::NanaCanvas => render_nana_canvas(ctx, props, slots),
     }
 }
@@ -1210,13 +1214,19 @@ pub fn render_nana_dialogue(ctx: &KitContext, props: &KitProps, slots: KitSlots)
         if nl == NodeLayout::default() && props.id.is_none() {
             return inner;
         }
-        let stack = Stack::column(0.0).with_layout(move |l| {
+        let stack = Stack::fill_column(0.0).with_layout(move |l| {
+            l.min_width = Some(LengthSpec::Px(0.0));
+            l.min_height = Some(LengthSpec::Px(0.0));
+            l.overflow_x = OverflowSpec::Visible;
+            l.overflow_y = OverflowSpec::Visible;
+            l.position = PositionSpec::Relative;
             apply_kit_layout_safety(l, &nl, [0.0; 4], None, None, None, None);
         });
         attach_id_and_children(stack, props.id.as_deref(), inner)
     };
 
     if let Some(scope) = &ctx.dialogue {
+        let has_title_slot = slots.title.is_some();
         let mut content_children = Vec::new();
         if let Some(title) = slots.title {
             content_children.push(title);
@@ -1231,6 +1241,12 @@ pub fn render_nana_dialogue(ctx: &KitContext, props: &KitProps, slots: KitSlots)
             content_children.push(dialogue::dialogue_text(scope));
         } else {
             content_children.extend(slots.default);
+        }
+        if !has_title_slot {
+            content_children.push(dialogue::dialogue_nameplate(
+                scope,
+                nanatype_theme::NameplatePlacement::ColumnEnd,
+            ));
         }
         let surface_view = dialogue::dialogue_surface(
             scope,
@@ -1253,8 +1269,16 @@ pub fn render_nana_dialogue(ctx: &KitContext, props: &KitProps, slots: KitSlots)
                         dialogue::dialogue_content(
                             scope,
                             vec![
+                                dialogue::dialogue_nameplate(
+                                    scope,
+                                    nanatype_theme::NameplatePlacement::ColumnStart,
+                                ),
                                 dialogue::dialogue_reply(scope),
                                 dialogue::dialogue_text(scope),
+                                dialogue::dialogue_nameplate(
+                                    scope,
+                                    nanatype_theme::NameplatePlacement::ColumnEnd,
+                                ),
                             ],
                         ),
                     ],
@@ -1549,7 +1573,80 @@ impl Painter for KitCanvasPainter {
     }
 }
 
-/// 13. `NanaCanvas`: bounded 2D drawing surface clipped to caller dimensions.
+/// 13. `NanaLog`: specialized primitive delegating to the host's authoritative
+/// [`history`] module (`log_frame` / `log_panel` / `log_list` / `log_search`).
+pub fn render_nana_log(ctx: &KitContext, props: &KitProps, slots: KitSlots) -> AnyView {
+    let nl = props.layout.clone();
+    if let Some(stage) = ctx.stage {
+        let log_stage = if matches!(props.feed.as_deref(), Some("danmaku")) {
+            stage.danmaku_log()
+        } else {
+            stage
+        };
+        let frame = history::log_frame(log_stage, move |scope| {
+            vec![
+                history::log_panel(
+                    scope,
+                    vec![
+                        history::log_decor(scope, DecorLayer::Below),
+                        history::log_title(scope),
+                        history::log_list(scope, Arc::new(LogRows::default())),
+                        history::log_decor(scope, DecorLayer::Above),
+                    ],
+                ),
+                history::log_search(scope),
+            ]
+        });
+        if nl == NodeLayout::default() && props.id.is_none() {
+            return frame;
+        }
+        let stack = Stack::fill_column(0.0).with_layout(move |l| {
+            l.min_width = Some(LengthSpec::Px(0.0));
+            l.min_height = Some(LengthSpec::Px(0.0));
+            l.overflow_x = OverflowSpec::Visible;
+            l.overflow_y = OverflowSpec::Visible;
+            l.position = PositionSpec::Relative;
+            apply_kit_layout_safety(l, &nl, [0.0; 4], None, None, None, None);
+        });
+        return attach_id_and_children(stack, props.id.as_deref(), frame);
+    }
+
+    // Static fallback when mounted without a live Stage (e.g. isolated unit render).
+    let resolved = ctx.resolve_component(
+        KitComponent::NanaLog,
+        props.density,
+        props.variant.as_deref(),
+    );
+    let mut children = Vec::new();
+    if let Some(t) = slots.title {
+        children.push(t);
+    } else if let Some(title) = &props.title {
+        children.push(single_line_text(
+            title.clone(),
+            ctx.text_style(&resolved.heading, None, None),
+            true,
+        ));
+    }
+    if !slots.default.is_empty() {
+        children.extend(slots.default);
+    } else if let Some(text) = &props.text {
+        children.push(single_line_text(
+            text.clone(),
+            ctx.text_style(&resolved.body, None, None),
+            false,
+        ));
+    }
+    build_surface_container(
+        ctx,
+        &resolved,
+        Stack::column(resolved.gap),
+        props,
+        slots.decor,
+        children,
+    )
+}
+
+/// 14. `NanaCanvas`: bounded 2D drawing surface clipped to caller dimensions.
 pub fn render_nana_canvas(ctx: &KitContext, props: &KitProps, slots: KitSlots) -> AnyView {
     let resolved = ctx.resolve_component(
         KitComponent::NanaCanvas,
@@ -1598,7 +1695,7 @@ mod tests {
 
     #[test]
     fn kit_component_names_and_density_variants_parse_cleanly() {
-        assert_eq!(KitComponent::ALL.len(), 13);
+        assert_eq!(KitComponent::ALL.len(), 14);
         for c in KitComponent::ALL {
             assert_eq!(KitComponent::from_pascal_case(c.pascal_case_name()), Some(c));
             assert_eq!(KitComponent::from_snake_case(c.snake_case_name()), Some(c));

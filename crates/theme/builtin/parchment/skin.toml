@@ -586,6 +586,7 @@ import = [
     "nana_alert",
     "nana_stat",
     "nana_dialogue",
+    "nana_log",
     "nana_canvas",
 ]
 

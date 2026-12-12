@@ -2014,9 +2014,6 @@ pub struct Skin {
     /// Resolved universal design system (explicit or lowered from Schema 3).
     #[serde(skip)]
     pub resolved_design_system: std::sync::Arc<crate::DesignSystem>,
-    /// Schema 3 lowered standard templates (`nanatype.dialogue`, `nanatype.history`).
-    #[serde(skip)]
-    pub lowered_templates: BTreeMap<String, crate::TemplateSpec>,
     /// The param values this skin currently shows (defaults after load).
     #[serde(skip)]
     pub param_values: std::sync::Arc<BTreeMap<String, crate::Resolved>>,
@@ -2062,7 +2059,6 @@ impl Skin {
 
     pub fn template_override(&self, template_id: &str) -> Option<&crate::TemplateSpec> {
         self.template_override_explicit(template_id)
-            .or_else(|| self.lowered_templates.get(template_id))
     }
 
     pub fn material_references(&self) -> Vec<(&'static str, &str)> {

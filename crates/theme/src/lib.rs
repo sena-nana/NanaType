@@ -28,10 +28,7 @@ mod handwriting;
 pub use handwriting::{StrokeCommand, StrokeData, StrokeGlyph};
 mod load;
 mod lower;
-pub use lower::{
-    finalize_skin, lower_danmaku_template, lower_design_system, lower_dialogue_template,
-    lower_history_template,
-};
+pub use lower::{finalize_skin, lower_design_system};
 mod manifest;
 mod pipeline;
 pub use pipeline::{

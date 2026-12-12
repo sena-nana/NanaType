@@ -424,9 +424,16 @@ defineMeta({
             ..Default::default()
         });
         let issues = check_skin_against_active_overlays(&subtitle, &settings, Some(&external));
-        assert_eq!(issues.len(), 1);
-        assert_eq!(issues[0].template_id, "ext.compat_card");
-        assert!(!issues[0].compat.compatible);
+        let history_issue = issues
+            .iter()
+            .find(|i| i.template_id == nanatype_theme::TEMPLATE_HISTORY)
+            .expect("subtitle omits NanaLog required by history template");
+        assert!(history_issue.compat.missing_components.contains(&KitComponent::NanaLog));
+        let ext_issue = issues
+            .iter()
+            .find(|i| i.template_id == "ext.compat_card")
+            .expect("ext.compat_card should fail compat against subtitle");
+        assert!(!ext_issue.compat.compatible);
 
         // Verify `check_package_diagnostics` surfaces both `SkinTemplateCompat` and `validate_override_params`.
         let tmp = std::env::temp_dir().join(format!(

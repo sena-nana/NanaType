@@ -1669,3 +1669,283 @@ fn render_all_scenes_for_visual_review() {
 
     let _ = font_set;
 }
+
+#[test]
+fn every_builtin_skin_renders_compatible_vue_templates_across_all_kit_components() {
+    use nanatype::ui::scene::interact::{SongRequest, VoteScene};
+    use nanatype::ui::scene::live::{
+        ChatItemKind, ChatSceneItem, ChatSceneState, ClockSceneState, KeywordCount, superchat_tier,
+    };
+    use nanatype::ui::scene::stream::{Countdown, StreamState, TodoScene};
+    use nanatype_core::HistoryRow;
+    use nanatype_model::{HistoryItem, SourceId, SourceKind};
+    use nanatype_theme::{SKIN_SCHEMA_V4, builtin_templates, check_skin_template_compat};
+
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../target/scene-all-28-skins")
+        .join(std::process::id().to_string());
+    let _ = nanatype::media::init(&root.join("data"));
+    let art_dir = root.join("art");
+    std::fs::create_dir_all(&art_dir).unwrap();
+    let (cover_url, cover_bytes) = generate_cover_png(&art_dir);
+
+    let registry = common::registry();
+    let entries = registry.entries();
+    assert_eq!(entries.len(), 28, "expected all 28 built-in skins");
+
+    let builtins = builtin_templates();
+    assert_eq!(builtins.len(), 17, "expected all 17 built-in .vue templates");
+
+    let media = realistic_media(cover_url.clone(), &cover_bytes);
+    let lyrics = realistic_lyrics();
+    let now = 1_796_907_909_000_u64;
+    let (tier, pin) = superchat_tier(100);
+    let sc = ChatSceneItem {
+        seq: 1,
+        id: "sc-1".to_owned(),
+        kind: ChatItemKind::SuperChat,
+        platform: "blivechat",
+        user: "星野ミナ".to_owned(),
+        avatar: Some(cover_url.clone()),
+        text: "Schema 4 + Skin Kit v1 Render Check".to_owned(),
+        amount: "¥100".to_owned(),
+        gift: String::new(),
+        num: 1,
+        price: 100.0,
+        tier,
+        guard: 0,
+        at_ms: now - 10_000,
+        expires_ms: Some(now - 10_000 + pin),
+    };
+    let gift = ChatSceneItem {
+        seq: 2,
+        id: "gift-1".to_owned(),
+        kind: ChatItemKind::Gift,
+        platform: "blivechat",
+        user: "月见".to_owned(),
+        avatar: Some(cover_url.clone()),
+        text: "小心心 ×10".to_owned(),
+        amount: "¥52".to_owned(),
+        gift: "小心心".to_owned(),
+        num: 10,
+        price: 52.0,
+        tier: 2,
+        guard: 0,
+        at_ms: now - 2_000,
+        expires_ms: Some(now + 120_000),
+    };
+    let danmaku_msg = ChatSceneItem {
+        seq: 3,
+        id: "msg-1".to_owned(),
+        kind: ChatItemKind::Message,
+        platform: "blivechat",
+        user: "阿澄".to_owned(),
+        avatar: Some(cover_url.clone()),
+        text: "今晚的星星很亮".to_owned(),
+        amount: String::new(),
+        gift: String::new(),
+        num: 1,
+        price: 0.0,
+        tier: 0,
+        guard: 0,
+        at_ms: now - 2_000,
+        expires_ms: None,
+    };
+    let song = |seq: u64, title: &str, user: &str| SongRequest {
+        seq,
+        song: title.to_owned(),
+        user: user.to_owned(),
+        avatar: Some(cover_url.clone()),
+        at_ms: now - 1_000,
+        user_key: user.to_owned(),
+    };
+    let chat = ChatSceneState {
+        superchat_count: 1,
+        superchat_total: 100.0,
+        last_superchat: Some(sc.clone()),
+        superchats: Arc::new(vec![sc]),
+        last_gift: Some(gift.clone()),
+        last_member: Some(gift.clone()),
+        last_supporter: Some(gift.clone()),
+        supporters: Arc::new(vec![gift]),
+        gift_count: 1,
+        gift_total: 52.0,
+        member_count: 3,
+        member_total: 138.0,
+        message_count: 1,
+        messages: Arc::new(vec![danmaku_msg]),
+        vote: Some(Arc::new(VoteScene {
+            title: "今晚吃什么？".to_owned(),
+            options: vec!["火锅".to_owned(), "烧烤".to_owned()],
+            counts: vec![12, 30],
+            open: true,
+            ends_ms: Some(now + 83_000),
+        })),
+        now_song: Some(song(1, "晴天", "夜猫子")),
+        songs: Arc::new(vec![song(2, "稻香", "momo")]),
+        keywords: Arc::new(vec![KeywordCount {
+            word: "666".into(),
+            count: 64,
+        }]),
+        stream: Arc::new(StreamState {
+            counter_label: "计数".into(),
+            counter: 7,
+            countdown: Countdown {
+                label: "倒计时".into(),
+                total_ms: 300_000,
+                ends_ms: Some(now + 120_000),
+                left_ms: 0,
+                started: true,
+            },
+            todos: Arc::new(vec![TodoScene {
+                text: "完成验证".into(),
+                done: true,
+            }]),
+            caption: "实时字幕检查".into(),
+            caption_partial: false,
+            obs_connected: true,
+            obs_scene: "主场景".into(),
+        }),
+        ..ChatSceneState::default()
+    };
+    let hist_row = HistoryRow {
+        key: 1,
+        item: HistoryItem {
+            source: SourceId("typewriter".into()),
+            kind: SourceKind::Typewriter,
+            line: None,
+            author: "七七".into(),
+            avatar: None,
+            doc: Document::plain("今晚一起看星星吧"),
+            at: now,
+            uid: None,
+            reply: None,
+            event: None,
+        },
+        reveal: None,
+    };
+
+    let mut font_set = BuiltinFontSet::default();
+    let mut rendered_pairs = 0usize;
+
+    for entry in entries {
+        let loaded = registry.load(&entry.id).unwrap();
+        let skin = loaded.skin.clone();
+        assert_eq!(skin.meta.schema, SKIN_SCHEMA_V4, "{}: expected schema 4", entry.id);
+        assert!(skin.design_system.is_some(), "{}: missing [design_system]", entry.id);
+
+        register_builtin_fonts(&[&skin], &mut font_set);
+        let urls = Arc::new(assets::skin_urls(&*loaded.files));
+
+        let mut compatible_count = 0usize;
+        for tmpl_id in builtins.keys() {
+            let resolved = resolve_template(tmpl_id, &skin, None)
+                .unwrap_or_else(|| panic!("{}: failed to resolve {tmpl_id}", entry.id));
+            let compat = check_skin_template_compat(&skin, &resolved.spec.used_components);
+            if !compat.compatible {
+                continue;
+            }
+            compatible_count += 1;
+            rendered_pairs += 1;
+
+            let ui = Ui::new(Arc::new(common::compact_settings()), skin.clone(), Locale::ZhCn);
+            ui.asset_urls.set(urls.clone());
+            ui.media_scene.set(Arc::new(media.clone()));
+            ui.lyrics_scene.set(Arc::new(lyrics.clone()));
+            ui.chat_scene.set(Arc::new(chat.clone()));
+            ui.clock_scene.set(ClockSceneState {
+                unix_ms: now,
+                session_ms: 125_000,
+                offset_secs: 8 * 3600,
+            });
+            ui.display.update(|d| {
+                let d = Arc::make_mut(d);
+                d.revision += 1;
+                d.empty = false;
+                d.doc = Arc::new(Document::plain("今晚的星星很亮"));
+                d.reveal.shown = 7;
+                d.speaker = Speaker {
+                    name: "七七".to_owned(),
+                    color: Some(Rgba8::rgb(255, 160, 210)),
+                    avatar: None,
+                    portrait: None,
+                };
+            });
+            ui.history.set(Arc::new(vec![hist_row.clone()]));
+            ui.danmaku_log().history.set(Arc::new(vec![hist_row.clone()]));
+
+            let mut params = BTreeMap::new();
+            for (k, p) in &resolved.spec.params {
+                if let Some(def) = &p.default {
+                    params.insert(k.clone(), def.clone());
+                }
+            }
+            params.entry("title".to_owned()).or_insert_with(|| {
+                nanatype_model::ParamValue::Text("Audit Preview".into())
+            });
+            let (w, h) = if tmpl_id == TEMPLATE_DIALOGUE {
+                let d = &skin.dialogue;
+                let pad = d.overscan * 2.0;
+                (
+                    (d.region[0] + pad).ceil().max(1.0) as u32,
+                    (d.region[1] + pad).ceil().max(1.0) as u32,
+                )
+            } else if matches!(
+                tmpl_id.as_str(),
+                nanatype_theme::TEMPLATE_HISTORY | nanatype_theme::TEMPLATE_DANMAKU
+            ) {
+                (
+                    skin.history.width.ceil().max(1.0) as u32,
+                    skin.history.height.ceil().max(1.0) as u32,
+                )
+            } else {
+                template_bounds(&resolved.spec)
+            };
+            let input = SceneInput {
+                stage: *ui,
+                skin: skin.clone(),
+                template: Arc::new(resolved.spec.clone()),
+                params: Arc::new(params),
+                urls: urls.clone(),
+                media: ui.media_scene,
+                lyrics: ui.lyrics_scene,
+                display: ui.display,
+                history: ui.history,
+                partner: ui.partner_scene,
+                size: signal([w as f32, h as f32]),
+                single_line: signal(false),
+                is_vertical: signal(false),
+                dialogue_source: nanatype::ui::dialogue::Source::Display,
+                script_package: None,
+            };
+            let mut session = common::session()
+                .themed(false)
+                .mount(w, h, move || render_scene(input.clone()));
+            session.set_gpu_renderers(sweep::renderers());
+            session.set_clear(Some([0.0; 4]));
+            common::settle_shaders(|| {
+                session.flush().unwrap();
+                let _ = session.screenshot_rgba().unwrap();
+            });
+            common::settle(&mut session);
+            let (_, rgba) = session.screenshot_rgba().unwrap();
+            assert!(
+                rgba.chunks_exact(4).any(|px| px[3] > 0),
+                "{} / {tmpl_id} produced blank RGBA output",
+                entry.id
+            );
+        }
+        assert!(
+            compatible_count >= 1,
+            "{}: must be compatible with at least one built-in template",
+            entry.id
+        );
+    }
+
+    // 24 general skins * 17 templates + adv(4) + echo_void(1) + livechat(14) + subtitle(1)
+    assert!(
+        rendered_pairs >= 24 * 17 + 4,
+        "unexpectedly few compatible skin/template renders: {rendered_pairs}"
+    );
+    let _ = font_set;
+}

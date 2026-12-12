@@ -491,6 +491,7 @@ import = [
     "nana_alert",
     "nana_stat",
     "nana_dialogue",
+    "nana_log",
     "nana_canvas",
 ]
 [components.nana_frame.surface]
@@ -566,3 +567,267 @@ radius = 12.0
 
 [components.nana_divider.surface]
 color = "#c9a35a"
+
+[design_system.motion]
+entrance = "fade"
+entrance_ms = 140
+transition_ms = 420
+
+[design_system.palette]
+accent = "#c9a35a"
+appearance = "dark"
+border = "#c9a35a"
+surface = "#1b1638"
+surface_alt = "#2a1e52"
+surface_subtle = "#363250"
+text = "#f4eeff"
+text_muted = "#a99cc8"
+text_on_accent = "#ffffff"
+
+[design_system.spacing]
+lg = 32.0
+md = 24.0
+radius_lg = 21.0
+radius_md = 14.0
+radius_sm = 7.0
+sm = 8.0
+xl = 48.0
+xs = 4.0
+
+[design_system.surfaces.card]
+border_color = "#c9a35a80"
+border_style = "solid"
+border_width = 0.800000011920929
+color = "#2a1e52"
+contour = "orbit"
+glow_blur = 0.0
+inner_border_width = 0.0
+padding = [
+    12.0,
+    8.0,
+    12.0,
+    8.0,
+]
+radius = 14.0
+
+[design_system.surfaces.card.gradient]
+angle = 160.0
+center = [
+    50.0,
+    50.0,
+]
+circle = false
+kind = "linear"
+stops = [
+    [
+    0.0,
+    "#2a1e52",
+],
+    [
+    1.0,
+    "#1b1638",
+],
+]
+
+[[design_system.surfaces.card.shadows]]
+blur = 0.0
+color = "#e7cc9426"
+dx = 0.0
+dy = 0.0
+inset = true
+spread = 1.0
+
+[design_system.surfaces.fill]
+border_color = "#00000000"
+border_style = "solid"
+border_width = 0.0
+color = "accent"
+glow_blur = 0.0
+inner_border_width = 0.0
+padding = [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+]
+radius = 999.0
+shadows = []
+
+[design_system.surfaces.panel]
+border_color = "#c9a35a80"
+border_style = "solid"
+border_width = 1.0
+color = "#1b1638f5"
+glow_blur = 0.0
+inner_border_width = 0.0
+padding = [
+    14.0,
+    14.0,
+    14.0,
+    18.0,
+]
+radius = 20.0
+
+[[design_system.surfaces.panel.decor]]
+anchor = "top_right"
+border_style = "solid"
+border_width = 0.0
+font = "accent"
+image = "ornament.png"
+layer = "above"
+offset = [
+    -40.0,
+    6.0,
+]
+opacity = 1.0
+polygon = []
+radius = 0.0
+rotate = 0.0
+shadows = []
+size = [
+    42.0,
+    42.0,
+]
+text = ""
+text_color = "text"
+text_size = 16.0
+when = "always"
+
+[[design_system.surfaces.panel.decor]]
+anchor = "bottom_right"
+border_style = "solid"
+border_width = 0.0
+color = "#e7cc94"
+font = "accent"
+layer = "below"
+motif = "orbit"
+offset = [
+    -12.0,
+    -12.0,
+]
+opacity = 0.11999999731779099
+polygon = []
+radius = 0.0
+rotate = 0.0
+shadows = []
+size = [
+    96.0,
+    96.0,
+]
+text = ""
+text_color = "text"
+text_size = 16.0
+when = "always"
+
+[[design_system.surfaces.panel.shadows]]
+blur = 0.0
+color = "#e7cc9420"
+dx = 0.0
+dy = 0.0
+inset = true
+spread = 3.0
+
+[design_system.surfaces.pill]
+border_color = "#c9a35a"
+border_style = "solid"
+border_width = 0.800000011920929
+color = "#1b1638"
+glow_blur = 0.0
+inner_border_width = 0.0
+padding = [
+    9.0,
+    2.0,
+    9.0,
+    2.0,
+]
+radius = 8.0
+shadows = []
+
+[design_system.surfaces.pill.gradient]
+angle = 180.0
+center = [
+    50.0,
+    50.0,
+]
+circle = false
+kind = "linear"
+stops = [
+    [
+    0.0,
+    "#2a1e52",
+],
+    [
+    1.0,
+    "#1b1638",
+],
+]
+
+[design_system.surfaces.primary]
+border_color = "#c9a35a"
+border_style = "solid"
+border_width = 1.0
+color = "#1b1638"
+glow_blur = 12.0
+inner_border_width = 0.0
+padding = [
+    40.0,
+    72.0,
+    170.0,
+    28.0,
+]
+radius = 14.0
+shadows = []
+
+[[design_system.surfaces.primary.shader_effects]]
+shader = "artwork"
+target = "artwork"
+
+[design_system.surfaces.track]
+border_color = "#00000000"
+border_style = "solid"
+border_width = 0.0
+color = "surface_subtle"
+glow_blur = 0.0
+inner_border_width = 0.0
+padding = [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+]
+radius = 999.0
+shadows = []
+
+[design_system.typography.body]
+align = "start"
+color = "#f4eeff"
+font = "body"
+letter_spacing = 0.0
+line_height = 1.4500000476837158
+opacity = 1.0
+size = 26.0
+
+[design_system.typography.caption]
+color = "#a99cc8"
+font = "body"
+letter_spacing = 0.0
+line_height = 1.350000023841858
+opacity = 0.800000011920929
+size = 14.0
+
+[design_system.typography.heading]
+align = "start"
+color = "#e7cc94"
+font = "name"
+letter_spacing = 0.0
+line_height = 1.2999999523162842
+opacity = 1.0
+size = 19.0
+
+[design_system.typography.meta]
+color = "#a99cc8"
+font = "accent"
+letter_spacing = 0.0
+line_height = 1.25
+opacity = 1.0
+size = 11.0

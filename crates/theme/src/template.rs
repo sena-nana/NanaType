@@ -2410,9 +2410,8 @@ pub struct ResolvedTemplate<'a> {
 
 /// Resolve `template_id` in priority order:
 /// 1. Explicit `templates/*.vue` or `overrides == template_id` in `skin`
-/// 2. Lowered Schema 3 template (`skin.lowered_templates`)
-/// 3. External template registry (`extra_templates`, e.g. from `capabilities = ["template"]` packages)
-/// 4. Built-in universal templates (`builtin_templates()`)
+/// 2. External template registry (`extra_templates`, e.g. from `capabilities = ["template"]` packages)
+/// 3. Built-in universal templates (`builtin_templates()`)
 pub fn resolve_template<'a>(
     template_id: &str,
     skin: &'a Skin,
@@ -3396,6 +3395,7 @@ pub fn dialogue_tree() -> TemplateNode {
 /// A template whose whole window is the skin's dialogue box
 /// ([`dialogue_tree`]). The frame applies the skin's overscan itself, so
 /// `default_size` is the full window and the template adds none.
+#[cfg(test)]
 pub(crate) fn dialogue_box_template(
     name: Localized,
     description: Localized,
@@ -3475,6 +3475,7 @@ pub fn log_tree(feed: LogFeed) -> TemplateNode {
 }
 
 /// A template whose whole window is the skin's message log ([`log_tree`]).
+#[cfg(test)]
 pub(crate) fn message_log_template(
     name: Localized,
     description: Localized,
@@ -3839,6 +3840,17 @@ mod tests {
                 .load(&entry.id)
                 .unwrap_or_else(|e| panic!("failed to load {}: {e:?}", entry.id));
             let skin = &loaded.skin;
+            assert_eq!(
+                skin.meta.schema,
+                crate::SKIN_SCHEMA_V4,
+                "{}: must use schema = 4",
+                entry.id
+            );
+            assert!(
+                skin.design_system.is_some(),
+                "{}: must declare explicit [design_system]",
+                entry.id
+            );
             assert!(
                 skin.skin_kit.is_some(),
                 "{}: missing explicit [skin.kit]",
@@ -3849,7 +3861,7 @@ mod tests {
                 assert_eq!(
                     skin.provided_components.len(),
                     KitComponent::ALL.len(),
-                    "{}: general skin must support all 13 Skin Kit v1 components",
+                    "{}: general skin must support all 14 Skin Kit v1 components",
                     entry.id
                 );
                 for (tmpl_id, spec) in builtins {
@@ -3876,6 +3888,7 @@ mod tests {
 
         let livechat = registry.load("nanatype.livechat").unwrap().skin;
         assert!(crate::check_skin_template_compat(&livechat, &builtins[TEMPLATE_DANMAKU].used_components).compatible);
+        assert!(crate::check_skin_template_compat(&livechat, &builtins[TEMPLATE_HISTORY].used_components).compatible);
         assert!(crate::check_skin_template_compat(&livechat, &builtins[TEMPLATE_SUPERCHAT_BOARD].used_components).compatible);
         assert!(!crate::check_skin_template_compat(&livechat, &builtins[TEMPLATE_DIALOGUE].used_components).compatible);
 

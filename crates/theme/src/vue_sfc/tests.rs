@@ -358,14 +358,15 @@ fn all_13_kit_components_and_layout_primitives_compile() {
         <NanaListItem title="Item" />
         <NanaProgress :value="media.progress" />
         <NanaDialogue />
+        <NanaLog />
         <NanaCanvas />
       </NanaCard>
     </NanaPanel>
   </NanaFrame>
 </template>
 "#;
-    let compiled = compile_sfc("all_kit.vue", src).expect("all 13 kit components compile");
-    assert_eq!(compiled.spec.used_components.len(), 13);
+    let compiled = compile_sfc("all_kit.vue", src).expect("all 14 kit components compile");
+    assert_eq!(compiled.spec.used_components.len(), 14);
     for comp in KitComponent::ALL {
         assert!(
             compiled.spec.used_components.contains(&comp),

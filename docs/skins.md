@@ -915,7 +915,7 @@ import = [
   "nana_frame", "nana_panel", "nana_card", "nana_badge",
   "nana_progress", "nana_divider", "nana_avatar",
   "nana_header", "nana_list_item", "nana_alert", "nana_stat",
-  "nana_dialogue", "nana_canvas",
+  "nana_dialogue", "nana_log", "nana_canvas",
 ]
 
 # 覆写单个 Skin Kit 组件样式（支持 surface、heading/body/meta、layout、variants、density）
@@ -934,7 +934,7 @@ padding = [4.0, 12.0, 8.0, 0.0]
 ### Skin Kit v1（`[skin.kit]` 与 `[components.*]`）
 
 - `[skin.kit]`：声明皮肤实现的组件契约版本（`version = 1`）、继承来源（`import_from`，默认 `"nanatype.base"`，也可引用任意已安装皮肤并支持经 `meta.base` 链合并）以及显式导入列表（`import`）。皮肤仅提供自身显式导入、覆写或继承的组件；缺少模板所需组件时，界面选择器和加载器会给出明确的兼容性提示（或由用户在叠加层设置中开启「强制使用通用模板」）。
-- `[components.<name>]`：按 `snake_case` 组件名定制外观（`nana_frame`、`nana_panel`、`nana_card`、`nana_badge`、`nana_progress`、`nana_divider`、`nana_avatar`、`nana_header`、`nana_list_item`、`nana_alert`、`nana_stat`、`nana_dialogue`、`nana_canvas`），支持 `surface`（含 `decor`、`frame`、`material`、`glow`）、`heading`/`body`/`meta` 文本角色与样式、`layout`（`padding`、`gap`、`item_gap`、宽高限制）、`variants`（`default`、`muted`、`accent`、`warning`、`danger`、`subtle` 及自定义变体）和 `density`（`compact`、`normal`、`roomy`）。
+- `[components.<name>]`：按 `snake_case` 组件名定制外观（`nana_frame`、`nana_panel`、`nana_card`、`nana_badge`、`nana_progress`、`nana_divider`、`nana_avatar`、`nana_header`、`nana_list_item`、`nana_alert`、`nana_stat`、`nana_dialogue`、`nana_log`、`nana_canvas`），支持 `surface`（含 `decor`、`frame`、`material`、`glow`）、`heading`/`body`/`meta` 文本角色与样式、`layout`（`padding`、`gap`、`item_gap`、宽高限制）、`variants`（`default`、`muted`、`accent`、`warning`、`danger`、`subtle` 及自定义变体）和 `density`（`compact`、`normal`、`roomy`）。
 
 ### Vue SFC 场景模板（`templates/*.vue`）
 

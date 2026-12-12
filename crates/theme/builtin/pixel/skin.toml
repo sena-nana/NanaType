@@ -390,5 +390,202 @@ import = [
     "nana_alert",
     "nana_stat",
     "nana_dialogue",
+    "nana_log",
     "nana_canvas",
 ]
+
+[design_system.motion]
+entrance = "none"
+entrance_ms = 0
+transition_ms = 80
+
+[design_system.palette]
+accent = "#306230"
+appearance = "light"
+border = "#0f380f"
+surface = "#9bbc0f"
+surface_alt = "#9bbc0f"
+surface_subtle = "#8eb113"
+text = "#0f380f"
+text_muted = "#306230"
+text_on_accent = "#ffffff"
+
+[design_system.spacing]
+lg = 24.0
+md = 24.0
+radius_lg = 0.0
+radius_md = 0.0
+radius_sm = 0.0
+sm = 8.0
+xl = 33.599998474121094
+xs = 4.0
+
+[design_system.surfaces.card]
+border_color = "#0f380f"
+border_style = "solid"
+border_width = 3.0
+color = "#9bbc0f"
+contour = "pixel"
+glow_blur = 0.0
+inner_border_width = 0.0
+padding = [
+    12.0,
+    8.0,
+    12.0,
+    8.0,
+]
+radius = 0.0
+
+[[design_system.surfaces.card.shadows]]
+blur = 0.0
+color = "#0f380f"
+dx = 2.0
+dy = 2.0
+inset = false
+spread = 0.0
+
+[design_system.surfaces.fill]
+border_color = "#00000000"
+border_style = "solid"
+border_width = 0.0
+color = "accent"
+glow_blur = 0.0
+inner_border_width = 0.0
+padding = [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+]
+radius = 0.0
+shadows = []
+
+[design_system.surfaces.panel]
+border_color = "#0f380f"
+border_style = "solid"
+border_width = 3.0
+color = "#c4d7a0"
+contour = "pixel"
+glow_blur = 0.0
+inner_border_width = 0.0
+padding = [
+    12.0,
+    12.0,
+    12.0,
+    12.0,
+]
+radius = 0.0
+
+[[design_system.surfaces.panel.shadows]]
+blur = 0.0
+color = "#306230"
+dx = 2.0
+dy = 2.0
+inset = false
+spread = 0.0
+
+[design_system.surfaces.pill]
+border_color = "#8bac0f"
+border_style = "solid"
+border_width = 2.0
+color = "#0f380f"
+contour = "pixel"
+glow_blur = 0.0
+inner_border_width = 0.0
+padding = [
+    8.0,
+    0.0,
+    8.0,
+    0.0,
+]
+radius = 0.0
+
+[[design_system.surfaces.pill.shadows]]
+blur = 0.0
+color = "#0f380f"
+dx = 0.0
+dy = 0.0
+inset = false
+spread = 4.0
+
+[design_system.surfaces.primary]
+border_color = "#0f380f"
+border_style = "solid"
+border_width = 4.0
+color = "#9bbc0f"
+contour = "pixel"
+glow_blur = 12.0
+inner_border_width = 0.0
+padding = [
+    24.0,
+    32.0,
+    24.0,
+    20.0,
+]
+radius = 0.0
+
+[[design_system.surfaces.primary.shader_effects]]
+shader = "artwork"
+target = "artwork"
+
+[[design_system.surfaces.primary.shadows]]
+blur = 0.0
+color = "#0f380f"
+dx = 4.0
+dy = 4.0
+inset = false
+spread = 0.0
+
+[design_system.surfaces.track]
+border_color = "#00000000"
+border_style = "solid"
+border_width = 0.0
+color = "surface_subtle"
+glow_blur = 0.0
+inner_border_width = 0.0
+padding = [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+]
+radius = 0.0
+shadows = []
+
+[design_system.typography.body]
+align = "start"
+color = "#0f380f"
+font = "body"
+letter_spacing = 0.0
+line_height = 1.5
+opacity = 1.0
+size = 24.0
+
+[design_system.typography.body.stroke]
+color = "#9bbc0f"
+width = 1.0
+
+[design_system.typography.caption]
+color = "#0f380f"
+font = "body"
+letter_spacing = 0.0
+line_height = 1.350000023841858
+opacity = 0.800000011920929
+size = 12.0
+
+[design_system.typography.heading]
+align = "start"
+color = "#9bbc0f"
+font = "name"
+letter_spacing = 0.0
+line_height = 1.2999999523162842
+opacity = 1.0
+size = 24.0
+
+[design_system.typography.meta]
+color = "#306230"
+font = "accent"
+letter_spacing = 0.0
+line_height = 1.25
+opacity = 1.0
+size = 12.0

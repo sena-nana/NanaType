@@ -382,7 +382,7 @@ fn shader_packages_roundtrip_and_inherit_validated_program_bytes() {
     ] {
         let id = format!("nanatype.{name}");
         let original = registry.load(&id).unwrap();
-        assert_eq!(original.skin.meta.schema, SKIN_SCHEMA);
+        assert_eq!(original.skin.meta.schema, SKIN_SCHEMA_V4);
         let expected_programs =
             3 + usize::from(original.skin.shaders.contains_key("single_line_print"));
         assert_eq!(

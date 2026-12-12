@@ -565,6 +565,41 @@ fn qualify_frame(table: &mut toml::Table, key: &str, owner: &str) {
     }
 }
 
+fn qualify_surface_spec(surface: &mut toml::Table, owner: &str) {
+    qualify_frame(surface, "frame", owner);
+    qualify_decor_array(surface, owner);
+}
+
+fn qualify_resources_skin_kit_and_ds(table: &mut toml::Table, owner: &str) {
+    if let Some(toml::Value::Table(ds)) = table.get_mut("design_system")
+        && let Some(toml::Value::Table(surfaces)) = ds.get_mut("surfaces")
+    {
+        for role in ["primary", "card", "pill", "panel", "track", "fill"] {
+            if let Some(toml::Value::Table(spec)) = surfaces.get_mut(role) {
+                qualify_surface_spec(spec, owner);
+            }
+        }
+        if let Some(toml::Value::Table(custom)) = surfaces.get_mut("custom") {
+            for (_, spec) in custom.iter_mut() {
+                if let Some(spec) = spec.as_table_mut() {
+                    qualify_surface_spec(spec, owner);
+                }
+            }
+        }
+    }
+    if let Some(toml::Value::Table(components)) = table.get_mut("components") {
+        for (_, comp) in components.iter_mut() {
+            if let Some(surface) = comp
+                .as_table_mut()
+                .and_then(|c| c.get_mut("surface"))
+                .and_then(toml::Value::as_table_mut)
+            {
+                qualify_surface_spec(surface, owner);
+            }
+        }
+    }
+}
+
 fn qualify_decor_array(table: &mut toml::Table, owner: &str) {
     if let Some(toml::Value::Array(decor)) = table.get_mut("decor") {
         for item in decor {
@@ -668,6 +703,7 @@ pub(crate) fn qualify_resources(table: &mut toml::Table, owner: &str) {
             qualify_str_field(keys, "backspace", owner);
         }
     }
+    qualify_resources_skin_kit_and_ds(table, owner);
 }
 
 #[cfg(test)]

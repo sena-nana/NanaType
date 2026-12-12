@@ -9,31 +9,12 @@ defineMeta({
 </script>
 
 <template>
-  <NanaPanel class="log-panel" title="DANMAKU">
-    <NanaListItem
-      v-for="msg in chat.messages"
-      :key="msg.at_ms"
-      class="log-list"
-      :title="msg.user"
-      :subtitle="msg.text"
-      density="compact"
-    >
-      <template #leading>
-        <NanaAvatar v-if="msg.has_avatar" :src="msg.avatar" :name="msg.user" size="28" />
-      </template>
-    </NanaListItem>
-  </NanaPanel>
+  <NanaLog class="log-root" feed="danmaku" />
 </template>
 
 <style scoped>
-.log-panel {
+.log-root {
   width: fill;
   height: fill;
-  padding: 12px 14px;
-}
-.log-list {
-  width: fill;
-  flex-grow: 1;
-  overflow: hidden;
 }
 </style>

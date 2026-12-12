@@ -1,6 +1,6 @@
 //! Skin Kit v1 contract, base-kit resolution, and compatibility validation.
 //!
-//! Skin Kit v1 defines the 13 medium-granularity UI components (`NanaFrame`
+//! Skin Kit v1 defines the 14 medium-granularity UI components (`NanaFrame`
 //! through `NanaCanvas`), density/variant patching, `[skin.kit]` imports, and
 //! `[components.<snake_case_name>]` overrides in `skin.toml`.
 //!
@@ -43,7 +43,7 @@ pub const STANDARD_VARIANTS: [&str; 6] = [
     "subtle",
 ];
 
-/// Locked set of 13 medium-granularity Skin Kit v1 components.
+/// Locked set of 14 medium-granularity Skin Kit v1 components.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum KitComponent {
     // Atomic / Container
@@ -61,12 +61,13 @@ pub enum KitComponent {
     NanaStat,
     // Specialized primitives
     NanaDialogue,
+    NanaLog,
     NanaCanvas,
 }
 
 impl KitComponent {
-    /// All 13 Skin Kit v1 components in canonical order.
-    pub const ALL: [Self; 13] = [
+    /// All 14 Skin Kit v1 components in canonical order.
+    pub const ALL: [Self; 14] = [
         Self::NanaFrame,
         Self::NanaPanel,
         Self::NanaCard,
@@ -79,6 +80,7 @@ impl KitComponent {
         Self::NanaAlert,
         Self::NanaStat,
         Self::NanaDialogue,
+        Self::NanaLog,
         Self::NanaCanvas,
     ];
 
@@ -97,6 +99,7 @@ impl KitComponent {
             Self::NanaAlert => "nana_alert",
             Self::NanaStat => "nana_stat",
             Self::NanaDialogue => "nana_dialogue",
+            Self::NanaLog => "nana_log",
             Self::NanaCanvas => "nana_canvas",
         }
     }
@@ -116,6 +119,7 @@ impl KitComponent {
             Self::NanaAlert => "NanaAlert",
             Self::NanaStat => "NanaStat",
             Self::NanaDialogue => "NanaDialogue",
+            Self::NanaLog => "NanaLog",
             Self::NanaCanvas => "NanaCanvas",
         }
     }
@@ -156,6 +160,7 @@ impl KitComponent {
             "NanaAlert" | "nana-alert" | "nana_alert" => Some(Self::NanaAlert),
             "NanaStat" | "nana-stat" | "nana_stat" => Some(Self::NanaStat),
             "NanaDialogue" | "nana-dialogue" | "nana_dialogue" => Some(Self::NanaDialogue),
+            "NanaLog" | "nana-log" | "nana_log" => Some(Self::NanaLog),
             "NanaCanvas" | "nana-canvas" | "nana_canvas" => Some(Self::NanaCanvas),
             _ => None,
         }
@@ -195,7 +200,7 @@ impl KitComponent {
 
     /// Whether this component is a specialized primitive.
     pub const fn is_specialized(self) -> bool {
-        matches!(self, Self::NanaDialogue | Self::NanaCanvas)
+        matches!(self, Self::NanaDialogue | Self::NanaLog | Self::NanaCanvas)
     }
 }
 
@@ -924,6 +929,20 @@ pub fn resolve_base_kit_component(ds: &DesignSystem, component: KitComponent) ->
             variants,
             density,
         },
+        KitComponent::NanaLog => KitComponentStyle {
+            surface: ds.surfaces.panel.clone(),
+            heading: Some(KitTextSlot::from_role(TextRole::Heading)),
+            body: Some(KitTextSlot::from_role(TextRole::Body)),
+            meta: Some(KitTextSlot::from_role(TextRole::Meta)),
+            layout: KitLayoutHints {
+                padding: Some(ds.surfaces.panel.padding),
+                gap: Some(ds.spacing.sm),
+                item_gap: Some(ds.spacing.xs),
+                ..KitLayoutHints::default()
+            },
+            variants,
+            density,
+        },
         KitComponent::NanaCanvas => KitComponentStyle {
             surface: SurfaceSpec {
                 color: ThemeColor::SurfaceSubtle,
@@ -947,7 +966,7 @@ pub fn resolve_base_kit_component(ds: &DesignSystem, component: KitComponent) ->
     }
 }
 
-/// Resolve all 13 base-kit component styles from `ds`.
+/// Resolve all 14 base-kit component styles from `ds`.
 pub fn all_base_kit_components(ds: &DesignSystem) -> BTreeMap<KitComponent, KitComponentStyle> {
     KitComponent::ALL
         .into_iter()
@@ -1533,8 +1552,8 @@ mod tests {
     use crate::params::EnumOption;
 
     #[test]
-    fn kit_component_tags_roundtrip_all_13() {
-        assert_eq!(KitComponent::ALL.len(), 13);
+    fn kit_component_tags_roundtrip_all_14() {
+        assert_eq!(KitComponent::ALL.len(), 14);
         let mut snake_seen = BTreeSet::new();
         let mut pascal_seen = BTreeSet::new();
         for comp in KitComponent::ALL {
@@ -1550,10 +1569,10 @@ mod tests {
     }
 
     #[test]
-    fn base_kit_resolves_all_13_and_applies_variant_and_density_safely() {
+    fn base_kit_resolves_all_14_and_applies_variant_and_density_safely() {
         let ds = DesignSystem::default();
         let all = all_base_kit_components(&ds);
-        assert_eq!(all.len(), 13);
+        assert_eq!(all.len(), 14);
 
         let card = resolve_base_kit_component(&ds, KitComponent::NanaCard);
         for v in STANDARD_VARIANTS {

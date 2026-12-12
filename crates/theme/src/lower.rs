@@ -18,10 +18,6 @@ use crate::design_system::{
 use crate::manifest::{
     Appearance, ColorRole, FontRole, HistoryEntrance, ShapeSpec, Skin, TextAlign,
 };
-use crate::template::{
-    LogFeed, TEMPLATE_DANMAKU, TEMPLATE_DIALOGUE, TEMPLATE_HISTORY, TemplateSpec,
-    builtin_templates, dialogue_box_template, message_log_template,
-};
 
 fn contrasting_text(bg: Rgba8) -> Rgba8 {
     if bg.luminance() > 0.42 {
@@ -336,88 +332,26 @@ pub fn lower_design_system(skin: &Skin) -> DesignSystem {
     }
 }
 
-/// Lower Schema 3 `[dialogue]` into a [`TemplateSpec`] overriding
-/// `nanatype.dialogue`: the skin's dialogue box part by part
-/// ([`dialogue_tree`](crate::dialogue_tree)) sized to its region plus
-/// overscan, so every Schema 3 feature renders unchanged through the scene
-/// engine.
-pub fn lower_dialogue_template(skin: &Skin) -> TemplateSpec {
-    let d = &skin.dialogue;
-    let pad = d.overscan * 2.0;
-    TemplateSpec {
-        overrides: Some(TEMPLATE_DIALOGUE.into()),
-        ..dialogue_box_template(
-            standard_name(TEMPLATE_DIALOGUE),
-            standard_description(TEMPLATE_DIALOGUE),
-            [d.region[0] + pad, d.region[1] + pad],
-            d.responsive.is_some(),
-        )
-    }
-}
-
-/// Lower Schema 3 `[history]` into a [`TemplateSpec`] overriding
-/// `nanatype.history`: the skin's message log part by part
-/// ([`log_tree`](crate::log_tree)).
-pub fn lower_history_template(skin: &Skin) -> TemplateSpec {
-    lower_log_template(skin, TEMPLATE_HISTORY, LogFeed::History)
-}
-
-/// Lower Schema 3 `[history]` into the danmaku log template.
-pub fn lower_danmaku_template(skin: &Skin) -> TemplateSpec {
-    lower_log_template(skin, TEMPLATE_DANMAKU, LogFeed::Danmaku)
-}
-
-fn lower_log_template(skin: &Skin, id: &str, feed: LogFeed) -> TemplateSpec {
-    let h = &skin.history;
-    TemplateSpec {
-        overrides: Some(id.into()),
-        ..message_log_template(
-            standard_name(id),
-            standard_description(id),
-            [h.width, h.height],
-            feed,
-        )
-    }
-}
-
-
-/// The built-in template's name: a skin's lowered copy is the same template.
-fn standard_name(id: &str) -> crate::Localized {
-    builtin_templates()[id].name.clone()
-}
-
-fn standard_description(id: &str) -> crate::Localized {
-    builtin_templates()[id].description.clone()
-}
-
-/// Populate `resolved_design_system` and `lowered_templates` on `skin`.
+/// Populate `resolved_design_system` on `skin`.
 pub fn finalize_skin(skin: &mut Skin) {
     let ds = match &skin.design_system {
         Some(ds) => ds.clone(),
         None => lower_design_system(skin),
     };
     skin.resolved_design_system = Arc::new(ds);
-
-    let mut lowered = BTreeMap::new();
-    if skin.template_override_explicit(TEMPLATE_DIALOGUE).is_none() {
-        lowered.insert(TEMPLATE_DIALOGUE.into(), lower_dialogue_template(skin));
-    }
-    if skin.template_override_explicit(TEMPLATE_HISTORY).is_none() {
-        lowered.insert(TEMPLATE_HISTORY.into(), lower_history_template(skin));
-    }
-    if skin.template_override_explicit(TEMPLATE_DANMAKU).is_none() {
-        lowered.insert(TEMPLATE_DANMAKU.into(), lower_danmaku_template(skin));
-    }
-    skin.lowered_templates = lowered;
 }
 
 #[cfg(test)]
 mod tests {
     use crate::SkinRegistry;
-    use crate::template::{TEMPLATE_LYRICS, TEMPLATE_NOW_PLAYING, resolve_template, validate_template};
+    use crate::skin_kit::KitComponent;
+    use crate::template::{
+        TEMPLATE_DANMAKU, TEMPLATE_DIALOGUE, TEMPLATE_HISTORY, TEMPLATE_LYRICS,
+        TEMPLATE_NOW_PLAYING, resolve_template, validate_template,
+    };
 
     #[test]
-    fn all_builtin_skins_lower_design_system_and_templates_cleanly() {
+    fn all_builtin_skins_resolve_design_system_and_core_vue_templates_cleanly() {
         let registry = SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         for entry in registry.entries() {
             let loaded = registry.load(&entry.id).unwrap();
@@ -431,11 +365,11 @@ mod tests {
                 .collect();
             assert!(
                 ds_errors.is_empty(),
-                "{}: lowered design_system errors: {ds_errors:?}",
+                "{}: design_system errors: {ds_errors:?}",
                 entry.id
             );
 
-            for (tmpl_id, tmpl) in &skin.lowered_templates {
+            for (tmpl_id, tmpl) in &skin.templates {
                 let mut t_diags = Vec::new();
                 validate_template(tmpl_id, tmpl, &skin.params, &mut t_diags);
                 let t_errors: Vec<_> = t_diags
@@ -444,7 +378,7 @@ mod tests {
                     .collect();
                 assert!(
                     t_errors.is_empty(),
-                    "{}: lowered template {tmpl_id} errors: {t_errors:?}",
+                    "{}: template {tmpl_id} errors: {t_errors:?}",
                     entry.id
                 );
             }
@@ -459,29 +393,15 @@ mod tests {
             assert_eq!(lyr.id, TEMPLATE_LYRICS);
             assert_eq!(lyr.design_system.palette.text, skin.dialogue.text.color);
 
-            // Every window's standard template is the skin's own full
-            // component, sized as the Schema 3 window was.
-            let d = &skin.dialogue;
-            let dialogue = resolve_template(crate::TEMPLATE_DIALOGUE, skin, None).unwrap();
-            assert_eq!(dialogue.spec.root, crate::dialogue_tree());
-            assert_eq!(
-                dialogue.spec.default_size,
-                [d.region[0] + d.overscan * 2.0, d.region[1] + d.overscan * 2.0],
-                "{}",
-                entry.id
-            );
-            assert_eq!(dialogue.spec.overscan, 0.0);
-            for (id, feed) in [
-                (crate::TEMPLATE_HISTORY, crate::LogFeed::History),
-                (crate::TEMPLATE_DANMAKU, crate::LogFeed::Danmaku),
-            ] {
+            // Standard dialogue, history, and danmaku resolve directly through their `.vue`
+            // built-in templates using `<NanaDialogue>` / `<NanaLog>` (zero lowered_templates).
+            let dialogue = resolve_template(TEMPLATE_DIALOGUE, skin, None).unwrap();
+            assert!(!dialogue.from_skin_override, "{}", entry.id);
+            assert_eq!(dialogue.spec.used_components, vec![KitComponent::NanaDialogue]);
+            for id in [TEMPLATE_HISTORY, TEMPLATE_DANMAKU] {
                 let log = resolve_template(id, skin, None).unwrap();
-                assert!(
-                    log.spec.root == crate::log_tree(feed),
-                    "{}: {id}",
-                    entry.id
-                );
-                assert_eq!(log.spec.default_size, [skin.history.width, skin.history.height]);
+                assert!(!log.from_skin_override, "{}: {id}", entry.id);
+                assert_eq!(log.spec.used_components, vec![KitComponent::NanaLog], "{}: {id}", entry.id);
             }
         }
     }

@@ -1227,7 +1227,8 @@ fn compile_vue_sfc(file: &str, source: &str) -> Result<CompiledSpec, String> {
         "KitComponent::NanaAlert" => 9,
         "KitComponent::NanaStat" => 10,
         "KitComponent::NanaDialogue" => 11,
-        "KitComponent::NanaCanvas" => 12,
+        "KitComponent::NanaLog" => 12,
+        "KitComponent::NanaCanvas" => 13,
         _ => 99,
     });
     used_namespaces.sort_by_key(|n| match *n {
@@ -1778,6 +1779,7 @@ fn kit_component_variant(tag: &str) -> Option<&'static str> {
         "NanaAlert" => Some("KitComponent::NanaAlert"),
         "NanaStat" => Some("KitComponent::NanaStat"),
         "NanaDialogue" => Some("KitComponent::NanaDialogue"),
+        "NanaLog" => Some("KitComponent::NanaLog"),
         "NanaCanvas" => Some("KitComponent::NanaCanvas"),
         _ => None,
     }

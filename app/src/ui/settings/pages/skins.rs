@@ -313,13 +313,13 @@ pub(super) fn apply_button(
                 .is_some_and(|r| {
                     r.error.is_none()
                         && r.skin.as_deref().is_none_or(|sk| {
-                            crate::ui::scene::check_global_skin_compat_for_ui(
-                                *ui,
-                                sk,
-                                ui.locale.get_untracked(),
-                            )
-                            .1
-                            .is_none()
+                            let (_, compat_err) =
+                                crate::ui::scene::check_global_skin_compat_for_ui(
+                                    *ui,
+                                    sk,
+                                    ui.locale.get_untracked(),
+                                );
+                            compat_err.is_none()
                         })
                 })
         });

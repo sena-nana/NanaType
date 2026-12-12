@@ -35,6 +35,15 @@ foreach ($file in (Get-ChildItem (Join-Path $repoRoot "crates\theme\fonts\*.LICE
 # Built-in skin assets ship in the runtime resources (the default skin is
 # also embedded as a fallback), so their third-party asset licences (and Love
 # Letter's modification notice) ship with the package.
+function Get-RelativePathCompat([string]$BaseDir, [string]$TargetPath) {
+    $base = [IO.Path]::GetFullPath($BaseDir).TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
+    $target = [IO.Path]::GetFullPath($TargetPath)
+    if ($target.StartsWith($base, [StringComparison]::OrdinalIgnoreCase)) {
+        return $target.Substring($base.Length).Replace('\', '/')
+    }
+    return ([Uri]::new($base)).MakeRelativeUri([Uri]::new($target)).ToString().Replace('\', '/')
+}
+
 $builtin = Join-Path $repoRoot "crates\theme\builtin"
 $skinLicences = @(
     "love_letter\ARPHICPL.TXT", "love_letter\APL-*.txt", "love_letter\COPYING",
@@ -44,13 +53,14 @@ foreach ($pattern in $skinLicences) {
     $files = @(Get-ChildItem (Join-Path $builtin $pattern) -File | Sort-Object Name)
     if (-not $files) { throw "Missing built-in skin licence: $pattern" }
     foreach ($file in $files) {
-        $name = "skins/" + [IO.Path]::GetRelativePath($builtin, $file.FullName).Replace('\', '/')
+        $name = "skins/" + (Get-RelativePathCompat $builtin $file.FullName)
         Add-LicenseSource $name $file.FullName "skins"
     }
 }
 foreach ($folder in @((Join-Path $repoRoot "packaging\licenses"), $Staged)) {
+    if (-not (Test-Path -LiteralPath $folder)) { continue }
     foreach ($file in (Get-ChildItem -LiteralPath $folder -File -Recurse | Sort-Object FullName)) {
-        $name = [IO.Path]::GetRelativePath($folder, $file.FullName).Replace('\', '/')
+        $name = Get-RelativePathCompat $folder $file.FullName
         Add-LicenseSource $name $file.FullName "packaging"
     }
 }

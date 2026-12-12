@@ -338,5 +338,261 @@ import = [
     "nana_alert",
     "nana_stat",
     "nana_dialogue",
+    "nana_log",
     "nana_canvas",
 ]
+
+[design_system.motion]
+entrance = "fade"
+entrance_ms = 140
+transition_ms = 200
+
+[design_system.palette]
+accent = "#8a6a3a"
+appearance = "light"
+border = "#3b2a20"
+surface = "#fbf8f1"
+surface_alt = "#fffdf8f2"
+surface_subtle = "#ede7db"
+text = "#24201b"
+text_muted = "#6e655a"
+text_on_accent = "#ffffff"
+
+[design_system.spacing]
+lg = 32.0
+md = 24.0
+radius_lg = 3.0
+radius_md = 2.0
+radius_sm = 1.0
+sm = 8.0
+xl = 48.0
+xs = 4.0
+
+[design_system.surfaces.card]
+border_color = "#24201b1a"
+border_style = "solid"
+border_width = 1.0
+color = "#fffdf8f2"
+contour = "rounded"
+glow_blur = 0.0
+inner_border_width = 0.0
+padding = [
+    12.0,
+    8.0,
+    12.0,
+    8.0,
+]
+radii = [
+    0.0,
+    2.0,
+    2.0,
+    0.0,
+]
+radius = 0.0
+
+[[design_system.surfaces.card.shadows]]
+blur = 8.0
+color = "#24201b14"
+dx = 0.0
+dy = 2.0
+inset = false
+spread = 0.0
+
+[[design_system.surfaces.card.shadows]]
+blur = 0.0
+color = "#3b2a20"
+dx = 4.0
+dy = 0.0
+inset = true
+spread = 0.0
+
+[design_system.surfaces.fill]
+border_color = "#00000000"
+border_style = "solid"
+border_width = 0.0
+color = "accent"
+glow_blur = 0.0
+inner_border_width = 0.0
+padding = [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+]
+radius = 999.0
+shadows = []
+
+[design_system.surfaces.panel]
+border_color = "#3b2a20"
+border_style = "solid"
+border_width = 0.0
+border_widths = [
+    0.0,
+    0.0,
+    0.0,
+    6.0,
+]
+color = "#fbf8f1"
+glow_blur = 12.0
+inner_border_width = 0.0
+padding = [
+    46.0,
+    54.0,
+    64.0,
+    18.0,
+]
+radius = 2.0
+
+[design_system.surfaces.panel.frame]
+fill = true
+image = "still.png"
+layout_inset = false
+repeat = false
+scale = 1.0
+slice = [
+    8,
+    8,
+    8,
+    12,
+]
+
+[[design_system.surfaces.panel.shadows]]
+blur = 10.0
+color = "#24201b1f"
+dx = 0.0
+dy = 3.0
+inset = false
+spread = 0.0
+
+[design_system.surfaces.pill]
+border_color = "border"
+border_style = "solid"
+border_width = 0.0
+color = "#efe6d2"
+glow_blur = 0.0
+inner_border_width = 0.0
+padding = [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+]
+radius = 0.0
+shadows = []
+
+[design_system.surfaces.primary]
+border_color = "#3b2a20"
+border_style = "solid"
+border_width = 0.0
+border_widths = [
+    0.0,
+    0.0,
+    0.0,
+    6.0,
+]
+color = "#fbf8f1"
+glow_blur = 12.0
+inner_border_width = 0.0
+padding = [
+    46.0,
+    54.0,
+    64.0,
+    18.0,
+]
+radius = 2.0
+
+[[design_system.surfaces.primary.decor]]
+anchor = "top_left"
+border_style = "solid"
+border_width = 0.0
+color = "#8a6a3a"
+font = "accent"
+layer = "above"
+offset = [
+    46.0,
+    29.0,
+]
+opacity = 1.0
+polygon = []
+radius = 0.0
+rotate = 0.0
+shadows = []
+size = [
+    24.0,
+    2.0,
+]
+text = ""
+text_color = "text"
+text_size = 16.0
+when = "speaker"
+
+[design_system.surfaces.primary.frame]
+fill = true
+image = "still.png"
+layout_inset = false
+repeat = false
+scale = 1.0
+slice = [
+    8,
+    8,
+    8,
+    12,
+]
+
+[[design_system.surfaces.primary.shadows]]
+blur = 10.0
+color = "#24201b1f"
+dx = 0.0
+dy = 3.0
+inset = false
+spread = 0.0
+
+[design_system.surfaces.track]
+border_color = "#00000000"
+border_style = "solid"
+border_width = 0.0
+color = "surface_subtle"
+glow_blur = 0.0
+inner_border_width = 0.0
+padding = [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+]
+radius = 999.0
+shadows = []
+
+[design_system.typography.body]
+align = "start"
+color = "#24201b"
+font = "body"
+letter_spacing = 0.0
+line_height = 1.4500000476837158
+opacity = 1.0
+size = 27.0
+
+[design_system.typography.caption]
+color = "#6e655a"
+font = "body"
+letter_spacing = 0.0
+line_height = 1.350000023841858
+opacity = 0.800000011920929
+size = 14.0
+
+[design_system.typography.heading]
+align = "start"
+color = "#8a6a3a"
+font = "name"
+letter_spacing = 0.0
+line_height = 1.2999999523162842
+opacity = 1.0
+size = 17.0
+
+[design_system.typography.meta]
+color = "#6e655a"
+font = "accent"
+letter_spacing = 0.0
+line_height = 1.25
+opacity = 1.0
+size = 11.0

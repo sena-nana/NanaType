@@ -9,27 +9,12 @@ defineMeta({
 </script>
 
 <template>
-  <NanaPanel class="log-panel" :title="history.title">
-    <NanaListItem
-      v-for="item in history.items"
-      :key="item.text"
-      class="log-list"
-      :title="item.speaker"
-      :subtitle="item.text"
-      density="compact"
-    />
-  </NanaPanel>
+  <NanaLog class="log-root" feed="history" />
 </template>
 
 <style scoped>
-.log-panel {
+.log-root {
   width: fill;
   height: fill;
-  padding: 12px 14px;
-}
-.log-list {
-  width: fill;
-  flex-grow: 1;
-  overflow: hidden;
 }
 </style>
