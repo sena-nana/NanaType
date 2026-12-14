@@ -475,6 +475,15 @@ fn shader_packages_roundtrip_and_inherit_validated_program_bytes() {
     registry.install(&artwork_sample).unwrap();
     let sample = registry.load("example.lunar_atlas").unwrap();
     assert!(sample.skin.meta.base.is_none());
+    assert_eq!(sample.skin.provided_components.len(), 14);
+    for (tmpl_id, tmpl) in crate::builtin_templates() {
+        let compat = crate::check_skin_template_compat(&sample.skin, &tmpl.used_components);
+        assert!(
+            compat.compatible,
+            "example.lunar_atlas incompatible with {tmpl_id}: {:?}",
+            compat.missing_components
+        );
+    }
     assert_eq!(
         sample.skin.dialogue.shader_effects[0].target,
         ShaderTarget::Artwork
@@ -2846,4 +2855,40 @@ accent = "#ff00aa"
     assert_eq!(ds.palette.accent, Rgba8::rgb(255, 0, 170));
     assert_eq!(ds.palette.surface, Rgba8::rgba(16, 20, 32, 238));
     assert_eq!(ds.palette.text, Rgba8::rgb(240, 244, 255));
+}
+
+#[test]
+fn design_system_unknown_keys_warn() {
+    let tmp = tempfile::tempdir().unwrap();
+    write_skin(
+        tmp.path(),
+        r##"
+[meta]
+id = "test.ds_unknown"
+version = "0.1.0"
+schema = 4
+name = { en-US = "DS Unknown" }
+description = { en-US = "DS Unknown" }
+
+[design_system.palette]
+accent = "#3366ff"
+bogus_color = "#ffffff"
+"##,
+        &[],
+    );
+    let loaded = load(
+        Arc::new(DirFiles::new(tmp.path().to_path_buf())),
+        SkinOrigin::Builtin,
+        &(),
+        APP,
+    )
+    .unwrap();
+    assert!(
+        loaded
+            .warnings
+            .iter()
+            .any(|w| w.field == "design_system.palette.bogus_color"),
+        "expected warning for unknown key under design_system.palette: {:?}",
+        loaded.warnings
+    );
 }

@@ -9,6 +9,7 @@ defineMeta({
   },
   default_size: [460, 84],
   overscan: 10,
+  fit: "scale",
 });
 
 defineParams({
@@ -70,28 +71,28 @@ defineParams({
           color="text_muted"
         >{{ chat.message_count }} / {{ param.goal | int }}</Text>
       </Row>
-      <Progress
+      <NanaProgress
         v-if="param.metric == 'revenue'"
         class="full-w"
         :value="chat.revenue_total"
         :max-bind="param.goal"
         thickness="10"
       />
-      <Progress
+      <NanaProgress
         v-if="param.metric == 'superchat'"
         class="full-w"
         :value="chat.superchat_total"
         :max-bind="param.goal"
         thickness="10"
       />
-      <Progress
+      <NanaProgress
         v-if="param.metric == 'members'"
         class="full-w"
         :value="chat.member_count"
         :max-bind="param.goal"
         thickness="10"
       />
-      <Progress
+      <NanaProgress
         v-if="param.metric == 'messages'"
         class="full-w"
         :value="chat.message_count"

@@ -7,7 +7,7 @@ for directory in sorted(examples.glob("*-plugin")):
     target = directory.with_suffix(".ntpkg")
     with ZipFile(target, "w") as archive:
         for source in sorted(directory.rglob("*")):
-            if source.is_file():
+            if source.is_file() and not source.name.startswith("."):
                 info = ZipInfo(source.relative_to(directory).as_posix(), (1980, 1, 1, 0, 0, 0))
                 info.compress_type = ZIP_DEFLATED
                 archive.writestr(info, source.read_bytes())

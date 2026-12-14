@@ -7,8 +7,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use nanatype_theme::{
-    DirFiles, MAX_EXPRESSION_DEPTH, Severity, ShaderSpec, SkinFiles, SkinOrigin, ZipFiles, load,
-    read_manifest, shader_cost,
+    DirFiles, MAX_EXPRESSION_DEPTH, PackageManifest, Severity, ShaderSpec, SkinFiles,
+    SkinOrigin, SkinRegistry, ZipFiles, load_templates_bundle, read_manifest, shader_cost,
 };
 
 fn main() {
@@ -28,16 +28,29 @@ fn main() {
     } else {
         (Arc::new(DirFiles::new(&path)), SkinOrigin::Directory(path))
     };
-    let diagnostics = match load(files.clone(), origin, &(), env!("CARGO_PKG_VERSION")) {
-        Ok(loaded) => {
+    let registry = SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+    let diagnostics = match registry.inspect_package(files.clone(), origin) {
+        Ok((resolved_files, Some(loaded))) => {
             let s = &loaded.skin;
             println!(
-                "{} params, {} presets, {} placeholders",
+                "{} params, {} presets, {} placeholders, {}/14 kit components",
                 s.params.len(),
                 s.presets.len(),
-                s.param_sites.len()
+                s.param_sites.len(),
+                s.provided_components.len(),
             );
+            let _ = resolved_files;
             loaded.warnings
+        }
+        Ok((resolved_files, None)) => {
+            let templates = load_templates_bundle(&*resolved_files)
+                .map(|b| b.templates.len())
+                .unwrap_or(0);
+            let id = PackageManifest::read(&*resolved_files)
+                .map(|p| p.meta.id)
+                .unwrap_or_else(|_| arg.clone());
+            println!("package `{id}`: {templates} templates");
+            Vec::new()
         }
         Err(d) => d,
     };

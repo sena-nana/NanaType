@@ -26,6 +26,7 @@ below identify those sections:
 | `KeySounds-CC0.txt`, `KeySounds-Bubble-CC-BY-3.0.txt` | The input window's keystroke sounds (mechanical keyboard, CC0 1.0; bubbles, CC BY 3.0), with their provenance |
 | `rust-crates.txt` | Every Rust crate's own licence files, written at packaging time, with the texts a crate's package leaves out from [packaging/crate-licenses](packaging/crate-licenses/README.md) (vendored Spout2 SDK, Tabler Icons, Symphonia's MPL-2.0, and upstream MIT texts) |
 | `WebRTC-VAD-BSD.txt` | WebRTC/libfvad fallback voice activity detection (`sherpa-onnx` / ONNX Runtime licences are included in `rust-crates.txt`) |
+| `crates/plugins/runtime/QUICKJS-LICENSE` | QuickJS-NG embedded JavaScript engine (`MIT`) compiled into the in-process Wasm sandbox |
 | `libvpx-BSD.txt` | libvpx VP9 decoder, distributed through shiguredo_libvpx |
 | `dxc\` | The DirectX Shader Compiler's licence files, when the package was built from an official DXC release (see below) |
 
@@ -754,6 +755,13 @@ licence files ship in the `rust-crates.txt` section of `THIRD_PARTY_LICENSES.txt
 - libbz2-rs-sys 0.2.7 — <https://github.com/trifectatechfoundation/libbzip2-rs>
 
 <!-- END generated -->
+
+### QuickJS-NG (MIT)
+
+NanaType's scripted plugin sandbox (`crates/plugins/runtime/quickjs-ng.wasm`) embeds
+[QuickJS-NG](https://github.com/quickjs-ng/quickjs) under the MIT License
+(Copyright (c) 2017-2026 Fabrice Bellard, Charlie Gordon, Ben Noordhuis, and Saúl Ibarra Corretgé).
+The full licence text is shipped at `crates/plugins/runtime/QUICKJS-LICENSE`.
 
 ### Love Letter stroke-order data
 

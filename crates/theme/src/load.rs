@@ -452,6 +452,149 @@ fn base_id(table: &Table) -> Option<String> {
         .map(str::to_owned)
 }
 
+fn check_allowed_table_keys(
+    table: &Table,
+    allowed: &[&str],
+    prefix: &str,
+    out: &mut Vec<SkinDiagnostic>,
+) {
+    for key in table.keys() {
+        if !allowed.contains(&key.as_str()) {
+            out.push(SkinDiagnostic::warning(
+                format!("{prefix}.{key}"),
+                "unknown field is ignored",
+            ));
+        }
+    }
+}
+
+fn check_design_system_unknown_keys(ds: &Table, out: &mut Vec<SkinDiagnostic>) {
+    const ROOT_KEYS: &[&str] = &["palette", "typography", "surfaces", "spacing", "motion"];
+    const PALETTE_KEYS: &[&str] = &[
+        "appearance",
+        "accent",
+        "surface",
+        "surface_alt",
+        "surface_subtle",
+        "border",
+        "text",
+        "text_muted",
+        "text_on_accent",
+        "success",
+        "warning",
+        "danger",
+    ];
+    const TYPOGRAPHY_KEYS: &[&str] = &["body", "heading", "caption", "meta", "custom"];
+    const TEXT_STYLE_KEYS: &[&str] = &[
+        "font",
+        "color",
+        "size",
+        "line_height",
+        "letter_spacing",
+        "align",
+        "stroke",
+        "shadow",
+        "material",
+        "opacity",
+    ];
+    const SURFACES_KEYS: &[&str] = &["primary", "card", "pill", "panel", "track", "fill", "custom"];
+    const SURFACE_SPEC_KEYS: &[&str] = &[
+        "color",
+        "border_color",
+        "border_width",
+        "radius",
+        "padding",
+        "inner_border_color",
+        "inner_border_width",
+        "glow",
+        "glow_blur",
+        "shadow",
+        "frame",
+        "shader_effects",
+        "decor",
+        "material",
+        "border_material",
+        "contour",
+        "gradient",
+        "radii",
+        "border_widths",
+        "border_style",
+        "shadows",
+    ];
+    const SPACING_KEYS: &[&str] = &[
+        "xs",
+        "sm",
+        "md",
+        "lg",
+        "xl",
+        "radius_sm",
+        "radius_md",
+        "radius_lg",
+    ];
+    const MOTION_KEYS: &[&str] = &["entrance", "entrance_ms", "transition_ms"];
+
+    check_allowed_table_keys(ds, ROOT_KEYS, "design_system", out);
+    if let Some(Value::Table(p)) = ds.get("palette") {
+        check_allowed_table_keys(p, PALETTE_KEYS, "design_system.palette", out);
+    }
+    if let Some(Value::Table(t)) = ds.get("typography") {
+        check_allowed_table_keys(t, TYPOGRAPHY_KEYS, "design_system.typography", out);
+        for role in ["body", "heading", "caption", "meta"] {
+            if let Some(Value::Table(role_tbl)) = t.get(role) {
+                check_allowed_table_keys(
+                    role_tbl,
+                    TEXT_STYLE_KEYS,
+                    &format!("design_system.typography.{role}"),
+                    out,
+                );
+            }
+        }
+        if let Some(Value::Table(custom)) = t.get("custom") {
+            for (name, val) in custom {
+                if let Some(role_tbl) = val.as_table() {
+                    check_allowed_table_keys(
+                        role_tbl,
+                        TEXT_STYLE_KEYS,
+                        &format!("design_system.typography.custom.{name}"),
+                        out,
+                    );
+                }
+            }
+        }
+    }
+    if let Some(Value::Table(s)) = ds.get("surfaces") {
+        check_allowed_table_keys(s, SURFACES_KEYS, "design_system.surfaces", out);
+        for role in ["primary", "card", "pill", "panel", "track", "fill"] {
+            if let Some(Value::Table(role_tbl)) = s.get(role) {
+                check_allowed_table_keys(
+                    role_tbl,
+                    SURFACE_SPEC_KEYS,
+                    &format!("design_system.surfaces.{role}"),
+                    out,
+                );
+            }
+        }
+        if let Some(Value::Table(custom)) = s.get("custom") {
+            for (name, val) in custom {
+                if let Some(role_tbl) = val.as_table() {
+                    check_allowed_table_keys(
+                        role_tbl,
+                        SURFACE_SPEC_KEYS,
+                        &format!("design_system.surfaces.custom.{name}"),
+                        out,
+                    );
+                }
+            }
+        }
+    }
+    if let Some(Value::Table(sp)) = ds.get("spacing") {
+        check_allowed_table_keys(sp, SPACING_KEYS, "design_system.spacing", out);
+    }
+    if let Some(Value::Table(m)) = ds.get("motion") {
+        check_allowed_table_keys(m, MOTION_KEYS, "design_system.motion", out);
+    }
+}
+
 /// Report keys present in `raw` but absent from the canonical `known` form.
 fn unknown_keys(raw: &Table, known: &Table, prefix: &str, out: &mut Vec<SkinDiagnostic>) {
     for (key, value) in raw {
@@ -636,6 +779,7 @@ fn load_impl(
         }
     };
     if let Some(ds_table) = explicit_design_system {
+        check_design_system_unknown_keys(&ds_table, &mut diagnostics);
         // Merge partial `[design_system]` overrides on top of the design system
         // lowered from this skin's own `chrome`, `dialogue`, and `history`
         // tokens so omitted roles inherit the skin rather than generic defaults.

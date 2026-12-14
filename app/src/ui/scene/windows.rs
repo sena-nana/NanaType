@@ -8,12 +8,22 @@ use nanatype_theme::{Skin, TemplateSpec};
 use crate::canvas::Canvas;
 use crate::ui::{Stage, Ui};
 
-/// The template `canvas` renders for `skin` (see [`Canvas::template`]).
-fn canvas_template(ui: Ui, canvas: Canvas, skin: &Skin) -> Arc<TemplateSpec> {
+/// The resolved template `canvas` renders for `skin` (see [`Canvas::template`]).
+fn resolve_canvas_template(
+    ui: Ui,
+    canvas: Canvas,
+    skin: &Skin,
+) -> (String, Arc<TemplateSpec>) {
     let external = ui.external_templates.get();
     ui.settings.with_untracked(|s| {
-        Arc::new(canvas.template(s, skin, Some(&*external)).spec.clone())
+        let resolved = canvas.template(s, skin, Some(&*external));
+        (resolved.id, Arc::new(resolved.spec.clone()))
     })
+}
+
+fn script_package_for(ui: Ui, template_id: &str) -> Option<String> {
+    ui.external_template_owners
+        .with_untracked(|owners| owners.get(template_id).cloned())
 }
 
 /// Merge template defaults, the lyrics window's flags, and per-overlay overrides.
@@ -72,13 +82,17 @@ pub fn display_window(ui: Ui) -> impl nana_ui::runtime::view::IntoView {
                 });
                 let skin_ptr = ui.skin.with(|sk| Arc::as_ptr(&sk) as usize);
                 let ext_ptr = ui.external_templates.with(|et| Arc::as_ptr(&et) as usize);
-                (tmpl, params, force_universal, single_line, vertical, skin_ptr, ext_ptr)
+                let owners_ptr = ui
+                    .external_template_owners
+                    .with(|ow| Arc::as_ptr(&ow) as usize);
+                (tmpl, params, force_universal, single_line, vertical, skin_ptr, ext_ptr, owners_ptr)
             },
-            move |&(_, ref overlay_params, _, single_line, vertical, _, _)| {
+            move |&(_, ref overlay_params, _, single_line, vertical, _, _, _)| {
                 let skin = ui.skin.get();
-                let tmpl = canvas_template(ui, Canvas::Display, &skin);
+                let (tmpl_id, tmpl) = resolve_canvas_template(ui, Canvas::Display, &skin);
                 let params =
                     scene_params(&tmpl, None, Some(single_line), overlay_params);
+                let script_package = script_package_for(ui, &tmpl_id);
                 super::render_scene(super::SceneInput {
                     stage: *ui,
                     skin,
@@ -94,7 +108,7 @@ pub fn display_window(ui: Ui) -> impl nana_ui::runtime::view::IntoView {
                     single_line: signal(single_line),
                     is_vertical: signal(vertical),
                     dialogue_source: crate::ui::dialogue::Source::Display,
-                    script_package: None,
+                    script_package,
                 })
             },
         )
@@ -129,6 +143,9 @@ pub fn lyrics_window(ui: Ui) -> impl nana_ui::runtime::view::IntoView {
             });
             let skin_ptr = Arc::as_ptr(&skin) as usize;
             let ext_ptr = ui.external_templates.with(|et| Arc::as_ptr(&et) as usize);
+            let owners_ptr = ui
+                .external_template_owners
+                .with(|ow| Arc::as_ptr(&ow) as usize);
             let urls_ptr = ui.lyrics_urls.with(|u| Arc::as_ptr(&u) as usize);
             (
                 show_secondary,
@@ -139,6 +156,7 @@ pub fn lyrics_window(ui: Ui) -> impl nana_ui::runtime::view::IntoView {
                 force_universal,
                 skin_ptr,
                 ext_ptr,
+                owners_ptr,
                 urls_ptr,
             )
         },
@@ -148,6 +166,7 @@ pub fn lyrics_window(ui: Ui) -> impl nana_ui::runtime::view::IntoView {
             vertical,
             _,
             ref overlay_params,
+            _,
             _,
             _,
             _,
@@ -163,6 +182,7 @@ pub fn lyrics_window(ui: Ui) -> impl nana_ui::runtime::view::IntoView {
             let mode_opt = (resolved.id == nanatype_theme::TEMPLATE_LYRICS).then_some(single_line);
             let params =
                 scene_params(&resolved.spec, Some(show_secondary), mode_opt, overlay_params);
+            let script_package = script_package_for(ui, &resolved.id);
             let template = Arc::new(resolved.spec.clone());
 
             super::render_scene(super::SceneInput {
@@ -180,7 +200,7 @@ pub fn lyrics_window(ui: Ui) -> impl nana_ui::runtime::view::IntoView {
                 single_line: signal(single_line),
                 is_vertical: signal(vertical),
                 dialogue_source: crate::ui::dialogue::Source::Display,
-                script_package: None,
+                script_package,
             })
         },
     )
@@ -319,13 +339,17 @@ fn log_window(
             });
             let skin_ptr = ui.skin.with(|sk| Arc::as_ptr(&sk) as usize);
             let ext_ptr = ui.external_templates.with(|et| Arc::as_ptr(&et) as usize);
-            (tmpl, params, force_universal, skin_ptr, ext_ptr)
+            let owners_ptr = ui
+                .external_template_owners
+                .with(|ow| Arc::as_ptr(&ow) as usize);
+            (tmpl, params, force_universal, skin_ptr, ext_ptr, owners_ptr)
         },
-        move |&(_, ref overlay_params, _, _, _)| {
+        move |&(_, ref overlay_params, _, _, _, _)| {
             let skin = ui.skin.get();
-            let tmpl = canvas_template(ui, canvas, &skin);
+            let (tmpl_id, tmpl) = resolve_canvas_template(ui, canvas, &skin);
             let params =
                 scene_params(&tmpl, None, None, overlay_params);
+            let script_package = script_package_for(ui, &tmpl_id);
             let external = ui.external_templates.get();
             let size_sig = signal(ui.settings.with_untracked(|s| {
                 let (w, h) =
@@ -355,7 +379,7 @@ fn log_window(
                     single_line: signal(false),
                     is_vertical: signal(false),
                     dialogue_source: crate::ui::dialogue::Source::Display,
-                    script_package: None,
+                    script_package,
                 }))
                 .into_any()
         },

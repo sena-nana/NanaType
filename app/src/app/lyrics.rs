@@ -544,9 +544,15 @@ impl App {
         };
 
         // The now-playing card draws a progress bar that moves while a track plays.
-        if self.settings.overlays.lyrics.template.as_deref()
-            == Some(nanatype_theme::TEMPLATE_NOW_PLAYING)
-            && !hidden_by_state
+        let custom_now_playing = self.settings.overlays.custom.iter().any(|cfg| {
+            cfg.overlay.visible
+                && (cfg.template == nanatype_theme::TEMPLATE_NOW_PLAYING
+                    || cfg.template == "now_playing")
+        });
+        let lyrics_now_playing = !hidden_by_state
+            && self.settings.overlays.lyrics.template.as_deref()
+                == Some(nanatype_theme::TEMPLATE_NOW_PLAYING);
+        if (lyrics_now_playing || custom_now_playing)
             && snap.timeline.status == PlaybackState::Playing
             && snap.track.is_some()
         {

@@ -26,7 +26,7 @@ use nanatype_theme::{
     SurfaceRole, SurfaceSpec, TextAlign, TextRole, TextStyleSpec, ThemeColor,
 };
 
-use super::super::avatar::{asset_avatar, reactive_picture};
+use super::super::avatar::{asset_avatar_with_fg, reactive_picture};
 use super::super::dialogue::{self, DialogueScope, Source as DialogueSource};
 use super::super::shader_effects;
 use super::super::surface::{Surface, apply_text_style};
@@ -212,14 +212,14 @@ fn apply_standard_variant(
             surface.border_width = 0.0;
         }
         KitVariant::Accent => {
-            if matches!(component, KitComponent::NanaBadge | KitComponent::NanaProgress) {
+            if matches!(component, KitComponent::NanaBadge) {
                 surface.color = ThemeColor::Legacy(ColorRole::Accent);
                 heading.color = ThemeColor::TextOnAccent;
                 body.color = ThemeColor::TextOnAccent;
                 meta.color = ThemeColor::TextOnAccent;
-            } else {
+            } else if component != KitComponent::NanaProgress {
                 surface.border_color = ThemeColor::Legacy(ColorRole::Accent);
-                surface.border_width = surface.border_width.max(1.0);
+                surface.border_width = surface.border_width.max(1.5);
             }
         }
         KitVariant::Warning => {
@@ -380,6 +380,7 @@ pub struct KitProps {
     pub avatar_url: Option<String>,
     pub avatar_name: Option<String>,
     pub progress: Option<f32>,
+    pub max: Option<f32>,
     pub progress_variant: ProgressVariant,
     pub thickness: Option<f32>,
     pub vertical: bool,
@@ -419,6 +420,7 @@ impl KitProps {
             }
             "avatar_name" | "name" => self.avatar_name = Some(val.as_text()),
             "progress" => self.progress = val.as_number().map(|n| n as f32),
+            "max" | "max_bind" | "max-bind" => self.max = val.as_number().map(|n| n as f32),
             "progress_variant" => {
                 self.progress_variant = if val.as_text().eq_ignore_ascii_case("ring") {
                     ProgressVariant::Ring
@@ -618,18 +620,52 @@ fn build_surface_container(
     let above_decor = decor_overlay_views(ctx, &resolved.surface, DecorLayer::Above);
 
     let nl = props.layout.clone();
-    let pad = resolved.padding;
+    let clearance = decor_clearance(&resolved.surface.decor);
+    let base_pad = nl.padding.unwrap_or(resolved.padding);
+    let pad = [
+        base_pad[0].max(clearance[0]),
+        base_pad[1].max(clearance[1]),
+        base_pad[2].max(clearance[2]),
+        base_pad[3].max(clearance[3]),
+    ];
     let (min_w, max_w, min_h, max_h) = (
         resolved.min_width,
         resolved.max_width,
         resolved.min_height,
         resolved.max_height,
     );
-    let clearance = decor_clearance(&resolved.surface.decor);
     let stack = surf.stack(base_stack).with_layout(move |l| {
         l.position = PositionSpec::Relative;
         apply_kit_layout_safety(l, &nl, pad, min_w, max_w, min_h, max_h);
-        clear_decor(l, clearance);
+        // Re-apply merged padding when `nl.padding` was None/Some, preserving
+        // the box-size clamp above so fixed-size boxes never overflow.
+        if nl.padding.is_some() {
+            clear_decor(l, clearance);
+            if let Some(SizeSpec::Px(w)) = nl.width {
+                let w = w.max(0.0);
+                if let (Some(LengthSpec::Px(pl)), Some(LengthSpec::Px(pr))) =
+                    (l.padding_left, l.padding_right)
+                    && pl + pr > w
+                    && (pl + pr) > 0.0
+                {
+                    let scale = w / (pl + pr);
+                    l.padding_left = Some(LengthSpec::Px(pl * scale));
+                    l.padding_right = Some(LengthSpec::Px(pr * scale));
+                }
+            }
+            if let Some(SizeSpec::Px(h)) = nl.height {
+                let h = h.max(0.0);
+                if let (Some(LengthSpec::Px(pt)), Some(LengthSpec::Px(pb))) =
+                    (l.padding_top, l.padding_bottom)
+                    && pt + pb > h
+                    && (pt + pb) > 0.0
+                {
+                    let scale = h / (pt + pb);
+                    l.padding_top = Some(LengthSpec::Px(pt * scale));
+                    l.padding_bottom = Some(LengthSpec::Px(pb * scale));
+                }
+            }
+        }
     });
 
     let mut all_children: Vec<AnyView> = Vec::new();
@@ -692,12 +728,18 @@ fn decor_clearance(decor: &[nanatype_theme::DecorSpec]) -> [f32; 4] {
             Anchor::Bottom => (None, Some(true)),
             Anchor::BottomRight => (Some(true), Some(true)),
         };
-        // Corner marks only need to clear one axis: the one they reach
-        // furthest along, so a corner does not pad both edges.
+        // Corner marks only need to clear one axis: the shallower edge
+        // they reach from, so a corner mark never pads both edges.
         let reach_x = horiz.zip(w).map(|(far, w)| if far { w - ox } else { w + ox });
         let reach_y = vert.zip(h).map(|(far, h)| if far { h - oy } else { h + oy });
         let (use_x, use_y) = match (reach_x, reach_y) {
-            (Some(_), Some(_)) => (false, true),
+            (Some(rx), Some(ry)) => {
+                if rx < ry {
+                    (true, false)
+                } else {
+                    (false, true)
+                }
+            }
             other => (other.0.is_some(), other.1.is_some()),
         };
         if use_x && let (Some(far), Some(r)) = (horiz, reach_x) {
@@ -732,7 +774,10 @@ fn clear_decor(l: &mut LayoutStyle, clear: [f32; 4]) {
     raise(&mut l.padding_bottom, clear[3]);
 }
 
-fn single_line_text(text: impl Into<String>, style: NodeStyle, truncating: bool) -> AnyView {
+fn single_line_text(text: impl Into<String>, mut style: NodeStyle, truncating: bool) -> AnyView {
+    if truncating {
+        Arc::make_mut(&mut style.layout).white_space = WhiteSpaceSpec::Nowrap;
+    }
     let mut t = Text::new(text.into()).style(style);
     if truncating {
         t = t.truncating();
@@ -750,7 +795,7 @@ fn variant_accent_color(ctx: &KitContext, variant: Option<&str>) -> Rgba8 {
     ctx.resolve_color(tc)
 }
 
-/// Render any of the 13 Skin Kit v1 components using `ctx`, `props`, and `slots`.
+/// Render any of the 14 Skin Kit v1 components using `ctx`, `props`, and `slots`.
 pub fn render_kit_component(
     component: KitComponent,
     ctx: &KitContext,
@@ -763,8 +808,8 @@ pub fn render_kit_component(
         KitComponent::NanaCard => render_nana_card(ctx, props, slots),
         KitComponent::NanaBadge => render_nana_badge(ctx, props, slots),
         KitComponent::NanaProgress => render_nana_progress(ctx, props, slots),
-        KitComponent::NanaDivider => render_nana_divider(ctx, props),
-        KitComponent::NanaAvatar => render_nana_avatar(ctx, props),
+        KitComponent::NanaDivider => render_nana_divider(ctx, props, slots),
+        KitComponent::NanaAvatar => render_nana_avatar(ctx, props, slots),
         KitComponent::NanaHeader => render_nana_header(ctx, props, slots),
         KitComponent::NanaListItem => render_nana_list_item(ctx, props, slots),
         KitComponent::NanaAlert => render_nana_alert(ctx, props, slots),
@@ -891,18 +936,26 @@ pub fn render_nana_badge(ctx: &KitContext, props: &KitProps, slots: KitSlots) ->
 }
 
 /// 5. `NanaProgress`: linear bar or circular ring progress meter, clamped to caller bounds.
-pub fn render_nana_progress(ctx: &KitContext, props: &KitProps, _slots: KitSlots) -> AnyView {
+pub fn render_nana_progress(ctx: &KitContext, props: &KitProps, slots: KitSlots) -> AnyView {
     let resolved = ctx.resolve_component(
         KitComponent::NanaProgress,
         props.density,
         props.variant.as_deref(),
     );
-    let frac = props.progress.unwrap_or(0.0).clamp(0.0, 1.0);
-    let thickness = props.thickness.unwrap_or_else(|| match props.density {
-        KitDensity::Compact => 4.0,
-        KitDensity::Normal => 6.0,
-        KitDensity::Roomy => 8.0,
-    });
+    let raw_val = props.progress.unwrap_or(0.0);
+    let frac = match props.max {
+        Some(m) if m > 0.0 => (raw_val / m).clamp(0.0, 1.0),
+        _ => raw_val.clamp(0.0, 1.0),
+    };
+    let thickness = props
+        .thickness
+        .or(resolved.min_height)
+        .unwrap_or_else(|| match props.density {
+            KitDensity::Compact => 4.0,
+            KitDensity::Normal => 6.0,
+            KitDensity::Roomy => 8.0,
+        })
+        .max(2.0);
     let nl = props.layout.clone();
 
     match props.progress_variant {
@@ -915,9 +968,18 @@ pub fn render_nana_progress(ctx: &KitContext, props: &KitProps, _slots: KitSlots
                 .unwrap_or_default();
             if let Some(v) = props.variant.as_deref().and_then(KitVariant::parse) {
                 match v {
-                    KitVariant::Warning => fill_spec.color = ThemeColor::Warning,
-                    KitVariant::Danger => fill_spec.color = ThemeColor::Danger,
-                    KitVariant::Muted => fill_spec.color = ThemeColor::TextMuted,
+                    KitVariant::Warning => {
+                        fill_spec.color = ThemeColor::Warning;
+                        fill_spec.shape.gradient = None;
+                    }
+                    KitVariant::Danger => {
+                        fill_spec.color = ThemeColor::Danger;
+                        fill_spec.shape.gradient = None;
+                    }
+                    KitVariant::Muted => {
+                        fill_spec.color = ThemeColor::TextMuted;
+                        fill_spec.shape.gradient = None;
+                    }
                     _ => {}
                 }
             }
@@ -926,19 +988,62 @@ pub fn render_nana_progress(ctx: &KitContext, props: &KitProps, _slots: KitSlots
                 l.height = Some(LengthSpec::Fill);
                 l.width = Some(LengthSpec::Percent(frac * 100.0));
             }));
+            let track_radius = resolved.surface.radius;
+            let below_decor = decor_overlay_views(ctx, &resolved.surface, DecorLayer::Below);
+            let above_decor = decor_overlay_views(ctx, &resolved.surface, DecorLayer::Above);
+            let below_shaders = shader_overlay_views(ctx, &resolved.surface, &track_surf, false);
+            let above_shaders = shader_overlay_views(ctx, &resolved.surface, &track_surf, true);
+            let has_overlay = !below_decor.is_empty()
+                || !above_decor.is_empty()
+                || !below_shaders.is_empty()
+                || !above_shaders.is_empty()
+                || !slots.decor.is_empty();
 
             let track_stack = track_surf.stack(Stack::row(0.0)).with_layout(move |l| {
+                l.position = PositionSpec::Relative;
                 l.width = Some(LengthSpec::Fill);
                 l.height = Some(LengthSpec::Px(thickness));
-                l.overflow_x = OverflowSpec::Hidden;
-                l.overflow_y = OverflowSpec::Hidden;
+                if !has_overlay {
+                    l.overflow_x = OverflowSpec::Hidden;
+                    l.overflow_y = OverflowSpec::Hidden;
+                }
                 apply_kit_layout_safety(l, &nl, [0.0; 4], None, None, Some(thickness), None);
             });
-            attach_id_and_children(track_stack, props.id.as_deref(), fill_el)
+            if !has_overlay {
+                return attach_id_and_children(track_stack, props.id.as_deref(), fill_el);
+            }
+            let clipped_fill = widget(Stack::row(0.0).with_layout(move |l| {
+                l.width = Some(LengthSpec::Fill);
+                l.height = Some(LengthSpec::Fill);
+                l.border_radius = Some(track_radius);
+                l.overflow_x = OverflowSpec::Hidden;
+                l.overflow_y = OverflowSpec::Hidden;
+            }))
+            .children(fill_el)
+            .into_any();
+            let mut children = Vec::new();
+            children.extend(below_decor);
+            children.extend(below_shaders);
+            children.push(clipped_fill);
+            children.extend(above_shaders);
+            children.extend(above_decor);
+            if let Some(extra) = wrap_decor_slot(slots.decor) {
+                children.push(extra);
+            }
+            attach_id_and_children(track_stack, props.id.as_deref(), children)
         }
         ProgressVariant::Ring => {
             let track_rgba = ctx.resolve_color(resolved.surface.color);
-            let fill_rgba = variant_accent_color(ctx, props.variant.as_deref());
+            let fill_rgba = match props.variant.as_deref().and_then(KitVariant::parse) {
+                Some(KitVariant::Warning | KitVariant::Danger | KitVariant::Muted) => {
+                    variant_accent_color(ctx, props.variant.as_deref())
+                }
+                _ => ctx
+                    .ds
+                    .resolve_surface(&SurfaceRole::Fill)
+                    .map(|f| ctx.resolve_color(f.color))
+                    .unwrap_or_else(|| variant_accent_color(ctx, props.variant.as_deref())),
+            };
             let default_side = match props.density {
                 KitDensity::Compact => 24.0,
                 KitDensity::Normal => 32.0,
@@ -964,8 +1069,8 @@ pub fn render_nana_progress(ctx: &KitContext, props: &KitProps, _slots: KitSlots
 /// 6. `NanaDivider`: horizontal or vertical rule. Paints the component
 /// surface (colour or gradient, border, shadows) and its decor, so a skin can
 /// fade the rule out or hang an ornament on it.
-pub fn render_nana_divider(ctx: &KitContext, props: &KitProps) -> AnyView {
-    let resolved = ctx.resolve_component(
+pub fn render_nana_divider(ctx: &KitContext, props: &KitProps, slots: KitSlots) -> AnyView {
+    let mut resolved = ctx.resolve_component(
         KitComponent::NanaDivider,
         props.density,
         props.variant.as_deref(),
@@ -976,6 +1081,20 @@ pub fn render_nana_divider(ctx: &KitContext, props: &KitProps) -> AnyView {
         .unwrap_or(1.0)
         .max(0.5);
     let vertical = props.vertical;
+    if vertical {
+        if let Some(grad) = &mut resolved.surface.shape.gradient
+            && ((grad.angle - 90.0).abs() < 5.0 || (grad.angle - 270.0).abs() < 5.0)
+        {
+            grad.angle = 180.0;
+        }
+        // Horizontal center text strips (like `───`) would poke sideways across
+        // a vertical divider; keep only compact marks that stay near the rule.
+        resolved.surface.decor.retain(|d| {
+            let wide_text = !d.text.is_empty()
+                && matches!(d.size[0], nanatype_theme::Len::Px(w) if w > thickness * 4.0);
+            !wide_text
+        });
+    }
     let surf = surface_from_spec(ctx, &resolved.surface);
     let nl = props.layout.clone();
 
@@ -994,13 +1113,18 @@ pub fn render_nana_divider(ctx: &KitContext, props: &KitProps) -> AnyView {
         apply_kit_layout_safety(l, &nl, [0.0; 4], None, None, None, None);
     });
     let mut children = decor_overlay_views(ctx, &resolved.surface, DecorLayer::Below);
+    children.extend(shader_overlay_views(ctx, &resolved.surface, &surf, false));
+    children.extend(shader_overlay_views(ctx, &resolved.surface, &surf, true));
     children.extend(decor_overlay_views(ctx, &resolved.surface, DecorLayer::Above));
+    if let Some(extra) = wrap_decor_slot(slots.decor) {
+        children.push(extra);
+    }
     attach_id_and_children(stack, props.id.as_deref(), children)
 }
 
 /// 7. `NanaAvatar`: circular/rounded avatar with image & initial fallback,
-/// reusing [`asset_avatar`] when a [`Stage`] is mounted.
-pub fn render_nana_avatar(ctx: &KitContext, props: &KitProps) -> AnyView {
+/// reusing [`asset_avatar_with_fg`] when a [`Stage`] is mounted.
+pub fn render_nana_avatar(ctx: &KitContext, props: &KitProps, slots: KitSlots) -> AnyView {
     let resolved = ctx.resolve_component(
         KitComponent::NanaAvatar,
         props.density,
@@ -1018,27 +1142,56 @@ pub fn render_nana_avatar(ctx: &KitContext, props: &KitProps) -> AnyView {
         .or(props.title.as_deref())
         .or(props.label.as_deref())
         .unwrap_or("");
-    let accent = c(ctx.resolve_color(resolved.surface.color));
+    let accent_rgba = ctx.resolve_color(resolved.surface.color);
+    let accent = c(accent_rgba);
+    let fg_rgba = {
+        let on_accent = ctx.resolve_color(ThemeColor::TextOnAccent);
+        let lum_bg = accent_rgba.luminance();
+        let lum_fg = on_accent.luminance();
+        let (hi, lo) = if lum_bg > lum_fg {
+            (lum_bg, lum_fg)
+        } else {
+            (lum_fg, lum_bg)
+        };
+        if (hi + 0.05) / (lo + 0.05) >= 3.0 {
+            c(on_accent)
+        } else if lum_bg > 0.42 {
+            [24.0 / 255.0, 24.0 / 255.0, 28.0 / 255.0, 1.0]
+        } else {
+            [1.0; 4]
+        }
+    };
     let nl = props.layout.clone();
     let has_custom_bounds = nl.width.is_some()
         || nl.height.is_some()
         || nl.position != nanatype_theme::PositionMode::Flow
         || nl.margin.is_some();
 
+    let below_decor = decor_overlay_views(ctx, &resolved.surface, DecorLayer::Below);
+    let above_decor = decor_overlay_views(ctx, &resolved.surface, DecorLayer::Above);
+    let has_decor = !below_decor.is_empty() || !above_decor.is_empty() || !slots.decor.is_empty();
     let ring = avatar_ring(ctx, &resolved.surface);
     let inner = if let Some(stage) = ctx.stage {
         if nl.width.is_none() && nl.height.is_none() && resolved.surface.radius >= 999.0 {
-            let av = asset_avatar(stage, props.avatar_url.clone(), name, side, accent);
-            if !has_custom_bounds && props.id.is_none() && ring.is_none() {
+            let av = asset_avatar_with_fg(stage, props.avatar_url.clone(), name, side, accent, fg_rgba);
+            if !has_custom_bounds && props.id.is_none() && ring.is_none() && !has_decor {
                 return av;
             }
             let stack = Stack::row(0.0).with_layout(move |l| {
                 l.position = PositionSpec::Relative;
                 l.flex_shrink = Some(0.0);
+                l.overflow_x = OverflowSpec::Visible;
+                l.overflow_y = OverflowSpec::Visible;
                 apply_kit_layout_safety(l, &nl, [0.0; 4], None, None, None, None);
             });
-            let mut children = vec![av];
+            let mut children = Vec::new();
+            children.extend(below_decor);
+            children.push(av);
             children.extend(ring);
+            children.extend(above_decor);
+            if let Some(extra) = wrap_decor_slot(slots.decor) {
+                children.push(extra);
+            }
             return attach_id_and_children(stack, props.id.as_deref(), children);
         }
         reactive_picture(stage, props.avatar_url.clone(), resolved.surface.radius)
@@ -1057,7 +1210,7 @@ pub fn render_nana_avatar(ctx: &KitContext, props: &KitProps) -> AnyView {
     let initial: String = name.chars().next().map(String::from).unwrap_or_default();
     let mut initial_style = ctx.text_style(&resolved.heading, Some((side * 0.48).round().max(10.0)), None);
     Arc::make_mut(&mut initial_style.layout).paint_colors.color =
-        Some(nana_ui_core::PaintColor::srgb(c(ctx.resolve_color(ThemeColor::TextOnAccent))));
+        Some(nana_ui_core::PaintColor::srgb(fg_rgba));
 
     let url = props.avatar_url.as_ref().and_then(|raw| {
         ctx.urls.get(raw).cloned().or_else(|| {
@@ -1065,14 +1218,15 @@ pub fn render_nana_avatar(ctx: &KitContext, props: &KitProps) -> AnyView {
         })
     });
 
-    let stack = Stack::row(0.0)
-        .width(LengthSpec::Px(side))
-        .height(LengthSpec::Px(side))
+    // Clip picture and initial inside an inner box so outer glow/shadows on
+    // `avatar_ring` and surface decor are never clipped on non-circular avatars.
+    let picture_box = Stack::row(0.0)
+        .width(LengthSpec::Fill)
+        .height(LengthSpec::Fill)
         .align(AlignSpec::Center)
         .justify(JustifySpec::Center)
         .with_layout(move |l| {
             l.position = PositionSpec::Relative;
-            l.flex_shrink = Some(0.0);
             l.border_radius = Some(resolved.surface.radius);
             l.overflow_x = OverflowSpec::Hidden;
             l.overflow_y = OverflowSpec::Hidden;
@@ -1083,17 +1237,34 @@ pub fn render_nana_avatar(ctx: &KitContext, props: &KitProps) -> AnyView {
                 l.paint.background_layers =
                     vec![BackgroundImage::url_with_fit(u.clone(), BackgroundImageFit::Cover)];
             }
-            apply_kit_layout_safety(l, &nl, [0.0; 4], None, None, None, None);
         });
-
     let initial_view = widget(Text::new(initial).decorative().style(initial_style));
-    let mut children: Vec<AnyView> = if ctx.stage.is_some() {
+    let pic_children: Vec<AnyView> = if ctx.stage.is_some() {
         vec![initial_view.into_any(), inner]
     } else {
         vec![initial_view.into_any()]
     };
+    let pic_el = widget(picture_box).children(pic_children).into_any();
+
+    let outer = Stack::row(0.0)
+        .width(LengthSpec::Px(side))
+        .height(LengthSpec::Px(side))
+        .with_layout(move |l| {
+            l.position = PositionSpec::Relative;
+            l.flex_shrink = Some(0.0);
+            l.overflow_x = OverflowSpec::Visible;
+            l.overflow_y = OverflowSpec::Visible;
+            apply_kit_layout_safety(l, &nl, [0.0; 4], None, None, None, None);
+        });
+    let mut children = Vec::new();
+    children.extend(below_decor);
+    children.push(pic_el);
     children.extend(ring);
-    attach_id_and_children(stack, props.id.as_deref(), children)
+    children.extend(above_decor);
+    if let Some(extra) = wrap_decor_slot(slots.decor) {
+        children.push(extra);
+    }
+    attach_id_and_children(outer, props.id.as_deref(), children)
 }
 
 /// The avatar surface's border, glow and shadows as a ring laid over the
@@ -1101,7 +1272,8 @@ pub fn render_nana_avatar(ctx: &KitContext, props: &KitProps) -> AnyView {
 fn avatar_ring(ctx: &KitContext, spec: &SurfaceSpec) -> Option<AnyView> {
     let border = ctx.resolve_color(spec.border_color);
     let has_border = spec.border_width > 0.0 && border.a > 0;
-    if !has_border && spec.glow.is_none() && spec.shape.shadows.is_empty() {
+    let has_inner_border = spec.inner_border_width > 0.0 && spec.inner_border_color.is_some();
+    if !has_border && !has_inner_border && spec.glow.is_none() && spec.shape.shadows.is_empty() {
         return None;
     }
     let ring_spec = SurfaceSpec {
@@ -1247,12 +1419,13 @@ pub fn render_nana_alert(ctx: &KitContext, props: &KitProps, slots: KitSlots) ->
         props.variant.as_deref(),
     );
     let stripe_color = variant_accent_color(ctx, props.variant.as_deref());
+    let stripe_radius = resolved.surface.radius.min(2.0);
     let stripe = widget(Stack::column(0.0).with_layout(move |l| {
         l.width = Some(LengthSpec::Px(3.0));
-        l.height = Some(LengthSpec::Fill);
+        l.align_self = Some(AlignSpec::Stretch);
         l.min_height = Some(LengthSpec::Px(16.0));
         l.flex_shrink = Some(0.0);
-        l.border_radius = Some(2.0);
+        l.border_radius = Some(stripe_radius);
         l.paint_colors.background = Some(nana_ui_core::PaintColor::srgb(c(stripe_color)));
     }))
     .into_any();
@@ -1459,12 +1632,16 @@ pub fn render_nana_dialogue(ctx: &KitContext, props: &KitProps, slots: KitSlots)
 
 struct KitCanvasPainter {
     draw: Vec<DrawCommand>,
+    padding: [f32; 4],
+    radius: f32,
     key: u64,
 }
 
 impl KitCanvasPainter {
-    fn new(draw: Vec<DrawCommand>) -> Self {
+    fn new(draw: Vec<DrawCommand>, padding: [f32; 4], radius: f32) -> Self {
         let mut hash = std::collections::hash_map::DefaultHasher::new();
+        padding.map(f32::to_bits).hash(&mut hash);
+        radius.to_bits().hash(&mut hash);
         for cmd in &draw {
             std::mem::discriminant(cmd).hash(&mut hash);
             match cmd {
@@ -1533,6 +1710,8 @@ impl KitCanvasPainter {
         }
         Self {
             draw,
+            padding,
+            radius,
             key: hash.finish(),
         }
     }
@@ -1545,16 +1724,36 @@ fn rgba8_to_f32(color: [u8; 4]) -> [f32; 4] {
 impl Painter for KitCanvasPainter {
     fn paint(&self, cx: &mut PaintContext<'_>) {
         let b = cx.bounds();
+        let [pl, pt, pr, pb] = self.padding;
+        let cx_x = b.x + pl;
+        let cx_y = b.y + pt;
+        let inner_w = (b.width - pl - pr).max(1.0);
+        let inner_h = (b.height - pt - pb).max(1.0);
         let mut clip = PaintPath::new();
-        clip.move_to(b.x, b.y);
-        clip.line_to(b.x + b.width, b.y);
-        clip.line_to(b.x + b.width, b.y + b.height);
-        clip.line_to(b.x, b.y + b.height);
+        let r = self.radius.clamp(0.0, (inner_w * 0.5).min(inner_h * 0.5));
+        if r > 0.5 {
+            let k = r * 0.552_284_8;
+            let (x0, y0, x1, y1) = (cx_x, cx_y, cx_x + inner_w, cx_y + inner_h);
+            clip.move_to(x0 + r, y0);
+            clip.line_to(x1 - r, y0);
+            clip.cubic_to(x1 - r + k, y0, x1, y0 + r - k, x1, y0 + r);
+            clip.line_to(x1, y1 - r);
+            clip.cubic_to(x1, y1 - r + k, x1 - r + k, y1, x1 - r, y1);
+            clip.line_to(x0 + r, y1);
+            clip.cubic_to(x0 + r - k, y1, x0, y1 - r + k, x0, y1 - r);
+            clip.line_to(x0, y0 + r);
+            clip.cubic_to(x0, y0 + r - k, x0 + r - k, y0, x0 + r, y0);
+        } else {
+            clip.move_to(cx_x, cx_y);
+            clip.line_to(cx_x + inner_w, cx_y);
+            clip.line_to(cx_x + inner_w, cx_y + inner_h);
+            clip.line_to(cx_x, cx_y + inner_h);
+        }
         clip.close();
 
         cx.save();
         cx.push_clip(&clip);
-        cx.translate(b.x, b.y);
+        cx.translate(cx_x, cx_y);
         for cmd in &self.draw {
             match cmd {
                 DrawCommand::Clear { color } => {
@@ -1562,8 +1761,8 @@ impl Painter for KitCanvasPainter {
                         LayoutBox {
                             x: 0.0,
                             y: 0.0,
-                            width: b.width,
-                            height: b.height,
+                            width: inner_w,
+                            height: inner_h,
                         },
                         0.0,
                         BoxPaint::fill(rgba8_to_f32(*color)),
@@ -1667,8 +1866,8 @@ impl Painter for KitCanvasPainter {
                             LayoutBox {
                                 x: pos[0],
                                 y: pos[1],
-                                width: (b.width - pos[0]).max(1.0),
-                                height: (b.height - pos[1]).max(1.0),
+                                width: (inner_w - pos[0]).max(1.0),
+                                height: (inner_h - pos[1]).max(1.0),
                             },
                             pt,
                         );
@@ -1690,7 +1889,8 @@ impl Painter for KitCanvasPainter {
 pub fn render_nana_log(ctx: &KitContext, props: &KitProps, slots: KitSlots) -> AnyView {
     let nl = props.layout.clone();
     if let Some(frame) = slots.host {
-        if nl == NodeLayout::default() && props.id.is_none() {
+        let has_decor = !slots.decor.is_empty();
+        if nl == NodeLayout::default() && props.id.is_none() && !has_decor {
             return frame;
         }
         let stack = Stack::fill_column(0.0).with_layout(move |l| {
@@ -1701,7 +1901,11 @@ pub fn render_nana_log(ctx: &KitContext, props: &KitProps, slots: KitSlots) -> A
             l.position = PositionSpec::Relative;
             apply_kit_layout_safety(l, &nl, [0.0; 4], None, None, None, None);
         });
-        return attach_id_and_children(stack, props.id.as_deref(), frame);
+        let mut children = vec![frame];
+        if let Some(extra) = wrap_decor_slot(slots.decor) {
+            children.push(extra);
+        }
+        return attach_id_and_children(stack, props.id.as_deref(), children);
     }
 
     // Static fallback when mounted without a live Stage (e.g. isolated unit render).
@@ -1747,8 +1951,19 @@ pub fn render_nana_canvas(ctx: &KitContext, props: &KitProps, slots: KitSlots) -
         props.variant.as_deref(),
     );
     let surf = surface_from_spec(ctx, &resolved.surface);
+    let below_decor = decor_overlay_views(ctx, &resolved.surface, DecorLayer::Below);
+    let above_decor = decor_overlay_views(ctx, &resolved.surface, DecorLayer::Above);
+    let below_shaders = shader_overlay_views(ctx, &resolved.surface, &surf, false);
+    let above_shaders = shader_overlay_views(ctx, &resolved.surface, &surf, true);
+    let clearance = decor_clearance(&resolved.surface.decor);
     let nl = props.layout.clone();
-    let pad = resolved.padding;
+    let base_pad = nl.padding.unwrap_or(resolved.padding);
+    let pad = [
+        base_pad[0].max(clearance[0]),
+        base_pad[1].max(clearance[1]),
+        base_pad[2].max(clearance[2]),
+        base_pad[3].max(clearance[3]),
+    ];
     let mut stack = surf.stack(Stack::column(0.0)).with_layout(move |l| {
         l.position = PositionSpec::Relative;
         l.overflow_x = OverflowSpec::Hidden;
@@ -1770,9 +1985,18 @@ pub fn render_nana_canvas(ctx: &KitContext, props: &KitProps, slots: KitSlots) -
         );
     });
     if !props.draw.is_empty() {
-        stack = stack.painter(KitCanvasPainter::new(props.draw.clone()));
+        stack = stack.painter(KitCanvasPainter::new(
+            props.draw.clone(),
+            pad,
+            resolved.surface.radius,
+        ));
     }
-    let mut children = slots.default;
+    let mut children = Vec::new();
+    children.extend(below_decor);
+    children.extend(below_shaders);
+    children.extend(slots.default);
+    children.extend(above_shaders);
+    children.extend(above_decor);
     if let Some(extra) = wrap_decor_slot(slots.decor) {
         children.push(extra);
     }
@@ -1839,7 +2063,7 @@ mod tests {
     }
 
     #[test]
-    fn all_13_skin_kit_components_render_headlessly_within_bounds() {
+    fn all_14_skin_kit_components_render_headlessly_within_bounds() {
         let registry = SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         let skin = registry.load("nanatype.halo").unwrap().skin;
         let ctx = KitContext::new(skin);
@@ -1973,6 +2197,16 @@ mod tests {
                                                         KitSlots::default(),
                                                     ),
                                                     render_kit_component(
+                                                        KitComponent::NanaLog,
+                                                        &ctx_render,
+                                                        &KitProps {
+                                                            title: Some("Log title".into()),
+                                                            text: Some("Log row".into()),
+                                                            ..Default::default()
+                                                        },
+                                                        KitSlots::default(),
+                                                    ),
+                                                    render_kit_component(
                                                         KitComponent::NanaCanvas,
                                                         &ctx_render,
                                                         &KitProps {
@@ -2023,6 +2257,8 @@ mod tests {
             "TOTAL",
             "420",
             "Dialogue line",
+            "Log title",
+            "Log row",
         ] {
             assert!(
                 labels.contains(&expected),

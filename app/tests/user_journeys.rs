@@ -1047,3 +1047,43 @@ fn comet_port_result_opens_at_the_port_or_what_turns_it_on() {
         ("int-comet-port", true, true, PlatformTab::Other)
     );
 }
+
+#[test]
+fn lyrics_display_mode_writes_prefixed_template_ids_and_resolves() {
+    let mut f = Fixture::new(Locale::ZhCn, false, Page::StreamExtend);
+    f.ui.settings_ui.subtab.set(3);
+    f.session.flush().unwrap();
+
+    let halo = f.registry.load(nanatype_theme::DEFAULT_SKIN).unwrap().skin;
+
+    let find_label = |fx: &Fixture, key: &str| {
+        let label = fx.ui.now_t(key);
+        fx.session
+            .accessibility_dump()
+            .into_iter()
+            .find(|n| n.label.as_deref() == Some(label.as_str()) && n.bounds.height > 0.0)
+            .unwrap_or_else(|| panic!("missing lyrics option {key} ({label})"))
+    };
+
+    let now_playing = f.reach(450.0, 480.0, |fx| find_label(fx, "lyrics-display-mode-now-playing"));
+    f.click(&now_playing);
+    f.apply_edits();
+    assert_eq!(
+        f.ui.settings.get_untracked().overlays.lyrics.template.as_deref(),
+        Some(nanatype_theme::TEMPLATE_NOW_PLAYING)
+    );
+    assert!(
+        nanatype_theme::resolve_template(nanatype_theme::TEMPLATE_NOW_PLAYING, &halo, None).is_some()
+    );
+
+    let lyrics_card = f.reach(450.0, 480.0, |fx| find_label(fx, "lyrics-display-mode-lyrics"));
+    f.click(&lyrics_card);
+    f.apply_edits();
+    assert_eq!(
+        f.ui.settings.get_untracked().overlays.lyrics.template.as_deref(),
+        Some(nanatype_theme::TEMPLATE_LYRICS)
+    );
+    assert!(
+        nanatype_theme::resolve_template(nanatype_theme::TEMPLATE_LYRICS, &halo, None).is_some()
+    );
+}

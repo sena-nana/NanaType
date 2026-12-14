@@ -10,7 +10,60 @@ impl App {
         match msg {
             ChatMsg::Message(message) => {
                 if self.integrations.plugins.has_running() {
-                    self.integrations.plugins.broadcast(serde_json::json!({"type":"chat_message","platform":message.platform.source(),"author":message.user.name,"text":message.doc.plain_text()}),self.ui);
+                    let platform = message.platform.source();
+                    let author = &message.user.name;
+                    let text = message.doc.plain_text();
+                    self.integrations.plugins.broadcast(
+                        serde_json::json!({
+                            "type": "chat_message",
+                            "platform": platform,
+                            "author": author,
+                            "text": text,
+                        }),
+                        self.ui,
+                    );
+                    match &message.kind {
+                        crate::chat::ChatKind::Text => {
+                            self.integrations.plugins.broadcast(
+                                serde_json::json!({
+                                    "type": "danmaku",
+                                    "platform": platform,
+                                    "author": author,
+                                    "text": text,
+                                    "guard": message.guard as u8,
+                                }),
+                                self.ui,
+                            );
+                        }
+                        crate::chat::ChatKind::SuperChat { price } => {
+                            self.integrations.plugins.broadcast(
+                                serde_json::json!({
+                                    "type": "superchat",
+                                    "platform": platform,
+                                    "author": author,
+                                    "text": text,
+                                    "price": price,
+                                }),
+                                self.ui,
+                            );
+                        }
+                        crate::chat::ChatKind::Gift { name, num, coin } => {
+                            self.integrations.plugins.broadcast(
+                                serde_json::json!({
+                                    "type": "gift",
+                                    "platform": platform,
+                                    "author": author,
+                                    "text": text,
+                                    "gift": name,
+                                    "num": num,
+                                    "coin": coin,
+                                    "price": (*coin as f64) / 1000.0,
+                                }),
+                                self.ui,
+                            );
+                        }
+                        _ => {}
+                    }
                 }
                 self.chat_message(message);
             }

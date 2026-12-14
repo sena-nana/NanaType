@@ -1,9 +1,11 @@
 <script setup>
 defineMeta({
-  name: { "zh-CN": "歌词显示", "en-US": "Lyrics" },
+  name: { "zh-CN": "歌词显示", "zh-TW": "歌詞顯示", "en-US": "Lyrics", "ja-JP": "歌詞表示" },
   description: {
     "zh-CN": "支持双行、单行与多行滚动的通用歌词模板",
+    "zh-TW": "支援雙行、單行與多行捲動的通用歌詞範本",
     "en-US": "Universal lyrics overlay supporting dual, single, and scrolling lines",
+    "ja-JP": "2行・1行・スクロール表示に対応した汎用歌詞テンプレート",
   },
   default_size: [620, 200],
   overscan: 12,
@@ -14,17 +16,17 @@ defineParams({
   mode: {
     type: "enum",
     default: "dual",
-    name: { "zh-CN": "显示模式", "en-US": "Display mode" },
+    name: { "zh-CN": "显示模式", "zh-TW": "顯示模式", "en-US": "Display mode", "ja-JP": "表示モード" },
     options: [
-      { id: "dual", name: { "zh-CN": "双行歌词", "en-US": "Dual line" } },
-      { id: "single", name: { "zh-CN": "单行歌词", "en-US": "Single line" } },
-      { id: "scroll", name: { "zh-CN": "多行滚动", "en-US": "Scrolling list" } },
+      { id: "dual", name: { "zh-CN": "双行歌词", "zh-TW": "雙行歌詞", "en-US": "Dual line", "ja-JP": "2行表示" } },
+      { id: "single", name: { "zh-CN": "单行歌词", "zh-TW": "單行歌詞", "en-US": "Single line", "ja-JP": "1行表示" } },
+      { id: "scroll", name: { "zh-CN": "多行滚动", "zh-TW": "多行捲動", "en-US": "Scrolling list", "ja-JP": "スクロールリスト" } },
     ],
   },
   show_secondary: {
     type: "bool",
     default: true,
-    name: { "zh-CN": "显示译文/罗马音", "en-US": "Show translation / romaji" },
+    name: { "zh-CN": "显示译文/罗马音", "zh-TW": "顯示譯文/羅馬音", "en-US": "Show translation / romaji", "ja-JP": "訳詞・ローマ字を表示" },
   },
 });
 </script>

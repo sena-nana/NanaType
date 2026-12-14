@@ -339,8 +339,8 @@ pub(super) fn lyrics(ui: Ui) -> AnyView {
         ui,
         &[
             ("classic", "lyrics-display-mode-classic"),
-            ("now_playing", "lyrics-display-mode-now-playing"),
-            ("lyrics", "lyrics-display-mode-lyrics"),
+            (nanatype_theme::TEMPLATE_NOW_PLAYING, "lyrics-display-mode-now-playing"),
+            (nanatype_theme::TEMPLATE_LYRICS, "lyrics-display-mode-lyrics"),
         ],
     );
 
@@ -568,6 +568,8 @@ pub(super) fn lyrics(ui: Ui) -> AnyView {
                         display_mode_opts,
                         |s| match s.overlays.lyrics.template.as_deref() {
                             None | Some("") => "classic".to_owned(),
+                            Some("now_playing") => nanatype_theme::TEMPLATE_NOW_PLAYING.to_owned(),
+                            Some("lyrics") => nanatype_theme::TEMPLATE_LYRICS.to_owned(),
                             Some(id) => id.to_owned(),
                         },
                         |s, v| {

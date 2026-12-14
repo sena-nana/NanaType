@@ -445,6 +445,17 @@ fn sanitize_overlay(o: &mut OverlaySettings, dirty: &mut bool) {
         o.template = None;
         *dirty = true;
     }
+    if let Some(t) = o.template.as_deref() {
+        let normalized = match t {
+            "now_playing" => Some("nanatype.now_playing"),
+            "lyrics" => Some("nanatype.lyrics"),
+            _ => None,
+        };
+        if let Some(norm) = normalized {
+            o.template = Some(norm.to_owned());
+            *dirty = true;
+        }
+    }
     let before = o.template_params.len();
     o.template_params.retain(|id, v| param_entry_valid(id, v));
     while o.template_params.len() > MAX_SKIN_PARAMS {
@@ -772,5 +783,30 @@ impl OutputSettings {
             dirty = true;
         }
         dirty
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::Settings;
+
+    #[test]
+    fn sanitize_normalizes_legacy_lyrics_template_ids() {
+        let mut settings = Settings::default();
+        settings.overlays.lyrics.template = Some("now_playing".into());
+        assert!(settings.sanitize());
+        assert_eq!(
+            settings.overlays.lyrics.template.as_deref(),
+            Some("nanatype.now_playing")
+        );
+
+        settings.overlays.lyrics.template = Some("lyrics".into());
+        assert!(settings.sanitize());
+        assert_eq!(
+            settings.overlays.lyrics.template.as_deref(),
+            Some("nanatype.lyrics")
+        );
+
+        assert!(!settings.sanitize());
     }
 }

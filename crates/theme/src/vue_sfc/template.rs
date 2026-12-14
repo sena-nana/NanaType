@@ -776,7 +776,7 @@ fn compile_concrete_element(
     style.apply_to_layout(&mut layout);
     apply_layout_attrs(attrs, &mut layout, node_path, loop_alias, ctx);
 
-    // 1. Check 13 Skin Kit v1 components
+    // 1. Check 14 Skin Kit v1 components
     if let Some(component) = KitComponent::from_tag(tag) {
         return compile_kit_component(
             component, id, when, layout, attrs, children, loop_alias, node_path, ctx,
@@ -1137,9 +1137,9 @@ fn compile_concrete_element(
                 };
                 let raw = a.value.as_deref().unwrap_or("").trim();
                 match (slot.parse::<u8>(), resolve_binding_path(raw, loop_alias, a.value_offset, ctx)) {
-                    (Ok(slot), Some(bind)) => dynamic_textures.push(DynamicTextureSlot { slot, bind }),
-                    (Err(_), _) => ctx.error(a.offset, "template.shader", "a texture slot is `:texture0` … `:texture7`"),
-                    _ => {}
+                    (Ok(slot @ 0..=1), Some(bind)) => dynamic_textures.push(DynamicTextureSlot { slot, bind }),
+                    (Ok(0..=1), None) => {}
+                    _ => ctx.error(a.offset, "template.shader", "a texture slot is `:texture0` or `:texture1`"),
                 }
             }
             let mut active = Vec::new();
@@ -1156,14 +1156,34 @@ fn compile_concrete_element(
         "component" => {
             let text = |name: &str| find_attr(attrs, name).and_then(|a| a.value.clone()).filter(|v| !v.is_empty());
             match (text("plugin"), text("name")) {
-                (Some(plugin), Some(component)) => TemplateNode::Component {
-                    id,
-                    when,
-                    layout,
-                    plugin,
-                    component,
-                    props: BTreeMap::new(),
-                },
+                (Some(plugin), Some(component)) => {
+                    let mut props = BTreeMap::new();
+                    for a in attrs {
+                        let Some(bound_name) = a.name.strip_prefix(':').or_else(|| a.name.strip_prefix("v-bind:")) else {
+                            continue;
+                        };
+                        if matches!(
+                            bound_name,
+                            "key" | "width" | "height" | "min-width" | "max-width"
+                                | "min-height" | "max-height" | "flex-grow" | "flex-shrink"
+                                | "opacity" | "rotate" | "clip"
+                        ) {
+                            continue;
+                        }
+                        let raw = a.value.as_deref().unwrap_or("").trim();
+                        if let Some(bind) = resolve_binding_path(raw, loop_alias, a.value_offset, ctx) {
+                            props.insert(normalize_prop_key(bound_name), bind);
+                        }
+                    }
+                    TemplateNode::Component {
+                        id,
+                        when,
+                        layout,
+                        plugin,
+                        component,
+                        props,
+                    }
+                }
                 _ => {
                     ctx.error(offset, "template.component", "`<Component>` needs `plugin` and `name`");
                     dummy_column(when)

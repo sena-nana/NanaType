@@ -340,7 +340,7 @@ fn v_for_list_compiles_with_key_expr_and_alias_rewriting() {
 }
 
 #[test]
-fn all_13_kit_components_and_layout_primitives_compile() {
+fn all_14_kit_components_and_layout_primitives_compile() {
     let src = r#"
 <template>
   <NanaFrame>
@@ -760,6 +760,7 @@ defineMeta({ name: { "en-US": "Extras" }, default_size: [320, 120] });
     for (bad, needle) in [
         (src.replace(r#"anchor="top_right""#, r#"anchor="nowhere""#), "<Decor>"),
         (src.replace(r#"shader="aurora" "#, ""), "<Shader>"),
+        (src.replace(r#":texture0="media.cover""#, r#":texture2="media.cover""#), "`:texture0` or `:texture1`"),
         (src.replace(r#" name="badge""#, ""), "<Component>"),
     ] {
         let errs = compile_sfc("bad.vue", &bad).unwrap_err();

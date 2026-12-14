@@ -694,10 +694,6 @@ pub enum PackageMsg {
         id: String,
         command: String,
     },
-    PluginInput {
-        id: String,
-        event: serde_json::Value,
-    },
     PluginResult {
         id: String,
         generation: u64,

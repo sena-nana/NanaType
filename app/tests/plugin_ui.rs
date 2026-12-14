@@ -383,3 +383,80 @@ fn in_process_js_sandbox_runs_counter_plugin_events() {
         Some(&PluginBindingValue::Number(0.0))
     );
 }
+
+#[test]
+fn clicking_plugin_badge_dispatches_plugin_command() {
+    let compiled = compile_sfc_with_policy(
+        "templates/counter.vue",
+        include_str!("../../docs/examples/counter-plugin/templates/counter.vue"),
+        ScriptPolicy::AllowRuntime,
+    )
+    .unwrap();
+    let ScriptArtifact::Module { source, .. } = compiled.script else {
+        panic!("expected runtime module");
+    };
+    let mut vm = JsSandbox::new(&source).unwrap();
+    let root = Ui::new(
+        Arc::new(Default::default()),
+        Arc::new(Default::default()),
+        Locale::ZhCn,
+    );
+    let first = vm.take_initial_dispatch().unwrap().update;
+    apply_update(root, "example.counter", first);
+
+    let input = SceneInput {
+        stage: *root,
+        skin: root.skin.get(),
+        template: Arc::new(compiled.spec),
+        params: Arc::new(BTreeMap::new()),
+        urls: root.asset_urls.get(),
+        media: root.media_scene,
+        lyrics: root.lyrics_scene,
+        display: root.display,
+        history: root.history,
+        partner: root.partner_scene,
+        size: signal([280.0, 140.0]),
+        single_line: signal(false),
+        is_vertical: signal(false),
+        dialogue_source: nanatype::ui::dialogue::Source::Display,
+        script_package: Some("example.counter".into()),
+    };
+    let mut session = common::session()
+        .themed(false)
+        .mount(320, 180, move || render_scene(input.clone()));
+    session.set_clear(Some([0.; 4]));
+    common::settle(&mut session);
+
+    let dump = session.accessibility_dump();
+    let reset_text = dump
+        .iter()
+        .find(|n| n.label.as_deref() == Some("Reset") && n.bounds.width > 0.0)
+        .unwrap_or_else(|| panic!("missing Reset text node in {dump:#?}"));
+    let reset_btn = dump
+        .iter()
+        .find(|n| n.role == "button" && n.bounds.width > 0.0)
+        .unwrap_or_else(|| panic!("missing accessible button node for ClickableAction in {dump:#?}"));
+    // The accessible button wraps the badge containing "Reset".
+    assert!(
+        reset_btn.bounds.x <= reset_text.bounds.x + 1.0
+            && reset_btn.bounds.y <= reset_text.bounds.y + 1.0
+            && reset_btn.bounds.x + reset_btn.bounds.width >= reset_text.bounds.x + reset_text.bounds.width - 1.0
+            && reset_btn.bounds.y + reset_btn.bounds.height >= reset_text.bounds.y + reset_text.bounds.height - 1.0,
+        "button {:?} should contain Reset text {:?}",
+        reset_btn.bounds,
+        reset_text.bounds
+    );
+
+    let _ = common::take_msgs(&mut session);
+    common::click_node(&mut session, reset_btn);
+    let msgs = common::take_msgs(&mut session);
+    assert!(
+        msgs.iter().any(|m| matches!(
+            m,
+            nanatype::msg::Msg::Package(nanatype::msg::PackageMsg::PluginCommand { id, command })
+                if id == "example.counter" && command == "reset"
+        )),
+        "expected PluginCommand(example.counter, reset), got {} messages",
+        msgs.len()
+    );
+}

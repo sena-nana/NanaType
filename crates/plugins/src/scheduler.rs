@@ -238,26 +238,6 @@ impl PluginScheduler {
         self.broadcast(serde_json::json!({ "type": "tick" }))
     }
 
-    /// Push updated host snapshots (`data_snapshot` event) to a running plugin.
-    pub fn deliver_snapshots(
-        &self,
-        id: &str,
-        snapshots: BTreeMap<String, serde_json::Value>,
-    ) -> Result<(), EventError> {
-        let handle = {
-            let map = self.slots.lock().unwrap_or_else(|e| e.into_inner());
-            map.get(id).cloned().ok_or(EventError::Stopped)?
-        };
-        self.enqueue_bypass_mask(
-            id,
-            &handle,
-            serde_json::json!({
-                "type": "data_snapshot",
-                "snapshots": snapshots,
-            }),
-        )
-    }
-
     fn enqueue_for_handle(
         &self,
         id: &str,

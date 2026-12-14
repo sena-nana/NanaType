@@ -545,10 +545,47 @@ import = [
     "nana_canvas",
 ]
 
-[design_system.motion]
-entrance = "fade"
-entrance_ms = 220
-transition_ms = 520
+[[history.decor]]
+anchor = "top_left"
+inset = [4.0, 4.0, 4.0, 4.0]
+size = [16.0, 16.0]
+motif = "paper"
+color = "#6e6a62"
+opacity = 0.08
+layer = "below"
+
+[[history.decor]]
+anchor = "top_left"
+offset = [-5.0, -5.0]
+size = [16.0, 16.0]
+text = "印"
+color = "#b0302a"
+text_color = "#fbfaf6"
+text_size = 11.0
+font = "name"
+radius = 2.0
+rotate = -6.0
+layer = "above"
+
+[[history.decor]]
+anchor = "bottom_left"
+offset = [8.0, -4.0]
+size = ["40%", 3.0]
+color = "#1e1e1e"
+gradient = { kind = "linear", angle = 90.0, stops = [[0.0, "#1e1e1e99"], [1.0, "#1e1e1e00"]] }
+radius = 2.0
+layer = "below"
+
+[[history.decor]]
+anchor = "right"
+offset = [-10.0, 0.0]
+size = ["24%", "92%"]
+opacity = 0.18
+layer = "below"
+image = "bamboo.png"
+
+[design_system]
+motion = { entrance = "fade", entrance_ms = 220, transition_ms = 520 }
 
 [design_system.palette]
 accent = "#b0302a"
@@ -560,6 +597,9 @@ surface_subtle = "#f2e2de"
 text = "#1e1e1e"
 text_muted = "#6e6a62"
 text_on_accent = "#ffffff"
+success = "#157347"
+warning = "#8c4f00"
+danger = "#b42318"
 
 [design_system.spacing]
 lg = 32.0
@@ -572,239 +612,15 @@ xl = 48.0
 xs = 4.0
 
 [design_system.surfaces.card]
-border_color = "#b0302a60"
+border_color = "#1e1e1e33"
 border_style = "solid"
-border_width = 0.0
+border_width = 1.0
 color = "#f6f4eef8"
 glow_blur = 0.0
 inner_border_width = 0.0
-padding = [
-    0.0,
-    2.0,
-    0.0,
-    2.0,
-]
-radius = 0.0
+padding = [12.0, 8.0, 12.0, 8.0]
+radius = 4.0
 shadows = []
-
-[design_system.surfaces.fill]
-border_color = "#00000000"
-border_style = "solid"
-border_width = 0.0
-color = "accent"
-glow_blur = 0.0
-inner_border_width = 0.0
-padding = [
-    0.0,
-    0.0,
-    0.0,
-    0.0,
-]
-radius = 999.0
-shadows = []
-
-[design_system.surfaces.panel]
-border_color = "#1e1e1e1a"
-border_style = "solid"
-border_width = 0.800000011920929
-color = "#f6f4eef8"
-glow_blur = 0.0
-inner_border_width = 0.0
-padding = [
-    14.0,
-    14.0,
-    14.0,
-    18.0,
-]
-radius = 1.0
-shadows = []
-
-[design_system.surfaces.pill]
-border_color = "border"
-border_style = "solid"
-border_width = 0.0
-color = "#00000000"
-glow_blur = 0.0
-inner_border_width = 0.0
-padding = [
-    0.0,
-    1.0,
-    0.0,
-    1.0,
-]
-radius = 0.0
-shadows = []
-
-[design_system.surfaces.primary]
-border_color = "#86775e00"
-border_style = "solid"
-border_width = 0.0
-color = "#fbfaf6"
-glow_blur = 12.0
-inner_border_width = 0.0
-padding = [
-    36.0,
-    46.0,
-    120.0,
-    24.0,
-]
-radius = 2.0
-
-[design_system.surfaces.primary.frame]
-fill = true
-image = "still.png"
-layout_inset = false
-repeat = false
-scale = 1.0
-slice = [
-    16,
-    16,
-    30,
-    40,
-]
-
-[[design_system.surfaces.primary.shadows]]
-blur = 8.0
-color = "#1e1e1e1f"
-dx = 0.0
-dy = 2.0
-inset = false
-spread = 0.0
-
-[design_system.surfaces.track]
-border_color = "#00000000"
-border_style = "solid"
-border_width = 0.0
-color = "surface_subtle"
-glow_blur = 0.0
-inner_border_width = 0.0
-padding = [
-    0.0,
-    0.0,
-    0.0,
-    0.0,
-]
-radius = 999.0
-shadows = []
-
-[design_system.typography.body]
-align = "start"
-color = "#1e1e1e"
-font = "body"
-letter_spacing = 0.0
-line_height = 1.399999976158142
-opacity = 1.0
-size = 32.0
-
-[design_system.typography.caption]
-color = "#6e6a62"
-font = "body"
-letter_spacing = 0.0
-line_height = 1.350000023841858
-opacity = 1.0
-size = 16.0
-
-[design_system.typography.heading]
-align = "start"
-color = "#1e1e1e"
-font = "name"
-letter_spacing = 0.0
-line_height = 1.2999999523162842
-opacity = 1.0
-size = 20.0
-
-[design_system.typography.meta]
-color = "#6e6a62"
-font = "accent"
-letter_spacing = 0.0
-line_height = 1.25
-opacity = 1.0
-size = 11.0
-
-# ── Skin Kit 组件装饰（各窗口共用的装饰位，见 docs/skins.md「组件装饰约定」）
-
-[design_system.surfaces.fill.gradient]
-kind = "linear"
-angle = 90.0
-stops = [[0.0, "#1e1e1e"], [1.0, "#6e6a62"]]
-
-[[design_system.surfaces.primary.decor]]
-anchor = "top_left"
-inset = [4.0, 4.0, 4.0, 4.0]
-size = [16.0, 16.0]
-motif = "paper"
-color = "#6e6a62"
-opacity = 0.08
-layer = "below"
-
-[[design_system.surfaces.primary.decor]]
-anchor = "top_left"
-offset = [-5.0, -5.0]
-size = [16.0, 16.0]
-text = "印"
-color = "#b0302a"
-text_color = "#fbfaf6"
-text_size = 11.0
-font = "name"
-radius = 2.0
-rotate = -6.0
-layer = "above"
-
-[[design_system.surfaces.primary.decor]]
-anchor = "bottom_left"
-offset = [8.0, -4.0]
-size = ["40%", 3.0]
-color = "#1e1e1e"
-gradient = { kind = "linear", angle = 90.0, stops = [[0.0, "#1e1e1e99"], [1.0, "#1e1e1e00"]] }
-radius = 2.0
-layer = "below"
-
-[[design_system.surfaces.primary.decor]]
-anchor = "right"
-offset = [-10.0, 0.0]
-size = ["24%", "92%"]
-opacity = 0.18
-layer = "below"
-image = "bamboo.png"
-
-[[design_system.surfaces.panel.decor]]
-anchor = "top_left"
-inset = [4.0, 4.0, 4.0, 4.0]
-size = [16.0, 16.0]
-motif = "paper"
-color = "#6e6a62"
-opacity = 0.08
-layer = "below"
-
-[[design_system.surfaces.panel.decor]]
-anchor = "top_left"
-offset = [-5.0, -5.0]
-size = [16.0, 16.0]
-text = "印"
-color = "#b0302a"
-text_color = "#fbfaf6"
-text_size = 11.0
-font = "name"
-radius = 2.0
-rotate = -6.0
-layer = "above"
-
-[[design_system.surfaces.panel.decor]]
-anchor = "bottom_left"
-offset = [8.0, -4.0]
-size = ["40%", 3.0]
-color = "#1e1e1e"
-gradient = { kind = "linear", angle = 90.0, stops = [[0.0, "#1e1e1e99"], [1.0, "#1e1e1e00"]] }
-radius = 2.0
-layer = "below"
-
-[[design_system.surfaces.panel.decor]]
-anchor = "right"
-offset = [-10.0, 0.0]
-size = ["24%", "92%"]
-opacity = 0.18
-layer = "below"
-image = "bamboo.png"
 
 [[design_system.surfaces.card.decor]]
 anchor = "left"
@@ -814,7 +630,30 @@ color = "#b0302a"
 radius = 1.5
 layer = "above"
 
-[[history.decor]]
+[design_system.surfaces.fill]
+border_color = "#00000000"
+border_style = "solid"
+border_width = 0.0
+color = "accent"
+glow_blur = 0.0
+inner_border_width = 0.0
+padding = [0.0, 0.0, 0.0, 0.0]
+radius = 999.0
+shadows = []
+gradient = { kind = "linear", angle = 90.0, stops = [[0.0, "#1e1e1e"], [1.0, "#6e6a62"]] }
+
+[design_system.surfaces.panel]
+border_color = "#b0302a88"
+border_style = "solid"
+border_width = 1.2
+color = "#f6f4eef8"
+glow_blur = 0.0
+inner_border_width = 0.0
+padding = [18.0, 14.0, 18.0, 14.0]
+radius = 4.0
+shadows = []
+
+[[design_system.surfaces.panel.decor]]
 anchor = "top_left"
 inset = [4.0, 4.0, 4.0, 4.0]
 size = [16.0, 16.0]
@@ -823,7 +662,7 @@ color = "#6e6a62"
 opacity = 0.08
 layer = "below"
 
-[[history.decor]]
+[[design_system.surfaces.panel.decor]]
 anchor = "top_left"
 offset = [-5.0, -5.0]
 size = [16.0, 16.0]
@@ -836,7 +675,7 @@ radius = 2.0
 rotate = -6.0
 layer = "above"
 
-[[history.decor]]
+[[design_system.surfaces.panel.decor]]
 anchor = "bottom_left"
 offset = [8.0, -4.0]
 size = ["40%", 3.0]
@@ -845,7 +684,7 @@ gradient = { kind = "linear", angle = 90.0, stops = [[0.0, "#1e1e1e99"], [1.0, "
 radius = 2.0
 layer = "below"
 
-[[history.decor]]
+[[design_system.surfaces.panel.decor]]
 anchor = "right"
 offset = [-10.0, 0.0]
 size = ["24%", "92%"]
@@ -853,7 +692,108 @@ opacity = 0.18
 layer = "below"
 image = "bamboo.png"
 
-[components.nana_alert.surface]
+[design_system.surfaces.pill]
+border_color = "#b0302a66"
+border_style = "solid"
+border_width = 1.0
+color = "#f0ede4"
+glow_blur = 0.0
+inner_border_width = 0.0
+padding = [8.0, 3.0, 8.0, 3.0]
+radius = 3.0
+shadows = []
+
+[design_system.surfaces.primary]
+border_color = "#b0302a88"
+border_style = "solid"
+border_width = 1.2
+color = "#fbfaf6"
+glow_blur = 12.0
+inner_border_width = 0.0
+padding = [18.0, 14.0, 18.0, 14.0]
+radius = 4.0
+
+[[design_system.surfaces.primary.shadows]]
+blur = 8.0
+color = "#1e1e1e1f"
+dx = 0.0
+dy = 2.0
+inset = false
+spread = 0.0
+
+[[design_system.surfaces.primary.decor]]
+anchor = "top_left"
+inset = [4.0, 4.0, 4.0, 4.0]
+size = [16.0, 16.0]
+motif = "paper"
+color = "#6e6a62"
+opacity = 0.08
+layer = "below"
+
+[[design_system.surfaces.primary.decor]]
+anchor = "top_left"
+offset = [-5.0, -5.0]
+size = [16.0, 16.0]
+text = "印"
+color = "#b0302a"
+text_color = "#fbfaf6"
+text_size = 11.0
+font = "name"
+radius = 2.0
+rotate = -6.0
+layer = "above"
+
+[[design_system.surfaces.primary.decor]]
+anchor = "bottom_left"
+offset = [8.0, -4.0]
+size = ["40%", 3.0]
+color = "#1e1e1e"
+gradient = { kind = "linear", angle = 90.0, stops = [[0.0, "#1e1e1e99"], [1.0, "#1e1e1e00"]] }
+radius = 2.0
+layer = "below"
+
+[[design_system.surfaces.primary.decor]]
+anchor = "right"
+offset = [-10.0, 0.0]
+size = ["24%", "92%"]
+opacity = 0.18
+layer = "below"
+image = "bamboo.png"
+
+[design_system.surfaces.track]
+border_color = "#00000000"
+border_style = "solid"
+border_width = 0.0
+color = "#c2c1beeb"
+glow_blur = 0.0
+inner_border_width = 0.0
+padding = [0.0, 0.0, 0.0, 0.0]
+radius = 999.0
+shadows = []
+
+[design_system.typography]
+caption = { color = "#6e6a62", font = "body", letter_spacing = 0.0, line_height = 1.35, opacity = 1.0, size = 16.0 }
+meta = { color = "#6e6a62", font = "accent", letter_spacing = 0.0, line_height = 1.25, opacity = 1.0, size = 11.0 }
+
+[design_system.typography.body]
+align = "start"
+color = "#1e1e1e"
+font = "body"
+letter_spacing = 0.0
+line_height = 1.4
+opacity = 1.0
+size = 32.0
+
+[design_system.typography.heading]
+align = "start"
+color = "#1e1e1e"
+font = "name"
+letter_spacing = 0.0
+line_height = 1.3
+opacity = 1.0
+size = 20.0
+
+# ── Skin Kit 组件装饰（各窗口共用的装饰位，见 docs/skins.md「组件装饰约定」）
 
 [[components.nana_alert.surface.decor]]
 anchor = "top_left"
@@ -885,8 +825,6 @@ opacity = 0.22
 layer = "below"
 image = "bamboo.png"
 
-[components.nana_header.surface]
-
 [[components.nana_header.surface.decor]]
 anchor = "bottom_left"
 offset = [0.0, 0.0]
@@ -894,6 +832,9 @@ size = [22.0, 2.0]
 color = "#b0302a"
 radius = 1.0
 layer = "above"
+
+[components.nana_divider]
+layout = { min_height = 1.0 }
 
 [components.nana_divider.surface]
 color = "#1e1e1e66"
@@ -913,21 +854,56 @@ text_color = "#b0302a"
 text_size = 9.0
 font = "accent"
 
-[components.nana_divider.layout]
-min_height = 1.0
-
-[components.nana_avatar.surface]
-color = "accent"
-border_color = "#1e1e1e40"
-border_width = 1.0
-radius = 999.0
+[components.nana_avatar]
+surface = { color = "accent", border_color = "#1e1e1e40", border_width = 1.0, radius = 999.0 }
 
 [components.nana_badge.surface]
 
-[components.nana_badge.body.style]
-font = "body"
-color = "#1e1e1e"
-size = 16.0
-line_height = 1.2
-letter_spacing = 0.0
-opacity = 1.0
+[components.nana_badge.body]
+style = { font = "body", color = "#1e1e1e", size = 13.0, line_height = 1.2, letter_spacing = 0.0, opacity = 1.0 }
+
+[components.nana_list_item]
+layout = { padding = [12.0, 8.0, 12.0, 8.0], gap = 10.0, item_gap = 4.0 }
+
+[components.nana_list_item.surface]
+color = "#f6f4eef8"
+border_color = "#1e1e1e33"
+border_width = 1.0
+radius = 4.0
+padding = [12.0, 8.0, 12.0, 8.0]
+
+[[components.nana_list_item.surface.decor]]
+anchor = "left"
+offset = [0.0, 0.0]
+size = [2.0, "64%"]
+color = "#b0302a"
+radius = 0.0
+layer = "above"
+
+[components.nana_stat]
+layout = { padding = [12.0, 10.0, 12.0, 10.0], gap = 4.0, item_gap = 6.0 }
+
+[components.nana_stat.surface]
+color = "#f6f4eef8"
+border_color = "#1e1e1e33"
+border_width = 1.0
+radius = 4.0
+padding = [12.0, 10.0, 12.0, 10.0]
+
+[[components.nana_stat.surface.decor]]
+anchor = "top"
+offset = [0.0, 0.0]
+size = ["46%", 2.0]
+color = "#b0302a"
+radius = 1.0
+layer = "above"
+
+[components.nana_stat.heading]
+style = { font = "name", color = "#1e1e1e", size = 20.0, line_height = 1.2, opacity = 1.0 }
+
+[components.nana_stat.meta]
+style = { font = "accent", color = "#6e6a62", size = 12.0, line_height = 1.25, opacity = 1.0 }
+
+[components.nana_canvas]
+surface = { color = "#f0ded9eb", border_color = "#1e1e1e33", border_width = 1.0, radius = 4.0, padding = [4.0, 4.0, 4.0, 4.0] }
+layout = { padding = [4.0, 4.0, 4.0, 4.0], gap = 0.0 }

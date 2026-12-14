@@ -430,10 +430,8 @@ import = [
     "nana_canvas",
 ]
 
-[design_system.motion]
-entrance = "none"
-entrance_ms = 0
-transition_ms = 120
+[design_system]
+motion = { entrance = "none", entrance_ms = 0, transition_ms = 120 }
 
 [design_system.palette]
 accent = "#ffd45c"
@@ -444,7 +442,10 @@ surface_alt = "#14257ee6"
 surface_subtle = "#303f8d"
 text = "#ffffff"
 text_muted = "#c6d0ff"
-text_on_accent = "#18181c"
+text_on_accent = "#0f1014"
+success = "#4ade80"
+warning = "#fbbf24"
+danger = "#f87171"
 
 [design_system.spacing]
 lg = 32.0
@@ -453,7 +454,7 @@ radius_lg = 12.0
 radius_md = 8.0
 radius_sm = 4.0
 sm = 8.0
-xl = 47.599998474121094
+xl = 47.6
 xs = 4.0
 
 [design_system.surfaces.card]
@@ -463,32 +464,9 @@ border_width = 2.0
 color = "#14257ee6"
 glow_blur = 0.0
 inner_border_width = 0.0
-padding = [
-    12.0,
-    8.0,
-    12.0,
-    8.0,
-]
+padding = [12.0, 8.0, 12.0, 8.0]
 radius = 6.0
-
-[design_system.surfaces.card.gradient]
-angle = 180.0
-center = [
-    50.0,
-    50.0,
-]
-circle = false
-kind = "linear"
-stops = [
-    [
-    0.0,
-    "#2a3fb8e6",
-],
-    [
-    1.0,
-    "#14257ee6",
-],
-]
+gradient = { angle = 180.0, center = [50.0, 50.0], circle = false, kind = "linear", stops = [[0.0, "#2a3fb8e6"], [1.0, "#14257ee6"]] }
 
 [[design_system.surfaces.card.shadows]]
 blur = 0.0
@@ -498,6 +476,14 @@ dy = 0.0
 inset = false
 spread = 2.0
 
+[[design_system.surfaces.card.decor]]
+anchor = "left"
+offset = [0.0, 0.0]
+size = [3.0, "62%"]
+color = "#ffd45c"
+radius = 1.5
+layer = "above"
+
 [design_system.surfaces.fill]
 border_color = "#00000000"
 border_style = "solid"
@@ -505,14 +491,10 @@ border_width = 0.0
 color = "accent"
 glow_blur = 0.0
 inner_border_width = 0.0
-padding = [
-    0.0,
-    0.0,
-    0.0,
-    0.0,
-]
+padding = [0.0, 0.0, 0.0, 0.0]
 radius = 999.0
 shadows = []
+gradient = { kind = "linear", angle = 90.0, stops = [[0.0, "#ffb92e"], [1.0, "#ffe28a"]] }
 
 [design_system.surfaces.panel]
 border_color = "#ffffff"
@@ -521,39 +503,64 @@ border_width = 3.0
 color = "#14257e"
 glow_blur = 12.0
 inner_border_width = 0.0
-padding = [
-    34.0,
-    30.0,
-    40.0,
-    22.0,
-]
+padding = [16.0, 12.0, 16.0, 12.0]
 radius = 8.0
 shadows = []
+gradient = { angle = 180.0, center = [50.0, 50.0], circle = false, kind = "linear", stops = [[0.0, "#2a3fb8"], [1.0, "#14257e"]] }
+shadow = { blur = 6.0, color = "#050a3373", dx = 0.0, dy = 3.0 }
 
-[design_system.surfaces.panel.gradient]
-angle = 180.0
-center = [
-    50.0,
-    50.0,
-]
-circle = false
-kind = "linear"
-stops = [
-    [
-    0.0,
-    "#2a3fb8",
-],
-    [
-    1.0,
-    "#14257e",
-],
-]
+[[design_system.surfaces.panel.decor]]
+anchor = "top_left"
+inset = [4.0, 4.0, 4.0, 4.0]
+size = [16.0, 16.0]
+border_color = "#ffffffcc"
+border_width = 1.0
+border_style = "solid"
+layer = "below"
+radius = 5.0
 
-[design_system.surfaces.panel.shadow]
-blur = 6.0
-color = "#050a3373"
-dx = 0.0
-dy = 3.0
+[[design_system.surfaces.panel.decor]]
+anchor = "top"
+offset = [0.0, -8.0]
+size = [16.0, 16.0]
+layer = "above"
+text = "◆"
+text_color = "#ffd45c"
+text_size = 12.0
+font = "accent"
+
+[[design_system.surfaces.panel.decor]]
+anchor = "top_left"
+offset = [3.0, 3.0]
+size = [7.0, 7.0]
+text = "✚"
+text_color = "#ffffff99"
+text_size = 7.0
+font = "accent"
+opacity = 1.0
+layer = "above"
+
+[[design_system.surfaces.panel.decor]]
+anchor = "bottom_right"
+offset = [-3.0, -3.0]
+size = [7.0, 7.0]
+text = "✚"
+text_color = "#ffffff99"
+text_size = 7.0
+font = "accent"
+opacity = 1.0
+layer = "above"
+
+[[design_system.surfaces.panel.decor]]
+anchor = "bottom_right"
+offset = [-5.0, -3.0]
+size = [7.0, 7.0]
+text = "▼"
+text_color = "#ffd45c"
+text_size = 7.0
+font = "accent"
+layer = "above"
+opacity = 0.9
 
 [design_system.surfaces.pill]
 border_color = "#c6d0ff"
@@ -562,32 +569,9 @@ border_width = 2.0
 color = "#14257e"
 glow_blur = 0.0
 inner_border_width = 0.0
-padding = [
-    10.0,
-    3.0,
-    10.0,
-    3.0,
-]
+padding = [10.0, 3.0, 10.0, 3.0]
 radius = 3.0
-
-[design_system.surfaces.pill.gradient]
-angle = 180.0
-center = [
-    50.0,
-    50.0,
-]
-circle = false
-kind = "linear"
-stops = [
-    [
-    0.0,
-    "#2a3fb8",
-],
-    [
-    1.0,
-    "#14257e",
-],
-]
+gradient = { angle = 180.0, center = [50.0, 50.0], circle = false, kind = "linear", stops = [[0.0, "#2a3fb8"], [1.0, "#14257e"]] }
 
 [[design_system.surfaces.pill.shadows]]
 blur = 0.0
@@ -620,55 +604,79 @@ border_width = 3.0
 color = "#14257e"
 glow_blur = 12.0
 inner_border_width = 0.0
-padding = [
-    34.0,
-    30.0,
-    40.0,
-    22.0,
-]
+padding = [16.0, 12.0, 16.0, 12.0]
 radius = 8.0
 shadows = []
+gradient = { angle = 180.0, center = [50.0, 50.0], circle = false, kind = "linear", stops = [[0.0, "#2a3fb8"], [1.0, "#14257e"]] }
+shadow = { blur = 6.0, color = "#050a3373", dx = 0.0, dy = 3.0 }
 
-[design_system.surfaces.primary.gradient]
-angle = 180.0
-center = [
-    50.0,
-    50.0,
-]
-circle = false
-kind = "linear"
-stops = [
-    [
-    0.0,
-    "#2a3fb8",
-],
-    [
-    1.0,
-    "#14257e",
-],
-]
+[[design_system.surfaces.primary.decor]]
+anchor = "top_left"
+inset = [4.0, 4.0, 4.0, 4.0]
+size = [16.0, 16.0]
+border_color = "#ffffffcc"
+border_width = 1.0
+border_style = "solid"
+layer = "below"
+radius = 5.0
 
-[design_system.surfaces.primary.shadow]
-blur = 6.0
-color = "#050a3373"
-dx = 0.0
-dy = 3.0
+[[design_system.surfaces.primary.decor]]
+anchor = "top"
+offset = [0.0, -8.0]
+size = [16.0, 16.0]
+layer = "above"
+text = "◆"
+text_color = "#ffd45c"
+text_size = 12.0
+font = "accent"
+
+[[design_system.surfaces.primary.decor]]
+anchor = "top_left"
+offset = [3.0, 3.0]
+size = [7.0, 7.0]
+text = "✚"
+text_color = "#ffffff99"
+text_size = 7.0
+font = "accent"
+opacity = 1.0
+layer = "above"
+
+[[design_system.surfaces.primary.decor]]
+anchor = "bottom_right"
+offset = [-3.0, -3.0]
+size = [7.0, 7.0]
+text = "✚"
+text_color = "#ffffff99"
+text_size = 7.0
+font = "accent"
+opacity = 1.0
+layer = "above"
+
+[[design_system.surfaces.primary.decor]]
+anchor = "bottom_right"
+offset = [-5.0, -3.0]
+size = [7.0, 7.0]
+text = "▼"
+text_color = "#ffd45c"
+text_size = 7.0
+font = "accent"
+layer = "above"
+opacity = 0.9
 
 [design_system.surfaces.track]
 border_color = "#00000000"
 border_style = "solid"
 border_width = 0.0
-color = "surface_subtle"
+color = "#48559ae6"
 glow_blur = 0.0
 inner_border_width = 0.0
-padding = [
-    0.0,
-    0.0,
-    0.0,
-    0.0,
-]
+padding = [0.0, 0.0, 0.0, 0.0]
 radius = 999.0
 shadows = []
+
+[design_system.typography]
+caption = { color = "#c6d0ff", font = "body", letter_spacing = 0.0, line_height = 1.35, opacity = 0.8, size = 12.0 }
+meta = { color = "#c6d0ff", font = "accent", letter_spacing = 0.0, line_height = 1.25, opacity = 1.0, size = 12.0 }
 
 [design_system.typography.body]
 align = "start"
@@ -678,166 +686,19 @@ letter_spacing = 0.0
 line_height = 1.5
 opacity = 1.0
 size = 24.0
-
-[design_system.typography.body.shadow]
-blur = 0.0
-color = "#10206e"
-dx = 2.0
-dy = 2.0
-
-[design_system.typography.caption]
-color = "#c6d0ff"
-font = "body"
-letter_spacing = 0.0
-line_height = 1.350000023841858
-opacity = 0.800000011920929
-size = 12.0
+shadow = { blur = 0.0, color = "#10206e", dx = 2.0, dy = 2.0 }
 
 [design_system.typography.heading]
 align = "start"
 color = "#ffd45c"
 font = "name"
 letter_spacing = 0.0
-line_height = 1.2999999523162842
+line_height = 1.3
 opacity = 1.0
 size = 24.0
-
-[design_system.typography.heading.shadow]
-blur = 0.0
-color = "#10206e"
-dx = 2.0
-dy = 2.0
-
-[design_system.typography.meta]
-color = "#c6d0ff"
-font = "accent"
-letter_spacing = 0.0
-line_height = 1.25
-opacity = 1.0
-size = 12.0
+shadow = { blur = 0.0, color = "#10206e", dx = 2.0, dy = 2.0 }
 
 # ── Skin Kit 组件装饰（各窗口共用的装饰位，见 docs/skins.md「组件装饰约定」）
-
-[design_system.surfaces.fill.gradient]
-kind = "linear"
-angle = 90.0
-stops = [[0.0, "#ffb92e"], [1.0, "#ffe28a"]]
-
-[[design_system.surfaces.primary.decor]]
-anchor = "top_left"
-inset = [4.0, 4.0, 4.0, 4.0]
-size = [16.0, 16.0]
-border_color = "#ffffffcc"
-border_width = 1.0
-border_style = "solid"
-layer = "below"
-radius = 5.0
-
-[[design_system.surfaces.primary.decor]]
-anchor = "top"
-offset = [0.0, -8.0]
-size = [16.0, 16.0]
-layer = "above"
-text = "◆"
-text_color = "#ffd45c"
-text_size = 12.0
-font = "accent"
-
-[[design_system.surfaces.primary.decor]]
-anchor = "top_left"
-offset = [3.0, 3.0]
-size = [7.0, 7.0]
-text = "✚"
-text_color = "#ffffff99"
-text_size = 7.0
-font = "accent"
-opacity = 1.0
-layer = "above"
-
-[[design_system.surfaces.primary.decor]]
-anchor = "bottom_right"
-offset = [-3.0, -3.0]
-size = [7.0, 7.0]
-text = "✚"
-text_color = "#ffffff99"
-text_size = 7.0
-font = "accent"
-opacity = 1.0
-layer = "above"
-
-[[design_system.surfaces.primary.decor]]
-anchor = "bottom_right"
-offset = [-5.0, -3.0]
-size = [7.0, 7.0]
-text = "▼"
-text_color = "#ffd45c"
-text_size = 7.0
-font = "accent"
-layer = "above"
-opacity = 0.9
-
-[[design_system.surfaces.panel.decor]]
-anchor = "top_left"
-inset = [4.0, 4.0, 4.0, 4.0]
-size = [16.0, 16.0]
-border_color = "#ffffffcc"
-border_width = 1.0
-border_style = "solid"
-layer = "below"
-radius = 5.0
-
-[[design_system.surfaces.panel.decor]]
-anchor = "top"
-offset = [0.0, -8.0]
-size = [16.0, 16.0]
-layer = "above"
-text = "◆"
-text_color = "#ffd45c"
-text_size = 12.0
-font = "accent"
-
-[[design_system.surfaces.panel.decor]]
-anchor = "top_left"
-offset = [3.0, 3.0]
-size = [7.0, 7.0]
-text = "✚"
-text_color = "#ffffff99"
-text_size = 7.0
-font = "accent"
-opacity = 1.0
-layer = "above"
-
-[[design_system.surfaces.panel.decor]]
-anchor = "bottom_right"
-offset = [-3.0, -3.0]
-size = [7.0, 7.0]
-text = "✚"
-text_color = "#ffffff99"
-text_size = 7.0
-font = "accent"
-opacity = 1.0
-layer = "above"
-
-[[design_system.surfaces.panel.decor]]
-anchor = "bottom_right"
-offset = [-5.0, -3.0]
-size = [7.0, 7.0]
-text = "▼"
-text_color = "#ffd45c"
-text_size = 7.0
-font = "accent"
-layer = "above"
-opacity = 0.9
-
-[[design_system.surfaces.card.decor]]
-anchor = "left"
-offset = [0.0, 0.0]
-size = [3.0, "62%"]
-color = "#ffd45c"
-radius = 1.5
-layer = "above"
-
-[components.nana_alert.surface]
 
 [[components.nana_alert.surface.decor]]
 anchor = "top_left"
@@ -859,8 +720,6 @@ text_color = "#ffd45c"
 text_size = 11.0
 font = "accent"
 
-[components.nana_header.surface]
-
 [[components.nana_header.surface.decor]]
 anchor = "bottom_left"
 offset = [0.0, 0.0]
@@ -868,6 +727,9 @@ size = [22.0, 2.0]
 color = "#ffd45c"
 radius = 1.0
 layer = "above"
+
+[components.nana_divider]
+layout = { min_height = 1.0 }
 
 [components.nana_divider.surface]
 color = "#ffffffaa"
@@ -887,21 +749,56 @@ text_color = "#ffd45c"
 text_size = 8.0
 font = "accent"
 
-[components.nana_divider.layout]
-min_height = 1.0
-
-[components.nana_avatar.surface]
-color = "accent"
-border_color = "#ffffff"
-border_width = 2.0
-radius = 999.0
+[components.nana_avatar]
+surface = { color = "accent", border_color = "#ffffff", border_width = 2.0, radius = 999.0 }
 
 [components.nana_badge.surface]
 
-[components.nana_badge.body.style]
-font = "body"
+[components.nana_badge.body]
+style = { font = "body", color = "#ffd45c", size = 12.0, line_height = 1.2, letter_spacing = 0.0, opacity = 1.0 }
+
+[components.nana_list_item]
+layout = { padding = [12.0, 8.0, 12.0, 8.0], gap = 10.0, item_gap = 4.0 }
+
+[components.nana_list_item.surface]
+color = "#14257ee6"
+border_color = "#c6d0ff"
+border_width = 2.0
+radius = 4.0
+padding = [12.0, 8.0, 12.0, 8.0]
+
+[[components.nana_list_item.surface.decor]]
+anchor = "left"
+offset = [3.0, 0.0]
+size = [4.0, 4.0]
 color = "#ffd45c"
-size = 12.0
-line_height = 1.2
-letter_spacing = 0.0
-opacity = 1.0
+radius = 1.0
+layer = "above"
+
+[components.nana_stat]
+layout = { padding = [12.0, 10.0, 12.0, 10.0], gap = 4.0, item_gap = 6.0 }
+
+[components.nana_stat.surface]
+color = "#14257ee6"
+border_color = "#c6d0ff"
+border_width = 2.0
+radius = 6.0
+padding = [12.0, 10.0, 12.0, 10.0]
+
+[[components.nana_stat.surface.decor]]
+anchor = "top"
+offset = [0.0, 0.0]
+size = ["46%", 2.0]
+color = "#ffd45c"
+radius = 0.0
+layer = "above"
+
+[components.nana_stat.heading]
+style = { font = "accent", color = "#ffd45c", size = 20.0, line_height = 1.2, opacity = 1.0 }
+
+[components.nana_stat.meta]
+style = { font = "accent", color = "#c6d0ff", size = 12.0, line_height = 1.25, opacity = 1.0 }
+
+[components.nana_canvas]
+surface = { color = "#0e1b5beb", border_color = "#c6d0ff", border_width = 1.0, radius = 6.0, padding = [4.0, 4.0, 4.0, 4.0] }
+layout = { padding = [4.0, 4.0, 4.0, 4.0], gap = 0.0 }

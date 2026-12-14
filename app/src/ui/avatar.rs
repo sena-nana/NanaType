@@ -22,6 +22,23 @@ pub fn asset_avatar(
     size: f32,
     accent: [f32; 4],
 ) -> AnyView {
+    let lum = 0.2126 * accent[0] + 0.7152 * accent[1] + 0.0722 * accent[2];
+    let fg = if lum > 0.42 {
+        [24.0 / 255.0, 24.0 / 255.0, 28.0 / 255.0, 1.0]
+    } else {
+        [1.0; 4]
+    };
+    asset_avatar_with_fg(ui, asset, name, size, accent, fg)
+}
+
+pub fn asset_avatar_with_fg(
+    ui: Stage,
+    asset: Option<String>,
+    name: &str,
+    size: f32,
+    accent: [f32; 4],
+    fg: [f32; 4],
+) -> AnyView {
     let mut st = NodeStyle::default();
     {
         let l = Arc::make_mut(&mut st.layout);
@@ -29,7 +46,7 @@ pub fn asset_avatar(
         l.font_size = Some((size * 0.48).round().max(10.0));
         l.font_weight = Some(700);
         l.line_height = Some(nana_ui_core::LineHeightSpec::Relative(1.0));
-        l.paint_colors.color = Some(nana_ui_core::PaintColor::srgb([1.0; 4]));
+        l.paint_colors.color = Some(nana_ui_core::PaintColor::srgb(fg));
     }
     let initial = name.chars().next().map(String::from).unwrap_or_default();
     widget(

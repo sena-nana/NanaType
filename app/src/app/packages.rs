@@ -206,9 +206,6 @@ impl App {
                         .event(&id, serde_json::json!({"type":"command","id":command}));
                 }
             }
-            PackageMsg::PluginInput { id, event } => {
-                let _ = self.integrations.plugins.event(&id, event);
-            }
         }
     }
 

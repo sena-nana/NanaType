@@ -51,7 +51,7 @@ NanaType is a streaming typewriter built for VTubers. You type in the input box,
   <tr>
     <td valign="top">
       <h4>🎨 28 built-in skins</h4>
-      From Love Letter, Crayon and Parchment to Terminal, Pocket Pixel and the Echo-Live styles. Skins are <code>.ntpkg</code> packages in a single unified format: they can inherit from each other, hot-reload, and use sandboxed WGSL effects and sandboxed Lua / Wasm plugins.
+      From Love Letter, Crayon and Parchment to Terminal, Pocket Pixel and the Echo-Live styles. Skins are <code>.ntpkg</code> packages in a single unified Schema 4 format (<code>[design_system]</code> + 14-component Skin Kit v1): they can inherit from each other, hot-reload, use sandboxed WGSL shaders, and pair with declarative Vue SFC templates or in-process Wasmtime + QuickJS-NG plugins.
     </td>
     <td valign="top">
       <h4>📺 Zero-copy OBS output</h4>

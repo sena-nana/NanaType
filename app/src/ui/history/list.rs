@@ -330,9 +330,8 @@ pub fn history_window(ui: Stage) -> impl IntoView {
     history_window_with(ui, false, || widget(Stack::column(0.)).into_any())
 }
 
-/// [`history_window`] with `overlay` (the plugin views) above the
-/// log, and with `search` a search button in its corner: the standard log
-/// parts composed directly.
+/// [`history_window`] with an extra `overlay` layer above the log and an
+/// optional search button: the standard log parts composed directly.
 pub fn history_window_with(
     ui: Stage,
     search: bool,

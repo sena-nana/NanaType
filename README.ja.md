@@ -51,7 +51,7 @@ NanaType は VTuber のための配信用タイプライターです。入力ボ
   <tr>
     <td valign="top">
       <h4>🎨 28 種の内蔵スキン</h4>
-      ラブレター、クレヨン、羊皮紙から、ターミナル、ポケットピクセル、Echo-Live 風まで。スキンは統一形式の <code>.ntpkg</code> パッケージで、継承やホットリロードに対応し、制限付きの WGSL エフェクトやサンドボックス化された Lua / Wasm プラグインも使えます。
+      ラブレター、クレヨン、羊皮紙から、ターミナル、ポケットピクセル、Echo-Live 風まで。スキンは統一 Schema 4 形式（<code>[design_system]</code> + 14 コンポーネントの Skin Kit v1）の <code>.ntpkg</code> パッケージで、継承やホットリロードに対応し、制限付き WGSL シェーダーや宣言型 Vue SFC テンプレート、プロセス内 Wasmtime + QuickJS-NG プラグインを組み合わせて使えます。
     </td>
     <td valign="top">
       <h4>📺 ゼロコピーで OBS へ</h4>

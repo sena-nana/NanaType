@@ -162,10 +162,10 @@ pub fn size_of_with_templates(
             .template
             .as_deref()
             .filter(|id| !id.is_empty())
-            .or_else(|| (force_universal || skin_supplies).then_some(canvas.standard_template()))
+            .or_else(|| (!force_universal && skin_supplies).then_some(canvas.standard_template()))
             .and_then(|id| template_size(id, force_universal))
     };
-    let supplied = |id: &str| skin.template_override_explicit(id).is_some();
+    let supplied = |id: &str| skin.template_override(id).is_some();
     let sized = |size: Option<[f32; 2]>| size.map(|[w, h]| (w, h));
     match canvas {
         Canvas::Display => sized(profile.map_or(s.overlays.display.size, |p| p.display.size))
@@ -180,7 +180,7 @@ pub fn size_of_with_templates(
             .or_else(|| own_template_size(supplied(TEMPLATE_HISTORY)))
             .unwrap_or((skin.history.width, skin.history.height)),
         Canvas::Danmaku => sized(s.overlays.danmaku.size)
-            .or_else(|| own_template_size(false))
+            .or_else(|| own_template_size(supplied(TEMPLATE_DANMAKU)))
             .unwrap_or((skin.history.width, skin.history.height)),
     }
 }

@@ -1,4 +1,4 @@
-//! Host-owned widgets and paths generated from a validated, retained value tree.
+//! Host-owned package, plugin consent, and review views rendered with NanaUI widgets.
 use crate::msg::{PackageMsg, SkinMsg};
 use crate::ui::kit::{self, Tone, Type, gap, icon, inset};
 use crate::{
@@ -724,11 +724,16 @@ pub fn settings(ui: Ui) -> AnyView {
                 if !enabled.contains(pkg) {
                     continue;
                 }
+                let params: std::collections::BTreeMap<String, nanatype_model::ParamValue> = spec
+                    .params
+                    .iter()
+                    .filter_map(|(k, p)| Some((k.clone(), p.default.clone()?)))
+                    .collect();
                 let scene = crate::ui::scene::render_scene(crate::ui::scene::SceneInput {
                     stage: *ui,
                     skin: skin.clone(),
                     template: Arc::new(spec.clone()),
-                    params: Arc::new(std::collections::BTreeMap::new()),
+                    params: Arc::new(params),
                     urls: ui.asset_urls.get(),
                     media: ui.media_scene,
                     lyrics: ui.lyrics_scene,

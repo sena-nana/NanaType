@@ -295,21 +295,23 @@ fn window_advanced_group(ui: Ui, kind: WindowKind) -> AnyView {
             },
         ));
     }
-    rows.push((
-        row(
-            ui,
-            "windows-force-universal",
-            Some("windows-force-universal-hint"),
-            overlay_switch(
+    if kind != WindowKind::Lyrics {
+        rows.push((
+            row(
                 ui,
-                kind,
                 "windows-force-universal",
-                |o| o.force_universal_template,
-                |o, v| o.force_universal_template = v,
+                Some("windows-force-universal-hint"),
+                overlay_switch(
+                    ui,
+                    kind,
+                    "windows-force-universal",
+                    |o| o.force_universal_template,
+                    |o, v| o.force_universal_template = v,
+                ),
             ),
-        ),
-        None,
-    ));
+            None,
+        ));
+    }
     section_with(ui, title_key(kind), rows)
 }
 
@@ -440,14 +442,7 @@ fn custom_overlay_template_options(
             );
             let label = resolved
                 .as_ref()
-                .and_then(|r| {
-                    r.spec
-                        .name
-                        .get(tag)
-                        .or_else(|| r.spec.name.get("en-US"))
-                        .or_else(|| r.spec.name.values().next())
-                        .cloned()
-                })
+                .map(|r| nanatype_theme::localized(&r.spec.name, tag, ""))
                 .filter(|s| !s.is_empty())
                 .map(|n| format!("{n} ({id})"))
                 .unwrap_or_else(|| id.clone());

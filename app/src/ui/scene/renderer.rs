@@ -9,8 +9,11 @@ use nana_ui::runtime::view::{
     untrack, watch_effect, when as when_view, widget,
 };
 use nana_ui::runtime::{
-    ComponentView, NodeStyle, PaintContext, PaintPath, Painter, RichTextView, SizeChanged, Stack, Text,
+    AccessibilityRole, AccessibilityState, ComponentView, MutationQueue, NodeKind, NodeStyle,
+    PaintContext, PaintPath, Painter, RichTextView, SizeChanged, StableNodeId, Stack, Text,
+    UiMutation, UiWorld,
 };
+use nana_ui::runtime::scene_contract::TypeBehavior;
 use nana_ui_core::{
     AlignSpec, BackgroundImage, BackgroundImageFit, BackgroundPosition, BackgroundRepeat,
     JustifySpec, LayoutStyle, LengthSpec, OverflowSpec, PointerEventsSpec, PositionSpec, RichText,
@@ -86,6 +89,93 @@ fn surface_uses_dynamic_accent(spec: &SurfaceSpec) -> bool {
 
 fn text_style_uses_dynamic_accent(spec: &TextStyleSpec) -> bool {
     spec.color == ThemeColor::DynamicCoverAccent
+}
+
+fn slot_uses_dynamic_accent(slot: Option<&nanatype_theme::KitTextSlot>) -> bool {
+    slot.and_then(|s| s.style.as_ref())
+        .is_some_and(text_style_uses_dynamic_accent)
+}
+
+fn kit_style_uses_dynamic_accent(style: &nanatype_theme::KitComponentStyle) -> bool {
+    surface_uses_dynamic_accent(&style.surface)
+        || slot_uses_dynamic_accent(style.heading.as_ref())
+        || slot_uses_dynamic_accent(style.body.as_ref())
+        || slot_uses_dynamic_accent(style.meta.as_ref())
+        || style.variants.values().any(|v| {
+            v.color == Some(ThemeColor::DynamicCoverAccent)
+                || v.border_color == Some(ThemeColor::DynamicCoverAccent)
+                || v.glow == Some(ThemeColor::DynamicCoverAccent)
+                || v.heading_color == Some(ThemeColor::DynamicCoverAccent)
+                || v.body_color == Some(ThemeColor::DynamicCoverAccent)
+                || v.meta_color == Some(ThemeColor::DynamicCoverAccent)
+        })
+}
+
+/// Interactive wrapper around a [`Stack`] that participates in hit-testing and
+/// emits [`nana_ui::runtime::Activate`] when clicked or activated.
+#[derive(Clone, PartialEq)]
+struct ClickableAction {
+    base: Stack,
+}
+
+impl ClickableAction {
+    fn new() -> Self {
+        Self {
+            base: Stack::column(0.0)
+                .hittable()
+                .focusable()
+                .with_layout(|l| {
+                    l.pointer_events = Some(PointerEventsSpec::Auto);
+                }),
+        }
+    }
+}
+
+impl ComponentView for ClickableAction {
+    const TYPE_ID: Option<&'static str> = None;
+
+    const BEHAVIOR: TypeBehavior<Self> = {
+        let mut b = TypeBehavior::NONE;
+        b.activation = Some(|cx, entity| {
+            cx.update_component(entity, |_, view_cx| {
+                view_cx.emit(nana_ui::runtime::Activate);
+            })?;
+            Ok(true)
+        });
+        b
+    };
+
+    fn share_layouts(&mut self, share: &mut dyn FnMut(&mut Arc<LayoutStyle>)) {
+        self.base.share_layouts(share);
+    }
+
+    fn share_style(&mut self, share: &mut dyn FnMut(&mut Arc<NodeStyle>)) {
+        self.base.share_style(share);
+    }
+
+    fn node_kind(&self) -> NodeKind {
+        self.base.node_kind()
+    }
+
+    fn project(&self, id: StableNodeId, world: &UiWorld, mutations: &mut MutationQueue) {
+        self.base.project(id, world, mutations);
+        mutations.push(UiMutation::SetAccessibility {
+            id,
+            accessibility: Box::new(AccessibilityState {
+                role: AccessibilityRole::Button,
+                ..Default::default()
+            }),
+        });
+    }
+}
+
+fn binding_to_param_value(bv: &BindingValue) -> Option<ParamValue> {
+    match bv {
+        BindingValue::Bool(b) => Some(ParamValue::Bool(*b)),
+        BindingValue::Number(n) if n.is_finite() => Some(ParamValue::Number(*n)),
+        BindingValue::String(s) | BindingValue::ImageUrl(s) => Some(ParamValue::Text(s.clone())),
+        _ => None,
+    }
 }
 
 impl RenderCtx {
@@ -326,7 +416,10 @@ pub fn render_scene(mut input: SceneInput) -> AnyView {
     );
 
     let fit = input.template.fit;
-    let design_h = input.template.default_size[1].max(1.0);
+    let design_size = [
+        input.template.default_size[0].max(1.0),
+        input.template.default_size[1].max(1.0),
+    ];
     let content = dynamic(
                 move || {
                     let s = size_sig.get();
@@ -355,27 +448,28 @@ pub fn render_scene(mut input: SceneInput) -> AnyView {
             .into_any();
     let content = match fit {
         TemplateFit::Reflow => content,
-        TemplateFit::Scale => fit_to_height(content, size_sig, overscan, design_h),
+        TemplateFit::Scale => fit_to_bounds(content, size_sig, overscan, design_size),
     };
     outer.children(content).into_any()
 }
 
-/// Lay `content` out at the template's designed height and scale it down with
-/// the window's height, so a fixed composition (a card with cover art) keeps
-/// its proportions in a shorter window instead of spilling out of its frame.
-/// Windows at or above the designed height lay out at their own size.
-fn fit_to_height(
+/// Lay `content` out at the template's designed dimensions and scale it down to
+/// fit both width and height, so a fixed composition keeps its proportions in
+/// shorter or narrower windows instead of spilling out of its frame.
+fn fit_to_bounds(
     content: AnyView,
     size: Signal<[f32; 2]>,
     overscan: f32,
-    design_h: f32,
+    design_size: [f32; 2],
 ) -> AnyView {
     widget(Stack::column(0.0))
         .bind(move |st: &mut Stack| {
             let [w, h] = size.get();
             let inner_w = (w - overscan * 2.0).max(1.0);
             let inner_h = (h - overscan * 2.0).max(1.0);
-            let scale = (inner_h / design_h).clamp(0.25, 1.0);
+            let sx = inner_w / design_size[0];
+            let sy = inner_h / design_size[1];
+            let scale = sx.min(sy).clamp(0.25, 1.0);
             let l = st.layout_mut();
             l.flex_shrink = Some(0.0);
             l.width = Some(LengthSpec::Px(inner_w / scale));
@@ -871,7 +965,13 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
             ellipsis,
         } => {
             let nl = layout.clone();
-            let inherit = color.is_none() && matches!(role, nanatype_theme::TextRole::Body | nanatype_theme::TextRole::Caption);
+            let inherit = color.is_none()
+                && matches!(
+                    role,
+                    nanatype_theme::TextRole::Body
+                        | nanatype_theme::TextRole::Caption
+                        | nanatype_theme::TextRole::Meta
+                );
             let style_spec = match &ctx.slot_text {
                 Some(slot) if inherit => (**slot).clone(),
                 _ => ctx
@@ -1736,7 +1836,7 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
             direction,
             reverse,
             max_items,
-            key_expr: _,
+            key_expr,
             item,
             empty,
         } => {
@@ -1745,6 +1845,9 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
             let row = *direction == ListDirection::Row;
             let reverse = *reverse;
             let max_items = max_items.map(usize::from).unwrap_or(64);
+            let key_field = key_expr
+                .as_ref()
+                .map(|b| b.as_str().strip_prefix("item.").unwrap_or(b.as_str()).to_owned());
             let item_tmpl = (**item).clone();
             let empty_tmpl = empty.as_deref().cloned();
             let bind_ns = bind.namespace();
@@ -1787,6 +1890,7 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                 BindingNamespace::State => {
                     let ctx_src = ctx_list.clone();
                     let path = bind_path.clone();
+                    let key_field = key_field.clone();
                     Some(computed(move || {
                         let key = path.as_str().strip_prefix("state.").unwrap_or("");
                         let rows = match ctx_src.input.script_package.as_deref() {
@@ -1804,7 +1908,21 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                             .take(max_items)
                             .enumerate()
                             .map(|(idx, map)| {
-                                let k = plugin_row_key(&map, idx, &mut used);
+                                let k = key_field
+                                    .as_deref()
+                                    .and_then(|field| map.get(field))
+                                    .and_then(|v| match v {
+                                        BindingValue::String(s) if !s.trim().is_empty() => {
+                                            let cand = format!("p:{s}");
+                                            used.insert(cand.clone()).then_some(cand)
+                                        }
+                                        BindingValue::Number(n) if n.is_finite() => {
+                                            let cand = format!("p:{}", v.as_text());
+                                            used.insert(cand.clone()).then_some(cand)
+                                        }
+                                        _ => None,
+                                    })
+                                    .unwrap_or_else(|| plugin_row_key(&map, idx, &mut used));
                                 (k, ListItemOwned::Generic(map))
                             })
                             .collect();
@@ -1913,13 +2031,14 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
             layout,
             plugin,
             component,
-            props: _,
+            props,
         } => {
             let nl = layout.clone();
             let pkg_lookup = plugin.clone();
             let pkg_owner = plugin.clone();
             let comp = component.clone();
             let comp_name = component.clone();
+            let comp_props = props.clone();
             let ctx_comp = ctx.clone();
             let comp_view = dynamic(
                 move || {
@@ -1930,8 +2049,37 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                 },
                 move |tmpl| {
                     if let Some(tmpl) = tmpl {
+                        let compat = super::compat::check_skin_template(&ctx_comp.input.skin, tmpl);
+                        if !compat.compatible {
+                            nanatype_diag::report!(
+                                crate::diag::SKIN_TEMPLATE_INCOMPATIBLE;
+                                "skin={} template={}.{} reasons={}",
+                                ctx_comp.input.skin.meta.id,
+                                pkg_owner,
+                                comp_name,
+                                compat.reasons.join("; ")
+                            );
+                        }
+                        let mut merged_params = (*ctx_comp.input.params).clone();
+                        for (k, p) in &tmpl.params {
+                            if let Some(def) = &p.default {
+                                merged_params.entry(k.clone()).or_insert_with(|| def.clone());
+                            }
+                        }
+                        if !comp_props.is_empty() {
+                            ctx_comp.eval_now(|eval_ctx| {
+                                for (k, bind) in &comp_props {
+                                    let bv = eval_binding(bind, eval_ctx);
+                                    if let Some(pv) = binding_to_param_value(&bv) {
+                                        merged_params.insert(k.clone(), pv);
+                                    }
+                                }
+                            });
+                        }
                         let mut next_input = ctx_comp.input.clone();
-                        next_input.template = Arc::new(tmpl.clone());
+                        let patched = Arc::new(tmpl.clone()).with_params(&merged_params);
+                        next_input.params = Arc::new(merged_params);
+                        next_input.template = Arc::clone(&patched);
                         next_input.script_package = Some(pkg_owner.clone());
                         let sub = RenderCtx {
                             input: next_input,
@@ -1943,7 +2091,7 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                             item: ctx_comp.item,
                             key_suffix: ctx_comp.scoped_key(Some(&comp_name)),
                         };
-                        render_node(&tmpl.root, &sub)
+                        render_node(&patched.root, &sub)
                     } else {
                         widget(Stack::column(0.0)).into_any()
                     }
@@ -1997,7 +2145,7 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                 .get(&component)
                 .cloned()
                 .unwrap_or_else(|| resolve_base_kit_component(&ctx.design_system, component));
-            let needs_accent = surface_uses_dynamic_accent(&style_spec.surface);
+            let needs_accent = kit_style_uses_dynamic_accent(&style_spec);
             let has_dynamic_props = props.values().any(|v| match v {
                 KitPropValue::Bind(_) => true,
                 KitPropValue::Text(tmpl) => tmpl
@@ -2046,9 +2194,11 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                     dialogue_source: ctx_kit.input.dialogue_source,
                     overrides: ctx_kit.input.skin.provided_components.clone(),
                 };
-                // A badge draws its own fill, so text put in it takes the
-                // badge's text colour unless it names one.
-                let slot_ctx = if component == nanatype_theme::KitComponent::NanaBadge {
+                // A badge or variant container draws its own fill/surface, so
+                // untinted slot text inherits the component's resolved body style.
+                let slot_ctx = if component == nanatype_theme::KitComponent::NanaBadge
+                    || kp.variant.is_some()
+                {
                     let body = kit_ctx
                         .resolve_component(component, kp.density, kp.variant.as_deref())
                         .body;
@@ -2087,19 +2237,17 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                 };
                 let view = render_kit_component(component, &kit_ctx, &kp, kit_slots);
                 if let (Some(cmd), Some(pkg)) = (click_command.clone(), click_pkg.clone()) {
-                    widget(Stack::column(0.0).with_layout(|l| {
-                        l.pointer_events = Some(PointerEventsSpec::Auto);
-                    }))
-                    .on_cx(move |_, _: &nana_ui::runtime::Activate, cx| {
-                        cx.dispatch_program_all(crate::msg::Msg::Package(
-                            crate::msg::PackageMsg::PluginCommand {
-                                id: pkg.clone(),
-                                command: cmd.clone(),
-                            },
-                        ));
-                    })
-                    .children(view)
-                    .into_any()
+                    widget(ClickableAction::new())
+                        .on_cx(move |_, _: &nana_ui::runtime::Activate, cx| {
+                            cx.dispatch_program_all(crate::msg::Msg::Package(
+                                crate::msg::PackageMsg::PluginCommand {
+                                    id: pkg.clone(),
+                                    command: cmd.clone(),
+                                },
+                            ));
+                        })
+                        .children(view)
+                        .into_any()
                 } else {
                     view
                 }

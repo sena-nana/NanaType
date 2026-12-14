@@ -1,9 +1,11 @@
 <script setup>
 defineMeta({
-  name: { "zh-CN": "正在播放", "en-US": "Now Playing" },
+  name: { "zh-CN": "正在播放", "zh-TW": "現正播放", "en-US": "Now Playing", "ja-JP": "再生中" },
   description: {
     "zh-CN": "展示专辑封面、曲目信息、进度条与当前歌词",
+    "zh-TW": "顯示專輯封面、曲目資訊、進度條與目前歌詞",
     "en-US": "Album cover, track metadata, progress bar, and live lyric line",
+    "ja-JP": "アルバムアート・曲情報・進行バー・現在の歌詞を表示",
   },
   default_size: [460, 128],
   overscan: 8,
@@ -15,47 +17,47 @@ defineParams({
   show_cover: {
     type: "bool",
     default: true,
-    name: { "zh-CN": "显示专辑封面", "en-US": "Show album art" },
+    name: { "zh-CN": "显示专辑封面", "zh-TW": "顯示專輯封面", "en-US": "Show album art", "ja-JP": "ジャケット画像を表示" },
   },
   show_lyrics: {
     type: "bool",
     default: true,
-    name: { "zh-CN": "内嵌当前歌词", "en-US": "Show current lyric" },
+    name: { "zh-CN": "内嵌当前歌词", "zh-TW": "內嵌目前歌詞", "en-US": "Show current lyric", "ja-JP": "現在の歌詞を表示" },
   },
   show_progress: {
     type: "bool",
     default: true,
-    name: { "zh-CN": "显示播放进度条", "en-US": "Show progress bar" },
+    name: { "zh-CN": "显示播放进度条", "zh-TW": "顯示播放進度條", "en-US": "Show progress bar", "ja-JP": "進行バーを表示" },
   },
   cover_shape: {
     type: "enum",
     default: "rounded",
-    name: { "zh-CN": "封面形状", "en-US": "Cover shape" },
+    name: { "zh-CN": "封面形状", "zh-TW": "封面形狀", "en-US": "Cover shape", "ja-JP": "ジャケット形状" },
     options: [
-      { id: "rounded", name: { "zh-CN": "圆角方形", "en-US": "Rounded" } },
-      { id: "circle", name: { "zh-CN": "圆形黑胶", "en-US": "Vinyl circle" } },
+      { id: "rounded", name: { "zh-CN": "圆角方形", "zh-TW": "圓角方形", "en-US": "Rounded", "ja-JP": "角丸" } },
+      { id: "circle", name: { "zh-CN": "圆形黑胶", "zh-TW": "圓形黑膠", "en-US": "Vinyl circle", "ja-JP": "レコード風円形" } },
     ],
   },
   compact: {
     type: "bool",
     default: false,
-    name: { "zh-CN": "紧凑布局", "en-US": "Compact layout" },
+    name: { "zh-CN": "紧凑布局", "zh-TW": "緊湊版面", "en-US": "Compact layout", "ja-JP": "コンパクト表示" },
   },
 });
 
 definePresets({
   card: {
-    name: { "zh-CN": "标准卡片", "en-US": "Card" },
+    name: { "zh-CN": "标准卡片", "zh-TW": "標準卡片", "en-US": "Card", "ja-JP": "標準カード" },
     order: 1,
     values: { show_cover: true, show_lyrics: true, show_progress: true, cover_shape: "rounded", compact: false },
   },
   compact: {
-    name: { "zh-CN": "紧凑迷你", "en-US": "Compact" },
+    name: { "zh-CN": "紧凑迷你", "zh-TW": "緊湊迷你", "en-US": "Compact", "ja-JP": "コンパクト" },
     order: 2,
     values: { show_cover: true, show_lyrics: false, show_progress: false, compact: true },
   },
   vinyl: {
-    name: { "zh-CN": "黑胶唱片", "en-US": "Vinyl" },
+    name: { "zh-CN": "黑胶唱片", "zh-TW": "黑膠唱片", "en-US": "Vinyl", "ja-JP": "レコード" },
     order: 3,
     values: { show_cover: true, show_lyrics: true, show_progress: true, cover_shape: "circle", compact: false },
   },

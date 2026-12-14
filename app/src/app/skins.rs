@@ -100,6 +100,15 @@ impl App {
                     });
                     if active {
                         self.apply_saved_sizes();
+                        if self.integrations.plugins.has_running() {
+                            self.integrations.plugins.broadcast(
+                                serde_json::json!({
+                                    "type": "param_change",
+                                    "skin": self.settings.skin.id,
+                                }),
+                                self.ui,
+                            );
+                        }
                     }
                 }
             }

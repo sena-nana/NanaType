@@ -630,57 +630,101 @@ pub struct SkinTemplateCompat {
     pub reasons: Vec<String>,
 }
 
-fn standard_variants() -> BTreeMap<String, KitVariantPatch> {
+fn standard_variants_for(component: KitComponent) -> BTreeMap<String, KitVariantPatch> {
     let mut map = BTreeMap::new();
     map.insert(KitVariant::Default.as_str().into(), KitVariantPatch::default());
     map.insert(
         KitVariant::Muted.as_str().into(),
-        KitVariantPatch {
-            color: Some(ThemeColor::SurfaceSubtle),
-            heading_color: Some(ThemeColor::TextMuted),
-            body_color: Some(ThemeColor::TextMuted),
-            meta_color: Some(ThemeColor::TextMuted),
-            ..KitVariantPatch::default()
+        if component == KitComponent::NanaProgress {
+            KitVariantPatch {
+                heading_color: Some(ThemeColor::TextMuted),
+                body_color: Some(ThemeColor::TextMuted),
+                meta_color: Some(ThemeColor::TextMuted),
+                ..KitVariantPatch::default()
+            }
+        } else {
+            KitVariantPatch {
+                color: Some(ThemeColor::SurfaceSubtle),
+                heading_color: Some(ThemeColor::TextMuted),
+                body_color: Some(ThemeColor::TextMuted),
+                meta_color: Some(ThemeColor::TextMuted),
+                ..KitVariantPatch::default()
+            }
         },
     );
     map.insert(
         KitVariant::Accent.as_str().into(),
-        KitVariantPatch {
-            color: Some(ThemeColor::Legacy(ColorRole::Accent)),
-            border_color: Some(ThemeColor::Legacy(ColorRole::Accent)),
-            heading_color: Some(ThemeColor::TextOnAccent),
-            body_color: Some(ThemeColor::TextOnAccent),
-            meta_color: Some(ThemeColor::TextOnAccent),
-            ..KitVariantPatch::default()
+        match component {
+            KitComponent::NanaBadge => KitVariantPatch {
+                color: Some(ThemeColor::Legacy(ColorRole::Accent)),
+                border_color: Some(ThemeColor::Legacy(ColorRole::Accent)),
+                heading_color: Some(ThemeColor::TextOnAccent),
+                body_color: Some(ThemeColor::TextOnAccent),
+                meta_color: Some(ThemeColor::TextOnAccent),
+                ..KitVariantPatch::default()
+            },
+            KitComponent::NanaProgress => KitVariantPatch::default(),
+            _ => KitVariantPatch {
+                border_color: Some(ThemeColor::Legacy(ColorRole::Accent)),
+                border_width: Some(1.5),
+                ..KitVariantPatch::default()
+            },
         },
     );
     map.insert(
         KitVariant::Warning.as_str().into(),
-        KitVariantPatch {
-            color: Some(ThemeColor::SurfaceAlt),
-            border_color: Some(ThemeColor::Warning),
-            border_width: Some(1.5),
-            heading_color: Some(ThemeColor::Warning),
-            ..KitVariantPatch::default()
+        match component {
+            KitComponent::NanaBadge => KitVariantPatch {
+                color: Some(ThemeColor::Warning),
+                border_color: Some(ThemeColor::Warning),
+                body_color: Some(ThemeColor::TextOnAccent),
+                meta_color: Some(ThemeColor::TextOnAccent),
+                ..KitVariantPatch::default()
+            },
+            KitComponent::NanaProgress => KitVariantPatch::default(),
+            _ => KitVariantPatch {
+                color: Some(ThemeColor::SurfaceAlt),
+                border_color: Some(ThemeColor::Warning),
+                border_width: Some(1.5),
+                heading_color: Some(ThemeColor::Warning),
+                ..KitVariantPatch::default()
+            },
         },
     );
     map.insert(
         KitVariant::Danger.as_str().into(),
-        KitVariantPatch {
-            color: Some(ThemeColor::SurfaceAlt),
-            border_color: Some(ThemeColor::Danger),
-            border_width: Some(1.5),
-            heading_color: Some(ThemeColor::Danger),
-            ..KitVariantPatch::default()
+        match component {
+            KitComponent::NanaBadge => KitVariantPatch {
+                color: Some(ThemeColor::Danger),
+                border_color: Some(ThemeColor::Danger),
+                body_color: Some(ThemeColor::TextOnAccent),
+                meta_color: Some(ThemeColor::TextOnAccent),
+                ..KitVariantPatch::default()
+            },
+            KitComponent::NanaProgress => KitVariantPatch::default(),
+            _ => KitVariantPatch {
+                color: Some(ThemeColor::SurfaceAlt),
+                border_color: Some(ThemeColor::Danger),
+                border_width: Some(1.5),
+                heading_color: Some(ThemeColor::Danger),
+                ..KitVariantPatch::default()
+            },
         },
     );
     map.insert(
         KitVariant::Subtle.as_str().into(),
-        KitVariantPatch {
-            color: Some(ThemeColor::SurfaceSubtle),
-            border_width: Some(0.0),
-            opacity: Some(0.92),
-            ..KitVariantPatch::default()
+        if component == KitComponent::NanaProgress {
+            KitVariantPatch {
+                opacity: Some(0.92),
+                ..KitVariantPatch::default()
+            }
+        } else {
+            KitVariantPatch {
+                color: Some(ThemeColor::SurfaceSubtle),
+                border_width: Some(0.0),
+                opacity: Some(0.92),
+                ..KitVariantPatch::default()
+            }
         },
     );
     map
@@ -721,7 +765,7 @@ fn standard_densities() -> BTreeMap<KitDensity, KitDensityPatch> {
 /// `[components.<name>]` resolves against `nanatype.base`. It is NEVER
 /// silently populated onto skins that did not declare or inherit the component.
 pub fn resolve_base_kit_component(ds: &DesignSystem, component: KitComponent) -> KitComponentStyle {
-    let variants = standard_variants();
+    let variants = standard_variants_for(component);
     let density = standard_densities();
 
     match component {
@@ -834,7 +878,7 @@ pub fn resolve_base_kit_component(ds: &DesignSystem, component: KitComponent) ->
             density,
         },
         KitComponent::NanaHeader => {
-            let padding = [ds.spacing.xs, 0.0, ds.spacing.sm, 0.0];
+            let padding = [0.0, ds.spacing.xs, 0.0, ds.spacing.sm];
             KitComponentStyle {
                 surface: SurfaceSpec {
                     color: ThemeColor::Rgba(Rgba8::TRANSPARENT),
@@ -858,7 +902,8 @@ pub fn resolve_base_kit_component(ds: &DesignSystem, component: KitComponent) ->
             }
         }
         KitComponent::NanaListItem => {
-            let padding = [ds.spacing.sm, ds.spacing.md, ds.spacing.sm, ds.spacing.md];
+            let hx = ds.spacing.md.clamp(10.0, 14.0);
+            let padding = [hx, ds.spacing.sm, hx, ds.spacing.sm];
             KitComponentStyle {
                 surface: SurfaceSpec {
                     radius: ds.spacing.radius_sm,
@@ -879,7 +924,8 @@ pub fn resolve_base_kit_component(ds: &DesignSystem, component: KitComponent) ->
             }
         }
         KitComponent::NanaAlert => {
-            let padding = [ds.spacing.sm, ds.spacing.md, ds.spacing.sm, ds.spacing.md];
+            let hx = ds.spacing.md.clamp(10.0, 14.0);
+            let padding = [hx, ds.spacing.sm, hx, ds.spacing.sm];
             KitComponentStyle {
                 surface: SurfaceSpec {
                     color: ThemeColor::SurfaceAlt,
@@ -1365,6 +1411,12 @@ fn resolve_external_skin_components(
     let ds = merged
         .get("design_system")
         .and_then(|v| v.clone().try_into::<DesignSystem>().ok())
+        .or_else(|| {
+            Value::Table(merged.clone())
+                .try_into::<Skin>()
+                .ok()
+                .map(|skin| crate::lower::lower_design_system(&skin))
+        })
         .unwrap_or_default();
 
     let mut result = BTreeMap::new();
@@ -1579,7 +1631,8 @@ mod tests {
             assert!(card.variants.contains_key(v), "missing standard variant {v}");
         }
         let accent = card.resolve(Some("accent"), Some(KitDensity::Compact));
-        assert_eq!(accent.surface.color, ThemeColor::Legacy(ColorRole::Accent));
+        assert_eq!(accent.surface.border_color, ThemeColor::Legacy(ColorRole::Accent));
+        assert_eq!(accent.surface.color, card.surface.color);
         assert_eq!(
             accent.surface.padding,
             card.surface.padding.map(|p| p * 0.75)
@@ -1589,6 +1642,23 @@ mod tests {
         assert_eq!(accent.layout.max_width, card.layout.max_width);
         assert_eq!(accent.layout.min_height, card.layout.min_height);
         assert_eq!(accent.layout.max_height, card.layout.max_height);
+
+        let badge = resolve_base_kit_component(&ds, KitComponent::NanaBadge);
+        let badge_accent = badge.resolve(Some("accent"), None);
+        assert_eq!(badge_accent.surface.color, ThemeColor::Legacy(ColorRole::Accent));
+        assert_eq!(
+            badge_accent.body.as_ref().and_then(|s| s.style.as_ref()).map(|st| st.color),
+            Some(ThemeColor::TextOnAccent),
+        );
+
+        let progress = resolve_base_kit_component(&ds, KitComponent::NanaProgress);
+        let progress_accent = progress.resolve(Some("accent"), None);
+        assert_ne!(progress_accent.surface.color, ThemeColor::Legacy(ColorRole::Accent));
+
+        let list_item = resolve_base_kit_component(&ds, KitComponent::NanaListItem);
+        assert!(list_item.surface.padding[0] >= list_item.surface.padding[1]);
+        let alert = resolve_base_kit_component(&ds, KitComponent::NanaAlert);
+        assert!(alert.surface.padding[0] >= alert.surface.padding[1]);
     }
 
     #[test]

@@ -1843,6 +1843,22 @@ fn render_skin_template(
     Vec<u8>,
     Vec<nana_ui_devtools::agent::AccessibilityDumpNode>,
 ) {
+    render_skin_template_scaled(skin, urls, tmpl_id, spec, fx, scale, scale)
+}
+
+fn render_skin_template_scaled(
+    skin: &Arc<Skin>,
+    urls: &Arc<HashMap<String, String>>,
+    tmpl_id: &str,
+    spec: &TemplateSpec,
+    fx: &AllSkinsFixture,
+    scale_x: f32,
+    scale_y: f32,
+) -> (
+    (u32, u32),
+    Vec<u8>,
+    Vec<nana_ui_devtools::agent::AccessibilityDumpNode>,
+) {
     use nanatype::ui::scene::live::ClockSceneState;
     let AllSkinsFixture {
         media,
@@ -1879,6 +1895,26 @@ fn render_skin_template(
     });
     ui.history.set(Arc::new(vec![hist_row.clone()]));
     ui.danmaku_log().history.set(Arc::new(vec![hist_row.clone()]));
+    ui.set_plugin_canvas(
+        "kit.audit",
+        CanvasBuffer {
+            id: "audit_canvas".into(),
+            width: 180.0,
+            height: 24.0,
+            commands: vec![
+                DrawCommand::RoundRect {
+                    rect: [0.0, 4.0, 140.0, 16.0],
+                    radius: 4.0,
+                    color: [80, 170, 240, 255],
+                },
+                DrawCommand::Circle {
+                    center: [160.0, 12.0],
+                    radius: 6.0,
+                    color: [240, 120, 160, 255],
+                },
+            ],
+        },
+    );
 
     let mut params = BTreeMap::new();
     for (k, p) in &spec.params {
@@ -1908,8 +1944,8 @@ fn render_skin_template(
         template_bounds(spec)
     };
     let (w, h) = (
-        ((w as f32) * scale).round().max(1.0) as u32,
-        ((h as f32) * scale).round().max(1.0) as u32,
+        ((w as f32) * scale_x).round().max(1.0) as u32,
+        ((h as f32) * scale_y).round().max(1.0) as u32,
     );
     let input = SceneInput {
         stage: *ui,
@@ -1926,7 +1962,7 @@ fn render_skin_template(
         single_line: signal(false),
         is_vertical: signal(false),
         dialogue_source: nanatype::ui::dialogue::Source::Display,
-        script_package: None,
+        script_package: Some("kit.audit".into()),
     };
     let mut session = common::session()
         .themed(false)
@@ -2157,16 +2193,39 @@ fn skin_decor_never_paints_over_template_text() {
             if !check_skin_template_compat(&skin, &resolved.spec.used_components).compatible {
                 continue;
             }
-            let scales: &[f32] = if matches!(tmpl_id.as_str(), TEMPLATE_HISTORY | TEMPLATE_DANMAKU) {
-                &[1.0]
-            } else {
-                &[0.8, 1.0, 1.4]
-            };
-            for &scale in scales {
-                let ((w, h), with, nodes) =
-                    render_skin_template(&skin, &urls, tmpl_id, &resolved.spec, &fx, scale);
-                let (_, without, _) =
-                    render_skin_template(&bare, &urls, tmpl_id, &resolved.spec, &fx, scale);
+            let scales: &[(f32, f32)] =
+                if matches!(tmpl_id.as_str(), TEMPLATE_HISTORY | TEMPLATE_DANMAKU) {
+                    &[(1.0, 1.0)]
+                } else if resolved.spec.fit == nanatype_theme::TemplateFit::Scale {
+                    &[(0.8, 0.8), (1.0, 1.0), (1.4, 1.4), (0.7, 1.0)]
+                } else {
+                    &[(0.8, 0.8), (1.0, 1.0), (1.4, 1.4)]
+                };
+            for &(scale_x, scale_y) in scales {
+                let scale = scale_x.min(scale_y);
+                let scale_label = if (scale_x - scale_y).abs() < f32::EPSILON {
+                    format!("x{scale_x}")
+                } else {
+                    format!("x{scale_x}x{scale_y}")
+                };
+                let ((w, h), with, nodes) = render_skin_template_scaled(
+                    &skin,
+                    &urls,
+                    tmpl_id,
+                    &resolved.spec,
+                    &fx,
+                    scale_x,
+                    scale_y,
+                );
+                let (_, without, _) = render_skin_template_scaled(
+                    &bare,
+                    &urls,
+                    tmpl_id,
+                    &resolved.spec,
+                    &fx,
+                    scale_x,
+                    scale_y,
+                );
                 let logical_w = nodes
                     .iter()
                     .filter(|n| n.parent.is_none())
@@ -2214,7 +2273,7 @@ fn skin_decor_never_paints_over_template_text() {
                         || b.y + b.height > logical_h - os + 1.0
                     {
                         overflows.push(format!(
-                            "{} {} x{scale}: \"{label}\"",
+                            "{} {} {scale_label}: \"{label}\"",
                             entry.id.trim_start_matches("nanatype."),
                             tmpl_id.trim_start_matches("nanatype."),
                         ));
@@ -2243,7 +2302,7 @@ fn skin_decor_never_paints_over_template_text() {
                         // template's sizing, reported apart from decor.
                         let sink = if scale < 1.0 { &mut cramped } else { &mut findings };
                         sink.push(format!(
-                            "{} {} x{scale}: \"{label}\" covered by {:.0} px",
+                            "{} {} {scale_label}: \"{label}\" covered by {:.0} px",
                             entry.id.trim_start_matches("nanatype."),
                             tmpl_id.trim_start_matches("nanatype."),
                             count as f32 / (k * k),
@@ -2255,7 +2314,7 @@ fn skin_decor_never_paints_over_template_text() {
                     std::fs::create_dir_all(dir).unwrap();
                     image::save_buffer(
                         dir.join(format!(
-                            "{}__{}__{scale}.png",
+                            "{}__{}__{scale_label}.png",
                             entry.id.trim_start_matches("nanatype."),
                             tmpl_id.trim_start_matches("nanatype.")
                         )),
@@ -2285,5 +2344,297 @@ fn skin_decor_never_paints_over_template_text() {
         findings.len(),
         cramped.len(),
         overflows.len()
+    );
+}
+
+fn srgb_to_linear(c: f32) -> f32 {
+    if c <= 0.04045 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+fn composite_rgb(fg: Rgba8, bg: [f32; 3]) -> [f32; 3] {
+    let a = f32::from(fg.a) / 255.0;
+    [
+        f32::from(fg.r) * a + bg[0] * (1.0 - a),
+        f32::from(fg.g) * a + bg[1] * (1.0 - a),
+        f32::from(fg.b) * a + bg[2] * (1.0 - a),
+    ]
+}
+
+fn rel_luminance(rgb: [f32; 3]) -> f32 {
+    let r = srgb_to_linear(rgb[0] / 255.0);
+    let g = srgb_to_linear(rgb[1] / 255.0);
+    let b = srgb_to_linear(rgb[2] / 255.0);
+    0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+fn contrast_ratio(a: [f32; 3], b: [f32; 3]) -> f32 {
+    let l1 = rel_luminance(a);
+    let l2 = rel_luminance(b);
+    let (hi, lo) = if l1 >= l2 { (l1, l2) } else { (l2, l1) };
+    (hi + 0.05) / (lo + 0.05)
+}
+
+#[test]
+fn all_14_kit_components_render_cleanly_across_all_28_skins() {
+    use nanatype_theme::{Appearance, TEMPLATE_DANMAKU, TEMPLATE_HISTORY, compile_sfc};
+
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../target/scene-all-14-kit")
+        .join(std::process::id().to_string());
+    let _ = nanatype::media::init(&root.join("data"));
+    let art_dir = root.join("art");
+    std::fs::create_dir_all(&art_dir).unwrap();
+    let (cover_url, cover_bytes) = generate_cover_png(&art_dir);
+    let fx = all_skins_fixture(&cover_url, &cover_bytes);
+
+    let registry = common::registry();
+    let entries = registry.entries();
+    assert_eq!(entries.len(), 28);
+    let mut font_set = BuiltinFontSet::default();
+    let mut contrast_errors = Vec::new();
+    let mut render_errors = Vec::new();
+
+    for entry in entries {
+        let loaded = registry.load(&entry.id).unwrap();
+        let skin = Arc::new(without_surface_shaders(&loaded.skin));
+        let bare = Arc::new(without_foreground_decor(&skin));
+        register_builtin_fonts(&[&skin], &mut font_set);
+        let urls = Arc::new(assets::skin_urls(&*loaded.files));
+        let ds = skin.effective_design_system();
+
+        let obs_bg = match ds.palette.appearance {
+            Appearance::Dark => [14.0, 16.0, 20.0],
+            Appearance::Light => [246.0, 244.0, 240.0],
+        };
+        let surface_bg = composite_rgb(ds.palette.surface, obs_bg);
+        let surface_alt_bg = composite_rgb(ds.palette.surface_alt, surface_bg);
+
+        // 1. WCAG contrast checks on DesignSystem semantic roles & default NanaBadge
+        let accent_bg = composite_rgb(ds.palette.accent, surface_bg);
+        let accent_fg = composite_rgb(ds.palette.text_on_accent, accent_bg);
+        let accent_c = contrast_ratio(accent_fg, accent_bg);
+        if accent_c < 4.5 {
+            contrast_errors.push(format!("{}: text_on_accent vs accent = {accent_c:.2}", entry.id));
+        }
+
+        for (role_name, role) in [
+            ("success", ThemeColor::Success),
+            ("warning", ThemeColor::Warning),
+            ("danger", ThemeColor::Danger),
+        ] {
+            let fg = composite_rgb(ds.resolve_color(role), surface_alt_bg);
+            let c = contrast_ratio(fg, surface_alt_bg);
+            if c < 4.5 {
+                contrast_errors.push(format!("{}: {role_name} vs surface_alt = {c:.2}", entry.id));
+            }
+        }
+
+        let primary_bg = composite_rgb(ds.resolve_color(ds.surfaces.primary.color), obs_bg);
+        let track_bg = composite_rgb(ds.resolve_color(ds.surfaces.track.color), primary_bg);
+        let track_c = contrast_ratio(track_bg, primary_bg);
+        if track_c < 1.35 {
+            contrast_errors.push(format!("{}: track vs primary = {track_c:.2}", entry.id));
+        }
+
+        if let Some(badge) = skin.provided_components.get(&KitComponent::NanaBadge) {
+            let badge_bg = composite_rgb(ds.resolve_color(badge.surface.color), surface_bg);
+            let fg_token = badge
+                .body
+                .as_ref()
+                .and_then(|slot| {
+                    slot.style.as_ref().or_else(|| {
+                        slot.role
+                            .as_ref()
+                            .and_then(|r| ds.resolve_text_style(r))
+                    })
+                })
+                .map(|ts| ts.color)
+                .unwrap_or(ds.typography.caption.color);
+            let badge_fg = composite_rgb(ds.resolve_color(fg_token), badge_bg);
+            let badge_c = contrast_ratio(badge_fg, badge_bg);
+            if badge_c < 4.5 {
+                contrast_errors.push(format!("{}: NanaBadge default contrast = {badge_c:.2}", entry.id));
+            }
+        }
+
+        // 2. Render every provided non-window Skin Kit widget without CSS padding overrides
+        let has = |c: KitComponent| skin.provided_components.contains_key(&c);
+        let mut left_col = String::new();
+        let mut right_col = String::new();
+        if has(KitComponent::NanaHeader) {
+            left_col.push_str(
+                r#"<NanaHeader title="Kit Header" subtitle="No CSS padding override" />"#,
+            );
+        }
+        if has(KitComponent::NanaCard) {
+            left_col.push_str(
+                r#"
+      <Row gap="10" width="fill">
+        <NanaCard flex-grow="1" title="Default Card"><Text role="body">Card body text</Text></NanaCard>
+        <NanaCard flex-grow="1" variant="accent" title="Accent Card"><Text role="body">Accent variant</Text></NanaCard>
+      </Row>"#,
+            );
+        }
+        if has(KitComponent::NanaListItem) {
+            left_col.push_str(
+                r#"<NanaListItem title="List Item" subtitle="Secondary subtitle"><NanaBadge v-if="media.has_track" text="LIVE" /></NanaListItem>"#,
+            );
+        }
+        if has(KitComponent::NanaStat) {
+            left_col.push_str(r#"<NanaStat label="Total" value="128" delta="+12" />"#);
+        }
+        if has(KitComponent::NanaCanvas) {
+            left_col.push_str(r#"<NanaCanvas id="audit_canvas" width="180" height="24" />"#);
+        }
+        if has(KitComponent::NanaBadge) {
+            right_col.push_str(
+                r#"
+      <Row gap="8">
+        <NanaBadge text="Default" />
+        <NanaBadge variant="accent" text="Accent" />
+        <NanaBadge variant="warning" text="Warning" />
+        <NanaBadge variant="danger" text="Danger" />
+      </Row>"#,
+            );
+        }
+        if has(KitComponent::NanaProgress) {
+            right_col.push_str(
+                r#"
+      <Col gap="6" width="fill">
+        <NanaProgress value="0.65" />
+        <NanaProgress variant="accent" value="65" max="100" />
+      </Col>"#,
+            );
+        }
+        if has(KitComponent::NanaAlert) {
+            right_col.push_str(
+                r#"
+      <Col gap="6" width="fill">
+        <NanaAlert title="Default Notice" text="Steady state message" />
+        <NanaAlert variant="warning" title="Warn Notice" text="Check signal level" />
+        <NanaAlert variant="danger" title="Danger Notice" text="Connection interrupted" />
+      </Col>"#,
+            );
+        }
+        if has(KitComponent::NanaDivider) {
+            right_col.push_str(
+                r#"
+      <Col gap="6" width="fill">
+        <NanaDivider width="fill" />
+        <Row gap="8" height="24"><Text role="caption">Left</Text><NanaDivider vertical height="fill" /><Text role="caption">Right</Text></Row>
+      </Col>"#,
+            );
+        }
+        if has(KitComponent::NanaAvatar) {
+            right_col.push_str(r#"<NanaAvatar name="七七" :size="36" />"#);
+        }
+
+        if !left_col.is_empty() || !right_col.is_empty() {
+            let mut root_tpl = match (left_col.is_empty(), right_col.is_empty()) {
+                (false, false) => format!(
+                    "<Row gap=\"12\" width=\"fill\" align=\"start\"><Col flex-grow=\"1\" gap=\"10\">{left_col}</Col><Col flex-grow=\"1\" gap=\"10\">{right_col}</Col></Row>"
+                ),
+                (false, true) => format!("<Col gap=\"10\" width=\"fill\">{left_col}</Col>"),
+                (true, false) => format!("<Col gap=\"10\" width=\"fill\">{right_col}</Col>"),
+                (true, true) => unreachable!(),
+            };
+            if has(KitComponent::NanaPanel) {
+                root_tpl = format!("<NanaPanel width=\"fill\" height=\"fill\">{root_tpl}</NanaPanel>");
+            }
+            if has(KitComponent::NanaFrame) {
+                root_tpl = format!("<NanaFrame width=\"fill\" height=\"fill\">{root_tpl}</NanaFrame>");
+            }
+            let sfc = format!(
+                "<script setup>\ndefineMeta({{ name: \"Kit Audit\", default_size: [880, 640] }});\n</script>\n<template>\n{root_tpl}\n</template>"
+            );
+            let spec = compile_sfc("kit_audit.vue", &sfc)
+                .unwrap_or_else(|e| panic!("{}: failed to compile kit_audit.vue: {e:?}", entry.id))
+                .spec;
+            let ((w, h), with, nodes) =
+                render_skin_template(&skin, &urls, "kit.audit", &spec, &fx, 1.0);
+            let (_, without, _) =
+                render_skin_template(&bare, &urls, "kit.audit", &spec, &fx, 1.0);
+            if !with.chunks_exact(4).any(|px| px[3] > 0) {
+                render_errors.push(format!("{}: blank RGBA output for kit_audit", entry.id));
+            }
+            let logical_w = nodes
+                .iter()
+                .filter(|n| n.parent.is_none())
+                .map(|n| n.bounds.width)
+                .fold(0.0_f32, f32::max)
+                .max(1.0);
+            let k = w as f32 / logical_w;
+            let logical_h = h as f32 / k;
+            let differs = |x: u32, y: u32| {
+                let i = ((y * w + x) * 4) as usize;
+                (0..4)
+                    .map(|c| (i32::from(with[i + c]) - i32::from(without[i + c])).abs())
+                    .sum::<i32>()
+                    > 40
+            };
+            for n in &nodes {
+                if n.parent.is_none()
+                    || !n.children.is_empty()
+                    || n.bounds.width < 2.0
+                    || n.role == "generic"
+                {
+                    continue;
+                }
+                let b = &n.bounds;
+                if b.width * b.height > 0.4 * logical_w * logical_h {
+                    continue;
+                }
+                if b.x < -1.0 || b.y < -1.0 || b.x + b.width > logical_w + 1.0 || b.y + b.height > logical_h + 1.0 {
+                    render_errors.push(format!("{}: kit_audit overflow {:?} ({:?})", entry.id, n.label, b));
+                    continue;
+                }
+                let pad_y = if n.label.is_some() { b.height * 0.12 } else { 1.0 };
+                let x0 = ((b.x + 1.0) * k).max(0.0) as u32;
+                let y0 = ((b.y + pad_y) * k).max(0.0) as u32;
+                let x1 = (((b.x + b.width - 1.0) * k) as u32).min(w);
+                let y1 = (((b.y + b.height - pad_y) * k) as u32).min(h);
+                let mut count = 0usize;
+                for y in y0..y1 {
+                    for x in x0..x1 {
+                        if differs(x, y) {
+                            count += 1;
+                        }
+                    }
+                }
+                if count as f32 > 6.0 * k * k {
+                    render_errors.push(format!(
+                        "{}: kit_audit decor overlap on {:?} ({:.0} px)",
+                        entry.id,
+                        n.label.as_deref().unwrap_or(&n.role),
+                        count as f32 / (k * k)
+                    ));
+                }
+            }
+        }
+
+        // 3. Dedicated check for NanaDialogue and NanaLog when provided
+        for (comp, tmpl_id) in [
+            (KitComponent::NanaDialogue, TEMPLATE_DIALOGUE),
+            (KitComponent::NanaLog, TEMPLATE_HISTORY),
+            (KitComponent::NanaLog, TEMPLATE_DANMAKU),
+        ] {
+            if has(comp) {
+                let resolved = resolve_template(tmpl_id, &skin, None).unwrap();
+                let (_, rgba, _) =
+                    render_skin_template(&skin, &urls, tmpl_id, &resolved.spec, &fx, 1.0);
+                if !rgba.chunks_exact(4).any(|px| px[3] > 0) {
+                    render_errors.push(format!("{}: blank {tmpl_id}", entry.id));
+                }
+            }
+        }
+    }
+    let _ = font_set;
+    assert!(
+        contrast_errors.is_empty() && render_errors.is_empty(),
+        "WCAG errors: {contrast_errors:#?}\nRender errors: {render_errors:#?}"
     );
 }

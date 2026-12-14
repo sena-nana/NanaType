@@ -7,7 +7,11 @@ sources = root / "crates/theme/builtin"
 package = sources / "celestial"
 metadata = (package / "package.toml").read_text(encoding="utf-8")
 metadata = metadata.replace('id = "nanatype.celestial"', 'id = "example.lunar_atlas"')
-entries = {path.relative_to(package).as_posix(): path.read_bytes() for path in package.rglob('*') if path.is_file()}
+entries = {
+    path.relative_to(package).as_posix(): path.read_bytes()
+    for path in sorted(package.rglob("*"))
+    if path.is_file() and path.suffix != ".svg" and not path.name.startswith(".")
+}
 entries["package.toml"] = metadata.encode("utf-8")
 with ZipFile(root / "docs/examples/lunar-atlas.ntpkg", "w") as archive:
     for path, data in entries.items():

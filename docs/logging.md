@@ -30,7 +30,7 @@ nana-nlog text <文件.nlog> --redact-home
 
 ## 开发者约定
 
-新增事件需声明唯一的 `EventDescriptor`、使用域前缀并加入本 crate 的 `EVENTS`；高频数据用 `metric!` 或 `Throttle`，里程碑只用固定文本 marker。插件 worker 不安装诊断运行时，由宿主记录就绪耗时、超时、协议错误和 stderr 尾部；`nana.log(level, message)` 经协议回传并按插件 ID 记录。
+新增事件需声明唯一的 `EventDescriptor`、使用域前缀并加入本 crate 的 `EVENTS`；高频数据用 `metric!` 或 `Throttle`，里程碑只用固定文本 marker。进程内 QuickJS-NG + Wasmtime 沙箱运行于纯计算环境（无独立子进程），由宿主记录启动耗时、脚本异常与熔断状态（`plugins.*`）；脚本通过主机绑定输出日志。
 
 ## 导出诊断包
 

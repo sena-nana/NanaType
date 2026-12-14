@@ -42,7 +42,7 @@ base = "nanatype.halo"           # optional; inherits configuration only
 "my.shared" = "1.0.0"
 ```
 
-`package.toml` is parsed strictly: unknown keys stop the package from loading. Declared capabilities must match the contents — `skin` needs a `skin.toml`, the `lua` entry file must exist, and `resources` must carry resource files. `skin.toml` holds styling only. Files inside a package use relative paths; cross-package references look like `pkg:my.shared/images/paper.png`. Common fonts are still referenced as `builtin:fonts/LXGWWenKai-Regular.ttf`. Only the declared dependency closure is visible; missing dependencies, version mismatches, conflicts, cycles and paths that escape the package all stop it from loading. Inherited relative resources keep the namespace of the parent package they came from, so a child's file with the same name cannot shadow them.
+`package.toml` is parsed strictly: unknown keys stop the package from loading. Declared capabilities must match the contents — `skin` needs a `skin.toml`, `script` executes `<script setup>` modules in-process via QuickJS-NG + Wasmtime alongside `[script]` declarations, `template` needs `templates/*.vue`, `sounds` needs `sounds/sounds.toml`, and `resources` must carry resource files. `skin.toml` holds styling only. Files inside a package use relative paths; cross-package references look like `pkg:my.shared/images/paper.png`. Common fonts are still referenced as `builtin:fonts/LXGWWenKai-Regular.ttf`. Only the declared dependency closure is visible; missing dependencies, version mismatches, conflicts, cycles and paths that escape the package all stop it from loading. Inherited relative resources keep the namespace of the parent package they came from, so a child's file with the same name cannot shadow them.
 
 Exports carry the full set of dependencies and license files, with dependencies stored under `dependencies/<package ID>/`; within one dependency closure each ID is pinned to a single exact version. Referencing another package's resources never runs that package's scripts. See [Plugin interface](plugins.md) for details.
 
@@ -1131,4 +1131,4 @@ Three more tags work in any template:
 <Component plugin="demo.counter" name="badge" />
 ```
 
-`<Decor>` takes the keys of `[[dialogue.decor]]`, `<Shader>` those of a shader effect (plus `active` and `:texture0`–`:texture3` data bindings), and `<Component>` mounts a component exported by an enabled plugin.
+`<Decor>` takes the keys of `[[dialogue.decor]]`, `<Shader>` those of a shader effect (plus `active` and `:texture0` / `:texture1` data bindings), and `<Component>` mounts a component exported by an enabled plugin.

@@ -2045,16 +2045,12 @@ impl Skin {
         &self.provided_components
     }
 
-    pub fn template_override_explicit(&self, template_id: &str) -> Option<&crate::TemplateSpec> {
+    pub fn template_override(&self, template_id: &str) -> Option<&crate::TemplateSpec> {
         self.templates.get(template_id).or_else(|| {
             self.templates
                 .values()
                 .find(|t| t.overrides.as_deref() == Some(template_id))
         })
-    }
-
-    pub fn template_override(&self, template_id: &str) -> Option<&crate::TemplateSpec> {
-        self.template_override_explicit(template_id)
     }
 
     pub fn material_references(&self) -> Vec<(&'static str, &str)> {

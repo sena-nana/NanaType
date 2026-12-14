@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex, Weak};
 
 use nana_ui::runtime::view::{
-    AnyView, IntoView, RaisedSurfacePainter, Signal, computed, dynamic, widget,
+    AnyView, IntoView, RaisedSurfacePainter, Signal, computed, dynamic, signal, widget,
 };
 use nana_ui::runtime::{Stack, Text};
 use nana_ui_core::{
@@ -21,7 +21,7 @@ use nanatype_theme::Skin;
 
 use super::controls::hint;
 use super::kit::{gap, inset};
-use super::{Stage, dialogue, history};
+use super::{Stage, dialogue};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Pane {
@@ -297,6 +297,33 @@ fn display_view(ready: &SampleStage, ui: Stage, text: &str) -> AnyView {
     dialogue::preview_box(ready.preview, ctx, &nanatype_markup::parse(text).doc)
 }
 
+fn history_scene_view(ready: &SampleStage) -> AnyView {
+    let template = nanatype_theme::resolve_template(
+        nanatype_theme::TEMPLATE_HISTORY,
+        &ready.skin,
+        None,
+    )
+    .map(|resolved| Arc::new(resolved.spec.clone()))
+    .expect("the history template is built in");
+    super::scene::render_scene(super::scene::SceneInput {
+        stage: ready.preview,
+        skin: ready.skin.clone(),
+        template,
+        params: Arc::default(),
+        urls: ready.urls.clone(),
+        media: ready.preview.media_scene,
+        lyrics: ready.preview.lyrics_scene,
+        display: ready.preview.display,
+        history: ready.preview.history,
+        partner: ready.preview.partner_scene,
+        size: signal(ready.history),
+        single_line: signal(false),
+        is_vertical: signal(false),
+        dialogue_source: dialogue::Source::Preview,
+        script_package: None,
+    })
+}
+
 #[cfg(test)]
 pub fn sample_history(
     ui: Stage,
@@ -311,10 +338,7 @@ pub fn sample_history(
         row.item.doc = doc;
     }
     play_history(&mut ready.preview, Arc::new(rows));
-    Some((
-        history::history_window_stage(ready.preview).into_any(),
-        ready.history,
-    ))
+    Some((history_scene_view(&ready), ready.history))
 }
 
 /// Personalise and prepare `base` once. Display and history share this skin.
@@ -728,7 +752,7 @@ fn sample_both(
     let mut ready = sample_stage(ui, base, id, draft, urls)?;
     play_history(&mut ready.preview, Arc::new(designed_history(ui)));
     let display = display_view(&ready, ui, &draft.display.text);
-    let history = history::history_window_stage(ready.preview).into_any();
+    let history = history_scene_view(&ready);
     Some((display, history, ready.display, ready.history))
 }
 

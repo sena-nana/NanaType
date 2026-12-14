@@ -27,7 +27,7 @@ Dependencies' `log` / `tracing` output is bridged into rate-limited, redacted `e
 
 Panics go through NanaUI's panic hook to a Fatal event plus a crash snapshot.)
 
-The producer path does no file I/O, takes no locks and never waits; where no runtime is installed (for example in a plugin worker process) each call site is just one atomic read.
+The producer path does no file I/O, takes no locks and never waits; when no diagnostics runtime is installed (such as standalone binaries or unit tests) each call site is just one atomic read.
 
 ## File locations
 
@@ -84,7 +84,7 @@ Each crate declares its events as `static EventDescriptor` in its own `diag` mod
 | `0x0102` | `output.` | Spout/Syphon, window output state, OBS secret & Spout plugin installer failures |
 | `0x0103` | `chat.` | Chat images, Twitch emote lists, live-chat credentials |
 | `0x0107` | `twitch.` | Connection (1), connection error (2), account (3), account failure (4), warning (5), send failure (6), received chat event count (metric 50) |
-| `0x0109` | `plugins.` | Worker ready time, failures (with the tail of stderr), script errors |
+| `0x0109` | `plugins.` | In-process QuickJS-NG runtime startup, traps, script errors, and circuit breaker events |
 | `0x010A` | `plugin_log.` | Lines plugins write with `nana.log` |
 | `0x010B` | `update.` | Per-source check result and duration, downloads, version parse failures |
 | `0x010D` `0x010F` | `stickers.` `audio.` | Sticker preview, upload and cache cleanup failures; audio device open and loss (`nanatype-audio`) |
@@ -116,11 +116,9 @@ Then add it to the crate's `EVENTS`. On hot paths, count with `metric!` or rate-
 
 ## Plugins
 
-Plugin workers are separate processes and do not install the diagnostics runtime.
+QuickJS-NG scripts run in-process inside Wasmtime with no WASI exports; they never spawn external worker processes or install a separate diagnostics runtime.
 
-The host records each worker's ready time, timeouts and protocol errors; when a worker exits abnormally it attaches the last few lines of its stderr (Windows AppContainer workers have no stderr).
-
-Lines a plugin script writes with `nana.log(level, message)` come back over the protocol and the host logs them as `[plugin ID] message`; see the [plugin docs](plugins.md) for the rules.
+The host records each instance's startup latency (`plugins.runtime_ready`), initialization or runtime traps (`plugins.runtime_failed`), script errors (`plugins.script_error`), and circuit-breaker trips (`plugins.circuit_open`); see the [plugin docs](plugins.md).
 
 ## Diagnostics package
 

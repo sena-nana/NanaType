@@ -763,6 +763,20 @@ impl App {
             self.sync_custom_overlay_skins();
             self.scene_tick();
         }
+        if sections.any(
+            SettingsSections::SKIN_LOOK
+                | SettingsSections::SKIN_PROFILE
+                | SettingsSections::CUSTOM_OVERLAYS,
+        ) && self.integrations.plugins.has_running()
+        {
+            self.integrations.plugins.broadcast(
+                serde_json::json!({
+                    "type": "param_change",
+                    "skin": self.settings.skin.id,
+                }),
+                self.ui,
+            );
+        }
         if sections.contains(SettingsSections::ASSETS) {
             self.media
                 .sticker_manager

@@ -2,7 +2,7 @@
 
 对应 [#9](https://github.com/sena-nana/NanaType/issues/9)。数字来自单台设备和固定负载，用来复现退化与比较量级，不是跨平台性能保证；包架构与阶段状态见[路线图](package-roadmap.md)与[包设计](package-design.md)。
 
-自 NanaType 1.0 架构重构起，插件运行时已由“外部 Lua worker 进程 + IPC”切换为**进程内 Wasmtime + QuickJS-NG 沙箱**（零 WASI / 文件 / 网络导出），UI 通过静态预编译的 `.vue` 场景模板 + 二进制帧指令直绘（`nanac` binary draw stream）和声明式状态绑定驱动；皮肤系统全部升级至 Schema 4（`[design_system]` + 14 组件 Skin Kit v1）。
+自 NanaType 1.0 架构重构起，插件运行时已由“外部 Lua worker 进程 + IPC”切换为**进程内 Wasmtime + QuickJS-NG 沙箱**（零 WASI / 文件 / 网络导出），UI 通过静态预编译的 `.vue` 场景模板 + 二进制帧指令直绘（`NCAN` binary draw stream）和声明式状态绑定驱动；皮肤系统全部升级至 Schema 4（`[design_system]` + 14 组件 Skin Kit v1）。
 
 ## 复现
 
@@ -54,7 +54,7 @@ cargo run -p nanatype --release --example render_perf -- target/audit-render-per
 | Epoch 超时片与熔断 | 单事件 `25` ticks（`DEFAULT_EPOCH_DEADLINE_TICKS`），初始化 `100` ticks，连续失败 `3` 次熔断（`DEFAULT_CIRCUIT_BREAKER_THRESHOLD`） |
 | 事件队列与 Tick | 队列 `32` 条（`MAX_QUEUED_EVENTS`），`TICK_INTERVAL_MS = 1000` ms |
 | 状态绑定差分 | 每帧最多 `64` 个键、`32 KiB`（单字符串 `2048` B，列表最多 `64` 项 × `16` 字段） |
-| 画布直绘指令 | 单帧 `2048` 条绘制指令（`MAX_DRAW_COMMANDS`），零拷贝二进制定长帧 `nanac` 解码 |
+| 画布直绘指令 | 单帧 `2048` 条绘制指令（`MAX_DRAW_COMMANDS`），零拷贝二进制定长帧 `NCAN` 解码 |
 | 数据请求与日志 | 每更新最多 `8` 次请求 / `4` 轮，单结果 `64 KiB`、单事件总计 `120 KiB`、查询 `1024` B；日志 `16` 行 × `512` B |
 
 ## 隔离结论

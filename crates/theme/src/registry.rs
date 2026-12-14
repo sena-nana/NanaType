@@ -429,7 +429,7 @@ impl SkinRegistry {
         )
     }
 
-    fn inspect_package(
+    pub fn inspect_package(
         &self,
         root: Arc<dyn SkinFiles>,
         origin: SkinOrigin,

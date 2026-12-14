@@ -14,6 +14,7 @@ defineMeta({
   },
   default_size: [900, 120],
   overscan: 10,
+  fit: "scale",
 });
 
 defineParams({
