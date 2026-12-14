@@ -1755,12 +1755,27 @@ fn decor_on<F>(
 where
     F: Fn() -> bool + Send + 'static,
 {
-    let shape = Surface::decor_image(skin, dec, image_url).materials(materials_enabled);
+    let is_image = image_url.is_some();
+    let mut shape = Surface::decor_image(skin, dec, image_url).materials(materials_enabled);
     let placement = place(dec.anchor, dec.offset, dec.size);
     let [width, height] = dec.size.map(len);
     let inset = dec.inset;
+    // An image layer drawn as a box background does not take its own node's
+    // opacity, so a faded image is drawn inside a wrapper that carries it.
+    let group_opacity = is_image.then(|| shape.opacity.take()).flatten();
+    let group_image = group_opacity.map(|_| {
+        widget(shape.stack(Stack::row(0.0)).with_layout(|l| {
+            l.width = Some(LengthSpec::Fill);
+            l.height = Some(LengthSpec::Fill);
+        }))
+        .into_any()
+    });
+    let outer = match group_opacity {
+        Some(_) => Surface::default(),
+        None => shape,
+    };
     let mut el = widget(
-        shape
+        outer
             .stack(
                 Stack::row(0.0)
                     .align(AlignSpec::Center)
@@ -1768,6 +1783,9 @@ where
             )
             .with_layout(move |l| {
                 place_decor_layout(l, inset, placement, width, height);
+                if group_opacity.is_some() {
+                    l.opacity = group_opacity;
+                }
             }),
     );
     if let Some(visible) = visible {
@@ -1782,6 +1800,9 @@ where
             (affine(0.0, dy, rotate, 1.0), opacity * alpha)
         });
         el = el.node_ref(node);
+    }
+    if let Some(image) = group_image {
+        return el.children(image).into_any();
     }
     if dec.text.is_empty() {
         return el.into_any();

@@ -153,10 +153,19 @@ pub fn lower_design_system(skin: &Skin) -> DesignSystem {
         glow: b.glow.map(ThemeColor::Rgba),
         glow_blur: b.glow_blur,
         shadow: b.shadow.clone(),
-        frame: b.frame.clone(),
+        // The box's frame image, artwork and decor are drawn for the dialogue
+        // canvas (its padding, name plate and portrait); on any other window
+        // they cover content. A skin that wants them on other windows names
+        // them under `[design_system.surfaces.primary]`.
+        frame: None,
         shape: b.shape.clone(),
-        shader_effects: d.shader_effects.clone(),
-        decor: d.decor.clone(),
+        shader_effects: d
+            .shader_effects
+            .iter()
+            .filter(|fx| fx.target != crate::ShaderTarget::Artwork)
+            .cloned()
+            .collect(),
+        decor: Vec::new(),
     };
 
     let card = SurfaceSpec {

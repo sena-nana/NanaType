@@ -549,10 +549,6 @@ stops = [
 ],
 ]
 
-[[design_system.surfaces.panel.shader_effects]]
-shader = "artwork"
-target = "artwork"
-
 [design_system.surfaces.panel.shadow]
 blur = 6.0
 color = "#050a3373"
@@ -652,10 +648,6 @@ stops = [
 ],
 ]
 
-[[design_system.surfaces.primary.shader_effects]]
-shader = "artwork"
-target = "artwork"
-
 [design_system.surfaces.primary.shadow]
 blur = 6.0
 color = "#050a3373"
@@ -723,3 +715,193 @@ letter_spacing = 0.0
 line_height = 1.25
 opacity = 1.0
 size = 12.0
+
+# ── Skin Kit 组件装饰（各窗口共用的装饰位，见 docs/skins.md「组件装饰约定」）
+
+[design_system.surfaces.fill.gradient]
+kind = "linear"
+angle = 90.0
+stops = [[0.0, "#ffb92e"], [1.0, "#ffe28a"]]
+
+[[design_system.surfaces.primary.decor]]
+anchor = "top_left"
+inset = [4.0, 4.0, 4.0, 4.0]
+size = [16.0, 16.0]
+border_color = "#ffffffcc"
+border_width = 1.0
+border_style = "solid"
+layer = "below"
+radius = 5.0
+
+[[design_system.surfaces.primary.decor]]
+anchor = "top"
+offset = [0.0, -8.0]
+size = [16.0, 16.0]
+layer = "above"
+text = "◆"
+text_color = "#ffd45c"
+text_size = 12.0
+font = "accent"
+
+[[design_system.surfaces.primary.decor]]
+anchor = "top_left"
+offset = [7.0, 7.0]
+size = [7.0, 7.0]
+text = "✚"
+text_color = "#ffffff99"
+text_size = 7.0
+font = "accent"
+opacity = 1.0
+layer = "above"
+
+[[design_system.surfaces.primary.decor]]
+anchor = "bottom_right"
+offset = [-7.0, -7.0]
+size = [7.0, 7.0]
+text = "✚"
+text_color = "#ffffff99"
+text_size = 7.0
+font = "accent"
+opacity = 1.0
+layer = "above"
+
+[[design_system.surfaces.primary.decor]]
+anchor = "bottom_right"
+offset = [-10.0, -8.0]
+size = [10.0, 10.0]
+text = "▼"
+text_color = "#ffd45c"
+text_size = 9.0
+font = "accent"
+layer = "above"
+opacity = 0.9
+
+[[design_system.surfaces.panel.decor]]
+anchor = "top_left"
+inset = [4.0, 4.0, 4.0, 4.0]
+size = [16.0, 16.0]
+border_color = "#ffffffcc"
+border_width = 1.0
+border_style = "solid"
+layer = "below"
+radius = 5.0
+
+[[design_system.surfaces.panel.decor]]
+anchor = "top"
+offset = [0.0, -8.0]
+size = [16.0, 16.0]
+layer = "above"
+text = "◆"
+text_color = "#ffd45c"
+text_size = 12.0
+font = "accent"
+
+[[design_system.surfaces.panel.decor]]
+anchor = "top_left"
+offset = [7.0, 7.0]
+size = [7.0, 7.0]
+text = "✚"
+text_color = "#ffffff99"
+text_size = 7.0
+font = "accent"
+opacity = 1.0
+layer = "above"
+
+[[design_system.surfaces.panel.decor]]
+anchor = "bottom_right"
+offset = [-7.0, -7.0]
+size = [7.0, 7.0]
+text = "✚"
+text_color = "#ffffff99"
+text_size = 7.0
+font = "accent"
+opacity = 1.0
+layer = "above"
+
+[[design_system.surfaces.panel.decor]]
+anchor = "bottom_right"
+offset = [-10.0, -8.0]
+size = [10.0, 10.0]
+text = "▼"
+text_color = "#ffd45c"
+text_size = 9.0
+font = "accent"
+layer = "above"
+opacity = 0.9
+
+[[design_system.surfaces.card.decor]]
+anchor = "left"
+offset = [0.0, 0.0]
+size = [3.0, "62%"]
+color = "#ffd45c"
+radius = 1.5
+layer = "above"
+
+[components.nana_alert.surface]
+
+[[components.nana_alert.surface.decor]]
+anchor = "top_left"
+inset = [4.0, 4.0, 4.0, 4.0]
+size = [16.0, 16.0]
+border_color = "#ffffffcc"
+border_width = 1.0
+border_style = "solid"
+layer = "below"
+radius = 5.0
+
+[[components.nana_alert.surface.decor]]
+anchor = "top"
+offset = [0.0, -7.0]
+size = [14.0, 14.0]
+layer = "above"
+text = "◆"
+text_color = "#ffd45c"
+text_size = 11.0
+font = "accent"
+
+[components.nana_header.surface]
+
+[[components.nana_header.surface.decor]]
+anchor = "bottom_left"
+offset = [0.0, 0.0]
+size = [22.0, 2.0]
+color = "#ffd45c"
+radius = 1.0
+layer = "above"
+
+[components.nana_divider.surface]
+color = "#ffffffaa"
+gradient = { kind = "linear", angle = 90.0, stops = [[0.0, "#ffffff00"], [0.5, "#ffffffaa"], [1.0, "#ffffff00"]] }
+border_width = 0.0
+radius = 0.0
+
+[[components.nana_divider.surface.decor]]
+anchor = "center"
+offset = [0.0, 0.0]
+size = [14.0, 10.0]
+layer = "above"
+color = "#14257e"
+radius = 2.0
+text = "◆"
+text_color = "#ffd45c"
+text_size = 8.0
+font = "accent"
+
+[components.nana_divider.layout]
+min_height = 1.0
+
+[components.nana_avatar.surface]
+color = "accent"
+border_color = "#ffffff"
+border_width = 2.0
+radius = 999.0
+
+[components.nana_badge.surface]
+
+[components.nana_badge.body.style]
+font = "body"
+color = "#ffd45c"
+size = 12.0
+line_height = 1.2
+letter_spacing = 0.0
+opacity = 1.0

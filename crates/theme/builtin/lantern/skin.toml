@@ -360,64 +360,6 @@ dy = 0.0
 inset = true
 spread = 0.0
 
-[[history.decor]]
-anchor = "top_left"
-border_color = "#d9a84e70"
-border_style = "solid"
-border_width = 1.0
-font = "accent"
-inset = [6.0, 6.0, 6.0, 10.0]
-layer = "below"
-offset = [0.0, 0.0]
-opacity = 1.0
-polygon = []
-radius = 0.0
-rotate = 0.0
-shadows = []
-size = [16.0, 16.0]
-text = ""
-text_color = "text"
-text_size = 16.0
-when = "always"
-
-[[history.decor]]
-anchor = "top_right"
-border_style = "solid"
-border_width = 0.0
-font = "accent"
-image = "ornament.png"
-layer = "above"
-offset = [-12.0, 3.0]
-opacity = 1.0
-polygon = []
-radius = 0.0
-rotate = 0.0
-shadows = []
-size = [34.0, 50.0]
-text = ""
-text_color = "text"
-text_size = 16.0
-when = "always"
-
-[[history.decor]]
-anchor = "bottom_right"
-border_color = "#d9a84e"
-border_style = "solid"
-border_width = 1.0
-font = "accent"
-layer = "below"
-offset = [-14.0, -14.0]
-opacity = 0.25
-polygon = [[50.0, 0.0], [100.0, 50.0], [50.0, 100.0], [0.0, 50.0]]
-radius = 0.0
-rotate = 0.0
-shadows = []
-size = [54.0, 54.0]
-text = ""
-text_color = "text"
-text_size = 16.0
-when = "always"
-
 [history.name_plate]
 border_color = "#d9a84e"
 border_style = "solid"
@@ -637,104 +579,6 @@ padding = [
 ]
 radius = 3.0
 
-[[design_system.surfaces.panel.decor]]
-anchor = "top_left"
-border_color = "#d9a84e70"
-border_style = "solid"
-border_width = 1.0
-font = "accent"
-inset = [
-    6.0,
-    6.0,
-    6.0,
-    10.0,
-]
-layer = "below"
-offset = [
-    0.0,
-    0.0,
-]
-opacity = 1.0
-polygon = []
-radius = 0.0
-rotate = 0.0
-shadows = []
-size = [
-    16.0,
-    16.0,
-]
-text = ""
-text_color = "text"
-text_size = 16.0
-when = "always"
-
-[[design_system.surfaces.panel.decor]]
-anchor = "top_right"
-border_style = "solid"
-border_width = 0.0
-font = "accent"
-image = "ornament.png"
-layer = "above"
-offset = [
-    -12.0,
-    3.0,
-]
-opacity = 1.0
-polygon = []
-radius = 0.0
-rotate = 0.0
-shadows = []
-size = [
-    34.0,
-    50.0,
-]
-text = ""
-text_color = "text"
-text_size = 16.0
-when = "always"
-
-[[design_system.surfaces.panel.decor]]
-anchor = "bottom_right"
-border_color = "#d9a84e"
-border_style = "solid"
-border_width = 1.0
-font = "accent"
-layer = "below"
-offset = [
-    -14.0,
-    -14.0,
-]
-opacity = 0.25
-polygon = [
-    [
-    50.0,
-    0.0,
-],
-    [
-    100.0,
-    50.0,
-],
-    [
-    50.0,
-    100.0,
-],
-    [
-    0.0,
-    50.0,
-],
-]
-radius = 0.0
-rotate = 0.0
-shadows = []
-size = [
-    54.0,
-    54.0,
-]
-text = ""
-text_color = "text"
-text_size = 16.0
-when = "always"
-
 [[design_system.surfaces.panel.shadows]]
 blur = 0.0
 color = "#d9a84e"
@@ -802,10 +646,6 @@ padding = [
 radius = 5.0
 shadows = []
 
-[[design_system.surfaces.primary.shader_effects]]
-shader = "artwork"
-target = "artwork"
-
 [design_system.surfaces.track]
 border_color = "#00000000"
 border_style = "solid"
@@ -855,3 +695,283 @@ letter_spacing = 0.0
 line_height = 1.25
 opacity = 1.0
 size = 11.0
+
+# ── Skin Kit 组件装饰（各窗口共用的装饰位，见 docs/skins.md「组件装饰约定」）
+
+[design_system.surfaces.fill.gradient]
+kind = "linear"
+angle = 90.0
+stops = [[0.0, "#b83b38"], [1.0, "#e0794e"]]
+
+[[design_system.surfaces.primary.decor]]
+anchor = "top_left"
+inset = [5.0, 5.0, 5.0, 5.0]
+size = [16.0, 16.0]
+border_color = "#d9a84e70"
+border_width = 1.0
+border_style = "solid"
+layer = "below"
+
+[[design_system.surfaces.primary.decor]]
+anchor = "top_left"
+offset = [4.0, 4.0]
+size = [7.0, 7.0]
+border_color = "#d9a84e"
+border_widths = [1.5, 0.0, 0.0, 1.5]
+opacity = 1.0
+layer = "above"
+
+[[design_system.surfaces.primary.decor]]
+anchor = "top_right"
+offset = [-4.0, 4.0]
+size = [7.0, 7.0]
+border_color = "#d9a84e"
+border_widths = [1.5, 1.5, 0.0, 0.0]
+opacity = 1.0
+layer = "above"
+
+[[design_system.surfaces.primary.decor]]
+anchor = "bottom_left"
+offset = [4.0, -4.0]
+size = [7.0, 7.0]
+border_color = "#d9a84e"
+border_widths = [0.0, 0.0, 1.5, 1.5]
+opacity = 1.0
+layer = "above"
+
+[[design_system.surfaces.primary.decor]]
+anchor = "bottom_right"
+offset = [-4.0, -4.0]
+size = [7.0, 7.0]
+border_color = "#d9a84e"
+border_widths = [0.0, 1.5, 1.5, 0.0]
+opacity = 1.0
+layer = "above"
+
+[[design_system.surfaces.primary.decor]]
+anchor = "top"
+offset = [0.0, -9.0]
+size = [18.0, 18.0]
+layer = "above"
+text = "❖"
+text_color = "#d9a84e"
+text_size = 14.0
+font = "accent"
+
+[[design_system.surfaces.primary.decor]]
+anchor = "right"
+offset = [-10.0, 0.0]
+size = ["20%", "86%"]
+opacity = 0.2
+layer = "below"
+image = "ornament.png"
+
+[[design_system.surfaces.panel.decor]]
+anchor = "top_left"
+inset = [5.0, 5.0, 5.0, 5.0]
+size = [16.0, 16.0]
+border_color = "#d9a84e70"
+border_width = 1.0
+border_style = "solid"
+layer = "below"
+
+[[design_system.surfaces.panel.decor]]
+anchor = "top_left"
+offset = [4.0, 4.0]
+size = [7.0, 7.0]
+border_color = "#d9a84e"
+border_widths = [1.5, 0.0, 0.0, 1.5]
+opacity = 1.0
+layer = "above"
+
+[[design_system.surfaces.panel.decor]]
+anchor = "top_right"
+offset = [-4.0, 4.0]
+size = [7.0, 7.0]
+border_color = "#d9a84e"
+border_widths = [1.5, 1.5, 0.0, 0.0]
+opacity = 1.0
+layer = "above"
+
+[[design_system.surfaces.panel.decor]]
+anchor = "bottom_left"
+offset = [4.0, -4.0]
+size = [7.0, 7.0]
+border_color = "#d9a84e"
+border_widths = [0.0, 0.0, 1.5, 1.5]
+opacity = 1.0
+layer = "above"
+
+[[design_system.surfaces.panel.decor]]
+anchor = "bottom_right"
+offset = [-4.0, -4.0]
+size = [7.0, 7.0]
+border_color = "#d9a84e"
+border_widths = [0.0, 1.5, 1.5, 0.0]
+opacity = 1.0
+layer = "above"
+
+[[design_system.surfaces.panel.decor]]
+anchor = "top"
+offset = [0.0, -9.0]
+size = [18.0, 18.0]
+layer = "above"
+text = "❖"
+text_color = "#d9a84e"
+text_size = 14.0
+font = "accent"
+
+[[design_system.surfaces.panel.decor]]
+anchor = "right"
+offset = [-10.0, 0.0]
+size = ["20%", "86%"]
+opacity = 0.2
+layer = "below"
+image = "ornament.png"
+
+[[design_system.surfaces.card.decor]]
+anchor = "left"
+offset = [0.0, 0.0]
+size = [3.0, "62%"]
+color = "#b83b38"
+radius = 1.5
+layer = "above"
+
+[[history.decor]]
+anchor = "top_left"
+inset = [5.0, 5.0, 5.0, 5.0]
+size = [16.0, 16.0]
+border_color = "#d9a84e70"
+border_width = 1.0
+border_style = "solid"
+layer = "below"
+
+[[history.decor]]
+anchor = "top_left"
+offset = [4.0, 4.0]
+size = [7.0, 7.0]
+border_color = "#d9a84e"
+border_widths = [1.5, 0.0, 0.0, 1.5]
+opacity = 1.0
+layer = "above"
+
+[[history.decor]]
+anchor = "top_right"
+offset = [-4.0, 4.0]
+size = [7.0, 7.0]
+border_color = "#d9a84e"
+border_widths = [1.5, 1.5, 0.0, 0.0]
+opacity = 1.0
+layer = "above"
+
+[[history.decor]]
+anchor = "bottom_left"
+offset = [4.0, -4.0]
+size = [7.0, 7.0]
+border_color = "#d9a84e"
+border_widths = [0.0, 0.0, 1.5, 1.5]
+opacity = 1.0
+layer = "above"
+
+[[history.decor]]
+anchor = "bottom_right"
+offset = [-4.0, -4.0]
+size = [7.0, 7.0]
+border_color = "#d9a84e"
+border_widths = [0.0, 1.5, 1.5, 0.0]
+opacity = 1.0
+layer = "above"
+
+[[history.decor]]
+anchor = "top"
+offset = [0.0, -9.0]
+size = [18.0, 18.0]
+layer = "above"
+text = "❖"
+text_color = "#d9a84e"
+text_size = 14.0
+font = "accent"
+
+[[history.decor]]
+anchor = "right"
+offset = [-10.0, 0.0]
+size = ["20%", "86%"]
+opacity = 0.2
+layer = "below"
+image = "ornament.png"
+
+[components.nana_alert.surface]
+
+[[components.nana_alert.surface.decor]]
+anchor = "top_left"
+inset = [4.0, 4.0, 4.0, 4.0]
+size = [16.0, 16.0]
+border_color = "#d9a84e70"
+border_width = 1.0
+border_style = "solid"
+layer = "below"
+
+[[components.nana_alert.surface.decor]]
+anchor = "top"
+offset = [0.0, -8.0]
+size = [16.0, 16.0]
+layer = "above"
+text = "❖"
+text_color = "#d9a84e"
+text_size = 12.0
+font = "accent"
+
+[[components.nana_alert.surface.decor]]
+anchor = "right"
+offset = [-10.0, 0.0]
+size = ["22%", "96%"]
+opacity = 0.3
+layer = "below"
+image = "ornament.png"
+
+[components.nana_header.surface]
+
+[[components.nana_header.surface.decor]]
+anchor = "bottom_left"
+offset = [0.0, 0.0]
+size = [22.0, 2.0]
+color = "#b83b38"
+radius = 1.0
+layer = "above"
+
+[components.nana_divider.surface]
+color = "#d9a84eaa"
+gradient = { kind = "linear", angle = 90.0, stops = [[0.0, "#d9a84e00"], [0.5, "#d9a84eaa"], [1.0, "#d9a84e00"]] }
+border_width = 0.0
+radius = 0.0
+
+[[components.nana_divider.surface.decor]]
+anchor = "center"
+offset = [0.0, 0.0]
+size = [15.0, 11.0]
+layer = "above"
+color = "#24140f"
+radius = 2.0
+text = "❖"
+text_color = "#d9a84e"
+text_size = 9.0
+font = "accent"
+
+[components.nana_divider.layout]
+min_height = 1.0
+
+[components.nana_avatar.surface]
+color = "accent"
+border_color = "#d9a84e"
+border_width = 1.2
+radius = 999.0
+
+[components.nana_badge.surface]
+
+[components.nana_badge.body.style]
+font = "body"
+color = "#fff1d8"
+size = 14.0
+line_height = 1.2
+letter_spacing = 0.0
+opacity = 1.0

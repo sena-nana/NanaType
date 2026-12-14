@@ -418,41 +418,6 @@ ring_color = "#b0302a"
 ring_width = 2.0
 shape = "square"
 
-[[history.decor]]
-anchor = "top_left"
-color = "#6e6a62"
-font = "accent"
-inset = [4.0, 4.0, 4.0, 4.0]
-layer = "below"
-motif = "paper"
-offset = [0.0, 0.0]
-opacity = 0.07999999821186066
-size = [16.0, 16.0]
-when = "always"
-
-[[history.decor]]
-anchor = "top_right"
-color = "#b0302a"
-contour = "seal"
-font = "body"
-layer = "above"
-offset = [-18.0, 14.0]
-radius = 2.0
-size = [22.0, 22.0]
-text = "印"
-text_color = "#fbfaf6"
-text_size = 15.0
-when = "always"
-
-[[history.decor]]
-anchor = "bottom_right"
-image = "bamboo.png"
-layer = "below"
-offset = [-10.0, -12.0]
-opacity = 0.1599999964237213
-size = [90.0, 132.0]
-when = "always"
-
 [history.name_plate]
 border_style = "solid"
 border_width = 0.0
@@ -654,89 +619,6 @@ padding = [
 radius = 1.0
 shadows = []
 
-[[design_system.surfaces.panel.decor]]
-anchor = "top_left"
-border_style = "solid"
-border_width = 0.0
-color = "#6e6a62"
-font = "accent"
-inset = [
-    4.0,
-    4.0,
-    4.0,
-    4.0,
-]
-layer = "below"
-motif = "paper"
-offset = [
-    0.0,
-    0.0,
-]
-opacity = 0.07999999821186066
-polygon = []
-radius = 0.0
-rotate = 0.0
-shadows = []
-size = [
-    16.0,
-    16.0,
-]
-text = ""
-text_color = "text"
-text_size = 16.0
-when = "always"
-
-[[design_system.surfaces.panel.decor]]
-anchor = "top_right"
-border_style = "solid"
-border_width = 0.0
-color = "#b0302a"
-contour = "seal"
-font = "body"
-layer = "above"
-offset = [
-    -18.0,
-    14.0,
-]
-opacity = 1.0
-polygon = []
-radius = 2.0
-rotate = 0.0
-shadows = []
-size = [
-    22.0,
-    22.0,
-]
-text = "印"
-text_color = "#fbfaf6"
-text_size = 15.0
-when = "always"
-
-[[design_system.surfaces.panel.decor]]
-anchor = "bottom_right"
-border_style = "solid"
-border_width = 0.0
-font = "accent"
-image = "bamboo.png"
-layer = "below"
-offset = [
-    -10.0,
-    -12.0,
-]
-opacity = 0.1599999964237213
-polygon = []
-radius = 0.0
-rotate = 0.0
-shadows = []
-size = [
-    90.0,
-    132.0,
-]
-text = ""
-text_color = "text"
-text_size = 16.0
-when = "always"
-
 [design_system.surfaces.pill]
 border_color = "border"
 border_style = "solid"
@@ -767,58 +649,6 @@ padding = [
     24.0,
 ]
 radius = 2.0
-
-[[design_system.surfaces.primary.decor]]
-anchor = "top_left"
-border_style = "solid"
-border_width = 0.0
-color = "#b0302a"
-contour = "seal"
-font = "accent"
-layer = "above"
-offset = [
-    36.0,
-    14.0,
-]
-opacity = 1.0
-polygon = []
-radius = 2.0
-rotate = 0.0
-shadows = []
-size = [
-    22.0,
-    22.0,
-]
-text = "印"
-text_color = "#fbfaf6"
-text_size = 15.0
-when = "speaker"
-
-[[design_system.surfaces.primary.decor]]
-anchor = "bottom_right"
-aspect_ratio = 0.680701732635498
-border_style = "solid"
-border_width = 0.0
-font = "accent"
-image = "bamboo.png"
-layer = "above"
-offset = [
-    12.0,
-    0.0,
-]
-opacity = 0.949999988079071
-polygon = []
-radius = 0.0
-rotate = 0.0
-shadows = []
-size = [
-    144.0,
-    212.0,
-]
-text = ""
-text_color = "text"
-text_size = 16.0
-when = "always"
 
 [design_system.surfaces.primary.frame]
 fill = true
@@ -890,3 +720,214 @@ letter_spacing = 0.0
 line_height = 1.25
 opacity = 1.0
 size = 11.0
+
+# ── Skin Kit 组件装饰（各窗口共用的装饰位，见 docs/skins.md「组件装饰约定」）
+
+[design_system.surfaces.fill.gradient]
+kind = "linear"
+angle = 90.0
+stops = [[0.0, "#1e1e1e"], [1.0, "#6e6a62"]]
+
+[[design_system.surfaces.primary.decor]]
+anchor = "top_left"
+inset = [4.0, 4.0, 4.0, 4.0]
+size = [16.0, 16.0]
+motif = "paper"
+color = "#6e6a62"
+opacity = 0.08
+layer = "below"
+
+[[design_system.surfaces.primary.decor]]
+anchor = "top_left"
+offset = [-5.0, -5.0]
+size = [18.0, 18.0]
+text = "印"
+color = "#b0302a"
+text_color = "#fbfaf6"
+text_size = 12.0
+font = "name"
+radius = 2.0
+rotate = -6.0
+layer = "above"
+
+[[design_system.surfaces.primary.decor]]
+anchor = "bottom_left"
+offset = [8.0, -4.0]
+size = ["40%", 3.0]
+color = "#1e1e1e"
+gradient = { kind = "linear", angle = 90.0, stops = [[0.0, "#1e1e1e99"], [1.0, "#1e1e1e00"]] }
+radius = 2.0
+layer = "below"
+
+[[design_system.surfaces.primary.decor]]
+anchor = "right"
+offset = [-10.0, 0.0]
+size = ["24%", "92%"]
+opacity = 0.18
+layer = "below"
+image = "bamboo.png"
+
+[[design_system.surfaces.panel.decor]]
+anchor = "top_left"
+inset = [4.0, 4.0, 4.0, 4.0]
+size = [16.0, 16.0]
+motif = "paper"
+color = "#6e6a62"
+opacity = 0.08
+layer = "below"
+
+[[design_system.surfaces.panel.decor]]
+anchor = "top_left"
+offset = [-5.0, -5.0]
+size = [18.0, 18.0]
+text = "印"
+color = "#b0302a"
+text_color = "#fbfaf6"
+text_size = 12.0
+font = "name"
+radius = 2.0
+rotate = -6.0
+layer = "above"
+
+[[design_system.surfaces.panel.decor]]
+anchor = "bottom_left"
+offset = [8.0, -4.0]
+size = ["40%", 3.0]
+color = "#1e1e1e"
+gradient = { kind = "linear", angle = 90.0, stops = [[0.0, "#1e1e1e99"], [1.0, "#1e1e1e00"]] }
+radius = 2.0
+layer = "below"
+
+[[design_system.surfaces.panel.decor]]
+anchor = "right"
+offset = [-10.0, 0.0]
+size = ["24%", "92%"]
+opacity = 0.18
+layer = "below"
+image = "bamboo.png"
+
+[[design_system.surfaces.card.decor]]
+anchor = "left"
+offset = [0.0, 0.0]
+size = [2.0, "62%"]
+color = "#b0302a"
+radius = 1.5
+layer = "above"
+
+[[history.decor]]
+anchor = "top_left"
+inset = [4.0, 4.0, 4.0, 4.0]
+size = [16.0, 16.0]
+motif = "paper"
+color = "#6e6a62"
+opacity = 0.08
+layer = "below"
+
+[[history.decor]]
+anchor = "top_left"
+offset = [-5.0, -5.0]
+size = [18.0, 18.0]
+text = "印"
+color = "#b0302a"
+text_color = "#fbfaf6"
+text_size = 12.0
+font = "name"
+radius = 2.0
+rotate = -6.0
+layer = "above"
+
+[[history.decor]]
+anchor = "bottom_left"
+offset = [8.0, -4.0]
+size = ["40%", 3.0]
+color = "#1e1e1e"
+gradient = { kind = "linear", angle = 90.0, stops = [[0.0, "#1e1e1e99"], [1.0, "#1e1e1e00"]] }
+radius = 2.0
+layer = "below"
+
+[[history.decor]]
+anchor = "right"
+offset = [-10.0, 0.0]
+size = ["24%", "92%"]
+opacity = 0.18
+layer = "below"
+image = "bamboo.png"
+
+[components.nana_alert.surface]
+
+[[components.nana_alert.surface.decor]]
+anchor = "top_left"
+inset = [4.0, 4.0, 4.0, 4.0]
+size = [16.0, 16.0]
+motif = "paper"
+color = "#6e6a62"
+opacity = 0.08
+layer = "below"
+
+[[components.nana_alert.surface.decor]]
+anchor = "top_left"
+offset = [-5.0, -5.0]
+size = [18.0, 18.0]
+text = "印"
+color = "#b0302a"
+text_color = "#fbfaf6"
+text_size = 12.0
+font = "name"
+radius = 2.0
+rotate = -6.0
+layer = "above"
+
+[[components.nana_alert.surface.decor]]
+anchor = "right"
+offset = [-10.0, 0.0]
+size = ["26%", "96%"]
+opacity = 0.22
+layer = "below"
+image = "bamboo.png"
+
+[components.nana_header.surface]
+
+[[components.nana_header.surface.decor]]
+anchor = "bottom_left"
+offset = [0.0, 0.0]
+size = [22.0, 2.0]
+color = "#b0302a"
+radius = 1.0
+layer = "above"
+
+[components.nana_divider.surface]
+color = "#1e1e1e66"
+gradient = { kind = "linear", angle = 90.0, stops = [[0.0, "#1e1e1e00"], [0.5, "#1e1e1e66"], [1.0, "#1e1e1e00"]] }
+border_width = 0.0
+radius = 0.0
+
+[[components.nana_divider.surface.decor]]
+anchor = "center"
+offset = [0.0, 0.0]
+size = [15.0, 11.0]
+layer = "above"
+color = "#fbfaf6"
+radius = 2.0
+text = "印"
+text_color = "#b0302a"
+text_size = 9.0
+font = "accent"
+
+[components.nana_divider.layout]
+min_height = 1.0
+
+[components.nana_avatar.surface]
+color = "accent"
+border_color = "#1e1e1e40"
+border_width = 1.0
+radius = 999.0
+
+[components.nana_badge.surface]
+
+[components.nana_badge.body.style]
+font = "body"
+color = "#1e1e1e"
+size = 16.0
+line_height = 1.2
+letter_spacing = 0.0
+opacity = 1.0

@@ -395,64 +395,6 @@ dy = 2.0
 inset = false
 spread = 0.0
 
-[[history.decor]]
-anchor = "top_left"
-border_color = "#79d4ce50"
-border_style = "solid"
-border_width = 0.800000011920929
-font = "accent"
-inset = [6.0, 6.0, 6.0, 6.0]
-layer = "below"
-offset = [0.0, 0.0]
-opacity = 1.0
-polygon = []
-radius = 15.0
-rotate = 0.0
-shadows = []
-size = [16.0, 16.0]
-text = ""
-text_color = "text"
-text_size = 16.0
-when = "always"
-
-[[history.decor]]
-anchor = "top_right"
-border_style = "solid"
-border_width = 0.0
-font = "accent"
-image = "ornament.png"
-layer = "above"
-offset = [-12.0, 4.0]
-opacity = 1.0
-polygon = []
-radius = 0.0
-rotate = 0.0
-shadows = []
-size = [40.0, 48.0]
-text = ""
-text_color = "text"
-text_size = 16.0
-when = "always"
-
-[[history.decor]]
-anchor = "bottom_right"
-border_style = "solid"
-border_width = 0.0
-font = "accent"
-image = "ornament.png"
-layer = "below"
-offset = [-12.0, -12.0]
-opacity = 0.10000000149011612
-polygon = []
-radius = 0.0
-rotate = 0.0
-shadows = []
-size = [64.0, 96.0]
-text = ""
-text_color = "text"
-text_size = 16.0
-when = "always"
-
 [history.name_plate]
 border_color = "#79d4ce"
 border_style = "solid"
@@ -692,87 +634,6 @@ padding = [
 ]
 radius = 20.0
 
-[[design_system.surfaces.panel.decor]]
-anchor = "top_left"
-border_color = "#79d4ce50"
-border_style = "solid"
-border_width = 0.800000011920929
-font = "accent"
-inset = [
-    6.0,
-    6.0,
-    6.0,
-    6.0,
-]
-layer = "below"
-offset = [
-    0.0,
-    0.0,
-]
-opacity = 1.0
-polygon = []
-radius = 15.0
-rotate = 0.0
-shadows = []
-size = [
-    16.0,
-    16.0,
-]
-text = ""
-text_color = "text"
-text_size = 16.0
-when = "always"
-
-[[design_system.surfaces.panel.decor]]
-anchor = "top_right"
-border_style = "solid"
-border_width = 0.0
-font = "accent"
-image = "ornament.png"
-layer = "above"
-offset = [
-    -12.0,
-    4.0,
-]
-opacity = 1.0
-polygon = []
-radius = 0.0
-rotate = 0.0
-shadows = []
-size = [
-    40.0,
-    48.0,
-]
-text = ""
-text_color = "text"
-text_size = 16.0
-when = "always"
-
-[[design_system.surfaces.panel.decor]]
-anchor = "bottom_right"
-border_style = "solid"
-border_width = 0.0
-font = "accent"
-image = "ornament.png"
-layer = "below"
-offset = [
-    -12.0,
-    -12.0,
-]
-opacity = 0.10000000149011612
-polygon = []
-radius = 0.0
-rotate = 0.0
-shadows = []
-size = [
-    64.0,
-    96.0,
-]
-text = ""
-text_color = "text"
-text_size = 16.0
-when = "always"
-
 [[design_system.surfaces.panel.shadows]]
 blur = 0.0
 color = "#eef9f626"
@@ -836,10 +697,6 @@ padding = [
 radius = 18.0
 shadows = []
 
-[[design_system.surfaces.primary.shader_effects]]
-shader = "artwork"
-target = "artwork"
-
 [design_system.surfaces.track]
 border_color = "#00000000"
 border_style = "solid"
@@ -875,7 +732,7 @@ size = 14.0
 
 [design_system.typography.heading]
 align = "start"
-color = "#0e3a44"
+color = "#e5f8f5"
 font = "name"
 letter_spacing = 0.0
 line_height = 1.2999999523162842
@@ -889,3 +746,213 @@ letter_spacing = 0.0
 line_height = 1.25
 opacity = 1.0
 size = 11.0
+
+# ── Skin Kit 组件装饰（各窗口共用的装饰位，见 docs/skins.md「组件装饰约定」）
+
+[design_system.surfaces.fill.gradient]
+kind = "linear"
+angle = 90.0
+stops = [[0.0, "#3fb3ac"], [1.0, "#a5eee8"]]
+
+[[design_system.surfaces.primary.decor]]
+anchor = "top_left"
+inset = [6.0, 6.0, 6.0, 6.0]
+size = [16.0, 16.0]
+border_color = "#79d4ce50"
+border_width = 0.8
+border_style = "solid"
+layer = "below"
+radius = 12.0
+
+[[design_system.surfaces.primary.decor]]
+anchor = "top"
+offset = [0.0, -9.0]
+size = [18.0, 18.0]
+layer = "above"
+motif = "jellyfish"
+color = "#79d4ce"
+
+[[design_system.surfaces.primary.decor]]
+anchor = "bottom_left"
+offset = [10.0, -8.0]
+size = [6.0, 6.0]
+radius = 999.0
+border_color = "#79d4ce99"
+border_width = 1.0
+layer = "above"
+
+[[design_system.surfaces.primary.decor]]
+anchor = "bottom_left"
+offset = [18.0, -14.0]
+size = [4.0, 4.0]
+radius = 999.0
+border_color = "#79d4ce77"
+border_width = 1.0
+layer = "above"
+
+[[design_system.surfaces.primary.decor]]
+anchor = "right"
+offset = [-10.0, 0.0]
+size = ["22%", "88%"]
+opacity = 0.14
+layer = "below"
+image = "ornament.png"
+
+[[design_system.surfaces.panel.decor]]
+anchor = "top_left"
+inset = [6.0, 6.0, 6.0, 6.0]
+size = [16.0, 16.0]
+border_color = "#79d4ce50"
+border_width = 0.8
+border_style = "solid"
+layer = "below"
+radius = 12.0
+
+[[design_system.surfaces.panel.decor]]
+anchor = "top"
+offset = [0.0, -9.0]
+size = [18.0, 18.0]
+layer = "above"
+motif = "jellyfish"
+color = "#79d4ce"
+
+[[design_system.surfaces.panel.decor]]
+anchor = "bottom_left"
+offset = [10.0, -8.0]
+size = [6.0, 6.0]
+radius = 999.0
+border_color = "#79d4ce99"
+border_width = 1.0
+layer = "above"
+
+[[design_system.surfaces.panel.decor]]
+anchor = "bottom_left"
+offset = [18.0, -14.0]
+size = [4.0, 4.0]
+radius = 999.0
+border_color = "#79d4ce77"
+border_width = 1.0
+layer = "above"
+
+[[design_system.surfaces.panel.decor]]
+anchor = "right"
+offset = [-10.0, 0.0]
+size = ["22%", "88%"]
+opacity = 0.14
+layer = "below"
+image = "ornament.png"
+
+[[design_system.surfaces.card.decor]]
+anchor = "left"
+offset = [0.0, 0.0]
+size = [3.0, "62%"]
+color = "#79d4ce"
+radius = 1.5
+layer = "above"
+
+[[history.decor]]
+anchor = "top_left"
+inset = [6.0, 6.0, 6.0, 6.0]
+size = [16.0, 16.0]
+border_color = "#79d4ce50"
+border_width = 0.8
+border_style = "solid"
+layer = "below"
+radius = 12.0
+
+[[history.decor]]
+anchor = "top"
+offset = [0.0, -9.0]
+size = [18.0, 18.0]
+layer = "above"
+motif = "jellyfish"
+color = "#79d4ce"
+
+[[history.decor]]
+anchor = "bottom_left"
+offset = [10.0, -8.0]
+size = [6.0, 6.0]
+radius = 999.0
+border_color = "#79d4ce99"
+border_width = 1.0
+layer = "above"
+
+[[history.decor]]
+anchor = "bottom_left"
+offset = [18.0, -14.0]
+size = [4.0, 4.0]
+radius = 999.0
+border_color = "#79d4ce77"
+border_width = 1.0
+layer = "above"
+
+[[history.decor]]
+anchor = "right"
+offset = [-10.0, 0.0]
+size = ["22%", "88%"]
+opacity = 0.14
+layer = "below"
+image = "ornament.png"
+
+[components.nana_alert.surface]
+
+[[components.nana_alert.surface.decor]]
+anchor = "top_left"
+inset = [4.0, 4.0, 4.0, 4.0]
+size = [16.0, 16.0]
+border_color = "#79d4ce50"
+border_width = 0.8
+border_style = "solid"
+layer = "below"
+radius = 12.0
+
+[[components.nana_alert.surface.decor]]
+anchor = "right"
+offset = [-10.0, 0.0]
+size = ["24%", "96%"]
+opacity = 0.2
+layer = "below"
+image = "ornament.png"
+
+[components.nana_header.surface]
+
+[[components.nana_header.surface.decor]]
+anchor = "bottom_left"
+offset = [0.0, 0.0]
+size = [22.0, 2.0]
+color = "#79d4ce"
+radius = 1.0
+layer = "above"
+
+[components.nana_divider.surface]
+color = "#79d4ce99"
+gradient = { kind = "linear", angle = 90.0, stops = [[0.0, "#79d4ce00"], [0.5, "#79d4ce99"], [1.0, "#79d4ce00"]] }
+border_width = 0.0
+radius = 0.0
+
+[[components.nana_divider.surface.decor]]
+anchor = "center"
+offset = [0.0, 0.0]
+size = [11.0, 11.0]
+layer = "above"
+motif = "jellyfish"
+color = "#79d4ce"
+
+[components.nana_divider.layout]
+min_height = 1.0
+
+[components.nana_avatar.surface]
+color = "accent"
+border_color = "#79d4ce"
+border_width = 1.2
+radius = 999.0
+
+[components.nana_badge.surface]
+
+[components.nana_badge.body.style]
+font = "body"
+color = "#0e3a44"
+size = 14.0
+line_height = 1.2
+letter_spacing = 0.0
+opacity = 1.0

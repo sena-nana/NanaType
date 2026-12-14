@@ -22,7 +22,7 @@ use nana_ui_core::{
 use nanatype_model::Rgba8;
 use nanatype_plugins::DrawCommand;
 use nanatype_theme::{
-    ColorRole, DecorLayer, DesignSystem, NodeLayout, ProgressVariant, SizeSpec, Skin,
+    ColorRole, DecorLayer, DecorWhen, DesignSystem, NodeLayout, ProgressVariant, SizeSpec, Skin,
     SurfaceRole, SurfaceSpec, TextAlign, TextRole, TextStyleSpec, ThemeColor,
 };
 
@@ -534,7 +534,9 @@ fn decor_overlay_views(
 ) -> Vec<AnyView> {
     spec.decor
         .iter()
-        .filter(|d| d.layer == layer)
+        // Speaker decor hangs off the dialogue name plate, which a Skin Kit
+        // component never has.
+        .filter(|d| d.layer == layer && d.when != DecorWhen::Speaker)
         .map(|d| {
             let image_url = d
                 .image
@@ -563,6 +565,11 @@ fn shader_overlay_views(
     spec.shader_effects
         .iter()
         .filter(|fx| {
+            // Artwork is laid out for the dialogue canvas (its padding, name
+            // plate and portrait); scaled onto any other box it covers content.
+            if matches!(fx.target, nanatype_theme::ShaderTarget::Artwork) {
+                return false;
+            }
             let is_border = matches!(fx.target, nanatype_theme::ShaderTarget::Border);
             is_border == border_layer
         })
@@ -865,19 +872,27 @@ pub fn render_nana_progress(ctx: &KitContext, props: &KitProps, _slots: KitSlots
     }
 }
 
-/// 6. `NanaDivider`: horizontal or vertical hairline separator.
+/// 6. `NanaDivider`: horizontal or vertical rule. Paints the component
+/// surface (colour or gradient, border, shadows) and its decor, so a skin can
+/// fade the rule out or hang an ornament on it.
 pub fn render_nana_divider(ctx: &KitContext, props: &KitProps) -> AnyView {
     let resolved = ctx.resolve_component(
         KitComponent::NanaDivider,
         props.density,
         props.variant.as_deref(),
     );
-    let thickness = props.thickness.unwrap_or(1.0).max(0.5);
+    let thickness = props
+        .thickness
+        .or(resolved.min_height)
+        .unwrap_or(1.0)
+        .max(0.5);
     let vertical = props.vertical;
-    let color = ctx.resolve_color(resolved.surface.color);
+    let surf = surface_from_spec(ctx, &resolved.surface);
     let nl = props.layout.clone();
 
-    let stack = Stack::column(0.0).with_layout(move |l| {
+    let stack = surf.stack(Stack::column(0.0)).with_layout(move |l| {
+        l.position = PositionSpec::Relative;
+        l.padding = Default::default();
         if vertical {
             l.width = Some(LengthSpec::Px(thickness));
             l.height = Some(LengthSpec::Fill);
@@ -885,10 +900,13 @@ pub fn render_nana_divider(ctx: &KitContext, props: &KitProps) -> AnyView {
             l.width = Some(LengthSpec::Fill);
             l.height = Some(LengthSpec::Px(thickness));
         }
-        l.paint_colors.background = Some(nana_ui_core::PaintColor::srgb(c(color)));
+        l.overflow_x = OverflowSpec::Visible;
+        l.overflow_y = OverflowSpec::Visible;
         apply_kit_layout_safety(l, &nl, [0.0; 4], None, None, None, None);
     });
-    attach_id_and_children(stack, props.id.as_deref(), ())
+    let mut children = decor_overlay_views(ctx, &resolved.surface, DecorLayer::Below);
+    children.extend(decor_overlay_views(ctx, &resolved.surface, DecorLayer::Above));
+    attach_id_and_children(stack, props.id.as_deref(), children)
 }
 
 /// 7. `NanaAvatar`: circular/rounded avatar with image & initial fallback,
@@ -918,17 +936,21 @@ pub fn render_nana_avatar(ctx: &KitContext, props: &KitProps) -> AnyView {
         || nl.position != nanatype_theme::PositionMode::Flow
         || nl.margin.is_some();
 
+    let ring = avatar_ring(ctx, &resolved.surface);
     let inner = if let Some(stage) = ctx.stage {
         if nl.width.is_none() && nl.height.is_none() && resolved.surface.radius >= 999.0 {
             let av = asset_avatar(stage, props.avatar_url.clone(), name, side, accent);
-            if !has_custom_bounds && props.id.is_none() {
+            if !has_custom_bounds && props.id.is_none() && ring.is_none() {
                 return av;
             }
             let stack = Stack::row(0.0).with_layout(move |l| {
+                l.position = PositionSpec::Relative;
                 l.flex_shrink = Some(0.0);
                 apply_kit_layout_safety(l, &nl, [0.0; 4], None, None, None, None);
             });
-            return attach_id_and_children(stack, props.id.as_deref(), av);
+            let mut children = vec![av];
+            children.extend(ring);
+            return attach_id_and_children(stack, props.id.as_deref(), children);
         }
         reactive_picture(stage, props.avatar_url.clone(), resolved.surface.radius)
     } else {
@@ -976,12 +998,44 @@ pub fn render_nana_avatar(ctx: &KitContext, props: &KitProps) -> AnyView {
         });
 
     let initial_view = widget(Text::new(initial).decorative().style(initial_style));
-    let children: Vec<AnyView> = if ctx.stage.is_some() {
+    let mut children: Vec<AnyView> = if ctx.stage.is_some() {
         vec![initial_view.into_any(), inner]
     } else {
         vec![initial_view.into_any()]
     };
+    children.extend(ring);
     attach_id_and_children(stack, props.id.as_deref(), children)
+}
+
+/// The avatar surface's border, glow and shadows as a ring laid over the
+/// picture (so the picture keeps its size), or `None` when it has none.
+fn avatar_ring(ctx: &KitContext, spec: &SurfaceSpec) -> Option<AnyView> {
+    let border = ctx.resolve_color(spec.border_color);
+    let has_border = spec.border_width > 0.0 && border.a > 0;
+    if !has_border && spec.glow.is_none() && spec.shape.shadows.is_empty() {
+        return None;
+    }
+    let ring_spec = SurfaceSpec {
+        color: ThemeColor::Rgba(Rgba8::TRANSPARENT),
+        padding: [0.0; 4],
+        frame: None,
+        decor: Vec::new(),
+        shader_effects: Vec::new(),
+        ..spec.clone()
+    };
+    let surf = surface_from_spec(ctx, &ring_spec);
+    Some(
+        widget(surf.stack(Stack::row(0.0)).with_layout(|l| {
+            l.position = PositionSpec::Absolute;
+            l.offset_left = Some(LengthSpec::Px(0.0));
+            l.offset_top = Some(LengthSpec::Px(0.0));
+            l.offset_right = Some(LengthSpec::Px(0.0));
+            l.offset_bottom = Some(LengthSpec::Px(0.0));
+            l.padding = Default::default();
+            l.pointer_events = Some(PointerEventsSpec::None);
+        }))
+        .into_any(),
+    )
 }
 
 /// 8. `NanaHeader`: composite header with `#leading`, `#title`/`#subtitle`, and `#trailing`.

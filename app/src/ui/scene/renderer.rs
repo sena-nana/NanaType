@@ -71,6 +71,10 @@ struct RenderCtx {
     dialogue: Option<DialogueScope>,
     /// The enclosing `log_frame`'s scope, for its parts.
     log: Option<LogScope>,
+    /// Text style of the Skin Kit component whose slot is being rendered,
+    /// for body and caption text that does not set a colour of its own
+    /// (text on a badge's own fill).
+    slot_text: Option<Arc<TextStyleSpec>>,
 }
 
 fn surface_uses_dynamic_accent(spec: &SurfaceSpec) -> bool {
@@ -343,6 +347,7 @@ pub fn render_scene(mut input: SceneInput) -> AnyView {
                         key_suffix: None,
                         dialogue: None,
                         log: None,
+                        slot_text: None,
                     };
                     render_node(root, &ctx)
                 },
@@ -832,11 +837,15 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
             ellipsis,
         } => {
             let nl = layout.clone();
-            let style_spec = ctx
-                .design_system
-                .resolve_text_style(role)
-                .cloned()
-                .unwrap_or_default();
+            let inherit = color.is_none() && matches!(role, nanatype_theme::TextRole::Body | nanatype_theme::TextRole::Caption);
+            let style_spec = match &ctx.slot_text {
+                Some(slot) if inherit => (**slot).clone(),
+                _ => ctx
+                    .design_system
+                    .resolve_text_style(role)
+                    .cloned()
+                    .unwrap_or_default(),
+            };
             let ds = ctx.design_system.clone();
             let skin = ctx.input.skin.clone();
             let color_override = *color;
@@ -1896,6 +1905,7 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                             materials_enabled: ctx_comp.materials_enabled,
                             dialogue: ctx_comp.dialogue.clone(),
                             log: ctx_comp.log.clone(),
+                            slot_text: None,
                             item: ctx_comp.item,
                             key_suffix: ctx_comp.scoped_key(Some(&comp_name)),
                         };
@@ -2002,12 +2012,25 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                     dialogue_source: ctx_kit.input.dialogue_source,
                     overrides: ctx_kit.input.skin.provided_components.clone(),
                 };
+                // A badge draws its own fill, so text put in it takes the
+                // badge's text colour unless it names one.
+                let slot_ctx = if component == nanatype_theme::KitComponent::NanaBadge {
+                    let body = kit_ctx
+                        .resolve_component(component, kp.density, kp.variant.as_deref())
+                        .body;
+                    RenderCtx {
+                        slot_text: Some(Arc::new(body)),
+                        ..ctx_kit.clone()
+                    }
+                } else {
+                    ctx_kit.clone()
+                };
                 let slot_views: BTreeMap<String, Vec<AnyView>> = slots
                     .iter()
                     .map(|(k, nodes)| {
                         (
                             k.clone(),
-                            nodes.iter().map(|n| render_node(n, &ctx_kit)).collect(),
+                            nodes.iter().map(|n| render_node(n, &slot_ctx)).collect(),
                         )
                     })
                     .collect();
@@ -3119,6 +3142,7 @@ mod tests {
             key_suffix: None,
             dialogue: None,
             log: None,
+            slot_text: None,
         };
         let partner_bp = BindingPath::parse("partner.name").unwrap();
 

@@ -859,217 +859,6 @@ padding = [
 radius = 0.0
 shadows = []
 
-[[design_system.surfaces.primary.decor]]
-anchor = "bottom"
-border_style = "solid"
-border_width = 0.0
-font = "accent"
-layer = "above"
-offset = [
-    0.0,
-    0.0,
-]
-opacity = 1.0
-polygon = []
-radius = 0.0
-rotate = 0.0
-shadows = []
-size = [
-    "100%",
-    70.0,
-]
-text = ""
-text_color = "text"
-text_size = 16.0
-when = "always"
-
-[design_system.surfaces.primary.decor.gradient]
-angle = 0.0
-center = [
-    50.0,
-    50.0,
-]
-circle = false
-kind = "linear"
-stops = [
-    [
-    0.0,
-    "#000000",
-],
-    [
-    1.0,
-    "#00000000",
-],
-]
-
-[[design_system.surfaces.primary.decor]]
-anchor = "bottom_right"
-border_style = "solid"
-border_width = 0.0
-font = "body"
-layer = "above"
-offset = [
-    -569.0,
-    -26.0,
-]
-opacity = 1.0
-polygon = []
-radius = 0.0
-rotate = 0.0
-shadows = []
-size = [
-    46.0,
-    22.0,
-]
-text = "SAVE"
-text_color = "#dddddd"
-text_size = 18.0
-when = "display"
-
-[[design_system.surfaces.primary.decor]]
-anchor = "bottom_right"
-border_style = "solid"
-border_width = 0.0
-font = "body"
-layer = "above"
-offset = [
-    -508.0,
-    -26.0,
-]
-opacity = 1.0
-polygon = []
-radius = 0.0
-rotate = 0.0
-shadows = []
-size = [
-    48.0,
-    22.0,
-]
-text = "LOAD"
-text_color = "#dddddd"
-text_size = 18.0
-when = "display"
-
-[[design_system.surfaces.primary.decor]]
-anchor = "bottom_right"
-border_style = "solid"
-border_width = 0.0
-font = "body"
-layer = "above"
-offset = [
-    -433.0,
-    -26.0,
-]
-opacity = 1.0
-polygon = []
-radius = 0.0
-rotate = 0.0
-shadows = []
-size = [
-    62.0,
-    22.0,
-]
-text = "Q.SAVE"
-text_color = "#dddddd"
-text_size = 18.0
-when = "display"
-
-[[design_system.surfaces.primary.decor]]
-anchor = "bottom_right"
-border_style = "solid"
-border_width = 0.0
-font = "body"
-layer = "above"
-offset = [
-    -356.0,
-    -26.0,
-]
-opacity = 1.0
-polygon = []
-radius = 0.0
-rotate = 0.0
-shadows = []
-size = [
-    64.0,
-    22.0,
-]
-text = "Q.LOAD"
-text_color = "#dddddd"
-text_size = 18.0
-when = "display"
-
-[[design_system.surfaces.primary.decor]]
-anchor = "bottom_right"
-border_style = "solid"
-border_width = 0.0
-font = "body"
-layer = "above"
-offset = [
-    -291.0,
-    -26.0,
-]
-opacity = 1.0
-polygon = []
-radius = 0.0
-rotate = 0.0
-shadows = []
-size = [
-    52.0,
-    22.0,
-]
-text = "« ‹ › »"
-text_color = "#dddddd"
-text_size = 18.0
-when = "display"
-
-[[design_system.surfaces.primary.decor]]
-anchor = "bottom_right"
-border_style = "solid"
-border_width = 0.0
-font = "body"
-layer = "above"
-offset = [
-    -200.0,
-    -26.0,
-]
-opacity = 1.0
-polygon = []
-radius = 0.0
-rotate = 0.0
-shadows = []
-size = [
-    78.0,
-    22.0,
-]
-text = "HISTORY"
-text_color = "#dddddd"
-text_size = 18.0
-when = "display"
-
-[[design_system.surfaces.primary.decor]]
-anchor = "bottom_right"
-border_style = "solid"
-border_width = 0.0
-font = "body"
-layer = "above"
-offset = [
-    -169.0,
-    -26.0,
-]
-opacity = 1.0
-polygon = []
-radius = 0.0
-rotate = 0.0
-shadows = []
-size = [
-    18.0,
-    22.0,
-]
-text = "✕"
-text_color = "#dddddd"
-text_size = 18.0
-when = "display"
-
 [design_system.surfaces.primary.gradient]
 angle = 0.0
 center = [
@@ -1162,3 +951,97 @@ letter_spacing = 0.0
 line_height = 1.25
 opacity = 1.0
 size = 16.0
+
+# ── Skin Kit 组件装饰（各窗口共用的装饰位，见 docs/skins.md「组件装饰约定」）
+
+[[design_system.surfaces.primary.decor]]
+anchor = "top_right"
+offset = [0.0, 0.0]
+size = [14.0, 14.0]
+color = "#cbe0ef55"
+layer = "above"
+
+[[design_system.surfaces.primary.decor]]
+anchor = "bottom_left"
+offset = [0.0, 0.0]
+size = [48.0, 3.0]
+color = "#1a62be"
+layer = "above"
+
+[[design_system.surfaces.panel.decor]]
+anchor = "top_right"
+offset = [0.0, 0.0]
+size = [14.0, 14.0]
+color = "#cbe0ef55"
+layer = "above"
+
+[[design_system.surfaces.panel.decor]]
+anchor = "bottom_left"
+offset = [0.0, 0.0]
+size = [48.0, 3.0]
+color = "#1a62be"
+layer = "above"
+
+[[design_system.surfaces.card.decor]]
+anchor = "left"
+offset = [0.0, 0.0]
+size = [3.0, "62%"]
+color = "#1a62be"
+radius = 0.0
+layer = "above"
+
+[components.nana_alert.surface]
+
+[[components.nana_alert.surface.decor]]
+anchor = "top_right"
+offset = [0.0, 0.0]
+size = [12.0, 12.0]
+color = "#cbe0ef55"
+layer = "above"
+
+[components.nana_header.surface]
+
+[[components.nana_header.surface.decor]]
+anchor = "bottom_left"
+offset = [0.0, 0.0]
+size = [18.0, 2.0]
+color = "#1a62be"
+radius = 1.0
+layer = "above"
+
+[components.nana_divider.surface]
+color = "#cbe0ef66"
+gradient = { kind = "linear", angle = 90.0, stops = [[0.0, "#cbe0ef00"], [0.5, "#cbe0ef66"], [1.0, "#cbe0ef00"]] }
+border_width = 0.0
+radius = 0.0
+
+[[components.nana_divider.surface.decor]]
+anchor = "center"
+offset = [0.0, 0.0]
+size = [13.0, 9.0]
+layer = "above"
+color = "#1a1a20"
+radius = 2.0
+text = "◆"
+text_color = "#1a62be"
+text_size = 7.0
+font = "accent"
+
+[components.nana_divider.layout]
+min_height = 1.0
+
+[components.nana_avatar.surface]
+color = "accent"
+border_color = "#cbe0ef66"
+border_width = 1.5
+radius = 999.0
+
+[components.nana_badge.surface]
+
+[components.nana_badge.body.style]
+font = "body"
+color = "#ffffff"
+size = 16.739999771118164
+line_height = 1.2
+letter_spacing = 0.0
+opacity = 1.0

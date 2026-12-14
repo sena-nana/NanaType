@@ -785,10 +785,6 @@ radii = [
 ]
 radius = 18.0
 
-[[design_system.surfaces.panel.shader_effects]]
-shader = "artwork"
-target = "artwork"
-
 [[design_system.surfaces.panel.shadows]]
 blur = 14.0
 color = "#1f2a3633"
@@ -834,104 +830,6 @@ radii = [
     18.0,
 ]
 radius = 18.0
-
-[[design_system.surfaces.primary.decor]]
-anchor = "top_left"
-border_color = "#ffffff"
-border_style = "solid"
-border_width = 2.0
-font = "accent"
-layer = "above"
-offset = [
-    -56.0,
-    -2.0,
-]
-opacity = 1.0
-polygon = []
-radius = 22.0
-rotate = 0.0
-size = [
-    42.0,
-    42.0,
-]
-text = "♪"
-text_color = "#ffffff"
-text_size = 20.0
-when = "always"
-
-[design_system.surfaces.primary.decor.gradient]
-angle = 135.0
-center = [
-    50.0,
-    50.0,
-]
-circle = false
-kind = "linear"
-stops = [
-    [
-    0.0,
-    "#7ed0ff",
-],
-    [
-    1.0,
-    "#ff9ec4",
-],
-]
-
-[[design_system.surfaces.primary.decor.shadows]]
-blur = 6.0
-color = "#1f2a3633"
-dx = 0.0
-dy = 2.0
-inset = false
-spread = 0.0
-
-[[design_system.surfaces.primary.decor]]
-anchor = "top_right"
-border_style = "solid"
-border_width = 0.0
-font = "accent"
-layer = "above"
-offset = [
-    -14.0,
-    12.0,
-]
-opacity = 1.0
-polygon = []
-radius = 10.0
-rotate = 0.0
-shadows = []
-size = [
-    44.0,
-    20.0,
-]
-text = "LIVE"
-text_color = "#ffffff"
-text_size = 10.0
-when = "always"
-
-[design_system.surfaces.primary.decor.gradient]
-angle = 90.0
-center = [
-    50.0,
-    50.0,
-]
-circle = false
-kind = "linear"
-stops = [
-    [
-    0.0,
-    "#f5506f",
-],
-    [
-    1.0,
-    "#ff8a5c",
-],
-]
-
-[[design_system.surfaces.primary.shader_effects]]
-shader = "artwork"
-target = "artwork"
 
 [[design_system.surfaces.primary.shadows]]
 blur = 14.0
@@ -984,9 +882,160 @@ opacity = 1.0
 size = 17.0
 
 [design_system.typography.meta]
-color = "#8aa0b4"
+color = "#6a8296"
 font = "accent"
 letter_spacing = 0.0
 line_height = 1.25
 opacity = 1.0
 size = 10.0
+
+# ── Skin Kit 组件装饰（各窗口共用的装饰位，见 docs/skins.md「组件装饰约定」）
+
+[design_system.surfaces.fill.gradient]
+kind = "linear"
+angle = 90.0
+stops = [[0.0, "#23ade5"], [1.0, "#7fd6f5"]]
+
+[[design_system.surfaces.primary.decor]]
+anchor = "top"
+offset = [0.0, 0.0]
+size = ["100%", 3.0]
+gradient = { kind = "linear", angle = 90.0, stops = [[0.0, "#23ade5"], [1.0, "#7fd6f5"]] }
+radii = [18.0, 18.0, 0.0, 0.0]
+layer = "above"
+
+[[design_system.surfaces.primary.decor]]
+anchor = "top"
+offset = [0.0, -9.0]
+size = [18.0, 18.0]
+text = "♪"
+color = "#23ade5"
+text_color = "#ffffff"
+text_size = 11.0
+font = "accent"
+radius = 999.0
+border_color = "#ffffff"
+border_width = 1.5
+layer = "above"
+
+[[design_system.surfaces.primary.decor]]
+anchor = "right"
+offset = [-10.0, 0.0]
+size = [72.0, 72.0]
+opacity = 0.07
+layer = "below"
+text = "♪"
+text_color = "#23ade5"
+text_size = 64.0
+font = "accent"
+
+[[design_system.surfaces.panel.decor]]
+anchor = "top"
+offset = [0.0, 0.0]
+size = ["100%", 3.0]
+gradient = { kind = "linear", angle = 90.0, stops = [[0.0, "#23ade5"], [1.0, "#7fd6f5"]] }
+radii = [18.0, 18.0, 0.0, 0.0]
+layer = "above"
+
+[[design_system.surfaces.panel.decor]]
+anchor = "top"
+offset = [0.0, -9.0]
+size = [18.0, 18.0]
+text = "♪"
+color = "#23ade5"
+text_color = "#ffffff"
+text_size = 11.0
+font = "accent"
+radius = 999.0
+border_color = "#ffffff"
+border_width = 1.5
+layer = "above"
+
+[[design_system.surfaces.panel.decor]]
+anchor = "right"
+offset = [-10.0, 0.0]
+size = [72.0, 72.0]
+opacity = 0.07
+layer = "below"
+text = "♪"
+text_color = "#23ade5"
+text_size = 64.0
+font = "accent"
+
+[[design_system.surfaces.card.decor]]
+anchor = "left"
+offset = [0.0, 0.0]
+size = [3.0, "62%"]
+color = "#23ade5"
+radius = 1.5
+layer = "above"
+
+[components.nana_alert.surface]
+
+[[components.nana_alert.surface.decor]]
+anchor = "top"
+offset = [0.0, 0.0]
+size = ["100%", 3.0]
+gradient = { kind = "linear", angle = 90.0, stops = [[0.0, "#23ade5"], [1.0, "#7fd6f5"]] }
+radii = [18.0, 18.0, 0.0, 0.0]
+layer = "above"
+
+[[components.nana_alert.surface.decor]]
+anchor = "right"
+offset = [-10.0, 0.0]
+size = [70.0, 70.0]
+opacity = 0.1
+layer = "below"
+text = "♪"
+text_color = "#23ade5"
+text_size = 60.0
+font = "accent"
+
+[components.nana_header.surface]
+
+[[components.nana_header.surface.decor]]
+anchor = "bottom_left"
+offset = [0.0, 0.0]
+size = [22.0, 2.0]
+color = "#23ade5"
+radius = 1.0
+layer = "above"
+
+[components.nana_divider.surface]
+color = "#cbe0ef"
+gradient = { kind = "linear", angle = 90.0, stops = [[0.0, "#cbe0ef00"], [0.5, "#cbe0ef"], [1.0, "#cbe0ef00"]] }
+border_width = 0.0
+radius = 0.0
+
+[[components.nana_divider.surface.decor]]
+anchor = "center"
+offset = [0.0, 0.0]
+size = [12.0, 8.0]
+layer = "above"
+color = "#ffffff"
+radius = 2.0
+text = "●"
+text_color = "#23ade5"
+text_size = 6.0
+font = "accent"
+
+[components.nana_divider.layout]
+min_height = 1.0
+
+[components.nana_avatar.surface]
+color = "accent"
+border_color = "#ffffff"
+border_width = 2.0
+radius = 999.0
+glow = "#23ade533"
+glow_blur = 6.0
+
+[components.nana_badge.surface]
+
+[components.nana_badge.body.style]
+font = "body"
+color = "#137c9a"
+size = 16.1200008392334
+line_height = 1.2
+letter_spacing = 0.0
+opacity = 1.0

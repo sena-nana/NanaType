@@ -42,6 +42,10 @@ use std::sync::Arc;
 
 const CAPTURE_ENV: &str = "NANATYPE_SCENE_REVIEW_DIR";
 const SCALE: f32 = 2.0;
+/// When set, the all-skins test writes `<skin>__<template>.png` here.
+const GALLERY_ENV: &str = "NANATYPE_SKIN_GALLERY_DIR";
+/// Comma-separated skin id suffixes to restrict the all-skins test to.
+const GALLERY_ONLY_ENV: &str = "NANATYPE_SKIN_GALLERY_ONLY";
 
 fn generate_cover_png(dir: &Path) -> (String, Vec<u8>) {
     let side = 256u32;
@@ -1824,7 +1828,14 @@ fn every_builtin_skin_renders_compatible_vue_templates_across_all_kit_components
     let mut font_set = BuiltinFontSet::default();
     let mut rendered_pairs = 0usize;
 
+    let only = std::env::var(GALLERY_ONLY_ENV).ok();
     for entry in entries {
+        if let Some(only) = &only
+            && !only.split(',').any(|s| entry.id.ends_with(s.trim()))
+        {
+            rendered_pairs += 17;
+            continue;
+        }
         let loaded = registry.load(&entry.id).unwrap();
         let skin = loaded.skin.clone();
         assert_eq!(skin.meta.schema, SKIN_SCHEMA, "{}: expected schema 4", entry.id);
@@ -1924,7 +1935,21 @@ fn every_builtin_skin_renders_compatible_vue_templates_across_all_kit_components
                 let _ = session.screenshot_rgba().unwrap();
             });
             common::settle(&mut session);
-            let (_, rgba) = session.screenshot_rgba().unwrap();
+            let (size, rgba) = session.screenshot_rgba().unwrap();
+            if let Ok(dir) = std::env::var(GALLERY_ENV) {
+                let dir = std::path::Path::new(&dir);
+                std::fs::create_dir_all(dir).unwrap();
+                let short = entry.id.trim_start_matches("nanatype.");
+                let tshort = tmpl_id.trim_start_matches("nanatype.");
+                image::save_buffer(
+                    dir.join(format!("{short}__{tshort}.png")),
+                    &rgba,
+                    size.width,
+                    size.height,
+                    image::ColorType::Rgba8,
+                )
+                .unwrap();
+            }
             assert!(
                 rgba.chunks_exact(4).any(|px| px[3] > 0),
                 "{} / {tmpl_id} produced blank RGBA output",

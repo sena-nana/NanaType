@@ -936,6 +936,28 @@ padding = [4.0, 12.0, 8.0, 0.0]
 - `[skin.kit]`：声明皮肤实现的组件契约版本（`version = 1`）、继承来源（`import_from`，默认 `"nanatype.base"`，也可引用任意已安装皮肤并支持经 `meta.base` 链合并）以及显式导入列表（`import`）。皮肤仅提供自身显式导入、覆写或继承的组件；缺少模板所需组件时，界面选择器和加载器会给出明确的兼容性提示（或由用户在叠加层设置中开启「强制使用通用模板」）。
 - `[components.<name>]`：按 `snake_case` 组件名定制外观（`nana_frame`、`nana_panel`、`nana_card`、`nana_badge`、`nana_progress`、`nana_divider`、`nana_avatar`、`nana_header`、`nana_list_item`、`nana_alert`、`nana_stat`、`nana_dialogue`、`nana_log`、`nana_canvas`），支持 `surface`（含 `decor`、`frame`、`material`、`glow`）、`heading`/`body`/`meta` 文本角色与样式、`layout`（`padding`、`gap`、`item_gap`、宽高限制）、`variants`（`default`、`muted`、`accent`、`warning`、`danger`、`subtle` 及自定义变体）和 `density`（`compact`、`normal`、`roomy`）。
 
+### 组件装饰约定
+
+除展示框外，其他窗口都由 Skin Kit 组件拼成。为了让同一皮肤的所有窗口看起来是一套，内置皮肤给每类组件的装饰位都填上自己的图案（图片、`motif` 或字符），位置和尺寸遵循同一套规则：
+
+| 组件 | 装饰位 | 写在 |
+|---|---|---|
+| `NanaFrame`、`NanaPanel`（独立窗口） | 内框线（落在内边距里）、四角记号、顶边居中的小徽记（一半伸出框外）、右侧大而淡的底纹（`layer = "below"`，不透明度约 0.1–0.2，尺寸用百分比） | `[[design_system.surfaces.primary.decor]]`、`[[design_system.surfaces.panel.decor]]` |
+| `NanaCard`、`NanaListItem`、`NanaStat` | 左侧强调竖条 | `[[design_system.surfaces.card.decor]]` |
+| `NanaAlert`（礼物感谢等） | 内框线、徽记、底纹，比卡片更醒目 | `[[components.nana_alert.surface.decor]]` |
+| `NanaHeader` | 标题下方的短强调线 | `[[components.nana_header.surface.decor]]` |
+| `NanaDivider` | 两端渐隐的分隔线，中间一个小图案 | `[components.nana_divider.surface]` 的 `gradient` 与 `decor` |
+| `NanaAvatar` | 头像描边环（`border_color`、`border_width`，可加 `glow`） | `[components.nana_avatar.surface]` |
+| `NanaProgress` | 进度填充渐变 | `[design_system.surfaces.fill]` 的 `gradient` |
+| `NanaBadge` | 名牌同款底板，文字用名牌文字色 | `[components.nana_badge.body.style]` |
+
+内置模板的内边距为 9–18 像素、`overscan` 为 8–12 像素，所以贴边装饰离边不超过 8 像素，伸出框外的徽记不超过 18 像素高，不会压到内容。不透明度对图片装饰同样生效。
+
+以下内容只属于展示框，不会出现在其他窗口：
+
+- `[[dialogue.decor]]`、`target = "artwork"` 的着色器效果和 `[dialogue.box.frame]` 框图都按展示框的内边距、名牌和立绘排布，不会从 `[dialogue]` 自动带到 `design_system.surfaces.primary`；组件也不绘制 `target = "artwork"` 的着色器和 `when = "speaker"` 的装饰。需要在其他窗口复用框图时，在 `[design_system.surfaces.primary.frame]` 里显式写出。
+- 写在 `<NanaBadge>` 里的文字（如投票倒计时）若未指定颜色，沿用徽章自己的文字样式，不会因为底板换色而看不清。
+
 ### Vue SFC 场景模板（`templates/*.vue`）
 
 皮肤包或独立模板包（`capabilities = ["template"]`）均以 `templates/<name>.vue` 单文件组件编写模板：`<script setup>` 通过 `defineMeta`、`defineParams`、`definePresets` 声明元数据与参数，`<template>` 使用 `<NanaFrame>`、`<NanaPanel>`、`<NanaHeader>`、`<Col>`、`<Row>`、`<Text>`、`<Img>`、`v-if` / `v-for` 与 `{{ expr }}` 绑定，`defineMeta({ overrides: "nanatype.now_playing" })` 可覆写内置标准模板（皮肤覆写需包含原模板全部必需参数），`<style scoped>` 声明布局与排版规则。

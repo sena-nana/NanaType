@@ -388,64 +388,6 @@ padding = [
 radius = 0.0
 shadows = []
 
-[[design_system.surfaces.primary.decor]]
-anchor = "top_left"
-border_style = "solid"
-border_width = 0.0
-color = "#e5bf83cc"
-font = "accent"
-layer = "above"
-offset = [
-    17.0,
-    16.0,
-]
-opacity = 1.0
-polygon = [
-    [
-    50.0,
-    0.0,
-],
-    [
-    60.0,
-    40.0,
-],
-    [
-    100.0,
-    50.0,
-],
-    [
-    60.0,
-    60.0,
-],
-    [
-    50.0,
-    100.0,
-],
-    [
-    40.0,
-    60.0,
-],
-    [
-    0.0,
-    50.0,
-],
-    [
-    40.0,
-    40.0,
-],
-]
-radius = 0.0
-rotate = 0.0
-shadows = []
-size = [
-    9.0,
-    9.0,
-]
-text = ""
-text_color = "text"
-text_size = 16.0
-when = "always"
-
 [design_system.surfaces.track]
 border_color = "#00000000"
 border_style = "solid"
@@ -509,3 +451,156 @@ letter_spacing = 0.0
 line_height = 1.25
 opacity = 1.0
 size = 11.0
+
+# ── Skin Kit 组件装饰（各窗口共用的装饰位，见 docs/skins.md「组件装饰约定」）
+
+[design_system.surfaces.fill.gradient]
+kind = "linear"
+angle = 90.0
+stops = [[0.0, "#c99a55"], [1.0, "#f3d9a8"]]
+
+[[design_system.surfaces.primary.decor]]
+anchor = "top_left"
+inset = [6.0, 6.0, 6.0, 6.0]
+size = [16.0, 16.0]
+border_color = "#e5bf8340"
+border_width = 0.6
+border_style = "solid"
+layer = "below"
+
+[[design_system.surfaces.primary.decor]]
+anchor = "top_left"
+offset = [3.0, 3.0]
+size = [5.0, 5.0]
+color = "#e5bf83cc"
+rotate = 45.0
+layer = "above"
+
+[[design_system.surfaces.primary.decor]]
+anchor = "bottom_right"
+offset = [-3.0, -3.0]
+size = [5.0, 5.0]
+color = "#e5bf83cc"
+rotate = 45.0
+layer = "above"
+
+[[design_system.surfaces.primary.decor]]
+anchor = "top"
+offset = [0.0, -8.0]
+size = [16.0, 16.0]
+layer = "above"
+text = "❧"
+text_color = "#e5bf83"
+text_size = 13.0
+font = "accent"
+
+[[design_system.surfaces.panel.decor]]
+anchor = "top_left"
+inset = [6.0, 6.0, 6.0, 6.0]
+size = [16.0, 16.0]
+border_color = "#e5bf8340"
+border_width = 0.6
+border_style = "solid"
+layer = "below"
+
+[[design_system.surfaces.panel.decor]]
+anchor = "top_left"
+offset = [3.0, 3.0]
+size = [5.0, 5.0]
+color = "#e5bf83cc"
+rotate = 45.0
+layer = "above"
+
+[[design_system.surfaces.panel.decor]]
+anchor = "bottom_right"
+offset = [-3.0, -3.0]
+size = [5.0, 5.0]
+color = "#e5bf83cc"
+rotate = 45.0
+layer = "above"
+
+[[design_system.surfaces.panel.decor]]
+anchor = "top"
+offset = [0.0, -8.0]
+size = [16.0, 16.0]
+layer = "above"
+text = "❧"
+text_color = "#e5bf83"
+text_size = 13.0
+font = "accent"
+
+[[design_system.surfaces.card.decor]]
+anchor = "left"
+offset = [0.0, 0.0]
+size = [1.5, "62%"]
+color = "#e5bf83"
+radius = 1.5
+layer = "above"
+
+[components.nana_alert.surface]
+
+[[components.nana_alert.surface.decor]]
+anchor = "top_left"
+inset = [5.0, 5.0, 5.0, 5.0]
+size = [16.0, 16.0]
+border_color = "#e5bf8340"
+border_width = 0.6
+border_style = "solid"
+layer = "below"
+
+[[components.nana_alert.surface.decor]]
+anchor = "top"
+offset = [0.0, -7.0]
+size = [14.0, 14.0]
+layer = "above"
+text = "❧"
+text_color = "#e5bf83"
+text_size = 12.0
+font = "accent"
+
+[components.nana_header.surface]
+
+[[components.nana_header.surface.decor]]
+anchor = "bottom_left"
+offset = [0.0, 0.0]
+size = [22.0, 2.0]
+color = "#e5bf83"
+radius = 1.0
+layer = "above"
+
+[components.nana_divider.surface]
+color = "#e5bf8399"
+gradient = { kind = "linear", angle = 90.0, stops = [[0.0, "#e5bf8300"], [0.5, "#e5bf8399"], [1.0, "#e5bf8300"]] }
+border_width = 0.0
+radius = 0.0
+
+[[components.nana_divider.surface.decor]]
+anchor = "center"
+offset = [0.0, 0.0]
+size = [16.0, 12.0]
+layer = "above"
+color = "#29262b"
+radius = 2.0
+text = "❧"
+text_color = "#e5bf83"
+text_size = 10.0
+font = "accent"
+
+[components.nana_divider.layout]
+min_height = 1.0
+
+[components.nana_avatar.surface]
+color = "accent"
+border_color = "#e5bf8399"
+border_width = 1.0
+radius = 999.0
+
+[components.nana_badge.surface]
+
+[components.nana_badge.body.style]
+font = "body"
+color = "#e5bf83"
+size = 19.84000015258789
+line_height = 1.2
+letter_spacing = 0.0
+opacity = 1.0

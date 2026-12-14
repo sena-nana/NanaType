@@ -417,10 +417,11 @@ radius = 0.0
 shadows = []
 
 [design_system.surfaces.panel]
+contour = "comic"
 border_color = "#111111"
 border_style = "solid"
-border_width = 0.0
-color = "#ffffff00"
+border_width = 3.0
+color = "#ffffff"
 glow_blur = 12.0
 inner_border_width = 0.0
 padding = [
@@ -429,21 +430,8 @@ padding = [
     90.0,
     50.0,
 ]
-radius = 0.0
-shadows = []
-
-[design_system.surfaces.panel.frame]
-fill = true
-image = "still.png"
-layout_inset = false
-repeat = false
-scale = 1.0
-slice = [
-    60,
-    150,
-    70,
-    160,
-]
+radius = 8.0
+shadows = [{ color = "#111111", dx = 5.0, dy = 5.0, blur = 0.0 }]
 
 [design_system.surfaces.pill]
 border_color = "#111111"
@@ -469,10 +457,11 @@ inset = false
 spread = 0.0
 
 [design_system.surfaces.primary]
+contour = "comic"
 border_color = "#111111"
 border_style = "solid"
-border_width = 0.0
-color = "#ffffff00"
+border_width = 3.0
+color = "#ffffff"
 glow_blur = 12.0
 inner_border_width = 0.0
 padding = [
@@ -481,21 +470,8 @@ padding = [
     90.0,
     50.0,
 ]
-radius = 0.0
-shadows = []
-
-[design_system.surfaces.primary.frame]
-fill = true
-image = "still.png"
-layout_inset = false
-repeat = false
-scale = 1.0
-slice = [
-    60,
-    150,
-    70,
-    160,
-]
+radius = 8.0
+shadows = [{ color = "#111111", dx = 5.0, dy = 5.0, blur = 0.0 }]
 
 [design_system.surfaces.track]
 border_color = "#00000000"
@@ -546,3 +522,142 @@ letter_spacing = 0.0
 line_height = 1.25
 opacity = 1.0
 size = 11.0
+
+# ── Skin Kit 组件装饰（各窗口共用的装饰位，见 docs/skins.md「组件装饰约定」）
+
+[design_system.surfaces.fill.gradient]
+kind = "linear"
+angle = 90.0
+stops = [[0.0, "#ffd400"], [1.0, "#ffe766"]]
+
+[[design_system.surfaces.primary.decor]]
+anchor = "top_left"
+offset = [6.0, 6.0]
+size = ["28%", "46%"]
+motif = "halftone"
+color = "#111111"
+opacity = 0.12
+layer = "below"
+
+[[design_system.surfaces.primary.decor]]
+anchor = "top"
+offset = [0.0, -10.0]
+size = [20.0, 20.0]
+layer = "above"
+text = "★"
+text_color = "#ffd400"
+text_size = 18.0
+font = "accent"
+
+[[design_system.surfaces.primary.decor]]
+anchor = "right"
+offset = [-10.0, 0.0]
+size = ["30%", "90%"]
+opacity = 0.08
+layer = "below"
+motif = "rays"
+color = "#111111"
+
+[[design_system.surfaces.panel.decor]]
+anchor = "top_left"
+offset = [6.0, 6.0]
+size = ["28%", "46%"]
+motif = "halftone"
+color = "#111111"
+opacity = 0.12
+layer = "below"
+
+[[design_system.surfaces.panel.decor]]
+anchor = "top"
+offset = [0.0, -10.0]
+size = [20.0, 20.0]
+layer = "above"
+text = "★"
+text_color = "#ffd400"
+text_size = 18.0
+font = "accent"
+
+[[design_system.surfaces.panel.decor]]
+anchor = "right"
+offset = [-10.0, 0.0]
+size = ["30%", "90%"]
+opacity = 0.08
+layer = "below"
+motif = "rays"
+color = "#111111"
+
+[[design_system.surfaces.card.decor]]
+anchor = "left"
+offset = [0.0, 0.0]
+size = [4.0, "62%"]
+color = "#ffd400"
+radius = 0.0
+layer = "above"
+
+[components.nana_alert.surface]
+
+[[components.nana_alert.surface.decor]]
+anchor = "right"
+offset = [-6.0, 0.0]
+size = ["34%", "90%"]
+motif = "rays"
+color = "#ffd400"
+opacity = 0.35
+layer = "below"
+
+[[components.nana_alert.surface.decor]]
+anchor = "top"
+offset = [0.0, -9.0]
+size = [18.0, 18.0]
+layer = "above"
+text = "★"
+text_color = "#ffd400"
+text_size = 16.0
+font = "accent"
+
+[components.nana_header.surface]
+
+[[components.nana_header.surface.decor]]
+anchor = "bottom_left"
+offset = [0.0, 0.0]
+size = [26.0, 4.0]
+color = "#ffd400"
+radius = 2.0
+layer = "above"
+
+[components.nana_divider.surface]
+color = "#111111"
+gradient = { kind = "linear", angle = 90.0, stops = [[0.0, "#11111100"], [0.5, "#111111"], [1.0, "#11111100"]] }
+border_width = 0.0
+radius = 0.0
+
+[[components.nana_divider.surface.decor]]
+anchor = "center"
+offset = [0.0, 0.0]
+size = [16.0, 12.0]
+layer = "above"
+color = "#ffffff"
+radius = 2.0
+text = "★"
+text_color = "#ffd400"
+text_size = 10.0
+font = "accent"
+
+[components.nana_divider.layout]
+min_height = 2.0
+
+[components.nana_avatar.surface]
+color = "accent"
+border_color = "#111111"
+border_width = 2.0
+radius = 999.0
+
+[components.nana_badge.surface]
+
+[components.nana_badge.body.style]
+font = "body"
+color = "#111111"
+size = 15.0
+line_height = 1.2
+letter_spacing = 0.0
+opacity = 1.0
