@@ -8,12 +8,8 @@ use nanatype_model::{EntranceKind, Overflow, Rgba8};
 use nanatype_playback::{PacingParams, PunctPauses, TypingSoundRule};
 use serde::{Deserialize, Serialize};
 
-pub const SKIN_SCHEMA: u32 = 3;
-pub const SKIN_SCHEMA_V4: u32 = 4;
-
-pub const fn is_supported_schema(schema: u32) -> bool {
-    schema == SKIN_SCHEMA || schema == SKIN_SCHEMA_V4
-}
+/// The one skin schema this app reads.
+pub const SKIN_SCHEMA: u32 = 4;
 
 /// Localized display strings keyed by BCP-47 tag (`zh-CN`, `en-US`, `ja-JP`).
 pub type Localized = BTreeMap<String, String>;
@@ -2011,7 +2007,7 @@ pub struct Skin {
     /// Scene templates declared or overridden by this skin (`templates/*.vue`).
     #[serde(skip)]
     pub templates: BTreeMap<String, crate::TemplateSpec>,
-    /// Resolved universal design system (explicit or lowered from Schema 3).
+    /// Resolved universal design system (the skin's own, or derived from its sections).
     #[serde(skip)]
     pub resolved_design_system: std::sync::Arc<crate::DesignSystem>,
     /// The param values this skin currently shows (defaults after load).

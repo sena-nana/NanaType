@@ -3,7 +3,7 @@
 #![forbid(unsafe_code)]
 
 mod geometry;
-mod migrate;
+mod gate;
 mod schema;
 mod store;
 mod transfer;
@@ -15,7 +15,7 @@ pub use geometry::{
     GeometryStore, InputDockLayout, InputDockTab, MonitorInfo, MonitorKey, Placement, SavedFrame,
     layout_signature, monitor_for,
 };
-pub use migrate::{MigrateError, migrate};
+pub use gate::{SchemaError, check_schema};
 pub use schema::*;
 pub use store::{
     LoadNote, Loaded, StartupPeek, load_json, load_settings, peek_accessibility, peek_diagnostics,

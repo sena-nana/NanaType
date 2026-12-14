@@ -46,7 +46,6 @@ pub struct Pending {
     /// The settings sections replacing would change, by their key in
     /// settings.json (merging changes these or fewer).
     pub sections: Vec<&'static str>,
-    pub from_schema: u32,
     pub version: String,
     pub avatars: usize,
     pub positions: bool,
@@ -87,14 +86,6 @@ pub fn summary(ui: crate::ui::Ui, p: &Pending) -> String {
         "backup-import-changes",
         &[("sections", names.join(" · ").into())],
     ));
-    if p.from_schema < nanatype_settings::SETTINGS_SCHEMA {
-        let version = if p.version.is_empty() {
-            "?".to_owned()
-        } else {
-            p.version.clone()
-        };
-        lines.push(ui.tr("backup-import-older", &[("version", version.into())]));
-    }
     if !p.integrations {
         lines.push(ui.now_t("backup-import-no-integrations"));
     }
@@ -186,6 +177,7 @@ impl App {
                     ImportError::TooNew(_) | ImportError::FormatTooNew(_) => {
                         self.ui.now_t("backup-import-newer")
                     }
+                    ImportError::TooOld(_) => self.ui.now_t("backup-import-older"),
                     ImportError::NotSettings => self.ui.now_t("backup-import-not-settings"),
                     ImportError::Unreadable(message) => {
                         self.ui.tr("backup-failed", &[("message", message.into())])
@@ -200,7 +192,6 @@ impl App {
                 let replaced = incoming.apply(&self.settings, ImportMode::Replace).settings;
                 let pending = Pending {
                     sections: nanatype_settings::changed_sections(&self.settings, &replaced),
-                    from_schema: incoming.from_schema,
                     version: incoming.version.clone(),
                     avatars: incoming.avatars.len(),
                     positions: incoming.geometry.is_some(),
@@ -260,7 +251,7 @@ impl App {
                 background("settings-restore", &self.ctx, move || {
                     let loaded = nanatype_settings::load_settings(&path);
                     let result = match loaded.note {
-                        LoadNote::Loaded | LoadNote::Migrated { .. } => Ok(Box::new(loaded.value)),
+                        LoadNote::Loaded => Ok(Box::new(loaded.value)),
                         LoadNote::Fresh => Err(path.display().to_string()),
                         LoadNote::TooNew { .. } => Err("newer schema".into()),
                         LoadNote::Quarantined { reason, .. } => Err(reason),

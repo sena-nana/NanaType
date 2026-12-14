@@ -68,14 +68,14 @@ fn telegram_download_preferences_are_backward_compatible_and_contain_no_login_se
 fn overlays_default_to_interactive_and_preserve_explicit_locks() {
     for s in [
         Settings::default(),
-        serde_json::from_str::<Settings>(r#"{"schema":2,"overlays":{"display":{}}}"#).unwrap(),
+        serde_json::from_str::<Settings>(r#"{"overlays":{"display":{}}}"#).unwrap(),
     ] {
         assert_eq!(s.overlays.display.lock, Lock::Interactive);
         assert_eq!(s.overlays.peer_display.lock, Lock::Interactive);
         assert_eq!(s.overlays.history.lock, Lock::Interactive);
     }
     let s: Settings =
-        serde_json::from_str(r#"{"schema":2,"overlays":{"display":{"lock":"locked"}}}"#).unwrap();
+        serde_json::from_str(r#"{"overlays":{"display":{"lock":"locked"}}}"#).unwrap();
     assert_eq!(s.overlays.display.lock, Lock::Locked);
 }
 
@@ -122,29 +122,9 @@ fn retired_layout_mode_loads_as_interactive_and_saves_without_the_old_mode() {
 }
 
 #[test]
-fn input_skin_preview_defaults_to_plain_text_and_survives_restart() {
-    let temp = tempfile::tempdir().unwrap();
-    let path = temp.path().join("settings.json");
-    let old: Settings =
-        serde_json::from_str(r#"{"schema":9,"general":{"characters":[{"name":"奈奈"}]}}"#).unwrap();
-    assert!(!old.general.input_skin_preview);
-    // Loading migrates to the current schema; compare against that.
-    let mut settings = Settings {
-        schema: SETTINGS_SCHEMA,
-        ..old
-    };
-    for preview in [true, false] {
-        settings.general.input_skin_preview = preview;
-        save_json(&path, &settings).unwrap();
-        let restored = load_settings(&path);
-        assert_eq!(restored.value, settings);
-    }
-}
-
-#[test]
 fn chat_panel_style_defaults_and_round_trips_without_a_schema_change() {
     let old: Settings =
-        serde_json::from_str(r#"{"schema":9,"integrations":{"chat":{"panel_open":true}}}"#)
+        serde_json::from_str(r#"{"integrations":{"chat":{"panel_open":true}}}"#)
             .unwrap();
     assert_eq!(old.integrations.chat.panel_style, ChatPanelStyle::Compact);
     let tmp = tempfile::tempdir().unwrap();
@@ -216,11 +196,11 @@ fn unknown_fields_survive_a_round_trip() {
     let path = tmp.path().join("settings.json");
     fs::write(
         &path,
-        r#"{ "schema": 9, "future_feature": { "x": 1 }, "general": { "characters": [{"name": "a"}], "later": true } }"#,
+        r#"{ "future_feature": { "x": 1 }, "general": { "characters": [{"name": "a"}], "later": true } }"#,
     )
     .unwrap();
     let loaded = load_settings(&path);
-    assert!(matches!(loaded.note, LoadNote::Migrated { .. }));
+    assert!(matches!(loaded.note, LoadNote::Loaded));
     assert_eq!(loaded.value.general.active_character().name, "a");
     assert!(loaded.value.unknown.contains_key("future_feature"));
     save_json(&path, &loaded.value).unwrap();
@@ -229,12 +209,22 @@ fn unknown_fields_survive_a_round_trip() {
 }
 
 #[test]
+fn an_older_schema_is_set_aside_instead_of_being_read() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("settings.json");
+    fs::write(&path, r#"{ "schema": 13, "skin": { "id": "nanatype.rpg" } }"#).unwrap();
+    let loaded = load_settings(&path);
+    assert!(matches!(loaded.note, LoadNote::Quarantined { .. }));
+    assert_eq!(loaded.value, Settings::default());
+}
+
+#[test]
 fn missing_fields_take_defaults_instead_of_resetting_everything() {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("settings.json");
     fs::write(
         &path,
-        r#"{ "schema": 9, "skin": { "id": "nanatype.rpg" } }"#,
+        r#"{ "skin": { "id": "nanatype.rpg" } }"#,
     )
     .unwrap();
     let s = load_settings(&path).value;
@@ -244,7 +234,7 @@ fn missing_fields_take_defaults_instead_of_resetting_everything() {
 
 #[test]
 fn files_from_before_chat_settings_get_their_defaults() {
-    let json = r#"{"schema": 1, "integrations": {"osc": {"enabled": true}}}"#;
+    let json = r#"{"integrations": {"osc": {"enabled": true}}}"#;
     let s: Settings = serde_json::from_str(json).unwrap();
     let b = &s.integrations.chat;
     assert!(b.quote_on_display && b.panel.text && b.panel.gift);
@@ -342,7 +332,7 @@ fn input_opacity_and_edge_snap_defaults_and_sanitization() {
     assert_eq!(s.general.input_opacity, 1.0);
     assert!(s.general.input_edge_snap);
 
-    let legacy: Settings = serde_json::from_str(r#"{"schema":11}"#).unwrap();
+    let legacy: Settings = serde_json::from_str(r#"{}"#).unwrap();
     assert_eq!(legacy.general.input_opacity, 1.0);
     assert!(legacy.general.input_edge_snap);
 
@@ -366,7 +356,7 @@ fn input_opacity_and_edge_snap_defaults_and_sanitization() {
 #[test]
 fn accessibility_defaults_load_into_older_files_and_stay_global() {
     // A file from before the setting: system contrast, the system's size.
-    let s: Settings = serde_json::from_str(r#"{"schema":5}"#).unwrap();
+    let s: Settings = serde_json::from_str(r#"{}"#).unwrap();
     assert_eq!(s.accessibility, AccessibilitySettings::default());
     assert_eq!(s.accessibility.contrast, ContrastMode::System);
     assert_eq!(s.accessibility.scale(), 1.0);
@@ -512,7 +502,7 @@ fn geometry_restores_per_layout_and_falls_back_to_a_connected_monitor() {
 fn old_settings_preserve_local_output_and_add_disabled_partner_output() {
     let s: Settings = serde_json::from_str(
         r#"{
-        "schema":1,
+        
         "output":{"display":{"enabled":true,"name":"My Display","size":[1280,720]}},
         "overlays":{"display":{"size":[900,300]}}
     }"#,
@@ -528,25 +518,6 @@ fn old_settings_preserve_local_output_and_add_disabled_partner_output() {
         assert_eq!(seat.name, partner_output_name(index));
     }
     assert_eq!(s.overlays.peer_display.size, None);
-}
-
-#[test]
-fn the_single_partner_sender_moves_into_the_first_seat() {
-    let mut value = serde_json::json!({
-        "schema": 9,
-        "output": { "peer_display": { "enabled": true, "name": "Old Partner", "size": [640, 360] } }
-    });
-    assert_eq!(migrate(&mut value).unwrap(), 9);
-    let mut s: Settings = serde_json::from_value(value).unwrap();
-    s.sanitize();
-    assert!(s.output.partners[0].enabled);
-    assert_eq!(s.output.partners[0].name, "Old Partner");
-    assert_eq!(s.output.partners[0].size, Some([640, 360]));
-    assert_eq!(s.output.partners[1], partner_output(1));
-    let saved = serde_json::to_value(&s).unwrap();
-    assert!(saved["output"].get("peer_display").is_none());
-    let loaded: Settings = serde_json::from_value(saved).unwrap();
-    assert_eq!(loaded, s);
 }
 
 #[test]
@@ -602,7 +573,7 @@ fn output_sizes_fit_1080p_either_way_round() {
 
 #[test]
 fn obs_link_round_trips_without_the_runtime_size() {
-    let old: Settings = serde_json::from_str(r#"{"schema":3}"#).unwrap();
+    let old: Settings = serde_json::from_str(r#"{}"#).unwrap();
     assert_eq!(old.output.obs, ObsLink::default());
     assert_eq!(
         (old.output.obs.host.as_str(), old.output.obs.port),
@@ -627,37 +598,8 @@ fn obs_link_round_trips_without_the_runtime_size() {
 }
 
 #[test]
-fn application_appearance_accepts_legacy_skin_and_round_trips() {
-    assert_eq!(Settings::default().accessibility.chrome, ChromeMode::System);
-    let tmp = tempfile::tempdir().unwrap();
-    let path = tmp.path().join("settings.json");
-    for (old, mode, saved) in [
-        ("skin", ChromeMode::System, "system"),
-        ("system", ChromeMode::System, "system"),
-        ("light", ChromeMode::Light, "light"),
-        ("dark", ChromeMode::Dark, "dark"),
-    ] {
-        // Legacy v9 settings with `skin.chrome` migrate into `accessibility.chrome`.
-        let value =
-            serde_json::json!({"schema": 9, "skin": {"id": "nanatype.night", "chrome": old}});
-        fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
-        let loaded = load_settings(&path);
-        assert!(matches!(loaded.note, LoadNote::Migrated { from: 9 }));
-        assert_eq!(loaded.value.accessibility.chrome, mode);
-        assert_eq!(loaded.value.skin.id, "nanatype.night");
-        save_json(&path, &loaded.value).unwrap();
-        let saved_value: serde_json::Value =
-            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-        assert!(saved_value["skin"].get("chrome").is_none());
-        assert_eq!(saved_value["accessibility"]["chrome"], saved);
-        assert_eq!(load_settings(&path).value, loaded.value);
-    }
-}
-
-#[test]
-fn per_skin_personalizations_survive_restart_and_keep_legacy_settings() {
+fn per_skin_personalizations_survive_restart() {
     let mut s = Settings::default();
-    s.skin.overrides.text_size = Some(31.0);
     let mut p = SkinPersonalization::default();
     p.display.font_family = Some("Consolas".into());
     p.display.text_size = Some(42.0);
@@ -672,11 +614,7 @@ fn per_skin_personalizations_survive_restart_and_keep_legacy_settings() {
     save_json(&path, &s).unwrap();
     let loaded: Settings = load_settings(&path).value;
     assert_eq!(loaded.skin.personalizations["test.skin"], p);
-    assert_eq!(loaded.skin.overrides.text_size, Some(31.0));
     assert_eq!(loaded.skin.id, s.skin.id);
-    let old: Settings = serde_json::from_str(r#"{"skin":{"overrides":{"text_size":35}}}"#).unwrap();
-    assert!(old.skin.personalizations.is_empty());
-    assert_eq!(old.skin.overrides.text_size, Some(35.0));
 }
 
 #[test]
@@ -756,7 +694,7 @@ fn skin_params_round_trip_and_bad_values_never_fail_the_file() {
 
 #[test]
 fn third_party_chat_defaults_off_and_round_trips() {
-    let old: Settings = serde_json::from_str(r#"{"schema":9}"#).unwrap();
+    let old: Settings = serde_json::from_str(r#"{}"#).unwrap();
     let i = &old.integrations;
     assert_eq!(i.bilibili, BilibiliSettings::default());
     assert!(!i.bilibili.enabled);
@@ -853,7 +791,7 @@ fn diagnostics_default_off_round_trip_and_peek_without_touching_the_file() {
     assert_eq!(peeked.crash_seen, 42);
 
     // Older files have no section; a broken file stays where it is.
-    fs::write(&path, r#"{"schema":3,"general":{}}"#).unwrap();
+    fs::write(&path, r#"{"general":{}}"#).unwrap();
     assert_eq!(peek_diagnostics(&path), DiagnosticsSettings::default());
     fs::write(&path, "{not json").unwrap();
     assert_eq!(peek_diagnostics(&path), DiagnosticsSettings::default());
@@ -863,7 +801,7 @@ fn diagnostics_default_off_round_trip_and_peek_without_touching_the_file() {
 #[test]
 fn performance_defaults_off_and_round_trips() {
     // Older files have no section: every preference starts off.
-    let settings: Settings = serde_json::from_str(r#"{"schema":3,"general":{}}"#).unwrap();
+    let settings: Settings = serde_json::from_str(r#"{"general":{}}"#).unwrap();
     assert_eq!(settings.performance, PerformanceSettings::default());
     assert!(!settings.performance.gpu_high);
 
@@ -927,7 +865,7 @@ fn speech_defaults_migrate_and_activation_is_not_persisted() {
 #[test]
 fn tts_is_off_by_default_and_older_files_load_without_it() {
     let mut settings: Settings =
-        serde_json::from_str(r#"{"schema":5,"general":{"characters":[{"name":"Nana"}]}}"#).unwrap();
+        serde_json::from_str(r#"{"general":{"characters":[{"name":"Nana"}]}}"#).unwrap();
     assert_eq!(settings.tts, TtsSettings::default());
     assert!(!settings.tts.enabled && !settings.tts.chat && !settings.tts.partners);
     assert_eq!((settings.tts.rate, settings.tts.volume), (1.0, 1.0));
@@ -946,8 +884,7 @@ fn tts_is_off_by_default_and_older_files_load_without_it() {
 
     settings.tts.enabled = true;
     settings.general.characters[0].voice = Some("com.apple.voice.compact.ja-JP.Kyoko".into());
-    let mut value = serde_json::to_value(&settings).unwrap();
-    assert_eq!(migrate(&mut value), Ok(5));
+    let value = serde_json::to_value(&settings).unwrap();
     settings.schema = SETTINGS_SCHEMA;
     assert_eq!(serde_json::from_value::<Settings>(value).unwrap(), settings);
 }
@@ -1177,7 +1114,6 @@ fn export_then_import_round_trips_without_credentials() {
     assert!(text.contains(r#""app":"NanaType""#));
 
     let incoming = parse_import(&text).unwrap();
-    assert_eq!(incoming.from_schema, SETTINGS_SCHEMA);
     assert_eq!(incoming.exported_at, Some(7));
     // Onto a fresh install: everything travels but the credentials and
     // this computer's devices.
@@ -1391,17 +1327,10 @@ fn avatars_travel_inside_the_export() {
 }
 
 #[test]
-fn older_imports_migrate_and_newer_ones_are_refused() {
+fn older_and_newer_imports_are_refused() {
     let v9 = r#"{"app":"NanaType","format":1,"schema":9,"settings":
         {"schema":9,"skin":{"chrome":"dark"},"general":{"characters":[{"name":"Old"}],"onboarding_done":true}}}"#;
-    let incoming = parse_import(v9).unwrap();
-    assert_eq!(incoming.from_schema, 9);
-    let merged = incoming
-        .apply(&Settings::default(), ImportMode::Replace)
-        .settings;
-    assert_eq!(merged.general.characters[0].name, "Old");
-    assert_eq!(merged.accessibility.chrome, ChromeMode::Dark);
-    assert_eq!(merged.schema, SETTINGS_SCHEMA);
+    assert_eq!(parse_import(v9).unwrap_err(), ImportError::TooOld(9));
     let too_bare = parse_import(r#"{"theme":"night","speaker_name":"Zero"}"#);
     assert_eq!(
         too_bare.unwrap_err(),
@@ -1595,7 +1524,7 @@ fn default_overlays_keep_input_and_display_visible() {
     for s in [
         Settings::default(),
         serde_json::from_str::<Settings>("{}").unwrap(),
-        serde_json::from_str::<Settings>(r#"{"schema":2,"overlays":{}}"#).unwrap(),
+        serde_json::from_str::<Settings>(r#"{"overlays":{}}"#).unwrap(),
     ] {
         assert!(s.overlays.input.visible);
         assert!(s.overlays.display.visible);
@@ -1604,7 +1533,7 @@ fn default_overlays_keep_input_and_display_visible() {
         assert!(!s.overlays.danmaku.visible);
     }
     let explicit_empty: Settings =
-        serde_json::from_str(r#"{"schema":2,"overlays":{"display":{}}}"#).unwrap();
+        serde_json::from_str(r#"{"overlays":{"display":{}}}"#).unwrap();
     assert!(explicit_empty.overlays.input.visible);
     assert!(!explicit_empty.overlays.display.visible);
 }
@@ -1622,64 +1551,6 @@ fn accessibility_changes_are_reported_by_changed_sections_and_preserved_on_impor
     let merged = incoming.apply(&current, ImportMode::Merge).settings;
     assert_eq!(merged.accessibility, imported.accessibility);
     assert_eq!(changed_sections(&current, &merged), vec!["accessibility"]);
-}
-
-#[test]
-fn v9_to_v10_migration_retires_dead_fields_and_moves_chrome() {
-    let mut value = serde_json::json!({
-        "schema": 9,
-        "skin": { "id": "nanatype.night", "chrome": "dark" },
-        "output": { "peer_display": { "enabled": true, "name": "LegacySeat" } },
-        "integrations": {
-            "chat": { "panel_open": true, "quote_on_display": false },
-            "comet": { "port": 12451 }
-        }
-    });
-    assert_eq!(migrate(&mut value), Ok(9));
-    assert_eq!(value["schema"], SETTINGS_SCHEMA);
-    assert!(value["skin"].get("chrome").is_none());
-    assert_eq!(value["accessibility"]["chrome"], "dark");
-    assert!(value["output"].get("peer_display").is_none());
-    assert!(value["integrations"]["chat"].get("panel_open").is_none());
-    assert_eq!(value["integrations"]["comet"]["port"], COMET_PORT);
-
-    let mut settings: Settings = serde_json::from_value(value).unwrap();
-    settings.sanitize();
-    assert!(!settings.sanitize());
-    assert_eq!(settings.accessibility.chrome, ChromeMode::Dark);
-    assert_eq!(settings.output.partners[0].name, "LegacySeat");
-    assert!(!settings.integrations.chat.quote_on_display);
-    assert_eq!(settings.integrations.comet.port, COMET_PORT);
-}
-
-#[test]
-fn v10_to_v11_gives_each_saved_profile_the_name_plate_and_ornament_overrides() {
-    let mut value = serde_json::json!({
-        "schema": 10,
-        "skin": {
-            "overrides": { "name_visible": false, "name_scale": 1.5, "decor_scale": null },
-            "personalizations": {
-                "nanatype.halo": { "display": { "text_size": 40.0 } },
-                "nanatype.night": { "name_scale": 0.75 }
-            }
-        }
-    });
-    assert_eq!(migrate(&mut value), Ok(10));
-    assert_eq!(value["schema"], SETTINGS_SCHEMA);
-    let mut settings: Settings = serde_json::from_value(value).unwrap();
-    assert!(!settings.sanitize());
-    let halo = &settings.skin.personalizations["nanatype.halo"];
-    assert_eq!(halo.name_visible, Some(false));
-    assert_eq!(halo.name_scale, Some(1.5));
-    assert_eq!(halo.decor_scale, None);
-    assert_eq!(halo.display.text_size, Some(40.0));
-    // A profile's own value stays.
-    let night = &settings.skin.personalizations["nanatype.night"];
-    assert_eq!(night.name_visible, Some(false));
-    assert_eq!(night.name_scale, Some(0.75));
-    // Skins without a profile keep reading the overrides.
-    assert_eq!(settings.skin.overrides.name_visible, Some(false));
-    assert_eq!(settings.skin.overrides.name_scale, Some(1.5));
 }
 
 #[test]
@@ -1761,7 +1632,6 @@ fn close_action_defaults_to_ask_and_round_trips_and_onboarding_is_four_steps() {
     let mut s = Settings::default();
     assert_eq!(s.general.close_action, CloseAction::Ask);
     assert!(s.overlays.display.visible);
-    assert!(!s.general.input_skin_preview);
 
     s.general.onboarding_step = 4;
     assert!(s.sanitize());
@@ -1904,105 +1774,6 @@ fn speech_web_backend_text_learning_and_vocab_limit_round_trip() {
 }
 
 #[test]
-fn v11_to_v12_promotes_ticker_override_and_retires_ticker_skin() {
-    let mut from_override = serde_json::json!({
-        "schema": 11,
-        "skin": {
-            "id": "nanatype.halo",
-            "overrides": { "overflow": "ticker" }
-        }
-    });
-    assert_eq!(migrate(&mut from_override), Ok(11));
-    assert_eq!(from_override["schema"], SETTINGS_SCHEMA);
-    let mut s1: Settings = serde_json::from_value(from_override).unwrap();
-    assert!(!s1.sanitize());
-    assert_eq!(s1.skin.id, "nanatype.halo");
-    assert!(s1.skin.single_line);
-    assert_eq!(s1.skin.overrides.overflow, None);
-
-    let mut from_skin = serde_json::json!({
-        "schema": 11,
-        "skin": {
-            "id": "nanatype.ticker",
-            "personalizations": {
-                "nanatype.ticker": { "display": { "text_size": 32.0 } },
-                "nanatype.night": { "display": { "text_size": 28.0 } }
-            }
-        }
-    });
-    assert_eq!(migrate(&mut from_skin), Ok(11));
-    let mut s2: Settings = serde_json::from_value(from_skin).unwrap();
-    assert!(!s2.sanitize());
-    assert_eq!(s2.skin.id, DEFAULT_SKIN);
-    assert!(s2.skin.single_line);
-    assert!(!s2.skin.personalizations.contains_key("nanatype.ticker"));
-    assert!(s2.skin.personalizations.contains_key("nanatype.night"));
-
-    let mut from_scroll_param = serde_json::json!({
-        "schema": 11,
-        "skin": {
-            "id": "nanatype.ticker",
-            "personalizations": {
-                "nanatype.ticker": { "params": { "scroll": "scroll" } }
-            }
-        }
-    });
-    assert_eq!(migrate(&mut from_scroll_param), Ok(11));
-    let mut s3: Settings = serde_json::from_value(from_scroll_param).unwrap();
-    assert!(!s3.sanitize());
-    assert_eq!(s3.skin.id, DEFAULT_SKIN);
-    assert!(!s3.skin.single_line);
-    assert!(!s3.skin.personalizations.contains_key("nanatype.ticker"));
-
-    let mut legacy_override = Settings::default();
-    legacy_override.skin.overrides.overflow = Some(nanatype_model::Overflow::Ticker);
-    assert!(legacy_override.sanitize());
-    assert!(legacy_override.skin.single_line);
-    assert_eq!(legacy_override.skin.overrides.overflow, None);
-}
-
-#[test]
-fn v12_to_v13_migrates_keystroke_scheme_into_sound_pack() {
-    let mut bubble = serde_json::json!({
-        "schema": 12,
-        "sound": {
-            "keystroke": true,
-            "keystroke_scheme": "bubble"
-        }
-    });
-    assert_eq!(migrate(&mut bubble), Ok(12));
-    assert_eq!(bubble["schema"], SETTINGS_SCHEMA);
-    let s1: Settings = serde_json::from_value(bubble).unwrap();
-    assert_eq!(s1.sound.pack.as_deref(), Some(BUILTIN_SOUND_PACK_BUBBLE));
-    assert!(s1.unknown.is_empty(), "{:?}", s1.unknown);
-
-    let mut mechanical = serde_json::json!({
-        "schema": 12,
-        "sound": {
-            "keystroke": true,
-            "keystroke_scheme": "mechanical"
-        }
-    });
-    assert_eq!(migrate(&mut mechanical), Ok(12));
-    let s2: Settings = serde_json::from_value(mechanical).unwrap();
-    assert_eq!(s2.sound.pack, None);
-    assert!(s2.unknown.is_empty(), "{:?}", s2.unknown);
-
-    let mut custom_pack = serde_json::json!({
-        "schema": 12,
-        "sound": {
-            "keystroke": true,
-            "keystroke_scheme": "bubble",
-            "pack": "my.pack"
-        }
-    });
-    assert_eq!(migrate(&mut custom_pack), Ok(12));
-    let s3: Settings = serde_json::from_value(custom_pack).unwrap();
-    assert_eq!(s3.sound.pack.as_deref(), Some("my.pack"));
-    assert!(s3.unknown.is_empty(), "{:?}", s3.unknown);
-}
-
-#[test]
 fn load_settings_recovers_from_bak_when_primary_is_corrupt() {
     let dir = std::env::temp_dir().join(format!(
         "nanatype-settings-bak-test-{}",
@@ -2039,7 +1810,7 @@ fn partial_nanalive_json_preserves_nanalive_defaults() {
 
 #[test]
 fn v13_without_lyrics_loads_defaults_and_sanitizes_lyrics_settings() {
-    let mut s: Settings = serde_json::from_str(r#"{"schema":13}"#).unwrap();
+    let mut s: Settings = serde_json::from_str(r#"{}"#).unwrap();
     assert!(!s.lyrics.enabled);
     assert_eq!(s.lyrics.pause_hide_secs, 3);
     assert_eq!(s.lyrics.providers, LyricsProvider::ALL);
@@ -2078,84 +1849,6 @@ fn v13_without_lyrics_loads_defaults_and_sanitizes_lyrics_settings() {
     assert!(s.overlays.any_locked());
     s.overlays.toggle_lock();
     assert_eq!(s.overlays.lyrics.lock, Lock::Interactive);
-}
-
-#[test]
-fn v13_to_v14_migrates_lyrics_template_and_preserves_custom_overlays_and_skin_overrides() {
-    let mut v13 = serde_json::json!({
-        "schema": 13,
-        "lyrics": {
-            "enabled": true,
-            "display_mode": "now_playing"
-        },
-        "overlays": {
-            "lyrics": {
-                "visible": true
-            }
-        }
-    });
-    assert_eq!(migrate(&mut v13), Ok(13));
-    assert_eq!(v13["schema"], SETTINGS_SCHEMA);
-    let mut migrated: Settings = serde_json::from_value(v13).unwrap();
-    assert!(migrated.unknown.is_empty(), "{:?}", migrated.unknown);
-    assert_eq!(
-        migrated.overlays.lyrics.template.as_deref(),
-        Some("nanatype.now_playing")
-    );
-    assert!(migrated.overlays.lyrics.visible);
-
-    // Custom overlays and per-overlay skin/param overrides round-trip and sanitize strictly.
-    migrated.overlays.lyrics.skin = Some("nanatype.night".into());
-    migrated
-        .overlays
-        .lyrics
-        .template_params
-        .insert("show_cover".into(), nanatype_model::ParamValue::Bool(true));
-    migrated.overlays.custom.push(SceneOverlayConfig {
-        id: "np_corner".into(),
-        label: "  Mini Player  ".into(),
-        template: "nanatype.now_playing".into(),
-        overlay: OverlaySettings {
-            visible: true,
-            lock: Lock::Locked,
-            skin: Some("invalid skin id!".into()),
-            ..Default::default()
-        },
-        output: SpoutOutput {
-            enabled: true,
-            name: "NanaType Mini".into(),
-            ..Default::default()
-        },
-    });
-    // Invalid duplicate and malformed template IDs get stripped on sanitize.
-    migrated.overlays.custom.push(SceneOverlayConfig {
-        id: "np_corner".into(),
-        template: "nanatype.now_playing".into(),
-        ..Default::default()
-    });
-    migrated.overlays.custom.push(SceneOverlayConfig {
-        id: "bad_tmpl".into(),
-        template: "INVALID TEMPLATE".into(),
-        ..Default::default()
-    });
-
-    assert!(migrated.sanitize());
-    assert_eq!(migrated.overlays.custom.len(), 1);
-    assert_eq!(migrated.overlays.custom[0].label, "Mini Player");
-    assert_eq!(migrated.overlays.custom[0].overlay.skin, None);
-    assert!(migrated.overlays.any_locked());
-
-    migrated.overlays.toggle_lock();
-    assert!(!migrated.overlays.any_locked());
-    assert_eq!(migrated.overlays.custom[0].overlay.lock, Lock::Interactive);
-
-    let json = serde_json::to_string(&migrated).unwrap();
-    let restored: Settings = serde_json::from_str(&json).unwrap();
-    assert_eq!(
-        restored.overlays.lyrics.skin.as_deref(),
-        Some("nanatype.night")
-    );
-    assert_eq!(restored.overlays.custom.len(), 1);
 }
 
 #[test]

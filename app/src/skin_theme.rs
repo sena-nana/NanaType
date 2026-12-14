@@ -10,13 +10,18 @@ use nanatype_model::Rgba8;
 use nanatype_settings::{ChromeMode, SkinOverrides};
 use nanatype_theme::{FontSpec, Skin};
 
-/// The skin with the user's personalisation applied.
+/// The skin with what the user sets over every skin applied.
 pub fn with_overrides(skin: &Skin, o: &SkinOverrides) -> Skin {
+    personalize(skin, o, None)
+}
+
+/// [`with_overrides`], and `profile`'s name plate and ornament settings.
+fn personalize(
+    skin: &Skin,
+    o: &SkinOverrides,
+    profile: Option<&nanatype_settings::SkinPersonalization>,
+) -> Skin {
     let mut s = skin.clone();
-    if let Some(c) = o.text_color {
-        s.dialogue.text.color = c;
-        s.history.text.color = c;
-    }
     if let Some(c) = o.name_color {
         s.dialogue.nameplate.color = c;
         s.dialogue.nameplate.shape.gradient = None;
@@ -41,51 +46,44 @@ pub fn with_overrides(skin: &Skin, o: &SkinOverrides) -> Skin {
         s.chrome.accent = c;
         s.dialogue.continue_.color = c;
     }
-    if let Some(size) = o.text_size {
-        s.dialogue.text.size = size;
-    }
-    if let Some(region) = o.region {
-        s.dialogue.region = region;
-    }
     if let Some(overflow) = o.overflow {
         s.dialogue.overflow = overflow;
     }
     if o.overflow_auto_ms.is_some() {
         s.dialogue.overflow_auto_ms = o.overflow_auto_ms;
     }
-    if let Some(k) = o.name_scale {
+    let (name_visible, name_scale, decor_scale) =
+        profile.map_or((None, None, None), |p| (p.name_visible, p.name_scale, p.decor_scale));
+    if let Some(k) = name_scale {
         s.name_scale = Some(k);
         scale_nameplate(&mut s.dialogue.nameplate, k);
     }
-    if o.name_visible == Some(false) {
+    if name_visible == Some(false) {
         s.dialogue.nameplate.visible = false;
         s.speaker_decor_hidden = true;
     }
-    if let Some(k) = o.decor_scale {
+    if let Some(k) = decor_scale {
         s.decor_scale = Some(k);
         if s.dialogue.responsive.is_none() {
             s.dialogue.decor.iter_mut().for_each(|d| scale_decor(d, k));
         }
     }
-    if !o.is_empty() {
+    let parts = name_visible.is_some() || name_scale.is_some() || decor_scale.is_some();
+    if !o.is_empty() || parts {
         override_design_system(&mut s, o);
         nanatype_theme::finalize_skin(&mut s);
     }
     s
 }
 
-/// The user's colours and text size in a skin's explicit Schema 4 design
-/// system. One lowered from Schema 3 is rebuilt from the personalised fields
+/// The user's colours in a skin's explicit Schema 4 design
+/// system. One derived from the skin's sections is rebuilt from the personalised fields
 /// by [`nanatype_theme::finalize_skin`] instead.
 fn override_design_system(s: &mut Skin, o: &SkinOverrides) {
     use nanatype_theme::ThemeColor;
     let Some(ds) = &mut s.design_system else {
         return;
     };
-    if let Some(c) = o.text_color {
-        ds.palette.text = c;
-        ds.typography.body.color = ThemeColor::Rgba(c);
-    }
     if let Some(c) = o.name_color {
         ds.surfaces.pill.color = ThemeColor::Rgba(c);
         ds.surfaces.pill.shape.gradient = None;
@@ -100,9 +98,6 @@ fn override_design_system(s: &mut Skin, o: &SkinOverrides) {
     }
     if let Some(c) = o.accent {
         ds.palette.accent = c;
-    }
-    if let Some(size) = o.text_size {
-        ds.typography.body.size = size;
     }
 }
 
@@ -252,32 +247,21 @@ pub fn personalized(base: &Skin, settings: &nanatype_settings::Settings, id: &st
 }
 
 /// [`personalized`], with warnings for saved param values the skin refused.
-/// Param values go in first, so legacy overrides and the profile's text
+/// Param values go in first, so the overrides and the profile's text
 /// settings still win over a param that sets the same field.
 pub fn personalized_with_diagnostics(
     base: &Skin,
     settings: &nanatype_settings::Settings,
     id: &str,
 ) -> (Skin, Vec<nanatype_theme::SkinDiagnostic>) {
-    let mut overrides = settings.skin.overrides.clone();
     let profile = settings.skin.personalizations.get(id);
-    if let Some(p) = profile {
-        overrides.text_color = None;
-        overrides.text_size = None;
-        overrides.region = None;
-        // The skin's own name plate and ornament settings replace the
-        // legacy ones that held for every skin.
-        overrides.name_visible = p.name_visible;
-        overrides.name_scale = p.name_scale;
-        overrides.decor_scale = p.decor_scale;
-    }
     let (resolved, diagnostics) = match profile {
         Some(p) if !base.params.is_empty() => {
             nanatype_theme::resolve_params(base, &p.params, env!("CARGO_PKG_VERSION"))
         }
         _ => (base.clone(), Vec::new()),
     };
-    let mut skin = with_overrides(&resolved, &overrides);
+    let mut skin = personalize(&resolved, &settings.skin.overrides, profile);
     if settings.skin.single_line {
         skin.dialogue.overflow = nanatype_model::Overflow::Ticker;
     }
@@ -517,14 +501,15 @@ mod tests {
             },
         ];
         let size = skin.dialogue.nameplate.size;
-        let out = super::with_overrides(
+        let out = super::personalize(
             &skin,
-            &nanatype_settings::SkinOverrides {
+            &Default::default(),
+            Some(&nanatype_settings::SkinPersonalization {
                 name_visible: Some(false),
                 name_scale: Some(2.0),
                 decor_scale: Some(0.5),
                 ..Default::default()
-            },
+            }),
         );
         let plate = &out.dialogue.nameplate;
         assert!(!plate.visible);
@@ -540,13 +525,10 @@ mod tests {
     }
 
     #[test]
-    fn saved_body_settings_are_independent_and_defaults_replace_legacy_overrides() {
+    fn saved_body_settings_are_independent_per_skin() {
         let skin = nanatype_theme::Skin::default();
         let mut settings = nanatype_settings::Settings::default();
-        settings.skin.overrides.text_size = Some(50.0);
-        settings.skin.overrides.text_color = Some(nanatype_model::Rgba8::rgb(255, 0, 0));
-        let legacy = super::personalized(&skin, &settings, "test");
-        assert_eq!(legacy.dialogue.text.size, 50.0);
+        let plain = super::personalized(&skin, &settings, "test");
         let mut p = nanatype_settings::SkinPersonalization::default();
         p.history.text_size = Some(72.0);
         p.history.line_height = Some(2.0);
@@ -559,7 +541,7 @@ mod tests {
         assert_eq!(custom.history.text.font_family.as_deref(), Some("Consolas"));
         assert_eq!(custom.dialogue.nameplate, skin.dialogue.nameplate);
         assert_eq!(custom.history.name_size, skin.history.name_size);
-        assert_eq!(super::personalized(&skin, &settings, "other"), legacy);
+        assert_eq!(super::personalized(&skin, &settings, "other"), plain);
     }
 
     #[test]
@@ -568,13 +550,17 @@ mod tests {
         skin.dialogue.nameplate.visible = true;
         let size = skin.dialogue.nameplate.size;
         let mut settings = nanatype_settings::Settings::default();
-        // Legacy overrides hold for a skin without a profile...
-        settings.skin.overrides.name_visible = Some(false);
-        settings.skin.overrides.name_scale = Some(2.0);
-        let legacy = super::personalized(&skin, &settings, "plain");
-        assert!(!legacy.dialogue.nameplate.visible);
-        assert_eq!(legacy.dialogue.nameplate.size, size * 2.0);
-        // ...and a profile replaces them with its own.
+        settings.skin.personalizations.insert(
+            "hidden".into(),
+            nanatype_settings::SkinPersonalization {
+                name_visible: Some(false),
+                name_scale: Some(2.0),
+                ..Default::default()
+            },
+        );
+        let hidden = super::personalized(&skin, &settings, "hidden");
+        assert!(!hidden.dialogue.nameplate.visible);
+        assert_eq!(hidden.dialogue.nameplate.size, size * 2.0);
         settings.skin.personalizations.insert(
             "mine".into(),
             nanatype_settings::SkinPersonalization {
@@ -589,10 +575,10 @@ mod tests {
         assert_eq!(mine.dialogue.nameplate.size, size * 0.5);
         assert_eq!(mine.name_scale, Some(0.5));
         assert_eq!(mine.decor_scale, Some(1.5));
-        // Layout resolution reads the skin, not the legacy overrides.
+        // Layout resolution reads the skin each profile prepared.
         let resolved = super::resolve_dialogue(&mine, (920.0, 220.0), &settings.skin.overrides);
         assert!(resolved.dialogue.nameplate.visible);
-        let resolved = super::resolve_dialogue(&legacy, (920.0, 220.0), &Default::default());
+        let resolved = super::resolve_dialogue(&hidden, (920.0, 220.0), &Default::default());
         assert!(!resolved.dialogue.nameplate.visible);
     }
 
@@ -634,21 +620,21 @@ mod tests {
     #[test]
     fn personal_colours_reach_the_scene_design_system() {
         // `night` declares a Schema 4 design system; `vanilla` lowers one
-        // from Schema 3. Scene templates read only the design system, so
+        // from the skin's sections. Scene templates read only the design system, so
         // personal colours must land there for both.
         use nanatype_theme::ThemeColor;
         let reg = SkinRegistry::new(None, "test");
         let box_color = nanatype_model::Rgba8::rgb(12, 34, 56);
         let text_color = nanatype_model::Rgba8::rgb(200, 10, 20);
-        let overrides = nanatype_settings::SkinOverrides {
-            box_color: Some(box_color),
-            text_color: Some(text_color),
-            text_size: Some(41.0),
-            ..Default::default()
-        };
+        let mut settings = nanatype_settings::Settings::default();
+        settings.skin.overrides.box_color = Some(box_color);
+        let mut profile = nanatype_settings::SkinPersonalization::default();
+        profile.display.text_color = Some(text_color);
+        profile.display.text_size = Some(41.0);
         for id in ["nanatype.night", "nanatype.vanilla"] {
             let skin = reg.load(id).expect("builtin skin loads").skin;
-            let personal = super::with_overrides(&skin, &overrides);
+            settings.skin.personalizations.insert(id.into(), profile.clone());
+            let personal = super::personalized(&skin, &settings, id);
             let ds = personal.effective_design_system();
             assert_eq!(ds.surfaces.primary.color, ThemeColor::Rgba(box_color), "{id}");
             assert_eq!(ds.typography.body.color, ThemeColor::Rgba(text_color), "{id}");

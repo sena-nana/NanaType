@@ -8,6 +8,7 @@ pub mod kit;
 pub mod live;
 pub mod renderer;
 pub mod stream;
+pub mod windows;
 
 pub use compat::{
     GlobalSkinCompatKey, PackageDiagSeverity, PackageDiagnostic, TemplateCompatIssue,
@@ -31,3 +32,6 @@ pub use kit::{
 pub use live::{ChatSceneState, ChatSceneTracker, ClockSceneState};
 pub use renderer::{SceneInput, render_scene, select_responsive_root};
 pub(crate) use renderer::apply_node_layout;
+pub use windows::{
+    custom_overlay_window, danmaku_window, display_window, history_window, lyrics_window,
+};

@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use nana_ui_devtools::agent::RuntimeAgentSession;
 use nanatype::i18n::Locale;
-use nanatype::ui::{Ui, dialogue, history};
+use nanatype::ui::{Ui, dialogue};
 use nanatype_core::{Cmd, Core};
 use nanatype_settings::Settings;
 use nanatype_theme::SkinRegistry;
@@ -88,9 +88,9 @@ fn main() {
         let doc = common::mount_doc(1, Some(false), move || {
             use nana_ui::runtime::view::IntoView;
             if history_rows > 0 {
-                history::history_window(ui).into_any()
+                nanatype::ui::scene::history_window(ui).into_any()
             } else {
-                dialogue::display_window(ui).into_any()
+                nanatype::ui::scene::display_window(ui).into_any()
             }
         });
         let mut session = RuntimeAgentSession::new(doc, 960, 540).unwrap();

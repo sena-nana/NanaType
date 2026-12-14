@@ -14,7 +14,7 @@ pub static SETTINGS_LOADED: EventDescriptor = EventDescriptor::new(
     1,
     "app.settings_loaded",
     Severity::Info,
-    // 0 fresh, 1 loaded, 2 migrated, 3 quarantined, 4 newer build.
+    // 0 fresh, 1 loaded, 3 quarantined, 4 newer build (whose schema follows).
     &[
         FieldDescriptor::u64("note"),
         FieldDescriptor::u64("from_schema"),

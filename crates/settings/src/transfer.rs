@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::geometry::GeometryStore;
-use crate::migrate::{MigrateError, migrate};
+use crate::gate::{SchemaError, check_schema};
 use crate::schema::{MAX_CHARACTERS, SETTINGS_SCHEMA, Settings};
 
 /// The `app` of every export.
@@ -226,6 +226,8 @@ pub enum ImportError {
     Unreadable(String),
     /// JSON, but not NanaType settings.
     NotSettings,
+    /// Settings from an older NanaType, in a shape no longer read (their schema).
+    TooOld(u32),
     /// Settings from a newer NanaType (their schema).
     TooNew(u32),
     /// An envelope from a newer NanaType (its format).
@@ -253,13 +255,11 @@ pub struct Applied {
     slots: BTreeMap<usize, usize>,
 }
 
-/// A checked, migrated import waiting for confirmation.
+/// A checked import waiting for confirmation.
 #[derive(Debug, Clone)]
 pub struct Incoming {
-    /// The settings document, migrated to [`SETTINGS_SCHEMA`].
+    /// The settings document, in [`SETTINGS_SCHEMA`].
     pub settings: Value,
-    /// The schema it was written in.
-    pub from_schema: u32,
     pub includes: ExportOptions,
     /// Unix milliseconds; `None` for a bare settings.json.
     pub exported_at: Option<u64>,
@@ -268,12 +268,12 @@ pub struct Incoming {
     pub avatars: BTreeMap<usize, EmbeddedFile>,
 }
 
-/// Check and migrate an export, or a bare settings.json.
+/// Check an export, or a bare settings.json.
 pub fn parse_import(text: &str) -> Result<Incoming, ImportError> {
     let value: Value =
         serde_json::from_str(text).map_err(|e| ImportError::Unreadable(e.to_string()))?;
     let obj = value.as_object().ok_or(ImportError::NotSettings)?;
-    let mut incoming = if obj.contains_key("app") {
+    let incoming = if obj.contains_key("app") {
         if obj.get("app").and_then(Value::as_str) != Some(EXPORT_APP) {
             return Err(ImportError::NotSettings);
         }
@@ -288,7 +288,6 @@ pub fn parse_import(text: &str) -> Result<Incoming, ImportError> {
         }
         Incoming {
             settings: envelope.settings,
-            from_schema: 0,
             includes: envelope.includes,
             exported_at: Some(envelope.exported_at),
             version: envelope.version,
@@ -299,7 +298,6 @@ pub fn parse_import(text: &str) -> Result<Incoming, ImportError> {
         // A settings.json copied by hand carries everything it has.
         Incoming {
             settings: value,
-            from_schema: 0,
             includes: ExportOptions {
                 window_positions: false,
                 integrations: true,
@@ -313,11 +311,7 @@ pub fn parse_import(text: &str) -> Result<Incoming, ImportError> {
     } else {
         return Err(ImportError::NotSettings);
     };
-    incoming.from_schema = match migrate(&mut incoming.settings) {
-        Ok(from) => from,
-        Err(MigrateError::TooNew(schema)) => return Err(ImportError::TooNew(schema)),
-        Err(MigrateError::NotAnObject) => return Err(ImportError::NotSettings),
-    };
+    check_import(&incoming.settings)?;
     serde_json::from_value::<Settings>(incoming.settings.clone())
         .map_err(|e| ImportError::Unreadable(e.to_string()))?;
     Ok(incoming)
@@ -597,12 +591,8 @@ fn read_profile(path: &Path) -> Result<(String, Value), ImportError> {
     let text = std::fs::read_to_string(path).map_err(|e| ImportError::Unreadable(e.to_string()))?;
     let file: ProfileFile =
         serde_json::from_str(&text).map_err(|e| ImportError::Unreadable(e.to_string()))?;
-    let mut settings = file.settings;
-    match migrate(&mut settings) {
-        Ok(_) => {}
-        Err(MigrateError::TooNew(schema)) => return Err(ImportError::TooNew(schema)),
-        Err(MigrateError::NotAnObject) => return Err(ImportError::NotSettings),
-    }
+    let settings = file.settings;
+    check_import(&settings)?;
     serde_json::from_value::<Settings>(settings.clone())
         .map_err(|e| ImportError::Unreadable(e.to_string()))?;
     Ok((file.name, settings))
@@ -740,4 +730,12 @@ fn join_list(
         slots.insert(i, slot);
     }
     slots
+}
+
+fn check_import(settings: &Value) -> Result<(), ImportError> {
+    check_schema(settings).map_err(|e| match e {
+        SchemaError::TooOld(schema) => ImportError::TooOld(schema),
+        SchemaError::TooNew(schema) => ImportError::TooNew(schema),
+        SchemaError::NotAnObject => ImportError::NotSettings,
+    })
 }

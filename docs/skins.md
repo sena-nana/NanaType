@@ -20,7 +20,7 @@
 ```toml
 # package.toml
 format = 1
-schema = 3
+schema = 4
 id = "my.sakura"
 version = "1.0.0"
 capabilities = ["skin"]          # 可组合 skin、resources、template、script、sounds
@@ -405,14 +405,14 @@ screen_shake_px = 6
 contrast_guard = 3.0              # 自带颜色的文字与框色对比低于 3:1 时加 1.5px 描边（0 = 关）
 ```
 
-## 受限 WGSL 动效（schema 3）
+## 受限 WGSL 动效
 
-包根目录的 `package.toml` 声明 `format = 1`、`schema = 3` 与 `capabilities = ["skin"]`；`skin.toml` 通过 `shaders` 表定义效果，并用 `shader_effects` 或装饰的 `shader` 引用。旧格式不再支持。导出会携带依赖与完整资源，包可离线独立加载。数组整体替换，`shader_effects = []` 清空继承的展示框效果，`decor = []` 清空装饰效果。命名效果表按键合并；继承来的效果若不再被引用就不绘制。
+包根目录的 `package.toml` 声明 `format = 1`、`schema = 4` 与 `capabilities = ["skin"]`；`skin.toml` 通过 `shaders` 表定义效果，并用 `shader_effects` 或装饰的 `shader` 引用。旧格式不再支持。导出会携带依赖与完整资源，包可离线独立加载。数组整体替换，`shader_effects = []` 清空继承的展示框效果，`decor = []` 清空装饰效果。命名效果表按键合并；继承来的效果若不再被引用就不绘制。
 
 ```toml
 # package.toml
 format = 1
-schema = 3
+schema = 4
 id = "my.aurora"
 version = "1.0.0"
 capabilities = ["skin"]
@@ -947,7 +947,7 @@ padding = [4.0, 12.0, 8.0, 0.0]
 | 窗口 | 标准模板 |
 |---|---|
 | 展示 | `nanatype.dialogue` |
-| 歌词 | 按显示模式为 `nanatype.dialogue`（经典）、`nanatype.lyrics` 或 `nanatype.now_playing` |
+| 歌词 | `nanatype.dialogue`（经典字幕框）；设置里可改选 `nanatype.now_playing`、`nanatype.lyrics`，写入 `overlays.lyrics.template` |
 | 历史记录 | `nanatype.history` |
 | 弹幕 | `nanatype.danmaku` |
 
@@ -955,40 +955,81 @@ padding = [4.0, 12.0, 8.0, 0.0]
 
 对话框部件都取自同一句台词与皮肤的 `[dialogue]`（含用户个性化），按子节点顺序从下往上叠放：
 
-| 节点 | 内容 |
+| 标签 | 内容 |
 |---|---|
-| `dialogue_frame` | 对话框外框：overscan 与 `margin`、宽度比例与单行约束、入场退场与震动、未锁定时的占位框，并测量窗口尺寸。其他部件都必须在它里面，一个模板最多一个。 |
-| `dialogue_surface` | 框体本身（填充、描边、边框图、材质、轮廓、阴影或着色器画框），子节点画在框内，着色器出错提示盖在最上。 |
-| `dialogue_content` | 框内按 `padding` 排列的文字栏，竖排时从右向左。 |
-| `dialogue_text` | 台词：逐字显示、入场退场、演出效果与溢出（滚动、分页、单行滚动）。 |
-| `dialogue_reply` | 台词回复的弹幕引用（`[dialogue.reply]`）。 |
-| `dialogue_nameplate` | 名牌。`placement = "anchored"`（默认，按皮肤锚点贴在框上）、`"column_start"` / `"column_end"`（竖排名牌排进文字栏首／尾）。 |
-| `dialogue_portrait` | 立绘。 |
-| `dialogue_decor` | 静态装饰，`layer = "below"` 或 `"above"`。 |
-| `dialogue_shaders` | 着色器层及其绘制的装饰，`layer = "below"` 或 `"above"`。 |
-| `dialogue_tail` | 尾巴：`layer = "below"` 为尾巴阴影，`"above"` 为尾巴。 |
-| `dialogue_continue` | 等待下一句的继续提示。 |
-| `dialogue_sweep` | 扫过框体的光。 |
+| `<DialogueFrame>` | 对话框外框：overscan 与 `margin`、宽度比例与单行约束、入场退场与震动、未锁定时的占位框，并测量窗口尺寸。其他部件都必须在它里面，一个模板最多一个。 |
+| `<DialogueSurface>` | 框体本身（填充、描边、边框图、材质、轮廓、阴影或着色器画框），子节点画在框内，着色器出错提示盖在最上。 |
+| `<DialogueContent>` | 框内按 `padding` 排列的文字栏，竖排时从右向左。 |
+| `<DialogueText>` | 台词：逐字显示、入场退场、演出效果与溢出（滚动、分页、单行滚动）。 |
+| `<DialogueReply>` | 台词回复的弹幕引用（`[dialogue.reply]`）。 |
+| `<DialogueNameplate>` | 名牌。`placement = "anchored"`（默认，按皮肤锚点贴在框上）、`"column_start"` / `"column_end"`（竖排名牌排进文字栏首／尾）。 |
+| `<DialoguePortrait>` | 立绘。 |
+| `<DialogueDecor>` | 静态装饰，`layer = "below"` 或 `"above"`。 |
+| `<DialogueShaders>` | 着色器层及其绘制的装饰，`layer = "below"` 或 `"above"`。 |
+| `<DialogueTail>` | 尾巴：`layer = "below"` 为尾巴阴影，`"above"` 为尾巴。 |
+| `<DialogueContinue>` | 等待下一句的继续提示。 |
+| `<DialogueSweep>` | 扫过框体的光。 |
 
-标准顺序为：`dialogue_frame` 下依次放 `decor(below)`、`tail(below)`、`shaders(below)`、`dialogue_surface`（内含 `sweep`、`shaders(above)`、`dialogue_content`〔`nameplate(column_start)`、`reply`、`text`、`nameplate(column_end)`〕）、`tail(above)`、`decor(above)`、`portrait`、`nameplate`、`continue`。省略某个部件即不画它；调换顺序会改变叠放次序。覆盖类部件（装饰、着色器、尾巴、立绘、锚定名牌、继续提示、扫光）铺满所在的框；给它们设置 `layout` 或 `when` 时会多包一层同样铺满的容器。
+标准树（即 `nanatype.dialogue`）写成模板是：
+
+```vue
+<template>
+  <DialogueFrame>
+    <DialogueDecor layer="below" />
+    <DialogueTail layer="below" />
+    <DialogueShaders layer="below" />
+    <DialogueSurface>
+      <DialogueSweep />
+      <DialogueShaders layer="above" />
+      <DialogueContent>
+        <DialogueNameplate placement="column_start" />
+        <DialogueReply />
+        <DialogueText />
+        <DialogueNameplate placement="column_end" />
+      </DialogueContent>
+    </DialogueSurface>
+    <DialogueTail />
+    <DialogueDecor />
+    <DialoguePortrait />
+    <DialogueNameplate />
+    <DialogueContinue />
+  </DialogueFrame>
+</template>
+```
+
+`layer` 省略时为 `above`，`placement` 省略时为 `anchored`。标签也可写成 `dialogue-frame` 这样的短横线形式。省略某个部件即不画它；调换顺序会改变叠放次序。覆盖类部件（装饰、着色器、尾巴、立绘、锚定名牌、继续提示、扫光）铺满所在的框；给它们设置 `layout` 或 `when` 时会多包一层同样铺满的容器。
 
 消息记录部件取自同一份记录与皮肤的 `[history]`：
 
-| 节点 | 内容 |
+| 标签 | 内容 |
 |---|---|
-| `log_frame` | 消息记录外框：`margin`、窗口尺寸上报、未锁定时的占位框。`feed = "history"`（默认）或 `"danmaku"` 选择数据源。其他 `log_*` 部件都必须在它里面，一个模板最多一个。 |
-| `log_panel` | 面板（`[history.panel]`），子节点画在面板内。 |
-| `log_decor` | 静态装饰，`layer = "below"` 或 `"above"`，窗口矮时随之缩小。 |
-| `log_title` | 标题栏（`[history.title]`），窗口矮时隐藏。 |
-| `log_list` | 消息行：头像、昵称、时间、气泡、引用、礼物／SC／上舰事件、入场与淡出、同一说话人合并与滚动，占满面板剩余高度。 |
-| `log_search` | 未锁定时角落的搜索按钮，展开为搜索框；省略即不提供搜索。 |
+| `<LogFrame>` | 消息记录外框：`margin`、窗口尺寸上报、未锁定时的占位框。`feed = "history"`（默认）或 `"danmaku"` 选择数据源。其他 `log_*` 部件都必须在它里面，一个模板最多一个。 |
+| `<LogPanel>` | 面板（`[history.panel]`），子节点画在面板内。 |
+| `<LogDecor>` | 静态装饰，`layer = "below"` 或 `"above"`，窗口矮时随之缩小。 |
+| `<LogTitle>` | 标题栏（`[history.title]`），窗口矮时隐藏。 |
+| `<LogList>` | 消息行：头像、昵称、时间、气泡、引用、礼物／SC／上舰事件、入场与淡出、同一说话人合并与滚动，占满面板剩余高度。 |
+| `<LogSearch>` | 未锁定时角落的搜索按钮，展开为搜索框；省略即不提供搜索。 |
 
-标准顺序为：`log_frame` 下放 `log_panel`（内含 `decor(below)`、`title`、`list`、`decor(above)`），再放 `log_search`。
+标准树（`nanatype.history`；`nanatype.danmaku` 只多一个 `feed="danmaku"`）：
 
-`log_list` 的每一行也由部件拼成。`[…log_list.rows]` 下按行的种类各有一棵树：`stacked`（普通聊天与主播台词）、`inline`（`[history] layout = "inline"` 且窗口够宽时）、`card`（礼物、SC、上舰卡片）、`notice`（通知行）。省略的种类使用标准树。每棵树的根是 `log_row`（头像槽与内容横排，按用户设置随时间淡出），其中只能放下面两种部件，且不接受 `when`：
+```vue
+<template>
+  <LogFrame>
+    <LogPanel>
+      <LogDecor layer="below" />
+      <LogTitle />
+      <LogList />
+      <LogDecor layer="above" />
+    </LogPanel>
+    <LogSearch />
+  </LogFrame>
+</template>
+```
 
-- `kind = "log_row_field"`，`field` 为 `avatar`（头像；同一说话人的后续行只留占位）、`name`、`role`（主播／观众）、`time`、`reply`（引用的弹幕）、`text`（正文，含逐字显示与贴纸）、`icon`（事件图标）、`badge`（金额）。用户设置或本行内容不需要时自动省略。
-- `kind = "log_row_section"`，`section` 决定排布：`bubble`（气泡或事件卡片底板）、`entry`（堆叠行的纵列）、`header`（名字、身份、时间一行，窄窗换行）、`quoted`（引用叠在气泡上方）、`marks`（图标、金额与正文并排）、`inline`、`inline_quote`、`inline_line`（内联行的引用行与同基线主行）、`fill`（占满剩余宽度）、`card_inner`、`card_text`、`card_head`（卡片布局）、`notice_line`（通知单行）。
+`<LogList>` 的每一行也由部件拼成。在 `<LogList>` 里按行的种类各写一棵 `<LogRow kind="…">`：`stacked`（普通聊天与主播台词）、`inline`（`[history] layout = "inline"` 且窗口够宽时）、`card`（礼物、SC、上舰卡片）、`notice`（通知行）。省略的种类使用标准树。每棵树的根 `<LogRow>` 是（头像槽与内容横排，按用户设置随时间淡出），其中只能放下面两种部件，且不接受 `when`：
+
+- `<LogRowField field="…">`，`field` 为 `avatar`（头像；同一说话人的后续行只留占位）、`name`、`role`（主播／观众）、`time`、`reply`（引用的弹幕）、`text`（正文，含逐字显示与贴纸）、`icon`（事件图标）、`badge`（金额）。用户设置或本行内容不需要时自动省略。
+- `<LogRowSection section="…">`，`section` 决定排布：`bubble`（气泡或事件卡片底板）、`entry`（堆叠行的纵列）、`header`（名字、身份、时间一行，窄窗换行）、`quoted`（引用叠在气泡上方）、`marks`（图标、金额与正文并排）、`inline`、`inline_quote`、`inline_line`（内联行的引用行与同基线主行）、`fill`（占满剩余宽度）、`card_inner`、`card_text`、`card_head`（卡片布局）、`notice_line`（通知单行）。
 
 标准树：
 
@@ -1002,7 +1043,21 @@ notice:  log_row[ bubble[ notice_line[ icon, name, fill[text], badge ] ] ]
 例如去掉 `stacked` 里的 `header` 即得到只有头像和气泡的聊天行；把 `time` 移到 `quoted` 之后即把时间放在气泡下方。
 
 
-对话框部件与消息记录部件都可以与其他原语组合，例如在框内文字栏里加一个徽章；它们不能放在 `list` 的条目里。`dialogue_frame` 按皮肤 `[dialogue]` 的 `overscan` 自行留边，所以标准模板的 `overscan` 为 0；自定义模板若再设 `overscan`，两者会叠加。
+对话框部件与消息记录部件都可以与其他原语组合，例如在框内文字栏里加一个徽章；它们不能放在 `<List>` 的条目里。`<DialogueFrame>` 按皮肤 `[dialogue]` 的 `overscan` 自行留边，所以标准模板的 `overscan` 为 0；自定义模板若再设 `overscan`，两者会叠加。
+
+### 模板里的装饰、着色器与插件组件
+
+三个标签把皮肤与插件的能力直接放进任何模板：
+
+```vue
+<Decor image="star.png" anchor="top_right" offset="[4, -6]" opacity="0.5" layer="below" />
+<Shader shader="aurora" target="background" active="typing, line:1.5" :texture0="media.cover" />
+<Component plugin="demo.counter" name="badge" />
+```
+
+- `<Decor>`：一个装饰，属性与 `[[dialogue.decor]]` 的键相同（数组、表写成 `offset="[4, -6]"` 这样的 TOML 值）。
+- `<Shader>`：一个受限 WGSL 效果，属性与 `[[dialogue.shader_effects]]` 相同；`active` 列出何时运行（逗号分隔），`:texture0`…`:texture3` 把数据绑定（如专辑封面）接到对应纹理槽。
+- `<Component>`：挂载已启用插件 `plugin` 导出的组件 `name`；插件未启用时不画。
 
 ### 让用户调整模板：`defineParams` 与动态属性绑定
 

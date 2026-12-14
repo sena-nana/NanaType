@@ -915,7 +915,6 @@ mod tests {
                     for scale in [1.0, 1.5, 2.0] {
                         let mut settings = Settings::default();
                         settings.general.input_mode = mode;
-                        settings.skin.overrides.region = Some([width as f32, 200.0]);
                         let ui = Ui::new(Arc::new(settings), skin.clone(), locale);
                         let id = DocumentId::new(1).unwrap();
                         let mut document = RuntimeDocument::new(id);

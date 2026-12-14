@@ -57,7 +57,7 @@ pub fn audit(
             theme.clone(),
             |doc, id| {
                 doc.context_mut()
-                    .mount_view_root(id, move || dialogue::display_window(ui))
+                    .mount_view_root(id, move || nanatype::ui::scene::display_window(ui))
                     .unwrap();
             },
         );
@@ -69,7 +69,7 @@ pub fn audit(
             theme.clone(),
             |doc, id| {
                 doc.context_mut()
-                    .mount_view_root(id, move || history::history_window(ui))
+                    .mount_view_root(id, move || nanatype::ui::scene::history_window(ui))
                     .unwrap();
             },
         );

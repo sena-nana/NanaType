@@ -130,7 +130,7 @@ impl Rig {
         );
         let ui = self.ui;
         self.mount(name, size, scale, true, move || {
-            dialogue::display_window(ui)
+            nanatype::ui::scene::display_window(ui)
         })
     }
 
@@ -139,7 +139,7 @@ impl Rig {
         let size = (skin.history.width as u32, skin.history.height as u32);
         let ui = self.ui;
         self.mount(name, size, scale, true, move || {
-            ui::history::history_window(ui)
+            nanatype::ui::scene::history_window(ui)
         })
     }
 
@@ -218,7 +218,7 @@ impl Rig {
     pub fn vertical_display(&mut self, name: &'static str, size: (u32, u32), scale: f32) -> usize {
         let ui = self.ui;
         self.mount(name, size, scale, true, move || {
-            dialogue::display_window(ui)
+            nanatype::ui::scene::display_window(ui)
         })
     }
 

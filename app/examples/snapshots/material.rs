@@ -20,7 +20,7 @@ pub fn audit(ui: Ui, out: &std::path::Path, w: u32, h: u32, theme: Arc<nana_ui::
     let mut doc = crate::document(id);
     doc.context_mut().set_theme_tokens(theme).unwrap();
     doc.context_mut()
-        .mount_view_root(id, move || dialogue::display_window(ui))
+        .mount_view_root(id, move || nanatype::ui::scene::display_window(ui))
         .unwrap();
     let mut session = RuntimeAgentSession::new(doc, w, h).unwrap();
     session.set_clear(Some([0.; 4]));

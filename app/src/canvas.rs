@@ -3,10 +3,10 @@
 
 use std::collections::BTreeMap;
 
-use nanatype_settings::{LyricsDisplayMode, NameSide, OverlaySettings, Settings};
+use nanatype_settings::{NameSide, OverlaySettings, Settings};
 use nanatype_theme::{
-    ResolvedTemplate, Skin, TEMPLATE_DIALOGUE, TEMPLATE_HISTORY, TEMPLATE_LYRICS,
-    TEMPLATE_NOW_PLAYING, TemplateSpec, resolve_template,
+    ResolvedTemplate, Skin, TEMPLATE_DANMAKU, TEMPLATE_DIALOGUE, TEMPLATE_HISTORY, TemplateSpec,
+    resolve_template,
 };
 
 /// A surface the skin renderer lays out: the dialogue box, the history panel,
@@ -28,6 +28,34 @@ impl Canvas {
             Self::History => &s.overlays.history,
             Self::Danmaku => &s.overlays.danmaku,
         }
+    }
+
+    /// The template this canvas shows when its overlay chooses none: the
+    /// skin's dialogue box, or its message log.
+    pub fn standard_template(self) -> &'static str {
+        match self {
+            Self::Display | Self::Lyrics => TEMPLATE_DIALOGUE,
+            Self::History => TEMPLATE_HISTORY,
+            Self::Danmaku => TEMPLATE_DANMAKU,
+        }
+    }
+
+    /// The template this canvas renders: its overlay's choice, or the
+    /// standard one when none is chosen or the chosen one is not installed.
+    pub fn template<'a>(
+        self,
+        s: &Settings,
+        skin: &'a Skin,
+        external: Option<&'a BTreeMap<String, TemplateSpec>>,
+    ) -> ResolvedTemplate<'a> {
+        let overlay = self.overlay(s);
+        resolve_window_template(
+            overlay.template.as_deref(),
+            self.standard_template(),
+            skin,
+            external,
+            overlay.force_universal_template,
+        )
     }
 
     /// Vertical writing is the window's own switch; the skin only has to support it.
@@ -86,28 +114,6 @@ pub fn resolve_overlay_template<'a>(
     None
 }
 
-/// Resolve the active template for the independent Lyrics window from
-/// `overlays.lyrics.template`, else `lyrics.display_mode` (Classic is the
-/// skin's dialogue box template).
-pub fn resolve_lyrics_template<'a>(
-    s: &Settings,
-    skin: &'a Skin,
-    external: Option<&'a BTreeMap<String, TemplateSpec>>,
-) -> ResolvedTemplate<'a> {
-    let standard = match s.lyrics.display_mode {
-        LyricsDisplayMode::Classic => TEMPLATE_DIALOGUE,
-        LyricsDisplayMode::NowPlaying => TEMPLATE_NOW_PLAYING,
-        LyricsDisplayMode::Lyrics => TEMPLATE_LYRICS,
-    };
-    resolve_window_template(
-        s.overlays.lyrics.template.as_deref(),
-        standard,
-        skin,
-        external,
-        s.overlays.lyrics.force_universal_template,
-    )
-}
-
 /// The overlay's `chosen` template, or `standard` when none is chosen or the
 /// chosen one is not installed, honoring `force_universal` to bypass skin
 /// override templates when requested. Standard templates are built in, so this
@@ -136,11 +142,7 @@ pub fn size_of_with_templates(
 ) -> (f32, f32) {
     let d = &skin.dialogue;
     let profile = s.skin.personalizations.get(&s.skin.id);
-    let region = if profile.is_some() {
-        d.region
-    } else {
-        s.skin.overrides.region.unwrap_or(d.region)
-    };
+    let region = d.region;
     let pad = d.overscan * 2.0;
     let template_size = |id: &str, force_universal: bool| {
         resolve_overlay_template(id, skin, external, force_universal).map(|resolved| {
@@ -151,70 +153,34 @@ pub fn size_of_with_templates(
             )
         })
     };
+    // A window takes its template's size once it has one of its own: chosen
+    // for the overlay, forced universal, or supplied by the skin.
+    let own_template_size = |skin_supplies: bool| {
+        let overlay = canvas.overlay(s);
+        let force_universal = overlay.force_universal_template;
+        overlay
+            .template
+            .as_deref()
+            .filter(|id| !id.is_empty())
+            .or_else(|| (force_universal || skin_supplies).then_some(canvas.standard_template()))
+            .and_then(|id| template_size(id, force_universal))
+    };
+    let supplied = |id: &str| skin.template_override_explicit(id).is_some();
+    let sized = |size: Option<[f32; 2]>| size.map(|[w, h]| (w, h));
     match canvas {
-        Canvas::Display => profile
-            .map_or(s.overlays.display.size, |p| p.display.size)
-            .map(|[w, h]| (w, h))
-            .or_else(|| {
-                let force_universal = s.overlays.display.force_universal_template;
-                s.overlays
-                    .display
-                    .template
-                    .as_deref()
-                    .filter(|id| !id.is_empty())
-                    .or_else(|| {
-                        (force_universal
-                            || skin.template_override_explicit(TEMPLATE_DIALOGUE).is_some())
-                        .then_some(TEMPLATE_DIALOGUE)
-                    })
-                    .and_then(|id| template_size(id, force_universal))
-            })
+        Canvas::Display => sized(profile.map_or(s.overlays.display.size, |p| p.display.size))
+            .or_else(|| own_template_size(supplied(TEMPLATE_DIALOGUE)))
             .unwrap_or((region[0] + pad, region[1] + pad)),
-        Canvas::Lyrics => s
-            .overlays
-            .lyrics
-            .size
-            .map(|[w, h]| (w, h))
-            .unwrap_or_else(|| {
-                let spec = resolve_lyrics_template(s, skin, external).spec;
-                let tpad = spec.overscan * 2.0;
-                (spec.default_size[0] + tpad, spec.default_size[1] + tpad)
-            }),
-        Canvas::History => profile
-            .map_or(s.overlays.history.size, |p| p.history.size)
-            .map(|[w, h]| (w, h))
-            .or_else(|| {
-                let force_universal = s.overlays.history.force_universal_template;
-                s.overlays
-                    .history
-                    .template
-                    .as_deref()
-                    .filter(|id| !id.is_empty())
-                    .or_else(|| {
-                        (force_universal
-                            || skin.template_override_explicit(TEMPLATE_HISTORY).is_some())
-                        .then_some(TEMPLATE_HISTORY)
-                    })
-                    .and_then(|id| template_size(id, force_universal))
-            })
+        Canvas::Lyrics => sized(s.overlays.lyrics.size).unwrap_or_else(|| {
+            let spec = canvas.template(s, skin, external).spec;
+            let tpad = spec.overscan * 2.0;
+            (spec.default_size[0] + tpad, spec.default_size[1] + tpad)
+        }),
+        Canvas::History => sized(profile.map_or(s.overlays.history.size, |p| p.history.size))
+            .or_else(|| own_template_size(supplied(TEMPLATE_HISTORY)))
             .unwrap_or((skin.history.width, skin.history.height)),
-        Canvas::Danmaku => s
-            .overlays
-            .danmaku
-            .size
-            .map(|[w, h]| (w, h))
-            .or_else(|| {
-                let force_universal = s.overlays.danmaku.force_universal_template;
-                s.overlays
-                    .danmaku
-                    .template
-                    .as_deref()
-                    .filter(|id| !id.is_empty())
-                    .or_else(|| {
-                        force_universal.then_some(nanatype_theme::TEMPLATE_DANMAKU)
-                    })
-                    .and_then(|id| template_size(id, force_universal))
-            })
+        Canvas::Danmaku => sized(s.overlays.danmaku.size)
+            .or_else(|| own_template_size(false))
             .unwrap_or((skin.history.width, skin.history.height)),
     }
 }
@@ -227,7 +193,7 @@ pub fn size_of(canvas: Canvas, skin: &Skin, s: &Settings) -> (f32, f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nanatype_theme::SkinRegistry;
+    use nanatype_theme::{SkinRegistry, TEMPLATE_NOW_PLAYING};
 
     #[test]
     fn force_universal_template_bypasses_skin_override_template() {
@@ -250,12 +216,12 @@ mod tests {
 
         // Lyrics overlay resolution honors `overlays.lyrics.force_universal_template`.
         let mut settings = Settings::default();
-        settings.lyrics.display_mode = LyricsDisplayMode::NowPlaying;
-        let default_lyrics = resolve_lyrics_template(&settings, &night, None);
+        settings.overlays.lyrics.template = Some(TEMPLATE_NOW_PLAYING.to_owned());
+        let default_lyrics = Canvas::Lyrics.template(&settings, &night, None);
         assert!(default_lyrics.from_skin_override);
 
         settings.overlays.lyrics.force_universal_template = true;
-        let forced_lyrics = resolve_lyrics_template(&settings, &night, None);
+        let forced_lyrics = Canvas::Lyrics.template(&settings, &night, None);
         assert!(!forced_lyrics.from_skin_override);
         assert_eq!(forced_lyrics.spec, builtin_np);
     }

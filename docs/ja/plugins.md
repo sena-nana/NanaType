@@ -6,7 +6,7 @@
 
 パッケージは `package.toml` で識別・権限を宣言し、`skin.toml`（Schema 4 DesignSystem + Skin Kit v1）で外観、`templates/*.vue` でテンプレートやスクリプトを提供します。`capabilities` には `skin`・`template`・`script`・`resources`・`sounds`（[サウンドパック](skins.md#サウンドパック)）を指定できます。
 
-- 現在の形式は `format = 1`、`schema = 4` です（外部の `schema = 3` スキンも互換アダプター経由で読み込み可能）。
+- 現在の形式は `format = 1`、`schema = 4` です。
 - テンプレートはホスト提供の **Skin Kit v1**（14 コンポーネント：`NanaFrame`〜`NanaCanvas`）のみを組み合わせ、事前検査で `template.used_components ⊆ skin.provided_components` を厳密検証します。
 
 ## Vue SFC とスクリプト API

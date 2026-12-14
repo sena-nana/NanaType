@@ -17,7 +17,7 @@ use crate::manifest::{
     Anchor, DecorLayer, DecorSpec, FileKind, Len, Localized, Skin, TailSpec, TextAlign,
 };
 use crate::package::{PackageCapability, PackageManifest, clean_resource_path, valid_id};
-use crate::params::{EnumOption, ParamGroup, ParamSpec, ParamType, PresetSpec, validate_schema};
+use crate::params::{ParamGroup, ParamSpec, ParamType, PresetSpec, validate_schema};
 use crate::skin_kit::{KitComponent, KitDensity};
 use crate::wgsl::{ShaderActive, ShaderEffect};
 
@@ -1705,6 +1705,49 @@ impl TemplateNode {
         }
     }
 
+    /// The node's condition, to set or tighten.
+    pub fn when_mut(&mut self) -> &mut Option<Condition> {
+        match self {
+            Self::Box { when, .. }
+            | Self::Row { when, .. }
+            | Self::Column { when, .. }
+            | Self::Overlay { when, .. }
+            | Self::Marquee { when, .. }
+            | Self::Text { when, .. }
+            | Self::RichText { when, .. }
+            | Self::Image { when, .. }
+            | Self::Progress { when, .. }
+            | Self::Badge { when, .. }
+            | Self::Divider { when, .. }
+            | Self::Decor { when, .. }
+            | Self::Shader { when, .. }
+            | Self::List { when, .. }
+            | Self::Component { when, .. }
+            | Self::KitComponent { when, .. }
+            | Self::DialogueFrame { when, .. }
+            | Self::DialogueSurface { when, .. }
+            | Self::DialogueContent { when, .. }
+            | Self::DialogueText { when, .. }
+            | Self::DialogueReply { when, .. }
+            | Self::DialogueNameplate { when, .. }
+            | Self::DialoguePortrait { when, .. }
+            | Self::DialogueDecor { when, .. }
+            | Self::DialogueShaders { when, .. }
+            | Self::DialogueTail { when, .. }
+            | Self::DialogueContinue { when, .. }
+            | Self::DialogueSweep { when, .. }
+            | Self::LogFrame { when, .. }
+            | Self::LogPanel { when, .. }
+            | Self::LogDecor { when, .. }
+            | Self::LogTitle { when, .. }
+            | Self::LogList { when, .. }
+            | Self::LogRow { when, .. }
+            | Self::LogRowField { when, .. }
+            | Self::LogRowSection { when, .. }
+            | Self::LogSearch { when, .. } => when,
+        }
+    }
+
     pub fn layout(&self) -> &NodeLayout {
         match self {
             Self::Box { layout, .. }
@@ -3325,15 +3368,42 @@ fn in_range(v: f32, lo: f32, hi: f32) -> bool {
     v.is_finite() && (lo..=hi).contains(&v)
 }
 
-include!(concat!(env!("OUT_DIR"), "/builtin_templates.rs"));
+/// The built-in templates: id, file name and Vue source.
+const BUILTIN_TEMPLATE_SOURCES: [(&str, &str, &str); 17] = [
+    (TEMPLATE_DIALOGUE, "dialogue.vue", include_str!("../templates/dialogue.vue")),
+    (TEMPLATE_HISTORY, "history.vue", include_str!("../templates/history.vue")),
+    (TEMPLATE_DANMAKU, "danmaku.vue", include_str!("../templates/danmaku.vue")),
+    (TEMPLATE_LYRICS, "lyrics.vue", include_str!("../templates/lyrics.vue")),
+    (TEMPLATE_NOW_PLAYING, "now_playing.vue", include_str!("../templates/now_playing.vue")),
+    (TEMPLATE_CAPTIONS, "captions.vue", include_str!("../templates/captions.vue")),
+    (TEMPLATE_CLOCK, "clock.vue", include_str!("../templates/clock.vue")),
+    (TEMPLATE_COUNTDOWN, "countdown.vue", include_str!("../templates/countdown.vue")),
+    (TEMPLATE_COUNTER, "counter.vue", include_str!("../templates/counter.vue")),
+    (TEMPLATE_GIFT_ALERT, "gift_alert.vue", include_str!("../templates/gift_alert.vue")),
+    (TEMPLATE_GOAL_BAR, "goal_bar.vue", include_str!("../templates/goal_bar.vue")),
+    (TEMPLATE_SONG_QUEUE, "song_queue.vue", include_str!("../templates/song_queue.vue")),
+    (TEMPLATE_SUPERCHAT_BOARD, "superchat_board.vue", include_str!("../templates/superchat_board.vue")),
+    (TEMPLATE_SUPPORTERS, "supporters.vue", include_str!("../templates/supporters.vue")),
+    (TEMPLATE_TICKER, "ticker.vue", include_str!("../templates/ticker.vue")),
+    (TEMPLATE_TODO, "todo.vue", include_str!("../templates/todo.vue")),
+    (TEMPLATE_VOTE, "vote.vue", include_str!("../templates/vote.vue")),
+];
 
-/// Built-in universal scene templates (`nanatype.dialogue`, `nanatype.history`,
-/// `nanatype.danmaku`, `nanatype.lyrics`, `nanatype.now_playing`, and all
-/// stream/widget overlays), precompiled at build time from `templates/*.vue`
-/// with zero runtime `.vue` parsing overhead.
+/// The built-in templates (dialogue, history, danmaku, lyrics, now playing and
+/// the stream/widget overlays), compiled from `templates/*.vue` on first use
+/// by the same compiler that loads a package's templates.
 pub fn builtin_templates() -> &'static BTreeMap<String, TemplateSpec> {
     static TEMPLATES: OnceLock<BTreeMap<String, TemplateSpec>> = OnceLock::new();
-    TEMPLATES.get_or_init(precompiled_builtin_templates)
+    TEMPLATES.get_or_init(|| {
+        BUILTIN_TEMPLATE_SOURCES
+            .iter()
+            .map(|(id, file, source)| {
+                let compiled = crate::vue_sfc::compile_sfc(file, source)
+                    .unwrap_or_else(|errors| panic!("built-in template {file}: {errors:?}"));
+                ((*id).to_owned(), compiled.spec)
+            })
+            .collect()
+    })
 }
 
 /// The skin's whole dialogue box, part by part, in the order the parts
@@ -3508,7 +3578,7 @@ mod tests {
     #[test]
     fn builtin_templates_all_validate_cleanly() {
         let templates = builtin_templates();
-        assert_eq!(templates.len(), 17);
+        assert_eq!(templates.len(), BUILTIN_TEMPLATE_SOURCES.len());
         let empty = BTreeMap::new();
         for (id, spec) in templates {
             let mut diags = Vec::new();
@@ -3776,48 +3846,6 @@ mod tests {
     }
 
     #[test]
-    fn precompiled_builtin_templates_match_vue_sfc_compiler_exactly() {
-        let builtins = builtin_templates();
-        assert_eq!(builtins.len(), 17);
-
-        let files: [(&str, &str, &str); 17] = [
-            (TEMPLATE_DIALOGUE, "dialogue.vue", include_str!("../templates/dialogue.vue")),
-            (TEMPLATE_HISTORY, "history.vue", include_str!("../templates/history.vue")),
-            (TEMPLATE_DANMAKU, "danmaku.vue", include_str!("../templates/danmaku.vue")),
-            (TEMPLATE_LYRICS, "lyrics.vue", include_str!("../templates/lyrics.vue")),
-            (TEMPLATE_NOW_PLAYING, "now_playing.vue", include_str!("../templates/now_playing.vue")),
-            (TEMPLATE_CAPTIONS, "captions.vue", include_str!("../templates/captions.vue")),
-            (TEMPLATE_CLOCK, "clock.vue", include_str!("../templates/clock.vue")),
-            (TEMPLATE_COUNTDOWN, "countdown.vue", include_str!("../templates/countdown.vue")),
-            (TEMPLATE_COUNTER, "counter.vue", include_str!("../templates/counter.vue")),
-            (TEMPLATE_GIFT_ALERT, "gift_alert.vue", include_str!("../templates/gift_alert.vue")),
-            (TEMPLATE_GOAL_BAR, "goal_bar.vue", include_str!("../templates/goal_bar.vue")),
-            (TEMPLATE_SONG_QUEUE, "song_queue.vue", include_str!("../templates/song_queue.vue")),
-            (TEMPLATE_SUPERCHAT_BOARD, "superchat_board.vue", include_str!("../templates/superchat_board.vue")),
-            (TEMPLATE_SUPPORTERS, "supporters.vue", include_str!("../templates/supporters.vue")),
-            (TEMPLATE_TICKER, "ticker.vue", include_str!("../templates/ticker.vue")),
-            (TEMPLATE_TODO, "todo.vue", include_str!("../templates/todo.vue")),
-            (TEMPLATE_VOTE, "vote.vue", include_str!("../templates/vote.vue")),
-        ];
-
-        for (id, file, src) in files {
-            let compiled = crate::vue_sfc::compile_sfc(file, src)
-                .unwrap_or_else(|e| panic!("{file} compile_sfc error: {e:?}"));
-            let precompiled = builtins
-                .get(id)
-                .unwrap_or_else(|| panic!("missing precompiled {id}"));
-            assert_eq!(
-                precompiled, &compiled.spec,
-                "{id}: OUT_DIR precompiled spec drifted from compile_sfc"
-            );
-            assert!(
-                !precompiled.used_components.is_empty(),
-                "{id}: expected at least one Skin Kit v1 component"
-            );
-        }
-    }
-
-    #[test]
     fn all_28_builtin_skins_validate_kit_compatibility_and_overrides() {
         let registry = crate::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         let entries = registry.entries();
@@ -3842,7 +3870,7 @@ mod tests {
             let skin = &loaded.skin;
             assert_eq!(
                 skin.meta.schema,
-                crate::SKIN_SCHEMA_V4,
+                crate::SKIN_SCHEMA,
                 "{}: must use schema = 4",
                 entry.id
             );

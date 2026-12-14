@@ -59,4 +59,4 @@ cargo run -p nanatype-blive --example mock_comet
 
 ## Upgrading from earlier versions
 
-Earlier versions had a Workshop plugin page push events to NanaType's own relay (port 12451, with a token in the address). That path is gone: a saved port of 12451 becomes 19400 on its own, the old token is no longer used, and the old plugin can be removed from the canvas.
+Earlier versions had a Workshop plugin page push events to NanaType's own relay (port 12451, with a token in the address). That path is gone: set the port to 19400 if yours still says 12451, the old token is no longer used, and the old plugin can be removed from the canvas.

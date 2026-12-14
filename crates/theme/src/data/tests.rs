@@ -27,7 +27,7 @@ fn write_package(root: &std::path::Path, id: &str, extra: &str) {
     fs::write(
         dir.join(PACKAGE_MANIFEST),
         format!(
-            "format=1\nschema=3\nid='{id}'\nversion='1.0.0'\ncapabilities=['resources']\n{extra}"
+            "format=1\nschema=4\nid='{id}'\nversion='1.0.0'\ncapabilities=['resources']\n{extra}"
         ),
     )
     .unwrap();

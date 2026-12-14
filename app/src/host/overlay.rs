@@ -365,7 +365,7 @@ mod tests {
 
     #[test]
     fn production_overlay_views_leave_default_gestures_for_the_host() {
-        use crate::ui::{Ui, dialogue, history};
+        use crate::ui::Ui;
         use nana_ui::runtime::view::{AnyView, IntoView};
         use nana_ui::runtime::{DocumentId, HeadlessInput, RuntimeDocument};
         use nana_ui_devtools::agent::RuntimeAgentSession;
@@ -402,9 +402,9 @@ mod tests {
             doc.context_mut()
                 .mount_view_root(id, move || -> AnyView {
                     match kind {
-                        WindowKind::Display => dialogue::display_window(ui).into_any(),
-                        WindowKind::Danmaku => history::danmaku_window(ui).into_any(),
-                        _ => history::history_window(ui).into_any(),
+                        WindowKind::Display => crate::ui::scene::display_window(ui).into_any(),
+                        WindowKind::Danmaku => crate::ui::scene::danmaku_window(ui).into_any(),
+                        _ => crate::ui::scene::history_window(ui).into_any(),
                     }
                 })
                 .unwrap();

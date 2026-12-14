@@ -28,10 +28,10 @@ Package identity, name and tags are never inherited from the parent.
 ```toml
 # package.toml
 format = 1
-schema = 3
+schema = 4
 id = "my.sakura"
 version = "1.0.0"
-capabilities = ["skin"]          # any combination of skin, resources, lua
+capabilities = ["skin"]          # any combination of skin, resources, template, script, sounds
 name = { zh-CN = "樱", en-US = "Sakura" }
 author = "你的名字"
 license = "CC-BY-4.0"
@@ -464,9 +464,9 @@ screen_shake_px = 6
 contrast_guard = 3.0              # add a 1.5px outline when colored text contrasts less than 3:1 with the box color (0 = off)
 ```
 
-## Restricted WGSL effects (schema 3)
+## Restricted WGSL effects
 
-The `package.toml` at the package root declares `format = 1`, `schema = 3` and `capabilities = ["skin"]`; `skin.toml` defines effects in a `shaders` table and references them from `shader_effects` or a decoration's `shader`.
+The `package.toml` at the package root declares `format = 1`, `schema = 4` and `capabilities = ["skin"]`; `skin.toml` defines effects in a `shaders` table and references them from `shader_effects` or a decoration's `shader`.
 
 Older formats are no longer supported.
 
@@ -479,7 +479,7 @@ Named effect tables merge by key; an inherited effect that is no longer referenc
 ```toml
 # package.toml
 format = 1
-schema = 3
+schema = 4
 id = "my.aurora"
 version = "1.0.0"
 capabilities = ["skin"]
@@ -636,7 +636,7 @@ There are at most sixteen material definitions in total, and decoded material te
 
 ### Declarative processing pipelines
 
-Data used only by shaders is transformed by processors registered with the host; no Lua runs.
+Data used only by shaders is transformed by processors registered with the host; no script runs.
 
 Data is declared in `package.toml` as `[data.<id>]` (see the [unified package design](../package-design.md)); `[pipelines.<name>]` in `skin.toml` picks a `processor` and its `version`, and in `inputs` binds each input to a data reference `{ data = "<id>" }` (written `pkg:<package ID>/<id>` for a dependency) or to another pipeline's output `{ pipeline = "…", output = "…" }`; `params` only accepts the finite numbers the processor declares.
 
@@ -1071,3 +1071,64 @@ radius = 12.0   # 1–32 logical pixels
 ```
 
 `light` is an optional, bounded glyph-light layer used together with the existing per-character entrance / whole-line exit materials. The mask only changes coverage; the glow, short filaments and light dust are drawn by a separate GPU layer. Glyph geometry and blur masks are cached per text layout, and animation frames only update time; skins without this configuration keep the existing rendering path.
+
+## Scene templates: dialogue, log, decor, shader and plugin tags
+
+Every broadcast window (display, lyrics, history, danmaku, custom overlays) renders one Vue SFC template (`templates/*.vue`). A window that chooses none uses its standard template: `nanatype.dialogue` for display and lyrics, `nanatype.history`, `nanatype.danmaku`. The lyrics window can switch to `nanatype.now_playing` or `nanatype.lyrics` in settings (`overlays.lyrics.template`).
+
+The dialogue box and the message log are built from part tags you can reorder, omit, or mix with other template tags. The standard dialogue tree:
+
+```vue
+<template>
+  <DialogueFrame>
+    <DialogueDecor layer="below" />
+    <DialogueTail layer="below" />
+    <DialogueShaders layer="below" />
+    <DialogueSurface>
+      <DialogueSweep />
+      <DialogueShaders layer="above" />
+      <DialogueContent>
+        <DialogueNameplate placement="column_start" />
+        <DialogueReply />
+        <DialogueText />
+        <DialogueNameplate placement="column_end" />
+      </DialogueContent>
+    </DialogueSurface>
+    <DialogueTail />
+    <DialogueDecor />
+    <DialoguePortrait />
+    <DialogueNameplate />
+    <DialogueContinue />
+  </DialogueFrame>
+</template>
+```
+
+`layer` is `below` or `above` (default); `placement` is `anchored` (default), `column_start` or `column_end`. All parts must sit inside the single `<DialogueFrame>`. Kebab-case (`dialogue-frame`) works too.
+
+The standard log tree (`feed="history"` by default, `feed="danmaku"` for viewer chat):
+
+```vue
+<template>
+  <LogFrame>
+    <LogPanel>
+      <LogDecor layer="below" />
+      <LogTitle />
+      <LogList />
+      <LogDecor layer="above" />
+    </LogPanel>
+    <LogSearch />
+  </LogFrame>
+</template>
+```
+
+Inside `<LogList>`, a `<LogRow kind="stacked|inline|card|notice">` replaces that kind of row; kinds you leave out keep the standard row. A row holds `<LogRowField field="avatar|name|role|time|reply|text|icon|badge" />` and `<LogRowSection section="bubble|entry|header|quoted|marks|inline|inline_quote|inline_line|fill|card_inner|card_text|card_head|notice_line">`.
+
+Three more tags work in any template:
+
+```vue
+<Decor image="star.png" anchor="top_right" offset="[4, -6]" opacity="0.5" layer="below" />
+<Shader shader="aurora" target="background" active="typing, line:1.5" :texture0="media.cover" />
+<Component plugin="demo.counter" name="badge" />
+```
+
+`<Decor>` takes the keys of `[[dialogue.decor]]`, `<Shader>` those of a shader effect (plus `active` and `:texture0`–`:texture3` data bindings), and `<Component>` mounts a component exported by an enabled plugin.

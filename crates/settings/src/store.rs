@@ -11,7 +11,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use crate::migrate::{MigrateError, migrate};
+use crate::gate::{SchemaError, check_schema};
 use crate::schema::{AccessibilitySettings, DiagnosticsSettings, PerformanceSettings, Settings};
 
 #[derive(Debug)]
@@ -19,10 +19,6 @@ pub enum LoadNote {
     /// No file yet: first run.
     Fresh,
     Loaded,
-    /// Upgraded from an older schema; save to persist the new shape.
-    Migrated {
-        from: u32,
-    },
     /// The file was unreadable and moved aside; defaults are in use.
     Quarantined {
         moved_to: PathBuf,
@@ -164,24 +160,30 @@ pub fn peek_performance(path: &Path) -> PerformanceSettings {
     peek_startup(path).performance
 }
 
-fn try_load_settings_file(file: &Path) -> Result<(Settings, u32, Option<u32>), String> {
+fn try_load_settings_file(file: &Path) -> Result<(Settings, Option<u32>), String> {
     let text = fs::read_to_string(file).map_err(|e| e.to_string())?;
-    let mut value: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
-    let from = match migrate(&mut value) {
-        Ok(from) => from,
-        Err(MigrateError::TooNew(schema)) => {
+    let value: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    match check_schema(&value) {
+        Ok(()) => {}
+        Err(SchemaError::TooNew(schema)) => {
             let mut settings: Settings = serde_json::from_value(value).unwrap_or_default();
             settings.sanitize();
-            return Ok((settings, 0, Some(schema)));
+            return Ok((settings, Some(schema)));
         }
-        Err(MigrateError::NotAnObject) => {
+        Err(SchemaError::TooOld(schema)) => {
+            return Err(format!(
+                "settings schema {schema} is older than this build reads ({})",
+                crate::SETTINGS_SCHEMA
+            ));
+        }
+        Err(SchemaError::NotAnObject) => {
             return Err("settings are not a JSON object".into());
         }
-    };
+    }
     let mut settings: Settings = serde_json::from_value(value).map_err(|e| e.to_string())?;
     settings.sanitize();
     settings.schema = crate::SETTINGS_SCHEMA;
-    Ok((settings, from, None))
+    Ok((settings, None))
 }
 
 /// Load settings from `path`, recovering from `.bak` if `path` is corrupt.
@@ -193,23 +195,19 @@ pub fn load_settings(path: &Path) -> Loaded<Settings> {
         };
     }
     match try_load_settings_file(path) {
-        Ok((settings, _, Some(schema))) => Loaded {
+        Ok((settings, Some(schema))) => Loaded {
             value: settings,
             note: LoadNote::TooNew { schema },
         },
-        Ok((settings, from, None)) => Loaded {
+        Ok((settings, None)) => Loaded {
             value: settings,
-            note: if from < crate::SETTINGS_SCHEMA {
-                LoadNote::Migrated { from }
-            } else {
-                LoadNote::Loaded
-            },
+            note: LoadNote::Loaded,
         },
         Err(reason) => {
             let note = quarantine(path, reason);
             let bak = sibling_path(path, ".bak");
             if bak.exists()
-                && let Ok((recovered, _, None)) = try_load_settings_file(&bak)
+                && let Ok((recovered, None)) = try_load_settings_file(&bak)
             {
                 let note = match note {
                     LoadNote::Quarantined { moved_to, reason } => LoadNote::Quarantined {

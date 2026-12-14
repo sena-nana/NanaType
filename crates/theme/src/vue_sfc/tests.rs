@@ -638,3 +638,131 @@ fn example_scripted_vue_plugins_install_and_compile_cleanly() {
     assert!(phrase_spec.used_components.contains(&KitComponent::NanaCard));
     assert!(phrase_spec.used_state_keys.contains(&"phrase".to_owned()));
 }
+
+#[test]
+fn dialogue_and_log_parts_compile_to_the_standard_trees() {
+    use crate::template::{LogFeed, LogField, dialogue_tree, log_tree};
+    use crate::{TemplateNode, validate_template};
+
+    let dialogue = r#"<script setup>
+defineMeta({ name: { "en-US": "Parts" }, default_size: [796, 186], supports_vertical: true });
+</script>
+<template>
+  <DialogueFrame>
+    <DialogueDecor layer="below" />
+    <DialogueTail layer="below" />
+    <DialogueShaders layer="below" />
+    <DialogueSurface>
+      <DialogueSweep />
+      <DialogueShaders layer="above" />
+      <DialogueContent>
+        <DialogueNameplate placement="column_start" />
+        <DialogueReply />
+        <DialogueText />
+        <DialogueNameplate placement="column_end" />
+      </DialogueContent>
+    </DialogueSurface>
+    <DialogueTail />
+    <DialogueDecor />
+    <DialoguePortrait />
+    <DialogueNameplate />
+    <dialogue-continue />
+  </DialogueFrame>
+</template>
+"#;
+    let compiled = compile_sfc("parts.vue", dialogue).expect("dialogue parts compile");
+    assert_eq!(compiled.spec.root, dialogue_tree());
+    let mut diags = Vec::new();
+    validate_template("test.parts", &compiled.spec, &BTreeMap::new(), &mut diags);
+    assert!(diags.iter().all(|d| d.severity != crate::Severity::Error), "{diags:?}");
+
+    let log = r#"<script setup>
+defineMeta({ name: { "en-US": "Log" }, default_size: [420, 560] });
+</script>
+<template>
+  <LogFrame feed="danmaku" class="fill">
+    <LogPanel>
+      <LogDecor layer="below" />
+      <LogTitle />
+      <LogList />
+      <LogDecor layer="above" />
+    </LogPanel>
+    <LogSearch />
+  </LogFrame>
+</template>
+<style scoped>
+.fill { width: fill; height: fill; }
+</style>
+"#;
+    let compiled = compile_sfc("log.vue", log).expect("log parts compile");
+    assert_eq!(compiled.spec.root, log_tree(LogFeed::Danmaku));
+
+    // A skin's own row replaces that kind only.
+    let own = log.replace(
+        "<LogList />",
+        r#"<LogList><LogRow kind="notice"><LogRowField field="text" /></LogRow></LogList>"#,
+    );
+    let compiled = compile_sfc("rows.vue", &own).expect("own rows compile");
+    let TemplateNode::LogFrame { children, .. } = &compiled.spec.root else { panic!() };
+    let TemplateNode::LogPanel { children, .. } = &children[0] else { panic!() };
+    let TemplateNode::LogList { rows, .. } = &children[2] else { panic!() };
+    let standard = crate::LogRows::default();
+    assert_eq!(rows.stacked, standard.stacked);
+    assert!(matches!(
+        &rows.notice,
+        TemplateNode::LogRow { children, .. }
+            if matches!(children[..], [TemplateNode::LogRowField { field: LogField::Text, .. }])
+    ));
+
+    for (bad, needle) in [
+        (log.replace(r#"feed="danmaku""#, r#"feed="mail""#), "unknown `feed`"),
+        (own.replace(r#"kind="notice""#, r#"kind="odd""#), "unknown row `kind`"),
+        (own.replace(r#"field="text""#, ""), "`field` is required"),
+    ] {
+        let errs = compile_sfc("bad.vue", &bad).unwrap_err();
+        assert!(errs.iter().any(|e| e.message.contains(needle)), "{needle}: {errs:?}");
+    }
+}
+
+#[test]
+fn decor_shader_and_plugin_component_tags_compile() {
+    use crate::TemplateNode;
+
+    let src = r#"<script setup>
+defineMeta({ name: { "en-US": "Extras" }, default_size: [320, 120] });
+</script>
+<template>
+  <Col>
+    <Decor image="star.png" anchor="top_right" offset="[4, -6]" opacity="0.5" layer="below" />
+    <Shader shader="aurora" target="background" active="typing, line:1.5" :texture0="media.cover" />
+    <Component plugin="demo.counter" name="badge" />
+  </Col>
+</template>
+"#;
+    let compiled = compile_sfc("extras.vue", src).expect("extras compile");
+    let TemplateNode::Column { children, .. } = &compiled.spec.root else { panic!() };
+    let TemplateNode::Decor { spec, .. } = &children[0] else { panic!("{:?}", children[0]) };
+    assert_eq!(spec.image.as_deref(), Some("star.png"));
+    assert_eq!(spec.anchor, crate::Anchor::TopRight);
+    assert_eq!(spec.offset, [4.0, -6.0]);
+    assert_eq!(spec.opacity, 0.5);
+    assert_eq!(spec.layer, crate::DecorLayer::Below);
+    let TemplateNode::Shader { effect, dynamic_textures, active, .. } = &children[1] else { panic!() };
+    assert_eq!(effect.shader, "aurora");
+    assert_eq!(dynamic_textures.len(), 1);
+    assert_eq!(dynamic_textures[0].slot, 0);
+    assert_eq!(active.len(), 2);
+    assert!(matches!(
+        &children[2],
+        TemplateNode::Component { plugin, component, .. } if plugin == "demo.counter" && component == "badge"
+    ));
+
+    for (bad, needle) in [
+        (src.replace(r#"anchor="top_right""#, r#"anchor="nowhere""#), "<Decor>"),
+        (src.replace(r#"shader="aurora" "#, ""), "<Shader>"),
+        (src.replace(r#" name="badge""#, ""), "<Component>"),
+    ] {
+        let errs = compile_sfc("bad.vue", &bad).unwrap_err();
+        assert!(errs.iter().any(|e| e.message.contains(needle)), "{needle}: {errs:?}");
+    }
+}

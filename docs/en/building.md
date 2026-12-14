@@ -76,7 +76,7 @@ For the render flow, frame scheduling and surface branches, see [Rendering pipel
 | `crates/markup` | Markup parsing and serialization, templates |
 | `crates/playback` | Reveal timeline, player state machine, live-mirror diffing, queue |
 | `crates/theme` | Skin packages: manifests, inheritance, validation, install and export |
-| `crates/settings` | Settings structure, version migration, atomic writes, window positions |
+| `crates/settings` | Settings structure, schema gate, atomic writes, window positions |
 | `crates/audio` | Decoding, mixing and sample-accurate scheduling |
 | `crates/bridge` | VTube Studio, OSC, WebSocket |
 | `crates/twitch` | Anonymous Twitch IRC receiving, device-code sign-in and Helix sending |

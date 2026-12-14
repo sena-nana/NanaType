@@ -3,7 +3,7 @@
 mod common;
 
 use nanatype::i18n::Locale;
-use nanatype::ui::{Ui, dialogue};
+use nanatype::ui::Ui;
 use nanatype_core::{Cmd, Core};
 use nanatype_settings::Settings;
 use std::{collections::HashSet, sync::Arc};
@@ -19,7 +19,7 @@ fn frames(markup: &str, offsets: &[u64]) -> Vec<Vec<u8>> {
     ui.display.set(Arc::new(core.display().clone()));
     ui.now.set(100_000);
     let mut session =
-        common::session().mount_at(100_000, 796, 236, move || dialogue::display_window(ui));
+        common::session().mount_at(100_000, 796, 236, move || nanatype::ui::scene::display_window(ui));
     offsets
         .iter()
         .map(|ms| {

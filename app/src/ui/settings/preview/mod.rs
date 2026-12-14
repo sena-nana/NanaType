@@ -1138,7 +1138,7 @@ align = { param = "align" }
     }
 
     #[test]
-    fn an_unsaved_skin_preview_preserves_legacy_window_geometry_and_region() {
+    fn an_unsaved_skin_preview_starts_from_the_windows_sizes() {
         let (ui, base) = fixture();
         let mut settings = (*ui.settings.get_untracked()).clone();
         settings.overlays.display.size = Some([900.0, 240.0]);
@@ -1148,17 +1148,5 @@ align = { param = "align" }
             .unwrap();
         assert_eq!(p.display.size, settings.overlays.display.size);
         assert_eq!(p.history.size, settings.overlays.history.size);
-        settings.overlays.display.size = None;
-        settings.skin.overrides.region = Some([420.0, 180.0]);
-        let p = load_draft(&settings, "other.skin", ui)
-            .profile(&base)
-            .unwrap();
-        assert_eq!(
-            p.display.size,
-            Some([
-                420.0 + 2.0 * base.dialogue.overscan,
-                180.0 + 2.0 * base.dialogue.overscan
-            ])
-        );
     }
 }

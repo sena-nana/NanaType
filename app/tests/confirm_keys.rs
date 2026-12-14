@@ -62,7 +62,6 @@ impl Fixture {
 fn pending() -> Pending {
     Pending {
         sections: vec!["general"],
-        from_schema: 1,
         version: "1.0.0".into(),
         avatars: 0,
         positions: false,

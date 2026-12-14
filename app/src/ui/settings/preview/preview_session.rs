@@ -7,27 +7,16 @@ use nanatype_settings::Settings;
 use super::Draft;
 use crate::ui::Ui;
 
-/// The overscan of skin `id` as the catalogue loaded it.
-pub(super) fn overscan(ui: Ui, id: &str) -> Option<f32> {
-    ui.media.skins.with_untracked(|rows| {
-        rows.iter()
-            .find(|r| r.id == id)
-            .and_then(|r| r.skin.as_ref())
-            .map(|s| s.dialogue.overscan)
-    })
-}
-
-/// [`Draft::load`] with the overscan of the catalogue's skin `id`.
 pub fn load_draft(settings: &Settings, id: &str, ui: Ui) -> Draft {
-    Draft::load(settings, id, *ui, overscan(ui, id))
+    Draft::load(settings, id, *ui)
 }
 
 pub(in crate::ui::settings) fn draft(ui: Ui, id: &str) -> Draft {
-    crate::ui::preview::draft(*ui, id, overscan(ui, id))
+    crate::ui::preview::draft(*ui, id)
 }
 
 pub(in crate::ui::settings) fn change(ui: Ui, id: &str, f: impl FnOnce(&mut Draft)) {
-    crate::ui::preview::change(*ui, id, overscan(ui, id), f)
+    crate::ui::preview::change(*ui, id, f)
 }
 
 /// Both skin catalogue layouts preview a skin on selection; the preview

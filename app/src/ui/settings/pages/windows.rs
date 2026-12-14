@@ -1008,7 +1008,11 @@ fn custom_overlay_params(ui: Ui, custom_id: String) -> AnyView {
                 *force_universal,
             )
             .map(|r| Arc::new(r.spec.clone()))?;
-            let panel = crate::ui::param_controls::overlay_view(*ui, &custom_id, spec)?;
+            let panel = crate::ui::param_controls::overlay_view(
+                *ui,
+                crate::ui::param_controls::OverlayRef::Custom(custom_id.as_str().into()),
+                spec,
+            )?;
             Some(widget(
                 Stack::column(0.0)
                     .padding_step(

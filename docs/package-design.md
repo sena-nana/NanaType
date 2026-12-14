@@ -11,7 +11,7 @@
 
 ## `package.toml` 摘要
 
-严格解析会拒绝未知键。当前 `format = 1`、`schema = 4`（支持读取外置 `schema = 3` 遗留包并推导出兼容令牌）。必备身份字段为小写包 `id`（≤64 字符）、精确三段 `version`、`min_app`、`capabilities`；展示和授权字段包括 `name`、`description`、`tags`、`preview`、`author`、`license`、`created_at`、`licensed_to`。能力必须与内容一致：`skin` 对应 `skin.toml`（零 `.vue`），`template` 对应纯 JS `templates/*.vue`，`script` 对应含运行时逻辑的 `.vue` 与 `[script]` 声明，`sounds` 对应 `sounds.toml`，`resources` 对应额外资源或 `[data]`。
+严格解析会拒绝未知键。当前 `format = 1`、`schema = 4`。必备身份字段为小写包 `id`（≤64 字符）、精确三段 `version`、`min_app`、`capabilities`；展示和授权字段包括 `name`、`description`、`tags`、`preview`、`author`、`license`、`created_at`、`licensed_to`。能力必须与内容一致：`skin` 对应 `skin.toml`（零 `.vue`），`template` 对应纯 JS `templates/*.vue`，`script` 对应含运行时逻辑的 `.vue` 与 `[script]` 声明，`sounds` 对应 `sounds.toml`，`resources` 对应额外资源或 `[data]`。
 
 ```toml
 format = 1

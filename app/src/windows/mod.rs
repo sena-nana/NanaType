@@ -438,7 +438,7 @@ mod tests {
         let settings_desc = super::descriptor(WindowKind::Settings, "settings", &skin, &s);
         assert!(settings_desc.system_caption && settings_desc.resizable);
         let mut resized = s;
-        resized.skin.overrides.region = Some([1400.0, 600.0]);
+        resized.overlays.display.size = Some([1400.0, 600.0]);
         assert_eq!(size_of(WindowKind::Input, &skin, &resized), INPUT_SIZE);
         assert!(desired(WindowKind::Input, &skin, &resized, false).resizable);
         let d = desired(WindowKind::Settings, &skin, &resized, false);

@@ -159,7 +159,7 @@ fn overlays(scene: &Scene, out: &std::path::Path) {
         theme.clone(),
         |doc, id| {
             doc.context_mut()
-                .mount_view_root(id, move || history::history_window(ui))
+                .mount_view_root(id, move || nanatype::ui::scene::history_window(ui))
                 .unwrap();
         },
     );
@@ -186,7 +186,7 @@ fn overlays(scene: &Scene, out: &std::path::Path) {
         theme.clone(),
         |doc, id| {
             doc.context_mut()
-                .mount_view_root(id, move || history::history_window(ui))
+                .mount_view_root(id, move || nanatype::ui::scene::history_window(ui))
                 .unwrap();
         },
     );
@@ -372,9 +372,7 @@ fn completion(scene: &Scene, out: &std::path::Path, iw: u32, ih: u32) {
         ),
     ];
     let before_settings = ui.settings.get_untracked();
-    let mut preview = (*before_settings).clone();
-    preview.general.input_skin_preview = true;
-    let preview = Arc::new(preview);
+    let preview = Arc::new((*before_settings).clone());
     // The same list over the scaled skin preview.
     let previewed = [("input-complete-preview", "今天 /", Trigger::Command, "")];
     for (i, (name, draft, trigger, needle)) in cases.into_iter().chain(previewed).enumerate() {

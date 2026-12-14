@@ -32,7 +32,7 @@ pub fn audit(
     let mut doc = crate::document(id);
     doc.context_mut().set_theme_tokens(theme.clone()).unwrap();
     doc.context_mut()
-        .mount_view_root(id, move || dialogue::display_window(ui))
+        .mount_view_root(id, move || nanatype::ui::scene::display_window(ui))
         .unwrap();
     let mut session = RuntimeAgentSession::new(doc, default[0], default[1]).unwrap();
     session.set_gpu_renderers(nanatype::ui::sweep::renderers());

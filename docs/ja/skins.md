@@ -15,10 +15,10 @@
 ```toml
 # package.toml
 format = 1
-schema = 3
+schema = 4
 id = "my.sakura"
 version = "1.0.0"
-capabilities = ["skin"]          # skin、resources、lua を組み合わせ可能
+capabilities = ["skin"]          # skin、resources、template、script、sounds を組み合わせ可能
 name = { zh-CN = "樱", en-US = "Sakura" }
 author = "你的名字"
 license = "CC-BY-4.0"
@@ -402,14 +402,14 @@ screen_shake_px = 6
 contrast_guard = 3.0              # 色付き文字と枠の色のコントラストが 3:1 未満なら 1.5px の縁取りを足す（0 = オフ）
 ```
 
-## 制限付き WGSL エフェクト（schema 3）
+## 制限付き WGSL エフェクト
 
-パッケージのルートにある `package.toml` で `format = 1`、`schema = 3`、`capabilities = ["skin"]` を宣言します。`skin.toml` では `shaders` テーブルでエフェクトを定義し、`shader_effects` または装飾の `shader` から参照します。旧形式はサポートされなくなりました。エクスポートには依存関係とすべてのリソースが含まれ、パッケージはオフラインで単独で読み込めます。配列は丸ごと置き換えられ、`shader_effects = []` で継承した表示ウィンドウのエフェクトを、`decor = []` で装飾のエフェクトを空にします。名前付きエフェクトのテーブルはキーごとにマージされ、継承したエフェクトがどこからも参照されなくなれば描画されません。
+パッケージのルートにある `package.toml` で `format = 1`、`schema = 4`、`capabilities = ["skin"]` を宣言します。`skin.toml` では `shaders` テーブルでエフェクトを定義し、`shader_effects` または装飾の `shader` から参照します。旧形式はサポートされなくなりました。エクスポートには依存関係とすべてのリソースが含まれ、パッケージはオフラインで単独で読み込めます。配列は丸ごと置き換えられ、`shader_effects = []` で継承した表示ウィンドウのエフェクトを、`decor = []` で装飾のエフェクトを空にします。名前付きエフェクトのテーブルはキーごとにマージされ、継承したエフェクトがどこからも参照されなくなれば描画されません。
 
 ```toml
 # package.toml
 format = 1
-schema = 3
+schema = 4
 id = "my.aurora"
 version = "1.0.0"
 capabilities = ["skin"]
@@ -525,7 +525,7 @@ material = "pencil"
 
 ### 宣言的な処理パイプライン
 
-シェーダー専用のデータはホストに登録された処理器（processor）が変換し、Lua は実行しません。データは `package.toml` で `[data.<id>]` として宣言します（[統一パッケージの全体設計](../package-design.md)を参照）。`skin.toml` の `[pipelines.<名前>]` で処理器 `processor` とバージョン `version` を選び、`inputs` で各入力をデータ参照 `{ data = "<id>" }`（依存パッケージなら `pkg:<パッケージID>/<id>`）または別のパイプラインの出力 `{ pipeline = "…", output = "…" }` にバインドします。`params` には処理器が宣言した有限の数値だけを指定できます。マテリアルの `textures` スロットには `{ pipeline = "…", output = "…" }` を書け、`uniforms` は `vec4` 出力をバインドして静的な `params` の後ろに順に並べます。
+シェーダー専用のデータはホストに登録された処理器（processor）が変換し、スクリプトは実行しません。データは `package.toml` で `[data.<id>]` として宣言します（[統一パッケージの全体設計](../package-design.md)を参照）。`skin.toml` の `[pipelines.<名前>]` で処理器 `processor` とバージョン `version` を選び、`inputs` で各入力をデータ参照 `{ data = "<id>" }`（依存パッケージなら `pkg:<パッケージID>/<id>`）または別のパイプラインの出力 `{ pipeline = "…", output = "…" }` にバインドします。`params` には処理器が宣言した有限の数値だけを指定できます。マテリアルの `textures` スロットには `{ pipeline = "…", output = "…" }` を書け、`uniforms` は `vec4` 出力をバインドして静的な `params` の後ろに順に並べます。
 
 ```toml
 [pipelines.stroke_map]
@@ -847,3 +847,64 @@ radius = 12.0   # 1–32 logical pixels
 ```
 
 `light` は任意の有限な字形の光レイヤーで、既存の 1 文字ずつの入場／段落全体の退場マテリアルと組み合わせて使います。マスクが変えるのはカバレッジだけで、グロー、短い光糸、光の塵は独立した GPU レイヤーで描かれます。字形のジオメトリとぼかしマスクは文字レイアウトごとにキャッシュされ、アニメーションフレームでは時間だけが更新されます。この設定のないスキンは従来のレンダリング経路のままです。
+
+## シーンテンプレート：ダイアログ・ログ・装飾・シェーダー・プラグインのタグ
+
+配信用ウィンドウ（表示、歌詞、履歴、弾幕、カスタムオーバーレイ）はすべて 1 つの Vue SFC テンプレート（`templates/*.vue`）で描画されます。テンプレートを選んでいないウィンドウは標準テンプレートを使います：表示と歌詞は `nanatype.dialogue`、履歴は `nanatype.history`、弾幕は `nanatype.danmaku`。歌詞ウィンドウは設定で `nanatype.now_playing` / `nanatype.lyrics` に切り替えられます（`overlays.lyrics.template`）。
+
+ダイアログボックスとメッセージログはパーツタグの組み合わせで、並べ替え・省略・他のタグとの混在ができます。標準のダイアログツリー：
+
+```vue
+<template>
+  <DialogueFrame>
+    <DialogueDecor layer="below" />
+    <DialogueTail layer="below" />
+    <DialogueShaders layer="below" />
+    <DialogueSurface>
+      <DialogueSweep />
+      <DialogueShaders layer="above" />
+      <DialogueContent>
+        <DialogueNameplate placement="column_start" />
+        <DialogueReply />
+        <DialogueText />
+        <DialogueNameplate placement="column_end" />
+      </DialogueContent>
+    </DialogueSurface>
+    <DialogueTail />
+    <DialogueDecor />
+    <DialoguePortrait />
+    <DialogueNameplate />
+    <DialogueContinue />
+  </DialogueFrame>
+</template>
+```
+
+`layer` は `below` または `above`（既定）、`placement` は `anchored`（既定）、`column_start`、`column_end`。すべてのパーツは 1 つの `<DialogueFrame>` の中に置きます。ケバブケース（`dialogue-frame`）でも書けます。
+
+標準のログツリー（既定は `feed="history"`、視聴者チャットは `feed="danmaku"`）：
+
+```vue
+<template>
+  <LogFrame>
+    <LogPanel>
+      <LogDecor layer="below" />
+      <LogTitle />
+      <LogList />
+      <LogDecor layer="above" />
+    </LogPanel>
+    <LogSearch />
+  </LogFrame>
+</template>
+```
+
+`<LogList>` の中に `<LogRow kind="stacked|inline|card|notice">` を書くとその種類の行だけを置き換えます。行の中には `<LogRowField field="avatar|name|role|time|reply|text|icon|badge" />` と `<LogRowSection section="bubble|entry|header|quoted|marks|inline|inline_quote|inline_line|fill|card_inner|card_text|card_head|notice_line">` を置けます。
+
+どのテンプレートでも使える 3 つのタグ：
+
+```vue
+<Decor image="star.png" anchor="top_right" offset="[4, -6]" opacity="0.5" layer="below" />
+<Shader shader="aurora" target="background" active="typing, line:1.5" :texture0="media.cover" />
+<Component plugin="demo.counter" name="badge" />
+```
+
+`<Decor>` は `[[dialogue.decor]]` と同じキー、`<Shader>` はシェーダー効果と同じキー（加えて `active` と `:texture0`〜`:texture3` のデータバインド）を取り、`<Component>` は有効なプラグインが公開するコンポーネントを表示します。

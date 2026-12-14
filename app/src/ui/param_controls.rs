@@ -15,6 +15,7 @@ use nana_ui::runtime::{
 use nana_ui_core::ControlSize;
 use nana_ui_core::{AlignSpec, LengthSpec, OverflowSpec, SemanticColorRole};
 use nanatype_model::{ParamValue, Rgba8};
+use nanatype_settings::OverlaySettings;
 use nanatype_theme::{
     ParamError, ParamSet, ParamSpec, ParamType, Resolved, Skin, TemplateSpec, localized,
 };
@@ -30,19 +31,61 @@ const SEGMENTED_MAX: usize = 3;
 /// Longest option label allowed in a segmented dense row before falling back to Select.
 const SEGMENTED_LABEL_MAX_CHARS: usize = 4;
 
+/// The overlay whose template params a panel edits.
+#[derive(Clone)]
+pub enum OverlayRef {
+    Lyrics,
+    Custom(Arc<str>),
+}
+
+impl OverlayRef {
+    fn get<'a>(&self, s: &'a nanatype_settings::Settings) -> Option<&'a OverlaySettings> {
+        match self {
+            Self::Lyrics => Some(&s.overlays.lyrics),
+            Self::Custom(id) => s
+                .overlays
+                .custom
+                .iter()
+                .find(|c| *c.id == **id)
+                .map(|c| &c.overlay),
+        }
+    }
+
+    fn get_mut<'a>(
+        &self,
+        s: &'a mut nanatype_settings::Settings,
+    ) -> Option<&'a mut OverlaySettings> {
+        match self {
+            Self::Lyrics => Some(&mut s.overlays.lyrics),
+            Self::Custom(id) => s
+                .overlays
+                .custom
+                .iter_mut()
+                .find(|c| *c.id == **id)
+                .map(|c| &mut c.overlay),
+        }
+    }
+
+    fn key(&self) -> &str {
+        match self {
+            Self::Lyrics => "lyrics",
+            Self::Custom(id) => id,
+        }
+    }
+}
+
 /// Where a panel's values live.
 #[derive(Clone)]
 enum Source {
     /// A skin preview's unsaved draft.
     Skin {
-        overscan: f32,
         skin_id: Arc<str>,
         skin: Arc<Skin>,
     },
-    /// A custom overlay's saved template params. Typed text that does not
-    /// parse yet stays on the page in `raw`.
+    /// An overlay's saved template params. Typed text that does not parse
+    /// yet stays on the page in `raw`.
     Overlay {
-        overlay_id: Arc<str>,
+        overlay: OverlayRef,
         template: Arc<TemplateSpec>,
         raw: Signal<BTreeMap<String, String>>,
     },
@@ -59,18 +102,12 @@ impl Source {
     /// The values as the panel shows them, tracked.
     fn draft(&self, ui: Stage) -> ParamDraft {
         match self {
-            Self::Skin {
-                overscan, skin_id, ..
-            } => super::preview::draft(ui, skin_id, Some(*overscan)).params,
-            Self::Overlay {
-                overlay_id, raw, ..
-            } => ParamDraft {
+            Self::Skin { skin_id, .. } => super::preview::draft(ui, skin_id).params,
+            Self::Overlay { overlay, raw, .. } => ParamDraft {
                 values: ui.settings.with(|s| {
-                    s.overlays
-                        .custom
-                        .iter()
-                        .find(|c| *c.id == **overlay_id)
-                        .map(|c| c.overlay.template_params.clone())
+                    overlay
+                        .get(s)
+                        .map(|o| o.template_params.clone())
                         .unwrap_or_default()
                 }),
                 raw: raw.get(),
@@ -81,14 +118,12 @@ impl Source {
     /// Change the values; an overlay's come back as the settings edit to send.
     fn change(&self, ui: Stage, f: impl FnOnce(&mut ParamDraft)) -> Option<Msg> {
         match self {
-            Self::Skin {
-                overscan, skin_id, ..
-            } => {
-                super::preview::change(ui, skin_id, Some(*overscan), |d| f(&mut d.params));
+            Self::Skin { skin_id, .. } => {
+                super::preview::change(ui, skin_id, |d| f(&mut d.params));
                 None
             }
             Self::Overlay {
-                overlay_id,
+                overlay,
                 template,
                 raw,
             } => {
@@ -97,10 +132,10 @@ impl Source {
                 raw.set(d.raw);
                 let mut values = d.values;
                 template.param_set().retain_valid(&mut values);
-                let id = overlay_id.to_string();
+                let overlay = overlay.clone();
                 Some(super::settings::controls::edit(move |s| {
-                    if let Some(c) = s.overlays.custom.iter_mut().find(|c| c.id == id) {
-                        c.overlay.template_params = values;
+                    if let Some(o) = overlay.get_mut(s) {
+                        o.template_params = values;
                     }
                 }))
             }
@@ -549,20 +584,19 @@ fn warnings(ui: Stage, source: Source, skin: Arc<Skin>) -> AnyView {
 /// skin declares none.
 pub fn view(ui: Stage, id: &str, skin: Arc<Skin>) -> Option<AnyView> {
     let source = Source::Skin {
-        overscan: skin.dialogue.overscan,
         skin_id: id.into(),
         skin: skin.clone(),
     };
     panel(ui, source, Some(skin))
 }
 
-/// The params custom overlay `overlay_id`'s template declares, written to
-/// the overlay's settings; nothing when the template declares none.
-pub fn overlay_view(ui: Stage, overlay_id: &str, template: Arc<TemplateSpec>) -> Option<AnyView> {
+/// The params `overlay`'s template declares, written to the overlay's
+/// settings; nothing when the template declares none.
+pub fn overlay_view(ui: Stage, overlay: OverlayRef, template: Arc<TemplateSpec>) -> Option<AnyView> {
     panel(
         ui,
         Source::Overlay {
-            overlay_id: overlay_id.into(),
+            overlay,
             template,
             raw: signal(BTreeMap::new()),
         },
@@ -623,7 +657,7 @@ fn panel(ui: Stage, source: Source, checks: Option<Arc<Skin>>) -> Option<AnyView
     }
     let key = match &source {
         Source::Skin { .. } => "skin-params".to_owned(),
-        Source::Overlay { overlay_id, .. } => format!("overlay-params-{overlay_id}"),
+        Source::Overlay { overlay, .. } => format!("overlay-params-{}", overlay.key()),
     };
     if let Some(skin) = checks {
         parts.push(warnings(ui, source, skin));

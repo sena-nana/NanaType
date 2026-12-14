@@ -706,15 +706,10 @@ fn load_impl(
 /// Every check that needs no file: cheap enough to rerun per param change.
 pub(crate) fn validate_values(skin: &Skin, app_version: &str, out: &mut Vec<SkinDiagnostic>) {
     let meta = &skin.meta;
-    if !crate::is_supported_schema(meta.schema) {
+    if meta.schema != SKIN_SCHEMA {
         out.push(SkinDiagnostic::error(
             "meta.schema",
-            format!(
-                "schema {} is unsupported by this app ({} or {})",
-                meta.schema,
-                SKIN_SCHEMA,
-                crate::SKIN_SCHEMA_V4,
-            ),
+            format!("schema {} is unsupported by this app ({SKIN_SCHEMA})", meta.schema),
         ));
     }
     if !crate::package::valid_id(&meta.id) {

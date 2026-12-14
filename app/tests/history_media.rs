@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use nana_ui::runtime::view::IntoView;
 use nanatype::i18n::Locale;
-use nanatype::ui::{Ui, history};
+use nanatype::ui::Ui;
 use nanatype_core::{Cmd, Core};
 use nanatype_settings::Settings;
 
@@ -82,7 +82,7 @@ fn history_renders_yen_emoji_and_inline_picture() {
     let mut session = common::session()
         .themed(false)
         .mount_at(100_000, 796, 260, move || {
-            history::history_window(ui).into_any()
+            nanatype::ui::scene::history_window(ui).into_any()
         });
     session.set_gpu_renderers(nanatype::ui::sweep::renderers());
     session.flush().unwrap();

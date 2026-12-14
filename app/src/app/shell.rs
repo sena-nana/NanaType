@@ -104,7 +104,6 @@ impl SettingsSections {
             s.insert(Self::SKIN);
         }
         if prev.lyrics.single_line != next.lyrics.single_line
-            || prev.lyrics.display_mode != next.lyrics.display_mode
             || prev.overlays.lyrics.skin != next.overlays.lyrics.skin
             || prev.overlays.lyrics.template != next.overlays.lyrics.template
         {

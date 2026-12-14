@@ -14,7 +14,7 @@ use common::pixel;
 #[test]
 fn combined_effects_keep_ruby_objects_and_animation_without_layout() {
     use nanatype::i18n::Locale;
-    use nanatype::ui::{Ui, dialogue};
+    use nanatype::ui::Ui;
     use nanatype_core::{Cmd, Core};
     use nanatype_settings::Settings;
     let markup = "[wave][rainbow][pulse][flicker]中文 [ruby=かんじ]漢字[/ruby] [sticker=cats/hi h=1.2] [at=1 name=奈奈][/flicker][/pulse][/rainbow][/wave]";
@@ -33,7 +33,7 @@ fn combined_effects_keep_ruby_objects_and_animation_without_layout() {
     ui.display.set(Arc::new(core.display().clone()));
     ui.now.set(100_000);
     let mut session =
-        common::session().mount_at(100_000, 796, 236, move || dialogue::display_window(ui));
+        common::session().mount_at(100_000, 796, 236, move || nanatype::ui::scene::display_window(ui));
     let (_, first) = session.screenshot_rgba().unwrap();
     let layout = session.document().context().world().layout_generation();
     session
@@ -52,7 +52,7 @@ fn combined_effects_keep_ruby_objects_and_animation_without_layout() {
 #[test]
 fn finite_reveals_and_history_presence_stop_requesting_frames() {
     use nanatype::i18n::Locale;
-    use nanatype::ui::{Ui, dialogue, history};
+    use nanatype::ui::Ui;
     use nanatype_core::{Cmd, Core};
     use nanatype_settings::Settings;
     for (markup, reduced) in [
@@ -75,9 +75,9 @@ fn finite_reveals_and_history_presence_stop_requesting_frames() {
             let mut session = common::session().mount_at(0, 796, 540, move || {
                 use nana_ui::runtime::view::IntoView;
                 if history_window {
-                    history::history_window(ui).into_any()
+                    nanatype::ui::scene::history_window(ui).into_any()
                 } else {
-                    dialogue::display_window(ui).into_any()
+                    nanatype::ui::scene::display_window(ui).into_any()
                 }
             });
             session.flush().unwrap();
@@ -103,7 +103,7 @@ fn finite_reveals_and_history_presence_stop_requesting_frames() {
 #[test]
 fn ornaments_animate_without_runtime_work_and_stop_when_reduced_or_cleared() {
     use nanatype::i18n::Locale;
-    use nanatype::ui::{Ui, dialogue, shader_effects};
+    use nanatype::ui::{Ui, shader_effects};
     use nanatype_core::{Cmd, Core, DisplayView};
     use nanatype_settings::Settings;
     let registry = common::registry();
@@ -114,7 +114,7 @@ fn ornaments_animate_without_runtime_work_and_stop_when_reduced_or_cleared() {
     core.handle(Cmd::SendMarkup("静止台词，装饰仍在动".into()), 0);
     core.handle(Cmd::Skip, 1);
     ui.display.set(Arc::new(core.display().clone()));
-    let mut session = common::session().mount_at(0, 796, 236, move || dialogue::display_window(ui));
+    let mut session = common::session().mount_at(0, 796, 236, move || nanatype::ui::scene::display_window(ui));
     session.flush().unwrap();
     session.set_gpu_renderers(sweep::renderers());
     common::settle_shaders(|| {

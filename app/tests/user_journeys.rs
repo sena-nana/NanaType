@@ -721,9 +721,20 @@ fn builtin_skins_can_be_previewed_and_applied_in_a_narrow_window() {
             f.preview(720, skin);
             let apply = f.reach(650.0, 480.0, |f| f.keyed("apply-preview"));
             assert!(apply.bounds.x >= 196.0 && apply.bounds.x + apply.bounds.width <= 720.0);
+            // A skin made for other windows than the ones shown cannot be
+            // the global skin: its Apply stays disabled.
+            let fits = nanatype::ui::scene::check_global_skin_compat_for_ui(*f.ui, skin, locale)
+                .1
+                .is_none();
+            let before = f.ui.settings.get_untracked().skin.id.clone();
             f.click(&apply);
             f.apply_edits();
             let s = f.ui.settings.get_untracked();
+            if !fits {
+                assert_eq!(row.id, "nanatype.livechat", "only the chat panel skin lacks a dialogue box");
+                assert_eq!(s.skin.id, before);
+                continue;
+            }
             assert_eq!(s.skin.id, row.id);
             f.ui.skin.set(Arc::new(nanatype::skin_theme::prepare(
                 skin,

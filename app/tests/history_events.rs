@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use nana_ui::runtime::view::IntoView;
 use nanatype::i18n::Locale;
-use nanatype::ui::{Ui, history};
+use nanatype::ui::Ui;
 use nanatype_core::HistoryRow;
 use nanatype_model::{
     Document, EventInfo, EventKind, HistoryItem, Inline, SourceId, SourceKind, Style, TextRun,
@@ -107,7 +107,7 @@ fn render(
     ui.now.set(1_700_001_200_000);
     let mut session = common::session()
         .themed(false)
-        .mount(w, h, move || history::history_window(ui).into_any());
+        .mount(w, h, move || nanatype::ui::scene::history_window(ui).into_any());
     session.set_gpu_renderers(nanatype::ui::sweep::renderers());
     session.flush().unwrap();
     let (size, rgba) = session.screenshot_rgba().unwrap();
@@ -194,7 +194,7 @@ fn a_skin_without_event_styles_falls_back_to_the_message_row() {
     let mut session = common::session().themed(false).mount(
         plain.history.width.max(420.0) as u32,
         620,
-        move || history::history_window(ui).into_any(),
+        move || nanatype::ui::scene::history_window(ui).into_any(),
     );
     session.set_gpu_renderers(nanatype::ui::sweep::renderers());
     session.flush().unwrap();

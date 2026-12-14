@@ -308,7 +308,7 @@ fn missing_mistyped_or_corrupt_data_fails_the_skin() {
         std::fs::write(
             dir.path().join("package.toml"),
             format!(
-                "format=1\nschema=3\nid='test.letter'\nversion='1.0.0'\ncapabilities=['skin']\n\
+                "format=1\nschema=4\nid='test.letter'\nversion='1.0.0'\ncapabilities=['skin']\n\
                  [data.strokes]\npath='{path}'\nformat='{format}'\nformat_version=1\nsource='s'\nlicense='l'\n"
             ),
         )

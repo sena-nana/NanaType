@@ -4,13 +4,10 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use nanatype_settings::Settings;
 use nanatype_theme::{
-    Skin, SkinDiagnostic, SkinRegistry, SkinTemplateCompat, TEMPLATE_DANMAKU, TEMPLATE_DIALOGUE,
-    TEMPLATE_HISTORY, TemplateSpec, check_skin_template_compat,
+    Skin, SkinDiagnostic, SkinRegistry, SkinTemplateCompat, TemplateSpec, check_skin_template_compat,
 };
 
-use crate::canvas::{
-    resolve_lyrics_template, resolve_overlay_template, resolve_window_template,
-};
+use crate::canvas::resolve_overlay_template;
 use crate::i18n::Locale;
 use crate::ui::I18N;
 
@@ -148,7 +145,9 @@ pub fn check_skin_for_template_id(
     Some(check_skin_template(skin, resolved.spec))
 }
 
-/// Check `skin` against every active overlay whose effective skin follows `settings.skin.id`.
+/// Check `skin` against every shown overlay whose effective skin follows
+/// `settings.skin.id`. A hidden window draws nothing, so a skin made for
+/// some windows only (subtitles, a chat panel) stays usable beside it.
 pub fn check_skin_against_active_overlays(
     skin: &Skin,
     settings: &Settings,
@@ -167,34 +166,21 @@ pub fn check_skin_against_active_overlays(
         }
     };
 
-    push_resolved(resolve_window_template(
-        settings.overlays.display.template.as_deref(),
-        TEMPLATE_DIALOGUE,
-        skin,
-        external,
-        settings.overlays.display.force_universal_template,
-    ));
-    push_resolved(resolve_window_template(
-        settings.overlays.history.template.as_deref(),
-        TEMPLATE_HISTORY,
-        skin,
-        external,
-        settings.overlays.history.force_universal_template,
-    ));
-    if settings.history.chat.separate {
-        push_resolved(resolve_window_template(
-            settings.overlays.danmaku.template.as_deref(),
-            TEMPLATE_DANMAKU,
-            skin,
-            external,
-            settings.overlays.danmaku.force_universal_template,
-        ));
-    }
-    if settings.overlays.lyrics.skin.is_none() {
-        push_resolved(resolve_lyrics_template(settings, skin, external));
+    use crate::canvas::Canvas;
+    // The lyrics window is checked only while it follows the main skin.
+    let follows = |canvas: Canvas| match canvas {
+        Canvas::Danmaku => settings.history.chat.separate,
+        Canvas::Lyrics => settings.overlays.lyrics.skin.is_none(),
+        Canvas::Display | Canvas::History => true,
+    };
+    for canvas in [Canvas::Display, Canvas::History, Canvas::Danmaku, Canvas::Lyrics] {
+        if canvas.overlay(settings).visible && follows(canvas) {
+            push_resolved(canvas.template(settings, skin, external));
+        }
     }
     for cfg in &settings.overlays.custom {
-        if cfg.overlay.skin.is_none()
+        if cfg.overlay.visible
+            && cfg.overlay.skin.is_none()
             && let Some(resolved) = resolve_overlay_template(
                 &cfg.template,
                 skin,
@@ -221,10 +207,11 @@ pub struct GlobalSkinCompatKey {
     pub danmaku_template: Option<String>,
     pub danmaku_force_universal: bool,
     pub lyrics_skin: Option<String>,
-    pub lyrics_mode: nanatype_settings::LyricsDisplayMode,
     pub lyrics_template: Option<String>,
     pub lyrics_force_universal: bool,
     pub custom_following_global: Vec<(String, bool)>,
+    /// Display, history, danmaku, lyrics: only shown windows are checked.
+    pub visible: [bool; 4],
 }
 
 /// Extract a [`GlobalSkinCompatKey`] from `s` for reactive UI dependency tracking.
@@ -238,16 +225,21 @@ pub fn global_skin_compat_key(s: &Settings) -> GlobalSkinCompatKey {
         danmaku_template: s.overlays.danmaku.template.clone(),
         danmaku_force_universal: s.overlays.danmaku.force_universal_template,
         lyrics_skin: s.overlays.lyrics.skin.clone(),
-        lyrics_mode: s.lyrics.display_mode,
         lyrics_template: s.overlays.lyrics.template.clone(),
         lyrics_force_universal: s.overlays.lyrics.force_universal_template,
         custom_following_global: s
             .overlays
             .custom
             .iter()
-            .filter(|c| c.overlay.skin.is_none())
+            .filter(|c| c.overlay.visible && c.overlay.skin.is_none())
             .map(|c| (c.template.clone(), c.overlay.force_universal_template))
             .collect(),
+        visible: [
+            s.overlays.display.visible,
+            s.overlays.history.visible,
+            s.overlays.danmaku.visible,
+            s.overlays.lyrics.visible,
+        ],
     }
 }
 
@@ -417,12 +409,21 @@ defineMeta({
         assert!(full.contains("ext.compat_card"));
 
         let mut settings = Settings::default();
-        settings.overlays.custom.push(nanatype_settings::SceneOverlayConfig {
+        let mut custom = nanatype_settings::SceneOverlayConfig {
             id: "scene-1".into(),
             label: "Compat".into(),
             template: "ext.compat_card".into(),
             ..Default::default()
-        });
+        };
+        custom.overlay.visible = false;
+        settings.overlays.custom.push(custom);
+        // Hidden windows ask nothing of the skin.
+        assert!(!settings.overlays.history.visible);
+        assert!(
+            check_skin_against_active_overlays(&subtitle, &settings, Some(&external)).is_empty()
+        );
+        settings.overlays.history.visible = true;
+        settings.overlays.custom[0].overlay.visible = true;
         let issues = check_skin_against_active_overlays(&subtitle, &settings, Some(&external));
         let history_issue = issues
             .iter()

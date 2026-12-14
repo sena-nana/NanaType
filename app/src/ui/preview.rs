@@ -173,10 +173,9 @@ impl std::fmt::Display for InvalidProfile {
 impl std::error::Error for InvalidProfile {}
 
 impl Draft {
-    /// The saved personalization of skin `id`, as fields. A legacy region
-    /// override is padded by `overscan` (that skin's; the active skin's when
-    /// `None`).
-    pub fn load(settings: &Settings, id: &str, ui: Stage, overscan: Option<f32>) -> Self {
+    /// The saved personalization of skin `id`, as fields. A skin without one
+    /// starts from the windows' own sizes.
+    pub fn load(settings: &Settings, id: &str, ui: Stage) -> Self {
         let p = settings
             .skin
             .personalizations
@@ -184,27 +183,14 @@ impl Draft {
             .cloned()
             .unwrap_or_else(|| SkinPersonalization {
                 display: SurfacePersonalization {
-                    text_size: settings.skin.overrides.text_size,
-                    text_color: settings.skin.overrides.text_color,
-                    size: settings.overlays.display.size.or_else(|| {
-                        settings.skin.overrides.region.map(|[w, h]| {
-                            let pad = overscan
-                                .unwrap_or_else(|| ui.skin.with_untracked(|s| s.dialogue.overscan))
-                                * 2.0;
-                            [w + pad, h + pad]
-                        })
-                    }),
+                    size: settings.overlays.display.size,
                     ..Default::default()
                 },
                 history: SurfacePersonalization {
-                    text_color: settings.skin.overrides.text_color,
                     size: settings.overlays.history.size,
                     ..Default::default()
                 },
-                params: Default::default(),
-                name_visible: settings.skin.overrides.name_visible,
-                name_scale: settings.skin.overrides.name_scale,
-                decor_scale: settings.skin.overrides.decor_scale,
+                ..Default::default()
             });
         Self {
             display: Pane::from_saved(&p.display, ui.now_t("skin-edit-sample")),
@@ -267,17 +253,17 @@ pub fn default_size(skin: &Skin, history: bool) -> [f32; 2] {
 }
 
 /// The unsaved fields of skin `id`, or its saved ones (see [`Draft::load`]).
-pub fn draft(ui: Stage, id: &str, overscan: Option<f32>) -> Draft {
+pub fn draft(ui: Stage, id: &str) -> Draft {
     ui.skin_drafts
         .with(|map| map.get(id).cloned())
         .unwrap_or_else(|| {
             ui.settings
-                .with_untracked(|s| Draft::load(s, id, ui, overscan))
+                .with_untracked(|s| Draft::load(s, id, ui))
         })
 }
 
-pub fn change(ui: Stage, id: &str, overscan: Option<f32>, f: impl FnOnce(&mut Draft)) {
-    let mut value = draft(ui, id, overscan);
+pub fn change(ui: Stage, id: &str, f: impl FnOnce(&mut Draft)) {
+    let mut value = draft(ui, id);
     f(&mut value);
     ui.skin_drafts.update(|map| {
         map.insert(id.to_owned(), value);
@@ -981,7 +967,7 @@ fn scaled_stage(
 }
 
 fn pane_size(ui: Stage, skin: &Skin, history: bool) -> [f32; 2] {
-    draft(ui, &skin.meta.id, Some(skin.dialogue.overscan))
+    draft(ui, &skin.meta.id)
         .profile(skin)
         .ok()
         .and_then(|p| {
@@ -1003,11 +989,10 @@ pub fn stage_pair(
     width: Signal<f32>,
 ) -> AnyView {
     let sample_id = assets.base.meta.id.clone();
-    let sample_overscan = assets.base.dialogue.overscan;
     dynamic(
         move || {
             (
-                draft(ui, &sample_id, Some(sample_overscan)),
+                draft(ui, &sample_id),
                 width.get(),
                 ui.chrome_dark.get(),
                 ui.shader_preview.get(),

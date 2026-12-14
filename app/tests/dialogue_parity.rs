@@ -7,7 +7,7 @@ mod common;
 
 use nanatype::i18n::Locale;
 use nanatype::skin_fonts::{BuiltinFontSet, register_with_nana_ui};
-use nanatype::ui::{Ui, dialogue, sweep};
+use nanatype::ui::{Ui, sweep};
 use nana_ui_devtools::agent::AgentSession;
 use nanatype::assets;
 use nanatype_core::{Cmd, Core};
@@ -84,7 +84,7 @@ fn every_builtin_dialogue_box_renders_its_layouts() {
                 start,
                 w.round() as u32,
                 h.round() as u32,
-                move || dialogue::display_window(ui),
+                move || nanatype::ui::scene::display_window(ui),
             );
             session.set_gpu_renderers(sweep::renderers());
             session.set_clear(Some([0.; 4]));

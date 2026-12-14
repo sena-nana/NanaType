@@ -117,7 +117,6 @@ fn record_settings_load(note: &nanatype_settings::LoadNote) {
     let (code, from) = match note {
         LoadNote::Fresh => (0u64, 0u64),
         LoadNote::Loaded => (1, 0),
-        LoadNote::Migrated { from } => (2, u64::from(*from)),
         LoadNote::Quarantined { reason, .. } => {
             nanatype_diag::report!(crate::diag::SETTINGS_QUARANTINED; "{reason}");
             (3, 0)
@@ -363,7 +362,6 @@ impl App {
                 let text = self.ui.now_t("err-settings-newer");
                 self.notice(text, true);
             }
-            LoadNote::Migrated { .. } => self.save_settings(),
             _ => {}
         }
         if skin_fell_back {

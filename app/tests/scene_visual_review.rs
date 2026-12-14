@@ -18,13 +18,13 @@ use nanatype::ui::scene::{
     BindingValue, LyricLineItem, LyricsSceneState, MediaSceneState, PartnerSceneState, SceneInput,
     render_scene,
 };
-use nanatype::ui::{self, Ui, dialogue, settings, sweep};
+use nanatype::ui::{self, Ui, settings, sweep};
 use nanatype_core::{DisplayView, Reveal, SegmentReveal};
 use nanatype_lyrics::PlaybackState;
 use nanatype_model::{Document, Entrance, EntranceKind, Rgba8, Speaker};
 use nanatype_plugins::{CanvasBuffer, DrawCommand};
 use nanatype_settings::{
-    CaptureBackground, LyricsDisplayMode, LyricsSingleLineMode, SceneOverlayConfig,
+    CaptureBackground, LyricsSingleLineMode, SceneOverlayConfig,
 };
 use nanatype_theme::{
     Anchor, AxisAlign, BindingPath, ColorRole, JustifyContent, KitComponent, KitPropValue,
@@ -238,26 +238,23 @@ fn setup_lyrics_ui(
     urls: HashMap<String, String>,
     media: MediaSceneState,
     lyrics: LyricsSceneState,
-    display_mode: LyricsDisplayMode,
+    tmpl_id: &str,
     preset: &str,
     single_line: bool,
 ) -> (Ui, u32, u32) {
     let mut s = common::compact_settings();
-    s.lyrics.display_mode = display_mode;
-    s.lyrics.now_playing_preset = preset.to_owned();
+    s.overlays.lyrics.template = Some(tmpl_id.to_owned());
     s.lyrics.single_line = if single_line {
         LyricsSingleLineMode::On
     } else {
         LyricsSingleLineMode::Off
     };
-    let tmpl_id = match display_mode {
-        LyricsDisplayMode::NowPlaying => TEMPLATE_NOW_PLAYING,
-        LyricsDisplayMode::Lyrics => TEMPLATE_LYRICS,
-        LyricsDisplayMode::Classic => TEMPLATE_DIALOGUE,
-    };
     let resolved =
         resolve_template(tmpl_id, &skin, None).expect("resolved lyrics/now_playing template");
     let (w, h) = template_bounds(&resolved.spec);
+    if let Some(preset) = resolved.spec.presets.get(preset) {
+        s.overlays.lyrics.template_params = preset.values.clone();
+    }
 
     let ui = Ui::new(Arc::new(s), skin.clone(), Locale::ZhCn);
     ui.asset_urls.set(Arc::new(urls.clone()));
@@ -312,14 +309,14 @@ fn render_all_scenes_for_visual_review() {
             halo_urls.clone(),
             media.clone(),
             lyrics.clone(),
-            LyricsDisplayMode::NowPlaying,
+            TEMPLATE_NOW_PLAYING,
             preset,
             false,
         );
         let mut session = common::session()
             .scale(SCALE)
             .locale(Locale::ZhCn)
-            .mount(w, h, move || dialogue::lyrics_window(ui));
+            .mount(w, h, move || nanatype::ui::scene::lyrics_window(ui));
         capture_frame(&mut session, ui, 2_000, 2_000, fname, studio_dark);
     }
 
@@ -333,14 +330,14 @@ fn render_all_scenes_for_visual_review() {
             night_urls.clone(),
             media.clone(),
             lyrics.clone(),
-            LyricsDisplayMode::NowPlaying,
+            TEMPLATE_NOW_PLAYING,
             preset,
             false,
         );
         let mut session = common::session()
             .scale(SCALE)
             .locale(Locale::ZhCn)
-            .mount(w, h, move || dialogue::lyrics_window(ui));
+            .mount(w, h, move || nanatype::ui::scene::lyrics_window(ui));
         capture_frame(&mut session, ui, 2_000, 2_000, fname, studio_mid);
     }
 
@@ -351,14 +348,14 @@ fn render_all_scenes_for_visual_review() {
             parchment_urls.clone(),
             media.clone(),
             lyrics.clone(),
-            LyricsDisplayMode::NowPlaying,
+            TEMPLATE_NOW_PLAYING,
             "card",
             false,
         );
         let mut session = common::session()
             .scale(SCALE)
             .locale(Locale::ZhCn)
-            .mount(w, h, move || dialogue::lyrics_window(ui));
+            .mount(w, h, move || nanatype::ui::scene::lyrics_window(ui));
         capture_frame(
             &mut session,
             ui,
@@ -376,14 +373,14 @@ fn render_all_scenes_for_visual_review() {
             halo_urls.clone(),
             media.clone(),
             lyrics.clone(),
-            LyricsDisplayMode::Lyrics,
+            TEMPLATE_LYRICS,
             "card",
             false,
         );
         let mut session = common::session()
             .scale(SCALE)
             .locale(Locale::ZhCn)
-            .mount(w, h, move || dialogue::lyrics_window(ui));
+            .mount(w, h, move || nanatype::ui::scene::lyrics_window(ui));
         capture_frame(&mut session, ui, 2_000, 2_000, "07_lyrics_list_halo", studio_dark);
     });
     run_capture("08_lyrics_list_night", || {
@@ -392,14 +389,14 @@ fn render_all_scenes_for_visual_review() {
             night_urls.clone(),
             media.clone(),
             lyrics.clone(),
-            LyricsDisplayMode::Lyrics,
+            TEMPLATE_LYRICS,
             "card",
             false,
         );
         let mut session = common::session()
             .scale(SCALE)
             .locale(Locale::ZhCn)
-            .mount(w, h, move || dialogue::lyrics_window(ui));
+            .mount(w, h, move || nanatype::ui::scene::lyrics_window(ui));
         capture_frame(&mut session, ui, 2_000, 2_000, "08_lyrics_list_night", studio_mid);
     });
     run_capture("09_lyrics_single_parchment", || {
@@ -408,14 +405,14 @@ fn render_all_scenes_for_visual_review() {
             parchment_urls.clone(),
             media.clone(),
             lyrics.clone(),
-            LyricsDisplayMode::Lyrics,
+            TEMPLATE_LYRICS,
             "card",
             true,
         );
         let mut session = common::session()
             .scale(SCALE)
             .locale(Locale::ZhCn)
-            .mount(w, h, move || dialogue::lyrics_window(ui));
+            .mount(w, h, move || nanatype::ui::scene::lyrics_window(ui));
         capture_frame(
             &mut session,
             ui,
@@ -785,7 +782,7 @@ fn render_all_scenes_for_visual_review() {
             .scale(SCALE)
             .locale(Locale::ZhCn)
             .mount(w, h, move || {
-                dialogue::custom_overlay_window(ui, "np-studio".to_owned())
+                nanatype::ui::scene::custom_overlay_window(ui, "np-studio".to_owned())
             });
         capture_frame(
             &mut session,
@@ -881,7 +878,7 @@ fn render_all_scenes_for_visual_review() {
                     .scale(SCALE)
                     .locale(Locale::ZhCn)
                     .mount(w, h, move || {
-                        dialogue::custom_overlay_window(ui, "sc".to_owned())
+                        nanatype::ui::scene::custom_overlay_window(ui, "sc".to_owned())
                     });
             capture_frame(&mut session, ui, 2_000, 2_000, name, studio_dark);
             let dump = session.accessibility_dump();
@@ -991,7 +988,7 @@ fn render_all_scenes_for_visual_review() {
             let mut session = common::session()
                 .scale(SCALE)
                 .locale(Locale::ZhCn)
-                .mount(w, h, move || dialogue::custom_overlay_window(ui, "live".to_owned()));
+                .mount(w, h, move || nanatype::ui::scene::custom_overlay_window(ui, "live".to_owned()));
             capture_frame(&mut session, ui, 2_000, 2_000, name, studio_dark);
             let dump = session.accessibility_dump();
             let expect: &[&str] = match name {
@@ -1072,7 +1069,7 @@ fn render_all_scenes_for_visual_review() {
             let mut session = common::session()
                 .scale(SCALE)
                 .locale(Locale::ZhCn)
-                .mount(w, h, move || dialogue::custom_overlay_window(ui, "live".to_owned()));
+                .mount(w, h, move || nanatype::ui::scene::custom_overlay_window(ui, "live".to_owned()));
             capture_frame(&mut session, ui, 2_000, 2_000, name, studio_dark);
             let dump = session.accessibility_dump();
             let expect: &[&str] = match name {
@@ -1177,7 +1174,7 @@ fn render_all_scenes_for_visual_review() {
             let mut session = common::session()
                 .scale(SCALE)
                 .locale(Locale::ZhCn)
-                .mount(w, h, move || dialogue::custom_overlay_window(ui, "live".to_owned()));
+                .mount(w, h, move || nanatype::ui::scene::custom_overlay_window(ui, "live".to_owned()));
             capture_frame(&mut session, ui, 2_000, 2_000, name, studio_dark);
             let dump = session.accessibility_dump();
             for label in expect {
@@ -1266,7 +1263,7 @@ fn render_all_scenes_for_visual_review() {
             let mut session = common::session()
                 .scale(SCALE)
                 .locale(Locale::ZhCn)
-                .mount(w, h, move || dialogue::custom_overlay_window(ui, "live".to_owned()));
+                .mount(w, h, move || nanatype::ui::scene::custom_overlay_window(ui, "live".to_owned()));
             capture_frame(&mut session, ui, now, now, name, studio_dark);
             let dump = session.accessibility_dump();
             for label in expect {
@@ -1501,7 +1498,7 @@ fn render_all_scenes_for_visual_review() {
         let mut session = common::session()
             .scale(SCALE)
             .locale(Locale::ZhCn)
-            .mount(540, 152, move || dialogue::display_window(ui));
+            .mount(540, 152, move || nanatype::ui::scene::display_window(ui));
         capture_frame(
             &mut session,
             ui,
@@ -1519,8 +1516,7 @@ fn render_all_scenes_for_visual_review() {
     ] {
         run_capture(fname, || {
         let mut s = common::compact_settings();
-        s.lyrics.display_mode = LyricsDisplayMode::NowPlaying;
-        s.lyrics.now_playing_preset = "card".to_owned();
+        s.overlays.lyrics.template = Some(TEMPLATE_NOW_PLAYING.to_owned());
         let ui = Ui::new(Arc::new(s), halo_loaded.skin.clone(), Locale::ZhCn);
         ui.media
             .skins
@@ -1679,7 +1675,7 @@ fn every_builtin_skin_renders_compatible_vue_templates_across_all_kit_components
     use nanatype::ui::scene::stream::{Countdown, StreamState, TodoScene};
     use nanatype_core::HistoryRow;
     use nanatype_model::{HistoryItem, SourceId, SourceKind};
-    use nanatype_theme::{SKIN_SCHEMA_V4, builtin_templates, check_skin_template_compat};
+    use nanatype_theme::{SKIN_SCHEMA, builtin_templates, check_skin_template_compat};
 
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../target/scene-all-28-skins")
@@ -1831,7 +1827,7 @@ fn every_builtin_skin_renders_compatible_vue_templates_across_all_kit_components
     for entry in entries {
         let loaded = registry.load(&entry.id).unwrap();
         let skin = loaded.skin.clone();
-        assert_eq!(skin.meta.schema, SKIN_SCHEMA_V4, "{}: expected schema 4", entry.id);
+        assert_eq!(skin.meta.schema, SKIN_SCHEMA, "{}: expected schema 4", entry.id);
         assert!(skin.design_system.is_some(), "{}: missing [design_system]", entry.id);
 
         register_builtin_fonts(&[&skin], &mut font_set);

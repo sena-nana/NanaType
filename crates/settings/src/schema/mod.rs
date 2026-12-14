@@ -34,7 +34,7 @@ pub use integrations::{
     OscSettings, TwitchSettings, WsSettings,
 };
 pub use lyrics::{
-    LyricsDisplayMode, LyricsInterludeBehavior, LyricsNoLyricsBehavior, LyricsProvider,
+    LyricsInterludeBehavior, LyricsNoLyricsBehavior, LyricsProvider,
     LyricsRevealMode, LyricsSecondaryLine, LyricsSettings, LyricsSingleLineMode,
     MAX_LYRICS_BLOCKED_APPS,
 };

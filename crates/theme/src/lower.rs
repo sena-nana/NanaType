@@ -1,6 +1,7 @@
-//! Schema 3 → Universal IR Lowering Adapter.
+//! The design system a skin does not write out.
 //!
-//! Derives a complete [`DesignSystem`] from any Schema 3 [`Skin`], so every
+//! Derives a complete [`DesignSystem`] from a [`Skin`]'s `[dialogue]`,
+//! `[history]` and `[chrome]` sections, so every
 //! built-in and third-party skin styles scene templates such as
 //! `nanatype.now_playing` and `nanatype.lyrics`, and the skin-sized
 //! `nanatype.dialogue`, `nanatype.history` and `nanatype.danmaku` templates
@@ -27,7 +28,7 @@ fn contrasting_text(bg: Rgba8) -> Rgba8 {
     }
 }
 
-/// Derive a universal [`DesignSystem`] from a Schema 3 [`Skin`].
+/// Derive the [`DesignSystem`] of a [`Skin`] that declares none.
 pub fn lower_design_system(skin: &Skin) -> DesignSystem {
     let d = &skin.dialogue;
     let h = &skin.history;

@@ -2011,8 +2011,24 @@ fn render_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                         )
                     })
                     .collect();
-                let view =
-                    render_kit_component(component, &kit_ctx, &kp, KitSlots::from_map(slot_views));
+                let mut kit_slots = KitSlots::from_map(slot_views);
+                // The dialogue box and the message log are the host's own part
+                // trees; the component only names the standard arrangement.
+                kit_slots.host = match component {
+                    nanatype_theme::KitComponent::NanaDialogue if ctx_kit.dialogue.is_none() => {
+                        Some(render_node(&nanatype_theme::dialogue_tree(), &ctx_kit))
+                    }
+                    nanatype_theme::KitComponent::NanaLog => {
+                        let feed = if kp.feed.as_deref() == Some("danmaku") {
+                            LogFeed::Danmaku
+                        } else {
+                            LogFeed::History
+                        };
+                        Some(render_node(&nanatype_theme::log_tree(feed), &ctx_kit))
+                    }
+                    _ => None,
+                };
+                let view = render_kit_component(component, &kit_ctx, &kp, kit_slots);
                 if let (Some(cmd), Some(pkg)) = (click_command.clone(), click_pkg.clone()) {
                     widget(Stack::column(0.0).with_layout(|l| {
                         l.pointer_events = Some(PointerEventsSpec::Auto);

@@ -205,7 +205,7 @@ impl PackageManifest {
         if version_tuple(&self.meta.min_app).is_none() {
             return Err(invalid("invalid min_app version"));
         }
-        if self.format != PACKAGE_FORMAT || !crate::is_supported_schema(self.meta.schema) {
+        if self.format != PACKAGE_FORMAT || self.meta.schema != crate::SKIN_SCHEMA {
             return Err(invalid(
                 "unsupported package format/schema; legacy packages must be recreated",
             ));
@@ -1017,7 +1017,7 @@ mod tests {
                     path, PACKAGE_MANIFEST,
                     "oversized payload must never be read"
                 );
-                Ok(b"format=1\nschema=3\nid='large'\nversion='1.0.0'\ncapabilities=['resources']\n".to_vec())
+                Ok(b"format=1\nschema=4\nid='large'\nversion='1.0.0'\ncapabilities=['resources']\n".to_vec())
             }
             fn file_len(&self, path: &str) -> Result<u64, FileError> {
                 Ok(if path == PACKAGE_MANIFEST {
@@ -1039,7 +1039,7 @@ mod tests {
 
     #[test]
     fn unknown_manifest_keys_are_rejected() {
-        let valid = "format=1\nschema=3\nid='x'\nversion='1.0.0'\ncapabilities=['resources']\n";
+        let valid = "format=1\nschema=4\nid='x'\nversion='1.0.0'\ncapabilities=['resources']\n";
         assert!(PackageManifest::parse(valid).is_ok());
         for typo in [
             "licenced_to='Someone'",
@@ -1197,7 +1197,7 @@ defineMeta({
         let bundle = crate::load_templates_bundle(&files).unwrap();
         assert!(bundle.templates.contains_key("user.mini_player.compact"));
 
-        // Resolves cleanly against any Schema 3 built-in skin using that skin's DesignSystem
+        // Resolves cleanly against any built-in skin using that skin's DesignSystem
         let registry = SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         let parchment = registry.load("nanatype.parchment").unwrap().skin;
         let resolved = crate::resolve_template(

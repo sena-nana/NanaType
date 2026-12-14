@@ -13,7 +13,7 @@ use nana_ui_devtools::agent::RuntimeAgentSession;
 use nanatype::i18n::Locale;
 use nanatype::{
     clock,
-    ui::{Ui, dialogue, history, shader_effects, sweep},
+    ui::{Ui, dialogue, shader_effects, sweep},
 };
 use nanatype_core::{Cmd, Core};
 use nanatype_theme::SkinRegistry;
@@ -53,8 +53,8 @@ fn doc(ui: Ui, track: usize) -> RuntimeAgentSession {
         .unwrap();
     doc.context_mut()
         .mount_view_root(id, move || match track {
-            0 | 1 => dialogue::display_window(ui).into_any(),
-            _ => history::history_window(ui).into_any(),
+            0 | 1 => nanatype::ui::scene::display_window(ui).into_any(),
+            _ => nanatype::ui::scene::history_window(ui).into_any(),
         })
         .unwrap();
     RuntimeAgentSession::new(doc, 960, 540).unwrap()

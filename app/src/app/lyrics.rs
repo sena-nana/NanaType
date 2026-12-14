@@ -12,7 +12,7 @@ use nanatype_model::{
     Document, Entrance, EntranceKind, Inline, Paragraph, Rgba8, Size, Speaker, Style, TextRun,
 };
 use nanatype_settings::{
-    LyricsDisplayMode, LyricsInterludeBehavior, LyricsNoLyricsBehavior, LyricsRevealMode,
+    LyricsInterludeBehavior, LyricsNoLyricsBehavior, LyricsRevealMode,
     LyricsSecondaryLine, LyricsSettings, Settings,
 };
 
@@ -543,7 +543,9 @@ impl App {
             RenderContent::Empty
         };
 
-        if cfg.display_mode == LyricsDisplayMode::NowPlaying
+        // The now-playing card draws a progress bar that moves while a track plays.
+        if self.settings.overlays.lyrics.template.as_deref()
+            == Some(nanatype_theme::TEMPLATE_NOW_PLAYING)
             && !hidden_by_state
             && snap.timeline.status == PlaybackState::Playing
             && snap.track.is_some()

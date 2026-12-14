@@ -198,9 +198,6 @@ pub struct General {
     pub input_mode: InputMode,
     /// What happens when closing the main input window (`X`).
     pub close_action: CloseAction,
-    /// Retired for the main Input window (IM composer always uses plain chat
-    /// typography); retained for config file backward compatibility.
-    pub input_skin_preview: bool,
     /// Opacity of the summon hotkey's one-line quick input bar.
     pub quick_opacity: f32,
     /// Opacity of the main input window (`INPUT_OPACITY`).
@@ -228,7 +225,6 @@ impl Default for General {
             input_presence: InputPresence::Resident,
             input_mode: InputMode::Compose,
             close_action: CloseAction::default(),
-            input_skin_preview: false,
             quick_opacity: 1.0,
             input_opacity: 1.0,
             input_edge_snap: true,

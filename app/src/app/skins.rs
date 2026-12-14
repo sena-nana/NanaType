@@ -168,27 +168,13 @@ impl App {
         let mut over = TomlTable::new();
         let profile = self.settings.skin.personalizations.get(base).cloned();
         let bake_overrides = base == self.settings.skin.id;
-        let mut legacy = if bake_overrides {
+        let global = if bake_overrides {
             self.settings.skin.overrides.clone()
         } else {
             Default::default()
         };
-        if profile.is_some() {
-            legacy.text_size = None;
-            legacy.text_color = None;
-        }
-        let o = &legacy;
+        let o = &global;
         let mut dialogue = TomlTable::new();
-        let mut text = TomlTable::new();
-        if let Some(c) = o.text_color {
-            text.insert("color".into(), c.to_hex().into());
-        }
-        if let Some(sz) = o.text_size {
-            text.insert("size".into(), f64::from(sz).into());
-        }
-        if !text.is_empty() {
-            dialogue.insert("text".into(), text.into());
-        }
         if let Some(c) = o.box_color {
             let mut b = TomlTable::new();
             b.insert("color".into(), c.to_hex().into());
@@ -207,17 +193,7 @@ impl App {
             ch.insert("accent".into(), c.to_hex().into());
             over.insert("chrome".into(), ch.into());
         }
-        // The overrides are cleared below, so legacy name plate and ornament
-        // settings go with the copy in its profile.
-        let mut profile = profile.or_else(|| {
-            let p = nanatype_settings::SkinPersonalization {
-                name_visible: o.name_visible,
-                name_scale: o.name_scale,
-                decor_scale: o.decor_scale,
-                ..Default::default()
-            };
-            (p != Default::default()).then_some(p)
-        });
+        let mut profile = profile;
         // Param values become the copy's defaults, so the copy carries the
         // look on its own and its profile starts without them.
         if let Some(p) = profile.as_mut().filter(|p| !p.params.is_empty()) {

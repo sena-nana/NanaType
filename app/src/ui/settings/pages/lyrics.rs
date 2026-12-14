@@ -3,7 +3,7 @@ use nana_ui::runtime::TextInput;
 use super::*;
 use crate::msg::LyricsMsg;
 use nanatype_settings::{
-    LyricsDisplayMode, LyricsInterludeBehavior, LyricsNoLyricsBehavior, LyricsProvider,
+    LyricsInterludeBehavior, LyricsNoLyricsBehavior, LyricsProvider,
     LyricsRevealMode, LyricsSecondaryLine, LyricsSingleLineMode,
 };
 
@@ -344,15 +344,6 @@ pub(super) fn lyrics(ui: Ui) -> AnyView {
         ],
     );
 
-    let now_playing_preset_opts = select_keys(
-        ui,
-        &[
-            ("card", "lyrics-now-playing-preset-card"),
-            ("compact", "lyrics-now-playing-preset-compact"),
-            ("vinyl", "lyrics-now-playing-preset-vinyl"),
-        ],
-    );
-
     let single_line_opts = select_keys(
         ui,
         &[
@@ -438,9 +429,8 @@ pub(super) fn lyrics(ui: Ui) -> AnyView {
 
     let skin_override = dynamic(
         move || {
-            let (mode, tmpl, force_uni) = ui.settings.with(|s| {
+            let (tmpl, force_uni) = ui.settings.with(|s| {
                 (
-                    s.lyrics.display_mode,
                     s.overlays.lyrics.template.clone(),
                     s.overlays.lyrics.force_universal_template,
                 )
@@ -449,19 +439,18 @@ pub(super) fn lyrics(ui: Ui) -> AnyView {
                 ui.media.skins.with(|r| Arc::as_ptr(r) as usize),
                 ui.external_templates.with(|e| Arc::as_ptr(e) as usize),
                 ui.skin.with(|sk| Arc::as_ptr(sk) as usize),
-                mode,
                 tmpl,
                 force_uni,
                 ui.locale.get(),
             )
         },
-        move |&(_, _, _, _, _, _, locale)| {
+        move |&(_, _, _, _, _, locale)| {
             let external = ui.external_templates.get_untracked();
             let global_skin = ui.skin.get_untracked();
             let check_for_skin = |sk: &nanatype_theme::Skin| -> Option<String> {
                 let resolved = ui
                     .settings
-                    .with_untracked(|s| crate::canvas::resolve_lyrics_template(s, sk, Some(&*external)));
+                    .with_untracked(|s| crate::canvas::Canvas::Lyrics.template(s, sk, Some(&*external)));
                 let compat = crate::ui::scene::check_skin_template(sk, resolved.spec);
                 crate::ui::scene::format_compat_short(&compat, locale)
             };
@@ -516,7 +505,7 @@ pub(super) fn lyrics(ui: Ui) -> AnyView {
                         };
                         if let Some(sk) = candidate_skin {
                             let resolved = ui.settings.with_untracked(|s| {
-                                crate::canvas::resolve_lyrics_template(s, &sk, Some(&*ext))
+                                crate::canvas::Canvas::Lyrics.template(s, &sk, Some(&*ext))
                             });
                             let compat = crate::ui::scene::check_skin_template(&sk, resolved.spec);
                             if !compat.compatible {
@@ -539,7 +528,7 @@ pub(super) fn lyrics(ui: Ui) -> AnyView {
         let external = ui.external_templates.get();
         let resolved =
             ui.settings
-                .with(|s| crate::canvas::resolve_lyrics_template(s, &skin, Some(&*external)));
+                .with(|s| crate::canvas::Canvas::Lyrics.template(s, &skin, Some(&*external)));
         let compat = crate::ui::scene::check_skin_template(&skin, resolved.spec);
         crate::ui::scene::format_compat_reason(&resolved.id, &compat, locale)
     };
@@ -551,6 +540,19 @@ pub(super) fn lyrics(ui: Ui) -> AnyView {
         })),
         move || lyrics_compat_message().is_some(),
     );
+
+    // Folded away while the window's template declares no params.
+    let lyrics_params_row = shown_if(block(lyrics_template_params(ui)), move || {
+        let skin = ui.lyrics_skin.get();
+        let external = ui.external_templates.get();
+        ui.settings.with(|s| {
+            !crate::canvas::Canvas::Lyrics
+                .template(s, &skin, Some(&*external))
+                .spec
+                .params
+                .is_empty()
+        })
+    });
 
     let appearance_section = section_with(
         ui,
@@ -564,33 +566,23 @@ pub(super) fn lyrics(ui: Ui) -> AnyView {
                     segmented(
                         ui,
                         display_mode_opts,
-                        |s| s.lyrics.display_mode.key().to_owned(),
+                        |s| match s.overlays.lyrics.template.as_deref() {
+                            None | Some("") => "classic".to_owned(),
+                            Some(id) => id.to_owned(),
+                        },
                         |s, v| {
-                            if let Some(m) = LyricsDisplayMode::from_key(v) {
-                                s.lyrics.display_mode = m;
-                                s.overlays.lyrics.template = None;
+                            let template = (v != "classic").then(|| v.to_owned());
+                            if s.overlays.lyrics.template != template {
+                                s.overlays.lyrics.template = template;
+                                // Another template's params mean nothing here.
+                                s.overlays.lyrics.template_params.clear();
                             }
                         },
                     ),
                 ),
                 None,
             ),
-            (
-                row(
-                    ui,
-                    "lyrics-now-playing-preset",
-                    Some("lyrics-now-playing-preset-hint"),
-                    segmented(
-                        ui,
-                        now_playing_preset_opts,
-                        |s| s.lyrics.now_playing_preset.clone(),
-                        |s, v| {
-                            s.lyrics.now_playing_preset = v.to_owned();
-                        },
-                    ),
-                ),
-                None,
-            ),
+            lyrics_params_row,
             (
                 row(
                     ui,
@@ -804,4 +796,45 @@ pub(super) fn lyrics(ui: Ui) -> AnyView {
         sources_section,
         filtering_section,
     ))
+}
+
+/// The params the lyrics window's template declares (its presets included),
+/// rebuilt when the window switches template or skin.
+fn lyrics_template_params(ui: Ui) -> AnyView {
+    dynamic(
+        move || {
+            let (template, force_universal) = ui.settings.with(|s| {
+                (
+                    s.overlays.lyrics.template.clone(),
+                    s.overlays.lyrics.force_universal_template,
+                )
+            });
+            // Pointers, so editing a param (a settings change) keeps the panel.
+            (
+                template,
+                force_universal,
+                ui.lyrics_skin.with(|sk| Arc::as_ptr(sk) as usize),
+                ui.external_templates.with(|e| Arc::as_ptr(e) as usize),
+            )
+        },
+        move |_| {
+            let (skin, external) = nana_ui::runtime::view::untrack(|| {
+                (ui.lyrics_skin.get(), ui.external_templates.get())
+            });
+            let spec = ui.settings.with_untracked(|s| {
+                Arc::new(
+                    crate::canvas::Canvas::Lyrics
+                        .template(s, &skin, Some(&*external))
+                        .spec
+                        .clone(),
+                )
+            });
+            crate::ui::param_controls::overlay_view(
+                *ui,
+                crate::ui::param_controls::OverlayRef::Lyrics,
+                spec,
+            )
+        },
+    )
+    .into_any()
 }

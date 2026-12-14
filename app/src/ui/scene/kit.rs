@@ -22,13 +22,12 @@ use nana_ui_core::{
 use nanatype_model::Rgba8;
 use nanatype_plugins::DrawCommand;
 use nanatype_theme::{
-    ColorRole, DecorLayer, DesignSystem, LogRows, NodeLayout, ProgressVariant, SizeSpec, Skin,
+    ColorRole, DecorLayer, DesignSystem, NodeLayout, ProgressVariant, SizeSpec, Skin,
     SurfaceRole, SurfaceSpec, TextAlign, TextRole, TextStyleSpec, ThemeColor,
 };
 
 use super::super::avatar::{asset_avatar, reactive_picture};
 use super::super::dialogue::{self, DialogueScope, Source as DialogueSource};
-use super::super::history;
 use super::super::shader_effects;
 use super::super::surface::{Surface, apply_text_style};
 use super::super::{Stage, c, tnum};
@@ -326,6 +325,9 @@ pub struct KitSlots {
     pub leading: Option<AnyView>,
     pub trailing: Option<AnyView>,
     pub footer: Option<AnyView>,
+    /// The host's own view of the component, built by the scene renderer from
+    /// the standard part tree (`NanaDialogue`, `NanaLog`).
+    pub host: Option<AnyView>,
 }
 
 impl KitSlots {
@@ -357,6 +359,7 @@ impl KitSlots {
             leading,
             trailing,
             footer,
+            host: None,
         }
     }
 }
@@ -1255,41 +1258,7 @@ pub fn render_nana_dialogue(ctx: &KitContext, props: &KitProps, slots: KitSlots)
         return wrap_bounds(surface_view);
     }
 
-    if let Some(stage) = ctx.stage {
-        let frame = dialogue::dialogue_frame(stage, ctx.dialogue_source, move |scope| {
-            vec![
-                dialogue::dialogue_decor(scope, DecorLayer::Below),
-                dialogue::dialogue_tail(scope, DecorLayer::Below),
-                dialogue::dialogue_shaders(scope, DecorLayer::Below),
-                dialogue::dialogue_surface(
-                    scope,
-                    vec![
-                        dialogue::dialogue_sweep(scope),
-                        dialogue::dialogue_shaders(scope, DecorLayer::Above),
-                        dialogue::dialogue_content(
-                            scope,
-                            vec![
-                                dialogue::dialogue_nameplate(
-                                    scope,
-                                    nanatype_theme::NameplatePlacement::ColumnStart,
-                                ),
-                                dialogue::dialogue_reply(scope),
-                                dialogue::dialogue_text(scope),
-                                dialogue::dialogue_nameplate(
-                                    scope,
-                                    nanatype_theme::NameplatePlacement::ColumnEnd,
-                                ),
-                            ],
-                        ),
-                    ],
-                ),
-                dialogue::dialogue_tail(scope, DecorLayer::Above),
-                dialogue::dialogue_decor(scope, DecorLayer::Above),
-                dialogue::dialogue_portrait(scope),
-                dialogue::dialogue_nameplate(scope, nanatype_theme::NameplatePlacement::Anchored),
-                dialogue::dialogue_continue(scope),
-            ]
-        });
+    if let Some(frame) = slots.host {
         let has_extra =
             slots.title.is_some() || !slots.default.is_empty() || !slots.decor.is_empty();
         if !has_extra {
@@ -1577,26 +1546,7 @@ impl Painter for KitCanvasPainter {
 /// [`history`] module (`log_frame` / `log_panel` / `log_list` / `log_search`).
 pub fn render_nana_log(ctx: &KitContext, props: &KitProps, slots: KitSlots) -> AnyView {
     let nl = props.layout.clone();
-    if let Some(stage) = ctx.stage {
-        let log_stage = if matches!(props.feed.as_deref(), Some("danmaku")) {
-            stage.danmaku_log()
-        } else {
-            stage
-        };
-        let frame = history::log_frame(log_stage, move |scope| {
-            vec![
-                history::log_panel(
-                    scope,
-                    vec![
-                        history::log_decor(scope, DecorLayer::Below),
-                        history::log_title(scope),
-                        history::log_list(scope, Arc::new(LogRows::default())),
-                        history::log_decor(scope, DecorLayer::Above),
-                    ],
-                ),
-                history::log_search(scope),
-            ]
-        });
+    if let Some(frame) = slots.host {
         if nl == NodeLayout::default() && props.id.is_none() {
             return frame;
         }

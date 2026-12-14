@@ -6,7 +6,7 @@ mod common;
 
 use nana_ui_devtools::agent::AgentSession;
 use nanatype::i18n::Locale;
-use nanatype::ui::{Ui, dialogue, pipeline, sweep};
+use nanatype::ui::{Ui, pipeline, sweep};
 use nanatype_core::{Cmd, Core};
 use nanatype_settings::Settings;
 use std::{
@@ -100,7 +100,7 @@ fn stroke_maps_build_in_the_background_and_keep_the_reveal_clock() {
     );
     ui.display.set(Arc::new(core.display().clone()));
     let mut session =
-        common::session().mount_at(base, 932, 272, move || dialogue::display_window(ui));
+        common::session().mount_at(base, 932, 272, move || nanatype::ui::scene::display_window(ui));
     session.set_gpu_renderers(sweep::renderers());
     session.set_clear(Some([0.; 4]));
     let builds = pipeline::builds();

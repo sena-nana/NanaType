@@ -11,7 +11,7 @@ use nana_ui_platform::{
 };
 use nanatype::assets::base64;
 use nanatype::host::test_support::{
-    EditorClipboard, fence_speech_composition, input_key, key_may_edit_draft, mount_editor_menu,
+    fence_speech_composition, input_key, key_may_edit_draft, mount_editor_menu,
     sync_editor,
 };
 use nanatype::msg::{EditorMsg, HostMsg, Msg, SpeechMsg, Tool, WindowMsg};

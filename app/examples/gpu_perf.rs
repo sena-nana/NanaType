@@ -12,7 +12,7 @@ use nana_ui_devtools::agent::RuntimeAgentSession;
 use nanatype::i18n::Locale;
 use nanatype::{
     clock,
-    ui::{Ui, danmaku, dialogue, history},
+    ui::{Ui, danmaku, dialogue},
 };
 use nanatype_core::{Cmd, Core};
 use nanatype_settings::Settings;
@@ -125,9 +125,9 @@ fn session(registry: &SkinRegistry, name: &'static str, track: usize) -> (Ui, Ru
             } else if name == "chat_1000" {
                 danmaku::chat_panel(ui).into_any()
             } else if track == 2 {
-                history::history_window(ui).into_any()
+                nanatype::ui::scene::history_window(ui).into_any()
             } else {
-                dialogue::display_window(ui).into_any()
+                nanatype::ui::scene::display_window(ui).into_any()
             }
         });
         let mut session = RuntimeAgentSession::new(doc, 960, 540).unwrap();

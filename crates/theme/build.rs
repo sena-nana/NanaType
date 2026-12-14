@@ -12,7 +12,6 @@ use std::fmt::Write as _;
 use std::path::Path;
 use std::{env, fs};
 
-mod build_templates;
 
 /// `builtin/<this>` is `registry::DEFAULT_SKIN` (a test checks the id).
 const DEFAULT_SKIN_DIR: &str = "halo";
@@ -20,7 +19,6 @@ const DEFAULT_SKIN_DIR: &str = "halo";
 fn main() {
     let root = env::var("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR");
     let root = Path::new(&root);
-    let out_dir = Path::new(&env::var("OUT_DIR").expect("cargo sets OUT_DIR")).to_path_buf();
     println!("cargo:rerun-if-env-changed=NANATYPE_REQUIRE_RESOURCES");
     if env::var("NANATYPE_REQUIRE_RESOURCES").as_deref() != Ok("1") {
         for (name, dir) in [
@@ -31,7 +29,6 @@ fn main() {
         }
     }
     embed_default_skin(&root.join("builtin").join(DEFAULT_SKIN_DIR));
-    build_templates::generate_builtin_templates(&root.join("templates"), &out_dir);
 }
 
 fn embed_default_skin(dir: &Path) {

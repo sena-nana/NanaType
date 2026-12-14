@@ -41,7 +41,7 @@ pub fn capture(scene: &Scene, out: &std::path::Path, ih: u32) {
         theme.clone(),
         |doc, id| {
             doc.context_mut()
-                .mount_view_root(id, move || history::history_window(ui))
+                .mount_view_root(id, move || nanatype::ui::scene::history_window(ui))
                 .unwrap();
         },
     );

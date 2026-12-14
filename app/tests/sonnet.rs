@@ -64,7 +64,7 @@ fn sonnet_renders_finite_glyph_light_and_synchronized_retirement() {
         );
         ui.display.set(Arc::new(core.display().clone()));
         let mut session =
-            common::session().mount_at(base, width, height, move || dialogue::display_window(ui));
+            common::session().mount_at(base, width, height, move || nanatype::ui::scene::display_window(ui));
         session.set_gpu_renderers(sweep::renderers());
         session.set_clear(Some([0.; 4]));
         let mut entry = Vec::new();
@@ -223,7 +223,7 @@ fn sonnet_scrolling_reuses_glyph_masks_and_layout_during_retirement() {
     core.handle(Cmd::Skip, 100_001);
     ui.display.set(Arc::new(core.display().clone()));
     let mut session =
-        common::session().mount_at(100_001, 992, 222, move || dialogue::display_window(ui));
+        common::session().mount_at(100_001, 992, 222, move || nanatype::ui::scene::display_window(ui));
     session.set_gpu_renderers(sweep::renderers());
     frame(&mut session, ui, 101_000, 999, "scroll-skipped", CAPTURES);
     assert!(

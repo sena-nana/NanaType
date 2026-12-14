@@ -382,7 +382,7 @@ fn shader_packages_roundtrip_and_inherit_validated_program_bytes() {
     ] {
         let id = format!("nanatype.{name}");
         let original = registry.load(&id).unwrap();
-        assert_eq!(original.skin.meta.schema, SKIN_SCHEMA_V4);
+        assert_eq!(original.skin.meta.schema, SKIN_SCHEMA);
         let expected_programs =
             3 + usize::from(original.skin.shaders.contains_key("single_line_print"));
         assert_eq!(
@@ -527,7 +527,7 @@ fn shader_packages_roundtrip_and_inherit_validated_program_bytes() {
         .len();
     write_skin(
         &tmp.path().join("skins/my.merge"),
-        "[meta]\nschema=3\nid='my.merge'\nbase='nanatype.night'\n[dialogue]\nshader_effects=[{shader='extra',target='background'}]\n[shaders.extra]\nsource='extra.wgsl'\n",
+        "[meta]\nschema=4\nid='my.merge'\nbase='nanatype.night'\n[dialogue]\nshader_effects=[{shader='extra',target='background'}]\n[shaders.extra]\nsource='extra.wgsl'\n",
         &[(
             "extra.wgsl",
             b"fn effect(i:EffectInput)->vec4<f32>{return vec4(i.accent.rgb,.1);}".to_vec(),
@@ -569,7 +569,7 @@ fn classic_artwork_exports_its_complete_static_fallback_and_keeps_special_layout
         let id = format!("nanatype.{name}");
         let original = registry.load(&id).unwrap();
         let skin = &original.skin;
-        assert!(is_supported_schema(skin.meta.schema), "{name}");
+        assert_eq!(skin.meta.schema, SKIN_SCHEMA, "{name}");
         let animated = [
             "night", "rpg", "bubble", "livechat", "terminal", "pixel", "sakura",
         ]
@@ -690,9 +690,9 @@ fn classic_artwork_exports_its_complete_static_fallback_and_keeps_special_layout
 fn shader_manifests_fail_closed_on_schema_resources_and_limits() {
     let tmp = tempfile::tempdir().unwrap();
     let shader = b"fn effect(i:EffectInput)->vec4<f32>{return vec4(0.);}".to_vec();
-    let good = "[meta]\nschema=3\nid='shader-test'\n[shaders.test]\nsource='effect.wgsl'\n[[dialogue.shader_effects]]\nshader='test'\n";
+    let good = "[meta]\nschema=4\nid='shader-test'\n[shaders.test]\nsource='effect.wgsl'\n[[dialogue.shader_effects]]\nshader='test'\n";
     for manifest in [
-        good.replace("schema=3", "schema=1"),
+        good.replace("schema=4", "schema=1"),
         good.replace("effect.wgsl", "../effect.wgsl"),
         good.replace("effect.wgsl", "missing.wgsl"),
         good.replace(
@@ -728,7 +728,7 @@ fn shader_manifests_fail_closed_on_schema_resources_and_limits() {
 fn shaders_declare_when_they_move() {
     let tmp = tempfile::tempdir().unwrap();
     let still = b"fn effect(i:EffectInput)->vec4<f32>{return vec4(i.line_age);}".to_vec();
-    let good = "[meta]\nschema=3\nid='active-test'\n[shaders.test]\nsource='effect.wgsl'\n[[dialogue.shader_effects]]\nshader='test'\n";
+    let good = "[meta]\nschema=4\nid='active-test'\n[shaders.test]\nsource='effect.wgsl'\n[[dialogue.shader_effects]]\nshader='test'\n";
     let with = |fields: &str| good.replace("source=", &format!("{fields}\nsource="));
     for bad in [
         "active=['sometimes']",
@@ -2667,7 +2667,7 @@ defineParams({
         "unexpected warnings on Schema 4 skin: {:?}",
         loaded.warnings
     );
-    assert_eq!(loaded.skin.meta.schema, SKIN_SCHEMA_V4);
+    assert_eq!(loaded.skin.meta.schema, SKIN_SCHEMA);
     let resolved = resolve_template(TEMPLATE_NOW_PLAYING, &loaded.skin, None).unwrap();
     assert!(resolved.from_skin_override);
     assert_eq!(
@@ -2683,8 +2683,8 @@ defineParams({
 }
 
 #[test]
-fn schema_version_bounds_accept_3_and_4_reject_2_and_5() {
-    for (schema, ok) in [(2, false), (3, true), (4, true), (5, false)] {
+fn only_schema_4_loads() {
+    for (schema, ok) in [(3, false), (4, true), (5, false)] {
         let dir = tempfile::tempdir().unwrap();
         let pkg = format!(
             "format = 1\nschema = {schema}\nid = \"user.schema_{schema}\"\nversion = \"1.0.0\"\ncapabilities = [\"skin\"]\n"
@@ -2780,7 +2780,7 @@ fn flagship_builtins_use_schema4_design_system_and_now_playing_template() {
     for id in ["nanatype.halo", "nanatype.night", "nanatype.parchment"] {
         let loaded = registry.load(id).unwrap();
         let skin = &loaded.skin;
-        assert_eq!(skin.meta.schema, SKIN_SCHEMA_V4, "{id}");
+        assert_eq!(skin.meta.schema, SKIN_SCHEMA, "{id}");
         assert!(skin.design_system.is_some(), "{id} missing design_system");
         let resolved = crate::resolve_template(crate::TEMPLATE_NOW_PLAYING, skin, None).unwrap();
         if id == "nanatype.halo" {

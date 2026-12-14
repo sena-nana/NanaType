@@ -374,7 +374,7 @@ impl Host {
         let context = doc.context_mut();
         crate::apply_locale(context, ui.locale.get_untracked());
         context
-            .mount_view_root(doc_id, move || dialogue::custom_overlay_window(ui, custom_id))
+            .mount_view_root(doc_id, move || crate::ui::scene::custom_overlay_window(ui, custom_id))
             .map_err(|e| e.to_string())?;
         self.theme_env.invalidate_doc_env(id);
         self.docs.insert(id, doc);
@@ -393,22 +393,22 @@ impl Host {
         match kind {
             WindowKind::Display => {
                 context
-                    .mount_view_root(doc_id, move || dialogue::display_window(ui))
+                    .mount_view_root(doc_id, move || crate::ui::scene::display_window(ui))
                     .map_err(err)?;
             }
             WindowKind::Lyrics => {
                 context
-                    .mount_view_root(doc_id, move || dialogue::lyrics_window(ui))
+                    .mount_view_root(doc_id, move || crate::ui::scene::lyrics_window(ui))
                     .map_err(err)?;
             }
             WindowKind::History => {
                 context
-                    .mount_view_root(doc_id, move || history::history_window(ui))
+                    .mount_view_root(doc_id, move || crate::ui::scene::history_window(ui))
                     .map_err(err)?;
             }
             WindowKind::Danmaku => {
                 context
-                    .mount_view_root(doc_id, move || history::danmaku_window(ui))
+                    .mount_view_root(doc_id, move || crate::ui::scene::danmaku_window(ui))
                     .map_err(err)?;
             }
             WindowKind::Script => {

@@ -226,7 +226,7 @@ mod tests {
             std::fs::write(
                 root.join("package.toml"),
                 format!(
-                    "format = 1\nschema = 3\nid = \"{id}\"\nversion = \"1.0.0\"\nmin_app = \"0.1.0\"\ncapabilities = [\"sounds\"]\n\n[name]\nen-US = \"Clicks\"\n"
+                    "format = 1\nschema = 4\nid = \"{id}\"\nversion = \"1.0.0\"\nmin_app = \"0.1.0\"\ncapabilities = [\"sounds\"]\n\n[name]\nen-US = \"Clicks\"\n"
                 ),
             )
             .unwrap();

@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use nana_ui::runtime::view::IntoView;
 use nanatype::i18n::Locale;
-use nanatype::ui::{Ui, history};
+use nanatype::ui::Ui;
 use nanatype_core::HistoryRow;
 use nanatype_model::{
     ChatRef, ChatUser, Document, EventInfo, EventKind, HistoryItem, SourceId, SourceKind,
@@ -98,7 +98,7 @@ fn every_builtin_message_log_renders_its_rows() {
             ui.now.set(1_700_000_100_000);
             let mut session = common::session()
                 .themed(false)
-                .mount(w, 720, move || history::history_window(ui).into_any());
+                .mount(w, 720, move || nanatype::ui::scene::history_window(ui).into_any());
             session.set_gpu_renderers(nanatype::ui::sweep::renderers());
             session.flush().unwrap();
             let (size, rgba) = session.screenshot_rgba().unwrap();
@@ -139,7 +139,7 @@ fn a_skins_row_tree_decides_what_each_row_shows() {
         ui.now.set(1_700_000_100_000);
         let mut session = common::session()
             .themed(false)
-            .mount(420, 720, move || history::history_window(ui).into_any());
+            .mount(420, 720, move || nanatype::ui::scene::history_window(ui).into_any());
         session.flush().unwrap();
         session
             .accessibility_dump()

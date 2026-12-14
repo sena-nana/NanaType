@@ -75,7 +75,7 @@ Syphon は nanalive-spout リポジトリの `nanalive-syphon` をプログラ�
 | `crates/markup` | マークアップ言語の解析とシリアライズ、テンプレート |
 | `crates/playback` | 表示タイムライン、プレイヤーの状態機械、ミラーの差分、キュー |
 | `crates/theme` | スキンパッケージ：マニフェスト、継承、検証、インストールとエクスポート |
-| `crates/settings` | 設定の構造、バージョン移行、アトミックな書き込み、ウィンドウ位置 |
+| `crates/settings` | 設定の構造、スキーマ判定、アトミックな書き込み、ウィンドウ位置 |
 | `crates/audio` | デコード、ミキシング、サンプル単位のスケジューリング |
 | `crates/bridge` | VTube Studio、OSC、WebSocket |
 | `crates/twitch` | Twitch IRC の匿名受信、デバイスコードによるログインと Helix 送信 |

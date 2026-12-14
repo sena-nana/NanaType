@@ -181,27 +181,17 @@ impl SkinPersonalization {
     }
 }
 
+/// What the user sets over every skin. What they set for one skin is its
+/// [`SkinPersonalization`].
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SkinOverrides {
-    pub text_color: Option<Rgba8>,
     pub name_color: Option<Rgba8>,
     pub box_color: Option<Rgba8>,
     pub accent: Option<Rgba8>,
-    pub text_size: Option<f32>,
-    pub region: Option<[f32; 2]>,
     pub overflow: Option<Overflow>,
     /// In page mode, turn a full page on its own after this many ms.
     pub overflow_auto_ms: Option<u32>,
-    /// Legacy: whether the name plate shows, for skins without a profile.
-    /// Each skin's profile keeps its own ([`SkinPersonalization::name_visible`]).
-    pub name_visible: Option<bool>,
-    /// Legacy: the name plate's scale, for skins without a profile
-    /// ([`SkinPersonalization::name_scale`]).
-    pub name_scale: Option<f32>,
-    /// Legacy: the ornaments' scale, for skins without a profile
-    /// ([`SkinPersonalization::decor_scale`]).
-    pub decor_scale: Option<f32>,
 }
 
 impl SkinOverrides {
@@ -253,14 +243,11 @@ impl SkinSettings {
             self.frame_rate = SKIN_FRAME_RATES[0];
             dirty = true;
         }
-        clamp_f32_opt(&mut self.overrides.text_size, 28.0, 8.0, 200.0, &mut dirty);
         if self.overrides.overflow == Some(Overflow::Ticker) {
             self.single_line = true;
             self.overrides.overflow = None;
             dirty = true;
         }
-        sanitize_part_scale(&mut self.overrides.name_scale, &mut dirty);
-        sanitize_part_scale(&mut self.overrides.decor_scale, &mut dirty);
         for profile in self.personalizations.values_mut() {
             dirty |= profile.sanitize();
         }

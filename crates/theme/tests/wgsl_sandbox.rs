@@ -419,7 +419,7 @@ fn package(shaders: &[(&str, &str)]) -> tempfile::TempDir {
         dir.path().join("package.toml"),
         r#"format = 1
 capabilities = ["skin"]
-schema = 3
+schema = 4
 id = "test.hostile"
 version = "1.0.0"
 name = { "en-US" = "Hostile" }

@@ -9,7 +9,7 @@
 A package's identity comes from `package.toml`, styling from `skin.toml` (Schema 4 DesignSystem + Skin Kit v1), and templates/scripts from `templates/*.vue`. `capabilities` can combine `skin`, `template`, `script`, `resources`, and `sounds` ([sound packs](../skins.md#sound-packs)).
 
 - Built-in skins and user packages share the exact same format and strict validation rules.
-- The current format is `format = 1`, `schema = 4` (external `schema = 3` skin packages remain readable via `lower_design_system`).
+- The current format is `format = 1`, `schema = 4`.
 - Skin IDs only drive selection, indexing, and dependency resolution — never conditional rendering logic. Templates must declare standard **Skin Kit v1** components (`<NanaFrame>` .. `<NanaCanvas>`), and preflight checks strictly verify `template.used_components ⊆ skin.provided_components` (zero silent fallback).
 
 ## Vue SFC API
