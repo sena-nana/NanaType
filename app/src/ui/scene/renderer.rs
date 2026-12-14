@@ -21,7 +21,7 @@ use nanatype_model::{Document, ParamValue, Rgba8};
 use nanatype_theme::{
     AxisAlign, BindingNamespace, Condition, DesignSystem, ImageFit, ImageSource, JustifyContent,
     KitPropValue, ListDirection, LogFeed, NodeLayout, PositionMode, ProgressVariant, SizeSpec,
-    Skin, SurfaceRole, SurfaceSpec, TemplateNode, TemplateSpec, TextPart, TextStyleSpec,
+    Skin, SurfaceRole, SurfaceSpec, TemplateFit, TemplateNode, TemplateSpec, TextPart, TextStyleSpec,
     ThemeColor, place, resolve_base_kit_component,
 };
 
@@ -325,9 +325,9 @@ pub fn render_scene(mut input: SceneInput) -> AnyView {
         }),
     );
 
-    outer
-        .children(
-            dynamic(
+    let fit = input.template.fit;
+    let design_h = input.template.default_size[1].max(1.0);
+    let content = dynamic(
                 move || {
                     let s = size_sig.get();
                     let sl = single_sig.get();
@@ -352,8 +352,42 @@ pub fn render_scene(mut input: SceneInput) -> AnyView {
                     render_node(root, &ctx)
                 },
             )
-            .into_any(),
-        )
+            .into_any();
+    let content = match fit {
+        TemplateFit::Reflow => content,
+        TemplateFit::Scale => fit_to_height(content, size_sig, overscan, design_h),
+    };
+    outer.children(content).into_any()
+}
+
+/// Lay `content` out at the template's designed height and scale it down with
+/// the window's height, so a fixed composition (a card with cover art) keeps
+/// its proportions in a shorter window instead of spilling out of its frame.
+/// Windows at or above the designed height lay out at their own size.
+fn fit_to_height(
+    content: AnyView,
+    size: Signal<[f32; 2]>,
+    overscan: f32,
+    design_h: f32,
+) -> AnyView {
+    widget(Stack::column(0.0))
+        .bind(move |st: &mut Stack| {
+            let [w, h] = size.get();
+            let inner_w = (w - overscan * 2.0).max(1.0);
+            let inner_h = (h - overscan * 2.0).max(1.0);
+            let scale = (inner_h / design_h).clamp(0.25, 1.0);
+            let l = st.layout_mut();
+            l.flex_shrink = Some(0.0);
+            l.width = Some(LengthSpec::Px(inner_w / scale));
+            l.height = Some(LengthSpec::Px(inner_h / scale));
+            l.transforms.transform =
+                (scale < 1.0).then(|| super::super::surface::affine(0.0, 0.0, 0.0, scale));
+            l.transforms.origin = Some(nana_ui_core::TransformOrigin {
+                x: LengthSpec::Px(0.0),
+                y: LengthSpec::Px(0.0),
+            });
+        })
+        .children(content)
         .into_any()
 }
 

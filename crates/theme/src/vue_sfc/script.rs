@@ -71,6 +71,7 @@ pub struct ScriptAnalysis {
     pub default_size: Option<[f32; 2]>,
     pub overscan: Option<f32>,
     pub supports_vertical: Option<bool>,
+    pub fit: Option<crate::TemplateFit>,
     pub params: BTreeMap<String, ParamSpec>,
     pub param_groups: BTreeMap<String, ParamGroup>,
     pub presets: BTreeMap<String, PresetSpec>,
@@ -86,6 +87,7 @@ impl Default for ScriptAnalysis {
             default_size: None,
             overscan: None,
             supports_vertical: None,
+            fit: None,
             params: BTreeMap::new(),
             param_groups: BTreeMap::new(),
             presets: BTreeMap::new(),
@@ -484,6 +486,15 @@ fn apply_macro_value(
                             offset,
                             "script.defineMeta.supports_vertical",
                             "`supports_vertical` must be a boolean",
+                        )),
+                    },
+                    "fit" => match v.as_str().and_then(crate::TemplateFit::parse) {
+                        Some(f) => analysis.fit = Some(f),
+                        None => diags.push(map.error(
+                            full_source,
+                            offset,
+                            "script.defineMeta.fit",
+                            "`fit` must be \"reflow\" or \"scale\"",
                         )),
                     },
                     other => diags.push(map.error(

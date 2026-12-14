@@ -766,3 +766,20 @@ defineMeta({ name: { "en-US": "Extras" }, default_size: [320, 120] });
         assert!(errs.iter().any(|e| e.message.contains(needle)), "{needle}: {errs:?}");
     }
 }
+
+#[test]
+fn define_meta_fit_defaults_to_reflow_and_accepts_scale() {
+    use crate::TemplateFit;
+
+    let plain = "<script setup>\ndefineMeta({ name: \"Card\" });\n</script>\n<template><Box /></template>";
+    let spec = compile_sfc("plain.vue", plain).unwrap().spec;
+    assert_eq!(spec.fit, TemplateFit::Reflow);
+
+    let scaled = "<script setup>\ndefineMeta({ name: \"Card\", fit: \"scale\" });\n</script>\n<template><Box /></template>";
+    let spec = compile_sfc("scaled.vue", scaled).unwrap().spec;
+    assert_eq!(spec.fit, TemplateFit::Scale);
+
+    let bad = "<script setup>\ndefineMeta({ name: \"Card\", fit: \"stretch\" });\n</script>\n<template><Box /></template>";
+    let errs = compile_sfc("bad.vue", bad).unwrap_err();
+    assert!(errs.iter().any(|d| d.field == "script.defineMeta.fit"));
+}

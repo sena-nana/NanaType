@@ -178,6 +178,7 @@ pub fn compile_template(
         default_size: script.default_size.unwrap_or([480.0, 140.0]),
         overscan: script.overscan.unwrap_or(12.0),
         supports_vertical: script.supports_vertical.unwrap_or(false),
+        fit: script.fit.unwrap_or_default(),
         params: script.params.clone(),
         param_groups: script.param_groups.clone(),
         presets: script.presets.clone(),

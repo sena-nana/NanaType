@@ -7,6 +7,7 @@ defineMeta({
   },
   default_size: [460, 128],
   overscan: 8,
+  fit: "scale",
   supports_vertical: false,
 });
 

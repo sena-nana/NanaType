@@ -71,7 +71,7 @@ pub use template::{
     TEMPLATE_VOTE, TEMPLATE_CAPTIONS, TEMPLATE_CLOCK, TEMPLATE_COUNTDOWN, TEMPLATE_COUNTER,
     TEMPLATE_SUPPORTERS, TEMPLATE_TICKER, TEMPLATE_TODO, ListDirection, LogFeed,
     LogField, LogRows, LogSection, NameplatePlacement, dialogue_tree, log_tree,
-    TemplateBreakpointRule, TemplateBundle, TemplateNode, TemplateResponsive, TemplateSpec,
+    TemplateBreakpointRule, TemplateBundle, TemplateFit, TemplateNode, TemplateResponsive, TemplateSpec,
     TextPart, TextTemplate, ValueFormatter, builtin_templates, host_binding_kind,
     load_templates_bundle, resolve_template, validate_template,
 };

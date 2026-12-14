@@ -8,6 +8,7 @@ defineMeta({
   overrides: "nanatype.now_playing",
   default_size: [460, 128],
   overscan: 10,
+  fit: "scale",
 });
 
 defineParams({
@@ -107,7 +108,8 @@ definePresets({
 .night-np-card {
   width: fill;
   height: fill;
-  padding: 10px 14px;
+  /* Clear of the neon tube the frame draws about 10 px in from its edge. */
+  padding: 18px 24px;
 }
 .night-np-stack {
   width: fill;
@@ -118,8 +120,8 @@ definePresets({
   flex-grow: 1;
 }
 .night-np-cover {
-  width: 76px;
-  height: 76px;
+  width: 60px;
+  height: 60px;
 }
 .night-np-meta {
   width: fill;

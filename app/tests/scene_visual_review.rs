@@ -46,6 +46,8 @@ const SCALE: f32 = 2.0;
 const GALLERY_ENV: &str = "NANATYPE_SKIN_GALLERY_DIR";
 /// Comma-separated skin id suffixes to restrict the all-skins test to.
 const GALLERY_ONLY_ENV: &str = "NANATYPE_SKIN_GALLERY_ONLY";
+/// Window size relative to each template's natural size (default 1).
+const GALLERY_SCALE_ENV: &str = "NANATYPE_SKIN_GALLERY_SCALE";
 
 fn generate_cover_png(dir: &Path) -> (String, Vec<u8>) {
     let side = 256u32;
@@ -1965,6 +1967,11 @@ fn every_builtin_skin_renders_compatible_vue_templates_across_all_kit_components
     let mut rendered_pairs = 0usize;
 
     let only = std::env::var(GALLERY_ONLY_ENV).ok();
+    let gallery_scale = std::env::var(GALLERY_SCALE_ENV)
+        .ok()
+        .and_then(|v| v.parse::<f32>().ok())
+        .filter(|v| *v > 0.0)
+        .unwrap_or(1.0);
     for entry in entries {
         if let Some(only) = &only
             && !only.split(',').any(|s| entry.id.ends_with(s.trim()))
@@ -1992,7 +1999,7 @@ fn every_builtin_skin_renders_compatible_vue_templates_across_all_kit_components
             rendered_pairs += 1;
 
             let (size, rgba, _) =
-                render_skin_template(&skin, &urls, tmpl_id, &resolved.spec, &fx, 1.0);
+                render_skin_template(&skin, &urls, tmpl_id, &resolved.spec, &fx, gallery_scale);
             if let Ok(dir) = std::env::var(GALLERY_ENV) {
                 let dir = std::path::Path::new(&dir);
                 std::fs::create_dir_all(dir).unwrap();
@@ -2102,9 +2109,10 @@ fn without_surface_shaders(skin: &Skin) -> Skin {
 /// (below the content, opacity < 0.5) are allowed behind text.
 ///
 /// Windows are checked at 0.8x, 1x and 1.4x their natural size. Content that
-/// spills past the frame, and overlaps in windows smaller than the
-/// template's natural size, are printed (OVERFLOW, CRAMPED) but do not fail:
-/// they come from fixed-size template content, not from decor.
+/// spills past the frame (OVERFLOW) and overlaps in windows smaller than the
+/// template's natural size (CRAMPED) are listed apart from decor overlaps;
+/// all of them fail. Fixed compositions declare `fit: "scale"` so they
+/// shrink with the window instead.
 ///
 /// `NANATYPE_SKIN_GALLERY_ONLY` limits the skins; `NANATYPE_DECOR_OVERLAP_DIR`
 /// writes each offending frame with the overlap marked in red.
@@ -2271,5 +2279,11 @@ fn skin_decor_never_paints_over_template_text() {
     for f in &findings {
         println!("OVERLAP {f}");
     }
-    assert!(findings.is_empty(), "{} decorations paint over text", findings.len());
+    assert!(
+        findings.is_empty() && cramped.is_empty() && overflows.is_empty(),
+        "{} decor overlaps, {} in shrunk windows, {} content overflows",
+        findings.len(),
+        cramped.len(),
+        overflows.len()
+    );
 }

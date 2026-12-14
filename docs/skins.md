@@ -953,7 +953,7 @@ padding = [4.0, 12.0, 8.0, 0.0]
 
 组件会让内容自动避开装饰：每个前景装饰从所在边向内伸进多少（贴边装饰为 `offset` 加尺寸，内框线为 `inset` 加线宽，角上的记号只计较深的一条边），内容内边距就至少留出这么多再加 3 像素，窗口怎么缩放都不会压到内容。下方图层里不透明度低于 0.5 的底纹本就画在内容后面，不参与计算；按百分比定尺寸的方向也不参与。内置模板的内边距为 9–18 像素，所以内置皮肤的装饰向内都不超过 11 像素，避免挤小内容区。不透明度对图片装饰同样生效。
 
-`app/tests/scene_visual_review.rs` 的 `skin_decor_never_paints_over_template_text` 把每个皮肤、每个模板按 0.8、1、1.4 倍尺寸各画两遍（装饰可见与隐形），逐个比对文字、头像、进度条等内容被装饰覆盖的像素；设 `NANATYPE_DECOR_OVERLAP_DIR` 会把有问题的画面标红输出。窗口小于模板原始尺寸时，固定尺寸的内容（封面、头像）本身就放不下，这类情况只打印不判失败。
+`app/tests/scene_visual_review.rs` 的 `skin_decor_never_paints_over_template_text` 把每个皮肤、每个模板按 0.8、1、1.4 倍尺寸各画两遍（装饰可见与隐形），逐个比对文字、头像、进度条等内容被装饰覆盖的像素；设 `NANATYPE_DECOR_OVERLAP_DIR` 会把有问题的画面标红输出。内容溢出窗口框、或窗口缩小后装饰压到内容，也都判为失败。
 
 以下内容只属于展示框，不会出现在其他窗口：
 
@@ -962,7 +962,7 @@ padding = [4.0, 12.0, 8.0, 0.0]
 
 ### Vue SFC 场景模板（`templates/*.vue`）
 
-皮肤包或独立模板包（`capabilities = ["template"]`）均以 `templates/<name>.vue` 单文件组件编写模板：`<script setup>` 通过 `defineMeta`、`defineParams`、`definePresets` 声明元数据与参数，`<template>` 使用 `<NanaFrame>`、`<NanaPanel>`、`<NanaHeader>`、`<Col>`、`<Row>`、`<Text>`、`<Img>`、`v-if` / `v-for` 与 `{{ expr }}` 绑定，`defineMeta({ overrides: "nanatype.now_playing" })` 可覆写内置标准模板（皮肤覆写需包含原模板全部必需参数），`<style scoped>` 声明布局与排版规则。
+皮肤包或独立模板包（`capabilities = ["template"]`）均以 `templates/<name>.vue` 单文件组件编写模板：`<script setup>` 通过 `defineMeta`、`defineParams`、`definePresets` 声明元数据与参数，`<template>` 使用 `<NanaFrame>`、`<NanaPanel>`、`<NanaHeader>`、`<Col>`、`<Row>`、`<Text>`、`<Img>`、`v-if` / `v-for` 与 `{{ expr }}` 绑定，`defineMeta({ fit: "scale" })` 让模板在窗口比 `default_size` 矮时按设计尺寸排版、再随窗口高度整体等比缩小（封面、头像与文字一起缩），适合正在播放、礼物感谢这类固定构图的卡片；默认 `fit: "reflow"` 按实际空间重新排版，适合列表类窗口（显示的条目随之变少），`defineMeta({ overrides: "nanatype.now_playing" })` 可覆写内置标准模板（皮肤覆写需包含原模板全部必需参数），`<style scoped>` 声明布局与排版规则。
 
 ### 所有直播窗口都由场景模板绘制
 

@@ -1845,6 +1845,9 @@ pub struct TemplateSpec {
     pub default_size: [f32; 2],
     pub overscan: f32,
     pub supports_vertical: bool,
+    /// How the template meets a window smaller than `default_size`.
+    #[serde(skip_serializing_if = "TemplateFit::is_reflow")]
+    pub fit: TemplateFit,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub params: BTreeMap<String, ParamSpec>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -1866,6 +1869,33 @@ pub struct TemplateSpec {
     /// Format-agnostic typed parameter binding sites (zero-TOML patching).
     #[serde(skip)]
     pub typed_param_binding: Option<std::sync::Arc<crate::template_params::TypedParamBinding>>,
+}
+
+/// How a template meets a window shorter than its `default_size`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TemplateFit {
+    /// Lay out in whatever space there is (lists show fewer rows).
+    #[default]
+    Reflow,
+    /// Lay out at the designed height and scale the whole composition down
+    /// with the window's height, for fixed compositions such as cards.
+    Scale,
+}
+
+impl TemplateFit {
+    pub fn is_reflow(&self) -> bool {
+        *self == Self::Reflow
+    }
+
+    /// `fit` as written in `defineMeta`.
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim() {
+            "reflow" => Some(Self::Reflow),
+            "scale" => Some(Self::Scale),
+            _ => None,
+        }
+    }
 }
 
 impl TemplateSpec {
@@ -1904,6 +1934,7 @@ impl Default for TemplateSpec {
             default_size: [480.0, 140.0],
             overscan: 12.0,
             supports_vertical: false,
+            fit: TemplateFit::Reflow,
             params: BTreeMap::new(),
             param_groups: BTreeMap::new(),
             presets: BTreeMap::new(),
@@ -3480,6 +3511,7 @@ pub(crate) fn dialogue_box_template(
         default_size,
         overscan: 0.0,
         supports_vertical,
+        fit: TemplateFit::Reflow,
         params: BTreeMap::new(),
         param_groups: BTreeMap::new(),
         presets: BTreeMap::new(),
@@ -3560,6 +3592,7 @@ pub(crate) fn message_log_template(
         default_size,
         overscan: 0.0,
         supports_vertical: false,
+        fit: TemplateFit::Reflow,
         params: BTreeMap::new(),
         param_groups: BTreeMap::new(),
         presets: BTreeMap::new(),

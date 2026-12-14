@@ -8,6 +8,7 @@ defineMeta({
   overrides: "nanatype.now_playing",
   default_size: [460, 128],
   overscan: 8,
+  fit: "scale",
 });
 
 defineParams({
