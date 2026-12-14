@@ -745,7 +745,7 @@ font = "accent"
 
 [[design_system.surfaces.primary.decor]]
 anchor = "top_left"
-offset = [7.0, 7.0]
+offset = [3.0, 3.0]
 size = [7.0, 7.0]
 text = "✚"
 text_color = "#ffffff99"
@@ -756,7 +756,7 @@ layer = "above"
 
 [[design_system.surfaces.primary.decor]]
 anchor = "bottom_right"
-offset = [-7.0, -7.0]
+offset = [-3.0, -3.0]
 size = [7.0, 7.0]
 text = "✚"
 text_color = "#ffffff99"
@@ -767,11 +767,11 @@ layer = "above"
 
 [[design_system.surfaces.primary.decor]]
 anchor = "bottom_right"
-offset = [-10.0, -8.0]
-size = [10.0, 10.0]
+offset = [-5.0, -3.0]
+size = [7.0, 7.0]
 text = "▼"
 text_color = "#ffd45c"
-text_size = 9.0
+text_size = 7.0
 font = "accent"
 layer = "above"
 opacity = 0.9
@@ -798,7 +798,7 @@ font = "accent"
 
 [[design_system.surfaces.panel.decor]]
 anchor = "top_left"
-offset = [7.0, 7.0]
+offset = [3.0, 3.0]
 size = [7.0, 7.0]
 text = "✚"
 text_color = "#ffffff99"
@@ -809,7 +809,7 @@ layer = "above"
 
 [[design_system.surfaces.panel.decor]]
 anchor = "bottom_right"
-offset = [-7.0, -7.0]
+offset = [-3.0, -3.0]
 size = [7.0, 7.0]
 text = "✚"
 text_color = "#ffffff99"
@@ -820,11 +820,11 @@ layer = "above"
 
 [[design_system.surfaces.panel.decor]]
 anchor = "bottom_right"
-offset = [-10.0, -8.0]
-size = [10.0, 10.0]
+offset = [-5.0, -3.0]
+size = [7.0, 7.0]
 text = "▼"
 text_color = "#ffd45c"
-text_size = 9.0
+text_size = 7.0
 font = "accent"
 layer = "above"
 opacity = 0.9

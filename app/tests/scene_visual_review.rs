@@ -1670,33 +1670,26 @@ fn render_all_scenes_for_visual_review() {
     let _ = font_set;
 }
 
-#[test]
-fn every_builtin_skin_renders_compatible_vue_templates_across_all_kit_components() {
+/// Scene state shared by the all-skins render checks.
+struct AllSkinsFixture {
+    media: MediaSceneState,
+    lyrics: LyricsSceneState,
+    chat: nanatype::ui::scene::live::ChatSceneState,
+    hist_row: nanatype_core::HistoryRow,
+    now: u64,
+}
+
+fn all_skins_fixture(cover_url: &str, cover_bytes: &[u8]) -> AllSkinsFixture {
     use nanatype::ui::scene::interact::{SongRequest, VoteScene};
     use nanatype::ui::scene::live::{
-        ChatItemKind, ChatSceneItem, ChatSceneState, ClockSceneState, KeywordCount, superchat_tier,
+        ChatItemKind, ChatSceneItem, ChatSceneState, KeywordCount, superchat_tier,
     };
     use nanatype::ui::scene::stream::{Countdown, StreamState, TodoScene};
     use nanatype_core::HistoryRow;
     use nanatype_model::{HistoryItem, SourceId, SourceKind};
-    use nanatype_theme::{SKIN_SCHEMA, builtin_templates, check_skin_template_compat};
 
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../target/scene-all-28-skins")
-        .join(std::process::id().to_string());
-    let _ = nanatype::media::init(&root.join("data"));
-    let art_dir = root.join("art");
-    std::fs::create_dir_all(&art_dir).unwrap();
-    let (cover_url, cover_bytes) = generate_cover_png(&art_dir);
-
-    let registry = common::registry();
-    let entries = registry.entries();
-    assert_eq!(entries.len(), 28, "expected all 28 built-in skins");
-
-    let builtins = builtin_templates();
-    assert_eq!(builtins.len(), 17, "expected all 17 built-in .vue templates");
-
-    let media = realistic_media(cover_url.clone(), &cover_bytes);
+    let cover_url = cover_url.to_owned();
+    let media = realistic_media(cover_url.clone(), cover_bytes);
     let lyrics = realistic_lyrics();
     let now = 1_796_907_909_000_u64;
     let (tier, pin) = superchat_tier(100);
@@ -1825,6 +1818,149 @@ fn every_builtin_skin_renders_compatible_vue_templates_across_all_kit_components
         reveal: None,
     };
 
+    AllSkinsFixture {
+        media,
+        lyrics,
+        chat,
+        hist_row,
+        now,
+    }
+}
+
+/// Mount `spec` for `skin` at its natural size times `scale`, settle it, and
+/// return the frame with the accessibility tree laid out in it.
+fn render_skin_template(
+    skin: &Arc<Skin>,
+    urls: &Arc<HashMap<String, String>>,
+    tmpl_id: &str,
+    spec: &TemplateSpec,
+    fx: &AllSkinsFixture,
+    scale: f32,
+) -> (
+    (u32, u32),
+    Vec<u8>,
+    Vec<nana_ui_devtools::agent::AccessibilityDumpNode>,
+) {
+    use nanatype::ui::scene::live::ClockSceneState;
+    let AllSkinsFixture {
+        media,
+        lyrics,
+        chat,
+        hist_row,
+        now,
+    } = fx;
+    let now = *now;
+    let skin = skin.clone();
+    let urls = urls.clone();
+    let ui = Ui::new(Arc::new(common::compact_settings()), skin.clone(), Locale::ZhCn);
+    ui.asset_urls.set(urls.clone());
+    ui.media_scene.set(Arc::new(media.clone()));
+    ui.lyrics_scene.set(Arc::new(lyrics.clone()));
+    ui.chat_scene.set(Arc::new(chat.clone()));
+    ui.clock_scene.set(ClockSceneState {
+        unix_ms: now,
+        session_ms: 125_000,
+        offset_secs: 8 * 3600,
+    });
+    ui.display.update(|d| {
+        let d = Arc::make_mut(d);
+        d.revision += 1;
+        d.empty = false;
+        d.doc = Arc::new(Document::plain("今晚的星星很亮"));
+        d.reveal.shown = 7;
+        d.speaker = Speaker {
+            name: "七七".to_owned(),
+            color: Some(Rgba8::rgb(255, 160, 210)),
+            avatar: None,
+            portrait: None,
+        };
+    });
+    ui.history.set(Arc::new(vec![hist_row.clone()]));
+    ui.danmaku_log().history.set(Arc::new(vec![hist_row.clone()]));
+
+    let mut params = BTreeMap::new();
+    for (k, p) in &spec.params {
+        if let Some(def) = &p.default {
+            params.insert(k.clone(), def.clone());
+        }
+    }
+    params.entry("title".to_owned()).or_insert_with(|| {
+        nanatype_model::ParamValue::Text("Audit Preview".into())
+    });
+    let (w, h) = if tmpl_id == TEMPLATE_DIALOGUE {
+        let d = &skin.dialogue;
+        let pad = d.overscan * 2.0;
+        (
+            (d.region[0] + pad).ceil().max(1.0) as u32,
+            (d.region[1] + pad).ceil().max(1.0) as u32,
+        )
+    } else if matches!(
+        tmpl_id,
+        nanatype_theme::TEMPLATE_HISTORY | nanatype_theme::TEMPLATE_DANMAKU
+    ) {
+        (
+            skin.history.width.ceil().max(1.0) as u32,
+            skin.history.height.ceil().max(1.0) as u32,
+        )
+    } else {
+        template_bounds(spec)
+    };
+    let (w, h) = (
+        ((w as f32) * scale).round().max(1.0) as u32,
+        ((h as f32) * scale).round().max(1.0) as u32,
+    );
+    let input = SceneInput {
+        stage: *ui,
+        skin: skin.clone(),
+        template: Arc::new(spec.clone()),
+        params: Arc::new(params),
+        urls: urls.clone(),
+        media: ui.media_scene,
+        lyrics: ui.lyrics_scene,
+        display: ui.display,
+        history: ui.history,
+        partner: ui.partner_scene,
+        size: signal([w as f32, h as f32]),
+        single_line: signal(false),
+        is_vertical: signal(false),
+        dialogue_source: nanatype::ui::dialogue::Source::Display,
+        script_package: None,
+    };
+    let mut session = common::session()
+        .themed(false)
+        .mount(w, h, move || render_scene(input.clone()));
+    session.set_gpu_renderers(sweep::renderers());
+    session.set_clear(Some([0.0; 4]));
+    common::settle_shaders(|| {
+        session.flush().unwrap();
+        let _ = session.screenshot_rgba().unwrap();
+    });
+    common::settle(&mut session);
+    let (size, rgba) = session.screenshot_rgba().unwrap();
+    let nodes = session.accessibility_dump();
+    ((size.width, size.height), rgba, nodes)
+}
+
+#[test]
+fn every_builtin_skin_renders_compatible_vue_templates_across_all_kit_components() {
+    use nanatype_theme::{SKIN_SCHEMA, builtin_templates, check_skin_template_compat};
+
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../target/scene-all-28-skins")
+        .join(std::process::id().to_string());
+    let _ = nanatype::media::init(&root.join("data"));
+    let art_dir = root.join("art");
+    std::fs::create_dir_all(&art_dir).unwrap();
+    let (cover_url, cover_bytes) = generate_cover_png(&art_dir);
+
+    let registry = common::registry();
+    let entries = registry.entries();
+    assert_eq!(entries.len(), 28, "expected all 28 built-in skins");
+
+    let builtins = builtin_templates();
+    assert_eq!(builtins.len(), 17, "expected all 17 built-in .vue templates");
+
+    let fx = all_skins_fixture(&cover_url, &cover_bytes);
     let mut font_set = BuiltinFontSet::default();
     let mut rendered_pairs = 0usize;
 
@@ -1855,87 +1991,8 @@ fn every_builtin_skin_renders_compatible_vue_templates_across_all_kit_components
             compatible_count += 1;
             rendered_pairs += 1;
 
-            let ui = Ui::new(Arc::new(common::compact_settings()), skin.clone(), Locale::ZhCn);
-            ui.asset_urls.set(urls.clone());
-            ui.media_scene.set(Arc::new(media.clone()));
-            ui.lyrics_scene.set(Arc::new(lyrics.clone()));
-            ui.chat_scene.set(Arc::new(chat.clone()));
-            ui.clock_scene.set(ClockSceneState {
-                unix_ms: now,
-                session_ms: 125_000,
-                offset_secs: 8 * 3600,
-            });
-            ui.display.update(|d| {
-                let d = Arc::make_mut(d);
-                d.revision += 1;
-                d.empty = false;
-                d.doc = Arc::new(Document::plain("今晚的星星很亮"));
-                d.reveal.shown = 7;
-                d.speaker = Speaker {
-                    name: "七七".to_owned(),
-                    color: Some(Rgba8::rgb(255, 160, 210)),
-                    avatar: None,
-                    portrait: None,
-                };
-            });
-            ui.history.set(Arc::new(vec![hist_row.clone()]));
-            ui.danmaku_log().history.set(Arc::new(vec![hist_row.clone()]));
-
-            let mut params = BTreeMap::new();
-            for (k, p) in &resolved.spec.params {
-                if let Some(def) = &p.default {
-                    params.insert(k.clone(), def.clone());
-                }
-            }
-            params.entry("title".to_owned()).or_insert_with(|| {
-                nanatype_model::ParamValue::Text("Audit Preview".into())
-            });
-            let (w, h) = if tmpl_id == TEMPLATE_DIALOGUE {
-                let d = &skin.dialogue;
-                let pad = d.overscan * 2.0;
-                (
-                    (d.region[0] + pad).ceil().max(1.0) as u32,
-                    (d.region[1] + pad).ceil().max(1.0) as u32,
-                )
-            } else if matches!(
-                tmpl_id.as_str(),
-                nanatype_theme::TEMPLATE_HISTORY | nanatype_theme::TEMPLATE_DANMAKU
-            ) {
-                (
-                    skin.history.width.ceil().max(1.0) as u32,
-                    skin.history.height.ceil().max(1.0) as u32,
-                )
-            } else {
-                template_bounds(&resolved.spec)
-            };
-            let input = SceneInput {
-                stage: *ui,
-                skin: skin.clone(),
-                template: Arc::new(resolved.spec.clone()),
-                params: Arc::new(params),
-                urls: urls.clone(),
-                media: ui.media_scene,
-                lyrics: ui.lyrics_scene,
-                display: ui.display,
-                history: ui.history,
-                partner: ui.partner_scene,
-                size: signal([w as f32, h as f32]),
-                single_line: signal(false),
-                is_vertical: signal(false),
-                dialogue_source: nanatype::ui::dialogue::Source::Display,
-                script_package: None,
-            };
-            let mut session = common::session()
-                .themed(false)
-                .mount(w, h, move || render_scene(input.clone()));
-            session.set_gpu_renderers(sweep::renderers());
-            session.set_clear(Some([0.0; 4]));
-            common::settle_shaders(|| {
-                session.flush().unwrap();
-                let _ = session.screenshot_rgba().unwrap();
-            });
-            common::settle(&mut session);
-            let (size, rgba) = session.screenshot_rgba().unwrap();
+            let (size, rgba, _) =
+                render_skin_template(&skin, &urls, tmpl_id, &resolved.spec, &fx, 1.0);
             if let Ok(dir) = std::env::var(GALLERY_ENV) {
                 let dir = std::path::Path::new(&dir);
                 std::fs::create_dir_all(dir).unwrap();
@@ -1944,8 +2001,8 @@ fn every_builtin_skin_renders_compatible_vue_templates_across_all_kit_components
                 image::save_buffer(
                     dir.join(format!("{short}__{tshort}.png")),
                     &rgba,
-                    size.width,
-                    size.height,
+                    size.0,
+                    size.1,
                     image::ColorType::Rgba8,
                 )
                 .unwrap();
@@ -1969,4 +2026,250 @@ fn every_builtin_skin_renders_compatible_vue_templates_across_all_kit_components
         "unexpectedly few compatible skin/template renders: {rendered_pairs}"
     );
     let _ = font_set;
+}
+
+/// Whether `d` is a watermark meant to sit behind content (faint, below).
+fn is_backdrop_decor(d: &nanatype_theme::DecorSpec) -> bool {
+    d.layer == nanatype_theme::DecorLayer::Below && d.opacity < 0.5
+}
+
+/// `skin` with its foreground decorations (everything but faint backdrops)
+/// painted invisible but kept in place, so layout is unchanged and a pixel
+/// diff against the real skin finds exactly what they paint.
+fn without_foreground_decor(skin: &Skin) -> Skin {
+    use nanatype_theme::ColorRef;
+    let mut s = skin.clone();
+    let clear = ColorRef::Rgba(Rgba8::TRANSPARENT);
+    let ghost = |d: &mut nanatype_theme::DecorSpec| {
+        if is_backdrop_decor(d) {
+            return;
+        }
+        d.image = None;
+        d.color = Some(clear);
+        d.border_color = Some(clear);
+        d.text_color = clear;
+        d.shape.gradient = None;
+        d.shape.shadows.clear();
+    };
+    let keep = |v: &mut Vec<nanatype_theme::DecorSpec>| v.iter_mut().for_each(ghost);
+    for style in s.provided_components.values_mut() {
+        keep(&mut style.surface.decor);
+    }
+    if let Some(ds) = &mut s.design_system {
+        for surf in [
+            &mut ds.surfaces.primary,
+            &mut ds.surfaces.panel,
+            &mut ds.surfaces.card,
+            &mut ds.surfaces.pill,
+            &mut ds.surfaces.track,
+            &mut ds.surfaces.fill,
+        ] {
+            keep(&mut surf.decor);
+        }
+    }
+    keep(&mut s.history.decor);
+    nanatype_theme::finalize_skin(&mut s);
+    s
+}
+
+/// `skin` without the shader effects of its shared surfaces and components,
+/// which animate and are not decor.
+fn without_surface_shaders(skin: &Skin) -> Skin {
+    let mut s = skin.clone();
+    for style in s.provided_components.values_mut() {
+        style.surface.shader_effects.clear();
+    }
+    if let Some(ds) = &mut s.design_system {
+        for surf in [
+            &mut ds.surfaces.primary,
+            &mut ds.surfaces.panel,
+            &mut ds.surfaces.card,
+            &mut ds.surfaces.pill,
+            &mut ds.surfaces.track,
+            &mut ds.surfaces.fill,
+        ] {
+            surf.shader_effects.clear();
+        }
+    }
+    nanatype_theme::finalize_skin(&mut s);
+    s
+}
+
+/// Content that a decoration paints over, per skin, template and window
+/// scale: renders each window with and without its foreground decor and
+/// counts the differing pixels inside every laid-out leaf node (text,
+/// progress bars, pictures). Faint backdrops
+/// (below the content, opacity < 0.5) are allowed behind text.
+///
+/// Windows are checked at 0.8x, 1x and 1.4x their natural size. Content that
+/// spills past the frame, and overlaps in windows smaller than the
+/// template's natural size, are printed (OVERFLOW, CRAMPED) but do not fail:
+/// they come from fixed-size template content, not from decor.
+///
+/// `NANATYPE_SKIN_GALLERY_ONLY` limits the skins; `NANATYPE_DECOR_OVERLAP_DIR`
+/// writes each offending frame with the overlap marked in red.
+#[test]
+fn skin_decor_never_paints_over_template_text() {
+    use nanatype_theme::{TEMPLATE_DANMAKU, TEMPLATE_HISTORY, builtin_templates, check_skin_template_compat};
+
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../target/scene-decor-overlap")
+        .join(std::process::id().to_string());
+    let _ = nanatype::media::init(&root.join("data"));
+    let art_dir = root.join("art");
+    std::fs::create_dir_all(&art_dir).unwrap();
+    let (cover_url, cover_bytes) = generate_cover_png(&art_dir);
+    let fx = all_skins_fixture(&cover_url, &cover_bytes);
+    let out_dir = std::env::var("NANATYPE_DECOR_OVERLAP_DIR").ok();
+    let only = std::env::var(GALLERY_ONLY_ENV).ok();
+
+    let registry = common::registry();
+    let builtins = builtin_templates();
+    let mut font_set = BuiltinFontSet::default();
+    let mut findings = Vec::new();
+    let mut overflows = Vec::new();
+    let mut cramped = Vec::new();
+    for entry in registry.entries() {
+        if let Some(only) = &only
+            && !only.split(',').any(|s| entry.id.ends_with(s.trim()))
+        {
+            continue;
+        }
+        let loaded = registry.load(&entry.id).unwrap();
+        register_builtin_fonts(&[&loaded.skin], &mut font_set);
+        // Animated surface shaders would differ between the two passes.
+        let skin = Arc::new(without_surface_shaders(&loaded.skin));
+        let bare = Arc::new(without_foreground_decor(&skin));
+        let urls = Arc::new(assets::skin_urls(&*loaded.files));
+        for tmpl_id in builtins.keys() {
+            if tmpl_id == TEMPLATE_DIALOGUE {
+                continue;
+            }
+            let resolved = resolve_template(tmpl_id, &skin, None).unwrap();
+            if !check_skin_template_compat(&skin, &resolved.spec.used_components).compatible {
+                continue;
+            }
+            let scales: &[f32] = if matches!(tmpl_id.as_str(), TEMPLATE_HISTORY | TEMPLATE_DANMAKU) {
+                &[1.0]
+            } else {
+                &[0.8, 1.0, 1.4]
+            };
+            for &scale in scales {
+                let ((w, h), with, nodes) =
+                    render_skin_template(&skin, &urls, tmpl_id, &resolved.spec, &fx, scale);
+                let (_, without, _) =
+                    render_skin_template(&bare, &urls, tmpl_id, &resolved.spec, &fx, scale);
+                let logical_w = nodes
+                    .iter()
+                    .filter(|n| n.parent.is_none())
+                    .map(|n| n.bounds.width)
+                    .fold(0.0_f32, f32::max)
+                    .max(1.0);
+                let k = w as f32 / logical_w;
+                let differs = |x: u32, y: u32| {
+                    let i = ((y * w + x) * 4) as usize;
+                    (0..4)
+                        .map(|c| (i32::from(with[i + c]) - i32::from(without[i + c])).abs())
+                        .sum::<i32>()
+                        > 40
+                };
+                let logical_h = h as f32 / k;
+                let os = resolved.spec.overscan;
+                let mut marked = with.clone();
+                let mut hit_any = false;
+                for n in &nodes {
+                    if n.parent.is_none()
+                        || !n.children.is_empty()
+                        || n.bounds.width < 2.0
+                        || n.role == "generic"
+                    {
+                        continue;
+                    }
+                    let label = n
+                        .label
+                        .as_deref()
+                        .filter(|l| !l.trim().is_empty())
+                        .unwrap_or(n.role.as_str());
+                    let b = &n.bounds;
+                    // Layers that fill the window or span it (shader art)
+                    // are backdrop; covers and avatars are a fraction of it.
+                    if b.width * b.height > 0.4 * logical_w * logical_h
+                        || (n.role == "image" && b.width > 0.6 * logical_w)
+                    {
+                        continue;
+                    }
+                    // Content the window is too small for spills over the
+                    // frame whatever its decor: reported, not counted.
+                    if b.x < os - 1.0
+                        || b.y < os - 1.0
+                        || b.x + b.width > logical_w - os + 1.0
+                        || b.y + b.height > logical_h - os + 1.0
+                    {
+                        overflows.push(format!(
+                            "{} {} x{scale}: \"{label}\"",
+                            entry.id.trim_start_matches("nanatype."),
+                            tmpl_id.trim_start_matches("nanatype."),
+                        ));
+                        continue;
+                    }
+                    // Text boxes carry line-height above and below the glyphs.
+                    let pad_y = if n.label.is_some() { b.height * 0.12 } else { 1.0 };
+                    let x0 = ((b.x + 1.0) * k).max(0.0) as u32;
+                    let y0 = ((b.y + pad_y) * k).max(0.0) as u32;
+                    let x1 = (((b.x + b.width - 1.0) * k) as u32).min(w);
+                    let y1 = (((b.y + b.height - pad_y) * k) as u32).min(h);
+                    let mut count = 0usize;
+                    for y in y0..y1 {
+                        for x in x0..x1 {
+                            if differs(x, y) {
+                                count += 1;
+                                let i = ((y * w + x) * 4) as usize;
+                                marked[i..i + 4].copy_from_slice(&[255, 0, 0, 255]);
+                            }
+                        }
+                    }
+                    if count as f32 > 6.0 * k * k {
+                        hit_any = true;
+                        // Below the natural size, fixed-size content (cover
+                        // art, avatars) can outgrow the window; that is the
+                        // template's sizing, reported apart from decor.
+                        let sink = if scale < 1.0 { &mut cramped } else { &mut findings };
+                        sink.push(format!(
+                            "{} {} x{scale}: \"{label}\" covered by {:.0} px",
+                            entry.id.trim_start_matches("nanatype."),
+                            tmpl_id.trim_start_matches("nanatype."),
+                            count as f32 / (k * k),
+                        ));
+                    }
+                }
+                if hit_any && let Some(dir) = &out_dir {
+                    let dir = std::path::Path::new(dir);
+                    std::fs::create_dir_all(dir).unwrap();
+                    image::save_buffer(
+                        dir.join(format!(
+                            "{}__{}__{scale}.png",
+                            entry.id.trim_start_matches("nanatype."),
+                            tmpl_id.trim_start_matches("nanatype.")
+                        )),
+                        &marked,
+                        w,
+                        h,
+                        image::ColorType::Rgba8,
+                    )
+                    .unwrap();
+                }
+            }
+        }
+    }
+    let _ = font_set;
+    for f in &overflows {
+        println!("OVERFLOW {f}");
+    }
+    for f in &cramped {
+        println!("CRAMPED {f}");
+    }
+    for f in &findings {
+        println!("OVERLAP {f}");
+    }
+    assert!(findings.is_empty(), "{} decorations paint over text", findings.len());
 }

@@ -440,8 +440,8 @@ stops = [[0.0, "#7c6cf0"], [1.0, "#c3b9ff"]]
 
 [[design_system.surfaces.primary.decor]]
 anchor = "top_left"
-offset = [5.0, 5.0]
-size = [10.0, 10.0]
+offset = [3.0, 3.0]
+size = [8.0, 8.0]
 border_color = "#a99bffaa"
 border_widths = [1.2, 0.0, 0.0, 1.2]
 opacity = 1.0
@@ -449,8 +449,8 @@ layer = "above"
 
 [[design_system.surfaces.primary.decor]]
 anchor = "top_right"
-offset = [-5.0, 5.0]
-size = [10.0, 10.0]
+offset = [-3.0, 3.0]
+size = [8.0, 8.0]
 border_color = "#a99bffaa"
 border_widths = [1.2, 1.2, 0.0, 0.0]
 opacity = 1.0
@@ -458,8 +458,8 @@ layer = "above"
 
 [[design_system.surfaces.primary.decor]]
 anchor = "bottom_left"
-offset = [5.0, -5.0]
-size = [10.0, 10.0]
+offset = [3.0, -3.0]
+size = [8.0, 8.0]
 border_color = "#a99bffaa"
 border_widths = [0.0, 0.0, 1.2, 1.2]
 opacity = 1.0
@@ -467,8 +467,8 @@ layer = "above"
 
 [[design_system.surfaces.primary.decor]]
 anchor = "bottom_right"
-offset = [-5.0, -5.0]
-size = [10.0, 10.0]
+offset = [-3.0, -3.0]
+size = [8.0, 8.0]
 border_color = "#a99bffaa"
 border_widths = [0.0, 1.2, 1.2, 0.0]
 opacity = 1.0
@@ -495,8 +495,8 @@ color = "#a99bff"
 
 [[design_system.surfaces.panel.decor]]
 anchor = "top_left"
-offset = [5.0, 5.0]
-size = [10.0, 10.0]
+offset = [3.0, 3.0]
+size = [8.0, 8.0]
 border_color = "#a99bffaa"
 border_widths = [1.2, 0.0, 0.0, 1.2]
 opacity = 1.0
@@ -504,8 +504,8 @@ layer = "above"
 
 [[design_system.surfaces.panel.decor]]
 anchor = "top_right"
-offset = [-5.0, 5.0]
-size = [10.0, 10.0]
+offset = [-3.0, 3.0]
+size = [8.0, 8.0]
 border_color = "#a99bffaa"
 border_widths = [1.2, 1.2, 0.0, 0.0]
 opacity = 1.0
@@ -513,8 +513,8 @@ layer = "above"
 
 [[design_system.surfaces.panel.decor]]
 anchor = "bottom_left"
-offset = [5.0, -5.0]
-size = [10.0, 10.0]
+offset = [3.0, -3.0]
+size = [8.0, 8.0]
 border_color = "#a99bffaa"
 border_widths = [0.0, 0.0, 1.2, 1.2]
 opacity = 1.0
@@ -522,8 +522,8 @@ layer = "above"
 
 [[design_system.surfaces.panel.decor]]
 anchor = "bottom_right"
-offset = [-5.0, -5.0]
-size = [10.0, 10.0]
+offset = [-3.0, -3.0]
+size = [8.0, 8.0]
 border_color = "#a99bffaa"
 border_widths = [0.0, 1.2, 1.2, 0.0]
 opacity = 1.0
@@ -560,8 +560,8 @@ layer = "above"
 
 [[components.nana_alert.surface.decor]]
 anchor = "top_left"
-offset = [4.0, 4.0]
-size = [9.0, 9.0]
+offset = [3.0, 3.0]
+size = [8.0, 8.0]
 border_color = "#a99bffaa"
 border_widths = [1.2, 0.0, 0.0, 1.2]
 opacity = 1.0
@@ -569,8 +569,8 @@ layer = "above"
 
 [[components.nana_alert.surface.decor]]
 anchor = "top_right"
-offset = [-4.0, 4.0]
-size = [9.0, 9.0]
+offset = [-3.0, 3.0]
+size = [8.0, 8.0]
 border_color = "#a99bffaa"
 border_widths = [1.2, 1.2, 0.0, 0.0]
 opacity = 1.0
@@ -578,8 +578,8 @@ layer = "above"
 
 [[components.nana_alert.surface.decor]]
 anchor = "bottom_left"
-offset = [4.0, -4.0]
-size = [9.0, 9.0]
+offset = [3.0, -3.0]
+size = [8.0, 8.0]
 border_color = "#a99bffaa"
 border_widths = [0.0, 0.0, 1.2, 1.2]
 opacity = 1.0
@@ -587,8 +587,8 @@ layer = "above"
 
 [[components.nana_alert.surface.decor]]
 anchor = "bottom_right"
-offset = [-4.0, -4.0]
-size = [9.0, 9.0]
+offset = [-3.0, -3.0]
+size = [8.0, 8.0]
 border_color = "#a99bffaa"
 border_widths = [0.0, 1.2, 1.2, 0.0]
 opacity = 1.0

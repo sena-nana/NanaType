@@ -578,174 +578,6 @@ padding = [
 radius = 0.0
 shadows = []
 
-[[design_system.surfaces.primary.decor]]
-anchor = "bottom_left"
-border_style = "solid"
-border_width = 0.0
-font = "body"
-layer = "above"
-offset = [
-    169.0,
-    -8.0,
-]
-opacity = 1.0
-polygon = []
-radius = 0.0
-rotate = 0.0
-shadows = []
-size = [
-    46.0,
-    22.0,
-]
-text = "SAVE"
-text_color = "#73767c"
-text_size = 18.0
-when = "display"
-
-[[design_system.surfaces.primary.decor]]
-anchor = "bottom_left"
-border_style = "solid"
-border_width = 0.0
-font = "body"
-layer = "above"
-offset = [
-    228.0,
-    -8.0,
-]
-opacity = 1.0
-polygon = []
-radius = 0.0
-rotate = 0.0
-shadows = []
-size = [
-    48.0,
-    22.0,
-]
-text = "LOAD"
-text_color = "#73767c"
-text_size = 18.0
-when = "display"
-
-[[design_system.surfaces.primary.decor]]
-anchor = "bottom_left"
-border_style = "solid"
-border_width = 0.0
-font = "body"
-layer = "above"
-offset = [
-    289.0,
-    -8.0,
-]
-opacity = 1.0
-polygon = []
-radius = 0.0
-rotate = 0.0
-shadows = []
-size = [
-    62.0,
-    22.0,
-]
-text = "Q.SAVE"
-text_color = "#73767c"
-text_size = 18.0
-when = "display"
-
-[[design_system.surfaces.primary.decor]]
-anchor = "bottom_left"
-border_style = "solid"
-border_width = 0.0
-font = "body"
-layer = "above"
-offset = [
-    364.0,
-    -8.0,
-]
-opacity = 1.0
-polygon = []
-radius = 0.0
-rotate = 0.0
-shadows = []
-size = [
-    64.0,
-    22.0,
-]
-text = "Q.LOAD"
-text_color = "#73767c"
-text_size = 18.0
-when = "display"
-
-[[design_system.surfaces.primary.decor]]
-anchor = "bottom_left"
-border_style = "solid"
-border_width = 0.0
-font = "body"
-layer = "above"
-offset = [
-    441.0,
-    -8.0,
-]
-opacity = 1.0
-polygon = []
-radius = 0.0
-rotate = 0.0
-shadows = []
-size = [
-    52.0,
-    22.0,
-]
-text = "« ‹ › »"
-text_color = "#73767c"
-text_size = 18.0
-when = "display"
-
-[[design_system.surfaces.primary.decor]]
-anchor = "bottom_left"
-border_style = "solid"
-border_width = 0.0
-font = "body"
-layer = "above"
-offset = [
-    506.0,
-    -8.0,
-]
-opacity = 1.0
-polygon = []
-radius = 0.0
-rotate = 0.0
-shadows = []
-size = [
-    78.0,
-    22.0,
-]
-text = "HISTORY"
-text_color = "#73767c"
-text_size = 18.0
-when = "display"
-
-[[design_system.surfaces.primary.decor]]
-anchor = "bottom_left"
-border_style = "solid"
-border_width = 0.0
-font = "body"
-layer = "above"
-offset = [
-    597.0,
-    -8.0,
-]
-opacity = 1.0
-polygon = []
-radius = 0.0
-rotate = 0.0
-shadows = []
-size = [
-    18.0,
-    22.0,
-]
-text = "✕"
-text_color = "#73767c"
-text_size = 18.0
-when = "display"
-
 [design_system.surfaces.track]
 border_color = "#00000000"
 border_style = "solid"
@@ -795,3 +627,15 @@ letter_spacing = 0.0
 line_height = 1.25
 opacity = 1.0
 size = 15.0
+
+# ── Skin Kit 组件装饰（各窗口共用的装饰位，见 docs/skins.md「组件装饰约定」）
+
+[components.nana_badge.surface]
+
+[components.nana_badge.body.style]
+font = "body"
+color = "#202124"
+size = 16.739999771118164
+line_height = 1.2
+letter_spacing = 0.0
+opacity = 1.0

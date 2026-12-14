@@ -557,7 +557,7 @@ layer = "below"
 
 [[design_system.surfaces.primary.decor]]
 anchor = "top"
-offset = [0.0, -8.0]
+offset = [0.0, -10.0]
 size = [54.0, 21.0]
 layer = "above"
 image = "ornament.png"
@@ -573,7 +573,7 @@ layer = "below"
 
 [[design_system.surfaces.panel.decor]]
 anchor = "top"
-offset = [0.0, -8.0]
+offset = [0.0, -10.0]
 size = [54.0, 21.0]
 layer = "above"
 image = "ornament.png"
@@ -596,40 +596,8 @@ opacity = 0.13
 layer = "below"
 
 [[history.decor]]
-anchor = "top_left"
-inset = [5.0, 5.0, 5.0, 5.0]
-size = [16.0, 16.0]
-border_color = "#7a543080"
-border_width = 0.7
-border_style = "solid"
-layer = "below"
-radius = 2.0
-
-[[history.decor]]
-anchor = "top_left"
-offset = [4.0, 4.0]
-size = [9.0, 9.0]
-text = "❦"
-text_color = "#8a5a2b"
-text_size = 9.0
-font = "accent"
-opacity = 0.8
-layer = "above"
-
-[[history.decor]]
-anchor = "bottom_right"
-offset = [-4.0, -4.0]
-size = [9.0, 9.0]
-text = "❦"
-text_color = "#8a5a2b"
-text_size = 9.0
-font = "accent"
-opacity = 0.8
-layer = "above"
-
-[[history.decor]]
 anchor = "top"
-offset = [0.0, -8.0]
+offset = [0.0, -10.0]
 size = [54.0, 21.0]
 layer = "above"
 image = "ornament.png"

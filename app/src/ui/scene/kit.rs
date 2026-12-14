@@ -625,9 +625,11 @@ fn build_surface_container(
         resolved.min_height,
         resolved.max_height,
     );
+    let clearance = decor_clearance(&resolved.surface.decor);
     let stack = surf.stack(base_stack).with_layout(move |l| {
         l.position = PositionSpec::Relative;
         apply_kit_layout_safety(l, &nl, pad, min_w, max_w, min_h, max_h);
+        clear_decor(l, clearance);
     });
 
     let mut all_children: Vec<AnyView> = Vec::new();
@@ -641,6 +643,93 @@ fn build_surface_container(
     }
 
     attach_id_and_children(stack, props.id.as_deref(), all_children)
+}
+
+/// Space kept between a foreground decoration and the content it borders.
+const DECOR_GAP: f32 = 3.0;
+
+/// Whether `d` is drawn behind content on purpose: a faint backdrop below it.
+fn is_backdrop(d: &nanatype_theme::DecorSpec) -> bool {
+    d.layer == DecorLayer::Below && d.opacity < 0.5
+}
+
+/// How far the foreground decorations reach in from each edge, as
+/// `[left, top, right, bottom]` padding. Content padding never drops below
+/// this, so edge ornaments, keylines and corner marks stay clear of content
+/// at every window size. Faint backdrops and decor sized in percent along an
+/// axis (which spans the box rather than hugging an edge) do not count.
+fn decor_clearance(decor: &[nanatype_theme::DecorSpec]) -> [f32; 4] {
+    use nanatype_theme::{Anchor, Len};
+    let mut clear = [0.0_f32; 4];
+    for d in decor
+        .iter()
+        .filter(|d| d.when != DecorWhen::Speaker && !is_backdrop(d))
+    {
+        if let Some([t, r, b, left]) = d.inset {
+            // A keyline: a ring `inset` in from each edge.
+            if d.border_width > 0.0 {
+                let w = d.border_width;
+                for (i, v) in [left, t, r, b].into_iter().enumerate() {
+                    clear[i] = clear[i].max(v + w + DECOR_GAP);
+                }
+            }
+            continue;
+        }
+        let px = |len: Len| match len {
+            Len::Px(v) => Some(v),
+            Len::Percent(_) => None,
+        };
+        let (w, h) = (px(d.size[0]), px(d.size[1]));
+        let [ox, oy] = d.offset;
+        let (horiz, vert) = match d.anchor {
+            Anchor::TopLeft => (Some(false), Some(false)),
+            Anchor::Top => (None, Some(false)),
+            Anchor::TopRight => (Some(true), Some(false)),
+            Anchor::Left => (Some(false), None),
+            Anchor::Center => (None, None),
+            Anchor::Right => (Some(true), None),
+            Anchor::BottomLeft => (Some(false), Some(true)),
+            Anchor::Bottom => (None, Some(true)),
+            Anchor::BottomRight => (Some(true), Some(true)),
+        };
+        // Corner marks only need to clear one axis: the one they reach
+        // furthest along, so a corner does not pad both edges.
+        let reach_x = horiz.zip(w).map(|(far, w)| if far { w - ox } else { w + ox });
+        let reach_y = vert.zip(h).map(|(far, h)| if far { h - oy } else { h + oy });
+        let (use_x, use_y) = match (reach_x, reach_y) {
+            (Some(_), Some(_)) => (false, true),
+            other => (other.0.is_some(), other.1.is_some()),
+        };
+        if use_x && let (Some(far), Some(r)) = (horiz, reach_x) {
+            let i = if far { 2 } else { 0 };
+            clear[i] = clear[i].max(r.max(0.0) + DECOR_GAP);
+        }
+        if use_y && let (Some(far), Some(r)) = (vert, reach_y) {
+            let i = if far { 3 } else { 1 };
+            clear[i] = clear[i].max(r.max(0.0) + DECOR_GAP);
+        }
+    }
+    clear
+}
+
+/// Raise `l`'s padding to at least `clear` (`[left, top, right, bottom]`).
+fn clear_decor(l: &mut LayoutStyle, clear: [f32; 4]) {
+    let raise = |slot: &mut Option<LengthSpec>, min: f32| {
+        if min <= 0.0 {
+            return;
+        }
+        let cur = match slot {
+            Some(LengthSpec::Px(v)) => *v,
+            _ => 0.0,
+        };
+        if cur < min {
+            *slot = Some(LengthSpec::Px(min));
+        }
+    };
+    raise(&mut l.padding_left, clear[0]);
+    raise(&mut l.padding_top, clear[1]);
+    raise(&mut l.padding_right, clear[2]);
+    raise(&mut l.padding_bottom, clear[3]);
 }
 
 fn single_line_text(text: impl Into<String>, style: NodeStyle, truncating: bool) -> AnyView {

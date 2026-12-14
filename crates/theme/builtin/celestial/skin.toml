@@ -673,7 +673,7 @@ stops = [[0.0, "#c9a35a"], [1.0, "#f3dca6"]]
 
 [[design_system.surfaces.primary.decor]]
 anchor = "top_left"
-offset = [5.0, 5.0]
+offset = [3.0, 3.0]
 size = [8.0, 8.0]
 text = "✦"
 text_color = "#e7cc94"
@@ -684,7 +684,7 @@ layer = "above"
 
 [[design_system.surfaces.primary.decor]]
 anchor = "top_right"
-offset = [-5.0, 5.0]
+offset = [-3.0, 3.0]
 size = [8.0, 8.0]
 text = "✦"
 text_color = "#e7cc94"
@@ -695,7 +695,7 @@ layer = "above"
 
 [[design_system.surfaces.primary.decor]]
 anchor = "bottom_left"
-offset = [5.0, -5.0]
+offset = [3.0, -3.0]
 size = [8.0, 8.0]
 text = "✦"
 text_color = "#e7cc94"
@@ -706,7 +706,7 @@ layer = "above"
 
 [[design_system.surfaces.primary.decor]]
 anchor = "bottom_right"
-offset = [-5.0, -5.0]
+offset = [-3.0, -3.0]
 size = [8.0, 8.0]
 text = "✦"
 text_color = "#e7cc94"
@@ -733,7 +733,7 @@ image = "ornament.png"
 
 [[design_system.surfaces.panel.decor]]
 anchor = "top_left"
-offset = [5.0, 5.0]
+offset = [3.0, 3.0]
 size = [8.0, 8.0]
 text = "✦"
 text_color = "#e7cc94"
@@ -744,7 +744,7 @@ layer = "above"
 
 [[design_system.surfaces.panel.decor]]
 anchor = "top_right"
-offset = [-5.0, 5.0]
+offset = [-3.0, 3.0]
 size = [8.0, 8.0]
 text = "✦"
 text_color = "#e7cc94"
@@ -755,7 +755,7 @@ layer = "above"
 
 [[design_system.surfaces.panel.decor]]
 anchor = "bottom_left"
-offset = [5.0, -5.0]
+offset = [3.0, -3.0]
 size = [8.0, 8.0]
 text = "✦"
 text_color = "#e7cc94"
@@ -766,7 +766,7 @@ layer = "above"
 
 [[design_system.surfaces.panel.decor]]
 anchor = "bottom_right"
-offset = [-5.0, -5.0]
+offset = [-3.0, -3.0]
 size = [8.0, 8.0]
 text = "✦"
 text_color = "#e7cc94"
@@ -797,50 +797,6 @@ offset = [0.0, 0.0]
 size = [2.0, "62%"]
 color = "#c9a35a"
 radius = 1.5
-layer = "above"
-
-[[history.decor]]
-anchor = "top_left"
-offset = [5.0, 5.0]
-size = [8.0, 8.0]
-text = "✦"
-text_color = "#e7cc94"
-text_size = 8.0
-font = "accent"
-opacity = 0.85
-layer = "above"
-
-[[history.decor]]
-anchor = "top_right"
-offset = [-5.0, 5.0]
-size = [8.0, 8.0]
-text = "✦"
-text_color = "#e7cc94"
-text_size = 8.0
-font = "accent"
-opacity = 0.85
-layer = "above"
-
-[[history.decor]]
-anchor = "bottom_left"
-offset = [5.0, -5.0]
-size = [8.0, 8.0]
-text = "✦"
-text_color = "#e7cc94"
-text_size = 8.0
-font = "accent"
-opacity = 0.85
-layer = "above"
-
-[[history.decor]]
-anchor = "bottom_right"
-offset = [-5.0, -5.0]
-size = [8.0, 8.0]
-text = "✦"
-text_color = "#e7cc94"
-text_size = 8.0
-font = "accent"
-opacity = 0.85
 layer = "above"
 
 [[history.decor]]
@@ -889,7 +845,7 @@ radius = 12.0
 
 [[components.nana_alert.surface.decor]]
 anchor = "top_left"
-offset = [4.0, 4.0]
+offset = [3.0, 3.0]
 size = [7.0, 7.0]
 text = "✦"
 text_color = "#e7cc94"
@@ -900,7 +856,7 @@ layer = "above"
 
 [[components.nana_alert.surface.decor]]
 anchor = "bottom_right"
-offset = [-4.0, -4.0]
+offset = [-3.0, -3.0]
 size = [7.0, 7.0]
 text = "✦"
 text_color = "#e7cc94"

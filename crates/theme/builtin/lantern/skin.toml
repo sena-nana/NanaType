@@ -714,7 +714,7 @@ layer = "below"
 
 [[design_system.surfaces.primary.decor]]
 anchor = "top_left"
-offset = [4.0, 4.0]
+offset = [3.0, 3.0]
 size = [7.0, 7.0]
 border_color = "#d9a84e"
 border_widths = [1.5, 0.0, 0.0, 1.5]
@@ -723,7 +723,7 @@ layer = "above"
 
 [[design_system.surfaces.primary.decor]]
 anchor = "top_right"
-offset = [-4.0, 4.0]
+offset = [-3.0, 3.0]
 size = [7.0, 7.0]
 border_color = "#d9a84e"
 border_widths = [1.5, 1.5, 0.0, 0.0]
@@ -732,7 +732,7 @@ layer = "above"
 
 [[design_system.surfaces.primary.decor]]
 anchor = "bottom_left"
-offset = [4.0, -4.0]
+offset = [3.0, -3.0]
 size = [7.0, 7.0]
 border_color = "#d9a84e"
 border_widths = [0.0, 0.0, 1.5, 1.5]
@@ -741,7 +741,7 @@ layer = "above"
 
 [[design_system.surfaces.primary.decor]]
 anchor = "bottom_right"
-offset = [-4.0, -4.0]
+offset = [-3.0, -3.0]
 size = [7.0, 7.0]
 border_color = "#d9a84e"
 border_widths = [0.0, 1.5, 1.5, 0.0]
@@ -777,7 +777,7 @@ layer = "below"
 
 [[design_system.surfaces.panel.decor]]
 anchor = "top_left"
-offset = [4.0, 4.0]
+offset = [3.0, 3.0]
 size = [7.0, 7.0]
 border_color = "#d9a84e"
 border_widths = [1.5, 0.0, 0.0, 1.5]
@@ -786,7 +786,7 @@ layer = "above"
 
 [[design_system.surfaces.panel.decor]]
 anchor = "top_right"
-offset = [-4.0, 4.0]
+offset = [-3.0, 3.0]
 size = [7.0, 7.0]
 border_color = "#d9a84e"
 border_widths = [1.5, 1.5, 0.0, 0.0]
@@ -795,7 +795,7 @@ layer = "above"
 
 [[design_system.surfaces.panel.decor]]
 anchor = "bottom_left"
-offset = [4.0, -4.0]
+offset = [3.0, -3.0]
 size = [7.0, 7.0]
 border_color = "#d9a84e"
 border_widths = [0.0, 0.0, 1.5, 1.5]
@@ -804,7 +804,7 @@ layer = "above"
 
 [[design_system.surfaces.panel.decor]]
 anchor = "bottom_right"
-offset = [-4.0, -4.0]
+offset = [-3.0, -3.0]
 size = [7.0, 7.0]
 border_color = "#d9a84e"
 border_widths = [0.0, 1.5, 1.5, 0.0]
@@ -835,51 +835,6 @@ offset = [0.0, 0.0]
 size = [3.0, "62%"]
 color = "#b83b38"
 radius = 1.5
-layer = "above"
-
-[[history.decor]]
-anchor = "top_left"
-inset = [5.0, 5.0, 5.0, 5.0]
-size = [16.0, 16.0]
-border_color = "#d9a84e70"
-border_width = 1.0
-border_style = "solid"
-layer = "below"
-
-[[history.decor]]
-anchor = "top_left"
-offset = [4.0, 4.0]
-size = [7.0, 7.0]
-border_color = "#d9a84e"
-border_widths = [1.5, 0.0, 0.0, 1.5]
-opacity = 1.0
-layer = "above"
-
-[[history.decor]]
-anchor = "top_right"
-offset = [-4.0, 4.0]
-size = [7.0, 7.0]
-border_color = "#d9a84e"
-border_widths = [1.5, 1.5, 0.0, 0.0]
-opacity = 1.0
-layer = "above"
-
-[[history.decor]]
-anchor = "bottom_left"
-offset = [4.0, -4.0]
-size = [7.0, 7.0]
-border_color = "#d9a84e"
-border_widths = [0.0, 0.0, 1.5, 1.5]
-opacity = 1.0
-layer = "above"
-
-[[history.decor]]
-anchor = "bottom_right"
-offset = [-4.0, -4.0]
-size = [7.0, 7.0]
-border_color = "#d9a84e"
-border_widths = [0.0, 1.5, 1.5, 0.0]
-opacity = 1.0
 layer = "above"
 
 [[history.decor]]

@@ -493,8 +493,8 @@ layer = "below"
 
 [[design_system.surfaces.primary.decor]]
 anchor = "bottom_right"
-offset = [6.0, 6.0]
-size = [22.0, 22.0]
+offset = [6.0, 7.0]
+size = [18.0, 18.0]
 motif = "rose"
 color = "#9c2a40"
 shadows = [{ color = "#4e2a3340", dy = 1.0, blur = 2.0 }]
@@ -530,8 +530,8 @@ layer = "below"
 
 [[design_system.surfaces.panel.decor]]
 anchor = "bottom_right"
-offset = [6.0, 6.0]
-size = [22.0, 22.0]
+offset = [6.0, 7.0]
+size = [18.0, 18.0]
 motif = "rose"
 color = "#9c2a40"
 shadows = [{ color = "#4e2a3340", dy = 1.0, blur = 2.0 }]
@@ -556,27 +556,9 @@ radius = 1.5
 layer = "above"
 
 [[history.decor]]
-anchor = "top_left"
-inset = [5.0, 5.0, 5.0, 5.0]
-size = [16.0, 16.0]
-border_color = "#c9a0a066"
-border_width = 0.8
-border_style = "solid"
-layer = "below"
-
-[[history.decor]]
-anchor = "top_left"
-inset = [8.0, 8.0, 8.0, 8.0]
-size = [16.0, 16.0]
-border_color = "#c9a0a040"
-border_width = 0.6
-border_style = "solid"
-layer = "below"
-
-[[history.decor]]
 anchor = "bottom_right"
-offset = [6.0, 6.0]
-size = [22.0, 22.0]
+offset = [6.0, 7.0]
+size = [18.0, 18.0]
 motif = "rose"
 color = "#9c2a40"
 shadows = [{ color = "#4e2a3340", dy = 1.0, blur = 2.0 }]

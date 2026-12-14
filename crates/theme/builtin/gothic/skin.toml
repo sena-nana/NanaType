@@ -724,7 +724,7 @@ radius = 1.0
 
 [[design_system.surfaces.primary.decor]]
 anchor = "top_left"
-offset = [4.0, 4.0]
+offset = [3.0, 3.0]
 size = [7.0, 7.0]
 text = "◆"
 text_color = "#a8a9b4"
@@ -735,7 +735,7 @@ layer = "above"
 
 [[design_system.surfaces.primary.decor]]
 anchor = "top_right"
-offset = [-4.0, 4.0]
+offset = [-3.0, 3.0]
 size = [7.0, 7.0]
 text = "◆"
 text_color = "#a8a9b4"
@@ -746,7 +746,7 @@ layer = "above"
 
 [[design_system.surfaces.primary.decor]]
 anchor = "bottom_left"
-offset = [4.0, -4.0]
+offset = [3.0, -3.0]
 size = [7.0, 7.0]
 text = "◆"
 text_color = "#a8a9b4"
@@ -757,7 +757,7 @@ layer = "above"
 
 [[design_system.surfaces.primary.decor]]
 anchor = "bottom_right"
-offset = [-4.0, -4.0]
+offset = [-3.0, -3.0]
 size = [7.0, 7.0]
 text = "◆"
 text_color = "#a8a9b4"
@@ -793,7 +793,7 @@ radius = 1.0
 
 [[design_system.surfaces.panel.decor]]
 anchor = "top_left"
-offset = [4.0, 4.0]
+offset = [3.0, 3.0]
 size = [7.0, 7.0]
 text = "◆"
 text_color = "#a8a9b4"
@@ -804,7 +804,7 @@ layer = "above"
 
 [[design_system.surfaces.panel.decor]]
 anchor = "top_right"
-offset = [-4.0, 4.0]
+offset = [-3.0, 3.0]
 size = [7.0, 7.0]
 text = "◆"
 text_color = "#a8a9b4"
@@ -815,7 +815,7 @@ layer = "above"
 
 [[design_system.surfaces.panel.decor]]
 anchor = "bottom_left"
-offset = [4.0, -4.0]
+offset = [3.0, -3.0]
 size = [7.0, 7.0]
 text = "◆"
 text_color = "#a8a9b4"
@@ -826,7 +826,7 @@ layer = "above"
 
 [[design_system.surfaces.panel.decor]]
 anchor = "bottom_right"
-offset = [-4.0, -4.0]
+offset = [-3.0, -3.0]
 size = [7.0, 7.0]
 text = "◆"
 text_color = "#a8a9b4"
@@ -849,60 +849,6 @@ size = ["22%", "84%"]
 opacity = 0.16
 layer = "below"
 image = "tracery.png"
-
-[[history.decor]]
-anchor = "top_left"
-inset = [5.0, 5.0, 5.0, 5.0]
-size = [16.0, 16.0]
-border_color = "#a8a9b440"
-border_width = 0.6
-border_style = "solid"
-layer = "below"
-radius = 1.0
-
-[[history.decor]]
-anchor = "top_left"
-offset = [4.0, 4.0]
-size = [7.0, 7.0]
-text = "◆"
-text_color = "#a8a9b4"
-text_size = 7.0
-font = "accent"
-opacity = 0.7
-layer = "above"
-
-[[history.decor]]
-anchor = "top_right"
-offset = [-4.0, 4.0]
-size = [7.0, 7.0]
-text = "◆"
-text_color = "#a8a9b4"
-text_size = 7.0
-font = "accent"
-opacity = 0.7
-layer = "above"
-
-[[history.decor]]
-anchor = "bottom_left"
-offset = [4.0, -4.0]
-size = [7.0, 7.0]
-text = "◆"
-text_color = "#a8a9b4"
-text_size = 7.0
-font = "accent"
-opacity = 0.7
-layer = "above"
-
-[[history.decor]]
-anchor = "bottom_right"
-offset = [-4.0, -4.0]
-size = [7.0, 7.0]
-text = "◆"
-text_color = "#a8a9b4"
-text_size = 7.0
-font = "accent"
-opacity = 0.7
-layer = "above"
 
 [[history.decor]]
 anchor = "top"

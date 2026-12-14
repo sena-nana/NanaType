@@ -734,7 +734,7 @@ rotate = -30.0
 
 [[design_system.surfaces.primary.decor]]
 anchor = "top_left"
-offset = [5.0, 5.0]
+offset = [3.0, 3.0]
 size = [7.0, 7.0]
 text = "•"
 text_color = "#88a68a"
@@ -745,7 +745,7 @@ layer = "above"
 
 [[design_system.surfaces.primary.decor]]
 anchor = "top_right"
-offset = [-5.0, 5.0]
+offset = [-3.0, 3.0]
 size = [7.0, 7.0]
 text = "•"
 text_color = "#88a68a"
@@ -756,7 +756,7 @@ layer = "above"
 
 [[design_system.surfaces.primary.decor]]
 anchor = "bottom_left"
-offset = [5.0, -5.0]
+offset = [3.0, -3.0]
 size = [7.0, 7.0]
 text = "•"
 text_color = "#88a68a"
@@ -767,7 +767,7 @@ layer = "above"
 
 [[design_system.surfaces.primary.decor]]
 anchor = "bottom_right"
-offset = [-5.0, -5.0]
+offset = [-3.0, -3.0]
 size = [7.0, 7.0]
 text = "•"
 text_color = "#88a68a"
@@ -814,7 +814,7 @@ rotate = -30.0
 
 [[design_system.surfaces.panel.decor]]
 anchor = "top_left"
-offset = [5.0, 5.0]
+offset = [3.0, 3.0]
 size = [7.0, 7.0]
 text = "•"
 text_color = "#88a68a"
@@ -825,7 +825,7 @@ layer = "above"
 
 [[design_system.surfaces.panel.decor]]
 anchor = "top_right"
-offset = [-5.0, 5.0]
+offset = [-3.0, 3.0]
 size = [7.0, 7.0]
 text = "•"
 text_color = "#88a68a"
@@ -836,7 +836,7 @@ layer = "above"
 
 [[design_system.surfaces.panel.decor]]
 anchor = "bottom_left"
-offset = [5.0, -5.0]
+offset = [3.0, -3.0]
 size = [7.0, 7.0]
 text = "•"
 text_color = "#88a68a"
@@ -847,7 +847,7 @@ layer = "above"
 
 [[design_system.surfaces.panel.decor]]
 anchor = "bottom_right"
-offset = [-5.0, -5.0]
+offset = [-3.0, -3.0]
 size = [7.0, 7.0]
 text = "•"
 text_color = "#88a68a"
@@ -882,16 +882,6 @@ opacity = 0.1
 layer = "below"
 
 [[history.decor]]
-anchor = "top_left"
-inset = [5.0, 5.0, 5.0, 5.0]
-size = [16.0, 16.0]
-border_color = "#53695766"
-border_width = 0.8
-border_style = "solid"
-layer = "below"
-radius = 2.0
-
-[[history.decor]]
 anchor = "top"
 offset = [0.0, -8.0]
 size = [16.0, 16.0]
@@ -899,50 +889,6 @@ layer = "above"
 motif = "leaf"
 color = "#657b64"
 rotate = -30.0
-
-[[history.decor]]
-anchor = "top_left"
-offset = [5.0, 5.0]
-size = [7.0, 7.0]
-text = "•"
-text_color = "#88a68a"
-text_size = 7.0
-font = "accent"
-opacity = 1.0
-layer = "above"
-
-[[history.decor]]
-anchor = "top_right"
-offset = [-5.0, 5.0]
-size = [7.0, 7.0]
-text = "•"
-text_color = "#88a68a"
-text_size = 7.0
-font = "accent"
-opacity = 1.0
-layer = "above"
-
-[[history.decor]]
-anchor = "bottom_left"
-offset = [5.0, -5.0]
-size = [7.0, 7.0]
-text = "•"
-text_color = "#88a68a"
-text_size = 7.0
-font = "accent"
-opacity = 1.0
-layer = "above"
-
-[[history.decor]]
-anchor = "bottom_right"
-offset = [-5.0, -5.0]
-size = [7.0, 7.0]
-text = "•"
-text_color = "#88a68a"
-text_size = 7.0
-font = "accent"
-opacity = 1.0
-layer = "above"
 
 [[history.decor]]
 anchor = "right"

@@ -922,7 +922,7 @@ size = 16.0
 [[design_system.surfaces.primary.decor]]
 anchor = "top_right"
 offset = [0.0, 0.0]
-size = [14.0, 14.0]
+size = [11.0, 11.0]
 color = "#cccccc"
 layer = "above"
 
@@ -936,7 +936,7 @@ layer = "above"
 [[design_system.surfaces.panel.decor]]
 anchor = "top_right"
 offset = [0.0, 0.0]
-size = [14.0, 14.0]
+size = [11.0, 11.0]
 color = "#cccccc"
 layer = "above"
 

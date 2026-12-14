@@ -739,7 +739,7 @@ rotate = -20.0
 
 [[design_system.surfaces.primary.decor]]
 anchor = "top_left"
-offset = [5.0, 5.0]
+offset = [3.0, 3.0]
 size = [6.0, 6.0]
 text = "●"
 text_color = "#ffc93caa"
@@ -750,7 +750,7 @@ layer = "above"
 
 [[design_system.surfaces.primary.decor]]
 anchor = "bottom_right"
-offset = [-5.0, -5.0]
+offset = [-3.0, -3.0]
 size = [6.0, 6.0]
 text = "●"
 text_color = "#ffc93caa"
@@ -788,7 +788,7 @@ rotate = -20.0
 
 [[design_system.surfaces.panel.decor]]
 anchor = "top_left"
-offset = [5.0, 5.0]
+offset = [3.0, 3.0]
 size = [6.0, 6.0]
 text = "●"
 text_color = "#ffc93caa"
@@ -799,7 +799,7 @@ layer = "above"
 
 [[design_system.surfaces.panel.decor]]
 anchor = "bottom_right"
-offset = [-5.0, -5.0]
+offset = [-3.0, -3.0]
 size = [6.0, 6.0]
 text = "●"
 text_color = "#ffc93caa"
@@ -825,16 +825,6 @@ radius = 1.5
 layer = "above"
 
 [[history.decor]]
-anchor = "top_left"
-inset = [5.0, 5.0, 5.0, 5.0]
-size = [16.0, 16.0]
-border_color = "#7cc4ae99"
-border_width = 1.0
-border_style = "solid"
-layer = "below"
-radius = 9.0
-
-[[history.decor]]
 anchor = "top"
 offset = [0.0, -8.0]
 size = [16.0, 16.0]
@@ -842,28 +832,6 @@ layer = "above"
 motif = "leaf"
 color = "#5fae8f"
 rotate = -20.0
-
-[[history.decor]]
-anchor = "top_left"
-offset = [5.0, 5.0]
-size = [6.0, 6.0]
-text = "●"
-text_color = "#ffc93caa"
-text_size = 6.0
-font = "accent"
-opacity = 1.0
-layer = "above"
-
-[[history.decor]]
-anchor = "bottom_right"
-offset = [-5.0, -5.0]
-size = [6.0, 6.0]
-text = "●"
-text_color = "#ffc93caa"
-text_size = 6.0
-font = "accent"
-opacity = 1.0
-layer = "above"
 
 [[history.decor]]
 anchor = "right"

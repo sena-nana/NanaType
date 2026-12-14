@@ -571,7 +571,7 @@ radius = 3.0
 [[design_system.surfaces.primary.decor]]
 anchor = "top_left"
 offset = [8.0, 1.0]
-size = [30.0, 10.0]
+size = [30.0, 9.0]
 text = "● ● ●"
 text_color = "#ffb00088"
 text_size = 6.0
@@ -590,8 +590,8 @@ layer = "above"
 
 [[design_system.surfaces.primary.decor]]
 anchor = "bottom_right"
-offset = [-8.0, -3.0]
-size = [6.0, 9.0]
+offset = [-8.0, -2.0]
+size = [6.0, 8.0]
 color = "#ffb000"
 opacity = 0.8
 layer = "above"
@@ -609,7 +609,7 @@ radius = 3.0
 [[design_system.surfaces.panel.decor]]
 anchor = "top_left"
 offset = [8.0, 1.0]
-size = [30.0, 10.0]
+size = [30.0, 9.0]
 text = "● ● ●"
 text_color = "#ffb00088"
 text_size = 6.0
@@ -628,8 +628,8 @@ layer = "above"
 
 [[design_system.surfaces.panel.decor]]
 anchor = "bottom_right"
-offset = [-8.0, -3.0]
-size = [6.0, 9.0]
+offset = [-8.0, -2.0]
+size = [6.0, 8.0]
 color = "#ffb000"
 opacity = 0.8
 layer = "above"
@@ -644,18 +644,8 @@ layer = "above"
 
 [[history.decor]]
 anchor = "top_left"
-inset = [4.0, 4.0, 4.0, 4.0]
-size = [16.0, 16.0]
-border_color = "#ffb00030"
-border_width = 1.0
-border_style = "dashed"
-layer = "below"
-radius = 3.0
-
-[[history.decor]]
-anchor = "top_left"
 offset = [8.0, 1.0]
-size = [30.0, 10.0]
+size = [30.0, 9.0]
 text = "● ● ●"
 text_color = "#ffb00088"
 text_size = 6.0
@@ -663,19 +653,9 @@ font = "accent"
 layer = "above"
 
 [[history.decor]]
-anchor = "top_right"
-offset = [-8.0, 1.0]
-size = [34.0, 10.0]
-text = "utf-8"
-text_color = "#ffb00066"
-text_size = 7.0
-font = "accent"
-layer = "above"
-
-[[history.decor]]
 anchor = "bottom_right"
-offset = [-8.0, -3.0]
-size = [6.0, 9.0]
+offset = [-8.0, -2.0]
+size = [6.0, 8.0]
 color = "#ffb000"
 opacity = 0.8
 layer = "above"
@@ -694,8 +674,8 @@ radius = 3.0
 
 [[components.nana_alert.surface.decor]]
 anchor = "bottom_right"
-offset = [-8.0, -4.0]
-size = [6.0, 9.0]
+offset = [-8.0, -2.0]
+size = [6.0, 8.0]
 color = "#ffb000"
 opacity = 0.8
 layer = "above"
