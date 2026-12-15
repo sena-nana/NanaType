@@ -34,11 +34,11 @@ use super::super::rich::{Env, Look, MentionLook, RevealPlan, to_rich_with_palett
 use super::super::surface::{Surface, affine, apply_text_style, calc};
 use super::super::{Stage, c, restyle};
 use super::context::{
-    BindingValue, LazyScene, ListItemOwned, LyricsSceneState, MediaSceneState, PartnerSceneState,
-    SceneEvalCtx, eval_binding, eval_condition, eval_text_template,
+    BindingValue, LazyScene, ListItemOwned, LyricsSceneState, MediaSceneState, SceneEvalCtx,
+    eval_binding, eval_condition, eval_text_template,
 };
 use super::kit::{KitContext, KitProps, KitSlots, render_kit_component};
-use super::live::{ChatSceneItem, ChatSceneState};
+use crate::domain::live::{ChatSceneItem, ChatSceneState};
 
 #[derive(Clone)]
 pub struct SceneInput {
@@ -51,7 +51,6 @@ pub struct SceneInput {
     pub lyrics: Signal<Arc<LyricsSceneState>>,
     pub display: Signal<Arc<DisplayView>>,
     pub history: Signal<Arc<Vec<Arc<HistoryRow>>>>,
-    pub partner: Signal<Arc<PartnerSceneState>>,
     pub size: Signal<[f32; 2]>,
     pub single_line: Signal<bool>,
     pub is_vertical: Signal<bool>,
@@ -170,7 +169,6 @@ impl RenderCtx {
         let lyrics = || input.lyrics.get();
         let display = || input.display.get();
         let history = || input.history.get();
-        let partner = || input.partner.get();
         let overlay_size = || input.size.get();
         let is_single_line = || input.single_line.get();
         let is_vertical = || input.is_vertical.get();
@@ -190,7 +188,6 @@ impl RenderCtx {
             lyrics: LazyScene::new(&lyrics),
             display: LazyScene::new(&display),
             history: LazyScene::new(&history),
-            partner: LazyScene::new(&partner),
             overlay_size: LazyScene::new(&overlay_size),
             is_single_line: LazyScene::new(&is_single_line),
             is_vertical: LazyScene::new(&is_vertical),
@@ -2009,7 +2006,6 @@ mod tests {
                 lyrics: lyrics_sig,
                 display: display_sig,
                 history: history_sig,
-                partner: stage.partner_scene,
                 size: size_sig,
                 single_line: single_sig,
                 is_vertical: signal(false),
@@ -2113,7 +2109,17 @@ mod tests {
         let init_update = vm.take_initial_dispatch().unwrap().update;
         apply_update(&stage, init_update);
         let first_update = vm
-            .event(&serde_json::json!({"type": "media_update", "title": "Song A"}))
+            .event(&nanatype_plugins::HostEvent::MediaUpdate {
+                has_track: false,
+                title: "Song A".into(),
+                artist: String::new(),
+                album: String::new(),
+                app_name: String::new(),
+                status: String::new(),
+                playing: false,
+                duration_ms: 0,
+                has_cover: false,
+            })
             .unwrap();
         apply_update(&stage, first_update);
 
@@ -2220,7 +2226,6 @@ mod tests {
             lyrics: stage.lyrics_scene,
             display: stage.lyrics_display,
             history: stage.history,
-            partner: stage.partner_scene,
             size: signal([460.0, 140.0]),
             single_line: signal(false),
             is_vertical: signal(false),
@@ -2246,7 +2251,17 @@ mod tests {
         );
 
         let second_update = vm
-            .event(&serde_json::json!({"type": "media_update", "title": "Song B"}))
+            .event(&nanatype_plugins::HostEvent::MediaUpdate {
+                has_track: false,
+                title: "Song B".into(),
+                artist: String::new(),
+                album: String::new(),
+                app_name: String::new(),
+                status: String::new(),
+                playing: false,
+                duration_ms: 0,
+                has_cover: false,
+            })
             .unwrap();
         apply_update(&stage, second_update);
         session.screenshot_rgba().unwrap();
@@ -2262,7 +2277,7 @@ mod tests {
     }
 
     #[test]
-    fn rich_text_reveal_vertical_anchor_partner_and_component_props_render_cleanly() {
+    fn rich_text_reveal_vertical_anchor_and_component_props_render_cleanly() {
         use nanatype_model::{Document, Rgba8};
         use nanatype_theme::{
             Anchor, BindingPath, KitComponent, KitPropValue, NodeLayout, PositionMode,
@@ -2276,17 +2291,14 @@ mod tests {
             skin.clone(),
             crate::i18n::Locale::EnUs,
         );
-        stage.partner_scene.set(Arc::new(PartnerSceneState {
-            connected: true,
-            name: "CoopPartner".into(),
-            text: "Ready!".into(),
-            speaking: true,
-            accent: Some(Rgba8::rgb(255, 110, 64)),
+        stage.lyrics_scene.set(Arc::new(LyricsSceneState {
+            current: "CoopStage".into(),
             ..Default::default()
         }));
         stage.media_scene.set(Arc::new(MediaSceneState {
             has_track: true,
             title: "Encore".into(),
+            artist: "Ready!".into(),
             cover_accent: Some(Rgba8::rgb(80, 190, 255)),
             ..Default::default()
         }));
@@ -2315,7 +2327,7 @@ mod tests {
                     TemplateNode::RichText {
                         id: Some("rt".into()),
                         when: Some(nanatype_theme::Condition::Truthy(
-                            BindingPath::parse("partner.connected").unwrap(),
+                            BindingPath::parse("media.has_track").unwrap(),
                         )),
                         layout: NodeLayout {
                             position: PositionMode::Absolute,
@@ -2331,10 +2343,10 @@ mod tests {
                         max_lines: None,
                     },
                     TemplateNode::Text {
-                        id: Some("partner_lbl".into()),
+                        id: Some("scene_lbl".into()),
                         when: None,
                         layout: NodeLayout::default(),
-                        text: TextTemplate::from("{partner.name}:{partner.text}"),
+                        text: TextTemplate::from("{lyrics.current}:{media.artist}"),
                         role: TextRole::Heading,
                         color: None,
                         size: None,
@@ -2372,7 +2384,6 @@ mod tests {
             lyrics: stage.lyrics_scene,
             display: stage.lyrics_display,
             history: stage.history,
-            partner: stage.partner_scene,
             size: signal([480.0, 180.0]),
             single_line: signal(false),
             is_vertical: vert_sig,
@@ -2391,8 +2402,8 @@ mod tests {
         let dump = session.accessibility_dump();
         let labels: Vec<&str> = dump.iter().filter_map(|n| n.label.as_deref()).collect();
         assert!(
-            labels.contains(&"CoopPartner:Ready!") && labels.contains(&"PROP:Encore"),
-            "expected partner and component props labels in {labels:?}"
+            labels.contains(&"CoopStage:Ready!") && labels.contains(&"PROP:Encore"),
+            "expected scene and component props labels in {labels:?}"
         );
         let world = session.document().context().world();
         let mut root = nana_ui::runtime::StableNodeId::new(dump[0].id).unwrap();
@@ -2535,7 +2546,6 @@ mod tests {
             lyrics: stage.lyrics_scene,
             display: stage.lyrics_display,
             history: stage.history,
-            partner: stage.partner_scene,
             size: signal([400.0, 200.0]),
             single_line: signal(false),
             is_vertical: signal(false),
@@ -2619,7 +2629,7 @@ mod tests {
 
     #[test]
     fn lazy_signal_subscription_skips_unaffected_namespaces_in_render_scene() {
-        use super::super::live::ClockSceneState;
+        use crate::domain::live::ClockSceneState;
         use nanatype_theme::{
             BindingPath, NodeLayout, SizeSpec, TemplateNode, TemplateSpec, TextRole, TextTemplate,
         };
@@ -2633,11 +2643,11 @@ mod tests {
             crate::i18n::Locale::EnUs,
         );
 
-        let partner_evals = Arc::new(AtomicUsize::new(0));
-        let partner_evals_hook = partner_evals.clone();
+        let speaker_evals = Arc::new(AtomicUsize::new(0));
+        let speaker_evals_hook = speaker_evals.clone();
 
-        // Build a scene referencing only `media.title` and `partner.name` (in separate nodes),
-        // with a static `clock`-free template so mutating `clock_scene` or `history` never re-runs.
+        // Build a scene referencing only `media.title` and `dialogue.speaker.name` (in separate nodes),
+        // with a static `clock`-free template so mutating `clock_scene` or `lyrics_scene` never re-runs.
         let template = Arc::new(TemplateSpec {
             default_size: [360.0, 120.0],
             overscan: 0.0,
@@ -2666,10 +2676,10 @@ mod tests {
                         ellipsis: false,
                     },
                     TemplateNode::Text {
-                        id: Some("partner_txt".into()),
+                        id: Some("speaker_txt".into()),
                         when: None,
                         layout: NodeLayout::default(),
-                        text: TextTemplate::from("{partner.name}"),
+                        text: TextTemplate::from("{dialogue.speaker.name}"),
                         role: TextRole::Meta,
                         color: None,
                         size: None,
@@ -2682,10 +2692,11 @@ mod tests {
             ..Default::default()
         });
 
-        stage.partner_scene.set(Arc::new(PartnerSceneState {
-            name: "Aria".into(),
-            ..Default::default()
-        }));
+        stage.lyrics_display.update(|d| {
+            let mut next = (**d).clone();
+            next.speaker.name = "Aria".into();
+            *d = Arc::new(next);
+        });
         stage.media_scene.set(Arc::new(MediaSceneState {
             title: "Track A".into(),
             ..Default::default()
@@ -2701,7 +2712,6 @@ mod tests {
             lyrics: stage.lyrics_scene,
             display: stage.lyrics_display,
             history: stage.history,
-            partner: stage.partner_scene,
             size: signal([360.0, 120.0]),
             single_line: signal(false),
             is_vertical: signal(false),
@@ -2718,27 +2728,27 @@ mod tests {
             key_suffix: None,
             slot_text: None,
         };
-        let partner_bp = BindingPath::parse("partner.name").unwrap();
+        let speaker_bp = BindingPath::parse("dialogue.speaker.name").unwrap();
 
         let id = DocumentId::new(1).unwrap();
         let mut doc = RuntimeDocument::new(id);
         doc.context_mut()
             .mount_view_root(id, move || {
-                let last_partner = signal(String::new());
+                let last_speaker = signal(String::new());
                 watch_effect(move || {
-                    partner_evals_hook.fetch_add(1, Ordering::SeqCst);
-                    let val = ctx_probe.eval_now(|ec| eval_binding(&partner_bp, ec).as_text());
-                    last_partner.set_if_changed(val);
+                    speaker_evals_hook.fetch_add(1, Ordering::SeqCst);
+                    let val = ctx_probe.eval_now(|ec| eval_binding(&speaker_bp, ec).as_text());
+                    last_speaker.set_if_changed(val);
                 });
                 render_scene(input.clone())
             })
             .unwrap();
         let mut session = RuntimeAgentSession::new(doc, 360, 120).unwrap();
         session.screenshot_rgba().unwrap();
-        assert_eq!(partner_evals.load(Ordering::SeqCst), 1);
+        assert_eq!(speaker_evals.load(Ordering::SeqCst), 1);
 
         // Mutating unrelated signals (`clock_scene`, `media_scene`, `lyrics_scene`)
-        // MUST NOT re-trigger the `partner.name` observer!
+        // MUST NOT re-trigger the `dialogue.speaker.name` observer!
         stage.clock_scene.set(ClockSceneState {
             unix_ms: 9_999_000,
             session_ms: 1_000,
@@ -2754,7 +2764,7 @@ mod tests {
         }));
         session.screenshot_rgba().unwrap();
         assert_eq!(
-            partner_evals.load(Ordering::SeqCst),
+            speaker_evals.load(Ordering::SeqCst),
             1,
             "unaffected signal mutations must not re-run unsubscribed LazyScene observer"
         );
@@ -2770,16 +2780,17 @@ mod tests {
         );
         assert!(
             labels.contains(&"Aria".to_owned()),
-            "partner_txt should remain: {labels:?}"
+            "speaker_txt should remain: {labels:?}"
         );
 
-        // Mutating `partner_scene` DOES re-trigger the `partner.name` observer.
-        stage.partner_scene.set(Arc::new(PartnerSceneState {
-            name: "Mio".into(),
-            ..Default::default()
-        }));
+        // Mutating `lyrics_display` DOES re-trigger the `dialogue.speaker.name` observer.
+        stage.lyrics_display.update(|d| {
+            let mut next = (**d).clone();
+            next.speaker.name = "Mio".into();
+            *d = Arc::new(next);
+        });
         session.screenshot_rgba().unwrap();
-        assert_eq!(partner_evals.load(Ordering::SeqCst), 2);
+        assert_eq!(speaker_evals.load(Ordering::SeqCst), 2);
     }
 
     #[test]
@@ -2832,7 +2843,6 @@ defineMeta({
             lyrics: stage.lyrics_scene,
             display: stage.lyrics_display,
             history: stage.history,
-            partner: stage.partner_scene,
             size: signal([420.0, 160.0]),
             single_line: signal(false),
             is_vertical: signal(false),
@@ -2944,7 +2954,6 @@ const state = reactive({ count: 0, label: "Ready" });
             lyrics: stage.lyrics_scene,
             display: stage.lyrics_display,
             history: stage.history,
-            partner: stage.partner_scene,
             size: signal([320.0, 120.0]),
             single_line: signal(false),
             is_vertical: signal(false),
@@ -3014,7 +3023,6 @@ const state = reactive({ count: 0, label: "Ready" });
             lyrics: stage.lyrics_scene,
             display: stage.lyrics_display,
             history: stage.history,
-            partner: stage.partner_scene,
             size: signal([480.0, 140.0]),
             single_line: signal(false),
             is_vertical: signal(false),
@@ -3057,7 +3065,6 @@ const state = reactive({ count: 0, label: "Ready" });
             lyrics: forced_stage.lyrics_scene,
             display: forced_stage.lyrics_display,
             history: forced_stage.history,
-            partner: forced_stage.partner_scene,
             size: signal([480.0, 140.0]),
             single_line: signal(false),
             is_vertical: signal(false),

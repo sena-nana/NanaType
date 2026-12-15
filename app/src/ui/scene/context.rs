@@ -11,9 +11,9 @@ use nanatype_theme::{
     BindingPath, Condition, ConditionLiteral, ShaderTexture, TextPart, TextTemplate, ValueFormatter,
 };
 
-use super::interact::{SongRequest, VoteScene};
-use super::live::{ChatSceneItem, ChatSceneState, ClockSceneState, KeywordCount};
-use super::stream::{StreamState, TodoScene};
+use crate::domain::interact::{SongRequest, VoteScene};
+use crate::domain::live::{ChatSceneItem, ChatSceneState, ClockSceneState, KeywordCount};
+use crate::domain::stream::{StreamState, TodoScene};
 
 /// A context value read only when a binding asks for it, so a node tracks
 /// the signals it actually uses (the clock ticks every second).
@@ -118,35 +118,6 @@ pub struct LyricsSceneState {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct PartnerSceneState {
-    pub connected: bool,
-    pub name: String,
-    pub text: String,
-    pub doc: Arc<Document>,
-    pub speaking: bool,
-    pub avatar_url: Option<String>,
-    pub portrait_url: Option<String>,
-    pub accent: Option<Rgba8>,
-    pub typing: bool,
-}
-
-impl Default for PartnerSceneState {
-    fn default() -> Self {
-        Self {
-            connected: false,
-            name: String::new(),
-            text: String::new(),
-            doc: Arc::new(Document::new()),
-            speaking: false,
-            avatar_url: None,
-            portrait_url: None,
-            accent: None,
-            typing: false,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
 pub enum BindingValue {
     None,
     Bool(bool),
@@ -230,7 +201,6 @@ pub struct SceneEvalCtx<'a> {
     pub lyrics: LazyScene<'a, Arc<LyricsSceneState>>,
     pub display: LazyScene<'a, Arc<DisplayView>>,
     pub history: LazyScene<'a, Arc<Vec<Arc<HistoryRow>>>>,
-    pub partner: LazyScene<'a, Arc<PartnerSceneState>>,
     pub overlay_size: LazyScene<'a, [f32; 2]>,
     pub is_single_line: LazyScene<'a, bool>,
     pub is_vertical: LazyScene<'a, bool>,
@@ -407,44 +377,6 @@ pub fn eval_binding(path: &BindingPath, ctx: &SceneEvalCtx<'_>) -> BindingValue 
         }
         "overlay.is_single_line" => BindingValue::Bool(*ctx.is_single_line.get()),
         "overlay.is_vertical" => BindingValue::Bool(*ctx.is_vertical.get()),
-
-        // partner
-        "partner.connected" => BindingValue::Bool(ctx.partner.get().connected),
-        "partner.name" | "partner.speaker.name" => {
-            BindingValue::String(ctx.partner.get().name.clone())
-        }
-        "partner.has_speaker" => BindingValue::Bool(!ctx.partner.get().name.trim().is_empty()),
-        "partner.text" => BindingValue::String(ctx.partner.get().text.clone()),
-        "partner.doc" | "partner.document" => BindingValue::RichDoc(ctx.partner.get().doc.clone()),
-        "partner.speaking" => BindingValue::Bool(ctx.partner.get().speaking),
-        "partner.visible" => {
-            let partner = ctx.partner.get();
-            BindingValue::Bool(
-                partner.connected && (!partner.text.trim().is_empty() || partner.speaking),
-            )
-        }
-        "partner.avatar" => ctx
-            .partner
-            .get()
-            .avatar_url
-            .clone()
-            .map(BindingValue::ImageUrl)
-            .unwrap_or(BindingValue::None),
-        "partner.portrait" => ctx
-            .partner
-            .get()
-            .portrait_url
-            .clone()
-            .map(BindingValue::ImageUrl)
-            .unwrap_or(BindingValue::None),
-        "partner.accent" | "partner.speaker.color" => ctx
-            .partner
-            .get()
-            .accent
-            .map(BindingValue::Color)
-            .unwrap_or(BindingValue::None),
-        "partner.typing" | "partner.waiting" => BindingValue::Bool(ctx.partner.get().typing),
-        "partner.seat" => BindingValue::Number(1.0),
 
         other if other.starts_with("chat.") => eval_chat(other, ctx),
         other if other.starts_with("clock.") => eval_clock(other, ctx.clock.get()),
@@ -870,23 +802,11 @@ mod tests {
             ),
         ]);
         let state_lookup = |key: &str| state_map.get(key).cloned().unwrap_or(BindingValue::None);
-        let partner = PartnerSceneState {
-            connected: true,
-            name: "Aria".into(),
-            text: "Hello!".into(),
-            doc: Arc::new(Document::plain("Hello rich")),
-            speaking: true,
-            avatar_url: Some("file:///aria.png".into()),
-            portrait_url: Some("file:///aria_p.png".into()),
-            accent: Some(Rgba8::rgb(120, 200, 255)),
-            typing: false,
-        };
         let ctx = SceneEvalCtx {
             media: LazyScene::ready(Arc::new(media)),
             lyrics: LazyScene::ready(Arc::new(lyrics)),
             display: LazyScene::ready(Arc::new(display)),
             history: LazyScene::ready(Arc::new(Vec::new())),
-            partner: LazyScene::ready(Arc::new(partner)),
             overlay_size: LazyScene::ready([460.0, 128.0]),
             is_single_line: LazyScene::ready(false),
             is_vertical: LazyScene::ready(false),
@@ -929,29 +849,14 @@ mod tests {
                 Condition::parse_shorthand("media.status == playing").unwrap(),
                 Condition::parse_shorthand("param.mode != scroll").unwrap(),
                 Condition::parse_shorthand("state.items").unwrap(),
-                Condition::parse_shorthand("partner.connected").unwrap(),
-                Condition::parse_shorthand("partner.speaking").unwrap(),
-                Condition::parse_shorthand("!partner.typing").unwrap(),
             ]),
             &ctx
         ));
-        assert_eq!(
-            eval_text_template(&TextTemplate::from("{partner.name}: {partner.text}"), &ctx),
-            "Aria: Hello!"
-        );
-        assert_eq!(
-            eval_binding(&BindingPath::parse("partner.avatar").unwrap(), &ctx),
-            BindingValue::ImageUrl("file:///aria.png".into())
-        );
-        assert_eq!(
-            eval_binding(&BindingPath::parse("partner.accent").unwrap(), &ctx),
-            BindingValue::Color(Rgba8::rgb(120, 200, 255))
-        );
     }
 
     #[test]
     fn chat_and_clock_bindings_read_the_live_digest() {
-        use crate::ui::scene::live::{ChatItemKind, ChatSceneItem};
+        use crate::domain::live::{ChatItemKind, ChatSceneItem};
         let gift = ChatSceneItem {
             seq: 7,
             id: "g".into(),
@@ -988,14 +893,12 @@ mod tests {
             kind: EntranceKind::None,
             ms: 0,
         });
-        let partner = PartnerSceneState::default();
         let (params, urls) = (BTreeMap::new(), HashMap::new());
         let ctx = |item| SceneEvalCtx {
             media: LazyScene::ready(Arc::new(media.clone())),
             lyrics: LazyScene::ready(Arc::new(lyrics.clone())),
             display: LazyScene::ready(Arc::new(display.clone())),
             history: LazyScene::ready(Arc::new(Vec::new())),
-            partner: LazyScene::ready(Arc::new(partner.clone())),
             overlay_size: LazyScene::ready([0.0; 2]),
             is_single_line: LazyScene::ready(false),
             is_vertical: LazyScene::ready(false),
@@ -1048,7 +951,6 @@ mod tests {
         let lyrics_reads = AtomicUsize::new(0);
         let display_reads = AtomicUsize::new(0);
         let history_reads = AtomicUsize::new(0);
-        let partner_reads = AtomicUsize::new(0);
         let size_reads = AtomicUsize::new(0);
         let single_reads = AtomicUsize::new(0);
         let vert_reads = AtomicUsize::new(0);
@@ -1076,10 +978,6 @@ mod tests {
         let load_history = || {
             history_reads.fetch_add(1, Ordering::SeqCst);
             Arc::new(Vec::new())
-        };
-        let load_partner = || {
-            partner_reads.fetch_add(1, Ordering::SeqCst);
-            Arc::new(PartnerSceneState::default())
         };
         let load_size = || {
             size_reads.fetch_add(1, Ordering::SeqCst);
@@ -1112,7 +1010,6 @@ mod tests {
             lyrics: LazyScene::new(&load_lyrics),
             display: LazyScene::new(&load_display),
             history: LazyScene::new(&load_history),
-            partner: LazyScene::new(&load_partner),
             overlay_size: LazyScene::new(&load_size),
             is_single_line: LazyScene::new(&load_single),
             is_vertical: LazyScene::new(&load_vert),
@@ -1132,7 +1029,6 @@ mod tests {
         assert_eq!(lyrics_reads.load(Ordering::SeqCst), 0);
         assert_eq!(display_reads.load(Ordering::SeqCst), 0);
         assert_eq!(history_reads.load(Ordering::SeqCst), 0);
-        assert_eq!(partner_reads.load(Ordering::SeqCst), 0);
         assert_eq!(size_reads.load(Ordering::SeqCst), 0);
         assert_eq!(single_reads.load(Ordering::SeqCst), 0);
         assert_eq!(vert_reads.load(Ordering::SeqCst), 0);

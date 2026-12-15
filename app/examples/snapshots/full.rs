@@ -539,19 +539,19 @@ fn links(scene: &Scene, out: &std::path::Path) {
     on.output.display.obs_source = "NanaType Display".into();
     on.output.history.obs_source = "NanaType History".into();
     on.output.history.size = Some([1280, 720]);
-    let obs = |name: &str, bounds: Option<[f64; 2]>| nanatype_obs::ObsItem {
+    let obs = |name: &str, bounds: Option<[f64; 2]>| nanatype_bridge::obs::ObsItem {
         id: 1,
         source: name.into(),
         kind: "spout_capture".into(),
         group: false,
-        transform: nanatype_obs::Transform {
+        transform: nanatype_bridge::obs::Transform {
             size: [960.0, 320.0],
             bounds,
         },
     };
     let state = nanatype::app::obs::State {
-        status: nanatype_obs::ObsStatus::Connected,
-        scene: Some(Arc::new(nanatype_obs::ObsScene {
+        status: nanatype_bridge::obs::ObsStatus::Connected,
+        scene: Some(Arc::new(nanatype_bridge::obs::ObsScene {
             name: "直播".into(),
             items: vec![
                 obs("NanaType Display", Some([2560.0, 854.0])),

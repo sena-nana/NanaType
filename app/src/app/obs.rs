@@ -7,7 +7,7 @@ use crate::msg::ObsMsg;
 use crate::ui::EditShared;
 use std::sync::Arc;
 
-use nanatype_obs::{ObsConfig, ObsEvent, ObsItem, ObsScene, ObsStatus, ObsUpdate};
+use nanatype_bridge::obs::{ObsConfig, ObsEvent, ObsItem, ObsScene, ObsStatus, ObsUpdate};
 use nanatype_settings::{Settings, SpoutOutput, fit_output_size};
 
 use crate::app::App;

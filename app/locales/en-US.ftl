@@ -1095,7 +1095,6 @@ packages-source-preview-limit = The preview shows the first 16000 characters; th
 packages-source-trusted = I reviewed the source, confirm it is trustworthy, and understand these risks
 packages-consent-reads = Declared data it may read
 packages-consent-reads-none = This plugin declares no data reads.
-packages-consent-components = Declared scene components
 packages-consent-commands = Declared commands
 packages-consent-bindings = Declared scene bindings
 packages-consent-confirm = Consent and start this plugin

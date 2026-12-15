@@ -62,13 +62,9 @@ fn js_canvas_is_host_rendered_updates_on_events_and_unmounts_cleanly() {
         panic!("expected runtime module");
     };
     let mut vm = JsSandbox::new(&source).unwrap();
-    let mut settings = nanatype_settings::Settings::default();
-    settings.overlays.display.force_universal_template = true;
-    let root = Ui::new(
-        Arc::new(settings),
-        Arc::new(Default::default()),
-        Locale::ZhCn,
-    );
+    let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+    let skin = registry.load("nanatype.halo").unwrap().skin;
+    let root = Ui::new(Arc::new(Default::default()), skin, Locale::ZhCn);
     let first = vm.take_initial_dispatch().unwrap().update;
     apply_update(root, "example.counter", first);
 
@@ -83,7 +79,6 @@ fn js_canvas_is_host_rendered_updates_on_events_and_unmounts_cleanly() {
         lyrics: root.lyrics_scene,
         display: root.display,
         history: root.history,
-        partner: root.partner_scene,
         size: signal([280.0, 140.0]),
         single_line: signal(false),
         is_vertical: signal(false),
@@ -194,13 +189,9 @@ fn same_shape_updates_keep_the_widgets_and_new_shapes_rebuild() {
     )
     .unwrap();
     let template = Arc::new(compiled.spec);
-    let mut settings = nanatype_settings::Settings::default();
-    settings.overlays.display.force_universal_template = true;
-    let root = Ui::new(
-        Arc::new(settings),
-        Arc::new(Default::default()),
-        Locale::ZhCn,
-    );
+    let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+    let skin = registry.load("nanatype.halo").unwrap().skin;
+    let root = Ui::new(Arc::new(Default::default()), skin, Locale::ZhCn);
     let set_panel = |ui: Ui, caption: &str, filled: f32, extra: Option<&str>| {
         ui.set_plugin_state(
             "example.panel",
@@ -238,7 +229,6 @@ fn same_shape_updates_keep_the_widgets_and_new_shapes_rebuild() {
         lyrics: root.lyrics_scene,
         display: root.display,
         history: root.history,
-        partner: root.partner_scene,
         size: signal([320.0, 180.0]),
         single_line: signal(false),
         is_vertical: signal(false),
@@ -426,13 +416,9 @@ fn clicking_plugin_badge_dispatches_plugin_command() {
         panic!("expected runtime module");
     };
     let mut vm = JsSandbox::new(&source).unwrap();
-    let mut settings = nanatype_settings::Settings::default();
-    settings.overlays.display.force_universal_template = true;
-    let root = Ui::new(
-        Arc::new(settings),
-        Arc::new(Default::default()),
-        Locale::ZhCn,
-    );
+    let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+    let skin = registry.load("nanatype.halo").unwrap().skin;
+    let root = Ui::new(Arc::new(Default::default()), skin, Locale::ZhCn);
     let first = vm.take_initial_dispatch().unwrap().update;
     apply_update(root, "example.counter", first);
 
@@ -446,7 +432,6 @@ fn clicking_plugin_badge_dispatches_plugin_command() {
         lyrics: root.lyrics_scene,
         display: root.display,
         history: root.history,
-        partner: root.partner_scene,
         size: signal([280.0, 140.0]),
         single_line: signal(false),
         is_vertical: signal(false),

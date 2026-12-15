@@ -15,7 +15,7 @@ fn catalog() -> Vec<&'static EventDescriptor> {
         nanatype_lyrics::diag::EVENTS,
         nanatype_stickers::diag::EVENTS,
         nanatype_blive::diag::EVENTS,
-        nanatype_obs::diag::EVENTS,
+        nanatype_bridge::obs::diag::EVENTS,
         nanatype_bridge::diag::EVENTS,
         nanatype_audio::diag::EVENTS,
         nanatype_tts::diag::EVENTS,

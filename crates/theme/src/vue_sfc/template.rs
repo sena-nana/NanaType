@@ -187,6 +187,7 @@ pub fn compile_template(
         typed_param_binding: (!ctx.sites.is_empty())
             .then(|| Arc::new(TypedParamBinding { sites: ctx.sites })),
         script: crate::vue_sfc::ScriptArtifact::default(),
+        sfc_hash: None,
     };
     spec.refresh_static_usage();
 

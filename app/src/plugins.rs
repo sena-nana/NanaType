@@ -93,25 +93,45 @@ pub fn review(registry: &SkinRegistry, id: &str) -> Result<ActivationReview, Str
     let mut commands = Vec::new();
     let mut modules = Vec::new();
 
+    let cached_bundle = registry
+        .template_packages()
+        .iter()
+        .find(|b| b.package_id == id);
+    let cached_skin = registry.entry(id).and_then(|e| e.skin.as_ref());
+
     for (path, bytes) in &project.files {
-        if !path.starts_with("templates/") || !path.ends_with(".vue") {
+        let Some(tmpl_id) = path
+            .strip_prefix("templates/")
+            .and_then(|s| s.strip_suffix(".vue"))
+        else {
             continue;
-        }
-        let text = std::str::from_utf8(bytes).map_err(|e| format!("{path}: invalid UTF-8: {e}"))?;
-        let compiled =
-            compile_sfc_with_policy(path, text, ScriptPolicy::AllowRuntime).map_err(|diags| {
-                diags
-                    .into_iter()
-                    .map(|d| d.message)
-                    .collect::<Vec<_>>()
-                    .join("; ")
-            })?;
+        };
+        let file_hash = *blake3::hash(bytes).as_bytes();
+        let cached = cached_bundle
+            .and_then(|b| b.templates.get(tmpl_id).map(|s| s.as_ref()))
+            .or_else(|| cached_skin.and_then(|s| s.templates.get(tmpl_id)))
+            .filter(|spec| spec.sfc_hash == Some(file_hash));
+        let script = if let Some(spec) = cached {
+            spec.script.clone()
+        } else {
+            let text =
+                std::str::from_utf8(bytes).map_err(|e| format!("{path}: invalid UTF-8: {e}"))?;
+            compile_sfc_with_policy(path, text, ScriptPolicy::AllowRuntime)
+                .map_err(|diags| {
+                    diags
+                        .into_iter()
+                        .map(|d| d.message)
+                        .collect::<Vec<_>>()
+                        .join("; ")
+                })?
+                .script
+        };
         if let ScriptArtifact::Module {
             source,
             declared_state_keys,
             declared_commands,
             ..
-        } = compiled.script
+        } = script
         {
             script_files.push(path.clone());
             for key in declared_state_keys {
@@ -529,13 +549,6 @@ impl Manager {
     /// `EventMask` does not match are skipped before queueing.
     pub fn broadcast_event(&mut self, event: &HostEvent) {
         let _ = self.host.broadcast(event);
-    }
-
-    /// Adapter for JSON-based callers until all call sites construct [`HostEvent`] directly.
-    pub fn broadcast(&mut self, event: serde_json::Value, _ui: Ui) {
-        if let Ok(typed) = HostEvent::from_json(event) {
-            let _ = self.host.broadcast(&typed);
-        }
     }
 
     /// Dispatch a rate-limited 1 Hz `tick` event to subscribed running plugins.

@@ -136,7 +136,7 @@ constraints = { type = "object", required = ["phrases"], max_depth = 3 }
 
 - 13 个 Skin Kit v1 组件：`NanaFrame`、`NanaPanel`、`NanaCard`、`NanaBadge`、`NanaProgress`、`NanaDivider`、`NanaAvatar`、`NanaHeader`、`NanaListItem`、`NanaAlert`、`NanaStat`、`NanaDialogue`、`NanaCanvas`。
 - 布局原语：`Row`、`Col`、`Box`、`Overlay`、`Marquee`、`Spacer`、`Text`、`RichText`、`Image`、`Progress`、`Badge`、`Divider`。
-- 宿主数据命名空间：`dialogue.*`、`media.*`、`lyrics.*`、`history.*`、`partner.*`、`chat.*`、`clock.*`、`stream.*`、`param.*`、`overlay.*`、`state.*`。
+- 宿主数据命名空间：`dialogue.*`、`media.*`、`lyrics.*`、`history.*`、`chat.*`、`clock.*`、`stream.*`、`param.*`、`overlay.*`、`state.*`。
 
 ## 安全与生命周期
 

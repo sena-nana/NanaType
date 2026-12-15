@@ -743,7 +743,6 @@ pub fn settings(ui: Ui) -> AnyView {
                     lyrics: ui.lyrics_scene,
                     display: ui.display,
                     history: ui.history,
-                    partner: ui.partner_scene,
                     size: signal(spec.default_size),
                     single_line: signal(false),
                     is_vertical: signal(false),

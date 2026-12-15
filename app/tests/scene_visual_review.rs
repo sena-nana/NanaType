@@ -15,8 +15,7 @@ use nanatype::media::{decode_cover_shader_texture, extract_dominant_accent};
 use nanatype::plugins::{Activation, review};
 use nanatype::skin_fonts::{BuiltinFontSet, register_with_nana_ui};
 use nanatype::ui::scene::{
-    BindingValue, LyricLineItem, LyricsSceneState, MediaSceneState, PartnerSceneState, SceneInput,
-    render_scene,
+    BindingValue, LyricLineItem, LyricsSceneState, MediaSceneState, SceneInput, render_scene,
 };
 use nanatype::ui::{self, Ui, settings, sweep};
 use nanatype_core::{DisplayView, Reveal, SegmentReveal};
@@ -297,9 +296,10 @@ fn render_all_scenes_for_visual_review() {
     let night_loaded = registry.load("nanatype.night").unwrap();
     let parchment_loaded = registry.load("nanatype.parchment").unwrap();
 
-    let halo_urls = assets::skin_urls(&*halo_loaded.files);
-    let night_urls = assets::skin_urls(&*night_loaded.files);
-    let parchment_urls = assets::skin_urls(&*parchment_loaded.files);
+    let halo_urls = assets::skin_image_urls(&*halo_loaded.files, halo_loaded.files.list());
+    let night_urls = assets::skin_image_urls(&*night_loaded.files, night_loaded.files.list());
+    let parchment_urls =
+        assets::skin_image_urls(&*parchment_loaded.files, parchment_loaded.files.list());
 
     ensure_builtin_fonts();
 
@@ -455,8 +455,8 @@ fn render_all_scenes_for_visual_review() {
         );
     });
 
-    // 5. Plugin Component + Partner + Anchor + Vector Canvas Scene
-    run_capture("10_plugin_and_partner_scene", || {
+    // 5. Plugin Component + Speaker + Anchor + Vector Canvas Scene
+    run_capture("10_plugin_and_speaker_scene", || {
         let ui = Ui::new(
             Arc::new(common::compact_settings()),
             night_loaded.skin.clone(),
@@ -464,17 +464,19 @@ fn render_all_scenes_for_visual_review() {
         );
         ui.asset_urls.set(Arc::new(night_urls.clone()));
         ui.media_scene.set(Arc::new(media.clone()));
-        ui.partner_scene.set(Arc::new(PartnerSceneState {
-            connected: true,
-            name: "Kagura · Co-Host".to_owned(),
-            text: "这首副歌的鼓点太棒了，大家一起打 Call！".to_owned(),
-            doc: Arc::new(Document::plain("这首副歌的鼓点太棒了，大家一起打 Call！")),
-            speaking: true,
-            avatar_url: None,
-            portrait_url: None,
-            accent: Some(Rgba8::rgb(120, 210, 255)),
-            typing: false,
-        }));
+        ui.display.update(|d| {
+            let d = Arc::make_mut(d);
+            d.revision += 1;
+            d.empty = false;
+            d.doc = Arc::new(Document::plain("这首副歌的鼓点太棒了，大家一起打 Call！"));
+            d.reveal.shown = 22;
+            d.speaker = Speaker {
+                name: "Kagura · Co-Host".to_owned(),
+                color: Some(Rgba8::rgb(120, 210, 255)),
+                avatar: None,
+                portrait: None,
+            };
+        });
         ui.set_plugin_state("studio.eq", "peak", BindingValue::Number(0.72));
         ui.set_plugin_canvas(
             "studio.eq",
@@ -670,7 +672,9 @@ fn render_all_scenes_for_visual_review() {
                                             id: None,
                                             when: None,
                                             layout: NodeLayout::default(),
-                                            text: TextTemplate("{partner.speaker.name}".to_owned()),
+                                            text: TextTemplate(
+                                                "{dialogue.speaker.name}".to_owned(),
+                                            ),
                                             role: TextRole::Heading,
                                             color: Some(ThemeColor::Legacy(ColorRole::Accent)),
                                             size: Some(14.0),
@@ -682,7 +686,7 @@ fn render_all_scenes_for_visual_review() {
                                             id: None,
                                             when: None,
                                             layout: NodeLayout::default(),
-                                            text: TextTemplate("{partner.text}".to_owned()),
+                                            text: TextTemplate("{dialogue.text}".to_owned()),
                                             role: TextRole::Body,
                                             color: Some(ThemeColor::Legacy(ColorRole::Text)),
                                             size: Some(13.0),
@@ -729,7 +733,7 @@ fn render_all_scenes_for_visual_review() {
                         density: None,
                         props: BTreeMap::from([(
                             "text".to_owned(),
-                            KitPropValue::Text(TextTemplate("PLUGIN + PARTNER".to_owned())),
+                            KitPropValue::Text(TextTemplate("PLUGIN + SPEAKER".to_owned())),
                         )]),
                         slots: BTreeMap::new(),
                         actions: BTreeMap::new(),
@@ -757,7 +761,6 @@ fn render_all_scenes_for_visual_review() {
                         lyrics: ui.lyrics_scene,
                         display: ui.display,
                         history: ui.history,
-                        partner: ui.partner_scene,
                         size: size_sig,
                         single_line: signal(false),
                         is_vertical: signal(false),
@@ -770,14 +773,14 @@ fn render_all_scenes_for_visual_review() {
             ui,
             2_000,
             2_000,
-            "10_plugin_and_partner_scene",
+            "10_plugin_and_speaker_scene",
             studio_mid,
         );
         let dump = session.accessibility_dump();
         assert!(
             dump.iter()
                 .any(|n| n.label.as_deref() == Some("Kagura · Co-Host")),
-            "partner.speaker.name missing from accessibility tree"
+            "dialogue.speaker.name missing from accessibility tree"
         );
         if let Some(pill) = dump.iter().find(|n| {
             n.agent_path
@@ -846,7 +849,7 @@ fn render_all_scenes_for_visual_review() {
         ),
     ] {
         run_capture(name, || {
-            use nanatype::ui::scene::live::{
+            use nanatype::domain::live::{
                 ChatItemKind, ChatSceneItem, ChatSceneState, ClockSceneState, superchat_tier,
             };
             let mut s = common::compact_settings();
@@ -972,7 +975,7 @@ fn render_all_scenes_for_visual_review() {
         ),
     ] {
         run_capture(name, || {
-            use nanatype::ui::scene::live::{
+            use nanatype::domain::live::{
                 ChatItemKind, ChatSceneItem, ChatSceneState, ClockSceneState,
             };
             let mut s = common::compact_settings();
@@ -1055,8 +1058,8 @@ fn render_all_scenes_for_visual_review() {
 
     // 6e. Danmaku vote and song request queue.
     let interaction_state = |open: bool| {
-        use nanatype::ui::scene::interact::{SongRequest, VoteScene};
-        use nanatype::ui::scene::live::ChatSceneState;
+        use nanatype::domain::interact::{SongRequest, VoteScene};
+        use nanatype::domain::live::ChatSceneState;
         let now = 1_796_907_909_000_u64;
         let song = |seq: u64, song: &str, user: &str| SongRequest {
             seq,
@@ -1115,7 +1118,7 @@ fn render_all_scenes_for_visual_review() {
         ),
     ] {
         run_capture(name, || {
-            use nanatype::ui::scene::live::ClockSceneState;
+            use nanatype::domain::live::ClockSceneState;
             let mut s = common::compact_settings();
             let mut overlay_cfg = SceneOverlayConfig {
                 id: "live".to_owned(),
@@ -1169,10 +1172,8 @@ fn render_all_scenes_for_visual_review() {
 
     // 6g. Counter, countdown, clock, to-do list, captions and supporters.
     let stream_state = || {
-        use nanatype::ui::scene::live::{
-            ChatItemKind, ChatSceneItem, ChatSceneState, KeywordCount,
-        };
-        use nanatype::ui::scene::stream::{Countdown, StreamState, TodoScene};
+        use nanatype::domain::live::{ChatItemKind, ChatSceneItem, ChatSceneState, KeywordCount};
+        use nanatype::domain::stream::{Countdown, StreamState, TodoScene};
         let now = 1_796_907_909_000_u64;
         let todo = |text: &str, done: bool| TodoScene {
             text: text.to_owned(),
@@ -1276,7 +1277,7 @@ fn render_all_scenes_for_visual_review() {
         ),
     ] {
         run_capture(name, || {
-            use nanatype::ui::scene::live::ClockSceneState;
+            use nanatype::domain::live::ClockSceneState;
             let mut s = common::compact_settings();
             let mut overlay_cfg = SceneOverlayConfig {
                 id: "live".to_owned(),
@@ -1350,7 +1351,7 @@ fn render_all_scenes_for_visual_review() {
         ),
     ] {
         run_capture(name, || {
-            use nanatype::ui::scene::live::{ChatItemKind, ChatSceneItem, ClockSceneState};
+            use nanatype::domain::live::{ChatItemKind, ChatSceneItem, ClockSceneState};
             let mut s = common::compact_settings();
             let mut overlay_cfg = SceneOverlayConfig {
                 id: "live".to_owned(),
@@ -1442,12 +1443,11 @@ fn render_all_scenes_for_visual_review() {
         ];
         let ui = Ui::new(Arc::new(s), halo_loaded.skin.clone(), Locale::ZhCn);
         ui.chat_scene.set(Arc::new(stream_state()));
-        ui.clock_scene
-            .set(nanatype::ui::scene::live::ClockSceneState {
-                unix_ms: 1_796_907_909_000,
-                session_ms: 0,
-                offset_secs: 8 * 3600,
-            });
+        ui.clock_scene.set(nanatype::domain::live::ClockSceneState {
+            unix_ms: 1_796_907_909_000,
+            session_ms: 0,
+            offset_secs: 8 * 3600,
+        });
         ui.settings_ui.page.set(settings::Page::DanmakuHistory);
         ui.settings_ui.subtab.set(3);
         let mut session =
@@ -1831,17 +1831,17 @@ fn render_all_scenes_for_visual_review() {
 struct AllSkinsFixture {
     media: MediaSceneState,
     lyrics: LyricsSceneState,
-    chat: nanatype::ui::scene::live::ChatSceneState,
+    chat: nanatype::domain::live::ChatSceneState,
     hist_row: Arc<nanatype_core::HistoryRow>,
     now: u64,
 }
 
 fn all_skins_fixture(cover_url: &str, cover_bytes: &[u8]) -> AllSkinsFixture {
-    use nanatype::ui::scene::interact::{SongRequest, VoteScene};
-    use nanatype::ui::scene::live::{
+    use nanatype::domain::interact::{SongRequest, VoteScene};
+    use nanatype::domain::live::{
         ChatItemKind, ChatSceneItem, ChatSceneState, KeywordCount, superchat_tier,
     };
-    use nanatype::ui::scene::stream::{Countdown, StreamState, TodoScene};
+    use nanatype::domain::stream::{Countdown, StreamState, TodoScene};
     use nanatype_core::HistoryRow;
     use nanatype_model::{HistoryItem, SourceId, SourceKind};
 
@@ -2016,7 +2016,7 @@ fn render_skin_template_scaled(
     Vec<u8>,
     Vec<nana_ui_devtools::agent::AccessibilityDumpNode>,
 ) {
-    use nanatype::ui::scene::live::ClockSceneState;
+    use nanatype::domain::live::ClockSceneState;
     let AllSkinsFixture {
         media,
         lyrics,
@@ -2120,7 +2120,6 @@ fn render_skin_template_scaled(
         lyrics: ui.lyrics_scene,
         display: ui.display,
         history: ui.history,
-        partner: ui.partner_scene,
         size: signal([w as f32, h as f32]),
         single_line: signal(false),
         is_vertical: signal(false),
@@ -2195,7 +2194,7 @@ fn every_builtin_skin_renders_compatible_vue_templates_across_all_kit_components
             entry.id
         );
 
-        let urls = Arc::new(assets::skin_urls(&*loaded.files));
+        let urls = Arc::new(assets::skin_image_urls(&*loaded.files, loaded.files.list()));
 
         let mut compatible_count = 0usize;
         for tmpl_id in builtins.keys() {
@@ -2358,7 +2357,7 @@ fn skin_decor_never_paints_over_template_text() {
         // Animated surface shaders would differ between the two passes.
         let skin = Arc::new(without_surface_shaders(&loaded.skin));
         let bare = Arc::new(without_foreground_decor(&skin));
-        let urls = Arc::new(assets::skin_urls(&*loaded.files));
+        let urls = Arc::new(assets::skin_image_urls(&*loaded.files, loaded.files.list()));
         for tmpl_id in builtins.keys() {
             if tmpl_id == TEMPLATE_DIALOGUE {
                 continue;
@@ -2583,7 +2582,7 @@ fn all_14_kit_components_render_cleanly_across_all_28_skins() {
         let loaded = registry.load(&entry.id).unwrap();
         let skin = Arc::new(without_surface_shaders(&loaded.skin));
         let bare = Arc::new(without_foreground_decor(&skin));
-        let urls = Arc::new(assets::skin_urls(&*loaded.files));
+        let urls = Arc::new(assets::skin_image_urls(&*loaded.files, loaded.files.list()));
         let ds = skin.effective_design_system();
 
         let obs_bg = match ds.palette.appearance {

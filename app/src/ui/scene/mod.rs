@@ -7,8 +7,6 @@ pub mod kit;
 pub mod renderer;
 pub mod windows;
 
-pub use crate::domain::{interact, live, stream};
-
 pub use compat::{
     GlobalSkinCompatKey, PackageDiagSeverity, PackageDiagnostic, TemplateCompatIssue,
     check_global_skin_compat_for_ui, check_package_diagnostics, check_skin_against_active_overlays,
@@ -17,17 +15,16 @@ pub use compat::{
     global_skin_compat_key, missing_component_names,
 };
 
+pub use crate::domain::live::{ChatSceneState, ChatSceneTracker, ClockSceneState};
 pub use context::{
     BindingValue, LazyScene, ListItemEval, LyricLineItem, LyricsSceneState, MediaSceneState,
-    PartnerSceneState, SceneEvalCtx, eval_binding, eval_condition, eval_text_template,
-    format_value,
+    SceneEvalCtx, eval_binding, eval_condition, eval_text_template, format_value,
 };
 pub use kit::{
     KitComponent, KitComponentStyle, KitContext, KitDensity, KitDensityPatch, KitLayoutHints,
     KitProps, KitSlots, KitTextSlot, KitVariant, KitVariantPatch, ResolvedKitStyle,
     SKIN_KIT_VERSION, STANDARD_VARIANTS, apply_kit_layout_safety, render_kit_component,
 };
-pub use live::{ChatSceneState, ChatSceneTracker, ClockSceneState};
 pub use renderer::{SceneInput, render_scene};
 pub use windows::{
     custom_overlay_window, danmaku_window, display_window, history_window, lyrics_window,

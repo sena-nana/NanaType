@@ -552,6 +552,11 @@ mod tests {
     fn param_skin() -> Arc<Skin> {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(
+            dir.path().join(nanatype_theme::PACKAGE_MANIFEST),
+            "format = 1\nschema = 4\nid = \"test.params\"\nversion = \"1.0.0\"\ncapabilities = [\"skin\"]\n",
+        )
+        .unwrap();
+        std::fs::write(
             dir.path().join(nanatype_theme::MANIFEST),
             r##"
 [meta]

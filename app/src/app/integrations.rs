@@ -12,7 +12,7 @@ pub struct IntegrationsHub {
     pub bridge: BridgeHandle,
     pub twitch: nanatype_twitch::TwitchHandle,
     pub blive: BliveFeedManager,
-    pub obs: nanatype_obs::ObsHandle,
+    pub obs: nanatype_bridge::obs::ObsHandle,
     pub obs_password: LazySecret,
     #[cfg(feature = "updates")]
     pub updater: crate::services::updater::Updater,
@@ -101,22 +101,22 @@ impl super::App {
         if self.integrations.plugins.has_running() {
             // Plugins can draw into the streamed display slot: never hand
             // them the user's absolute file paths.
-            let plugin_out = match (&out, event) {
+            let host_event = match (&out, event) {
                 (
                     BridgeEvent::LineStart {
                         id, text, speaker, ..
                     },
                     Event::LineStarted(line),
-                ) => BridgeEvent::LineStart {
+                ) => Some(nanatype_plugins::HostEvent::LineStart {
                     id: *id,
                     text: text.clone(),
                     markup: nanatype_markup::serialize(&super::without_local_paths(&line.doc)),
                     speaker: speaker.clone(),
-                },
-                _ => out.clone(),
+                }),
+                _ => bridge_to_host_event(&out),
             };
-            if let Ok(event) = serde_json::to_value(&plugin_out) {
-                self.integrations.plugins.broadcast(event, self.ui);
+            if let Some(host_event) = host_event {
+                self.integrations.plugins.broadcast_event(&host_event);
             }
         }
         self.integrations.bridge.emit(out);
@@ -125,10 +125,10 @@ impl super::App {
     /// A voice started or stopped talking.
     pub(super) fn bridge_speaking(&mut self, speaking: bool) {
         let out = nanatype_bridge::BridgeEvent::Speaking { speaking };
-        if self.integrations.plugins.has_running()
-            && let Ok(event) = serde_json::to_value(&out)
-        {
-            self.integrations.plugins.broadcast(event, self.ui);
+        if self.integrations.plugins.has_running() {
+            self.integrations
+                .plugins
+                .broadcast_event(&nanatype_plugins::HostEvent::Speaking { speaking });
         }
         self.integrations.bridge.emit(out);
     }
@@ -167,4 +167,39 @@ impl super::App {
             _ => {}
         }
     }
+}
+
+fn bridge_to_host_event(
+    event: &nanatype_bridge::BridgeEvent,
+) -> Option<nanatype_plugins::HostEvent> {
+    use nanatype_bridge::BridgeEvent;
+    use nanatype_plugins::HostEvent;
+    Some(match event {
+        BridgeEvent::LineStart {
+            id,
+            text,
+            markup,
+            speaker,
+        } => HostEvent::LineStart {
+            id: *id,
+            text: text.clone(),
+            markup: markup.clone(),
+            speaker: speaker.clone(),
+        },
+        BridgeEvent::LineEnd { id } => HostEvent::LineEnd { id: *id },
+        BridgeEvent::Expression { name, intensity } => HostEvent::Expression {
+            name: name.clone(),
+            intensity: *intensity,
+        },
+        BridgeEvent::Portrait { variant } => HostEvent::Portrait {
+            variant: variant.clone(),
+        },
+        BridgeEvent::Speaking { speaking } => HostEvent::Speaking {
+            speaking: *speaking,
+        },
+        BridgeEvent::Shake { amp, ms } => HostEvent::Shake { amp: *amp, ms: *ms },
+        BridgeEvent::Vts { action } => HostEvent::Vts {
+            action: serde_json::to_value(action).ok()?,
+        },
+    })
 }

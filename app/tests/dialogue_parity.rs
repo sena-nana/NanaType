@@ -31,7 +31,7 @@ fn every_builtin_dialogue_box_renders_its_layouts() {
             .filter(|file| nanatype_theme::is_builtin_font(file))
             .collect();
         fonts.sync(wanted, nanatype_theme::builtin_font, register_with_nana_ui);
-        let urls = Arc::new(assets::skin_urls(&*loaded.files));
+        let urls = Arc::new(assets::skin_image_urls(&*loaded.files, loaded.files.list()));
         let short = entry.id.trim_start_matches("nanatype.");
         let mut cases = vec![("wide", false, false), ("single", true, false)];
         if base.dialogue.responsive.is_some() {

@@ -769,13 +769,11 @@ impl App {
                 | SettingsSections::CUSTOM_OVERLAYS,
         ) && self.integrations.plugins.has_running()
         {
-            self.integrations.plugins.broadcast(
-                serde_json::json!({
-                    "type": "param_change",
-                    "skin": self.settings.skin.id,
-                }),
-                self.ui,
-            );
+            self.integrations
+                .plugins
+                .broadcast_event(&nanatype_plugins::HostEvent::ParamChange {
+                    skin: self.settings.skin.id.clone(),
+                });
         }
         if sections.contains(SettingsSections::ASSETS) {
             self.media
@@ -1583,7 +1581,7 @@ impl App {
     pub(super) fn sync_obs_scene(&mut self) {
         let (connected, scene) = self.ui.status.obs.with_untracked(|o| {
             (
-                matches!(o.status, nanatype_obs::ObsStatus::Connected),
+                matches!(o.status, nanatype_bridge::obs::ObsStatus::Connected),
                 o.scene.as_ref().map(|s| s.name.clone()).unwrap_or_default(),
             )
         });

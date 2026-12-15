@@ -7,8 +7,8 @@ use nana_ui_devtools::agent::AgentSession;
 use nanatype::i18n::Locale;
 use nanatype::ui::Ui;
 use nanatype::ui::scene::{BindingValue, SceneInput, render_scene};
-use nanatype_plugins::{JsSandbox, PluginBindingValue, PluginScalar, PluginUpdate};
-use nanatype_theme::{ScriptArtifact, ScriptPolicy, compile_sfc_with_policy};
+use nanatype_plugins::{HostEvent, JsSandbox, PluginBindingValue, PluginScalar, PluginUpdate};
+use nanatype_theme::{ScriptArtifact, ScriptPolicy, SkinRegistry, compile_sfc_with_policy};
 use std::{collections::BTreeMap, sync::Arc, time::Instant};
 
 /// A canvas near the draw budget plus 60 text rows, shared with gpu_perf.
@@ -62,11 +62,9 @@ fn heavy_plugin_views_render_within_frame_budget() {
         panic!("expected runtime module");
     };
     let mut vm = JsSandbox::new(&source).unwrap();
-    let root = Ui::new(
-        Arc::new(Default::default()),
-        Arc::new(Default::default()),
-        Locale::ZhCn,
-    );
+    let registry = SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+    let skin = registry.load("nanatype.halo").unwrap().skin;
+    let root = Ui::new(Arc::new(Default::default()), skin, Locale::ZhCn);
     let first = vm.take_initial_dispatch().unwrap().update;
     first.validate().unwrap();
     apply_update(root, "example.heavy", first);
@@ -81,7 +79,6 @@ fn heavy_plugin_views_render_within_frame_budget() {
         lyrics: root.lyrics_scene,
         display: root.display,
         history: root.history,
-        partner: root.partner_scene,
         size: signal([340.0, 1400.0]),
         single_line: signal(false),
         is_vertical: signal(false),
@@ -96,7 +93,12 @@ fn heavy_plugin_views_render_within_frame_budget() {
     let (mut changed, mut idle, mut validate) = (Vec::new(), Vec::new(), Vec::new());
     for _ in 0..60 {
         let update = vm
-            .event(&serde_json::json!({"type": "line_start"}))
+            .event(&HostEvent::LineStart {
+                id: 1,
+                text: String::new(),
+                markup: String::new(),
+                speaker: String::new(),
+            })
             .unwrap();
         let started = Instant::now();
         update.validate().unwrap();

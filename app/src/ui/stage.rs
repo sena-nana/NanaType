@@ -158,10 +158,9 @@ pub struct Stage {
     pub custom_overlay_skins: Signal<Arc<CustomOverlaySkins>>,
     /// Last measured logical sizes for open dynamic custom overlays.
     pub custom_overlay_sizes: Signal<Arc<HashMap<String, [f32; 2]>>>,
-    /// Live media, lyrics & partner data contexts for universal scene templates.
+    /// Live media & lyrics data contexts for universal scene templates.
     pub media_scene: Signal<Arc<super::scene::MediaSceneState>>,
     pub lyrics_scene: Signal<Arc<super::scene::LyricsSceneState>>,
-    pub partner_scene: Signal<Arc<super::scene::PartnerSceneState>>,
     /// Live chat digest and wall clock for `chat.*` / `clock.*` bindings.
     pub chat_scene: Signal<Arc<super::scene::ChatSceneState>>,
     pub clock_scene: Signal<super::scene::ClockSceneState>,
@@ -240,7 +239,6 @@ pub struct SceneStage {
     pub custom_overlay_sizes: Signal<Arc<HashMap<String, [f32; 2]>>>,
     pub media_scene: Signal<Arc<super::scene::MediaSceneState>>,
     pub lyrics_scene: Signal<Arc<super::scene::LyricsSceneState>>,
-    pub partner_scene: Signal<Arc<super::scene::PartnerSceneState>>,
     pub chat_scene: Signal<Arc<super::scene::ChatSceneState>>,
     pub clock_scene: Signal<super::scene::ClockSceneState>,
     pub external_templates: Signal<Arc<BTreeMap<String, TemplateSpec>>>,
@@ -377,7 +375,6 @@ impl Stage {
             custom_overlay_sizes: signal(Arc::new(HashMap::new())),
             media_scene: signal(Arc::new(super::scene::MediaSceneState::default())),
             lyrics_scene: signal(Arc::new(super::scene::LyricsSceneState::default())),
-            partner_scene: signal(Arc::new(super::scene::PartnerSceneState::default())),
             chat_scene: signal(Arc::new(super::scene::ChatSceneState::default())),
             clock_scene: signal(super::scene::ClockSceneState::now()),
             external_templates: signal(Arc::new(BTreeMap::new())),
@@ -450,7 +447,6 @@ impl Stage {
             custom_overlay_sizes: self.custom_overlay_sizes,
             media_scene: self.media_scene,
             lyrics_scene: self.lyrics_scene,
-            partner_scene: self.partner_scene,
             chat_scene: self.chat_scene,
             clock_scene: self.clock_scene,
             external_templates: self.external_templates,

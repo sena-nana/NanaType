@@ -876,7 +876,7 @@ pub enum BliveFeedMsg {
 
 pub enum ObsMsg {
     /// The obs-websocket connection reported.
-    Event(nanatype_obs::ObsEvent),
+    Event(nanatype_bridge::obs::ObsEvent),
     /// Keep this obs-websocket password in the system's secret store; empty
     /// forgets it.
     Password(String),

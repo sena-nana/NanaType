@@ -143,7 +143,7 @@ fn picker_reuses_embedded_urls_and_resolves_only_static_preview_images() {
     // Document images still have access to every packaged image, including
     // files absent from the static thumbnail's manifest references.
     let loaded = registry.load_scanned("user.forest").unwrap();
-    let active = assets::skin_urls(&*loaded.files);
+    let active = assets::skin_image_urls(&*loaded.files, loaded.files.list());
     assert!(active.len() > child.image_urls.len());
     assert!(active.contains_key("skin:pkg:nanatype.forest/ornament.png"));
     let library = assets::AssetLibrary::new(root.join("blobs"));

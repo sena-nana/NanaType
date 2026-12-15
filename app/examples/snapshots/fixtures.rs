@@ -8,6 +8,7 @@ use nanatype::output::OutputStatuses;
 use nanatype::ui::{
     BliveFeedKind, ChatSourceUi, LinkState, LinkStatus, StickerRow, danmaku, link_text,
 };
+use nanatype::windows::OverlayId;
 use nanatype_blive::chat::Guard;
 use nanatype_bridge::{BridgeStatus, Sink};
 use nanatype_model::{AssetRef, ChatUser, Document};
@@ -325,7 +326,16 @@ pub fn sample_stickers(
         img.save(dir.join(format!("{name}.png"))).unwrap();
     }
     let mut lib = AssetLibrary::new(out.join("cache").join("images"));
-    lib.scan(&[dir.display().to_string()]);
+    let scanned: Vec<_> = nanatype_stickers::util::scan_dir_stickers(&dir)
+        .into_iter()
+        .map(|(lib_name, name, path)| nanatype::assets::Sticker {
+            lib: lib_name,
+            name,
+            path,
+            root: dir.clone(),
+        })
+        .collect();
+    lib.set_stickers(scanned);
     lib.stickers
         .iter()
         .filter_map(|s| {
@@ -361,11 +371,15 @@ pub fn reported(
             }
         }
     }
-    let outputs = OutputStatuses {
-        display: link_text::spout(locale, &display).unwrap_or_default(),
-        history: link_text::spout(locale, &history).unwrap_or_default(),
-        ..Default::default()
-    };
+    let mut outputs = OutputStatuses::default();
+    outputs.set(
+        &OverlayId::Display,
+        link_text::spout(locale, &display).unwrap_or_default(),
+    );
+    outputs.set(
+        &OverlayId::History,
+        link_text::spout(locale, &history).unwrap_or_default(),
+    );
     (links, outputs)
 }
 
@@ -409,12 +423,12 @@ pub fn assert_consistent(
         (
             "Spout display",
             settings.output.display.enabled,
-            outputs.display != LinkState::Off,
+            *outputs.get(&OverlayId::Display) != LinkState::Off,
         ),
         (
             "Spout history",
             settings.output.history.enabled,
-            outputs.history != LinkState::Off,
+            *outputs.get(&OverlayId::History) != LinkState::Off,
         ),
     ];
     for (name, enabled, live) in links {

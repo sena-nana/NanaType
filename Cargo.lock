@@ -3935,7 +3935,6 @@ dependencies = [
  "nana-naga",
  "nana-ui-core",
  "nanatype-model",
- "nanatype-playback",
  "oxc_allocator",
  "oxc_ast",
  "oxc_codegen",

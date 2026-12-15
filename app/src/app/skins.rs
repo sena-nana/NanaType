@@ -101,12 +101,10 @@ impl App {
                     if active {
                         self.apply_saved_sizes();
                         if self.integrations.plugins.has_running() {
-                            self.integrations.plugins.broadcast(
-                                serde_json::json!({
-                                    "type": "param_change",
-                                    "skin": self.settings.skin.id,
-                                }),
-                                self.ui,
+                            self.integrations.plugins.broadcast_event(
+                                &nanatype_plugins::HostEvent::ParamChange {
+                                    skin: self.settings.skin.id.clone(),
+                                },
                             );
                         }
                     }

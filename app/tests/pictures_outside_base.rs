@@ -18,6 +18,7 @@ use nana_ui_core::LengthSpec;
 use nanatype::assets::AssetLibrary;
 use nanatype::assets::base64;
 use nanatype_model::AssetRef;
+use nanatype_theme::SkinFiles;
 
 const AVATAR: [u8; 3] = [255, 0, 255];
 const STICKER: [u8; 3] = [0, 200, 255];
@@ -98,14 +99,24 @@ fn avatar_sticker_and_skin_frame_are_drawn() {
     );
 
     let mut lib = AssetLibrary::new(blobs.clone());
-    lib.scan(&[stickers.display().to_string()]);
+    let scanned: Vec<_> = nanatype_stickers::util::scan_dir_stickers(&stickers)
+        .into_iter()
+        .map(|(lib_name, name, path)| nanatype::assets::Sticker {
+            lib: lib_name,
+            name,
+            path,
+            root: stickers.clone(),
+        })
+        .collect();
+    lib.set_stickers(scanned);
     let avatar = lib
         .url(&AssetRef::Blob("blive-face-1001".into()), None)
         .expect("avatar url");
     let sticker = lib
         .url(&"lib:cats/hello".parse().unwrap(), None)
         .expect("sticker url");
-    let frame = nanatype::assets::skin_urls(&nanatype_theme::DirFiles::new(&skin))
+    let skin_files = nanatype_theme::DirFiles::new(&skin);
+    let frame = nanatype::assets::skin_image_urls(&skin_files, skin_files.list())
         .remove("skin:frame.png")
         .expect("frame url");
     println!("avatar url: {avatar}\nsticker url: {sticker}\nframe url: {frame}");
@@ -117,7 +128,7 @@ fn avatar_sticker_and_skin_frame_are_drawn() {
         "skin artwork uses content URLs"
     );
     assert_eq!(
-        nanatype::assets::skin_urls(&nanatype_theme::DirFiles::new(&skin))["skin:frame.png"],
+        nanatype::assets::skin_image_urls(&skin_files, skin_files.list())["skin:frame.png"],
         frame,
         "unchanged artwork reuses its URL"
     );
@@ -149,7 +160,7 @@ fn avatar_sticker_and_skin_frame_are_drawn() {
     assert!(f > 1500, "skin frame was not drawn ({f} px)");
 
     solid(&skin.join("frame.png"), CONTROL);
-    let reloaded = nanatype::assets::skin_urls(&nanatype_theme::DirFiles::new(&skin))
+    let reloaded = nanatype::assets::skin_image_urls(&skin_files, skin_files.list())
         .remove("skin:frame.png")
         .unwrap();
     assert_ne!(frame, reloaded, "an in-place edit changes the content URL");

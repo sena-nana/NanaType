@@ -1,9 +1,5 @@
 use crate::ui::EditShared;
-use crate::{
-    app::App,
-    chat::Platform,
-    msg::{ChatMsg, Msg, TwitchMsg},
-};
+use crate::{app::App, chat::Platform, msg::TwitchMsg};
 use nanatype_core::Event as CoreEvent;
 use nanatype_model::{Document, outgoing};
 use nanatype_twitch::{

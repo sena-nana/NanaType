@@ -52,7 +52,6 @@ pub enum BindingNamespace {
     Media,
     Lyrics,
     History,
-    Partner,
     Plugin,
     Param,
     Item,
@@ -70,7 +69,6 @@ impl BindingNamespace {
             "media" => Self::Media,
             "lyrics" => Self::Lyrics,
             "history" => Self::History,
-            "partner" => Self::Partner,
             "plugin" => Self::Plugin,
             "param" => Self::Param,
             "item" => Self::Item,
@@ -235,19 +233,6 @@ pub fn host_binding_kind(path: &str) -> Option<BindingKind> {
         "history.items" => Some(BindingKind::List),
         "history.title" => Some(BindingKind::String),
         "history.has_items" => Some(BindingKind::Bool),
-
-        // partner
-        "partner.document" | "partner.doc" => Some(BindingKind::RichDocument),
-        "partner.text" | "partner.speaker.name" | "partner.name" => Some(BindingKind::String),
-        "partner.speaker.color" | "partner.accent" => Some(BindingKind::Color),
-        "partner.has_speaker"
-        | "partner.waiting"
-        | "partner.visible"
-        | "partner.connected"
-        | "partner.speaking"
-        | "partner.typing" => Some(BindingKind::Bool),
-        "partner.portrait" | "partner.avatar" => Some(BindingKind::Image),
-        "partner.seat" => Some(BindingKind::Number),
 
         // overlay
         "overlay.width" | "overlay.height" => Some(BindingKind::Number),
@@ -1127,6 +1112,9 @@ pub struct TemplateSpec {
     /// Parsed `<script setup>` artifact cached during SFC compilation.
     #[serde(skip)]
     pub script: crate::vue_sfc::ScriptArtifact,
+    /// BLAKE3 digest of the SFC source bytes that produced `script`.
+    #[serde(skip)]
+    pub sfc_hash: Option<[u8; 32]>,
 }
 
 /// How a template meets a window shorter than its `default_size`.
@@ -1188,6 +1176,7 @@ impl Default for TemplateSpec {
             id: String::new(),
             typed_param_binding: None,
             script: crate::vue_sfc::ScriptArtifact::default(),
+            sfc_hash: None,
             name: Localized::new(),
             description: Localized::new(),
             overrides: None,
@@ -2321,6 +2310,7 @@ mod tests {
         let mut vue_templates = builtin_templates().clone();
         for spec in vue_templates.values_mut() {
             spec.typed_param_binding = None;
+            spec.sfc_hash = None;
         }
         let vue_bundle = TemplateBundle {
             templates: vue_templates,

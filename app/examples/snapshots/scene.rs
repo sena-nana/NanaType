@@ -158,7 +158,7 @@ impl Scene {
         }
         // Live chat joins the history; the last line answers a viewer.
         for m in &chat {
-            core.handle(Cmd::External(m.history_item(locale)), 0);
+            core.handle(Cmd::External(m.history_item(locale).into()), 0);
         }
         core.handle(Cmd::SetReply(Some(chat[0].quote(locale))), 0);
         core.handle(

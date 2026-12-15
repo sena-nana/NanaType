@@ -1086,7 +1086,6 @@ packages-source-preview-limit = 最初の16000文字を表示し、全ソース�
 packages-source-trusted = 出所を確認し、信頼できることと上記のリスクを理解しました
 packages-consent-reads = 読み取れる宣言済みデータ
 packages-consent-reads-none = このプラグインはデータの読み取りを宣言していません。
-packages-consent-components = 宣言されたシーンコンポーネント
 packages-consent-commands = 宣言されたコマンド
 packages-consent-bindings = 宣言されたシーンバインディング
 packages-consent-confirm = 同意してこのプラグインを起動

@@ -9,57 +9,49 @@ impl App {
         if !self.integrations.plugins.has_running() {
             return;
         }
-        let platform = message.platform.source();
-        let author = &message.user.name;
+        let platform = message.platform.source().to_owned();
+        let author = message.user.name.clone();
         let text = message.doc.plain_text();
-        self.integrations.plugins.broadcast(
-            serde_json::json!({
-                "type": "chat_message",
-                "platform": platform,
-                "author": author,
-                "text": text,
-            }),
-            self.ui,
-        );
+        self.integrations
+            .plugins
+            .broadcast_event(&nanatype_plugins::HostEvent::ChatMessage {
+                platform: platform.clone(),
+                author: author.clone(),
+                text: text.clone(),
+            });
         match &message.kind {
             crate::chat::ChatKind::Text => {
-                self.integrations.plugins.broadcast(
-                    serde_json::json!({
-                        "type": "danmaku",
-                        "platform": platform,
-                        "author": author,
-                        "text": text,
-                        "guard": message.guard as u8,
-                    }),
-                    self.ui,
-                );
+                self.integrations
+                    .plugins
+                    .broadcast_event(&nanatype_plugins::HostEvent::Danmaku {
+                        platform,
+                        author,
+                        text,
+                        guard: message.guard as u8,
+                    });
             }
             crate::chat::ChatKind::SuperChat { price } => {
-                self.integrations.plugins.broadcast(
-                    serde_json::json!({
-                        "type": "superchat",
-                        "platform": platform,
-                        "author": author,
-                        "text": text,
-                        "price": price,
-                    }),
-                    self.ui,
+                self.integrations.plugins.broadcast_event(
+                    &nanatype_plugins::HostEvent::Superchat {
+                        platform,
+                        author,
+                        text,
+                        price: *price as f64,
+                    },
                 );
             }
             crate::chat::ChatKind::Gift { name, num, coin } => {
-                self.integrations.plugins.broadcast(
-                    serde_json::json!({
-                        "type": "gift",
-                        "platform": platform,
-                        "author": author,
-                        "text": text,
-                        "gift": name,
-                        "num": num,
-                        "coin": coin,
-                        "price": (*coin as f64) / 1000.0,
-                    }),
-                    self.ui,
-                );
+                self.integrations
+                    .plugins
+                    .broadcast_event(&nanatype_plugins::HostEvent::Gift {
+                        platform,
+                        author,
+                        text,
+                        gift: name.clone(),
+                        num: *num,
+                        coin: *coin,
+                        price: (*coin as f64) / 1000.0,
+                    });
             }
             _ => {}
         }

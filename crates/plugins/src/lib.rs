@@ -11,7 +11,6 @@ mod scheduler;
 pub use protocol::*;
 pub use runtime::{
     DEFAULT_EPOCH_DEADLINE_TICKS, DEFAULT_FUEL, DEFAULT_INIT_EPOCH_DEADLINE_TICKS,
-    DEFAULT_INIT_FUEL, Dispatch, FailureKind, HostEventInput, JsSandbox, SandboxConfig,
-    classify_error,
+    DEFAULT_INIT_FUEL, Dispatch, FailureKind, JsSandbox, SandboxConfig, classify_error,
 };
 pub use scheduler::{BroadcastReport, PluginScheduler, PluginSpec, ResponseCallback};

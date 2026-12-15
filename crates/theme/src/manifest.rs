@@ -4,8 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use nanatype_model::{EntranceKind, Overflow, Rgba8};
-use nanatype_playback::{PacingParams, PunctPauses, TypingSoundRule};
+use nanatype_model::{EntranceKind, Overflow, PacingParams, PunctPauses, Rgba8, TypingSoundRule};
 use serde::{Deserialize, Serialize};
 
 /// The one skin schema this app reads.

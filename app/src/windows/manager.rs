@@ -688,10 +688,11 @@ impl WindowManager {
             } else {
                 false
             };
-            if remove_now && let Some(slot) = self.slots.remove(&stale) {
-                if let Some(wid) = slot.window_id {
-                    self.by_window.remove(&wid);
-                }
+            if remove_now
+                && let Some(slot) = self.slots.remove(&stale)
+                && let Some(wid) = slot.window_id
+            {
+                self.by_window.remove(&wid);
             }
         }
 

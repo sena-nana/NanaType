@@ -114,7 +114,6 @@ fn session(registry: &SkinRegistry, name: &'static str, track: usize) -> (Ui, Ru
                     lyrics: ui.lyrics_scene,
                     display: ui.display,
                     history: ui.history,
-                    partner: ui.partner_scene,
                     size: nana_ui::runtime::view::signal([960.0, 540.0]),
                     single_line: nana_ui::runtime::view::signal(false),
                     is_vertical: nana_ui::runtime::view::signal(false),
@@ -306,9 +305,10 @@ fn main() {
                 let ms = ((trial * 180 + frame) * 16) as u64;
                 let mut count = 0;
                 // Worker execution is measured separately; time host projection and GPU work here.
-                let update = plugin
-                    .as_mut()
-                    .map(|vm| vm.event(&serde_json::json!({"type":"tick"})).unwrap());
+                let update = plugin.as_mut().map(|vm| {
+                    vm.event(&nanatype_plugins::HostEvent::Tick { now_ms: ms as f64 })
+                        .unwrap()
+                });
                 let start = Instant::now();
                 let mut commands = gpu.begin_frame("benchmark frame");
                 if let Some(q) = &queries {

@@ -613,33 +613,6 @@ pub struct JsSandbox {
     initial_dispatch: Option<Dispatch>,
 }
 
-/// Borrowed [`HostEvent`] or legacy JSON event accepted by [`JsSandbox::event`] and [`JsSandbox::dispatch`].
-pub trait HostEventInput {
-    fn with_host_event<R>(
-        &self,
-        f: impl FnOnce(&HostEvent) -> wasmtime::Result<R>,
-    ) -> wasmtime::Result<R>;
-}
-
-impl HostEventInput for HostEvent {
-    fn with_host_event<R>(
-        &self,
-        f: impl FnOnce(&HostEvent) -> wasmtime::Result<R>,
-    ) -> wasmtime::Result<R> {
-        f(self)
-    }
-}
-
-impl HostEventInput for serde_json::Value {
-    fn with_host_event<R>(
-        &self,
-        f: impl FnOnce(&HostEvent) -> wasmtime::Result<R>,
-    ) -> wasmtime::Result<R> {
-        let ev = HostEvent::from_json(self.clone()).map_err(|e| format_err!("{e}"))?;
-        f(&ev)
-    }
-}
-
 impl JsSandbox {
     /// Instantiate a QuickJS-NG sandbox with default 8 MiB memory cap and evaluate `source`.
     pub fn new(source: &str) -> wasmtime::Result<Self> {
@@ -766,23 +739,21 @@ impl JsSandbox {
     }
 
     /// Dispatch a [`HostEvent`] and return only the [`PluginUpdate`].
-    pub fn event(&mut self, event: &impl HostEventInput) -> wasmtime::Result<PluginUpdate> {
+    pub fn event(&mut self, event: &HostEvent) -> wasmtime::Result<PluginUpdate> {
         self.dispatch(event).map(|d| d.update)
     }
 
     /// Dispatch a [`HostEvent`].
-    pub fn dispatch(&mut self, event: &impl HostEventInput) -> wasmtime::Result<Dispatch> {
-        event.with_host_event(|ev| {
-            let bytes = serde_json::to_vec(ev)?;
-            if bytes.len() > MAX_MESSAGE_BYTES {
-                bail!("event exceeds size budget");
-            }
-            let now = match ev {
-                HostEvent::Tick { now_ms } => *now_ms,
-                _ => host_now_ms(),
-            };
-            self.dispatch_serialized(&bytes, now)
-        })
+    pub fn dispatch(&mut self, event: &HostEvent) -> wasmtime::Result<Dispatch> {
+        let bytes = serde_json::to_vec(event)?;
+        if bytes.len() > MAX_MESSAGE_BYTES {
+            bail!("event exceeds size budget");
+        }
+        let now = match event {
+            HostEvent::Tick { now_ms } => *now_ms,
+            _ => host_now_ms(),
+        };
+        self.dispatch_serialized(&bytes, now)
     }
 
     /// Dispatch pre-serialized JSON event bytes without re-encoding on the scheduler thread.

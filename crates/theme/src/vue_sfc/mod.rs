@@ -75,6 +75,7 @@ pub fn compile_sfc_with_policy(
     let styles = styles.unwrap();
     let mut spec = compile_template(source, &map, &doc.template, &script_analysis, &styles)?;
     spec.script = script_analysis.artifact.clone();
+    spec.sfc_hash = Some(*blake3::hash(source.as_bytes()).as_bytes());
 
     Ok(CompiledSfc {
         spec,

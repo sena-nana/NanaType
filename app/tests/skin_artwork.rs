@@ -17,7 +17,7 @@ fn scanned_ink_loads_from_embedded_and_inherited_skin_files() {
     nanatype::media::init(&root.join("data")).unwrap();
     let mut registry = SkinRegistry::new(Some(root.join("skins")), env!("CARGO_PKG_VERSION"));
     let loaded = registry.load("nanatype.ink").unwrap();
-    let urls = nanatype::assets::skin_urls(&*loaded.files);
+    let urls = nanatype::assets::skin_image_urls(&*loaded.files, loaded.files.list());
     assert!(urls.contains_key("skin:bamboo.png"));
     assert!(urls.contains_key("skin:still.png"));
     let names = Localized::from([("en-US".to_owned(), "My Ink".to_owned())]);
@@ -25,7 +25,7 @@ fn scanned_ink_loads_from_embedded_and_inherited_skin_files() {
         .duplicate("nanatype.ink", "my-ink", &names, &TomlTable::new())
         .unwrap();
     let copy = registry.load("my-ink").unwrap();
-    let copy_urls = nanatype::assets::skin_urls(&*copy.files);
+    let copy_urls = nanatype::assets::skin_image_urls(&*copy.files, copy.files.list());
     for (path, url) in &urls {
         let reference = format!(
             "skin:pkg:nanatype.ink/{}",

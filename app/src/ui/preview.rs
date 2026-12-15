@@ -309,7 +309,6 @@ fn history_scene_view(ready: &SampleStage) -> AnyView {
         lyrics: ready.preview.lyrics_scene,
         display: ready.preview.display,
         history: ready.preview.history,
-        partner: ready.preview.partner_scene,
         size: signal(ready.history),
         single_line: signal(false),
         is_vertical: signal(false),

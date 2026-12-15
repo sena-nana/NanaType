@@ -576,7 +576,7 @@ impl_patch_struct!(TextLightSpec {
     "radius" => radius,
 });
 
-impl_patch_struct!(nanatype_playback::PunctPauses {
+impl_patch_struct!(nanatype_model::PunctPauses {
     "comma_ms" => comma_ms,
     "stop_ms" => stop_ms,
     "ellipsis_ms" => ellipsis_ms,

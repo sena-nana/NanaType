@@ -762,20 +762,18 @@ impl App {
                     PlaybackState::Paused => "paused",
                     PlaybackState::Stopped => "stopped",
                 };
-                self.integrations.plugins.broadcast(
-                    serde_json::json!({
-                        "type": "media_update",
-                        "has_track": media_scene.has_track,
-                        "title": media_scene.title,
-                        "artist": media_scene.artist,
-                        "album": media_scene.album,
-                        "app_name": media_scene.app_name,
-                        "status": status_str,
-                        "playing": media_scene.playing,
-                        "duration_ms": media_scene.duration_ms,
-                        "has_cover": media_scene.has_cover,
-                    }),
-                    self.ui,
+                self.integrations.plugins.broadcast_event(
+                    &nanatype_plugins::HostEvent::MediaUpdate {
+                        has_track: media_scene.has_track,
+                        title: media_scene.title.clone(),
+                        artist: media_scene.artist.clone(),
+                        album: media_scene.album.clone(),
+                        app_name: media_scene.app_name.clone(),
+                        status: status_str.to_owned(),
+                        playing: media_scene.playing,
+                        duration_ms: media_scene.duration_ms,
+                        has_cover: media_scene.has_cover,
+                    },
                 );
             }
             let lyric_sig = (
@@ -785,14 +783,12 @@ impl App {
             );
             if self.session.lyrics.last_broadcast_lyric.as_ref() != Some(&lyric_sig) {
                 self.session.lyrics.last_broadcast_lyric = Some(lyric_sig);
-                self.integrations.plugins.broadcast(
-                    serde_json::json!({
-                        "type": "lyric_line",
-                        "text": lyrics_scene.current,
-                        "secondary": lyrics_scene.secondary,
-                        "is_interlude": lyrics_scene.is_interlude,
-                    }),
-                    self.ui,
+                self.integrations.plugins.broadcast_event(
+                    &nanatype_plugins::HostEvent::LyricLine {
+                        text: lyrics_scene.current.clone(),
+                        secondary: lyrics_scene.secondary.clone(),
+                        is_interlude: lyrics_scene.is_interlude,
+                    },
                 );
             }
         } else {

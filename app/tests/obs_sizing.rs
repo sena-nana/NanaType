@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use nanatype::app::obs::{Sizing, State, box_size, candidates, sizing};
-use nanatype_obs::{ObsItem, ObsScene, ObsStatus, Transform};
+use nanatype_bridge::obs::{ObsItem, ObsScene, ObsStatus, Transform};
 use nanatype_settings::{Settings, SpoutOutput};
 
 fn item(source: &str, kind: &str, bounds: Option<[f64; 2]>, size: [f64; 2]) -> ObsItem {
