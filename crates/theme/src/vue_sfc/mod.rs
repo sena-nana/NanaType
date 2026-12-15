@@ -73,7 +73,8 @@ pub fn compile_sfc_with_policy(
 
     let script_analysis = script_analysis.unwrap();
     let styles = styles.unwrap();
-    let spec = compile_template(source, &map, &doc.template, &script_analysis, &styles)?;
+    let mut spec = compile_template(source, &map, &doc.template, &script_analysis, &styles)?;
+    spec.script = script_analysis.artifact.clone();
 
     Ok(CompiledSfc {
         spec,

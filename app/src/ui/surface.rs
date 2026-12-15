@@ -9,6 +9,7 @@ use nana_ui_core::{
     LayoutStyle, LengthSpec, LinearGradient, PaintTransform, RadialGradient, TextShadowSpec,
     TextStrokeSpec,
 };
+use nanatype_model::Rgba8;
 use nanatype_theme::{
     BorderStyleSpec, ColorRef, DecorSpec, DesignSystem, Dialogue, GradientKind, GradientSpec,
     NameplateSpec, NineSlice, ShadowSpec, ShapeSpec, Skin, SurfaceSpec, TextAlign,
@@ -434,6 +435,112 @@ impl Surface {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
+    fn build_from_spec(
+        skin: &Skin,
+        fill_rgba: Option<Rgba8>,
+        border_rgba: Option<Rgba8>,
+        border_width: f32,
+        shape: &ShapeSpec,
+        radius: f32,
+        frame: Option<&nanatype_theme::NineSlice>,
+        frame_url: Option<String>,
+        gradient: Option<BackgroundImage>,
+        shadows: Vec<BoxShadowSpec>,
+        tail: Option<nanatype_theme::TailSpec>,
+        materials_enabled: bool,
+        nine_slice_unfilled_on_material: bool,
+        framed_has_artwork: Option<bool>,
+        framed_design_surface_shadows: bool,
+    ) -> Self {
+        let widths = shape.border_widths(border_width);
+        let fill_color = fill_rgba.filter(|rgba| rgba.a > 0).map(c);
+        let border = border_rgba
+            .filter(|rgba| rgba.a > 0 && widths.iter().any(|w| *w > 0.0))
+            .map(|color| Border {
+                widths,
+                color: c(color),
+                style: shape.border_style,
+            });
+        let material = materials_enabled
+            .then(|| super::materials::resolve(skin, shape.material.as_deref()))
+            .flatten();
+        let border_material = materials_enabled
+            .then(|| super::materials::resolve(skin, shape.border_material.as_deref()))
+            .flatten();
+
+        if shape.material.is_some() {
+            let mut surface = Self {
+                material,
+                border_material,
+                contour: shape.contour,
+                fill: fill_color,
+                gradient,
+                radii: shape.radii(radius),
+                border,
+                shadows,
+                ..Self::default()
+            };
+            if nine_slice_unfilled_on_material && frame.is_some_and(|f| !f.fill) {
+                surface.frame = frame.zip(frame_url).map(|(f, url)| nine_slice(f, url));
+            } else if let Some(url) = frame_url {
+                surface.gradient = Some(BackgroundImage::url_with_fit(
+                    url,
+                    BackgroundImageFit::Stretch,
+                ));
+            }
+            return surface;
+        }
+
+        if let Some(f) = frame
+            && let Some(url) = frame_url.clone()
+        {
+            let (border_image, mut frame_widths) = nine_slice(f, url);
+            let mut framed_shadows = Vec::new();
+            let mut radii = [0.0; 4];
+            if framed_design_surface_shadows {
+                if !f.layout_inset {
+                    frame_widths = [0.0; 4];
+                }
+                radii = shape.radii(radius);
+                framed_shadows = shadows.into_iter().filter(|s| f.fill || !s.inset).collect();
+            } else if framed_has_artwork == Some(true) {
+                frame_widths = [0.0; 4];
+                framed_shadows = shadows.into_iter().filter(|s| !s.inset).collect();
+                if !framed_shadows.is_empty() {
+                    radii = shape.radii(radius);
+                }
+            }
+            return Self {
+                fill: (!f.fill).then_some(fill_rgba.map(c)).flatten(),
+                frame: Some((border_image, frame_widths)),
+                radii,
+                shadows: framed_shadows,
+                ..Self::default()
+            };
+        }
+
+        let mut surface = Self {
+            material,
+            border_material,
+            contour: shape.contour,
+            fill: fill_color,
+            gradient,
+            radii: shape.radii(radius),
+            border,
+            shadows,
+            tail,
+            ..Self::default()
+        };
+        if let Some(url) = frame_url {
+            surface.gradient = Some(BackgroundImage::url_with_fit(
+                url,
+                BackgroundImageFit::Stretch,
+            ));
+        }
+        surface
+    }
+
     /// The dialogue box for a pre-resolved [`Dialogue`], with optional shader materials.
     pub fn dialogue_box_for(
         skin: &Skin,
@@ -442,65 +549,37 @@ impl Surface {
         materials_enabled: bool,
     ) -> Self {
         let b = &dialogue.box_;
-        if b.shape.material.is_some() {
-            let mut surface = Self::shaped(
-                skin,
-                Some(b.color.into()),
-                &b.shape,
-                b.radius,
-                Some(b.border_color.into()),
-                b.border_width,
-                materials_enabled,
-            );
-            if b.frame.as_ref().is_some_and(|f| !f.fill) {
-                surface.frame = b
-                    .frame
-                    .as_ref()
-                    .zip(frame_url)
-                    .map(|(frame, url)| nine_slice(frame, url));
-            } else {
-                surface.gradient = frame_url
-                    .map(|url| BackgroundImage::url_with_fit(url, BackgroundImageFit::Stretch));
-            }
-            return surface;
-        }
-        Self::framed(b.frame.as_ref(), frame_url)
-            .map(|mut s| {
-                if s.frame.as_ref().is_some_and(|(frame, _)| !frame.fill) {
-                    s.fill = Some(c(b.color));
-                }
-                // A procedural plate replaces the fill and keyline. Keep its
-                // authored external shadow, which lives outside the plate canvas.
-                if dialogue.has_artwork() {
-                    // The bitmap cuts retain their painted corner/header
-                    // dimensions. They are not layout borders: artwork and
-                    // native text share the original full border-box canvas.
-                    if let Some((_, widths)) = &mut s.frame {
-                        *widths = [0.; 4];
-                    }
-                    s.shadows = shadows(skin, &b.shadow_layers())
-                        .into_iter()
-                        .filter(|s| !s.inset)
-                        .collect();
-                    if !s.shadows.is_empty() {
-                        s.radii = b.shape.radii(b.radius);
-                    }
-                }
-                s
-            })
-            .unwrap_or_else(|| Self {
-                tail: dialogue.tail.clone(),
-                shadows: shadows(skin, &b.shadow_layers()),
-                ..Self::shaped(
-                    skin,
-                    Some(b.color.into()),
-                    &b.shape,
-                    b.radius,
-                    Some(b.border_color.into()),
-                    b.border_width,
-                    materials_enabled,
-                )
-            })
+        let fill = skin.color(b.color.into());
+        let border = skin.color(b.border_color.into());
+        let grad = b.shape.gradient.as_ref().map(|g| gradient(skin, g));
+        let layer_shadows = shadows(skin, &b.shadow_layers());
+        let (fill, shadows, radii_shadows) = if b.shape.material.is_some() {
+            (
+                (fill.a > 0).then_some(fill),
+                shadows(skin, &b.shape.shadows),
+                layer_shadows,
+            )
+        } else {
+            (Some(fill), layer_shadows.clone(), layer_shadows)
+        };
+        let _ = radii_shadows;
+        Self::build_from_spec(
+            skin,
+            fill,
+            Some(border),
+            b.border_width,
+            &b.shape,
+            b.radius,
+            b.frame.as_ref(),
+            frame_url,
+            grad,
+            shadows,
+            dialogue.tail.clone(),
+            materials_enabled,
+            true,
+            Some(dialogue.has_artwork()),
+            false,
+        )
     }
 
     /// The dialogue box: fill, gradient, border, shadow layers, or a frame image.
@@ -538,42 +617,41 @@ impl Surface {
     /// A history bubble.
     pub fn bubble(skin: &Skin, frame_url: Option<String>) -> Self {
         let h = &skin.history;
-        if h.bubble_material.is_some() {
-            let shape = ShapeSpec {
+        let shape = if h.bubble_material.is_some() {
+            ShapeSpec {
                 material: h.bubble_material.clone(),
                 ..Default::default()
-            };
-            let mut surface = Self::shaped(
-                skin,
-                Some(h.bubble_color.into()),
-                &shape,
-                h.bubble_radius,
-                h.bubble_border.map(ColorRef::from),
-                h.bubble_border_width,
-                true,
-            );
-            surface.gradient = frame_url
-                .map(|url| BackgroundImage::url_with_fit(url, BackgroundImageFit::Stretch));
-            return surface;
-        }
-        Self::framed(h.bubble_frame.as_ref(), frame_url).unwrap_or_else(|| {
-            let shape = ShapeSpec {
+            }
+        } else {
+            ShapeSpec {
                 contour: h.bubble_contour,
                 gradient: h.bubble_gradient.clone(),
                 radii: h.bubble_radii,
                 shadows: h.bubble_shadows.clone(),
                 ..ShapeSpec::default()
-            };
-            Self::shaped(
-                skin,
-                Some(h.bubble_color.into()),
-                &shape,
-                h.bubble_radius,
-                h.bubble_border.map(ColorRef::from),
-                h.bubble_border_width,
-                true,
-            )
-        })
+            }
+        };
+        let fill = Some(skin.color(h.bubble_color.into()));
+        let border = h.bubble_border.map(|cr| skin.color(ColorRef::from(cr)));
+        let grad = shape.gradient.as_ref().map(|g| gradient(skin, g));
+        let sh = shadows(skin, &shape.shadows);
+        Self::build_from_spec(
+            skin,
+            fill,
+            border,
+            h.bubble_border_width,
+            &shape,
+            h.bubble_radius,
+            h.bubble_frame.as_ref(),
+            frame_url,
+            grad,
+            sh,
+            None,
+            true,
+            false,
+            None,
+            false,
+        )
     }
 
     /// An event row: its own surface once the skin gives it any, else the
@@ -685,57 +763,29 @@ impl Surface {
             all_shadows.push(shadow_with(sh, resolve_ref));
         }
 
-        if let Some(frame) = &spec.frame
-            && let Some(url) = frame_url.clone()
-            && spec.shape.material.is_none()
-        {
-            let (border_image, mut widths) = nine_slice(frame, url);
-            if !frame.layout_inset {
-                widths = [0.0; 4];
-            }
-            return Self {
-                fill: (!frame.fill).then_some(c(fill_rgba)),
-                frame: Some((border_image, widths)),
-                radii: spec.shape.radii(spec.radius),
-                shadows: all_shadows
-                    .into_iter()
-                    .filter(|s| frame.fill || !s.inset)
-                    .collect(),
-                ..Self::default()
-            };
-        }
+        let grad = spec
+            .shape
+            .gradient
+            .as_ref()
+            .map(|g| gradient_with(g, resolve_ref));
 
-        let widths = spec.shape.border_widths(spec.border_width);
-        let mut surface = Self {
-            material: materials_enabled
-                .then(|| super::materials::resolve(skin, spec.shape.material.as_deref()))
-                .flatten(),
-            border_material: materials_enabled
-                .then(|| super::materials::resolve(skin, spec.shape.border_material.as_deref()))
-                .flatten(),
-            contour: spec.shape.contour,
-            fill: (fill_rgba.a > 0).then_some(c(fill_rgba)),
-            gradient: spec
-                .shape
-                .gradient
-                .as_ref()
-                .map(|g| gradient_with(g, resolve_ref)),
-            radii: spec.shape.radii(spec.radius),
-            border: (border_rgba.a > 0 && widths.iter().any(|w| *w > 0.0)).then_some(Border {
-                widths,
-                color: c(border_rgba),
-                style: spec.shape.border_style,
-            }),
-            shadows: all_shadows,
-            ..Self::default()
-        };
-        if let Some(url) = frame_url {
-            surface.gradient = Some(BackgroundImage::url_with_fit(
-                url,
-                BackgroundImageFit::Stretch,
-            ));
-        }
-        surface
+        Self::build_from_spec(
+            skin,
+            Some(fill_rgba),
+            Some(border_rgba),
+            spec.border_width,
+            &spec.shape,
+            spec.radius,
+            spec.frame.as_ref(),
+            frame_url,
+            grad,
+            all_shadows,
+            None,
+            materials_enabled,
+            false,
+            None,
+            true,
+        )
     }
 
     pub fn decor(skin: &Skin, d: &DecorSpec) -> Self {
@@ -1025,7 +1075,6 @@ pub fn len(l: nanatype_theme::Len) -> LengthSpec {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nanatype_model::Rgba8;
     use nanatype_theme::{GradientSpec, NineSlice, ShadowSpec};
 
     #[test]

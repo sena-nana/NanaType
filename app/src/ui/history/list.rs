@@ -13,7 +13,7 @@ use nana_ui::runtime::{
 use nana_ui_core::ControlSize;
 use nana_ui_core::{AlignSpec, LengthSpec, PointerEventsSpec, PositionSpec};
 use nanatype_core::HistoryRow;
-use nanatype_theme::{DecorLayer, HistoryLayout, HistoryTitle, LogRows, Skin};
+use nanatype_theme::{DecorLayer, HistoryLayout, HistoryTitle, Skin};
 
 use super::super::dialogue;
 use super::super::surface::{Surface, affine};
@@ -36,22 +36,13 @@ fn entry_view(
     skin: Arc<Skin>,
     settings: Arc<nanatype_settings::Settings>,
     col_w: Computed<f32>,
-    rows: &LogRows,
 ) -> AnyView {
     let gap = if first { 0.0 } else { row_gap(&skin, follows) };
     let origin = entrance(&skin.history, false).map(|(_, origin)| origin);
     let rule = (!first && !follows)
         .then(|| separator_view(&skin, gap))
         .flatten();
-    let message = message_view(
-        ui,
-        row_sig,
-        follows,
-        skin.clone(),
-        settings.clone(),
-        col_w,
-        rows,
-    );
+    let message = message_view(ui, row_sig, follows, skin.clone(), settings.clone(), col_w);
     // Older rows step back as new ones arrive; a search shows what it found
     // at full strength.
     let direction = settings.history.direction;
@@ -347,7 +338,7 @@ pub fn history_window_with(
                 vec![
                     log_decor(scope, DecorLayer::Below),
                     log_title(scope),
-                    log_list(scope, Arc::default()),
+                    log_list(scope),
                     log_decor(scope, DecorLayer::Above),
                     overlay(),
                 ],
@@ -564,9 +555,8 @@ pub fn log_search(scope: &LogScope) -> AnyView {
     search_bar(scope.ui)
 }
 
-/// The rows, built from `rows`, scrolling in what height the panel leaves
-/// them.
-pub fn log_list(scope: &LogScope, rows: Arc<LogRows>) -> AnyView {
+/// The rows, scrolling in what height the panel leaves them.
+pub fn log_list(scope: &LogScope) -> AnyView {
     let ui = scope.ui;
     let skin = scope.skin.clone();
     let settings = scope.settings.clone();
@@ -604,7 +594,6 @@ pub fn log_list(scope: &LogScope, rows: Arc<LogRows>) -> AnyView {
             let skin = row_skin.clone();
             let settings = row_settings.clone();
             let h_for_key = skin.history.clone();
-            let rows = rows.clone();
             dynamic(
                 move || {
                     let inline_mode = is_inline_skin.then(|| {
@@ -629,7 +618,6 @@ pub fn log_list(scope: &LogScope, rows: Arc<LogRows>) -> AnyView {
                         skin.clone(),
                         settings.clone(),
                         col_w,
-                        &rows,
                     )
                 },
             )

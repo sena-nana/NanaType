@@ -250,39 +250,49 @@ impl DialogueScope {
     }
 }
 
-/// The skin's dialogue box for `source` on its own, drawn from the skin's
-/// `nanatype.dialogue` template exactly as the display window draws it.
+/// Where a [`dialogue_nameplate`] stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum NameplatePlacement {
+    /// At the skin's anchor on the box, above the box's other layers.
+    #[default]
+    Anchored,
+    /// In the text column before the text: a vertical plate that stands in
+    /// the columns heads them.
+    ColumnStart,
+    /// In the text column after the text: a vertical plate mirrored to the
+    /// left closes them.
+    ColumnEnd,
+}
+
+/// The skin's dialogue box for `source` on its own.
 pub fn dialogue_box(ui: Stage, source: Source) -> AnyView {
-    let skin = ui.skin.get_untracked();
-    let external = ui.external_templates.get_untracked();
-    let force_universal = source == Source::Display
-        && ui
-            .settings
-            .with_untracked(|s| ui.display_canvas.overlay(s).force_universal_template);
-    let template = crate::canvas::resolve_overlay_template(
-        nanatype_theme::TEMPLATE_DIALOGUE,
-        &skin,
-        Some(&*external),
-        force_universal,
-    )
-    .map(|resolved| Arc::new(resolved.spec.clone()))
-    .expect("the dialogue template is built in");
-    super::super::scene::render_scene(super::super::scene::SceneInput {
-        stage: ui,
-        skin,
-        template,
-        params: Arc::default(),
-        urls: ui.asset_urls.get_untracked(),
-        media: ui.media_scene,
-        lyrics: ui.lyrics_scene,
-        display: ui.display,
-        history: ui.history,
-        partner: ui.partner_scene,
-        size: ui.display_size,
-        single_line: nana_ui::runtime::view::signal(false),
-        is_vertical: nana_ui::runtime::view::signal(false),
-        dialogue_source: source,
-        script_package: None,
+    dialogue_frame(ui, source, |scope| {
+        vec![
+            dialogue_decor(scope, DecorLayer::Below),
+            dialogue_tail(scope, DecorLayer::Below),
+            dialogue_shaders(scope, DecorLayer::Below),
+            dialogue_surface(
+                scope,
+                vec![
+                    dialogue_sweep(scope),
+                    dialogue_shaders(scope, DecorLayer::Above),
+                    dialogue_content(
+                        scope,
+                        vec![
+                            dialogue_nameplate(scope, NameplatePlacement::ColumnStart),
+                            dialogue_reply(scope),
+                            dialogue_text(scope),
+                            dialogue_nameplate(scope, NameplatePlacement::ColumnEnd),
+                        ],
+                    ),
+                ],
+            ),
+            dialogue_tail(scope, DecorLayer::Above),
+            dialogue_decor(scope, DecorLayer::Above),
+            dialogue_portrait(scope),
+            dialogue_nameplate(scope, NameplatePlacement::Anchored),
+            dialogue_continue(scope),
+        ]
     })
 }
 
@@ -788,15 +798,17 @@ pub fn dialogue_reply(scope: &DialogueScope) -> AnyView {
 }
 
 /// The name plate at `placement`.
-pub fn dialogue_nameplate(
-    scope: &DialogueScope,
-    placement: nanatype_theme::NameplatePlacement,
-) -> AnyView {
-    use nanatype_theme::NameplatePlacement as P;
+pub fn dialogue_nameplate(scope: &DialogueScope, placement: NameplatePlacement) -> AnyView {
     match placement {
-        P::Anchored => input_skin_layer(scope.ui, &scope.ctx, scope.resolved, nameplate),
-        P::ColumnStart => column_nameplate(scope.ui, &scope.ctx, scope.resolved, false),
-        P::ColumnEnd => column_nameplate(scope.ui, &scope.ctx, scope.resolved, true),
+        NameplatePlacement::Anchored => {
+            input_skin_layer(scope.ui, &scope.ctx, scope.resolved, nameplate)
+        }
+        NameplatePlacement::ColumnStart => {
+            column_nameplate(scope.ui, &scope.ctx, scope.resolved, false)
+        }
+        NameplatePlacement::ColumnEnd => {
+            column_nameplate(scope.ui, &scope.ctx, scope.resolved, true)
+        }
     }
 }
 

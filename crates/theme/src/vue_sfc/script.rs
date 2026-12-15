@@ -1,7 +1,17 @@
-//! `<script setup>` static macro extractor and runtime JS policy analyzer.
+//! `<script setup>` static macro extractor and runtime JS policy analyzer
+//! powered by `oxc_parser`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use oxc_allocator::Allocator;
+use oxc_ast::ast::{
+    Argument, ArrayExpressionElement, ArrowFunctionBody, BindingPattern, CallExpression,
+    ChainElement, Declaration, ExportDefaultDeclarationKind, Expression, ForStatementInit,
+    ForStatementLeft, MemberExpression, ObjectPropertyKind, PropertyKey, Statement, UnaryOperator,
+    VariableDeclaration,
+};
+use oxc_parser::Source;
+use oxc_span::{GetSpan, SourceType, Span};
 use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
 
@@ -49,10 +59,11 @@ impl ScriptApi {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum ScriptArtifact {
     /// Only static literal macros (`defineMeta`, `defineParams`, `definePresets`) exist.
     /// Eligible for pure `capabilities = ["template"]` with zero Wasm.
+    #[default]
     None,
     /// Runtime statements or reactive/lifecycle APIs exist.
     Module {
@@ -102,6 +113,48 @@ struct MacroSpan {
     end: usize,
 }
 
+fn is_static_macro(name: &str) -> bool {
+    matches!(
+        name,
+        "defineMeta" | "defineParams" | "definePresets" | "defineParamGroups"
+    )
+}
+
+fn unwrap_parens<'a>(mut expr: &'a Expression<'a>) -> &'a Expression<'a> {
+    while let Expression::ParenthesizedExpression(paren) = expr {
+        expr = &paren.expression;
+    }
+    expr
+}
+
+fn macro_call_from_stmt<'a>(
+    stmt: &'a Statement<'a>,
+) -> Option<(&'a str, &'a CallExpression<'a>, Span)> {
+    match stmt {
+        Statement::ExpressionStatement(expr_stmt) => {
+            if let Expression::CallExpression(call) = unwrap_parens(&expr_stmt.expression)
+                && let Expression::Identifier(id) = unwrap_parens(&call.callee)
+                && is_static_macro(id.name.as_str())
+            {
+                return Some((id.name.as_str(), call, expr_stmt.span));
+            }
+            None
+        }
+        Statement::VariableDeclaration(var_decl) if var_decl.declarations.len() == 1 => {
+            let decl = &var_decl.declarations[0];
+            if let Some(init) = &decl.init
+                && let Expression::CallExpression(call) = unwrap_parens(init)
+                && let Expression::Identifier(id) = unwrap_parens(&call.callee)
+                && is_static_macro(id.name.as_str())
+            {
+                return Some((id.name.as_str(), call, var_decl.span));
+            }
+            None
+        }
+        _ => None,
+    }
+}
+
 /// Analyze `<script setup>`: extract static literal macros (`defineMeta`, `defineParams`,
 /// `definePresets`, `defineParamGroups`) and enforce [`ScriptPolicy`].
 pub fn analyze_script(
@@ -117,134 +170,76 @@ pub fn analyze_script(
 
     let code = block.content.as_str();
     let base = block.content_offset;
+    let allocator = Allocator::default();
+    let parsed = Source::from_str(code, SourceType::mjs(), &allocator).parse();
+    if !parsed.diagnostics.is_empty() {
+        let mut errs = Vec::with_capacity(parsed.diagnostics.len());
+        for d in &parsed.diagnostics {
+            let local_offset = d
+                .labels
+                .first()
+                .map(|l| l.offset() as usize)
+                .unwrap_or(0)
+                .min(code.len());
+            errs.push(map.error(
+                full_source,
+                base + local_offset,
+                "script.syntax",
+                d.message.to_string(),
+            ));
+        }
+        return Err(errs);
+    }
+
     let mut diags = Vec::new();
     let mut macro_spans = Vec::new();
+    let mut runtime_stmts = Vec::new();
 
-    // 1. Find and parse static compile-time macros: defineMeta, defineParams, definePresets, defineParamGroups
-    let mut pos = 0usize;
-    let bytes = code.as_bytes();
-    while pos < bytes.len() {
-        pos = skip_js_ws_and_comments(code, pos, base, full_source, map, &mut diags);
-        if pos >= bytes.len() {
-            break;
-        }
-        // Skip strings so macro names inside strings are ignored.
-        if bytes[pos] == b'"' || bytes[pos] == b'\'' || bytes[pos] == b'`' {
-            pos = skip_js_string(code, pos).unwrap_or(bytes.len());
+    for stmt in &parsed.program.body {
+        if matches!(stmt, Statement::EmptyStatement(_)) {
             continue;
         }
-        if is_ident_start(bytes[pos]) {
-            let ident_start = pos;
-            pos += 1;
-            while pos < bytes.len() && is_ident_continue(bytes[pos]) {
-                pos += 1;
-            }
-            let ident = &code[ident_start..pos];
-            if matches!(
-                ident,
-                "defineMeta" | "defineParams" | "definePresets" | "defineParamGroups"
-            ) {
-                let after_ident =
-                    skip_js_ws_and_comments(code, pos, base, full_source, map, &mut diags);
-                if bytes.get(after_ident) == Some(&b'(') {
-                    let arg_start = after_ident + 1;
-                    let mut p = JsLiteralParser::new(code, arg_start, base, full_source, map);
-                    match p.parse_value() {
-                        Ok(val) => {
-                            let after_val = skip_js_ws_and_comments(
-                                code,
-                                p.pos,
-                                base,
-                                full_source,
-                                map,
-                                &mut diags,
-                            );
-                            if bytes.get(after_val) != Some(&b')') {
-                                diags.push(map.error(
-                                    full_source,
-                                    base + after_val,
-                                    format!("script.{ident}"),
-                                    format!("expected `)` closing `{ident}(...)`"),
-                                ));
-                            } else {
-                                let mut stmt_end = after_val + 1;
-                                let after_semi = skip_js_ws_and_comments(
-                                    code,
-                                    stmt_end,
-                                    base,
-                                    full_source,
-                                    map,
-                                    &mut diags,
-                                );
-                                if bytes.get(after_semi) == Some(&b';') {
-                                    stmt_end = after_semi + 1;
-                                }
-                                macro_spans.push(MacroSpan {
-                                    start: ident_start,
-                                    end: stmt_end,
-                                });
-                                apply_macro_value(
-                                    ident,
-                                    val,
-                                    base + ident_start,
-                                    full_source,
-                                    map,
-                                    &mut analysis,
-                                    &mut diags,
-                                );
-                                pos = stmt_end;
-                                continue;
-                            }
-                        }
-                        Err(e) => {
-                            diags.push(e);
-                        }
-                    }
-                    // Advance past balanced parens if possible
-                    if let Some(close_rel) = find_balanced_paren(code, after_ident) {
-                        pos = after_ident + close_rel + 1;
-                        macro_spans.push(MacroSpan {
-                            start: ident_start,
-                            end: pos,
-                        });
-                    }
-                    continue;
-                }
-            }
-            continue;
+        if let Some((macro_name, call, span)) = macro_call_from_stmt(stmt) {
+            macro_spans.push(MacroSpan {
+                start: span.start as usize,
+                end: span.end as usize,
+            });
+            extract_macro_call(
+                macro_name,
+                call,
+                base,
+                full_source,
+                map,
+                &mut analysis,
+                &mut diags,
+            );
+        } else {
+            runtime_stmts.push(stmt);
         }
-        pos += 1;
     }
 
     if !diags.is_empty() {
         return Err(diags);
     }
 
-    // 2. Scan everything outside static macro spans for runtime statements & APIs
-    let stripped = strip_macro_spans(code, &macro_spans);
-    let mut first_runtime_offset: Option<usize> = None;
-    let mut used_apis = BTreeSet::new();
-    let mut declared_state_keys = BTreeSet::new();
-    let mut declared_commands = BTreeSet::new();
-
-    scan_runtime(
-        code,
-        base,
-        &macro_spans,
-        full_source,
-        map,
-        &mut first_runtime_offset,
-        &mut used_apis,
-        &mut declared_state_keys,
-        &mut declared_commands,
-        &mut diags,
-    );
-
-    if !diags.is_empty() {
+    let mut scanner = RuntimeScanner {
+        used_apis: BTreeSet::new(),
+        declared_state_keys: BTreeSet::new(),
+        declared_commands: BTreeSet::new(),
+        macro_errors: Vec::new(),
+    };
+    for stmt in &runtime_stmts {
+        scanner.scan_statement(stmt);
+    }
+    if !scanner.macro_errors.is_empty() {
+        for (offset, msg) in scanner.macro_errors {
+            diags.push(map.error(full_source, base + offset, "script.macro", msg));
+        }
         return Err(diags);
     }
 
-    if let Some(rt_offset) = first_runtime_offset {
+    if let Some(first_stmt) = runtime_stmts.first() {
+        let rt_offset = base + (first_stmt.span().start as usize);
         if policy == ScriptPolicy::DeclarativeOnly {
             return Err(vec![map.error(
                 full_source,
@@ -253,17 +248,210 @@ pub fn analyze_script(
                 "runtime script statements are not allowed in declarative-only template mode (`capabilities = [\"template\"]`); remove runtime logic or enable the `script` capability",
             )]);
         }
+        let stripped = strip_macro_spans(code, &macro_spans);
         analysis.artifact = ScriptArtifact::Module {
             source: stripped,
-            used_apis: used_apis.into_iter().collect(),
-            declared_state_keys: declared_state_keys.into_iter().collect(),
-            declared_commands: declared_commands.into_iter().collect(),
+            used_apis: scanner.used_apis.into_iter().collect(),
+            declared_state_keys: scanner.declared_state_keys.into_iter().collect(),
+            declared_commands: scanner.declared_commands.into_iter().collect(),
         };
     } else {
         analysis.artifact = ScriptArtifact::None;
     }
 
     Ok(analysis)
+}
+
+fn extract_macro_call(
+    macro_name: &str,
+    call: &CallExpression<'_>,
+    base: usize,
+    full_source: &str,
+    map: &SourceMap,
+    analysis: &mut ScriptAnalysis,
+    diags: &mut Vec<SkinDiagnostic>,
+) {
+    let call_offset = base + (call.span.start as usize);
+    if call.arguments.len() != 1 {
+        diags.push(map.error(
+            full_source,
+            call_offset,
+            "script.macro",
+            format!("`{macro_name}` expects a single literal argument"),
+        ));
+        return;
+    }
+    let Some(arg_expr) = call.arguments[0].as_expression() else {
+        diags.push(map.error(
+            full_source,
+            call_offset,
+            "script.macro",
+            format!("`{macro_name}` does not support spread arguments"),
+        ));
+        return;
+    };
+    match expr_to_json(arg_expr) {
+        Ok(val) => apply_macro_value(
+            macro_name,
+            val,
+            call_offset,
+            full_source,
+            map,
+            analysis,
+            diags,
+        ),
+        Err((err_span, msg)) => {
+            diags.push(map.error(
+                full_source,
+                base + (err_span.start as usize),
+                "script.macro",
+                msg,
+            ));
+        }
+    }
+}
+
+fn expr_to_json<'a>(expr: &'a Expression<'a>) -> Result<JsonValue, (Span, String)> {
+    match unwrap_parens(expr) {
+        Expression::ObjectExpression(obj) => {
+            let mut map = serde_json::Map::new();
+            for prop_kind in &obj.properties {
+                match prop_kind {
+                    ObjectPropertyKind::ObjectProperty(prop) => {
+                        let key = match &prop.key {
+                            PropertyKey::StaticIdentifier(id) => id.name.as_str().to_owned(),
+                            PropertyKey::StaticStringLiteral(s) => s
+                                .value
+                                .as_str()
+                                .ok_or_else(|| {
+                                    (
+                                        prop.key.span(),
+                                        "invalid surrogate in property key".to_owned(),
+                                    )
+                                })?
+                                .to_owned(),
+                            PropertyKey::StaticNumericLiteral(n) => n.raw.as_ref().map_or_else(
+                                || n.value.to_string(),
+                                |r| r.as_str().to_owned(),
+                            ),
+                            _ => {
+                                return Err((
+                                    prop.key.span(),
+                                    "computed or unsupported property key in static compile-time macro"
+                                        .to_owned(),
+                                ));
+                            }
+                        };
+                        let val = expr_to_json(&prop.value)?;
+                        map.insert(key, val);
+                    }
+                    ObjectPropertyKind::MethodProperty(m) => {
+                        return Err((
+                            m.span,
+                            "method properties are not allowed in static compile-time macros"
+                                .to_owned(),
+                        ));
+                    }
+                    ObjectPropertyKind::SpreadProperty(spread) => {
+                        return Err((
+                            spread.span,
+                            "spread properties are not allowed in static compile-time macros"
+                                .to_owned(),
+                        ));
+                    }
+                }
+            }
+            Ok(JsonValue::Object(map))
+        }
+        Expression::ArrayExpression(arr) => {
+            let mut items = Vec::with_capacity(arr.elements.len());
+            for elem in &arr.elements {
+                match elem {
+                    ArrayExpressionElement::SpreadElement(spread) => {
+                        return Err((
+                            spread.span,
+                            "spread elements are not allowed in static compile-time macros"
+                                .to_owned(),
+                        ));
+                    }
+                    ArrayExpressionElement::Elision(elision) => {
+                        return Err((
+                            elision.span,
+                            "sparse array holes are not allowed in static compile-time macros"
+                                .to_owned(),
+                        ));
+                    }
+                    _ => {
+                        let e = elem.to_expression();
+                        items.push(expr_to_json(e)?);
+                    }
+                }
+            }
+            Ok(JsonValue::Array(items))
+        }
+        Expression::StringLiteral(s) => {
+            let text = s.value.as_str().ok_or_else(|| {
+                (
+                    s.span,
+                    "invalid surrogate in string literal".to_owned(),
+                )
+            })?;
+            Ok(JsonValue::String(text.to_owned()))
+        }
+        Expression::TemplateLiteral(tpl) if tpl.expressions.is_empty() => {
+            let cooked = tpl
+                .quasis
+                .first()
+                .and_then(|q| q.value.cooked.as_ref())
+                .and_then(|s| s.as_str())
+                .unwrap_or_default()
+                .to_owned();
+            Ok(JsonValue::String(cooked))
+        }
+        Expression::NumericLiteral(n) => number_to_json(n.value, n.span),
+        Expression::BooleanLiteral(b) => Ok(JsonValue::Bool(b.value)),
+        Expression::NullLiteral(_) => Ok(JsonValue::Null),
+        Expression::UnaryExpression(u) => {
+            if let Expression::NumericLiteral(n) = unwrap_parens(&u.argument) {
+                match u.operator {
+                    UnaryOperator::UnaryNegation => number_to_json(-n.value, u.span),
+                    UnaryOperator::UnaryPlus => number_to_json(n.value, u.span),
+                    _ => Err((
+                        u.span,
+                        "only static JSON-like literals are allowed in compile-time macros"
+                            .to_owned(),
+                    )),
+                }
+            } else {
+                Err((
+                    u.span,
+                    "only static JSON-like literals are allowed in compile-time macros".to_owned(),
+                ))
+            }
+        }
+        other => Err((
+            other.span(),
+            "only static JSON-like literals (no variables, calls, or dynamic expressions) are allowed in compile-time macros".to_owned(),
+        )),
+    }
+}
+
+fn number_to_json(n: f64, span: Span) -> Result<JsonValue, (Span, String)> {
+    if !n.is_finite() {
+        return Err((
+            span,
+            "non-finite numbers are not allowed in macros".to_owned(),
+        ));
+    }
+    if n.fract() == 0.0 && n >= (i64::MIN as f64) && n <= (i64::MAX as f64) {
+        let i = n as i64;
+        if (i as f64) == n {
+            return Ok(JsonValue::Number(serde_json::Number::from(i)));
+        }
+    }
+    serde_json::Number::from_f64(n)
+        .map(JsonValue::Number)
+        .ok_or_else(|| (span, "invalid number in macro".to_owned()))
 }
 
 fn strip_macro_spans(code: &str, spans: &[MacroSpan]) -> String {
@@ -284,131 +472,393 @@ fn strip_macro_spans(code: &str, spans: &[MacroSpan]) -> String {
     out.trim().to_owned()
 }
 
-fn in_macro_span(pos: usize, spans: &[MacroSpan]) -> Option<usize> {
-    for s in spans {
-        if pos >= s.start && pos < s.end {
-            return Some(s.end);
-        }
-    }
-    None
+struct RuntimeScanner {
+    used_apis: BTreeSet<ScriptApi>,
+    declared_state_keys: BTreeSet<String>,
+    declared_commands: BTreeSet<String>,
+    macro_errors: Vec<(usize, String)>,
 }
 
-#[allow(clippy::too_many_arguments)]
-fn scan_runtime(
-    code: &str,
-    base: usize,
-    spans: &[MacroSpan],
-    full_source: &str,
-    map: &SourceMap,
-    first_runtime_offset: &mut Option<usize>,
-    used_apis: &mut BTreeSet<ScriptApi>,
-    declared_state_keys: &mut BTreeSet<String>,
-    declared_commands: &mut BTreeSet<String>,
-    diags: &mut Vec<SkinDiagnostic>,
-) {
-    let bytes = code.as_bytes();
-    let mut pos = 0usize;
-    let mut last_const_ident: Option<String> = None;
+impl RuntimeScanner {
+    fn scan_statements<'a>(&mut self, stmts: &[Statement<'a>]) {
+        for stmt in stmts {
+            self.scan_statement(stmt);
+        }
+    }
 
-    while pos < bytes.len() {
-        if let Some(end) = in_macro_span(pos, spans) {
-            pos = end;
-            last_const_ident = None;
-            continue;
-        }
-        pos = skip_js_ws_and_comments(code, pos, base, full_source, map, diags);
-        if pos >= bytes.len() {
-            break;
-        }
-        if let Some(end) = in_macro_span(pos, spans) {
-            pos = end;
-            last_const_ident = None;
-            continue;
-        }
-        if bytes[pos] == b';' {
-            pos += 1;
-            last_const_ident = None;
-            continue;
-        }
-
-        if first_runtime_offset.is_none() {
-            *first_runtime_offset = Some(base + pos);
-        }
-
-        if bytes[pos] == b'"' || bytes[pos] == b'\'' || bytes[pos] == b'`' {
-            pos = skip_js_string(code, pos).unwrap_or(bytes.len());
-            continue;
-        }
-
-        if is_ident_start(bytes[pos]) {
-            let start = pos;
-            pos += 1;
-            while pos < bytes.len() && is_ident_continue(bytes[pos]) {
-                pos += 1;
-            }
-            let ident = &code[start..pos];
-
-            if matches!(ident, "const" | "let" | "var") {
-                let next_ws = skip_js_ws_only(code, pos);
-                if next_ws < bytes.len() && is_ident_start(bytes[next_ws]) {
-                    let mut k = next_ws + 1;
-                    while k < bytes.len() && is_ident_continue(bytes[k]) {
-                        k += 1;
-                    }
-                    last_const_ident = Some(code[next_ws..k].to_owned());
+    fn scan_statement<'a>(&mut self, stmt: &'a Statement<'a>) {
+        match stmt {
+            Statement::BlockStatement(b) => self.scan_statements(&b.body),
+            Statement::ExpressionStatement(e) => self.scan_expression(&e.expression, None),
+            Statement::ReturnStatement(r) => {
+                if let Some(arg) = &r.argument {
+                    self.scan_expression(arg, None);
                 }
-                continue;
             }
+            Statement::ThrowStatement(t) => self.scan_expression(&t.argument, None),
+            Statement::IfStatement(i) => {
+                self.scan_expression(&i.test, None);
+                self.scan_statement(&i.consequent);
+                if let Some(alt) = &i.alternate {
+                    self.scan_statement(alt);
+                }
+            }
+            Statement::WhileStatement(w) => {
+                self.scan_expression(&w.test, None);
+                self.scan_statement(&w.body);
+            }
+            Statement::DoWhileStatement(d) => {
+                self.scan_statement(&d.body);
+                self.scan_expression(&d.test, None);
+            }
+            Statement::ForStatement(f) => {
+                if let Some(init) = &f.init {
+                    match init {
+                        ForStatementInit::VariableDeclaration(v) => self.scan_var_decl(v),
+                        _ => {
+                            if let Some(e) = init.as_expression() {
+                                self.scan_expression(e, None);
+                            }
+                        }
+                    }
+                }
+                if let Some(test) = &f.test {
+                    self.scan_expression(test, None);
+                }
+                if let Some(update) = &f.update {
+                    self.scan_expression(update, None);
+                }
+                self.scan_statement(&f.body);
+            }
+            Statement::ForInStatement(f) => {
+                if let ForStatementLeft::VariableDeclaration(v) = &f.left {
+                    self.scan_var_decl(v);
+                }
+                self.scan_expression(&f.right, None);
+                self.scan_statement(&f.body);
+            }
+            Statement::ForOfStatement(f) => {
+                if let ForStatementLeft::VariableDeclaration(v) = &f.left {
+                    self.scan_var_decl(v);
+                }
+                self.scan_expression(&f.right, None);
+                self.scan_statement(&f.body);
+            }
+            Statement::SwitchStatement(s) => {
+                self.scan_expression(&s.discriminant, None);
+                for case in &s.cases {
+                    if let Some(test) = &case.test {
+                        self.scan_expression(test, None);
+                    }
+                    self.scan_statements(&case.consequent);
+                }
+            }
+            Statement::TryStatement(t) => {
+                self.scan_statements(&t.block.body);
+                if let Some(handler) = &t.handler {
+                    self.scan_statements(&handler.body.body);
+                }
+                if let Some(fin) = &t.finalizer {
+                    self.scan_statements(&fin.body);
+                }
+            }
+            Statement::LabeledStatement(l) => self.scan_statement(&l.body),
+            Statement::WithStatement(w) => {
+                self.scan_expression(&w.object, None);
+                self.scan_statement(&w.body);
+            }
+            Statement::VariableDeclaration(v) => self.scan_var_decl(v),
+            Statement::FunctionDeclaration(f) => {
+                if let Some(body) = &f.body {
+                    self.scan_statements(&body.statements);
+                }
+            }
+            Statement::ClassDeclaration(_) => {}
+            Statement::ExportDefaultDeclaration(e) => match &e.declaration {
+                ExportDefaultDeclarationKind::FunctionDeclaration(f) => {
+                    if let Some(body) = &f.body {
+                        self.scan_statements(&body.statements);
+                    }
+                }
+                _ => {
+                    if let Some(expr) = e.declaration.as_expression() {
+                        self.scan_expression(expr, None);
+                    }
+                }
+            },
+            Statement::ExportDeclaration(e) => {
+                self.scan_declaration(&e.declaration);
+            }
+            Statement::EmptyStatement(_)
+            | Statement::BreakStatement(_)
+            | Statement::ContinueStatement(_)
+            | Statement::DebuggerStatement(_)
+            | Statement::ImportDeclaration(_)
+            | Statement::ExportAllDeclaration(_) => {}
+            _ => {}
+        }
+    }
 
-            if let Some(api) = ScriptApi::from_ident(ident) {
-                let after = skip_js_ws_only(code, pos);
-                if bytes.get(after) == Some(&b'(') {
-                    used_apis.insert(api);
-                    match api {
-                        ScriptApi::Reactive => {
-                            let arg = skip_js_ws_only(code, after + 1);
-                            if bytes.get(arg) == Some(&b'{')
-                                && let Ok(JsonValue::Object(obj)) =
-                                    JsLiteralParser::new(code, arg, base, full_source, map)
-                                        .parse_value()
-                            {
-                                for k in obj.keys() {
-                                    declared_state_keys.insert(k.clone());
+    fn scan_declaration<'a>(&mut self, decl: &'a Declaration<'a>) {
+        match decl {
+            Declaration::VariableDeclaration(v) => self.scan_var_decl(v),
+            Declaration::FunctionDeclaration(f) => {
+                if let Some(body) = &f.body {
+                    self.scan_statements(&body.statements);
+                }
+            }
+            Declaration::ClassDeclaration(_) => {}
+            _ => {}
+        }
+    }
+
+    fn scan_var_decl<'a>(&mut self, v: &'a VariableDeclaration<'a>) {
+        for decl in &v.declarations {
+            let var_name = match &decl.id {
+                BindingPattern::BindingIdentifier(id) => Some(id.name.as_str()),
+                _ => None,
+            };
+            if let Some(init) = &decl.init {
+                self.scan_expression(init, var_name);
+            }
+        }
+    }
+
+    fn scan_expression<'a>(&mut self, expr: &'a Expression<'a>, direct_var: Option<&str>) {
+        match expr {
+            Expression::ParenthesizedExpression(p) => {
+                self.scan_expression(&p.expression, direct_var)
+            }
+            Expression::CallExpression(call) => {
+                if let Expression::Identifier(id) = unwrap_parens(&call.callee) {
+                    let name = id.name.as_str();
+                    if is_static_macro(name) {
+                        self.macro_errors.push((
+                            call.span.start as usize,
+                            format!("compile-time macro `{name}` must be a top-level statement"),
+                        ));
+                    } else if let Some(api) = ScriptApi::from_ident(name) {
+                        self.used_apis.insert(api);
+                        match api {
+                            ScriptApi::Reactive => {
+                                let extracted = call
+                                    .arguments
+                                    .first()
+                                    .and_then(|a| a.as_expression())
+                                    .map(unwrap_parens)
+                                    .and_then(|e| match e {
+                                        Expression::ObjectExpression(obj) => {
+                                            let mut count = 0usize;
+                                            for pk in &obj.properties {
+                                                if let ObjectPropertyKind::ObjectProperty(prop) = pk
+                                                {
+                                                    match &prop.key {
+                                                        PropertyKey::StaticIdentifier(k) => {
+                                                            self.declared_state_keys
+                                                                .insert(k.name.as_str().to_owned());
+                                                            count += 1;
+                                                        }
+                                                        PropertyKey::StaticStringLiteral(s) => {
+                                                            if let Some(txt) = s.value.as_str() {
+                                                                self.declared_state_keys
+                                                                    .insert(txt.to_owned());
+                                                                count += 1;
+                                                            }
+                                                        }
+                                                        _ => {}
+                                                    }
+                                                }
+                                            }
+                                            Some(count)
+                                        }
+                                        _ => None,
+                                    });
+                                if extracted.unwrap_or(0) == 0
+                                    && let Some(v) = direct_var
+                                {
+                                    self.declared_state_keys.insert(v.to_owned());
                                 }
-                            } else if let Some(var_name) = &last_const_ident {
-                                declared_state_keys.insert(var_name.clone());
+                            }
+                            ScriptApi::Computed => {
+                                if let Some(v) = direct_var {
+                                    self.declared_state_keys.insert(v.to_owned());
+                                }
+                            }
+                            ScriptApi::ExportBinding => {
+                                if let Some(s) = first_string_arg(&call.arguments) {
+                                    self.declared_state_keys.insert(s);
+                                }
+                            }
+                            ScriptApi::DefineCommand => {
+                                if let Some(cmd) = first_string_arg(&call.arguments) {
+                                    self.declared_commands.insert(cmd);
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                self.scan_expression(&call.callee, None);
+                for arg in &call.arguments {
+                    self.scan_argument(arg);
+                }
+            }
+            Expression::NewExpression(n) => {
+                self.scan_expression(&n.callee, None);
+                for arg in &n.arguments {
+                    self.scan_argument(arg);
+                }
+            }
+            Expression::FunctionExpression(f) => {
+                if let Some(body) = &f.body {
+                    self.scan_statements(&body.statements);
+                }
+            }
+            Expression::ArrowFunctionExpression(a) => match &a.body {
+                ArrowFunctionBody::FunctionBody(body) => {
+                    self.scan_statements(&body.statements);
+                }
+                _ => {
+                    if let Some(e) = a.body.as_expression() {
+                        self.scan_expression(e, None);
+                    }
+                }
+            },
+            Expression::ObjectExpression(obj) => {
+                for pk in &obj.properties {
+                    match pk {
+                        ObjectPropertyKind::ObjectProperty(prop) => {
+                            if let Some(k) = prop.key.as_expression() {
+                                self.scan_expression(k, None);
+                            }
+                            self.scan_expression(&prop.value, None);
+                        }
+                        ObjectPropertyKind::MethodProperty(m) => {
+                            if let Some(k) = m.key.as_expression() {
+                                self.scan_expression(k, None);
+                            }
+                            if let Some(body) = &m.value.body {
+                                self.scan_statements(&body.statements);
                             }
                         }
-                        ScriptApi::Computed => {
-                            if let Some(var_name) = &last_const_ident {
-                                declared_state_keys.insert(var_name.clone());
-                            }
+                        ObjectPropertyKind::SpreadProperty(spread) => {
+                            self.scan_expression(&spread.argument, None);
                         }
-                        ScriptApi::ExportBinding => {
-                            let arg = skip_js_ws_only(code, after + 1);
-                            if let Ok(JsonValue::String(k)) =
-                                JsLiteralParser::new(code, arg, base, full_source, map)
-                                    .parse_value()
-                            {
-                                declared_state_keys.insert(k);
-                            }
-                        }
-                        ScriptApi::DefineCommand => {
-                            let arg = skip_js_ws_only(code, after + 1);
-                            if let Ok(JsonValue::String(cmd)) =
-                                JsLiteralParser::new(code, arg, base, full_source, map)
-                                    .parse_value()
-                            {
-                                declared_commands.insert(cmd);
-                            }
-                        }
-                        _ => {}
                     }
                 }
             }
-            continue;
+            Expression::ArrayExpression(arr) => {
+                for elem in &arr.elements {
+                    match elem {
+                        ArrayExpressionElement::SpreadElement(s) => {
+                            self.scan_expression(&s.argument, None);
+                        }
+                        ArrayExpressionElement::Elision(_) => {}
+                        _ => self.scan_expression(elem.to_expression(), None),
+                    }
+                }
+            }
+            Expression::TemplateLiteral(tpl) => {
+                for e in &tpl.expressions {
+                    self.scan_expression(e, None);
+                }
+            }
+            Expression::TaggedTemplateExpression(tt) => {
+                self.scan_expression(&tt.tag, None);
+                for e in &tt.quasi.expressions {
+                    self.scan_expression(e, None);
+                }
+            }
+            Expression::SequenceExpression(seq) => {
+                for e in &seq.expressions {
+                    self.scan_expression(e, None);
+                }
+            }
+            Expression::ConditionalExpression(c) => {
+                self.scan_expression(&c.test, None);
+                self.scan_expression(&c.consequent, None);
+                self.scan_expression(&c.alternate, None);
+            }
+            Expression::BinaryExpression(b) => {
+                self.scan_expression(&b.left, None);
+                self.scan_expression(&b.right, None);
+            }
+            Expression::LogicalExpression(l) => {
+                self.scan_expression(&l.left, None);
+                self.scan_expression(&l.right, None);
+            }
+            Expression::AssignmentExpression(a) => {
+                self.scan_expression(&a.right, None);
+            }
+            Expression::UnaryExpression(u) => self.scan_expression(&u.argument, None),
+            Expression::UpdateExpression(_) => {}
+            Expression::AwaitExpression(a) => self.scan_expression(&a.argument, None),
+            Expression::YieldExpression(y) => {
+                if let Some(arg) = &y.argument {
+                    self.scan_expression(arg, None);
+                }
+            }
+            Expression::ChainExpression(c) => match &c.expression {
+                ChainElement::CallExpression(call) => {
+                    self.scan_expression(&call.callee, None);
+                    for arg in &call.arguments {
+                        self.scan_argument(arg);
+                    }
+                }
+                _ => {
+                    if let Some(m) = c.expression.as_member_expression() {
+                        self.scan_member(m);
+                    }
+                }
+            },
+            Expression::ComputedMemberExpression(m) => {
+                self.scan_expression(&m.object, None);
+                self.scan_expression(&m.expression, None);
+            }
+            Expression::StaticMemberExpression(m) => {
+                self.scan_expression(&m.object, None);
+            }
+            Expression::PrivateFieldExpression(m) => {
+                self.scan_expression(&m.object, None);
+            }
+            _ => {}
         }
-        pos += 1;
+    }
+
+    fn scan_argument<'a>(&mut self, arg: &'a Argument<'a>) {
+        match arg {
+            Argument::SpreadElement(s) => self.scan_expression(&s.argument, None),
+            _ => self.scan_expression(arg.to_expression(), None),
+        }
+    }
+
+    fn scan_member<'a>(&mut self, m: &'a MemberExpression<'a>) {
+        match m {
+            MemberExpression::ComputedMemberExpression(c) => {
+                self.scan_expression(&c.object, None);
+                self.scan_expression(&c.expression, None);
+            }
+            MemberExpression::StaticMemberExpression(s) => {
+                self.scan_expression(&s.object, None);
+            }
+            MemberExpression::PrivateFieldExpression(p) => {
+                self.scan_expression(&p.object, None);
+            }
+        }
+    }
+}
+
+fn first_string_arg<'a>(args: &[Argument<'a>]) -> Option<String> {
+    let expr = args.first()?.as_expression()?;
+    match unwrap_parens(expr) {
+        Expression::StringLiteral(s) => s.value.as_str().map(str::to_owned),
+        Expression::TemplateLiteral(tpl) if tpl.expressions.is_empty() => tpl
+            .quasis
+            .first()
+            .and_then(|q| q.value.cooked.as_ref())
+            .and_then(|s| s.as_str())
+            .map(str::to_owned),
+        _ => None,
     }
 }
 
@@ -618,359 +1068,4 @@ fn normalize_groups_json(val: &mut JsonValue) {
             }
         }
     }
-}
-
-struct JsLiteralParser<'a> {
-    src: &'a str,
-    bytes: &'a [u8],
-    pos: usize,
-    base: usize,
-    full_source: &'a str,
-    map: &'a SourceMap,
-}
-
-impl<'a> JsLiteralParser<'a> {
-    fn new(
-        src: &'a str,
-        pos: usize,
-        base: usize,
-        full_source: &'a str,
-        map: &'a SourceMap,
-    ) -> Self {
-        Self {
-            src,
-            bytes: src.as_bytes(),
-            pos,
-            base,
-            full_source,
-            map,
-        }
-    }
-
-    fn err(&self, offset: usize, msg: impl Into<String>) -> SkinDiagnostic {
-        self.map
-            .error(self.full_source, self.base + offset, "script.macro", msg)
-    }
-
-    fn skip_ws(&mut self) -> Result<(), SkinDiagnostic> {
-        loop {
-            while self.pos < self.bytes.len() && self.bytes[self.pos].is_ascii_whitespace() {
-                self.pos += 1;
-            }
-            if self.src[self.pos..].starts_with("//") {
-                while self.pos < self.bytes.len() && self.bytes[self.pos] != b'\n' {
-                    self.pos += 1;
-                }
-                continue;
-            }
-            if self.src[self.pos..].starts_with("/*") {
-                let start = self.pos;
-                let Some(rel) = self.src[self.pos + 2..].find("*/") else {
-                    return Err(self.err(start, "unclosed block comment in macro literal"));
-                };
-                self.pos = self.pos + 2 + rel + 2;
-                continue;
-            }
-            break;
-        }
-        Ok(())
-    }
-
-    fn parse_value(&mut self) -> Result<JsonValue, SkinDiagnostic> {
-        self.skip_ws()?;
-        let start = self.pos;
-        if start >= self.bytes.len() {
-            return Err(self.err(start, "unexpected end of macro literal"));
-        }
-        match self.bytes[start] {
-            b'{' => self.parse_object(),
-            b'[' => self.parse_array(),
-            b'"' | b'\'' | b'`' => self.parse_string().map(JsonValue::String),
-            b'-' | b'0'..=b'9' => self.parse_number(),
-            _ if is_ident_start(self.bytes[start]) => {
-                let ident = self.read_ident();
-                match ident.as_str() {
-                    "true" => Ok(JsonValue::Bool(true)),
-                    "false" => Ok(JsonValue::Bool(false)),
-                    "null" => Ok(JsonValue::Null),
-                    _ => Err(self.err(
-                        start,
-                        format!(
-                            "non-literal identifier `{ident}` is not allowed inside static macro (`defineMeta`/`defineParams`/`definePresets`)"
-                        ),
-                    )),
-                }
-            }
-            other => Err(self.err(
-                start,
-                format!(
-                    "unexpected character `{}` in static macro literal",
-                    other as char
-                ),
-            )),
-        }
-    }
-
-    fn parse_object(&mut self) -> Result<JsonValue, SkinDiagnostic> {
-        self.pos += 1; // '{'
-        let mut map = serde_json::Map::new();
-        loop {
-            self.skip_ws()?;
-            if self.pos >= self.bytes.len() {
-                return Err(self.err(self.pos, "unclosed `{` in macro literal"));
-            }
-            if self.bytes[self.pos] == b'}' {
-                self.pos += 1;
-                return Ok(JsonValue::Object(map));
-            }
-            let key_pos = self.pos;
-            let key = match self.bytes[self.pos] {
-                b'"' | b'\'' | b'`' => self.parse_string()?,
-                b if is_ident_start(b) => self.read_ident(),
-                _ => {
-                    return Err(self.err(key_pos, "expected property key in object literal"));
-                }
-            };
-            self.skip_ws()?;
-            if self.bytes.get(self.pos) != Some(&b':') {
-                return Err(self.err(
-                    self.pos,
-                    format!("expected `:` after object key `{key}` (computed/shorthand runtime properties are not allowed)"),
-                ));
-            }
-            self.pos += 1;
-            let val = self.parse_value()?;
-            map.insert(key, val);
-            self.skip_ws()?;
-            match self.bytes.get(self.pos) {
-                Some(b',') => self.pos += 1,
-                Some(b'}') => {}
-                _ => return Err(self.err(self.pos, "expected `,` or `}` in object literal")),
-            }
-        }
-    }
-
-    fn parse_array(&mut self) -> Result<JsonValue, SkinDiagnostic> {
-        self.pos += 1; // '['
-        let mut items = Vec::new();
-        loop {
-            self.skip_ws()?;
-            if self.pos >= self.bytes.len() {
-                return Err(self.err(self.pos, "unclosed `[` in macro literal"));
-            }
-            if self.bytes[self.pos] == b']' {
-                self.pos += 1;
-                return Ok(JsonValue::Array(items));
-            }
-            items.push(self.parse_value()?);
-            self.skip_ws()?;
-            match self.bytes.get(self.pos) {
-                Some(b',') => self.pos += 1,
-                Some(b']') => {}
-                _ => return Err(self.err(self.pos, "expected `,` or `]` in array literal")),
-            }
-        }
-    }
-
-    fn parse_string(&mut self) -> Result<String, SkinDiagnostic> {
-        let start = self.pos;
-        let quote = self.bytes[self.pos];
-        self.pos += 1;
-        let mut out = String::new();
-        while self.pos < self.bytes.len() {
-            let b = self.bytes[self.pos];
-            if quote == b'`' && b == b'$' && self.bytes.get(self.pos + 1) == Some(&b'{') {
-                return Err(self.err(
-                    self.pos,
-                    "template interpolation `${...}` is not allowed in static macro literal",
-                ));
-            }
-            if b == b'\\' {
-                self.pos += 1;
-                if self.pos >= self.bytes.len() {
-                    return Err(self.err(start, "unclosed string escape"));
-                }
-                let esc = self.bytes[self.pos];
-                self.pos += 1;
-                match esc {
-                    b'n' => out.push('\n'),
-                    b'r' => out.push('\r'),
-                    b't' => out.push('\t'),
-                    b'\\' => out.push('\\'),
-                    b'"' => out.push('"'),
-                    b'\'' => out.push('\''),
-                    b'`' => out.push('`'),
-                    b'0' => out.push('\0'),
-                    b'u' => {
-                        let hex = self
-                            .src
-                            .get(self.pos..self.pos + 4)
-                            .ok_or_else(|| self.err(self.pos, "invalid \\u escape"))?;
-                        let code = u32::from_str_radix(hex, 16)
-                            .map_err(|_| self.err(self.pos, "invalid \\u hex escape"))?;
-                        let ch = char::from_u32(code)
-                            .ok_or_else(|| self.err(self.pos, "invalid unicode codepoint"))?;
-                        out.push(ch);
-                        self.pos += 4;
-                    }
-                    other => out.push(other as char),
-                }
-                continue;
-            }
-            if b == quote {
-                self.pos += 1;
-                return Ok(out);
-            }
-            let ch = self.src[self.pos..].chars().next().unwrap();
-            out.push(ch);
-            self.pos += ch.len_utf8();
-        }
-        Err(self.err(start, "unclosed string literal"))
-    }
-
-    fn parse_number(&mut self) -> Result<JsonValue, SkinDiagnostic> {
-        let start = self.pos;
-        if self.bytes[self.pos] == b'-' {
-            self.pos += 1;
-        }
-        while self.pos < self.bytes.len()
-            && (self.bytes[self.pos].is_ascii_digit()
-                || matches!(self.bytes[self.pos], b'.' | b'e' | b'E' | b'+' | b'-'))
-        {
-            if (self.bytes[self.pos] == b'+' || self.bytes[self.pos] == b'-')
-                && !matches!(self.bytes[self.pos - 1], b'e' | b'E')
-            {
-                break;
-            }
-            self.pos += 1;
-        }
-        let slice = &self.src[start..self.pos];
-        if !slice.contains(['.', 'e', 'E'])
-            && let Ok(i) = slice.parse::<i64>()
-        {
-            return Ok(JsonValue::Number(i.into()));
-        }
-        let f: f64 = slice
-            .parse()
-            .map_err(|_| self.err(start, format!("invalid number `{slice}`")))?;
-        let num = serde_json::Number::from_f64(f)
-            .ok_or_else(|| self.err(start, format!("non-finite number `{slice}`")))?;
-        Ok(JsonValue::Number(num))
-    }
-
-    fn read_ident(&mut self) -> String {
-        let start = self.pos;
-        while self.pos < self.bytes.len() && is_ident_continue(self.bytes[self.pos]) {
-            self.pos += 1;
-        }
-        self.src[start..self.pos].to_owned()
-    }
-}
-
-fn is_ident_start(b: u8) -> bool {
-    b.is_ascii_alphabetic() || b == b'_' || b == b'$'
-}
-
-fn is_ident_continue(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || b == b'_' || b == b'$'
-}
-
-fn skip_js_ws_only(code: &str, mut pos: usize) -> usize {
-    let bytes = code.as_bytes();
-    while pos < bytes.len() && bytes[pos].is_ascii_whitespace() {
-        pos += 1;
-    }
-    pos
-}
-
-fn skip_js_ws_and_comments(
-    code: &str,
-    mut pos: usize,
-    base: usize,
-    full_source: &str,
-    map: &SourceMap,
-    diags: &mut Vec<SkinDiagnostic>,
-) -> usize {
-    let bytes = code.as_bytes();
-    loop {
-        while pos < bytes.len() && bytes[pos].is_ascii_whitespace() {
-            pos += 1;
-        }
-        if code[pos..].starts_with("//") {
-            while pos < bytes.len() && bytes[pos] != b'\n' {
-                pos += 1;
-            }
-            continue;
-        }
-        if code[pos..].starts_with("/*") {
-            match code[pos + 2..].find("*/") {
-                Some(rel) => pos = pos + 2 + rel + 2,
-                None => {
-                    diags.push(map.error(
-                        full_source,
-                        base + pos,
-                        "script",
-                        "unclosed block comment",
-                    ));
-                    return bytes.len();
-                }
-            }
-            continue;
-        }
-        break;
-    }
-    pos
-}
-
-fn skip_js_string(code: &str, start: usize) -> Option<usize> {
-    let bytes = code.as_bytes();
-    let q = bytes[start];
-    let mut i = start + 1;
-    while i < bytes.len() {
-        if bytes[i] == b'\\' {
-            i += 2;
-            continue;
-        }
-        if bytes[i] == q {
-            return Some(i + 1);
-        }
-        i += 1;
-    }
-    None
-}
-
-fn find_balanced_paren(code: &str, open_paren: usize) -> Option<usize> {
-    let bytes = code.as_bytes();
-    if bytes.get(open_paren) != Some(&b'(') {
-        return None;
-    }
-    let mut depth = 0usize;
-    let mut i = open_paren;
-    while i < bytes.len() {
-        if code[i..].starts_with("//") {
-            while i < bytes.len() && bytes[i] != b'\n' {
-                i += 1;
-            }
-            continue;
-        }
-        if code[i..].starts_with("/*") {
-            let rel = code[i + 2..].find("*/")?;
-            i = i + 2 + rel + 2;
-            continue;
-        }
-        if bytes[i] == b'"' || bytes[i] == b'\'' || bytes[i] == b'`' {
-            i = skip_js_string(code, i)?;
-            continue;
-        }
-        if bytes[i] == b'(' {
-            depth += 1;
-        } else if bytes[i] == b')' {
-            depth -= 1;
-            if depth == 0 {
-                return Some(i - open_paren);
-            }
-        }
-        i += 1;
-    }
-    None
 }

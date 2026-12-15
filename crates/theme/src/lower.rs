@@ -342,13 +342,26 @@ pub fn lower_design_system(skin: &Skin) -> DesignSystem {
     }
 }
 
-/// Populate `resolved_design_system` on `skin`.
+/// Populate `resolved_design_system` on `skin` and refresh `provided_components`
+/// from the skin's parsed Skin Kit overlay spec.
 pub fn finalize_skin(skin: &mut Skin) {
     let ds = match &skin.design_system {
         Some(ds) => ds.clone(),
         None => lower_design_system(skin),
     };
-    skin.resolved_design_system = Arc::new(ds);
+    let ds = Arc::new(ds);
+    skin.resolved_design_system = Arc::clone(&ds);
+    if !skin.kit_overlay.is_empty() {
+        let (provided, components) = skin.kit_overlay.resolve(&ds);
+        skin.provided_components = Arc::new(provided);
+        skin.components = components;
+    } else if !skin.components.is_empty() {
+        let mut provided = (*skin.provided_components).clone();
+        for (comp, style) in &skin.components {
+            provided.insert(*comp, style.clone());
+        }
+        skin.provided_components = Arc::new(provided);
+    }
 }
 
 #[cfg(test)]

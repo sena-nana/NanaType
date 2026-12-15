@@ -12,9 +12,10 @@ mod text_node;
 mod track;
 
 pub use chrome::{
-    BoxCtx, DialogueScope, Source, dialogue_box, dialogue_content, dialogue_continue,
-    dialogue_decor, dialogue_frame, dialogue_nameplate, dialogue_portrait, dialogue_reply,
-    dialogue_shaders, dialogue_surface, dialogue_sweep, dialogue_tail, dialogue_text, preview_box,
+    BoxCtx, DialogueScope, NameplatePlacement, Source, dialogue_box, dialogue_content,
+    dialogue_continue, dialogue_decor, dialogue_frame, dialogue_nameplate, dialogue_portrait,
+    dialogue_reply, dialogue_shaders, dialogue_surface, dialogue_sweep, dialogue_tail,
+    dialogue_text, preview_box,
 };
 pub(crate) use chrome::{canvas_size, decor, empty_placeholder, vertical_text};
 pub use text_node::{Base, Timing, document, has_effects, resolve_entrance};

@@ -693,40 +693,31 @@ fn example_scripted_vue_plugins_install_and_compile_cleanly() {
 }
 
 #[test]
-fn dialogue_and_log_parts_compile_to_the_standard_trees() {
-    use crate::template::{LogFeed, LogField, dialogue_tree, log_tree};
-    use crate::{TemplateNode, validate_template};
+fn nana_dialogue_and_nana_log_compile_and_reject_removed_legacy_tags() {
+    use crate::{KitComponent, KitPropValue, TemplateNode, validate_template};
 
     let dialogue = r#"<script setup>
-defineMeta({ name: { "en-US": "Parts" }, default_size: [796, 186], supports_vertical: true });
+defineMeta({ name: { "en-US": "Dialogue" }, default_size: [796, 186], supports_vertical: true });
 </script>
 <template>
-  <DialogueFrame>
-    <DialogueDecor layer="below" />
-    <DialogueTail layer="below" />
-    <DialogueShaders layer="below" />
-    <DialogueSurface>
-      <DialogueSweep />
-      <DialogueShaders layer="above" />
-      <DialogueContent>
-        <DialogueNameplate placement="column_start" />
-        <DialogueReply />
-        <DialogueText />
-        <DialogueNameplate placement="column_end" />
-      </DialogueContent>
-    </DialogueSurface>
-    <DialogueTail />
-    <DialogueDecor />
-    <DialoguePortrait />
-    <DialogueNameplate />
-    <dialogue-continue />
-  </DialogueFrame>
+  <NanaDialogue />
 </template>
 "#;
-    let compiled = compile_sfc("parts.vue", dialogue).expect("dialogue parts compile");
-    assert_eq!(compiled.spec.root, dialogue_tree());
+    let compiled = compile_sfc("dialogue.vue", dialogue).expect("NanaDialogue compiles");
+    assert!(matches!(
+        &compiled.spec.root,
+        TemplateNode::KitComponent {
+            component: KitComponent::NanaDialogue,
+            ..
+        }
+    ));
     let mut diags = Vec::new();
-    validate_template("test.parts", &compiled.spec, &BTreeMap::new(), &mut diags);
+    validate_template(
+        "test.dialogue",
+        &compiled.spec,
+        &BTreeMap::new(),
+        &mut diags,
+    );
     assert!(
         diags.iter().all(|d| d.severity != crate::Severity::Error),
         "{diags:?}"
@@ -736,126 +727,34 @@ defineMeta({ name: { "en-US": "Parts" }, default_size: [796, 186], supports_vert
 defineMeta({ name: { "en-US": "Log" }, default_size: [420, 560] });
 </script>
 <template>
-  <LogFrame feed="danmaku" class="fill">
-    <LogPanel>
-      <LogDecor layer="below" />
-      <LogTitle />
-      <LogList />
-      <LogDecor layer="above" />
-    </LogPanel>
-    <LogSearch />
-  </LogFrame>
-</template>
-<style scoped>
-.fill { width: fill; height: fill; }
-</style>
-"#;
-    let compiled = compile_sfc("log.vue", log).expect("log parts compile");
-    assert_eq!(compiled.spec.root, log_tree(LogFeed::Danmaku));
-
-    // A skin's own row replaces that kind only.
-    let own = log.replace(
-        "<LogList />",
-        r#"<LogList><LogRow kind="notice"><LogRowField field="text" /></LogRow></LogList>"#,
-    );
-    let compiled = compile_sfc("rows.vue", &own).expect("own rows compile");
-    let TemplateNode::LogFrame { children, .. } = &compiled.spec.root else {
-        panic!()
-    };
-    let TemplateNode::LogPanel { children, .. } = &children[0] else {
-        panic!()
-    };
-    let TemplateNode::LogList { rows, .. } = &children[2] else {
-        panic!()
-    };
-    let standard = crate::LogRows::default();
-    assert_eq!(rows.stacked, standard.stacked);
-    assert!(matches!(
-        &rows.notice,
-        TemplateNode::LogRow { children, .. }
-            if matches!(children[..], [TemplateNode::LogRowField { field: LogField::Text, .. }])
-    ));
-
-    for (bad, needle) in [
-        (
-            log.replace(r#"feed="danmaku""#, r#"feed="mail""#),
-            "unknown `feed`",
-        ),
-        (
-            own.replace(r#"kind="notice""#, r#"kind="odd""#),
-            "unknown row `kind`",
-        ),
-        (own.replace(r#"field="text""#, ""), "`field` is required"),
-    ] {
-        let errs = compile_sfc("bad.vue", &bad).unwrap_err();
-        assert!(
-            errs.iter().any(|e| e.message.contains(needle)),
-            "{needle}: {errs:?}"
-        );
-    }
-}
-
-#[test]
-fn decor_shader_and_plugin_component_tags_compile() {
-    use crate::TemplateNode;
-
-    let src = r#"<script setup>
-defineMeta({ name: { "en-US": "Extras" }, default_size: [320, 120] });
-</script>
-<template>
-  <Col>
-    <Decor image="star.png" anchor="top_right" offset="[4, -6]" opacity="0.5" layer="below" />
-    <Shader shader="aurora" target="background" active="typing, line:1.5" :texture0="media.cover" />
-    <Component plugin="demo.counter" name="badge" />
-  </Col>
+  <NanaLog feed="danmaku" />
 </template>
 "#;
-    let compiled = compile_sfc("extras.vue", src).expect("extras compile");
-    let TemplateNode::Column { children, .. } = &compiled.spec.root else {
-        panic!()
-    };
-    let TemplateNode::Decor { spec, .. } = &children[0] else {
-        panic!("{:?}", children[0])
-    };
-    assert_eq!(spec.image.as_deref(), Some("star.png"));
-    assert_eq!(spec.anchor, crate::Anchor::TopRight);
-    assert_eq!(spec.offset, [4.0, -6.0]);
-    assert_eq!(spec.opacity, 0.5);
-    assert_eq!(spec.layer, crate::DecorLayer::Below);
-    let TemplateNode::Shader {
-        effect,
-        dynamic_textures,
-        active,
-        ..
-    } = &children[1]
-    else {
-        panic!()
-    };
-    assert_eq!(effect.shader, "aurora");
-    assert_eq!(dynamic_textures.len(), 1);
-    assert_eq!(dynamic_textures[0].slot, 0);
-    assert_eq!(active.len(), 2);
+    let compiled = compile_sfc("log.vue", log).expect("NanaLog compiles");
     assert!(matches!(
-        &children[2],
-        TemplateNode::Component { plugin, component, .. } if plugin == "demo.counter" && component == "badge"
+        &compiled.spec.root,
+        TemplateNode::KitComponent {
+            component: KitComponent::NanaLog,
+            props,
+            ..
+        } if matches!(props.get("feed"), Some(KitPropValue::Text(t)) if t.0 == "danmaku")
     ));
 
-    for (bad, needle) in [
-        (
-            src.replace(r#"anchor="top_right""#, r#"anchor="nowhere""#),
-            "<Decor>",
-        ),
-        (src.replace(r#"shader="aurora" "#, ""), "<Shader>"),
-        (
-            src.replace(r#":texture0="media.cover""#, r#":texture2="media.cover""#),
-            "`:texture0` or `:texture1`",
-        ),
-        (src.replace(r#" name="badge""#, ""), "<Component>"),
+    for removed in [
+        "<template><DialogueFrame /></template>",
+        "<template><LogFrame /></template>",
+        "<template><Decor image=\"a.png\" /></template>",
+        "<template><Shader shader=\"aurora\" /></template>",
+        "<template><Component plugin=\"a.b\" name=\"c\" /></template>",
+        "<template><Progress :value=\"media.progress\" /></template>",
+        "<template><Badge>hi</Badge></template>",
+        "<template><Divider /></template>",
+        "<template><Overlay /></template>",
     ] {
-        let errs = compile_sfc("bad.vue", &bad).unwrap_err();
+        let errs = compile_sfc("legacy.vue", removed).unwrap_err();
         assert!(
-            errs.iter().any(|e| e.message.contains(needle)),
-            "{needle}: {errs:?}"
+            errs.iter().any(|e| e.field == "template.tag"),
+            "expected removed tag `{removed}` to error cleanly: {errs:?}"
         );
     }
 }
@@ -876,4 +775,66 @@ fn define_meta_fit_defaults_to_reflow_and_accepts_scale() {
     let bad = "<script setup>\ndefineMeta({ name: \"Card\", fit: \"stretch\" });\n</script>\n<template><Box /></template>";
     let errs = compile_sfc("bad.vue", bad).unwrap_err();
     assert!(errs.iter().any(|d| d.field == "script.defineMeta.fit"));
+}
+
+#[test]
+fn oxc_script_handles_regex_nested_templates_const_define_params_and_dynamic_reactive_keys() {
+    let decl_only = r#"<script setup>
+defineMeta({ name: { "en-US": "DeclOnly" }, default_size: [300, 120] });
+const p = defineParams({
+  gap: { type: "number", default: 8, min: 0, max: 32 },
+});
+</script>
+<template>
+  <Col :gap="param.gap"><Text>ok</Text></Col>
+</template>
+"#;
+    let compiled = compile_sfc("decl.vue", decl_only).expect("const defineParams declarative");
+    assert_eq!(compiled.script, ScriptArtifact::None);
+    assert_eq!(compiled.spec.script, ScriptArtifact::None);
+    assert!(compiled.spec.params.contains_key("gap"));
+
+    let runtime_src = r#"<script setup>
+defineMeta({ name: { "en-US": "RuntimeEdge" }, default_size: [360, 140] });
+const p = defineParams({
+  step: { type: "number", default: 2, min: 1, max: 10 },
+});
+const pattern = /defineMeta|["'`]|\/\/not-a-comment/;
+const fmt = (x) => `inner(${x})`;
+const state = reactive({
+  dynamicCount: [1, 2, 3].length + p.step,
+  nestedLabel: `outer ${fmt(`sub-${pattern.source}`)}`,
+});
+const summary = computed(() => `${state.nestedLabel}:${state.dynamicCount}`);
+</script>
+<template>
+  <NanaCard><Text>{{ state.summary }}</Text></NanaCard>
+</template>
+"#;
+    let compiled = compile_sfc_with_policy("runtime.vue", runtime_src, ScriptPolicy::AllowRuntime)
+        .expect("runtime edge cases compile cleanly");
+    assert_eq!(compiled.script, compiled.spec.script);
+    let ScriptArtifact::Module {
+        source,
+        used_apis,
+        declared_state_keys,
+        ..
+    } = &compiled.spec.script
+    else {
+        panic!("expected cached ScriptArtifact::Module on TemplateSpec");
+    };
+    assert!(
+        !source.contains("defineMeta("),
+        "defineMeta stripped: {source}"
+    );
+    assert!(
+        !source.contains("defineParams("),
+        "const p = defineParams(...) stripped: {source}"
+    );
+    assert!(source.contains("pattern"), "runtime code kept: {source}");
+    assert!(used_apis.contains(&ScriptApi::Reactive));
+    assert!(used_apis.contains(&ScriptApi::Computed));
+    assert!(declared_state_keys.contains(&"dynamicCount".to_owned()));
+    assert!(declared_state_keys.contains(&"nestedLabel".to_owned()));
+    assert!(declared_state_keys.contains(&"summary".to_owned()));
 }

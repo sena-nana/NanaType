@@ -9,8 +9,9 @@
 use std::collections::{BTreeMap, HashMap};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
-use nana_ui::runtime::view::{AnyView, IntoView, widget};
+use nana_ui::runtime::view::{AnyView, IntoView, Signal, widget};
 use nana_ui::runtime::{
     BoxPaint, LayoutBox, NodeStyle, PaintContext, PaintPath, PaintText, Painter, Stack, Text,
     TextHorizontalAlignment, TextVerticalAlignment,
@@ -27,7 +28,7 @@ use nanatype_theme::{
 };
 
 use super::super::avatar::{asset_avatar_with_fg, reactive_picture};
-use super::super::dialogue::{self, DialogueScope, Source as DialogueSource};
+use super::super::dialogue::{self, Source as DialogueSource};
 use super::super::shader_effects;
 use super::super::surface::{Surface, apply_text_style};
 use super::super::{Stage, c, tnum};
@@ -35,43 +36,10 @@ use super::renderer::{RingPainter, apply_node_layout};
 
 pub use nanatype_theme::{
     KitComponent, KitComponentStyle, KitDensity, KitDensityPatch, KitLayoutHints, KitTextSlot,
-    KitVariant, KitVariantPatch, SKIN_KIT_VERSION, STANDARD_VARIANTS, resolve_base_kit_component,
+    KitVariant, KitVariantPatch, SKIN_KIT_VERSION, STANDARD_VARIANTS, density_padding_scale,
+    density_spacing_scale, resolve_base_kit_component, standard_density_patch,
+    standard_variant_patch,
 };
-
-const fn density_padding_scale(density: KitDensity) -> f32 {
-    match density {
-        KitDensity::Compact => 0.72,
-        KitDensity::Normal => 1.0,
-        KitDensity::Roomy => 1.30,
-    }
-}
-
-const fn density_spacing_scale(density: KitDensity) -> f32 {
-    match density {
-        KitDensity::Compact => 0.75,
-        KitDensity::Normal => 1.0,
-        KitDensity::Roomy => 1.25,
-    }
-}
-
-fn scale_density_padding(density: KitDensity, pad: [f32; 4]) -> [f32; 4] {
-    let s = density_padding_scale(density);
-    pad.map(|p| {
-        if p > 0.0 {
-            (p * s).max(2.0).round()
-        } else {
-            0.0
-        }
-    })
-}
-
-fn scale_density_gap(density: KitDensity, gap: f32) -> f32 {
-    if gap > 0.0 {
-        (gap * density_spacing_scale(density)).max(2.0).round()
-    } else {
-        0.0
-    }
-}
 
 /// Resolved visual tokens for rendering a Skin Kit component instance.
 #[derive(Debug, Clone, PartialEq)]
@@ -116,14 +84,8 @@ pub fn resolve_kit_style(
         if let Some(patch) = style.variants.get(v_name) {
             apply_variant_patch(&mut surface, &mut heading, &mut body, &mut meta, patch);
         } else if let Some(std_var) = KitVariant::parse(v_name) {
-            apply_standard_variant(
-                component,
-                std_var,
-                &mut surface,
-                &mut heading,
-                &mut body,
-                &mut meta,
-            );
+            let patch = standard_variant_patch(component, std_var);
+            apply_variant_patch(&mut surface, &mut heading, &mut body, &mut meta, &patch);
         }
     }
 
@@ -131,44 +93,42 @@ pub fn resolve_kit_style(
     let base_gap = style.layout.gap.unwrap_or(ds.spacing.sm);
     let base_item_gap = style.layout.item_gap.unwrap_or(ds.spacing.xs);
 
-    let (padding, gap, item_gap) = if let Some(patch) = style.density.get(&density) {
-        let p_scale = patch
-            .padding_scale
-            .unwrap_or_else(|| density_padding_scale(density));
-        let s_scale = patch
-            .spacing_scale
-            .unwrap_or_else(|| density_spacing_scale(density));
-        let pad = patch.padding.unwrap_or_else(|| {
-            base_pad.map(|p| {
-                if p > 0.0 {
-                    (p * p_scale).max(2.0).round()
-                } else {
-                    0.0
-                }
-            })
-        });
-        let g = patch.gap.unwrap_or_else(|| {
-            if base_gap > 0.0 {
-                (base_gap * s_scale).max(2.0).round()
-            } else {
-                0.0
-            }
-        });
-        let ig = patch.item_gap.unwrap_or_else(|| {
-            if base_item_gap > 0.0 {
-                (base_item_gap * s_scale).max(1.0).round()
-            } else {
-                0.0
-            }
-        });
-        (pad, g, ig)
+    let std_density;
+    let patch = if let Some(patch) = style.density.get(&density) {
+        patch
     } else {
-        (
-            scale_density_padding(density, base_pad),
-            scale_density_gap(density, base_gap),
-            scale_density_gap(density, base_item_gap),
-        )
+        std_density = standard_density_patch(density);
+        &std_density
     };
+    let p_scale = patch
+        .padding_scale
+        .unwrap_or_else(|| density_padding_scale(density));
+    let s_scale = patch
+        .spacing_scale
+        .unwrap_or_else(|| density_spacing_scale(density));
+    let padding = patch.padding.unwrap_or_else(|| {
+        base_pad.map(|p| {
+            if p > 0.0 {
+                (p * p_scale).max(2.0).round()
+            } else {
+                0.0
+            }
+        })
+    });
+    let gap = patch.gap.unwrap_or_else(|| {
+        if base_gap > 0.0 {
+            (base_gap * s_scale).max(2.0).round()
+        } else {
+            0.0
+        }
+    });
+    let item_gap = patch.item_gap.unwrap_or_else(|| {
+        if base_item_gap > 0.0 {
+            (base_item_gap * s_scale).max(1.0).round()
+        } else {
+            0.0
+        }
+    });
     surface.padding = padding;
 
     ResolvedKitStyle {
@@ -222,62 +182,6 @@ fn apply_variant_patch(
     }
 }
 
-fn apply_standard_variant(
-    component: KitComponent,
-    variant: KitVariant,
-    surface: &mut SurfaceSpec,
-    heading: &mut TextStyleSpec,
-    body: &mut TextStyleSpec,
-    meta: &mut TextStyleSpec,
-) {
-    match variant {
-        KitVariant::Default => {}
-        KitVariant::Muted => {
-            surface.color = ThemeColor::SurfaceSubtle;
-            heading.color = ThemeColor::TextMuted;
-            body.color = ThemeColor::TextMuted;
-            meta.color = ThemeColor::TextMuted;
-        }
-        KitVariant::Subtle => {
-            surface.color = ThemeColor::SurfaceSubtle;
-            surface.border_width = 0.0;
-        }
-        KitVariant::Accent => {
-            if matches!(component, KitComponent::NanaBadge) {
-                surface.color = ThemeColor::Legacy(ColorRole::Accent);
-                heading.color = ThemeColor::TextOnAccent;
-                body.color = ThemeColor::TextOnAccent;
-                meta.color = ThemeColor::TextOnAccent;
-            } else if component != KitComponent::NanaProgress {
-                surface.border_color = ThemeColor::Legacy(ColorRole::Accent);
-                surface.border_width = surface.border_width.max(1.5);
-            }
-        }
-        KitVariant::Warning => {
-            if matches!(component, KitComponent::NanaBadge) {
-                surface.color = ThemeColor::Warning;
-                body.color = ThemeColor::TextOnAccent;
-                meta.color = ThemeColor::TextOnAccent;
-            } else {
-                surface.border_color = ThemeColor::Warning;
-                surface.border_width = surface.border_width.max(1.0);
-                heading.color = ThemeColor::Warning;
-            }
-        }
-        KitVariant::Danger => {
-            if matches!(component, KitComponent::NanaBadge) {
-                surface.color = ThemeColor::Danger;
-                body.color = ThemeColor::TextOnAccent;
-                meta.color = ThemeColor::TextOnAccent;
-            } else {
-                surface.border_color = ThemeColor::Danger;
-                surface.border_width = surface.border_width.max(1.0);
-                heading.color = ThemeColor::Danger;
-            }
-        }
-    }
-}
-
 /// Shared host context passed to Skin Kit renderers.
 #[derive(Clone)]
 pub struct KitContext {
@@ -287,15 +191,15 @@ pub struct KitContext {
     pub materials_enabled: bool,
     pub dynamic_accent: Option<Rgba8>,
     pub stage: Option<Stage>,
-    pub dialogue: Option<DialogueScope>,
     pub dialogue_source: DialogueSource,
-    pub overrides: BTreeMap<KitComponent, KitComponentStyle>,
+    pub overrides: Arc<BTreeMap<KitComponent, KitComponentStyle>>,
+    pub force_universal: bool,
 }
 
 impl KitContext {
     pub fn new(skin: Arc<Skin>) -> Self {
         let ds = Arc::new(skin.effective_design_system().clone());
-        let overrides = skin.provided_components.clone();
+        let overrides = Arc::clone(&skin.provided_components);
         Self {
             skin,
             ds,
@@ -303,9 +207,9 @@ impl KitContext {
             materials_enabled: false,
             dynamic_accent: None,
             stage: None,
-            dialogue: None,
             dialogue_source: DialogueSource::Display,
             overrides,
+            force_universal: false,
         }
     }
 
@@ -315,11 +219,13 @@ impl KitContext {
         density: KitDensity,
         variant: Option<&str>,
     ) -> ResolvedKitStyle {
-        let base = self
-            .overrides
-            .get(&component)
-            .cloned()
-            .unwrap_or_else(|| resolve_base_kit_component(&self.ds, component));
+        let base = self.overrides.get(&component).cloned().unwrap_or_else(|| {
+            if self.force_universal {
+                resolve_base_kit_component(&self.ds, component)
+            } else {
+                KitComponentStyle::default()
+            }
+        });
         resolve_kit_style(&base, &self.ds, component, density, variant)
     }
 
@@ -424,6 +330,7 @@ pub struct KitProps {
     pub active: bool,
     pub feed: Option<String>,
     pub draw: Vec<DrawCommand>,
+    pub canvas_signal: Option<Signal<Arc<nanatype_plugins::CanvasBuffer>>>,
 }
 
 impl KitProps {
@@ -1597,37 +1504,11 @@ pub fn render_nana_dialogue(ctx: &KitContext, props: &KitProps, slots: KitSlots)
         attach_id_and_children(stack, props.id.as_deref(), inner)
     };
 
-    if let Some(scope) = &ctx.dialogue {
-        let has_title_slot = slots.title.is_some();
-        let mut content_children = Vec::new();
-        if let Some(title) = slots.title {
-            content_children.push(title);
-        } else {
-            content_children.push(dialogue::dialogue_nameplate(
-                scope,
-                nanatype_theme::NameplatePlacement::ColumnStart,
-            ));
-        }
-        content_children.push(dialogue::dialogue_reply(scope));
-        if slots.default.is_empty() {
-            content_children.push(dialogue::dialogue_text(scope));
-        } else {
-            content_children.extend(slots.default);
-        }
-        if !has_title_slot {
-            content_children.push(dialogue::dialogue_nameplate(
-                scope,
-                nanatype_theme::NameplatePlacement::ColumnEnd,
-            ));
-        }
-        let surface_view = dialogue::dialogue_surface(
-            scope,
-            vec![dialogue::dialogue_content(scope, content_children)],
-        );
-        return wrap_bounds(surface_view);
-    }
-
-    if let Some(frame) = slots.host {
+    let host_frame = slots.host.or_else(|| {
+        ctx.stage
+            .map(|stage| dialogue::dialogue_box(stage, ctx.dialogue_source))
+    });
+    if let Some(frame) = host_frame {
         let has_extra =
             slots.title.is_some() || !slots.default.is_empty() || !slots.decor.is_empty();
         if !has_extra {
@@ -1683,15 +1564,25 @@ pub fn render_nana_dialogue(ctx: &KitContext, props: &KitProps, slots: KitSlots)
     )
 }
 
+static NEXT_CANVAS_PAINTER_REV: AtomicU64 = AtomicU64::new(1);
+
+enum CanvasPainterSource {
+    Static(Vec<DrawCommand>),
+    Reactive {
+        _signal: Signal<Arc<nanatype_plugins::CanvasBuffer>>,
+        buffer: Arc<nanatype_plugins::CanvasBuffer>,
+    },
+}
+
 struct KitCanvasPainter {
-    draw: Vec<DrawCommand>,
+    source: CanvasPainterSource,
     padding: [f32; 4],
     radius: f32,
     key: u64,
 }
 
 impl KitCanvasPainter {
-    fn new(draw: Vec<DrawCommand>, padding: [f32; 4], radius: f32) -> Self {
+    fn from_static(draw: Vec<DrawCommand>, padding: [f32; 4], radius: f32) -> Self {
         let mut hash = std::collections::hash_map::DefaultHasher::new();
         padding.map(f32::to_bits).hash(&mut hash);
         radius.to_bits().hash(&mut hash);
@@ -1762,10 +1653,39 @@ impl KitCanvasPainter {
             }
         }
         Self {
-            draw,
+            source: CanvasPainterSource::Static(draw),
             padding,
             radius,
             key: hash.finish(),
+        }
+    }
+
+    fn from_signal(
+        signal: Signal<Arc<nanatype_plugins::CanvasBuffer>>,
+        buffer: Arc<nanatype_plugins::CanvasBuffer>,
+        padding: [f32; 4],
+        radius: f32,
+        revision: u64,
+    ) -> Self {
+        let mut hash = std::collections::hash_map::DefaultHasher::new();
+        padding.map(f32::to_bits).hash(&mut hash);
+        radius.to_bits().hash(&mut hash);
+        revision.hash(&mut hash);
+        Self {
+            source: CanvasPainterSource::Reactive {
+                _signal: signal,
+                buffer,
+            },
+            padding,
+            radius,
+            key: hash.finish(),
+        }
+    }
+
+    fn commands(&self) -> &[DrawCommand] {
+        match &self.source {
+            CanvasPainterSource::Static(cmds) => cmds.as_slice(),
+            CanvasPainterSource::Reactive { buffer, .. } => buffer.commands.as_slice(),
         }
     }
 }
@@ -1807,7 +1727,7 @@ impl Painter for KitCanvasPainter {
         cx.save();
         cx.push_clip(&clip);
         cx.translate(cx_x, cx_y);
-        for cmd in &self.draw {
+        for cmd in self.commands() {
             match cmd {
                 DrawCommand::Clear { color } => {
                     cx.rounded_rect(
@@ -1941,7 +1861,20 @@ impl Painter for KitCanvasPainter {
 ///     [`history`] module (`log_frame` / `log_panel` / `log_list` / `log_search`).
 pub fn render_nana_log(ctx: &KitContext, props: &KitProps, slots: KitSlots) -> AnyView {
     let nl = props.layout.clone();
-    if let Some(frame) = slots.host {
+    let host_frame = slots.host.or_else(|| {
+        ctx.stage.map(|stage| {
+            let log_stage = if props.feed.as_deref() == Some("danmaku") {
+                stage.danmaku_log()
+            } else {
+                stage
+            };
+            super::super::history::history_window_with(log_stage, true, || {
+                widget(Stack::column(0.0)).into_any()
+            })
+            .into_any()
+        })
+    });
+    if let Some(frame) = host_frame {
         let has_decor = !slots.decor.is_empty();
         if nl == NodeLayout::default() && props.id.is_none() && !has_decor {
             return frame;
@@ -2037,8 +1970,8 @@ pub fn render_nana_canvas(ctx: &KitContext, props: &KitProps, slots: KitSlots) -
             resolved.max_height,
         );
     });
-    if !props.draw.is_empty() {
-        stack = stack.painter(KitCanvasPainter::new(
+    if props.canvas_signal.is_none() && !props.draw.is_empty() {
+        stack = stack.painter(KitCanvasPainter::from_static(
             props.draw.clone(),
             pad,
             resolved.surface.radius,
@@ -2053,7 +1986,31 @@ pub fn render_nana_canvas(ctx: &KitContext, props: &KitProps, slots: KitSlots) -
     if let Some(extra) = wrap_decor_slot(slots.decor) {
         children.push(extra);
     }
-    attach_id_and_children(stack, props.id.as_deref(), children)
+    let mut el = widget(stack);
+    if let Some(k) = &props.id {
+        el = el.key(k.clone());
+    }
+    if let Some(canvas_sig) = props.canvas_signal {
+        let last_ptr = AtomicUsize::new(0);
+        let rev = AtomicU64::new(0);
+        let radius = resolved.surface.radius;
+        el = el.bind(move |s: &mut Stack| {
+            let buf = canvas_sig.get();
+            let ptr = Arc::as_ptr(&buf) as usize;
+            let prev = last_ptr.swap(ptr, Ordering::Relaxed);
+            let cur_rev = if prev != ptr {
+                let next = NEXT_CANVAS_PAINTER_REV.fetch_add(1, Ordering::Relaxed);
+                rev.store(next, Ordering::Relaxed);
+                next
+            } else {
+                rev.load(Ordering::Relaxed)
+            };
+            *s = s.clone().painter(KitCanvasPainter::from_signal(
+                canvas_sig, buf, pad, radius, cur_rev,
+            ));
+        });
+    }
+    el.children(children).into_any()
 }
 
 #[cfg(test)]

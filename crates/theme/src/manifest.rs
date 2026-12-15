@@ -2016,12 +2016,16 @@ pub struct Skin {
     /// Skin Kit v1 configuration (`[skin.kit]`).
     #[serde(skip)]
     pub skin_kit: Option<crate::SkinKitConfig>,
+    /// Parsed Skin Kit overlay spec (`[skin.kit]` imports + explicit `[components.*]` overrides).
+    #[serde(skip)]
+    pub kit_overlay: crate::skin_kit::SkinKitOverlay,
     /// Explicit Skin Kit component overrides (`[components.<snake_case_name>]`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub components: BTreeMap<crate::KitComponent, crate::KitComponentStyle>,
     /// Resolved Skin Kit components (only explicitly imported, overridden, or inherited).
     #[serde(skip)]
-    pub provided_components: BTreeMap<crate::KitComponent, crate::KitComponentStyle>,
+    pub provided_components:
+        std::sync::Arc<BTreeMap<crate::KitComponent, crate::KitComponentStyle>>,
 }
 
 impl Skin {

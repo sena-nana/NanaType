@@ -10,7 +10,7 @@ use nanatype_core::HistoryRow;
 use nanatype_model::{Document, Entrance, Inline, Rgba8, SourceKind, Stroke};
 use nanatype_theme::{
     AvatarShape, HistoryAlign, HistoryEase, HistoryEntrance, HistoryEventLayout, HistoryLayout,
-    LogField, LogRows, LogSection, Skin, TemplateNode,
+    Skin,
 };
 
 use super::super::dialogue::{Base, Timing, document};
@@ -1062,141 +1062,163 @@ impl RowScope {
         })
     }
 
-    fn field(&self, field: LogField) -> Option<AnyView> {
-        match field {
-            LogField::Avatar => self.avatar(),
-            LogField::Name => self.name(),
-            LogField::Role => self.role(),
-            LogField::Time => self.time(),
-            LogField::Reply => self.reply(),
-            LogField::Text => self.text(),
-            LogField::Icon => self.icon(),
-            LogField::Badge => self.badge(),
+    // ---- sections
+
+    fn wrap_frame(&self, children: Vec<AnyView>) -> AnyView {
+        row_frame(self.ui, &self.settings, &self.h, self.row.item.at, children)
+    }
+
+    fn section_bubble(&self, children: Vec<AnyView>) -> AnyView {
+        let body = children.into_any();
+        if self.boxed() {
+            let col_w = self.col_w;
+            let avatar_extra = self.avatar_extra;
+            bubble_view_with(
+                self.bubble_surface.clone(),
+                self.bubble_opacity,
+                self.pad,
+                true,
+                move || col_w.get() + avatar_extra,
+                body,
+            )
+        } else {
+            bubble_view_with(
+                self.bubble_surface.clone(),
+                self.bubble_opacity,
+                self.pad,
+                false,
+                self.bubble_max(),
+                body,
+            )
         }
     }
 
-    // ---- sections
+    fn section_marks(&self, children: Vec<AnyView>) -> AnyView {
+        if !self.has_marks {
+            return children.into_any();
+        }
+        widget(
+            Stack::row(ITEM_GAP)
+                .width(LengthSpec::Shrink)
+                .with_layout(|l| {
+                    l.align_items = AlignSpec::Baseline;
+                    l.min_width = Some(LengthSpec::Px(0.0));
+                }),
+        )
+        .children(children)
+        .into_any()
+    }
 
-    fn section(&self, section: LogSection, children: &[TemplateNode]) -> Option<AnyView> {
-        let kids = || -> Vec<AnyView> { children.iter().map(|c| self.node(c)).collect() };
+    fn marked_bubble(&self) -> AnyView {
+        self.section_bubble(vec![self.section_marks(vec![
+            self.icon().into_any(),
+            self.badge().into_any(),
+            self.text().into_any(),
+        ])])
+    }
+
+    fn section_entry(&self, children: Vec<AnyView>) -> AnyView {
         let col_w = self.col_w;
         let centered = self.centered;
-        Some(match section {
-            LogSection::Bubble => {
-                let body = kids().into_any();
-                if self.boxed() {
-                    let avatar_extra = self.avatar_extra;
-                    bubble_view_with(
-                        self.bubble_surface.clone(),
-                        self.bubble_opacity,
-                        self.pad,
-                        true,
-                        move || col_w.get() + avatar_extra,
-                        body,
-                    )
-                } else {
-                    bubble_view_with(
-                        self.bubble_surface.clone(),
-                        self.bubble_opacity,
-                        self.pad,
-                        false,
-                        self.bubble_max(),
-                        body,
-                    )
-                }
-            }
-            LogSection::Entry => widget(Stack::column(ITEM_GAP).with_layout(move |l| {
-                l.min_width = Some(LengthSpec::Px(0.0));
-                l.align_items = if centered {
-                    AlignSpec::Center
-                } else {
-                    AlignSpec::Start
-                };
-            }))
-            .bind(move |s: &mut Stack| {
-                s.layout_mut().width = Some(LengthSpec::Px(col_w.get()));
-            })
-            .children(kids())
-            .into_any(),
-            LogSection::Header => {
-                if !self.show_name && !self.show_time {
-                    return None;
-                }
-                widget(
-                    Stack::row(ITEM_GAP)
-                        .align(AlignSpec::Center)
-                        .justify(if centered {
-                            nana_ui_core::JustifySpec::Center
-                        } else {
-                            nana_ui_core::JustifySpec::Start
-                        })
-                        .width(LengthSpec::Fill),
-                )
-                .bind(move |s: &mut Stack| {
-                    s.layout_mut().flex_wrap = if col_w.get() < 180.0 {
-                        FlexWrap::Wrap
+        widget(Stack::column(ITEM_GAP).with_layout(move |l| {
+            l.min_width = Some(LengthSpec::Px(0.0));
+            l.align_items = if centered {
+                AlignSpec::Center
+            } else {
+                AlignSpec::Start
+            };
+        }))
+        .bind(move |s: &mut Stack| {
+            s.layout_mut().width = Some(LengthSpec::Px(col_w.get()));
+        })
+        .children(children)
+        .into_any()
+    }
+
+    fn section_header(&self, children: Vec<AnyView>) -> Option<AnyView> {
+        if !self.show_name && !self.show_time {
+            return None;
+        }
+        let col_w = self.col_w;
+        let centered = self.centered;
+        Some(
+            widget(
+                Stack::row(ITEM_GAP)
+                    .align(AlignSpec::Center)
+                    .justify(if centered {
+                        nana_ui_core::JustifySpec::Center
                     } else {
-                        FlexWrap::NoWrap
-                    };
-                })
-                .children(kids())
-                .into_any()
-            }
-            LogSection::Quoted => {
-                if !self.has_reply {
-                    return Some(kids().into_any());
-                }
-                let bubble_max = self.bubble_max();
-                widget(
-                    Stack::column(QUOTE_GAP)
-                        .width(LengthSpec::Shrink)
-                        .with_layout(move |l| {
-                            l.align_items = if centered {
-                                AlignSpec::Center
-                            } else {
-                                AlignSpec::Start
-                            };
-                        }),
-                )
-                .bind(move |s: &mut Stack| {
-                    s.layout_mut().max_width = Some(LengthSpec::Px(bubble_max()));
-                })
-                .children(kids())
-                .into_any()
-            }
-            LogSection::Marks => {
-                if !self.has_marks {
-                    return Some(kids().into_any());
-                }
-                widget(
-                    Stack::row(ITEM_GAP)
-                        .width(LengthSpec::Shrink)
-                        .with_layout(|l| {
-                            l.align_items = AlignSpec::Baseline;
-                            l.min_width = Some(LengthSpec::Px(0.0));
-                        }),
-                )
-                .children(kids())
-                .into_any()
-            }
-            LogSection::Inline => widget(Stack::column(QUOTE_GAP).with_layout(|l| {
-                l.min_width = Some(LengthSpec::Px(0.0));
-                l.align_items = AlignSpec::Start;
-            }))
+                        nana_ui_core::JustifySpec::Start
+                    })
+                    .width(LengthSpec::Fill),
+            )
             .bind(move |s: &mut Stack| {
-                s.layout_mut().width = Some(LengthSpec::Px(col_w.get()));
+                s.layout_mut().flex_wrap = if col_w.get() < 180.0 {
+                    FlexWrap::Wrap
+                } else {
+                    FlexWrap::NoWrap
+                };
             })
-            .children(kids())
+            .children(children)
             .into_any(),
-            LogSection::InlineQuote => {
-                if !self.has_reply {
-                    return None;
-                }
-                // The quote gets its own line above the whole row, over the
-                // text column, so the name, the first line and the time keep
-                // sharing a baseline.
-                let h = self.h.clone();
-                let (show_name, show_time) = (self.show_name, self.show_time);
+        )
+    }
+
+    fn section_quoted(&self, children: Vec<AnyView>) -> AnyView {
+        if !self.has_reply {
+            return children.into_any();
+        }
+        let centered = self.centered;
+        let bubble_max = self.bubble_max();
+        widget(
+            Stack::column(QUOTE_GAP)
+                .width(LengthSpec::Shrink)
+                .with_layout(move |l| {
+                    l.align_items = if centered {
+                        AlignSpec::Center
+                    } else {
+                        AlignSpec::Start
+                    };
+                }),
+        )
+        .bind(move |s: &mut Stack| {
+            s.layout_mut().max_width = Some(LengthSpec::Px(bubble_max()));
+        })
+        .children(children)
+        .into_any()
+    }
+
+    fn section_fill(children: Vec<AnyView>) -> AnyView {
+        widget(Stack::row(0.0).with_layout(|l| {
+            l.flex_grow = Some(1.0);
+            l.flex_shrink = Some(1.0);
+            l.min_width = Some(LengthSpec::Px(0.0));
+        }))
+        .children(children)
+        .into_any()
+    }
+
+    fn build_stacked(&self) -> AnyView {
+        self.wrap_frame(vec![
+            self.avatar().into_any(),
+            self.section_entry(vec![
+                self.section_header(vec![
+                    self.name().into_any(),
+                    self.role().into_any(),
+                    self.time().into_any(),
+                ])
+                .into_any(),
+                self.section_quoted(vec![self.reply().into_any(), self.marked_bubble()]),
+            ]),
+        ])
+    }
+
+    fn build_inline(&self) -> AnyView {
+        let col_w = self.col_w;
+        let h = self.h.clone();
+        let (show_name, show_time) = (self.show_name, self.show_time);
+        let inline_quote = if self.has_reply {
+            Some(
                 widget(Stack::column(0.0).with_layout(|l| {
                     l.min_width = Some(LengthSpec::Px(0.0));
                     l.flex_shrink = Some(0.0);
@@ -1212,101 +1234,90 @@ impl RowScope {
                     l.margin_left = Some(LengthSpec::Px(indent));
                     l.width = Some(LengthSpec::Px((cw - indent).max(40.0)));
                 })
-                .children(kids())
-                .into_any()
-            }
-            LogSection::InlineLine => widget(Stack::row(AVATAR_GAP).with_layout(|l| {
-                l.min_width = Some(LengthSpec::Px(0.0));
-                // Name, first line and time share a baseline.
-                l.align_items = AlignSpec::Baseline;
-            }))
-            .bind(move |s: &mut Stack| {
-                s.layout_mut().width = Some(LengthSpec::Px(col_w.get()));
-            })
-            .children(kids())
-            .into_any(),
-            LogSection::Fill => widget(Stack::row(0.0).with_layout(|l| {
-                l.flex_grow = Some(1.0);
-                l.flex_shrink = Some(1.0);
-                l.min_width = Some(LengthSpec::Px(0.0));
-            }))
-            .children(kids())
-            .into_any(),
-            LogSection::CardInner => widget(
-                Stack::row(AVATAR_GAP)
-                    .align(if self.has_text {
-                        AlignSpec::Start
-                    } else {
-                        AlignSpec::Center
-                    })
-                    .width(LengthSpec::Fill),
+                .children(vec![self.reply().into_any()])
+                .into_any(),
             )
-            .children(kids())
-            .into_any(),
-            LogSection::CardText => widget(Stack::column(CARD_BODY_GAP).with_layout(|l| {
-                l.flex_grow = Some(1.0);
-                l.flex_shrink = Some(1.0);
-                l.min_width = Some(LengthSpec::Px(0.0));
-            }))
-            .children(kids())
-            .into_any(),
-            LogSection::CardHead => widget(
-                Stack::row(ITEM_GAP)
-                    .align(AlignSpec::Center)
-                    .width(LengthSpec::Fill)
-                    .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
-            )
-            .children(kids())
-            .into_any(),
-            LogSection::NoticeLine => widget(
-                Stack::row(ITEM_GAP)
-                    .width(LengthSpec::Fill)
-                    .with_layout(|l| {
-                        l.align_items = AlignSpec::Baseline;
-                        l.min_width = Some(LengthSpec::Px(0.0));
-                    }),
-            )
-            .children(kids())
-            .into_any(),
+        } else {
+            None
+        };
+        let inline_line = widget(Stack::row(AVATAR_GAP).with_layout(|l| {
+            l.min_width = Some(LengthSpec::Px(0.0));
+            l.align_items = AlignSpec::Baseline;
+        }))
+        .bind(move |s: &mut Stack| {
+            s.layout_mut().width = Some(LengthSpec::Px(col_w.get()));
         })
+        .children(vec![
+            self.name().into_any(),
+            Self::section_fill(vec![self.marked_bubble()]),
+            self.time().into_any(),
+        ])
+        .into_any();
+        let inline_col = widget(Stack::column(QUOTE_GAP).with_layout(|l| {
+            l.min_width = Some(LengthSpec::Px(0.0));
+            l.align_items = AlignSpec::Start;
+        }))
+        .bind(move |s: &mut Stack| {
+            s.layout_mut().width = Some(LengthSpec::Px(col_w.get()));
+        })
+        .children(vec![inline_quote.into_any(), inline_line])
+        .into_any();
+        self.wrap_frame(vec![self.avatar().into_any(), inline_col])
     }
 
-    /// A row tree's node, in a wrapper when the template gives it an id or
-    /// layout.
-    fn node(&self, node: &TemplateNode) -> AnyView {
-        let view = match node {
-            TemplateNode::LogRow { children, .. } => {
-                let kids: Vec<AnyView> = children.iter().map(|c| self.node(c)).collect();
-                Some(row_frame(
-                    self.ui,
-                    &self.settings,
-                    &self.h,
-                    self.row.item.at,
-                    kids,
-                ))
-            }
-            TemplateNode::LogRowField { field, .. } => self.field(*field),
-            TemplateNode::LogRowSection {
-                section, children, ..
-            } => self.section(*section, children),
-            // Validation keeps everything else out of a row.
-            _ => None,
-        };
-        let (id, layout) = (node.id(), node.layout());
-        match view {
-            Some(view) if id.is_some() || *layout != nanatype_theme::NodeLayout::default() => {
-                let nl = layout.clone();
-                let mut el = widget(Stack::row(0.0).with_layout(move |l| {
+    fn build_card(&self) -> AnyView {
+        let card_head = widget(
+            Stack::row(ITEM_GAP)
+                .align(AlignSpec::Center)
+                .width(LengthSpec::Fill)
+                .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
+        )
+        .children(vec![
+            self.icon().into_any(),
+            self.name().into_any(),
+            Self::section_fill(vec![]),
+            self.badge().into_any(),
+            self.time().into_any(),
+        ])
+        .into_any();
+        let card_text = widget(Stack::column(CARD_BODY_GAP).with_layout(|l| {
+            l.flex_grow = Some(1.0);
+            l.flex_shrink = Some(1.0);
+            l.min_width = Some(LengthSpec::Px(0.0));
+        }))
+        .children(vec![card_head, self.text().into_any()])
+        .into_any();
+        let card_inner = widget(
+            Stack::row(AVATAR_GAP)
+                .align(if self.has_text {
+                    AlignSpec::Start
+                } else {
+                    AlignSpec::Center
+                })
+                .width(LengthSpec::Fill),
+        )
+        .children(vec![self.avatar().into_any(), card_text])
+        .into_any();
+        self.wrap_frame(vec![self.section_bubble(vec![card_inner])])
+    }
+
+    fn build_notice(&self) -> AnyView {
+        let notice_line = widget(
+            Stack::row(ITEM_GAP)
+                .width(LengthSpec::Fill)
+                .with_layout(|l| {
+                    l.align_items = AlignSpec::Baseline;
                     l.min_width = Some(LengthSpec::Px(0.0));
-                    super::super::scene::apply_node_layout(l, &nl);
-                }));
-                if let Some(id) = id {
-                    el = el.key(format!("{id}-{}", self.row.key));
-                }
-                el.children(view).into_any()
-            }
-            view => view.into_any(),
-        }
+                }),
+        )
+        .children(vec![
+            self.icon().into_any(),
+            self.name().into_any(),
+            Self::section_fill(vec![self.text().into_any()]),
+            self.badge().into_any(),
+        ])
+        .into_any();
+        self.wrap_frame(vec![self.section_bubble(vec![notice_line])])
     }
 }
 
@@ -1317,18 +1328,16 @@ pub(super) fn message_view(
     skin: Arc<Skin>,
     settings: Arc<nanatype_settings::Settings>,
     col_w: Computed<f32>,
-    rows: &LogRows,
 ) -> AnyView {
     #[cfg(test)]
     ROWS_BUILT.set(ROWS_BUILT.get() + 1);
     let scope = RowScope::new(ui, row_sig, follows, skin, settings, col_w);
-    let tree = match scope.mode {
-        RowMode::Stacked => &rows.stacked,
-        RowMode::Inline => &rows.inline,
-        RowMode::Card => &rows.card,
-        RowMode::Notice => &rows.notice,
-    };
-    scope.node(tree)
+    match scope.mode {
+        RowMode::Stacked => scope.build_stacked(),
+        RowMode::Inline => scope.build_inline(),
+        RowMode::Card => scope.build_card(),
+        RowMode::Notice => scope.build_notice(),
+    }
 }
 
 /// A finished row: its avatar slot and content, fading with age when the

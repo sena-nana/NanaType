@@ -26,12 +26,12 @@ use nanatype_plugins::{CanvasBuffer, DrawCommand};
 use nanatype_settings::{CaptureBackground, LyricsSingleLineMode, SceneOverlayConfig};
 use nanatype_theme::{
     Anchor, AxisAlign, BindingPath, ColorRole, JustifyContent, KitComponent, KitPropValue,
-    NodeLayout, PositionMode, ProgressVariant, RevealBindingMode, SizeSpec, Skin, SkinRegistry,
-    SurfaceRole, TEMPLATE_CAPTIONS, TEMPLATE_CLOCK, TEMPLATE_COUNTDOWN, TEMPLATE_COUNTER,
-    TEMPLATE_DIALOGUE, TEMPLATE_GIFT_ALERT, TEMPLATE_GOAL_BAR, TEMPLATE_LYRICS,
-    TEMPLATE_NOW_PLAYING, TEMPLATE_SONG_QUEUE, TEMPLATE_SUPERCHAT_BOARD, TEMPLATE_SUPPORTERS,
-    TEMPLATE_TICKER, TEMPLATE_TODO, TEMPLATE_VOTE, TemplateNode, TemplateSpec, TextAlign, TextRole,
-    TextTemplate, ThemeColor, resolve_template,
+    NodeLayout, PositionMode, RevealBindingMode, SizeSpec, Skin, SkinRegistry, SurfaceRole,
+    TEMPLATE_CAPTIONS, TEMPLATE_CLOCK, TEMPLATE_COUNTDOWN, TEMPLATE_COUNTER, TEMPLATE_DIALOGUE,
+    TEMPLATE_GIFT_ALERT, TEMPLATE_GOAL_BAR, TEMPLATE_LYRICS, TEMPLATE_NOW_PLAYING,
+    TEMPLATE_SONG_QUEUE, TEMPLATE_SUPERCHAT_BOARD, TEMPLATE_SUPPORTERS, TEMPLATE_TICKER,
+    TEMPLATE_TODO, TEMPLATE_VOTE, TemplateNode, TemplateSpec, TextAlign, TextRole, TextTemplate,
+    ThemeColor, resolve_template,
 };
 use std::collections::{BTreeMap, HashMap};
 use std::io::Cursor;
@@ -560,13 +560,19 @@ fn render_all_scenes_for_visual_review() {
                                 max_lines: None,
                                 ellipsis: false,
                             },
-                            TemplateNode::Badge {
+                            TemplateNode::KitComponent {
                                 id: Some("eq-bpm-pill".to_owned()),
                                 when: None,
                                 layout: NodeLayout::default(),
-                                text: TextTemplate("128 BPM".to_owned()),
-                                surface: SurfaceRole::Pill,
-                                text_role: TextRole::Meta,
+                                component: KitComponent::NanaBadge,
+                                variant: None,
+                                density: None,
+                                props: BTreeMap::from([(
+                                    "text".to_owned(),
+                                    KitPropValue::Text(TextTemplate("128 BPM".to_owned())),
+                                )]),
+                                slots: BTreeMap::new(),
+                                actions: BTreeMap::new(),
                             },
                         ],
                     },
@@ -604,6 +610,7 @@ fn render_all_scenes_for_visual_review() {
             },
             ..TemplateSpec::default()
         };
+        let eq_root = eq_widget.root.clone();
         ui.external_templates.set(Arc::new(BTreeMap::from([(
             "studio.eq.eq_widget".to_owned(),
             eq_widget,
@@ -686,38 +693,28 @@ fn render_all_scenes_for_visual_review() {
                                     ],
                                 }],
                             },
-                            TemplateNode::Component {
+                            eq_root,
+                            TemplateNode::KitComponent {
                                 id: None,
                                 when: None,
                                 layout: NodeLayout {
                                     width: Some(SizeSpec::Fill),
+                                    height: Some(SizeSpec::Px(6.0)),
                                     ..NodeLayout::default()
                                 },
-                                plugin: "studio.eq".to_owned(),
-                                component: "eq_widget".to_owned(),
+                                component: KitComponent::NanaProgress,
+                                variant: None,
+                                density: None,
                                 props: BTreeMap::from([(
-                                    "tag".to_owned(),
-                                    BindingPath::parse("media.app_name").unwrap(),
+                                    "value".to_owned(),
+                                    KitPropValue::Bind(BindingPath::parse("state.peak").unwrap()),
                                 )]),
-                            },
-                            TemplateNode::Progress {
-                                id: None,
-                                when: None,
-                                layout: NodeLayout {
-                                    width: Some(SizeSpec::Fill),
-                                    ..NodeLayout::default()
-                                },
-                                value: BindingPath::parse("state.peak").unwrap(),
-                                max: 1.0,
-                                max_bind: None,
-                                variant: ProgressVariant::Bar,
-                                track_surface: SurfaceRole::Track,
-                                fill_surface: SurfaceRole::Fill,
-                                thickness: 6.0,
+                                slots: BTreeMap::new(),
+                                actions: BTreeMap::new(),
                             },
                         ],
                     },
-                    TemplateNode::Badge {
+                    TemplateNode::KitComponent {
                         id: Some("live-badge".to_owned()),
                         when: None,
                         layout: NodeLayout {
@@ -727,9 +724,15 @@ fn render_all_scenes_for_visual_review() {
                             z_index: 5,
                             ..NodeLayout::default()
                         },
-                        text: TextTemplate("PLUGIN + PARTNER".to_owned()),
-                        surface: SurfaceRole::Pill,
-                        text_role: TextRole::Meta,
+                        component: KitComponent::NanaBadge,
+                        variant: None,
+                        density: None,
+                        props: BTreeMap::from([(
+                            "text".to_owned(),
+                            KitPropValue::Text(TextTemplate("PLUGIN + PARTNER".to_owned())),
+                        )]),
+                        slots: BTreeMap::new(),
+                        actions: BTreeMap::new(),
                     },
                 ],
             },
@@ -1585,13 +1588,21 @@ fn render_all_scenes_for_visual_review() {
                         align: AxisAlign::Start,
                         justify: JustifyContent::Start,
                         children: vec![
-                            TemplateNode::Badge {
+                            TemplateNode::KitComponent {
                                 id: None,
                                 when: None,
                                 layout: NodeLayout::default(),
-                                text: TextTemplate("{dialogue.speaker.name}".to_owned()),
-                                surface: SurfaceRole::Pill,
-                                text_role: TextRole::Heading,
+                                component: KitComponent::NanaBadge,
+                                variant: None,
+                                density: None,
+                                props: BTreeMap::from([(
+                                    "text".to_owned(),
+                                    KitPropValue::Text(TextTemplate(
+                                        "{dialogue.speaker.name}".to_owned(),
+                                    )),
+                                )]),
+                                slots: BTreeMap::new(),
+                                actions: BTreeMap::new(),
                             },
                             TemplateNode::RichText {
                                 id: None,
@@ -2257,9 +2268,6 @@ fn without_foreground_decor(skin: &Skin) -> Skin {
         d.shape.shadows.clear();
     };
     let keep = |v: &mut Vec<nanatype_theme::DecorSpec>| v.iter_mut().for_each(ghost);
-    for style in s.provided_components.values_mut() {
-        keep(&mut style.surface.decor);
-    }
     if let Some(ds) = &mut s.design_system {
         for surf in [
             &mut ds.surfaces.primary,
@@ -2274,6 +2282,9 @@ fn without_foreground_decor(skin: &Skin) -> Skin {
     }
     keep(&mut s.history.decor);
     nanatype_theme::finalize_skin(&mut s);
+    for style in Arc::make_mut(&mut s.provided_components).values_mut() {
+        keep(&mut style.surface.decor);
+    }
     s
 }
 
@@ -2281,9 +2292,6 @@ fn without_foreground_decor(skin: &Skin) -> Skin {
 /// which animate and are not decor.
 fn without_surface_shaders(skin: &Skin) -> Skin {
     let mut s = skin.clone();
-    for style in s.provided_components.values_mut() {
-        style.surface.shader_effects.clear();
-    }
     if let Some(ds) = &mut s.design_system {
         for surf in [
             &mut ds.surfaces.primary,
@@ -2297,6 +2305,9 @@ fn without_surface_shaders(skin: &Skin) -> Skin {
         }
     }
     nanatype_theme::finalize_skin(&mut s);
+    for style in Arc::make_mut(&mut s.provided_components).values_mut() {
+        style.surface.shader_effects.clear();
+    }
     s
 }
 

@@ -340,6 +340,11 @@ fn missing_mistyped_or_corrupt_data_fails_the_skin() {
 fn removed_handwriting_key_fails_with_a_migration_hint() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(
+        dir.path().join("package.toml"),
+        "format = 1\ncapabilities = [\"skin\"]\nschema = 4\nid = \"test.old\"\nversion = \"1.0.0\"\nmin_app = \"1.0.0\"\n[name]\nen-US = \"Old\"\n",
+    )
+    .unwrap();
+    std::fs::write(
         dir.path().join("skin.toml"),
         "[meta]\nid='test.old'\n[dialogue.reveal.handwriting]\ndata='strokes.nthz'\n",
     )

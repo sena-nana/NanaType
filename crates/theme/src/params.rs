@@ -572,6 +572,15 @@ fn assign(table: &mut Table, path: &[Seg], leaf: Value) -> bool {
     assign_value(next, rest, leaf)
 }
 
+pub(crate) fn patch_toml_table(
+    table: &mut Table,
+    path: &[Seg],
+    value: &Resolved,
+    integer: bool,
+) -> bool {
+    assign(table, path, value.leaf(integer))
+}
+
 fn assign_value(value: &mut Value, path: &[Seg], leaf: Value) -> bool {
     match (path.split_first(), value) {
         (None, slot) => {

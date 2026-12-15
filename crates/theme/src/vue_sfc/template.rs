@@ -7,19 +7,16 @@ use nanatype_model::ParamValue;
 
 use crate::design_system::{SurfaceRole, TextRole, ThemeColor};
 use crate::load::SkinDiagnostic;
-use crate::manifest::{DecorLayer, DecorSpec, TextAlign};
+use crate::manifest::TextAlign;
 use crate::skin_kit::{KitComponent, KitDensity};
-use crate::template::DynamicTextureSlot;
 use crate::template::{
     AxisAlign, BindingPath, Condition, ConditionLiteral, ImageFit, ImageSource, JustifyContent,
-    KitPropValue, ListDirection, MAX_CONDITION_DEPTH, NodeLayout, ProgressVariant,
-    RevealBindingMode, SizeSpec, TemplateNode, TemplateSpec, TextTemplate, ValueFormatter,
+    KitPropValue, ListDirection, MAX_CONDITION_DEPTH, NodeLayout, RevealBindingMode, SizeSpec,
+    TemplateNode, TemplateSpec, TextTemplate, ValueFormatter,
 };
-use crate::template::{LogFeed, LogField, LogRows, LogSection, NameplatePlacement};
 use crate::template_params::{
     NodeStep, ParamField, ParamSite, TypedParamBinding, is_whole_number_param,
 };
-use crate::wgsl::{ShaderActive, ShaderEffect};
 
 use super::script::ScriptAnalysis;
 use super::sfc::{SfcBlock, SourceMap};
@@ -172,6 +169,7 @@ pub fn compile_template(
     }
 
     let mut spec = TemplateSpec {
+        id: String::new(),
         name: script.name.clone(),
         description: script.description.clone(),
         overrides: script.overrides.clone(),
@@ -183,12 +181,12 @@ pub fn compile_template(
         param_groups: script.param_groups.clone(),
         presets: script.presets.clone(),
         root,
-        responsive: None,
         used_components: Vec::new(),
         used_namespaces: Vec::new(),
         used_state_keys: Vec::new(),
         typed_param_binding: (!ctx.sites.is_empty())
             .then(|| Arc::new(TypedParamBinding { sites: ctx.sites })),
+        script: crate::vue_sfc::ScriptArtifact::default(),
     };
     spec.refresh_static_usage();
 
@@ -799,8 +797,6 @@ fn compile_concrete_element(
             .unwrap_or_default();
         if classes.contains(&"row") {
             "row"
-        } else if classes.contains(&"overlay") {
-            "overlay"
         } else if classes.contains(&"marquee") {
             "marquee"
         } else {
@@ -864,16 +860,6 @@ fn compile_concrete_element(
                 surface,
                 tail: None,
                 child: None,
-                children: compiled_children,
-            }
-        }
-        "overlay" => {
-            let compiled_children =
-                compile_sibling_list(children, loop_alias, node_path, true, ctx);
-            TemplateNode::Overlay {
-                id,
-                when,
-                layout,
                 children: compiled_children,
             }
         }
@@ -1056,268 +1042,12 @@ fn compile_concrete_element(
                 tint,
             }
         }
-        "progress" => {
-            let value = find_bound_or_static_attr(attrs, "value")
-                .and_then(|a| {
-                    resolve_binding_path(
-                        a.value.as_deref().unwrap_or(""),
-                        loop_alias,
-                        a.value_offset,
-                        ctx,
-                    )
-                })
-                .unwrap_or_else(|| {
-                    ctx.error(
-                        offset,
-                        "template.progress",
-                        "`<Progress>` requires `:value` or `value`",
-                    );
-                    BindingPath::parse("media.progress").unwrap()
-                });
-            let max =
-                resolve_f32_or_param(attrs, "max", None, ParamField::ProgressMax, node_path, ctx)
-                    .unwrap_or(1.0);
-            let max_bind = find_bound_attr(attrs, "max-bind")
-                .or_else(|| find_bound_attr(attrs, "max_bind"))
-                .or_else(|| find_attr(attrs, "max-bind"))
-                .or_else(|| find_attr(attrs, "max_bind"))
-                .and_then(|a| {
-                    resolve_binding_path(
-                        a.value.as_deref().unwrap_or(""),
-                        loop_alias,
-                        a.value_offset,
-                        ctx,
-                    )
-                });
-            let variant = find_attr(attrs, "variant")
-                .and_then(|a| a.value.as_deref())
-                .and_then(|s| match s {
-                    "bar" => Some(ProgressVariant::Bar),
-                    "ring" => Some(ProgressVariant::Ring),
-                    _ => None,
-                })
-                .unwrap_or(ProgressVariant::Bar);
-            let thickness = resolve_f32_or_param(
-                attrs,
-                "thickness",
-                None,
-                ParamField::ProgressThickness,
-                node_path,
-                ctx,
-            )
-            .unwrap_or(4.0);
-            TemplateNode::Progress {
-                id,
-                when,
-                layout,
-                value,
-                max,
-                max_bind,
-                variant,
-                track_surface: SurfaceRole::Track,
-                fill_surface: SurfaceRole::Fill,
-                thickness,
-            }
-        }
-        "badge" => {
-            let text = extract_text_template(attrs, children, loop_alias, offset, ctx);
-            let surface = find_attr(attrs, "surface")
-                .and_then(|a| a.value.as_deref())
-                .and_then(|s| SurfaceRole::parse(s).ok())
-                .unwrap_or(SurfaceRole::Pill);
-            let text_role = find_attr(attrs, "text-role")
-                .or_else(|| find_attr(attrs, "role"))
-                .and_then(|a| a.value.as_deref())
-                .and_then(|s| TextRole::parse(s).ok())
-                .unwrap_or(TextRole::Caption);
-            TemplateNode::Badge {
-                id,
-                when,
-                layout,
-                text,
-                surface,
-                text_role,
-            }
-        }
-        "divider" => {
-            let color = find_attr(attrs, "color")
-                .and_then(|a| a.value.as_deref())
-                .and_then(ThemeColor::parse)
-                .or_else(|| style.color.map(|c| c.to_theme_color()))
-                .unwrap_or(ThemeColor::Legacy(crate::ColorRole::Border));
-            let thickness = resolve_f32_or_param(
-                attrs,
-                "thickness",
-                None,
-                ParamField::DividerThickness,
-                node_path,
-                ctx,
-            )
-            .unwrap_or(1.0);
-            let vertical = has_bool_attr(attrs, "vertical");
-            TemplateNode::Divider {
-                id,
-                when,
-                layout,
-                color,
-                thickness,
-                vertical,
-            }
-        }
-        "decor" => {
-            // The ornament's own keys, as a skin writes them under `[[dialogue.decor]]`.
-            match attrs_spec::<DecorSpec>(attrs) {
-                Ok(spec) => TemplateNode::Decor {
-                    id,
-                    when,
-                    layout,
-                    spec,
-                },
-                Err(e) => {
-                    ctx.error(offset, "template.decor", format!("`<Decor>`: {e}"));
-                    dummy_column(when)
-                }
-            }
-        }
-        "shader" => {
-            let effect = match attrs_spec::<ShaderEffect>(attrs) {
-                Ok(effect) => effect,
-                Err(e) => {
-                    ctx.error(offset, "template.shader", format!("`<Shader>`: {e}"));
-                    return dummy_column(when);
-                }
-            };
-            // `:texture0="media.cover"` feeds a bound picture to that slot.
-            let mut dynamic_textures = Vec::new();
-            for a in attrs {
-                let name = a
-                    .name
-                    .strip_prefix(':')
-                    .or_else(|| a.name.strip_prefix("v-bind:"));
-                let Some(slot) = name.and_then(|n| n.strip_prefix("texture")) else {
-                    continue;
-                };
-                let raw = a.value.as_deref().unwrap_or("").trim();
-                match (
-                    slot.parse::<u8>(),
-                    resolve_binding_path(raw, loop_alias, a.value_offset, ctx),
-                ) {
-                    (Ok(slot @ 0..=1), Some(bind)) => {
-                        dynamic_textures.push(DynamicTextureSlot { slot, bind })
-                    }
-                    (Ok(0..=1), None) => {}
-                    _ => ctx.error(
-                        a.offset,
-                        "template.shader",
-                        "a texture slot is `:texture0` or `:texture1`",
-                    ),
-                }
-            }
-            let mut active = Vec::new();
-            if let Some(a) = find_attr(attrs, "active") {
-                for word in a
-                    .value
-                    .as_deref()
-                    .unwrap_or("")
-                    .split(',')
-                    .map(str::trim)
-                    .filter(|w| !w.is_empty())
-                {
-                    match ShaderActive::try_from(word.to_owned()) {
-                        Ok(v) => active.push(v),
-                        Err(e) => {
-                            ctx.error(a.value_offset, "template.shader", format!("`active`: {e}"))
-                        }
-                    }
-                }
-            }
-            TemplateNode::Shader {
-                id,
-                when,
-                layout,
-                effect,
-                dynamic_textures,
-                active,
-            }
-        }
-        "component" => {
-            let text = |name: &str| {
-                find_attr(attrs, name)
-                    .and_then(|a| a.value.clone())
-                    .filter(|v| !v.is_empty())
-            };
-            match (text("plugin"), text("name")) {
-                (Some(plugin), Some(component)) => {
-                    let mut props = BTreeMap::new();
-                    for a in attrs {
-                        let Some(bound_name) = a
-                            .name
-                            .strip_prefix(':')
-                            .or_else(|| a.name.strip_prefix("v-bind:"))
-                        else {
-                            continue;
-                        };
-                        if matches!(
-                            bound_name,
-                            "key"
-                                | "width"
-                                | "height"
-                                | "min-width"
-                                | "max-width"
-                                | "min-height"
-                                | "max-height"
-                                | "flex-grow"
-                                | "flex-shrink"
-                                | "opacity"
-                                | "rotate"
-                                | "clip"
-                        ) {
-                            continue;
-                        }
-                        let raw = a.value.as_deref().unwrap_or("").trim();
-                        if let Some(bind) =
-                            resolve_binding_path(raw, loop_alias, a.value_offset, ctx)
-                        {
-                            props.insert(normalize_prop_key(bound_name), bind);
-                        }
-                    }
-                    TemplateNode::Component {
-                        id,
-                        when,
-                        layout,
-                        plugin,
-                        component,
-                        props,
-                    }
-                }
-                _ => {
-                    ctx.error(
-                        offset,
-                        "template.component",
-                        "`<Component>` needs `plugin` and `name`",
-                    );
-                    dummy_column(when)
-                }
-            }
-        }
-        part if part_tag(part).is_some() => compile_part(
-            part_tag(part).unwrap(),
-            id,
-            when,
-            layout,
-            attrs,
-            children,
-            offset,
-            loop_alias,
-            node_path,
-            ctx,
-        ),
         other => {
             ctx.error(
                 offset,
                 "template.tag",
                 format!(
-                    "unsupported tag `<{tag}>` (`{other}`); use a `<Nana*>` Skin Kit component or layout primitive (`Row`, `Col`, `Box`, `Text`, `RichText`, `Image`, `Progress`, `Badge`, `Divider`, `Spacer`, `Overlay`, `Marquee`, `div`) or a dialogue / log part (`DialogueFrame`, `LogFrame`, …)"
+                    "unsupported tag `<{tag}>` (`{other}`); use a `<Nana*>` Skin Kit component or layout primitive (`Row`, `Col`, `Box`, `Text`, `RichText`, `Image`, `Spacer`, `Marquee`, `div`)"
                 ),
             );
             dummy_column(when)
@@ -2364,324 +2094,6 @@ impl<'a> CondParser<'a> {
         } else {
             Some(ConditionLiteral::String(tok.to_owned()))
         }
-    }
-}
-
-/// A node's plain attributes read as the keys of `T`, each value as TOML
-/// (`offset="[4, 0]"`, `opacity="0.5"`) or, failing that, as a string
-/// (`image="star.png"`). Layout, identity and bound attributes are not its keys.
-fn attrs_spec<T: serde::de::DeserializeOwned>(attrs: &[RawAttr]) -> Result<T, String> {
-    let mut table = toml::Table::new();
-    for a in attrs {
-        if matches!(
-            a.name.as_str(),
-            "id" | "class" | "style" | "width" | "height" | "active"
-        ) || a.name.starts_with(':')
-            || a.name.starts_with('@')
-            || a.name.starts_with("v-")
-        {
-            continue;
-        }
-        let raw = a.value.as_deref().unwrap_or("true");
-        let value = format!("v = {raw}")
-            .parse::<toml::Table>()
-            .ok()
-            .and_then(|mut t| t.remove("v"))
-            .unwrap_or_else(|| toml::Value::String(raw.to_owned()));
-        table.insert(a.name.replace('-', "_"), value);
-    }
-    toml::Value::Table(table)
-        .try_into::<T>()
-        .map_err(|e| e.message().to_owned())
-}
-
-/// The dialogue box's and the message log's parts, by tag: `<DialogueFrame>`
-/// or `<dialogue-frame>`.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum PartTag {
-    DialogueFrame,
-    DialogueSurface,
-    DialogueContent,
-    DialogueText,
-    DialogueReply,
-    DialogueNameplate,
-    DialoguePortrait,
-    DialogueDecor,
-    DialogueShaders,
-    DialogueTail,
-    DialogueContinue,
-    DialogueSweep,
-    LogFrame,
-    LogPanel,
-    LogDecor,
-    LogTitle,
-    LogList,
-    LogRow,
-    LogRowField,
-    LogRowSection,
-    LogSearch,
-}
-
-fn part_tag(tag_lower: &str) -> Option<PartTag> {
-    let name: String = tag_lower.chars().filter(|c| *c != '-').collect();
-    Some(match name.as_str() {
-        "dialogueframe" => PartTag::DialogueFrame,
-        "dialoguesurface" => PartTag::DialogueSurface,
-        "dialoguecontent" => PartTag::DialogueContent,
-        "dialoguetext" => PartTag::DialogueText,
-        "dialoguereply" => PartTag::DialogueReply,
-        "dialoguenameplate" => PartTag::DialogueNameplate,
-        "dialogueportrait" => PartTag::DialoguePortrait,
-        "dialoguedecor" => PartTag::DialogueDecor,
-        "dialogueshaders" => PartTag::DialogueShaders,
-        "dialoguetail" => PartTag::DialogueTail,
-        "dialoguecontinue" => PartTag::DialogueContinue,
-        "dialoguesweep" => PartTag::DialogueSweep,
-        "logframe" => PartTag::LogFrame,
-        "logpanel" => PartTag::LogPanel,
-        "logdecor" => PartTag::LogDecor,
-        "logtitle" => PartTag::LogTitle,
-        "loglist" => PartTag::LogList,
-        "logrow" => PartTag::LogRow,
-        "logrowfield" => PartTag::LogRowField,
-        "logrowsection" => PartTag::LogRowSection,
-        "logsearch" => PartTag::LogSearch,
-        _ => return None,
-    })
-}
-
-/// A part's keyword attribute (`layer="below"`), `fallback` when it is
-/// absent; an unknown keyword is an error naming the ones the part takes.
-fn part_keyword<T: serde::de::DeserializeOwned>(
-    attrs: &[RawAttr],
-    name: &str,
-    fallback: Option<T>,
-    choices: &str,
-    offset: usize,
-    ctx: &mut CompileCtx<'_>,
-) -> Option<T> {
-    use serde::de::IntoDeserializer;
-    let Some(attr) = find_attr(attrs, name) else {
-        if fallback.is_none() {
-            ctx.error(
-                offset,
-                "template.part",
-                format!("`{name}` is required: {choices}"),
-            );
-        }
-        return fallback;
-    };
-    let raw = attr.value.as_deref().unwrap_or("").trim();
-    let de: serde::de::value::StrDeserializer<'_, serde::de::value::Error> =
-        raw.into_deserializer();
-    match T::deserialize(de) {
-        Ok(value) => Some(value),
-        Err(_) => {
-            ctx.error(
-                attr.value_offset,
-                "template.part",
-                format!("unknown `{name}` `{raw}`: {choices}"),
-            );
-            fallback
-        }
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn compile_part(
-    part: PartTag,
-    id: Option<String>,
-    when: Option<Condition>,
-    layout: NodeLayout,
-    attrs: &[RawAttr],
-    children: &[RawNode],
-    offset: usize,
-    loop_alias: Option<&LoopAlias>,
-    node_path: &[NodeStep],
-    ctx: &mut CompileCtx<'_>,
-) -> TemplateNode {
-    const LAYERS: &str = "`below` or `above`";
-    let kids =
-        |ctx: &mut CompileCtx<'_>| compile_sibling_list(children, loop_alias, node_path, true, ctx);
-    let layer = |ctx: &mut CompileCtx<'_>| {
-        part_keyword(attrs, "layer", Some(DecorLayer::Above), LAYERS, offset, ctx)
-            .unwrap_or_default()
-    };
-    match part {
-        PartTag::DialogueFrame => TemplateNode::DialogueFrame {
-            id,
-            when,
-            layout,
-            children: kids(ctx),
-        },
-        PartTag::DialogueSurface => TemplateNode::DialogueSurface {
-            id,
-            when,
-            layout,
-            children: kids(ctx),
-        },
-        PartTag::DialogueContent => TemplateNode::DialogueContent {
-            id,
-            when,
-            layout,
-            children: kids(ctx),
-        },
-        PartTag::DialogueText => TemplateNode::DialogueText { id, when, layout },
-        PartTag::DialogueReply => TemplateNode::DialogueReply { id, when, layout },
-        PartTag::DialogueNameplate => TemplateNode::DialogueNameplate {
-            id,
-            when,
-            layout,
-            placement: part_keyword(
-                attrs,
-                "placement",
-                Some(NameplatePlacement::Anchored),
-                "`anchored`, `column_start` or `column_end`",
-                offset,
-                ctx,
-            )
-            .unwrap_or_default(),
-        },
-        PartTag::DialoguePortrait => TemplateNode::DialoguePortrait { id, when, layout },
-        PartTag::DialogueDecor => TemplateNode::DialogueDecor {
-            id,
-            when,
-            layout,
-            layer: layer(ctx),
-        },
-        PartTag::DialogueShaders => TemplateNode::DialogueShaders {
-            id,
-            when,
-            layout,
-            layer: layer(ctx),
-        },
-        PartTag::DialogueTail => TemplateNode::DialogueTail {
-            id,
-            when,
-            layout,
-            layer: layer(ctx),
-        },
-        PartTag::DialogueContinue => TemplateNode::DialogueContinue { id, when, layout },
-        PartTag::DialogueSweep => TemplateNode::DialogueSweep { id, when, layout },
-        PartTag::LogFrame => TemplateNode::LogFrame {
-            id,
-            when,
-            layout,
-            feed: part_keyword(
-                attrs,
-                "feed",
-                Some(LogFeed::History),
-                "`history` or `danmaku`",
-                offset,
-                ctx,
-            )
-            .unwrap_or_default(),
-            children: kids(ctx),
-        },
-        PartTag::LogPanel => TemplateNode::LogPanel {
-            id,
-            when,
-            layout,
-            children: kids(ctx),
-        },
-        PartTag::LogDecor => TemplateNode::LogDecor {
-            id,
-            when,
-            layout,
-            layer: layer(ctx),
-        },
-        PartTag::LogTitle => TemplateNode::LogTitle { id, when, layout },
-        PartTag::LogList => {
-            // Each `<LogRow kind="…">` child replaces that kind of row; the
-            // kinds left out keep the standard rows.
-            let mut rows = LogRows::default();
-            for (child, node) in children
-                .iter()
-                .filter(|c| matches!(c, RawNode::Element { .. }))
-                .zip(kids(ctx))
-            {
-                let RawNode::Element {
-                    tag, attrs, offset, ..
-                } = child
-                else {
-                    continue;
-                };
-                if part_tag(&tag.to_ascii_lowercase()) != Some(PartTag::LogRow) {
-                    ctx.error(
-                        *offset,
-                        "template.part",
-                        "a `<LogList>` holds only `<LogRow kind=\"…\">` rows",
-                    );
-                    continue;
-                }
-                let kind = find_attr(attrs, "kind")
-                    .and_then(|a| a.value.as_deref())
-                    .unwrap_or("");
-                match kind {
-                    "stacked" => rows.stacked = node,
-                    "inline" => rows.inline = node,
-                    "card" => rows.card = node,
-                    "notice" => rows.notice = node,
-                    other => ctx.error(
-                        *offset,
-                        "template.part",
-                        format!(
-                            "unknown row `kind` `{other}`: `stacked`, `inline`, `card` or `notice`"
-                        ),
-                    ),
-                }
-            }
-            TemplateNode::LogList {
-                id,
-                when,
-                layout,
-                rows: Box::new(rows),
-            }
-        }
-        PartTag::LogRow => TemplateNode::LogRow {
-            id,
-            when,
-            layout,
-            children: kids(ctx),
-        },
-        PartTag::LogRowField => {
-            match part_keyword::<LogField>(
-                attrs,
-                "field",
-                None,
-                "`avatar`, `name`, `role`, `time`, `reply`, `text`, `icon` or `badge`",
-                offset,
-                ctx,
-            ) {
-                Some(field) => TemplateNode::LogRowField {
-                    id,
-                    when,
-                    layout,
-                    field,
-                },
-                None => dummy_column(when),
-            }
-        }
-        PartTag::LogRowSection => {
-            match part_keyword::<LogSection>(
-                attrs,
-                "section",
-                None,
-                "a row section such as `bubble`, `entry`, `header`, `quoted` or `marks`",
-                offset,
-                ctx,
-            ) {
-                Some(section) => TemplateNode::LogRowSection {
-                    id,
-                    when,
-                    layout,
-                    section,
-                    children: kids(ctx),
-                },
-                None => dummy_column(when),
-            }
-        }
-        PartTag::LogSearch => TemplateNode::LogSearch { id, when, layout },
     }
 }
 

@@ -5,9 +5,17 @@ use nanatype_model::Rgba8;
 use serde::de::DeserializeOwned;
 use serde::de::value::{Error as DeError, StrDeserializer};
 
+use crate::design_system::{
+    DesignSystem, MotionTokens, PaletteSpec, SpacingTokens, SurfaceRoles, SurfaceSpec, TextRole,
+    TextStyleSpec, ThemeColor, TypographyRoles,
+};
 use crate::manifest::*;
 use crate::params::{Resolved, Seg};
 use crate::responsive::{DialogueLayout, DialogueLayoutRule, ResponsiveDialogue};
+use crate::skin_kit::{
+    KitComponent, KitComponentStyle, KitDensity, KitDensityPatch, KitLayoutHints, KitTextSlot,
+    KitVariantPatch,
+};
 use crate::wgsl::{ShaderActive, ShaderEffect, ShaderSpec, ShaderTarget, SlotBinding};
 
 pub(crate) trait PatchField {
@@ -162,6 +170,36 @@ impl PatchField for Len {
     }
 }
 
+impl PatchField for ThemeColor {
+    fn patch(&mut self, path: &[Seg], value: &Resolved, _integer: bool) -> Result<(), String> {
+        if !path.is_empty() {
+            return Err(leaf_err("theme color"));
+        }
+        *self = match value {
+            Resolved::Color(c) => ThemeColor::Rgba(*c),
+            Resolved::Enum { id, .. } | Resolved::Text(id) => {
+                ThemeColor::parse(id).ok_or_else(|| leaf_err("theme color"))?
+            }
+            _ => return Err(leaf_err("theme color")),
+        };
+        Ok(())
+    }
+}
+
+impl PatchField for TextRole {
+    fn patch(&mut self, path: &[Seg], value: &Resolved, _integer: bool) -> Result<(), String> {
+        if !path.is_empty() {
+            return Err(leaf_err("text role"));
+        }
+        let text = match value {
+            Resolved::Enum { id, .. } | Resolved::Text(id) => id.as_str(),
+            _ => return Err(leaf_err("text role")),
+        };
+        *self = TextRole::parse(text)?;
+        Ok(())
+    }
+}
+
 macro_rules! impl_patch_enum {
     ($($ty:ty),* $(,)?) => {
         $(
@@ -274,6 +312,31 @@ impl<T: PatchField> PatchField for std::collections::BTreeMap<String, T> {
         };
         self.get_mut(k)
             .ok_or_else(|| format!("unknown key `{k}`"))?
+            .patch(rest, value, integer)
+    }
+}
+
+impl<T: PatchField> PatchField for std::collections::BTreeMap<KitDensity, T> {
+    fn patch(&mut self, path: &[Seg], value: &Resolved, integer: bool) -> Result<(), String> {
+        let Some((Seg::Key(k), rest)) = path.split_first() else {
+            return Err("expected density key".into());
+        };
+        let density = KitDensity::parse(k).ok_or_else(|| format!("unknown density `{k}`"))?;
+        self.get_mut(&density)
+            .ok_or_else(|| format!("unknown density `{k}`"))?
+            .patch(rest, value, integer)
+    }
+}
+
+impl<T: PatchField> PatchField for std::collections::BTreeMap<KitComponent, T> {
+    fn patch(&mut self, path: &[Seg], value: &Resolved, integer: bool) -> Result<(), String> {
+        let Some((Seg::Key(k), rest)) = path.split_first() else {
+            return Err("expected component key".into());
+        };
+        let comp =
+            KitComponent::from_snake_case(k).ok_or_else(|| format!("unknown component `{k}`"))?;
+        self.get_mut(&comp)
+            .ok_or_else(|| format!("unknown component `{k}`"))?
             .patch(rest, value, integer)
     }
 }
@@ -764,11 +827,161 @@ impl_patch_struct!(ShaderEffect {
     "target" => target,
 });
 
-impl_patch_struct!(Skin {
-    "chrome" => chrome,
-    "dialogue" => dialogue,
-    "history" => history,
-    "effects" => effects,
-    "mention" => mention,
-    "shaders" => shaders,
+impl_patch_struct!(PaletteSpec {
+    "appearance" => appearance,
+    "accent" => accent,
+    "surface" => surface,
+    "surface_alt" => surface_alt,
+    "surface_subtle" => surface_subtle,
+    "border" => border,
+    "text" => text,
+    "text_muted" => text_muted,
+    "text_on_accent" => text_on_accent,
+    "success" => success,
+    "warning" => warning,
+    "danger" => danger,
 });
+
+impl_patch_struct!(TextStyleSpec {
+    "font" => font,
+    "color" => color,
+    "size" => size,
+    "line_height" => line_height,
+    "letter_spacing" => letter_spacing,
+    "align" => align,
+    "stroke" => stroke,
+    "shadow" => shadow,
+    "material" => material,
+    "opacity" => opacity,
+});
+
+impl_patch_struct!(TypographyRoles {
+    "body" => body,
+    "heading" => heading,
+    "caption" => caption,
+    "meta" => meta,
+    "custom" => custom,
+});
+
+impl_patch_struct!(SurfaceSpec, flatten: shape {
+    "color" => color,
+    "border_color" => border_color,
+    "border_width" => border_width,
+    "radius" => radius,
+    "padding" => padding,
+    "inner_border_color" => inner_border_color,
+    "inner_border_width" => inner_border_width,
+    "glow" => glow,
+    "glow_blur" => glow_blur,
+    "shadow" => shadow,
+    "frame" => frame,
+    "shader_effects" => shader_effects,
+    "decor" => decor,
+});
+
+impl_patch_struct!(SurfaceRoles {
+    "primary" => primary,
+    "card" => card,
+    "pill" => pill,
+    "panel" => panel,
+    "track" => track,
+    "fill" => fill,
+    "custom" => custom,
+});
+
+impl_patch_struct!(SpacingTokens {
+    "xs" => xs,
+    "sm" => sm,
+    "md" => md,
+    "lg" => lg,
+    "xl" => xl,
+    "radius_sm" => radius_sm,
+    "radius_md" => radius_md,
+    "radius_lg" => radius_lg,
+});
+
+impl_patch_struct!(MotionTokens {
+    "entrance" => entrance,
+    "entrance_ms" => entrance_ms,
+    "transition_ms" => transition_ms,
+});
+
+impl_patch_struct!(DesignSystem {
+    "palette" => palette,
+    "typography" => typography,
+    "surfaces" => surfaces,
+    "spacing" => spacing,
+    "motion" => motion,
+});
+
+impl_patch_struct!(KitTextSlot {
+    "role" => role,
+    "style" => style,
+});
+
+impl_patch_struct!(KitLayoutHints {
+    "min_width" => min_width,
+    "max_width" => max_width,
+    "min_height" => min_height,
+    "max_height" => max_height,
+    "padding" => padding,
+    "gap" => gap,
+    "item_gap" => item_gap,
+});
+
+impl_patch_struct!(KitVariantPatch {
+    "color" => color,
+    "border_color" => border_color,
+    "border_width" => border_width,
+    "glow" => glow,
+    "heading_color" => heading_color,
+    "body_color" => body_color,
+    "meta_color" => meta_color,
+    "opacity" => opacity,
+});
+
+impl_patch_struct!(KitDensityPatch {
+    "padding" => padding,
+    "padding_scale" => padding_scale,
+    "gap" => gap,
+    "item_gap" => item_gap,
+    "spacing_scale" => spacing_scale,
+});
+
+impl_patch_struct!(KitComponentStyle {
+    "surface" => surface,
+    "heading" => heading,
+    "body" => body,
+    "meta" => meta,
+    "layout" => layout,
+    "variants" => variants,
+    "density" => density,
+});
+
+impl PatchField for Skin {
+    fn patch(&mut self, path: &[Seg], value: &Resolved, integer: bool) -> Result<(), String> {
+        let Some((Seg::Key(k), rest)) = path.split_first() else {
+            return Err("expected key on Skin".into());
+        };
+        match k.as_str() {
+            "chrome" => self.chrome.patch(rest, value, integer),
+            "dialogue" => self.dialogue.patch(rest, value, integer),
+            "history" => self.history.patch(rest, value, integer),
+            "effects" => self.effects.patch(rest, value, integer),
+            "mention" => self.mention.patch(rest, value, integer),
+            "shaders" => self.shaders.patch(rest, value, integer),
+            "design_system" => self.design_system.patch(rest, value, integer),
+            "components" => {
+                self.components.patch(rest, value, integer)?;
+                if let Some((Seg::Key(comp_key), comp_rest)) = rest.split_first()
+                    && let Some(comp) = KitComponent::from_snake_case(comp_key)
+                    && let Some(tbl) = self.kit_overlay.overrides.get_mut(&comp)
+                {
+                    crate::params::patch_toml_table(tbl, comp_rest, value, integer);
+                }
+                Ok(())
+            }
+            _ => Err(format!("unknown field `{k}`")),
+        }
+    }
+}
