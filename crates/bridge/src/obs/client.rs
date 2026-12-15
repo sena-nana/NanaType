@@ -7,11 +7,15 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, TryRecvError, unbounded};
-use nanatype_model::{LinkFault, StopSignal, ws_connect, ws_idle};
+use nanatype_model::LinkFault;
+use nanatype_net::AdaptiveIdle;
+use nanatype_net::ws::{
+    MaybeTlsStream, Message, StopSignal, WebSocket, WsConnectOptions, fault_from_ws, maybe_tls_tcp,
+    ws_connect_host, ws_idle,
+};
 use serde_json::{Value, json};
-use tungstenite::{Message, WebSocket};
 
-use crate::protocol::{self, Incoming, ObsItem};
+use super::protocol::{self, Incoming, ObsItem};
 
 const RETRY_AFTER: Duration = Duration::from_secs(3);
 /// Hello and Identified come at once; anything slower is not obs-websocket.
@@ -23,6 +27,8 @@ const IDLE_MAX: Duration = Duration::from_millis(500);
 const SETTLE: Duration = Duration::from_millis(300);
 /// …or at least this often while it goes on.
 const SETTLE_MAX: Duration = Duration::from_secs(1);
+
+type ObsSocket = WebSocket<MaybeTlsStream<TcpStream>>;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ObsConfig {
@@ -193,13 +199,13 @@ fn run(config: ObsConfig, commands: Receiver<Command>, stop: Arc<StopSignal>, em
                     ObsStatus::AuthFailed => 1,
                     _ => 2,
                 };
-                nanatype_diag::event!(crate::diag::LINK_FATAL, kind = code);
+                nanatype_diag::event!(super::diag::LINK_FATAL, kind = code);
                 emit(ObsUpdate::Status(status));
                 while commands.recv().is_ok() {}
                 return;
             }
             Ended::Dropped(fault) => {
-                nanatype_diag::report!(crate::diag::LINK_DROPPED; "{fault}");
+                nanatype_diag::report!(super::diag::LINK_DROPPED; "{fault}");
                 emit(ObsUpdate::Status(ObsStatus::Error(fault)));
             }
         }
@@ -226,7 +232,7 @@ enum Pending {
 }
 
 struct Session<'a> {
-    socket: WebSocket<TcpStream>,
+    socket: ObsSocket,
     emit: &'a EmitFn,
     next_id: u64,
     pending: HashMap<String, Pending>,
@@ -242,7 +248,7 @@ impl Session<'_> {
     fn send(&mut self, text: String) -> Result<(), LinkFault> {
         self.socket
             .send(Message::text(text))
-            .map_err(|e| LinkFault::from_ws(&e))
+            .map_err(|e| fault_from_ws(&e))
     }
 
     fn request(&mut self, kind: &str, data: Value, what: Pending) -> Result<(), LinkFault> {
@@ -332,7 +338,7 @@ impl Session<'_> {
                 }
                 Some(Pending::Caption) => {}
                 Some(_) if !ok => {
-                    nanatype_diag::report!(crate::diag::REQUEST_REFUSED; "{comment}");
+                    nanatype_diag::report!(super::diag::REQUEST_REFUSED; "{comment}");
                     (self.emit)(ObsUpdate::Refused(comment));
                 }
                 _ => {}
@@ -379,7 +385,7 @@ impl Session<'_> {
 
 /// Read until Hello and Identified; a close in between is a refusal.
 fn handshake(
-    socket: &mut WebSocket<TcpStream>,
+    socket: &mut ObsSocket,
     config: &ObsConfig,
     commands: &Receiver<Command>,
     stop: &StopSignal,
@@ -394,7 +400,9 @@ fn handshake(
         if left.is_zero() {
             return Err(Ended::Dropped(LinkFault::TimedOut));
         }
-        let _ = socket.get_ref().set_read_timeout(Some(left));
+        if let Some(tcp) = maybe_tls_tcp(socket.get_ref()) {
+            let _ = tcp.set_read_timeout(Some(left));
+        }
         match socket.read() {
             Ok(Message::Text(text)) => match protocol::parse(text.as_str()) {
                 Some(Incoming::Hello(hello)) => {
@@ -402,7 +410,7 @@ fn handshake(
                         .map_err(|_| Ended::Fatal(ObsStatus::NeedsPassword))?;
                     socket
                         .send(Message::text(identify))
-                        .map_err(|e| Ended::Dropped(LinkFault::from_ws(&e)))?;
+                        .map_err(|e| Ended::Dropped(fault_from_ws(&e)))?;
                 }
                 Some(Incoming::Identified) => identified = true,
                 _ => {}
@@ -424,7 +432,7 @@ fn handshake(
                 return Err(if stop.is_stopped() {
                     Ended::Stopped
                 } else {
-                    Ended::Dropped(LinkFault::from_ws(&e))
+                    Ended::Dropped(fault_from_ws(&e))
                 });
             }
         }
@@ -449,17 +457,17 @@ fn session(
     stop: &StopSignal,
     emit: &EmitFn,
 ) -> Ended {
-    let mut socket = match ws_connect(
-        &config.host,
-        config.port,
-        "",
-        Some(Duration::from_secs(2)),
-        HANDSHAKE_LIMIT,
-    ) {
+    let opts = WsConnectOptions {
+        handshake_timeout: Some(Duration::from_secs(2)),
+        read_timeout: Some(HANDSHAKE_LIMIT),
+        ..Default::default()
+    };
+    let mut socket = match ws_connect_host(&config.host, config.port, "", false, &opts) {
         Ok(socket) => socket,
         Err(e) => return Ended::Dropped(e),
     };
-    let _socket_guard = stop.attach(socket.get_ref().try_clone().ok());
+    let _socket_guard =
+        stop.attach(maybe_tls_tcp(socket.get_ref()).and_then(|s| s.try_clone().ok()));
     if let Err(ended) = handshake(&mut socket, config, commands, stop) {
         let _ = socket.close(None);
         let _ = socket.flush();
@@ -477,7 +485,7 @@ fn session(
     };
     let result = (|| -> Result<Ended, LinkFault> {
         s.refresh()?;
-        let mut idle_wait = IDLE_MIN;
+        let mut idle = AdaptiveIdle::new(IDLE_MIN, IDLE_MAX);
         loop {
             let mut active = false;
             loop {
@@ -501,19 +509,21 @@ fn session(
                 active = true;
             }
             if active {
-                idle_wait = IDLE_MIN;
+                idle.reset();
             }
             let timeout = match s.report {
                 Some((at, _)) => at
                     .saturating_duration_since(now)
                     .max(Duration::from_millis(1))
-                    .min(idle_wait),
-                None => idle_wait,
+                    .min(idle.current()),
+                None => idle.current(),
             };
-            let _ = s.socket.get_ref().set_read_timeout(Some(timeout));
+            if let Some(tcp) = maybe_tls_tcp(s.socket.get_ref()) {
+                let _ = tcp.set_read_timeout(Some(timeout));
+            }
             match s.socket.read() {
                 Ok(Message::Text(text)) => {
-                    idle_wait = IDLE_MIN;
+                    idle.reset();
                     if let Some(message) = protocol::parse(text.as_str()) {
                         s.incoming(message)?;
                     }
@@ -526,16 +536,16 @@ fn session(
                     };
                 }
                 Ok(_) => {
-                    idle_wait = IDLE_MIN;
+                    idle.reset();
                 }
                 Err(e) if ws_idle(&e) => {
-                    idle_wait = (idle_wait * 2).min(IDLE_MAX);
+                    idle.backoff();
                 }
                 Err(e) => {
                     return if stop.is_stopped() {
                         Ok(Ended::Stopped)
                     } else {
-                        Err(LinkFault::from_ws(&e))
+                        Err(fault_from_ws(&e))
                     };
                 }
             }

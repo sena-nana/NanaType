@@ -19,19 +19,23 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::marker::PhantomData;
-use std::net::{SocketAddr, TcpStream};
+use std::net::TcpStream;
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, after, select, unbounded};
-use nanatype_model::{LinkFault, StopSignal, VtsAction, VtsReset, ws_idle};
+use nanatype_model::{LinkFault, VtsAction, VtsReset};
+use nanatype_net::AdaptiveIdle;
+use nanatype_net::ws::{
+    MaybeTlsStream, Message, StopSignal, WebSocket, WsConnectOptions, fault_from_ws, maybe_tls_tcp,
+    ws_connect_host, ws_idle,
+};
 use serde_json::Value;
-use tungstenite::client::IntoClientRequest;
-use tungstenite::http::HeaderValue;
-use tungstenite::{Message, WebSocket};
 
 use crate::{BridgeEvent, BridgeStatus, Sink, StatusFn};
+
+pub(crate) type AvatarSocket = WebSocket<MaybeTlsStream<TcpStream>>;
 
 pub const PLUGIN_NAME: &str = "NanaType";
 pub const PLUGIN_DEVELOPER: &str = "sena-nana";
@@ -95,7 +99,7 @@ pub(crate) enum Reply {
 pub(crate) trait Protocol: Send + 'static {
     const SINK: Sink;
     const THREAD: &'static str;
-    fn connect(port: u16) -> Result<WebSocket<TcpStream>, LinkFault>;
+    fn connect(port: u16) -> Result<AvatarSocket, LinkFault>;
     /// A request as it goes on the wire.
     fn frame(kind: &str, id: &str, data: Value) -> Message;
     /// A received frame, decoded; `None` for frames that are not messages.
@@ -127,29 +131,16 @@ enum Command {
 pub(crate) fn connect_local_ws(
     port: u16,
     subprotocol: Option<&str>,
-) -> Result<WebSocket<TcpStream>, LinkFault> {
-    let io = |e: std::io::Error| LinkFault::from_io(&e);
-    let addr = SocketAddr::from(([127, 0, 0, 1], port));
-    let stream = TcpStream::connect_timeout(&addr, Duration::from_secs(2)).map_err(io)?;
-    // Bound the handshake too: a port held by something else must not hang the client.
-    let timeout = Some(Duration::from_secs(2));
-    stream.set_read_timeout(timeout).map_err(io)?;
-    stream.set_write_timeout(timeout).map_err(io)?;
-    let mut request = format!("ws://{addr}")
-        .into_client_request()
-        .map_err(|e| LinkFault::from_ws(&e))?;
-    if let Some(proto) = subprotocol {
-        let value = HeaderValue::from_str(proto).map_err(|e| LinkFault::Other(e.to_string()))?;
-        request
-            .headers_mut()
-            .insert("Sec-WebSocket-Protocol", value);
-    }
-    let (socket, _) = tungstenite::client(request, stream).map_err(LinkFault::from_handshake)?;
-    socket
-        .get_ref()
-        .set_read_timeout(Some(ACTIVE_READ))
-        .map_err(io)?;
-    Ok(socket)
+) -> Result<AvatarSocket, LinkFault> {
+    let opts = WsConnectOptions {
+        subprotocol,
+        connect_timeout: Duration::from_secs(2),
+        handshake_timeout: Some(Duration::from_secs(2)),
+        read_timeout: Some(ACTIVE_READ),
+        write_timeout: Some(Duration::from_secs(2)),
+        config: None,
+    };
+    ws_connect_host("127.0.0.1", port, "", false, &opts)
 }
 
 /// The form mapping keys are kept in: lower case, `_` for spaces.
@@ -292,7 +283,7 @@ struct Avatar {
 }
 
 struct Session {
-    socket: WebSocket<TcpStream>,
+    socket: AvatarSocket,
     authenticated: bool,
     hotkeys: Vec<AvatarHotkey>,
 }
@@ -302,7 +293,6 @@ pub(crate) struct AvatarClient {
     config: AvatarConfig,
     tx: Sender<Command>,
     stop: Arc<StopSignal>,
-    _stop_tx: Sender<()>,
 }
 
 impl Drop for AvatarClient {
@@ -314,20 +304,14 @@ impl Drop for AvatarClient {
 impl AvatarClient {
     pub fn start<P: Protocol>(config: AvatarConfig, status: StatusFn) -> Self {
         let (tx, rx) = unbounded();
-        let (stop_tx, stop_rx) = unbounded::<()>();
         let stop = StopSignal::new();
         let worker_stop = Arc::clone(&stop);
         let cfg = config.clone();
         thread::Builder::new()
             .name(P::THREAD.into())
-            .spawn(move || Client::<P>::new(cfg, status, worker_stop).run(rx, stop_rx))
+            .spawn(move || Client::<P>::new(cfg, status, worker_stop).run(rx))
             .expect("spawn avatar client thread");
-        Self {
-            config,
-            tx,
-            stop,
-            _stop_tx: stop_tx,
-        }
+        Self { config, tx, stop }
     }
 
     pub fn port(&self) -> u16 {
@@ -415,7 +399,7 @@ impl<P: Protocol> Client<P> {
             return;
         };
         if let Err(e) = s.socket.send(message) {
-            self.drop_session(LinkFault::from_ws(&e));
+            self.drop_session(fault_from_ws(&e));
         }
     }
 
@@ -447,13 +431,11 @@ impl<P: Protocol> Client<P> {
         self.send(P::request_token());
     }
 
-    fn run(mut self, rx: Receiver<Command>, stop: Receiver<()>) {
+    fn run(mut self, rx: Receiver<Command>) {
         let mut _socket_guard = None;
-        let mut idle_wait = ACTIVE_READ;
+        let mut idle = AdaptiveIdle::new(ACTIVE_READ, IDLE_MAX);
         loop {
-            if self.stop.is_stopped()
-                || stop.try_recv() != Err(crossbeam_channel::TryRecvError::Empty)
-            {
+            if self.stop.is_stopped() {
                 _socket_guard = None;
                 if let Some(mut s) = self.session.take() {
                     let _ = s.socket.close(None);
@@ -468,7 +450,6 @@ impl<P: Protocol> Client<P> {
                     // Events are dropped while disconnected; requests wait with 0 Hz idle wakeup.
                     let wait = self.next_attempt.saturating_duration_since(now);
                     select! {
-                        recv(stop) -> _ => return,
                         recv(rx) -> res => match res {
                             Ok(Command::RequestToken) => {
                                 self.want_token = true;
@@ -487,13 +468,14 @@ impl<P: Protocol> Client<P> {
                 (self.status)(BridgeStatus::Connecting(P::SINK));
                 match P::connect(self.config.port) {
                     Ok(socket) => {
-                        let clone = socket.get_ref().try_clone().ok();
+                        let clone =
+                            maybe_tls_tcp(socket.get_ref()).and_then(|s| s.try_clone().ok());
                         self.session = Some(Session {
                             socket,
                             authenticated: false,
                             hotkeys: Vec::new(),
                         });
-                        idle_wait = ACTIVE_READ;
+                        idle.reset();
                         _socket_guard = Some(self.stop.attach_owned(clone));
                         if self.want_token {
                             self.want_token = false;
@@ -509,43 +491,58 @@ impl<P: Protocol> Client<P> {
                     }
                 }
             }
-            while let Ok(cmd) = rx.try_recv() {
-                idle_wait = ACTIVE_READ;
-                match cmd {
-                    Command::RequestToken => self.request_token(),
-                    Command::RefreshHotkeys if self.authenticated() => {
-                        self.send(P::list_hotkeys());
-                    }
-                    Command::RefreshHotkeys => {}
-                    Command::Config(c) => self.configure(c),
-                    Command::Event(e) => self.event(e),
-                    Command::Word(chars) => {
-                        if self.avatar.speaking.is_some() {
-                            self.avatar.word = Some(Word {
-                                at: Instant::now(),
-                                secs: word_secs(chars),
-                                chars,
-                            });
-                            self.avatar.next_inject = None;
+            loop {
+                match rx.try_recv() {
+                    Ok(cmd) => {
+                        idle.reset();
+                        match cmd {
+                            Command::RequestToken => self.request_token(),
+                            Command::RefreshHotkeys if self.authenticated() => {
+                                self.send(P::list_hotkeys());
+                            }
+                            Command::RefreshHotkeys => {}
+                            Command::Config(c) => self.configure(c),
+                            Command::Event(e) => self.event(e),
+                            Command::Word(chars) => {
+                                if self.avatar.speaking.is_some() {
+                                    self.avatar.word = Some(Word {
+                                        at: Instant::now(),
+                                        secs: word_secs(chars),
+                                        chars,
+                                    });
+                                    self.avatar.next_inject = None;
+                                }
+                            }
+                        }
+                        if self.session.is_none() {
+                            break;
                         }
                     }
-                }
-                if self.session.is_none() {
-                    break;
+                    Err(crossbeam_channel::TryRecvError::Empty) => break,
+                    Err(crossbeam_channel::TryRecvError::Disconnected) => {
+                        _socket_guard = None;
+                        if let Some(mut s) = self.session.take() {
+                            let _ = s.socket.close(None);
+                            let _ = s.socket.flush();
+                        }
+                        return;
+                    }
                 }
             }
             if self.session.is_none() {
                 continue;
             }
             self.inject();
-            let timeout = self.read_timeout(idle_wait);
-            if let Some(s) = self.session.as_mut() {
-                let _ = s.socket.get_ref().set_read_timeout(Some(timeout));
+            let timeout = self.read_timeout(idle.current());
+            if let Some(s) = self.session.as_mut()
+                && let Some(tcp) = maybe_tls_tcp(s.socket.get_ref())
+            {
+                let _ = tcp.set_read_timeout(Some(timeout));
             }
             if self.read() {
-                idle_wait = ACTIVE_READ;
+                idle.reset();
             } else if !self.is_active() {
-                idle_wait = (idle_wait * 2).min(IDLE_MAX);
+                idle.backoff();
             }
         }
     }
@@ -711,7 +708,7 @@ impl<P: Protocol> Client<P> {
             }
             Err(e) if ws_idle(&e) => false,
             Err(e) => {
-                self.drop_session(LinkFault::from_ws(&e));
+                self.drop_session(fault_from_ws(&e));
                 false
             }
         }

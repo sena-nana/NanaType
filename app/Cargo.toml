@@ -30,6 +30,7 @@ updates = ["dep:nanatype-update"]
 
 [dependencies]
 nanatype-model.workspace = true
+nanatype-net.workspace = true
 nanatype-markup.workspace = true
 nanatype-playback.workspace = true
 nanatype-theme.workspace = true
@@ -43,7 +44,6 @@ nanatype-twitch.workspace = true
 nanatype-core.workspace = true
 nanatype-plugins.workspace = true
 nanatype-secrets.workspace = true
-nanatype-obs.workspace = true
 nanatype-update = { workspace = true, optional = true }
 nanatype-diag.workspace = true
 nanatype-stickers.workspace = true

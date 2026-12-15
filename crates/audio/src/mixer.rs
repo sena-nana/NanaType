@@ -95,11 +95,14 @@ pub(crate) struct Mixer {
     rate: u32,
     sounds: HashMap<SoundId, Arc<Pcm>>,
     voices: Vec<Playing>,
-    pending: Vec<(u64, Scheduled)>,
+    /// Kept sorted descending by `Scheduled::at` (earliest item at the back)
+    /// so `render` pops due items in O(1) without scanning or allocating.
+    pending: Vec<(u64, u64, Scheduled)>,
     master: f32,
     buses: [f32; 5],
     bus_limits: [BusLimit; 5],
     next_seq: u64,
+    next_pending_seq: u64,
 }
 
 impl Mixer {
@@ -113,6 +116,7 @@ impl Mixer {
             buses: [1.0; 5],
             bus_limits: [BusLimit::default(); 5],
             next_seq: 0,
+            next_pending_seq: 0,
         }
     }
 
@@ -128,13 +132,19 @@ impl Mixer {
                 if let Some(pcm) = self.sounds.remove(&id) {
                     self.voices.retain(|v| !Arc::ptr_eq(&v.pcm, &pcm));
                 }
-                self.pending.retain(|(_, s)| s.voice.sound != id);
+                self.pending.retain(|(_, _, s)| s.voice.sound != id);
             }
             Command::Play(voice) => self.start(&voice, 0),
             Command::Schedule { epoch, items } => {
-                self.pending.extend(items.into_iter().map(|s| (epoch, s)))
+                for s in items {
+                    let seq = self.next_pending_seq;
+                    self.next_pending_seq = self.next_pending_seq.wrapping_add(1);
+                    self.pending.push((seq, epoch, s));
+                }
+                self.pending
+                    .sort_unstable_by(|a, b| b.2.at.cmp(&a.2.at).then_with(|| b.0.cmp(&a.0)));
             }
-            Command::Cancel { epoch } => self.pending.retain(|(e, _)| *e != epoch),
+            Command::Cancel { epoch } => self.pending.retain(|(_, e, _)| *e != epoch),
             Command::Master(g) => self.master = g.clamp(0.0, 1.0),
             Command::BusGain(bus, g) => self.buses[bus.index()] = g.clamp(0.0, 1.0),
             Command::BusLimit(bus, limit) => self.bus_limits[bus.index()] = limit,
@@ -225,25 +235,13 @@ impl Mixer {
         let buffer_s = frames as f64 / f64::from(self.rate.max(1));
         // Start scheduled voices due within this buffer in chronological order.
         let max_delay = frames.saturating_sub(1);
-        loop {
-            let mut next: Option<(usize, usize)> = None;
-            for (i, (_, s)) in self.pending.iter().enumerate() {
-                let offset_s = if s.at <= now {
-                    0.0
-                } else {
-                    (s.at - now).as_secs_f64()
-                };
-                if offset_s < buffer_s {
-                    let delay = ((offset_s * f64::from(self.rate)) as usize).min(max_delay);
-                    if next.is_none_or(|(_, best_delay)| delay < best_delay) {
-                        next = Some((i, delay));
-                    }
-                }
-            }
-            let Some((idx, delay)) = next else {
+        while let Some((_, _, s)) = self.pending.last() {
+            let offset_s = s.at.saturating_duration_since(now).as_secs_f64();
+            if offset_s >= buffer_s {
                 break;
-            };
-            let (_, s) = self.pending.swap_remove(idx);
+            }
+            let delay = ((offset_s * f64::from(self.rate)) as usize).min(max_delay);
+            let (_, _, s) = self.pending.pop().expect("checked last");
             self.start(&s.voice, delay);
         }
         let buses = self.buses;

@@ -14,12 +14,13 @@ pub mod web_bridge;
 mod worker;
 
 use nanatype_settings::{SpeechModelPreset, SpeechSettings};
+use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::{
     Arc, Mutex, RwLock,
     atomic::{AtomicBool, Ordering},
 };
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Error {
@@ -78,6 +79,7 @@ pub struct Service {
     deliver: Deliver,
     cancel: Arc<AtomicBool>,
     activity: Arc<Mutex<Activity>>,
+    web_wake: Arc<Mutex<Option<SocketAddr>>>,
 }
 fn panic_detail(payload: Box<dyn std::any::Any + Send>) -> String {
     payload
@@ -94,6 +96,7 @@ impl Service {
             deliver: Arc::new(deliver),
             cancel: Arc::new(AtomicBool::new(false)),
             activity: Arc::new(Mutex::new(Activity::default())),
+            web_wake: Arc::new(Mutex::new(None)),
         }
     }
     pub fn start(
@@ -108,8 +111,10 @@ impl Service {
         self.stop();
         self.cancel = Arc::new(AtomicBool::new(false));
         self.activity = Arc::new(Mutex::new(Activity::default()));
+        self.web_wake = Arc::new(Mutex::new(None));
         let cancel = self.cancel.clone();
         let activity = self.activity.clone();
+        let web_wake = self.web_wake.clone();
         let deliver = self.deliver.clone();
         let failure = deliver.clone();
         if let Err(e) = std::thread::Builder::new()
@@ -125,6 +130,7 @@ impl Service {
                         generation,
                         cancel: &cancel,
                         activity: &activity,
+                        web_wake: &web_wake,
                         deliver: &deliver,
                     })
                 }))
@@ -161,6 +167,9 @@ impl Service {
     /// Non-blocking: capture notices cancellation independently of inference.
     pub fn stop(&self) {
         self.cancel.store(true, Ordering::Release);
+        if let Some(addr) = *self.web_wake.lock().unwrap_or_else(|e| e.into_inner()) {
+            let _ = std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(50));
+        }
     }
     pub fn stopped(&self) -> bool {
         self.cancel.load(Ordering::Acquire)

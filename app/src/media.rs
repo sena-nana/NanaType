@@ -19,8 +19,11 @@ use std::collections::HashSet;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+static PART_SEQ: AtomicU64 = AtomicU64::new(1);
 
 use crate::assets::file_url;
 use nanatype_model::codec::{fnv1a64, fnv1a64_seeded};
@@ -201,29 +204,44 @@ impl Media {
         read: impl FnOnce() -> Option<Vec<u8>>,
     ) -> Option<PathBuf> {
         let target = self.dir.join(name);
-        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        if fs::metadata(&target)
-            .is_ok_and(|m| m.is_file() && expected_len.is_none_or(|len| m.len() == len))
-        {
-            if state.used.insert(name.to_owned()) {
+        let exists = fs::metadata(&target)
+            .is_ok_and(|m| m.is_file() && expected_len.is_none_or(|len| m.len() == len));
+        if exists {
+            let newly_used = self
+                .state
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .used
+                .insert(name.to_owned());
+            if newly_used {
                 touch(&target);
             }
             return Some(plain(&target));
         }
+        // Perform file reading, image transcoding, and disk writes outside `self.state`.
         let bytes = read()?;
-        let partial = self.dir.join(format!("{name}.part"));
+        let seq = PART_SEQ.fetch_add(1, Ordering::Relaxed);
+        let partial = self.dir.join(format!("{name}.{seq}.part"));
         let written = fs::create_dir_all(&self.dir)
             .and_then(|()| fs::write(&partial, &bytes))
             .and_then(|()| fs::rename(&partial, &target));
         if let Err(e) = written {
             let _ = fs::remove_file(&partial);
-            nanatype_diag::report!(crate::diag::MEDIA_CACHE_FAILED; "{name}: {e}");
-            return None;
+            let raced_ok = fs::metadata(&target)
+                .is_ok_and(|m| m.is_file() && expected_len.is_none_or(|len| m.len() == len));
+            if !raced_ok {
+                nanatype_diag::report!(crate::diag::MEDIA_CACHE_FAILED; "{name}: {e}");
+                return None;
+            }
         }
-        state.used.insert(name.to_owned());
-        state.total += bytes.len() as u64;
-        if state.total > self.limits.max_total {
-            self.prune_locked(&mut state);
+        let should_prune = {
+            let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            state.used.insert(name.to_owned());
+            state.total += bytes.len() as u64;
+            state.total > self.limits.max_total
+        };
+        if should_prune {
+            self.prune();
         }
         Some(plain(&target))
     }
@@ -231,26 +249,12 @@ impl Media {
     /// Drop copies unused for `max_age`, then the oldest until the folder
     /// fits `max_total`. Copies handed out this session stay.
     pub fn prune(&self) {
-        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        self.prune_locked(&mut state);
-    }
-
-    /// Obsolete skin revisions can leave the session pin set once none of
-    /// the current views/catalogue references their URLs. Deletion still
-    /// follows the normal age/size policy, outside the transition itself.
-    pub fn retire_urls(&self, previous: impl IntoIterator<Item = String>, keep: &HashSet<String>) {
-        let prefix = format!("{}/", file_url(&self.dir()));
-        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        for url in previous {
-            if !keep.contains(&url)
-                && let Some(name) = url.strip_prefix(&prefix)
-            {
-                state.used.remove(name);
-            }
-        }
-    }
-
-    fn prune_locked(&self, state: &mut State) {
+        let pinned = self
+            .state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .used
+            .clone();
         let now = SystemTime::now();
         let age = |t: SystemTime| now.duration_since(t).unwrap_or(Duration::ZERO);
         let mut files: Vec<(String, u64, SystemTime)> = Vec::new();
@@ -272,7 +276,7 @@ impl Media {
         files.sort_by_key(|f| f.2);
         let mut total: u64 = files.iter().map(|f| f.1).sum();
         for (name, len, mtime) in files {
-            if state.used.contains(&name) {
+            if pinned.contains(&name) {
                 continue;
             }
             if (age(mtime) > self.limits.max_age || total > self.limits.max_total)
@@ -281,7 +285,22 @@ impl Media {
                 total -= len;
             }
         }
-        state.total = total;
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).total = total;
+    }
+
+    /// Obsolete skin revisions can leave the session pin set once none of
+    /// the current views/catalogue references their URLs. Deletion still
+    /// follows the normal age/size policy, outside the transition itself.
+    pub fn retire_urls(&self, previous: impl IntoIterator<Item = String>, keep: &HashSet<String>) {
+        let prefix = format!("{}/", file_url(&self.dir()));
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        for url in previous {
+            if !keep.contains(&url)
+                && let Some(name) = url.strip_prefix(&prefix)
+            {
+                state.used.remove(name);
+            }
+        }
     }
 }
 
@@ -477,7 +496,7 @@ pub fn decode_cover_shader_texture(
     bytes: &[u8],
     max_side: u32,
 ) -> Option<std::sync::Arc<nanatype_theme::ShaderTexture>> {
-    let img = image::load_from_memory(bytes).ok()?;
+    let img = crate::assets::decode_image(bytes, NORMALIZED_SIDE, NORMALIZED_ALLOC).ok()?;
     let (w, h) = (img.width(), img.height());
     let resized = if w > max_side || h > max_side {
         img.resize(max_side, max_side, image::imageops::FilterType::Triangle)

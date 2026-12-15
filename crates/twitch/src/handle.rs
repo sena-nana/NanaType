@@ -14,18 +14,23 @@ use nanatype_model::LineId;
 use std::{
     path::PathBuf,
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, OnceLock,
         atomic::{AtomicU64, AtomicUsize, Ordering},
     },
 };
+
+struct TwitchWorkers {
+    auth: AuthHandle,
+    sender: SenderHandle,
+}
 
 pub struct TwitchHandle {
     epoch: Arc<AtomicU64>,
     /// Serializes `advance()` so `SetEpoch` ordering always matches `epoch`.
     epoch_lock: Mutex<()>,
     capacity: Arc<AtomicUsize>,
-    auth: AuthHandle,
-    sender: SenderHandle,
+    init: Mutex<Option<(Store, Arc<dyn Http>)>>,
+    workers: OnceLock<TwitchWorkers>,
     reader: Option<ReaderHandle>,
     deliver: Deliver,
     endpoint: String,
@@ -43,47 +48,58 @@ impl TwitchHandle {
     }
 
     fn with_parts(store: Store, http: Arc<dyn Http>, endpoint: String, deliver: Deliver) -> Self {
-        let epoch = Arc::new(AtomicU64::new(0));
-        let (auth_tx, auth_rx) = unbounded();
-        let (sender_tx, sender_rx) = unbounded();
-        let auth_tx_for_sender = auth_tx.clone();
-        let sender = SenderHandle::spawn(
-            sender_tx.clone(),
-            sender_rx,
-            Arc::clone(&epoch),
-            Arc::clone(&deliver),
-            Arc::clone(&http),
-            Box::new(move |sync| match sync {
-                AuthSync::Refreshed(tokens) => {
-                    let _ = auth_tx_for_sender.send(AuthCmd::SaveRefreshed(tokens));
-                }
-                AuthSync::Expired(e) => {
-                    let _ = auth_tx_for_sender.send(AuthCmd::Expire(e));
-                }
-            }),
-        );
-        let auth = AuthHandle::spawn(
-            auth_tx,
-            auth_rx,
-            Arc::clone(&epoch),
-            Arc::clone(&deliver),
-            store,
-            http,
-            Box::new(move |auth| {
-                let _ = sender_tx.send(SenderCmd::SetAuth(auth));
-            }),
-        );
         Self {
-            epoch,
+            epoch: Arc::new(AtomicU64::new(0)),
             epoch_lock: Mutex::new(()),
             capacity: Arc::new(AtomicUsize::new(0)),
-            auth,
-            sender,
+            init: Mutex::new(Some((store, http))),
+            workers: OnceLock::new(),
             reader: None,
             deliver,
             endpoint,
             config: None,
         }
+    }
+
+    fn workers(&self) -> &TwitchWorkers {
+        self.workers.get_or_init(|| {
+            let (store, http) = self
+                .init
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .take()
+                .expect("twitch workers initialized once");
+            let (auth_tx, auth_rx) = unbounded();
+            let (sender_tx, sender_rx) = unbounded();
+            let auth_tx_for_sender = auth_tx.clone();
+            let sender = SenderHandle::spawn(
+                sender_tx.clone(),
+                sender_rx,
+                Arc::clone(&self.epoch),
+                Arc::clone(&self.deliver),
+                Arc::clone(&http),
+                Box::new(move |sync| match sync {
+                    AuthSync::Refreshed(tokens) => {
+                        let _ = auth_tx_for_sender.send(AuthCmd::SaveRefreshed(tokens));
+                    }
+                    AuthSync::Expired(e) => {
+                        let _ = auth_tx_for_sender.send(AuthCmd::Expire(e));
+                    }
+                }),
+            );
+            let auth = AuthHandle::spawn(
+                auth_tx,
+                auth_rx,
+                Arc::clone(&self.epoch),
+                Arc::clone(&self.deliver),
+                store,
+                http,
+                Box::new(move |auth| {
+                    let _ = sender_tx.send(SenderCmd::SetAuth(auth));
+                }),
+            );
+            TwitchWorkers { auth, sender }
+        })
     }
 
     pub fn epoch(&self) -> u64 {
@@ -93,7 +109,9 @@ impl TwitchHandle {
     fn advance(&self) -> u64 {
         let _guard = self.epoch_lock.lock().unwrap_or_else(|e| e.into_inner());
         let e = self.epoch.fetch_add(1, Ordering::AcqRel) + 1;
-        self.sender.send(SenderCmd::SetEpoch);
+        if let Some(workers) = self.workers.get() {
+            workers.sender.send(SenderCmd::SetEpoch);
+        }
         e
     }
 
@@ -104,10 +122,21 @@ impl TwitchHandle {
         self.config = Some(config.clone());
         // Stop the previous IRC reader before advancing the epoch so old frames stop immediately.
         self.reader = None;
+        if !config.enabled && self.workers.get().is_none() {
+            let e = {
+                let _guard = self.epoch_lock.lock().unwrap_or_else(|e| e.into_inner());
+                self.epoch.fetch_add(1, Ordering::AcqRel) + 1
+            };
+            (self.deliver)(SessionEvent {
+                epoch: e,
+                event: Event::Connection(ConnectionState::Off),
+            });
+            return;
+        }
         let e = {
             let _guard = self.epoch_lock.lock().unwrap_or_else(|e| e.into_inner());
             let e = self.epoch.fetch_add(1, Ordering::AcqRel) + 1;
-            self.sender.send(SenderCmd::Configure);
+            self.workers().sender.send(SenderCmd::Configure);
             e
         };
         if !config.enabled {
@@ -118,7 +147,7 @@ impl TwitchHandle {
         } else {
             match crate::channel(&config.channel) {
                 Ok(channel) => {
-                    let sender_tx = self.sender.sender();
+                    let sender_tx = self.workers().sender.sender();
                     match reader::spawn(
                         self.endpoint.clone(),
                         channel,
@@ -143,38 +172,42 @@ impl TwitchHandle {
                 }),
             }
         }
-        self.auth.send(AuthCmd::EnsureLoaded(e));
+        self.workers().auth.send(AuthCmd::EnsureLoaded(e));
     }
 
     pub fn login(&self) {
+        let workers = self.workers();
         let e = self.advance();
-        self.auth.send(AuthCmd::Login(e));
+        workers.auth.send(AuthCmd::Login(e));
     }
 
     pub fn cancel_login(&self) {
+        let workers = self.workers();
         let e = self.advance();
-        self.auth.send(AuthCmd::CancelLogin(e));
+        workers.auth.send(AuthCmd::CancelLogin(e));
     }
 
     pub fn refresh(&self) {
+        let workers = self.workers();
         let e = self.advance();
-        self.auth.send(AuthCmd::Refresh(e));
+        workers.auth.send(AuthCmd::Refresh(e));
     }
 
     pub fn logout(&self) {
+        let workers = self.workers();
         let e = self.advance();
-        self.auth.send(AuthCmd::Logout(e));
+        workers.auth.send(AuthCmd::Logout(e));
     }
 
     pub fn set_sending(&self, value: bool) {
-        self.sender.send(SenderCmd::SetSending(value));
+        self.workers().sender.send(SenderCmd::SetSending(value));
     }
 
     pub fn send(&self, line: LineId, text: String) -> bool {
         let Some(permit) = Permit::acquire(self.capacity.clone()) else {
             return false;
         };
-        self.sender.send(SenderCmd::Send {
+        self.workers().sender.send(SenderCmd::Send {
             permit,
             epoch: self.epoch(),
             line,
@@ -184,18 +217,20 @@ impl TwitchHandle {
     }
 
     pub fn retry(&self, line: LineId) {
-        self.sender.send(SenderCmd::Retry(line));
+        self.workers().sender.send(SenderCmd::Retry(line));
     }
 
     pub fn skip_failed(&self, line: LineId) {
-        self.sender.send(SenderCmd::SkipFailed(line));
+        self.workers().sender.send(SenderCmd::SkipFailed(line));
     }
 }
 
 impl Drop for TwitchHandle {
     fn drop(&mut self) {
         self.reader = None;
-        self.advance();
+        if self.workers.get().is_some() {
+            self.advance();
+        }
     }
 }
 

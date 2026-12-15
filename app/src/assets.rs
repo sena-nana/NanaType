@@ -31,11 +31,6 @@ pub fn decode_image(
     reader.decode()
 }
 
-/// `skin:<path>` → URL for local, embedded and inherited skin artwork.
-pub fn skin_urls(files: &dyn nanatype_theme::SkinFiles) -> HashMap<String, String> {
-    skin_image_urls(files, files.list())
-}
-
 /// Static picker artwork only. GPU input textures are decoded by the effect
 /// loader and need not also be materialized into the UI's image cache.
 pub fn skin_preview_urls(
@@ -141,26 +136,6 @@ impl AssetLibrary {
             sticker_index: HashMap::new(),
             blob_dir,
         }
-    }
-
-    /// Scan sticker folders: images directly inside a folder belong to the
-    /// library named after it; sub-folders become their own libraries.
-    pub fn scan(&mut self, dirs: &[String]) {
-        let mut out = Vec::new();
-        for dir in dirs {
-            let root = PathBuf::from(dir);
-            for (lib, name, path) in nanatype_stickers::util::scan_dir_stickers(&root) {
-                out.push(Sticker {
-                    lib,
-                    name,
-                    path,
-                    root: root.clone(),
-                });
-            }
-        }
-        out.sort_by(|a, b| (&a.lib, &a.name).cmp(&(&b.lib, &b.name)));
-        out.dedup_by(|a, b| a.lib == b.lib && a.name == b.name);
-        self.set_stickers(out);
     }
 
     /// Replace the active sticker list and rebuild the O(1) lookup index.
@@ -300,7 +275,17 @@ mod tests {
         fs::write(cats.join("notes.txt"), b"x").unwrap();
         fs::write(cats.join("sub").join("wave.gif"), b"x").unwrap();
         let mut lib = AssetLibrary::new(tmp.join("blobs"));
-        lib.scan(&[cats.display().to_string()]);
+        let mut scanned: Vec<Sticker> = nanatype_stickers::util::scan_dir_stickers(&cats)
+            .into_iter()
+            .map(|(lib_name, name, path)| Sticker {
+                lib: lib_name,
+                name,
+                path,
+                root: cats.clone(),
+            })
+            .collect();
+        scanned.sort_by(|a, b| (&a.lib, &a.name).cmp(&(&b.lib, &b.name)));
+        lib.set_stickers(scanned);
         let names: Vec<_> = lib
             .stickers
             .iter()

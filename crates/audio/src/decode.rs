@@ -1,6 +1,6 @@
 use std::io::Cursor;
 
-use symphonia::core::audio::SampleBuffer;
+use symphonia::core::audio::{SampleBuffer, SignalSpec};
 use symphonia::core::codecs::DecoderOptions;
 use symphonia::core::formats::FormatOptions;
 use symphonia::core::io::MediaSourceStream;
@@ -99,6 +99,7 @@ pub fn decode_up_to(
         .map_err(|e| DecodeError::Unsupported(e.to_string()))?;
     let mut channels = 0u16;
     let mut out: Vec<f32> = Vec::new();
+    let mut sample_buf: Option<(SampleBuffer<f32>, usize, SignalSpec)> = None;
     let limit = rate as usize * max_seconds as usize * 2;
     loop {
         let packet = match format.next_packet() {
@@ -120,8 +121,21 @@ pub fn decode_up_to(
             Err(e) => return Err(DecodeError::Corrupt(e.to_string())),
         };
         let spec = *decoded.spec();
+        let cap_frames = decoded.capacity();
         let src_channels = spec.channels.count().max(1);
-        let mut buffer = SampleBuffer::<f32>::new(decoded.capacity() as u64, spec);
+        let buffer = match &mut sample_buf {
+            Some((buf, prev_cap, prev_spec)) if *prev_cap >= cap_frames && *prev_spec == spec => {
+                buf
+            }
+            slot => {
+                let (buf, _, _) = slot.insert((
+                    SampleBuffer::<f32>::new(cap_frames as u64, spec),
+                    cap_frames,
+                    spec,
+                ));
+                buf
+            }
+        };
         buffer.copy_interleaved_ref(decoded);
         let samples = buffer.samples();
         if src_channels <= 2 {

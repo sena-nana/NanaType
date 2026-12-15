@@ -9,15 +9,14 @@
 //! performance items), expressions are turned on and off by file, and lip
 //! sync and `[vts param=...]` write the model's Live2D parameters.
 
-use std::net::TcpStream;
-
 use nanatype_model::LinkFault;
+use nanatype_net::ws::Message;
 use serde_json::{Map, Value, json};
-use tungstenite::{Message, WebSocket};
 
 use crate::Sink;
 use crate::avatar::{
-    AvatarHotkey, Call, Hold, PLUGIN_DEVELOPER, PLUGIN_NAME, Protocol, Reply, connect_local_ws,
+    AvatarHotkey, AvatarSocket, Call, Hold, PLUGIN_DEVELOPER, PLUGIN_NAME, Protocol, Reply,
+    connect_local_ws,
 };
 
 pub const DEFAULT_PORT: u16 = 8312;
@@ -59,7 +58,7 @@ impl Protocol for NanaLive {
     const SINK: Sink = Sink::NanaLive;
     const THREAD: &'static str = "nanatype-nanalive";
 
-    fn connect(port: u16) -> Result<WebSocket<TcpStream>, LinkFault> {
+    fn connect(port: u16) -> Result<AvatarSocket, LinkFault> {
         connect_local_ws(port, Some(SUBPROTOCOL))
     }
 
@@ -195,7 +194,7 @@ fn parse_hotkeys(data: &Value) -> Vec<AvatarHotkey> {
 mod tests {
     use std::time::{Duration, Instant};
 
-    use tungstenite::http::HeaderValue;
+    use nanatype_net::ws::tungstenite::http::HeaderValue;
 
     use super::*;
 
@@ -282,6 +281,7 @@ mod tests {
     /// it gets to the test.
     #[allow(clippy::result_large_err)] // tungstenite fixes the callback's error type.
     fn fake_nanalive() -> (u16, crossbeam_channel::Receiver<Value>) {
+        use nanatype_net::ws::tungstenite;
         use tungstenite::handshake::server::{Request, Response};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();

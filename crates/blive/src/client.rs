@@ -6,12 +6,12 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use nanatype_model::{
-    LinkFault, StopSignal, maybe_tls_tcp, tcp_connect_timeout, unix_millis, ws_connect, ws_idle,
+use nanatype_model::{LinkFault, unix_millis};
+use nanatype_net::ws::{
+    MaybeTlsStream, Message, StopSignal, WebSocket, WsConnectOptions, fault_from_ws, format_ws_url,
+    maybe_tls_tcp, ws_connect, ws_connect_host, ws_idle,
 };
 use serde_json::Value;
-use tungstenite::stream::MaybeTlsStream;
-use tungstenite::{Message, WebSocket};
 
 use crate::chat::ChatEvent;
 use crate::protocol::{self, FatalKind, HEARTBEAT_MESSAGE, Incoming, RoomKey};
@@ -229,19 +229,30 @@ impl SocketTcp for MaybeTlsStream<TcpStream> {
 
 fn session(config: &BliveConfig, stop: &StopSignal, emit: &EmitFn) -> Ended {
     match &config.join {
-        Join::Blivechat { room, tls } => match blivechat_connect(&config.host, config.port, *tls) {
-            Ok(socket) => Session {
-                feed: Feed::Blivechat,
-                join: Some(protocol::join_message(room)),
-                beat: Message::text(HEARTBEAT_MESSAGE),
-                beat_every: HEARTBEAT_EVERY,
-                silence: SILENCE_LIMIT,
+        Join::Blivechat { room, tls } => {
+            let opts = WsConnectOptions {
+                handshake_timeout: Some(Duration::from_secs(10)),
+                ..Default::default()
+            };
+            match ws_connect_host(&config.host, config.port, "/api/chat", *tls, &opts) {
+                Ok(socket) => Session {
+                    feed: Feed::Blivechat,
+                    join: Some(protocol::join_message(room)),
+                    beat: Message::text(HEARTBEAT_MESSAGE),
+                    beat_every: HEARTBEAT_EVERY,
+                    silence: SILENCE_LIMIT,
+                }
+                .run(socket, stop, emit),
+                Err(e) => Ended::Dropped(e),
             }
-            .run(socket, stop, emit),
-            Err(e) => Ended::Dropped(e),
-        },
+        }
         Join::Comet(rooms) => {
-            match ws_connect(&config.host, config.port, "/", None, HANDSHAKE_READ_TIMEOUT) {
+            let opts = WsConnectOptions {
+                handshake_timeout: None,
+                read_timeout: Some(HANDSHAKE_READ_TIMEOUT),
+                ..Default::default()
+            };
+            match ws_connect_host(&config.host, config.port, "/", false, &opts) {
                 Ok(socket) => Session {
                     feed: Feed::Comet(*rooms),
                     // A first ping at once: a quiet room still hears back.
@@ -254,78 +265,32 @@ fn session(config: &BliveConfig, stop: &StopSignal, emit: &EmitFn) -> Ended {
                 Err(e) => Ended::Dropped(e),
             }
         }
-        Join::Laplace { url } => match laplace_connect(url) {
-            Ok(socket) => Session {
-                feed: Feed::Laplace,
-                join: None,
-                beat: Message::Ping(Default::default()),
-                beat_every: LAPLACE_PING_EVERY,
-                silence: LAPLACE_SILENCE_LIMIT,
+        Join::Laplace { url } => {
+            let opts = WsConnectOptions {
+                handshake_timeout: Some(Duration::from_secs(10)),
+                ..Default::default()
+            };
+            match ws_connect(url, &opts) {
+                Ok(socket) => Session {
+                    feed: Feed::Laplace,
+                    join: None,
+                    beat: Message::Ping(Default::default()),
+                    beat_every: LAPLACE_PING_EVERY,
+                    silence: LAPLACE_SILENCE_LIMIT,
+                }
+                .run(socket, stop, emit),
+                Err(e) => Ended::Dropped(e),
             }
-            .run(socket, stop, emit),
-            Err(e) => Ended::Dropped(e),
-        },
+        }
     }
 }
 
 /// Build the WebSocket URL for a blivechat server, omitting the default port
 /// (`80` for `ws://`, `443` for `wss://`) so reverse proxies see standard
 /// `Host` headers.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn blivechat_ws_url(host: &str, port: u16, tls: bool) -> String {
-    let scheme = if tls { "wss" } else { "ws" };
-    let bare_host = host.trim_start_matches('[').trim_end_matches(']');
-    let host_part = if bare_host.contains(':') {
-        format!("[{bare_host}]")
-    } else {
-        bare_host.to_owned()
-    };
-    let default_port = if tls { 443 } else { 80 };
-    if port == default_port {
-        format!("{scheme}://{host_part}/api/chat")
-    } else {
-        format!("{scheme}://{host_part}:{port}/api/chat")
-    }
-}
-
-fn blivechat_connect(
-    host: &str,
-    port: u16,
-    tls: bool,
-) -> Result<WebSocket<MaybeTlsStream<TcpStream>>, LinkFault> {
-    let url = blivechat_ws_url(host, port, tls);
-    let tcp_host = host.trim_start_matches('[').trim_end_matches(']');
-    tls_ws_connect(&url, tcp_host, port)
-}
-
-/// Open a LAPLACE bridge's `ws://` or `wss://` link.
-fn laplace_connect(url: &str) -> Result<WebSocket<MaybeTlsStream<TcpStream>>, LinkFault> {
-    let parsed = url::Url::parse(url).map_err(|e| LinkFault::Other(e.to_string()))?;
-    let host = parsed
-        .host_str()
-        .unwrap_or_default()
-        .trim_start_matches('[')
-        .trim_end_matches(']');
-    let port = parsed
-        .port_or_known_default()
-        .unwrap_or(laplace::DEFAULT_PORT);
-    tls_ws_connect(url, host, port)
-}
-
-/// Open a `ws://` or `wss://` connection with a 5 s TCP connect timeout and
-/// a 10 s TLS/WebSocket handshake read timeout.
-fn tls_ws_connect(
-    url: &str,
-    host: &str,
-    port: u16,
-) -> Result<WebSocket<MaybeTlsStream<TcpStream>>, LinkFault> {
-    let io = |e: std::io::Error| LinkFault::from_io(&e);
-    let stream = tcp_connect_timeout(host, port, Duration::from_secs(5))?;
-    stream
-        .set_read_timeout(Some(Duration::from_secs(10)))
-        .map_err(io)?;
-    let (socket, _) = tungstenite::client_tls_with_config(url, stream, None, None)
-        .map_err(LinkFault::from_handshake)?;
-    Ok(socket)
+    format_ws_url(if tls { "wss" } else { "ws" }, host, port, "/api/chat")
 }
 
 /// Which protocol a connection's frames are in.
@@ -364,7 +329,7 @@ impl Session {
             return if stop.is_stopped() {
                 Ended::Stopped
             } else {
-                Ended::Dropped(LinkFault::from_ws(&e))
+                Ended::Dropped(fault_from_ws(&e))
             };
         }
         emit(BliveUpdate::Status(BliveStatus::Connected));
@@ -381,7 +346,7 @@ impl Session {
                     return if stop.is_stopped() {
                         Ended::Stopped
                     } else {
-                        Ended::Dropped(LinkFault::from_ws(&e))
+                        Ended::Dropped(fault_from_ws(&e))
                     };
                 }
                 last_sent = Instant::now();
@@ -421,7 +386,7 @@ impl Session {
                     return if stop.is_stopped() {
                         Ended::Stopped
                     } else {
-                        Ended::Dropped(LinkFault::from_ws(&e))
+                        Ended::Dropped(fault_from_ws(&e))
                     };
                 }
             };
@@ -442,7 +407,7 @@ impl Session {
                         Message::text(HEARTBEAT_MESSAGE)
                     };
                     if let Err(e) = socket.send(answer) {
-                        return Ended::Dropped(LinkFault::from_ws(&e));
+                        return Ended::Dropped(fault_from_ws(&e));
                     }
                     last_sent = Instant::now();
                 }

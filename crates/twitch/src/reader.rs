@@ -1,7 +1,7 @@
 //! Anonymous Twitch IRC reader thread with cancellation-aware backoff and
 //! deadline-driven socket reads (0 Hz idle wakeups).
 use crate::{ConnectionState, Event, Room, SessionEvent, socket};
-use nanatype_model::StopSignal;
+use nanatype_net::{ReconnectLoop, StopSignal};
 use std::{
     sync::{
         Arc,
@@ -48,12 +48,6 @@ pub(crate) fn spawn(
     Ok(ReaderHandle { cancel })
 }
 
-fn delay(failures: u32) -> Duration {
-    Duration::from_secs((1u64 << failures.saturating_sub(1).min(5)).min(30))
-}
-
-/// Keep connection to `channel` until `cancel` triggers.
-/// Events carry the latest epoch: account changes do not drop chat.
 pub(crate) fn receive(
     endpoint: &str,
     channel: &str,
@@ -68,7 +62,7 @@ pub(crate) fn receive(
             event,
         })
     };
-    let mut failures = 0u32;
+    let mut reconnect = ReconnectLoop::new(Duration::from_secs(1), Duration::from_secs(30));
     while !cancel.is_stopped() {
         emit(Event::Connection(ConnectionState::Connecting));
         let mut joined = false;
@@ -90,14 +84,13 @@ pub(crate) fn receive(
             return;
         }
         if joined {
-            failures = 0;
+            reconnect.reset();
         }
         let wait = match result {
             Ok(()) => Duration::from_secs(1),
             Err(code) => {
-                failures = failures.saturating_add(1);
                 emit(Event::Connection(ConnectionState::Error(code)));
-                delay(failures)
+                reconnect.next_delay()
             }
         };
         if cancel.wait(wait) {
@@ -110,9 +103,9 @@ pub(crate) fn receive(
 mod tests {
     use super::*;
     use crossbeam_channel::unbounded;
+    use nanatype_net::ws::tungstenite::{self, Message};
     use std::net::TcpListener;
     use std::sync::Mutex;
-    use tungstenite::Message;
 
     #[test]
     fn the_chat_joins_anonymously_and_delivers_after_roomstate() {

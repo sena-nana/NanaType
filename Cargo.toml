@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "crates/diag",
     "crates/model",
+    "crates/net",
     "crates/markup",
     "crates/playback",
     "crates/theme",
@@ -12,7 +13,6 @@ members = [
     "crates/tts",
     "crates/bridge",
     "crates/blive",
-    "crates/obs",
     "crates/twitch",
     "crates/core",
     "crates/plugins",
@@ -33,6 +33,7 @@ rust-version = "1.98"
 [workspace.dependencies]
 nanatype-diag = { path = "crates/diag" }
 nanatype-model = { path = "crates/model" }
+nanatype-net = { path = "crates/net" }
 nanatype-markup = { path = "crates/markup" }
 nanatype-playback = { path = "crates/playback" }
 # Without default features: the app turns `builtin-fonts` on (or off).
@@ -43,7 +44,6 @@ nanatype-speech = { path = "crates/speech" }
 nanatype-tts = { path = "crates/tts" }
 nanatype-bridge = { path = "crates/bridge" }
 nanatype-blive = { path = "crates/blive" }
-nanatype-obs = { path = "crates/obs" }
 nanatype-twitch = { path = "crates/twitch" }
 nanatype-core = { path = "crates/core" }
 nanatype-plugins = { path = "crates/plugins" }

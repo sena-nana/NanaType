@@ -66,7 +66,7 @@ impl Paths {
     }
 
     pub fn blobs(&self) -> PathBuf {
-        self.cache.join("images")
+        self.data.join(crate::media::DIR).join("blobs")
     }
 
     /// NanaType's GPU shader and pipeline cache, one file per backend or

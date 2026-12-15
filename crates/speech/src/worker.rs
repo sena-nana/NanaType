@@ -15,6 +15,7 @@ use crossbeam_channel::{Receiver, Sender, TrySendError, after, bounded, select};
 use nanatype_settings::{SpeechBackend, SpeechSettings, SpeechStyleSettings};
 use rubato::{FftFixedInOut, Resampler};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::{
     Arc, Mutex, RwLock,
@@ -135,6 +136,7 @@ pub(crate) struct RunContext<'a> {
     pub generation: u64,
     pub cancel: &'a Arc<AtomicBool>,
     pub activity: &'a Arc<Mutex<Activity>>,
+    pub web_wake: &'a Arc<Mutex<Option<SocketAddr>>>,
     pub deliver: &'a Deliver,
 }
 
@@ -148,6 +150,7 @@ pub(crate) fn run(ctx: RunContext<'_>) -> Result<()> {
         generation,
         cancel,
         activity,
+        web_wake,
         deliver,
     } = ctx;
     if cancel.load(Ordering::Acquire) {
@@ -161,6 +164,7 @@ pub(crate) fn run(ctx: RunContext<'_>) -> Result<()> {
             generation,
             cancel,
             activity,
+            web_wake,
             deliver,
         );
     }

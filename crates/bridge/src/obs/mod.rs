@@ -9,8 +9,6 @@
 //!
 //! [obs-websocket]: https://github.com/obsproject/obs-websocket/blob/master/docs/generated/protocol.md
 
-#![forbid(unsafe_code)]
-
 mod client;
 pub mod diag;
 pub mod protocol;

@@ -1,7 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::thread;
 
 use crossbeam_channel::{Receiver, Sender, after, never, select, unbounded};
 use nanatype_settings::LyricsProvider;
@@ -16,7 +15,6 @@ use crate::providers::{
     build_http_agent, fetch_online, load_manual_file, search_local, sort_candidates,
 };
 
-const POLL_INTERVAL: Duration = Duration::from_millis(250);
 const SEEK_TOLERANCE_MS: u64 = 450;
 const HEARTBEAT_WINDOW_MS: u64 = 15_000;
 
@@ -78,7 +76,6 @@ struct FetchRes {
 
 pub struct LyricsService {
     tx: Sender<Cmd>,
-    worker: Option<JoinHandle<()>>,
 }
 
 impl LyricsService {
@@ -89,11 +86,10 @@ impl LyricsService {
         emit: impl Fn(LyricsEvent) + Send + Sync + 'static,
     ) -> Self {
         let (tx, rx) = unbounded();
-        let worker = thread::Builder::new()
+        let _ = thread::Builder::new()
             .name("nanatype-lyrics".into())
-            .spawn(move || run_service(config_dir, cache_dir, initial, rx, emit))
-            .ok();
-        Self { tx, worker }
+            .spawn(move || run_service(config_dir, cache_dir, initial, rx, emit));
+        Self { tx }
     }
 
     pub fn set_config(&self, config: ServiceConfig) {
@@ -128,9 +124,6 @@ impl LyricsService {
 impl Drop for LyricsService {
     fn drop(&mut self) {
         let _ = self.tx.send(Cmd::Shutdown);
-        if let Some(handle) = self.worker.take() {
-            let _ = handle.join();
-        }
     }
 }
 
@@ -472,7 +465,7 @@ fn run_service(
     let (fetch_req_tx, fetch_req_rx) = unbounded::<FetchReq>();
     let (fetch_res_tx, fetch_res_rx) = unbounded::<FetchRes>();
 
-    let fetch_thread = thread::Builder::new()
+    let _ = thread::Builder::new()
         .name("nanatype-lyrics-fetch".into())
         .spawn(move || {
             let agent = build_http_agent();
@@ -503,7 +496,7 @@ fn run_service(
 
     loop {
         let tick = if state.config.enabled {
-            after(POLL_INTERVAL)
+            after(backend.poll_interval())
         } else {
             never()
         };
@@ -638,9 +631,6 @@ fn run_service(
     }
 
     drop(fetch_req_tx);
-    if let Some(handle) = fetch_thread {
-        let _ = handle.join();
-    }
 }
 
 fn poll_once(

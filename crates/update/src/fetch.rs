@@ -1,6 +1,5 @@
 use crate::{Asset, Error, MANIFEST_NAME, Manifest, REPO, SIG_SUFFIX, Source};
-use sha2::{Digest, Sha256};
-use std::io::{Read, Write};
+use nanatype_net::mirror::{FetchError, fetch_to_verified};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -11,7 +10,6 @@ const CHECK_TIMEOUT: Duration = Duration::from_secs(15);
 /// cache cannot hide a newer release and the download order reflects speed.
 const GRACE: Duration = Duration::from_millis(1500);
 const MAX_MANIFEST_BYTES: u64 = 256 * 1024;
-const CHUNK: usize = 64 * 1024;
 
 pub struct Client {
     origin: String,
@@ -204,54 +202,22 @@ impl Client {
         asset: &Asset,
         partial: &Path,
         cancel: &AtomicBool,
-        mut progress: impl FnMut(u64),
+        progress: impl FnMut(u64),
     ) -> Result<(), Error> {
-        let response = self
-            .download
-            .get(url)
-            .call()
-            .map_err(|e| Error::Download(e.to_string()))?;
-        // One byte over the size, so an oversized body is seen, not truncated.
-        let mut body = response
-            .into_body()
-            .into_with_config()
-            .limit(asset.size + 1)
-            .reader();
-        let mut file = std::fs::File::create(partial)?;
-        let mut hasher = Sha256::new();
-        let mut buf = vec![0; CHUNK];
-        let (mut done, mut reported) = (0u64, 0u64);
-        progress(0);
-        loop {
-            if cancel.load(Ordering::Relaxed) {
-                return Err(Error::Cancelled);
-            }
-            let n = body
-                .read(&mut buf)
-                .map_err(|e| Error::Download(e.to_string()))?;
-            if n == 0 {
-                break;
-            }
-            done += n as u64;
-            if done > asset.size {
-                return Err(Error::Download("larger than published".into()));
-            }
-            hasher.update(&buf[..n]);
-            file.write_all(&buf[..n])?;
-            // About a hundred updates per file.
-            if done - reported >= (asset.size / 100).max(CHUNK as u64) || done == asset.size {
-                reported = done;
-                progress(done);
-            }
-        }
-        file.sync_all()?;
-        if done != asset.size {
-            return Err(Error::Download("shorter than published".into()));
-        }
-        if crate::hex(&hasher.finalize()) != asset.sha256 {
-            return Err(Error::Download("checksum mismatch".into()));
-        }
-        Ok(())
+        fetch_to_verified(
+            &self.download,
+            url,
+            partial,
+            asset.size,
+            &asset.sha256,
+            Some(cancel),
+            progress,
+        )
+        .map_err(|e| match e {
+            FetchError::Cancelled => Error::Cancelled,
+            FetchError::Io(msg) => Error::Io(msg),
+            FetchError::Message(msg) => Error::Download(msg),
+        })
     }
 }
 

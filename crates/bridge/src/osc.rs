@@ -1,5 +1,7 @@
 use std::net::{ToSocketAddrs, UdpSocket};
+use std::thread;
 
+use crossbeam_channel::{Sender, unbounded};
 use nanatype_model::{LinkFault, VtsAction};
 use rosc::{OscMessage, OscPacket, OscType, encoder};
 
@@ -15,9 +17,7 @@ pub struct OscConfig {
 
 pub(crate) struct OscSender {
     config: OscConfig,
-    socket: UdpSocket,
-    target: std::net::SocketAddr,
-    status: StatusFn,
+    tx: Sender<BridgeEvent>,
 }
 
 /// OSC address and arguments for an event, or `None` for events OSC skips.
@@ -67,41 +67,52 @@ pub(crate) fn message(prefix: &str, event: &BridgeEvent) -> Option<OscMessage> {
 }
 
 impl OscSender {
-    pub fn start(config: OscConfig, status: StatusFn) -> Option<Self> {
-        let target = match (config.host.as_str(), config.port)
-            .to_socket_addrs()
-            .ok()
-            .and_then(|mut a| a.next())
-        {
-            Some(t) => t,
-            None => {
-                status(BridgeStatus::Error(
-                    Sink::Osc,
-                    LinkFault::Unresolved(config.host.clone()),
-                ));
-                return None;
-            }
-        };
-        let bind = if target.is_ipv6() {
-            "[::]:0"
-        } else {
-            "0.0.0.0:0"
-        };
-        match UdpSocket::bind(bind) {
-            Ok(socket) => {
+    pub fn start(config: OscConfig, status: StatusFn) -> Self {
+        let (tx, rx) = unbounded::<BridgeEvent>();
+        let worker_cfg = config.clone();
+        thread::Builder::new()
+            .name("nanatype-osc".into())
+            .spawn(move || {
+                let mut addrs = match (worker_cfg.host.as_str(), worker_cfg.port).to_socket_addrs()
+                {
+                    Ok(addrs) => addrs.collect::<Vec<_>>(),
+                    Err(_) => Vec::new(),
+                };
+                // Prefer IPv4 first on dual-stack hosts like `localhost`.
+                addrs.sort_by_key(|a| a.is_ipv6());
+                let Some(target) = addrs.into_iter().next() else {
+                    status(BridgeStatus::Error(
+                        Sink::Osc,
+                        LinkFault::Unresolved(worker_cfg.host),
+                    ));
+                    return;
+                };
+                let bind = if target.is_ipv6() {
+                    "[::]:0"
+                } else {
+                    "0.0.0.0:0"
+                };
+                let socket = match UdpSocket::bind(bind) {
+                    Ok(socket) => socket,
+                    Err(e) => {
+                        status(BridgeStatus::Error(Sink::Osc, LinkFault::from_io(&e)));
+                        return;
+                    }
+                };
                 status(BridgeStatus::Connected(Sink::Osc));
-                Some(Self {
-                    config,
-                    socket,
-                    target,
-                    status,
-                })
-            }
-            Err(e) => {
-                status(BridgeStatus::Error(Sink::Osc, LinkFault::from_io(&e)));
-                None
-            }
-        }
+                for event in rx {
+                    let Some(msg) = message(&worker_cfg.prefix, &event) else {
+                        continue;
+                    };
+                    if let Ok(bytes) = encoder::encode(&OscPacket::Message(msg))
+                        && let Err(e) = socket.send_to(&bytes, target)
+                    {
+                        status(BridgeStatus::Error(Sink::Osc, LinkFault::from_io(&e)));
+                    }
+                }
+            })
+            .expect("spawn osc thread");
+        Self { config, tx }
     }
 
     pub fn config(&self) -> &OscConfig {
@@ -109,14 +120,7 @@ impl OscSender {
     }
 
     pub fn emit(&self, event: &BridgeEvent) {
-        let Some(msg) = message(&self.config.prefix, event) else {
-            return;
-        };
-        if let Ok(bytes) = encoder::encode(&OscPacket::Message(msg))
-            && let Err(e) = self.socket.send_to(&bytes, self.target)
-        {
-            (self.status)(BridgeStatus::Error(Sink::Osc, LinkFault::from_io(&e)));
-        }
+        let _ = self.tx.send(event.clone());
     }
 }
 
@@ -154,8 +158,7 @@ mod tests {
                 prefix: "/nt".into(),
             },
             std::sync::Arc::new(|_| {}),
-        )
-        .unwrap();
+        );
         sender.emit(&BridgeEvent::Shake { amp: 4.0, ms: 200 });
         let mut buf = [0u8; 256];
         let n = receiver.recv(&mut buf).unwrap();

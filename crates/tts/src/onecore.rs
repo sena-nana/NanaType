@@ -1,11 +1,11 @@
-//! Windows: the OneCore voices through WinRT's `SpeechSynthesizer`, beside
-//! the SAPI ones. A OneCore line is synthesized to a WAV stream with its
-//! word boundaries, decoded and played through the app's audio output (so on
-//! the output device chosen in Settings › Sound); its words are reported as
-//! the sound reaches them.
+//! Windows: OneCore voices (WinRT `SpeechSynthesizer`) and SAPI 5 voices
+//! synthesized on a dedicated background thread into `nanatype-audio` (`Bus::Speech`)
+//! and played sequentially through one unified `Timed` word-boundary queue.
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
+use crossbeam_channel::{Receiver, Sender, unbounded};
 use nanatype_audio::{AudioHandle, Bus, Pcm, Voice as AudioVoice};
 use windows::Media::Core::SpeechCue;
 use windows::Media::SpeechSynthesis::{SpeechSynthesizer, VoiceInformation};
@@ -20,102 +20,284 @@ use crate::{Engine, Event, Utterance, Voice, merge_voices, utf16_range};
 const PREFIX: &str = "onecore:";
 /// Longest line read, in seconds of sound.
 const MAX_SECONDS: u32 = 600;
+/// Long timeout when only synthesis is in flight (`wake` delivers results immediately).
+const SYNTH_WAIT: Duration = Duration::from_secs(10);
 
-/// Both engines, as one.
+enum SynthReq {
+    Speak { epoch: u64, utterance: Utterance },
+    Voices(Sender<Vec<Voice>>),
+}
+
+enum SynthRes {
+    Ready {
+        epoch: u64,
+        id: u64,
+        pcm: Pcm,
+        gain: f32,
+        words: Vec<Word>,
+    },
+    Failed {
+        epoch: u64,
+        id: u64,
+        message: String,
+    },
+}
+
+/// Unified Windows TTS engine: synthesis runs on `nanatype-tts-synth`, playback
+/// and word-boundary scheduling run through one `Timed` queue + `AudioHandle`.
 pub(crate) struct System {
-    sapi: Option<Sapi>,
-    onecore: Option<OneCore>,
+    audio: Option<AudioHandle>,
+    timed: Timed,
+    failed: Vec<(u64, String)>,
+    in_flight: usize,
+    generation: Arc<AtomicU64>,
+    synth_tx: Sender<SynthReq>,
+    res_rx: Receiver<SynthRes>,
 }
 
 impl System {
-    pub fn new(audio: Option<AudioHandle>) -> Option<Self> {
-        // SAPI first: it initializes COM on this thread for both.
-        let sapi = Sapi::new();
-        let onecore = audio.and_then(OneCore::new);
-        (sapi.is_some() || onecore.is_some()).then_some(Self { sapi, onecore })
+    pub fn new(audio: Option<AudioHandle>, wake: Sender<()>) -> Option<Self> {
+        let (synth_tx, synth_rx) = unbounded();
+        let (res_tx, res_rx) = unbounded();
+        let generation = Arc::new(AtomicU64::new(0));
+        let (init_tx, init_rx) = crossbeam_channel::bounded::<bool>(1);
+        let worker_gen = Arc::clone(&generation);
+
+        std::thread::Builder::new()
+            .name("nanatype-tts-synth".into())
+            .spawn(move || {
+                let _com = crate::ComGuard::init_mta();
+                let sapi = Sapi::new();
+                let onecore = OneCore::new();
+                let ok = sapi.is_some() || onecore.is_some();
+                let _ = init_tx.send(ok);
+                if !ok {
+                    return;
+                }
+                run_synth_worker(synth_rx, res_tx, wake, worker_gen, sapi, onecore);
+            })
+            .ok()?;
+
+        if !init_rx.recv().unwrap_or(false) {
+            return None;
+        }
+
+        Some(Self {
+            audio,
+            timed: Timed::default(),
+            failed: Vec::new(),
+            in_flight: 0,
+            generation,
+            synth_tx,
+            res_rx,
+        })
+    }
+
+    fn drain_synth_results(&mut self) {
+        let cur_gen = self.generation.load(Ordering::Acquire);
+        while let Ok(res) = self.res_rx.try_recv() {
+            match res {
+                SynthRes::Ready {
+                    epoch,
+                    id,
+                    pcm,
+                    gain,
+                    words,
+                } => {
+                    if epoch != cur_gen {
+                        continue;
+                    }
+                    self.in_flight = self.in_flight.saturating_sub(1);
+                    let sound: nanatype_audio::SoundId = format!("tts:{id}").into();
+                    let length = length(&pcm);
+                    if let Some(audio) = &self.audio {
+                        audio.load(sound.clone(), Arc::new(pcm));
+                    }
+                    self.timed.push(Clip {
+                        id,
+                        sound,
+                        gain,
+                        length,
+                        words,
+                    });
+                }
+                SynthRes::Failed { epoch, id, message } => {
+                    if epoch != cur_gen {
+                        continue;
+                    }
+                    self.in_flight = self.in_flight.saturating_sub(1);
+                    self.failed.push((id, message));
+                }
+            }
+        }
+    }
+}
+
+fn run_synth_worker(
+    rx: Receiver<SynthReq>,
+    res_tx: Sender<SynthRes>,
+    wake: Sender<()>,
+    generation: Arc<AtomicU64>,
+    sapi: Option<Sapi>,
+    mut onecore: Option<OneCore>,
+) {
+    while let Ok(req) = rx.recv() {
+        match req {
+            SynthReq::Voices(reply) => {
+                let onecore_voices = onecore.as_ref().map(OneCore::voices).unwrap_or_default();
+                let sapi_voices = sapi.as_ref().map(Sapi::voices).unwrap_or_default();
+                let _ = reply.send(merge_voices(onecore_voices, sapi_voices));
+            }
+            SynthReq::Speak { epoch, utterance } => {
+                if epoch != generation.load(Ordering::Acquire) {
+                    continue;
+                }
+                let id = utterance.id;
+                let gain = utterance.volume;
+                let wants_onecore = utterance
+                    .voice
+                    .as_deref()
+                    .is_some_and(|v| v.starts_with(PREFIX));
+
+                let synth = match (wants_onecore, onecore.as_mut(), sapi.as_ref()) {
+                    (true, Some(one), _) => one.synthesize(&utterance),
+                    (false, _, Some(sp)) => sp.synthesize(&utterance).map(|s| (s.pcm, s.words)),
+                    (true, None, Some(sp)) => sp
+                        .synthesize(&Utterance {
+                            voice: None,
+                            ..utterance
+                        })
+                        .map(|s| (s.pcm, s.words)),
+                    (false, Some(one), None) => one.synthesize(&Utterance {
+                        voice: None,
+                        ..utterance
+                    }),
+                    (_, None, None) => Err("No TTS synthesizer available".into()),
+                };
+
+                if epoch != generation.load(Ordering::Acquire) {
+                    continue;
+                }
+                let msg = match synth {
+                    Ok((pcm, words)) => SynthRes::Ready {
+                        epoch,
+                        id,
+                        pcm,
+                        gain,
+                        words,
+                    },
+                    Err(message) => SynthRes::Failed { epoch, id, message },
+                };
+                if res_tx.send(msg).is_ok() {
+                    let _ = wake.try_send(());
+                }
+            }
+        }
     }
 }
 
 impl Engine for System {
     fn speak(&mut self, u: Utterance) {
-        let onecore = u.voice.as_deref().is_some_and(|v| v.starts_with(PREFIX));
-        match (&mut self.sapi, &mut self.onecore) {
-            (Some(sapi), _) if !onecore => sapi.speak(u),
-            (_, Some(one)) => one.speak(u),
-            // A OneCore voice without the audio output: SAPI's default.
-            (Some(sapi), None) => sapi.speak(Utterance { voice: None, ..u }),
-            (None, None) => {}
+        let epoch = self.generation.load(Ordering::Acquire);
+        let id = u.id;
+        if self
+            .synth_tx
+            .send(SynthReq::Speak {
+                epoch,
+                utterance: u,
+            })
+            .is_ok()
+        {
+            self.in_flight += 1;
+        } else {
+            self.failed
+                .push((id, "TTS synthesis worker unavailable".into()));
         }
     }
 
     fn stop(&mut self) {
-        if let Some(sapi) = &mut self.sapi {
-            sapi.stop();
-        }
-        if let Some(one) = &mut self.onecore {
-            one.stop();
-        }
+        self.generation.fetch_add(1, Ordering::AcqRel);
+        self.in_flight = 0;
+        self.failed.clear();
+        while self.res_rx.try_recv().is_ok() {}
+        let audio = self.audio.as_ref();
+        self.timed.stop(&mut |clip| {
+            if let Some(audio) = audio {
+                audio.silence(clip.sound.clone());
+            }
+        });
     }
 
     fn voices(&mut self) -> Vec<Voice> {
-        let onecore = self
-            .onecore
-            .as_mut()
-            .map(|o| o.voices())
-            .unwrap_or_default();
-        let sapi = self.sapi.as_mut().map(|s| s.voices()).unwrap_or_default();
-        merge_voices(onecore, sapi)
+        let (tx, rx) = crossbeam_channel::bounded(1);
+        if self.synth_tx.send(SynthReq::Voices(tx)).is_err() {
+            return Vec::new();
+        }
+        rx.recv_timeout(Duration::from_secs(2)).unwrap_or_default()
     }
 
     fn poll(&mut self, out: &mut dyn FnMut(Event)) {
-        if let Some(sapi) = &mut self.sapi {
-            sapi.poll(out);
+        self.drain_synth_results();
+        for (id, message) in self.failed.drain(..) {
+            out(Event::Error { id, message });
+            out(Event::Finished(id));
         }
-        if let Some(one) = &mut self.onecore {
-            one.poll(out);
-        }
+        let audio = self.audio.as_ref();
+        self.timed.poll(
+            Instant::now(),
+            &mut |clip| {
+                if let Some(audio) = audio {
+                    audio.play(AudioVoice {
+                        sound: clip.sound.clone(),
+                        bus: Bus::Speech,
+                        gain: clip.gain,
+                        pitch: 1.0,
+                    });
+                }
+            },
+            &mut |clip| {
+                if let Some(audio) = audio {
+                    audio.unload(clip.sound.clone());
+                }
+            },
+            out,
+        );
     }
 
     fn busy(&self) -> bool {
-        self.sapi.as_ref().is_some_and(Sapi::busy)
-            || self.onecore.as_ref().is_some_and(OneCore::busy)
+        self.timed.busy() || self.in_flight > 0 || !self.failed.is_empty()
     }
 
     fn next_poll(&self, now: Instant) -> Option<Duration> {
-        if self.sapi.as_ref().is_some_and(Sapi::busy) {
-            return Some(crate::POLL);
+        if !self.failed.is_empty() {
+            return Some(Duration::ZERO);
         }
-        self.onecore.as_ref().and_then(|o| o.next_poll(now))
+        if let Some(at) = self.timed.next_deadline() {
+            return Some(at.saturating_duration_since(now));
+        }
+        (self.in_flight > 0).then_some(SYNTH_WAIT)
     }
 }
 
-pub(crate) struct OneCore {
+impl Drop for System {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+struct OneCore {
     synth: SpeechSynthesizer,
-    audio: AudioHandle,
-    timed: Timed,
-    /// Utterances that could not be synthesized: reported errored and
-    /// finished on the next poll.
-    failed: Vec<(u64, String)>,
-    /// Released after `synth` when dropped.
-    _com: crate::ComGuard,
 }
 
 impl OneCore {
-    fn new(audio: AudioHandle) -> Option<Self> {
-        let _com = crate::ComGuard::init_mta();
+    fn new() -> Option<Self> {
         let synth = SpeechSynthesizer::new()
             .and_then(|s| {
                 s.Options()?.SetIncludeWordBoundaryMetadata(true)?;
                 Ok(s)
             })
             .ok()?;
-        Some(Self {
-            synth,
-            audio,
-            timed: Timed::default(),
-            failed: Vec::new(),
-            _com,
-        })
+        Some(Self { synth })
     }
 
     fn installed() -> Vec<VoiceInformation> {
@@ -124,8 +306,24 @@ impl OneCore {
             .unwrap_or_default()
     }
 
-    /// `u` as a clip: synthesized, decoded and loaded into the output.
-    fn synthesize(&mut self, u: &Utterance) -> windows::core::Result<Option<Clip>> {
+    fn voices(&self) -> Vec<Voice> {
+        Self::installed()
+            .into_iter()
+            .filter_map(|v| {
+                Some(Voice {
+                    id: format!("{PREFIX}{}", v.Id().ok()?),
+                    name: v.DisplayName().ok()?.to_string(),
+                    language: v.Language().map(|l| l.to_string()).unwrap_or_default(),
+                })
+            })
+            .collect()
+    }
+
+    fn synthesize(&mut self, u: &Utterance) -> Result<(Pcm, Vec<Word>), String> {
+        self.synthesize_winrt(u).map_err(|e| e.to_string())
+    }
+
+    fn synthesize_winrt(&mut self, u: &Utterance) -> windows::core::Result<(Pcm, Vec<Word>)> {
         let wanted = u.voice.as_deref().and_then(|v| v.strip_prefix(PREFIX));
         let voice = match wanted {
             Some(id) => Self::installed()
@@ -153,19 +351,9 @@ impl OneCore {
         reader.LoadAsync(size)?.join()?;
         let mut bytes = vec![0u8; size as usize];
         reader.ReadBytes(&mut bytes)?;
-        let Ok(pcm) = nanatype_audio::decode_up_to(bytes, Some("wav"), MAX_SECONDS) else {
-            return Ok(None);
-        };
-        let sound: nanatype_audio::SoundId = format!("tts:{}", u.id).into();
-        let length = length(&pcm);
-        self.audio.load(sound.clone(), Arc::new(pcm));
-        Ok(Some(Clip {
-            id: u.id,
-            sound,
-            gain: u.volume,
-            length,
-            words,
-        }))
+        let pcm = nanatype_audio::decode_up_to(bytes, Some("wav"), MAX_SECONDS)
+            .map_err(|_| windows::core::Error::from(windows::Win32::Foundation::E_FAIL))?;
+        Ok((pcm, words))
     }
 }
 
@@ -213,76 +401,4 @@ fn words(stream: &windows::Media::SpeechSynthesis::SpeechSynthesisStream, text: 
     }
     out.sort_by_key(|w| w.at);
     out
-}
-
-impl Engine for OneCore {
-    fn speak(&mut self, u: Utterance) {
-        match self.synthesize(&u) {
-            Ok(Some(clip)) => self.timed.push(clip),
-            Ok(None) => self
-                .failed
-                .push((u.id, "Failed to decode synthesized audio".into())),
-            Err(e) => self.failed.push((u.id, e.to_string())),
-        }
-    }
-
-    fn stop(&mut self) {
-        let audio = &self.audio;
-        self.timed
-            .stop(&mut |clip| audio.silence(clip.sound.clone()));
-        self.failed.clear();
-    }
-
-    fn voices(&mut self) -> Vec<Voice> {
-        Self::installed()
-            .into_iter()
-            .filter_map(|v| {
-                Some(Voice {
-                    id: format!("{PREFIX}{}", v.Id().ok()?),
-                    name: v.DisplayName().ok()?.to_string(),
-                    language: v.Language().map(|l| l.to_string()).unwrap_or_default(),
-                })
-            })
-            .collect()
-    }
-
-    fn poll(&mut self, out: &mut dyn FnMut(Event)) {
-        for (id, message) in self.failed.drain(..) {
-            out(Event::Error { id, message });
-            out(Event::Finished(id));
-        }
-        let audio = &self.audio;
-        self.timed.poll(
-            Instant::now(),
-            &mut |clip| {
-                audio.play(AudioVoice {
-                    sound: clip.sound.clone(),
-                    bus: Bus::Speech,
-                    gain: clip.gain,
-                    pitch: 1.0,
-                })
-            },
-            &mut |clip| audio.unload(clip.sound.clone()),
-            out,
-        );
-    }
-
-    fn busy(&self) -> bool {
-        self.timed.busy() || !self.failed.is_empty()
-    }
-
-    fn next_poll(&self, now: Instant) -> Option<Duration> {
-        if !self.failed.is_empty() {
-            return Some(Duration::ZERO);
-        }
-        self.timed
-            .next_deadline()
-            .map(|at| at.saturating_duration_since(now))
-    }
-}
-
-impl Drop for OneCore {
-    fn drop(&mut self) {
-        self.stop();
-    }
 }

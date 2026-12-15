@@ -152,13 +152,12 @@ impl Speech {
     }
 }
 
-fn save_style_bg(data_dir: PathBuf, profile: SpeechStyleProfile) {
-    std::thread::Builder::new()
-        .name("nanatype-speech-style-save".into())
-        .spawn(move || {
-            let _ = profile.save(&data_dir);
-        })
-        .ok();
+fn save_style_bg(
+    persist: &crate::services::persist::Persist,
+    data_dir: &Path,
+    profile: &SpeechStyleProfile,
+) {
+    persist.json(nanatype_speech::style::profile_path(data_dir), profile);
 }
 
 fn refresh_preset_flags(state: &mut State, data_dir: &Path) {
@@ -209,7 +208,7 @@ impl App {
         self.session.speech.state.learned_count = learned_count;
         self.session.speech.state.vocab_count = vocab_count;
         if let Some(profile) = snapshot {
-            save_style_bg(self.shell.paths.data.clone(), profile);
+            save_style_bg(&self.shell.persist, &self.shell.paths.data, &profile);
         }
         self.publish_speech();
     }
@@ -398,7 +397,7 @@ impl App {
                     self.session.speech.text_observe_unsaved.saturating_add(1);
             }
             if let Some(profile) = snapshot {
-                save_style_bg(self.shell.paths.data.clone(), profile);
+                save_style_bg(&self.shell.persist, &self.shell.paths.data, &profile);
             }
         }
         self.session.speech.dictated_snapshot.clear();
@@ -638,7 +637,7 @@ impl App {
                 self.session.speech.state.learned_count = learned_count;
                 self.session.speech.state.vocab_count = vocab_count;
                 if let Some(snapshot) = snapshot {
-                    save_style_bg(self.shell.paths.data.clone(), snapshot);
+                    save_style_bg(&self.shell.persist, &self.shell.paths.data, &snapshot);
                 }
             }
             SpeechMsg::ClearLearnedStyle => {
@@ -656,7 +655,7 @@ impl App {
                 self.session.speech.state.learned_count = 0;
                 self.session.speech.state.vocab_count = 0;
                 self.session.speech.text_observe_unsaved = 0;
-                save_style_bg(self.shell.paths.data.clone(), fresh);
+                save_style_bg(&self.shell.persist, &self.shell.paths.data, &fresh);
             }
             SpeechMsg::OpenWebBridge => {
                 if let Some(url) = &self.session.speech.state.web_bridge_url {

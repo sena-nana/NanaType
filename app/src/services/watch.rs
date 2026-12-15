@@ -35,16 +35,18 @@ impl Watch {
         post: impl Fn(Msg) + Send + 'static,
         msg: fn() -> Msg,
     ) -> Self {
+        let excluded: Vec<PathBuf> = excluded
+            .into_iter()
+            .map(|root| crate::stickers::folder(&root))
+            .collect();
         let (tx, rx) = unbounded::<()>();
         let watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
             if event.is_ok_and(|e| {
                 !e.kind.is_access()
                     && (e.paths.is_empty()
                         || e.paths.iter().any(|p| {
-                            !excluded.iter().any(|root| {
-                                crate::stickers::folder(p)
-                                    .starts_with(crate::stickers::folder(root))
-                            })
+                            let path = crate::stickers::folder(p);
+                            !excluded.iter().any(|root| path.starts_with(root))
                         }))
             }) {
                 let _ = tx.send(());

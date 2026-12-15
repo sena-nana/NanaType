@@ -11,29 +11,33 @@ pub const SILERO_VAD_URL: &str =
     "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx";
 pub const SILERO_VAD_HF_MIRROR_URL: &str =
     "https://hf-mirror.com/csukuangfj/sherpa-onnx-models/resolve/main/silero_vad.onnx";
+/// Verified from `https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/checksum.txt`.
+pub const SILERO_VAD_SHA256: &str =
+    "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6";
 
 pub const SENSE_VOICE_ARCHIVE: &str =
     "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2";
 pub const SENSE_VOICE_URL: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2";
 pub const SENSE_VOICE_MODELSCOPE_URL: &str = "https://modelscope.cn/models/zhaochaoqun/sherpa-onnx-asr-models/resolve/master/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2";
+pub const SENSE_VOICE_SHA256: &str =
+    "7d1efa2138a65b0b488df37f8b89e3d91a60676e416f515b952358d83dfd347e";
 
 pub const WHISPER_BASE_ARCHIVE: &str = "sherpa-onnx-whisper-base.tar.bz2";
 pub const WHISPER_BASE_URL: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-base.tar.bz2";
+pub const WHISPER_BASE_SHA256: &str =
+    "911b2083efd7c0dca2ac3b358b75222660dc09fb716d64fbfc417ba6c99ff3de";
 
 pub const QWEN3_ASR_ARCHIVE: &str = "sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25.tar.bz2";
 pub const QWEN3_ASR_URL: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25.tar.bz2";
+pub const QWEN3_ASR_SHA256: &str =
+    "393f8a14e2f5fb96746aaab342997a40641001fbd5bf9592a080a8329178ee96";
 
-pub const GITHUB_MIRRORS: &[(&str, &str)] = &[
-    ("gh-proxy.com", "https://gh-proxy.com/"),
-    ("ghfast.top", "https://ghfast.top/"),
-    ("ghproxy.net", "https://ghproxy.net/"),
-    ("gh-proxy.org", "https://gh-proxy.org/"),
-];
+pub const GITHUB_MIRRORS: &[(&str, &str)] = nanatype_net::mirror::BUILTIN_GITHUB_MIRRORS;
 
-pub const SILERO_VAD_ESTIMATED_BYTES: u64 = 2_300_000;
-pub const SENSE_VOICE_ESTIMATED_BYTES: u64 = 230_000_000;
-pub const WHISPER_BASE_ESTIMATED_BYTES: u64 = 140_000_000;
-pub const QWEN3_ASR_ESTIMATED_BYTES: u64 = 990_000_000;
+pub const SILERO_VAD_ESTIMATED_BYTES: u64 = 643_854;
+pub const SENSE_VOICE_ESTIMATED_BYTES: u64 = 163_002_883;
+pub const WHISPER_BASE_ESTIMATED_BYTES: u64 = 207_557_382;
+pub const QWEN3_ASR_ESTIMATED_BYTES: u64 = 878_702_423;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AssetMirrors {
@@ -126,6 +130,14 @@ pub fn preset_estimated_bytes(preset: SpeechModelPreset) -> u64 {
         SpeechModelPreset::SenseVoiceInt8 => SENSE_VOICE_ESTIMATED_BYTES,
         SpeechModelPreset::WhisperBaseInt8 => WHISPER_BASE_ESTIMATED_BYTES,
         SpeechModelPreset::Qwen3AsrInt8 => QWEN3_ASR_ESTIMATED_BYTES,
+    }
+}
+
+pub fn preset_sha256(preset: SpeechModelPreset) -> &'static str {
+    match preset {
+        SpeechModelPreset::SenseVoiceInt8 => SENSE_VOICE_SHA256,
+        SpeechModelPreset::WhisperBaseInt8 => WHISPER_BASE_SHA256,
+        SpeechModelPreset::Qwen3AsrInt8 => QWEN3_ASR_SHA256,
     }
 }
 

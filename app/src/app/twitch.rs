@@ -203,15 +203,10 @@ impl App {
                     crate::diag::TWITCH_LIVE.account(state, error);
                 }
                 if let AccountState::Ready(profile) = &account {
-                    let asset = crate::services::chat_assets::cache_profile_avatar(
-                        self.shell.paths.blobs(),
-                        &format!("twitch-{}", profile.user_id),
-                        &profile.avatar,
-                        {
-                            let ctx = self.ctx.clone();
-                            move |asset| ctx.dispatch(Msg::Chat(ChatMsg::AssetReady(asset)))
-                        },
-                    );
+                    let asset = self
+                        .integrations
+                        .chat_assets
+                        .profile_avatar(&profile.user_id, &profile.avatar);
                     self.ui
                         .chat
                         .twitch

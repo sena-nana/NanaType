@@ -3,11 +3,12 @@
 //! and forwards interim/final transcripts back to NanaType.
 
 use std::io::{ErrorKind, Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::{
     Arc, Mutex, RwLock,
     atomic::{AtomicBool, Ordering},
 };
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use nanatype_settings::SpeechStyleSettings;
@@ -42,9 +43,6 @@ enum WebEvent {
 }
 
 struct BridgeState {
-    token: String,
-    html: String,
-    language: String,
     generation: u64,
     style_settings: SpeechStyleSettings,
     style: Arc<RwLock<SpeechStyleProfile>>,
@@ -53,6 +51,23 @@ struct BridgeState {
     next_id: u64,
     current_id: Option<u64>,
     sent_ready: bool,
+}
+
+struct BridgeShared {
+    token: String,
+    html: String,
+    addr: SocketAddr,
+    cancel: Arc<AtomicBool>,
+    state: Mutex<BridgeState>,
+    fatal: Mutex<Option<Error>>,
+}
+
+struct WakeGuard<'a>(&'a Arc<Mutex<Option<SocketAddr>>>);
+
+impl Drop for WakeGuard<'_> {
+    fn drop(&mut self) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
 }
 
 impl BridgeState {
@@ -172,6 +187,7 @@ impl BridgeState {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn run(
     language: &str,
     style_settings: SpeechStyleSettings,
@@ -179,6 +195,7 @@ pub(crate) fn run(
     generation: u64,
     cancel: &Arc<AtomicBool>,
     activity: &Arc<Mutex<Activity>>,
+    wake_slot: &Arc<Mutex<Option<SocketAddr>>>,
     deliver: &Deliver,
 ) -> Result<()> {
     let mut token_bytes = [0u8; 16];
@@ -191,80 +208,107 @@ pub(crate) fn run(
 
     let listener =
         TcpListener::bind("127.0.0.1:0").map_err(|e| Error::detail("speech-system-error", e))?;
-    listener
-        .set_nonblocking(true)
-        .map_err(|e| Error::detail("speech-system-error", e))?;
-    let port = listener
+    let addr = listener
         .local_addr()
-        .map_err(|e| Error::detail("speech-system-error", e))?
-        .port();
+        .map_err(|e| Error::detail("speech-system-error", e))?;
+    *wake_slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(addr);
+    let _wake_guard = WakeGuard(wake_slot);
 
-    let mut state = BridgeState {
+    let shared = Arc::new(BridgeShared {
         token: token.clone(),
         html: render_bridge_html(language),
-        language: language.to_owned(),
-        generation,
-        style_settings,
-        style,
-        activity: activity.clone(),
-        deliver: deliver.clone(),
-        next_id: 1,
-        current_id: None,
-        sent_ready: false,
-    };
+        addr,
+        cancel: Arc::clone(cancel),
+        state: Mutex::new(BridgeState {
+            generation,
+            style_settings,
+            style,
+            activity: activity.clone(),
+            deliver: deliver.clone(),
+            next_id: 1,
+            current_id: None,
+            sent_ready: false,
+        }),
+        fatal: Mutex::new(None),
+    });
 
-    let url = format!("http://127.0.0.1:{port}/?token={token}");
+    let url = format!("http://127.0.0.1:{}/?token={token}", addr.port());
     deliver(generation, Event::WebBridge(url));
 
+    let mut handles: Vec<JoinHandle<()>> = Vec::new();
+    let mut accept_err = None;
     while !cancel.load(Ordering::Acquire) {
         match listener.accept() {
             Ok((mut stream, _)) => {
-                let _ = stream.set_nonblocking(false);
-                let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
-                let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
-                if !handle_connection(&mut stream, &mut state, cancel.load(Ordering::Acquire))? {
+                if cancel.load(Ordering::Acquire) {
                     break;
                 }
+                let shared = Arc::clone(&shared);
+                if let Ok(handle) = std::thread::Builder::new()
+                    .name("nanatype-web-bridge-conn".into())
+                    .spawn(move || {
+                        let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+                        let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
+                        handle_connection_shared(&mut stream, &shared);
+                    })
+                {
+                    handles.retain(|h| !h.is_finished());
+                    handles.push(handle);
+                }
             }
-            Err(e) if e.kind() == ErrorKind::WouldBlock => {
-                std::thread::sleep(Duration::from_millis(40));
+            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+            Err(e) => {
+                accept_err = Some(Error::detail("speech-system-error", e));
+                break;
             }
-            Err(e) => return Err(Error::detail("speech-system-error", e)),
         }
     }
-    let _ = &state.language;
+    for handle in handles {
+        let _ = handle.join();
+    }
+    if let Some(err) = shared
+        .fatal
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take()
+    {
+        return Err(err);
+    }
+    if let Some(err) = accept_err {
+        return Err(err);
+    }
     Ok(())
 }
 
-fn handle_connection(
-    stream: &mut TcpStream,
-    state: &mut BridgeState,
-    cancelled: bool,
-) -> Result<bool> {
+fn wake_accept(addr: SocketAddr) {
+    let _ = TcpStream::connect_timeout(&addr, Duration::from_millis(50));
+}
+
+fn handle_connection_shared(stream: &mut TcpStream, shared: &BridgeShared) {
     let Ok((method, target, hdr_token, body)) = read_http_request(stream) else {
-        return Ok(true);
+        return;
     };
     let (path, query_token) = split_target(&target);
     let token = hdr_token.as_deref().or(query_token);
-    if token != Some(state.token.as_str()) {
+    if token != Some(shared.token.as_str()) {
         let _ = write_response(
             stream,
             "403 Forbidden",
             "text/plain; charset=utf-8",
             b"forbidden",
         );
-        return Ok(true);
+        return;
     }
 
+    let cancelled = shared.cancel.load(Ordering::Acquire);
     match (method.as_str(), path) {
         ("GET", "/") => {
             let _ = write_response(
                 stream,
                 "200 OK",
                 "text/html; charset=utf-8",
-                state.html.as_bytes(),
+                shared.html.as_bytes(),
             );
-            Ok(true)
         }
         ("GET", "/status") => {
             let payload = if cancelled {
@@ -278,34 +322,48 @@ fn handle_connection(
                 "application/json; charset=utf-8",
                 payload.as_bytes(),
             );
-            Ok(true)
         }
         ("POST", "/event") => match serde_json::from_slice::<WebEvent>(&body) {
-            Ok(ev) => match state.handle_event(ev) {
-                Ok(keep_running) => {
-                    let payload = if keep_running && !cancelled {
-                        r#"{"active":true}"#
-                    } else {
-                        r#"{"active":false}"#
-                    };
-                    let _ = write_response(
-                        stream,
-                        "200 OK",
-                        "application/json; charset=utf-8",
-                        payload.as_bytes(),
-                    );
-                    Ok(keep_running)
+            Ok(ev) => {
+                let res = shared
+                    .state
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .handle_event(ev);
+                match res {
+                    Ok(keep_running) => {
+                        let payload = if keep_running && !cancelled {
+                            r#"{"active":true}"#
+                        } else {
+                            r#"{"active":false}"#
+                        };
+                        let _ = write_response(
+                            stream,
+                            "200 OK",
+                            "application/json; charset=utf-8",
+                            payload.as_bytes(),
+                        );
+                        if !keep_running {
+                            shared.cancel.store(true, Ordering::Release);
+                            wake_accept(shared.addr);
+                        }
+                    }
+                    Err(err) => {
+                        let _ = write_response(
+                            stream,
+                            "200 OK",
+                            "application/json; charset=utf-8",
+                            br#"{"active":false}"#,
+                        );
+                        let mut fatal = shared.fatal.lock().unwrap_or_else(|e| e.into_inner());
+                        if fatal.is_none() {
+                            *fatal = Some(err);
+                        }
+                        shared.cancel.store(true, Ordering::Release);
+                        wake_accept(shared.addr);
+                    }
                 }
-                Err(err) => {
-                    let _ = write_response(
-                        stream,
-                        "200 OK",
-                        "application/json; charset=utf-8",
-                        br#"{"active":false}"#,
-                    );
-                    Err(err)
-                }
-            },
+            }
             Err(_) => {
                 let _ = write_response(
                     stream,
@@ -313,7 +371,6 @@ fn handle_connection(
                     "text/plain; charset=utf-8",
                     b"bad payload",
                 );
-                Ok(true)
             }
         },
         _ => {
@@ -323,7 +380,6 @@ fn handle_connection(
                 "text/plain; charset=utf-8",
                 b"not found",
             );
-            Ok(true)
         }
     }
 }
@@ -628,9 +684,6 @@ mod tests {
             ..Default::default()
         };
         let state = BridgeState {
-            token: "secret123".into(),
-            html: render_bridge_html("zh-CN"),
-            language: "zh-CN".into(),
             generation: 7,
             style_settings: SpeechStyleSettings::default(),
             style: Arc::new(RwLock::new(style)),
@@ -641,6 +694,21 @@ mod tests {
             sent_ready: false,
         };
         (state, rx)
+    }
+
+    fn test_shared(
+        addr: SocketAddr,
+    ) -> (Arc<BridgeShared>, crossbeam_channel::Receiver<(u64, Event)>) {
+        let (state, rx) = test_state();
+        let shared = Arc::new(BridgeShared {
+            token: "secret123".into(),
+            html: render_bridge_html("zh-CN"),
+            addr,
+            cancel: Arc::new(AtomicBool::new(false)),
+            state: Mutex::new(state),
+            fatal: Mutex::new(None),
+        });
+        (shared, rx)
     }
 
     #[test]
@@ -681,12 +749,15 @@ mod tests {
     fn http_rejects_bad_token_and_serves_valid_token() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
-        let (mut state, _rx) = test_state();
+        let (shared, _rx) = test_shared(addr);
 
-        let t = std::thread::spawn(move || {
-            for _ in 0..2 {
-                let (mut s, _) = listener.accept().unwrap();
-                handle_connection(&mut s, &mut state, false).unwrap();
+        let t = std::thread::spawn({
+            let shared = Arc::clone(&shared);
+            move || {
+                for _ in 0..2 {
+                    let (mut s, _) = listener.accept().unwrap();
+                    handle_connection_shared(&mut s, &shared);
+                }
             }
         });
 
@@ -706,6 +777,47 @@ mod tests {
         assert!(resp_good.contains("SpeechRecognition"));
 
         t.join().unwrap();
+    }
+
+    #[test]
+    fn blocking_accept_wakes_immediately_on_self_connect_stop() {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let activity = Arc::new(Mutex::new(Activity::default()));
+        let wake_slot = Arc::new(Mutex::new(None));
+        let style = Arc::new(RwLock::new(SpeechStyleProfile::default()));
+        let (tx, rx) = crossbeam_channel::unbounded();
+        let deliver: Deliver = Arc::new(move |g, ev| {
+            let _ = tx.send((g, ev));
+        });
+
+        let t = std::thread::spawn({
+            let cancel = Arc::clone(&cancel);
+            let activity = Arc::clone(&activity);
+            let wake_slot = Arc::clone(&wake_slot);
+            move || {
+                run(
+                    "en-US",
+                    SpeechStyleSettings::default(),
+                    style,
+                    1,
+                    &cancel,
+                    &activity,
+                    &wake_slot,
+                    &deliver,
+                )
+            }
+        });
+
+        let (_, ev) = rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert!(matches!(ev, Event::WebBridge(_)));
+
+        let started = Instant::now();
+        cancel.store(true, Ordering::Release);
+        let addr = wake_slot.lock().unwrap().expect("wake addr registered");
+        wake_accept(addr);
+        t.join().unwrap().unwrap();
+        assert!(started.elapsed() < Duration::from_secs(1));
+        assert!(wake_slot.lock().unwrap().is_none());
     }
 
     #[test]

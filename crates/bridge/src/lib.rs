@@ -1,4 +1,5 @@
-//! Expression and speaking events for other streaming tools.
+//! Expression and speaking events for other streaming tools, plus the
+//! obs-websocket 5.x bounding-box / caption client.
 //!
 //! * **VTube Studio**: a plugin client on the public API that turns on
 //!   expressions and presses hotkeys as `[expr=...]` and `[vts ...]` markers
@@ -8,6 +9,8 @@
 //!   for VNyan, Warudo, VSeeFace and anything else that speaks OSC.
 //! * **WebSocket broadcast**: a localhost server that pushes JSON events to
 //!   every connected client (browser sources, custom scripts).
+//! * **OBS** ([`obs`]): obs-websocket 5.x client for scene item bounds and
+//!   stream captions.
 //!
 //! Each sink runs on its own thread; [`BridgeHandle::emit`] never blocks.
 
@@ -15,6 +18,7 @@ mod avatar;
 pub mod diag;
 mod events;
 mod nanalive;
+pub mod obs;
 mod osc;
 mod vts;
 mod ws;
@@ -99,7 +103,7 @@ impl BridgeHandle {
     pub fn set_osc(&mut self, config: Option<OscConfig>) {
         match (&self.osc, config) {
             (Some(c), Some(cfg)) if c.config() == &cfg => {}
-            (_, Some(cfg)) => self.osc = osc::OscSender::start(cfg, self.status.clone()),
+            (_, Some(cfg)) => self.osc = Some(osc::OscSender::start(cfg, self.status.clone())),
             (_, None) => {
                 if self.osc.take().is_some() {
                     (self.status)(BridgeStatus::Off(Sink::Osc));

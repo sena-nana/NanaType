@@ -2,8 +2,8 @@ use std::net::TcpListener;
 use std::sync::mpsc;
 use std::time::Duration;
 
+use nanatype_net::ws::tungstenite::{self, Message};
 use serde_json::{Value, json};
-use tungstenite::Message;
 
 use crate::protocol::{HEARTBEAT_MESSAGE, Incoming, join_message, parse};
 use crate::*;

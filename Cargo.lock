@@ -3687,7 +3687,7 @@ dependencies = [
  "nanatype-lyrics",
  "nanatype-markup",
  "nanatype-model",
- "nanatype-obs",
+ "nanatype-net",
  "nanatype-playback",
  "nanatype-plugins",
  "nanatype-secrets",
@@ -3735,10 +3735,9 @@ version = "1.0.0-pre1"
 dependencies = [
  "nanatype-diag",
  "nanatype-model",
+ "nanatype-net",
  "ring",
- "rustls",
  "serde_json",
- "tungstenite",
  "url",
 ]
 
@@ -3746,14 +3745,16 @@ dependencies = [
 name = "nanatype-bridge"
 version = "1.0.0-pre1"
 dependencies = [
+ "base64 0.22.1",
  "crossbeam-channel",
  "nanatype-diag",
  "nanatype-model",
+ "nanatype-net",
  "rmp-serde",
  "rosc",
  "serde",
  "serde_json",
- "tungstenite",
+ "sha2 0.10.9",
 ]
 
 [[package]]
@@ -3783,7 +3784,9 @@ version = "1.0.0-pre1"
 dependencies = [
  "blake3",
  "crossbeam-channel",
+ "image",
  "nanatype-diag",
+ "nanatype-model",
  "nanatype-settings",
  "serde",
  "serde_json",
@@ -3809,21 +3812,22 @@ dependencies = [
  "proptest",
  "serde",
  "serde_json",
- "tungstenite",
  "unicode-segmentation",
 ]
 
 [[package]]
-name = "nanatype-obs"
+name = "nanatype-net"
 version = "1.0.0-pre1"
 dependencies = [
- "base64 0.22.1",
- "crossbeam-channel",
- "nanatype-diag",
  "nanatype-model",
- "serde_json",
+ "ring",
+ "rustls",
  "sha2 0.10.9",
+ "tempfile",
  "tungstenite",
+ "ureq 3.4.2",
+ "url",
+ "windows",
 ]
 
 [[package]]
@@ -3880,6 +3884,7 @@ dependencies = [
  "getrandom 0.4.3",
  "nanatype-diag",
  "nanatype-model",
+ "nanatype-net",
  "nanatype-settings",
  "rubato",
  "serde",
@@ -3971,9 +3976,9 @@ dependencies = [
  "getrandom 0.4.3",
  "nanatype-diag",
  "nanatype-model",
+ "nanatype-net",
  "nanatype-secrets",
  "serde_json",
- "tungstenite",
  "ureq 3.4.2",
  "url",
 ]
@@ -3987,6 +3992,7 @@ dependencies = [
  "getrandom 0.4.3",
  "nanatype-diag",
  "nanatype-model",
+ "nanatype-net",
  "semver",
  "serde",
  "serde_json",

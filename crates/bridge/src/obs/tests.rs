@@ -3,13 +3,14 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
+use nanatype_net::ws::tungstenite;
 use serde_json::{Value, json};
 use tungstenite::Message;
 use tungstenite::protocol::CloseFrame;
 use tungstenite::protocol::frame::coding::CloseCode;
 
-use crate::protocol::{self, Incoming};
-use crate::{ObsConfig, ObsEvent, ObsHandle, ObsStatus, ObsUpdate};
+use super::protocol::{self, Incoming};
+use super::{ObsConfig, ObsEvent, ObsHandle, ObsStatus, ObsUpdate};
 
 #[test]
 fn auth_matches_the_protocol_documents_example() {

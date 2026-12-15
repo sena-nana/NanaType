@@ -8,11 +8,11 @@ description = "Twitch live chat over IRC and sending through the Helix API"
 
 [dependencies]
 nanatype-diag.workspace = true
-nanatype-model = { workspace = true, features = ["ws"] }
+nanatype-model.workspace = true
+nanatype-net.workspace = true
 nanatype-secrets.workspace = true
 serde_json.workspace = true
 crossbeam-channel.workspace = true
 ureq.workspace = true
-tungstenite = { workspace = true, features = ["handshake", "rustls-tls-webpki-roots"] }
 url.workspace = true
 getrandom.workspace = true

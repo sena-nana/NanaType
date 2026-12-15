@@ -230,13 +230,25 @@ pub struct ParsedLyrics {
 }
 
 pub const MAX_ARTWORK_BYTES: usize = 4 * 1024 * 1024;
+pub const COVER_SHADER_MAX_SIDE: u32 = 512;
+const COVER_DECODE_MAX_SIDE: u32 = 4096;
+const COVER_DECODE_MAX_ALLOC: u64 = 64 * 1024 * 1024;
 
-/// Decoded/raw album cover art bytes with content hash and MIME type.
+/// Bounded RGBA8 cover texture pre-decoded off the UI thread for shader sampling.
+#[derive(Debug, Clone)]
+pub struct DecodedCoverTexture {
+    pub size: [u32; 2],
+    pub bytes: Arc<[u8]>,
+}
+
+/// Decoded/raw album cover art bytes with content hash, MIME type, accent, and shader texture.
 #[derive(Debug, Clone)]
 pub struct MediaArtwork {
     pub hash: String,
     pub mime: String,
     pub bytes: Arc<[u8]>,
+    pub accent: Option<nanatype_model::Rgba8>,
+    pub texture: Option<DecodedCoverTexture>,
 }
 
 impl PartialEq for MediaArtwork {
@@ -248,18 +260,110 @@ impl PartialEq for MediaArtwork {
 impl Eq for MediaArtwork {}
 
 impl MediaArtwork {
-    /// Sniff image format (PNG, JPEG, WebP, GIF) and construct a hashed artwork payload.
+    /// Sniff image format (PNG, JPEG, WebP, GIF) and pre-decode accent + shader texture once.
     pub fn from_bytes(bytes: Vec<u8>) -> Option<Self> {
         if bytes.is_empty() || bytes.len() > MAX_ARTWORK_BYTES {
             return None;
         }
         let mime = sniff_image_mime(&bytes)?;
         let hash = blake3::hash(&bytes).to_hex()[..32].to_owned();
+        let (accent, texture) = decode_cover_accent_and_texture(&bytes, COVER_SHADER_MAX_SIDE);
         Some(Self {
             hash,
             mime: mime.to_owned(),
             bytes: Arc::from(bytes),
+            accent,
+            texture,
         })
+    }
+}
+
+fn decode_cover_accent_and_texture(
+    bytes: &[u8],
+    max_side: u32,
+) -> (Option<nanatype_model::Rgba8>, Option<DecodedCoverTexture>) {
+    let Ok(mut reader) = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format()
+    else {
+        return (None, None);
+    };
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(COVER_DECODE_MAX_SIDE);
+    limits.max_image_height = Some(COVER_DECODE_MAX_SIDE);
+    limits.max_alloc = Some(COVER_DECODE_MAX_ALLOC);
+    reader.limits(limits);
+    let Ok(img) = reader.decode() else {
+        return (None, None);
+    };
+
+    let accent = extract_dominant_accent_from_image(&img);
+
+    let (w, h) = (img.width(), img.height());
+    let resized = if w > max_side || h > max_side {
+        img.resize(max_side, max_side, image::imageops::FilterType::Triangle)
+    } else {
+        img
+    };
+    let rgba = resized.to_rgba8();
+    let (rw, rh) = rgba.dimensions();
+    let texture = (rw > 0 && rh > 0).then(|| DecodedCoverTexture {
+        size: [rw, rh],
+        bytes: Arc::from(rgba.into_raw()),
+    });
+
+    (accent, texture)
+}
+
+fn extract_dominant_accent_from_image(img: &image::DynamicImage) -> Option<nanatype_model::Rgba8> {
+    let small = img
+        .resize_exact(24, 24, image::imageops::FilterType::Triangle)
+        .to_rgba8();
+    let mut best_score = 0.0f32;
+    let mut best_rgb = None;
+    let mut sum_r = 0u64;
+    let mut sum_g = 0u64;
+    let mut sum_b = 0u64;
+    let mut count = 0u64;
+
+    for px in small.pixels() {
+        let [r, g, b, a] = px.0;
+        if a < 128 {
+            continue;
+        }
+        sum_r += u64::from(r);
+        sum_g += u64::from(g);
+        sum_b += u64::from(b);
+        count += 1;
+
+        let rf = f32::from(r) / 255.0;
+        let gf = f32::from(g) / 255.0;
+        let bf = f32::from(b) / 255.0;
+        let max = rf.max(gf).max(bf);
+        let min = rf.min(gf).min(bf);
+        let delta = max - min;
+        if delta < 0.08 {
+            continue;
+        }
+        let sat = if max > 0.0 { delta / max } else { 0.0 };
+        let lum = 0.2126 * rf + 0.7152 * gf + 0.0722 * bf;
+        if !(0.08..=0.92).contains(&lum) {
+            continue;
+        }
+        let mid_bias = 1.0 - (lum - 0.5).abs() * 1.4;
+        let score = sat * sat * mid_bias.max(0.1);
+        if score > best_score {
+            best_score = score;
+            best_rgb = Some(nanatype_model::Rgba8::rgb(r, g, b));
+        }
+    }
+
+    if let Some(best) = best_rgb {
+        Some(best)
+    } else {
+        Some(nanatype_model::Rgba8::rgb(
+            sum_r.checked_div(count)? as u8,
+            sum_g.checked_div(count)? as u8,
+            sum_b.checked_div(count)? as u8,
+        ))
     }
 }
 
@@ -612,5 +716,21 @@ mod tests {
             resolve_timeline(&snap, 108_000, 5_000),
             Some(TimelinePosition::Line { index: 1, .. })
         ));
+    }
+
+    #[test]
+    fn media_artwork_predecodes_accent_and_bounded_texture_in_one_pass() {
+        let img = image::RgbaImage::from_pixel(600, 300, image::Rgba([220, 40, 40, 255]));
+        let mut png = Vec::new();
+        image::DynamicImage::ImageRgba8(img)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+
+        let art = MediaArtwork::from_bytes(png).expect("valid png");
+        assert_eq!(art.mime, "image/png");
+        assert_eq!(art.accent, Some(nanatype_model::Rgba8::rgb(220, 40, 40)));
+        let tex = art.texture.expect("decoded texture");
+        assert_eq!(tex.size, [512, 256]);
+        assert_eq!(tex.bytes.len(), 512 * 256 * 4);
     }
 }

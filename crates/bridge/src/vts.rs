@@ -4,16 +4,15 @@
 //! it: message names, the plugin token popup, hotkeys of the current model
 //! and parameter injection.
 
-use std::net::TcpStream;
-
 use nanatype_model::LinkFault;
+use nanatype_net::ws::Message;
 use serde::Serialize;
 use serde_json::{Value, json};
-use tungstenite::{Message, WebSocket};
 
 use crate::Sink;
 use crate::avatar::{
-    AvatarHotkey, Call, Hold, PLUGIN_DEVELOPER, PLUGIN_NAME, Protocol, Reply, connect_local_ws,
+    AvatarHotkey, AvatarSocket, Call, Hold, PLUGIN_DEVELOPER, PLUGIN_NAME, Protocol, Reply,
+    connect_local_ws,
 };
 
 const API_NAME: &str = "VTubeStudioPublicAPI";
@@ -35,7 +34,7 @@ impl Protocol for Vts {
     const SINK: Sink = Sink::Vts;
     const THREAD: &'static str = "nanatype-vts";
 
-    fn connect(port: u16) -> Result<WebSocket<TcpStream>, LinkFault> {
+    fn connect(port: u16) -> Result<AvatarSocket, LinkFault> {
         connect_local_ws(port, None)
     }
 

@@ -204,7 +204,7 @@ fn engine(audio: Option<nanatype_audio::AudioHandle>, wake: Sender<()>) -> Optio
     #[cfg(target_os = "macos")]
     return Some(Box::new(macos::Mac::new(wake)));
     #[cfg(windows)]
-    return onecore::System::new(audio).map(|e| Box::new(e) as Box<dyn Engine>);
+    return onecore::System::new(audio, wake).map(|e| Box::new(e) as Box<dyn Engine>);
     #[cfg(not(any(target_os = "macos", windows)))]
     None
 }

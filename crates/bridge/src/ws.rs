@@ -9,7 +9,8 @@ use std::time::Duration;
 
 use crossbeam_channel::{Receiver, Sender, after, never, select, unbounded};
 use nanatype_model::LinkFault;
-use tungstenite::{Message, WebSocket};
+use nanatype_net::AdaptiveIdle;
+use nanatype_net::ws::{Message, WebSocket, tungstenite, ws_idle};
 
 use crate::{BridgeEvent, BridgeStatus, Sink, StatusFn};
 
@@ -107,7 +108,7 @@ fn run(
     status(BridgeStatus::Connected(Sink::WebSocket));
     let mut clients: Vec<WebSocket<TcpStream>> = Vec::new();
     let mut reported = usize::MAX;
-    let mut poll_wait = CLIENT_POLL_MIN;
+    let mut poll_idle = AdaptiveIdle::new(CLIENT_POLL_MIN, CLIENT_POLL_MAX);
     loop {
         if clients.len() != reported {
             reported = clients.len();
@@ -116,7 +117,7 @@ fn run(
         let timer = if clients.is_empty() {
             never()
         } else {
-            after(poll_wait)
+            after(poll_idle.current())
         };
         select! {
             recv(stop) -> _ => {
@@ -131,7 +132,7 @@ fn run(
                     while let Ok(ws) = client_rx.try_recv() {
                         clients.push(ws);
                     }
-                    poll_wait = CLIENT_POLL_MIN;
+                    poll_idle.reset();
                 }
                 Err(_) => return,
             },
@@ -148,7 +149,7 @@ fn run(
                             .iter()
                             .all(|m| c.send(Message::text(m.clone())).is_ok())
                     });
-                    poll_wait = CLIENT_POLL_MIN;
+                    poll_idle.reset();
                 }
                 Err(_) => return,
             },
@@ -162,13 +163,13 @@ fn run(
                 saw_frame = true;
                 true
             }
-            Err(e) if nanatype_model::ws_idle(&e) => true,
+            Err(e) if ws_idle(&e) => true,
             Err(_) => false,
         });
         if saw_frame {
-            poll_wait = CLIENT_POLL_MIN;
+            poll_idle.reset();
         } else {
-            poll_wait = (poll_wait * 2).min(CLIENT_POLL_MAX);
+            poll_idle.backoff();
         }
     }
 }

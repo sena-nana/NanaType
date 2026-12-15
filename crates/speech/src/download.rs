@@ -13,6 +13,8 @@ use std::time::{Duration, Instant};
 
 use bzip2::read::BzDecoder;
 use crossbeam_channel::{after, bounded, select};
+use nanatype_net::mirror::verify_file_sha256;
+use nanatype_net::proxy::{NetworkProxy, resolve_network_proxy};
 use nanatype_settings::{SpeechDownloadSource, SpeechModelPreset};
 use tar::Archive;
 
@@ -105,18 +107,6 @@ impl DownloadProgress {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum ProxyInput {
-    Transport(String),
-    MirrorPrefix(String),
-}
-
-#[derive(Debug, Clone)]
-struct NetworkConfig {
-    transport_proxy: Option<ureq::Proxy>,
-    custom_mirror_prefix: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
 struct Candidate {
     label: String,
     url: String,
@@ -143,7 +133,7 @@ pub fn ensure_preset_downloaded(
         return Err(Error::key("speech-download-cancelled"));
     }
 
-    let net = resolve_network_config(opts);
+    let net = resolve_network_proxy(&[&opts.proxy_or_mirror, &opts.fallback_proxy]);
     let tmp_root = catalog::models_root(data_dir).join(".tmp");
     std::fs::create_dir_all(&tmp_root).map_err(|e| Error::detail("speech-download-failed", e))?;
 
@@ -202,6 +192,10 @@ pub fn ensure_preset_downloaded(
     if cancel.load(Ordering::Acquire) {
         return Err(Error::key("speech-download-cancelled"));
     }
+    if let Err(err) = verify_downloaded_archive(&archive_part, preset) {
+        let _ = std::fs::remove_file(&archive_part);
+        return Err(err);
+    }
     on_progress(DownloadProgress {
         preset,
         stage: DownloadStage::Extracting,
@@ -256,9 +250,27 @@ fn validate_downloaded_vad_file(path: &Path) -> Result<()> {
     let n = f
         .read(&mut head)
         .map_err(|_| Error::key("speech-model-invalid"))?;
+    drop(f);
     if looks_like_html(&head[..n]) {
         let _ = std::fs::remove_file(path);
         return Err(Error::key("speech-model-invalid"));
+    }
+    if !verify_file_sha256(
+        path,
+        catalog::SILERO_VAD_SHA256,
+        Some(catalog::SILERO_VAD_ESTIMATED_BYTES),
+    ) {
+        let _ = std::fs::remove_file(path);
+        return Err(Error::detail("speech-download-failed", "checksum mismatch"));
+    }
+    Ok(())
+}
+
+fn verify_downloaded_archive(path: &Path, preset: SpeechModelPreset) -> Result<()> {
+    let expected_sha256 = catalog::preset_sha256(preset);
+    let expected_size = catalog::preset_estimated_bytes(preset);
+    if !verify_file_sha256(path, expected_sha256, Some(expected_size)) {
+        return Err(Error::detail("speech-download-failed", "checksum mismatch"));
     }
     Ok(())
 }
@@ -302,206 +314,10 @@ fn install_archive_internal(
     res
 }
 
-fn resolve_network_config(opts: &DownloadOptions) -> NetworkConfig {
-    for raw in [&opts.proxy_or_mirror, &opts.fallback_proxy] {
-        if let Some(input) = classify_proxy_or_mirror(raw) {
-            match input {
-                ProxyInput::MirrorPrefix(prefix) => {
-                    return NetworkConfig {
-                        transport_proxy: None,
-                        custom_mirror_prefix: Some(prefix),
-                    };
-                }
-                ProxyInput::Transport(url) => {
-                    if let Ok(proxy) = ureq::Proxy::new(&url) {
-                        return NetworkConfig {
-                            transport_proxy: Some(proxy),
-                            custom_mirror_prefix: None,
-                        };
-                    }
-                }
-            }
-        }
-    }
-
-    if let Some(env_proxy) = ureq::Proxy::try_from_env() {
-        return NetworkConfig {
-            transport_proxy: Some(env_proxy),
-            custom_mirror_prefix: None,
-        };
-    }
-
-    #[cfg(windows)]
-    if let Some(sys_url) = detect_windows_system_proxy()
-        && let Ok(proxy) = ureq::Proxy::new(&sys_url)
-    {
-        return NetworkConfig {
-            transport_proxy: Some(proxy),
-            custom_mirror_prefix: None,
-        };
-    }
-
-    NetworkConfig {
-        transport_proxy: None,
-        custom_mirror_prefix: None,
-    }
-}
-
-fn classify_proxy_or_mirror(raw: &str) -> Option<ProxyInput> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    let lower = trimmed.to_ascii_lowercase();
-    if lower.starts_with("socks5://")
-        || lower.starts_with("socks5h://")
-        || lower.starts_with("socks4://")
-        || lower.starts_with("socks4a://")
-        || lower.starts_with("socks://")
-        || lower.starts_with("http://")
-    {
-        return Some(ProxyInput::Transport(trimmed.to_owned()));
-    }
-    if lower.starts_with("https://") {
-        let rest = &trimmed[8..];
-        let authority = rest.split('/').next().unwrap_or("");
-        let has_port = authority
-            .rsplit_once(':')
-            .is_some_and(|(_, p)| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
-        if !trimmed.ends_with('/') && (authority.contains('@') || has_port) {
-            return Some(ProxyInput::Transport(trimmed.to_owned()));
-        }
-        let prefix = if trimmed.ends_with('/') {
-            trimmed.to_owned()
-        } else {
-            format!("{trimmed}/")
-        };
-        return Some(ProxyInput::MirrorPrefix(prefix));
-    }
-    if !trimmed.contains("://") {
-        return Some(ProxyInput::Transport(format!("http://{trimmed}")));
-    }
-    None
-}
-
-fn parse_windows_proxy_server(raw: &str) -> Option<String> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    if !trimmed.contains('=') {
-        return match classify_proxy_or_mirror(trimmed)? {
-            ProxyInput::Transport(url) => Some(url),
-            ProxyInput::MirrorPrefix(_) => None,
-        };
-    }
-    let mut http = None;
-    let mut https = None;
-    let mut socks = None;
-    for part in trimmed.split(';') {
-        let Some((k, v)) = part.split_once('=') else {
-            continue;
-        };
-        let val = v.trim();
-        if val.is_empty() {
-            continue;
-        }
-        match k.trim().to_ascii_lowercase().as_str() {
-            "https" => https = Some(val),
-            "http" => http = Some(val),
-            "socks" => socks = Some(val),
-            _ => {}
-        }
-    }
-    if let Some(addr) = https.or(http) {
-        if addr.contains("://") {
-            Some(addr.to_owned())
-        } else {
-            Some(format!("http://{addr}"))
-        }
-    } else if let Some(addr) = socks {
-        if addr.contains("://") {
-            Some(addr.to_owned())
-        } else {
-            Some(format!("socks5://{addr}"))
-        }
-    } else {
-        None
-    }
-}
-
-#[cfg(windows)]
-fn detect_windows_system_proxy() -> Option<String> {
-    use windows::Win32::Foundation::ERROR_SUCCESS;
-    use windows::Win32::System::Registry::{
-        HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegGetValueW,
-    };
-    use windows::core::PCWSTR;
-
-    fn utf16_z(s: &str) -> Vec<u16> {
-        s.encode_utf16().chain(std::iter::once(0)).collect()
-    }
-
-    let subkey = utf16_z("Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings");
-    let enable_name = utf16_z("ProxyEnable");
-    let mut enabled: u32 = 0;
-    let mut enabled_len = std::mem::size_of::<u32>() as u32;
-    let rc = unsafe {
-        RegGetValueW(
-            HKEY_CURRENT_USER,
-            PCWSTR(subkey.as_ptr()),
-            PCWSTR(enable_name.as_ptr()),
-            RRF_RT_REG_DWORD,
-            None,
-            Some((&raw mut enabled).cast()),
-            Some(&raw mut enabled_len),
-        )
-    };
-    if rc != ERROR_SUCCESS || enabled == 0 {
-        return None;
-    }
-
-    let server_name = utf16_z("ProxyServer");
-    let mut byte_len: u32 = 0;
-    let rc_size = unsafe {
-        RegGetValueW(
-            HKEY_CURRENT_USER,
-            PCWSTR(subkey.as_ptr()),
-            PCWSTR(server_name.as_ptr()),
-            RRF_RT_REG_SZ,
-            None,
-            None,
-            Some(&raw mut byte_len),
-        )
-    };
-    if rc_size != ERROR_SUCCESS || byte_len == 0 || byte_len > 4096 {
-        return None;
-    }
-    let word_len = (byte_len as usize).div_ceil(2);
-    let mut buf = vec![0u16; word_len];
-    let rc_val = unsafe {
-        RegGetValueW(
-            HKEY_CURRENT_USER,
-            PCWSTR(subkey.as_ptr()),
-            PCWSTR(server_name.as_ptr()),
-            RRF_RT_REG_SZ,
-            None,
-            Some(buf.as_mut_ptr().cast()),
-            Some(&raw mut byte_len),
-        )
-    };
-    if rc_val != ERROR_SUCCESS {
-        return None;
-    }
-    let nul = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
-    let server = String::from_utf16_lossy(&buf[..nul]);
-    parse_windows_proxy_server(&server)
-}
-
 fn build_candidates(
     mirrors: &AssetMirrors,
     source: SpeechDownloadSource,
-    net: &NetworkConfig,
+    net: &NetworkProxy,
 ) -> Vec<Candidate> {
     let mut out = Vec::new();
     let push_unique = |list: &mut Vec<Candidate>, cand: Candidate| {
@@ -593,8 +409,21 @@ fn build_agent(proxy: Option<&ureq::Proxy>, timeout_recv: Duration) -> ureq::Age
         .into()
 }
 
+fn build_probe_agent(proxy: Option<&ureq::Proxy>) -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .timeout_global(Some(PROBE_TIMEOUT))
+        .timeout_connect(Some(PROBE_TIMEOUT))
+        .timeout_recv_response(Some(PROBE_TIMEOUT))
+        .http_status_as_error(false)
+        .proxy(proxy.cloned())
+        .user_agent(concat!("NanaType/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .into()
+}
+
 fn probe_candidates(
     candidates: Vec<Candidate>,
+    net: &NetworkProxy,
     preset: SpeechModelPreset,
     estimated_bytes: u64,
     cancel: &Arc<AtomicBool>,
@@ -612,34 +441,45 @@ fn probe_candidates(
         source_label: String::new(),
     });
 
-    let probe_agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_connect(Some(PROBE_TIMEOUT))
-        .timeout_recv_response(Some(PROBE_TIMEOUT))
-        .http_status_as_error(false)
-        .proxy(None)
-        .user_agent(concat!("NanaType/", env!("CARGO_PKG_VERSION")))
-        .build()
-        .into();
+    let direct_probe = build_probe_agent(None);
+    let proxy_probe = net
+        .transport_proxy
+        .as_ref()
+        .map(|p| build_probe_agent(Some(p)));
 
     let count = candidates.len();
     let (tx, rx) = bounded::<(usize, Duration)>(count);
+    let mut handles = Vec::with_capacity(count);
     for (idx, cand) in candidates.iter().enumerate() {
         let tx = tx.clone();
-        let agent = probe_agent.clone();
+        let agent = if cand.via_proxy {
+            proxy_probe.as_ref().unwrap_or(&direct_probe).clone()
+        } else {
+            direct_probe.clone()
+        };
         let url = cand.url.clone();
-        std::thread::spawn(move || {
-            let started = Instant::now();
-            if let Ok(resp) = agent.get(&url).header("Range", "bytes=0-0").call() {
-                let code = resp.status().as_u16();
-                if (code == 200 || code == 206) && !is_html_content_type(&resp) {
-                    let mut one = [0u8; 1];
-                    let mut r = resp.into_body().into_reader();
-                    if r.read(&mut one).is_ok() {
-                        let _ = tx.send((idx, started.elapsed()));
+        let cancel_flag = Arc::clone(cancel);
+        if let Ok(handle) = std::thread::Builder::new()
+            .name(format!("nanatype-speech-probe-{idx}"))
+            .spawn(move || {
+                if cancel_flag.load(Ordering::Acquire) {
+                    return;
+                }
+                let started = Instant::now();
+                if let Ok(resp) = agent.get(&url).header("Range", "bytes=0-0").call() {
+                    let code = resp.status().as_u16();
+                    if (code == 200 || code == 206) && !is_html_content_type(&resp) {
+                        let mut one = [0u8; 1];
+                        let mut r = resp.into_body().into_reader();
+                        if r.read(&mut one).is_ok() {
+                            let _ = tx.send((idx, started.elapsed()));
+                        }
                     }
                 }
-            }
-        });
+            })
+        {
+            handles.push(handle);
+        }
     }
     drop(tx);
 
@@ -665,6 +505,10 @@ fn probe_candidates(
         }
     }
 
+    for handle in handles {
+        let _ = handle.join();
+    }
+
     ranked.sort_by_key(|&(_, elapsed)| elapsed);
     let mut ordered = Vec::with_capacity(count);
     let mut seen = vec![false; count];
@@ -686,7 +530,7 @@ fn probe_candidates(
 fn download_with_candidates(
     mirrors: &AssetMirrors,
     source: SpeechDownloadSource,
-    net: &NetworkConfig,
+    net: &NetworkProxy,
     dest_part: &Path,
     estimated_bytes: u64,
     preset: SpeechModelPreset,
@@ -694,11 +538,15 @@ fn download_with_candidates(
     on_progress: &impl Fn(DownloadProgress),
 ) -> Result<()> {
     let mut candidates = build_candidates(mirrors, source, net);
-    if source == SpeechDownloadSource::Auto
-        && net.transport_proxy.is_none()
-        && net.custom_mirror_prefix.is_none()
-    {
-        candidates = probe_candidates(candidates, preset, estimated_bytes, cancel, on_progress);
+    if source == SpeechDownloadSource::Auto && net.custom_mirror_prefix.is_none() {
+        candidates = probe_candidates(
+            candidates,
+            net,
+            preset,
+            estimated_bytes,
+            cancel,
+            on_progress,
+        );
     }
 
     let direct_agent = build_agent(None, RECV_TIMEOUT);
@@ -1115,49 +963,6 @@ mod tests {
     }
 
     #[test]
-    fn classifies_proxies_mirrors_and_windows_proxy_strings() {
-        assert_eq!(
-            classify_proxy_or_mirror("socks5://127.0.0.1:7890"),
-            Some(ProxyInput::Transport("socks5://127.0.0.1:7890".into()))
-        );
-        assert_eq!(
-            classify_proxy_or_mirror("http://user:pw@127.0.0.1:8080"),
-            Some(ProxyInput::Transport(
-                "http://user:pw@127.0.0.1:8080".into()
-            ))
-        );
-        assert_eq!(
-            classify_proxy_or_mirror("127.0.0.1:7890"),
-            Some(ProxyInput::Transport("http://127.0.0.1:7890".into()))
-        );
-        assert_eq!(
-            classify_proxy_or_mirror("https://gh-proxy.com/"),
-            Some(ProxyInput::MirrorPrefix("https://gh-proxy.com/".into()))
-        );
-        assert_eq!(
-            classify_proxy_or_mirror("https://ghfast.top"),
-            Some(ProxyInput::MirrorPrefix("https://ghfast.top/".into()))
-        );
-        assert_eq!(
-            classify_proxy_or_mirror("https://127.0.0.1:8443"),
-            Some(ProxyInput::Transport("https://127.0.0.1:8443".into()))
-        );
-
-        assert_eq!(
-            parse_windows_proxy_server("127.0.0.1:7890").as_deref(),
-            Some("http://127.0.0.1:7890")
-        );
-        assert_eq!(
-            parse_windows_proxy_server("http=127.0.0.1:7890;https=127.0.0.1:7891").as_deref(),
-            Some("http://127.0.0.1:7891")
-        );
-        assert_eq!(
-            parse_windows_proxy_server("socks=127.0.0.1:1080").as_deref(),
-            Some("socks5://127.0.0.1:1080")
-        );
-    }
-
-    #[test]
     fn parses_content_range_headers_and_orders_candidates() {
         assert_eq!(
             parse_content_range("bytes 1024-2047/4096"),
@@ -1170,7 +975,7 @@ mod tests {
         let direct = build_candidates(
             &mirrors,
             SpeechDownloadSource::Direct,
-            &NetworkConfig {
+            &NetworkProxy {
                 transport_proxy: None,
                 custom_mirror_prefix: None,
             },
@@ -1180,7 +985,7 @@ mod tests {
         let china = build_candidates(
             &mirrors,
             SpeechDownloadSource::ChinaMirror,
-            &NetworkConfig {
+            &NetworkProxy {
                 transport_proxy: None,
                 custom_mirror_prefix: None,
             },
@@ -1190,7 +995,7 @@ mod tests {
         let custom = build_candidates(
             &mirrors,
             SpeechDownloadSource::Auto,
-            &NetworkConfig {
+            &NetworkProxy {
                 transport_proxy: None,
                 custom_mirror_prefix: Some("https://mirror.example.com/".into()),
             },
@@ -1201,6 +1006,95 @@ mod tests {
                 .url
                 .starts_with("https://mirror.example.com/https://github.com/")
         );
+    }
+
+    #[test]
+    fn rejects_corrupted_archives_and_vad_before_extraction() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bad_archive = tmp.path().join("bad.tar.bz2");
+        std::fs::write(&bad_archive, b"corrupt archive bytes").unwrap();
+        let err =
+            verify_downloaded_archive(&bad_archive, SpeechModelPreset::SenseVoiceInt8).unwrap_err();
+        assert_eq!(err.key, "speech-download-failed");
+        assert!(err.detail.contains("checksum mismatch"));
+
+        let bad_vad = tmp.path().join("silero_vad.onnx");
+        std::fs::write(&bad_vad, vec![0x41u8; 150_000]).unwrap();
+        let err = validate_downloaded_vad_file(&bad_vad).unwrap_err();
+        assert_eq!(err.key, "speech-download-failed");
+        assert!(!bad_vad.exists());
+    }
+
+    #[test]
+    fn probe_candidates_respects_via_proxy_and_joins_threads() {
+        use std::io::{Read as _, Write as _};
+        use std::net::TcpListener;
+
+        let proxy_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let proxy_addr = proxy_listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = proxy_listener.accept().unwrap();
+            let read_http_head = |s: &mut std::net::TcpStream| {
+                let mut buf = Vec::new();
+                let mut chunk = [0u8; 512];
+                while !buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                    let n = s.read(&mut chunk).unwrap();
+                    assert!(n > 0, "unexpected EOF reading proxy request");
+                    buf.extend_from_slice(&chunk[..n]);
+                }
+                String::from_utf8_lossy(&buf).into_owned()
+            };
+            let connect_head = read_http_head(&mut stream);
+            assert!(
+                connect_head.starts_with("CONNECT github.invalid:80 "),
+                "unexpected CONNECT request: {connect_head:?}"
+            );
+            stream
+                .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+                .unwrap();
+            let get_head = read_http_head(&mut stream);
+            assert!(
+                get_head.starts_with("GET /model.tar.bz2 "),
+                "unexpected tunneled GET request: {get_head:?}"
+            );
+            stream
+                .write_all(
+                    b"HTTP/1.1 206 Partial Content\r\nContent-Length: 1\r\nConnection: close\r\n\r\nx",
+                )
+                .unwrap();
+        });
+
+        let dead = TcpListener::bind("127.0.0.1:0").unwrap();
+        let dead_port = dead.local_addr().unwrap().port();
+        drop(dead);
+
+        let net = NetworkProxy {
+            transport_proxy: Some(ureq::Proxy::new(&format!("http://{proxy_addr}")).unwrap()),
+            custom_mirror_prefix: None,
+        };
+        let candidates = vec![
+            Candidate {
+                label: "DeadDirect".into(),
+                url: format!("http://127.0.0.1:{dead_port}/model.tar.bz2"),
+                via_proxy: false,
+            },
+            Candidate {
+                label: "Proxy".into(),
+                url: "http://github.invalid/model.tar.bz2".into(),
+                via_proxy: true,
+            },
+        ];
+        let cancel = Arc::new(AtomicBool::new(false));
+        let ordered = probe_candidates(
+            candidates,
+            &net,
+            SpeechModelPreset::SenseVoiceInt8,
+            100,
+            &cancel,
+            &|_| {},
+        );
+        assert_eq!(ordered[0].label, "Proxy");
+        server.join().unwrap();
     }
 
     #[test]

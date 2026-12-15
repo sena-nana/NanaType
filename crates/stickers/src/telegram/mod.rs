@@ -21,7 +21,7 @@ use std::{
     future::Future,
     path::{Path, PathBuf},
     sync::{
-        Arc,
+        Arc, Mutex, OnceLock,
         atomic::{AtomicBool, Ordering},
     },
     time::Duration,
@@ -75,60 +75,77 @@ pub enum Event {
     Downloaded(PathBuf),
 }
 
+type PostEvent = Box<dyn Fn(Event) + Send + 'static>;
+
 pub struct Service {
-    tx: mpsc::UnboundedSender<Command>,
+    init: Mutex<Option<(PathBuf, PostEvent)>>,
+    tx: OnceLock<mpsc::UnboundedSender<Command>>,
     cancelled: Arc<AtomicBool>,
 }
 
 impl Service {
     pub fn new(data: PathBuf, post: impl Fn(Event) + Send + 'static) -> Self {
-        let (tx, mut rx) = mpsc::unbounded_channel();
-        let cancelled = Arc::new(AtomicBool::new(false));
-        let flag = cancelled.clone();
-        std::thread::Builder::new()
-            .name("nanatype-telegram".into())
-            .spawn(move || {
-                let runtime = tokio::runtime::Builder::new_current_thread()
-                    .enable_all()
-                    .build();
-                let Ok(runtime) = runtime else {
-                    post(Event::State(State {
-                        error: Some("Cannot start Telegram worker".into()),
-                        ..Default::default()
-                    }));
-                    return;
-                };
-                runtime.block_on(async move {
-                    let mut worker = Worker {
-                        data,
-                        connection: None,
-                        login: None,
-                        password: None,
-                        state: Default::default(),
-                    };
-                    while let Some(command) = rx.recv().await {
-                        worker.state.busy = true;
-                        worker.state.error = None;
-                        post(Event::State(worker.state.clone()));
-                        if let Err(error) = worker.handle(command, &flag, &post).await {
-                            worker.state.error = Some(error);
-                        }
-                        worker.state.busy = false;
-                        worker.state.progress = None;
-                        post(Event::State(worker.state.clone()));
-                    }
-                });
-            })
-            .expect("spawn Telegram worker");
-        Self { tx, cancelled }
+        Self {
+            init: Mutex::new(Some((data, Box::new(post)))),
+            tx: OnceLock::new(),
+            cancelled: Arc::new(AtomicBool::new(false)),
+        }
     }
+
+    fn sender(&self) -> &mpsc::UnboundedSender<Command> {
+        self.tx.get_or_init(|| {
+            let (tx, mut rx) = mpsc::unbounded_channel();
+            let Some((data, post)) = self.init.lock().unwrap_or_else(|e| e.into_inner()).take()
+            else {
+                return tx;
+            };
+            let flag = self.cancelled.clone();
+            std::thread::Builder::new()
+                .name("nanatype-telegram".into())
+                .spawn(move || {
+                    let runtime = tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build();
+                    let Ok(runtime) = runtime else {
+                        post(Event::State(State {
+                            error: Some("Cannot start Telegram worker".into()),
+                            ..Default::default()
+                        }));
+                        return;
+                    };
+                    runtime.block_on(async move {
+                        let mut worker = Worker {
+                            data,
+                            connection: None,
+                            login: None,
+                            password: None,
+                            state: Default::default(),
+                        };
+                        while let Some(command) = rx.recv().await {
+                            worker.state.busy = true;
+                            worker.state.error = None;
+                            post(Event::State(worker.state.clone()));
+                            if let Err(error) = worker.handle(command, &flag, &post).await {
+                                worker.state.error = Some(error);
+                            }
+                            worker.state.busy = false;
+                            worker.state.progress = None;
+                            post(Event::State(worker.state.clone()));
+                        }
+                    });
+                })
+                .expect("spawn Telegram worker");
+            tx
+        })
+    }
+
     pub fn send(&self, command: Command) -> Result<(), String> {
         if matches!(command, Command::Cancel) {
             self.cancelled.store(true, Ordering::Relaxed);
             Ok(())
         } else {
             self.cancelled.store(false, Ordering::Relaxed);
-            self.tx
+            self.sender()
                 .send(command)
                 .map_err(|_| "Telegram worker is unavailable; restart NanaType".into())
         }

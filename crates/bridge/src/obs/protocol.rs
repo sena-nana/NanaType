@@ -1,6 +1,6 @@
 //! obs-websocket 5.x messages: the handshake, the few requests NanaType
 //! sends and the events it follows. Pure functions; the thread is in
-//! [`crate::client`].
+//! [`super::client`].
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -198,8 +198,6 @@ pub fn scene_items(data: &Value) -> Vec<ObsItem> {
         .unwrap_or_default()
 }
 
-/// `GetCurrentProgramScene`'s `responseData`, or a
-/// `CurrentProgramSceneChanged` event's data.
 /// The scenes of a `GetSceneList` response, top first as OBS lists them
 /// (the response counts `sceneIndex` from the bottom).
 pub fn scene_names(data: &Value) -> Vec<String> {

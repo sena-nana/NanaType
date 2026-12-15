@@ -3,12 +3,14 @@ use crate::{
     Event, Room,
     irc::{self, Incoming},
 };
-use nanatype_model::{StopSignal, maybe_tls_tcp, tcp_connect_timeout};
+use nanatype_net::ws::{
+    MaybeTlsStream, Message, StopSignal, WebSocket, WebSocketConfig, WsConnectOptions,
+    maybe_tls_tcp, ws_connect, ws_idle,
+};
 use std::{
     net::TcpStream,
     time::{Duration, Instant},
 };
-use tungstenite::{Message, WebSocket, client::IntoClientRequest, stream::MaybeTlsStream};
 
 type Socket = WebSocket<MaybeTlsStream<TcpStream>>;
 
@@ -17,37 +19,17 @@ const SILENCE: Duration = Duration::from_secs(90);
 const JOIN_DEADLINE: Duration = Duration::from_secs(15);
 
 fn connect(endpoint: &str) -> Result<Socket, String> {
-    let request = endpoint
-        .into_client_request()
-        .map_err(|_| "invalid-endpoint")?;
-    let host = request
-        .uri()
-        .host()
-        .ok_or("invalid-endpoint")?
-        .trim_start_matches('[')
-        .trim_end_matches(']')
-        .to_owned();
-    let port = request
-        .uri()
-        .port_u16()
-        .unwrap_or(if request.uri().scheme_str() == Some("wss") {
-            443
-        } else {
-            80
-        });
-    let stream = tcp_connect_timeout(&host, port, Duration::from_secs(3))
-        .map_err(|_| "transport-connect-failed")?;
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
-    let config = tungstenite::protocol::WebSocketConfig::default()
+    let config = WebSocketConfig::default()
         .max_message_size(Some(1 << 20))
         .max_frame_size(Some(1 << 20));
-    let (socket, _) = tungstenite::client_tls_with_config(request, stream, Some(config), None)
-        .map_err(|_| "transport-connect-failed")?;
-    if let Some(tcp) = maybe_tls_tcp(socket.get_ref()) {
-        let _ = tcp.set_write_timeout(Some(Duration::from_secs(2)));
-    }
-    Ok(socket)
+    let opts = WsConnectOptions {
+        connect_timeout: Duration::from_secs(3),
+        handshake_timeout: Some(Duration::from_secs(5)),
+        write_timeout: Some(Duration::from_secs(2)),
+        config: Some(config),
+        ..Default::default()
+    };
+    ws_connect(endpoint, &opts).map_err(|_| "transport-connect-failed".into())
 }
 
 fn say(socket: &mut Socket, line: &str) -> Result<(), String> {
@@ -114,7 +96,7 @@ pub(crate) fn run(
                 };
             }
             Ok(_) => continue,
-            Err(error) if nanatype_model::ws_idle(&error) => continue,
+            Err(error) if ws_idle(&error) => continue,
             Err(_) => {
                 return if cancel.is_stopped() {
                     Ok(())

@@ -1,12 +1,4 @@
-/// Public GitHub file proxies, in fallback order. They take the full
-/// `https://github.com/...` URL after their own address. None of them is
-/// trusted: what they return is checked against the signed manifest.
-/// Checked 2026-10; see docs/updates.md before adding or removing one.
-pub const BUILTIN: &[&str] = &[
-    "https://gh-proxy.com/",
-    "https://ghfast.top/",
-    "https://ghproxy.net/",
-];
+pub use nanatype_net::mirror::BUILTIN_PROXIES as BUILTIN;
 
 /// Where release files are fetched from.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -21,19 +13,7 @@ impl Source {
     /// A user-supplied proxy prefix: an `https://` address, or `http://` on
     /// this machine. A missing trailing slash is added.
     pub fn prefix(text: &str) -> Option<Self> {
-        let text = text.trim();
-        let rest = text
-            .strip_prefix("https://")
-            .or_else(|| text.strip_prefix("http://").filter(|r| loopback(r)))?;
-        let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
-        if host.is_empty() || text.contains(char::is_whitespace) || text.contains(['?', '#']) {
-            return None;
-        }
-        let mut prefix = text.to_owned();
-        if !prefix.ends_with('/') {
-            prefix.push('/');
-        }
-        Some(Self::Prefix(prefix))
+        nanatype_net::mirror::normalize_mirror_prefix(text).map(Self::Prefix)
     }
 
     /// The built-in proxies, in fallback order.
@@ -61,11 +41,4 @@ impl Source {
                 .into(),
         }
     }
-}
-
-fn loopback(rest: &str) -> bool {
-    ["127.0.0.1", "localhost", "[::1]"].iter().any(|host| {
-        rest.strip_prefix(host)
-            .is_some_and(|r| r.is_empty() || r.starts_with([':', '/']))
-    })
 }

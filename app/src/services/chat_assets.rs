@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -21,11 +21,10 @@ const MAX_BYTES: u64 = 4 * 1024 * 1024;
 const AVATAR_PX: u32 = 128;
 const EMOTE_PX: u32 = 160;
 const WORKERS: usize = 4;
-const PROFILE_QUEUE: usize = 32;
-/// Downloaded viewer and peer pictures unused this long are deleted at start.
+/// Downloaded viewer pictures unused this long are deleted at start.
 /// Pasted images share the folder but are history content and never pruned.
 const CACHE_MAX_AGE: Duration = Duration::from_secs(30 * 24 * 3600);
-const CACHE_PREFIXES: &[&str] = &["blive-", "twitch-", "p2p-"];
+const CACHE_PREFIXES: &[&str] = &["blive-", "twitch-"];
 
 fn shared_agent() -> &'static ureq::Agent {
     static AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| {
@@ -36,45 +35,6 @@ fn shared_agent() -> &'static ureq::Agent {
             .into()
     });
     &AGENT
-}
-
-struct ProfileJob {
-    url: String,
-    path: PathBuf,
-    asset: AssetRef,
-    ready: Box<dyn Fn(AssetRef) + Send>,
-}
-
-struct ProfilePool {
-    tx: Sender<ProfileJob>,
-    inflight: Arc<Mutex<HashSet<PathBuf>>>,
-}
-
-fn profile_pool() -> &'static ProfilePool {
-    static POOL: LazyLock<ProfilePool> = LazyLock::new(|| {
-        let (tx, rx) = bounded::<ProfileJob>(PROFILE_QUEUE);
-        let inflight = Arc::new(Mutex::new(HashSet::<PathBuf>::new()));
-        let inflight_worker = inflight.clone();
-        thread::Builder::new()
-            .name("nanatype-profile-avatar".into())
-            .spawn(move || {
-                let agent = shared_agent();
-                for job in rx {
-                    let ok = job.path.exists()
-                        || download_image(agent, &job.url, &job.path, AVATAR_PX).is_ok();
-                    inflight_worker
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .remove(&job.path);
-                    if ok {
-                        (job.ready)(job.asset);
-                    }
-                }
-            })
-            .expect("spawn profile avatar worker");
-        ProfilePool { tx, inflight }
-    });
-    &POOL
 }
 
 /// Remove stale downloaded pictures; a later message downloads them again.
@@ -90,44 +50,24 @@ fn prune_cache(dir: &Path) {
     }
 }
 
-/// Account artwork uses the same bounded image format/cache as viewer artwork.
-pub fn cache_profile_avatar(
-    dir: PathBuf,
-    uid: &str,
-    url: &str,
-    ready: impl Fn(AssetRef) + Send + 'static,
-) -> Option<AssetRef> {
-    if url.is_empty() {
-        return None;
-    }
-    let name = format!("twitch-profile-{uid}-{:016x}", fnv(url));
-    let asset = AssetRef::Blob(name.clone());
-    let result = asset.clone();
-    let path = dir.join(format!("{name}.png"));
-    let pool = profile_pool();
-    {
-        let mut inflight = pool.inflight.lock().unwrap_or_else(|e| e.into_inner());
-        if !inflight.insert(path.clone()) {
-            return Some(result);
-        }
-    }
-    let job = ProfileJob {
-        url: url.to_owned(),
-        path: path.clone(),
-        asset,
-        ready: Box::new(ready),
-    };
-    if pool.tx.try_send(job).is_err() {
-        pool.inflight
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(&path);
-    }
-    Some(result)
+type DeliverBatchFn = Box<dyn Fn(Vec<ChatMessage>) + Send>;
+type ReadyAssetFn = Arc<dyn Fn(AssetRef) + Send + Sync>;
+
+struct StartedPool {
+    tx: Sender<(u64, String, Incoming)>,
+    jobs: Sender<Job>,
+    requests: Arc<Mutex<Requests>>,
+}
+
+struct LazyConfig {
+    blob_dir: PathBuf,
+    deliver: Mutex<Option<DeliverBatchFn>>,
+    ready: ReadyAssetFn,
 }
 
 pub struct ChatAssets {
-    tx: Sender<(u64, String, Incoming)>,
+    config: LazyConfig,
+    pool: OnceLock<StartedPool>,
     twitch_emotes: TwitchEmotes,
 }
 
@@ -232,6 +172,18 @@ impl Job {
             ttl: None,
         }
     }
+    fn profile(uid: &str, url: &str) -> Option<Self> {
+        if url.is_empty() {
+            return None;
+        }
+        let uid = uid.strip_prefix("twitch-").unwrap_or(uid);
+        Some(Self {
+            name: format!("twitch-profile-{uid}-{:016x}", fnv(url)),
+            url: url.into(),
+            px: AVATAR_PX,
+            ttl: None,
+        })
+    }
 }
 
 struct CachedMeta {
@@ -297,166 +249,209 @@ impl Requests {
 const INGEST_BATCH_LIMIT: usize = 64;
 
 impl ChatAssets {
-    pub fn start(
-        blob_dir: PathBuf,
-        deliver: impl Fn(ChatMessage) + Send + 'static,
-        ready: impl Fn(AssetRef) + Send + Sync + 'static,
-    ) -> Self {
-        Self::start_batched(
-            blob_dir,
-            move |batch| {
-                for message in batch {
-                    deliver(message);
-                }
-            },
-            ready,
-        )
-    }
-
     pub fn start_batched(
         blob_dir: PathBuf,
         deliver: impl Fn(Vec<ChatMessage>) + Send + 'static,
         ready: impl Fn(AssetRef) + Send + Sync + 'static,
     ) -> Self {
-        let (tx, rx) = unbounded::<(u64, String, Incoming)>();
-        let twitch_emotes = TwitchEmotes::default();
-        let third_party = twitch_emotes.clone();
-        let (jobs, work) = bounded::<Job>(512);
-        let requests = Arc::new(Mutex::new(Requests::default()));
-        let ready = Arc::new(ready);
-        {
-            let dir = blob_dir.clone();
-            let _ = thread::Builder::new()
-                .name("nanatype-chat-prune".into())
-                .spawn(move || prune_cache(&dir));
+        Self {
+            config: LazyConfig {
+                blob_dir,
+                deliver: Mutex::new(Some(Box::new(deliver))),
+                ready: Arc::new(ready),
+            },
+            pool: OnceLock::new(),
+            twitch_emotes: TwitchEmotes::default(),
         }
-        for n in 0..WORKERS {
-            let work = work.clone();
-            let dir = blob_dir.clone();
-            let requests = requests.clone();
-            let ready = ready.clone();
-            thread::Builder::new()
-                .name(format!("nanatype-chat-image-{n}"))
-                .spawn(move || {
-                    let agent = shared_agent();
-                    for job in work {
-                        let path = dir.join(format!("{}.png", job.name));
-                        let result = download_image(agent, &job.url, &path, job.px);
-                        {
-                            let mut state = requests.lock().unwrap();
-                            state.pending.remove(&job.name);
-                            match &result {
-                                Ok(()) => {
-                                    state.record_meta(job.name.clone(), path, SystemTime::now());
+    }
+
+    fn ensure_started(&self) -> &StartedPool {
+        self.pool.get_or_init(|| {
+            let blob_dir = self.config.blob_dir.clone();
+            let deliver = self
+                .config
+                .deliver
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .take()
+                .expect("ChatAssets deliver callback");
+            let ready = Arc::clone(&self.config.ready);
+            let (tx, rx) = unbounded::<(u64, String, Incoming)>();
+            let third_party = self.twitch_emotes.clone();
+            let (jobs, work) = bounded::<Job>(512);
+            let requests = Arc::new(Mutex::new(Requests::default()));
+            {
+                let dir = blob_dir.clone();
+                let _ = thread::Builder::new()
+                    .name("nanatype-chat-prune".into())
+                    .spawn(move || prune_cache(&dir));
+            }
+            for n in 0..WORKERS {
+                let work = work.clone();
+                let dir = blob_dir.clone();
+                let requests = requests.clone();
+                let ready = ready.clone();
+                thread::Builder::new()
+                    .name(format!("nanatype-chat-image-{n}"))
+                    .spawn(move || {
+                        let agent = shared_agent();
+                        for job in work {
+                            let path = dir.join(format!("{}.png", job.name));
+                            let result = download_image(agent, &job.url, &path, job.px);
+                            {
+                                let mut state = requests.lock().unwrap();
+                                state.pending.remove(&job.name);
+                                match &result {
+                                    Ok(()) => {
+                                        state.record_meta(
+                                            job.name.clone(),
+                                            path,
+                                            SystemTime::now(),
+                                        );
+                                    }
+                                    Err(_) => {
+                                        state.failed.retain(|_, at| at.elapsed() < RETRY_AFTER);
+                                        state.failed.insert(job.url.clone(), Instant::now());
+                                    }
                                 }
-                                Err(_) => {
-                                    state.failed.retain(|_, at| at.elapsed() < RETRY_AFTER);
-                                    state.failed.insert(job.url.clone(), Instant::now());
+                            }
+                            match result {
+                                Ok(()) => ready(job.asset()),
+                                Err(_) => nanatype_diag::event!(crate::diag::CHAT_PICTURE_FAILED),
+                            }
+                        }
+                    })
+                    .expect("spawn chat image worker");
+            }
+            {
+                let jobs = jobs.clone();
+                let requests = requests.clone();
+                let blob_dir = blob_dir.clone();
+                thread::Builder::new()
+                    .name("nanatype-chat-ingest".into())
+                    .spawn(move || {
+                        let mut next = 1u64;
+                        while let Ok(first) = rx.recv() {
+                            let mut raw = Vec::with_capacity(1);
+                            raw.push(first);
+                            while raw.len() < INGEST_BATCH_LIMIT {
+                                match rx.try_recv() {
+                                    Ok(ev) => raw.push(ev),
+                                    Err(_) => break,
+                                }
+                            }
+                            let mut batch = Vec::with_capacity(raw.len());
+                            let mut pending_jobs = Vec::new();
+                            for (epoch, room, event) in raw {
+                                // Live platforms add their pictures while the message is built.
+                                let (avatar, mut emotes) = match &event {
+                                    Incoming::Twitch(_) => (None, vec![]),
+                                    Incoming::Chat(platform, event) => {
+                                        let prefix = platform.cache_prefix();
+                                        match event {
+                                            ChatEvent::Text {
+                                                author, emoticon, ..
+                                            } => (
+                                                Job::avatar(
+                                                    prefix,
+                                                    &author.uid,
+                                                    &author.avatar_url,
+                                                ),
+                                                emoticon
+                                                    .as_deref()
+                                                    .map(|url| Job::emote(prefix, url))
+                                                    .into_iter()
+                                                    .collect(),
+                                            ),
+                                            ChatEvent::Gift { author, .. }
+                                            | ChatEvent::Member { author, .. }
+                                            | ChatEvent::SuperChat { author, .. } => (
+                                                Job::avatar(
+                                                    prefix,
+                                                    &author.uid,
+                                                    &author.avatar_url,
+                                                ),
+                                                vec![],
+                                            ),
+                                            _ => continue,
+                                        }
+                                    }
+                                };
+                                let message = match event {
+                                    Incoming::Chat(platform, event) => ChatMessage::from_event(
+                                        event,
+                                        avatar.as_ref().map(Job::asset),
+                                        emotes.first().map(Job::asset),
+                                        next,
+                                    )
+                                    .map(|m| ChatMessage { platform, ..m }),
+                                    Incoming::Twitch(event) => Some(ChatMessage::from_twitch(
+                                        third_party.current().apply_event(event),
+                                        &mut |url| emote(&mut emotes, Platform::Twitch, url),
+                                        next,
+                                    )),
+                                };
+                                if let Some(mut message) = message {
+                                    message.epoch = epoch;
+                                    message.room = room;
+                                    next += 1;
+                                    batch.push(message);
+                                }
+                                pending_jobs.extend(avatar.into_iter().chain(emotes));
+                            }
+                            if !batch.is_empty() {
+                                // Deliver before scheduling any network work, preserving arrival order.
+                                deliver(batch);
+                            }
+                            for job in pending_jobs {
+                                let mut state = requests.lock().unwrap();
+                                if state.reserve(&job, &blob_dir)
+                                    && jobs.try_send(job.clone()).is_err()
+                                {
+                                    state.pending.remove(&job.name);
                                 }
                             }
                         }
-                        match result {
-                            Ok(()) => ready(job.asset()),
-                            Err(_) => nanatype_diag::event!(crate::diag::CHAT_PICTURE_FAILED),
-                        }
-                    }
-                })
-                .expect("spawn chat image worker");
+                    })
+                    .expect("spawn chat ingest");
+            }
+            StartedPool { tx, jobs, requests }
+        })
+    }
+
+    /// Cache an account's profile avatar on the unified worker pool.
+    pub fn profile_avatar(&self, uid: &str, url: &str) -> Option<AssetRef> {
+        let job = Job::profile(uid, url)?;
+        let asset = job.asset();
+        let pool = self.ensure_started();
+        let mut state = pool.requests.lock().unwrap();
+        if state.reserve(&job, &self.config.blob_dir) && pool.jobs.try_send(job.clone()).is_err() {
+            state.pending.remove(&job.name);
         }
-        thread::Builder::new()
-            .name("nanatype-chat-ingest".into())
-            .spawn(move || {
-                let mut next = 1u64;
-                while let Ok(first) = rx.recv() {
-                    let mut raw = Vec::with_capacity(1);
-                    raw.push(first);
-                    while raw.len() < INGEST_BATCH_LIMIT {
-                        match rx.try_recv() {
-                            Ok(ev) => raw.push(ev),
-                            Err(_) => break,
-                        }
-                    }
-                    let mut batch = Vec::with_capacity(raw.len());
-                    let mut pending_jobs = Vec::new();
-                    for (epoch, room, event) in raw {
-                        // Live platforms add their pictures while the message is built.
-                        let (avatar, mut emotes) = match &event {
-                            Incoming::Twitch(_) => (None, vec![]),
-                            Incoming::Chat(platform, event) => {
-                                let prefix = platform.cache_prefix();
-                                match event {
-                                    ChatEvent::Text {
-                                        author, emoticon, ..
-                                    } => (
-                                        Job::avatar(prefix, &author.uid, &author.avatar_url),
-                                        emoticon
-                                            .as_deref()
-                                            .map(|url| Job::emote(prefix, url))
-                                            .into_iter()
-                                            .collect(),
-                                    ),
-                                    ChatEvent::Gift { author, .. }
-                                    | ChatEvent::Member { author, .. }
-                                    | ChatEvent::SuperChat { author, .. } => (
-                                        Job::avatar(prefix, &author.uid, &author.avatar_url),
-                                        vec![],
-                                    ),
-                                    _ => continue,
-                                }
-                            }
-                        };
-                        let message = match event {
-                            Incoming::Chat(platform, event) => ChatMessage::from_event(
-                                event,
-                                avatar.as_ref().map(Job::asset),
-                                emotes.first().map(Job::asset),
-                                next,
-                            )
-                            .map(|m| ChatMessage { platform, ..m }),
-                            Incoming::Twitch(event) => Some(ChatMessage::from_twitch(
-                                third_party.current().apply_event(event),
-                                &mut |url| emote(&mut emotes, Platform::Twitch, url),
-                                next,
-                            )),
-                        };
-                        if let Some(mut message) = message {
-                            message.epoch = epoch;
-                            message.room = room;
-                            next += 1;
-                            batch.push(message);
-                        }
-                        pending_jobs.extend(avatar.into_iter().chain(emotes));
-                    }
-                    if !batch.is_empty() {
-                        // Deliver before scheduling any network work, preserving arrival order.
-                        deliver(batch);
-                    }
-                    for job in pending_jobs {
-                        let mut state = requests.lock().unwrap();
-                        if state.reserve(&job, &blob_dir) && jobs.try_send(job.clone()).is_err() {
-                            state.pending.remove(&job.name);
-                        }
-                    }
-                }
-            })
-            .expect("spawn chat ingest");
-        Self { tx, twitch_emotes }
+        Some(asset)
     }
 
     /// Draw the third-party emotes of Twitch channel `room` (its user id) in
     /// its chat from now on, fetching them once; `None` drops them.
     pub fn twitch_emotes(&self, room: Option<&str>) {
+        if room.is_some() {
+            let _ = self.ensure_started();
+        }
         self.twitch_emotes.want(room);
     }
     /// blivechat-shaped chat (blivechat, 彗星号, LAPLACE) has no room of its
     /// own: a 彗星号 feed can mix rooms.
     pub fn blive(&self, platform: Platform, epoch: u64, event: ChatEvent) {
-        let _ = self
-            .tx
-            .send((epoch, String::new(), Incoming::Chat(platform, event)));
+        let _ =
+            self.ensure_started()
+                .tx
+                .send((epoch, String::new(), Incoming::Chat(platform, event)));
     }
     pub fn twitch(&self, epoch: u64, channel: String, event: nanatype_twitch::ChatEvent) {
-        let _ = self.tx.send((epoch, channel, Incoming::Twitch(event)));
+        let _ = self
+            .ensure_started()
+            .tx
+            .send((epoch, channel, Incoming::Twitch(event)));
     }
 }
 
@@ -562,10 +557,12 @@ mod tests {
         });
         let (messages, got) = unbounded();
         let (ready, assets) = unbounded();
-        let service = ChatAssets::start(
+        let service = ChatAssets::start_batched(
             scratch("slow"),
-            move |m| {
-                let _ = messages.send(m);
+            move |batch| {
+                for m in batch {
+                    let _ = messages.send(m);
+                }
             },
             move |a| {
                 let _ = ready.send(a);
@@ -612,10 +609,12 @@ mod tests {
         let dir = scratch("ready");
         let (messages, got) = unbounded();
         let (ready, assets) = unbounded();
-        let service = ChatAssets::start(
+        let service = ChatAssets::start_batched(
             dir.clone(),
-            move |m| {
-                let _ = messages.send(m);
+            move |batch| {
+                for m in batch {
+                    let _ = messages.send(m);
+                }
             },
             move |a| {
                 let _ = ready.send(a);
@@ -679,14 +678,20 @@ mod tests {
         });
         let dir = scratch("profile");
         let (tx, rx) = unbounded();
-        let asset = cache_profile_avatar(dir.clone(), "twitch-99", &url, move |a| {
-            let _ = tx.send(a);
-        })
-        .unwrap();
+        let service = ChatAssets::start_batched(
+            dir.clone(),
+            |_| {},
+            move |a| {
+                let _ = tx.send(a);
+            },
+        );
+        let asset = service.profile_avatar("99", &url).unwrap();
         assert_eq!(rx.recv_timeout(Duration::from_secs(2)).unwrap(), asset);
         let AssetRef::Blob(name) = asset else {
             panic!("expected blob asset");
         };
+        assert!(name.starts_with("twitch-profile-99-"), "{name}");
+        assert!(!name.contains("twitch-profile-twitch-"), "{name}");
         assert!(dir.join(format!("{name}.png")).is_file());
         server.join().unwrap();
         let _ = std::fs::remove_dir_all(dir);

@@ -27,7 +27,7 @@ pub(super) struct Workers {
     pub hotkeys: Hotkeys,
     pub twitch: nanatype_twitch::TwitchHandle,
     pub blive: BliveFeedManager,
-    pub obs: nanatype_obs::ObsHandle,
+    pub obs: nanatype_bridge::obs::ObsHandle,
     pub sticker_manager: crate::stickers::Manager,
     pub telegram: crate::stickers::telegram::Service,
     #[cfg(feature = "updates")]
@@ -74,7 +74,9 @@ impl Workers {
                     true,
                 ),
             ),
-            obs: nanatype_obs::ObsHandle::new(forward(&post, |e| Msg::Obs(ObsMsg::Event(e)))),
+            obs: nanatype_bridge::obs::ObsHandle::new(forward(&post, |e| {
+                Msg::Obs(ObsMsg::Event(e))
+            })),
             sticker_manager: crate::stickers::Manager::new(
                 &paths.data,
                 forward(&post, |e| Msg::Sticker(StickerMsg::Event(e))),

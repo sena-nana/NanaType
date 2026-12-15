@@ -12,8 +12,8 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use nanatype_blive::comet;
+use nanatype_net::ws::tungstenite::{self, Message, WebSocket};
 use serde_json::{Value, json};
-use tungstenite::{Message, WebSocket};
 
 const FACE: &str = "https://i0.hdslb.com/bfs/face/member/noface.jpg";
 const EMOTE: &str = "https://i0.hdslb.com/bfs/live/a98e35996545509188fe4d24bd1a56518ea5af48.png";

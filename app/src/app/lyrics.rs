@@ -74,7 +74,10 @@ struct RenderedSignature {
 }
 
 pub struct LyricsController {
-    pub service: LyricsService,
+    pub service: Option<LyricsService>,
+    config_dir: PathBuf,
+    cache_dir: PathBuf,
+    post: Arc<dyn Fn(Msg) + Send + Sync>,
     snapshot: Arc<LyricsSnapshot>,
     tick_generation: u64,
     pause_since_ms: Option<u64>,
@@ -102,11 +105,21 @@ impl LyricsController {
             enabled: initial.enabled,
             ..Default::default()
         };
-        let service = LyricsService::start(config_dir, cache_dir, initial, move |event| {
-            post(Msg::Lyrics(LyricsMsg::Event(event)));
+        let post: Arc<dyn Fn(Msg) + Send + Sync> = Arc::new(post);
+        let service = initial.enabled.then(|| {
+            let emit = Arc::clone(&post);
+            LyricsService::start(
+                config_dir.clone(),
+                cache_dir.clone(),
+                initial,
+                move |event| emit(Msg::Lyrics(LyricsMsg::Event(event))),
+            )
         });
         Self {
             service,
+            config_dir,
+            cache_dir,
+            post,
             snapshot: Arc::new(initial_snapshot),
             tick_generation: 0,
             pause_since_ms: None,
@@ -121,6 +134,17 @@ impl LyricsController {
             last_broadcast_media: None,
             last_broadcast_lyric: None,
         }
+    }
+
+    fn ensure_service(&mut self, cfg: ServiceConfig) -> &LyricsService {
+        let config_dir = self.config_dir.clone();
+        let cache_dir = self.cache_dir.clone();
+        let post = Arc::clone(&self.post);
+        self.service.get_or_insert_with(|| {
+            LyricsService::start(config_dir, cache_dir, cfg, move |event| {
+                post(Msg::Lyrics(LyricsMsg::Event(event)));
+            })
+        })
     }
 }
 
@@ -315,7 +339,21 @@ impl App {
 
     pub(super) fn lyrics_configure(&mut self) {
         let cfg = service_config(&self.settings.lyrics);
-        self.session.lyrics.service.set_config(cfg);
+        if cfg.enabled {
+            let was_running = self.session.lyrics.service.is_some();
+            let svc = self.session.lyrics.ensure_service(cfg.clone());
+            if was_running {
+                svc.set_config(cfg);
+            }
+        } else if self.session.lyrics.service.take().is_some()
+            || self.session.lyrics.snapshot.enabled
+        {
+            self.session.lyrics.pause_since_ms = None;
+            self.session.lyrics.snapshot = Arc::new(LyricsSnapshot {
+                enabled: false,
+                ..Default::default()
+            });
+        }
         self.lyrics_update_display();
     }
 
@@ -353,17 +391,40 @@ impl App {
                 Ok(()) => self.notice(self.ui.now_t("lyrics-cache-cleared"), false),
                 Err(err) => self.notice(err, true),
             },
-            LyricsMsg::NudgeOffset(delta) => self.session.lyrics.service.nudge_offset(delta),
-            LyricsMsg::ResetOffset => self.session.lyrics.service.reset_offset(),
+            LyricsMsg::NudgeOffset(delta) => {
+                if let Some(svc) = &self.session.lyrics.service {
+                    svc.nudge_offset(delta);
+                }
+            }
+            LyricsMsg::ResetOffset => {
+                if let Some(svc) = &self.session.lyrics.service {
+                    svc.reset_offset();
+                }
+            }
             LyricsMsg::SelectCandidate(idx) => {
-                self.session.lyrics.service.select_candidate(idx);
+                if let Some(svc) = &self.session.lyrics.service {
+                    svc.select_candidate(idx);
+                }
             }
-            LyricsMsg::RefreshSearch => self.session.lyrics.service.refresh_search(),
+            LyricsMsg::RefreshSearch => {
+                if let Some(svc) = &self.session.lyrics.service {
+                    svc.refresh_search();
+                }
+            }
             LyricsMsg::SetManualFile(path) => {
-                self.session.lyrics.service.set_manual_file(Some(path));
+                if let Some(svc) = &self.session.lyrics.service {
+                    svc.set_manual_file(Some(path));
+                }
             }
-            LyricsMsg::ClearManualFile => self.session.lyrics.service.set_manual_file(None),
-            LyricsMsg::ClearCache => self.session.lyrics.service.clear_cache(),
+            LyricsMsg::ClearManualFile => {
+                if let Some(svc) = &self.session.lyrics.service {
+                    svc.set_manual_file(None);
+                }
+            }
+            LyricsMsg::ClearCache => {
+                let cfg = service_config(&self.settings.lyrics);
+                self.session.lyrics.ensure_service(cfg).clear_cache();
+            }
             LyricsMsg::Tick(generation) => {
                 if generation == self.session.lyrics.tick_generation {
                     self.lyrics_update_display();
@@ -573,10 +634,13 @@ impl App {
                     self.session.lyrics.cached_cover_hash = Some(art.hash.clone());
                     self.session.lyrics.cached_cover_url = crate::media::global()
                         .and_then(|m| m.cover_bytes_url(&art.mime, &art.bytes));
-                    self.session.lyrics.cached_cover_accent =
-                        crate::media::extract_dominant_accent(&art.bytes);
-                    self.session.lyrics.cached_cover_texture =
-                        crate::media::decode_cover_shader_texture(&art.bytes, 512);
+                    self.session.lyrics.cached_cover_accent = art.accent;
+                    self.session.lyrics.cached_cover_texture = art.texture.as_ref().map(|t| {
+                        Arc::new(nanatype_theme::ShaderTexture {
+                            size: t.size,
+                            bytes: Arc::clone(&t.bytes),
+                        })
+                    });
                 }
             }
             None => {

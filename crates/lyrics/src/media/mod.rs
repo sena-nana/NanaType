@@ -20,8 +20,14 @@ pub struct RawSession {
     pub artwork: Option<MediaArtwork>,
 }
 
+use std::time::Duration;
+
 pub trait MediaBackend: Send {
     fn poll(&mut self, now_wall_ms: u64) -> Result<Vec<RawSession>, String>;
+
+    fn poll_interval(&self) -> Duration {
+        Duration::from_millis(250)
+    }
 }
 
 pub fn create_backend() -> Box<dyn MediaBackend> {

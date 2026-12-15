@@ -160,7 +160,7 @@ impl Capture {
     }
 }
 
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg(not(windows))]
 fn is_recoverable_error(e: &cpal::Error) -> bool {
     matches!(
         e.kind(),
@@ -168,7 +168,7 @@ fn is_recoverable_error(e: &cpal::Error) -> bool {
     )
 }
 
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg(not(windows))]
 fn downmix_to_mono<T: cpal::Sample + Copy>(values: &[T], channels: usize) -> Vec<f32>
 where
     f32: cpal::FromSample<T>,
@@ -216,7 +216,7 @@ where
     )
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(windows)))]
 mod tests {
     use super::*;
 
