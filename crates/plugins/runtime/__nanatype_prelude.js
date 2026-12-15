@@ -3,25 +3,28 @@
 
   const native = global.__nana_native;
 
-  // EventMask bit positions (split into lo/hi 32-bit words for JS bitwise ops).
+  // EventMask bit positions (must match crates/plugins/src/protocol.rs EventMask).
   const EVENT_BITS = {
     init: 0,
     tick: 1,
     command: 2,
-    data: 3,
-    line_start: 4,
-    line_end: 5,
-    speaking: 6,
-    chat_message: 7,
-    danmaku: 8,
-    superchat: 9,
-    gift: 10,
-    media_update: 11,
-    lyric_line: 12,
-    param_change: 13,
-    data_snapshot: 14,
+    line_start: 3,
+    line_end: 4,
+    speaking: 5,
+    expression: 6,
+    portrait: 7,
+    shake: 8,
+    vts: 9,
+    chat_message: 10,
+    danmaku: 11,
+    superchat: 12,
+    gift: 13,
+    media_update: 14,
+    lyric_line: 15,
+    param_change: 16,
   };
-  const CUSTOM_ANY_HI_BIT = 0; // Bit 32 overall (hi bit 0)
+  const CUSTOM_ANY_HI_BIT = 0; // Bit 32 overall (hi bit 0): unknown/custom event names only
+  const WILDCARD_HI_BIT = 1; // Bit 33 overall (hi bit 1): wildcard onEvent(fn)
 
   let maskLo = 0;
   let maskHi = 0;
@@ -33,10 +36,9 @@
     }
     native.set_event_mask(maskLo, maskHi);
   }
-  // Always receive init/data/data_snapshot if needed by host, though host controls init/data.
   function subscribeEventName(name) {
     if (name === '*') {
-      maskHi = (maskHi | (1 << CUSTOM_ANY_HI_BIT)) >>> 0;
+      maskHi = (maskHi | (1 << WILDCARD_HI_BIT)) >>> 0;
       native.set_event_mask(maskLo, maskHi);
       return;
     }
@@ -209,7 +211,7 @@
   }
 
   // -------------------------------------------------------------------------
-  // Events, 1 Hz Ticks (clamped), Commands, Logging, and Data Snapshots
+  // Events, 1 Hz Ticks (clamped), Commands, Logging, and Synchronous Data Query
   // -------------------------------------------------------------------------
   const eventHandlers = Object.create(null); // eventType -> fn[]
   const wildcardHandlers = [];
@@ -217,6 +219,39 @@
   const commandHandlers = Object.create(null);
   const declaredCommands = [];
   let commandsDirty = false;
+  let hostLocale = 'en-US';
+
+  function resolveLocalizedLabel(label, fallback) {
+    if (typeof label === 'string') {
+      return label || fallback;
+    }
+    if (label && typeof label === 'object') {
+      if ('label' in label && label.label !== undefined) {
+        return resolveLocalizedLabel(label.label, fallback);
+      }
+      if (typeof label[hostLocale] === 'string' && label[hostLocale]) {
+        return label[hostLocale];
+      }
+      const dash = hostLocale.indexOf('-');
+      if (dash > 0) {
+        const lang = hostLocale.slice(0, dash);
+        if (typeof label[lang] === 'string' && label[lang]) {
+          return label[lang];
+        }
+      }
+      for (const cand of ['en-US', 'zh-CN', 'ja-JP', 'zh-TW']) {
+        if (typeof label[cand] === 'string' && label[cand]) {
+          return label[cand];
+        }
+      }
+      const keys = Object.keys(label);
+      for (let i = 0; i < keys.length; i++) {
+        const v = label[keys[i]];
+        if (typeof v === 'string' && v) return v;
+      }
+    }
+    return fallback;
+  }
 
   function onEvent(type, handler) {
     if (typeof type === 'function') {
@@ -251,10 +286,11 @@
     if (handler) {
       commandHandlers[id] = handler;
     }
+    const resolvedLabel = resolveLocalizedLabel(label, id);
     let found = false;
     for (let i = 0; i < declaredCommands.length; i++) {
       if (declaredCommands[i].id === id) {
-        declaredCommands[i].label = typeof label === 'string' && label ? label : id;
+        declaredCommands[i].label = resolvedLabel;
         found = true;
         break;
       }
@@ -262,7 +298,7 @@
     if (!found) {
       declaredCommands.push({
         id: id,
-        label: typeof label === 'string' && label ? label : id,
+        label: resolvedLabel,
       });
     }
     commandsDirty = true;
@@ -309,59 +345,20 @@
   delete global.requestAnimationFrame;
   delete global.cancelAnimationFrame;
 
-  // Host snapshots & async data requests
-  let snapshots = Object.create(null);
-  const pendingRequests = Object.create(null);
-  let requestOutbox = [];
-  let nextReqToken = 1;
-
-  function applyPointer(root, pointer) {
-    if (!pointer || pointer === '' || pointer === '/') return root;
-    const parts = pointer.split('/').slice(1);
-    let cur = root;
-    for (let i = 0; i < parts.length; i++) {
-      if (cur === null || cur === undefined) return undefined;
-      const seg = parts[i].replace(/~1/g, '/').replace(/~0/g, '~');
-      cur = cur[seg];
-    }
-    return cur;
-  }
-
+  // Synchronous read-only data query backed by `nanatype::host_data_query`.
   function useData(id, query) {
-    if (typeof id !== 'string' || !id) {
-      throw new TypeError('useData(id) requires a non-empty string ID');
-    }
-    const base = snapshots[id];
-    if (base === undefined || query === undefined || query === null) {
-      return base;
-    }
-    if (typeof query === 'object') {
-      const target = query.pointer ? applyPointer(base, query.pointer) : base;
-      if (query.kind === 'slice' && Array.isArray(target)) {
-        const start = Math.max(0, query.start | 0);
-        const count = Math.max(0, query.count | 0);
-        return target.slice(start, start + count);
-      }
-      return target;
-    }
-    return base;
-  }
-
-  function requestData(id, query) {
     if (typeof id !== 'string' || !id || id.length > 128) {
-      throw new TypeError('data ID must be a short string');
+      throw new TypeError('useData(id, query?) requires a short non-empty string ID');
     }
-    if (typeof query !== 'object' || query === null || Array.isArray(query)) {
-      throw new TypeError('data query must be an object');
+    let q;
+    if (query === undefined || query === null) {
+      q = { kind: 'whole' };
+    } else if (typeof query === 'object' && !Array.isArray(query)) {
+      q = query;
+    } else {
+      throw new TypeError('useData query must be an object');
     }
-    if (Object.keys(pendingRequests).length >= 8) {
-      throw new RangeError('at most 8 pending data requests');
-    }
-    const token = nextReqToken++;
-    pendingRequests[token] = true;
-    requestOutbox.push({ token: token, id: id, query: query });
-    subscribeEventName('data');
-    return token;
+    return native.data_query(JSON.stringify({ id: id, query: q }));
   }
 
   // Bounded logging
@@ -397,7 +394,6 @@
 
   global.nana = {
     log: pushLog,
-    data: { request: requestData },
   };
   global.console = {
     debug: (...args) => pushLog('debug', args.join(' ')),
@@ -408,7 +404,7 @@
   };
 
   // -------------------------------------------------------------------------
-  // Packed Binary Canvas DrawCommand Buffer Writer
+  // Packed Binary Canvas DrawCommand Buffer Writer (Zero-Copy Single Buffer)
   // -------------------------------------------------------------------------
   const CANVAS_MAGIC = 0x4e43414e; // 'NCAN'
   const MAX_CANVAS_COMMANDS = 2048;
@@ -421,25 +417,29 @@
   const OP_POLYLINE = 5;
   const OP_TEXT = 6;
 
-  let canvasAb = new ArrayBuffer(65536);
-  let canvasU8 = new Uint8Array(canvasAb);
-  let canvasU32 = new Uint32Array(canvasAb);
-  let canvasF32 = new Float32Array(canvasAb);
+  let canvasAb = null;
+  let canvasU8 = null;
+  let canvasU32 = null;
+  let canvasF32 = null;
   let canvasWordPos = 0;
-  let dirtyCanvases = Object.create(null); // id -> { id, width, height, words, count }
+  let dirtyCanvases = Object.create(null); // id -> entry
+  let dirtyOrder = [];
+  let totalDirtyCommands = 0;
 
   function ensureCanvasWords(extraWords) {
     const neededBytes = (canvasWordPos + extraWords) * 4;
-    if (neededBytes <= canvasAb.byteLength) return;
+    if (canvasAb !== null && neededBytes <= canvasAb.byteLength) return;
     if (neededBytes > MAX_CANVAS_BYTES) {
       throw new RangeError('canvas binary buffer exceeds 256 KiB budget');
     }
-    let nextCap = canvasAb.byteLength * 2;
+    let nextCap = canvasAb === null ? 4096 : canvasAb.byteLength * 2;
     while (nextCap < neededBytes) nextCap *= 2;
     if (nextCap > MAX_CANVAS_BYTES) nextCap = MAX_CANVAS_BYTES;
     const nextAb = new ArrayBuffer(nextCap);
     const nextU8 = new Uint8Array(nextAb);
-    nextU8.set(canvasU8.subarray(0, canvasWordPos * 4));
+    if (canvasU8 !== null && canvasWordPos > 0) {
+      nextU8.set(canvasU8.subarray(0, canvasWordPos * 4));
+    }
     canvasAb = nextAb;
     canvasU8 = nextU8;
     canvasU32 = new Uint32Array(canvasAb);
@@ -516,59 +516,161 @@
     return n;
   }
 
-  function drawCanvas(id, widthOrFn, height, maybeFn) {
-    let canvasId = 'default';
-    let w = 0;
-    let h = 0;
-    let fn = null;
-    if (typeof id === 'function') {
-      fn = id;
-    } else {
-      canvasId = String(id || 'default');
-      if (typeof widthOrFn === 'function') {
-        fn = widthOrFn;
-      } else {
-        w = Number(widthOrFn) || 0;
-        h = Number(height) || 0;
-        fn = maybeFn;
+  function removeDirtyEntry(entry) {
+    const idx = dirtyOrder.indexOf(entry);
+    if (idx < 0) return;
+    totalDirtyCommands -= entry.count;
+    const removedWords = entry.endWord - entry.startWord;
+    if (idx < dirtyOrder.length - 1 && removedWords > 0) {
+      canvasU32.copyWithin(entry.startWord, entry.endWord, canvasWordPos);
+      for (let i = idx + 1; i < dirtyOrder.length; i++) {
+        const later = dirtyOrder[i];
+        later.startWord -= removedWords;
+        later.cmdCountWord -= removedWords;
+        later.endWord -= removedWords;
       }
     }
+    canvasWordPos -= removedWords;
+    dirtyOrder.splice(idx, 1);
+    delete dirtyCanvases[entry.id];
+    entry.active = false;
+  }
 
-    // Reserve scratch area in reusable buffer or build per-canvas command slice.
-    // To allow multiple canvases in one dispatch, pack directly at canvasWordPos
-    // after writing a placeholder canvas header if flushing, OR buffer per canvas:
-    // Fast path: write into temporary staging words in canvasAb when drawing,
-    // and pack all dirtyCanvases on flush.
-    const startWord = 0;
-    canvasWordPos = 0;
-    let cmdCount = 0;
+  function beginCanvasEntry(canvasId, w, h) {
+    if (dirtyOrder.length === 0) {
+      canvasWordPos = 0;
+      ensureCanvasWords(2);
+      canvasU32[canvasWordPos++] = CANVAS_MAGIC;
+      canvasU32[canvasWordPos++] = 0;
+    } else if (dirtyCanvases[canvasId]) {
+      const existing = dirtyCanvases[canvasId];
+      if (dirtyOrder.length === 1 && dirtyOrder[0] === existing) {
+        totalDirtyCommands -= existing.count;
+        existing.count = 0;
+        existing.width = w;
+        existing.height = h;
+        canvasWordPos = existing.cmdCountWord + 1;
+        canvasF32[existing.cmdCountWord - 2] = w;
+        canvasF32[existing.cmdCountWord - 1] = h;
+        canvasU32[existing.cmdCountWord] = 0;
+        existing.endWord = canvasWordPos;
+        existing.active = true;
+        return existing;
+      }
+      removeDirtyEntry(existing);
+    }
 
-    function countCheck() {
-      if (cmdCount >= MAX_CANVAS_COMMANDS) {
+    if (dirtyOrder.length >= 16) {
+      throw new RangeError('too many canvases in single update');
+    }
+    const idBytes = utf8ByteLen(canvasId);
+    const idWords = (idBytes + 3) >> 2;
+    const headerWords = 1 + idWords + 3;
+    const startWord = canvasWordPos;
+    ensureCanvasWords(headerWords);
+    canvasU32[canvasWordPos++] = idBytes;
+    const byteStart = canvasWordPos * 4;
+    encodeUtf8Into(canvasId, byteStart);
+    for (let b = idBytes; b < idWords * 4; b++) {
+      canvasU8[byteStart + b] = 0;
+    }
+    canvasWordPos += idWords;
+    canvasF32[canvasWordPos++] = w;
+    canvasF32[canvasWordPos++] = h;
+    const cmdCountWord = canvasWordPos;
+    canvasU32[canvasWordPos++] = 0;
+
+    const entry = {
+      id: canvasId,
+      width: w,
+      height: h,
+      count: 0,
+      startWord: startWord,
+      cmdCountWord: cmdCountWord,
+      endWord: canvasWordPos,
+      active: true,
+    };
+    dirtyCanvases[canvasId] = entry;
+    dirtyOrder.push(entry);
+    return entry;
+  }
+
+  function makeCanvasCtx(entry) {
+    function prepareWrite() {
+      if (!entry.active) {
+        const reopened = beginCanvasEntry(entry.id, entry.width, entry.height);
+        entry.count = reopened.count;
+        entry.startWord = reopened.startWord;
+        entry.cmdCountWord = reopened.cmdCountWord;
+        entry.endWord = reopened.endWord;
+        entry.active = true;
+        dirtyCanvases[entry.id] = entry;
+        const pos = dirtyOrder.indexOf(reopened);
+        if (pos >= 0) dirtyOrder[pos] = entry;
+      } else if (dirtyOrder[dirtyOrder.length - 1] !== entry) {
+        // Drawing into an older cached ctx after another canvas started: move to tail.
+        const savedCount = entry.count;
+        const savedWords = canvasU32.slice(entry.startWord, entry.endWord);
+        removeDirtyEntry(entry);
+        const startWord = canvasWordPos;
+        ensureCanvasWords(savedWords.length);
+        canvasU32.set(savedWords, startWord);
+        const delta = startWord - entry.startWord;
+        entry.startWord = startWord;
+        entry.cmdCountWord += delta;
+        entry.endWord = startWord + savedWords.length;
+        entry.count = savedCount;
+        entry.active = true;
+        canvasWordPos = entry.endWord;
+        totalDirtyCommands += savedCount;
+        dirtyCanvases[entry.id] = entry;
+        dirtyOrder.push(entry);
+      }
+      if (totalDirtyCommands >= MAX_CANVAS_COMMANDS) {
         throw new RangeError('canvas draw command limit (2048) exceeded');
       }
-      cmdCount += 1;
+      entry.count += 1;
+      totalDirtyCommands += 1;
+      scheduleFlush();
     }
 
-    const ctx = {
+    function finishWrite() {
+      entry.endWord = canvasWordPos;
+      canvasU32[entry.cmdCountWord] = entry.count;
+    }
+
+    return {
       clear(color) {
-        countCheck();
+        prepareWrite();
         ensureCanvasWords(2);
         canvasU32[canvasWordPos++] = OP_CLEAR;
-        canvasU32[canvasWordPos++] = packColor(color);
+        canvasU32[canvasWordPos++] = color === undefined ? 0 : packColor(color);
+        finishWrite();
       },
-      rect(x, y, rw, rh, color) {
-        countCheck();
-        ensureCanvasWords(6);
-        canvasU32[canvasWordPos++] = OP_RECT;
-        canvasF32[canvasWordPos++] = x;
-        canvasF32[canvasWordPos++] = y;
-        canvasF32[canvasWordPos++] = rw;
-        canvasF32[canvasWordPos++] = rh;
-        canvasU32[canvasWordPos++] = packColor(color);
+      rect(x, y, rw, rh, color, radius) {
+        prepareWrite();
+        if (radius !== undefined && Number(radius) > 0) {
+          ensureCanvasWords(7);
+          canvasU32[canvasWordPos++] = OP_ROUND_RECT;
+          canvasF32[canvasWordPos++] = x;
+          canvasF32[canvasWordPos++] = y;
+          canvasF32[canvasWordPos++] = rw;
+          canvasF32[canvasWordPos++] = rh;
+          canvasF32[canvasWordPos++] = radius;
+          canvasU32[canvasWordPos++] = packColor(color);
+        } else {
+          ensureCanvasWords(6);
+          canvasU32[canvasWordPos++] = OP_RECT;
+          canvasF32[canvasWordPos++] = x;
+          canvasF32[canvasWordPos++] = y;
+          canvasF32[canvasWordPos++] = rw;
+          canvasF32[canvasWordPos++] = rh;
+          canvasU32[canvasWordPos++] = packColor(color);
+        }
+        finishWrite();
       },
       roundRect(x, y, rw, rh, radius, color) {
-        countCheck();
+        prepareWrite();
         ensureCanvasWords(7);
         canvasU32[canvasWordPos++] = OP_ROUND_RECT;
         canvasF32[canvasWordPos++] = x;
@@ -577,18 +679,20 @@
         canvasF32[canvasWordPos++] = rh;
         canvasF32[canvasWordPos++] = radius;
         canvasU32[canvasWordPos++] = packColor(color);
+        finishWrite();
       },
       circle(cx, cy, radius, color) {
-        countCheck();
+        prepareWrite();
         ensureCanvasWords(5);
         canvasU32[canvasWordPos++] = OP_CIRCLE;
         canvasF32[canvasWordPos++] = cx;
         canvasF32[canvasWordPos++] = cy;
         canvasF32[canvasWordPos++] = radius;
         canvasU32[canvasWordPos++] = packColor(color);
+        finishWrite();
       },
       line(x1, y1, x2, y2, color, lineWidth) {
-        countCheck();
+        prepareWrite();
         ensureCanvasWords(7);
         canvasU32[canvasWordPos++] = OP_LINE;
         canvasF32[canvasWordPos++] = x1;
@@ -597,9 +701,10 @@
         canvasF32[canvasWordPos++] = y2;
         canvasF32[canvasWordPos++] = lineWidth === undefined ? 1.0 : lineWidth;
         canvasU32[canvasWordPos++] = packColor(color);
+        finishWrite();
       },
       polyline(points, color, lineWidth, closed) {
-        countCheck();
+        prepareWrite();
         const ptCount = points ? points.length : 0;
         if (ptCount > 256) {
           throw new RangeError('polyline exceeds 256 points');
@@ -615,9 +720,10 @@
           canvasF32[canvasWordPos++] = p[0];
           canvasF32[canvasWordPos++] = p[1];
         }
+        finishWrite();
       },
       text(x, y, str, color, size) {
-        countCheck();
+        prepareWrite();
         const s = String(str);
         const byteLen = utf8ByteLen(s);
         if (byteLen > 2048) {
@@ -637,21 +743,36 @@
           canvasU8[byteStart + b] = 0;
         }
         canvasWordPos += paddedWords;
+        finishWrite();
       },
     };
+  }
+
+  function drawCanvas(id, widthOrFn, height, maybeFn) {
+    let canvasId = 'default';
+    let w = 0;
+    let h = 0;
+    let fn = null;
+    if (typeof id === 'function') {
+      fn = id;
+    } else {
+      canvasId = String(id || 'default');
+      if (typeof widthOrFn === 'function') {
+        fn = widthOrFn;
+      } else {
+        w = Number(widthOrFn) || 0;
+        h = Number(height) || 0;
+        fn = maybeFn;
+      }
+    }
+
+    const entry = beginCanvasEntry(canvasId, w, h);
+    const ctx = makeCanvasCtx(entry);
+    scheduleFlush();
 
     if (typeof fn === 'function') {
       fn(ctx);
-      const slice = canvasU32.slice(startWord, canvasWordPos);
-      dirtyCanvases[canvasId] = {
-        id: canvasId,
-        width: w,
-        height: h,
-        count: cmdCount,
-        words: slice,
-      };
-      scheduleFlush();
-      return { id: canvasId, commandCount: cmdCount };
+      return { id: canvasId, commandCount: entry.count };
     }
     return ctx;
   }
@@ -660,48 +781,20 @@
   // Flush dirty state diff, packed canvases, and host meta
   // -------------------------------------------------------------------------
   function flushCanvases() {
-    const ids = Object.keys(dirtyCanvases);
-    if (ids.length === 0) return;
-
-    // Total words needed: 2 (magic + canvas_count) + sum(1 + idWords + 3 + cmdWords)
-    let totalWords = 2;
-    let totalCommands = 0;
-    const encodedIds = [];
-    for (let i = 0; i < ids.length; i++) {
-      const c = dirtyCanvases[ids[i]];
-      totalCommands += c.count;
-      if (totalCommands > MAX_CANVAS_COMMANDS) {
-        throw new RangeError('total canvas draw commands exceed 2048');
-      }
-      const idBytes = utf8ByteLen(c.id);
-      const idWords = (idBytes + 3) >> 2;
-      encodedIds.push({ c, idBytes, idWords });
-      totalWords += 1 + idWords + 3 + c.words.length;
+    if (dirtyOrder.length === 0) return;
+    canvasU32[0] = CANVAS_MAGIC;
+    canvasU32[1] = dirtyOrder.length;
+    for (let i = 0; i < dirtyOrder.length; i++) {
+      const entry = dirtyOrder[i];
+      canvasU32[entry.cmdCountWord] = entry.count;
+      entry.active = false;
     }
-
-    canvasWordPos = 0;
-    ensureCanvasWords(totalWords);
-    canvasU32[canvasWordPos++] = CANVAS_MAGIC;
-    canvasU32[canvasWordPos++] = encodedIds.length;
-    for (let i = 0; i < encodedIds.length; i++) {
-      const entry = encodedIds[i];
-      const c = entry.c;
-      canvasU32[canvasWordPos++] = entry.idBytes;
-      const byteStart = canvasWordPos * 4;
-      encodeUtf8Into(c.id, byteStart);
-      for (let b = entry.idBytes; b < entry.idWords * 4; b++) {
-        canvasU8[byteStart + b] = 0;
-      }
-      canvasWordPos += entry.idWords;
-      canvasF32[canvasWordPos++] = c.width;
-      canvasF32[canvasWordPos++] = c.height;
-      canvasU32[canvasWordPos++] = c.count;
-      canvasU32.set(c.words, canvasWordPos);
-      canvasWordPos += c.words.length;
-    }
-
+    const byteLen = canvasWordPos * 4;
+    dirtyOrder = [];
     dirtyCanvases = Object.create(null);
-    native.set_canvas(canvasAb, canvasWordPos * 4);
+    totalDirtyCommands = 0;
+    canvasWordPos = 0;
+    native.set_canvas(canvasAb, byteLen);
   }
 
   function flushOutputs() {
@@ -731,15 +824,11 @@
 
     flushCanvases();
 
-    if (commandsDirty || requestOutbox.length > 0 || logLines.length > 0 || droppedLogs > 0) {
+    if (commandsDirty || logLines.length > 0 || droppedLogs > 0) {
       const meta = {};
       if (commandsDirty) {
         meta.commands = declaredCommands;
         commandsDirty = false;
-      }
-      if (requestOutbox.length > 0) {
-        meta.requests = requestOutbox;
-        requestOutbox = [];
       }
       if (logLines.length > 0 || droppedLogs > 0) {
         meta.logs = logLines;
@@ -755,42 +844,19 @@
     if (!event || typeof event !== 'object') {
       throw new TypeError('event must be an object');
     }
-    if (typeof event.now_ms === 'number') {
-      hostNowMs = event.now_ms;
-    }
-
-    const type = event.type;
-    if (type === '__init_snapshots') {
-      if (event.snapshots && typeof event.snapshots === 'object') {
-        snapshots = event.snapshots;
+    if (event.type === '__set_locale') {
+      if (typeof event.locale === 'string' && event.locale) {
+        hostLocale = event.locale;
       }
       return;
     }
-    if (type === 'data_snapshot') {
-      if (event.snapshots && typeof event.snapshots === 'object') {
-        const keys = Object.keys(event.snapshots);
-        for (let i = 0; i < keys.length; i++) {
-          snapshots[keys[i]] = event.snapshots[keys[i]];
-        }
-      }
-    } else if (type === 'data') {
-      const filtered = [];
-      const incoming = Array.isArray(event.results) ? event.results : [];
-      for (let i = 0; i < incoming.length; i++) {
-        const r = incoming[i];
-        if (pendingRequests[r.token]) {
-          delete pendingRequests[r.token];
-          filtered.push(r);
-        }
-      }
-      event = { type: 'data', results: filtered };
-    } else if (type !== 'tick') {
-      // Unanswered requests expire at the next host event (except background 1 Hz tick).
-      for (const tok of Object.keys(pendingRequests)) {
-        delete pendingRequests[tok];
-      }
+    if (typeof event.now_ms === 'number') {
+      hostNowMs = event.now_ms;
+    } else {
+      hostNowMs = Date.now();
     }
 
+    const type = event.type;
     if (type === 'command' && typeof event.id === 'string') {
       const cmdFn = commandHandlers[event.id];
       if (cmdFn) cmdFn(event);
@@ -800,8 +866,9 @@
       for (let i = 0; i < tickHandlers.length; i++) {
         const th = tickHandlers[i];
         if (hostNowMs - th.lastRunMs >= th.intervalMs - 1) {
+          const dtMs = th.lastRunMs === -Infinity ? 0 : Math.max(0, hostNowMs - th.lastRunMs);
           th.lastRunMs = hostNowMs;
-          th.fn(event);
+          th.fn({ nowMs: hostNowMs, dtMs: dtMs });
         }
       }
       for (const [id, t] of timers.entries()) {

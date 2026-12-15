@@ -2,7 +2,7 @@
 use sha2::{Digest, Sha256};
 
 const PINNED_QUICKJS_SHA256: &str =
-    "fa4627ecda6ab97bf980ee6c28d33cc5b3de0917adab5e6da8d52545d677c7fb";
+    "abe366a9860f0d1a864039d4647b5daf7e4d581f9cc0d4f1381033840183e0c8";
 
 fn main() {
     println!("cargo:rerun-if-changed=runtime/quickjs-ng.wasm");

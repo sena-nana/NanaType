@@ -1096,6 +1096,7 @@ packages-source-trusted = I reviewed the source, confirm it is trustworthy, and 
 packages-consent-reads = Declared data it may read
 packages-consent-reads-none = This plugin declares no data reads.
 packages-consent-components = Declared scene components
+packages-consent-commands = Declared commands
 packages-consent-bindings = Declared scene bindings
 packages-consent-confirm = Consent and start this plugin
 packages-consent-cancel = Cancel without granting new consent

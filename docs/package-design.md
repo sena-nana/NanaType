@@ -43,7 +43,7 @@ constraints = { type = "object", required = ["items"], max_depth = 8 }
 - **三层正交解耦**：皮肤（`capabilities = ["skin"]`）只含 `skin.toml` 与 WGSL/贴图/字体；宿主提供 **Skin Kit v1** 14 个中粒度标准组件的唯一结构实现（皮肤通过 `[skin.kit]` 显式选择性 `import` 与 `[components.*]` 外观表定制，未声明组件在预检阶段严格报错拦截）；模板/脚本（`.vue`）只组合标准组件与宿主命名空间。
 - 开发时作者可使用标准 `<script setup lang="ts">` 与 `@nanatype/vue`（`.d.ts`），导出工具链启用 `crates/theme` 的可选 `ts-export` 特性（`oxc`）擦除类型，确保 `.ntpkg` 永远只存人类可读的纯 JS `.vue`（运行时编译器拒绝未转译的 `lang="ts"`）。
 - 包内资源用相对路径，跨包资源用 `pkg:<包ID>/<路径>`，内置字体用 `builtin:fonts/...`。依赖必须精确声明且无缺失、冲突、循环或越界；导出将依赖放进 `dependencies/<包ID>/`。继承资源保留父包命名空间，子包不能遮蔽父资源。
-- `[data.<id>]` 支持 `text` v1（4 MiB）、`json` v1（8 MiB）和 `nthz` v1（32 MiB）。读取前检查路径、原始字节、解压量、嵌套、项目、字符串、数值和偏移预算；导入完整校验并按内容哈希缓存，解析不进入每帧路径。脚本可通过 `useData(id, query?)` 同步读取启用时已校验快照，或通过 `nana.data.request(id, query)` 异步分段查询 `[script].reads`（每次分发最多 8 请求、单结果 64 KiB、每轮 120 KiB）。
+- `[data.<id>]` 支持 `text` v1（4 MiB）、`json` v1（8 MiB）和 `nthz` v1（32 MiB）。读取前检查路径、原始字节、解压量、嵌套、项目、字符串、数值和偏移预算；导入完整校验并按内容哈希缓存，解析不进入每帧路径。脚本可通过 `useData(id, query?)` 经由能力受限的只读 Wasm 导入 `nanatype::host_data_query` 直接同步按值查询 `[script].reads`（每次分发最多 8 次查询、单结果 64 KiB、单次事件预算 120 KiB）。
 - `[pipelines.<name>]` 只能引用已注册处理器和版本，组成无环图；参数是处理器声明的有限数值，Shader 通过 `textures`/`uniforms` 接收输出。`text.stroke_time_map@1` 输出笔顺时间纹理和 `vec4` 尺寸；纹理边长≤2048，材质纹理预算 32 MiB。结果按数据、材质和排版指纹缓存，进度由 GPU 采样，避免逐帧重建。
 
 ## 完整性与同意
@@ -52,6 +52,6 @@ constraints = { type = "object", required = ["items"], max_depth = 8 }
 
 ## 编辑器与非目标
 
-编辑器使用真实渲染器预览，草稿、撤销和导出都不改当前设置或已安装包；签名私钥只存系统受保护存储（macOS 钥匙串、Windows DPAPI），不进入包或日志。所有脚本在进程内 0 导入 `quickjs-ng.wasm`（Wasmtime AOT `.cwasm` + 8–16 MiB 线性内存硬上限 + 2 ms Epoch 看门狗 + 每包独立熔断器）下执行，编辑即撤销确认。
+编辑器使用真实渲染器预览，草稿、撤销和导出都不改当前设置或已安装包；签名私钥只存系统受保护存储（macOS 钥匙串、Windows DPAPI），不进入包或日志。所有脚本在进程内无环境权限 `quickjs-ng.wasm`（仅 1 个只读 `nanatype::host_data_query` 导入、Wasmtime AOT `.cwasm` + 2–16 MiB 线性内存硬上限，默认 8 MiB + 2 ms Epoch 看门狗 + 每包独立熔断器）下执行，编辑即撤销确认。
 
 不提供脚本任意路径、URL、本机模块、网络、高频动画定时器或持久化存储；不按扩展名猜格式，不把签名当作者认证。当前预算与实测数据见[插件性能、预算与隔离](plugin-performance.md)。

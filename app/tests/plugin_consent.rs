@@ -832,6 +832,13 @@ fn complete_source_can_be_reviewed_without_granting_execution_consent() {
             .iter()
             .any(|n| n.value.as_deref().is_some_and(|v| v == expected_source))
     );
+    assert!(
+        !session.accessibility_dump().iter().any(|n| {
+            n.role == "button"
+                && n.label.as_deref() == Some(ui.now_t("packages-review-source").as_str())
+        }),
+        "'View complete script source' button should hide once expanded"
+    );
     assert!(!ui.plugins.source_trusted.get_untracked());
     assert!(messages(&mut session).is_empty());
 }
@@ -1006,9 +1013,66 @@ fn consent_dialog_discloses_declared_scene_components_and_bindings() {
         .filter_map(|n| n.label)
         .collect();
     assert!(
-        labels
-            .iter()
-            .any(|l| l.contains("reset") && l.contains("bpm")),
+        labels.iter().any(|l| l.contains("reset")
+            && l.contains("bpm")
+            && l.contains(&ui.now_t("packages-consent-commands"))),
         "consent dialog should disclose declared commands and state keys: {labels:?}"
     );
+    assert!(
+        !session.accessibility_dump().iter().any(|n| {
+            n.role == "button"
+                && n.label.as_deref() == Some(ui.now_t("packages-review-source").as_str())
+        }),
+        "short source must not show the 'View complete script source' button"
+    );
+}
+
+#[test]
+fn manager_stop_all_clears_outputs_and_unloads_without_blocking() {
+    let dir = tempfile::tempdir().unwrap();
+    let registry = fixture(dir.path());
+    let reviewed = review(&registry, "example.script").unwrap();
+    let approval = PluginApproval {
+        trusted_source: true,
+        policy: PLUGIN_CONSENT_POLICY,
+        digest: reviewed.digest.clone(),
+    };
+    let ui = ui();
+    let mut manager = Manager::default();
+    let (tx, rx) = mpsc::channel();
+    manager
+        .start(
+            &reviewed,
+            Some(&approval),
+            move |generation, response| {
+                let _ = tx.send((generation, response));
+            },
+            ui,
+        )
+        .unwrap();
+    let (generation, resp) = loop {
+        let (g, r) = rx.recv_timeout(Duration::from_secs(20)).unwrap();
+        if matches!(r, nanatype_plugins::ScriptResponse::Update { .. }) {
+            break (g, r);
+        }
+    };
+    manager.receive(&reviewed.id, generation, &resp, ui);
+    assert_eq!(
+        ui.plugin_state_signal(&reviewed.id, "bpm").get_untracked(),
+        nanatype::ui::scene::BindingValue::Number(120.0)
+    );
+    assert!(
+        ui.plugin_commands
+            .with_untracked(|c| c.contains_key(&reviewed.id))
+    );
+
+    let stopped_at = Instant::now();
+    manager.stop_all(ui);
+    assert!(stopped_at.elapsed() < Duration::from_millis(200));
+    assert!(!manager.has_running());
+    assert_eq!(
+        ui.plugin_state_signal(&reviewed.id, "bpm").get_untracked(),
+        nanatype::ui::scene::BindingValue::None
+    );
+    assert!(ui.plugin_commands.with_untracked(|c| c.is_empty()));
 }

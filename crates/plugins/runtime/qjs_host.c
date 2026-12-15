@@ -285,6 +285,64 @@ static JSValue js_native_set_canvas(JSContext *ctx, JSValueConst this_val, int a
     return JS_UNDEFINED;
 }
 
+/* 1 capability-free read-only data query import */
+__attribute__((import_module("nanatype"), import_name("host_data_query")))
+extern int32_t host_data_query(uint32_t req_ptr, uint32_t req_len, uint32_t out_ptr, uint32_t out_cap);
+
+#define DATA_QUERY_MAX_REQ_BYTES 2048u
+#define DATA_QUERY_OUT_CAP (64u * 1024u + 512u)
+
+/* __nana_native.data_query(reqJson) -> parsed JS value or throws Error */
+static JSValue js_native_data_query(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+    (void)this_val;
+    if (argc < 1 || !JS_IsString(argv[0])) {
+        return JS_ThrowTypeError(ctx, "data_query requires a JSON string");
+    }
+    size_t req_len = 0;
+    const char *req_str = JS_ToCStringLen(ctx, &req_len, argv[0]);
+    if (!req_str) return JS_EXCEPTION;
+    if (req_len > DATA_QUERY_MAX_REQ_BYTES) {
+        JS_FreeCString(ctx, req_str);
+        return JS_ThrowRangeError(ctx, "data query exceeds budget");
+    }
+
+    char *out_buf = (char *)malloc(DATA_QUERY_OUT_CAP + 1u);
+    if (!out_buf) {
+        JS_FreeCString(ctx, req_str);
+        return JS_ThrowOutOfMemory(ctx);
+    }
+
+    int32_t rc = host_data_query(
+        (uint32_t)(uintptr_t)req_str,
+        (uint32_t)req_len,
+        (uint32_t)(uintptr_t)out_buf,
+        (uint32_t)DATA_QUERY_OUT_CAP
+    );
+    JS_FreeCString(ctx, req_str);
+
+    if (rc < 0) {
+        size_t err_len = (size_t)(-(int64_t)rc);
+        if (err_len > DATA_QUERY_OUT_CAP) err_len = DATA_QUERY_OUT_CAP;
+        JSValue err = JS_NewError(ctx);
+        if (!JS_IsException(err)) {
+            JSValue msg = JS_NewStringLen(ctx, out_buf, err_len);
+            JS_SetPropertyStr(ctx, err, "message", msg);
+        }
+        free(out_buf);
+        return JS_Throw(ctx, err);
+    }
+
+    size_t out_len = (size_t)rc;
+    if (out_len > DATA_QUERY_OUT_CAP) {
+        free(out_buf);
+        return JS_ThrowRangeError(ctx, "data result exceeds budget");
+    }
+    out_buf[out_len] = '\0';
+    JSValue parsed = JS_ParseJSON(ctx, out_buf, out_len, "<data>");
+    free(out_buf);
+    return parsed;
+}
+
 /* __nana_native.set_event_mask(lo, hi) */
 static JSValue js_native_set_event_mask(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
     (void)this_val;
@@ -325,6 +383,8 @@ uint32_t qjs_init(uint32_t mem_limit, uint32_t stack_limit) {
         JS_NewCFunction(g_ctx, js_native_set_canvas, "set_canvas", 2));
     JS_SetPropertyStr(g_ctx, native, "set_event_mask",
         JS_NewCFunction(g_ctx, js_native_set_event_mask, "set_event_mask", 2));
+    JS_SetPropertyStr(g_ctx, native, "data_query",
+        JS_NewCFunction(g_ctx, js_native_data_query, "data_query", 1));
     JS_SetPropertyStr(g_ctx, global, "__nana_native", native);
     JS_FreeValue(g_ctx, global);
 
@@ -461,6 +521,11 @@ uint32_t qjs_mem_used(void) {
     JSMemoryUsage stats;
     JS_ComputeMemoryUsage(g_rt, &stats);
     return (uint32_t)stats.malloc_size;
+}
+
+__attribute__((export_name("qjs_clear_outputs")))
+void qjs_clear_outputs(void) {
+    clear_outputs();
 }
 
 __attribute__((export_name("qjs_destroy")))

@@ -5,12 +5,12 @@
 //! - EventMask pre-queue skip & single-read incremental state diff
 
 use nanatype_plugins::{
-    DataAnswer, DataReply, JsSandbox, MAX_DRAW_COMMANDS, PluginScheduler, PluginSpec,
-    ScriptResponse, decode_canvas_buffers,
+    HostEvent, JsSandbox, MAX_DRAW_COMMANDS, PluginScheduler, PluginSpec, ScriptResponse,
+    decode_canvas_buffers,
 };
 use serde_json::json;
 use std::{
-    sync::{Arc, mpsc},
+    sync::mpsc,
     time::{Duration, Instant},
 };
 
@@ -23,10 +23,6 @@ defineCommand('reset', () => {
     state.count = 0;
 }, 'Reset counter');
 "#;
-
-fn no_data() -> DataAnswer {
-    Arc::new(|r| DataReply::error(r.token, "no data"))
-}
 
 fn ms(d: Duration) -> f64 {
     d.as_secs_f64() * 1000.0
@@ -70,7 +66,6 @@ fn quickjs_runtime_meets_cold_start_memory_canvas_and_diff_budgets() {
     );
 
     // 2. 2048 Canvas DrawCommands decoded in < 0.2 ms
-    // Build a 2048-command packed binary buffer matching the exact wire format.
     let mut raw_canvas = Vec::with_capacity(2 + 4 + 2048 * 28);
     raw_canvas.extend_from_slice(&0x4e43_414eu32.to_le_bytes()); // magic "NCAN"
     raw_canvas.extend_from_slice(&1u32.to_le_bytes()); // canvas_count = 1
@@ -124,7 +119,12 @@ fn quickjs_runtime_meets_cold_start_memory_canvas_and_diff_budgets() {
     for n in 0..200 {
         let t0 = Instant::now();
         let u = vm
-            .event(&json!({ "type": "line_start", "id": n + 1 }))
+            .event(&HostEvent::LineStart {
+                id: n + 1,
+                text: String::new(),
+                markup: String::new(),
+                speaker: String::new(),
+            })
             .unwrap();
         event_samples.push(ms(t0.elapsed()));
         assert_eq!(u.state_diff.len(), 1);
@@ -147,7 +147,6 @@ fn quickjs_runtime_meets_cold_start_memory_canvas_and_diff_budgets() {
         scheduler
             .load_plugin(
                 PluginSpec::new(format!("p{i}"), COUNTER_SCRIPT),
-                no_data(),
                 move |_, r| {
                     let _ = tx.send(r);
                 },
@@ -157,12 +156,21 @@ fn quickjs_runtime_meets_cold_start_memory_canvas_and_diff_budgets() {
     for _ in 0..16 {
         let _ = rx.recv_timeout(Duration::from_secs(5)).unwrap();
     }
+    let media_event = HostEvent::MediaUpdate {
+        has_track: false,
+        title: String::new(),
+        artist: String::new(),
+        album: String::new(),
+        app_name: String::new(),
+        status: "stopped".into(),
+        playing: false,
+        duration_ms: 0,
+        has_cover: false,
+    };
     let skip_start = Instant::now();
     let mut skipped = 0usize;
     for _ in 0..1000 {
-        skipped += scheduler
-            .broadcast(json!({ "type": "media_update" }))
-            .skipped_by_mask;
+        skipped += scheduler.broadcast(&media_event).skipped_by_mask;
     }
     let skip_ms = ms(skip_start.elapsed());
     assert_eq!(skipped, 8000);
@@ -177,7 +185,12 @@ fn quickjs_runtime_meets_cold_start_memory_canvas_and_diff_budgets() {
     // Ensure subscribed broadcast delivers to all 8 plugins cleanly
     assert_eq!(
         scheduler
-            .broadcast(json!({ "type": "line_start" }))
+            .broadcast(&HostEvent::LineStart {
+                id: 1,
+                text: String::new(),
+                markup: String::new(),
+                speaker: String::new(),
+            })
             .enqueued,
         8
     );

@@ -1,5 +1,5 @@
 //! Standalone, repeatable plugin costs; no application, network or filesystem API.
-use nanatype_plugins::JsSandbox;
+use nanatype_plugins::{HostEvent, JsSandbox};
 use std::time::Instant;
 
 fn main() {
@@ -24,11 +24,12 @@ fn main() {
     let mut timings = Vec::new();
     for n in 0..1100 {
         let start = Instant::now();
-        vm.event(&serde_json::json!({
-            "type": "line_start",
-            "id": n,
-            "text": "台词性能测试 Plugin event"
-        }))
+        vm.event(&HostEvent::LineStart {
+            id: n,
+            text: "台词性能测试 Plugin event".into(),
+            markup: String::new(),
+            speaker: String::new(),
+        })
         .unwrap();
         if n >= 100 {
             timings.push(start.elapsed().as_secs_f64() * 1000.0);
