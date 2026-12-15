@@ -77,7 +77,7 @@ pub(in crate::ui::settings::pages) fn step_text(ui: Ui, key: &str) -> AnyView {
 
 /// The display's sender name, live, with a button that copies it.
 fn sender_tag(ui: Ui) -> AnyView {
-    sender_tag_for(ui, |s| &s.output.display)
+    sender_tag_for(ui, crate::windows::OverlayId::Display)
 }
 
 /// Getting the display into OBS: turn its Spout2 (Syphon) sender on before
@@ -120,7 +120,7 @@ fn obs_steps(ui: Ui) -> AnyView {
                 .on_cx(|_, _: &Activate, cx| {
                     cx.dispatch_program_all(edit(|s| s.output.display.enabled = true));
                 }),
-                output_badge(ui, |s| s.get(WindowKind::Display)),
+                output_badge(ui, |s| s.get(&crate::windows::OverlayId::Display)),
             ),
         )
     };

@@ -78,10 +78,6 @@ pub enum ChatKind {
     Notice {
         text: String,
     },
-    /// Memberships given to other viewers.
-    GiftMemberships {
-        count: u32,
-    },
 }
 
 /// One chat message, its pictures already on disk.
@@ -305,7 +301,7 @@ impl ChatMessage {
             ChatKind::Gift { coin, .. } => filter.gift && *coin >= u64::from(filter.min_gift_coin),
             ChatKind::Member { .. } => filter.member,
             ChatKind::Paid { .. } => filter.super_chat,
-            ChatKind::Notice { .. } | ChatKind::GiftMemberships { .. } => filter.member,
+            ChatKind::Notice { .. } => filter.member,
         }
     }
 
@@ -321,11 +317,6 @@ impl ChatMessage {
         Some(match &self.kind {
             ChatKind::Text | ChatKind::SuperChat { .. } | ChatKind::Paid { .. } => return None,
             ChatKind::Notice { text } => text.clone(),
-            ChatKind::GiftMemberships { count } => I18N.tr_in(
-                locale,
-                "chat-gift-memberships",
-                &[("count", (*count).into())],
-            ),
             ChatKind::Gift { name, num, .. } => I18N.tr_in(
                 locale,
                 "chat-gift",
@@ -374,6 +365,21 @@ impl ChatMessage {
         ChatRef::new(self.user.clone(), &self.plain(locale), self.source_kind())
     }
 
+    /// Metadata identifying this message inside `Core`'s external feed index.
+    pub fn external_meta(&self) -> nanatype_core::ExternalMessageMeta {
+        let kind = match &self.kind {
+            ChatKind::Text => nanatype_core::ExternalMessageKind::Text,
+            ChatKind::SuperChat { .. } => nanatype_core::ExternalMessageKind::SuperChat,
+            _ => nanatype_core::ExternalMessageKind::Other,
+        };
+        nanatype_core::ExternalMessageMeta {
+            source: SourceId(self.platform.source().into()),
+            room: self.room.clone(),
+            id: self.id.clone(),
+            kind,
+        }
+    }
+
     /// A history row for this message.
     pub fn history_item(&self, locale: Locale) -> HistoryItem {
         HistoryItem {
@@ -414,7 +420,6 @@ impl ChatMessage {
             ChatKind::Paid { amount, .. } => (EventKind::SuperChat, Some(amount.clone())),
             ChatKind::Gift { coin, .. } => (EventKind::Gift, coins(*coin)),
             ChatKind::Member { coin, .. } => (EventKind::Member, coins(*coin)),
-            ChatKind::GiftMemberships { .. } => (EventKind::Member, None),
             ChatKind::Notice { .. } => (EventKind::Notice, None),
         };
         Some(EventInfo {

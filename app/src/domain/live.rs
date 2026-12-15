@@ -388,20 +388,6 @@ impl ChatSceneTracker {
                 self.state.last_member = Some(it.clone());
                 self.support(it);
             }
-            ChatKind::GiftMemberships { count } => {
-                let it = item(
-                    ChatItemKind::Member,
-                    text,
-                    format!("×{count}"),
-                    String::new(),
-                    *count,
-                    0.0,
-                    0,
-                );
-                self.state.member_count += u64::from(*count);
-                self.state.last_member = Some(it.clone());
-                self.support(it);
-            }
             ChatKind::Paid { amount, .. } => {
                 let it = item(
                     ChatItemKind::Paid,

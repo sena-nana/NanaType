@@ -3,10 +3,39 @@
 
 use std::sync::Arc;
 
+use nanatype_settings::CaptureBackground;
 use nanatype_theme::{Skin, TemplateSpec};
 
 use crate::canvas::Canvas;
 use crate::ui::{Stage, Ui};
+
+/// Paint optional chroma key colour behind an overlay scene.
+fn chroma_paint(bg: CaptureBackground) -> Option<nana_ui_core::PaintColor> {
+    match bg {
+        CaptureBackground::Transparent => None,
+        CaptureBackground::Chroma { color } => {
+            Some(nana_ui_core::PaintColor::srgb(crate::ui::c(color)))
+        }
+    }
+}
+
+/// Wrap `scene` in a fill container when `bg` asks for a solid chroma backdrop.
+fn with_capture_background(
+    bg: CaptureBackground,
+    scene: impl nana_ui::runtime::view::IntoView,
+) -> nana_ui::runtime::view::AnyView {
+    use nana_ui::runtime::Stack;
+    use nana_ui::runtime::view::{IntoView, widget};
+
+    match chroma_paint(bg) {
+        Some(paint) => widget(Stack::fill_column(0.0).with_layout(move |l| {
+            l.paint_colors.background = Some(paint);
+        }))
+        .children(scene)
+        .into_any(),
+        None => scene.into_any(),
+    }
+}
 
 /// The resolved template `canvas` renders for `skin` (see [`Canvas::template`]).
 fn resolve_canvas_template(ui: Ui, canvas: Canvas, skin: &Skin) -> (String, Arc<TemplateSpec>) {
@@ -63,16 +92,18 @@ pub fn display_window(ui: Ui) -> impl nana_ui::runtime::view::IntoView {
 
     widget(Stack::column(0.)).children((dynamic(
         move || {
-            let (tmpl, params, force_universal, single_line, vertical) = ui.settings.with(|s| {
-                let skin_vert = ui.skin.with(|sk| Canvas::Display.vertical_text(s, sk));
-                (
-                    s.overlays.display.template.clone(),
-                    s.overlays.display.template_params.clone(),
-                    s.overlays.display.force_universal_template,
-                    s.skin.single_line,
-                    skin_vert,
-                )
-            });
+            let (tmpl, params, force_universal, bg, single_line, vertical) =
+                ui.settings.with(|s| {
+                    let skin_vert = ui.skin.with(|sk| Canvas::Display.vertical_text(s, sk));
+                    (
+                        s.overlays.display.template.clone(),
+                        s.overlays.display.template_params.clone(),
+                        s.overlays.display.force_universal_template,
+                        s.overlays.display.background,
+                        s.skin.single_line,
+                        skin_vert,
+                    )
+                });
             let skin_ptr = ui.skin.with(|sk| Arc::as_ptr(sk) as usize);
             let ext_ptr = ui.external_templates.with(|et| Arc::as_ptr(et) as usize);
             let owners_ptr = ui
@@ -82,6 +113,7 @@ pub fn display_window(ui: Ui) -> impl nana_ui::runtime::view::IntoView {
                 tmpl,
                 params,
                 force_universal,
+                bg,
                 single_line,
                 vertical,
                 skin_ptr,
@@ -89,12 +121,12 @@ pub fn display_window(ui: Ui) -> impl nana_ui::runtime::view::IntoView {
                 owners_ptr,
             )
         },
-        move |&(_, ref overlay_params, _, single_line, vertical, _, _, _)| {
+        move |&(_, ref overlay_params, _, bg, single_line, vertical, _, _, _)| {
             let skin = ui.skin.get();
             let (tmpl_id, tmpl) = resolve_canvas_template(ui, Canvas::Display, &skin);
             let params = scene_params(&tmpl, None, Some(single_line), overlay_params);
             let script_package = script_package_for(ui, &tmpl_id);
-            super::render_scene(super::SceneInput {
+            let scene = super::render_scene(super::SceneInput {
                 stage: *ui,
                 skin,
                 template: tmpl,
@@ -110,7 +142,8 @@ pub fn display_window(ui: Ui) -> impl nana_ui::runtime::view::IntoView {
                 is_vertical: signal(vertical),
                 dialogue_source: crate::ui::dialogue::Source::Display,
                 script_package,
-            })
+            });
+            with_capture_background(bg, scene)
         },
     )
     .into_any(),))
@@ -131,6 +164,7 @@ pub fn lyrics_window(ui: Ui) -> impl nana_ui::runtime::view::IntoView {
                 overlay_template,
                 overlay_params,
                 force_universal,
+                bg,
             ) = ui.settings.with(|s| {
                 (
                     s.lyrics.secondary_line != LyricsSecondaryLine::Off,
@@ -139,6 +173,7 @@ pub fn lyrics_window(ui: Ui) -> impl nana_ui::runtime::view::IntoView {
                     s.overlays.lyrics.template.clone(),
                     s.overlays.lyrics.template_params.clone(),
                     s.overlays.lyrics.force_universal_template,
+                    s.overlays.lyrics.background,
                 )
             });
             let skin_ptr = Arc::as_ptr(&skin) as usize;
@@ -154,13 +189,26 @@ pub fn lyrics_window(ui: Ui) -> impl nana_ui::runtime::view::IntoView {
                 overlay_template,
                 overlay_params,
                 force_universal,
+                bg,
                 skin_ptr,
                 ext_ptr,
                 owners_ptr,
                 urls_ptr,
             )
         },
-        move |&(show_secondary, single_line, vertical, _, ref overlay_params, _, _, _, _, _)| {
+        move |&(
+            show_secondary,
+            single_line,
+            vertical,
+            _,
+            ref overlay_params,
+            _,
+            bg,
+            _,
+            _,
+            _,
+            _,
+        )| {
             let skin = ui.lyrics_skin.get();
             let external = ui.external_templates.get();
             let resolved = ui
@@ -178,7 +226,7 @@ pub fn lyrics_window(ui: Ui) -> impl nana_ui::runtime::view::IntoView {
             let script_package = script_package_for(ui, &resolved.id);
             let template = Arc::new(resolved.spec.clone());
 
-            super::render_scene(super::SceneInput {
+            let scene = super::render_scene(super::SceneInput {
                 stage: ui.lyrics_display(),
                 skin,
                 template,
@@ -194,7 +242,8 @@ pub fn lyrics_window(ui: Ui) -> impl nana_ui::runtime::view::IntoView {
                 is_vertical: signal(vertical),
                 dialogue_source: crate::ui::dialogue::Source::Display,
                 script_package,
-            })
+            });
+            with_capture_background(bg, scene)
         },
     )
 }
@@ -203,9 +252,9 @@ pub fn lyrics_window(ui: Ui) -> impl nana_ui::runtime::view::IntoView {
 pub fn custom_overlay_window(ui: Ui, custom_id: String) -> impl nana_ui::runtime::view::IntoView {
     use nana_ui::runtime::view::{IntoView, dynamic, signal, widget};
     use nana_ui::runtime::{SizeChanged, Stack};
-    use nanatype_settings::CaptureBackground;
 
     let size_sig = signal([420.0_f32, 140.0]);
+    let mirror_stage = ui.mirror();
     let cid_key = custom_id.clone();
     let cid_build = custom_id;
 
@@ -254,16 +303,13 @@ pub fn custom_overlay_window(ui: Ui, custom_id: String) -> impl nana_ui::runtime
             );
             let params = scene_params(resolved.spec, None, None, &cfg.overlay.template_params);
             let tmpl = Arc::new(resolved.spec.clone());
-            let bg = match cfg.overlay.background {
-                CaptureBackground::Transparent => None,
-                CaptureBackground::Chroma { color } => Some(color),
-            };
+            let bg = chroma_paint(cfg.overlay.background);
             let vertical = cfg.overlay.vertical_text && skin.dialogue.responsive.is_some();
             let script_package = ui
                 .external_template_owners
                 .with_untracked(|owners| owners.get(&resolved.id).cloned());
             let scene = super::render_scene(super::SceneInput {
-                stage: ui.mirror(),
+                stage: mirror_stage,
                 skin,
                 template: tmpl,
                 params,
@@ -281,8 +327,7 @@ pub fn custom_overlay_window(ui: Ui, custom_id: String) -> impl nana_ui::runtime
             });
             widget(Stack::fill_column(0.0).with_layout(move |l| {
                 if let Some(color) = bg {
-                    l.paint_colors.background =
-                        Some(nana_ui_core::PaintColor::srgb(crate::ui::c(color)));
+                    l.paint_colors.background = Some(color);
                 }
             }))
             .on(move |e: &SizeChanged| {
@@ -314,12 +359,13 @@ fn log_window(ui: Ui, stage: Stage, canvas: Canvas) -> impl nana_ui::runtime::vi
 
     dynamic(
         move || {
-            let (tmpl, params, force_universal) = ui.settings.with(|s| {
+            let (tmpl, params, force_universal, bg) = ui.settings.with(|s| {
                 let o = canvas.overlay(s);
                 (
                     o.template.clone(),
                     o.template_params.clone(),
                     o.force_universal_template,
+                    o.background,
                 )
             });
             let skin_ptr = ui.skin.with(|sk| Arc::as_ptr(sk) as usize);
@@ -327,9 +373,17 @@ fn log_window(ui: Ui, stage: Stage, canvas: Canvas) -> impl nana_ui::runtime::vi
             let owners_ptr = ui
                 .external_template_owners
                 .with(|ow| Arc::as_ptr(ow) as usize);
-            (tmpl, params, force_universal, skin_ptr, ext_ptr, owners_ptr)
+            (
+                tmpl,
+                params,
+                force_universal,
+                bg,
+                skin_ptr,
+                ext_ptr,
+                owners_ptr,
+            )
         },
-        move |(_, overlay_params, _, _, _, _)| {
+        move |(_, overlay_params, _, bg, _, _, _)| {
             let skin = ui.skin.get();
             let (tmpl_id, tmpl) = resolve_canvas_template(ui, canvas, &skin);
             let params = scene_params(&tmpl, None, None, overlay_params);
@@ -347,25 +401,30 @@ fn log_window(ui: Ui, stage: Stage, canvas: Canvas) -> impl nana_ui::runtime::vi
                     size_sig.set_if_changed([w, h]);
                 }
             });
-            widget(Stack::fill_column(0.0))
-                .children(super::render_scene(super::SceneInput {
-                    stage,
-                    skin,
-                    template: tmpl,
-                    params,
-                    urls: ui.asset_urls.get(),
-                    media: ui.media_scene,
-                    lyrics: ui.lyrics_scene,
-                    display: ui.display,
-                    history: stage.history,
-                    partner: ui.partner_scene,
-                    size: size_sig,
-                    single_line: signal(false),
-                    is_vertical: signal(false),
-                    dialogue_source: crate::ui::dialogue::Source::Display,
-                    script_package,
-                }))
-                .into_any()
+            let paint = chroma_paint(*bg);
+            widget(Stack::fill_column(0.0).with_layout(move |l| {
+                if let Some(color) = paint {
+                    l.paint_colors.background = Some(color);
+                }
+            }))
+            .children(super::render_scene(super::SceneInput {
+                stage,
+                skin,
+                template: tmpl,
+                params,
+                urls: ui.asset_urls.get(),
+                media: ui.media_scene,
+                lyrics: ui.lyrics_scene,
+                display: ui.display,
+                history: stage.history,
+                partner: ui.partner_scene,
+                size: size_sig,
+                single_line: signal(false),
+                is_vertical: signal(false),
+                dialogue_source: crate::ui::dialogue::Source::Display,
+                script_package,
+            }))
+            .into_any()
         },
     )
 }

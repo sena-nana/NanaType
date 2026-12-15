@@ -31,7 +31,7 @@ pub struct SessionController {
     /// Live chat, oldest first, capped at the panel's size.
     pub chat: VecDeque<Arc<ChatMessage>>,
     /// Digest of the live chat for `chat.*` scene bindings.
-    pub chat_scene: crate::ui::scene::ChatSceneTracker,
+    pub chat_scene: crate::domain::ChatSceneTracker,
     /// A [`Msg::SceneTick`](crate::msg::Msg::SceneTick) is on its way.
     pub scene_tick: bool,
     pub(super) script: super::script::ScriptSession,
@@ -313,9 +313,6 @@ impl super::App {
             .status
             .playback
             .set_if_changed(self.session.core.playback_status());
-        if !fx.retired_rows.is_empty() {
-            self.session.live_chat.retire_rows(&fx.retired_rows);
-        }
         if fx.history_changed || fx.danmaku_changed {
             self.archive_rows();
         }

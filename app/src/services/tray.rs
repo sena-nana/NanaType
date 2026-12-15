@@ -30,7 +30,7 @@ pub enum MenuAction {
     OpenSettings,
     Quit,
     Overlay {
-        kind: WindowKind,
+        id: crate::windows::OverlayId,
         action: super::overlay_menu::Action,
     },
 }
@@ -44,7 +44,7 @@ impl MenuAction {
             Self::QuickInput => Msg::Hotkey(GlobalAction::QuickInput),
             Self::OpenSettings => Msg::Window(WindowMsg::OpenSettings),
             Self::Quit => Msg::Quit,
-            Self::Overlay { kind, action } => Msg::Window(WindowMsg::OverlayAction(kind, action)),
+            Self::Overlay { id, action } => Msg::Window(WindowMsg::OverlayAction(id, action)),
         }
     }
 }
@@ -494,7 +494,7 @@ mod tests {
         register_menu_action(
             &id_overlay,
             MenuAction::Overlay {
-                kind: WindowKind::Display,
+                id: crate::windows::OverlayId::Display,
                 action: super::super::overlay_menu::Action::Close,
             },
         );
@@ -523,7 +523,7 @@ mod tests {
         assert!(matches!(
             dispatch_menu_id(&id_overlay),
             Some(Msg::Window(WindowMsg::OverlayAction(
-                WindowKind::Display,
+                crate::windows::OverlayId::Display,
                 super::super::overlay_menu::Action::Close
             )))
         ));

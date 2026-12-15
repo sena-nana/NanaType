@@ -14,7 +14,7 @@ use nana_ui_core::{
     AlignSpec, ControlSize, HitTestBehavior, LengthSpec, OverflowSpec, PointerEventsSpec,
     PositionSpec, RadiusTier, SemanticColorRole, StatusTone,
 };
-use nanatype_settings::{InputMode, Lock, Settings};
+use nanatype_settings::{InputMode, Settings};
 
 use super::Ui;
 use crate::msg::{GlobalAction, Msg, ProfileMsg, WindowMsg};
@@ -58,7 +58,10 @@ pub(super) fn active_skin_name(ui: Ui) -> String {
 }
 
 pub(super) fn output_tone(ui: Ui) -> Tone {
-    let display = ui.status.output.with(|s| s.display.clone());
+    let display = ui
+        .status
+        .output
+        .with(|s| s.get(&crate::windows::OverlayId::Display).clone());
     let obs = ui.status.links.with(|l| l.obs.clone());
     let states = [&display, &obs];
     if states.iter().any(|s| matches!(s, LinkState::Error(_))) {
@@ -100,14 +103,8 @@ pub(super) fn unlock_badge_button(ui: Ui) -> AnyView {
         .visible(move || ui.settings.with(|s| any_overlay_locked(s)))
         .on_cx(|_, _: &Activate, cx| {
             cx.dispatch_program_all(controls::edit(|s| {
-                for o in [
-                    &mut s.overlays.display,
-                    &mut s.overlays.peer_display,
-                    &mut s.overlays.history,
-                    &mut s.overlays.danmaku,
-                    &mut s.overlays.lyrics,
-                ] {
-                    o.lock = Lock::Interactive;
+                if s.overlays.any_locked() {
+                    s.overlays.toggle_lock();
                 }
             }));
         })

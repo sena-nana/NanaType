@@ -48,9 +48,9 @@ pub use playback::{
 pub use skin::{
     CaptureBackground, DEFAULT_SKIN, Lock, MAX_CUSTOM_OVERLAYS, MAX_SCENE_PROFILES,
     MAX_SKIN_PARAMS, NameSide, OUTPUT_MAX_LONG, OUTPUT_MAX_SHORT, OUTPUT_MIN, ObsLink,
-    OutputSettings, OverlaySettings, Overlays, PARTNER_SEATS, SKIN_FRAME_RATES, SKIN_PART_SCALE,
-    SceneOverlayConfig, SceneProfile, SkinOverrides, SkinPersonalization, SkinSettings,
-    SpoutOutput, SurfacePersonalization, fit_output_size, partner_output, partner_output_name,
+    OutputSettings, OverlaySettings, OverlayWindowConfig, Overlays, SKIN_FRAME_RATES,
+    SKIN_PART_SCALE, SceneOverlayConfig, SceneProfile, SkinOverrides, SkinPersonalization,
+    SkinSettings, SpoutOutput, SurfacePersonalization, fit_output_size,
 };
 
 pub const SETTINGS_SCHEMA: u32 = 14;
@@ -210,6 +210,25 @@ impl Settings {
         dirty |= self.text_match.sanitize();
         dirty |= self.lyrics.sanitize();
         dirty |= self.interaction.sanitize();
+        dirty |= self.strip_retired_unknown();
+        dirty
+    }
+
+    fn strip_retired_unknown(&mut self) -> bool {
+        const RETIRED_KEYS: &[&str] = &[
+            "peer_display",
+            "partners",
+            "partner_output",
+            "partner_outputs",
+            "partner_seats",
+            "obs_size",
+        ];
+        let mut dirty = false;
+        for key in RETIRED_KEYS {
+            if self.unknown.remove(*key).is_some() {
+                dirty = true;
+            }
+        }
         dirty
     }
 

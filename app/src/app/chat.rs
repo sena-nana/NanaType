@@ -68,10 +68,6 @@ impl App {
     /// The live chat panel.
     pub(super) fn chat_msg(&mut self, msg: ChatMsg) {
         match msg {
-            ChatMsg::Message(message) => {
-                self.broadcast_plugin_chat(&message);
-                self.chat_messages(vec![message]);
-            }
             ChatMsg::Batch(messages) => {
                 for message in &messages {
                     self.broadcast_plugin_chat(message);

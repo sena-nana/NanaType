@@ -1,4 +1,5 @@
-//! Spout2 (Windows) and Syphon (macOS) output of the dialogue and history windows.
+//! Spout2 (Windows) and Syphon (macOS) output of the dialogue, history,
+//! danmaku, lyrics, and custom scene overlays.
 //!
 //! NanaUI paints each window's own scene a second time into an offscreen
 //! texture. On Windows that texture is exported as a DX12 shared handle and
@@ -23,18 +24,17 @@ use nana_ui::{GpuContext, WindowOutputConfig, WindowOutputFrame, WindowOutputSta
 use nanatype_settings::{Settings, SpoutOutput};
 
 pub use config::{
-    KINDS, OutputStatuses, RuntimeOutputSizes, SPOUT_ERROR_KEYS, SYPHON_ERROR_KEYS, config,
+    OutputStatuses, RuntimeOutputSizes, SPOUT_ERROR_KEYS, SYPHON_ERROR_KEYS, config,
     name_conflicts, settings_for,
 };
 pub(crate) use config::{ResolvedOutput, resolve};
 
 use crate::ui::{I18N, LinkState};
-use crate::windows::WindowKind;
+use crate::windows::OverlayId;
 
 #[derive(Debug, Default)]
 pub struct PublishOutcome {
     pub error: Option<(&'static str, String)>,
-    #[cfg(windows)]
     pub perf: Option<(bool, f64)>,
 }
 
@@ -44,16 +44,16 @@ pub trait OutputTransport {
         &mut self,
         s: &Settings,
         runtime_sizes: &RuntimeOutputSizes,
-        live: &[(WindowKind, &SpoutOutput)],
+        live: &[(OverlayId, &SpoutOutput)],
     );
 
-    fn paused_output(&self, _kind: WindowKind, _now: u64) -> Option<&SpoutOutput> {
+    fn paused_output(&self, _id: &OverlayId, _now: u64) -> Option<&SpoutOutput> {
         None
     }
 
     fn paused_config(
         &self,
-        _kind: WindowKind,
+        _id: &OverlayId,
         _s: &Settings,
         _runtime_sizes: &RuntimeOutputSizes,
     ) -> Option<WindowOutputConfig> {
@@ -70,13 +70,13 @@ pub trait OutputTransport {
         _runtime_sizes: &RuntimeOutputSizes,
         _gpu: &GpuContext,
         _locale: Locale,
-    ) -> Vec<(WindowKind, LinkState)> {
+    ) -> Vec<(OverlayId, LinkState)> {
         Vec::new()
     }
 
     fn publish(
         &mut self,
-        kind: WindowKind,
+        id: &OverlayId,
         out: &SpoutOutput,
         runtime_size: Option<[u32; 2]>,
         frame: &WindowOutputFrame,
@@ -85,14 +85,14 @@ pub trait OutputTransport {
 
     fn status_override(
         &self,
-        _kind: WindowKind,
+        _id: &OverlayId,
         _base: &LinkState,
         _locale: Locale,
     ) -> Option<LinkState> {
         None
     }
 
-    fn take_recovered(&mut self) -> Vec<WindowKind> {
+    fn take_recovered(&mut self) -> Vec<OverlayId> {
         Vec::new()
     }
 }
@@ -107,13 +107,13 @@ impl OutputTransport for NullTransport {
         &mut self,
         _s: &Settings,
         _runtime_sizes: &RuntimeOutputSizes,
-        _live: &[(WindowKind, &SpoutOutput)],
+        _live: &[(OverlayId, &SpoutOutput)],
     ) {
     }
 
     fn publish(
         &mut self,
-        _kind: WindowKind,
+        _id: &OverlayId,
         _out: &SpoutOutput,
         _runtime_size: Option<[u32; 2]>,
         _frame: &WindowOutputFrame,
@@ -132,10 +132,10 @@ type PlatformTransport = NullTransport;
 
 #[derive(Default)]
 pub struct OutputManager {
-    names: HashMap<WindowKind, String>,
-    /// Last status reported by NanaUI per window, kept as the single source of truth
+    names: HashMap<OverlayId, String>,
+    /// Last status reported by NanaUI per overlay, kept as the single source of truth
     /// so recovering senders restore without a duplicate shadow map.
-    base_statuses: HashMap<WindowKind, LinkState>,
+    base_statuses: HashMap<OverlayId, LinkState>,
     cleanup_scheduled: Option<u64>,
     pub status: OutputStatuses,
     transport: PlatformTransport,
@@ -153,36 +153,40 @@ impl OutputManager {
         locale: Locale,
         output_status: Option<Signal<Arc<OutputStatuses>>>,
     ) {
+        let targets = OverlayId::all_in(s);
         let mut live = Vec::new();
-        for kind in KINDS {
-            if let Some(out) = resolve(kind, s).output() {
-                live.push((kind, out));
+        for id in &targets {
+            if let Some(out) = resolve(id, s).output() {
+                live.push((id.clone(), out));
             }
         }
         OutputTransport::sync(&mut self.transport, s, runtime_sizes, &live);
-        for kind in KINDS {
-            let resolved = resolve(kind, s);
+        self.names.retain(|id, _| targets.contains(id));
+        self.base_statuses.retain(|id, _| targets.contains(id));
+        self.status.retain_ids(&targets);
+        for id in targets {
+            let resolved = resolve(&id, s);
             let wanted = resolved.output();
-            let renamed = wanted.is_some_and(|o| self.names.get(&kind) != Some(&o.name));
+            let renamed = wanted.is_some_and(|o| self.names.get(&id) != Some(&o.name));
             let state = match resolved {
                 ResolvedOutput::Off => LinkState::Off,
                 ResolvedOutput::Invalid(key) => LinkState::Error(t(locale, key)),
                 ResolvedOutput::Ready(_) if renamed => LinkState::Connecting,
-                ResolvedOutput::Ready(_) => match self.status.get(kind) {
+                ResolvedOutput::Ready(_) => match self.status.get(&id) {
                     LinkState::Off => LinkState::Connecting,
                     state => state.clone(),
                 },
             };
             if let Some(out) = wanted {
                 if renamed {
-                    self.names.insert(kind, out.name.clone());
-                    self.base_statuses.insert(kind, LinkState::Connecting);
+                    self.names.insert(id.clone(), out.name.clone());
+                    self.base_statuses.insert(id.clone(), LinkState::Connecting);
                 }
             } else {
-                self.names.remove(&kind);
-                self.base_statuses.remove(&kind);
+                self.names.remove(&id);
+                self.base_statuses.remove(&id);
             }
-            self.status.set(kind, state);
+            self.status.set(&id, state);
         }
         if let Some(sig) = output_status {
             self.publish_status(sig);
@@ -199,40 +203,40 @@ impl OutputManager {
         }
     }
 
-    pub(crate) fn paused_output(&self, kind: WindowKind, now: u64) -> Option<&SpoutOutput> {
-        self.transport.paused_output(kind, now)
+    pub(crate) fn paused_output(&self, id: &OverlayId, now: u64) -> Option<&SpoutOutput> {
+        self.transport.paused_output(id, now)
     }
 
     pub(crate) fn config(
         &self,
-        kind: WindowKind,
+        id: &OverlayId,
         s: &Settings,
         runtime_sizes: &RuntimeOutputSizes,
     ) -> Option<WindowOutputConfig> {
-        let resolved = resolve(kind, s);
-        if let Some(cfg) = resolved.config(runtime_sizes.get(kind)) {
+        let resolved = resolve(id, s);
+        if let Some(cfg) = resolved.config(runtime_sizes.get(id)) {
             return Some(cfg);
         }
         if matches!(resolved, ResolvedOutput::Off) {
-            return self.transport.paused_config(kind, s, runtime_sizes);
+            return self.transport.paused_config(id, s, runtime_sizes);
         }
         None
     }
 
     pub fn status_changed(
         &mut self,
-        kind: WindowKind,
+        id: &OverlayId,
         status: &WindowOutputStatus,
         locale: Locale,
         output_status: Option<Signal<Arc<OutputStatuses>>>,
     ) {
         if let Some(base) = crate::ui::link_text::spout(locale, status) {
-            self.base_statuses.insert(kind, base.clone());
+            self.base_statuses.insert(id.clone(), base.clone());
             let effective = self
                 .transport
-                .status_override(kind, &base, locale)
+                .status_override(id, &base, locale)
                 .unwrap_or(base);
-            if self.status.set(kind, effective)
+            if self.status.set(id, effective)
                 && let Some(sig) = output_status
             {
                 self.publish_status(sig);
@@ -242,18 +246,17 @@ impl OutputManager {
 
     fn apply_recovered(&mut self) -> bool {
         let mut changed = false;
-        for kind in self.transport.take_recovered() {
+        for id in self.transport.take_recovered() {
             let base = self
                 .base_statuses
-                .get(&kind)
+                .get(&id)
                 .cloned()
                 .unwrap_or(LinkState::Connecting);
-            changed |= self.status.set(kind, base);
+            changed |= self.status.set(&id, base);
         }
         changed
     }
 
-    #[cfg(windows)]
     pub(crate) fn prepare(
         &mut self,
         s: &Settings,
@@ -264,8 +267,8 @@ impl OutputManager {
     ) {
         let failures = self.transport.prepare(s, runtime_sizes, gpu, locale);
         let mut changed = false;
-        for (kind, state) in failures {
-            changed |= self.status.set(kind, state);
+        for (id, state) in failures {
+            changed |= self.status.set(&id, state);
         }
         changed |= self.apply_recovered();
         if changed {
@@ -276,7 +279,7 @@ impl OutputManager {
     #[allow(clippy::too_many_arguments)]
     pub fn frame(
         &mut self,
-        kind: WindowKind,
+        id: &OverlayId,
         out: &SpoutOutput,
         runtime_size: Option<[u32; 2]>,
         frame: &WindowOutputFrame,
@@ -285,12 +288,12 @@ impl OutputManager {
         output_status: Signal<Arc<OutputStatuses>>,
     ) -> PublishOutcome {
         let outcome =
-            OutputTransport::publish(&mut self.transport, kind, out, runtime_size, frame, gpu);
+            OutputTransport::publish(&mut self.transport, id, out, runtime_size, frame, gpu);
         let mut changed = false;
         if let Some((key, _)) = &outcome.error {
             changed |= self
                 .status
-                .set(kind, crate::ui::link_text::spout_send(locale, key));
+                .set(id, crate::ui::link_text::spout_send(locale, key));
         }
         changed |= self.apply_recovered();
         if changed {
@@ -310,6 +313,7 @@ impl OutputManager {
 mod tests {
     use super::*;
     use nana_ui::{WindowOutputAlpha, WindowOutputExtent};
+    use nanatype_settings::SceneOverlayConfig;
 
     #[test]
     fn invalid_names_and_renames_share_configuration_and_sender_lifetime() {
@@ -322,34 +326,34 @@ mod tests {
         settings.output.display.name = "   ".into();
         let mut outputs = OutputManager::default();
         outputs.sync(&settings, &sizes, Locale::ZhCn, None);
-        assert!(config(WindowKind::Display, &settings).is_none());
+        assert!(config(&OverlayId::Display, &settings).is_none());
         assert!(outputs.names.is_empty());
         assert_eq!(
-            outputs.status.get(WindowKind::Display),
+            outputs.status.get(&OverlayId::Display),
             &LinkState::Error(t(Locale::ZhCn, "spout-error-name"))
         );
         settings.output.display.name = "Renamed".into();
         outputs.sync(&settings, &sizes, Locale::ZhCn, None);
-        assert!(config(WindowKind::Display, &settings).unwrap().while_hidden);
+        assert!(config(&OverlayId::Display, &settings).unwrap().while_hidden);
         assert_eq!(
-            outputs.status.get(WindowKind::Display),
+            outputs.status.get(&OverlayId::Display),
             &LinkState::Connecting
         );
         outputs
             .status
-            .set(WindowKind::Display, LinkState::Connected("ready".into()));
+            .set(&OverlayId::Display, LinkState::Connected("ready".into()));
         outputs.sync(&settings, &sizes, Locale::ZhCn, None);
         assert!(matches!(
-            outputs.status.get(WindowKind::Display),
+            outputs.status.get(&OverlayId::Display),
             LinkState::Connected(_)
         ));
         settings.output.display.name = "Renamed again".into();
         outputs.sync(&settings, &sizes, Locale::ZhCn, None);
         assert_eq!(
-            outputs.status.get(WindowKind::Display),
+            outputs.status.get(&OverlayId::Display),
             &LinkState::Connecting
         );
-        assert_eq!(outputs.names[&WindowKind::Display], "Renamed again");
+        assert_eq!(outputs.names[&OverlayId::Display], "Renamed again");
     }
 
     #[test]
@@ -363,8 +367,8 @@ mod tests {
         s.output.history.enabled = true;
         s.output.history.size = Some([640, 360]);
         s.output.history.straight_alpha = true;
-        let own = config(WindowKind::Display, &s).unwrap();
-        let hist = config(WindowKind::History, &s).unwrap();
+        let own = config(&OverlayId::Display, &s).unwrap();
+        let hist = config(&OverlayId::History, &s).unwrap();
         assert_eq!(
             own.extent,
             WindowOutputExtent::Fixed {
@@ -383,30 +387,69 @@ mod tests {
         assert_eq!(hist.alpha, WindowOutputAlpha::Straight);
         assert!(own.while_hidden && hist.while_hidden);
         s.output.history.enabled = false;
-        assert!(config(WindowKind::History, &s).is_none());
-        assert_eq!(config(WindowKind::Display, &s), Some(own));
+        assert!(config(&OverlayId::History, &s).is_none());
+        assert_eq!(config(&OverlayId::Display, &s), Some(own));
     }
 
     #[test]
-    fn duplicate_enabled_names_are_rejected() {
+    fn duplicate_enabled_names_are_rejected_across_builtin_and_custom() {
         let mut s = Settings::default();
         let sizes = RuntimeOutputSizes::default();
         s.output.display.enabled = true;
         s.output.history.enabled = true;
         s.output.history.name = s.output.display.name.clone();
-        assert!(name_conflicts(WindowKind::Display, &s));
-        assert!(name_conflicts(WindowKind::History, &s));
-        assert!(!name_conflicts(WindowKind::Danmaku, &s));
-        assert!(config(WindowKind::Display, &s).is_none());
-        assert!(config(WindowKind::History, &s).is_none());
+        assert!(name_conflicts(&OverlayId::Display, &s));
+        assert!(name_conflicts(&OverlayId::History, &s));
+        assert!(!name_conflicts(&OverlayId::Danmaku, &s));
+        assert!(config(&OverlayId::Display, &s).is_none());
+        assert!(config(&OverlayId::History, &s).is_none());
         let mut outputs = OutputManager::default();
         outputs.sync(&s, &sizes, Locale::ZhCn, None);
         assert!(matches!(
-            outputs.status.get(WindowKind::History),
+            outputs.status.get(&OverlayId::History),
             LinkState::Error(_)
         ));
         s.output.history.enabled = false;
-        assert!(!name_conflicts(WindowKind::Display, &s));
+        assert!(!name_conflicts(&OverlayId::Display, &s));
+
+        // Custom overlays participate in global sender name conflict checks too.
+        s.overlays.custom.push(SceneOverlayConfig {
+            id: "scene-1".into(),
+            output: SpoutOutput {
+                enabled: true,
+                name: s.output.display.name.clone(),
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+        let custom = OverlayId::Custom("scene-1".into());
+        assert!(name_conflicts(&OverlayId::Display, &s));
+        assert!(name_conflicts(&custom, &s));
+        assert!(config(&custom, &s).is_none());
+
+        s.overlays.custom[0].output.name = "NanaType Scene 1".into();
+        s.overlays.custom[0].output.size = Some([960, 540]);
+        s.overlays.custom[0].output.straight_alpha = true;
+        assert!(!name_conflicts(&OverlayId::Display, &s));
+        assert!(!name_conflicts(&custom, &s));
+        if cfg!(windows) || cfg!(target_os = "macos") {
+            let cfg = config(&custom, &s).unwrap();
+            assert_eq!(
+                cfg.extent,
+                WindowOutputExtent::Fixed {
+                    width: 960,
+                    height: 540
+                }
+            );
+            assert_eq!(cfg.alpha, WindowOutputAlpha::Straight);
+            outputs.sync(&s, &sizes, Locale::EnUs, None);
+            assert_eq!(outputs.status.get(&custom), &LinkState::Connecting);
+        }
+
+        // Removing the custom overlay prunes its status entry cleanly.
+        s.overlays.custom.clear();
+        outputs.sync(&s, &sizes, Locale::EnUs, None);
+        assert_eq!(outputs.status.get(&custom), &LinkState::Off);
     }
 
     #[test]
@@ -420,25 +463,25 @@ mod tests {
         let mut outputs = OutputManager::default();
         outputs.sync(&s, &sizes, Locale::ZhCn, None);
         assert!(matches!(
-            outputs.status.get(WindowKind::Danmaku),
+            outputs.status.get(&OverlayId::Danmaku),
             LinkState::Off
         ));
-        assert!(config(WindowKind::Danmaku, &s).is_none());
+        assert!(config(&OverlayId::Danmaku, &s).is_none());
 
         s.history.chat.separate = true;
         outputs.sync(&s, &sizes, Locale::ZhCn, None);
         assert!(matches!(
-            outputs.status.get(WindowKind::Danmaku),
+            outputs.status.get(&OverlayId::Danmaku),
             LinkState::Connecting
         ));
-        assert!(config(WindowKind::Danmaku, &s).is_some());
+        assert!(config(&OverlayId::Danmaku, &s).is_some());
 
         let mut prev_s = s.clone();
         prev_s.history.chat.separate = false;
         prev_s.output.danmaku.enabled = false;
         outputs.sync(&prev_s, &sizes, Locale::ZhCn, None);
         assert!(matches!(
-            outputs.status.get(WindowKind::Danmaku),
+            outputs.status.get(&OverlayId::Danmaku),
             LinkState::Off
         ));
     }

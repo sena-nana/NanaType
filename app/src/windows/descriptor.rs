@@ -72,13 +72,27 @@ pub fn icon() -> Option<nana_ui_platform::WindowIcon> {
 }
 
 pub fn descriptor(kind: WindowKind, title: &str, skin: &Skin, s: &Settings) -> WindowDescriptor {
-    let (w, h) = size_of(kind, skin, s);
+    let win = ManagedWindow::from(kind);
+    let size = size_of(kind, skin, s);
+    descriptor_for(&win, title, size, skin, s)
+}
+
+/// Native window descriptor for any [`ManagedWindow`] (built-in or custom overlay).
+pub fn descriptor_for(
+    win: &ManagedWindow,
+    title: &str,
+    size: (f32, f32),
+    _skin: &Skin,
+    s: &Settings,
+) -> WindowDescriptor {
+    let (w, h) = size;
     let mut d = WindowDescriptor::new(title).initial_size(f64::from(w), f64::from(h));
-    d.tag = Some(kind.tag().into());
+    d.tag = Some(win.tag().into_owned().into());
     d.icon = icon();
-    match kind {
-        WindowKind::Input => {
-            d.minimum_size = minimum_size(kind, zoom(kind, s, None)).unwrap_or(INPUT_MIN);
+    match win {
+        ManagedWindow::Input => {
+            d.minimum_size = minimum_size(WindowKind::Input, zoom(WindowKind::Input, s, None))
+                .unwrap_or(INPUT_MIN);
             d.system_caption = false;
             d.resizable = true;
             d.focus_on_show = true;
@@ -91,8 +105,9 @@ pub fn descriptor(kind: WindowKind, title: &str, skin: &Skin, s: &Settings) -> W
             // Restore the frame before showing it, like the chat panel.
             d.visible = false;
         }
-        WindowKind::Script => {
-            d.minimum_size = minimum_size(kind, zoom(kind, s, None)).unwrap_or(SCRIPT_MIN);
+        ManagedWindow::Script => {
+            d.minimum_size = minimum_size(WindowKind::Script, zoom(WindowKind::Script, s, None))
+                .unwrap_or(SCRIPT_MIN);
             d.constrain_to_work_area = true;
             d.system_caption = false;
             d.resizable = true;
@@ -100,8 +115,10 @@ pub fn descriptor(kind: WindowKind, title: &str, skin: &Skin, s: &Settings) -> W
             d.focus_on_show = true;
             d.role = WindowRole::Main;
         }
-        WindowKind::Settings => {
-            d.minimum_size = minimum_size(kind, zoom(kind, s, None)).unwrap_or(SETTINGS_MIN);
+        ManagedWindow::Settings => {
+            d.minimum_size =
+                minimum_size(WindowKind::Settings, zoom(WindowKind::Settings, s, None))
+                    .unwrap_or(SETTINGS_MIN);
             // A large UI scale can ask for more than a small screen has.
             d.constrain_to_work_area = true;
             d.system_caption = true;
@@ -110,7 +127,7 @@ pub fn descriptor(kind: WindowKind, title: &str, skin: &Skin, s: &Settings) -> W
             d.focus_on_show = true;
             d.role = WindowRole::Main;
         }
-        WindowKind::Quick => {
+        ManagedWindow::Quick => {
             d.system_caption = false;
             d.resizable = false;
             d.minimum_size = (f64::from(w), f64::from(h));
@@ -124,7 +141,7 @@ pub fn descriptor(kind: WindowKind, title: &str, skin: &Skin, s: &Settings) -> W
             // Transparent windows otherwise get a dark companion shadow.
             d.shadow = nana_ui::WindowShadow::None;
         }
-        WindowKind::TrayHint => {
+        ManagedWindow::TrayHint => {
             d.system_caption = false;
             d.resizable = false;
             d.minimum_size = (f64::from(w), f64::from(h));
@@ -136,15 +153,16 @@ pub fn descriptor(kind: WindowKind, title: &str, skin: &Skin, s: &Settings) -> W
             d.transparent = !debug_opaque();
             d.shadow = nana_ui::WindowShadow::None;
         }
-        _ => {
+        ManagedWindow::Overlay(overlay) => {
+            let cfg = overlay.window_config(s);
             d.transparent = !debug_opaque();
             d.shadow = nana_ui::WindowShadow::None;
-            d.always_on_top = kind.overlay(s).is_some_and(|o| o.always_on_top);
+            d.always_on_top = cfg.is_some_and(|o| o.always_on_top);
             d.skip_taskbar = true;
             d.role = WindowRole::Tool;
             d.focus_on_show = false;
             d.constrain_to_work_area = true;
-            d.resizable = kind.overlay(s).is_some_and(|o| o.lock != Lock::Locked);
+            d.resizable = cfg.is_some_and(|o| o.lock != Lock::Locked);
             d.system_caption = false;
             // The descriptor default (760×520) is clamped down to whatever
             // size the window opens at, which freezes a broadcast window
@@ -154,28 +172,5 @@ pub fn descriptor(kind: WindowKind, title: &str, skin: &Skin, s: &Settings) -> W
             d.visible = false;
         }
     }
-    d
-}
-
-/// Native window descriptor for a dynamic custom scene overlay (`overlays.custom`).
-pub fn descriptor_custom(
-    cfg: &nanatype_settings::SceneOverlayConfig,
-    title: &str,
-    size: (f32, f32),
-) -> WindowDescriptor {
-    let mut d = WindowDescriptor::new(title).initial_size(f64::from(size.0), f64::from(size.1));
-    d.tag = Some(format!("nt.custom.{}", cfg.id).into());
-    d.icon = icon();
-    d.transparent = !debug_opaque();
-    d.shadow = nana_ui::WindowShadow::None;
-    d.always_on_top = cfg.overlay.always_on_top;
-    d.skip_taskbar = true;
-    d.role = WindowRole::Tool;
-    d.focus_on_show = false;
-    d.constrain_to_work_area = true;
-    d.resizable = cfg.overlay.lock != Lock::Locked;
-    d.system_caption = false;
-    d.minimum_size = OVERLAY_MIN;
-    d.visible = false;
     d
 }

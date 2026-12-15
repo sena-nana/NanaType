@@ -1,28 +1,36 @@
 use nana_ui::runtime::{FocusWithinChanged, NumberChanged, NumberInput};
 
 use crate::msg::ObsMsg;
+use crate::windows::OverlayId;
 
 use super::super::*;
 use super::capture::obs_source_row;
-use super::{Read, Write};
 
 /// `w × h`, as the size hints spell it.
 pub(super) fn size_text([w, h]: [u32; 2]) -> String {
     format!("{w} × {h}")
 }
 
-pub(super) fn sender_tag_for(
-    ui: Ui,
-    read: fn(&Settings) -> &nanatype_settings::SpoutOutput,
-) -> AnyView {
+pub(super) fn sender_tag_for(ui: Ui, id: OverlayId) -> AnyView {
+    let id_init = id.clone();
+    let id_bind = id.clone();
     widget(crate::ui::kit::tag_action_frame())
         .children((
             widget(
-                Text::new(read(&ui.settings.get_untracked()).name.clone())
-                    .style(Type::Small.mono()),
+                Text::new(
+                    ui.settings
+                        .with_untracked(|s| id_init.output(s).map(|o| o.name.clone()))
+                        .unwrap_or_default(),
+                )
+                .style(Type::Small.mono()),
             )
             .bind(move |t: &mut Text| {
-                let name = ui.settings.with(|s| read(s).name.clone());
+                let name = ui.settings.with(|s| {
+                    id_bind
+                        .output(s)
+                        .map(|o| o.name.clone())
+                        .unwrap_or_default()
+                });
                 if t.value != name {
                     t.value = name;
                 }
@@ -33,7 +41,9 @@ pub(super) fn sender_tag_for(
                     .with_tooltip(ui.now_t("output-spout-copy")),
             )
             .on_cx(move |_, _: &Activate, cx| {
-                let current = ui.settings.with_untracked(|s| read(s).name.clone());
+                let current = ui
+                    .settings
+                    .with_untracked(|s| id.output(s).map(|o| o.name.clone()).unwrap_or_default());
                 cx.dispatch_program_all(Msg::CopyText(current))
             }),
         ))
@@ -115,9 +125,13 @@ fn size_options(ui: Ui) -> Vec<(String, String)> {
 
 /// One side. An outside change replaces the field when unfocused; a draft
 /// being typed stays.
-fn side_field(ui: Ui, axis: usize, label_key: &'static str, read: Read, write: Write) -> AnyView {
-    let initial = shown_size(ui.settings.with_untracked(|s| read(s).size))[axis];
+fn side_field(ui: Ui, axis: usize, label_key: &'static str, id: OverlayId) -> AnyView {
+    let initial = shown_size(
+        ui.settings
+            .with_untracked(|s| id.output(s).and_then(|o| o.size)),
+    )[axis];
     let focused = signal(false);
+    let id_bind = id.clone();
     widget(
         Stack::row(0.0)
             .width(LengthSpec::Px(field::XS))
@@ -139,15 +153,20 @@ fn side_field(ui: Ui, axis: usize, label_key: &'static str, read: Read, write: W
             focused.set_if_changed(e.focused);
         })
         .bind(move |input: &mut NumberInput| {
-            let value = shown_size(ui.settings.with(|s| read(s).size))[axis];
+            let value =
+                shown_size(ui.settings.with(|s| id_bind.output(s).and_then(|o| o.size)))[axis];
             if !focused.get() {
                 input.assign(f64::from(value));
             }
         })
         .on_cx(move |_, e: &NumberChanged, cx| {
             let value = e.value;
+            let id = id.clone();
             cx.dispatch_program_all(edit(move |s| {
-                write(s).size = Some(commit_side(read(s).size, axis, value));
+                let next = commit_side(id.output(s).and_then(|o| o.size), axis, value);
+                if let Some(o) = id.output_mut(s) {
+                    o.size = Some(next);
+                }
             }));
         }),
     )
@@ -155,7 +174,9 @@ fn side_field(ui: Ui, axis: usize, label_key: &'static str, read: Read, write: W
 }
 
 /// Width × height, then the presets.
-fn size_editor(ui: Ui, read: Read, write: Write) -> AnyView {
+fn size_editor(ui: Ui, id: OverlayId) -> AnyView {
+    let id_get = id.clone();
+    let id_set = id.clone();
     widget(
         Stack::row(0.0)
             .gap_step(gap::step::TIGHT)
@@ -163,16 +184,18 @@ fn size_editor(ui: Ui, read: Read, write: Write) -> AnyView {
             .wrap(true),
     )
     .children((
-        side_field(ui, 0, "output-size-width", read, write),
+        side_field(ui, 0, "output-size-width", id.clone()),
         widget(Type::Caption.text("×")),
-        side_field(ui, 1, "output-size-height", read, write),
+        side_field(ui, 1, "output-size-height", id),
         live_select(
             ui,
             move || size_options(ui),
-            move |s| preset_choice(read(s).size),
+            move |s| preset_choice(id_get.output(s).and_then(|o| o.size)),
             move |s, value| {
-                if let Some(size) = chosen_size(value) {
-                    write(s).size = size;
+                if let Some(size) = chosen_size(value)
+                    && let Some(o) = id_set.output_mut(s)
+                {
+                    o.size = size;
                 }
             },
         ),
@@ -289,24 +312,10 @@ pub(super) fn igpu_warning_row(ui: Ui) -> (Row, Shown) {
 
 pub(super) fn spout_rows(
     ui: Ui,
-    kind: WindowKind,
-    title: &'static str,
+    id: OverlayId,
+    title: String,
     when: Option<fn(&Settings) -> bool>,
 ) -> [(Row, Shown); 2] {
-    let read: Read = match kind {
-        WindowKind::Display => |s| &s.output.display,
-        WindowKind::Lyrics => |s| &s.output.lyrics,
-        WindowKind::Danmaku => |s| &s.output.danmaku,
-        _ => |s| &s.output.history,
-    };
-    let write: Write = match kind {
-        WindowKind::Display => |s| &mut s.output.display,
-        WindowKind::Lyrics => |s| &mut s.output.lyrics,
-        WindowKind::Danmaku => |s| &mut s.output.danmaku,
-        _ => |s| &mut s.output.history,
-    };
-    // The sender's name is fixed: shown only so the user knows which one
-    // to pick in OBS, with a copy button.
     let name = row(
         ui,
         "output-spout-name",
@@ -315,42 +324,59 @@ pub(super) fn spout_rows(
         } else {
             "output-spout-name-hint"
         }),
-        sender_tag_for(ui, read),
+        sender_tag_for(ui, id.clone()),
     );
     // Only while OBS is linked; collapses cleanly when hidden.
     let source = widget(Stack::column(0.0))
         .visible(move || ui.settings.with(|s| s.output.obs.enabled))
-        .children(obs_source_row(ui, kind, read, write))
+        .children(obs_source_row(ui, id.clone()))
         .into_any();
+    let id_hint = id.clone();
     let size = row_live_hint(
         ui,
         "output-spout-size",
         move || {
             ui.settings
-                .with(|s| s.output.obs.enabled && !read(s).obs_source.is_empty())
+                .with(|s| {
+                    s.output.obs.enabled
+                        && id_hint.output(s).is_some_and(|o| !o.obs_source.is_empty())
+                })
                 .then(|| I18N.t_in(ui.locale.get(), "output-spout-size-fallback"))
         },
-        size_editor(ui, read, write),
+        size_editor(ui, id.clone()),
     );
+    let id_alpha_get = id.clone();
+    let id_alpha_set = id.clone();
     let straight = row_tip(
         ui,
         "output-spout-straight",
         "output-spout-straight-hint",
         switch(
             ui,
-            move |s| read(s).straight_alpha,
-            move |s, v| write(s).straight_alpha = v,
+            move |s| id_alpha_get.output(s).is_some_and(|o| o.straight_alpha),
+            move |s, v| {
+                if let Some(o) = id_alpha_set.output_mut(s) {
+                    o.straight_alpha = v;
+                }
+            },
         ),
     );
-    let header = row_status(
+    let id_badge = id.clone();
+    let id_en_get = id.clone();
+    let id_en_set = id.clone();
+    let header = row_status_text(
         ui,
         title,
         None,
-        output_badge(ui, move |s| s.get(kind)),
+        output_badge(ui, move |s| s.get(&id_badge)),
         switch(
             ui,
-            move |s| read(s).enabled,
-            move |s, v| write(s).enabled = v,
+            move |s| id_en_get.output(s).is_some_and(|o| o.enabled),
+            move |s, v| {
+                if let Some(o) = id_en_set.output_mut(s) {
+                    o.enabled = v;
+                }
+            },
         ),
     );
     [
@@ -361,8 +387,9 @@ pub(super) fn spout_rows(
         shown_if(
             Row::inset(widget(Stack::column(0.0)).children((name, source, size, straight))),
             move || {
-                ui.settings
-                    .with(|s| when.is_none_or(|pred| pred(s)) && read(s).enabled)
+                ui.settings.with(|s| {
+                    when.is_none_or(|pred| pred(s)) && id.output(s).is_some_and(|o| o.enabled)
+                })
             },
         ),
     ]

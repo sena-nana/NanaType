@@ -3,12 +3,11 @@
 
 pub mod compat;
 pub mod context;
-pub mod interact;
 pub mod kit;
-pub mod live;
 pub mod renderer;
-pub mod stream;
 pub mod windows;
+
+pub use crate::domain::{interact, live, stream};
 
 pub use compat::{
     GlobalSkinCompatKey, PackageDiagSeverity, PackageDiagnostic, TemplateCompatIssue,

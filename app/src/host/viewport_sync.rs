@@ -2,6 +2,7 @@
 //! geometry persistence.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use nana_ui::runtime::RuntimeDocument;
 use nana_ui_platform::{WindowGeometry, WindowId};
@@ -12,7 +13,7 @@ use crate::app::App;
 use crate::msg::Msg;
 use crate::ui::Stage;
 use crate::ui::overflow::{self, Measure, PageKey};
-use crate::windows::WindowKind;
+use crate::windows::{ManagedWindow, OverlayId, WindowKind};
 
 #[derive(Default)]
 pub(super) struct ViewportSync {
@@ -133,27 +134,37 @@ fn apply_follow(
 
 pub(super) fn record_overlay_move_or_resize(
     app: &mut App,
-    kind: WindowKind,
+    win: &ManagedWindow,
     geometry: WindowGeometry,
 ) -> bool {
-    app.shell.windows.record_geometry(kind, geometry);
+    app.shell.windows.record_geometry_window(win, geometry);
     let (w, h) = geometry.logical_size;
-    let unlocked = kind
-        .overlay(&app.settings)
+    let Some(overlay) = win.overlay() else {
+        return false;
+    };
+    if let OverlayId::Custom(cid) = overlay {
+        app.ui.custom_overlay_sizes.update(|sizes| {
+            let map = Arc::make_mut(sizes);
+            map.insert(cid.clone(), [w, h]);
+        });
+    }
+    let unlocked = overlay
+        .window_config(&app.settings)
         .is_some_and(|o| o.lock != nanatype_settings::Lock::Locked);
-    let current = app.window_size(kind);
-    if unlocked
-        && matches!(
-            kind,
-            WindowKind::Display | WindowKind::Lyrics | WindowKind::History | WindowKind::Danmaku
-        )
-        && ((current.0 - w).abs() > 1.0 || (current.1 - h).abs() > 1.0)
-    {
-        let profile =
-            crate::ui::settings::preview::load_draft(&app.settings, &app.settings.skin.id, app.ui)
+    let current = app.window_size_for(win);
+    if unlocked && ((current.0 - w).abs() > 1.0 || (current.1 - h).abs() > 1.0) {
+        let profile = matches!(overlay, OverlayId::Display | OverlayId::History)
+            .then(|| {
+                crate::ui::settings::preview::load_draft(
+                    &app.settings,
+                    &app.settings.skin.id,
+                    app.ui,
+                )
                 .profile(&app.appearance.skin)
-                .ok();
-        app.remember_overlay_size(kind, [w, h], profile);
+                .ok()
+            })
+            .flatten();
+        app.remember_overlay_size_for(overlay, [w, h], profile);
         true
     } else {
         false

@@ -460,6 +460,21 @@ pub fn changed_sections(before: &Settings, after: &Settings) -> Vec<&'static str
     if before.accessibility != after.accessibility {
         sections.push("accessibility");
     }
+    if before.text_match != after.text_match {
+        sections.push("text_match");
+    }
+    if before.lyrics != after.lyrics {
+        sections.push("lyrics");
+    }
+    if before.interaction != after.interaction {
+        sections.push("interaction");
+    }
+    if before.diagnostics != after.diagnostics {
+        sections.push("diagnostics");
+    }
+    if before.performance != after.performance {
+        sections.push("performance");
+    }
     if before.enabled_plugins != after.enabled_plugins {
         sections.push("enabled_plugins");
     }

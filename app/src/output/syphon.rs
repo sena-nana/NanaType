@@ -10,15 +10,15 @@ use nana_ui::{DeviceGeneration, GpuContext, WindowOutputFrame};
 use nanalive_syphon::{MTLCommandBuffer, Published, Server as SyphonServer};
 use objc2_metal::MTLCommandQueue;
 
-use crate::windows::WindowKind;
+use crate::windows::OverlayId;
 
 const START: &str = super::SYPHON_ERROR_KEYS[0];
 const PUBLISH: &str = super::SYPHON_ERROR_KEYS[1];
 
 #[derive(Default)]
 pub struct Outputs {
-    servers: HashMap<WindowKind, Server>,
-    failed: HashMap<WindowKind, &'static str>,
+    servers: HashMap<OverlayId, Server>,
+    failed: HashMap<OverlayId, &'static str>,
 }
 
 struct Server {
@@ -28,28 +28,28 @@ struct Server {
 
 impl Outputs {
     /// Drop servers that were turned off or renamed, and forget their errors.
-    pub fn sync(&mut self, live: &[(WindowKind, String)]) {
-        self.servers.retain(|kind, server| {
+    pub fn sync(&mut self, live: &[(OverlayId, String)]) {
+        self.servers.retain(|id, server| {
             let keep = live
                 .iter()
-                .any(|(live_kind, name)| live_kind == kind && name == server.server.name());
+                .any(|(live_id, name)| live_id == id && name == server.server.name());
             if !keep {
-                self.failed.remove(kind);
+                self.failed.remove(id);
             }
             keep
         });
         self.failed
-            .retain(|kind, _| live.iter().any(|(live_kind, _)| live_kind == kind));
+            .retain(|id, _| live.iter().any(|(live_id, _)| live_id == id));
     }
 
-    pub fn failure(&self, kind: WindowKind) -> Option<&'static str> {
-        self.failed.get(&kind).copied()
+    pub fn failure(&self, id: &OverlayId) -> Option<&'static str> {
+        self.failed.get(id).copied()
     }
 
     /// Publish `frame` under `name`. A busy server skips the frame without an error.
     pub fn publish(
         &mut self,
-        kind: WindowKind,
+        id: &OverlayId,
         name: &str,
         gpu: &GpuContext,
         frame: &WindowOutputFrame,
@@ -58,9 +58,9 @@ impl Outputs {
         if size.contains(&0) {
             return None;
         }
-        match self.publish_texture(kind, name, gpu, frame.texture().wgpu(), size) {
+        match self.publish_texture(id, name, gpu, frame.texture().wgpu(), size) {
             Ok(published) => {
-                self.failed.remove(&kind);
+                self.failed.remove(id);
                 // Retained scenes need a retry even for an animation's last frame.
                 if published == Published::Busy {
                     frame.request_resend();
@@ -68,7 +68,7 @@ impl Outputs {
                 None
             }
             Err(error) => {
-                self.failed.insert(kind, error.0);
+                self.failed.insert(id.clone(), error.0);
                 Some(error)
             }
         }
@@ -76,7 +76,7 @@ impl Outputs {
 
     fn publish_texture(
         &mut self,
-        kind: WindowKind,
+        id: &OverlayId,
         name: &str,
         gpu: &GpuContext,
         texture: &wgpu::Texture,
@@ -98,21 +98,21 @@ impl Outputs {
         // Device recovery needs a new server for the new Metal device.
         if self
             .servers
-            .get(&kind)
+            .get(id)
             .is_none_or(|server| server.server.name() != name || server.device != gpu.generation())
         {
-            self.servers.remove(&kind);
+            self.servers.remove(id);
             let server = SyphonServer::new(name, hal_device.raw_device())
                 .map_err(|error| (START, error.to_string()))?;
             self.servers.insert(
-                kind,
+                id.clone(),
                 Server {
                     device: gpu.generation(),
                     server,
                 },
             );
         }
-        let server = &self.servers[&kind].server;
+        let server = &self.servers[id].server;
         let command_buffer = hal_queue
             .as_raw()
             .commandBuffer()
@@ -133,36 +133,37 @@ impl super::OutputTransport for Outputs {
         &mut self,
         _s: &nanatype_settings::Settings,
         _runtime_sizes: &super::config::RuntimeOutputSizes,
-        live: &[(WindowKind, &nanatype_settings::SpoutOutput)],
+        live: &[(OverlayId, &nanatype_settings::SpoutOutput)],
     ) {
-        let pairs: Vec<(WindowKind, String)> = live
+        let pairs: Vec<(OverlayId, String)> = live
             .iter()
-            .map(|(kind, out)| (*kind, out.name.clone()))
+            .map(|(id, out)| (id.clone(), out.name.clone()))
             .collect();
         Outputs::sync(self, &pairs);
     }
 
     fn publish(
         &mut self,
-        kind: WindowKind,
+        id: &OverlayId,
         out: &nanatype_settings::SpoutOutput,
         _runtime_size: Option<[u32; 2]>,
         frame: &WindowOutputFrame,
         gpu: &GpuContext,
     ) -> super::PublishOutcome {
         super::PublishOutcome {
-            error: Outputs::publish(self, kind, &out.name, gpu, frame),
+            error: Outputs::publish(self, id, &out.name, gpu, frame),
+            perf: None,
         }
     }
 
     fn status_override(
         &self,
-        kind: WindowKind,
+        id: &OverlayId,
         base: &crate::ui::LinkState,
         locale: crate::i18n::Locale,
     ) -> Option<crate::ui::LinkState> {
         if let crate::ui::LinkState::Connected(_) = base
-            && let Some(key) = self.failure(kind)
+            && let Some(key) = self.failure(id)
         {
             return Some(crate::ui::link_text::spout_send(locale, key));
         }
@@ -239,13 +240,13 @@ mod tests {
             );
             // Flush the upload before using the same native Metal queue.
             gpu.wgpu().queue().submit([]);
-            for kind in super::super::KINDS {
-                let name = format!("NanaType Test {kind:?}");
+            for id in OverlayId::BUILTINS {
+                let name = format!("NanaType Test {id:?}");
                 assert_eq!(
-                    outputs.publish_texture(kind, &name, &gpu, &source, size),
+                    outputs.publish_texture(&id, &name, &gpu, &source, size),
                     Ok(Published::Sent)
                 );
-                let server = &outputs.servers[&kind].server;
+                let server = &outputs.servers[&id].server;
                 assert_eq!(
                     wait_for_pixels(server),
                     (size, pixels.clone()),
@@ -253,12 +254,12 @@ mod tests {
                 );
             }
         }
-        let kind = WindowKind::Display;
-        outputs.sync(&[(kind, "NanaType Renamed".into())]);
+        let id = OverlayId::Display;
+        outputs.sync(&[(id.clone(), "NanaType Renamed".into())]);
         assert!(outputs.servers.is_empty());
         let source = texture(&gpu, [4, 2], wgpu::TextureFormat::Bgra8Unorm);
         assert_eq!(
-            outputs.publish_texture(kind, "NanaType Renamed", &gpu, &source, [4, 2]),
+            outputs.publish_texture(&id, "NanaType Renamed", &gpu, &source, [4, 2]),
             Ok(Published::Sent)
         );
         // Drop while the final frame may still be in flight. The static
@@ -274,7 +275,7 @@ mod tests {
         let source = texture(&gpu, [8, 4], wgpu::TextureFormat::Bgra8UnormSrgb);
         let error = outputs
             .publish_texture(
-                WindowKind::Display,
+                &OverlayId::Display,
                 "NanaType Reject",
                 &gpu,
                 &source,
