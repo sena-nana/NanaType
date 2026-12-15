@@ -1,10 +1,11 @@
 # Pinned QuickJS-NG Interpreter
 
-`quickjs-ng.wasm` is a capability-free, zero-import WebAssembly reactor build of [QuickJS-NG](https://github.com/quickjs-ng/quickjs) (sourced from `rquickjs-sys 0.15.0`) paired with the thin host ABI shim [`qjs_host.c`](qjs_host.c).
+`quickjs-ng.wasm` is a capability-free WebAssembly reactor build of [QuickJS-NG](https://github.com/quickjs-ng/quickjs) (sourced from `rquickjs-sys 0.15.0`) paired with the thin host ABI shim [`qjs_host.c`](qjs_host.c).
 
-- **Wasm SHA-256**: `fa4627ecda6ab97bf980ee6c28d33cc5b3de0917adab5e6da8d52545d677c7fb`
-- **Size**: `713159` bytes
-- **Imports**: `0` (all WASI OS-tail syscall wrappers are stubbed in `qjs_host.c`; no filesystem, network, clock, or process authority)
+- **Wasm SHA-256**: `abe366a9860f0d1a864039d4647b5daf7e4d581f9cc0d4f1381033840183e0c8`
+- **Size**: `713993` bytes
+- **Imports**: `1` (`nanatype::host_data_query(req_ptr, req_len, out_ptr, out_cap) -> i32`, pure read-only declared data lookup; all WASI OS-tail syscall wrappers remain 0-authority stubs in `qjs_host.c` with no filesystem, network, clock, or process authority)
+- **Exports**: includes `qjs_clear_outputs()` to immediately release `g_diff_cstr`/`g_meta_cstr`/`g_err_cstr`/`g_canvas_val` after the host reads them
 - **Baseline Linear Memory**: `18` Wasm pages (`1.125 MiB`)
 
 QuickJS-NG is MIT licensed (`QUICKJS-LICENSE`). Preserve it when redistributing.

@@ -126,10 +126,10 @@ constraints = { type = "object", required = ["phrases"], max_depth = 3 }
   - `defineParams(...)`、`definePresets(...)`、`defineParamGroups(...)`
 - 运行时响应式与生命周期（`capabilities = ["template", "script"]`）：
   - `reactive(initial)` / `computed(getter)` / `exportBinding(key, getter)`：细粒度驱动模板中的 `state.<key>` 绑定，只更新发生变化的字段；
-  - `onEvent(type, handler)`：按事件位掩码订阅（未订阅的宿主事件不会进入脚本引擎）；支持 `init`、`line_start`、`line_end`、`speaking`、`expression`、`portrait`、`shake`、`vts`、`chat_message`、`danmaku`、`media_update`、`command`、`data`；
-  - `onTick(handler)`：宿主限频为 1 Hz 定时回调（禁用 `requestAnimationFrame` 等高频计时器）；
+  - `onEvent(type, handler)`：按事件位掩码订阅（未订阅的宿主事件不会进入脚本引擎）；支持 `init`、`line_start`、`line_end`、`speaking`、`expression`、`portrait`、`shake`、`vts`、`chat_message`、`danmaku`、`superchat`、`gift`、`media_update`、`lyric_line`、`param_change`、`command`、`tick`；
+  - `onTick(handler, [intervalMs])`：宿主限频为 1 Hz 定时回调（接收 `{ nowMs, dtMs }`，禁用 `requestAnimationFrame` 等高频计时器）；
   - `defineCommand(id, handler, [label])`：声明本地命令，供模板 `@click="id"` 或插件面板按钮触发；
-  - `useData(id, query)`：只读查询 `[script].reads` 中声明的数据（`info`、`whole`、`lines`、`pointer`、`slice`、`glyph`）；
+  - `useData(id, query?)`：通过能力受限的只读宿主导入 `nanatype::host_data_query` 直接同步按值查询 `[script].reads` 中声明的 `text`/`json`/`nthz` 数据（`info`、`whole`、`lines`、`pointer`、`slice`、`glyph`；每次分发最多 8 次查询、单结果 64 KiB、单次事件预算 120 KiB）；
   - `drawCanvas(canvasId, [width, height,] (ctx) => ...)`：向同名 `<NanaCanvas id="..." />` 写入紧凑二进制绘制指令（`clear`、`rect`、`roundRect`、`circle`、`line`、`polyline`、`text`）。
 
 ### 模板组件与宿主数据绑定
@@ -148,9 +148,9 @@ constraints = { type = "object", required = ["phrases"], max_depth = 3 }
 
 ### 沙箱与禁止能力
 
-`script` 插件在进程内 **Wasmtime + QuickJS-NG** 沙箱中运行（零 WASI 导入的独立 `.wasm` 实例，禁用 4 GiB 默认虚拟内存预留）。它没有网络、文件系统、外部程序、剪贴板、账户、持久化存储或宿主内存访问能力；也不能加载本机模块或绕过执行预算。
+`script` 插件在进程内 **Wasmtime + QuickJS-NG** 沙箱中运行（独立 `.wasm` 实例，所有 WASI OS 存根为零权限，仅保留 1 个只读 `nanatype::host_data_query` 导入，禁用 4 GiB 默认虚拟内存预留）。它没有网络、文件系统、外部程序、剪贴板、账户、持久化存储或宿主内存访问能力；也不能加载本机模块或绕过执行预算。
 
-默认每个包限制为 **8 MiB** 线性内存（可在 `[script].memory_mb` 声明上限，最高 16 MiB），配合 fuel 与 2 ms 周期的 epoch 看门狗，以及单包熔断器（连续超时或 OOM 只卸载该包实例，不影响宿主渲染）。
+默认每个包限制为 **8 MiB** 线性内存（可在 `[script].memory_mb` 声明 2–16 MiB），配合 fuel 与 2 ms 周期的 epoch 看门狗，以及单包熔断器（连续超时、Trap 或 OOM 只卸载该包实例，不影响宿主渲染；Trap/Timeout 会立即丢弃受损 VM 内存）。
 
 ### 签名
 

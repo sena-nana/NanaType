@@ -1,36 +1,17 @@
-//! In-process QuickJS-NG plugin host and bounded data snapshots.
+//! In-process QuickJS-NG plugin host and read-only declared data provider.
 
-use nanatype_plugins::{BroadcastReport, EventError, PluginScheduler, PluginSpec, ScriptResponse};
-use std::collections::BTreeMap;
+use nanatype_plugins::{
+    BroadcastReport, DataAccess, EventError, HostEvent, PluginScheduler, PluginSpec, ScriptResponse,
+};
 use std::sync::{Arc, Mutex};
 
-/// Answer a plugin's async data requests from one reviewed snapshot, by value.
-pub fn data_answer(data: Arc<nanatype_theme::DataAccess>) -> nanatype_plugins::DataAnswer {
-    Arc::new(
-        move |request| match data.answer(&request.id, &request.query) {
-            Ok(value) => nanatype_plugins::DataReply {
-                token: request.token,
-                value: Some(value),
-                error: None,
-            },
-            Err(error) => nanatype_plugins::DataReply::error(request.token, error),
-        },
-    )
-}
+/// Adapter exposing [`nanatype_theme::DataAccess`] synchronously to [`PluginScheduler`].
+pub struct ThemeDataAccess(pub Arc<nanatype_theme::DataAccess>);
 
-/// Pre-populate synchronous snapshots for `useData(id)` from declared `text`/`json` reads.
-pub fn initial_snapshots(data: &nanatype_theme::DataAccess) -> BTreeMap<String, serde_json::Value> {
-    let mut snapshots = BTreeMap::new();
-    let whole = serde_json::json!({"kind": "whole"});
-    for disclosure in data.disclosures() {
-        if disclosure.format == nanatype_theme::DataFormat::Nthz {
-            continue;
-        }
-        if let Ok(value) = data.answer(&disclosure.reference, &whole) {
-            snapshots.insert(disclosure.reference.clone(), value);
-        }
+impl DataAccess for ThemeDataAccess {
+    fn answer(&self, id: &str, query: &serde_json::Value) -> Result<serde_json::Value, String> {
+        self.0.answer(id, query)
     }
-    snapshots
 }
 
 /// Lazily started in-process [`PluginScheduler`] host wrapper.
@@ -53,25 +34,45 @@ impl ScriptHost {
     pub fn load_plugin(
         &self,
         spec: PluginSpec,
-        data: nanatype_plugins::DataAnswer,
         on_response: impl Fn(u64, ScriptResponse) + Send + Sync + 'static,
     ) -> Result<u64, String> {
         self.ensure_scheduler()?;
         let guard = self.scheduler.lock().unwrap_or_else(|e| e.into_inner());
         let scheduler = guard.as_ref().expect("scheduler initialized");
         scheduler
-            .load_plugin(spec, data, on_response)
+            .load_plugin(spec, on_response)
             .map_err(|e| e.to_string())
     }
 
+    /// Unload a plugin; when active plugin count reaches 0, retire the scheduler
+    /// thread asynchronously without blocking the UI thread.
     pub fn unload_plugin(&self, id: &str) {
-        let guard = self.scheduler.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(scheduler) = guard.as_ref() {
-            scheduler.unload_plugin(id);
+        let retired = {
+            let mut guard = self.scheduler.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(scheduler) = guard.as_ref() {
+                scheduler.unload_plugin(id);
+                if scheduler.active_count() == 0 {
+                    guard.take()
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
+        };
+        if let Some(scheduler) = retired {
+            scheduler.shutdown_detached();
         }
     }
 
-    pub fn send_event(&self, id: &str, event: serde_json::Value) -> Result<bool, EventError> {
+    pub fn has_scheduler(&self) -> bool {
+        self.scheduler
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_some()
+    }
+
+    pub fn send_event(&self, id: &str, event: &HostEvent) -> Result<bool, EventError> {
         let guard = self.scheduler.lock().unwrap_or_else(|e| e.into_inner());
         let Some(scheduler) = guard.as_ref() else {
             return Err(EventError::Stopped);
@@ -79,7 +80,7 @@ impl ScriptHost {
         scheduler.send_event(id, event)
     }
 
-    pub fn broadcast(&self, event: serde_json::Value) -> BroadcastReport {
+    pub fn broadcast(&self, event: &HostEvent) -> BroadcastReport {
         let guard = self.scheduler.lock().unwrap_or_else(|e| e.into_inner());
         let Some(scheduler) = guard.as_ref() else {
             return BroadcastReport::default();
@@ -105,11 +106,10 @@ mod host_tests {
     #[test]
     fn lazy_script_host_runs_in_process_and_unloads_cleanly() {
         let host = ScriptHost::default();
+        assert!(!host.has_scheduler());
         assert_eq!(host.tick(), BroadcastReport::default());
 
         let (tx, rx) = unbounded();
-        let data: nanatype_plugins::DataAnswer =
-            Arc::new(|req| nanatype_plugins::DataReply::error(req.token, "unused".to_owned()));
         let spec = PluginSpec::new(
             "test.counter",
             r#"
@@ -118,11 +118,12 @@ mod host_tests {
             "#,
         );
         let generation = host
-            .load_plugin(spec, data, move |generation, resp| {
+            .load_plugin(spec, move |generation, resp| {
                 let _ = tx.send((generation, resp));
             })
             .unwrap();
         assert!(generation >= 1);
+        assert!(host.has_scheduler());
 
         let first = rx.recv_timeout(Duration::from_secs(5)).unwrap();
         assert_eq!(first.0, generation);
@@ -144,10 +145,13 @@ mod host_tests {
             Some(&nanatype_plugins::PluginBindingValue::Number(0.0))
         );
 
-        assert_eq!(
-            host.send_event("test.counter", serde_json::json!({"type": "line_start"})),
-            Ok(true)
-        );
+        let line_event = HostEvent::LineStart {
+            id: 1,
+            text: String::new(),
+            markup: String::new(),
+            speaker: String::new(),
+        };
+        assert_eq!(host.send_event("test.counter", &line_event), Ok(true));
         let second = rx.recv_timeout(Duration::from_secs(5)).unwrap();
         match second.1 {
             ScriptResponse::Update { update, .. } => {
@@ -160,8 +164,12 @@ mod host_tests {
         }
 
         host.unload_plugin("test.counter");
+        assert!(
+            !host.has_scheduler(),
+            "scheduler thread must shut down when count hits 0"
+        );
         assert_eq!(
-            host.send_event("test.counter", serde_json::json!({"type": "line_start"})),
+            host.send_event("test.counter", &line_event),
             Err(EventError::Stopped)
         );
     }

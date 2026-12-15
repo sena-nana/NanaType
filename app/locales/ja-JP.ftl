@@ -1087,6 +1087,7 @@ packages-source-trusted = 出所を確認し、信頼できることと上記の
 packages-consent-reads = 読み取れる宣言済みデータ
 packages-consent-reads-none = このプラグインはデータの読み取りを宣言していません。
 packages-consent-components = 宣言されたシーンコンポーネント
+packages-consent-commands = 宣言されたコマンド
 packages-consent-bindings = 宣言されたシーンバインディング
 packages-consent-confirm = 同意してこのプラグインを起動
 packages-consent-cancel = 新たな同意を与えずに取り消す

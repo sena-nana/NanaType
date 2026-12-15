@@ -73,7 +73,10 @@ impl App {
                 if let Some((ticket, reviewed)) =
                     self.integrations.plugin_activation.confirm(self.ui)
                 {
-                    self.review_plugin(ticket, reviewed.id.clone());
+                    self.package_msg(PackageMsg::ReviewReady {
+                        ticket,
+                        result: Ok(reviewed),
+                    });
                 }
             }
             PackageMsg::ReviewReady { ticket, result } => {
@@ -83,30 +86,40 @@ impl App {
                     .complete(ticket, result, self.ui)
                 {
                     Ok(Some(current)) => {
-                        let unchanged = self.settings.enabled_plugins.contains(&current.id)
-                            && crate::plugins::approval_matches(
-                                &current,
-                                self.settings.plugin_approvals.get(&current.id),
-                            );
+                        let approval = nanatype_settings::PluginApproval {
+                            digest: current.digest.clone(),
+                            trusted_source: true,
+                            policy: nanatype_settings::PLUGIN_CONSENT_POLICY,
+                        };
                         self.integrations.plugins.stop(&current.id, self.ui);
+                        let plugin_id = current.id.clone();
+                        let dispatch = self.ctx.clone();
+                        let start_err = self
+                            .integrations
+                            .plugins
+                            .start(
+                                &current,
+                                Some(&approval),
+                                move |generation, response| {
+                                    dispatch.dispatch(Msg::Package(PackageMsg::PluginResult {
+                                        id: plugin_id.clone(),
+                                        generation,
+                                        response: Arc::new(response),
+                                    }));
+                                },
+                                self.ui,
+                            )
+                            .err();
                         self.edit(|s| {
                             s.disabled_packages.retain(|p| p != &current.id);
                             if !s.enabled_plugins.contains(&current.id) {
                                 s.enabled_plugins.push(current.id.clone());
                             }
-                            s.plugin_approvals.insert(
-                                current.id.clone(),
-                                nanatype_settings::PluginApproval {
-                                    digest: current.digest.clone(),
-                                    trusted_source: true,
-                                    policy: nanatype_settings::PLUGIN_CONSENT_POLICY,
-                                },
-                            );
+                            s.plugin_approvals.insert(current.id.clone(), approval);
                         });
                         self.refresh_skin_rows();
-                        // Reconfirming identical bytes must also restart a stopped or failed worker.
-                        if unchanged {
-                            self.sync_plugins();
+                        if let Some(error) = start_err {
+                            self.notice(error, true);
                         }
                     }
                     Ok(None) => {}
@@ -142,7 +155,7 @@ impl App {
                 self.ui.plugins.import_diagnostic.set(None);
                 self.appearance.registry.rescan();
                 self.refresh_skin_rows();
-                self.integrations.plugins = Default::default();
+                self.integrations.plugins.stop_all(self.ui);
                 self.sync_plugins();
             }
             PackageMsg::Remove(id) => match self.appearance.registry.remove(&id) {
@@ -200,10 +213,13 @@ impl App {
                         .is_some_and(|list| list.iter().any(|c| c.id == command))
                 });
                 if allowed {
-                    let _ = self
-                        .integrations
-                        .plugins
-                        .event(&id, serde_json::json!({"type":"command","id":command}));
+                    let _ = self.integrations.plugins.event(
+                        &id,
+                        &nanatype_plugins::HostEvent::Command {
+                            id: command,
+                            payload: None,
+                        },
+                    );
                 }
             }
         }

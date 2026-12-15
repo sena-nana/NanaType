@@ -1087,6 +1087,7 @@ packages-source-trusted = 我已审查来源，确认可信，并知悉上述风
 packages-consent-reads = 可读取的声明数据
 packages-consent-reads-none = 此插件未声明读取任何数据资源。
 packages-consent-components = 声明的场景组件
+packages-consent-commands = 声明的本地命令
 packages-consent-bindings = 声明的场景绑定
 packages-consent-confirm = 同意并启动此插件
 packages-consent-cancel = 取消，不授予新的同意

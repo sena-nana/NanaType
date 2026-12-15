@@ -1087,6 +1087,7 @@ packages-source-trusted = 我已審查來源，確認可信，並知悉上述風
 packages-consent-reads = 可讀取的宣告資料
 packages-consent-reads-none = 此外掛未宣告讀取任何資料資源。
 packages-consent-components = 宣告的場景元件
+packages-consent-commands = 宣告的本機命令
 packages-consent-bindings = 宣告的場景繫結
 packages-consent-confirm = 同意並啟動此外掛
 packages-consent-cancel = 取消，不授予新的同意

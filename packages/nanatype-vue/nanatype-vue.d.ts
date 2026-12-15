@@ -116,10 +116,10 @@ export interface ComputedRef<T = unknown> {
   readonly value: T;
 }
 
-export type NanaScalar = boolean | number | string | null;
+export type NanaScalar = boolean | number | string;
 export type NanaBindingValue =
   | NanaScalar
-  | Record<string, NanaScalar>
+  | null
   | Array<Record<string, NanaScalar>>;
 
 /**
@@ -150,7 +150,6 @@ export type NanaEventType =
   | "lyric_line"
   | "param_change"
   | "command"
-  | "data"
   | "tick";
 
 export interface NanaChatMessageEvent {
@@ -169,17 +168,6 @@ export interface NanaCommandEvent {
   payload?: unknown;
 }
 
-export interface NanaDataResultItem {
-  token: number;
-  value?: unknown;
-  error?: string;
-}
-
-export interface NanaDataEvent {
-  type: "data";
-  results: NanaDataResultItem[];
-}
-
 export interface NanaGenericEvent {
   type: string;
   [key: string]: unknown;
@@ -188,7 +176,6 @@ export interface NanaGenericEvent {
 export type NanaHostEvent =
   | NanaChatMessageEvent
   | NanaCommandEvent
-  | NanaDataEvent
   | NanaGenericEvent;
 
 /**
@@ -209,7 +196,10 @@ export interface NanaTickInfo {
 /**
  * Register a 1 Hz host tick callback (clamped by the host; no `requestAnimationFrame`).
  */
-export declare function onTick(handler: (tick: NanaTickInfo) => void): void;
+export declare function onTick(
+  handler: (tick: NanaTickInfo) => void,
+  intervalMs?: number,
+): void;
 
 export interface NanaCommandOptions {
   label?: LocalizedText;
@@ -221,7 +211,7 @@ export interface NanaCommandOptions {
 export declare function defineCommand(
   id: string,
   handler: (payload?: unknown) => void,
-  label?: LocalizedText,
+  label?: LocalizedText | NanaCommandOptions,
 ): void;
 
 export type NanaDataQuery =
@@ -283,26 +273,43 @@ export interface NanaCanvasContext {
 }
 
 /**
- * Bind a `<NanaCanvas id="<canvasId>">` draw callback backed by the host's
- * packed binary `DrawCommand` buffer (`NCAN`).
+ * Bind a `<NanaCanvas id="<canvasId>">` draw callback or return a direct canvas context
+ * backed by the host's packed binary `DrawCommand` buffer (`NCAN`).
  */
+export declare function drawCanvas(
+  painter: (ctx: NanaCanvasContext) => void,
+): { id: string; commandCount: number };
+export declare function drawCanvas(canvasId: string): NanaCanvasContext;
+export declare function drawCanvas(
+  canvasId: string,
+  width: number,
+  height: number,
+): NanaCanvasContext;
 export declare function drawCanvas(
   canvasId: string,
   painter: (ctx: NanaCanvasContext) => void,
-): void;
+): { id: string; commandCount: number };
 export declare function drawCanvas(
   canvasId: string,
   width: number,
   height: number,
   painter: (ctx: NanaCanvasContext) => void,
-): void;
+): { id: string; commandCount: number };
 
 /**
- * Explicitly export a computed or reactive scalar/list binding as `state.<key>`.
+ * Explicitly export a computed, getter, or scalar/list value binding as `state.<key>`.
  */
 export declare function exportBinding<T extends NanaBindingValue>(
   key: string,
   getter: () => T,
+): void;
+export declare function exportBinding<T extends NanaBindingValue>(
+  key: string,
+  computedRef: ComputedRef<T>,
+): void;
+export declare function exportBinding<T extends NanaBindingValue>(
+  key: string,
+  value: T,
 ): void;
 
 // ---------------------------------------------------------------------------

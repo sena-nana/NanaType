@@ -2,14 +2,14 @@
 //! EventMask filtering, 1 Hz tick clamping, idle GC, and per-package circuit breakers.
 
 use crate::{
-    DEFAULT_CIRCUIT_BREAKER_THRESHOLD, DEFAULT_MEMORY_LIMIT_BYTES, DataAnswer, DataReply,
-    EventError, EventMask, MAX_DATA_ROUNDS, MAX_MESSAGE_BYTES, MAX_QUEUED_EVENTS, ScriptResponse,
-    TICK_INTERVAL_MS, bound_replies,
-    runtime::{Dispatch, JsSandbox, SandboxConfig, classify_error},
+    DEFAULT_CIRCUIT_BREAKER_THRESHOLD, DEFAULT_MEMORY_LIMIT_BYTES, DataAccess, EventError,
+    EventMask, HostEvent, MAX_QUEUED_EVENTS, ScriptResponse, TICK_INTERVAL_MS,
+    runtime::{Dispatch, JsSandbox, SandboxConfig, classify_error, host_now_ms},
 };
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, unbounded};
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::HashMap,
+    fmt,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
@@ -19,24 +19,42 @@ use std::{
 };
 
 const IDLE_GC_DELAY: Duration = Duration::from_secs(2);
+static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
 
 pub type ResponseCallback = Arc<dyn Fn(u64, ScriptResponse) + Send + Sync>;
 
 /// Specification for loading a script plugin onto the scheduler.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct PluginSpec {
     pub id: String,
     pub source: String,
-    /// Optional linear memory cap in bytes (default 8 MiB, max 16 MiB).
+    /// Optional linear memory cap in bytes (2 MiB..=16 MiB, default 8 MiB).
     pub memory_limit_bytes: Option<usize>,
-    /// Pre-populated host data snapshots readable synchronously via `useData`.
-    pub snapshots: BTreeMap<String, serde_json::Value>,
-    /// Consecutive Fuel/Epoch/OOM failures before tripping the circuit breaker.
+    /// Optional read-only data provider queried synchronously by `useData`.
+    pub data: Option<Arc<dyn DataAccess>>,
+    /// Host UI locale tag for localized `defineCommand` labels.
+    pub locale: String,
+    /// Consecutive Fuel/Epoch/OOM/Trap failures before tripping the circuit breaker.
     pub circuit_breaker_threshold: Option<u32>,
     /// Optional per-dispatch fuel override.
     pub fuel_limit: Option<u64>,
     /// Optional 2 ms epoch tick deadline override.
     pub epoch_deadline_ticks: Option<u64>,
+}
+
+impl fmt::Debug for PluginSpec {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PluginSpec")
+            .field("id", &self.id)
+            .field("source_len", &self.source.len())
+            .field("memory_limit_bytes", &self.memory_limit_bytes)
+            .field("has_data", &self.data.is_some())
+            .field("locale", &self.locale)
+            .field("circuit_breaker_threshold", &self.circuit_breaker_threshold)
+            .field("fuel_limit", &self.fuel_limit)
+            .field("epoch_deadline_ticks", &self.epoch_deadline_ticks)
+            .finish()
+    }
 }
 
 impl PluginSpec {
@@ -45,7 +63,8 @@ impl PluginSpec {
             id: id.into(),
             source: source.into(),
             memory_limit_bytes: None,
-            snapshots: BTreeMap::new(),
+            data: None,
+            locale: "en-US".to_owned(),
             circuit_breaker_threshold: None,
             fuel_limit: None,
             epoch_deadline_ticks: None,
@@ -96,14 +115,14 @@ enum SchedulerCmd {
     Load {
         generation: u64,
         spec: PluginSpec,
-        data: DataAnswer,
         on_response: ResponseCallback,
         handle: Arc<SlotHandle>,
     },
     Event {
         id: String,
         generation: u64,
-        event: serde_json::Value,
+        payload: Arc<[u8]>,
+        now_ms: f64,
         handle: Arc<SlotHandle>,
     },
     Unload {
@@ -114,9 +133,9 @@ enum SchedulerCmd {
 
 struct PluginSlot {
     generation: u64,
+    spec: PluginSpec,
     handle: Arc<SlotHandle>,
     vm: Option<JsSandbox>,
-    data: DataAnswer,
     on_response: ResponseCallback,
     breaker_threshold: u32,
     consecutive_failures: u32,
@@ -127,7 +146,6 @@ struct PluginSlot {
 pub struct PluginScheduler {
     tx: Sender<SchedulerCmd>,
     slots: Arc<Mutex<HashMap<String, Arc<SlotHandle>>>>,
-    next_generation: AtomicU64,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -141,19 +159,34 @@ impl PluginScheduler {
         Ok(Self {
             tx,
             slots,
-            next_generation: AtomicU64::new(1),
             thread: Some(thread),
         })
+    }
+
+    /// Number of active plugin slots currently registered.
+    pub fn active_count(&self) -> usize {
+        self.slots.lock().unwrap_or_else(|e| e.into_inner()).len()
+    }
+
+    /// Shut down the scheduler thread asynchronously without blocking the UI thread on `join()`.
+    pub fn shutdown_detached(mut self) {
+        let _ = self.tx.send(SchedulerCmd::Shutdown);
+        if let Some(handle) = self.thread.take() {
+            let _ = std::thread::Builder::new()
+                .name("plugin-scheduler-stop".into())
+                .spawn(move || {
+                    let _ = handle.join();
+                });
+        }
     }
 
     /// Load (or reload) a plugin on the background scheduler thread.
     pub fn load_plugin(
         &self,
         spec: PluginSpec,
-        data: DataAnswer,
         on_response: impl Fn(u64, ScriptResponse) + Send + Sync + 'static,
     ) -> Result<u64, EventError> {
-        let generation = self.next_generation.fetch_add(1, Ordering::Relaxed);
+        let generation = NEXT_GENERATION.fetch_add(1, Ordering::Relaxed);
         let handle = Arc::new(SlotHandle::new(generation));
         {
             let mut map = self.slots.lock().unwrap_or_else(|e| e.into_inner());
@@ -165,7 +198,6 @@ impl PluginScheduler {
             .send(SchedulerCmd::Load {
                 generation,
                 spec,
-                data,
                 on_response: Arc::new(on_response),
                 handle,
             })
@@ -202,28 +234,61 @@ impl PluginScheduler {
             .is_some_and(|h| h.circuit_open.load(Ordering::Acquire))
     }
 
-    /// Send an event to one plugin. Returns `Ok(true)` if enqueued, `Ok(false)` if
+    /// Send a typed [`HostEvent`] to one plugin. Returns `Ok(true)` if enqueued, `Ok(false)` if
     /// skipped before entering the scheduler queue because `EventMask` did not match.
-    pub fn send_event(&self, id: &str, event: serde_json::Value) -> Result<bool, EventError> {
+    pub fn send_event(&self, id: &str, event: &HostEvent) -> Result<bool, EventError> {
         let handle = {
             let map = self.slots.lock().unwrap_or_else(|e| e.into_inner());
             map.get(id).cloned().ok_or(EventError::Stopped)?
         };
-        self.enqueue_for_handle(id, &handle, event)
+        if !can_enqueue(&handle, event)? {
+            return Ok(false);
+        }
+        let payload = event.to_wire_bytes()?;
+        let now_ms = event_now_ms(event);
+        enqueue_payload(&self.tx, id, &handle, payload, now_ms)?;
+        Ok(true)
     }
 
-    /// Broadcast an event to all active plugins, filtering each via `EventMask`
-    /// before pushing onto the scheduler queue.
-    pub fn broadcast(&self, event: serde_json::Value) -> BroadcastReport {
+    /// Broadcast a typed [`HostEvent`] to all active plugins, filtering each via `EventMask`
+    /// FIRST and serializing at most once into shared `Arc<[u8]>` if at least one slot matches.
+    pub fn broadcast(&self, event: &HostEvent) -> BroadcastReport {
         let targets: Vec<(String, Arc<SlotHandle>)> = {
             let map = self.slots.lock().unwrap_or_else(|e| e.into_inner());
             map.iter().map(|(k, v)| (k.clone(), v.clone())).collect()
         };
         let mut report = BroadcastReport::default();
+        let mut serialized: Option<Arc<[u8]>> = None;
+        let now_ms = event_now_ms(event);
+
         for (id, handle) in targets {
-            match self.enqueue_for_handle(&id, &handle, event.clone()) {
-                Ok(true) => report.enqueued += 1,
-                Ok(false) => report.skipped_by_mask += 1,
+            match can_enqueue(&handle, event) {
+                Ok(true) => {}
+                Ok(false) => {
+                    report.skipped_by_mask += 1;
+                    continue;
+                }
+                Err(EventError::CircuitOpen) => {
+                    report.circuit_open += 1;
+                    continue;
+                }
+                Err(EventError::Stopped | EventError::Busy | EventError::TooLarge) => continue,
+            }
+
+            let payload = match &serialized {
+                Some(bytes) => bytes.clone(),
+                None => match event.to_wire_bytes() {
+                    Ok(bytes) => {
+                        serialized = Some(bytes.clone());
+                        bytes
+                    }
+                    Err(EventError::TooLarge) => return report,
+                    Err(_) => return report,
+                },
+            };
+
+            match enqueue_payload(&self.tx, &id, &handle, payload, now_ms) {
+                Ok(()) => report.enqueued += 1,
                 Err(EventError::Busy) => report.busy += 1,
                 Err(EventError::CircuitOpen) => report.circuit_open += 1,
                 Err(EventError::Stopped | EventError::TooLarge) => {}
@@ -235,87 +300,9 @@ impl PluginScheduler {
     /// Trigger a 1 Hz `tick` broadcast; calls within `< 1000 ms` of the last tick
     /// for a plugin are dropped before entering the scheduler queue.
     pub fn tick(&self) -> BroadcastReport {
-        self.broadcast(serde_json::json!({ "type": "tick" }))
-    }
-
-    fn enqueue_for_handle(
-        &self,
-        id: &str,
-        handle: &Arc<SlotHandle>,
-        event: serde_json::Value,
-    ) -> Result<bool, EventError> {
-        if handle.stopped.load(Ordering::Acquire) {
-            return Err(EventError::Stopped);
-        }
-        if handle.circuit_open.load(Ordering::Acquire) {
-            return Err(EventError::CircuitOpen);
-        }
-
-        let event_type = event.get("type").and_then(|v| v.as_str()).unwrap_or("");
-        let mask = EventMask(handle.subscribed_mask.load(Ordering::Acquire));
-        if event_type != "data_snapshot" && !mask.matches(event_type) {
-            return Ok(false);
-        }
-
-        if event_type == "tick" {
-            let now_ms = unix_now_ms();
-            let last = handle.last_tick_ms.load(Ordering::Acquire);
-            if last != 0 && now_ms.saturating_sub(last) < TICK_INTERVAL_MS {
-                return Ok(false);
-            }
-            if handle
-                .last_tick_ms
-                .compare_exchange(last, now_ms, Ordering::AcqRel, Ordering::Acquire)
-                .is_err()
-            {
-                return Ok(false);
-            }
-        }
-
-        self.enqueue_bypass_mask(id, handle, event)?;
-        Ok(true)
-    }
-
-    fn enqueue_bypass_mask(
-        &self,
-        id: &str,
-        handle: &Arc<SlotHandle>,
-        event: serde_json::Value,
-    ) -> Result<(), EventError> {
-        if handle.stopped.load(Ordering::Acquire) {
-            return Err(EventError::Stopped);
-        }
-        if handle.circuit_open.load(Ordering::Acquire) {
-            return Err(EventError::CircuitOpen);
-        }
-        let encoded_len = serde_json::to_vec(&event)
-            .map_err(|_| EventError::TooLarge)?
-            .len();
-        if encoded_len > MAX_MESSAGE_BYTES / 2 {
-            return Err(EventError::TooLarge);
-        }
-        let prev = handle
-            .queued
-            .try_update(Ordering::AcqRel, Ordering::Acquire, |q| {
-                (q < MAX_QUEUED_EVENTS).then_some(q + 1)
-            })
-            .map_err(|_| EventError::Busy)?;
-        let _ = prev;
-        let generation = handle.generation.load(Ordering::Acquire);
-        if self
-            .tx
-            .send(SchedulerCmd::Event {
-                id: id.to_owned(),
-                generation,
-                event,
-                handle: handle.clone(),
-            })
-            .is_err()
-        {
-            handle.queued.fetch_sub(1, Ordering::AcqRel);
-            return Err(EventError::Stopped);
-        }
-        Ok(())
+        self.broadcast(&HostEvent::Tick {
+            now_ms: host_now_ms(),
+        })
     }
 }
 
@@ -328,10 +315,118 @@ impl Drop for PluginScheduler {
     }
 }
 
+fn event_now_ms(event: &HostEvent) -> f64 {
+    match event {
+        HostEvent::Tick { now_ms } => *now_ms,
+        _ => host_now_ms(),
+    }
+}
+
+fn can_enqueue(handle: &Arc<SlotHandle>, event: &HostEvent) -> Result<bool, EventError> {
+    if handle.stopped.load(Ordering::Acquire) {
+        return Err(EventError::Stopped);
+    }
+    if handle.circuit_open.load(Ordering::Acquire) {
+        return Err(EventError::CircuitOpen);
+    }
+
+    let mask = EventMask(handle.subscribed_mask.load(Ordering::Acquire));
+    if !mask.matches_mask(event.event_mask()) {
+        return Ok(false);
+    }
+
+    if matches!(event, HostEvent::Tick { .. }) {
+        let now_ms = unix_now_ms();
+        let last = handle.last_tick_ms.load(Ordering::Acquire);
+        if last != 0 && now_ms.saturating_sub(last) < TICK_INTERVAL_MS {
+            return Ok(false);
+        }
+        if handle
+            .last_tick_ms
+            .compare_exchange(last, now_ms, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            return Ok(false);
+        }
+    }
+
+    Ok(true)
+}
+
+fn enqueue_payload(
+    tx: &Sender<SchedulerCmd>,
+    id: &str,
+    handle: &Arc<SlotHandle>,
+    payload: Arc<[u8]>,
+    now_ms: f64,
+) -> Result<(), EventError> {
+    if handle.stopped.load(Ordering::Acquire) {
+        return Err(EventError::Stopped);
+    }
+    if handle.circuit_open.load(Ordering::Acquire) {
+        return Err(EventError::CircuitOpen);
+    }
+    handle
+        .queued
+        .try_update(Ordering::AcqRel, Ordering::Acquire, |q| {
+            (q < MAX_QUEUED_EVENTS).then_some(q + 1)
+        })
+        .map_err(|_| EventError::Busy)?;
+    let generation = handle.generation.load(Ordering::Acquire);
+    if tx
+        .send(SchedulerCmd::Event {
+            id: id.to_owned(),
+            generation,
+            payload,
+            now_ms,
+            handle: handle.clone(),
+        })
+        .is_err()
+    {
+        handle.queued.fetch_sub(1, Ordering::AcqRel);
+        return Err(EventError::Stopped);
+    }
+    Ok(())
+}
+
 fn unix_now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as u64)
+}
+
+fn sandbox_config_for(spec: &PluginSpec) -> SandboxConfig {
+    let mut cfg = SandboxConfig {
+        memory_limit_bytes: spec
+            .memory_limit_bytes
+            .unwrap_or(DEFAULT_MEMORY_LIMIT_BYTES),
+        data: spec.data.clone(),
+        locale: spec.locale.clone(),
+        ..Default::default()
+    };
+    if let Some(fuel) = spec.fuel_limit {
+        cfg.fuel_limit = fuel;
+    }
+    if let Some(ticks) = spec.epoch_deadline_ticks {
+        cfg.epoch_deadline_ticks = ticks;
+    }
+    cfg
+}
+
+fn init_vm_for_slot(spec: &PluginSpec) -> wasmtime::Result<(JsSandbox, Option<Dispatch>)> {
+    let cfg = sandbox_config_for(spec);
+    let mut vm = JsSandbox::with_config(&spec.source, cfg)?;
+    let initial = vm.take_initial_dispatch();
+    let combined = if vm.subscribed_events().matches_mask(EventMask::INIT) {
+        let init_dispatch = vm.dispatch(&HostEvent::Init)?;
+        Some(match initial {
+            Some(prev) => merge_dispatches(prev, init_dispatch),
+            None => init_dispatch,
+        })
+    } else {
+        initial
+    };
+    Ok((vm, combined))
 }
 
 fn scheduler_loop(rx: Receiver<SchedulerCmd>) {
@@ -371,7 +466,6 @@ fn scheduler_loop(rx: Receiver<SchedulerCmd>) {
             SchedulerCmd::Load {
                 generation,
                 spec,
-                data,
                 on_response,
                 handle,
             } => {
@@ -379,37 +473,25 @@ fn scheduler_loop(rx: Receiver<SchedulerCmd>) {
                     continue;
                 }
                 let started = Instant::now();
-                let mut cfg = SandboxConfig {
-                    memory_limit_bytes: spec
-                        .memory_limit_bytes
-                        .unwrap_or(DEFAULT_MEMORY_LIMIT_BYTES),
-                    snapshots: spec.snapshots,
-                    ..Default::default()
-                };
-                if let Some(fuel) = spec.fuel_limit {
-                    cfg.fuel_limit = fuel;
-                }
-                if let Some(ticks) = spec.epoch_deadline_ticks {
-                    cfg.epoch_deadline_ticks = ticks;
-                }
                 let breaker_threshold = spec
                     .circuit_breaker_threshold
                     .unwrap_or(DEFAULT_CIRCUIT_BREAKER_THRESHOLD)
                     .max(1);
 
-                match JsSandbox::with_config(&spec.source, cfg) {
-                    Ok(mut vm) => {
+                match init_vm_for_slot(&spec) {
+                    Ok((vm, initial_dispatch)) => {
                         let startup_us = started.elapsed().as_micros() as u64;
                         nanatype_diag::report!(crate::diag::RUNTIME_READY, startup_us = startup_us; "plugin runtime ready");
-                        let mask = vm.subscribed_events();
+                        let mask = initial_dispatch
+                            .as_ref()
+                            .map_or_else(|| vm.subscribed_events(), |d| d.update.subscribed_events);
                         handle.subscribed_mask.store(mask.0, Ordering::Release);
 
-                        let initial = vm.take_initial_dispatch();
-                        let mut slot = PluginSlot {
+                        let slot = PluginSlot {
                             generation,
+                            spec: spec.clone(),
                             handle: handle.clone(),
                             vm: Some(vm),
-                            data,
                             on_response,
                             breaker_threshold,
                             consecutive_failures: 0,
@@ -422,53 +504,15 @@ fn scheduler_loop(rx: Receiver<SchedulerCmd>) {
                                 subscribed_events: mask,
                             },
                         );
-
-                        let startup_result = (|| -> wasmtime::Result<Option<Dispatch>> {
-                            let mut combined = match initial {
-                                Some(init_dispatch) => {
-                                    Some(resolve_data_rounds(&mut slot, init_dispatch)?)
-                                }
-                                None => None,
-                            };
-                            if slot
-                                .vm
-                                .as_ref()
-                                .is_some_and(|vm| vm.subscribed_events().matches("init"))
-                            {
-                                let init_event = slot
-                                    .vm
-                                    .as_mut()
-                                    .ok_or_else(|| wasmtime::format_err!("plugin unloaded"))?
-                                    .dispatch(&serde_json::json!({ "type": "init" }))?;
-                                let resolved = resolve_data_rounds(&mut slot, init_event)?;
-                                combined = Some(match combined {
-                                    Some(prev) => merge_dispatches(prev, resolved),
-                                    None => resolved,
-                                });
-                            }
-                            Ok(combined)
-                        })();
-
-                        match startup_result {
-                            Ok(Some(final_dispatch)) => {
-                                handle.subscribed_mask.store(
-                                    final_dispatch.update.subscribed_events.0,
-                                    Ordering::Release,
-                                );
-                                (slot.on_response)(
-                                    generation,
-                                    ScriptResponse::Update {
-                                        update: final_dispatch.update,
-                                        requests: final_dispatch.requests,
-                                        logs: final_dispatch.logs,
-                                        dropped_logs: final_dispatch.dropped_logs,
-                                    },
-                                );
-                            }
-                            Ok(None) => {}
-                            Err(err) => {
-                                handle_slot_error(&mut slot, err, 0);
-                            }
+                        if let Some(dispatch) = initial_dispatch {
+                            (slot.on_response)(
+                                generation,
+                                ScriptResponse::Update {
+                                    update: dispatch.update,
+                                    logs: dispatch.logs,
+                                    dropped_logs: dispatch.dropped_logs,
+                                },
+                            );
                         }
                         slots.insert(spec.id, slot);
                     }
@@ -493,7 +537,8 @@ fn scheduler_loop(rx: Receiver<SchedulerCmd>) {
             SchedulerCmd::Event {
                 id,
                 generation,
-                event,
+                payload,
+                now_ms,
                 handle,
             } => {
                 let _guard = QueuedDecrease(&handle);
@@ -508,32 +553,36 @@ fn scheduler_loop(rx: Receiver<SchedulerCmd>) {
                 if slot.generation != generation {
                     continue;
                 }
+                if slot.vm.is_none() {
+                    match init_vm_for_slot(&slot.spec) {
+                        Ok((vm, _)) => {
+                            slot.vm = Some(vm);
+                        }
+                        Err(err) => {
+                            handle_slot_error(slot, err, 0);
+                            continue;
+                        }
+                    }
+                }
                 let Some(vm) = slot.vm.as_mut() else {
                     continue;
                 };
-                match vm.dispatch(&event) {
+                match vm.dispatch_serialized(&payload, now_ms) {
                     Ok(dispatch) => {
                         slot.dirty_gc = true;
                         any_dirty_gc = true;
-                        match resolve_data_rounds(slot, dispatch) {
-                            Ok(final_dispatch) => {
-                                slot.consecutive_failures = 0;
-                                handle.subscribed_mask.store(
-                                    final_dispatch.update.subscribed_events.0,
-                                    Ordering::Release,
-                                );
-                                (slot.on_response)(
-                                    generation,
-                                    ScriptResponse::Update {
-                                        update: final_dispatch.update,
-                                        requests: final_dispatch.requests,
-                                        logs: final_dispatch.logs,
-                                        dropped_logs: final_dispatch.dropped_logs,
-                                    },
-                                );
-                            }
-                            Err(err) => handle_slot_error(slot, err, 1),
-                        }
+                        slot.consecutive_failures = 0;
+                        handle
+                            .subscribed_mask
+                            .store(dispatch.update.subscribed_events.0, Ordering::Release);
+                        (slot.on_response)(
+                            generation,
+                            ScriptResponse::Update {
+                                update: dispatch.update,
+                                logs: dispatch.logs,
+                                dropped_logs: dispatch.dropped_logs,
+                            },
+                        );
                     }
                     Err(err) => handle_slot_error(slot, err, 1),
                 }
@@ -570,7 +619,6 @@ fn merge_dispatches(mut base: Dispatch, mut next: Dispatch) -> Dispatch {
         base.update.commands = next.update.commands;
     }
     base.update.subscribed_events = next.update.subscribed_events;
-    base.requests = next.requests;
     append_logs(
         &mut base.logs,
         &mut base.dropped_logs,
@@ -580,61 +628,18 @@ fn merge_dispatches(mut base: Dispatch, mut next: Dispatch) -> Dispatch {
     base
 }
 
-fn resolve_data_rounds(
-    slot: &mut PluginSlot,
-    mut dispatch: Dispatch,
-) -> wasmtime::Result<Dispatch> {
-    let mut accumulated_state = dispatch.update.state_diff.clone();
-    let mut accumulated_canvases = dispatch.update.canvases.clone();
-    let mut accumulated_commands = dispatch.update.commands.clone();
-    let mut logs = std::mem::take(&mut dispatch.logs);
-    let mut dropped_logs = dispatch.dropped_logs;
-
-    for _ in 0..MAX_DATA_ROUNDS {
-        if dispatch.requests.is_empty() {
-            break;
-        }
-        let replies: Vec<DataReply> = dispatch
-            .requests
-            .iter()
-            .map(|req| (slot.data)(req))
-            .collect();
-        let bounded = bound_replies(replies);
-        let vm = slot
-            .vm
-            .as_mut()
-            .ok_or_else(|| wasmtime::format_err!("plugin unloaded"))?;
-        dispatch = vm.deliver(&bounded)?;
-
-        for (k, v) in std::mem::take(&mut dispatch.update.state_diff) {
-            accumulated_state.insert(k, v);
-        }
-        if !dispatch.update.canvases.is_empty() {
-            accumulated_canvases = std::mem::take(&mut dispatch.update.canvases);
-        }
-        if dispatch.update.commands.is_some() {
-            accumulated_commands = dispatch.update.commands.take();
-        }
-        append_logs(
-            &mut logs,
-            &mut dropped_logs,
-            std::mem::take(&mut dispatch.logs),
-            dispatch.dropped_logs,
-        );
-    }
-
-    dispatch.update.state_diff = accumulated_state;
-    dispatch.update.canvases = accumulated_canvases;
-    dispatch.update.commands = accumulated_commands;
-    dispatch.logs = logs;
-    dispatch.dropped_logs = dropped_logs;
-    Ok(dispatch)
-}
-
 fn handle_slot_error(slot: &mut PluginSlot, err: wasmtime::Error, stage: u64) {
     let message = format!("{err:#}");
     let kind = classify_error(&err);
-    nanatype_diag::report!(crate::diag::SCRIPT_ERROR; "{}", message);
+    if kind.corrupts_vm() {
+        // Never reuse QuickJS linear memory after OutOfFuel, EpochTimeout, or RuntimeTrap.
+        slot.vm = None;
+    }
+    if kind == crate::FailureKind::RuntimeTrap {
+        nanatype_diag::report!(crate::diag::RUNTIME_FAILED, stage = stage; "{message}");
+    } else {
+        nanatype_diag::report!(crate::diag::SCRIPT_ERROR; "{message}");
+    }
 
     if kind.trips_circuit_breaker() {
         slot.consecutive_failures += 1;
@@ -656,8 +661,6 @@ fn handle_slot_error(slot: &mut PluginSlot, err: wasmtime::Error, stage: u64) {
             );
             return;
         }
-    } else {
-        let _ = stage;
     }
 
     (slot.on_response)(

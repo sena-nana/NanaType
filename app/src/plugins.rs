@@ -6,7 +6,7 @@ use crate::{
 };
 use nana_ui::RuntimeProgramContext;
 use nanatype_plugins::{
-    PluginBindingValue, PluginScalar, PluginSpec, PluginUpdate, ScriptResponse,
+    HostEvent, PluginBindingValue, PluginScalar, PluginSpec, PluginUpdate, ScriptResponse,
 };
 use nanatype_theme::{
     PackageCapability, PackageManifest, ScriptArtifact, ScriptPolicy, SkinRegistry,
@@ -27,7 +27,7 @@ static NEXT_TICKET: AtomicU64 = AtomicU64::new(1);
 mod activation;
 mod host;
 pub use activation::Activation;
-pub use host::{ScriptHost, data_answer, initial_snapshots};
+pub use host::{ScriptHost, ThemeDataAccess};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct PackageRow {
@@ -144,13 +144,12 @@ pub fn review(registry: &SkinRegistry, id: &str) -> Result<ActivationReview, Str
     if source.len() > nanatype_plugins::MAX_SCRIPT_BYTES {
         return Err("plugin source exceeds budget".into());
     }
-    nanatype_plugins::JsSandbox::check_source(&source).map_err(|e| e.to_string())?;
 
     let memory_limit_bytes = manifest
         .script
         .as_ref()
         .and_then(|s| s.memory_mb)
-        .map(|mb| (mb as usize) * 1024 * 1024);
+        .map(|mb| (mb as usize).clamp(2, 16) * 1024 * 1024);
 
     let data = Arc::new(nanatype_theme::DataAccess::for_plugin(&project, &manifest)?);
     let origin = registry
@@ -345,6 +344,16 @@ impl Manager {
         self.remove(id, None, ui);
     }
 
+    /// Unload every running plugin and clear all UI outputs without blocking on thread `join()`.
+    pub fn stop_all(&mut self, ui: Ui) {
+        let ids: Vec<String> = self.running.keys().cloned().collect();
+        for id in ids {
+            self.remove(&id, None, ui);
+        }
+        self.watch = None;
+        ui.plugins.errors.set(Default::default());
+    }
+
     fn clear_ui_outputs(id: &str, ui: Ui) {
         ui.clear_plugin_state(id);
         ui.clear_plugin_canvases(id);
@@ -491,10 +500,9 @@ impl Manager {
         }
         let mut spec = PluginSpec::new(reviewed.id.clone(), reviewed.source.clone());
         spec.memory_limit_bytes = reviewed.memory_limit_bytes;
-        spec.snapshots = initial_snapshots(&reviewed.data);
-        let generation = self
-            .host
-            .load_plugin(spec, data_answer(reviewed.data.clone()), post)?;
+        spec.data = Some(Arc::new(ThemeDataAccess(reviewed.data.clone())));
+        spec.locale = ui.locale.get_untracked().tag().to_owned();
+        let generation = self.host.load_plugin(spec, post)?;
         self.running.insert(
             reviewed.id.clone(),
             Running {
@@ -507,7 +515,7 @@ impl Manager {
         Ok(())
     }
 
-    pub fn event(&mut self, id: &str, event: serde_json::Value) -> Result<(), String> {
+    pub fn event(&mut self, id: &str, event: &HostEvent) -> Result<(), String> {
         if !self.running.contains_key(id) {
             return Err("plugin is not running".to_owned());
         }
@@ -517,10 +525,17 @@ impl Manager {
             .map_err(|e| e.to_string())
     }
 
-    /// Broadcast a host event to all subscribed running plugins; plugins whose
+    /// Broadcast a typed [`HostEvent`] to all subscribed running plugins; plugins whose
     /// `EventMask` does not match are skipped before queueing.
-    pub fn broadcast(&mut self, event: serde_json::Value, _ui: Ui) {
+    pub fn broadcast_event(&mut self, event: &HostEvent) {
         let _ = self.host.broadcast(event);
+    }
+
+    /// Adapter for JSON-based callers until all call sites construct [`HostEvent`] directly.
+    pub fn broadcast(&mut self, event: serde_json::Value, _ui: Ui) {
+        if let Ok(typed) = HostEvent::from_json(event) {
+            let _ = self.host.broadcast(&typed);
+        }
     }
 
     /// Dispatch a rate-limited 1 Hz `tick` event to subscribed running plugins.
@@ -544,15 +559,10 @@ impl Manager {
                 update,
                 logs,
                 dropped_logs,
-                ..
             } => {
                 entry.ready = true;
                 if !logs.is_empty() || *dropped_logs > 0 {
                     crate::diag::plugin_log(id, logs, *dropped_logs);
-                }
-                if let Err(message) = update.validate() {
-                    self.remove(id, Some(message), ui);
-                    return;
                 }
                 apply_plugin_update(id, update, ui);
                 if ui

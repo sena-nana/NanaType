@@ -1,9 +1,9 @@
 use nanatype_plugins::{
-    DEFAULT_MEMORY_LIMIT_BYTES, DataAnswer, DataReply, DataRequest, DrawCommand, EventError,
-    FailureKind, JsSandbox, MAX_DATA_EVENT_BYTES, MAX_DATA_REQUESTS, MAX_DATA_RESULT_BYTES,
+    DEFAULT_MEMORY_LIMIT_BYTES, DataAccess, DrawCommand, EventError, EventMask, FailureKind,
+    HostEvent, JsSandbox, MAX_DATA_EVENT_BYTES, MAX_DATA_REQUESTS, MAX_DATA_RESULT_BYTES,
     MAX_DRAW_COMMANDS, MAX_LOG_LINES, MAX_MEMORY_LIMIT_BYTES, MAX_QUEUED_EVENTS,
     PluginBindingValue, PluginScalar, PluginScheduler, PluginSpec, PluginUpdate, SandboxConfig,
-    ScriptResponse, bound_replies, classify_error, decode_canvas_buffers, validate_requests,
+    ScriptResponse, classify_error, decode_canvas_buffers,
 };
 use serde_json::json;
 use std::{
@@ -11,8 +11,20 @@ use std::{
     time::Duration,
 };
 
-fn no_data() -> DataAnswer {
-    Arc::new(|r| DataReply::error(r.token, "no data"))
+fn line_start(id: u64) -> HostEvent {
+    HostEvent::LineStart {
+        id,
+        text: String::new(),
+        markup: String::new(),
+        speaker: String::new(),
+    }
+}
+
+fn custom_event(name: &str, fields: serde_json::Value) -> HostEvent {
+    HostEvent::Custom {
+        event_type: name.to_owned(),
+        fields: fields.as_object().cloned().unwrap_or_default(),
+    }
 }
 
 #[test]
@@ -49,7 +61,7 @@ fn reactive_state_diff_microtask_coalesces_only_dirty_keys() {
     );
 
     // Mutate count across synchronous loop + microtask; untouched must NOT appear in diff.
-    let update = vm.event(&json!({ "type": "line_start" })).unwrap();
+    let update = vm.event(&line_start(1)).unwrap();
     assert_eq!(
         update.state_diff.get("count"),
         Some(&Some(PluginBindingValue::Number(15.0)))
@@ -72,28 +84,37 @@ fn no_ambient_authority_or_raf_and_timers_are_clamped_to_1hz() {
         if (typeof process !== 'undefined' || typeof fetch !== 'undefined' || typeof WebSocket !== 'undefined') {
             throw new Error('unexpected network/process API');
         }
+        if (typeof nana.data !== 'undefined') {
+            throw new Error('legacy nana.data must not exist');
+        }
         if (typeof requestAnimationFrame !== 'undefined' || typeof cancelAnimationFrame !== 'undefined') {
             throw new Error('rAF must not exist');
         }
-        const state = reactive({ ticks: 0 });
+        const state = reactive({ ticks: 0, lastDt: -1 });
         setInterval(() => { state.ticks += 1; }, 16);
+        onTick((info) => { state.lastDt = info.dtMs; }, 16);
         "#,
     )
     .unwrap();
 
     assert!(vm.subscribed_events().matches("tick"));
-    let u1 = vm
-        .event(&json!({ "type": "tick", "now_ms": 1000.0 }))
-        .unwrap();
-    // Registered at t=host_now_ms, clamped >= 1000 ms; first tick before +1000 ms doesn't fire yet,
-    // or fires once >= 1000 ms elapsed:
-    let _ = u1;
+    let u1 = vm.event(&HostEvent::Tick { now_ms: 1000.0 }).unwrap();
+    assert_eq!(
+        u1.state_diff.get("lastDt"),
+        Some(&Some(PluginBindingValue::Number(0.0)))
+    );
     let u2 = vm
-        .event(&json!({ "type": "tick", "now_ms": 9_999_999_999_999.0 }))
+        .event(&HostEvent::Tick {
+            now_ms: 9_999_999_999_999.0,
+        })
         .unwrap();
     assert!(matches!(
         u2.state_diff.get("ticks"),
         Some(Some(PluginBindingValue::Number(n))) if *n >= 1.0
+    ));
+    assert!(matches!(
+        u2.state_diff.get("lastDt"),
+        Some(Some(PluginBindingValue::Number(dt))) if *dt >= 1000.0
     ));
 }
 
@@ -167,14 +188,7 @@ fn epoch_watchdog_interrupts_endless_loop_and_fuel_limits_work() {
 }
 
 #[test]
-fn check_source_parses_syntax_without_executing_runtime_code() {
-    // Endless loop is valid syntax so check_source accepts it without spinning.
-    assert!(JsSandbox::check_source("while (true) {}").is_ok());
-    assert!(JsSandbox::check_source("const x = ( ;").is_err());
-}
-
-#[test]
-fn draw_canvas_packs_all_7_opcodes_in_one_binary_read() {
+fn draw_canvas_packs_all_7_opcodes_and_supports_callbackless_and_multi_canvas() {
     let mut vm = JsSandbox::new(
         r#"
         drawCanvas('chart', 320, 180, (ctx) => {
@@ -186,12 +200,15 @@ fn draw_canvas_packs_all_7_opcodes_in_one_binary_read() {
             ctx.polyline([[0, 10], [20, 40], [60, 15]], [200, 100, 255, 255], 2, true);
             ctx.text(12, 160, '你好 Nana', [240, 240, 240, 255], 14);
         });
+        const direct = drawCanvas('direct', 120, 40);
+        direct.clear();
+        direct.rect(2, 4, 50, 20, '#ff0000', 6);
         "#,
     )
     .unwrap();
 
     let init = vm.take_initial_dispatch().unwrap();
-    assert_eq!(init.update.canvases.len(), 1);
+    assert_eq!(init.update.canvases.len(), 2);
     let canvas = &init.update.canvases[0];
     assert_eq!(canvas.id, "chart");
     assert_eq!((canvas.width, canvas.height), (320.0, 180.0));
@@ -230,6 +247,24 @@ fn draw_canvas_packs_all_7_opcodes_in_one_binary_read() {
     assert!(
         matches!(&canvas.commands[6], DrawCommand::Text { text, size: 14.0, .. } if text == "你好 Nana")
     );
+
+    let direct = &init.update.canvases[1];
+    assert_eq!(direct.id, "direct");
+    assert_eq!(direct.commands.len(), 2);
+    assert!(matches!(
+        direct.commands[0],
+        DrawCommand::Clear {
+            color: [0, 0, 0, 0]
+        }
+    ));
+    assert!(matches!(
+        direct.commands[1],
+        DrawCommand::RoundRect {
+            rect: [2.0, 4.0, 50.0, 20.0],
+            radius: 6.0,
+            color: [255, 0, 0, 255],
+        }
+    ));
 }
 
 #[test]
@@ -245,7 +280,14 @@ fn canvas_binary_decoder_rejects_corrupt_and_oversized_buffers() {
 }
 
 #[test]
-fn event_mask_skips_unsubscribed_events_before_queue_and_1hz_tick_clamps() {
+fn event_mask_filters_all_builtin_bits_and_any_custom_never_bypasses_builtins() {
+    // Subscribing to a custom event must NOT bypass built-in bit filtering.
+    assert!(!EventMask::ANY_CUSTOM.matches("line_start"));
+    assert!(!EventMask::ANY_CUSTOM.matches("media_update"));
+    assert!(EventMask::ANY_CUSTOM.matches("ask"));
+    assert!(EventMask::WILDCARD.matches("line_start"));
+    assert!(EventMask::WILDCARD.matches("ask"));
+
     let scheduler = PluginScheduler::new().unwrap();
     let (tx, rx) = mpsc::channel();
     scheduler
@@ -253,12 +295,13 @@ fn event_mask_skips_unsubscribed_events_before_queue_and_1hz_tick_clamps() {
             PluginSpec::new(
                 "counter",
                 r#"
-                const state = reactive({ count: 0, ticks: 0 });
+                const state = reactive({ count: 0, ticks: 0, expr: '' });
                 onEvent('line_start', () => { state.count += 1; });
+                onEvent('expression', (e) => { state.expr = e.name; });
+                onEvent('ask', () => { state.count += 100; });
                 onTick(() => { state.ticks += 1; }, 16);
                 "#,
             ),
-            no_data(),
             move |generation, resp| {
                 let _ = tx.send((generation, resp));
             },
@@ -275,27 +318,78 @@ fn event_mask_skips_unsubscribed_events_before_queue_and_1hz_tick_clamps() {
         ScriptResponse::Update { .. }
     ));
 
-    // Unsubscribed events MUST be skipped before entering the scheduler queue.
+    // Unsubscribed built-in events MUST be skipped even though `ask` set ANY_CUSTOM.
     assert!(
         !scheduler
-            .send_event("counter", json!({ "type": "media_update" }))
-            .unwrap(),
+            .send_event(
+                "counter",
+                &HostEvent::MediaUpdate {
+                    has_track: false,
+                    title: String::new(),
+                    artist: String::new(),
+                    album: String::new(),
+                    app_name: String::new(),
+                    status: "stopped".into(),
+                    playing: false,
+                    duration_ms: 0,
+                    has_cover: false,
+                },
+            )
+            .unwrap()
     );
     assert!(
         !scheduler
-            .send_event("counter", json!({ "type": "chat_message" }))
-            .unwrap(),
+            .send_event(
+                "counter",
+                &HostEvent::ChatMessage {
+                    platform: "twitch".into(),
+                    author: "a".into(),
+                    text: "hi".into(),
+                },
+            )
+            .unwrap()
     );
-    let report = scheduler.broadcast(json!({ "type": "lyric_line" }));
+    assert!(
+        !scheduler
+            .send_event(
+                "counter",
+                &HostEvent::Portrait {
+                    variant: "v".into()
+                }
+            )
+            .unwrap()
+    );
+    let report = scheduler.broadcast(&HostEvent::LyricLine {
+        text: "l".into(),
+        secondary: String::new(),
+        is_interlude: false,
+    });
     assert_eq!(report.enqueued, 0);
     assert_eq!(report.skipped_by_mask, 1);
 
-    // Subscribed event enters queue and updates state.
+    // Subscribed built-in `expression` and `line_start` events enter queue.
     assert!(
         scheduler
-            .send_event("counter", json!({ "type": "line_start" }))
-            .unwrap(),
+            .send_event(
+                "counter",
+                &HostEvent::Expression {
+                    name: "smile".into(),
+                    intensity: Some(0.8),
+                },
+            )
+            .unwrap()
     );
+    match rx.recv_timeout(Duration::from_secs(5)).unwrap().1 {
+        ScriptResponse::Update { update, .. } => {
+            assert_eq!(
+                update.state_diff.get("expr"),
+                Some(&Some(PluginBindingValue::String("smile".into())))
+            );
+        }
+        other => panic!("expected Update, got {other:?}"),
+    }
+
+    assert!(scheduler.send_event("counter", &line_start(1)).unwrap());
     match rx.recv_timeout(Duration::from_secs(5)).unwrap().1 {
         ScriptResponse::Update { update, .. } => {
             assert_eq!(
@@ -312,7 +406,7 @@ fn event_mask_skips_unsubscribed_events_before_queue_and_1hz_tick_clamps() {
 }
 
 #[test]
-fn circuit_breaker_unloads_only_faulting_package_store() {
+fn circuit_breaker_discards_trapped_vm_immediately_and_isolates_faulting_package() {
     let scheduler = PluginScheduler::new().unwrap();
     let (tx_good, rx_good) = mpsc::channel();
     let (tx_bad, rx_bad) = mpsc::channel();
@@ -323,20 +417,31 @@ fn circuit_breaker_unloads_only_faulting_package_store() {
                 "good",
                 "const state = reactive({ n: 0 }); onEvent('line_start', () => { state.n += 1; });",
             ),
-            no_data(),
             move |_, resp| {
                 let _ = tx_good.send(resp);
             },
         )
         .unwrap();
 
-    let mut bad_spec = PluginSpec::new("bad", "onEvent('line_start', () => { while (true) {} });");
+    // If the VM were ever reused across a trap, `seenBefore` would become true;
+    // because trap immediately discards `slot.vm = None`, it is freshly false each time.
+    let mut bad_spec = PluginSpec::new(
+        "bad",
+        r#"
+        let poisoned = false;
+        onEvent('line_start', () => {
+            if (poisoned) throw new Error('reused trapped vm');
+            poisoned = true;
+            while (true) {}
+        });
+        "#,
+    );
     bad_spec.circuit_breaker_threshold = Some(2);
     bad_spec.fuel_limit = Some(50_000);
     bad_spec.epoch_deadline_ticks = Some(10);
 
     scheduler
-        .load_plugin(bad_spec, no_data(), move |_, resp| {
+        .load_plugin(bad_spec, move |_, resp| {
             let _ = tx_bad.send(resp);
         })
         .unwrap();
@@ -348,43 +453,40 @@ fn circuit_breaker_unloads_only_faulting_package_store() {
     let _ = rx_bad.recv_timeout(Duration::from_secs(5)).unwrap();
 
     // Failure #1
-    assert!(
-        scheduler
-            .send_event("bad", json!({ "type": "line_start" }))
-            .unwrap()
-    );
-    assert!(matches!(
-        rx_bad.recv_timeout(Duration::from_secs(5)).unwrap(),
+    assert!(scheduler.send_event("bad", &line_start(1)).unwrap());
+    match rx_bad.recv_timeout(Duration::from_secs(5)).unwrap() {
         ScriptResponse::Error {
             circuit_open: false,
-            ..
-        }
-    ));
+            message,
+        } => assert!(
+            !message.contains("reused trapped vm"),
+            "unexpected reused vm: {message}"
+        ),
+        other => panic!("expected Error, got {other:?}"),
+    }
     assert!(!scheduler.is_circuit_open("bad"));
 
-    // Failure #2 trips circuit breaker on `bad` ONLY
-    assert!(
-        scheduler
-            .send_event("bad", json!({ "type": "line_start" }))
-            .unwrap()
-    );
-    assert!(matches!(
-        rx_bad.recv_timeout(Duration::from_secs(5)).unwrap(),
-        ScriptResponse::CircuitBroken { failures: 2, .. }
-    ));
+    // Failure #2 trips circuit breaker on `bad` ONLY (with fresh VM, not reused poisoned state)
+    assert!(scheduler.send_event("bad", &line_start(2)).unwrap());
+    match rx_bad.recv_timeout(Duration::from_secs(5)).unwrap() {
+        ScriptResponse::CircuitBroken {
+            failures: 2,
+            reason,
+        } => assert!(
+            !reason.contains("reused trapped vm"),
+            "trapped VM must be discarded immediately: {reason}"
+        ),
+        other => panic!("expected CircuitBroken, got {other:?}"),
+    }
     assert!(scheduler.is_circuit_open("bad"));
     assert_eq!(
-        scheduler.send_event("bad", json!({ "type": "line_start" })),
+        scheduler.send_event("bad", &line_start(3)),
         Err(EventError::CircuitOpen)
     );
 
     // `good` package remains completely healthy
     assert!(!scheduler.is_circuit_open("good"));
-    assert!(
-        scheduler
-            .send_event("good", json!({ "type": "line_start" }))
-            .unwrap()
-    );
+    assert!(scheduler.send_event("good", &line_start(4)).unwrap());
     match rx_good.recv_timeout(Duration::from_secs(5)).unwrap() {
         ScriptResponse::Update { update, .. } => {
             assert_eq!(
@@ -397,24 +499,56 @@ fn circuit_breaker_unloads_only_faulting_package_store() {
 }
 
 #[test]
-fn use_data_snapshot_and_async_data_requests_and_logs_work_within_budgets() {
-    let mut cfg = SandboxConfig::default();
-    cfg.snapshots.insert(
-        "phrases".into(),
-        json!({ "phrases": ["alpha", "beta", "gamma"] }),
-    );
+fn host_data_query_serves_use_data_synchronously_and_enforces_budgets_and_logs() {
+    let provider: Arc<dyn DataAccess> = Arc::new(|id: &str, query: &serde_json::Value| {
+        let kind = query.get("kind").and_then(|k| k.as_str()).unwrap_or("");
+        match (id, kind) {
+            ("phrases", "slice") => Ok(json!(["beta"])),
+            ("notes", "lines") => Ok(json!(["line1", "line2"])),
+            ("strokes", "glyph") => Ok(json!({
+                "strokes": [[[0, 0], [10, 10]]],
+                "medians": [[[0, 0], [10, 10]]],
+            })),
+            ("huge", "whole") => Ok(json!("x".repeat(MAX_DATA_RESULT_BYTES + 1024))),
+            ("chunk", "whole") => Ok(json!("y".repeat(35 * 1024))),
+            _ => Err(format!("`{id}` is not among this plugin's declared reads")),
+        }
+    });
+
+    let cfg = SandboxConfig {
+        data: Some(provider),
+        ..SandboxConfig::default()
+    };
     let mut vm = JsSandbox::with_config(
         r#"
         const first = useData('phrases', { kind: 'slice', pointer: '/phrases', start: 1, count: 1 });
-        const state = reactive({ initial: first[0], asyncVal: 'pending' });
-        let reqTok = null;
-        onEvent('ask', (e) => {
-            for (let i = 0; i < e.count; i++) {
-                reqTok = nana.data.request('words', { kind: 'whole' });
+        const lines = useData('notes', { kind: 'lines', start: 0, count: 2 });
+        const glyph = useData('strokes', { kind: 'glyph', char: '一' });
+        const state = reactive({
+            initial: first[0],
+            lineCount: lines.length,
+            strokeCount: glyph.strokes.length,
+            err: '',
+        });
+        onEvent('check_errors', () => {
+            try {
+                useData('secret', { kind: 'whole' });
+            } catch (e) {
+                state.err = e.message;
             }
         });
-        onEvent('data', (e) => {
-            state.asyncVal = e.results.map(r => r.error || r.value).join(',');
+        onEvent('check_result_budget', () => {
+            useData('huge', { kind: 'whole' });
+        });
+        onEvent('check_turn_budget', () => {
+            for (let i = 0; i < 4; i++) {
+                useData('chunk', { kind: 'whole' });
+            }
+        });
+        onEvent('check_call_budget', () => {
+            for (let i = 0; i < 9; i++) {
+                useData('phrases', { kind: 'slice', pointer: '/phrases', start: 0, count: 1 });
+            }
         });
         "#,
         cfg,
@@ -426,29 +560,40 @@ fn use_data_snapshot_and_async_data_requests_and_logs_work_within_budgets() {
         init.update.state_diff.get("initial"),
         Some(&Some(PluginBindingValue::String("beta".into())))
     );
-
-    let asked = vm.dispatch(&json!({ "type": "ask", "count": 2 })).unwrap();
-    assert_eq!(asked.requests.len(), 2);
-    let delivered = vm
-        .deliver(&[
-            DataReply {
-                token: asked.requests[0].token,
-                value: Some(json!("hello")),
-                error: None,
-            },
-            DataReply::error(asked.requests[1].token, "denied"),
-        ])
-        .unwrap();
     assert_eq!(
-        delivered.update.state_diff.get("asyncVal"),
-        Some(&Some(PluginBindingValue::String("hello,denied".into())))
+        init.update.state_diff.get("lineCount"),
+        Some(&Some(PluginBindingValue::Number(2.0)))
     );
-    assert!(
-        vm.deliver(&[DataReply::error(asked.requests[0].token, "dup")])
-            .is_err()
+    assert_eq!(
+        init.update.state_diff.get("strokeCount"),
+        Some(&Some(PluginBindingValue::Number(1.0)))
     );
 
-    // Request budget + log truncation
+    let err_upd = vm.event(&custom_event("check_errors", json!({}))).unwrap();
+    assert!(matches!(
+        err_upd.state_diff.get("err"),
+        Some(Some(PluginBindingValue::String(s))) if s.contains("not among this plugin's declared reads")
+    ));
+
+    let huge_err = vm
+        .event(&custom_event("check_result_budget", json!({})))
+        .unwrap_err()
+        .to_string();
+    assert!(huge_err.contains("exceeds budget"), "{huge_err}");
+
+    let turn_err = vm
+        .event(&custom_event("check_turn_budget", json!({})))
+        .unwrap_err()
+        .to_string();
+    assert!(turn_err.contains("per-event budget"), "{turn_err}");
+
+    let calls_err = vm
+        .event(&custom_event("check_call_budget", json!({})))
+        .unwrap_err()
+        .to_string();
+    assert!(calls_err.contains("at most 8 data queries"), "{calls_err}");
+
+    // Log truncation
     let mut log_vm = JsSandbox::new(
         r#"
         onEvent('init_logs', () => {
@@ -460,44 +605,37 @@ fn use_data_snapshot_and_async_data_requests_and_logs_work_within_budgets() {
         "#,
     )
     .unwrap();
-    let logged = log_vm.dispatch(&json!({ "type": "init_logs" })).unwrap();
+    let logged = log_vm
+        .dispatch(&custom_event("init_logs", json!({})))
+        .unwrap();
     assert_eq!(logged.logs.len(), MAX_LOG_LINES);
     assert_eq!(logged.dropped_logs, 23 - MAX_LOG_LINES as u32);
     assert_eq!(logged.logs[2].message, "a".repeat(511));
-
-    // Bound replies helper + validate_requests
-    let req = |id: &str, query: serde_json::Value| DataRequest {
-        token: 1,
-        id: id.into(),
-        query,
-    };
-    assert!(validate_requests(&[req("words", json!({"kind": "whole"}))]).is_ok());
-    assert!(validate_requests(&[req("", json!({}))]).is_err());
-    let huge = DataReply {
-        token: 1,
-        value: Some(json!("x".repeat(MAX_DATA_RESULT_BYTES + 1024))),
-        error: None,
-    };
-    let bounded = bound_replies(vec![huge]);
-    assert!(bounded[0].value.is_none() && bounded[0].error.is_some());
     assert_eq!(MAX_DATA_REQUESTS, 8);
     assert_eq!(MAX_DATA_EVENT_BYTES, 120 * 1024);
 }
 
 #[test]
-fn idle_gc_and_queue_bounds_and_state_validation() {
-    let mut vm = JsSandbox::new(
+fn idle_gc_and_queue_bounds_and_localized_command_and_state_validation() {
+    let cfg = SandboxConfig {
+        locale: "zh-CN".into(),
+        ..SandboxConfig::default()
+    };
+    let mut vm = JsSandbox::with_config(
         r#"
         const state = reactive({
             items: [{ label: 'Ch1', level: 0.8 }],
             empty: [],
         });
-        defineCommand('reset', () => { state.items = []; }, 'Reset counter');
+        defineCommand('reset', () => { state.items = []; }, { 'zh-CN': '重置', 'en-US': 'Reset' });
         "#,
+        cfg,
     )
     .unwrap();
     let init = vm.take_initial_dispatch().unwrap();
-    assert_eq!(init.update.commands.as_ref().unwrap()[0].id, "reset");
+    let cmd = &init.update.commands.as_ref().unwrap()[0];
+    assert_eq!(cmd.id, "reset");
+    assert_eq!(cmd.label, "重置");
     assert!(matches!(
         init.update.state_diff.get("items"),
         Some(Some(PluginBindingValue::List(rows))) if rows.len() == 1 && rows[0].get("label") == Some(&PluginScalar::String("Ch1".into()))
@@ -513,5 +651,12 @@ fn idle_gc_and_queue_bounds_and_state_validation() {
             .unwrap()
             .to_string()
             .contains("invalid plugin state key")
+    );
+
+    // Empty object `{}` is NOT treated as a List (Lua shim removed).
+    assert!(PluginBindingValue::from_json(json!({})).is_err());
+    assert_eq!(
+        PluginBindingValue::from_json(json!([])).unwrap(),
+        PluginBindingValue::List(Vec::new())
     );
 }

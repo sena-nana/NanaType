@@ -905,7 +905,7 @@ fn script_exports(ui: Ui, review: &crate::plugins::ActivationReview) -> Option<S
     if !review.commands.is_empty() {
         parts.push(format!(
             "{}: {}",
-            ui.now_t("packages-consent-components"),
+            ui.now_t("packages-consent-commands"),
             review.commands.join(", ")
         ));
     }
@@ -921,37 +921,45 @@ fn script_exports(ui: Ui, review: &crate::plugins::ActivationReview) -> Option<S
 pub fn activation(ui: Ui) -> AnyView {
     let show_source = signal(false);
     dynamic(
-        move || {
-            (
-                ui.plugins.activation.get(),
-                show_source.get(),
-                ui.plugins.activation_busy.get(),
-                ui.plugins.activation_error.get(),
-            )
-        },
-        move |(review, show, busy, error)| {
+        move || ui.plugins.activation.get(),
+        move |review| {
             let Some(review) = review else {
-                if *busy || error.is_some() {
-                    return widget(kit::panel())
-                        .key("plugin-activation-status")
-                        .children((
-                            widget(readable(
-                                error
-                                    .clone()
-                                    .unwrap_or_else(|| ui.now_t("packages-consent-reviewing")),
-                            ))
-                            .key("plugin-activation-message"),
-                            activation_cancel(ui),
-                        ))
-                        .into_any();
-                }
-                return widget(Stack::column(0.)).into_any();
+                return dynamic(
+                    move || {
+                        (
+                            ui.plugins.activation_busy.get(),
+                            ui.plugins.activation_error.get(),
+                        )
+                    },
+                    move |(busy, error)| {
+                        if *busy || error.is_some() {
+                            widget(kit::panel())
+                                .key("plugin-activation-status")
+                                .children((
+                                    widget(readable(error.clone().unwrap_or_else(|| {
+                                        ui.now_t("packages-consent-reviewing")
+                                    })))
+                                    .key("plugin-activation-message"),
+                                    activation_cancel(ui),
+                                ))
+                                .into_any()
+                        } else {
+                            widget(Stack::column(0.)).into_any()
+                        }
+                    },
+                )
+                .into_any();
             };
-            let source = if *show {
-                review.source.clone()
-            } else {
+
+            show_source.set(false);
+            let is_truncated = review.source.chars().count() > 16000;
+            let preview_source = if is_truncated {
                 review.source.chars().take(16000).collect::<String>()
+            } else {
+                review.source.clone()
             };
+            let full_source = review.source.clone();
+
             widget(kit::panel())
                 .key("plugin-activation-review")
                 .children((
@@ -1030,18 +1038,31 @@ pub fn activation(ui: Ui) -> AnyView {
                             .kind(ButtonKind::Subtle)
                             .size(ControlSize::Small),
                     )
+                    .visible(move || is_truncated && !show_source.get())
                     .on(move |_: &Activate| show_source.set(true)),
-                    widget({
-                        let mut area = kit::text_area(source)
-                            .read_only(true)
-                            .height(SOURCE_PREVIEW_H);
-                        crate::ui::mono(Arc::make_mut(&mut area.style.layout));
-                        area
-                    })
-                    .key("plugin-source-code"),
+                    dynamic(
+                        move || show_source.get(),
+                        move |show| {
+                            let text = if *show {
+                                full_source.clone()
+                            } else {
+                                preview_source.clone()
+                            };
+                            widget({
+                                let mut area = kit::text_area(text)
+                                    .read_only(true)
+                                    .height(SOURCE_PREVIEW_H);
+                                crate::ui::mono(Arc::make_mut(&mut area.style.layout));
+                                area
+                            })
+                            .key("plugin-source-code")
+                        },
+                    ),
                     widget(Stack::column(0.0).gap_step(gap::step::TIGHT)).children((
-                        widget(caption(ui.now_t("packages-source-preview-limit"))),
-                        busy.then(|| widget(readable(ui.now_t("packages-consent-confirming")))),
+                        widget(caption(ui.now_t("packages-source-preview-limit")))
+                            .visible(move || is_truncated && !show_source.get()),
+                        widget(readable(ui.now_t("packages-consent-confirming")))
+                            .visible(move || ui.plugins.activation_busy.get()),
                     )),
                     widget(Checkbox::new(ui.now_t("packages-source-trusted"), false))
                         .key("plugin-source-trusted")

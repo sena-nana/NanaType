@@ -6,11 +6,12 @@ mod common;
 use nana_ui::runtime::view::signal;
 use nana_ui_devtools::agent::{AgentSession, RuntimeAgentSession};
 use nanatype::i18n::Locale;
+use nanatype::plugins::ThemeDataAccess;
 use nanatype::ui::Ui;
 use nanatype::ui::scene::{BindingValue, SceneInput, render_scene};
 use nanatype_plugins::{
-    CanvasBuffer, DrawCommand, JsSandbox, PluginBindingValue, PluginScalar, PluginScheduler,
-    PluginSpec, PluginUpdate, ScriptResponse,
+    CanvasBuffer, DrawCommand, HostEvent, JsSandbox, PluginBindingValue, PluginScalar,
+    PluginScheduler, PluginSpec, PluginUpdate, ScriptResponse,
 };
 use nanatype_theme::{ScriptArtifact, ScriptPolicy, compile_sfc_with_policy};
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
@@ -61,8 +62,10 @@ fn js_canvas_is_host_rendered_updates_on_events_and_unmounts_cleanly() {
         panic!("expected runtime module");
     };
     let mut vm = JsSandbox::new(&source).unwrap();
+    let mut settings = nanatype_settings::Settings::default();
+    settings.overlays.display.force_universal_template = true;
     let root = Ui::new(
-        Arc::new(Default::default()),
+        Arc::new(settings),
         Arc::new(Default::default()),
         Locale::ZhCn,
     );
@@ -95,7 +98,12 @@ fn js_canvas_is_host_rendered_updates_on_events_and_unmounts_cleanly() {
 
     for _ in 0..10 {
         let update = vm
-            .event(&serde_json::json!({"type": "line_start"}))
+            .event(&HostEvent::LineStart {
+                id: 1,
+                text: String::new(),
+                markup: String::new(),
+                speaker: String::new(),
+            })
             .unwrap();
         apply_update(root, "example.counter", update);
     }
@@ -186,8 +194,10 @@ fn same_shape_updates_keep_the_widgets_and_new_shapes_rebuild() {
     )
     .unwrap();
     let template = Arc::new(compiled.spec);
+    let mut settings = nanatype_settings::Settings::default();
+    settings.overlays.display.force_universal_template = true;
     let root = Ui::new(
-        Arc::new(Default::default()),
+        Arc::new(settings),
         Arc::new(Default::default()),
         Locale::ZhCn,
     );
@@ -295,22 +305,26 @@ fn example_archives_install_and_declared_data_flows_by_value() {
     let scheduler = PluginScheduler::new().unwrap();
     let (sender, responses) = std::sync::mpsc::channel();
     let mut spec = PluginSpec::new("example.phrases", reviewed.source.clone());
-    spec.snapshots = nanatype::plugins::initial_snapshots(&reviewed.data);
+    spec.data = Some(Arc::new(ThemeDataAccess(reviewed.data)));
     scheduler
-        .load_plugin(
-            spec,
-            nanatype::plugins::data_answer(reviewed.data),
-            move |_, response| {
-                let _ = sender.send(response);
-            },
-        )
+        .load_plugin(spec, move |_, response| {
+            let _ = sender.send(response);
+        })
         .unwrap();
 
     let mut texts = Vec::new();
     for index in 0..7 {
         if index > 0 {
             scheduler
-                .send_event("example.phrases", serde_json::json!({"type": "line_start"}))
+                .send_event(
+                    "example.phrases",
+                    &HostEvent::LineStart {
+                        id: index as u64,
+                        text: String::new(),
+                        markup: String::new(),
+                        speaker: String::new(),
+                    },
+                )
                 .unwrap();
         }
         let update = loop {
@@ -346,7 +360,6 @@ fn in_process_js_sandbox_runs_counter_plugin_events() {
     scheduler
         .load_plugin(
             PluginSpec::new("example.counter", source),
-            Arc::new(|r| nanatype_plugins::DataReply::error(r.token, "no data")),
             move |_, response| {
                 let _ = sender.send(response);
             },
@@ -369,7 +382,15 @@ fn in_process_js_sandbox_runs_counter_plugin_events() {
     assert!(!init.canvases.is_empty());
 
     scheduler
-        .send_event("example.counter", serde_json::json!({"type": "line_start"}))
+        .send_event(
+            "example.counter",
+            &HostEvent::LineStart {
+                id: 1,
+                text: String::new(),
+                markup: String::new(),
+                speaker: String::new(),
+            },
+        )
         .unwrap();
     let after = next_update();
     assert_eq!(
@@ -380,7 +401,10 @@ fn in_process_js_sandbox_runs_counter_plugin_events() {
     scheduler
         .send_event(
             "example.counter",
-            serde_json::json!({"type": "command", "id": "reset"}),
+            &HostEvent::Command {
+                id: "reset".into(),
+                payload: None,
+            },
         )
         .unwrap();
     let reset = next_update();
@@ -402,8 +426,10 @@ fn clicking_plugin_badge_dispatches_plugin_command() {
         panic!("expected runtime module");
     };
     let mut vm = JsSandbox::new(&source).unwrap();
+    let mut settings = nanatype_settings::Settings::default();
+    settings.overlays.display.force_universal_template = true;
     let root = Ui::new(
-        Arc::new(Default::default()),
+        Arc::new(settings),
         Arc::new(Default::default()),
         Locale::ZhCn,
     );
@@ -468,5 +494,67 @@ fn clicking_plugin_badge_dispatches_plugin_command() {
         )),
         "expected PluginCommand(example.counter, reset), got {} messages",
         msgs.len()
+    );
+}
+
+#[test]
+fn use_data_synchronously_queries_text_json_and_nthz_via_host_data_query() {
+    let dir = tempfile::tempdir().unwrap();
+    let pkg = dir.path().join("example.multidata");
+    std::fs::create_dir_all(pkg.join("templates")).unwrap();
+    std::fs::create_dir_all(pkg.join("data")).unwrap();
+    std::fs::write(pkg.join("data/lines.txt"), "alpha\nbeta\ngamma\n").unwrap();
+    std::fs::write(pkg.join("data/items.json"), r#"{"items":[10,20,30]}"#).unwrap();
+    std::fs::write(
+        pkg.join("data/strokes.nthz"),
+        include_bytes!("../../crates/theme/builtin/love_letter/strokes.nthz"),
+    )
+    .unwrap();
+    std::fs::write(
+        pkg.join("package.toml"),
+        "format=1\nschema=4\nid='example.multidata'\nversion='1.0.0'\n\
+         capabilities=['resources','template','script']\n\
+         [script]\nreads=['lines','items','strokes']\n\
+         [data.lines]\npath='data/lines.txt'\nformat='text'\nformat_version=1\nsource='test'\nlicense='MIT'\n\
+         [data.items]\npath='data/items.json'\nformat='json'\nformat_version=1\nsource='test'\nlicense='MIT'\n\
+         [data.strokes]\npath='data/strokes.nthz'\nformat='nthz'\nformat_version=1\nsource='test'\nlicense='MIT'\n",
+    )
+    .unwrap();
+    std::fs::write(
+        pkg.join("templates/view.vue"),
+        r#"<script setup>
+const l = useData('lines', { kind: 'lines', start: 1, count: 1 });
+const j = useData('items', { kind: 'slice', pointer: '/items', start: 2, count: 1 });
+const g = useData('strokes', { kind: 'glyph', char: '一' });
+const state = reactive({
+  line: l[0],
+  item: j[0],
+  hasStrokes: Array.isArray(g && g.strokes) && g.strokes.length > 0,
+});
+</script>
+<template><NanaPanel id="p"><Text role="body">{{ state.line }}</Text></NanaPanel></template>
+"#,
+    )
+    .unwrap();
+
+    let registry = nanatype_theme::SkinRegistry::new(Some(dir.path().into()), "1.0.0");
+    let reviewed = nanatype::plugins::review(&registry, "example.multidata").unwrap();
+    let cfg = nanatype_plugins::SandboxConfig {
+        data: Some(Arc::new(ThemeDataAccess(reviewed.data))),
+        ..Default::default()
+    };
+    let mut vm = JsSandbox::with_config(&reviewed.source, cfg).unwrap();
+    let init = vm.take_initial_dispatch().unwrap();
+    assert_eq!(
+        init.update.state_diff.get("line"),
+        Some(&Some(PluginBindingValue::String("beta".into())))
+    );
+    assert_eq!(
+        init.update.state_diff.get("item"),
+        Some(&Some(PluginBindingValue::Number(30.0)))
+    );
+    assert_eq!(
+        init.update.state_diff.get("hasStrokes"),
+        Some(&Some(PluginBindingValue::Bool(true)))
     );
 }
