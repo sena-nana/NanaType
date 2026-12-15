@@ -5,11 +5,11 @@
 
 mod common;
 
+use nana_ui_devtools::agent::AgentSession;
+use nanatype::assets;
 use nanatype::i18n::Locale;
 use nanatype::skin_fonts::{BuiltinFontSet, register_with_nana_ui};
 use nanatype::ui::{Ui, sweep};
-use nana_ui_devtools::agent::AgentSession;
-use nanatype::assets;
 use nanatype_core::{Cmd, Core};
 use nanatype_model::{ChatRef, ChatUser, SourceKind};
 use nanatype_settings::Settings;
@@ -55,7 +55,10 @@ fn every_builtin_dialogue_box_renders_its_layouts() {
                 (320.0, 620.0)
             } else {
                 let d = &skin.dialogue;
-                (d.region[0] + d.overscan * 2.0, d.region[1] + d.overscan * 2.0)
+                (
+                    d.region[0] + d.overscan * 2.0,
+                    d.region[1] + d.overscan * 2.0,
+                )
             };
             if vertical {
                 settings.overlays.display.size = Some([w, h]);
@@ -80,12 +83,10 @@ fn every_builtin_dialogue_box_renders_its_layouts() {
                 kind: SourceKind::Chat,
             });
             ui.display.set(Arc::new(view));
-            let mut session = common::session().mount_at(
-                start,
-                w.round() as u32,
-                h.round() as u32,
-                move || nanatype::ui::scene::display_window(ui),
-            );
+            let mut session =
+                common::session().mount_at(start, w.round() as u32, h.round() as u32, move || {
+                    nanatype::ui::scene::display_window(ui)
+                });
             session.set_gpu_renderers(sweep::renderers());
             session.set_clear(Some([0.; 4]));
             let rgba = common::frame(

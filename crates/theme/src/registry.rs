@@ -723,11 +723,8 @@ impl SkinRegistry {
                     entries.push(self.describe(id.clone(), files.clone(), origin.clone()));
                 }
                 if has_templates {
-                    let entry = self.read_template_bundle(
-                        id.clone(),
-                        origin.clone(),
-                        files.clone(),
-                    );
+                    let entry =
+                        self.read_template_bundle(id.clone(), origin.clone(), files.clone());
                     if !has_skin
                         || !entry.errors.is_empty()
                         || entry.templates.values().any(|t| t.overrides.is_none())
@@ -1186,8 +1183,8 @@ defineMeta({
             "<template><UnknownTag /></template>\n",
         )
         .unwrap();
-        let mut project = crate::PackageProject::capture(&DirFiles::new(&pkg_dir)).unwrap();
-        assert!(registry.inspect_project(&mut project).is_err());
+        let project = crate::PackageProject::capture(&DirFiles::new(&pkg_dir)).unwrap();
+        assert!(registry.inspect_project(&project).is_err());
         let bad_reg = SkinRegistry::new(Some(dir.path().to_path_buf()), "1.0.0");
         assert_eq!(bad_reg.template_packages().len(), 1);
         assert!(!bad_reg.template_packages()[0].errors.is_empty());

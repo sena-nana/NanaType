@@ -241,7 +241,12 @@ impl App {
                     .chat_assets
                     .twitch(session.epoch, channel, event)
             }
-            Event::Deleted { channel, id } => self.live_deleted(Platform::Twitch, &channel, &id),
+            Event::Deleted { channel, id } => self.live_delete(super::live::ChatDelete {
+                platform: Platform::Twitch,
+                room: Some(&channel),
+                scope: super::live::DeleteScope::Any,
+                ids: &[id],
+            }),
             Event::Delivery(delivery) => {
                 self.ui.chat.twitch.edit(|s| {
                     if let Some(old) = s.deliveries.iter_mut().find(|d| d.line == delivery.line) {

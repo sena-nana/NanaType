@@ -501,13 +501,17 @@ fn custom_overlay_skin_options(
     opts
 }
 
-fn effective_custom_skin(ui: Ui, custom_id: &str, skin_override: Option<&str>) -> Arc<nanatype_theme::Skin> {
+fn effective_custom_skin(
+    ui: Ui,
+    custom_id: &str,
+    skin_override: Option<&str>,
+) -> Arc<nanatype_theme::Skin> {
     if let Some(override_id) = skin_override.map(str::trim).filter(|s| !s.is_empty()) {
-        if let Some(row_skin) = ui
-            .media
-            .skins
-            .with_untracked(|rows| rows.iter().find(|r| r.id == override_id).and_then(|r| r.skin.clone()))
-        {
+        if let Some(row_skin) = ui.media.skins.with_untracked(|rows| {
+            rows.iter()
+                .find(|r| r.id == override_id)
+                .and_then(|r| r.skin.clone())
+        }) {
             return row_skin;
         }
         if let Some(prepared) = ui
@@ -537,8 +541,7 @@ fn custom_overlay_group(ui: Ui, custom_id: String, locale: Locale) -> AnyView {
     });
     let init_skin = effective_custom_skin(ui, &custom_id, init_skin_id.as_deref());
     let tmpl_opts = custom_overlay_template_options(ui, &init_skin, init_force_universal, locale);
-    let skin_opts =
-        custom_overlay_skin_options(ui, &init_template, init_force_universal, locale);
+    let skin_opts = custom_overlay_skin_options(ui, &init_template, init_force_universal, locale);
     let lock_opts: Vec<SelectOption> = select_keys(
         ui,
         &[
@@ -612,10 +615,8 @@ fn custom_overlay_group(ui: Ui, custom_id: String, locale: Locale) -> AnyView {
                 let next_key = (skin_id.clone(), force_uni);
                 if tmpl_cache.with_untracked(|prev| *prev != next_key) {
                     tmpl_cache.set(next_key);
-                    let eff_skin =
-                        effective_custom_skin(ui, &cid_tmpl_r, skin_id.as_deref());
-                    s.options =
-                        custom_overlay_template_options(ui, &eff_skin, force_uni, locale);
+                    let eff_skin = effective_custom_skin(ui, &cid_tmpl_r, skin_id.as_deref());
+                    s.options = custom_overlay_template_options(ui, &eff_skin, force_uni, locale);
                 }
                 let v: Arc<str> = v_str.into();
                 if s.value.as_ref() != Some(&v) {
@@ -633,8 +634,7 @@ fn custom_overlay_group(ui: Ui, custom_id: String, locale: Locale) -> AnyView {
                         .map(|c| (c.overlay.skin.clone(), c.overlay.force_universal_template))
                         .unwrap_or_default()
                 });
-                let eff_skin =
-                    effective_custom_skin(ui, &cid_tmpl_opts, skin_id.as_deref());
+                let eff_skin = effective_custom_skin(ui, &cid_tmpl_opts, skin_id.as_deref());
                 let ext = ui.external_templates.get_untracked();
                 if let Some(compat) = crate::ui::scene::check_skin_for_template_id(
                     &eff_skin,
@@ -684,8 +684,7 @@ fn custom_overlay_group(ui: Ui, custom_id: String, locale: Locale) -> AnyView {
                 let next_key = (tmpl_id.clone(), force_uni);
                 if skin_cache.with_untracked(|prev| *prev != next_key) {
                     skin_cache.set(next_key);
-                    s.options =
-                        custom_overlay_skin_options(ui, &tmpl_id, force_uni, locale);
+                    s.options = custom_overlay_skin_options(ui, &tmpl_id, force_uni, locale);
                 }
                 let v: Arc<str> = skin_val.into();
                 if s.value.as_ref() != Some(&v) {
@@ -703,8 +702,11 @@ fn custom_overlay_group(ui: Ui, custom_id: String, locale: Locale) -> AnyView {
                         .map(|c| (c.template.clone(), c.overlay.force_universal_template))
                         .unwrap_or_default()
                 });
-                let eff_skin =
-                    effective_custom_skin(ui, &cid_skin_opts, (!v.is_empty()).then_some(v.as_str()));
+                let eff_skin = effective_custom_skin(
+                    ui,
+                    &cid_skin_opts,
+                    (!v.is_empty()).then_some(v.as_str()),
+                );
                 let ext = ui.external_templates.get_untracked();
                 if let Some(compat) = crate::ui::scene::check_skin_for_template_id(
                     &eff_skin,
@@ -909,11 +911,17 @@ fn custom_overlay_group(ui: Ui, custom_id: String, locale: Locale) -> AnyView {
             let custom_ptr = ui
                 .custom_overlay_skins
                 .with(|m| m.get(&cid_compat).map(|(sk, _)| Arc::as_ptr(sk) as usize));
-            (template_id, skin_id, force_uni, ext_ptr, skin_ptr, custom_ptr)
+            (
+                template_id,
+                skin_id,
+                force_uni,
+                ext_ptr,
+                skin_ptr,
+                custom_ptr,
+            )
         },
         move |(template_id, skin_id, force_uni, _, _, _)| {
-            let eff_skin =
-                effective_custom_skin(ui, &cid_compat_body, skin_id.as_deref());
+            let eff_skin = effective_custom_skin(ui, &cid_compat_body, skin_id.as_deref());
             let ext = ui.external_templates.get_untracked();
             let compat = crate::ui::scene::check_skin_for_template_id(
                 &eff_skin,
@@ -1008,15 +1016,17 @@ fn custom_overlay_params(ui: Ui, custom_id: String) -> AnyView {
                 crate::ui::param_controls::OverlayRef::Custom(custom_id.as_str().into()),
                 spec,
             )?;
-            Some(widget(
-                Stack::column(0.0)
-                    .padding_step(
-                        crate::ui::kit::inset::step::CARD,
-                        crate::ui::kit::inset::step::CARD,
-                    )
-                    .width(LengthSpec::Fill),
+            Some(
+                widget(
+                    Stack::column(0.0)
+                        .padding_step(
+                            crate::ui::kit::inset::step::CARD,
+                            crate::ui::kit::inset::step::CARD,
+                        )
+                        .width(LengthSpec::Fill),
+                )
+                .children(panel),
             )
-            .children(panel))
         },
     )
     .into_any()
@@ -1055,19 +1065,17 @@ fn custom_overlays_section(ui: Ui) -> AnyView {
             let ids: Vec<String> = ui
                 .settings
                 .with(|s| s.overlays.custom.iter().map(|c| c.id.clone()).collect());
-            let skins_ptr = ui.media.skins.with(|r| Arc::as_ptr(&r) as usize);
-            let ext_ptr = ui.external_templates.with(|e| Arc::as_ptr(&e) as usize);
-            let skin_ptr = ui.skin.with(|sk| Arc::as_ptr(&sk) as usize);
+            let skins_ptr = ui.media.skins.with(|r| Arc::as_ptr(r) as usize);
+            let ext_ptr = ui.external_templates.with(|e| Arc::as_ptr(e) as usize);
+            let skin_ptr = ui.skin.with(|sk| Arc::as_ptr(sk) as usize);
             (ids, skins_ptr, ext_ptr, skin_ptr, ui.locale.get())
         },
         move |&(ref ids, _, _, _, locale)| {
             if ids.is_empty() {
-                return widget(
-                    Stack::row(0.0).padding_step(
-                        crate::ui::kit::inset::step::CARD,
-                        crate::ui::kit::inset::step::COMPACT_ROW_Y,
-                    ),
-                )
+                return widget(Stack::row(0.0).padding_step(
+                    crate::ui::kit::inset::step::CARD,
+                    crate::ui::kit::inset::step::COMPACT_ROW_Y,
+                ))
                 .children(widget(
                     Text::new(I18N.t_in(locale, "windows-custom-empty"))
                         .style(Type::Small.style())
@@ -1194,10 +1202,12 @@ defineMeta({
         let skin_opts = custom_overlay_skin_options(ui, "ext.strict_kit", false, Locale::EnUs);
         let follow_opt = skin_opts.first().expect("follow global skin option");
         assert!(follow_opt.disabled);
-        assert!(follow_opt
-            .hint
-            .as_deref()
-            .is_some_and(|h| h.contains("NanaCard")));
+        assert!(
+            follow_opt
+                .hint
+                .as_deref()
+                .is_some_and(|h| h.contains("NanaCard"))
+        );
 
         // Verify the windows settings page mounts cleanly with the incompatible custom overlay & toggle.
         let id = DocumentId::new(1).unwrap();

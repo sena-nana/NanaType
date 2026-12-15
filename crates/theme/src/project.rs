@@ -450,12 +450,21 @@ mod tests {
     fn selective_seals_detect_tampering_and_preserve_editable_files() {
         let mut p = project();
         let key = SealIdentity::generate().unwrap();
-        let status = p.seal(&key, &BTreeSet::from(["templates/widget.vue".into()])).unwrap();
+        let status = p
+            .seal(&key, &BTreeSet::from(["templates/widget.vue".into()]))
+            .unwrap();
         assert_eq!(status.fingerprint, key.fingerprint());
         p.set("notes.txt", b"changed".to_vec()).unwrap();
         assert!(verify_integrity(&p).unwrap().is_some());
-        assert!(p.set("templates/widget.vue", b"<template><Text id=\"t\">evil</Text></template>".to_vec()).is_err());
-        p.files.insert("templates/widget.vue".into(), b"tampered".to_vec());
+        assert!(
+            p.set(
+                "templates/widget.vue",
+                b"<template><Text id=\"t\">evil</Text></template>".to_vec()
+            )
+            .is_err()
+        );
+        p.files
+            .insert("templates/widget.vue".into(), b"tampered".to_vec());
         assert!(verify_integrity(&p).is_err());
     }
     #[test]
@@ -463,11 +472,16 @@ mod tests {
         let mut p = project();
         p.seal(&SealIdentity::generate().unwrap(), &BTreeSet::new())
             .unwrap();
-        assert!(p.read("templates/widget.vue").unwrap().starts_with(b"<script setup>"));
+        assert!(
+            p.read("templates/widget.vue")
+                .unwrap()
+                .starts_with(b"<script setup>")
+        );
         let mut extra = p.clone();
-        extra
-            .files
-            .insert("templates/extra.vue".into(), b"<template><Text id=\"x\">x</Text></template>".to_vec());
+        extra.files.insert(
+            "templates/extra.vue".into(),
+            b"<template><Text id=\"x\">x</Text></template>".to_vec(),
+        );
         assert!(verify_integrity(&extra).is_err());
         p.files
             .get_mut(PACKAGE_MANIFEST)

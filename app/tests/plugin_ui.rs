@@ -94,7 +94,9 @@ fn js_canvas_is_host_rendered_updates_on_events_and_unmounts_cleanly() {
     let (_, before) = session.screenshot_rgba().unwrap();
 
     for _ in 0..10 {
-        let update = vm.event(&serde_json::json!({"type": "line_start"})).unwrap();
+        let update = vm
+            .event(&serde_json::json!({"type": "line_start"}))
+            .unwrap();
         apply_update(root, "example.counter", update);
     }
     let (_, after) = session.screenshot_rgba().unwrap();
@@ -190,7 +192,11 @@ fn same_shape_updates_keep_the_widgets_and_new_shapes_rebuild() {
         Locale::ZhCn,
     );
     let set_panel = |ui: Ui, caption: &str, filled: f32, extra: Option<&str>| {
-        ui.set_plugin_state("example.panel", "caption", BindingValue::String(caption.into()));
+        ui.set_plugin_state(
+            "example.panel",
+            "caption",
+            BindingValue::String(caption.into()),
+        );
         ui.set_plugin_state(
             "example.panel",
             "extra",
@@ -435,13 +441,17 @@ fn clicking_plugin_badge_dispatches_plugin_command() {
     let reset_btn = dump
         .iter()
         .find(|n| n.role == "button" && n.bounds.width > 0.0)
-        .unwrap_or_else(|| panic!("missing accessible button node for ClickableAction in {dump:#?}"));
+        .unwrap_or_else(|| {
+            panic!("missing accessible button node for ClickableAction in {dump:#?}")
+        });
     // The accessible button wraps the badge containing "Reset".
     assert!(
         reset_btn.bounds.x <= reset_text.bounds.x + 1.0
             && reset_btn.bounds.y <= reset_text.bounds.y + 1.0
-            && reset_btn.bounds.x + reset_btn.bounds.width >= reset_text.bounds.x + reset_text.bounds.width - 1.0
-            && reset_btn.bounds.y + reset_btn.bounds.height >= reset_text.bounds.y + reset_text.bounds.height - 1.0,
+            && reset_btn.bounds.x + reset_btn.bounds.width
+                >= reset_text.bounds.x + reset_text.bounds.width - 1.0
+            && reset_btn.bounds.y + reset_btn.bounds.height
+                >= reset_text.bounds.y + reset_text.bounds.height - 1.0,
         "button {:?} should contain Reset text {:?}",
         reset_btn.bounds,
         reset_text.bounds

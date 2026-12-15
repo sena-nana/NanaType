@@ -2667,7 +2667,10 @@ defineParams({
         skin_toml,
         &[
             (PACKAGE_MANIFEST, package_toml.as_bytes().to_vec()),
-            ("templates/custom_now_playing.vue", np_vue.as_bytes().to_vec()),
+            (
+                "templates/custom_now_playing.vue",
+                np_vue.as_bytes().to_vec(),
+            ),
         ],
     );
     let loaded = load_dir(dir.path()).unwrap();
@@ -2706,7 +2709,8 @@ fn only_schema_4_loads() {
         } else {
             let errs = errors(res);
             assert!(
-                errs.iter().any(|f| f == "meta.schema" || f == PACKAGE_MANIFEST),
+                errs.iter()
+                    .any(|f| f == "meta.schema" || f == PACKAGE_MANIFEST),
                 "schema {schema} should fail on meta.schema or package.toml, got {errs:?}"
             );
         }

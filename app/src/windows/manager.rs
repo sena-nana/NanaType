@@ -294,9 +294,7 @@ impl WindowManager {
     }
 
     pub fn custom_frame(&self, custom_id: &str) -> Option<Placement> {
-        self.custom_slots
-            .get(custom_id)
-            .and_then(|c| c.slot.frame)
+        self.custom_slots.get(custom_id).and_then(|c| c.slot.frame)
     }
 
     pub fn custom_ready(&mut self, custom_id: &str, handle: WindowHandle) {
@@ -599,7 +597,7 @@ impl WindowManager {
         skin: &Skin,
         lyrics_skin: &Skin,
         external_templates: &std::collections::BTreeMap<String, nanatype_theme::TemplateSpec>,
-        custom_skins: &HashMap<String, (std::sync::Arc<Skin>, std::sync::Arc<HashMap<String, String>>)>,
+        custom_skins: &crate::ui::stage::CustomOverlaySkins,
         settings: &Settings,
         locale: crate::i18n::Locale,
         system_text: Option<f32>,
@@ -621,7 +619,14 @@ impl WindowManager {
             d.size = own_size(kind, zoom(kind, settings, system_text)).unwrap_or_else(|| {
                 kind.canvas().map_or_else(
                     || size_of(kind, eff_skin, settings),
-                    |c| canvas::size_of_with_templates(c, eff_skin, settings, Some(external_templates)),
+                    |c| {
+                        canvas::size_of_with_templates(
+                            c,
+                            eff_skin,
+                            settings,
+                            Some(external_templates),
+                        )
+                    },
                 )
             });
             if kind == WindowKind::Danmaku && !settings.history.chat.separate {
@@ -849,23 +854,19 @@ impl WindowManager {
                 .get(&cfg.id)
                 .map(|(s, _)| s.as_ref())
                 .unwrap_or(skin);
-            let default_size = cfg
-                .overlay
-                .size
-                .map(|[w, h]| (w, h))
-                .unwrap_or_else(|| {
-                    crate::canvas::resolve_overlay_template(
-                        &cfg.template,
-                        eff_skin,
-                        Some(external_templates),
-                        cfg.overlay.force_universal_template,
-                    )
-                    .map(|r| {
-                        let pad = r.spec.overscan * 2.0;
-                        (r.spec.default_size[0] + pad, r.spec.default_size[1] + pad)
-                    })
-                    .unwrap_or((420.0, 140.0))
-                });
+            let default_size = cfg.overlay.size.map(|[w, h]| (w, h)).unwrap_or_else(|| {
+                crate::canvas::resolve_overlay_template(
+                    &cfg.template,
+                    eff_skin,
+                    Some(external_templates),
+                    cfg.overlay.force_universal_template,
+                )
+                .map(|r| {
+                    let pad = r.spec.overscan * 2.0;
+                    (r.spec.default_size[0] + pad, r.spec.default_size[1] + pad)
+                })
+                .unwrap_or((420.0, 140.0))
+            });
             let d = Desired {
                 visible: cfg.overlay.visible,
                 passthrough: cfg.overlay.lock == Lock::Locked,
@@ -930,7 +931,9 @@ impl WindowManager {
                     w: f64::from(size.0),
                     h: f64::from(size.1),
                 });
-            } else if prev.as_ref().is_some_and(|p| p.size != d.size && !p.resizable)
+            } else if prev
+                .as_ref()
+                .is_some_and(|p| p.size != d.size && !p.resizable)
                 && let Some(f) = entry.slot.frame
             {
                 out.push(WindowCommand::SetBounds {

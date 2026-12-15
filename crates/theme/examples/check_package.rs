@@ -7,8 +7,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use nanatype_theme::{
-    DirFiles, MAX_EXPRESSION_DEPTH, PackageManifest, Severity, ShaderSpec, SkinFiles,
-    SkinOrigin, SkinRegistry, ZipFiles, load_templates_bundle, read_manifest, shader_cost,
+    DirFiles, MAX_EXPRESSION_DEPTH, PackageManifest, Severity, ShaderSpec, SkinFiles, SkinOrigin,
+    SkinRegistry, ZipFiles, load_templates_bundle, read_manifest, shader_cost,
 };
 
 fn main() {

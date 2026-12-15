@@ -263,7 +263,11 @@ fn named_and_multi_characters_keep_field_wide_and_drop_shadow_visible() {
         let dump = session.accessibility_dump();
         let find = |key: &str| {
             dump.iter()
-                .find(|n| n.agent_path.as_deref().is_some_and(|p| p.rsplit('/').next() == Some(key)))
+                .find(|n| {
+                    n.agent_path
+                        .as_deref()
+                        .is_some_and(|p| p.rsplit('/').next() == Some(key))
+                })
                 .cloned()
                 .unwrap_or_else(|| panic!("missing {key} for {names:?}: {dump:#?}"))
         };
@@ -299,7 +303,12 @@ fn named_and_multi_characters_keep_field_wide_and_drop_shadow_visible() {
         for py in y0..y1 {
             for px in x0..x1 {
                 let p_idx = ((py * size.width + px) * 4) as usize;
-                pill_colors.insert([rgba[p_idx], rgba[p_idx + 1], rgba[p_idx + 2], rgba[p_idx + 3]]);
+                pill_colors.insert([
+                    rgba[p_idx],
+                    rgba[p_idx + 1],
+                    rgba[p_idx + 2],
+                    rgba[p_idx + 3],
+                ]);
             }
         }
         assert!(

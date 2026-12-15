@@ -613,12 +613,7 @@ impl DesignSystem {
             ("fill", &self.surfaces.fill),
         ]
         .into_iter()
-        .chain(
-            self.surfaces
-                .custom
-                .iter()
-                .map(|(k, v)| (k.as_str(), v)),
-        )
+        .chain(self.surfaces.custom.iter().map(|(k, v)| (k.as_str(), v)))
     }
 
     pub fn all_text_styles(&self) -> impl Iterator<Item = (&str, &TextStyleSpec)> {
@@ -629,12 +624,7 @@ impl DesignSystem {
             ("meta", &self.typography.meta),
         ]
         .into_iter()
-        .chain(
-            self.typography
-                .custom
-                .iter()
-                .map(|(k, v)| (k.as_str(), v)),
-        )
+        .chain(self.typography.custom.iter().map(|(k, v)| (k.as_str(), v)))
     }
 
     pub fn referenced_files(&self) -> Vec<(&'static str, &str, FileKind)> {
@@ -649,7 +639,11 @@ impl DesignSystem {
             }
             for dec in &surf.decor {
                 if let Some(image) = &dec.image {
-                    out.push(("design_system.surfaces.decor.image", image.as_str(), FileKind::Image));
+                    out.push((
+                        "design_system.surfaces.decor.image",
+                        image.as_str(),
+                        FileKind::Image,
+                    ));
                 }
             }
         }
@@ -853,7 +847,10 @@ radius = 999
             ),
             Rgba8::rgb(12, 34, 56)
         );
-        assert!(ds.resolve_surface(&SurfaceRole::Custom("vinyl".into())).is_some());
+        assert!(
+            ds.resolve_surface(&SurfaceRole::Custom("vinyl".into()))
+                .is_some()
+        );
 
         let encoded = toml::to_string(&ds).unwrap();
         let decoded: DesignSystem = toml::from_str(&encoded).unwrap();

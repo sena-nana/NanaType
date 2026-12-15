@@ -960,9 +960,9 @@ fn package_metadata_and_signature_states_are_visible_in_every_locale_and_width()
                 }
                 if name == "invalid" {
                     assert!(
-                        labels
-                            .iter()
-                            .any(|l| l.contains("protected file was modified: templates/widget.vue"))
+                        labels.iter().any(
+                            |l| l.contains("protected file was modified: templates/widget.vue")
+                        )
                     );
                 }
                 ui.plugins.activation_busy.set(true);
@@ -1006,7 +1006,9 @@ fn consent_dialog_discloses_declared_scene_components_and_bindings() {
         .filter_map(|n| n.label)
         .collect();
     assert!(
-        labels.iter().any(|l| l.contains("reset") && l.contains("bpm")),
+        labels
+            .iter()
+            .any(|l| l.contains("reset") && l.contains("bpm")),
         "consent dialog should disclose declared commands and state keys: {labels:?}"
     );
 }

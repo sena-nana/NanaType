@@ -56,7 +56,13 @@ const fn density_spacing_scale(density: KitDensity) -> f32 {
 
 fn scale_density_padding(density: KitDensity, pad: [f32; 4]) -> [f32; 4] {
     let s = density_padding_scale(density);
-    pad.map(|p| if p > 0.0 { (p * s).max(2.0).round() } else { 0.0 })
+    pad.map(|p| {
+        if p > 0.0 {
+            (p * s).max(2.0).round()
+        } else {
+            0.0
+        }
+    })
 }
 
 fn scale_density_gap(density: KitDensity, gap: f32) -> f32 {
@@ -93,24 +99,31 @@ pub fn resolve_kit_style(
     variant: Option<&str>,
 ) -> ResolvedKitStyle {
     let mut surface = style.surface.clone();
-    let mut heading = style
-        .heading
-        .as_ref()
-        .map_or_else(|| ds.typography.heading.clone(), |s| s.resolve(ds, TextRole::Heading));
-    let mut body = style
-        .body
-        .as_ref()
-        .map_or_else(|| ds.typography.body.clone(), |s| s.resolve(ds, TextRole::Body));
-    let mut meta = style
-        .meta
-        .as_ref()
-        .map_or_else(|| ds.typography.meta.clone(), |s| s.resolve(ds, TextRole::Meta));
+    let mut heading = style.heading.as_ref().map_or_else(
+        || ds.typography.heading.clone(),
+        |s| s.resolve(ds, TextRole::Heading),
+    );
+    let mut body = style.body.as_ref().map_or_else(
+        || ds.typography.body.clone(),
+        |s| s.resolve(ds, TextRole::Body),
+    );
+    let mut meta = style.meta.as_ref().map_or_else(
+        || ds.typography.meta.clone(),
+        |s| s.resolve(ds, TextRole::Meta),
+    );
 
     if let Some(v_name) = variant.map(str::trim).filter(|s| !s.is_empty()) {
         if let Some(patch) = style.variants.get(v_name) {
             apply_variant_patch(&mut surface, &mut heading, &mut body, &mut meta, patch);
         } else if let Some(std_var) = KitVariant::parse(v_name) {
-            apply_standard_variant(component, std_var, &mut surface, &mut heading, &mut body, &mut meta);
+            apply_standard_variant(
+                component,
+                std_var,
+                &mut surface,
+                &mut heading,
+                &mut body,
+                &mut meta,
+            );
         }
     }
 
@@ -119,16 +132,34 @@ pub fn resolve_kit_style(
     let base_item_gap = style.layout.item_gap.unwrap_or(ds.spacing.xs);
 
     let (padding, gap, item_gap) = if let Some(patch) = style.density.get(&density) {
-        let p_scale = patch.padding_scale.unwrap_or_else(|| density_padding_scale(density));
-        let s_scale = patch.spacing_scale.unwrap_or_else(|| density_spacing_scale(density));
+        let p_scale = patch
+            .padding_scale
+            .unwrap_or_else(|| density_padding_scale(density));
+        let s_scale = patch
+            .spacing_scale
+            .unwrap_or_else(|| density_spacing_scale(density));
         let pad = patch.padding.unwrap_or_else(|| {
-            base_pad.map(|p| if p > 0.0 { (p * p_scale).max(2.0).round() } else { 0.0 })
+            base_pad.map(|p| {
+                if p > 0.0 {
+                    (p * p_scale).max(2.0).round()
+                } else {
+                    0.0
+                }
+            })
         });
         let g = patch.gap.unwrap_or_else(|| {
-            if base_gap > 0.0 { (base_gap * s_scale).max(2.0).round() } else { 0.0 }
+            if base_gap > 0.0 {
+                (base_gap * s_scale).max(2.0).round()
+            } else {
+                0.0
+            }
         });
         let ig = patch.item_gap.unwrap_or_else(|| {
-            if base_item_gap > 0.0 { (base_item_gap * s_scale).max(1.0).round() } else { 0.0 }
+            if base_item_gap > 0.0 {
+                (base_item_gap * s_scale).max(1.0).round()
+            } else {
+                0.0
+            }
         });
         (pad, g, ig)
     } else {
@@ -297,7 +328,12 @@ impl KitContext {
             .resolve_color_with_dynamic(color, self.dynamic_accent, Some(&self.skin))
     }
 
-    fn text_style(&self, spec: &TextStyleSpec, override_size: Option<f32>, align: Option<TextAlign>) -> NodeStyle {
+    fn text_style(
+        &self,
+        spec: &TextStyleSpec,
+        override_size: Option<f32>,
+        align: Option<TextAlign>,
+    ) -> NodeStyle {
         let mut st = NodeStyle::default();
         let l = Arc::make_mut(&mut st.layout);
         l.min_width = Some(LengthSpec::Px(0.0));
@@ -502,11 +538,7 @@ pub fn apply_kit_layout_safety(
     apply_node_layout(l, nl);
 }
 
-fn attach_id_and_children(
-    stack: Stack,
-    id: Option<&str>,
-    children: impl IntoView,
-) -> AnyView {
+fn attach_id_and_children(stack: Stack, id: Option<&str>, children: impl IntoView) -> AnyView {
     let mut el = widget(stack);
     if let Some(k) = id {
         el = el.key(k.to_owned());
@@ -529,11 +561,7 @@ fn surface_from_spec(ctx: &KitContext, spec: &SurfaceSpec) -> Surface {
     )
 }
 
-fn decor_overlay_views(
-    ctx: &KitContext,
-    spec: &SurfaceSpec,
-    layer: DecorLayer,
-) -> Vec<AnyView> {
+fn decor_overlay_views(ctx: &KitContext, spec: &SurfaceSpec, layer: DecorLayer) -> Vec<AnyView> {
     spec.decor
         .iter()
         // Speaker decor hangs off the dialogue name plate, which a Skin Kit
@@ -730,8 +758,12 @@ fn decor_clearance(decor: &[nanatype_theme::DecorSpec]) -> [f32; 4] {
         };
         // Corner marks only need to clear one axis: the shallower edge
         // they reach from, so a corner mark never pads both edges.
-        let reach_x = horiz.zip(w).map(|(far, w)| if far { w - ox } else { w + ox });
-        let reach_y = vert.zip(h).map(|(far, h)| if far { h - oy } else { h + oy });
+        let reach_x = horiz
+            .zip(w)
+            .map(|(far, w)| if far { w - ox } else { w + ox });
+        let reach_y = vert
+            .zip(h)
+            .map(|(far, h)| if far { h - oy } else { h + oy });
         let (use_x, use_y) = match (reach_x, reach_y) {
             (Some(rx), Some(ry)) => {
                 if rx < ry {
@@ -875,7 +907,11 @@ pub fn render_nana_card(ctx: &KitContext, props: &KitProps, slots: KitSlots) -> 
         }
         let title_el = slots.title.or_else(|| {
             props.title.as_ref().map(|t| {
-                single_line_text(t.clone(), ctx.text_style(&resolved.heading, None, None), true)
+                single_line_text(
+                    t.clone(),
+                    ctx.text_style(&resolved.heading, None, None),
+                    true,
+                )
             })
         });
         if let Some(tv) = title_el {
@@ -926,7 +962,12 @@ pub fn render_nana_badge(ctx: &KitContext, props: &KitProps, slots: KitSlots) ->
     }
     if !slots.default.is_empty() {
         children.extend(slots.default);
-    } else if let Some(label) = props.label.as_ref().or(props.text.as_ref()).or(props.title.as_ref()) {
+    } else if let Some(label) = props
+        .label
+        .as_ref()
+        .or(props.text.as_ref())
+        .or(props.title.as_ref())
+    {
         let mut st = ctx.text_style(&resolved.body, None, None);
         Arc::make_mut(&mut st.layout).white_space = WhiteSpaceSpec::Nowrap;
         children.push(single_line_text(label.clone(), st, true));
@@ -950,7 +991,7 @@ pub fn render_nana_progress(ctx: &KitContext, props: &KitProps, slots: KitSlots)
     let thickness = props
         .thickness
         .or(resolved.min_height)
-        .unwrap_or_else(|| match props.density {
+        .unwrap_or(match props.density {
             KitDensity::Compact => 4.0,
             KitDensity::Normal => 6.0,
             KitDensity::Roomy => 8.0,
@@ -1067,8 +1108,8 @@ pub fn render_nana_progress(ctx: &KitContext, props: &KitProps, slots: KitSlots)
 }
 
 /// 6. `NanaDivider`: horizontal or vertical rule. Paints the component
-/// surface (colour or gradient, border, shadows) and its decor, so a skin can
-/// fade the rule out or hang an ornament on it.
+///    surface (colour or gradient, border, shadows) and its decor, so a skin can
+///    fade the rule out or hang an ornament on it.
 pub fn render_nana_divider(ctx: &KitContext, props: &KitProps, slots: KitSlots) -> AnyView {
     let mut resolved = ctx.resolve_component(
         KitComponent::NanaDivider,
@@ -1115,7 +1156,11 @@ pub fn render_nana_divider(ctx: &KitContext, props: &KitProps, slots: KitSlots) 
     let mut children = decor_overlay_views(ctx, &resolved.surface, DecorLayer::Below);
     children.extend(shader_overlay_views(ctx, &resolved.surface, &surf, false));
     children.extend(shader_overlay_views(ctx, &resolved.surface, &surf, true));
-    children.extend(decor_overlay_views(ctx, &resolved.surface, DecorLayer::Above));
+    children.extend(decor_overlay_views(
+        ctx,
+        &resolved.surface,
+        DecorLayer::Above,
+    ));
     if let Some(extra) = wrap_decor_slot(slots.decor) {
         children.push(extra);
     }
@@ -1123,7 +1168,7 @@ pub fn render_nana_divider(ctx: &KitContext, props: &KitProps, slots: KitSlots) 
 }
 
 /// 7. `NanaAvatar`: circular/rounded avatar with image & initial fallback,
-/// reusing [`asset_avatar_with_fg`] when a [`Stage`] is mounted.
+///    reusing [`asset_avatar_with_fg`] when a [`Stage`] is mounted.
 pub fn render_nana_avatar(ctx: &KitContext, props: &KitProps, slots: KitSlots) -> AnyView {
     let resolved = ctx.resolve_component(
         KitComponent::NanaAvatar,
@@ -1173,7 +1218,8 @@ pub fn render_nana_avatar(ctx: &KitContext, props: &KitProps, slots: KitSlots) -
     let ring = avatar_ring(ctx, &resolved.surface);
     let inner = if let Some(stage) = ctx.stage {
         if nl.width.is_none() && nl.height.is_none() && resolved.surface.radius >= 999.0 {
-            let av = asset_avatar_with_fg(stage, props.avatar_url.clone(), name, side, accent, fg_rgba);
+            let av =
+                asset_avatar_with_fg(stage, props.avatar_url.clone(), name, side, accent, fg_rgba);
             if !has_custom_bounds && props.id.is_none() && ring.is_none() && !has_decor {
                 return av;
             }
@@ -1208,14 +1254,19 @@ pub fn render_nana_avatar(ctx: &KitContext, props: &KitProps, slots: KitSlots) -
     };
 
     let initial: String = name.chars().next().map(String::from).unwrap_or_default();
-    let mut initial_style = ctx.text_style(&resolved.heading, Some((side * 0.48).round().max(10.0)), None);
+    let mut initial_style = ctx.text_style(
+        &resolved.heading,
+        Some((side * 0.48).round().max(10.0)),
+        None,
+    );
     Arc::make_mut(&mut initial_style.layout).paint_colors.color =
         Some(nana_ui_core::PaintColor::srgb(fg_rgba));
 
     let url = props.avatar_url.as_ref().and_then(|raw| {
-        ctx.urls.get(raw).cloned().or_else(|| {
-            (raw.contains("://") || raw.starts_with("data:")).then(|| raw.clone())
-        })
+        ctx.urls
+            .get(raw)
+            .cloned()
+            .or_else(|| (raw.contains("://") || raw.starts_with("data:")).then(|| raw.clone()))
     });
 
     // Clip picture and initial inside an inner box so outer glow/shadows on
@@ -1234,8 +1285,10 @@ pub fn render_nana_avatar(ctx: &KitContext, props: &KitProps, slots: KitSlots) -
             if ctx.stage.is_none()
                 && let Some(u) = &url
             {
-                l.paint.background_layers =
-                    vec![BackgroundImage::url_with_fit(u.clone(), BackgroundImageFit::Cover)];
+                l.paint.background_layers = vec![BackgroundImage::url_with_fit(
+                    u.clone(),
+                    BackgroundImageFit::Cover,
+                )];
             }
         });
     let initial_view = widget(Text::new(initial).decorative().style(initial_style));
@@ -1526,7 +1579,7 @@ pub fn render_nana_stat(ctx: &KitContext, props: &KitProps, slots: KitSlots) -> 
 }
 
 /// 12. `NanaDialogue`: specialized primitive delegating to the host's authoritative
-/// [`dialogue`] module without duplicating layout/typewriter/shader logic.
+///     [`dialogue`] module without duplicating layout/typewriter/shader logic.
 pub fn render_nana_dialogue(ctx: &KitContext, props: &KitProps, slots: KitSlots) -> AnyView {
     let nl = props.layout.clone();
     let wrap_bounds = |inner: AnyView| -> AnyView {
@@ -1885,7 +1938,7 @@ impl Painter for KitCanvasPainter {
 }
 
 /// 13. `NanaLog`: specialized primitive delegating to the host's authoritative
-/// [`history`] module (`log_frame` / `log_panel` / `log_list` / `log_search`).
+///     [`history`] module (`log_frame` / `log_panel` / `log_list` / `log_search`).
 pub fn render_nana_log(ctx: &KitContext, props: &KitProps, slots: KitSlots) -> AnyView {
     let nl = props.layout.clone();
     if let Some(frame) = slots.host {
@@ -2014,7 +2067,10 @@ mod tests {
     fn kit_component_names_and_density_variants_parse_cleanly() {
         assert_eq!(KitComponent::ALL.len(), 14);
         for c in KitComponent::ALL {
-            assert_eq!(KitComponent::from_pascal_case(c.pascal_case_name()), Some(c));
+            assert_eq!(
+                KitComponent::from_pascal_case(c.pascal_case_name()),
+                Some(c)
+            );
             assert_eq!(KitComponent::from_snake_case(c.snake_case_name()), Some(c));
             assert_eq!(KitComponent::parse(c.pascal_case_name()), Some(c));
             assert_eq!(KitComponent::parse(c.snake_case_name()), Some(c));
@@ -2073,7 +2129,7 @@ mod tests {
         let ctx_render = ctx.clone();
         doc.context_mut()
             .mount_view_root(id, move || {
-                let frame = render_kit_component(
+                render_kit_component(
                     KitComponent::NanaFrame,
                     &ctx_render,
                     &KitProps {
@@ -2124,120 +2180,117 @@ mod tests {
                                     ..Default::default()
                                 },
                                 KitSlots {
-                                    default: vec![
-                                        render_kit_component(
-                                            KitComponent::NanaCard,
-                                            &ctx_render,
-                                            &KitProps {
-                                                title: Some("Card Title".into()),
-                                                ..Default::default()
-                                            },
-                                            KitSlots {
-                                                default: vec![
-                                                    render_kit_component(
-                                                        KitComponent::NanaListItem,
-                                                        &ctx_render,
-                                                        &KitProps {
-                                                            title: Some("Row Item".into()),
-                                                            active: true,
-                                                            ..Default::default()
-                                                        },
-                                                        KitSlots {
-                                                            leading: Some(render_kit_component(
-                                                                KitComponent::NanaAvatar,
-                                                                &ctx_render,
-                                                                &KitProps {
-                                                                    id: Some("avatar".into()),
-                                                                    avatar_name: Some("Mio".into()),
-                                                                    ..Default::default()
-                                                                },
-                                                                KitSlots::default(),
-                                                            )),
-                                                            ..Default::default()
-                                                        },
-                                                    ),
-                                                    render_kit_component(
-                                                        KitComponent::NanaProgress,
-                                                        &ctx_render,
-                                                        &KitProps {
-                                                            progress: Some(0.65),
-                                                            ..Default::default()
-                                                        },
-                                                        KitSlots::default(),
-                                                    ),
-                                                    render_kit_component(
-                                                        KitComponent::NanaAlert,
-                                                        &ctx_render,
-                                                        &KitProps {
-                                                            title: Some("Alert!".into()),
-                                                            text: Some("Check bounds".into()),
-                                                            variant: Some("warning".into()),
-                                                            ..Default::default()
-                                                        },
-                                                        KitSlots::default(),
-                                                    ),
-                                                    render_kit_component(
-                                                        KitComponent::NanaStat,
-                                                        &ctx_render,
-                                                        &KitProps {
-                                                            label: Some("TOTAL".into()),
-                                                            value: Some("420".into()),
-                                                            delta: Some("+12%".into()),
-                                                            ..Default::default()
-                                                        },
-                                                        KitSlots::default(),
-                                                    ),
-                                                    render_kit_component(
-                                                        KitComponent::NanaDialogue,
-                                                        &ctx_render,
-                                                        &KitProps {
-                                                            text: Some("Dialogue line".into()),
-                                                            ..Default::default()
-                                                        },
-                                                        KitSlots::default(),
-                                                    ),
-                                                    render_kit_component(
-                                                        KitComponent::NanaLog,
-                                                        &ctx_render,
-                                                        &KitProps {
-                                                            title: Some("Log title".into()),
-                                                            text: Some("Log row".into()),
-                                                            ..Default::default()
-                                                        },
-                                                        KitSlots::default(),
-                                                    ),
-                                                    render_kit_component(
-                                                        KitComponent::NanaCanvas,
-                                                        &ctx_render,
-                                                        &KitProps {
-                                                            id: Some("canvas".into()),
-                                                            layout: NodeLayout {
-                                                                width: Some(SizeSpec::Px(60.0)),
-                                                                height: Some(SizeSpec::Px(20.0)),
+                                    default: vec![render_kit_component(
+                                        KitComponent::NanaCard,
+                                        &ctx_render,
+                                        &KitProps {
+                                            title: Some("Card Title".into()),
+                                            ..Default::default()
+                                        },
+                                        KitSlots {
+                                            default: vec![
+                                                render_kit_component(
+                                                    KitComponent::NanaListItem,
+                                                    &ctx_render,
+                                                    &KitProps {
+                                                        title: Some("Row Item".into()),
+                                                        active: true,
+                                                        ..Default::default()
+                                                    },
+                                                    KitSlots {
+                                                        leading: Some(render_kit_component(
+                                                            KitComponent::NanaAvatar,
+                                                            &ctx_render,
+                                                            &KitProps {
+                                                                id: Some("avatar".into()),
+                                                                avatar_name: Some("Mio".into()),
                                                                 ..Default::default()
                                                             },
-                                                            draw: vec![DrawCommand::RoundRect {
-                                                                rect: [0.0, 0.0, 120.0, 40.0],
-                                                                color: [255, 80, 120, 255],
-                                                                radius: 4.0,
-                                                            }],
+                                                            KitSlots::default(),
+                                                        )),
+                                                        ..Default::default()
+                                                    },
+                                                ),
+                                                render_kit_component(
+                                                    KitComponent::NanaProgress,
+                                                    &ctx_render,
+                                                    &KitProps {
+                                                        progress: Some(0.65),
+                                                        ..Default::default()
+                                                    },
+                                                    KitSlots::default(),
+                                                ),
+                                                render_kit_component(
+                                                    KitComponent::NanaAlert,
+                                                    &ctx_render,
+                                                    &KitProps {
+                                                        title: Some("Alert!".into()),
+                                                        text: Some("Check bounds".into()),
+                                                        variant: Some("warning".into()),
+                                                        ..Default::default()
+                                                    },
+                                                    KitSlots::default(),
+                                                ),
+                                                render_kit_component(
+                                                    KitComponent::NanaStat,
+                                                    &ctx_render,
+                                                    &KitProps {
+                                                        label: Some("TOTAL".into()),
+                                                        value: Some("420".into()),
+                                                        delta: Some("+12%".into()),
+                                                        ..Default::default()
+                                                    },
+                                                    KitSlots::default(),
+                                                ),
+                                                render_kit_component(
+                                                    KitComponent::NanaDialogue,
+                                                    &ctx_render,
+                                                    &KitProps {
+                                                        text: Some("Dialogue line".into()),
+                                                        ..Default::default()
+                                                    },
+                                                    KitSlots::default(),
+                                                ),
+                                                render_kit_component(
+                                                    KitComponent::NanaLog,
+                                                    &ctx_render,
+                                                    &KitProps {
+                                                        title: Some("Log title".into()),
+                                                        text: Some("Log row".into()),
+                                                        ..Default::default()
+                                                    },
+                                                    KitSlots::default(),
+                                                ),
+                                                render_kit_component(
+                                                    KitComponent::NanaCanvas,
+                                                    &ctx_render,
+                                                    &KitProps {
+                                                        id: Some("canvas".into()),
+                                                        layout: NodeLayout {
+                                                            width: Some(SizeSpec::Px(60.0)),
+                                                            height: Some(SizeSpec::Px(20.0)),
                                                             ..Default::default()
                                                         },
-                                                        KitSlots::default(),
-                                                    ),
-                                                ],
-                                                ..Default::default()
-                                            },
-                                        ),
-                                    ],
+                                                        draw: vec![DrawCommand::RoundRect {
+                                                            rect: [0.0, 0.0, 120.0, 40.0],
+                                                            color: [255, 80, 120, 255],
+                                                            radius: 4.0,
+                                                        }],
+                                                        ..Default::default()
+                                                    },
+                                                    KitSlots::default(),
+                                                ),
+                                            ],
+                                            ..Default::default()
+                                        },
+                                    )],
                                     ..Default::default()
                                 },
                             ),
                         ],
                         ..Default::default()
                     },
-                );
-                frame
+                )
             })
             .unwrap();
 
@@ -2288,11 +2341,15 @@ mod tests {
             "NanaFrame should respect caller width 440px, got {boxes:?}"
         );
         assert!(
-            boxes.iter().any(|&(w, h)| (w - 36.0).abs() < 0.5 && (h - 36.0).abs() < 0.5),
+            boxes
+                .iter()
+                .any(|&(w, h)| (w - 36.0).abs() < 0.5 && (h - 36.0).abs() < 0.5),
             "NanaAvatar should render 36x36, got {boxes:?}"
         );
         assert!(
-            boxes.iter().any(|&(w, h)| (w - 60.0).abs() < 0.5 && (h - 20.0).abs() < 0.5),
+            boxes
+                .iter()
+                .any(|&(w, h)| (w - 60.0).abs() < 0.5 && (h - 20.0).abs() < 0.5),
             "NanaCanvas should respect caller bounds 60x20, got {boxes:?}"
         );
     }

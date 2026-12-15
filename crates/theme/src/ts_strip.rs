@@ -68,16 +68,14 @@ fn format_diagnostics<D: std::fmt::Display>(
         .map(|d| d.to_string())
         .collect::<Vec<_>>()
         .join("\n");
-    FileError::Io(format!("{file}: TypeScript transpilation failed:\n{rendered}"))
+    FileError::Io(format!(
+        "{file}: TypeScript transpilation failed:\n{rendered}"
+    ))
 }
 
 /// Strip TypeScript syntax from a `<script setup lang="ts">` body into clean JS.
 #[cfg(feature = "ts-export")]
-pub fn strip_typescript_script(
-    file: &str,
-    code: &str,
-    is_tsx: bool,
-) -> Result<String, FileError> {
+pub fn strip_typescript_script(file: &str, code: &str, is_tsx: bool) -> Result<String, FileError> {
     let allocator = Allocator::default();
     let source_type = if is_tsx {
         SourceType::tsx()
@@ -167,9 +165,9 @@ pub fn strip_sfc_typescript(file: &str, sfc_source: &str) -> Result<String, File
     #[cfg(not(feature = "ts-export"))]
     {
         let _ = lang;
-        return Err(FileError::Io(format!(
+        Err(FileError::Io(format!(
             "{file}: `<script lang=\"{lang}\">` requires the `ts-export` feature on `nanatype-theme` to strip TypeScript before packaging"
-        )));
+        )))
     }
 
     #[cfg(feature = "ts-export")]
@@ -312,7 +310,8 @@ drawCanvas("meter", (ctx) => {
 
     #[test]
     fn rejects_invalid_typescript_syntax() {
-        let bad = "<script setup lang=\"ts\">\nconst x: = ;\n</script>\n<template><Box /></template>";
+        let bad =
+            "<script setup lang=\"ts\">\nconst x: = ;\n</script>\n<template><Box /></template>";
         assert!(strip_sfc_typescript("bad.vue", bad).is_err());
     }
 }

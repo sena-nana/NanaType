@@ -116,6 +116,8 @@ pub struct ChatSceneItem {
     pub id: String,
     pub kind: ChatItemKind,
     pub platform: &'static str,
+    /// The platform room/channel login (empty when the feed has no room).
+    pub room: String,
     pub user: String,
     pub avatar: Option<String>,
     pub text: String,
@@ -280,6 +282,7 @@ impl ChatSceneTracker {
                 id: message.id.clone(),
                 kind,
                 platform,
+                room: message.room.clone(),
                 user: message.user.name.clone(),
                 avatar: avatar.clone(),
                 text,
@@ -512,23 +515,54 @@ impl ChatSceneTracker {
 
     /// Super Chats the room took down.
     pub fn delete_superchats(&mut self, platform: Platform, ids: &[String]) {
+        self.delete_messages(platform, None, Some(ChatItemKind::SuperChat), ids);
+    }
+
+    /// Remove messages withdrawn by a moderator or room (`room` and `kind`
+    /// narrow the match when supplied). Returns `true` when anything changed.
+    pub fn delete_messages(
+        &mut self,
+        platform: Platform,
+        room: Option<&str>,
+        kind: Option<ChatItemKind>,
+        ids: &[String],
+    ) -> bool {
+        if ids.is_empty() {
+            return false;
+        }
+        let platform_str = platform.source();
+        let has_id = |id: &str| ids.iter().any(|target| target == id);
         let gone = |s: &ChatSceneItem| {
-            s.kind == ChatItemKind::SuperChat
-                && s.platform == platform.source()
-                && ids.contains(&s.id)
+            s.platform == platform_str
+                && room.is_none_or(|r| s.room == r)
+                && kind.is_none_or(|k| s.kind == k)
+                && has_id(&s.id)
         };
-        let before = self.superchats.len() + self.supporters.len();
-        self.superchats.retain(|s| !gone(s));
+        let before = self.messages.len() + self.superchats.len() + self.supporters.len();
+        if kind.is_none_or(|k| k == ChatItemKind::Message) {
+            self.messages.retain(|s| !gone(s));
+        }
+        if kind.is_none_or(|k| k == ChatItemKind::SuperChat) {
+            self.superchats.retain(|s| !gone(s));
+        }
         self.supporters.retain(|s| !gone(s));
-        for slot in [&mut self.state.last_superchat, &mut self.state.last_supporter] {
+        let mut changed =
+            self.messages.len() + self.superchats.len() + self.supporters.len() != before;
+        for slot in [
+            &mut self.state.last_superchat,
+            &mut self.state.last_supporter,
+            &mut self.state.last_gift,
+            &mut self.state.last_member,
+        ] {
             if slot.as_ref().is_some_and(gone) {
                 *slot = None;
-                self.dirty = true;
+                changed = true;
             }
         }
-        if self.superchats.len() + self.supporters.len() != before {
+        if changed {
             self.dirty = true;
         }
+        changed
     }
 
     /// The state to publish, or `None` when nothing changed since the last
@@ -693,15 +727,27 @@ mod tests {
     #[test]
     fn reset_zeroes_the_session_but_keeps_pinned_superchats() {
         let mut t = ChatSceneTracker::default();
-        let gift = ChatKind::Gift { name: "花".into(), num: 1, coin: 5_000 };
+        let gift = ChatKind::Gift {
+            name: "花".into(),
+            num: 1,
+            coin: 5_000,
+        };
         t.push(&message(1, gift, ""), None, 0, true);
-        t.push(&message(2, ChatKind::SuperChat { price: 50 }, "pin"), None, 0, true);
+        t.push(
+            &message(2, ChatKind::SuperChat { price: 50 }, "pin"),
+            None,
+            0,
+            true,
+        );
         t.push(&message(3, ChatKind::Text, "hi"), None, 0, true);
         t.snapshot(0);
         t.reset_stats();
         let s = t.snapshot(1).unwrap();
         assert_eq!(s.revenue_total(), 0.0);
-        assert_eq!((s.gift_count, s.superchat_count, s.message_count), (0, 0, 0));
+        assert_eq!(
+            (s.gift_count, s.superchat_count, s.message_count),
+            (0, 0, 0)
+        );
         assert!(s.last_supporter.is_none() && s.messages.is_empty() && s.supporters.is_empty());
         assert_eq!(s.superchats.len(), 1, "the room still shows it");
     }
@@ -728,7 +774,11 @@ mod tests {
         t.push(&message(2, ChatKind::Text, "草"), None, 0, true);
         t.push(&message(3, ChatKind::Text, "草"), None, 0, false);
         let s = t.snapshot(0).unwrap();
-        let counts: Vec<_> = s.keywords.iter().map(|k| (k.word.as_str(), k.count)).collect();
+        let counts: Vec<_> = s
+            .keywords
+            .iter()
+            .map(|k| (k.word.as_str(), k.count))
+            .collect();
         assert_eq!(counts, [("草", 2), ("www", 1)]);
         t.set_keywords(vec!["www".into()]);
         assert_eq!(t.snapshot(0).unwrap().keywords[0].count, 1);
@@ -744,4 +794,53 @@ mod tests {
         assert!(!t.ticking(7_000));
     }
 
+    #[test]
+    fn moderator_deletion_clears_messages_and_cheers_and_isolates_rooms() {
+        let mut t = ChatSceneTracker::default();
+        let mut m1 = message(1, ChatKind::Text, "bad words");
+        m1.platform = Platform::Twitch;
+        m1.room = "room_a".into();
+        m1.id = "same-id".into();
+
+        let mut m2 = message(2, ChatKind::Text, "safe words");
+        m2.platform = Platform::Twitch;
+        m2.room = "room_b".into();
+        m2.id = "same-id".into();
+
+        let mut cheer = message(
+            3,
+            ChatKind::Paid {
+                amount: "100 Bits".into(),
+                color: 0xff9146ff,
+            },
+            "cheer!",
+        );
+        cheer.platform = Platform::Twitch;
+        cheer.room = "room_a".into();
+        cheer.id = "cheer-1".into();
+
+        t.push(&m1, None, 10, true);
+        t.push(&m2, None, 20, true);
+        t.push(&cheer, None, 30, true);
+        let snap = t.snapshot(30).unwrap();
+        assert_eq!(snap.messages.len(), 2);
+        assert_eq!(snap.supporters.len(), 1);
+        assert!(snap.last_supporter.is_some());
+
+        // Deleting room_a's "same-id" removes only room_a's message.
+        assert!(t.delete_messages(Platform::Twitch, Some("room_a"), None, &["same-id".into()]));
+        let snap = t.snapshot(31).unwrap();
+        assert_eq!(snap.messages.len(), 1);
+        assert_eq!(snap.messages[0].room, "room_b");
+
+        // Duplicate withdrawal returns false and does not re-dirty.
+        assert!(!t.delete_messages(Platform::Twitch, Some("room_a"), None, &["same-id".into()]));
+        assert!(t.snapshot(32).is_none());
+
+        // Deleting a Twitch Cheer clears supporters and last_supporter.
+        assert!(t.delete_messages(Platform::Twitch, Some("room_a"), None, &["cheer-1".into()]));
+        let snap = t.snapshot(33).unwrap();
+        assert!(snap.supporters.is_empty());
+        assert!(snap.last_supporter.is_none());
+    }
 }

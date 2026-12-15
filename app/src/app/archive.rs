@@ -3,7 +3,7 @@
 //! listing, loading, export and deletion on background threads.
 use std::path::PathBuf;
 
-use nanatype_model::{HistoryItem, SourceKind};
+use nanatype_model::SourceKind;
 
 use super::App;
 use crate::archive::{self, Format, Record};
@@ -47,11 +47,6 @@ impl App {
         });
     }
 
-    fn archive_wants(&self, item: &HistoryItem) -> bool {
-        let a = &self.settings.history.archive;
-        a.enabled && (item.kind == SourceKind::Typewriter || a.chat)
-    }
-
     fn archive_save(&mut self, record: Record) {
         let dir = self.archive_dir();
         let file = self.session.archive.file.get_or_insert_with(|| {
@@ -66,32 +61,14 @@ impl App {
     /// Save the history rows added since the last call. Clearing the history
     /// or dropping rows past its cap never reaches the file.
     pub(super) fn archive_rows(&mut self) {
-        let seen = self.session.archive.seen;
-        let mut rows: Vec<_> = self
-            .session
-            .core
-            .history()
-            .iter()
-            .chain(self.session.core.danmaku().iter())
-            .filter(|row| seen.is_none_or(|k| row.key > k))
-            .collect();
-        rows.sort_by_key(|row| row.key);
-        let fresh: Vec<Record> = rows
-            .into_iter()
-            .filter(|row| self.archive_wants(&row.item))
-            .map(|row| Record::of(&row.item))
-            .collect();
-        if let Some(newest) = [
-            self.session.core.history().back(),
-            self.session.core.danmaku().back(),
-        ]
-        .into_iter()
-        .flatten()
-        .map(|r| r.key)
-        .max()
-        {
-            self.session.archive.seen = Some(seen.map_or(newest, |k| k.max(newest)));
-        }
+        let a = &self.settings.history.archive;
+        let fresh = collect_fresh_records(
+            self.session.core.history(),
+            self.session.core.danmaku(),
+            &mut self.session.archive.seen,
+            a.enabled,
+            a.chat,
+        );
         for record in fresh {
             self.archive_save(record);
         }
@@ -227,5 +204,96 @@ impl App {
                 .map_err(|e| e.to_string());
             Msg::History(HistoryMsg::Exported(result))
         });
+    }
+}
+
+fn collect_fresh_records(
+    history: &std::collections::VecDeque<std::sync::Arc<nanatype_core::HistoryRow>>,
+    danmaku: &std::collections::VecDeque<std::sync::Arc<nanatype_core::HistoryRow>>,
+    seen: &mut Option<u64>,
+    enabled: bool,
+    include_chat: bool,
+) -> Vec<Record> {
+    let newest = [history.back(), danmaku.back()]
+        .into_iter()
+        .flatten()
+        .map(|r| r.key)
+        .max();
+    let prev_seen = *seen;
+    if let Some(newest) = newest {
+        *seen = Some(prev_seen.map_or(newest, |k| k.max(newest)));
+    }
+    if !enabled {
+        return Vec::new();
+    }
+    let mut rows: Vec<_> = history
+        .iter()
+        .rev()
+        .take_while(|row| prev_seen.is_none_or(|k| row.key > k))
+        .chain(
+            danmaku
+                .iter()
+                .rev()
+                .take_while(|row| prev_seen.is_none_or(|k| row.key > k)),
+        )
+        .filter(|row| row.item.kind == SourceKind::Typewriter || include_chat)
+        .collect();
+    rows.sort_by_key(|row| row.key);
+    rows.into_iter().map(|row| Record::of(&row.item)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::collect_fresh_records;
+    use nanatype_core::HistoryRow;
+    use nanatype_model::{Document, HistoryItem, SourceId, SourceKind};
+    use std::collections::VecDeque;
+    use std::sync::Arc;
+
+    fn row(key: u64, kind: SourceKind, text: &str) -> Arc<HistoryRow> {
+        Arc::new(HistoryRow {
+            key,
+            item: HistoryItem {
+                source: if kind == SourceKind::Typewriter {
+                    SourceId::local()
+                } else {
+                    SourceId("blivechat".into())
+                },
+                kind,
+                line: None,
+                author: "nana".into(),
+                avatar: None,
+                doc: Document::plain(text),
+                at: key * 1000,
+                uid: None,
+                reply: None,
+                event: None,
+            },
+            reveal: None,
+        })
+    }
+
+    #[test]
+    fn tail_scan_collects_only_unseen_rows_in_key_order_and_advances_cursor_when_disabled() {
+        let mut history = VecDeque::from([row(1, SourceKind::Typewriter, "h1")]);
+        let mut danmaku = VecDeque::from([row(2, SourceKind::Chat, "d2")]);
+        let mut seen = None;
+
+        // While disabled, cursor still advances in O(1) and nothing is returned.
+        let skipped = collect_fresh_records(&history, &danmaku, &mut seen, false, true);
+        assert!(skipped.is_empty());
+        assert_eq!(seen, Some(2));
+
+        // Enabling later does not backfill previously skipped rows; only new tail rows export.
+        history.push_back(row(4, SourceKind::Typewriter, "h4"));
+        danmaku.push_back(row(3, SourceKind::Chat, "d3"));
+        danmaku.push_back(row(5, SourceKind::Chat, "d5"));
+        let fresh = collect_fresh_records(&history, &danmaku, &mut seen, true, true);
+        let texts: Vec<_> = fresh.iter().map(|r| r.text.as_str()).collect();
+        assert_eq!(texts, ["d3", "h4", "d5"]);
+        assert_eq!(seen, Some(5));
+
+        // Subsequent call with no new rows returns empty.
+        assert!(collect_fresh_records(&history, &danmaku, &mut seen, true, true).is_empty());
     }
 }

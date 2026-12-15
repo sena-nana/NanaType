@@ -344,5 +344,4 @@ mod tests {
         let left: Vec<_> = i.songs.iter().map(|s| s.song.as_str()).collect();
         assert_eq!(left, ["晴天", "稻香"]);
     }
-
 }

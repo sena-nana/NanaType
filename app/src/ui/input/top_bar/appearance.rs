@@ -57,7 +57,8 @@ pub(in crate::ui::input) fn appearance_card(ui: Ui) -> AnyView {
                 ui.locale.get(),
                 ui.media.skins.with(|rows| Arc::as_ptr(rows) as usize),
                 ui.external_templates.with(|e| Arc::as_ptr(e) as usize),
-                ui.settings.with(|s| crate::ui::scene::global_skin_compat_key(s)),
+                ui.settings
+                    .with(|s| crate::ui::scene::global_skin_compat_key(s)),
                 ui.chrome_dark.get(),
                 popup::popover_width(InputPopupPanel::Appearance, ui.input.width.get())
                     < SKIN_GRID_NARROW_W,
@@ -77,10 +78,8 @@ pub(in crate::ui::input) fn appearance_card(ui: Ui) -> AnyView {
                     let id_for_style = id.clone();
                     let initial_active = ui.settings.with_untracked(|s| s.skin.id == id);
                     let well = crate::ui::settings::skin_grid::thumb_well(row, SKIN_THUMB_H, *dark);
-                    let (compat_short, compat_full) = row
-                        .skin
-                        .as_deref()
-                        .map_or((None, None), |sk| {
+                    let (compat_short, compat_full) =
+                        row.skin.as_deref().map_or((None, None), |sk| {
                             crate::ui::scene::check_global_skin_compat_for_ui(*ui, sk, locale)
                         });
                     let incompatible = compat_full.is_some();
@@ -327,9 +326,10 @@ pub(in crate::ui::input) fn character_card(ui: Ui) -> AnyView {
         })
     };
     let renaming = signal(wants_rename());
-    let was_open = Arc::new(std::sync::atomic::AtomicBool::new(
-        popup::is_panel_active(ui, InputPopupPanel::Character),
-    ));
+    let was_open = Arc::new(std::sync::atomic::AtomicBool::new(popup::is_panel_active(
+        ui,
+        InputPopupPanel::Character,
+    )));
     let speaker_focused = signal(false);
     let initial_speaker = ui
         .settings
@@ -428,7 +428,11 @@ pub(in crate::ui::input) fn character_card(ui: Ui) -> AnyView {
             renaming.set_if_changed(wants_rename());
         }
     })
-    .children((Type::Overline.view(ui.now_t("onboard-speaker")), name_line, field));
+    .children((
+        Type::Overline.view(ui.now_t("onboard-speaker")),
+        name_line,
+        field,
+    ));
 
     let characters_list = dynamic(
         move || {

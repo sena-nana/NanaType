@@ -143,7 +143,11 @@ definePresets({
     assert_eq!(*align, AxisAlign::Center);
     assert_eq!(*justify, JustifyContent::SpaceBetween);
 
-    let TemplateNode::Column { children: col_children, .. } = &children[1] else {
+    let TemplateNode::Column {
+        children: col_children,
+        ..
+    } = &children[1]
+    else {
         panic!("expected Column");
     };
     let TemplateNode::Text { color, text, .. } = &col_children[1] else {
@@ -152,13 +156,21 @@ definePresets({
     assert_eq!(*color, Some(ThemeColor::Legacy(ColorRole::Accent)));
     assert_eq!(text.0, "PLAYING {media.position_ms|mm:ss}");
 
-    let TemplateNode::Text { when, color: paused_color, .. } = &col_children[2] else {
+    let TemplateNode::Text {
+        when,
+        color: paused_color,
+        ..
+    } = &col_children[2]
+    else {
         panic!("expected paused Text");
     };
     assert_eq!(*paused_color, Some(ThemeColor::TextMuted));
     assert!(matches!(when, Some(Condition::All(_))));
 
-    let TemplateNode::Text { when: else_when, .. } = &col_children[3] else {
+    let TemplateNode::Text {
+        when: else_when, ..
+    } = &col_children[3]
+    else {
         panic!("expected stopped Text");
     };
     assert!(matches!(else_when, Some(Condition::Not(_))));
@@ -186,7 +198,8 @@ definePresets({
 
 #[test]
 fn rejects_untranspiled_typescript_with_source_location() {
-    let src = "<script setup lang=\"ts\">\nconst x: number = 1;\n</script>\n<template><Box /></template>";
+    let src =
+        "<script setup lang=\"ts\">\nconst x: number = 1;\n</script>\n<template><Box /></template>";
     let errs = compile_sfc("bad_ts.vue", src).unwrap_err();
     assert!(
         errs.iter()
@@ -220,8 +233,8 @@ exportBinding("clicks", () => state.clicks);
 "#;
 
     // DeclarativeOnly must fail closed with source line/column
-    let errs = compile_sfc_with_policy("counter.vue", src, ScriptPolicy::DeclarativeOnly)
-        .unwrap_err();
+    let errs =
+        compile_sfc_with_policy("counter.vue", src, ScriptPolicy::DeclarativeOnly).unwrap_err();
     assert!(
         errs.iter().any(|d| {
             d.field == "script.runtime"
@@ -251,13 +264,14 @@ exportBinding("clicks", () => state.clicks);
     assert!(declared_state_keys.contains(&"label".to_owned()));
     assert!(declared_state_keys.contains(&"doubled".to_owned()));
     assert_eq!(declared_commands, &vec!["reset".to_owned()]);
-    assert_eq!(
-        compiled.spec.used_namespaces,
-        vec![BindingNamespace::State]
-    );
+    assert_eq!(compiled.spec.used_namespaces, vec![BindingNamespace::State]);
     assert_eq!(
         compiled.spec.used_state_keys,
-        vec!["clicks".to_owned(), "doubled".to_owned(), "label".to_owned()]
+        vec![
+            "clicks".to_owned(),
+            "doubled".to_owned(),
+            "label".to_owned()
+        ]
     );
     let TemplateNode::KitComponent { actions, .. } = &compiled.spec.root else {
         panic!("expected NanaPanel");
@@ -322,7 +336,9 @@ fn v_for_list_compiles_with_key_expr_and_alias_rewriting() {
     assert_eq!(*component, KitComponent::NanaListItem);
     assert_eq!(
         props.get("title"),
-        Some(&KitPropValue::Bind(crate::BindingPath::parse("item.user").unwrap()))
+        Some(&KitPropValue::Bind(
+            crate::BindingPath::parse("item.user").unwrap()
+        ))
     );
     let TemplateNode::KitComponent {
         props: badge_props,
@@ -438,17 +454,38 @@ fn style_compiler_accepts_layout_tokens_and_rejects_hardcoded_colors_and_complex
 
     let bad_cases = [
         ("hardcoded color", ".a { color: #ff0000; }", "style.color"),
-        ("background color", ".a { background-color: #112233; }", "style.background-color"),
-        ("border color", ".a { border-color: red; }", "style.border-color"),
-        ("pseudo-class", ".a:hover { opacity: 0.5; }", "style.selector"),
-        ("descendant combinator", ".a .b { gap: 4px; }", "style.selector"),
+        (
+            "background color",
+            ".a { background-color: #112233; }",
+            "style.background-color",
+        ),
+        (
+            "border color",
+            ".a { border-color: red; }",
+            "style.border-color",
+        ),
+        (
+            "pseudo-class",
+            ".a:hover { opacity: 0.5; }",
+            "style.selector",
+        ),
+        (
+            "descendant combinator",
+            ".a .b { gap: 4px; }",
+            "style.selector",
+        ),
         ("element chain", "div.a { gap: 4px; }", "style.selector"),
         ("id selector", "#foo { gap: 4px; }", "style.selector"),
-        ("unknown css var", ".a { color: var(--custom-color); }", "style.color"),
+        (
+            "unknown css var",
+            ".a { color: var(--custom-color); }",
+            "style.color",
+        ),
     ];
 
     for (label, css, expected_field) in bad_cases {
-        let sfc = format!("<template><Box class=\"a\" /></template>\n<style scoped>\n{css}\n</style>");
+        let sfc =
+            format!("<template><Box class=\"a\" /></template>\n<style scoped>\n{css}\n</style>");
         let errs = compile_sfc("bad.vue", &sfc).unwrap_err();
         assert!(
             errs.iter().any(|d| d.field == expected_field
@@ -623,9 +660,21 @@ fn example_scripted_vue_plugins_install_and_compile_cleanly() {
     let counter_files = registry.package_files("example.counter").unwrap();
     let counter_bundle = crate::load_templates_bundle(&*counter_files).unwrap();
     let counter_spec = counter_bundle.templates.get("counter").unwrap();
-    assert!(counter_spec.used_components.contains(&KitComponent::NanaPanel));
-    assert!(counter_spec.used_components.contains(&KitComponent::NanaCanvas));
-    assert!(counter_spec.used_namespaces.contains(&BindingNamespace::State));
+    assert!(
+        counter_spec
+            .used_components
+            .contains(&KitComponent::NanaPanel)
+    );
+    assert!(
+        counter_spec
+            .used_components
+            .contains(&KitComponent::NanaCanvas)
+    );
+    assert!(
+        counter_spec
+            .used_namespaces
+            .contains(&BindingNamespace::State)
+    );
     assert!(counter_spec.used_state_keys.contains(&"label".to_owned()));
 
     let phrase_files = registry.package_files("example.phrases").unwrap();
@@ -635,7 +684,11 @@ fn example_scripted_vue_plugins_install_and_compile_cleanly() {
     assert_eq!(data.disclosures().count(), 1);
     let phrase_bundle = crate::load_templates_bundle(&*phrase_files).unwrap();
     let phrase_spec = phrase_bundle.templates.get("phrase").unwrap();
-    assert!(phrase_spec.used_components.contains(&KitComponent::NanaCard));
+    assert!(
+        phrase_spec
+            .used_components
+            .contains(&KitComponent::NanaCard)
+    );
     assert!(phrase_spec.used_state_keys.contains(&"phrase".to_owned()));
 }
 
@@ -674,7 +727,10 @@ defineMeta({ name: { "en-US": "Parts" }, default_size: [796, 186], supports_vert
     assert_eq!(compiled.spec.root, dialogue_tree());
     let mut diags = Vec::new();
     validate_template("test.parts", &compiled.spec, &BTreeMap::new(), &mut diags);
-    assert!(diags.iter().all(|d| d.severity != crate::Severity::Error), "{diags:?}");
+    assert!(
+        diags.iter().all(|d| d.severity != crate::Severity::Error),
+        "{diags:?}"
+    );
 
     let log = r#"<script setup>
 defineMeta({ name: { "en-US": "Log" }, default_size: [420, 560] });
@@ -703,9 +759,15 @@ defineMeta({ name: { "en-US": "Log" }, default_size: [420, 560] });
         r#"<LogList><LogRow kind="notice"><LogRowField field="text" /></LogRow></LogList>"#,
     );
     let compiled = compile_sfc("rows.vue", &own).expect("own rows compile");
-    let TemplateNode::LogFrame { children, .. } = &compiled.spec.root else { panic!() };
-    let TemplateNode::LogPanel { children, .. } = &children[0] else { panic!() };
-    let TemplateNode::LogList { rows, .. } = &children[2] else { panic!() };
+    let TemplateNode::LogFrame { children, .. } = &compiled.spec.root else {
+        panic!()
+    };
+    let TemplateNode::LogPanel { children, .. } = &children[0] else {
+        panic!()
+    };
+    let TemplateNode::LogList { rows, .. } = &children[2] else {
+        panic!()
+    };
     let standard = crate::LogRows::default();
     assert_eq!(rows.stacked, standard.stacked);
     assert!(matches!(
@@ -715,12 +777,21 @@ defineMeta({ name: { "en-US": "Log" }, default_size: [420, 560] });
     ));
 
     for (bad, needle) in [
-        (log.replace(r#"feed="danmaku""#, r#"feed="mail""#), "unknown `feed`"),
-        (own.replace(r#"kind="notice""#, r#"kind="odd""#), "unknown row `kind`"),
+        (
+            log.replace(r#"feed="danmaku""#, r#"feed="mail""#),
+            "unknown `feed`",
+        ),
+        (
+            own.replace(r#"kind="notice""#, r#"kind="odd""#),
+            "unknown row `kind`",
+        ),
         (own.replace(r#"field="text""#, ""), "`field` is required"),
     ] {
         let errs = compile_sfc("bad.vue", &bad).unwrap_err();
-        assert!(errs.iter().any(|e| e.message.contains(needle)), "{needle}: {errs:?}");
+        assert!(
+            errs.iter().any(|e| e.message.contains(needle)),
+            "{needle}: {errs:?}"
+        );
     }
 }
 
@@ -740,14 +811,26 @@ defineMeta({ name: { "en-US": "Extras" }, default_size: [320, 120] });
 </template>
 "#;
     let compiled = compile_sfc("extras.vue", src).expect("extras compile");
-    let TemplateNode::Column { children, .. } = &compiled.spec.root else { panic!() };
-    let TemplateNode::Decor { spec, .. } = &children[0] else { panic!("{:?}", children[0]) };
+    let TemplateNode::Column { children, .. } = &compiled.spec.root else {
+        panic!()
+    };
+    let TemplateNode::Decor { spec, .. } = &children[0] else {
+        panic!("{:?}", children[0])
+    };
     assert_eq!(spec.image.as_deref(), Some("star.png"));
     assert_eq!(spec.anchor, crate::Anchor::TopRight);
     assert_eq!(spec.offset, [4.0, -6.0]);
     assert_eq!(spec.opacity, 0.5);
     assert_eq!(spec.layer, crate::DecorLayer::Below);
-    let TemplateNode::Shader { effect, dynamic_textures, active, .. } = &children[1] else { panic!() };
+    let TemplateNode::Shader {
+        effect,
+        dynamic_textures,
+        active,
+        ..
+    } = &children[1]
+    else {
+        panic!()
+    };
     assert_eq!(effect.shader, "aurora");
     assert_eq!(dynamic_textures.len(), 1);
     assert_eq!(dynamic_textures[0].slot, 0);
@@ -758,13 +841,22 @@ defineMeta({ name: { "en-US": "Extras" }, default_size: [320, 120] });
     ));
 
     for (bad, needle) in [
-        (src.replace(r#"anchor="top_right""#, r#"anchor="nowhere""#), "<Decor>"),
+        (
+            src.replace(r#"anchor="top_right""#, r#"anchor="nowhere""#),
+            "<Decor>",
+        ),
         (src.replace(r#"shader="aurora" "#, ""), "<Shader>"),
-        (src.replace(r#":texture0="media.cover""#, r#":texture2="media.cover""#), "`:texture0` or `:texture1`"),
+        (
+            src.replace(r#":texture0="media.cover""#, r#":texture2="media.cover""#),
+            "`:texture0` or `:texture1`",
+        ),
         (src.replace(r#" name="badge""#, ""), "<Component>"),
     ] {
         let errs = compile_sfc("bad.vue", &bad).unwrap_err();
-        assert!(errs.iter().any(|e| e.message.contains(needle)), "{needle}: {errs:?}");
+        assert!(
+            errs.iter().any(|e| e.message.contains(needle)),
+            "{needle}: {errs:?}"
+        );
     }
 }
 
@@ -772,7 +864,8 @@ defineMeta({ name: { "en-US": "Extras" }, default_size: [320, 120] });
 fn define_meta_fit_defaults_to_reflow_and_accepts_scale() {
     use crate::TemplateFit;
 
-    let plain = "<script setup>\ndefineMeta({ name: \"Card\" });\n</script>\n<template><Box /></template>";
+    let plain =
+        "<script setup>\ndefineMeta({ name: \"Card\" });\n</script>\n<template><Box /></template>";
     let spec = compile_sfc("plain.vue", plain).unwrap().spec;
     assert_eq!(spec.fit, TemplateFit::Reflow);
 

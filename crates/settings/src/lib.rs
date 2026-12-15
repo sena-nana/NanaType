@@ -2,8 +2,8 @@
 
 #![forbid(unsafe_code)]
 
-mod geometry;
 mod gate;
+mod geometry;
 mod schema;
 mod store;
 mod transfer;
@@ -11,11 +11,11 @@ mod transfer;
 #[cfg(test)]
 mod tests;
 
+pub use gate::{SchemaError, check_schema};
 pub use geometry::{
     GeometryStore, InputDockLayout, InputDockTab, MonitorInfo, MonitorKey, Placement, SavedFrame,
     layout_signature, monitor_for,
 };
-pub use gate::{SchemaError, check_schema};
 pub use schema::*;
 pub use store::{
     LoadNote, Loaded, StartupPeek, load_json, load_settings, peek_accessibility, peek_diagnostics,

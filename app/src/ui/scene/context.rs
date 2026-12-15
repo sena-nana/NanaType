@@ -8,8 +8,7 @@ use nanatype_core::{DisplayView, HistoryRow};
 use nanatype_lyrics::PlaybackState;
 use nanatype_model::{Document, ParamValue, Rgba8};
 use nanatype_theme::{
-    BindingPath, Condition, ConditionLiteral, ShaderTexture, TextPart, TextTemplate,
-    ValueFormatter,
+    BindingPath, Condition, ConditionLiteral, ShaderTexture, TextPart, TextTemplate, ValueFormatter,
 };
 
 use super::interact::{SongRequest, VoteScene};
@@ -210,7 +209,7 @@ pub enum ListItemEval<'a> {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum ListItemOwned {
     Lyric(LyricLineItem),
-    History(HistoryRow),
+    History(Arc<HistoryRow>),
     Chat(ChatSceneItem),
     Generic(BTreeMap<String, BindingValue>),
 }
@@ -230,7 +229,7 @@ pub struct SceneEvalCtx<'a> {
     pub media: LazyScene<'a, Arc<MediaSceneState>>,
     pub lyrics: LazyScene<'a, Arc<LyricsSceneState>>,
     pub display: LazyScene<'a, Arc<DisplayView>>,
-    pub history: LazyScene<'a, Arc<Vec<HistoryRow>>>,
+    pub history: LazyScene<'a, Arc<Vec<Arc<HistoryRow>>>>,
     pub partner: LazyScene<'a, Arc<PartnerSceneState>>,
     pub overlay_size: LazyScene<'a, [f32; 2]>,
     pub is_single_line: LazyScene<'a, bool>,
@@ -414,9 +413,7 @@ pub fn eval_binding(path: &BindingPath, ctx: &SceneEvalCtx<'_>) -> BindingValue 
         "partner.name" | "partner.speaker.name" => {
             BindingValue::String(ctx.partner.get().name.clone())
         }
-        "partner.has_speaker" => {
-            BindingValue::Bool(!ctx.partner.get().name.trim().is_empty())
-        }
+        "partner.has_speaker" => BindingValue::Bool(!ctx.partner.get().name.trim().is_empty()),
         "partner.text" => BindingValue::String(ctx.partner.get().text.clone()),
         "partner.doc" | "partner.document" => BindingValue::RichDoc(ctx.partner.get().doc.clone()),
         "partner.speaking" => BindingValue::Bool(ctx.partner.get().speaking),
@@ -626,11 +623,9 @@ fn eval_vote(vote: Option<&VoteScene>, field: &str, now_ms: impl Fn() -> u64) ->
         "has_leader" => BindingValue::Bool(v.leader().is_some()),
         "options" => BindingValue::Bool(true),
         "title" => BindingValue::String(v.title.clone()),
-        "leader" => BindingValue::String(
-            v.leader()
-                .map(|i| v.options[i].clone())
-                .unwrap_or_default(),
-        ),
+        "leader" => {
+            BindingValue::String(v.leader().map(|i| v.options[i].clone()).unwrap_or_default())
+        }
         "total" => BindingValue::Number(f64::from(v.total())),
         "option_count" => BindingValue::Number(v.options.len() as f64),
         "remaining_ms" => BindingValue::Number(v.remaining_ms(now_ms()) as f64),
@@ -644,7 +639,10 @@ pub fn vote_option_row(v: &VoteScene, i: usize) -> BTreeMap<String, BindingValue
     let count = v.counts.get(i).copied().unwrap_or(0);
     BTreeMap::from([
         ("index".to_owned(), BindingValue::Number((i + 1) as f64)),
-        ("label".to_owned(), BindingValue::String(v.options[i].clone())),
+        (
+            "label".to_owned(),
+            BindingValue::String(v.options[i].clone()),
+        ),
         ("count".to_owned(), BindingValue::Number(f64::from(count))),
         (
             "share".to_owned(),
@@ -654,7 +652,10 @@ pub fn vote_option_row(v: &VoteScene, i: usize) -> BTreeMap<String, BindingValue
                 f64::from(count) / f64::from(total)
             }),
         ),
-        ("leading".to_owned(), BindingValue::Bool(v.leader() == Some(i))),
+        (
+            "leading".to_owned(),
+            BindingValue::Bool(v.leader() == Some(i)),
+        ),
     ])
 }
 
@@ -786,9 +787,7 @@ fn compare_literal(val: &BindingValue, lit: &ConditionLiteral) -> bool {
             BindingValue::Bool(vb) => *vb == *b,
             _ => val.is_truthy() == *b,
         },
-        ConditionLiteral::Number(n) => val
-            .as_number()
-            .is_some_and(|vn| (vn - *n).abs() < 1e-6),
+        ConditionLiteral::Number(n) => val.as_number().is_some_and(|vn| (vn - *n).abs() < 1e-6),
         ConditionLiteral::String(s) => val.as_text() == *s,
     }
 }
@@ -829,12 +828,13 @@ pub fn collect_node_namespaces(
 ) {
     use nanatype_theme::{ImageSource, TemplateNode};
 
-    let collect_when = |when: &Option<Condition>,
-                        out: &mut std::collections::HashSet<nanatype_theme::BindingNamespace>| {
-        if let Some(cond) = when {
-            collect_condition_namespaces(cond, out);
-        }
-    };
+    let collect_when =
+        |when: &Option<Condition>,
+         out: &mut std::collections::HashSet<nanatype_theme::BindingNamespace>| {
+            if let Some(cond) = when {
+                collect_condition_namespaces(cond, out);
+            }
+        };
 
     match node {
         TemplateNode::Box {
@@ -1097,7 +1097,9 @@ mod tests {
         );
         assert_eq!(
             eval_text_template(
-                &TextTemplate::from("{media.progress|percent} {media.title|upper} {state.bpm} {state.tag}"),
+                &TextTemplate::from(
+                    "{media.progress|percent} {media.title|upper} {state.bpm} {state.tag}"
+                ),
                 &ctx
             ),
             "42% MIDNIGHT CITY 124 FLAC"
@@ -1123,10 +1125,7 @@ mod tests {
             &ctx
         ));
         assert_eq!(
-            eval_text_template(
-                &TextTemplate::from("{partner.name}: {partner.text}"),
-                &ctx
-            ),
+            eval_text_template(&TextTemplate::from("{partner.name}: {partner.text}"), &ctx),
             "Aria: Hello!"
         );
         assert_eq!(
@@ -1158,6 +1157,7 @@ mod tests {
             guard: 3,
             at_ms: 1_796_907_905_000,
             expires_ms: None,
+            ..ChatSceneItem::default()
         };
         let chat = ChatSceneState {
             superchat_count: 2,

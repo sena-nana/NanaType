@@ -210,16 +210,14 @@ fn coerce_number(spec: &ParamSpec, value: &ParamValue, integer: bool) -> Option<
     if !n.is_finite() {
         return None;
     }
-    if integer {
-        Some(n.round())
-    } else {
-        Some(n)
-    }
+    if integer { Some(n.round()) } else { Some(n) }
 }
 
 fn coerce_text<'a>(spec: &ParamSpec, value: &'a ParamValue) -> Option<&'a str> {
     match (spec.kind, value) {
-        (ParamType::Text | ParamType::Enum | ParamType::Color, ParamValue::Text(t)) => Some(t.as_str()),
+        (ParamType::Text | ParamType::Enum | ParamType::Color, ParamValue::Text(t)) => {
+            Some(t.as_str())
+        }
         _ => None,
     }
 }
@@ -240,7 +238,10 @@ fn parse_size_spec(spec: &ParamSpec, value: &ParamValue, integer: bool) -> Optio
         "auto" => Some(SizeSpec::Auto),
         "fill" => Some(SizeSpec::Fill),
         _ => {
-            if let Some(pct) = s.strip_suffix('%').and_then(|p| p.trim().parse::<f32>().ok()) {
+            if let Some(pct) = s
+                .strip_suffix('%')
+                .and_then(|p| p.trim().parse::<f32>().ok())
+            {
                 Some(SizeSpec::Percent(pct))
             } else if let Ok(px) = s.strip_suffix("px").unwrap_or(s).trim().parse::<f32>() {
                 Some(SizeSpec::Px(px))
@@ -401,12 +402,14 @@ fn patch_node_field(
     integer: bool,
 ) -> bool {
     match field {
-        ParamField::LayoutWidth => {
-            patch_opt(&mut node_layout_mut(node).width, parse_size_spec(spec, value, integer))
-        }
-        ParamField::LayoutHeight => {
-            patch_opt(&mut node_layout_mut(node).height, parse_size_spec(spec, value, integer))
-        }
+        ParamField::LayoutWidth => patch_opt(
+            &mut node_layout_mut(node).width,
+            parse_size_spec(spec, value, integer),
+        ),
+        ParamField::LayoutHeight => patch_opt(
+            &mut node_layout_mut(node).height,
+            parse_size_spec(spec, value, integer),
+        ),
         ParamField::LayoutMinWidth => patch_opt(
             &mut node_layout_mut(node).min_width,
             coerce_number(spec, value, integer).map(|n| n as f32),
@@ -507,12 +510,12 @@ fn patch_node_field(
             }
         }
         ParamField::MaxLines => {
-            let v = coerce_number(spec, value, true).and_then(|n| {
-                (0.0..=255.0).contains(&n).then_some(n as u8)
-            });
+            let v = coerce_number(spec, value, true)
+                .and_then(|n| (0.0..=255.0).contains(&n).then_some(n as u8));
             match node {
-                TemplateNode::Text { max_lines, .. }
-                | TemplateNode::RichText { max_lines, .. } => patch_opt(max_lines, v),
+                TemplateNode::Text { max_lines, .. } | TemplateNode::RichText { max_lines, .. } => {
+                    patch_opt(max_lines, v)
+                }
                 _ => false,
             }
         }
@@ -630,9 +633,8 @@ fn patch_node_field(
             }
         }
         ParamField::ListMaxItems => {
-            let v = coerce_number(spec, value, true).and_then(|n| {
-                (0.0..=f64::from(u16::MAX)).contains(&n).then_some(n as u16)
-            });
+            let v = coerce_number(spec, value, true)
+                .and_then(|n| (0.0..=f64::from(u16::MAX)).contains(&n).then_some(n as u16));
             match node {
                 TemplateNode::List { max_items, .. } => patch_opt(max_items, v),
                 _ => false,
@@ -661,13 +663,11 @@ fn patch_node_field(
                 coerce_text(spec, value).map(|t| KitPropValue::Text(TextTemplate::from(t)))
             };
             match (node, val) {
-                (TemplateNode::KitComponent { props, .. }, Some(new_val)) => {
-                    if props.get(key) != Some(&new_val) {
-                        props.insert(key.clone(), new_val);
-                        true
-                    } else {
-                        false
-                    }
+                (TemplateNode::KitComponent { props, .. }, Some(new_val))
+                    if props.get(key) != Some(&new_val) =>
+                {
+                    props.insert(key.clone(), new_val);
+                    true
                 }
                 _ => false,
             }
@@ -698,7 +698,13 @@ defineParams({
 "#;
 
     fn text_node(spec: &TemplateSpec) -> (Option<f32>, String) {
-        let crate::TemplateNode::Column { children, gap, align, .. } = &spec.root else {
+        let crate::TemplateNode::Column {
+            children,
+            gap,
+            align,
+            ..
+        } = &spec.root
+        else {
             panic!("column");
         };
         let crate::TemplateNode::Text { size, .. } = &children[0] else {

@@ -13,8 +13,8 @@ use std::sync::Arc;
 use nanatype_model::Rgba8;
 
 use crate::design_system::{
-    DesignSystem, MotionTokens, PaletteSpec, SpacingTokens, SurfaceRoles,
-    SurfaceSpec, TextStyleSpec, ThemeColor, TypographyRoles,
+    DesignSystem, MotionTokens, PaletteSpec, SpacingTokens, SurfaceRoles, SurfaceSpec,
+    TextStyleSpec, ThemeColor, TypographyRoles,
 };
 use crate::manifest::{
     Appearance, ColorRole, FontRole, HistoryEntrance, ShapeSpec, Skin, TextAlign,
@@ -407,11 +407,19 @@ mod tests {
             // built-in templates using `<NanaDialogue>` / `<NanaLog>` (zero lowered_templates).
             let dialogue = resolve_template(TEMPLATE_DIALOGUE, skin, None).unwrap();
             assert!(!dialogue.from_skin_override, "{}", entry.id);
-            assert_eq!(dialogue.spec.used_components, vec![KitComponent::NanaDialogue]);
+            assert_eq!(
+                dialogue.spec.used_components,
+                vec![KitComponent::NanaDialogue]
+            );
             for id in [TEMPLATE_HISTORY, TEMPLATE_DANMAKU] {
                 let log = resolve_template(id, skin, None).unwrap();
                 assert!(!log.from_skin_override, "{}: {id}", entry.id);
-                assert_eq!(log.spec.used_components, vec![KitComponent::NanaLog], "{}: {id}", entry.id);
+                assert_eq!(
+                    log.spec.used_components,
+                    vec![KitComponent::NanaLog],
+                    "{}: {id}",
+                    entry.id
+                );
             }
         }
     }

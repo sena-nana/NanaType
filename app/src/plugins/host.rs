@@ -1,8 +1,6 @@
 //! In-process QuickJS-NG plugin host and bounded data snapshots.
 
-use nanatype_plugins::{
-    BroadcastReport, EventError, PluginScheduler, PluginSpec, ScriptResponse,
-};
+use nanatype_plugins::{BroadcastReport, EventError, PluginScheduler, PluginSpec, ScriptResponse};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
@@ -110,9 +108,8 @@ mod host_tests {
         assert_eq!(host.tick(), BroadcastReport::default());
 
         let (tx, rx) = unbounded();
-        let data: nanatype_plugins::DataAnswer = Arc::new(|req| {
-            nanatype_plugins::DataReply::error(req.token, "unused".to_owned())
-        });
+        let data: nanatype_plugins::DataAnswer =
+            Arc::new(|req| nanatype_plugins::DataReply::error(req.token, "unused".to_owned()));
         let spec = PluginSpec::new(
             "test.counter",
             r#"
@@ -131,14 +128,19 @@ mod host_tests {
         assert_eq!(first.0, generation);
         let first_update = match first.1 {
             ScriptResponse::Update { update, .. } => update,
-            ScriptResponse::Ready { .. } => match rx.recv_timeout(Duration::from_secs(5)).unwrap().1 {
-                ScriptResponse::Update { update, .. } => update,
-                other => panic!("unexpected response after Ready: {other:?}"),
-            },
+            ScriptResponse::Ready { .. } => {
+                match rx.recv_timeout(Duration::from_secs(5)).unwrap().1 {
+                    ScriptResponse::Update { update, .. } => update,
+                    other => panic!("unexpected response after Ready: {other:?}"),
+                }
+            }
             other => panic!("unexpected initial response: {other:?}"),
         };
         assert_eq!(
-            first_update.state_diff.get("count").and_then(|v| v.as_ref()),
+            first_update
+                .state_diff
+                .get("count")
+                .and_then(|v| v.as_ref()),
             Some(&nanatype_plugins::PluginBindingValue::Number(0.0))
         );
 

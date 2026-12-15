@@ -88,13 +88,16 @@ fn check_pages(pages: &[(settings::Page, usize)], configure: impl Fn(&mut Settin
 
                     for (i, a) in col_controls.iter().enumerate() {
                         for b in &col_controls[i + 1..] {
-                            let same_branch = a.agent_path.as_deref().zip(b.agent_path.as_deref()).is_some_and(
-                                |(pa, pb)| {
-                                    (pa.starts_with(pb) && pa.as_bytes().get(pb.len()) == Some(&b'/'))
+                            let same_branch = a
+                                .agent_path
+                                .as_deref()
+                                .zip(b.agent_path.as_deref())
+                                .is_some_and(|(pa, pb)| {
+                                    (pa.starts_with(pb)
+                                        && pa.as_bytes().get(pb.len()) == Some(&b'/'))
                                         || (pb.starts_with(pa)
                                             && pb.as_bytes().get(pa.len()) == Some(&b'/'))
-                                },
-                            );
+                                });
                             if same_branch {
                                 continue;
                             }

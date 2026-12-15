@@ -123,7 +123,9 @@ fn quickjs_runtime_meets_cold_start_memory_canvas_and_diff_budgets() {
     let mut event_samples = Vec::with_capacity(200);
     for n in 0..200 {
         let t0 = Instant::now();
-        let u = vm.event(&json!({ "type": "line_start", "id": n + 1 })).unwrap();
+        let u = vm
+            .event(&json!({ "type": "line_start", "id": n + 1 }))
+            .unwrap();
         event_samples.push(ms(t0.elapsed()));
         assert_eq!(u.state_diff.len(), 1);
     }

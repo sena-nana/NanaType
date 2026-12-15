@@ -208,7 +208,7 @@ impl Scene {
                     // Wall-clock timestamps also seed some effects. Keep pixel audits
                     // reproducible between independent before/after processes.
                     if row.item.kind == nanatype_model::SourceKind::Typewriter {
-                        row.item.at = 1_760_000_100_000;
+                        Arc::make_mut(&mut row).item.at = 1_760_000_100_000;
                     }
                     row
                 })

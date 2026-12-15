@@ -417,7 +417,14 @@ fn parse_declarations(
         };
         let prop = prop_raw.trim().to_ascii_lowercase();
         let val = val_raw.trim();
-        let err_at = |msg: String| map.error(full_source, body_offset + decl_start, format!("style.{prop}"), msg);
+        let err_at = |msg: String| {
+            map.error(
+                full_source,
+                body_offset + decl_start,
+                format!("style.{prop}"),
+                msg,
+            )
+        };
 
         match prop.as_str() {
             "width" => match parse_size_spec(val) {

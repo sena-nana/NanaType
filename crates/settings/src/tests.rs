@@ -124,8 +124,7 @@ fn retired_layout_mode_loads_as_interactive_and_saves_without_the_old_mode() {
 #[test]
 fn chat_panel_style_defaults_and_round_trips_without_a_schema_change() {
     let old: Settings =
-        serde_json::from_str(r#"{"integrations":{"chat":{"panel_open":true}}}"#)
-            .unwrap();
+        serde_json::from_str(r#"{"integrations":{"chat":{"panel_open":true}}}"#).unwrap();
     assert_eq!(old.integrations.chat.panel_style, ChatPanelStyle::Compact);
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("settings.json");
@@ -212,7 +211,11 @@ fn unknown_fields_survive_a_round_trip() {
 fn an_older_schema_is_set_aside_instead_of_being_read() {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("settings.json");
-    fs::write(&path, r#"{ "schema": 13, "skin": { "id": "nanatype.rpg" } }"#).unwrap();
+    fs::write(
+        &path,
+        r#"{ "schema": 13, "skin": { "id": "nanatype.rpg" } }"#,
+    )
+    .unwrap();
     let loaded = load_settings(&path);
     assert!(matches!(loaded.note, LoadNote::Quarantined { .. }));
     assert_eq!(loaded.value, Settings::default());
@@ -222,11 +225,7 @@ fn an_older_schema_is_set_aside_instead_of_being_read() {
 fn missing_fields_take_defaults_instead_of_resetting_everything() {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("settings.json");
-    fs::write(
-        &path,
-        r#"{ "skin": { "id": "nanatype.rpg" } }"#,
-    )
-    .unwrap();
+    fs::write(&path, r#"{ "skin": { "id": "nanatype.rpg" } }"#).unwrap();
     let s = load_settings(&path).value;
     assert_eq!(s.skin.id, "nanatype.rpg");
     assert_eq!(s.history.max_items, 200);
@@ -1532,8 +1531,7 @@ fn default_overlays_keep_input_and_display_visible() {
         assert!(!s.overlays.history.visible);
         assert!(!s.overlays.danmaku.visible);
     }
-    let explicit_empty: Settings =
-        serde_json::from_str(r#"{"overlays":{"display":{}}}"#).unwrap();
+    let explicit_empty: Settings = serde_json::from_str(r#"{"overlays":{"display":{}}}"#).unwrap();
     assert!(explicit_empty.overlays.input.visible);
     assert!(!explicit_empty.overlays.display.visible);
 }
@@ -1869,9 +1867,11 @@ fn force_universal_template_defaults_false_and_round_trips() {
 
     // Default false is omitted on serialization to keep older JSON compact.
     let serialized = serde_json::to_value(&loaded).unwrap();
-    assert!(serialized["overlays"]["lyrics"]
-        .get("force_universal_template")
-        .is_none());
+    assert!(
+        serialized["overlays"]["lyrics"]
+            .get("force_universal_template")
+            .is_none()
+    );
 
     loaded.overlays.lyrics.force_universal_template = true;
     loaded.overlays.custom[0].overlay.force_universal_template = true;
@@ -1880,6 +1880,10 @@ fn force_universal_template_defaults_false_and_round_trips() {
     let json = serde_json::to_string(&loaded).unwrap();
     let round_trip: Settings = serde_json::from_str(&json).unwrap();
     assert!(round_trip.overlays.lyrics.force_universal_template);
-    assert!(round_trip.overlays.custom[0].overlay.force_universal_template);
+    assert!(
+        round_trip.overlays.custom[0]
+            .overlay
+            .force_universal_template
+    );
     assert!(!round_trip.overlays.display.force_universal_template);
 }

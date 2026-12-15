@@ -144,14 +144,21 @@ pub fn analyze_script(
                 ident,
                 "defineMeta" | "defineParams" | "definePresets" | "defineParamGroups"
             ) {
-                let after_ident = skip_js_ws_and_comments(code, pos, base, full_source, map, &mut diags);
+                let after_ident =
+                    skip_js_ws_and_comments(code, pos, base, full_source, map, &mut diags);
                 if bytes.get(after_ident) == Some(&b'(') {
                     let arg_start = after_ident + 1;
                     let mut p = JsLiteralParser::new(code, arg_start, base, full_source, map);
                     match p.parse_value() {
                         Ok(val) => {
-                            let after_val =
-                                skip_js_ws_and_comments(code, p.pos, base, full_source, map, &mut diags);
+                            let after_val = skip_js_ws_and_comments(
+                                code,
+                                p.pos,
+                                base,
+                                full_source,
+                                map,
+                                &mut diags,
+                            );
                             if bytes.get(after_val) != Some(&b')') {
                                 diags.push(map.error(
                                     full_source,
@@ -380,7 +387,8 @@ fn scan_runtime(
                         ScriptApi::ExportBinding => {
                             let arg = skip_js_ws_only(code, after + 1);
                             if let Ok(JsonValue::String(k)) =
-                                JsLiteralParser::new(code, arg, base, full_source, map).parse_value()
+                                JsLiteralParser::new(code, arg, base, full_source, map)
+                                    .parse_value()
                             {
                                 declared_state_keys.insert(k);
                             }
@@ -388,7 +396,8 @@ fn scan_runtime(
                         ScriptApi::DefineCommand => {
                             let arg = skip_js_ws_only(code, after + 1);
                             if let Ok(JsonValue::String(cmd)) =
-                                JsLiteralParser::new(code, arg, base, full_source, map).parse_value()
+                                JsLiteralParser::new(code, arg, base, full_source, map)
+                                    .parse_value()
                             {
                                 declared_commands.insert(cmd);
                             }
@@ -694,7 +703,10 @@ impl<'a> JsLiteralParser<'a> {
             }
             other => Err(self.err(
                 start,
-                format!("unexpected character `{}` in static macro literal", other as char),
+                format!(
+                    "unexpected character `{}` in static macro literal",
+                    other as char
+                ),
             )),
         }
     }

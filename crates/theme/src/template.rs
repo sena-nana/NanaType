@@ -201,7 +201,9 @@ pub fn host_binding_kind(path: &str) -> Option<BindingKind> {
     match path {
         // dialogue
         "dialogue.document" => Some(BindingKind::RichDocument),
-        "dialogue.text" | "dialogue.speaker.name" | "dialogue.reply.text"
+        "dialogue.text"
+        | "dialogue.speaker.name"
+        | "dialogue.reply.text"
         | "dialogue.reply.author" => Some(BindingKind::String),
         "dialogue.speaker.color" => Some(BindingKind::Color),
         "dialogue.has_speaker"
@@ -287,7 +289,9 @@ pub fn host_binding_kind(path: &str) -> Option<BindingKind> {
         "chat.vote.title" | "chat.vote.leader" | "chat.now_song.song" | "chat.now_song.user" => {
             Some(BindingKind::String)
         }
-        "chat.vote.total" | "chat.vote.remaining_ms" | "chat.vote.option_count"
+        "chat.vote.total"
+        | "chat.vote.remaining_ms"
+        | "chat.vote.option_count"
         | "chat.song_count" => Some(BindingKind::Number),
         "chat.now_song.avatar" => Some(BindingKind::Image),
         // keywords counted in danmaku
@@ -303,7 +307,9 @@ pub fn host_binding_kind(path: &str) -> Option<BindingKind> {
 
         // stream widgets, captions and OBS
         "stream.todos" => Some(BindingKind::List),
-        "stream.counter.label" | "stream.countdown.label" | "stream.caption.text"
+        "stream.counter.label"
+        | "stream.countdown.label"
+        | "stream.caption.text"
         | "stream.obs.scene" => Some(BindingKind::String),
         "stream.counter.value"
         | "stream.countdown.remaining_ms"
@@ -486,7 +492,11 @@ impl ConditionLiteral {
             let unquoted = trimmed
                 .strip_prefix('"')
                 .and_then(|s| s.strip_suffix('"'))
-                .or_else(|| trimmed.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')))
+                .or_else(|| {
+                    trimmed
+                        .strip_prefix('\'')
+                        .and_then(|s| s.strip_suffix('\''))
+                })
                 .unwrap_or(trimmed);
             Self::String(unquoted.to_owned())
         }
@@ -1080,6 +1090,7 @@ pub enum KitPropValue {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
+#[allow(clippy::large_enum_variant)]
 pub enum TemplateNode {
     Box {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2188,7 +2199,10 @@ fn collect_static_usage(
     }
 }
 
-fn collect_node_files<'a>(node: &'a TemplateNode, out: &mut Vec<(&'static str, &'a str, FileKind)>) {
+fn collect_node_files<'a>(
+    node: &'a TemplateNode,
+    out: &mut Vec<(&'static str, &'a str, FileKind)>,
+) {
     match node {
         TemplateNode::Image {
             source: ImageSource::Asset(path),
@@ -2406,10 +2420,7 @@ pub(crate) fn load_vue_templates_into(
             }
         };
         if bytes.len() as u64 > MAX_TEMPLATE_SFC_BYTES {
-            diags.push(SkinDiagnostic::error(
-                path,
-                "template SFC exceeds 512 KiB",
-            ));
+            diags.push(SkinDiagnostic::error(path, "template SFC exceeds 512 KiB"));
             continue;
         }
         let text = match String::from_utf8(bytes) {
@@ -2430,7 +2441,9 @@ pub(crate) fn load_vue_templates_into(
 }
 
 /// Load and validate a template bundle from `templates/*.vue`.
-pub fn load_templates_bundle(files: &dyn crate::SkinFiles) -> Result<TemplateBundle, Vec<SkinDiagnostic>> {
+pub fn load_templates_bundle(
+    files: &dyn crate::SkinFiles,
+) -> Result<TemplateBundle, Vec<SkinDiagnostic>> {
     let mut bundle = TemplateBundle {
         templates: BTreeMap::new(),
     };
@@ -2462,7 +2475,10 @@ pub fn load_templates_bundle(files: &dyn crate::SkinFiles) -> Result<TemplateBun
             && let Err(errs) = crate::skin_kit::validate_override_params(&base.params, &spec.params)
         {
             for err in errs {
-                diags.push(SkinDiagnostic::error(format!("templates.{id}.overrides"), err));
+                diags.push(SkinDiagnostic::error(
+                    format!("templates.{id}.overrides"),
+                    err,
+                ));
             }
         }
     }
@@ -2508,12 +2524,14 @@ pub fn resolve_template<'a>(
             from_skin_override: false,
         });
     }
-    builtin_templates().get(template_id).map(|spec| ResolvedTemplate {
-        id: template_id.to_owned(),
-        spec,
-        design_system: ds,
-        from_skin_override: false,
-    })
+    builtin_templates()
+        .get(template_id)
+        .map(|spec| ResolvedTemplate {
+            id: template_id.to_owned(),
+            spec,
+            design_system: ds,
+            from_skin_override: false,
+        })
 }
 
 pub fn validate_template(
@@ -2599,7 +2617,12 @@ pub fn validate_template(
                     "thresholds must be finite and within 1–8192",
                 ));
             }
-            validate_tree(&format!("{prefix}.responsive.rules.{i}.root"), &rule.root, &ctx, out);
+            validate_tree(
+                &format!("{prefix}.responsive.rules.{i}.root"),
+                &rule.root,
+                &ctx,
+                out,
+            );
         }
     }
 }
@@ -2618,7 +2641,11 @@ struct ValidationCtx<'a> {
 }
 
 impl ValidationCtx<'_> {
-    fn resolve_binding_kind(&self, path: &BindingPath, inside_list: bool) -> Result<BindingKind, String> {
+    fn resolve_binding_kind(
+        &self,
+        path: &BindingPath,
+        inside_list: bool,
+    ) -> Result<BindingKind, String> {
         match path.namespace() {
             BindingNamespace::Param => {
                 let id = path
@@ -2823,7 +2850,10 @@ fn validate_node<'a>(
                 ));
             }
             if !in_range(*gap, 0.0, 2048.0) {
-                out.push(SkinDiagnostic::error(format!("{prefix}.gap"), "gap must be 0–2048"));
+                out.push(SkinDiagnostic::error(
+                    format!("{prefix}.gap"),
+                    "gap must be 0–2048",
+                ));
             }
             for (i, c) in children.iter().enumerate() {
                 validate_node(
@@ -2863,16 +2893,14 @@ fn validate_node<'a>(
                 ));
             }
         }
-        TemplateNode::RichText { bind, .. } => {
-            match ctx.resolve_binding_kind(bind, inside_list) {
-                Ok(kind) if kind.matches(BindingKind::RichDocument) => {}
-                Ok(kind) => out.push(SkinDiagnostic::error(
-                    format!("{prefix}.bind"),
-                    format!("binding `{bind}` has kind {kind:?}, expected rich document or string"),
-                )),
-                Err(err) => out.push(SkinDiagnostic::error(format!("{prefix}.bind"), err)),
-            }
-        }
+        TemplateNode::RichText { bind, .. } => match ctx.resolve_binding_kind(bind, inside_list) {
+            Ok(kind) if kind.matches(BindingKind::RichDocument) => {}
+            Ok(kind) => out.push(SkinDiagnostic::error(
+                format!("{prefix}.bind"),
+                format!("binding `{bind}` has kind {kind:?}, expected rich document or string"),
+            )),
+            Err(err) => out.push(SkinDiagnostic::error(format!("{prefix}.bind"), err)),
+        },
         TemplateNode::Image {
             source,
             radius,
@@ -2935,9 +2963,7 @@ fn validate_node<'a>(
                         format!("{prefix}.max_bind"),
                         format!("binding `{bind}` has kind {kind:?}, expected number"),
                     )),
-                    Err(err) => {
-                        out.push(SkinDiagnostic::error(format!("{prefix}.max_bind"), err))
-                    }
+                    Err(err) => out.push(SkinDiagnostic::error(format!("{prefix}.max_bind"), err)),
                 }
             }
             match ctx.resolve_binding_kind(value, inside_list) {
@@ -3092,7 +3118,13 @@ fn validate_node<'a>(
                         }
                     }
                     KitPropValue::Text(tmpl) => {
-                        validate_text_template(&format!("{prefix}.props.{k}"), tmpl, inside_list, ctx, out);
+                        validate_text_template(
+                            &format!("{prefix}.props.{k}"),
+                            tmpl,
+                            inside_list,
+                            ctx,
+                            out,
+                        );
                     }
                     KitPropValue::Number(_) | KitPropValue::Bool(_) => {}
                 }
@@ -3289,7 +3321,10 @@ fn validate_row_node(
         TemplateNode::LogRowSection { children, .. } => children,
         TemplateNode::LogRowField { .. } => return,
         TemplateNode::LogRow { .. } => {
-            out.push(SkinDiagnostic::error(prefix, "a log_row cannot hold another"));
+            out.push(SkinDiagnostic::error(
+                prefix,
+                "a log_row cannot hold another",
+            ));
             return;
         }
         _ => {
@@ -3401,23 +3436,91 @@ fn in_range(v: f32, lo: f32, hi: f32) -> bool {
 
 /// The built-in templates: id, file name and Vue source.
 const BUILTIN_TEMPLATE_SOURCES: [(&str, &str, &str); 17] = [
-    (TEMPLATE_DIALOGUE, "dialogue.vue", include_str!("../templates/dialogue.vue")),
-    (TEMPLATE_HISTORY, "history.vue", include_str!("../templates/history.vue")),
-    (TEMPLATE_DANMAKU, "danmaku.vue", include_str!("../templates/danmaku.vue")),
-    (TEMPLATE_LYRICS, "lyrics.vue", include_str!("../templates/lyrics.vue")),
-    (TEMPLATE_NOW_PLAYING, "now_playing.vue", include_str!("../templates/now_playing.vue")),
-    (TEMPLATE_CAPTIONS, "captions.vue", include_str!("../templates/captions.vue")),
-    (TEMPLATE_CLOCK, "clock.vue", include_str!("../templates/clock.vue")),
-    (TEMPLATE_COUNTDOWN, "countdown.vue", include_str!("../templates/countdown.vue")),
-    (TEMPLATE_COUNTER, "counter.vue", include_str!("../templates/counter.vue")),
-    (TEMPLATE_GIFT_ALERT, "gift_alert.vue", include_str!("../templates/gift_alert.vue")),
-    (TEMPLATE_GOAL_BAR, "goal_bar.vue", include_str!("../templates/goal_bar.vue")),
-    (TEMPLATE_SONG_QUEUE, "song_queue.vue", include_str!("../templates/song_queue.vue")),
-    (TEMPLATE_SUPERCHAT_BOARD, "superchat_board.vue", include_str!("../templates/superchat_board.vue")),
-    (TEMPLATE_SUPPORTERS, "supporters.vue", include_str!("../templates/supporters.vue")),
-    (TEMPLATE_TICKER, "ticker.vue", include_str!("../templates/ticker.vue")),
-    (TEMPLATE_TODO, "todo.vue", include_str!("../templates/todo.vue")),
-    (TEMPLATE_VOTE, "vote.vue", include_str!("../templates/vote.vue")),
+    (
+        TEMPLATE_DIALOGUE,
+        "dialogue.vue",
+        include_str!("../templates/dialogue.vue"),
+    ),
+    (
+        TEMPLATE_HISTORY,
+        "history.vue",
+        include_str!("../templates/history.vue"),
+    ),
+    (
+        TEMPLATE_DANMAKU,
+        "danmaku.vue",
+        include_str!("../templates/danmaku.vue"),
+    ),
+    (
+        TEMPLATE_LYRICS,
+        "lyrics.vue",
+        include_str!("../templates/lyrics.vue"),
+    ),
+    (
+        TEMPLATE_NOW_PLAYING,
+        "now_playing.vue",
+        include_str!("../templates/now_playing.vue"),
+    ),
+    (
+        TEMPLATE_CAPTIONS,
+        "captions.vue",
+        include_str!("../templates/captions.vue"),
+    ),
+    (
+        TEMPLATE_CLOCK,
+        "clock.vue",
+        include_str!("../templates/clock.vue"),
+    ),
+    (
+        TEMPLATE_COUNTDOWN,
+        "countdown.vue",
+        include_str!("../templates/countdown.vue"),
+    ),
+    (
+        TEMPLATE_COUNTER,
+        "counter.vue",
+        include_str!("../templates/counter.vue"),
+    ),
+    (
+        TEMPLATE_GIFT_ALERT,
+        "gift_alert.vue",
+        include_str!("../templates/gift_alert.vue"),
+    ),
+    (
+        TEMPLATE_GOAL_BAR,
+        "goal_bar.vue",
+        include_str!("../templates/goal_bar.vue"),
+    ),
+    (
+        TEMPLATE_SONG_QUEUE,
+        "song_queue.vue",
+        include_str!("../templates/song_queue.vue"),
+    ),
+    (
+        TEMPLATE_SUPERCHAT_BOARD,
+        "superchat_board.vue",
+        include_str!("../templates/superchat_board.vue"),
+    ),
+    (
+        TEMPLATE_SUPPORTERS,
+        "supporters.vue",
+        include_str!("../templates/supporters.vue"),
+    ),
+    (
+        TEMPLATE_TICKER,
+        "ticker.vue",
+        include_str!("../templates/ticker.vue"),
+    ),
+    (
+        TEMPLATE_TODO,
+        "todo.vue",
+        include_str!("../templates/todo.vue"),
+    ),
+    (
+        TEMPLATE_VOTE,
+        "vote.vue",
+        include_str!("../templates/vote.vue"),
+    ),
 ];
 
 /// The built-in templates (dialogue, history, danmaku, lyrics, now playing and
@@ -3441,15 +3544,38 @@ pub fn builtin_templates() -> &'static BTreeMap<String, TemplateSpec> {
 /// stack: what lies under the box, the box with its text, then what lies
 /// over it.
 pub fn dialogue_tree() -> TemplateNode {
-    fn part(kind: fn(Option<String>, Option<Condition>, NodeLayout) -> TemplateNode, _role: &str) -> TemplateNode {
+    fn part(
+        kind: fn(Option<String>, Option<Condition>, NodeLayout) -> TemplateNode,
+        _role: &str,
+    ) -> TemplateNode {
         kind(None, None, NodeLayout::default())
     }
-    let layer = |_role: &str, layer: DecorLayer, kind: fn(Option<String>, Option<Condition>, NodeLayout, DecorLayer) -> TemplateNode| {
-        kind(None, None, NodeLayout::default(), layer)
+    let layer = |_role: &str,
+                 layer: DecorLayer,
+                 kind: fn(
+        Option<String>,
+        Option<Condition>,
+        NodeLayout,
+        DecorLayer,
+    ) -> TemplateNode| { kind(None, None, NodeLayout::default(), layer) };
+    let decor = |id, when, layout, layer| TemplateNode::DialogueDecor {
+        id,
+        when,
+        layout,
+        layer,
     };
-    let decor = |id, when, layout, layer| TemplateNode::DialogueDecor { id, when, layout, layer };
-    let shaders = |id, when, layout, layer| TemplateNode::DialogueShaders { id, when, layout, layer };
-    let tail = |id, when, layout, layer| TemplateNode::DialogueTail { id, when, layout, layer };
+    let shaders = |id, when, layout, layer| TemplateNode::DialogueShaders {
+        id,
+        when,
+        layout,
+        layer,
+    };
+    let tail = |id, when, layout, layer| TemplateNode::DialogueTail {
+        id,
+        when,
+        layout,
+        layer,
+    };
     let plate = |_role: &str, placement| TemplateNode::DialogueNameplate {
         id: None,
         when: None,
@@ -3469,7 +3595,10 @@ pub fn dialogue_tree() -> TemplateNode {
                 when: None,
                 layout: NodeLayout::default(),
                 children: vec![
-                    part(|id, when, layout| TemplateNode::DialogueSweep { id, when, layout }, "sweep"),
+                    part(
+                        |id, when, layout| TemplateNode::DialogueSweep { id, when, layout },
+                        "sweep",
+                    ),
                     layer("shaders_above", DecorLayer::Above, shaders),
                     TemplateNode::DialogueContent {
                         id: None,
@@ -3477,8 +3606,14 @@ pub fn dialogue_tree() -> TemplateNode {
                         layout: NodeLayout::default(),
                         children: vec![
                             plate("nameplate_column_start", NameplatePlacement::ColumnStart),
-                            part(|id, when, layout| TemplateNode::DialogueReply { id, when, layout }, "reply"),
-                            part(|id, when, layout| TemplateNode::DialogueText { id, when, layout }, "text"),
+                            part(
+                                |id, when, layout| TemplateNode::DialogueReply { id, when, layout },
+                                "reply",
+                            ),
+                            part(
+                                |id, when, layout| TemplateNode::DialogueText { id, when, layout },
+                                "text",
+                            ),
                             plate("nameplate_column_end", NameplatePlacement::ColumnEnd),
                         ],
                     },
@@ -3486,9 +3621,15 @@ pub fn dialogue_tree() -> TemplateNode {
             },
             layer("tail", DecorLayer::Above, tail),
             layer("decor_above", DecorLayer::Above, decor),
-            part(|id, when, layout| TemplateNode::DialoguePortrait { id, when, layout }, "portrait"),
+            part(
+                |id, when, layout| TemplateNode::DialoguePortrait { id, when, layout },
+                "portrait",
+            ),
             plate("nameplate", NameplatePlacement::Anchored),
-            part(|id, when, layout| TemplateNode::DialogueContinue { id, when, layout }, "continue"),
+            part(
+                |id, when, layout| TemplateNode::DialogueContinue { id, when, layout },
+                "continue",
+            ),
         ],
     }
 }
@@ -3629,7 +3770,12 @@ mod tests {
         let errors = |root: TemplateNode| {
             let spec = TemplateSpec {
                 root,
-                ..dialogue_box_template(Localized::default(), Localized::default(), [400.0, 200.0], false)
+                ..dialogue_box_template(
+                    Localized::default(),
+                    Localized::default(),
+                    [400.0, 200.0],
+                    false,
+                )
             };
             let mut diags = Vec::new();
             validate_template("t", &spec, &BTreeMap::new(), &mut diags);
@@ -3739,12 +3885,14 @@ mod tests {
             ["a row holds only log_row_field and log_row_section parts"]
         );
         assert_eq!(
-            errors(frame(vec![rows(log_row(vec![TemplateNode::LogRowField {
-                id: None,
-                when: Some(Condition::parse_shorthand("media.paused").unwrap()),
-                layout: NodeLayout::default(),
-                field: LogField::Time,
-            }]))])),
+            errors(frame(vec![rows(log_row(vec![
+                TemplateNode::LogRowField {
+                    id: None,
+                    when: Some(Condition::parse_shorthand("media.paused").unwrap()),
+                    layout: NodeLayout::default(),
+                    field: LogField::Time,
+                }
+            ]))])),
             ["log row parts take no conditions"]
         );
         assert_eq!(
@@ -3938,40 +4086,111 @@ mod tests {
 
         // Purpose-built specialized skins validate meaningfully.
         let subtitle = registry.load("nanatype.subtitle").unwrap().skin;
-        assert!(crate::check_skin_template_compat(&subtitle, &builtins[TEMPLATE_DIALOGUE].used_components).compatible);
-        let sub_np = crate::check_skin_template_compat(&subtitle, &builtins[TEMPLATE_NOW_PLAYING].used_components);
+        assert!(
+            crate::check_skin_template_compat(
+                &subtitle,
+                &builtins[TEMPLATE_DIALOGUE].used_components
+            )
+            .compatible
+        );
+        let sub_np = crate::check_skin_template_compat(
+            &subtitle,
+            &builtins[TEMPLATE_NOW_PLAYING].used_components,
+        );
         assert!(!sub_np.compatible);
         assert!(!sub_np.missing_components.is_empty());
 
         let adv = registry.load("nanatype.adv").unwrap().skin;
-        assert!(crate::check_skin_template_compat(&adv, &builtins[TEMPLATE_DIALOGUE].used_components).compatible);
-        assert!(!crate::check_skin_template_compat(&adv, &builtins[TEMPLATE_VOTE].used_components).compatible);
+        assert!(
+            crate::check_skin_template_compat(&adv, &builtins[TEMPLATE_DIALOGUE].used_components)
+                .compatible
+        );
+        assert!(
+            !crate::check_skin_template_compat(&adv, &builtins[TEMPLATE_VOTE].used_components)
+                .compatible
+        );
 
         let livechat = registry.load("nanatype.livechat").unwrap().skin;
-        assert!(crate::check_skin_template_compat(&livechat, &builtins[TEMPLATE_DANMAKU].used_components).compatible);
-        assert!(crate::check_skin_template_compat(&livechat, &builtins[TEMPLATE_HISTORY].used_components).compatible);
-        assert!(crate::check_skin_template_compat(&livechat, &builtins[TEMPLATE_SUPERCHAT_BOARD].used_components).compatible);
-        assert!(!crate::check_skin_template_compat(&livechat, &builtins[TEMPLATE_DIALOGUE].used_components).compatible);
+        assert!(
+            crate::check_skin_template_compat(
+                &livechat,
+                &builtins[TEMPLATE_DANMAKU].used_components
+            )
+            .compatible
+        );
+        assert!(
+            crate::check_skin_template_compat(
+                &livechat,
+                &builtins[TEMPLATE_HISTORY].used_components
+            )
+            .compatible
+        );
+        assert!(
+            crate::check_skin_template_compat(
+                &livechat,
+                &builtins[TEMPLATE_SUPERCHAT_BOARD].used_components
+            )
+            .compatible
+        );
+        assert!(
+            !crate::check_skin_template_compat(
+                &livechat,
+                &builtins[TEMPLATE_DIALOGUE].used_components
+            )
+            .compatible
+        );
 
         let echo_void = registry.load("nanatype.echo_void").unwrap().skin;
-        assert!(crate::check_skin_template_compat(&echo_void, &builtins[TEMPLATE_DIALOGUE].used_components).compatible);
-        assert!(!crate::check_skin_template_compat(&echo_void, &builtins[TEMPLATE_TODO].used_components).compatible);
+        assert!(
+            crate::check_skin_template_compat(
+                &echo_void,
+                &builtins[TEMPLATE_DIALOGUE].used_components
+            )
+            .compatible
+        );
+        assert!(
+            !crate::check_skin_template_compat(
+                &echo_void,
+                &builtins[TEMPLATE_TODO].used_components
+            )
+            .compatible
+        );
 
         // Night & Parchment custom now_playing.vue overrides + custom kit styling.
         let night = registry.load("nanatype.night").unwrap().skin;
         let parchment = registry.load("nanatype.parchment").unwrap().skin;
         let celestial = registry.load("nanatype.celestial").unwrap().skin;
-        assert!(night.provided_components[&KitComponent::NanaFrame].surface.glow.is_some());
-        assert!(celestial.provided_components[&KitComponent::NanaFrame].surface.inner_border_width > 0.0);
+        assert!(
+            night.provided_components[&KitComponent::NanaFrame]
+                .surface
+                .glow
+                .is_some()
+        );
+        assert!(
+            celestial.provided_components[&KitComponent::NanaFrame]
+                .surface
+                .inner_border_width
+                > 0.0
+        );
 
         for (id, skin) in [("night", &night), ("parchment", &parchment)] {
             let np = resolve_template(TEMPLATE_NOW_PLAYING, skin, None).unwrap();
             assert!(np.from_skin_override, "{id} should override now_playing");
-            assert!(!np.spec.used_components.is_empty(), "{id} override should use Kit components");
-            crate::validate_override_params(&builtins[TEMPLATE_NOW_PLAYING].params, &np.spec.params)
-                .unwrap_or_else(|e| panic!("{id} override params invalid: {e:?}"));
+            assert!(
+                !np.spec.used_components.is_empty(),
+                "{id} override should use Kit components"
+            );
+            crate::validate_override_params(
+                &builtins[TEMPLATE_NOW_PLAYING].params,
+                &np.spec.params,
+            )
+            .unwrap_or_else(|e| panic!("{id} override params invalid: {e:?}"));
             let compat = crate::check_skin_template_compat(skin, &np.spec.used_components);
-            assert!(compat.compatible, "{id} override compat failed: {:?}", compat.reasons);
+            assert!(
+                compat.compatible,
+                "{id} override compat failed: {:?}",
+                compat.reasons
+            );
         }
     }
 }

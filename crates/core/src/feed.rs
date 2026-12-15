@@ -1,4 +1,5 @@
 use std::collections::VecDeque;
+use std::sync::Arc;
 
 use nanatype_model::{HistoryItem, LineId};
 
@@ -6,8 +7,8 @@ use crate::core::Effects;
 use crate::view::{HistoryRow, Reveal};
 
 pub(crate) struct MessageFeed {
-    pub history: VecDeque<HistoryRow>,
-    pub danmaku: VecDeque<HistoryRow>,
+    pub history: VecDeque<Arc<HistoryRow>>,
+    pub danmaku: VecDeque<Arc<HistoryRow>>,
     next_row: u64,
     pub separate: bool,
     pub cap: usize,
@@ -31,24 +32,43 @@ impl MessageFeed {
     }
 
     pub fn push_history(&mut self, item: HistoryItem, reveal: Option<Reveal>, fx: &mut Effects) {
+        self.push_history_keyed(item, reveal, fx);
+    }
+
+    fn push_history_keyed(
+        &mut self,
+        item: HistoryItem,
+        reveal: Option<Reveal>,
+        fx: &mut Effects,
+    ) -> u64 {
         let key = self.take_key();
-        self.history.push_back(HistoryRow { key, item, reveal });
-        cap_rows(&mut self.history, self.cap);
+        self.history
+            .push_back(Arc::new(HistoryRow { key, item, reveal }));
+        cap_rows(&mut self.history, self.cap, fx);
         fx.history_changed = true;
+        key
     }
 
     pub fn push_external(&mut self, item: HistoryItem, fx: &mut Effects) {
-        if self.separate {
+        let key = if self.separate {
             let key = self.take_key();
-            self.danmaku.push_back(HistoryRow {
+            self.danmaku.push_back(Arc::new(HistoryRow {
                 key,
                 item,
                 reveal: None,
-            });
-            cap_rows(&mut self.danmaku, self.cap);
+            }));
+            cap_rows(&mut self.danmaku, self.cap, fx);
             fx.danmaku_changed = true;
+            key
         } else {
-            self.push_history(item, None, fx);
+            self.push_history_keyed(item, None, fx)
+        };
+        fx.pushed_external_rows.push(key);
+    }
+
+    pub fn push_external_batch(&mut self, items: Vec<HistoryItem>, fx: &mut Effects) {
+        for item in items {
+            self.push_external(item, fx);
         }
     }
 
@@ -61,7 +81,7 @@ impl MessageFeed {
             && row.reveal.is_some()
         {
             // Paging clears the display, but history keeps the whole line.
-            row.reveal = Some(Reveal {
+            Arc::make_mut(row).reveal = Some(Reveal {
                 visible_from: 0,
                 ..reveal
             });
@@ -86,7 +106,7 @@ impl MessageFeed {
             return;
         }
         // Let the running animation finish; nothing stays hidden any more.
-        row.reveal = reveal.segment.is_some().then_some(Reveal {
+        Arc::make_mut(row).reveal = reveal.segment.is_some().then_some(Reveal {
             visible_from: 0,
             hidden_from: units,
             ..reveal
@@ -95,16 +115,22 @@ impl MessageFeed {
     }
 
     pub fn remove_non_local(&mut self, keys: &[u64], fx: &mut Effects) {
-        if retain_non_local(&mut self.history, keys) {
+        if retain_non_local(&mut self.history, keys, fx) {
             fx.history_changed = true;
         }
-        if retain_non_local(&mut self.danmaku, keys) {
+        if retain_non_local(&mut self.danmaku, keys, fx) {
             fx.danmaku_changed = true;
         }
     }
 
     pub fn clear_history(&mut self, fx: &mut Effects) {
         if !self.history.is_empty() {
+            fx.retired_rows.extend(
+                self.history
+                    .iter()
+                    .filter(|r| !r.item.source.is_local())
+                    .map(|r| r.key),
+            );
             self.history.clear();
             fx.history_changed = true;
         }
@@ -112,6 +138,12 @@ impl MessageFeed {
 
     pub fn clear_danmaku(&mut self, fx: &mut Effects) {
         if !self.danmaku.is_empty() {
+            fx.retired_rows.extend(
+                self.danmaku
+                    .iter()
+                    .filter(|r| !r.item.source.is_local())
+                    .map(|r| r.key),
+            );
             self.danmaku.clear();
             fx.danmaku_changed = true;
         }
@@ -146,26 +178,36 @@ impl MessageFeed {
             self.history.make_contiguous().sort_by_key(|r| r.key);
             fx.history_changed = true;
         }
-        if cap_rows(&mut self.history, cap) {
+        if cap_rows(&mut self.history, cap, fx) {
             fx.history_changed = true;
         }
-        if cap_rows(&mut self.danmaku, cap) {
+        if cap_rows(&mut self.danmaku, cap, fx) {
             fx.danmaku_changed = true;
         }
     }
 }
 
-fn cap_rows(rows: &mut VecDeque<HistoryRow>, cap: usize) -> bool {
+fn cap_rows(rows: &mut VecDeque<Arc<HistoryRow>>, cap: usize, fx: &mut Effects) -> bool {
     let mut trimmed = false;
     while rows.len() > cap {
-        rows.pop_front();
+        if let Some(evicted) = rows.pop_front()
+            && !evicted.item.source.is_local()
+        {
+            fx.retired_rows.push(evicted.key);
+        }
         trimmed = true;
     }
     trimmed
 }
 
-fn retain_non_local(rows: &mut VecDeque<HistoryRow>, keys: &[u64]) -> bool {
+fn retain_non_local(rows: &mut VecDeque<Arc<HistoryRow>>, keys: &[u64], fx: &mut Effects) -> bool {
     let before = rows.len();
-    rows.retain(|row| row.item.source.is_local() || !keys.contains(&row.key));
+    rows.retain(|row| {
+        let drop = !row.item.source.is_local() && keys.contains(&row.key);
+        if drop {
+            fx.retired_rows.push(row.key);
+        }
+        !drop
+    });
     rows.len() != before
 }

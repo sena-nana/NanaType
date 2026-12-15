@@ -12,8 +12,8 @@ use nanatype_model::{
     Document, Entrance, EntranceKind, Inline, Paragraph, Rgba8, Size, Speaker, Style, TextRun,
 };
 use nanatype_settings::{
-    LyricsInterludeBehavior, LyricsNoLyricsBehavior, LyricsRevealMode,
-    LyricsSecondaryLine, LyricsSettings, Settings,
+    LyricsInterludeBehavior, LyricsNoLyricsBehavior, LyricsRevealMode, LyricsSecondaryLine,
+    LyricsSettings, Settings,
 };
 
 use super::App;
@@ -481,8 +481,8 @@ impl App {
                             }
                         }
                     } else {
-                        let scene_sec =
-                            secondary_text(cfg.secondary_line, false, line, next).map(str::to_owned);
+                        let scene_sec = secondary_text(cfg.secondary_line, false, line, next)
+                            .map(str::to_owned);
                         scene_current = primary.to_owned();
                         scene_secondary = scene_sec.unwrap_or_default();
                         scene_next = next.map(|n| n.text.trim().to_owned()).unwrap_or_default();
@@ -571,8 +571,8 @@ impl App {
             Some(art) => {
                 if self.session.lyrics.cached_cover_hash.as_deref() != Some(art.hash.as_str()) {
                     self.session.lyrics.cached_cover_hash = Some(art.hash.clone());
-                    self.session.lyrics.cached_cover_url =
-                        crate::media::global().and_then(|m| m.cover_bytes_url(&art.mime, &art.bytes));
+                    self.session.lyrics.cached_cover_url = crate::media::global()
+                        .and_then(|m| m.cover_bytes_url(&art.mime, &art.bytes));
                     self.session.lyrics.cached_cover_accent =
                         crate::media::extract_dominant_accent(&art.bytes);
                     self.session.lyrics.cached_cover_texture =
@@ -609,29 +609,31 @@ impl App {
         } else {
             0.0
         };
-        let media_scene = Arc::new(if let Some(track) = snap.track.as_ref().filter(|_| has_track) {
-            MediaSceneState {
-                has_track: true,
-                title: track.title.clone(),
-                artist: track.artist.clone(),
-                album: track.album.clone(),
-                app_name: snap.active_app_name.clone().unwrap_or_default(),
-                status: snap.timeline.status,
-                playing: snap.timeline.status == PlaybackState::Playing,
-                paused: snap.timeline.status == PlaybackState::Paused,
-                position_ms,
-                duration_ms,
-                progress,
-                has_cover: self.session.lyrics.cached_cover_url.is_some(),
-                cover_url: self.session.lyrics.cached_cover_url.clone(),
-                cover_hash: self.session.lyrics.cached_cover_hash.clone(),
-                cover_accent: self.session.lyrics.cached_cover_accent,
-                cover_texture: self.session.lyrics.cached_cover_texture.clone(),
-                track_changed_ms: self.session.lyrics.track_changed_ms,
-            }
-        } else {
-            MediaSceneState::default()
-        });
+        let media_scene = Arc::new(
+            if let Some(track) = snap.track.as_ref().filter(|_| has_track) {
+                MediaSceneState {
+                    has_track: true,
+                    title: track.title.clone(),
+                    artist: track.artist.clone(),
+                    album: track.album.clone(),
+                    app_name: snap.active_app_name.clone().unwrap_or_default(),
+                    status: snap.timeline.status,
+                    playing: snap.timeline.status == PlaybackState::Playing,
+                    paused: snap.timeline.status == PlaybackState::Paused,
+                    position_ms,
+                    duration_ms,
+                    progress,
+                    has_cover: self.session.lyrics.cached_cover_url.is_some(),
+                    cover_url: self.session.lyrics.cached_cover_url.clone(),
+                    cover_hash: self.session.lyrics.cached_cover_hash.clone(),
+                    cover_accent: self.session.lyrics.cached_cover_accent,
+                    cover_texture: self.session.lyrics.cached_cover_texture.clone(),
+                    track_changed_ms: self.session.lyrics.track_changed_ms,
+                }
+            } else {
+                MediaSceneState::default()
+            },
+        );
         self.ui.media_scene.set_if_changed(Arc::clone(&media_scene));
 
         let lyrics_scene = Arc::new(if has_track {

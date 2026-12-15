@@ -166,7 +166,9 @@ impl PluginBindingValue {
                 Ok(Self::List(rows))
             }
             serde_json::Value::Object(map) if map.is_empty() => Ok(Self::List(Vec::new())),
-            _ => Err("plugin binding value must be bool, number, string, or list of objects".into()),
+            _ => {
+                Err("plugin binding value must be bool, number, string, or list of objects".into())
+            }
         }
     }
 }
@@ -352,9 +354,9 @@ fn valid_state_key(value: &str) -> bool {
         && value.split('.').all(|seg| {
             !seg.is_empty()
                 && seg.len() <= 48
-                && seg.bytes().all(|b| {
-                    b.is_ascii_alphanumeric() || b == b'_' || b == b'-'
-                })
+                && seg
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
         })
 }
 
@@ -595,9 +597,7 @@ impl PluginUpdate {
             }
             let mut seen = BTreeSet::new();
             for command in commands {
-                if !valid_id(&command.id)
-                    || command.label.len() > 256
-                    || !seen.insert(&command.id)
+                if !valid_id(&command.id) || command.label.len() > 256 || !seen.insert(&command.id)
                 {
                     return Err("invalid command".into());
                 }
@@ -646,7 +646,7 @@ impl PluginUpdate {
                                     PluginScalar::Number(n) => {
                                         if !n.is_finite() {
                                             return Err(
-                                                "non-finite plugin binding list number".into(),
+                                                "non-finite plugin binding list number".into()
                                             );
                                         }
                                         bindings_bytes += 8;
@@ -654,7 +654,7 @@ impl PluginUpdate {
                                     PluginScalar::String(s) => {
                                         if s.len() > MAX_PLUGIN_BINDING_TEXT_BYTES {
                                             return Err(
-                                                "plugin binding string exceeds budget".into(),
+                                                "plugin binding string exceeds budget".into()
                                             );
                                         }
                                         bindings_bytes += s.len();
@@ -690,9 +690,7 @@ impl PluginUpdate {
                     DrawCommand::Clear { .. } => geometry_words += 1,
                     DrawCommand::Rect { rect, .. } => {
                         geometry_words += 4;
-                        if !rect.iter().copied().all(finite_coord)
-                            || rect[2] < 0.0
-                            || rect[3] < 0.0
+                        if !rect.iter().copied().all(finite_coord) || rect[2] < 0.0 || rect[3] < 0.0
                         {
                             return Err("invalid rectangle".into());
                         }

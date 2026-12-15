@@ -50,14 +50,10 @@ fn vote_section(ui: Ui) -> AnyView {
     let status = Row::inset(dynamic(
         move || ui.chat_scene.with(|c| vote_status(ui, c)),
         |lines| {
-            widget(
-                Stack::column(0.0)
-                    .gap_step(gap::step::HAIR)
-                    .padding_step(
-                        crate::ui::kit::inset::step::CARD,
-                        crate::ui::kit::inset::step::COMPACT_ROW_Y,
-                    ),
-            )
+            widget(Stack::column(0.0).gap_step(gap::step::HAIR).padding_step(
+                crate::ui::kit::inset::step::CARD,
+                crate::ui::kit::inset::step::COMPACT_ROW_Y,
+            ))
             .children(lines.iter().cloned().map(muted).collect::<Vec<_>>())
             .into_any()
         },
@@ -131,7 +127,10 @@ fn song_queue(ui: Ui) -> Row {
                 Some(s) => I18N.tr_in(
                     *locale,
                     "interact-song-now",
-                    &[("song", s.song.as_str().into()), ("user", s.user.as_str().into())],
+                    &[
+                        ("song", s.song.as_str().into()),
+                        ("user", s.user.as_str().into()),
+                    ],
                 ),
                 None => I18N.t_in(*locale, "interact-song-none"),
             };
@@ -149,15 +148,14 @@ fn song_queue(ui: Ui) -> Row {
                             .width(LengthSpec::Fill),
                     )
                     .children((
-                        widget(crate::ui::kit::grow_column_step(gap::step::HAIR)).children(
-                            widget(
-                                Text::new(format!("{}. {} — {}", i + 1, s.song, s.user))
-                                    .style(crate::ui::kit::Type::Small.style()),
-                            ),
+                        widget(crate::ui::kit::grow_column_step(gap::step::HAIR)).children(widget(
+                            Text::new(format!("{}. {} — {}", i + 1, s.song, s.user))
+                                .style(crate::ui::kit::Type::Small.style()),
+                        )),
+                        crate::ui::kit::button(
+                            I18N.t_in(*locale, "interact-song-remove"),
+                            move || Msg::Interact(InteractMsg::RemoveSong(seq)),
                         ),
-                        crate::ui::kit::button(I18N.t_in(*locale, "interact-song-remove"), move || {
-                            Msg::Interact(InteractMsg::RemoveSong(seq))
-                        }),
                     ))
                     .into_any(),
                 );
@@ -273,9 +271,21 @@ fn live_line(read: impl Fn() -> String + Send + Sync + 'static) -> Row {
 
 fn counter_section(ui: Ui) -> AnyView {
     let controls = row_of(vec![
-        primary(ui, "interact-counter-up", edit_msg(|s| s.interaction.bump_counter(1))),
-        button(ui, "interact-counter-down", edit_msg(|s| s.interaction.bump_counter(-1))),
-        button(ui, "interact-counter-reset", edit_msg(|s| s.interaction.counter_value = 0)),
+        primary(
+            ui,
+            "interact-counter-up",
+            edit_msg(|s| s.interaction.bump_counter(1)),
+        ),
+        button(
+            ui,
+            "interact-counter-down",
+            edit_msg(|s| s.interaction.bump_counter(-1)),
+        ),
+        button(
+            ui,
+            "interact-counter-reset",
+            edit_msg(|s| s.interaction.counter_value = 0),
+        ),
     ]);
     section(
         ui,
@@ -367,8 +377,16 @@ fn countdown_status(ui: Ui) -> String {
 
 fn countdown_section(ui: Ui) -> AnyView {
     let controls = row_of(vec![
-        primary(ui, "interact-countdown-toggle", send(InteractMsg::ToggleCountdown)),
-        button(ui, "interact-countdown-reset", send(InteractMsg::ResetCountdown)),
+        primary(
+            ui,
+            "interact-countdown-toggle",
+            send(InteractMsg::ToggleCountdown),
+        ),
+        button(
+            ui,
+            "interact-countdown-reset",
+            send(InteractMsg::ResetCountdown),
+        ),
     ]);
     section(
         ui,
@@ -406,7 +424,10 @@ fn countdown_section(ui: Ui) -> AnyView {
 
 fn todo_list(ui: Ui) -> Row {
     Row::inset(dynamic(
-        move || ui.settings.with(|s| (s.interaction.todos.clone(), ui.locale.get())),
+        move || {
+            ui.settings
+                .with(|s| (s.interaction.todos.clone(), ui.locale.get()))
+        },
         move |(todos, locale)| {
             let mut lines: Vec<AnyView> = Vec::new();
             if todos.is_empty() {
@@ -427,12 +448,10 @@ fn todo_list(ui: Ui) -> Row {
                             .width(LengthSpec::Fill),
                     )
                     .children((
-                        widget(crate::ui::kit::grow_column_step(gap::step::HAIR)).children(
-                            widget(
-                                Text::new(format!("{mark} {}", t.text))
-                                    .style(crate::ui::kit::Type::Small.style()),
-                            ),
-                        ),
+                        widget(crate::ui::kit::grow_column_step(gap::step::HAIR)).children(widget(
+                            Text::new(format!("{mark} {}", t.text))
+                                .style(crate::ui::kit::Type::Small.style()),
+                        )),
                         crate::ui::kit::button(I18N.t_in(*locale, toggle_key), move || {
                             edit(move |s| {
                                 if let Some(t) = s.interaction.todos.get_mut(i) {
@@ -440,13 +459,16 @@ fn todo_list(ui: Ui) -> Row {
                                 }
                             })
                         }),
-                        crate::ui::kit::button(I18N.t_in(*locale, "interact-song-remove"), move || {
-                            edit(move |s| {
-                                if i < s.interaction.todos.len() {
-                                    s.interaction.todos.remove(i);
-                                }
-                            })
-                        }),
+                        crate::ui::kit::button(
+                            I18N.t_in(*locale, "interact-song-remove"),
+                            move || {
+                                edit(move |s| {
+                                    if i < s.interaction.todos.len() {
+                                        s.interaction.todos.remove(i);
+                                    }
+                                })
+                            },
+                        ),
                     ))
                     .into_any(),
                 );

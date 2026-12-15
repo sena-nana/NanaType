@@ -23,17 +23,15 @@ use nanatype_core::{DisplayView, Reveal, SegmentReveal};
 use nanatype_lyrics::PlaybackState;
 use nanatype_model::{Document, Entrance, EntranceKind, Rgba8, Speaker};
 use nanatype_plugins::{CanvasBuffer, DrawCommand};
-use nanatype_settings::{
-    CaptureBackground, LyricsSingleLineMode, SceneOverlayConfig,
-};
+use nanatype_settings::{CaptureBackground, LyricsSingleLineMode, SceneOverlayConfig};
 use nanatype_theme::{
     Anchor, AxisAlign, BindingPath, ColorRole, JustifyContent, KitComponent, KitPropValue,
     NodeLayout, PositionMode, ProgressVariant, RevealBindingMode, SizeSpec, Skin, SkinRegistry,
-    SurfaceRole, TEMPLATE_DIALOGUE, TEMPLATE_LYRICS, TEMPLATE_NOW_PLAYING,
-    TEMPLATE_SUPERCHAT_BOARD, TEMPLATE_GIFT_ALERT, TEMPLATE_GOAL_BAR, TEMPLATE_SONG_QUEUE,
-    TEMPLATE_VOTE, TEMPLATE_CAPTIONS, TEMPLATE_CLOCK, TEMPLATE_COUNTDOWN, TEMPLATE_COUNTER,
-    TEMPLATE_SUPPORTERS, TEMPLATE_TICKER, TEMPLATE_TODO, TemplateNode, TemplateSpec, TextAlign,
-    TextRole, TextTemplate, ThemeColor, resolve_template,
+    SurfaceRole, TEMPLATE_CAPTIONS, TEMPLATE_CLOCK, TEMPLATE_COUNTDOWN, TEMPLATE_COUNTER,
+    TEMPLATE_DIALOGUE, TEMPLATE_GIFT_ALERT, TEMPLATE_GOAL_BAR, TEMPLATE_LYRICS,
+    TEMPLATE_NOW_PLAYING, TEMPLATE_SONG_QUEUE, TEMPLATE_SUPERCHAT_BOARD, TEMPLATE_SUPPORTERS,
+    TEMPLATE_TICKER, TEMPLATE_TODO, TEMPLATE_VOTE, TemplateNode, TemplateSpec, TextAlign, TextRole,
+    TextTemplate, ThemeColor, resolve_template,
 };
 use std::collections::{BTreeMap, HashMap};
 use std::io::Cursor;
@@ -93,11 +91,7 @@ fn generate_cover_png(dir: &Path) -> (String, Vec<u8>) {
                 blue = (blue + 90.0).min(255.0);
             }
 
-            img.put_pixel(
-                x,
-                y,
-                image::Rgba([red as u8, green as u8, blue as u8, 255]),
-            );
+            img.put_pixel(x, y, image::Rgba([red as u8, green as u8, blue as u8, 255]));
         }
     }
 
@@ -110,22 +104,36 @@ fn generate_cover_png(dir: &Path) -> (String, Vec<u8>) {
     (url, bytes)
 }
 
-fn register_builtin_fonts(skins: &[&Skin], set: &mut BuiltinFontSet<nana_ui::HostFontScope>) {
-    let mut wanted = Vec::new();
-    for skin in skins {
-        for spec in [&skin.fonts.body, &skin.fonts.name, &skin.fonts.accent]
-            .into_iter()
-            .chain(skin.fonts.latin.as_ref())
-        {
-            if let Some(file) = &spec.file
-                && nanatype_theme::is_builtin_font(file)
+fn ensure_builtin_fonts() {
+    static BUILTIN_FONTS: std::sync::OnceLock<
+        std::sync::Mutex<BuiltinFontSet<nana_ui::HostFontScope>>,
+    > = std::sync::OnceLock::new();
+    let _ = BUILTIN_FONTS.get_or_init(|| {
+        let registry = common::registry();
+        let mut wanted = Vec::new();
+        for entry in registry.entries() {
+            let loaded = registry.load(&entry.id).unwrap();
+            let skin = &loaded.skin;
+            for spec in [&skin.fonts.body, &skin.fonts.name, &skin.fonts.accent]
+                .into_iter()
+                .chain(skin.fonts.latin.as_ref())
             {
-                wanted.push(file.as_str());
+                if let Some(file) = &spec.file
+                    && nanatype_theme::is_builtin_font(file)
+                {
+                    wanted.push(file.clone());
+                }
             }
         }
-    }
-    let errs = set.sync(wanted, nanatype_theme::builtin_font, register_with_nana_ui);
-    assert!(errs.is_empty(), "builtin font errors: {errs:?}");
+        let mut set = BuiltinFontSet::default();
+        let errs = set.sync(
+            wanted.iter().map(String::as_str),
+            nanatype_theme::builtin_font,
+            register_with_nana_ui,
+        );
+        assert!(errs.is_empty(), "builtin font errors: {errs:?}");
+        std::sync::Mutex::new(set)
+    });
 }
 
 fn realistic_media(cover_url: String, cover_bytes: &[u8]) -> MediaSceneState {
@@ -224,7 +232,9 @@ fn capture_frame(
     common::settle(session);
     let last = common::frame(session, ui, now, elapsed, name, CAPTURE_ENV);
     let unique_colors = last
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .step_by(97)
         .map(|px| [px[0], px[1], px[2]])
         .collect::<std::collections::HashSet<_>>();
@@ -257,7 +267,7 @@ fn setup_lyrics_ui(
     };
     let resolved =
         resolve_template(tmpl_id, &skin, None).expect("resolved lyrics/now_playing template");
-    let (w, h) = template_bounds(&resolved.spec);
+    let (w, h) = template_bounds(resolved.spec);
     if let Some(preset) = resolved.spec.presets.get(preset) {
         s.overlays.lyrics.template_params = preset.values.clone();
     }
@@ -291,11 +301,7 @@ fn render_all_scenes_for_visual_review() {
     let night_urls = assets::skin_urls(&*night_loaded.files);
     let parchment_urls = assets::skin_urls(&*parchment_loaded.files);
 
-    let mut font_set = BuiltinFontSet::default();
-    register_builtin_fonts(
-        &[&halo_loaded.skin, &night_loaded.skin, &parchment_loaded.skin],
-        &mut font_set,
-    );
+    ensure_builtin_fonts();
 
     let avatar_url = cover_url.clone();
     let media = realistic_media(cover_url, &cover_bytes);
@@ -319,10 +325,11 @@ fn render_all_scenes_for_visual_review() {
             preset,
             false,
         );
-        let mut session = common::session()
-            .scale(SCALE)
-            .locale(Locale::ZhCn)
-            .mount(w, h, move || nanatype::ui::scene::lyrics_window(ui));
+        let mut session =
+            common::session()
+                .scale(SCALE)
+                .locale(Locale::ZhCn)
+                .mount(w, h, move || nanatype::ui::scene::lyrics_window(ui));
         capture_frame(&mut session, ui, 2_000, 2_000, fname, studio_dark);
     }
 
@@ -340,10 +347,11 @@ fn render_all_scenes_for_visual_review() {
             preset,
             false,
         );
-        let mut session = common::session()
-            .scale(SCALE)
-            .locale(Locale::ZhCn)
-            .mount(w, h, move || nanatype::ui::scene::lyrics_window(ui));
+        let mut session =
+            common::session()
+                .scale(SCALE)
+                .locale(Locale::ZhCn)
+                .mount(w, h, move || nanatype::ui::scene::lyrics_window(ui));
         capture_frame(&mut session, ui, 2_000, 2_000, fname, studio_mid);
     }
 
@@ -358,10 +366,11 @@ fn render_all_scenes_for_visual_review() {
             "card",
             false,
         );
-        let mut session = common::session()
-            .scale(SCALE)
-            .locale(Locale::ZhCn)
-            .mount(w, h, move || nanatype::ui::scene::lyrics_window(ui));
+        let mut session =
+            common::session()
+                .scale(SCALE)
+                .locale(Locale::ZhCn)
+                .mount(w, h, move || nanatype::ui::scene::lyrics_window(ui));
         capture_frame(
             &mut session,
             ui,
@@ -383,11 +392,19 @@ fn render_all_scenes_for_visual_review() {
             "card",
             false,
         );
-        let mut session = common::session()
-            .scale(SCALE)
-            .locale(Locale::ZhCn)
-            .mount(w, h, move || nanatype::ui::scene::lyrics_window(ui));
-        capture_frame(&mut session, ui, 2_000, 2_000, "07_lyrics_list_halo", studio_dark);
+        let mut session =
+            common::session()
+                .scale(SCALE)
+                .locale(Locale::ZhCn)
+                .mount(w, h, move || nanatype::ui::scene::lyrics_window(ui));
+        capture_frame(
+            &mut session,
+            ui,
+            2_000,
+            2_000,
+            "07_lyrics_list_halo",
+            studio_dark,
+        );
     });
     run_capture("08_lyrics_list_night", || {
         let (ui, w, h) = setup_lyrics_ui(
@@ -399,11 +416,19 @@ fn render_all_scenes_for_visual_review() {
             "card",
             false,
         );
-        let mut session = common::session()
-            .scale(SCALE)
-            .locale(Locale::ZhCn)
-            .mount(w, h, move || nanatype::ui::scene::lyrics_window(ui));
-        capture_frame(&mut session, ui, 2_000, 2_000, "08_lyrics_list_night", studio_mid);
+        let mut session =
+            common::session()
+                .scale(SCALE)
+                .locale(Locale::ZhCn)
+                .mount(w, h, move || nanatype::ui::scene::lyrics_window(ui));
+        capture_frame(
+            &mut session,
+            ui,
+            2_000,
+            2_000,
+            "08_lyrics_list_night",
+            studio_mid,
+        );
     });
     run_capture("09_lyrics_single_parchment", || {
         let (ui, w, h) = setup_lyrics_ui(
@@ -415,10 +440,11 @@ fn render_all_scenes_for_visual_review() {
             "card",
             true,
         );
-        let mut session = common::session()
-            .scale(SCALE)
-            .locale(Locale::ZhCn)
-            .mount(w, h, move || nanatype::ui::scene::lyrics_window(ui));
+        let mut session =
+            common::session()
+                .scale(SCALE)
+                .locale(Locale::ZhCn)
+                .mount(w, h, move || nanatype::ui::scene::lyrics_window(ui));
         capture_frame(
             &mut session,
             ui,
@@ -713,28 +739,29 @@ fn render_all_scenes_for_visual_review() {
         let size_sig = signal([460.0, 256.0]);
         let scene_skin = night_loaded.skin.clone();
         let scene_urls = Arc::new(night_urls.clone());
-        let mut session = common::session()
-            .scale(SCALE)
-            .locale(Locale::ZhCn)
-            .mount(460, 256, move || {
-                render_scene(SceneInput {
-                    stage: *ui,
-                    skin: scene_skin,
-                    template,
-                    params: Arc::new(BTreeMap::new()),
-                    urls: scene_urls,
-                    media: ui.media_scene,
-                    lyrics: ui.lyrics_scene,
-                    display: ui.display,
-                    history: ui.history,
-                    partner: ui.partner_scene,
-                    size: size_sig,
-                    single_line: signal(false),
-                    is_vertical: signal(false),
-                    dialogue_source: nanatype::ui::dialogue::Source::Display,
-                    script_package: Some("studio.eq".to_owned()),
-                })
-            });
+        let mut session =
+            common::session()
+                .scale(SCALE)
+                .locale(Locale::ZhCn)
+                .mount(460, 256, move || {
+                    render_scene(SceneInput {
+                        stage: *ui,
+                        skin: scene_skin,
+                        template,
+                        params: Arc::new(BTreeMap::new()),
+                        urls: scene_urls,
+                        media: ui.media_scene,
+                        lyrics: ui.lyrics_scene,
+                        display: ui.display,
+                        history: ui.history,
+                        partner: ui.partner_scene,
+                        size: size_sig,
+                        single_line: signal(false),
+                        is_vertical: signal(false),
+                        dialogue_source: nanatype::ui::dialogue::Source::Display,
+                        script_package: Some("studio.eq".to_owned()),
+                    })
+                });
         capture_frame(
             &mut session,
             ui,
@@ -749,10 +776,11 @@ fn render_all_scenes_for_visual_review() {
                 .any(|n| n.label.as_deref() == Some("Kagura · Co-Host")),
             "partner.speaker.name missing from accessibility tree"
         );
-        if let Some(pill) = dump
-            .iter()
-            .find(|n| n.agent_path.as_deref().is_some_and(|p| p.ends_with("eq-bpm-pill")))
-        {
+        if let Some(pill) = dump.iter().find(|n| {
+            n.agent_path
+                .as_deref()
+                .is_some_and(|p| p.ends_with("eq-bpm-pill"))
+        }) {
             assert!(
                 pill.bounds.x + pill.bounds.width <= 444.0,
                 "eq-bpm-pill overflowed card edge: {:?}",
@@ -783,13 +811,14 @@ fn render_all_scenes_for_visual_review() {
         ui.media_scene.set(Arc::new(media));
         ui.lyrics_scene.set(Arc::new(lyrics));
         let resolved = resolve_template(TEMPLATE_NOW_PLAYING, &night_loaded.skin, None).unwrap();
-        let (w, h) = template_bounds(&resolved.spec);
-        let mut session = common::session()
-            .scale(SCALE)
-            .locale(Locale::ZhCn)
-            .mount(w, h, move || {
-                nanatype::ui::scene::custom_overlay_window(ui, "np-studio".to_owned())
-            });
+        let (w, h) = template_bounds(resolved.spec);
+        let mut session =
+            common::session()
+                .scale(SCALE)
+                .locale(Locale::ZhCn)
+                .mount(w, h, move || {
+                    nanatype::ui::scene::custom_overlay_window(ui, "np-studio".to_owned())
+                });
         capture_frame(
             &mut session,
             ui,
@@ -850,6 +879,7 @@ fn render_all_scenes_for_visual_review() {
                     guard: 0,
                     at_ms: now - age_ms,
                     expires_ms: Some(now - age_ms + pin),
+                    ..ChatSceneItem::default()
                 }
             };
             let superchats = vec![
@@ -878,7 +908,7 @@ fn render_all_scenes_for_visual_review() {
                 offset_secs: 8 * 3600,
             });
             let resolved = resolve_template(TEMPLATE_SUPERCHAT_BOARD, &skin, None).unwrap();
-            let (w, h) = template_bounds(&resolved.spec);
+            let (w, h) = template_bounds(resolved.spec);
             let mut session =
                 common::session()
                     .scale(SCALE)
@@ -920,7 +950,10 @@ fn render_all_scenes_for_visual_review() {
             night_loaded.skin.clone(),
             night_urls.clone(),
             vec![
-                ("title", nanatype_model::ParamValue::Text("新衣装目标".into())),
+                (
+                    "title",
+                    nanatype_model::ParamValue::Text("新衣装目标".into()),
+                ),
                 ("goal", nanatype_model::ParamValue::Number(2000.0)),
             ],
         ),
@@ -973,6 +1006,7 @@ fn render_all_scenes_for_visual_review() {
                 guard: 3,
                 at_ms: now - 2_000,
                 expires_ms: None,
+                ..ChatSceneItem::default()
             };
             ui.chat_scene.set(Arc::new(ChatSceneState {
                 last_member: Some(member.clone()),
@@ -990,15 +1024,20 @@ fn render_all_scenes_for_visual_review() {
                 offset_secs: 8 * 3600,
             });
             let resolved = resolve_template(template, &skin, None).unwrap();
-            let (w, h) = template_bounds(&resolved.spec);
-            let mut session = common::session()
-                .scale(SCALE)
-                .locale(Locale::ZhCn)
-                .mount(w, h, move || nanatype::ui::scene::custom_overlay_window(ui, "live".to_owned()));
+            let (w, h) = template_bounds(resolved.spec);
+            let mut session =
+                common::session()
+                    .scale(SCALE)
+                    .locale(Locale::ZhCn)
+                    .mount(w, h, move || {
+                        nanatype::ui::scene::custom_overlay_window(ui, "live".to_owned())
+                    });
             capture_frame(&mut session, ui, 2_000, 2_000, name, studio_dark);
             let dump = session.accessibility_dump();
             let expect: &[&str] = match name {
-                n if n.starts_with("11e") || n.starts_with("11f") => &["星野ミナ", "舰长", "THANK YOU!"],
+                n if n.starts_with("11e") || n.starts_with("11f") => {
+                    &["星野ミナ", "舰长", "THANK YOU!"]
+                }
                 "11g_goal_bar_night" => &["新衣装目标", "¥1464 / ¥2000"],
                 _ => &["GOAL", "7 / 10"],
             };
@@ -1043,10 +1082,34 @@ fn render_all_scenes_for_visual_review() {
         }
     };
     for (name, template, skin, urls, open) in [
-        ("11i_vote_night_open", TEMPLATE_VOTE, night_loaded.skin.clone(), night_urls.clone(), true),
-        ("11j_vote_halo_closed", TEMPLATE_VOTE, halo_loaded.skin.clone(), halo_urls.clone(), false),
-        ("11k_song_queue_night", TEMPLATE_SONG_QUEUE, night_loaded.skin.clone(), night_urls.clone(), true),
-        ("11l_song_queue_halo", TEMPLATE_SONG_QUEUE, halo_loaded.skin.clone(), halo_urls.clone(), true),
+        (
+            "11i_vote_night_open",
+            TEMPLATE_VOTE,
+            night_loaded.skin.clone(),
+            night_urls.clone(),
+            true,
+        ),
+        (
+            "11j_vote_halo_closed",
+            TEMPLATE_VOTE,
+            halo_loaded.skin.clone(),
+            halo_urls.clone(),
+            false,
+        ),
+        (
+            "11k_song_queue_night",
+            TEMPLATE_SONG_QUEUE,
+            night_loaded.skin.clone(),
+            night_urls.clone(),
+            true,
+        ),
+        (
+            "11l_song_queue_halo",
+            TEMPLATE_SONG_QUEUE,
+            halo_loaded.skin.clone(),
+            halo_urls.clone(),
+            true,
+        ),
     ] {
         run_capture(name, || {
             use nanatype::ui::scene::live::ClockSceneState;
@@ -1071,15 +1134,24 @@ fn render_all_scenes_for_visual_review() {
                 offset_secs: 8 * 3600,
             });
             let resolved = resolve_template(template, &skin, None).unwrap();
-            let (w, h) = template_bounds(&resolved.spec);
-            let mut session = common::session()
-                .scale(SCALE)
-                .locale(Locale::ZhCn)
-                .mount(w, h, move || nanatype::ui::scene::custom_overlay_window(ui, "live".to_owned()));
+            let (w, h) = template_bounds(resolved.spec);
+            let mut session =
+                common::session()
+                    .scale(SCALE)
+                    .locale(Locale::ZhCn)
+                    .mount(w, h, move || {
+                        nanatype::ui::scene::custom_overlay_window(ui, "live".to_owned())
+                    });
             capture_frame(&mut session, ui, 2_000, 2_000, name, studio_dark);
             let dump = session.accessibility_dump();
             let expect: &[&str] = match name {
-                "11i_vote_night_open" => &["今晚吃什么？", "2. 烧烤", "30 · 60%", "1:23", "发送序号参与投票"],
+                "11i_vote_night_open" => &[
+                    "今晚吃什么？",
+                    "2. 烧烤",
+                    "30 · 60%",
+                    "1:23",
+                    "发送序号参与投票",
+                ],
                 "11j_vote_halo_closed" => &["★ 胜出", "50票"],
                 _ => &["正在播放", "晴天", "稻香", "4"],
             };
@@ -1094,7 +1166,9 @@ fn render_all_scenes_for_visual_review() {
 
     // 6g. Counter, countdown, clock, to-do list, captions and supporters.
     let stream_state = || {
-        use nanatype::ui::scene::live::{ChatItemKind, ChatSceneItem, ChatSceneState, KeywordCount};
+        use nanatype::ui::scene::live::{
+            ChatItemKind, ChatSceneItem, ChatSceneState, KeywordCount,
+        };
         use nanatype::ui::scene::stream::{Countdown, StreamState, TodoScene};
         let now = 1_796_907_909_000_u64;
         let todo = |text: &str, done: bool| TodoScene {
@@ -1110,9 +1184,18 @@ fn render_all_scenes_for_visual_review() {
         };
         let mut base = interaction_state(true);
         base.keywords = Arc::new(vec![
-            KeywordCount { word: "草".into(), count: 128 },
-            KeywordCount { word: "666".into(), count: 64 },
-            KeywordCount { word: "晚安".into(), count: 12 },
+            KeywordCount {
+                word: "草".into(),
+                count: 128,
+            },
+            KeywordCount {
+                word: "666".into(),
+                count: 64,
+            },
+            KeywordCount {
+                word: "晚安".into(),
+                count: 12,
+            },
         ]);
         base.supporters = Arc::new(vec![
             sup(1, ChatItemKind::SuperChat, "夜猫子", "¥50"),
@@ -1146,12 +1229,48 @@ fn render_all_scenes_for_visual_review() {
         ChatSceneState { ..base }
     };
     for (name, template, skin, urls, expect) in [
-        ("11m_counter_night", TEMPLATE_COUNTER, night_loaded.skin.clone(), night_urls.clone(), &["死亡次数", "23", "草", "128"][..]),
-        ("11n_countdown_halo", TEMPLATE_COUNTDOWN, halo_loaded.skin.clone(), halo_urls.clone(), &["休息结束", "3:07"][..]),
-        ("11o_clock_night", TEMPLATE_CLOCK, night_loaded.skin.clone(), night_urls.clone(), &["2026-12-10", "已直播 1:00:00"][..]),
-        ("11p_todo_halo", TEMPLATE_TODO, halo_loaded.skin.clone(), halo_urls.clone(), &["今日目标", "1/3", "收集全部星星"][..]),
-        ("11q_captions_night", TEMPLATE_CAPTIONS, night_loaded.skin.clone(), night_urls.clone(), &["大家晚上好，今天我们来打第三章"][..]),
-        ("11r_supporters_halo", TEMPLATE_SUPPORTERS, halo_loaded.skin.clone(), halo_urls.clone(), &["感谢支持", "¥201", "舰长 ×1月"][..]),
+        (
+            "11m_counter_night",
+            TEMPLATE_COUNTER,
+            night_loaded.skin.clone(),
+            night_urls.clone(),
+            &["死亡次数", "23", "草", "128"][..],
+        ),
+        (
+            "11n_countdown_halo",
+            TEMPLATE_COUNTDOWN,
+            halo_loaded.skin.clone(),
+            halo_urls.clone(),
+            &["休息结束", "3:07"][..],
+        ),
+        (
+            "11o_clock_night",
+            TEMPLATE_CLOCK,
+            night_loaded.skin.clone(),
+            night_urls.clone(),
+            &["2026-12-10", "已直播 1:00:00"][..],
+        ),
+        (
+            "11p_todo_halo",
+            TEMPLATE_TODO,
+            halo_loaded.skin.clone(),
+            halo_urls.clone(),
+            &["今日目标", "1/3", "收集全部星星"][..],
+        ),
+        (
+            "11q_captions_night",
+            TEMPLATE_CAPTIONS,
+            night_loaded.skin.clone(),
+            night_urls.clone(),
+            &["大家晚上好，今天我们来打第三章"][..],
+        ),
+        (
+            "11r_supporters_halo",
+            TEMPLATE_SUPPORTERS,
+            halo_loaded.skin.clone(),
+            halo_urls.clone(),
+            &["感谢支持", "¥201", "舰长 ×1月"][..],
+        ),
     ] {
         run_capture(name, || {
             use nanatype::ui::scene::live::ClockSceneState;
@@ -1176,11 +1295,14 @@ fn render_all_scenes_for_visual_review() {
                 offset_secs: 8 * 3600,
             });
             let resolved = resolve_template(template, &skin, None).unwrap();
-            let (w, h) = template_bounds(&resolved.spec);
-            let mut session = common::session()
-                .scale(SCALE)
-                .locale(Locale::ZhCn)
-                .mount(w, h, move || nanatype::ui::scene::custom_overlay_window(ui, "live".to_owned()));
+            let (w, h) = template_bounds(resolved.spec);
+            let mut session =
+                common::session()
+                    .scale(SCALE)
+                    .locale(Locale::ZhCn)
+                    .mount(w, h, move || {
+                        nanatype::ui::scene::custom_overlay_window(ui, "live".to_owned())
+                    });
             capture_frame(&mut session, ui, 2_000, 2_000, name, studio_dark);
             let dump = session.accessibility_dump();
             for label in expect {
@@ -1235,7 +1357,10 @@ fn render_all_scenes_for_visual_review() {
             };
             overlay_cfg.overlay.visible = true;
             for (k, v) in &params {
-                overlay_cfg.overlay.template_params.insert((*k).to_owned(), v.clone());
+                overlay_cfg
+                    .overlay
+                    .template_params
+                    .insert((*k).to_owned(), v.clone());
             }
             s.overlays.custom.push(overlay_cfg);
             let ui = Ui::new(Arc::new(s), skin.clone(), Locale::ZhCn);
@@ -1244,7 +1369,15 @@ fn render_all_scenes_for_visual_review() {
                 (skin.clone(), Arc::new(urls.clone())),
             )])));
             let mut state = stream_state();
-            let names = ["夜猫子", "momo", "星野ミナ", "路过的旅人", "Mio", "小鱼干", "白桃乌龙"];
+            let names = [
+                "夜猫子",
+                "momo",
+                "星野ミナ",
+                "路过的旅人",
+                "Mio",
+                "小鱼干",
+                "白桃乌龙",
+            ];
             state.supporters = Arc::new(
                 names
                     .iter()
@@ -1265,11 +1398,14 @@ fn render_all_scenes_for_visual_review() {
                 offset_secs: 8 * 3600,
             });
             let resolved = resolve_template(template, &skin, None).unwrap();
-            let (w, h) = template_bounds(&resolved.spec);
-            let mut session = common::session()
-                .scale(SCALE)
-                .locale(Locale::ZhCn)
-                .mount(w, h, move || nanatype::ui::scene::custom_overlay_window(ui, "live".to_owned()));
+            let (w, h) = template_bounds(resolved.spec);
+            let mut session =
+                common::session()
+                    .scale(SCALE)
+                    .locale(Locale::ZhCn)
+                    .mount(w, h, move || {
+                        nanatype::ui::scene::custom_overlay_window(ui, "live".to_owned())
+                    });
             capture_frame(&mut session, ui, now, now, name, studio_dark);
             let dump = session.accessibility_dump();
             for label in expect {
@@ -1292,22 +1428,30 @@ fn render_all_scenes_for_visual_review() {
         s.interaction.counter_value = 23;
         s.interaction.countdown_label = "休息结束".to_owned();
         s.interaction.todos = vec![
-            nanatype_settings::TodoItem { text: "通关第三章".into(), done: true },
-            nanatype_settings::TodoItem { text: "收集全部星星".into(), done: false },
+            nanatype_settings::TodoItem {
+                text: "通关第三章".into(),
+                done: true,
+            },
+            nanatype_settings::TodoItem {
+                text: "收集全部星星".into(),
+                done: false,
+            },
         ];
         let ui = Ui::new(Arc::new(s), halo_loaded.skin.clone(), Locale::ZhCn);
         ui.chat_scene.set(Arc::new(stream_state()));
-        ui.clock_scene.set(nanatype::ui::scene::live::ClockSceneState {
-            unix_ms: 1_796_907_909_000,
-            session_ms: 0,
-            offset_secs: 8 * 3600,
-        });
+        ui.clock_scene
+            .set(nanatype::ui::scene::live::ClockSceneState {
+                unix_ms: 1_796_907_909_000,
+                session_ms: 0,
+                offset_secs: 8 * 3600,
+            });
         ui.settings_ui.page.set(settings::Page::DanmakuHistory);
         ui.settings_ui.subtab.set(3);
-        let mut session = common::session()
-            .scale(SCALE)
-            .locale(Locale::ZhCn)
-            .mount(920, 2900, move || settings::settings_window(ui));
+        let mut session =
+            common::session()
+                .scale(SCALE)
+                .locale(Locale::ZhCn)
+                .mount(920, 2900, move || settings::settings_window(ui));
         capture_frame(
             &mut session,
             ui,
@@ -1344,17 +1488,19 @@ fn render_all_scenes_for_visual_review() {
             ..SceneOverlayConfig::default()
         };
         cfg.overlay.visible = true;
-        cfg.overlay
-            .template_params
-            .insert("speed".to_owned(), nanatype_model::ParamValue::Number(120.0));
+        cfg.overlay.template_params.insert(
+            "speed".to_owned(),
+            nanatype_model::ParamValue::Number(120.0),
+        );
         s.overlays.custom.push(cfg);
         let ui = Ui::new(Arc::new(s), halo_loaded.skin.clone(), Locale::ZhCn);
         ui.settings_ui.page.set(settings::Page::LookPlayback);
         ui.settings_ui.subtab.set(3);
-        let mut session = common::session()
-            .scale(SCALE)
-            .locale(Locale::ZhCn)
-            .mount(920, 3400, move || settings::settings_window(ui));
+        let mut session =
+            common::session()
+                .scale(SCALE)
+                .locale(Locale::ZhCn)
+                .mount(920, 3400, move || settings::settings_window(ui));
         capture_frame(
             &mut session,
             ui,
@@ -1393,8 +1539,13 @@ fn render_all_scenes_for_visual_review() {
         let msgs = common::take_msgs(&mut session);
         common::apply_ui_msgs(ui, msgs);
         session.flush().unwrap();
-        let params = ui.settings.with_untracked(|s| s.overlays.custom[0].overlay.template_params.clone());
-        assert_eq!(params.get("speed"), Some(&nanatype_model::ParamValue::Number(120.0)));
+        let params = ui
+            .settings
+            .with_untracked(|s| s.overlays.custom[0].overlay.template_params.clone());
+        assert_eq!(
+            params.get("speed"),
+            Some(&nanatype_model::ParamValue::Number(120.0))
+        );
         assert_eq!(params.len(), 2, "one switch flipped: {params:?}");
         // The panel stays mounted while its values change.
         assert_eq!(
@@ -1462,11 +1613,7 @@ fn render_all_scenes_for_visual_review() {
             },
         );
         let skin = Arc::new(skin);
-        let ui = Ui::new(
-            Arc::new(common::compact_settings()),
-            skin,
-            Locale::ZhCn,
-        );
+        let ui = Ui::new(Arc::new(common::compact_settings()), skin, Locale::ZhCn);
         ui.asset_urls.set(Arc::new(night_urls));
         ui.display_size.set([540.0, 152.0]);
 
@@ -1501,10 +1648,11 @@ fn render_all_scenes_for_visual_review() {
         view.empty = false;
         ui.display.set(Arc::new(view));
 
-        let mut session = common::session()
-            .scale(SCALE)
-            .locale(Locale::ZhCn)
-            .mount(540, 152, move || nanatype::ui::scene::display_window(ui));
+        let mut session =
+            common::session()
+                .scale(SCALE)
+                .locale(Locale::ZhCn)
+                .mount(540, 152, move || nanatype::ui::scene::display_window(ui));
         capture_frame(
             &mut session,
             ui,
@@ -1521,31 +1669,31 @@ fn render_all_scenes_for_visual_review() {
         ("12b_settings_lyrics_dark", true),
     ] {
         run_capture(fname, || {
-        let mut s = common::compact_settings();
-        s.overlays.lyrics.template = Some(TEMPLATE_NOW_PLAYING.to_owned());
-        let ui = Ui::new(Arc::new(s), halo_loaded.skin.clone(), Locale::ZhCn);
-        ui.media
-            .skins
-            .set(Arc::new(ui::skin_rows(&registry, Locale::ZhCn)));
-        ui.settings_ui.page.set(settings::Page::StreamExtend);
-        ui.settings_ui.subtab.set(3);
-        let mut session = common::session()
-            .themed(dark)
-            .scale(SCALE)
-            .locale(Locale::ZhCn)
-            .mount(920, 960, move || settings::settings_window(ui));
-        capture_frame(
-            &mut session,
-            ui,
-            2_000,
-            2_000,
-            fname,
-            if dark {
-                [0.08, 0.09, 0.11, 1.0]
-            } else {
-                [0.95, 0.96, 0.98, 1.0]
-            },
-        );
+            let mut s = common::compact_settings();
+            s.overlays.lyrics.template = Some(TEMPLATE_NOW_PLAYING.to_owned());
+            let ui = Ui::new(Arc::new(s), halo_loaded.skin.clone(), Locale::ZhCn);
+            ui.media
+                .skins
+                .set(Arc::new(ui::skin_rows(&registry, Locale::ZhCn)));
+            ui.settings_ui.page.set(settings::Page::StreamExtend);
+            ui.settings_ui.subtab.set(3);
+            let mut session = common::session()
+                .themed(dark)
+                .scale(SCALE)
+                .locale(Locale::ZhCn)
+                .mount(920, 960, move || settings::settings_window(ui));
+            capture_frame(
+                &mut session,
+                ui,
+                2_000,
+                2_000,
+                fname,
+                if dark {
+                    [0.08, 0.09, 0.11, 1.0]
+                } else {
+                    [0.95, 0.96, 0.98, 1.0]
+                },
+            );
         });
     }
 
@@ -1647,11 +1795,9 @@ fn render_all_scenes_for_visual_review() {
             .scale(SCALE)
             .locale(Locale::ZhCn)
             .mount(680, 740, move || {
-                widget(
-                    Stack::column(0.0).with_layout(|l| {
-                        l.position = PositionSpec::Relative;
-                    }),
-                )
+                widget(Stack::column(0.0).with_layout(|l| {
+                    l.position = PositionSpec::Relative;
+                }))
                 .css(nana_ui::runtime::view::css! { width: 100%; height: 100%; })
                 .children(
                     widget(OverlayHost::new())
@@ -1668,8 +1814,6 @@ fn render_all_scenes_for_visual_review() {
             [0.08, 0.09, 0.11, 1.0],
         );
     });
-
-    let _ = font_set;
 }
 
 /// Scene state shared by the all-skins render checks.
@@ -1677,7 +1821,7 @@ struct AllSkinsFixture {
     media: MediaSceneState,
     lyrics: LyricsSceneState,
     chat: nanatype::ui::scene::live::ChatSceneState,
-    hist_row: nanatype_core::HistoryRow,
+    hist_row: Arc<nanatype_core::HistoryRow>,
     now: u64,
 }
 
@@ -1711,6 +1855,7 @@ fn all_skins_fixture(cover_url: &str, cover_bytes: &[u8]) -> AllSkinsFixture {
         guard: 0,
         at_ms: now - 10_000,
         expires_ms: Some(now - 10_000 + pin),
+        ..ChatSceneItem::default()
     };
     let gift = ChatSceneItem {
         seq: 2,
@@ -1728,6 +1873,7 @@ fn all_skins_fixture(cover_url: &str, cover_bytes: &[u8]) -> AllSkinsFixture {
         guard: 0,
         at_ms: now - 2_000,
         expires_ms: Some(now + 120_000),
+        ..ChatSceneItem::default()
     };
     let danmaku_msg = ChatSceneItem {
         seq: 3,
@@ -1745,6 +1891,7 @@ fn all_skins_fixture(cover_url: &str, cover_bytes: &[u8]) -> AllSkinsFixture {
         guard: 0,
         at_ms: now - 2_000,
         expires_ms: None,
+        ..ChatSceneItem::default()
     };
     let song = |seq: u64, title: &str, user: &str| SongRequest {
         seq,
@@ -1801,9 +1948,8 @@ fn all_skins_fixture(cover_url: &str, cover_bytes: &[u8]) -> AllSkinsFixture {
             obs_connected: true,
             obs_scene: "主场景".into(),
         }),
-        ..ChatSceneState::default()
     };
-    let hist_row = HistoryRow {
+    let hist_row = Arc::new(HistoryRow {
         key: 1,
         item: HistoryItem {
             source: SourceId("typewriter".into()),
@@ -1818,7 +1964,7 @@ fn all_skins_fixture(cover_url: &str, cover_bytes: &[u8]) -> AllSkinsFixture {
             event: None,
         },
         reveal: None,
-    };
+    });
 
     AllSkinsFixture {
         media,
@@ -1870,7 +2016,11 @@ fn render_skin_template_scaled(
     let now = *now;
     let skin = skin.clone();
     let urls = urls.clone();
-    let ui = Ui::new(Arc::new(common::compact_settings()), skin.clone(), Locale::ZhCn);
+    let ui = Ui::new(
+        Arc::new(common::compact_settings()),
+        skin.clone(),
+        Locale::ZhCn,
+    );
     ui.asset_urls.set(urls.clone());
     ui.media_scene.set(Arc::new(media.clone()));
     ui.lyrics_scene.set(Arc::new(lyrics.clone()));
@@ -1894,7 +2044,9 @@ fn render_skin_template_scaled(
         };
     });
     ui.history.set(Arc::new(vec![hist_row.clone()]));
-    ui.danmaku_log().history.set(Arc::new(vec![hist_row.clone()]));
+    ui.danmaku_log()
+        .history
+        .set(Arc::new(vec![hist_row.clone()]));
     ui.set_plugin_canvas(
         "kit.audit",
         CanvasBuffer {
@@ -1922,9 +2074,9 @@ fn render_skin_template_scaled(
             params.insert(k.clone(), def.clone());
         }
     }
-    params.entry("title".to_owned()).or_insert_with(|| {
-        nanatype_model::ParamValue::Text("Audit Preview".into())
-    });
+    params
+        .entry("title".to_owned())
+        .or_insert_with(|| nanatype_model::ParamValue::Text("Audit Preview".into()));
     let (w, h) = if tmpl_id == TEMPLATE_DIALOGUE {
         let d = &skin.dialogue;
         let pad = d.overscan * 2.0;
@@ -1996,10 +2148,14 @@ fn every_builtin_skin_renders_compatible_vue_templates_across_all_kit_components
     assert_eq!(entries.len(), 28, "expected all 28 built-in skins");
 
     let builtins = builtin_templates();
-    assert_eq!(builtins.len(), 17, "expected all 17 built-in .vue templates");
+    assert_eq!(
+        builtins.len(),
+        17,
+        "expected all 17 built-in .vue templates"
+    );
 
+    ensure_builtin_fonts();
     let fx = all_skins_fixture(&cover_url, &cover_bytes);
-    let mut font_set = BuiltinFontSet::default();
     let mut rendered_pairs = 0usize;
 
     let only = std::env::var(GALLERY_ONLY_ENV).ok();
@@ -2017,10 +2173,17 @@ fn every_builtin_skin_renders_compatible_vue_templates_across_all_kit_components
         }
         let loaded = registry.load(&entry.id).unwrap();
         let skin = loaded.skin.clone();
-        assert_eq!(skin.meta.schema, SKIN_SCHEMA, "{}: expected schema 4", entry.id);
-        assert!(skin.design_system.is_some(), "{}: missing [design_system]", entry.id);
+        assert_eq!(
+            skin.meta.schema, SKIN_SCHEMA,
+            "{}: expected schema 4",
+            entry.id
+        );
+        assert!(
+            skin.design_system.is_some(),
+            "{}: missing [design_system]",
+            entry.id
+        );
 
-        register_builtin_fonts(&[&skin], &mut font_set);
         let urls = Arc::new(assets::skin_urls(&*loaded.files));
 
         let mut compatible_count = 0usize;
@@ -2035,7 +2198,7 @@ fn every_builtin_skin_renders_compatible_vue_templates_across_all_kit_components
             rendered_pairs += 1;
 
             let (size, rgba, _) =
-                render_skin_template(&skin, &urls, tmpl_id, &resolved.spec, &fx, gallery_scale);
+                render_skin_template(&skin, &urls, tmpl_id, resolved.spec, &fx, gallery_scale);
             if let Ok(dir) = std::env::var(GALLERY_ENV) {
                 let dir = std::path::Path::new(&dir);
                 std::fs::create_dir_all(dir).unwrap();
@@ -2051,7 +2214,7 @@ fn every_builtin_skin_renders_compatible_vue_templates_across_all_kit_components
                 .unwrap();
             }
             assert!(
-                rgba.chunks_exact(4).any(|px| px[3] > 0),
+                rgba.as_chunks::<4>().0.iter().any(|px| px[3] > 0),
                 "{} / {tmpl_id} produced blank RGBA output",
                 entry.id
             );
@@ -2068,7 +2231,6 @@ fn every_builtin_skin_renders_compatible_vue_templates_across_all_kit_components
         rendered_pairs >= 24 * 17 + 4,
         "unexpectedly few compatible skin/template renders: {rendered_pairs}"
     );
-    let _ = font_set;
 }
 
 /// Whether `d` is a watermark meant to sit behind content (faint, below).
@@ -2154,7 +2316,9 @@ fn without_surface_shaders(skin: &Skin) -> Skin {
 /// writes each offending frame with the overlap marked in red.
 #[test]
 fn skin_decor_never_paints_over_template_text() {
-    use nanatype_theme::{TEMPLATE_DANMAKU, TEMPLATE_HISTORY, builtin_templates, check_skin_template_compat};
+    use nanatype_theme::{
+        TEMPLATE_DANMAKU, TEMPLATE_HISTORY, builtin_templates, check_skin_template_compat,
+    };
 
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../target/scene-decor-overlap")
@@ -2167,9 +2331,9 @@ fn skin_decor_never_paints_over_template_text() {
     let out_dir = std::env::var("NANATYPE_DECOR_OVERLAP_DIR").ok();
     let only = std::env::var(GALLERY_ONLY_ENV).ok();
 
+    ensure_builtin_fonts();
     let registry = common::registry();
     let builtins = builtin_templates();
-    let mut font_set = BuiltinFontSet::default();
     let mut findings = Vec::new();
     let mut overflows = Vec::new();
     let mut cramped = Vec::new();
@@ -2180,7 +2344,6 @@ fn skin_decor_never_paints_over_template_text() {
             continue;
         }
         let loaded = registry.load(&entry.id).unwrap();
-        register_builtin_fonts(&[&loaded.skin], &mut font_set);
         // Animated surface shaders would differ between the two passes.
         let skin = Arc::new(without_surface_shaders(&loaded.skin));
         let bare = Arc::new(without_foreground_decor(&skin));
@@ -2212,7 +2375,7 @@ fn skin_decor_never_paints_over_template_text() {
                     &skin,
                     &urls,
                     tmpl_id,
-                    &resolved.spec,
+                    resolved.spec,
                     &fx,
                     scale_x,
                     scale_y,
@@ -2221,7 +2384,7 @@ fn skin_decor_never_paints_over_template_text() {
                     &bare,
                     &urls,
                     tmpl_id,
-                    &resolved.spec,
+                    resolved.spec,
                     &fx,
                     scale_x,
                     scale_y,
@@ -2280,7 +2443,11 @@ fn skin_decor_never_paints_over_template_text() {
                         continue;
                     }
                     // Text boxes carry line-height above and below the glyphs.
-                    let pad_y = if n.label.is_some() { b.height * 0.12 } else { 1.0 };
+                    let pad_y = if n.label.is_some() {
+                        b.height * 0.12
+                    } else {
+                        1.0
+                    };
                     let x0 = ((b.x + 1.0) * k).max(0.0) as u32;
                     let y0 = ((b.y + pad_y) * k).max(0.0) as u32;
                     let x1 = (((b.x + b.width - 1.0) * k) as u32).min(w);
@@ -2300,7 +2467,11 @@ fn skin_decor_never_paints_over_template_text() {
                         // Below the natural size, fixed-size content (cover
                         // art, avatars) can outgrow the window; that is the
                         // template's sizing, reported apart from decor.
-                        let sink = if scale < 1.0 { &mut cramped } else { &mut findings };
+                        let sink = if scale < 1.0 {
+                            &mut cramped
+                        } else {
+                            &mut findings
+                        };
                         sink.push(format!(
                             "{} {} {scale_label}: \"{label}\" covered by {:.0} px",
                             entry.id.trim_start_matches("nanatype."),
@@ -2328,7 +2499,6 @@ fn skin_decor_never_paints_over_template_text() {
             }
         }
     }
-    let _ = font_set;
     for f in &overflows {
         println!("OVERFLOW {f}");
     }
@@ -2392,9 +2562,9 @@ fn all_14_kit_components_render_cleanly_across_all_28_skins() {
     let fx = all_skins_fixture(&cover_url, &cover_bytes);
 
     let registry = common::registry();
+    ensure_builtin_fonts();
     let entries = registry.entries();
     assert_eq!(entries.len(), 28);
-    let mut font_set = BuiltinFontSet::default();
     let mut contrast_errors = Vec::new();
     let mut render_errors = Vec::new();
 
@@ -2402,7 +2572,6 @@ fn all_14_kit_components_render_cleanly_across_all_28_skins() {
         let loaded = registry.load(&entry.id).unwrap();
         let skin = Arc::new(without_surface_shaders(&loaded.skin));
         let bare = Arc::new(without_foreground_decor(&skin));
-        register_builtin_fonts(&[&skin], &mut font_set);
         let urls = Arc::new(assets::skin_urls(&*loaded.files));
         let ds = skin.effective_design_system();
 
@@ -2418,7 +2587,10 @@ fn all_14_kit_components_render_cleanly_across_all_28_skins() {
         let accent_fg = composite_rgb(ds.palette.text_on_accent, accent_bg);
         let accent_c = contrast_ratio(accent_fg, accent_bg);
         if accent_c < 4.5 {
-            contrast_errors.push(format!("{}: text_on_accent vs accent = {accent_c:.2}", entry.id));
+            contrast_errors.push(format!(
+                "{}: text_on_accent vs accent = {accent_c:.2}",
+                entry.id
+            ));
         }
 
         for (role_name, role) in [
@@ -2446,18 +2618,19 @@ fn all_14_kit_components_render_cleanly_across_all_28_skins() {
                 .body
                 .as_ref()
                 .and_then(|slot| {
-                    slot.style.as_ref().or_else(|| {
-                        slot.role
-                            .as_ref()
-                            .and_then(|r| ds.resolve_text_style(r))
-                    })
+                    slot.style
+                        .as_ref()
+                        .or_else(|| slot.role.as_ref().and_then(|r| ds.resolve_text_style(r)))
                 })
                 .map(|ts| ts.color)
                 .unwrap_or(ds.typography.caption.color);
             let badge_fg = composite_rgb(ds.resolve_color(fg_token), badge_bg);
             let badge_c = contrast_ratio(badge_fg, badge_bg);
             if badge_c < 4.5 {
-                contrast_errors.push(format!("{}: NanaBadge default contrast = {badge_c:.2}", entry.id));
+                contrast_errors.push(format!(
+                    "{}: NanaBadge default contrast = {badge_c:.2}",
+                    entry.id
+                ));
             }
         }
 
@@ -2543,10 +2716,12 @@ fn all_14_kit_components_render_cleanly_across_all_28_skins() {
                 (true, true) => unreachable!(),
             };
             if has(KitComponent::NanaPanel) {
-                root_tpl = format!("<NanaPanel width=\"fill\" height=\"fill\">{root_tpl}</NanaPanel>");
+                root_tpl =
+                    format!("<NanaPanel width=\"fill\" height=\"fill\">{root_tpl}</NanaPanel>");
             }
             if has(KitComponent::NanaFrame) {
-                root_tpl = format!("<NanaFrame width=\"fill\" height=\"fill\">{root_tpl}</NanaFrame>");
+                root_tpl =
+                    format!("<NanaFrame width=\"fill\" height=\"fill\">{root_tpl}</NanaFrame>");
             }
             let sfc = format!(
                 "<script setup>\ndefineMeta({{ name: \"Kit Audit\", default_size: [880, 640] }});\n</script>\n<template>\n{root_tpl}\n</template>"
@@ -2556,9 +2731,8 @@ fn all_14_kit_components_render_cleanly_across_all_28_skins() {
                 .spec;
             let ((w, h), with, nodes) =
                 render_skin_template(&skin, &urls, "kit.audit", &spec, &fx, 1.0);
-            let (_, without, _) =
-                render_skin_template(&bare, &urls, "kit.audit", &spec, &fx, 1.0);
-            if !with.chunks_exact(4).any(|px| px[3] > 0) {
+            let (_, without, _) = render_skin_template(&bare, &urls, "kit.audit", &spec, &fx, 1.0);
+            if !with.as_chunks::<4>().0.iter().any(|px| px[3] > 0) {
                 render_errors.push(format!("{}: blank RGBA output for kit_audit", entry.id));
             }
             let logical_w = nodes
@@ -2588,11 +2762,22 @@ fn all_14_kit_components_render_cleanly_across_all_28_skins() {
                 if b.width * b.height > 0.4 * logical_w * logical_h {
                     continue;
                 }
-                if b.x < -1.0 || b.y < -1.0 || b.x + b.width > logical_w + 1.0 || b.y + b.height > logical_h + 1.0 {
-                    render_errors.push(format!("{}: kit_audit overflow {:?} ({:?})", entry.id, n.label, b));
+                if b.x < -1.0
+                    || b.y < -1.0
+                    || b.x + b.width > logical_w + 1.0
+                    || b.y + b.height > logical_h + 1.0
+                {
+                    render_errors.push(format!(
+                        "{}: kit_audit overflow {:?} ({:?})",
+                        entry.id, n.label, b
+                    ));
                     continue;
                 }
-                let pad_y = if n.label.is_some() { b.height * 0.12 } else { 1.0 };
+                let pad_y = if n.label.is_some() {
+                    b.height * 0.12
+                } else {
+                    1.0
+                };
                 let x0 = ((b.x + 1.0) * k).max(0.0) as u32;
                 let y0 = ((b.y + pad_y) * k).max(0.0) as u32;
                 let x1 = (((b.x + b.width - 1.0) * k) as u32).min(w);
@@ -2625,14 +2810,13 @@ fn all_14_kit_components_render_cleanly_across_all_28_skins() {
             if has(comp) {
                 let resolved = resolve_template(tmpl_id, &skin, None).unwrap();
                 let (_, rgba, _) =
-                    render_skin_template(&skin, &urls, tmpl_id, &resolved.spec, &fx, 1.0);
-                if !rgba.chunks_exact(4).any(|px| px[3] > 0) {
+                    render_skin_template(&skin, &urls, tmpl_id, resolved.spec, &fx, 1.0);
+                if !rgba.as_chunks::<4>().0.iter().any(|px| px[3] > 0) {
                     render_errors.push(format!("{}: blank {tmpl_id}", entry.id));
                 }
             }
         }
     }
-    let _ = font_set;
     assert!(
         contrast_errors.is_empty() && render_errors.is_empty(),
         "WCAG errors: {contrast_errors:#?}\nRender errors: {render_errors:#?}"

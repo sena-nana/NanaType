@@ -113,7 +113,7 @@ impl PackageManifest {
         let listed = (has(PackageCapability::Resources)
             || has(PackageCapability::Template)
             || has(PackageCapability::Script))
-            .then(|| files.list());
+        .then(|| files.list());
         let listed_set: Option<HashSet<&str>> = listed
             .as_deref()
             .map(|paths| paths.iter().map(String::as_str).collect());
@@ -144,8 +144,7 @@ impl PackageManifest {
                 "the sounds capability and sounds.toml must appear together",
             ));
         }
-        if (has(PackageCapability::Template) || has(PackageCapability::Script))
-            != has_vue_templates
+        if (has(PackageCapability::Template) || has(PackageCapability::Script)) != has_vue_templates
         {
             return Err(invalid(
                 "the template/script capability and templates/*.vue must appear together",
@@ -1207,7 +1206,10 @@ defineMeta({
         )
         .unwrap();
         assert!(!resolved.from_skin_override);
-        assert_eq!(resolved.design_system.palette.accent, parchment.chrome.accent);
+        assert_eq!(
+            resolved.design_system.palette.accent,
+            parchment.chrome.accent
+        );
 
         // templates/*.vue without Template capability must fail validate_content
         let no_cap_dir = dir.path().join("no_cap");
@@ -1218,7 +1220,11 @@ defineMeta({
         )
         .unwrap();
         fs::write(no_cap_dir.join("note.txt"), "hi").unwrap();
-        fs::write(no_cap_dir.join("templates/user.mini_player.compact.vue"), sfc).unwrap();
+        fs::write(
+            no_cap_dir.join("templates/user.mini_player.compact.vue"),
+            sfc,
+        )
+        .unwrap();
         let no_cap_files = DirFiles::new(&no_cap_dir);
         let no_cap_manifest = PackageManifest::read(&no_cap_files).unwrap();
         assert!(no_cap_manifest.validate_content(&no_cap_files).is_err());
@@ -1256,7 +1262,10 @@ memory_mb = 4
         let bad_read = valid.replace("reads = [\"notes\"]", "reads = [\"missing\"]");
         assert!(PackageManifest::parse(&bad_read).is_err());
 
-        let no_script_cap = valid.replace("[\"resources\", \"template\", \"script\"]", "[\"resources\", \"template\"]");
+        let no_script_cap = valid.replace(
+            "[\"resources\", \"template\", \"script\"]",
+            "[\"resources\", \"template\"]",
+        );
         assert!(PackageManifest::parse(&no_script_cap).is_err());
     }
 }

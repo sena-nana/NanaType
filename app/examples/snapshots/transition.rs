@@ -55,7 +55,9 @@ pub fn audit(ui: Ui, out: &std::path::Path, w: u32, h: u32, theme: Arc<nana_ui::
     let mut history_session = make_session(history_width, history_height, |ui| {
         nanatype::ui::scene::history_window(ui).into_any()
     });
-    let mut session = make_session(width, h + 140, |ui| nanatype::ui::scene::display_window(ui).into_any());
+    let mut session = make_session(width, h + 140, |ui| {
+        nanatype::ui::scene::display_window(ui).into_any()
+    });
     let mut ink = Vec::new();
     let capture = |session: &mut RuntimeAgentSession, t: u64, name: &str| {
         ui.now.set(base + t);

@@ -12,7 +12,6 @@ use std::fmt::Write as _;
 use std::path::Path;
 use std::{env, fs};
 
-
 /// `builtin/<this>` is `registry::DEFAULT_SKIN` (a test checks the id).
 const DEFAULT_SKIN_DIR: &str = "halo";
 

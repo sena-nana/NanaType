@@ -45,6 +45,11 @@ pub struct SceneFrameDemand {
     pub next_at: Option<u64>,
 }
 
+pub type CustomSkinAssets = (Arc<Skin>, Arc<HashMap<String, String>>);
+pub type CustomOverlaySkins = HashMap<String, CustomSkinAssets>;
+pub type PluginStateMap = BTreeMap<(String, String), Signal<super::scene::BindingValue>>;
+pub type PluginCanvasMap = BTreeMap<(String, String), Signal<Arc<nanatype_plugins::CanvasBuffer>>>;
+
 /// What the skin renderer reads. `Copy`: views capture it freely.
 ///
 /// The app keeps one for its windows; the skin preview builds a private one
@@ -87,10 +92,10 @@ pub struct Stage {
     /// latest step. A zero time means playback has not started.
     pub preview_playback: Signal<(u64, u64)>,
     pub history_now: Signal<u64>,
-    pub history: Signal<Arc<Vec<HistoryRow>>>,
+    pub history: Signal<Arc<Vec<Arc<HistoryRow>>>>,
     /// Reactive row source read by the history renderer (equals `history` in the
     /// app, or a `Computed` playback view in previews).
-    pub history_rows: Computed<Arc<Vec<HistoryRow>>>,
+    pub history_rows: Computed<Arc<Vec<Arc<HistoryRow>>>>,
     /// The history window's search: `None` while folded away. It filters
     /// that window only, and only while [`history::search_allowed`].
     pub history_search: Signal<Option<String>>,
@@ -98,8 +103,8 @@ pub struct Stage {
     pub history_search_field: NodeRef,
     pub history_index: Computed<Arc<HashMap<u64, usize>>>,
     pub danmaku_now: Signal<u64>,
-    pub danmaku: Signal<Arc<Vec<HistoryRow>>>,
-    pub danmaku_rows: Computed<Arc<Vec<HistoryRow>>>,
+    pub danmaku: Signal<Arc<Vec<Arc<HistoryRow>>>>,
+    pub danmaku_rows: Computed<Arc<Vec<Arc<HistoryRow>>>>,
     pub danmaku_search: Signal<Option<String>>,
     pub danmaku_search_field: NodeRef,
     pub danmaku_index: Computed<Arc<HashMap<u64, usize>>>,
@@ -148,7 +153,7 @@ pub struct Stage {
     pub lyrics_text_port: NodeRef,
     pub lyrics_text_scroll: Signal<super::overflow::Scroll>,
     /// Per-custom-overlay resolved skins & URLs (`id` -> `(skin, asset_urls)`).
-    pub custom_overlay_skins: Signal<Arc<HashMap<String, (Arc<Skin>, Arc<HashMap<String, String>>)>>>,
+    pub custom_overlay_skins: Signal<Arc<CustomOverlaySkins>>,
     /// Last measured logical sizes for open dynamic custom overlays.
     pub custom_overlay_sizes: Signal<Arc<HashMap<String, [f32; 2]>>>,
     /// Live media, lyrics & partner data contexts for universal scene templates.
@@ -163,16 +168,9 @@ pub struct Stage {
     /// Template ID -> owning package ID for external templates (`state.*` / `NanaCanvas`).
     pub external_template_owners: Signal<Arc<BTreeMap<String, String>>>,
     /// Fine-grained per-field reactive state signals for scripted `.vue` packages (`(package_id, key)`).
-    pub plugin_state:
-        Signal<Arc<std::sync::Mutex<BTreeMap<(String, String), Signal<super::scene::BindingValue>>>>>,
+    pub plugin_state: Signal<Arc<std::sync::Mutex<PluginStateMap>>>,
     /// Fine-grained per-canvas draw buffers for scripted `.vue` packages (`(package_id, canvas_id)`).
-    pub plugin_canvases: Signal<
-        Arc<
-            std::sync::Mutex<
-                BTreeMap<(String, String), Signal<Arc<nanatype_plugins::CanvasBuffer>>>,
-            >,
-        >,
-    >,
+    pub plugin_canvases: Signal<Arc<std::sync::Mutex<PluginCanvasMap>>>,
     /// Declared local commands for running scripted `.vue` packages (`package_id -> commands`).
     pub plugin_commands: Signal<Arc<BTreeMap<String, Vec<nanatype_plugins::PluginCommand>>>>,
 }
@@ -183,7 +181,7 @@ impl Stage {
             kind: EntranceKind::None,
             ms: 0,
         };
-        let history = signal(Arc::new(Vec::<HistoryRow>::new()));
+        let history = signal(Arc::new(Vec::<Arc<HistoryRow>>::new()));
         let history_rows = computed(move || history.get());
         let history_index = computed(move || {
             Arc::new(
@@ -191,7 +189,7 @@ impl Stage {
                     .with(|rows| rows.iter().enumerate().map(|(i, r)| (r.key, i)).collect()),
             )
         });
-        let danmaku = signal(Arc::new(Vec::<HistoryRow>::new()));
+        let danmaku = signal(Arc::new(Vec::<Arc<HistoryRow>>::new()));
         let danmaku_rows = computed(move || danmaku.get());
         let danmaku_index = computed(move || {
             Arc::new(
@@ -375,7 +373,11 @@ impl Stage {
     }
 
     /// Return (or lazily create) the per-field reactive signal for `(package, key)`.
-    pub fn plugin_state_signal(&self, package: &str, key: &str) -> Signal<super::scene::BindingValue> {
+    pub fn plugin_state_signal(
+        &self,
+        package: &str,
+        key: &str,
+    ) -> Signal<super::scene::BindingValue> {
         self.plugin_state.with_untracked(|map| {
             let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
             *guard

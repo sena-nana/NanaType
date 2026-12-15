@@ -77,15 +77,15 @@ pub(super) fn key_policy(
     input_keys: Arc<RwLock<InputKeys>>,
 ) -> impl FnMut(&nana_ui::KeyInput) -> bool + Send + 'static {
     move |key| {
-        let (completing, enter_accepts) =
-            if ui.input.completion_at.with_untracked(Option::is_some) {
-                ui.input.completion.with_untracked(|c| {
-                    c.as_ref()
-                        .map_or((false, false), |c| (true, c.enter_accepts()))
-                })
-            } else {
-                (false, false)
-            };
+        let (completing, enter_accepts) = if ui.input.completion_at.with_untracked(Option::is_some)
+        {
+            ui.input.completion.with_untracked(|c| {
+                c.as_ref()
+                    .map_or((false, false), |c| (true, c.enter_accepts()))
+            })
+        } else {
+            (false, false)
+        };
         let action = {
             let keys = input_keys.read().unwrap_or_else(|e| e.into_inner());
             input_key(key, completing, enter_accepts, &keys)

@@ -13,9 +13,7 @@ use nana_ui::runtime::{
     Activate, Button, IconButton, IconGlyph, Stack, Text, TextChanged, TextInput, TextSubmitted,
 };
 use nana_ui_core::ControlSize;
-use nana_ui_core::{
-    AlignSpec, ElevationRole, LengthSpec, RadiusTier, SemanticColorRole,
-};
+use nana_ui_core::{AlignSpec, ElevationRole, LengthSpec, RadiusTier, SemanticColorRole};
 use nanatype_settings::Hotkey;
 
 use super::Ui;

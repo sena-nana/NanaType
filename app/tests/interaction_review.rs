@@ -538,7 +538,7 @@ fn journey_d_expanded_qq_chat_and_script_window() {
         INPUT_SIZE.0 as u32,
         INPUT_SIZE.1 as u32,
         move |ui| {
-            ui.history.set(Arc::new(vec![HistoryRow {
+            ui.history.set(Arc::new(vec![Arc::new(HistoryRow {
                 key: 1,
                 item: HistoryItem {
                     source: SourceId::local(),
@@ -553,7 +553,7 @@ fn journey_d_expanded_qq_chat_and_script_window() {
                     event: None,
                 },
                 reveal: None,
-            }]));
+            })]));
             input::input_window(ui)
         },
     );

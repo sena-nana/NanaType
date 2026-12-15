@@ -379,7 +379,9 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
     let label = sends.label.clone().unwrap_or_default();
     assert!(label.contains(&ui.now_t("dock-phrase-sends")), "{label}");
     assert!(label.contains("Ctrl+1"), "{label}");
-    let plain = keyed(&session, "input-dock-phrase-0").label.unwrap_or_default();
+    let plain = keyed(&session, "input-dock-phrase-0")
+        .label
+        .unwrap_or_default();
     assert!(!plain.contains(&ui.now_t("dock-phrase-sends")), "{plain}");
     assert!(
         take_msgs(&mut session)
@@ -1478,7 +1480,8 @@ fn anchored_popovers_adapt_height_to_content_and_clamp_tall_panels() {
     settle(&mut session);
     let voice_h = keyed(&session, "input-popover-inner").bounds.height;
     assert!(
-        (60.0..=160.0).contains(&voice_h) && voice_h < InputPopupPanel::VoiceOptions.size().1 - 40.0,
+        (60.0..=160.0).contains(&voice_h)
+            && voice_h < InputPopupPanel::VoiceOptions.size().1 - 40.0,
         "VoiceOptions should hug compact content under 240px max_height, got {voice_h}"
     );
 
@@ -1521,9 +1524,7 @@ fn anchored_popovers_adapt_height_to_content_and_clamp_tall_panels() {
     ui_multi.input.popup.set(InputPopupPanel::Character);
     settle(&mut multi_session);
     settle(&mut multi_session);
-    let multi_char_h = keyed(&multi_session, "input-popover-inner")
-        .bounds
-        .height;
+    let multi_char_h = keyed(&multi_session, "input-popover-inner").bounds.height;
     assert!(
         multi_char_h > single_char_h + 40.0
             && multi_char_h <= InputPopupPanel::Character.size().1 + 1.0,
@@ -1580,7 +1581,10 @@ fn input_composer_card_focus_uses_neutral_border() {
         focused_border,
         Some(nana_ui_core::SemanticColorRole::BorderStrong)
     );
-    assert_ne!(focused_border, Some(nana_ui_core::SemanticColorRole::Accent));
+    assert_ne!(
+        focused_border,
+        Some(nana_ui_core::SemanticColorRole::Accent)
+    );
     assert_ne!(
         focused_border,
         Some(nana_ui_core::SemanticColorRole::FocusBorder)

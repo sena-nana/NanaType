@@ -22,10 +22,6 @@ pub use general::{
     QuickPhrase, STICKER_SCALE, TelegramSettings, TextMatchSettings, UI_SCALE, UpdateSettings,
     active_character, character_named,
 };
-pub use interaction::{
-    InteractionSettings, MAX_COUNTDOWN_SECS, MAX_KEYWORDS, MAX_LABEL, MAX_SONG_QUEUE, MAX_TODOS,
-    MAX_VOTE_OPTIONS, TodoItem, split_options,
-};
 pub use hotkeys::{Hotkey, HotkeySettings, InputKey, InputKeys, ProfileHotkey, Refusal};
 pub use integrations::{
     AvatarBridgeSettings, BLIVECHAT_PORT, BilibiliLink, BilibiliSettings, BilibiliSource,
@@ -33,10 +29,13 @@ pub use integrations::{
     CometRooms, CometSettings, Integrations, LAPLACE_URL, LaplaceSettings, NANALIVE_PORT,
     OscSettings, TwitchSettings, WsSettings,
 };
+pub use interaction::{
+    InteractionSettings, MAX_COUNTDOWN_SECS, MAX_KEYWORDS, MAX_LABEL, MAX_SONG_QUEUE, MAX_TODOS,
+    MAX_VOTE_OPTIONS, TodoItem, split_options,
+};
 pub use lyrics::{
-    LyricsInterludeBehavior, LyricsNoLyricsBehavior, LyricsProvider,
-    LyricsRevealMode, LyricsSecondaryLine, LyricsSettings, LyricsSingleLineMode,
-    MAX_LYRICS_BLOCKED_APPS,
+    LyricsInterludeBehavior, LyricsNoLyricsBehavior, LyricsProvider, LyricsRevealMode,
+    LyricsSecondaryLine, LyricsSettings, LyricsSingleLineMode, MAX_LYRICS_BLOCKED_APPS,
 };
 pub use playback::{
     BUILTIN_SOUND_PACK_BUBBLE, BUILTIN_SOUND_PACK_MECHANICAL, ChatFilter,
@@ -50,8 +49,8 @@ pub use skin::{
     CaptureBackground, DEFAULT_SKIN, Lock, MAX_CUSTOM_OVERLAYS, MAX_SCENE_PROFILES,
     MAX_SKIN_PARAMS, NameSide, OUTPUT_MAX_LONG, OUTPUT_MAX_SHORT, OUTPUT_MIN, ObsLink,
     OutputSettings, OverlaySettings, Overlays, PARTNER_SEATS, SKIN_FRAME_RATES, SKIN_PART_SCALE,
-    SceneOverlayConfig, SceneProfile, SkinOverrides, SkinPersonalization, SkinSettings, SpoutOutput,
-    SurfacePersonalization, fit_output_size, partner_output, partner_output_name,
+    SceneOverlayConfig, SceneProfile, SkinOverrides, SkinPersonalization, SkinSettings,
+    SpoutOutput, SurfacePersonalization, fit_output_size, partner_output, partner_output_name,
 };
 
 pub const SETTINGS_SCHEMA: u32 = 14;

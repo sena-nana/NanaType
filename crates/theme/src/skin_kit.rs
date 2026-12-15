@@ -34,14 +34,8 @@ pub const BASE_KIT_SOURCE: &str = "nanatype.base";
 const MAX_IMPORT_DEPTH: usize = 8;
 
 /// Standard variant names supported across Skin Kit components.
-pub const STANDARD_VARIANTS: [&str; 6] = [
-    "default",
-    "muted",
-    "accent",
-    "warning",
-    "danger",
-    "subtle",
-];
+pub const STANDARD_VARIANTS: [&str; 6] =
+    ["default", "muted", "accent", "warning", "danger", "subtle"];
 
 /// Locked set of 14 medium-granularity Skin Kit v1 components.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -357,13 +351,11 @@ impl KitTextSlot {
             return style.clone();
         }
         let role = self.role.as_ref().unwrap_or(&default_role);
-        ds.resolve_text_style(role)
-            .cloned()
-            .unwrap_or_else(|| {
-                ds.resolve_text_style(&default_role)
-                    .cloned()
-                    .unwrap_or_default()
-            })
+        ds.resolve_text_style(role).cloned().unwrap_or_else(|| {
+            ds.resolve_text_style(&default_role)
+                .cloned()
+                .unwrap_or_default()
+        })
     }
 }
 
@@ -541,7 +533,11 @@ impl KitComponentStyle {
         }
         for dec in &self.surface.decor {
             if let Some(image) = &dec.image {
-                out.push(("components.surface.decor.image", image.as_str(), FileKind::Image));
+                out.push((
+                    "components.surface.decor.image",
+                    image.as_str(),
+                    FileKind::Image,
+                ));
             }
         }
         out
@@ -564,7 +560,10 @@ impl KitComponentStyle {
                 refs.push(("components.surface.decor.border_material", m.as_str()));
             }
         }
-        for slot in [&self.heading, &self.body, &self.meta].into_iter().flatten() {
+        for slot in [&self.heading, &self.body, &self.meta]
+            .into_iter()
+            .flatten()
+        {
             if let Some(style) = &slot.style
                 && let Some(m) = &style.material
             {
@@ -575,7 +574,11 @@ impl KitComponentStyle {
     }
 }
 
-fn apply_slot_color(slot: &mut Option<KitTextSlot>, color: Option<ThemeColor>, default_role: TextRole) {
+fn apply_slot_color(
+    slot: &mut Option<KitTextSlot>,
+    color: Option<ThemeColor>,
+    default_role: TextRole,
+) {
     let Some(color) = color else { return };
     match slot {
         Some(existing) => match &mut existing.style {
@@ -632,7 +635,10 @@ pub struct SkinTemplateCompat {
 
 fn standard_variants_for(component: KitComponent) -> BTreeMap<String, KitVariantPatch> {
     let mut map = BTreeMap::new();
-    map.insert(KitVariant::Default.as_str().into(), KitVariantPatch::default());
+    map.insert(
+        KitVariant::Default.as_str().into(),
+        KitVariantPatch::default(),
+    );
     map.insert(
         KitVariant::Muted.as_str().into(),
         if component == KitComponent::NanaProgress {
@@ -1158,7 +1164,10 @@ pub(crate) fn extract_skin_kit_table(
     match Value::Table(kit_tbl).try_into::<SkinKitConfig>() {
         Ok(cfg) => Some(cfg),
         Err(e) => {
-            out.push(SkinDiagnostic::error("skin.kit", e.to_string().trim().to_owned()));
+            out.push(SkinDiagnostic::error(
+                "skin.kit",
+                e.to_string().trim().to_owned(),
+            ));
             None
         }
     }
@@ -1331,8 +1340,7 @@ fn resolve_imports_into(
         return;
     }
 
-    let Some(source_components) =
-        resolve_external_skin_components(source, resolver, visited, out)
+    let Some(source_components) = resolve_external_skin_components(source, resolver, visited, out)
     else {
         return;
     };
@@ -1454,7 +1462,12 @@ pub(crate) fn validate_component_style(
     let prefix = format!("components.{}", component.snake_case_name());
     let surf_prefix = format!("{prefix}.surface");
 
-    if !style.surface.padding.iter().all(|v| in_range(*v, 0.0, 1024.0)) {
+    if !style
+        .surface
+        .padding
+        .iter()
+        .all(|v| in_range(*v, 0.0, 1024.0))
+    {
         out.push(SkinDiagnostic::error(
             format!("{surf_prefix}.padding"),
             "must be 0–1024",
@@ -1628,10 +1641,16 @@ mod tests {
 
         let card = resolve_base_kit_component(&ds, KitComponent::NanaCard);
         for v in STANDARD_VARIANTS {
-            assert!(card.variants.contains_key(v), "missing standard variant {v}");
+            assert!(
+                card.variants.contains_key(v),
+                "missing standard variant {v}"
+            );
         }
         let accent = card.resolve(Some("accent"), Some(KitDensity::Compact));
-        assert_eq!(accent.surface.border_color, ThemeColor::Legacy(ColorRole::Accent));
+        assert_eq!(
+            accent.surface.border_color,
+            ThemeColor::Legacy(ColorRole::Accent)
+        );
         assert_eq!(accent.surface.color, card.surface.color);
         assert_eq!(
             accent.surface.padding,
@@ -1645,15 +1664,25 @@ mod tests {
 
         let badge = resolve_base_kit_component(&ds, KitComponent::NanaBadge);
         let badge_accent = badge.resolve(Some("accent"), None);
-        assert_eq!(badge_accent.surface.color, ThemeColor::Legacy(ColorRole::Accent));
         assert_eq!(
-            badge_accent.body.as_ref().and_then(|s| s.style.as_ref()).map(|st| st.color),
+            badge_accent.surface.color,
+            ThemeColor::Legacy(ColorRole::Accent)
+        );
+        assert_eq!(
+            badge_accent
+                .body
+                .as_ref()
+                .and_then(|s| s.style.as_ref())
+                .map(|st| st.color),
             Some(ThemeColor::TextOnAccent),
         );
 
         let progress = resolve_base_kit_component(&ds, KitComponent::NanaProgress);
         let progress_accent = progress.resolve(Some("accent"), None);
-        assert_ne!(progress_accent.surface.color, ThemeColor::Legacy(ColorRole::Accent));
+        assert_ne!(
+            progress_accent.surface.color,
+            ThemeColor::Legacy(ColorRole::Accent)
+        );
 
         let list_item = resolve_base_kit_component(&ds, KitComponent::NanaListItem);
         assert!(list_item.surface.padding[0] >= list_item.surface.padding[1]);
@@ -1683,32 +1712,45 @@ radius = 22
         assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
         let skin = &loaded.skin;
         assert_eq!(skin.provided_components.len(), 2);
-        assert!(skin.provided_components.contains_key(&KitComponent::NanaCard));
-        assert!(skin.provided_components.contains_key(&KitComponent::NanaBadge));
-        assert!(!skin.provided_components.contains_key(&KitComponent::NanaAlert));
+        assert!(
+            skin.provided_components
+                .contains_key(&KitComponent::NanaCard)
+        );
+        assert!(
+            skin.provided_components
+                .contains_key(&KitComponent::NanaBadge)
+        );
+        assert!(
+            !skin
+                .provided_components
+                .contains_key(&KitComponent::NanaAlert)
+        );
         assert_eq!(
-            skin.provided_components[&KitComponent::NanaCard].surface.radius,
+            skin.provided_components[&KitComponent::NanaCard]
+                .surface
+                .radius,
             22.0
         );
 
-        let ok = check_skin_template_compat(
-            skin,
-            &[KitComponent::NanaCard, KitComponent::NanaBadge],
-        );
+        let ok =
+            check_skin_template_compat(skin, &[KitComponent::NanaCard, KitComponent::NanaBadge]);
         assert!(ok.compatible);
         assert!(ok.missing_components.is_empty());
 
-        let fail = check_skin_template_compat(
-            skin,
-            &[KitComponent::NanaCard, KitComponent::NanaAlert],
-        );
+        let fail =
+            check_skin_template_compat(skin, &[KitComponent::NanaCard, KitComponent::NanaAlert]);
         assert!(!fail.compatible);
         assert_eq!(fail.missing_components, vec![KitComponent::NanaAlert]);
 
         // Standalone manifest preserves [skin.kit] and [components.*].
         let standalone = crate::load::standalone_manifest(skin).unwrap();
         assert!(standalone.get("skin").and_then(|s| s.get("kit")).is_some());
-        assert!(standalone.get("components").and_then(|c| c.get("nana_card")).is_some());
+        assert!(
+            standalone
+                .get("components")
+                .and_then(|c| c.get("nana_card"))
+                .is_some()
+        );
     }
 
     #[test]
@@ -1832,11 +1874,23 @@ import = ["nana_badge"]
         let loaded = load(child_files, SkinOrigin::Builtin, &resolver, "0.1.0").unwrap();
         let skin = &loaded.skin;
 
-        assert!(skin.provided_components.contains_key(&KitComponent::NanaCard));
-        assert!(skin.provided_components.contains_key(&KitComponent::NanaBadge));
-        assert!(!skin.provided_components.contains_key(&KitComponent::NanaDialogue));
+        assert!(
+            skin.provided_components
+                .contains_key(&KitComponent::NanaCard)
+        );
+        assert!(
+            skin.provided_components
+                .contains_key(&KitComponent::NanaBadge)
+        );
+        assert!(
+            !skin
+                .provided_components
+                .contains_key(&KitComponent::NanaDialogue)
+        );
         assert_eq!(
-            skin.provided_components[&KitComponent::NanaCard].surface.radius,
+            skin.provided_components[&KitComponent::NanaCard]
+                .surface
+                .radius,
             18.0
         );
     }
@@ -1894,7 +1948,9 @@ import = ["nana_card"]
         )
         .unwrap();
         assert_eq!(
-            loaded.skin.provided_components[&KitComponent::NanaAlert].surface.radius,
+            loaded.skin.provided_components[&KitComponent::NanaAlert]
+                .surface
+                .radius,
             14.0
         );
 
@@ -1938,10 +1994,14 @@ import = ["nana_card"]
 
         // Superset with extra param and extra enum option succeeds.
         let mut ok_override = base.clone();
-        ok_override.get_mut("mode").unwrap().options.push(EnumOption {
-            id: "ultra".into(),
-            ..Default::default()
-        });
+        ok_override
+            .get_mut("mode")
+            .unwrap()
+            .options
+            .push(EnumOption {
+                id: "ultra".into(),
+                ..Default::default()
+            });
         ok_override.insert(
             "accent_glow".into(),
             ParamSpec {

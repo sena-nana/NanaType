@@ -1347,47 +1347,80 @@ impl App {
 
     // ---- live chat ----------------------------------------------------------
 
-    fn chat_message(&mut self, message: Arc<ChatMessage>) {
-        let epoch = match message.platform {
-            crate::chat::Platform::Blivechat => self
-                .integrations
-                .blive
-                .epoch(crate::ui::BliveFeedKind::Blivechat),
-            crate::chat::Platform::Laplace => self
-                .integrations
-                .blive
-                .epoch(crate::ui::BliveFeedKind::Laplace),
-            crate::chat::Platform::Comet => self
-                .integrations
-                .blive
-                .epoch(crate::ui::BliveFeedKind::Comet),
-            crate::chat::Platform::Twitch => self.integrations.twitch.epoch(),
-        };
-        if message.epoch != 0 && message.epoch != epoch {
+    pub(super) fn chat_messages(&mut self, messages: Vec<Arc<ChatMessage>>) {
+        let mut active = Vec::with_capacity(messages.len());
+        let mut assets = Vec::new();
+        let mut external_items = Vec::new();
+        let mut external_msgs = Vec::new();
+        let locale = self.ui.locale.get_untracked();
+        let filter = self.settings.history.chat.filter.clone();
+
+        for message in messages {
+            let epoch = match message.platform {
+                crate::chat::Platform::Blivechat => self
+                    .integrations
+                    .blive
+                    .epoch(crate::ui::BliveFeedKind::Blivechat),
+                crate::chat::Platform::Laplace => self
+                    .integrations
+                    .blive
+                    .epoch(crate::ui::BliveFeedKind::Laplace),
+                crate::chat::Platform::Comet => self
+                    .integrations
+                    .blive
+                    .epoch(crate::ui::BliveFeedKind::Comet),
+                crate::chat::Platform::Twitch => self.integrations.twitch.epoch(),
+            };
+            if message.epoch != 0 && message.epoch != epoch {
+                continue;
+            }
+            let include = !self.session.live_chat.echo(&message);
+            assets.extend(media::message_assets(&message));
+            if include && message.passes(&filter) {
+                let item = message.history_item(locale);
+                self.tts_chat(&item.doc);
+                external_items.push(item);
+                external_msgs.push(Arc::clone(&message));
+            }
+            active.push((message, include));
+        }
+        if active.is_empty() {
             return;
         }
-        let include = !self.session.live_chat.echo(&message);
-        self.ensure_urls(media::message_assets(&message));
-        let history = &self.settings.history.chat;
-        if include && message.passes(&history.filter) {
-            let locale = self.ui.locale.get_untracked();
-            let item = message.history_item(locale);
-            self.tts_chat(&item.doc);
-            self.run(Cmd::External(item.clone()));
-            self.live_record_row(&message);
+        self.ensure_urls(assets);
+        if !external_items.is_empty() {
+            match chat::handle_command(
+                &mut self.session.core,
+                Cmd::ExternalBatch(external_items),
+                self.draft.policy,
+                clock::now_ms(),
+            ) {
+                Ok(fx) => {
+                    debug_assert_eq!(fx.pushed_external_rows.len(), external_msgs.len());
+                    for (&row_key, msg) in fx.pushed_external_rows.iter().zip(&external_msgs) {
+                        self.session.live_chat.record(row_key, msg);
+                    }
+                    self.apply_effects(fx);
+                }
+                Err(()) => {
+                    self.notice(self.ui.now_t("chat-images-unavailable"), true);
+                }
+            }
         }
-        let avatar = message.user.avatar.as_ref().and_then(|a| {
-            self.ui
-                .asset_urls
-                .with_untracked(|urls| urls.get(&a.to_string()).cloned())
-        });
         let now = crate::clock::unix_of(crate::clock::now_ms());
-        self.session.chat_scene.push(&message, avatar, now, include);
-        self.publish_chat_scene();
-        self.session.chat.push_back(message);
-        while self.session.chat.len() > CHAT_CAP {
-            self.session.chat.pop_front();
+        for (message, include) in active {
+            let avatar = message.user.avatar.as_ref().and_then(|a| {
+                self.ui
+                    .asset_urls
+                    .with_untracked(|urls| urls.get(&a.to_string()).cloned())
+            });
+            self.session.chat_scene.push(&message, avatar, now, include);
+            self.session.chat.push_back(message);
+            while self.session.chat.len() > CHAT_CAP {
+                self.session.chat.pop_front();
+            }
         }
+        self.publish_chat_scene();
         self.publish_chat();
     }
 
@@ -1402,7 +1435,11 @@ impl App {
         use crate::msg::InteractMsg as M;
         let now = crate::clock::unix_of(crate::clock::now_ms());
         let cfg = &self.settings.interaction;
-        let (title, options, secs) = (cfg.vote_title.clone(), cfg.vote_option_list(), cfg.vote_secs);
+        let (title, options, secs) = (
+            cfg.vote_title.clone(),
+            cfg.vote_option_list(),
+            cfg.vote_secs,
+        );
         let msg = match msg {
             M::ToggleVote if self.session.chat_scene.vote_open() => M::EndVote,
             M::ToggleVote => M::StartVote,
@@ -1467,7 +1504,10 @@ impl App {
             })
             .collect();
         let (label, value) = (cfg.counter_label.clone(), cfg.counter_value);
-        let (cd_label, cd_ms) = (cfg.countdown_label.clone(), u64::from(cfg.countdown_secs) * 1000);
+        let (cd_label, cd_ms) = (
+            cfg.countdown_label.clone(),
+            u64::from(cfg.countdown_secs) * 1000,
+        );
         let tracker = &mut self.session.chat_scene;
         tracker.interact(|i| {
             i.config = next;

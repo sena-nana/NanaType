@@ -175,7 +175,10 @@ pub(crate) fn find_script_block(source: &str) -> Result<Option<ScriptBlockSpan>,
 ///
 /// Rejects untranspiled TypeScript (`lang="ts"` / `lang="tsx"` / `lang="typescript"`),
 /// non-`setup` scripts, non-`scoped` styles, duplicate blocks, and unclosed tags.
-pub fn parse_sfc(file: &str, source: &str) -> Result<(SfcDocument, SourceMap), Vec<SkinDiagnostic>> {
+pub fn parse_sfc(
+    file: &str,
+    source: &str,
+) -> Result<(SfcDocument, SourceMap), Vec<SkinDiagnostic>> {
     let map = SourceMap::new(file, source);
     let mut diags = Vec::new();
 
@@ -262,12 +265,7 @@ pub fn parse_sfc(file: &str, source: &str) -> Result<(SfcDocument, SourceMap), V
             "style" => match find_raw_block_close(source, open_end, "style", false) {
                 Some(pair) => pair,
                 None => {
-                    diags.push(map.error(
-                        source,
-                        tag_offset,
-                        "style",
-                        "unclosed `<style>` block",
-                    ));
+                    diags.push(map.error(source, tag_offset, "style", "unclosed `<style>` block"));
                     break;
                 }
             },
@@ -411,7 +409,9 @@ fn parse_open_tag(source: &str, start: usize) -> Option<(String, Vec<SfcAttr>, u
         return None;
     }
     let name_start = i;
-    while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'-' || bytes[i] == b'_') {
+    while i < bytes.len()
+        && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'-' || bytes[i] == b'_')
+    {
         i += 1;
     }
     if i == name_start {

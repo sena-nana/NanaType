@@ -730,7 +730,10 @@ impl Surface {
             ..Self::default()
         };
         if let Some(url) = frame_url {
-            surface.gradient = Some(BackgroundImage::url_with_fit(url, BackgroundImageFit::Stretch));
+            surface.gradient = Some(BackgroundImage::url_with_fit(
+                url,
+                BackgroundImageFit::Stretch,
+            ));
         }
         surface
     }
@@ -966,6 +969,7 @@ pub fn calc(percent: f32, px: f32) -> LengthSpec {
 }
 
 /// Apply a universal [`DesignSystem`] [`TextStyleSpec`] onto a [`LayoutStyle`].
+#[allow(clippy::too_many_arguments)]
 pub fn apply_text_style(
     l: &mut LayoutStyle,
     skin: &Skin,

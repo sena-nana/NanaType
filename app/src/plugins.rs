@@ -97,10 +97,9 @@ pub fn review(registry: &SkinRegistry, id: &str) -> Result<ActivationReview, Str
         if !path.starts_with("templates/") || !path.ends_with(".vue") {
             continue;
         }
-        let text = std::str::from_utf8(bytes)
-            .map_err(|e| format!("{path}: invalid UTF-8: {e}"))?;
-        let compiled = compile_sfc_with_policy(path, text, ScriptPolicy::AllowRuntime)
-            .map_err(|diags| {
+        let text = std::str::from_utf8(bytes).map_err(|e| format!("{path}: invalid UTF-8: {e}"))?;
+        let compiled =
+            compile_sfc_with_policy(path, text, ScriptPolicy::AllowRuntime).map_err(|diags| {
                 diags
                     .into_iter()
                     .map(|d| d.message)
@@ -272,9 +271,10 @@ fn plugin_binding_to_scene(value: &PluginBindingValue) -> crate::ui::scene::Bind
 
 fn apply_plugin_update(id: &str, update: &PluginUpdate, ui: Ui) {
     for (key, value) in &update.state_diff {
-        let bv = value
-            .as_ref()
-            .map_or(crate::ui::scene::BindingValue::None, plugin_binding_to_scene);
+        let bv = value.as_ref().map_or(
+            crate::ui::scene::BindingValue::None,
+            plugin_binding_to_scene,
+        );
         ui.set_plugin_state(id, key, bv);
     }
     for canvas in &update.canvases {
@@ -492,9 +492,9 @@ impl Manager {
         let mut spec = PluginSpec::new(reviewed.id.clone(), reviewed.source.clone());
         spec.memory_limit_bytes = reviewed.memory_limit_bytes;
         spec.snapshots = initial_snapshots(&reviewed.data);
-        let generation =
-            self.host
-                .load_plugin(spec, data_answer(reviewed.data.clone()), post)?;
+        let generation = self
+            .host
+            .load_plugin(spec, data_answer(reviewed.data.clone()), post)?;
         self.running.insert(
             reviewed.id.clone(),
             Running {

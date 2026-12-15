@@ -12,10 +12,10 @@ pub mod windows;
 
 pub use compat::{
     GlobalSkinCompatKey, PackageDiagSeverity, PackageDiagnostic, TemplateCompatIssue,
-    check_global_skin_compat_for_ui, check_package_diagnostics,
-    check_skin_against_active_overlays, check_skin_for_template_id, check_skin_own_templates,
-    check_skin_template, format_compat_issues, format_compat_reason, format_compat_short,
-    format_skin_diagnostics, global_skin_compat_key, missing_component_names,
+    check_global_skin_compat_for_ui, check_package_diagnostics, check_skin_against_active_overlays,
+    check_skin_for_template_id, check_skin_own_templates, check_skin_template,
+    format_compat_issues, format_compat_reason, format_compat_short, format_skin_diagnostics,
+    global_skin_compat_key, missing_component_names,
 };
 
 pub use context::{
@@ -30,8 +30,8 @@ pub use kit::{
     SKIN_KIT_VERSION, STANDARD_VARIANTS, apply_kit_layout_safety, render_kit_component,
 };
 pub use live::{ChatSceneState, ChatSceneTracker, ClockSceneState};
-pub use renderer::{SceneInput, render_scene, select_responsive_root};
 pub(crate) use renderer::apply_node_layout;
+pub use renderer::{SceneInput, render_scene, select_responsive_root};
 pub use windows::{
     custom_overlay_window, danmaku_window, display_window, history_window, lyrics_window,
 };

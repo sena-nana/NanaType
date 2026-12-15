@@ -203,7 +203,9 @@ impl GlobalAction {
             Self::ToggleVote => Msg::Interact(InteractMsg::ToggleVote),
             Self::NextSong => Msg::Interact(InteractMsg::NextSong),
             Self::ToggleCountdown => Msg::Interact(InteractMsg::ToggleCountdown),
-            Self::CounterUp => Msg::Edit(Box::new(|s: &mut Settings| s.interaction.bump_counter(1))),
+            Self::CounterUp => {
+                Msg::Edit(Box::new(|s: &mut Settings| s.interaction.bump_counter(1)))
+            }
             Self::CounterDown => {
                 Msg::Edit(Box::new(|s: &mut Settings| s.interaction.bump_counter(-1)))
             }
@@ -821,6 +823,8 @@ pub enum StickerMsg {
 pub enum ChatMsg {
     /// A chat message with stable references; pictures may still be loading.
     Message(std::sync::Arc<crate::chat::ChatMessage>),
+    /// A burst of chat messages coalesced on the ingest worker.
+    Batch(Vec<std::sync::Arc<crate::chat::ChatMessage>>),
     /// A referenced picture is now in the local cache. Never adds messages.
     AssetReady(nanatype_model::AssetRef),
     /// Quote the message when `reply` is true; otherwise insert its author

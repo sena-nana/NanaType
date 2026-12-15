@@ -173,18 +173,16 @@ impl TimelineTracker {
         if track_changed {
             self.stale_same_pos_updates = 0;
             self.last_same_pos_update_wall = None;
-            let (anchor_position_ms, anchor_wall_ms) = if same_app
-                && prev_raw == Some(next_raw)
-                && next_raw.updated_wall_ms.is_some()
-            {
-                // Previous track's TimelineProperties carried over verbatim on track change.
-                (0, now_wall)
-            } else {
-                (
-                    session.position_ms,
-                    session.timeline_updated_wall_ms.unwrap_or(now_wall),
-                )
-            };
+            let (anchor_position_ms, anchor_wall_ms) =
+                if same_app && prev_raw == Some(next_raw) && next_raw.updated_wall_ms.is_some() {
+                    // Previous track's TimelineProperties carried over verbatim on track change.
+                    (0, now_wall)
+                } else {
+                    (
+                        session.position_ms,
+                        session.timeline_updated_wall_ms.unwrap_or(now_wall),
+                    )
+                };
             return TimelineAnchor {
                 status: session.status,
                 anchor_position_ms,
@@ -211,7 +209,8 @@ impl TimelineTracker {
         if prev.status != session.status {
             self.stale_same_pos_updates = 0;
             self.last_same_pos_update_wall = None;
-            let has_fresh_ts = session.timeline_updated_wall_ms.is_some() && prev_raw != Some(next_raw);
+            let has_fresh_ts =
+                session.timeline_updated_wall_ms.is_some() && prev_raw != Some(next_raw);
             let (anchor_position_ms, anchor_wall_ms) = match session.status {
                 PlaybackState::Stopped => (
                     session.position_ms,
@@ -219,14 +218,20 @@ impl TimelineTracker {
                 ),
                 PlaybackState::Paused => {
                     if has_fresh_ts {
-                        (session.position_ms, session.timeline_updated_wall_ms.unwrap())
+                        (
+                            session.position_ms,
+                            session.timeline_updated_wall_ms.unwrap(),
+                        )
                     } else {
                         (prev.position_at(now_wall), now_wall)
                     }
                 }
                 PlaybackState::Playing => {
                     if has_fresh_ts {
-                        (session.position_ms, session.timeline_updated_wall_ms.unwrap())
+                        (
+                            session.position_ms,
+                            session.timeline_updated_wall_ms.unwrap(),
+                        )
                     } else if prev.status == PlaybackState::Stopped {
                         (session.position_ms, now_wall)
                     } else {
@@ -682,13 +687,10 @@ fn poll_once(
     state.snapshot.active_app_name = Some(session.app_name.clone());
     state.snapshot.track = (!session.track.is_empty()).then(|| session.track.clone());
     state.snapshot.track_key = next_key;
-    state.snapshot.timeline = state.timeline_tracker.update(
-        &prev_timeline,
-        session,
-        now_wall,
-        track_changed,
-        same_app,
-    );
+    state.snapshot.timeline =
+        state
+            .timeline_tracker
+            .update(&prev_timeline, session, now_wall, track_changed, same_app);
 
     if track_changed {
         state.snapshot.artwork = session.artwork.clone();
@@ -808,7 +810,14 @@ mod tests {
     fn missing_last_updated_time_and_static_zero_position_extrapolate_without_reset() {
         let mut tracker = TimelineTracker::default();
         let t0 = 1_700_000_000_000u64;
-        let s0 = mk_session("cloudmusic.exe", "Song", PlaybackState::Playing, 0, None, 1.0);
+        let s0 = mk_session(
+            "cloudmusic.exe",
+            "Song",
+            PlaybackState::Playing,
+            0,
+            None,
+            1.0,
+        );
         let initial_anchor = tracker.update(&TimelineAnchor::default(), &s0, t0, true, false);
         assert_eq!(initial_anchor.anchor_position_ms, 0);
         assert_eq!(initial_anchor.anchor_wall_ms, t0);
@@ -839,12 +848,26 @@ mod tests {
     fn pause_and_resume_with_missing_timestamp_preserve_extrapolated_position() {
         let mut tracker = TimelineTracker::default();
         let t0 = 1_700_000_000_000u64;
-        let s0 = mk_session("cloudmusic.exe", "Song", PlaybackState::Playing, 0, None, 1.0);
+        let s0 = mk_session(
+            "cloudmusic.exe",
+            "Song",
+            PlaybackState::Playing,
+            0,
+            None,
+            1.0,
+        );
         let mut current = tracker.update(&TimelineAnchor::default(), &s0, t0, true, false);
 
         // Pause at +30s while SMTC still reports position_ms = 0, timestamp = None.
         let t_pause = t0 + 30_000;
-        let s_pause = mk_session("cloudmusic.exe", "Song", PlaybackState::Paused, 0, None, 1.0);
+        let s_pause = mk_session(
+            "cloudmusic.exe",
+            "Song",
+            PlaybackState::Paused,
+            0,
+            None,
+            1.0,
+        );
         current = tracker.update(&current, &s_pause, t_pause, false, true);
         assert_eq!(current.status, PlaybackState::Paused);
         assert_eq!(current.anchor_position_ms, 30_000);
@@ -852,7 +875,14 @@ mod tests {
 
         // Resume at +40s; position must continue from 30s, not jump back to 0.
         let t_resume = t_pause + 10_000;
-        let s_resume = mk_session("cloudmusic.exe", "Song", PlaybackState::Playing, 0, None, 1.0);
+        let s_resume = mk_session(
+            "cloudmusic.exe",
+            "Song",
+            PlaybackState::Playing,
+            0,
+            None,
+            1.0,
+        );
         current = tracker.update(&current, &s_resume, t_resume, false, true);
         assert_eq!(current.status, PlaybackState::Playing);
         assert_eq!(current.anchor_position_ms, 30_000);

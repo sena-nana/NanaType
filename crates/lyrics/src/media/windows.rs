@@ -246,10 +246,7 @@ mod tests {
         let now = 1_700_000_000_000u64;
 
         assert_eq!(parse_smtc_last_updated_ms(0, now), None);
-        assert_eq!(
-            parse_smtc_last_updated_ms(WINDOWS_TO_UNIX_TICKS, now),
-            None
-        );
+        assert_eq!(parse_smtc_last_updated_ms(WINDOWS_TO_UNIX_TICKS, now), None);
 
         let valid_past = now - 12_000;
         assert_eq!(

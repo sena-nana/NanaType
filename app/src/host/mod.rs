@@ -247,8 +247,7 @@ fn custom_frame_policy(ui: crate::ui::Ui, now: u64) -> FramePolicy {
     let lyr = dialogue::frame_demand(ui.lyrics_display(), now);
     let media_playing = ui.media_scene.with_untracked(|m| m.playing);
     // A marquee moves by the clock, so it needs one every frame.
-    let marquee = crate::ui::scene::renderer::marquees_live()
-        && !ui.reduced_motion.get_untracked();
+    let marquee = crate::ui::scene::renderer::marquees_live() && !ui.reduced_motion.get_untracked();
     let tick_clock = disp.tick_clock || lyr.tick_clock || media_playing || marquee;
     let render_only = disp.render_only || lyr.render_only;
     let next_at = match (disp.next_at, lyr.next_at) {
@@ -370,11 +369,14 @@ impl Host {
         let doc_id = DocumentId::new(id.0 + 1).ok_or("document id")?;
         let mut doc = RuntimeDocument::new(doc_id);
         let ui = self.app.ui;
-        self.theme_env.init_output_window_theme(id, &mut doc, &self.app);
+        self.theme_env
+            .init_output_window_theme(id, &mut doc, &self.app);
         let context = doc.context_mut();
         crate::apply_locale(context, ui.locale.get_untracked());
         context
-            .mount_view_root(doc_id, move || crate::ui::scene::custom_overlay_window(ui, custom_id))
+            .mount_view_root(doc_id, move || {
+                crate::ui::scene::custom_overlay_window(ui, custom_id)
+            })
             .map_err(|e| e.to_string())?;
         self.theme_env.invalidate_doc_env(id);
         self.docs.insert(id, doc);
@@ -703,18 +705,23 @@ impl RuntimeProgram for Host {
                     } else if kind == WindowKind::Quick {
                         post_native_handle(handle, &self.app.ctx, Msg::QuickHwnd);
                     }
-                } else if let Some(custom_id) =
-                    self.app.shell.windows.custom_id_for_window(id).map(str::to_owned)
+                } else if let Some(custom_id) = self
+                    .app
+                    .shell
+                    .windows
+                    .custom_id_for_window(id)
+                    .map(str::to_owned)
                 {
                     let handle = context.window();
                     self.app.shell.windows.custom_ready(&custom_id, handle);
-                    self.app.shell.commands.push(
-                        WindowCommand::SetNativeWindowControlsVisible {
+                    self.app
+                        .shell
+                        .commands
+                        .push(WindowCommand::SetNativeWindowControlsVisible {
                             id,
                             visible: false,
                             duration: std::time::Duration::ZERO,
-                        },
-                    );
+                        });
                     self.app
                         .shell
                         .windows
@@ -744,8 +751,12 @@ impl RuntimeProgram for Host {
                         self.app.schedule_geometry_save();
                         return RuntimeProgramUpdate::default();
                     }
-                } else if let Some(custom_id) =
-                    self.app.shell.windows.custom_id_for_window(id).map(str::to_owned)
+                } else if let Some(custom_id) = self
+                    .app
+                    .shell
+                    .windows
+                    .custom_id_for_window(id)
+                    .map(str::to_owned)
                 {
                     let (w, h) = geometry.logical_size;
                     let prev_size = self
@@ -762,8 +773,8 @@ impl RuntimeProgram for Host {
                         let map = Arc::make_mut(sizes);
                         map.insert(custom_id.clone(), [w, h]);
                     });
-                    let size_changed =
-                        prev_size.is_some_and(|(pw, ph)| (pw - w).abs() > 1.0 || (ph - h).abs() > 1.0);
+                    let size_changed = prev_size
+                        .is_some_and(|(pw, ph)| (pw - w).abs() > 1.0 || (ph - h).abs() > 1.0);
                     if size_changed {
                         self.app.edit(|s| {
                             if let Some(cfg) =
@@ -785,8 +796,12 @@ impl RuntimeProgram for Host {
                     .update_minimized(id, geometry.physical_size);
                 if let Some(kind) = WindowKind::from_id(id) {
                     viewport_sync::record_overlay_move_or_resize(&mut self.app, kind, geometry);
-                } else if let Some(custom_id) =
-                    self.app.shell.windows.custom_id_for_window(id).map(str::to_owned)
+                } else if let Some(custom_id) = self
+                    .app
+                    .shell
+                    .windows
+                    .custom_id_for_window(id)
+                    .map(str::to_owned)
                 {
                     let (w, h) = geometry.logical_size;
                     self.app
@@ -798,8 +813,7 @@ impl RuntimeProgram for Host {
                         map.insert(custom_id.clone(), [w, h]);
                     });
                     self.app.edit(|s| {
-                        if let Some(cfg) =
-                            s.overlays.custom.iter_mut().find(|c| c.id == custom_id)
+                        if let Some(cfg) = s.overlays.custom.iter_mut().find(|c| c.id == custom_id)
                             && cfg.overlay.lock != nanatype_settings::Lock::Locked
                         {
                             cfg.overlay.size = Some([w, h]);
@@ -811,8 +825,12 @@ impl RuntimeProgram for Host {
                 self.sticker_gate.set_visibility(id, hidden);
             }
             WindowEvent::CloseRequested { id } => {
-                if let Some(custom_id) =
-                    self.app.shell.windows.custom_id_for_window(id).map(str::to_owned)
+                if let Some(custom_id) = self
+                    .app
+                    .shell
+                    .windows
+                    .custom_id_for_window(id)
+                    .map(str::to_owned)
                 {
                     self.app.edit(|s| {
                         if let Some(cfg) = s.overlays.custom.iter_mut().find(|c| c.id == custom_id)
@@ -951,8 +969,12 @@ impl RuntimeProgram for Host {
                 self.app.shell.commands.push(command);
                 return Ok(self.finish());
             }
-        } else if let Some(custom_id) =
-            self.app.shell.windows.custom_id_for_window(id).map(str::to_owned)
+        } else if let Some(custom_id) = self
+            .app
+            .shell
+            .windows
+            .custom_id_for_window(id)
+            .map(str::to_owned)
             && let Some(lock) = self
                 .app
                 .settings
@@ -976,9 +998,7 @@ impl RuntimeProgram for Host {
                     .windows
                     .custom_moved(&custom_id, Some(position), size);
                 self.app.edit(|s| {
-                    if let Some(cfg) =
-                        s.overlays.custom.iter_mut().find(|c| c.id == custom_id)
-                    {
+                    if let Some(cfg) = s.overlays.custom.iter_mut().find(|c| c.id == custom_id) {
                         cfg.overlay.size = Some([size.0, size.1]);
                     }
                 });
@@ -1169,18 +1189,17 @@ impl RuntimeProgram for Host {
         }
         // Keep drawing Settings until a pending jump to a setting has landed.
         if WindowKind::from_id(id) == Some(WindowKind::Settings)
-            && self.app.ui.settings_ui.reveal.with_untracked(Option::is_some)
+            && self
+                .app
+                .ui
+                .settings_ui
+                .reveal
+                .with_untracked(Option::is_some)
         {
             return FrameDemand::At(Instant::now());
         }
         let kind = WindowKind::from_id(id);
-        let is_custom = kind.is_none()
-            && self
-                .app
-                .shell
-                .windows
-                .custom_id_for_window(id)
-                .is_some();
+        let is_custom = kind.is_none() && self.app.shell.windows.custom_id_for_window(id).is_some();
         let follow = if kind == Some(WindowKind::Lyrics) {
             &self.viewport.lyrics_follow
         } else {
@@ -1284,13 +1303,7 @@ impl RuntimeProgram for Host {
             _ => {}
         }
         let kind = WindowKind::from_id(id);
-        let is_custom = kind.is_none()
-            && self
-                .app
-                .shell
-                .windows
-                .custom_id_for_window(id)
-                .is_some();
+        let is_custom = kind.is_none() && self.app.shell.windows.custom_id_for_window(id).is_some();
         let follow = if kind == Some(WindowKind::Lyrics) {
             &self.viewport.lyrics_follow
         } else {
@@ -1488,7 +1501,10 @@ mod tests {
         ));
         assert!(matches!(
             input_key(&key("Tab", plain), true, false, &keys),
-            Some((Msg::Editor(EditorMsg::Complete(Complete::Accept(None))), true))
+            Some((
+                Msg::Editor(EditorMsg::Complete(Complete::Accept(None))),
+                true
+            ))
         ));
     }
 
@@ -1625,32 +1641,33 @@ mod tests {
             crate::i18n::Locale::ZhCn,
         );
         let doc = nanatype_model::Document::plain("hi");
-        ui.history.set(Arc::new(vec![nanatype_core::HistoryRow {
-            key: 1,
-            item: nanatype_model::HistoryItem {
-                source: nanatype_model::SourceId::local(),
-                kind: nanatype_model::SourceKind::Typewriter,
-                line: None,
-                author: "Nana".into(),
-                avatar: None,
-                doc,
-                at: 0,
-                uid: None,
-                reply: None,
-                event: None,
-            },
-            reveal: Some(nanatype_core::Reveal {
-                visible_from: 0,
-                shown: 0,
-                segment: Some(nanatype_core::SegmentReveal {
-                    origin_ms: now,
-                    start: 0,
-                    reveal_ms: Arc::from([0, 100]),
+        ui.history
+            .set(Arc::new(vec![Arc::new(nanatype_core::HistoryRow {
+                key: 1,
+                item: nanatype_model::HistoryItem {
+                    source: nanatype_model::SourceId::local(),
+                    kind: nanatype_model::SourceKind::Typewriter,
+                    line: None,
+                    author: "Nana".into(),
+                    avatar: None,
+                    doc,
+                    at: 0,
+                    uid: None,
+                    reply: None,
+                    event: None,
+                },
+                reveal: Some(nanatype_core::Reveal {
+                    visible_from: 0,
+                    shown: 0,
+                    segment: Some(nanatype_core::SegmentReveal {
+                        origin_ms: now,
+                        start: 0,
+                        reveal_ms: Arc::from([0, 100]),
+                    }),
+                    unit_times: None,
+                    hidden_from: 2,
                 }),
-                unit_times: None,
-                hidden_from: 2,
-            }),
-        }]));
+            })]));
         let follow = overflow::Follow::default();
         let pager = overflow::Pager::default();
         let live = frame_policy(ui, Some(WindowKind::History), now, &follow, &pager);
@@ -1763,22 +1780,23 @@ mod tests {
         ui.settings.set(Arc::new(settings));
         let unix_now = crate::clock::unix_of(now);
         let doc = nanatype_model::Document::plain("danmaku");
-        ui.danmaku.set(Arc::new(vec![nanatype_core::HistoryRow {
-            key: 1,
-            item: nanatype_model::HistoryItem {
-                source: nanatype_model::SourceId::local(),
-                kind: nanatype_model::SourceKind::Chat,
-                line: None,
-                author: "Viewer".into(),
-                avatar: None,
-                doc,
-                at: unix_now,
-                uid: None,
-                reply: None,
-                event: None,
-            },
-            reveal: None,
-        }]));
+        ui.danmaku
+            .set(Arc::new(vec![Arc::new(nanatype_core::HistoryRow {
+                key: 1,
+                item: nanatype_model::HistoryItem {
+                    source: nanatype_model::SourceId::local(),
+                    kind: nanatype_model::SourceKind::Chat,
+                    line: None,
+                    author: "Viewer".into(),
+                    avatar: None,
+                    doc,
+                    at: unix_now,
+                    uid: None,
+                    reply: None,
+                    event: None,
+                },
+                reveal: None,
+            })]));
         let scheduled = frame_policy(ui, Some(WindowKind::Danmaku), now, &follow, &pager);
         assert!(matches!(scheduled.demand, FrameDemand::At(_)));
         let fading = frame_policy(ui, Some(WindowKind::Danmaku), now + 5_100, &follow, &pager);

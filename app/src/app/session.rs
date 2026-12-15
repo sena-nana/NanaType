@@ -167,6 +167,7 @@ impl super::App {
         }
         self.script_before(&cmd);
         let is_send = matches!(cmd, Cmd::Send);
+        let is_send_markup = matches!(cmd, Cmd::SendMarkup(_));
         // Read before sending empties the editor.
         let script_line = if is_send {
             self.script_line_in_editor()
@@ -176,7 +177,7 @@ impl super::App {
         let sent_plain = is_send.then(|| self.session.core.draft().plain_text());
         let fx = match super::chat::handle_command(
             &mut self.session.core,
-            cmd.clone(),
+            cmd,
             self.draft.policy,
             crate::clock::now_ms(),
         ) {
@@ -198,7 +199,7 @@ impl super::App {
         if is_send && !sent {
             self.speech_user_edit();
         }
-        if (sent || (matches!(cmd, Cmd::SendMarkup(_)) && sent_line))
+        if (sent || (is_send_markup && sent_line))
             && !self.settings.overlays.display.visible
             && !self.settings.output.display.enabled
         {
@@ -312,6 +313,9 @@ impl super::App {
             .status
             .playback
             .set_if_changed(self.session.core.playback_status());
+        if !fx.retired_rows.is_empty() {
+            self.session.live_chat.retire_rows(&fx.retired_rows);
+        }
         if fx.history_changed || fx.danmaku_changed {
             self.archive_rows();
         }

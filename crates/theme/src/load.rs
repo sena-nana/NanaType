@@ -497,7 +497,9 @@ fn check_design_system_unknown_keys(ds: &Table, out: &mut Vec<SkinDiagnostic>) {
         "material",
         "opacity",
     ];
-    const SURFACES_KEYS: &[&str] = &["primary", "card", "pill", "panel", "track", "fill", "custom"];
+    const SURFACES_KEYS: &[&str] = &[
+        "primary", "card", "pill", "panel", "track", "fill", "custom",
+    ];
     const SURFACE_SPEC_KEYS: &[&str] = &[
         "color",
         "border_color",
@@ -603,12 +605,7 @@ fn unknown_keys(raw: &Table, known: &Table, prefix: &str, out: &mut Vec<SkinDiag
         } else {
             format!("{prefix}.{key}")
         };
-        if prefix.is_empty()
-            && matches!(
-                key.as_str(),
-                "design_system" | "skin" | "components"
-            )
-        {
+        if prefix.is_empty() && matches!(key.as_str(), "design_system" | "skin" | "components") {
             // Schema 4 `design_system`, `skin`, and `components` are parsed and
             // validated directly into typed IR structs; skipping table-diff avoids
             // false-positive warnings on optional fields.
@@ -789,7 +786,9 @@ fn load_impl(
                 deep_merge(&mut merged_ds, &ds_table);
                 match Value::Table(merged_ds).try_into() {
                     Ok(ds) => skin.design_system = Some(ds),
-                    Err(e) => diagnostics.push(SkinDiagnostic::error("design_system", e.to_string())),
+                    Err(e) => {
+                        diagnostics.push(SkinDiagnostic::error("design_system", e.to_string()))
+                    }
                 }
             }
             _ => diagnostics.push(SkinDiagnostic::error(
@@ -853,7 +852,10 @@ pub(crate) fn validate_values(skin: &Skin, app_version: &str, out: &mut Vec<Skin
     if meta.schema != SKIN_SCHEMA {
         out.push(SkinDiagnostic::error(
             "meta.schema",
-            format!("schema {} is unsupported by this app ({SKIN_SCHEMA})", meta.schema),
+            format!(
+                "schema {} is unsupported by this app ({SKIN_SCHEMA})",
+                meta.schema
+            ),
         ));
     }
     if !crate::package::valid_id(&meta.id) {

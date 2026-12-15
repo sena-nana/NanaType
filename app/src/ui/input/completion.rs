@@ -329,7 +329,11 @@ mod tests {
             .into()
     }
 
-    fn completion_view(trigger: Trigger, items: Arc<[Item]>, selected: usize) -> Arc<CompletionView> {
+    fn completion_view(
+        trigger: Trigger,
+        items: Arc<[Item]>,
+        selected: usize,
+    ) -> Arc<CompletionView> {
         Arc::new(CompletionView {
             trigger,
             start: 0,
@@ -378,16 +382,16 @@ mod tests {
             .set_theme_tokens(crate::ui::kit::theme::compile(false))
             .unwrap();
         doc.context_mut()
-            .mount_view_root(id, move || {
-                widget(Stack::column(0.0)).children(popup(ui))
-            })
+            .mount_view_root(id, move || widget(Stack::column(0.0)).children(popup(ui)))
             .unwrap();
 
         let items1 = sample_items(&["alpha", "beta"]);
         let ptr1 = Arc::as_ptr(&items1) as *const () as usize;
-        ui.input
-            .completion
-            .set(Some(completion_view(Trigger::Command, Arc::clone(&items1), 0)));
+        ui.input.completion.set(Some(completion_view(
+            Trigger::Command,
+            Arc::clone(&items1),
+            0,
+        )));
         ui.input.completion_at.set(Some([10.0, 20.0]));
         doc.context_mut().flush_reactive().unwrap();
 
@@ -419,9 +423,11 @@ mod tests {
         // Reopening with a new items Arc before flushing must not panic or match stale rows.
         let items2 = sample_items(&["gamma", "delta", "epsilon"]);
         let ptr2 = Arc::as_ptr(&items2) as *const () as usize;
-        ui.input
-            .completion
-            .set(Some(completion_view(Trigger::Mention, Arc::clone(&items2), 1)));
+        ui.input.completion.set(Some(completion_view(
+            Trigger::Mention,
+            Arc::clone(&items2),
+            1,
+        )));
         ui.input.completion_at.set(Some([12.0, 24.0]));
         let pre_flush_lookup = ui.input.completion_row_nodes.with_untracked(|nodes| {
             let guard = nodes.lock().unwrap();
@@ -447,9 +453,11 @@ mod tests {
         // Switching items while still open replaces the dynamic branch cleanly.
         let items3 = sample_items(&["zeta"]);
         let ptr3 = Arc::as_ptr(&items3) as *const () as usize;
-        ui.input
-            .completion
-            .set(Some(completion_view(Trigger::Mention, Arc::clone(&items3), 0)));
+        ui.input.completion.set(Some(completion_view(
+            Trigger::Mention,
+            Arc::clone(&items3),
+            0,
+        )));
         doc.context_mut().flush_reactive().unwrap();
 
         ui.input.completion_row_nodes.with_untracked(|nodes| {

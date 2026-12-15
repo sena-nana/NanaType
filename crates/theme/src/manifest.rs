@@ -2033,7 +2033,10 @@ impl Skin {
         }
     }
 
-    pub fn kit_component(&self, component: crate::KitComponent) -> Option<&crate::KitComponentStyle> {
+    pub fn kit_component(
+        &self,
+        component: crate::KitComponent,
+    ) -> Option<&crate::KitComponentStyle> {
         self.provided_components.get(&component)
     }
 
@@ -2041,7 +2044,9 @@ impl Skin {
         self.provided_components.contains_key(&component)
     }
 
-    pub fn provided_kit_components(&self) -> &BTreeMap<crate::KitComponent, crate::KitComponentStyle> {
+    pub fn provided_kit_components(
+        &self,
+    ) -> &BTreeMap<crate::KitComponent, crate::KitComponentStyle> {
         &self.provided_components
     }
 

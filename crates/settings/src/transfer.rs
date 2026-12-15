@@ -19,8 +19,8 @@ use base64::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::geometry::GeometryStore;
 use crate::gate::{SchemaError, check_schema};
+use crate::geometry::GeometryStore;
 use crate::schema::{MAX_CHARACTERS, SETTINGS_SCHEMA, Settings};
 
 /// The `app` of every export.

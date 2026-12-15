@@ -74,7 +74,7 @@ impl Feed {
     fn update(
         &mut self,
         chat: &[Arc<ChatMessage>],
-        history: &[nanatype_core::HistoryRow],
+        history: &[Arc<nanatype_core::HistoryRow>],
         filter: &ChatFilter,
     ) -> Vec<RowSource> {
         let mut all: Vec<_> = chat
@@ -415,7 +415,7 @@ mod tests {
             message(1, ChatKind::Text),
             message(2, ChatKind::SuperChat { price: 30 }),
         ];
-        let history = vec![nanatype_core::HistoryRow {
+        let history = vec![Arc::new(nanatype_core::HistoryRow {
             key: 1,
             item: HistoryItem {
                 source: SourceId::local(),
@@ -430,7 +430,7 @@ mod tests {
                 event: None,
             },
             reveal: None,
-        }];
+        })];
         let mut feed = Feed::default();
         let all = feed.update(&chat, &history, &ChatFilter::default());
         assert_eq!(
@@ -451,13 +451,13 @@ mod tests {
         );
         assert_eq!(feed.update(&chat, &history, &ChatFilter::default()), all);
         let mut changed = history.clone();
-        changed[0].reveal = Some(nanatype_core::Reveal::full(5));
+        Arc::make_mut(&mut changed[0]).reveal = Some(nanatype_core::Reveal::full(5));
         assert_eq!(feed.update(&chat, &changed, &ChatFilter::default()), all);
         // Clearing the viewer buffer cannot re-add a row from the captured history.
-        let mut external = changed[0].clone();
+        let mut external = (*changed[0]).clone();
         external.key = 3;
         external.item.kind = SourceKind::Chat;
-        changed.push(external);
+        changed.push(Arc::new(external));
         assert_eq!(
             feed.update(&[], &changed, &ChatFilter::default()),
             [RowSource::History(1)]

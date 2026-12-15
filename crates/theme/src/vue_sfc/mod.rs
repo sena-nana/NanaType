@@ -1,15 +1,15 @@
 //! Unified standard Vue 3 Single-File Component (SFC) compiler.
 
-pub mod sfc;
 pub mod script;
+pub mod sfc;
 pub mod style;
 mod template;
 
 #[cfg(test)]
 mod tests;
 
-pub use sfc::{SfcAttr, SfcBlock, SfcDocument, SourceMap, parse_sfc};
 pub use script::{ScriptAnalysis, ScriptApi, ScriptArtifact, ScriptPolicy, analyze_script};
+pub use sfc::{SfcAttr, SfcBlock, SfcDocument, SourceMap, parse_sfc};
 pub use style::{CssColorToken, ScopedStyleRule, StyleSheet, parse_scoped_style};
 pub use template::compile_template;
 

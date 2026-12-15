@@ -34,9 +34,9 @@ pub(super) fn selection(ui: Stage) -> Selection {
 
 /// Newest first: stop after the visible suffix instead of scanning the log.
 pub(super) fn selected_rows(
-    rows: &[HistoryRow],
+    rows: &[Arc<HistoryRow>],
     selection: Selection,
-) -> impl Iterator<Item = &HistoryRow> {
+) -> impl Iterator<Item = &Arc<HistoryRow>> {
     rows.iter()
         .rev()
         .filter(move |row| row.item.line.is_none() || row.item.line != selection.hidden)
@@ -91,7 +91,7 @@ pub(super) fn continues(prev: &HistoryItem, row: &HistoryItem) -> bool {
 }
 
 /// The shown rows that continue the row above them.
-pub(super) fn follow_ups(shown: &[HistoryRow], direction: HistoryDirection) -> Vec<u64> {
+pub(super) fn follow_ups(shown: &[Arc<HistoryRow>], direction: HistoryDirection) -> Vec<u64> {
     shown
         .windows(2)
         .filter(|w| match direction {
@@ -104,13 +104,13 @@ pub(super) fn follow_ups(shown: &[HistoryRow], direction: HistoryDirection) -> V
 
 /// Visible rows in display order (newest first in `TopToBottom`, oldest first
 /// in `BottomToTop`, across the whole kept log during a search).
-pub(super) fn visible_rows(ui: Stage) -> Arc<Vec<HistoryRow>> {
+pub(super) fn visible_rows(ui: Stage) -> Arc<Vec<Arc<HistoryRow>>> {
     let selection = selection(ui);
     let dir = direction(ui);
     // A search looks through the whole kept log, not just the shown rows.
     if let Some(q) = query(ui) {
         return Arc::new(ui.history_rows.with(|rows| {
-            let matches = |row: &&HistoryRow| {
+            let matches = |row: &&Arc<HistoryRow>| {
                 (row.item.line.is_none() || row.item.line != selection.hidden)
                     && row_matches(row, &q)
             };
@@ -123,7 +123,7 @@ pub(super) fn visible_rows(ui: Stage) -> Arc<Vec<HistoryRow>> {
         }));
     }
     Arc::new(ui.history_rows.with(|rows| {
-        let mut shown: Vec<HistoryRow> = selected_rows(rows, selection).cloned().collect();
+        let mut shown: Vec<Arc<HistoryRow>> = selected_rows(rows, selection).cloned().collect();
         if dir == HistoryDirection::BottomToTop {
             shown.reverse();
         }

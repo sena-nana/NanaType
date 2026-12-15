@@ -8,18 +8,18 @@ use nanatype_model::ParamValue;
 use crate::design_system::{SurfaceRole, TextRole, ThemeColor};
 use crate::load::SkinDiagnostic;
 use crate::manifest::{DecorLayer, DecorSpec, TextAlign};
-use crate::template::DynamicTextureSlot;
-use crate::wgsl::{ShaderActive, ShaderEffect};
-use crate::template::{LogFeed, LogField, LogRows, LogSection, NameplatePlacement};
 use crate::skin_kit::{KitComponent, KitDensity};
+use crate::template::DynamicTextureSlot;
 use crate::template::{
     AxisAlign, BindingPath, Condition, ConditionLiteral, ImageFit, ImageSource, JustifyContent,
     KitPropValue, ListDirection, MAX_CONDITION_DEPTH, NodeLayout, ProgressVariant,
     RevealBindingMode, SizeSpec, TemplateNode, TemplateSpec, TextTemplate, ValueFormatter,
 };
+use crate::template::{LogFeed, LogField, LogRows, LogSection, NameplatePlacement};
 use crate::template_params::{
     NodeStep, ParamField, ParamSite, TypedParamBinding, is_whole_number_param,
 };
+use crate::wgsl::{ShaderActive, ShaderEffect};
 
 use super::script::ScriptAnalysis;
 use super::sfc::{SfcBlock, SourceMap};
@@ -131,11 +131,7 @@ pub fn compile_template(
 
     let root = match compiled_roots.len() {
         0 => {
-            ctx.error(
-                block.tag_offset,
-                "template",
-                "`<template>` cannot be empty",
-            );
+            ctx.error(block.tag_offset, "template", "`<template>` cannot be empty");
             TemplateNode::Column {
                 id: None,
                 when: None,
@@ -167,7 +163,11 @@ pub fn compile_template(
         }
     };
 
-    if ctx.diags.iter().any(|d| d.severity == crate::Severity::Error) {
+    if ctx
+        .diags
+        .iter()
+        .any(|d| d.severity == crate::Severity::Error)
+    {
         return Err(ctx.diags);
     }
 
@@ -187,11 +187,8 @@ pub fn compile_template(
         used_components: Vec::new(),
         used_namespaces: Vec::new(),
         used_state_keys: Vec::new(),
-        typed_param_binding: (!ctx.sites.is_empty()).then(|| {
-            Arc::new(TypedParamBinding {
-                sites: ctx.sites,
-            })
-        }),
+        typed_param_binding: (!ctx.sites.is_empty())
+            .then(|| Arc::new(TypedParamBinding { sites: ctx.sites })),
     };
     spec.refresh_static_usage();
 
@@ -226,7 +223,11 @@ struct HtmlParser<'a> {
 }
 
 impl<'a> HtmlParser<'a> {
-    fn parse_children(&mut self, closing_tag: Option<&str>, ctx: &mut CompileCtx<'_>) -> Vec<RawNode> {
+    fn parse_children(
+        &mut self,
+        closing_tag: Option<&str>,
+        ctx: &mut CompileCtx<'_>,
+    ) -> Vec<RawNode> {
         let mut out = Vec::new();
         while self.pos < self.bytes.len() {
             if self.src[self.pos..].starts_with("<!--") {
@@ -281,7 +282,11 @@ impl<'a> HtmlParser<'a> {
                 }
                 let tag_offset = self.base + self.pos;
                 let Some((tag, attrs, open_end, self_closing)) = self.parse_open_tag() else {
-                    ctx.error(tag_offset, "template", "malformed opening tag in `<template>`");
+                    ctx.error(
+                        tag_offset,
+                        "template",
+                        "malformed opening tag in `<template>`",
+                    );
                     self.pos = self.bytes.len();
                     break;
                 };
@@ -328,7 +333,9 @@ impl<'a> HtmlParser<'a> {
         }
         let start = i;
         while i < self.bytes.len()
-            && (self.bytes[i].is_ascii_alphanumeric() || self.bytes[i] == b'-' || self.bytes[i] == b'_')
+            && (self.bytes[i].is_ascii_alphanumeric()
+                || self.bytes[i] == b'-'
+                || self.bytes[i] == b'_')
         {
             i += 1;
         }
@@ -349,7 +356,9 @@ impl<'a> HtmlParser<'a> {
         let mut i = self.pos + 1;
         let name_start = i;
         while i < self.bytes.len()
-            && (self.bytes[i].is_ascii_alphanumeric() || self.bytes[i] == b'-' || self.bytes[i] == b'_')
+            && (self.bytes[i].is_ascii_alphanumeric()
+                || self.bytes[i] == b'-'
+                || self.bytes[i] == b'_')
         {
             i += 1;
         }
@@ -411,7 +420,10 @@ impl<'a> HtmlParser<'a> {
                     (Some(val), self.base + v_start)
                 } else {
                     let v_start = i;
-                    while i < self.bytes.len() && !self.bytes[i].is_ascii_whitespace() && self.bytes[i] != b'>' {
+                    while i < self.bytes.len()
+                        && !self.bytes[i].is_ascii_whitespace()
+                        && self.bytes[i] != b'>'
+                    {
                         i += 1;
                     }
                     (Some(self.src[v_start..i].to_owned()), self.base + v_start)
@@ -622,9 +634,11 @@ fn compile_element(
 ) -> TemplateNode {
     // Check for `v-for`
     if let Some(v_for_attr) = find_attr(attrs, "v-for") {
-        let Some((alias, list_expr)) =
-            parse_v_for(v_for_attr.value.as_deref().unwrap_or(""), v_for_attr.value_offset, ctx)
-        else {
+        let Some((alias, list_expr)) = parse_v_for(
+            v_for_attr.value.as_deref().unwrap_or(""),
+            v_for_attr.value_offset,
+            ctx,
+        ) else {
             return dummy_column(when);
         };
         let list_path = resolve_binding_path(&list_expr, loop_alias, v_for_attr.value_offset, ctx);
@@ -674,13 +688,8 @@ fn compile_element(
             .collect();
 
         let item_node = if tag == "template" {
-            let expanded = compile_sibling_list(
-                children,
-                Some(&alias),
-                &item_path,
-                children.len() > 1,
-                ctx,
-            );
+            let expanded =
+                compile_sibling_list(children, Some(&alias), &item_path, children.len() > 1, ctx);
             if expanded.len() == 1 {
                 expanded.into_iter().next().unwrap()
             } else {
@@ -736,7 +745,9 @@ fn compile_element(
         };
     }
 
-    compile_concrete_element(tag, attrs, children, offset, when, loop_alias, node_path, ctx)
+    compile_concrete_element(
+        tag, attrs, children, offset, when, loop_alias, node_path, ctx,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -753,10 +764,7 @@ fn compile_concrete_element(
     // Reject unknown `v-*` directives fail-closed
     for a in attrs {
         if a.name.starts_with("v-")
-            && !matches!(
-                a.name.as_str(),
-                "v-if" | "v-else-if" | "v-else" | "v-for"
-            )
+            && !matches!(a.name.as_str(), "v-if" | "v-else-if" | "v-else" | "v-for")
             && !a.name.starts_with("v-bind:")
             && !a.name.starts_with("v-on:")
             && !a.name.starts_with("v-slot:")
@@ -804,13 +812,15 @@ fn compile_concrete_element(
 
     match effective_tag {
         "row" => {
-            let gap = resolve_f32_or_param(attrs, "gap", style.gap, ParamField::Gap, node_path, ctx)
-                .unwrap_or(0.0);
+            let gap =
+                resolve_f32_or_param(attrs, "gap", style.gap, ParamField::Gap, node_path, ctx)
+                    .unwrap_or(0.0);
             let align = resolve_align(attrs, &style, node_path, ctx);
             let justify = resolve_justify(attrs, &style, node_path, ctx);
             let wrap = resolve_bool_or_param(attrs, "wrap", ParamField::Wrap, node_path, ctx)
                 .unwrap_or(false);
-            let compiled_children = compile_sibling_list(children, loop_alias, node_path, true, ctx);
+            let compiled_children =
+                compile_sibling_list(children, loop_alias, node_path, true, ctx);
             TemplateNode::Row {
                 id,
                 when,
@@ -823,11 +833,13 @@ fn compile_concrete_element(
             }
         }
         "col" | "column" => {
-            let gap = resolve_f32_or_param(attrs, "gap", style.gap, ParamField::Gap, node_path, ctx)
-                .unwrap_or(0.0);
+            let gap =
+                resolve_f32_or_param(attrs, "gap", style.gap, ParamField::Gap, node_path, ctx)
+                    .unwrap_or(0.0);
             let align = resolve_align(attrs, &style, node_path, ctx);
             let justify = resolve_justify(attrs, &style, node_path, ctx);
-            let compiled_children = compile_sibling_list(children, loop_alias, node_path, true, ctx);
+            let compiled_children =
+                compile_sibling_list(children, loop_alias, node_path, true, ctx);
             TemplateNode::Column {
                 id,
                 when,
@@ -843,7 +855,8 @@ fn compile_concrete_element(
                 .and_then(|a| a.value.as_deref())
                 .and_then(|s| SurfaceRole::parse(s).ok())
                 .unwrap_or(SurfaceRole::Primary);
-            let compiled_children = compile_sibling_list(children, loop_alias, node_path, true, ctx);
+            let compiled_children =
+                compile_sibling_list(children, loop_alias, node_path, true, ctx);
             TemplateNode::Box {
                 id,
                 when,
@@ -855,7 +868,8 @@ fn compile_concrete_element(
             }
         }
         "overlay" => {
-            let compiled_children = compile_sibling_list(children, loop_alias, node_path, true, ctx);
+            let compiled_children =
+                compile_sibling_list(children, loop_alias, node_path, true, ctx);
             TemplateNode::Overlay {
                 id,
                 when,
@@ -874,15 +888,11 @@ fn compile_concrete_element(
             )
             .unwrap_or(60.0);
             let gap = parse_f32_attr(attrs, "gap").or(style.gap).unwrap_or(48.0);
-            let reverse = resolve_bool_or_param(
-                attrs,
-                "reverse",
-                ParamField::MarqueeReverse,
-                node_path,
-                ctx,
-            )
-            .unwrap_or(false);
-            let compiled_children = compile_sibling_list(children, loop_alias, node_path, true, ctx);
+            let reverse =
+                resolve_bool_or_param(attrs, "reverse", ParamField::MarqueeReverse, node_path, ctx)
+                    .unwrap_or(false);
+            let compiled_children =
+                compile_sibling_list(children, loop_alias, node_path, true, ctx);
             TemplateNode::Marquee {
                 id,
                 when,
@@ -917,7 +927,8 @@ fn compile_concrete_element(
                 .and_then(|a| a.value.as_deref())
                 .and_then(ThemeColor::parse)
                 .or_else(|| style.color.map(|c| c.to_theme_color()));
-            let size = resolve_f32_or_param(attrs, "size", None, ParamField::TextSize, node_path, ctx);
+            let size =
+                resolve_f32_or_param(attrs, "size", None, ParamField::TextSize, node_path, ctx);
             let align = find_attr(attrs, "align")
                 .and_then(|a| a.value.as_deref())
                 .and_then(parse_text_align);
@@ -940,9 +951,20 @@ fn compile_concrete_element(
         }
         "richtext" | "rich-text" => {
             let bind = find_bound_or_static_attr(attrs, "bind")
-                .and_then(|a| resolve_binding_path(a.value.as_deref().unwrap_or(""), loop_alias, a.value_offset, ctx))
+                .and_then(|a| {
+                    resolve_binding_path(
+                        a.value.as_deref().unwrap_or(""),
+                        loop_alias,
+                        a.value_offset,
+                        ctx,
+                    )
+                })
                 .unwrap_or_else(|| {
-                    ctx.error(offset, "template.richtext", "`<RichText>` requires a `:bind` or `bind` attribute");
+                    ctx.error(
+                        offset,
+                        "template.richtext",
+                        "`<RichText>` requires a `:bind` or `bind` attribute",
+                    );
                     BindingPath::parse("dialogue.document").unwrap()
                 });
             let role = find_attr(attrs, "role")
@@ -954,7 +976,9 @@ fn compile_concrete_element(
                 .and_then(|a| a.value.as_deref())
                 .and_then(|s| match s {
                     "dialogue" => Some(RevealBindingMode::Dialogue),
-                    "lyrics_word_sync" | "lyrics-word-sync" => Some(RevealBindingMode::LyricsWordSync),
+                    "lyrics_word_sync" | "lyrics-word-sync" => {
+                        Some(RevealBindingMode::LyricsWordSync)
+                    }
                     "lyrics_line" | "lyrics-line" => Some(RevealBindingMode::LyricsLine),
                     "instant" => Some(RevealBindingMode::Instant),
                     _ => None,
@@ -975,9 +999,16 @@ fn compile_concrete_element(
             }
         }
         "image" | "img" => {
-            let source = if let Some(a) = find_bound_attr(attrs, "src").or_else(|| find_bound_attr(attrs, "source")) {
-                let p = resolve_binding_path(a.value.as_deref().unwrap_or(""), loop_alias, a.value_offset, ctx)
-                    .unwrap_or_else(|| BindingPath::parse("media.cover").unwrap());
+            let source = if let Some(a) =
+                find_bound_attr(attrs, "src").or_else(|| find_bound_attr(attrs, "source"))
+            {
+                let p = resolve_binding_path(
+                    a.value.as_deref().unwrap_or(""),
+                    loop_alias,
+                    a.value_offset,
+                    ctx,
+                )
+                .unwrap_or_else(|| BindingPath::parse("media.cover").unwrap());
                 ImageSource::Bind(p)
             } else if let Some(a) = find_attr(attrs, "src").or_else(|| find_attr(attrs, "source")) {
                 let raw = a.value.as_deref().unwrap_or("");
@@ -989,7 +1020,11 @@ fn compile_concrete_element(
                     }
                 }
             } else {
-                ctx.error(offset, "template.image", "`<Image>` requires `src` / `:src` or `source` / `:source`");
+                ctx.error(
+                    offset,
+                    "template.image",
+                    "`<Image>` requires `src` / `:src` or `source` / `:source`",
+                );
                 ImageSource::Asset("missing.png".into())
             };
             let fit = find_attr(attrs, "fit")
@@ -1023,18 +1058,37 @@ fn compile_concrete_element(
         }
         "progress" => {
             let value = find_bound_or_static_attr(attrs, "value")
-                .and_then(|a| resolve_binding_path(a.value.as_deref().unwrap_or(""), loop_alias, a.value_offset, ctx))
+                .and_then(|a| {
+                    resolve_binding_path(
+                        a.value.as_deref().unwrap_or(""),
+                        loop_alias,
+                        a.value_offset,
+                        ctx,
+                    )
+                })
                 .unwrap_or_else(|| {
-                    ctx.error(offset, "template.progress", "`<Progress>` requires `:value` or `value`");
+                    ctx.error(
+                        offset,
+                        "template.progress",
+                        "`<Progress>` requires `:value` or `value`",
+                    );
                     BindingPath::parse("media.progress").unwrap()
                 });
-            let max = resolve_f32_or_param(attrs, "max", None, ParamField::ProgressMax, node_path, ctx)
-                .unwrap_or(1.0);
+            let max =
+                resolve_f32_or_param(attrs, "max", None, ParamField::ProgressMax, node_path, ctx)
+                    .unwrap_or(1.0);
             let max_bind = find_bound_attr(attrs, "max-bind")
                 .or_else(|| find_bound_attr(attrs, "max_bind"))
                 .or_else(|| find_attr(attrs, "max-bind"))
                 .or_else(|| find_attr(attrs, "max_bind"))
-                .and_then(|a| resolve_binding_path(a.value.as_deref().unwrap_or(""), loop_alias, a.value_offset, ctx));
+                .and_then(|a| {
+                    resolve_binding_path(
+                        a.value.as_deref().unwrap_or(""),
+                        loop_alias,
+                        a.value_offset,
+                        ctx,
+                    )
+                });
             let variant = find_attr(attrs, "variant")
                 .and_then(|a| a.value.as_deref())
                 .and_then(|s| match s {
@@ -1113,7 +1167,12 @@ fn compile_concrete_element(
         "decor" => {
             // The ornament's own keys, as a skin writes them under `[[dialogue.decor]]`.
             match attrs_spec::<DecorSpec>(attrs) {
-                Ok(spec) => TemplateNode::Decor { id, when, layout, spec },
+                Ok(spec) => TemplateNode::Decor {
+                    id,
+                    when,
+                    layout,
+                    spec,
+                },
                 Err(e) => {
                     ctx.error(offset, "template.decor", format!("`<Decor>`: {e}"));
                     dummy_column(when)
@@ -1131,47 +1190,94 @@ fn compile_concrete_element(
             // `:texture0="media.cover"` feeds a bound picture to that slot.
             let mut dynamic_textures = Vec::new();
             for a in attrs {
-                let name = a.name.strip_prefix(':').or_else(|| a.name.strip_prefix("v-bind:"));
+                let name = a
+                    .name
+                    .strip_prefix(':')
+                    .or_else(|| a.name.strip_prefix("v-bind:"));
                 let Some(slot) = name.and_then(|n| n.strip_prefix("texture")) else {
                     continue;
                 };
                 let raw = a.value.as_deref().unwrap_or("").trim();
-                match (slot.parse::<u8>(), resolve_binding_path(raw, loop_alias, a.value_offset, ctx)) {
-                    (Ok(slot @ 0..=1), Some(bind)) => dynamic_textures.push(DynamicTextureSlot { slot, bind }),
+                match (
+                    slot.parse::<u8>(),
+                    resolve_binding_path(raw, loop_alias, a.value_offset, ctx),
+                ) {
+                    (Ok(slot @ 0..=1), Some(bind)) => {
+                        dynamic_textures.push(DynamicTextureSlot { slot, bind })
+                    }
                     (Ok(0..=1), None) => {}
-                    _ => ctx.error(a.offset, "template.shader", "a texture slot is `:texture0` or `:texture1`"),
+                    _ => ctx.error(
+                        a.offset,
+                        "template.shader",
+                        "a texture slot is `:texture0` or `:texture1`",
+                    ),
                 }
             }
             let mut active = Vec::new();
             if let Some(a) = find_attr(attrs, "active") {
-                for word in a.value.as_deref().unwrap_or("").split(',').map(str::trim).filter(|w| !w.is_empty()) {
+                for word in a
+                    .value
+                    .as_deref()
+                    .unwrap_or("")
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|w| !w.is_empty())
+                {
                     match ShaderActive::try_from(word.to_owned()) {
                         Ok(v) => active.push(v),
-                        Err(e) => ctx.error(a.value_offset, "template.shader", format!("`active`: {e}")),
+                        Err(e) => {
+                            ctx.error(a.value_offset, "template.shader", format!("`active`: {e}"))
+                        }
                     }
                 }
             }
-            TemplateNode::Shader { id, when, layout, effect, dynamic_textures, active }
+            TemplateNode::Shader {
+                id,
+                when,
+                layout,
+                effect,
+                dynamic_textures,
+                active,
+            }
         }
         "component" => {
-            let text = |name: &str| find_attr(attrs, name).and_then(|a| a.value.clone()).filter(|v| !v.is_empty());
+            let text = |name: &str| {
+                find_attr(attrs, name)
+                    .and_then(|a| a.value.clone())
+                    .filter(|v| !v.is_empty())
+            };
             match (text("plugin"), text("name")) {
                 (Some(plugin), Some(component)) => {
                     let mut props = BTreeMap::new();
                     for a in attrs {
-                        let Some(bound_name) = a.name.strip_prefix(':').or_else(|| a.name.strip_prefix("v-bind:")) else {
+                        let Some(bound_name) = a
+                            .name
+                            .strip_prefix(':')
+                            .or_else(|| a.name.strip_prefix("v-bind:"))
+                        else {
                             continue;
                         };
                         if matches!(
                             bound_name,
-                            "key" | "width" | "height" | "min-width" | "max-width"
-                                | "min-height" | "max-height" | "flex-grow" | "flex-shrink"
-                                | "opacity" | "rotate" | "clip"
+                            "key"
+                                | "width"
+                                | "height"
+                                | "min-width"
+                                | "max-width"
+                                | "min-height"
+                                | "max-height"
+                                | "flex-grow"
+                                | "flex-shrink"
+                                | "opacity"
+                                | "rotate"
+                                | "clip"
                         ) {
                             continue;
                         }
                         let raw = a.value.as_deref().unwrap_or("").trim();
-                        if let Some(bind) = resolve_binding_path(raw, loop_alias, a.value_offset, ctx) {
+                        if let Some(bind) =
+                            resolve_binding_path(raw, loop_alias, a.value_offset, ctx)
+                        {
                             props.insert(normalize_prop_key(bound_name), bind);
                         }
                     }
@@ -1185,14 +1291,27 @@ fn compile_concrete_element(
                     }
                 }
                 _ => {
-                    ctx.error(offset, "template.component", "`<Component>` needs `plugin` and `name`");
+                    ctx.error(
+                        offset,
+                        "template.component",
+                        "`<Component>` needs `plugin` and `name`",
+                    );
                     dummy_column(when)
                 }
             }
         }
-        part if part_tag(part).is_some() => {
-            compile_part(part_tag(part).unwrap(), id, when, layout, attrs, children, offset, loop_alias, node_path, ctx)
-        }
+        part if part_tag(part).is_some() => compile_part(
+            part_tag(part).unwrap(),
+            id,
+            when,
+            layout,
+            attrs,
+            children,
+            offset,
+            loop_alias,
+            node_path,
+            ctx,
+        ),
         other => {
             ctx.error(
                 offset,
@@ -1266,7 +1385,11 @@ fn compile_kit_component(
     let mut actions = BTreeMap::new();
 
     for a in attrs {
-        if let Some(ev) = a.name.strip_prefix('@').or_else(|| a.name.strip_prefix("v-on:")) {
+        if let Some(ev) = a
+            .name
+            .strip_prefix('@')
+            .or_else(|| a.name.strip_prefix("v-on:"))
+        {
             let handler = a.value.as_deref().unwrap_or("").trim();
             if handler.is_empty() {
                 ctx.error(
@@ -1279,25 +1402,56 @@ fn compile_kit_component(
             }
             continue;
         }
-        if let Some(bound_name) = a.name.strip_prefix(':').or_else(|| a.name.strip_prefix("v-bind:")) {
+        if let Some(bound_name) = a
+            .name
+            .strip_prefix(':')
+            .or_else(|| a.name.strip_prefix("v-bind:"))
+        {
             if matches!(
                 bound_name,
-                "key" | "variant" | "density" | "width" | "height" | "min-width" | "max-width"
-                    | "min-height" | "max-height" | "flex-grow" | "flex-shrink" | "opacity"
-                    | "rotate" | "clip"
+                "key"
+                    | "variant"
+                    | "density"
+                    | "width"
+                    | "height"
+                    | "min-width"
+                    | "max-width"
+                    | "min-height"
+                    | "max-height"
+                    | "flex-grow"
+                    | "flex-shrink"
+                    | "opacity"
+                    | "rotate"
+                    | "clip"
             ) {
                 continue;
             }
             let raw = a.value.as_deref().unwrap_or("").trim();
-            let val = parse_kit_bound_prop(bound_name, raw, a.value_offset, loop_alias, node_path, ctx);
+            let val =
+                parse_kit_bound_prop(bound_name, raw, a.value_offset, loop_alias, node_path, ctx);
             props.insert(normalize_prop_key(bound_name), val);
             continue;
         }
         if matches!(
             a.name.as_str(),
-            "id" | "class" | "variant" | "density" | "v-if" | "v-else-if" | "v-else" | "v-for"
-                | "width" | "height" | "min-width" | "max-width" | "min-height" | "max-height"
-                | "flex-grow" | "flex-shrink" | "opacity" | "rotate" | "clip"
+            "id" | "class"
+                | "variant"
+                | "density"
+                | "v-if"
+                | "v-else-if"
+                | "v-else"
+                | "v-for"
+                | "width"
+                | "height"
+                | "min-width"
+                | "max-width"
+                | "min-height"
+                | "max-height"
+                | "flex-grow"
+                | "flex-shrink"
+                | "opacity"
+                | "rotate"
+                | "clip"
         ) {
             continue;
         }
@@ -1324,7 +1478,7 @@ fn compile_kit_component(
             if tag == "template"
                 && let Some(slot_name) = find_slot_name(child_attrs)
             {
-                let mut slot_path = node_path.to_vec();
+                let slot_path = node_path.to_vec();
                 // Compile under a placeholder index and re-evaluate per item if needed:
                 // Actually each child inside slots[slot_name] has NodeStep::KitSlot { slot, index }.
                 let entry = slots.entry(slot_name.clone()).or_default();
@@ -1332,7 +1486,7 @@ fn compile_kit_component(
                 let compiled = compile_slot_children(
                     slot_children,
                     loop_alias,
-                    &mut slot_path,
+                    &slot_path,
                     &slot_name,
                     start_idx,
                     ctx,
@@ -1345,13 +1499,13 @@ fn compile_kit_component(
                     .and_then(|a| a.value.clone())
                     .unwrap_or_else(|| "default".into());
                 if !slot_children.is_empty() {
-                    let mut slot_path = node_path.to_vec();
+                    let slot_path = node_path.to_vec();
                     let entry = slots.entry(slot_name.clone()).or_default();
                     let start_idx = entry.len();
                     let compiled = compile_slot_children(
                         slot_children,
                         loop_alias,
-                        &mut slot_path,
+                        &slot_path,
                         &slot_name,
                         start_idx,
                         ctx,
@@ -1371,13 +1525,13 @@ fn compile_kit_component(
     }
 
     if !default_raw.is_empty() {
-        let mut slot_path = node_path.to_vec();
+        let slot_path = node_path.to_vec();
         let entry = slots.entry("default".into()).or_default();
         let start_idx = entry.len();
         let compiled = compile_slot_children(
             &default_raw,
             loop_alias,
-            &mut slot_path,
+            &slot_path,
             "default",
             start_idx,
             ctx,
@@ -1401,7 +1555,7 @@ fn compile_kit_component(
 fn compile_slot_children(
     nodes: &[RawNode],
     loop_alias: Option<&LoopAlias>,
-    parent_path: &mut Vec<NodeStep>,
+    parent_path: &[NodeStep],
     slot_name: &str,
     _start_idx: usize,
     ctx: &mut CompileCtx<'_>,
@@ -1443,12 +1597,15 @@ fn parse_kit_bound_prop(
     {
         return KitPropValue::Number(n);
     }
-    if (raw.starts_with('\'') && raw.ends_with('\'')) || (raw.starts_with('"') && raw.ends_with('"')) {
+    if (raw.starts_with('\'') && raw.ends_with('\''))
+        || (raw.starts_with('"') && raw.ends_with('"'))
+    {
         return KitPropValue::Text(TextTemplate::from(strip_quotes(raw)));
     }
     if let Some(param_id) = raw.strip_prefix("param.") {
         let key = normalize_prop_key(prop_name);
-        if let Some(def) = ctx.record_param_site(node_path, ParamField::KitProp(key), param_id, offset)
+        if let Some(def) =
+            ctx.record_param_site(node_path, ParamField::KitProp(key), param_id, offset)
         {
             return match def {
                 ParamValue::Bool(b) => KitPropValue::Bool(b),
@@ -1481,10 +1638,18 @@ fn strip_quotes(raw: &str) -> &str {
 fn find_slot_name(attrs: &[RawAttr]) -> Option<String> {
     for a in attrs {
         if let Some(name) = a.name.strip_prefix('#') {
-            return Some(if name.is_empty() { "default".into() } else { name.to_owned() });
+            return Some(if name.is_empty() {
+                "default".into()
+            } else {
+                name.to_owned()
+            });
         }
         if let Some(name) = a.name.strip_prefix("v-slot:") {
-            return Some(if name.is_empty() { "default".into() } else { name.to_owned() });
+            return Some(if name.is_empty() {
+                "default".into()
+            } else {
+                name.to_owned()
+            });
         }
         if a.name == "v-slot" {
             return Some("default".into());
@@ -1507,14 +1672,24 @@ fn apply_layout_attrs(
     if let Some(h) = resolve_size_attr(attrs, "height", ParamField::LayoutHeight, node_path, ctx) {
         layout.height = Some(h);
     }
-    if let Some(v) =
-        resolve_f32_or_param(attrs, "min-width", None, ParamField::LayoutMinWidth, node_path, ctx)
-    {
+    if let Some(v) = resolve_f32_or_param(
+        attrs,
+        "min-width",
+        None,
+        ParamField::LayoutMinWidth,
+        node_path,
+        ctx,
+    ) {
         layout.min_width = Some(v);
     }
-    if let Some(v) =
-        resolve_f32_or_param(attrs, "max-width", None, ParamField::LayoutMaxWidth, node_path, ctx)
-    {
+    if let Some(v) = resolve_f32_or_param(
+        attrs,
+        "max-width",
+        None,
+        ParamField::LayoutMaxWidth,
+        node_path,
+        ctx,
+    ) {
         layout.max_width = Some(v);
     }
     if let Some(v) = resolve_f32_or_param(
@@ -1537,9 +1712,14 @@ fn apply_layout_attrs(
     ) {
         layout.max_height = Some(v);
     }
-    if let Some(v) =
-        resolve_f32_or_param(attrs, "flex-grow", None, ParamField::LayoutFlexGrow, node_path, ctx)
-    {
+    if let Some(v) = resolve_f32_or_param(
+        attrs,
+        "flex-grow",
+        None,
+        ParamField::LayoutFlexGrow,
+        node_path,
+        ctx,
+    ) {
         layout.flex_grow = Some(v);
     }
     if let Some(v) = resolve_f32_or_param(
@@ -1552,14 +1732,24 @@ fn apply_layout_attrs(
     ) {
         layout.flex_shrink = Some(v);
     }
-    if let Some(v) =
-        resolve_f32_or_param(attrs, "opacity", None, ParamField::LayoutOpacity, node_path, ctx)
-    {
+    if let Some(v) = resolve_f32_or_param(
+        attrs,
+        "opacity",
+        None,
+        ParamField::LayoutOpacity,
+        node_path,
+        ctx,
+    ) {
         layout.opacity = v;
     }
-    if let Some(v) =
-        resolve_f32_or_param(attrs, "rotate", None, ParamField::LayoutRotate, node_path, ctx)
-    {
+    if let Some(v) = resolve_f32_or_param(
+        attrs,
+        "rotate",
+        None,
+        ParamField::LayoutRotate,
+        node_path,
+        ctx,
+    ) {
         layout.rotate = v;
     }
     if let Some(c) = resolve_bool_or_param(attrs, "clip", ParamField::LayoutClip, node_path, ctx) {
@@ -1606,7 +1796,13 @@ fn parse_size_str(raw: &str) -> Option<SizeSpec> {
             .parse::<f32>()
             .ok()
             .map(SizeSpec::Percent),
-        _ => t.strip_suffix("px").unwrap_or(t).trim().parse::<f32>().ok().map(SizeSpec::Px),
+        _ => t
+            .strip_suffix("px")
+            .unwrap_or(t)
+            .trim()
+            .parse::<f32>()
+            .ok()
+            .map(SizeSpec::Px),
     }
 }
 
@@ -1756,7 +1952,11 @@ fn find_bound_or_static_attr<'a>(attrs: &'a [RawAttr], name: &str) -> Option<&'a
 
 fn parse_f32_attr(attrs: &[RawAttr], name: &str) -> Option<f32> {
     let raw = find_attr(attrs, name)?.value.as_deref()?;
-    raw.trim().strip_suffix("px").unwrap_or(raw.trim()).parse().ok()
+    raw.trim()
+        .strip_suffix("px")
+        .unwrap_or(raw.trim())
+        .parse()
+        .ok()
 }
 
 fn has_bool_attr(attrs: &[RawAttr], name: &str) -> bool {
@@ -1791,7 +1991,11 @@ fn extract_text_template(
     let mut combined = String::new();
     let mut first_offset = offset;
     for child in children {
-        if let RawNode::Text { text, offset: t_off } = child {
+        if let RawNode::Text {
+            text,
+            offset: t_off,
+        } = child
+        {
             if combined.is_empty() {
                 first_offset = *t_off;
             }
@@ -1867,11 +2071,7 @@ fn push_escaped_braces(out: &mut String, text: &str) {
     }
 }
 
-fn parse_v_for(
-    raw: &str,
-    offset: usize,
-    ctx: &mut CompileCtx<'_>,
-) -> Option<(LoopAlias, String)> {
+fn parse_v_for(raw: &str, offset: usize, ctx: &mut CompileCtx<'_>) -> Option<(LoopAlias, String)> {
     let trimmed = raw.trim();
     let (lhs, rhs) = trimmed
         .split_once(" in ")
@@ -1886,14 +2086,15 @@ fn parse_v_for(
         })?;
     let lhs = lhs.trim();
     let list_expr = rhs.trim().to_owned();
-    let (item_var, index_var) = if let Some(inner) = lhs.strip_prefix('(').and_then(|s| s.strip_suffix(')')) {
-        let mut parts = inner.split(',').map(str::trim);
-        let item = parts.next().unwrap_or("").to_owned();
-        let idx = parts.next().map(str::to_owned);
-        (item, idx)
-    } else {
-        (lhs.to_owned(), None)
-    };
+    let (item_var, index_var) =
+        if let Some(inner) = lhs.strip_prefix('(').and_then(|s| s.strip_suffix(')')) {
+            let mut parts = inner.split(',').map(str::trim);
+            let item = parts.next().unwrap_or("").to_owned();
+            let idx = parts.next().map(str::to_owned);
+            (item, idx)
+        } else {
+            (lhs.to_owned(), None)
+        };
     if item_var.is_empty() || list_expr.is_empty() {
         ctx.error(
             offset,
@@ -1968,7 +2169,10 @@ fn parse_condition_expr(
                 ctx.error(
                     offset + p.pos,
                     "template.condition",
-                    format!("unexpected trailing tokens `{}` in condition", &raw[p.pos..]),
+                    format!(
+                        "unexpected trailing tokens `{}` in condition",
+                        &raw[p.pos..]
+                    ),
                 );
                 return None;
             }
@@ -2169,8 +2373,10 @@ impl<'a> CondParser<'a> {
 fn attrs_spec<T: serde::de::DeserializeOwned>(attrs: &[RawAttr]) -> Result<T, String> {
     let mut table = toml::Table::new();
     for a in attrs {
-        if matches!(a.name.as_str(), "id" | "class" | "style" | "width" | "height" | "active")
-            || a.name.starts_with(':')
+        if matches!(
+            a.name.as_str(),
+            "id" | "class" | "style" | "width" | "height" | "active"
+        ) || a.name.starts_with(':')
             || a.name.starts_with('@')
             || a.name.starts_with("v-")
         {
@@ -2184,7 +2390,9 @@ fn attrs_spec<T: serde::de::DeserializeOwned>(attrs: &[RawAttr]) -> Result<T, St
             .unwrap_or_else(|| toml::Value::String(raw.to_owned()));
         table.insert(a.name.replace('-', "_"), value);
     }
-    toml::Value::Table(table).try_into::<T>().map_err(|e| e.message().to_owned())
+    toml::Value::Table(table)
+        .try_into::<T>()
+        .map_err(|e| e.message().to_owned())
 }
 
 /// The dialogue box's and the message log's parts, by tag: `<DialogueFrame>`
@@ -2255,12 +2463,17 @@ fn part_keyword<T: serde::de::DeserializeOwned>(
     use serde::de::IntoDeserializer;
     let Some(attr) = find_attr(attrs, name) else {
         if fallback.is_none() {
-            ctx.error(offset, "template.part", format!("`{name}` is required: {choices}"));
+            ctx.error(
+                offset,
+                "template.part",
+                format!("`{name}` is required: {choices}"),
+            );
         }
         return fallback;
     };
     let raw = attr.value.as_deref().unwrap_or("").trim();
-    let de: serde::de::value::StrDeserializer<'_, serde::de::value::Error> = raw.into_deserializer();
+    let de: serde::de::value::StrDeserializer<'_, serde::de::value::Error> =
+        raw.into_deserializer();
     match T::deserialize(de) {
         Ok(value) => Some(value),
         Err(_) => {
@@ -2288,14 +2501,31 @@ fn compile_part(
     ctx: &mut CompileCtx<'_>,
 ) -> TemplateNode {
     const LAYERS: &str = "`below` or `above`";
-    let kids = |ctx: &mut CompileCtx<'_>| compile_sibling_list(children, loop_alias, node_path, true, ctx);
+    let kids =
+        |ctx: &mut CompileCtx<'_>| compile_sibling_list(children, loop_alias, node_path, true, ctx);
     let layer = |ctx: &mut CompileCtx<'_>| {
-        part_keyword(attrs, "layer", Some(DecorLayer::Above), LAYERS, offset, ctx).unwrap_or_default()
+        part_keyword(attrs, "layer", Some(DecorLayer::Above), LAYERS, offset, ctx)
+            .unwrap_or_default()
     };
     match part {
-        PartTag::DialogueFrame => TemplateNode::DialogueFrame { id, when, layout, children: kids(ctx) },
-        PartTag::DialogueSurface => TemplateNode::DialogueSurface { id, when, layout, children: kids(ctx) },
-        PartTag::DialogueContent => TemplateNode::DialogueContent { id, when, layout, children: kids(ctx) },
+        PartTag::DialogueFrame => TemplateNode::DialogueFrame {
+            id,
+            when,
+            layout,
+            children: kids(ctx),
+        },
+        PartTag::DialogueSurface => TemplateNode::DialogueSurface {
+            id,
+            when,
+            layout,
+            children: kids(ctx),
+        },
+        PartTag::DialogueContent => TemplateNode::DialogueContent {
+            id,
+            when,
+            layout,
+            children: kids(ctx),
+        },
         PartTag::DialogueText => TemplateNode::DialogueText { id, when, layout },
         PartTag::DialogueReply => TemplateNode::DialogueReply { id, when, layout },
         PartTag::DialogueNameplate => TemplateNode::DialogueNameplate {
@@ -2313,21 +2543,53 @@ fn compile_part(
             .unwrap_or_default(),
         },
         PartTag::DialoguePortrait => TemplateNode::DialoguePortrait { id, when, layout },
-        PartTag::DialogueDecor => TemplateNode::DialogueDecor { id, when, layout, layer: layer(ctx) },
-        PartTag::DialogueShaders => TemplateNode::DialogueShaders { id, when, layout, layer: layer(ctx) },
-        PartTag::DialogueTail => TemplateNode::DialogueTail { id, when, layout, layer: layer(ctx) },
+        PartTag::DialogueDecor => TemplateNode::DialogueDecor {
+            id,
+            when,
+            layout,
+            layer: layer(ctx),
+        },
+        PartTag::DialogueShaders => TemplateNode::DialogueShaders {
+            id,
+            when,
+            layout,
+            layer: layer(ctx),
+        },
+        PartTag::DialogueTail => TemplateNode::DialogueTail {
+            id,
+            when,
+            layout,
+            layer: layer(ctx),
+        },
         PartTag::DialogueContinue => TemplateNode::DialogueContinue { id, when, layout },
         PartTag::DialogueSweep => TemplateNode::DialogueSweep { id, when, layout },
         PartTag::LogFrame => TemplateNode::LogFrame {
             id,
             when,
             layout,
-            feed: part_keyword(attrs, "feed", Some(LogFeed::History), "`history` or `danmaku`", offset, ctx)
-                .unwrap_or_default(),
+            feed: part_keyword(
+                attrs,
+                "feed",
+                Some(LogFeed::History),
+                "`history` or `danmaku`",
+                offset,
+                ctx,
+            )
+            .unwrap_or_default(),
             children: kids(ctx),
         },
-        PartTag::LogPanel => TemplateNode::LogPanel { id, when, layout, children: kids(ctx) },
-        PartTag::LogDecor => TemplateNode::LogDecor { id, when, layout, layer: layer(ctx) },
+        PartTag::LogPanel => TemplateNode::LogPanel {
+            id,
+            when,
+            layout,
+            children: kids(ctx),
+        },
+        PartTag::LogDecor => TemplateNode::LogDecor {
+            id,
+            when,
+            layout,
+            layer: layer(ctx),
+        },
         PartTag::LogTitle => TemplateNode::LogTitle { id, when, layout },
         PartTag::LogList => {
             // Each `<LogRow kind="…">` child replaces that kind of row; the
@@ -2338,14 +2600,23 @@ fn compile_part(
                 .filter(|c| matches!(c, RawNode::Element { .. }))
                 .zip(kids(ctx))
             {
-                let RawNode::Element { tag, attrs, offset, .. } = child else {
+                let RawNode::Element {
+                    tag, attrs, offset, ..
+                } = child
+                else {
                     continue;
                 };
                 if part_tag(&tag.to_ascii_lowercase()) != Some(PartTag::LogRow) {
-                    ctx.error(*offset, "template.part", "a `<LogList>` holds only `<LogRow kind=\"…\">` rows");
+                    ctx.error(
+                        *offset,
+                        "template.part",
+                        "a `<LogList>` holds only `<LogRow kind=\"…\">` rows",
+                    );
                     continue;
                 }
-                let kind = find_attr(attrs, "kind").and_then(|a| a.value.as_deref()).unwrap_or("");
+                let kind = find_attr(attrs, "kind")
+                    .and_then(|a| a.value.as_deref())
+                    .unwrap_or("");
                 match kind {
                     "stacked" => rows.stacked = node,
                     "inline" => rows.inline = node,
@@ -2354,13 +2625,25 @@ fn compile_part(
                     other => ctx.error(
                         *offset,
                         "template.part",
-                        format!("unknown row `kind` `{other}`: `stacked`, `inline`, `card` or `notice`"),
+                        format!(
+                            "unknown row `kind` `{other}`: `stacked`, `inline`, `card` or `notice`"
+                        ),
                     ),
                 }
             }
-            TemplateNode::LogList { id, when, layout, rows: Box::new(rows) }
+            TemplateNode::LogList {
+                id,
+                when,
+                layout,
+                rows: Box::new(rows),
+            }
         }
-        PartTag::LogRow => TemplateNode::LogRow { id, when, layout, children: kids(ctx) },
+        PartTag::LogRow => TemplateNode::LogRow {
+            id,
+            when,
+            layout,
+            children: kids(ctx),
+        },
         PartTag::LogRowField => {
             match part_keyword::<LogField>(
                 attrs,
@@ -2370,7 +2653,12 @@ fn compile_part(
                 offset,
                 ctx,
             ) {
-                Some(field) => TemplateNode::LogRowField { id, when, layout, field },
+                Some(field) => TemplateNode::LogRowField {
+                    id,
+                    when,
+                    layout,
+                    field,
+                },
                 None => dummy_column(when),
             }
         }
@@ -2383,7 +2671,13 @@ fn compile_part(
                 offset,
                 ctx,
             ) {
-                Some(section) => TemplateNode::LogRowSection { id, when, layout, section, children: kids(ctx) },
+                Some(section) => TemplateNode::LogRowSection {
+                    id,
+                    when,
+                    layout,
+                    section,
+                    children: kids(ctx),
+                },
                 None => dummy_column(when),
             }
         }

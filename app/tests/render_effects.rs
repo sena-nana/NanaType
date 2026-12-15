@@ -32,8 +32,9 @@ fn combined_effects_keep_ruby_objects_and_animation_without_layout() {
     core.handle(Cmd::Skip, 1);
     ui.display.set(Arc::new(core.display().clone()));
     ui.now.set(100_000);
-    let mut session =
-        common::session().mount_at(100_000, 796, 236, move || nanatype::ui::scene::display_window(ui));
+    let mut session = common::session().mount_at(100_000, 796, 236, move || {
+        nanatype::ui::scene::display_window(ui)
+    });
     let (_, first) = session.screenshot_rgba().unwrap();
     let layout = session.document().context().world().layout_generation();
     session
@@ -114,7 +115,8 @@ fn ornaments_animate_without_runtime_work_and_stop_when_reduced_or_cleared() {
     core.handle(Cmd::SendMarkup("静止台词，装饰仍在动".into()), 0);
     core.handle(Cmd::Skip, 1);
     ui.display.set(Arc::new(core.display().clone()));
-    let mut session = common::session().mount_at(0, 796, 236, move || nanatype::ui::scene::display_window(ui));
+    let mut session =
+        common::session().mount_at(0, 796, 236, move || nanatype::ui::scene::display_window(ui));
     session.flush().unwrap();
     session.set_gpu_renderers(sweep::renderers());
     common::settle_shaders(|| {

@@ -1010,11 +1010,18 @@ mod tests {
             .window_id_for_custom("scene-1")
             .expect("scene-1 allocated");
         assert!(custom_id.0 >= CUSTOM_OVERLAY_WINDOW_ID_BASE);
-        assert!(cmds.iter().any(|c| matches!(c, WindowCommand::Open { id, .. } if *id == custom_id)));
+        assert!(
+            cmds.iter()
+                .any(|c| matches!(c, WindowCommand::Open { id, .. } if *id == custom_id))
+        );
 
         manager.custom_ready_for_test("scene-1");
         let cmds2 = manager.reconcile(&skin, &s, crate::i18n::Locale::EnUs, None, true, false);
-        assert!(cmds2.iter().any(|c| matches!(c, WindowCommand::SetBounds { id, .. } if *id == custom_id)));
+        assert!(
+            cmds2
+                .iter()
+                .any(|c| matches!(c, WindowCommand::SetBounds { id, .. } if *id == custom_id))
+        );
         assert!(cmds2.iter().any(|c| matches!(c, WindowCommand::SetAlwaysOnTop { id, always_on_top: true } if *id == custom_id)));
 
         s.overlays.custom[0].overlay.lock = Lock::Locked;
@@ -1023,7 +1030,11 @@ mod tests {
 
         s.overlays.custom.clear();
         let cmds4 = manager.reconcile(&skin, &s, crate::i18n::Locale::EnUs, None, true, false);
-        assert!(cmds4.iter().any(|c| matches!(c, WindowCommand::Close(id) if *id == custom_id)));
+        assert!(
+            cmds4
+                .iter()
+                .any(|c| matches!(c, WindowCommand::Close(id) if *id == custom_id))
+        );
         manager.custom_closed(custom_id);
         assert!(manager.window_id_for_custom("scene-1").is_none());
     }

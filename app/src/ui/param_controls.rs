@@ -78,10 +78,7 @@ impl OverlayRef {
 #[derive(Clone)]
 enum Source {
     /// A skin preview's unsaved draft.
-    Skin {
-        skin_id: Arc<str>,
-        skin: Arc<Skin>,
-    },
+    Skin { skin_id: Arc<str>, skin: Arc<Skin> },
     /// An overlay's saved template params. Typed text that does not parse
     /// yet stays on the page in `raw`.
     Overlay {
@@ -592,7 +589,11 @@ pub fn view(ui: Stage, id: &str, skin: Arc<Skin>) -> Option<AnyView> {
 
 /// The params `overlay`'s template declares, written to the overlay's
 /// settings; nothing when the template declares none.
-pub fn overlay_view(ui: Stage, overlay: OverlayRef, template: Arc<TemplateSpec>) -> Option<AnyView> {
+pub fn overlay_view(
+    ui: Stage,
+    overlay: OverlayRef,
+    template: Arc<TemplateSpec>,
+) -> Option<AnyView> {
     panel(
         ui,
         Source::Overlay {

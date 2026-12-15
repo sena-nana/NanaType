@@ -44,8 +44,7 @@ use nana_ui::runtime::{DocumentId, RuntimeDocument};
 use nana_ui_devtools::agent::{AgentSession, RuntimeAgentSession};
 use nanatype::i18n::Locale;
 use nanatype::ui::{
-    BliveFeedKind, BliveFeedState, LinkState, Ui, danmaku, dialogue, input, link_text,
-    settings,
+    BliveFeedKind, BliveFeedState, LinkState, Ui, danmaku, dialogue, input, link_text, settings,
 };
 use nanatype_bridge::{BridgeStatus, Sink};
 use nanatype_core::{Cmd, Core};

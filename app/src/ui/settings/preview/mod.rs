@@ -4,13 +4,13 @@ mod preview_stage;
 mod skin_editor;
 
 pub use crate::ui::preview::{Draft, Pane, default_size, stage_pair, stage_pair_placeholder};
-use std::sync::Arc;
 use nana_ui::icons_tabler as ti;
 use nana_ui::runtime::view::{
     AnyView, IntoView, Signal, dynamic, entity_ref, on_mount, signal, widget,
 };
 use nana_ui::runtime::{Activate, SizeChanged, Stack};
 use nana_ui_core::{AlignSpec, LengthSpec};
+use std::sync::Arc;
 
 use self::preview_session::param_schema_version;
 use self::preview_stage::preview_stage;
@@ -66,8 +66,7 @@ pub fn view(ui: Ui, previewing: Signal<Option<String>>) -> AnyView {
             let (_, compat_reason) =
                 crate::ui::scene::check_global_skin_compat_for_ui(*ui, &skin, *locale);
             let incompatible = compat_reason.is_some();
-            let compat_callout = compat_reason
-                .map(|msg| kit::callout(kit::Tone::Danger, msg));
+            let compat_callout = compat_reason.map(|msg| kit::callout(kit::Tone::Danger, msg));
             let fallback_font = row.fallback_font;
             let apply_id = id.clone();
             let apply_read = id.clone();

@@ -55,8 +55,9 @@ fn love_letter_retains_font_geometry_writes_overlapping_strokes_and_dissolves_to
         let base = 100_000;
         core.handle(Cmd::SendMarkup("[speed=90ms]情书写给你，喜欢你的心，永远温柔。\n[b]想念[/b] Love ♡ [color=#A96077]喜欢[/color] 龘🙂[/speed]".into()),base);
         ui.display.set(Arc::new(core.display().clone()));
-        let mut session =
-            common::session().mount_at(base, width, height, move || nanatype::ui::scene::display_window(ui));
+        let mut session = common::session().mount_at(base, width, height, move || {
+            nanatype::ui::scene::display_window(ui)
+        });
         session.set_gpu_renderers(sweep::renderers());
         session.set_clear(Some([0.; 4]));
         let times: Vec<_> =

@@ -256,7 +256,9 @@ pub fn dialogue_box(ui: Stage, source: Source) -> AnyView {
     let skin = ui.skin.get_untracked();
     let external = ui.external_templates.get_untracked();
     let force_universal = source == Source::Display
-        && ui.settings.with_untracked(|s| ui.display_canvas.overlay(s).force_universal_template);
+        && ui
+            .settings
+            .with_untracked(|s| ui.display_canvas.overlay(s).force_universal_template);
     let template = crate::canvas::resolve_overlay_template(
         nanatype_theme::TEMPLATE_DIALOGUE,
         &skin,

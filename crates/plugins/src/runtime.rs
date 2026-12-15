@@ -238,7 +238,9 @@ fn build_pre_init_snapshot(
     let js_heap_limit = DEFAULT_MEMORY_LIMIT_BYTES
         .saturating_sub(1536 * 1024)
         .max(512 * 1024) as u32;
-    let res_ptr = api.qjs_init.call(&mut store, (js_heap_limit, STACK_LIMIT_BYTES))?;
+    let res_ptr = api
+        .qjs_init
+        .call(&mut store, (js_heap_limit, STACK_LIMIT_BYTES))?;
     if res_ptr == 0 {
         bail!("QuickJS-NG template initialization failed");
     }
@@ -258,11 +260,7 @@ fn build_pre_init_snapshot(
         bail!("QuickJS-NG prelude allocation failed");
     }
     memory.write(&mut store, prelude_ptr as usize, prelude_bytes)?;
-    memory.write(
-        &mut store,
-        prelude_ptr as usize + prelude_bytes.len(),
-        &[0],
-    )?;
+    memory.write(&mut store, prelude_ptr as usize + prelude_bytes.len(), &[0])?;
     let rc = api.qjs_eval.call(
         &mut store,
         (
@@ -392,11 +390,7 @@ impl JsSandbox {
         Self::create(source, SandboxConfig::default(), false).map(|_| ())
     }
 
-    fn create(
-        source: &str,
-        mut config: SandboxConfig,
-        execute: bool,
-    ) -> wasmtime::Result<Self> {
+    fn create(source: &str, mut config: SandboxConfig, execute: bool) -> wasmtime::Result<Self> {
         if source.len() > MAX_SCRIPT_BYTES {
             bail!("plugin source exceeds {} byte budget", MAX_SCRIPT_BYTES);
         }
@@ -481,7 +475,10 @@ impl JsSandbox {
         };
 
         if !execute {
-            vm.eval_cstr(source.as_bytes(), JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY)?;
+            vm.eval_cstr(
+                source.as_bytes(),
+                JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY,
+            )?;
             return Ok(vm);
         }
 
@@ -609,8 +606,11 @@ impl JsSandbox {
         }
         self.memory
             .write(&mut self.store, self.scratch_ptr as usize, bytes)?;
-        self.memory
-            .write(&mut self.store, self.scratch_ptr as usize + bytes.len(), &[0])?;
+        self.memory.write(
+            &mut self.store,
+            self.scratch_ptr as usize + bytes.len(),
+            &[0],
+        )?;
         Ok((self.scratch_ptr, bytes.len() as u32))
     }
 
@@ -641,8 +641,8 @@ impl JsSandbox {
         let mut raw = [0u8; HOST_RESULT_BYTES];
         self.memory.read(&self.store, self.res_ptr, &mut raw)?;
         let mut words = [0u32; 10];
-        for (i, chunk) in raw.chunks_exact(4).enumerate() {
-            words[i] = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+        for (i, chunk) in raw.as_chunks::<4>().0.iter().enumerate() {
+            words[i] = u32::from_le_bytes(*chunk);
         }
         Ok(words)
     }
@@ -680,7 +680,10 @@ impl JsSandbox {
         if diff_len > 0 {
             let len = diff_len as usize;
             if len > MAX_MESSAGE_BYTES {
-                bail!("plugin state diff exceeds {} byte budget", MAX_MESSAGE_BYTES);
+                bail!(
+                    "plugin state diff exceeds {} byte budget",
+                    MAX_MESSAGE_BYTES
+                );
             }
             let mut buf = vec![0u8; len];
             self.memory.read(&self.store, diff_ptr as usize, &mut buf)?;
@@ -689,7 +692,8 @@ impl JsSandbox {
                 if v.is_null() {
                     state_diff.insert(k, None);
                 } else {
-                    let parsed = PluginBindingValue::from_json(v).map_err(|e| format_err!("{e}"))?;
+                    let parsed =
+                        PluginBindingValue::from_json(v).map_err(|e| format_err!("{e}"))?;
                     state_diff.insert(k, Some(parsed));
                 }
             }
@@ -753,7 +757,7 @@ impl JsSandbox {
 impl Drop for JsSandbox {
     fn drop(&mut self) {
         let _ = self.store.set_fuel(1_000_000);
-        let _ = self.store.set_epoch_deadline(100);
+        self.store.set_epoch_deadline(100);
         let _ = self.api.qjs_destroy.call(&mut self.store, ());
     }
 }

@@ -57,8 +57,9 @@ fn scramble_renders_locks_and_retires_without_relayout() {
         );
         let original = core.display().doc.clone();
         ui.display.set(Arc::new(core.display().clone()));
-        let mut session =
-            common::session().mount_at(100_000, w, h, move || nanatype::ui::scene::display_window(ui));
+        let mut session = common::session().mount_at(100_000, w, h, move || {
+            nanatype::ui::scene::display_window(ui)
+        });
         session.set_gpu_renderers(sweep::renderers());
         session.set_clear(Some([0.; 4]));
         frame(
@@ -282,8 +283,9 @@ fn portrait_long_names_keep_their_own_rail_and_history_keeps_the_same_frame() {
         );
         core.handle(Cmd::Skip, 101_000);
         ui.display.set(Arc::new(core.display().clone()));
-        let mut session =
-            common::session().mount_at(100_000, w, h, move || nanatype::ui::scene::display_window(ui));
+        let mut session = common::session().mount_at(100_000, w, h, move || {
+            nanatype::ui::scene::display_window(ui)
+        });
         session.set_gpu_renderers(sweep::renderers());
         session.set_clear(Some([0.; 4]));
         common::settle_shaders(|| {
@@ -384,8 +386,9 @@ fn clipped_mirror_middle_edits_leave_the_unchanged_suffix_visible() {
         100_000,
     );
     ui.display.set(Arc::new(core.display().clone()));
-    let mut session =
-        common::session().mount_at(100_000, 892, 232, move || nanatype::ui::scene::display_window(ui));
+    let mut session = common::session().mount_at(100_000, 892, 232, move || {
+        nanatype::ui::scene::display_window(ui)
+    });
     session.set_gpu_renderers(sweep::renderers());
     frame(&mut session, ui, 100_000, 0, "clip-initial", CAPTURES);
     let before = frame(&mut session, ui, 100_400, 400, "clip-before", CAPTURES);

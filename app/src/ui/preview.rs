@@ -256,10 +256,7 @@ pub fn default_size(skin: &Skin, history: bool) -> [f32; 2] {
 pub fn draft(ui: Stage, id: &str) -> Draft {
     ui.skin_drafts
         .with(|map| map.get(id).cloned())
-        .unwrap_or_else(|| {
-            ui.settings
-                .with_untracked(|s| Draft::load(s, id, ui))
-        })
+        .unwrap_or_else(|| ui.settings.with_untracked(|s| Draft::load(s, id, ui)))
 }
 
 pub fn change(ui: Stage, id: &str, f: impl FnOnce(&mut Draft)) {
@@ -298,13 +295,10 @@ fn display_view(ready: &SampleStage, ui: Stage, text: &str) -> AnyView {
 }
 
 fn history_scene_view(ready: &SampleStage) -> AnyView {
-    let template = nanatype_theme::resolve_template(
-        nanatype_theme::TEMPLATE_HISTORY,
-        &ready.skin,
-        None,
-    )
-    .map(|resolved| Arc::new(resolved.spec.clone()))
-    .expect("the history template is built in");
+    let template =
+        nanatype_theme::resolve_template(nanatype_theme::TEMPLATE_HISTORY, &ready.skin, None)
+            .map(|resolved| Arc::new(resolved.spec.clone()))
+            .expect("the history template is built in");
     super::scene::render_scene(super::scene::SceneInput {
         stage: ready.preview,
         skin: ready.skin.clone(),
@@ -335,7 +329,7 @@ pub fn sample_history(
     let mut rows = designed_history(ui);
     if let Some(row) = rows.first_mut() {
         let doc = nanatype_markup::parse(&draft.history.text).doc;
-        row.item.doc = doc;
+        Arc::make_mut(row).item.doc = doc;
     }
     play_history(&mut ready.preview, Arc::new(rows));
     Some((history_scene_view(&ready), ready.history))
@@ -440,7 +434,7 @@ fn history_row(
 /// History preview rows, oldest first. Twenty seconds keeps a follow-up in
 /// one speaker group; three minutes starts another. The host, a viewer, a
 /// long name, a reply, a gift and a membership each appear once.
-fn designed_history(ui: Stage) -> Vec<nanatype_core::HistoryRow> {
+fn designed_history(ui: Stage) -> Vec<Arc<nanatype_core::HistoryRow>> {
     let host = ui.now_t("skins-preview-name");
     let viewer = ui.now_t("skin-edit-history-viewer-name");
     let said = ui.now_t("skin-edit-history-viewer");
@@ -557,7 +551,7 @@ fn designed_history(ui: Stage) -> Vec<nanatype_core::HistoryRow> {
     rows[7].item.event = Some(event(EventKind::Gift, Some("¥1"), None));
     rows[8].item.event = Some(event(EventKind::Member, Some("¥138"), None));
     rows[9].item.event = Some(event(EventKind::SuperChat, Some("¥30"), Some(0x00e5ff)));
-    rows
+    rows.into_iter().map(Arc::new).collect()
 }
 
 /// How long one history-sample message stays before the next appears.
@@ -693,9 +687,9 @@ pub fn playback_deadline(ui: Stage, now: u64) -> Option<u64> {
 /// Messages revealed at `step`. The last phase of a cycle holds the whole
 /// log, then the next step starts again with new row keys so entrances replay.
 fn playback_rows(
-    script: &[nanatype_core::HistoryRow],
+    script: &[Arc<nanatype_core::HistoryRow>],
     step: u64,
-) -> Vec<nanatype_core::HistoryRow> {
+) -> Vec<Arc<nanatype_core::HistoryRow>> {
     let n = script.len();
     if n == 0 {
         return Vec::new();
@@ -713,9 +707,9 @@ fn playback_rows(
         .take(count)
         .enumerate()
         .map(|(i, row)| {
-            let mut row = row.clone();
-            row.key = generation * 16 + i as u64;
-            row
+            let mut next = (**row).clone();
+            next.key = generation * 16 + i as u64;
+            Arc::new(next)
         })
         .collect()
 }
@@ -723,7 +717,7 @@ fn playback_rows(
 /// Show the script one message at a time while a preview is on screen via a
 /// lazy `Computed`, so rebuilding previews never leaks a `watch_effect`.
 /// Reduced motion, and any preview that is not live, keeps the whole log.
-fn play_history(ui: &mut Stage, script: Arc<Vec<nanatype_core::HistoryRow>>) {
+fn play_history(ui: &mut Stage, script: Arc<Vec<Arc<nanatype_core::HistoryRow>>>) {
     let playback = ui.preview_playback;
     let live_preview = ui.live_preview;
     let reduced_motion = ui.reduced_motion;

@@ -9,6 +9,17 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  fmt:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.98"
+          components: rustfmt
+      - name: Format
+        run: cargo fmt --all -- --check
+
   test:
     strategy:
       fail-fast: false
@@ -20,13 +31,11 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.98"
-          components: rustfmt, clippy, llvm-tools
+          components: clippy, llvm-tools
       - name: libvpx source build tools (Intel Mac)
         if: runner.os == 'macOS' && runner.arch == 'X64'
         run: brew install nasm
       - uses: Swatinem/rust-cache@v2
-      - name: Format
-        run: cargo fmt --all -- --check
       - name: Clippy
         run: cargo clippy --workspace --all-targets --no-deps -- -D warnings
       # Also build the app alone, as its release builds it: a workspace build

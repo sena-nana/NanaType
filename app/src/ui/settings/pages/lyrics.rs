@@ -3,8 +3,8 @@ use nana_ui::runtime::TextInput;
 use super::*;
 use crate::msg::LyricsMsg;
 use nanatype_settings::{
-    LyricsInterludeBehavior, LyricsNoLyricsBehavior, LyricsProvider,
-    LyricsRevealMode, LyricsSecondaryLine, LyricsSingleLineMode,
+    LyricsInterludeBehavior, LyricsNoLyricsBehavior, LyricsProvider, LyricsRevealMode,
+    LyricsSecondaryLine, LyricsSingleLineMode,
 };
 
 fn provider_label_key(provider: LyricsProvider) -> &'static str {
@@ -339,8 +339,14 @@ pub(super) fn lyrics(ui: Ui) -> AnyView {
         ui,
         &[
             ("classic", "lyrics-display-mode-classic"),
-            (nanatype_theme::TEMPLATE_NOW_PLAYING, "lyrics-display-mode-now-playing"),
-            (nanatype_theme::TEMPLATE_LYRICS, "lyrics-display-mode-lyrics"),
+            (
+                nanatype_theme::TEMPLATE_NOW_PLAYING,
+                "lyrics-display-mode-now-playing",
+            ),
+            (
+                nanatype_theme::TEMPLATE_LYRICS,
+                "lyrics-display-mode-lyrics",
+            ),
         ],
     );
 
@@ -448,9 +454,9 @@ pub(super) fn lyrics(ui: Ui) -> AnyView {
             let external = ui.external_templates.get_untracked();
             let global_skin = ui.skin.get_untracked();
             let check_for_skin = |sk: &nanatype_theme::Skin| -> Option<String> {
-                let resolved = ui
-                    .settings
-                    .with_untracked(|s| crate::canvas::Canvas::Lyrics.template(s, sk, Some(&*external)));
+                let resolved = ui.settings.with_untracked(|s| {
+                    crate::canvas::Canvas::Lyrics.template(s, sk, Some(&*external))
+                });
                 let compat = crate::ui::scene::check_skin_template(sk, resolved.spec);
                 crate::ui::scene::format_compat_short(&compat, locale)
             };
@@ -477,10 +483,9 @@ pub(super) fn lyrics(ui: Ui) -> AnyView {
             widget(Stack::row(0.0).width(LengthSpec::Px(crate::ui::kit::field::MD)))
                 .children(
                     widget(
-                        Select::new(Some(
-                            ui.settings
-                                .with_untracked(|s| s.overlays.lyrics.skin.clone().unwrap_or_default()),
-                        ))
+                        Select::new(Some(ui.settings.with_untracked(|s| {
+                            s.overlays.lyrics.skin.clone().unwrap_or_default()
+                        })))
                         .options(opts)
                         .size(ControlSize::Small),
                     )
@@ -526,17 +531,16 @@ pub(super) fn lyrics(ui: Ui) -> AnyView {
         let locale = ui.locale.get();
         let skin = ui.lyrics_skin.get();
         let external = ui.external_templates.get();
-        let resolved =
-            ui.settings
-                .with(|s| crate::canvas::Canvas::Lyrics.template(s, &skin, Some(&*external)));
+        let resolved = ui
+            .settings
+            .with(|s| crate::canvas::Canvas::Lyrics.template(s, &skin, Some(&*external)));
         let compat = crate::ui::scene::check_skin_template(&skin, resolved.spec);
         crate::ui::scene::format_compat_reason(&resolved.id, &compat, locale)
     };
     let lyrics_compat_row = shown_if(
         block(dynamic(lyrics_compat_message, move |msg| {
-            msg.as_ref().map(|text| {
-                crate::ui::kit::callout(crate::ui::kit::Tone::Danger, text.clone())
-            })
+            msg.as_ref()
+                .map(|text| crate::ui::kit::callout(crate::ui::kit::Tone::Danger, text.clone()))
         })),
         move || lyrics_compat_message().is_some(),
     );

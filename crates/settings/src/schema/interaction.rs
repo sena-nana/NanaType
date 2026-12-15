@@ -87,7 +87,10 @@ impl InteractionSettings {
 
     /// Move the counter by `by`, keeping it in range.
     pub fn bump_counter(&mut self, by: i64) {
-        self.counter_value = self.counter_value.saturating_add(by).clamp(-999_999, 999_999);
+        self.counter_value = self
+            .counter_value
+            .saturating_add(by)
+            .clamp(-999_999, 999_999);
     }
 
     /// The words counted in chat, cleaned up and capped.
@@ -179,8 +182,14 @@ mod tests {
 
     #[test]
     fn options_split_on_any_separator_and_cap_at_nine() {
-        assert_eq!(split_options(" 火锅 / 烧烤｜寿司,, "), ["火锅", "烧烤", "寿司"]);
-        assert_eq!(split_options("1/2/3/4/5/6/7/8/9/10").len(), MAX_VOTE_OPTIONS);
+        assert_eq!(
+            split_options(" 火锅 / 烧烤｜寿司,, "),
+            ["火锅", "烧烤", "寿司"]
+        );
+        assert_eq!(
+            split_options("1/2/3/4/5/6/7/8/9/10").len(),
+            MAX_VOTE_OPTIONS
+        );
         let mut s = InteractionSettings {
             song_cap: 0,
             ..Default::default()
@@ -194,8 +203,14 @@ mod tests {
         let mut s = InteractionSettings {
             keywords: "草, www / 草 ，666".into(),
             todos: vec![
-                TodoItem { text: "  ".into(), done: false },
-                TodoItem { text: "打 Boss".into(), done: true },
+                TodoItem {
+                    text: "  ".into(),
+                    done: false,
+                },
+                TodoItem {
+                    text: "打 Boss".into(),
+                    done: true,
+                },
             ],
             ..Default::default()
         };

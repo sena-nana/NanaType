@@ -99,8 +99,9 @@ fn stroke_maps_build_in_the_background_and_keep_the_reveal_clock() {
         base,
     );
     ui.display.set(Arc::new(core.display().clone()));
-    let mut session =
-        common::session().mount_at(base, 932, 272, move || nanatype::ui::scene::display_window(ui));
+    let mut session = common::session().mount_at(base, 932, 272, move || {
+        nanatype::ui::scene::display_window(ui)
+    });
     session.set_gpu_renderers(sweep::renderers());
     session.set_clear(Some([0.; 4]));
     let builds = pipeline::builds();

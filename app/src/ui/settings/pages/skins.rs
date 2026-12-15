@@ -308,20 +308,17 @@ pub(super) fn apply_button(
     .visible(shown)
     .on_cx(move |_, _: &Activate, cx| {
         let allowed = ui.media.skins.with_untracked(|rows| {
-            rows.iter()
-                .find(|r| r.id == id)
-                .is_some_and(|r| {
-                    r.error.is_none()
-                        && r.skin.as_deref().is_none_or(|sk| {
-                            let (_, compat_err) =
-                                crate::ui::scene::check_global_skin_compat_for_ui(
-                                    *ui,
-                                    sk,
-                                    ui.locale.get_untracked(),
-                                );
-                            compat_err.is_none()
-                        })
-                })
+            rows.iter().find(|r| r.id == id).is_some_and(|r| {
+                r.error.is_none()
+                    && r.skin.as_deref().is_none_or(|sk| {
+                        let (_, compat_err) = crate::ui::scene::check_global_skin_compat_for_ui(
+                            *ui,
+                            sk,
+                            ui.locale.get_untracked(),
+                        );
+                        compat_err.is_none()
+                    })
+            })
         });
         if !allowed {
             return;
@@ -432,19 +429,13 @@ pub(super) fn skin_list_row(
             .compact(true),
         ))
     });
-    let (compat_short, compat_full) = skin
-        .skin
-        .as_deref()
-        .map_or((None, None), |sk| {
-            crate::ui::scene::check_global_skin_compat_for_ui(*ui, sk, locale)
-        });
+    let (compat_short, compat_full) = skin.skin.as_deref().map_or((None, None), |sk| {
+        crate::ui::scene::check_global_skin_compat_for_ui(*ui, sk, locale)
+    });
     let incompat_badge = compat_full.as_ref().map(|_| {
         unshrinking(widget(
-            StatusBadge::new(
-                I18N.t_in(locale, "skins-incompatible"),
-                StatusTone::Danger,
-            )
-            .compact(true),
+            StatusBadge::new(I18N.t_in(locale, "skins-incompatible"), StatusTone::Danger)
+                .compact(true),
         ))
     });
     let mut detail = detail_line(ui, skin, locale);
@@ -642,12 +633,9 @@ pub(super) fn skin_card(
     previewing: Signal<Option<String>>,
     locale: Locale,
 ) -> AnyView {
-    let (compat_short, compat_full) = skin
-        .skin
-        .as_deref()
-        .map_or((None, None), |sk| {
-            crate::ui::scene::check_global_skin_compat_for_ui(*ui, sk, locale)
-        });
+    let (compat_short, compat_full) = skin.skin.as_deref().map_or((None, None), |sk| {
+        crate::ui::scene::check_global_skin_compat_for_ui(*ui, sk, locale)
+    });
     let usable = skin.error.is_none() && compat_full.is_none();
     let previewed = previewed(ui, previewing, skin.id.clone());
     let well = super::skin_grid::thumb_well(skin, THUMB_H, ui.chrome_dark.get_untracked());
@@ -702,11 +690,8 @@ pub(super) fn skin_card(
         current.then(|| unshrinking(current_badge(ui))),
         (!current && !usable && compat_full.is_some()).then(|| {
             unshrinking(widget(
-                StatusBadge::new(
-                    I18N.t_in(locale, "skins-incompatible"),
-                    StatusTone::Danger,
-                )
-                .compact(true),
+                StatusBadge::new(I18N.t_in(locale, "skins-incompatible"), StatusTone::Danger)
+                    .compact(true),
             ))
         }),
         (!current && usable)

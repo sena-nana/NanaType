@@ -631,7 +631,14 @@ pub fn settings(ui: Ui) -> AnyView {
                 ui.media.sticker_packs.get(),
             )
         },
-        move |(rows, (disabled_packages, enabled_plugins), errors, validation_diags, filter, stickers)| {
+        move |(
+            rows,
+            (disabled_packages, enabled_plugins),
+            errors,
+            validation_diags,
+            filter,
+            stickers,
+        )| {
             let collab: Vec<_> = stickers.iter().filter(|p| p.preset.is_some()).collect();
             if rows.is_empty() && collab.is_empty() {
                 return kit::empty_state::<Msg>(ui.now_t("packages-none"), None);
@@ -647,10 +654,7 @@ pub fn settings(ui: Ui) -> AnyView {
                             .capabilities
                             .contains(&nanatype_theme::PackageCapability::Script)
                             || enabled_plugins.contains(id));
-                    let pkg_diags = validation_diags
-                        .get(id)
-                        .map(Vec::as_slice)
-                        .unwrap_or(&[]);
+                    let pkg_diags = validation_diags.get(id).map(Vec::as_slice).unwrap_or(&[]);
                     filter.admits(on).then(|| {
                         (
                             package_row(ui, row, on, errors.get(id), pkg_diags, open),
@@ -746,7 +750,12 @@ pub fn settings(ui: Ui) -> AnyView {
                     dialogue_source: crate::ui::dialogue::Source::Display,
                     script_package: Some(pkg.clone()),
                 });
-                views.push(widget(kit::panel()).key(format!("plugin-panel:{pkg}:{tmpl_id}")).children(scene).into_any());
+                views.push(
+                    widget(kit::panel())
+                        .key(format!("plugin-panel:{pkg}:{tmpl_id}"))
+                        .children(scene)
+                        .into_any(),
+                );
             }
             widget(Stack::column(0.0).gap_step(gap::step::CONTROL))
                 .children(views)
@@ -984,9 +993,8 @@ pub fn activation(ui: Ui) -> AnyView {
                     kit::callout(Tone::Warning, ui.now_t("packages-consent-risk")),
                     widget(readable(ui.now_t("packages-consent-data"))),
                     widget(readable(reads(ui, &review.data))).key("plugin-consent-reads"),
-                    script_exports(ui, &review).map(|text| {
-                        widget(readable(text)).key("plugin-consent-exports")
-                    }),
+                    script_exports(ui, review)
+                        .map(|text| widget(readable(text)).key("plugin-consent-exports")),
                     widget(Stack::column(0.0).gap_step(gap::step::TIGHT)).children((
                         widget(readable(format!(
                             "{}: {}",

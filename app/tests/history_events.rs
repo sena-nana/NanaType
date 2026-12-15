@@ -19,8 +19,8 @@ use nanatype_settings::Settings;
 
 const PRICE: [u8; 3] = [0x00, 0xe5, 0xff];
 
-fn row(key: u64, author: &str, doc: Document, event: Option<EventInfo>) -> HistoryRow {
-    HistoryRow {
+fn row(key: u64, author: &str, doc: Document, event: Option<EventInfo>) -> Arc<HistoryRow> {
+    Arc::new(HistoryRow {
         key,
         item: HistoryItem {
             source: SourceId("blivechat".into()),
@@ -39,7 +39,7 @@ fn row(key: u64, author: &str, doc: Document, event: Option<EventInfo>) -> Histo
             event,
         },
         reveal: None,
-    }
+    })
 }
 
 fn event(kind: EventKind, amount: Option<&str>, color: Option<u32>) -> Option<EventInfo> {
@@ -51,7 +51,7 @@ fn event(kind: EventKind, amount: Option<&str>, color: Option<u32>) -> Option<Ev
 }
 
 /// A chat line, then one event of each kind, as the chat sources build them.
-fn rows() -> Vec<HistoryRow> {
+fn rows() -> Vec<Arc<HistoryRow>> {
     let paid = Document::from_inlines(vec![
         Inline::Text(TextRun::styled(
             "¥30 ",
@@ -105,9 +105,9 @@ fn render(
     }
     ui.history.set(Arc::new(rows()));
     ui.now.set(1_700_001_200_000);
-    let mut session = common::session()
-        .themed(false)
-        .mount(w, h, move || nanatype::ui::scene::history_window(ui).into_any());
+    let mut session = common::session().themed(false).mount(w, h, move || {
+        nanatype::ui::scene::history_window(ui).into_any()
+    });
     session.set_gpu_renderers(nanatype::ui::sweep::renderers());
     session.flush().unwrap();
     let (size, rgba) = session.screenshot_rgba().unwrap();
@@ -183,6 +183,7 @@ fn a_skin_without_event_styles_falls_back_to_the_message_row() {
     // The same rows as plain chat: only the role of the row differs.
     let mut as_chat = rows();
     for row in &mut as_chat {
+        let row = Arc::make_mut(row);
         row.item.kind = SourceKind::Chat;
         row.item.event = None;
     }

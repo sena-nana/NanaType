@@ -389,8 +389,8 @@ enum RowMode {
 #[derive(Clone)]
 struct RowScope {
     ui: Stage,
-    row_sig: Signal<HistoryRow>,
-    row: HistoryRow,
+    row_sig: Signal<Arc<HistoryRow>>,
+    row: Arc<HistoryRow>,
     skin: Arc<Skin>,
     settings: Arc<nanatype_settings::Settings>,
     h: nanatype_theme::History,
@@ -438,7 +438,7 @@ struct RowScope {
 impl RowScope {
     fn new(
         ui: Stage,
-        row_sig: Signal<HistoryRow>,
+        row_sig: Signal<Arc<HistoryRow>>,
         follows: bool,
         skin: Arc<Skin>,
         settings: Arc<nanatype_settings::Settings>,
@@ -484,8 +484,7 @@ impl RowScope {
             None if chat => h.chat.bubble_opacity.clamp(0.0, 1.0),
             None => 1.0,
         };
-        let has_reply =
-            row.item.reply.is_some() && settings.history.show_quote && h.reply.visible;
+        let has_reply = row.item.reply.is_some() && settings.history.show_quote && h.reply.visible;
         // All picture-less speakers use the skin's palette. Real profile
         // pictures remain intact; speaker identity is carried by the name
         // and role label.
@@ -758,8 +757,12 @@ impl RowScope {
         // The initial on its colour, with the picture laid over it: a
         // picture still loading (or unreadable) leaves the initial showing.
         let asset = self.row.item.avatar.clone();
-        let (radius, ring, fill, fill_gradient) =
-            (self.radius, self.ring, self.fill, self.fill_gradient.clone());
+        let (radius, ring, fill, fill_gradient) = (
+            self.radius,
+            self.ring,
+            self.fill,
+            self.fill_gradient.clone(),
+        );
         Some(
             widget(
                 Stack::row(0.0)
@@ -778,8 +781,7 @@ impl RowScope {
                         }
                         l.overflow_x = OverflowSpec::Hidden;
                         l.overflow_y = OverflowSpec::Hidden;
-                        l.paint_colors.background =
-                            Some(nana_ui_core::PaintColor::srgb(c(fill)));
+                        l.paint_colors.background = Some(nana_ui_core::PaintColor::srgb(c(fill)));
                         l.paint.background_layers = fill_gradient.clone().into_iter().collect();
                     }),
             )
@@ -789,7 +791,9 @@ impl RowScope {
                         .decorative()
                         .style(initial_style),
                 ),
-                Some(super::super::avatar::reactive_picture(self.ui, asset, radius)),
+                Some(super::super::avatar::reactive_picture(
+                    self.ui, asset, radius,
+                )),
             ))
             .into_any(),
         )
@@ -852,8 +856,11 @@ impl RowScope {
                 let show_time = self.show_time;
                 widget(Stack::row(0.0).with_layout(|l| l.flex_shrink = Some(0.0)))
                     .bind(move |s: &mut Stack| {
-                        s.layout_mut().width =
-                            Some(LengthSpec::Px(inline_name_width(&h, col_w.get(), show_time)));
+                        s.layout_mut().width = Some(LengthSpec::Px(inline_name_width(
+                            &h,
+                            col_w.get(),
+                            show_time,
+                        )));
                     })
                     .children(self.plated_name())
                     .into_any()
@@ -1305,7 +1312,7 @@ impl RowScope {
 
 pub(super) fn message_view(
     ui: Stage,
-    row_sig: Signal<HistoryRow>,
+    row_sig: Signal<Arc<HistoryRow>>,
     follows: bool,
     skin: Arc<Skin>,
     settings: Arc<nanatype_settings::Settings>,

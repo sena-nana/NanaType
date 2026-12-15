@@ -18,22 +18,31 @@ pub enum QueuePolicy {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub enum QueueDecision {
-    StartNow(Line),
+pub enum QueueDecision<T = Line> {
+    StartNow(T),
     /// Fast-forward the current line, then start this one.
-    FinishCurrentThenStart(Line),
+    FinishCurrentThenStart(T),
     Enqueued {
         position: usize,
     },
 }
 
-#[derive(Debug, Default)]
-pub struct LineQueue {
-    pending: VecDeque<Line>,
+#[derive(Debug)]
+pub struct LineQueue<T = Line> {
+    pending: VecDeque<T>,
     pub policy: QueuePolicy,
 }
 
-impl LineQueue {
+impl<T> Default for LineQueue<T> {
+    fn default() -> Self {
+        Self {
+            pending: VecDeque::new(),
+            policy: QueuePolicy::default(),
+        }
+    }
+}
+
+impl<T> LineQueue<T> {
     pub fn new(policy: QueuePolicy) -> Self {
         Self {
             pending: VecDeque::new(),
@@ -53,8 +62,12 @@ impl LineQueue {
         self.pending.clear();
     }
 
+    pub fn iter(&self) -> std::collections::vec_deque::Iter<'_, T> {
+        self.pending.iter()
+    }
+
     /// `busy` is whether a line is still revealing or gated.
-    pub fn submit(&mut self, line: Line, busy: bool) -> QueueDecision {
+    pub fn submit(&mut self, line: T, busy: bool) -> QueueDecision<T> {
         if !busy && self.pending.is_empty() {
             return QueueDecision::StartNow(line);
         }
@@ -77,7 +90,7 @@ impl LineQueue {
     }
 
     /// The next line, when the current one is done and allowed to move on.
-    pub fn pop_next(&mut self) -> Option<Line> {
+    pub fn pop_next(&mut self) -> Option<T> {
         self.pending.pop_front()
     }
 }

@@ -1,10 +1,9 @@
 use nanatype_plugins::{
     DEFAULT_MEMORY_LIMIT_BYTES, DataAnswer, DataReply, DataRequest, DrawCommand, EventError,
-    FailureKind, JsSandbox, MAX_DATA_EVENT_BYTES, MAX_DATA_REQUESTS,
-    MAX_DATA_RESULT_BYTES, MAX_DRAW_COMMANDS, MAX_LOG_LINES, MAX_MEMORY_LIMIT_BYTES,
-    MAX_QUEUED_EVENTS, PluginBindingValue, PluginScalar, PluginScheduler, PluginSpec,
-    PluginUpdate, SandboxConfig, ScriptResponse, bound_replies, classify_error,
-    decode_canvas_buffers, validate_requests,
+    FailureKind, JsSandbox, MAX_DATA_EVENT_BYTES, MAX_DATA_REQUESTS, MAX_DATA_RESULT_BYTES,
+    MAX_DRAW_COMMANDS, MAX_LOG_LINES, MAX_MEMORY_LIMIT_BYTES, MAX_QUEUED_EVENTS,
+    PluginBindingValue, PluginScalar, PluginScheduler, PluginSpec, PluginUpdate, SandboxConfig,
+    ScriptResponse, bound_replies, classify_error, decode_canvas_buffers, validate_requests,
 };
 use serde_json::json;
 use std::{
@@ -83,11 +82,15 @@ fn no_ambient_authority_or_raf_and_timers_are_clamped_to_1hz() {
     .unwrap();
 
     assert!(vm.subscribed_events().matches("tick"));
-    let u1 = vm.event(&json!({ "type": "tick", "now_ms": 1000.0 })).unwrap();
+    let u1 = vm
+        .event(&json!({ "type": "tick", "now_ms": 1000.0 }))
+        .unwrap();
     // Registered at t=host_now_ms, clamped >= 1000 ms; first tick before +1000 ms doesn't fire yet,
     // or fires once >= 1000 ms elapsed:
     let _ = u1;
-    let u2 = vm.event(&json!({ "type": "tick", "now_ms": 9_999_999_999_999.0 })).unwrap();
+    let u2 = vm
+        .event(&json!({ "type": "tick", "now_ms": 9_999_999_999_999.0 }))
+        .unwrap();
     assert!(matches!(
         u2.state_diff.get("ticks"),
         Some(Some(PluginBindingValue::Number(n))) if *n >= 1.0
@@ -117,9 +120,11 @@ fn baseline_memory_is_small_and_8_mib_hard_cap_enforces_oom() {
     assert_eq!(classify_error(&err), FailureKind::OutOfMemory, "{err:#}");
 
     // Configurable up to 16 MiB when declared; >16 MiB is rejected.
-    let mut ok_16 = SandboxConfig::default();
-    ok_16.memory_limit_bytes = MAX_MEMORY_LIMIT_BYTES;
-    ok_16.init_fuel_limit = 500_000_000;
+    let ok_16 = SandboxConfig {
+        memory_limit_bytes: MAX_MEMORY_LIMIT_BYTES,
+        init_fuel_limit: 500_000_000,
+        ..SandboxConfig::default()
+    };
     let vm16 = JsSandbox::with_config(
         "const bufs = []; for (let i = 0; i < 7; i++) bufs.push(new Uint8Array(1024 * 1024)); const state = reactive({ chunks: bufs.length });",
         ok_16,
@@ -128,8 +133,10 @@ fn baseline_memory_is_small_and_8_mib_hard_cap_enforces_oom() {
     assert!(vm16.linear_memory_bytes() > DEFAULT_MEMORY_LIMIT_BYTES);
     assert!(vm16.linear_memory_bytes() <= MAX_MEMORY_LIMIT_BYTES);
 
-    let mut over_16 = SandboxConfig::default();
-    over_16.memory_limit_bytes = MAX_MEMORY_LIMIT_BYTES + 65536;
+    let over_16 = SandboxConfig {
+        memory_limit_bytes: MAX_MEMORY_LIMIT_BYTES + 65536,
+        ..SandboxConfig::default()
+    };
     assert!(JsSandbox::with_config("const x = 1;", over_16).is_err());
     assert_eq!(DEFAULT_MEMORY_LIMIT_BYTES, 8 * 1024 * 1024);
 }
@@ -137,18 +144,22 @@ fn baseline_memory_is_small_and_8_mib_hard_cap_enforces_oom() {
 #[test]
 fn epoch_watchdog_interrupts_endless_loop_and_fuel_limits_work() {
     // High fuel, short epoch deadline: proves the 2 ms Epoch watchdog thread fires Interrupt.
-    let mut epoch_cfg = SandboxConfig::default();
-    epoch_cfg.init_fuel_limit = 10_000_000_000;
-    epoch_cfg.init_epoch_deadline_ticks = 6; // ~12 ms
+    let epoch_cfg = SandboxConfig {
+        init_fuel_limit: 10_000_000_000,
+        init_epoch_deadline_ticks: 6, // ~12 ms
+        ..SandboxConfig::default()
+    };
     let err = JsSandbox::with_config("while (true) {}", epoch_cfg)
         .err()
         .expect("infinite loop must be interrupted by epoch watchdog");
     assert_eq!(classify_error(&err), FailureKind::EpochTimeout, "{err:#}");
 
     // Low fuel, wide epoch deadline: proves fuel limit also traps.
-    let mut fuel_cfg = SandboxConfig::default();
-    fuel_cfg.init_fuel_limit = 50_000;
-    fuel_cfg.init_epoch_deadline_ticks = 5000;
+    let fuel_cfg = SandboxConfig {
+        init_fuel_limit: 50_000,
+        init_epoch_deadline_ticks: 5000,
+        ..SandboxConfig::default()
+    };
     let err = JsSandbox::with_config("while (true) {}", fuel_cfg)
         .err()
         .expect("infinite loop must exhaust fuel");
@@ -185,13 +196,40 @@ fn draw_canvas_packs_all_7_opcodes_in_one_binary_read() {
     assert_eq!(canvas.id, "chart");
     assert_eq!((canvas.width, canvas.height), (320.0, 180.0));
     assert_eq!(canvas.commands.len(), 7);
-    assert!(matches!(canvas.commands[0], DrawCommand::Clear { color: [10, 20, 30, 255] }));
-    assert!(matches!(canvas.commands[1], DrawCommand::Rect { color: [0x3c, 0x96, 0xd2, 255], .. }));
-    assert!(matches!(canvas.commands[2], DrawCommand::RoundRect { radius, .. } if (radius - 8.0).abs() < 1e-5));
-    assert!(matches!(canvas.commands[3], DrawCommand::Circle { center: [160.0, 90.0], radius: 24.0, .. }));
-    assert!(matches!(canvas.commands[4], DrawCommand::Line { width: 2.5, .. }));
-    assert!(matches!(&canvas.commands[5], DrawCommand::Polyline { points, closed: true, .. } if points.len() == 3));
-    assert!(matches!(&canvas.commands[6], DrawCommand::Text { text, size: 14.0, .. } if text == "你好 Nana"));
+    assert!(matches!(
+        canvas.commands[0],
+        DrawCommand::Clear {
+            color: [10, 20, 30, 255]
+        }
+    ));
+    assert!(matches!(
+        canvas.commands[1],
+        DrawCommand::Rect {
+            color: [0x3c, 0x96, 0xd2, 255],
+            ..
+        }
+    ));
+    assert!(
+        matches!(canvas.commands[2], DrawCommand::RoundRect { radius, .. } if (radius - 8.0).abs() < 1e-5)
+    );
+    assert!(matches!(
+        canvas.commands[3],
+        DrawCommand::Circle {
+            center: [160.0, 90.0],
+            radius: 24.0,
+            ..
+        }
+    ));
+    assert!(matches!(
+        canvas.commands[4],
+        DrawCommand::Line { width: 2.5, .. }
+    ));
+    assert!(
+        matches!(&canvas.commands[5], DrawCommand::Polyline { points, closed: true, .. } if points.len() == 3)
+    );
+    assert!(
+        matches!(&canvas.commands[6], DrawCommand::Text { text, size: 14.0, .. } if text == "你好 Nana")
+    );
 }
 
 #[test]
@@ -238,28 +276,25 @@ fn event_mask_skips_unsubscribed_events_before_queue_and_1hz_tick_clamps() {
     ));
 
     // Unsubscribed events MUST be skipped before entering the scheduler queue.
-    assert_eq!(
-        scheduler
+    assert!(
+        !scheduler
             .send_event("counter", json!({ "type": "media_update" }))
             .unwrap(),
-        false
     );
-    assert_eq!(
-        scheduler
+    assert!(
+        !scheduler
             .send_event("counter", json!({ "type": "chat_message" }))
             .unwrap(),
-        false
     );
     let report = scheduler.broadcast(json!({ "type": "lyric_line" }));
     assert_eq!(report.enqueued, 0);
     assert_eq!(report.skipped_by_mask, 1);
 
     // Subscribed event enters queue and updates state.
-    assert_eq!(
+    assert!(
         scheduler
             .send_event("counter", json!({ "type": "line_start" }))
             .unwrap(),
-        true
     );
     match rx.recv_timeout(Duration::from_secs(5)).unwrap().1 {
         ScriptResponse::Update { update, .. } => {
@@ -295,10 +330,7 @@ fn circuit_breaker_unloads_only_faulting_package_store() {
         )
         .unwrap();
 
-    let mut bad_spec = PluginSpec::new(
-        "bad",
-        "onEvent('line_start', () => { while (true) {} });",
-    );
+    let mut bad_spec = PluginSpec::new("bad", "onEvent('line_start', () => { while (true) {} });");
     bad_spec.circuit_breaker_threshold = Some(2);
     bad_spec.fuel_limit = Some(50_000);
     bad_spec.epoch_deadline_ticks = Some(10);
@@ -411,7 +443,10 @@ fn use_data_snapshot_and_async_data_requests_and_logs_work_within_budgets() {
         delivered.update.state_diff.get("asyncVal"),
         Some(&Some(PluginBindingValue::String("hello,denied".into())))
     );
-    assert!(vm.deliver(&[DataReply::error(asked.requests[0].token, "dup")]).is_err());
+    assert!(
+        vm.deliver(&[DataReply::error(asked.requests[0].token, "dup")])
+            .is_err()
+    );
 
     // Request budget + log truncation
     let mut log_vm = JsSandbox::new(

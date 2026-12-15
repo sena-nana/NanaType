@@ -7,8 +7,8 @@ use nanatype_model::{
 };
 use nanatype_playback::{
     Cue, CueKind, ExitStyle, LineQueue, PacingParams, Phase, Player, PlayerEffect, QueueDecision,
-    QueuePolicy, TypingClickFilter, TypingSoundRule, WakeReason, compile, mirror_delta,
-    mirror_matches, mirror_offsets,
+    QueuePolicy, TypingClickFilter, TypingSoundRule, WakeReason, compile, mirror_delta_slices,
+    mirror_matches_slices, mirror_offsets,
 };
 use nanatype_settings::{HistorySync, InputMode, InputPresence, Settings};
 use nanatype_theme::Skin;
@@ -74,6 +74,8 @@ pub enum Cmd {
     RemoveHistoryRows(Vec<u64>),
     /// A row from another message source (live chat).
     External(HistoryItem),
+    /// A batch of rows from external message sources (live chat).
+    ExternalBatch(Vec<HistoryItem>),
     ClearHistory,
     ClearDanmaku,
     /// Answer a chat message with the next line sent from the editor;
@@ -142,13 +144,24 @@ pub struct Effects {
     pub display_changed: bool,
     pub history_changed: bool,
     pub danmaku_changed: bool,
+    /// Keys assigned to external rows pushed by [`Cmd::External`] / [`Cmd::ExternalBatch`], in order.
+    pub pushed_external_rows: Vec<u64>,
+    /// Keys of non-local rows removed or evicted from history/danmaku.
+    pub retired_rows: Vec<u64>,
     /// The pending reply changed (set, dropped, or used by a send).
     pub reply_changed: bool,
+}
+
+struct QueuedLine {
+    line: Line,
+    replay_of: Option<LineId>,
 }
 
 struct Active {
     /// `None` when retiring an uncommitted mirror draft.
     line: Option<Line>,
+    /// The sent line that this active playback replays, if it came from [`Cmd::Replay`].
+    replay_of: Option<LineId>,
     player: Player,
     /// Player generation; makes epochs unique across lines.
     generation: u64,
@@ -179,11 +192,11 @@ pub struct Core {
     sound_rule: TypingSoundRule,
     drafts: DraftBox,
     owner: DisplayOwner,
-    pending_line: Option<Line>,
+    pending_line: Option<QueuedLine>,
     generation: u64,
     /// Epoch of the last scheduled cue batch (for cancellation).
     cue_epoch: Option<u64>,
-    queue: LineQueue,
+    queue: LineQueue<QueuedLine>,
     display: DisplayView,
     feed: MessageFeed,
     /// The last speaking cue fired was a start (avatars' mouths are moving).
@@ -193,10 +206,6 @@ pub struct Core {
     speaker_override: Option<Speaker>,
     /// The last line sent from here, for [`Cmd::Replay`].
     last_sent: Option<Line>,
-    /// The line [`Cmd::Replay`] last started; it adds no history row.
-    replay: Option<LineId>,
-    /// The sent line that replay repeats.
-    replay_of: Option<LineId>,
 }
 
 fn global(generation: u64, epoch: u64) -> u64 {
@@ -228,8 +237,6 @@ impl Core {
             reply: None,
             speaker_override: None,
             last_sent: None,
-            replay: None,
-            replay_of: None,
         }
     }
 
@@ -253,20 +260,33 @@ impl Core {
         self.drafts.meta().clone()
     }
 
-    /// The sent line that `line` replays, when it is the last replay.
+    /// The sent line that `line` replays, if `line` is active, pending exit, or queued.
     pub fn replay_of(&self, line: LineId) -> Option<LineId> {
-        self.replay_of.filter(|_| self.replay == Some(line))
+        if let Some(active) = self.active()
+            && active.line.as_ref().is_some_and(|l| l.id == line)
+        {
+            return active.replay_of;
+        }
+        if let Some(pending) = &self.pending_line
+            && pending.line.id == line
+        {
+            return pending.replay_of;
+        }
+        self.queue
+            .iter()
+            .find(|entry| entry.line.id == line)
+            .and_then(|entry| entry.replay_of)
     }
 
     pub fn display(&self) -> &DisplayView {
         &self.display
     }
 
-    pub fn history(&self) -> &VecDeque<HistoryRow> {
+    pub fn history(&self) -> &VecDeque<Arc<HistoryRow>> {
         &self.feed.history
     }
 
-    pub fn danmaku(&self) -> &VecDeque<HistoryRow> {
+    pub fn danmaku(&self) -> &VecDeque<Arc<HistoryRow>> {
         &self.feed.danmaku
     }
 
@@ -398,6 +418,7 @@ impl Core {
             Cmd::Replay => self.replay(now, &mut fx),
             Cmd::RemoveHistoryRows(keys) => self.feed.remove_non_local(&keys, &mut fx),
             Cmd::External(item) => self.feed.push_external(item, &mut fx),
+            Cmd::ExternalBatch(items) => self.feed.push_external_batch(items, &mut fx),
             Cmd::ClearHistory => self.feed.clear_history(&mut fx),
             Cmd::ClearDanmaku => self.feed.clear_danmaku(&mut fx),
             Cmd::SetReply(reply) => {
@@ -561,22 +582,25 @@ impl Core {
 
     /// Mirror the draft: unchanged units stay, newly added units ripple in.
     fn show_mirror(&mut self, doc: Document, previous: &Document, now: Millis, fx: &mut Effects) {
+        let empty_doc = Document::new();
         let (prev_shown, prev_times) = match &self.owner {
             DisplayOwner::MirrorDraft { timestamps, .. } if !self.display.empty => {
                 (previous, timestamps.as_deref())
             }
-            _ => (&Document::new(), None),
+            _ => (&empty_doc, None),
         };
-        let units = doc.unit_count() as u32;
+        let prev_slices = prev_shown.unit_slices();
+        let next_slices = doc.unit_slices();
+        let units = next_slices.len() as u32;
         let stagger_ms = self.config.playback.mirror_stagger_ms;
         let mut click_filter = TypingClickFilter::new(self.sound_rule);
         let mut cues = Vec::new();
 
         let (reveal, unit_times) = if self.skin.scramble_intro_ms.is_some() {
-            let matches = mirror_matches(prev_shown, &doc);
+            let matches = mirror_matches_slices(&prev_slices, &next_slices);
             let added = matches.iter().filter(|m| m.is_none()).count() as u32;
             let mut offsets = mirror_offsets(added, stagger_ms, 240).into_iter();
-            let doc_units = (self.sound_rule.enabled && added > 0).then(|| doc.units());
+            let emit_cues = self.sound_rule.enabled && added > 0;
             let times: Arc<[Millis]> = matches
                 .into_iter()
                 .enumerate()
@@ -584,8 +608,9 @@ impl Core {
                     Some(prev_i) => prev_times.and_then(|t| t.get(prev_i)).copied().unwrap_or(0),
                     None => {
                         let off = offsets.next().unwrap_or(0);
-                        if let Some(ref du) = doc_units
-                            && let Some(cue) = click_filter.next(u as u32, du[u].class(), off)
+                        if emit_cues
+                            && let Some(cue) =
+                                click_filter.next(u as u32, next_slices[u].class(), off)
                         {
                             cues.push(cue);
                         }
@@ -602,13 +627,12 @@ impl Core {
             };
             (reveal, Some(times))
         } else {
-            let delta = mirror_delta(prev_shown, &doc);
+            let delta = mirror_delta_slices(&prev_slices, &next_slices);
             let offsets = mirror_offsets(delta.appended, stagger_ms, 240);
             if self.sound_rule.enabled && delta.appended > 0 {
-                let doc_units = doc.units();
                 for (i, &at) in offsets.iter().enumerate() {
                     let u = delta.common_prefix + i as u32;
-                    if let Some(cue) = click_filter.next(u, doc_units[u as usize].class(), at) {
+                    if let Some(cue) = click_filter.next(u, next_slices[u as usize].class(), at) {
                         cues.push(cue);
                     }
                 }
@@ -737,9 +761,10 @@ impl Core {
             self.reduced_motion,
         );
         let (player, effects) = Player::start_completed(line.id, timeline, profile, now);
-        self.install_display_for_line(&line, entrance, Reveal::full(units));
+        self.install_display_for_line(&line, entrance, Reveal::full(units), false);
         self.owner = DisplayOwner::Playback(Box::new(Active {
             line: Some(line),
+            replay_of: None,
             player,
             generation: self.generation,
         }));
@@ -750,7 +775,14 @@ impl Core {
     fn submit(&mut self, line: Line, now: Millis, fx: &mut Effects) {
         fx.events.push(Event::LineSubmitted(line.clone()));
         self.last_sent = Some(line.clone());
-        self.enqueue(line, now, fx);
+        self.enqueue(
+            QueuedLine {
+                line,
+                replay_of: None,
+            },
+            now,
+            fx,
+        );
     }
 
     fn replay(&mut self, now: Millis, fx: &mut Effects) {
@@ -760,21 +792,26 @@ impl Core {
             created_at: unix_millis(),
             ..last.clone()
         };
-        self.replay_of = Some(last.id);
-        self.replay = Some(line.id);
-        self.enqueue(line, now, fx);
+        self.enqueue(
+            QueuedLine {
+                line,
+                replay_of: Some(last.id),
+            },
+            now,
+            fx,
+        );
     }
 
-    fn enqueue(&mut self, line: Line, now: Millis, fx: &mut Effects) {
+    fn enqueue(&mut self, entry: QueuedLine, now: Millis, fx: &mut Effects) {
         let busy = self.active().is_some_and(|a| {
             matches!(
                 a.player.phase(),
                 Phase::Revealing | Phase::Settling | Phase::Gated | Phase::Exiting
             )
         });
-        match self.queue.submit(line, busy) {
-            QueueDecision::StartNow(line) => self.start_line(line, now, fx),
-            QueueDecision::FinishCurrentThenStart(line) => {
+        match self.queue.submit(entry, busy) {
+            QueueDecision::StartNow(entry) => self.start_line(entry, now, fx),
+            QueueDecision::FinishCurrentThenStart(entry) => {
                 if let Some(active) = self.active_mut()
                     && matches!(
                         active.player.phase(),
@@ -785,7 +822,7 @@ impl Core {
                     self.cancel_cues(fx);
                     self.apply_player(effects, now, fx);
                 }
-                self.start_line(line, now, fx);
+                self.start_line(entry, now, fx);
             }
             QueueDecision::Enqueued { position } => fx.events.push(Event::Queued { position }),
         }
@@ -806,18 +843,20 @@ impl Core {
         }
     }
 
-    fn start_line(&mut self, mut line: Line, now: Millis, fx: &mut Effects) {
+    fn start_line(&mut self, mut entry: QueuedLine, now: Millis, fx: &mut Effects) {
         if self.begin_exit_on_display(now, fx) {
-            self.pending_line = Some(line);
+            self.pending_line = Some(entry);
             return;
         }
+        let line = &mut entry.line;
         if line.meta == LineMeta::default() {
             line.meta.auto_advance_ms = self.config.playback.auto_advance_ms;
         }
+        let is_replay = entry.replay_of.is_some();
         let timeline = Arc::new(compile(&line.doc, &self.pacing, &self.sound_rule));
         let sync = self.config.history_sync;
-        if sync != HistorySync::OnComplete && self.replay != Some(line.id) {
-            let item = self.local_item(&line);
+        if sync != HistorySync::OnComplete && !is_replay {
+            let item = self.local_item(line);
             let reveal = (sync == HistorySync::Reveal).then_some(Reveal {
                 visible_from: 0,
                 shown: 0,
@@ -844,7 +883,7 @@ impl Core {
         );
         let (player, effects) = Player::start(line.id, timeline, profile, now);
         self.install_display_for_line(
-            &line,
+            line,
             entrance,
             Reveal {
                 visible_from: 0,
@@ -853,16 +892,24 @@ impl Core {
                 unit_times: None,
                 hidden_from: 0,
             },
+            is_replay,
         );
         self.owner = DisplayOwner::Playback(Box::new(Active {
-            line: Some(line),
+            line: Some(entry.line),
+            replay_of: entry.replay_of,
             player,
             generation: self.generation,
         }));
         self.apply_player(effects, now, fx);
     }
 
-    fn install_display_for_line(&mut self, line: &Line, entrance: Entrance, reveal: Reveal) {
+    fn install_display_for_line(
+        &mut self,
+        line: &Line,
+        entrance: Entrance,
+        reveal: Reveal,
+        replay: bool,
+    ) {
         self.display.line = Some(line.id);
         self.display.doc = Arc::new(line.doc.clone());
         self.display.invalidate_page_cache();
@@ -871,7 +918,7 @@ impl Core {
         self.display.exit = None;
         self.display.shake = None;
         self.display.entrance = entrance;
-        self.display.replay = self.replay == Some(line.id);
+        self.display.replay = replay;
         self.display.empty = false;
         self.display.reveal = reveal;
         self.display.sync_page_cache();
@@ -918,6 +965,7 @@ impl Core {
                 let (player, effects) = Player::start_exiting(id, timeline, profile, now);
                 self.owner = DisplayOwner::Playback(Box::new(Active {
                     line: None,
+                    replay_of: None,
                     player,
                     generation: self.generation,
                 }));
@@ -1175,8 +1223,8 @@ impl Core {
                 PlayerEffect::LineRevealed(id) => {
                     if self.config.history_sync == HistorySync::OnComplete
                         && let Some(active) = self.active()
+                        && active.replay_of.is_none()
                         && let Some(line) = active.line.clone()
-                        && self.replay != Some(id)
                     {
                         let item = self.local_item(&line);
                         self.feed.push_history(item, None, fx);

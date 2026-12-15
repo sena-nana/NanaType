@@ -27,7 +27,7 @@ use super::selection::{follow_ups, log_presence, query, search_allowed_for, visi
 #[allow(clippy::too_many_arguments)]
 fn entry_view(
     ui: Stage,
-    row_sig: Signal<HistoryRow>,
+    row_sig: Signal<Arc<HistoryRow>>,
     key: u64,
     first: bool,
     follows: bool,
@@ -248,25 +248,28 @@ impl SlideState {
     }
 }
 
-/// Keep one `Signal<HistoryRow>` per visible key so individual row reveal ticks
+/// Keep one `Signal<Arc<HistoryRow>>` per visible key so individual row reveal ticks
 /// update only that row without forcing all other rows to inspect `ui.history`.
 /// Signals are created in each `each` item's own scope (`row_signal_for`) so
 /// `watch_effect` re-runs never dispose live row signals.
-fn sync_row_signals(map: &Mutex<HashMap<u64, Signal<HistoryRow>>>, rows: &[HistoryRow]) {
+fn sync_row_signals(map: &Mutex<HashMap<u64, Signal<Arc<HistoryRow>>>>, rows: &[Arc<HistoryRow>]) {
     let mut map = map.lock().unwrap();
     for row in rows {
         if let Some(sig) = map.get(&row.key).copied() {
-            sig.try_set_if_changed(row.clone());
+            let same_ptr = sig.with_untracked(|cur| Arc::ptr_eq(cur, row));
+            if !same_ptr {
+                sig.try_set_if_changed(Arc::clone(row));
+            }
         }
     }
     map.retain(|k, sig| sig.defined_at().is_some() && rows.iter().any(|r| r.key == *k));
 }
 
 fn row_signal_for(
-    map: &Mutex<HashMap<u64, Signal<HistoryRow>>>,
-    visible: Computed<Arc<Vec<HistoryRow>>>,
+    map: &Mutex<HashMap<u64, Signal<Arc<HistoryRow>>>>,
+    visible: Computed<Arc<Vec<Arc<HistoryRow>>>>,
     key: u64,
-) -> Option<Signal<HistoryRow>> {
+) -> Option<Signal<Arc<HistoryRow>>> {
     if let Some(sig) = map
         .lock()
         .unwrap()
@@ -361,7 +364,7 @@ pub struct LogScope {
     ui: Stage,
     skin: Arc<Skin>,
     settings: Arc<nanatype_settings::Settings>,
-    shown_rows: Computed<Arc<Vec<HistoryRow>>>,
+    shown_rows: Computed<Arc<Vec<Arc<HistoryRow>>>>,
     items: Computed<Vec<u64>>,
     follows: Computed<Vec<u64>>,
     /// Moves the list as rows arrive, when the skin animates entrances.
@@ -509,9 +512,8 @@ pub fn log_decor(scope: &LogScope, layer: DecorLayer) -> AnyView {
                 .filter(|d| d.layer == layer)
                 .map(|d| {
                     let image = d.image.as_ref().and_then(|path| {
-                        ui.asset_urls.with_untracked(|urls| {
-                            urls.get(&format!("skin:{path}")).cloned()
-                        })
+                        ui.asset_urls
+                            .with_untracked(|urls| urls.get(&format!("skin:{path}")).cloned())
                     });
                     let mut decor = d.clone();
                     if let Some(height) = compact_h {
@@ -532,13 +534,7 @@ pub fn log_decor(scope: &LogScope, layer: DecorLayer) -> AnyView {
                         decor.offset = decor.offset.map(|v| v * scale);
                         decor.text_size *= scale;
                     }
-                    dialogue::decor(
-                        &skin,
-                        &decor,
-                        None::<fn() -> bool>,
-                        image,
-                        materials_on,
-                    )
+                    dialogue::decor(&skin, &decor, None::<fn() -> bool>, image, materials_on)
                 })
                 .collect();
             widget(Stack::row(0.0)).children(children).into_any()
@@ -584,9 +580,10 @@ pub fn log_list(scope: &LogScope, rows: Arc<LogRows>) -> AnyView {
     let ms = std::time::Duration::from_millis(u64::from(skin.history.entrance_ms.min(2000)));
     let glide = glide_ease(&skin.history);
     let transition = entrance(&skin.history, reduced).map(|(transition, _)| transition);
-    let bottom_to_top = settings.history.direction == nanatype_settings::HistoryDirection::BottomToTop;
+    let bottom_to_top =
+        settings.history.direction == nanatype_settings::HistoryDirection::BottomToTop;
 
-    let row_signals: Arc<Mutex<HashMap<u64, Signal<HistoryRow>>>> = Arc::default();
+    let row_signals: Arc<Mutex<HashMap<u64, Signal<Arc<HistoryRow>>>>> = Arc::default();
     let row_signals_effect = row_signals.clone();
     watch_effect(move || {
         shown_rows.with(|rows| sync_row_signals(&row_signals_effect, rows));
@@ -687,11 +684,9 @@ pub fn log_list(scope: &LogScope, rows: Arc<LogRows>) -> AnyView {
         let compact = is_compact.get();
         let l = s.layout_mut();
         l.padding_left = Some(LengthSpec::Px(pl));
-        l.padding_top =
-            Some(LengthSpec::Px(if compact { pt.min(4.0) } else { pt }));
+        l.padding_top = Some(LengthSpec::Px(if compact { pt.min(4.0) } else { pt }));
         l.padding_right = Some(LengthSpec::Px(pr));
-        l.padding_bottom =
-            Some(LengthSpec::Px(if compact { pb.min(4.0) } else { pb }));
+        l.padding_bottom = Some(LengthSpec::Px(if compact { pb.min(4.0) } else { pb }));
         if let Some(travel) = travel_sig {
             l.transforms.transform = Some(affine(0.0, travel.get(), 0.0, 1.0));
         }

@@ -731,7 +731,10 @@ fn builtin_skins_can_be_previewed_and_applied_in_a_narrow_window() {
             f.apply_edits();
             let s = f.ui.settings.get_untracked();
             if !fits {
-                assert_eq!(row.id, "nanatype.livechat", "only the chat panel skin lacks a dialogue box");
+                assert_eq!(
+                    row.id, "nanatype.livechat",
+                    "only the chat panel skin lacks a dialogue box"
+                );
                 assert_eq!(s.skin.id, before);
                 continue;
             }
@@ -996,7 +999,11 @@ fn every_search_result_opens_scrolled_to_its_setting() {
             }
         }
     }
-    assert!(missing.is_empty(), "not scrolled into view:\n{}", missing.join("\n"));
+    assert!(
+        missing.is_empty(),
+        "not scrolled into view:\n{}",
+        missing.join("\n")
+    );
 }
 
 fn in_view(f: &Fixture, key: &str) -> bool {
@@ -1014,7 +1021,12 @@ fn comet_port_result_opens_at_the_port_or_what_turns_it_on() {
         let anchor = settings::open_search_result(f.ui, "comet-port").unwrap();
         reveal(&mut f, anchor);
         let shown = in_view(&f, anchor.title_key);
-        (anchor.title_key, anchor.advanced, shown, f.ui.settings_ui.platform_tab.get_untracked())
+        (
+            anchor.title_key,
+            anchor.advanced,
+            shown,
+            f.ui.settings_ui.platform_tab.get_untracked(),
+        )
     };
     // Bilibili off: its switch, on the Bilibili tab (not Twitch's).
     assert_eq!(
@@ -1065,22 +1077,37 @@ fn lyrics_display_mode_writes_prefixed_template_ids_and_resolves() {
             .unwrap_or_else(|| panic!("missing lyrics option {key} ({label})"))
     };
 
-    let now_playing = f.reach(450.0, 480.0, |fx| find_label(fx, "lyrics-display-mode-now-playing"));
+    let now_playing = f.reach(450.0, 480.0, |fx| {
+        find_label(fx, "lyrics-display-mode-now-playing")
+    });
     f.click(&now_playing);
     f.apply_edits();
     assert_eq!(
-        f.ui.settings.get_untracked().overlays.lyrics.template.as_deref(),
+        f.ui.settings
+            .get_untracked()
+            .overlays
+            .lyrics
+            .template
+            .as_deref(),
         Some(nanatype_theme::TEMPLATE_NOW_PLAYING)
     );
     assert!(
-        nanatype_theme::resolve_template(nanatype_theme::TEMPLATE_NOW_PLAYING, &halo, None).is_some()
+        nanatype_theme::resolve_template(nanatype_theme::TEMPLATE_NOW_PLAYING, &halo, None)
+            .is_some()
     );
 
-    let lyrics_card = f.reach(450.0, 480.0, |fx| find_label(fx, "lyrics-display-mode-lyrics"));
+    let lyrics_card = f.reach(450.0, 480.0, |fx| {
+        find_label(fx, "lyrics-display-mode-lyrics")
+    });
     f.click(&lyrics_card);
     f.apply_edits();
     assert_eq!(
-        f.ui.settings.get_untracked().overlays.lyrics.template.as_deref(),
+        f.ui.settings
+            .get_untracked()
+            .overlays
+            .lyrics
+            .template
+            .as_deref(),
         Some(nanatype_theme::TEMPLATE_LYRICS)
     );
     assert!(

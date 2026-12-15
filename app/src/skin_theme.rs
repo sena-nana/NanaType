@@ -52,8 +52,9 @@ fn personalize(
     if o.overflow_auto_ms.is_some() {
         s.dialogue.overflow_auto_ms = o.overflow_auto_ms;
     }
-    let (name_visible, name_scale, decor_scale) =
-        profile.map_or((None, None, None), |p| (p.name_visible, p.name_scale, p.decor_scale));
+    let (name_visible, name_scale, decor_scale) = profile.map_or((None, None, None), |p| {
+        (p.name_visible, p.name_scale, p.decor_scale)
+    });
     if let Some(k) = name_scale {
         s.name_scale = Some(k);
         scale_nameplate(&mut s.dialogue.nameplate, k);
@@ -633,11 +634,22 @@ mod tests {
         profile.display.text_size = Some(41.0);
         for id in ["nanatype.night", "nanatype.vanilla"] {
             let skin = reg.load(id).expect("builtin skin loads").skin;
-            settings.skin.personalizations.insert(id.into(), profile.clone());
+            settings
+                .skin
+                .personalizations
+                .insert(id.into(), profile.clone());
             let personal = super::personalized(&skin, &settings, id);
             let ds = personal.effective_design_system();
-            assert_eq!(ds.surfaces.primary.color, ThemeColor::Rgba(box_color), "{id}");
-            assert_eq!(ds.typography.body.color, ThemeColor::Rgba(text_color), "{id}");
+            assert_eq!(
+                ds.surfaces.primary.color,
+                ThemeColor::Rgba(box_color),
+                "{id}"
+            );
+            assert_eq!(
+                ds.typography.body.color,
+                ThemeColor::Rgba(text_color),
+                "{id}"
+            );
             assert_eq!(ds.typography.body.size, 41.0, "{id}");
         }
     }

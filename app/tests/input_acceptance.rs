@@ -11,8 +11,7 @@ use nana_ui_platform::{
 };
 use nanatype::assets::base64;
 use nanatype::host::test_support::{
-    fence_speech_composition, input_key, key_may_edit_draft, mount_editor_menu,
-    sync_editor,
+    fence_speech_composition, input_key, key_may_edit_draft, mount_editor_menu, sync_editor,
 };
 use nanatype::msg::{EditorMsg, HostMsg, Msg, SpeechMsg, Tool, WindowMsg};
 use nanatype::ui::input;
@@ -982,6 +981,7 @@ fn unicode_navigation_deletion_multiclick_and_ime_geometry_follow_the_visible_ca
 #[ignore = "explicit acceptance only: temporarily uses the system clipboard and restores it"]
 fn windows_system_clipboard_round_trip_and_image_fallback() {
     use nana_ui_platform::HostServices;
+    use nanatype::host::test_support::EditorClipboard;
     use windows::Win32::System::{Com::*, Ole::*};
     use windows::core::{GUID, Interface};
     // Materialize formats before touching the clipboard: OleGetClipboard can
@@ -2248,22 +2248,23 @@ fn ux_refactor_offscreen_review_captures() {
             .any(|m| matches!(m, Msg::Core(Cmd::SendMarkup(s)) if !s.is_empty())),
         "Step 0 CTA must send sample line via Cmd::SendMarkup"
     );
-    f.ui.history.set(Arc::new(vec![nanatype_core::HistoryRow {
-        key: 1,
-        item: nanatype_model::HistoryItem {
-            source: nanatype_model::SourceId::local(),
-            kind: nanatype_model::SourceKind::Typewriter,
-            line: Some(nanatype_model::LineId(1)),
-            author: "奈奈".into(),
-            avatar: None,
-            doc: nanatype_model::Document::plain("大家好！欢迎来到直播间～"),
-            at: 1,
-            uid: None,
-            reply: None,
-            event: None,
-        },
-        reveal: None,
-    }]));
+    f.ui.history
+        .set(Arc::new(vec![Arc::new(nanatype_core::HistoryRow {
+            key: 1,
+            item: nanatype_model::HistoryItem {
+                source: nanatype_model::SourceId::local(),
+                kind: nanatype_model::SourceKind::Typewriter,
+                line: Some(nanatype_model::LineId(1)),
+                author: "奈奈".into(),
+                avatar: None,
+                doc: nanatype_model::Document::plain("大家好！欢迎来到直播间～"),
+                at: 1,
+                uid: None,
+                reply: None,
+                event: None,
+            },
+            reveal: None,
+        })]));
 
     // Step 1 + auto-hide when Appearance popup opens
     f.ui.onboarding.step.set(1);

@@ -4,7 +4,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use nanatype_settings::Settings;
 use nanatype_theme::{
-    Skin, SkinDiagnostic, SkinRegistry, SkinTemplateCompat, TemplateSpec, check_skin_template_compat,
+    Skin, SkinDiagnostic, SkinRegistry, SkinTemplateCompat, TemplateSpec,
+    check_skin_template_compat,
 };
 
 use crate::canvas::resolve_overlay_template;
@@ -173,7 +174,12 @@ pub fn check_skin_against_active_overlays(
         Canvas::Lyrics => settings.overlays.lyrics.skin.is_none(),
         Canvas::Display | Canvas::History => true,
     };
-    for canvas in [Canvas::Display, Canvas::History, Canvas::Danmaku, Canvas::Lyrics] {
+    for canvas in [
+        Canvas::Display,
+        Canvas::History,
+        Canvas::Danmaku,
+        Canvas::Lyrics,
+    ] {
         if canvas.overlay(settings).visible && follows(canvas) {
             push_resolved(canvas.template(settings, skin, external));
         }
@@ -251,9 +257,9 @@ pub fn check_global_skin_compat_for_ui(
     locale: Locale,
 ) -> (Option<String>, Option<String>) {
     let external = ui.external_templates.get_untracked();
-    let issues = ui.settings.with_untracked(|s| {
-        check_skin_against_active_overlays(skin, s, Some(&*external))
-    });
+    let issues = ui
+        .settings
+        .with_untracked(|s| check_skin_against_active_overlays(skin, s, Some(&*external)));
     if issues.is_empty() {
         return (None, None);
     }
@@ -307,7 +313,10 @@ pub fn check_package_diagnostics(
             let mut issues = check_skin_own_templates(skin);
             if settings.skin.id == entry.id {
                 for issue in check_skin_against_active_overlays(skin, settings, external) {
-                    if !issues.iter().any(|existing| existing.template_id == issue.template_id) {
+                    if !issues
+                        .iter()
+                        .any(|existing| existing.template_id == issue.template_id)
+                    {
                         issues.push(issue);
                     }
                 }
@@ -392,13 +401,25 @@ defineMeta({
         let registry = SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         let subtitle = registry.load("nanatype.subtitle").unwrap().skin;
         // `nanatype.subtitle` only imports dialogue/badge kit components and omits card/progress.
-        assert!(!subtitle.provided_components.contains_key(&KitComponent::NanaCard));
-        assert!(!subtitle.provided_components.contains_key(&KitComponent::NanaProgress));
+        assert!(
+            !subtitle
+                .provided_components
+                .contains_key(&KitComponent::NanaCard)
+        );
+        assert!(
+            !subtitle
+                .provided_components
+                .contains_key(&KitComponent::NanaProgress)
+        );
 
         let compat = check_skin_template(&subtitle, &compiled.spec);
         assert!(!compat.compatible);
         assert!(compat.missing_components.contains(&KitComponent::NanaCard));
-        assert!(compat.missing_components.contains(&KitComponent::NanaProgress));
+        assert!(
+            compat
+                .missing_components
+                .contains(&KitComponent::NanaProgress)
+        );
 
         let short = format_compat_short(&compat, Locale::EnUs).unwrap();
         assert!(short.contains("NanaCard"));
@@ -429,7 +450,12 @@ defineMeta({
             .iter()
             .find(|i| i.template_id == nanatype_theme::TEMPLATE_HISTORY)
             .expect("subtitle omits NanaLog required by history template");
-        assert!(history_issue.compat.missing_components.contains(&KitComponent::NanaLog));
+        assert!(
+            history_issue
+                .compat
+                .missing_components
+                .contains(&KitComponent::NanaLog)
+        );
         let ext_issue = issues
             .iter()
             .find(|i| i.template_id == "ext.compat_card")
@@ -437,10 +463,8 @@ defineMeta({
         assert!(!ext_issue.compat.compatible);
 
         // Verify `check_package_diagnostics` surfaces both `SkinTemplateCompat` and `validate_override_params`.
-        let tmp = std::env::temp_dir().join(format!(
-            "nanatype-compat-diag-test-{}",
-            std::process::id()
-        ));
+        let tmp =
+            std::env::temp_dir().join(format!("nanatype-compat-diag-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
         let bad_override_pkg = tmp.join("user.bad_override");
         std::fs::create_dir_all(bad_override_pkg.join("templates")).unwrap();
@@ -481,15 +505,22 @@ defineMeta({{
         let bad_msgs = diags
             .get("user.bad_override")
             .expect("validate_override_params failure should surface");
-        assert!(bad_msgs.iter().any(|d| d.severity == PackageDiagSeverity::Error
-            && d.message.contains("missing required base param")));
+        assert!(
+            bad_msgs
+                .iter()
+                .any(|d| d.severity == PackageDiagSeverity::Error
+                    && d.message.contains("missing required base param"))
+        );
 
         let compat_msgs = diags
             .get("user.kit_card")
             .expect("SkinTemplateCompat failure should surface");
-        assert!(compat_msgs
-            .iter()
-            .any(|d| d.severity == PackageDiagSeverity::Warning && d.message.contains("NanaCard")));
+        assert!(
+            compat_msgs
+                .iter()
+                .any(|d| d.severity == PackageDiagSeverity::Warning
+                    && d.message.contains("NanaCard"))
+        );
 
         let _ = std::fs::remove_dir_all(&tmp);
     }

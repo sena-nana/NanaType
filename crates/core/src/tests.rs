@@ -1498,3 +1498,193 @@ fn playback_status_reflects_idle_mirror_playing_paused_and_completed() {
     mirror_core.handle(Cmd::DraftChanged(Document::plain("live")), 0);
     assert_eq!(mirror_core.playback_status(), PlaybackStatus::Mirroring);
 }
+
+#[test]
+fn consecutive_queued_replays_preserve_replay_flags_and_do_not_add_history() {
+    for sync in [
+        HistorySync::OnSubmit,
+        HistorySync::Reveal,
+        HistorySync::OnComplete,
+    ] {
+        let mut core = core_with(|s| {
+            s.playback.queue = QueuePolicy::Queue;
+            s.history.sync = sync;
+        });
+        let fx = type_and_send(&mut core, "original line", 0);
+        let original = submitted(&fx)[0].clone();
+        assert!(!core.display().replay);
+
+        // Queue two replays back-to-back while the original line is still revealing.
+        core.handle(Cmd::Replay, 1);
+        core.handle(Cmd::Replay, 2);
+        assert_eq!(core.queued(), 2);
+
+        // Complete the original line and advance into the first replay.
+        core.handle(Cmd::Skip, 3);
+        core.handle(Cmd::Continue, 4);
+        assert_eq!(core.queued(), 1);
+        let first_replay_id = core.display().line.expect("first replay active");
+        assert!(core.display().replay, "first replay flagged for {sync:?}");
+        assert_eq!(core.replay_of(first_replay_id), Some(original.id));
+
+        // Finish the first replay and advance into the second replay.
+        core.handle(Cmd::Skip, 5);
+        core.handle(Cmd::Continue, 6);
+        assert_eq!(core.queued(), 0);
+        let second_replay_id = core.display().line.expect("second replay active");
+        assert!(core.display().replay, "second replay flagged for {sync:?}");
+        assert_eq!(core.replay_of(second_replay_id), Some(original.id));
+
+        core.handle(Cmd::Skip, 7);
+        assert_eq!(
+            core.history().len(),
+            1,
+            "replays must never add history rows for {sync:?}"
+        );
+    }
+}
+
+#[test]
+fn replay_while_another_replay_is_revealing_keeps_both_out_of_history() {
+    let mut core = core_with(|s| {
+        s.playback.queue = QueuePolicy::Queue;
+        s.history.sync = HistorySync::OnComplete;
+    });
+    let fx = type_and_send(&mut core, "hello world", 0);
+    let original = submitted(&fx)[0].clone();
+    core.handle(Cmd::Skip, 1);
+    assert_eq!(core.history().len(), 1);
+
+    // Start first replay, then queue a second replay while the first is still revealing.
+    core.handle(Cmd::Replay, 2);
+    let first_id = core.display().line.expect("first replay active");
+    assert!(core.display().replay);
+    core.handle(Cmd::Replay, 3);
+    assert_eq!(core.queued(), 1);
+    assert_eq!(core.replay_of(first_id), Some(original.id));
+
+    core.handle(Cmd::Skip, 4);
+    core.handle(Cmd::Continue, 5);
+    let second_id = core.display().line.expect("second replay active");
+    assert!(core.display().replay);
+    assert_eq!(core.replay_of(second_id), Some(original.id));
+    core.handle(Cmd::Skip, 6);
+    assert_eq!(core.history().len(), 1);
+}
+
+#[test]
+fn mirror_slice_reuse_preserves_reveal_and_typing_cues_in_normal_and_scramble_modes() {
+    let mut caps = SkinCapabilities::from(&*skin());
+    caps.typing_sound.enabled = true;
+    caps.typing_sound.every_n = 1;
+    caps.typing_sound.min_interval_ms = 0;
+
+    // Normal mirror mode.
+    let mut settings = Settings::default();
+    settings.general.input_mode = InputMode::Mirror;
+    settings.sound.typing = true;
+    let mut normal = Core::new(CoreConfig::from(&settings), caps.clone());
+
+    let doc1 = parse("Ae\u{301}👩‍💻[ruby=かな]仮名[/ruby]").doc;
+    let fx1 = normal.handle(Cmd::DraftChanged(doc1), 100);
+    assert_eq!(normal.display().reveal.shown, 0);
+    assert_eq!(normal.display().reveal.hidden_from, 5);
+    assert_eq!(fx1.cues.len(), 1);
+    assert_eq!(fx1.cues[0].cues.len(), 5);
+
+    let doc2 = parse("Ae\u{301}👩‍💻[ruby=かな]仮名[/ruby]\n[b]新[/b]").doc;
+    let fx2 = normal.handle(Cmd::DraftChanged(doc2), 200);
+    assert_eq!(normal.display().reveal.shown, 5);
+    assert_eq!(normal.display().reveal.hidden_from, 6);
+    assert_eq!(fx2.cues.len(), 1);
+    assert_eq!(fx2.cues[0].cues.len(), 1);
+    assert_eq!(fx2.cues[0].cues[0].at_ms, 0);
+
+    // Scramble mirror mode preserves timestamps on retained middle-edit suffix.
+    caps.scramble_intro_ms = Some(120);
+    let mut scramble = Core::new(CoreConfig::from(&settings), caps);
+    let fx_s1 = scramble.handle(Cmd::DraftChanged(Document::plain("AB")), 100);
+    assert_eq!(fx_s1.cues[0].cues.len(), 2);
+    let prev_times = scramble
+        .display()
+        .reveal
+        .unit_times
+        .clone()
+        .expect("scramble times");
+
+    let fx_s2 = scramble.handle(Cmd::DraftChanged(Document::plain("A中B")), 300);
+    let times2 = scramble
+        .display()
+        .reveal
+        .unit_times
+        .as_ref()
+        .expect("scramble times");
+    assert_eq!(times2.len(), 3);
+    assert_eq!(times2[0], prev_times[0]);
+    assert_eq!(times2[2], prev_times[1]);
+    assert_eq!(times2[1], 300);
+    assert_eq!(fx_s2.cues.len(), 1);
+    assert_eq!(fx_s2.cues[0].cues.len(), 1);
+}
+
+#[test]
+fn external_row_lifecycle_events_track_pushes_evictions_clears_and_reconfigure() {
+    let mut settings = Settings::default();
+    settings.history.sync = HistorySync::OnSubmit;
+    settings.history.max_items = 3;
+    settings.history.chat.separate = true;
+    let mut core = Core::from_settings(&settings, &skin());
+
+    // Local line is never emitted as pushed_external or retired.
+    let local_fx = type_and_send(&mut core, "host", 0);
+    assert!(local_fx.pushed_external_rows.is_empty());
+    assert!(local_fx.retired_rows.is_empty());
+
+    // Push 4 external rows with cap 3 -> 4th evicts 1st.
+    let fx1 = core.handle(Cmd::External(chat_item("c1", 1)), 1);
+    let k1 = fx1.pushed_external_rows[0];
+    assert!(fx1.retired_rows.is_empty());
+
+    let fx2 = core.handle(
+        Cmd::ExternalBatch(vec![
+            chat_item("c2", 2),
+            chat_item("c3", 3),
+            chat_item("c4", 4),
+        ]),
+        2,
+    );
+    assert_eq!(fx2.pushed_external_rows.len(), 3);
+    let [k2, k3, k4] = fx2.pushed_external_rows[..] else {
+        panic!("expected 3 pushed keys");
+    };
+    assert_eq!(fx2.retired_rows, vec![k1]);
+    assert_eq!(core.danmaku().len(), 3);
+
+    // Untouched rows remain pointer-identical Arc<HistoryRow>.
+    let ptr_k3 = Arc::as_ptr(&core.danmaku()[1]);
+    let fx_remove = core.handle(Cmd::RemoveHistoryRows(vec![k2]), 3);
+    assert_eq!(fx_remove.retired_rows, vec![k2]);
+    assert_eq!(Arc::as_ptr(&core.danmaku()[0]), ptr_k3);
+
+    // Shrinking cap emits retired_rows.
+    settings.history.max_items = 1;
+    let fx_shrink = core.handle(Cmd::SetConfig(Box::new(CoreConfig::from(&settings))), 4);
+    assert_eq!(fx_shrink.retired_rows, vec![k3]);
+    assert_eq!(core.danmaku().len(), 1);
+    assert_eq!(core.danmaku()[0].key, k4);
+
+    // ClearDanmaku retires remaining external row.
+    let fx_clear_dm = core.handle(Cmd::ClearDanmaku, 5);
+    assert_eq!(fx_clear_dm.retired_rows, vec![k4]);
+    assert!(core.danmaku().is_empty());
+
+    // Mixed mode: ClearHistory retires external rows but not local ones (already skipped in retired_rows).
+    settings.history.chat.separate = false;
+    settings.history.max_items = 5;
+    core.handle(Cmd::SetConfig(Box::new(CoreConfig::from(&settings))), 6);
+    let fx_mixed = core.handle(Cmd::External(chat_item("c5", 7)), 7);
+    let k5 = fx_mixed.pushed_external_rows[0];
+    let fx_clear_hist = core.handle(Cmd::ClearHistory, 8);
+    assert_eq!(fx_clear_hist.retired_rows, vec![k5]);
+    assert!(core.history().is_empty());
+}

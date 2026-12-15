@@ -415,6 +415,86 @@ fn looks_network(path: &Path) -> bool {
     text.starts_with("//")
 }
 
+/// Extract a representative dominant accent colour from cover art bytes,
+/// favouring saturated mid-luminance pixels with a mean-RGB fallback.
+pub fn extract_dominant_accent(bytes: &[u8]) -> Option<nanatype_model::Rgba8> {
+    let img = image::load_from_memory(bytes).ok()?;
+    let small = img
+        .resize_exact(24, 24, image::imageops::FilterType::Triangle)
+        .to_rgba8();
+    let mut best_score = 0.0f32;
+    let mut best_rgb = None;
+    let mut sum_r = 0u64;
+    let mut sum_g = 0u64;
+    let mut sum_b = 0u64;
+    let mut count = 0u64;
+
+    for px in small.pixels() {
+        let [r, g, b, a] = px.0;
+        if a < 128 {
+            continue;
+        }
+        sum_r += u64::from(r);
+        sum_g += u64::from(g);
+        sum_b += u64::from(b);
+        count += 1;
+
+        let rf = f32::from(r) / 255.0;
+        let gf = f32::from(g) / 255.0;
+        let bf = f32::from(b) / 255.0;
+        let max = rf.max(gf).max(bf);
+        let min = rf.min(gf).min(bf);
+        let delta = max - min;
+        if delta < 0.08 {
+            continue;
+        }
+        let sat = if max > 0.0 { delta / max } else { 0.0 };
+        let lum = 0.2126 * rf + 0.7152 * gf + 0.0722 * bf;
+        if !(0.08..=0.92).contains(&lum) {
+            continue;
+        }
+        let mid_bias = 1.0 - (lum - 0.5).abs() * 1.4;
+        let score = sat * sat * mid_bias.max(0.1);
+        if score > best_score {
+            best_score = score;
+            best_rgb = Some(nanatype_model::Rgba8::rgb(r, g, b));
+        }
+    }
+
+    if let Some(best) = best_rgb {
+        Some(best)
+    } else {
+        Some(nanatype_model::Rgba8::rgb(
+            sum_r.checked_div(count)? as u8,
+            sum_g.checked_div(count)? as u8,
+            sum_b.checked_div(count)? as u8,
+        ))
+    }
+}
+
+/// Decode cover bytes into an RGBA8 texture bounded to `max_side` for GPU shader sampling.
+pub fn decode_cover_shader_texture(
+    bytes: &[u8],
+    max_side: u32,
+) -> Option<std::sync::Arc<nanatype_theme::ShaderTexture>> {
+    let img = image::load_from_memory(bytes).ok()?;
+    let (w, h) = (img.width(), img.height());
+    let resized = if w > max_side || h > max_side {
+        img.resize(max_side, max_side, image::imageops::FilterType::Triangle)
+    } else {
+        img
+    };
+    let rgba = resized.to_rgba8();
+    let (rw, rh) = rgba.dimensions();
+    if rw == 0 || rh == 0 {
+        return None;
+    }
+    Some(std::sync::Arc::new(nanatype_theme::ShaderTexture {
+        size: [rw, rh],
+        bytes: std::sync::Arc::from(rgba.into_raw()),
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -838,93 +918,14 @@ mod tests {
         let gray_img = image::RgbaImage::from_pixel(16, 16, image::Rgba([120, 120, 120, 255]));
         let mut gray_png = Vec::new();
         image::DynamicImage::ImageRgba8(gray_img)
-            .write_to(&mut std::io::Cursor::new(&mut gray_png), image::ImageFormat::Png)
+            .write_to(
+                &mut std::io::Cursor::new(&mut gray_png),
+                image::ImageFormat::Png,
+            )
             .unwrap();
         assert_eq!(
             extract_dominant_accent(&gray_png),
             Some(nanatype_model::Rgba8::rgb(120, 120, 120))
         );
     }
-}
-
-/// Extract a representative dominant accent colour from cover art bytes,
-/// favouring saturated mid-luminance pixels with a mean-RGB fallback.
-pub fn extract_dominant_accent(bytes: &[u8]) -> Option<nanatype_model::Rgba8> {
-    let img = image::load_from_memory(bytes).ok()?;
-    let small = img
-        .resize_exact(24, 24, image::imageops::FilterType::Triangle)
-        .to_rgba8();
-    let mut best_score = 0.0f32;
-    let mut best_rgb = None;
-    let mut sum_r = 0u64;
-    let mut sum_g = 0u64;
-    let mut sum_b = 0u64;
-    let mut count = 0u64;
-
-    for px in small.pixels() {
-        let [r, g, b, a] = px.0;
-        if a < 128 {
-            continue;
-        }
-        sum_r += u64::from(r);
-        sum_g += u64::from(g);
-        sum_b += u64::from(b);
-        count += 1;
-
-        let rf = f32::from(r) / 255.0;
-        let gf = f32::from(g) / 255.0;
-        let bf = f32::from(b) / 255.0;
-        let max = rf.max(gf).max(bf);
-        let min = rf.min(gf).min(bf);
-        let delta = max - min;
-        if delta < 0.08 {
-            continue;
-        }
-        let sat = if max > 0.0 { delta / max } else { 0.0 };
-        let lum = 0.2126 * rf + 0.7152 * gf + 0.0722 * bf;
-        if !(0.08..=0.92).contains(&lum) {
-            continue;
-        }
-        let mid_bias = 1.0 - (lum - 0.5).abs() * 1.4;
-        let score = sat * sat * mid_bias.max(0.1);
-        if score > best_score {
-            best_score = score;
-            best_rgb = Some(nanatype_model::Rgba8::rgb(r, g, b));
-        }
-    }
-
-    if let Some(best) = best_rgb {
-        Some(best)
-    } else if count > 0 {
-        Some(nanatype_model::Rgba8::rgb(
-            (sum_r / count) as u8,
-            (sum_g / count) as u8,
-            (sum_b / count) as u8,
-        ))
-    } else {
-        None
-    }
-}
-
-/// Decode cover bytes into an RGBA8 texture bounded to `max_side` for GPU shader sampling.
-pub fn decode_cover_shader_texture(
-    bytes: &[u8],
-    max_side: u32,
-) -> Option<std::sync::Arc<nanatype_theme::ShaderTexture>> {
-    let img = image::load_from_memory(bytes).ok()?;
-    let (w, h) = (img.width(), img.height());
-    let resized = if w > max_side || h > max_side {
-        img.resize(max_side, max_side, image::imageops::FilterType::Triangle)
-    } else {
-        img
-    };
-    let rgba = resized.to_rgba8();
-    let (rw, rh) = rgba.dimensions();
-    if rw == 0 || rh == 0 {
-        return None;
-    }
-    Some(std::sync::Arc::new(nanatype_theme::ShaderTexture {
-        size: [rw, rh],
-        bytes: std::sync::Arc::from(rgba.into_raw()),
-    }))
 }

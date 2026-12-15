@@ -294,10 +294,28 @@ impl Requests {
     }
 }
 
+const INGEST_BATCH_LIMIT: usize = 64;
+
 impl ChatAssets {
     pub fn start(
         blob_dir: PathBuf,
         deliver: impl Fn(ChatMessage) + Send + 'static,
+        ready: impl Fn(AssetRef) + Send + Sync + 'static,
+    ) -> Self {
+        Self::start_batched(
+            blob_dir,
+            move |batch| {
+                for message in batch {
+                    deliver(message);
+                }
+            },
+            ready,
+        )
+    }
+
+    pub fn start_batched(
+        blob_dir: PathBuf,
+        deliver: impl Fn(Vec<ChatMessage>) + Send + 'static,
         ready: impl Fn(AssetRef) + Send + Sync + 'static,
     ) -> Self {
         let (tx, rx) = unbounded::<(u64, String, Incoming)>();
@@ -349,54 +367,71 @@ impl ChatAssets {
             .name("nanatype-chat-ingest".into())
             .spawn(move || {
                 let mut next = 1u64;
-                for (epoch, room, event) in rx {
-                    // Live platforms add their pictures while the message is built.
-                    let (avatar, mut emotes) = match &event {
-                        Incoming::Twitch(_) => (None, vec![]),
-                        Incoming::Chat(platform, event) => {
-                            let prefix = platform.cache_prefix();
-                            match event {
-                                ChatEvent::Text {
-                                    author, emoticon, ..
-                                } => (
-                                    Job::avatar(prefix, &author.uid, &author.avatar_url),
-                                    emoticon
-                                        .as_deref()
-                                        .map(|url| Job::emote(prefix, url))
-                                        .into_iter()
-                                        .collect(),
-                                ),
-                                ChatEvent::Gift { author, .. }
-                                | ChatEvent::Member { author, .. }
-                                | ChatEvent::SuperChat { author, .. } => {
-                                    (Job::avatar(prefix, &author.uid, &author.avatar_url), vec![])
-                                }
-                                _ => continue,
-                            }
+                while let Ok(first) = rx.recv() {
+                    let mut raw = Vec::with_capacity(1);
+                    raw.push(first);
+                    while raw.len() < INGEST_BATCH_LIMIT {
+                        match rx.try_recv() {
+                            Ok(ev) => raw.push(ev),
+                            Err(_) => break,
                         }
-                    };
-                    let message = match event {
-                        Incoming::Chat(platform, event) => ChatMessage::from_event(
-                            event,
-                            avatar.as_ref().map(Job::asset),
-                            emotes.first().map(Job::asset),
-                            next,
-                        )
-                        .map(|m| ChatMessage { platform, ..m }),
-                        Incoming::Twitch(event) => Some(ChatMessage::from_twitch(
-                            third_party.current().apply_event(event),
-                            &mut |url| emote(&mut emotes, Platform::Twitch, url),
-                            next,
-                        )),
-                    };
-                    if let Some(mut message) = message {
-                        message.epoch = epoch;
-                        message.room = room;
-                        next += 1;
-                        // Deliver before scheduling any network work, preserving arrival order.
-                        deliver(message);
                     }
-                    for job in avatar.into_iter().chain(emotes) {
+                    let mut batch = Vec::with_capacity(raw.len());
+                    let mut pending_jobs = Vec::new();
+                    for (epoch, room, event) in raw {
+                        // Live platforms add their pictures while the message is built.
+                        let (avatar, mut emotes) = match &event {
+                            Incoming::Twitch(_) => (None, vec![]),
+                            Incoming::Chat(platform, event) => {
+                                let prefix = platform.cache_prefix();
+                                match event {
+                                    ChatEvent::Text {
+                                        author, emoticon, ..
+                                    } => (
+                                        Job::avatar(prefix, &author.uid, &author.avatar_url),
+                                        emoticon
+                                            .as_deref()
+                                            .map(|url| Job::emote(prefix, url))
+                                            .into_iter()
+                                            .collect(),
+                                    ),
+                                    ChatEvent::Gift { author, .. }
+                                    | ChatEvent::Member { author, .. }
+                                    | ChatEvent::SuperChat { author, .. } => (
+                                        Job::avatar(prefix, &author.uid, &author.avatar_url),
+                                        vec![],
+                                    ),
+                                    _ => continue,
+                                }
+                            }
+                        };
+                        let message = match event {
+                            Incoming::Chat(platform, event) => ChatMessage::from_event(
+                                event,
+                                avatar.as_ref().map(Job::asset),
+                                emotes.first().map(Job::asset),
+                                next,
+                            )
+                            .map(|m| ChatMessage { platform, ..m }),
+                            Incoming::Twitch(event) => Some(ChatMessage::from_twitch(
+                                third_party.current().apply_event(event),
+                                &mut |url| emote(&mut emotes, Platform::Twitch, url),
+                                next,
+                            )),
+                        };
+                        if let Some(mut message) = message {
+                            message.epoch = epoch;
+                            message.room = room;
+                            next += 1;
+                            batch.push(message);
+                        }
+                        pending_jobs.extend(avatar.into_iter().chain(emotes));
+                    }
+                    if !batch.is_empty() {
+                        // Deliver before scheduling any network work, preserving arrival order.
+                        deliver(batch);
+                    }
+                    for job in pending_jobs {
                         let mut state = requests.lock().unwrap();
                         if state.reserve(&job, &blob_dir) && jobs.try_send(job.clone()).is_err() {
                             state.pending.remove(&job.name);
@@ -654,6 +689,31 @@ mod tests {
         };
         assert!(dir.join(format!("{name}.png")).is_file());
         server.join().unwrap();
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn batched_ingest_preserves_arrival_order_and_coalesces_bursts() {
+        let dir = scratch("batch");
+        let (tx, rx) = unbounded();
+        let service = ChatAssets::start_batched(
+            dir.clone(),
+            move |batch| {
+                let _ = tx.send(batch);
+            },
+            |_| {},
+        );
+        for n in 1..=20 {
+            service.blive(Platform::Blivechat, 0, event(String::new(), n));
+        }
+        let mut received = Vec::new();
+        while received.len() < 20 {
+            let batch = rx.recv_timeout(Duration::from_secs(2)).unwrap();
+            received.extend(batch);
+        }
+        let seqs: Vec<_> = received.iter().map(|m| m.seq).collect();
+        let expected: Vec<_> = (1..=20).collect();
+        assert_eq!(seqs, expected);
         let _ = std::fs::remove_dir_all(dir);
     }
 }

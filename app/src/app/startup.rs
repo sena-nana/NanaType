@@ -44,9 +44,11 @@ impl Workers {
             scheduler: Scheduler::start(post.clone()),
             audio: AudioEngine::start(settings.sound.device.clone(), forward(&post, Msg::Audio)),
             bridge: BridgeHandle::new(forward(&post, Msg::Bridge)),
-            chat_assets: ChatAssets::start(
+            chat_assets: ChatAssets::start_batched(
                 paths.blobs(),
-                forward(&post, |m| Msg::Chat(ChatMsg::Message(Arc::new(m)))),
+                forward(&post, |batch: Vec<crate::chat::ChatMessage>| {
+                    Msg::Chat(ChatMsg::Batch(batch.into_iter().map(Arc::new).collect()))
+                }),
                 forward(&post, |e| Msg::Chat(ChatMsg::AssetReady(e))),
             ),
             hotkeys: Hotkeys::start(

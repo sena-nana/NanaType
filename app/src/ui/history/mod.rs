@@ -60,23 +60,25 @@ mod tests {
             Arc::new(Skin::default()),
             crate::i18n::Locale::EnUs,
         );
-        let row = |key, author: &str, text: &str| HistoryRow {
-            key,
-            item: HistoryItem {
-                source: nanatype_model::SourceId::local(),
-                kind: SourceKind::Typewriter,
-                line: None,
-                author: author.into(),
-                avatar: None,
-                doc: Document::plain(text),
-                at: 0,
-                uid: None,
-                reply: None,
-                event: None,
-            },
-            reveal: None,
+        let row = |key, author: &str, text: &str| {
+            Arc::new(HistoryRow {
+                key,
+                item: HistoryItem {
+                    source: nanatype_model::SourceId::local(),
+                    kind: SourceKind::Typewriter,
+                    line: None,
+                    author: author.into(),
+                    avatar: None,
+                    doc: Document::plain(text),
+                    at: 0,
+                    uid: None,
+                    reply: None,
+                    event: None,
+                },
+                reveal: None,
+            })
         };
-        let rows: Vec<HistoryRow> = (0..40)
+        let rows: Vec<Arc<HistoryRow>> = (0..40)
             .map(|i| row(10 + i, "Viewer", "filler"))
             .chain([
                 row(1, "Nana", "Hello there"),
@@ -244,7 +246,7 @@ mod tests {
             .into_iter()
             .map(|(key, line)| {
                 let mut row = row(key, 0);
-                row.item.line = line;
+                Arc::make_mut(&mut row).item.line = line;
                 row
             })
             .collect();
@@ -263,14 +265,14 @@ mod tests {
         assert!(keys(0, None).is_empty());
     }
 
-    fn row(key: u64, at: u64) -> HistoryRow {
+    fn row(key: u64, at: u64) -> Arc<HistoryRow> {
         let mut item = item("Nana", SourceKind::Typewriter, 0);
         item.at = at;
-        HistoryRow {
+        Arc::new(HistoryRow {
             key,
             item,
             reveal: None,
-        }
+        })
     }
 
     #[test]
@@ -313,8 +315,8 @@ mod tests {
         });
         ui.history.update(|rows| {
             let rows = Arc::make_mut(rows);
-            rows[0].item.line = Some(LineId(10));
-            rows[1].item.line = Some(LineId(11));
+            Arc::make_mut(&mut rows[0]).item.line = Some(LineId(10));
+            Arc::make_mut(&mut rows[1]).item.line = Some(LineId(11));
         });
         ui.display
             .update(|d| Arc::make_mut(d).line = Some(LineId(10)));
@@ -345,7 +347,7 @@ mod tests {
             }
         );
 
-        let mut revealing = row(2, base + 10_000);
+        let mut revealing = (*row(2, base + 10_000)).clone();
         revealing.reveal = Some(nanatype_core::Reveal {
             visible_from: 0,
             shown: 1,
@@ -358,7 +360,7 @@ mod tests {
             }),
         });
         ui.history
-            .update(|rows| Arc::make_mut(rows).push(revealing));
+            .update(|rows| Arc::make_mut(rows).push(Arc::new(revealing)));
         assert!(frame_demand(ui, 1010).tick_clock);
     }
 
@@ -394,11 +396,11 @@ mod tests {
                 let ui = super::super::Stage::new(Arc::new(settings), skin, locale);
                 let mut row_item = item(name, SourceKind::Chat, 100);
                 row_item.doc = Document::plain("求个自我介绍～");
-                ui.history.set(Arc::new(vec![HistoryRow {
+                ui.history.set(Arc::new(vec![Arc::new(HistoryRow {
                     key: 1,
                     item: row_item,
                     reveal: None,
-                }]));
+                })]));
                 let id = DocumentId::new(1).unwrap();
                 let mut doc = RuntimeDocument::new(id);
                 doc.context_mut()
@@ -496,14 +498,14 @@ mod tests {
         (ui, session)
     }
 
-    fn text_row(key: u64) -> HistoryRow {
+    fn text_row(key: u64) -> Arc<HistoryRow> {
         let mut item = item("Nana", SourceKind::Typewriter, key);
         item.doc = Document::plain("第一行文字\n第二行文字");
-        HistoryRow {
+        Arc::new(HistoryRow {
             key,
             item,
             reveal: None,
-        }
+        })
     }
 
     /// The bubbles crossing the column at x = 30, top to bottom: their
@@ -905,7 +907,7 @@ mod tests {
     fn rows_of_one_speaker_close_together_group() {
         use SourceKind::{Chat, Typewriter};
         use nanatype_settings::HistoryDirection::{BottomToTop, TopToBottom};
-        let rows: Vec<HistoryRow> = [
+        let rows: Vec<Arc<HistoryRow>> = [
             item("Nana", Typewriter, 0),
             item("Nana", Typewriter, 30),
             item("Nana", Chat, 40),
@@ -915,10 +917,12 @@ mod tests {
         ]
         .into_iter()
         .enumerate()
-        .map(|(i, item)| HistoryRow {
-            key: i as u64,
-            item,
-            reveal: None,
+        .map(|(i, item)| {
+            Arc::new(HistoryRow {
+                key: i as u64,
+                item,
+                reveal: None,
+            })
         })
         .collect();
         // A chat row with the streamer's name, a two-minute pause and a new
@@ -991,18 +995,18 @@ mod tests {
         });
         let mut host_item = item("HostPerson", SourceKind::Typewriter, 10);
         host_item.doc = Document::plain("host line");
-        ui.history.set(Arc::new(vec![HistoryRow {
+        ui.history.set(Arc::new(vec![Arc::new(HistoryRow {
             key: 1,
             item: host_item,
             reveal: None,
-        }]));
+        })]));
         let mut viewer_item = item("ViewerPerson", SourceKind::Chat, 20);
         viewer_item.doc = Document::plain("viewer danmaku");
-        ui.danmaku.set(Arc::new(vec![HistoryRow {
+        ui.danmaku.set(Arc::new(vec![Arc::new(HistoryRow {
             key: 2,
             item: viewer_item,
             reveal: None,
-        }]));
+        })]));
         ui.danmaku_search.set(Some("viewer".into()));
         assert_eq!(visible_keys(danmaku_ui), [2]);
         assert_eq!(visible_keys(ui), [1]);

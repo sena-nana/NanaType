@@ -42,7 +42,7 @@ fn row(key: u64, kind: SourceKind, author: &str, text: &str) -> HistoryRow {
     }
 }
 
-fn rows() -> Vec<HistoryRow> {
+fn rows() -> Vec<Arc<HistoryRow>> {
     let mut reply = row(2, SourceKind::Chat, "小星", "我也看到啦，好漂亮");
     reply.item.reply = Some(Box::new(ChatRef {
         user: ChatUser {
@@ -73,6 +73,9 @@ fn rows() -> Vec<HistoryRow> {
         gift,
         notice,
     ]
+    .into_iter()
+    .map(Arc::new)
+    .collect()
 }
 
 #[test]
@@ -88,7 +91,10 @@ fn every_builtin_message_log_renders_its_rows() {
             entry.files().unwrap(),
         ));
         let name = entry.id.rsplit('.').next().unwrap().to_owned();
-        for (case, w) in [("wide", skin.history.width.max(420.0) as u32), ("narrow", 150)] {
+        for (case, w) in [
+            ("wide", skin.history.width.max(420.0) as u32),
+            ("narrow", 150),
+        ] {
             let mut settings = Settings::default();
             settings.history.visible_items = 8;
             settings.history.chat.separate = false;
@@ -96,9 +102,9 @@ fn every_builtin_message_log_renders_its_rows() {
             ui.asset_urls.set(urls.clone());
             ui.history.set(Arc::new(rows()));
             ui.now.set(1_700_000_100_000);
-            let mut session = common::session()
-                .themed(false)
-                .mount(w, 720, move || nanatype::ui::scene::history_window(ui).into_any());
+            let mut session = common::session().themed(false).mount(w, 720, move || {
+                nanatype::ui::scene::history_window(ui).into_any()
+            });
             session.set_gpu_renderers(nanatype::ui::sweep::renderers());
             session.flush().unwrap();
             let (size, rgba) = session.screenshot_rgba().unwrap();
@@ -137,9 +143,9 @@ fn a_skins_row_tree_decides_what_each_row_shows() {
         let ui = Ui::new(Arc::new(settings), skin, Locale::ZhCn);
         ui.history.set(Arc::new(rows()));
         ui.now.set(1_700_000_100_000);
-        let mut session = common::session()
-            .themed(false)
-            .mount(420, 720, move || nanatype::ui::scene::history_window(ui).into_any());
+        let mut session = common::session().themed(false).mount(420, 720, move || {
+            nanatype::ui::scene::history_window(ui).into_any()
+        });
         session.flush().unwrap();
         session
             .accessibility_dump()
@@ -149,7 +155,10 @@ fn a_skins_row_tree_decides_what_each_row_shows() {
             .join("\n")
     };
     let standard = labels(base.clone());
-    assert!(standard.contains("阿澄") && standard.contains("观众"), "{standard}");
+    assert!(
+        standard.contains("阿澄") && standard.contains("观众"),
+        "{standard}"
+    );
 
     let node = |section, children| TemplateNode::LogRowSection {
         id: None,
@@ -194,6 +203,9 @@ fn a_skins_row_tree_decides_what_each_row_shows() {
         .insert(nanatype_theme::TEMPLATE_HISTORY.into(), spec);
     nanatype_theme::finalize_skin(&mut skin);
     let custom = labels(Arc::new(skin));
-    assert!(!custom.contains("阿澄") && !custom.contains("观众"), "{custom}");
+    assert!(
+        !custom.contains("阿澄") && !custom.contains("观众"),
+        "{custom}"
+    );
     assert!(custom.contains("月见"), "{custom}");
 }

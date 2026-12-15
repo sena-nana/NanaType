@@ -18,7 +18,10 @@ mod timeline;
 #[cfg(test)]
 mod tests;
 
-pub use mirror::{MirrorDelta, mirror_delta, mirror_matches, mirror_offsets};
+pub use mirror::{
+    MirrorDelta, mirror_delta, mirror_delta_slices, mirror_matches, mirror_matches_slices,
+    mirror_offsets,
+};
 pub use pacing::{PacingParams, PunctPauses, TypingClickFilter, TypingSoundRule};
 pub use player::{
     ExitAction, ExitStyle, Phase, PlaybackProfile, Player, PlayerEffect, RevealSnapshot,

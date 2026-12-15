@@ -357,19 +357,15 @@ impl App {
     }
 
     /// Chat from a blivechat-shaped feed: a withdrawn super chat leaves the
-    /// list, anything else goes to have its pictures saved.
+    /// scene, chat panel, and history/danmaku queues together.
     pub(super) fn blive_chat(&mut self, platform: Platform, epoch: u64, chat: ChatEvent) {
         match chat {
-            ChatEvent::DeleteSuperChats { ids } => {
-                self.session.chat_scene.delete_superchats(platform, &ids);
-                self.publish_chat_scene();
-                self.session.chat.retain(|m| {
-                    !(m.platform == platform
-                        && matches!(m.kind, crate::chat::ChatKind::SuperChat { .. })
-                        && ids.contains(&m.id))
-                });
-                self.publish_chat();
-            }
+            ChatEvent::DeleteSuperChats { ids } => self.live_delete(super::live::ChatDelete {
+                platform,
+                room: None,
+                scope: super::live::DeleteScope::SuperChatOnly,
+                ids: &ids,
+            }),
             chat => self.integrations.chat_assets.blive(platform, epoch, chat),
         }
     }
