@@ -701,7 +701,7 @@ impl App {
         }
         let prev = std::mem::replace(&mut self.settings, next);
         let sections = SettingsSections::diff(&prev, &self.settings);
-        if prev.interaction != self.settings.interaction {
+        if sections.contains(SettingsSections::INTERACTION) {
             self.sync_interaction();
         }
 
@@ -849,7 +849,7 @@ impl App {
         if sections.contains(SettingsSections::TTS_OFF) {
             self.session.tts.silence();
         }
-        if prev.speech.style.max_vocab_size != self.settings.speech.style.max_vocab_size {
+        if sections.contains(SettingsSections::SPEECH_STYLE_LIMITS) {
             self.enforce_speech_style_limits();
         }
         if sections.contains(SettingsSections::SPEECH)
@@ -858,35 +858,35 @@ impl App {
         {
             self.speech_user_edit();
         }
-        if prev.general.input_presence != self.settings.general.input_presence
+        if sections.contains(SettingsSections::INPUT_PRESENCE)
             && self.settings.general.input_presence == InputPresence::Resident
         {
             self.shell.input_visible = true;
         }
-        if prev.general.input_mode != self.settings.general.input_mode {
+        if sections.contains(SettingsSections::INPUT_MODE) {
             if self.settings.general.input_mode == nanatype_settings::InputMode::Mirror {
                 // A hotkey or the tray can switch it unseen: say what changed.
                 self.notice(self.ui.now_t("mode-mirror-entered"), false);
             }
             self.script_mode_changed(prev.general.input_mode);
         }
-        if prev.general.input_edge_snap != self.settings.general.input_edge_snap {
+        if sections.contains(SettingsSections::INPUT_EDGE_SNAP) {
             self.sync_input_edge_snap();
         }
-        if prev.general.onboarding_done != self.settings.general.onboarding_done {
+        if sections.contains(SettingsSections::ONBOARDING_DONE) {
             self.ui
                 .onboarding
                 .step
                 .set_if_changed(self.settings.general.onboarding_step);
             self.ui.onboarding.completed.set_if_changed(0);
         }
-        if prev.general.onboarding_step != self.settings.general.onboarding_step {
+        if sections.contains(SettingsSections::ONBOARDING_STEP) {
             self.ui
                 .onboarding
                 .step
                 .set_if_changed(self.settings.general.onboarding_step);
         }
-        if !prev.overlays.any_locked() && self.settings.overlays.any_locked() {
+        if sections.contains(SettingsSections::OVERLAY_LOCKED_NEWLY) {
             self.notice(self.ui.now_t("overlay-locked-toast"), false);
         }
         self.save_settings();
@@ -908,17 +908,41 @@ impl App {
         size: [f32; 2],
         profile: Option<nanatype_settings::SkinPersonalization>,
     ) {
+        if let Some(overlay) = crate::windows::OverlayId::from_kind(kind) {
+            self.remember_overlay_size_for(&overlay, size, profile);
+            return;
+        }
         let before = kind.saved_size(&self.settings);
-        let materialized = matches!(kind, WindowKind::Display | WindowKind::History)
-            && profile.is_some()
+        kind.remember_size(&mut self.settings, size, profile);
+        self.settings.sanitize();
+        if kind.saved_size(&self.settings) == before {
+            return;
+        }
+        self.ui.settings.set(Arc::new(self.settings.clone()));
+        self.save_settings();
+    }
+
+    /// Persist an overlay resize directly into settings (built-in or custom)
+    /// without cloning `Settings` for diffing.
+    pub fn remember_overlay_size_for(
+        &mut self,
+        overlay: &crate::windows::OverlayId,
+        size: [f32; 2],
+        profile: Option<nanatype_settings::SkinPersonalization>,
+    ) {
+        let before = overlay.saved_size(&self.settings);
+        let materialized = matches!(
+            overlay,
+            crate::windows::OverlayId::Display | crate::windows::OverlayId::History
+        ) && profile.is_some()
             && !self
                 .settings
                 .skin
                 .personalizations
                 .contains_key(&self.settings.skin.id);
-        kind.remember_size(&mut self.settings, size, profile);
+        overlay.remember_size(&mut self.settings, size, profile);
         self.settings.sanitize();
-        if !materialized && kind.saved_size(&self.settings) == before {
+        if !materialized && overlay.saved_size(&self.settings) == before {
             return;
         }
         self.ui.settings.set(Arc::new(self.settings.clone()));
@@ -926,6 +950,10 @@ impl App {
     }
 
     pub fn set_overlay_size(&mut self, kind: WindowKind, size: Option<[f32; 2]>) {
+        if let Some(overlay) = crate::windows::OverlayId::from_kind(kind) {
+            self.set_overlay_size_for(&overlay, size);
+            return;
+        }
         let Some(overlay) = kind.overlay_mut(&mut self.settings) else {
             return;
         };
@@ -933,6 +961,23 @@ impl App {
             return;
         }
         overlay.size = size;
+        self.settings.sanitize();
+        self.ui.settings.set(Arc::new(self.settings.clone()));
+        self.save_settings();
+    }
+
+    pub fn set_overlay_size_for(
+        &mut self,
+        overlay: &crate::windows::OverlayId,
+        size: Option<[f32; 2]>,
+    ) {
+        let Some(cfg) = overlay.window_config_mut(&mut self.settings) else {
+            return;
+        };
+        if cfg.size == size {
+            return;
+        }
+        cfg.size = size;
         self.settings.sanitize();
         self.ui.settings.set(Arc::new(self.settings.clone()));
         self.save_settings();
@@ -1351,7 +1396,6 @@ impl App {
         let mut active = Vec::with_capacity(messages.len());
         let mut assets = Vec::new();
         let mut external_items = Vec::new();
-        let mut external_msgs = Vec::new();
         let locale = self.ui.locale.get_untracked();
         let filter = self.settings.history.chat.filter.clone();
 
@@ -1379,8 +1423,10 @@ impl App {
             if include && message.passes(&filter) {
                 let item = message.history_item(locale);
                 self.tts_chat(&item.doc);
-                external_items.push(item);
-                external_msgs.push(Arc::clone(&message));
+                external_items.push(nanatype_core::ExternalItem::with_meta(
+                    item,
+                    message.external_meta(),
+                ));
             }
             active.push((message, include));
         }
@@ -1396,10 +1442,6 @@ impl App {
                 clock::now_ms(),
             ) {
                 Ok(fx) => {
-                    debug_assert_eq!(fx.pushed_external_rows.len(), external_msgs.len());
-                    for (&row_key, msg) in fx.pushed_external_rows.iter().zip(&external_msgs) {
-                        self.session.live_chat.record(row_key, msg);
-                    }
                     self.apply_effects(fx);
                 }
                 Err(()) => {
@@ -1487,7 +1529,7 @@ impl App {
     /// length and the to-do list, from settings.
     fn sync_interaction(&mut self) {
         let cfg = &self.settings.interaction;
-        let next = crate::ui::scene::interact::SongConfig {
+        let next = crate::domain::interact::SongConfig {
             enabled: cfg.songs_enabled,
             keyword: cfg.song_keyword.clone(),
             cancel_keyword: cfg.song_cancel_keyword.clone(),
@@ -1495,10 +1537,10 @@ impl App {
             cap: cfg.song_cap,
         };
         let keywords = cfg.keyword_list();
-        let todos: Vec<crate::ui::scene::stream::TodoScene> = cfg
+        let todos: Vec<crate::domain::stream::TodoScene> = cfg
             .todos
             .iter()
-            .map(|t| crate::ui::scene::stream::TodoScene {
+            .map(|t| crate::domain::stream::TodoScene {
                 text: t.text.clone(),
                 done: t.done,
             })
@@ -1582,7 +1624,7 @@ impl App {
         }
         self.ui
             .clock_scene
-            .set_if_changed(crate::ui::scene::ClockSceneState::now());
+            .set_if_changed(crate::domain::ClockSceneState::now());
         self.publish_chat_scene();
         let wall = crate::clock::unix_of(crate::clock::now_ms());
         self.session.scene_tick = true;
@@ -1852,19 +1894,26 @@ impl App {
     }
 
     pub fn window_size(&self, kind: WindowKind) -> (f32, f32) {
-        crate::windows::own_size(kind, self.zoom(kind)).unwrap_or_else(|| {
-            let Some(canvas) = kind.canvas() else {
-                return crate::windows::size_of(kind, &self.appearance.skin, &self.settings);
-            };
-            let skin = if kind == WindowKind::Lyrics {
-                &self.appearance.lyrics_skin
-            } else {
-                &self.appearance.skin
-            };
-            self.ui.external_templates.with_untracked(|ext| {
-                crate::canvas::size_of_with_templates(canvas, skin, &self.settings, Some(&**ext))
-            })
-        })
+        self.window_size_for(&crate::windows::ManagedWindow::from(kind))
+    }
+
+    pub fn window_size_for(&self, win: &crate::windows::ManagedWindow) -> (f32, f32) {
+        if let crate::windows::ManagedWindow::Overlay(overlay) = win {
+            return self.ui.external_templates.with_untracked(|ext| {
+                self.ui.custom_overlay_skins.with_untracked(|custom_skins| {
+                    overlay.size_with_templates(
+                        &self.appearance.skin,
+                        &self.appearance.lyrics_skin,
+                        ext,
+                        custom_skins,
+                        &self.settings,
+                    )
+                })
+            });
+        }
+        let kind = win.kind().expect("non-overlay has WindowKind");
+        crate::windows::own_size(kind, self.zoom(kind))
+            .unwrap_or_else(|| crate::windows::size_of(kind, &self.appearance.skin, &self.settings))
     }
 
     /// Native window state for this frame.

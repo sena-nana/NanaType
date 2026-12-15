@@ -42,7 +42,7 @@ pub struct ShellState {
 
 /// Bitflag mask identifying which settings domains changed in a commit.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct SettingsSections(u32);
+pub struct SettingsSections(u64);
 
 impl SettingsSections {
     pub const LOCALE: Self = Self(1 << 0);
@@ -71,6 +71,14 @@ impl SettingsSections {
     pub const REDUCED_MOTION: Self = Self(1 << 25);
     pub const LYRICS_SKIN: Self = Self(1 << 26);
     pub const CUSTOM_OVERLAYS: Self = Self(1 << 27);
+    pub const INTERACTION: Self = Self(1 << 28);
+    pub const SPEECH_STYLE_LIMITS: Self = Self(1 << 29);
+    pub const INPUT_PRESENCE: Self = Self(1 << 30);
+    pub const INPUT_MODE: Self = Self(1 << 31);
+    pub const INPUT_EDGE_SNAP: Self = Self(1 << 32);
+    pub const ONBOARDING_DONE: Self = Self(1 << 33);
+    pub const ONBOARDING_STEP: Self = Self(1 << 34);
+    pub const OVERLAY_LOCKED_NEWLY: Self = Self(1 << 35);
 
     pub fn contains(self, other: Self) -> bool {
         (self.0 & other.0) == other.0
@@ -99,6 +107,9 @@ impl SettingsSections {
         };
         if locale_of(prev) != locale_of(next) {
             s.insert(Self::LOCALE);
+        }
+        if prev.interaction != next.interaction {
+            s.insert(Self::INTERACTION);
         }
         if prev.skin.id != next.skin.id {
             s.insert(Self::SKIN);
@@ -169,18 +180,34 @@ impl SettingsSections {
         if prev.integrations != next.integrations {
             s.insert(Self::INTEGRATIONS);
         }
+        let custom_obs_changed = prev.overlays.custom.len() != next.overlays.custom.len()
+            || prev
+                .overlays
+                .custom
+                .iter()
+                .zip(&next.overlays.custom)
+                .any(|(a, b)| a.id != b.id || a.output.obs_source != b.output.obs_source);
         if prev.output.obs != next.output.obs
             || prev.output.display.obs_source != next.output.display.obs_source
             || prev.output.history.obs_source != next.output.history.obs_source
             || prev.output.danmaku.obs_source != next.output.danmaku.obs_source
             || prev.output.lyrics.obs_source != next.output.lyrics.obs_source
+            || custom_obs_changed
         {
             s.insert(Self::OBS);
         }
+        let custom_output_changed = prev.overlays.custom.len() != next.overlays.custom.len()
+            || prev
+                .overlays
+                .custom
+                .iter()
+                .zip(&next.overlays.custom)
+                .any(|(a, b)| a.id != b.id || a.output != b.output);
         if prev.output != next.output
             || prev.history.chat.separate != next.history.chat.separate
             || prev.lyrics.enabled != next.lyrics.enabled
             || prev.overlays.lyrics.visible != next.overlays.lyrics.visible
+            || custom_output_changed
         {
             s.insert(Self::OUTPUT);
         }
@@ -199,8 +226,29 @@ impl SettingsSections {
         if prev.tts.enabled && !next.tts.enabled {
             s.insert(Self::TTS_OFF);
         }
+        if prev.speech.style.max_vocab_size != next.speech.style.max_vocab_size {
+            s.insert(Self::SPEECH_STYLE_LIMITS);
+        }
         if prev.speech != next.speech {
             s.insert(Self::SPEECH);
+        }
+        if prev.general.input_presence != next.general.input_presence {
+            s.insert(Self::INPUT_PRESENCE);
+        }
+        if prev.general.input_mode != next.general.input_mode {
+            s.insert(Self::INPUT_MODE);
+        }
+        if prev.general.input_edge_snap != next.general.input_edge_snap {
+            s.insert(Self::INPUT_EDGE_SNAP);
+        }
+        if prev.general.onboarding_done != next.general.onboarding_done {
+            s.insert(Self::ONBOARDING_DONE);
+        }
+        if prev.general.onboarding_step != next.general.onboarding_step {
+            s.insert(Self::ONBOARDING_STEP);
+        }
+        if !prev.overlays.any_locked() && next.overlays.any_locked() {
+            s.insert(Self::OVERLAY_LOCKED_NEWLY);
         }
         if prev.general != next.general
             || prev.playback != next.playback
@@ -247,5 +295,64 @@ mod tests {
         next_overlap.sound.prevent_overlap = !prev.sound.prevent_overlap;
         let diff = SettingsSections::diff(&prev, &next_overlap);
         assert!(diff.contains(SettingsSections::SOUND_LEVELS));
+    }
+
+    #[test]
+    fn diff_covers_interaction_speech_limits_general_onboarding_lock_and_custom_output() {
+        let prev = Settings::default();
+
+        let mut next = prev.clone();
+        next.interaction.vote_secs = 999;
+        assert!(SettingsSections::diff(&prev, &next).contains(SettingsSections::INTERACTION));
+
+        let mut next = prev.clone();
+        next.speech.style.max_vocab_size = prev.speech.style.max_vocab_size.saturating_add(10);
+        assert!(
+            SettingsSections::diff(&prev, &next).contains(SettingsSections::SPEECH_STYLE_LIMITS)
+        );
+
+        let mut next = prev.clone();
+        next.general.input_presence = nanatype_settings::InputPresence::Summon;
+        assert!(SettingsSections::diff(&prev, &next).contains(SettingsSections::INPUT_PRESENCE));
+
+        let mut next = prev.clone();
+        next.general.input_mode = nanatype_settings::InputMode::Mirror;
+        assert!(SettingsSections::diff(&prev, &next).contains(SettingsSections::INPUT_MODE));
+
+        let mut next = prev.clone();
+        next.general.input_edge_snap = !prev.general.input_edge_snap;
+        assert!(SettingsSections::diff(&prev, &next).contains(SettingsSections::INPUT_EDGE_SNAP));
+
+        let mut next = prev.clone();
+        next.general.onboarding_done = !prev.general.onboarding_done;
+        assert!(SettingsSections::diff(&prev, &next).contains(SettingsSections::ONBOARDING_DONE));
+
+        let mut next = prev.clone();
+        next.general.onboarding_step = prev.general.onboarding_step.saturating_add(1);
+        assert!(SettingsSections::diff(&prev, &next).contains(SettingsSections::ONBOARDING_STEP));
+
+        let mut next = prev.clone();
+        next.overlays.display.lock = nanatype_settings::Lock::Locked;
+        let locked_diff = SettingsSections::diff(&prev, &next);
+        assert!(locked_diff.contains(SettingsSections::OVERLAY_LOCKED_NEWLY));
+        let stay_locked = SettingsSections::diff(&next, &next);
+        assert!(!stay_locked.contains(SettingsSections::OVERLAY_LOCKED_NEWLY));
+
+        let mut next = prev.clone();
+        next.overlays
+            .custom
+            .push(nanatype_settings::SceneOverlayConfig {
+                id: "scene-1".into(),
+                output: nanatype_settings::SpoutOutput {
+                    enabled: true,
+                    obs_source: "Scene1Capture".into(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            });
+        let custom_diff = SettingsSections::diff(&prev, &next);
+        assert!(custom_diff.contains(SettingsSections::CUSTOM_OVERLAYS));
+        assert!(custom_diff.contains(SettingsSections::OUTPUT));
+        assert!(custom_diff.contains(SettingsSections::OBS));
     }
 }

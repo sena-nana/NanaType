@@ -172,18 +172,73 @@ fn window_group(ui: Ui, kind: WindowKind) -> AnyView {
     section(ui, title_key(kind), rows)
 }
 
-fn window_advanced_group(ui: Ui, kind: WindowKind) -> AnyView {
-    let display = matches!(kind, WindowKind::Display | WindowKind::Lyrics);
-    let mut rows: Vec<(Row, Shown)> = vec![
+/// A select bound to one field of an overlay window's shared config;
+/// options are `(value, message key)`.
+fn overlay_window_select(
+    ui: Ui,
+    target: crate::windows::OverlayId,
+    accessible_name: String,
+    options: &[(&'static str, &'static str)],
+    get: fn(&nanatype_settings::OverlayWindowConfig) -> &'static str,
+    set: fn(&mut nanatype_settings::OverlayWindowConfig, &str),
+) -> AnyView {
+    let target_init = target.clone();
+    let target_bind = target.clone();
+    let opts: Vec<SelectOption> = select_keys(ui, options)
+        .into_iter()
+        .map(|(v, l)| SelectOption::new(v, l))
+        .collect();
+    widget(Stack::row(0.0).width(LengthSpec::Px(field::MD)))
+        .children(
+            widget(
+                Select::new(Some(
+                    ui.settings
+                        .with_untracked(|s| target_init.window_config(s).map_or("", get))
+                        .to_owned(),
+                ))
+                .options(opts)
+                .accessible_name(accessible_name)
+                .size(ControlSize::Small),
+            )
+            .bind(move |s: &mut Select| {
+                let v: Arc<str> = ui
+                    .settings
+                    .with(|x| target_bind.window_config(x).map_or("", get))
+                    .into();
+                if s.value.as_ref() != Some(&v) {
+                    s.value = Some(v);
+                }
+            })
+            .on_cx(move |_, e: &SelectChanged, cx| {
+                let v = e.value.to_string();
+                let target = target.clone();
+                cx.dispatch_program_all(edit(move |s| {
+                    if let Some(o) = target.window_config_mut(s) {
+                        set(o, &v);
+                    }
+                }));
+            }),
+        )
+        .into_any()
+}
+
+fn background_rows_for(
+    ui: Ui,
+    target: crate::windows::OverlayId,
+    bg_name: String,
+    chroma_name: String,
+) -> [(Row, Shown); 2] {
+    let target_vis = target.clone();
+    [
         (
             row(
                 ui,
                 "windows-background",
                 Some("windows-background-tip"),
-                overlay_select(
+                overlay_window_select(
                     ui,
-                    kind,
-                    "windows-background",
+                    target.clone(),
+                    bg_name,
                     &[
                         ("transparent", "windows-background-transparent"),
                         ("chroma", "windows-background-chroma"),
@@ -210,10 +265,10 @@ fn window_advanced_group(ui: Ui, kind: WindowKind) -> AnyView {
                 ui,
                 "windows-chroma-color",
                 None,
-                overlay_select(
+                overlay_window_select(
                     ui,
-                    kind,
-                    "windows-chroma-color",
+                    target,
+                    chroma_name,
                     &[
                         ("green", "windows-chroma-green"),
                         ("blue", "windows-chroma-blue"),
@@ -241,12 +296,26 @@ fn window_advanced_group(ui: Ui, kind: WindowKind) -> AnyView {
             ),
             move || {
                 ui.settings.with(|s| {
-                    kind.overlay(s)
+                    target_vis
+                        .window_config(s)
                         .is_some_and(|o| matches!(o.background, CaptureBackground::Chroma { .. }))
                 })
             },
         ),
-    ];
+    ]
+}
+
+fn window_advanced_group(ui: Ui, kind: WindowKind) -> AnyView {
+    let display = matches!(kind, WindowKind::Display | WindowKind::Lyrics);
+    let target = crate::windows::OverlayId::from_kind(kind).expect("overlay window");
+    let mut rows: Vec<(Row, Shown)> = background_rows_for(
+        ui,
+        target,
+        cell_name(ui, "windows-background", kind),
+        cell_name(ui, "windows-chroma-color", kind),
+    )
+    .into_iter()
+    .collect();
     if display {
         rows.push((
             row(
@@ -343,18 +412,43 @@ pub(super) fn windows_advanced(ui: Ui) -> AnyView {
 /// The size the window was dragged to ("Follow skin" until it is), and the
 /// reset that puts it back where and as big as the skin says.
 fn size_control(ui: Ui, kind: WindowKind) -> AnyView {
+    size_control_inner(
+        ui,
+        move |s| kind.saved_size(s),
+        if kind == WindowKind::Input {
+            "windows-size-default"
+        } else {
+            "windows-size-skin"
+        },
+        move || Msg::Window(WindowMsg::Reset(kind)),
+    )
+}
+
+fn custom_size_control(ui: Ui, custom_id: String) -> AnyView {
+    let cid_read = custom_id.clone();
+    size_control_inner(
+        ui,
+        move |s| crate::windows::OverlayId::Custom(cid_read.clone()).saved_size(s),
+        "windows-size-skin",
+        move || {
+            Msg::Window(WindowMsg::ResetOverlay(crate::windows::OverlayId::Custom(
+                custom_id.clone(),
+            )))
+        },
+    )
+}
+
+fn size_control_inner(
+    ui: Ui,
+    read_size: impl Fn(&Settings) -> Option<[f32; 2]> + Send + Sync + Clone + 'static,
+    default_key: &'static str,
+    reset_msg: impl Fn() -> Msg + Send + Sync + 'static,
+) -> AnyView {
     let text = move || {
-        let size = ui.settings.with(|s| kind.saved_size(s));
+        let size = ui.settings.with(|s| read_size(s));
         match size {
             Some([w, h]) => format!("{}×{}", w.round(), h.round()),
-            None => I18N.t_in(
-                ui.locale.get(),
-                if kind == WindowKind::Input {
-                    "windows-size-default"
-                } else {
-                    "windows-size-skin"
-                },
-            ),
+            None => I18N.t_in(ui.locale.get(), default_key),
         }
     };
     widget(
@@ -386,7 +480,7 @@ fn size_control(ui: Ui, kind: WindowKind) -> AnyView {
                 .with_tooltip(ui.now_t("windows-reset"));
             Arc::make_mut(&mut btn.style.layout).flex_shrink = Some(0.0);
             widget(btn).on_cx(move |_, _: &Activate, cx| {
-                cx.dispatch_program_all(Msg::Window(WindowMsg::Reset(kind)));
+                cx.dispatch_program_all(reset_msg());
             })
         },
     ))
@@ -935,6 +1029,13 @@ fn custom_overlay_group(ui: Ui, custom_id: String, locale: Locale) -> AnyView {
     )
     .into_any();
 
+    let bg_rows = background_rows_for(
+        ui,
+        crate::windows::OverlayId::Custom(custom_id.clone()),
+        ui.now_t("windows-background"),
+        ui.now_t("windows-chroma-color"),
+    );
+    let [(bg_row, _), (chroma_row, chroma_shown)] = bg_rows;
     let rows = vec![
         Row::inset(
             widget(
@@ -961,6 +1062,19 @@ fn custom_overlay_group(ui: Ui, custom_id: String, locale: Locale) -> AnyView {
         ),
         row(ui, "windows-lock", None, lock_ctl),
         row(ui, "windows-on-top", None, top_ctl),
+        row(
+            ui,
+            "windows-size",
+            None,
+            custom_size_control(ui, custom_id.clone()),
+        ),
+        bg_row,
+        Row::inset(
+            widget(Stack::column(0.0))
+                .visible(move || chroma_shown.as_ref().is_none_or(|cond| cond()))
+                .children(Row::inset(chroma_row))
+                .into_any(),
+        ),
     ];
     let params = custom_overlay_params(ui, custom_id);
     widget(Stack::column(0.0))

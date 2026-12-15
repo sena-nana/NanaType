@@ -726,9 +726,13 @@ pub enum EditorMsg {
 pub enum WindowMsg {
     Toggle(WindowKind),
     Show(WindowKind),
-    OverlayAction(WindowKind, crate::services::overlay_menu::Action),
+    OverlayAction(
+        crate::windows::OverlayId,
+        crate::services::overlay_menu::Action,
+    ),
     HideInput,
     Reset(WindowKind),
+    ResetOverlay(crate::windows::OverlayId),
     /// [`Self::Reset`] for every floating window the input's Output card
     /// lists: Display, History, Danmaku, Lyrics and Script.
     ResetFloating,
@@ -821,8 +825,6 @@ pub enum StickerMsg {
 }
 
 pub enum ChatMsg {
-    /// A chat message with stable references; pictures may still be loading.
-    Message(std::sync::Arc<crate::chat::ChatMessage>),
     /// A burst of chat messages coalesced on the ingest worker.
     Batch(Vec<std::sync::Arc<crate::chat::ChatMessage>>),
     /// A referenced picture is now in the local cache. Never adds messages.
@@ -879,7 +881,7 @@ pub enum ObsMsg {
     /// forgets it.
     Password(String),
     /// Give this window's OBS source a bounding box at its drawn size.
-    FitBounds(crate::windows::WindowKind),
+    FitBounds(crate::windows::OverlayId),
     /// Download the OBS Spout2 plugin installer, then start it.
     InstallSpoutPlugin,
     /// The Spout2 plugin download reported.
@@ -1084,7 +1086,7 @@ mod tests {
         let locked = edited(GlobalAction::ToggleLock.message(), Settings::default());
         let o = &locked.overlays;
         assert!(
-            [o.display.lock, o.peer_display.lock, o.history.lock]
+            [o.display.lock, o.history.lock]
                 .iter()
                 .all(|l| *l == nanatype_settings::Lock::Locked)
         );

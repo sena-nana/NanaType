@@ -10,15 +10,8 @@ use crate::{
     msg::{Msg, NoticeSource, WindowMsg},
     services::tray::{MenuAction, clear_overlay_actions, register_menu_action},
     ui::{I18N, SkinRow, Ui},
-    windows::WindowKind,
+    windows::OverlayId,
 };
-
-const WINDOWS: [WindowKind; 4] = [
-    WindowKind::Display,
-    WindowKind::Lyrics,
-    WindowKind::History,
-    WindowKind::Danmaku,
-];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
@@ -58,32 +51,49 @@ impl Action {
         Self::ClearDanmaku,
     ];
 
-    pub(crate) fn message(self, kind: WindowKind) -> Msg {
+    pub(crate) fn message(self, target: OverlayId) -> Msg {
         match self {
-            Self::Skin(id) => Msg::Edit(Box::new(move |s| s.skin.id = id)),
+            Self::Skin(skin_id) => Msg::Edit(Box::new(move |s| match &target {
+                OverlayId::Custom(cid) => {
+                    if let Some(cfg) = s.overlays.custom.iter_mut().find(|c| c.id == *cid) {
+                        cfg.overlay.skin = Some(skin_id);
+                    }
+                }
+                _ => s.skin.id = skin_id,
+            })),
             Self::AdjustSkin => Msg::Window(WindowMsg::SettingsTarget {
-                page: if kind == WindowKind::Lyrics {
+                page: if target == OverlayId::Lyrics {
                     crate::ui::settings::Page::StreamExtend
                 } else {
                     crate::ui::settings::Page::LookPlayback
                 },
-                subtab: if kind == WindowKind::Lyrics { 3 } else { 0 },
+                subtab: match &target {
+                    OverlayId::Lyrics => 3,
+                    OverlayId::Custom(_) => 2,
+                    _ => 0,
+                },
                 advanced: false,
             }),
             Self::VerticalText => Msg::Edit(Box::new(move |s| {
-                let o = kind.overlay_mut(s).expect("broadcast overlay");
-                o.vertical_text = !o.vertical_text;
+                if let Some(o) = target.window_config_mut(s) {
+                    o.vertical_text = !o.vertical_text;
+                }
             })),
             Self::OnTop => Msg::Edit(Box::new(move |s| {
-                let o = kind.overlay_mut(s).expect("broadcast overlay");
-                o.always_on_top = !o.always_on_top;
+                if let Some(o) = target.window_config_mut(s) {
+                    o.always_on_top = !o.always_on_top;
+                }
             })),
             Self::Lock => Msg::Edit(Box::new(move |s| {
-                kind.overlay_mut(s).expect("broadcast overlay").lock = Lock::Locked;
+                if let Some(o) = target.window_config_mut(s) {
+                    o.lock = Lock::Locked;
+                }
             })),
-            Self::Reset => Msg::Window(WindowMsg::Reset(kind)),
+            Self::Reset => Msg::Window(WindowMsg::ResetOverlay(target)),
             Self::Close => Msg::Edit(Box::new(move |s| {
-                kind.overlay_mut(s).expect("broadcast overlay").visible = false
+                if let Some(o) = target.window_config_mut(s) {
+                    o.visible = false;
+                }
             })),
             Self::Continue => Msg::Core(Cmd::Continue),
             Self::Skip => Msg::Core(Cmd::Skip),
@@ -100,7 +110,7 @@ impl Action {
 /// Owned state crosses to the native thread. App rechecks these availability
 /// rules before executing a selection from a menu that may have become stale.
 pub(crate) struct Snapshot {
-    kind: WindowKind,
+    target: OverlayId,
     settings: Arc<Settings>,
     skins: Arc<Vec<SkinRow>>,
     external_templates: Arc<std::collections::BTreeMap<String, nanatype_theme::TemplateSpec>>,
@@ -110,14 +120,14 @@ pub(crate) struct Snapshot {
 }
 
 impl Snapshot {
-    pub(crate) fn new(kind: WindowKind, ui: Ui) -> Option<Self> {
+    pub(crate) fn new(target: OverlayId, ui: Ui) -> Option<Self> {
         let settings = ui.settings.get_untracked();
-        let overlay = kind.overlay(&settings)?;
-        if !WINDOWS.contains(&kind) || !overlay.visible || overlay.lock == Lock::Locked {
+        let overlay = target.window_config(&settings)?;
+        if !overlay.visible || overlay.lock == Lock::Locked {
             return None;
         }
         Some(Self {
-            kind,
+            target,
             settings,
             skins: ui.media.skins.get_untracked(),
             external_templates: ui.external_templates.get_untracked(),
@@ -132,32 +142,50 @@ impl Snapshot {
             Action::Skin(id) => self.skins.iter().any(|skin| {
                 skin.id == *id
                     && skin.error.is_none()
-                    && skin.skin.as_deref().is_none_or(|sk| {
-                        crate::ui::scene::check_skin_against_active_overlays(
-                            sk,
-                            &self.settings,
-                            Some(&*self.external_templates),
-                        )
-                        .is_empty()
-                    })
+                    && (matches!(self.target, OverlayId::Custom(_))
+                        || skin.skin.as_deref().is_none_or(|sk| {
+                            crate::ui::scene::check_skin_against_active_overlays(
+                                sk,
+                                &self.settings,
+                                Some(&*self.external_templates),
+                            )
+                            .is_empty()
+                        }))
             }),
             Action::Continue | Action::Skip => {
-                self.kind == WindowKind::Display
+                self.target == OverlayId::Display
                     && self.settings.general.input_mode != InputMode::Mirror
             }
-            Action::ClearDisplay => self.kind == WindowKind::Display,
-            Action::VerticalText => matches!(self.kind, WindowKind::Display | WindowKind::Lyrics),
+            Action::ClearDisplay => self.target == OverlayId::Display,
+            Action::VerticalText => matches!(
+                self.target,
+                OverlayId::Display | OverlayId::Lyrics | OverlayId::Custom(_)
+            ),
             Action::Avatar | Action::Name | Action::Time => {
-                matches!(self.kind, WindowKind::History | WindowKind::Danmaku)
+                matches!(self.target, OverlayId::History | OverlayId::Danmaku)
             }
-            Action::ClearHistory => self.kind == WindowKind::History && !self.history_empty,
-            Action::ClearDanmaku => self.kind == WindowKind::Danmaku && !self.danmaku_empty,
+            Action::ClearHistory => self.target == OverlayId::History && !self.history_empty,
+            Action::ClearDanmaku => self.target == OverlayId::Danmaku && !self.danmaku_empty,
             _ => true,
         }
     }
 
     fn text(&self, key: &str) -> String {
         I18N.t_in(self.locale, key)
+    }
+
+    fn active_skin_id(&self) -> &str {
+        match &self.target {
+            OverlayId::Custom(cid) => self
+                .settings
+                .overlays
+                .custom
+                .iter()
+                .find(|c| c.id == *cid)
+                .and_then(|c| c.overlay.skin.as_deref())
+                .unwrap_or(&self.settings.skin.id),
+            _ => &self.settings.skin.id,
+        }
     }
 
     fn item(
@@ -170,7 +198,7 @@ impl Snapshot {
         let enabled = self.enabled(&action);
         let label = self.text(key);
         let overlay_action = MenuAction::Overlay {
-            kind: self.kind,
+            id: self.target.clone(),
             action,
         };
         match checked {
@@ -191,7 +219,7 @@ impl Snapshot {
         clear_overlay_actions();
         // A Submenu is a context menu on both Windows and macOS.
         let menu = Submenu::new("", true);
-        if self.kind == WindowKind::Display {
+        if self.target == OverlayId::Display {
             for (action, key) in [
                 (Action::Continue, "overlay-menu-continue"),
                 (Action::Skip, "overlay-menu-skip"),
@@ -200,7 +228,7 @@ impl Snapshot {
                 self.item(&menu, action, key, None)?;
             }
             menu.append(&PredefinedMenuItem::separator())?;
-        } else if matches!(self.kind, WindowKind::History | WindowKind::Danmaku) {
+        } else if matches!(self.target, OverlayId::History | OverlayId::Danmaku) {
             let h = &self.settings.history;
             for (action, key, checked) in [
                 (Action::Avatar, "history-avatar", h.show_avatar),
@@ -209,7 +237,7 @@ impl Snapshot {
             ] {
                 self.item(&menu, action, key, Some(checked))?;
             }
-            let (clear_key, clear_action) = if self.kind == WindowKind::Danmaku {
+            let (clear_key, clear_action) = if self.target == OverlayId::Danmaku {
                 ("danmaku-clear", Action::ClearDanmaku)
             } else {
                 ("history-clear", Action::ClearHistory)
@@ -220,18 +248,19 @@ impl Snapshot {
             menu.append(&PredefinedMenuItem::separator())?;
         }
         let skins = Submenu::new(self.text("overlay-menu-skin"), !self.skins.is_empty());
+        let current_skin = self.active_skin_id();
         for skin in self.skins.iter() {
             let action = Action::Skin(skin.id.clone());
             let item = CheckMenuItem::new(
                 skin.name.replace('&', "&&"),
                 self.enabled(&action),
-                skin.id == self.settings.skin.id,
+                skin.id == current_skin,
                 None,
             );
             register_menu_action(
                 item.id(),
                 MenuAction::Overlay {
-                    kind: self.kind,
+                    id: self.target.clone(),
                     action,
                 },
             );
@@ -240,8 +269,8 @@ impl Snapshot {
         menu.append(&skins)?;
         self.item(&menu, Action::AdjustSkin, "overlay-menu-adjust-skin", None)?;
         if let Some(o) = self
-            .kind
-            .overlay(&self.settings)
+            .target
+            .window_config(&self.settings)
             .filter(|_| self.enabled(&Action::VerticalText))
         {
             self.item(
@@ -257,8 +286,8 @@ impl Snapshot {
             Action::OnTop,
             "windows-on-top",
             Some(
-                self.kind
-                    .overlay(&self.settings)
+                self.target
+                    .window_config(&self.settings)
                     .expect("broadcast overlay")
                     .always_on_top,
             ),
@@ -331,14 +360,28 @@ pub(crate) fn show(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::windows::WindowKind;
+
+    const BUILTINS: [OverlayId; 4] = OverlayId::BUILTINS;
 
     fn fixture() -> Ui {
         let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         let skin = registry.load(nanatype_theme::DEFAULT_SKIN).unwrap().skin;
         let mut settings = Settings::default();
-        for kind in WINDOWS {
-            kind.overlay_mut(&mut settings).unwrap().visible = true;
+        for id in &BUILTINS {
+            id.window_config_mut(&mut settings).unwrap().visible = true;
         }
+        settings
+            .overlays
+            .custom
+            .push(nanatype_settings::SceneOverlayConfig {
+                id: "scene-1".into(),
+                overlay: nanatype_settings::OverlayWindowConfig {
+                    visible: true,
+                    ..Default::default()
+                },
+                ..Default::default()
+            });
         let mut core = nanatype_core::Core::from_settings(&settings, &skin);
         core.handle(Cmd::SendMarkup("History".into()), 0);
         let ui = Ui::new(Arc::new(settings), skin, Locale::ZhCn);
@@ -357,73 +400,90 @@ mod tests {
     #[test]
     fn availability_rechecks_window_mode_connection_history_and_skins() {
         let ui = fixture();
-        let enabled = |kind, action| Snapshot::new(kind, ui).is_some_and(|s| s.enabled(&action));
+        let enabled =
+            |id: OverlayId, action| Snapshot::new(id, ui).is_some_and(|s| s.enabled(&action));
         for kind in WindowKind::ALL {
-            assert_eq!(enabled(kind, Action::Close), WINDOWS.contains(&kind));
-            assert_eq!(enabled(kind, Action::Continue), kind == WindowKind::Display);
-            assert_eq!(
-                enabled(kind, Action::Avatar),
-                matches!(kind, WindowKind::History | WindowKind::Danmaku)
+            let is_overlay = matches!(
+                kind,
+                WindowKind::Display
+                    | WindowKind::Lyrics
+                    | WindowKind::History
+                    | WindowKind::Danmaku
             );
-            assert_eq!(
-                enabled(kind, Action::ClearHistory),
-                kind == WindowKind::History
-            );
-            assert!(!enabled(kind, Action::ClearDanmaku));
+            let close_ok = OverlayId::from_kind(kind).is_some_and(|id| enabled(id, Action::Close));
+            assert_eq!(close_ok, is_overlay);
         }
+        for id in BUILTINS {
+            assert!(enabled(id.clone(), Action::Close));
+            assert_eq!(
+                enabled(id.clone(), Action::Continue),
+                id == OverlayId::Display
+            );
+            assert_eq!(
+                enabled(id.clone(), Action::Avatar),
+                matches!(id, OverlayId::History | OverlayId::Danmaku)
+            );
+            assert_eq!(
+                enabled(id.clone(), Action::ClearHistory),
+                id == OverlayId::History
+            );
+            assert!(!enabled(id, Action::ClearDanmaku));
+        }
+        let custom = OverlayId::Custom("scene-1".into());
+        assert!(enabled(custom.clone(), Action::Close));
+        assert!(enabled(custom.clone(), Action::VerticalText));
+        assert!(!enabled(custom, Action::ClearDisplay));
+
         assert!(!enabled(
-            WindowKind::Display,
+            OverlayId::Display,
             Action::Skin("broken:skin".into())
         ));
-        assert!(!enabled(
-            WindowKind::Display,
-            Action::Skin("removed".into())
-        ));
+        assert!(!enabled(OverlayId::Display, Action::Skin("removed".into())));
         ui.settings
             .update(|s| Arc::make_mut(s).general.input_mode = InputMode::Mirror);
-        assert!(!enabled(WindowKind::Display, Action::Continue));
-        assert!(!enabled(WindowKind::Display, Action::Skip));
-        assert!(enabled(WindowKind::Display, Action::ClearDisplay));
+        assert!(!enabled(OverlayId::Display, Action::Continue));
+        assert!(!enabled(OverlayId::Display, Action::Skip));
+        assert!(enabled(OverlayId::Display, Action::ClearDisplay));
         let danmaku_row = ui.history.get_untracked()[0].clone();
         ui.danmaku.set(Arc::new(vec![danmaku_row]));
-        assert!(enabled(WindowKind::History, Action::ClearHistory));
-        assert!(enabled(WindowKind::History, Action::Avatar));
-        assert!(enabled(WindowKind::Danmaku, Action::ClearDanmaku));
+        assert!(enabled(OverlayId::History, Action::ClearHistory));
+        assert!(enabled(OverlayId::History, Action::Avatar));
+        assert!(enabled(OverlayId::Danmaku, Action::ClearDanmaku));
         ui.danmaku.set(Arc::new(Vec::new()));
-        assert!(!enabled(WindowKind::Danmaku, Action::ClearDanmaku));
+        assert!(!enabled(OverlayId::Danmaku, Action::ClearDanmaku));
         ui.history.set(Arc::new(Vec::new()));
-        assert!(!enabled(WindowKind::History, Action::ClearHistory));
-        for kind in WINDOWS {
+        assert!(!enabled(OverlayId::History, Action::ClearHistory));
+        for id in BUILTINS {
             ui.settings
-                .update(|s| kind.overlay_mut(Arc::make_mut(s)).unwrap().lock = Lock::Locked);
-            assert!(!enabled(kind, Action::Close));
+                .update(|s| id.window_config_mut(Arc::make_mut(s)).unwrap().lock = Lock::Locked);
+            assert!(!enabled(id.clone(), Action::Close));
             ui.settings.update(|s| {
-                let o = kind.overlay_mut(Arc::make_mut(s)).unwrap();
+                let o = id.window_config_mut(Arc::make_mut(s)).unwrap();
                 o.lock = Lock::Interactive;
                 o.visible = false;
             });
-            assert!(!enabled(kind, Action::Close));
+            assert!(!enabled(id, Action::Close));
         }
     }
 
     #[test]
     fn routing_preserves_window_targets_and_namespaced_skin_ids() {
-        for kind in WINDOWS {
+        for id in BUILTINS {
             for action in Action::FIXED
                 .into_iter()
                 .chain([Action::Skin("custom:skin".into())])
             {
                 let menu_action = MenuAction::Overlay {
-                    kind,
+                    id: id.clone(),
                     action: action.clone(),
                 };
                 assert!(
-                    matches!(menu_action.into_msg(), Msg::Window(WindowMsg::OverlayAction(target, decoded)) if target == kind && decoded == action)
+                    matches!(menu_action.into_msg(), Msg::Window(WindowMsg::OverlayAction(target, decoded)) if target == id && decoded == action)
                 );
             }
             let mut settings = Settings::default();
-            for w in WINDOWS {
-                w.overlay_mut(&mut settings).unwrap().visible = true;
+            for w in &BUILTINS {
+                w.window_config_mut(&mut settings).unwrap().visible = true;
             }
             for action in [
                 Action::OnTop,
@@ -431,14 +491,14 @@ mod tests {
                 Action::Close,
                 Action::VerticalText,
             ] {
-                let Msg::Edit(edit) = action.message(kind) else {
+                let Msg::Edit(edit) = action.message(id.clone()) else {
                     panic!("settings edit")
                 };
                 edit(&mut settings);
             }
-            for other in WINDOWS {
-                let same = kind == other;
-                let o = other.overlay(&settings).unwrap();
+            for other in &BUILTINS {
+                let same = id == *other;
+                let o = other.window_config(&settings).unwrap();
                 assert_eq!(o.visible, !same);
                 assert_eq!(o.always_on_top, !same);
                 assert_eq!(o.lock == Lock::Locked, same);
@@ -455,27 +515,27 @@ mod tests {
         let ui = fixture();
         for locale in Locale::ALL {
             ui.locale.set(locale);
-            for kind in WINDOWS {
-                let menu = Snapshot::new(kind, ui).unwrap().native().unwrap();
+            for id in BUILTINS {
+                let menu = Snapshot::new(id.clone(), ui).unwrap().native().unwrap();
                 let items = menu.items();
                 assert!(items.iter().any(|i| matches!(i, MenuItemKind::MenuItem(i) if i.text() == ui.now_t("overlay-menu-close"))));
-                assert!(items.iter().any(|i| matches!(i, MenuItemKind::Check(i) if registered_action(i.id()) == Some(MenuAction::Overlay { kind, action: Action::OnTop }) && i.is_checked())));
+                assert!(items.iter().any(|i| matches!(i, MenuItemKind::Check(i) if registered_action(i.id()) == Some(MenuAction::Overlay { id: id.clone(), action: Action::OnTop }) && i.is_checked())));
                 let leaves: Vec<_> = items
                     .iter()
                     .filter_map(|i| i.as_submenu())
                     .flat_map(|s| s.items())
                     .collect();
                 let active_skin = ui.settings.get_untracked().skin.id.clone();
-                assert!(leaves.iter().any(|i| matches!(i, MenuItemKind::Check(i) if registered_action(i.id()) == Some(MenuAction::Overlay { kind, action: Action::Skin(active_skin.clone()) }) && i.is_checked())));
-                assert!(leaves.iter().any(|i| matches!(i, MenuItemKind::Check(i) if registered_action(i.id()) == Some(MenuAction::Overlay { kind, action: Action::Skin("broken:skin".into()) }) && !i.is_enabled() && i.text() == "Broken && skin")));
+                assert!(leaves.iter().any(|i| matches!(i, MenuItemKind::Check(i) if registered_action(i.id()) == Some(MenuAction::Overlay { id: id.clone(), action: Action::Skin(active_skin.clone()) }) && i.is_checked())));
+                assert!(leaves.iter().any(|i| matches!(i, MenuItemKind::Check(i) if registered_action(i.id()) == Some(MenuAction::Overlay { id: id.clone(), action: Action::Skin("broken:skin".into()) }) && !i.is_enabled() && i.text() == "Broken && skin")));
                 assert_eq!(
-                    leaves.iter().any(|i| matches!(i, MenuItemKind::MenuItem(i) if matches!(registered_action(i.id()), Some(MenuAction::Overlay { kind: k, action: Action::ClearHistory | Action::ClearDanmaku }) if k == kind) && i.text() == ui.now_t("overlay-menu-confirm-clear"))),
-                    matches!(kind, WindowKind::History | WindowKind::Danmaku)
+                    leaves.iter().any(|i| matches!(i, MenuItemKind::MenuItem(i) if matches!(registered_action(i.id()), Some(MenuAction::Overlay { id: ref target, action: Action::ClearHistory | Action::ClearDanmaku }) if *target == id) && i.text() == ui.now_t("overlay-menu-confirm-clear"))),
+                    matches!(id, OverlayId::History | OverlayId::Danmaku)
                 );
-                assert!(!items.iter().any(|i| matches!(i, MenuItemKind::MenuItem(i) if registered_action(i.id()) == Some(MenuAction::Overlay { kind, action: Action::ClearHistory }))));
+                assert!(!items.iter().any(|i| matches!(i, MenuItemKind::MenuItem(i) if registered_action(i.id()) == Some(MenuAction::Overlay { id: id.clone(), action: Action::ClearHistory }))));
                 assert_eq!(
-                    items.iter().any(|i| matches!(i, MenuItemKind::Check(i) if registered_action(i.id()) == Some(MenuAction::Overlay { kind, action: Action::VerticalText }) && !i.is_checked())),
-                    matches!(kind, WindowKind::Display | WindowKind::Lyrics)
+                    items.iter().any(|i| matches!(i, MenuItemKind::Check(i) if registered_action(i.id()) == Some(MenuAction::Overlay { id: id.clone(), action: Action::VerticalText }) && !i.is_checked())),
+                    matches!(id, OverlayId::Display | OverlayId::Lyrics)
                 );
             }
         }

@@ -180,7 +180,7 @@ pub fn link_badge(
 /// An output sender's state as a dot-and-text badge.
 pub fn output_badge(
     ui: Ui,
-    get: impl Fn(&OutputStatuses) -> &LinkState + Send + Sync + Copy + 'static,
+    get: impl Fn(&OutputStatuses) -> &LinkState + Send + Sync + Clone + 'static,
 ) -> AnyView {
     state_badge(ui, move || ui.status.output.with(|s| get(s).clone()))
 }
@@ -202,9 +202,13 @@ pub fn describe_link_state(locale: Locale, state: LinkState) -> (String, StatusT
 }
 
 /// A dot-and-text badge backed by any reactive [`LinkState`] reader.
-pub fn state_badge(ui: Ui, read: impl Fn() -> LinkState + Send + Sync + Copy + 'static) -> AnyView {
+pub fn state_badge(
+    ui: Ui,
+    read: impl Fn() -> LinkState + Send + Sync + Clone + 'static,
+) -> AnyView {
+    let read_conn = read.clone();
     let describe = move || describe_link_state(ui.locale.get(), read());
-    breathing_badge(ui, describe, move || read() == LinkState::Connecting)
+    breathing_badge(ui, describe, move || read_conn() == LinkState::Connecting)
 }
 
 /// The Bilibili switch's badge: whichever source carries its chat.
@@ -283,17 +287,18 @@ fn chat_badge(
 
 fn breathing_badge(
     ui: Ui,
-    describe: impl Fn() -> (String, StatusTone) + Send + Sync + Copy + 'static,
-    connecting: impl Fn() -> bool + Send + Sync + Copy + 'static,
+    describe: impl Fn() -> (String, StatusTone) + Send + Sync + Clone + 'static,
+    connecting: impl Fn() -> bool + Send + Sync + 'static,
 ) -> AnyView {
     // The badge is bound in place rather than swapped by `dynamic`: a
     // switching block builds its branch in a full-width column, which in a
     // shrink-width slot (the row's label accessory or a step row) would
     // expand across the line and squeeze its neighbours.
     let (text, tone) = describe();
+    let describe_bind = describe.clone();
     let badge =
         widget(StatusBadge::new(text, tone).compact(true)).bind(move |b: &mut StatusBadge| {
-            let (text, tone) = describe();
+            let (text, tone) = describe_bind();
             let text: Arc<str> = text.into();
             if b.label != text {
                 b.label = text;
@@ -337,12 +342,17 @@ pub fn row_status(
     badge: AnyView,
     control: AnyView,
 ) -> Row {
-    kit::row_accessory(
-        ui.now_t(label_key),
-        hint_key.map(|k| ui.now_t(k)),
-        badge,
-        control,
-    )
+    row_status_text(ui, ui.now_t(label_key), hint_key, badge, control)
+}
+
+pub fn row_status_text(
+    ui: Ui,
+    label: String,
+    hint_key: Option<&str>,
+    badge: AnyView,
+    control: AnyView,
+) -> Row {
+    kit::row_accessory(label, hint_key.map(|k| ui.now_t(k)), badge, control)
 }
 
 /// A help mark whose tooltip carries the detail a heading leaves out.
@@ -583,13 +593,14 @@ pub fn edit(f: impl FnOnce(&mut Settings) + Send + 'static) -> Msg {
 
 pub fn switch(
     ui: Ui,
-    get: impl Fn(&Settings) -> bool + Send + Sync + Copy + 'static,
-    set: impl Fn(&mut Settings, bool) + Send + Sync + Copy + 'static,
+    get: impl Fn(&Settings) -> bool + Send + Sync + 'static,
+    set: impl Fn(&mut Settings, bool) + Send + Sync + Clone + 'static,
 ) -> AnyView {
     widget(kit::compact_switch(get(&ui.settings.get_untracked())))
         .bind(move |s: &mut Switch| s.checked = ui.settings.with(|x| get(x)))
         .on_cx(move |_, e: &ToggleChanged, cx| {
             let v = e.checked;
+            let set = set.clone();
             cx.dispatch_program_all(edit(move |s| set(s, v)));
         })
         .into_any()
@@ -642,9 +653,9 @@ pub fn select_width(
 /// (a list another program gives).
 pub fn live_select(
     ui: Ui,
-    options: impl Fn() -> Vec<(String, String)> + Send + Sync + Copy + 'static,
-    get: impl Fn(&Settings) -> String + Send + Sync + Copy + 'static,
-    set: impl Fn(&mut Settings, &str) + Send + Sync + Copy + 'static,
+    options: impl Fn() -> Vec<(String, String)> + Send + Sync + 'static,
+    get: impl Fn(&Settings) -> String + Send + Sync + 'static,
+    set: impl Fn(&mut Settings, &str) + Send + Sync + Clone + 'static,
 ) -> AnyView {
     let cached = signal(Vec::<(String, String)>::new());
     let initial_raw = options();
@@ -676,6 +687,7 @@ pub fn live_select(
             })
             .on_cx(move |_, e: &SelectChanged, cx| {
                 let v = e.value.to_string();
+                let set = set.clone();
                 cx.dispatch_program_all(edit(move |s| set(s, &v)));
             }),
         )

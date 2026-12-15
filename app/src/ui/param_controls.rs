@@ -15,7 +15,7 @@ use nana_ui::runtime::{
 use nana_ui_core::ControlSize;
 use nana_ui_core::{AlignSpec, LengthSpec, OverflowSpec, SemanticColorRole};
 use nanatype_model::{ParamValue, Rgba8};
-use nanatype_settings::OverlaySettings;
+use nanatype_settings::OverlayWindowConfig;
 use nanatype_theme::{
     ParamError, ParamSet, ParamSpec, ParamType, Resolved, Skin, TemplateSpec, localized,
 };
@@ -39,9 +39,9 @@ pub enum OverlayRef {
 }
 
 impl OverlayRef {
-    fn get<'a>(&self, s: &'a nanatype_settings::Settings) -> Option<&'a OverlaySettings> {
+    fn get<'a>(&self, s: &'a nanatype_settings::Settings) -> Option<&'a OverlayWindowConfig> {
         match self {
-            Self::Lyrics => Some(&s.overlays.lyrics),
+            Self::Lyrics => Some(&s.overlays.lyrics.window),
             Self::Custom(id) => s
                 .overlays
                 .custom
@@ -54,9 +54,9 @@ impl OverlayRef {
     fn get_mut<'a>(
         &self,
         s: &'a mut nanatype_settings::Settings,
-    ) -> Option<&'a mut OverlaySettings> {
+    ) -> Option<&'a mut OverlayWindowConfig> {
         match self {
-            Self::Lyrics => Some(&mut s.overlays.lyrics),
+            Self::Lyrics => Some(&mut s.overlays.lyrics.window),
             Self::Custom(id) => s
                 .overlays
                 .custom

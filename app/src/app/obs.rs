@@ -11,10 +11,9 @@ use nanatype_obs::{ObsConfig, ObsEvent, ObsItem, ObsScene, ObsStatus, ObsUpdate}
 use nanatype_settings::{Settings, SpoutOutput, fit_output_size};
 
 use crate::app::App;
-use crate::output::KINDS;
 use crate::services::spout_plugin::{self, State as SpoutPluginState};
 use crate::ui::LinkState;
-use crate::windows::WindowKind;
+use crate::windows::OverlayId;
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct State {
@@ -128,7 +127,7 @@ impl App {
                 self.obs_configure();
                 self.publish_obs_sizes();
             }
-            ObsMsg::FitBounds(kind) => self.obs_fit_bounds(kind),
+            ObsMsg::FitBounds(id) => self.obs_fit_bounds(id),
             ObsMsg::InstallSpoutPlugin => self.install_spout_plugin(),
             ObsMsg::SpoutPlugin(event) => self.spout_plugin_event(event),
         }
@@ -268,15 +267,21 @@ impl App {
         let state = self.ui.status.obs.get_untracked();
         let mut sizes = self.ui.status.runtime_output_sizes.get_untracked();
         let mut changed = false;
-        for kind in KINDS {
+        let ids = OverlayId::all_in(&self.settings);
+        let before = sizes.clone();
+        sizes.retain_ids(&ids);
+        if sizes != before {
+            changed = true;
+        }
+        for id in &ids {
             let size =
-                crate::output::settings_for(kind, &self.settings).and_then(|out| {
+                crate::output::settings_for(id, &self.settings).and_then(|out| {
                     match sizing(&self.settings, &state, out) {
                         Sizing::Following { size, .. } => Some(size),
                         _ => None,
                     }
                 });
-            if sizes.set(kind, size) {
+            if sizes.set(id, size) {
                 changed = true;
             }
         }
@@ -294,15 +299,15 @@ impl App {
     }
 
     /// Give the output's OBS source a bounding box at the size it is drawn.
-    fn obs_fit_bounds(&mut self, kind: WindowKind) {
+    fn obs_fit_bounds(&mut self, id: OverlayId) {
         let state = self.ui.status.obs.get_untracked();
-        let Some(out) = crate::output::settings_for(kind, &self.settings) else {
+        let Some(out) = crate::output::settings_for(&id, &self.settings) else {
             return;
         };
         let Some(item) = state.scene.as_deref().and_then(|s| s.item(&out.obs_source)) else {
             return;
         };
-        let window = kind.overlay(&self.settings).and_then(|o| o.size);
+        let window = id.window_config(&self.settings).and_then(|o| o.size);
         let size = box_size(item, out, window);
         self.integrations.obs.set_bounds(&out.obs_source, size);
     }

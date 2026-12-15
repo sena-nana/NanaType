@@ -16,7 +16,7 @@ use nanatype_theme::Skin;
 use crate::Millis;
 use crate::config::{CoreConfig, SkinCapabilities};
 use crate::draft::{Draft, DraftBox};
-use crate::feed::MessageFeed;
+use crate::feed::{ExternalDelete, ExternalItem, MessageFeed};
 use crate::view::{
     DisplayExit, DisplayView, HistoryRow, PlaybackStatus, Reveal, SegmentReveal, ShakeView,
 };
@@ -71,11 +71,11 @@ pub enum Cmd {
     /// Show the last sent line again, as it was said. It is not sent
     /// anywhere else and adds no history row.
     Replay,
-    RemoveHistoryRows(Vec<u64>),
+    DeleteExternal(ExternalDelete),
     /// A row from another message source (live chat).
-    External(HistoryItem),
+    External(ExternalItem),
     /// A batch of rows from external message sources (live chat).
-    ExternalBatch(Vec<HistoryItem>),
+    ExternalBatch(Vec<ExternalItem>),
     ClearHistory,
     ClearDanmaku,
     /// Answer a chat message with the next line sent from the editor;
@@ -144,10 +144,6 @@ pub struct Effects {
     pub display_changed: bool,
     pub history_changed: bool,
     pub danmaku_changed: bool,
-    /// Keys assigned to external rows pushed by [`Cmd::External`] / [`Cmd::ExternalBatch`], in order.
-    pub pushed_external_rows: Vec<u64>,
-    /// Keys of non-local rows removed or evicted from history/danmaku.
-    pub retired_rows: Vec<u64>,
     /// The pending reply changed (set, dropped, or used by a send).
     pub reply_changed: bool,
 }
@@ -290,6 +286,11 @@ impl Core {
         &self.feed.danmaku
     }
 
+    #[cfg(test)]
+    pub(crate) fn feed(&self) -> &MessageFeed {
+        &self.feed
+    }
+
     /// The chat message the next sent line answers.
     pub fn pending_reply(&self) -> Option<&ChatRef> {
         self.reply.as_ref()
@@ -416,7 +417,7 @@ impl Core {
                 self.refresh_draft_speaker(&mut fx);
             }
             Cmd::Replay => self.replay(now, &mut fx),
-            Cmd::RemoveHistoryRows(keys) => self.feed.remove_non_local(&keys, &mut fx),
+            Cmd::DeleteExternal(req) => self.feed.delete_external(&req, &mut fx),
             Cmd::External(item) => self.feed.push_external(item, &mut fx),
             Cmd::ExternalBatch(items) => self.feed.push_external_batch(items, &mut fx),
             Cmd::ClearHistory => self.feed.clear_history(&mut fx),

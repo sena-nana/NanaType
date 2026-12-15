@@ -15,7 +15,7 @@ use nana_ui_platform::WindowId;
 use crate::app::App;
 use crate::msg::{HostMsg, Msg};
 use crate::ui::feedback::ToastRequest;
-use crate::windows::WindowKind;
+use crate::windows::{ManagedWindow, WindowKind};
 
 /// Minimum clock lag before rebasing a newly-started compositor track so stale
 /// input clocks or slow Frame-0 layout/upload don't eat into popup motion.
@@ -60,26 +60,18 @@ impl ThemeEnv {
     pub fn init_window_theme(
         &mut self,
         id: WindowId,
-        kind: WindowKind,
+        win: &ManagedWindow,
         doc: &mut RuntimeDocument,
         app: &App,
     ) {
         let cx = doc.context_mut();
         cx.set_reduced_motion(app.settings.playback.reduced_motion);
-        let _ = cx.set_theme_tokens(if kind.canvas().is_some() {
+        let _ = cx.set_theme_tokens(if win.is_overlay() {
             self.output_held.insert(id, app.appearance.theme.clone());
             app.appearance.output_theme.clone()
         } else {
             app.appearance.theme.clone()
         });
-    }
-
-    /// Initialize theme tokens for a dynamic output/overlay window (`overlays.custom`).
-    pub fn init_output_window_theme(&mut self, id: WindowId, doc: &mut RuntimeDocument, app: &App) {
-        let cx = doc.context_mut();
-        cx.set_reduced_motion(app.settings.playback.reduced_motion);
-        self.output_held.insert(id, app.appearance.theme.clone());
-        let _ = cx.set_theme_tokens(app.appearance.output_theme.clone());
     }
 
     /// A new app theme reaches every window's document (the scene host

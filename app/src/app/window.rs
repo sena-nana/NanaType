@@ -8,13 +8,13 @@ impl App {
     /// Window visibility, settings navigation and displays.
     pub(super) fn window_msg(&mut self, msg: WindowMsg) {
         match msg {
-            WindowMsg::OverlayAction(kind, action) => {
+            WindowMsg::OverlayAction(id, action) => {
                 // Native menus are snapshots. Recheck before applying an action
                 // if the window, connection or settings changed while tracking.
-                if crate::services::overlay_menu::Snapshot::new(kind, self.ui)
+                if crate::services::overlay_menu::Snapshot::new(id.clone(), self.ui)
                     .is_some_and(|menu| menu.enabled(&action))
                 {
-                    self.update(action.message(kind));
+                    self.update(action.message(id));
                 }
             }
             WindowMsg::Toggle(kind) => match kind {
@@ -73,6 +73,12 @@ impl App {
             WindowMsg::Reset(kind) => {
                 self.shell.windows.forget(kind);
                 self.edit(|s| kind.clear_saved_size(s));
+            }
+            WindowMsg::ResetOverlay(id) => {
+                self.shell
+                    .windows
+                    .forget_window(&crate::windows::ManagedWindow::Overlay(id.clone()));
+                self.edit(|s| id.clear_saved_size(s));
             }
             WindowMsg::ResetFloating => {
                 for kind in [

@@ -24,9 +24,6 @@ pub const OUTPUT_MAX_LONG: u32 = 1920;
 pub const OUTPUT_MAX_SHORT: u32 = 1080;
 /// The smallest side an output has.
 pub const OUTPUT_MIN: u32 = 16;
-/// Partner seats in a co-op room: everyone but the local person, in seat
-/// order (the host, then guests as they joined).
-pub const PARTNER_SEATS: usize = 7;
 
 /// User tweaks applied on top of the active skin.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -283,9 +280,10 @@ fn is_false(v: &bool) -> bool {
     !*v
 }
 
+/// Shared window/capture configuration for both built-in and custom overlays.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct OverlaySettings {
+pub struct OverlayWindowConfig {
     pub visible: bool,
     pub lock: Lock,
     pub always_on_top: bool,
@@ -300,9 +298,6 @@ pub struct OverlaySettings {
     /// Optional per-overlay skin package ID override; `None` follows `skin.id`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skin: Option<String>,
-    /// Optional declarative template ID rendered by this overlay.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub template: Option<String>,
     /// Opt out of the active skin's custom `overrides` template and render
     /// the universal built-in or external template instead.
     #[serde(default, skip_serializing_if = "is_false")]
@@ -316,17 +311,7 @@ pub struct OverlaySettings {
     pub template_params: BTreeMap<String, ParamValue>,
 }
 
-/// Where the name plate goes beside vertical text: heading the columns on
-/// the right (where reading starts), or closing them on the left.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum NameSide {
-    #[default]
-    Right,
-    Left,
-}
-
-impl Default for OverlaySettings {
+impl Default for OverlayWindowConfig {
     fn default() -> Self {
         Self {
             visible: false,
@@ -337,11 +322,44 @@ impl Default for OverlaySettings {
             vertical_text: false,
             vertical_name_side: NameSide::Right,
             skin: None,
-            template: None,
             force_universal_template: false,
             template_params: BTreeMap::new(),
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OverlaySettings {
+    #[serde(flatten)]
+    pub window: OverlayWindowConfig,
+    /// Optional declarative template ID rendered by this overlay.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub template: Option<String>,
+}
+
+impl std::ops::Deref for OverlaySettings {
+    type Target = OverlayWindowConfig;
+
+    fn deref(&self) -> &Self::Target {
+        &self.window
+    }
+}
+
+impl std::ops::DerefMut for OverlaySettings {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.window
+    }
+}
+
+/// Where the name plate goes beside vertical text: heading the columns on
+/// the right (where reading starts), or closing them on the left.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NameSide {
+    #[default]
+    Right,
+    Left,
 }
 
 /// User-configured independent scene overlay backed by any template ID.
@@ -352,7 +370,7 @@ pub struct SceneOverlayConfig {
     pub label: String,
     pub template: String,
     #[serde(flatten)]
-    pub overlay: OverlaySettings,
+    pub overlay: OverlayWindowConfig,
     pub output: SpoutOutput,
 }
 
@@ -362,7 +380,7 @@ impl Default for SceneOverlayConfig {
             id: String::new(),
             label: String::new(),
             template: "nanatype.now_playing".into(),
-            overlay: OverlaySettings::default(),
+            overlay: OverlayWindowConfig::default(),
             output: SpoutOutput::default(),
         }
     }
@@ -370,16 +388,22 @@ impl Default for SceneOverlayConfig {
 
 fn default_input_overlay() -> OverlaySettings {
     OverlaySettings {
-        visible: true,
-        always_on_top: false,
-        ..OverlaySettings::default()
+        window: OverlayWindowConfig {
+            visible: true,
+            always_on_top: false,
+            ..OverlayWindowConfig::default()
+        },
+        template: None,
     }
 }
 
 fn default_display_overlay() -> OverlaySettings {
     OverlaySettings {
-        visible: true,
-        ..OverlaySettings::default()
+        window: OverlayWindowConfig {
+            visible: true,
+            ..OverlayWindowConfig::default()
+        },
+        template: None,
     }
 }
 
@@ -390,7 +414,6 @@ pub struct Overlays {
     pub input: OverlaySettings,
     #[serde(default = "default_display_overlay")]
     pub display: OverlaySettings,
-    pub peer_display: OverlaySettings,
     pub history: OverlaySettings,
     pub danmaku: OverlaySettings,
     pub lyrics: OverlaySettings,
@@ -403,7 +426,6 @@ impl Default for Overlays {
         Self {
             input: default_input_overlay(),
             display: default_display_overlay(),
-            peer_display: OverlaySettings::default(),
             history: OverlaySettings::default(),
             danmaku: OverlaySettings::default(),
             lyrics: OverlaySettings::default(),
@@ -429,7 +451,19 @@ fn valid_template_id(id: &str) -> bool {
         })
 }
 
-fn sanitize_overlay(o: &mut OverlaySettings, dirty: &mut bool) {
+fn normalize_template_id(template: &mut String, dirty: &mut bool) {
+    let normalized = match template.as_str() {
+        "now_playing" => Some("nanatype.now_playing"),
+        "lyrics" => Some("nanatype.lyrics"),
+        _ => None,
+    };
+    if let Some(norm) = normalized {
+        *template = norm.to_owned();
+        *dirty = true;
+    }
+}
+
+fn sanitize_overlay_window(o: &mut OverlayWindowConfig, dirty: &mut bool) {
     if let Some([w, h]) = o.size.as_mut() {
         clamp_f32(w, 760.0, 160.0, 8192.0, dirty);
         clamp_f32(h, 200.0, 60.0, 8192.0, dirty);
@@ -441,21 +475,6 @@ fn sanitize_overlay(o: &mut OverlaySettings, dirty: &mut bool) {
         o.skin = None;
         *dirty = true;
     }
-    if o.template.as_ref().is_some_and(|t| !valid_template_id(t)) {
-        o.template = None;
-        *dirty = true;
-    }
-    if let Some(t) = o.template.as_deref() {
-        let normalized = match t {
-            "now_playing" => Some("nanatype.now_playing"),
-            "lyrics" => Some("nanatype.lyrics"),
-            _ => None,
-        };
-        if let Some(norm) = normalized {
-            o.template = Some(norm.to_owned());
-            *dirty = true;
-        }
-    }
     let before = o.template_params.len();
     o.template_params.retain(|id, v| param_entry_valid(id, v));
     while o.template_params.len() > MAX_SKIN_PARAMS {
@@ -464,12 +483,22 @@ fn sanitize_overlay(o: &mut OverlaySettings, dirty: &mut bool) {
     *dirty |= o.template_params.len() != before;
 }
 
+fn sanitize_overlay(o: &mut OverlaySettings, dirty: &mut bool) {
+    sanitize_overlay_window(&mut o.window, dirty);
+    if o.template.as_ref().is_some_and(|t| !valid_template_id(t)) {
+        o.template = None;
+        *dirty = true;
+    }
+    if let Some(t) = o.template.as_mut() {
+        normalize_template_id(t, dirty);
+    }
+}
+
 impl Overlays {
     /// Whether any broadcast overlay is locked (click-through).
     pub fn any_locked(&self) -> bool {
         [
             self.display.lock,
-            self.peer_display.lock,
             self.history.lock,
             self.danmaku.lock,
             self.lyrics.lock,
@@ -479,7 +508,7 @@ impl Overlays {
         .any(|l| l == Lock::Locked)
     }
 
-    /// Lock the display, partner, history, danmaku, lyrics and custom overlays
+    /// Lock the display, history, danmaku, lyrics and custom overlays
     /// (clicks pass through them), or unlock them all when any broadcast overlay is locked.
     pub fn toggle_lock(&mut self) {
         let lock = if self.any_locked() {
@@ -488,11 +517,10 @@ impl Overlays {
             Lock::Locked
         };
         for o in [
-            &mut self.display,
-            &mut self.peer_display,
-            &mut self.history,
-            &mut self.danmaku,
-            &mut self.lyrics,
+            &mut self.display.window,
+            &mut self.history.window,
+            &mut self.danmaku.window,
+            &mut self.lyrics.window,
         ]
         .into_iter()
         .chain(self.custom.iter_mut().map(|c| &mut c.overlay))
@@ -519,7 +547,7 @@ impl Overlays {
             id: id.clone(),
             label: id.clone(),
             template: template.to_owned(),
-            overlay: OverlaySettings {
+            overlay: OverlayWindowConfig {
                 visible: true,
                 ..Default::default()
             },
@@ -533,7 +561,6 @@ impl Overlays {
         for o in [
             &mut self.input,
             &mut self.display,
-            &mut self.peer_display,
             &mut self.history,
             &mut self.danmaku,
             &mut self.lyrics,
@@ -551,17 +578,9 @@ impl Overlays {
         dirty |= self.custom.len() != before;
         for c in &mut self.custom {
             super::trim_take(&mut c.label, 64, &mut dirty);
-            sanitize_overlay(&mut c.overlay, &mut dirty);
-            super::trim_take(&mut c.output.name, 255, &mut dirty);
-            let obs_trimmed: String = c.output.obs_source.chars().take(255).collect();
-            if c.output.obs_source != obs_trimmed {
-                c.output.obs_source = obs_trimmed;
-                dirty = true;
-            }
-            if let Some([w, h]) = c.output.size {
-                let next = fit_output_size(f64::from(w.max(1)), f64::from(h.max(1)));
-                set_if(&mut c.output.size, next, &mut dirty);
-            }
+            normalize_template_id(&mut c.template, &mut dirty);
+            sanitize_overlay_window(&mut c.overlay, &mut dirty);
+            c.output.sanitize(&mut dirty);
         }
         dirty
     }
@@ -595,17 +614,20 @@ pub struct SpoutOutput {
     /// The OBS source (in the program scene) whose bounding box sets the
     /// size while OBS is linked; empty for none.
     pub obs_source: String,
-    /// The size that box gives now, already fitted to 1080p. Runtime only:
-    /// never saved, and `None` whenever OBS cannot say.
-    #[serde(skip)]
-    pub obs_size: Option<[u32; 2]>,
 }
 
 impl SpoutOutput {
-    /// The size to send: OBS's bounding box when known, else the fixed
-    /// size; `None` follows the window.
-    pub fn extent(&self) -> Option<[u32; 2]> {
-        self.obs_size.or(self.size)
+    pub(crate) fn sanitize(&mut self, dirty: &mut bool) {
+        super::trim_take(&mut self.name, 255, dirty);
+        let obs_trimmed: String = self.obs_source.chars().take(255).collect();
+        if self.obs_source != obs_trimmed {
+            self.obs_source = obs_trimmed;
+            *dirty = true;
+        }
+        if let Some([w, h]) = self.size {
+            let next = fit_output_size(f64::from(w.max(1)), f64::from(h.max(1)));
+            set_if(&mut self.size, next, dirty);
+        }
     }
 }
 
@@ -660,20 +682,6 @@ impl Default for ObsLink {
     }
 }
 
-/// Seat `index`'s default sender name, counted from one.
-pub fn partner_output_name(index: usize) -> String {
-    format!("NanaType Partner {}", index + 1)
-}
-
-/// Seat `index`'s sender as it starts out: off, under its own name.
-pub fn partner_output(index: usize) -> SpoutOutput {
-    SpoutOutput {
-        enabled: false,
-        name: partner_output_name(index),
-        ..SpoutOutput::default()
-    }
-}
-
 fn default_danmaku_output() -> SpoutOutput {
     SpoutOutput {
         enabled: false,
@@ -694,9 +702,6 @@ fn default_lyrics_output() -> SpoutOutput {
 #[serde(default)]
 pub struct OutputSettings {
     pub display: SpoutOutput,
-    /// One sender per partner seat, remembered by seat: whoever sits there
-    /// goes out under that seat's name. Always [`PARTNER_SEATS`] long.
-    pub partners: Vec<SpoutOutput>,
     pub history: SpoutOutput,
     #[serde(default = "default_danmaku_output")]
     pub danmaku: SpoutOutput,
@@ -713,7 +718,6 @@ impl Default for OutputSettings {
                 name: "NanaType Display".into(),
                 ..SpoutOutput::default()
             },
-            partners: (0..PARTNER_SEATS).map(partner_output).collect(),
             history: SpoutOutput {
                 enabled: false,
                 name: "NanaType History".into(),
@@ -729,33 +733,13 @@ impl Default for OutputSettings {
 impl OutputSettings {
     pub(crate) fn sanitize(&mut self) -> bool {
         let mut dirty = false;
-        if self.partners.len() > PARTNER_SEATS {
-            self.partners.truncate(PARTNER_SEATS);
-            dirty = true;
-        }
-        while self.partners.len() < PARTNER_SEATS {
-            self.partners.push(partner_output(self.partners.len()));
-            dirty = true;
-        }
         for out in [
             &mut self.display,
             &mut self.history,
             &mut self.danmaku,
             &mut self.lyrics,
-        ]
-        .into_iter()
-        .chain(self.partners.iter_mut())
-        {
-            super::trim_take(&mut out.name, 255, &mut dirty);
-            let obs_trimmed: String = out.obs_source.chars().take(255).collect();
-            if out.obs_source != obs_trimmed {
-                out.obs_source = obs_trimmed;
-                dirty = true;
-            }
-            if let Some([w, h]) = out.size {
-                let next = fit_output_size(f64::from(w.max(1)), f64::from(h.max(1)));
-                set_if(&mut out.size, next, &mut dirty);
-            }
+        ] {
+            out.sanitize(&mut dirty);
         }
         if self.danmaku.name.is_empty() {
             self.danmaku.name = default_danmaku_output().name;

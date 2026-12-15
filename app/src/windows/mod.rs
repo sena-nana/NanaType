@@ -4,16 +4,18 @@
 //! window from the settings and the skin, then [`WindowManager::reconcile`]
 //! issues only the commands that differ from what was last applied.
 
-use std::collections::HashMap;
+use std::borrow::Cow;
+use std::collections::{BTreeMap, HashMap};
 
 use crate::canvas::{self, Canvas};
 use nana_ui::{MaterialEffect, WindowDescriptor, WindowHandle, WindowShadow};
 use nana_ui_platform::host::WindowCommand;
 use nana_ui_platform::{WindowId, WindowRole, WindowSurfacePreference};
 use nanatype_settings::{
-    GeometryStore, InputPresence, Lock, MonitorInfo, OverlaySettings, Placement, Settings,
+    CaptureBackground, GeometryStore, InputPresence, Lock, MonitorInfo, OverlaySettings,
+    OverlayWindowConfig, Placement, Settings, SpoutOutput,
 };
-use nanatype_theme::Skin;
+use nanatype_theme::{Skin, TemplateSpec};
 
 mod descriptor;
 mod manager;
@@ -317,13 +319,412 @@ impl WindowKind {
         }
     }
 
-    /// Dynamic surface material taking settings (e.g. Input window opacity) into account.
+    /// Dynamic surface material taking settings (e.g. Input window opacity and
+    /// overlay chroma background) into account.
     pub fn material_for(self, s: &Settings) -> MaterialEffect {
+        if let Some(overlay) = OverlayId::from_kind(self) {
+            return overlay.material_for(s);
+        }
         if self == Self::Input && input_is_translucent(s) {
             MaterialEffect::Transparent
         } else {
             self.material()
         }
+    }
+}
+
+/// Canonical overlay identifier shared across window management, host, output, and OBS.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum OverlayId {
+    Display,
+    History,
+    Danmaku,
+    Lyrics,
+    Custom(String),
+}
+
+impl OverlayId {
+    pub const BUILTIN_KINDS: [WindowKind; 4] = [
+        WindowKind::Display,
+        WindowKind::History,
+        WindowKind::Danmaku,
+        WindowKind::Lyrics,
+    ];
+
+    pub const BUILTINS: [Self; 4] = [Self::Display, Self::History, Self::Danmaku, Self::Lyrics];
+
+    pub const fn from_kind(kind: WindowKind) -> Option<Self> {
+        match kind {
+            WindowKind::Display => Some(Self::Display),
+            WindowKind::History => Some(Self::History),
+            WindowKind::Danmaku => Some(Self::Danmaku),
+            WindowKind::Lyrics => Some(Self::Lyrics),
+            WindowKind::Input
+            | WindowKind::Script
+            | WindowKind::Settings
+            | WindowKind::Quick
+            | WindowKind::TrayHint => None,
+        }
+    }
+
+    pub const fn builtin_kind(&self) -> Option<WindowKind> {
+        match self {
+            Self::Display => Some(WindowKind::Display),
+            Self::History => Some(WindowKind::History),
+            Self::Danmaku => Some(WindowKind::Danmaku),
+            Self::Lyrics => Some(WindowKind::Lyrics),
+            Self::Custom(_) => None,
+        }
+    }
+
+    pub fn all_in(s: &Settings) -> Vec<Self> {
+        let mut all = Self::BUILTINS.to_vec();
+        all.extend(s.overlays.custom.iter().map(|c| Self::Custom(c.id.clone())));
+        all
+    }
+
+    pub fn key(&self) -> Cow<'_, str> {
+        match self.builtin_kind() {
+            Some(kind) => Cow::Borrowed(kind.key()),
+            None => match self {
+                Self::Custom(id) => Cow::Owned(format!("custom.{id}")),
+                _ => unreachable!(),
+            },
+        }
+    }
+
+    pub fn tag(&self) -> Cow<'_, str> {
+        match self.builtin_kind() {
+            Some(kind) => Cow::Borrowed(kind.tag()),
+            None => match self {
+                Self::Custom(id) => Cow::Owned(format!("nt.custom.{id}")),
+                _ => unreachable!(),
+            },
+        }
+    }
+
+    pub const fn diag_code(&self) -> u64 {
+        match self.builtin_kind() {
+            Some(kind) => kind.diag_code(),
+            None => 100,
+        }
+    }
+
+    pub const fn canvas(&self) -> Option<Canvas> {
+        match self.builtin_kind() {
+            Some(kind) => kind.canvas(),
+            None => None,
+        }
+    }
+
+    pub fn title(&self, s: &Settings, locale: crate::i18n::Locale) -> String {
+        if let Some(kind) = self.builtin_kind() {
+            return kind.title(locale);
+        }
+        let Self::Custom(id) = self else {
+            unreachable!();
+        };
+        s.overlays
+            .custom
+            .iter()
+            .find(|c| c.id == *id)
+            .map(|c| {
+                let trimmed = c.label.trim();
+                if trimmed.is_empty() {
+                    c.id.clone()
+                } else {
+                    c.label.clone()
+                }
+            })
+            .unwrap_or_else(|| id.clone())
+    }
+
+    pub fn window_config<'a>(&self, s: &'a Settings) -> Option<&'a OverlayWindowConfig> {
+        match self {
+            Self::Display => Some(&s.overlays.display.window),
+            Self::History => Some(&s.overlays.history.window),
+            Self::Danmaku => Some(&s.overlays.danmaku.window),
+            Self::Lyrics => Some(&s.overlays.lyrics.window),
+            Self::Custom(id) => s
+                .overlays
+                .custom
+                .iter()
+                .find(|c| c.id == *id)
+                .map(|c| &c.overlay),
+        }
+    }
+
+    pub fn window_config_mut<'a>(
+        &self,
+        s: &'a mut Settings,
+    ) -> Option<&'a mut OverlayWindowConfig> {
+        match self {
+            Self::Display => Some(&mut s.overlays.display.window),
+            Self::History => Some(&mut s.overlays.history.window),
+            Self::Danmaku => Some(&mut s.overlays.danmaku.window),
+            Self::Lyrics => Some(&mut s.overlays.lyrics.window),
+            Self::Custom(id) => s
+                .overlays
+                .custom
+                .iter_mut()
+                .find(|c| c.id == *id)
+                .map(|c| &mut c.overlay),
+        }
+    }
+
+    pub fn output<'a>(&self, s: &'a Settings) -> Option<&'a SpoutOutput> {
+        match self {
+            Self::Display => Some(&s.output.display),
+            Self::History => Some(&s.output.history),
+            Self::Danmaku => Some(&s.output.danmaku),
+            Self::Lyrics => Some(&s.output.lyrics),
+            Self::Custom(id) => s
+                .overlays
+                .custom
+                .iter()
+                .find(|c| c.id == *id)
+                .map(|c| &c.output),
+        }
+    }
+
+    pub fn output_mut<'a>(&self, s: &'a mut Settings) -> Option<&'a mut SpoutOutput> {
+        match self {
+            Self::Display => Some(&mut s.output.display),
+            Self::History => Some(&mut s.output.history),
+            Self::Danmaku => Some(&mut s.output.danmaku),
+            Self::Lyrics => Some(&mut s.output.lyrics),
+            Self::Custom(id) => s
+                .overlays
+                .custom
+                .iter_mut()
+                .find(|c| c.id == *id)
+                .map(|c| &mut c.output),
+        }
+    }
+
+    pub fn active_in(&self, s: &Settings) -> bool {
+        match self {
+            Self::Display | Self::History => true,
+            Self::Danmaku => s.history.chat.separate,
+            Self::Lyrics => lyrics_active(s),
+            Self::Custom(id) => s.overlays.custom.iter().any(|c| c.id == *id),
+        }
+    }
+
+    pub fn saved_size(&self, s: &Settings) -> Option<[f32; 2]> {
+        match (self, s.skin.personalizations.get(&s.skin.id)) {
+            (Self::Display, Some(p)) => p.display.size,
+            (Self::History, Some(p)) => p.history.size,
+            _ => self.window_config(s).and_then(|o| o.size),
+        }
+    }
+
+    /// Dragging a personalized window must not change the legacy baseline of other skins.
+    pub(crate) fn remember_size(
+        &self,
+        s: &mut Settings,
+        size: [f32; 2],
+        legacy: Option<nanatype_settings::SkinPersonalization>,
+    ) {
+        if matches!(self, Self::Display | Self::History) {
+            if let Some(legacy) = legacy {
+                s.skin
+                    .personalizations
+                    .entry(s.skin.id.clone())
+                    .or_insert(legacy);
+            }
+            if let Some(p) = s.skin.personalizations.get_mut(&s.skin.id) {
+                match self {
+                    Self::Display => p.display.size = Some(size),
+                    _ => p.history.size = Some(size),
+                }
+                return;
+            }
+        }
+        if let Some(o) = self.window_config_mut(s) {
+            o.size = Some(size);
+        }
+    }
+
+    pub(crate) fn clear_saved_size(&self, s: &mut Settings) {
+        if matches!(self, Self::Display | Self::History)
+            && let Some(p) = s.skin.personalizations.get_mut(&s.skin.id)
+        {
+            match self {
+                Self::Display => p.display.size = None,
+                _ => p.history.size = None,
+            }
+            return;
+        }
+        if let Some(o) = self.window_config_mut(s) {
+            o.size = None;
+        }
+    }
+
+    pub fn material_for(&self, s: &Settings) -> MaterialEffect {
+        let chroma = self
+            .window_config(s)
+            .is_some_and(|w| matches!(w.background, CaptureBackground::Chroma { .. }));
+        if debug_opaque() || chroma {
+            MaterialEffect::Solid
+        } else {
+            MaterialEffect::Transparent
+        }
+    }
+
+    pub fn size_with_templates(
+        &self,
+        skin: &Skin,
+        lyrics_skin: &Skin,
+        external_templates: &BTreeMap<String, TemplateSpec>,
+        custom_skins: &crate::ui::stage::CustomOverlaySkins,
+        s: &Settings,
+    ) -> (f32, f32) {
+        if let Some(canvas) = self.canvas() {
+            let eff_skin = if *self == Self::Lyrics {
+                lyrics_skin
+            } else {
+                skin
+            };
+            return canvas::size_of_with_templates(canvas, eff_skin, s, Some(external_templates));
+        }
+        let Self::Custom(id) = self else {
+            return (420.0, 140.0);
+        };
+        let Some(cfg) = s.overlays.custom.iter().find(|c| c.id == *id) else {
+            return (420.0, 140.0);
+        };
+        if let Some([w, h]) = cfg.overlay.size {
+            return (w, h);
+        }
+        let eff_skin = custom_skins
+            .get(id)
+            .map(|(sk, _)| sk.as_ref())
+            .unwrap_or(skin);
+        crate::canvas::resolve_overlay_template(
+            &cfg.template,
+            eff_skin,
+            Some(external_templates),
+            cfg.overlay.force_universal_template,
+        )
+        .map(|r| {
+            let pad = r.spec.overscan * 2.0;
+            (r.spec.default_size[0] + pad, r.spec.default_size[1] + pad)
+        })
+        .unwrap_or((420.0, 140.0))
+    }
+}
+
+/// Every window managed by [`WindowManager`]: app chrome plus any [`OverlayId`].
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum ManagedWindow {
+    Input,
+    Script,
+    Settings,
+    Quick,
+    TrayHint,
+    Overlay(OverlayId),
+}
+
+impl From<WindowKind> for ManagedWindow {
+    fn from(kind: WindowKind) -> Self {
+        match kind {
+            WindowKind::Input => Self::Input,
+            WindowKind::Script => Self::Script,
+            WindowKind::Settings => Self::Settings,
+            WindowKind::Quick => Self::Quick,
+            WindowKind::TrayHint => Self::TrayHint,
+            WindowKind::Display => Self::Overlay(OverlayId::Display),
+            WindowKind::History => Self::Overlay(OverlayId::History),
+            WindowKind::Danmaku => Self::Overlay(OverlayId::Danmaku),
+            WindowKind::Lyrics => Self::Overlay(OverlayId::Lyrics),
+        }
+    }
+}
+
+impl From<OverlayId> for ManagedWindow {
+    fn from(id: OverlayId) -> Self {
+        Self::Overlay(id)
+    }
+}
+
+impl ManagedWindow {
+    pub const fn kind(&self) -> Option<WindowKind> {
+        match self {
+            Self::Input => Some(WindowKind::Input),
+            Self::Script => Some(WindowKind::Script),
+            Self::Settings => Some(WindowKind::Settings),
+            Self::Quick => Some(WindowKind::Quick),
+            Self::TrayHint => Some(WindowKind::TrayHint),
+            Self::Overlay(id) => id.builtin_kind(),
+        }
+    }
+
+    pub const fn overlay(&self) -> Option<&OverlayId> {
+        match self {
+            Self::Overlay(id) => Some(id),
+            _ => None,
+        }
+    }
+
+    pub const fn fixed_window_id(&self) -> Option<WindowId> {
+        match self.kind() {
+            Some(kind) => Some(kind.id()),
+            None => None,
+        }
+    }
+
+    pub fn key(&self) -> Cow<'_, str> {
+        match self.overlay() {
+            Some(id) => id.key(),
+            None => Cow::Borrowed(self.kind().expect("non-overlay has WindowKind").key()),
+        }
+    }
+
+    pub fn tag(&self) -> Cow<'_, str> {
+        match self.overlay() {
+            Some(id) => id.tag(),
+            None => Cow::Borrowed(self.kind().expect("non-overlay has WindowKind").tag()),
+        }
+    }
+
+    pub const fn diag_code(&self) -> u64 {
+        match self.kind() {
+            Some(kind) => kind.diag_code(),
+            None => 100,
+        }
+    }
+
+    pub fn title(&self, s: &Settings, locale: crate::i18n::Locale) -> String {
+        match self.overlay() {
+            Some(id) => id.title(s, locale),
+            None => self
+                .kind()
+                .expect("non-overlay has WindowKind")
+                .title(locale),
+        }
+    }
+
+    pub fn window_config<'a>(&self, s: &'a Settings) -> Option<&'a OverlayWindowConfig> {
+        match self {
+            Self::Input => Some(&s.overlays.input.window),
+            Self::Overlay(id) => id.window_config(s),
+            Self::Script | Self::Settings | Self::Quick | Self::TrayHint => None,
+        }
+    }
+
+    pub fn material_for(&self, s: &Settings) -> MaterialEffect {
+        match self {
+            Self::Overlay(id) => id.material_for(s),
+            _ => self
+                .kind()
+                .expect("non-overlay has WindowKind")
+                .material_for(s),
+        }
+    }
+
+    pub const fn is_overlay(&self) -> bool {
+        matches!(self, Self::Overlay(_))
     }
 }
 
@@ -459,7 +860,11 @@ mod tests {
             work_area: [0.0, 0.0, 1920.0, 1080.0],
             primary: true,
         });
-        manager.slots.entry(WindowKind::Input).or_default().placed = true;
+        manager
+            .slots
+            .entry(ManagedWindow::Input)
+            .or_default()
+            .placed = true;
         let normal = WindowGeometry {
             logical_position: Some((100.0, 200.0)),
             logical_size: (1000.0, 500.0),
@@ -596,7 +1001,11 @@ mod tests {
             .unwrap();
         assert_eq!(x + QUICK_SIZE.0 / 2.0, 960.0);
         assert!(y < 1080.0 / 2.0);
-        manager.slots.entry(WindowKind::Quick).or_default().placed = true;
+        manager
+            .slots
+            .entry(ManagedWindow::Quick)
+            .or_default()
+            .placed = true;
         manager.moved(WindowKind::Quick, Some((10.0, 10.0)), QUICK_SIZE);
         assert!(!manager.geometry_dirty);
         assert_eq!(manager.geometry.restore(&manager.monitors, "quick"), None);
@@ -701,7 +1110,7 @@ mod tests {
         );
         manager
             .slots
-            .entry(WindowKind::TrayHint)
+            .entry(ManagedWindow::TrayHint)
             .or_default()
             .placed = true;
         manager.moved(WindowKind::TrayHint, Some((x, y)), TRAY_HINT_SIZE);
@@ -938,7 +1347,11 @@ mod tests {
             work_area: [0.0, 0.0, 1920.0, 1032.0],
             primary: true,
         });
-        manager.slots.entry(WindowKind::Input).or_default().placed = true;
+        manager
+            .slots
+            .entry(ManagedWindow::Input)
+            .or_default()
+            .placed = true;
         manager.moved(WindowKind::Input, Some((10.0, 12.0)), INPUT_SIZE);
 
         let e1 = manager.note_input_moved((10.0, 12.0)).unwrap();
@@ -982,14 +1395,14 @@ mod tests {
 
     #[test]
     fn custom_scene_overlays_reconcile_open_place_passthrough_and_close() {
-        use nanatype_settings::{MonitorKey, SceneOverlayConfig};
+        use nanatype_settings::{MonitorKey, OverlayWindowConfig, SceneOverlayConfig};
         let skin = skin();
         let mut s = Settings::default();
         s.overlays.custom.push(SceneOverlayConfig {
             id: "scene-1".into(),
             label: "Now Playing Card".into(),
             template: nanatype_theme::TEMPLATE_NOW_PLAYING.into(),
-            overlay: OverlaySettings {
+            overlay: OverlayWindowConfig {
                 visible: true,
                 lock: Lock::Interactive,
                 always_on_top: true,
@@ -1005,17 +1418,16 @@ mod tests {
         });
         manager.ready_for_test(WindowKind::Input);
 
+        let target = ManagedWindow::Overlay(OverlayId::Custom("scene-1".into()));
         let cmds = manager.reconcile(&skin, &s, crate::i18n::Locale::EnUs, None, true, false);
-        let custom_id = manager
-            .window_id_for_custom("scene-1")
-            .expect("scene-1 allocated");
+        let custom_id = manager.window_id(&target).expect("scene-1 allocated");
         assert!(custom_id.0 >= CUSTOM_OVERLAY_WINDOW_ID_BASE);
         assert!(
             cmds.iter()
                 .any(|c| matches!(c, WindowCommand::Open { id, .. } if *id == custom_id))
         );
 
-        manager.custom_ready_for_test("scene-1");
+        manager.ready_for_test_window(&target);
         let cmds2 = manager.reconcile(&skin, &s, crate::i18n::Locale::EnUs, None, true, false);
         assert!(
             cmds2
@@ -1035,7 +1447,32 @@ mod tests {
                 .iter()
                 .any(|c| matches!(c, WindowCommand::Close(id) if *id == custom_id))
         );
-        manager.custom_closed(custom_id);
-        assert!(manager.window_id_for_custom("scene-1").is_none());
+        manager.closed_window(custom_id);
+        assert!(manager.window_id(&target).is_none());
+    }
+
+    #[test]
+    fn custom_overlays_share_size_memory_and_chroma_material_parity() {
+        use nanatype_settings::SceneOverlayConfig;
+        let mut s = Settings::default();
+        s.overlays.custom.push(SceneOverlayConfig {
+            id: "scene-1".into(),
+            ..Default::default()
+        });
+        let custom = OverlayId::Custom("scene-1".into());
+        assert_eq!(custom.material_for(&s), MaterialEffect::Transparent);
+        custom.remember_size(&mut s, [640.0, 220.0], None);
+        assert_eq!(custom.saved_size(&s), Some([640.0, 220.0]));
+        custom.clear_saved_size(&mut s);
+        assert_eq!(custom.saved_size(&s), None);
+
+        s.overlays.display.background = CaptureBackground::Chroma {
+            color: nanatype_model::Rgba8::rgb(0, 255, 0),
+        };
+        s.overlays.custom[0].overlay.background = CaptureBackground::Chroma {
+            color: nanatype_model::Rgba8::rgb(0, 0, 255),
+        };
+        assert_eq!(OverlayId::Display.material_for(&s), MaterialEffect::Solid);
+        assert_eq!(custom.material_for(&s), MaterialEffect::Solid);
     }
 }

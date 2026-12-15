@@ -71,7 +71,6 @@ fn overlays_default_to_interactive_and_preserve_explicit_locks() {
         serde_json::from_str::<Settings>(r#"{"overlays":{"display":{}}}"#).unwrap(),
     ] {
         assert_eq!(s.overlays.display.lock, Lock::Interactive);
-        assert_eq!(s.overlays.peer_display.lock, Lock::Interactive);
         assert_eq!(s.overlays.history.lock, Lock::Interactive);
     }
     let s: Settings =
@@ -84,7 +83,7 @@ fn retired_layout_mode_loads_as_interactive_and_saves_without_the_old_mode() {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("settings.json");
     let mut overlays = serde_json::Map::new();
-    for key in ["input", "display", "peer_display", "history"] {
+    for key in ["input", "display", "history"] {
         overlays.insert(
             key.into(),
             serde_json::json!({
@@ -103,12 +102,7 @@ fn retired_layout_mode_loads_as_interactive_and_saves_without_the_old_mode() {
     .unwrap();
     let s = load_settings(&path).value;
     assert_eq!(s.general.active_character().name, "Nana");
-    for o in [
-        &s.overlays.input,
-        &s.overlays.display,
-        &s.overlays.peer_display,
-        &s.overlays.history,
-    ] {
+    for o in [&s.overlays.input, &s.overlays.display, &s.overlays.history] {
         assert_eq!(o.lock, Lock::Interactive);
         assert_eq!(o.size, Some([900.0, 300.0]));
         assert!(!o.visible);
@@ -116,7 +110,7 @@ fn retired_layout_mode_loads_as_interactive_and_saves_without_the_old_mode() {
     save_json(&path, &s).unwrap();
     let saved: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
-    for key in ["input", "display", "peer_display", "history"] {
+    for key in ["input", "display", "history"] {
         assert_eq!(saved["overlays"][key]["lock"], "interactive");
     }
 }
@@ -498,12 +492,25 @@ fn geometry_restores_per_layout_and_falls_back_to_a_connected_monitor() {
 }
 
 #[test]
-fn old_settings_preserve_local_output_and_add_disabled_partner_output() {
-    let s: Settings = serde_json::from_str(
+fn old_settings_preserve_local_output_and_drop_retired_partner_fields() {
+    let mut s: Settings = serde_json::from_str(
         r#"{
-        
-        "output":{"display":{"enabled":true,"name":"My Display","size":[1280,720]}},
-        "overlays":{"display":{"size":[900,300]}}
+        "schema": 14,
+        "output": {
+            "display": {"enabled": true, "name": "My Display", "size": [1280, 720]},
+            "history": {"obs_size": [800, 600]},
+            "partners": [{"enabled": true, "name": "Only"}]
+        },
+        "overlays": {
+            "display": {"size": [900, 300]},
+            "peer_display": {"visible": true, "size": [500, 200]}
+        },
+        "tts": {"partners": true},
+        "peer_display": {"visible": true},
+        "partners": [],
+        "partner_output": {},
+        "obs_size": [800, 600],
+        "future_unknown": 42
     }"#,
     )
     .unwrap();
@@ -511,41 +518,21 @@ fn old_settings_preserve_local_output_and_add_disabled_partner_output() {
     assert_eq!(s.output.display.name, "My Display");
     assert_eq!(s.output.display.size, Some([1280, 720]));
     assert_eq!(s.overlays.display.size, Some([900.0, 300.0]));
-    assert_eq!(s.output.partners.len(), PARTNER_SEATS);
-    for (index, seat) in s.output.partners.iter().enumerate() {
-        assert!(!seat.enabled);
-        assert_eq!(seat.name, partner_output_name(index));
+    assert!(s.sanitize());
+    assert!(s.unknown.contains_key("future_unknown"));
+    for k in ["peer_display", "partners", "partner_output", "obs_size"] {
+        assert!(!s.unknown.contains_key(k), "retired key {k} survived");
     }
-    assert_eq!(s.overlays.peer_display.size, None);
-}
-
-#[test]
-fn partner_seats_are_always_one_per_seat() {
-    let mut s: Settings =
-        serde_json::from_str(r#"{"output":{"partners":[{"enabled":true,"name":"Only"}]}}"#)
-            .unwrap();
-    assert!(s.sanitize());
-    assert_eq!(s.output.partners.len(), PARTNER_SEATS);
-    assert_eq!(s.output.partners[0].name, "Only");
-    assert_eq!(s.output.partners[6], partner_output(6));
-}
-
-#[test]
-fn partner_settings_round_trip_and_sanitize() {
-    let mut s = Settings::default();
-    s.output.partners[2].enabled = true;
-    s.output.partners[2].name = "  Partner  ".into();
-    s.output.partners[2].size = Some([0, 99999]);
-    s.overlays.peer_display.size = Some([0.0, 99999.0]);
-    s.overlays.peer_display.lock = Lock::Interactive;
-    assert!(s.sanitize());
-    assert_eq!(s.output.partners[2].name, "Partner");
-    assert_eq!(s.output.partners[2].size, Some([16, 1920]));
-    assert_eq!(s.overlays.peer_display.size, Some([160.0, 8192.0]));
-    let loaded: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
-    assert_eq!(loaded, s);
-    assert!(!s.output.display.enabled);
-    assert_eq!(s.overlays.display.size, None);
+    let json = serde_json::to_value(&s).unwrap();
+    assert!(json["overlays"].get("peer_display").is_none());
+    assert!(json["output"].get("partners").is_none());
+    assert!(json["output"]["history"].get("obs_size").is_none());
+    assert!(json["tts"].get("partners").is_none());
+    assert!(json.get("peer_display").is_none());
+    assert!(json.get("partners").is_none());
+    assert!(json.get("partner_output").is_none());
+    assert!(json.get("obs_size").is_none());
+    assert_eq!(json["future_unknown"], 42);
 }
 
 #[test]
@@ -583,15 +570,12 @@ fn obs_link_round_trips_without_the_runtime_size() {
     s.output.obs.enabled = true;
     s.output.history.obs_source = "NanaType History".into();
     s.output.history.size = Some([3840, 2160]);
-    s.output.history.obs_size = Some([800, 600]);
-    assert_eq!(s.output.history.extent(), Some([800, 600]));
     s.sanitize();
     assert_eq!(s.output.history.size, Some([1920, 1080]));
     let json = serde_json::to_string(&s).unwrap();
     assert!(!json.contains("obs_size"));
     let loaded: Settings = serde_json::from_str(&json).unwrap();
-    assert_eq!(loaded.output.history.obs_size, None);
-    assert_eq!(loaded.output.history.extent(), Some([1920, 1080]));
+    assert_eq!(loaded.output.history.size, Some([1920, 1080]));
     assert_eq!(loaded.output.history.obs_source, "NanaType History");
     assert!(loaded.output.obs.enabled);
 }
@@ -866,7 +850,7 @@ fn tts_is_off_by_default_and_older_files_load_without_it() {
     let mut settings: Settings =
         serde_json::from_str(r#"{"general":{"characters":[{"name":"Nana"}]}}"#).unwrap();
     assert_eq!(settings.tts, TtsSettings::default());
-    assert!(!settings.tts.enabled && !settings.tts.chat && !settings.tts.partners);
+    assert!(!settings.tts.enabled && !settings.tts.chat);
     assert_eq!((settings.tts.rate, settings.tts.volume), (1.0, 1.0));
     assert_eq!(settings.general.characters[0].voice, None);
     assert!(!settings.sanitize());
@@ -1462,7 +1446,6 @@ fn separate_danmaku_defaults_sanitize_and_toggle_lock() {
 
     s.overlays.toggle_lock();
     assert_eq!(s.overlays.display.lock, Lock::Locked);
-    assert_eq!(s.overlays.peer_display.lock, Lock::Locked);
     assert_eq!(s.overlays.history.lock, Lock::Locked);
     assert_eq!(s.overlays.danmaku.lock, Lock::Locked);
     assert!(s.overlays.any_locked());
@@ -1527,7 +1510,6 @@ fn default_overlays_keep_input_and_display_visible() {
     ] {
         assert!(s.overlays.input.visible);
         assert!(s.overlays.display.visible);
-        assert!(!s.overlays.peer_display.visible);
         assert!(!s.overlays.history.visible);
         assert!(!s.overlays.danmaku.visible);
     }
@@ -1886,4 +1868,62 @@ fn force_universal_template_defaults_false_and_round_trips() {
             .force_universal_template
     );
     assert!(!round_trip.overlays.display.force_universal_template);
+}
+
+#[test]
+fn custom_overlay_template_serializes_once_and_round_trips_with_output() {
+    let mut s = Settings::default();
+    let id = s.overlays.add_custom("now_playing").unwrap();
+    let custom = s.overlays.custom.iter_mut().find(|c| c.id == id).unwrap();
+    custom.label = "  My Scene  ".into();
+    custom.overlay.size = Some([10.0, 99999.0]);
+    custom.overlay.background = CaptureBackground::Chroma {
+        color: nanatype_model::Rgba8::rgb(0, 177, 64),
+    };
+    custom.output.enabled = true;
+    custom.output.name = "  Custom Spout  ".into();
+    custom.output.obs_source = "OBS Custom".into();
+    custom.output.size = Some([3840, 2160]);
+    assert!(s.sanitize());
+
+    let custom = &s.overlays.custom[0];
+    assert_eq!(custom.template, "nanatype.now_playing");
+    assert_eq!(custom.label, "My Scene");
+    assert_eq!(custom.overlay.size, Some([160.0, 8192.0]));
+    assert_eq!(custom.output.name, "Custom Spout");
+    assert_eq!(custom.output.size, Some([1920, 1080]));
+
+    let raw = serde_json::to_string(&s).unwrap();
+    assert_eq!(
+        raw.matches("\"template\"").count(),
+        1,
+        "SceneOverlayConfig must emit template key once: {raw}"
+    );
+    let back: Settings = serde_json::from_str(&raw).unwrap();
+    assert_eq!(back, s);
+}
+
+#[test]
+fn changed_sections_covers_lyrics_interaction_text_match_diagnostics_and_performance() {
+    let base = Settings::default();
+
+    let mut s = base.clone();
+    s.lyrics.enabled = !base.lyrics.enabled;
+    assert_eq!(changed_sections(&base, &s), vec!["lyrics"]);
+
+    let mut s = base.clone();
+    s.interaction.counter_value += 1;
+    assert_eq!(changed_sections(&base, &s), vec!["interaction"]);
+
+    let mut s = base.clone();
+    s.text_match.alert = !base.text_match.alert;
+    assert_eq!(changed_sections(&base, &s), vec!["text_match"]);
+
+    let mut s = base.clone();
+    s.diagnostics.verbose = !base.diagnostics.verbose;
+    assert_eq!(changed_sections(&base, &s), vec!["diagnostics"]);
+
+    let mut s = base.clone();
+    s.performance.gpu_high = !base.performance.gpu_high;
+    assert_eq!(changed_sections(&base, &s), vec!["performance"]);
 }

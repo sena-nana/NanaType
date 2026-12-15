@@ -5,29 +5,66 @@ mod spout;
 
 pub(crate) use spout::spout_plugin;
 
-use super::*;
+use crate::windows::OverlayId;
 
-/// How an output's settings are read and written.
-type Read = fn(&Settings) -> &nanatype_settings::SpoutOutput;
-type Write = fn(&mut Settings) -> &mut nanatype_settings::SpoutOutput;
+use super::*;
 
 pub(super) fn output(ui: Ui) -> AnyView {
     let mut senders = vec![spout::igpu_warning_row(ui)];
     senders.extend(
         [
-            spout::spout_rows(ui, WindowKind::Display, "output-display", None),
-            spout::spout_rows(ui, WindowKind::Lyrics, "output-lyrics", None),
-            spout::spout_rows(ui, WindowKind::History, "output-history", None),
+            spout::spout_rows(ui, OverlayId::Display, ui.now_t("output-display"), None),
+            spout::spout_rows(ui, OverlayId::Lyrics, ui.now_t("output-lyrics"), None),
+            spout::spout_rows(ui, OverlayId::History, ui.now_t("output-history"), None),
             spout::spout_rows(
                 ui,
-                WindowKind::Danmaku,
-                "output-danmaku",
+                OverlayId::Danmaku,
+                ui.now_t("output-danmaku"),
                 Some(|s| s.history.chat.separate),
             ),
         ]
         .into_iter()
         .flatten(),
     );
+    let custom_block = shown_if(
+        Row::inset(dynamic(
+            move || {
+                let ids: Vec<(String, String)> = ui.settings.with(|s| {
+                    s.overlays
+                        .custom
+                        .iter()
+                        .map(|c| {
+                            let label = if c.label.trim().is_empty() {
+                                c.id.clone()
+                            } else {
+                                c.label.clone()
+                            };
+                            (c.id.clone(), label)
+                        })
+                        .collect()
+                });
+                (ids, ui.locale.get())
+            },
+            move |(ids, _)| {
+                let children: Vec<AnyView> = ids
+                    .iter()
+                    .flat_map(|(cid, label)| {
+                        spout::spout_rows(ui, OverlayId::Custom(cid.clone()), label.clone(), None)
+                    })
+                    .map(|(row, shown)| match shown {
+                        Some(cond) => widget(Stack::column(0.0))
+                            .visible(cond)
+                            .children(Row::inset(row))
+                            .into_any(),
+                        None => Row::inset(row).into_any(),
+                    })
+                    .collect();
+                widget(Stack::column(0.0)).children(children)
+            },
+        )),
+        move || ui.settings.with(|s| !s.overlays.custom.is_empty()),
+    );
+    senders.push(custom_block);
     crate::ui::kit::sections((
         section(ui, "output-obs-title", vec![obs_wizard::obs_guide(ui)]),
         section_with(

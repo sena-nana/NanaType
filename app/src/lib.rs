@@ -17,6 +17,7 @@ pub mod chat;
 pub mod clock;
 pub mod completion;
 pub mod diag;
+pub mod domain;
 pub(crate) mod fonts;
 pub mod host;
 pub mod i18n;

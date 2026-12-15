@@ -9,13 +9,13 @@ use nana_ui::{GpuContext, WindowOutputFrame};
 use nanatype_settings::{Settings, SpoutOutput};
 
 use super::config::{
-    KINDS, ResolvedOutput, RuntimeOutputSizes, SPOUT_ERROR_KEYS, active_window, settings_for,
+    ResolvedOutput, RuntimeOutputSizes, SPOUT_ERROR_KEYS, active_window, settings_for,
 };
 #[cfg(windows)]
 use super::{OutputTransport, PublishOutcome};
 #[cfg(windows)]
 use crate::ui::LinkState;
-use crate::windows::WindowKind;
+use crate::windows::OverlayId;
 
 #[cfg(windows)]
 fn spout_error_key(e: &nanalive_spout::SpoutOutputError) -> &'static str {
@@ -126,7 +126,7 @@ struct SenderLease {
 impl SenderLease {
     fn paused_config(
         &self,
-        kind: WindowKind,
+        id: &OverlayId,
         s: &Settings,
         runtime_sizes: &RuntimeOutputSizes,
     ) -> Option<WindowOutputConfig> {
@@ -134,7 +134,7 @@ impl SenderLease {
         // deadline halfway through NanaUI's window loop: the first retirement
         // callback would cancel cleanup while another window still had its pool.
         if self.expires.is_none()
-            || !can_pause(kind, &self.output, self.runtime_size, s, runtime_sizes)
+            || !can_pause(id, &self.output, self.runtime_size, s, runtime_sizes)
         {
             return None;
         }
@@ -229,88 +229,88 @@ impl<G: Copy + PartialEq> Retry<G> {
 }
 
 fn can_pause(
-    kind: WindowKind,
+    id: &OverlayId,
     previous: &SpoutOutput,
     previous_runtime_size: Option<[u32; 2]>,
     s: &Settings,
     runtime_sizes: &RuntimeOutputSizes,
 ) -> bool {
-    let Some(out) = settings_for(kind, s) else {
+    let Some(out) = settings_for(id, s) else {
         return false;
     };
     !out.enabled
-        && active_window(kind, s)
+        && active_window(id, s)
         && out.name == previous.name
-        && runtime_sizes.extent_for(kind, out) == previous_runtime_size.or(previous.size)
+        && runtime_sizes.extent_for(id, out) == previous_runtime_size.or(previous.size)
         && out.straight_alpha == previous.straight_alpha
-        && !KINDS
+        && !OverlayId::all_in(s)
             .into_iter()
-            .filter(|k| *k != kind && active_window(*k, s))
-            .filter_map(|k| settings_for(k, s))
+            .filter(|other| other != id && active_window(other, s))
+            .filter_map(|other| settings_for(&other, s))
             .any(|other| other.enabled && other.name.trim() == previous.name.trim())
 }
 
 #[cfg(windows)]
 #[derive(Default)]
 pub struct SpoutTransport {
-    senders: HashMap<WindowKind, Sender>,
+    senders: HashMap<OverlayId, Sender>,
     bridge: Option<Bridge>,
-    retries: HashMap<WindowKind, Retry<nana_ui::DeviceGeneration>>,
-    recovered: Vec<WindowKind>,
+    retries: HashMap<OverlayId, Retry<nana_ui::DeviceGeneration>>,
+    recovered: Vec<OverlayId>,
 }
 
 #[cfg(windows)]
 impl SpoutTransport {
     fn retry_waiting(
         &self,
-        kind: WindowKind,
+        id: &OverlayId,
         out: &SpoutOutput,
         runtime_size: Option<[u32; 2]>,
         generation: nana_ui::DeviceGeneration,
         now: u64,
     ) -> bool {
         self.retries
-            .get(&kind)
+            .get(id)
             .is_some_and(|retry| retry.waiting(out, runtime_size, generation, now))
     }
 
     fn sender_failed(
         &mut self,
-        kind: WindowKind,
+        id: &OverlayId,
         out: &SpoutOutput,
         runtime_size: Option<[u32; 2]>,
         generation: nana_ui::DeviceGeneration,
         key: &'static str,
         now: u64,
     ) {
-        self.senders.remove(&kind);
-        let previous = self.retries.remove(&kind);
+        self.senders.remove(id);
+        let previous = self.retries.remove(id);
         self.retries.insert(
-            kind,
+            id.clone(),
             Retry::after(previous, out, runtime_size, generation, key, now),
         );
     }
 
-    fn sender_recovered(&mut self, kind: WindowKind) {
-        if self.retries.remove(&kind).is_some() && !self.recovered.contains(&kind) {
-            self.recovered.push(kind);
+    fn sender_recovered(&mut self, id: &OverlayId) {
+        if self.retries.remove(id).is_some() && !self.recovered.contains(id) {
+            self.recovered.push(id.clone());
         }
     }
 
     fn ensure_sender(
         &mut self,
-        kind: WindowKind,
+        id: &OverlayId,
         out: &SpoutOutput,
         runtime_size: Option<[u32; 2]>,
         generation: nana_ui::DeviceGeneration,
         luid: i64,
     ) -> Result<&mut Sender, nanalive_spout::SpoutOutputError> {
-        if self.senders.get(&kind).is_some_and(|sender| {
+        if self.senders.get(id).is_some_and(|sender| {
             sender.matches(out, generation) && sender.sender.adapter_luid() == luid
         }) {
-            return Ok(self.senders.get_mut(&kind).expect("matched sender"));
+            return Ok(self.senders.get_mut(id).expect("matched sender"));
         }
-        self.senders.remove(&kind);
+        self.senders.remove(id);
         if self.bridge.as_ref().is_none_or(|b| {
             b.generation != generation
                 || b.device.adapter_luid() != luid
@@ -340,7 +340,7 @@ impl SpoutTransport {
         let start = std::time::Instant::now();
         let sender = nanalive_spout::GpuDx11SharedSender::with_device(&out.name, &bridge.device)?;
         self.senders.insert(
-            kind,
+            id.clone(),
             Sender {
                 lease: SenderLease {
                     output: out.clone(),
@@ -354,10 +354,10 @@ impl SpoutTransport {
         #[cfg(debug_assertions)]
         super::probe::lifecycle(
             "sender-created",
-            Some(kind),
+            id.builtin_kind(),
             start.elapsed().as_secs_f64() * 1000.,
         );
-        Ok(self.senders.get_mut(&kind).expect("sender inserted"))
+        Ok(self.senders.get_mut(id).expect("sender inserted"))
     }
 }
 
@@ -367,12 +367,10 @@ impl OutputTransport for SpoutTransport {
         &mut self,
         s: &Settings,
         runtime_sizes: &RuntimeOutputSizes,
-        _live: &[(WindowKind, &SpoutOutput)],
+        live: &[(OverlayId, &SpoutOutput)],
     ) {
         let now = crate::clock::now_ms();
-        let active = KINDS
-            .into_iter()
-            .any(|kind| super::config::resolve(kind, s).output().is_some());
+        let active = !live.is_empty();
         if self
             .bridge
             .as_ref()
@@ -385,39 +383,41 @@ impl OutputTransport for SpoutTransport {
         if let Some(bridge) = &mut self.bridge {
             bridge.idle.reconcile(active, now);
         }
-        self.senders.retain(|kind, sender| {
-            let pause = can_pause(
-                *kind,
-                &sender.lease.output,
-                sender.lease.runtime_size,
-                s,
-                runtime_sizes,
-            );
-            sender.lease.reconcile(
-                super::config::resolve(*kind, s).output(),
-                runtime_sizes.get(*kind),
-                pause,
-                now,
-            )
+        self.senders.retain(|id, sender| {
+            let wanted = live
+                .iter()
+                .find(|(live_id, _)| live_id == id)
+                .map(|(_, out)| *out);
+            let pause = wanted.is_none()
+                && can_pause(
+                    id,
+                    &sender.lease.output,
+                    sender.lease.runtime_size,
+                    s,
+                    runtime_sizes,
+                );
+            sender
+                .lease
+                .reconcile(wanted, runtime_sizes.get(id), pause, now)
         });
     }
 
-    fn paused_output(&self, kind: WindowKind, now: u64) -> Option<&SpoutOutput> {
+    fn paused_output(&self, id: &OverlayId, now: u64) -> Option<&SpoutOutput> {
         self.senders
-            .get(&kind)
+            .get(id)
             .filter(|s| s.lease.expires.is_some_and(|at| now < at))
             .map(|s| &s.lease.output)
     }
 
     fn paused_config(
         &self,
-        kind: WindowKind,
+        id: &OverlayId,
         s: &Settings,
         runtime_sizes: &RuntimeOutputSizes,
     ) -> Option<WindowOutputConfig> {
         self.senders
-            .get(&kind)
-            .and_then(|sender| sender.lease.paused_config(kind, s, runtime_sizes))
+            .get(id)
+            .and_then(|sender| sender.lease.paused_config(id, s, runtime_sizes))
     }
 
     fn cleanup_deadline(&self) -> Option<u64> {
@@ -434,7 +434,7 @@ impl OutputTransport for SpoutTransport {
         runtime_sizes: &RuntimeOutputSizes,
         gpu: &GpuContext,
         locale: Locale,
-    ) -> Vec<(WindowKind, LinkState)> {
+    ) -> Vec<(OverlayId, LinkState)> {
         let mut updates = Vec::new();
         if self
             .bridge
@@ -446,19 +446,20 @@ impl OutputTransport for SpoutTransport {
         }
         let generation = gpu.generation();
         let now = crate::clock::now_ms();
-        let pending = KINDS.map(|kind| {
-            super::config::resolve(kind, s)
-                .output()
-                .filter(|out| {
-                    let rsize = runtime_sizes.get(kind);
-                    self.senders
-                        .get(&kind)
-                        .is_none_or(|sender| !sender.matches(out, generation))
-                        && !self.retry_waiting(kind, out, rsize, generation, now)
-                })
-                .map(|out| (kind, out))
-        });
-        if pending.iter().all(Option::is_none) {
+        let pending: Vec<(OverlayId, &SpoutOutput)> = OverlayId::all_in(s)
+            .into_iter()
+            .filter_map(|id| {
+                let out = super::config::resolve(&id, s).output()?;
+                let rsize = runtime_sizes.get(&id);
+                let needs_prepare = self
+                    .senders
+                    .get(&id)
+                    .is_none_or(|sender| !sender.matches(out, generation))
+                    && !self.retry_waiting(&id, out, rsize, generation, now);
+                needs_prepare.then_some((id, out))
+            })
+            .collect();
+        if pending.is_empty() {
             return updates;
         }
         let Some(hal) = (unsafe {
@@ -470,9 +471,9 @@ impl OutputTransport for SpoutTransport {
         };
         let luid = unsafe { hal.raw_device().GetAdapterLuid() };
         let luid = (i64::from(luid.HighPart) << 32) | i64::from(luid.LowPart);
-        for (kind, out) in pending.into_iter().flatten() {
-            let rsize = runtime_sizes.get(kind);
-            let failure = match self.ensure_sender(kind, out, rsize, generation, luid) {
+        for (id, out) in pending {
+            let rsize = runtime_sizes.get(&id);
+            let failure = match self.ensure_sender(&id, out, rsize, generation, luid) {
                 Err(e) => Some((spout_error_key(&e), e.to_string())),
                 Ok(sender) => rsize.or(out.size).and_then(|[width, height]| {
                     #[cfg(debug_assertions)]
@@ -481,7 +482,7 @@ impl OutputTransport for SpoutTransport {
                     #[cfg(debug_assertions)]
                     super::probe::lifecycle(
                         "surface-prepared",
-                        Some(kind),
+                        id.builtin_kind(),
                         start.elapsed().as_secs_f64() * 1000.,
                     );
                     match prepared {
@@ -495,19 +496,19 @@ impl OutputTransport for SpoutTransport {
                 }),
             };
             let Some((key, detail)) = failure else {
-                self.sender_recovered(kind);
+                self.sender_recovered(&id);
                 continue;
             };
-            nanatype_diag::report!(crate::diag::SPOUT_FAILED, window = kind.diag_code(); "{detail}");
-            self.sender_failed(kind, out, rsize, generation, key, now);
-            updates.push((kind, crate::ui::link_text::spout_send(locale, key)));
+            nanatype_diag::report!(crate::diag::SPOUT_FAILED, window = id.diag_code(); "{detail}");
+            self.sender_failed(&id, out, rsize, generation, key, now);
+            updates.push((id, crate::ui::link_text::spout_send(locale, key)));
         }
         updates
     }
 
     fn publish(
         &mut self,
-        kind: WindowKind,
+        id: &OverlayId,
         out: &SpoutOutput,
         runtime_size: Option<[u32; 2]>,
         frame: &WindowOutputFrame,
@@ -516,33 +517,33 @@ impl OutputTransport for SpoutTransport {
         use std::os::windows::io::AsRawHandle;
         if self
             .senders
-            .get(&kind)
+            .get(id)
             .is_some_and(|s| s.lease.expires.is_some() && s.device != gpu.generation())
         {
-            self.senders.remove(&kind);
+            self.senders.remove(id);
             return PublishOutcome::default();
         }
         let Some(mut token) = frame.take_native() else {
             if self
                 .senders
-                .get(&kind)
+                .get(id)
                 .is_some_and(|s| s.lease.expires.is_some())
             {
-                self.senders.remove(&kind);
+                self.senders.remove(id);
             }
             return PublishOutcome::default();
         };
         let luid = token.adapter_luid();
         let generation = gpu.generation();
         let now = crate::clock::now_ms();
-        if self.retry_waiting(kind, out, runtime_size, generation, now) {
+        if self.retry_waiting(id, out, runtime_size, generation, now) {
             return PublishOutcome::default();
         }
-        let sender = match self.ensure_sender(kind, out, runtime_size, generation, luid) {
+        let sender = match self.ensure_sender(id, out, runtime_size, generation, luid) {
             Ok(sender) => sender,
             Err(e) => {
                 let key = spout_error_key(&e);
-                self.sender_failed(kind, out, runtime_size, generation, key, now);
+                self.sender_failed(id, out, runtime_size, generation, key, now);
                 return PublishOutcome {
                     error: Some((key, e.to_string())),
                     ..Default::default()
@@ -585,7 +586,9 @@ impl OutputTransport for SpoutTransport {
         };
         let paused = sender.lease.expires.is_some();
         #[cfg(all(windows, debug_assertions))]
-        super::probe::observe(kind, gpu, &shared, &sender.sender, &result, paused);
+        if let Some(kind) = id.builtin_kind() {
+            super::probe::observe(kind, gpu, &shared, &sender.sender, &result, paused);
+        }
         let ms = start.elapsed().as_secs_f64() * 1000.0;
         let mut outcome = PublishOutcome::default();
         match &result {
@@ -594,11 +597,11 @@ impl OutputTransport for SpoutTransport {
                 match classify_publish_status(report.status, backend_err.as_deref()) {
                     PublishStatusOutcome::Sent => {
                         outcome.perf = Some((true, ms));
-                        self.sender_recovered(kind);
+                        self.sender_recovered(id);
                     }
                     PublishStatusOutcome::SkippedTimeout => {
                         if paused {
-                            self.senders.remove(&kind);
+                            self.senders.remove(id);
                         } else {
                             outcome.perf = Some((false, ms));
                             frame.request_resend();
@@ -606,9 +609,9 @@ impl OutputTransport for SpoutTransport {
                     }
                     PublishStatusOutcome::Failed { key, detail } => {
                         if paused {
-                            self.senders.remove(&kind);
+                            self.senders.remove(id);
                         } else {
-                            self.sender_failed(kind, out, runtime_size, generation, key, now);
+                            self.sender_failed(id, out, runtime_size, generation, key, now);
                             outcome.error = Some((key, detail));
                         }
                     }
@@ -616,10 +619,10 @@ impl OutputTransport for SpoutTransport {
             }
             Err(e) => {
                 if paused {
-                    self.senders.remove(&kind);
+                    self.senders.remove(id);
                 } else {
                     let key = spout_error_key(e);
-                    self.sender_failed(kind, out, runtime_size, generation, key, now);
+                    self.sender_failed(id, out, runtime_size, generation, key, now);
                     outcome.error = Some((key, e.to_string()));
                 }
             }
@@ -629,19 +632,19 @@ impl OutputTransport for SpoutTransport {
 
     fn status_override(
         &self,
-        kind: WindowKind,
+        id: &OverlayId,
         base: &LinkState,
         locale: Locale,
     ) -> Option<LinkState> {
         if let LinkState::Connected(_) = base
-            && let Some(retry) = self.retries.get(&kind)
+            && let Some(retry) = self.retries.get(id)
         {
             return Some(crate::ui::link_text::spout_send(locale, retry.key));
         }
         None
     }
 
-    fn take_recovered(&mut self) -> Vec<WindowKind> {
+    fn take_recovered(&mut self) -> Vec<OverlayId> {
         std::mem::take(&mut self.recovered)
     }
 }
@@ -660,10 +663,10 @@ mod tests {
             expires: Some(5_000),
         };
         let before = crate::clock::capture_at(4_999, || {
-            lease.paused_config(WindowKind::Display, &s, &sizes)
+            lease.paused_config(&OverlayId::Display, &s, &sizes)
         });
         let after = crate::clock::capture_at(5_001, || {
-            lease.paused_config(WindowKind::Display, &s, &sizes)
+            lease.paused_config(&OverlayId::Display, &s, &sizes)
         });
         assert_eq!(before, after);
         assert!(after.unwrap().suspended);
@@ -741,19 +744,19 @@ mod tests {
         let mut s = Settings::default();
         let sizes = RuntimeOutputSizes::default();
         let previous = s.output.display.clone();
-        assert!(can_pause(WindowKind::Display, &previous, None, &s, &sizes));
+        assert!(can_pause(&OverlayId::Display, &previous, None, &s, &sizes));
         s.output.display.name.push('x');
-        assert!(!can_pause(WindowKind::Display, &previous, None, &s, &sizes,));
+        assert!(!can_pause(&OverlayId::Display, &previous, None, &s, &sizes));
         s.output.display = previous.clone();
         s.output.display.size = Some([100, 100]);
-        assert!(!can_pause(WindowKind::Display, &previous, None, &s, &sizes,));
+        assert!(!can_pause(&OverlayId::Display, &previous, None, &s, &sizes));
         s.output.display = previous.clone();
         s.output.display.straight_alpha = !previous.straight_alpha;
-        assert!(!can_pause(WindowKind::Display, &previous, None, &s, &sizes,));
+        assert!(!can_pause(&OverlayId::Display, &previous, None, &s, &sizes));
         s.output.display = previous.clone();
         s.output.history.enabled = true;
         s.output.history.name = previous.name.clone();
-        assert!(!can_pause(WindowKind::Display, &previous, None, &s, &sizes,));
+        assert!(!can_pause(&OverlayId::Display, &previous, None, &s, &sizes));
         let mut lease = SenderLease {
             output: previous,
             runtime_size: None,

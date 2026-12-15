@@ -1,14 +1,18 @@
 use crate::msg::ObsMsg;
+use crate::windows::OverlayId;
 
 use super::super::*;
 use super::spout::size_text;
-use super::{Read, Write};
 
 /// The OBS source choices: none, then the program scene's inputs (capture
 /// sources first), then the saved source when this scene lacks it.
-fn source_options(ui: Ui, read: Read) -> Vec<(String, String)> {
+fn source_options(ui: Ui, id: &OverlayId) -> Vec<(String, String)> {
     let locale = ui.locale.get();
-    let saved = ui.settings.with(|s| read(s).obs_source.clone());
+    let saved = ui.settings.with(|s| {
+        id.output(s)
+            .map(|o| o.obs_source.clone())
+            .unwrap_or_default()
+    });
     let mut options = vec![(String::new(), I18N.t_in(locale, "obs-source-none"))];
     ui.status.obs.with(|state| {
         if let Some(scene) = state.scene.as_deref() {
@@ -29,13 +33,15 @@ fn source_options(ui: Ui, read: Read) -> Vec<(String, String)> {
 }
 
 /// What sets the output's size now, as the source row's hint.
-pub(super) fn sizing_hint(ui: Ui, read: Read) -> Option<String> {
+pub(super) fn sizing_hint(ui: Ui, id: &OverlayId) -> Option<String> {
     use crate::app::obs::Sizing;
     let locale = ui.locale.get();
     let state = ui.status.obs.get();
-    let sizing = ui
-        .settings
-        .with(|s| crate::app::obs::sizing(s, &state, read(s)));
+    let sizing = ui.settings.with(|s| {
+        id.output(s)
+            .map(|o| crate::app::obs::sizing(s, &state, o))
+            .unwrap_or(Sizing::Manual)
+    });
     let scene_arg = |scene: String| [("scene", scene.into())];
     Some(match sizing {
         Sizing::Manual => I18N.t_in(locale, "obs-size-pick"),
@@ -67,36 +73,51 @@ pub(super) fn sizing_hint(ui: Ui, read: Read) -> Option<String> {
 /// Which OBS source this output is, and where its size comes from; a
 /// source without a bounding box gets a notice card below the row, with a
 /// button that turns one on.
-pub(super) fn obs_source_row(ui: Ui, kind: WindowKind, read: Read, write: Write) -> Row {
+pub(super) fn obs_source_row(ui: Ui, id: OverlayId) -> Row {
+    let hint_id = id.clone();
     let row = row_live_hint(
         ui,
         "obs-source",
-        move || sizing_hint(ui, read),
-        source_select(ui, read, write),
+        move || sizing_hint(ui, &hint_id),
+        source_select(ui, id.clone()),
     );
-    Row::inset(widget(Stack::column(0.0)).children((row, bounds_notice(ui, kind, read))))
+    Row::inset(widget(Stack::column(0.0)).children((row, bounds_notice(ui, id))))
 }
 
 /// The select of the OBS source an output is.
-pub(super) fn source_select(ui: Ui, read: Read, write: Write) -> AnyView {
+pub(super) fn source_select(ui: Ui, id: OverlayId) -> AnyView {
+    let id_opts = id.clone();
+    let id_get = id.clone();
     live_select(
         ui,
-        move || source_options(ui, read),
-        move |s| read(s).obs_source.clone(),
-        move |s, v| write(s).obs_source = v.to_owned(),
+        move || source_options(ui, &id_opts),
+        move |s| {
+            id_get
+                .output(s)
+                .map(|o| o.obs_source.clone())
+                .unwrap_or_default()
+        },
+        move |s, v| {
+            if let Some(o) = id.output_mut(s) {
+                o.obs_source = v.to_owned();
+            }
+        },
     )
 }
 
 /// While the output's source has no bounding box: a notice with a button
 /// that turns one on.
-pub(super) fn bounds_notice(ui: Ui, kind: WindowKind, read: Read) -> AnyView {
+pub(super) fn bounds_notice(ui: Ui, id: OverlayId) -> AnyView {
+    let check_id = id.clone();
     let no_bounds = move || {
         let state = ui.status.obs.get();
         ui.settings.with(|s| {
-            matches!(
-                crate::app::obs::sizing(s, &state, read(s)),
-                crate::app::obs::Sizing::NoBounds { .. }
-            )
+            check_id.output(s).is_some_and(|o| {
+                matches!(
+                    crate::app::obs::sizing(s, &state, o),
+                    crate::app::obs::Sizing::NoBounds { .. }
+                )
+            })
         })
     };
     widget(
@@ -113,7 +134,7 @@ pub(super) fn bounds_notice(ui: Ui, kind: WindowKind, read: Read) -> AnyView {
             ui.now_t("obs-bounds-notice"),
         )
         .trailing(primary(ui, "obs-fit-bounds", move || {
-            Msg::Obs(ObsMsg::FitBounds(kind))
+            Msg::Obs(ObsMsg::FitBounds(id.clone()))
         }))
         .css(nana_ui::runtime::view::css! { align-items: center; }),
     )

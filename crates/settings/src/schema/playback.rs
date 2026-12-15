@@ -214,16 +214,13 @@ impl SpeechSettings {
 #[serde(default)]
 pub struct TtsSettings {
     pub enabled: bool,
-    /// For characters without a voice, chat and partners; `None` is the
-    /// system default.
+    /// For characters without a voice and chat; `None` is the system default.
     pub voice: Option<String>,
     /// A multiple of the voice's own pace.
     pub rate: f32,
     pub volume: f32,
     /// Also read viewers' messages that reach the history.
     pub chat: bool,
-    /// Also read co-op partners' lines.
-    pub partners: bool,
     /// The typewriter types each word as the voice says it (by the voice's
     /// word boundaries), and on its own when the voice gives none.
     pub pace_typing: bool,
@@ -237,7 +234,6 @@ impl Default for TtsSettings {
             rate: 1.0,
             volume: 1.0,
             chat: false,
-            partners: false,
             pace_typing: false,
         }
     }

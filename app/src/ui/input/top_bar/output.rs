@@ -39,7 +39,11 @@ pub(in crate::ui::input) fn live_windows_card(ui: Ui) -> AnyView {
                     l.flex_shrink = Some(1.0);
                     st
                 })),
-                overlay_status_badge(ui, move || ui.status.output.with(|o| o.display.clone())),
+                overlay_status_badge(ui, move || {
+                    ui.status
+                        .output
+                        .with(|o| o.get(&crate::windows::OverlayId::Display).clone())
+                }),
                 spout_switch,
             ))
             .into_any(),

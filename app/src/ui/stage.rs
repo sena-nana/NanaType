@@ -6,7 +6,9 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, LazyLock};
 
 use crate::i18n::{Arg, I18n, Locale};
-use nana_ui::runtime::view::{Computed, NodeRef, Signal, computed, node_ref, signal};
+use nana_ui::runtime::view::{
+    Computed, Const, NodeRef, Signal, computed, constant, node_ref, signal,
+};
 use nanatype_core::{DisplayView, HistoryRow};
 use nanatype_model::{Document, Entrance, EntranceKind};
 use nanatype_settings::Settings;
@@ -168,11 +170,115 @@ pub struct Stage {
     /// Template ID -> owning package ID for external templates (`state.*` / `NanaCanvas`).
     pub external_template_owners: Signal<Arc<BTreeMap<String, String>>>,
     /// Fine-grained per-field reactive state signals for scripted `.vue` packages (`(package_id, key)`).
-    pub plugin_state: Signal<Arc<std::sync::Mutex<PluginStateMap>>>,
+    pub plugin_state: Const<Arc<std::sync::Mutex<PluginStateMap>>>,
     /// Fine-grained per-canvas draw buffers for scripted `.vue` packages (`(package_id, canvas_id)`).
-    pub plugin_canvases: Signal<Arc<std::sync::Mutex<PluginCanvasMap>>>,
+    pub plugin_canvases: Const<Arc<std::sync::Mutex<PluginCanvasMap>>>,
     /// Declared local commands for running scripted `.vue` packages (`package_id -> commands`).
     pub plugin_commands: Signal<Arc<BTreeMap<String, Vec<nanatype_plugins::PluginCommand>>>>,
+}
+
+/// Logical display/typewriter signals slice of [`Stage`].
+#[derive(Clone, Copy)]
+pub struct DisplayStage {
+    pub canvas: Canvas,
+    pub skin: Signal<Arc<Skin>>,
+    pub display: Signal<Arc<DisplayView>>,
+    pub track: super::dialogue::DisplayTrackState,
+    pub now: Signal<u64>,
+    pub size: Signal<[f32; 2]>,
+    pub text_area_height: Signal<f32>,
+    pub text_node: NodeRef,
+    pub text_port: NodeRef,
+    pub text_scroll: Signal<super::overflow::Scroll>,
+    pub asset_urls: Signal<Arc<HashMap<String, String>>>,
+    pub portraits: Signal<Arc<HashMap<String, String>>>,
+}
+
+/// Logical history/danmaku log signals slice of [`Stage`].
+#[derive(Clone, Copy)]
+pub struct LogStage {
+    pub canvas: Canvas,
+    pub width: Signal<f32>,
+    pub height: Signal<f32>,
+    pub now: Signal<u64>,
+    pub rows_raw: Signal<Arc<Vec<Arc<HistoryRow>>>>,
+    pub rows: Computed<Arc<Vec<Arc<HistoryRow>>>>,
+    pub search: Signal<Option<String>>,
+    pub search_field: NodeRef,
+    pub index: Computed<Arc<HashMap<u64, usize>>>,
+}
+
+/// Logical lyrics-window signals slice of [`Stage`].
+#[derive(Clone, Copy)]
+pub struct LyricsStage {
+    pub skin: Signal<Arc<Skin>>,
+    pub urls: Signal<Arc<HashMap<String, String>>>,
+    pub display: Signal<Arc<DisplayView>>,
+    pub track: super::dialogue::DisplayTrackState,
+    pub now: Signal<u64>,
+    pub size: Signal<[f32; 2]>,
+    pub text_area_height: Signal<f32>,
+    pub text_node: NodeRef,
+    pub text_port: NodeRef,
+    pub text_scroll: Signal<super::overflow::Scroll>,
+}
+
+/// Logical editor-state slice of [`Stage`].
+#[derive(Clone, Copy)]
+pub struct EditorStage {
+    pub draft: Signal<Arc<Document>>,
+    pub value: Signal<nana_ui_core::RichText>,
+    pub transaction: Signal<bool>,
+    pub composing: Signal<bool>,
+    pub sel_attrs: Signal<nana_ui::runtime::RichSelectionAttrs>,
+}
+
+/// Logical scene-binding / custom-overlay slice of [`Stage`].
+#[derive(Clone, Copy)]
+pub struct SceneStage {
+    pub custom_overlay_skins: Signal<Arc<CustomOverlaySkins>>,
+    pub custom_overlay_sizes: Signal<Arc<HashMap<String, [f32; 2]>>>,
+    pub media_scene: Signal<Arc<super::scene::MediaSceneState>>,
+    pub lyrics_scene: Signal<Arc<super::scene::LyricsSceneState>>,
+    pub partner_scene: Signal<Arc<super::scene::PartnerSceneState>>,
+    pub chat_scene: Signal<Arc<super::scene::ChatSceneState>>,
+    pub clock_scene: Signal<super::scene::ClockSceneState>,
+    pub external_templates: Signal<Arc<BTreeMap<String, TemplateSpec>>>,
+    pub external_template_owners: Signal<Arc<BTreeMap<String, String>>>,
+}
+
+/// Logical application-chrome & global reactive config slice of [`Stage`].
+#[derive(Clone, Copy)]
+pub struct ChromeStage {
+    pub locale: Signal<Locale>,
+    pub settings: Signal<Arc<Settings>>,
+    pub speaker: Signal<nanatype_model::Speaker>,
+    pub chrome_dark: Signal<bool>,
+    pub chrome_accent: Signal<nanatype_settings::ChromeAccent>,
+    pub chrome_contrast: Signal<bool>,
+    pub reduced_motion: Signal<bool>,
+    pub shader_preview: Signal<bool>,
+    pub live_preview: Computed<bool>,
+    pub layout_epoch: Signal<u64>,
+    pub shader_epoch: Signal<u64>,
+}
+
+/// Logical skin-preview slice of [`Stage`].
+#[derive(Clone, Copy)]
+pub struct PreviewStage {
+    pub skin_drafts: Signal<HashMap<String, super::preview::Draft>>,
+    pub display: Signal<Arc<DisplayView>>,
+    pub text_exit_ms: Signal<u16>,
+    pub name: Signal<String>,
+    pub playback: Signal<(u64, u64)>,
+}
+
+/// Logical plugin-runtime slice of [`Stage`].
+#[derive(Clone, Copy)]
+pub struct PluginStage {
+    pub state: Const<Arc<std::sync::Mutex<PluginStateMap>>>,
+    pub canvases: Const<Arc<std::sync::Mutex<PluginCanvasMap>>>,
+    pub commands: Signal<Arc<BTreeMap<String, Vec<nanatype_plugins::PluginCommand>>>>,
 }
 
 impl Stage {
@@ -276,9 +382,113 @@ impl Stage {
             clock_scene: signal(super::scene::ClockSceneState::now()),
             external_templates: signal(Arc::new(BTreeMap::new())),
             external_template_owners: signal(Arc::new(BTreeMap::new())),
-            plugin_state: signal(Arc::new(std::sync::Mutex::new(BTreeMap::new()))),
-            plugin_canvases: signal(Arc::new(std::sync::Mutex::new(BTreeMap::new()))),
+            plugin_state: constant(Arc::new(std::sync::Mutex::new(BTreeMap::new()))),
+            plugin_canvases: constant(Arc::new(std::sync::Mutex::new(BTreeMap::new()))),
             plugin_commands: signal(Arc::new(BTreeMap::new())),
+        }
+    }
+
+    pub const fn display_stage(&self) -> DisplayStage {
+        DisplayStage {
+            canvas: self.display_canvas,
+            skin: self.skin,
+            display: self.display,
+            track: self.track,
+            now: self.now,
+            size: self.display_size,
+            text_area_height: self.text_area_height,
+            text_node: self.text_node,
+            text_port: self.text_port,
+            text_scroll: self.text_scroll,
+            asset_urls: self.asset_urls,
+            portraits: self.portraits,
+        }
+    }
+
+    pub const fn log_stage(&self) -> LogStage {
+        LogStage {
+            canvas: self.log_canvas,
+            width: self.history_width,
+            height: self.history_height,
+            now: self.history_now,
+            rows_raw: self.history,
+            rows: self.history_rows,
+            search: self.history_search,
+            search_field: self.history_search_field,
+            index: self.history_index,
+        }
+    }
+
+    pub const fn lyrics_stage(&self) -> LyricsStage {
+        LyricsStage {
+            skin: self.lyrics_skin,
+            urls: self.lyrics_urls,
+            display: self.lyrics_display,
+            track: self.lyrics_track,
+            now: self.lyrics_now,
+            size: self.lyrics_size,
+            text_area_height: self.lyrics_text_area_height,
+            text_node: self.lyrics_text_node,
+            text_port: self.lyrics_text_port,
+            text_scroll: self.lyrics_text_scroll,
+        }
+    }
+
+    pub const fn editor_stage(&self) -> EditorStage {
+        EditorStage {
+            draft: self.draft,
+            value: self.editor_value,
+            transaction: self.editor_transaction,
+            composing: self.composing,
+            sel_attrs: self.sel_attrs,
+        }
+    }
+
+    pub const fn scene_stage(&self) -> SceneStage {
+        SceneStage {
+            custom_overlay_skins: self.custom_overlay_skins,
+            custom_overlay_sizes: self.custom_overlay_sizes,
+            media_scene: self.media_scene,
+            lyrics_scene: self.lyrics_scene,
+            partner_scene: self.partner_scene,
+            chat_scene: self.chat_scene,
+            clock_scene: self.clock_scene,
+            external_templates: self.external_templates,
+            external_template_owners: self.external_template_owners,
+        }
+    }
+
+    pub const fn chrome_stage(&self) -> ChromeStage {
+        ChromeStage {
+            locale: self.locale,
+            settings: self.settings,
+            speaker: self.speaker,
+            chrome_dark: self.chrome_dark,
+            chrome_accent: self.chrome_accent,
+            chrome_contrast: self.chrome_contrast,
+            reduced_motion: self.reduced_motion,
+            shader_preview: self.shader_preview,
+            live_preview: self.live_preview,
+            layout_epoch: self.layout_epoch,
+            shader_epoch: self.shader_epoch,
+        }
+    }
+
+    pub const fn preview_stage(&self) -> PreviewStage {
+        PreviewStage {
+            skin_drafts: self.skin_drafts,
+            display: self.preview_display,
+            text_exit_ms: self.preview_text_exit_ms,
+            name: self.preview_name,
+            playback: self.preview_playback,
+        }
+    }
+
+    pub const fn plugin_stage(&self) -> PluginStage {
+        PluginStage {
+            state: self.plugin_state,
+            canvases: self.plugin_canvases,
+            commands: self.plugin_commands,
         }
     }
 
@@ -378,7 +588,7 @@ impl Stage {
         package: &str,
         key: &str,
     ) -> Signal<super::scene::BindingValue> {
-        self.plugin_state.with_untracked(|map| {
+        self.plugin_state.with(|map| {
             let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
             *guard
                 .entry((package.to_owned(), key.to_owned()))
@@ -392,17 +602,17 @@ impl Stage {
         sig.set_if_changed(value);
     }
 
-    /// Reset all reactive `state.*` fields belonging to `package` back to `BindingValue::None`.
+    /// Reset and prune all reactive `state.*` entries belonging to `package`.
     pub fn clear_plugin_state(&self, package: &str) {
-        let signals: Vec<Signal<super::scene::BindingValue>> =
-            self.plugin_state.with_untracked(|map| {
-                let guard = map.lock().unwrap_or_else(|e| e.into_inner());
-                guard
-                    .iter()
-                    .filter(|((pkg, _), _)| pkg == package)
-                    .map(|(_, sig)| *sig)
-                    .collect()
-            });
+        let signals: Vec<Signal<super::scene::BindingValue>> = self.plugin_state.with(|map| {
+            let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
+            let keys: Vec<(String, String)> = guard
+                .keys()
+                .filter(|(pkg, _)| pkg == package)
+                .cloned()
+                .collect();
+            keys.into_iter().filter_map(|k| guard.remove(&k)).collect()
+        });
         for sig in signals {
             sig.set_if_changed(super::scene::BindingValue::None);
         }
@@ -414,7 +624,7 @@ impl Stage {
         package: &str,
         canvas_id: &str,
     ) -> Signal<Arc<nanatype_plugins::CanvasBuffer>> {
-        self.plugin_canvases.with_untracked(|map| {
+        self.plugin_canvases.with(|map| {
             let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
             *guard
                 .entry((package.to_owned(), canvas_id.to_owned()))
@@ -435,15 +645,21 @@ impl Stage {
         sig.set_if_changed(Arc::new(buffer));
     }
 
-    /// Clear all `NanaCanvas` draw command buffers belonging to `package`.
+    /// Reset and prune all `NanaCanvas` draw command buffers belonging to `package`.
     pub fn clear_plugin_canvases(&self, package: &str) {
         let entries: Vec<(String, Signal<Arc<nanatype_plugins::CanvasBuffer>>)> =
-            self.plugin_canvases.with_untracked(|map| {
-                let guard = map.lock().unwrap_or_else(|e| e.into_inner());
-                guard
-                    .iter()
-                    .filter(|((pkg, _), _)| pkg == package)
-                    .map(|((_, id), sig)| (id.clone(), *sig))
+            self.plugin_canvases.with(|map| {
+                let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
+                let keys: Vec<(String, String)> = guard
+                    .keys()
+                    .filter(|(pkg, _)| pkg == package)
+                    .cloned()
+                    .collect();
+                keys.into_iter()
+                    .filter_map(|k| {
+                        let sig = guard.remove(&k)?;
+                        Some((k.1, sig))
+                    })
                     .collect()
             });
         for (id, sig) in entries {

@@ -82,22 +82,37 @@ fn echo_removal_cannot_delete_local_typewriter_rows() {
     type_and_send(&mut core, "local", 0);
     let local = core.history().back().unwrap().key;
     core.handle(
-        Cmd::External(nanatype_model::HistoryItem {
-            source: nanatype_model::SourceId("blivechat".into()),
-            kind: nanatype_model::SourceKind::Chat,
-            line: None,
-            author: "viewer".into(),
-            avatar: None,
-            doc: Document::plain("echo"),
-            at: 0,
-            uid: Some("7".into()),
-            reply: None,
-            event: None,
-        }),
+        Cmd::External(ExternalItem::with_meta(
+            nanatype_model::HistoryItem {
+                source: nanatype_model::SourceId("blivechat".into()),
+                kind: nanatype_model::SourceKind::Chat,
+                line: None,
+                author: "viewer".into(),
+                avatar: None,
+                doc: Document::plain("echo"),
+                at: 0,
+                uid: Some("7".into()),
+                reply: None,
+                event: None,
+            },
+            ExternalMessageMeta {
+                source: nanatype_model::SourceId("blivechat".into()),
+                room: String::new(),
+                id: "m1".into(),
+                kind: ExternalMessageKind::Text,
+            },
+        )),
         1,
     );
-    let external = core.history().back().unwrap().key;
-    core.handle(Cmd::RemoveHistoryRows(vec![local, external]), 2);
+    core.handle(
+        Cmd::DeleteExternal(ExternalDelete {
+            source: nanatype_model::SourceId("blivechat".into()),
+            room: None,
+            scope: ExternalDeleteScope::Any,
+            ids: vec!["m1".into()],
+        }),
+        2,
+    );
     assert_eq!(core.history().len(), 1);
     assert_eq!(core.history()[0].key, local);
 }
@@ -356,7 +371,7 @@ fn mirror_mode_shows_the_pending_reply_while_typing() {
 fn chat_rows_join_the_history_with_their_uid() {
     let mut core = core_with(|_| {});
     let fx = core.handle(
-        Cmd::External(nanatype_model::HistoryItem {
+        Cmd::External(ExternalItem::bare(nanatype_model::HistoryItem {
             source: nanatype_model::SourceId("blivechat".into()),
             kind: nanatype_model::SourceKind::Chat,
             line: None,
@@ -367,7 +382,7 @@ fn chat_rows_join_the_history_with_their_uid() {
             uid: Some("42".into()),
             reply: None,
             event: None,
-        }),
+        })),
         0,
     );
     assert!(fx.history_changed);
@@ -1381,7 +1396,18 @@ fn separate_danmaku_routes_external_rows_and_isolates_max_items() {
     type_and_send(&mut core, "host-1", 0);
     type_and_send(&mut core, "host-2", 1);
     for i in 0..8 {
-        let fx = core.handle(Cmd::External(chat_item(&format!("chat-{i}"), i)), 10 + i);
+        let fx = core.handle(
+            Cmd::External(ExternalItem::with_meta(
+                chat_item(&format!("chat-{i}"), i),
+                ExternalMessageMeta {
+                    source: nanatype_model::SourceId("blivechat".into()),
+                    room: String::new(),
+                    id: format!("id-{i}"),
+                    kind: ExternalMessageKind::Text,
+                },
+            )),
+            10 + i,
+        );
         assert!(!fx.history_changed);
         assert!(fx.danmaku_changed);
     }
@@ -1399,9 +1425,16 @@ fn separate_danmaku_routes_external_rows_and_isolates_max_items() {
     assert_eq!(history_texts, ["host-1", "host-2"]);
     assert_eq!(danmaku_texts, ["chat-5", "chat-6", "chat-7"]);
 
-    // Echo removal works on danmaku rows, and ClearDanmaku clears only danmaku.
-    let drop_key = core.danmaku()[1].key;
-    let fx = core.handle(Cmd::RemoveHistoryRows(vec![drop_key]), 30);
+    // Echo/mod removal works on danmaku rows, and ClearDanmaku clears only danmaku.
+    let fx = core.handle(
+        Cmd::DeleteExternal(ExternalDelete {
+            source: nanatype_model::SourceId("blivechat".into()),
+            room: None,
+            scope: ExternalDeleteScope::Any,
+            ids: vec!["id-6".into()],
+        }),
+        30,
+    );
     assert!(!fx.history_changed);
     assert!(fx.danmaku_changed);
     let danmaku_texts: Vec<_> = core
@@ -1426,7 +1459,7 @@ fn toggling_separate_danmaku_migrates_rows_and_preserves_keys() {
     let mut core = Core::from_settings(&settings, &skin());
 
     type_and_send(&mut core, "host-1", 0);
-    core.handle(Cmd::External(chat_item("chat-1", 1)), 1);
+    core.handle(Cmd::External(ExternalItem::bare(chat_item("chat-1", 1))), 1);
     let chat_key = core.history().back().unwrap().key;
     type_and_send(&mut core, "host-2", 2);
 
@@ -1628,63 +1661,148 @@ fn mirror_slice_reuse_preserves_reveal_and_typing_cues_in_normal_and_scramble_mo
 }
 
 #[test]
-fn external_row_lifecycle_events_track_pushes_evictions_clears_and_reconfigure() {
+fn external_feed_index_stays_bounded_at_cap_and_handles_clears_scopes_and_duplicates() {
     let mut settings = Settings::default();
     settings.history.sync = HistorySync::OnSubmit;
-    settings.history.max_items = 3;
+    settings.history.max_items = 200;
     settings.history.chat.separate = true;
     let mut core = Core::from_settings(&settings, &skin());
 
-    // Local line is never emitted as pushed_external or retired.
     let local_fx = type_and_send(&mut core, "host", 0);
-    assert!(local_fx.pushed_external_rows.is_empty());
-    assert!(local_fx.retired_rows.is_empty());
+    assert!(local_fx.history_changed);
+    let local_key = core.history()[0].key;
+    assert_eq!(core.feed().index_lens(), (0, 0));
 
-    // Push 4 external rows with cap 3 -> 4th evicts 1st.
-    let fx1 = core.handle(Cmd::External(chat_item("c1", 1)), 1);
-    let k1 = fx1.pushed_external_rows[0];
-    assert!(fx1.retired_rows.is_empty());
-
-    let fx2 = core.handle(
-        Cmd::ExternalBatch(vec![
-            chat_item("c2", 2),
-            chat_item("c3", 3),
-            chat_item("c4", 4),
-        ]),
-        2,
-    );
-    assert_eq!(fx2.pushed_external_rows.len(), 3);
-    let [k2, k3, k4] = fx2.pushed_external_rows[..] else {
-        panic!("expected 3 pushed keys");
+    let entry = |source: &str, room: &str, id: &str, kind: ExternalMessageKind, text: &str, at| {
+        ExternalItem::with_meta(
+            nanatype_model::HistoryItem {
+                source: nanatype_model::SourceId(source.into()),
+                kind: nanatype_model::SourceKind::Chat,
+                line: None,
+                author: "viewer".into(),
+                avatar: None,
+                doc: Document::plain(text),
+                at,
+                uid: None,
+                reply: None,
+                event: None,
+            },
+            ExternalMessageMeta {
+                source: nanatype_model::SourceId(source.into()),
+                room: room.into(),
+                id: id.into(),
+                kind,
+            },
+        )
     };
-    assert_eq!(fx2.retired_rows, vec![k1]);
-    assert_eq!(core.danmaku().len(), 3);
 
-    // Untouched rows remain pointer-identical Arc<HistoryRow>.
-    let ptr_k3 = Arc::as_ptr(&core.danmaku()[1]);
-    let fx_remove = core.handle(Cmd::RemoveHistoryRows(vec![k2]), 3);
-    assert_eq!(fx_remove.retired_rows, vec![k2]);
-    assert_eq!(Arc::as_ptr(&core.danmaku()[0]), ptr_k3);
+    // Push 1,000 external messages -> index stays bounded at cap (200).
+    for i in 1..=1_000u64 {
+        core.handle(
+            Cmd::External(entry(
+                "blivechat",
+                "",
+                &format!("ext-{i}"),
+                ExternalMessageKind::Text,
+                "danmaku",
+                i,
+            )),
+            i,
+        );
+    }
+    assert_eq!(core.history().len(), 1);
+    assert_eq!(core.danmaku().len(), 200);
+    assert_eq!(core.feed().index_lens(), (200, 200));
 
-    // Shrinking cap emits retired_rows.
+    // ClearDanmaku drops index to zero while keeping local anchor.
+    let fx_clear = core.handle(Cmd::ClearDanmaku, 1_001);
+    assert!(fx_clear.danmaku_changed);
+    assert_eq!(core.feed().index_lens(), (0, 0));
+    assert_eq!(core.history().len(), 1);
+
+    // Duplicate IDs across eviction: evicting old row preserves newer mapping.
+    core.handle(
+        Cmd::ExternalBatch(vec![
+            entry("twitch", "r", "dup", ExternalMessageKind::Text, "first", 1),
+            entry("twitch", "r", "dup", ExternalMessageKind::Text, "second", 2),
+        ]),
+        1_002,
+    );
+    let k_old = core.danmaku()[0].key;
+    let k_new = core.danmaku()[1].key;
+    assert_eq!(core.feed().index_lens(), (2, 1));
+
     settings.history.max_items = 1;
-    let fx_shrink = core.handle(Cmd::SetConfig(Box::new(CoreConfig::from(&settings))), 4);
-    assert_eq!(fx_shrink.retired_rows, vec![k3]);
-    assert_eq!(core.danmaku().len(), 1);
-    assert_eq!(core.danmaku()[0].key, k4);
+    core.handle(Cmd::SetConfig(Box::new(CoreConfig::from(&settings))), 1_003);
+    assert!(!core.feed().contains_row_index(k_old));
+    assert!(core.feed().contains_row_index(k_new));
 
-    // ClearDanmaku retires remaining external row.
-    let fx_clear_dm = core.handle(Cmd::ClearDanmaku, 5);
-    assert_eq!(fx_clear_dm.retired_rows, vec![k4]);
-    assert!(core.danmaku().is_empty());
-
-    // Mixed mode: ClearHistory retires external rows but not local ones (already skipped in retired_rows).
+    // Switch to mixed mode and test room + scope isolation.
     settings.history.chat.separate = false;
-    settings.history.max_items = 5;
-    core.handle(Cmd::SetConfig(Box::new(CoreConfig::from(&settings))), 6);
-    let fx_mixed = core.handle(Cmd::External(chat_item("c5", 7)), 7);
-    let k5 = fx_mixed.pushed_external_rows[0];
-    let fx_clear_hist = core.handle(Cmd::ClearHistory, 8);
-    assert_eq!(fx_clear_hist.retired_rows, vec![k5]);
-    assert!(core.history().is_empty());
+    settings.history.max_items = 50;
+    core.handle(Cmd::SetConfig(Box::new(CoreConfig::from(&settings))), 1_004);
+    core.handle(
+        Cmd::ExternalBatch(vec![
+            entry(
+                "twitch",
+                "other_room",
+                "dup",
+                ExternalMessageKind::Text,
+                "keep-room",
+                3,
+            ),
+            entry(
+                "blivechat",
+                "",
+                "sc-1",
+                ExternalMessageKind::SuperChat,
+                "sc",
+                4,
+            ),
+            entry(
+                "blivechat",
+                "",
+                "sc-1",
+                ExternalMessageKind::Text,
+                "text-same-id",
+                5,
+            ),
+        ]),
+        1_005,
+    );
+
+    // Delete only twitch room "r" id "dup": keeps "other_room".
+    let fx_del_room = core.handle(
+        Cmd::DeleteExternal(ExternalDelete {
+            source: nanatype_model::SourceId("twitch".into()),
+            room: Some("r".into()),
+            scope: ExternalDeleteScope::Any,
+            ids: vec!["dup".into()],
+        }),
+        1_006,
+    );
+    assert!(fx_del_room.history_changed);
+    assert!(!core.feed().contains_row_index(k_new));
+
+    // Delete only SuperChat "sc-1": keeps normal text with id "sc-1".
+    core.handle(
+        Cmd::DeleteExternal(ExternalDelete {
+            source: nanatype_model::SourceId("blivechat".into()),
+            room: None,
+            scope: ExternalDeleteScope::SuperChatOnly,
+            ids: vec!["sc-1".into()],
+        }),
+        1_007,
+    );
+    let texts: Vec<_> = core
+        .history()
+        .iter()
+        .map(|r| r.doc().plain_text())
+        .collect();
+    assert_eq!(texts, ["host", "keep-room", "text-same-id"]);
+    assert_eq!(core.history()[0].key, local_key);
+
+    // ClearHistory retires all remaining external mappings.
+    core.handle(Cmd::ClearHistory, 1_008);
+    assert_eq!(core.feed().index_lens(), (0, 0));
 }
