@@ -11,6 +11,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+use std::sync::Arc;
 
 use nanatype_model::Rgba8;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -623,6 +624,63 @@ impl Default for SkinKitConfig {
     }
 }
 
+/// Source of an imported Skin Kit component before local `[components.*]` overrides.
+#[derive(Debug, Clone, PartialEq)]
+pub enum KitImportSource {
+    /// Derived dynamically from the skin's own `resolved_design_system`.
+    Base,
+    /// Imported from an external skin (`import_from = "<skin_id>"`).
+    External(Box<KitComponentStyle>),
+}
+
+/// Parsed Skin Kit overlay specification (`[skin.kit]` imports + explicit
+/// `[components.*]` overrides) retained on [`Skin`] so [`crate::finalize_skin`]
+/// can recompute `provided_components` whenever `resolved_design_system` or
+/// component params change.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SkinKitOverlay {
+    pub imports: BTreeMap<KitComponent, KitImportSource>,
+    pub overrides: BTreeMap<KitComponent, Table>,
+}
+
+impl SkinKitOverlay {
+    pub fn is_empty(&self) -> bool {
+        self.imports.is_empty() && self.overrides.is_empty()
+    }
+
+    pub fn resolve(
+        &self,
+        effective_ds: &DesignSystem,
+    ) -> (
+        BTreeMap<KitComponent, KitComponentStyle>,
+        BTreeMap<KitComponent, KitComponentStyle>,
+    ) {
+        let mut provided = BTreeMap::new();
+        for (&comp, source) in &self.imports {
+            let style = match source {
+                KitImportSource::Base => resolve_base_kit_component(effective_ds, comp),
+                KitImportSource::External(style) => (**style).clone(),
+            };
+            provided.insert(comp, style);
+        }
+        let mut resolved_overrides = BTreeMap::new();
+        for (&comp, comp_tbl) in &self.overrides {
+            let base_style = provided
+                .get(&comp)
+                .cloned()
+                .unwrap_or_else(|| resolve_base_kit_component(effective_ds, comp));
+            if let Ok(Value::Table(mut merged_tbl)) = Value::try_from(&base_style) {
+                deep_merge(&mut merged_tbl, comp_tbl);
+                if let Ok(style) = Value::Table(merged_tbl).try_into::<KitComponentStyle>() {
+                    provided.insert(comp, style.clone());
+                    resolved_overrides.insert(comp, style);
+                }
+            }
+        }
+        (provided, resolved_overrides)
+    }
+}
+
 /// Result of strict Skin Kit compatibility verification between a [`Skin`] and a template.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SkinTemplateCompat {
@@ -633,34 +691,52 @@ pub struct SkinTemplateCompat {
     pub reasons: Vec<String>,
 }
 
-fn standard_variants_for(component: KitComponent) -> BTreeMap<String, KitVariantPatch> {
-    let mut map = BTreeMap::new();
-    map.insert(
-        KitVariant::Default.as_str().into(),
-        KitVariantPatch::default(),
-    );
-    map.insert(
-        KitVariant::Muted.as_str().into(),
-        if component == KitComponent::NanaProgress {
-            KitVariantPatch {
-                heading_color: Some(ThemeColor::TextMuted),
-                body_color: Some(ThemeColor::TextMuted),
-                meta_color: Some(ThemeColor::TextMuted),
-                ..KitVariantPatch::default()
+pub const fn density_padding_scale(density: KitDensity) -> f32 {
+    match density {
+        KitDensity::Compact => 0.75,
+        KitDensity::Normal => 1.0,
+        KitDensity::Roomy => 1.25,
+    }
+}
+
+pub const fn density_spacing_scale(density: KitDensity) -> f32 {
+    match density {
+        KitDensity::Compact => 0.75,
+        KitDensity::Normal => 1.0,
+        KitDensity::Roomy => 1.25,
+    }
+}
+
+pub fn standard_density_patch(density: KitDensity) -> KitDensityPatch {
+    KitDensityPatch {
+        padding_scale: Some(density_padding_scale(density)),
+        spacing_scale: Some(density_spacing_scale(density)),
+        ..KitDensityPatch::default()
+    }
+}
+
+pub fn standard_variant_patch(component: KitComponent, variant: KitVariant) -> KitVariantPatch {
+    match variant {
+        KitVariant::Default => KitVariantPatch::default(),
+        KitVariant::Muted => {
+            if component == KitComponent::NanaProgress {
+                KitVariantPatch {
+                    heading_color: Some(ThemeColor::TextMuted),
+                    body_color: Some(ThemeColor::TextMuted),
+                    meta_color: Some(ThemeColor::TextMuted),
+                    ..KitVariantPatch::default()
+                }
+            } else {
+                KitVariantPatch {
+                    color: Some(ThemeColor::SurfaceSubtle),
+                    heading_color: Some(ThemeColor::TextMuted),
+                    body_color: Some(ThemeColor::TextMuted),
+                    meta_color: Some(ThemeColor::TextMuted),
+                    ..KitVariantPatch::default()
+                }
             }
-        } else {
-            KitVariantPatch {
-                color: Some(ThemeColor::SurfaceSubtle),
-                heading_color: Some(ThemeColor::TextMuted),
-                body_color: Some(ThemeColor::TextMuted),
-                meta_color: Some(ThemeColor::TextMuted),
-                ..KitVariantPatch::default()
-            }
-        },
-    );
-    map.insert(
-        KitVariant::Accent.as_str().into(),
-        match component {
+        }
+        KitVariant::Accent => match component {
             KitComponent::NanaBadge => KitVariantPatch {
                 color: Some(ThemeColor::Legacy(ColorRole::Accent)),
                 border_color: Some(ThemeColor::Legacy(ColorRole::Accent)),
@@ -676,10 +752,7 @@ fn standard_variants_for(component: KitComponent) -> BTreeMap<String, KitVariant
                 ..KitVariantPatch::default()
             },
         },
-    );
-    map.insert(
-        KitVariant::Warning.as_str().into(),
-        match component {
+        KitVariant::Warning => match component {
             KitComponent::NanaBadge => KitVariantPatch {
                 color: Some(ThemeColor::Warning),
                 border_color: Some(ThemeColor::Warning),
@@ -696,10 +769,7 @@ fn standard_variants_for(component: KitComponent) -> BTreeMap<String, KitVariant
                 ..KitVariantPatch::default()
             },
         },
-    );
-    map.insert(
-        KitVariant::Danger.as_str().into(),
-        match component {
+        KitVariant::Danger => match component {
             KitComponent::NanaBadge => KitVariantPatch {
                 color: Some(ThemeColor::Danger),
                 border_color: Some(ThemeColor::Danger),
@@ -716,53 +786,41 @@ fn standard_variants_for(component: KitComponent) -> BTreeMap<String, KitVariant
                 ..KitVariantPatch::default()
             },
         },
-    );
-    map.insert(
-        KitVariant::Subtle.as_str().into(),
-        if component == KitComponent::NanaProgress {
-            KitVariantPatch {
-                opacity: Some(0.92),
-                ..KitVariantPatch::default()
+        KitVariant::Subtle => {
+            if component == KitComponent::NanaProgress {
+                KitVariantPatch {
+                    opacity: Some(0.92),
+                    ..KitVariantPatch::default()
+                }
+            } else {
+                KitVariantPatch {
+                    color: Some(ThemeColor::SurfaceSubtle),
+                    border_width: Some(0.0),
+                    opacity: Some(0.92),
+                    ..KitVariantPatch::default()
+                }
             }
-        } else {
-            KitVariantPatch {
-                color: Some(ThemeColor::SurfaceSubtle),
-                border_width: Some(0.0),
-                opacity: Some(0.92),
-                ..KitVariantPatch::default()
-            }
-        },
-    );
-    map
+        }
+    }
+}
+
+fn standard_variants_for(component: KitComponent) -> BTreeMap<String, KitVariantPatch> {
+    KitVariant::ALL
+        .into_iter()
+        .map(|variant| {
+            (
+                variant.as_str().into(),
+                standard_variant_patch(component, variant),
+            )
+        })
+        .collect()
 }
 
 fn standard_densities() -> BTreeMap<KitDensity, KitDensityPatch> {
-    let mut map = BTreeMap::new();
-    map.insert(
-        KitDensity::Compact,
-        KitDensityPatch {
-            padding_scale: Some(0.75),
-            spacing_scale: Some(0.75),
-            ..KitDensityPatch::default()
-        },
-    );
-    map.insert(
-        KitDensity::Normal,
-        KitDensityPatch {
-            padding_scale: Some(1.0),
-            spacing_scale: Some(1.0),
-            ..KitDensityPatch::default()
-        },
-    );
-    map.insert(
-        KitDensity::Roomy,
-        KitDensityPatch {
-            padding_scale: Some(1.25),
-            spacing_scale: Some(1.25),
-            ..KitDensityPatch::default()
-        },
-    );
-    map
+    KitDensity::ALL
+        .into_iter()
+        .map(|density| (density, standard_density_patch(density)))
+        .collect()
 }
 
 /// Derive a canonical base-kit [`KitComponentStyle`] for `component` from `ds`.
@@ -1225,6 +1283,7 @@ pub(crate) fn resolve_skin_kit_for_load(
     }
 
     let mut provided = BTreeMap::new();
+    let mut overlay = SkinKitOverlay::default();
 
     // 1. Replay ancestor layers (excluding `chain[0]` which is the skin itself) from root down
     //    so inherited `[skin.kit].import` declarations are preserved even if a child overrides
@@ -1237,6 +1296,7 @@ pub(crate) fn resolve_skin_kit_for_load(
                 resolver,
                 &mut visited,
                 &mut provided,
+                Some(&mut overlay.imports),
                 out,
                 false,
             );
@@ -1264,6 +1324,7 @@ pub(crate) fn resolve_skin_kit_for_load(
             resolver,
             &mut visited,
             &mut provided,
+            Some(&mut overlay.imports),
             out,
             overwrite_with_source,
         );
@@ -1288,6 +1349,7 @@ pub(crate) fn resolve_skin_kit_for_load(
             Ok(style) => {
                 provided.insert(component, style.clone());
                 resolved_overrides.insert(component, style);
+                overlay.overrides.insert(component, comp_tbl);
             }
             Err(e) => {
                 out.push(SkinDiagnostic::error(
@@ -1299,8 +1361,9 @@ pub(crate) fn resolve_skin_kit_for_load(
     }
 
     skin.skin_kit = skin_kit;
+    skin.kit_overlay = overlay;
     skin.components = resolved_overrides;
-    skin.provided_components = provided;
+    skin.provided_components = Arc::new(provided);
 }
 
 fn parse_skin_kit_lenient(table: &Table) -> Option<SkinKitConfig> {
@@ -1308,12 +1371,14 @@ fn parse_skin_kit_lenient(table: &Table) -> Option<SkinKitConfig> {
     kit_val.clone().try_into::<SkinKitConfig>().ok()
 }
 
+#[allow(clippy::too_many_arguments)]
 fn resolve_imports_into(
     cfg: &SkinKitConfig,
     effective_ds: &DesignSystem,
     resolver: &dyn BaseResolver,
     visited: &mut BTreeSet<String>,
     provided: &mut BTreeMap<KitComponent, KitComponentStyle>,
+    mut import_sources: Option<&mut BTreeMap<KitComponent, KitImportSource>>,
     out: &mut Vec<SkinDiagnostic>,
     overwrite_existing: bool,
 ) {
@@ -1335,6 +1400,9 @@ fn resolve_imports_into(
         for &comp in &cfg.import {
             if overwrite_existing || !provided.contains_key(&comp) {
                 provided.insert(comp, resolve_base_kit_component(effective_ds, comp));
+                if let Some(sources) = import_sources.as_deref_mut() {
+                    sources.insert(comp, KitImportSource::Base);
+                }
             }
         }
         return;
@@ -1348,6 +1416,9 @@ fn resolve_imports_into(
         if let Some(style) = source_components.get(&comp) {
             if overwrite_existing || !provided.contains_key(&comp) {
                 provided.insert(comp, style.clone());
+                if let Some(sources) = import_sources.as_deref_mut() {
+                    sources.insert(comp, KitImportSource::External(Box::new(style.clone())));
+                }
             }
         } else {
             out.push(SkinDiagnostic::error(
@@ -1430,11 +1501,20 @@ fn resolve_external_skin_components(
     let mut result = BTreeMap::new();
     for ancestor in chain.iter().skip(1).rev() {
         if let Some(anc_cfg) = parse_skin_kit_lenient(ancestor) {
-            resolve_imports_into(&anc_cfg, &ds, resolver, visited, &mut result, out, false);
+            resolve_imports_into(
+                &anc_cfg,
+                &ds,
+                resolver,
+                visited,
+                &mut result,
+                None,
+                out,
+                false,
+            );
         }
     }
     if let Some(cfg) = &cfg {
-        resolve_imports_into(cfg, &ds, resolver, visited, &mut result, out, true);
+        resolve_imports_into(cfg, &ds, resolver, visited, &mut result, None, out, true);
     }
     for (comp, comp_tbl) in explicit_comps {
         let base_style = result
@@ -1690,10 +1770,18 @@ mod tests {
         assert!(alert.surface.padding[0] >= alert.surface.padding[1]);
     }
 
+    fn skin_files(id: &str, skin_toml: &'static [u8]) -> MemoryFiles {
+        let pkg = format!(
+            "format = 1\nschema = 4\nid = \"{id}\"\nversion = \"1.0.0\"\ncapabilities = [\"skin\"]\n"
+        );
+        let pkg_bytes: &'static [u8] = Box::leak(pkg.into_bytes().into_boxed_slice());
+        MemoryFiles::new(&[("package.toml", pkg_bytes), ("skin.toml", skin_toml)])
+    }
+
     #[test]
     fn skin_kit_explicit_imports_never_silently_populate_missing_components() {
-        let files = MemoryFiles::new(&[(
-            "skin.toml",
+        let files = skin_files(
+            "user.kit_partial",
             br#"
 [meta]
 schema = 4
@@ -1707,7 +1795,7 @@ import = ["nana_card", "nana_badge"]
 [components.nana_card.surface]
 radius = 22
 "#,
-        )]);
+        );
         let loaded = load(Arc::new(files), SkinOrigin::Builtin, &(), "0.1.0").unwrap();
         assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
         let skin = &loaded.skin;
@@ -1755,15 +1843,15 @@ radius = 22
 
     #[test]
     fn skin_without_kit_config_loads_empty_provided_components_and_fails_strict_compat() {
-        let files = MemoryFiles::new(&[(
-            "skin.toml",
+        let files = skin_files(
+            "user.no_kit",
             br#"
 [meta]
 schema = 4
 id = "user.no_kit"
 version = "1.0.0"
 "#,
-        )]);
+        );
         let loaded = load(Arc::new(files), SkinOrigin::Builtin, &(), "0.1.0").unwrap();
         assert!(loaded.skin.skin_kit.is_none());
         assert!(loaded.skin.provided_components.is_empty());
@@ -1776,8 +1864,8 @@ version = "1.0.0"
 
     #[test]
     fn skin_kit_rejects_bad_version_and_unknown_component() {
-        let bad_ver = MemoryFiles::new(&[(
-            "skin.toml",
+        let bad_ver = skin_files(
+            "user.bad_kit_ver",
             br#"
 [meta]
 schema = 4
@@ -1788,12 +1876,12 @@ version = "1.0.0"
 version = 2
 import = ["nana_card"]
 "#,
-        )]);
+        );
         let errs = load(Arc::new(bad_ver), SkinOrigin::Builtin, &(), "0.1.0").unwrap_err();
         assert!(errs.iter().any(|d| d.field == "skin.kit.version"));
 
-        let bad_comp = MemoryFiles::new(&[(
-            "skin.toml",
+        let bad_comp = skin_files(
+            "user.bad_comp",
             br#"
 [meta]
 schema = 4
@@ -1802,7 +1890,7 @@ version = "1.0.0"
 
 [components.nana_unknown]
 "#,
-        )]);
+        );
         let errs = load(Arc::new(bad_comp), SkinOrigin::Builtin, &(), "0.1.0").unwrap_err();
         assert!(errs.iter().any(|d| d.field == "components.nana_unknown"));
     }
@@ -1820,7 +1908,7 @@ version = "1.0.0"
                 import_from: None,
                 import: vec![KitComponent::NanaCard],
             }),
-            provided_components,
+            provided_components: Arc::new(provided_components),
             ..Skin::default()
         };
         let compat = check_skin_template_compat(&skin, &[KitComponent::NanaCard]);
@@ -1863,14 +1951,14 @@ version = 1
 import = ["nana_badge"]
 "#;
         let parent_files: Arc<dyn crate::SkinFiles> =
-            Arc::new(MemoryFiles::new(&[("skin.toml", parent_toml.as_bytes())]));
+            Arc::new(skin_files("user.parent_kit", parent_toml.as_bytes()));
         let parent_tbl: Table = parent_toml.parse().unwrap();
         let resolver = MapResolver(BTreeMap::from([(
             "user.parent_kit".into(),
             (parent_tbl, parent_files),
         )]));
 
-        let child_files = Arc::new(MemoryFiles::new(&[("skin.toml", child_toml.as_bytes())]));
+        let child_files = Arc::new(skin_files("user.child_kit", child_toml.as_bytes()));
         let loaded = load(child_files, SkinOrigin::Builtin, &resolver, "0.1.0").unwrap();
         let skin = &loaded.skin;
 
@@ -1933,7 +2021,7 @@ import_from = "user.source_kit"
 import = ["nana_card"]
 "#;
         let source_files: Arc<dyn crate::SkinFiles> =
-            Arc::new(MemoryFiles::new(&[("skin.toml", source_toml.as_bytes())]));
+            Arc::new(skin_files("user.source_kit", source_toml.as_bytes()));
         let source_tbl: Table = source_toml.parse().unwrap();
         let resolver = MapResolver(BTreeMap::from([(
             "user.source_kit".into(),
@@ -1941,7 +2029,7 @@ import = ["nana_card"]
         )]));
 
         let loaded = load(
-            Arc::new(MemoryFiles::new(&[("skin.toml", ok_toml.as_bytes())])),
+            Arc::new(skin_files("user.consumer_ok", ok_toml.as_bytes())),
             SkinOrigin::Builtin,
             &resolver,
             "0.1.0",
@@ -1955,7 +2043,7 @@ import = ["nana_card"]
         );
 
         let errs = load(
-            Arc::new(MemoryFiles::new(&[("skin.toml", missing_toml.as_bytes())])),
+            Arc::new(skin_files("user.consumer_missing", missing_toml.as_bytes())),
             SkinOrigin::Builtin,
             &resolver,
             "0.1.0",
@@ -2028,5 +2116,22 @@ import = ["nana_card"]
         missing_opt.get_mut("mode").unwrap().options.pop();
         let err = validate_override_params(&base, &missing_opt).unwrap_err();
         assert!(err.iter().any(|e| e.contains("full")));
+    }
+
+    #[test]
+    fn finalize_skin_recomputes_provided_components_from_design_system() {
+        let reg = crate::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        let mut skin = (*reg.load("nanatype.halo").unwrap().skin).clone();
+        let new_accent = Rgba8::rgb(12, 198, 134);
+        skin.design_system.as_mut().unwrap().palette.accent = new_accent;
+        crate::finalize_skin(&mut skin);
+
+        let ds_resolved = skin.effective_design_system();
+        assert_eq!(ds_resolved.palette.accent, new_accent);
+        let badge = skin
+            .provided_components
+            .get(&KitComponent::NanaBadge)
+            .expect("halo provides NanaBadge");
+        assert_eq!(badge, &skin.components[&KitComponent::NanaBadge]);
     }
 }

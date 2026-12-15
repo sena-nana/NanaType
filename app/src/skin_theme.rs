@@ -766,4 +766,46 @@ mod tests {
         let off = personalized(&skin, &settings, "test");
         assert_eq!(off.dialogue.overflow, nanatype_model::Overflow::Page);
     }
+
+    #[test]
+    fn override_and_profile_design_system_refresh_provided_components() {
+        let reg = SkinRegistry::new(None, "test");
+        let base = reg.load("nanatype.halo").unwrap().skin;
+        let base_pill_pad = base.provided_components[&nanatype_theme::KitComponent::NanaBadge]
+            .surface
+            .padding;
+
+        let mut settings = nanatype_settings::Settings::default();
+        let override_accent = nanatype_model::Rgba8::rgb(255, 64, 128);
+        settings.skin.overrides.accent = Some(override_accent);
+        let (over, diags) = personalized_with_diagnostics(&base, &settings, "nanatype.halo");
+        assert!(diags.is_empty(), "{diags:?}");
+        assert_eq!(
+            over.effective_design_system().palette.accent,
+            override_accent
+        );
+        assert_eq!(
+            over.provided_components[&nanatype_theme::KitComponent::NanaCard].surface,
+            over.effective_design_system().surfaces.card
+        );
+
+        let mut prof = nanatype_settings::SkinPersonalization::default();
+        prof.display.text_size = Some(21.0);
+        settings
+            .skin
+            .personalizations
+            .insert("nanatype.halo".into(), prof);
+        let (prof_skin, diags) = personalized_with_diagnostics(&base, &settings, "nanatype.halo");
+        assert!(diags.is_empty(), "{diags:?}");
+        assert_eq!(
+            prof_skin.effective_design_system().typography.body.size,
+            21.0
+        );
+        assert_eq!(
+            prof_skin.provided_components[&nanatype_theme::KitComponent::NanaBadge]
+                .surface
+                .padding,
+            base_pill_pad
+        );
+    }
 }

@@ -12,8 +12,8 @@ use crate::design_system::{SurfaceRole, ThemeColor};
 use crate::manifest::TextAlign;
 use crate::params::{ParamSpec, ParamType};
 use crate::{
-    AxisAlign, ImageFit, JustifyContent, KitDensity, KitPropValue, ListDirection, ProgressVariant,
-    SizeSpec, TemplateNode, TemplateSpec, TextTemplate,
+    AxisAlign, ImageFit, JustifyContent, KitDensity, KitPropValue, ListDirection, SizeSpec,
+    TemplateNode, TemplateSpec, TextTemplate,
 };
 
 fn whole_numbers(spec: &ParamSpec) -> bool {
@@ -27,9 +27,6 @@ fn whole_numbers(spec: &ParamSpec) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NodeStep {
     Root,
-    ResponsivePortrait,
-    ResponsiveSingleLine,
-    ResponsiveRule(usize),
     BoxChild,
     Child(usize),
     ListItem,
@@ -65,12 +62,6 @@ pub enum ParamField {
     ImageRadius,
     ImageBlur,
     ImageTint,
-    ProgressMax,
-    ProgressThickness,
-    ProgressVariant,
-    DividerColor,
-    DividerThickness,
-    DividerVertical,
     MarqueeSpeed,
     MarqueeReverse,
     ListDirection,
@@ -298,9 +289,6 @@ fn resolve_node_mut<'a>(
     let (first, rest) = path.split_first()?;
     let mut current: &mut TemplateNode = match first {
         NodeStep::Root => &mut spec.root,
-        NodeStep::ResponsivePortrait => spec.responsive.as_mut()?.portrait.as_mut()?,
-        NodeStep::ResponsiveSingleLine => spec.responsive.as_mut()?.single_line.as_mut()?,
-        NodeStep::ResponsiveRule(idx) => &mut spec.responsive.as_mut()?.rules.get_mut(*idx)?.root,
         _ => return None,
     };
     for step in rest {
@@ -311,15 +299,7 @@ fn resolve_node_mut<'a>(
                 TemplateNode::Box { children, .. }
                 | TemplateNode::Row { children, .. }
                 | TemplateNode::Column { children, .. }
-                | TemplateNode::Overlay { children, .. }
-                | TemplateNode::Marquee { children, .. }
-                | TemplateNode::DialogueFrame { children, .. }
-                | TemplateNode::DialogueSurface { children, .. }
-                | TemplateNode::DialogueContent { children, .. }
-                | TemplateNode::LogFrame { children, .. }
-                | TemplateNode::LogPanel { children, .. }
-                | TemplateNode::LogRow { children, .. }
-                | TemplateNode::LogRowSection { children, .. },
+                | TemplateNode::Marquee { children, .. },
             ) => children.get_mut(*idx)?,
             (NodeStep::ListItem, TemplateNode::List { item, .. }) => item.as_mut(),
             (NodeStep::ListEmpty, TemplateNode::List { empty, .. }) => empty.as_deref_mut()?,
@@ -337,40 +317,12 @@ fn node_layout_mut(node: &mut TemplateNode) -> &mut crate::NodeLayout {
         TemplateNode::Box { layout, .. }
         | TemplateNode::Row { layout, .. }
         | TemplateNode::Column { layout, .. }
-        | TemplateNode::Overlay { layout, .. }
         | TemplateNode::Marquee { layout, .. }
         | TemplateNode::Text { layout, .. }
         | TemplateNode::RichText { layout, .. }
         | TemplateNode::Image { layout, .. }
-        | TemplateNode::Progress { layout, .. }
-        | TemplateNode::Badge { layout, .. }
-        | TemplateNode::Divider { layout, .. }
-        | TemplateNode::Decor { layout, .. }
-        | TemplateNode::Shader { layout, .. }
         | TemplateNode::List { layout, .. }
-        | TemplateNode::Component { layout, .. }
-        | TemplateNode::KitComponent { layout, .. }
-        | TemplateNode::DialogueFrame { layout, .. }
-        | TemplateNode::DialogueSurface { layout, .. }
-        | TemplateNode::DialogueContent { layout, .. }
-        | TemplateNode::DialogueText { layout, .. }
-        | TemplateNode::DialogueReply { layout, .. }
-        | TemplateNode::DialogueNameplate { layout, .. }
-        | TemplateNode::DialoguePortrait { layout, .. }
-        | TemplateNode::DialogueDecor { layout, .. }
-        | TemplateNode::DialogueShaders { layout, .. }
-        | TemplateNode::DialogueTail { layout, .. }
-        | TemplateNode::DialogueContinue { layout, .. }
-        | TemplateNode::DialogueSweep { layout, .. }
-        | TemplateNode::LogFrame { layout, .. }
-        | TemplateNode::LogPanel { layout, .. }
-        | TemplateNode::LogDecor { layout, .. }
-        | TemplateNode::LogTitle { layout, .. }
-        | TemplateNode::LogList { layout, .. }
-        | TemplateNode::LogRow { layout, .. }
-        | TemplateNode::LogRowField { layout, .. }
-        | TemplateNode::LogRowSection { layout, .. }
-        | TemplateNode::LogSearch { layout, .. } => layout,
+        | TemplateNode::KitComponent { layout, .. } => layout,
     }
 }
 
@@ -482,9 +434,7 @@ fn patch_node_field(
         ParamField::Surface => {
             let v = coerce_text(spec, value).and_then(|s| SurfaceRole::parse(s).ok());
             match node {
-                TemplateNode::Box { surface, .. } | TemplateNode::Badge { surface, .. } => {
-                    patch_val(surface, v)
-                }
+                TemplateNode::Box { surface, .. } => patch_val(surface, v),
                 _ => false,
             }
         }
@@ -551,52 +501,6 @@ fn patch_node_field(
             let v = coerce_text(spec, value).and_then(ThemeColor::parse);
             match node {
                 TemplateNode::Image { tint, .. } => patch_opt(tint, v),
-                _ => false,
-            }
-        }
-        ParamField::ProgressMax => {
-            let v = coerce_number(spec, value, integer).map(|n| n as f32);
-            match node {
-                TemplateNode::Progress { max, .. } => patch_val(max, v),
-                _ => false,
-            }
-        }
-        ParamField::ProgressThickness => {
-            let v = coerce_number(spec, value, integer).map(|n| n as f32);
-            match node {
-                TemplateNode::Progress { thickness, .. } => patch_val(thickness, v),
-                _ => false,
-            }
-        }
-        ParamField::ProgressVariant => {
-            let v = coerce_text(spec, value).and_then(|s| match s.trim() {
-                "bar" => Some(ProgressVariant::Bar),
-                "ring" => Some(ProgressVariant::Ring),
-                _ => None,
-            });
-            match node {
-                TemplateNode::Progress { variant, .. } => patch_val(variant, v),
-                _ => false,
-            }
-        }
-        ParamField::DividerColor => {
-            let v = coerce_text(spec, value).and_then(ThemeColor::parse);
-            match node {
-                TemplateNode::Divider { color, .. } => patch_val(color, v),
-                _ => false,
-            }
-        }
-        ParamField::DividerThickness => {
-            let v = coerce_number(spec, value, integer).map(|n| n as f32);
-            match node {
-                TemplateNode::Divider { thickness, .. } => patch_val(thickness, v),
-                _ => false,
-            }
-        }
-        ParamField::DividerVertical => {
-            let v = coerce_bool(spec, value);
-            match node {
-                TemplateNode::Divider { vertical, .. } => patch_val(vertical, v),
                 _ => false,
             }
         }

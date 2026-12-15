@@ -252,27 +252,21 @@ pub(crate) fn read_skin_table(files: &dyn SkinFiles) -> Result<Table, SkinDiagno
     })
 }
 
-pub(crate) fn read_package_meta(
-    files: &dyn SkinFiles,
-) -> Result<Option<crate::Meta>, SkinDiagnostic> {
+pub(crate) fn read_package_meta(files: &dyn SkinFiles) -> Result<crate::Meta, SkinDiagnostic> {
     if let Some(package) = files.cached_package_manifest() {
-        return Ok(Some(package.meta.clone()));
-    }
-    if !files.exists(crate::PACKAGE_MANIFEST) {
-        return Ok(None);
+        return Ok(package.meta.clone());
     }
     let package = crate::PackageManifest::read(files)
         .map_err(|e| SkinDiagnostic::error(crate::PACKAGE_MANIFEST, e.to_string()))?;
-    Ok(Some(package.meta))
+    Ok(package.meta)
 }
 
 pub fn read_manifest(files: &dyn SkinFiles) -> Result<Table, SkinDiagnostic> {
     let mut table = read_skin_table(files)?;
-    if let Some(meta) = read_package_meta(files)? {
-        let meta = Value::try_from(meta)
-            .map_err(|e| SkinDiagnostic::error(crate::PACKAGE_MANIFEST, e.to_string()))?;
-        table.insert("meta".into(), meta);
-    }
+    let meta = read_package_meta(files)?;
+    let meta = Value::try_from(meta)
+        .map_err(|e| SkinDiagnostic::error(crate::PACKAGE_MANIFEST, e.to_string()))?;
+    table.insert("meta".into(), meta);
     Ok(table)
 }
 
@@ -425,6 +419,16 @@ fn standalone_manifest_inner(skin: &Skin, include_meta: bool) -> Result<Table, t
     let Value::Table(mut table) = Value::try_from(&resolved)? else {
         unreachable!()
     };
+    if !resolved.kit_overlay.overrides.is_empty() {
+        let mut comp_tbl = Table::new();
+        for (comp, raw_tbl) in &resolved.kit_overlay.overrides {
+            comp_tbl.insert(
+                comp.snake_case_name().to_owned(),
+                Value::Table(raw_tbl.clone()),
+            );
+        }
+        table.insert("components".into(), Value::Table(comp_tbl));
+    }
     crate::params::restore_placeholders(&mut table, &resolved.param_sites);
     if !include_meta {
         table.remove("meta");
@@ -665,10 +669,7 @@ fn load_impl(
     // Inheritance: collect the base chain, then merge from the root down.
     let mut chain = vec![raw.clone()];
     let mut layers = vec![files.clone()];
-    let mut next = own_meta
-        .as_ref()
-        .and_then(|m| m.base.clone())
-        .or_else(|| base_id(&raw));
+    let mut next = own_meta.base.clone().or_else(|| base_id(&raw));
     let mut seen = Vec::new();
     while let Some(id) = next.take() {
         if seen.contains(&id) || seen.len() >= MAX_BASE_DEPTH {
@@ -699,38 +700,24 @@ fn load_impl(
     for table in chain.iter().rev() {
         deep_merge(&mut merged, table);
     }
-    if let Some(meta) = &own_meta {
-        let mut own = Value::try_from(meta)
-            .ok()
-            .and_then(|v| match v {
-                Value::Table(t) => Some(t),
-                _ => None,
-            })
-            .unwrap_or_default();
-        if let Some(Value::Table(base_meta)) = merged.get("meta") {
-            for (k, v) in base_meta {
-                if !matches!(
-                    k.as_str(),
-                    "id" | "version" | "name" | "description" | "author" | "license"
-                ) {
-                    own.entry(k.clone()).or_insert_with(|| v.clone());
-                }
-            }
-        }
-        merged.insert("meta".into(), Value::Table(own));
-    } else if let Some(Value::Table(meta)) = merged.get_mut("meta") {
-        let own = raw.get("meta").and_then(Value::as_table);
-        for key in ["id", "version", "name", "description", "author", "license"] {
-            match own.and_then(|m| m.get(key)) {
-                Some(v) => {
-                    meta.insert(key.into(), v.clone());
-                }
-                None => {
-                    meta.remove(key);
-                }
+    let mut own = Value::try_from(&own_meta)
+        .ok()
+        .and_then(|v| match v {
+            Value::Table(t) => Some(t),
+            _ => None,
+        })
+        .unwrap_or_default();
+    if let Some(Value::Table(base_meta)) = merged.get("meta") {
+        for (k, v) in base_meta {
+            if !matches!(
+                k.as_str(),
+                "id" | "version" | "name" | "description" | "author" | "license"
+            ) {
+                own.entry(k.clone()).or_insert_with(|| v.clone());
             }
         }
     }
+    merged.insert("meta".into(), Value::Table(own));
 
     expand_responsive(&mut merged, &mut diagnostics);
     let sites = crate::params::compile(&mut merged, &DEFAULT_TABLE, &mut diagnostics);
@@ -1038,7 +1025,7 @@ pub(crate) fn validate_values(skin: &Skin, app_version: &str, out: &mut Vec<Skin
     if let Some(ds) = &skin.design_system {
         ds.validate(out);
     }
-    for (comp, style) in &skin.provided_components {
+    for (comp, style) in skin.provided_components.iter() {
         crate::skin_kit::validate_component_style(*comp, style, out);
     }
     for (comp, style) in &skin.components {

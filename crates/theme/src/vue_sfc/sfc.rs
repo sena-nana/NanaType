@@ -548,7 +548,8 @@ fn find_matching_template_close(source: &str, open_end: usize) -> Option<(usize,
     None
 }
 
-/// Find closing `</script>` or `</style>`, skipping comments and string literals.
+/// Find closing `</script>` or `</style>`, skipping comments, strings, JS template
+/// literals (`${...}`), and JS regex literals (`/pattern/`).
 fn find_raw_block_close(
     source: &str,
     open_end: usize,
@@ -558,6 +559,9 @@ fn find_raw_block_close(
     let bytes = source.as_bytes();
     let close_prefix = format!("</{tag_name}");
     let mut i = open_end;
+    let mut can_start_regex = true;
+    // Stack of open `${...}` brace depths inside template literals.
+    let mut template_braces: Vec<usize> = Vec::new();
 
     while i < bytes.len() {
         if js_strings && bytes[i..].starts_with(b"//") {
@@ -573,7 +577,7 @@ fn find_raw_block_close(
             }
             return None;
         }
-        if bytes[i] == b'"' || bytes[i] == b'\'' || (js_strings && bytes[i] == b'`') {
+        if bytes[i] == b'"' || bytes[i] == b'\'' {
             let q = bytes[i];
             i += 1;
             while i < bytes.len() {
@@ -587,6 +591,27 @@ fn find_raw_block_close(
                 }
                 i += 1;
             }
+            can_start_regex = false;
+            continue;
+        }
+        if js_strings && bytes[i] == b'`' {
+            i = scan_template_literal_segment(source, i + 1, &mut template_braces)?;
+            if template_braces.is_empty() {
+                can_start_regex = false;
+            } else {
+                // Inside `${...}`, expression expects a primary token (regex allowed).
+                can_start_regex = true;
+            }
+            continue;
+        }
+        if js_strings
+            && bytes[i] == b'/'
+            && can_start_regex
+            && !bytes[i..].starts_with(b"//")
+            && !bytes[i..].starts_with(b"/*")
+        {
+            i = scan_regex_literal(source, i + 1);
+            can_start_regex = false;
             continue;
         }
         if bytes[i] == b'<' && source[i..].starts_with(&close_prefix) {
@@ -603,7 +628,110 @@ fn find_raw_block_close(
                 }
             }
         }
+        if js_strings {
+            if let Some(top_depth) = template_braces.last_mut() {
+                if bytes[i] == b'{' {
+                    *top_depth += 1;
+                } else if bytes[i] == b'}' {
+                    if *top_depth == 0 {
+                        template_braces.pop();
+                        i = scan_template_literal_segment(source, i + 1, &mut template_braces)?;
+                        can_start_regex = !template_braces.is_empty();
+                        continue;
+                    }
+                    *top_depth -= 1;
+                }
+            }
+            if !bytes[i].is_ascii_whitespace() {
+                can_start_regex = match bytes[i] {
+                    b'=' | b'(' | b'[' | b'{' | b',' | b';' | b':' | b'?' | b'!' | b'&' | b'|'
+                    | b'^' | b'~' | b'+' | b'-' | b'*' | b'%' | b'<' | b'>' | b'/' => true,
+                    b'}' => true,
+                    _ if bytes[i].is_ascii_alphabetic() || bytes[i] == b'_' || bytes[i] == b'$' => {
+                        let start = i;
+                        while i < bytes.len()
+                            && (bytes[i].is_ascii_alphanumeric()
+                                || bytes[i] == b'_'
+                                || bytes[i] == b'$')
+                        {
+                            i += 1;
+                        }
+                        let ident = &source[start..i];
+                        can_start_regex = matches!(
+                            ident,
+                            "return"
+                                | "typeof"
+                                | "void"
+                                | "delete"
+                                | "await"
+                                | "yield"
+                                | "throw"
+                                | "case"
+                                | "in"
+                                | "of"
+                                | "instanceof"
+                                | "new"
+                                | "else"
+                                | "do"
+                        );
+                        continue;
+                    }
+                    _ => false,
+                };
+            }
+        }
         i += 1;
     }
     None
+}
+
+fn scan_template_literal_segment(
+    source: &str,
+    mut i: usize,
+    template_braces: &mut Vec<usize>,
+) -> Option<usize> {
+    let bytes = source.as_bytes();
+    while i < bytes.len() {
+        if bytes[i] == b'\\' {
+            i += 2;
+            continue;
+        }
+        if bytes[i] == b'`' {
+            return Some(i + 1);
+        }
+        if bytes[i..].starts_with(b"${") {
+            template_braces.push(0);
+            return Some(i + 2);
+        }
+        i += 1;
+    }
+    None
+}
+
+fn scan_regex_literal(source: &str, mut i: usize) -> usize {
+    let bytes = source.as_bytes();
+    let mut in_class = false;
+    while i < bytes.len() {
+        if bytes[i] == b'\\' {
+            i = (i + 2).min(bytes.len());
+            continue;
+        }
+        if bytes[i] == b'\n' || bytes[i] == b'\r' {
+            // Unterminated regex literal — stop here rather than swallowing `</script>`.
+            return i;
+        }
+        if bytes[i] == b'[' {
+            in_class = true;
+        } else if bytes[i] == b']' {
+            in_class = false;
+        } else if bytes[i] == b'/' && !in_class {
+            i += 1;
+            while i < bytes.len() && bytes[i].is_ascii_alphabetic() {
+                i += 1;
+            }
+            return i;
+        }
+        i += 1;
+    }
+    i
 }

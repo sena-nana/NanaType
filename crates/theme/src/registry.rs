@@ -249,7 +249,7 @@ impl BaseResolver for ScopedResolver {
             id: id.into(),
         });
         let mut table = read_skin_table(&*files).ok()?;
-        if let Ok(Some(meta)) = read_package_meta(&*files)
+        if let Ok(meta) = read_package_meta(&*files)
             && (meta.base.is_some() || meta.preview.is_some())
         {
             let entry = table

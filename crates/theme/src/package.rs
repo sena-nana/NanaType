@@ -244,9 +244,9 @@ impl PackageManifest {
                 "script.reads",
             )?;
             if let Some(mb) = script.memory_mb
-                && !(1..=16).contains(&mb)
+                && !(2..=16).contains(&mb)
             {
-                return Err(invalid("script.memory_mb must be between 1 and 16 MiB"));
+                return Err(invalid("script.memory_mb must be between 2 and 16 MiB"));
             }
         }
         Ok(())
@@ -1255,6 +1255,9 @@ memory_mb = 4
 
         let bad_mem_zero = valid.replace("memory_mb = 4", "memory_mb = 0");
         assert!(PackageManifest::parse(&bad_mem_zero).is_err());
+
+        let bad_mem_one = valid.replace("memory_mb = 4", "memory_mb = 1");
+        assert!(PackageManifest::parse(&bad_mem_one).is_err());
 
         let bad_mem_high = valid.replace("memory_mb = 4", "memory_mb = 32");
         assert!(PackageManifest::parse(&bad_mem_high).is_err());

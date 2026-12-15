@@ -62,19 +62,16 @@ mod shipped;
 mod template;
 mod template_params;
 pub use template::{
-    AxisAlign, BindingKind, BindingNamespace, BindingPath, Condition, ConditionLiteral,
-    DynamicTextureSlot, ImageFit, ImageSource, JustifyContent, KitPropValue, ListDirection,
-    LogFeed, LogField, LogRows, LogSection, MAX_CONDITION_DEPTH, MAX_INTERPOLATION_PARTS,
-    MAX_TEMPLATE_DEPTH, MAX_TEMPLATE_NODES, MAX_TEMPLATE_RESPONSIVE_RULES,
-    MAX_TEMPLATES_PER_PACKAGE, NameplatePlacement, NodeLayout, PositionMode, ProgressVariant,
-    ResolvedTemplate, RevealBindingMode, SizeSpec, TEMPLATE_CAPTIONS, TEMPLATE_CLOCK,
-    TEMPLATE_COUNTDOWN, TEMPLATE_COUNTER, TEMPLATE_DANMAKU, TEMPLATE_DIALOGUE, TEMPLATE_GIFT_ALERT,
-    TEMPLATE_GOAL_BAR, TEMPLATE_HISTORY, TEMPLATE_LYRICS, TEMPLATE_NOW_PLAYING,
-    TEMPLATE_SONG_QUEUE, TEMPLATE_SUPERCHAT_BOARD, TEMPLATE_SUPPORTERS, TEMPLATE_TICKER,
-    TEMPLATE_TODO, TEMPLATE_VOTE, TemplateBreakpointRule, TemplateBundle, TemplateFit,
-    TemplateNode, TemplateResponsive, TemplateSpec, TextPart, TextTemplate, ValueFormatter,
-    builtin_templates, dialogue_tree, host_binding_kind, load_templates_bundle, log_tree,
-    resolve_template, validate_template,
+    AxisAlign, BindingKind, BindingNamespace, BindingPath, Condition, ConditionLiteral, ImageFit,
+    ImageSource, JustifyContent, KitPropValue, ListDirection, MAX_CONDITION_DEPTH,
+    MAX_INTERPOLATION_PARTS, MAX_TEMPLATE_DEPTH, MAX_TEMPLATE_NODES, MAX_TEMPLATES_PER_PACKAGE,
+    NodeLayout, PositionMode, ProgressVariant, ResolvedTemplate, RevealBindingMode, SizeSpec,
+    TEMPLATE_CAPTIONS, TEMPLATE_CLOCK, TEMPLATE_COUNTDOWN, TEMPLATE_COUNTER, TEMPLATE_DANMAKU,
+    TEMPLATE_DIALOGUE, TEMPLATE_GIFT_ALERT, TEMPLATE_GOAL_BAR, TEMPLATE_HISTORY, TEMPLATE_LYRICS,
+    TEMPLATE_NOW_PLAYING, TEMPLATE_SONG_QUEUE, TEMPLATE_SUPERCHAT_BOARD, TEMPLATE_SUPPORTERS,
+    TEMPLATE_TICKER, TEMPLATE_TODO, TEMPLATE_VOTE, TemplateBundle, TemplateFit, TemplateNode,
+    TemplateSpec, TextPart, TextTemplate, ValueFormatter, builtin_templates, host_binding_kind,
+    load_templates_bundle, resolve_template, validate_template,
 };
 pub use template_params::TypedParamBinding;
 mod vue_sfc;
@@ -111,9 +108,10 @@ pub use registry::{
     DEFAULT_SKIN, InstallOutcome, SkinEntry, SkinRegistry, TemplateBundleEntry, builtin_dir,
 };
 pub use skin_kit::{
-    KitComponent, KitComponentStyle, KitDensity, KitDensityPatch, KitLayoutHints, KitTextSlot,
-    KitVariant, KitVariantPatch, SKIN_KIT_VERSION, STANDARD_VARIANTS, SkinKitConfig,
-    SkinTemplateCompat, all_base_kit_components, check_skin_template_compat,
-    resolve_base_kit_component, validate_override_params,
+    KitComponent, KitComponentStyle, KitDensity, KitDensityPatch, KitImportSource, KitLayoutHints,
+    KitTextSlot, KitVariant, KitVariantPatch, SKIN_KIT_VERSION, STANDARD_VARIANTS, SkinKitConfig,
+    SkinKitOverlay, SkinTemplateCompat, all_base_kit_components, check_skin_template_compat,
+    density_padding_scale, density_spacing_scale, resolve_base_kit_component,
+    standard_density_patch, standard_variant_patch, validate_override_params,
 };
 pub use toml::Table as TomlTable;

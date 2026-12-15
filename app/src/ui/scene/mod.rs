@@ -20,8 +20,7 @@ pub use compat::{
 
 pub use context::{
     BindingValue, LazyScene, ListItemEval, LyricLineItem, LyricsSceneState, MediaSceneState,
-    PartnerSceneState, SceneEvalCtx, collect_condition_namespaces, collect_node_namespaces,
-    collect_text_template_namespaces, eval_binding, eval_condition, eval_text_template,
+    PartnerSceneState, SceneEvalCtx, eval_binding, eval_condition, eval_text_template,
     format_value,
 };
 pub use kit::{
@@ -30,8 +29,7 @@ pub use kit::{
     SKIN_KIT_VERSION, STANDARD_VARIANTS, apply_kit_layout_safety, render_kit_component,
 };
 pub use live::{ChatSceneState, ChatSceneTracker, ClockSceneState};
-pub(crate) use renderer::apply_node_layout;
-pub use renderer::{SceneInput, render_scene, select_responsive_root};
+pub use renderer::{SceneInput, render_scene};
 pub use windows::{
     custom_overlay_window, danmaku_window, display_window, history_window, lyrics_window,
 };

@@ -2649,7 +2649,7 @@ defineParams({
       <Col id="np_col" gap="4" class="np-col">
         <Text id="np_title" role="heading" max-lines="1" ellipsis>{{ media.title }} — {{ media.artist }}</Text>
         <RichText v-if="lyrics.has_lyrics" id="np_lyric" bind="lyrics.current" role="body" reveal="lyrics_line" />
-        <Progress id="np_progress" :value="media.progress" thickness="5" />
+        <NanaProgress id="np_progress" :value="media.progress" thickness="5" />
         <Text id="np_time" role="meta">{{ media.position_ms | mm:ss }} / {{ media.duration_ms | mm:ss }}</Text>
       </Col>
     </Row>

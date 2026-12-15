@@ -13,13 +13,10 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::design_system::{DesignSystem, SurfaceRole, TextRole, ThemeColor};
 use crate::load::SkinDiagnostic;
-use crate::manifest::{
-    Anchor, DecorLayer, DecorSpec, FileKind, Len, Localized, Skin, TailSpec, TextAlign,
-};
+use crate::manifest::{Anchor, FileKind, Len, Localized, Skin, TailSpec, TextAlign};
 use crate::package::{PackageCapability, PackageManifest, clean_resource_path, valid_id};
 use crate::params::{ParamGroup, ParamSpec, ParamType, PresetSpec, validate_schema};
 use crate::skin_kit::{KitComponent, KitDensity};
-use crate::wgsl::{ShaderActive, ShaderEffect};
 
 pub const MAX_TEMPLATE_SFC_BYTES: u64 = 512 * 1024;
 
@@ -45,7 +42,6 @@ pub const TEMPLATE_TICKER: &str = "nanatype.ticker";
 pub const MAX_TEMPLATES_PER_PACKAGE: usize = 16;
 pub const MAX_TEMPLATE_NODES: usize = 128;
 pub const MAX_TEMPLATE_DEPTH: usize = 16;
-pub const MAX_TEMPLATE_RESPONSIVE_RULES: usize = 16;
 pub const MAX_CONDITION_DEPTH: usize = 8;
 pub const MAX_INTERPOLATION_PARTS: usize = 16;
 
@@ -723,252 +719,6 @@ pub enum RevealBindingMode {
     Instant,
 }
 
-/// Where a [`TemplateNode::DialogueNameplate`] stands.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum NameplatePlacement {
-    /// At the skin's anchor on the box, above the box's other layers.
-    #[default]
-    Anchored,
-    /// In the text column before the text: a vertical plate that stands in
-    /// the columns heads them.
-    ColumnStart,
-    /// In the text column after the text: a vertical plate mirrored to the
-    /// left closes them.
-    ColumnEnd,
-}
-
-/// What a [`TemplateNode::LogRowField`] shows of its row.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum LogField {
-    /// The speaker's picture on their initial; a grouped follow-up keeps
-    /// only its slot.
-    Avatar,
-    /// The speaker's name, on the skin's name plate if any.
-    Name,
-    /// Whether the speaker is the host or a viewer, once chat shares the
-    /// history.
-    Role,
-    /// When the line was said.
-    Time,
-    /// The chat message the line answers.
-    Reply,
-    /// The line itself: reveal, stickers and the event's dress.
-    Text,
-    /// An event's mark (gift, paid message, membership, notice).
-    Icon,
-    /// An event's amount.
-    Badge,
-}
-
-/// How a [`TemplateNode::LogRowSection`] lays out its children.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum LogSection {
-    /// The bubble (`[history]` bubble, or the event's card): its fill,
-    /// border, frame and padding, as wide as its text allows.
-    Bubble,
-    /// A stacked row's column: header over bubble, centered when the skin
-    /// centers rows.
-    Entry,
-    /// The name, role and time line, wrapping in a narrow window. Left out
-    /// when the row shows neither name nor time.
-    Header,
-    /// The reply quote stacked over the bubble, when the row has a reply.
-    Quoted,
-    /// An event's icon and badge beside its text, when it has either.
-    Marks,
-    /// An inline row's column: the reply line over the line.
-    Inline,
-    /// An inline row's reply line, indented past the name column.
-    InlineQuote,
-    /// An inline row's line: name, text and time on one baseline.
-    InlineLine,
-    /// Takes the spare width, pushing what follows to the far edge.
-    Fill,
-    /// A card's avatar beside its text column.
-    CardInner,
-    /// A card's head over its text.
-    CardText,
-    /// A card's head: icon, name, amount and time.
-    CardHead,
-    /// A notice's single line.
-    NoticeLine,
-}
-
-/// The row a [`TemplateNode::LogList`] builds for each kind of row.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct LogRows {
-    /// A chat or host line in a stacked log.
-    #[serde(default = "standard_stacked_row")]
-    pub stacked: TemplateNode,
-    /// A chat or host line in an inline log (`[history] layout = "inline"`,
-    /// in a window wide enough).
-    #[serde(default = "standard_inline_row")]
-    pub inline: TemplateNode,
-    /// An event drawn as a card.
-    #[serde(default = "standard_card_row")]
-    pub card: TemplateNode,
-    /// An event drawn as a notice.
-    #[serde(default = "standard_notice_row")]
-    pub notice: TemplateNode,
-}
-
-impl Default for LogRows {
-    fn default() -> Self {
-        Self {
-            stacked: standard_stacked_row(),
-            inline: standard_inline_row(),
-            card: standard_card_row(),
-            notice: standard_notice_row(),
-        }
-    }
-}
-
-fn field(field: LogField) -> TemplateNode {
-    TemplateNode::LogRowField {
-        id: None,
-        when: None,
-        layout: NodeLayout::default(),
-        field,
-    }
-}
-
-fn section(section: LogSection, children: Vec<TemplateNode>) -> TemplateNode {
-    TemplateNode::LogRowSection {
-        id: None,
-        when: None,
-        layout: NodeLayout::default(),
-        section,
-        children,
-    }
-}
-
-fn log_row(children: Vec<TemplateNode>) -> TemplateNode {
-    TemplateNode::LogRow {
-        id: None,
-        when: None,
-        layout: NodeLayout::default(),
-        children,
-    }
-}
-
-fn marked_bubble() -> TemplateNode {
-    section(
-        LogSection::Bubble,
-        vec![section(
-            LogSection::Marks,
-            vec![
-                field(LogField::Icon),
-                field(LogField::Badge),
-                field(LogField::Text),
-            ],
-        )],
-    )
-}
-
-/// Avatar, then the header over the quoted bubble.
-pub fn standard_stacked_row() -> TemplateNode {
-    log_row(vec![
-        field(LogField::Avatar),
-        section(
-            LogSection::Entry,
-            vec![
-                section(
-                    LogSection::Header,
-                    vec![
-                        field(LogField::Name),
-                        field(LogField::Role),
-                        field(LogField::Time),
-                    ],
-                ),
-                section(
-                    LogSection::Quoted,
-                    vec![field(LogField::Reply), marked_bubble()],
-                ),
-            ],
-        ),
-    ])
-}
-
-/// Avatar, then the reply line over name, text and time on one baseline.
-pub fn standard_inline_row() -> TemplateNode {
-    log_row(vec![
-        field(LogField::Avatar),
-        section(
-            LogSection::Inline,
-            vec![
-                section(LogSection::InlineQuote, vec![field(LogField::Reply)]),
-                section(
-                    LogSection::InlineLine,
-                    vec![
-                        field(LogField::Name),
-                        section(LogSection::Fill, vec![marked_bubble()]),
-                        field(LogField::Time),
-                    ],
-                ),
-            ],
-        ),
-    ])
-}
-
-/// A card: avatar beside icon, name, amount and time over the text.
-pub fn standard_card_row() -> TemplateNode {
-    log_row(vec![section(
-        LogSection::Bubble,
-        vec![section(
-            LogSection::CardInner,
-            vec![
-                field(LogField::Avatar),
-                section(
-                    LogSection::CardText,
-                    vec![
-                        section(
-                            LogSection::CardHead,
-                            vec![
-                                field(LogField::Icon),
-                                field(LogField::Name),
-                                section(LogSection::Fill, vec![]),
-                                field(LogField::Badge),
-                                field(LogField::Time),
-                            ],
-                        ),
-                        field(LogField::Text),
-                    ],
-                ),
-            ],
-        )],
-    )])
-}
-
-/// A notice: icon, name, text and amount on one line.
-pub fn standard_notice_row() -> TemplateNode {
-    log_row(vec![section(
-        LogSection::Bubble,
-        vec![section(
-            LogSection::NoticeLine,
-            vec![
-                field(LogField::Icon),
-                field(LogField::Name),
-                section(LogSection::Fill, vec![field(LogField::Text)]),
-                field(LogField::Badge),
-            ],
-        )],
-    )])
-}
-
-/// Which log a [`TemplateNode::LogFrame`] shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum LogFeed {
-    /// The chat history (sent lines, replies, live events).
-    #[default]
-    History,
-    /// The viewer danmaku stream.
-    Danmaku,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ImageSource {
     Asset(String),
@@ -1001,12 +751,6 @@ impl<'de> Deserialize<'de> for ImageSource {
         let s = String::deserialize(deserializer)?;
         Self::parse(&s).map_err(serde::de::Error::custom)
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DynamicTextureSlot {
-    pub slot: u8,
-    pub bind: BindingPath,
 }
 
 /// Shared layout & visual placement attributes attachable to any [`TemplateNode`].
@@ -1075,10 +819,6 @@ fn default_true() -> bool {
     true
 }
 
-fn default_one() -> f32 {
-    1.0
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "value", rename_all = "snake_case")]
 pub enum KitPropValue {
@@ -1139,16 +879,6 @@ pub enum TemplateNode {
         align: AxisAlign,
         #[serde(default)]
         justify: JustifyContent,
-        #[serde(default)]
-        children: Vec<TemplateNode>,
-    },
-    Overlay {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        id: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        when: Option<Condition>,
-        #[serde(default)]
-        layout: NodeLayout,
         #[serde(default)]
         children: Vec<TemplateNode>,
     },
@@ -1230,78 +960,6 @@ pub enum TemplateNode {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tint: Option<ThemeColor>,
     },
-    Progress {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        id: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        when: Option<Condition>,
-        #[serde(default)]
-        layout: NodeLayout,
-        value: BindingPath,
-        #[serde(default = "default_one")]
-        max: f32,
-        /// A binding that sets the full value at runtime (e.g. `param.goal`);
-        /// `max` applies while it reads as zero or nothing.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        max_bind: Option<BindingPath>,
-        #[serde(default)]
-        variant: ProgressVariant,
-        #[serde(default = "default_track_surface")]
-        track_surface: SurfaceRole,
-        #[serde(default = "default_fill_surface")]
-        fill_surface: SurfaceRole,
-        #[serde(default = "default_progress_thickness")]
-        thickness: f32,
-    },
-    Badge {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        id: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        when: Option<Condition>,
-        #[serde(default)]
-        layout: NodeLayout,
-        text: TextTemplate,
-        #[serde(default = "default_pill_surface")]
-        surface: SurfaceRole,
-        #[serde(default = "default_caption_role")]
-        text_role: TextRole,
-    },
-    Divider {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        id: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        when: Option<Condition>,
-        #[serde(default)]
-        layout: NodeLayout,
-        #[serde(default = "default_border_color")]
-        color: ThemeColor,
-        #[serde(default = "default_one")]
-        thickness: f32,
-        #[serde(default)]
-        vertical: bool,
-    },
-    Decor {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        id: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        when: Option<Condition>,
-        #[serde(default)]
-        layout: NodeLayout,
-        spec: DecorSpec,
-    },
-    Shader {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        id: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        when: Option<Condition>,
-        #[serde(default)]
-        layout: NodeLayout,
-        effect: ShaderEffect,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        dynamic_textures: Vec<DynamicTextureSlot>,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        active: Vec<ShaderActive>,
-    },
     List {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         id: Option<String>,
@@ -1325,18 +983,6 @@ pub enum TemplateNode {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         empty: Option<Box<TemplateNode>>,
     },
-    Component {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        id: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        when: Option<Condition>,
-        #[serde(default)]
-        layout: NodeLayout,
-        plugin: String,
-        component: String,
-        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-        props: BTreeMap<String, BindingPath>,
-    },
     KitComponent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         id: Option<String>,
@@ -1356,259 +1002,8 @@ pub enum TemplateNode {
         #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
         actions: BTreeMap<String, String>,
     },
-    /// The dialogue box's frame for this window's line: the window's overscan
-    /// and the box's margin, width and single-line bounds, the box's
-    /// entrance, exit and shake, and the unlocked overlay's placeholder.
-    /// Every other `dialogue_*` part draws inside one, in child order.
-    DialogueFrame {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        id: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        when: Option<Condition>,
-        #[serde(default)]
-        layout: NodeLayout,
-        #[serde(default)]
-        children: Vec<TemplateNode>,
-    },
-    /// The box itself (`[dialogue.box]`: fill, border, frame, material,
-    /// contour, shadows, or the shader artwork's shell), with its children
-    /// inside it and the artwork's error notice over them.
-    DialogueSurface {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        id: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        when: Option<Condition>,
-        #[serde(default)]
-        layout: NodeLayout,
-        #[serde(default)]
-        children: Vec<TemplateNode>,
-    },
-    /// The text column inside the box's padding: top to bottom, or right to
-    /// left for vertical writing.
-    DialogueContent {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        id: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        when: Option<Condition>,
-        #[serde(default)]
-        layout: NodeLayout,
-        #[serde(default)]
-        children: Vec<TemplateNode>,
-    },
-    /// The line's text: reveal, entrance and exit, presentation effects,
-    /// and overflow (scroll, pages, single-line ticker).
-    DialogueText {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        id: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        when: Option<Condition>,
-        #[serde(default)]
-        layout: NodeLayout,
-    },
-    /// The quoted chat message the line answers (`[dialogue.reply]`).
-    DialogueReply {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        id: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        when: Option<Condition>,
-        #[serde(default)]
-        layout: NodeLayout,
-    },
-    /// The speaker's name plate (`[dialogue.nameplate]`).
-    DialogueNameplate {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        id: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        when: Option<Condition>,
-        #[serde(default)]
-        layout: NodeLayout,
-        #[serde(default)]
-        placement: NameplatePlacement,
-    },
-    /// The speaker's portrait (`[dialogue.portrait]`).
-    DialoguePortrait {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        id: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        when: Option<Condition>,
-        #[serde(default)]
-        layout: NodeLayout,
-    },
-    /// The skin's still ornaments on one layer (`[[dialogue.decor]]`).
-    DialogueDecor {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        id: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        when: Option<Condition>,
-        #[serde(default)]
-        layout: NodeLayout,
-        #[serde(default)]
-        layer: DecorLayer,
-    },
-    /// The skin's GPU programs on one layer, with the ornaments they paint.
-    DialogueShaders {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        id: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        when: Option<Condition>,
-        #[serde(default)]
-        layout: NodeLayout,
-        #[serde(default)]
-        layer: DecorLayer,
-    },
-    /// The box's tail (`[dialogue.tail]`): its shadow below, itself above.
-    DialogueTail {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        id: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        when: Option<Condition>,
-        #[serde(default)]
-        layout: NodeLayout,
-        #[serde(default)]
-        layer: DecorLayer,
-    },
-    /// The mark that waits for the next line (`[dialogue.continue]`).
-    DialogueContinue {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        id: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        when: Option<Condition>,
-        #[serde(default)]
-        layout: NodeLayout,
-    },
-    /// The light sweeping across the box (`[dialogue.sweep]`).
-    DialogueSweep {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        id: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        when: Option<Condition>,
-        #[serde(default)]
-        layout: NodeLayout,
-    },
-    /// The message log's frame: the skin's `[history]` margin, the window's
-    /// size report and the unlocked overlay's placeholder, for the rows of
-    /// `feed`. Every other `log_*` part draws inside one, in child order.
-    LogFrame {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        id: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        when: Option<Condition>,
-        #[serde(default)]
-        layout: NodeLayout,
-        #[serde(default)]
-        feed: LogFeed,
-        #[serde(default)]
-        children: Vec<TemplateNode>,
-    },
-    /// The log's panel (`[history.panel]`), holding its children.
-    LogPanel {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        id: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        when: Option<Condition>,
-        #[serde(default)]
-        layout: NodeLayout,
-        #[serde(default)]
-        children: Vec<TemplateNode>,
-    },
-    /// The log's still ornaments on one layer (`[[history.decor]]`).
-    LogDecor {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        id: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        when: Option<Condition>,
-        #[serde(default)]
-        layout: NodeLayout,
-        #[serde(default)]
-        layer: DecorLayer,
-    },
-    /// The log's title bar (`[history.title]`).
-    LogTitle {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        id: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        when: Option<Condition>,
-        #[serde(default)]
-        layout: NodeLayout,
-    },
-    /// The rows: avatars, names, times, bubbles, replies and live events,
-    /// entrance and fade, speaker groups, scrolling.
-    LogList {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        id: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        when: Option<Condition>,
-        #[serde(default)]
-        layout: NodeLayout,
-        /// How each kind of row is built from `log_row` parts.
-        #[serde(default)]
-        rows: Box<LogRows>,
-    },
-    /// One row of a `log_list`: its avatar slot and content side by side,
-    /// fading with age when the user asks. Only a [`LogRows`] tree holds one.
-    LogRow {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        id: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        when: Option<Condition>,
-        #[serde(default)]
-        layout: NodeLayout,
-        #[serde(default)]
-        children: Vec<TemplateNode>,
-    },
-    /// One of the row's fields ([`LogField`]); nothing when the row or the
-    /// user's settings leave it out.
-    LogRowField {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        id: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        when: Option<Condition>,
-        #[serde(default)]
-        layout: NodeLayout,
-        field: LogField,
-    },
-    /// A container laying out row parts ([`LogSection`]).
-    LogRowSection {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        id: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        when: Option<Condition>,
-        #[serde(default)]
-        layout: NodeLayout,
-        section: LogSection,
-        #[serde(default)]
-        children: Vec<TemplateNode>,
-    },
-    /// The search button that unfolds into a field while the overlay is
-    /// unlocked.
-    LogSearch {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        id: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        when: Option<Condition>,
-        #[serde(default)]
-        layout: NodeLayout,
-    },
 }
 
-fn default_track_surface() -> SurfaceRole {
-    SurfaceRole::Track
-}
-fn default_fill_surface() -> SurfaceRole {
-    SurfaceRole::Fill
-}
-fn default_pill_surface() -> SurfaceRole {
-    SurfaceRole::Pill
-}
-fn default_caption_role() -> TextRole {
-    TextRole::Caption
-}
-fn default_border_color() -> ThemeColor {
-    ThemeColor::Legacy(crate::ColorRole::Border)
-}
-fn default_progress_thickness() -> f32 {
-    4.0
-}
 fn default_marquee_speed() -> f32 {
     60.0
 }
@@ -1637,40 +1032,12 @@ impl TemplateNode {
             Self::Box { id, .. }
             | Self::Row { id, .. }
             | Self::Column { id, .. }
-            | Self::Overlay { id, .. }
             | Self::Marquee { id, .. }
             | Self::Text { id, .. }
             | Self::RichText { id, .. }
             | Self::Image { id, .. }
-            | Self::Progress { id, .. }
-            | Self::Badge { id, .. }
-            | Self::Divider { id, .. }
-            | Self::Decor { id, .. }
-            | Self::Shader { id, .. }
             | Self::List { id, .. }
-            | Self::Component { id, .. }
-            | Self::KitComponent { id, .. }
-            | Self::DialogueFrame { id, .. }
-            | Self::DialogueSurface { id, .. }
-            | Self::DialogueContent { id, .. }
-            | Self::DialogueText { id, .. }
-            | Self::DialogueReply { id, .. }
-            | Self::DialogueNameplate { id, .. }
-            | Self::DialoguePortrait { id, .. }
-            | Self::DialogueDecor { id, .. }
-            | Self::DialogueShaders { id, .. }
-            | Self::DialogueTail { id, .. }
-            | Self::DialogueContinue { id, .. }
-            | Self::DialogueSweep { id, .. }
-            | Self::LogFrame { id, .. }
-            | Self::LogPanel { id, .. }
-            | Self::LogDecor { id, .. }
-            | Self::LogTitle { id, .. }
-            | Self::LogList { id, .. }
-            | Self::LogRow { id, .. }
-            | Self::LogRowField { id, .. }
-            | Self::LogRowSection { id, .. }
-            | Self::LogSearch { id, .. } => id.as_deref(),
+            | Self::KitComponent { id, .. } => id.as_deref(),
         }
     }
 
@@ -1679,40 +1046,12 @@ impl TemplateNode {
             Self::Box { when, .. }
             | Self::Row { when, .. }
             | Self::Column { when, .. }
-            | Self::Overlay { when, .. }
             | Self::Marquee { when, .. }
             | Self::Text { when, .. }
             | Self::RichText { when, .. }
             | Self::Image { when, .. }
-            | Self::Progress { when, .. }
-            | Self::Badge { when, .. }
-            | Self::Divider { when, .. }
-            | Self::Decor { when, .. }
-            | Self::Shader { when, .. }
             | Self::List { when, .. }
-            | Self::Component { when, .. }
-            | Self::KitComponent { when, .. }
-            | Self::DialogueFrame { when, .. }
-            | Self::DialogueSurface { when, .. }
-            | Self::DialogueContent { when, .. }
-            | Self::DialogueText { when, .. }
-            | Self::DialogueReply { when, .. }
-            | Self::DialogueNameplate { when, .. }
-            | Self::DialoguePortrait { when, .. }
-            | Self::DialogueDecor { when, .. }
-            | Self::DialogueShaders { when, .. }
-            | Self::DialogueTail { when, .. }
-            | Self::DialogueContinue { when, .. }
-            | Self::DialogueSweep { when, .. }
-            | Self::LogFrame { when, .. }
-            | Self::LogPanel { when, .. }
-            | Self::LogDecor { when, .. }
-            | Self::LogTitle { when, .. }
-            | Self::LogList { when, .. }
-            | Self::LogRow { when, .. }
-            | Self::LogRowField { when, .. }
-            | Self::LogRowSection { when, .. }
-            | Self::LogSearch { when, .. } => when.as_ref(),
+            | Self::KitComponent { when, .. } => when.as_ref(),
         }
     }
 
@@ -1722,40 +1061,12 @@ impl TemplateNode {
             Self::Box { when, .. }
             | Self::Row { when, .. }
             | Self::Column { when, .. }
-            | Self::Overlay { when, .. }
             | Self::Marquee { when, .. }
             | Self::Text { when, .. }
             | Self::RichText { when, .. }
             | Self::Image { when, .. }
-            | Self::Progress { when, .. }
-            | Self::Badge { when, .. }
-            | Self::Divider { when, .. }
-            | Self::Decor { when, .. }
-            | Self::Shader { when, .. }
             | Self::List { when, .. }
-            | Self::Component { when, .. }
-            | Self::KitComponent { when, .. }
-            | Self::DialogueFrame { when, .. }
-            | Self::DialogueSurface { when, .. }
-            | Self::DialogueContent { when, .. }
-            | Self::DialogueText { when, .. }
-            | Self::DialogueReply { when, .. }
-            | Self::DialogueNameplate { when, .. }
-            | Self::DialoguePortrait { when, .. }
-            | Self::DialogueDecor { when, .. }
-            | Self::DialogueShaders { when, .. }
-            | Self::DialogueTail { when, .. }
-            | Self::DialogueContinue { when, .. }
-            | Self::DialogueSweep { when, .. }
-            | Self::LogFrame { when, .. }
-            | Self::LogPanel { when, .. }
-            | Self::LogDecor { when, .. }
-            | Self::LogTitle { when, .. }
-            | Self::LogList { when, .. }
-            | Self::LogRow { when, .. }
-            | Self::LogRowField { when, .. }
-            | Self::LogRowSection { when, .. }
-            | Self::LogSearch { when, .. } => when,
+            | Self::KitComponent { when, .. } => when,
         }
     }
 
@@ -1764,88 +1075,23 @@ impl TemplateNode {
             Self::Box { layout, .. }
             | Self::Row { layout, .. }
             | Self::Column { layout, .. }
-            | Self::Overlay { layout, .. }
             | Self::Marquee { layout, .. }
             | Self::Text { layout, .. }
             | Self::RichText { layout, .. }
             | Self::Image { layout, .. }
-            | Self::Progress { layout, .. }
-            | Self::Badge { layout, .. }
-            | Self::Divider { layout, .. }
-            | Self::Decor { layout, .. }
-            | Self::Shader { layout, .. }
             | Self::List { layout, .. }
-            | Self::Component { layout, .. }
-            | Self::KitComponent { layout, .. }
-            | Self::DialogueFrame { layout, .. }
-            | Self::DialogueSurface { layout, .. }
-            | Self::DialogueContent { layout, .. }
-            | Self::DialogueText { layout, .. }
-            | Self::DialogueReply { layout, .. }
-            | Self::DialogueNameplate { layout, .. }
-            | Self::DialoguePortrait { layout, .. }
-            | Self::DialogueDecor { layout, .. }
-            | Self::DialogueShaders { layout, .. }
-            | Self::DialogueTail { layout, .. }
-            | Self::DialogueContinue { layout, .. }
-            | Self::DialogueSweep { layout, .. }
-            | Self::LogFrame { layout, .. }
-            | Self::LogPanel { layout, .. }
-            | Self::LogDecor { layout, .. }
-            | Self::LogTitle { layout, .. }
-            | Self::LogList { layout, .. }
-            | Self::LogRow { layout, .. }
-            | Self::LogRowField { layout, .. }
-            | Self::LogRowSection { layout, .. }
-            | Self::LogSearch { layout, .. } => layout,
+            | Self::KitComponent { layout, .. } => layout,
         }
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct TemplateBreakpointRule {
-    pub max_width: f32,
-    pub max_height: f32,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub portrait: Option<bool>,
-    pub root: TemplateNode,
-}
-
-impl Default for TemplateBreakpointRule {
-    fn default() -> Self {
-        Self {
-            max_width: 8192.0,
-            max_height: 8192.0,
-            portrait: None,
-            root: TemplateNode::Column {
-                id: None,
-                when: None,
-                layout: NodeLayout::default(),
-                gap: 0.0,
-                align: AxisAlign::Start,
-                justify: JustifyContent::Start,
-                children: Vec::new(),
-            },
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[serde(default)]
-pub struct TemplateResponsive {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub portrait: Option<TemplateNode>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub single_line: Option<TemplateNode>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub rules: Vec<TemplateBreakpointRule>,
 }
 
 /// Complete declarative template definition.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TemplateSpec {
+    /// Canonical template ID (e.g. `nanatype.now_playing`), populated when loaded/built.
+    #[serde(skip)]
+    pub id: String,
     #[serde(skip_serializing_if = "Localized::is_empty")]
     pub name: Localized,
     #[serde(skip_serializing_if = "Localized::is_empty")]
@@ -1866,8 +1112,6 @@ pub struct TemplateSpec {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub presets: BTreeMap<String, PresetSpec>,
     pub root: TemplateNode,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub responsive: Option<TemplateResponsive>,
     /// Skin Kit v1 components statically referenced by this template.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub used_components: Vec<KitComponent>,
@@ -1880,6 +1124,9 @@ pub struct TemplateSpec {
     /// Format-agnostic typed parameter binding sites (zero-TOML patching).
     #[serde(skip)]
     pub typed_param_binding: Option<std::sync::Arc<crate::template_params::TypedParamBinding>>,
+    /// Parsed `<script setup>` artifact cached during SFC compilation.
+    #[serde(skip)]
+    pub script: crate::vue_sfc::ScriptArtifact,
 }
 
 /// How a template meets a window shorter than its `default_size`.
@@ -1938,7 +1185,9 @@ impl TemplateSpec {
 impl Default for TemplateSpec {
     fn default() -> Self {
         Self {
+            id: String::new(),
             typed_param_binding: None,
+            script: crate::vue_sfc::ScriptArtifact::default(),
             name: Localized::new(),
             description: Localized::new(),
             overrides: None,
@@ -1962,7 +1211,6 @@ impl Default for TemplateSpec {
                 child: None,
                 children: Vec::new(),
             },
-            responsive: None,
             used_components: Vec::new(),
             used_namespaces: Vec::new(),
             used_state_keys: Vec::new(),
@@ -1981,29 +1229,15 @@ impl TemplateSpec {
     }
 
     pub fn shader_references(&self) -> Vec<&str> {
-        let mut out = Vec::new();
-        for root in self.all_roots() {
-            collect_node_shaders(root, &mut out);
-        }
-        out
+        Vec::new()
     }
 
     pub fn material_references(&self) -> Vec<(&'static str, &str)> {
-        let mut out = Vec::new();
-        for root in self.all_roots() {
-            collect_node_materials(root, &mut out);
-        }
-        out
+        Vec::new()
     }
 
     pub fn all_roots(&self) -> impl Iterator<Item = &TemplateNode> {
-        let resp = self.responsive.iter().flat_map(|r| {
-            r.portrait
-                .iter()
-                .chain(r.single_line.iter())
-                .chain(r.rules.iter().map(|rule| &rule.root))
-        });
-        std::iter::once(&self.root).chain(resp)
+        std::iter::once(&self.root)
     }
 
     /// Recompute `used_components`, `used_namespaces`, and `used_state_keys` from all node trees.
@@ -2080,60 +1314,12 @@ fn collect_static_usage(
         }
         TemplateNode::Row { children, .. }
         | TemplateNode::Column { children, .. }
-        | TemplateNode::Overlay { children, .. }
-        | TemplateNode::Marquee { children, .. }
-        | TemplateNode::LogRow { children, .. }
-        | TemplateNode::LogRowSection { children, .. } => {
+        | TemplateNode::Marquee { children, .. } => {
             for c in children {
                 collect_static_usage(c, components, namespaces, state_keys);
             }
         }
-        TemplateNode::DialogueFrame { children, .. }
-        | TemplateNode::DialogueSurface { children, .. }
-        | TemplateNode::DialogueContent { children, .. } => {
-            namespaces.insert(BindingNamespace::Dialogue);
-            for c in children {
-                collect_static_usage(c, components, namespaces, state_keys);
-            }
-        }
-        TemplateNode::DialogueText { .. }
-        | TemplateNode::DialogueReply { .. }
-        | TemplateNode::DialogueNameplate { .. }
-        | TemplateNode::DialoguePortrait { .. }
-        | TemplateNode::DialogueDecor { .. }
-        | TemplateNode::DialogueShaders { .. }
-        | TemplateNode::DialogueTail { .. }
-        | TemplateNode::DialogueContinue { .. }
-        | TemplateNode::DialogueSweep { .. } => {
-            namespaces.insert(BindingNamespace::Dialogue);
-        }
-        TemplateNode::LogFrame { feed, children, .. } => {
-            match feed {
-                LogFeed::History => {
-                    namespaces.insert(BindingNamespace::History);
-                }
-                LogFeed::Danmaku => {
-                    namespaces.insert(BindingNamespace::Chat);
-                }
-            }
-            for c in children {
-                collect_static_usage(c, components, namespaces, state_keys);
-            }
-        }
-        TemplateNode::LogPanel { children, .. } => {
-            namespaces.insert(BindingNamespace::History);
-            for c in children {
-                collect_static_usage(c, components, namespaces, state_keys);
-            }
-        }
-        TemplateNode::LogList { .. }
-        | TemplateNode::LogDecor { .. }
-        | TemplateNode::LogTitle { .. }
-        | TemplateNode::LogSearch { .. }
-        | TemplateNode::LogRowField { .. } => {
-            namespaces.insert(BindingNamespace::History);
-        }
-        TemplateNode::Text { text, .. } | TemplateNode::Badge { text, .. } => {
+        TemplateNode::Text { text, .. } => {
             record_text_template(text, namespaces, state_keys);
         }
         TemplateNode::RichText { bind, .. } => {
@@ -2145,21 +1331,6 @@ fn collect_static_usage(
         } => {
             record_binding_path(bind, namespaces, state_keys);
         }
-        TemplateNode::Progress {
-            value, max_bind, ..
-        } => {
-            record_binding_path(value, namespaces, state_keys);
-            if let Some(mb) = max_bind {
-                record_binding_path(mb, namespaces, state_keys);
-            }
-        }
-        TemplateNode::Shader {
-            dynamic_textures, ..
-        } => {
-            for dt in dynamic_textures {
-                record_binding_path(&dt.bind, namespaces, state_keys);
-            }
-        }
         TemplateNode::List {
             bind, item, empty, ..
         } => {
@@ -2167,12 +1338,6 @@ fn collect_static_usage(
             collect_static_usage(item, components, namespaces, state_keys);
             if let Some(e) = empty {
                 collect_static_usage(e, components, namespaces, state_keys);
-            }
-        }
-        TemplateNode::Component { props, .. } => {
-            namespaces.insert(BindingNamespace::Plugin);
-            for p in props.values() {
-                record_binding_path(p, namespaces, state_keys);
             }
         }
         TemplateNode::KitComponent {
@@ -2195,7 +1360,7 @@ fn collect_static_usage(
                 }
             }
         }
-        TemplateNode::Image { .. } | TemplateNode::Divider { .. } | TemplateNode::Decor { .. } => {}
+        TemplateNode::Image { .. } => {}
     }
 }
 
@@ -2219,11 +1384,6 @@ fn collect_node_files<'a>(
         } => {
             out.push(("templates.image.fallback", fb.as_str(), FileKind::Image));
         }
-        TemplateNode::Decor { spec, .. } => {
-            if let Some(img) = &spec.image {
-                out.push(("templates.decor.image", img.as_str(), FileKind::Image));
-            }
-        }
         TemplateNode::Box {
             child, children, ..
         } => {
@@ -2236,13 +1396,7 @@ fn collect_node_files<'a>(
         }
         TemplateNode::Row { children, .. }
         | TemplateNode::Column { children, .. }
-        | TemplateNode::Overlay { children, .. }
-        | TemplateNode::Marquee { children, .. }
-        | TemplateNode::DialogueFrame { children, .. }
-        | TemplateNode::DialogueSurface { children, .. }
-        | TemplateNode::DialogueContent { children, .. }
-        | TemplateNode::LogFrame { children, .. }
-        | TemplateNode::LogPanel { children, .. } => {
+        | TemplateNode::Marquee { children, .. } => {
             for c in children {
                 collect_node_files(c, out);
             }
@@ -2264,109 +1418,30 @@ fn collect_node_files<'a>(
     }
 }
 
-fn collect_node_shaders<'a>(node: &'a TemplateNode, out: &mut Vec<&'a str>) {
-    match node {
-        TemplateNode::Shader { effect, .. } => out.push(effect.shader.as_str()),
-        TemplateNode::Decor { spec, .. } => {
-            if let Some(s) = &spec.shader {
-                out.push(s.as_str());
-            }
-        }
-        TemplateNode::Box {
-            child, children, ..
-        } => {
-            if let Some(c) = child {
-                collect_node_shaders(c, out);
-            }
-            for c in children {
-                collect_node_shaders(c, out);
-            }
-        }
-        TemplateNode::Row { children, .. }
-        | TemplateNode::Column { children, .. }
-        | TemplateNode::Overlay { children, .. }
-        | TemplateNode::Marquee { children, .. }
-        | TemplateNode::DialogueFrame { children, .. }
-        | TemplateNode::DialogueSurface { children, .. }
-        | TemplateNode::DialogueContent { children, .. }
-        | TemplateNode::LogFrame { children, .. }
-        | TemplateNode::LogPanel { children, .. } => {
-            for c in children {
-                collect_node_shaders(c, out);
-            }
-        }
-        TemplateNode::List { item, empty, .. } => {
-            collect_node_shaders(item, out);
-            if let Some(e) = empty {
-                collect_node_shaders(e, out);
-            }
-        }
-        TemplateNode::KitComponent { slots, .. } => {
-            for children in slots.values() {
-                for c in children {
-                    collect_node_shaders(c, out);
-                }
-            }
-        }
-        _ => {}
-    }
-}
-
-fn collect_node_materials<'a>(node: &'a TemplateNode, out: &mut Vec<(&'static str, &'a str)>) {
-    match node {
-        TemplateNode::Decor { spec, .. } => {
-            if let Some(m) = &spec.shape.material {
-                out.push(("templates.decor.material", m.as_str()));
-            }
-            if let Some(m) = &spec.shape.border_material {
-                out.push(("templates.decor.border_material", m.as_str()));
-            }
-        }
-        TemplateNode::Box {
-            child, children, ..
-        } => {
-            if let Some(c) = child {
-                collect_node_materials(c, out);
-            }
-            for c in children {
-                collect_node_materials(c, out);
-            }
-        }
-        TemplateNode::Row { children, .. }
-        | TemplateNode::Column { children, .. }
-        | TemplateNode::Overlay { children, .. }
-        | TemplateNode::Marquee { children, .. }
-        | TemplateNode::DialogueFrame { children, .. }
-        | TemplateNode::DialogueSurface { children, .. }
-        | TemplateNode::DialogueContent { children, .. }
-        | TemplateNode::LogFrame { children, .. }
-        | TemplateNode::LogPanel { children, .. } => {
-            for c in children {
-                collect_node_materials(c, out);
-            }
-        }
-        TemplateNode::List { item, empty, .. } => {
-            collect_node_materials(item, out);
-            if let Some(e) = empty {
-                collect_node_materials(e, out);
-            }
-        }
-        TemplateNode::KitComponent { slots, .. } => {
-            for children in slots.values() {
-                for c in children {
-                    collect_node_materials(c, out);
-                }
-            }
-        }
-        _ => {}
-    }
-}
-
 /// Standalone template bundle compiled from `templates/*.vue` in `capabilities = ["template"]` packages.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
 pub struct TemplateBundle {
     pub templates: BTreeMap<String, TemplateSpec>,
+}
+
+impl<'de> Deserialize<'de> for TemplateBundle {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        #[derive(Deserialize, Default)]
+        #[serde(default)]
+        struct RawTemplateBundle {
+            templates: BTreeMap<String, TemplateSpec>,
+        }
+        let mut raw = RawTemplateBundle::deserialize(deserializer)?;
+        for (id, spec) in &mut raw.templates {
+            spec.id = id.clone();
+        }
+        Ok(Self {
+            templates: raw.templates,
+        })
+    }
 }
 
 /// Compile all `templates/*.vue` files found in `files` and insert them into `dest`.
@@ -2431,8 +1506,9 @@ pub(crate) fn load_vue_templates_into(
             }
         };
         match crate::vue_sfc::compile_sfc_with_policy(&path, &text, script_policy) {
-            Ok(compiled) => {
+            Ok(mut compiled) => {
                 diags.extend(compiled.diagnostics);
+                compiled.spec.id = id.clone();
                 dest.insert(id, compiled.spec);
             }
             Err(mut errs) => diags.append(&mut errs),
@@ -2590,54 +1666,13 @@ pub fn validate_template(
     let ctx = ValidationCtx {
         template_params: &spec.params,
         skin_params,
-        in_dialogue: std::cell::Cell::new(false),
-        dialogue_frames: std::cell::Cell::new(0),
-        in_log: std::cell::Cell::new(false),
-        log_frames: std::cell::Cell::new(0),
     };
     validate_tree(&format!("{prefix}.root"), &spec.root, &ctx, out);
-
-    if let Some(resp) = &spec.responsive {
-        if let Some(p) = &resp.portrait {
-            validate_tree(&format!("{prefix}.responsive.portrait"), p, &ctx, out);
-        }
-        if let Some(s) = &resp.single_line {
-            validate_tree(&format!("{prefix}.responsive.single_line"), s, &ctx, out);
-        }
-        if resp.rules.len() > MAX_TEMPLATE_RESPONSIVE_RULES {
-            out.push(SkinDiagnostic::error(
-                format!("{prefix}.responsive.rules"),
-                format!("at most {MAX_TEMPLATE_RESPONSIVE_RULES} layout rules"),
-            ));
-        }
-        for (i, rule) in resp.rules.iter().enumerate() {
-            if !in_range(rule.max_width, 1.0, 8192.0) || !in_range(rule.max_height, 1.0, 8192.0) {
-                out.push(SkinDiagnostic::error(
-                    format!("{prefix}.responsive.rules.{i}"),
-                    "thresholds must be finite and within 1–8192",
-                ));
-            }
-            validate_tree(
-                &format!("{prefix}.responsive.rules.{i}.root"),
-                &rule.root,
-                &ctx,
-                out,
-            );
-        }
-    }
 }
 
 struct ValidationCtx<'a> {
     template_params: &'a BTreeMap<String, ParamSpec>,
     skin_params: &'a BTreeMap<String, ParamSpec>,
-    /// Whether validation is inside a `dialogue_frame`.
-    in_dialogue: std::cell::Cell<bool>,
-    /// `dialogue_frame`s seen in the current tree.
-    dialogue_frames: std::cell::Cell<u32>,
-    /// Whether validation is inside a `log_frame`.
-    in_log: std::cell::Cell<bool>,
-    /// `log_frame`s seen in the current tree.
-    log_frames: std::cell::Cell<u32>,
 }
 
 impl ValidationCtx<'_> {
@@ -2694,10 +1729,6 @@ fn validate_tree(
 ) {
     let mut seen_ids = HashSet::new();
     let mut node_count = 0usize;
-    ctx.in_dialogue.set(false);
-    ctx.dialogue_frames.set(0);
-    ctx.in_log.set(false);
-    ctx.log_frames.set(0);
     validate_node(
         prefix,
         root,
@@ -2868,20 +1899,6 @@ fn validate_node<'a>(
                 );
             }
         }
-        TemplateNode::Overlay { children, .. } => {
-            for (i, c) in children.iter().enumerate() {
-                validate_node(
-                    &format!("{prefix}.children.{i}"),
-                    c,
-                    depth + 1,
-                    inside_list,
-                    node_count,
-                    seen_ids,
-                    ctx,
-                    out,
-                );
-            }
-        }
         TemplateNode::Text { text, size, .. } => {
             validate_text_template(&format!("{prefix}.text"), text, inside_list, ctx, out);
             if let Some(sz) = size
@@ -2949,81 +1966,6 @@ fn validate_node<'a>(
                 ));
             }
         }
-        TemplateNode::Progress {
-            value,
-            max,
-            max_bind,
-            thickness,
-            ..
-        } => {
-            if let Some(bind) = max_bind {
-                match ctx.resolve_binding_kind(bind, inside_list) {
-                    Ok(kind) if kind.matches(BindingKind::Number) => {}
-                    Ok(kind) => out.push(SkinDiagnostic::error(
-                        format!("{prefix}.max_bind"),
-                        format!("binding `{bind}` has kind {kind:?}, expected number"),
-                    )),
-                    Err(err) => out.push(SkinDiagnostic::error(format!("{prefix}.max_bind"), err)),
-                }
-            }
-            match ctx.resolve_binding_kind(value, inside_list) {
-                Ok(kind) if kind.matches(BindingKind::Progress) => {}
-                Ok(kind) => out.push(SkinDiagnostic::error(
-                    format!("{prefix}.value"),
-                    format!("binding `{value}` has kind {kind:?}, expected progress or number"),
-                )),
-                Err(err) => out.push(SkinDiagnostic::error(format!("{prefix}.value"), err)),
-            }
-            if !max.is_finite() || *max <= 0.0 {
-                out.push(SkinDiagnostic::error(
-                    format!("{prefix}.max"),
-                    "max must be > 0",
-                ));
-            }
-            if !in_range(*thickness, 1.0, 128.0) {
-                out.push(SkinDiagnostic::error(
-                    format!("{prefix}.thickness"),
-                    "thickness must be 1–128",
-                ));
-            }
-        }
-        TemplateNode::Badge { text, .. } => {
-            validate_text_template(&format!("{prefix}.text"), text, inside_list, ctx, out);
-        }
-        TemplateNode::Divider { thickness, .. } => {
-            if !in_range(*thickness, 0.5, 32.0) {
-                out.push(SkinDiagnostic::error(
-                    format!("{prefix}.thickness"),
-                    "thickness must be 0.5–32",
-                ));
-            }
-        }
-        TemplateNode::Decor { spec, .. } => {
-            crate::load::check_decor(prefix, std::slice::from_ref(spec), out);
-        }
-        TemplateNode::Shader {
-            dynamic_textures, ..
-        } => {
-            for dt in dynamic_textures {
-                if dt.slot > 1 {
-                    out.push(SkinDiagnostic::error(
-                        format!("{prefix}.dynamic_textures"),
-                        "shader dynamic texture slot must be 0 or 1",
-                    ));
-                }
-                match ctx.resolve_binding_kind(&dt.bind, inside_list) {
-                    Ok(kind) if kind.matches(BindingKind::Image) => {}
-                    Ok(kind) => out.push(SkinDiagnostic::error(
-                        format!("{prefix}.dynamic_textures"),
-                        format!("binding `{}` has kind {kind:?}, expected image", dt.bind),
-                    )),
-                    Err(err) => out.push(SkinDiagnostic::error(
-                        format!("{prefix}.dynamic_textures"),
-                        err,
-                    )),
-                }
-            }
-        }
         TemplateNode::List {
             bind,
             key_expr,
@@ -3082,20 +2024,8 @@ fn validate_node<'a>(
                 );
             }
         }
-        TemplateNode::Component { plugin, props, .. } => {
-            if !valid_id(plugin) {
-                out.push(SkinDiagnostic::error(
-                    format!("{prefix}.plugin"),
-                    "invalid plugin package id",
-                ));
-            }
-            for (k, p) in props {
-                if let Err(err) = ctx.resolve_binding_kind(p, inside_list) {
-                    out.push(SkinDiagnostic::error(format!("{prefix}.props.{k}"), err));
-                }
-            }
-        }
         TemplateNode::KitComponent {
+            component,
             variant,
             props,
             slots,
@@ -3112,11 +2042,24 @@ fn validate_node<'a>(
             }
             for (k, val) in props {
                 match val {
-                    KitPropValue::Bind(p) => {
-                        if let Err(err) = ctx.resolve_binding_kind(p, inside_list) {
-                            out.push(SkinDiagnostic::error(format!("{prefix}.props.{k}"), err));
+                    KitPropValue::Bind(p) => match ctx.resolve_binding_kind(p, inside_list) {
+                        Ok(kind) => {
+                            if *component == KitComponent::NanaProgress
+                                && k == "value"
+                                && !kind.matches(BindingKind::Progress)
+                            {
+                                out.push(SkinDiagnostic::error(
+                                        format!("{prefix}.props.{k}"),
+                                        format!(
+                                            "binding `{p}` has kind {kind:?}, expected progress or number"
+                                        ),
+                                    ));
+                            }
                         }
-                    }
+                        Err(err) => {
+                            out.push(SkinDiagnostic::error(format!("{prefix}.props.{k}"), err))
+                        }
+                    },
                     KitPropValue::Text(tmpl) => {
                         validate_text_template(
                             &format!("{prefix}.props.{k}"),
@@ -3158,195 +2101,6 @@ fn validate_node<'a>(
                 }
             }
         }
-        TemplateNode::LogFrame { children, .. } => {
-            // The frame owns its window's one live log: its scroll and search.
-            if inside_list || ctx.in_log.get() {
-                out.push(SkinDiagnostic::error(
-                    prefix,
-                    "log_frame cannot be inside a list item or another log_frame",
-                ));
-            } else if ctx.log_frames.replace(ctx.log_frames.get() + 1) == 1 {
-                out.push(SkinDiagnostic::error(
-                    prefix,
-                    "a template holds at most one log_frame",
-                ));
-            }
-            let was_in_log = ctx.in_log.replace(true);
-            for (i, c) in children.iter().enumerate() {
-                validate_node(
-                    &format!("{prefix}.children.{i}"),
-                    c,
-                    depth + 1,
-                    inside_list,
-                    node_count,
-                    seen_ids,
-                    ctx,
-                    out,
-                );
-            }
-            ctx.in_log.set(was_in_log);
-        }
-        TemplateNode::LogPanel { children, .. } => {
-            log_part(prefix, ctx, out);
-            for (i, c) in children.iter().enumerate() {
-                validate_node(
-                    &format!("{prefix}.children.{i}"),
-                    c,
-                    depth + 1,
-                    inside_list,
-                    node_count,
-                    seen_ids,
-                    ctx,
-                    out,
-                );
-            }
-        }
-        TemplateNode::LogList { rows, .. } => {
-            log_part(prefix, ctx, out);
-            for (name, root) in [
-                ("stacked", &rows.stacked),
-                ("inline", &rows.inline),
-                ("card", &rows.card),
-                ("notice", &rows.notice),
-            ] {
-                let at = format!("{prefix}.rows.{name}");
-                if !matches!(root, TemplateNode::LogRow { .. }) {
-                    out.push(SkinDiagnostic::error(&at, "a row's root must be a log_row"));
-                }
-                let mut count = 0usize;
-                validate_row_node(&at, root, 1, &mut count, out);
-            }
-        }
-        TemplateNode::LogRow { .. }
-        | TemplateNode::LogRowField { .. }
-        | TemplateNode::LogRowSection { .. } => out.push(SkinDiagnostic::error(
-            prefix,
-            "log row parts belong in a log_list's rows",
-        )),
-        TemplateNode::LogDecor { .. }
-        | TemplateNode::LogTitle { .. }
-        | TemplateNode::LogSearch { .. } => log_part(prefix, ctx, out),
-        TemplateNode::DialogueFrame { children, .. } => {
-            // The frame owns the window's one live line: its layout, scroll
-            // and pages.
-            if inside_list || ctx.in_dialogue.get() {
-                out.push(SkinDiagnostic::error(
-                    prefix,
-                    "dialogue_frame cannot be inside a list item or another dialogue_frame",
-                ));
-            } else if ctx.dialogue_frames.replace(ctx.dialogue_frames.get() + 1) == 1 {
-                out.push(SkinDiagnostic::error(
-                    prefix,
-                    "a template holds at most one dialogue_frame",
-                ));
-            }
-            let was_in_dialogue = ctx.in_dialogue.replace(true);
-            for (i, c) in children.iter().enumerate() {
-                validate_node(
-                    &format!("{prefix}.children.{i}"),
-                    c,
-                    depth + 1,
-                    inside_list,
-                    node_count,
-                    seen_ids,
-                    ctx,
-                    out,
-                );
-            }
-            ctx.in_dialogue.set(was_in_dialogue);
-        }
-        TemplateNode::DialogueSurface { children, .. }
-        | TemplateNode::DialogueContent { children, .. } => {
-            dialogue_part(prefix, ctx, out);
-            for (i, c) in children.iter().enumerate() {
-                validate_node(
-                    &format!("{prefix}.children.{i}"),
-                    c,
-                    depth + 1,
-                    inside_list,
-                    node_count,
-                    seen_ids,
-                    ctx,
-                    out,
-                );
-            }
-        }
-        TemplateNode::DialogueText { .. }
-        | TemplateNode::DialogueReply { .. }
-        | TemplateNode::DialogueNameplate { .. }
-        | TemplateNode::DialoguePortrait { .. }
-        | TemplateNode::DialogueDecor { .. }
-        | TemplateNode::DialogueShaders { .. }
-        | TemplateNode::DialogueTail { .. }
-        | TemplateNode::DialogueContinue { .. }
-        | TemplateNode::DialogueSweep { .. } => dialogue_part(prefix, ctx, out),
-    }
-}
-
-/// A `dialogue_*` part draws from its frame's line and layout.
-fn dialogue_part(prefix: &str, ctx: &ValidationCtx<'_>, out: &mut Vec<SkinDiagnostic>) {
-    if !ctx.in_dialogue.get() {
-        out.push(SkinDiagnostic::error(
-            prefix,
-            "dialogue parts must be inside a dialogue_frame",
-        ));
-    }
-}
-
-/// A node of a [`LogRows`] tree: only row parts, and no conditions (a row's
-/// fields leave themselves out).
-fn validate_row_node(
-    prefix: &str,
-    node: &TemplateNode,
-    depth: usize,
-    count: &mut usize,
-    out: &mut Vec<SkinDiagnostic>,
-) {
-    *count += 1;
-    if *count > MAX_TEMPLATE_NODES || depth > MAX_TEMPLATE_DEPTH {
-        if *count == MAX_TEMPLATE_NODES + 1 || depth == MAX_TEMPLATE_DEPTH + 1 {
-            out.push(SkinDiagnostic::error(prefix, "row template is too large"));
-        }
-        return;
-    }
-    if node.when().is_some() {
-        out.push(SkinDiagnostic::error(
-            format!("{prefix}.when"),
-            "log row parts take no conditions",
-        ));
-    }
-    validate_layout(&format!("{prefix}.layout"), node.layout(), out);
-    let children = match node {
-        TemplateNode::LogRow { children, .. } if depth == 1 => children,
-        TemplateNode::LogRowSection { children, .. } => children,
-        TemplateNode::LogRowField { .. } => return,
-        TemplateNode::LogRow { .. } => {
-            out.push(SkinDiagnostic::error(
-                prefix,
-                "a log_row cannot hold another",
-            ));
-            return;
-        }
-        _ => {
-            out.push(SkinDiagnostic::error(
-                prefix,
-                "a row holds only log_row_field and log_row_section parts",
-            ));
-            return;
-        }
-    };
-    for (i, c) in children.iter().enumerate() {
-        validate_row_node(&format!("{prefix}.children.{i}"), c, depth + 1, count, out);
-    }
-}
-
-/// A `log_*` part draws from its frame's rows and skin.
-fn log_part(prefix: &str, ctx: &ValidationCtx<'_>, out: &mut Vec<SkinDiagnostic>) {
-    if !ctx.in_log.get() {
-        out.push(SkinDiagnostic::error(
-            prefix,
-            "log parts must be inside a log_frame",
-        ));
     }
 }
 
@@ -3532,217 +2286,13 @@ pub fn builtin_templates() -> &'static BTreeMap<String, TemplateSpec> {
         BUILTIN_TEMPLATE_SOURCES
             .iter()
             .map(|(id, file, source)| {
-                let compiled = crate::vue_sfc::compile_sfc(file, source)
+                let mut compiled = crate::vue_sfc::compile_sfc(file, source)
                     .unwrap_or_else(|errors| panic!("built-in template {file}: {errors:?}"));
+                compiled.spec.id = (*id).to_owned();
                 ((*id).to_owned(), compiled.spec)
             })
             .collect()
     })
-}
-
-/// The skin's whole dialogue box, part by part, in the order the parts
-/// stack: what lies under the box, the box with its text, then what lies
-/// over it.
-pub fn dialogue_tree() -> TemplateNode {
-    fn part(
-        kind: fn(Option<String>, Option<Condition>, NodeLayout) -> TemplateNode,
-        _role: &str,
-    ) -> TemplateNode {
-        kind(None, None, NodeLayout::default())
-    }
-    let layer = |_role: &str,
-                 layer: DecorLayer,
-                 kind: fn(
-        Option<String>,
-        Option<Condition>,
-        NodeLayout,
-        DecorLayer,
-    ) -> TemplateNode| { kind(None, None, NodeLayout::default(), layer) };
-    let decor = |id, when, layout, layer| TemplateNode::DialogueDecor {
-        id,
-        when,
-        layout,
-        layer,
-    };
-    let shaders = |id, when, layout, layer| TemplateNode::DialogueShaders {
-        id,
-        when,
-        layout,
-        layer,
-    };
-    let tail = |id, when, layout, layer| TemplateNode::DialogueTail {
-        id,
-        when,
-        layout,
-        layer,
-    };
-    let plate = |_role: &str, placement| TemplateNode::DialogueNameplate {
-        id: None,
-        when: None,
-        layout: NodeLayout::default(),
-        placement,
-    };
-    TemplateNode::DialogueFrame {
-        id: None,
-        when: None,
-        layout: NodeLayout::default(),
-        children: vec![
-            layer("decor_below", DecorLayer::Below, decor),
-            layer("tail_shadow", DecorLayer::Below, tail),
-            layer("shaders_below", DecorLayer::Below, shaders),
-            TemplateNode::DialogueSurface {
-                id: None,
-                when: None,
-                layout: NodeLayout::default(),
-                children: vec![
-                    part(
-                        |id, when, layout| TemplateNode::DialogueSweep { id, when, layout },
-                        "sweep",
-                    ),
-                    layer("shaders_above", DecorLayer::Above, shaders),
-                    TemplateNode::DialogueContent {
-                        id: None,
-                        when: None,
-                        layout: NodeLayout::default(),
-                        children: vec![
-                            plate("nameplate_column_start", NameplatePlacement::ColumnStart),
-                            part(
-                                |id, when, layout| TemplateNode::DialogueReply { id, when, layout },
-                                "reply",
-                            ),
-                            part(
-                                |id, when, layout| TemplateNode::DialogueText { id, when, layout },
-                                "text",
-                            ),
-                            plate("nameplate_column_end", NameplatePlacement::ColumnEnd),
-                        ],
-                    },
-                ],
-            },
-            layer("tail", DecorLayer::Above, tail),
-            layer("decor_above", DecorLayer::Above, decor),
-            part(
-                |id, when, layout| TemplateNode::DialoguePortrait { id, when, layout },
-                "portrait",
-            ),
-            plate("nameplate", NameplatePlacement::Anchored),
-            part(
-                |id, when, layout| TemplateNode::DialogueContinue { id, when, layout },
-                "continue",
-            ),
-        ],
-    }
-}
-
-/// A template whose whole window is the skin's dialogue box
-/// ([`dialogue_tree`]). The frame applies the skin's overscan itself, so
-/// `default_size` is the full window and the template adds none.
-#[cfg(test)]
-pub(crate) fn dialogue_box_template(
-    name: Localized,
-    description: Localized,
-    default_size: [f32; 2],
-    supports_vertical: bool,
-) -> TemplateSpec {
-    TemplateSpec {
-        typed_param_binding: None,
-        name,
-        description,
-        overrides: None,
-        default_size,
-        overscan: 0.0,
-        supports_vertical,
-        fit: TemplateFit::Reflow,
-        params: BTreeMap::new(),
-        param_groups: BTreeMap::new(),
-        presets: BTreeMap::new(),
-        root: dialogue_tree(),
-        responsive: None,
-        used_components: Vec::new(),
-        used_namespaces: Vec::new(),
-        used_state_keys: Vec::new(),
-    }
-}
-
-/// The skin's whole message log for `feed`, part by part: the panel with
-/// its ornaments, title and rows, and the search button over it.
-pub fn log_tree(feed: LogFeed) -> TemplateNode {
-    let bare = NodeLayout::default;
-    TemplateNode::LogFrame {
-        id: None,
-        when: None,
-        layout: NodeLayout {
-            width: Some(SizeSpec::Fill),
-            height: Some(SizeSpec::Fill),
-            ..NodeLayout::default()
-        },
-        feed,
-        children: vec![
-            TemplateNode::LogPanel {
-                id: None,
-                when: None,
-                layout: bare(),
-                children: vec![
-                    TemplateNode::LogDecor {
-                        id: None,
-                        when: None,
-                        layout: bare(),
-                        layer: DecorLayer::Below,
-                    },
-                    TemplateNode::LogTitle {
-                        id: None,
-                        when: None,
-                        layout: bare(),
-                    },
-                    TemplateNode::LogList {
-                        id: None,
-                        when: None,
-                        layout: bare(),
-                        rows: Box::default(),
-                    },
-                    TemplateNode::LogDecor {
-                        id: None,
-                        when: None,
-                        layout: bare(),
-                        layer: DecorLayer::Above,
-                    },
-                ],
-            },
-            TemplateNode::LogSearch {
-                id: None,
-                when: None,
-                layout: bare(),
-            },
-        ],
-    }
-}
-
-/// A template whose whole window is the skin's message log ([`log_tree`]).
-#[cfg(test)]
-pub(crate) fn message_log_template(
-    name: Localized,
-    description: Localized,
-    default_size: [f32; 2],
-    feed: LogFeed,
-) -> TemplateSpec {
-    TemplateSpec {
-        typed_param_binding: None,
-        name,
-        description,
-        overrides: None,
-        default_size,
-        overscan: 0.0,
-        supports_vertical: false,
-        fit: TemplateFit::Reflow,
-        params: BTreeMap::new(),
-        param_groups: BTreeMap::new(),
-        presets: BTreeMap::new(),
-        root: log_tree(feed),
-        responsive: None,
-        used_components: Vec::new(),
-        used_namespaces: Vec::new(),
-        used_state_keys: Vec::new(),
-    }
 }
 
 #[cfg(test)]
@@ -3755,6 +2305,7 @@ mod tests {
         assert_eq!(templates.len(), BUILTIN_TEMPLATE_SOURCES.len());
         let empty = BTreeMap::new();
         for (id, spec) in templates {
+            assert_eq!(spec.id, *id);
             let mut diags = Vec::new();
             validate_template(id, spec, &empty, &mut diags);
             let errors: Vec<_> = diags
@@ -3763,148 +2314,6 @@ mod tests {
                 .collect();
             assert!(errors.is_empty(), "{id} validation errors: {errors:?}");
         }
-    }
-
-    #[test]
-    fn dialogue_parts_need_one_enclosing_frame() {
-        let errors = |root: TemplateNode| {
-            let spec = TemplateSpec {
-                root,
-                ..dialogue_box_template(
-                    Localized::default(),
-                    Localized::default(),
-                    [400.0, 200.0],
-                    false,
-                )
-            };
-            let mut diags = Vec::new();
-            validate_template("t", &spec, &BTreeMap::new(), &mut diags);
-            diags
-                .into_iter()
-                .filter(|d| d.severity == crate::Severity::Error)
-                .map(|d| d.message)
-                .collect::<Vec<_>>()
-        };
-        let text = || TemplateNode::DialogueText {
-            id: None,
-            when: None,
-            layout: NodeLayout::default(),
-        };
-        let frame = |children| TemplateNode::DialogueFrame {
-            id: None,
-            when: None,
-            layout: NodeLayout::default(),
-            children,
-        };
-        let column = |children| TemplateNode::Column {
-            id: None,
-            when: None,
-            layout: NodeLayout::default(),
-            gap: 0.0,
-            align: Default::default(),
-            justify: Default::default(),
-            children,
-        };
-
-        assert!(errors(dialogue_tree()).is_empty());
-        assert!(errors(column(vec![frame(vec![column(vec![text()])])])).is_empty());
-        assert_eq!(
-            errors(column(vec![text()])),
-            ["dialogue parts must be inside a dialogue_frame"]
-        );
-        assert_eq!(
-            errors(column(vec![frame(vec![]), frame(vec![])])),
-            ["a template holds at most one dialogue_frame"]
-        );
-        assert_eq!(
-            errors(frame(vec![frame(vec![])])),
-            ["dialogue_frame cannot be inside a list item or another dialogue_frame"]
-        );
-    }
-
-    #[test]
-    fn log_parts_need_one_enclosing_frame() {
-        let errors = |root: TemplateNode| {
-            let spec = TemplateSpec {
-                root,
-                ..message_log_template(
-                    Localized::default(),
-                    Localized::default(),
-                    [400.0, 400.0],
-                    LogFeed::History,
-                )
-            };
-            let mut diags = Vec::new();
-            validate_template("t", &spec, &BTreeMap::new(), &mut diags);
-            diags
-                .into_iter()
-                .filter(|d| d.severity == crate::Severity::Error)
-                .map(|d| d.message)
-                .collect::<Vec<_>>()
-        };
-        let list = || TemplateNode::LogList {
-            id: None,
-            when: None,
-            layout: NodeLayout::default(),
-            rows: Box::default(),
-        };
-        let frame = |children| TemplateNode::LogFrame {
-            id: None,
-            when: None,
-            layout: NodeLayout::default(),
-            feed: LogFeed::Danmaku,
-            children,
-        };
-
-        assert!(errors(log_tree(LogFeed::History)).is_empty());
-
-        // A row holds only row parts, under one `log_row`, without
-        // conditions; row parts belong nowhere else.
-        let rows = |stacked| TemplateNode::LogList {
-            id: None,
-            when: None,
-            layout: NodeLayout::default(),
-            rows: Box::new(LogRows {
-                stacked,
-                ..LogRows::default()
-            }),
-        };
-        let time = TemplateNode::LogRowField {
-            id: None,
-            when: None,
-            layout: NodeLayout::default(),
-            field: LogField::Time,
-        };
-        assert!(errors(frame(vec![rows(log_row(vec![time.clone()]))])).is_empty());
-        assert_eq!(
-            errors(frame(vec![rows(time.clone())])),
-            ["a row's root must be a log_row"]
-        );
-        assert_eq!(
-            errors(frame(vec![rows(log_row(vec![list()]))])),
-            ["a row holds only log_row_field and log_row_section parts"]
-        );
-        assert_eq!(
-            errors(frame(vec![rows(log_row(vec![
-                TemplateNode::LogRowField {
-                    id: None,
-                    when: Some(Condition::parse_shorthand("media.paused").unwrap()),
-                    layout: NodeLayout::default(),
-                    field: LogField::Time,
-                }
-            ]))])),
-            ["log row parts take no conditions"]
-        );
-        assert_eq!(
-            errors(frame(vec![time])),
-            ["log row parts belong in a log_list's rows"]
-        );
-        assert!(errors(frame(vec![list()])).is_empty());
-        assert_eq!(errors(list()), ["log parts must be inside a log_frame"]);
-        assert_eq!(
-            errors(frame(vec![frame(vec![])])),
-            ["log_frame cannot be inside a list item or another log_frame"]
-        );
     }
 
     #[test]
@@ -3984,17 +2393,19 @@ mod tests {
                     max_lines: None,
                     ellipsis: false,
                 },
-                TemplateNode::Progress {
+                TemplateNode::KitComponent {
                     id: Some("p1".into()),
                     when: None,
                     layout: NodeLayout::default(),
-                    value: BindingPath::parse("media.title").unwrap(),
-                    max: 1.0,
-                    max_bind: None,
-                    variant: ProgressVariant::Bar,
-                    track_surface: SurfaceRole::Track,
-                    fill_surface: SurfaceRole::Fill,
-                    thickness: 4.0,
+                    component: KitComponent::NanaProgress,
+                    variant: None,
+                    density: None,
+                    props: BTreeMap::from([(
+                        "value".to_owned(),
+                        KitPropValue::Bind(BindingPath::parse("media.title").unwrap()),
+                    )]),
+                    slots: BTreeMap::new(),
+                    actions: BTreeMap::new(),
                 },
                 TemplateNode::Image {
                     id: Some("img1".into()),

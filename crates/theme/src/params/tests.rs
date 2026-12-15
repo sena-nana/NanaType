@@ -64,6 +64,23 @@ target = "artwork"
 
 fn load_str(manifest: &str) -> Result<LoadedSkin, Vec<SkinDiagnostic>> {
     let dir = tempfile::tempdir().unwrap();
+    let parsed: Option<toml::Table> = toml::from_str(manifest).ok();
+    let id = parsed
+        .as_ref()
+        .and_then(|t| t.get("meta"))
+        .and_then(|m| m.get("id"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("user.params");
+    let schema = parsed
+        .as_ref()
+        .and_then(|t| t.get("meta"))
+        .and_then(|m| m.get("schema"))
+        .and_then(|v| v.as_integer())
+        .unwrap_or(i64::from(SKIN_SCHEMA));
+    let pkg = format!(
+        "format = 1\nschema = {schema}\nid = \"{id}\"\nversion = \"1.0.0\"\ncapabilities = [\"skin\"]\n"
+    );
+    std::fs::write(dir.path().join(PACKAGE_MANIFEST), pkg).unwrap();
     std::fs::write(dir.path().join(MANIFEST), manifest).unwrap();
     std::fs::write(dir.path().join("art.wgsl"), SHADER).unwrap();
     let files: Arc<dyn SkinFiles> = Arc::new(DirFiles::new(dir.path()));
@@ -409,9 +426,76 @@ fn every_builtin_roundtrips_through_a_toml_value_losslessly() {
         restored.param_sites = skin.param_sites.clone();
         restored.param_values = skin.param_values.clone();
         restored.skin_kit = skin.skin_kit.clone();
+        restored.kit_overlay = skin.kit_overlay.clone();
         restored.provided_components = skin.provided_components.clone();
         restored.templates = skin.templates.clone();
         crate::finalize_skin(&mut restored);
         assert_eq!(restored, *skin, "{}", entry.id);
     }
+}
+
+#[test]
+fn design_system_and_component_params_patch_updates_skin_kit_provided_components() {
+    let manifest = r##"
+[meta]
+id = "user.ds_patch"
+
+[params.accent_color]
+type = "color"
+default = "#112233"
+
+[params.badge_radius]
+type = "number"
+default = 6
+min = 0
+max = 32
+
+[design_system.palette]
+background = "#101216"
+surface = "#181c22"
+text = "#f0f4f8"
+muted = "#94a3b8"
+accent = { param = "accent_color" }
+accent_soft = "#334155"
+border = "#334155"
+
+[skin.kit]
+kit_version = 1
+imports = ["nanatype.halo"]
+
+[components.nana_badge.surface]
+radius = { param = "badge_radius" }
+"##;
+    let loaded = load_str(manifest).expect("schema 4 params manifest loads");
+    let skin = &loaded.skin;
+    assert_eq!(
+        skin.effective_design_system().palette.accent,
+        Rgba8::rgb(0x11, 0x22, 0x33)
+    );
+    assert_eq!(
+        skin.provided_components[&KitComponent::NanaBadge]
+            .surface
+            .radius,
+        6.0
+    );
+
+    let (resolved, warnings) = resolve_params(
+        skin,
+        &values(&[
+            ("accent_color", text("#336699")),
+            ("badge_radius", ParamValue::Number(14.0)),
+        ]),
+        APP,
+    );
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(
+        resolved.effective_design_system().palette.accent,
+        Rgba8::rgb(0x33, 0x66, 0x99)
+    );
+    assert_eq!(
+        resolved.provided_components[&KitComponent::NanaBadge]
+            .surface
+            .radius,
+        14.0
+    );
 }
