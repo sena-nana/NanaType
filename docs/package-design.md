@@ -11,7 +11,7 @@
 
 ## `package.toml` 摘要
 
-严格解析会拒绝未知键。当前 `format = 1`、`schema = 4`。必备身份字段为小写包 `id`（≤64 字符）、精确三段 `version`、`min_app`、`capabilities`；展示和授权字段包括 `name`、`description`、`tags`、`preview`、`author`、`license`、`created_at`、`licensed_to`。能力必须与内容一致：`skin` 对应 `skin.toml`（零 `.vue`），`template` 对应纯 JS `templates/*.vue`，`script` 对应含运行时逻辑的 `.vue` 与 `[script]` 声明，`sounds` 对应 `sounds.toml`，`resources` 对应额外资源或 `[data]`。
+严格解析会拒绝未知键。当前 `format = 1`、`schema = 4`。核心身份字段为小写包 `id`（≤64 字符）、精确三段 `version` 和 `capabilities`；`min_app` 省略时使用默认值，显式写出时必须是有效版本。展示和授权字段包括 `name`、`description`、`tags`、`preview`、`author`、`license`、`created_at`、`licensed_to`。能力必须与内容一致：`skin` 对应 `skin.toml`，`template` 对应纯 JS `templates/*.vue`，`script` 对应含运行时逻辑的 `.vue`；带模板的皮肤须同时列出 `template` 或 `script`，`[script]` 本身可选，`sounds` 对应 `sounds.toml`，`resources` 对应额外资源或 `[data]`。
 
 ```toml
 format = 1
@@ -50,8 +50,8 @@ constraints = { type = "object", required = ["items"], max_depth = 8 }
 
 可选 `package.integrity.json` 用 Ed25519 覆盖保护策略、文件清单和摘要，`package.toml` 必须受保护；启用指纹是包及依赖闭包的 BLAKE3。策略覆盖脚本、`chat`/`media`/`lyrics`/`dialogue` 等事件订阅以及声明数据读取；能力范围或包/依赖变化时会重新核对，运行中修改立即卸载并停止脚本。界面显示来源、签名状态、公钥指纹、模板/脚本清单、每项数据的格式/版本/大小/许可及禁止的系统能力。
 
-## 编辑器与非目标
+## 制作工具链与非目标
 
-编辑器使用真实渲染器预览，草稿、撤销和导出都不改当前设置或已安装包；签名私钥只存系统受保护存储（macOS 钥匙串、Windows DPAPI），不进入包或日志。所有脚本在进程内无环境权限 `quickjs-ng.wasm`（仅 1 个只读 `nanatype::host_data_query` 导入、Wasmtime AOT `.cwasm` + 2–16 MiB 线性内存硬上限，默认 8 MiB + 2 ms Epoch 看门狗 + 每包独立熔断器）下执行，编辑即撤销确认。
+`PackageProject` / `SkinRegistry` 导出链路提供有界内容快照、可选 `ts-export` 类型擦除、依赖打包、导出和 `Ed25519` 封签，不修改当前设置或已安装包；桌面应用负责导入、校验、同意和真实渲染器预览，不内置独立包制作器或撤销栈。签名私钥只存系统受保护存储（macOS 钥匙串、Windows DPAPI），不进入包或日志。所有脚本在进程内无环境权限 `quickjs-ng.wasm`（仅 1 个只读 `nanatype::host_data_query` 导入、Wasmtime AOT `.cwasm` + 2–16 MiB 线性内存硬上限，默认 8 MiB + 2 ms Epoch 看门狗 + 每包独立熔断器）下执行；包或依赖变化会使同意失效并停止对应实例。
 
 不提供脚本任意路径、URL、本机模块、网络、高频动画定时器或持久化存储；不按扩展名猜格式，不把签名当作者认证。当前预算与实测数据见[插件性能、预算与隔离](plugin-performance.md)。

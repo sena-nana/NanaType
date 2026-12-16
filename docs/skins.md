@@ -857,7 +857,7 @@ radius = 12.0   # 1–32 logical pixels
 
 ## Schema 4：通用设计系统与场景模板
 
-自 Schema 4（`schema = 4`）起，皮肤可通过 `[design_system]` 提供通用视觉语义令牌，供所有内置场景模板（`nanatype.dialogue`、`nanatype.history`、`nanatype.danmaku`、`nanatype.lyrics`、`nanatype.now_playing`、`nanatype.superchat_board`、`nanatype.gift_alert`、`nanatype.goal_bar`、`nanatype.vote`、`nanatype.song_queue`、`nanatype.supporters`、`nanatype.counter`、`nanatype.countdown`、`nanatype.clock`、`nanatype.todo`、`nanatype.captions`）与第三方扩展模板共同复用；原有 `[dialogue]`、`[history]` 仍完全兼容，Schema 3 皮肤也会在加载时自动降级映射出一套 `design_system`。
+当前只加载 Schema 4（`schema = 4`）包，旧 Schema 3 皮肤不会自动降级，必须重新制作。皮肤通过 `[design_system]` 提供通用视觉语义令牌，供全部 17 个内置场景模板与第三方扩展模板共同复用；原有 `[dialogue]`、`[history]` 继续作为该皮肤展示框和消息记录的细粒度配置。
 
 ```toml
 [design_system.palette]
@@ -962,126 +962,20 @@ padding = [4.0, 12.0, 8.0, 0.0]
 
 ### Vue SFC 场景模板（`templates/*.vue`）
 
-皮肤包或独立模板包（`capabilities = ["template"]`）均以 `templates/<name>.vue` 单文件组件编写模板：`<script setup>` 通过 `defineMeta`、`defineParams`、`definePresets` 声明元数据与参数，`<template>` 使用 `<NanaFrame>`、`<NanaPanel>`、`<NanaHeader>`、`<Col>`、`<Row>`、`<Text>`、`<Img>`、`v-if` / `v-for` 与 `{{ expr }}` 绑定，`defineMeta({ fit: "scale" })` 让模板在窗口小于 `default_size` 时按设计尺寸排版、再按宽高最小比例整体等比缩小（封面、头像与文字一起缩），适合正在播放、礼物感谢这类固定构图的卡片；默认 `fit: "reflow"` 按实际空间重新排版，适合列表类窗口（显示的条目随之变少），`defineMeta({ overrides: "nanatype.now_playing" })` 可覆写内置标准模板（皮肤覆写需包含原模板全部必需参数），`<style scoped>` 声明布局与排版规则。
+展示、歌词、历史记录、弹幕和自定义场景窗口都只走一条路径：解析出一个场景模板后交给场景引擎绘制。未选择模板或所选模板不可用时，展示与歌词使用 `nanatype.dialogue`，历史记录使用 `nanatype.history`，弹幕使用 `nanatype.danmaku`；歌词窗口还可在设置中改选 `nanatype.now_playing` 或 `nanatype.lyrics`（`overlays.lyrics.template`）。
 
-### 所有直播窗口都由场景模板绘制
+内置的 17 个场景模板位于 `crates/theme/templates/`：`nanatype.dialogue`、`nanatype.history`、`nanatype.danmaku`、`nanatype.lyrics`、`nanatype.now_playing`、`nanatype.superchat_board`、`nanatype.gift_alert`、`nanatype.goal_bar`、`nanatype.vote`、`nanatype.song_queue`、`nanatype.counter`、`nanatype.countdown`、`nanatype.clock`、`nanatype.todo`、`nanatype.captions`、`nanatype.supporters` 与 `nanatype.ticker`，可直接作为自制模板起点。
 
-展示、歌词、历史记录、弹幕窗口以及自定义场景窗口都只走一条路径：解析出一个模板后交给场景引擎绘制，不再按窗口区分新旧渲染器。各窗口未选择模板时使用标准模板：
+`templates/` 下的文件主名就是模板 ID。皮肤可通过 `capabilities = ["skin", "template"]`（含运行时逻辑时加 `"script"`）附带自有模板；独立模板包使用 `["template"]` 或 `["template", "script"]`。
 
-| 窗口 | 标准模板 |
-|---|---|
-| 展示 | `nanatype.dialogue` |
-| 歌词 | `nanatype.dialogue`（经典字幕框）；设置里可改选 `nanatype.now_playing`、`nanatype.lyrics`，写入 `overlays.lyrics.template` |
-| 历史记录 | `nanatype.history` |
-| 弹幕 | `nanatype.danmaku` |
+当前运行时编译器支持：
 
-选中的模板不存在时（例如模板包已卸载）回退到标准模板。皮肤不声明这三个标准模板时，加载器会生成按皮肤尺寸的同名模板，对话框与消息记录都由下面的部件逐个拼成，因此 `[dialogue]`、`[history]` 中的每一项设置都会原样生效。
+- Skin Kit v1 的 14 个组件：`NanaFrame`、`NanaPanel`、`NanaCard`、`NanaBadge`、`NanaProgress`、`NanaDivider`、`NanaAvatar`、`NanaHeader`、`NanaListItem`、`NanaAlert`、`NanaStat`、`NanaDialogue`、`NanaLog`、`NanaCanvas`。
+- 布局与内容原语：`Row`、`Col` / `Column`、`Box`、`Marquee`、`Spacer`、`Text`、`RichText`、`Image`。
+- `v-if`、`v-else-if`、`v-else`、`v-for`、`:prop` 与 `@click`；插值支持绑定路径及 `int`、`percent`、`mm:ss`、`upper`、`lower` 五种格式化器。
+- 单类选择器 `<style scoped>`、受限布局属性与 DesignSystem 颜色令牌。
 
-对话框部件都取自同一句台词与皮肤的 `[dialogue]`（含用户个性化），按子节点顺序从下往上叠放：
-
-| 标签 | 内容 |
-|---|---|
-| `<DialogueFrame>` | 对话框外框：overscan 与 `margin`、宽度比例与单行约束、入场退场与震动、未锁定时的占位框，并测量窗口尺寸。其他部件都必须在它里面，一个模板最多一个。 |
-| `<DialogueSurface>` | 框体本身（填充、描边、边框图、材质、轮廓、阴影或着色器画框），子节点画在框内，着色器出错提示盖在最上。 |
-| `<DialogueContent>` | 框内按 `padding` 排列的文字栏，竖排时从右向左。 |
-| `<DialogueText>` | 台词：逐字显示、入场退场、演出效果与溢出（滚动、分页、单行滚动）。 |
-| `<DialogueReply>` | 台词回复的弹幕引用（`[dialogue.reply]`）。 |
-| `<DialogueNameplate>` | 名牌。`placement = "anchored"`（默认，按皮肤锚点贴在框上）、`"column_start"` / `"column_end"`（竖排名牌排进文字栏首／尾）。 |
-| `<DialoguePortrait>` | 立绘。 |
-| `<DialogueDecor>` | 静态装饰，`layer = "below"` 或 `"above"`。 |
-| `<DialogueShaders>` | 着色器层及其绘制的装饰，`layer = "below"` 或 `"above"`。 |
-| `<DialogueTail>` | 尾巴：`layer = "below"` 为尾巴阴影，`"above"` 为尾巴。 |
-| `<DialogueContinue>` | 等待下一句的继续提示。 |
-| `<DialogueSweep>` | 扫过框体的光。 |
-
-标准树（即 `nanatype.dialogue`）写成模板是：
-
-```vue
-<template>
-  <DialogueFrame>
-    <DialogueDecor layer="below" />
-    <DialogueTail layer="below" />
-    <DialogueShaders layer="below" />
-    <DialogueSurface>
-      <DialogueSweep />
-      <DialogueShaders layer="above" />
-      <DialogueContent>
-        <DialogueNameplate placement="column_start" />
-        <DialogueReply />
-        <DialogueText />
-        <DialogueNameplate placement="column_end" />
-      </DialogueContent>
-    </DialogueSurface>
-    <DialogueTail />
-    <DialogueDecor />
-    <DialoguePortrait />
-    <DialogueNameplate />
-    <DialogueContinue />
-  </DialogueFrame>
-</template>
-```
-
-`layer` 省略时为 `above`，`placement` 省略时为 `anchored`。标签也可写成 `dialogue-frame` 这样的短横线形式。省略某个部件即不画它；调换顺序会改变叠放次序。覆盖类部件（装饰、着色器、尾巴、立绘、锚定名牌、继续提示、扫光）铺满所在的框；给它们设置 `layout` 或 `when` 时会多包一层同样铺满的容器。
-
-消息记录部件取自同一份记录与皮肤的 `[history]`：
-
-| 标签 | 内容 |
-|---|---|
-| `<LogFrame>` | 消息记录外框：`margin`、窗口尺寸上报、未锁定时的占位框。`feed = "history"`（默认）或 `"danmaku"` 选择数据源。其他 `log_*` 部件都必须在它里面，一个模板最多一个。 |
-| `<LogPanel>` | 面板（`[history.panel]`），子节点画在面板内。 |
-| `<LogDecor>` | 静态装饰，`layer = "below"` 或 `"above"`，窗口矮时随之缩小。 |
-| `<LogTitle>` | 标题栏（`[history.title]`），窗口矮时隐藏。 |
-| `<LogList>` | 消息行：头像、昵称、时间、气泡、引用、礼物／SC／上舰事件、入场与淡出、同一说话人合并与滚动，占满面板剩余高度。 |
-| `<LogSearch>` | 未锁定时角落的搜索按钮，展开为搜索框；省略即不提供搜索。 |
-
-标准树（`nanatype.history`；`nanatype.danmaku` 只多一个 `feed="danmaku"`）：
-
-```vue
-<template>
-  <LogFrame>
-    <LogPanel>
-      <LogDecor layer="below" />
-      <LogTitle />
-      <LogList />
-      <LogDecor layer="above" />
-    </LogPanel>
-    <LogSearch />
-  </LogFrame>
-</template>
-```
-
-`<LogList>` 的每一行也由部件拼成。在 `<LogList>` 里按行的种类各写一棵 `<LogRow kind="…">`：`stacked`（普通聊天与主播台词）、`inline`（`[history] layout = "inline"` 且窗口够宽时）、`card`（礼物、SC、上舰卡片）、`notice`（通知行）。省略的种类使用标准树。每棵树的根 `<LogRow>` 是（头像槽与内容横排，按用户设置随时间淡出），其中只能放下面两种部件，且不接受 `when`：
-
-- `<LogRowField field="…">`，`field` 为 `avatar`（头像；同一说话人的后续行只留占位）、`name`、`role`（主播／观众）、`time`、`reply`（引用的弹幕）、`text`（正文，含逐字显示与贴纸）、`icon`（事件图标）、`badge`（金额）。用户设置或本行内容不需要时自动省略。
-- `<LogRowSection section="…">`，`section` 决定排布：`bubble`（气泡或事件卡片底板）、`entry`（堆叠行的纵列）、`header`（名字、身份、时间一行，窄窗换行）、`quoted`（引用叠在气泡上方）、`marks`（图标、金额与正文并排）、`inline`、`inline_quote`、`inline_line`（内联行的引用行与同基线主行）、`fill`（占满剩余宽度）、`card_inner`、`card_text`、`card_head`（卡片布局）、`notice_line`（通知单行）。
-
-标准树：
-
-```text
-stacked: log_row[ avatar, entry[ header[name, role, time], quoted[ reply, bubble[ marks[icon, badge, text] ] ] ] ]
-inline:  log_row[ avatar, inline[ inline_quote[reply], inline_line[ name, fill[ bubble[ marks[icon, badge, text] ] ], time ] ] ]
-card:    log_row[ bubble[ card_inner[ avatar, card_text[ card_head[icon, name, fill, badge, time], text ] ] ] ]
-notice:  log_row[ bubble[ notice_line[ icon, name, fill[text], badge ] ] ]
-```
-
-例如去掉 `stacked` 里的 `header` 即得到只有头像和气泡的聊天行；把 `time` 移到 `quoted` 之后即把时间放在气泡下方。
-
-
-对话框部件与消息记录部件都可以与其他原语组合，例如在框内文字栏里加一个徽章；它们不能放在 `<List>` 的条目里。`<DialogueFrame>` 按皮肤 `[dialogue]` 的 `overscan` 自行留边，所以标准模板的 `overscan` 为 0；自定义模板若再设 `overscan`，两者会叠加。
-
-### 模板里的装饰、着色器与插件组件
-
-三个标签把皮肤与插件的能力直接放进任何模板：
-
-```vue
-<Decor image="star.png" anchor="top_right" offset="[4, -6]" opacity="0.5" layer="below" />
-<Shader shader="aurora" target="background" active="typing, line:1.5" :texture0="media.cover" />
-<Component plugin="demo.counter" name="badge" />
-```
-
-- `<Decor>`：一个装饰，属性与 `[[dialogue.decor]]` 的键相同（数组、表写成 `offset="[4, -6]"` 这样的 TOML 值）。
-- `<Shader>`：一个受限 WGSL 效果，属性与 `[[dialogue.shader_effects]]` 相同；`active` 列出何时运行（逗号分隔），`:texture0` / `:texture1` 把数据绑定（如专辑封面）接到对应纹理槽。
-- `<Component>`：挂载已启用插件 `plugin` 导出的组件 `name`；插件未启用时不画。
+旧的 `DialogueFrame` / `LogFrame` 部件标签、`Decor`、`Shader`、`Component` 以及独立 `Overlay` / `Progress` / `Badge` / `Divider` 别名已被当前 Vue 编译器移除，请使用对应的 `Nana*` 组件。完整语法、参数、宿主绑定、脚本 API、限额与示例见[插件、模板与统一包制作指南](plugins.md)，类型声明见 [`@nanatype/vue`](../packages/nanatype-vue/nanatype-vue.d.ts)。
 
 ### 让用户调整模板：`defineParams` 与动态属性绑定
 
@@ -1101,15 +995,15 @@ defineParams({
 
 - 数值会被钳制到参数的 `min`–`max`；`min`/`max`/`step` 都是整数时按整数代入（如 `max-items`）。
 - 加载与编译时会把每个绑定点代入参数的整个取值范围（最小、最大、每个枚举项、真/假）校验一遍，任何取值会让模板非法都会报错，而不是等用户调到那个值才出问题。
-- 决定结构与数据来源的属性（如 `v-if`、`:src`、`bind`、`shader`、`id`）只能引用数据绑定或条件表达式。
+- 决定结构与数据来源的属性（如 `v-if`、`:src`、`bind`、`id`）只能引用数据绑定或条件表达式。
 
-### 横向滚动：`<Marquee>` 与横向 `<List>`
+### 横向滚动：`<Marquee>` 与横向列表
 
-`<Marquee>` 把子节点排成一行；比自身宽时无限向左（`reverse` 向右）滚动，首尾之间留 `gap` 像素并无缝衔接，放得下或系统开启「减少动态效果」时静止。`speed` 为每秒像素数（0–2000，0 为静止），`gap` 默认 48。`<List>` 的 `direction="row"` 让列表项横向排列，放进 `<Marquee>` 即成跑马灯；内置的 `nanatype.ticker`（支持者跑马灯）就是这样做的：
+`<Marquee>` 把子节点排成一行；比自身宽时无限向左（`reverse` 向右）滚动，首尾之间留 `gap` 像素并无缝衔接，放得下或系统开启「减少动态效果」时静止。`speed` 为每秒像素数（0–2000，0 为静止），`gap` 默认 48。把带 `v-for` 的节点设为 `direction="row"` 后放进 `<Marquee>`，列表项就会横向排列并成为跑马灯；内置的 `nanatype.ticker`（支持者跑马灯）就是这样做的：
 
 ```vue
 <Marquee :speed="param.speed" :reverse="param.rightward" gap="64">
-  <template v-for="item in chat.supporters" :key="item.id" direction="row" gap="28">
+  <template v-for="item in chat.supporters" :key="item.at_ms" direction="row" gap="28">
     <Text>{{ item.user }} {{ item.amount }}</Text>
   </template>
 </Marquee>
@@ -1154,9 +1048,9 @@ defineParams({
 
 同一页还有计数器、弹幕关键词、倒计时、待办清单和字幕停留时间；计数器、待办与倒计时长度会保存在设置里。「快捷键 → 直播互动」可以绑定开始/结束投票、下一首、开始/暂停倒计时和计数器 ±1。
 
-`stream.obs.scene` 可以让组件只在某个 OBS 场景出现，例如 `when = "stream.obs.scene == 聊天"`；需要先在「直播与扩展」里连上 OBS。
+`stream.obs.scene` 可以让组件只在某个 OBS 场景出现，例如 `v-if="stream.obs.scene == '聊天'"`；需要先在「直播与扩展」里连上 OBS。
 
-上舰的 `amount` 是 `舰长`、`提督 ×3月` 这样的标签。进度条除了固定的 `max`，还可以用 `max_bind` 从绑定读取上限，例如 `max_bind = "param.goal"`。
+上舰的 `amount` 是 `舰长`、`提督 ×3月` 这样的标签。进度条除了固定的 `max`，还可以用 `max-bind` 从绑定读取上限，例如 `<NanaProgress :value="chat.gift_total" :max-bind="param.goal" />`。
 
 内置的 `nanatype.superchat_board`（醒目留言板）、`nanatype.gift_alert`（礼物感谢弹窗）和 `nanatype.goal_bar`（目标进度条）、`nanatype.vote`（弹幕投票）和 `nanatype.song_queue`（点歌队列）、`nanatype.supporters`（最近支持）、`nanatype.counter`（计数器）、`nanatype.countdown`（倒计时）、`nanatype.clock`（时钟）、`nanatype.todo`（待办清单）和 `nanatype.captions`（语音字幕）都是用这些绑定写成的，源码在 `crates/theme/templates/`，可作为自制模板的起点。时钟和置顶进度只在配置了自定义叠加层时每秒刷新一次，并且只有用到它们的节点会随之重绘。
 

@@ -103,6 +103,8 @@ export interface NanaParamGroupSpec {
   order?: number;
 }
 
+// Compile-time macros: top-level statements with static JSON-like literals only.
+// Any other statement turns the SFC into a runtime script package.
 export declare function defineMeta(meta: NanaMeta): void;
 export declare function defineParams<T extends Record<string, NanaParamSpec>>(params: T): T;
 export declare function definePresets(presets: Record<string, NanaPresetSpec>): void;
@@ -207,10 +209,11 @@ export interface NanaCommandOptions {
 
 /**
  * Declare a local command triggered by `@click="<id>"` or the plugin panel.
+ * The handler receives the full host command event.
  */
 export declare function defineCommand(
   id: string,
-  handler: (payload?: unknown) => void,
+  handler: (event: NanaCommandEvent) => void,
   label?: LocalizedText | NanaCommandOptions,
 ): void;
 
@@ -227,7 +230,7 @@ export type NanaDataQuery =
  */
 export declare function useData<T = unknown>(id: string, query?: NanaDataQuery): T;
 
-/** `[r, g, b, a]` in `0..=255` or CSS hex (`"#rrggbb"` / `"#rrggbbaa"`). */
+/** `[r, g, b, a]` in `0..=255`, or CSS hex (`#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`). */
 export type NanaCanvasColor = [number, number, number, number] | string;
 
 export interface NanaCanvasContext {
@@ -651,12 +654,13 @@ export interface NanaLayoutProps {
   opacity?: number | string;
   rotate?: number | string;
   clip?: boolean;
-  onClick?: (...args: unknown[]) => void;
 }
 
 export interface NanaKitBaseProps extends NanaLayoutProps {
   variant?: KitVariant;
   density?: KitDensity;
+  /** Local script command ID, dispatched from a `Nana*` component click. */
+  onClick?: string;
 }
 
 export type NanaVNodeChild = unknown;
@@ -876,7 +880,6 @@ export interface NanaBoxProps extends NanaLayoutProps {
   surface?: NanaSurfaceRole;
 }
 export declare const Box: NanaComponent<NanaBoxProps, { default?: NanaSlot }>;
-export declare const Overlay: NanaComponent<NanaLayoutProps, { default?: NanaSlot }>;
 export declare const Spacer: NanaComponent<NanaLayoutProps, Record<string, never>>;
 
 export interface NanaMarqueeProps extends NanaLayoutProps {
@@ -920,98 +923,14 @@ export interface NanaImageProps extends NanaLayoutProps {
 }
 export declare const Image: NanaComponent<NanaImageProps, Record<string, never>>;
 
-export interface NanaPrimitiveProgressProps extends NanaLayoutProps {
-  value: number;
-  max?: number;
-  maxBind?: number;
-  "max-bind"?: number;
-  variant?: "bar" | "ring";
-  thickness?: number;
-}
-export declare const Progress: NanaComponent<NanaPrimitiveProgressProps, Record<string, never>>;
-
-export interface NanaPrimitiveBadgeProps extends NanaLayoutProps {
-  text?: string | number;
-  surface?: NanaSurfaceRole;
-  textRole?: NanaTextRole;
-  "text-role"?: NanaTextRole;
-  role?: NanaTextRole;
-}
-export declare const Badge: NanaComponent<NanaPrimitiveBadgeProps, { default?: NanaSlot }>;
-
-export interface NanaPrimitiveDividerProps extends NanaLayoutProps {
-  color?: string;
-  thickness?: number;
-  vertical?: boolean;
-}
-export declare const Divider: NanaComponent<NanaPrimitiveDividerProps, Record<string, never>>;
-
-// Dialogue & Log Template Parts, Decor, Shader & External Component
-export interface NanaLayerPartProps extends NanaLayoutProps {
-  layer?: "below" | "above";
-}
-export interface NanaDialogueNameplateProps extends NanaLayoutProps {
-  placement?: "anchored" | "column_start" | "column_end";
-}
-export interface NanaLogFrameProps extends NanaLayoutProps {
-  feed?: "history" | "danmaku";
-}
-export interface NanaLogRowProps extends NanaLayoutProps {
-  kind?: "stacked" | "inline" | "card" | "notice";
-}
-export interface NanaLogRowFieldProps extends NanaLayoutProps {
-  field: "avatar" | "name" | "role" | "time" | "reply" | "text" | "icon" | "badge";
-}
-export interface NanaLogRowSectionProps extends NanaLayoutProps {
-  section: "bubble" | "entry" | "header" | "quoted" | "marks";
-}
-export interface NanaDecorProps extends NanaLayoutProps {
-  layer?: "below" | "above";
-  [key: string]: unknown;
-}
-export interface NanaShaderProps extends NanaLayoutProps {
-  shader: string;
-  target?: string;
-  active?: string;
-  texture0?: unknown;
-  texture1?: unknown;
-  [key: string]: unknown;
-}
-export interface NanaExternalComponentProps extends NanaLayoutProps {
-  plugin: string;
-  name: string;
-  [key: string]: unknown;
-}
-
-export declare const DialogueFrame: NanaComponent<NanaLayoutProps, { default?: NanaSlot }>;
-export declare const DialogueSurface: NanaComponent<NanaLayoutProps, { default?: NanaSlot }>;
-export declare const DialogueContent: NanaComponent<NanaLayoutProps, { default?: NanaSlot }>;
-export declare const DialogueText: NanaComponent<NanaLayoutProps, Record<string, never>>;
-export declare const DialogueReply: NanaComponent<NanaLayoutProps, Record<string, never>>;
-export declare const DialogueNameplate: NanaComponent<NanaDialogueNameplateProps, Record<string, never>>;
-export declare const DialoguePortrait: NanaComponent<NanaLayoutProps, Record<string, never>>;
-export declare const DialogueDecor: NanaComponent<NanaLayerPartProps, Record<string, never>>;
-export declare const DialogueShaders: NanaComponent<NanaLayerPartProps, Record<string, never>>;
-export declare const DialogueTail: NanaComponent<NanaLayerPartProps, Record<string, never>>;
-export declare const DialogueContinue: NanaComponent<NanaLayoutProps, Record<string, never>>;
-export declare const DialogueSweep: NanaComponent<NanaLayoutProps, Record<string, never>>;
-
-export declare const LogFrame: NanaComponent<NanaLogFrameProps, { default?: NanaSlot }>;
-export declare const LogPanel: NanaComponent<NanaLayoutProps, { default?: NanaSlot }>;
-export declare const LogDecor: NanaComponent<NanaLayerPartProps, Record<string, never>>;
-export declare const LogTitle: NanaComponent<NanaLayoutProps, Record<string, never>>;
-export declare const LogList: NanaComponent<NanaLayoutProps, { default?: NanaSlot }>;
-export declare const LogRow: NanaComponent<NanaLogRowProps, { default?: NanaSlot }>;
-export declare const LogRowField: NanaComponent<NanaLogRowFieldProps, Record<string, never>>;
-export declare const LogRowSection: NanaComponent<NanaLogRowSectionProps, { default?: NanaSlot }>;
-export declare const LogSearch: NanaComponent<NanaLayoutProps, Record<string, never>>;
-
-export declare const Decor: NanaComponent<NanaDecorProps, Record<string, never>>;
-export declare const Shader: NanaComponent<NanaShaderProps, Record<string, never>>;
-export declare const Component: NanaComponent<NanaExternalComponentProps, Record<string, never>>;
-
 // ---------------------------------------------------------------------------
 // Global Ambient Declarations for Vue SFCs & Volar (`vue-tsc`)
+//
+// Host data objects (`chat`, `media`, `param`, `state`, etc.) are template
+// bindings. They are NOT JavaScript globals inside `<script setup>`.
+// Components are declared through Vue's GlobalComponents below rather than
+// global variables, so names such as `Text` and `Image` do not collide with
+// the browser DOM library.
 // ---------------------------------------------------------------------------
 
 declare global {
@@ -1033,7 +952,6 @@ declare global {
   const media: NanaMediaBinding;
   const lyrics: NanaLyricsBinding;
   const dialogue: NanaDialogueBinding;
-  const history: NanaHistoryBinding;
   const partner: NanaPartnerBinding;
   const clock: NanaClockBinding;
   const stream: NanaStreamBinding;
@@ -1042,59 +960,9 @@ declare global {
   const state: NanaStateBindings;
   const plugin: NanaPluginBindings;
 
-  const NanaFrame: typeof import("@nanatype/vue").NanaFrame;
-  const NanaPanel: typeof import("@nanatype/vue").NanaPanel;
-  const NanaCard: typeof import("@nanatype/vue").NanaCard;
-  const NanaBadge: typeof import("@nanatype/vue").NanaBadge;
-  const NanaProgress: typeof import("@nanatype/vue").NanaProgress;
-  const NanaDivider: typeof import("@nanatype/vue").NanaDivider;
-  const NanaAvatar: typeof import("@nanatype/vue").NanaAvatar;
-  const NanaHeader: typeof import("@nanatype/vue").NanaHeader;
-  const NanaListItem: typeof import("@nanatype/vue").NanaListItem;
-  const NanaAlert: typeof import("@nanatype/vue").NanaAlert;
-  const NanaStat: typeof import("@nanatype/vue").NanaStat;
-  const NanaDialogue: typeof import("@nanatype/vue").NanaDialogue;
-  const NanaLog: typeof import("@nanatype/vue").NanaLog;
-  const NanaCanvas: typeof import("@nanatype/vue").NanaCanvas;
-
-  const Row: typeof import("@nanatype/vue").Row;
-  const Col: typeof import("@nanatype/vue").Col;
-  const Column: typeof import("@nanatype/vue").Column;
-  const Box: typeof import("@nanatype/vue").Box;
-  const Overlay: typeof import("@nanatype/vue").Overlay;
-  const Spacer: typeof import("@nanatype/vue").Spacer;
-  const Marquee: typeof import("@nanatype/vue").Marquee;
-  const Text: typeof import("@nanatype/vue").Text;
-  const RichText: typeof import("@nanatype/vue").RichText;
-  const Image: typeof import("@nanatype/vue").Image;
-  const Progress: typeof import("@nanatype/vue").Progress;
-  const Badge: typeof import("@nanatype/vue").Badge;
-  const Divider: typeof import("@nanatype/vue").Divider;
-
-  const DialogueFrame: typeof import("@nanatype/vue").DialogueFrame;
-  const DialogueSurface: typeof import("@nanatype/vue").DialogueSurface;
-  const DialogueContent: typeof import("@nanatype/vue").DialogueContent;
-  const DialogueText: typeof import("@nanatype/vue").DialogueText;
-  const DialogueReply: typeof import("@nanatype/vue").DialogueReply;
-  const DialogueNameplate: typeof import("@nanatype/vue").DialogueNameplate;
-  const DialoguePortrait: typeof import("@nanatype/vue").DialoguePortrait;
-  const DialogueDecor: typeof import("@nanatype/vue").DialogueDecor;
-  const DialogueShaders: typeof import("@nanatype/vue").DialogueShaders;
-  const DialogueTail: typeof import("@nanatype/vue").DialogueTail;
-  const DialogueContinue: typeof import("@nanatype/vue").DialogueContinue;
-  const DialogueSweep: typeof import("@nanatype/vue").DialogueSweep;
-  const LogFrame: typeof import("@nanatype/vue").LogFrame;
-  const LogPanel: typeof import("@nanatype/vue").LogPanel;
-  const LogDecor: typeof import("@nanatype/vue").LogDecor;
-  const LogTitle: typeof import("@nanatype/vue").LogTitle;
-  const LogList: typeof import("@nanatype/vue").LogList;
-  const LogRow: typeof import("@nanatype/vue").LogRow;
-  const LogRowField: typeof import("@nanatype/vue").LogRowField;
-  const LogRowSection: typeof import("@nanatype/vue").LogRowSection;
-  const LogSearch: typeof import("@nanatype/vue").LogSearch;
-  const Decor: typeof import("@nanatype/vue").Decor;
-  const Shader: typeof import("@nanatype/vue").Shader;
-  const Component: typeof import("@nanatype/vue").Component;
+  // `history` is already declared by DOM. Its extra NanaType fields are merged
+  // below so `history.items` / `history.title` type-check in templates.
+  interface History extends NanaHistoryBinding {}
 }
 
 export interface NanaGlobalComponents {
@@ -1116,39 +984,11 @@ export interface NanaGlobalComponents {
   Col: typeof Col;
   Column: typeof Column;
   Box: typeof Box;
-  Overlay: typeof Overlay;
   Spacer: typeof Spacer;
   Marquee: typeof Marquee;
   Text: typeof Text;
   RichText: typeof RichText;
   Image: typeof Image;
-  Progress: typeof Progress;
-  Badge: typeof Badge;
-  Divider: typeof Divider;
-  DialogueFrame: typeof DialogueFrame;
-  DialogueSurface: typeof DialogueSurface;
-  DialogueContent: typeof DialogueContent;
-  DialogueText: typeof DialogueText;
-  DialogueReply: typeof DialogueReply;
-  DialogueNameplate: typeof DialogueNameplate;
-  DialoguePortrait: typeof DialoguePortrait;
-  DialogueDecor: typeof DialogueDecor;
-  DialogueShaders: typeof DialogueShaders;
-  DialogueTail: typeof DialogueTail;
-  DialogueContinue: typeof DialogueContinue;
-  DialogueSweep: typeof DialogueSweep;
-  LogFrame: typeof LogFrame;
-  LogPanel: typeof LogPanel;
-  LogDecor: typeof LogDecor;
-  LogTitle: typeof LogTitle;
-  LogList: typeof LogList;
-  LogRow: typeof LogRow;
-  LogRowField: typeof LogRowField;
-  LogRowSection: typeof LogRowSection;
-  LogSearch: typeof LogSearch;
-  Decor: typeof Decor;
-  Shader: typeof Shader;
-  Component: typeof Component;
 }
 
 declare module "vue" {

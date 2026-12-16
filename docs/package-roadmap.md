@@ -14,7 +14,7 @@
 ## 已完成的核心事实
 
 - 严格解析拒绝未知键；能力声明必须和内容一致。全部 28 套内置皮肤已升级至 `schema = 4` 并显式声明 `[design_system]` 与 `[skin.kit]`，17 套内置场景模板在 `crates/theme/build.rs` 预编译为 `.vue` 静态 IR；运行时与启动期零旧 TOML 模板解析、零 `lowered_templates` 遮蔽。
-- 编辑器与导出链路支持草稿、撤销、真实渲染器预览、Ed25519 封签与可选 `ts-export` 特性擦除 TS 类型，`.ntpkg` 永远保留纯 JS `.vue`。
+- `PackageProject` / `SkinRegistry` 支持有界内容快照、依赖打包、导出、`Ed25519` 封签与可选 `ts-export` 特性擦除 TS 类型，`.ntpkg` 永远保留纯 JS `.vue`；桌面应用提供导入、校验、逐包同意与真实渲染器预览。
 - 数据支持 `text`/`json`/`nthz` 声明、读前预算、导入完整校验与内容哈希缓存；脚本仅可读取 `[script].reads` 中的数据。
 - 正式应用的审查、同意、导入导出与 QuickJS-NG 调度均运行在后台线程/调度线程，主 UI 线程仅通过微任务合并增量字段信号和紧凑二进制 Canvas 缓冲更新保留态视图树；全部脚本实例共享单一后台调度线程与 2 ms 休眠 Epoch 看门狗（空闲 0% CPU），不再派生子工作进程。
 

@@ -1072,63 +1072,21 @@ radius = 12.0   # 1–32 logical pixels
 
 `light` is an optional, bounded glyph-light layer used together with the existing per-character entrance / whole-line exit materials. The mask only changes coverage; the glow, short filaments and light dust are drawn by a separate GPU layer. Glyph geometry and blur masks are cached per text layout, and animation frames only update time; skins without this configuration keep the existing rendering path.
 
-## Scene templates: dialogue, log, decor, shader and plugin tags
+## Scene templates (`templates/*.vue`)
 
-Every broadcast window (display, lyrics, history, danmaku, custom overlays) renders one Vue SFC template (`templates/*.vue`). A window that chooses none uses its standard template: `nanatype.dialogue` for display and lyrics, `nanatype.history`, `nanatype.danmaku`. The lyrics window can switch to `nanatype.now_playing` or `nanatype.lyrics` in settings (`overlays.lyrics.template`).
+Every broadcast window (display, lyrics, history, danmaku, custom overlays) renders one Vue SFC template. A window that chooses none uses its standard template: `nanatype.dialogue` for display and lyrics, `nanatype.history` for history, and `nanatype.danmaku` for danmaku. The lyrics window can switch to `nanatype.now_playing` or `nanatype.lyrics` in settings (`overlays.lyrics.template`). A missing selection falls back to the standard template.
 
-The dialogue box and the message log are built from part tags you can reorder, omit, or mix with other template tags. The standard dialogue tree:
+There are 17 shipped scene templates: `nanatype.dialogue`, `nanatype.history`, `nanatype.danmaku`, `nanatype.lyrics`, `nanatype.now_playing`, `nanatype.superchat_board`, `nanatype.gift_alert`, `nanatype.goal_bar`, `nanatype.vote`, `nanatype.song_queue`, `nanatype.counter`, `nanatype.countdown`, `nanatype.clock`, `nanatype.todo`, `nanatype.captions`, `nanatype.supporters`, and `nanatype.ticker`. Their source is in `crates/theme/templates/` and is the best starting point for a custom template.
 
-```vue
-<template>
-  <DialogueFrame>
-    <DialogueDecor layer="below" />
-    <DialogueTail layer="below" />
-    <DialogueShaders layer="below" />
-    <DialogueSurface>
-      <DialogueSweep />
-      <DialogueShaders layer="above" />
-      <DialogueContent>
-        <DialogueNameplate placement="column_start" />
-        <DialogueReply />
-        <DialogueText />
-        <DialogueNameplate placement="column_end" />
-      </DialogueContent>
-    </DialogueSurface>
-    <DialogueTail />
-    <DialogueDecor />
-    <DialoguePortrait />
-    <DialogueNameplate />
-    <DialogueContinue />
-  </DialogueFrame>
-</template>
-```
+The file stem under `templates/` is the template ID. A skin can bundle templates with `capabilities = ["skin", "template"]` (or `"script"` for runtime logic); a standalone template package uses `["template"]` or `["template", "script"]`.
 
-`layer` is `below` or `above` (default); `placement` is `anchored` (default), `column_start` or `column_end`. All parts must sit inside the single `<DialogueFrame>`. Kebab-case (`dialogue-frame`) works too.
+The current runtime compiler supports:
 
-The standard log tree (`feed="history"` by default, `feed="danmaku"` for viewer chat):
+- 14 Skin Kit v1 components: `NanaFrame`, `NanaPanel`, `NanaCard`, `NanaBadge`, `NanaProgress`, `NanaDivider`, `NanaAvatar`, `NanaHeader`, `NanaListItem`, `NanaAlert`, `NanaStat`, `NanaDialogue`, `NanaLog`, and `NanaCanvas`.
+- Layout/content primitives: `Row`, `Col`/`Column`, `Box`, `Marquee`, `Spacer`, `Text`, `RichText`, and `Image`.
+- `v-if`, `v-else-if`, `v-else`, `v-for`, `:prop`, and `@click`, with binding paths and the five formatters `int`, `percent`, `mm:ss`, `upper`, and `lower`.
+- Single-class `<style scoped>` rules using constrained layout properties and DesignSystem color tokens.
 
-```vue
-<template>
-  <LogFrame>
-    <LogPanel>
-      <LogDecor layer="below" />
-      <LogTitle />
-      <LogList />
-      <LogDecor layer="above" />
-    </LogPanel>
-    <LogSearch />
-  </LogFrame>
-</template>
-```
+The removed `DialogueFrame` / `LogFrame` part tags, `Decor`, `Shader`, `Component`, and standalone `Overlay` / `Progress` / `Badge` / `Divider` aliases are not accepted by the current Vue compiler. Use the corresponding `Nana*` components.
 
-Inside `<LogList>`, a `<LogRow kind="stacked|inline|card|notice">` replaces that kind of row; kinds you leave out keep the standard row. A row holds `<LogRowField field="avatar|name|role|time|reply|text|icon|badge" />` and `<LogRowSection section="bubble|entry|header|quoted|marks|inline|inline_quote|inline_line|fill|card_inner|card_text|card_head|notice_line">`.
-
-Three more tags work in any template:
-
-```vue
-<Decor image="star.png" anchor="top_right" offset="[4, -6]" opacity="0.5" layer="below" />
-<Shader shader="aurora" target="background" active="typing, line:1.5" :texture0="media.cover" />
-<Component plugin="demo.counter" name="badge" />
-```
-
-`<Decor>` takes the keys of `[[dialogue.decor]]`, `<Shader>` those of a shader effect (plus `active` and `:texture0` / `:texture1` data bindings), and `<Component>` mounts a component exported by an enabled plugin.
+See the [plugin, template and package authoring guide](plugins.md) for the full syntax, parameters, host bindings, event API, limits and examples, and [`@nanatype/vue`](../../packages/nanatype-vue/nanatype-vue.d.ts) for identical TypeScript declarations.

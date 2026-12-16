@@ -848,63 +848,21 @@ radius = 12.0   # 1–32 logical pixels
 
 `light` は任意の有限な字形の光レイヤーで、既存の 1 文字ずつの入場／段落全体の退場マテリアルと組み合わせて使います。マスクが変えるのはカバレッジだけで、グロー、短い光糸、光の塵は独立した GPU レイヤーで描かれます。字形のジオメトリとぼかしマスクは文字レイアウトごとにキャッシュされ、アニメーションフレームでは時間だけが更新されます。この設定のないスキンは従来のレンダリング経路のままです。
 
-## シーンテンプレート：ダイアログ・ログ・装飾・シェーダー・プラグインのタグ
+## シーンテンプレート（`templates/*.vue`）
 
-配信用ウィンドウ（表示、歌詞、履歴、弾幕、カスタムオーバーレイ）はすべて 1 つの Vue SFC テンプレート（`templates/*.vue`）で描画されます。テンプレートを選んでいないウィンドウは標準テンプレートを使います：表示と歌詞は `nanatype.dialogue`、履歴は `nanatype.history`、弾幕は `nanatype.danmaku`。歌詞ウィンドウは設定で `nanatype.now_playing` / `nanatype.lyrics` に切り替えられます（`overlays.lyrics.template`）。
+配信用ウィンドウ（表示、歌詞、履歴、弾幕、カスタムオーバーレイ）は、すべて 1 つの Vue SFC テンプレートで描画されます。テンプレートを選んでいないウィンドウは標準テンプレートを使います。表示と歌詞は `nanatype.dialogue`、履歴は `nanatype.history`、弾幕は `nanatype.danmaku` です。歌詞ウィンドウは設定で `nanatype.now_playing` または `nanatype.lyrics` に切り替えられます（`overlays.lyrics.template`）。選択したテンプレートが見つからない場合も標準テンプレートへ戻ります。
 
-ダイアログボックスとメッセージログはパーツタグの組み合わせで、並べ替え・省略・他のタグとの混在ができます。標準のダイアログツリー：
+内蔵シーンテンプレートは 17 個です：`nanatype.dialogue`、`nanatype.history`、`nanatype.danmaku`、`nanatype.lyrics`、`nanatype.now_playing`、`nanatype.superchat_board`、`nanatype.gift_alert`、`nanatype.goal_bar`、`nanatype.vote`、`nanatype.song_queue`、`nanatype.counter`、`nanatype.countdown`、`nanatype.clock`、`nanatype.todo`、`nanatype.captions`、`nanatype.supporters`、`nanatype.ticker`。ソースは `crates/theme/templates/` にあり、独自テンプレートの出発点に向いています。
 
-```vue
-<template>
-  <DialogueFrame>
-    <DialogueDecor layer="below" />
-    <DialogueTail layer="below" />
-    <DialogueShaders layer="below" />
-    <DialogueSurface>
-      <DialogueSweep />
-      <DialogueShaders layer="above" />
-      <DialogueContent>
-        <DialogueNameplate placement="column_start" />
-        <DialogueReply />
-        <DialogueText />
-        <DialogueNameplate placement="column_end" />
-      </DialogueContent>
-    </DialogueSurface>
-    <DialogueTail />
-    <DialogueDecor />
-    <DialoguePortrait />
-    <DialogueNameplate />
-    <DialogueContinue />
-  </DialogueFrame>
-</template>
-```
+`templates/` 下のファイル名から拡張子を除いた部分がテンプレート ID です。スキンには `capabilities = ["skin", "template"]`（実行時ロジックがある場合は `"script"` も追加）でテンプレートを同梱でき、単独のテンプレートパッケージは `["template"]` または `["template", "script"]` を使います。
 
-`layer` は `below` または `above`（既定）、`placement` は `anchored`（既定）、`column_start`、`column_end`。すべてのパーツは 1 つの `<DialogueFrame>` の中に置きます。ケバブケース（`dialogue-frame`）でも書けます。
+現在の実行時コンパイラーが対応するのは次の範囲です。
 
-標準のログツリー（既定は `feed="history"`、視聴者チャットは `feed="danmaku"`）：
+- Skin Kit v1 の 14 コンポーネント：`NanaFrame`、`NanaPanel`、`NanaCard`、`NanaBadge`、`NanaProgress`、`NanaDivider`、`NanaAvatar`、`NanaHeader`、`NanaListItem`、`NanaAlert`、`NanaStat`、`NanaDialogue`、`NanaLog`、`NanaCanvas`。
+- レイアウト・内容プリミティブ：`Row`、`Col`/`Column`、`Box`、`Marquee`、`Spacer`、`Text`、`RichText`、`Image`。
+- `v-if`、`v-else-if`、`v-else`、`v-for`、`:prop`、`@click`。式にはバインディングパスと 5 種類のフォーマッター `int`、`percent`、`mm:ss`、`upper`、`lower` を使えます。
+- 単一クラスの `<style scoped>` と制限付きレイアウトプロパティー、DesignSystem の色トークン。
 
-```vue
-<template>
-  <LogFrame>
-    <LogPanel>
-      <LogDecor layer="below" />
-      <LogTitle />
-      <LogList />
-      <LogDecor layer="above" />
-    </LogPanel>
-    <LogSearch />
-  </LogFrame>
-</template>
-```
+削除済みの `DialogueFrame` / `LogFrame` パーツタグ、`Decor`、`Shader`、`Component`、独立した `Overlay` / `Progress` / `Badge` / `Divider` エイリアスは、現在の Vue コンパイラーでは使えません。対応する `Nana*` コンポーネントを使用してください。
 
-`<LogList>` の中に `<LogRow kind="stacked|inline|card|notice">` を書くとその種類の行だけを置き換えます。行の中には `<LogRowField field="avatar|name|role|time|reply|text|icon|badge" />` と `<LogRowSection section="bubble|entry|header|quoted|marks|inline|inline_quote|inline_line|fill|card_inner|card_text|card_head|notice_line">` を置けます。
-
-どのテンプレートでも使える 3 つのタグ：
-
-```vue
-<Decor image="star.png" anchor="top_right" offset="[4, -6]" opacity="0.5" layer="below" />
-<Shader shader="aurora" target="background" active="typing, line:1.5" :texture0="media.cover" />
-<Component plugin="demo.counter" name="badge" />
-```
-
-`<Decor>` は `[[dialogue.decor]]` と同じキー、`<Shader>` はシェーダー効果と同じキー（加えて `active` と `:texture0` / `:texture1` のデータバインド）を取り、`<Component>` は有効なプラグインが公開するコンポーネントを表示します。
+構文、パラメーター、ホストバインディング、イベント API、上限、例の完全な説明は[プラグイン・テンプレート・パッケージ制作ガイド](plugins.md)、同じ型情報は [`@nanatype/vue`](../../packages/nanatype-vue/nanatype-vue.d.ts) を参照してください。
