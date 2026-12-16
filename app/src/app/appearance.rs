@@ -13,37 +13,37 @@ pub struct PreparedOverlaySkin {
 }
 
 pub struct AppearanceState {
-    pub registry: SkinRegistry,
-    pub loaded: LoadedSkin,
+    pub(super) registry: SkinRegistry,
+    pub(super) loaded: LoadedSkin,
     pub skin: Arc<Skin>,
-    pub lyrics_skin: Arc<Skin>,
-    pub overlay_skins: HashMap<String, PreparedOverlaySkin>,
+    pub(crate) lyrics_skin: Arc<Skin>,
+    pub(super) overlay_skins: HashMap<String, PreparedOverlaySkin>,
     pub theme: Arc<CompiledTheme>,
-    pub output_theme: Arc<CompiledTheme>,
+    pub(crate) output_theme: Arc<CompiledTheme>,
     pub system_dark: bool,
     pub system_high_contrast: bool,
-    pub fonts: nana_ui::HostFontScope,
-    pub builtin_fonts: crate::skin_fonts::BuiltinFontSet<nana_ui::HostFontScope>,
-    pub skin_families: [Option<String>; 3],
-    pub skin_latin_family: Option<String>,
-    pub skin_watch: Option<crate::services::watch::Watch>,
-    pub skin_reload: crate::services::watch::ReloadGate,
+    pub(super) fonts: nana_ui::HostFontScope,
+    pub(super) builtin_fonts: crate::skin_fonts::BuiltinFontSet<nana_ui::HostFontScope>,
+    pub(super) skin_families: [Option<String>; 3],
+    pub(super) skin_latin_family: Option<String>,
+    pub(super) skin_watch: Option<crate::services::watch::Watch>,
+    pub(super) skin_reload: crate::services::watch::ReloadGate,
     /// The newest skin preview asked for; older ones are dropped when ready.
-    pub skin_preview_ticket: u64,
-    pub skin_reload_scan: bool,
-    pub prepared_skin_urls: Option<HashMap<String, String>>,
+    pub(super) skin_preview_ticket: u64,
+    pub(super) skin_reload_scan: bool,
+    pub(super) prepared_skin_urls: Option<HashMap<String, String>>,
     /// Saved skin param warnings already shown in this session.
-    pub warned_skin_params: HashSet<String>,
-    pub export_target: Option<String>,
+    pub(super) warned_skin_params: HashSet<String>,
+    pub(super) export_target: Option<String>,
     /// The fonts imported into NanaType's font folder, registered for the
     /// life of the app whatever the skin.
-    pub user_fonts: nana_ui::HostFontScope,
+    pub(super) user_fonts: nana_ui::HostFontScope,
     /// Each registered imported file and the families its faces name.
-    pub user_font_files: std::collections::BTreeMap<std::path::PathBuf, Vec<crate::fonts::Family>>,
+    pub(super) user_font_files: std::collections::BTreeMap<std::path::PathBuf, Vec<crate::fonts::Family>>,
     /// The installed families, once the startup scan reports them.
-    pub installed_fonts: Arc<Vec<crate::fonts::Family>>,
+    pub(super) installed_fonts: Arc<Vec<crate::fonts::Family>>,
     /// Where the font being picked for import is used.
-    pub font_import_for: Option<crate::msg::FontImportFor>,
+    pub(super) font_import_for: Option<crate::msg::FontImportFor>,
 }
 
 impl AppearanceState {
@@ -98,17 +98,7 @@ impl super::App {
         self.ui
             .external_templates
             .set_if_changed(Arc::new(self.appearance.registry.external_templates(off)));
-        let mut owners = std::collections::BTreeMap::new();
-        for bundle in self.appearance.registry.template_packages() {
-            if bundle.errors.is_empty() && !off.contains(&bundle.package_id) {
-                for id in bundle.templates.keys() {
-                    owners.insert(id.clone(), bundle.package_id.clone());
-                }
-            }
-        }
-        self.ui
-            .external_template_owners
-            .set_if_changed(Arc::new(owners));
+        self.refresh_external_template_owners();
         let mut rows = crate::ui::skin_rows(&self.appearance.registry, locale);
         rows.retain(|r| !off.contains(&r.id));
         self.ui.media.skins.set(Arc::new(rows));
@@ -123,6 +113,57 @@ impl super::App {
             self.load_sounds();
         }
         self.refresh_package_diagnostics();
+    }
+
+    pub(super) fn refresh_external_template_owners(&self) {
+        let off = &self.settings.disabled_packages;
+        let mut owners = std::collections::BTreeMap::new();
+        for bundle in self.appearance.registry.template_packages() {
+            if bundle.errors.is_empty() && !off.contains(&bundle.package_id) {
+                for id in bundle.templates.keys() {
+                    owners.insert(id.clone(), bundle.package_id.clone());
+                }
+            }
+        }
+        let packages = self.appearance.registry.packages();
+        let is_script_pkg = |id: &str| {
+            !off.iter().any(|d| d == id)
+                && packages.iter().any(|(m, _)| {
+                    m.meta.id == id
+                        && m.capabilities
+                            .contains(&nanatype_theme::PackageCapability::Script)
+                })
+        };
+        let mut register_skin_templates = |skin: &Skin| {
+            let pkg_id = &skin.meta.id;
+            if !skin.templates.is_empty() && is_script_pkg(pkg_id) {
+                for (tmpl_id, spec) in &skin.templates {
+                    owners.insert(tmpl_id.clone(), pkg_id.clone());
+                    if let Some(over) = &spec.overrides {
+                        owners.insert(over.clone(), pkg_id.clone());
+                    }
+                }
+            }
+        };
+        let active_override = |id: &String| {
+            self.settings.overlays.lyrics.skin.as_deref() == Some(id.as_str())
+                || self
+                    .settings
+                    .overlays
+                    .custom
+                    .iter()
+                    .any(|c| c.overlay.skin.as_deref() == Some(id.as_str()))
+        };
+        for (id, overlay) in &self.appearance.overlay_skins {
+            if active_override(id) {
+                register_skin_templates(&overlay.skin);
+            }
+        }
+        register_skin_templates(&self.appearance.lyrics_skin);
+        register_skin_templates(&self.appearance.skin);
+        self.ui
+            .external_template_owners
+            .set_if_changed(Arc::new(owners));
     }
 
     pub(super) fn refresh_package_diagnostics(&self) {
@@ -309,6 +350,7 @@ impl super::App {
         self.apply_effects(fx);
         self.apply_lyrics_skin();
         self.sync_custom_overlay_skins();
+        self.refresh_external_template_owners();
         self.refresh_package_diagnostics();
     }
 
@@ -457,23 +499,19 @@ impl super::App {
     }
 
     pub(super) fn apply_saved_sizes(&mut self) {
-        for kind in [
-            crate::windows::WindowKind::Display,
-            crate::windows::WindowKind::Lyrics,
-            crate::windows::WindowKind::History,
-            crate::windows::WindowKind::Danmaku,
-        ] {
-            if let Some(frame) = self.shell.windows.frame(kind) {
-                let size = self.window_size(kind);
-                self.shell
-                    .commands
-                    .push(nana_ui_platform::host::WindowCommand::SetBounds {
-                        id: kind.id(),
-                        position: (frame.x as f32, frame.y as f32),
-                        size,
-                    });
-            }
-        }
+        let cmds = self.ui.external_templates.with_untracked(|ext| {
+            self.ui.custom_overlay_skins.with_untracked(|custom_skins| {
+                saved_overlay_size_commands(
+                    &self.shell.windows,
+                    &self.appearance.skin,
+                    &self.appearance.lyrics_skin,
+                    ext,
+                    custom_skins,
+                    &self.settings,
+                )
+            })
+        });
+        self.shell.commands.extend(cmds);
     }
 
     /// Refresh operator chrome without reloading assets or changing content boxes.
@@ -491,6 +529,60 @@ impl super::App {
         self.ui.chrome_contrast.set(chrome.high_contrast);
         self.tint_captions();
     }
+}
+
+pub(super) fn saved_overlay_size_commands(
+    windows: &crate::windows::WindowManager,
+    skin: &Skin,
+    lyrics_skin: &Skin,
+    external: &std::collections::BTreeMap<String, nanatype_theme::TemplateSpec>,
+    custom_skins: &HashMap<String, (Arc<Skin>, Arc<HashMap<String, String>>)>,
+    settings: &nanatype_settings::Settings,
+) -> Vec<nana_ui_platform::host::WindowCommand> {
+    saved_overlay_size_commands_with(
+        |target| Some((windows.frame(target)?, windows.window_id(target)?)),
+        skin,
+        lyrics_skin,
+        external,
+        custom_skins,
+        settings,
+    )
+}
+
+pub(super) fn saved_overlay_size_commands_with(
+    mut lookup: impl FnMut(
+        &crate::windows::ManagedWindow,
+    ) -> Option<(nanatype_settings::Placement, nana_ui_platform::WindowId)>,
+    skin: &Skin,
+    lyrics_skin: &Skin,
+    external: &std::collections::BTreeMap<String, nanatype_theme::TemplateSpec>,
+    custom_skins: &HashMap<String, (Arc<Skin>, Arc<HashMap<String, String>>)>,
+    settings: &nanatype_settings::Settings,
+) -> Vec<nana_ui_platform::host::WindowCommand> {
+    let mut cmds = Vec::new();
+    let targets = crate::windows::WindowKind::OVERLAYS
+        .into_iter()
+        .filter_map(crate::windows::OverlayId::from_kind)
+        .chain(
+            settings
+                .overlays
+                .custom
+                .iter()
+                .map(|cfg| crate::windows::OverlayId::Custom(cfg.id.clone())),
+        );
+    for overlay in targets {
+        let target = crate::windows::ManagedWindow::Overlay(overlay.clone());
+        if let Some((frame, id)) = lookup(&target) {
+            let size =
+                overlay.size_with_templates(skin, lyrics_skin, external, custom_skins, settings);
+            cmds.push(nana_ui_platform::host::WindowCommand::SetBounds {
+                id,
+                position: (frame.x as f32, frame.y as f32),
+                size,
+            });
+        }
+    }
+    cmds
 }
 
 fn register_skin_fonts(
@@ -515,13 +607,8 @@ fn register_skin_fonts(
             .into_iter()
             .flatten()
         {
-            for font in nanatype_theme::BuiltinFonts::shipped().fonts() {
-                if font
-                    .family()
-                    .is_some_and(|f| f.eq_ignore_ascii_case(family))
-                {
-                    wanted.push(format!("builtin:{}", font.path));
-                }
+            if let Some(font) = crate::ui::preview::builtin_font_by_family(family) {
+                wanted.push(format!("builtin:{}", font.path));
             }
         }
     }

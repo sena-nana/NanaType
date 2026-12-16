@@ -8,8 +8,7 @@
 //! reporting: a missing or unwritable file costs one slower start.
 
 use std::fs;
-use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use nana_ui::{PipelineCacheKey, PipelineCacheStore};
 
@@ -34,7 +33,7 @@ impl DiskPipelineCache {
     }
 
     fn write(&self, stem: &str, bytes: &[u8]) -> std::io::Result<()> {
-        replace(&self.path(stem), bytes)
+        nanatype_model::write_atomic_to(&self.path(stem), bytes)
     }
 }
 
@@ -45,28 +44,6 @@ impl PipelineCacheStore for DiskPipelineCache {
 
     fn save(&self, key: &PipelineCacheKey, bytes: &[u8]) {
         let _ = self.write(key.file_stem(), bytes);
-    }
-}
-
-/// Write through `<name>.<pid>.tmp` and rename, so a crash mid-write never
-/// leaves a torn file. No backup: the cache can always be rebuilt.
-fn replace(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let mut name = path.file_name().unwrap_or_default().to_owned();
-    name.push(format!(".{}.tmp", std::process::id()));
-    let tmp = path.with_file_name(name);
-    let written = fs::File::create(&tmp).and_then(|mut file| {
-        file.write_all(bytes)?;
-        file.sync_all()
-    });
-    match written.and_then(|()| fs::rename(&tmp, path)) {
-        Ok(()) => Ok(()),
-        Err(e) => {
-            let _ = fs::remove_file(&tmp);
-            Err(e)
-        }
     }
 }
 

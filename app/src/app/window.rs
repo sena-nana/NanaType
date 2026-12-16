@@ -1,6 +1,6 @@
 use super::App;
-use crate::msg::WindowMsg;
-use crate::windows::WindowKind;
+use crate::msg::{SettingsMsg, WindowMsg};
+use crate::windows::{OverlayId, WindowKind};
 use nana_ui_platform::host::WindowCommand;
 use nanatype_settings::InputPresence;
 
@@ -31,21 +31,10 @@ impl App {
                 WindowKind::Script => self.shell.windows.toggle_script(),
                 WindowKind::Settings => self.open_settings(),
                 WindowKind::Danmaku => {
-                    self.edit(|s| {
-                        if !s.history.chat.separate {
-                            s.history.chat.separate = true;
-                            s.overlays.danmaku.visible = true;
-                        } else {
-                            s.overlays.danmaku.visible = !s.overlays.danmaku.visible;
-                        }
-                    });
+                    self.settings_msg(SettingsMsg::ToggleOverlayVisible(WindowKind::Danmaku));
                 }
                 kind => {
-                    self.edit(|s| {
-                        if let Some(o) = kind.overlay_mut(s) {
-                            o.visible = !o.visible;
-                        }
-                    });
+                    self.settings_msg(SettingsMsg::ToggleOverlayVisible(kind));
                 }
             },
             WindowMsg::Show(kind) => match kind {
@@ -56,11 +45,12 @@ impl App {
                 WindowKind::Script => self.shell.windows.open_script(),
                 WindowKind::Settings => self.open_settings(),
                 kind => {
-                    self.edit(|s| {
-                        if let Some(o) = kind.overlay_mut(s) {
-                            o.visible = true;
-                        }
-                    });
+                    if let Some(target) = OverlayId::from_kind(kind) {
+                        self.settings_msg(SettingsMsg::SetOverlayVisible {
+                            target,
+                            visible: true,
+                        });
+                    }
                 }
             },
             WindowMsg::HideInput => {
@@ -72,13 +62,16 @@ impl App {
             }
             WindowMsg::Reset(kind) => {
                 self.shell.windows.forget(kind);
-                self.edit(|s| kind.clear_saved_size(s));
+                if let Some(target) = OverlayId::from_kind(kind) {
+                    self.settings_msg(SettingsMsg::SetOverlaySize { target, size: None });
+                }
             }
             WindowMsg::ResetOverlay(id) => {
-                self.shell
-                    .windows
-                    .forget_window(&crate::windows::ManagedWindow::Overlay(id.clone()));
-                self.edit(|s| id.clear_saved_size(s));
+                self.shell.windows.forget(&id);
+                self.settings_msg(SettingsMsg::SetOverlaySize {
+                    target: id,
+                    size: None,
+                });
             }
             WindowMsg::ResetFloating => {
                 for kind in [
@@ -89,8 +82,8 @@ impl App {
                     WindowKind::Script,
                 ] {
                     self.shell.windows.forget(kind);
-                    self.edit(|s| kind.clear_saved_size(s));
                 }
+                self.settings_msg(SettingsMsg::ClearFloatingOverlaySizes);
             }
             WindowMsg::OpenSettings => self.open_settings(),
             WindowMsg::SettingsPlatform(platform) => {
@@ -128,7 +121,7 @@ impl App {
                     } else {
                         nanatype_settings::CloseAction::MinimizeToTray
                     };
-                    self.edit(|s| s.general.close_action = action);
+                    self.settings_msg(SettingsMsg::SetCloseAction(action));
                 }
                 if quit {
                     self.quit();
@@ -142,8 +135,11 @@ impl App {
             WindowMsg::DismissNoOutputHint => {
                 self.ui.input.no_output_hint.set_if_changed(false);
             }
-            WindowMsg::SetInputPopup(panel) => {
-                self.set_input_popup(panel);
+            WindowMsg::SetInputPopup(_) | WindowMsg::SaveGeometry => {
+                debug_assert!(
+                    false,
+                    "WindowMsg::SetInputPopup and WindowMsg::SaveGeometry are handled by Host"
+                );
             }
             WindowMsg::SnapInput(epoch) => {
                 if self.settings.general.input_edge_snap
@@ -155,9 +151,10 @@ impl App {
                     });
                 }
             }
-            WindowMsg::SaveGeometry => {
-                self.shell.geometry_save_scheduled = false;
-                self.save_geometry();
+            WindowMsg::InputHwnd(hwnd) => self.shell.hotkeys.set_input_window(hwnd),
+            WindowMsg::QuickHwnd(hwnd) => {
+                self.shell.quick.set_hwnd(hwnd);
+                self.sync_quick();
             }
             WindowMsg::Dock(layout) => self.dock(layout),
             WindowMsg::DockTab(tab) => {
@@ -183,11 +180,9 @@ impl App {
                     }
                     Tab::Chat => {
                         self.toggle_input_chat();
-                        self.sync_tray();
                     }
                     Tab::Script => {
                         self.shell.windows.toggle_script();
-                        self.sync_tray();
                     }
                     Tab::Unknown => {}
                 }
@@ -196,11 +191,7 @@ impl App {
                 self.set_input_popup(crate::ui::InputPopupPanel::None);
                 self.ui.onboarding.step.set_if_changed(0);
                 self.ui.onboarding.completed.set_if_changed(0);
-                self.edit(|s| {
-                    s.general.onboarding_done = false;
-                    s.general.onboarding_step = 0;
-                    s.overlays.display.visible = true;
-                });
+                self.settings_msg(SettingsMsg::RestartOnboarding);
             }
         }
     }
@@ -210,7 +201,6 @@ impl App {
             self.ui.input.dock.set(layout);
         }
         self.save_geometry();
-        self.sync_tray();
     }
 
     pub(crate) fn set_input_popup(&mut self, panel: crate::ui::InputPopupPanel) {

@@ -17,27 +17,27 @@ use crate::ui::feedback::ToastRequest;
 use crate::windows::{QuickBarState, WindowManager};
 
 pub struct ShellState {
-    pub paths: Paths,
-    pub readonly_settings: bool,
-    pub persist: Persist,
+    pub(super) paths: Paths,
+    pub(super) readonly_settings: bool,
+    pub(super) persist: Persist,
     pub hotkeys: Hotkeys,
-    pub tray: Option<Tray>,
+    pub(super) tray: Option<Tray>,
     pub windows: WindowManager,
     pub geometry_save_scheduled: bool,
     pub quick: QuickBarState,
-    pub input_visible: bool,
+    pub(super) input_visible: bool,
     pub output: OutputManager,
     pub(super) backup: super::backup::Backup,
-    pub next_notice: u64,
-    pub dialogs: HashMap<u64, FileTarget>,
-    pub next_dialog: u64,
+    pub(super) next_notice: u64,
+    pub(super) dialogs: HashMap<u64, FileTarget>,
+    pub(super) next_dialog: u64,
     pub commands: Vec<WindowCommand>,
     pub toasts: Vec<ToastRequest>,
-    pub tray_error: Option<(u64, String)>,
-    pub tray_hint_epoch: u64,
-    pub last_spout_error: Option<String>,
+    pub(super) tray_error: Option<(u64, String)>,
+    pub(super) tray_hint_epoch: u64,
+    pub(crate) last_spout_error: Option<String>,
     pub quitting: bool,
-    pub _critical: crate::scheduling::Critical,
+    pub(super) _critical: crate::scheduling::Critical,
 }
 
 /// Bitflag mask identifying which settings domains changed in a commit.
@@ -94,17 +94,6 @@ impl SettingsSections {
 
     pub fn diff(prev: &Settings, next: &Settings) -> Self {
         let mut s = Self::default();
-        let body_profile = |cfg: &Settings| {
-            cfg.skin
-                .personalizations
-                .get(&next.skin.id)
-                .cloned()
-                .map(|mut p| {
-                    p.display.size = None;
-                    p.history.size = None;
-                    p
-                })
-        };
         if locale_of(prev) != locale_of(next) {
             s.insert(Self::LOCALE);
         }
@@ -123,7 +112,9 @@ impl SettingsSections {
         if prev.overlays.custom != next.overlays.custom {
             s.insert(Self::CUSTOM_OVERLAYS);
         }
-        if body_profile(prev) != body_profile(next) {
+        if prev.skin.personalizations.get(&next.skin.id)
+            != next.skin.personalizations.get(&next.skin.id)
+        {
             s.insert(Self::SKIN_PROFILE);
             s.insert(Self::SKIN_LOOK);
         }
@@ -186,7 +177,14 @@ impl SettingsSections {
                 .custom
                 .iter()
                 .zip(&next.overlays.custom)
-                .any(|(a, b)| a.id != b.id || a.output.obs_source != b.output.obs_source);
+                .any(|(a, b)| a.id != b.id)
+            || prev.output.custom.len() != next.output.custom.len()
+            || prev.output.custom.iter().any(|(id, a)| {
+                next.output
+                    .custom
+                    .get(id)
+                    .is_none_or(|b| a.obs_source != b.obs_source)
+            });
         if prev.output.obs != next.output.obs
             || prev.output.display.obs_source != next.output.display.obs_source
             || prev.output.history.obs_source != next.output.history.obs_source
@@ -196,18 +194,18 @@ impl SettingsSections {
         {
             s.insert(Self::OBS);
         }
-        let custom_output_changed = prev.overlays.custom.len() != next.overlays.custom.len()
+        let custom_ids_changed = prev.overlays.custom.len() != next.overlays.custom.len()
             || prev
                 .overlays
                 .custom
                 .iter()
                 .zip(&next.overlays.custom)
-                .any(|(a, b)| a.id != b.id || a.output != b.output);
+                .any(|(a, b)| a.id != b.id);
         if prev.output != next.output
             || prev.history.chat.separate != next.history.chat.separate
             || prev.lyrics.enabled != next.lyrics.enabled
             || prev.overlays.lyrics.visible != next.overlays.lyrics.visible
-            || custom_output_changed
+            || custom_ids_changed
         {
             s.insert(Self::OUTPUT);
         }
@@ -250,15 +248,16 @@ impl SettingsSections {
         if !prev.overlays.any_locked() && next.overlays.any_locked() {
             s.insert(Self::OVERLAY_LOCKED_NEWLY);
         }
-        if prev.general != next.general
+        if prev.general.input_mode != next.general.input_mode
+            || prev.general.input_presence != next.general.input_presence
+            || prev.general.characters != next.general.characters
+            || prev.general.character != next.general.character
             || prev.playback != next.playback
             || prev.sound.typing != next.sound.typing
-            || prev.history != next.history
-            || prev.tts != next.tts
-            || prev.integrations.twitch != next.integrations.twitch
-            || prev.skin.overrides != next.skin.overrides
-            || prev.skin.single_line != next.skin.single_line
             || prev.skin.advanced_effects != next.skin.advanced_effects
+            || prev.history.max_items != next.history.max_items
+            || prev.history.sync != next.history.sync
+            || prev.history.chat.separate != next.history.chat.separate
         {
             s.insert(Self::CORE_CONFIG);
         }
@@ -343,16 +342,27 @@ mod tests {
             .custom
             .push(nanatype_settings::SceneOverlayConfig {
                 id: "scene-1".into(),
-                output: nanatype_settings::SpoutOutput {
-                    enabled: true,
-                    obs_source: "Scene1Capture".into(),
-                    ..Default::default()
-                },
                 ..Default::default()
             });
+        next.output.custom.insert(
+            "scene-1".into(),
+            nanatype_settings::SpoutOutput {
+                enabled: true,
+                obs_source: "Scene1Capture".into(),
+                ..Default::default()
+            },
+        );
         let custom_diff = SettingsSections::diff(&prev, &next);
         assert!(custom_diff.contains(SettingsSections::CUSTOM_OVERLAYS));
         assert!(custom_diff.contains(SettingsSections::OUTPUT));
         assert!(custom_diff.contains(SettingsSections::OBS));
+
+        // Non-CoreConfig settings edits must not trigger CORE_CONFIG.
+        let mut next = prev.clone();
+        next.general.close_action = nanatype_settings::CloseAction::Quit;
+        next.history.show_avatar = !prev.history.show_avatar;
+        next.tts.enabled = !prev.tts.enabled;
+        next.skin.single_line = !prev.skin.single_line;
+        assert!(!SettingsSections::diff(&prev, &next).contains(SettingsSections::CORE_CONFIG));
     }
 }

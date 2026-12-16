@@ -90,6 +90,7 @@ pub fn review(registry: &SkinRegistry, id: &str) -> Result<ActivationReview, Str
 
     let mut script_files = Vec::new();
     let mut state_keys = Vec::new();
+    let mut state_owners: HashMap<String, String> = HashMap::new();
     let mut commands = Vec::new();
     let mut modules = Vec::new();
 
@@ -135,9 +136,12 @@ pub fn review(registry: &SkinRegistry, id: &str) -> Result<ActivationReview, Str
         {
             script_files.push(path.clone());
             for key in declared_state_keys {
-                if !state_keys.contains(&key) {
-                    state_keys.push(key);
+                if let Some(prev_path) = state_owners.insert(key.clone(), path.clone()) {
+                    return Err(format!(
+                        "state key `{key}` declared by multiple templates ({prev_path} and {path})"
+                    ));
                 }
+                state_keys.push(key);
             }
             for cmd in declared_commands {
                 if !commands.contains(&cmd) {
@@ -205,6 +209,13 @@ pub fn approval_matches(
     approval.is_some_and(|a| a.matches(&review.digest))
 }
 
+/// Lightweight BLAKE3 digest verification for confirmation without recompiling SFCs.
+pub fn verify_digest(registry: &SkinRegistry, id: &str) -> Result<String, String> {
+    let files = registry.package_files(id).map_err(|e| e.to_string())?;
+    let project = nanatype_theme::PackageProject::capture(&*files).map_err(|e| e.to_string())?;
+    Ok(project.digest())
+}
+
 /// Fresh digests for running plugins, computed off the UI thread after their
 /// package folders change.
 pub fn review_digests(
@@ -256,6 +267,7 @@ pub struct Manager {
     host: ScriptHost,
     running: HashMap<String, Running>,
     watch: Option<crate::services::watch::Watch>,
+    watch_ctx: Option<RuntimeProgramContext<Msg>>,
     /// The newest sync; reviews from an older one are ignored.
     ticket: u64,
     /// The newest package listing request.
@@ -288,23 +300,23 @@ fn plugin_binding_to_scene(value: &PluginBindingValue) -> crate::ui::scene::Bind
     }
 }
 
-fn apply_plugin_update(id: &str, update: &PluginUpdate, ui: Ui) {
-    for (key, value) in &update.state_diff {
+fn apply_plugin_update(id: &str, update: PluginUpdate, stage: crate::ui::PluginStage) {
+    for (key, value) in update.state_diff {
         let bv = value.as_ref().map_or(
             crate::ui::scene::BindingValue::None,
             plugin_binding_to_scene,
         );
-        ui.set_plugin_state(id, key, bv);
+        stage.set_state(id, &key, bv);
     }
-    for canvas in &update.canvases {
-        ui.set_plugin_canvas(id, canvas.clone());
+    for canvas in update.canvases {
+        stage.set_canvas(id, canvas);
     }
-    if let Some(commands) = &update.commands {
-        ui.plugin_commands.edit(|map| {
+    if let Some(commands) = update.commands {
+        stage.commands.edit(|map| {
             if commands.is_empty() {
                 map.remove(id);
             } else {
-                map.insert(id.into(), commands.clone());
+                map.insert(id.into(), commands);
             }
         });
     }
@@ -337,7 +349,8 @@ impl Manager {
     }
 
     /// Watch the folders of every running plugin and its dependencies.
-    fn refresh_watch(&mut self, ctx: &RuntimeProgramContext<Msg>) {
+    pub fn refresh_watch(&mut self, ctx: &RuntimeProgramContext<Msg>) {
+        self.watch_ctx = Some(ctx.clone());
         let mut roots: Vec<_> = self
             .running
             .values()
@@ -374,10 +387,10 @@ impl Manager {
         ui.plugins.errors.set(Default::default());
     }
 
-    fn clear_ui_outputs(id: &str, ui: Ui) {
-        ui.clear_plugin_state(id);
-        ui.clear_plugin_canvases(id);
-        ui.plugin_commands.edit(|cmds| {
+    fn clear_ui_outputs(id: &str, stage: crate::ui::PluginStage) {
+        stage.clear_state(id);
+        stage.clear_canvases(id);
+        stage.commands.edit(|cmds| {
             cmds.remove(id);
         });
     }
@@ -386,7 +399,7 @@ impl Manager {
         if self.running.remove(id).is_some() {
             self.host.unload_plugin(id);
         }
-        Self::clear_ui_outputs(id, ui);
+        Self::clear_ui_outputs(id, ui.plugin_stage());
         ui.plugins.errors.edit(|errors| match error {
             Some(message) => {
                 errors.insert(id.into(), message);
@@ -399,6 +412,7 @@ impl Manager {
 
     /// List packages and verify their signatures in the background.
     pub fn refresh(&mut self, registry: &SkinRegistry, ctx: &RuntimeProgramContext<Msg>) {
+        self.watch_ctx = Some(ctx.clone());
         self.listing = NEXT_TICKET.fetch_add(1, Ordering::Relaxed);
         let (registry, ticket) = (registry.clone(), self.listing);
         crate::bg::background("package-list", ctx, move || {
@@ -425,7 +439,10 @@ impl Manager {
         ctx: RuntimeProgramContext<Msg>,
         ui: Ui,
     ) {
-        self.refresh(registry, &ctx);
+        self.watch_ctx = Some(ctx.clone());
+        if self.listing == 0 {
+            self.refresh(registry, &ctx);
+        }
         let stale: Vec<String> = self
             .running
             .iter()
@@ -493,7 +510,7 @@ impl Manager {
                         dispatch.dispatch(Msg::Package(PackageMsg::PluginResult {
                             id: plugin_id.clone(),
                             generation,
-                            response: Arc::new(response),
+                            response: Box::new(response),
                         }));
                     },
                     ui,
@@ -532,6 +549,9 @@ impl Manager {
                 ready: false,
             },
         );
+        if let Some(ctx) = self.watch_ctx.clone() {
+            self.refresh_watch(&ctx);
+        }
         Ok(())
     }
 
@@ -551,12 +571,34 @@ impl Manager {
         let _ = self.host.broadcast(event);
     }
 
+    /// Broadcast a specialized chat event (`Danmaku`/`Superchat`/`Gift`) to plugins subscribed
+    /// to it, falling back to `ChatMessage` only for plugins not subscribed to `primary`.
+    pub fn broadcast_chat_event(&mut self, primary: &HostEvent, fallback: &HostEvent) {
+        let _ = self.host.broadcast_with_fallback(primary, fallback);
+    }
+
     /// Dispatch a rate-limited 1 Hz `tick` event to subscribed running plugins.
     pub fn tick(&mut self) {
         let _ = self.host.tick();
     }
 
     pub fn receive(&mut self, id: &str, generation: u64, response: &ScriptResponse, ui: Ui) {
+        let Some(entry) = self.running.get(id) else {
+            return;
+        };
+        if entry.generation != generation {
+            return;
+        }
+        self.receive_owned(id, generation, Box::new(response.clone()), ui);
+    }
+
+    pub(crate) fn receive_owned(
+        &mut self,
+        id: &str,
+        generation: u64,
+        response: Box<ScriptResponse>,
+        ui: Ui,
+    ) {
         let Some(entry) = self.running.get_mut(id) else {
             return;
         };
@@ -564,7 +606,7 @@ impl Manager {
             return;
         }
         let was_ready = entry.ready;
-        match response {
+        match *response {
             ScriptResponse::Ready { .. } => {
                 entry.ready = true;
             }
@@ -574,10 +616,10 @@ impl Manager {
                 dropped_logs,
             } => {
                 entry.ready = true;
-                if !logs.is_empty() || *dropped_logs > 0 {
-                    crate::diag::plugin_log(id, logs, *dropped_logs);
+                if !logs.is_empty() || dropped_logs > 0 {
+                    crate::diag::plugin_log(id, &logs, dropped_logs);
                 }
-                apply_plugin_update(id, update, ui);
+                apply_plugin_update(id, update, ui.plugin_stage());
                 if ui
                     .plugins
                     .errors
@@ -592,16 +634,16 @@ impl Manager {
                 message,
                 circuit_open,
             } => {
-                if *circuit_open || !was_ready {
-                    self.remove(id, Some(message.clone()), ui);
+                if circuit_open || !was_ready {
+                    self.remove(id, Some(message), ui);
                 } else {
                     ui.plugins.errors.edit(|errors| {
-                        errors.insert(id.into(), message.clone());
+                        errors.insert(id.into(), message);
                     });
                 }
             }
             ScriptResponse::CircuitBroken { reason, .. } => {
-                self.remove(id, Some(reason.clone()), ui);
+                self.remove(id, Some(reason), ui);
             }
         }
     }

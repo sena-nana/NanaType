@@ -1,8 +1,35 @@
 //! Sticker packs, frame cache, and GPU animation playback.
 
+use std::path::{Path, PathBuf};
+
 pub use nanatype_stickers::{
-    Event, Manager, PackRow, Phase, Prepared, Preset, add_folders, definition, folder, telegram,
+    Event, Manager, PackRow, Phase, Prepared, Preset, add_folders, definition, telegram,
 };
+
+/// Canonical identity, with the Win32 long-path prefix removed. Missing preset
+/// directories still have a stable absolute identity before their first download.
+pub fn folder(path: &Path) -> PathBuf {
+    let path = path.canonicalize().unwrap_or_else(|_| {
+        if path.is_absolute() {
+            path.into()
+        } else {
+            std::env::current_dir().unwrap_or_default().join(path)
+        }
+    });
+    #[cfg(windows)]
+    {
+        let spelling = path.to_string_lossy();
+        if let Some(unc) = spelling.strip_prefix(r"\\?\UNC\") {
+            PathBuf::from(format!(r"\\{unc}"))
+        } else {
+            PathBuf::from(spelling.trim_start_matches(r"\\?\"))
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        path
+    }
+}
 
 pub mod cache {
     pub use nanatype_stickers::cache::*;

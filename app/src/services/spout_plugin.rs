@@ -46,19 +46,21 @@ fn url() -> String {
 /// A copy already there with the right digest is reused.
 pub fn download(dir: PathBuf, proxy: &str, post: impl Fn(Event) + Send + 'static) {
     let proxy = proxy.trim().to_owned();
-    std::thread::spawn(move || {
-        let dest = dir.join(NAME);
-        let result = nanatype_net::mirror::download_github_pinned(
-            &dest,
-            &url(),
-            &proxy,
-            SIZE,
-            SHA256,
-            TIMEOUT,
-            |done, total| post(Event::Progress { done, total }),
-        );
-        post(Event::Done(result));
-    });
+    let _ = std::thread::Builder::new()
+        .name("nanatype-spout-plugin-download".into())
+        .spawn(move || {
+            let dest = dir.join(NAME);
+            let result = nanatype_net::mirror::download_github_pinned(
+                &dest,
+                &url(),
+                &proxy,
+                SIZE,
+                SHA256,
+                TIMEOUT,
+                |done, total| post(Event::Progress { done, total }),
+            );
+            post(Event::Done(result));
+        });
 }
 
 /// Start the verified installer. It asks for administrator rights, which a

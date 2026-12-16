@@ -189,15 +189,13 @@ impl App {
                     ObsStatus::AuthFailed | ObsStatus::NeedsPassword | ObsStatus::Error(_)
                 );
                 self.ui.status.obs.edit(|s| s.status = status);
-                let link = self.obs_link_state();
+                let link = self.sync_obs_fanout(false, false);
                 if failed
                     && !prev_error
-                    && let LinkState::Error(text) = &link
+                    && let LinkState::Error(text) = link
                 {
-                    self.notice(text.clone(), true);
+                    self.notice(text, true);
                 }
-                self.ui.status.links.edit(|s| s.obs = link);
-                self.sync_obs_scene();
             }
             ObsUpdate::Scene(scene) => {
                 let before = self
@@ -212,10 +210,7 @@ impl App {
                 {
                     self.obs_scene_profile(&name);
                 }
-                let link = self.obs_link_state();
-                self.ui.status.links.edit(|s| s.obs = link);
-                self.publish_obs_sizes();
-                self.sync_obs_scene();
+                self.sync_obs_fanout(true, true);
             }
             ObsUpdate::Scenes(scenes) => self.ui.status.obs.edit(|s| s.scenes = scenes),
             ObsUpdate::Refused(comment) => {
@@ -255,10 +250,23 @@ impl App {
                 };
             }
         });
+        self.sync_obs_fanout(true, false);
+    }
+
+    /// Consolidated OBS status/link/sizing/scene fan-out across `ui.status.links`,
+    /// `RuntimeOutputSizes` (`stamp_obs_sizes` / `publish_obs_sizes`), and `sync_obs_scene`.
+    fn sync_obs_fanout(&mut self, update_sizes: bool, publish_output_status: bool) -> LinkState {
         let link = self.obs_link_state();
-        self.ui.status.links.edit(|s| s.obs = link);
-        self.stamp_obs_sizes();
+        self.ui.status.links.edit(|s| s.obs = link.clone());
+        if update_sizes {
+            if publish_output_status {
+                self.publish_obs_sizes();
+            } else {
+                self.stamp_obs_sizes();
+            }
+        }
         self.sync_obs_scene();
+        link
     }
 
     /// Recompute each output's live OBS bounding-box size into `RuntimeOutputSizes`.

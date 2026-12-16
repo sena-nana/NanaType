@@ -105,7 +105,9 @@ pub(super) fn key_policy(
                 post.dispatch(Msg::Speech(SpeechMsg::Edit));
             }
             if ui.input.popup.get_untracked().is_open() {
-                post.dispatch(Msg::Window(WindowMsg::SetInputPopup(InputPopupPanel::None)));
+                post.dispatch(Msg::Host(crate::msg::HostMsg::SetInputPopup(
+                    InputPopupPanel::None,
+                )));
             }
         }
         let Some((message, consumed)) = action else {
@@ -117,7 +119,9 @@ pub(super) fn key_policy(
             match layer {
                 DismissedLayer::ClosePrompt => ui.input.close_prompt_open.set(false),
                 DismissedLayer::Popup => {
-                    post.dispatch(Msg::Window(WindowMsg::SetInputPopup(InputPopupPanel::None)));
+                    post.dispatch(Msg::Host(crate::msg::HostMsg::SetInputPopup(
+                        InputPopupPanel::None,
+                    )));
                 }
                 DismissedLayer::ScriptForm => {
                     post.dispatch(Msg::Script(crate::msg::ScriptMsg::CancelImport));

@@ -279,6 +279,208 @@ pub struct PluginStage {
     pub commands: Signal<Arc<BTreeMap<String, Vec<nanatype_plugins::PluginCommand>>>>,
 }
 
+impl ChromeStage {
+    /// How the application's own chrome paints now (tracked): its colours.
+    pub fn chrome(self) -> super::kit::theme::Chrome {
+        super::kit::theme::Chrome {
+            dark: self.chrome_dark.get(),
+            accent: self.chrome_accent.get(),
+            high_contrast: self.chrome_contrast.get(),
+        }
+    }
+
+    /// [`Self::chrome`], untracked.
+    pub fn chrome_untracked(self) -> super::kit::theme::Chrome {
+        super::kit::theme::Chrome {
+            dark: self.chrome_dark.get_untracked(),
+            accent: self.chrome_accent.get_untracked(),
+            high_contrast: self.chrome_contrast.get_untracked(),
+        }
+    }
+
+    /// A string that follows the language setting.
+    pub fn t(self, key: &'static str) -> impl Fn() -> String + Send + 'static {
+        let locale = self.locale;
+        move || I18N.t_in(locale.get(), key)
+    }
+
+    pub fn now_t(self, key: &str) -> String {
+        I18N.t_in(self.locale.get_untracked(), key)
+    }
+
+    pub fn tr(self, key: &str, args: &[(&str, Arg<'_>)]) -> String {
+        I18N.tr_in(self.locale.get(), key, args)
+    }
+}
+
+impl PluginStage {
+    /// Return (or lazily create) the per-field reactive signal for `(package, key)`.
+    pub fn state_signal(
+        &self,
+        package: &str,
+        key: &str,
+    ) -> Signal<super::scene::BindingValue> {
+        self.state.with(|map| {
+            let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
+            *guard
+                .entry((package.to_owned(), key.to_owned()))
+                .or_insert_with(|| signal(super::scene::BindingValue::None))
+        })
+    }
+
+    /// Update a single `(package, key)` reactive state signal without invalidating other fields.
+    pub fn set_state(&self, package: &str, key: &str, value: super::scene::BindingValue) {
+        let sig = self.state_signal(package, key);
+        sig.set_if_changed(value);
+    }
+
+    /// Reset and prune all reactive `state.*` entries belonging to `package`.
+    pub fn clear_state(&self, package: &str) {
+        let signals: Vec<Signal<super::scene::BindingValue>> = self.state.with(|map| {
+            let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
+            let keys: Vec<(String, String)> = guard
+                .keys()
+                .filter(|(pkg, _)| pkg == package)
+                .cloned()
+                .collect();
+            keys.into_iter().filter_map(|k| guard.remove(&k)).collect()
+        });
+        for sig in signals {
+            sig.set_if_changed(super::scene::BindingValue::None);
+        }
+    }
+
+    /// Return (or lazily create) the per-canvas reactive signal for `(package, canvas_id)`.
+    pub fn canvas_signal(
+        &self,
+        package: &str,
+        canvas_id: &str,
+    ) -> Signal<Arc<nanatype_plugins::CanvasBuffer>> {
+        self.canvases.with(|map| {
+            let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
+            *guard
+                .entry((package.to_owned(), canvas_id.to_owned()))
+                .or_insert_with(|| {
+                    signal(Arc::new(nanatype_plugins::CanvasBuffer {
+                        id: canvas_id.to_owned(),
+                        width: 0.0,
+                        height: 0.0,
+                        commands: Vec::new(),
+                    }))
+                })
+        })
+    }
+
+    /// Update a single `(package, canvas_id)` draw buffer signal without invalidating siblings.
+    pub fn set_canvas(&self, package: &str, buffer: nanatype_plugins::CanvasBuffer) {
+        let sig = self.canvas_signal(package, &buffer.id);
+        sig.set_if_changed(Arc::new(buffer));
+    }
+
+    /// Reset and prune all `NanaCanvas` draw command buffers belonging to `package`.
+    pub fn clear_canvases(&self, package: &str) {
+        let entries: Vec<(String, Signal<Arc<nanatype_plugins::CanvasBuffer>>)> =
+            self.canvases.with(|map| {
+                let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
+                let keys: Vec<(String, String)> = guard
+                    .keys()
+                    .filter(|(pkg, _)| pkg == package)
+                    .cloned()
+                    .collect();
+                keys.into_iter()
+                    .filter_map(|k| {
+                        let sig = guard.remove(&k)?;
+                        Some((k.1, sig))
+                    })
+                    .collect()
+            });
+        for (id, sig) in entries {
+            sig.set_if_changed(Arc::new(nanatype_plugins::CanvasBuffer {
+                id,
+                width: 0.0,
+                height: 0.0,
+                commands: Vec::new(),
+            }));
+        }
+    }
+}
+
+impl LyricsStage {
+    /// View this lyrics stage as a [`DisplayStage`] sharing the supplied portrait map.
+    pub const fn as_display_stage(
+        self,
+        portraits: Signal<Arc<HashMap<String, String>>>,
+    ) -> DisplayStage {
+        DisplayStage {
+            canvas: Canvas::Lyrics,
+            skin: self.skin,
+            display: self.display,
+            track: self.track,
+            now: self.now,
+            size: self.size,
+            text_area_height: self.text_area_height,
+            text_node: self.text_node,
+            text_port: self.text_port,
+            text_scroll: self.text_scroll,
+            asset_urls: self.urls,
+            portraits,
+        }
+    }
+}
+
+impl DisplayStage {
+    pub fn vertical_text(self, chrome: ChromeStage) -> bool {
+        self.skin
+            .with(|skin| chrome.settings.with(|s| self.canvas.vertical_text(s, skin)))
+    }
+
+    pub fn canvas_size(self, scene: SceneStage, chrome: ChromeStage, skin: &Skin) -> [f32; 2] {
+        let size = self.size.get();
+        if size[0] > 0.0 && size[1] > 0.0 {
+            return size;
+        }
+        let (w, h) = scene.external_templates.with_untracked(|ext| {
+            crate::canvas::size_of_with_templates(
+                self.canvas,
+                skin,
+                &chrome.settings.get(),
+                Some(&**ext),
+            )
+        });
+        [w, h]
+    }
+}
+
+impl SceneStage {
+    /// The resolved template `canvas` renders for `skin` (see [`Canvas::template`]).
+    pub fn resolve_canvas_template(
+        self,
+        chrome: ChromeStage,
+        canvas: Canvas,
+        skin: &Skin,
+    ) -> (String, Arc<TemplateSpec>) {
+        let external = self.external_templates.get();
+        chrome.settings.with_untracked(|s| {
+            let resolved = canvas.template(s, skin, Some(&*external));
+            (resolved.id, Arc::new(resolved.spec.clone()))
+        })
+    }
+
+    pub fn script_package_for(self, skin: &Skin, template_id: &str) -> Option<String> {
+        if let Some(spec) = skin.template_override(template_id) {
+            if !matches!(spec.script, nanatype_theme::ScriptArtifact::None) {
+                return Some(skin.meta.id.clone());
+            }
+            return self
+                .external_template_owners
+                .with_untracked(|owners| owners.get(template_id).cloned())
+                .filter(|owner| owner == &skin.meta.id);
+        }
+        self.external_template_owners
+            .with_untracked(|owners| owners.get(template_id).cloned())
+    }
+}
+
 impl Stage {
     pub fn new(settings: Arc<Settings>, skin: Arc<Skin>, locale: Locale) -> Self {
         let entrance = Entrance {
@@ -548,34 +750,25 @@ impl Stage {
 
     /// How the application's own chrome paints now (tracked): its colours.
     pub fn chrome(self) -> super::kit::theme::Chrome {
-        super::kit::theme::Chrome {
-            dark: self.chrome_dark.get(),
-            accent: self.chrome_accent.get(),
-            high_contrast: self.chrome_contrast.get(),
-        }
+        self.chrome_stage().chrome()
     }
 
     /// [`Self::chrome`], untracked.
     pub fn chrome_untracked(self) -> super::kit::theme::Chrome {
-        super::kit::theme::Chrome {
-            dark: self.chrome_dark.get_untracked(),
-            accent: self.chrome_accent.get_untracked(),
-            high_contrast: self.chrome_contrast.get_untracked(),
-        }
+        self.chrome_stage().chrome_untracked()
     }
 
     /// A string that follows the language setting.
     pub fn t(self, key: &'static str) -> impl Fn() -> String + Send + 'static {
-        let locale = self.locale;
-        move || I18N.t_in(locale.get(), key)
+        self.chrome_stage().t(key)
     }
 
     pub fn now_t(self, key: &str) -> String {
-        I18N.t_in(self.locale.get_untracked(), key)
+        self.chrome_stage().now_t(key)
     }
 
     pub fn tr(self, key: &str, args: &[(&str, Arg<'_>)]) -> String {
-        I18N.tr_in(self.locale.get(), key, args)
+        self.chrome_stage().tr(key, args)
     }
 
     /// Return (or lazily create) the per-field reactive signal for `(package, key)`.
@@ -584,34 +777,17 @@ impl Stage {
         package: &str,
         key: &str,
     ) -> Signal<super::scene::BindingValue> {
-        self.plugin_state.with(|map| {
-            let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
-            *guard
-                .entry((package.to_owned(), key.to_owned()))
-                .or_insert_with(|| signal(super::scene::BindingValue::None))
-        })
+        self.plugin_stage().state_signal(package, key)
     }
 
     /// Update a single `(package, key)` reactive state signal without invalidating other fields.
     pub fn set_plugin_state(&self, package: &str, key: &str, value: super::scene::BindingValue) {
-        let sig = self.plugin_state_signal(package, key);
-        sig.set_if_changed(value);
+        self.plugin_stage().set_state(package, key, value);
     }
 
     /// Reset and prune all reactive `state.*` entries belonging to `package`.
     pub fn clear_plugin_state(&self, package: &str) {
-        let signals: Vec<Signal<super::scene::BindingValue>> = self.plugin_state.with(|map| {
-            let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
-            let keys: Vec<(String, String)> = guard
-                .keys()
-                .filter(|(pkg, _)| pkg == package)
-                .cloned()
-                .collect();
-            keys.into_iter().filter_map(|k| guard.remove(&k)).collect()
-        });
-        for sig in signals {
-            sig.set_if_changed(super::scene::BindingValue::None);
-        }
+        self.plugin_stage().clear_state(package);
     }
 
     /// Return (or lazily create) the per-canvas reactive signal for `(package, canvas_id)`.
@@ -620,52 +796,17 @@ impl Stage {
         package: &str,
         canvas_id: &str,
     ) -> Signal<Arc<nanatype_plugins::CanvasBuffer>> {
-        self.plugin_canvases.with(|map| {
-            let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
-            *guard
-                .entry((package.to_owned(), canvas_id.to_owned()))
-                .or_insert_with(|| {
-                    signal(Arc::new(nanatype_plugins::CanvasBuffer {
-                        id: canvas_id.to_owned(),
-                        width: 0.0,
-                        height: 0.0,
-                        commands: Vec::new(),
-                    }))
-                })
-        })
+        self.plugin_stage().canvas_signal(package, canvas_id)
     }
 
     /// Update a single `(package, canvas_id)` draw buffer signal without invalidating siblings.
     pub fn set_plugin_canvas(&self, package: &str, buffer: nanatype_plugins::CanvasBuffer) {
-        let sig = self.plugin_canvas_signal(package, &buffer.id);
-        sig.set_if_changed(Arc::new(buffer));
+        self.plugin_stage().set_canvas(package, buffer);
     }
 
     /// Reset and prune all `NanaCanvas` draw command buffers belonging to `package`.
     pub fn clear_plugin_canvases(&self, package: &str) {
-        let entries: Vec<(String, Signal<Arc<nanatype_plugins::CanvasBuffer>>)> =
-            self.plugin_canvases.with(|map| {
-                let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
-                let keys: Vec<(String, String)> = guard
-                    .keys()
-                    .filter(|(pkg, _)| pkg == package)
-                    .cloned()
-                    .collect();
-                keys.into_iter()
-                    .filter_map(|k| {
-                        let sig = guard.remove(&k)?;
-                        Some((k.1, sig))
-                    })
-                    .collect()
-            });
-        for (id, sig) in entries {
-            sig.set_if_changed(Arc::new(nanatype_plugins::CanvasBuffer {
-                id,
-                width: 0.0,
-                height: 0.0,
-                commands: Vec::new(),
-            }));
-        }
+        self.plugin_stage().clear_canvases(package);
     }
 }
 
@@ -688,8 +829,5 @@ pub fn settle_effects() -> Vec<String> {
 
 /// Release GPU resources of every custom effect whose material is gone.
 pub fn collect_effect_garbage() {
-    super::shader_effects::collect_garbage();
-    super::sweep::collect_garbage();
-    super::text_light::collect_garbage();
-    super::text_scramble::collect_garbage();
+    super::effects::collect_garbage();
 }

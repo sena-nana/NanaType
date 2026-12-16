@@ -53,25 +53,36 @@ pub struct Pending {
 }
 
 /// The label of a settings section, by its key in settings.json.
-fn section_key(section: &str) -> &'static str {
+fn try_section_key(section: &str) -> Option<&'static str> {
     match section {
-        "general" => "backup-section-general",
-        "accessibility" => "general-accessibility",
-        "playback" => "backup-section-playback",
-        "sound" => "backup-section-sound",
-        "speech" => "backup-section-speech",
-        "tts" => "backup-section-tts",
-        "skin" => "backup-section-skin",
-        "overlays" => "backup-section-overlays",
-        "history" => "backup-section-history",
-        "hotkeys" => "backup-section-hotkeys",
-        "output" => "backup-section-output",
-        "integrations" => "backup-section-integrations",
-        "lyrics" => "backup-section-lyrics",
-        "assets" => "backup-section-assets",
-        "update" => "backup-section-update",
-        _ => "backup-section-enabled-plugins",
+        "general" => Some("backup-section-general"),
+        "accessibility" => Some("general-accessibility"),
+        "playback" => Some("backup-section-playback"),
+        "sound" => Some("backup-section-sound"),
+        "speech" => Some("backup-section-speech"),
+        "tts" => Some("backup-section-tts"),
+        "skin" => Some("backup-section-skin"),
+        "overlays" => Some("backup-section-overlays"),
+        "history" => Some("backup-section-history"),
+        "hotkeys" => Some("backup-section-hotkeys"),
+        "output" => Some("backup-section-output"),
+        "integrations" => Some("backup-section-integrations"),
+        "lyrics" => Some("backup-section-lyrics"),
+        "assets" => Some("backup-section-assets"),
+        "update" => Some("backup-section-update"),
+        "text_match" => Some("text-match"),
+        "interaction" => Some("settings-subtab-interaction"),
+        "diagnostics" => Some("about-diagnostics"),
+        "performance" => Some("output-performance"),
+        "enabled_plugins" | "disabled_packages" | "plugin_approvals" => {
+            Some("backup-section-enabled-plugins")
+        }
+        _ => None,
     }
+}
+
+fn section_key(section: &str) -> &'static str {
+    try_section_key(section).unwrap_or("backup-section-enabled-plugins")
 }
 
 /// The confirmation's text for `p`.
@@ -173,23 +184,21 @@ impl App {
             }
             BackupMsg::Import => self.pick(FileTarget::ImportSettings),
             BackupMsg::Checked(Err(error)) => {
-                let text = match error {
-                    ImportError::TooNew(_) | ImportError::FormatTooNew(_) => {
-                        self.ui.now_t("backup-import-newer")
-                    }
-                    ImportError::TooOld(_) => self.ui.now_t("backup-import-older"),
-                    ImportError::NotSettings => self.ui.now_t("backup-import-not-settings"),
-                    ImportError::Unreadable(message) => {
-                        self.ui.tr("backup-failed", &[("message", message.into())])
-                    }
-                };
+                let text = self.import_error_text(error);
                 self.notice(text, true);
             }
             BackupMsg::Checked(Ok(incoming)) => {
                 if self.refuse_readonly() {
                     return;
                 }
-                let replaced = incoming.apply(&self.settings, ImportMode::Replace).settings;
+                let replaced = match incoming.apply(&self.settings, ImportMode::Replace) {
+                    Ok(applied) => applied.settings,
+                    Err(error) => {
+                        let text = self.import_error_text(error);
+                        self.notice(text, true);
+                        return;
+                    }
+                };
                 let pending = Pending {
                     sections: nanatype_settings::changed_sections(&self.settings, &replaced),
                     version: incoming.version.clone(),
@@ -211,7 +220,14 @@ impl App {
                 let (Some(incoming), Some(mode)) = (incoming, mode) else {
                     return;
                 };
-                let applied = incoming.apply(&self.settings, mode);
+                let applied = match incoming.apply(&self.settings, mode) {
+                    Ok(applied) => applied,
+                    Err(error) => {
+                        let text = self.import_error_text(error);
+                        self.notice(text, true);
+                        return;
+                    }
+                };
                 let geometry = incoming.geometry.clone().map(Box::new);
                 if incoming.avatars.is_empty() {
                     self.finish_backup_unpack(applied.settings, geometry);
@@ -261,6 +277,19 @@ impl App {
             }
             BackupMsg::Restored(result) => {
                 self.finish_backup_restore(result);
+            }
+        }
+    }
+
+    fn import_error_text(&self, error: ImportError) -> String {
+        match error {
+            ImportError::TooNew(_) | ImportError::FormatTooNew(_) => {
+                self.ui.now_t("backup-import-newer")
+            }
+            ImportError::TooOld(_) => self.ui.now_t("backup-import-older"),
+            ImportError::NotSettings => self.ui.now_t("backup-import-not-settings"),
+            ImportError::Unreadable(message) => {
+                self.ui.tr("backup-failed", &[("message", message.into())])
             }
         }
     }
@@ -365,7 +394,7 @@ impl App {
             .collect();
         let keys = profile_hotkeys(&self.settings.hotkeys.profiles, &list);
         if keys != self.settings.hotkeys.profiles {
-            self.edit(move |s| s.hotkeys.profiles = keys);
+            self.settings_msg(crate::msg::SettingsMsg::SetProfileHotkeys(keys));
         }
         self.edit_backup_view(|v| v.profiles = list);
     }
@@ -388,7 +417,7 @@ impl App {
                 self.save_profile(&profile);
                 self.shell.backup.profiles.push(profile);
                 // The settings in use are now this profile's.
-                self.edit(move |s| s.general.profile = Some(id));
+                self.settings_msg(crate::msg::SettingsMsg::SetActiveProfile(Some(id)));
                 self.sync_profiles();
             }
             ProfileMsg::Update(id) => {
@@ -452,7 +481,7 @@ impl App {
                     .persist
                     .remove(Profile::path(&self.profile_dir(), &id));
                 if self.settings.general.profile.as_deref() == Some(id.as_str()) {
-                    self.edit(|s| s.general.profile = None);
+                    self.settings_msg(crate::msg::SettingsMsg::SetActiveProfile(None));
                 }
                 self.sync_profiles();
             }
@@ -479,7 +508,14 @@ impl App {
         {
             self.store_profile(&active);
         }
-        let mut next = target.apply(&self.settings);
+        let mut next = match target.apply(&self.settings) {
+            Ok(next) => next,
+            Err(error) => {
+                let text = self.import_error_text(error);
+                self.notice(text, true);
+                return;
+            }
+        };
         next.general.profile = Some(id);
         // Hotkeys the profile brings that clash stay unregistered
         // (`hotkey_bindings`); say which, once.
@@ -548,5 +584,37 @@ mod tests {
             profile_hotkeys(&keys, &list),
             [key("b", "New", None), key("a", "Renamed", Some("F2"))]
         );
+    }
+
+    #[test]
+    fn every_settings_top_level_key_maps_to_non_fallback_localization_key() {
+        let mut s = Settings::default();
+        s.plugin_approvals.insert(
+            "example.plugin".into(),
+            nanatype_settings::PluginApproval {
+                digest: "a".repeat(64),
+                trusted_source: true,
+                policy: nanatype_settings::PLUGIN_CONSENT_POLICY,
+            },
+        );
+        let obj = serde_json::to_value(&s)
+            .unwrap()
+            .as_object()
+            .unwrap()
+            .clone();
+        for key in obj.keys() {
+            if key == "schema" {
+                continue;
+            }
+            let ftl_key = try_section_key(key)
+                .unwrap_or_else(|| panic!("Settings top-level key `{key}` missing from try_section_key"));
+            for locale in crate::i18n::Locale::ALL {
+                let text = crate::ui::I18N.t_in(locale, ftl_key);
+                assert_ne!(
+                    text, ftl_key,
+                    "missing i18n message `{ftl_key}` for section `{key}` in {locale:?}"
+                );
+            }
+        }
     }
 }

@@ -57,7 +57,65 @@ impl DraftFence {
     }
 }
 
-/// Owns pending editor bridge commands, completion state, clipboard cache,
+/// Process-wide shared clipboard service unifying draft image paste,
+/// editor context-menu Cut/Copy/Paste, and quick text copy into one handle.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct SharedClipboard;
+
+static SHARED_CLIPBOARD: std::sync::LazyLock<std::sync::Mutex<Option<arboard::Clipboard>>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(None));
+
+impl SharedClipboard {
+    fn with<R>(self, f: impl FnOnce(&mut arboard::Clipboard) -> R) -> Option<R> {
+        let mut guard = SHARED_CLIPBOARD
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if guard.is_none() {
+            *guard = arboard::Clipboard::new().ok();
+        }
+        guard.as_mut().map(f)
+    }
+
+    pub(crate) fn paste_text_available(self) -> bool {
+        self.with(|cb| cb.get_text().map_or(true, |t| !t.is_empty()))
+            .unwrap_or(false)
+    }
+
+    pub(crate) fn read_text(self) -> Result<Option<String>, nana_ui_platform::HostServiceError> {
+        let Some(res) = self.with(|cb| cb.get_text()) else {
+            return Err(nana_ui_platform::HostServiceError::Failed);
+        };
+        match res {
+            Ok(text) => Ok(Some(text)),
+            Err(arboard::Error::ContentNotAvailable) => Ok(None),
+            Err(_) => Err(nana_ui_platform::HostServiceError::Failed),
+        }
+    }
+
+    pub(crate) fn write_text(
+        self,
+        text: &str,
+    ) -> Result<(), nana_ui_platform::HostServiceError> {
+        let Some(res) = self.with(|cb| cb.set_text(text)) else {
+            return Err(nana_ui_platform::HostServiceError::Failed);
+        };
+        res.map_err(|_| nana_ui_platform::HostServiceError::Failed)
+    }
+
+    pub(crate) fn read_image(self) -> Option<(u32, u32, Vec<u8>)> {
+        self.with(|cb| {
+            let image = cb.get_image().ok()?;
+            Some((
+                image.width as u32,
+                image.height as u32,
+                image.bytes.into_owned(),
+            ))
+        })
+        .flatten()
+    }
+}
+
+/// Owns pending editor bridge commands, completion state,
 /// plain-text policy gating, and the shared [`DraftFence`].
 pub struct DraftController {
     pub policy: DraftPolicy,
@@ -65,7 +123,6 @@ pub struct DraftController {
     pub rich_commands: Vec<EditorCommand>,
     pub focus_editor: bool,
     pub completer: crate::completion::Completer,
-    clipboard: Option<arboard::Clipboard>,
 }
 
 impl DraftController {
@@ -76,7 +133,6 @@ impl DraftController {
             rich_commands: Vec::new(),
             focus_editor: false,
             completer: crate::completion::Completer::default(),
-            clipboard: None,
         }
     }
 
@@ -116,19 +172,7 @@ impl DraftController {
     }
 
     pub fn clipboard_image(&mut self) -> Option<(u32, u32, Vec<u8>)> {
-        let clipboard = match &mut self.clipboard {
-            Some(cb) => cb,
-            None => {
-                let cb = arboard::Clipboard::new().ok()?;
-                self.clipboard.insert(cb)
-            }
-        };
-        let image = clipboard.get_image().ok()?;
-        Some((
-            image.width as u32,
-            image.height as u32,
-            image.bytes.into_owned(),
-        ))
+        SharedClipboard.read_image()
     }
 }
 

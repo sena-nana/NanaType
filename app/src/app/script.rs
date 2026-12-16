@@ -295,7 +295,7 @@ impl App {
         self.ui.input.script_form.set(None);
         self.save_script();
         if !self.script_mode() {
-            self.edit(|s| s.general.input_mode = InputMode::Script);
+            self.settings_msg(crate::msg::SettingsMsg::SetInputMode(InputMode::Script));
         }
         // Starting is asked for: the first line replaces an untouched line or
         // an empty editor, and anything else the user wrote stays.
@@ -315,7 +315,7 @@ impl App {
         self.ui.input.script_form.set(None);
         self.publish_script();
         if self.script_mode() {
-            self.edit(|s| s.general.input_mode = InputMode::Compose);
+            self.settings_msg(crate::msg::SettingsMsg::SetInputMode(InputMode::Compose));
         }
     }
 
@@ -367,7 +367,7 @@ impl App {
             ScriptMsg::CancelImport => {
                 self.ui.input.script_form.set(None);
                 if self.script_mode() && self.session.script.script.is_none() {
-                    self.edit(|s| s.general.input_mode = InputMode::Compose);
+                    self.settings_msg(crate::msg::SettingsMsg::SetInputMode(InputMode::Compose));
                 }
             }
             ScriptMsg::PickFile => self.pick(FileTarget::ScriptFile),
@@ -375,7 +375,7 @@ impl App {
             ScriptMsg::Close => self.close_script(),
             ScriptMsg::Back | ScriptMsg::Skip | ScriptMsg::Jump(_) | ScriptMsg::Restart => {
                 if !self.script_mode() {
-                    self.edit(|s| s.general.input_mode = InputMode::Script);
+                    self.settings_msg(crate::msg::SettingsMsg::SetInputMode(InputMode::Script));
                 }
                 let Some(script) = self.session.script.script.as_mut() else {
                     return;

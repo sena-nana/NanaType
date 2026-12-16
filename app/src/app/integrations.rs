@@ -9,18 +9,18 @@ use crate::services::chat_assets::ChatAssets;
 use crate::ui::{EditShared, LinkState, Ui};
 
 pub struct IntegrationsHub {
-    pub bridge: BridgeHandle,
-    pub twitch: nanatype_twitch::TwitchHandle,
-    pub blive: BliveFeedManager,
-    pub obs: nanatype_bridge::obs::ObsHandle,
-    pub obs_password: LazySecret,
+    pub(super) bridge: BridgeHandle,
+    pub(super) twitch: nanatype_twitch::TwitchHandle,
+    pub(super) blive: BliveFeedManager,
+    pub(super) obs: nanatype_bridge::obs::ObsHandle,
+    pub(super) obs_password: LazySecret,
     #[cfg(feature = "updates")]
-    pub updater: crate::services::updater::Updater,
+    pub(super) updater: crate::services::updater::Updater,
     #[cfg(feature = "updates")]
-    pub pending_update: super::update::Pending,
-    pub chat_assets: ChatAssets,
-    pub plugins: crate::plugins::Manager,
-    pub plugin_activation: crate::plugins::Activation,
+    pub(super) pending_update: super::update::Pending,
+    pub(super) chat_assets: ChatAssets,
+    pub(super) plugins: crate::plugins::Manager,
+    pub(super) plugin_activation: crate::plugins::Activation,
 }
 
 impl IntegrationsHub {
@@ -146,16 +146,24 @@ impl super::App {
         }
         match status {
             BridgeStatus::Token(Sink::Vts, token) => {
-                self.edit(|s| s.integrations.vts.token = Some(token));
+                let mut next = self.settings.clone();
+                next.integrations.vts.token = Some(token);
+                self.commit_settings(next);
             }
             BridgeStatus::Token(Sink::NanaLive, token) => {
-                self.edit(|s| s.integrations.nanalive.token = Some(token));
+                let mut next = self.settings.clone();
+                next.integrations.nanalive.token = Some(token);
+                self.commit_settings(next);
             }
             BridgeStatus::TokenRejected(Sink::Vts) => {
-                self.edit(|s| s.integrations.vts.token = None);
+                let mut next = self.settings.clone();
+                next.integrations.vts.token = None;
+                self.commit_settings(next);
             }
             BridgeStatus::TokenRejected(Sink::NanaLive) => {
-                self.edit(|s| s.integrations.nanalive.token = None);
+                let mut next = self.settings.clone();
+                next.integrations.nanalive.token = None;
+                self.commit_settings(next);
             }
             BridgeStatus::Hotkeys(sink, keys) => {
                 let list = keys.into_iter().map(|k| (k.id, k.name)).collect();

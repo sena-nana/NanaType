@@ -3,12 +3,12 @@ use crate::msg::{Msg, PackageMsg};
 use std::sync::Arc;
 
 impl App {
-    /// Switch package `id` on or off. Off takes its skin and sound pack out
-    /// of the pickers (a choice that named one falls back) and stops its
-    /// script, whose consent goes with it. On brings them back; a script
-    /// still has to be reviewed before it runs. The built-in package stays on.
+    /// Switch package `id`'s non-script resources on or off (`disabled_packages`).
+    /// Off hides its skin, templates, resources, and sound pack (falling back any
+    /// active choice) and stops its script, clearing script consent. On restores
+    /// non-script capabilities without automatically granting script consent.
     fn set_package_enabled(&mut self, id: String, on: bool) {
-        let Some((manifest, origin)) = self
+        let Some((_, origin)) = self
             .appearance
             .registry
             .packages()
@@ -20,41 +20,37 @@ impl App {
         if origin == nanatype_theme::SkinOrigin::Builtin {
             return;
         }
-        let functional = manifest
-            .capabilities
-            .contains(&nanatype_theme::PackageCapability::Script);
         if on {
-            if functional {
-                self.package_msg(PackageMsg::RequestActivation(id));
-                return;
-            }
-            self.edit(|s| s.disabled_packages.retain(|p| p != &id));
+            let mut next = self.settings.clone();
+            next.disabled_packages.retain(|p| p != &id);
+            self.commit_settings(next);
             self.refresh_skin_rows();
             return;
         }
         self.integrations.plugin_activation.cancel_for(&id, self.ui);
         self.integrations.plugins.stop(&id, self.ui);
-        self.edit(|s| {
-            s.enabled_plugins.retain(|p| p != &id);
-            s.plugin_approvals.remove(&id);
-            if !s.disabled_packages.contains(&id) {
-                s.disabled_packages.push(id.clone());
+        self.integrations.plugins.refresh_watch(&self.ctx);
+        let mut next = self.settings.clone();
+        next.enabled_plugins.retain(|p| p != &id);
+        next.plugin_approvals.remove(&id);
+        if !next.disabled_packages.contains(&id) {
+            next.disabled_packages.push(id.clone());
+        }
+        if next.skin.id == id {
+            next.skin.id = nanatype_theme::DEFAULT_SKIN.into();
+        }
+        if next.overlays.lyrics.skin.as_deref() == Some(id.as_str()) {
+            next.overlays.lyrics.skin = None;
+        }
+        for custom in &mut next.overlays.custom {
+            if custom.overlay.skin.as_deref() == Some(id.as_str()) {
+                custom.overlay.skin = None;
             }
-            if s.skin.id == id {
-                s.skin.id = nanatype_theme::DEFAULT_SKIN.into();
-            }
-            if s.overlays.lyrics.skin.as_deref() == Some(id.as_str()) {
-                s.overlays.lyrics.skin = None;
-            }
-            for custom in &mut s.overlays.custom {
-                if custom.overlay.skin.as_deref() == Some(id.as_str()) {
-                    custom.overlay.skin = None;
-                }
-            }
-            if s.sound.pack.as_ref() == Some(&id) {
-                s.sound.pack = None;
-            }
-        });
+        }
+        if next.sound.pack.as_ref() == Some(&id) {
+            next.sound.pack = None;
+        }
+        self.commit_settings(next);
         self.refresh_skin_rows();
     }
 
@@ -73,10 +69,28 @@ impl App {
                 if let Some((ticket, reviewed)) =
                     self.integrations.plugin_activation.confirm(self.ui)
                 {
-                    self.package_msg(PackageMsg::ReviewReady {
-                        ticket,
-                        result: Ok(reviewed),
-                    });
+                    let registry = self.appearance.registry.clone();
+                    if let Err(error) =
+                        crate::bg::try_background("plugin-confirm", &self.ctx, move || {
+                            let result = crate::plugins::verify_digest(&registry, &reviewed.id)
+                                .map(|digest| {
+                                    if digest == reviewed.digest {
+                                        reviewed
+                                    } else {
+                                        Arc::new(crate::plugins::ActivationReview {
+                                            digest,
+                                            ..(*reviewed).clone()
+                                        })
+                                    }
+                                });
+                            Msg::Package(PackageMsg::ReviewReady { ticket, result })
+                        })
+                    {
+                        self.package_msg(PackageMsg::ReviewReady {
+                            ticket,
+                            result: Err(error.to_string()),
+                        });
+                    }
                 }
             }
             PackageMsg::ReviewReady { ticket, result } => {
@@ -104,20 +118,26 @@ impl App {
                                     dispatch.dispatch(Msg::Package(PackageMsg::PluginResult {
                                         id: plugin_id.clone(),
                                         generation,
-                                        response: Arc::new(response),
+                                        response: Box::new(response),
                                     }));
                                 },
                                 self.ui,
                             )
                             .err();
-                        self.edit(|s| {
-                            s.disabled_packages.retain(|p| p != &current.id);
-                            if !s.enabled_plugins.contains(&current.id) {
-                                s.enabled_plugins.push(current.id.clone());
-                            }
-                            s.plugin_approvals.insert(current.id.clone(), approval);
-                        });
-                        self.refresh_skin_rows();
+                        self.integrations.plugins.refresh_watch(&self.ctx);
+                        let was_disabled = self.settings.disabled_packages.contains(&current.id);
+                        let mut next = self.settings.clone();
+                        next.disabled_packages.retain(|p| p != &current.id);
+                        if !next.enabled_plugins.contains(&current.id) {
+                            next.enabled_plugins.push(current.id.clone());
+                        }
+                        next.plugin_approvals.insert(current.id.clone(), approval);
+                        self.commit_settings(next);
+                        if was_disabled {
+                            self.refresh_skin_rows();
+                        } else {
+                            self.refresh_package_diagnostics();
+                        }
                         if let Some(error) = start_err {
                             self.notice(error, true);
                         }
@@ -141,7 +161,15 @@ impl App {
                 self.integrations.plugins.listed(ticket, rows, self.ui);
                 self.refresh_package_diagnostics();
             }
-            PackageMsg::Installed(result) => self.package_installed(result),
+            PackageMsg::Installed(result) => {
+                let ok = result.is_ok();
+                self.package_installed(result);
+                if ok {
+                    self.integrations
+                        .plugins
+                        .refresh(&self.appearance.registry, &self.ctx);
+                }
+            }
             PackageMsg::Exported(result) => match result {
                 Ok(()) => self.notice(self.ui.now_t("common-exported"), false),
                 Err(e) => {
@@ -156,37 +184,57 @@ impl App {
                 self.appearance.registry.rescan();
                 self.refresh_skin_rows();
                 self.integrations.plugins.stop_all(self.ui);
+                self.integrations
+                    .plugins
+                    .refresh(&self.appearance.registry, &self.ctx);
                 self.sync_plugins();
             }
-            PackageMsg::Remove(id) => match self.appearance.registry.remove(&id) {
-                Ok(()) => {
-                    self.integrations.plugin_activation.cancel(self.ui);
-                    self.edit(|s| {
-                        s.enabled_plugins.retain(|p| p != &id);
-                        s.disabled_packages.retain(|p| p != &id);
-                        s.plugin_approvals.remove(&id);
-                        if s.skin.id == id {
-                            s.skin.id = nanatype_theme::DEFAULT_SKIN.into();
+            PackageMsg::Remove(id) => {
+                // Stop the plugin, drop/refresh notify watchers, and cancel any pending
+                // activation BEFORE removing the directory so Windows directory locks
+                // are released cleanly.
+                self.integrations.plugin_activation.cancel_for(&id, self.ui);
+                self.integrations.plugins.stop(&id, self.ui);
+                self.integrations.plugins.refresh_watch(&self.ctx);
+                let had_skin_watch = self.appearance.skin_watch.take().is_some();
+                match self.appearance.registry.remove(&id) {
+                    Ok(()) => {
+                        let mut next = self.settings.clone();
+                        next.enabled_plugins.retain(|p| p != &id);
+                        next.disabled_packages.retain(|p| p != &id);
+                        next.plugin_approvals.remove(&id);
+                        if next.skin.id == id {
+                            next.skin.id = nanatype_theme::DEFAULT_SKIN.into();
                         }
-                        if s.overlays.lyrics.skin.as_deref() == Some(id.as_str()) {
-                            s.overlays.lyrics.skin = None;
+                        if next.overlays.lyrics.skin.as_deref() == Some(id.as_str()) {
+                            next.overlays.lyrics.skin = None;
                         }
-                        for custom in &mut s.overlays.custom {
+                        for custom in &mut next.overlays.custom {
                             if custom.overlay.skin.as_deref() == Some(id.as_str()) {
                                 custom.overlay.skin = None;
                             }
                         }
-                        if s.sound.pack.as_ref() == Some(&id) {
-                            s.sound.pack = None;
+                        if next.sound.pack.as_ref() == Some(&id) {
+                            next.sound.pack = None;
                         }
-                    });
-                    self.refresh_skin_rows();
-                    self.integrations
-                        .plugins
-                        .refresh(&self.appearance.registry, &self.ctx);
+                        self.commit_settings(next);
+                        self.refresh_skin_rows();
+                        if had_skin_watch {
+                            self.refresh_watches();
+                        }
+                        self.integrations
+                            .plugins
+                            .refresh(&self.appearance.registry, &self.ctx);
+                    }
+                    Err(error) => {
+                        if had_skin_watch {
+                            self.refresh_watches();
+                        }
+                        self.sync_plugins();
+                        self.notice(error.to_string(), true);
+                    }
                 }
-                Err(error) => self.notice(error.to_string(), true),
-            },
+            }
             PackageMsg::PluginPackagesChanged => {
                 let registry = self.appearance.registry.clone();
                 let ids = self.integrations.plugins.running();
@@ -206,7 +254,7 @@ impl App {
             } => self
                 .integrations
                 .plugins
-                .receive(&id, generation, &response, self.ui),
+                .receive_owned(&id, generation, response, self.ui),
             PackageMsg::PluginCommand { id, command } => {
                 let allowed = self.ui.plugin_commands.with_untracked(|cmds| {
                     cmds.get(&id)

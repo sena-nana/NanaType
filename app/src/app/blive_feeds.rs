@@ -210,7 +210,9 @@ impl App {
             cs.get_mut(BliveFeedKind::Blivechat).secret_saved = false;
             cs.get_mut(BliveFeedKind::Laplace).secret_saved = false;
         });
-        if !self.edit(clear_bilibili_link_settings) {
+        let mut next = self.settings.clone();
+        clear_bilibili_link_settings(&mut next);
+        if !self.commit_settings(next) {
             self.blive_configure_all();
         }
     }
@@ -286,32 +288,32 @@ impl App {
             ParsedLink::Blivechat { .. } => BilibiliLink::Blivechat,
             ParsedLink::Laplace(_) => BilibiliLink::Laplace,
         };
-        let changed = self.edit(|s| {
-            match parsed {
-                ParsedLink::Blivechat {
-                    host,
-                    port,
-                    tls,
-                    room_kind,
-                    room_id,
-                } => {
-                    let b = &mut s.integrations.blivechat;
-                    b.host = host;
-                    b.port = port;
-                    b.tls = tls;
-                    b.room_kind = room_kind;
-                    if let Some(id) = room_id {
-                        b.room_id = id.to_string();
-                    }
+        let mut next = self.settings.clone();
+        match parsed {
+            ParsedLink::Blivechat {
+                host,
+                port,
+                tls,
+                room_kind,
+                room_id,
+            } => {
+                let b = &mut next.integrations.blivechat;
+                b.host = host;
+                b.port = port;
+                b.tls = tls;
+                b.room_kind = room_kind;
+                if let Some(id) = room_id {
+                    b.room_id = id.to_string();
                 }
-                ParsedLink::Laplace(url) => s.integrations.laplace.url = url,
             }
-            s.integrations
-                .set_chat_source(nanatype_settings::ChatSource::Bilibili, true);
-            let b = &mut s.integrations.bilibili;
-            b.source = BilibiliSource::Link;
-            b.link = kind;
-        });
+            ParsedLink::Laplace(url) => next.integrations.laplace.url = url,
+        }
+        next.integrations
+            .set_chat_source(nanatype_settings::ChatSource::Bilibili, true);
+        let b = &mut next.integrations.bilibili;
+        b.source = BilibiliSource::Link;
+        b.link = kind;
+        let changed = self.commit_settings(next);
         let feed = match kind {
             BilibiliLink::Blivechat => BliveFeedKind::Blivechat,
             BilibiliLink::Laplace => BliveFeedKind::Laplace,

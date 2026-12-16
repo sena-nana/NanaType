@@ -152,8 +152,7 @@ const TRAY_HINT_META: WindowMeta = WindowMeta {
 };
 
 impl WindowKind {
-    pub const OVERLAYS: [Self; 5] = [
-        Self::Input,
+    pub const OVERLAYS: [Self; 4] = [
         Self::Display,
         Self::Lyrics,
         Self::History,
@@ -242,70 +241,18 @@ impl WindowKind {
 
     pub fn overlay(self, s: &Settings) -> Option<&OverlaySettings> {
         match self {
-            Self::Input => Some(&s.overlays.input),
-            Self::Script | Self::Settings | Self::Quick | Self::TrayHint => None,
+            Self::Input | Self::Script | Self::Settings | Self::Quick | Self::TrayHint => None,
             _ => self.canvas().map(|c| c.overlay(s)),
         }
     }
 
     pub fn overlay_mut(self, s: &mut Settings) -> Option<&mut OverlaySettings> {
         match self {
-            Self::Input => Some(&mut s.overlays.input),
             Self::Display => Some(&mut s.overlays.display),
             Self::Lyrics => Some(&mut s.overlays.lyrics),
             Self::History => Some(&mut s.overlays.history),
             Self::Danmaku => Some(&mut s.overlays.danmaku),
-            Self::Script | Self::Settings | Self::Quick | Self::TrayHint => None,
-        }
-    }
-
-    pub fn saved_size(self, s: &Settings) -> Option<[f32; 2]> {
-        match (self, s.skin.personalizations.get(&s.skin.id)) {
-            (Self::Display, Some(p)) => p.display.size,
-            (Self::History, Some(p)) => p.history.size,
-            _ => self.overlay(s).and_then(|o| o.size),
-        }
-    }
-
-    /// Dragging a personalized window must not change the legacy baseline of other skins.
-    pub(crate) fn remember_size(
-        self,
-        s: &mut Settings,
-        size: [f32; 2],
-        legacy: Option<nanatype_settings::SkinPersonalization>,
-    ) {
-        if matches!(self, Self::Display | Self::History) {
-            if let Some(legacy) = legacy {
-                s.skin
-                    .personalizations
-                    .entry(s.skin.id.clone())
-                    .or_insert(legacy);
-            }
-            if let Some(p) = s.skin.personalizations.get_mut(&s.skin.id) {
-                match self {
-                    Self::Display => p.display.size = Some(size),
-                    _ => p.history.size = Some(size),
-                }
-                return;
-            }
-        }
-        if let Some(o) = self.overlay_mut(s) {
-            o.size = Some(size);
-        }
-    }
-
-    pub(crate) fn clear_saved_size(self, s: &mut Settings) {
-        if matches!(self, Self::Display | Self::History)
-            && let Some(p) = s.skin.personalizations.get_mut(&s.skin.id)
-        {
-            match self {
-                Self::Display => p.display.size = None,
-                _ => p.history.size = None,
-            }
-            return;
-        }
-        if let Some(o) = self.overlay_mut(s) {
-            o.size = None;
+            Self::Input | Self::Script | Self::Settings | Self::Quick | Self::TrayHint => None,
         }
     }
 
@@ -478,12 +425,7 @@ impl OverlayId {
             Self::History => Some(&s.output.history),
             Self::Danmaku => Some(&s.output.danmaku),
             Self::Lyrics => Some(&s.output.lyrics),
-            Self::Custom(id) => s
-                .overlays
-                .custom
-                .iter()
-                .find(|c| c.id == *id)
-                .map(|c| &c.output),
+            Self::Custom(id) => s.output.custom.get(id),
         }
     }
 
@@ -496,9 +438,9 @@ impl OverlayId {
             Self::Custom(id) => s
                 .overlays
                 .custom
-                .iter_mut()
-                .find(|c| c.id == *id)
-                .map(|c| &mut c.output),
+                .iter()
+                .any(|c| c.id == *id)
+                .then(|| s.output.custom.entry(id.clone()).or_default()),
         }
     }
 
@@ -512,50 +454,18 @@ impl OverlayId {
     }
 
     pub fn saved_size(&self, s: &Settings) -> Option<[f32; 2]> {
-        match (self, s.skin.personalizations.get(&s.skin.id)) {
-            (Self::Display, Some(p)) => p.display.size,
-            (Self::History, Some(p)) => p.history.size,
-            _ => self.window_config(s).and_then(|o| o.size),
-        }
+        self.window_config(s).and_then(|o| o.size)
     }
 
-    /// Dragging a personalized window must not change the legacy baseline of other skins.
-    pub(crate) fn remember_size(
-        &self,
-        s: &mut Settings,
-        size: [f32; 2],
-        legacy: Option<nanatype_settings::SkinPersonalization>,
-    ) {
-        if matches!(self, Self::Display | Self::History) {
-            if let Some(legacy) = legacy {
-                s.skin
-                    .personalizations
-                    .entry(s.skin.id.clone())
-                    .or_insert(legacy);
-            }
-            if let Some(p) = s.skin.personalizations.get_mut(&s.skin.id) {
-                match self {
-                    Self::Display => p.display.size = Some(size),
-                    _ => p.history.size = Some(size),
-                }
-                return;
-            }
-        }
+    #[cfg(test)]
+    pub(crate) fn remember_size(&self, s: &mut Settings, size: [f32; 2]) {
         if let Some(o) = self.window_config_mut(s) {
             o.size = Some(size);
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn clear_saved_size(&self, s: &mut Settings) {
-        if matches!(self, Self::Display | Self::History)
-            && let Some(p) = s.skin.personalizations.get_mut(&s.skin.id)
-        {
-            match self {
-                Self::Display => p.display.size = None,
-                _ => p.history.size = None,
-            }
-            return;
-        }
         if let Some(o) = self.window_config_mut(s) {
             o.size = None;
         }
@@ -648,6 +558,18 @@ impl From<OverlayId> for ManagedWindow {
     }
 }
 
+impl From<&OverlayId> for ManagedWindow {
+    fn from(id: &OverlayId) -> Self {
+        Self::Overlay(id.clone())
+    }
+}
+
+impl From<&ManagedWindow> for ManagedWindow {
+    fn from(win: &ManagedWindow) -> Self {
+        win.clone()
+    }
+}
+
 impl ManagedWindow {
     pub const fn kind(&self) -> Option<WindowKind> {
         match self {
@@ -707,9 +629,8 @@ impl ManagedWindow {
 
     pub fn window_config<'a>(&self, s: &'a Settings) -> Option<&'a OverlayWindowConfig> {
         match self {
-            Self::Input => Some(&s.overlays.input.window),
             Self::Overlay(id) => id.window_config(s),
-            Self::Script | Self::Settings | Self::Quick | Self::TrayHint => None,
+            Self::Input | Self::Script | Self::Settings | Self::Quick | Self::TrayHint => None,
         }
     }
 
@@ -737,46 +658,35 @@ pub(crate) fn lyrics_active(s: &Settings) -> bool {
 mod tests {
     use super::manager::{COMPANION_GAP, TRAY_HINT_MARGIN};
     #[test]
-    fn dragging_and_resetting_one_skin_preserve_other_skins_legacy_geometry() {
+    fn dragging_and_resetting_overlay_size_uses_single_window_config_source() {
         let skin = skin();
         let mut settings = Settings::default();
-        settings.overlays.display.size = Some([900.0, 200.0]);
-        let active = settings.skin.id.clone();
-        WindowKind::Display.remember_size(&mut settings, [300.0, 160.0], Some(Default::default()));
+        OverlayId::Display.remember_size(&mut settings, [300.0, 160.0]);
         assert_eq!(
             size_of(WindowKind::Display, &skin, &settings),
             (300.0, 160.0)
         );
-        assert_eq!(settings.overlays.display.size, Some([900.0, 200.0]));
+        assert_eq!(settings.overlays.display.size, Some([300.0, 160.0]));
         settings.skin.id = "other".into();
         assert_eq!(
             size_of(WindowKind::Display, &skin, &settings),
-            (900.0, 200.0)
+            (300.0, 160.0)
         );
-        settings.skin.id = active;
-        WindowKind::Display.clear_saved_size(&mut settings);
-        assert_eq!(
-            settings.skin.personalizations[&settings.skin.id]
-                .display
-                .size,
-            None
-        );
-        assert_eq!(settings.overlays.display.size, Some([900.0, 200.0]));
+        OverlayId::Display.clear_saved_size(&mut settings);
+        assert_eq!(settings.overlays.display.size, None);
     }
 
     #[test]
-    fn saved_sizes_follow_the_selected_skin() {
+    fn saved_sizes_persist_across_skins_without_skin_personalization_sizes() {
         let skin = skin();
         let mut s = Settings::default();
-        s.overlays.display.size = Some([900.0, 200.0]);
-        let mut p = nanatype_settings::SkinPersonalization::default();
-        p.display.size = Some([160.0, 96.0]);
-        p.history.size = Some([300.0, 500.0]);
-        s.skin.personalizations.insert(s.skin.id.clone(), p);
+        s.overlays.display.size = Some([160.0, 96.0]);
+        s.overlays.history.size = Some([300.0, 500.0]);
         assert_eq!(size_of(WindowKind::Display, &skin, &s), (160.0, 96.0));
         assert_eq!(size_of(WindowKind::History, &skin, &s), (300.0, 500.0));
         s.skin.id = "other".into();
-        assert_eq!(size_of(WindowKind::Display, &skin, &s), (900.0, 200.0));
+        assert_eq!(size_of(WindowKind::Display, &skin, &s), (160.0, 96.0));
+        assert_eq!(size_of(WindowKind::History, &skin, &s), (300.0, 500.0));
     }
 
     use super::*;
@@ -1427,7 +1337,7 @@ mod tests {
                 .any(|c| matches!(c, WindowCommand::Open { id, .. } if *id == custom_id))
         );
 
-        manager.ready_for_test_window(&target);
+        manager.ready_for_test(&target);
         let cmds2 = manager.reconcile(&skin, &s, crate::i18n::Locale::EnUs, None, true, false);
         assert!(
             cmds2
@@ -1447,7 +1357,7 @@ mod tests {
                 .iter()
                 .any(|c| matches!(c, WindowCommand::Close(id) if *id == custom_id))
         );
-        manager.closed_window(custom_id);
+        manager.closed(custom_id);
         assert!(manager.window_id(&target).is_none());
     }
 
@@ -1461,7 +1371,7 @@ mod tests {
         });
         let custom = OverlayId::Custom("scene-1".into());
         assert_eq!(custom.material_for(&s), MaterialEffect::Transparent);
-        custom.remember_size(&mut s, [640.0, 220.0], None);
+        custom.remember_size(&mut s, [640.0, 220.0]);
         assert_eq!(custom.saved_size(&s), Some([640.0, 220.0]));
         custom.clear_saved_size(&mut s);
         assert_eq!(custom.saved_size(&s), None);

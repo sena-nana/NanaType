@@ -12,48 +12,45 @@ impl App {
         let platform = message.platform.source().to_owned();
         let author = message.user.name.clone();
         let text = message.doc.plain_text();
-        self.integrations
-            .plugins
-            .broadcast_event(&nanatype_plugins::HostEvent::ChatMessage {
+        let specific = match &message.kind {
+            crate::chat::ChatKind::Text => Some(nanatype_plugins::HostEvent::Danmaku {
                 platform: platform.clone(),
                 author: author.clone(),
                 text: text.clone(),
-            });
-        match &message.kind {
-            crate::chat::ChatKind::Text => {
-                self.integrations
-                    .plugins
-                    .broadcast_event(&nanatype_plugins::HostEvent::Danmaku {
-                        platform,
-                        author,
-                        text,
-                        guard: message.guard as u8,
-                    });
-            }
+                guard: message.guard as u8,
+            }),
             crate::chat::ChatKind::SuperChat { price } => {
-                self.integrations.plugins.broadcast_event(
-                    &nanatype_plugins::HostEvent::Superchat {
-                        platform,
-                        author,
-                        text,
-                        price: *price as f64,
-                    },
-                );
+                Some(nanatype_plugins::HostEvent::Superchat {
+                    platform: platform.clone(),
+                    author: author.clone(),
+                    text: text.clone(),
+                    price: *price as f64,
+                })
             }
             crate::chat::ChatKind::Gift { name, num, coin } => {
-                self.integrations
-                    .plugins
-                    .broadcast_event(&nanatype_plugins::HostEvent::Gift {
-                        platform,
-                        author,
-                        text,
-                        gift: name.clone(),
-                        num: *num,
-                        coin: *coin,
-                        price: (*coin as f64) / 1000.0,
-                    });
+                Some(nanatype_plugins::HostEvent::Gift {
+                    platform: platform.clone(),
+                    author: author.clone(),
+                    text: text.clone(),
+                    gift: name.clone(),
+                    num: *num,
+                    coin: *coin,
+                    price: (*coin as f64) / 1000.0,
+                })
             }
-            _ => {}
+            _ => None,
+        };
+        let fallback = nanatype_plugins::HostEvent::ChatMessage {
+            platform,
+            author,
+            text,
+        };
+        if let Some(primary) = specific {
+            self.integrations
+                .plugins
+                .broadcast_chat_event(&primary, &fallback);
+        } else {
+            self.integrations.plugins.broadcast_event(&fallback);
         }
     }
 
@@ -97,11 +94,9 @@ impl App {
             }
             ChatMsg::Toggle => {
                 self.toggle_input_chat();
-                self.sync_tray();
             }
             ChatMsg::Show => {
                 self.set_input_chat_open(true);
-                self.sync_tray();
             }
         }
     }

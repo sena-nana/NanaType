@@ -49,7 +49,9 @@ impl App {
                         .iter()
                         .any(|d| crate::stickers::folder(std::path::Path::new(d)) == root)
                     {
-                        self.edit(|s| s.assets.sticker_dirs.push(path));
+                        let mut next = self.settings.clone();
+                        next.assets.sticker_dirs.push(path);
+                        self.commit_settings(next);
                     }
                 }
                 if completed {
@@ -67,6 +69,9 @@ impl App {
                     .find(|r| r.preset == Some(preset))
                     .map(|r| r.root.clone())
                 {
+                    self.media
+                        .sticker_manager
+                        .set_proxy(&self.settings.update.proxy);
                     self.media.sticker_manager.start(&root, Some(preset));
                     self.publish_sticker_packs();
                 }
@@ -92,11 +97,11 @@ impl App {
             }
             StickerMsg::Remove(root) => {
                 self.media.sticker_manager.remove(&root);
-                self.edit(|s| {
-                    s.assets
-                        .sticker_dirs
-                        .retain(|d| crate::stickers::folder(std::path::Path::new(d)) != root)
-                });
+                let mut next = self.settings.clone();
+                next.assets
+                    .sticker_dirs
+                    .retain(|d| crate::stickers::folder(std::path::Path::new(d)) != root);
+                self.commit_settings(next);
                 self.refresh_assets();
             }
         }

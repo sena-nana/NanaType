@@ -52,15 +52,9 @@ impl Action {
     ];
 
     pub(crate) fn message(self, target: OverlayId) -> Msg {
+        use crate::msg::SettingsMsg;
         match self {
-            Self::Skin(skin_id) => Msg::Edit(Box::new(move |s| match &target {
-                OverlayId::Custom(cid) => {
-                    if let Some(cfg) = s.overlays.custom.iter_mut().find(|c| c.id == *cid) {
-                        cfg.overlay.skin = Some(skin_id);
-                    }
-                }
-                _ => s.skin.id = skin_id,
-            })),
+            Self::Skin(skin_id) => Msg::Settings(SettingsMsg::SetOverlaySkin { target, skin_id }),
             Self::AdjustSkin => Msg::Window(WindowMsg::SettingsTarget {
                 page: if target == OverlayId::Lyrics {
                     crate::ui::settings::Page::StreamExtend
@@ -74,33 +68,25 @@ impl Action {
                 },
                 advanced: false,
             }),
-            Self::VerticalText => Msg::Edit(Box::new(move |s| {
-                if let Some(o) = target.window_config_mut(s) {
-                    o.vertical_text = !o.vertical_text;
-                }
-            })),
-            Self::OnTop => Msg::Edit(Box::new(move |s| {
-                if let Some(o) = target.window_config_mut(s) {
-                    o.always_on_top = !o.always_on_top;
-                }
-            })),
-            Self::Lock => Msg::Edit(Box::new(move |s| {
-                if let Some(o) = target.window_config_mut(s) {
-                    o.lock = Lock::Locked;
-                }
-            })),
+            Self::VerticalText => {
+                Msg::Settings(SettingsMsg::ToggleOverlayVerticalText(target))
+            }
+            Self::OnTop => Msg::Settings(SettingsMsg::ToggleOverlayOnTop(target)),
+            Self::Lock => Msg::Settings(SettingsMsg::SetOverlayLock {
+                target,
+                lock: Lock::Locked,
+            }),
             Self::Reset => Msg::Window(WindowMsg::ResetOverlay(target)),
-            Self::Close => Msg::Edit(Box::new(move |s| {
-                if let Some(o) = target.window_config_mut(s) {
-                    o.visible = false;
-                }
-            })),
+            Self::Close => Msg::Settings(SettingsMsg::SetOverlayVisible {
+                target,
+                visible: false,
+            }),
             Self::Continue => Msg::Core(Cmd::Continue),
             Self::Skip => Msg::Core(Cmd::Skip),
             Self::ClearDisplay => Msg::Core(Cmd::ClearDisplay),
-            Self::Avatar => Msg::Edit(Box::new(|s| s.history.show_avatar = !s.history.show_avatar)),
-            Self::Name => Msg::Edit(Box::new(|s| s.history.show_name = !s.history.show_name)),
-            Self::Time => Msg::Edit(Box::new(|s| s.history.show_time = !s.history.show_time)),
+            Self::Avatar => Msg::Settings(SettingsMsg::ToggleHistoryAvatar),
+            Self::Name => Msg::Settings(SettingsMsg::ToggleHistoryName),
+            Self::Time => Msg::Settings(SettingsMsg::ToggleHistoryTime),
             Self::ClearHistory => Msg::Core(Cmd::ClearHistory),
             Self::ClearDanmaku => Msg::Core(Cmd::ClearDanmaku),
         }
@@ -481,29 +467,22 @@ mod tests {
                     matches!(menu_action.into_msg(), Msg::Window(WindowMsg::OverlayAction(target, decoded)) if target == id && decoded == action)
                 );
             }
-            let mut settings = Settings::default();
-            for w in &BUILTINS {
-                w.window_config_mut(&mut settings).unwrap().visible = true;
-            }
-            for action in [
-                Action::OnTop,
-                Action::Lock,
-                Action::Close,
-                Action::VerticalText,
-            ] {
-                let Msg::Edit(edit) = action.message(id.clone()) else {
-                    panic!("settings edit")
-                };
-                edit(&mut settings);
-            }
-            for other in &BUILTINS {
-                let same = id == *other;
-                let o = other.window_config(&settings).unwrap();
-                assert_eq!(o.visible, !same);
-                assert_eq!(o.always_on_top, !same);
-                assert_eq!(o.lock == Lock::Locked, same);
-                assert_eq!(o.vertical_text, same);
-            }
+            assert!(matches!(
+                Action::OnTop.message(id.clone()),
+                Msg::Settings(crate::msg::SettingsMsg::ToggleOverlayOnTop(ref target)) if *target == id
+            ));
+            assert!(matches!(
+                Action::Lock.message(id.clone()),
+                Msg::Settings(crate::msg::SettingsMsg::SetOverlayLock { ref target, lock: Lock::Locked }) if *target == id
+            ));
+            assert!(matches!(
+                Action::Close.message(id.clone()),
+                Msg::Settings(crate::msg::SettingsMsg::SetOverlayVisible { ref target, visible: false }) if *target == id
+            ));
+            assert!(matches!(
+                Action::VerticalText.message(id.clone()),
+                Msg::Settings(crate::msg::SettingsMsg::ToggleOverlayVerticalText(ref target)) if *target == id
+            ));
         }
     }
 

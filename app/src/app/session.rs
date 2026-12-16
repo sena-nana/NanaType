@@ -12,28 +12,28 @@ use crate::scheduler::Scheduler;
 use crate::services::sounds::{self, Bank};
 
 pub struct SessionController {
-    pub core: Core,
+    pub(super) core: Core,
     pub scheduler: Scheduler,
-    pub speech: super::speech::Speech,
-    pub lyrics: super::lyrics::LyricsController,
-    pub tts: super::tts::Narrator<super::tts::Lazy>,
-    pub audio: AudioHandle,
-    pub bank: Bank,
+    pub(super) speech: super::speech::Speech,
+    pub(super) lyrics: super::lyrics::LyricsController,
+    pub(super) tts: super::tts::Narrator<super::tts::Lazy>,
+    pub(super) audio: AudioHandle,
+    pub(super) bank: Bank,
     /// The chosen sound pack, layered over the skin's sounds.
-    pub sound_pack: Option<LoadedSoundPack>,
+    pub(super) sound_pack: Option<LoadedSoundPack>,
     /// A chosen pack that is not installed (or does not load), already reported.
-    pub sound_pack_missing: Option<String>,
-    pub keystroke_profile: sounds::KeystrokeProfile,
-    pub sounds_ticket: u64,
-    pub keys: sounds::Keys,
+    pub(super) sound_pack_missing: Option<String>,
+    pub(super) keystroke_profile: sounds::KeystrokeProfile,
+    pub(super) sounds_ticket: u64,
+    pub(super) keys: sounds::Keys,
     pub(super) archive: super::archive::Archive,
     pub(super) live_chat: super::live::LiveChat,
     /// Live chat, oldest first, capped at the panel's size.
-    pub chat: VecDeque<Arc<ChatMessage>>,
+    pub(super) chat: VecDeque<Arc<ChatMessage>>,
     /// Digest of the live chat for `chat.*` scene bindings.
-    pub chat_scene: crate::domain::ChatSceneTracker,
+    pub(super) chat_scene: crate::domain::ChatSceneTracker,
     /// A [`Msg::SceneTick`](crate::msg::Msg::SceneTick) is on its way.
-    pub scene_tick: bool,
+    pub(super) scene_tick: bool,
     pub(super) script: super::script::ScriptSession,
 }
 

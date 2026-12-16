@@ -119,23 +119,84 @@ impl StickerGate {
 /// compositor tracks and the text follower). Recompute at each callback.
 #[derive(Default)]
 struct FramePolicy {
-    clock: Option<nana_ui::runtime::view::Signal<u64>>,
-    extra_clock: Option<nana_ui::runtime::view::Signal<u64>>,
-    tick_clock: bool,
+    clocks: [(Option<nana_ui::runtime::view::Signal<u64>>, bool); 4],
     demand: FrameDemand,
 }
 
 impl FramePolicy {
+    fn single(clock: nana_ui::runtime::view::Signal<u64>, tick_clock: bool, demand: FrameDemand) -> Self {
+        Self {
+            clocks: [(Some(clock), tick_clock), (None, false), (None, false), (None, false)],
+            demand,
+        }
+    }
+
     fn advance(&self, now: u64, changed: bool) {
-        if self.tick_clock || changed {
-            if let Some(clock) = self.clock {
+        for (signal, tick) in self.clocks {
+            if (tick || changed)
+                && let Some(clock) = signal
+            {
                 clock.set_if_changed(now);
-            }
-            if let Some(extra) = self.extra_clock {
-                extra.set_if_changed(now);
             }
         }
     }
+
+    #[cfg(test)]
+    fn any_clock_ticks(&self) -> bool {
+        self.clocks.iter().any(|(s, tick)| s.is_some() && *tick)
+    }
+}
+
+fn template_has_marquee(node: &nanatype_theme::TemplateNode) -> bool {
+    use nanatype_theme::TemplateNode;
+    match node {
+        TemplateNode::Marquee { .. } => true,
+        TemplateNode::Box { children, .. }
+        | TemplateNode::Row { children, .. }
+        | TemplateNode::Column { children, .. } => {
+            children.iter().any(template_has_marquee)
+        }
+        TemplateNode::List { item, .. } => template_has_marquee(item),
+        TemplateNode::KitComponent { slots, .. } => slots
+            .values()
+            .any(|children| children.iter().any(template_has_marquee)),
+        TemplateNode::Text { .. }
+        | TemplateNode::RichText { .. }
+        | TemplateNode::Image { .. } => false,
+    }
+}
+
+fn resolve_custom_template(
+    ui: crate::ui::Ui,
+    id: &str,
+) -> Option<(bool, nanatype_theme::TemplateSpec)> {
+    let (active, template_id, force_universal) = ui.settings.with_untracked(|s| {
+        let cfg = s.overlays.custom.iter().find(|c| c.id == id)?;
+        let out_enabled = s.output.custom.get(id).is_some_and(|o| o.enabled);
+        Some((
+            cfg.overlay.visible || out_enabled,
+            cfg.template.clone(),
+            cfg.overlay.force_universal_template,
+        ))
+    })?;
+    if !active {
+        return Some((false, nanatype_theme::TemplateSpec::default()));
+    }
+    let custom_skin = ui
+        .custom_overlay_skins
+        .with_untracked(|map| map.get(id).map(|(sk, _)| sk.clone()));
+    let fallback_skin = ui.skin.get_untracked();
+    let eff_skin = custom_skin.as_deref().unwrap_or(fallback_skin.as_ref());
+    let spec = ui.external_templates.with_untracked(|ext| {
+        crate::canvas::resolve_overlay_template(
+            &template_id,
+            eff_skin,
+            Some(ext),
+            force_universal,
+        )
+        .map(|r| r.spec.clone())
+    })?;
+    Some((true, spec))
 }
 
 /// The skin frame rate setting, within the rates it offers.
@@ -164,8 +225,7 @@ fn frame_policy(
     pager: &overflow::Pager,
 ) -> FramePolicy {
     let skin_fps = skin_fps(ui);
-    let mut extra_clock = None;
-    let (clock, tick_clock, render_only, next_at, fps) = match win {
+    match win {
         Some(ManagedWindow::Overlay(overlay @ (OverlayId::Display | OverlayId::Lyrics))) => {
             let lyrics = *overlay == OverlayId::Lyrics;
             let stage = if lyrics { ui.lyrics_display() } else { *ui };
@@ -178,13 +238,15 @@ fn frame_policy(
             };
             let marquee = crate::ui::scene::renderer::marquees_live()
                 && !stage.reduced_motion.get_untracked();
-            (
-                stage.now,
-                scene.tick_clock || marquee,
-                scene.render_only || follow_wants,
-                next_at,
-                skin_fps,
-            )
+            let tick_clock = scene.tick_clock || marquee;
+            let demand = if tick_clock || scene.render_only || follow_wants {
+                FrameDemand::Continuous(NonZeroU32::new(skin_fps).expect("non-zero"))
+            } else {
+                next_at.map_or(FrameDemand::OnDemand, |at| {
+                    FrameDemand::At(clock::instant(at))
+                })
+            };
+            FramePolicy::single(stage.now, tick_clock, demand)
         }
         Some(ManagedWindow::Overlay(overlay @ (OverlayId::History | OverlayId::Danmaku))) => {
             if *overlay == OverlayId::Danmaku
@@ -198,67 +260,114 @@ fn frame_policy(
                 *ui
             };
             let scene = history::frame_demand(stage, now);
-            (
-                stage.history_now,
-                scene.tick_clock,
-                scene.render_only,
-                scene.next_at,
-                HISTORY_FPS,
-            )
+            let demand = if scene.tick_clock || scene.render_only {
+                FrameDemand::Continuous(NonZeroU32::new(HISTORY_FPS).expect("non-zero"))
+            } else {
+                scene.next_at.map_or(FrameDemand::OnDemand, |at| {
+                    FrameDemand::At(clock::instant(at))
+                })
+            };
+            FramePolicy::single(stage.history_now, scene.tick_clock, demand)
         }
-        Some(ManagedWindow::Overlay(OverlayId::Custom(_))) => {
-            let disp = dialogue::frame_demand(*ui, now);
-            let lyr = dialogue::frame_demand(ui.lyrics_display(), now);
-            let hist = history::frame_demand(*ui, now);
-            let danmaku = history::frame_demand(ui.danmaku_log(), now);
-            let media_playing = ui.media_scene.with_untracked(|m| m.playing);
-            // A marquee moves by the clock, so it needs one every frame.
-            let marquee =
-                crate::ui::scene::renderer::marquees_live() && !ui.reduced_motion.get_untracked();
-            let follow_wants = follow.wants_frame() || pager.wants_frame();
+        Some(ManagedWindow::Overlay(OverlayId::Custom(custom_id))) => {
+            use nanatype_theme::{BindingNamespace, KitComponent};
+
+            let Some((true, spec)) = resolve_custom_template(ui, custom_id) else {
+                return FramePolicy::default();
+            };
+            let uses_dialogue = spec.used_components.contains(&KitComponent::NanaDialogue)
+                || spec.used_namespaces.contains(&BindingNamespace::Dialogue);
+            let uses_lyrics = spec.used_namespaces.contains(&BindingNamespace::Lyrics);
+            let uses_log = spec.used_components.contains(&KitComponent::NanaLog);
+            let uses_history =
+                uses_log || spec.used_namespaces.contains(&BindingNamespace::History);
+            let uses_danmaku = uses_log || spec.used_namespaces.contains(&BindingNamespace::Chat);
+            let has_marquee = template_has_marquee(&spec.root);
+
+            let disp = if uses_dialogue {
+                dialogue::frame_demand(*ui, now)
+            } else {
+                Default::default()
+            };
+            let lyr = if uses_lyrics {
+                dialogue::frame_demand(ui.lyrics_display(), now)
+            } else {
+                Default::default()
+            };
+            let hist = if uses_history {
+                history::frame_demand(*ui, now)
+            } else {
+                Default::default()
+            };
+            let danmaku = if uses_danmaku {
+                history::frame_demand(ui.danmaku_log(), now)
+            } else {
+                Default::default()
+            };
+            let marquee = has_marquee
+                && crate::ui::scene::renderer::marquees_live()
+                && !ui.reduced_motion.get_untracked();
             let tick_clock = disp.tick_clock
                 || lyr.tick_clock
                 || hist.tick_clock
                 || danmaku.tick_clock
-                || media_playing
                 || marquee;
-            let render_only = disp.render_only
-                || lyr.render_only
-                || hist.render_only
-                || danmaku.render_only
-                || follow_wants;
-            let next_at = [
-                disp.next_at,
-                lyr.next_at,
-                hist.next_at,
-                danmaku.next_at,
-                follow.next_line_at(),
-            ]
-            .into_iter()
-            .flatten()
-            .min();
-            if hist.tick_clock || danmaku.tick_clock {
-                extra_clock = Some(ui.history_now);
+            let render_only =
+                disp.render_only || lyr.render_only || hist.render_only || danmaku.render_only;
+            let next_at = [disp.next_at, lyr.next_at, hist.next_at, danmaku.next_at]
+                .into_iter()
+                .flatten()
+                .min();
+            let fps = if (hist.tick_clock || hist.render_only || danmaku.tick_clock || danmaku.render_only)
+                && !(disp.tick_clock
+                    || lyr.tick_clock
+                    || marquee
+                    || disp.render_only
+                    || lyr.render_only)
+            {
+                HISTORY_FPS
+            } else {
+                skin_fps
+            };
+            let demand = if tick_clock || render_only {
+                FrameDemand::Continuous(NonZeroU32::new(fps).expect("non-zero"))
+            } else {
+                next_at.map_or(FrameDemand::OnDemand, |at| {
+                    FrameDemand::At(clock::instant(at))
+                })
+            };
+            FramePolicy {
+                clocks: [
+                    ((uses_dialogue || marquee).then_some(ui.now), disp.tick_clock || marquee),
+                    (
+                        (uses_lyrics || marquee).then_some(ui.lyrics_now),
+                        lyr.tick_clock || marquee,
+                    ),
+                    (uses_history.then_some(ui.history_now), hist.tick_clock),
+                    (uses_danmaku.then_some(ui.danmaku_now), danmaku.tick_clock),
+                ],
+                demand,
             }
-            (ui.now, tick_clock, render_only, next_at, skin_fps)
         }
         Some(ManagedWindow::Settings) => {
             let preview = crate::ui::preview::animating(*ui, now);
-            (
-                ui.settings_ui.pulse_ms,
-                settings::links_pulsing(ui),
-                preview,
-                crate::ui::preview::playback_deadline(*ui, now),
-                if preview { skin_fps } else { 30 },
-            )
+            let tick_clock = settings::links_pulsing(ui);
+            let fps = if preview { skin_fps } else { 30 };
+            let demand = if tick_clock || preview {
+                FrameDemand::Continuous(NonZeroU32::new(fps).expect("non-zero"))
+            } else {
+                crate::ui::preview::playback_deadline(*ui, now).map_or(
+                    FrameDemand::OnDemand,
+                    |at| FrameDemand::At(clock::instant(at)),
+                )
+            };
+            FramePolicy::single(ui.settings_ui.pulse_ms, tick_clock, demand)
         }
         Some(ManagedWindow::Input) => {
             use crate::ui::shader_effects::Wake;
             let wake = crate::ui::shader_effects::input_wake(*ui);
-            return FramePolicy {
-                clock: None,
-                extra_clock: None,
-                tick_clock: false,
+            FramePolicy {
+                clocks: Default::default(),
                 demand: match wake {
                     Wake::Continuous => {
                         FrameDemand::Continuous(NonZeroU32::new(skin_fps).expect("non-zero"))
@@ -266,21 +375,9 @@ fn frame_policy(
                     Wake::At(at) => FrameDemand::At(clock::instant(at)),
                     Wake::Idle => FrameDemand::OnDemand,
                 },
-            };
+            }
         }
-        _ => return FramePolicy::default(),
-    };
-    FramePolicy {
-        clock: Some(clock),
-        extra_clock,
-        tick_clock,
-        demand: if tick_clock || render_only {
-            FrameDemand::Continuous(NonZeroU32::new(fps).expect("non-zero"))
-        } else {
-            next_at.map_or(FrameDemand::OnDemand, |at| {
-                FrameDemand::At(clock::instant(at))
-            })
-        },
+        _ => FramePolicy::default(),
     }
 }
 
@@ -537,14 +634,19 @@ impl RuntimeProgram for Host {
         message: Msg,
         context: &RuntimeProgramContext<Msg>,
     ) -> RuntimeProgramUpdate {
-        if let Msg::Window(WindowMsg::SetInputPopup(panel)) = &message {
+        if let Msg::Host(HostMsg::SetInputPopup(panel))
+        | Msg::Window(WindowMsg::SetInputPopup(panel)) = &message
+        {
             if self.app.ui.input.popup.get_untracked() == *panel {
                 return RuntimeProgramUpdate::default();
             }
             self.app.set_input_popup(*panel);
             return RuntimeProgramUpdate::redraw(WindowKind::Input.id());
         }
-        if matches!(&message, Msg::Window(WindowMsg::SaveGeometry)) {
+        if matches!(
+            &message,
+            Msg::Host(HostMsg::SaveGeometry) | Msg::Window(WindowMsg::SaveGeometry)
+        ) {
             self.app.shell.geometry_save_scheduled = false;
             self.app.save_geometry();
             return RuntimeProgramUpdate::default();
@@ -564,6 +666,7 @@ impl RuntimeProgram for Host {
             Msg::Host(HostMsg::ToastDismissed(kind, toast)) => {
                 self.theme_env.dismiss_toast(&mut self.docs, kind, toast)
             }
+            Msg::Host(HostMsg::SetInputPopup(_) | HostMsg::SaveGeometry) => {}
             other => self.app.update(other),
         }
         self.prepare_outputs(context);
@@ -650,7 +753,7 @@ impl RuntimeProgram for Host {
                     .update_minimized(id, geometry.physical_size);
                 if let Some(win) = self.app.shell.windows.window_for_id(id) {
                     let handle = context.window();
-                    self.app.shell.windows.ready_window(&win, handle.clone());
+                    self.app.shell.windows.ready(&win, handle.clone());
                     if let Some(kind) = win.kind() {
                         if kind == WindowKind::Settings {
                             self.app.tint_captions();
@@ -668,10 +771,7 @@ impl RuntimeProgram for Host {
                             },
                         );
                     }
-                    self.app
-                        .shell
-                        .windows
-                        .record_geometry_window(&win, geometry);
+                    self.app.shell.windows.record_geometry(&win, geometry);
                     match &win {
                         ManagedWindow::Input => {
                             nanatype_diag::event!(
@@ -679,10 +779,14 @@ impl RuntimeProgram for Host {
                                 since_launch_ms = crate::clock::now_ms()
                             );
                             self.app.sync_input_edge_snap();
-                            post_native_handle(handle, &self.app.ctx, Msg::InputHwnd);
+                            post_native_handle(handle, &self.app.ctx, |h| {
+                                Msg::Window(WindowMsg::InputHwnd(h))
+                            });
                         }
                         ManagedWindow::Quick => {
-                            post_native_handle(handle, &self.app.ctx, Msg::QuickHwnd);
+                            post_native_handle(handle, &self.app.ctx, |h| {
+                                Msg::Window(WindowMsg::QuickHwnd(h))
+                            });
                         }
                         ManagedWindow::Overlay(OverlayId::Custom(custom_id)) => {
                             let cid = custom_id.clone();
@@ -750,11 +854,11 @@ impl RuntimeProgram for Host {
                     self.app.request_input_close();
                 }
                 Some(ManagedWindow::Overlay(overlay)) => {
-                    self.app.edit(|s| {
-                        if let Some(o) = overlay.window_config_mut(s) {
-                            o.visible = false;
-                        }
-                    });
+                    self.app
+                        .settings_msg(crate::msg::SettingsMsg::SetOverlayVisible {
+                            target: overlay,
+                            visible: false,
+                        });
                 }
             },
             WindowEvent::Closed { id } => {
@@ -765,7 +869,7 @@ impl RuntimeProgram for Host {
                         self.app.update(Msg::RecordHotkey(None));
                     }
                 }
-                self.app.shell.windows.closed_window(id);
+                self.app.shell.windows.closed(id);
                 if id == WindowKind::Input.id() {
                     self.app.shell.hotkeys.set_input_window(0);
                 }
@@ -826,7 +930,7 @@ impl RuntimeProgram for Host {
                 lock,
                 &input.event.payload,
                 input.disposition.handled && !passive,
-            ) && let Some(handle) = self.app.shell.windows.handle_for(&win)
+            ) && let Some(handle) = self.app.shell.windows.handle(&win)
                 && let Some(menu) =
                     crate::services::overlay_menu::Snapshot::new(overlay.clone(), self.app.ui)
             {
@@ -841,14 +945,11 @@ impl RuntimeProgram for Host {
                 input.disposition.handled
                     && !passive
                     && !overlay::wants_wheel_zoom(overlay, lock, &input.event.payload),
-                self.app.shell.windows.frame_for(&win),
+                self.app.shell.windows.frame(&win),
             ) {
                 if let WindowCommand::SetBounds { position, size, .. } = &command {
                     let (position, size) = (*position, *size);
-                    self.app
-                        .shell
-                        .windows
-                        .moved_window(&win, Some(position), size);
+                    self.app.shell.windows.moved(&win, Some(position), size);
                     if let OverlayId::Custom(cid) = overlay {
                         self.app.ui.custom_overlay_sizes.update(|sizes| {
                             let map = Arc::make_mut(sizes);
@@ -955,18 +1056,21 @@ impl RuntimeProgram for Host {
         let Some(overlay) = win.overlay() else {
             return;
         };
-        let paused = self
-            .app
-            .shell
-            .output
-            .paused_output(overlay, clock::now_ms())
-            .cloned();
-        let Some(out) = crate::output::resolve(overlay, &self.app.settings)
-            .output()
-            .or(paused.as_ref())
-        else {
+        let sizes = self.app.ui.status.runtime_output_sizes.get_untracked();
+        let locale = self.app.ui.locale.get_untracked();
+        let report = self.app.shell.output.on_frame(
+            overlay,
+            &self.app.settings,
+            &sizes,
+            frame,
+            context.gpu(),
+            locale,
+            clock::now_ms(),
+            self.app.ui.status.output,
+        );
+        if !report.active {
             return;
-        };
+        }
         if let Some(perf) = &mut self.perf {
             perf.frame(
                 id,
@@ -975,19 +1079,7 @@ impl RuntimeProgram for Host {
                 nana_ui::PresentationWork::default(),
             );
         }
-        let sizes = self.app.ui.status.runtime_output_sizes.get_untracked();
-        let runtime_size = sizes.get(overlay);
-        let locale = self.app.ui.locale.get_untracked();
-        let outcome = self.app.shell.output.frame(
-            overlay,
-            out,
-            runtime_size,
-            frame,
-            context.gpu(),
-            locale,
-            self.app.ui.status.output,
-        );
-        if let Some((user_msg, detail)) = outcome.error {
+        if let Some((user_msg, detail)) = report.outcome.error {
             nanatype_diag::report!(crate::diag::SPOUT_FAILED, window = overlay.diag_code(); "{detail}");
             if self.app.shell.last_spout_error.as_deref() != Some(user_msg) {
                 self.app.shell.last_spout_error = Some(user_msg.to_owned());
@@ -996,22 +1088,15 @@ impl RuntimeProgram for Host {
         } else {
             self.app.shell.last_spout_error = None;
         }
-        if let Some((sent, ms)) = outcome.perf
+        if let Some((sent, ms)) = report.outcome.perf
             && let Some(perf) = &mut self.perf
         {
             perf.spout(id, sent, ms);
         }
-        if let Some(at) = self.app.shell.output.take_cleanup_schedule() {
+        if let Some(at) = report.cleanup_schedule {
             self.app.session.scheduler.output_cleanup(at);
         }
-        if paused.is_some()
-            && self
-                .app
-                .shell
-                .output
-                .paused_output(overlay, clock::now_ms())
-                .is_none()
-        {
+        if report.needs_cleanup_now {
             context.dispatch(Msg::OutputCleanup);
         }
     }
@@ -1411,7 +1496,7 @@ mod tests {
         };
         let local = policy(WindowKind::Display);
         assert!(matches!(local.demand, FrameDemand::Continuous(_)));
-        assert!(!local.tick_clock);
+        assert!(!local.any_clock_ticks());
         local.advance(now, false);
         assert_eq!(ui.now.get_untracked(), 123);
         local.advance(now, true);
@@ -1447,7 +1532,7 @@ mod tests {
                 &pager,
             )
         });
-        assert!(!policy.tick_clock);
+        assert!(!policy.any_clock_ticks());
         assert!(matches!(policy.demand, FrameDemand::At(at) if at == clock::instant(10_667)));
     }
 
@@ -1483,10 +1568,10 @@ mod tests {
         let pager = overflow::Pager::default();
         let disp = ManagedWindow::Overlay(OverlayId::Display);
         let live = frame_policy(ui, Some(&disp), now + 299, &follow, &pager);
-        assert!(live.tick_clock);
+        assert!(live.any_clock_ticks());
         assert!(matches!(live.demand, FrameDemand::Continuous(_)));
         let settled = frame_policy(ui, Some(&disp), now + 300, &follow, &pager);
-        assert!(!settled.tick_clock);
+        assert!(!settled.any_clock_ticks());
         assert!(matches!(settled.demand, FrameDemand::OnDemand));
     }
 
@@ -1530,10 +1615,10 @@ mod tests {
         let pager = overflow::Pager::default();
         let hist = ManagedWindow::Overlay(OverlayId::History);
         let live = frame_policy(ui, Some(&hist), now, &follow, &pager);
-        assert!(live.tick_clock);
+        assert!(live.any_clock_ticks());
         assert!(matches!(live.demand, FrameDemand::Continuous(_)));
         let settled = frame_policy(ui, Some(&hist), now + 1_000, &follow, &pager);
-        assert!(!settled.tick_clock);
+        assert!(!settled.any_clock_ticks());
         assert!(matches!(settled.demand, FrameDemand::OnDemand));
     }
 
@@ -1557,7 +1642,7 @@ mod tests {
         let mut pager = overflow::Pager::default();
         let disp = ManagedWindow::Overlay(OverlayId::Display);
         let policy = frame_policy(ui, Some(&disp), now, &follow, &pager);
-        assert!(policy.tick_clock && matches!(policy.demand, FrameDemand::Continuous(_)));
+        assert!(policy.any_clock_ticks() && matches!(policy.demand, FrameDemand::Continuous(_)));
         let now = now + 200;
         assert!(matches!(
             frame_policy(ui, Some(&disp), now, &follow, &pager).demand,
@@ -1599,11 +1684,11 @@ mod tests {
         };
         follow.frame(Some(key), Some(&measure), now, false);
         let policy = frame_policy(ui, Some(&disp), now, &follow, &pager);
-        assert!(!policy.tick_clock);
+        assert!(!policy.any_clock_ticks());
         assert!(matches!(policy.demand, FrameDemand::At(at) if at == clock::instant(now + 100)));
         pager.frame(Some(key), None);
         let policy = frame_policy(ui, Some(&disp), now, &follow, &pager);
-        assert!(matches!(policy.demand, FrameDemand::Continuous(_)) && !policy.tick_clock);
+        assert!(matches!(policy.demand, FrameDemand::Continuous(_)) && !policy.any_clock_ticks());
     }
 
     #[test]
@@ -1664,19 +1749,25 @@ mod tests {
         let scheduled = frame_policy(ui, Some(&danmaku_win), now, &follow, &pager);
         assert!(matches!(scheduled.demand, FrameDemand::At(_)));
         let fading = frame_policy(ui, Some(&danmaku_win), now + 5_100, &follow, &pager);
-        assert!(fading.tick_clock);
+        assert!(fading.any_clock_ticks());
         assert!(matches!(fading.demand, FrameDemand::Continuous(_)));
         ui.settings
             .update(|s| Arc::make_mut(s).history.chat.separate = false);
         let disabled = frame_policy(ui, Some(&danmaku_win), now + 5_100, &follow, &pager);
-        assert!(!disabled.tick_clock);
+        assert!(!disabled.any_clock_ticks());
         assert!(matches!(disabled.demand, FrameDemand::OnDemand));
 
-        // Custom overlays inherit history fade scheduling + overflow demand.
-        let custom_win = ManagedWindow::Overlay(OverlayId::Custom("scene-1".into()));
+        // Active custom overlays bound to danmaku advance `ui.danmaku_now`.
+        let mut custom_id = String::new();
+        ui.settings.update(|s| {
+            let s = Arc::make_mut(s);
+            custom_id = s.overlays.add_custom(nanatype_theme::TEMPLATE_DANMAKU).unwrap();
+            s.overlays.custom[0].overlay.visible = true;
+        });
+        let custom_win = ManagedWindow::Overlay(OverlayId::Custom(custom_id));
         let custom_hist = frame_policy(ui, Some(&custom_win), now + 5_100, &follow, &pager);
-        assert!(custom_hist.tick_clock);
-        assert!(custom_hist.extra_clock.is_some());
+        assert!(custom_hist.any_clock_ticks());
+        assert_eq!(custom_hist.clocks[3], (Some(ui.danmaku_now), true));
         assert!(matches!(custom_hist.demand, FrameDemand::Continuous(_)));
     }
 
@@ -1807,7 +1898,7 @@ mod tests {
         let follow = overflow::Follow::default();
         let pager = overflow::Pager::default();
         let policy = frame_policy(ui, Some(&ManagedWindow::Input), now + 100, &follow, &pager);
-        assert!(!policy.tick_clock);
+        assert!(!policy.any_clock_ticks());
         assert!(matches!(policy.demand, FrameDemand::OnDemand));
         policy.advance(now + 100, false);
         assert_eq!(ui.now.get_untracked(), 100);
@@ -1816,9 +1907,65 @@ mod tests {
             .update(|s| Arc::make_mut(s).general.onboarding_done = true);
         ui.now.set(200);
         let done_policy = frame_policy(ui, Some(&ManagedWindow::Input), now + 110, &follow, &pager);
-        assert!(!done_policy.tick_clock);
+        assert!(!done_policy.any_clock_ticks());
         done_policy.advance(now + 110, true);
         assert_eq!(ui.now.get_untracked(), 200);
+    }
+
+    #[test]
+    fn custom_overlay_frame_policy_is_gated_by_visibility_and_template_usage() {
+        let mut settings = nanatype_settings::Settings::default();
+        let id_np = settings
+            .overlays
+            .add_custom(nanatype_theme::TEMPLATE_NOW_PLAYING)
+            .unwrap();
+        let id_chat = settings
+            .overlays
+            .add_custom(nanatype_theme::TEMPLATE_DANMAKU)
+            .unwrap();
+        let ui = crate::ui::Ui::new(
+            Arc::new(settings),
+            Arc::new(nanatype_theme::Skin::default()),
+            crate::i18n::Locale::EnUs,
+        );
+        let follow = overflow::Follow::default();
+        let pager = overflow::Pager::default();
+        let now: u64 = 10_000;
+
+        // Even when media is playing, a hidden Now Playing overlay with no output stays OnDemand.
+        ui.media_scene.update(|m| Arc::make_mut(m).playing = true);
+        let hidden = frame_policy(
+            ui,
+            Some(&ManagedWindow::Overlay(OverlayId::Custom(id_np.clone()))),
+            now,
+            &follow,
+            &pager,
+        );
+        assert!(matches!(hidden.demand, FrameDemand::OnDemand));
+        assert!(!hidden.any_clock_ticks());
+
+        // Visible Now Playing without a marquee still stays OnDemand despite media_playing.
+        ui.settings.update(|s| {
+            Arc::make_mut(s).overlays.custom[0].overlay.visible = true;
+        });
+        let np_visible = frame_policy(
+            ui,
+            Some(&ManagedWindow::Overlay(OverlayId::Custom(id_np))),
+            now,
+            &follow,
+            &pager,
+        );
+        assert!(matches!(np_visible.demand, FrameDemand::OnDemand));
+
+        // Active chat-stream custom overlay advances ui.danmaku_now when danmaku log reveals/animates.
+        ui.settings.update(|s| {
+            Arc::make_mut(s).overlays.custom[1].overlay.visible = true;
+        });
+        ui.danmaku_now.set(100);
+        let chat_win = ManagedWindow::Overlay(OverlayId::Custom(id_chat));
+        let chat_policy = frame_policy(ui, Some(&chat_win), now, &follow, &pager);
+        chat_policy.advance(now, true);
+        assert_eq!(ui.danmaku_now.get_untracked(), now);
     }
 
     #[test]

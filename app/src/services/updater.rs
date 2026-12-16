@@ -22,6 +22,7 @@ pub struct Updater {
     post: Arc<dyn Fn(Event) + Send + Sync>,
     /// The running download's stop flag.
     cancel: Mutex<Arc<AtomicBool>>,
+    proxy: Mutex<String>,
 }
 
 impl Updater {
@@ -40,23 +41,33 @@ impl Updater {
             dir,
             post: Arc::new(post),
             cancel: Mutex::default(),
+            proxy: Mutex::default(),
         }
     }
 
     /// Check after `delay` (startup checks wait for the app to settle).
     pub fn check(&self, settings: &UpdateSettings, delay: Duration, manual: bool) {
-        // A user's own proxy first, then GitHub and the built-in ones at once.
-        let sources: Vec<Source> = Source::prefix(&settings.proxy)
+        let proxy = settings.proxy.trim().to_owned();
+        *self.proxy.lock().unwrap_or_else(|e| e.into_inner()) = proxy.clone();
+        // A user's own proxy/mirror first, then GitHub and the built-in ones at once.
+        let sources: Vec<Source> = Source::prefix(&proxy)
             .into_iter()
             .chain([Source::Direct])
             .chain(Source::builtin())
             .collect();
         let post = self.post.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(delay);
-            let result = Client::new().check(&sources);
-            post(Event::Checked { manual, result });
-        });
+        let _ = std::thread::Builder::new()
+            .name("nanatype-update-check".into())
+            .spawn(move || {
+                std::thread::sleep(delay);
+                let result = Client::with_proxy(
+                    "https://github.com".into(),
+                    nanatype_update::PUBLIC_KEY.into(),
+                    &proxy,
+                )
+                .check(&sources);
+                post(Event::Checked { manual, result });
+            });
     }
 
     /// Download `asset`, stopping any earlier download.
@@ -65,18 +76,30 @@ impl Updater {
         let previous = std::mem::replace(&mut *self.lock(), cancel.clone());
         previous.store(true, Ordering::Relaxed);
         let (checked, asset, dir) = (checked.clone(), asset.clone(), self.dir.clone());
+        let proxy = self
+            .proxy
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
         let post = self.post.clone();
-        std::thread::spawn(move || {
-            let result = Client::new().download(
-                &checked.manifest,
-                &asset,
-                &checked.sources,
-                &dir,
-                |p| post(Event::Progress(p)),
-                &cancel,
-            );
-            post(Event::Downloaded(result));
-        });
+        let _ = std::thread::Builder::new()
+            .name("nanatype-update-download".into())
+            .spawn(move || {
+                let result = Client::with_proxy(
+                    "https://github.com".into(),
+                    nanatype_update::PUBLIC_KEY.into(),
+                    &proxy,
+                )
+                .download(
+                    &checked.manifest,
+                    &asset,
+                    &checked.sources,
+                    &dir,
+                    |p| post(Event::Progress(p)),
+                    &cancel,
+                );
+                post(Event::Downloaded(result));
+            });
     }
 
     pub fn cancel(&self) {

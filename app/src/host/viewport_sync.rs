@@ -137,7 +137,7 @@ pub(super) fn record_overlay_move_or_resize(
     win: &ManagedWindow,
     geometry: WindowGeometry,
 ) -> bool {
-    app.shell.windows.record_geometry_window(win, geometry);
+    app.shell.windows.record_geometry(win, geometry);
     let (w, h) = geometry.logical_size;
     let Some(overlay) = win.overlay() else {
         return false;
@@ -153,18 +153,7 @@ pub(super) fn record_overlay_move_or_resize(
         .is_some_and(|o| o.lock != nanatype_settings::Lock::Locked);
     let current = app.window_size_for(win);
     if unlocked && ((current.0 - w).abs() > 1.0 || (current.1 - h).abs() > 1.0) {
-        let profile = matches!(overlay, OverlayId::Display | OverlayId::History)
-            .then(|| {
-                crate::ui::settings::preview::load_draft(
-                    &app.settings,
-                    &app.settings.skin.id,
-                    app.ui,
-                )
-                .profile(&app.appearance.skin)
-                .ok()
-            })
-            .flatten();
-        app.remember_overlay_size_for(overlay, [w, h], profile);
+        app.set_overlay_size_for(overlay, Some([w, h]));
         true
     } else {
         false

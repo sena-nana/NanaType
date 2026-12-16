@@ -62,6 +62,7 @@ pub fn desired_window(
         visible,
         passthrough: win.is_overlay() && lock == Lock::Locked,
         on_top: matches!(win, ManagedWindow::Quick | ManagedWindow::TrayHint)
+            || (*win == ManagedWindow::Input && s.overlays.input.always_on_top)
             || o.is_some_and(|o| o.always_on_top),
         resizable: matches!(
             win,
@@ -74,11 +75,8 @@ pub fn desired_window(
 
 /// Whether an already-open window should be forced back to `desired`'s size.
 /// Ordinary windows and unlocked broadcast windows keep the user's size.
-pub fn pins_size(kind: WindowKind, resizable: bool) -> bool {
-    pins_size_window(&ManagedWindow::from(kind), resizable)
-}
-
-pub fn pins_size_window(win: &ManagedWindow, resizable: bool) -> bool {
+pub fn pins_size(win: impl Into<ManagedWindow>, resizable: bool) -> bool {
+    let win = win.into();
     match win {
         ManagedWindow::Input | ManagedWindow::Settings | ManagedWindow::Script => false,
         ManagedWindow::Overlay(_) if resizable => false,
@@ -171,12 +169,8 @@ impl WindowManager {
             .or_else(|| self.slots.get(win).and_then(|s| s.window_id))
     }
 
-    pub fn is_open(&self, kind: WindowKind) -> bool {
-        self.is_open_window(&ManagedWindow::from(kind))
-    }
-
-    pub fn is_open_window(&self, win: &ManagedWindow) -> bool {
-        self.slots.get(win).is_some_and(|s| s.ready)
+    pub fn is_open(&self, win: impl Into<ManagedWindow>) -> bool {
+        self.slots.get(&win.into()).is_some_and(|s| s.ready)
     }
 
     pub fn open_script(&mut self) {
@@ -221,11 +215,8 @@ impl WindowManager {
         self.tray_hint_wanted = false;
     }
 
-    pub fn request_focus(&mut self, kind: WindowKind) {
-        self.request_focus_window(ManagedWindow::from(kind));
-    }
-
-    pub fn request_focus_window(&mut self, win: ManagedWindow) {
+    pub fn request_focus(&mut self, win: impl Into<ManagedWindow>) {
+        let win = win.into();
         if !self.focus_requests.contains(&win) {
             self.focus_requests.push(win);
         }
@@ -259,7 +250,8 @@ impl WindowManager {
 
     /// Whether to ask for `win`'s window: it is neither open nor asked for.
     /// Asking once more before it is ready would open it twice.
-    pub fn should_open_window(&mut self, win: &ManagedWindow) -> Option<WindowId> {
+    pub fn should_open(&mut self, win: impl Into<ManagedWindow>) -> Option<WindowId> {
+        let win = win.into();
         let fixed = win.fixed_window_id();
         let next_custom = &mut self.next_custom_id;
         let slot = self.slots.entry(win.clone()).or_insert_with(|| {
@@ -282,37 +274,25 @@ impl WindowManager {
             slot.window_id = Some(wid);
             wid
         });
-        self.by_window.insert(wid, win.clone());
+        self.by_window.insert(wid, win);
         let open = !slot.ready && !slot.opening;
         slot.opening = true;
         open.then_some(wid)
     }
 
-    pub fn should_open(&mut self, kind: WindowKind) -> bool {
-        self.should_open_window(&ManagedWindow::from(kind))
-            .is_some()
+    pub fn handle(&self, win: impl Into<ManagedWindow>) -> Option<&WindowHandle> {
+        self.slots.get(&win.into()).and_then(|s| s.handle.as_ref())
     }
 
-    pub fn handle(&self, kind: WindowKind) -> Option<&WindowHandle> {
-        self.handle_for(&ManagedWindow::from(kind))
-    }
-
-    pub fn handle_for(&self, win: &ManagedWindow) -> Option<&WindowHandle> {
-        self.slots.get(win).and_then(|s| s.handle.as_ref())
-    }
-
-    pub fn ready(&mut self, kind: WindowKind, handle: WindowHandle) {
-        self.ready_window(&ManagedWindow::from(kind), handle);
-    }
-
-    pub fn ready_window(&mut self, win: &ManagedWindow, handle: WindowHandle) {
+    pub fn ready(&mut self, win: impl Into<ManagedWindow>, handle: WindowHandle) {
+        let win = win.into();
         let fixed = win.fixed_window_id();
         let slot = self.slots.entry(win.clone()).or_default();
         if slot.window_id.is_none() {
             slot.window_id = fixed;
         }
         if let Some(wid) = slot.window_id {
-            self.by_window.insert(wid, win.clone());
+            self.by_window.insert(wid, win);
         }
         slot.ready = true;
         slot.handle = Some(handle);
@@ -323,19 +303,15 @@ impl WindowManager {
     }
 
     #[cfg(test)]
-    pub(super) fn ready_for_test(&mut self, kind: WindowKind) {
-        self.ready_for_test_window(&ManagedWindow::from(kind));
-    }
-
-    #[cfg(test)]
-    pub(super) fn ready_for_test_window(&mut self, win: &ManagedWindow) {
+    pub(super) fn ready_for_test(&mut self, win: impl Into<ManagedWindow>) {
+        let win = win.into();
         let fixed = win.fixed_window_id();
         let slot = self.slots.entry(win.clone()).or_default();
         if slot.window_id.is_none() {
             slot.window_id = fixed;
         }
         if let Some(wid) = slot.window_id {
-            self.by_window.insert(wid, win.clone());
+            self.by_window.insert(wid, win);
         }
         slot.ready = true;
         slot.handle = None;
@@ -345,11 +321,7 @@ impl WindowManager {
         slot.placed = false;
     }
 
-    pub fn closed(&mut self, kind: WindowKind) {
-        self.closed_window(kind.id());
-    }
-
-    pub fn closed_window(&mut self, id: WindowId) -> Option<ManagedWindow> {
+    pub fn closed(&mut self, id: WindowId) -> Option<ManagedWindow> {
         let win = self.window_for_id(id)?;
         self.by_window.remove(&id);
         if let Some(slot) = self.slots.remove(&win)
@@ -366,51 +338,36 @@ impl WindowManager {
         Some(win)
     }
 
-    pub fn frame(&self, kind: WindowKind) -> Option<Placement> {
-        self.frame_for(&ManagedWindow::from(kind))
-    }
-
-    pub fn frame_for(&self, win: &ManagedWindow) -> Option<Placement> {
-        self.slots.get(win).and_then(|s| s.frame)
+    pub fn frame(&self, win: impl Into<ManagedWindow>) -> Option<Placement> {
+        self.slots.get(&win.into()).and_then(|s| s.frame)
     }
 
     /// Maximized and minimized input bounds must not replace its restored frame.
-    #[cfg(test)]
     pub(crate) fn record_geometry(
         &mut self,
-        kind: WindowKind,
+        win: impl Into<ManagedWindow>,
         geometry: nana_ui_platform::WindowGeometry,
     ) {
-        self.record_geometry_window(&ManagedWindow::from(kind), geometry);
-    }
-
-    pub(crate) fn record_geometry_window(
-        &mut self,
-        win: &ManagedWindow,
-        geometry: nana_ui_platform::WindowGeometry,
-    ) {
-        if *win == ManagedWindow::Input
+        let win = win.into();
+        if win == ManagedWindow::Input
             && (geometry.maximized
                 || geometry.logical_size.0 <= 0.0
                 || geometry.logical_size.1 <= 0.0)
         {
             return;
         }
-        self.moved_window(win, geometry.logical_position, geometry.logical_size);
+        self.moved(win, geometry.logical_position, geometry.logical_size);
     }
 
     /// The window moved or resized (logical coordinates).
-    pub fn moved(&mut self, kind: WindowKind, position: Option<(f32, f32)>, size: (f32, f32)) {
-        self.moved_window(&ManagedWindow::from(kind), position, size);
-    }
-
-    pub fn moved_window(
+    pub fn moved(
         &mut self,
-        win: &ManagedWindow,
+        win: impl Into<ManagedWindow>,
         position: Option<(f32, f32)>,
         size: (f32, f32),
     ) {
-        let prev = self.slots.get(win).and_then(|s| s.frame);
+        let win = win.into();
+        let prev = self.slots.get(&win).and_then(|s| s.frame);
         let (x, y) = position
             .map(|(x, y)| (f64::from(x), f64::from(y)))
             .or_else(|| prev.map(|p| (p.x, p.y)))
@@ -511,12 +468,12 @@ impl WindowManager {
 
     #[cfg(test)]
     pub(super) fn default_place(&self, kind: WindowKind, size: (f32, f32)) -> Option<(f32, f32)> {
-        self.default_place_window(&ManagedWindow::from(kind), None, size)
+        self.default_place_for(&ManagedWindow::from(kind), None, size)
     }
 
     /// Default spot: input bottom-centre of the primary work area, display
     /// above it, history at the right edge, Script beside Input.
-    pub(super) fn default_place_window(
+    pub(super) fn default_place_for(
         &self,
         win: &ManagedWindow,
         custom_index: Option<usize>,
@@ -580,15 +537,12 @@ impl WindowManager {
         Some((px.max(x) as f32, py.max(y) as f32))
     }
 
-    pub fn forget(&mut self, kind: WindowKind) {
-        self.forget_window(&ManagedWindow::from(kind));
-    }
-
-    pub fn forget_window(&mut self, win: &ManagedWindow) {
+    pub fn forget(&mut self, win: impl Into<ManagedWindow>) {
+        let win = win.into();
         let key = win.key();
         self.geometry.forget(key.as_ref());
         self.geometry_dirty = true;
-        if let Some(slot) = self.slots.get_mut(win) {
+        if let Some(slot) = self.slots.get_mut(&win) {
             slot.placed = false;
             slot.applied = None;
             slot.frame = None;
@@ -783,7 +737,7 @@ impl WindowManager {
                 ManagedWindow::Overlay(_) => input_open,
             };
 
-            if wants_open && let Some(id) = self.should_open_window(&target) {
+            if wants_open && let Some(id) = self.should_open(&target) {
                 let desc = descriptor_for(
                     &target,
                     &target.title(settings, locale),
@@ -796,7 +750,7 @@ impl WindowManager {
 
             let key = target.key().into_owned();
             let placement = self.geometry.restore(&self.monitors, &key);
-            let default = self.default_place_window(&target, custom_idx, d.size);
+            let default = self.default_place_for(&target, custom_idx, d.size);
             let Some(slot) = self.slots.get_mut(&target) else {
                 continue;
             };
@@ -873,7 +827,7 @@ impl WindowManager {
             } else if prev.as_ref().is_some_and(|p| p.size != d.size)
                 && prev
                     .as_ref()
-                    .is_some_and(|p| pins_size_window(&target, p.resizable))
+                    .is_some_and(|p| pins_size(&target, p.resizable))
                 && let Some(f) = slot.frame
             {
                 out.push(WindowCommand::SetBounds {

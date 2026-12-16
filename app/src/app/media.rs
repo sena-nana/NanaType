@@ -12,10 +12,10 @@ use crate::chat::ChatMessage;
 use crate::ui::Ui;
 
 pub struct MediaHub {
-    pub assets: AssetLibrary,
-    pub sticker_manager: crate::stickers::Manager,
-    pub telegram: crate::stickers::telegram::Service,
-    pub sticker_watch: Option<crate::services::watch::Watch>,
+    pub(super) assets: AssetLibrary,
+    pub(super) sticker_manager: crate::stickers::Manager,
+    pub(super) telegram: crate::stickers::telegram::Service,
+    pub(super) sticker_watch: Option<crate::services::watch::Watch>,
 }
 
 impl MediaHub {

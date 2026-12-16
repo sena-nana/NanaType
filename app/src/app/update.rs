@@ -101,7 +101,9 @@ impl App {
 
     fn update_checked(&mut self, manual: bool, result: Result<Checked, Error>) {
         if !manual {
-            self.edit(|s| s.update.last_check = Some(unix_now()));
+            let mut next = self.settings.clone();
+            next.update.last_check = Some(unix_now());
+            self.commit_settings(next);
         }
         let checked = match result {
             Ok(checked) => checked,
@@ -193,7 +195,9 @@ impl App {
         };
         let version = checked.manifest.version.clone();
         self.integrations.updater.cancel();
-        self.edit(|s| s.update.skipped_version = Some(version));
+        let mut next = self.settings.clone();
+        next.update.skipped_version = Some(version);
+        self.commit_settings(next);
         self.set_update_state(State::Idle);
     }
 

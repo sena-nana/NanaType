@@ -24,28 +24,61 @@ const WORKERS: usize = 4;
 /// Downloaded viewer pictures unused this long are deleted at start.
 /// Pasted images share the folder but are history content and never pruned.
 const CACHE_MAX_AGE: Duration = Duration::from_secs(30 * 24 * 3600);
+const CACHE_MAX_BYTES: u64 = 128 * 1024 * 1024;
+const PRUNE_EVERY_WRITES: usize = 64;
 const CACHE_PREFIXES: &[&str] = &["blive-", "twitch-"];
 
 fn shared_agent() -> &'static ureq::Agent {
     static AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| {
-        ureq::Agent::config_builder()
-            .timeout_global(Some(TIMEOUT))
-            .user_agent(concat!("NanaType/", env!("CARGO_PKG_VERSION")))
-            .build()
-            .into()
+        nanatype_net::http::build_agent(&nanatype_net::http::HttpOptions {
+            timeout_global: Some(TIMEOUT),
+            ..Default::default()
+        })
     });
     &AGENT
 }
 
-/// Remove stale downloaded pictures; a later message downloads them again.
+/// Remove stale or over-budget downloaded chat pictures; a later message downloads them again.
 fn prune_cache(dir: &Path) {
+    prune_cache_with_cap(dir, CACHE_MAX_AGE, CACHE_MAX_BYTES);
+}
+
+fn prune_cache_with_cap(dir: &Path, max_age: Duration, max_bytes: u64) {
+    let now = SystemTime::now();
+    let mut kept: Vec<(PathBuf, u64, SystemTime)> = Vec::new();
+    let mut total = 0u64;
     for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        if CACHE_PREFIXES.iter().any(|p| name.starts_with(p))
-            && file_modified(&entry.path()).is_some_and(|modified| age_of(modified) > CACHE_MAX_AGE)
-        {
-            let _ = std::fs::remove_file(entry.path());
+        if !CACHE_PREFIXES.iter().any(|p| name.starts_with(p)) {
+            continue;
+        }
+        let path = entry.path();
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        if !meta.is_file() {
+            continue;
+        }
+        let modified = meta.modified().unwrap_or(now);
+        let age = now.duration_since(modified).unwrap_or(Duration::ZERO);
+        if age > max_age {
+            let _ = std::fs::remove_file(&path);
+            continue;
+        }
+        let len = meta.len();
+        total = total.saturating_add(len);
+        kept.push((path, len, modified));
+    }
+    if total > max_bytes {
+        kept.sort_by_key(|(_, _, modified)| *modified);
+        for (path, len, _) in kept {
+            if total <= max_bytes {
+                break;
+            }
+            if std::fs::remove_file(&path).is_ok() {
+                total = total.saturating_sub(len);
+            }
         }
     }
 }
@@ -197,6 +230,7 @@ struct Requests {
     pending: HashSet<String>,
     failed: HashMap<String, Instant>,
     meta: HashMap<String, CachedMeta>,
+    writes_since_prune: usize,
 }
 impl Requests {
     fn record_meta(&mut self, name: String, path: PathBuf, modified: SystemTime) {
@@ -237,7 +271,8 @@ impl Requests {
         if let Some(modified) = file_modified(&path)
             && job.ttl.is_none_or(|ttl| age_of(modified) < ttl)
         {
-            self.record_meta(job.name.clone(), path, modified);
+            touch_file(&path);
+            self.record_meta(job.name.clone(), path, SystemTime::now());
             return false;
         }
         self.meta.remove(&job.name);
@@ -298,7 +333,7 @@ impl ChatAssets {
                         for job in work {
                             let path = dir.join(format!("{}.png", job.name));
                             let result = download_image(agent, &job.url, &path, job.px);
-                            {
+                            let should_prune = {
                                 let mut state = requests.lock().unwrap();
                                 state.pending.remove(&job.name);
                                 match &result {
@@ -308,12 +343,23 @@ impl ChatAssets {
                                             path,
                                             SystemTime::now(),
                                         );
+                                        state.writes_since_prune += 1;
+                                        if state.writes_since_prune >= PRUNE_EVERY_WRITES {
+                                            state.writes_since_prune = 0;
+                                            true
+                                        } else {
+                                            false
+                                        }
                                     }
                                     Err(_) => {
                                         state.failed.retain(|_, at| at.elapsed() < RETRY_AFTER);
                                         state.failed.insert(job.url.clone(), Instant::now());
+                                        false
                                     }
                                 }
+                            };
+                            if should_prune {
+                                prune_cache(&dir);
                             }
                             match result {
                                 Ok(()) => ready(job.asset()),
@@ -468,27 +514,31 @@ fn download_image(agent: &ureq::Agent, url: &str, path: &Path, px: u32) -> Resul
         .map_err(|e| e.to_string())?;
     let image =
         crate::assets::decode_image(&bytes, 4096, 64 * 1024 * 1024).map_err(|e| e.to_string())?;
-    std::fs::create_dir_all(path.parent().ok_or("image has no parent")?)
-        .map_err(|e| e.to_string())?;
-    // Written aside and moved in, so a reader never sees half a file.
-    let partial = path.with_extension("part");
+    // Written atomically via sibling `.part` + `sync_all` + rename, so a reader never sees half a file.
     if image.width() <= px
         && image.height() <= px
         && image::guess_format(&bytes).ok() == Some(image::ImageFormat::Png)
     {
-        std::fs::write(&partial, &bytes).map_err(|e| e.to_string())?;
+        nanatype_model::write_atomic_to(path, &bytes).map_err(|e| e.to_string())
     } else {
         let image = if image.width() > px || image.height() > px {
             image.thumbnail(px, px)
         } else {
             image
         };
+        let mut png = Vec::new();
         image
             .into_rgba8()
-            .save_with_format(&partial, image::ImageFormat::Png)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
             .map_err(|e| e.to_string())?;
+        nanatype_model::write_atomic_to(path, &png).map_err(|e| e.to_string())
     }
-    std::fs::rename(&partial, path).map_err(|e| e.to_string())
+}
+
+fn touch_file(path: &Path) {
+    if let Ok(file) = std::fs::File::options().write(true).open(path) {
+        let _ = file.set_modified(SystemTime::now());
+    }
 }
 
 fn file_modified(path: &Path) -> Option<SystemTime> {
@@ -719,6 +769,31 @@ mod tests {
         let seqs: Vec<_> = received.iter().map(|m| m.seq).collect();
         let expected: Vec<_> = (1..=20).collect();
         assert_eq!(seqs, expected);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn prune_cache_enforces_size_cap_oldest_first_and_keeps_pasted_blobs() {
+        let dir = scratch("prune-cap");
+        let write_aged = |name: &str, size: usize, age_secs: u64| {
+            let p = dir.join(name);
+            std::fs::write(&p, vec![b'x'; size]).unwrap();
+            let f = std::fs::File::options().write(true).open(&p).unwrap();
+            f.set_modified(SystemTime::now() - Duration::from_secs(age_secs))
+                .unwrap();
+            p
+        };
+        let oldest = write_aged("blive-face-1.png", 60, 300);
+        let middle = write_aged("twitch-emote-2.png", 60, 200);
+        let newest = write_aged("blive-emote-3.png", 60, 100);
+        let pasted = write_aged("deadbeef12345678.png", 200, 500);
+
+        prune_cache_with_cap(&dir, Duration::from_secs(3600), 120);
+
+        assert!(!oldest.exists(), "oldest cached chat file should be pruned");
+        assert!(middle.exists());
+        assert!(newest.exists());
+        assert!(pasted.exists(), "pasted images must never be pruned");
         let _ = std::fs::remove_dir_all(dir);
     }
 }

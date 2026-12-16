@@ -18,7 +18,9 @@ impl App {
         if let Some(action) = self.ui.settings_ui.recording.get_untracked() {
             self.ui.settings_ui.recording.set(None);
             // A chord can belong to one action only.
-            if !self.edit(move |s| action.bind(s, Some(hotkey))) {
+            let mut next = self.settings.clone();
+            action.bind(&mut next, Some(hotkey));
+            if !self.commit_settings(next) {
                 self.apply_hotkeys();
             }
         }
@@ -88,10 +90,7 @@ impl App {
     }
 
     pub(super) fn copy_text(&mut self, text: String) {
-        let ok = {
-            use nana_ui_platform::ClipboardHost;
-            nana_ui_platform::OsClipboard::new().write_text(&text)
-        };
+        let ok = crate::app::draft::SharedClipboard.write_text(&text).is_ok();
         if ok {
             let t = self.ui.now_t("common-copied");
             self.notice(t, false);
@@ -126,10 +125,16 @@ impl App {
         use nanatype_bridge::Sink;
         match sink {
             Sink::Vts if !self.settings.integrations.vts.enabled => {
-                self.edit(|s| s.integrations.vts.enabled = true);
+                self.settings_msg(crate::msg::SettingsMsg::SetAvatarEnabled {
+                    sink,
+                    enabled: true,
+                });
             }
             Sink::NanaLive if !self.settings.integrations.nanalive.enabled => {
-                self.edit(|s| s.integrations.nanalive.enabled = true);
+                self.settings_msg(crate::msg::SettingsMsg::SetAvatarEnabled {
+                    sink,
+                    enabled: true,
+                });
             }
             _ => {}
         }
@@ -200,7 +205,9 @@ impl App {
         if let Some(at) = crate::services::diagnostics::unseen_crash(&self.settings) {
             let text = self.ui.now_t("diagnostics-crash-notice");
             self.notice(text, true);
-            self.edit(move |s| s.diagnostics.crash_seen = at);
+            let mut next = self.settings.clone();
+            next.diagnostics.crash_seen = at;
+            self.commit_settings(next);
         }
     }
 

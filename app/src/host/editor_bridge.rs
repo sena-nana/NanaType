@@ -14,24 +14,13 @@ use crate::windows::WindowKind;
 
 const COMPLETION_RETRIES: u8 = 3;
 
-/// Cached clipboard service for editor context-menu Cut/Copy/Paste without
-/// re-allocating `arboard::Clipboard::new()` on every action.
+/// Shared clipboard adapter for editor context-menu Cut/Copy/Paste.
 #[derive(Default)]
-pub struct EditorClipboard {
-    inner: Option<arboard::Clipboard>,
-}
+pub struct EditorClipboard;
 
 impl EditorClipboard {
-    fn ensure(&mut self) -> Option<&mut arboard::Clipboard> {
-        if self.inner.is_none() {
-            self.inner = arboard::Clipboard::new().ok();
-        }
-        self.inner.as_mut()
-    }
-
-    fn paste_text_available(&mut self) -> bool {
-        self.ensure()
-            .is_some_and(|cb| cb.get_text().map_or(true, |t| !t.is_empty()))
+    fn paste_text_available(&self) -> bool {
+        crate::app::draft::SharedClipboard.paste_text_available()
     }
 }
 
@@ -40,23 +29,11 @@ impl nana_ui_platform::HostServices for EditorClipboard {
     fn set_text_input(&mut self, _: Option<&nana_ui_platform::TextInputContext>) {}
 
     fn read_clipboard(&mut self) -> Result<Option<String>, nana_ui_platform::HostServiceError> {
-        let Some(clipboard) = self.ensure() else {
-            return Err(nana_ui_platform::HostServiceError::Failed);
-        };
-        match clipboard.get_text() {
-            Ok(text) => Ok(Some(text)),
-            Err(arboard::Error::ContentNotAvailable) => Ok(None),
-            Err(_) => Err(nana_ui_platform::HostServiceError::Failed),
-        }
+        crate::app::draft::SharedClipboard.read_text()
     }
 
     fn write_clipboard(&mut self, text: &str) -> Result<(), nana_ui_platform::HostServiceError> {
-        let Some(clipboard) = self.ensure() else {
-            return Err(nana_ui_platform::HostServiceError::Failed);
-        };
-        clipboard
-            .set_text(text)
-            .map_err(|_| nana_ui_platform::HostServiceError::Failed)
+        crate::app::draft::SharedClipboard.write_text(text)
     }
 }
 

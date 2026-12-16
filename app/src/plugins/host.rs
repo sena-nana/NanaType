@@ -12,6 +12,10 @@ impl DataAccess for ThemeDataAccess {
     fn answer(&self, id: &str, query: &serde_json::Value) -> Result<serde_json::Value, String> {
         self.0.answer(id, query)
     }
+
+    fn answer_bytes(&self, id: &str, query: &serde_json::Value) -> Result<Vec<u8>, String> {
+        self.0.answer_bytes(id, query)
+    }
 }
 
 /// Lazily started in-process [`PluginScheduler`] host wrapper.
@@ -86,6 +90,18 @@ impl ScriptHost {
             return BroadcastReport::default();
         };
         scheduler.broadcast(event)
+    }
+
+    pub fn broadcast_with_fallback(
+        &self,
+        primary: &HostEvent,
+        fallback: &HostEvent,
+    ) -> BroadcastReport {
+        let guard = self.scheduler.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(scheduler) = guard.as_ref() else {
+            return BroadcastReport::default();
+        };
+        scheduler.broadcast_with_fallback(primary, fallback)
     }
 
     pub fn tick(&self) -> BroadcastReport {

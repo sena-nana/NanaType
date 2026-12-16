@@ -141,7 +141,6 @@ pub fn size_of_with_templates(
     external: Option<&BTreeMap<String, TemplateSpec>>,
 ) -> (f32, f32) {
     let d = &skin.dialogue;
-    let profile = s.skin.personalizations.get(&s.skin.id);
     let region = d.region;
     let pad = d.overscan * 2.0;
     let template_size = |id: &str, force_universal: bool| {
@@ -168,7 +167,7 @@ pub fn size_of_with_templates(
     let supplied = |id: &str| skin.template_override(id).is_some();
     let sized = |size: Option<[f32; 2]>| size.map(|[w, h]| (w, h));
     match canvas {
-        Canvas::Display => sized(profile.map_or(s.overlays.display.size, |p| p.display.size))
+        Canvas::Display => sized(s.overlays.display.size)
             .or_else(|| own_template_size(supplied(TEMPLATE_DIALOGUE)))
             .unwrap_or((region[0] + pad, region[1] + pad)),
         Canvas::Lyrics => sized(s.overlays.lyrics.size).unwrap_or_else(|| {
@@ -176,7 +175,7 @@ pub fn size_of_with_templates(
             let tpad = spec.overscan * 2.0;
             (spec.default_size[0] + tpad, spec.default_size[1] + tpad)
         }),
-        Canvas::History => sized(profile.map_or(s.overlays.history.size, |p| p.history.size))
+        Canvas::History => sized(s.overlays.history.size)
             .or_else(|| own_template_size(supplied(TEMPLATE_HISTORY)))
             .unwrap_or((skin.history.width, skin.history.height)),
         Canvas::Danmaku => sized(s.overlays.danmaku.size)

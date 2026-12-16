@@ -16,7 +16,9 @@ impl App {
                 }
                 self.refresh_skin_rows();
                 if id == self.settings.skin.id {
-                    self.edit(|s| s.skin.id = nanatype_theme::DEFAULT_SKIN.into());
+                    self.settings_msg(crate::msg::SettingsMsg::SetSkin(
+                        nanatype_theme::DEFAULT_SKIN.into(),
+                    ));
                 }
             }
             SkinMsg::Export(id) => {
@@ -95,9 +97,9 @@ impl App {
                         Err(_) => profile.params.clear(),
                     }
                     let active = id == self.settings.skin.id;
-                    self.edit(move |s| {
-                        s.skin.personalizations.insert(id, profile);
-                    });
+                    let mut next = self.settings.clone();
+                    next.skin.personalizations.insert(id, profile);
+                    self.commit_settings(next);
                     if active {
                         self.apply_saved_sizes();
                         if self.integrations.plugins.has_running() {
@@ -220,15 +222,15 @@ impl App {
         match self.appearance.registry.duplicate(base, &id, &name, &over) {
             Ok(dir) => {
                 self.refresh_skin_rows();
-                self.edit(|s| {
-                    if let Some(profile) = profile {
-                        s.skin.personalizations.insert(id.clone(), profile);
-                    }
-                    s.skin.id = id;
-                    if bake_overrides {
-                        s.skin.overrides = Default::default();
-                    }
-                });
+                let mut next = self.settings.clone();
+                if let Some(profile) = profile {
+                    next.skin.personalizations.insert(id.clone(), profile);
+                }
+                next.skin.id = id;
+                if bake_overrides {
+                    next.skin.overrides = Default::default();
+                }
+                self.commit_settings(next);
                 crate::shell::reveal(&dir);
             }
             Err(errors) => {

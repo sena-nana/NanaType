@@ -378,7 +378,9 @@ impl App {
     fn finish_startup(&mut self, locale: Locale) {
         self.sync_sound_pack();
         crate::bg::background("font-scan", &self.ctx, || {
-            Msg::FontsScanned(Arc::new(crate::fonts::scan_installed()))
+            Msg::System(crate::msg::SystemMsg::FontsScanned(Arc::new(
+                crate::fonts::scan_installed(),
+            )))
         });
         self.load_user_fonts();
         self.register_fonts();
@@ -445,12 +447,12 @@ impl App {
         self.shell.tray_error = error.then_some((id, text));
         self.session.scheduler.post_after(
             Duration::from_millis(feedback::NOTICE_MS),
-            Msg::DismissNotice(id),
+            Msg::System(crate::msg::SystemMsg::DismissNotice(id)),
         );
         if error {
             self.session.scheduler.post_after(
                 Duration::from_secs(TRAY_ERROR_SECS),
-                Msg::TrayErrorExpired(id),
+                Msg::System(crate::msg::SystemMsg::TrayErrorExpired(id)),
             );
         }
     }
@@ -701,6 +703,26 @@ impl App {
         }
         let prev = std::mem::replace(&mut self.settings, next);
         let sections = SettingsSections::diff(&prev, &self.settings);
+        self.apply_settings_sections(Some(&prev.performance), prev.general.input_mode, sections);
+        true
+    }
+
+    pub(crate) fn settings_msg(&mut self, msg: crate::msg::SettingsMsg) -> bool {
+        let prev_performance = self.settings.performance.clone();
+        let prev_input_mode = self.settings.general.input_mode;
+        let Some(sections) = mutate_settings(&mut self.settings, msg) else {
+            return false;
+        };
+        self.apply_settings_sections(Some(&prev_performance), prev_input_mode, sections);
+        true
+    }
+
+    fn apply_settings_sections(
+        &mut self,
+        prev_performance: Option<&nanatype_settings::PerformanceSettings>,
+        prev_input_mode: nanatype_settings::InputMode,
+        sections: SettingsSections,
+    ) {
         if sections.contains(SettingsSections::INTERACTION) {
             self.sync_interaction();
         }
@@ -757,10 +779,13 @@ impl App {
             self.apply_skin();
         } else if sections.contains(SettingsSections::LYRICS_SKIN) {
             self.apply_lyrics_skin();
+            self.refresh_external_template_owners();
             self.apply_saved_sizes();
         }
         if sections.contains(SettingsSections::CUSTOM_OVERLAYS) {
             self.sync_custom_overlay_skins();
+            self.refresh_external_template_owners();
+            self.apply_saved_sizes();
             self.scene_tick();
         }
         if sections.any(
@@ -797,7 +822,7 @@ impl App {
             self.audio_levels();
         }
         if sections.contains(SettingsSections::PERFORMANCE) {
-            self.apply_performance(Some(&prev.performance));
+            self.apply_performance(prev_performance);
         }
         if sections.contains(SettingsSections::INTEGRATIONS) {
             self.integrations
@@ -811,6 +836,7 @@ impl App {
         if sections.any(SettingsSections::OUTPUT | SettingsSections::OBS | SettingsSections::LOCALE)
         {
             self.refresh_output_status();
+            self.scene_tick();
         }
         if sections.contains(SettingsSections::CORE_CONFIG) {
             let fx = self.session.core.handle(
@@ -866,7 +892,7 @@ impl App {
                 // A hotkey or the tray can switch it unseen: say what changed.
                 self.notice(self.ui.now_t("mode-mirror-entered"), false);
             }
-            self.script_mode_changed(prev.general.input_mode);
+            self.script_mode_changed(prev_input_mode);
         }
         if sections.contains(SettingsSections::INPUT_EDGE_SNAP) {
             self.sync_input_edge_snap();
@@ -888,80 +914,11 @@ impl App {
             self.notice(self.ui.now_t("overlay-locked-toast"), false);
         }
         self.save_settings();
-        true
     }
 
-    pub fn edit(&mut self, f: impl FnOnce(&mut Settings)) -> bool {
-        let mut next = self.settings.clone();
-        f(&mut next);
+    pub(super) fn commit_settings(&mut self, mut next: Settings) -> bool {
         next.sanitize();
         self.apply_settings(next)
-    }
-
-    /// Persist a window/split resize directly into settings without cloning
-    /// `Settings` for diffing or running unrelated service/skin dispatch.
-    pub fn remember_overlay_size(
-        &mut self,
-        kind: WindowKind,
-        size: [f32; 2],
-        profile: Option<nanatype_settings::SkinPersonalization>,
-    ) {
-        if let Some(overlay) = crate::windows::OverlayId::from_kind(kind) {
-            self.remember_overlay_size_for(&overlay, size, profile);
-            return;
-        }
-        let before = kind.saved_size(&self.settings);
-        kind.remember_size(&mut self.settings, size, profile);
-        self.settings.sanitize();
-        if kind.saved_size(&self.settings) == before {
-            return;
-        }
-        self.ui.settings.set(Arc::new(self.settings.clone()));
-        self.save_settings();
-    }
-
-    /// Persist an overlay resize directly into settings (built-in or custom)
-    /// without cloning `Settings` for diffing.
-    pub fn remember_overlay_size_for(
-        &mut self,
-        overlay: &crate::windows::OverlayId,
-        size: [f32; 2],
-        profile: Option<nanatype_settings::SkinPersonalization>,
-    ) {
-        let before = overlay.saved_size(&self.settings);
-        let materialized = matches!(
-            overlay,
-            crate::windows::OverlayId::Display | crate::windows::OverlayId::History
-        ) && profile.is_some()
-            && !self
-                .settings
-                .skin
-                .personalizations
-                .contains_key(&self.settings.skin.id);
-        overlay.remember_size(&mut self.settings, size, profile);
-        self.settings.sanitize();
-        if !materialized && overlay.saved_size(&self.settings) == before {
-            return;
-        }
-        self.ui.settings.set(Arc::new(self.settings.clone()));
-        self.save_settings();
-    }
-
-    pub fn set_overlay_size(&mut self, kind: WindowKind, size: Option<[f32; 2]>) {
-        if let Some(overlay) = crate::windows::OverlayId::from_kind(kind) {
-            self.set_overlay_size_for(&overlay, size);
-            return;
-        }
-        let Some(overlay) = kind.overlay_mut(&mut self.settings) else {
-            return;
-        };
-        if overlay.size == size {
-            return;
-        }
-        overlay.size = size;
-        self.settings.sanitize();
-        self.ui.settings.set(Arc::new(self.settings.clone()));
-        self.save_settings();
     }
 
     pub fn set_overlay_size_for(
@@ -969,16 +926,10 @@ impl App {
         overlay: &crate::windows::OverlayId,
         size: Option<[f32; 2]>,
     ) {
-        let Some(cfg) = overlay.window_config_mut(&mut self.settings) else {
-            return;
-        };
-        if cfg.size == size {
-            return;
-        }
-        cfg.size = size;
-        self.settings.sanitize();
-        self.ui.settings.set(Arc::new(self.settings.clone()));
-        self.save_settings();
+        self.settings_msg(crate::msg::SettingsMsg::SetOverlaySize {
+            target: overlay.clone(),
+            size,
+        });
     }
 
     // ---- files ----------------------------------------------------------------
@@ -1094,11 +1045,7 @@ impl App {
             FileTarget::SpeechModelArchive => self.import_speech_archive(path),
             FileTarget::Avatar(i) => {
                 let p = path.display().to_string();
-                self.edit(|s| {
-                    if let Some(c) = s.general.characters.get_mut(i) {
-                        c.avatar = Some(p);
-                    }
-                });
+                self.settings_msg(crate::msg::SettingsMsg::SetCharacterAvatar { index: i, path: p });
             }
             FileTarget::InsertImage => {
                 self.insert_asset(AssetRef::File(path.display().to_string()))
@@ -1134,7 +1081,7 @@ impl App {
             FileTarget::LyricsFile => self.lyrics_msg(LyricsMsg::SetManualFile(path)),
             FileTarget::LyricsFolder => {
                 let p = path.display().to_string();
-                self.edit(move |s| s.lyrics.local_dir = Some(p));
+                self.settings_msg(crate::msg::SettingsMsg::SetLyricsLocalDir(Some(p)));
             }
             FileTarget::ImportFont => self.import_font(&path),
         }
@@ -1175,7 +1122,7 @@ impl App {
                 };
                 self.notice(text, false);
                 // An updated dependency may change another plugin's reviewed closure.
-                self.integrations.plugins = Default::default();
+                self.integrations.plugins.stop_all(self.ui);
                 self.sync_plugins();
                 let locale = self.ui.locale.get_untracked();
                 let external = self.ui.external_templates.get_untracked();
@@ -1203,7 +1150,7 @@ impl App {
                         self.ui.plugins.import_diagnostic.set(Some(msg.clone()));
                         self.notice(msg, true);
                     } else {
-                        self.edit(|s| s.skin.id = id.clone());
+                        self.settings_msg(crate::msg::SettingsMsg::SetSkin(id.clone()));
                     }
                 }
                 if skin_compat_block.is_none()
@@ -1230,7 +1177,7 @@ impl App {
                         .sound_pack(&id)
                         .is_some_and(|p| p.pack.is_some())
                 {
-                    self.edit(|s| s.sound.pack = Some(id.clone()));
+                    self.settings_msg(crate::msg::SettingsMsg::SetSoundPack(Some(id.clone())));
                 }
                 let has_script = self
                     .appearance
@@ -1261,7 +1208,7 @@ impl App {
             self.notice(self.ui.now_t("stickers-drop-folder-only"), true);
             return;
         }
-        self.edit(|s| crate::stickers::add_folders(&mut s.assets.sticker_dirs, &paths));
+        self.settings_msg(crate::msg::SettingsMsg::AddStickerFolders(paths));
     }
 
     // ---- update ---------------------------------------------------------------
@@ -1306,8 +1253,8 @@ impl App {
                 }
                 self.run(cmd);
             }
-            Msg::Edit(f) => {
-                self.edit(f);
+            Msg::Settings(m) => {
+                self.settings_msg(m);
             }
             Msg::Hotkey(action) => self.hotkey(action),
             Msg::RecordHotkey(action) => self.record_hotkey(action),
@@ -1324,18 +1271,24 @@ impl App {
                     self.notice(self.ui.now_t("hotkeys-conflict-toast"), true);
                 }
             }
-            Msg::InputHwnd(hwnd) => self.shell.hotkeys.set_input_window(hwnd),
-            Msg::QuickHwnd(hwnd) => {
-                self.shell.quick.set_hwnd(hwnd);
-                self.sync_quick();
-            }
             Msg::QuickSend(text) => self.quick_send(&text),
             Msg::QuickHide => self.hide_quick(),
             Msg::PickFile(target) => self.pick(target),
-            Msg::FontsScanned(families) => {
-                self.appearance.installed_fonts = families;
-                self.publish_fonts();
-            }
+            Msg::System(m) => match m {
+                crate::msg::SystemMsg::FontsScanned(families) => {
+                    self.appearance.installed_fonts = families;
+                    self.publish_fonts();
+                }
+                crate::msg::SystemMsg::DismissNotice(id) => {
+                    let mut notices = (*self.ui.status.notices.get_untracked()).clone();
+                    let before = notices.len();
+                    notices.retain(|n| n.id != id);
+                    if notices.len() != before {
+                        self.ui.status.notices.set(Arc::new(notices));
+                    }
+                }
+                crate::msg::SystemMsg::TrayErrorExpired(id) => self.tray_error_expired(id),
+            },
             Msg::ImportFont(target) => {
                 self.appearance.font_import_for = Some(target);
                 self.pick(FileTarget::ImportFont);
@@ -1353,15 +1306,6 @@ impl App {
                 error,
                 source,
             } => self.notice_from(text, error, source),
-            Msg::DismissNotice(id) => {
-                let mut notices = (*self.ui.status.notices.get_untracked()).clone();
-                let before = notices.len();
-                notices.retain(|n| n.id != id);
-                if notices.len() != before {
-                    self.ui.status.notices.set(Arc::new(notices));
-                }
-            }
-            Msg::TrayErrorExpired(id) => self.tray_error_expired(id),
             Msg::Interact(m) => self.interact_msg(m),
             Msg::ResetChatStats => {
                 self.session.chat_scene.reset_stats();
@@ -1605,12 +1549,61 @@ impl App {
         self.scene_tick();
     }
 
+    pub(crate) fn custom_overlay_template(
+        &self,
+        id: &str,
+    ) -> Option<nanatype_theme::TemplateSpec> {
+        let cfg = self.settings.overlays.custom.iter().find(|c| c.id == id)?;
+        let eff_skin = self
+            .appearance
+            .overlay_skins
+            .get(id)
+            .map(|entry| entry.skin.as_ref())
+            .unwrap_or(&self.appearance.skin);
+        self.ui.external_templates.with_untracked(|ext| {
+            crate::canvas::resolve_overlay_template(
+                &cfg.template,
+                eff_skin,
+                Some(ext),
+                cfg.overlay.force_universal_template,
+            )
+            .map(|r| r.spec.clone())
+        })
+    }
+
+    pub(crate) fn custom_overlay_active(&self, id: &str) -> bool {
+        let cfg_visible = self
+            .settings
+            .overlays
+            .custom
+            .iter()
+            .find(|c| c.id == id)
+            .is_some_and(|c| c.overlay.visible);
+        let out_enabled = self
+            .settings
+            .output
+            .custom
+            .get(id)
+            .is_some_and(|o| o.enabled);
+        cfg_visible || out_enabled
+    }
+
     /// Move the clock, the Super Chat pins and a timed vote on, then come back
-    /// on the next whole second while a custom overlay or a timed vote needs it.
+    /// on the next whole second while an active custom overlay uses `clock.*`
+    /// or a timed widget/plugin needs it.
     fn scene_tick(&mut self) {
         let wall = crate::clock::unix_of(crate::clock::now_ms());
         let has_plugins = self.integrations.plugins.has_running();
-        let needed = !self.settings.overlays.custom.is_empty()
+        let clock_active = self.settings.overlays.custom.iter().any(|cfg| {
+            self.custom_overlay_active(&cfg.id)
+                && self
+                    .custom_overlay_template(&cfg.id)
+                    .is_some_and(|spec| {
+                        spec.used_namespaces
+                            .contains(&nanatype_theme::BindingNamespace::Clock)
+                    })
+        });
+        let needed = clock_active
             || self.session.chat_scene.vote_timed()
             || self.session.chat_scene.ticking(wall)
             || has_plugins;
@@ -1784,8 +1777,13 @@ impl App {
 
     fn set_input_visibility(&mut self, visible: bool) {
         let mut input_visible = self.shell.input_visible;
-        self.edit(|s| crate::windows::set_input_visibility(s, &mut input_visible, visible));
+        let prev = self.settings.overlays.input.visible;
+        crate::windows::set_input_visibility(&mut self.settings, &mut input_visible, visible);
         self.shell.input_visible = input_visible;
+        if self.settings.overlays.input.visible != prev {
+            self.ui.settings.set(Arc::new(self.settings.clone()));
+            self.save_settings();
+        }
     }
 
     fn hotkey(&mut self, action: GlobalAction) {
@@ -1817,17 +1815,7 @@ impl App {
             GlobalAction::Skip => self.run(Cmd::Skip),
             GlobalAction::Clear => self.run(Cmd::ClearDisplay),
             GlobalAction::ToggleMode => {
-                self.edit(|s| {
-                    s.general.input_mode = match s.general.input_mode {
-                        nanatype_settings::InputMode::Compose => {
-                            nanatype_settings::InputMode::Mirror
-                        }
-                        nanatype_settings::InputMode::Mirror
-                        | nanatype_settings::InputMode::Script => {
-                            nanatype_settings::InputMode::Compose
-                        }
-                    }
-                });
+                self.settings_msg(crate::msg::SettingsMsg::ToggleInputMode);
                 let mode_key = match self.settings.general.input_mode {
                     nanatype_settings::InputMode::Compose => "mode-compose",
                     nanatype_settings::InputMode::Mirror => "mode-mirror",
@@ -1840,16 +1828,7 @@ impl App {
                 );
             }
             GlobalAction::ToggleOverlays => {
-                self.edit(|s| {
-                    let show = !(s.overlays.display.visible
-                        || s.overlays.history.visible
-                        || (s.history.chat.separate && s.overlays.danmaku.visible));
-                    s.overlays.display.visible = show;
-                    s.overlays.history.visible = show;
-                    if s.history.chat.separate {
-                        s.overlays.danmaku.visible = show;
-                    }
-                });
+                self.settings_msg(crate::msg::SettingsMsg::ToggleAllOverlays);
             }
             GlobalAction::Phrase(i) => self.editor_msg(EditorMsg::InsertPhrase(i)),
             GlobalAction::ToggleLock
@@ -1954,9 +1933,7 @@ impl App {
         }
         self.set_input_visibility(false);
         if !self.settings.general.tray_hint_shown {
-            self.edit(|s| {
-                let _ = Self::claim_first_tray_hint(s);
-            });
+            self.settings_msg(crate::msg::SettingsMsg::ClaimFirstTrayHint);
             self.shell.windows.show_tray_hint();
             self.schedule_tray_hint_dismiss();
         }
@@ -2064,10 +2041,2753 @@ impl Drop for App {
     }
 }
 
+pub fn mutate_settings(
+    settings: &mut Settings,
+    msg: crate::msg::SettingsMsg,
+) -> Option<SettingsSections> {
+    use crate::msg::{ChatFilterField, ChatFilterTarget, PlaybackAfterKind, SettingsMsg};
+    use nanatype_bridge::Sink;
+    use nanatype_model::AfterLine;
+    use nanatype_settings::{CaptureBackground, InputMode, SpeechBackend};
+
+    let mut sections = SettingsSections::default();
+    let changed = match msg {
+        SettingsMsg::CycleCharacter(delta) => {
+            let before = settings.general.character;
+            let prev_active = settings.general.active_character().clone();
+            settings.general.cycle_character(i32::from(delta));
+            settings.sanitize();
+            if settings.general.character == before {
+                false
+            } else {
+                sections.insert(SettingsSections::CORE_CONFIG);
+                if settings.general.active_character() != prev_active {
+                    sections.insert(SettingsSections::SPEAKER);
+                }
+                true
+            }
+        }
+        SettingsMsg::SelectCharacter(index) => {
+            let before = settings.general.character;
+            let prev_active = settings.general.active_character().clone();
+            settings.general.select_character(index);
+            settings.sanitize();
+            if settings.general.character == before {
+                false
+            } else {
+                sections.insert(SettingsSections::CORE_CONFIG);
+                if settings.general.active_character() != prev_active {
+                    sections.insert(SettingsSections::SPEAKER);
+                }
+                true
+            }
+        }
+        SettingsMsg::AddCharacter => {
+            if settings.general.characters.len() >= nanatype_settings::MAX_CHARACTERS {
+                false
+            } else {
+                let before = settings.general.characters.clone();
+                let prev_active = settings.general.active_character().clone();
+                settings.general.characters.push(Default::default());
+                settings.sanitize();
+                if settings.general.characters == before {
+                    false
+                } else {
+                    sections.insert(SettingsSections::HOTKEYS | SettingsSections::CORE_CONFIG);
+                    if settings.general.active_character() != prev_active {
+                        sections.insert(SettingsSections::SPEAKER);
+                    }
+                    true
+                }
+            }
+        }
+        SettingsMsg::MoveCharacter { index, delta } => {
+            let before = (settings.general.characters.clone(), settings.general.character);
+            let prev_active = settings.general.active_character().clone();
+            settings.general.move_character(index, i32::from(delta));
+            settings.sanitize();
+            let after = (&settings.general.characters, settings.general.character);
+            if (&before.0, before.1) == after {
+                false
+            } else {
+                if before.0 != settings.general.characters {
+                    sections.insert(SettingsSections::HOTKEYS);
+                }
+                sections.insert(SettingsSections::CORE_CONFIG);
+                if settings.general.active_character() != prev_active {
+                    sections.insert(SettingsSections::SPEAKER);
+                }
+                true
+            }
+        }
+        SettingsMsg::RemoveCharacter(index) => {
+            let before = (settings.general.characters.clone(), settings.general.character);
+            let prev_active = settings.general.active_character().clone();
+            settings.general.remove_character(index);
+            settings.sanitize();
+            let after = (&settings.general.characters, settings.general.character);
+            if (&before.0, before.1) == after {
+                false
+            } else {
+                if before.0 != settings.general.characters {
+                    sections.insert(SettingsSections::HOTKEYS);
+                }
+                sections.insert(SettingsSections::CORE_CONFIG);
+                if settings.general.active_character() != prev_active {
+                    sections.insert(SettingsSections::SPEAKER);
+                }
+                true
+            }
+        }
+        SettingsMsg::SetCharacterName { index, name } => {
+            let prev_active = settings.general.active_character().clone();
+            let before = settings.general.characters.clone();
+            if let Some(c) = settings.general.characters.get_mut(index) {
+                c.name = name;
+            }
+            settings.sanitize();
+            if settings.general.characters == before {
+                false
+            } else {
+                sections.insert(SettingsSections::HOTKEYS | SettingsSections::CORE_CONFIG);
+                if settings.general.active_character() != prev_active {
+                    sections.insert(SettingsSections::SPEAKER);
+                }
+                true
+            }
+        }
+        SettingsMsg::SetActiveCharacterName(name) => {
+            let prev_active = settings.general.active_character().clone();
+            let before = settings.general.characters.clone();
+            let idx = settings.general.character;
+            if let Some(c) = settings.general.characters.get_mut(idx) {
+                c.name = name;
+            }
+            settings.sanitize();
+            if settings.general.characters == before {
+                false
+            } else {
+                sections.insert(SettingsSections::HOTKEYS | SettingsSections::CORE_CONFIG);
+                if settings.general.active_character() != prev_active {
+                    sections.insert(SettingsSections::SPEAKER);
+                }
+                true
+            }
+        }
+        SettingsMsg::SetCharacterAvatar { index, path } => {
+            let prev_active = settings.general.active_character().clone();
+            let before = settings.general.characters.clone();
+            if let Some(c) = settings.general.characters.get_mut(index) {
+                c.avatar = Some(path);
+            }
+            settings.sanitize();
+            if settings.general.characters == before {
+                false
+            } else {
+                sections.insert(SettingsSections::HOTKEYS | SettingsSections::CORE_CONFIG);
+                if settings.general.active_character() != prev_active {
+                    sections.insert(SettingsSections::SPEAKER);
+                }
+                true
+            }
+        }
+        SettingsMsg::ClearCharacterAvatar(index) => {
+            let prev_active = settings.general.active_character().clone();
+            let before = settings.general.characters.clone();
+            if let Some(c) = settings.general.characters.get_mut(index) {
+                c.avatar = None;
+            }
+            settings.sanitize();
+            if settings.general.characters == before {
+                false
+            } else {
+                sections.insert(SettingsSections::HOTKEYS | SettingsSections::CORE_CONFIG);
+                if settings.general.active_character() != prev_active {
+                    sections.insert(SettingsSections::SPEAKER);
+                }
+                true
+            }
+        }
+        SettingsMsg::SetCharacterColor { index, color } => {
+            let prev_active = settings.general.active_character().clone();
+            let before = settings.general.characters.clone();
+            if let Some(c) = settings.general.characters.get_mut(index) {
+                c.color = color;
+            }
+            settings.sanitize();
+            if settings.general.characters == before {
+                false
+            } else {
+                sections.insert(SettingsSections::HOTKEYS | SettingsSections::CORE_CONFIG);
+                if settings.general.active_character() != prev_active {
+                    sections.insert(SettingsSections::SPEAKER);
+                }
+                true
+            }
+        }
+        SettingsMsg::SetCharacterVoice { index, voice } => {
+            let prev_active = settings.general.active_character().clone();
+            let before = settings.general.characters.clone();
+            if let Some(c) = settings.general.characters.get_mut(index) {
+                c.voice = voice;
+            }
+            settings.sanitize();
+            if settings.general.characters == before {
+                false
+            } else {
+                sections.insert(SettingsSections::HOTKEYS | SettingsSections::CORE_CONFIG);
+                if settings.general.active_character() != prev_active {
+                    sections.insert(SettingsSections::SPEAKER);
+                }
+                true
+            }
+        }
+        SettingsMsg::ToggleInputMode => {
+            settings.general.input_mode = match settings.general.input_mode {
+                InputMode::Compose => InputMode::Mirror,
+                InputMode::Mirror | InputMode::Script => InputMode::Compose,
+            };
+            settings.sanitize();
+            sections.insert(SettingsSections::INPUT_MODE | SettingsSections::CORE_CONFIG);
+            true
+        }
+        SettingsMsg::SetInputMode(mode) => {
+            let before = settings.general.input_mode;
+            settings.general.input_mode = mode;
+            settings.sanitize();
+            if settings.general.input_mode == before {
+                false
+            } else {
+                sections.insert(SettingsSections::INPUT_MODE | SettingsSections::CORE_CONFIG);
+                true
+            }
+        }
+        SettingsMsg::SetInputPresence(presence) => {
+            let before = settings.general.input_presence;
+            settings.general.input_presence = presence;
+            settings.sanitize();
+            if settings.general.input_presence == before {
+                false
+            } else {
+                sections.insert(SettingsSections::INPUT_PRESENCE | SettingsSections::CORE_CONFIG);
+                true
+            }
+        }
+        SettingsMsg::SetInputOpacity(opacity) => {
+            let before = settings.general.input_opacity;
+            settings.general.input_opacity = opacity;
+            settings.sanitize();
+            settings.general.input_opacity != before
+        }
+        SettingsMsg::SetInputEdgeSnap(snap) => {
+            let before = settings.general.input_edge_snap;
+            settings.general.input_edge_snap = snap;
+            settings.sanitize();
+            if settings.general.input_edge_snap == before {
+                false
+            } else {
+                sections.insert(SettingsSections::INPUT_EDGE_SNAP);
+                true
+            }
+        }
+        SettingsMsg::SetQuickOpacity(opacity) => {
+            let before = settings.general.quick_opacity;
+            settings.general.quick_opacity = opacity;
+            settings.sanitize();
+            settings.general.quick_opacity != before
+        }
+        SettingsMsg::SetLocale(locale) => {
+            let before_raw = settings.general.locale.clone();
+            let before_resolved = locale_of(settings);
+            settings.general.locale = locale;
+            settings.sanitize();
+            if settings.general.locale == before_raw {
+                false
+            } else {
+                if locale_of(settings) != before_resolved {
+                    sections.insert(SettingsSections::LOCALE);
+                }
+                true
+            }
+        }
+        SettingsMsg::SetChromeMode(mode) => {
+            let before = settings.accessibility.chrome;
+            settings.accessibility.chrome = mode;
+            settings.sanitize();
+            if settings.accessibility.chrome == before {
+                false
+            } else {
+                sections.insert(SettingsSections::CHROME);
+                true
+            }
+        }
+        SettingsMsg::SetChromeAccent(accent) => {
+            let before = settings.accessibility.accent;
+            settings.accessibility.accent = accent;
+            settings.sanitize();
+            if settings.accessibility.accent == before {
+                false
+            } else {
+                sections.insert(SettingsSections::CHROME);
+                true
+            }
+        }
+        SettingsMsg::SetContrastMode(contrast) => {
+            let before = settings.accessibility.contrast;
+            settings.accessibility.contrast = contrast;
+            settings.sanitize();
+            if settings.accessibility.contrast == before {
+                false
+            } else {
+                sections.insert(SettingsSections::CHROME);
+                true
+            }
+        }
+        SettingsMsg::SetUiScaleFollowsSystem(follows) => {
+            let before = settings.accessibility.ui_scale_follows_system;
+            settings.accessibility.ui_scale_follows_system = follows;
+            settings.sanitize();
+            if settings.accessibility.ui_scale_follows_system == before {
+                false
+            } else {
+                sections.insert(SettingsSections::CHROME | SettingsSections::ZOOM);
+                true
+            }
+        }
+        SettingsMsg::SetUiScale(scale) => {
+            let before = settings.accessibility.ui_scale;
+            settings.accessibility.ui_scale = scale;
+            settings.sanitize();
+            if settings.accessibility.ui_scale == before {
+                false
+            } else {
+                sections.insert(SettingsSections::CHROME | SettingsSections::ZOOM);
+                true
+            }
+        }
+        SettingsMsg::SetCheckUpdates(enabled) => {
+            let before = settings.general.check_updates;
+            settings.general.check_updates = enabled;
+            settings.sanitize();
+            settings.general.check_updates != before
+        }
+        SettingsMsg::SetUpdateProxy(proxy) => {
+            let before = settings.update.proxy.clone();
+            settings.update.proxy = proxy;
+            settings.sanitize();
+            settings.update.proxy != before
+        }
+        SettingsMsg::SetDiagnosticsVerbose(verbose) => {
+            let before = settings.diagnostics.verbose;
+            settings.diagnostics.verbose = verbose;
+            settings.sanitize();
+            settings.diagnostics.verbose != before
+        }
+        SettingsMsg::SetOnboardingStep(step) => {
+            let before = settings.general.onboarding_step;
+            settings.general.onboarding_step =
+                step.min(nanatype_settings::ONBOARDING_STEPS.saturating_sub(1));
+            settings.sanitize();
+            if settings.general.onboarding_step == before {
+                false
+            } else {
+                sections.insert(SettingsSections::ONBOARDING_STEP);
+                true
+            }
+        }
+        SettingsMsg::CompleteOnboarding => {
+            let prev_done = settings.general.onboarding_done;
+            let prev_step = settings.general.onboarding_step;
+            settings.general.onboarding_done = true;
+            settings.general.onboarding_step = 0;
+            settings.sanitize();
+            if settings.general.onboarding_done != prev_done {
+                sections.insert(SettingsSections::ONBOARDING_DONE);
+            }
+            if settings.general.onboarding_step != prev_step {
+                sections.insert(SettingsSections::ONBOARDING_STEP);
+            }
+            settings.general.onboarding_done != prev_done
+                || settings.general.onboarding_step != prev_step
+        }
+        SettingsMsg::SetCloseAction(action) => {
+            if settings.general.close_action == action {
+                false
+            } else {
+                settings.general.close_action = action;
+                settings.sanitize();
+                true
+            }
+        }
+        SettingsMsg::RestartOnboarding => {
+            let prev_done = settings.general.onboarding_done;
+            let prev_step = settings.general.onboarding_step;
+            let prev_vis = settings.overlays.display.visible;
+            settings.general.onboarding_done = false;
+            settings.general.onboarding_step = 0;
+            settings.overlays.display.visible = true;
+            settings.sanitize();
+            if settings.general.onboarding_done != prev_done {
+                sections.insert(SettingsSections::ONBOARDING_DONE);
+            }
+            if settings.general.onboarding_step != prev_step {
+                sections.insert(SettingsSections::ONBOARDING_STEP);
+            }
+            settings.general.onboarding_done != prev_done
+                || settings.general.onboarding_step != prev_step
+                || settings.overlays.display.visible != prev_vis
+        }
+        SettingsMsg::ClaimFirstTrayHint => App::claim_first_tray_hint(settings),
+        SettingsMsg::SetActiveProfile(id) => {
+            let before = settings.general.profile.clone();
+            settings.general.profile = id;
+            settings.sanitize();
+            settings.general.profile != before
+        }
+        SettingsMsg::SetProfileHotkeys(keys) => {
+            let before = settings.hotkeys.profiles.clone();
+            settings.hotkeys.profiles = keys;
+            settings.sanitize();
+            if settings.hotkeys.profiles == before {
+                false
+            } else {
+                sections.insert(SettingsSections::HOTKEYS);
+                true
+            }
+        }
+        SettingsMsg::ToggleAllOverlays => {
+            let show = !(settings.overlays.display.visible
+                || settings.overlays.history.visible
+                || (settings.history.chat.separate && settings.overlays.danmaku.visible));
+            let before_d = settings.overlays.display.visible;
+            let before_h = settings.overlays.history.visible;
+            let before_k = settings.overlays.danmaku.visible;
+            settings.overlays.display.visible = show;
+            settings.overlays.history.visible = show;
+            if settings.history.chat.separate {
+                settings.overlays.danmaku.visible = show;
+            }
+            settings.sanitize();
+            settings.overlays.display.visible != before_d
+                || settings.overlays.history.visible != before_h
+                || settings.overlays.danmaku.visible != before_k
+        }
+        SettingsMsg::ToggleOverlaysLock => {
+            let was_locked = settings.overlays.any_locked();
+            let before_custom = settings.overlays.custom.clone();
+            let before_overlays = settings.overlays.clone();
+            settings.overlays.toggle_lock();
+            settings.sanitize();
+            if settings.overlays == before_overlays {
+                false
+            } else {
+                if !was_locked && settings.overlays.any_locked() {
+                    sections.insert(SettingsSections::OVERLAY_LOCKED_NEWLY);
+                }
+                if settings.overlays.custom != before_custom {
+                    sections.insert(SettingsSections::CUSTOM_OVERLAYS);
+                }
+                true
+            }
+        }
+        SettingsMsg::SetOverlaysLockAll(locked) => {
+            let target = if locked {
+                nanatype_settings::Lock::Locked
+            } else {
+                nanatype_settings::Lock::Interactive
+            };
+            let all_match = [
+                settings.overlays.display.lock,
+                settings.overlays.history.lock,
+                settings.overlays.danmaku.lock,
+                settings.overlays.lyrics.lock,
+            ]
+            .into_iter()
+            .chain(settings.overlays.custom.iter().map(|c| c.overlay.lock))
+            .all(|l| l == target);
+            if all_match {
+                false
+            } else {
+                let was_locked = settings.overlays.any_locked();
+                let before_custom = settings.overlays.custom.clone();
+                let before_overlays = settings.overlays.clone();
+                for o in [
+                    &mut settings.overlays.display.window,
+                    &mut settings.overlays.history.window,
+                    &mut settings.overlays.danmaku.window,
+                    &mut settings.overlays.lyrics.window,
+                ]
+                .into_iter()
+                .chain(settings.overlays.custom.iter_mut().map(|c| &mut c.overlay))
+                {
+                    o.lock = target;
+                }
+                settings.sanitize();
+                if settings.overlays == before_overlays {
+                    false
+                } else {
+                    if !was_locked && settings.overlays.any_locked() {
+                        sections.insert(SettingsSections::OVERLAY_LOCKED_NEWLY);
+                    }
+                    if settings.overlays.custom != before_custom {
+                        sections.insert(SettingsSections::CUSTOM_OVERLAYS);
+                    }
+                    true
+                }
+            }
+        }
+        SettingsMsg::ToggleOverlayVisible(kind) => match kind {
+            WindowKind::Danmaku => {
+                let prev_sep = settings.history.chat.separate;
+                let prev_vis = settings.overlays.danmaku.visible;
+                if !settings.history.chat.separate {
+                    settings.history.chat.separate = true;
+                    settings.overlays.danmaku.visible = true;
+                } else {
+                    settings.overlays.danmaku.visible = !settings.overlays.danmaku.visible;
+                }
+                settings.sanitize();
+                if settings.history.chat.separate != prev_sep {
+                    sections.insert(SettingsSections::OUTPUT | SettingsSections::CORE_CONFIG);
+                }
+                settings.history.chat.separate != prev_sep
+                    || settings.overlays.danmaku.visible != prev_vis
+            }
+            _ => {
+                let Some(o) = kind.overlay_mut(settings) else {
+                    return None;
+                };
+                let before = o.visible;
+                o.visible = !o.visible;
+                settings.sanitize();
+                let after = kind.overlay(settings).is_some_and(|o| o.visible);
+                if after == before {
+                    false
+                } else {
+                    if kind == WindowKind::Lyrics {
+                        sections.insert(SettingsSections::OUTPUT);
+                    }
+                    true
+                }
+            }
+        },
+        SettingsMsg::SetOverlayVisible { target, visible } => {
+            let Some(o) = target.window_config_mut(settings) else {
+                return None;
+            };
+            if o.visible == visible {
+                return None;
+            }
+            o.visible = visible;
+            settings.sanitize();
+            match target {
+                crate::windows::OverlayId::Lyrics => sections.insert(SettingsSections::OUTPUT),
+                crate::windows::OverlayId::Custom(_) => {
+                    sections.insert(SettingsSections::CUSTOM_OVERLAYS)
+                }
+                _ => {}
+            }
+            true
+        }
+        SettingsMsg::ToggleOverlayVerticalText(target) => {
+            let Some(o) = target.window_config_mut(settings) else {
+                return None;
+            };
+            o.vertical_text = !o.vertical_text;
+            settings.sanitize();
+            if matches!(target, crate::windows::OverlayId::Custom(_)) {
+                sections.insert(SettingsSections::CUSTOM_OVERLAYS);
+            }
+            true
+        }
+        SettingsMsg::SetOverlayVerticalText { target, vertical } => {
+            let Some(o) = target.window_config_mut(settings) else {
+                return None;
+            };
+            if o.vertical_text == vertical {
+                return None;
+            }
+            o.vertical_text = vertical;
+            settings.sanitize();
+            if matches!(target, crate::windows::OverlayId::Custom(_)) {
+                sections.insert(SettingsSections::CUSTOM_OVERLAYS);
+            }
+            true
+        }
+        SettingsMsg::SetOverlayVerticalNameSide { target, side } => {
+            let Some(o) = target.window_config_mut(settings) else {
+                return None;
+            };
+            if o.vertical_name_side == side {
+                return None;
+            }
+            o.vertical_name_side = side;
+            settings.sanitize();
+            if matches!(target, crate::windows::OverlayId::Custom(_)) {
+                sections.insert(SettingsSections::CUSTOM_OVERLAYS);
+            }
+            true
+        }
+        SettingsMsg::ToggleOverlayOnTop(target) => {
+            let Some(o) = target.window_config_mut(settings) else {
+                return None;
+            };
+            o.always_on_top = !o.always_on_top;
+            settings.sanitize();
+            if matches!(target, crate::windows::OverlayId::Custom(_)) {
+                sections.insert(SettingsSections::CUSTOM_OVERLAYS);
+            }
+            true
+        }
+        SettingsMsg::SetOverlayOnTop { target, on_top } => {
+            let Some(o) = target.window_config_mut(settings) else {
+                return None;
+            };
+            if o.always_on_top == on_top {
+                return None;
+            }
+            o.always_on_top = on_top;
+            settings.sanitize();
+            if matches!(target, crate::windows::OverlayId::Custom(_)) {
+                sections.insert(SettingsSections::CUSTOM_OVERLAYS);
+            }
+            true
+        }
+        SettingsMsg::SetOverlayLock { target, lock } => {
+            let was_locked = settings.overlays.any_locked();
+            let Some(o) = target.window_config_mut(settings) else {
+                return None;
+            };
+            if o.lock == lock {
+                return None;
+            }
+            o.lock = lock;
+            settings.sanitize();
+            if !was_locked && settings.overlays.any_locked() {
+                sections.insert(SettingsSections::OVERLAY_LOCKED_NEWLY);
+            }
+            if matches!(target, crate::windows::OverlayId::Custom(_)) {
+                sections.insert(SettingsSections::CUSTOM_OVERLAYS);
+            }
+            true
+        }
+        SettingsMsg::SetOverlayForceUniversal { target, force } => {
+            let Some(o) = target.window_config_mut(settings) else {
+                return None;
+            };
+            if o.force_universal_template == force {
+                return None;
+            }
+            o.force_universal_template = force;
+            settings.sanitize();
+            if matches!(target, crate::windows::OverlayId::Custom(_)) {
+                sections.insert(SettingsSections::CUSTOM_OVERLAYS);
+            }
+            true
+        }
+        SettingsMsg::SetOverlayBackground { target, background } => {
+            let Some(o) = target.window_config_mut(settings) else {
+                return None;
+            };
+            if o.background == background {
+                return None;
+            }
+            o.background = background;
+            settings.sanitize();
+            if matches!(target, crate::windows::OverlayId::Custom(_)) {
+                sections.insert(SettingsSections::CUSTOM_OVERLAYS);
+            }
+            true
+        }
+        SettingsMsg::SetOverlayChromaColor { target, color } => {
+            let Some(o) = target.window_config_mut(settings) else {
+                return None;
+            };
+            let next = CaptureBackground::Chroma { color };
+            if o.background == next {
+                return None;
+            }
+            o.background = next;
+            settings.sanitize();
+            if matches!(target, crate::windows::OverlayId::Custom(_)) {
+                sections.insert(SettingsSections::CUSTOM_OVERLAYS);
+            }
+            true
+        }
+        SettingsMsg::SetOverlaySkin { target, skin_id } => match &target {
+            crate::windows::OverlayId::Custom(cid) => {
+                let Some(cfg) = settings.overlays.custom.iter_mut().find(|c| c.id == *cid) else {
+                    return None;
+                };
+                if cfg.overlay.skin.as_deref() == Some(skin_id.as_str()) {
+                    return None;
+                }
+                cfg.overlay.skin = Some(skin_id);
+                settings.sanitize();
+                sections.insert(SettingsSections::CUSTOM_OVERLAYS);
+                true
+            }
+            _ => {
+                if settings.skin.id == skin_id {
+                    return None;
+                }
+                let prev_profile = settings.skin.personalizations.get(&skin_id).cloned();
+                settings.skin.id = skin_id;
+                settings.sanitize();
+                let next_profile = settings
+                    .skin
+                    .personalizations
+                    .get(&settings.skin.id)
+                    .cloned();
+                sections.insert(SettingsSections::SKIN);
+                if prev_profile != next_profile {
+                    sections.insert(SettingsSections::SKIN_PROFILE | SettingsSections::SKIN_LOOK);
+                }
+                true
+            }
+        },
+        SettingsMsg::SetOverlaySkinOverride { target, skin } => match &target {
+            crate::windows::OverlayId::Lyrics => {
+                let before = settings.overlays.lyrics.skin.clone();
+                settings.overlays.lyrics.skin = skin;
+                settings.sanitize();
+                if settings.overlays.lyrics.skin == before {
+                    false
+                } else {
+                    sections.insert(SettingsSections::LYRICS_SKIN);
+                    true
+                }
+            }
+            crate::windows::OverlayId::Custom(cid) => {
+                let Some(cfg) = settings.overlays.custom.iter_mut().find(|c| c.id == *cid) else {
+                    return None;
+                };
+                if cfg.overlay.skin == skin {
+                    return None;
+                }
+                cfg.overlay.skin = skin;
+                settings.sanitize();
+                sections.insert(SettingsSections::CUSTOM_OVERLAYS);
+                true
+            }
+            _ => false,
+        },
+        SettingsMsg::SetOverlayTemplate { target, template } => match &target {
+            crate::windows::OverlayId::Lyrics => {
+                let before = settings.overlays.lyrics.template.clone();
+                if settings.overlays.lyrics.template != template {
+                    settings.overlays.lyrics.template = template;
+                    settings.overlays.lyrics.template_params.clear();
+                }
+                settings.sanitize();
+                if settings.overlays.lyrics.template == before {
+                    false
+                } else {
+                    sections.insert(SettingsSections::LYRICS_SKIN);
+                    true
+                }
+            }
+            crate::windows::OverlayId::Custom(cid) => {
+                let Some(template) = template else {
+                    return None;
+                };
+                let Some(cfg) = settings.overlays.custom.iter_mut().find(|c| c.id == *cid) else {
+                    return None;
+                };
+                if cfg.template == template {
+                    return None;
+                }
+                cfg.template = template;
+                settings.sanitize();
+                sections.insert(SettingsSections::CUSTOM_OVERLAYS);
+                true
+            }
+            _ => false,
+        },
+        SettingsMsg::SetOverlayTemplateParams { target, params } => {
+            let Some(o) = target.window_config_mut(settings) else {
+                return None;
+            };
+            if o.template_params == params {
+                return None;
+            }
+            o.template_params = params;
+            settings.sanitize();
+            if matches!(target, crate::windows::OverlayId::Custom(_)) {
+                sections.insert(SettingsSections::CUSTOM_OVERLAYS);
+            }
+            true
+        }
+        SettingsMsg::SetOverlaySize { target, size } => {
+            let before = target.saved_size(settings);
+            let Some(o) = target.window_config_mut(settings) else {
+                return None;
+            };
+            if o.size == size {
+                return None;
+            }
+            o.size = size;
+            settings.sanitize();
+            if target.saved_size(settings) == before {
+                false
+            } else {
+                if matches!(target, crate::windows::OverlayId::Custom(_)) {
+                    sections.insert(SettingsSections::CUSTOM_OVERLAYS);
+                }
+                true
+            }
+        }
+        SettingsMsg::ClearFloatingOverlaySizes => {
+            let before = [
+                settings.overlays.display.size,
+                settings.overlays.history.size,
+                settings.overlays.danmaku.size,
+                settings.overlays.lyrics.size,
+            ];
+            settings.overlays.display.window.size = None;
+            settings.overlays.history.window.size = None;
+            settings.overlays.danmaku.window.size = None;
+            settings.overlays.lyrics.window.size = None;
+            settings.sanitize();
+            let after = [
+                settings.overlays.display.size,
+                settings.overlays.history.size,
+                settings.overlays.danmaku.size,
+                settings.overlays.lyrics.size,
+            ];
+            before != after
+        }
+        SettingsMsg::SetInputVisible(visible) => {
+            let before = settings.overlays.input.visible;
+            settings.overlays.input.visible = visible;
+            settings.sanitize();
+            settings.overlays.input.visible != before
+        }
+        SettingsMsg::SetInputAlwaysOnTop(on_top) => {
+            let before = settings.overlays.input.always_on_top;
+            settings.overlays.input.always_on_top = on_top;
+            settings.sanitize();
+            settings.overlays.input.always_on_top != before
+        }
+        SettingsMsg::ToggleInputAlwaysOnTop => {
+            settings.overlays.input.always_on_top = !settings.overlays.input.always_on_top;
+            settings.sanitize();
+            true
+        }
+        SettingsMsg::SetDanmakuSeparateAndVisible(visible) => {
+            let prev_sep = settings.history.chat.separate;
+            let prev_vis = settings.overlays.danmaku.visible;
+            settings.history.chat.separate = visible;
+            settings.overlays.danmaku.visible = visible;
+            settings.sanitize();
+            if settings.history.chat.separate != prev_sep {
+                sections.insert(SettingsSections::OUTPUT | SettingsSections::CORE_CONFIG);
+            }
+            settings.history.chat.separate != prev_sep
+                || settings.overlays.danmaku.visible != prev_vis
+        }
+        SettingsMsg::AddCustomOverlay { template } => {
+            let before_len = settings.overlays.custom.len();
+            if settings.overlays.add_custom(&template).is_none() {
+                return None;
+            }
+            settings.sanitize();
+            if settings.overlays.custom.len() == before_len {
+                false
+            } else {
+                sections.insert(
+                    SettingsSections::CUSTOM_OVERLAYS
+                        | SettingsSections::OUTPUT
+                        | SettingsSections::OBS,
+                );
+                true
+            }
+        }
+        SettingsMsg::RemoveCustomOverlay(cid) => {
+            let before_len = settings.overlays.custom.len();
+            settings.overlays.custom.retain(|c| c.id != cid);
+            settings.output.custom.remove(&cid);
+            settings.sanitize();
+            if settings.overlays.custom.len() == before_len {
+                false
+            } else {
+                sections.insert(
+                    SettingsSections::CUSTOM_OVERLAYS
+                        | SettingsSections::OUTPUT
+                        | SettingsSections::OBS,
+                );
+                true
+            }
+        }
+        SettingsMsg::SetOutputEnabled { target, enabled } => {
+            let Some(o) = target.output_mut(settings) else {
+                return None;
+            };
+            if o.enabled == enabled {
+                return None;
+            }
+            o.enabled = enabled;
+            settings.sanitize();
+            sections.insert(SettingsSections::OUTPUT);
+            true
+        }
+        SettingsMsg::SetOutputStraightAlpha {
+            target,
+            straight_alpha,
+        } => {
+            let Some(o) = target.output_mut(settings) else {
+                return None;
+            };
+            if o.straight_alpha == straight_alpha {
+                return None;
+            }
+            o.straight_alpha = straight_alpha;
+            settings.sanitize();
+            sections.insert(SettingsSections::OUTPUT);
+            true
+        }
+        SettingsMsg::SetOutputSize { target, size } => {
+            let Some(o) = target.output_mut(settings) else {
+                return None;
+            };
+            let before = o.size;
+            o.size = size;
+            settings.sanitize();
+            let after = target.output(settings).and_then(|o| o.size);
+            if after == before {
+                false
+            } else {
+                sections.insert(SettingsSections::OUTPUT);
+                true
+            }
+        }
+        SettingsMsg::AdjustOutputSizeSide {
+            target,
+            axis,
+            value,
+        } => {
+            let before = target.output(settings)?.size;
+            let mut size = before.unwrap_or([1280, 720]);
+            let shown = size;
+            if let Some(side) = size.get_mut(axis) {
+                let next = value.round();
+                if next.is_finite() && next >= 0.0 {
+                    *side = next as u32;
+                }
+            }
+            let fitted = nanatype_settings::fit_output_size(f64::from(size[0]), f64::from(size[1]))
+                .unwrap_or(shown);
+            if let Some(o) = target.output_mut(settings) {
+                o.size = Some(fitted);
+            }
+            settings.sanitize();
+            let after = target.output(settings).and_then(|o| o.size);
+            if after == before {
+                false
+            } else {
+                sections.insert(SettingsSections::OUTPUT);
+                true
+            }
+        }
+        SettingsMsg::SetOutputObsSource { target, source } => {
+            let Some(o) = target.output_mut(settings) else {
+                return None;
+            };
+            if o.obs_source == source {
+                return None;
+            }
+            o.obs_source = source;
+            settings.sanitize();
+            sections.insert(SettingsSections::OUTPUT | SettingsSections::OBS);
+            true
+        }
+        SettingsMsg::SetObsEnabled(enabled) => {
+            let before = settings.output.obs.enabled;
+            settings.output.obs.enabled = enabled;
+            settings.sanitize();
+            if settings.output.obs.enabled == before {
+                false
+            } else {
+                sections.insert(SettingsSections::OUTPUT | SettingsSections::OBS);
+                true
+            }
+        }
+        SettingsMsg::SetObsHost(host) => {
+            let before = settings.output.obs.host.clone();
+            settings.output.obs.host = host;
+            settings.sanitize();
+            if settings.output.obs.host == before {
+                false
+            } else {
+                sections.insert(SettingsSections::OUTPUT | SettingsSections::OBS);
+                true
+            }
+        }
+        SettingsMsg::SetObsPort(port) => {
+            let before = settings.output.obs.port;
+            settings.output.obs.port = port;
+            settings.sanitize();
+            if settings.output.obs.port == before {
+                false
+            } else {
+                sections.insert(SettingsSections::OUTPUT | SettingsSections::OBS);
+                true
+            }
+        }
+        SettingsMsg::SetObsCaptions(captions) => {
+            let before = settings.output.obs.captions;
+            settings.output.obs.captions = captions;
+            settings.sanitize();
+            if settings.output.obs.captions == before {
+                false
+            } else {
+                sections.insert(SettingsSections::OUTPUT | SettingsSections::OBS);
+                true
+            }
+        }
+        SettingsMsg::AddObsSceneProfile { scene, profile } => {
+            if settings.output.obs.scene_profiles.len() >= nanatype_settings::MAX_SCENE_PROFILES {
+                return None;
+            }
+            let before = settings.output.obs.scene_profiles.clone();
+            settings
+                .output
+                .obs
+                .scene_profiles
+                .push(nanatype_settings::SceneProfile { scene, profile });
+            settings.sanitize();
+            if settings.output.obs.scene_profiles == before {
+                false
+            } else {
+                sections.insert(SettingsSections::OUTPUT | SettingsSections::OBS);
+                true
+            }
+        }
+        SettingsMsg::SetObsSceneProfileScene { index, scene } => {
+            let before = settings.output.obs.scene_profiles.clone();
+            if let Some(r) = settings.output.obs.scene_profiles.get_mut(index) {
+                r.scene = scene;
+            }
+            settings.sanitize();
+            if settings.output.obs.scene_profiles == before {
+                false
+            } else {
+                sections.insert(SettingsSections::OUTPUT | SettingsSections::OBS);
+                true
+            }
+        }
+        SettingsMsg::SetObsSceneProfileProfile { index, profile } => {
+            let before = settings.output.obs.scene_profiles.clone();
+            if let Some(r) = settings.output.obs.scene_profiles.get_mut(index) {
+                r.profile = profile;
+            }
+            settings.sanitize();
+            if settings.output.obs.scene_profiles == before {
+                false
+            } else {
+                sections.insert(SettingsSections::OUTPUT | SettingsSections::OBS);
+                true
+            }
+        }
+        SettingsMsg::RemoveObsSceneProfile(index) => {
+            if index >= settings.output.obs.scene_profiles.len() {
+                return None;
+            }
+            settings.output.obs.scene_profiles.remove(index);
+            settings.sanitize();
+            sections.insert(SettingsSections::OUTPUT | SettingsSections::OBS);
+            true
+        }
+        SettingsMsg::SetPerformanceGpuAdapter(adapter) => {
+            let before = settings.performance.gpu_adapter.clone();
+            settings.performance.gpu_adapter = adapter;
+            settings.sanitize();
+            if settings.performance.gpu_adapter == before {
+                false
+            } else {
+                sections.insert(SettingsSections::PERFORMANCE);
+                true
+            }
+        }
+        SettingsMsg::SetPerformanceGpuHigh(high) => {
+            let before = settings.performance.gpu_high;
+            settings.performance.gpu_high = high;
+            settings.sanitize();
+            if settings.performance.gpu_high == before {
+                false
+            } else {
+                sections.insert(SettingsSections::PERFORMANCE);
+                true
+            }
+        }
+        SettingsMsg::SetPerformanceCpuHigh(high) => {
+            let before = settings.performance.cpu_high;
+            settings.performance.cpu_high = high;
+            settings.sanitize();
+            if settings.performance.cpu_high == before {
+                false
+            } else {
+                sections.insert(SettingsSections::PERFORMANCE);
+                true
+            }
+        }
+        SettingsMsg::SetPerformanceCpuPerformanceCores(pcores) => {
+            let before = settings.performance.cpu_performance_cores;
+            settings.performance.cpu_performance_cores = pcores;
+            settings.sanitize();
+            if settings.performance.cpu_performance_cores == before {
+                false
+            } else {
+                sections.insert(SettingsSections::PERFORMANCE);
+                true
+            }
+        }
+        SettingsMsg::SetSkin(id) => {
+            let before = settings.skin.id.clone();
+            let prev_profile = settings.skin.personalizations.get(&id).cloned();
+            settings.skin.id = id;
+            settings.sanitize();
+            if settings.skin.id == before {
+                false
+            } else {
+                sections.insert(SettingsSections::SKIN);
+                if settings.skin.personalizations.get(&settings.skin.id) != prev_profile.as_ref() {
+                    sections.insert(SettingsSections::SKIN_PROFILE | SettingsSections::SKIN_LOOK);
+                }
+                true
+            }
+        }
+        SettingsMsg::SetSkinSingleLine(single_line) => {
+            let before = settings.skin.single_line;
+            settings.skin.single_line = single_line;
+            settings.sanitize();
+            if settings.skin.single_line == before {
+                false
+            } else {
+                sections.insert(SettingsSections::SKIN_LOOK);
+                true
+            }
+        }
+        SettingsMsg::SetSkinOverrideNameColor(color) => {
+            let before = settings.skin.overrides.name_color;
+            settings.skin.overrides.name_color = color;
+            settings.sanitize();
+            if settings.skin.overrides.name_color == before {
+                false
+            } else {
+                sections.insert(SettingsSections::SKIN_LOOK);
+                true
+            }
+        }
+        SettingsMsg::SetSkinOverrideBoxColor(color) => {
+            let before = settings.skin.overrides.box_color;
+            settings.skin.overrides.box_color = color;
+            settings.sanitize();
+            if settings.skin.overrides.box_color == before {
+                false
+            } else {
+                sections.insert(SettingsSections::SKIN_LOOK);
+                true
+            }
+        }
+        SettingsMsg::SetSkinOverrideAccent(color) => {
+            let before = settings.skin.overrides.accent;
+            settings.skin.overrides.accent = color;
+            settings.sanitize();
+            if settings.skin.overrides.accent == before {
+                false
+            } else {
+                sections.insert(SettingsSections::SKIN_LOOK);
+                true
+            }
+        }
+        SettingsMsg::SetSkinOverrideOverflow(overflow) => {
+            let before = settings.skin.overrides.overflow;
+            settings.skin.overrides.overflow = overflow;
+            settings.sanitize();
+            if settings.skin.overrides.overflow == before {
+                false
+            } else {
+                sections.insert(SettingsSections::SKIN_LOOK);
+                true
+            }
+        }
+        SettingsMsg::SetSkinOverrideOverflowAutoMs(ms) => {
+            let before = settings.skin.overrides.overflow_auto_ms;
+            settings.skin.overrides.overflow_auto_ms = ms;
+            settings.sanitize();
+            if settings.skin.overrides.overflow_auto_ms == before {
+                false
+            } else {
+                sections.insert(SettingsSections::SKIN_LOOK);
+                true
+            }
+        }
+        SettingsMsg::ResetSkinOverrides => {
+            let before = settings.skin.overrides.clone();
+            settings.skin.overrides = Default::default();
+            settings.sanitize();
+            if settings.skin.overrides == before {
+                false
+            } else {
+                sections.insert(SettingsSections::SKIN_LOOK);
+                true
+            }
+        }
+        SettingsMsg::SetSkinAdvancedEffects(enabled) => {
+            let before = settings.skin.advanced_effects;
+            settings.skin.advanced_effects = enabled;
+            settings.sanitize();
+            if settings.skin.advanced_effects == before {
+                false
+            } else {
+                if !before && settings.skin.advanced_effects {
+                    sections.insert(SettingsSections::EFFECTS_RETRY);
+                }
+                sections.insert(SettingsSections::CORE_CONFIG);
+                true
+            }
+        }
+        SettingsMsg::SetSkinMotion(motion) => {
+            let before = settings.skin.motion;
+            settings.skin.motion = motion;
+            settings.sanitize();
+            settings.skin.motion != before
+        }
+        SettingsMsg::SetSkinFrameRate(fps) => {
+            let before = settings.skin.frame_rate;
+            if nanatype_settings::SKIN_FRAME_RATES.contains(&fps) {
+                settings.skin.frame_rate = fps;
+            }
+            settings.sanitize();
+            settings.skin.frame_rate != before
+        }
+        SettingsMsg::SetSkinHotReload(hot_reload) => {
+            let before = settings.skin.hot_reload;
+            settings.skin.hot_reload = hot_reload;
+            settings.sanitize();
+            if settings.skin.hot_reload == before {
+                false
+            } else {
+                sections.insert(SettingsSections::SKIN_WATCH);
+                true
+            }
+        }
+        SettingsMsg::SetPlaybackTyping(typing) => {
+            let before = settings.playback.typing;
+            settings.playback.typing = typing;
+            settings.sanitize();
+            if settings.playback.typing == before {
+                false
+            } else {
+                sections.insert(SettingsSections::CORE_CONFIG);
+                true
+            }
+        }
+        SettingsMsg::SetPlaybackSpeedScale(scale) => {
+            let before = settings.playback.speed_scale;
+            settings.playback.speed_scale = scale;
+            settings.sanitize();
+            if settings.playback.speed_scale == before {
+                false
+            } else {
+                sections.insert(SettingsSections::CORE_CONFIG);
+                true
+            }
+        }
+        SettingsMsg::SetPlaybackPunctuationPauses(pauses) => {
+            let before = settings.playback.punctuation_pauses;
+            settings.playback.punctuation_pauses = pauses;
+            settings.sanitize();
+            if settings.playback.punctuation_pauses == before {
+                false
+            } else {
+                sections.insert(SettingsSections::CORE_CONFIG);
+                true
+            }
+        }
+        SettingsMsg::SetPlaybackEntrance(entrance) => {
+            let before = settings.playback.entrance;
+            settings.playback.entrance = entrance;
+            settings.sanitize();
+            if settings.playback.entrance == before {
+                false
+            } else {
+                sections.insert(SettingsSections::CORE_CONFIG);
+                true
+            }
+        }
+        SettingsMsg::SetPlaybackAfterKind(kind) => {
+            let before = settings.playback.after.clone();
+            let delay = match settings.playback.after {
+                AfterLine::Fade { delay_ms, .. } | AfterLine::Clear { delay_ms } => delay_ms,
+                AfterLine::Hold => 3000,
+            };
+            settings.playback.after = match kind {
+                PlaybackAfterKind::Hold => AfterLine::Hold,
+                PlaybackAfterKind::Fade => AfterLine::Fade {
+                    delay_ms: delay,
+                    per_unit_ms: 40,
+                },
+                PlaybackAfterKind::Clear => AfterLine::Clear { delay_ms: delay },
+            };
+            settings.sanitize();
+            if settings.playback.after == before {
+                false
+            } else {
+                sections.insert(SettingsSections::CORE_CONFIG);
+                true
+            }
+        }
+        SettingsMsg::SetPlaybackAfterDelayMs(ms) => {
+            let before = settings.playback.after.clone();
+            match &mut settings.playback.after {
+                AfterLine::Fade { delay_ms, .. } | AfterLine::Clear { delay_ms } => *delay_ms = ms,
+                AfterLine::Hold => {}
+            }
+            settings.sanitize();
+            if settings.playback.after == before {
+                false
+            } else {
+                sections.insert(SettingsSections::CORE_CONFIG);
+                true
+            }
+        }
+        SettingsMsg::SetPlaybackAutoAdvanceMs(ms) => {
+            let before = settings.playback.auto_advance_ms;
+            settings.playback.auto_advance_ms = ms;
+            settings.sanitize();
+            if settings.playback.auto_advance_ms == before {
+                false
+            } else {
+                sections.insert(SettingsSections::CORE_CONFIG);
+                true
+            }
+        }
+        SettingsMsg::SetPlaybackQueue(queue) => {
+            let before = settings.playback.queue;
+            settings.playback.queue = queue;
+            settings.sanitize();
+            if settings.playback.queue == before {
+                false
+            } else {
+                sections.insert(SettingsSections::CORE_CONFIG);
+                true
+            }
+        }
+        SettingsMsg::SetPlaybackReducedMotion(reduced) => {
+            let before = settings.playback.reduced_motion;
+            settings.playback.reduced_motion = reduced;
+            settings.sanitize();
+            if settings.playback.reduced_motion == before {
+                false
+            } else {
+                sections.insert(SettingsSections::REDUCED_MOTION | SettingsSections::CORE_CONFIG);
+                true
+            }
+        }
+        SettingsMsg::SetPlaybackMirrorStaggerMs(ms) => {
+            let before = settings.playback.mirror_stagger_ms;
+            settings.playback.mirror_stagger_ms = ms;
+            settings.sanitize();
+            if settings.playback.mirror_stagger_ms == before {
+                false
+            } else {
+                sections.insert(SettingsSections::CORE_CONFIG);
+                true
+            }
+        }
+        SettingsMsg::SetSoundMaster(master) => {
+            let before = settings.sound.master;
+            settings.sound.master = master;
+            settings.sanitize();
+            if settings.sound.master == before {
+                false
+            } else {
+                sections.insert(SettingsSections::SOUND_LEVELS);
+                true
+            }
+        }
+        SettingsMsg::SetSoundDevice(device) => {
+            let before = settings.sound.device.clone();
+            settings.sound.device = device;
+            settings.sanitize();
+            if settings.sound.device == before {
+                false
+            } else {
+                sections.insert(SettingsSections::SOUND_DEVICE);
+                true
+            }
+        }
+        SettingsMsg::SetSoundPack(pack) => {
+            let before = settings.sound.pack.clone();
+            settings.sound.pack = pack;
+            settings.sanitize();
+            if settings.sound.pack == before {
+                false
+            } else {
+                sections.insert(SettingsSections::SOUND_PACK);
+                true
+            }
+        }
+        SettingsMsg::SetSoundEffectsVolume(vol) => {
+            let before = settings.sound.effects_volume;
+            settings.sound.effects_volume = vol;
+            settings.sanitize();
+            if settings.sound.effects_volume == before {
+                false
+            } else {
+                sections.insert(SettingsSections::SOUND_LEVELS);
+                true
+            }
+        }
+        SettingsMsg::SetSoundTyping(typing) => {
+            let before = settings.sound.typing;
+            settings.sound.typing = typing;
+            settings.sanitize();
+            if settings.sound.typing == before {
+                false
+            } else {
+                sections.insert(SettingsSections::CORE_CONFIG);
+                true
+            }
+        }
+        SettingsMsg::SetSoundTypingVolume(vol) => {
+            let before = settings.sound.typing_volume;
+            settings.sound.typing_volume = vol;
+            settings.sanitize();
+            if settings.sound.typing_volume == before {
+                false
+            } else {
+                sections.insert(SettingsSections::SOUND_LEVELS);
+                true
+            }
+        }
+        SettingsMsg::SetSoundKeystroke(keystroke) => {
+            let before = settings.sound.keystroke;
+            settings.sound.keystroke = keystroke;
+            settings.sanitize();
+            settings.sound.keystroke != before
+        }
+        SettingsMsg::SetSoundKeystrokeVolume(vol) => {
+            let before = settings.sound.keystroke_volume;
+            settings.sound.keystroke_volume = vol;
+            settings.sanitize();
+            if settings.sound.keystroke_volume == before {
+                false
+            } else {
+                sections.insert(SettingsSections::SOUND_LEVELS);
+                true
+            }
+        }
+        SettingsMsg::SetSoundPreventOverlap(prevent) => {
+            let before = settings.sound.prevent_overlap;
+            settings.sound.prevent_overlap = prevent;
+            settings.sanitize();
+            if settings.sound.prevent_overlap == before {
+                false
+            } else {
+                sections.insert(SettingsSections::SOUND_LEVELS);
+                true
+            }
+        }
+        SettingsMsg::SetStickerScale(scale) => {
+            let before = settings.assets.sticker_scale;
+            settings.assets.sticker_scale = scale;
+            settings.sanitize();
+            settings.assets.sticker_scale != before
+        }
+        SettingsMsg::AddStickerFolders(paths) => {
+            let before = settings.assets.sticker_dirs.clone();
+            crate::stickers::add_folders(&mut settings.assets.sticker_dirs, &paths);
+            settings.sanitize();
+            if settings.assets.sticker_dirs == before {
+                false
+            } else {
+                sections.insert(SettingsSections::ASSETS);
+                true
+            }
+        }
+        SettingsMsg::AddQuickPhrase => {
+            let before = settings.assets.phrases.clone();
+            settings.assets.phrases.push(nanatype_settings::QuickPhrase {
+                label: String::new(),
+                markup: String::new(),
+                send: false,
+                hotkey: None,
+            });
+            settings.sanitize();
+            if settings.assets.phrases == before {
+                false
+            } else {
+                sections.insert(SettingsSections::HOTKEYS);
+                true
+            }
+        }
+        SettingsMsg::RemoveQuickPhrase(index) => {
+            if index >= settings.assets.phrases.len() {
+                return None;
+            }
+            settings.assets.phrases.remove(index);
+            settings.sanitize();
+            sections.insert(SettingsSections::HOTKEYS);
+            true
+        }
+        SettingsMsg::SetQuickPhraseLabel { index, label } => {
+            let before = settings.assets.phrases.clone();
+            if let Some(p) = settings.assets.phrases.get_mut(index) {
+                p.label = label;
+            }
+            settings.sanitize();
+            if settings.assets.phrases == before {
+                false
+            } else {
+                sections.insert(SettingsSections::HOTKEYS);
+                true
+            }
+        }
+        SettingsMsg::SetQuickPhraseMarkup { index, markup } => {
+            let before = settings.assets.phrases.clone();
+            if let Some(p) = settings.assets.phrases.get_mut(index) {
+                p.markup = markup;
+            }
+            settings.sanitize();
+            if settings.assets.phrases == before {
+                false
+            } else {
+                sections.insert(SettingsSections::HOTKEYS);
+                true
+            }
+        }
+        SettingsMsg::SetQuickPhraseSend { index, send } => {
+            let before = settings.assets.phrases.clone();
+            if let Some(p) = settings.assets.phrases.get_mut(index) {
+                p.send = send;
+            }
+            settings.sanitize();
+            if settings.assets.phrases == before {
+                false
+            } else {
+                sections.insert(SettingsSections::HOTKEYS);
+                true
+            }
+        }
+        SettingsMsg::SetTelegramApiId(api_id) => {
+            let before = settings.assets.telegram.api_id;
+            settings.assets.telegram.api_id = api_id;
+            settings.sanitize();
+            settings.assets.telegram.api_id != before
+        }
+        SettingsMsg::SetTelegramProxy(proxy) => {
+            let before = settings.assets.telegram.proxy.clone();
+            settings.assets.telegram.proxy = proxy;
+            settings.sanitize();
+            settings.assets.telegram.proxy != before
+        }
+        SettingsMsg::SetTextMatchAlert(alert) => {
+            let before = settings.text_match.alert;
+            settings.text_match.alert = alert;
+            settings.sanitize();
+            settings.text_match.alert != before
+        }
+        SettingsMsg::SetTextMatchSkipSymbols(skip) => {
+            let before = settings.text_match.skip_symbols;
+            settings.text_match.skip_symbols = skip;
+            settings.sanitize();
+            settings.text_match.skip_symbols != before
+        }
+        SettingsMsg::AddAlertWords(text) => {
+            let before = settings.text_match.alert_words.clone();
+            settings
+                .text_match
+                .add_words(crate::ui::settings::controls::split_terms(&text));
+            settings.sanitize();
+            settings.text_match.alert_words != before
+        }
+        SettingsMsg::RemoveAlertWord(word) => {
+            let before = settings.text_match.alert_words.clone();
+            settings.text_match.alert_words.retain(|w| w != &word);
+            settings.sanitize();
+            settings.text_match.alert_words != before
+        }
+        SettingsMsg::ClearAlertWords => {
+            let before = settings.text_match.alert_words.clone();
+            settings.text_match.alert_words.clear();
+            settings.sanitize();
+            settings.text_match.alert_words != before
+        }
+        SettingsMsg::ClearHotkey(action) => {
+            let before_hotkeys = settings.hotkeys.clone();
+            let before_chars = settings.general.characters.clone();
+            let before_phrases = settings.assets.phrases.clone();
+            action.set(settings, None);
+            settings.sanitize();
+            let changed = before_hotkeys != settings.hotkeys
+                || before_chars != settings.general.characters
+                || before_phrases != settings.assets.phrases;
+            if !changed {
+                false
+            } else {
+                sections.insert(SettingsSections::HOTKEYS);
+                if before_chars != settings.general.characters {
+                    sections.insert(SettingsSections::CORE_CONFIG);
+                }
+                true
+            }
+        }
+        SettingsMsg::ResetHotkey(action) => {
+            let before_hotkeys = settings.hotkeys.clone();
+            let before_chars = settings.general.characters.clone();
+            let before_phrases = settings.assets.phrases.clone();
+            let default = action.default_binding();
+            action.bind(settings, default);
+            settings.sanitize();
+            let changed = before_hotkeys != settings.hotkeys
+                || before_chars != settings.general.characters
+                || before_phrases != settings.assets.phrases;
+            if !changed {
+                false
+            } else {
+                sections.insert(SettingsSections::HOTKEYS);
+                if before_chars != settings.general.characters {
+                    sections.insert(SettingsSections::CORE_CONFIG);
+                }
+                true
+            }
+        }
+        SettingsMsg::SetHistoryDirection(dir) => {
+            let before = settings.history.direction;
+            settings.history.direction = dir;
+            settings.sanitize();
+            settings.history.direction != before
+        }
+        SettingsMsg::SetHistoryVisibleItems(count) => {
+            let before = settings.history.visible_items;
+            settings.history.visible_items = count;
+            settings.sanitize();
+            settings.history.visible_items != before
+        }
+        SettingsMsg::SetHistoryMaxItems(count) => {
+            let before = settings.history.max_items;
+            settings.history.max_items = count;
+            settings.sanitize();
+            if settings.history.max_items == before {
+                false
+            } else {
+                sections.insert(SettingsSections::CORE_CONFIG);
+                true
+            }
+        }
+        SettingsMsg::SetHistoryFadeAfterS(secs) => {
+            let before = settings.history.fade_after_s;
+            settings.history.fade_after_s = secs;
+            settings.sanitize();
+            settings.history.fade_after_s != before
+        }
+        SettingsMsg::ToggleHistoryAvatar => {
+            settings.history.show_avatar = !settings.history.show_avatar;
+            settings.sanitize();
+            true
+        }
+        SettingsMsg::ToggleHistoryName => {
+            settings.history.show_name = !settings.history.show_name;
+            settings.sanitize();
+            true
+        }
+        SettingsMsg::ToggleHistoryTime => {
+            settings.history.show_time = !settings.history.show_time;
+            settings.sanitize();
+            true
+        }
+        SettingsMsg::SetHistoryAvatar(show) => {
+            let before = settings.history.show_avatar;
+            settings.history.show_avatar = show;
+            settings.sanitize();
+            settings.history.show_avatar != before
+        }
+        SettingsMsg::SetHistoryName(show) => {
+            let before = settings.history.show_name;
+            settings.history.show_name = show;
+            settings.sanitize();
+            settings.history.show_name != before
+        }
+        SettingsMsg::SetHistoryTime(show) => {
+            let before = settings.history.show_time;
+            settings.history.show_time = show;
+            settings.sanitize();
+            settings.history.show_time != before
+        }
+        SettingsMsg::SetHistoryChatSeparate(separate) => {
+            let before = settings.history.chat.separate;
+            settings.history.chat.separate = separate;
+            settings.sanitize();
+            if settings.history.chat.separate == before {
+                false
+            } else {
+                sections.insert(SettingsSections::OUTPUT | SettingsSections::CORE_CONFIG);
+                true
+            }
+        }
+        SettingsMsg::SetChatFilterField {
+            target,
+            field,
+            enabled,
+        } => {
+            let f = match target {
+                ChatFilterTarget::History => &mut settings.history.chat.filter,
+                ChatFilterTarget::Panel => &mut settings.integrations.chat.panel,
+            };
+            let slot = match field {
+                ChatFilterField::Text => &mut f.text,
+                ChatFilterField::SuperChat => &mut f.super_chat,
+                ChatFilterField::Gift => &mut f.gift,
+                ChatFilterField::Member => &mut f.member,
+            };
+            if *slot == enabled {
+                false
+            } else {
+                *slot = enabled;
+                settings.sanitize();
+                if target == ChatFilterTarget::Panel {
+                    sections.insert(SettingsSections::INTEGRATIONS);
+                }
+                true
+            }
+        }
+        SettingsMsg::ToggleChatPanelFilterField(field) => {
+            let f = &mut settings.integrations.chat.panel;
+            let slot = match field {
+                ChatFilterField::Text => &mut f.text,
+                ChatFilterField::SuperChat => &mut f.super_chat,
+                ChatFilterField::Gift => &mut f.gift,
+                ChatFilterField::Member => &mut f.member,
+            };
+            *slot = !*slot;
+            settings.sanitize();
+            sections.insert(SettingsSections::INTEGRATIONS);
+            true
+        }
+        SettingsMsg::SetHistoryChatMinGiftCoin(coin) => {
+            let before = settings.history.chat.filter.min_gift_coin;
+            settings.history.chat.filter.min_gift_coin = coin;
+            settings.sanitize();
+            settings.history.chat.filter.min_gift_coin != before
+        }
+        SettingsMsg::SetHistoryShowQuote(show) => {
+            let before = settings.history.show_quote;
+            settings.history.show_quote = show;
+            settings.sanitize();
+            settings.history.show_quote != before
+        }
+        SettingsMsg::SetHistoryArchiveEnabled(enabled) => {
+            let before = settings.history.archive.enabled;
+            settings.history.archive.enabled = enabled;
+            settings.sanitize();
+            settings.history.archive.enabled != before
+        }
+        SettingsMsg::SetHistorySync(sync) => {
+            let before = settings.history.sync;
+            settings.history.sync = sync;
+            settings.sanitize();
+            if settings.history.sync == before {
+                false
+            } else {
+                sections.insert(SettingsSections::CORE_CONFIG);
+                true
+            }
+        }
+        SettingsMsg::SetHistoryHideLatest(hide) => {
+            let before = settings.history.hide_latest;
+            settings.history.hide_latest = hide;
+            settings.sanitize();
+            settings.history.hide_latest != before
+        }
+        SettingsMsg::SetHistoryArchiveChat(chat) => {
+            let before = settings.history.archive.chat;
+            settings.history.archive.chat = chat;
+            settings.sanitize();
+            settings.history.archive.chat != before
+        }
+        SettingsMsg::SetHistoryArchiveKeepDays(days) => {
+            let before = settings.history.archive.keep_days;
+            settings.history.archive.keep_days = days;
+            settings.sanitize();
+            settings.history.archive.keep_days != before
+        }
+        SettingsMsg::SetChatPanelStyle(style) => {
+            let before = settings.integrations.chat.panel_style;
+            settings.integrations.chat.panel_style = style;
+            settings.sanitize();
+            if settings.integrations.chat.panel_style == before {
+                false
+            } else {
+                sections.insert(SettingsSections::INTEGRATIONS);
+                true
+            }
+        }
+        SettingsMsg::SetChatQuoteOnDisplay(quote) => {
+            let before = settings.integrations.chat.quote_on_display;
+            settings.integrations.chat.quote_on_display = quote;
+            settings.sanitize();
+            if settings.integrations.chat.quote_on_display == before {
+                false
+            } else {
+                sections.insert(SettingsSections::INTEGRATIONS);
+                true
+            }
+        }
+        SettingsMsg::SetVoteTitle(title) => {
+            let before = settings.interaction.vote_title.clone();
+            settings.interaction.vote_title = title;
+            settings.sanitize();
+            if settings.interaction.vote_title == before {
+                false
+            } else {
+                sections.insert(SettingsSections::INTERACTION);
+                true
+            }
+        }
+        SettingsMsg::SetVoteOptions(options) => {
+            let before = settings.interaction.vote_options.clone();
+            settings.interaction.vote_options = options;
+            settings.sanitize();
+            if settings.interaction.vote_options == before {
+                false
+            } else {
+                sections.insert(SettingsSections::INTERACTION);
+                true
+            }
+        }
+        SettingsMsg::SetVoteSecs(secs) => {
+            let before = settings.interaction.vote_secs;
+            settings.interaction.vote_secs = secs;
+            settings.sanitize();
+            if settings.interaction.vote_secs == before {
+                false
+            } else {
+                sections.insert(SettingsSections::INTERACTION);
+                true
+            }
+        }
+        SettingsMsg::SetSongsEnabled(enabled) => {
+            let before = settings.interaction.songs_enabled;
+            settings.interaction.songs_enabled = enabled;
+            settings.sanitize();
+            if settings.interaction.songs_enabled == before {
+                false
+            } else {
+                sections.insert(SettingsSections::INTERACTION);
+                true
+            }
+        }
+        SettingsMsg::SetSongKeyword(keyword) => {
+            let before = settings.interaction.song_keyword.clone();
+            settings.interaction.song_keyword = keyword;
+            settings.sanitize();
+            if settings.interaction.song_keyword == before {
+                false
+            } else {
+                sections.insert(SettingsSections::INTERACTION);
+                true
+            }
+        }
+        SettingsMsg::SetSongPerUser(count) => {
+            let before = settings.interaction.song_per_user;
+            settings.interaction.song_per_user = count;
+            settings.sanitize();
+            if settings.interaction.song_per_user == before {
+                false
+            } else {
+                sections.insert(SettingsSections::INTERACTION);
+                true
+            }
+        }
+        SettingsMsg::SetSongCap(cap) => {
+            let before = settings.interaction.song_cap;
+            settings.interaction.song_cap = cap;
+            settings.sanitize();
+            if settings.interaction.song_cap == before {
+                false
+            } else {
+                sections.insert(SettingsSections::INTERACTION);
+                true
+            }
+        }
+        SettingsMsg::SetSongCancelKeyword(keyword) => {
+            let before = settings.interaction.song_cancel_keyword.clone();
+            settings.interaction.song_cancel_keyword = keyword;
+            settings.sanitize();
+            if settings.interaction.song_cancel_keyword == before {
+                false
+            } else {
+                sections.insert(SettingsSections::INTERACTION);
+                true
+            }
+        }
+        SettingsMsg::SetCounterLabel(label) => {
+            let before = settings.interaction.counter_label.clone();
+            settings.interaction.counter_label = label;
+            settings.sanitize();
+            if settings.interaction.counter_label == before {
+                false
+            } else {
+                sections.insert(SettingsSections::INTERACTION);
+                true
+            }
+        }
+        SettingsMsg::SetCounterValue(value) => {
+            let before = settings.interaction.counter_value;
+            settings.interaction.counter_value = value;
+            settings.sanitize();
+            if settings.interaction.counter_value == before {
+                false
+            } else {
+                sections.insert(SettingsSections::INTERACTION);
+                true
+            }
+        }
+        SettingsMsg::ResetCounter => {
+            let before = settings.interaction.counter_value;
+            settings.interaction.counter_value = 0;
+            settings.sanitize();
+            if settings.interaction.counter_value == before {
+                false
+            } else {
+                sections.insert(SettingsSections::INTERACTION);
+                true
+            }
+        }
+        SettingsMsg::BumpCounter(delta) => {
+            let before = settings.interaction.counter_value;
+            settings.interaction.bump_counter(i64::from(delta));
+            settings.sanitize();
+            if settings.interaction.counter_value == before {
+                false
+            } else {
+                sections.insert(SettingsSections::INTERACTION);
+                true
+            }
+        }
+        SettingsMsg::SetKeywords(keywords) => {
+            let before = settings.interaction.keywords.clone();
+            settings.interaction.keywords = keywords;
+            settings.sanitize();
+            if settings.interaction.keywords == before {
+                false
+            } else {
+                sections.insert(SettingsSections::INTERACTION);
+                true
+            }
+        }
+        SettingsMsg::SetCountdownLabel(label) => {
+            let before = settings.interaction.countdown_label.clone();
+            settings.interaction.countdown_label = label;
+            settings.sanitize();
+            if settings.interaction.countdown_label == before {
+                false
+            } else {
+                sections.insert(SettingsSections::INTERACTION);
+                true
+            }
+        }
+        SettingsMsg::SetCountdownSecs(secs) => {
+            let before = settings.interaction.countdown_secs;
+            settings.interaction.countdown_secs = secs;
+            settings.sanitize();
+            if settings.interaction.countdown_secs == before {
+                false
+            } else {
+                sections.insert(SettingsSections::INTERACTION);
+                true
+            }
+        }
+        SettingsMsg::AddTodo(text) => {
+            let trimmed = text.trim();
+            if trimmed.is_empty()
+                || settings.interaction.todos.len() >= nanatype_settings::MAX_TODOS
+            {
+                return None;
+            }
+            settings.interaction.todos.push(nanatype_settings::TodoItem {
+                text: trimmed.to_owned(),
+                done: false,
+            });
+            settings.sanitize();
+            sections.insert(SettingsSections::INTERACTION);
+            true
+        }
+        SettingsMsg::ToggleTodo(index) => {
+            let Some(item) = settings.interaction.todos.get_mut(index) else {
+                return None;
+            };
+            item.done = !item.done;
+            settings.sanitize();
+            sections.insert(SettingsSections::INTERACTION);
+            true
+        }
+        SettingsMsg::RemoveTodo(index) => {
+            if index >= settings.interaction.todos.len() {
+                return None;
+            }
+            settings.interaction.todos.remove(index);
+            settings.sanitize();
+            sections.insert(SettingsSections::INTERACTION);
+            true
+        }
+        SettingsMsg::ClearDoneTodos => {
+            let before = settings.interaction.todos.len();
+            settings.interaction.todos.retain(|t| !t.done);
+            settings.sanitize();
+            if settings.interaction.todos.len() == before {
+                false
+            } else {
+                sections.insert(SettingsSections::INTERACTION);
+                true
+            }
+        }
+        SettingsMsg::SetCaptionSecs(secs) => {
+            let before = settings.interaction.caption_secs;
+            settings.interaction.caption_secs = secs;
+            settings.sanitize();
+            if settings.interaction.caption_secs == before {
+                false
+            } else {
+                sections.insert(SettingsSections::INTERACTION);
+                true
+            }
+        }
+        SettingsMsg::SetChatSourceEnabled { source, enabled } => {
+            let before = settings.integrations.clone();
+            settings.integrations.set_chat_source(source, enabled);
+            settings.sanitize();
+            if settings.integrations == before {
+                false
+            } else {
+                sections.insert(SettingsSections::INTEGRATIONS);
+                true
+            }
+        }
+        SettingsMsg::SetBilibiliSource(source) => {
+            let before = settings.integrations.bilibili.source.clone();
+            settings.integrations.bilibili.source = source;
+            settings.sanitize();
+            if settings.integrations.bilibili.source == before {
+                false
+            } else {
+                sections.insert(SettingsSections::INTEGRATIONS);
+                true
+            }
+        }
+        SettingsMsg::SetCometPort(port) => {
+            let before = settings.integrations.comet.port;
+            settings.integrations.comet.port = port;
+            settings.sanitize();
+            if settings.integrations.comet.port == before {
+                false
+            } else {
+                sections.insert(SettingsSections::INTEGRATIONS);
+                true
+            }
+        }
+        SettingsMsg::SetTwitchChannel(channel) => {
+            let before = settings.integrations.clone();
+            settings.integrations.twitch.enabled = false;
+            settings.integrations.twitch.channel = channel;
+            settings.sanitize();
+            if settings.integrations == before {
+                false
+            } else {
+                sections.insert(SettingsSections::INTEGRATIONS);
+                true
+            }
+        }
+        SettingsMsg::SetTwitchThirdPartyEmotes(enabled) => {
+            let before = settings.integrations.twitch.third_party_emotes;
+            settings.integrations.twitch.third_party_emotes = enabled;
+            settings.sanitize();
+            if settings.integrations.twitch.third_party_emotes == before {
+                false
+            } else {
+                sections.insert(SettingsSections::INTEGRATIONS);
+                true
+            }
+        }
+        SettingsMsg::SetAvatarEnabled { sink, enabled } => {
+            let avatar = match sink {
+                Sink::Vts => &mut settings.integrations.vts,
+                Sink::NanaLive => &mut settings.integrations.nanalive,
+                _ => return None,
+            };
+            let before = avatar.enabled;
+            avatar.enabled = enabled;
+            settings.sanitize();
+            let after = match sink {
+                Sink::Vts => settings.integrations.vts.enabled,
+                Sink::NanaLive => settings.integrations.nanalive.enabled,
+                _ => return None,
+            };
+            if after == before {
+                false
+            } else {
+                sections.insert(SettingsSections::INTEGRATIONS);
+                true
+            }
+        }
+        SettingsMsg::SetAvatarPort { sink, port } => {
+            let avatar = match sink {
+                Sink::Vts => &mut settings.integrations.vts,
+                Sink::NanaLive => &mut settings.integrations.nanalive,
+                _ => return None,
+            };
+            let before = avatar.port;
+            avatar.port = port;
+            settings.sanitize();
+            let after = match sink {
+                Sink::Vts => settings.integrations.vts.port,
+                Sink::NanaLive => settings.integrations.nanalive.port,
+                _ => return None,
+            };
+            if after == before {
+                false
+            } else {
+                sections.insert(SettingsSections::INTEGRATIONS);
+                true
+            }
+        }
+        SettingsMsg::SetAvatarLipSync { sink, enabled } => {
+            let avatar = match sink {
+                Sink::Vts => &mut settings.integrations.vts,
+                Sink::NanaLive => &mut settings.integrations.nanalive,
+                _ => return None,
+            };
+            let before = avatar.lip_sync;
+            avatar.lip_sync = enabled;
+            settings.sanitize();
+            let after = match sink {
+                Sink::Vts => settings.integrations.vts.lip_sync,
+                Sink::NanaLive => settings.integrations.nanalive.lip_sync,
+                _ => return None,
+            };
+            if after == before {
+                false
+            } else {
+                sections.insert(SettingsSections::INTEGRATIONS);
+                true
+            }
+        }
+        SettingsMsg::SetAvatarMouthParam { sink, param } => {
+            let avatar = match sink {
+                Sink::Vts => &mut settings.integrations.vts,
+                Sink::NanaLive => &mut settings.integrations.nanalive,
+                _ => return None,
+            };
+            let before = avatar.mouth_param.clone();
+            avatar.mouth_param = param;
+            settings.sanitize();
+            let after = match sink {
+                Sink::Vts => &settings.integrations.vts.mouth_param,
+                Sink::NanaLive => &settings.integrations.nanalive.mouth_param,
+                _ => return None,
+            };
+            if *after == before {
+                false
+            } else {
+                sections.insert(SettingsSections::INTEGRATIONS);
+                true
+            }
+        }
+        SettingsMsg::SetAvatarMouthAmp { sink, amp } => {
+            let avatar = match sink {
+                Sink::Vts => &mut settings.integrations.vts,
+                Sink::NanaLive => &mut settings.integrations.nanalive,
+                _ => return None,
+            };
+            let before = avatar.mouth_amp;
+            avatar.mouth_amp = amp;
+            settings.sanitize();
+            let after = match sink {
+                Sink::Vts => settings.integrations.vts.mouth_amp,
+                Sink::NanaLive => settings.integrations.nanalive.mouth_amp,
+                _ => return None,
+            };
+            if after == before {
+                false
+            } else {
+                sections.insert(SettingsSections::INTEGRATIONS);
+                true
+            }
+        }
+        SettingsMsg::SetAvatarResetExpressions { sink, reset } => {
+            let avatar = match sink {
+                Sink::Vts => &mut settings.integrations.vts,
+                Sink::NanaLive => &mut settings.integrations.nanalive,
+                _ => return None,
+            };
+            let before = avatar.reset_expressions;
+            avatar.reset_expressions = reset;
+            settings.sanitize();
+            let after = match sink {
+                Sink::Vts => settings.integrations.vts.reset_expressions,
+                Sink::NanaLive => settings.integrations.nanalive.reset_expressions,
+                _ => return None,
+            };
+            if after == before {
+                false
+            } else {
+                sections.insert(SettingsSections::INTEGRATIONS);
+                true
+            }
+        }
+        SettingsMsg::SetAvatarExpressionMap {
+            sink,
+            key,
+            hotkey_id,
+        } => {
+            let avatar = match sink {
+                Sink::Vts => &mut settings.integrations.vts,
+                Sink::NanaLive => &mut settings.integrations.nanalive,
+                _ => return None,
+            };
+            let before = avatar.expressions.clone();
+            if hotkey_id.is_empty() {
+                avatar.expressions.remove(&key);
+            } else {
+                avatar.expressions.insert(key, hotkey_id);
+            }
+            settings.sanitize();
+            let after = match sink {
+                Sink::Vts => &settings.integrations.vts.expressions,
+                Sink::NanaLive => &settings.integrations.nanalive.expressions,
+                _ => return None,
+            };
+            if *after == before {
+                false
+            } else {
+                sections.insert(SettingsSections::INTEGRATIONS);
+                true
+            }
+        }
+        SettingsMsg::SetOscEnabled(enabled) => {
+            let before = settings.integrations.osc.enabled;
+            settings.integrations.osc.enabled = enabled;
+            settings.sanitize();
+            if settings.integrations.osc.enabled == before {
+                false
+            } else {
+                sections.insert(SettingsSections::INTEGRATIONS);
+                true
+            }
+        }
+        SettingsMsg::SetOscHost(host) => {
+            let before = settings.integrations.osc.host.clone();
+            settings.integrations.osc.host = host;
+            settings.sanitize();
+            if settings.integrations.osc.host == before {
+                false
+            } else {
+                sections.insert(SettingsSections::INTEGRATIONS);
+                true
+            }
+        }
+        SettingsMsg::SetOscPort(port) => {
+            let before = settings.integrations.osc.port;
+            settings.integrations.osc.port = port;
+            settings.sanitize();
+            if settings.integrations.osc.port == before {
+                false
+            } else {
+                sections.insert(SettingsSections::INTEGRATIONS);
+                true
+            }
+        }
+        SettingsMsg::SetOscPrefix(prefix) => {
+            let before = settings.integrations.osc.prefix.clone();
+            settings.integrations.osc.prefix = prefix;
+            settings.sanitize();
+            if settings.integrations.osc.prefix == before {
+                false
+            } else {
+                sections.insert(SettingsSections::INTEGRATIONS);
+                true
+            }
+        }
+        SettingsMsg::SetWebsocketEnabled(enabled) => {
+            let before = settings.integrations.websocket.enabled;
+            settings.integrations.websocket.enabled = enabled;
+            settings.sanitize();
+            if settings.integrations.websocket.enabled == before {
+                false
+            } else {
+                sections.insert(SettingsSections::INTEGRATIONS);
+                true
+            }
+        }
+        SettingsMsg::SetWebsocketPort(port) => {
+            if port < 1024 {
+                return None;
+            }
+            let before = settings.integrations.websocket.port;
+            settings.integrations.websocket.port = port;
+            settings.sanitize();
+            if settings.integrations.websocket.port == before {
+                false
+            } else {
+                sections.insert(SettingsSections::INTEGRATIONS);
+                true
+            }
+        }
+        SettingsMsg::SetSpeechMode(mode) => {
+            let before = settings.speech.mode;
+            settings.speech.mode = mode;
+            settings.sanitize();
+            if settings.speech.mode == before {
+                false
+            } else {
+                sections.insert(SettingsSections::SPEECH);
+                true
+            }
+        }
+        SettingsMsg::SetSpeechSilenceSeconds(secs) => {
+            let before = settings.speech.silence_seconds;
+            settings.speech.silence_seconds = secs;
+            settings.sanitize();
+            if settings.speech.silence_seconds == before {
+                false
+            } else {
+                sections.insert(SettingsSections::SPEECH);
+                true
+            }
+        }
+        SettingsMsg::SetSpeechBackend(backend) => {
+            let before = settings.speech.clone();
+            settings.speech.backend = backend;
+            if settings.speech.backend == SpeechBackend::System
+                && settings.speech.language.as_deref() == Some("auto")
+            {
+                settings.speech.language = None;
+            }
+            settings.sanitize();
+            if settings.speech == before {
+                false
+            } else {
+                sections.insert(SettingsSections::SPEECH);
+                true
+            }
+        }
+        SettingsMsg::SetSpeechPreset(preset) => {
+            let before = settings.speech.preset;
+            settings.speech.preset = preset;
+            settings.sanitize();
+            if settings.speech.preset == before {
+                false
+            } else {
+                sections.insert(SettingsSections::SPEECH);
+                true
+            }
+        }
+        SettingsMsg::SetSpeechDownloadSource(source) => {
+            let before = settings.speech.download_source;
+            settings.speech.download_source = source;
+            settings.sanitize();
+            if settings.speech.download_source == before {
+                false
+            } else {
+                sections.insert(SettingsSections::SPEECH);
+                true
+            }
+        }
+        SettingsMsg::SetSpeechDownloadProxy(proxy) => {
+            let before = settings.speech.download_proxy.clone();
+            settings.speech.download_proxy = proxy;
+            settings.sanitize();
+            if settings.speech.download_proxy == before {
+                false
+            } else {
+                sections.insert(SettingsSections::SPEECH);
+                true
+            }
+        }
+        SettingsMsg::SetSpeechDevice(device) => {
+            let before = settings.speech.device.clone();
+            settings.speech.device = device;
+            settings.sanitize();
+            if settings.speech.device == before {
+                false
+            } else {
+                sections.insert(SettingsSections::SPEECH);
+                true
+            }
+        }
+        SettingsMsg::SetSpeechLanguage(lang) => {
+            let before = settings.speech.language.clone();
+            settings.speech.language = lang;
+            settings.sanitize();
+            if settings.speech.language == before {
+                false
+            } else {
+                sections.insert(SettingsSections::SPEECH);
+                true
+            }
+        }
+        SettingsMsg::SetSpeechStyleEnabled(enabled) => {
+            let before = settings.speech.style.enabled;
+            settings.speech.style.enabled = enabled;
+            settings.sanitize();
+            if settings.speech.style.enabled == before {
+                false
+            } else {
+                sections.insert(SettingsSections::SPEECH);
+                true
+            }
+        }
+        SettingsMsg::SetSpeechStyleLearnFromEdits(learn) => {
+            let before = settings.speech.style.learn_from_edits;
+            settings.speech.style.learn_from_edits = learn;
+            settings.sanitize();
+            if settings.speech.style.learn_from_edits == before {
+                false
+            } else {
+                sections.insert(SettingsSections::SPEECH);
+                true
+            }
+        }
+        SettingsMsg::SetSpeechStyleLearnFromText(learn) => {
+            let before = settings.speech.style.learn_from_text;
+            settings.speech.style.learn_from_text = learn;
+            settings.sanitize();
+            if settings.speech.style.learn_from_text == before {
+                false
+            } else {
+                sections.insert(SettingsSections::SPEECH);
+                true
+            }
+        }
+        SettingsMsg::SetSpeechStyleMaxVocabSize(max_vocab) => {
+            let before = settings.speech.style.max_vocab_size;
+            settings.speech.style.max_vocab_size = max_vocab;
+            settings.sanitize();
+            if settings.speech.style.max_vocab_size == before {
+                false
+            } else {
+                sections.insert(SettingsSections::SPEECH | SettingsSections::SPEECH_STYLE_LIMITS);
+                true
+            }
+        }
+        SettingsMsg::SetSpeechStyleCleanFillers(clean) => {
+            let before = settings.speech.style.clean_fillers;
+            settings.speech.style.clean_fillers = clean;
+            settings.sanitize();
+            if settings.speech.style.clean_fillers == before {
+                false
+            } else {
+                sections.insert(SettingsSections::SPEECH);
+                true
+            }
+        }
+        SettingsMsg::SetSpeechStyleStripTrailingPeriod(strip) => {
+            let before = settings.speech.style.strip_trailing_period;
+            settings.speech.style.strip_trailing_period = strip;
+            settings.sanitize();
+            if settings.speech.style.strip_trailing_period == before {
+                false
+            } else {
+                sections.insert(SettingsSections::SPEECH);
+                true
+            }
+        }
+        SettingsMsg::AddSpeechHotwords(text) => {
+            let before = settings.speech.style.custom_hotwords.clone();
+            for word in crate::ui::settings::controls::split_terms(&text) {
+                let w: String = word.chars().take(64).collect();
+                if !w.is_empty() && !settings.speech.style.custom_hotwords.contains(&w) {
+                    settings.speech.style.custom_hotwords.push(w);
+                }
+            }
+            if settings.speech.style.custom_hotwords.len() > nanatype_settings::MAX_SPEECH_HOTWORDS
+            {
+                settings
+                    .speech
+                    .style
+                    .custom_hotwords
+                    .truncate(nanatype_settings::MAX_SPEECH_HOTWORDS);
+            }
+            settings.sanitize();
+            if settings.speech.style.custom_hotwords == before {
+                false
+            } else {
+                sections.insert(SettingsSections::SPEECH);
+                true
+            }
+        }
+        SettingsMsg::RemoveSpeechHotword(word) => {
+            let before = settings.speech.style.custom_hotwords.clone();
+            settings.speech.style.custom_hotwords.retain(|w| w != &word);
+            settings.sanitize();
+            if settings.speech.style.custom_hotwords == before {
+                false
+            } else {
+                sections.insert(SettingsSections::SPEECH);
+                true
+            }
+        }
+        SettingsMsg::SetTtsEnabled(enabled) => {
+            let before = settings.tts.enabled;
+            settings.tts.enabled = enabled;
+            settings.sanitize();
+            if settings.tts.enabled == before {
+                false
+            } else {
+                if before && !settings.tts.enabled {
+                    sections.insert(SettingsSections::TTS_OFF);
+                }
+                true
+            }
+        }
+        SettingsMsg::SetTtsVoice(voice) => {
+            let before = settings.tts.voice.clone();
+            settings.tts.voice = voice;
+            settings.sanitize();
+            settings.tts.voice != before
+        }
+        SettingsMsg::SetTtsRate(rate) => {
+            let before = settings.tts.rate;
+            settings.tts.rate = rate;
+            settings.sanitize();
+            settings.tts.rate != before
+        }
+        SettingsMsg::SetTtsVolume(volume) => {
+            let before = settings.tts.volume;
+            settings.tts.volume = volume;
+            settings.sanitize();
+            settings.tts.volume != before
+        }
+        SettingsMsg::SetTtsChat(chat) => {
+            let before = settings.tts.chat;
+            settings.tts.chat = chat;
+            settings.sanitize();
+            settings.tts.chat != before
+        }
+        SettingsMsg::SetTtsPaceTyping(pace) => {
+            let before = settings.tts.pace_typing;
+            settings.tts.pace_typing = pace;
+            settings.sanitize();
+            settings.tts.pace_typing != before
+        }
+        SettingsMsg::SetLyricsLocalDir(dir) => {
+            let before = settings.lyrics.local_dir.clone();
+            settings.lyrics.local_dir = dir;
+            settings.sanitize();
+            if settings.lyrics.local_dir == before {
+                false
+            } else {
+                sections.insert(SettingsSections::LYRICS);
+                true
+            }
+        }
+        SettingsMsg::SetLyricsProviderEnabled { provider, enabled } => {
+            let before = settings.lyrics.providers.clone();
+            if enabled {
+                if !settings.lyrics.providers.contains(&provider) {
+                    settings.lyrics.providers.push(provider);
+                }
+            } else {
+                settings.lyrics.providers.retain(|p| *p != provider);
+            }
+            settings.sanitize();
+            if settings.lyrics.providers == before {
+                false
+            } else {
+                sections.insert(SettingsSections::LYRICS);
+                true
+            }
+        }
+        SettingsMsg::MoveLyricsProvider { provider, delta } => {
+            let before = settings.lyrics.providers.clone();
+            if let Some(pos) = settings
+                .lyrics
+                .providers
+                .iter()
+                .position(|p| *p == provider)
+            {
+                if delta < 0 && pos > 0 {
+                    settings.lyrics.providers.swap(pos - 1, pos);
+                } else if delta > 0 && pos + 1 < settings.lyrics.providers.len() {
+                    settings.lyrics.providers.swap(pos, pos + 1);
+                }
+            }
+            settings.sanitize();
+            if settings.lyrics.providers == before {
+                false
+            } else {
+                sections.insert(SettingsSections::LYRICS);
+                true
+            }
+        }
+        SettingsMsg::AddLyricsBlockedApp {
+            app_id,
+            clear_pinned_if_match,
+        } => {
+            let before = settings.lyrics.clone();
+            if !settings
+                .lyrics
+                .blocked_apps
+                .iter()
+                .any(|b| b.eq_ignore_ascii_case(&app_id))
+            {
+                settings.lyrics.blocked_apps.push(app_id.clone());
+            }
+            if clear_pinned_if_match
+                && settings
+                    .lyrics
+                    .pinned_app
+                    .as_deref()
+                    .is_some_and(|p| p.eq_ignore_ascii_case(&app_id))
+            {
+                settings.lyrics.pinned_app = None;
+            }
+            settings.sanitize();
+            if settings.lyrics == before {
+                false
+            } else {
+                sections.insert(SettingsSections::LYRICS);
+                true
+            }
+        }
+        SettingsMsg::RemoveLyricsBlockedApp(app_id) => {
+            let before = settings.lyrics.blocked_apps.clone();
+            settings
+                .lyrics
+                .blocked_apps
+                .retain(|item| !item.eq_ignore_ascii_case(&app_id));
+            settings.sanitize();
+            if settings.lyrics.blocked_apps == before {
+                false
+            } else {
+                sections.insert(SettingsSections::LYRICS);
+                true
+            }
+        }
+        SettingsMsg::SetLyricsSingleLine(mode) => {
+            let before = settings.lyrics.single_line;
+            settings.lyrics.single_line = mode;
+            settings.sanitize();
+            if settings.lyrics.single_line == before {
+                false
+            } else {
+                sections.insert(SettingsSections::LYRICS | SettingsSections::LYRICS_SKIN);
+                true
+            }
+        }
+        SettingsMsg::SetLyricsShowNameplate(show) => {
+            let before = settings.lyrics.show_nameplate;
+            settings.lyrics.show_nameplate = show;
+            settings.sanitize();
+            if settings.lyrics.show_nameplate == before {
+                false
+            } else {
+                sections.insert(SettingsSections::LYRICS);
+                true
+            }
+        }
+        SettingsMsg::SetLyricsSecondaryLine(line) => {
+            let before = settings.lyrics.secondary_line;
+            settings.lyrics.secondary_line = line;
+            settings.sanitize();
+            if settings.lyrics.secondary_line == before {
+                false
+            } else {
+                sections.insert(SettingsSections::LYRICS);
+                true
+            }
+        }
+        SettingsMsg::SetLyricsRevealMode(mode) => {
+            let before = settings.lyrics.reveal_mode;
+            settings.lyrics.reveal_mode = mode;
+            settings.sanitize();
+            if settings.lyrics.reveal_mode == before {
+                false
+            } else {
+                sections.insert(SettingsSections::LYRICS);
+                true
+            }
+        }
+        SettingsMsg::SetLyricsPauseHideSecs(secs) => {
+            let before = settings.lyrics.pause_hide_secs;
+            settings.lyrics.pause_hide_secs = secs;
+            settings.sanitize();
+            if settings.lyrics.pause_hide_secs == before {
+                false
+            } else {
+                sections.insert(SettingsSections::LYRICS);
+                true
+            }
+        }
+        SettingsMsg::SetLyricsNoLyrics(behavior) => {
+            let before = settings.lyrics.no_lyrics;
+            settings.lyrics.no_lyrics = behavior;
+            settings.sanitize();
+            if settings.lyrics.no_lyrics == before {
+                false
+            } else {
+                sections.insert(SettingsSections::LYRICS);
+                true
+            }
+        }
+        SettingsMsg::SetLyricsInterlude(behavior) => {
+            let before = settings.lyrics.interlude;
+            settings.lyrics.interlude = behavior;
+            settings.sanitize();
+            if settings.lyrics.interlude == before {
+                false
+            } else {
+                sections.insert(SettingsSections::LYRICS);
+                true
+            }
+        }
+        SettingsMsg::SetLyricsInterludeGapMs(ms) => {
+            let before = settings.lyrics.interlude_gap_ms;
+            settings.lyrics.interlude_gap_ms = ms;
+            settings.sanitize();
+            if settings.lyrics.interlude_gap_ms == before {
+                false
+            } else {
+                sections.insert(SettingsSections::LYRICS);
+                true
+            }
+        }
+        SettingsMsg::SetLyricsFilterBrowsers(filter) => {
+            let before = settings.lyrics.filter_browsers;
+            settings.lyrics.filter_browsers = filter;
+            settings.sanitize();
+            if settings.lyrics.filter_browsers == before {
+                false
+            } else {
+                sections.insert(SettingsSections::LYRICS);
+                true
+            }
+        }
+        SettingsMsg::SetLyricsPinnedApp(app) => {
+            let before = settings.lyrics.pinned_app.clone();
+            settings.lyrics.pinned_app = app;
+            settings.sanitize();
+            if settings.lyrics.pinned_app == before {
+                false
+            } else {
+                sections.insert(SettingsSections::LYRICS);
+                true
+            }
+        }
+    };
+    changed.then_some(sections)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::App;
-    use nanatype_settings::Settings;
+    use super::{App, mutate_settings};
+    use crate::app::shell::SettingsSections;
+    use crate::msg::SettingsMsg;
+    use crate::windows::{OverlayId, WindowKind};
+    use nanatype_settings::{CloseAction, Lock, SceneOverlayConfig, Settings};
 
     #[test]
     fn tray_hint_claims_only_once() {
@@ -2076,5 +4796,474 @@ mod tests {
         assert!(App::claim_first_tray_hint(&mut settings));
         assert!(settings.general.tray_hint_shown);
         assert!(!App::claim_first_tray_hint(&mut settings));
+    }
+
+    #[test]
+    fn mutate_settings_matches_diff_sections_for_every_variant() {
+        let mut base = Settings::default();
+        base.general.characters.push(Default::default());
+        base.overlays.custom.push(SceneOverlayConfig {
+            id: "scene-1".into(),
+            ..Default::default()
+        });
+        base.overlays.display.size = Some([800.0, 200.0]);
+        base.overlays.lyrics.visible = true;
+        base.general.onboarding_done = true;
+        base.general.onboarding_step = 2;
+        let sticker_dir = tempfile::tempdir().unwrap();
+
+        let cases = vec![
+            SettingsMsg::CycleCharacter(1),
+            SettingsMsg::SelectCharacter(1),
+            SettingsMsg::SetCharacterAvatar {
+                index: 0,
+                path: "a.png".into(),
+            },
+            SettingsMsg::ToggleInputMode,
+            SettingsMsg::SetCloseAction(CloseAction::Quit),
+            SettingsMsg::RestartOnboarding,
+            SettingsMsg::ClaimFirstTrayHint,
+            SettingsMsg::SetActiveProfile(Some("p1".into())),
+            SettingsMsg::SetProfileHotkeys(vec![nanatype_settings::ProfileHotkey {
+                id: "p1".into(),
+                name: "One".into(),
+                hotkey: None,
+            }]),
+            SettingsMsg::ToggleAllOverlays,
+            SettingsMsg::ToggleOverlaysLock,
+            SettingsMsg::ToggleOverlayVisible(WindowKind::Danmaku),
+            SettingsMsg::ToggleOverlayVisible(WindowKind::Lyrics),
+            SettingsMsg::SetOverlayVisible {
+                target: OverlayId::Custom("scene-1".into()),
+                visible: true,
+            },
+            SettingsMsg::ToggleOverlayVerticalText(OverlayId::Display),
+            SettingsMsg::ToggleOverlayVerticalText(OverlayId::Custom("scene-1".into())),
+            SettingsMsg::ToggleOverlayOnTop(OverlayId::Custom("scene-1".into())),
+            SettingsMsg::SetOverlayLock {
+                target: OverlayId::Display,
+                lock: Lock::Locked,
+            },
+            SettingsMsg::SetOverlaySkin {
+                target: OverlayId::Display,
+                skin_id: "nanatype.night".into(),
+            },
+            SettingsMsg::SetOverlaySkin {
+                target: OverlayId::Custom("scene-1".into()),
+                skin_id: "nanatype.night".into(),
+            },
+            SettingsMsg::SetOverlaySize {
+                target: OverlayId::Display,
+                size: Some([600.0, 220.0]),
+            },
+            SettingsMsg::SetOverlaySize {
+                target: OverlayId::Custom("scene-1".into()),
+                size: Some([500.0, 180.0]),
+            },
+            SettingsMsg::ClearFloatingOverlaySizes,
+            SettingsMsg::SetSkin("nanatype.night".into()),
+            SettingsMsg::SetSoundPack(Some(nanatype_settings::BUILTIN_SOUND_PACK_BUBBLE.into())),
+            SettingsMsg::AddStickerFolders(vec![sticker_dir.path().to_path_buf()]),
+            SettingsMsg::SetLyricsLocalDir(Some("lyrics".into())),
+            SettingsMsg::ToggleHistoryAvatar,
+            SettingsMsg::ToggleHistoryName,
+            SettingsMsg::ToggleHistoryTime,
+            SettingsMsg::BumpCounter(1),
+            SettingsMsg::AddCharacter,
+            SettingsMsg::MoveCharacter { index: 0, delta: 1 },
+            SettingsMsg::RemoveCharacter(1),
+            SettingsMsg::SetCharacterName {
+                index: 0,
+                name: "Miku".into(),
+            },
+            SettingsMsg::SetActiveCharacterName("Rin".into()),
+            SettingsMsg::SetCharacterColor {
+                index: 0,
+                color: Some(nanatype_model::Rgba8::rgb(10, 20, 30)),
+            },
+            SettingsMsg::SetCharacterVoice {
+                index: 0,
+                voice: Some("voice-1".into()),
+            },
+            SettingsMsg::SetInputMode(nanatype_settings::InputMode::Mirror),
+            SettingsMsg::SetInputPresence(nanatype_settings::InputPresence::Summon),
+            SettingsMsg::SetInputOpacity(0.8),
+            SettingsMsg::SetInputEdgeSnap(!base.general.input_edge_snap),
+            SettingsMsg::SetQuickOpacity(0.75),
+            SettingsMsg::SetLocale(Some("en-US".into())),
+            SettingsMsg::SetChromeMode(nanatype_settings::ChromeMode::Dark),
+            SettingsMsg::SetChromeAccent(nanatype_settings::ChromeAccent::Pink),
+            SettingsMsg::SetContrastMode(nanatype_settings::ContrastMode::On),
+            SettingsMsg::SetUiScaleFollowsSystem(!base.accessibility.ui_scale_follows_system),
+            SettingsMsg::SetUiScale(125),
+            SettingsMsg::SetCheckUpdates(!base.general.check_updates),
+            SettingsMsg::SetUpdateProxy("https://mirror.example/".into()),
+            SettingsMsg::SetDiagnosticsVerbose(!base.diagnostics.verbose),
+            SettingsMsg::SetOnboardingStep(1),
+            SettingsMsg::CompleteOnboarding,
+            SettingsMsg::SetOverlaysLockAll(true),
+            SettingsMsg::SetOverlayVerticalText {
+                target: OverlayId::Custom("scene-1".into()),
+                vertical: true,
+            },
+            SettingsMsg::SetOverlayVerticalNameSide {
+                target: OverlayId::Display,
+                side: nanatype_settings::NameSide::Left,
+            },
+            SettingsMsg::SetOverlayOnTop {
+                target: OverlayId::Custom("scene-1".into()),
+                on_top: false,
+            },
+            SettingsMsg::SetOverlayForceUniversal {
+                target: OverlayId::Custom("scene-1".into()),
+                force: true,
+            },
+            SettingsMsg::SetOverlayBackground {
+                target: OverlayId::Custom("scene-1".into()),
+                background: nanatype_settings::CaptureBackground::Chroma {
+                    color: nanatype_model::Rgba8::rgb(0, 255, 0),
+                },
+            },
+            SettingsMsg::SetOverlayChromaColor {
+                target: OverlayId::Display,
+                color: nanatype_model::Rgba8::rgb(0, 0, 255),
+            },
+            SettingsMsg::SetOverlaySkinOverride {
+                target: OverlayId::Lyrics,
+                skin: Some("nanatype.night".into()),
+            },
+            SettingsMsg::SetOverlaySkinOverride {
+                target: OverlayId::Custom("scene-1".into()),
+                skin: Some("nanatype.night".into()),
+            },
+            SettingsMsg::SetOverlayTemplate {
+                target: OverlayId::Lyrics,
+                template: Some(nanatype_theme::TEMPLATE_LYRICS.into()),
+            },
+            SettingsMsg::SetOverlayTemplate {
+                target: OverlayId::Custom("scene-1".into()),
+                template: Some(nanatype_theme::TEMPLATE_CLOCK.into()),
+            },
+            SettingsMsg::SetInputVisible(!base.overlays.input.visible),
+            SettingsMsg::SetInputAlwaysOnTop(!base.overlays.input.always_on_top),
+            SettingsMsg::ToggleInputAlwaysOnTop,
+            SettingsMsg::SetDanmakuSeparateAndVisible(true),
+            SettingsMsg::AddCustomOverlay {
+                template: nanatype_theme::TEMPLATE_NOW_PLAYING.into(),
+            },
+            SettingsMsg::RemoveCustomOverlay("scene-1".into()),
+            SettingsMsg::SetOutputEnabled {
+                target: OverlayId::Display,
+                enabled: true,
+            },
+            SettingsMsg::SetOutputStraightAlpha {
+                target: OverlayId::Display,
+                straight_alpha: !base.output.display.straight_alpha,
+            },
+            SettingsMsg::SetOutputSize {
+                target: OverlayId::Display,
+                size: Some([1280, 720]),
+            },
+            SettingsMsg::AdjustOutputSizeSide {
+                target: OverlayId::Display,
+                axis: 0,
+                value: 1600.0,
+            },
+            SettingsMsg::SetOutputObsSource {
+                target: OverlayId::Display,
+                source: "NanaDisplay".into(),
+            },
+            SettingsMsg::SetObsEnabled(!base.output.obs.enabled),
+            SettingsMsg::SetObsHost("127.0.0.2".into()),
+            SettingsMsg::SetObsPort(4466),
+            SettingsMsg::SetObsCaptions(!base.output.obs.captions),
+            SettingsMsg::AddObsSceneProfile {
+                scene: "Main".into(),
+                profile: "p1".into(),
+            },
+            SettingsMsg::SetPerformanceGpuAdapter(Some("GPU0".into())),
+            SettingsMsg::SetPerformanceGpuHigh(!base.performance.gpu_high),
+            SettingsMsg::SetPerformanceCpuHigh(!base.performance.cpu_high),
+            SettingsMsg::SetPerformanceCpuPerformanceCores(
+                !base.performance.cpu_performance_cores,
+            ),
+            SettingsMsg::SetSkinSingleLine(!base.skin.single_line),
+            SettingsMsg::SetSkinOverrideNameColor(Some(nanatype_model::Rgba8::rgb(1, 2, 3))),
+            SettingsMsg::SetSkinOverrideBoxColor(Some(nanatype_model::Rgba8::rgb(4, 5, 6))),
+            SettingsMsg::SetSkinOverrideAccent(Some(nanatype_model::Rgba8::rgb(7, 8, 9))),
+            SettingsMsg::SetSkinOverrideOverflow(Some(nanatype_model::Overflow::Scroll)),
+            SettingsMsg::SetSkinOverrideOverflowAutoMs(Some(2500)),
+            SettingsMsg::SetSkinAdvancedEffects(!base.skin.advanced_effects),
+            SettingsMsg::SetSkinMotion(!base.skin.motion),
+            SettingsMsg::SetSkinFrameRate(60),
+            SettingsMsg::SetSkinHotReload(!base.skin.hot_reload),
+            SettingsMsg::SetPlaybackTyping(!base.playback.typing),
+            SettingsMsg::SetPlaybackSpeedScale(1.5),
+            SettingsMsg::SetPlaybackPunctuationPauses(!base.playback.punctuation_pauses),
+            SettingsMsg::SetPlaybackEntrance(Some(nanatype_model::EntranceKind::Pop)),
+            SettingsMsg::SetPlaybackAfterKind(crate::msg::PlaybackAfterKind::Clear),
+            SettingsMsg::SetPlaybackAutoAdvanceMs(Some(1500)),
+            SettingsMsg::SetPlaybackQueue(nanatype_playback::QueuePolicy::Queue),
+            SettingsMsg::SetPlaybackReducedMotion(!base.playback.reduced_motion),
+            SettingsMsg::SetPlaybackMirrorStaggerMs(25),
+            SettingsMsg::SetSoundMaster(0.5),
+            SettingsMsg::SetSoundDevice(Some("Speakers".into())),
+            SettingsMsg::SetSoundEffectsVolume(0.4),
+            SettingsMsg::SetSoundTyping(!base.sound.typing),
+            SettingsMsg::SetSoundTypingVolume(0.4),
+            SettingsMsg::SetSoundKeystroke(!base.sound.keystroke),
+            SettingsMsg::SetSoundKeystrokeVolume(0.4),
+            SettingsMsg::SetSoundPreventOverlap(!base.sound.prevent_overlap),
+            SettingsMsg::SetStickerScale(1.5),
+            SettingsMsg::AddQuickPhrase,
+            SettingsMsg::SetTelegramApiId(12345),
+            SettingsMsg::SetTelegramProxy("socks5://127.0.0.1:7890".into()),
+            SettingsMsg::SetTextMatchAlert(!base.text_match.alert),
+            SettingsMsg::SetTextMatchSkipSymbols(!base.text_match.skip_symbols),
+            SettingsMsg::AddAlertWords("foo,bar".into()),
+            SettingsMsg::ClearHotkey(crate::msg::Shortcut::Global(
+                crate::msg::GlobalAction::Summon,
+            )),
+            SettingsMsg::SetHistoryDirection(nanatype_settings::HistoryDirection::BottomToTop),
+            SettingsMsg::SetHistoryVisibleItems(12),
+            SettingsMsg::SetHistoryMaxItems(120),
+            SettingsMsg::SetHistoryFadeAfterS(Some(45)),
+            SettingsMsg::SetHistoryChatSeparate(!base.history.chat.separate),
+            SettingsMsg::SetChatFilterField {
+                target: crate::msg::ChatFilterTarget::Panel,
+                field: crate::msg::ChatFilterField::Gift,
+                enabled: !base.integrations.chat.panel.gift,
+            },
+            SettingsMsg::ToggleChatPanelFilterField(crate::msg::ChatFilterField::Text),
+            SettingsMsg::SetHistoryChatMinGiftCoin(5000),
+            SettingsMsg::SetHistoryShowQuote(!base.history.show_quote),
+            SettingsMsg::SetHistoryArchiveEnabled(!base.history.archive.enabled),
+            SettingsMsg::SetHistorySync(nanatype_settings::HistorySync::OnSubmit),
+            SettingsMsg::SetHistoryHideLatest(nanatype_settings::HideLatest::Always),
+            SettingsMsg::SetHistoryArchiveChat(!base.history.archive.chat),
+            SettingsMsg::SetHistoryArchiveKeepDays(60),
+            SettingsMsg::SetChatPanelStyle(nanatype_settings::ChatPanelStyle::History),
+            SettingsMsg::SetChatQuoteOnDisplay(!base.integrations.chat.quote_on_display),
+            SettingsMsg::SetVoteTitle("Vote?".into()),
+            SettingsMsg::SetVoteOptions("A\nB".into()),
+            SettingsMsg::SetVoteSecs(base.interaction.vote_secs + 10),
+            SettingsMsg::SetSongsEnabled(!base.interaction.songs_enabled),
+            SettingsMsg::SetSongKeyword("!song".into()),
+            SettingsMsg::SetSongPerUser(base.interaction.song_per_user + 1),
+            SettingsMsg::SetSongCap(base.interaction.song_cap + 5),
+            SettingsMsg::SetSongCancelKeyword("!cancel".into()),
+            SettingsMsg::SetCounterLabel("Deaths".into()),
+            SettingsMsg::SetCounterValue(42),
+            SettingsMsg::SetKeywords("gg,lol".into()),
+            SettingsMsg::SetCountdownLabel("Timer".into()),
+            SettingsMsg::SetCountdownSecs(base.interaction.countdown_secs + 30),
+            SettingsMsg::AddTodo("First task".into()),
+            SettingsMsg::SetCaptionSecs(base.interaction.caption_secs + 2),
+            SettingsMsg::SetChatSourceEnabled {
+                source: nanatype_settings::ChatSource::Twitch,
+                enabled: true,
+            },
+            SettingsMsg::SetBilibiliSource(nanatype_settings::BilibiliSource::Comet),
+            SettingsMsg::SetCometPort(base.integrations.comet.port + 1),
+            SettingsMsg::SetTwitchChannel("streamer".into()),
+            SettingsMsg::SetTwitchThirdPartyEmotes(!base.integrations.twitch.third_party_emotes),
+            SettingsMsg::SetAvatarEnabled {
+                sink: nanatype_bridge::Sink::Vts,
+                enabled: true,
+            },
+            SettingsMsg::SetAvatarPort {
+                sink: nanatype_bridge::Sink::Vts,
+                port: 8002,
+            },
+            SettingsMsg::SetAvatarLipSync {
+                sink: nanatype_bridge::Sink::Vts,
+                enabled: !base.integrations.vts.lip_sync,
+            },
+            SettingsMsg::SetAvatarMouthParam {
+                sink: nanatype_bridge::Sink::Vts,
+                param: "MouthY".into(),
+            },
+            SettingsMsg::SetAvatarMouthAmp {
+                sink: nanatype_bridge::Sink::Vts,
+                amp: 0.7,
+            },
+            SettingsMsg::SetAvatarResetExpressions {
+                sink: nanatype_bridge::Sink::Vts,
+                reset: nanatype_model::VtsReset::Off,
+            },
+            SettingsMsg::SetAvatarExpressionMap {
+                sink: nanatype_bridge::Sink::Vts,
+                key: "smile".into(),
+                hotkey_id: "hk1".into(),
+            },
+            SettingsMsg::SetOscEnabled(!base.integrations.osc.enabled),
+            SettingsMsg::SetOscHost("127.0.0.2".into()),
+            SettingsMsg::SetOscPort(9001),
+            SettingsMsg::SetOscPrefix("/test".into()),
+            SettingsMsg::SetWebsocketEnabled(!base.integrations.websocket.enabled),
+            SettingsMsg::SetWebsocketPort(9100),
+            SettingsMsg::SetSpeechMode(nanatype_settings::SpeechMode::Auto),
+            SettingsMsg::SetSpeechSilenceSeconds(base.speech.silence_seconds + 2),
+            SettingsMsg::SetSpeechBackend(nanatype_settings::SpeechBackend::Web),
+            SettingsMsg::SetSpeechPreset(nanatype_settings::SpeechModelPreset::WhisperBaseInt8),
+            SettingsMsg::SetSpeechDownloadSource(
+                nanatype_settings::SpeechDownloadSource::Direct,
+            ),
+            SettingsMsg::SetSpeechDownloadProxy("http://127.0.0.1:7890".into()),
+            SettingsMsg::SetSpeechDevice(Some("Mic".into())),
+            SettingsMsg::SetSpeechLanguage(Some("en-US".into())),
+            SettingsMsg::SetSpeechStyleEnabled(!base.speech.style.enabled),
+            SettingsMsg::SetSpeechStyleLearnFromEdits(!base.speech.style.learn_from_edits),
+            SettingsMsg::SetSpeechStyleLearnFromText(!base.speech.style.learn_from_text),
+            SettingsMsg::SetSpeechStyleMaxVocabSize(base.speech.style.max_vocab_size + 50),
+            SettingsMsg::SetSpeechStyleCleanFillers(!base.speech.style.clean_fillers),
+            SettingsMsg::SetSpeechStyleStripTrailingPeriod(Some(true)),
+            SettingsMsg::AddSpeechHotwords("NanaType".into()),
+            SettingsMsg::SetTtsEnabled(!base.tts.enabled),
+            SettingsMsg::SetTtsVoice(Some("voice-1".into())),
+            SettingsMsg::SetTtsRate(1.2),
+            SettingsMsg::SetTtsVolume(0.7),
+            SettingsMsg::SetTtsChat(!base.tts.chat),
+            SettingsMsg::SetTtsPaceTyping(!base.tts.pace_typing),
+            SettingsMsg::SetLyricsProviderEnabled {
+                provider: nanatype_settings::LyricsProvider::Netease,
+                enabled: false,
+            },
+            SettingsMsg::MoveLyricsProvider {
+                provider: nanatype_settings::LyricsProvider::QqMusic,
+                delta: -1,
+            },
+            SettingsMsg::AddLyricsBlockedApp {
+                app_id: "vlc.exe".into(),
+                clear_pinned_if_match: true,
+            },
+            SettingsMsg::SetLyricsSingleLine(nanatype_settings::LyricsSingleLineMode::On),
+            SettingsMsg::SetLyricsShowNameplate(!base.lyrics.show_nameplate),
+            SettingsMsg::SetLyricsSecondaryLine(nanatype_settings::LyricsSecondaryLine::Romaji),
+            SettingsMsg::SetLyricsRevealMode(nanatype_settings::LyricsRevealMode::Line),
+            SettingsMsg::SetLyricsPauseHideSecs(15),
+            SettingsMsg::SetLyricsNoLyrics(nanatype_settings::LyricsNoLyricsBehavior::Hide),
+            SettingsMsg::SetLyricsInterlude(nanatype_settings::LyricsInterludeBehavior::MusicNote),
+            SettingsMsg::SetLyricsInterludeGapMs(6000),
+            SettingsMsg::SetLyricsFilterBrowsers(!base.lyrics.filter_browsers),
+            SettingsMsg::SetLyricsPinnedApp(Some("spotify.exe".into())),
+        ];
+
+        for msg in cases {
+            let mut next = base.clone();
+            let got = mutate_settings(&mut next, msg.clone());
+            let diff = SettingsSections::diff(&base, &next);
+            assert_eq!(got, Some(diff), "section mask mismatch for {msg:?}");
+        }
+    }
+
+    #[test]
+    fn set_overlays_lock_all_locks_remaining_overlays_when_partially_locked() {
+        let mut settings = Settings::default();
+        let cid = settings
+            .overlays
+            .add_custom(nanatype_theme::TEMPLATE_NOW_PLAYING)
+            .unwrap();
+        settings.overlays.display.lock = nanatype_settings::Lock::Locked;
+        assert!(settings.overlays.any_locked());
+
+        let sections = mutate_settings(&mut settings, SettingsMsg::SetOverlaysLockAll(true))
+            .expect("partial lock must still lock remaining overlays");
+        assert!(sections.contains(SettingsSections::CUSTOM_OVERLAYS));
+        assert_eq!(settings.overlays.display.lock, nanatype_settings::Lock::Locked);
+        assert_eq!(settings.overlays.history.lock, nanatype_settings::Lock::Locked);
+        assert_eq!(settings.overlays.danmaku.lock, nanatype_settings::Lock::Locked);
+        assert_eq!(settings.overlays.lyrics.lock, nanatype_settings::Lock::Locked);
+        assert_eq!(
+            settings
+                .overlays
+                .custom
+                .iter()
+                .find(|c| c.id == cid)
+                .unwrap()
+                .overlay
+                .lock,
+            nanatype_settings::Lock::Locked
+        );
+        assert_eq!(
+            mutate_settings(&mut settings, SettingsMsg::SetOverlaysLockAll(true)),
+            None
+        );
+
+        let unlocked = mutate_settings(&mut settings, SettingsMsg::SetOverlaysLockAll(false))
+            .expect("unlock all must unlock every overlay");
+        assert!(unlocked.contains(SettingsSections::CUSTOM_OVERLAYS));
+        assert!(!settings.overlays.any_locked());
+    }
+
+    #[test]
+    fn apply_saved_sizes_updates_custom_overlay_bounds() {
+        use nana_ui_platform::WindowId;
+        use nana_ui_platform::host::WindowCommand;
+
+        let mut settings = Settings::default();
+        let cid = settings
+            .overlays
+            .add_custom(nanatype_theme::TEMPLATE_NOW_PLAYING)
+            .unwrap();
+        settings.overlays.custom[0].overlay.size = Some([480.0, 210.0]);
+        let custom_target = crate::windows::ManagedWindow::Overlay(
+            crate::windows::OverlayId::Custom(cid.clone()),
+        );
+        let display_target =
+            crate::windows::ManagedWindow::from(crate::windows::WindowKind::Display);
+        let custom_id = WindowId(crate::windows::CUSTOM_OVERLAY_WINDOW_ID_BASE);
+        let display_id = crate::windows::WindowKind::Display.id();
+        let skin = nanatype_theme::Skin::default();
+        let ext = std::collections::BTreeMap::new();
+        let custom_skins = std::collections::HashMap::new();
+
+        let cmds = super::appearance::saved_overlay_size_commands_with(
+            |target| {
+                if *target == custom_target {
+                    Some((
+                        nanatype_settings::Placement {
+                            x: 120.0,
+                            y: 80.0,
+                            w: 320.0,
+                            h: 140.0,
+                        },
+                        custom_id,
+                    ))
+                } else if *target == display_target {
+                    Some((
+                        nanatype_settings::Placement {
+                            x: 10.0,
+                            y: 20.0,
+                            w: 400.0,
+                            h: 200.0,
+                        },
+                        display_id,
+                    ))
+                } else {
+                    None
+                }
+            },
+            &skin,
+            &skin,
+            &ext,
+            &custom_skins,
+            &settings,
+        );
+        assert!(
+            cmds.iter().any(|cmd| matches!(
+                cmd,
+                WindowCommand::SetBounds { id, position, size }
+                    if *id == custom_id && *position == (120.0, 80.0) && *size == (480.0, 210.0)
+            )),
+            "expected SetBounds for custom overlay {cid} at (480, 210), got: {cmds:?}"
+        );
+        assert!(
+            cmds.iter().any(|cmd| matches!(
+                cmd,
+                WindowCommand::SetBounds { id, .. } if *id == display_id
+            )),
+            "expected SetBounds for built-in Display overlay, got: {cmds:?}"
+        );
     }
 }

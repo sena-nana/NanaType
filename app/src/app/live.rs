@@ -1,7 +1,7 @@
 //! History rows of live chat, so a moderator's removal reaches
 //! them, and the Twitch lines NanaType sent itself, so they are not kept twice.
 use crate::{
-    app::App,
+    app::{App, session::SessionController},
     chat::{ChatKind, ChatMessage, Platform},
     domain::{ChatSceneTracker, live::ChatItemKind},
 };
@@ -79,11 +79,36 @@ impl LiveChat {
     }
 }
 
-struct DeleteOutcome {
-    core_fx: Option<Effects>,
-    scene_changed: bool,
-    chat_changed: bool,
-    removed_target: bool,
+pub(super) struct DeleteOutcome {
+    pub(super) core_fx: Option<Effects>,
+    pub(super) scene_changed: bool,
+    pub(super) chat_changed: bool,
+    pub(super) removed_target: bool,
+}
+
+impl SessionController {
+    pub(super) fn delete_live_chat(
+        &mut self,
+        target: Option<u64>,
+        now_ms: u64,
+        req: &ChatDelete<'_>,
+    ) -> DeleteOutcome {
+        delete_across_surfaces(
+            &mut self.core,
+            &mut self.chat_scene,
+            &mut self.chat,
+            target,
+            now_ms,
+            req,
+        )
+    }
+
+    pub(super) fn record_live_sent(&mut self, ids: &[String]) -> Vec<String> {
+        ids.iter()
+            .filter(|id| self.live_chat.record_sent(id))
+            .cloned()
+            .collect()
+    }
 }
 
 fn delete_across_surfaces(
@@ -135,10 +160,7 @@ impl App {
             return;
         }
         let target = self.ui.chat.target.get_untracked();
-        let outcome = delete_across_surfaces(
-            &mut self.session.core,
-            &mut self.session.chat_scene,
-            &mut self.session.chat,
+        let outcome = self.session.delete_live_chat(
             target,
             crate::clock::now_ms(),
             &req,
@@ -159,11 +181,7 @@ impl App {
 
     /// Our own Twitch lines, confirmed by Twitch's message ids.
     pub(super) fn live_sent(&mut self, ids: &[String]) {
-        let recorded: Vec<String> = ids
-            .iter()
-            .filter(|id| self.session.live_chat.record_sent(id))
-            .cloned()
-            .collect();
+        let recorded = self.session.record_live_sent(ids);
         if !recorded.is_empty() {
             // Delivery receipts carry numeric room IDs while chat/deletion events carry
             // channel login names, so echo matching keys on `(Platform::Twitch, id)`

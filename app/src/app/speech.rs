@@ -160,18 +160,100 @@ fn save_style_bg(
     persist.json(nanatype_speech::style::profile_path(data_dir), profile);
 }
 
+fn speech_preset(preset: SpeechModelPreset) -> nanatype_speech::SpeechModelPreset {
+    match preset {
+        SpeechModelPreset::SenseVoiceInt8 => nanatype_speech::SpeechModelPreset::SenseVoiceInt8,
+        SpeechModelPreset::WhisperBaseInt8 => nanatype_speech::SpeechModelPreset::WhisperBaseInt8,
+        SpeechModelPreset::Qwen3AsrInt8 => nanatype_speech::SpeechModelPreset::Qwen3AsrInt8,
+    }
+}
+
+fn speech_backend(backend: nanatype_settings::SpeechBackend) -> nanatype_speech::SpeechBackend {
+    match backend {
+        nanatype_settings::SpeechBackend::Auto => nanatype_speech::SpeechBackend::Auto,
+        nanatype_settings::SpeechBackend::System => nanatype_speech::SpeechBackend::System,
+        nanatype_settings::SpeechBackend::Local => nanatype_speech::SpeechBackend::Local,
+        nanatype_settings::SpeechBackend::Web => nanatype_speech::SpeechBackend::Web,
+    }
+}
+
+fn speech_mode(mode: nanatype_settings::SpeechMode) -> nanatype_speech::SpeechMode {
+    match mode {
+        nanatype_settings::SpeechMode::Manual => nanatype_speech::SpeechMode::Manual,
+        nanatype_settings::SpeechMode::Auto => nanatype_speech::SpeechMode::Auto,
+    }
+}
+
+fn speech_download_source(
+    source: nanatype_settings::SpeechDownloadSource,
+) -> nanatype_speech::SpeechDownloadSource {
+    match source {
+        nanatype_settings::SpeechDownloadSource::Auto => nanatype_speech::SpeechDownloadSource::Auto,
+        nanatype_settings::SpeechDownloadSource::ChinaMirror => {
+            nanatype_speech::SpeechDownloadSource::ChinaMirror
+        }
+        nanatype_settings::SpeechDownloadSource::Direct => {
+            nanatype_speech::SpeechDownloadSource::Direct
+        }
+    }
+}
+
+fn speech_load_profile(
+    profile: nanatype_settings::SpeechLoadProfile,
+) -> nanatype_speech::SpeechLoadProfile {
+    match profile {
+        nanatype_settings::SpeechLoadProfile::Eco => nanatype_speech::SpeechLoadProfile::Eco,
+        nanatype_settings::SpeechLoadProfile::Balanced => {
+            nanatype_speech::SpeechLoadProfile::Balanced
+        }
+    }
+}
+
+fn speech_config(settings: &nanatype_settings::SpeechSettings) -> nanatype_speech::SpeechConfig {
+    nanatype_speech::SpeechConfig {
+        backend: speech_backend(settings.backend),
+        mode: speech_mode(settings.mode),
+        preset: speech_preset(settings.preset),
+        load_profile: speech_load_profile(settings.load_profile),
+        device: settings.device.clone(),
+        language: settings.language.clone(),
+        silence_seconds: settings.silence_seconds,
+        download_source: speech_download_source(settings.download_source),
+        download_proxy: settings.download_proxy.clone(),
+        style: nanatype_speech::SpeechStyleConfig {
+            enabled: settings.style.enabled,
+            learn_from_edits: settings.style.learn_from_edits,
+            learn_from_text: settings.style.learn_from_text,
+            learn_from_history: settings.style.learn_from_history,
+            clean_fillers: settings.style.clean_fillers,
+            strip_trailing_period: settings.style.strip_trailing_period,
+            max_vocab_size: settings.style.max_vocab_size,
+            custom_hotwords: settings.style.custom_hotwords.clone(),
+            custom_replacements: settings.style.custom_replacements.clone(),
+        },
+    }
+}
+
+pub(crate) fn local_languages_for(preset: SpeechModelPreset) -> Vec<(String, String)> {
+    nanatype_speech::local_languages_for(speech_preset(preset))
+}
+
+pub(crate) fn estimate_footprint(preset: SpeechModelPreset) -> nanatype_speech::perf::ResourceEstimate {
+    nanatype_speech::perf::estimate_footprint(speech_preset(preset))
+}
+
 fn refresh_preset_flags(state: &mut State, data_dir: &Path) {
     state.preset_ready = [
         matches!(
-            catalog::preset_status(data_dir, SpeechModelPreset::SenseVoiceInt8),
+            catalog::preset_status(data_dir, nanatype_speech::SpeechModelPreset::SenseVoiceInt8),
             ModelStatus::Ready(_)
         ),
         matches!(
-            catalog::preset_status(data_dir, SpeechModelPreset::WhisperBaseInt8),
+            catalog::preset_status(data_dir, nanatype_speech::SpeechModelPreset::WhisperBaseInt8),
             ModelStatus::Ready(_)
         ),
         matches!(
-            catalog::preset_status(data_dir, SpeechModelPreset::Qwen3AsrInt8),
+            catalog::preset_status(data_dir, nanatype_speech::SpeechModelPreset::Qwen3AsrInt8),
             ModelStatus::Ready(_)
         ),
     ];
@@ -272,7 +354,6 @@ impl App {
                 .media
                 .speech
                 .set(Arc::new(self.session.speech.state.clone()));
-            self.sync_tray();
         }
     }
 
@@ -301,7 +382,7 @@ impl App {
             .clone()
             .unwrap_or_else(|| self.ui.locale.get_untracked().tag().to_string());
         self.session.speech.service.start(
-            self.settings.speech.clone(),
+            speech_config(&self.settings.speech),
             self.settings.update.proxy.clone(),
             language,
             self.shell.paths.data.clone(),
@@ -434,7 +515,7 @@ impl App {
 
     fn download_options(&self) -> DownloadOptions {
         DownloadOptions {
-            source: self.settings.speech.download_source,
+            source: speech_download_source(self.settings.speech.download_source),
             proxy_or_mirror: self.settings.speech.download_proxy.clone(),
             fallback_proxy: self.settings.update.proxy.clone(),
         }
@@ -450,6 +531,7 @@ impl App {
         let cancel = Arc::new(AtomicBool::new(false));
         self.session.speech.download_cancel = Some(cancel.clone());
         self.session.speech.state.error = None;
+        let preset = speech_preset(preset);
         self.session.speech.state.downloading = Some(DownloadProgress {
             preset,
             stage,
@@ -507,8 +589,13 @@ impl App {
         let spawn = std::thread::Builder::new()
             .name("nanatype-speech-import".into())
             .spawn(move || {
-                let res =
-                    download::import_preset_archive(&path, &data_dir, preset, &cancel).map(|_| ());
+                let res = download::import_preset_archive(
+                    &path,
+                    &data_dir,
+                    speech_preset(preset),
+                    &cancel,
+                )
+                .map(|_| ());
                 ctx.dispatch(Msg::Speech(SpeechMsg::ImportFinished(job_id, preset, res)));
             });
         if let Err(e) = spawn {
@@ -528,11 +615,16 @@ impl App {
         let spawn = std::thread::Builder::new()
             .name("nanatype-speech-download".into())
             .spawn(move || {
-                let res =
-                    download::ensure_preset_downloaded(&data_dir, preset, &opts, &cancel, |prog| {
+                let res = download::ensure_preset_downloaded(
+                    &data_dir,
+                    speech_preset(preset),
+                    &opts,
+                    &cancel,
+                    |prog| {
                         ctx.dispatch(Msg::Speech(SpeechMsg::DownloadProgress(job_id, prog)));
-                    })
-                    .map(|_| ());
+                    },
+                )
+                .map(|_| ());
                 ctx.dispatch(Msg::Speech(SpeechMsg::DownloadFinished(
                     job_id, preset, res,
                 )));
@@ -583,7 +675,8 @@ impl App {
                     self.session.speech.service.stop();
                     self.session.speech.controller.stop();
                 }
-                if let Err(e) = catalog::delete_preset(&self.shell.paths.data, preset) {
+                if let Err(e) = catalog::delete_preset(&self.shell.paths.data, speech_preset(preset))
+                {
                     self.notice(self.format_speech_error(&e), true);
                 }
                 refresh_preset_flags(&mut self.session.speech.state, &self.shell.paths.data);
@@ -754,7 +847,7 @@ impl App {
                     return;
                 }
                 let send = self.session.speech.controller.tick(
-                    self.settings.speech.mode,
+                    speech_mode(self.settings.speech.mode),
                     self.settings.speech.silence_seconds,
                     Instant::now(),
                     self.session.speech.service.activity(),
@@ -850,7 +943,7 @@ mod tests {
     fn preset_ready_tracks_all_three_presets() {
         let tmp = tempfile::tempdir().unwrap();
         let data_dir = tmp.path();
-        let wb_dir = catalog::preset_dir(data_dir, SpeechModelPreset::WhisperBaseInt8);
+        let wb_dir = catalog::preset_dir(data_dir, speech_preset(SpeechModelPreset::WhisperBaseInt8));
         std::fs::create_dir_all(&wb_dir).unwrap();
         std::fs::write(wb_dir.join("base-encoder.int8.onnx"), b"enc").unwrap();
         std::fs::write(wb_dir.join("base-decoder.int8.onnx"), b"dec").unwrap();

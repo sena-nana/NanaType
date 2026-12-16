@@ -358,17 +358,17 @@ impl App {
     }
 
     pub(super) fn lyrics_toggle_enabled(&mut self) {
-        self.edit(|s| {
-            if !s.lyrics.enabled {
-                s.lyrics.enabled = true;
-                if !s.overlays.lyrics.visible && !s.output.lyrics.enabled {
-                    s.overlays.lyrics.visible = true;
-                }
-            } else {
-                s.lyrics.enabled = false;
-                s.overlays.lyrics.visible = false;
+        let mut next = self.settings.clone();
+        if !next.lyrics.enabled {
+            next.lyrics.enabled = true;
+            if !next.overlays.lyrics.visible && !next.output.lyrics.enabled {
+                next.overlays.lyrics.visible = true;
             }
-        });
+        } else {
+            next.lyrics.enabled = false;
+            next.overlays.lyrics.visible = false;
+        }
+        self.commit_settings(next);
     }
 
     pub(super) fn lyrics_msg(&mut self, msg: LyricsMsg) {
@@ -606,9 +606,7 @@ impl App {
 
         // The now-playing card draws a progress bar that moves while a track plays.
         let custom_now_playing = self.settings.overlays.custom.iter().any(|cfg| {
-            cfg.overlay.visible
-                && (cfg.template == nanatype_theme::TEMPLATE_NOW_PLAYING
-                    || cfg.template == "now_playing")
+            cfg.overlay.visible && cfg.template == nanatype_theme::TEMPLATE_NOW_PLAYING
         });
         let lyrics_now_playing = !hidden_by_state
             && self.settings.overlays.lyrics.template.as_deref()

@@ -3,15 +3,422 @@
 //! changes state.
 
 use nanatype_audio::AudioStatus;
-use nanatype_bridge::BridgeStatus;
+use nanatype_bridge::{BridgeStatus, Sink};
 use nanatype_core::Cmd;
-use nanatype_playback::CueKind;
-use nanatype_settings::{Hotkey, InputDockTab, InputKey, Refusal, Settings};
+use nanatype_model::{EntranceKind, Overflow, ParamValue, Rgba8, VtsReset};
+use nanatype_playback::{CueKind, QueuePolicy};
+use nanatype_settings::{
+    BilibiliSource, CaptureBackground, ChatPanelStyle, ChatSource, ChromeAccent, ChromeMode,
+    ContrastMode, HideLatest, HistoryDirection, HistorySync, Hotkey, InputDockTab, InputMode,
+    InputPresence, LyricsInterludeBehavior, LyricsNoLyricsBehavior, LyricsProvider,
+    LyricsRevealMode, LyricsSecondaryLine, LyricsSingleLineMode, NameSide, Settings,
+    SpeechBackend, SpeechDownloadSource, SpeechMode, SpeechModelPreset,
+};
 
-use crate::windows::WindowKind;
+use crate::windows::{OverlayId, WindowKind};
 
-/// An edit applied to the settings, then saved and propagated.
-pub type SettingsEdit = Box<dyn FnOnce(&mut Settings) + Send>;
+#[path = "hotkeys.rs"]
+mod hotkeys;
+pub use hotkeys::{GlobalAction, Shortcut, input_message};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChatFilterTarget {
+    History,
+    Panel,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChatFilterField {
+    Text,
+    SuperChat,
+    Gift,
+    Member,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlaybackAfterKind {
+    Hold,
+    Fade,
+    Clear,
+}
+
+/// Typed settings mutations handled in [`crate::app::App`], returning exact
+/// [`crate::app::shell::SettingsSections`] masks instead of diffing clones.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SettingsMsg {
+    CycleCharacter(i8),
+    SelectCharacter(usize),
+    AddCharacter,
+    MoveCharacter {
+        index: usize,
+        delta: i8,
+    },
+    RemoveCharacter(usize),
+    SetCharacterName {
+        index: usize,
+        name: String,
+    },
+    SetActiveCharacterName(String),
+    SetCharacterAvatar {
+        index: usize,
+        path: String,
+    },
+    ClearCharacterAvatar(usize),
+    SetCharacterColor {
+        index: usize,
+        color: Option<Rgba8>,
+    },
+    SetCharacterVoice {
+        index: usize,
+        voice: Option<String>,
+    },
+    ToggleInputMode,
+    SetInputMode(InputMode),
+    SetInputPresence(InputPresence),
+    SetInputOpacity(f32),
+    SetInputEdgeSnap(bool),
+    SetQuickOpacity(f32),
+
+    SetLocale(Option<String>),
+    SetChromeMode(ChromeMode),
+    SetChromeAccent(ChromeAccent),
+    SetContrastMode(ContrastMode),
+    SetUiScaleFollowsSystem(bool),
+    SetUiScale(u32),
+    SetCheckUpdates(bool),
+    SetUpdateProxy(String),
+    SetDiagnosticsVerbose(bool),
+    SetOnboardingStep(u8),
+    CompleteOnboarding,
+
+    SetCloseAction(nanatype_settings::CloseAction),
+    RestartOnboarding,
+    ClaimFirstTrayHint,
+    SetActiveProfile(Option<String>),
+    SetProfileHotkeys(Vec<nanatype_settings::ProfileHotkey>),
+
+    ToggleAllOverlays,
+    ToggleOverlaysLock,
+    SetOverlaysLockAll(bool),
+    ToggleOverlayVisible(WindowKind),
+    SetOverlayVisible {
+        target: OverlayId,
+        visible: bool,
+    },
+    ToggleOverlayVerticalText(OverlayId),
+    SetOverlayVerticalText {
+        target: OverlayId,
+        vertical: bool,
+    },
+    SetOverlayVerticalNameSide {
+        target: OverlayId,
+        side: NameSide,
+    },
+    ToggleOverlayOnTop(OverlayId),
+    SetOverlayOnTop {
+        target: OverlayId,
+        on_top: bool,
+    },
+    SetOverlayLock {
+        target: OverlayId,
+        lock: nanatype_settings::Lock,
+    },
+    SetOverlayForceUniversal {
+        target: OverlayId,
+        force: bool,
+    },
+    SetOverlayBackground {
+        target: OverlayId,
+        background: CaptureBackground,
+    },
+    SetOverlayChromaColor {
+        target: OverlayId,
+        color: Rgba8,
+    },
+    SetOverlaySkin {
+        target: OverlayId,
+        skin_id: String,
+    },
+    SetOverlaySkinOverride {
+        target: OverlayId,
+        skin: Option<String>,
+    },
+    SetOverlayTemplate {
+        target: OverlayId,
+        template: Option<String>,
+    },
+    SetOverlayTemplateParams {
+        target: OverlayId,
+        params: std::collections::BTreeMap<String, ParamValue>,
+    },
+    SetOverlaySize {
+        target: OverlayId,
+        size: Option<[f32; 2]>,
+    },
+    ClearFloatingOverlaySizes,
+    SetInputVisible(bool),
+    SetInputAlwaysOnTop(bool),
+    ToggleInputAlwaysOnTop,
+    SetDanmakuSeparateAndVisible(bool),
+    AddCustomOverlay {
+        template: String,
+    },
+    RemoveCustomOverlay(String),
+
+    SetOutputEnabled {
+        target: OverlayId,
+        enabled: bool,
+    },
+    SetOutputStraightAlpha {
+        target: OverlayId,
+        straight_alpha: bool,
+    },
+    SetOutputSize {
+        target: OverlayId,
+        size: Option<[u32; 2]>,
+    },
+    AdjustOutputSizeSide {
+        target: OverlayId,
+        axis: usize,
+        value: f64,
+    },
+    SetOutputObsSource {
+        target: OverlayId,
+        source: String,
+    },
+    SetObsEnabled(bool),
+    SetObsHost(String),
+    SetObsPort(u16),
+    SetObsCaptions(bool),
+    AddObsSceneProfile {
+        scene: String,
+        profile: String,
+    },
+    SetObsSceneProfileScene {
+        index: usize,
+        scene: String,
+    },
+    SetObsSceneProfileProfile {
+        index: usize,
+        profile: String,
+    },
+    RemoveObsSceneProfile(usize),
+    SetPerformanceGpuAdapter(Option<String>),
+    SetPerformanceGpuHigh(bool),
+    SetPerformanceCpuHigh(bool),
+    SetPerformanceCpuPerformanceCores(bool),
+
+    SetSkin(String),
+    SetSkinSingleLine(bool),
+    SetSkinOverrideNameColor(Option<Rgba8>),
+    SetSkinOverrideBoxColor(Option<Rgba8>),
+    SetSkinOverrideAccent(Option<Rgba8>),
+    SetSkinOverrideOverflow(Option<Overflow>),
+    SetSkinOverrideOverflowAutoMs(Option<u32>),
+    ResetSkinOverrides,
+    SetSkinAdvancedEffects(bool),
+    SetSkinMotion(bool),
+    SetSkinFrameRate(u32),
+    SetSkinHotReload(bool),
+
+    SetPlaybackTyping(bool),
+    SetPlaybackSpeedScale(f32),
+    SetPlaybackPunctuationPauses(bool),
+    SetPlaybackEntrance(Option<EntranceKind>),
+    SetPlaybackAfterKind(PlaybackAfterKind),
+    SetPlaybackAfterDelayMs(u32),
+    SetPlaybackAutoAdvanceMs(Option<u32>),
+    SetPlaybackQueue(QueuePolicy),
+    SetPlaybackReducedMotion(bool),
+    SetPlaybackMirrorStaggerMs(u32),
+
+    SetSoundMaster(f32),
+    SetSoundDevice(Option<String>),
+    SetSoundPack(Option<String>),
+    SetSoundEffectsVolume(f32),
+    SetSoundTyping(bool),
+    SetSoundTypingVolume(f32),
+    SetSoundKeystroke(bool),
+    SetSoundKeystrokeVolume(f32),
+    SetSoundPreventOverlap(bool),
+
+    SetStickerScale(f32),
+    AddStickerFolders(Vec<std::path::PathBuf>),
+    AddQuickPhrase,
+    RemoveQuickPhrase(usize),
+    SetQuickPhraseLabel {
+        index: usize,
+        label: String,
+    },
+    SetQuickPhraseMarkup {
+        index: usize,
+        markup: String,
+    },
+    SetQuickPhraseSend {
+        index: usize,
+        send: bool,
+    },
+    SetTelegramApiId(i32),
+    SetTelegramProxy(String),
+
+    SetTextMatchAlert(bool),
+    SetTextMatchSkipSymbols(bool),
+    AddAlertWords(String),
+    RemoveAlertWord(String),
+    ClearAlertWords,
+
+    ClearHotkey(Shortcut),
+    ResetHotkey(Shortcut),
+
+    SetHistoryDirection(HistoryDirection),
+    SetHistoryVisibleItems(u32),
+    SetHistoryMaxItems(u32),
+    SetHistoryFadeAfterS(Option<u32>),
+    ToggleHistoryAvatar,
+    ToggleHistoryName,
+    ToggleHistoryTime,
+    SetHistoryAvatar(bool),
+    SetHistoryName(bool),
+    SetHistoryTime(bool),
+    SetHistoryChatSeparate(bool),
+    SetChatFilterField {
+        target: ChatFilterTarget,
+        field: ChatFilterField,
+        enabled: bool,
+    },
+    ToggleChatPanelFilterField(ChatFilterField),
+    SetHistoryChatMinGiftCoin(u32),
+    SetHistoryShowQuote(bool),
+    SetHistoryArchiveEnabled(bool),
+    SetHistorySync(HistorySync),
+    SetHistoryHideLatest(HideLatest),
+    SetHistoryArchiveChat(bool),
+    SetHistoryArchiveKeepDays(u32),
+    SetChatPanelStyle(ChatPanelStyle),
+    SetChatQuoteOnDisplay(bool),
+
+    SetVoteTitle(String),
+    SetVoteOptions(String),
+    SetVoteSecs(u32),
+    SetSongsEnabled(bool),
+    SetSongKeyword(String),
+    SetSongPerUser(u32),
+    SetSongCap(u32),
+    SetSongCancelKeyword(String),
+    SetCounterLabel(String),
+    SetCounterValue(i64),
+    ResetCounter,
+    BumpCounter(i32),
+    SetKeywords(String),
+    SetCountdownLabel(String),
+    SetCountdownSecs(u32),
+    AddTodo(String),
+    ToggleTodo(usize),
+    RemoveTodo(usize),
+    ClearDoneTodos,
+    SetCaptionSecs(u32),
+
+    SetChatSourceEnabled {
+        source: ChatSource,
+        enabled: bool,
+    },
+    SetBilibiliSource(BilibiliSource),
+    SetCometPort(u16),
+    SetTwitchChannel(String),
+    SetTwitchThirdPartyEmotes(bool),
+    SetAvatarEnabled {
+        sink: Sink,
+        enabled: bool,
+    },
+    SetAvatarPort {
+        sink: Sink,
+        port: u16,
+    },
+    SetAvatarLipSync {
+        sink: Sink,
+        enabled: bool,
+    },
+    SetAvatarMouthParam {
+        sink: Sink,
+        param: String,
+    },
+    SetAvatarMouthAmp {
+        sink: Sink,
+        amp: f32,
+    },
+    SetAvatarResetExpressions {
+        sink: Sink,
+        reset: VtsReset,
+    },
+    SetAvatarExpressionMap {
+        sink: Sink,
+        key: String,
+        hotkey_id: String,
+    },
+    SetOscEnabled(bool),
+    SetOscHost(String),
+    SetOscPort(u16),
+    SetOscPrefix(String),
+    SetWebsocketEnabled(bool),
+    SetWebsocketPort(u16),
+
+    SetSpeechMode(SpeechMode),
+    SetSpeechSilenceSeconds(u32),
+    SetSpeechBackend(SpeechBackend),
+    SetSpeechPreset(SpeechModelPreset),
+    SetSpeechDownloadSource(SpeechDownloadSource),
+    SetSpeechDownloadProxy(String),
+    SetSpeechDevice(Option<String>),
+    SetSpeechLanguage(Option<String>),
+    SetSpeechStyleEnabled(bool),
+    SetSpeechStyleLearnFromEdits(bool),
+    SetSpeechStyleLearnFromText(bool),
+    SetSpeechStyleMaxVocabSize(usize),
+    SetSpeechStyleCleanFillers(bool),
+    SetSpeechStyleStripTrailingPeriod(Option<bool>),
+    AddSpeechHotwords(String),
+    RemoveSpeechHotword(String),
+    SetTtsEnabled(bool),
+    SetTtsVoice(Option<String>),
+    SetTtsRate(f32),
+    SetTtsVolume(f32),
+    SetTtsChat(bool),
+    SetTtsPaceTyping(bool),
+
+    SetLyricsLocalDir(Option<String>),
+    SetLyricsProviderEnabled {
+        provider: LyricsProvider,
+        enabled: bool,
+    },
+    MoveLyricsProvider {
+        provider: LyricsProvider,
+        delta: i8,
+    },
+    AddLyricsBlockedApp {
+        app_id: String,
+        clear_pinned_if_match: bool,
+    },
+    RemoveLyricsBlockedApp(String),
+    SetLyricsSingleLine(LyricsSingleLineMode),
+    SetLyricsShowNameplate(bool),
+    SetLyricsSecondaryLine(LyricsSecondaryLine),
+    SetLyricsRevealMode(LyricsRevealMode),
+    SetLyricsPauseHideSecs(u16),
+    SetLyricsNoLyrics(LyricsNoLyricsBehavior),
+    SetLyricsInterlude(LyricsInterludeBehavior),
+    SetLyricsInterludeGapMs(u32),
+    SetLyricsFilterBrowsers(bool),
+    SetLyricsPinnedApp(Option<String>),
+}
+
+/// Background system notifications handled by [`crate::app::App`].
+pub enum SystemMsg {
+    /// The installed font families, scanned in the background at startup.
+    FontsScanned(std::sync::Arc<Vec<crate::fonts::Family>>),
+    DismissNotice(u64),
+    /// The tray stops showing error notice `id` in its tooltip.
+    TrayErrorExpired(u64),
+}
 
 /// Where a user-visible notice originated.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,402 +432,6 @@ pub enum NoticeSource {
 impl NoticeSource {
     pub const fn code(self) -> u64 {
         self as u64
-    }
-}
-
-/// Global (system-wide) shortcut actions.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum GlobalAction {
-    /// Bring the input window forward.
-    Summon,
-    /// Open the one-line quick input bar.
-    QuickInput,
-    Continue,
-    Skip,
-    Clear,
-    ToggleMode,
-    ToggleOverlays,
-    ShowChat,
-    ReplyLatest,
-    QuickPhrases,
-    ToggleLock,
-    Replay,
-    ToggleHistory,
-    NextCharacter,
-    PrevCharacter,
-    NextProfile,
-    ToggleLyrics,
-    /// Start a danmaku vote, or end the one running.
-    ToggleVote,
-    /// Play the next song request.
-    NextSong,
-    /// Start, pause or resume the countdown.
-    ToggleCountdown,
-    CounterUp,
-    CounterDown,
-    /// Quick phrase `n` (Settings › Assets), inserted or sent like its menu
-    /// item. Not in [`Self::ALL`]: phrases come and go with the settings.
-    Phrase(usize),
-    /// Switch to character `n` (Settings › General). Not in [`Self::ALL`].
-    Character(usize),
-    /// Switch to the profile of hotkey entry `n` (`hotkeys.profiles`). Not
-    /// in [`Self::ALL`].
-    Profile(usize),
-}
-
-impl GlobalAction {
-    /// The fixed actions, in the order the Hotkeys page lists them.
-    pub const ALL: [Self; 22] = [
-        Self::Summon,
-        Self::QuickInput,
-        Self::ShowChat,
-        Self::ReplyLatest,
-        Self::QuickPhrases,
-        Self::Continue,
-        Self::Skip,
-        Self::Clear,
-        Self::Replay,
-        Self::ToggleMode,
-        Self::ToggleOverlays,
-        Self::ToggleHistory,
-        Self::ToggleLock,
-        Self::ToggleLyrics,
-        Self::NextCharacter,
-        Self::PrevCharacter,
-        Self::NextProfile,
-        Self::ToggleVote,
-        Self::NextSong,
-        Self::ToggleCountdown,
-        Self::CounterUp,
-        Self::CounterDown,
-    ];
-
-    /// Whether the action brings the input window forward. On Windows the
-    /// hotkey thread raises it, while it holds the foreground right.
-    pub fn raises_input(self) -> bool {
-        matches!(
-            self,
-            Self::Summon
-                | Self::QuickInput
-                | Self::ShowChat
-                | Self::ReplyLatest
-                | Self::QuickPhrases
-        )
-    }
-
-    pub fn label_key(self) -> &'static str {
-        match self {
-            Self::Summon => "hotkeys-summon",
-            Self::QuickInput => "hotkeys-quick-summon",
-            Self::Continue => "hotkeys-continue",
-            Self::Skip => "hotkeys-skip",
-            Self::Clear => "hotkeys-clear",
-            Self::ToggleMode => "hotkeys-toggle-mode",
-            Self::ToggleOverlays => "hotkeys-toggle-overlays",
-            Self::ShowChat => "hotkeys-show-chat",
-            Self::ReplyLatest => "hotkeys-reply-latest",
-            Self::QuickPhrases => "hotkeys-quick-phrases",
-            Self::ToggleLock => "hotkeys-toggle-lock",
-            Self::Replay => "hotkeys-replay",
-            Self::ToggleHistory => "hotkeys-toggle-history",
-            Self::ToggleLyrics => "hotkeys-toggle-lyrics",
-            Self::NextCharacter => "hotkeys-next-character",
-            Self::PrevCharacter => "hotkeys-prev-character",
-            Self::NextProfile => "hotkeys-next-profile",
-            Self::ToggleVote => "hotkeys-toggle-vote",
-            Self::NextSong => "hotkeys-next-song",
-            Self::ToggleCountdown => "hotkeys-toggle-countdown",
-            Self::CounterUp => "hotkeys-counter-up",
-            Self::CounterDown => "hotkeys-counter-down",
-            Self::Phrase(_) => "assets-phrase-hotkey",
-            Self::Character(_) => "general-character-hotkey",
-            Self::Profile(_) => "profile-hotkey",
-        }
-    }
-
-    /// Every action a chord can be bound to: the fixed ones and one per
-    /// profile (all global), then one per quick phrase and one per character
-    /// (which come with the profile in use).
-    pub fn all_in(s: &Settings) -> impl Iterator<Item = Self> + '_ {
-        Self::ALL
-            .into_iter()
-            .chain((0..s.hotkeys.profiles.len()).map(Self::Profile))
-            .chain((0..s.assets.phrases.len()).map(Self::Phrase))
-            .chain((0..s.general.characters.len()).map(Self::Character))
-    }
-
-    /// The bindings a profile brings, its phrases' and characters'.
-    fn comes_with_profile(self) -> bool {
-        matches!(self, Self::Phrase(_) | Self::Character(_))
-    }
-
-    /// The profile's bindings whose chord an earlier one has: global
-    /// hotkeys win, then phrases and characters in list order. They stay in
-    /// the settings but are not registered while the clash lasts.
-    pub fn clashes(s: &Settings) -> Vec<(Self, Hotkey)> {
-        let mut taken = std::collections::HashSet::new();
-        let mut clashes = Vec::new();
-        for action in Self::all_in(s) {
-            let Some(chord) = action.get(s) else {
-                continue;
-            };
-            if !taken.insert(chord.clone()) && action.comes_with_profile() {
-                clashes.push((action, chord.clone()));
-            }
-        }
-        clashes
-    }
-
-    /// The clashes `next` has that `before` did not: what a profile switch
-    /// brings.
-    pub fn new_clashes(before: &Settings, next: &Settings) -> Vec<Self> {
-        let before = Self::clashes(before);
-        Self::clashes(next)
-            .into_iter()
-            .filter(|clash| !before.contains(clash))
-            .map(|(action, _)| action)
-            .collect()
-    }
-
-    /// What an action does when it is just a message: everything but the
-    /// actions that raise the input window and the playback keys.
-    pub fn message(self) -> Option<Msg> {
-        Some(match self {
-            Self::ToggleLock => Msg::Edit(Box::new(|s: &mut Settings| s.overlays.toggle_lock())),
-            Self::Replay => Msg::Core(Cmd::Replay),
-            Self::ToggleHistory => Msg::Window(WindowMsg::Toggle(WindowKind::History)),
-            Self::ToggleLyrics => Msg::Lyrics(LyricsMsg::ToggleEnabled),
-            Self::NextCharacter => {
-                Msg::Edit(Box::new(|s: &mut Settings| s.general.cycle_character(1)))
-            }
-            Self::PrevCharacter => {
-                Msg::Edit(Box::new(|s: &mut Settings| s.general.cycle_character(-1)))
-            }
-            Self::Character(i) => Msg::Edit(Box::new(move |s: &mut Settings| {
-                s.general.select_character(i)
-            })),
-            Self::NextProfile => Msg::Profile(ProfileMsg::Next),
-            Self::ToggleVote => Msg::Interact(InteractMsg::ToggleVote),
-            Self::NextSong => Msg::Interact(InteractMsg::NextSong),
-            Self::ToggleCountdown => Msg::Interact(InteractMsg::ToggleCountdown),
-            Self::CounterUp => {
-                Msg::Edit(Box::new(|s: &mut Settings| s.interaction.bump_counter(1)))
-            }
-            Self::CounterDown => {
-                Msg::Edit(Box::new(|s: &mut Settings| s.interaction.bump_counter(-1)))
-            }
-            _ => return None,
-        })
-    }
-
-    pub fn get(self, s: &Settings) -> Option<&Hotkey> {
-        let h = &s.hotkeys;
-        match self {
-            Self::Summon => h.summon.as_ref(),
-            Self::QuickInput => h.quick_input.as_ref(),
-            Self::Continue => h.continue_.as_ref(),
-            Self::Skip => h.skip.as_ref(),
-            Self::Clear => h.clear.as_ref(),
-            Self::ToggleMode => h.toggle_mode.as_ref(),
-            Self::ToggleOverlays => h.toggle_overlays.as_ref(),
-            Self::ShowChat => h.show_chat.as_ref(),
-            Self::ReplyLatest => h.reply_latest.as_ref(),
-            Self::QuickPhrases => h.quick_phrases.as_ref(),
-            Self::ToggleLock => h.toggle_lock.as_ref(),
-            Self::Replay => h.replay.as_ref(),
-            Self::ToggleHistory => h.toggle_history.as_ref(),
-            Self::ToggleLyrics => h.toggle_lyrics.as_ref(),
-            Self::NextCharacter => h.next_character.as_ref(),
-            Self::PrevCharacter => h.prev_character.as_ref(),
-            Self::NextProfile => h.next_profile.as_ref(),
-            Self::ToggleVote => h.toggle_vote.as_ref(),
-            Self::NextSong => h.next_song.as_ref(),
-            Self::ToggleCountdown => h.toggle_countdown.as_ref(),
-            Self::CounterUp => h.counter_up.as_ref(),
-            Self::CounterDown => h.counter_down.as_ref(),
-            Self::Phrase(i) => s.assets.phrases.get(i)?.hotkey.as_ref(),
-            Self::Character(i) => s.general.characters.get(i)?.hotkey.as_ref(),
-            Self::Profile(i) => s.hotkeys.profiles.get(i)?.hotkey.as_ref(),
-        }
-    }
-
-    /// The binding a fresh install has.
-    pub fn default_binding(self) -> Option<Hotkey> {
-        match self {
-            Self::Phrase(_) | Self::Character(_) | Self::Profile(_) => None,
-            _ => Self::get(self, &Settings::default()).cloned(),
-        }
-    }
-
-    pub fn set(self, s: &mut Settings, value: Option<Hotkey>) {
-        if let Self::Phrase(i) = self {
-            if let Some(p) = s.assets.phrases.get_mut(i) {
-                p.hotkey = value;
-            }
-            return;
-        }
-        if let Self::Character(i) = self {
-            if let Some(c) = s.general.characters.get_mut(i) {
-                c.hotkey = value;
-            }
-            return;
-        }
-        if let Self::Profile(i) = self {
-            if let Some(p) = s.hotkeys.profiles.get_mut(i) {
-                p.hotkey = value;
-            }
-            return;
-        }
-        let h = &mut s.hotkeys;
-        *match self {
-            Self::Summon => &mut h.summon,
-            Self::QuickInput => &mut h.quick_input,
-            Self::Continue => &mut h.continue_,
-            Self::Skip => &mut h.skip,
-            Self::Clear => &mut h.clear,
-            Self::ToggleMode => &mut h.toggle_mode,
-            Self::ToggleOverlays => &mut h.toggle_overlays,
-            Self::ShowChat => &mut h.show_chat,
-            Self::ReplyLatest => &mut h.reply_latest,
-            Self::QuickPhrases => &mut h.quick_phrases,
-            Self::ToggleLock => &mut h.toggle_lock,
-            Self::Replay => &mut h.replay,
-            Self::ToggleHistory => &mut h.toggle_history,
-            Self::ToggleLyrics => &mut h.toggle_lyrics,
-            Self::NextCharacter => &mut h.next_character,
-            Self::PrevCharacter => &mut h.prev_character,
-            Self::NextProfile => &mut h.next_profile,
-            Self::ToggleVote => &mut h.toggle_vote,
-            Self::NextSong => &mut h.next_song,
-            Self::ToggleCountdown => &mut h.toggle_countdown,
-            Self::CounterUp => &mut h.counter_up,
-            Self::CounterDown => &mut h.counter_down,
-            Self::Phrase(_) | Self::Character(_) | Self::Profile(_) => {
-                unreachable!("handled above")
-            }
-        } = value;
-    }
-}
-
-/// Anything a chord can be bound to: a system-wide hotkey, or one of the
-/// input window's own keys.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Shortcut {
-    Global(GlobalAction),
-    Input(InputKey),
-}
-
-impl Shortcut {
-    pub fn label_key(self) -> &'static str {
-        match self {
-            Self::Global(a) => a.label_key(),
-            Self::Input(k) => match k {
-                InputKey::Send => "tb-send",
-                InputKey::Newline => "cheat-newline",
-                InputKey::RecallPrev => "hotkeys-recall-prev",
-                InputKey::RecallNext => "hotkeys-recall-next",
-                InputKey::Hide => "cheat-hide",
-                InputKey::Bold => "tb-bold",
-                InputKey::Italic => "tb-italic",
-                InputKey::Underline => "tb-underline",
-                InputKey::ChatPrev => "hotkeys-chat-prev",
-                InputKey::ChatNext => "hotkeys-chat-next",
-                InputKey::Reply => "hotkeys-reply",
-                InputKey::Mention => "hotkeys-mention",
-                InputKey::CancelReply => "chat-reply-cancel",
-                InputKey::ToggleChat => "hotkeys-toggle-chat",
-                InputKey::Phrases => "hotkeys-phrases-panel",
-                InputKey::Stickers => "hotkeys-stickers-panel",
-                InputKey::ScriptPrev => "hotkeys-script-prev",
-                InputKey::ScriptNext => "hotkeys-script-next",
-            },
-        }
-    }
-
-    /// Every bindable action. A chord belongs to one of them only: a global
-    /// hotkey takes its chord system-wide, so an input key sharing it would
-    /// never fire.
-    pub fn all_in(s: &Settings) -> impl Iterator<Item = Self> + '_ {
-        GlobalAction::all_in(s)
-            .map(Self::Global)
-            .chain(InputKey::ALL.into_iter().map(Self::Input))
-    }
-
-    pub fn get(self, s: &Settings) -> Option<&Hotkey> {
-        match self {
-            Self::Global(a) => a.get(s),
-            Self::Input(k) => k.get(&s.hotkeys.input),
-        }
-    }
-
-    pub fn set(self, s: &mut Settings, value: Option<Hotkey>) {
-        match self {
-            Self::Global(a) => a.set(s, value),
-            Self::Input(k) => *k.slot(&mut s.hotkeys.input) = value,
-        }
-    }
-
-    /// Bind `value` here, taking it from whichever action had it.
-    pub fn bind(self, s: &mut Settings, value: Option<Hotkey>) {
-        if let Some(chord) = &value {
-            let taken: Vec<Self> = Self::all_in(s)
-                .filter(|o| *o != self && o.get(s) == Some(chord))
-                .collect();
-            for other in taken {
-                other.set(s, None);
-            }
-        }
-        self.set(s, value);
-    }
-
-    pub fn default_binding(self) -> Option<Hotkey> {
-        match self {
-            Self::Global(a) => a.default_binding(),
-            Self::Input(k) => k.default_binding(),
-        }
-    }
-
-    /// Why `hotkey` may not be bound here: it would swallow typing, take a
-    /// chord the system or editor uses, or take the send key's Enter.
-    pub fn refusal(self, hotkey: &Hotkey) -> Option<Refusal> {
-        match self {
-            Self::Global(_) => hotkey.refusal_global(false),
-            Self::Input(k) => k.refusal(hotkey),
-        }
-    }
-
-    /// What a refusal says, for this kind of shortcut.
-    pub fn refusal_key(self, refusal: Refusal) -> &'static str {
-        match (refusal, self) {
-            (Refusal::Types, Self::Global(_)) => "hotkeys-unsafe",
-            (Refusal::Types, Self::Input(_)) => "hotkeys-unsafe-local",
-            (Refusal::Reserved, _) => "hotkeys-reserved",
-            (Refusal::SendOnly, _) => "hotkeys-send-only",
-        }
-    }
-}
-
-/// What an input window key does.
-pub fn input_message(key: InputKey) -> Msg {
-    match key {
-        InputKey::Send => Msg::Core(Cmd::Send),
-        InputKey::Newline => Msg::Editor(EditorMsg::InsertNewline),
-        InputKey::RecallPrev => Msg::Core(Cmd::Recall(-1)),
-        InputKey::RecallNext => Msg::Core(Cmd::Recall(1)),
-        InputKey::Hide => Msg::Window(WindowMsg::HideInput),
-        InputKey::Bold => Msg::Editor(EditorMsg::Tool(Tool::Bold)),
-        InputKey::Italic => Msg::Editor(EditorMsg::Tool(Tool::Italic)),
-        InputKey::Underline => Msg::Editor(EditorMsg::Tool(Tool::Underline)),
-        InputKey::ChatPrev => Msg::Chat(ChatMsg::Select(-1)),
-        InputKey::ChatNext => Msg::Chat(ChatMsg::Select(1)),
-        InputKey::Reply => Msg::Chat(ChatMsg::MentionSelected { reply: true }),
-        InputKey::Mention => Msg::Chat(ChatMsg::MentionSelected { reply: false }),
-        InputKey::CancelReply => Msg::Chat(ChatMsg::ClearReply),
-        InputKey::ToggleChat => Msg::Chat(ChatMsg::Toggle),
-        InputKey::Phrases => Msg::Window(WindowMsg::DockTab(InputDockTab::Phrases)),
-        InputKey::Stickers => Msg::Window(WindowMsg::DockTab(InputDockTab::Stickers)),
-        InputKey::ScriptPrev => Msg::Script(ScriptMsg::Back),
-        InputKey::ScriptNext => Msg::Script(ScriptMsg::Skip),
     }
 }
 
@@ -473,25 +484,34 @@ pub enum HostMsg {
         WindowKind,
         nana_ui::runtime::Entity<nana_ui::runtime::Toast>,
     ),
+    /// Show or close the independent floating popup window above Input.
+    SetInputPopup(crate::ui::InputPopupPanel),
+    /// Flush debounced window geometry persistence after a move.
+    SaveGeometry,
 }
 
 pub enum Msg {
+    // ---- Host fast paths ---------------------------------------------------
     /// Handled on the window host before [`crate::app::App::update`] dispatch.
     Host(HostMsg),
+
+    // ---- Core, Settings & Hotkeys ------------------------------------------
     /// A session command (send, continue, draft changed…).
     Core(Cmd),
-    /// Change settings.
-    Edit(SettingsEdit),
+    /// Typed settings mutation.
+    Settings(SettingsMsg),
     Hotkey(GlobalAction),
     /// Start recording a chord for an action; `None` stops recording.
     RecordHotkey(Option<Shortcut>),
     /// A chord was captured while recording.
     HotkeyCaptured(Hotkey),
+    HotkeyStatus(std::collections::HashMap<GlobalAction, crate::services::hotkeys::HotkeyState>),
+
+    // ---- System, Files, Diagnostics & Shell --------------------------------
+    System(SystemMsg),
     PickFile(FileTarget),
     /// Pick a font file, import it and use its family where asked.
     ImportFont(FontImportFor),
-    /// The installed font families, scanned in the background at startup.
-    FontsScanned(std::sync::Arc<Vec<crate::fonts::Family>>),
     OpenFolder(std::path::PathBuf),
     /// Package recent logs for a bug report (About page).
     ExportDiagnostics,
@@ -504,11 +524,7 @@ pub enum Msg {
     AvatarAuthorize(nanatype_bridge::Sink),
     /// List the avatar app's hotkeys again.
     AvatarRefresh(nanatype_bridge::Sink),
-    DismissNotice(u64),
-    /// The tray stops showing error notice `id` in its tooltip.
-    TrayErrorExpired(u64),
-    /// Once a second while a custom overlay is open: the clock and Super
-    /// Chat pins move on.
+    /// Once a second while a custom overlay with a clock binding is active.
     SceneTick,
     /// Zero the live chat totals that `chat.*` bindings show.
     ResetChatStats,
@@ -526,11 +542,6 @@ pub enum Msg {
     Audio(AudioStatus),
     RefreshAudio,
     Bridge(BridgeStatus),
-    HotkeyStatus(std::collections::HashMap<GlobalAction, crate::services::hotkeys::HotkeyState>),
-    /// The input window's native handle (for the summon hotkey).
-    InputHwnd(isize),
-    /// The quick input bar's native handle (for the summon hotkey).
-    QuickHwnd(isize),
     /// Send the quick bar's line as plain text and hide the bar.
     QuickSend(String),
     /// Hide the quick bar (Esc, or it lost focus), dropping its line.
@@ -542,7 +553,8 @@ pub enum Msg {
         source: NoticeSource,
     },
     Quit,
-    // Each domain's messages, handled by its own module in `app/`.
+
+    // ---- Domain Modules ----------------------------------------------------
     Speech(SpeechMsg),
     Script(ScriptMsg),
     Tts(TtsMsg),
@@ -699,7 +711,7 @@ pub enum PackageMsg {
     PluginResult {
         id: String,
         generation: u64,
-        response: std::sync::Arc<nanatype_plugins::ScriptResponse>,
+        response: Box<nanatype_plugins::ScriptResponse>,
     },
 }
 
@@ -774,6 +786,10 @@ pub enum WindowMsg {
     DockTab(InputDockTab),
     /// Reopen the first-run onboarding guide from step 0 and clear step progress.
     RestartOnboarding,
+    /// The input window's native handle (for the summon hotkey).
+    InputHwnd(isize),
+    /// The quick input bar's native handle (for the summon hotkey).
+    QuickHwnd(isize),
 }
 
 pub enum SkinMsg {
@@ -1001,136 +1017,4 @@ pub enum Complete {
     Move(i32),
     /// Close the list until another token starts.
     Dismiss,
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn edited(msg: Option<Msg>, mut s: Settings) -> Settings {
-        let Some(Msg::Edit(edit)) = msg else {
-            panic!("a settings edit")
-        };
-        edit(&mut s);
-        s
-    }
-
-    #[test]
-    fn global_hotkeys_win_over_a_profile_s_phrases_and_characters() {
-        let mut s = Settings::default();
-        let f8 = Hotkey::bare("F8");
-        let f2 = Hotkey::bare("F2");
-        s.hotkeys.profiles.push(nanatype_settings::ProfileHotkey {
-            id: "p1".into(),
-            name: "Karaoke".into(),
-            hotkey: Some(f2.clone()),
-        });
-        s.assets.phrases = vec![
-            nanatype_settings::QuickPhrase {
-                label: "hi".into(),
-                markup: "hi".into(),
-                send: false,
-                hotkey: Some(f8.clone()),
-            },
-            nanatype_settings::QuickPhrase {
-                label: "bye".into(),
-                markup: "bye".into(),
-                send: false,
-                hotkey: Some(Hotkey::bare("F3")),
-            },
-        ];
-        s.general.characters[0].hotkey = Some(Hotkey::bare("F3"));
-        s.general.characters.push(nanatype_settings::Character {
-            hotkey: Some(f2.clone()),
-            ..Default::default()
-        });
-        // Summon keeps F8 and the profile F2; between the phrase and the
-        // character the earlier in the list keeps F3.
-        assert_eq!(
-            GlobalAction::clashes(&s),
-            [
-                (GlobalAction::Phrase(0), f8),
-                (GlobalAction::Character(0), Hotkey::bare("F3")),
-                (GlobalAction::Character(1), f2.clone()),
-            ]
-        );
-        assert_eq!(GlobalAction::Profile(0).get(&s), Some(&f2));
-        let mut none = s.clone();
-        none.assets.phrases.clear();
-        none.general.characters.truncate(1);
-        none.general.characters[0].hotkey = None;
-        assert_eq!(
-            GlobalAction::new_clashes(&none, &s),
-            [
-                GlobalAction::Phrase(0),
-                GlobalAction::Character(0),
-                GlobalAction::Character(1)
-            ]
-        );
-        assert!(GlobalAction::new_clashes(&s, &s).is_empty());
-        GlobalAction::Profile(0).set(&mut s, None);
-        assert_eq!(s.hotkeys.profiles[0].hotkey, None);
-        assert_eq!(GlobalAction::clashes(&s).len(), 2);
-    }
-
-    #[test]
-    fn new_actions_dispatch_their_messages() {
-        assert!(matches!(
-            GlobalAction::Replay.message(),
-            Some(Msg::Core(Cmd::Replay))
-        ));
-        assert!(matches!(
-            GlobalAction::ToggleHistory.message(),
-            Some(Msg::Window(WindowMsg::Toggle(WindowKind::History)))
-        ));
-        let locked = edited(GlobalAction::ToggleLock.message(), Settings::default());
-        let o = &locked.overlays;
-        assert!(
-            [o.display.lock, o.history.lock]
-                .iter()
-                .all(|l| *l == nanatype_settings::Lock::Locked)
-        );
-        assert_eq!(o.input.lock, nanatype_settings::Lock::Interactive);
-        let unlocked = edited(GlobalAction::ToggleLock.message(), locked);
-        assert_eq!(unlocked.overlays, Settings::default().overlays);
-
-        let mut s = Settings::default();
-        s.general.characters.push(nanatype_settings::Character {
-            name: "Two".into(),
-            ..Default::default()
-        });
-        let s = edited(GlobalAction::NextCharacter.message(), s);
-        assert_eq!(s.general.character, 1);
-        let s = edited(GlobalAction::NextCharacter.message(), s);
-        assert_eq!(s.general.character, 0, "wraps around");
-        let s = edited(GlobalAction::PrevCharacter.message(), s);
-        assert_eq!(s.general.character, 1);
-        let s = edited(GlobalAction::Character(0).message(), s);
-        assert_eq!(s.general.character, 0);
-        assert!(matches!(
-            GlobalAction::NextProfile.message(),
-            Some(Msg::Profile(ProfileMsg::Next))
-        ));
-        // Raising and playback actions are the app's own.
-        assert!(GlobalAction::Summon.message().is_none());
-        assert!(GlobalAction::Continue.message().is_none());
-    }
-
-    #[test]
-    fn character_hotkeys_bind_like_the_fixed_ones() {
-        let mut s = Settings::default();
-        s.general.characters.push(Default::default());
-        let chord = Hotkey::ctrl("Digit2");
-        Shortcut::Global(GlobalAction::NextCharacter).bind(&mut s, Some(chord.clone()));
-        Shortcut::Global(GlobalAction::Character(1)).bind(&mut s, Some(chord.clone()));
-        assert_eq!(s.general.characters[1].hotkey.as_ref(), Some(&chord));
-        assert_eq!(GlobalAction::NextCharacter.get(&s), None, "taken over");
-        assert!(GlobalAction::all_in(&s).any(|a| a == GlobalAction::Character(1)));
-        for action in GlobalAction::ALL {
-            assert_eq!(
-                action.default_binding(),
-                action.get(&Settings::default()).cloned()
-            );
-        }
-    }
 }

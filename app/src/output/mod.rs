@@ -38,6 +38,14 @@ pub struct PublishOutcome {
     pub perf: Option<(bool, f64)>,
 }
 
+#[derive(Debug, Default)]
+pub struct FrameReport {
+    pub active: bool,
+    pub outcome: PublishOutcome,
+    pub cleanup_schedule: Option<Option<u64>>,
+    pub needs_cleanup_now: bool,
+}
+
 /// Platform-specific offscreen output backend (Spout2 on Windows, Syphon on macOS).
 pub trait OutputTransport {
     fn sync(
@@ -203,10 +211,6 @@ impl OutputManager {
         }
     }
 
-    pub(crate) fn paused_output(&self, id: &OverlayId, now: u64) -> Option<&SpoutOutput> {
-        self.transport.paused_output(id, now)
-    }
-
     pub(crate) fn config(
         &self,
         id: &OverlayId,
@@ -277,7 +281,36 @@ impl OutputManager {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn frame(
+    pub fn on_frame(
+        &mut self,
+        id: &OverlayId,
+        s: &Settings,
+        runtime_sizes: &RuntimeOutputSizes,
+        frame: &WindowOutputFrame,
+        gpu: &GpuContext,
+        locale: Locale,
+        now: u64,
+        output_status: Signal<Arc<OutputStatuses>>,
+    ) -> FrameReport {
+        let paused = self.transport.paused_output(id, now).cloned();
+        let Some(out) = resolve(id, s).output().or(paused.as_ref()) else {
+            return FrameReport::default();
+        };
+        let outcome =
+            self.publish_frame(id, out, runtime_sizes.get(id), frame, gpu, locale, output_status);
+        let cleanup_schedule = self.take_cleanup_schedule();
+        let needs_cleanup_now =
+            paused.is_some() && self.transport.paused_output(id, now).is_none();
+        FrameReport {
+            active: true,
+            outcome,
+            cleanup_schedule,
+            needs_cleanup_now,
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn publish_frame(
         &mut self,
         id: &OverlayId,
         out: &SpoutOutput,
@@ -415,21 +448,25 @@ mod tests {
         // Custom overlays participate in global sender name conflict checks too.
         s.overlays.custom.push(SceneOverlayConfig {
             id: "scene-1".into(),
-            output: SpoutOutput {
+            ..Default::default()
+        });
+        s.output.custom.insert(
+            "scene-1".into(),
+            SpoutOutput {
                 enabled: true,
                 name: s.output.display.name.clone(),
                 ..Default::default()
             },
-            ..Default::default()
-        });
+        );
         let custom = OverlayId::Custom("scene-1".into());
         assert!(name_conflicts(&OverlayId::Display, &s));
         assert!(name_conflicts(&custom, &s));
         assert!(config(&custom, &s).is_none());
 
-        s.overlays.custom[0].output.name = "NanaType Scene 1".into();
-        s.overlays.custom[0].output.size = Some([960, 540]);
-        s.overlays.custom[0].output.straight_alpha = true;
+        let custom_out = s.output.custom.get_mut("scene-1").unwrap();
+        custom_out.name = "NanaType Scene 1".into();
+        custom_out.size = Some([960, 540]);
+        custom_out.straight_alpha = true;
         assert!(!name_conflicts(&OverlayId::Display, &s));
         assert!(!name_conflicts(&custom, &s));
         if cfg!(windows) || cfg!(target_os = "macos") {

@@ -77,14 +77,15 @@ fn personalize(
     s
 }
 
-/// The user's colours in a skin's explicit Schema 4 design
+/// The user's colours in a skin's explicit Schema 5 design
 /// system. One derived from the skin's sections is rebuilt from the personalised fields
 /// by [`nanatype_theme::finalize_skin`] instead.
 fn override_design_system(s: &mut Skin, o: &SkinOverrides) {
     use nanatype_theme::ThemeColor;
-    let Some(ds) = &mut s.design_system else {
+    if !s.has_explicit_design_system() {
         return;
-    };
+    }
+    let ds = s.design_system_mut();
     if let Some(c) = o.name_color {
         ds.surfaces.pill.color = ThemeColor::Rgba(c);
         ds.surfaces.pill.shape.gradient = None;
@@ -104,9 +105,10 @@ fn override_design_system(s: &mut Skin, o: &SkinOverrides) {
 
 /// The profile's display text settings in a skin's explicit design system.
 fn profile_design_system(s: &mut Skin, p: &nanatype_settings::SurfacePersonalization) {
-    let Some(ds) = &mut s.design_system else {
+    if !s.has_explicit_design_system() {
         return;
-    };
+    }
+    let ds = s.design_system_mut();
     let body = &mut ds.typography.body;
     if let Some(v) = p.text_size {
         body.size = v;
