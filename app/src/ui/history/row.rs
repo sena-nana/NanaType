@@ -15,7 +15,7 @@ use nanatype_theme::{
 
 use super::super::dialogue::{Base, Timing, document};
 use super::super::surface::{self, Surface};
-use super::super::{Stage, c};
+use super::super::{ChromeStage, LogStage, Stage, c};
 use super::event_look::EventLook;
 use super::selection::row_opacity;
 
@@ -142,11 +142,11 @@ fn initial(name: &str) -> String {
 
 /// Width available to a row's text column.
 pub(super) fn column_width(
-    ui: Stage,
+    log: LogStage,
     skin: &nanatype_theme::Skin,
     settings: &nanatype_settings::Settings,
 ) -> f32 {
-    let w = viewport_width(ui, skin, settings);
+    let w = viewport_width(log, skin, settings);
     let avatar = if settings.history.show_avatar && skin.history.avatar.shape != AvatarShape::None {
         skin.history.avatar.size + 10.0
     } else {
@@ -160,28 +160,28 @@ pub(super) fn column_width(
 }
 
 pub(super) fn viewport_width(
-    ui: Stage,
+    log: LogStage,
     skin: &Skin,
     settings: &nanatype_settings::Settings,
 ) -> f32 {
-    let measured = ui.history_width.get();
+    let measured = log.width.get();
     if measured > 0.0 {
         measured
     } else {
-        crate::canvas::size_of(ui.log_canvas, skin, settings).0
+        crate::canvas::size_of(log.canvas, skin, settings).0
     }
 }
 
 pub(super) fn viewport_height(
-    ui: Stage,
+    log: LogStage,
     skin: &Skin,
     settings: &nanatype_settings::Settings,
 ) -> f32 {
-    let measured = ui.history_height.get();
+    let measured = log.height.get();
     if measured > 0.0 {
         measured
     } else {
-        crate::canvas::size_of(ui.log_canvas, skin, settings).1
+        crate::canvas::size_of(log.canvas, skin, settings).1
     }
 }
 
@@ -384,25 +384,24 @@ enum RowMode {
     Notice,
 }
 
-/// What every part of one row draws from: the row, the skin and settings it
-/// was built for, and the styles and sizes its parts share.
-#[derive(Clone)]
-struct RowScope {
+struct RowData {
     ui: Stage,
+    log: LogStage,
+    chrome: ChromeStage,
     row_sig: Signal<Arc<HistoryRow>>,
     row: Arc<HistoryRow>,
     skin: Arc<Skin>,
     settings: Arc<nanatype_settings::Settings>,
     h: nanatype_theme::History,
+}
+
+struct RowMetrics {
     col_w: Computed<f32>,
     /// The column's width when the row was built.
     cw: f32,
     mode: RowMode,
     follows: bool,
     centered: bool,
-    exposed: bool,
-    backdrop: Option<Rgba8>,
-    look: Option<EventLook>,
     show_avatar: bool,
     show_name: bool,
     show_time: bool,
@@ -410,29 +409,44 @@ struct RowScope {
     has_reply: bool,
     has_marks: bool,
     has_text: bool,
-    // The avatar.
+    plate_pad: [f32; 2],
+    plate_border: f32,
+    role_w_est: f32,
+    time_w_est: f32,
+    pad: [f32; 2],
+    mark_size: f32,
+    badge_size: f32,
+    avatar_extra: f32,
+}
+
+struct RowAvatarStyle {
     size: f32,
     radius: f32,
     fill: Rgba8,
     fill_gradient: Option<BackgroundImage>,
     ring: Option<(f32, [f32; 4])>,
-    // Name and time.
+}
+
+struct RowPaintStyle {
+    exposed: bool,
+    backdrop: Option<Rgba8>,
+    look: Option<EventLook>,
     name_style: NodeStyle,
     time_style: NodeStyle,
     card_styles: Option<(NodeStyle, NodeStyle)>,
     name_plate: Option<Surface>,
-    plate_pad: [f32; 2],
-    plate_border: f32,
-    role_w_est: f32,
-    time_w_est: f32,
-    // The bubble.
     bubble_surface: Surface,
     bubble_opacity: f32,
-    pad: [f32; 2],
     surface_alpha: f32,
-    mark_size: f32,
-    badge_size: f32,
-    avatar_extra: f32,
+}
+
+/// What every part of one row draws from: the row, the skin and settings it
+/// was built for, and the styles and sizes its parts share.
+struct RowScope {
+    data: RowData,
+    metrics: RowMetrics,
+    avatar: RowAvatarStyle,
+    paint: RowPaintStyle,
 }
 
 impl RowScope {
@@ -444,6 +458,9 @@ impl RowScope {
         settings: Arc<nanatype_settings::Settings>,
         col_w: Computed<f32>,
     ) -> Self {
+        let log = ui.log_stage();
+        let chrome = ui.chrome_stage();
+        let display = ui.display_stage();
         let materials_on = super::super::materials::enabled(ui);
         let h = skin.history.clone();
         let backdrop = h
@@ -557,7 +574,7 @@ impl RowScope {
             settings.history.show_time && !follows && (!inline || inline_time_fits(&h, cw));
         let shows_role = show_name
             && !inline
-            && ui.log_canvas == crate::canvas::Canvas::History
+            && log.canvas == crate::canvas::Canvas::History
             && (chat || !settings.history.chat.separate);
         // On a card the name and the time sit on the event's own colour.
         let card_styles = look.as_ref().map(|look| {
@@ -596,7 +613,8 @@ impl RowScope {
 
         let pad = look.as_ref().map_or(h.bubble_padding, |l| l.pad);
         let frame_url = h.bubble_frame.as_ref().and_then(|f| {
-            ui.asset_urls
+            display
+                .asset_urls
                 .with_untracked(|m| m.get(&format!("skin:{}", f.image)).cloned())
         });
         let mut bubble_surface = match &look {
@@ -622,63 +640,73 @@ impl RowScope {
             .is_none_or(|doc| !doc.is_blank());
         let avatar_extra = if show_avatar { size + AVATAR_GAP } else { 0.0 };
         Self {
-            ui,
-            row_sig,
-            row,
-            skin,
-            settings,
-            h,
-            col_w,
-            cw,
-            mode,
-            follows,
-            centered,
-            exposed,
-            backdrop,
-            look,
-            show_avatar,
-            show_name,
-            show_time,
-            chat,
-            has_reply,
-            has_marks,
-            has_text,
-            size,
-            radius,
-            fill,
-            fill_gradient,
-            ring,
-            name_style,
-            time_style,
-            card_styles,
-            name_plate,
-            plate_pad,
-            plate_border,
-            role_w_est,
-            time_w_est,
-            bubble_surface,
-            bubble_opacity,
-            pad,
-            surface_alpha,
-            mark_size,
-            badge_size,
-            avatar_extra,
+            data: RowData {
+                ui,
+                log,
+                chrome,
+                row_sig,
+                row,
+                skin,
+                settings,
+                h,
+            },
+            metrics: RowMetrics {
+                col_w,
+                cw,
+                mode,
+                follows,
+                centered,
+                show_avatar,
+                show_name,
+                show_time,
+                chat,
+                has_reply,
+                has_marks,
+                has_text,
+                plate_pad,
+                plate_border,
+                role_w_est,
+                time_w_est,
+                pad,
+                mark_size,
+                badge_size,
+                avatar_extra,
+            },
+            avatar: RowAvatarStyle {
+                size,
+                radius,
+                fill,
+                fill_gradient,
+                ring,
+            },
+            paint: RowPaintStyle {
+                exposed,
+                backdrop,
+                look,
+                name_style,
+                time_style,
+                card_styles,
+                name_plate,
+                bubble_surface,
+                bubble_opacity,
+                surface_alpha,
+            },
         }
     }
 
     fn inline(&self) -> bool {
-        self.mode == RowMode::Inline
+        self.metrics.mode == RowMode::Inline
     }
 
     fn boxed(&self) -> bool {
-        matches!(self.mode, RowMode::Card | RowMode::Notice)
+        matches!(self.metrics.mode, RowMode::Card | RowMode::Notice)
     }
 
     /// How wide the name may grow in a column `cw` wide.
     fn max_name_for(&self) -> impl Fn(f32) -> f32 + Clone + Send + Sync + 'static {
-        let h = self.h.clone();
-        let (inline, show_time) = (self.inline(), self.show_time);
-        let (role_w, time_w) = (self.role_w_est, self.time_w_est);
+        let h = self.data.h.clone();
+        let (inline, show_time) = (self.inline(), self.metrics.show_time);
+        let (role_w, time_w) = (self.metrics.role_w_est, self.metrics.time_w_est);
         move |cw: f32| {
             if inline {
                 inline_name_width(&h, cw, show_time)
@@ -692,9 +720,10 @@ impl RowScope {
     /// How wide the bubble may grow. Inline rows share the column with the
     /// name and the time; the time's width is estimated from its digits.
     fn bubble_max(&self) -> impl Fn() -> f32 + Clone + Send + Sync + 'static {
-        let h = self.h.clone();
-        let (inline, show_name, show_time) = (self.inline(), self.show_name, self.show_time);
-        let col_w = self.col_w;
+        let h = self.data.h.clone();
+        let (inline, show_name, show_time) =
+            (self.inline(), self.metrics.show_name, self.metrics.show_time);
+        let col_w = self.metrics.col_w;
         move || {
             let cw = col_w.get();
             if inline {
@@ -717,17 +746,17 @@ impl RowScope {
     }
 
     fn card_styles(&self) -> (NodeStyle, NodeStyle) {
-        self.card_styles.clone().unwrap_or_default()
+        self.paint.card_styles.clone().unwrap_or_default()
     }
 
     // ---- fields
 
     fn avatar(&self) -> Option<AnyView> {
-        if !self.show_avatar {
+        if !self.metrics.show_avatar {
             return None;
         }
-        let size = self.size;
-        if self.follows {
+        let size = self.avatar.size;
+        if self.metrics.follows {
             // The group's later rows keep the slot, so bubbles line up.
             return Some(
                 widget(
@@ -738,30 +767,30 @@ impl RowScope {
                 .into_any(),
             );
         }
-        let h = &self.h;
+        let h = &self.data.h;
         let mut initial_style = NodeStyle::default();
         {
             let l = Arc::make_mut(&mut initial_style.layout);
             l.font_size = Some(h.name_size.min(size * 0.7));
             l.line_height = Some(nana_ui_core::LineHeightSpec::Relative(1.0));
             l.font_weight = Some(h.name_weight);
-            l.text_ext.font_family = self.skin.fonts.name.families.first().cloned();
+            l.text_ext.font_family = self.data.skin.fonts.name.families.first().cloned();
             l.paint_colors.color = Some(nana_ui_core::PaintColor::srgb(c(
-                if crate::skin_theme::contrast(h.text.color, self.fill) >= 4.5 {
+                if crate::skin_theme::contrast(h.text.color, self.avatar.fill) >= 4.5 {
                     h.text.color
                 } else {
-                    crate::skin_theme::on(self.fill)
+                    crate::skin_theme::on(self.avatar.fill)
                 },
             )));
         }
         // The initial on its colour, with the picture laid over it: a
         // picture still loading (or unreadable) leaves the initial showing.
-        let asset = self.row.item.avatar.clone();
+        let asset = self.data.row.item.avatar.clone();
         let (radius, ring, fill, fill_gradient) = (
-            self.radius,
-            self.ring,
-            self.fill,
-            self.fill_gradient.clone(),
+            self.avatar.radius,
+            self.avatar.ring,
+            self.avatar.fill,
+            self.avatar.fill_gradient.clone(),
         );
         Some(
             widget(
@@ -787,12 +816,14 @@ impl RowScope {
             )
             .children((
                 widget(
-                    Text::new(initial(&self.row.item.author))
+                    Text::new(initial(&self.data.row.item.author))
                         .decorative()
                         .style(initial_style),
                 ),
                 Some(super::super::avatar::reactive_picture(
-                    self.ui, asset, radius,
+                    self.data.ui,
+                    asset,
+                    radius,
                 )),
             ))
             .into_any(),
@@ -801,9 +832,9 @@ impl RowScope {
 
     /// The name on its plate, as wide as the role and time beside it allow.
     fn plated_name(&self) -> AnyView {
-        let col_w = self.col_w;
-        let (plate_pad, plate_border) = (self.plate_pad, self.plate_border);
-        let mut name_style = self.name_style.clone();
+        let col_w = self.metrics.col_w;
+        let (plate_pad, plate_border) = (self.metrics.plate_pad, self.metrics.plate_border);
+        let mut name_style = self.paint.name_style.clone();
         {
             let l = Arc::make_mut(&mut name_style.layout);
             // A longer role or time shrinks the plate further: the name
@@ -816,7 +847,7 @@ impl RowScope {
         let max_name_plate = self.max_name_for();
         widget(
             Surface::optional_stack(
-                self.name_plate.as_ref(),
+                self.paint.name_plate.as_ref(),
                 Stack::row(0.0).padding_xy(plate_pad[0], plate_pad[1]),
             )
             .with_layout(|l| {
@@ -830,7 +861,7 @@ impl RowScope {
         })
         .children(
             widget(
-                Text::new(self.h.name(&self.row.item.author))
+                Text::new(self.data.h.name(&self.data.row.item.author))
                     .style(name_style)
                     .truncating(),
             )
@@ -845,15 +876,15 @@ impl RowScope {
     }
 
     fn name(&self) -> Option<AnyView> {
-        if !self.show_name {
+        if !self.metrics.show_name {
             return None;
         }
-        let col_w = self.col_w;
-        Some(match self.mode {
+        let col_w = self.metrics.col_w;
+        Some(match self.metrics.mode {
             RowMode::Stacked => self.plated_name(),
             RowMode::Inline => {
-                let h = self.h.clone();
-                let show_time = self.show_time;
+                let h = self.data.h.clone();
+                let show_time = self.metrics.show_time;
                 widget(Stack::row(0.0).with_layout(|l| l.flex_shrink = Some(0.0)))
                     .bind(move |s: &mut Stack| {
                         s.layout_mut().width = Some(LengthSpec::Px(inline_name_width(
@@ -871,18 +902,19 @@ impl RowScope {
                 l.overflow_x = OverflowSpec::Hidden;
             }))
             .children(widget(
-                Text::new(self.row.item.author.clone())
+                Text::new(self.data.row.item.author.clone())
                     .style(self.card_styles().0)
                     .truncating(),
             ))
             .into_any(),
             RowMode::Notice => {
-                let avatar_extra = self.avatar_extra;
+                let avatar_extra = self.metrics.avatar_extra;
                 let mut style = self.card_styles().0;
-                Arc::make_mut(&mut style.layout).max_width =
-                    Some(LengthSpec::Px(((self.cw + avatar_extra) * 0.4).max(32.0)));
+                Arc::make_mut(&mut style.layout).max_width = Some(LengthSpec::Px(
+                    ((self.metrics.cw + avatar_extra) * 0.4).max(32.0),
+                ));
                 widget(
-                    Text::new(self.row.item.author.clone())
+                    Text::new(self.data.row.item.author.clone())
                         .style(style)
                         .truncating(),
                 )
@@ -898,41 +930,43 @@ impl RowScope {
 
     /// Who is talking, once live chat shares the history list.
     fn role(&self) -> Option<AnyView> {
-        let shows = self.show_name
+        let shows = self.metrics.show_name
             && !self.inline()
-            && self.ui.log_canvas == crate::canvas::Canvas::History
-            && (self.chat || !self.settings.history.chat.separate);
+            && self.data.log.canvas == crate::canvas::Canvas::History
+            && (self.metrics.chat || !self.data.settings.history.chat.separate);
         shows.then(|| {
-            let key = if self.chat {
+            let key = if self.metrics.chat {
                 "history-role-viewer"
             } else {
                 "history-role-host"
             };
-            let mut role_style = self.time_style.clone();
+            let mut role_style = self.paint.time_style.clone();
             {
                 let l = Arc::make_mut(&mut role_style.layout);
-                l.font_size = Some(time_size(&self.h).max(11.0));
+                l.font_size = Some(time_size(&self.data.h).max(11.0));
                 l.flex_shrink = Some(0.0);
             }
-            widget(Text::new(self.ui.now_t(key)).style(role_style)).into_any()
+            widget(Text::new(self.data.chrome.now_t(key)).style(role_style)).into_any()
         })
     }
 
     fn time(&self) -> Option<AnyView> {
-        let at = local_time(self.row.item.at, self.h.time_seconds);
-        match self.mode {
+        let at = local_time(self.data.row.item.at, self.data.h.time_seconds);
+        match self.metrics.mode {
             RowMode::Stacked => self
+                .metrics
                 .show_time
-                .then(|| widget(Text::new(at).style(self.time_style.clone())).into_any()),
-            RowMode::Inline => self.show_time.then(|| {
+                .then(|| widget(Text::new(at).style(self.paint.time_style.clone())).into_any()),
+            RowMode::Inline => self.metrics.show_time.then(|| {
                 widget(Stack::row(0.0).with_layout(|l| {
                     l.flex_shrink = Some(0.0);
                 }))
-                .children(widget(Text::new(at).style(self.time_style.clone())))
+                .children(widget(Text::new(at).style(self.paint.time_style.clone())))
                 .into_any()
             }),
-            RowMode::Card | RowMode::Notice => self.settings.history.show_time.then(|| {
-                let (col_w, avatar_extra, pad) = (self.col_w, self.avatar_extra, self.pad);
+            RowMode::Card | RowMode::Notice => self.data.settings.history.show_time.then(|| {
+                let (col_w, avatar_extra, pad) =
+                    (self.metrics.col_w, self.metrics.avatar_extra, self.metrics.pad);
                 widget(Text::new(at).style(self.card_styles().1))
                     .visible(move || {
                         (col_w.get() + avatar_extra) - avatar_extra - 2.0 * pad[0] >= 200.0
@@ -943,33 +977,35 @@ impl RowScope {
     }
 
     fn reply(&self) -> Option<AnyView> {
-        if !self.has_reply {
+        if !self.metrics.has_reply {
             return None;
         }
-        let reply = self.row.item.reply.as_ref()?;
+        let reply = self.data.row.item.reply.as_ref()?;
         // The quote sits above the bubble, on the panel (if any).
         Some(super::super::quote::quote_view(
-            self.ui,
-            &self.skin,
-            &self.h.reply,
+            self.data.ui,
+            &self.data.skin,
+            &self.data.h.reply,
             reply,
-            &self.h.text,
-            self.backdrop,
+            &self.data.h.text,
+            self.paint.backdrop,
         ))
     }
 
     fn icon(&self) -> Option<AnyView> {
-        self.look
+        self.paint
+            .look
             .as_ref()
-            .and_then(|l| l.icon_view(&self.skin, self.mark_size))
+            .and_then(|l| l.icon_view(&self.data.skin, self.metrics.mark_size))
     }
 
     fn badge(&self) -> Option<AnyView> {
         let badge = self
+            .paint
             .look
             .as_ref()
-            .and_then(|l| l.badge_view(&self.skin, self.badge_size))?;
-        Some(if self.mode == RowMode::Card {
+            .and_then(|l| l.badge_view(&self.data.skin, self.metrics.badge_size))?;
+        Some(if self.metrics.mode == RowMode::Card {
             widget(Stack::row(0.0).with_layout(|l| l.flex_shrink = Some(0.0)))
                 .children(badge)
                 .into_any()
@@ -980,13 +1016,13 @@ impl RowScope {
 
     /// The line's document, revealed as it types.
     fn body(&self) -> AnyView {
-        let ui = self.ui;
-        let row_sig = self.row_sig;
-        let body_skin = self.skin.clone();
-        let body_look = self.look.clone();
-        let reduced_motion = ui.reduced_motion.get_untracked();
-        let sticker_scale = self.settings.assets.sticker_scale;
-        let (exposed, surface_alpha) = (self.exposed, self.surface_alpha);
+        let ui = self.data.ui;
+        let row_sig = self.data.row_sig;
+        let body_skin = self.data.skin.clone();
+        let body_look = self.paint.look.clone();
+        let reduced_motion = self.data.chrome.reduced_motion.get_untracked();
+        let sticker_scale = self.data.settings.assets.sticker_scale;
+        let (exposed, surface_alpha) = (self.paint.exposed, self.paint.surface_alpha);
         dynamic(
             move || {
                 row_sig.with(|r| {
@@ -1047,12 +1083,12 @@ impl RowScope {
 
     fn text(&self) -> Option<AnyView> {
         if self.boxed() {
-            return self.has_text.then(|| self.body());
+            return self.metrics.has_text.then(|| self.body());
         }
-        if !self.has_marks {
+        if !self.metrics.has_marks {
             return Some(self.body());
         }
-        self.has_text.then(|| {
+        self.metrics.has_text.then(|| {
             widget(Stack::row(0.0).width(LengthSpec::Shrink).with_layout(|l| {
                 l.flex_shrink = Some(1.0);
                 l.min_width = Some(LengthSpec::Px(0.0));
@@ -1065,27 +1101,34 @@ impl RowScope {
     // ---- sections
 
     fn wrap_frame(&self, children: Vec<AnyView>) -> AnyView {
-        row_frame(self.ui, &self.settings, &self.h, self.row.item.at, children)
+        row_frame(
+            self.data.log,
+            self.data.chrome,
+            &self.data.settings,
+            &self.data.h,
+            self.data.row.item.at,
+            children,
+        )
     }
 
     fn section_bubble(&self, children: Vec<AnyView>) -> AnyView {
         let body = children.into_any();
         if self.boxed() {
-            let col_w = self.col_w;
-            let avatar_extra = self.avatar_extra;
+            let col_w = self.metrics.col_w;
+            let avatar_extra = self.metrics.avatar_extra;
             bubble_view_with(
-                self.bubble_surface.clone(),
-                self.bubble_opacity,
-                self.pad,
+                self.paint.bubble_surface.clone(),
+                self.paint.bubble_opacity,
+                self.metrics.pad,
                 true,
                 move || col_w.get() + avatar_extra,
                 body,
             )
         } else {
             bubble_view_with(
-                self.bubble_surface.clone(),
-                self.bubble_opacity,
-                self.pad,
+                self.paint.bubble_surface.clone(),
+                self.paint.bubble_opacity,
+                self.metrics.pad,
                 false,
                 self.bubble_max(),
                 body,
@@ -1094,7 +1137,7 @@ impl RowScope {
     }
 
     fn section_marks(&self, children: Vec<AnyView>) -> AnyView {
-        if !self.has_marks {
+        if !self.metrics.has_marks {
             return children.into_any();
         }
         widget(
@@ -1118,8 +1161,8 @@ impl RowScope {
     }
 
     fn section_entry(&self, children: Vec<AnyView>) -> AnyView {
-        let col_w = self.col_w;
-        let centered = self.centered;
+        let col_w = self.metrics.col_w;
+        let centered = self.metrics.centered;
         widget(Stack::column(ITEM_GAP).with_layout(move |l| {
             l.min_width = Some(LengthSpec::Px(0.0));
             l.align_items = if centered {
@@ -1136,11 +1179,11 @@ impl RowScope {
     }
 
     fn section_header(&self, children: Vec<AnyView>) -> Option<AnyView> {
-        if !self.show_name && !self.show_time {
+        if !self.metrics.show_name && !self.metrics.show_time {
             return None;
         }
-        let col_w = self.col_w;
-        let centered = self.centered;
+        let col_w = self.metrics.col_w;
+        let centered = self.metrics.centered;
         Some(
             widget(
                 Stack::row(ITEM_GAP)
@@ -1165,10 +1208,10 @@ impl RowScope {
     }
 
     fn section_quoted(&self, children: Vec<AnyView>) -> AnyView {
-        if !self.has_reply {
+        if !self.metrics.has_reply {
             return children.into_any();
         }
-        let centered = self.centered;
+        let centered = self.metrics.centered;
         let bubble_max = self.bubble_max();
         widget(
             Stack::column(QUOTE_GAP)
@@ -1214,10 +1257,10 @@ impl RowScope {
     }
 
     fn build_inline(&self) -> AnyView {
-        let col_w = self.col_w;
-        let h = self.h.clone();
-        let (show_name, show_time) = (self.show_name, self.show_time);
-        let inline_quote = if self.has_reply {
+        let col_w = self.metrics.col_w;
+        let h = self.data.h.clone();
+        let (show_name, show_time) = (self.metrics.show_name, self.metrics.show_time);
+        let inline_quote = if self.metrics.has_reply {
             Some(
                 widget(Stack::column(0.0).with_layout(|l| {
                     l.min_width = Some(LengthSpec::Px(0.0));
@@ -1289,7 +1332,7 @@ impl RowScope {
         .into_any();
         let card_inner = widget(
             Stack::row(AVATAR_GAP)
-                .align(if self.has_text {
+                .align(if self.metrics.has_text {
                     AlignSpec::Start
                 } else {
                     AlignSpec::Center
@@ -1332,7 +1375,7 @@ pub(super) fn message_view(
     #[cfg(test)]
     ROWS_BUILT.set(ROWS_BUILT.get() + 1);
     let scope = RowScope::new(ui, row_sig, follows, skin, settings, col_w);
-    match scope.mode {
+    match scope.metrics.mode {
         RowMode::Stacked => scope.build_stacked(),
         RowMode::Inline => scope.build_inline(),
         RowMode::Card => scope.build_card(),
@@ -1343,7 +1386,8 @@ pub(super) fn message_view(
 /// A finished row: its avatar slot and content, fading with age when the
 /// user set that.
 fn row_frame(
-    ui: Stage,
+    log: LogStage,
+    chrome: ChromeStage,
     settings: &nanatype_settings::Settings,
     h: &nanatype_theme::History,
     at: u64,
@@ -1359,7 +1403,7 @@ fn row_frame(
         if fade_after.is_none() {
             return;
         }
-        s.layout_mut().opacity = Some(row_opacity(ui, at, fade_after));
+        s.layout_mut().opacity = Some(row_opacity(log, chrome, at, fade_after));
     })
     .children(children)
     .into_any();

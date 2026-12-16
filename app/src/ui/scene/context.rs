@@ -211,6 +211,7 @@ pub struct SceneEvalCtx<'a> {
     pub item: Option<ListItemEval<'a>>,
     pub(crate) lazy_item: Option<LazyScene<'a, Option<Arc<ListItemOwned>>>>,
     pub state_lookup: Option<&'a dyn Fn(&str) -> BindingValue>,
+    pub plugin_lookup: Option<&'a dyn Fn(&str, &str) -> BindingValue>,
 }
 
 pub fn format_value(val: &BindingValue, fmt: ValueFormatter) -> String {
@@ -430,6 +431,11 @@ pub fn eval_binding(path: &BindingPath, ctx: &SceneEvalCtx<'_>) -> BindingValue 
                 return ctx
                     .state_lookup
                     .map_or(BindingValue::None, |lookup| lookup(key));
+            }
+            if let Some((pkg, key)) = path.plugin_parts() {
+                return ctx
+                    .plugin_lookup
+                    .map_or(BindingValue::None, |lookup| lookup(pkg, key));
             }
             BindingValue::None
         }
@@ -725,16 +731,16 @@ fn compare_literal(val: &BindingValue, lit: &ConditionLiteral) -> bool {
 }
 
 pub fn eval_text_template(tmpl: &TextTemplate, ctx: &SceneEvalCtx<'_>) -> String {
-    let Ok(parts) = tmpl.parse_parts() else {
-        return tmpl.0.clone();
+    let Ok(parts) = tmpl.try_parts() else {
+        return tmpl.as_str().to_owned();
     };
     let mut out = String::new();
     for part in parts {
         match part {
-            TextPart::Literal(lit) => out.push_str(&lit),
+            TextPart::Literal(lit) => out.push_str(lit),
             TextPart::Binding { path, formatter } => {
-                let val = eval_binding(&path, ctx);
-                out.push_str(&format_value(&val, formatter));
+                let val = eval_binding(path, ctx);
+                out.push_str(&format_value(&val, *formatter));
             }
         }
     }
@@ -817,6 +823,7 @@ mod tests {
             item: None,
             lazy_item: None,
             state_lookup: Some(&state_lookup),
+            plugin_lookup: None,
         };
 
         assert_eq!(
@@ -909,6 +916,7 @@ mod tests {
             item,
             lazy_item: None,
             state_lookup: None,
+            plugin_lookup: None,
         };
         let text = |t: &str, item| eval_text_template(&TextTemplate::from(t), &ctx(item));
         assert_eq!(
@@ -1020,6 +1028,7 @@ mod tests {
             item: None,
             lazy_item: None,
             state_lookup: None,
+            plugin_lookup: None,
         };
 
         // Evaluate only a `media.title` binding: only `media` is loaded, once.
@@ -1042,5 +1051,58 @@ mod tests {
         );
         assert_eq!(chat_reads.load(Ordering::SeqCst), 1);
         assert_eq!(clock_reads.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn plugin_cross_package_binding_evaluates_and_host_table_is_covered() {
+        let plugin_lookup = |pkg: &str, key: &str| match (pkg, key) {
+            ("com.alpha", "score") => BindingValue::Number(42.0),
+            ("com.beta", "status") => BindingValue::String("ONLINE".into()),
+            _ => BindingValue::None,
+        };
+        let (params, urls) = (BTreeMap::new(), HashMap::new());
+        let media = Arc::new(MediaSceneState::default());
+        let lyrics = Arc::new(LyricsSceneState::default());
+        let display = Arc::new(DisplayView::empty(Entrance {
+            kind: EntranceKind::None,
+            ms: 0,
+        }));
+        let history = Arc::new(Vec::new());
+        let chat = Arc::new(ChatSceneState::default());
+        let clock = ClockSceneState::default();
+        let ctx = SceneEvalCtx {
+            media: LazyScene::ready(media),
+            lyrics: LazyScene::ready(lyrics),
+            display: LazyScene::ready(display),
+            history: LazyScene::ready(history),
+            overlay_size: LazyScene::ready([320.0, 120.0]),
+            is_single_line: LazyScene::ready(false),
+            is_vertical: LazyScene::ready(false),
+            params: &params,
+            urls: &urls,
+            chat: LazyScene::ready(chat),
+            clock: LazyScene::ready(clock),
+            item: None,
+            lazy_item: None,
+            state_lookup: None,
+            plugin_lookup: Some(&plugin_lookup),
+        };
+
+        assert_eq!(
+            eval_text_template(
+                &TextTemplate::from("{plugin.com.alpha.score} {plugin.com.beta.status}"),
+                &ctx
+            ),
+            "42 ONLINE"
+        );
+
+        // Every path registered in `nanatype_theme::HOST_BINDINGS` must parse cleanly
+        // and resolve without panicking in `eval_binding`.
+        for spec in nanatype_theme::HOST_BINDINGS {
+            let bp = BindingPath::parse(spec.path)
+                .unwrap_or_else(|e| panic!("host binding `{}` failed to parse: {e}", spec.path));
+            assert_eq!(bp.namespace(), spec.namespace);
+            let _ = eval_binding(&bp, &ctx);
+        }
     }
 }

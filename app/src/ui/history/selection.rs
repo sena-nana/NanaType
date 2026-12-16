@@ -5,11 +5,11 @@ use nanatype_model::{HistoryItem, LineId};
 use nanatype_settings::HistoryDirection;
 
 use super::super::dialogue;
-use super::super::{SceneFrameDemand, Stage};
+use super::super::{ChromeStage, DisplayStage, LogStage, SceneFrameDemand, Stage};
 use super::row::{FADE_FRAME_SLACK_MS, ROW_FADE_MS};
 
-pub(super) fn direction(ui: Stage) -> HistoryDirection {
-    ui.settings.with(|s| s.history.direction)
+pub(super) fn direction(chrome: ChromeStage) -> HistoryDirection {
+    chrome.settings.with(|s| s.history.direction)
 }
 
 /// The visible suffix, excluding the line still on the dialogue box.
@@ -19,13 +19,17 @@ pub(super) struct Selection {
     pub hidden: Option<LineId>,
 }
 
-pub(super) fn selection(ui: Stage) -> Selection {
-    let (visible, hide) = ui
+pub(super) fn selection(
+    log: LogStage,
+    chrome: ChromeStage,
+    display: DisplayStage,
+) -> Selection {
+    let (visible, hide) = chrome
         .settings
         .with(|s| (s.history.visible_items as usize, s.history.hide_latest));
-    let hide = hide.resolve(ui.skin.with(|s| s.history.hide_latest));
-    let hidden = if hide && ui.log_canvas == crate::canvas::Canvas::History {
-        ui.display.with(|d| d.line)
+    let hide = hide.resolve(display.skin.with(|s| s.history.hide_latest));
+    let hidden = if hide && log.canvas == crate::canvas::Canvas::History {
+        display.display.with(|d| d.line)
     } else {
         None
     };
@@ -65,11 +69,15 @@ pub fn search_allowed(s: &nanatype_settings::Settings) -> bool {
 }
 
 /// The search that filters the window now, lowercased; `None` shows all.
-pub(super) fn query(ui: Stage) -> Option<String> {
-    let q = ui
-        .history_search
+pub(super) fn query(log: LogStage, chrome: ChromeStage) -> Option<String> {
+    let q = log
+        .search
         .with(|q| q.as_deref().map(|q| q.trim().to_lowercase()))?;
-    (!q.is_empty() && ui.settings.with(|s| search_allowed_for(ui.log_canvas, s))).then_some(q)
+    (!q.is_empty()
+        && chrome
+            .settings
+            .with(|s| search_allowed_for(log.canvas, s)))
+    .then_some(q)
 }
 
 /// A row whose text or speaker contains `q` (already lowercased).
@@ -104,12 +112,16 @@ pub(super) fn follow_ups(shown: &[Arc<HistoryRow>], direction: HistoryDirection)
 
 /// Visible rows in display order (newest first in `TopToBottom`, oldest first
 /// in `BottomToTop`, across the whole kept log during a search).
-pub(super) fn visible_rows(ui: Stage) -> Arc<Vec<Arc<HistoryRow>>> {
-    let selection = selection(ui);
-    let dir = direction(ui);
+pub(super) fn visible_rows(
+    log: LogStage,
+    chrome: ChromeStage,
+    display: DisplayStage,
+) -> Arc<Vec<Arc<HistoryRow>>> {
+    let selection = selection(log, chrome, display);
+    let dir = direction(chrome);
     // A search looks through the whole kept log, not just the shown rows.
-    if let Some(q) = query(ui) {
-        return Arc::new(ui.history_rows.with(|rows| {
+    if let Some(q) = query(log, chrome) {
+        return Arc::new(log.rows.with(|rows| {
             let matches = |row: &&Arc<HistoryRow>| {
                 (row.item.line.is_none() || row.item.line != selection.hidden)
                     && row_matches(row, &q)
@@ -122,7 +134,7 @@ pub(super) fn visible_rows(ui: Stage) -> Arc<Vec<Arc<HistoryRow>>> {
             }
         }));
     }
-    Arc::new(ui.history_rows.with(|rows| {
+    Arc::new(log.rows.with(|rows| {
         let mut shown: Vec<Arc<HistoryRow>> = selected_rows(rows, selection).cloned().collect();
         if dir == HistoryDirection::BottomToTop {
             shown.reverse();
@@ -133,7 +145,10 @@ pub(super) fn visible_rows(ui: Stage) -> Arc<Vec<Arc<HistoryRow>>> {
 
 #[cfg(test)]
 pub(super) fn visible_keys(ui: Stage) -> Vec<u64> {
-    visible_rows(ui).iter().map(|r| r.key).collect()
+    visible_rows(ui.log_stage(), ui.chrome_stage(), ui.display_stage())
+        .iter()
+        .map(|r| r.key)
+        .collect()
 }
 
 #[derive(Default, Debug, PartialEq)]
@@ -145,14 +160,23 @@ pub struct FadeSchedule {
 /// Only mounted history rows can need the history clock. Read untracked from
 /// host callbacks, but share exactly the list's selection and fade interval.
 pub fn fade_schedule(ui: Stage, now: u64) -> FadeSchedule {
+    fade_schedule_in(ui.log_stage(), ui.chrome_stage(), ui.display_stage(), now)
+}
+
+fn fade_schedule_in(
+    log: LogStage,
+    chrome: ChromeStage,
+    display: DisplayStage,
+    now: u64,
+) -> FadeSchedule {
     nana_ui::runtime::view::untrack(|| {
-        let Some(after) = ui.settings.with(|s| s.history.fade_after_s) else {
+        let Some(after) = chrome.settings.with(|s| s.history.fade_after_s) else {
             return FadeSchedule::default();
         };
-        let selection = selection(ui);
+        let selection = selection(log, chrome, display);
         let unix_now = crate::clock::unix_of(now);
         let delay = u64::from(after) * 1000;
-        ui.history_rows.with(|rows| {
+        log.rows.with(|rows| {
             let mut schedule = FadeSchedule::default();
             for row in selected_rows(rows, selection) {
                 let start = row.item.at.saturating_add(delay);
@@ -188,19 +212,24 @@ fn reveal_animating(reveal: &nanatype_core::Reveal, now: u64, entrance_ms: u16) 
         })
 }
 
-pub(super) fn history_compositor_needs_tick(ui: Stage, now: u64) -> bool {
-    let (setting, skin_entrance, reduced) = ui.settings.with_untracked(|s| {
+fn history_compositor_needs_tick_in(
+    log: LogStage,
+    chrome: ChromeStage,
+    display: DisplayStage,
+    now: u64,
+) -> bool {
+    let (setting, skin_entrance, reduced) = chrome.settings.with_untracked(|s| {
         (
             s.playback.entrance,
-            ui.skin.with_untracked(|skin| nanatype_model::Entrance {
+            display.skin.with_untracked(|skin| nanatype_model::Entrance {
                 kind: skin.dialogue.reveal.entrance.kind,
                 ms: skin.dialogue.reveal.entrance.ms,
             }),
-            ui.reduced_motion.get_untracked(),
+            chrome.reduced_motion.get_untracked(),
         )
     });
     nana_ui::runtime::view::untrack(|| {
-        ui.history_rows.with(|rows| {
+        log.rows.with(|rows| {
             rows.iter().any(|row| {
                 let entrance_ms = if reduced {
                     0
@@ -219,8 +248,11 @@ pub(super) fn history_compositor_needs_tick(ui: Stage, now: u64) -> bool {
 
 /// Frame scheduling demand for a history or danmaku stage at `now`.
 pub fn frame_demand(ui: Stage, now: u64) -> SceneFrameDemand {
-    let fade = fade_schedule(ui, now);
-    let compositor = history_compositor_needs_tick(ui, now);
+    let log = ui.log_stage();
+    let chrome = ui.chrome_stage();
+    let display = ui.display_stage();
+    let fade = fade_schedule_in(log, chrome, display, now);
+    let compositor = history_compositor_needs_tick_in(log, chrome, display, now);
     SceneFrameDemand {
         tick_clock: fade.animating || compositor,
         render_only: false,
@@ -230,21 +262,26 @@ pub fn frame_demand(ui: Stage, now: u64) -> SceneFrameDemand {
 
 /// How visible the log is: the newest shown row's opacity, which `fade_after_s`
 /// fades like every row; 0 when no row is shown.
-pub(super) fn log_presence(ui: Stage) -> f32 {
-    let selection = selection(ui);
-    let fade_after = ui.settings.with(|s| s.history.fade_after_s);
-    ui.history_rows
+pub(super) fn log_presence(log: LogStage, chrome: ChromeStage, display: DisplayStage) -> f32 {
+    let selection = selection(log, chrome, display);
+    let fade_after = chrome.settings.with(|s| s.history.fade_after_s);
+    log.rows
         .with(|rows| selected_rows(rows, selection).next().map(|r| r.item.at))
-        .map_or(0.0, |at| row_opacity(ui, at, fade_after))
+        .map_or(0.0, |at| row_opacity(log, chrome, at, fade_after))
 }
 
 /// A row said at `at` (unix ms), faded out `fade_after_s` seconds later.
-pub(super) fn row_opacity(ui: Stage, at: u64, fade_after_s: Option<u32>) -> f32 {
+pub(super) fn row_opacity(
+    log: LogStage,
+    chrome: ChromeStage,
+    at: u64,
+    fade_after_s: Option<u32>,
+) -> f32 {
     // Found rows show however old they are.
-    let Some(after) = fade_after_s.filter(|_| query(ui).is_none()) else {
+    let Some(after) = fade_after_s.filter(|_| query(log, chrome).is_none()) else {
         return 1.0;
     };
-    let age = crate::clock::unix_of(ui.history_now.get()).saturating_sub(at);
+    let age = crate::clock::unix_of(log.now.get()).saturating_sub(at);
     let start = u64::from(after) * 1000;
     1.0 - (age.saturating_sub(start) as f32 / ROW_FADE_MS as f32).clamp(0.0, 1.0)
 }

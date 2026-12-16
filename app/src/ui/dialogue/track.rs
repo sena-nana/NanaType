@@ -11,7 +11,7 @@ use nana_ui::runtime::view::{Signal, signal};
 use nanatype_core::DisplayView;
 use nanatype_model::{EntranceKind, LineId};
 
-use super::super::{SceneFrameDemand, Stage};
+use super::super::{ChromeStage, DisplayStage, PreviewStage, SceneFrameDemand, Stage};
 use super::chrome::Source;
 
 /// The box fades in and rises into place when a line appears on an empty
@@ -160,33 +160,46 @@ impl DisplayTrackState {
 }
 
 /// The typewriter's view as drawn, pure tracked read.
-pub(super) fn drawn(ui: Stage) -> Arc<DisplayView> {
-    drawn_for(ui, Source::Display)
+pub(super) fn drawn(display: DisplayStage) -> Arc<DisplayView> {
+    display.track.drawn()
+}
+
+pub(super) fn drawn_for_stage(
+    display: DisplayStage,
+    preview: PreviewStage,
+    source: Source,
+) -> Arc<DisplayView> {
+    match source {
+        Source::Preview => preview.display.get(),
+        Source::Display => display.track.drawn(),
+    }
 }
 
 pub(super) fn drawn_for(ui: Stage, source: Source) -> Arc<DisplayView> {
-    match source {
-        Source::Preview => ui.preview_display.get(),
-        Source::Display => ui.track.drawn(),
-    }
+    drawn_for_stage(ui.display_stage(), ui.preview_stage(), source)
 }
 
 pub(super) fn drawn_untracked_for(ui: Stage, source: Source) -> Arc<DisplayView> {
     match source {
-        Source::Preview => ui.preview_display.get_untracked(),
-        Source::Display => ui.track.drawn_untracked(),
+        Source::Preview => ui.preview_stage().display.get_untracked(),
+        Source::Display => ui.display_stage().track.drawn_untracked(),
     }
 }
 
 /// The display box's opacity and entrance rise at `now`: hidden while empty,
 /// then its entrance, exit and `[fade]`.
-pub(super) fn box_presence(ui: Stage, view: &DisplayView, now: u64, reduced: bool) -> (f32, f32) {
+pub(super) fn box_presence(
+    display: DisplayStage,
+    view: &DisplayView,
+    now: u64,
+    reduced: bool,
+) -> (f32, f32) {
     let fade = view
         .exit
         .and_then(|e| e.fade())
         .map(|(at, ms)| 1.0 - (now.saturating_sub(at) as f32 / ms.max(1) as f32).clamp(0.0, 1.0))
         .unwrap_or(1.0);
-    let (shown, rise) = ui.track.presence(now, reduced);
+    let (shown, rise) = display.track.presence(now, reduced);
     (if view.empty { 0.0 } else { fade * shown }, rise)
 }
 
@@ -201,18 +214,32 @@ pub(crate) fn fresh_preview_line() -> LineId {
 /// the final glyph *starts* to enter; this keeps frames until it has entered.
 /// Scramble requests its own frames (`text_scramble::animating`).
 pub fn display_compositor_needs_tick(ui: Stage, now: u64) -> bool {
-    let view = ui.display.get_untracked();
+    display_compositor_needs_tick_stage(
+        ui.display_stage(),
+        ui.chrome_stage(),
+        super::super::materials::enabled(ui),
+        now,
+    )
+}
+
+fn display_compositor_needs_tick_stage(
+    display: DisplayStage,
+    chrome: ChromeStage,
+    materials_enabled: bool,
+    now: u64,
+) -> bool {
+    let view = display.display.get_untracked();
     if view.empty
-        || ui.reduced_motion.get_untracked()
+        || chrome.reduced_motion.get_untracked()
         || view.entrance.kind == EntranceKind::None
         || view.entrance.ms == 0
     {
         return false;
     }
-    let has_scramble = ui
+    let has_scramble = display
         .skin
         .with_untracked(|skin| skin.dialogue.reveal.scramble.is_some());
-    let scramble_disabled = has_scramble && !super::super::materials::enabled(ui);
+    let scramble_disabled = has_scramble && !materials_enabled;
     if scramble_disabled {
         return false;
     }
@@ -224,12 +251,16 @@ pub fn display_compositor_needs_tick(ui: Stage, now: u64) -> bool {
 /// Whether the display needs frames for the box itself (fade, shake, the
 /// continue mark). Text reveal and effects request their own frames.
 pub fn display_animating(ui: Stage, now: u64) -> bool {
-    let moving_until = ui.track.moving_until();
+    display_animating_stage(ui.display_stage(), ui.chrome_stage(), now)
+}
+
+fn display_animating_stage(display: DisplayStage, chrome: ChromeStage, now: u64) -> bool {
+    let moving_until = display.track.moving_until();
     if moving_until > 0 && now <= moving_until.saturating_add(50) {
         return true;
     }
-    let view = ui.display.get_untracked();
-    if ui.track.needs_sync(&view) {
+    let view = display.display.get_untracked();
+    if display.track.needs_sync(&view) {
         return true;
     }
     if view.empty {
@@ -250,11 +281,11 @@ pub fn display_animating(ui: Stage, now: u64) -> bool {
     {
         return true;
     }
-    let moves = ui.skin.with_untracked(|s| {
+    let moves = display.skin.with_untracked(|s| {
         let c = &s.dialogue.continue_;
         c.image.is_some() && c.frames > 1
     });
-    view.continue_indicator && moves && !ui.reduced_motion.get_untracked()
+    view.continue_indicator && moves && !chrome.reduced_motion.get_untracked()
 }
 
 /// Complete frame demand for a dialogue track (`ui` or `ui.lane(seat)`),

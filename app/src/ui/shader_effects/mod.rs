@@ -176,7 +176,7 @@ fn display_shaders<R>(skin: &Arc<Skin>, size: [f32; 2], f: impl FnOnce(&[String]
             *at == key && cached.upgrade().is_some_and(|c| Arc::ptr_eq(&c, skin))
         });
         if !fresh {
-            let d = nanatype_theme::responsive_dialogue(skin, size).dialogue;
+            let d = skin.resolve_dialogue((size[0], size[1])).dialogue;
             let ids = d
                 .shader_effects
                 .into_iter()
@@ -382,16 +382,22 @@ fn color(c: nanatype_model::Rgba8) -> [f32; 4] {
     [linear(c.r), linear(c.g), linear(c.b), c.a as f32 / 255.]
 }
 
-pub fn view(
+fn build_shader_view(
     ui: Stage,
     source: Source,
     skin: &Skin,
     id: &str,
     mut surface: Surface,
     target: ShaderTarget,
+    palette: [[f32; 4]; 4],
+    dynamic_textures: [Option<Arc<nanatype_theme::ShaderTexture>>; 2],
+    active_override: &[ShaderActive],
 ) -> Option<AnyView> {
     let program = skin.shader_programs.get(id)?.clone();
-    let spec = skin.shaders.get(id)?.clone();
+    let mut spec = skin.shaders.get(id)?.clone();
+    if !active_override.is_empty() {
+        spec.active = active_override.to_vec();
+    }
     let slots = pack_slots(&spec.bindings, &skin.param_values);
     if spec.intensity == 0. {
         return None;
@@ -409,68 +415,6 @@ pub fn view(
             ..Default::default()
         };
     }
-    let id = MATERIALS.next_id();
-    let logical_size = Arc::new(Mutex::new([0.0; 2]));
-    let material = Arc::new(Material {
-        warming: Material::new_warming(spec.static_fallback),
-        logical_size: logical_size.clone(),
-        id,
-        ui,
-        source,
-        surface,
-        full_coverage: target == ShaderTarget::Artwork,
-        program,
-        spec,
-        palette: [
-            color(skin.dialogue.box_.color),
-            color(skin.chrome.accent),
-            color(skin.dialogue.box_.border_color),
-            color(skin.dialogue.text.color),
-        ],
-        slots,
-        dynamic_textures: [None, None],
-    });
-    MATERIALS.insert(id, &material);
-    Some(
-        widget(custom_gpu_view(material, 0.))
-            .on(move |e: &nana_ui::runtime::SizeChanged| {
-                *logical_size.lock().unwrap_or_else(|e| e.into_inner()) = [e.width, e.height];
-            })
-            .into_any(),
-    )
-}
-
-/// Build a scene-level shader view with optional dynamic runtime textures (e.g. album art)
-/// and optional template-level `active` schedule override.
-pub fn scene_shader_view(
-    ui: Stage,
-    skin: &Skin,
-    id: &str,
-    mut surface: Surface,
-    target: ShaderTarget,
-    dynamic_textures: [Option<Arc<nanatype_theme::ShaderTexture>>; 2],
-    active_override: &[ShaderActive],
-) -> Option<AnyView> {
-    let program = skin.shader_programs.get(id)?.clone();
-    let mut spec = skin.shaders.get(id)?.clone();
-    if !active_override.is_empty() {
-        spec.active = active_override.to_vec();
-    }
-    let slots = pack_slots(&spec.bindings, &skin.param_values);
-    if spec.intensity == 0. {
-        return None;
-    }
-    if target == ShaderTarget::Border {
-        surface.fill = Some([0.; 4]);
-        surface.gradient = None;
-    }
-    if target == ShaderTarget::Artwork {
-        surface = Surface {
-            fill: Some([1.; 4]),
-            ..Default::default()
-        };
-    }
-    let ds = skin.effective_design_system();
     let mat_id = MATERIALS.next_id();
     let logical_size = Arc::new(Mutex::new([0.0; 2]));
     let material = Arc::new(Material {
@@ -478,17 +422,12 @@ pub fn scene_shader_view(
         logical_size: logical_size.clone(),
         id: mat_id,
         ui,
-        source: Source::Display,
+        source,
         surface,
         full_coverage: target == ShaderTarget::Artwork,
         program,
         spec,
-        palette: [
-            color(ds.palette.surface),
-            color(ds.palette.accent),
-            color(ds.palette.border),
-            color(ds.palette.text),
-        ],
+        palette,
         slots,
         dynamic_textures,
     });
@@ -499,6 +438,64 @@ pub fn scene_shader_view(
                 *logical_size.lock().unwrap_or_else(|e| e.into_inner()) = [e.width, e.height];
             })
             .into_any(),
+    )
+}
+
+pub fn view(
+    ui: Stage,
+    source: Source,
+    skin: &Skin,
+    id: &str,
+    surface: Surface,
+    target: ShaderTarget,
+) -> Option<AnyView> {
+    let palette = [
+        color(skin.dialogue.box_.color),
+        color(skin.chrome.accent),
+        color(skin.dialogue.box_.border_color),
+        color(skin.dialogue.text.color),
+    ];
+    build_shader_view(
+        ui,
+        source,
+        skin,
+        id,
+        surface,
+        target,
+        palette,
+        [None, None],
+        &[],
+    )
+}
+
+/// Build a scene-level shader view with optional dynamic runtime textures (e.g. album art)
+/// and optional template-level `active` schedule override.
+pub fn scene_shader_view(
+    ui: Stage,
+    skin: &Skin,
+    id: &str,
+    surface: Surface,
+    target: ShaderTarget,
+    dynamic_textures: [Option<Arc<nanatype_theme::ShaderTexture>>; 2],
+    active_override: &[ShaderActive],
+) -> Option<AnyView> {
+    let ds = skin.effective_design_system();
+    let palette = [
+        color(ds.palette.surface),
+        color(ds.palette.accent),
+        color(ds.palette.border),
+        color(ds.palette.text),
+    ];
+    build_shader_view(
+        ui,
+        Source::Display,
+        skin,
+        id,
+        surface,
+        target,
+        palette,
+        dynamic_textures,
+        active_override,
     )
 }
 

@@ -13,8 +13,35 @@ use nana_ui::{
 use nana_ui_core::{LengthSpec, PointerEventsSpec, PositionSpec};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::hash::Hash;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard, Weak};
+use std::time::SystemTime;
+
+use nanatype_theme::ShapeCommand;
+
+use super::surface::{Surface, SurfaceKind};
+
+/// Unified GPU effect renderer registry used by native windows, OBS output, and snapshot tools.
+pub fn renderers() -> nana_ui::SceneGpuRendererRegistry {
+    static REGISTRY: LazyLock<nana_ui::SceneGpuRendererRegistry> = LazyLock::new(|| {
+        let mut registry = nana_ui::default_scene_gpu_renderers();
+        super::sweep::register(&mut registry);
+        super::shader_effects::register(&mut registry);
+        super::text_light::register(&mut registry);
+        super::text_scramble::register(&mut registry);
+        registry
+    });
+    REGISTRY.clone()
+}
+
+/// Release GPU resources of every custom effect whose material is gone.
+pub fn collect_garbage() {
+    super::shader_effects::collect_garbage();
+    super::sweep::collect_own_garbage();
+    super::text_light::collect_own_garbage();
+    super::text_scramble::collect_own_garbage();
+}
 
 /// The live materials of one effect. A view owns its material; renderers find
 /// it by id from the scene node, and a dropped material simply disappears.
@@ -324,6 +351,469 @@ impl PlacementCache {
     pub fn retain_live<T>(&mut self, registry: &Registry<T>) {
         self.entries.retain(|(_, id, _), _| registry.contains(*id));
     }
+
+    pub fn retire_generation(&mut self, retired: DeviceGeneration) {
+        self.entries.retain(|(g, _, _), _| *g != retired);
+    }
+}
+
+/// Per-glyph context yielded by [`walk_shaped_glyphs`].
+pub(super) struct ShapedGlyphCtx<'a> {
+    pub line: &'a nana_text::LineBox,
+    pub run: &'a nana_text::ShapedRun,
+    pub glyph: &'a nana_text::ShapedGlyph,
+    pub vertical: bool,
+    pub sideways: bool,
+    pub centre: f32,
+    pub pen: f32,
+}
+
+impl ShapedGlyphCtx<'_> {
+    /// Physical-space affine transform mapping font EM units into layout pixels,
+    /// handling horizontal, upright vertical, and sideways-rotated vertical runs.
+    pub fn transform(&self, unit_scale: f32) -> tiny_skia::Transform {
+        if self.sideways {
+            tiny_skia::Transform::from_row(
+                0.,
+                unit_scale,
+                unit_scale,
+                0.,
+                self.centre - (self.run.metrics.ascent_px - self.run.metrics.descent_px) * 0.5
+                    + self.glyph.offset_y_px,
+                self.pen + self.glyph.offset_x_px,
+            )
+        } else if self.vertical {
+            tiny_skia::Transform::from_row(
+                unit_scale,
+                0.,
+                0.,
+                -unit_scale,
+                self.centre + self.glyph.offset_x_px,
+                self.pen - self.glyph.offset_y_px,
+            )
+        } else {
+            tiny_skia::Transform::from_row(
+                unit_scale,
+                0.,
+                0.,
+                -unit_scale,
+                self.pen + self.glyph.offset_x_px,
+                self.line.metrics.baseline_y_px - self.glyph.offset_y_px,
+            )
+        }
+    }
+}
+
+/// Walk every non-object shaped glyph in `layout` with unified vertical/sideways geometry.
+pub(super) fn walk_shaped_glyphs(
+    layout: &nana_text::TextLayout,
+    mut f: impl FnMut(ShapedGlyphCtx<'_>),
+) {
+    let vertical = layout.is_vertical();
+    let physical_w = layout.physical_size().0;
+    for line in &layout.lines {
+        let centre = layout.physical_x_of_block(line.metrics.baseline_y_px, physical_w);
+        for run in layout.line_runs(line) {
+            if run.is_object() {
+                continue;
+            }
+            let sideways = vertical && run.orientation == nana_text::RunOrientation::Sideways;
+            let mut pen = run.origin_x_px;
+            for glyph in &run.glyphs {
+                f(ShapedGlyphCtx {
+                    line,
+                    run,
+                    glyph,
+                    vertical,
+                    sideways,
+                    centre,
+                    pen,
+                });
+                pen += glyph.advance_px;
+            }
+        }
+    }
+}
+
+/// Static single-channel R8 alpha coverage, built once per physical size and surface revision.
+pub(super) fn coverage(surface: &Surface, size: [u32; 2], scale: f32) -> Vec<u8> {
+    coverage_for(surface, size, scale, false)
+}
+
+pub(super) fn coverage_for(
+    surface: &Surface,
+    size: [u32; 2],
+    scale: f32,
+    stroke_only: bool,
+) -> Vec<u8> {
+    let [w, h] = size;
+    let logical = [w as f32 / scale, h as f32 / scale];
+    if let SurfaceKind::Frame { widths, .. } = surface.kind() {
+        // A failed image decode must not fall through to a rectangular mask.
+        let mut mask =
+            frame_coverage(surface, size, scale).unwrap_or_else(|| vec![0; (w * h) as usize]);
+        if stroke_only {
+            let [top, right, bottom, left] = widths.map(|v| v * scale);
+            for y in 0..h {
+                for x in 0..w {
+                    if x as f32 >= left
+                        && (x as f32) < w as f32 - right
+                        && y as f32 >= top
+                        && (y as f32) < h as f32 - bottom
+                    {
+                        mask[(y * w + x) as usize] = 0;
+                    }
+                }
+            }
+        }
+        return mask;
+    }
+    let polygon = surface
+        .polygon
+        .as_ref()
+        .filter(|_| !surface.is_vector())
+        .and_then(|points| {
+            let mut builder = tiny_skia::PathBuilder::new();
+            for (i, [x, y]) in points.iter().copied().enumerate() {
+                let (x, y) = (x * w as f32 / 100.0, y * h as f32 / 100.0);
+                if i == 0 {
+                    builder.move_to(x, y);
+                } else {
+                    builder.line_to(x, y);
+                }
+            }
+            builder.close();
+            let path = builder.finish()?;
+            let mut p = tiny_skia::Pixmap::new(w, h)?;
+            let mut paint = tiny_skia::Paint::default();
+            paint.set_color_rgba8(255, 255, 255, 255);
+            p.fill_path(
+                &path,
+                &paint,
+                tiny_skia::FillRule::Winding,
+                tiny_skia::Transform::identity(),
+                None,
+            );
+            Some(p.take())
+        });
+    let mut out = vec![0; (w * h) as usize];
+    let mut pixmap = tiny_skia::Pixmap::new(w, h).expect("positive coverage size");
+    let mut paint = tiny_skia::Paint::default();
+    paint.set_color_rgba8(255, 255, 255, 255);
+    let transform = tiny_skia::Transform::from_scale(scale, scale);
+    let stroke_alpha = surface
+        .border
+        .as_ref()
+        .map(|b| b.color)
+        .or(surface.fill)
+        .map_or(0.0, |c| c[3]);
+    // Reuse one raster buffer for every part; only ink and opacity differ.
+    let mut raster = |path: &tiny_skia::Path, even_odd, stroke: Option<f32>, opacity: f32| {
+        pixmap.fill(tiny_skia::Color::TRANSPARENT);
+        if let Some(width) = stroke {
+            pixmap.stroke_path(
+                path,
+                &paint,
+                &tiny_skia::Stroke {
+                    width,
+                    line_cap: tiny_skia::LineCap::Round,
+                    line_join: tiny_skia::LineJoin::Round,
+                    ..Default::default()
+                },
+                transform,
+                None,
+            );
+        } else {
+            pixmap.fill_path(path, &paint, fill_rule(even_odd), transform, None);
+        }
+        for (i, (target, mask)) in out
+            .iter_mut()
+            .zip(pixmap.data().as_chunks::<4>().0.iter())
+            .enumerate()
+        {
+            let ink = if stroke.is_some() {
+                stroke_alpha
+            } else {
+                fill_alpha(
+                    surface,
+                    [
+                        ((i as u32 % w) as f32 + 0.5) / scale,
+                        ((i as u32 / w) as f32 + 0.5) / scale,
+                    ],
+                    logical,
+                )
+            };
+            let clip = polygon
+                .as_ref()
+                .map_or(1.0, |p| f32::from(p[i * 4 + 3]) / 255.0);
+            let alpha = (f32::from(mask[3]) / 255.0 * opacity * ink * clip).clamp(0.0, 1.0);
+            *target = (alpha * 255.0 + f32::from(*target) * (1.0 - alpha)).round() as u8;
+        }
+    };
+    if let SurfaceKind::Motif(motif) = surface.kind() {
+        for part in nanatype_theme::motif_paths(motif, logical) {
+            let mut builder = tiny_skia::PathBuilder::new();
+            append_path(&mut builder, &part.path);
+            if let Some(path) = builder.finish() {
+                raster(
+                    &path,
+                    part.path.even_odd,
+                    (!part.fill).then_some(part.stroke_width),
+                    part.opacity,
+                );
+            }
+        }
+    } else {
+        let mut builder = tiny_skia::PathBuilder::new();
+        let mut even_odd = false;
+        if let Some(shape) = surface.contour_path(logical) {
+            even_odd = shape.even_odd;
+            append_path(&mut builder, &shape);
+        } else {
+            let [w, h] = logical;
+            let [tl, tr, br, bl] = surface.radii.map(|v| v.max(0.0).min(w.min(h) * 0.5));
+            let k = 0.5522848;
+            builder.move_to(tl, 0.0);
+            builder.line_to(w - tr, 0.0);
+            builder.cubic_to(w - tr + k * tr, 0.0, w, tr - k * tr, w, tr);
+            builder.line_to(w, h - br);
+            builder.cubic_to(w, h - br + k * br, w - br + k * br, h, w - br, h);
+            builder.line_to(bl, h);
+            builder.cubic_to(bl - k * bl, h, 0.0, h - bl + k * bl, 0.0, h - bl);
+            builder.line_to(0.0, tl);
+            builder.cubic_to(0.0, tl - k * tl, tl - k * tl, 0.0, tl, 0.0);
+            builder.close();
+        }
+        if let Some(path) = builder.finish() {
+            let stroke = stroke_only.then(|| {
+                surface
+                    .border
+                    .as_ref()
+                    .map_or(1., |b| b.widths.into_iter().fold(0., f32::max))
+            });
+            raster(&path, even_odd, stroke, 1.0);
+        }
+    }
+    out
+}
+
+fn fill_alpha(surface: &Surface, point: [f32; 2], logical: [f32; 2]) -> f32 {
+    let mut alpha = surface.fill.map_or(0.0, |c| c[3]);
+    if let Some(nana_ui_core::BackgroundImage::Gradient(gradient)) = &surface.gradient {
+        let (at, stops) = match gradient {
+            nana_ui_core::CssGradient::Linear(g) => {
+                let angle = g.angle_deg.to_radians();
+                let dir = [angle.sin(), -angle.cos()];
+                let span = dir[0].abs() * logical[0] + dir[1].abs() * logical[1];
+                (
+                    0.5 + ((point[0] - logical[0] * 0.5) * dir[0]
+                        + (point[1] - logical[1] * 0.5) * dir[1])
+                        / span.max(0.001),
+                    &g.stops,
+                )
+            }
+            nana_ui_core::CssGradient::Radial(g) => {
+                let center = g
+                    .resolved_center(logical[0], logical[1])
+                    .unwrap_or([0.5, 0.5]);
+                let center = [center[0] * logical[0], center[1] * logical[1]];
+                let (dx, dy) = (
+                    center[0].max(logical[0] - center[0]).max(0.1),
+                    center[1].max(logical[1] - center[1]).max(0.1),
+                );
+                let (rx, ry) = if g.circle {
+                    let r = dx.hypot(dy);
+                    (r, r)
+                } else {
+                    (dx * 2.0_f32.sqrt(), dy * 2.0_f32.sqrt())
+                };
+                (
+                    ((point[0] - center[0]) / rx).hypot((point[1] - center[1]) / ry),
+                    &g.stops,
+                )
+            }
+        };
+        let g = gradient_alpha(stops, at);
+        alpha = g + alpha * (1.0 - g);
+    }
+    alpha.clamp(0.0, 1.0)
+}
+
+fn fill_rule(even_odd: bool) -> tiny_skia::FillRule {
+    if even_odd {
+        tiny_skia::FillRule::EvenOdd
+    } else {
+        tiny_skia::FillRule::Winding
+    }
+}
+
+fn append_path(builder: &mut tiny_skia::PathBuilder, shape: &nanatype_theme::ShapePath) {
+    for command in &shape.commands {
+        match *command {
+            ShapeCommand::Move([x, y]) => builder.move_to(x, y),
+            ShapeCommand::Line([x, y]) => builder.line_to(x, y),
+            ShapeCommand::Quad([a, b], [x, y]) => builder.quad_to(a, b, x, y),
+            ShapeCommand::Cubic([a, b], [c, d], [x, y]) => builder.cubic_to(a, b, c, d, x, y),
+            ShapeCommand::Close => builder.close(),
+        }
+    }
+}
+
+fn gradient_alpha(stops: &[nana_ui_core::GradientStop], t: f32) -> f32 {
+    let Some(first) = stops.first() else {
+        return 0.0;
+    };
+    if t <= first.position {
+        return first.color.to_srgb()[3];
+    }
+    for pair in stops.windows(2) {
+        if t <= pair[1].position {
+            let f = ((t - pair[0].position) / (pair[1].position - pair[0].position).max(0.0001))
+                .clamp(0.0, 1.0);
+            return pair[0].color.to_srgb()[3] * (1.0 - f) + pair[1].color.to_srgb()[3] * f;
+        }
+    }
+    stops.last().unwrap().color.to_srgb()[3]
+}
+
+#[derive(Clone)]
+struct CachedAlpha {
+    len: u64,
+    modified: Option<SystemTime>,
+    width: u32,
+    height: u32,
+    alpha: Arc<[u8]>,
+}
+
+static FRAME_ALPHA_CACHE: LazyLock<Mutex<LruMap<PathBuf, CachedAlpha>>> =
+    LazyLock::new(|| Mutex::new(LruMap::new(16)));
+
+enum AlphaLookup {
+    Loaded(CachedAlpha),
+    Oversized,
+    Missing,
+}
+
+fn load_frame_alpha(path: &Path) -> AlphaLookup {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return AlphaLookup::Missing;
+    };
+    let len = meta.len();
+    if len > crate::media::MAX_FILE_BYTES {
+        return AlphaLookup::Oversized;
+    }
+    let modified = meta.modified().ok();
+    {
+        let mut cache = FRAME_ALPHA_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(entry) = cache.get(&path.to_path_buf())
+            && entry.len == len
+            && entry.modified == modified
+        {
+            return AlphaLookup::Loaded(entry.clone());
+        }
+    }
+    let Ok(dimensions) = imagesize::size(path) else {
+        return AlphaLookup::Missing;
+    };
+    if dimensions.width > nanatype_theme::MAX_IMAGE_SIDE
+        || dimensions.height > nanatype_theme::MAX_IMAGE_SIDE
+    {
+        return AlphaLookup::Oversized;
+    }
+    let Ok(decoded) = image::open(path) else {
+        return AlphaLookup::Missing;
+    };
+    let rgba = decoded.to_rgba8();
+    let (width, height) = (rgba.width(), rgba.height());
+    let alpha: Arc<[u8]> = rgba.pixels().map(|p| p[3]).collect::<Vec<u8>>().into();
+    let entry = CachedAlpha {
+        len,
+        modified,
+        width,
+        height,
+        alpha,
+    };
+    FRAME_ALPHA_CACHE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(path.to_path_buf(), entry.clone());
+    AlphaLookup::Loaded(entry)
+}
+
+fn frame_coverage(surface: &Surface, size: [u32; 2], scale: f32) -> Option<Vec<u8>> {
+    let (frame, widths) = surface.frame.as_ref()?;
+    let nana_ui_core::BackgroundImage::Url { url, .. } = &frame.source else {
+        return None;
+    };
+    let path = crate::assets::file_path(url)?;
+    let image = match load_frame_alpha(path.as_path()) {
+        AlphaLookup::Loaded(img) => img,
+        AlphaLookup::Oversized => return Some(vec![0; (size[0] * size[1]) as usize]),
+        AlphaLookup::Missing => return None,
+    };
+    if image.width == 0 || image.height == 0 {
+        return None;
+    }
+    let (iw, ih) = (image.width as f32, image.height as f32);
+    let slices = [
+        frame.slice[0].to_px(ih),
+        frame.slice[1].to_px(iw),
+        frame.slice[2].to_px(ih),
+        frame.slice[3].to_px(iw),
+    ];
+    let axis = |value: f32, extent: f32, near: f32, far: f32, src: f32, snear: f32, sfar: f32| {
+        let factor = (extent / (near + far).max(0.001)).min(1.0);
+        let (near, far) = (near * factor, far * factor);
+        if value < near {
+            value / near.max(0.001) * snear
+        } else if value >= extent - far {
+            src - sfar + (value - (extent - far)) / far.max(0.001) * sfar
+        } else {
+            snear
+                + (value - near) / (extent - near - far).max(0.001) * (src - snear - sfar).max(0.0)
+        }
+    };
+    let xs: Vec<(u32, bool)> = (0..size[0])
+        .map(|x| {
+            let sx = axis(
+                (x as f32 + 0.5) / scale,
+                size[0] as f32 / scale,
+                widths[3],
+                widths[1],
+                iw,
+                slices[3],
+                slices[1],
+            );
+            let center = sx >= slices[3] && sx < iw - slices[1];
+            ((sx.floor() as u32).min(image.width - 1), center)
+        })
+        .collect();
+    let ys: Vec<(u32, bool)> = (0..size[1])
+        .map(|y| {
+            let sy = axis(
+                (y as f32 + 0.5) / scale,
+                size[1] as f32 / scale,
+                widths[0],
+                widths[2],
+                ih,
+                slices[0],
+                slices[2],
+            );
+            let center = sy >= slices[0] && sy < ih - slices[2];
+            ((sy.floor() as u32).min(image.height - 1), center)
+        })
+        .collect();
+    let mut out = vec![0; (size[0] * size[1]) as usize];
+    for (y, &(sy, y_center)) in ys.iter().enumerate() {
+        let src_row = &image.alpha[(sy * image.width) as usize..][..image.width as usize];
+        let dst_row = &mut out[y * size[0] as usize..][..size[0] as usize];
+        for (x, &(sx, x_center)) in xs.iter().enumerate() {
+            if frame.fill || !(x_center && y_center) {
+                dst_row[x] = src_row[sx as usize];
+            }
+        }
+    }
+    Some(out)
 }
 
 /// Computes `(scale, crop)` for a retained text overlay in `draw_in_pass`.

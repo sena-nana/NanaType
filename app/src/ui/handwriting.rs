@@ -6,7 +6,7 @@ use nana_ui_core::MaterialTexture;
 use nanatype_theme::{StrokeCommand, StrokeData, StrokeGlyph};
 use std::sync::{Arc, LazyLock, Mutex};
 
-use super::effects::LruMap;
+use super::effects::{LruMap, walk_shaped_glyphs};
 
 const CELL: usize = 96;
 /// Partial maps go out at most this often after the initial glyph while a job works.
@@ -44,46 +44,39 @@ pub(super) fn stroke_time_job(
     let mut glyphs = Vec::new();
     let engine = nana_ui::NanaTextShaper::default().text_engine()?;
     let engine = engine.lock().unwrap_or_else(|e| e.into_inner());
-    let vertical = layout.is_vertical();
-    for line in &layout.lines {
-        for run in layout.line_runs(line) {
-            if run.is_object() {
-                continue;
-            }
-            let Some(font) = engine.fonts().face_data(run.font) else {
-                continue;
+    let mut cached_font = None;
+    walk_shaped_glyphs(&layout, |g| {
+        if cached_font
+            .as_ref()
+            .is_none_or(|&(id, _, _)| id != g.run.font)
+        {
+            let Some(data) = engine.fonts().face_data(g.run.font) else {
+                return;
             };
-            let Ok(face) = ttf_parser::Face::parse(font.bytes(), font.index()) else {
-                continue;
+            let Ok(face) = ttf_parser::Face::parse(data.bytes(), data.index()) else {
+                return;
             };
-            let unit_scale = run.font_size_px / f32::from(face.units_per_em());
-            let centre = layout.physical_x_of_block(line.metrics.baseline_y_px, physical.0);
-            let mut pen = run.origin_x_px;
-            for glyph in &run.glyphs {
-                let character = text
-                    .text()
-                    .get(glyph.cluster as usize..)
-                    .and_then(|s| s.chars().next());
-                if let Some(character) = character
-                    && let Some(bbox) =
-                        face.glyph_bounding_box(ttf_parser::GlyphId(glyph.glyph_id as u16))
-                {
-                    let (x, y) = if vertical {
-                        (centre + glyph.offset_x_px, pen - glyph.offset_y_px)
-                    } else {
-                        (
-                            pen + glyph.offset_x_px,
-                            line.metrics.baseline_y_px - glyph.offset_y_px,
-                        )
-                    };
-                    let transform =
-                        tiny_skia::Transform::from_row(unit_scale, 0., 0., -unit_scale, x, y);
-                    glyphs.push((glyph.cluster, (character, bbox, transform)));
-                }
-                pen += glyph.advance_px;
-            }
+            let scale = 1.0 / f32::from(face.units_per_em());
+            cached_font = Some((g.run.font, data, scale));
         }
-    }
+        let Some((_, ref data, unit_scale)) = cached_font else {
+            return;
+        };
+        let Ok(face) = ttf_parser::Face::parse(data.bytes(), data.index()) else {
+            return;
+        };
+        let character = text
+            .text()
+            .get(g.glyph.cluster as usize..)
+            .and_then(|s| s.chars().next());
+        if let Some(character) = character
+            && let Some(bbox) =
+                face.glyph_bounding_box(ttf_parser::GlyphId(g.glyph.glyph_id as u16))
+        {
+            let transform = g.transform(g.run.font_size_px * unit_scale);
+            glyphs.push((g.glyph.cluster, (character, bbox, transform)));
+        }
+    });
     glyphs.sort_by_key(|(cluster, _)| *cluster);
     let glyphs = glyphs.into_iter().map(|(_, glyph)| glyph).collect();
     Some(StrokeJob {

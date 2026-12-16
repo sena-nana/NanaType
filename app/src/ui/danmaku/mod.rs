@@ -147,7 +147,7 @@ fn empty(ui: Ui) -> AnyView {
         move || (ui.locale.get(), ui.settings.with(|s| chat_configured(s))),
         move |(_, configured)| {
             if *configured {
-                return crate::ui::empty_state::card(
+                return crate::ui::kit::empty_card(
                     ui,
                     ti::MESSAGE_CIRCLE,
                     "chat-empty",

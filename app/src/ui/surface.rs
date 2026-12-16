@@ -434,25 +434,48 @@ impl Surface {
             ..Self::default()
         }
     }
+}
 
-    #[allow(clippy::too_many_arguments)]
+struct SurfaceSpecInput<'a> {
+    fill_rgba: Option<Rgba8>,
+    border_rgba: Option<Rgba8>,
+    border_width: f32,
+    shape: &'a ShapeSpec,
+    radius: f32,
+    frame: Option<&'a nanatype_theme::NineSlice>,
+    frame_url: Option<String>,
+    gradient: Option<BackgroundImage>,
+    shadows: Vec<BoxShadowSpec>,
+    materials_enabled: bool,
+}
+
+enum SurfaceBuildMode {
+    Dialogue {
+        tail: Option<nanatype_theme::TailSpec>,
+        has_artwork: bool,
+    },
+    Bubble,
+    DesignSurface,
+}
+
+impl Surface {
     fn build_from_spec(
         skin: &Skin,
-        fill_rgba: Option<Rgba8>,
-        border_rgba: Option<Rgba8>,
-        border_width: f32,
-        shape: &ShapeSpec,
-        radius: f32,
-        frame: Option<&nanatype_theme::NineSlice>,
-        frame_url: Option<String>,
-        gradient: Option<BackgroundImage>,
-        shadows: Vec<BoxShadowSpec>,
-        tail: Option<nanatype_theme::TailSpec>,
-        materials_enabled: bool,
-        nine_slice_unfilled_on_material: bool,
-        framed_has_artwork: Option<bool>,
-        framed_design_surface_shadows: bool,
+        input: SurfaceSpecInput<'_>,
+        mode: SurfaceBuildMode,
     ) -> Self {
+        let SurfaceSpecInput {
+            fill_rgba,
+            border_rgba,
+            border_width,
+            shape,
+            radius,
+            frame,
+            frame_url,
+            gradient,
+            shadows,
+            materials_enabled,
+        } = input;
         let widths = shape.border_widths(border_width);
         let fill_color = fill_rgba.filter(|rgba| rgba.a > 0).map(c);
         let border = border_rgba
@@ -481,7 +504,9 @@ impl Surface {
                 shadows,
                 ..Self::default()
             };
-            if nine_slice_unfilled_on_material && frame.is_some_and(|f| !f.fill) {
+            if matches!(mode, SurfaceBuildMode::Dialogue { .. })
+                && frame.is_some_and(|f| !f.fill)
+            {
                 surface.frame = frame.zip(frame_url).map(|(f, url)| nine_slice(f, url));
             } else if let Some(url) = frame_url {
                 surface.gradient = Some(BackgroundImage::url_with_fit(
@@ -498,18 +523,27 @@ impl Surface {
             let (border_image, mut frame_widths) = nine_slice(f, url);
             let mut framed_shadows = Vec::new();
             let mut radii = [0.0; 4];
-            if framed_design_surface_shadows {
-                if !f.layout_inset {
-                    frame_widths = [0.0; 4];
-                }
-                radii = shape.radii(radius);
-                framed_shadows = shadows.into_iter().filter(|s| f.fill || !s.inset).collect();
-            } else if framed_has_artwork == Some(true) {
-                frame_widths = [0.0; 4];
-                framed_shadows = shadows.into_iter().filter(|s| !s.inset).collect();
-                if !framed_shadows.is_empty() {
+            match mode {
+                SurfaceBuildMode::DesignSurface => {
+                    if !f.layout_inset {
+                        frame_widths = [0.0; 4];
+                    }
                     radii = shape.radii(radius);
+                    framed_shadows = shadows.into_iter().filter(|s| f.fill || !s.inset).collect();
                 }
+                SurfaceBuildMode::Dialogue {
+                    has_artwork: true, ..
+                } => {
+                    frame_widths = [0.0; 4];
+                    framed_shadows = shadows.into_iter().filter(|s| !s.inset).collect();
+                    if !framed_shadows.is_empty() {
+                        radii = shape.radii(radius);
+                    }
+                }
+                SurfaceBuildMode::Dialogue {
+                    has_artwork: false, ..
+                }
+                | SurfaceBuildMode::Bubble => {}
             }
             return Self {
                 fill: (!f.fill).then_some(fill_rgba.map(c)).flatten(),
@@ -520,6 +554,10 @@ impl Surface {
             };
         }
 
+        let tail = match mode {
+            SurfaceBuildMode::Dialogue { tail, .. } => tail,
+            SurfaceBuildMode::Bubble | SurfaceBuildMode::DesignSurface => None,
+        };
         let mut surface = Self {
             material,
             border_material,
@@ -553,32 +591,32 @@ impl Surface {
         let border = skin.color(b.border_color.into());
         let grad = b.shape.gradient.as_ref().map(|g| gradient(skin, g));
         let layer_shadows = shadows(skin, &b.shadow_layers());
-        let (fill, shadows, radii_shadows) = if b.shape.material.is_some() {
+        let (fill, shadows) = if b.shape.material.is_some() {
             (
                 (fill.a > 0).then_some(fill),
                 shadows(skin, &b.shape.shadows),
-                layer_shadows,
             )
         } else {
-            (Some(fill), layer_shadows.clone(), layer_shadows)
+            (Some(fill), layer_shadows)
         };
-        let _ = radii_shadows;
         Self::build_from_spec(
             skin,
-            fill,
-            Some(border),
-            b.border_width,
-            &b.shape,
-            b.radius,
-            b.frame.as_ref(),
-            frame_url,
-            grad,
-            shadows,
-            dialogue.tail.clone(),
-            materials_enabled,
-            true,
-            Some(dialogue.has_artwork()),
-            false,
+            SurfaceSpecInput {
+                fill_rgba: fill,
+                border_rgba: Some(border),
+                border_width: b.border_width,
+                shape: &b.shape,
+                radius: b.radius,
+                frame: b.frame.as_ref(),
+                frame_url,
+                gradient: grad,
+                shadows,
+                materials_enabled,
+            },
+            SurfaceBuildMode::Dialogue {
+                tail: dialogue.tail.clone(),
+                has_artwork: dialogue.has_artwork(),
+            },
         )
     }
 
@@ -637,20 +675,19 @@ impl Surface {
         let sh = shadows(skin, &shape.shadows);
         Self::build_from_spec(
             skin,
-            fill,
-            border,
-            h.bubble_border_width,
-            &shape,
-            h.bubble_radius,
-            h.bubble_frame.as_ref(),
-            frame_url,
-            grad,
-            sh,
-            None,
-            true,
-            false,
-            None,
-            false,
+            SurfaceSpecInput {
+                fill_rgba: fill,
+                border_rgba: border,
+                border_width: h.bubble_border_width,
+                shape: &shape,
+                radius: h.bubble_radius,
+                frame: h.bubble_frame.as_ref(),
+                frame_url,
+                gradient: grad,
+                shadows: sh,
+                materials_enabled: true,
+            },
+            SurfaceBuildMode::Bubble,
         )
     }
 
@@ -771,20 +808,19 @@ impl Surface {
 
         Self::build_from_spec(
             skin,
-            Some(fill_rgba),
-            Some(border_rgba),
-            spec.border_width,
-            &spec.shape,
-            spec.radius,
-            spec.frame.as_ref(),
-            frame_url,
-            grad,
-            all_shadows,
-            None,
-            materials_enabled,
-            false,
-            None,
-            true,
+            SurfaceSpecInput {
+                fill_rgba: Some(fill_rgba),
+                border_rgba: Some(border_rgba),
+                border_width: spec.border_width,
+                shape: &spec.shape,
+                radius: spec.radius,
+                frame: spec.frame.as_ref(),
+                frame_url,
+                gradient: grad,
+                shadows: all_shadows,
+                materials_enabled,
+            },
+            SurfaceBuildMode::DesignSurface,
         )
     }
 
@@ -1029,6 +1065,7 @@ pub fn apply_text_style(
     override_color: Option<ThemeColor>,
     override_size: Option<f32>,
     override_align: Option<TextAlign>,
+    materials_enabled: bool,
 ) {
     let font_spec = skin.fonts.role(style.font);
     if let Some(family) = font_spec.families.first() {
@@ -1040,6 +1077,9 @@ pub fn apply_text_style(
     if style.letter_spacing != 0.0 {
         l.text_ext.letter_spacing = Some(style.letter_spacing);
     }
+    l.paint.text_material = materials_enabled
+        .then(|| super::materials::resolve(skin, style.material.as_deref()))
+        .flatten();
     let resolved_color = ds.resolve_color_with_dynamic(
         override_color.unwrap_or(style.color),
         dynamic_accent,
@@ -1311,8 +1351,8 @@ mod tests {
     fn responsive_paper_edges_do_not_stretch_the_illustrated_plate() {
         let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
         let skin = registry.load("nanatype.crayon").unwrap().skin;
-        let skin = nanatype_theme::responsive_dialogue(&skin, [300., 1200.]);
-        let surface = Surface::dialogue_box(&skin, Some("file:///paper.png".into()));
+        let resolved = skin.resolve_dialogue((300., 1200.));
+        let surface = Surface::dialogue_box_for(&skin, &resolved.dialogue, Some("file:///paper.png".into()), true);
         let mut style = LayoutStyle::default();
         surface.materials(false).apply(&mut style);
         assert!(!style.paint.border_image.as_ref().unwrap().fill);
@@ -1321,7 +1361,7 @@ mod tests {
                 .paint_colors
                 .background
                 .map(nana_ui_core::PaintColor::to_srgb),
-            Some(c(skin.dialogue.box_.color))
+            Some(c(resolved.dialogue.box_.color))
         );
         assert!(style.paint.background_layers.is_empty());
     }

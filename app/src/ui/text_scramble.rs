@@ -3,11 +3,11 @@
 use super::Stage;
 use super::effect_uniforms::{Uniforms, f32_bytes, output_key};
 use super::effects::{
-    CustomGpuHandle, LruMap, Outline, PlacementCache, Registry, capture_text_bounds,
-    create_premultiplied_pipeline, draw_quad, linear, linear_sampler, overlay_scale_and_crop,
-    parse_resource_id, pass_context, sampler_bgl_entry, text_effect_active, text_overlay_layer,
-    texture_bgl_entry, track_text_animating, uniform_bgl_entry, upload_gpu_texture,
-    wrap_text_overlay,
+    CustomGpuHandle, DeviceGenerations, LruMap, Outline, PlacementCache, Registry,
+    capture_text_bounds, create_premultiplied_pipeline, draw_quad, linear, linear_sampler,
+    overlay_scale_and_crop, parse_resource_id, pass_context, sampler_bgl_entry, text_effect_active,
+    text_overlay_layer, texture_bgl_entry, track_text_animating, uniform_bgl_entry,
+    upload_gpu_texture, walk_shaped_glyphs, wrap_text_overlay,
 };
 use nana_ui::runtime::view::{AnyView, NodeRef};
 use nana_ui::runtime::{CustomRenderNode, StableNodeId, TextShaper, UiWorld};
@@ -197,57 +197,45 @@ impl Scramble {
         // Each grapheme owns one slot, even if shaping produces multiple glyphs
         // (combining marks, variation selectors, ZWJ emoji).
         let mut slots: HashMap<usize, [f32; 4]> = HashMap::new();
-        let vertical = layout.is_vertical();
-        let physical_w = layout.physical_size().0;
-        for line in &layout.lines {
-            let centre = layout.physical_x_of_block(line.metrics.baseline_y_px, physical_w);
-            for run in layout.line_runs(line) {
-                if run.is_object() {
-                    continue;
-                }
-                let mut pen = run.origin_x_px;
-                for glyph in &run.glyphs {
-                    let byte = glyph.cluster as usize;
-                    if let Some(index) = self
-                        .times
-                        .partition_point(|(start, _, _, _)| *start <= byte)
-                        .checked_sub(1)
-                        && let (_, end, at, blank) = &self.times[index]
-                        && byte < *end
-                        && !blank
-                        && at.is_some_and(|t| self.exit.is_none_or(|(end, _)| t <= end))
-                    {
-                        let rect = if vertical {
-                            [
-                                centre - run.font_size_px * 0.5,
-                                pen,
-                                run.font_size_px,
-                                glyph.advance_px.max(1.),
-                            ]
-                        } else {
-                            [
-                                pen,
-                                line.metrics.baseline_y_px - run.font_size_px * 0.82,
-                                glyph.advance_px.max(1.),
-                                run.font_size_px,
-                            ]
-                        };
-                        slots
-                            .entry(index)
-                            .and_modify(|r| {
-                                let right = (r[0] + r[2]).max(rect[0] + rect[2]);
-                                let bottom = (r[1] + r[3]).max(rect[1] + rect[3]);
-                                r[0] = r[0].min(rect[0]);
-                                r[1] = r[1].min(rect[1]);
-                                r[2] = right - r[0];
-                                r[3] = bottom - r[1];
-                            })
-                            .or_insert(rect);
-                    }
-                    pen += glyph.advance_px;
-                }
+        walk_shaped_glyphs(&layout, |g| {
+            let byte = g.glyph.cluster as usize;
+            if let Some(index) = self
+                .times
+                .partition_point(|(start, _, _, _)| *start <= byte)
+                .checked_sub(1)
+                && let (_, end, at, blank) = &self.times[index]
+                && byte < *end
+                && !blank
+                && at.is_some_and(|t| self.exit.is_none_or(|(end, _)| t <= end))
+            {
+                let rect = if g.vertical {
+                    [
+                        g.centre - g.run.font_size_px * 0.5,
+                        g.pen,
+                        g.run.font_size_px,
+                        g.glyph.advance_px.max(1.),
+                    ]
+                } else {
+                    [
+                        g.pen,
+                        g.line.metrics.baseline_y_px - g.run.font_size_px * 0.82,
+                        g.glyph.advance_px.max(1.),
+                        g.run.font_size_px,
+                    ]
+                };
+                slots
+                    .entry(index)
+                    .and_modify(|r| {
+                        let right = (r[0] + r[2]).max(rect[0] + rect[2]);
+                        let bottom = (r[1] + r[3]).max(rect[1] + rect[3]);
+                        r[0] = r[0].min(rect[0]);
+                        r[1] = r[1].min(rect[1]);
+                        r[2] = right - r[0];
+                        r[3] = bottom - r[1];
+                    })
+                    .or_insert(rect);
             }
-        }
+        });
         let mut slots: Vec<_> = slots.into_iter().collect();
         slots.sort_unstable_by_key(|(i, _)| *i);
         let ranks = permutation(slots.len(), self.seed);
@@ -532,7 +520,7 @@ pub fn register(registry: &mut SceneGpuRendererRegistry) {
     registry.insert(RENDERER, SHARED.clone());
 }
 
-pub fn collect_garbage() {
+pub(super) fn collect_own_garbage() {
     let mut state = SHARED.state.lock().unwrap_or_else(|e| e.into_inner());
     state.prepared.retain(|_, p| p.scramble.strong_count() > 0);
     state.placements.retain_live(&LIVE);
@@ -553,6 +541,7 @@ type PreparedKey = (PipelineKey, u64, u64);
 struct Pipeline {
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
 }
 
 #[derive(Debug)]
@@ -570,6 +559,7 @@ struct Prepared {
 
 #[derive(Debug)]
 struct State {
+    generations: DeviceGenerations,
     pipelines: LruMap<PipelineKey, Pipeline>,
     prepared: LruMap<PreparedKey, Prepared>,
     placements: PlacementCache,
@@ -578,6 +568,7 @@ struct State {
 impl Default for State {
     fn default() -> Self {
         Self {
+            generations: DeviceGenerations::default(),
             pipelines: LruMap::new(16),
             prepared: LruMap::new(32),
             placements: PlacementCache::default(),
@@ -603,7 +594,13 @@ impl State {
         if geometry.cells.is_empty() || geometry.atlas.is_empty() {
             return None;
         }
-        let pk = (c.gpu.generation(), c.target_format, c.presentation);
+        let generation = c.gpu.generation();
+        if let Some(retired) = self.generations.touch(generation) {
+            self.pipelines.retain(|(g, _, _), _| *g != retired);
+            self.prepared.retain(|((g, _, _), _, _), _| *g != retired);
+            self.placements.retire_generation(retired);
+        }
+        let pk = (generation, c.target_format, c.presentation);
         let key = (pk, scramble.id, geometry.revision);
         if self.prepared.contains_key(&key) {
             return self.prepared.get_mut(&key);
@@ -650,7 +647,15 @@ impl State {
                 &buffers,
                 c.target_format.wgpu(),
             );
-            self.pipelines.insert(pk, Pipeline { pipeline, layout });
+            let sampler = linear_sampler(device, RENDERER);
+            self.pipelines.insert(
+                pk,
+                Pipeline {
+                    pipeline,
+                    layout,
+                    sampler,
+                },
+            );
         }
         let pipeline = self.pipelines.get(&pk)?;
         let atlas = upload_gpu_texture(
@@ -677,7 +682,7 @@ impl State {
             work.record_upload(bytes);
             work.record_realloc();
         }
-        let sampler = linear_sampler(device, RENDERER);
+        let sampler = pipeline.sampler.clone();
         self.prepared.insert(
             key,
             Prepared {

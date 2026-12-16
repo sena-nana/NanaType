@@ -24,7 +24,7 @@ use nanatype_model::{Document, ParamValue, Rgba8};
 use nanatype_theme::{
     AxisAlign, BindingNamespace, Condition, DesignSystem, ImageFit, ImageSource, JustifyContent,
     KitPropValue, ListDirection, NodeLayout, PositionMode, SizeSpec, Skin, SurfaceSpec,
-    TemplateFit, TemplateNode, TemplateSpec, TextPart, TextStyleSpec, ThemeColor,
+    TemplateFit, TemplateNode, TemplateSpec, TextStyleSpec, ThemeColor,
     resolve_base_kit_component,
 };
 
@@ -32,12 +32,12 @@ use super::super::I18N;
 use super::super::dialogue::Source as DialogueSource;
 use super::super::rich::{Env, Look, MentionLook, RevealPlan, to_rich_with_palette};
 use super::super::surface::{Surface, affine, apply_text_style, calc};
-use super::super::{Stage, c, restyle};
+use super::super::{ChromeStage, DisplayStage, PluginStage, SceneStage, Stage, c, restyle};
 use super::context::{
     BindingValue, LazyScene, ListItemOwned, LyricsSceneState, MediaSceneState, SceneEvalCtx,
     eval_binding, eval_condition, eval_text_template,
 };
-use super::kit::{KitContext, KitProps, KitSlots, render_kit_component};
+use super::kit::{KitContext, KitPropReader, KitProps, KitSlots, render_kit_component};
 use crate::domain::live::{ChatSceneItem, ChatSceneState};
 
 #[derive(Clone)]
@@ -59,11 +59,17 @@ pub struct SceneInput {
     pub dialogue_source: DialogueSource,
     /// Owning package ID for `state.*` and `<NanaCanvas>` bindings (when scripted).
     pub script_package: Option<String>,
+    /// Whether an incompatible template should still render with base kit fallback.
+    pub force_universal: bool,
 }
 
 #[derive(Clone)]
 struct RenderCtx {
     input: SceneInput,
+    scene: SceneStage,
+    chrome: ChromeStage,
+    display: DisplayStage,
+    plugins: PluginStage,
     design_system: Arc<DesignSystem>,
     materials_enabled: bool,
     force_universal: bool,
@@ -164,7 +170,8 @@ impl ComponentView for ClickableAction {
 impl RenderCtx {
     fn eval_now<R>(&self, f: impl FnOnce(&SceneEvalCtx<'_>) -> R) -> R {
         let input = &self.input;
-        let stage = input.stage;
+        let scene = self.scene;
+        let plugins = self.plugins;
         let media = || input.media.get();
         let lyrics = || input.lyrics.get();
         let display = || input.display.get();
@@ -172,15 +179,18 @@ impl RenderCtx {
         let overlay_size = || input.size.get();
         let is_single_line = || input.single_line.get();
         let is_vertical = || input.is_vertical.get();
-        let chat = || stage.chat_scene.get();
-        let clock = || stage.clock_scene.get();
+        let chat = || scene.chat_scene.get();
+        let clock = || scene.clock_scene.get();
         let item_sig = self.item;
         let lazy_item_loader = || item_sig.map(|sig| sig.get());
         let pkg_id = input.script_package.as_deref();
         let state_lookup = |key: &str| -> BindingValue {
             pkg_id.map_or(BindingValue::None, |pkg| {
-                stage.plugin_state_signal(pkg, key).get()
+                plugins.state_signal(pkg, key).get()
             })
+        };
+        let plugin_lookup = |pkg: &str, key: &str| -> BindingValue {
+            plugins.state_signal(pkg, key).get()
         };
 
         let eval_ctx = SceneEvalCtx {
@@ -201,6 +211,7 @@ impl RenderCtx {
                 .is_some()
                 .then(|| LazyScene::new(&lazy_item_loader)),
             state_lookup: Some(&state_lookup),
+            plugin_lookup: Some(&plugin_lookup),
         };
         f(&eval_ctx)
     }
@@ -349,39 +360,6 @@ fn resolve_template_id(spec: &TemplateSpec) -> &str {
     }
 }
 
-fn is_force_universal(stage: Stage, template_id: &str) -> bool {
-    if template_id.is_empty() {
-        return false;
-    }
-    stage.settings.with_untracked(|s| {
-        if template_id == nanatype_theme::TEMPLATE_DIALOGUE
-            || s.overlays.display.template.as_deref() == Some(template_id)
-        {
-            return s.overlays.display.force_universal_template;
-        }
-        if template_id == nanatype_theme::TEMPLATE_HISTORY
-            || s.overlays.history.template.as_deref() == Some(template_id)
-        {
-            return s.overlays.history.force_universal_template;
-        }
-        if template_id == nanatype_theme::TEMPLATE_DANMAKU
-            || s.overlays.danmaku.template.as_deref() == Some(template_id)
-        {
-            return s.overlays.danmaku.force_universal_template;
-        }
-        if template_id == nanatype_theme::TEMPLATE_LYRICS
-            || s.overlays.lyrics.template.as_deref() == Some(template_id)
-        {
-            return s.overlays.lyrics.force_universal_template;
-        }
-        s.overlays
-            .custom
-            .iter()
-            .filter(|c| c.template == template_id)
-            .any(|c| c.overlay.force_universal_template)
-    })
-}
-
 fn render_compat_placeholder(
     template_id: &str,
     compat: &nanatype_theme::SkinTemplateCompat,
@@ -444,7 +422,7 @@ pub fn render_scene(mut input: SceneInput) -> AnyView {
     // Fields bound to `{ param = … }` take this overlay's values.
     input.template = input.template.with_params(&input.params);
     let template_id = resolve_template_id(&input.template).to_owned();
-    let force_universal = is_force_universal(input.stage, &template_id);
+    let force_universal = input.force_universal;
     let compat = super::compat::check_skin_template(&input.skin, &input.template);
     if !compat.compatible {
         nanatype_diag::report!(
@@ -470,12 +448,13 @@ pub fn render_scene(mut input: SceneInput) -> AnyView {
         l.overflow_y = OverflowSpec::Visible;
     }));
 
+    let chrome = input.stage.chrome_stage();
     if !compat.compatible && !force_universal {
         let placeholder = render_compat_placeholder(
             &template_id,
             &compat,
             &ds,
-            input.stage.locale.get_untracked(),
+            chrome.locale.get_untracked(),
         );
         return outer.children(placeholder).into_any();
     }
@@ -486,6 +465,10 @@ pub fn render_scene(mut input: SceneInput) -> AnyView {
         input.template.default_size[1].max(1.0),
     ];
     let ctx = RenderCtx {
+        scene: input.stage.scene_stage(),
+        chrome,
+        display: input.stage.display_stage(),
+        plugins: input.stage.plugin_stage(),
         input: input.clone(),
         design_system: ds,
         materials_enabled,
@@ -737,8 +720,8 @@ fn render_marquee(
     let content_w = signal(0.0_f32);
     let content_h = signal(0.0_f32);
     let view_w = signal(0.0_f32);
-    let now = ctx.input.stage.now;
-    let reduced = ctx.input.stage.reduced_motion;
+    let now = ctx.display.now;
+    let reduced = ctx.chrome.reduced_motion;
     // Children side by side, as one copy of the line.
     let copy = |ctx: &RenderCtx| -> AnyView {
         let views: Vec<AnyView> = children.iter().map(|c| render_node(c, ctx)).collect();
@@ -841,8 +824,6 @@ fn render_box_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
         when,
         layout,
         surface: role,
-        tail,
-        child,
         children,
     } = node
     else {
@@ -850,7 +831,6 @@ fn render_box_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
     };
     let nl = layout.clone();
     let role = role.clone();
-    let tail = tail.clone();
     let ds = ctx.design_system.clone();
     let skin = ctx.input.skin.clone();
     let urls = ctx.input.urls.clone();
@@ -863,7 +843,7 @@ fn render_box_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
         .as_ref()
         .is_some_and(surface_uses_dynamic_accent);
     let build_surface = move |accent: Option<Rgba8>| -> Surface {
-        let mut surf = match ds.resolve_surface(&role_for_surface) {
+        match ds.resolve_surface(&role_for_surface) {
             Some(spec) => {
                 let frame_url = spec
                     .frame
@@ -872,11 +852,7 @@ fn render_box_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                 Surface::from_design_surface(&skin, &ds, spec, accent, frame_url, materials_enabled)
             }
             None => Surface::default(),
-        };
-        if surf.tail.is_none() {
-            surf.tail = tail.clone();
         }
-        surf
     };
 
     let init_accent = if needs_accent {
@@ -919,12 +895,8 @@ fn render_box_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
     }
     el = attach_when(el, when.as_ref(), ctx);
 
-    if let Some(c_node) = child {
-        el.children(render_node(c_node, ctx)).into_any()
-    } else {
-        let views: Vec<AnyView> = children.iter().map(|c| render_node(c, ctx)).collect();
-        el.children(views).into_any()
-    }
+    let views: Vec<AnyView> = children.iter().map(|c| render_node(c, ctx)).collect();
+    el.children(views).into_any()
 }
 
 #[inline(never)]
@@ -1054,6 +1026,7 @@ fn render_text_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
     };
     let ds = ctx.design_system.clone();
     let skin = ctx.input.skin.clone();
+    let materials_enabled = ctx.materials_enabled;
     let color_override = *color;
     let size_override = *size;
     let align_override = *align;
@@ -1075,6 +1048,7 @@ fn render_text_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
             color_override,
             size_override,
             align_override,
+            materials_enabled,
         );
         apply_node_layout(l, &nl);
         if let Some(ml) = max_lines {
@@ -1153,7 +1127,7 @@ fn render_rich_text_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
     let ds = ctx.design_system.clone();
     let skin = ctx.input.skin.clone();
     let urls = ctx.input.urls.clone();
-    let locale = ctx.input.stage.locale;
+    let locale = ctx.chrome.locale;
     let bind_path = bind.clone();
     let reveal_mode = *reveal_mode;
     let vertical_capable = *vertical_capable;
@@ -1174,11 +1148,22 @@ fn render_rich_text_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
         let style_spec = style_spec.clone();
         let ds = ds.clone();
         let skin = skin.clone();
+        let materials_enabled = ctx.materials_enabled;
         Arc::new(move |accent: Option<Rgba8>, vertical: bool| {
             let mut st = NodeStyle::default();
             let l = Arc::make_mut(&mut st.layout);
             l.min_width = Some(LengthSpec::Px(0.0));
-            apply_text_style(l, &skin, &ds, &style_spec, accent, None, None, None);
+            apply_text_style(
+                l,
+                &skin,
+                &ds,
+                &style_spec,
+                accent,
+                None,
+                None,
+                None,
+                materials_enabled,
+            );
             apply_node_layout(l, &inner_nl);
             if vertical_capable {
                 l.writing_mode = Some(if vertical {
@@ -1280,7 +1265,7 @@ fn render_rich_text_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
         dynamic(
             move || {
                 let display = ctx_key.input.display.get();
-                let reduced = ctx_key.input.stage.reduced_motion.get();
+                let reduced = ctx_key.chrome.reduced_motion.get();
                 let accent = needs_accent
                     .then(|| ctx_key.input.media.with(|m| m.cover_accent))
                     .flatten();
@@ -1415,7 +1400,6 @@ fn render_image_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
         fit,
         radius,
         fallback,
-        blur: _,
         tint,
     } = node
     else {
@@ -1500,7 +1484,6 @@ fn render_list_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
         max_items,
         key_expr,
         item,
-        empty,
     } = node
     else {
         unreachable!()
@@ -1517,10 +1500,44 @@ fn render_list_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
             .to_owned()
     });
     let item_tmpl = (**item).clone();
-    let empty_tmpl = empty.as_deref().cloned();
     let bind_ns = bind.namespace();
     let bind_path = bind.as_str().to_owned();
+    let plugin_target = bind
+        .plugin_parts()
+        .map(|(pkg, key)| (pkg.to_owned(), key.to_owned()));
     let ctx_list = ctx.clone();
+
+    let build_plugin_rows = move |rows: Vec<BTreeMap<String, BindingValue>>,
+                                  key_field: Option<&str>|
+          -> Arc<Vec<(String, ListItemOwned)>> {
+        let mut used = HashSet::new();
+        let mut slice: Vec<(String, ListItemOwned)> = rows
+            .into_iter()
+            .take(max_items)
+            .enumerate()
+            .map(|(idx, map)| {
+                let k = key_field
+                    .and_then(|field| map.get(field))
+                    .and_then(|v| match v {
+                        BindingValue::String(s) if !s.trim().is_empty() => {
+                            let cand = format!("p:{s}");
+                            used.insert(cand.clone()).then_some(cand)
+                        }
+                        BindingValue::Number(n) if n.is_finite() => {
+                            let cand = format!("p:{}", v.as_text());
+                            used.insert(cand.clone()).then_some(cand)
+                        }
+                        _ => None,
+                    })
+                    .unwrap_or_else(|| plugin_row_key(&map, idx, &mut used));
+                (k, ListItemOwned::Generic(map))
+            })
+            .collect();
+        if reverse {
+            slice.reverse();
+        }
+        Arc::new(slice)
+    };
 
     type ListRowsComputed = Computed<Arc<Vec<(String, ListItemOwned)>>>;
     let rows_computed: Option<ListRowsComputed> = match bind_ns {
@@ -1568,43 +1585,28 @@ fn render_list_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
             Some(computed(move || {
                 let key = path.as_str().strip_prefix("state.").unwrap_or("");
                 let rows = match ctx_src.input.script_package.as_deref() {
-                    Some(pkg) => match ctx_src.input.stage.plugin_state_signal(pkg, key).get() {
+                    Some(pkg) => match ctx_src.plugins.state_signal(pkg, key).get() {
                         BindingValue::List(items) => items.as_ref().clone(),
                         _ => Vec::new(),
                     },
                     None => Vec::new(),
                 };
-                let mut used = HashSet::new();
-                let mut slice: Vec<(String, ListItemOwned)> = rows
-                    .into_iter()
-                    .take(max_items)
-                    .enumerate()
-                    .map(|(idx, map)| {
-                        let k = key_field
-                            .as_deref()
-                            .and_then(|field| map.get(field))
-                            .and_then(|v| match v {
-                                BindingValue::String(s) if !s.trim().is_empty() => {
-                                    let cand = format!("p:{s}");
-                                    used.insert(cand.clone()).then_some(cand)
-                                }
-                                BindingValue::Number(n) if n.is_finite() => {
-                                    let cand = format!("p:{}", v.as_text());
-                                    used.insert(cand.clone()).then_some(cand)
-                                }
-                                _ => None,
-                            })
-                            .unwrap_or_else(|| plugin_row_key(&map, idx, &mut used));
-                        (k, ListItemOwned::Generic(map))
-                    })
-                    .collect();
-                if reverse {
-                    slice.reverse();
-                }
-                Arc::new(slice)
+                build_plugin_rows(rows, key_field.as_deref())
             }))
         }
-        BindingNamespace::Plugin => None,
+        BindingNamespace::Plugin => {
+            let ctx_src = ctx_list.clone();
+            let key_field = key_field.clone();
+            plugin_target.map(|(pkg, key)| {
+                computed(move || {
+                    let rows = match ctx_src.plugins.state_signal(&pkg, &key).get() {
+                        BindingValue::List(items) => items.as_ref().clone(),
+                        _ => Vec::new(),
+                    };
+                    build_plugin_rows(rows, key_field.as_deref())
+                })
+            })
+        }
         BindingNamespace::Chat | BindingNamespace::Stream => {
             let ctx_src = ctx_list.clone();
             let path = bind_path.clone();
@@ -1634,14 +1636,10 @@ fn render_list_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
         let keys = computed(move || {
             source_rows.with(|rows| rows.iter().map(|(k, _)| k.clone()).collect::<Vec<_>>())
         });
-        let is_empty = computed(move || keys.with(Vec::is_empty));
         let ctx_row = ctx_list.clone();
         let signals_row = item_signals;
-        let mut stack_el = widget(list_stack(row, gap));
-        if empty_tmpl.is_some() {
-            stack_el = stack_el.visible(move || !is_empty.get());
-        }
-        let each_el = each(
+        let stack_el = widget(list_stack(row, gap));
+        each(
             keys,
             |k: &String| k.clone(),
             move |key: String| {
@@ -1660,20 +1658,8 @@ fn render_list_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
                 render_node(&item_tmpl, &item_ctx)
             },
         )
-        .container(stack_el);
-
-        if let Some(empty_node) = empty_tmpl {
-            let ctx_empty = ctx_list.clone();
-            let empty_view = when_view(
-                move || is_empty.get(),
-                move || render_node(&empty_node, &ctx_empty),
-            );
-            widget(list_stack(row, 0.0))
-                .children((each_el.into_any(), empty_view.into_any()))
-                .into_any()
-        } else {
-            each_el.into_any()
-        }
+        .container(stack_el)
+        .into_any()
     } else {
         widget(Stack::column(0.0)).into_any()
     };
@@ -1717,13 +1703,12 @@ fn render_kit_component_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
     let variant = variant.clone();
     let density = *density;
     let props = props.clone();
-    let props_for_key = props.clone();
     let slots = slots.clone();
     let click_command = actions.get("click").cloned();
     let click_pkg = ctx.input.script_package.clone();
     let canvas_sig = if component == nanatype_theme::KitComponent::NanaCanvas {
         match (ctx.input.script_package.as_deref(), id.as_deref()) {
-            (Some(pkg), Some(cid)) => Some(ctx.input.stage.plugin_canvas_signal(pkg, cid)),
+            (Some(pkg), Some(cid)) => Some(ctx.plugins.canvas_signal(pkg, cid)),
             _ => None,
         }
     } else {
@@ -1747,39 +1732,81 @@ fn render_kit_component_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
     let needs_accent = kit_style_uses_dynamic_accent(&style_spec);
     let has_dynamic_props = props.values().any(|v| match v {
         KitPropValue::Bind(_) => true,
-        KitPropValue::Text(tmpl) => tmpl
-            .parse_parts()
-            .map(|parts| parts.iter().any(|p| matches!(p, TextPart::Binding { .. })))
-            .unwrap_or(false),
+        KitPropValue::Text(tmpl) => tmpl.has_bindings(),
         KitPropValue::Number(_) | KitPropValue::Bool(_) => false,
     });
 
-    let render_once = move |eval_ctx: &SceneEvalCtx<'_>, dynamic_accent: Option<Rgba8>| {
+    let reactive_reader = (has_dynamic_props || needs_accent).then(|| {
+        let props_eval = props.clone();
+        let ctx_eval = ctx_kit.clone();
+        let props_dyn = props.clone();
+        let media_sig = ctx_kit.input.media;
+        KitPropReader::new(
+            move |name| {
+                let val = props_eval.get(name)?;
+                Some(ctx_eval.eval_now(|ec| match val {
+                    KitPropValue::Bind(path) => eval_binding(path, ec),
+                    KitPropValue::Text(tmpl) => BindingValue::String(eval_text_template(tmpl, ec)),
+                    KitPropValue::Number(n) => BindingValue::Number(*n),
+                    KitPropValue::Bool(b) => BindingValue::Bool(*b),
+                }))
+            },
+            move || {
+                if needs_accent {
+                    media_sig.with(|m| m.cover_accent)
+                } else {
+                    None
+                }
+            },
+            move |name| {
+                props_dyn.get(name).is_some_and(|v| match v {
+                    KitPropValue::Bind(_) => true,
+                    KitPropValue::Text(tmpl) => tmpl.has_bindings(),
+                    KitPropValue::Number(_) | KitPropValue::Bool(_) => false,
+                })
+            },
+            needs_accent,
+        )
+    });
+
+    let render_once = move || {
+        let accent = untrack(|| {
+            if needs_accent {
+                ctx_kit.input.media.with(|m| m.cover_accent)
+            } else {
+                None
+            }
+        });
         let mut kp = KitProps {
             id: ctx_kit.scoped_key(id.as_ref()),
             layout: layout.clone(),
             density: density.unwrap_or_default(),
             variant: variant.clone(),
             canvas_signal: canvas_sig,
+            reactive: reactive_reader.clone(),
             ..Default::default()
         };
-        for (name, val) in &props {
-            let bv = match val {
-                KitPropValue::Bind(path) => eval_binding(path, eval_ctx),
-                KitPropValue::Text(tmpl) => {
-                    BindingValue::String(eval_text_template(tmpl, eval_ctx))
+        untrack(|| {
+            ctx_kit.eval_now(|eval_ctx| {
+                for (name, val) in &props {
+                    let bv = match val {
+                        KitPropValue::Bind(path) => eval_binding(path, eval_ctx),
+                        KitPropValue::Text(tmpl) => {
+                            BindingValue::String(eval_text_template(tmpl, eval_ctx))
+                        }
+                        KitPropValue::Number(n) => BindingValue::Number(*n),
+                        KitPropValue::Bool(b) => BindingValue::Bool(*b),
+                    };
+                    kp.apply_binding(name, &bv);
                 }
-                KitPropValue::Number(n) => BindingValue::Number(*n),
-                KitPropValue::Bool(b) => BindingValue::Bool(*b),
-            };
-            kp.apply_binding(name, &bv);
-        }
+            });
+        });
         let kit_ctx = KitContext {
             skin: ctx_kit.input.skin.clone(),
             ds: ctx_kit.design_system.clone(),
             urls: ctx_kit.input.urls.clone(),
             materials_enabled: ctx_kit.materials_enabled,
-            dynamic_accent,
+            dynamic_accent: accent,
             stage: Some(ctx_kit.input.stage),
             dialogue_source: ctx_kit.input.dialogue_source,
             overrides: Arc::clone(&ctx_kit.input.skin.provided_components),
@@ -1827,62 +1854,15 @@ fn render_kit_component_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
         }
     };
 
-    let ctx_dyn = ctx.clone();
-    let render_inner = move || -> AnyView {
-        if has_dynamic_props || needs_accent {
-            let ctx_key = ctx_dyn.clone();
-            let ctx_eval = ctx_dyn.clone();
-            let render_dyn = render_once.clone();
-            let props_key = props_for_key.clone();
-            let media_sig = ctx_dyn.input.media;
-            dynamic(
-                move || {
-                    let accent = if needs_accent {
-                        media_sig.with(|m| m.cover_accent)
-                    } else {
-                        None
-                    };
-                    let vals: Vec<(String, String)> = ctx_key.eval_now(|ec| {
-                        props_key
-                            .iter()
-                            .map(|(k, v)| {
-                                let s = match v {
-                                    KitPropValue::Bind(path) => eval_binding(path, ec).as_text(),
-                                    KitPropValue::Text(tmpl) => eval_text_template(tmpl, ec),
-                                    KitPropValue::Number(n) => n.to_string(),
-                                    KitPropValue::Bool(b) => b.to_string(),
-                                };
-                                (k.clone(), s)
-                            })
-                            .collect()
-                    });
-                    (accent, vals)
-                },
-                move |_| {
-                    let accent = if needs_accent {
-                        untrack(|| media_sig.with(|m| m.cover_accent))
-                    } else {
-                        None
-                    };
-                    untrack(|| ctx_eval.eval_now(|ec| render_dyn(ec, accent)))
-                },
-            )
-            .into_any()
-        } else {
-            let accent = untrack(|| ctx_dyn.input.media.with(|m| m.cover_accent));
-            ctx_dyn.eval_now(|ec| render_once(ec, accent))
-        }
-    };
-
     if let Some(cond) = when.clone() {
         let ctx_when = ctx.clone();
         when_view(
             move || ctx_when.eval_now(|ec| eval_condition(&cond, ec)),
-            render_inner,
+            render_once,
         )
         .into_any()
     } else {
-        render_inner()
+        render_once()
     }
 }
 
@@ -2011,6 +1991,7 @@ mod tests {
                 is_vertical: signal(false),
                 dialogue_source: crate::ui::dialogue::Source::Display,
                 script_package: None,
+                force_universal: false,
             };
 
             let id = DocumentId::new(1).unwrap();
@@ -2135,8 +2116,6 @@ mod tests {
                     ..NodeLayout::default()
                 },
                 surface: SurfaceRole::Primary,
-                tail: None,
-                child: None,
                 children: vec![TemplateNode::Column {
                     id: Some("col".into()),
                     when: None,
@@ -2179,7 +2158,6 @@ mod tests {
                                 max_lines: None,
                                 ellipsis: false,
                             }),
-                            empty: None,
                         },
                         TemplateNode::KitComponent {
                             id: Some("comp_badge".into()),
@@ -2231,6 +2209,7 @@ mod tests {
             is_vertical: signal(false),
             dialogue_source: crate::ui::dialogue::Source::Display,
             script_package: Some("example.music".into()),
+            force_universal: false,
         };
 
         let id = DocumentId::new(1).unwrap();
@@ -2321,8 +2300,6 @@ mod tests {
                     ..NodeLayout::default()
                 },
                 surface: nanatype_theme::SurfaceRole::Primary,
-                tail: None,
-                child: None,
                 children: vec![
                     TemplateNode::RichText {
                         id: Some("rt".into()),
@@ -2389,6 +2366,7 @@ mod tests {
             is_vertical: vert_sig,
             dialogue_source: crate::ui::dialogue::Source::Display,
             script_package: None,
+            force_universal: false,
         };
 
         let id = DocumentId::new(1).unwrap();
@@ -2495,33 +2473,35 @@ mod tests {
                     ..NodeLayout::default()
                 },
                 surface: nanatype_theme::SurfaceRole::Primary,
-                tail: None,
-                child: None,
-                children: vec![TemplateNode::List {
-                    id: Some("lyric_list".into()),
-                    when: None,
-                    layout: NodeLayout::default(),
-                    bind: BindingPath::parse("lyrics.lines").unwrap(),
-                    gap: 4.0,
-                    direction: ListDirection::Column,
-                    reverse: false,
-                    max_items: None,
-                    key_expr: None,
-                    item: Box::new(TemplateNode::Text {
-                        id: Some("row_txt".into()),
+                children: vec![
+                    TemplateNode::List {
+                        id: Some("lyric_list".into()),
                         when: None,
                         layout: NodeLayout::default(),
-                        text: TextTemplate::from("{item.text}"),
-                        role: TextRole::Body,
-                        color: None,
-                        size: None,
-                        align: None,
-                        max_lines: None,
-                        ellipsis: false,
-                    }),
-                    empty: Some(Box::new(TemplateNode::Text {
+                        bind: BindingPath::parse("lyrics.lines").unwrap(),
+                        gap: 4.0,
+                        direction: ListDirection::Column,
+                        reverse: false,
+                        max_items: None,
+                        key_expr: None,
+                        item: Box::new(TemplateNode::Text {
+                            id: Some("row_txt".into()),
+                            when: None,
+                            layout: NodeLayout::default(),
+                            text: TextTemplate::from("{item.text}"),
+                            role: TextRole::Body,
+                            color: None,
+                            size: None,
+                            align: None,
+                            max_lines: None,
+                            ellipsis: false,
+                        }),
+                    },
+                    TemplateNode::Text {
                         id: Some("empty_txt".into()),
-                        when: None,
+                        when: Some(Condition::Not(Box::new(Condition::Truthy(
+                            BindingPath::parse("lyrics.has_lyrics").unwrap(),
+                        )))),
                         layout: NodeLayout::default(),
                         text: TextTemplate::from("EMPTY"),
                         role: TextRole::Meta,
@@ -2530,8 +2510,8 @@ mod tests {
                         align: None,
                         max_lines: None,
                         ellipsis: false,
-                    })),
-                }],
+                    },
+                ],
             },
             ..Default::default()
         });
@@ -2551,6 +2531,7 @@ mod tests {
             is_vertical: signal(false),
             dialogue_source: crate::ui::dialogue::Source::Display,
             script_package: None,
+            force_universal: false,
         };
 
         let id = DocumentId::new(1).unwrap();
@@ -2717,9 +2698,14 @@ mod tests {
             is_vertical: signal(false),
             dialogue_source: crate::ui::dialogue::Source::Display,
             script_package: None,
+            force_universal: false,
         };
 
         let ctx_probe = RenderCtx {
+            scene: input.stage.scene_stage(),
+            chrome: input.stage.chrome_stage(),
+            display: input.stage.display_stage(),
+            plugins: input.stage.plugin_stage(),
             input: input.clone(),
             design_system: Arc::new(input.skin.effective_design_system().clone()),
             materials_enabled: false,
@@ -2848,6 +2834,7 @@ defineMeta({
             is_vertical: signal(false),
             dialogue_source: crate::ui::dialogue::Source::Display,
             script_package: None,
+            force_universal: false,
         };
 
         let id = DocumentId::new(1).unwrap();
@@ -2959,6 +2946,7 @@ const state = reactive({ count: 0, label: "Ready" });
             is_vertical: signal(false),
             dialogue_source: crate::ui::dialogue::Source::Display,
             script_package: Some(pkg.into()),
+            force_universal: false,
         };
 
         let id = DocumentId::new(1).unwrap();
@@ -3028,6 +3016,7 @@ const state = reactive({ count: 0, label: "Ready" });
             is_vertical: signal(false),
             dialogue_source: crate::ui::dialogue::Source::Display,
             script_package: None,
+            force_universal: false,
         };
         let id = DocumentId::new(1).unwrap();
         let mut doc = RuntimeDocument::new(id);
@@ -3050,11 +3039,12 @@ const state = reactive({ count: 0, label: "Ready" });
             "expected template ID in compat placeholder, got {labels:?}"
         );
 
-        // Opting into `force_universal_template` allows rendering with base kit fallback.
-        let mut settings = Settings::default();
-        settings.overlays.lyrics.template = Some(TEMPLATE_NOW_PLAYING.into());
-        settings.overlays.lyrics.force_universal_template = true;
-        let forced_stage = Stage::new(Arc::new(settings), skin.clone(), crate::i18n::Locale::EnUs);
+        // Opting into `force_universal` allows rendering with base kit fallback.
+        let forced_stage = Stage::new(
+            Arc::new(Settings::default()),
+            skin.clone(),
+            crate::i18n::Locale::EnUs,
+        );
         let forced_input = SceneInput {
             stage: forced_stage,
             skin,
@@ -3070,6 +3060,7 @@ const state = reactive({ count: 0, label: "Ready" });
             is_vertical: signal(false),
             dialogue_source: crate::ui::dialogue::Source::Display,
             script_package: None,
+            force_universal: true,
         };
         let id2 = DocumentId::new(2).unwrap();
         let mut doc2 = RuntimeDocument::new(id2);
@@ -3087,5 +3078,143 @@ const state = reactive({ count: 0, label: "Ready" });
             !forced_labels.iter().any(|l| l == "Incompatible"),
             "expected universal fallback when forced, got {forced_labels:?}"
         );
+    }
+
+    #[test]
+    fn plugin_list_and_kit_leaf_reactivity_preserve_node_ids() {
+        let registry = SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        let skin = registry.load("nanatype.halo").unwrap().skin;
+        let stage = Stage::new(
+            Arc::new(Settings::default()),
+            skin.clone(),
+            crate::i18n::Locale::EnUs,
+        );
+
+        let rows_v1 = BindingValue::List(Arc::new(vec![
+            BTreeMap::from([
+                ("id".to_owned(), BindingValue::String("a".into())),
+                ("name".to_owned(), BindingValue::String("Alpha".into())),
+            ]),
+            BTreeMap::from([
+                ("id".to_owned(), BindingValue::String("b".into())),
+                ("name".to_owned(), BindingValue::String("Beta".into())),
+            ]),
+        ]));
+        stage
+            .plugin_state_signal("acme.feed", "entries")
+            .set(rows_v1);
+        stage
+            .plugin_state_signal("acme.feed", "pct")
+            .set(BindingValue::Number(0.25));
+        stage
+            .plugin_state_signal("acme.feed", "stat_val")
+            .set(BindingValue::String("10".into()));
+        stage
+            .plugin_state_signal("acme.feed", "badge_txt")
+            .set(BindingValue::String("NEW".into()));
+
+        let compiled = nanatype_theme::compile_sfc(
+            "test.plugin.leaf",
+            r#"
+<template>
+  <Column gap="4">
+    <NanaHeader title="Dashboard" :subtitle="plugin.acme.feed.badge_txt" />
+    <NanaProgress :progress="plugin.acme.feed.pct" :max="1" label="Load" />
+    <NanaStat label="Items" :value="plugin.acme.feed.stat_val" />
+    <NanaBadge :text="plugin.acme.feed.badge_txt" />
+    <Column v-for="item in plugin.acme.feed.entries" :key="item.id">
+      <Text>{{ item.name }}</Text>
+    </Column>
+  </Column>
+</template>
+"#,
+        )
+        .unwrap();
+
+        let input = SceneInput {
+            stage,
+            skin,
+            template: Arc::new(compiled.spec),
+            params: Arc::new(BTreeMap::new()),
+            urls: Arc::new(HashMap::new()),
+            media: stage.media_scene,
+            lyrics: stage.lyrics_scene,
+            display: stage.lyrics_display,
+            history: stage.history,
+            size: signal([360.0, 240.0]),
+            single_line: signal(false),
+            is_vertical: signal(false),
+            dialogue_source: crate::ui::dialogue::Source::Display,
+            script_package: None,
+            force_universal: true,
+        };
+
+        let id = DocumentId::new(1).unwrap();
+        let mut doc = RuntimeDocument::new(id);
+        doc.context_mut()
+            .mount_view_root(id, move || render_scene(input.clone()))
+            .unwrap();
+        let mut session = RuntimeAgentSession::new(doc, 360, 240).unwrap();
+        session.screenshot_rgba().unwrap();
+
+        let find_id = |session: &RuntimeAgentSession, text: &str| {
+            session
+                .accessibility_dump()
+                .into_iter()
+                .find(|n| n.label.as_deref() == Some(text))
+                .map(|n| n.id)
+        };
+
+        let header_id_before = find_id(&session, "Dashboard").expect("header");
+        let stat_id_before = find_id(&session, "10").expect("stat");
+        let badge_id_before = find_id(&session, "NEW").expect("badge");
+        let beta_id_before = find_id(&session, "Beta").expect("beta row");
+
+        // Update plugin state and list entries (keeping "b", replacing "a" with "c").
+        stage
+            .plugin_state_signal("acme.feed", "pct")
+            .set(BindingValue::Number(0.8));
+        stage
+            .plugin_state_signal("acme.feed", "stat_val")
+            .set(BindingValue::String("99".into()));
+        stage
+            .plugin_state_signal("acme.feed", "badge_txt")
+            .set(BindingValue::String("LIVE".into()));
+        stage.plugin_state_signal("acme.feed", "entries").set(
+            BindingValue::List(Arc::new(vec![
+                BTreeMap::from([
+                    ("id".to_owned(), BindingValue::String("b".into())),
+                    ("name".to_owned(), BindingValue::String("Beta".into())),
+                ]),
+                BTreeMap::from([
+                    ("id".to_owned(), BindingValue::String("c".into())),
+                    ("name".to_owned(), BindingValue::String("Gamma".into())),
+                ]),
+            ])),
+        );
+        session.screenshot_rgba().unwrap();
+
+        assert_eq!(
+            find_id(&session, "Dashboard"),
+            Some(header_id_before),
+            "NanaHeader leaf bind should not tear down title node"
+        );
+        assert_eq!(
+            find_id(&session, "99"),
+            Some(stat_id_before),
+            "NanaStat leaf bind should update value in place"
+        );
+        assert_eq!(
+            find_id(&session, "LIVE"),
+            Some(badge_id_before),
+            "NanaBadge leaf bind should update text in place"
+        );
+        assert_eq!(
+            find_id(&session, "Beta"),
+            Some(beta_id_before),
+            "plugin.<pkg>.<list> keyed row should keep StableNodeId"
+        );
+        assert!(find_id(&session, "Gamma").is_some(), "new row Gamma mounted");
+        assert!(find_id(&session, "Alpha").is_none(), "removed row Alpha unmounted");
     }
 }

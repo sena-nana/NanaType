@@ -24,163 +24,23 @@ use nanatype_model::Rgba8;
 use nanatype_plugins::DrawCommand;
 use nanatype_theme::{
     ColorRole, DecorLayer, DecorWhen, DesignSystem, NodeLayout, ProgressVariant, SizeSpec, Skin,
-    SurfaceRole, SurfaceSpec, TextAlign, TextRole, TextStyleSpec, ThemeColor,
+    SurfaceRole, SurfaceSpec, TextAlign, TextStyleSpec, ThemeColor,
 };
 
 use super::super::avatar::{asset_avatar_with_fg, reactive_picture};
 use super::super::dialogue::{self, Source as DialogueSource};
+use super::super::{Stage, c, restyle, tnum};
 use super::super::shader_effects;
 use super::super::surface::{Surface, apply_text_style};
-use super::super::{Stage, c, tnum};
+use super::context::BindingValue;
 use super::renderer::{RingPainter, apply_node_layout};
 
 pub use nanatype_theme::{
     KitComponent, KitComponentStyle, KitDensity, KitDensityPatch, KitLayoutHints, KitTextSlot,
-    KitVariant, KitVariantPatch, SKIN_KIT_VERSION, STANDARD_VARIANTS, density_padding_scale,
-    density_spacing_scale, resolve_base_kit_component, standard_density_patch,
-    standard_variant_patch,
+    KitVariant, KitVariantPatch, ResolvedKitStyle, SKIN_KIT_VERSION, STANDARD_VARIANTS,
+    density_padding_scale, density_spacing_scale, resolve_base_kit_component, resolve_kit_style,
+    standard_density_patch, standard_variant_patch,
 };
-
-/// Resolved visual tokens for rendering a Skin Kit component instance.
-#[derive(Debug, Clone, PartialEq)]
-pub struct ResolvedKitStyle {
-    pub surface: SurfaceSpec,
-    pub heading: TextStyleSpec,
-    pub body: TextStyleSpec,
-    pub meta: TextStyleSpec,
-    pub padding: [f32; 4],
-    pub gap: f32,
-    pub item_gap: f32,
-    pub min_width: Option<f32>,
-    pub max_width: Option<f32>,
-    pub min_height: Option<f32>,
-    pub max_height: Option<f32>,
-}
-
-/// Resolve surface, typography, padding, and spacing from a [`KitComponentStyle`]
-/// for `density` and `variant`.
-pub fn resolve_kit_style(
-    style: &KitComponentStyle,
-    ds: &DesignSystem,
-    component: KitComponent,
-    density: KitDensity,
-    variant: Option<&str>,
-) -> ResolvedKitStyle {
-    let mut surface = style.surface.clone();
-    let mut heading = style.heading.as_ref().map_or_else(
-        || ds.typography.heading.clone(),
-        |s| s.resolve(ds, TextRole::Heading),
-    );
-    let mut body = style.body.as_ref().map_or_else(
-        || ds.typography.body.clone(),
-        |s| s.resolve(ds, TextRole::Body),
-    );
-    let mut meta = style.meta.as_ref().map_or_else(
-        || ds.typography.meta.clone(),
-        |s| s.resolve(ds, TextRole::Meta),
-    );
-
-    if let Some(v_name) = variant.map(str::trim).filter(|s| !s.is_empty()) {
-        if let Some(patch) = style.variants.get(v_name) {
-            apply_variant_patch(&mut surface, &mut heading, &mut body, &mut meta, patch);
-        } else if let Some(std_var) = KitVariant::parse(v_name) {
-            let patch = standard_variant_patch(component, std_var);
-            apply_variant_patch(&mut surface, &mut heading, &mut body, &mut meta, &patch);
-        }
-    }
-
-    let base_pad = style.layout.padding.unwrap_or(surface.padding);
-    let base_gap = style.layout.gap.unwrap_or(ds.spacing.sm);
-    let base_item_gap = style.layout.item_gap.unwrap_or(ds.spacing.xs);
-
-    let std_density;
-    let patch = if let Some(patch) = style.density.get(&density) {
-        patch
-    } else {
-        std_density = standard_density_patch(density);
-        &std_density
-    };
-    let p_scale = patch
-        .padding_scale
-        .unwrap_or_else(|| density_padding_scale(density));
-    let s_scale = patch
-        .spacing_scale
-        .unwrap_or_else(|| density_spacing_scale(density));
-    let padding = patch.padding.unwrap_or_else(|| {
-        base_pad.map(|p| {
-            if p > 0.0 {
-                (p * p_scale).max(2.0).round()
-            } else {
-                0.0
-            }
-        })
-    });
-    let gap = patch.gap.unwrap_or_else(|| {
-        if base_gap > 0.0 {
-            (base_gap * s_scale).max(2.0).round()
-        } else {
-            0.0
-        }
-    });
-    let item_gap = patch.item_gap.unwrap_or_else(|| {
-        if base_item_gap > 0.0 {
-            (base_item_gap * s_scale).max(1.0).round()
-        } else {
-            0.0
-        }
-    });
-    surface.padding = padding;
-
-    ResolvedKitStyle {
-        surface,
-        heading,
-        body,
-        meta,
-        padding,
-        gap,
-        item_gap,
-        min_width: style.layout.min_width,
-        max_width: style.layout.max_width,
-        min_height: style.layout.min_height,
-        max_height: style.layout.max_height,
-    }
-}
-
-fn apply_variant_patch(
-    surface: &mut SurfaceSpec,
-    heading: &mut TextStyleSpec,
-    body: &mut TextStyleSpec,
-    meta: &mut TextStyleSpec,
-    patch: &KitVariantPatch,
-) {
-    if let Some(c) = patch.color {
-        surface.color = c;
-    }
-    if let Some(bc) = patch.border_color {
-        surface.border_color = bc;
-    }
-    if let Some(bw) = patch.border_width {
-        surface.border_width = bw;
-    }
-    if let Some(glow) = patch.glow {
-        surface.glow = Some(glow);
-    }
-    if let Some(hc) = patch.heading_color {
-        heading.color = hc;
-    }
-    if let Some(bc) = patch.body_color {
-        body.color = bc;
-    }
-    if let Some(mc) = patch.meta_color {
-        meta.color = mc;
-    }
-    if let Some(opacity) = patch.opacity {
-        let op = opacity.clamp(0.0, 1.0);
-        heading.opacity = (heading.opacity * op).clamp(0.0, 1.0);
-        body.opacity = (body.opacity * op).clamp(0.0, 1.0);
-        meta.opacity = (meta.opacity * op).clamp(0.0, 1.0);
-    }
-}
 
 /// Shared host context passed to Skin Kit renderers.
 #[derive(Clone)]
@@ -226,7 +86,7 @@ impl KitContext {
                 KitComponentStyle::default()
             }
         });
-        resolve_kit_style(&base, &self.ds, component, density, variant)
+        resolve_kit_style(&self.ds, component, &base, variant, Some(density))
     }
 
     fn resolve_color(&self, color: ThemeColor) -> Rgba8 {
@@ -252,6 +112,7 @@ impl KitContext {
             None,
             override_size,
             align,
+            self.materials_enabled,
         );
         st
     }
@@ -267,13 +128,10 @@ pub struct KitSlots {
     pub leading: Option<AnyView>,
     pub trailing: Option<AnyView>,
     pub footer: Option<AnyView>,
-    /// The host's own view of the component, built by the scene renderer from
-    /// the standard part tree (`NanaDialogue`, `NanaLog`).
-    pub host: Option<AnyView>,
 }
 
 impl KitSlots {
-    /// Build [`KitSlots`] from a named slot map (e.g. Wave 2 `TemplateNode::KitComponent.slots`).
+    /// Build [`KitSlots`] from a named slot map (`TemplateNode::KitComponent.slots`).
     pub fn from_map(mut map: BTreeMap<String, Vec<AnyView>>) -> Self {
         let take_first = |map: &mut BTreeMap<String, Vec<AnyView>>, name: &str| {
             map.remove(name).and_then(|mut v| {
@@ -301,8 +159,74 @@ impl KitSlots {
             leading,
             trailing,
             footer,
-            host: None,
         }
+    }
+}
+
+/// Per-prop reactive evaluator passed by the scene renderer so Skin Kit
+/// components update leaf nodes in place via `.bind(...)` without full
+/// subtree teardown.
+#[derive(Clone)]
+pub struct KitPropReader {
+    eval_prop: Arc<dyn Fn(&str) -> Option<BindingValue> + Send + Sync>,
+    eval_accent: Arc<dyn Fn() -> Option<Rgba8> + Send + Sync>,
+    is_dynamic: Arc<dyn Fn(&str) -> bool + Send + Sync>,
+    needs_accent: bool,
+}
+
+impl std::fmt::Debug for KitPropReader {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("KitPropReader")
+            .field("needs_accent", &self.needs_accent)
+            .finish()
+    }
+}
+
+impl KitPropReader {
+    pub fn new(
+        eval_prop: impl Fn(&str) -> Option<BindingValue> + Send + Sync + 'static,
+        eval_accent: impl Fn() -> Option<Rgba8> + Send + Sync + 'static,
+        is_dynamic: impl Fn(&str) -> bool + Send + Sync + 'static,
+        needs_accent: bool,
+    ) -> Self {
+        Self {
+            eval_prop: Arc::new(eval_prop),
+            eval_accent: Arc::new(eval_accent),
+            is_dynamic: Arc::new(is_dynamic),
+            needs_accent,
+        }
+    }
+
+    pub fn get(&self, name: &str) -> Option<BindingValue> {
+        (self.eval_prop)(name)
+    }
+
+    pub fn text(&self, name: &str) -> Option<String> {
+        self.get(name).map(|v| v.as_text())
+    }
+
+    pub fn first_text(&self, names: &[&str]) -> Option<String> {
+        names.iter().find_map(|n| self.text(n))
+    }
+
+    pub fn number(&self, name: &str) -> Option<f64> {
+        self.get(name).and_then(|v| v.as_number())
+    }
+
+    pub fn bool(&self, name: &str) -> Option<bool> {
+        self.get(name).map(|v| v.is_truthy())
+    }
+
+    pub fn accent(&self) -> Option<Rgba8> {
+        (self.eval_accent)()
+    }
+
+    pub fn has_dynamic(&self, names: &[&str]) -> bool {
+        names.iter().any(|n| (self.is_dynamic)(n))
+    }
+
+    pub fn needs_accent(&self) -> bool {
+        self.needs_accent
     }
 }
 
@@ -331,6 +255,7 @@ pub struct KitProps {
     pub feed: Option<String>,
     pub draw: Vec<DrawCommand>,
     pub canvas_signal: Option<Signal<Arc<nanatype_plugins::CanvasBuffer>>>,
+    pub reactive: Option<KitPropReader>,
 }
 
 impl KitProps {
@@ -542,6 +467,7 @@ fn wrap_decor_slot(views: Vec<AnyView>) -> Option<AnyView> {
 /// `ShaderEffect` / `DecorSpec` / `#decor` overlay layers.
 fn build_surface_container(
     ctx: &KitContext,
+    component: KitComponent,
     resolved: &ResolvedKitStyle,
     base_stack: Stack,
     props: &KitProps,
@@ -613,7 +539,43 @@ fn build_surface_container(
         all_children.push(slot_layer);
     }
 
-    attach_id_and_children(stack, props.id.as_deref(), all_children)
+    let mut el = widget(stack);
+    if let Some(k) = props.id.as_deref() {
+        el = el.key(k.to_owned());
+    }
+    if let Some(reader) = props.reactive.as_ref() {
+        let dynamic_variant = reader.has_dynamic(&["variant"]);
+        let dynamic_active =
+            component == KitComponent::NanaListItem && reader.has_dynamic(&["active"]);
+        if reader.needs_accent() || dynamic_variant || dynamic_active {
+            let reader = reader.clone();
+            let ctx = ctx.clone();
+            let density = props.density;
+            let static_variant = props.variant.clone();
+            let static_active = props.active;
+            el = el.bind(move |s: &mut Stack| {
+                let variant = reader
+                    .text("variant")
+                    .or_else(|| static_variant.clone());
+                let mut resolved = ctx.resolve_component(component, density, variant.as_deref());
+                if component == KitComponent::NanaListItem
+                    && reader.bool("active").unwrap_or(static_active)
+                {
+                    resolved.surface.border_color = ThemeColor::Legacy(ColorRole::Accent);
+                    resolved.surface.border_width = resolved.surface.border_width.max(1.0);
+                }
+                let mut ctx_eval = ctx.clone();
+                if reader.needs_accent() {
+                    ctx_eval.dynamic_accent = reader.accent();
+                }
+                let surf = surface_from_spec(&ctx_eval, &resolved.surface);
+                restyle(s, |l| {
+                    surf.apply(l);
+                });
+            });
+        }
+    }
+    el.children(all_children).into_any()
 }
 
 /// Space kept between a foreground decoration and the content it borders.
@@ -724,6 +686,95 @@ fn single_line_text(text: impl Into<String>, mut style: NodeStyle, truncating: b
     widget(t).into_any()
 }
 
+#[derive(Clone, Copy)]
+enum KitTextRole {
+    Heading,
+    Body,
+    Meta,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn reactive_text_leaf(
+    ctx: &KitContext,
+    component: KitComponent,
+    role: KitTextRole,
+    initial: String,
+    truncating: bool,
+    tabular: bool,
+    props: &KitProps,
+    prop_keys: &'static [&'static str],
+) -> AnyView {
+    let resolved_style = |c: &KitContext, var: Option<&str>| {
+        let r = c.resolve_component(component, props.density, var);
+        let spec = match role {
+            KitTextRole::Heading => &r.heading,
+            KitTextRole::Body => &r.body,
+            KitTextRole::Meta => &r.meta,
+        };
+        let mut st = c.text_style(spec, None, None);
+        if truncating {
+            Arc::make_mut(&mut st.layout).white_space = WhiteSpaceSpec::Nowrap;
+        }
+        if tabular {
+            tnum(Arc::make_mut(&mut st.layout));
+        }
+        st
+    };
+    let st = resolved_style(ctx, props.variant.as_deref());
+    let Some(reader) = props.reactive.as_ref() else {
+        return single_line_text(initial, st, truncating);
+    };
+    let dynamic_text = reader.has_dynamic(prop_keys);
+    let dynamic_variant = reader.has_dynamic(&["variant"]);
+    let needs_accent = reader.needs_accent();
+    if !dynamic_text && !dynamic_variant && !needs_accent {
+        return single_line_text(initial, st, truncating);
+    }
+    let mut t = Text::new(initial).style(st);
+    if truncating {
+        t = t.truncating();
+    }
+    let reader = reader.clone();
+    let ctx = ctx.clone();
+    let density = props.density;
+    let static_variant = props.variant.clone();
+    widget(t)
+        .bind(move |t: &mut Text| {
+            if dynamic_text
+                && let Some(next) = reader.first_text(prop_keys)
+                && t.value != next
+            {
+                t.value = next;
+            }
+            if dynamic_variant || needs_accent {
+                let variant = reader
+                    .text("variant")
+                    .or_else(|| static_variant.clone());
+                let r = ctx.resolve_component(component, density, variant.as_deref());
+                let spec = match role {
+                    KitTextRole::Heading => &r.heading,
+                    KitTextRole::Body => &r.body,
+                    KitTextRole::Meta => &r.meta,
+                };
+                let mut ctx_eval = ctx.clone();
+                if needs_accent {
+                    ctx_eval.dynamic_accent = reader.accent();
+                }
+                let mut next_st = ctx_eval.text_style(spec, None, None);
+                if truncating {
+                    Arc::make_mut(&mut next_st.layout).white_space = WhiteSpaceSpec::Nowrap;
+                }
+                if tabular {
+                    tnum(Arc::make_mut(&mut next_st.layout));
+                }
+                if t.style != next_st {
+                    t.style = next_st;
+                }
+            }
+        })
+        .into_any()
+}
+
 fn variant_accent_color(ctx: &KitContext, variant: Option<&str>) -> Rgba8 {
     let tc = match variant.and_then(KitVariant::parse) {
         Some(KitVariant::Warning) => ThemeColor::Warning,
@@ -767,7 +818,15 @@ pub fn render_nana_frame(ctx: &KitContext, props: &KitProps, slots: KitSlots) ->
         props.variant.as_deref(),
     );
     let stack = Stack::column(resolved.gap);
-    build_surface_container(ctx, &resolved, stack, props, slots.decor, slots.default)
+    build_surface_container(
+        ctx,
+        KitComponent::NanaFrame,
+        &resolved,
+        stack,
+        props,
+        slots.decor,
+        slots.default,
+    )
 }
 
 /// 2. `NanaPanel`: structured surface panel with optional `#title`, `#default`, `#footer`, `#decor`.
@@ -781,10 +840,15 @@ pub fn render_nana_panel(ctx: &KitContext, props: &KitProps, slots: KitSlots) ->
     if let Some(title_view) = slots.title {
         children.push(title_view);
     } else if let Some(title) = &props.title {
-        children.push(single_line_text(
+        children.push(reactive_text_leaf(
+            ctx,
+            KitComponent::NanaPanel,
+            KitTextRole::Heading,
             title.clone(),
-            ctx.text_style(&resolved.heading, None, None),
             true,
+            false,
+            props,
+            &["title"],
         ));
     }
     children.extend(slots.default);
@@ -792,7 +856,15 @@ pub fn render_nana_panel(ctx: &KitContext, props: &KitProps, slots: KitSlots) ->
         children.push(footer);
     }
     let stack = Stack::column(resolved.gap);
-    build_surface_container(ctx, &resolved, stack, props, slots.decor, children)
+    build_surface_container(
+        ctx,
+        KitComponent::NanaPanel,
+        &resolved,
+        stack,
+        props,
+        slots.decor,
+        children,
+    )
 }
 
 /// 3. `NanaCard`: elevated/bordered card with optional header (`#leading`, `#title`, `#trailing`), body, `#footer`, `#decor`.
@@ -814,10 +886,15 @@ pub fn render_nana_card(ctx: &KitContext, props: &KitProps, slots: KitSlots) -> 
         }
         let title_el = slots.title.or_else(|| {
             props.title.as_ref().map(|t| {
-                single_line_text(
+                reactive_text_leaf(
+                    ctx,
+                    KitComponent::NanaCard,
+                    KitTextRole::Heading,
                     t.clone(),
-                    ctx.text_style(&resolved.heading, None, None),
                     true,
+                    false,
+                    props,
+                    &["title"],
                 )
             })
         });
@@ -853,7 +930,15 @@ pub fn render_nana_card(ctx: &KitContext, props: &KitProps, slots: KitSlots) -> 
         children.push(footer);
     }
     let stack = Stack::column(resolved.gap);
-    build_surface_container(ctx, &resolved, stack, props, slots.decor, children)
+    build_surface_container(
+        ctx,
+        KitComponent::NanaCard,
+        &resolved,
+        stack,
+        props,
+        slots.decor,
+        children,
+    )
 }
 
 /// 4. `NanaBadge`: compact pill/tag using `pill` surface & `caption`/`meta` text roles.
@@ -875,12 +960,27 @@ pub fn render_nana_badge(ctx: &KitContext, props: &KitProps, slots: KitSlots) ->
         .or(props.text.as_ref())
         .or(props.title.as_ref())
     {
-        let mut st = ctx.text_style(&resolved.body, None, None);
-        Arc::make_mut(&mut st.layout).white_space = WhiteSpaceSpec::Nowrap;
-        children.push(single_line_text(label.clone(), st, true));
+        children.push(reactive_text_leaf(
+            ctx,
+            KitComponent::NanaBadge,
+            KitTextRole::Body,
+            label.clone(),
+            true,
+            false,
+            props,
+            &["label", "text", "title"],
+        ));
     }
     let stack = Stack::row(resolved.item_gap).align(AlignSpec::Center);
-    build_surface_container(ctx, &resolved, stack, props, slots.decor, children)
+    build_surface_container(
+        ctx,
+        KitComponent::NanaBadge,
+        &resolved,
+        stack,
+        props,
+        slots.decor,
+        children,
+    )
 }
 
 /// 5. `NanaProgress`: linear bar or circular ring progress meter, clamped to caller bounds.
@@ -905,37 +1005,90 @@ pub fn render_nana_progress(ctx: &KitContext, props: &KitProps, slots: KitSlots)
         })
         .max(2.0);
     let nl = props.layout.clone();
+    let compute_frac = |reader: &KitPropReader, static_val: f32, static_max: Option<f32>| {
+        let val = reader
+            .number("progress")
+            .or_else(|| reader.number("value"))
+            .map(|n| n as f32)
+            .unwrap_or(static_val);
+        let max_v = reader
+            .number("max")
+            .or_else(|| reader.number("max_bind"))
+            .or_else(|| reader.number("max-bind"))
+            .map(|n| n as f32)
+            .or(static_max);
+        match max_v {
+            Some(m) if m > 0.0 => (val / m).clamp(0.0, 1.0),
+            _ => val.clamp(0.0, 1.0),
+        }
+    };
 
     match props.progress_variant {
         ProgressVariant::Bar => {
             let track_surf = surface_from_spec(ctx, &resolved.surface);
-            let mut fill_spec = ctx
-                .ds
-                .resolve_surface(&SurfaceRole::Fill)
-                .cloned()
-                .unwrap_or_default();
-            if let Some(v) = props.variant.as_deref().and_then(KitVariant::parse) {
-                match v {
-                    KitVariant::Warning => {
-                        fill_spec.color = ThemeColor::Warning;
-                        fill_spec.shape.gradient = None;
+            let build_fill_spec = |c: &KitContext, var: Option<&str>| {
+                let mut fill_spec = c
+                    .ds
+                    .resolve_surface(&SurfaceRole::Fill)
+                    .cloned()
+                    .unwrap_or_default();
+                if let Some(v) = var.and_then(KitVariant::parse) {
+                    match v {
+                        KitVariant::Warning => {
+                            fill_spec.color = ThemeColor::Warning;
+                            fill_spec.shape.gradient = None;
+                        }
+                        KitVariant::Danger => {
+                            fill_spec.color = ThemeColor::Danger;
+                            fill_spec.shape.gradient = None;
+                        }
+                        KitVariant::Muted => {
+                            fill_spec.color = ThemeColor::TextMuted;
+                            fill_spec.shape.gradient = None;
+                        }
+                        _ => {}
                     }
-                    KitVariant::Danger => {
-                        fill_spec.color = ThemeColor::Danger;
-                        fill_spec.shape.gradient = None;
-                    }
-                    KitVariant::Muted => {
-                        fill_spec.color = ThemeColor::TextMuted;
-                        fill_spec.shape.gradient = None;
-                    }
-                    _ => {}
                 }
-            }
+                fill_spec
+            };
+            let fill_spec = build_fill_spec(ctx, props.variant.as_deref());
             let fill_surf = surface_from_spec(ctx, &fill_spec);
-            let fill_el = widget(fill_surf.stack(Stack::column(0.0)).with_layout(move |l| {
+            let mut fill_el = widget(fill_surf.stack(Stack::column(0.0)).with_layout(move |l| {
                 l.height = Some(LengthSpec::Fill);
                 l.width = Some(LengthSpec::Percent(frac * 100.0));
             }));
+            if let Some(reader) = props.reactive.as_ref()
+                && (reader.has_dynamic(&["progress", "value", "max", "max_bind", "max-bind", "variant"])
+                    || reader.needs_accent())
+            {
+                let reader = reader.clone();
+                let ctx_fill = ctx.clone();
+                let static_val = raw_val;
+                let static_max = props.max;
+                let static_var = props.variant.clone();
+                let dynamic_variant = reader.has_dynamic(&["variant"]);
+                fill_el = fill_el.bind(move |s: &mut Stack| {
+                    let next_frac = compute_frac(&reader, static_val, static_max);
+                    let next_width = LengthSpec::Percent(next_frac * 100.0);
+                    let variant = reader.text("variant").or_else(|| static_var.clone());
+                    let next_surf = if dynamic_variant || reader.needs_accent() {
+                        let mut ctx_eval = ctx_fill.clone();
+                        if reader.needs_accent() {
+                            ctx_eval.dynamic_accent = reader.accent();
+                        }
+                        let spec = build_fill_spec(&ctx_eval, variant.as_deref());
+                        Some(surface_from_spec(&ctx_eval, &spec))
+                    } else {
+                        None
+                    };
+                    restyle(s, |l| {
+                        l.width = Some(next_width);
+                        if let Some(ref surf) = next_surf {
+                            surf.apply(l);
+                        }
+                    });
+                });
+            }
             let track_radius = resolved.surface.radius;
             let below_decor = decor_overlay_views(ctx, &resolved.surface, DecorLayer::Below);
             let above_decor = decor_overlay_views(ctx, &resolved.surface, DecorLayer::Above);
@@ -957,8 +1110,33 @@ pub fn render_nana_progress(ctx: &KitContext, props: &KitProps, slots: KitSlots)
                 }
                 apply_kit_layout_safety(l, &nl, [0.0; 4], None, None, Some(thickness), None);
             });
+            let mut track_el = widget(track_stack);
+            if let Some(k) = props.id.as_deref() {
+                track_el = track_el.key(k.to_owned());
+            }
+            if let Some(reader) = props.reactive.as_ref()
+                && (reader.has_dynamic(&["variant"]) || reader.needs_accent())
+            {
+                let reader = reader.clone();
+                let ctx_track = ctx.clone();
+                let density = props.density;
+                let static_var = props.variant.clone();
+                track_el = track_el.bind(move |s: &mut Stack| {
+                    let variant = reader.text("variant").or_else(|| static_var.clone());
+                    let resolved =
+                        ctx_track.resolve_component(KitComponent::NanaProgress, density, variant.as_deref());
+                    let mut ctx_eval = ctx_track.clone();
+                    if reader.needs_accent() {
+                        ctx_eval.dynamic_accent = reader.accent();
+                    }
+                    let surf = surface_from_spec(&ctx_eval, &resolved.surface);
+                    restyle(s, |l| {
+                        surf.apply(l);
+                    });
+                });
+            }
             if !has_overlay {
-                return attach_id_and_children(track_stack, props.id.as_deref(), fill_el);
+                return track_el.children(fill_el).into_any();
             }
             let clipped_fill = widget(Stack::row(0.0).with_layout(move |l| {
                 l.width = Some(LengthSpec::Fill);
@@ -978,20 +1156,25 @@ pub fn render_nana_progress(ctx: &KitContext, props: &KitProps, slots: KitSlots)
             if let Some(extra) = wrap_decor_slot(slots.decor) {
                 children.push(extra);
             }
-            attach_id_and_children(track_stack, props.id.as_deref(), children)
+            track_el.children(children).into_any()
         }
         ProgressVariant::Ring => {
-            let track_rgba = ctx.resolve_color(resolved.surface.color);
-            let fill_rgba = match props.variant.as_deref().and_then(KitVariant::parse) {
-                Some(KitVariant::Warning | KitVariant::Danger | KitVariant::Muted) => {
-                    variant_accent_color(ctx, props.variant.as_deref())
-                }
-                _ => ctx
-                    .ds
-                    .resolve_surface(&SurfaceRole::Fill)
-                    .map(|f| ctx.resolve_color(f.color))
-                    .unwrap_or_else(|| variant_accent_color(ctx, props.variant.as_deref())),
+            let resolve_ring_colors = |c_ctx: &KitContext, var: Option<&str>| {
+                let res = c_ctx.resolve_component(KitComponent::NanaProgress, props.density, var);
+                let track_rgba = c_ctx.resolve_color(res.surface.color);
+                let fill_rgba = match var.and_then(KitVariant::parse) {
+                    Some(KitVariant::Warning | KitVariant::Danger | KitVariant::Muted) => {
+                        variant_accent_color(c_ctx, var)
+                    }
+                    _ => c_ctx
+                        .ds
+                        .resolve_surface(&SurfaceRole::Fill)
+                        .map(|f| c_ctx.resolve_color(f.color))
+                        .unwrap_or_else(|| variant_accent_color(c_ctx, var)),
+                };
+                (c(track_rgba), c(fill_rgba))
             };
+            let (track_col, fill_col) = resolve_ring_colors(ctx, props.variant.as_deref());
             let default_side = match props.density {
                 KitDensity::Compact => 24.0,
                 KitDensity::Normal => 32.0,
@@ -1006,10 +1189,55 @@ pub fn render_nana_progress(ctx: &KitContext, props: &KitProps, slots: KitSlots)
                 .painter(RingPainter {
                     progress: frac,
                     thickness,
-                    track: c(track_rgba),
-                    fill: c(fill_rgba),
+                    track: track_col,
+                    fill: fill_col,
                 });
-            attach_id_and_children(stack, props.id.as_deref(), ())
+            let mut el = widget(stack);
+            if let Some(k) = props.id.as_deref() {
+                el = el.key(k.to_owned());
+            }
+            if let Some(reader) = props.reactive.as_ref()
+                && (reader.has_dynamic(&["progress", "value", "max", "max_bind", "max-bind", "variant"])
+                    || reader.needs_accent())
+            {
+                let reader = reader.clone();
+                let ctx_ring = ctx.clone();
+                let static_val = raw_val;
+                let static_max = props.max;
+                let static_var = props.variant.clone();
+                let density = props.density;
+                el = el.bind(move |s: &mut Stack| {
+                    let next_frac = compute_frac(&reader, static_val, static_max);
+                    let variant = reader.text("variant").or_else(|| static_var.clone());
+                    let mut ctx_eval = ctx_ring.clone();
+                    if reader.needs_accent() {
+                        ctx_eval.dynamic_accent = reader.accent();
+                    }
+                    let res = ctx_eval.resolve_component(
+                        KitComponent::NanaProgress,
+                        density,
+                        variant.as_deref(),
+                    );
+                    let track_rgba = ctx_eval.resolve_color(res.surface.color);
+                    let fill_rgba = match variant.as_deref().and_then(KitVariant::parse) {
+                        Some(KitVariant::Warning | KitVariant::Danger | KitVariant::Muted) => {
+                            variant_accent_color(&ctx_eval, variant.as_deref())
+                        }
+                        _ => ctx_eval
+                            .ds
+                            .resolve_surface(&SurfaceRole::Fill)
+                            .map(|f| ctx_eval.resolve_color(f.color))
+                            .unwrap_or_else(|| variant_accent_color(&ctx_eval, variant.as_deref())),
+                    };
+                    *s = s.clone().painter(RingPainter {
+                        progress: next_frac,
+                        thickness,
+                        track: c(track_rgba),
+                        fill: c(fill_rgba),
+                    });
+                });
+            }
+            el.into_any()
         }
     }
 }
@@ -1122,9 +1350,20 @@ pub fn render_nana_avatar(ctx: &KitContext, props: &KitProps, slots: KitSlots) -
     let below_decor = decor_overlay_views(ctx, &resolved.surface, DecorLayer::Below);
     let above_decor = decor_overlay_views(ctx, &resolved.surface, DecorLayer::Above);
     let has_decor = !below_decor.is_empty() || !above_decor.is_empty() || !slots.decor.is_empty();
+    let dynamic_avatar = props
+        .reactive
+        .as_ref()
+        .is_some_and(|r| {
+            r.has_dynamic(&["avatar", "avatar_url", "src", "avatar_name", "name", "title", "label"])
+                || r.needs_accent()
+        });
     let ring = avatar_ring(ctx, &resolved.surface);
     let inner = if let Some(stage) = ctx.stage {
-        if nl.width.is_none() && nl.height.is_none() && resolved.surface.radius >= 999.0 {
+        if !dynamic_avatar
+            && nl.width.is_none()
+            && nl.height.is_none()
+            && resolved.surface.radius >= 999.0
+        {
             let av =
                 asset_avatar_with_fg(stage, props.avatar_url.clone(), name, side, accent, fg_rgba);
             if !has_custom_bounds && props.id.is_none() && ring.is_none() && !has_decor {
@@ -1147,7 +1386,41 @@ pub fn render_nana_avatar(ctx: &KitContext, props: &KitProps, slots: KitSlots) -
             }
             return attach_id_and_children(stack, props.id.as_deref(), children);
         }
-        reactive_picture(stage, props.avatar_url.clone(), resolved.surface.radius)
+        if dynamic_avatar && let Some(reader) = props.reactive.as_ref() {
+            let reader = reader.clone();
+            let radius = resolved.surface.radius;
+            widget(
+                super::super::kit::corner(Stack::row(0.0), radius).with_layout(move |l| {
+                    l.position = PositionSpec::Absolute;
+                    l.offset_left = Some(LengthSpec::Px(0.0));
+                    l.offset_top = Some(LengthSpec::Px(0.0));
+                    l.offset_right = Some(LengthSpec::Px(0.0));
+                    l.offset_bottom = Some(LengthSpec::Px(0.0));
+                    l.pointer_events = Some(PointerEventsSpec::None);
+                }),
+            )
+            .bind(move |s: &mut Stack| {
+                let raw = reader.first_text(&["avatar", "avatar_url", "src"]);
+                let url = raw
+                    .filter(|s| !s.is_empty())
+                    .and_then(|a| {
+                        stage.asset_urls.with(|u| u.get(&a).cloned()).or_else(|| {
+                            if a.starts_with("blob:") {
+                                None
+                            } else if a.contains("://") || a.starts_with("data:") {
+                                Some(a)
+                            } else {
+                                crate::media::url(std::path::Path::new(&a), None)
+                            }
+                        })
+                    });
+                let image = url.map(|u| BackgroundImage::url_with_fit(u, BackgroundImageFit::Cover));
+                s.layout_mut().paint.background_layers = image.into_iter().collect();
+            })
+            .into_any()
+        } else {
+            reactive_picture(stage, props.avatar_url.clone(), resolved.surface.radius)
+        }
     } else {
         widget(Stack::row(0.0).with_layout(|l| {
             l.position = PositionSpec::Absolute;
@@ -1198,11 +1471,23 @@ pub fn render_nana_avatar(ctx: &KitContext, props: &KitProps, slots: KitSlots) -
                 )];
             }
         });
-    let initial_view = widget(Text::new(initial).decorative().style(initial_style));
+    let mut initial_el = widget(Text::new(initial).decorative().style(initial_style));
+    if dynamic_avatar && let Some(reader) = props.reactive.as_ref() {
+        let reader = reader.clone();
+        initial_el = initial_el.bind(move |t: &mut Text| {
+            let next_name = reader
+                .first_text(&["avatar_name", "name", "title", "label"])
+                .unwrap_or_default();
+            let next_initial: String = next_name.chars().next().map(String::from).unwrap_or_default();
+            if t.value != next_initial {
+                t.value = next_initial;
+            }
+        });
+    }
     let pic_children: Vec<AnyView> = if ctx.stage.is_some() {
-        vec![initial_view.into_any(), inner]
+        vec![initial_el.into_any(), inner]
     } else {
-        vec![initial_view.into_any()]
+        vec![initial_el.into_any()]
     };
     let pic_el = widget(picture_box).children(pic_children).into_any();
 
@@ -1275,16 +1560,30 @@ pub fn render_nana_header(ctx: &KitContext, props: &KitProps, slots: KitSlots) -
     if let Some(title_view) = slots.title {
         title_col.push(title_view);
     } else if let Some(title) = &props.title {
-        let mut st = ctx.text_style(&resolved.heading, None, None);
-        Arc::make_mut(&mut st.layout).white_space = WhiteSpaceSpec::Nowrap;
-        title_col.push(single_line_text(title.clone(), st, true));
+        title_col.push(reactive_text_leaf(
+            ctx,
+            KitComponent::NanaHeader,
+            KitTextRole::Heading,
+            title.clone(),
+            true,
+            false,
+            props,
+            &["title"],
+        ));
     }
     if let Some(sub_view) = slots.subtitle {
         title_col.push(sub_view);
     } else if let Some(sub) = &props.subtitle {
-        let mut st = ctx.text_style(&resolved.meta, None, None);
-        Arc::make_mut(&mut st.layout).white_space = WhiteSpaceSpec::Nowrap;
-        title_col.push(single_line_text(sub.clone(), st, true));
+        title_col.push(reactive_text_leaf(
+            ctx,
+            KitComponent::NanaHeader,
+            KitTextRole::Meta,
+            sub.clone(),
+            true,
+            false,
+            props,
+            &["subtitle"],
+        ));
     }
     title_col.extend(slots.default);
 
@@ -1309,7 +1608,15 @@ pub fn render_nana_header(ctx: &KitContext, props: &KitProps, slots: KitSlots) -
         .with_layout(|l| {
             l.width = Some(LengthSpec::Fill);
         });
-    build_surface_container(ctx, &resolved, stack, props, slots.decor, row_children)
+    build_surface_container(
+        ctx,
+        KitComponent::NanaHeader,
+        &resolved,
+        stack,
+        props,
+        slots.decor,
+        row_children,
+    )
 }
 
 /// 9. `NanaListItem`: composite list row with `#leading`, title/subtitle/`#default`, `#trailing`.
@@ -1332,19 +1639,29 @@ pub fn render_nana_list_item(ctx: &KitContext, props: &KitProps, slots: KitSlots
     if let Some(title_view) = slots.title {
         center_col.push(title_view);
     } else if let Some(title) = &props.title {
-        center_col.push(single_line_text(
+        center_col.push(reactive_text_leaf(
+            ctx,
+            KitComponent::NanaListItem,
+            KitTextRole::Heading,
             title.clone(),
-            ctx.text_style(&resolved.heading, None, None),
             true,
+            false,
+            props,
+            &["title"],
         ));
     }
     if let Some(sub_view) = slots.subtitle {
         center_col.push(sub_view);
     } else if let Some(sub) = &props.subtitle {
-        center_col.push(single_line_text(
+        center_col.push(reactive_text_leaf(
+            ctx,
+            KitComponent::NanaListItem,
+            KitTextRole::Meta,
             sub.clone(),
-            ctx.text_style(&resolved.meta, None, None),
             true,
+            false,
+            props,
+            &["subtitle"],
         ));
     }
     center_col.extend(slots.default);
@@ -1368,7 +1685,15 @@ pub fn render_nana_list_item(ctx: &KitContext, props: &KitProps, slots: KitSlots
         .with_layout(|l| {
             l.width = Some(LengthSpec::Fill);
         });
-    build_surface_container(ctx, &resolved, stack, props, slots.decor, row_children)
+    build_surface_container(
+        ctx,
+        KitComponent::NanaListItem,
+        &resolved,
+        stack,
+        props,
+        slots.decor,
+        row_children,
+    )
 }
 
 /// 10. `NanaAlert`: composite callout/alert banner with tone stripe, `#leading`, `#title`, `#default`, `#trailing`.
@@ -1380,15 +1705,33 @@ pub fn render_nana_alert(ctx: &KitContext, props: &KitProps, slots: KitSlots) ->
     );
     let stripe_color = variant_accent_color(ctx, props.variant.as_deref());
     let stripe_radius = resolved.surface.radius.min(2.0);
-    let stripe = widget(Stack::column(0.0).with_layout(move |l| {
+    let mut stripe_el = widget(Stack::column(0.0).with_layout(move |l| {
         l.width = Some(LengthSpec::Px(3.0));
         l.align_self = Some(AlignSpec::Stretch);
         l.min_height = Some(LengthSpec::Px(16.0));
         l.flex_shrink = Some(0.0);
         l.border_radius = Some(stripe_radius);
         l.paint_colors.background = Some(nana_ui_core::PaintColor::srgb(c(stripe_color)));
-    }))
-    .into_any();
+    }));
+    if let Some(reader) = props.reactive.as_ref()
+        && (reader.has_dynamic(&["variant"]) || reader.needs_accent())
+    {
+        let reader = reader.clone();
+        let ctx_stripe = ctx.clone();
+        let static_var = props.variant.clone();
+        stripe_el = stripe_el.bind(move |s: &mut Stack| {
+            let variant = reader.text("variant").or_else(|| static_var.clone());
+            let mut ctx_eval = ctx_stripe.clone();
+            if reader.needs_accent() {
+                ctx_eval.dynamic_accent = reader.accent();
+            }
+            let col = variant_accent_color(&ctx_eval, variant.as_deref());
+            restyle(s, |l| {
+                l.paint_colors.background = Some(nana_ui_core::PaintColor::srgb(c(col)));
+            });
+        });
+    }
+    let stripe = stripe_el.into_any();
 
     let mut row_children = vec![stripe];
     if let Some(leading) = slots.leading {
@@ -1399,17 +1742,27 @@ pub fn render_nana_alert(ctx: &KitContext, props: &KitProps, slots: KitSlots) ->
     if let Some(title_view) = slots.title {
         body_col.push(title_view);
     } else if let Some(title) = &props.title {
-        body_col.push(single_line_text(
+        body_col.push(reactive_text_leaf(
+            ctx,
+            KitComponent::NanaAlert,
+            KitTextRole::Heading,
             title.clone(),
-            ctx.text_style(&resolved.heading, None, None),
             true,
+            false,
+            props,
+            &["title"],
         ));
     }
     if let Some(text) = &props.text {
-        body_col.push(single_line_text(
+        body_col.push(reactive_text_leaf(
+            ctx,
+            KitComponent::NanaAlert,
+            KitTextRole::Body,
             text.clone(),
-            ctx.text_style(&resolved.body, None, None),
             false,
+            false,
+            props,
+            &["text"],
         ));
     }
     body_col.extend(slots.default);
@@ -1433,7 +1786,15 @@ pub fn render_nana_alert(ctx: &KitContext, props: &KitProps, slots: KitSlots) ->
         .with_layout(|l| {
             l.width = Some(LengthSpec::Fill);
         });
-    build_surface_container(ctx, &resolved, stack, props, slots.decor, row_children)
+    build_surface_container(
+        ctx,
+        KitComponent::NanaAlert,
+        &resolved,
+        stack,
+        props,
+        slots.decor,
+        row_children,
+    )
 }
 
 /// 11. `NanaStat`: composite metric/KPI display using tabular figures (`tnum`).
@@ -1447,23 +1808,42 @@ pub fn render_nana_stat(ctx: &KitContext, props: &KitProps, slots: KitSlots) -> 
     if let Some(title_view) = slots.title {
         children.push(title_view);
     } else if let Some(label) = props.label.as_ref().or(props.title.as_ref()) {
-        children.push(single_line_text(
+        children.push(reactive_text_leaf(
+            ctx,
+            KitComponent::NanaStat,
+            KitTextRole::Meta,
             label.clone(),
-            ctx.text_style(&resolved.meta, None, None),
             true,
+            false,
+            props,
+            &["label", "title"],
         ));
     }
 
     let mut val_row = Vec::new();
     if let Some(val) = &props.value {
-        let mut st = ctx.text_style(&resolved.heading, None, None);
-        tnum(Arc::make_mut(&mut st.layout));
-        val_row.push(single_line_text(val.clone(), st, true));
+        val_row.push(reactive_text_leaf(
+            ctx,
+            KitComponent::NanaStat,
+            KitTextRole::Heading,
+            val.clone(),
+            true,
+            true,
+            props,
+            &["value"],
+        ));
     }
     if let Some(delta) = &props.delta {
-        let mut st = ctx.text_style(&resolved.meta, None, None);
-        tnum(Arc::make_mut(&mut st.layout));
-        val_row.push(single_line_text(delta.clone(), st, true));
+        val_row.push(reactive_text_leaf(
+            ctx,
+            KitComponent::NanaStat,
+            KitTextRole::Meta,
+            delta.clone(),
+            true,
+            true,
+            props,
+            &["delta"],
+        ));
     }
     if let Some(trailing) = slots.trailing {
         val_row.push(trailing);
@@ -1482,7 +1862,15 @@ pub fn render_nana_stat(ctx: &KitContext, props: &KitProps, slots: KitSlots) -> 
     children.extend(slots.default);
 
     let stack = Stack::column(resolved.gap);
-    build_surface_container(ctx, &resolved, stack, props, slots.decor, children)
+    build_surface_container(
+        ctx,
+        KitComponent::NanaStat,
+        &resolved,
+        stack,
+        props,
+        slots.decor,
+        children,
+    )
 }
 
 /// 12. `NanaDialogue`: specialized primitive delegating to the host's authoritative
@@ -1504,10 +1892,9 @@ pub fn render_nana_dialogue(ctx: &KitContext, props: &KitProps, slots: KitSlots)
         attach_id_and_children(stack, props.id.as_deref(), inner)
     };
 
-    let host_frame = slots.host.or_else(|| {
-        ctx.stage
-            .map(|stage| dialogue::dialogue_box(stage, ctx.dialogue_source))
-    });
+    let host_frame = ctx
+        .stage
+        .map(|stage| dialogue::dialogue_box(stage, ctx.dialogue_source));
     if let Some(frame) = host_frame {
         let has_extra =
             slots.title.is_some() || !slots.default.is_empty() || !slots.decor.is_empty();
@@ -1556,6 +1943,7 @@ pub fn render_nana_dialogue(ctx: &KitContext, props: &KitProps, slots: KitSlots)
     }
     build_surface_container(
         ctx,
+        KitComponent::NanaDialogue,
         &resolved,
         Stack::column(resolved.gap),
         props,
@@ -1858,21 +2246,19 @@ impl Painter for KitCanvasPainter {
 }
 
 /// 13. `NanaLog`: specialized primitive delegating to the host's authoritative
-///     [`history`] module (`log_frame` / `log_panel` / `log_list` / `log_search`).
+///     [`history`] module.
 pub fn render_nana_log(ctx: &KitContext, props: &KitProps, slots: KitSlots) -> AnyView {
     let nl = props.layout.clone();
-    let host_frame = slots.host.or_else(|| {
-        ctx.stage.map(|stage| {
-            let log_stage = if props.feed.as_deref() == Some("danmaku") {
-                stage.danmaku_log()
-            } else {
-                stage
-            };
-            super::super::history::history_window_with(log_stage, true, || {
-                widget(Stack::column(0.0)).into_any()
-            })
-            .into_any()
+    let host_frame = ctx.stage.map(|stage| {
+        let log_stage = if props.feed.as_deref() == Some("danmaku") {
+            stage.danmaku_log()
+        } else {
+            stage
+        };
+        super::super::history::history_window_with(log_stage, true, || {
+            widget(Stack::column(0.0)).into_any()
         })
+        .into_any()
     });
     if let Some(frame) = host_frame {
         let has_decor = !slots.decor.is_empty();
@@ -1921,6 +2307,7 @@ pub fn render_nana_log(ctx: &KitContext, props: &KitProps, slots: KitSlots) -> A
     }
     build_surface_container(
         ctx,
+        KitComponent::NanaDialogue,
         &resolved,
         Stack::column(resolved.gap),
         props,

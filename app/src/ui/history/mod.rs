@@ -8,10 +8,7 @@ mod list;
 mod row;
 mod selection;
 
-pub use list::{
-    LogScope, focus_search, history_window as history_window_stage, history_window_with, log_decor,
-    log_frame, log_list, log_panel, log_search, log_title,
-};
+pub use list::{focus_search, history_window as history_window_stage, history_window_with};
 pub use row::{local_hm, local_time};
 pub use selection::{
     FadeSchedule, fade_schedule, frame_demand, row_matches, search_allowed, search_allowed_for,

@@ -17,7 +17,7 @@ use nanatype_theme::{DecorLayer, HistoryLayout, HistoryTitle, Skin};
 
 use super::super::dialogue;
 use super::super::surface::{Surface, affine};
-use super::super::{Stage, c};
+use super::super::{ChromeStage, DisplayStage, LogStage, Stage, c};
 use super::row::{
     RECEDE_MS, ROW_GENTLE, column_width, entrance, glide_ease, inline_time_fits, message_view,
     row_gap, separator_view, viewport_height,
@@ -27,6 +27,8 @@ use super::selection::{follow_ups, log_presence, query, search_allowed_for, visi
 #[allow(clippy::too_many_arguments)]
 fn entry_view(
     ui: Stage,
+    log: LogStage,
+    chrome: ChromeStage,
     row_sig: Signal<Arc<HistoryRow>>,
     key: u64,
     first: bool,
@@ -59,7 +61,7 @@ fn entry_view(
                         .position(|k| *k == key)
                         .unwrap_or_default(),
                 });
-                let opacity = if query(ui).is_some() {
+                let opacity = if query(log, chrome).is_some() {
                     1.0
                 } else {
                     recede.opacity(rank)
@@ -351,8 +353,11 @@ pub fn history_window_with(
 /// What every part of one message log draws from: the log's stage, the
 /// skin and settings it was built for, and the rows it shows.
 #[derive(Clone)]
-pub struct LogScope {
+struct LogScope {
     ui: Stage,
+    log: LogStage,
+    chrome: ChromeStage,
+    display: DisplayStage,
     skin: Arc<Skin>,
     settings: Arc<nanatype_settings::Settings>,
     shown_rows: Computed<Arc<Vec<Arc<HistoryRow>>>>,
@@ -371,49 +376,55 @@ pub struct LogScope {
 /// from its scope. Rebuilding mounts every row anew, so only what the log is
 /// drawn from rebuilds it: not every edit, which replaces the whole
 /// settings value, and never viewport width/height changes.
-pub fn log_frame(
+fn log_frame(
     ui: Stage,
     parts: impl Fn(&LogScope) -> Vec<AnyView> + Send + Sync + 'static,
 ) -> AnyView {
-    let shown_rows = computed(move || visible_rows(ui));
+    let log = ui.log_stage();
+    let chrome = ui.chrome_stage();
+    let display = ui.display_stage();
+    let shown_rows = computed(move || visible_rows(log, chrome, display));
     let items =
         computed(move || shown_rows.with(|rows| rows.iter().map(|r| r.key).collect::<Vec<_>>()));
     let follows = computed(move || {
-        if ui.skin.with(|s| !s.history.group_speakers) {
+        if display.skin.with(|s| !s.history.group_speakers) {
             return Vec::new();
         }
-        let dir = ui.settings.with(|s| s.history.direction);
+        let dir = chrome.settings.with(|s| s.history.direction);
         shown_rows.with(|rows| follow_ups(rows, dir))
     });
     let key = move || {
-        let skin = ui.skin.get();
+        let skin = display.skin.get();
         (
             Arc::as_ptr(&skin) as usize,
-            ui.settings.with(|s| LogSettings::of(ui.log_canvas, s)),
-            ui.locale.get(),
-            ui.reduced_motion.get(),
+            chrome.settings.with(|s| LogSettings::of(log.canvas, s)),
+            chrome.locale.get(),
+            chrome.reduced_motion.get(),
         )
     };
     dynamic(key, move |_| {
-        let skin = ui.skin.get_untracked();
-        let settings = ui.settings.get_untracked();
-        let reduced = ui.reduced_motion.get_untracked();
+        let skin = display.skin.get_untracked();
+        let settings = chrome.settings.get_untracked();
+        let reduced = chrome.reduced_motion.get_untracked();
         let slide = entrance(&skin.history, reduced)
             .is_some()
             .then(|| Slide::new(items, settings.history.direction));
         let col_w = computed({
             let skin = skin.clone();
             let settings = settings.clone();
-            move || column_width(ui, &skin, &settings)
+            move || column_width(log, &skin, &settings)
         });
         let vp_h = computed({
             let skin = skin.clone();
             let settings = settings.clone();
-            move || viewport_height(ui, &skin, &settings)
+            move || viewport_height(log, &skin, &settings)
         });
         let is_compact = computed(move || vp_h.get() < 180.0);
         let scope = LogScope {
             ui,
+            log,
+            chrome,
+            display,
             materials_on: super::super::materials::enabled(ui),
             skin,
             settings,
@@ -427,9 +438,9 @@ pub fn log_frame(
         };
         let h = &scope.skin.history;
         let [mt, mr, mb, ml] = h.panel.as_ref().map_or(h.margin, |p| p.margin);
-        let unlocked = ui
+        let unlocked = chrome
             .settings
-            .with_untracked(|x| ui.log_canvas.overlay(x).lock != nanatype_settings::Lock::Locked);
+            .with_untracked(|x| log.canvas.overlay(x).lock != nanatype_settings::Lock::Locked);
         widget(Stack::fill_column(0.0))
             .bind(move |s: &mut Stack| {
                 let compact = is_compact.get();
@@ -440,19 +451,21 @@ pub fn log_frame(
                 l.padding_left = Some(LengthSpec::Px(ml));
             })
             .on(move |e: &SizeChanged| {
-                ui.history_width.set_if_changed(e.width);
-                ui.history_height.set_if_changed(e.height);
+                log.width.set_if_changed(e.width);
+                log.height.set_if_changed(e.height);
             })
             .children((
                 // An empty log is invisible without a panel: outline the window
                 // while it can be dragged, as the display window does.
                 unlocked.then(|| {
-                    let (id, key) = if ui.log_canvas == crate::canvas::Canvas::Danmaku {
+                    let (id, key) = if log.canvas == crate::canvas::Canvas::Danmaku {
                         ("danmaku-empty-placeholder", "danmaku-placeholder")
                     } else {
                         ("history-empty-placeholder", "history-placeholder")
                     };
-                    dialogue::empty_placeholder(ui, id, key, move || log_presence(ui))
+                    dialogue::empty_placeholder(ui, id, key, move || {
+                        log_presence(log, chrome, display)
+                    })
                 }),
                 parts(&scope),
             ))
@@ -462,7 +475,7 @@ pub fn log_frame(
 }
 
 /// The log's panel (`[history.panel]`), holding `children`.
-pub fn log_panel(scope: &LogScope, children: Vec<AnyView>) -> AnyView {
+fn log_panel(scope: &LogScope, children: Vec<AnyView>) -> AnyView {
     let panel_surface =
         Surface::history_panel(&scope.skin).map(|s| s.materials(scope.materials_on));
     widget(
@@ -478,8 +491,8 @@ pub fn log_panel(scope: &LogScope, children: Vec<AnyView>) -> AnyView {
 
 /// The log's still ornaments on `layer` (`[[history.decor]]`), shrunk with
 /// a compact window.
-pub fn log_decor(scope: &LogScope, layer: DecorLayer) -> AnyView {
-    let ui = scope.ui;
+fn log_decor(scope: &LogScope, layer: DecorLayer) -> AnyView {
+    let display = scope.display;
     let skin = scope.skin.clone();
     let h = &skin.history;
     let materials_on = scope.materials_on;
@@ -503,7 +516,8 @@ pub fn log_decor(scope: &LogScope, layer: DecorLayer) -> AnyView {
                 .filter(|d| d.layer == layer)
                 .map(|d| {
                     let image = d.image.as_ref().and_then(|path| {
-                        ui.asset_urls
+                        display
+                            .asset_urls
                             .with_untracked(|urls| urls.get(&format!("skin:{path}")).cloned())
                     });
                     let mut decor = d.clone();
@@ -535,7 +549,7 @@ pub fn log_decor(scope: &LogScope, layer: DecorLayer) -> AnyView {
 }
 
 /// The log's title bar (`[history.title]`), hidden in a compact window.
-pub fn log_title(scope: &LogScope) -> AnyView {
+fn log_title(scope: &LogScope) -> AnyView {
     let is_compact = scope.is_compact;
     scope
         .skin
@@ -551,13 +565,15 @@ pub fn log_title(scope: &LogScope) -> AnyView {
 }
 
 /// The search button that unfolds into a field.
-pub fn log_search(scope: &LogScope) -> AnyView {
-    search_bar(scope.ui)
+fn log_search(scope: &LogScope) -> AnyView {
+    search_bar(scope.log, scope.chrome)
 }
 
 /// The rows, scrolling in what height the panel leaves them.
-pub fn log_list(scope: &LogScope) -> AnyView {
+fn log_list(scope: &LogScope) -> AnyView {
     let ui = scope.ui;
+    let log = scope.log;
+    let chrome = scope.chrome;
     let skin = scope.skin.clone();
     let settings = scope.settings.clone();
     let shown_rows = scope.shown_rows;
@@ -566,7 +582,7 @@ pub fn log_list(scope: &LogScope) -> AnyView {
     let col_w = scope.col_w;
     let is_compact = scope.is_compact;
     let slide = scope.slide.clone();
-    let reduced = ui.reduced_motion.get_untracked();
+    let reduced = chrome.reduced_motion.get_untracked();
     let ms = std::time::Duration::from_millis(u64::from(skin.history.entrance_ms.min(2000)));
     let glide = glide_ease(&skin.history);
     let transition = entrance(&skin.history, reduced).map(|(transition, _)| transition);
@@ -609,6 +625,8 @@ pub fn log_list(scope: &LogScope) -> AnyView {
                 move |(first, f, _)| {
                     entry_view(
                         ui,
+                        log,
+                        chrome,
                         row_sig,
                         k,
                         *first,
@@ -701,10 +719,10 @@ pub fn log_list(scope: &LogScope) -> AnyView {
 
 /// A quiet search button in the window's top corner that unfolds into a
 /// field. The button again (or Esc, through the host) folds it and clears it.
-fn search_bar(ui: Stage) -> AnyView {
-    let open = move || ui.history_search.with(Option::is_some);
-    let label = ui.now_t("history-search");
-    let close = ui.now_t("history-search-close");
+fn search_bar(log: LogStage, chrome: ChromeStage) -> AnyView {
+    let open = move || log.search.with(Option::is_some);
+    let label = chrome.now_t("history-search");
+    let close = chrome.now_t("history-search-close");
     let cluster = widget(Stack::row(0.0).gap(4.0).align(AlignSpec::Center));
     // Across the window's top, at its end; only the field and the button
     // take clicks, so the rest still drags the window.
@@ -721,7 +739,7 @@ fn search_bar(ui: Stage) -> AnyView {
             }),
     );
     layer
-        .visible(move || ui.settings.with(|s| search_allowed_for(ui.log_canvas, s)))
+        .visible(move || chrome.settings.with(|s| search_allowed_for(log.canvas, s)))
         .children(
             cluster.children((
                 widget(Stack::row(0.0).width(LengthSpec::Px(160.0)))
@@ -729,11 +747,11 @@ fn search_bar(ui: Stage) -> AnyView {
                     .children(
                         widget(
                             super::super::kit::text_input("")
-                                .placeholder(ui.now_t("history-search-placeholder"))
+                                .placeholder(chrome.now_t("history-search-placeholder"))
                                 .label(label.clone())
                                 .size(ControlSize::Small),
                         )
-                        .node_ref(ui.history_search_field)
+                        .node_ref(log.search_field)
                         // Folding clears it, so it opens empty.
                         .bind(move |t: &mut TextInput| {
                             if !open() && !t.state.value.is_empty() {
@@ -741,7 +759,7 @@ fn search_bar(ui: Stage) -> AnyView {
                             }
                         })
                         .on(move |e: &TextChanged| {
-                            ui.history_search.set(Some(e.value.to_string()));
+                            log.search.set(Some(e.value.to_string()));
                         }),
                     ),
                 widget(
@@ -760,7 +778,7 @@ fn search_bar(ui: Stage) -> AnyView {
                     b.label = if shown { close.clone() } else { label.clone() }.into();
                 })
                 .on(move |_: &Activate| {
-                    ui.history_search
+                    log.search
                         .set(if open() { None } else { Some(String::new()) });
                 }),
             )),
@@ -771,7 +789,8 @@ fn search_bar(ui: Stage) -> AnyView {
 /// Put the caret in the search field as it unfolds; `open` is whether the
 /// last look saw it open. Folding needs nothing: the field hides and clears.
 pub fn focus_search(ui: Stage, doc: &mut nana_ui::runtime::RuntimeDocument, open: &mut bool) {
-    if !ui.history_search.with_untracked(Option::is_some) {
+    let log = ui.log_stage();
+    if !log.search.with_untracked(Option::is_some) {
         *open = false;
         return;
     }
@@ -782,7 +801,7 @@ pub fn focus_search(ui: Stage, doc: &mut nana_ui::runtime::RuntimeDocument, open
     let cx = doc.context_mut();
     let _ = cx.flush_reactive();
     // Not mounted yet: try again on the next look.
-    let Some(field) = ui.history_search_field.get_untracked() else {
+    let Some(field) = log.search_field.get_untracked() else {
         return;
     };
     let _ = cx.focus_node(document, field);

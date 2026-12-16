@@ -470,7 +470,7 @@ defineMeta({
         std::fs::create_dir_all(bad_override_pkg.join("templates")).unwrap();
         std::fs::write(
             bad_override_pkg.join("package.toml"),
-            "format = 1\nschema = 4\nid = \"user.bad_override\"\nversion = \"0.1.0\"\ncapabilities = [\"template\"]\n",
+            "format = 1\nschema = 5\nid = \"user.bad_override\"\nversion = \"0.1.0\"\ncapabilities = [\"template\"]\n",
         )
         .unwrap();
         std::fs::write(
@@ -494,7 +494,7 @@ defineMeta({{
         std::fs::create_dir_all(compat_pkg.join("templates")).unwrap();
         std::fs::write(
             compat_pkg.join("package.toml"),
-            "format = 1\nschema = 4\nid = \"user.kit_card\"\nversion = \"0.1.0\"\ncapabilities = [\"template\"]\n",
+            "format = 1\nschema = 5\nid = \"user.kit_card\"\nversion = \"0.1.0\"\ncapabilities = [\"template\"]\n",
         )
         .unwrap();
         std::fs::write(compat_pkg.join("templates/card.vue"), sfc).unwrap();

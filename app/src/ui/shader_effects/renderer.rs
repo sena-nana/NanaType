@@ -13,7 +13,7 @@ use std::time::Instant;
 
 use super::super::dialogue::Source;
 use super::super::effect_uniforms::{Scales, Uniforms, allocations, f32_bytes, output_key};
-use super::super::effects::{LruMap, draw_quad, pass_context};
+use super::super::effects::{LruMap, coverage_for, draw_quad, pass_context, upload_gpu_texture};
 use super::compiler::{
     Blit, COMPILED, Pending, Pipeline, REFUSED, active_compiles, blit_pipeline, try_compile_async,
 };
@@ -404,22 +404,16 @@ impl State {
             self.masks.evict_oldest()?;
         }
         let mask = prebuilt_mask.unwrap_or_else(|| build_coverage(material, extent, scale));
+        let mask_view = upload_gpu_texture(
+            c.gpu,
+            "skin coverage",
+            extent,
+            GpuTextureFormat::R8_UNORM,
+            &mask,
+            extent[0],
+        )?;
         let gpu = c.gpu.wgpu();
         let device = gpu.device();
-        let mask_texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("skin coverage"),
-            size: wgpu::Extent3d {
-                width: extent[0],
-                height: extent[1],
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::R8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
         let upload =
             |texture: &wgpu::Texture, size: [u32; 2], bytes_per_pixel: u32, bytes: &[u8]| {
                 gpu.queue().write_texture(
@@ -442,7 +436,6 @@ impl State {
                     },
                 );
             };
-        upload(&mask_texture, extent, 1, &mask);
         let slots = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("skin shader param slots"),
             size: SLOT_BYTES as u64,
@@ -471,24 +464,17 @@ impl State {
             if let Some(tex) = maybe_dyn
                 && !tex.size.contains(&0)
                 && tex.bytes.len() == tex.size[0] as usize * tex.size[1] as usize * 4
+                && let Some(dyn_view) = upload_gpu_texture(
+                    c.gpu,
+                    "scene dynamic shader texture",
+                    tex.size,
+                    GpuTextureFormat::RGBA8_UNORM_SRGB,
+                    &tex.bytes,
+                    tex.size[0] * 4,
+                )
             {
-                let dyn_tex = device.create_texture(&wgpu::TextureDescriptor {
-                    label: Some("scene dynamic shader texture"),
-                    size: wgpu::Extent3d {
-                        width: tex.size[0],
-                        height: tex.size[1],
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: wgpu::TextureFormat::Rgba8UnormSrgb,
-                    usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                    view_formats: &[],
-                });
-                upload(&dyn_tex, tex.size, 4, &tex.bytes);
                 dynamic_bytes += tex.bytes.len();
-                slot_views[slot] = dyn_tex.create_view(&Default::default());
+                slot_views[slot] = dyn_view;
             }
         }
         if let Some(w) = c.gpu_work {
@@ -504,7 +490,7 @@ impl State {
                 uniforms: Default::default(),
                 bake_uniforms: Default::default(),
                 textures: [
-                    mask_texture.create_view(&Default::default()),
+                    mask_view,
                     slot_views[0].clone(),
                     slot_views[1].clone(),
                 ],
@@ -522,7 +508,7 @@ fn build_coverage(material: &Material, extent: [u32; 2], scale: f32) -> Vec<u8> 
     if material.full_coverage {
         vec![255; 1]
     } else {
-        super::super::sweep::coverage_for(
+        coverage_for(
             &material.surface,
             extent,
             scale,
@@ -1045,7 +1031,7 @@ mod tests {
             radii: [18.; 4],
             ..Default::default()
         };
-        let mask = super::super::super::sweep::coverage_for(&surface, [160, 80], 1., true);
+        let mask = super::super::super::effects::coverage_for(&surface, [160, 80], 1., true);
         assert_eq!(mask[40 * 160 + 80], 0);
         assert!(mask[160 + 80] > 100);
         assert_eq!(mask[0], 0);
@@ -1070,8 +1056,8 @@ mod tests {
             frame: Some((frame, [4.; 4])),
             ..Default::default()
         };
-        let full = super::super::super::sweep::coverage_for(&surface, [80, 40], 1., false);
-        let edge = super::super::super::sweep::coverage_for(&surface, [80, 40], 1., true);
+        let full = super::super::super::effects::coverage_for(&surface, [80, 40], 1., false);
+        let edge = super::super::super::effects::coverage_for(&surface, [80, 40], 1., true);
         let _ = std::fs::remove_file(&path);
         assert_eq!(full[20 * 80 + 40], 255);
         assert_eq!(edge[20 * 80 + 40], 0);

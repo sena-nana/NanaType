@@ -3,11 +3,11 @@
 use super::Stage;
 use super::effect_uniforms::{Uniforms, f32_bytes, output_key};
 use super::effects::{
-    CustomGpuHandle, LruMap, Outline, PlacementCache, Registry, capture_text_bounds, compiler_pool,
-    create_premultiplied_pipeline, draw_quad, linear, linear_sampler, overlay_scale_and_crop,
-    parse_resource_id, pass_context, sampler_bgl_entry, text_effect_active, text_overlay_layer,
-    texture_bgl_entry, track_text_animating, uniform_bgl_entry, upload_gpu_texture,
-    wrap_text_overlay,
+    CustomGpuHandle, DeviceGenerations, LruMap, Outline, PlacementCache, Registry,
+    capture_text_bounds, compiler_pool, create_premultiplied_pipeline, draw_quad, linear,
+    linear_sampler, overlay_scale_and_crop, parse_resource_id, pass_context, sampler_bgl_entry,
+    text_effect_active, text_overlay_layer, texture_bgl_entry, track_text_animating,
+    uniform_bgl_entry, upload_gpu_texture, walk_shaped_glyphs, wrap_text_overlay,
 };
 use nana_ui::runtime::view::{AnyView, NodeRef};
 use nana_ui::runtime::{CustomRenderNode, StableNodeId, TextShaper, UiWorld};
@@ -90,66 +90,36 @@ impl Light {
         // placement changed: re-projections at the same layout are common
         // and each new revision re-rasterizes the light's masks.
         let mut faces = Vec::new();
+        let mut face_data = Vec::new();
         let mut placed: Vec<Placed> = Vec::new();
-        let vertical = layout.is_vertical();
-        let physical_w = layout.physical_size().0;
-        for line in &layout.lines {
-            let centre = layout.physical_x_of_block(line.metrics.baseline_y_px, physical_w);
-            for run in layout.line_runs(line) {
-                if run.is_object() {
-                    continue;
-                }
-                let Some(data) = engine.fonts().face_data(run.font) else {
-                    continue;
-                };
-                let Ok(face) = ttf_parser::Face::parse(data.bytes(), data.index()) else {
-                    continue;
-                };
-                let scale = run.font_size_px / f32::from(face.units_per_em());
-                faces.push(data.clone());
-                let font = faces.len() - 1;
-                let sideways = vertical && run.orientation == nana_text::RunOrientation::Sideways;
-                let mut pen = run.origin_x_px;
-                for glyph in &run.glyphs {
-                    let transform = if sideways {
-                        tiny_skia::Transform::from_row(
-                            0.,
-                            scale,
-                            scale,
-                            0.,
-                            centre - (run.metrics.ascent_px - run.metrics.descent_px) * 0.5
-                                + glyph.offset_y_px,
-                            pen + glyph.offset_x_px,
-                        )
-                    } else if vertical {
-                        tiny_skia::Transform::from_row(
-                            scale,
-                            0.,
-                            0.,
-                            -scale,
-                            centre + glyph.offset_x_px,
-                            pen - glyph.offset_y_px,
-                        )
-                    } else {
-                        tiny_skia::Transform::from_row(
-                            scale,
-                            0.,
-                            0.,
-                            -scale,
-                            pen + glyph.offset_x_px,
-                            line.metrics.baseline_y_px - glyph.offset_y_px,
-                        )
-                    };
-                    placed.push(Placed {
-                        font,
-                        glyph: glyph.glyph_id as u16,
-                        transform,
-                        at: self.time(glyph.cluster as usize),
-                    });
-                    pen += glyph.advance_px;
-                }
-            }
-        }
+        walk_shaped_glyphs(&layout, |g| {
+            let entry = if let Some(&(id, font, scale)) =
+                faces.iter().find(|&&(id, _, _)| id == g.run.font)
+            {
+                let _ = id;
+                Some((font, scale))
+            } else if let Some(data) = engine.fonts().face_data(g.run.font)
+                && let Ok(face) = ttf_parser::Face::parse(data.bytes(), data.index())
+            {
+                let font = face_data.len();
+                let unit_scale = 1.0 / f32::from(face.units_per_em());
+                face_data.push(data);
+                faces.push((g.run.font, font, unit_scale));
+                Some((font, unit_scale))
+            } else {
+                None
+            };
+            let Some((font, base_scale)) = entry else {
+                return;
+            };
+            let scale = g.run.font_size_px * base_scale;
+            placed.push(Placed {
+                font,
+                glyph: g.glyph.glyph_id as u16,
+                transform: g.transform(scale),
+                at: self.time(g.glyph.cluster as usize),
+            });
+        });
         // Ruby follows its base unit's reveal clock.
         for ruby in &layout.rubies {
             for run in &ruby.runs {
@@ -160,8 +130,8 @@ impl Light {
                     continue;
                 };
                 let scale = run.font_size_px / f32::from(face.units_per_em());
-                faces.push(data.clone());
-                let font = faces.len() - 1;
+                face_data.push(data.clone());
+                let font = face_data.len() - 1;
                 for (pen, glyph) in run.glyph_cells() {
                     placed.push(Placed {
                         font,
@@ -179,7 +149,7 @@ impl Light {
                 }
             }
         }
-        let faces: Vec<_> = faces.iter().map(|d| (d.bytes(), d.index())).collect();
+        let faces: Vec<_> = face_data.iter().map(|d| (d.bytes(), d.index())).collect();
         let key = placement_key(origin, size, &faces, &placed);
         let mut geometry = self.geometry.lock().unwrap_or_else(|e| e.into_inner());
         if geometry.key == Some(key) {
@@ -344,7 +314,7 @@ pub fn register(registry: &mut SceneGpuRendererRegistry) {
     registry.insert(RENDERER, SHARED.clone());
 }
 
-pub fn collect_garbage() {
+pub(super) fn collect_own_garbage() {
     let mut state = SHARED.state.lock().unwrap_or_else(|e| e.into_inner());
     state.masks.retain(|_, m| m.light.strong_count() > 0);
     state
@@ -384,6 +354,7 @@ struct RasterResult {
 struct Pipeline {
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
 }
 
 #[derive(Debug)]
@@ -398,6 +369,7 @@ struct Prepared {
 }
 
 struct State {
+    generations: DeviceGenerations,
     pipelines: LruMap<PipelineKey, Arc<OnceLock<Pipeline>>>,
     masks: LruMap<MaskKey, Prepared>,
     pending_masks: LruMap<PendingMaskKey, Arc<OnceLock<RasterResult>>>,
@@ -407,6 +379,7 @@ struct State {
 impl Default for State {
     fn default() -> Self {
         Self {
+            generations: DeviceGenerations::default(),
             pipelines: LruMap::new(16),
             masks: LruMap::new(16),
             pending_masks: LruMap::new(16),
@@ -570,7 +543,13 @@ impl State {
         revision: u64,
         rasterized: &RasterResult,
     ) -> Option<&mut Prepared> {
-        let pk = (c.gpu.generation(), c.target_format, c.presentation);
+        let generation = c.gpu.generation();
+        if let Some(retired) = self.generations.touch(generation) {
+            self.pipelines.retain(|(g, _, _), _| *g != retired);
+            self.masks.retain(|((g, _, _), _, _, _, _), _| *g != retired);
+            self.placements.retire_generation(retired);
+        }
+        let pk = (generation, c.target_format, c.presentation);
         let key = (pk, light.id, revision, size, scale.to_bits());
         if self.masks.contains_key(&key) {
             return self.masks.get_mut(&key);
@@ -614,7 +593,7 @@ impl State {
             work.record_upload(needed_bytes);
             work.record_realloc();
         }
-        let sampler = linear_sampler(device, "text light");
+        let sampler = pipeline.sampler.clone();
         self.masks.insert(
             key,
             Prepared {
@@ -685,7 +664,12 @@ fn build_pipeline(device: &wgpu::Device, format: wgpu::TextureFormat) -> Pipelin
         &[],
         format,
     );
-    Pipeline { pipeline, layout }
+    let sampler = linear_sampler(device, "text light");
+    Pipeline {
+        pipeline,
+        layout,
+        sampler,
+    }
 }
 
 fn material(node: &SceneGpuNode) -> Option<Arc<Light>> {

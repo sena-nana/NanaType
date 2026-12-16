@@ -6,7 +6,7 @@ fn filter_toggle(
     icon: nana_ui::runtime::Icon,
     key: &'static str,
     get: fn(&ChatFilter) -> bool,
-    set: fn(&mut ChatFilter, bool),
+    field: crate::msg::ChatFilterField,
 ) -> AnyView {
     widget(
         IconButton::new(icon, ui.now_t(key))
@@ -20,11 +20,9 @@ fn filter_toggle(
         }
     })
     .on_cx(move |_, _: &Activate, cx| {
-        cx.dispatch_program_all(Msg::Edit(Box::new(move |s: &mut Settings| {
-            let f = &mut s.integrations.chat.panel;
-            let on = get(f);
-            set(f, !on);
-        })))
+        cx.dispatch_program_all(Msg::Settings(
+            crate::msg::SettingsMsg::ToggleChatPanelFilterField(field),
+        ))
     })
     .into_any()
 }
@@ -298,28 +296,28 @@ pub(in crate::ui) fn filters_body(ui: Ui) -> AnyView {
                     ti::MESSAGE_CIRCLE,
                     "chat-filter-text",
                     |f| f.text,
-                    |f, v| f.text = v,
+                    crate::msg::ChatFilterField::Text,
                 ),
                 filter_toggle(
                     ui,
                     ti::COIN,
                     "chat-filter-super-chat",
                     |f| f.super_chat,
-                    |f, v| f.super_chat = v,
+                    crate::msg::ChatFilterField::SuperChat,
                 ),
                 filter_toggle(
                     ui,
                     ti::GIFT,
                     "chat-filter-gift",
                     |f| f.gift,
-                    |f, v| f.gift = v,
+                    crate::msg::ChatFilterField::Gift,
                 ),
                 filter_toggle(
                     ui,
                     ti::CROWN,
                     "chat-filter-member",
                     |f| f.member,
-                    |f, v| f.member = v,
+                    crate::msg::ChatFilterField::Member,
                 ),
                 widget(Stack::spacer()),
                 action(ui, ti::TRASH, "chat-clear", || Msg::Chat(ChatMsg::Clear)),

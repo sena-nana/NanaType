@@ -7,6 +7,52 @@ const AVATAR: f32 = 24.0;
 const HISTORY_PAD_X: f32 = inset::PANEL;
 const PAID_WASH: f32 = 0.18;
 
+#[derive(Clone)]
+enum RowDoc {
+    Chat {
+        msg: Arc<crate::chat::ChatMessage>,
+        locale: crate::i18n::Locale,
+    },
+    History(Arc<nanatype_core::HistoryRow>),
+}
+
+impl PartialEq for RowDoc {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (
+                Self::Chat { msg: a, locale: la },
+                Self::Chat { msg: b, locale: lb },
+            ) => Arc::ptr_eq(a, b) && la == lb,
+            (Self::History(a), Self::History(b)) => Arc::ptr_eq(a, b),
+            _ => false,
+        }
+    }
+}
+
+impl RowDoc {
+    fn with_doc<R>(&self, f: impl FnOnce(&nanatype_model::Document) -> R) -> R {
+        match self {
+            Self::Chat { msg, locale } => {
+                if matches!(msg.kind, crate::chat::ChatKind::Text) {
+                    f(&msg.doc)
+                } else {
+                    let doc = msg.display_doc(*locale);
+                    f(&doc)
+                }
+            }
+            Self::History(row) => f(row.doc()),
+        }
+    }
+}
+
+fn doc_has_media(doc: &nanatype_model::Document) -> bool {
+    doc.paragraphs.iter().any(|p| {
+        p.inlines
+            .iter()
+            .any(|inline| matches!(inline, nanatype_model::Inline::Atom(_)))
+    })
+}
+
 /// Disjoint identities keep live chat and local lines from colliding in this feed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(super) enum RowSource {
@@ -22,26 +68,21 @@ impl RowSource {
         ui.history_index.with(|index| index.get(&key).copied())
     }
 
-    fn with_doc<R>(self, ui: Ui, f: impl FnOnce(&nanatype_model::Document) -> R) -> Option<R> {
+    fn snapshot(self, ui: Ui) -> Option<RowDoc> {
         match self {
             Self::History(key) => {
                 let at = Self::history_at(ui, key)?;
                 ui.history
-                    .with_untracked(|rows| rows.get(at).map(|r| f(r.doc())))
+                    .with(|rows| rows.get(at).cloned())
+                    .map(RowDoc::History)
             }
             Self::Chat(seq) => {
                 let at = Self::chat_at(ui, seq)?;
-                let locale = ui.locale.get_untracked();
-                ui.chat.messages.with_untracked(|rows| {
-                    rows.get(at).map(|m| {
-                        if matches!(m.kind, crate::chat::ChatKind::Text) {
-                            f(&m.doc)
-                        } else {
-                            let doc = m.display_doc(locale);
-                            f(&doc)
-                        }
-                    })
-                })
+                let locale = ui.locale.get();
+                ui.chat
+                    .messages
+                    .with(|rows| rows.get(at).cloned())
+                    .map(|msg| RowDoc::Chat { msg, locale })
             }
         }
     }
@@ -434,38 +475,38 @@ fn compact_message(ui: Ui, source: RowSource, width: f32, actions: Option<AnyVie
     body_style.foreground = Some(SemanticColorRole::Text);
     Arc::make_mut(&mut body_style.layout).line_height =
         Some(nana_ui_core::LineHeightSpec::Relative(1.35));
+    let row_doc = nana_ui::runtime::view::computed(move || source.snapshot(ui));
     let body = widget(
         RichTextView::new("")
             .style(body_style)
             .width(LengthSpec::Fill),
     )
     .bind(move |v: &mut RichTextView| {
-        // Read only the matching stream; image completion updates this node in place.
-        match source {
-            RowSource::Chat(_) => {
-                ui.chat.messages.get();
-            }
-            RowSource::History(_) => {
-                ui.history.get();
-            }
-        }
+        // Read only this row's memoized snapshot (`Arc::ptr_eq`), preventing
+        // O(N) `to_rich` re-evaluation across unchanged rows when lists update.
+        let Some(snapshot) = row_doc.get() else {
+            return;
+        };
         let look = Look {
             sticker_scale: ui.settings.with(|s| s.assets.sticker_scale),
             ..look.clone()
         };
-        let Some(rich) = source.with_doc(ui, |doc| {
+        let rich = snapshot.with_doc(|doc| {
+            let urls = if doc_has_media(doc) {
+                ui.asset_urls.get()
+            } else {
+                Arc::default()
+            };
             to_rich(
                 doc,
                 &Env {
                     look: &look,
-                    urls: &ui.asset_urls.get(),
+                    urls: &urls,
                     editor: false,
                     locale: ui.locale.get(),
                 },
             )
-        }) else {
-            return;
-        };
+        });
         if v.value != rich {
             v.value = rich;
         }
