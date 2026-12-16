@@ -4,16 +4,15 @@
 
 use crate::{
     DEFAULT_MEMORY_LIMIT_BYTES, DataAccess, EventMask, HostEvent, MAX_DATA_EVENT_BYTES,
-    MAX_DATA_QUERY_BYTES, MAX_DATA_REQUESTS, MAX_DATA_RESULT_BYTES, MAX_MEMORY_LIMIT_BYTES,
-    MAX_MESSAGE_BYTES, MAX_PLUGIN_BINDINGS, MAX_SCRIPT_BYTES, MIN_MEMORY_LIMIT_BYTES,
-    PluginBindingValue, PluginCommand, PluginLog, PluginUpdate, decode_canvas_buffers,
-    validate_binding_entry, validate_commands, validate_logs,
+    MAX_DATA_QUERY_BYTES, MAX_DATA_REQUESTS, MAX_DATA_RESULT_BYTES, MAX_EVENT_BYTES,
+    MAX_MEMORY_LIMIT_BYTES, MAX_MESSAGE_BYTES, MAX_PLUGIN_BINDINGS, MAX_SCRIPT_BYTES,
+    MIN_MEMORY_LIMIT_BYTES, PluginBindingValue, PluginCommand, PluginLog, PluginUpdate,
+    decode_canvas_buffers, validate_binding_entry, validate_commands, validate_logs,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 use std::{
     collections::BTreeMap,
     fmt,
-    io::Write,
     sync::{Arc, Condvar, Mutex, OnceLock},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -165,8 +164,8 @@ struct MetaEnvelope {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct HostDataQueryReq {
-    id: String,
+struct HostDataQueryReq<'a> {
+    id: &'a str,
     #[serde(default = "default_whole_query")]
     query: serde_json::Value,
 }
@@ -175,16 +174,89 @@ fn default_whole_query() -> serde_json::Value {
     serde_json::json!({ "kind": "whole" })
 }
 
-struct ByteCountWriter(usize);
-
-impl Write for ByteCountWriter {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        self.0 += buf.len();
-        Ok(buf.len())
+fn json_fits_budget(val: &serde_json::Value, remaining: &mut usize) -> bool {
+    let cost = match val {
+        serde_json::Value::Null => 4,
+        serde_json::Value::Bool(b) => if *b { 4 } else { 5 },
+        serde_json::Value::Number(_) => 8,
+        serde_json::Value::String(s) => 2 + s.len(),
+        serde_json::Value::Array(arr) => {
+            if *remaining < 2 {
+                return false;
+            }
+            *remaining -= 2;
+            for (i, item) in arr.iter().enumerate() {
+                if i > 0 {
+                    if *remaining == 0 {
+                        return false;
+                    }
+                    *remaining -= 1;
+                }
+                if !json_fits_budget(item, remaining) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        serde_json::Value::Object(map) => {
+            if *remaining < 2 {
+                return false;
+            }
+            *remaining -= 2;
+            for (i, (k, v)) in map.iter().enumerate() {
+                let overhead = 3 + k.len() + usize::from(i > 0);
+                if *remaining < overhead {
+                    return false;
+                }
+                *remaining -= overhead;
+                if !json_fits_budget(v, remaining) {
+                    return false;
+                }
+            }
+            return true;
+        }
+    };
+    if *remaining < cost {
+        return false;
     }
+    *remaining -= cost;
+    true
+}
 
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
+struct ValidatedStateDiff(BTreeMap<String, Option<PluginBindingValue>>);
+
+impl<'de> Deserialize<'de> for ValidatedStateDiff {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct DiffVisitor;
+
+        impl<'de> serde::de::Visitor<'de> for DiffVisitor {
+            type Value = ValidatedStateDiff;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a plugin state diff map")
+            }
+
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Self::Value, A::Error> {
+                let mut state_diff = BTreeMap::new();
+                let mut bindings_bytes = 0usize;
+                while let Some((k, v)) =
+                    map.next_entry::<String, Option<PluginBindingValue>>()?
+                {
+                    if state_diff.len() >= MAX_PLUGIN_BINDINGS {
+                        return Err(serde::de::Error::custom("too many plugin state diff entries"));
+                    }
+                    validate_binding_entry(&k, v.as_ref(), &mut bindings_bytes)
+                        .map_err(serde::de::Error::custom)?;
+                    state_diff.insert(k, v);
+                }
+                Ok(ValidatedStateDiff(state_diff))
+            }
+        }
+
+        deserializer.deserialize_map(DiffVisitor)
     }
 }
 
@@ -218,11 +290,9 @@ struct Api {
     qjs_set_memory_limit: Option<TypedFunc<u32, ()>>,
     qjs_alloc: Option<TypedFunc<u32, u32>>,
     qjs_free: Option<TypedFunc<u32, ()>>,
-    qjs_set_now_ms: Option<TypedFunc<f64, ()>>,
-    qjs_dispatch: Option<TypedFunc<(u32, u32), i32>>,
+    qjs_dispatch: Option<TypedFunc<(u32, u32, f64), i32>>,
     qjs_run_gc: Option<TypedFunc<(), ()>>,
     qjs_mem_used: Option<TypedFunc<(), u32>>,
-    qjs_destroy: Option<TypedFunc<(), ()>>,
 }
 
 fn lazy_func<P: wasmtime::WasmParams, R: wasmtime::WasmResults>(
@@ -248,11 +318,9 @@ impl Api {
             qjs_set_memory_limit: None,
             qjs_alloc: None,
             qjs_free: None,
-            qjs_set_now_ms: None,
             qjs_dispatch: None,
             qjs_run_gc: None,
             qjs_mem_used: None,
-            qjs_destroy: None,
         })
     }
 
@@ -276,22 +344,10 @@ impl Api {
         lazy_func(&mut self.qjs_free, &self.instance, store, "qjs_free")
     }
 
-    fn set_now_ms(
-        &mut self,
-        store: &mut Store<SandboxStore>,
-    ) -> wasmtime::Result<TypedFunc<f64, ()>> {
-        lazy_func(
-            &mut self.qjs_set_now_ms,
-            &self.instance,
-            store,
-            "qjs_set_now_ms",
-        )
-    }
-
     fn dispatch(
         &mut self,
         store: &mut Store<SandboxStore>,
-    ) -> wasmtime::Result<TypedFunc<(u32, u32), i32>> {
+    ) -> wasmtime::Result<TypedFunc<(u32, u32, f64), i32>> {
         lazy_func(
             &mut self.qjs_dispatch,
             &self.instance,
@@ -314,10 +370,6 @@ impl Api {
             store,
             "qjs_mem_used",
         )
-    }
-
-    fn destroy(&mut self, store: &mut Store<SandboxStore>) -> wasmtime::Result<TypedFunc<(), ()>> {
-        lazy_func(&mut self.qjs_destroy, &self.instance, store, "qjs_destroy")
     }
 }
 
@@ -491,25 +543,32 @@ fn shared_runtime() -> wasmtime::Result<&'static SharedRuntime> {
                         if req_len as usize > MAX_DATA_WIRE_REQ_BYTES {
                             return write_err(&mut caller, "data query exceeds budget");
                         }
-                        let mut req_buf = vec![0u8; req_len as usize];
-                        memory.read(&caller, req_ptr as usize, &mut req_buf)?;
-
-                        let req: HostDataQueryReq = match serde_json::from_slice(&req_buf) {
-                            Ok(r) => r,
-                            Err(_) => return write_err(&mut caller, "invalid data query"),
+                        let (req_id, query_val) = {
+                            let mem = memory.data(&caller);
+                            let start = req_ptr as usize;
+                            let Some(end) = start.checked_add(req_len as usize) else {
+                                return write_err(&mut caller, "invalid data query");
+                            };
+                            let Some(req_slice) = mem.get(start..end) else {
+                                return write_err(&mut caller, "invalid data query");
+                            };
+                            let req: HostDataQueryReq<'_> = match serde_json::from_slice(req_slice)
+                            {
+                                Ok(r) => r,
+                                Err(_) => return write_err(&mut caller, "invalid data query"),
+                            };
+                            if req.id.is_empty() || req.id.len() > 128 || !req.query.is_object() {
+                                return write_err(
+                                    &mut caller,
+                                    "data queries need a short ID and a query object",
+                                );
+                            }
+                            let mut budget = MAX_DATA_QUERY_BYTES;
+                            if !json_fits_budget(&req.query, &mut budget) {
+                                return write_err(&mut caller, "data query exceeds budget");
+                            }
+                            (req.id.to_owned(), req.query)
                         };
-                        if req.id.is_empty() || req.id.len() > 128 || !req.query.is_object() {
-                            return write_err(
-                                &mut caller,
-                                "data queries need a short ID and a query object",
-                            );
-                        }
-                        let mut query_counter = ByteCountWriter(0);
-                        if serde_json::to_writer(&mut query_counter, &req.query).is_err()
-                            || query_counter.0 > MAX_DATA_QUERY_BYTES
-                        {
-                            return write_err(&mut caller, "data query exceeds budget");
-                        }
 
                         if caller.data().data_calls_remaining == 0 {
                             return write_err(&mut caller, "at most 8 data queries per dispatch");
@@ -519,11 +578,10 @@ fn shared_runtime() -> wasmtime::Result<&'static SharedRuntime> {
                         };
                         caller.data_mut().data_calls_remaining -= 1;
 
-                        let value = match provider.answer(&req.id, &req.query) {
-                            Ok(v) => v,
+                        let json_bytes = match provider.answer_bytes(&req_id, &query_val) {
+                            Ok(bytes) => bytes,
                             Err(msg) => return write_err(&mut caller, &msg),
                         };
-                        let json_bytes = serde_json::to_vec(&value)?;
                         if json_bytes.len() > MAX_DATA_RESULT_BYTES {
                             return write_err(&mut caller, "data result exceeds budget");
                         }
@@ -692,7 +750,7 @@ impl JsSandbox {
                 "locale": vm.config.locale,
             });
             let bytes = serde_json::to_vec(&loc)?;
-            vm.dispatch_raw(&bytes)?;
+            vm.dispatch_raw(&bytes, 0.0)?;
         }
 
         vm.store.data_mut().reset_data_budget();
@@ -746,7 +804,7 @@ impl JsSandbox {
     /// Dispatch a [`HostEvent`].
     pub fn dispatch(&mut self, event: &HostEvent) -> wasmtime::Result<Dispatch> {
         let bytes = serde_json::to_vec(event)?;
-        if bytes.len() > MAX_MESSAGE_BYTES {
+        if bytes.len() > MAX_EVENT_BYTES {
             bail!("event exceeds size budget");
         }
         let now = match event {
@@ -762,7 +820,7 @@ impl JsSandbox {
         json_bytes: &[u8],
         now_ms: f64,
     ) -> wasmtime::Result<Dispatch> {
-        if json_bytes.len() > MAX_MESSAGE_BYTES {
+        if json_bytes.len() > MAX_EVENT_BYTES {
             bail!("event exceeds size budget");
         }
         let _epoch = EpochGuard::enter(self.epoch_gate.clone());
@@ -770,9 +828,7 @@ impl JsSandbox {
         self.store
             .set_epoch_deadline(self.config.epoch_deadline_ticks);
         self.store.data_mut().reset_data_budget();
-        let set_now = self.api.set_now_ms(&mut self.store)?;
-        set_now.call(&mut self.store, now_ms)?;
-        self.dispatch_raw(json_bytes)?;
+        self.dispatch_raw(json_bytes, now_ms)?;
         self.read_host_result()
     }
 
@@ -814,10 +870,10 @@ impl JsSandbox {
         Ok(())
     }
 
-    fn dispatch_raw(&mut self, json_bytes: &[u8]) -> wasmtime::Result<()> {
+    fn dispatch_raw(&mut self, json_bytes: &[u8], now_ms: f64) -> wasmtime::Result<()> {
         let (ptr, len) = self.write_scratch_nul(json_bytes)?;
         let dispatch = self.api.dispatch(&mut self.store)?;
-        let rc = dispatch.call(&mut self.store, (ptr, len))?;
+        let rc = dispatch.call(&mut self.store, (ptr, len, now_ms))?;
         if rc != 0 {
             let err = self.read_last_error()?;
             let _ = self.api.qjs_clear_outputs.call(&mut self.store, ());
@@ -827,11 +883,17 @@ impl JsSandbox {
     }
 
     fn read_header(&self) -> wasmtime::Result<[u32; 10]> {
-        let mut raw = [0u8; HOST_RESULT_BYTES];
-        self.memory.read(&self.store, self.res_ptr, &mut raw)?;
+        let mem = self.memory.data(&self.store);
+        let end = self
+            .res_ptr
+            .checked_add(HOST_RESULT_BYTES)
+            .ok_or_else(|| format_err!("host result header out of bounds"))?;
+        let raw = mem
+            .get(self.res_ptr..end)
+            .ok_or_else(|| format_err!("host result header out of bounds"))?;
         let mut words = [0u32; 10];
-        for (i, chunk) in raw.as_chunks::<4>().0.iter().enumerate() {
-            words[i] = u32::from_le_bytes(*chunk);
+        for (i, chunk) in raw.chunks_exact(4).enumerate() {
+            words[i] = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
         }
         Ok(words)
     }
@@ -842,9 +904,15 @@ impl JsSandbox {
             return Ok("unknown QuickJS-NG error".into());
         }
         let len = (err_len as usize).min(4096);
-        let mut buf = vec![0u8; len];
-        self.memory.read(&self.store, err_ptr as usize, &mut buf)?;
-        Ok(String::from_utf8_lossy(&buf).into_owned())
+        let mem = self.memory.data(&self.store);
+        let start = err_ptr as usize;
+        let end = start
+            .checked_add(len)
+            .ok_or_else(|| format_err!("error string out of bounds"))?;
+        let slice = mem
+            .get(start..end)
+            .ok_or_else(|| format_err!("error string out of bounds"))?;
+        Ok(String::from_utf8_lossy(slice).into_owned())
     }
 
     fn read_host_result(&mut self) -> wasmtime::Result<Dispatch> {
@@ -864,88 +932,80 @@ impl JsSandbox {
         let subscribed_events = EventMask::from_parts(mask_lo, mask_hi);
         self.subscribed_events = subscribed_events;
 
-        // Read raw output slices first, then release C output buffers unconditionally.
-        let diff_bytes = if diff_len > 0 {
-            let len = diff_len as usize;
-            if len > MAX_MESSAGE_BYTES {
-                let _ = self.api.qjs_clear_outputs.call(&mut self.store, ());
-                bail!(
-                    "plugin state diff exceeds {} byte budget",
-                    MAX_MESSAGE_BYTES
-                );
+        fn mem_slice<'a>(
+            mem: &'a [u8],
+            ptr: u32,
+            len: u32,
+            over_budget_msg: &str,
+        ) -> wasmtime::Result<Option<&'a [u8]>> {
+            if len == 0 {
+                return Ok(None);
             }
-            let mut buf = vec![0u8; len];
-            self.memory.read(&self.store, diff_ptr as usize, &mut buf)?;
-            Some(buf)
-        } else {
-            None
-        };
+            let len = len as usize;
+            if len > MAX_MESSAGE_BYTES {
+                bail!("{over_budget_msg}");
+            }
+            let start = ptr as usize;
+            let end = start
+                .checked_add(len)
+                .ok_or_else(|| format_err!("plugin output slice out of bounds"))?;
+            let slice = mem
+                .get(start..end)
+                .ok_or_else(|| format_err!("plugin output slice out of bounds"))?;
+            Ok(Some(slice))
+        }
 
-        let canvas_bytes = if canvas_len > 0 {
-            let len = canvas_len as usize;
-            if len > MAX_MESSAGE_BYTES {
-                let _ = self.api.qjs_clear_outputs.call(&mut self.store, ());
-                bail!(
-                    "plugin canvas buffer exceeds {} byte budget",
-                    MAX_MESSAGE_BYTES
-                );
-            }
-            let mut buf = vec![0u8; len];
-            self.memory
-                .read(&self.store, canvas_ptr as usize, &mut buf)?;
-            Some(buf)
-        } else {
-            None
-        };
+        // Borrow linear memory slices directly for single-pass decoding, then release C buffers.
+        let decoded = (|| -> wasmtime::Result<(BTreeMap<String, Option<PluginBindingValue>>, Vec<crate::CanvasBuffer>, MetaEnvelope)> {
+            let mem = self.memory.data(&self.store);
+            let diff_slice = mem_slice(
+                mem,
+                diff_ptr,
+                diff_len,
+                &format!("plugin state diff exceeds {MAX_MESSAGE_BYTES} byte budget"),
+            )?;
+            let canvas_slice = mem_slice(
+                mem,
+                canvas_ptr,
+                canvas_len,
+                &format!("plugin canvas buffer exceeds {MAX_MESSAGE_BYTES} byte budget"),
+            )?;
+            let meta_slice = mem_slice(
+                mem,
+                meta_ptr,
+                meta_len,
+                &format!("plugin meta exceeds {MAX_MESSAGE_BYTES} byte budget"),
+            )?;
 
-        let meta_bytes = if meta_len > 0 {
-            let len = meta_len as usize;
-            if len > MAX_MESSAGE_BYTES {
-                let _ = self.api.qjs_clear_outputs.call(&mut self.store, ());
-                bail!("plugin meta exceeds {} byte budget", MAX_MESSAGE_BYTES);
-            }
-            let mut buf = vec![0u8; len];
-            self.memory.read(&self.store, meta_ptr as usize, &mut buf)?;
-            Some(buf)
-        } else {
-            None
-        };
+            // 1. State diff decoded and validated directly from borrowed slice (no Value AST).
+            let state_diff = match diff_slice {
+                Some(slice) => serde_json::from_slice::<ValidatedStateDiff>(slice)?.0,
+                None => BTreeMap::new(),
+            };
+
+            // 2. Packed binary DrawCommand canvas buffers decoded & validated in one pass.
+            let canvases = match canvas_slice {
+                Some(slice) => decode_canvas_buffers(slice).map_err(|e| format_err!("{e}"))?,
+                None => Vec::new(),
+            };
+
+            // 3. Meta (commands, logs) decoded and validated in one pass.
+            let meta = match meta_slice {
+                Some(slice) => serde_json::from_slice::<MetaEnvelope>(slice)?,
+                None => MetaEnvelope::default(),
+            };
+            Ok((state_diff, canvases, meta))
+        })();
 
         if diff_len != 0 || canvas_len != 0 || meta_len != 0 {
-            self.api.qjs_clear_outputs.call(&mut self.store, ())?;
-        }
-
-        // 1. State diff decoded and validated in one pass.
-        let mut state_diff = BTreeMap::new();
-        if let Some(buf) = diff_bytes {
-            let raw: BTreeMap<String, serde_json::Value> = serde_json::from_slice(&buf)?;
-            if raw.len() > MAX_PLUGIN_BINDINGS {
-                bail!("too many plugin state diff entries");
-            }
-            let mut bindings_bytes = 0usize;
-            for (k, v) in raw {
-                let parsed = if v.is_null() {
-                    None
-                } else {
-                    Some(PluginBindingValue::from_json(v).map_err(|e| format_err!("{e}"))?)
-                };
-                validate_binding_entry(&k, parsed.as_ref(), &mut bindings_bytes)
-                    .map_err(|e| format_err!("{e}"))?;
-                state_diff.insert(k, parsed);
+            if decoded.is_err() {
+                let _ = self.api.qjs_clear_outputs.call(&mut self.store, ());
+            } else {
+                self.api.qjs_clear_outputs.call(&mut self.store, ())?;
             }
         }
 
-        // 2. Packed binary DrawCommand canvas buffers decoded & validated in one pass.
-        let canvases = match canvas_bytes {
-            Some(buf) => decode_canvas_buffers(&buf).map_err(|e| format_err!("{e}"))?,
-            None => Vec::new(),
-        };
-
-        // 3. Meta (commands, logs) decoded and validated in one pass.
-        let meta = match meta_bytes {
-            Some(buf) => serde_json::from_slice::<MetaEnvelope>(&buf)?,
-            None => MetaEnvelope::default(),
-        };
+        let (state_diff, canvases, meta) = decoded?;
 
         if let Some(commands) = &meta.commands {
             validate_commands(commands).map_err(|e| format_err!("{e}"))?;
@@ -964,15 +1024,5 @@ impl JsSandbox {
             logs: meta.logs,
             dropped_logs: meta.dropped_logs,
         })
-    }
-}
-
-impl Drop for JsSandbox {
-    fn drop(&mut self) {
-        let _ = self.store.set_fuel(1_000_000);
-        self.store.set_epoch_deadline(100);
-        if let Ok(destroy) = self.api.destroy(&mut self.store) {
-            let _ = destroy.call(&mut self.store, ());
-        }
     }
 }

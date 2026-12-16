@@ -54,41 +54,56 @@
   // -------------------------------------------------------------------------
   // Microtask-coalesced Reactivity & Incremental State Diff
   // -------------------------------------------------------------------------
+  const UNSET_EXPORTED = Symbol('unset');
+  const OBJECT_EXPORTED = Symbol('object');
   const stateValues = Object.create(null);
   const exportedGetters = Object.create(null);
   const lastExported = Object.create(null);
+  const lastExportedSerial = Object.create(null);
   const dirtyKeys = new Set();
+  const rootProxyCaches = Object.create(null);
   let stateVersion = 0;
-  let flushScheduled = false;
 
   function markDirty(key) {
     stateVersion += 1;
     dirtyKeys.add(key);
-    scheduleFlush();
-  }
-
-  function scheduleFlush() {
-    if (flushScheduled) return;
-    flushScheduled = true;
-    Promise.resolve().then(coalesceMicrotask);
-  }
-
-  function coalesceMicrotask() {
-    flushScheduled = false;
   }
 
   function wrapNested(obj, rootKey) {
     if (obj === null || typeof obj !== 'object') return obj;
-    if (obj.__isReactiveProxy) return obj;
-    return new Proxy(obj, {
+    const rawObj = obj.__isReactiveProxy ? obj.__raw : obj;
+    if (!rawObj || typeof rawObj !== 'object') return obj;
+    let cache = rootProxyCaches[rootKey];
+    if (!cache) {
+      cache = new WeakMap();
+      rootProxyCaches[rootKey] = cache;
+    }
+    const existing = cache.get(rawObj);
+    if (existing) return existing;
+    const proxy = new Proxy(rawObj, {
       get(target, prop, receiver) {
         if (prop === '__isReactiveProxy') return true;
-        return Reflect.get(target, prop, receiver);
+        if (prop === '__raw') return target;
+        const val = Reflect.get(target, prop, receiver);
+        if (typeof prop === 'symbol' || val === null || typeof val !== 'object') {
+          return val;
+        }
+        const desc = Object.getOwnPropertyDescriptor(target, prop);
+        if (desc && !desc.writable && !desc.configurable) {
+          return val;
+        }
+        return wrapNested(val, rootKey);
       },
       set(target, prop, value, receiver) {
         const prev = target[prop];
-        if (Object.is(prev, value)) return true;
-        const ok = Reflect.set(target, prop, value, receiver);
+        const next =
+          value !== null && typeof value === 'object' && value.__isReactiveProxy
+            ? value.__raw
+            : value;
+        if (Object.is(prev, next) && (typeof next !== 'object' || next === null)) {
+          return true;
+        }
+        const ok = Reflect.set(target, prop, next, receiver);
         if (ok) markDirty(rootKey);
         return ok;
       },
@@ -99,6 +114,8 @@
         return ok;
       },
     });
+    cache.set(rawObj, proxy);
+    return proxy;
   }
 
   function reactive(initial) {
@@ -112,7 +129,6 @@
           if (!Object.is(current, next)) {
             current = next;
             stateVersion += 1;
-            scheduleFlush();
           }
         },
       };
@@ -125,20 +141,19 @@
       const v = initial[k];
       if (v && v.__isComputed) {
         exportedGetters[k] = () => v.value;
-        lastExported[k] = undefined;
+        lastExported[k] = UNSET_EXPORTED;
+        delete lastExportedSerial[k];
       } else {
         raw[k] = typeof v === 'object' && v !== null ? wrapNested(v, k) : v;
         stateValues[k] = raw[k];
         dirtyKeys.add(k);
       }
     }
-    if (keys.length > 0) {
-      scheduleFlush();
-    }
 
     return new Proxy(raw, {
       get(target, prop, receiver) {
         if (prop === '__isReactiveProxy') return true;
+        if (prop === '__raw') return target;
         if (typeof prop === 'string' && exportedGetters[prop] && !(prop in target)) {
           return exportedGetters[prop]();
         }
@@ -147,14 +162,27 @@
       set(target, prop, value) {
         if (typeof prop !== 'string') return false;
         if (value && value.__isComputed) {
+          delete target[prop];
+          delete stateValues[prop];
           exportedGetters[prop] = () => value.value;
+          lastExported[prop] = UNSET_EXPORTED;
+          delete lastExportedSerial[prop];
           markDirty(prop);
           return true;
         }
+        const hadGetter = prop in exportedGetters;
+        delete exportedGetters[prop];
+        delete lastExported[prop];
+        delete lastExportedSerial[prop];
         const wrapped =
           typeof value === 'object' && value !== null ? wrapNested(value, prop) : value;
         const prev = target[prop];
-        if (Object.is(prev, wrapped) && typeof value !== 'object') {
+        if (
+          !hadGetter &&
+          prop in target &&
+          Object.is(prev, wrapped) &&
+          (typeof value !== 'object' || value === null)
+        ) {
           return true;
         }
         target[prop] = wrapped;
@@ -164,9 +192,12 @@
       },
       deleteProperty(target, prop) {
         if (typeof prop !== 'string') return false;
-        const had = prop in target;
+        const had = prop in target || prop in exportedGetters;
         delete target[prop];
         delete stateValues[prop];
+        delete exportedGetters[prop];
+        delete lastExported[prop];
+        delete lastExportedSerial[prop];
         if (had) markDirty(prop);
         return true;
       },
@@ -197,14 +228,15 @@
     }
     if (typeof source === 'function') {
       exportedGetters[key] = source;
-      lastExported[key] = Symbol('unset');
-      scheduleFlush();
+      lastExported[key] = UNSET_EXPORTED;
+      delete lastExportedSerial[key];
     } else if (source && source.__isComputed) {
       exportedGetters[key] = () => source.value;
-      lastExported[key] = Symbol('unset');
-      scheduleFlush();
+      lastExported[key] = UNSET_EXPORTED;
+      delete lastExportedSerial[key];
     } else {
       delete exportedGetters[key];
+      delete lastExportedSerial[key];
       stateValues[key] = source;
       markDirty(key);
     }
@@ -631,7 +663,6 @@
       }
       entry.count += 1;
       totalDirtyCommands += 1;
-      scheduleFlush();
     }
 
     function finishWrite() {
@@ -768,7 +799,6 @@
 
     const entry = beginCanvasEntry(canvasId, w, h);
     const ctx = makeCanvasCtx(entry);
-    scheduleFlush();
 
     if (typeof fn === 'function') {
       fn(ctx);
@@ -797,16 +827,45 @@
     native.set_canvas(canvasAb, byteLen);
   }
 
-  function flushOutputs() {
-    flushScheduled = false;
+  function canonicalSerialize(val) {
+    if (val === undefined) return 'undefined';
+    if (val === null || typeof val !== 'object') {
+      if (typeof val === 'number' && Object.is(val, -0)) return '-0';
+      return JSON.stringify(val);
+    }
+    if (Array.isArray(val)) {
+      const parts = new Array(val.length);
+      for (let i = 0; i < val.length; i++) {
+        parts[i] = canonicalSerialize(val[i]);
+      }
+      return '[' + parts.join(',') + ']';
+    }
+    const keys = Object.keys(val).sort();
+    const parts = new Array(keys.length);
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      parts[i] = JSON.stringify(k) + ':' + canonicalSerialize(val[k]);
+    }
+    return '{' + parts.join(',') + '}';
+  }
 
+  function flushOutputs() {
     // Evaluate computed/exported getters into dirtyKeys when changed
     const expKeys = Object.keys(exportedGetters);
     for (let i = 0; i < expKeys.length; i++) {
       const k = expKeys[i];
       const val = exportedGetters[k]();
-      if (!Object.is(val, lastExported[k])) {
+      if (val !== null && typeof val === 'object') {
+        const serial = canonicalSerialize(val);
+        if (lastExported[k] !== OBJECT_EXPORTED || serial !== lastExportedSerial[k]) {
+          lastExported[k] = OBJECT_EXPORTED;
+          lastExportedSerial[k] = serial;
+          stateValues[k] = val;
+          dirtyKeys.add(k);
+        }
+      } else if (!Object.is(val, lastExported[k])) {
         lastExported[k] = val;
+        delete lastExportedSerial[k];
         stateValues[k] = val;
         dirtyKeys.add(k);
       }
@@ -892,9 +951,6 @@
     for (let i = 0; i < wildcardHandlers.length; i++) {
       wildcardHandlers[i](event);
     }
-
-    // Schedule microtask coalescer; C host calls __nana_flush() after draining all jobs.
-    scheduleFlush();
   }
 
   // Expose Vue <script setup> runtime API globals

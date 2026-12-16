@@ -153,7 +153,7 @@ fn quickjs_runtime_meets_cold_start_memory_canvas_and_diff_budgets() {
             )
             .unwrap();
     }
-    for _ in 0..16 {
+    for _ in 0..8 {
         let _ = rx.recv_timeout(Duration::from_secs(5)).unwrap();
     }
     let media_event = HostEvent::MediaUpdate {

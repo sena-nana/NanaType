@@ -297,7 +297,8 @@ export declare function drawCanvas(
 ): { id: string; commandCount: number };
 
 /**
- * Explicitly export a computed, getter, or scalar/list value binding as `state.<key>`.
+ * Explicitly export a computed, getter, or scalar/list value binding as `state.<key>`
+ * (and read-only `plugin.<pkg>.<key>` across other packages).
  */
 export declare function exportBinding<T extends NanaBindingValue>(
   key: string,
@@ -565,7 +566,23 @@ export interface NanaOverlayBinding {
 
 export type NanaParamBindings = Record<string, NanaParamValue>;
 export type NanaStateBindings = Record<string, unknown>;
-export type NanaPluginBindings = Record<string, Record<string, unknown>>;
+
+/**
+ * Read-only reactive bindings exported by an active script package,
+ * accessed in templates as `plugin.<pkg>.<key>` (including dotted package IDs
+ * such as `plugin.example.counter.count` in template expressions, or
+ * `plugin["example.counter"].count` in TypeScript).
+ */
+export type NanaPluginPackageBindings = Readonly<
+  Record<string, NanaBindingValue | undefined>
+>;
+
+/**
+ * Read-only cross-package binding namespace (`plugin.<pkg>.<key>`).
+ */
+export type NanaPluginBindings = Readonly<
+  Record<string, NanaPluginPackageBindings | undefined>
+>;
 
 export interface NanaHostBindings {
   chat: NanaChatBinding;
@@ -579,7 +596,7 @@ export interface NanaHostBindings {
   param: NanaParamBindings;
   overlay: NanaOverlayBinding;
   state: NanaStateBindings;
-  plugin: NanaPluginBindings;
+  readonly plugin: NanaPluginBindings;
 }
 
 // ---------------------------------------------------------------------------
@@ -1040,6 +1057,7 @@ declare global {
   const param: NanaParamBindings;
   const overlay: NanaOverlayBinding;
   const state: NanaStateBindings;
+  /** Read-only cross-package bindings (`plugin.<pkg>.<key>`). */
   const plugin: NanaPluginBindings;
 
   const NanaFrame: typeof import("@nanatype/vue").NanaFrame;

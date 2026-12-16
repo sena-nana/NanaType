@@ -5,6 +5,7 @@ use std::{
 };
 
 pub const MAX_MESSAGE_BYTES: usize = 256 * 1024;
+pub const MAX_EVENT_BYTES: usize = MAX_MESSAGE_BYTES / 2;
 pub const MAX_SCRIPT_BYTES: usize = 128 * 1024;
 pub const MAX_QUEUED_EVENTS: usize = 32;
 pub const MAX_DRAW_COMMANDS: usize = 2048;
@@ -54,6 +55,11 @@ const OP_TEXT: u32 = 6;
 /// Read-only synchronous data provider exposed to Wasm scripts via `nanatype::host_data_query`.
 pub trait DataAccess: Send + Sync {
     fn answer(&self, id: &str, query: &serde_json::Value) -> Result<serde_json::Value, String>;
+
+    fn answer_bytes(&self, id: &str, query: &serde_json::Value) -> Result<Vec<u8>, String> {
+        let value = self.answer(id, query)?;
+        serde_json::to_vec(&value).map_err(|e| e.to_string())
+    }
 }
 
 impl<F> DataAccess for F
@@ -66,7 +72,7 @@ where
 }
 
 /// Subscribed event bitmask (`u64`) for lock-free pre-queue event filtering.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct EventMask(pub u64);
 
 impl EventMask {
@@ -267,126 +273,10 @@ impl HostEvent {
     /// Encode this event into shared wire JSON bytes for a single or multi-slot broadcast.
     pub fn to_wire_bytes(&self) -> Result<Arc<[u8]>, EventError> {
         let bytes = serde_json::to_vec(self).map_err(|_| EventError::TooLarge)?;
-        if bytes.len() > MAX_MESSAGE_BYTES / 2 {
+        if bytes.len() > MAX_EVENT_BYTES {
             return Err(EventError::TooLarge);
         }
         Ok(Arc::from(bytes))
-    }
-
-    /// Convert an untyped JSON event object into a typed [`HostEvent`].
-    pub fn from_json(value: serde_json::Value) -> Result<Self, String> {
-        let mut obj = match value {
-            serde_json::Value::Object(map) => map,
-            _ => return Err("host event must be a JSON object".into()),
-        };
-        let event_type = obj
-            .remove("type")
-            .and_then(|v| v.as_str().map(str::to_owned))
-            .ok_or_else(|| "host event missing string `type`".to_owned())?;
-
-        let take_str = |obj: &mut serde_json::Map<String, serde_json::Value>, k: &str| {
-            obj.remove(k)
-                .and_then(|v| v.as_str().map(str::to_owned))
-                .unwrap_or_default()
-        };
-        let take_u64 = |obj: &mut serde_json::Map<String, serde_json::Value>, k: &str| {
-            obj.remove(k).and_then(|v| v.as_u64()).unwrap_or(0)
-        };
-        let take_f64 = |obj: &mut serde_json::Map<String, serde_json::Value>, k: &str| {
-            obj.remove(k).and_then(|v| v.as_f64()).unwrap_or(0.0)
-        };
-        let take_bool = |obj: &mut serde_json::Map<String, serde_json::Value>, k: &str| {
-            obj.remove(k).and_then(|v| v.as_bool()).unwrap_or(false)
-        };
-
-        Ok(match event_type.as_str() {
-            "init" => Self::Init,
-            "tick" => Self::Tick {
-                now_ms: take_f64(&mut obj, "now_ms"),
-            },
-            "command" => Self::Command {
-                id: take_str(&mut obj, "id"),
-                payload: obj.remove("payload"),
-            },
-            "line_start" => Self::LineStart {
-                id: take_u64(&mut obj, "id"),
-                text: take_str(&mut obj, "text"),
-                markup: take_str(&mut obj, "markup"),
-                speaker: take_str(&mut obj, "speaker"),
-            },
-            "line_end" => Self::LineEnd {
-                id: take_u64(&mut obj, "id"),
-            },
-            "speaking" => Self::Speaking {
-                speaking: take_bool(&mut obj, "speaking"),
-            },
-            "expression" => Self::Expression {
-                name: take_str(&mut obj, "name"),
-                intensity: obj
-                    .remove("intensity")
-                    .and_then(|v| v.as_f64())
-                    .map(|v| v as f32),
-            },
-            "portrait" => Self::Portrait {
-                variant: take_str(&mut obj, "variant"),
-            },
-            "shake" => Self::Shake {
-                amp: take_f64(&mut obj, "amp") as f32,
-                ms: take_u64(&mut obj, "ms") as u32,
-            },
-            "vts" => Self::Vts {
-                action: obj.remove("action").unwrap_or(serde_json::Value::Null),
-            },
-            "chat_message" => Self::ChatMessage {
-                platform: take_str(&mut obj, "platform"),
-                author: take_str(&mut obj, "author"),
-                text: take_str(&mut obj, "text"),
-            },
-            "danmaku" => Self::Danmaku {
-                platform: take_str(&mut obj, "platform"),
-                author: take_str(&mut obj, "author"),
-                text: take_str(&mut obj, "text"),
-                guard: take_u64(&mut obj, "guard") as u8,
-            },
-            "superchat" => Self::Superchat {
-                platform: take_str(&mut obj, "platform"),
-                author: take_str(&mut obj, "author"),
-                text: take_str(&mut obj, "text"),
-                price: take_f64(&mut obj, "price"),
-            },
-            "gift" => Self::Gift {
-                platform: take_str(&mut obj, "platform"),
-                author: take_str(&mut obj, "author"),
-                text: take_str(&mut obj, "text"),
-                gift: take_str(&mut obj, "gift"),
-                num: take_u64(&mut obj, "num") as u32,
-                coin: take_u64(&mut obj, "coin"),
-                price: take_f64(&mut obj, "price"),
-            },
-            "media_update" => Self::MediaUpdate {
-                has_track: take_bool(&mut obj, "has_track"),
-                title: take_str(&mut obj, "title"),
-                artist: take_str(&mut obj, "artist"),
-                album: take_str(&mut obj, "album"),
-                app_name: take_str(&mut obj, "app_name"),
-                status: take_str(&mut obj, "status"),
-                playing: take_bool(&mut obj, "playing"),
-                duration_ms: take_u64(&mut obj, "duration_ms"),
-                has_cover: take_bool(&mut obj, "has_cover"),
-            },
-            "lyric_line" => Self::LyricLine {
-                text: take_str(&mut obj, "text"),
-                secondary: take_str(&mut obj, "secondary"),
-                is_interlude: take_bool(&mut obj, "is_interlude"),
-            },
-            "param_change" => Self::ParamChange {
-                skin: take_str(&mut obj, "skin"),
-            },
-            _ => Self::Custom {
-                event_type,
-                fields: obj,
-            },
-        })
     }
 }
 
@@ -531,12 +421,54 @@ impl Serialize for HostEvent {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(untagged)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum PluginScalar {
     Bool(bool),
     Number(f64),
     String(String),
+}
+
+impl<'de> Deserialize<'de> for PluginScalar {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct ScalarVisitor;
+
+        impl serde::de::Visitor<'_> for ScalarVisitor {
+            type Value = PluginScalar;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("bool, finite number, or string")
+            }
+
+            fn visit_bool<E: serde::de::Error>(self, v: bool) -> Result<Self::Value, E> {
+                Ok(PluginScalar::Bool(v))
+            }
+
+            fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<Self::Value, E> {
+                Ok(PluginScalar::Number(v as f64))
+            }
+
+            fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Self::Value, E> {
+                Ok(PluginScalar::Number(v as f64))
+            }
+
+            fn visit_f64<E: serde::de::Error>(self, v: f64) -> Result<Self::Value, E> {
+                if !v.is_finite() {
+                    return Err(E::custom("non-finite plugin binding number"));
+                }
+                Ok(PluginScalar::Number(v))
+            }
+
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                Ok(PluginScalar::String(v.to_owned()))
+            }
+
+            fn visit_string<E: serde::de::Error>(self, v: String) -> Result<Self::Value, E> {
+                Ok(PluginScalar::String(v))
+            }
+        }
+
+        deserializer.deserialize_any(ScalarVisitor)
+    }
 }
 
 /// Value exported by a plugin into the `state.<key>` / `plugin.<pkg>.<key>` namespace.
@@ -548,21 +480,60 @@ pub enum PluginBindingValue {
     List(Vec<BTreeMap<String, PluginScalar>>),
 }
 
-impl Serialize for PluginBindingValue {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        match self {
-            Self::Bool(b) => serializer.serialize_bool(*b),
-            Self::Number(n) => serializer.serialize_f64(*n),
-            Self::String(s) => serializer.serialize_str(s),
-            Self::List(items) => items.serialize(serializer),
-        }
-    }
-}
-
 impl<'de> Deserialize<'de> for PluginBindingValue {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let value = serde_json::Value::deserialize(deserializer)?;
-        Self::from_json(value).map_err(serde::de::Error::custom)
+        struct BindingValueVisitor;
+
+        impl<'de> serde::de::Visitor<'de> for BindingValueVisitor {
+            type Value = PluginBindingValue;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("bool, finite number, string, or list of scalar objects")
+            }
+
+            fn visit_bool<E: serde::de::Error>(self, v: bool) -> Result<Self::Value, E> {
+                Ok(PluginBindingValue::Bool(v))
+            }
+
+            fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<Self::Value, E> {
+                Ok(PluginBindingValue::Number(v as f64))
+            }
+
+            fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Self::Value, E> {
+                Ok(PluginBindingValue::Number(v as f64))
+            }
+
+            fn visit_f64<E: serde::de::Error>(self, v: f64) -> Result<Self::Value, E> {
+                if !v.is_finite() {
+                    return Err(E::custom("non-finite plugin binding number"));
+                }
+                Ok(PluginBindingValue::Number(v))
+            }
+
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                Ok(PluginBindingValue::String(v.to_owned()))
+            }
+
+            fn visit_string<E: serde::de::Error>(self, v: String) -> Result<Self::Value, E> {
+                Ok(PluginBindingValue::String(v))
+            }
+
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> Result<Self::Value, A::Error> {
+                let mut rows = Vec::with_capacity(seq.size_hint().unwrap_or(0).min(MAX_PLUGIN_BINDING_LIST_ITEMS));
+                while let Some(row) = seq.next_element::<BTreeMap<String, PluginScalar>>()? {
+                    if rows.len() >= MAX_PLUGIN_BINDING_LIST_ITEMS {
+                        return Err(serde::de::Error::custom("plugin binding list exceeds item limit"));
+                    }
+                    rows.push(row);
+                }
+                Ok(PluginBindingValue::List(rows))
+            }
+        }
+
+        deserializer.deserialize_any(BindingValueVisitor)
     }
 }
 
@@ -586,8 +557,16 @@ impl PluginBindingValue {
                         .ok_or_else(|| "plugin binding list items must be objects".to_owned())?;
                     let mut row = BTreeMap::new();
                     for (k, v) in obj {
-                        let scalar = serde_json::from_value::<PluginScalar>(v.clone())
-                            .map_err(|e| e.to_string())?;
+                        let scalar = match v {
+                            serde_json::Value::Bool(b) => PluginScalar::Bool(*b),
+                            serde_json::Value::Number(n) => PluginScalar::Number(
+                                n.as_f64()
+                                    .filter(|f| f.is_finite())
+                                    .ok_or_else(|| "non-finite plugin binding number".to_owned())?,
+                            ),
+                            serde_json::Value::String(s) => PluginScalar::String(s.clone()),
+                            _ => return Err("plugin binding list values must be bool, number, or string".into()),
+                        };
                         row.insert(k.clone(), scalar);
                     }
                     rows.push(row);
@@ -602,7 +581,7 @@ impl PluginBindingValue {
 }
 
 /// A line a script wrote with `nana.log` or `console.*`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PluginLog {
     /// 0 debug, 1 info, 2 warn, 3 error.
@@ -623,15 +602,14 @@ pub fn validate_logs(logs: &[PluginLog]) -> Result<(), String> {
     Ok(())
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PluginCommand {
     pub id: String,
     pub label: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum DrawCommand {
     Clear {
         color: [u8; 4],
@@ -670,7 +648,7 @@ pub enum DrawCommand {
     },
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct CanvasBuffer {
     pub id: String,
     pub width: f32,
@@ -679,16 +657,13 @@ pub struct CanvasBuffer {
 }
 
 /// Script runtime update produced by a single dispatch.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct PluginUpdate {
     /// Microtask-coalesced incremental `state` diff (`Some` = set, `None` = delete).
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub state_diff: BTreeMap<String, Option<PluginBindingValue>>,
     /// Packed-binary decoded canvas draw buffers updated in this dispatch.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub canvases: Vec<CanvasBuffer>,
     /// Declared commands when registered or updated.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commands: Option<Vec<PluginCommand>>,
     /// Active subscribed event bitmask for pre-queue filtering.
     pub subscribed_events: EventMask,
@@ -1016,109 +991,6 @@ pub fn decode_canvas_buffers(bytes: &[u8]) -> Result<Vec<CanvasBuffer>, String> 
         return Err("trailing bytes in canvas binary buffer".into());
     }
     Ok(buffers)
-}
-
-impl PluginUpdate {
-    pub fn validate(&self) -> Result<(), String> {
-        if let Some(commands) = &self.commands {
-            validate_commands(commands)?;
-        }
-
-        if self.state_diff.len() > MAX_PLUGIN_BINDINGS {
-            return Err("too many plugin state diff entries".into());
-        }
-        let mut bindings_bytes = 0usize;
-        for (key, value) in &self.state_diff {
-            validate_binding_entry(key, value.as_ref(), &mut bindings_bytes)?;
-        }
-
-        let mut total_draws = 0usize;
-        let mut geometry_words = 0usize;
-        for canvas in &self.canvases {
-            if !valid_id(&canvas.id)
-                || !finite_coord(canvas.width)
-                || !finite_coord(canvas.height)
-                || canvas.width < 0.0
-                || canvas.height < 0.0
-            {
-                return Err("invalid canvas metadata".into());
-            }
-            total_draws += canvas.commands.len();
-            if total_draws > MAX_DRAW_COMMANDS {
-                return Err("too many drawing commands".into());
-            }
-            for cmd in &canvas.commands {
-                match cmd {
-                    DrawCommand::Clear { .. } => geometry_words += 1,
-                    DrawCommand::Rect { rect, .. } => {
-                        geometry_words += 4;
-                        if !rect.iter().copied().all(finite_coord) || rect[2] < 0.0 || rect[3] < 0.0
-                        {
-                            return Err("invalid rectangle".into());
-                        }
-                    }
-                    DrawCommand::RoundRect { rect, radius, .. } => {
-                        geometry_words += 5;
-                        if !rect.iter().copied().all(finite_coord)
-                            || rect[2] < 0.0
-                            || rect[3] < 0.0
-                            || !finite_coord(*radius)
-                            || *radius < 0.0
-                        {
-                            return Err("invalid rounded rectangle".into());
-                        }
-                    }
-                    DrawCommand::Circle { center, radius, .. } => {
-                        geometry_words += 3;
-                        if !center.iter().copied().all(finite_coord)
-                            || !finite_coord(*radius)
-                            || *radius < 0.0
-                        {
-                            return Err("invalid circle".into());
-                        }
-                    }
-                    DrawCommand::Line {
-                        from, to, width, ..
-                    } => {
-                        geometry_words += 4;
-                        if !from.iter().copied().all(finite_coord)
-                            || !to.iter().copied().all(finite_coord)
-                            || !finite_coord(*width)
-                            || *width < 0.0
-                        {
-                            return Err("invalid line".into());
-                        }
-                    }
-                    DrawCommand::Polyline { points, width, .. } => {
-                        geometry_words += points.len().max(1);
-                        if points.len() > 256
-                            || !points.iter().flatten().copied().all(finite_coord)
-                            || !finite_coord(*width)
-                            || *width < 0.0
-                        {
-                            return Err("invalid polyline".into());
-                        }
-                    }
-                    DrawCommand::Text {
-                        pos, text, size, ..
-                    } => {
-                        geometry_words += 2;
-                        if !pos.iter().copied().all(finite_coord)
-                            || !finite_coord(*size)
-                            || *size <= 0.0
-                            || text.len() > MAX_PLUGIN_BINDING_TEXT_BYTES
-                        {
-                            return Err("invalid text draw command".into());
-                        }
-                    }
-                }
-            }
-        }
-        if geometry_words > 16384 {
-            return Err("plugin geometry budget exceeded".into());
-        }
-        Ok(())
-    }
 }
 
 /// Outcome of delivering an event or lifecycle step to a plugin on the scheduler thread.

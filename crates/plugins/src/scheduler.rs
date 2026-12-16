@@ -15,7 +15,7 @@ use std::{
         atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     },
     thread::JoinHandle,
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant},
 };
 
 const IDLE_GC_DELAY: Duration = Duration::from_secs(2);
@@ -88,7 +88,7 @@ struct SlotHandle {
     queued: AtomicUsize,
     circuit_open: AtomicBool,
     stopped: AtomicBool,
-    last_tick_ms: AtomicU64,
+    last_tick: Mutex<Option<Instant>>,
 }
 
 impl SlotHandle {
@@ -99,7 +99,7 @@ impl SlotHandle {
             queued: AtomicUsize::new(0),
             circuit_open: AtomicBool::new(false),
             stopped: AtomicBool::new(false),
-            last_tick_ms: AtomicU64::new(0),
+            last_tick: Mutex::new(None),
         }
     }
 }
@@ -297,6 +297,69 @@ impl PluginScheduler {
         report
     }
 
+    /// Broadcast a primary [`HostEvent`] to plugins subscribed to it, falling back to
+    /// `fallback` for plugins subscribed only to `fallback` (never dispatching both to the same slot).
+    pub fn broadcast_with_fallback(
+        &self,
+        primary: &HostEvent,
+        fallback: &HostEvent,
+    ) -> BroadcastReport {
+        let targets: Vec<(String, Arc<SlotHandle>)> = {
+            let map = self.slots.lock().unwrap_or_else(|e| e.into_inner());
+            map.iter().map(|(k, v)| (k.clone(), v.clone())).collect()
+        };
+        let mut report = BroadcastReport::default();
+        let mut primary_bytes: Option<Arc<[u8]>> = None;
+        let mut fallback_bytes: Option<Arc<[u8]>> = None;
+        let primary_now = event_now_ms(primary);
+        let fallback_now = event_now_ms(fallback);
+
+        for (id, handle) in targets {
+            let chosen = match can_enqueue(&handle, primary) {
+                Ok(true) => Some((primary, &mut primary_bytes, primary_now)),
+                Ok(false) => match can_enqueue(&handle, fallback) {
+                    Ok(true) => Some((fallback, &mut fallback_bytes, fallback_now)),
+                    Ok(false) => {
+                        report.skipped_by_mask += 1;
+                        None
+                    }
+                    Err(EventError::CircuitOpen) => {
+                        report.circuit_open += 1;
+                        None
+                    }
+                    Err(EventError::Stopped | EventError::Busy | EventError::TooLarge) => None,
+                },
+                Err(EventError::CircuitOpen) => {
+                    report.circuit_open += 1;
+                    None
+                }
+                Err(EventError::Stopped | EventError::Busy | EventError::TooLarge) => None,
+            };
+
+            let Some((event, slot_cache, now_ms)) = chosen else {
+                continue;
+            };
+            let payload = match slot_cache {
+                Some(bytes) => bytes.clone(),
+                None => match event.to_wire_bytes() {
+                    Ok(bytes) => {
+                        *slot_cache = Some(bytes.clone());
+                        bytes
+                    }
+                    Err(_) => continue,
+                },
+            };
+
+            match enqueue_payload(&self.tx, &id, &handle, payload, now_ms) {
+                Ok(()) => report.enqueued += 1,
+                Err(EventError::Busy) => report.busy += 1,
+                Err(EventError::CircuitOpen) => report.circuit_open += 1,
+                Err(EventError::Stopped | EventError::TooLarge) => {}
+            }
+        }
+        report
+    }
+
     /// Trigger a 1 Hz `tick` broadcast; calls within `< 1000 ms` of the last tick
     /// for a plugin are dropped before entering the scheduler queue.
     pub fn tick(&self) -> BroadcastReport {
@@ -336,18 +399,14 @@ fn can_enqueue(handle: &Arc<SlotHandle>, event: &HostEvent) -> Result<bool, Even
     }
 
     if matches!(event, HostEvent::Tick { .. }) {
-        let now_ms = unix_now_ms();
-        let last = handle.last_tick_ms.load(Ordering::Acquire);
-        if last != 0 && now_ms.saturating_sub(last) < TICK_INTERVAL_MS {
-            return Ok(false);
-        }
-        if handle
-            .last_tick_ms
-            .compare_exchange(last, now_ms, Ordering::AcqRel, Ordering::Acquire)
-            .is_err()
+        let now = Instant::now();
+        let mut last = handle.last_tick.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(prev) = *last
+            && now.duration_since(prev) < Duration::from_millis(TICK_INTERVAL_MS)
         {
             return Ok(false);
         }
+        *last = Some(now);
     }
 
     Ok(true)
@@ -389,12 +448,6 @@ fn enqueue_payload(
     Ok(())
 }
 
-fn unix_now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64)
-}
-
 fn sandbox_config_for(spec: &PluginSpec) -> SandboxConfig {
     let mut cfg = SandboxConfig {
         memory_limit_bytes: spec
@@ -413,6 +466,14 @@ fn sandbox_config_for(spec: &PluginSpec) -> SandboxConfig {
     cfg
 }
 
+fn dispatch_has_payload(d: &Dispatch) -> bool {
+    !d.update.state_diff.is_empty()
+        || !d.update.canvases.is_empty()
+        || d.update.commands.is_some()
+        || !d.logs.is_empty()
+        || d.dropped_logs > 0
+}
+
 fn init_vm_for_slot(spec: &PluginSpec) -> wasmtime::Result<(JsSandbox, Option<Dispatch>)> {
     let cfg = sandbox_config_for(spec);
     let mut vm = JsSandbox::with_config(&spec.source, cfg)?;
@@ -426,7 +487,7 @@ fn init_vm_for_slot(spec: &PluginSpec) -> wasmtime::Result<(JsSandbox, Option<Di
     } else {
         initial
     };
-    Ok((vm, combined))
+    Ok((vm, combined.filter(dispatch_has_payload)))
 }
 
 fn scheduler_loop(rx: Receiver<SchedulerCmd>) {
@@ -498,21 +559,26 @@ fn scheduler_loop(rx: Receiver<SchedulerCmd>) {
                             dirty_gc: true,
                         };
                         any_dirty_gc = true;
-                        (slot.on_response)(
-                            generation,
-                            ScriptResponse::Ready {
-                                subscribed_events: mask,
-                            },
-                        );
-                        if let Some(dispatch) = initial_dispatch {
-                            (slot.on_response)(
-                                generation,
-                                ScriptResponse::Update {
-                                    update: dispatch.update,
-                                    logs: dispatch.logs,
-                                    dropped_logs: dispatch.dropped_logs,
-                                },
-                            );
+                        match initial_dispatch {
+                            Some(mut dispatch) => {
+                                dispatch.update.subscribed_events = mask;
+                                (slot.on_response)(
+                                    generation,
+                                    ScriptResponse::Update {
+                                        update: dispatch.update,
+                                        logs: dispatch.logs,
+                                        dropped_logs: dispatch.dropped_logs,
+                                    },
+                                );
+                            }
+                            None => {
+                                (slot.on_response)(
+                                    generation,
+                                    ScriptResponse::Ready {
+                                        subscribed_events: mask,
+                                    },
+                                );
+                            }
                         }
                         slots.insert(spec.id, slot);
                     }
@@ -553,10 +619,16 @@ fn scheduler_loop(rx: Receiver<SchedulerCmd>) {
                 if slot.generation != generation {
                     continue;
                 }
+                let mut reinit_dispatch = None;
                 if slot.vm.is_none() {
                     match init_vm_for_slot(&slot.spec) {
-                        Ok((vm, _)) => {
+                        Ok((vm, initial)) => {
+                            let mask = initial
+                                .as_ref()
+                                .map_or_else(|| vm.subscribed_events(), |d| d.update.subscribed_events);
+                            handle.subscribed_mask.store(mask.0, Ordering::Release);
                             slot.vm = Some(vm);
+                            reinit_dispatch = initial;
                         }
                         Err(err) => {
                             handle_slot_error(slot, err, 0);
@@ -569,6 +641,10 @@ fn scheduler_loop(rx: Receiver<SchedulerCmd>) {
                 };
                 match vm.dispatch_serialized(&payload, now_ms) {
                     Ok(dispatch) => {
+                        let dispatch = match reinit_dispatch {
+                            Some(init) => merge_dispatches(init, dispatch),
+                            None => dispatch,
+                        };
                         slot.dirty_gc = true;
                         any_dirty_gc = true;
                         slot.consecutive_failures = 0;
@@ -584,7 +660,23 @@ fn scheduler_loop(rx: Receiver<SchedulerCmd>) {
                             },
                         );
                     }
-                    Err(err) => handle_slot_error(slot, err, 1),
+                    Err(err) => {
+                        if !classify_error(&err).corrupts_vm()
+                            && let Some(init) = reinit_dispatch
+                        {
+                            slot.dirty_gc = true;
+                            any_dirty_gc = true;
+                            (slot.on_response)(
+                                generation,
+                                ScriptResponse::Update {
+                                    update: init.update,
+                                    logs: init.logs,
+                                    dropped_logs: init.dropped_logs,
+                                },
+                            );
+                        }
+                        handle_slot_error(slot, err, 1);
+                    }
                 }
             }
         }

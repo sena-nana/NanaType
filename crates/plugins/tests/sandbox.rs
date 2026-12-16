@@ -7,6 +7,7 @@ use nanatype_plugins::{
 };
 use serde_json::json;
 use std::{
+    collections::BTreeMap,
     sync::{Arc, mpsc},
     time::Duration,
 };
@@ -308,15 +309,15 @@ fn event_mask_filters_all_builtin_bits_and_any_custom_never_bypasses_builtins() 
         )
         .unwrap();
 
-    // Wait for Ready + initial Update
-    assert!(matches!(
-        rx.recv_timeout(Duration::from_secs(5)).unwrap().1,
-        ScriptResponse::Ready { .. }
-    ));
-    assert!(matches!(
-        rx.recv_timeout(Duration::from_secs(5)).unwrap().1,
-        ScriptResponse::Update { .. }
-    ));
+    // Wait for single startup Update (with subscribed_events folded in, no redundant Ready)
+    match rx.recv_timeout(Duration::from_secs(5)).unwrap().1 {
+        ScriptResponse::Update { update, .. } => {
+            assert!(update.subscribed_events.matches("line_start"));
+            assert!(update.subscribed_events.matches("tick"));
+            assert!(!update.subscribed_events.matches("media_update"));
+        }
+        other => panic!("expected single startup Update, got {other:?}"),
+    }
 
     // Unsubscribed built-in events MUST be skipped even though `ask` set ANY_CUSTOM.
     assert!(
@@ -446,11 +447,15 @@ fn circuit_breaker_discards_trapped_vm_immediately_and_isolates_faulting_package
         })
         .unwrap();
 
-    // Drain Ready + initial Update for both
-    let _ = rx_good.recv_timeout(Duration::from_secs(5)).unwrap();
-    let _ = rx_good.recv_timeout(Duration::from_secs(5)).unwrap();
-    let _ = rx_bad.recv_timeout(Duration::from_secs(5)).unwrap();
-    let _ = rx_bad.recv_timeout(Duration::from_secs(5)).unwrap();
+    // Drain single startup response for both (Update for good, Ready for bad)
+    assert!(matches!(
+        rx_good.recv_timeout(Duration::from_secs(5)).unwrap(),
+        ScriptResponse::Update { .. }
+    ));
+    assert!(matches!(
+        rx_bad.recv_timeout(Duration::from_secs(5)).unwrap(),
+        ScriptResponse::Ready { .. }
+    ));
 
     // Failure #1
     assert!(scheduler.send_event("bad", &line_start(1)).unwrap());
@@ -658,5 +663,522 @@ fn idle_gc_and_queue_bounds_and_localized_command_and_state_validation() {
     assert_eq!(
         PluginBindingValue::from_json(json!([])).unwrap(),
         PluginBindingValue::List(Vec::new())
+    );
+}
+
+#[test]
+fn wrap_nested_deep_proxy_and_exported_list_structural_diff_work() {
+    let mut vm = JsSandbox::new(
+        r#"
+        const mutableList = [{ id: 1, label: 'a' }];
+        const state = reactive({
+            items: [{ text: 'first' }],
+            unrelated: 0,
+        });
+        const projected = computed(() => state.items.map((it) => ({ text: it.text })));
+        exportBinding('projected', projected);
+        exportBinding('mutableList', () => mutableList);
+
+        onEvent('mutate_deep', () => {
+            state.items[0].text = 'updated';
+        });
+        onEvent('push_deep', () => {
+            state.items.push({ text: 'second' });
+        });
+        onEvent('bump_unrelated', () => {
+            state.unrelated += 1;
+        });
+        onEvent('mutate_in_place', () => {
+            mutableList[0].label = 'b';
+        });
+        "#,
+    )
+    .unwrap();
+
+    let init = vm.take_initial_dispatch().unwrap();
+    assert!(init.update.state_diff.contains_key("items"));
+    assert!(init.update.state_diff.contains_key("projected"));
+    assert!(init.update.state_diff.contains_key("mutableList"));
+
+    // Deep array-element property mutation marks `items` dirty & updates `projected`.
+    let u1 = vm.event(&custom_event("mutate_deep", json!({}))).unwrap();
+    assert_eq!(
+        u1.state_diff.get("items"),
+        Some(&Some(PluginBindingValue::List(vec![BTreeMap::from([(
+            "text".into(),
+            PluginScalar::String("updated".into()),
+        )])])))
+    );
+    assert_eq!(
+        u1.state_diff.get("projected"),
+        Some(&Some(PluginBindingValue::List(vec![BTreeMap::from([(
+            "text".into(),
+            PluginScalar::String("updated".into()),
+        )])])))
+    );
+    assert!(!u1.state_diff.contains_key("mutableList"));
+
+    // Pushing into nested array marks `items` dirty.
+    let u2 = vm.event(&custom_event("push_deep", json!({}))).unwrap();
+    assert!(u2.state_diff.contains_key("items"));
+    assert_eq!(
+        u2.state_diff.get("projected"),
+        Some(&Some(PluginBindingValue::List(vec![
+            BTreeMap::from([("text".into(), PluginScalar::String("updated".into()))]),
+            BTreeMap::from([("text".into(), PluginScalar::String("second".into()))]),
+        ])))
+    );
+
+    // Unrelated state bump re-evaluates `projected`, which returns a new Array with identical contents:
+    // structural comparison must suppress spurious diff!
+    let u3 = vm.event(&custom_event("bump_unrelated", json!({}))).unwrap();
+    assert!(u3.state_diff.contains_key("unrelated"));
+    assert!(!u3.state_diff.contains_key("projected"));
+
+    // In-place mutation of the same Array reference in `exportBinding` must emit a diff!
+    let u4 = vm.event(&custom_event("mutate_in_place", json!({}))).unwrap();
+    assert_eq!(
+        u4.state_diff.get("mutableList"),
+        Some(&Some(PluginBindingValue::List(vec![BTreeMap::from([
+            ("id".into(), PluginScalar::Number(1.0)),
+            ("label".into(), PluginScalar::String("b".into())),
+        ])])))
+    );
+}
+
+#[test]
+fn trap_lazy_reinit_preserves_initial_dispatch_and_chat_fallback_avoids_duplicates() {
+    let scheduler = PluginScheduler::new().unwrap();
+    let (tx, rx) = mpsc::channel();
+    let mut spec = PluginSpec::new(
+        "reinit",
+        r#"
+        const state = reactive({ base: 'ready', ticks: 0 });
+        defineCommand('ping', () => { state.ticks += 1; }, 'Ping');
+        onEvent('trap_now', () => { while (true) {} });
+        onEvent('ping_state', () => { state.ticks += 1; });
+        "#,
+    );
+    spec.fuel_limit = Some(5_000_000);
+    spec.epoch_deadline_ticks = Some(20);
+    spec.circuit_breaker_threshold = Some(3);
+    scheduler
+        .load_plugin(spec, move |_, resp| {
+            let _ = tx.send(resp);
+        })
+        .unwrap();
+
+    // Startup delivers single Update (no Ready).
+    assert!(matches!(
+        rx.recv_timeout(Duration::from_secs(5)).unwrap(),
+        ScriptResponse::Update { .. }
+    ));
+
+    // Trigger trap; VM is discarded (`slot.vm = None`).
+    assert!(
+        scheduler
+            .send_event("reinit", &custom_event("trap_now", json!({})))
+            .unwrap()
+    );
+    assert!(matches!(
+        rx.recv_timeout(Duration::from_secs(5)).unwrap(),
+        ScriptResponse::Error {
+            circuit_open: false,
+            ..
+        }
+    ));
+
+    // Next event lazily re-initializes the VM and MUST preserve initial_dispatch (`base`, `commands`)
+    // merged with the triggering event's update.
+    assert!(
+        scheduler
+            .send_event("reinit", &custom_event("ping_state", json!({})))
+            .unwrap()
+    );
+    match rx.recv_timeout(Duration::from_secs(5)).unwrap() {
+        ScriptResponse::Update { update, .. } => {
+            assert_eq!(
+                update.state_diff.get("base"),
+                Some(&Some(PluginBindingValue::String("ready".into())))
+            );
+            assert_eq!(
+                update.state_diff.get("ticks"),
+                Some(&Some(PluginBindingValue::Number(1.0)))
+            );
+            assert!(
+                update
+                    .commands
+                    .as_ref()
+                    .is_some_and(|cmds| cmds.iter().any(|c| c.id == "ping"))
+            );
+        }
+        other => panic!("expected merged Update after reinit, got {other:?}"),
+    }
+
+    // Chat fallback broadcast: dual-subscribed and wildcard plugins receive 1 event (Danmaku),
+    // while `chat_message`-only plugin receives ChatMessage.
+    let (tx_both, rx_both) = mpsc::channel();
+    let (tx_chat, rx_chat) = mpsc::channel();
+    let (tx_wild, rx_wild) = mpsc::channel();
+    scheduler
+        .load_plugin(
+            PluginSpec::new(
+                "both",
+                "const state = reactive({ seen: 0 }); onEvent('chat_message', () => { state.seen += 1; }); onEvent('danmaku', () => { state.seen += 10; });",
+            ),
+            move |_, r| {
+                let _ = tx_both.send(r);
+            },
+        )
+        .unwrap();
+    scheduler
+        .load_plugin(
+            PluginSpec::new(
+                "chat_only",
+                "const state = reactive({ seen: 0 }); onEvent('chat_message', () => { state.seen += 1; });",
+            ),
+            move |_, r| {
+                let _ = tx_chat.send(r);
+            },
+        )
+        .unwrap();
+    scheduler
+        .load_plugin(
+            PluginSpec::new(
+                "wild",
+                "const state = reactive({ seen: 0 }); onEvent((e) => { if (e.type !== 'init') state.seen += 1; });",
+            ),
+            move |_, r| {
+                let _ = tx_wild.send(r);
+            },
+        )
+        .unwrap();
+    for r in [&rx_both, &rx_chat, &rx_wild] {
+        let _ = r.recv_timeout(Duration::from_secs(5)).unwrap();
+    }
+
+    let report = scheduler.broadcast_with_fallback(
+        &HostEvent::Danmaku {
+            platform: "blivechat".into(),
+            author: "u".into(),
+            text: "hi".into(),
+            guard: 0,
+        },
+        &HostEvent::ChatMessage {
+            platform: "blivechat".into(),
+            author: "u".into(),
+            text: "hi".into(),
+        },
+    );
+    assert_eq!(report.enqueued, 3);
+    match rx_both.recv_timeout(Duration::from_secs(5)).unwrap() {
+        ScriptResponse::Update { update, .. } => assert_eq!(
+            update.state_diff.get("seen"),
+            Some(&Some(PluginBindingValue::Number(10.0)))
+        ),
+        other => panic!("unexpected: {other:?}"),
+    }
+    match rx_chat.recv_timeout(Duration::from_secs(5)).unwrap() {
+        ScriptResponse::Update { update, .. } => assert_eq!(
+            update.state_diff.get("seen"),
+            Some(&Some(PluginBindingValue::Number(1.0)))
+        ),
+        other => panic!("unexpected: {other:?}"),
+    }
+    match rx_wild.recv_timeout(Duration::from_secs(5)).unwrap() {
+        ScriptResponse::Update { update, .. } => assert_eq!(
+            update.state_diff.get("seen"),
+            Some(&Some(PluginBindingValue::Number(1.0)))
+        ),
+        other => panic!("unexpected: {other:?}"),
+    }
+    assert!(rx_both.try_recv().is_err());
+    assert!(rx_wild.try_recv().is_err());
+}
+
+#[test]
+fn trap_lazy_reinit_preserves_initial_dispatch_when_triggering_event_throws_script_error() {
+    let scheduler = PluginScheduler::new().unwrap();
+    let (tx, rx) = mpsc::channel();
+    let mut spec = PluginSpec::new(
+        "reinit_err",
+        r#"
+        const state = reactive({ base: 'ready', count: 0 });
+        defineCommand('ping', () => {}, 'Ping');
+        onEvent('trap_now', () => { while (true) {} });
+        onEvent('throw_js', () => { throw new Error('boom'); });
+        onEvent('ok', () => { state.count += 1; });
+        "#,
+    );
+    spec.fuel_limit = Some(5_000_000);
+    spec.epoch_deadline_ticks = Some(20);
+    spec.circuit_breaker_threshold = Some(3);
+    scheduler
+        .load_plugin(spec, move |_, resp| {
+            let _ = tx.send(resp);
+        })
+        .unwrap();
+
+    // Drain initial startup Update
+    assert!(matches!(
+        rx.recv_timeout(Duration::from_secs(5)).unwrap(),
+        ScriptResponse::Update { .. }
+    ));
+
+    // Trap VM so slot.vm = None
+    assert!(
+        scheduler
+            .send_event("reinit_err", &custom_event("trap_now", json!({})))
+            .unwrap()
+    );
+    assert!(matches!(
+        rx.recv_timeout(Duration::from_secs(5)).unwrap(),
+        ScriptResponse::Error {
+            circuit_open: false,
+            ..
+        }
+    ));
+
+    // Triggering event causes lazy reinit AND throws a non-corrupting ScriptError.
+    // initial_dispatch MUST still be delivered and subscribed_mask updated!
+    assert!(
+        scheduler
+            .send_event("reinit_err", &custom_event("throw_js", json!({})))
+            .unwrap()
+    );
+    match rx.recv_timeout(Duration::from_secs(5)).unwrap() {
+        ScriptResponse::Update { update, .. } => {
+            assert_eq!(
+                update.state_diff.get("base"),
+                Some(&Some(PluginBindingValue::String("ready".into())))
+            );
+            assert!(
+                update
+                    .commands
+                    .as_ref()
+                    .is_some_and(|cmds| cmds.iter().any(|c| c.id == "ping"))
+            );
+        }
+        other => panic!("expected reinit initial Update before ScriptError, got {other:?}"),
+    }
+    match rx.recv_timeout(Duration::from_secs(5)).unwrap() {
+        ScriptResponse::Error {
+            message,
+            circuit_open: false,
+        } => assert!(message.contains("boom"), "{message}"),
+        other => panic!("expected ScriptError after reinit Update, got {other:?}"),
+    }
+    assert!(
+        scheduler
+            .subscribed_events("reinit_err")
+            .is_some_and(|m| m.matches("ok"))
+    );
+
+    // VM stayed alive after ScriptError and handles the next healthy event without re-emitting init.
+    assert!(
+        scheduler
+            .send_event("reinit_err", &custom_event("ok", json!({})))
+            .unwrap()
+    );
+    match rx.recv_timeout(Duration::from_secs(5)).unwrap() {
+        ScriptResponse::Update { update, .. } => {
+            assert_eq!(
+                update.state_diff.get("count"),
+                Some(&Some(PluginBindingValue::Number(1.0)))
+            );
+            assert!(!update.state_diff.contains_key("base"));
+        }
+        other => panic!("expected Update on ok event, got {other:?}"),
+    }
+}
+
+#[test]
+fn reactive_computed_replacement_deletion_deep_mutations_and_validation() {
+    let mut vm = JsSandbox::new(
+        r#"
+        const state = reactive({
+            a: 1,
+            b: computed(() => state.a * 2),
+            c: computed(() => state.a + 10),
+            items: [{ id: 1, label: 'first', extra: 'drop-me' }, { id: 2, label: 'second' }],
+            reversed: false,
+            emptyMode: false,
+            bump: 0,
+        });
+        const ordered = computed(() => {
+            if (state.emptyMode) return [];
+            const rows = state.items.map((it) => ({ id: it.id, label: it.label }));
+            return state.reversed ? rows.slice().reverse() : rows;
+        });
+        exportBinding('ordered', ordered);
+
+        onEvent('replace_plain_with_computed', () => {
+            state.a = computed(() => 10);
+        });
+        onEvent('read_replaced', () => {
+            state.bump = state.a + state.b;
+        });
+        onEvent('replace_computed_with_plain', () => {
+            state.b = 99;
+        });
+        onEvent('mutate_a_after_b_replaced', () => {
+            state.bump += 1;
+        });
+        onEvent('delete_computed', () => {
+            delete state.c;
+        });
+        onEvent('delete_nested_field', () => {
+            delete state.items[0].extra;
+        });
+        onEvent('splice_and_assign_index', () => {
+            state.items.splice(0, 1);
+            state.items[0] = { id: 3, label: 'third' };
+        });
+        onEvent('reorder_list', () => {
+            state.reversed = !state.reversed;
+        });
+        onEvent('toggle_empty', () => {
+            state.emptyMode = !state.emptyMode;
+        });
+        "#,
+    )
+    .unwrap();
+
+    let init = vm.take_initial_dispatch().unwrap();
+    assert_eq!(
+        init.update.state_diff.get("b"),
+        Some(&Some(PluginBindingValue::Number(2.0)))
+    );
+    assert_eq!(
+        init.update.state_diff.get("c"),
+        Some(&Some(PluginBindingValue::Number(11.0)))
+    );
+
+    // 1. Replace plain property `a` with computed(() => 10); getter must evaluate, not stale target.a.
+    let u1 = vm
+        .event(&custom_event("replace_plain_with_computed", json!({})))
+        .unwrap();
+    assert_eq!(
+        u1.state_diff.get("a"),
+        Some(&Some(PluginBindingValue::Number(10.0)))
+    );
+    assert_eq!(
+        u1.state_diff.get("b"),
+        Some(&Some(PluginBindingValue::Number(20.0)))
+    );
+
+    let u1b = vm.event(&custom_event("read_replaced", json!({}))).unwrap();
+    assert_eq!(
+        u1b.state_diff.get("bump"),
+        Some(&Some(PluginBindingValue::Number(30.0)))
+    );
+
+    // 2. Replace computed `b` with plain value 99; exportedGetters must NOT resurrect 20 on later flushes.
+    let u2 = vm
+        .event(&custom_event("replace_computed_with_plain", json!({})))
+        .unwrap();
+    assert_eq!(
+        u2.state_diff.get("b"),
+        Some(&Some(PluginBindingValue::Number(99.0)))
+    );
+    let u2b = vm
+        .event(&custom_event("mutate_a_after_b_replaced", json!({})))
+        .unwrap();
+    assert!(!u2b.state_diff.contains_key("b"));
+
+    // 3. Delete computed `c`; must emit `None` (null) and never resurrect on later dispatches.
+    let u3 = vm
+        .event(&custom_event("delete_computed", json!({})))
+        .unwrap();
+    assert_eq!(u3.state_diff.get("c"), Some(&None));
+    let u3b = vm
+        .event(&custom_event("mutate_a_after_b_replaced", json!({})))
+        .unwrap();
+    assert!(!u3b.state_diff.contains_key("c"));
+
+    // 4. wrapNested deep object delete + list reorder.
+    let u4 = vm
+        .event(&custom_event("delete_nested_field", json!({})))
+        .unwrap();
+    assert_eq!(
+        u4.state_diff.get("items"),
+        Some(&Some(PluginBindingValue::List(vec![
+            BTreeMap::from([
+                ("id".into(), PluginScalar::Number(1.0)),
+                ("label".into(), PluginScalar::String("first".into())),
+            ]),
+            BTreeMap::from([
+                ("id".into(), PluginScalar::Number(2.0)),
+                ("label".into(), PluginScalar::String("second".into())),
+            ]),
+        ])))
+    );
+
+    let u5 = vm.event(&custom_event("reorder_list", json!({}))).unwrap();
+    assert_eq!(
+        u5.state_diff.get("ordered"),
+        Some(&Some(PluginBindingValue::List(vec![
+            BTreeMap::from([
+                ("id".into(), PluginScalar::Number(2.0)),
+                ("label".into(), PluginScalar::String("second".into())),
+            ]),
+            BTreeMap::from([
+                ("id".into(), PluginScalar::Number(1.0)),
+                ("label".into(), PluginScalar::String("first".into())),
+            ]),
+        ])))
+    );
+
+    // 5. Array splice + index assignment marks `items` dirty and updates `ordered`.
+    let u6 = vm
+        .event(&custom_event("splice_and_assign_index", json!({})))
+        .unwrap();
+    assert_eq!(
+        u6.state_diff.get("items"),
+        Some(&Some(PluginBindingValue::List(vec![BTreeMap::from([
+            ("id".into(), PluginScalar::Number(3.0)),
+            ("label".into(), PluginScalar::String("third".into())),
+        ])])))
+    );
+
+    // 6. Empty <-> non-empty list transitions on exportedGetters.
+    let u7 = vm.event(&custom_event("toggle_empty", json!({}))).unwrap();
+    assert_eq!(
+        u7.state_diff.get("ordered"),
+        Some(&Some(PluginBindingValue::List(Vec::new())))
+    );
+    // Repeated flush while empty must NOT emit spurious diff.
+    let u7b = vm
+        .event(&custom_event("mutate_a_after_b_replaced", json!({})))
+        .unwrap();
+    assert!(!u7b.state_diff.contains_key("ordered"));
+    let u8 = vm.event(&custom_event("toggle_empty", json!({}))).unwrap();
+    assert_eq!(
+        u8.state_diff.get("ordered"),
+        Some(&Some(PluginBindingValue::List(vec![BTreeMap::from([
+            ("id".into(), PluginScalar::Number(3.0)),
+            ("label".into(), PluginScalar::String("third".into())),
+        ])])))
+    );
+
+    // 7. ValidatedStateDiff rejects malformed types, oversized budgets, and invalid UTF-8.
+    assert!(
+        JsSandbox::new("const state = reactive({ bad: { nested: 1 } });").is_err(),
+        "nested map must be rejected by ValidatedStateDiff"
+    );
+    assert!(
+        JsSandbox::new("const state = reactive({ big: 'x'.repeat(3000) });").is_err(),
+        "oversized string must be rejected by ValidatedStateDiff"
+    );
+    assert!(
+        JsSandbox::new(
+            "const init = {}; for (let i = 0; i < 65; i++) init['k' + i] = i; const state = reactive(init);"
+        )
+        .is_err(),
+        "exceeding MAX_PLUGIN_BINDINGS must be rejected"
+    );
+    assert!(
+        JsSandbox::new(r#"__nana_native.set_diff('{"bad": "\ud800"}');"#).is_err(),
+        "invalid UTF-8 lone surrogate in state_diff must be rejected"
     );
 }

@@ -2,8 +2,8 @@
 
 `quickjs-ng.wasm` is a capability-free WebAssembly reactor build of [QuickJS-NG](https://github.com/quickjs-ng/quickjs) (sourced from `rquickjs-sys 0.15.0`) paired with the thin host ABI shim [`qjs_host.c`](qjs_host.c).
 
-- **Wasm SHA-256**: `abe366a9860f0d1a864039d4647b5daf7e4d581f9cc0d4f1381033840183e0c8`
-- **Size**: `713993` bytes
+- **Wasm SHA-256**: `563bb5816bb219471da361391dd52da8aed1acce19e1d157ecb06775e13308de`
+- **Size**: `713860` bytes
 - **Imports**: `1` (`nanatype::host_data_query(req_ptr, req_len, out_ptr, out_cap) -> i32`, pure read-only declared data lookup; all WASI OS-tail syscall wrappers remain 0-authority stubs in `qjs_host.c` with no filesystem, network, clock, or process authority)
 - **Exports**: includes `qjs_clear_outputs()` to immediately release `g_diff_cstr`/`g_meta_cstr`/`g_err_cstr`/`g_canvas_val` after the host reads them
 - **Baseline Linear Memory**: `18` Wasm pages (`1.125 MiB`)
