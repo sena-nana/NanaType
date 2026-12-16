@@ -98,34 +98,16 @@ fn sheet_row(lead: AnyView, lead_w: f32, meaning: String) -> AnyView {
 pub fn cheat_sheet(ui: Ui) -> AnyView {
     let look = super::super::rich::MentionLook::for_ui(ui.chrome_untracked()).markers;
     let t = |k: &str| ui.now_t(k);
-    let markers: Vec<AnyView> = [
-        (ChipKind::Wait, ti::CLOCK, "/wait 500", "cheat-wait"),
-        (ChipKind::Continue, ti::PLAYER_PLAY, "/pause", "cheat-pause"),
-        (ChipKind::Page, ti::PAGE_BREAK, "/page", "cheat-page"),
-        (
-            ChipKind::Expression,
-            ti::MOOD_SMILE,
-            "/expr …",
-            "cheat-expr",
-        ),
-        (ChipKind::Sound, ti::MUSIC, "/se …", "cheat-se"),
-        (
-            ChipKind::Picture,
-            ti::STICKER,
-            "[sticker=…]",
-            "cheat-sticker",
-        ),
-        (ChipKind::Mention, ti::AT, "@…", "cheat-at"),
-    ]
-    .into_iter()
-    .map(|(kind, icon, markup, key)| {
-        sheet_row(
-            marker_chip(&look, kind, icon, markup),
-            SHEET_MARKERS_W,
-            t(key),
-        )
-    })
-    .collect();
+    let markers: Vec<AnyView> = super::catalog::CHEAT_MARKERS
+        .into_iter()
+        .map(|spec| {
+            sheet_row(
+                marker_chip(&look, spec.kind, spec.icon, spec.markup),
+                SHEET_MARKERS_W,
+                t(spec.meaning_key),
+            )
+        })
+        .collect();
     // The keys as bound in Settings › Hotkeys; unbound ones are left out.
     let input = ui.settings.with_untracked(|s| s.hotkeys.input.clone());
     let bound = |k: InputKey| k.get(&input).map(|h| h.label(super::super::META_LABEL));

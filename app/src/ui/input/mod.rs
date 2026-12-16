@@ -21,16 +21,16 @@ use nana_ui_core::{
 };
 use nanatype_core::Cmd;
 use nanatype_model::{
-    AssetRef, Atom, AtomKind, Continuous, ContinuousKind, Emphasis, EntranceKind, Inline, Marker,
-    Pace, Rgba8, Shadow, Size, Stroke,
+    AssetRef, Atom, AtomKind, Continuous, Emphasis, Inline, Marker, Rgba8, Shadow, Size, Stroke,
 };
-use nanatype_settings::{InputKey, InputMode, Settings};
+use nanatype_settings::{InputKey, InputMode};
 
 use super::rich::{ChipKind, MarkerLook};
 use super::{I18N, Ui, c};
 use crate::msg::{ChatMsg, EditorMsg, FileTarget, Msg, Tool};
 use crate::ui::kit::{self, Tone, Type, gap, icon, inset};
 
+pub mod catalog;
 mod cheat_sheet;
 mod close_dialog;
 pub mod completion;
@@ -38,22 +38,22 @@ mod controls;
 pub mod onboarding;
 mod panels;
 pub(in crate::ui) mod popup;
-mod preview_stage;
 mod quick_settings;
 mod script;
 mod stickers;
 mod toolbar;
 mod top_bar;
+mod window;
 mod workspace;
 
 pub use crate::ui::editor_view::marker_label;
 use crate::ui::editor_view::{self, EditorEvent};
 
 pub use self::cheat_sheet::cheat_sheet;
-pub use self::preview_stage::input_window;
+pub use self::window::input_window;
 
 use self::panels::{PICTURE_SWATCH, caption, image_button};
-use self::preview_stage::status_content;
+use self::window::status_content;
 
 fn act(tool: Tool) -> Msg {
     Msg::Editor(EditorMsg::Tool(tool))
@@ -81,6 +81,7 @@ pub fn editor_context_menu(
     y: f32,
     enabled: [bool; 6],
 ) -> nana_ui::runtime::ContextMenu {
+    let chrome = ui.chrome_stage();
     use nana_ui::runtime::{ContextMenu, ContextMenuItem, TextEditAction};
     let labels = [
         "edit-undo",
@@ -100,7 +101,7 @@ pub fn editor_context_menu(
             .into_iter()
             .enumerate()
             .map(|(i, action)| {
-                ContextMenuItem::new(action.key(), ui.now_t(labels[i]))
+                ContextMenuItem::new(action.key(), chrome.now_t(labels[i]))
                     .hint(hints[i])
                     .disabled(!enabled[i])
             }),
@@ -115,14 +116,15 @@ pub fn sync_composing(
     cx: &nana_ui::runtime::AppContext,
     doc: nana_ui::runtime::DocumentId,
 ) {
+    let editor = ui.editor_stage();
     let composing = cx.editor_composing(doc);
     if composing {
         ui.input
             .draft_fence
             .with_untracked(|f| f.set_composing(true));
     }
-    if ui.composing.get_untracked() != composing {
-        ui.composing.set(composing);
+    if editor.composing.get_untracked() != composing {
+        editor.composing.set(composing);
     }
 }
 

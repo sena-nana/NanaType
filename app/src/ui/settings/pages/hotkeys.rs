@@ -277,7 +277,7 @@ pub(super) fn hotkey_control(ui: Ui, action: Shortcut) -> AnyView {
         )
         .visible(bound)
         .on_cx(move |_, _: &Activate, cx| {
-            cx.dispatch_program_all(edit(move |s| action.set(s, None)))
+            cx.dispatch_program_all(Msg::Settings(SettingsMsg::ClearHotkey(action)))
         }),
         widget(
             IconButton::new(ti::ARROW_BACK_UP, ui.now_t("hotkeys-reset"))
@@ -286,8 +286,7 @@ pub(super) fn hotkey_control(ui: Ui, action: Shortcut) -> AnyView {
         )
         .visible(changed)
         .on_cx(move |_, _: &Activate, cx| {
-            let default = default.clone();
-            cx.dispatch_program_all(edit(move |s| action.bind(s, default)))
+            cx.dispatch_program_all(Msg::Settings(SettingsMsg::ResetHotkey(action)))
         }),
     ))
     .into_any()

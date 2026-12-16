@@ -23,15 +23,15 @@ pub fn audit(
         ("large-font", [300.0, 240.0], [300.0, 560.0], Some(48.0)),
     ] {
         let mut settings = (*ui.settings.get_untracked()).clone();
+        settings.overlays.display.size = Some(display);
+        settings.overlays.history.size = Some(history_size);
         let p = SkinPersonalization {
             display: SurfacePersonalization {
-                size: Some(display),
                 text_size: font,
                 line_height: font.map(|_| 1.8),
                 ..Default::default()
             },
             history: SurfacePersonalization {
-                size: Some(history_size),
                 text_size: font,
                 line_height: font.map(|_| 1.8),
                 ..Default::default()

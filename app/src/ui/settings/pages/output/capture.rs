@@ -97,10 +97,9 @@ pub(super) fn source_select(ui: Ui, id: OverlayId) -> AnyView {
                 .map(|o| o.obs_source.clone())
                 .unwrap_or_default()
         },
-        move |s, v| {
-            if let Some(o) = id.output_mut(s) {
-                o.obs_source = v.to_owned();
-            }
+        move |v| SettingsMsg::SetOutputObsSource {
+            target: id.clone(),
+            source: v.to_owned(),
         },
     )
 }

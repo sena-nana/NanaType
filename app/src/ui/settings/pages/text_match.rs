@@ -8,7 +8,7 @@ pub(super) fn text_match(ui: Ui) -> AnyView {
     toggled_section(
         ui,
         "text-match",
-        toggle_row!(ui, "text-match-alert", text_match.alert),
+        toggle_row!(ui, "text-match-alert", text_match.alert, SettingsMsg::SetTextMatchAlert),
         |s| s.text_match.alert,
         vec![
             row(
@@ -23,16 +23,19 @@ pub(super) fn text_match(ui: Ui) -> AnyView {
 }
 
 pub(super) fn skip_symbols_row(ui: Ui) -> Row {
-    toggle_row!(ui, "text-match-skip-symbols", text_match.skip_symbols)
+    toggle_row!(
+        ui,
+        "text-match-skip-symbols",
+        text_match.skip_symbols,
+        SettingsMsg::SetTextMatchSkipSymbols
+    )
 }
 
 /// A field that adds what is typed (several words at once, separated by
 /// commas or pasted one per line) when Enter or the button is pressed.
 fn add_field(ui: Ui) -> AnyView {
     term_add_field(ui, "text-match-add-placeholder", 4096, true, |text| {
-        edit(move |s| {
-            s.text_match.add_words(split_terms(&text));
-        })
+        Msg::Settings(SettingsMsg::AddAlertWords(text))
     })
 }
 
@@ -51,8 +54,8 @@ fn words(ui: Ui) -> Row {
             }
             widget(Stack::column(0.0).gap_step(gap::step::CONTROL))
                 .children((
-                    dismissible_term_chips(ui, list, Some(SHOWN_WORDS), |s, gone| {
-                        s.text_match.alert_words.retain(|w| w != gone);
+                    dismissible_term_chips(ui, &list, Some(SHOWN_WORDS), |gone| {
+                        SettingsMsg::RemoveAlertWord(gone)
                     }),
                     widget(
                         Stack::row(0.0)
@@ -79,7 +82,7 @@ fn words(ui: Ui) -> Row {
                                 .on(move |_: &Activate| armed.set(true))
                                 .into_any()
                             },
-                            || edit(|s| s.text_match.alert_words.clear()),
+                            || Msg::Settings(SettingsMsg::ClearAlertWords),
                         ),
                     )),
                 ))

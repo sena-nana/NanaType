@@ -19,8 +19,8 @@ use super::preview_session::{change, draft};
 use super::{Draft, Pane, default_size};
 use crate::msg::{FontImportFor, Msg, SkinMsg};
 use crate::ui::Ui;
-use crate::ui::kit::{self, gap};
-use crate::ui::settings::controls::{hint, section};
+use crate::ui::kit::{self, gap, hint};
+use crate::ui::settings::controls::section;
 
 /// The body size (px) and line height (× size) the profile accepts.
 const SIZE_RANGE: (f64, f64) = (8.0, 200.0);
@@ -53,14 +53,6 @@ fn unless_default(value: f32, default: f32) -> String {
     }
 }
 
-/// A control at the one width every narrow row's control takes.
-fn dense_width(l: &mut nana_ui_core::LayoutStyle) {
-    l.width = Some(LengthSpec::Px(kit::field::DENSE));
-    l.max_width = Some(LengthSpec::Percent(100.0));
-    l.min_width = Some(LengthSpec::Px(0.0));
-    l.flex_shrink = Some(0.0);
-}
-
 /// A small icon action labelled, and tooltipped, by `key`.
 pub(super) fn action(ui: Ui, icon: Icon, key: &str) -> IconButton {
     kit::icon_button_small(icon, ui.now_t(key), true)
@@ -91,7 +83,7 @@ fn size_field(ui: Ui, id: &str, history: bool, default: f32) -> AnyView {
         .step(1.0)
         .label(ui.now_t("skin-edit-size"))
         .size(ControlSize::Small);
-    dense_width(Arc::make_mut(&mut input.style.layout));
+    kit::dense_width(Arc::make_mut(&mut input.style.layout));
     kit::dense_row(
         ui.now_t("skin-edit-size"),
         widget(input)
@@ -169,7 +161,7 @@ fn resolution_field(ui: Ui, id: &str, history: bool, default: [f32; 2]) -> AnyVi
         .width_label(ui.now_t("skin-edit-width"))
         .height_label(ui.now_t("skin-edit-height"))
         .presets_label(ui.now_t("skin-edit-size-presets"));
-    dense_width(Arc::make_mut(&mut field.style.layout));
+    kit::dense_width(Arc::make_mut(&mut field.style.layout));
     kit::dense_row(
         ui.now_t("skin-edit-resolution"),
         widget(field)
@@ -246,7 +238,7 @@ fn line_slider(ui: Ui, id: &str, history: bool, default: f32) -> AnyView {
             .unwrap_or(f64::from(default))
             .clamp(min, max)
     };
-    let mut range = crate::ui::settings::controls::compact_thumb(
+    let mut range = kit::compact_range(
         RangeField::new(value(), min, max, LINE_STEP)
             .value_thumb(true)
             .markers(line_marks(skin_value))
@@ -301,7 +293,7 @@ fn color_field(ui: Ui, id: &str, history: bool, default: Rgba8) -> AnyView {
     // The colour field fills what holds it, so its width is the box's.
     kit::dense_row(
         ui.now_t("skin-edit-color"),
-        widget(Stack::row(0.0).with_layout(dense_width)).children(
+        widget(Stack::row(0.0).with_layout(kit::dense_width)).children(
             kit::color_field(rgba(), Some(ui.now_t("skin-edit-color")), rgba)
                 .key(surface_key("skin-edit-color", history))
                 .on(move |e: &ColorChanged| {
@@ -355,7 +347,7 @@ fn font_select(ui: Ui, id: &str, history: bool) -> AnyView {
     let mut select = Select::new(Some(String::new()))
         .label(ui.now_t("skin-edit-font"))
         .size(ControlSize::Small);
-    dense_width(Arc::make_mut(&mut select.style.layout));
+    kit::dense_width(Arc::make_mut(&mut select.style.layout));
     let search = kit::search_input(query)
         .placeholder(ui.now_t("font-search"))
         .accessible_name(ui.now_t("font-search"))
@@ -446,11 +438,7 @@ fn part_fields(ui: Ui, id: &str) -> AnyView {
     let read_id = id.to_owned();
     let write_id = id.to_owned();
     let shown = move || draft(ui, &read_id).name_visible != Some(false);
-    // A small control's height, like the fields above. Set on the field:
-    // `Switch::size` also writes a control inset, which a switch with no
-    // label spends from its track.
-    let mut switch = Switch::new("", shown());
-    switch.size = ControlSize::Small;
+    let switch = kit::compact_switch(shown());
     widget(
         Stack::column(0.0)
             .gap_step(gap::step::TIGHT)
@@ -507,7 +495,7 @@ fn part_scale_slider(
     let write_id = id.to_owned();
     let (min, max, step) = nanatype_settings::SKIN_PART_SCALE;
     let value = move || f64::from(get(&draft(ui, &read_id)).unwrap_or(1.0)).clamp(min, max);
-    let mut range = crate::ui::settings::controls::compact_thumb(
+    let mut range = kit::compact_range(
         RangeField::new(value(), min, max, step)
             .value_thumb(true)
             .markers(vec![RangeMarker::new(1.0, "")])

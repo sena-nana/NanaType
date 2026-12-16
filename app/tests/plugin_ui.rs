@@ -84,6 +84,7 @@ fn js_canvas_is_host_rendered_updates_on_events_and_unmounts_cleanly() {
         is_vertical: signal(false),
         dialogue_source: nanatype::ui::dialogue::Source::Display,
         script_package: Some("example.counter".into()),
+        force_universal: false,
     };
     let mut session = common::session()
         .themed(false)
@@ -234,6 +235,7 @@ fn same_shape_updates_keep_the_widgets_and_new_shapes_rebuild() {
         is_vertical: signal(false),
         dialogue_source: nanatype::ui::dialogue::Source::Display,
         script_package: Some("example.panel".into()),
+        force_universal: false,
     };
     let mut session = common::session()
         .themed(false)
@@ -437,6 +439,7 @@ fn clicking_plugin_badge_dispatches_plugin_command() {
         is_vertical: signal(false),
         dialogue_source: nanatype::ui::dialogue::Source::Display,
         script_package: Some("example.counter".into()),
+        force_universal: false,
     };
     let mut session = common::session()
         .themed(false)
@@ -497,7 +500,7 @@ fn use_data_synchronously_queries_text_json_and_nthz_via_host_data_query() {
     .unwrap();
     std::fs::write(
         pkg.join("package.toml"),
-        "format=1\nschema=4\nid='example.multidata'\nversion='1.0.0'\n\
+        "format=1\nschema=5\nid='example.multidata'\nversion='1.0.0'\n\
          capabilities=['resources','template','script']\n\
          [script]\nreads=['lines','items','strokes']\n\
          [data.lines]\npath='data/lines.txt'\nformat='text'\nformat_version=1\nsource='test'\nlicense='MIT'\n\
@@ -541,5 +544,155 @@ const state = reactive({
     assert_eq!(
         init.update.state_diff.get("hasStrokes"),
         Some(&Some(PluginBindingValue::Bool(true)))
+    );
+}
+
+#[test]
+fn cross_package_dotted_plugin_bindings_and_v_for_update_reactively() {
+    let mut vm = JsSandbox::new(
+        r#"
+        const state = reactive({
+            title: 'Initial',
+            items: [{ id: 'a', label: 'Alpha' }, { id: 'b', label: 'Beta' }],
+        });
+        onEvent('advance', () => {
+            state.title = 'Updated';
+            state.items = [{ id: 'b', label: 'Beta*' }, { id: 'c', label: 'Gamma' }];
+        });
+        "#,
+    )
+    .unwrap();
+    let compiled = compile_sfc_with_policy(
+        "templates/consumer.vue",
+        r#"
+<template>
+  <NanaPanel id="root">
+    <Col gap="4">
+      <Text id="hdr" role="body">{{ plugin.com.example.counter.title }}</Text>
+      <Row v-for="item in plugin.com.example.counter.items" :key="item.id">
+        <Text role="caption">{{ item.label }}</Text>
+      </Row>
+    </Col>
+  </NanaPanel>
+</template>
+"#,
+        ScriptPolicy::AllowRuntime,
+    )
+    .unwrap();
+    let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+    let skin = registry.load("nanatype.halo").unwrap().skin;
+    let root = Ui::new(Arc::new(Default::default()), skin, Locale::EnUs);
+    apply_update(root, "com.example.counter", vm.take_initial_dispatch().unwrap().update);
+
+    let input = SceneInput {
+        stage: *root,
+        skin: root.skin.get(),
+        template: Arc::new(compiled.spec),
+        params: Arc::new(BTreeMap::new()),
+        urls: root.asset_urls.get(),
+        media: root.media_scene,
+        lyrics: root.lyrics_scene,
+        display: root.display,
+        history: root.history,
+        size: signal([320.0, 180.0]),
+        single_line: signal(false),
+        is_vertical: signal(false),
+        dialogue_source: nanatype::ui::dialogue::Source::Display,
+        script_package: Some("com.example.consumer".into()),
+        force_universal: false,
+    };
+    let mut session = common::session()
+        .themed(false)
+        .mount(320, 180, move || render_scene(input.clone()));
+    common::settle(&mut session);
+
+    let labels: Vec<String> = session
+        .accessibility_dump()
+        .into_iter()
+        .filter_map(|n| n.label)
+        .collect();
+    assert!(labels.iter().any(|l| l == "Initial"), "{labels:?}");
+    assert!(labels.iter().any(|l| l == "Alpha"), "{labels:?}");
+    assert!(labels.iter().any(|l| l == "Beta"), "{labels:?}");
+
+    let update = vm
+        .event(&HostEvent::Custom {
+            event_type: "advance".into(),
+            fields: Default::default(),
+        })
+        .unwrap();
+    apply_update(root, "com.example.counter", update);
+    common::settle(&mut session);
+
+    let labels_after: Vec<String> = session
+        .accessibility_dump()
+        .into_iter()
+        .filter_map(|n| n.label)
+        .collect();
+    assert!(labels_after.iter().any(|l| l == "Updated"), "{labels_after:?}");
+    assert!(labels_after.iter().any(|l| l == "Beta*"), "{labels_after:?}");
+    assert!(labels_after.iter().any(|l| l == "Gamma"), "{labels_after:?}");
+    assert!(!labels_after.iter().any(|l| l == "Initial"), "{labels_after:?}");
+    assert!(!labels_after.iter().any(|l| l == "Alpha"), "{labels_after:?}");
+}
+
+#[test]
+fn skin_plus_script_override_resolves_script_package_for_and_renders() {
+    let dir = tempfile::tempdir().unwrap();
+    let pkg = dir.path().join("com.example.hybridskin");
+    std::fs::create_dir_all(pkg.join("templates")).unwrap();
+    std::fs::write(
+        pkg.join("package.toml"),
+        "format=1\nschema=5\nid='com.example.hybridskin'\nversion='1.0.0'\n\
+         capabilities=['skin','script']\n",
+    )
+    .unwrap();
+    std::fs::write(
+        pkg.join("skin.toml"),
+        "[chrome]\naccent='#0876d0'\n\n[skin.kit]\nversion=1\nimport=['nana_panel']\n",
+    )
+    .unwrap();
+    std::fs::write(
+        pkg.join("templates/custom_dialogue.vue"),
+        r#"<script setup>
+defineMeta({ overrides: "nanatype.dialogue" });
+const state = reactive({ badge: "HYBRID_OK" });
+</script>
+<template>
+  <NanaPanel id="hybrid">
+    <Text id="badge" role="body">{{ state.badge }}</Text>
+  </NanaPanel>
+</template>
+"#,
+    )
+    .unwrap();
+
+    let registry = nanatype_theme::SkinRegistry::new(Some(dir.path().into()), "1.0.0");
+    let skin = registry.load("com.example.hybridskin").unwrap().skin;
+    let root = Ui::new(Arc::new(Default::default()), skin.clone(), Locale::EnUs);
+    assert_eq!(
+        root.scene_stage()
+            .script_package_for(&skin, nanatype_theme::TEMPLATE_DIALOGUE),
+        Some("com.example.hybridskin".to_owned())
+    );
+
+    let reviewed = nanatype::plugins::review(&registry, "com.example.hybridskin").unwrap();
+    let mut vm = JsSandbox::new(&reviewed.source).unwrap();
+    apply_update(
+        root,
+        "com.example.hybridskin",
+        vm.take_initial_dispatch().unwrap().update,
+    );
+
+    let mut session = common::session()
+        .themed(false)
+        .mount(480, 180, move || nanatype::ui::scene::display_window(root));
+    common::settle(&mut session);
+    assert!(
+        session
+            .accessibility_dump()
+            .iter()
+            .any(|n| n.label.as_deref() == Some("HYBRID_OK")),
+        "skin+script override display_window should bind state from owning script package"
     );
 }

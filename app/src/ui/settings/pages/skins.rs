@@ -122,7 +122,12 @@ pub(super) fn skins(ui: Ui) -> AnyView {
         section(
             ui,
             "",
-            vec![toggle_row!(ui, "skins-single-line", skin.single_line)],
+            vec![toggle_row!(
+                ui,
+                "skins-single-line",
+                skin.single_line,
+                SettingsMsg::SetSkinSingleLine
+            )],
         ),
         section_with(
             ui,
@@ -137,7 +142,7 @@ pub(super) fn skins(ui: Ui) -> AnyView {
                             ui,
                             |sk| sk.dialogue.nameplate.color,
                             |s| s.skin.overrides.name_color,
-                            |s, v| s.skin.overrides.name_color = v,
+                            SettingsMsg::SetSkinOverrideNameColor,
                         ),
                     ),
                     None,
@@ -151,7 +156,7 @@ pub(super) fn skins(ui: Ui) -> AnyView {
                             ui,
                             |sk| sk.dialogue.box_.color,
                             |s| s.skin.overrides.box_color,
-                            |s, v| s.skin.overrides.box_color = v,
+                            SettingsMsg::SetSkinOverrideBoxColor,
                         ),
                     ),
                     None,
@@ -165,7 +170,7 @@ pub(super) fn skins(ui: Ui) -> AnyView {
                             ui,
                             |sk| sk.chrome.accent,
                             |s| s.skin.overrides.accent,
-                            |s, v| s.skin.overrides.accent = v,
+                            SettingsMsg::SetSkinOverrideAccent,
                         ),
                     ),
                     None,
@@ -187,7 +192,7 @@ pub(super) fn skins(ui: Ui) -> AnyView {
                                 ],
                             ),
                             |s| s.skin.overrides.overflow.map_or("skin", |o| o.key()).into(),
-                            |s, v| s.skin.overrides.overflow = Overflow::from_key(v),
+                            |v| SettingsMsg::SetSkinOverrideOverflow(Overflow::from_key(v)),
                         ),
                     ),
                     move || ui.settings.with(|s| !s.skin.single_line),
@@ -202,9 +207,10 @@ pub(super) fn skins(ui: Ui) -> AnyView {
                             (0.0, 10.0, 0.5),
                             "s",
                             |s| f64::from(s.skin.overrides.overflow_auto_ms.unwrap_or(0)) / 1000.0,
-                            |s, v| {
-                                s.skin.overrides.overflow_auto_ms =
-                                    (v > 0.0).then_some((v * 1000.0) as u32)
+                            |v| {
+                                SettingsMsg::SetSkinOverrideOverflowAutoMs(
+                                    (v > 0.0).then_some((v * 1000.0) as u32),
+                                )
                             },
                         ),
                     ),
@@ -215,7 +221,7 @@ pub(super) fn skins(ui: Ui) -> AnyView {
                     crate::ui::kit::line(
                         (),
                         button(ui, "skins-override-reset", || {
-                            edit(|s| s.skin.overrides = Default::default())
+                            Msg::Settings(SettingsMsg::ResetSkinOverrides)
                         }),
                     ),
                     None,
@@ -230,8 +236,13 @@ pub(super) fn skins_advanced(ui: Ui) -> AnyView {
         ui,
         "skins-interface",
         vec![
-            toggle_row!(ui, "skins-advanced-effects", skin.advanced_effects),
-            toggle_row!(ui, "skins-motion", skin.motion),
+            toggle_row!(
+                ui,
+                "skins-advanced-effects",
+                skin.advanced_effects,
+                SettingsMsg::SetSkinAdvancedEffects
+            ),
+            toggle_row!(ui, "skins-motion", skin.motion, SettingsMsg::SetSkinMotion),
             row(
                 ui,
                 "skins-frame-rate",
@@ -243,16 +254,22 @@ pub(super) fn skins_advanced(ui: Ui) -> AnyView {
                         &[("30", "skins-frame-rate-30"), ("60", "skins-frame-rate-60")],
                     ),
                     |s| s.skin.frame_rate.to_string(),
-                    |s, v| {
-                        if let Ok(fps) = v.parse::<u32>()
-                            && nanatype_settings::SKIN_FRAME_RATES.contains(&fps)
-                        {
-                            s.skin.frame_rate = fps;
-                        }
+                    |v| {
+                        SettingsMsg::SetSkinFrameRate(
+                            v.parse::<u32>()
+                                .ok()
+                                .filter(|fps| nanatype_settings::SKIN_FRAME_RATES.contains(fps))
+                                .unwrap_or(60),
+                        )
                     },
                 ),
             ),
-            toggle_row!(ui, "skins-hot-reload", skin.hot_reload),
+            toggle_row!(
+                ui,
+                "skins-hot-reload",
+                skin.hot_reload,
+                SettingsMsg::SetSkinHotReload
+            ),
         ],
     )
 }
@@ -324,7 +341,7 @@ pub(super) fn apply_button(
             return;
         }
         let id = id.clone();
-        cx.dispatch_program_all(edit(move |s| s.skin.id = id));
+        cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetSkin(id)));
     })
     .into_any()
 }

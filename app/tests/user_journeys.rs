@@ -102,8 +102,8 @@ impl Fixture {
     fn apply_edits(&mut self) {
         let mut settings = (*self.ui.settings.get_untracked()).clone();
         for message in self.messages() {
-            if let Msg::Edit(edit) = message {
-                edit(&mut settings);
+            if let Msg::Settings(smsg) = message {
+                let _ = nanatype::app::mutate_settings(&mut settings, smsg);
             }
         }
         self.ui.settings.set(Arc::new(settings));

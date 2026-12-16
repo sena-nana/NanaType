@@ -32,12 +32,12 @@ pub(super) fn history(ui: Ui) -> AnyView {
                             HistoryDirection::TopToBottom => "top".into(),
                             HistoryDirection::BottomToTop => "bottom".into(),
                         },
-                        |s, v| {
-                            s.history.direction = if v == "bottom" {
+                        |v| {
+                            SettingsMsg::SetHistoryDirection(if v == "bottom" {
                                 HistoryDirection::BottomToTop
                             } else {
                                 HistoryDirection::TopToBottom
-                            }
+                            })
                         },
                     ),
                 ),
@@ -49,7 +49,7 @@ pub(super) fn history(ui: Ui) -> AnyView {
                         ui,
                         (1.0, 200.0),
                         |s| f64::from(s.history.visible_items),
-                        |s, v| s.history.visible_items = v as u32,
+                        |v| SettingsMsg::SetHistoryVisibleItems(v as u32),
                     ),
                 ),
                 row(
@@ -60,7 +60,7 @@ pub(super) fn history(ui: Ui) -> AnyView {
                         ui,
                         (1.0, 5000.0),
                         |s| f64::from(s.history.max_items),
-                        |s, v| s.history.max_items = v as u32,
+                        |v| SettingsMsg::SetHistoryMaxItems(v as u32),
                     ),
                 ),
                 row(
@@ -72,12 +72,27 @@ pub(super) fn history(ui: Ui) -> AnyView {
                         (0.0, 300.0, 5.0),
                         "s",
                         |s| f64::from(s.history.fade_after_s.unwrap_or(0)),
-                        |s, v| s.history.fade_after_s = (v > 0.0).then_some(v as u32),
+                        |v| SettingsMsg::SetHistoryFadeAfterS((v > 0.0).then_some(v as u32)),
                     ),
                 ),
-                toggle_row!(ui, "history-avatar", history.show_avatar),
-                toggle_row!(ui, "history-name", history.show_name),
-                toggle_row!(ui, "history-time", history.show_time),
+                toggle_row!(
+                    ui,
+                    "history-avatar",
+                    history.show_avatar,
+                    SettingsMsg::SetHistoryAvatar
+                ),
+                toggle_row!(
+                    ui,
+                    "history-name",
+                    history.show_name,
+                    SettingsMsg::SetHistoryName
+                ),
+                toggle_row!(
+                    ui,
+                    "history-time",
+                    history.show_time,
+                    SettingsMsg::SetHistoryTime
+                ),
                 row(
                     ui,
                     "history-session",
@@ -99,7 +114,12 @@ pub(super) fn history(ui: Ui) -> AnyView {
             "history-chat",
             vec![
                 (
-                    toggle_row!(ui, "history-chat-separate", history.chat.separate),
+                    toggle_row!(
+                        ui,
+                        "history-chat-separate",
+                        history.chat.separate,
+                        SettingsMsg::SetHistoryChatSeparate
+                    ),
                     None,
                 ),
                 (
@@ -110,7 +130,7 @@ pub(super) fn history(ui: Ui) -> AnyView {
                         chat_filter_chips(
                             ui,
                             |s| &s.history.chat.filter,
-                            |s| &mut s.history.chat.filter,
+                            crate::msg::ChatFilterTarget::History,
                         ),
                     ),
                     None,
@@ -125,9 +145,7 @@ pub(super) fn history(ui: Ui) -> AnyView {
                             (0.0, 10000.0),
                             "unit-yuan",
                             |s| f64::from(s.history.chat.filter.min_gift_coin) / 1000.0,
-                            |s, v| {
-                                s.history.chat.filter.min_gift_coin = (v * 1000.0).round() as u32
-                            },
+                            |v| SettingsMsg::SetHistoryChatMinGiftCoin((v * 1000.0).round() as u32),
                         ),
                     ),
                     None,
@@ -149,7 +167,12 @@ pub(super) fn history(ui: Ui) -> AnyView {
                     move || ui.settings.with(|s| s.history.chat.separate),
                 ),
                 (
-                    toggle_row!(ui, "history-show-quote", history.show_quote),
+                    toggle_row!(
+                        ui,
+                        "history-show-quote",
+                        history.show_quote,
+                        SettingsMsg::SetHistoryShowQuote
+                    ),
                     None,
                 ),
             ],
@@ -167,7 +190,8 @@ fn archive_settings(ui: Ui) -> AnyView {
         vec![toggle_row!(
             ui,
             "history-archive-enabled",
-            history.archive.enabled
+            history.archive.enabled,
+            SettingsMsg::SetHistoryArchiveEnabled
         )],
     )
 }
@@ -198,12 +222,12 @@ pub(super) fn history_advanced(ui: Ui) -> AnyView {
                             HistorySync::Reveal => "reveal".into(),
                             HistorySync::OnComplete => "complete".into(),
                         },
-                        |s, v| {
-                            s.history.sync = match v {
+                        |v| {
+                            SettingsMsg::SetHistorySync(match v {
                                 "submit" => HistorySync::OnSubmit,
                                 "complete" => HistorySync::OnComplete,
                                 _ => HistorySync::Reveal,
-                            }
+                            })
                         },
                     ),
                 ),
@@ -229,12 +253,12 @@ pub(super) fn history_advanced(ui: Ui) -> AnyView {
                             HideLatest::Always => "always".into(),
                             HideLatest::Never => "never".into(),
                         },
-                        |s, v| {
-                            s.history.hide_latest = match v {
+                        |v| {
+                            SettingsMsg::SetHistoryHideLatest(match v {
                                 "always" => HideLatest::Always,
                                 "never" => HideLatest::Never,
                                 _ => HideLatest::Skin,
-                            }
+                            })
                         },
                     ),
                 ),
@@ -246,7 +270,8 @@ pub(super) fn history_advanced(ui: Ui) -> AnyView {
                 vec![toggle_row!(
                     ui,
                     "history-archive-chat",
-                    history.archive.chat
+                    history.archive.chat,
+                    SettingsMsg::SetHistoryArchiveChat
                 )],
             ),
             (
@@ -259,7 +284,7 @@ pub(super) fn history_advanced(ui: Ui) -> AnyView {
                         (0.0, 3650.0),
                         "unit-days",
                         |s| f64::from(s.history.archive.keep_days),
-                        |s, v| s.history.archive.keep_days = v as u32,
+                        |v| SettingsMsg::SetHistoryArchiveKeepDays(v as u32),
                     ),
                 ),
                 None,

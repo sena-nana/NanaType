@@ -197,7 +197,12 @@ fn local(ui: Ui) -> Vec<Row> {
             Some("about-logs-hint"),
             controls(vec![folder("about-data", data), folder("about-logs", logs)]),
         ),
-        toggle_row!(ui, "about-verbose-logs", diagnostics.verbose),
+        toggle_row!(
+            ui,
+            "about-verbose-logs",
+            diagnostics.verbose,
+            SettingsMsg::SetDiagnosticsVerbose
+        ),
         row(
             ui,
             "about-diagnostics",

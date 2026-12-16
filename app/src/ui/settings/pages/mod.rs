@@ -1,15 +1,15 @@
 //! The settings pages, one module per page; [`page`] picks one.
 
 /// A [`row`] with a [`switch`] bound to the `bool` at `$field` of the
-/// settings (`toggle_row!(ui, "history-name", history.show_name)`). Its hint
+/// settings (`toggle_row!(ui, "history-name", history.show_name, SettingsMsg::SetHistoryName)`). Its hint
 /// is the `{key}-hint` message, when there is one.
 macro_rules! toggle_row {
-    ($ui:expr, $key:literal, $($field:ident).+) => {
+    ($ui:expr, $key:literal, $($field:ident).+, $msg:expr) => {
         row(
             $ui,
             $key,
             hint_key($key).as_deref(),
-            switch($ui, |s| s.$($field).+, |s, v| s.$($field).+ = v),
+            switch($ui, |s| s.$($field).+, $msg),
         )
     };
 }
@@ -93,11 +93,12 @@ use nanatype_model::{AfterLine, EntranceKind, Overflow, Rgba8, VtsReset};
 use nanatype_playback::QueuePolicy;
 use nanatype_settings::{
     CaptureBackground, ChromeMode, ContrastMode, HideLatest, HistoryDirection, HistorySync,
-    InputKey, InputMode, InputPresence, Lock, NameSide, QuickPhrase, Refusal, Settings,
+    InputKey, InputMode, InputPresence, Lock, NameSide, Refusal, Settings,
 };
 
 use super::Page;
 use super::controls::*;
+use crate::msg::SettingsMsg;
 use crate::msg::{ChatMsg, FileTarget, GlobalAction, Msg, Shortcut, WindowMsg};
 use crate::services::hotkeys::HotkeyState;
 use crate::ui::{I18N, LinkState, SkinRow, Ui};
@@ -325,7 +326,7 @@ fn language_select(ui: Ui) -> AnyView {
         ui,
         language_options(ui),
         |s| s.general.locale.clone().unwrap_or_else(|| "system".into()),
-        |s, v| s.general.locale = (v != "system").then(|| v.to_owned()),
+        |v| SettingsMsg::SetLocale((v != "system").then(|| v.to_owned())),
     )
 }
 

@@ -1,7 +1,7 @@
 //! Headless RuntimeAgentSession tests for Wave 2A views:
 //! - `ui::input::onboarding` (4-step in-input coach strip, live highlights, real Appearance/Output popups, completion collapse)
 //! - `ui::playbook` (overlay_panel and settings_view, all 7 cards and working button dispatches)
-//! - `ui::empty_state` (`card`, `card_with_action`, and domain helpers across locales and themes)
+//! - `ui::kit::empty_card*` (`empty_card`, `empty_card_with_action` across locales and themes)
 
 mod common;
 use common::settle;
@@ -15,7 +15,7 @@ use nana_ui_core::LengthSpec;
 use nana_ui_devtools::agent::{AccessibilityDumpNode, RuntimeAgentSession};
 use nanatype::i18n::Locale;
 use nanatype::msg::{ChatMsg, GlobalAction, Msg, ScriptMsg, SpeechMsg, WindowMsg};
-use nanatype::ui::{InputPopupPanel, Ui, empty_state, input, playbook};
+use nanatype::ui::{InputPopupPanel, Ui, input, kit, playbook};
 use nanatype::windows::{INPUT_SIZE, WindowKind};
 use nanatype_core::{Cmd, DisplayView};
 use nanatype_model::{Entrance, EntranceKind};
@@ -477,13 +477,13 @@ fn empty_state_cards_render_without_clipping_across_locales_and_themes() {
                 }))
                 .children(
                     widget(Stack::column(0.0).width(LengthSpec::Fill)).children((
-                        empty_state::card(
+                        kit::empty_card(
                             ui,
                             ti::INFO_CIRCLE,
                             "empty-stickers-title",
                             "empty-stickers-body",
                         ),
-                        empty_state::card_with_action(
+                        kit::empty_card_with_action(
                             ui,
                             ti::SPARKLES,
                             "empty-effects-title",
@@ -491,12 +491,46 @@ fn empty_state_cards_render_without_clipping_across_locales_and_themes() {
                             "empty-effects-action",
                             || Msg::PlaySample,
                         ),
-                        empty_state::stickers(ui),
-                        empty_state::phrases(ui),
-                        empty_state::effects(ui),
-                        empty_state::chat(ui),
-                        empty_state::script(ui),
-                        empty_state::voice(ui),
+                        kit::empty_card_with_action(
+                            ui,
+                            ti::STICKER,
+                            "empty-stickers-title",
+                            "empty-stickers-body",
+                            "empty-stickers-action",
+                            || Msg::PlaySample,
+                        ),
+                        kit::empty_card_with_action(
+                            ui,
+                            ti::QUOTE,
+                            "empty-phrases-title",
+                            "empty-phrases-body",
+                            "empty-phrases-action",
+                            || Msg::PlaySample,
+                        ),
+                        kit::empty_card_with_action(
+                            ui,
+                            ti::MESSAGES,
+                            "empty-chat-title",
+                            "empty-chat-body",
+                            "empty-chat-action",
+                            || Msg::PlaySample,
+                        ),
+                        kit::empty_card_with_action(
+                            ui,
+                            ti::FILE_TEXT,
+                            "empty-script-title",
+                            "empty-script-body",
+                            "empty-script-action",
+                            || Msg::PlaySample,
+                        ),
+                        kit::empty_card_with_action(
+                            ui,
+                            ti::MICROPHONE,
+                            "empty-voice-title",
+                            "empty-voice-body",
+                            "empty-voice-action",
+                            || Msg::PlaySample,
+                        ),
                     )),
                 )
                 .into_any()

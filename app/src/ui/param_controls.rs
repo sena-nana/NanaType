@@ -23,7 +23,8 @@ use nanatype_theme::{
 use super::kit::{Type, field, gap};
 use super::preview::ParamDraft;
 use super::{Stage, kit};
-use crate::msg::Msg;
+use crate::msg::{Msg, SettingsMsg};
+use crate::windows::OverlayId;
 
 const READOUT_W: f32 = 56.0;
 /// Enums with this many short options or fewer show as a segmented control.
@@ -51,18 +52,10 @@ impl OverlayRef {
         }
     }
 
-    fn get_mut<'a>(
-        &self,
-        s: &'a mut nanatype_settings::Settings,
-    ) -> Option<&'a mut OverlayWindowConfig> {
+    fn overlay_id(&self) -> OverlayId {
         match self {
-            Self::Lyrics => Some(&mut s.overlays.lyrics.window),
-            Self::Custom(id) => s
-                .overlays
-                .custom
-                .iter_mut()
-                .find(|c| *c.id == **id)
-                .map(|c| &mut c.overlay),
+            Self::Lyrics => OverlayId::Lyrics,
+            Self::Custom(id) => OverlayId::Custom(id.to_string()),
         }
     }
 
@@ -129,11 +122,9 @@ impl Source {
                 raw.set(d.raw);
                 let mut values = d.values;
                 template.param_set().retain_valid(&mut values);
-                let overlay = overlay.clone();
-                Some(super::settings::controls::edit(move |s| {
-                    if let Some(o) = overlay.get_mut(s) {
-                        o.template_params = values;
-                    }
+                Some(Msg::Settings(SettingsMsg::SetOverlayTemplateParams {
+                    target: overlay.overlay_id(),
+                    params: values,
                 }))
             }
         }
@@ -250,12 +241,11 @@ fn number(p: Param) -> AnyView {
                 .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
         )
         .children(
-            widget(
+            widget(kit::compact_range(
                 RangeField::new(value(&p), min, max, step)
-                    .size(ControlSize::Small)
                     .show_value(false)
                     .show_label(false),
-            )
+            ))
             .bind(move |r: &mut RangeField| {
                 let v = value(&slider);
                 if (r.value - v).abs() > f64::EPSILON {
@@ -337,12 +327,9 @@ fn color(p: Param) -> AnyView {
     // every other dense control and keeps the hex input inside the frame.
     widget(
         Stack::row(0.0)
-            .width(LengthSpec::Px(field::DENSE))
             .align(AlignSpec::Center)
             .with_layout(|l| {
-                l.max_width = Some(LengthSpec::Percent(100.0));
-                l.min_width = Some(LengthSpec::Px(0.0));
-                l.flex_shrink = Some(0.0);
+                kit::dense_width(l);
                 super::mono(l);
             }),
     )
@@ -363,7 +350,7 @@ fn color(p: Param) -> AnyView {
 fn toggle(p: Param) -> AnyView {
     let on = |p: &Param| matches!(p.current(), Some(Resolved::Bool(true)));
     let read = p.clone();
-    widget(Switch::new("", on(&p)))
+    widget(kit::compact_switch(on(&p)))
         .bind(move |s: &mut Switch| s.checked = on(&read))
         .on_cx(move |_, e: &ToggleChanged, cx| send!(cx, p.set(ParamValue::Bool(e.checked))))
         .into_any()

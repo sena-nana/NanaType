@@ -793,8 +793,8 @@ fn resizing_and_drawers_preserve_editor_selection_and_undo_history() {
     let base_skin = f.ui.skin.get_untracked();
     for (width, height, font_size) in [(160.0, 96.0, 48.0), (1200.0, 120.0, 16.0)] {
         let mut settings = (*f.ui.settings.get_untracked()).clone();
+        settings.overlays.display.size = Some([width, height]);
         let mut profile = nanatype_settings::SkinPersonalization::default();
-        profile.display.size = Some([width, height]);
         profile.display.text_size = Some(font_size);
         profile.display.line_height = Some(1.8);
         profile.display.font_family = Some("Consolas".into());
@@ -1200,13 +1200,13 @@ fn layout_switch_preserves_editor_selection_rich_content_and_undo() {
         .pending
         .drain(..)
         .find_map(|msg| match msg {
-            Msg::Edit(edit) => Some(edit),
+            Msg::Settings(msg) => Some(msg),
             _ => None,
         })
         .expect("pin button dispatches a settings edit");
     let mut settings = (*f.ui.settings.get_untracked()).clone();
     let initial_pin = settings.overlays.input.always_on_top;
-    edit(&mut settings);
+    let _ = nanatype::app::mutate_settings(&mut settings, edit);
     assert_eq!(settings.overlays.input.always_on_top, !initial_pin);
     f.ui.settings.set(Arc::new(settings));
     f.sync(true, Vec::new());
@@ -2125,7 +2125,7 @@ fn inline_confirm_focuses_cancel_not_danger_when_armed() {
         .unwrap();
     doc.context_mut()
         .mount_view_root(id, move || {
-            nanatype::ui::controls::confirm(
+            nanatype::ui::kit::confirm(
                 stage,
                 "确认删除？".to_owned(),
                 "删除".to_owned(),

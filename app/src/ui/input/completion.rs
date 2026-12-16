@@ -6,7 +6,6 @@
 //! The editor keeps focus: its keys choose a row (see
 //! `host::completion_key`), and a click fills one in.
 use super::*;
-use crate::completion::Trigger;
 use crate::msg::Complete;
 use crate::msg::EditorMsg;
 use crate::ui::kit::{gap, icon, popover};
@@ -43,6 +42,7 @@ pub fn anchor(
     world: &nana_ui::runtime::UiWorld,
     editor: nana_ui::runtime::StableNodeId,
 ) -> Option<Anchor> {
+    let editor_stage = ui.editor_stage();
     let (start, rows) = ui
         .input
         .completion
@@ -50,7 +50,10 @@ pub fn anchor(
     let (_, layout) = world.text_layout(editor)?;
     // A layout from before the last keystroke ends short of the word.
     let laid_out = layout.lines.last().map_or(0, |l| l.source.end);
-    let current = ui.editor_value.with_untracked(|v| v.text().len()) == laid_out;
+    let current = editor_stage
+        .value
+        .with_untracked(|v| v.text().len())
+        == laid_out;
     let (x, top, height) =
         nana_ui::runtime::internal::rich_editor_caret_box(layout, start.min(laid_out))?;
     // The preview may scale the editor: map its own space onto the window.
@@ -159,10 +162,7 @@ pub(super) fn popup(ui: Ui) -> AnyView {
                     return Vec::new();
                 };
                 let items_ptr = Arc::as_ptr(&view.items) as *const () as usize;
-                let glyph = match key.map(|(t, _)| t) {
-                    Some(Trigger::Mention) => ti::AT,
-                    _ => ti::SLASH,
-                };
+                let glyph = super::catalog::trigger_icon(key.map(|(t, _)| t));
                 let mut row_nodes = Vec::with_capacity(view.items.len());
                 let built: Vec<AnyView> = view
                     .items

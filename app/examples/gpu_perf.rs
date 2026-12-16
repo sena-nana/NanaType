@@ -119,6 +119,7 @@ fn session(registry: &SkinRegistry, name: &'static str, track: usize) -> (Ui, Ru
                     is_vertical: nana_ui::runtime::view::signal(false),
                     dialogue_source: nanatype::ui::dialogue::Source::Display,
                     script_package: Some("example.heavy".into()),
+                    force_universal: false,
                 })
                 .into_any()
             } else if name == "chat_1000" {

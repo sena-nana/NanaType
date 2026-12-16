@@ -6,18 +6,26 @@ use std::sync::Arc;
 
 use nana_ui::ButtonKind;
 use nana_ui::icons_tabler as ti;
-use nana_ui::runtime::view::{AnyView, El, IntoView, SearchInput, Signal, widget};
+use nana_ui::runtime::view::{
+    AnyView, El, IntoView, SearchInput, Signal, entity_ref, focus_first_in, node_ref, on_mount,
+    signal, when, widget,
+};
 use nana_ui::runtime::{
     Activate, Button, ColorField, EmptyState, Icon, IconButton, IconGlyph, NodeStyle, NumberInput,
-    SemanticPaint, Stack, StatusBadge, Switch, Text, TextArea, TextInput,
+    RangeField, SemanticPaint, Stack, StatusBadge, Switch, Text, TextArea, TextInput,
 };
 use nana_ui_core::ControlSize;
 use nana_ui_core::{
     AlignSpec, JustifySpec, LengthSpec, RadiusTier, SemanticColorMix, SemanticColorRole,
 };
+use nana_ui_platform::KeyState;
 use nanatype_model::Rgba8;
+use std::sync::Mutex;
 
-use super::tokens::{DOT, Tone, Type, gap, inset};
+use super::layout::card_frame;
+use super::tokens::{DOT, Tone, Type, field, gap, inset};
+use crate::msg::Msg;
+use crate::ui::Ui;
 
 /// Let text break anywhere and keep its line breaks, so a long path, key or
 /// log line never widens its column.
@@ -175,6 +183,225 @@ pub fn empty_state<M: Send + 'static>(
             .into_any(),
         None => empty.into_any(),
     }
+}
+
+/// Framed empty-state card with an icon tile, localized title, and localized body.
+pub fn empty_card(ui: Ui, icon: Icon, title_key: &str, body_key: &str) -> AnyView {
+    empty_card_inner(ui, icon, title_key, body_key, None)
+}
+
+/// Framed empty-state card with an icon tile, localized title, localized body,
+/// and a primary 1-click action button.
+pub fn empty_card_with_action(
+    ui: Ui,
+    icon: Icon,
+    title_key: &str,
+    body_key: &str,
+    action_label_key: &str,
+    on_click_msg: impl Fn() -> Msg + Send + Sync + 'static,
+) -> AnyView {
+    let action = widget(
+        Button::new(ui.now_t(action_label_key))
+            .kind(ButtonKind::Primary)
+            .size(ControlSize::Small),
+    )
+    .on_cx(move |_, _: &Activate, cx| cx.dispatch_program_all(on_click_msg()))
+    .into_any();
+    empty_card_inner(ui, icon, title_key, body_key, Some(action))
+}
+
+/// Framed empty-state card with an icon tile, localized title, localized body,
+/// and a caller-supplied action view (preserving custom keys and callbacks).
+pub fn empty_card_with_action_view(
+    ui: Ui,
+    icon: Icon,
+    title_key: &str,
+    body_key: &str,
+    action: AnyView,
+) -> AnyView {
+    empty_card_inner(ui, icon, title_key, body_key, Some(action))
+}
+
+fn empty_card_inner(
+    ui: Ui,
+    icon: Icon,
+    title_key: &str,
+    body_key: &str,
+    action: Option<AnyView>,
+) -> AnyView {
+    // NanaUI's empty state lays out the glyph, title, message and action
+    // with its own vertical padding; only supply the card's horizontal inset.
+    let mut style = NodeStyle::default();
+    {
+        let l = Arc::make_mut(&mut style.layout);
+        l.padding_left = Some(LengthSpec::Px(inset::CARD));
+        l.padding_right = Some(LengthSpec::Px(inset::CARD));
+    }
+    let empty = widget(
+        EmptyState::new(ui.now_t(title_key))
+            .message(ui.now_t(body_key))
+            .icon(icon)
+            .style(style),
+    );
+    let empty = match action {
+        Some(action) => empty.action(action),
+        None => empty,
+    };
+    widget(
+        card_frame(RadiusTier::Lg)
+            .width(LengthSpec::Fill)
+            .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
+    )
+    .children(empty)
+    .into_any()
+}
+
+/// A muted caption hint line.
+pub fn hint(text: String) -> AnyView {
+    Type::Caption.view(text)
+}
+
+/// A [`confirm`] whose initial trigger is a small icon button.
+pub fn confirm_icon<M: Send + 'static>(
+    ui: crate::ui::Stage,
+    glyph: Icon,
+    label: String,
+    question: String,
+    ok_label: String,
+    msg: impl Fn() -> M + Send + 'static,
+) -> AnyView {
+    confirm(
+        ui,
+        question,
+        ok_label,
+        move |armed| {
+            widget(icon_button_small(glyph, label, true))
+                .on(move |_: &Activate| armed.set(true))
+                .into_any()
+        },
+        msg,
+    )
+}
+
+/// A destructive action asked twice: `trigger` arms it, then the question
+/// shows with Cancel and a danger button that sends `msg`.
+///
+/// Arming hides the trigger the focus was on, so the cancel button takes
+/// focus first to avoid accidental confirmation: Esc backs out cleanly, and
+/// backing out hands focus back to the trigger.
+pub fn confirm<M: Send + 'static>(
+    ui: crate::ui::Stage,
+    question: String,
+    ok_label: String,
+    trigger: impl FnOnce(Signal<bool>) -> AnyView + Send + 'static,
+    msg: impl Fn() -> M + Send + 'static,
+) -> AnyView {
+    let armed = signal(false);
+    // Whether it was armed since it mounted, so the trigger takes the focus
+    // back only from the question, not when the page opens.
+    let returning = signal(false);
+    let (trigger_ref, cancel_ref) = (node_ref(), node_ref());
+    // Both halves are built once and kept: the one not shown waits out of
+    // the tree, so the other is in it (and can take the focus) at once.
+    let trigger = Mutex::new(Some(trigger));
+    let msg = Arc::new(Mutex::new(msg));
+    let question_row = move || {
+        let (cancel, ok) = (entity_ref::<Button>(), entity_ref::<Button>());
+        on_mount(move |cx| {
+            for button in [cancel.get(), ok.get()].into_iter().flatten() {
+                let _ = cx.on_key(button, move |key| {
+                    let esc = key.state == KeyState::Pressed && key.physical.0.as_ref() == "Escape";
+                    if esc {
+                        armed.set(false);
+                    }
+                    esc
+                });
+            }
+        });
+        let msg = msg.clone();
+        // The question takes a line of its own, at most a field wide, and
+        // wraps there, the buttons under it: on one line it pushed the
+        // row's label into a column a character wide.
+        widget(
+            Stack::column(0.0)
+                .gap_step(gap::step::TIGHT)
+                .with_layout(|l| {
+                    l.max_width = Some(LengthSpec::Px(field::MD));
+                    l.min_width = Some(LengthSpec::Px(0.0));
+                }),
+        )
+        .children((
+            widget({
+                let mut st = Type::Small.style();
+                Arc::make_mut(&mut st.layout).min_width = Some(LengthSpec::Px(0.0));
+                Text::new(question.clone())
+                    .style(st)
+                    .color(SemanticColorRole::Warning)
+            }),
+            widget(
+                Stack::row(0.0)
+                    .gap_step(gap::step::CONTROL)
+                    .align(AlignSpec::Center)
+                    .wrap(true),
+            )
+            .children((
+                widget(
+                    Button::new(ui.now_t("common-cancel"))
+                        .kind(ButtonKind::Ghost)
+                        .size(ControlSize::Small),
+                )
+                .key("confirm-cancel")
+                .entity_ref(cancel)
+                .node_ref(cancel_ref)
+                .on(move |_: &Activate| armed.set(false)),
+                widget(
+                    Button::new(ok_label.clone())
+                        .kind(ButtonKind::Danger)
+                        .size(ControlSize::Small),
+                )
+                .key("confirm-danger")
+                .entity_ref(ok)
+                .on_cx(move |_, _: &Activate, cx| {
+                    armed.set(false);
+                    let msg = msg.lock().unwrap_or_else(|e| e.into_inner());
+                    cx.dispatch_program_all(msg());
+                }),
+            )),
+        ))
+    };
+    widget(Stack::row(0.0).align(AlignSpec::Center))
+        .children((
+            when(armed, question_row)
+                .otherwise(move || {
+                    let trigger = trigger
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .take()
+                        .map(|trigger| trigger(armed));
+                    widget(Stack::row(0.0).align(AlignSpec::Center))
+                        .node_ref(trigger_ref)
+                        .children(trigger)
+                })
+                .keep_alive()
+                // The block's column is full width by default: in a
+                // settings row's control slot it took the whole row and
+                // squeezed the label to a character a line.
+                .css(nana_ui::runtime::view::css! { width: auto; }),
+            // Nothing to see: each branch only moves the focus as it mounts.
+            when(armed, move || {
+                returning.set(true);
+                focus_first_in(cancel_ref);
+                widget(Stack::row(0.0))
+            })
+            .otherwise(move || {
+                if returning.get_untracked() {
+                    focus_first_in(trigger_ref);
+                }
+                widget(Stack::row(0.0))
+            })
+            .visible(false),
+        ))
+        .into_any()
 }
 
 /// A small button that sends `msg`.
@@ -426,6 +653,28 @@ pub fn compact_switch(checked: bool) -> Switch {
     let mut s = Switch::new("", checked);
     s.size = ControlSize::Small;
     s
+}
+
+/// Height of a compact slider's box / value capsule, sitting inline with small controls.
+const COMPACT_RANGE_THUMB_H: f32 = 18.0;
+
+/// `range` at the small control size with a compact [`COMPACT_RANGE_THUMB_H`] capsule.
+pub fn compact_range(range: RangeField) -> RangeField {
+    let mut range = range.size(ControlSize::Small);
+    let l = Arc::make_mut(&mut range.style.layout);
+    l.height = Some(LengthSpec::Px(COMPACT_RANGE_THUMB_H));
+    l.min_height = Some(LengthSpec::Px(COMPACT_RANGE_THUMB_H));
+    l.padding_top = Some(LengthSpec::Px(0.0));
+    l.padding_bottom = Some(LengthSpec::Px(0.0));
+    range
+}
+
+/// Apply the shared dense control width (`field::DENSE`, capped at 100%) to a layout.
+pub fn dense_width(layout: &mut nana_ui_core::LayoutStyle) {
+    layout.width = Some(LengthSpec::Px(field::DENSE));
+    layout.max_width = Some(LengthSpec::Percent(100.0));
+    layout.min_width = Some(LengthSpec::Px(0.0));
+    layout.flex_shrink = Some(0.0);
 }
 
 /// A 10px transparency checkerboard tile as a data URL, in the chrome's

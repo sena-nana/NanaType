@@ -250,8 +250,8 @@ fn status_bar_lock_badge_and_multi_character_picker_reflect_state() {
     let msgs = take_msgs(&mut session);
     let mut edited = (*ui.settings.get_untracked()).clone();
     for m in msgs {
-        if let Msg::Edit(edit) = m {
-            edit(&mut edited);
+        if let Msg::Settings(smsg) = m {
+            let _ = nanatype::app::mutate_settings(&mut edited, smsg);
         }
     }
     assert_eq!(edited.overlays.history.lock, Lock::Interactive);
@@ -471,8 +471,8 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
         settle(&mut session);
     }
     for m in take_msgs(&mut session) {
-        if let Msg::Edit(edit) = m {
-            edit(&mut s);
+        if let Msg::Settings(smsg) = m {
+            let _ = nanatype::app::mutate_settings(&mut s, smsg);
         }
     }
     assert_eq!(s.skin.id, "nanatype.night");
@@ -487,8 +487,8 @@ fn input_popup_window_renders_all_panels_and_dispatches_multi_insert() {
     assert!(session.click_node(speaker.id).unwrap());
     session.type_text("Miku").unwrap();
     for m in take_msgs(&mut session) {
-        if let Msg::Edit(edit) = m {
-            edit(&mut s);
+        if let Msg::Settings(smsg) = m {
+            let _ = nanatype::app::mutate_settings(&mut s, smsg);
         }
     }
     assert_eq!(s.general.active_character().name, "Miku");

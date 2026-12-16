@@ -13,7 +13,7 @@ use nana_ui_devtools::agent::RuntimeAgentSession;
 use nanatype::i18n::Locale;
 use nanatype::{
     clock,
-    ui::{Ui, dialogue, shader_effects, sweep},
+    ui::{Ui, dialogue, effects, shader_effects, sweep},
 };
 use nanatype_core::{Cmd, Core};
 use nanatype_theme::SkinRegistry;
@@ -136,8 +136,7 @@ fn frame(
             })
             .unwrap();
         stages[13] = before.elapsed().as_secs_f64() * 1000.;
-        shader_effects::collect_garbage();
-        sweep::collect_garbage();
+        effects::collect_garbage();
         (cpu, shaped, layouts, stages)
     })
 }
@@ -315,8 +314,7 @@ fn output_isolation(g: &GpuContext) {
             "shared parameter overwrite: {a:?} != {b:?}, sweep={is_sweep}"
         );
     }
-    shader_effects::collect_garbage();
-    sweep::collect_garbage();
+    effects::collect_garbage();
 }
 fn main() {
     let out = std::path::PathBuf::from(std::env::args().nth(1).expect("output JSON"));
@@ -548,8 +546,7 @@ fn main() {
     drop(other_painters);
     drop(targets);
     drop(other_targets);
-    shader_effects::collect_garbage();
-    sweep::collect_garbage();
+    effects::collect_garbage();
     let closed = shader_effects::cache_stats();
     assert_eq!((closed.masks, closed.scales, closed.uniforms), (0, 0, 0));
     assert_eq!(sweep::cache_counts().1, 0);

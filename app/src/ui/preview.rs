@@ -19,9 +19,11 @@ use nanatype_model::{
 use nanatype_settings::{Settings, SkinPersonalization, SurfacePersonalization};
 use nanatype_theme::Skin;
 
-use super::controls::hint;
-use super::kit::{gap, inset};
-use super::{Stage, dialogue};
+use super::kit::{gap, hint, inset};
+use super::{
+    ChromeStage, EditShared, PreviewStage, SkinRow, Stage, Ui, dialogue, materials,
+    retire_skin_urls, shader_effects,
+};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Pane {
@@ -35,15 +37,39 @@ pub struct Pane {
 }
 
 impl Pane {
-    fn from_saved(p: &SurfacePersonalization, text: String) -> Self {
+    fn from_saved(p: &SurfacePersonalization, size: Option<[f32; 2]>, text: String) -> Self {
         Self {
             font: p.font_family.clone().unwrap_or_default(),
             size: p.text_size.map(|v| v.to_string()).unwrap_or_default(),
             line_height: p.line_height.map(|v| v.to_string()).unwrap_or_default(),
             color: p.text_color.map(|v| v.to_hex()).unwrap_or_default(),
-            width: p.size.map(|v| v[0].to_string()).unwrap_or_default(),
-            height: p.size.map(|v| v[1].to_string()).unwrap_or_default(),
+            width: size.map(|v| v[0].to_string()).unwrap_or_default(),
+            height: size.map(|v| v[1].to_string()).unwrap_or_default(),
             text,
+        }
+    }
+
+    pub(crate) fn parse_size(&self, default_size: [f32; 2]) -> Result<Option<[f32; 2]>, ()> {
+        let number = |s: &str| -> Result<Option<f32>, ()> {
+            if s.trim().is_empty() {
+                Ok(None)
+            } else {
+                s.trim().parse().map(Some).map_err(|_| ())
+            }
+        };
+        let width = number(&self.width)?;
+        let height = number(&self.height)?;
+        if width.is_none() && height.is_none() {
+            return Ok(None);
+        }
+        let size = [
+            width.unwrap_or(default_size[0]),
+            height.unwrap_or(default_size[1]),
+        ];
+        if (160.0..=8192.0).contains(&size[0]) && (96.0..=8192.0).contains(&size[1]) {
+            Ok(Some(size))
+        } else {
+            Err(())
         }
     }
 
@@ -55,8 +81,7 @@ impl Pane {
                 s.trim().parse().map(Some).map_err(|_| ())
             }
         };
-        let width = number(&self.width)?;
-        let height = number(&self.height)?;
+        self.parse_size(default_size)?;
         let p = SurfacePersonalization {
             font_family: (!self.font.trim().is_empty()).then(|| self.font.trim().to_owned()),
             text_size: number(&self.size)?,
@@ -65,14 +90,6 @@ impl Pane {
                 None
             } else {
                 Some(self.color.trim().parse::<Rgba8>().map_err(|_| ())?)
-            },
-            size: if width.is_none() && height.is_none() {
-                None
-            } else {
-                Some([
-                    width.unwrap_or(default_size[0]),
-                    height.unwrap_or(default_size[1]),
-                ])
             },
         };
         p.valid().then_some(p).ok_or(())
@@ -176,25 +193,27 @@ impl Draft {
     /// The saved personalization of skin `id`, as fields. A skin without one
     /// starts from the windows' own sizes.
     pub fn load(settings: &Settings, id: &str, ui: Stage) -> Self {
+        Self::load_with(settings, id, ui.chrome_stage())
+    }
+
+    pub(crate) fn load_with(settings: &Settings, id: &str, chrome: ChromeStage) -> Self {
         let p = settings
             .skin
             .personalizations
             .get(id)
             .cloned()
-            .unwrap_or_else(|| SkinPersonalization {
-                display: SurfacePersonalization {
-                    size: settings.overlays.display.size,
-                    ..Default::default()
-                },
-                history: SurfacePersonalization {
-                    size: settings.overlays.history.size,
-                    ..Default::default()
-                },
-                ..Default::default()
-            });
+            .unwrap_or_default();
         Self {
-            display: Pane::from_saved(&p.display, ui.now_t("skin-edit-sample")),
-            history: Pane::from_saved(&p.history, ui.now_t("skin-edit-history-host")),
+            display: Pane::from_saved(
+                &p.display,
+                settings.overlays.display.size,
+                chrome.now_t("skin-edit-sample"),
+            ),
+            history: Pane::from_saved(
+                &p.history,
+                settings.overlays.history.size,
+                chrome.now_t("skin-edit-history-host"),
+            ),
             params: ParamDraft {
                 values: p.params,
                 raw: Default::default(),
@@ -254,15 +273,24 @@ pub fn default_size(skin: &Skin, history: bool) -> [f32; 2] {
 
 /// The unsaved fields of skin `id`, or its saved ones (see [`Draft::load`]).
 pub fn draft(ui: Stage, id: &str) -> Draft {
-    ui.skin_drafts
+    draft_in(ui.preview_stage(), ui.chrome_stage(), id)
+}
+
+fn draft_in(preview: PreviewStage, chrome: ChromeStage, id: &str) -> Draft {
+    preview
+        .skin_drafts
         .with(|map| map.get(id).cloned())
-        .unwrap_or_else(|| ui.settings.with_untracked(|s| Draft::load(s, id, ui)))
+        .unwrap_or_else(|| chrome.settings.with_untracked(|s| Draft::load_with(s, id, chrome)))
 }
 
 pub fn change(ui: Stage, id: &str, f: impl FnOnce(&mut Draft)) {
-    let mut value = draft(ui, id);
+    change_in(ui.preview_stage(), ui.chrome_stage(), id, f);
+}
+
+fn change_in(preview: PreviewStage, chrome: ChromeStage, id: &str, f: impl FnOnce(&mut Draft)) {
+    let mut value = draft_in(preview, chrome, id);
     f(&mut value);
-    ui.skin_drafts.update(|map| {
+    preview.skin_drafts.update(|map| {
         map.insert(id.to_owned(), value);
     });
 }
@@ -284,12 +312,12 @@ struct SampleStage {
     history: [f32; 2],
 }
 
-fn display_view(ready: &SampleStage, ui: Stage, text: &str) -> AnyView {
+fn display_view(ready: &SampleStage, chrome: ChromeStage, text: &str) -> AnyView {
     let ctx = dialogue::BoxCtx {
         skin: ready.skin.clone(),
         urls: ready.urls.clone(),
         source: dialogue::Source::Preview,
-        preview_name: ui.now_t("skins-preview-name"),
+        preview_name: chrome.now_t("skins-preview-name"),
     };
     dialogue::preview_box(ready.preview, ctx, &nanatype_markup::parse(text).doc)
 }
@@ -314,6 +342,7 @@ fn history_scene_view(ready: &SampleStage) -> AnyView {
         is_vertical: signal(false),
         dialogue_source: dialogue::Source::Preview,
         script_package: None,
+        force_universal: false,
     })
 }
 
@@ -324,28 +353,32 @@ pub fn sample_history(
     id: &str,
     draft: &Draft,
 ) -> Option<(AnyView, [f32; 2])> {
-    let mut ready = sample_stage(ui, base, id, draft, Arc::default())?;
-    let mut rows = designed_history(ui);
+    let (preview_stage, chrome) = (ui.preview_stage(), ui.chrome_stage());
+    let mut ready = sample_stage(preview_stage, chrome, base, id, draft, Arc::default())?;
+    let mut rows = designed_history(chrome);
     if let Some(row) = rows.first_mut() {
         let doc = nanatype_markup::parse(&draft.history.text).doc;
         Arc::make_mut(row).item.doc = doc;
     }
-    play_history(&mut ready.preview, Arc::new(rows));
+    play_history(&mut ready.preview, preview_stage, chrome, Arc::new(rows));
     Some((history_scene_view(&ready), ready.history))
 }
 
 /// Personalise and prepare `base` once. Display and history share this skin.
 fn sample_stage(
-    ui: Stage,
+    preview_stage: PreviewStage,
+    chrome: ChromeStage,
     base: &Skin,
     id: &str,
     draft: &Draft,
     urls: Arc<HashMap<String, String>>,
 ) -> Option<SampleStage> {
     let profile = draft.profile(base).ok()?;
-    let mut settings = (*ui.settings.get_untracked()).clone();
+    let mut settings = (*chrome.settings.get_untracked()).clone();
+    settings.overlays.display.size = draft.display.parse_size(default_size(base, false)).ok()?;
+    settings.overlays.history.size = draft.history.parse_size(default_size(base, true)).ok()?;
     settings.skin.id = id.to_owned();
-    let name = ui.now_t("skins-preview-name");
+    let name = chrome.now_t("skins-preview-name");
     settings.general.characters = vec![nanatype_settings::Character {
         name,
         ..Default::default()
@@ -363,26 +396,26 @@ fn sample_stage(
         &crate::skin_theme::personalized(base, &settings, id),
         &Default::default(),
         &Default::default(),
-        ui.locale.get_untracked().tag(),
+        chrome.locale.get_untracked().tag(),
     ));
     let settings = Arc::new(settings);
     let display = crate::canvas::size_of(crate::canvas::Canvas::Display, &skin, &settings);
     let history = crate::canvas::size_of(crate::canvas::Canvas::History, &skin, &settings);
-    let mut preview = Stage::new(settings, skin.clone(), ui.locale.get_untracked());
+    let mut preview = Stage::new(settings, skin.clone(), chrome.locale.get_untracked());
     preview.asset_urls.set(urls.clone());
-    preview.reduced_motion = ui.reduced_motion;
-    preview.now = ui.now;
+    preview.reduced_motion = chrome.reduced_motion;
+    preview.now = signal(crate::clock::now_ms());
     // Background stroke maps announce themselves on the host's epoch; a
     // private one would leave the sample on the plain fade until it replays.
-    preview.layout_epoch = ui.layout_epoch;
-    preview.shader_epoch = ui.shader_epoch;
-    preview.preview_playback = ui.preview_playback;
+    preview.layout_epoch = chrome.layout_epoch;
+    preview.shader_epoch = chrome.shader_epoch;
+    preview.preview_playback = preview_stage.playback;
     // The sample line lives on this signal, so the settings window can
     // restart it. The private stage would otherwise keep a clock nobody ticks.
-    preview.preview_display = ui.preview_display;
-    preview.preview_text_exit_ms = ui.preview_text_exit_ms;
-    preview.shader_preview = ui.shader_preview;
-    preview.live_preview = ui.live_preview;
+    preview.preview_display = preview_stage.display;
+    preview.preview_text_exit_ms = preview_stage.text_exit_ms;
+    preview.shader_preview = chrome.shader_preview;
+    preview.live_preview = chrome.live_preview;
     Some(SampleStage {
         preview,
         skin,
@@ -433,10 +466,10 @@ fn history_row(
 /// History preview rows, oldest first. Twenty seconds keeps a follow-up in
 /// one speaker group; three minutes starts another. The host, a viewer, a
 /// long name, a reply, a gift and a membership each appear once.
-fn designed_history(ui: Stage) -> Vec<Arc<nanatype_core::HistoryRow>> {
-    let host = ui.now_t("skins-preview-name");
-    let viewer = ui.now_t("skin-edit-history-viewer-name");
-    let said = ui.now_t("skin-edit-history-viewer");
+fn designed_history(chrome: ChromeStage) -> Vec<Arc<nanatype_core::HistoryRow>> {
+    let host = chrome.now_t("skins-preview-name");
+    let viewer = chrome.now_t("skin-edit-history-viewer-name");
+    let said = chrome.now_t("skin-edit-history-viewer");
     let quote = ChatRef::new(
         ChatUser {
             uid: "preview-viewer".into(),
@@ -456,7 +489,7 @@ fn designed_history(ui: Stage) -> Vec<Arc<nanatype_core::HistoryRow>> {
             None,
             None,
             t0,
-            ui.now_t("skin-edit-history-host"),
+            chrome.now_t("skin-edit-history-host"),
         ),
         history_row(
             1,
@@ -465,7 +498,7 @@ fn designed_history(ui: Stage) -> Vec<Arc<nanatype_core::HistoryRow>> {
             None,
             None,
             t0 + 20_000,
-            ui.now_t("skin-edit-history-host-more"),
+            chrome.now_t("skin-edit-history-host-more"),
         ),
         history_row(
             2,
@@ -474,7 +507,7 @@ fn designed_history(ui: Stage) -> Vec<Arc<nanatype_core::HistoryRow>> {
             None,
             None,
             t0 + 200_000,
-            ui.now_t("skin-edit-history-long"),
+            chrome.now_t("skin-edit-history-long"),
         ),
         history_row(
             3,
@@ -492,16 +525,16 @@ fn designed_history(ui: Stage) -> Vec<Arc<nanatype_core::HistoryRow>> {
             Some("preview-viewer"),
             None,
             t0 + 275_000,
-            ui.now_t("skin-edit-history-viewer-more"),
+            chrome.now_t("skin-edit-history-viewer-more"),
         ),
         history_row(
             5,
             SourceKind::Chat,
-            ui.now_t("skin-edit-long-name"),
+            chrome.now_t("skin-edit-long-name"),
             Some("preview-long"),
             None,
             t0 + 400_000,
-            ui.now_t("skin-edit-history-long-body"),
+            chrome.now_t("skin-edit-history-long-body"),
         ),
         history_row(
             6,
@@ -510,25 +543,25 @@ fn designed_history(ui: Stage) -> Vec<Arc<nanatype_core::HistoryRow>> {
             None,
             Some(quote),
             t0 + 460_000,
-            ui.now_t("skin-edit-history-reply"),
+            chrome.now_t("skin-edit-history-reply"),
         ),
         history_row(
             7,
             SourceKind::Event,
-            ui.now_t("skin-edit-history-fan-name"),
+            chrome.now_t("skin-edit-history-fan-name"),
             Some("preview-fan"),
             None,
             t0 + 520_000,
-            ui.now_t("skin-edit-history-gift"),
+            chrome.now_t("skin-edit-history-gift"),
         ),
         history_row(
             8,
             SourceKind::Event,
-            ui.now_t("skin-edit-history-captain-name"),
+            chrome.now_t("skin-edit-history-captain-name"),
             Some("preview-captain"),
             None,
             t0 + 580_000,
-            ui.now_t("skin-edit-history-member"),
+            chrome.now_t("skin-edit-history-member"),
         ),
         history_row(
             9,
@@ -537,7 +570,10 @@ fn designed_history(ui: Stage) -> Vec<Arc<nanatype_core::HistoryRow>> {
             Some("preview-viewer"),
             None,
             t0 + 640_000,
-            format!("[b]¥30 [/b]{}", ui.now_t("skin-edit-history-viewer-more")),
+            format!(
+                "[b]¥30 [/b]{}",
+                chrome.now_t("skin-edit-history-viewer-more")
+            ),
         ),
     ];
     // Each event names its kind, so a skin's gift, membership and paid
@@ -556,17 +592,22 @@ fn designed_history(ui: Stage) -> Vec<Arc<nanatype_core::HistoryRow>> {
 /// How long one history-sample message stays before the next appears.
 const HISTORY_PLAYBACK_STEP_MS: u64 = 2_000;
 
-fn history_looping(ui: Stage) -> bool {
-    nana_ui::runtime::view::untrack(|| ui.live_preview.get()) && !ui.reduced_motion.get_untracked()
+fn history_looping(chrome: ChromeStage) -> bool {
+    nana_ui::runtime::view::untrack(|| chrome.live_preview.get())
+        && !chrome.reduced_motion.get_untracked()
 }
 
 /// Reveal the next sample message when one is due. The first call only
 /// starts the clock. Returns when the following message is due.
 pub fn tick_history_playback(ui: Stage, now: u64) -> Option<u64> {
-    if !history_looping(ui) {
+    tick_history_playback_in(ui.preview_stage(), ui.chrome_stage(), now)
+}
+
+fn tick_history_playback_in(preview: PreviewStage, chrome: ChromeStage, now: u64) -> Option<u64> {
+    if !history_looping(chrome) {
         return None;
     }
-    let (step, at) = ui.preview_playback.get_untracked();
+    let (step, at) = preview.playback.get_untracked();
     let (step, at) = if at == 0 {
         (step, now)
     } else if now >= at.saturating_add(HISTORY_PLAYBACK_STEP_MS) {
@@ -574,17 +615,25 @@ pub fn tick_history_playback(ui: Stage, now: u64) -> Option<u64> {
     } else {
         return Some(at.saturating_add(HISTORY_PLAYBACK_STEP_MS));
     };
-    ui.preview_playback.set((step, at));
+    preview.playback.set((step, at));
     Some(at.saturating_add(HISTORY_PLAYBACK_STEP_MS))
 }
 
 /// When the next message is due, without advancing. `now` is the deadline
 /// until the clock has started.
 pub fn history_playback_deadline(ui: Stage, now: u64) -> Option<u64> {
-    if !history_looping(ui) {
+    history_playback_deadline_in(ui.preview_stage(), ui.chrome_stage(), now)
+}
+
+fn history_playback_deadline_in(
+    preview: PreviewStage,
+    chrome: ChromeStage,
+    now: u64,
+) -> Option<u64> {
+    if !history_looping(chrome) {
         return None;
     }
-    let (_, at) = ui.preview_playback.get_untracked();
+    let (_, at) = preview.playback.get_untracked();
     Some(if at == 0 {
         now
     } else {
@@ -606,11 +655,14 @@ fn sample_shown_until(view: &nanatype_core::DisplayView) -> Option<u64> {
     )
 }
 
-fn sample_playing(ui: Stage) -> Option<Arc<nanatype_core::DisplayView>> {
-    if !history_looping(ui) || !ui.shader_preview.get_untracked() {
+fn sample_playing(
+    preview: PreviewStage,
+    chrome: ChromeStage,
+) -> Option<Arc<nanatype_core::DisplayView>> {
+    if !history_looping(chrome) || !chrome.shader_preview.get_untracked() {
         return None;
     }
-    let view = ui.preview_display.get_untracked();
+    let view = preview.display.get_untracked();
     view.reveal.segment.is_some().then_some(view)
 }
 
@@ -624,9 +676,9 @@ fn phase_end(view: &nanatype_core::DisplayView, now: u64) -> u64 {
     sample_shown_until(view).unwrap_or(now)
 }
 
-fn revise(ui: Stage, mut next: nanatype_core::DisplayView) {
+fn revise(preview: PreviewStage, mut next: nanatype_core::DisplayView) {
     next.revision = next.revision.wrapping_add(1);
-    ui.preview_display.set(Arc::new(next));
+    preview.display.set(Arc::new(next));
 }
 
 /// Play the sample line, then its disappearance, then start again.
@@ -634,7 +686,11 @@ fn revise(ui: Stage, mut next: nanatype_core::DisplayView) {
 /// next typewriter does not keep glyphs that have already appeared.
 /// Returns when the next change is due.
 pub fn tick_sample_playback(ui: Stage, now: u64) -> Option<u64> {
-    let view = sample_playing(ui)?;
+    tick_sample_playback_in(ui.preview_stage(), ui.chrome_stage(), now)
+}
+
+fn tick_sample_playback_in(preview: PreviewStage, chrome: ChromeStage, now: u64) -> Option<u64> {
+    let view = sample_playing(preview, chrome)?;
     let end = phase_end(&view, now);
     if !view.empty && now < end {
         return Some(end);
@@ -647,36 +703,45 @@ pub fn tick_sample_playback(ui: Stage, now: u64) -> Option<u64> {
         if let Some(seg) = next.reveal.segment.as_mut() {
             seg.origin_ms = now;
         }
-        revise(ui, next);
-        return sample_shown_until(&ui.preview_display.get_untracked());
+        revise(preview, next);
+        return sample_shown_until(&preview.display.get_untracked());
     }
-    let exit_ms = ui.preview_text_exit_ms.get_untracked();
+    let exit_ms = preview.text_exit_ms.get_untracked();
     if view.exit.and_then(|e| e.presentation()).is_some() || exit_ms == 0 {
         next.exit = None;
         next.empty = true;
-        revise(ui, next);
+        revise(preview, next);
         return Some(now);
     }
     next.exit = Some(nanatype_core::DisplayExit::Presentation {
         at_ms: now,
         ms: exit_ms,
     });
-    revise(ui, next);
+    revise(preview, next);
     Some(now.saturating_add(u64::from(exit_ms)))
 }
 
 /// When the sample line next changes phase, without advancing.
 pub fn sample_playback_deadline(ui: Stage, now: u64) -> Option<u64> {
-    let view = sample_playing(ui)?;
+    sample_playback_deadline_in(ui.preview_stage(), ui.chrome_stage(), now)
+}
+
+fn sample_playback_deadline_in(
+    preview: PreviewStage,
+    chrome: ChromeStage,
+    now: u64,
+) -> Option<u64> {
+    let view = sample_playing(preview, chrome)?;
     let end = phase_end(&view, now);
     Some(if view.empty || now >= end { now } else { end })
 }
 
 /// The earlier of the history step and the sample-line replay.
 pub fn playback_deadline(ui: Stage, now: u64) -> Option<u64> {
+    let (preview, chrome) = (ui.preview_stage(), ui.chrome_stage());
     match (
-        history_playback_deadline(ui, now),
-        sample_playback_deadline(ui, now),
+        history_playback_deadline_in(preview, chrome, now),
+        sample_playback_deadline_in(preview, chrome, now),
     ) {
         (Some(history), Some(sample)) => Some(history.min(sample)),
         (history, sample) => history.or(sample),
@@ -716,10 +781,15 @@ fn playback_rows(
 /// Show the script one message at a time while a preview is on screen via a
 /// lazy `Computed`, so rebuilding previews never leaks a `watch_effect`.
 /// Reduced motion, and any preview that is not live, keeps the whole log.
-fn play_history(ui: &mut Stage, script: Arc<Vec<Arc<nanatype_core::HistoryRow>>>) {
-    let playback = ui.preview_playback;
-    let live_preview = ui.live_preview;
-    let reduced_motion = ui.reduced_motion;
+fn play_history(
+    ui: &mut Stage,
+    preview: PreviewStage,
+    chrome: ChromeStage,
+    script: Arc<Vec<Arc<nanatype_core::HistoryRow>>>,
+) {
+    let playback = preview.playback;
+    let live_preview = chrome.live_preview;
+    let reduced_motion = chrome.reduced_motion;
     let rows = computed(move || {
         let (step, _) = playback.get();
         if live_preview.get() && !reduced_motion.get() {
@@ -736,15 +806,21 @@ fn play_history(ui: &mut Stage, script: Arc<Vec<Arc<nanatype_core::HistoryRow>>>
 
 /// Display and history from one prepared skin, on one private stage.
 fn sample_both(
-    ui: Stage,
+    preview: PreviewStage,
+    chrome: ChromeStage,
     base: &Skin,
     id: &str,
     draft: &Draft,
     urls: Arc<HashMap<String, String>>,
 ) -> Option<(AnyView, AnyView, [f32; 2], [f32; 2])> {
-    let mut ready = sample_stage(ui, base, id, draft, urls)?;
-    play_history(&mut ready.preview, Arc::new(designed_history(ui)));
-    let display = display_view(&ready, ui, &draft.display.text);
+    let mut ready = sample_stage(preview, chrome, base, id, draft, urls)?;
+    play_history(
+        &mut ready.preview,
+        preview,
+        chrome,
+        Arc::new(designed_history(chrome)),
+    );
+    let display = display_view(&ready, chrome, &draft.display.text);
     let history = history_scene_view(&ready);
     Some((display, history, ready.display, ready.history))
 }
@@ -841,30 +917,231 @@ impl StageAssets {
     /// Register the built-in font whose family `family` names, so a draft
     /// that picks it shows it. Other families are the system's.
     pub fn pick_family(&self, family: &str) {
-        let family = family.trim();
-        let named = |f: &Arc<PreviewFont>| {
-            f.family
-                .as_deref()
-                .is_some_and(|g| g.eq_ignore_ascii_case(family))
-        };
+        self.pick_families(&[family]);
+    }
+
+    pub fn pick_families(&self, families: &[&str]) {
         let mut picked = self.picked.lock().unwrap_or_else(|e| e.into_inner());
-        if family.is_empty() || self.fonts.iter().chain(picked.iter()).any(named) {
-            return;
-        }
-        let Some(font) = nanatype_theme::BuiltinFonts::shipped()
-            .fonts()
-            .iter()
-            .find(|f| f.family().is_some_and(|g| g.eq_ignore_ascii_case(family)))
-        else {
-            return;
-        };
-        let bytes = font.bytes;
-        if let Some(font) = preview_font((format!("builtin:{}", font.path), 0), || {
-            Some(bytes.to_vec())
-        }) {
-            picked.push(font);
+        for family in families {
+            let family = family.trim();
+            let named = |f: &Arc<PreviewFont>| {
+                f.family
+                    .as_deref()
+                    .is_some_and(|g| g.eq_ignore_ascii_case(family))
+            };
+            if family.is_empty() || self.fonts.iter().chain(picked.iter()).any(named) {
+                continue;
+            }
+            let Some(font) = builtin_font_by_family(family) else {
+                continue;
+            };
+            let bytes = font.bytes;
+            if let Some(font) = preview_font((format!("builtin:{}", font.path), 0), || {
+                Some(bytes.to_vec())
+            }) {
+                picked.push(font);
+            }
         }
     }
+}
+
+pub(crate) fn builtin_font_by_family(family: &str) -> Option<&'static nanatype_theme::BuiltinFont> {
+    nanatype_theme::BuiltinFonts::shipped()
+        .fonts()
+        .iter()
+        .find(|f| f.family().is_some_and(|g| g.eq_ignore_ascii_case(family)))
+}
+
+/// Prepare only the playing preview, preserving the active skin and the
+/// other catalogue models. A row change rebuilds this one preview once.
+/// The skin preview's prepared stage, and what it was prepared from: a
+/// newer catalogue model or another language asks for a new one.
+pub struct SkinPreview {
+    pub id: String,
+    pub source: Arc<Skin>,
+    pub language: String,
+    pub assets: Arc<StageAssets>,
+}
+
+impl SkinPreview {
+    /// Whether this is the stage of `row` in `language`.
+    pub fn shows(&self, row: &SkinRow, language: &str) -> bool {
+        self.id == row.id
+            && self.language == language
+            && row
+                .skin
+                .as_ref()
+                .is_some_and(|s| Arc::ptr_eq(s, &self.source))
+    }
+}
+
+/// A skin preview to prepare: what the UI thread knows, for the loading,
+/// font registration and theming [`PreviewJob::run`] does on any thread.
+pub struct PreviewJob {
+    id: String,
+    play: bool,
+    effects: bool,
+    materials: bool,
+    row: Option<SkinRow>,
+    language: String,
+}
+
+/// The fully loaded skin, with its preview images when not built in.
+type LoadedPreview = (Arc<Skin>, Option<HashMap<String, String>>);
+
+/// A prepared skin preview, for [`apply_skin_preview`] on the UI thread.
+pub struct PreparedPreview {
+    id: String,
+    animate: bool,
+    loaded: Option<LoadedPreview>,
+    errors: Vec<nanatype_theme::SkinDiagnostic>,
+    preview: Option<SkinPreview>,
+}
+
+impl PreviewJob {
+    pub fn new(ui: Ui, id: &str, play: bool) -> Self {
+        Self {
+            id: id.to_owned(),
+            play,
+            effects: shader_effects::enabled(*ui),
+            materials: materials::enabled(*ui),
+            row: ui
+                .media
+                .skins
+                .with_untracked(|rows| rows.iter().find(|r| r.id == id).cloned()),
+            language: ui.locale.get_untracked().tag().to_owned(),
+        }
+    }
+
+    pub fn run(self, registry: &nanatype_theme::SkinRegistry) -> PreparedPreview {
+        let id = self.id.as_str();
+        let catalogued = registry.entry(id).and_then(|e| e.skin.as_ref());
+        // Only effects, static shader fallbacks and materials need the
+        // fully loaded skin; everything else draws from the catalogue.
+        let load = self.effects
+            || catalogued.is_some_and(|s| s.shaders.values().any(|s| s.static_fallback))
+            || (self.materials && catalogued.is_some_and(|s| !s.materials.is_empty()));
+        let row_skin = self.row.as_ref().and_then(|r| r.skin.clone());
+        let builtin = self.row.as_ref().is_none_or(|r| r.builtin);
+        let (loaded, errors, animate) = match load.then(|| registry.load(id)) {
+            None => (None, Vec::new(), false),
+            Some(Err(errors)) => (None, errors, false),
+            Some(Ok(loaded)) => {
+                let skin = &loaded.skin;
+                let animate = self.play
+                    && self.effects
+                    && (skin
+                        .dialogue
+                        .shader_effects
+                        .iter()
+                        .any(|e| skin.shaders.get(&e.shader).is_some_and(|s| s.animated))
+                        || skin.dialogue.reveal.light.is_some()
+                        || skin.entrance_needs_text_layout()
+                        || skin.dialogue.reveal.scramble.is_some()
+                        || skin.dialogue.decor.iter().any(|d| d.shader.is_some()));
+                let urls =
+                    (!builtin).then(|| crate::assets::skin_preview_urls(skin, &*loaded.files));
+                (Some((loaded.skin.clone(), urls)), Vec::new(), animate)
+            }
+        };
+        let source = loaded.as_ref().map(|(s, _)| s.clone()).or(row_skin);
+        let folder = self.row.and_then(|r| r.folder);
+        let preview = source.map(|source| SkinPreview {
+            assets: Arc::new(StageAssets::prepare(
+                (*source).clone(),
+                |file| {
+                    folder
+                        .as_ref()
+                        .and_then(|dir| std::fs::read(dir.join(file)).ok())
+                },
+                &self.language,
+            )),
+            id: self.id.clone(),
+            source,
+            language: self.language,
+        });
+        PreparedPreview {
+            id: self.id,
+            animate,
+            loaded,
+            errors,
+            preview,
+        }
+    }
+}
+
+impl PreparedPreview {
+    /// Let go of a preview that was asked for again before it was ready.
+    pub fn discard(self, ui: Ui) {
+        if let Some((_, Some(urls))) = self.loaded {
+            retire_skin_urls(ui, urls.into_values());
+        }
+    }
+}
+
+/// Show `prepared`: the loaded skin in its catalogue row, its stage, and
+/// whether its effects play. Returns the errors loading it reported.
+pub fn apply_skin_preview(
+    ui: Ui,
+    prepared: PreparedPreview,
+) -> Result<(), Vec<nanatype_theme::SkinDiagnostic>> {
+    let id = prepared.id.as_str();
+    if let Some((skin, urls)) = prepared.loaded {
+        // A built-in skin loads to the same model each time: leave the
+        // catalogue, and the library drawn from it, alone.
+        let changed = urls.is_some()
+            || ui.media.skins.with_untracked(|rows| {
+                rows.iter()
+                    .find(|r| r.id == id)
+                    .is_some_and(|r| !r.skin.as_ref().is_some_and(|s| Arc::ptr_eq(s, &skin)))
+            });
+        if changed {
+            let previous = ui.media.skins.with_untracked(|rows| {
+                rows.iter()
+                    .find(|r| r.id == id)
+                    .map(|r| r.image_urls.values().cloned().collect::<Vec<_>>())
+                    .unwrap_or_default()
+            });
+            ui.media.skins.edit(|rows| {
+                if let Some(row) = rows.iter_mut().find(|r| r.id == id) {
+                    if let Some(urls) = urls {
+                        row.image_urls = Arc::new(urls);
+                    }
+                    row.skin = Some(skin);
+                }
+            });
+            retire_skin_urls(ui, previous);
+        }
+    }
+    ui.shader_preview.set(prepared.animate);
+    if let Some(preview) = prepared.preview {
+        // Keep the stage on screen when it already shows this skin.
+        let current = ui.media.skin_preview.with_untracked(|p| {
+            p.as_ref().is_some_and(|p| {
+                p.id == preview.id
+                    && p.language == preview.language
+                    && Arc::ptr_eq(&p.source, &preview.source)
+            })
+        });
+        if !current {
+            ui.media.skin_preview.set(Some(Arc::new(preview)));
+        }
+    }
+    if prepared.errors.is_empty() {
+        Ok(())
+    } else {
+        Err(prepared.errors)
+    }
+}
+
+/// Prepare skin `id`'s preview on this thread; see [`PreviewJob`].
+pub fn prepare_skin_preview(
+    ui: Ui,
+    registry: &nanatype_theme::SkinRegistry,
+    id: &str,
+    play: bool,
+) -> Result<(), Vec<nanatype_theme::SkinDiagnostic>> {
+    apply_skin_preview(ui, PreviewJob::new(ui, id, play).run(registry))
 }
 
 /// Maximum logical height of a fitted preview sample.
@@ -983,18 +1260,14 @@ fn scaled_stage(
     .into_any()
 }
 
-fn pane_size(ui: Stage, skin: &Skin, history: bool) -> [f32; 2] {
-    draft(ui, &skin.meta.id)
-        .profile(skin)
+fn pane_size(preview: PreviewStage, chrome: ChromeStage, skin: &Skin, history: bool) -> [f32; 2] {
+    let d = draft_in(preview, chrome, &skin.meta.id);
+    let def = default_size(skin, history);
+    d.pane(history)
+        .parse_size(def)
         .ok()
-        .and_then(|p| {
-            if history {
-                p.history.size
-            } else {
-                p.display.size
-            }
-        })
-        .unwrap_or_else(|| default_size(skin, history))
+        .flatten()
+        .unwrap_or(def)
 }
 
 /// Display and history from one prepared skin, each on its own checkerboard.
@@ -1005,25 +1278,31 @@ pub fn stage_pair(
     urls: Arc<HashMap<String, String>>,
     width: Signal<f32>,
 ) -> AnyView {
+    let (preview, chrome) = (ui.preview_stage(), ui.chrome_stage());
     let sample_id = assets.base.meta.id.clone();
     dynamic(
         move || {
             (
-                draft(ui, &sample_id),
+                draft_in(preview, chrome, &sample_id),
                 width.get(),
-                ui.chrome_dark.get(),
-                ui.shader_preview.get(),
-                ui.settings
+                chrome.chrome_dark.get(),
+                chrome.shader_preview.get(),
+                chrome
+                    .settings
                     .with(|s| (s.skin.single_line, s.skin.overrides.clone())),
             )
         },
         move |(draft, available, dark, _, _)| {
-            assets.pick_family(&draft.display.font);
-            assets.pick_family(&draft.history.font);
-            let Some((display, history_view, display_size, history_size)) =
-                sample_both(ui, &assets.base, &assets.base.meta.id, draft, urls.clone())
-            else {
-                return hint(ui.now_t("skin-edit-invalid"));
+            assets.pick_families(&[&draft.display.font, &draft.history.font]);
+            let Some((display, history_view, display_size, history_size)) = sample_both(
+                preview,
+                chrome,
+                &assets.base,
+                &assets.base.meta.id,
+                draft,
+                urls.clone(),
+            ) else {
+                return hint(chrome.now_t("skin-edit-invalid"));
             };
             let display_scale = fit(*available, display_size);
             let history_scale = fill_width(*available, history_size[0]);
@@ -1068,10 +1347,11 @@ pub fn stage_pair(
 
 /// [`stage_pair`] at the size both windows will take, before the skin is prepared.
 pub fn stage_pair_placeholder(ui: Stage, skin: &Skin, width: Signal<f32>) -> AnyView {
-    let display = pane_size(ui, skin, false);
-    let history = pane_size(ui, skin, true);
+    let (preview, chrome) = (ui.preview_stage(), ui.chrome_stage());
+    let display = pane_size(preview, chrome, skin, false);
+    let history = pane_size(preview, chrome, skin, true);
     dynamic(
-        move || (width.get(), ui.chrome_dark.get()),
+        move || (width.get(), chrome.chrome_dark.get()),
         move |(available, dark)| {
             let display_scale = fit(*available, display);
             let history_scale = fill_width(*available, history[0]);
@@ -1083,7 +1363,7 @@ pub fn stage_pair_placeholder(ui: Stage, skin: &Skin, width: Signal<f32>) -> Any
                     .justify(nana_ui_core::JustifySpec::Center),
             )
             .key("skin-preview-loading")
-            .children(hint(ui.now_t("skin-preview-loading")));
+            .children(hint(chrome.now_t("skin-preview-loading")));
             let history_box = widget(
                 Stack::column(0.0)
                     .width(LengthSpec::Px(history[0] * history_scale))
@@ -1177,7 +1457,8 @@ mod tests {
             crate::i18n::Locale::ZhCn,
         );
         let ready = sample_stage(
-            ui,
+            ui.preview_stage(),
+            ui.chrome_stage(),
             &Skin::default(),
             "nanatype.love_letter",
             &Draft::default(),
@@ -1195,7 +1476,7 @@ mod tests {
             Arc::new(Skin::default()),
             crate::i18n::Locale::ZhCn,
         );
-        let script = designed_history(ui);
+        let script = designed_history(ui.chrome_stage());
         let n = script.len() as u64;
         assert!(n > 4, "the sample covers more than a few lines");
         assert!(script.iter().any(|r| r.item.kind == SourceKind::Typewriter));

@@ -17,10 +17,10 @@ use nana_ui_core::{
     PointerEventsSpec, RadiusTier, SemanticColorRole, StatusTone,
 };
 use nanatype_core::Cmd;
-use nanatype_settings::{ONBOARDING_STEPS, Settings};
+use nanatype_settings::ONBOARDING_STEPS;
 
 use super::{I18N, Ui};
-use crate::msg::{Msg, WindowMsg};
+use crate::msg::{Msg, SettingsMsg, WindowMsg};
 use crate::ui::InputPopupPanel;
 use crate::ui::kit::theme::{Chrome, palette};
 use crate::ui::kit::{self, Type, gap, icon};
@@ -114,20 +114,13 @@ pub fn sync_anchors(ui: Ui, doc: &RuntimeDocument) {
     }
 }
 
-fn edit(f: impl FnOnce(&mut Settings) + Send + 'static) -> Msg {
-    Msg::Edit(Box::new(f))
-}
-
 fn go_step(n: u8) -> Msg {
     let clamped = n.min(ONBOARDING_STEPS.saturating_sub(1));
-    edit(move |s| s.general.onboarding_step = clamped)
+    Msg::Settings(SettingsMsg::SetOnboardingStep(clamped))
 }
 
 fn finish_onboarding() -> Msg {
-    edit(|s| {
-        s.general.onboarding_done = true;
-        s.general.onboarding_step = 0;
-    })
+    Msg::Settings(SettingsMsg::CompleteOnboarding)
 }
 
 fn step_done_key(ui: Ui, step: u8) -> Option<&'static str> {
@@ -647,9 +640,9 @@ fn language_picker(ui: Ui) -> AnyView {
             })
             .on_cx(|_, e: &SelectChanged, cx| {
                 let v = e.value.to_string();
-                cx.dispatch_program_all(edit(move |s| {
-                    s.general.locale = (v != "system").then_some(v);
-                }));
+                cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetLocale(
+                    (v != "system").then_some(v),
+                )));
             }),
         ),
     ))
@@ -683,7 +676,10 @@ fn action_row(ui: Ui, step: u8, step_done: bool) -> AnyView {
             } else {
                 "大家好！欢迎来到直播间～".to_owned()
             };
-            cx.dispatch_program_all(edit(|s| s.overlays.display.visible = true));
+            cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetOverlayVisible {
+                target: crate::windows::OverlayId::Display,
+                visible: true,
+            }));
             cx.dispatch_program_all(Msg::Core(Cmd::SendMarkup(sample)));
             cx.dispatch_program_all(Msg::Window(WindowMsg::Show(WindowKind::Input)));
         })

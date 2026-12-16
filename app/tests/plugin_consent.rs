@@ -222,7 +222,7 @@ fn fixture(root: &std::path::Path) -> nanatype_theme::SkinRegistry {
     std::fs::create_dir_all(root.join("example.assets")).unwrap();
     std::fs::write(
         root.join("example.assets/package.toml"),
-        "format=1\nschema=4\nid='example.assets'\nversion='1.0.0'\ncapabilities=['resources']\n\
+        "format=1\nschema=5\nid='example.assets'\nversion='1.0.0'\ncapabilities=['resources']\n\
          [data.words]\npath='words.json'\nformat='json'\nformat_version=1\nsource='Example word list'\nlicense='CC0-1.0'\n\
          [data.private]\npath='private.txt'\nformat='text'\nformat_version=1\nsource='Example'\nlicense='CC0-1.0'\n",
     )
@@ -232,7 +232,7 @@ fn fixture(root: &std::path::Path) -> nanatype_theme::SkinRegistry {
     std::fs::write(root.join("example.assets/private.txt"), "not granted").unwrap();
     std::fs::write(
         root.join("example.script/package.toml"),
-        "format=1\nschema=4\nid='example.script'\nversion='1.0.0'\ncapabilities=['template','script']\n\
+        "format=1\nschema=5\nid='example.script'\nversion='1.0.0'\ncapabilities=['template','script']\n\
          author='Example author'\ncreated_at='2026-10-19'\nlicensed_to='Example Studio'\nlicense='MIT'\n\
          [dependencies]\n'example.assets'='1.0.0'\n\
          [script]\nreads=['pkg:example.assets/words']\n",
@@ -1075,4 +1075,120 @@ fn manager_stop_all_clears_outputs_and_unloads_without_blocking() {
         nanatype::ui::scene::BindingValue::None
     );
     assert!(ui.plugin_commands.with_untracked(|c| c.is_empty()));
+}
+
+#[test]
+fn hybrid_package_separates_resources_from_script_consent_and_rejects_state_collisions() {
+    let dir = tempfile::tempdir().unwrap();
+    let registry = fixture(dir.path());
+    let reviewed = review(&registry, "example.script").unwrap();
+    assert_eq!(
+        nanatype::plugins::verify_digest(&registry, "example.script").unwrap(),
+        reviewed.digest
+    );
+    std::fs::write(dir.path().join("example.assets/note.txt"), "edited").unwrap();
+    assert_ne!(
+        nanatype::plugins::verify_digest(&registry, "example.script").unwrap(),
+        reviewed.digest
+    );
+
+    // Hybrid package UI shows both "Package resources enabled" and "Script consent required"
+    // with separate controls for resources (`SetEnabled`) and script consent (`RequestActivation`).
+    let ui = ui();
+    let row = nanatype::plugins::PackageRow {
+        manifest: reviewed.manifest.clone(),
+        origin: reviewed.origin.clone(),
+        integrity: Ok(None),
+    };
+    ui.plugins.packages.set(Arc::new(vec![row]));
+    let mut session = common::session()
+        .themed(false)
+        .mount(900, 1800, move || ui::plugins::settings(ui));
+    session.flush().unwrap();
+    let labels: Vec<_> = session
+        .accessibility_dump()
+        .into_iter()
+        .filter_map(|n| n.label)
+        .collect();
+    assert!(labels.iter().any(|l| l == &ui.now_t("packages-resources-enabled")));
+    assert!(labels.iter().any(|l| l == &ui.now_t("packages-script-pending")));
+
+    let res_switch = session
+        .accessibility_dump()
+        .into_iter()
+        .find(|n| {
+            n.agent_path
+                .as_deref()
+                .is_some_and(|p| p.ends_with("package-resources:example.script"))
+        })
+        .unwrap();
+    assert!(session.click_node(res_switch.id).unwrap());
+    assert!(messages(&mut session).iter().any(|m| matches!(
+        m,
+        Msg::Package(PackageMsg::SetEnabled(id, false)) if id == "example.script"
+    )));
+
+    let review_btn = session
+        .accessibility_dump()
+        .into_iter()
+        .find(|n| {
+            n.agent_path
+                .as_deref()
+                .is_some_and(|p| p.ends_with("package-review:example.script"))
+        })
+        .unwrap();
+    assert!(session.click_node(review_btn.id).unwrap());
+    assert!(messages(&mut session).iter().any(|m| matches!(
+        m,
+        Msg::Package(PackageMsg::RequestActivation(id)) if id == "example.script"
+    )));
+
+    // Cross-SFC declared_state_keys collision within a package fails review().
+    std::fs::write(
+        dir.path().join("example.script/templates/extra.vue"),
+        "<script setup>\nconst state = reactive({ bpm: 90 });\n</script>\n<template><NanaPanel id=\"p2\" /></template>\n",
+    )
+    .unwrap();
+    let err = review(&registry, "example.script").unwrap_err();
+    assert!(err.contains("bpm"), "expected state collision error, got: {err}");
+}
+
+#[test]
+fn confirm_activation_rejects_when_files_change_between_review_and_confirm() {
+    let dir = tempfile::tempdir().unwrap();
+    let registry = fixture(dir.path());
+    let initial = Arc::new(review(&registry, "example.script").unwrap());
+    let ui = ui();
+    let mut activation = Activation::default();
+
+    ready(&mut activation, &initial, ui);
+    ui.plugins.source_trusted.set(true);
+    let (ticket, confirming) = activation.confirm(ui).unwrap();
+    assert_eq!(confirming.digest, initial.digest);
+    assert!(ui.plugins.activation_busy.get_untracked());
+
+    // Mutate package content on disk after review but before confirmation completes.
+    std::fs::write(
+        dir.path().join("example.script/templates/widget.vue"),
+        "<script setup>\nconst state = reactive({ bpm: 180 });\n</script>\n<template><NanaPanel id=\"p\" /></template>\n",
+    )
+    .unwrap();
+    let digest = nanatype::plugins::verify_digest(&registry, &confirming.id).unwrap();
+    assert_ne!(digest, confirming.digest);
+
+    let err = activation
+        .complete(
+            ticket,
+            Ok(Arc::new(ActivationReview {
+                digest,
+                ..(*confirming).clone()
+            })),
+            ui,
+        )
+        .unwrap_err();
+    assert_eq!(err, ui.now_t("packages-changed-during-review"));
+    assert_eq!(ui.plugins.activation_error.get_untracked(), Some(err));
+    assert!(!ui.plugins.source_trusted.get_untracked());
+    assert!(!ui.plugins.activation_busy.get_untracked());
+    assert!(ui.plugins.activation.get_untracked().is_none());
 }

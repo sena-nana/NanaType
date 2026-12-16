@@ -16,10 +16,10 @@ use super::{
     toggle_popup_msg,
 };
 use crate::app::lyrics::UiState;
-use crate::msg::{FileTarget, LyricsMsg, Msg, WindowMsg};
+use crate::msg::{FileTarget, LyricsMsg, Msg, SettingsMsg, WindowMsg};
 use crate::ui::input::popup;
 use crate::ui::kit::{self, Tone, Type, gap, inset};
-use crate::ui::settings::{Page, controls};
+use crate::ui::settings::Page;
 use crate::ui::{I18N, InputPopupPanel};
 
 fn lyrics_tone(ui: Ui) -> Tone {
@@ -194,7 +194,12 @@ pub(in crate::ui::input) fn lyrics_card(ui: Ui) -> AnyView {
                 ui.now_t("window-lyrics"),
                 "input-lyrics-window-toggle",
                 move || ui.settings.with(|s| s.overlays.lyrics.visible),
-                |v| controls::edit(move |s| s.overlays.lyrics.visible = v),
+                |v| {
+                    Msg::Settings(SettingsMsg::SetOverlayVisible {
+                        target: crate::windows::OverlayId::Lyrics,
+                        visible: v,
+                    })
+                },
             ),
             switch_row(
                 ui.now_t(if cfg!(target_os = "macos") {
@@ -204,15 +209,21 @@ pub(in crate::ui::input) fn lyrics_card(ui: Ui) -> AnyView {
                 }),
                 "input-lyrics-spout-toggle",
                 move || ui.settings.with(|s| s.output.lyrics.enabled),
-                |v| controls::edit(move |s| s.output.lyrics.enabled = v),
+                |v| {
+                    Msg::Settings(SettingsMsg::SetOutputEnabled {
+                        target: crate::windows::OverlayId::Lyrics,
+                        enabled: v,
+                    })
+                },
             ),
             switch_row(
                 ui.now_t("windows-lock"),
                 "input-lyrics-lock-toggle",
                 move || ui.settings.with(|s| s.overlays.lyrics.lock == Lock::Locked),
                 |v| {
-                    controls::edit(move |s| {
-                        s.overlays.lyrics.lock = if v { Lock::Locked } else { Lock::Interactive };
+                    Msg::Settings(SettingsMsg::SetOverlayLock {
+                        target: crate::windows::OverlayId::Lyrics,
+                        lock: if v { Lock::Locked } else { Lock::Interactive },
                     })
                 },
             ),
@@ -353,9 +364,9 @@ pub(in crate::ui::input) fn lyrics_card(ui: Ui) -> AnyView {
     })
     .on_cx(|_, e: &SelectChanged, cx| {
         let val = e.value.trim().to_owned();
-        cx.dispatch_program_all(controls::edit(move |s| {
-            s.lyrics.pinned_app = (!val.is_empty()).then_some(val);
-        }));
+        cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetLyricsPinnedApp(
+            (!val.is_empty()).then_some(val),
+        )));
     });
 
     let player_row = widget(

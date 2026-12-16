@@ -70,74 +70,61 @@ struct Group {
     tiles: Vec<Tile>,
 }
 
-fn point(m: Marker) -> Tool {
-    Tool::Insert(Inline::Marker(m))
-}
-
 fn groups(ui: Ui) -> Vec<Group> {
+    use super::catalog::{
+        CHEAT_MARKERS, EFFECT_TAGS, ENTRANCE_TAGS, PACE_TAGS, RHYTHM_MARKERS, WAIT_PRESETS_MS,
+        WrapTagKind, WrapTagSpec, marker_tool,
+    };
     let t = |k: &str| ui.now_t(k);
     let skin = ui.skin.get_untracked();
     let chip = Face::Chip;
-    let wait = |ms: u32| {
-        let label = if ms < 1000 {
-            format!("{ms}ms")
-        } else {
-            format!("{}s", ms as f32 / 1000.0)
-        };
+    let wait_spec = CHEAT_MARKERS[0];
+    let expr_spec = CHEAT_MARKERS[3];
+    let sound_spec = CHEAT_MARKERS[4];
+    let mut rhythm: Vec<Tile> = WAIT_PRESETS_MS
+        .into_iter()
+        .map(|ms| {
+            let label = if ms < 1000 {
+                format!("{ms}ms")
+            } else {
+                format!("{}s", ms as f32 / 1000.0)
+            };
+            Tile::new(
+                chip(wait_spec.kind, wait_spec.icon),
+                label,
+                format!("[wait={ms}]"),
+                t(wait_spec.meaning_key),
+                marker_tool(Marker::Wait { ms }),
+            )
+        })
+        .collect();
+    rhythm.extend(RHYTHM_MARKERS.into_iter().map(|spec| {
         Tile::new(
-            chip(ChipKind::Wait, ti::CLOCK),
-            label,
-            format!("[wait={ms}]"),
-            t("cheat-wait"),
-            point(Marker::Wait { ms }),
+            chip(spec.kind, spec.icon),
+            t(spec.label_key),
+            spec.markup,
+            t(spec.meaning_key),
+            marker_tool((spec.marker)()),
         )
-    };
-    let rhythm = vec![
-        wait(250),
-        wait(500),
-        wait(1000),
-        Tile::new(
-            chip(ChipKind::Continue, ti::PLAYER_PLAY),
-            t("tb-pause"),
-            "[pause]",
-            t("cheat-pause"),
-            point(Marker::Pause { auto_ms: None }),
-        ),
-        Tile::new(
-            chip(ChipKind::Continue, ti::PLAYER_PLAY),
-            t("tb-pause-auto"),
-            "[pause auto=1500]",
-            t("tb-pause-auto"),
-            point(Marker::Pause {
-                auto_ms: Some(1500),
-            }),
-        ),
-        Tile::new(
-            chip(ChipKind::Page, ti::PAGE_BREAK),
-            t("tb-page"),
-            "[page]",
-            t("cheat-page"),
-            point(Marker::Page),
-        ),
-    ];
+    }));
     let shake = skin.effects.screen_shake_px;
     let mut stage = vec![Tile::new(
         chip(ChipKind::Shake, ti::WAVE_SINE),
         t("tb-screenshake"),
         format!("[screenshake={shake},300]"),
         t("tb-screenshake"),
-        point(Marker::ScreenShake {
+        marker_tool(Marker::ScreenShake {
             amp: shake,
             ms: 300,
         }),
     )];
     stage.extend(skin.dialogue.portrait.variants.keys().map(|name| {
         Tile::new(
-            chip(ChipKind::Expression, ti::MOOD_SMILE),
+            chip(expr_spec.kind, expr_spec.icon),
             name.clone(),
             format!("[expr={name}]"),
-            t("cheat-expr"),
-            point(Marker::Expression {
+            t(expr_spec.meaning_key),
+            marker_tool(Marker::Expression {
                 name: name.clone(),
                 intensity: None,
             }),
@@ -145,120 +132,51 @@ fn groups(ui: Ui) -> Vec<Group> {
     }));
     stage.extend(skin.sounds.se.keys().map(|name| {
         Tile::new(
-            chip(ChipKind::Sound, ti::MUSIC),
+            chip(sound_spec.kind, sound_spec.icon),
             name.clone(),
             format!("[se={name}]"),
-            t("cheat-se"),
-            point(Marker::Sound {
+            t(sound_spec.meaning_key),
+            marker_tool(Marker::Sound {
                 sound: name.clone(),
                 gain: 1.0,
             }),
         )
     }));
-    let wrap = |icon, key: &str, tag: &str, tool: Tool| {
+    let wrap_tile = |spec: WrapTagSpec| {
+        let tool = match spec.kind {
+            WrapTagKind::Continuous(kind) => Tool::Effect(Continuous::new(kind)),
+            WrapTagKind::Emphasis => Tool::Emphasis(Emphasis::default()),
+            WrapTagKind::Entrance(kind) => Tool::Entrance(kind, None),
+        };
         Tile::new(
-            Face::Plain(icon),
-            t(key),
-            format!("[{tag}]…[/{tag}]"),
-            t(key),
+            Face::Plain(spec.icon),
+            t(spec.label_key),
+            format!("[{}]…[/{}]", spec.tag, spec.tag),
+            t(spec.label_key),
             tool,
         )
     };
-    let effects = vec![
-        wrap(
-            ti::ACTIVITY,
-            "tb-effect-shake",
-            "shake",
-            Tool::Effect(Continuous::new(ContinuousKind::Shake)),
-        ),
-        wrap(
-            ti::WAVE_SINE,
-            "tb-effect-wave",
-            "wave",
-            Tool::Effect(Continuous::new(ContinuousKind::Wave)),
-        ),
-        wrap(
-            ti::ARROW_BOUNCE,
-            "tb-effect-jump",
-            "jump",
-            Tool::Effect(Continuous::new(ContinuousKind::Jump)),
-        ),
-        wrap(
-            ti::RAINBOW,
-            "tb-effect-rainbow",
-            "rainbow",
-            Tool::Effect(Continuous::new(ContinuousKind::Rainbow)),
-        ),
-        wrap(
-            ti::HEARTBEAT,
-            "tb-effect-pulse",
-            "pulse",
-            Tool::Effect(Continuous::new(ContinuousKind::Pulse)),
-        ),
-        wrap(
-            ti::BULB_OFF,
-            "tb-effect-flicker",
-            "flicker",
-            Tool::Effect(Continuous::new(ContinuousKind::Flicker)),
-        ),
-        wrap(
-            ti::BOLD,
-            "tb-emphasis",
-            "em",
-            Tool::Emphasis(Emphasis::default()),
-        ),
-    ];
-    let entrances = vec![
-        wrap(
-            ti::BLUR,
-            "tb-entrance-fade",
-            "fade",
-            Tool::Entrance(EntranceKind::Fade, None),
-        ),
-        wrap(
-            ti::ZOOM_IN,
-            "tb-entrance-pop",
-            "pop",
-            Tool::Entrance(EntranceKind::Pop, None),
-        ),
-        wrap(
-            ti::ARROW_UP,
-            "tb-entrance-slide",
-            "slide",
-            Tool::Entrance(EntranceKind::SlideUp, None),
-        ),
-        Tile::new(
-            Face::Plain(ti::REFRESH),
-            t("tb-entrance-reset"),
-            "",
-            t("tb-entrance-reset"),
-            Tool::ClearEntrance,
-        ),
-    ];
-    let pace = |icon, key: &str, markup: &str, pace: Pace| {
-        Tile::new(Face::Plain(icon), t(key), markup, t(key), Tool::Pace(pace))
-    };
-    let speed = vec![
-        pace(
-            ti::WALK,
-            "tb-speed-slow",
-            "[speed=2]…[/speed]",
-            Pace::Scale(2.0),
-        ),
-        pace(
-            ti::RUN,
-            "tb-speed-fast",
-            "[speed=0.5]…[/speed]",
-            Pace::Scale(0.5),
-        ),
-        pace(
-            ti::BOLT,
-            "tb-speed-instant",
-            "[instant]…[/instant]",
-            Pace::Instant,
-        ),
-        pace(ti::REFRESH, "tb-speed-reset", "", Pace::Inherit),
-    ];
+    let effects: Vec<Tile> = EFFECT_TAGS.into_iter().map(wrap_tile).collect();
+    let mut entrances: Vec<Tile> = ENTRANCE_TAGS.into_iter().map(wrap_tile).collect();
+    entrances.push(Tile::new(
+        Face::Plain(ti::REFRESH),
+        t("tb-entrance-reset"),
+        "",
+        t("tb-entrance-reset"),
+        Tool::ClearEntrance,
+    ));
+    let speed: Vec<Tile> = PACE_TAGS
+        .into_iter()
+        .map(|spec| {
+            Tile::new(
+                Face::Plain(spec.icon),
+                t(spec.label_key),
+                spec.markup,
+                t(spec.label_key),
+                Tool::Pace(spec.pace),
+            )
+        })
+        .collect();
     vec![
         Group {
             title: t("dock-group-rhythm"),
@@ -543,6 +461,8 @@ pub(super) fn panel(ui: Ui) -> AnyView {
 mod tests {
     use super::*;
     use crate::i18n::Locale;
+    use nanatype_model::ContinuousKind;
+    use nanatype_settings::Settings;
 
     fn ui() -> Ui {
         let skin = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"))

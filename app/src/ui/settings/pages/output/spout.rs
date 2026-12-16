@@ -76,6 +76,7 @@ fn shown_size(saved: Option<[u32; 2]>) -> [u32; 2] {
 /// The fixed size after editing `axis` (0 width, 1 height). The other side
 /// stays as shown, and the pair is fitted into 1080p. A value that is not a
 /// size leaves the shown pair unchanged.
+#[cfg(test)]
 pub(super) fn commit_side(saved: Option<[u32; 2]>, axis: usize, value: f64) -> [u32; 2] {
     let shown = shown_size(saved);
     let mut size = shown;
@@ -161,12 +162,10 @@ fn side_field(ui: Ui, axis: usize, label_key: &'static str, id: OverlayId) -> An
         })
         .on_cx(move |_, e: &NumberChanged, cx| {
             let value = e.value;
-            let id = id.clone();
-            cx.dispatch_program_all(edit(move |s| {
-                let next = commit_side(id.output(s).and_then(|o| o.size), axis, value);
-                if let Some(o) = id.output_mut(s) {
-                    o.size = Some(next);
-                }
+            cx.dispatch_program_all(Msg::Settings(SettingsMsg::AdjustOutputSizeSide {
+                target: id.clone(),
+                axis,
+                value,
             }));
         }),
     )
@@ -191,11 +190,14 @@ fn size_editor(ui: Ui, id: OverlayId) -> AnyView {
             ui,
             move || size_options(ui),
             move |s| preset_choice(id_get.output(s).and_then(|o| o.size)),
-            move |s, value| {
-                if let Some(size) = chosen_size(value)
-                    && let Some(o) = id_set.output_mut(s)
-                {
-                    o.size = size;
+            move |value| {
+                let size = chosen_size(value).unwrap_or_else(|| {
+                    ui.settings
+                        .with_untracked(|s| id_set.output(s).and_then(|o| o.size))
+                });
+                SettingsMsg::SetOutputSize {
+                    target: id_set.clone(),
+                    size,
                 }
             },
         ),
@@ -354,10 +356,9 @@ pub(super) fn spout_rows(
         switch(
             ui,
             move |s| id_alpha_get.output(s).is_some_and(|o| o.straight_alpha),
-            move |s, v| {
-                if let Some(o) = id_alpha_set.output_mut(s) {
-                    o.straight_alpha = v;
-                }
+            move |straight_alpha| SettingsMsg::SetOutputStraightAlpha {
+                target: id_alpha_set.clone(),
+                straight_alpha,
             },
         ),
     );
@@ -372,10 +373,9 @@ pub(super) fn spout_rows(
         switch(
             ui,
             move |s| id_en_get.output(s).is_some_and(|o| o.enabled),
-            move |s, v| {
-                if let Some(o) = id_en_set.output_mut(s) {
-                    o.enabled = v;
-                }
+            move |enabled| SettingsMsg::SetOutputEnabled {
+                target: id_en_set.clone(),
+                enabled,
             },
         ),
     );

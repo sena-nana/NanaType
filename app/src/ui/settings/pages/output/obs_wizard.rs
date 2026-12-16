@@ -118,7 +118,10 @@ fn obs_steps(ui: Ui) -> AnyView {
                     b.disabled = enabled;
                 })
                 .on_cx(|_, _: &Activate, cx| {
-                    cx.dispatch_program_all(edit(|s| s.output.display.enabled = true));
+                    cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetOutputEnabled {
+                        target: crate::windows::OverlayId::Display,
+                        enabled: true,
+                    }));
                 }),
                 output_badge(ui, |s| s.get(&crate::windows::OverlayId::Display)),
             ),
@@ -295,7 +298,7 @@ fn obs_link_fields(ui: Ui) -> Vec<Row> {
             switch(
                 ui,
                 |s| s.output.obs.captions,
-                |s, v| s.output.obs.captions = v,
+                SettingsMsg::SetObsCaptions,
             ),
         ),
         row(
@@ -357,17 +360,16 @@ fn add_scene_profile(ui: Ui) -> AnyView {
                 .settings_ui
                 .backup
                 .with_untracked(|b| b.profiles.first().map(|(id, _)| id.clone()));
-            cx.dispatch_program_all(edit(move |s| {
-                let Some(profile) = s.general.profile.clone().or(first) else {
-                    return;
-                };
-                if s.output.obs.scene_profiles.len() < nanatype_settings::MAX_SCENE_PROFILES {
-                    s.output
-                        .obs
-                        .scene_profiles
-                        .push(nanatype_settings::SceneProfile { scene, profile });
-                }
-            }))
+            let profile = ui
+                .settings
+                .with_untracked(|s| s.general.profile.clone())
+                .or(first);
+            if let Some(profile) = profile {
+                cx.dispatch_program_all(Msg::Settings(SettingsMsg::AddObsSceneProfile {
+                    scene,
+                    profile,
+                }));
+            }
         }),
         reason,
     ))
@@ -456,10 +458,9 @@ fn scene_profile_line(
                     .map(|r| r.scene.clone())
                     .unwrap_or_default()
             },
-            move |s, v| {
-                if let Some(r) = s.output.obs.scene_profiles.get_mut(i) {
-                    r.scene = v.to_owned();
-                }
+            move |v| SettingsMsg::SetObsSceneProfileScene {
+                index: i,
+                scene: v.to_owned(),
             },
         ),
         widget(
@@ -479,18 +480,13 @@ fn scene_profile_line(
                     .map(|r| r.profile.clone())
                     .unwrap_or_default()
             },
-            move |s, v| {
-                if let Some(r) = s.output.obs.scene_profiles.get_mut(i) {
-                    r.profile = v.to_owned();
-                }
+            move |v| SettingsMsg::SetObsSceneProfileProfile {
+                index: i,
+                profile: v.to_owned(),
             },
         ),
         icon_action(ui, "obs-scene-profile-remove", ti::TRASH, move || {
-            edit(move |s| {
-                if i < s.output.obs.scene_profiles.len() {
-                    s.output.obs.scene_profiles.remove(i);
-                }
-            })
+            Msg::Settings(SettingsMsg::RemoveObsSceneProfile(i))
         }),
     ))
     .into_any()
@@ -500,8 +496,8 @@ fn scene_profile_line(
 pub(in crate::ui::settings::pages) fn obs_address(ui: Ui) -> AnyView {
     address(
         ui,
-        (|s| s.output.obs.host.clone(), |s, v| s.output.obs.host = v),
-        (|s| s.output.obs.port, |s, v| s.output.obs.port = v),
+        (|s| s.output.obs.host.clone(), SettingsMsg::SetObsHost),
+        (|s| s.output.obs.port, SettingsMsg::SetObsPort),
     )
 }
 
@@ -517,11 +513,7 @@ pub(super) fn obs_link(ui: Ui) -> AnyView {
                 "obs-link",
                 Some("obs-link-hint"),
                 link_badge(ui, |s| &s.obs),
-                switch(
-                    ui,
-                    |s| s.output.obs.enabled,
-                    |s, v| s.output.obs.enabled = v,
-                ),
+                switch(ui, |s| s.output.obs.enabled, SettingsMsg::SetObsEnabled),
             )),
             None,
         ),

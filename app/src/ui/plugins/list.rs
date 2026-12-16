@@ -1,93 +1,26 @@
-//! Host-owned package, plugin consent, and review views rendered with NanaUI widgets.
-use crate::msg::{PackageMsg, SkinMsg};
-use crate::ui::kit::{self, Tone, Type, gap, icon, inset};
-use crate::{
-    msg::{FileTarget, Msg},
-    ui::Ui,
-};
+//! Package catalogue listing, two-layer resource/script controls, stickers, and panels.
+use super::provenance::{Provenance, integrity_label, provenance_label};
+use super::{caption, icon_action, provided};
+use crate::msg::{FileTarget, Msg, PackageMsg, SkinMsg};
+use crate::ui::Ui;
+use crate::ui::kit::{self, Tone, Type, gap, inset};
 use nana_ui::ButtonKind;
 use nana_ui::icons_tabler as ti;
 use nana_ui::runtime::view::{
     AnyView, IntoView, Signal, dynamic, segmented_option, signal, widget,
 };
 use nana_ui::runtime::{
-    Activate, Button, Checkbox, Dialog, DialogCloseRequested, IconButton, IconGlyph, ScrollAxes,
-    ScrollView, SegmentedControl, SegmentedOptionChosen, Stack, Switch, Text, ToggleChanged,
+    Activate, Button, IconButton, SegmentedControl, SegmentedOptionChosen, Stack, Switch, Text,
+    ToggleChanged,
 };
-use nana_ui_core::{AlignSpec, ControlSize, DialogSize, LengthSpec, SemanticColorRole};
+use nana_ui_core::{AlignSpec, ControlSize, LengthSpec, SemanticColorRole};
 use std::sync::Arc;
 
-/// The script source shown for review before it is trusted.
-const SOURCE_PREVIEW_H: f32 = 160.0;
 /// A package's lead mark on its row.
 const PACKAGE_TILE: f32 = 28.0;
 /// The room a row's name and summary ask for before its actions take a
 /// line of their own.
 const IDENTITY_MIN: f32 = 200.0;
-
-/// What a package's signature check found, as a line of copy.
-pub fn integrity_label(
-    ui: crate::ui::Stage,
-    status: &Result<Option<nanatype_theme::SealStatus>, String>,
-) -> String {
-    match status {
-        Ok(Some(s)) => format!(
-            "{} · {} · {} {}",
-            ui.now_t("package-signature-valid"),
-            fingerprint(&s.fingerprint),
-            s.protected.len(),
-            ui.now_t("package-protected-files")
-        ),
-        Ok(None) => ui.now_t("package-unsigned"),
-        Err(error) => format!("{}: {error}", ui.now_t("package-integrity-failed")),
-    }
-}
-
-/// Where an installed package comes from, as the package lists show it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Provenance {
-    /// Shipped inside NanaType.
-    Builtin,
-    /// Imported from a file or folder; nothing vouches for its source.
-    ThirdParty,
-    /// Its seal no longer matches its files.
-    Tampered,
-}
-
-impl Provenance {
-    pub fn of(
-        origin: &nanatype_theme::SkinOrigin,
-        integrity: &Result<Option<nanatype_theme::SealStatus>, String>,
-    ) -> Self {
-        use nanatype_theme::SkinOrigin;
-        match origin {
-            SkinOrigin::Builtin => Self::Builtin,
-            _ if integrity.is_err() => Self::Tampered,
-            SkinOrigin::Directory(_) | SkinOrigin::Archive(_) => Self::ThirdParty,
-        }
-    }
-}
-
-/// The source badge: built-in, third-party, or the failed integrity check.
-pub fn provenance_label(
-    ui: crate::ui::Stage,
-    provenance: Provenance,
-    integrity: &Result<Option<nanatype_theme::SealStatus>, String>,
-) -> String {
-    match provenance {
-        Provenance::Builtin => ui.now_t("package-source-builtin"),
-        Provenance::ThirdParty => ui.now_t("package-source-third-party"),
-        Provenance::Tampered => integrity_label(ui, integrity),
-    }
-}
-
-pub fn fingerprint(hash: &str) -> String {
-    hash.as_bytes()
-        .chunks(8)
-        .map(|b| String::from_utf8_lossy(b).into_owned())
-        .collect::<Vec<_>>()
-        .join(" ")
-}
 
 /// Which installed packages the Packages page lists.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -156,16 +89,6 @@ pub fn actions(ui: Ui) -> AnyView {
     ))
 }
 
-/// A row's icon action: `glyph`, named and tipped by `key`.
-fn icon_action(
-    ui: Ui,
-    key: &str,
-    glyph: nana_ui::runtime::Icon,
-    msg: impl Fn() -> Msg + Send + 'static,
-) -> AnyView {
-    kit::icon_action(glyph, ui.now_t(key), true, msg)
-}
-
 struct EntryHead<B> {
     id: String,
     glyph: nana_ui::runtime::Icon,
@@ -211,8 +134,12 @@ fn list_entry<B: IntoView, A: IntoView, C: IntoView, D: IntoView>(
                 Stack::row(0.0)
                     .gap_step(gap::step::TIGHT)
                     .align(AlignSpec::Center)
+                    .wrap(true)
                     .width(LengthSpec::Fill)
-                    .with_layout(|l| l.min_width = Some(LengthSpec::Px(0.0))),
+                    .with_layout(|l| {
+                        l.min_width = Some(LengthSpec::Px(0.0));
+                        l.row_gap = Some(LengthSpec::Px(gap::TIGHT));
+                    }),
             )
             .children((
                 widget(Text::new(title).style({
@@ -266,13 +193,14 @@ fn list_entry<B: IntoView, A: IntoView, C: IntoView, D: IntoView>(
     .into_any()
 }
 
-/// One installed package as a row of the list: what it is and where it comes
-/// from on the left, what can be done with it at the top right (export,
-/// remove, the on/off switch), and its credits folded away until `open` names it.
+/// One installed package as a row of the list:
+/// - Layer 1 (non-script capabilities): `resources_on` controlled by `disabled_packages`.
+/// - Layer 2 (`Cap::Script`): `script_on` controlled by `enabled_plugins` + consent review.
 fn package_row(
     ui: Ui,
     row: &crate::plugins::PackageRow,
-    on: bool,
+    resources_on: bool,
+    script_on: bool,
     error: Option<&String>,
     validation_diags: &[crate::ui::scene::PackageDiagnostic],
     open: Signal<Vec<String>>,
@@ -281,9 +209,10 @@ fn package_row(
     let package = &row.manifest;
     let id = package.meta.id.clone();
     let name = nanatype_theme::localized(&package.meta.name, ui.locale.get_untracked().tag(), &id);
-    let functional = package.capabilities.contains(&Cap::Script);
+    let has_script = package.capabilities.contains(&Cap::Script);
+    let has_non_script = package.capabilities.iter().any(|c| *c != Cap::Script);
     let builtin = row.origin == nanatype_theme::SkinOrigin::Builtin;
-    let glyph = if functional {
+    let glyph = if has_script {
         ti::CODE
     } else if package.capabilities.contains(&Cap::Skin) {
         ti::PALETTE
@@ -321,11 +250,28 @@ fn package_row(
                 .into_any()
         })
         .collect();
+
+    // Two-layer status badges clearly separating non-script resources from script consent/running.
+    let resource_status_badge = has_non_script.then(|| {
+        if resources_on {
+            kit::badge(ui.now_t("packages-resources-enabled"), Tone::Success)
+        } else {
+            kit::badge(ui.now_t("packages-resources-disabled"), Tone::Neutral)
+        }
+    });
+    let script_status_badge = has_script.then(|| {
+        if script_on {
+            kit::badge(ui.now_t("packages-script-running"), Tone::Success)
+        } else {
+            kit::badge(ui.now_t("packages-script-pending"), Tone::Warning)
+        }
+    });
+
     let version = format!("{id} · {}", package.meta.version);
 
     let export = {
         let id = id.clone();
-        icon_action(ui, "skins-export", ti::FILE_EXPORT, move || {
+        icon_action(ui.chrome_stage(), "skins-export", ti::FILE_EXPORT, move || {
             Msg::Skin(SkinMsg::Export(id.clone()))
         })
     };
@@ -340,7 +286,7 @@ fn package_row(
         .into_any()
     } else {
         let remove_id = id.clone();
-        crate::ui::controls::confirm_icon(
+        crate::ui::kit::confirm_icon(
             *ui,
             ti::TRASH,
             ui.now_t("packages-remove"),
@@ -349,26 +295,44 @@ fn package_row(
             move || Msg::Package(PackageMsg::Remove(remove_id.clone())),
         )
     };
-    // Every package has the switch. Turning a functional one on asks for
-    // the review, which grants the consent; until then the switch falls
-    // back to off. The built-in package is always on.
-    let toggle = {
+
+    // Script consent review control: independent of package resource enablement.
+    let script_review_btn = (has_script && !script_on).then(|| {
         let id = id.clone();
-        let label = ui.now_t(if on {
+        widget(
+            Button::new(ui.now_t("packages-script-review"))
+                .kind(ButtonKind::Subtle)
+                .size(ControlSize::Small),
+        )
+        .key(format!("package-review:{id}"))
+        .bind(move |button: &mut Button| {
+            ui.plugins.activation.with(|_| ());
+            ui.plugins.activation_error.with(|_| ());
+            button.disabled = builtin || ui.plugins.activation_busy.get();
+        })
+        .on_cx(move |_, _: &Activate, cx| {
+            cx.dispatch_program_all(Msg::Package(PackageMsg::RequestActivation(id.clone())))
+        })
+        .into_any()
+    });
+
+    // Package resources switch: controls `disabled_packages` independently for non-script
+    // capabilities (and allows stopping an active script-only package).
+    let resources_toggle = (has_non_script || script_on).then(|| {
+        let id = id.clone();
+        let label = ui.now_t(if resources_on {
             "packages-disable"
         } else {
             "packages-enable"
         });
-        widget(crate::ui::kit::compact_switch(on).accessible_name(label))
-            .key(format!("package-review:{id}"))
+        widget(crate::ui::kit::compact_switch(resources_on).accessible_name(label))
+            .key(format!("package-resources:{id}"))
             .bind(move |switch: &mut Switch| {
-                ui.plugins.activation.with(|_| ());
-                ui.plugins.activation_error.with(|_| ());
-                switch.checked = on;
-                switch.disabled = builtin || (!on && ui.plugins.activation_busy.get());
+                switch.checked = resources_on;
+                switch.disabled = builtin;
             })
             .on_cx(move |_, e: &ToggleChanged, cx| {
-                if e.checked != on {
+                if e.checked != resources_on {
                     cx.dispatch_program_all(Msg::Package(PackageMsg::SetEnabled(
                         id.clone(),
                         e.checked,
@@ -376,7 +340,8 @@ fn package_row(
                 }
             })
             .into_any()
-    };
+    });
+
     let is_open = {
         let id = id.clone();
         move || open.with(|o| o.contains(&id))
@@ -397,16 +362,26 @@ fn package_row(
                 .join(", ")
         )))
     });
+    let row_active = if has_non_script {
+        resources_on
+    } else {
+        script_on
+    };
     list_entry(
         EntryHead {
             id,
             glyph,
-            active: on,
+            active: row_active,
             title: name,
-            badges_and_tags: (kit::badge(source, source_tone), capabilities),
+            badges_and_tags: (
+                kit::badge(source, source_tone),
+                resource_status_badge,
+                script_status_badge,
+                capabilities,
+            ),
             subtitle: version,
         },
-        (export, remove, toggle, fold),
+        (export, remove, script_review_btn, resources_toggle, fold),
         (
             tampered,
             error.map(|e| kit::callout(Tone::Danger, e.clone())),
@@ -426,16 +401,16 @@ fn package_row(
             widget(caption(format!(
                 "{}: {} · {}: {}",
                 ui.now_t("package-author"),
-                provided(ui, &package.meta.author),
+                provided(ui.chrome_stage(), &package.meta.author),
                 ui.now_t("package-created-at"),
-                provided(ui, &package.created_at)
+                provided(ui.chrome_stage(), &package.created_at)
             ))),
             widget(caption(format!(
                 "{}: {} · {}: {}",
                 ui.now_t("package-license"),
-                provided(ui, &package.meta.license),
+                provided(ui.chrome_stage(), &package.meta.license),
                 ui.now_t("package-licensed-to"),
-                provided(ui, &package.licensed_to)
+                provided(ui.chrome_stage(), &package.licensed_to)
             ))),
             dependencies,
             third_party,
@@ -495,7 +470,7 @@ fn sticker_row(ui: Ui, pack: &crate::stickers::PackRow, open: Signal<Vec<String>
     {
         let root = pack.root.clone();
         actions.push(icon_action(
-            ui,
+            ui.chrome_stage(),
             "stickers-repository",
             ti::EXTERNAL_LINK,
             move || Msg::Sticker(StickerMsg::Repository(root.clone())),
@@ -507,18 +482,21 @@ fn sticker_row(ui: Ui, pack: &crate::stickers::PackRow, open: Signal<Vec<String>
         } else {
             ("stickers-retry", ti::REFRESH)
         };
-        actions.push(icon_action(ui, key, glyph, move || {
+        actions.push(icon_action(ui.chrome_stage(), key, glyph, move || {
             Msg::Sticker(StickerMsg::Download(preset))
         }));
     }
     if pack.phase.busy() {
         let root = pack.root.clone();
-        actions.push(icon_action(ui, "common-cancel", ti::X, move || {
-            Msg::Sticker(StickerMsg::Remove(root.clone()))
-        }));
+        actions.push(icon_action(
+            ui.chrome_stage(),
+            "common-cancel",
+            ti::X,
+            move || Msg::Sticker(StickerMsg::Remove(root.clone())),
+        ));
     } else if pack.phase != Phase::NotDownloaded {
         let root = pack.root.clone();
-        actions.push(crate::ui::controls::confirm_icon(
+        actions.push(crate::ui::kit::confirm_icon(
             *ui,
             ti::TRASH,
             ui.now_t("packages-remove"),
@@ -564,9 +542,9 @@ fn sticker_row(ui: Ui, pack: &crate::stickers::PackRow, open: Signal<Vec<String>
             widget(caption(format!(
                 "{}: {} · {}: {}",
                 ui.now_t("package-author"),
-                provided(ui, &pack.author),
+                provided(ui.chrome_stage(), &pack.author),
                 ui.now_t("package-license"),
-                provided(ui, &pack.license)
+                provided(ui.chrome_stage(), &pack.license)
             ))),
             location,
         ),
@@ -609,6 +587,10 @@ fn fold_button(
 }
 
 pub fn settings(ui: Ui) -> AnyView {
+    let chrome = ui.chrome_stage();
+    let plugins_stage = ui.plugin_stage();
+    let scene_stage = ui.scene_stage();
+    let display_stage = ui.display_stage();
     // Which rows show their credits; kept here so a reload of the list (a
     // setting changed, a download moved on) leaves them as they were.
     let open: Signal<Vec<String>> = signal(Vec::new());
@@ -623,7 +605,8 @@ pub fn settings(ui: Ui) -> AnyView {
         move || {
             (
                 ui.plugins.packages.get(),
-                ui.settings
+                chrome
+                    .settings
                     .with(|s| (s.disabled_packages.clone(), s.enabled_plugins.clone())),
                 ui.plugins.errors.get(),
                 ui.plugins.validation_diagnostics.get(),
@@ -647,17 +630,34 @@ pub fn settings(ui: Ui) -> AnyView {
                 .iter()
                 .filter_map(|row| {
                     let id = &row.manifest.meta.id;
-                    // On unless switched off; a script also needs its consent.
-                    let on = !disabled_packages.contains(id)
-                        && (!row
-                            .manifest
-                            .capabilities
-                            .contains(&nanatype_theme::PackageCapability::Script)
-                            || enabled_plugins.contains(id));
+                    let has_script = row
+                        .manifest
+                        .capabilities
+                        .contains(&nanatype_theme::PackageCapability::Script);
+                    let has_non_script = row
+                        .manifest
+                        .capabilities
+                        .iter()
+                        .any(|c| *c != nanatype_theme::PackageCapability::Script);
+                    let resources_on = !disabled_packages.contains(id);
+                    let script_on = has_script && resources_on && enabled_plugins.contains(id);
+                    let active = if has_non_script {
+                        resources_on
+                    } else {
+                        script_on
+                    };
                     let pkg_diags = validation_diags.get(id).map(Vec::as_slice).unwrap_or(&[]);
-                    filter.admits(on).then(|| {
+                    filter.admits(active).then(|| {
                         (
-                            package_row(ui, row, on, errors.get(id), pkg_diags, open),
+                            package_row(
+                                ui,
+                                row,
+                                resources_on,
+                                script_on,
+                                errors.get(id),
+                                pkg_diags,
+                                open,
+                            ),
                             None,
                         )
                     })
@@ -678,7 +678,7 @@ pub fn settings(ui: Ui) -> AnyView {
         },
     );
     let commands = dynamic(
-        move || ui.plugin_commands.get(),
+        move || plugins_stage.commands.get(),
         move |cmds| {
             let mut buttons = Vec::new();
             for (id, list) in cmds.iter() {
@@ -710,10 +710,10 @@ pub fn settings(ui: Ui) -> AnyView {
     let panels = dynamic(
         move || {
             (
-                ui.settings.with(|s| s.enabled_plugins.clone()),
-                ui.external_templates.get(),
-                ui.external_template_owners.get(),
-                ui.skin.get(),
+                chrome.settings.with(|s| s.enabled_plugins.clone()),
+                scene_stage.external_templates.get(),
+                scene_stage.external_template_owners.get(),
+                display_stage.skin.get(),
             )
         },
         move |(enabled, templates, owners, skin)| {
@@ -738,16 +738,17 @@ pub fn settings(ui: Ui) -> AnyView {
                     skin: skin.clone(),
                     template: Arc::new(spec.clone()),
                     params: Arc::new(params),
-                    urls: ui.asset_urls.get(),
-                    media: ui.media_scene,
-                    lyrics: ui.lyrics_scene,
-                    display: ui.display,
+                    urls: display_stage.asset_urls.get(),
+                    media: scene_stage.media_scene,
+                    lyrics: scene_stage.lyrics_scene,
+                    display: display_stage.display,
                     history: ui.history,
                     size: signal(spec.default_size),
                     single_line: signal(false),
                     is_vertical: signal(false),
                     dialogue_source: crate::ui::dialogue::Source::Display,
                     script_package: Some(pkg.clone()),
+                    force_universal: false,
                 });
                 views.push(
                     widget(kit::panel())
@@ -764,13 +765,14 @@ pub fn settings(ui: Ui) -> AnyView {
     // Sections with nothing in them take no room, so the page keeps one
     // rhythm whichever are showing.
     let has_commands = move || {
-        ui.plugin_commands
+        plugins_stage
+            .commands
             .with(|c| c.values().any(|list| !list.is_empty()))
     };
     let has_panels = move || {
-        let enabled = ui.settings.with(|s| s.enabled_plugins.clone());
-        let templates = ui.external_templates.get();
-        let owners = ui.external_template_owners.get();
+        let enabled = chrome.settings.with(|s| s.enabled_plugins.clone());
+        let templates = scene_stage.external_templates.get();
+        let owners = scene_stage.external_template_owners.get();
         templates.keys().any(|tmpl_id| {
             !nanatype_theme::builtin_templates().contains_key(tmpl_id)
                 && owners.get(tmpl_id).is_some_and(|pkg| enabled.contains(pkg))
@@ -788,320 +790,4 @@ pub fn settings(ui: Ui) -> AnyView {
             .visible(has_panels)
             .children(panels),
     ))
-}
-
-/// Modal [`Dialog`] presenting plugin activation consent inside `settings_window`'s `OverlayHost`.
-pub fn activation_dialog(ui: Ui) -> AnyView {
-    let reviewing = move || {
-        ui.plugins.activation.with(Option::is_some)
-            || ui.plugins.activation_busy.get()
-            || ui.plugins.activation_error.with(Option::is_some)
-    };
-    let body = widget(ScrollView::new(ScrollAxes::Vertical).with_layout(|l| {
-        l.width = Some(LengthSpec::Fill);
-        l.flex_grow = Some(1.0);
-        l.flex_shrink = Some(1.0);
-        l.min_width = Some(LengthSpec::Px(0.0));
-        l.min_height = Some(LengthSpec::Px(0.0));
-    }))
-    .children(activation(ui));
-
-    let close = widget(
-        IconButton::new(ti::X, ui.now_t("packages-consent-cancel"))
-            .kind(ButtonKind::Ghost)
-            .size(ControlSize::Small)
-            .with_tooltip(ui.now_t("packages-consent-cancel")),
-    )
-    .on_cx(|_, _: &Activate, cx| {
-        cx.dispatch_program_all(Msg::Package(PackageMsg::CancelActivation));
-    });
-
-    widget(Dialog::new(ui.now_t("packages-consent-title")).size(DialogSize::capped(560.0, 88.0)))
-        .key("plugin-activation-dialog")
-        .title_icon(widget(
-            IconGlyph::new(ti::SHIELD_CHECK)
-                .size(icon::MD)
-                .role(SemanticColorRole::Warning)
-                .decorative(),
-        ))
-        .close_action(close)
-        .body(body)
-        .bind(move |d: &mut Dialog| {
-            let title: Arc<str> = ui.now_t("packages-consent-title").into();
-            if d.title != title {
-                d.title = title;
-            }
-        })
-        .open(reviewing)
-        .on_cx(|_, _: &DialogCloseRequested, cx| {
-            cx.dispatch_program_all(Msg::Package(PackageMsg::CancelActivation));
-        })
-        .into_any()
-}
-
-/// [`readable`] in the caption role.
-fn caption(value: impl Into<String>) -> Text {
-    readable(value)
-        .style({
-            let mut st = Type::Caption.style();
-            kit::wrap_anywhere(&mut st);
-            st
-        })
-        .color(SemanticColorRole::Muted)
-}
-
-fn provided(ui: Ui, text: &str) -> String {
-    if text.is_empty() {
-        ui.now_t("package-unspecified")
-    } else {
-        text.into()
-    }
-}
-fn readable(value: impl Into<String>) -> Text {
-    let mut text = Type::Body.text(value);
-    kit::wrap_anywhere(&mut text.style);
-    text
-}
-/// Every declared read with its owner, format, size, source, license and signature coverage.
-fn reads(ui: Ui, data: &nanatype_theme::DataAccess) -> String {
-    let rows: Vec<_> = data
-        .disclosures()
-        .map(|d| {
-            format!(
-                "• {} · {} · {} v{} · {} B\n  {}: {}\n  {}: {}\n  {}",
-                d.id,
-                d.owner,
-                d.format.name(),
-                d.format_version,
-                d.bytes,
-                ui.now_t("package-data-source"),
-                d.source,
-                ui.now_t("package-data-license"),
-                d.license,
-                ui.now_t(if d.protected {
-                    "package-data-protected"
-                } else {
-                    "package-data-unprotected"
-                }),
-            )
-        })
-        .collect();
-    if rows.is_empty() {
-        ui.now_t("packages-consent-reads-none")
-    } else {
-        format!(
-            "{}\n{}",
-            ui.now_t("packages-consent-reads"),
-            rows.join("\n")
-        )
-    }
-}
-
-/// Disclose statically extracted reactive state bindings and declared commands
-/// so the consent prompt surfaces every UI and data extension the script exports.
-fn script_exports(ui: Ui, review: &crate::plugins::ActivationReview) -> Option<String> {
-    let mut parts = Vec::new();
-    if !review.commands.is_empty() {
-        parts.push(format!(
-            "{}: {}",
-            ui.now_t("packages-consent-commands"),
-            review.commands.join(", ")
-        ));
-    }
-    if !review.state_keys.is_empty() {
-        parts.push(format!(
-            "{}: {}",
-            ui.now_t("packages-consent-bindings"),
-            review.state_keys.join(", ")
-        ));
-    }
-    (!parts.is_empty()).then(|| parts.join("\n"))
-}
-pub fn activation(ui: Ui) -> AnyView {
-    let show_source = signal(false);
-    dynamic(
-        move || ui.plugins.activation.get(),
-        move |review| {
-            let Some(review) = review else {
-                return dynamic(
-                    move || {
-                        (
-                            ui.plugins.activation_busy.get(),
-                            ui.plugins.activation_error.get(),
-                        )
-                    },
-                    move |(busy, error)| {
-                        if *busy || error.is_some() {
-                            widget(kit::panel())
-                                .key("plugin-activation-status")
-                                .children((
-                                    widget(readable(error.clone().unwrap_or_else(|| {
-                                        ui.now_t("packages-consent-reviewing")
-                                    })))
-                                    .key("plugin-activation-message"),
-                                    activation_cancel(ui),
-                                ))
-                                .into_any()
-                        } else {
-                            widget(Stack::column(0.)).into_any()
-                        }
-                    },
-                )
-                .into_any();
-            };
-
-            show_source.set(false);
-            let is_truncated = review.source.chars().count() > 16000;
-            let preview_source = if is_truncated {
-                review.source.chars().take(16000).collect::<String>()
-            } else {
-                review.source.clone()
-            };
-            let full_source = review.source.clone();
-
-            widget(kit::panel())
-                .key("plugin-activation-review")
-                .children((
-                    widget(readable(format!(
-                        "{} · {}\n{}: {}\n{}: {}\n{}: {}\n{}: {}",
-                        review.id,
-                        review.manifest.meta.version,
-                        ui.now_t("package-author"),
-                        provided(ui, &review.manifest.meta.author),
-                        ui.now_t("package-created-at"),
-                        provided(ui, &review.manifest.created_at),
-                        ui.now_t("package-licensed-to"),
-                        provided(ui, &review.manifest.licensed_to),
-                        ui.now_t("package-license"),
-                        provided(ui, &review.manifest.meta.license)
-                    ))),
-                    // Where it comes from, its seal, and the third-party warning.
-                    (
-                        widget(readable(provenance_label(
-                            *ui,
-                            Provenance::of(&review.origin, &Ok(None)),
-                            &Ok(None),
-                        ))),
-                        review.integrity.is_some().then(|| {
-                            widget(readable(integrity_label(
-                                *ui,
-                                &Ok(review.integrity.clone()),
-                            )))
-                        }),
-                        matches!(
-                            review.origin,
-                            nanatype_theme::SkinOrigin::Directory(_)
-                                | nanatype_theme::SkinOrigin::Archive(_)
-                        )
-                        .then(|| {
-                            kit::callout(Tone::Warning, ui.now_t("package-third-party-warning"))
-                        }),
-                    ),
-                    kit::callout(Tone::Warning, ui.now_t("packages-consent-risk")),
-                    widget(readable(ui.now_t("packages-consent-data"))),
-                    widget(readable(reads(ui, &review.data))).key("plugin-consent-reads"),
-                    script_exports(ui, review)
-                        .map(|text| widget(readable(text)).key("plugin-consent-exports")),
-                    widget(Stack::column(0.0).gap_step(gap::step::TIGHT)).children((
-                        widget(readable(format!(
-                            "{}: {}",
-                            ui.now_t("packages-location"),
-                            review.location
-                        ))),
-                        widget(readable(format!(
-                            "{}: {}",
-                            ui.now_t("packages-script-entry"),
-                            review.script_files.join(", ")
-                        ))),
-                        widget(readable(ui.now_t(
-                            if review.integrity.as_ref().is_some_and(|seal| {
-                                !review.script_files.is_empty()
-                                    && review
-                                        .script_files
-                                        .iter()
-                                        .all(|entry| seal.protected.contains(entry))
-                            }) {
-                                "packages-entry-protected"
-                            } else {
-                                "packages-entry-unprotected"
-                            },
-                        ))),
-                        widget(readable(format!(
-                            "{}: {}",
-                            ui.now_t("packages-content-digest"),
-                            fingerprint(&review.digest)
-                        ))),
-                    )),
-                    widget(
-                        Button::new(ui.now_t("packages-review-source"))
-                            .kind(ButtonKind::Subtle)
-                            .size(ControlSize::Small),
-                    )
-                    .visible(move || is_truncated && !show_source.get())
-                    .on(move |_: &Activate| show_source.set(true)),
-                    dynamic(
-                        move || show_source.get(),
-                        move |show| {
-                            let text = if *show {
-                                full_source.clone()
-                            } else {
-                                preview_source.clone()
-                            };
-                            widget({
-                                let mut area = kit::text_area(text)
-                                    .read_only(true)
-                                    .height(SOURCE_PREVIEW_H);
-                                crate::ui::mono(Arc::make_mut(&mut area.style.layout));
-                                area
-                            })
-                            .key("plugin-source-code")
-                        },
-                    ),
-                    widget(Stack::column(0.0).gap_step(gap::step::TIGHT)).children((
-                        widget(caption(ui.now_t("packages-source-preview-limit")))
-                            .visible(move || is_truncated && !show_source.get()),
-                        widget(readable(ui.now_t("packages-consent-confirming")))
-                            .visible(move || ui.plugins.activation_busy.get()),
-                    )),
-                    widget(Checkbox::new(ui.now_t("packages-source-trusted"), false))
-                        .key("plugin-source-trusted")
-                        .bind(move |s: &mut Checkbox| {
-                            s.checked = ui.plugins.source_trusted.get();
-                            s.disabled = ui.plugins.activation_busy.get();
-                        })
-                        .on(move |e: &ToggleChanged| ui.plugins.source_trusted.set(e.checked)),
-                    widget(Stack::row(0.0).gap_step(gap::step::CONTROL).wrap(true)).children((
-                        widget(
-                            Button::new(ui.now_t("packages-consent-confirm"))
-                                .size(ControlSize::Small)
-                                .kind(ButtonKind::Primary),
-                        )
-                        .key("plugin-consent-confirm")
-                        .bind(move |button: &mut Button| {
-                            button.disabled =
-                                !ui.plugins.source_trusted.get() || ui.plugins.activation_busy.get()
-                        })
-                        .on_cx(|_, _: &Activate, cx| {
-                            cx.dispatch_program_all(Msg::Package(PackageMsg::ConfirmActivation))
-                        }),
-                        activation_cancel(ui),
-                    )),
-                ))
-                .into_any()
-        },
-    )
-    .into_any()
-}
-
-fn activation_cancel(ui: Ui) -> AnyView {
-    widget(
-        Button::new(ui.now_t("packages-consent-cancel"))
-            .kind(ButtonKind::Ghost)
-            .size(ControlSize::Small),
-    )
-    .key("plugin-consent-cancel")
-    .on_cx(|_, _: &Activate, cx| {
-        cx.dispatch_program_all(Msg::Package(PackageMsg::CancelActivation))
-    })
-    .into_any()
 }

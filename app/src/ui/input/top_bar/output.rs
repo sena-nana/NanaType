@@ -12,7 +12,10 @@ pub(in crate::ui::input) fn live_windows_card(ui: Ui) -> AnyView {
     .bind(move |s: &mut Switch| s.checked = ui.settings.with(|c| c.output.display.enabled))
     .on_cx(move |_, e: &ToggleChanged, cx| {
         let checked = e.checked;
-        cx.dispatch_program_all(controls::edit(move |s| s.output.display.enabled = checked));
+        cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetOutputEnabled {
+            target: crate::windows::OverlayId::Display,
+            enabled: checked,
+        }));
     });
 
     let spout_title = ui.now_t(if cfg!(target_os = "macos") {
@@ -51,7 +54,12 @@ pub(in crate::ui::input) fn live_windows_card(ui: Ui) -> AnyView {
                 ui.now_t("window-display"),
                 "input-output-display-toggle",
                 move || ui.settings.with(|s| s.overlays.display.visible),
-                |v| controls::edit(move |s| s.overlays.display.visible = v),
+                |v| {
+                    Msg::Settings(SettingsMsg::SetOverlayVisible {
+                        target: crate::windows::OverlayId::Display,
+                        visible: v,
+                    })
+                },
             ),
             widget(
                 Stack::row(0.0)
@@ -121,7 +129,10 @@ pub(in crate::ui::input) fn live_windows_card(ui: Ui) -> AnyView {
                 )
                 .key("input-output-enable-spout")
                 .on_cx(|_, _: &Activate, cx| {
-                    cx.dispatch_program_all(controls::edit(|s| s.output.display.enabled = true));
+                    cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetOutputEnabled {
+                        target: crate::windows::OverlayId::Display,
+                        enabled: true,
+                    }));
                 });
                 return widget(
                     Stack::column(0.0)
@@ -208,7 +219,12 @@ pub(in crate::ui::input) fn live_windows_card(ui: Ui) -> AnyView {
             ui.now_t("window-history"),
             "input-win-toggle-history",
             move || ui.settings.with(|s| s.overlays.history.visible),
-            |v| controls::edit(move |s| s.overlays.history.visible = v),
+            |v| {
+                Msg::Settings(SettingsMsg::SetOverlayVisible {
+                    target: crate::windows::OverlayId::History,
+                    visible: v,
+                })
+            },
         ),
         switch_row(
             ui.now_t("window-danmaku"),
@@ -217,18 +233,18 @@ pub(in crate::ui::input) fn live_windows_card(ui: Ui) -> AnyView {
                 ui.settings
                     .with(|s| s.history.chat.separate && s.overlays.danmaku.visible)
             },
-            |v| {
-                controls::edit(move |s| {
-                    s.history.chat.separate = v;
-                    s.overlays.danmaku.visible = v;
-                })
-            },
+            |v| Msg::Settings(SettingsMsg::SetDanmakuSeparateAndVisible(v)),
         ),
         switch_row(
             ui.now_t("window-lyrics"),
             "input-win-toggle-lyrics",
             move || ui.settings.with(|s| s.overlays.lyrics.visible),
-            |v| controls::edit(move |s| s.overlays.lyrics.visible = v),
+            |v| {
+                Msg::Settings(SettingsMsg::SetOverlayVisible {
+                    target: crate::windows::OverlayId::Lyrics,
+                    visible: v,
+                })
+            },
         ),
         switch_row(
             ui.now_t("window-script"),
@@ -266,16 +282,12 @@ pub(in crate::ui::input) fn live_windows_card(ui: Ui) -> AnyView {
     .on_cx(move |_, _: &Activate, cx| {
         let any_locked = ui.settings.with_untracked(|s| any_overlay_locked(s));
         // Same rule as the label: lock or unlock every overlay, custom scenes included.
-        cx.dispatch_program_all(controls::edit(move |s| {
-            if s.overlays.any_locked() == any_locked {
-                s.overlays.toggle_lock();
-            }
-        }));
+        cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetOverlaysLockAll(!any_locked)));
     });
 
     // Asked twice: mid-stream, moving every overlay back breaks a window
     // capture in OBS.
-    let reset_btn = crate::ui::controls::confirm(
+    let reset_btn = crate::ui::kit::confirm(
         *ui,
         ui.now_t("wb-reset-positions-confirm"),
         ui.now_t("wb-reset-positions"),
@@ -380,11 +392,9 @@ fn custom_overlays_block(ui: Ui) -> AnyView {
                         },
                         move |v| {
                             let cid = write_id.clone();
-                            controls::edit(move |s| {
-                                if let Some(c) = s.overlays.custom.iter_mut().find(|c| c.id == cid)
-                                {
-                                    c.overlay.visible = v;
-                                }
+                            Msg::Settings(SettingsMsg::SetOverlayVisible {
+                                target: crate::windows::OverlayId::Custom(cid),
+                                visible: v,
                             })
                         },
                     )
@@ -411,8 +421,8 @@ fn custom_overlays_block(ui: Ui) -> AnyView {
             .with(|s| s.overlays.custom.len() >= nanatype_settings::MAX_CUSTOM_OVERLAYS);
     })
     .on_cx(|_, _: &Activate, cx| {
-        cx.dispatch_program_all(controls::edit(|s| {
-            let _ = s.overlays.add_custom(nanatype_theme::TEMPLATE_NOW_PLAYING);
+        cx.dispatch_program_all(Msg::Settings(SettingsMsg::AddCustomOverlay {
+            template: nanatype_theme::TEMPLATE_NOW_PLAYING.into(),
         }));
     });
 

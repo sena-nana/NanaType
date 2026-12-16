@@ -33,7 +33,7 @@ fn sound_pack(ui: Ui) -> AnyView {
             options
         },
         |s| s.sound.pack.clone().unwrap_or_default(),
-        |s, v| s.sound.pack = (!v.is_empty()).then(|| v.to_owned()),
+        |v| SettingsMsg::SetSoundPack((!v.is_empty()).then(|| v.to_owned())),
     );
     controls(vec![
         picker,
@@ -84,7 +84,15 @@ pub(super) fn playback(ui: Ui) -> AnyView {
             ui,
             "",
             vec![
-                (toggle_row!(ui, "playback-typing", playback.typing), None),
+                (
+                    toggle_row!(
+                        ui,
+                        "playback-typing",
+                        playback.typing,
+                        SettingsMsg::SetPlaybackTyping
+                    ),
+                    None,
+                ),
                 when_on(
                     ui,
                     |s| s.playback.typing,
@@ -98,10 +106,15 @@ pub(super) fn playback(ui: Ui) -> AnyView {
                                 (0.25, 3.0, 0.05),
                                 "×",
                                 |s| f64::from(1.0 / s.playback.speed_scale.max(0.01)),
-                                |s, v| s.playback.speed_scale = (1.0 / v.max(0.01)) as f32,
+                                |v| SettingsMsg::SetPlaybackSpeedScale((1.0 / v.max(0.01)) as f32),
                             ),
                         ),
-                        toggle_row!(ui, "playback-punct", playback.punctuation_pauses),
+                        toggle_row!(
+                            ui,
+                            "playback-punct",
+                            playback.punctuation_pauses,
+                            SettingsMsg::SetPlaybackPunctuationPauses
+                        ),
                     ],
                 ),
                 (
@@ -118,7 +131,7 @@ pub(super) fn playback(ui: Ui) -> AnyView {
                                     .map(|e| e.key().to_owned())
                                     .unwrap_or_else(|| "skin".into())
                             },
-                            |s, v| s.playback.entrance = EntranceKind::from_key(v),
+                            |v| SettingsMsg::SetPlaybackEntrance(EntranceKind::from_key(v)),
                         ),
                     ),
                     None,
@@ -145,16 +158,12 @@ pub(super) fn playback(ui: Ui) -> AnyView {
                                 ],
                             ),
                             |s| after_key(&s.playback.after),
-                            |s, v| {
-                                let delay = (after_delay(&s.playback.after) * 1000.0) as u32;
-                                s.playback.after = match v {
-                                    "fade" => AfterLine::Fade {
-                                        delay_ms: delay,
-                                        per_unit_ms: 40,
-                                    },
-                                    "clear" => AfterLine::Clear { delay_ms: delay },
-                                    _ => AfterLine::Hold,
-                                }
+                            |v| {
+                                SettingsMsg::SetPlaybackAfterKind(match v {
+                                    "fade" => crate::msg::PlaybackAfterKind::Fade,
+                                    "clear" => crate::msg::PlaybackAfterKind::Clear,
+                                    _ => crate::msg::PlaybackAfterKind::Hold,
+                                })
                             },
                         ),
                     ),
@@ -170,14 +179,7 @@ pub(super) fn playback(ui: Ui) -> AnyView {
                             (0.5, 30.0, 0.5),
                             "s",
                             |s| after_delay(&s.playback.after),
-                            |s, v| {
-                                let ms = (v * 1000.0) as u32;
-                                match &mut s.playback.after {
-                                    AfterLine::Fade { delay_ms, .. }
-                                    | AfterLine::Clear { delay_ms } => *delay_ms = ms,
-                                    AfterLine::Hold => {}
-                                }
-                            },
+                            |v| SettingsMsg::SetPlaybackAfterDelayMs((v * 1000.0) as u32),
                         ),
                     ),
                     move || !holds(),
@@ -197,9 +199,10 @@ pub(super) fn playback(ui: Ui) -> AnyView {
                                     .map(|v| f64::from(v) / 1000.0)
                                     .unwrap_or(0.0)
                             },
-                            |s, v| {
-                                s.playback.auto_advance_ms =
-                                    (v > 0.0).then_some((v * 1000.0) as u32)
+                            |v| {
+                                SettingsMsg::SetPlaybackAutoAdvanceMs(
+                                    (v > 0.0).then_some((v * 1000.0) as u32),
+                                )
                             },
                         ),
                     ),
@@ -225,12 +228,12 @@ pub(super) fn playback(ui: Ui) -> AnyView {
                                 QueuePolicy::FinishThenNext => "finish".into(),
                                 QueuePolicy::Queue => "queue".into(),
                             },
-                            |s, v| {
-                                s.playback.queue = match v {
+                            |v| {
+                                SettingsMsg::SetPlaybackQueue(match v {
                                     "finish" => QueuePolicy::FinishThenNext,
                                     "queue" => QueuePolicy::Queue,
                                     _ => QueuePolicy::Replace,
-                                }
+                                })
                             },
                         ),
                     ),
@@ -244,7 +247,7 @@ pub(super) fn playback(ui: Ui) -> AnyView {
                         switch(
                             ui,
                             |s| s.playback.reduced_motion,
-                            |s, v| s.playback.reduced_motion = v,
+                            SettingsMsg::SetPlaybackReducedMotion,
                         ),
                     ),
                     None,
@@ -284,11 +287,7 @@ pub(super) fn sound(ui: Ui) -> AnyView {
                     ui,
                     "playback-volume",
                     None,
-                    percent(
-                        ui,
-                        |s| f64::from(s.sound.master),
-                        |s, v| s.sound.master = v as f32,
-                    ),
+                    percent(ui, |s| f64::from(s.sound.master), SettingsMsg::SetSoundMaster),
                 ),
                 None,
             ),
@@ -314,7 +313,7 @@ pub(super) fn sound(ui: Ui) -> AnyView {
                             devices
                         },
                         |s| s.sound.device.clone().unwrap_or_else(|| "default".into()),
-                        |s, v| s.sound.device = (v != "default").then(|| v.to_owned()),
+                        |v| SettingsMsg::SetSoundDevice((v != "default").then(|| v.to_owned())),
                     ),
                 ),
                 None,
@@ -331,12 +330,15 @@ pub(super) fn sound(ui: Ui) -> AnyView {
                     percent(
                         ui,
                         |s| f64::from(s.sound.effects_volume),
-                        |s, v| s.sound.effects_volume = v as f32,
+                        SettingsMsg::SetSoundEffectsVolume,
                     ),
                 ),
                 None,
             ),
-            (toggle_row!(ui, "playback-sound", sound.typing), None),
+            (
+                toggle_row!(ui, "playback-sound", sound.typing, SettingsMsg::SetSoundTyping),
+                None,
+            ),
             when_on(
                 ui,
                 |s| s.sound.typing,
@@ -347,7 +349,7 @@ pub(super) fn sound(ui: Ui) -> AnyView {
                     percent(
                         ui,
                         |s| f64::from(s.sound.typing_volume),
-                        |s, v| s.sound.typing_volume = v as f32,
+                        SettingsMsg::SetSoundTypingVolume,
                     ),
                 )],
             ),
@@ -356,7 +358,7 @@ pub(super) fn sound(ui: Ui) -> AnyView {
                     ui,
                     "playback-keystroke",
                     "playback-keystroke-hint",
-                    switch(ui, |s| s.sound.keystroke, |s, v| s.sound.keystroke = v),
+                    switch(ui, |s| s.sound.keystroke, SettingsMsg::SetSoundKeystroke),
                 ),
                 None,
             ),
@@ -370,7 +372,7 @@ pub(super) fn sound(ui: Ui) -> AnyView {
                     percent(
                         ui,
                         |s| f64::from(s.sound.keystroke_volume),
-                        |s, v| s.sound.keystroke_volume = v as f32,
+                        SettingsMsg::SetSoundKeystrokeVolume,
                     ),
                 )],
             ),
@@ -384,7 +386,7 @@ pub(super) fn sound(ui: Ui) -> AnyView {
                     switch(
                         ui,
                         |s| s.sound.prevent_overlap,
-                        |s, v| s.sound.prevent_overlap = v,
+                        SettingsMsg::SetSoundPreventOverlap,
                     ),
                 )],
             ),

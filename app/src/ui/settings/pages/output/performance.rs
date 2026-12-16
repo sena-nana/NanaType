@@ -17,7 +17,7 @@ pub(super) fn performance(ui: Ui) -> Vec<Row> {
         switch(
             ui,
             |s| s.performance.gpu_high,
-            |s, v| s.performance.gpu_high = v,
+            SettingsMsg::SetPerformanceGpuHigh,
         ),
     );
     let cpu = row_live_notice(
@@ -35,7 +35,7 @@ pub(super) fn performance(ui: Ui) -> Vec<Row> {
         switch(
             ui,
             |s| s.performance.cpu_high,
-            |s, v| s.performance.cpu_high = v,
+            SettingsMsg::SetPerformanceCpuHigh,
         ),
     );
     let affinity = row_live_notice(
@@ -52,7 +52,7 @@ pub(super) fn performance(ui: Ui) -> Vec<Row> {
         switch(
             ui,
             |s| s.performance.cpu_performance_cores,
-            |s, v| s.performance.cpu_performance_cores = v,
+            SettingsMsg::SetPerformanceCpuPerformanceCores,
         ),
     );
     vec![adapter, gpu, cpu, affinity]
@@ -130,7 +130,7 @@ fn gpu_adapter(ui: Ui) -> Row {
                     .clone()
                     .unwrap_or_else(|| "auto".into())
             },
-            |s, v| s.performance.gpu_adapter = (v != "auto").then(|| v.to_owned()),
+            |v| SettingsMsg::SetPerformanceGpuAdapter((v != "auto").then(|| v.to_owned())),
         ),
     )
 }

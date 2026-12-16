@@ -1,493 +1,19 @@
-use super::*;
+use super::{background_rows_for, size_control_inner};
 use crate::msg::WindowMsg;
-
-/// The overlay windows, one group each, in page order.
-pub(super) const OVERLAYS: [WindowKind; 5] = [
-    WindowKind::Display,
-    WindowKind::Lyrics,
-    WindowKind::History,
-    WindowKind::Danmaku,
-    WindowKind::Input,
-];
-
-/// The group title of `kind`'s window.
-fn title_key(kind: WindowKind) -> &'static str {
-    match kind {
-        WindowKind::Display => "windows-display",
-        WindowKind::Lyrics => "windows-lyrics",
-        WindowKind::History => "windows-history",
-        WindowKind::Danmaku => "windows-danmaku",
-        _ => "windows-input",
-    }
-}
-
-/// What assistive technology calls a control: its row's setting and its
-/// group's window ("Always on top: History"), as every group repeats the
-/// same row labels.
-pub(super) fn cell_name(ui: Ui, line_key: &str, kind: WindowKind) -> String {
-    I18N.tr_in(
-        ui.locale.get_untracked(),
-        "windows-cell-name",
-        &[
-            ("setting", ui.now_t(line_key).into()),
-            ("window", ui.now_t(title_key(kind)).into()),
-        ],
-    )
-}
-
-/// A switch bound to one field of `kind`'s overlay settings.
-pub(super) fn overlay_switch(
-    ui: Ui,
-    kind: WindowKind,
-    line_key: &str,
-    get: fn(&nanatype_settings::OverlaySettings) -> bool,
-    set: fn(&mut nanatype_settings::OverlaySettings, bool),
-) -> AnyView {
-    let read = move |s: &Settings| kind.overlay(s).is_some_and(get);
-    widget(
-        crate::ui::kit::compact_switch(read(&ui.settings.get_untracked()))
-            .accessible_name(cell_name(ui, line_key, kind)),
-    )
-    .bind(move |s: &mut Switch| s.checked = ui.settings.with(|x| read(x)))
-    .on_cx(move |_, e: &ToggleChanged, cx| {
-        let v = e.checked;
-        cx.dispatch_program_all(edit(move |s| {
-            if let Some(o) = kind.overlay_mut(s) {
-                set(o, v);
-            }
-        }));
-    })
-    .into_any()
-}
-
-/// A select bound to one field of `kind`'s overlay
-/// settings; options are `(value, message key)`.
-pub(super) fn overlay_select(
-    ui: Ui,
-    kind: WindowKind,
-    line_key: &str,
-    options: &[(&'static str, &'static str)],
-    get: fn(&nanatype_settings::OverlaySettings) -> &'static str,
-    set: fn(&mut nanatype_settings::OverlaySettings, &str),
-) -> AnyView {
-    let read = move |s: &Settings| kind.overlay(s).map_or("", get);
-    let opts: Vec<SelectOption> = select_keys(ui, options)
-        .into_iter()
-        .map(|(v, l)| SelectOption::new(v, l))
-        .collect();
-    widget(Stack::row(0.0).width(LengthSpec::Px(field::MD)))
-        .children(
-            widget(
-                Select::new(Some(read(&ui.settings.get_untracked()).to_owned()))
-                    .options(opts)
-                    .accessible_name(cell_name(ui, line_key, kind))
-                    .size(ControlSize::Small),
-            )
-            .bind(move |s: &mut Select| {
-                let v: Arc<str> = ui.settings.with(|x| read(x)).into();
-                if s.value.as_ref() != Some(&v) {
-                    s.value = Some(v);
-                }
-            })
-            .on_cx(move |_, e: &SelectChanged, cx| {
-                let v = e.value.to_string();
-                cx.dispatch_program_all(edit(move |s| {
-                    if let Some(o) = kind.overlay_mut(s) {
-                        set(o, &v);
-                    }
-                }));
-            }),
-        )
-        .into_any()
-}
-
-/// One overlay window's basic settings: shown, interaction, on top and its size.
-fn window_group(ui: Ui, kind: WindowKind) -> AnyView {
-    let overlay = kind != WindowKind::Input;
-    let visible_control = if overlay {
-        overlay_switch(
-            ui,
-            kind,
-            "windows-visible",
-            |o| o.visible,
-            |o, v| o.visible = v,
-        )
-    } else {
-        widget(
-            crate::ui::kit::compact_switch(ui.input.shown.get_untracked())
-                .accessible_name(cell_name(ui, "windows-visible", kind)),
-        )
-        .bind(move |s: &mut Switch| s.checked = ui.input.shown.get())
-        .on_cx(|_, e: &ToggleChanged, cx| {
-            let msg = if e.checked {
-                Msg::Window(WindowMsg::Show(WindowKind::Input))
-            } else {
-                Msg::Window(WindowMsg::HideInput)
-            };
-            cx.dispatch_program_all(msg);
-        })
-        .into_any()
-    };
-    let mut rows = vec![row(ui, "windows-visible", None, visible_control)];
-    if overlay {
-        rows.push(row(
-            ui,
-            "windows-lock",
-            Some("windows-lock-tip"),
-            overlay_select(
-                ui,
-                kind,
-                "windows-lock",
-                &[
-                    ("interactive", "windows-lock-interactive"),
-                    ("locked", "windows-lock-locked-short"),
-                ],
-                |o| match o.lock {
-                    Lock::Locked => "locked",
-                    Lock::Interactive => "interactive",
-                },
-                |o, v| {
-                    o.lock = if v == "locked" {
-                        Lock::Locked
-                    } else {
-                        Lock::Interactive
-                    }
-                },
-            ),
-        ));
-    }
-    rows.push(row(
-        ui,
-        "windows-on-top",
-        None,
-        overlay_switch(
-            ui,
-            kind,
-            "windows-on-top",
-            |o| o.always_on_top,
-            |o, v| o.always_on_top = v,
-        ),
-    ));
-    rows.push(row(ui, "windows-size", None, size_control(ui, kind)));
-    section(ui, title_key(kind), rows)
-}
-
-/// A select bound to one field of an overlay window's shared config;
-/// options are `(value, message key)`.
-fn overlay_window_select(
-    ui: Ui,
-    target: crate::windows::OverlayId,
-    accessible_name: String,
-    options: &[(&'static str, &'static str)],
-    get: fn(&nanatype_settings::OverlayWindowConfig) -> &'static str,
-    set: fn(&mut nanatype_settings::OverlayWindowConfig, &str),
-) -> AnyView {
-    let target_init = target.clone();
-    let target_bind = target.clone();
-    let opts: Vec<SelectOption> = select_keys(ui, options)
-        .into_iter()
-        .map(|(v, l)| SelectOption::new(v, l))
-        .collect();
-    widget(Stack::row(0.0).width(LengthSpec::Px(field::MD)))
-        .children(
-            widget(
-                Select::new(Some(
-                    ui.settings
-                        .with_untracked(|s| target_init.window_config(s).map_or("", get))
-                        .to_owned(),
-                ))
-                .options(opts)
-                .accessible_name(accessible_name)
-                .size(ControlSize::Small),
-            )
-            .bind(move |s: &mut Select| {
-                let v: Arc<str> = ui
-                    .settings
-                    .with(|x| target_bind.window_config(x).map_or("", get))
-                    .into();
-                if s.value.as_ref() != Some(&v) {
-                    s.value = Some(v);
-                }
-            })
-            .on_cx(move |_, e: &SelectChanged, cx| {
-                let v = e.value.to_string();
-                let target = target.clone();
-                cx.dispatch_program_all(edit(move |s| {
-                    if let Some(o) = target.window_config_mut(s) {
-                        set(o, &v);
-                    }
-                }));
-            }),
-        )
-        .into_any()
-}
-
-fn background_rows_for(
-    ui: Ui,
-    target: crate::windows::OverlayId,
-    bg_name: String,
-    chroma_name: String,
-) -> [(Row, Shown); 2] {
-    let target_vis = target.clone();
-    [
-        (
-            row(
-                ui,
-                "windows-background",
-                Some("windows-background-tip"),
-                overlay_window_select(
-                    ui,
-                    target.clone(),
-                    bg_name,
-                    &[
-                        ("transparent", "windows-background-transparent"),
-                        ("chroma", "windows-background-chroma"),
-                    ],
-                    |o| match o.background {
-                        CaptureBackground::Transparent => "transparent",
-                        CaptureBackground::Chroma { .. } => "chroma",
-                    },
-                    |o, v| {
-                        o.background = if v == "chroma" {
-                            CaptureBackground::Chroma {
-                                color: nanatype_model::Rgba8::rgb(0, 255, 0), // design-tokens: data
-                            }
-                        } else {
-                            CaptureBackground::Transparent
-                        }
-                    },
-                ),
-            ),
-            None,
-        ),
-        shown_if(
-            row(
-                ui,
-                "windows-chroma-color",
-                None,
-                overlay_window_select(
-                    ui,
-                    target,
-                    chroma_name,
-                    &[
-                        ("green", "windows-chroma-green"),
-                        ("blue", "windows-chroma-blue"),
-                        ("magenta", "windows-chroma-magenta"),
-                    ],
-                    |o| match o.background {
-                        CaptureBackground::Chroma { color } if color.g == 0 && color.r == 0 => {
-                            "blue"
-                        }
-                        CaptureBackground::Chroma { color } if color.g == 0 && color.r > 0 => {
-                            "magenta"
-                        }
-                        _ => "green",
-                    },
-                    |o, v| {
-                        o.background = CaptureBackground::Chroma {
-                            color: match v {
-                                "blue" => nanatype_model::Rgba8::rgb(0, 0, 255), // design-tokens: data
-                                "magenta" => nanatype_model::Rgba8::rgb(255, 0, 255), // design-tokens: data
-                                _ => nanatype_model::Rgba8::rgb(0, 255, 0), // design-tokens: data
-                            },
-                        }
-                    },
-                ),
-            ),
-            move || {
-                ui.settings.with(|s| {
-                    target_vis
-                        .window_config(s)
-                        .is_some_and(|o| matches!(o.background, CaptureBackground::Chroma { .. }))
-                })
-            },
-        ),
-    ]
-}
-
-fn window_advanced_group(ui: Ui, kind: WindowKind) -> AnyView {
-    let display = matches!(kind, WindowKind::Display | WindowKind::Lyrics);
-    let target = crate::windows::OverlayId::from_kind(kind).expect("overlay window");
-    let mut rows: Vec<(Row, Shown)> = background_rows_for(
-        ui,
-        target,
-        cell_name(ui, "windows-background", kind),
-        cell_name(ui, "windows-chroma-color", kind),
-    )
-    .into_iter()
-    .collect();
-    if display {
-        rows.push((
-            row(
-                ui,
-                "windows-vertical-text",
-                Some("windows-vertical-text-tip"),
-                overlay_switch(
-                    ui,
-                    kind,
-                    "windows-vertical-text",
-                    |o| o.vertical_text,
-                    |o, v| o.vertical_text = v,
-                ),
-            ),
-            None,
-        ));
-        rows.push(shown_if(
-            row(
-                ui,
-                "windows-name-side",
-                Some("windows-name-side-tip"),
-                overlay_select(
-                    ui,
-                    kind,
-                    "windows-name-side",
-                    &[
-                        ("right", "windows-name-side-right"),
-                        ("left", "windows-name-side-left"),
-                    ],
-                    |o| match o.vertical_name_side {
-                        NameSide::Right => "right",
-                        NameSide::Left => "left",
-                    },
-                    |o, v| {
-                        o.vertical_name_side = if v == "left" {
-                            NameSide::Left
-                        } else {
-                            NameSide::Right
-                        }
-                    },
-                ),
-            ),
-            move || {
-                ui.settings
-                    .with(|s| kind.overlay(s).is_some_and(|o| o.vertical_text))
-            },
-        ));
-    }
-    if kind != WindowKind::Lyrics {
-        rows.push((
-            row(
-                ui,
-                "windows-force-universal",
-                Some("windows-force-universal-hint"),
-                overlay_switch(
-                    ui,
-                    kind,
-                    "windows-force-universal",
-                    |o| o.force_universal_template,
-                    |o, v| o.force_universal_template = v,
-                ),
-            ),
-            None,
-        ));
-    }
-    section_with(ui, title_key(kind), rows)
-}
-
-/// Advanced overlay settings: capture background (chroma) and vertical text.
-pub(super) fn windows_advanced(ui: Ui) -> AnyView {
-    crate::ui::kit::sections(
-        [
-            WindowKind::Display,
-            WindowKind::Lyrics,
-            WindowKind::History,
-            WindowKind::Danmaku,
-        ]
-        .into_iter()
-        .map(|kind| {
-            let group = window_advanced_group(ui, kind);
-            if kind == WindowKind::Danmaku {
-                widget(Stack::column(0.0))
-                    .visible(move || ui.settings.with(|s| s.history.chat.separate))
-                    .children(group)
-                    .into_any()
-            } else {
-                group
-            }
-        })
-        .collect::<Vec<_>>(),
-    )
-}
-
-/// The size the window was dragged to ("Follow skin" until it is), and the
-/// reset that puts it back where and as big as the skin says.
-fn size_control(ui: Ui, kind: WindowKind) -> AnyView {
-    size_control_inner(
-        ui,
-        move |s| kind.saved_size(s),
-        if kind == WindowKind::Input {
-            "windows-size-default"
-        } else {
-            "windows-size-skin"
-        },
-        move || Msg::Window(WindowMsg::Reset(kind)),
-    )
-}
+use crate::ui::settings::pages::*;
+use crate::windows::OverlayId;
 
 fn custom_size_control(ui: Ui, custom_id: String) -> AnyView {
     let cid_read = custom_id.clone();
     size_control_inner(
         ui,
-        move |s| crate::windows::OverlayId::Custom(cid_read.clone()).saved_size(s),
+        move |s| OverlayId::Custom(cid_read.clone()).saved_size(s),
         "windows-size-skin",
-        move || {
-            Msg::Window(WindowMsg::ResetOverlay(crate::windows::OverlayId::Custom(
-                custom_id.clone(),
-            )))
-        },
+        move || Msg::Window(WindowMsg::ResetOverlay(OverlayId::Custom(custom_id.clone()))),
     )
 }
 
-fn size_control_inner(
-    ui: Ui,
-    read_size: impl Fn(&Settings) -> Option<[f32; 2]> + Send + Sync + Clone + 'static,
-    default_key: &'static str,
-    reset_msg: impl Fn() -> Msg + Send + Sync + 'static,
-) -> AnyView {
-    let text = move || {
-        let size = ui.settings.with(|s| read_size(s));
-        match size {
-            Some([w, h]) => format!("{}×{}", w.round(), h.round()),
-            None => I18N.t_in(ui.locale.get(), default_key),
-        }
-    };
-    widget(
-        Stack::row(0.0)
-            .gap_step(gap::step::CONTROL)
-            .align(AlignSpec::Center),
-    )
-    .children((
-        widget(
-            Text::new(text())
-                .style({
-                    let mut st = Type::Small.style();
-                    let l = Arc::make_mut(&mut st.layout);
-                    l.white_space = nana_ui_core::WhiteSpaceSpec::Nowrap;
-                    crate::ui::tnum(l);
-                    st
-                })
-                .color(SemanticColorRole::Muted),
-        )
-        .bind(move |t: &mut Text| {
-            let s = text();
-            if t.value != s {
-                t.value = s;
-            }
-        }),
-        {
-            let mut btn = IconButton::new(ti::RESTORE, ui.now_t("windows-reset"))
-                .size(ControlSize::Small)
-                .with_tooltip(ui.now_t("windows-reset"));
-            Arc::make_mut(&mut btn.style.layout).flex_shrink = Some(0.0);
-            widget(btn).on_cx(move |_, _: &Activate, cx| {
-                cx.dispatch_program_all(reset_msg());
-            })
-        },
-    ))
-    .into_any()
-}
-
-fn custom_overlay_template_options(
+pub(super) fn custom_overlay_template_options(
     ui: Ui,
     skin: &nanatype_theme::Skin,
     force_universal: bool,
@@ -552,7 +78,7 @@ fn custom_overlay_template_options(
         .collect()
 }
 
-fn custom_overlay_skin_options(
+pub(super) fn custom_overlay_skin_options(
     ui: Ui,
     template_id: &str,
     force_universal: bool,
@@ -669,12 +195,9 @@ fn custom_overlay_group(ui: Ui, custom_id: String, locale: Locale) -> AnyView {
         });
     })
     .on_cx(move |_, e: &ToggleChanged, cx| {
-        let v = e.checked;
-        let cid = cid_vis_w.clone();
-        cx.dispatch_program_all(edit(move |s| {
-            if let Some(c) = s.overlays.custom.iter_mut().find(|c| c.id == cid) {
-                c.overlay.visible = v;
-            }
+        cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetOverlayVisible {
+            target: OverlayId::Custom(cid_vis_w.clone()),
+            visible: e.checked,
         }));
     })
     .into_any();
@@ -739,10 +262,9 @@ fn custom_overlay_group(ui: Ui, custom_id: String, locale: Locale) -> AnyView {
                 {
                     return;
                 }
-                cx.dispatch_program_all(edit(move |s| {
-                    if let Some(c) = s.overlays.custom.iter_mut().find(|c| c.id == cid) {
-                        c.template = v.clone();
-                    }
+                cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetOverlayTemplate {
+                    target: OverlayId::Custom(cid),
+                    template: Some(v),
                 }));
             }),
         )
@@ -811,10 +333,9 @@ fn custom_overlay_group(ui: Ui, custom_id: String, locale: Locale) -> AnyView {
                 {
                     return;
                 }
-                cx.dispatch_program_all(edit(move |s| {
-                    if let Some(c) = s.overlays.custom.iter_mut().find(|c| c.id == cid) {
-                        c.overlay.skin = (!v.is_empty()).then(|| v.clone());
-                    }
+                cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetOverlaySkinOverride {
+                    target: OverlayId::Custom(cid),
+                    skin: (!v.is_empty()).then_some(v),
                 }));
             }),
         )
@@ -850,16 +371,13 @@ fn custom_overlay_group(ui: Ui, custom_id: String, locale: Locale) -> AnyView {
                 }
             })
             .on_cx(move |_, e: &SelectChanged, cx| {
-                let v = e.value.to_string();
-                let cid = cid_lock_w.clone();
-                cx.dispatch_program_all(edit(move |s| {
-                    if let Some(c) = s.overlays.custom.iter_mut().find(|c| c.id == cid) {
-                        c.overlay.lock = if v == "locked" {
-                            Lock::Locked
-                        } else {
-                            Lock::Interactive
-                        };
-                    }
+                cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetOverlayLock {
+                    target: OverlayId::Custom(cid_lock_w.clone()),
+                    lock: if e.value.as_ref() == "locked" {
+                        Lock::Locked
+                    } else {
+                        Lock::Interactive
+                    },
                 }));
             }),
         )
@@ -887,12 +405,9 @@ fn custom_overlay_group(ui: Ui, custom_id: String, locale: Locale) -> AnyView {
         });
     })
     .on_cx(move |_, e: &ToggleChanged, cx| {
-        let v = e.checked;
-        let cid = cid_top_w.clone();
-        cx.dispatch_program_all(edit(move |s| {
-            if let Some(c) = s.overlays.custom.iter_mut().find(|c| c.id == cid) {
-                c.overlay.always_on_top = v;
-            }
+        cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetOverlayOnTop {
+            target: OverlayId::Custom(cid_top_w.clone()),
+            on_top: e.checked,
         }));
     })
     .into_any();
@@ -904,10 +419,9 @@ fn custom_overlay_group(ui: Ui, custom_id: String, locale: Locale) -> AnyView {
             .size(ControlSize::Small),
     )
     .on_cx(move |_, _: &Activate, cx| {
-        let cid = cid_del.clone();
-        cx.dispatch_program_all(edit(move |s| {
-            s.overlays.custom.retain(|c| c.id != cid);
-        }));
+        cx.dispatch_program_all(Msg::Settings(SettingsMsg::RemoveCustomOverlay(
+            cid_del.clone(),
+        )));
     })
     .into_any();
 
@@ -972,12 +486,9 @@ fn custom_overlay_group(ui: Ui, custom_id: String, locale: Locale) -> AnyView {
         });
     })
     .on_cx(move |_, e: &ToggleChanged, cx| {
-        let v = e.checked;
-        let cid = cid_uni_w.clone();
-        cx.dispatch_program_all(edit(move |s| {
-            if let Some(c) = s.overlays.custom.iter_mut().find(|c| c.id == cid) {
-                c.overlay.force_universal_template = v;
-            }
+        cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetOverlayForceUniversal {
+            target: OverlayId::Custom(cid_uni_w.clone()),
+            force: e.checked,
         }));
     })
     .into_any();
@@ -1031,7 +542,7 @@ fn custom_overlay_group(ui: Ui, custom_id: String, locale: Locale) -> AnyView {
 
     let bg_rows = background_rows_for(
         ui,
-        crate::windows::OverlayId::Custom(custom_id.clone()),
+        OverlayId::Custom(custom_id.clone()),
         ui.now_t("windows-background"),
         ui.now_t("windows-chroma-color"),
     );
@@ -1146,7 +657,7 @@ fn custom_overlay_params(ui: Ui, custom_id: String) -> AnyView {
     .into_any()
 }
 
-fn custom_overlays_section(ui: Ui) -> AnyView {
+pub(super) fn custom_overlays_section(ui: Ui) -> AnyView {
     let add_btn = widget(
         Button::new(ui.now_t("windows-custom-add"))
             .kind(ButtonKind::Subtle)
@@ -1158,8 +669,8 @@ fn custom_overlays_section(ui: Ui) -> AnyView {
             .with(|s| s.overlays.custom.len() >= nanatype_settings::MAX_CUSTOM_OVERLAYS);
     })
     .on_cx(|_, _: &Activate, cx| {
-        cx.dispatch_program_all(edit(|s| {
-            let _ = s.overlays.add_custom(nanatype_theme::TEMPLATE_NOW_PLAYING);
+        cx.dispatch_program_all(Msg::Settings(SettingsMsg::AddCustomOverlay {
+            template: nanatype_theme::TEMPLATE_NOW_PLAYING.into(),
         }));
     })
     .into_any();
@@ -1237,97 +748,4 @@ fn custom_overlays_section(ui: Ui) -> AnyView {
             ),
         ],
     )
-}
-
-/// The overlay windows, one settings group each.
-pub(super) fn windows(ui: Ui) -> AnyView {
-    let mut groups: Vec<AnyView> = OVERLAYS
-        .into_iter()
-        .map(|kind| {
-            let group = window_group(ui, kind);
-            if kind == WindowKind::Danmaku {
-                widget(Stack::column(0.0))
-                    .visible(move || ui.settings.with(|s| s.history.chat.separate))
-                    .children(group)
-                    .into_any()
-            } else {
-                group
-            }
-        })
-        .collect();
-    groups.push(custom_overlays_section(ui));
-    crate::ui::kit::sections(groups)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use nana_ui::runtime::{DocumentId, RuntimeDocument};
-    use nanatype_settings::SceneOverlayConfig;
-    use nanatype_theme::{SkinRegistry, compile_sfc};
-    use std::collections::BTreeMap;
-
-    #[test]
-    fn custom_overlay_selectors_badge_and_disable_incompatible_kit_pairs() {
-        let sfc = r#"
-<script setup>
-defineMeta({
-  name: "Strict Kit Card",
-  default_size: [360, 140]
-})
-</script>
-<template>
-  <NanaCard>
-    <NanaProgress :value="0.5" />
-  </NanaCard>
-</template>
-"#;
-        let compiled = compile_sfc("strict_kit.vue", sfc).unwrap();
-        let mut ext = BTreeMap::new();
-        ext.insert("ext.strict_kit".to_owned(), compiled.spec);
-
-        let registry = SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
-        let subtitle = registry.load("nanatype.subtitle").unwrap().skin;
-
-        let mut settings = Settings::default();
-        settings.overlays.custom.push(SceneOverlayConfig {
-            id: "scene-1".into(),
-            label: "Strict".into(),
-            template: "ext.strict_kit".into(),
-            ..Default::default()
-        });
-
-        let ui = Ui::new(Arc::new(settings), subtitle.clone(), Locale::EnUs);
-        ui.external_templates.set(Arc::new(ext));
-        ui.media
-            .skins
-            .set(Arc::new(crate::ui::skin_rows(&registry, Locale::EnUs)));
-
-        let tmpl_opts = custom_overlay_template_options(ui, &subtitle, false, Locale::EnUs);
-        let strict_opt = tmpl_opts
-            .iter()
-            .find(|o| &*o.value == "ext.strict_kit")
-            .expect("external template option present");
-        assert!(strict_opt.disabled);
-        let hint = strict_opt.hint.as_deref().unwrap_or("");
-        assert!(hint.contains("NanaCard"));
-        assert!(hint.contains("NanaProgress"));
-
-        let skin_opts = custom_overlay_skin_options(ui, "ext.strict_kit", false, Locale::EnUs);
-        let follow_opt = skin_opts.first().expect("follow global skin option");
-        assert!(follow_opt.disabled);
-        assert!(
-            follow_opt
-                .hint
-                .as_deref()
-                .is_some_and(|h| h.contains("NanaCard"))
-        );
-
-        // Verify the windows settings page mounts cleanly with the incompatible custom overlay & toggle.
-        let id = DocumentId::new(1).unwrap();
-        let mut doc = RuntimeDocument::new(id);
-        doc.context_mut()
-            .mount_view_root(id, move || windows(ui))
-            .unwrap();
-    }
 }

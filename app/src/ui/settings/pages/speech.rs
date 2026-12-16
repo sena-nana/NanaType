@@ -42,7 +42,7 @@ pub(super) fn settings(ui: Ui) -> AnyView {
                             (1.0, 10.0),
                             "unit-seconds",
                             |s| f64::from(s.speech.silence_seconds),
-                            |s, v| s.speech.silence_seconds = v.round() as u32,
+                            |v| SettingsMsg::SetSpeechSilenceSeconds(v.round() as u32),
                         ),
                     ),
                     None,
@@ -81,18 +81,13 @@ pub(super) fn settings(ui: Ui) -> AnyView {
                                 }
                                 .into()
                             },
-                            |s, v| {
-                                s.speech.backend = match v {
+                            |v| {
+                                SettingsMsg::SetSpeechBackend(match v {
                                     "system" => SpeechBackend::System,
                                     "local" => SpeechBackend::Local,
                                     "web" => SpeechBackend::Web,
                                     _ => SpeechBackend::Auto,
-                                };
-                                if s.speech.backend == SpeechBackend::System
-                                    && s.speech.language.as_deref() == Some("auto")
-                                {
-                                    s.speech.language = None;
-                                }
+                                })
                             },
                         ),
                     ),
@@ -125,12 +120,12 @@ pub(super) fn settings(ui: Ui) -> AnyView {
                                 }
                                 .into()
                             },
-                            |s, v| {
-                                s.speech.preset = match v {
+                            |v| {
+                                SettingsMsg::SetSpeechPreset(match v {
                                     "whisper_base_int8" => SpeechModelPreset::WhisperBaseInt8,
                                     "qwen3_asr_int8" => SpeechModelPreset::Qwen3AsrInt8,
                                     _ => SpeechModelPreset::SenseVoiceInt8,
-                                };
+                                })
                             },
                         ),
                     ),
@@ -168,12 +163,12 @@ pub(super) fn settings(ui: Ui) -> AnyView {
                                 }
                                 .into()
                             },
-                            |s, v| {
-                                s.speech.download_source = match v {
+                            |v| {
+                                SettingsMsg::SetSpeechDownloadSource(match v {
                                     "china_mirror" => SpeechDownloadSource::ChinaMirror,
                                     "direct" => SpeechDownloadSource::Direct,
                                     _ => SpeechDownloadSource::Auto,
-                                };
+                                })
                             },
                         ),
                     ),
@@ -193,7 +188,7 @@ pub(super) fn settings(ui: Ui) -> AnyView {
                             ui.now_t("speech-download-proxy-placeholder"),
                             field::LG,
                             |s| s.speech.download_proxy.clone(),
-                            |s, v| s.speech.download_proxy = v,
+                            SettingsMsg::SetSpeechDownloadProxy,
                         ),
                     ),
                     move || {
@@ -225,7 +220,7 @@ pub(super) fn settings(ui: Ui) -> AnyView {
                                 options
                             },
                             |s| s.speech.device.clone().unwrap_or_default(),
-                            |s, v| s.speech.device = (!v.is_empty()).then(|| v.into()),
+                            |v| SettingsMsg::SetSpeechDevice((!v.is_empty()).then(|| v.into())),
                         ),
                     ),
                     move || ui.settings.with(|s| s.speech.backend != SpeechBackend::Web),
@@ -249,7 +244,7 @@ pub(super) fn settings(ui: Ui) -> AnyView {
                                 if backend != SpeechBackend::System {
                                     options.push(("auto".into(), ui.now_t("speech-language-auto")));
                                     for (code, label) in
-                                        nanatype_speech::local_languages_for(preset)
+                                        crate::app::speech::local_languages_for(preset)
                                     {
                                         if !options.iter().any(|(v, _)| *v == code) {
                                             options.push((code, label));
@@ -270,7 +265,7 @@ pub(super) fn settings(ui: Ui) -> AnyView {
                                 options
                             },
                             |s| s.speech.language.clone().unwrap_or_default(),
-                            |s, v| s.speech.language = (!v.is_empty()).then(|| v.into()),
+                            |v| SettingsMsg::SetSpeechLanguage((!v.is_empty()).then(|| v.into())),
                         ),
                     ),
                     None,
@@ -330,7 +325,7 @@ fn footprint_row(ui: Ui) -> Row {
                 SpeechBackend::Web => ui.now_t("speech-footprint-web"),
                 SpeechBackend::System => ui.now_t("speech-footprint-system"),
                 SpeechBackend::Auto | SpeechBackend::Local => {
-                    let est = nanatype_speech::perf::estimate_footprint(*preset);
+                    let est = crate::app::speech::estimate_footprint(*preset);
                     ui.tr(
                         "speech-footprint-local",
                         &[
@@ -440,7 +435,8 @@ fn style_section(ui: Ui) -> AnyView {
                 Row::inset(toggle_row!(
                     ui,
                     "speech-style-enabled",
-                    speech.style.enabled
+                    speech.style.enabled,
+                    SettingsMsg::SetSpeechStyleEnabled
                 )),
                 None,
             ),
@@ -451,9 +447,15 @@ fn style_section(ui: Ui) -> AnyView {
                     toggle_row!(
                         ui,
                         "speech-style-learn-edits",
-                        speech.style.learn_from_edits
+                        speech.style.learn_from_edits,
+                        SettingsMsg::SetSpeechStyleLearnFromEdits
                     ),
-                    toggle_row!(ui, "speech-style-learn-text", speech.style.learn_from_text),
+                    toggle_row!(
+                        ui,
+                        "speech-style-learn-text",
+                        speech.style.learn_from_text,
+                        SettingsMsg::SetSpeechStyleLearnFromText
+                    ),
                     row(
                         ui,
                         "speech-style-vocab-limit",
@@ -463,10 +465,15 @@ fn style_section(ui: Ui) -> AnyView {
                             (20.0, 500.0),
                             "speech-style-vocab-unit",
                             |s| s.speech.style.max_vocab_size as f64,
-                            |s, v| s.speech.style.max_vocab_size = v.round() as usize,
+                            |v| SettingsMsg::SetSpeechStyleMaxVocabSize(v.round() as usize),
                         ),
                     ),
-                    toggle_row!(ui, "speech-style-clean-fillers", speech.style.clean_fillers),
+                    toggle_row!(
+                        ui,
+                        "speech-style-clean-fillers",
+                        speech.style.clean_fillers,
+                        SettingsMsg::SetSpeechStyleCleanFillers
+                    ),
                     row(
                         ui,
                         "speech-style-period",
@@ -486,12 +493,12 @@ fn style_section(ui: Ui) -> AnyView {
                                 Some(true) => "strip".into(),
                                 Some(false) => "keep".into(),
                             },
-                            |s, v| {
-                                s.speech.style.strip_trailing_period = match v {
+                            |v| {
+                                SettingsMsg::SetSpeechStyleStripTrailingPeriod(match v {
                                     "strip" => Some(true),
                                     "keep" => Some(false),
                                     _ => None,
-                                };
+                                })
                             },
                         ),
                     ),
@@ -518,22 +525,7 @@ fn hotword_add_field(ui: Ui) -> AnyView {
         "speech-style-hotwords-placeholder",
         1024,
         false,
-        |text| {
-            edit(move |s| {
-                for word in split_terms(&text) {
-                    let w: String = word.chars().take(64).collect();
-                    if !w.is_empty() && !s.speech.style.custom_hotwords.contains(&w) {
-                        s.speech.style.custom_hotwords.push(w);
-                    }
-                }
-                if s.speech.style.custom_hotwords.len() > nanatype_settings::MAX_SPEECH_HOTWORDS {
-                    s.speech
-                        .style
-                        .custom_hotwords
-                        .truncate(nanatype_settings::MAX_SPEECH_HOTWORDS);
-                }
-            })
-        },
+        |text| Msg::Settings(SettingsMsg::AddSpeechHotwords(text)),
     )
 }
 
@@ -552,9 +544,12 @@ fn hotword_chips(ui: Ui) -> Row {
                         l.min_height = Some(LengthSpec::Px(0.0));
                     }),
             )
-            .children(dismissible_term_chips(ui, list, None, |s, gone| {
-                s.speech.style.custom_hotwords.retain(|w| w != gone);
-            }))
+            .children(dismissible_term_chips(
+                ui,
+                &list,
+                None,
+                SettingsMsg::RemoveSpeechHotword,
+            ))
             .into_any()
         },
     ))
@@ -628,7 +623,7 @@ fn tts(ui: Ui) -> AnyView {
                 ui,
                 move || voice_options(ui, filter, "tts-voice-system", |s| s.tts.voice.clone()),
                 |s| s.tts.voice.clone().unwrap_or_default(),
-                |s, v| s.tts.voice = (!v.is_empty()).then(|| v.into()),
+                |v| SettingsMsg::SetTtsVoice((!v.is_empty()).then(|| v.into())),
             ),
         ),
     ];
@@ -664,21 +659,17 @@ fn tts(ui: Ui) -> AnyView {
                 (0.5, 2.0, 0.05),
                 "×",
                 |s| f64::from(s.tts.rate),
-                |s, v| s.tts.rate = v as f32,
+                |v| SettingsMsg::SetTtsRate(v as f32),
             ),
         ),
         row(
             ui,
             "tts-volume",
             None,
-            percent(
-                ui,
-                |s| f64::from(s.tts.volume),
-                |s, v| s.tts.volume = v as f32,
-            ),
+            percent(ui, |s| f64::from(s.tts.volume), SettingsMsg::SetTtsVolume),
         ),
-        toggle_row!(ui, "tts-chat", tts.chat),
-        toggle_row!(ui, "tts-pace", tts.pace_typing),
+        toggle_row!(ui, "tts-chat", tts.chat, SettingsMsg::SetTtsChat),
+        toggle_row!(ui, "tts-pace", tts.pace_typing, SettingsMsg::SetTtsPaceTyping),
     ];
     let enabled = |s: &Settings| s.tts.enabled;
     section_tools(
@@ -695,7 +686,10 @@ fn tts(ui: Ui) -> AnyView {
                 .into_any(),
         ],
         vec![
-            (toggle_row!(ui, "tts-enabled", tts.enabled), None),
+            (
+                toggle_row!(ui, "tts-enabled", tts.enabled, SettingsMsg::SetTtsEnabled),
+                None,
+            ),
             when_on(ui, enabled, top_rows),
             shown_if(characters_row, move || {
                 ui.settings
@@ -818,10 +812,9 @@ fn character_voice(ui: Ui, filter: Signal<String>, i: usize, name: &str) -> Row 
                         .and_then(|c| c.voice.clone())
                         .unwrap_or_default()
                 },
-                move |s, v| {
-                    if let Some(c) = s.general.characters.get_mut(i) {
-                        c.voice = (!v.is_empty()).then(|| v.into());
-                    }
+                move |v| SettingsMsg::SetCharacterVoice {
+                    index: i,
+                    voice: (!v.is_empty()).then(|| v.into()),
                 },
             ),
             widget(

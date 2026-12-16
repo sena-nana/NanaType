@@ -595,16 +595,16 @@ fn dispatch_card_action(
         }
         CardActionKind::OpenScriptWindow => {
             close_overlay();
-            cx.dispatch_program_all(Msg::Edit(Box::new(|s| {
-                s.general.input_mode = InputMode::Script;
-            })));
+            cx.dispatch_program_all(Msg::Settings(crate::msg::SettingsMsg::SetInputMode(
+                InputMode::Script,
+            )));
             cx.dispatch_program_all(Msg::Window(WindowMsg::Show(WindowKind::Script)));
         }
         CardActionKind::OpenScriptImport => {
             close_overlay();
-            cx.dispatch_program_all(Msg::Edit(Box::new(|s| {
-                s.general.input_mode = InputMode::Script;
-            })));
+            cx.dispatch_program_all(Msg::Settings(crate::msg::SettingsMsg::SetInputMode(
+                InputMode::Script,
+            )));
             cx.dispatch_program_all(Msg::Window(WindowMsg::Show(WindowKind::Script)));
             cx.dispatch_program_all(Msg::Script(ScriptMsg::OpenImport { edit: false }));
         }

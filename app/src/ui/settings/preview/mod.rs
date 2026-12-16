@@ -15,10 +15,9 @@ use std::sync::Arc;
 use self::preview_session::param_schema_version;
 use self::preview_stage::preview_stage;
 use self::skin_editor::{action, controls};
-use super::controls::hint;
-use crate::msg::{Msg, SkinMsg};
+use crate::msg::{Msg, SettingsMsg, SkinMsg};
 use crate::ui::Ui;
-use crate::ui::kit::{self, gap};
+use crate::ui::kit::{self, gap, hint};
 
 pub use self::preview_session::load_draft;
 pub(in crate::ui::settings) use self::preview_session::select;
@@ -106,7 +105,7 @@ pub fn view(ui: Ui, previewing: Signal<Option<String>>) -> AnyView {
                                 return;
                             }
                             let id = apply_id.clone();
-                            cx.dispatch_program_all(super::controls::edit(move |s| s.skin.id = id));
+                            cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetSkin(id)));
                         }),
                 )),
                 compat_callout,
@@ -212,10 +211,15 @@ mod tests {
             d.history.size.clear();
             d.display.width = "300".into();
         });
-        let p = draft(ui, "nanatype.halo").profile(&base).unwrap();
-        assert_eq!(p.display.size.unwrap()[0], 300.0);
+        let d = draft(ui, "nanatype.halo");
+        let display_size = d
+            .display
+            .parse_size(crate::ui::preview::default_size(&base, false))
+            .unwrap()
+            .unwrap();
+        assert_eq!(display_size[0], 300.0);
         assert_eq!(
-            p.display.size.unwrap()[1],
+            display_size[1],
             base.dialogue.region[1] + 2.0 * base.dialogue.overscan
         );
     }
@@ -553,7 +557,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(
             dir.path().join(nanatype_theme::PACKAGE_MANIFEST),
-            "format = 1\nschema = 4\nid = \"test.params\"\nversion = \"1.0.0\"\ncapabilities = [\"skin\"]\n",
+            "format = 1\nschema = 5\nid = \"test.params\"\nversion = \"1.0.0\"\ncapabilities = [\"skin\"]\n",
         )
         .unwrap();
         std::fs::write(
@@ -1147,10 +1151,18 @@ align = { param = "align" }
         let mut settings = (*ui.settings.get_untracked()).clone();
         settings.overlays.display.size = Some([900.0, 240.0]);
         settings.overlays.history.size = Some([300.0, 560.0]);
-        let p = load_draft(&settings, "other.skin", ui)
-            .profile(&base)
-            .unwrap();
-        assert_eq!(p.display.size, settings.overlays.display.size);
-        assert_eq!(p.history.size, settings.overlays.history.size);
+        let d = load_draft(&settings, "other.skin", ui);
+        assert_eq!(
+            d.display
+                .parse_size(crate::ui::preview::default_size(&base, false))
+                .unwrap(),
+            settings.overlays.display.size
+        );
+        assert_eq!(
+            d.history
+                .parse_size(crate::ui::preview::default_size(&base, true))
+                .unwrap(),
+            settings.overlays.history.size
+        );
     }
 }

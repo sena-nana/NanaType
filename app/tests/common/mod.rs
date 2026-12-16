@@ -266,8 +266,8 @@ pub fn settle_shaders(mut render: impl FnMut()) {
 }
 
 /// Apply UI-state messages (`SetInputPopup`, `SettingsPage`, `SettingsTarget`,
-/// `SettingsPlatform`, `Dock`, and `Edit`) emitted by Views in headless tests,
-/// returning any non-`Edit` messages so callers can assert on them.
+/// `SettingsPlatform`, `Dock`, and `Settings`) emitted by Views in headless tests,
+/// returning any non-`Settings` messages so callers can assert on them.
 pub fn apply_ui_msgs(ui: Ui, msgs: Vec<Msg>) -> Vec<Msg> {
     let mut settings = (*ui.settings.get_untracked()).clone();
     let prev = settings.clone();
@@ -275,9 +275,10 @@ pub fn apply_ui_msgs(ui: Ui, msgs: Vec<Msg>) -> Vec<Msg> {
     let mut remaining = Vec::with_capacity(msgs.len());
     for msg in msgs {
         match msg {
-            Msg::Edit(edit) => {
-                edit(&mut settings);
-                edited = true;
+            Msg::Settings(smsg) => {
+                if nanatype::app::mutate_settings(&mut settings, smsg).is_some() {
+                    edited = true;
+                }
             }
             other => {
                 match &other {

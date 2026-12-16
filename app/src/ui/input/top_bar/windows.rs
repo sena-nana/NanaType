@@ -190,9 +190,7 @@ fn pin_button(ui: Ui) -> AnyView {
             }
         })
         .on_cx(|_, _: &Activate, cx| {
-            cx.dispatch_program_all(controls::edit(|s| {
-                s.overlays.input.always_on_top = !s.overlays.input.always_on_top;
-            }));
+            cx.dispatch_program_all(Msg::Settings(SettingsMsg::ToggleInputAlwaysOnTop));
         })
         .into_any()
 }

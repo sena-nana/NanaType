@@ -4,18 +4,6 @@ pub(super) fn general(ui: Ui) -> AnyView {
     settings_body(ui)
 }
 
-/// Edit character `i`, if it is still there.
-fn edit_character(
-    i: usize,
-    f: impl FnOnce(&mut nanatype_settings::Character) + Send + 'static,
-) -> Msg {
-    edit(move |s| {
-        if let Some(c) = s.general.characters.get_mut(i) {
-            f(c)
-        }
-    })
-}
-
 /// A small icon button that sends `msg`.
 fn icon_action_when(
     ui: Ui,
@@ -81,7 +69,7 @@ fn character_row(ui: Ui, i: usize, n: usize, active: bool) -> Row {
         active,
         "general-character-active",
         "general-character-use",
-        move || edit(move |s| s.general.select_character(i)),
+        move || Msg::Settings(SettingsMsg::SelectCharacter(i)),
     );
     // One line; a narrow window moves in-use, order and remove under it.
     let line = widget(
@@ -111,7 +99,7 @@ fn character_row(ui: Ui, i: usize, n: usize, active: bool) -> Row {
             widget(Stack::row(0.0))
                 .visible(has(|c| c.avatar.is_some()))
                 .children(icon_action(ui, "general-avatar-clear", ti::X, move || {
-                    edit_character(i, |c| c.avatar = None)
+                    Msg::Settings(SettingsMsg::ClearCharacterAvatar(i))
                 })),
         )),
         // The name gives way first when the page is narrow, so the tools
@@ -144,8 +132,11 @@ fn character_row(ui: Ui, i: usize, n: usize, active: bool) -> Row {
                 }
             })
             .on_cx(move |_, e: &TextChanged, cx| {
-                let v = e.value.to_string();
-                cx.dispatch_program_all(edit_character(i, move |c| c.name = v))
+                let name = e.value.to_string();
+                cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetCharacterName {
+                    index: i,
+                    name,
+                }))
             }),
         ),
         widget(
@@ -171,7 +162,10 @@ fn character_row(ui: Ui, i: usize, n: usize, active: bool) -> Row {
                 )
                 .on_cx(move |_, e: &ColorChanged, cx| {
                     let color = crate::skin_theme::rgba8_from_f32(e.value);
-                    cx.dispatch_program_all(edit_character(i, move |c| c.color = Some(color)))
+                    cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetCharacterColor {
+                        index: i,
+                        color: Some(color),
+                    }))
                 }),
             ),
             widget(Stack::row(0.0))
@@ -181,7 +175,12 @@ fn character_row(ui: Ui, i: usize, n: usize, active: bool) -> Row {
                     ti::RESTORE,
                     "general-character-color-reset",
                     true,
-                    move || edit_character(i, |c| c.color = None),
+                    move || {
+                        Msg::Settings(SettingsMsg::SetCharacterColor {
+                            index: i,
+                            color: None,
+                        })
+                    },
                 )),
         )),
         crate::ui::kit::spacer(),
@@ -194,14 +193,22 @@ fn character_row(ui: Ui, i: usize, n: usize, active: bool) -> Row {
         .children((
             in_use,
             icon_action_when(ui, ti::ARROW_UP, "general-character-up", i > 0, move || {
-                edit(move |s| s.general.move_character(i, -1))
+                Msg::Settings(SettingsMsg::MoveCharacter {
+                    index: i,
+                    delta: -1,
+                })
             }),
             icon_action_when(
                 ui,
                 ti::ARROW_DOWN,
                 "general-character-down",
                 i + 1 < n,
-                move || edit(move |s| s.general.move_character(i, 1)),
+                move || {
+                    Msg::Settings(SettingsMsg::MoveCharacter {
+                        index: i,
+                        delta: 1,
+                    })
+                },
             ),
             // The last character cannot go.
             (n > 1).then(|| {
@@ -211,7 +218,7 @@ fn character_row(ui: Ui, i: usize, n: usize, active: bool) -> Row {
                     ui.now_t("assets-remove"),
                     ui.now_t("general-character-remove-confirm"),
                     ui.now_t("assets-remove"),
-                    move || edit(move |s| s.general.remove_character(i)),
+                    move || Msg::Settings(SettingsMsg::RemoveCharacter(i)),
                 )
             }),
         )),
@@ -250,7 +257,7 @@ fn characters_section(ui: Ui) -> AnyView {
             widget(Stack::row(0.0))
                 .visible(room)
                 .children(tool(ui, ti::PLUS, "general-character-add", || {
-                    edit(|s| s.general.characters.push(Default::default()))
+                    Msg::Settings(SettingsMsg::AddCharacter)
                 }))
                 .into_any(),
         ],
@@ -294,12 +301,12 @@ fn accessibility(ui: Ui) -> AnyView {
                             ContrastMode::Off => "off".into(),
                             ContrastMode::On => "on".into(),
                         },
-                        |s, v| {
-                            s.accessibility.contrast = match v {
+                        |v| {
+                            SettingsMsg::SetContrastMode(match v {
                                 "off" => ContrastMode::Off,
                                 "on" => ContrastMode::On,
                                 _ => ContrastMode::System,
-                            }
+                            })
                         },
                     ),
                 ),
@@ -309,7 +316,8 @@ fn accessibility(ui: Ui) -> AnyView {
                 toggle_row!(
                     ui,
                     "general-ui-scale-system",
-                    accessibility.ui_scale_follows_system
+                    accessibility.ui_scale_follows_system,
+                    SettingsMsg::SetUiScaleFollowsSystem
                 ),
                 has_system,
             ),
@@ -325,11 +333,7 @@ fn accessibility(ui: Ui) -> AnyView {
                             .map(|p| (p.to_string(), format!("{p}%")))
                             .collect(),
                         |s| s.accessibility.ui_scale.to_string(),
-                        |s, v| {
-                            if let Ok(p) = v.parse() {
-                                s.accessibility.ui_scale = p
-                            }
-                        },
+                        |v| SettingsMsg::SetUiScale(v.parse().unwrap_or(100)),
                     ),
                 ),
                 move || !follows(),
@@ -425,12 +429,12 @@ fn settings_body(ui: Ui) -> AnyView {
                             ChromeMode::Light => "light".into(),
                             ChromeMode::Dark => "dark".into(),
                         },
-                        |s, v| {
-                            s.accessibility.chrome = match v {
+                        |v| {
+                            SettingsMsg::SetChromeMode(match v {
                                 "light" => ChromeMode::Light,
                                 "dark" => ChromeMode::Dark,
                                 _ => ChromeMode::System,
-                            }
+                            })
                         },
                     ),
                 ),
@@ -451,11 +455,11 @@ fn settings_body(ui: Ui) -> AnyView {
                             nanatype_settings::ChromeAccent::Blue => "blue".into(),
                             nanatype_settings::ChromeAccent::Pink => "pink".into(),
                         },
-                        |s, v| {
-                            s.accessibility.accent = match v {
+                        |v| {
+                            SettingsMsg::SetChromeAccent(match v {
                                 "pink" => nanatype_settings::ChromeAccent::Pink,
                                 _ => nanatype_settings::ChromeAccent::Blue,
-                            }
+                            })
                         },
                     ),
                 ),
@@ -471,12 +475,12 @@ fn settings_body(ui: Ui) -> AnyView {
                             CloseAction::MinimizeToTray => "tray".into(),
                             CloseAction::Quit => "quit".into(),
                         },
-                        |s, v| {
-                            s.general.close_action = match v {
+                        |v| {
+                            SettingsMsg::SetCloseAction(match v {
                                 "tray" => CloseAction::MinimizeToTray,
                                 "quit" => CloseAction::Quit,
                                 _ => CloseAction::Ask,
-                            }
+                            })
                         },
                     ),
                 ),
@@ -525,12 +529,12 @@ pub(super) fn input_page(ui: Ui) -> AnyView {
                         InputPresence::Resident => "resident".into(),
                         InputPresence::Summon => "summon".into(),
                     },
-                    |s, v| {
-                        s.general.input_presence = if v == "summon" {
+                    |v| {
+                        SettingsMsg::SetInputPresence(if v == "summon" {
                             InputPresence::Summon
                         } else {
                             InputPresence::Resident
-                        }
+                        })
                     },
                 ),
             ),
@@ -553,12 +557,12 @@ pub(super) fn input_page(ui: Ui) -> AnyView {
                         InputMode::Mirror => "mirror".into(),
                         InputMode::Script => "script".into(),
                     },
-                    |s, v| {
-                        s.general.input_mode = match v {
+                    |v| {
+                        SettingsMsg::SetInputMode(match v {
                             "mirror" => InputMode::Mirror,
                             "script" => InputMode::Script,
                             _ => InputMode::Compose,
-                        }
+                        })
                     },
                 ),
             ),
@@ -571,7 +575,7 @@ pub(super) fn input_page(ui: Ui) -> AnyView {
                     f64::from(nanatype_settings::INPUT_OPACITY.0) * 100.0,
                     f64::from(nanatype_settings::INPUT_OPACITY.1) * 100.0,
                     |s| f64::from(s.general.input_opacity),
-                    |s, v| s.general.input_opacity = v as f32,
+                    SettingsMsg::SetInputOpacity,
                 ),
             ),
             row(
@@ -581,7 +585,7 @@ pub(super) fn input_page(ui: Ui) -> AnyView {
                 switch(
                     ui,
                     |s| s.general.input_edge_snap,
-                    |s, v| s.general.input_edge_snap = v,
+                    SettingsMsg::SetInputEdgeSnap,
                 ),
             ),
             row(
@@ -593,7 +597,7 @@ pub(super) fn input_page(ui: Ui) -> AnyView {
                     f64::from(nanatype_settings::INPUT_OPACITY.0) * 100.0,
                     f64::from(nanatype_settings::INPUT_OPACITY.1) * 100.0,
                     |s| f64::from(s.general.quick_opacity),
-                    |s, v| s.general.quick_opacity = v as f32,
+                    SettingsMsg::SetQuickOpacity,
                 ),
             ),
             quick_preview_row(ui),
@@ -611,7 +615,7 @@ pub(super) fn mirror_stagger_row(ui: Ui) -> Row {
             (0.0, 120.0, 5.0),
             "ms",
             |s| f64::from(s.playback.mirror_stagger_ms),
-            |s, v| s.playback.mirror_stagger_ms = v as u32,
+            |v| SettingsMsg::SetPlaybackMirrorStaggerMs(v as u32),
         ),
     )
 }
@@ -620,7 +624,12 @@ pub(super) fn mirror_stagger_row(ui: Ui) -> Row {
 fn updates(ui: Ui) -> Vec<(Row, Shown)> {
     vec![
         (
-            toggle_row!(ui, "general-check-updates", general.check_updates),
+            toggle_row!(
+                ui,
+                "general-check-updates",
+                general.check_updates,
+                SettingsMsg::SetCheckUpdates
+            ),
             None,
         ),
         (
@@ -633,7 +642,7 @@ fn updates(ui: Ui) -> Vec<(Row, Shown)> {
                     "https://example.com/".into(),
                     field::MD,
                     |s| s.update.proxy.clone(),
-                    |s, v| s.update.proxy = v,
+                    SettingsMsg::SetUpdateProxy,
                 ),
             ),
             None,

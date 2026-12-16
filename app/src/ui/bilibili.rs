@@ -37,7 +37,10 @@ pub fn settings_page(ui: Ui) -> AnyView {
                 switch(
                     ui,
                     |s| s.integrations.bilibili.enabled,
-                    |s, v| s.integrations.set_chat_source(ChatSource::Bilibili, v),
+                    |v| crate::msg::SettingsMsg::SetChatSourceEnabled {
+                        source: ChatSource::Bilibili,
+                        enabled: v,
+                    },
                 ),
             ),
             |s| s.integrations.bilibili.enabled,
@@ -76,9 +79,9 @@ pub fn other_platforms_page(ui: Ui) -> AnyView {
             switch(
                 ui,
                 |s| s.integrations.comet.other_platforms,
-                |s, v| {
-                    s.integrations
-                        .set_chat_source(ChatSource::OtherPlatforms, v)
+                |v| crate::msg::SettingsMsg::SetChatSourceEnabled {
+                    source: ChatSource::OtherPlatforms,
+                    enabled: v,
                 },
             ),
         )],
@@ -115,11 +118,11 @@ fn source_choice(ui: Ui) -> AnyView {
             BilibiliSource::Comet => "comet".into(),
             BilibiliSource::Other(other) => other.clone(),
         },
-        |s, v| {
-            s.integrations.bilibili.source = match v {
+        |v| {
+            crate::msg::SettingsMsg::SetBilibiliSource(match v {
                 "comet" => BilibiliSource::Comet,
                 _ => BilibiliSource::Link,
-            }
+            })
         },
     )
 }
@@ -129,7 +132,7 @@ fn comet_port(ui: Ui) -> AnyView {
     port(
         ui,
         |s| s.integrations.comet.port,
-        |s, v| s.integrations.comet.port = v,
+        crate::msg::SettingsMsg::SetCometPort,
     )
 }
 

@@ -775,7 +775,7 @@ pub(super) fn results_page(ui: Ui, query: &str) -> AnyView {
         .collect();
 
     if hits.is_empty() {
-        return crate::ui::empty_state::card(
+        return crate::ui::kit::empty_card(
             ui,
             ti::ZOOM_IN,
             "settings-search-empty-title",

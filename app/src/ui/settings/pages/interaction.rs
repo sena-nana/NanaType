@@ -82,7 +82,7 @@ fn vote_section(ui: Ui) -> AnyView {
                     ui.now_t("interact-vote-title-placeholder"),
                     crate::ui::kit::field::MD,
                     |s| s.interaction.vote_title.clone(),
-                    |s, v| s.interaction.vote_title = v,
+                    SettingsMsg::SetVoteTitle,
                 ),
             ),
             row(
@@ -94,7 +94,7 @@ fn vote_section(ui: Ui) -> AnyView {
                     ui.now_t("interact-vote-options-placeholder"),
                     crate::ui::kit::field::MD,
                     |s| s.interaction.vote_options.clone(),
-                    |s, v| s.interaction.vote_options = v,
+                    SettingsMsg::SetVoteOptions,
                 ),
             ),
             row(
@@ -106,7 +106,7 @@ fn vote_section(ui: Ui) -> AnyView {
                     (0.0, 86_400.0),
                     "unit-seconds",
                     |s| f64::from(s.interaction.vote_secs),
-                    |s, v| s.interaction.vote_secs = v.round() as u32,
+                    |v| SettingsMsg::SetVoteSecs(v.round() as u32),
                 ),
             ),
             row(ui, "interact-vote-controls", None, controls),
@@ -190,7 +190,12 @@ fn song_section(ui: Ui) -> AnyView {
         ui,
         "interact-song-section",
         vec![
-            toggle_row!(ui, "interact-songs-enabled", interaction.songs_enabled),
+            toggle_row!(
+                ui,
+                "interact-songs-enabled",
+                interaction.songs_enabled,
+                SettingsMsg::SetSongsEnabled
+            ),
             row(
                 ui,
                 "interact-song-keyword",
@@ -200,7 +205,7 @@ fn song_section(ui: Ui) -> AnyView {
                     "点歌".to_owned(),
                     crate::ui::kit::field::SM,
                     |s| s.interaction.song_keyword.clone(),
-                    |s, v| s.interaction.song_keyword = v,
+                    SettingsMsg::SetSongKeyword,
                 ),
             ),
             row(
@@ -211,7 +216,7 @@ fn song_section(ui: Ui) -> AnyView {
                     ui,
                     (0.0, f64::from(nanatype_settings::MAX_SONG_QUEUE)),
                     |s| f64::from(s.interaction.song_per_user),
-                    |s, v| s.interaction.song_per_user = v.round() as u32,
+                    |v| SettingsMsg::SetSongPerUser(v.round() as u32),
                 ),
             ),
             row(
@@ -222,7 +227,7 @@ fn song_section(ui: Ui) -> AnyView {
                     ui,
                     (1.0, f64::from(nanatype_settings::MAX_SONG_QUEUE)),
                     |s| f64::from(s.interaction.song_cap),
-                    |s, v| s.interaction.song_cap = v.round() as u32,
+                    |v| SettingsMsg::SetSongCap(v.round() as u32),
                 ),
             ),
             row(
@@ -234,7 +239,7 @@ fn song_section(ui: Ui) -> AnyView {
                     "取消点歌".to_owned(),
                     crate::ui::kit::field::SM,
                     |s| s.interaction.song_cancel_keyword.clone(),
-                    |s, v| s.interaction.song_cancel_keyword = v,
+                    SettingsMsg::SetSongCancelKeyword,
                 ),
             ),
             row(ui, "interact-song-controls", None, controls),
@@ -243,8 +248,8 @@ fn song_section(ui: Ui) -> AnyView {
     )
 }
 
-fn edit_msg(f: fn(&mut nanatype_settings::Settings)) -> impl Fn() -> Msg + Send + 'static {
-    move || edit(f)
+fn set_msg(msg: SettingsMsg) -> impl Fn() -> Msg + Send + 'static {
+    move || Msg::Settings(msg.clone())
 }
 
 fn row_of(children: Vec<AnyView>) -> AnyView {
@@ -274,17 +279,17 @@ fn counter_section(ui: Ui) -> AnyView {
         primary(
             ui,
             "interact-counter-up",
-            edit_msg(|s| s.interaction.bump_counter(1)),
+            set_msg(SettingsMsg::BumpCounter(1)),
         ),
         button(
             ui,
             "interact-counter-down",
-            edit_msg(|s| s.interaction.bump_counter(-1)),
+            set_msg(SettingsMsg::BumpCounter(-1)),
         ),
         button(
             ui,
             "interact-counter-reset",
-            edit_msg(|s| s.interaction.counter_value = 0),
+            set_msg(SettingsMsg::ResetCounter),
         ),
     ]);
     section(
@@ -300,7 +305,7 @@ fn counter_section(ui: Ui) -> AnyView {
                     ui.now_t("interact-counter-label-placeholder"),
                     crate::ui::kit::field::MD,
                     |s| s.interaction.counter_label.clone(),
-                    |s, v| s.interaction.counter_label = v,
+                    SettingsMsg::SetCounterLabel,
                 ),
             ),
             row(
@@ -311,7 +316,7 @@ fn counter_section(ui: Ui) -> AnyView {
                     ui,
                     (-999_999.0, 999_999.0),
                     |s| s.interaction.counter_value as f64,
-                    |s, v| s.interaction.counter_value = v.round() as i64,
+                    |v| SettingsMsg::SetCounterValue(v.round() as i64),
                 ),
             ),
             row(ui, "interact-counter-controls", None, controls),
@@ -333,7 +338,7 @@ fn keyword_section(ui: Ui) -> AnyView {
                     ui.now_t("interact-keywords-placeholder"),
                     crate::ui::kit::field::MD,
                     |s| s.interaction.keywords.clone(),
-                    |s, v| s.interaction.keywords = v,
+                    SettingsMsg::SetKeywords,
                 ),
             ),
             live_line(move || {
@@ -401,7 +406,7 @@ fn countdown_section(ui: Ui) -> AnyView {
                     ui.now_t("interact-countdown-label-placeholder"),
                     crate::ui::kit::field::MD,
                     |s| s.interaction.countdown_label.clone(),
-                    |s, v| s.interaction.countdown_label = v,
+                    SettingsMsg::SetCountdownLabel,
                 ),
             ),
             row(
@@ -413,7 +418,7 @@ fn countdown_section(ui: Ui) -> AnyView {
                     (1.0, f64::from(nanatype_settings::MAX_COUNTDOWN_SECS)),
                     "unit-seconds",
                     |s| f64::from(s.interaction.countdown_secs),
-                    |s, v| s.interaction.countdown_secs = v.round().max(1.0) as u32,
+                    |v| SettingsMsg::SetCountdownSecs(v.round().max(1.0) as u32),
                 ),
             ),
             row(ui, "interact-countdown-controls", None, controls),
@@ -453,21 +458,11 @@ fn todo_list(ui: Ui) -> Row {
                                 .style(crate::ui::kit::Type::Small.style()),
                         )),
                         crate::ui::kit::button(I18N.t_in(*locale, toggle_key), move || {
-                            edit(move |s| {
-                                if let Some(t) = s.interaction.todos.get_mut(i) {
-                                    t.done = !t.done;
-                                }
-                            })
+                            Msg::Settings(SettingsMsg::ToggleTodo(i))
                         }),
                         crate::ui::kit::button(
                             I18N.t_in(*locale, "interact-song-remove"),
-                            move || {
-                                edit(move |s| {
-                                    if i < s.interaction.todos.len() {
-                                        s.interaction.todos.remove(i);
-                                    }
-                                })
-                            },
+                            move || Msg::Settings(SettingsMsg::RemoveTodo(i)),
                         ),
                     ))
                     .into_any(),
@@ -494,22 +489,12 @@ fn todo_section(ui: Ui) -> AnyView {
         "interact-todo-placeholder",
         nanatype_settings::MAX_LABEL,
         true,
-        |text| {
-            edit(move |s| {
-                let text = text.trim();
-                if !text.is_empty() && s.interaction.todos.len() < nanatype_settings::MAX_TODOS {
-                    s.interaction.todos.push(nanatype_settings::TodoItem {
-                        text: text.to_owned(),
-                        done: false,
-                    });
-                }
-            })
-        },
+        |text| Msg::Settings(SettingsMsg::AddTodo(text)),
     );
     let controls = row_of(vec![button(
         ui,
         "interact-todo-clear-done",
-        edit_msg(|s| s.interaction.todos.retain(|t| !t.done)),
+        set_msg(SettingsMsg::ClearDoneTodos),
     )]);
     section(
         ui,
@@ -535,7 +520,7 @@ fn caption_section(ui: Ui) -> AnyView {
                 (1.0, 60.0),
                 "unit-seconds",
                 |s| f64::from(s.interaction.caption_secs),
-                |s, v| s.interaction.caption_secs = v.round().max(1.0) as u32,
+                |v| SettingsMsg::SetCaptionSecs(v.round().max(1.0) as u32),
             ),
         )],
     )

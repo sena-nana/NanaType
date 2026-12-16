@@ -554,7 +554,7 @@ fn render_all_scenes_for_visual_review() {
                                 id: Some("eq-title".to_owned()),
                                 when: None,
                                 layout: NodeLayout::default(),
-                                text: TextTemplate("LIVE ANALYZER · {media.app_name}".to_owned()),
+                                text: TextTemplate::from("LIVE ANALYZER · {media.app_name}"),
                                 role: TextRole::Heading,
                                 color: None,
                                 size: None,
@@ -571,7 +571,7 @@ fn render_all_scenes_for_visual_review() {
                                 density: None,
                                 props: BTreeMap::from([(
                                     "text".to_owned(),
-                                    KitPropValue::Text(TextTemplate("128 BPM".to_owned())),
+                                    KitPropValue::Text(TextTemplate::from("128 BPM")),
                                 )]),
                                 slots: BTreeMap::new(),
                                 actions: BTreeMap::new(),
@@ -630,8 +630,6 @@ fn render_all_scenes_for_visual_review() {
                     ..NodeLayout::default()
                 },
                 surface: SurfaceRole::Primary,
-                tail: None,
-                child: None,
                 children: vec![
                     TemplateNode::Column {
                         id: None,
@@ -655,8 +653,6 @@ fn render_all_scenes_for_visual_review() {
                                     ..NodeLayout::default()
                                 },
                                 surface: SurfaceRole::Panel,
-                                tail: None,
-                                child: None,
                                 children: vec![TemplateNode::Column {
                                     id: None,
                                     when: None,
@@ -672,8 +668,8 @@ fn render_all_scenes_for_visual_review() {
                                             id: None,
                                             when: None,
                                             layout: NodeLayout::default(),
-                                            text: TextTemplate(
-                                                "{dialogue.speaker.name}".to_owned(),
+                                            text: TextTemplate::from(
+                                                "{dialogue.speaker.name}",
                                             ),
                                             role: TextRole::Heading,
                                             color: Some(ThemeColor::Legacy(ColorRole::Accent)),
@@ -686,7 +682,7 @@ fn render_all_scenes_for_visual_review() {
                                             id: None,
                                             when: None,
                                             layout: NodeLayout::default(),
-                                            text: TextTemplate("{dialogue.text}".to_owned()),
+                                            text: TextTemplate::from("{dialogue.text}"),
                                             role: TextRole::Body,
                                             color: Some(ThemeColor::Legacy(ColorRole::Text)),
                                             size: Some(13.0),
@@ -733,7 +729,7 @@ fn render_all_scenes_for_visual_review() {
                         density: None,
                         props: BTreeMap::from([(
                             "text".to_owned(),
-                            KitPropValue::Text(TextTemplate("PLUGIN + SPEAKER".to_owned())),
+                            KitPropValue::Text(TextTemplate::from("PLUGIN + SPEAKER")),
                         )]),
                         slots: BTreeMap::new(),
                         actions: BTreeMap::new(),
@@ -766,6 +762,7 @@ fn render_all_scenes_for_visual_review() {
                         is_vertical: signal(false),
                         dialogue_source: nanatype::ui::dialogue::Source::Display,
                         script_package: Some("studio.eq".to_owned()),
+                        force_universal: false,
                     })
                 });
         capture_frame(
@@ -1574,8 +1571,6 @@ fn render_all_scenes_for_visual_review() {
                         ..NodeLayout::default()
                     },
                     surface: SurfaceRole::Primary,
-                    tail: None,
-                    child: None,
                     children: vec![TemplateNode::Column {
                         id: None,
                         when: None,
@@ -1597,8 +1592,8 @@ fn render_all_scenes_for_visual_review() {
                                 density: None,
                                 props: BTreeMap::from([(
                                     "text".to_owned(),
-                                    KitPropValue::Text(TextTemplate(
-                                        "{dialogue.speaker.name}".to_owned(),
+                                    KitPropValue::Text(TextTemplate::from(
+                                        "{dialogue.speaker.name}",
                                     )),
                                 )]),
                                 slots: BTreeMap::new(),
@@ -1762,7 +1757,7 @@ fn render_all_scenes_for_visual_review() {
             pkg_dir.join("package.toml"),
             concat!(
                 "format = 1\n",
-                "schema = 4\n",
+                "schema = 5\n",
                 "id = 'studio.eq'\n",
                 "version = '1.2.0'\n",
                 "capabilities = ['template', 'script']\n",
@@ -2125,6 +2120,7 @@ fn render_skin_template_scaled(
         is_vertical: signal(false),
         dialogue_source: nanatype::ui::dialogue::Source::Display,
         script_package: Some("kit.audit".into()),
+        force_universal: false,
     };
     let mut session = common::session()
         .themed(false)
@@ -2185,11 +2181,11 @@ fn every_builtin_skin_renders_compatible_vue_templates_across_all_kit_components
         let skin = loaded.skin.clone();
         assert_eq!(
             skin.meta.schema, SKIN_SCHEMA,
-            "{}: expected schema 4",
+            "{}: expected schema 5",
             entry.id
         );
         assert!(
-            skin.design_system.is_some(),
+            skin.has_explicit_design_system(),
             "{}: missing [design_system]",
             entry.id
         );
@@ -2267,7 +2263,8 @@ fn without_foreground_decor(skin: &Skin) -> Skin {
         d.shape.shadows.clear();
     };
     let keep = |v: &mut Vec<nanatype_theme::DecorSpec>| v.iter_mut().for_each(ghost);
-    if let Some(ds) = &mut s.design_system {
+    if s.has_explicit_design_system() {
+        let ds = s.design_system_mut();
         for surf in [
             &mut ds.surfaces.primary,
             &mut ds.surfaces.panel,
@@ -2291,7 +2288,8 @@ fn without_foreground_decor(skin: &Skin) -> Skin {
 /// which animate and are not decor.
 fn without_surface_shaders(skin: &Skin) -> Skin {
     let mut s = skin.clone();
-    if let Some(ds) = &mut s.design_system {
+    if s.has_explicit_design_system() {
+        let ds = s.design_system_mut();
         for surf in [
             &mut ds.surfaces.primary,
             &mut ds.surfaces.panel,

@@ -285,21 +285,18 @@ pub fn settings_page(ui: Ui) -> AnyView {
                             })
                             .on_cx(|_, e: &nana_ui::runtime::TextChanged, cx| {
                                 let v = e.value.to_string();
-                                cx.dispatch_program_all(super::settings::controls::edit(
-                                    move |s| {
-                                        s.integrations.twitch.enabled = false;
-                                        s.integrations.twitch.channel = v;
-                                    },
+                                cx.dispatch_program_all(Msg::Settings(
+                                    crate::msg::SettingsMsg::SetTwitchChannel(v),
                                 ));
                             })
                             .on_cx(
                                 |_, _: &nana_ui::runtime::TextSubmitted, cx| {
-                                    cx.dispatch_program_all(super::settings::controls::edit(|s| {
-                                        s.integrations.set_chat_source(
-                                            nanatype_settings::ChatSource::Twitch,
-                                            true,
-                                        );
-                                    }));
+                                    cx.dispatch_program_all(Msg::Settings(
+                                        crate::msg::SettingsMsg::SetChatSourceEnabled {
+                                            source: nanatype_settings::ChatSource::Twitch,
+                                            enabled: true,
+                                        },
+                                    ));
                                 },
                             ),
                         )
@@ -312,9 +309,9 @@ pub fn settings_page(ui: Ui) -> AnyView {
                     switch(
                         ui,
                         |s| s.integrations.twitch.enabled,
-                        |s, v| {
-                            s.integrations
-                                .set_chat_source(nanatype_settings::ChatSource::Twitch, v)
+                        |v| crate::msg::SettingsMsg::SetChatSourceEnabled {
+                            source: nanatype_settings::ChatSource::Twitch,
+                            enabled: v,
                         },
                     ),
                 ),
@@ -325,7 +322,7 @@ pub fn settings_page(ui: Ui) -> AnyView {
                     switch(
                         ui,
                         |s| s.integrations.twitch.third_party_emotes,
-                        |s, v| s.integrations.twitch.third_party_emotes = v,
+                        crate::msg::SettingsMsg::SetTwitchThirdPartyEmotes,
                     ),
                 ),
             ],

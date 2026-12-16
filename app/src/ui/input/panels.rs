@@ -86,6 +86,8 @@ pub(super) fn color_face(ui: Ui) -> AnyView {
         .on_cx(move |_, _: &Activate, cx| {
             InputPopupPanel::Color.toggle(ui, cx);
         });
+    let editor = ui.editor_stage();
+    let chrome = ui.chrome_stage();
     let face = widget(Stack::row(0.0).with_layout(|l| {
         l.position = PositionSpec::Relative;
         l.width = Some(LengthSpec::Px(TARGET));
@@ -95,8 +97,8 @@ pub(super) fn color_face(ui: Ui) -> AnyView {
     .children((
         glyph,
         widget(Stack::row(0.0).radius(nana_ui_core::RadiusTier::Xs)).bind(move |s: &mut Stack| {
-            let attrs = ui.sel_attrs.get();
-            let colors = crate::ui::kit::theme::palette(ui.chrome());
+            let attrs = editor.sel_attrs.get();
+            let colors = crate::ui::kit::theme::palette(chrome.chrome());
             let color = if attrs.mixed.contains(RichAttrMask::COLOR) {
                 colors.faint.as_rgba_array()
             } else {
@@ -219,11 +221,14 @@ fn panel_action(label: String, action: impl Fn() -> Option<Tool> + Send + 'stati
 }
 
 pub(super) fn size_panel(ui: Ui) -> AnyView {
+    let editor = ui.editor_stage();
+    let chrome = ui.chrome_stage();
+    let display = ui.display_stage();
     dynamic(
-        move || (ui.input.popup.get(), ui.locale.get()),
+        move || (ui.input.popup.get(), chrome.locale.get()),
         move |_| {
-            let attrs = ui.sel_attrs.get_untracked();
-            let base = ui.skin.with_untracked(|s| s.dialogue.text.size);
+            let attrs = editor.sel_attrs.get_untracked();
+            let base = display.skin.with_untracked(|s| s.dialogue.text.size);
             let em = attrs
                 .style
                 .shape
@@ -459,15 +464,17 @@ fn font_matches(ui: Ui, typed: Signal<String>) -> AnyView {
 }
 
 pub(super) fn font_panel(ui: Ui) -> AnyView {
+    let editor = ui.editor_stage();
+    let chrome = ui.chrome_stage();
     dynamic(
-        move || (ui.input.popup.get(), ui.locale.get()),
+        move || (ui.input.popup.get(), chrome.locale.get()),
         move |_| {
             use nanatype_model::FontSlot;
-            let attrs = ui.sel_attrs.get_untracked();
+            let attrs = editor.sel_attrs.get_untracked();
             let current = if attrs.mixed.contains(RichAttrMask::FAMILY) {
-                ui.now_t("tb-mixed")
+                chrome.now_t("tb-mixed")
             } else if let Some(alias) = attrs.style.shape.family_alias.as_deref() {
-                ui.now_t(&format!("tb-font-{alias}"))
+                chrome.now_t(&format!("tb-font-{alias}"))
             } else {
                 attrs
                     .style
@@ -580,7 +587,7 @@ pub(super) fn alignment_panel(ui: Ui) -> AnyView {
         widget(Type::Caption.text(""))
             .key("alignment-current")
             .bind(move |t: &mut Text| {
-                let attrs = ui.sel_attrs.get();
+                let attrs = ui.editor_stage().sel_attrs.get();
                 let key = if attrs.paragraph_alignment_mixed {
                     "tb-mixed"
                 } else {

@@ -3,13 +3,11 @@
 
 pub mod avatar;
 pub mod bilibili;
-pub mod controls;
 pub mod danmaku;
 pub mod dialogue;
 pub mod editor_view;
 mod effect_uniforms;
-mod effects;
-pub mod empty_state;
+pub mod effects;
 pub mod feedback;
 mod handwriting;
 pub mod history;
@@ -42,9 +40,13 @@ pub mod text_scramble;
 pub mod tray_hint;
 pub mod twitch;
 
+pub use preview::{
+    PreparedPreview, PreviewJob, SkinPreview, apply_skin_preview, prepare_skin_preview,
+};
 pub use stage::{
-    I18N, MONO, SceneFrameDemand, Stage, c, collect_effect_garbage, mono, restyle, settle_effects,
-    tnum,
+    ChromeStage, DisplayStage, EditorStage, I18N, LogStage, LyricsStage, MONO, PluginStage,
+    PreviewStage, SceneFrameDemand, SceneStage, Stage, c, collect_effect_garbage, mono, restyle,
+    settle_effects, tnum,
 };
 pub use state::{ChatUi, InputUi, MediaUi, OnboardingUi, PluginsUi, SettingsUi, StatusUi, Ui};
 
@@ -526,198 +528,6 @@ pub fn sound_pack_rows(
             },
         })
         .collect()
-}
-
-/// Prepare only the playing preview, preserving the active skin and the
-/// other catalogue models. A row change rebuilds this one preview once.
-/// The skin preview's prepared stage, and what it was prepared from: a
-/// newer catalogue model or another language asks for a new one.
-pub struct SkinPreview {
-    pub id: String,
-    pub source: Arc<Skin>,
-    pub language: String,
-    pub assets: Arc<preview::StageAssets>,
-}
-
-impl SkinPreview {
-    /// Whether this is the stage of `row` in `language`.
-    pub fn shows(&self, row: &SkinRow, language: &str) -> bool {
-        self.id == row.id
-            && self.language == language
-            && row
-                .skin
-                .as_ref()
-                .is_some_and(|s| Arc::ptr_eq(s, &self.source))
-    }
-}
-
-/// A skin preview to prepare: what the UI thread knows, for the loading,
-/// font registration and theming [`PreviewJob::run`] does on any thread.
-pub struct PreviewJob {
-    id: String,
-    play: bool,
-    effects: bool,
-    materials: bool,
-    row: Option<SkinRow>,
-    language: String,
-}
-
-/// The fully loaded skin, with its preview images when not built in.
-type LoadedPreview = (Arc<Skin>, Option<HashMap<String, String>>);
-
-/// A prepared skin preview, for [`apply_skin_preview`] on the UI thread.
-pub struct PreparedPreview {
-    id: String,
-    animate: bool,
-    loaded: Option<LoadedPreview>,
-    errors: Vec<nanatype_theme::SkinDiagnostic>,
-    preview: Option<SkinPreview>,
-}
-
-impl PreviewJob {
-    pub fn new(ui: Ui, id: &str, play: bool) -> Self {
-        Self {
-            id: id.to_owned(),
-            play,
-            effects: shader_effects::enabled(*ui),
-            materials: materials::enabled(*ui),
-            row: ui
-                .media
-                .skins
-                .with_untracked(|rows| rows.iter().find(|r| r.id == id).cloned()),
-            language: ui.locale.get_untracked().tag().to_owned(),
-        }
-    }
-
-    pub fn run(self, registry: &nanatype_theme::SkinRegistry) -> PreparedPreview {
-        let id = self.id.as_str();
-        let catalogued = registry.entry(id).and_then(|e| e.skin.as_ref());
-        // Only effects, static shader fallbacks and materials need the
-        // fully loaded skin; everything else draws from the catalogue.
-        let load = self.effects
-            || catalogued.is_some_and(|s| s.shaders.values().any(|s| s.static_fallback))
-            || (self.materials && catalogued.is_some_and(|s| !s.materials.is_empty()));
-        let row_skin = self.row.as_ref().and_then(|r| r.skin.clone());
-        let builtin = self.row.as_ref().is_none_or(|r| r.builtin);
-        let (loaded, errors, animate) = match load.then(|| registry.load(id)) {
-            None => (None, Vec::new(), false),
-            Some(Err(errors)) => (None, errors, false),
-            Some(Ok(loaded)) => {
-                let skin = &loaded.skin;
-                let animate = self.play
-                    && self.effects
-                    && (skin
-                        .dialogue
-                        .shader_effects
-                        .iter()
-                        .any(|e| skin.shaders.get(&e.shader).is_some_and(|s| s.animated))
-                        || skin.dialogue.reveal.light.is_some()
-                        || skin.entrance_needs_text_layout()
-                        || skin.dialogue.reveal.scramble.is_some()
-                        || skin.dialogue.decor.iter().any(|d| d.shader.is_some()));
-                let urls =
-                    (!builtin).then(|| crate::assets::skin_preview_urls(skin, &*loaded.files));
-                (Some((loaded.skin.clone(), urls)), Vec::new(), animate)
-            }
-        };
-        let source = loaded.as_ref().map(|(s, _)| s.clone()).or(row_skin);
-        let folder = self.row.and_then(|r| r.folder);
-        let preview = source.map(|source| SkinPreview {
-            assets: Arc::new(preview::StageAssets::prepare(
-                (*source).clone(),
-                |file| {
-                    folder
-                        .as_ref()
-                        .and_then(|dir| std::fs::read(dir.join(file)).ok())
-                },
-                &self.language,
-            )),
-            id: self.id.clone(),
-            source,
-            language: self.language,
-        });
-        PreparedPreview {
-            id: self.id,
-            animate,
-            loaded,
-            errors,
-            preview,
-        }
-    }
-}
-
-impl PreparedPreview {
-    /// Let go of a preview that was asked for again before it was ready.
-    pub fn discard(self, ui: Ui) {
-        if let Some((_, Some(urls))) = self.loaded {
-            retire_skin_urls(ui, urls.into_values());
-        }
-    }
-}
-
-/// Show `prepared`: the loaded skin in its catalogue row, its stage, and
-/// whether its effects play. Returns the errors loading it reported.
-pub fn apply_skin_preview(
-    ui: Ui,
-    prepared: PreparedPreview,
-) -> Result<(), Vec<nanatype_theme::SkinDiagnostic>> {
-    let id = prepared.id.as_str();
-    if let Some((skin, urls)) = prepared.loaded {
-        // A built-in skin loads to the same model each time: leave the
-        // catalogue, and the library drawn from it, alone.
-        let changed = urls.is_some()
-            || ui.media.skins.with_untracked(|rows| {
-                rows.iter()
-                    .find(|r| r.id == id)
-                    .is_some_and(|r| !r.skin.as_ref().is_some_and(|s| Arc::ptr_eq(s, &skin)))
-            });
-        if changed {
-            let previous = ui.media.skins.with_untracked(|rows| {
-                rows.iter()
-                    .find(|r| r.id == id)
-                    .map(|r| r.image_urls.values().cloned().collect::<Vec<_>>())
-                    .unwrap_or_default()
-            });
-            ui.media.skins.edit(|rows| {
-                if let Some(row) = rows.iter_mut().find(|r| r.id == id) {
-                    if let Some(urls) = urls {
-                        row.image_urls = Arc::new(urls);
-                    }
-                    row.skin = Some(skin);
-                }
-            });
-            retire_skin_urls(ui, previous);
-        }
-    }
-    ui.shader_preview.set(prepared.animate);
-    if let Some(preview) = prepared.preview {
-        // Keep the stage on screen when it already shows this skin.
-        let current = ui.media.skin_preview.with_untracked(|p| {
-            p.as_ref().is_some_and(|p| {
-                p.id == preview.id
-                    && p.language == preview.language
-                    && Arc::ptr_eq(&p.source, &preview.source)
-            })
-        });
-        if !current {
-            ui.media.skin_preview.set(Some(Arc::new(preview)));
-        }
-    }
-    if prepared.errors.is_empty() {
-        Ok(())
-    } else {
-        Err(prepared.errors)
-    }
-}
-
-/// Prepare skin `id`'s preview on this thread; see [`PreviewJob`].
-pub fn prepare_skin_preview(
-    ui: Ui,
-    registry: &nanatype_theme::SkinRegistry,
-    id: &str,
-    play: bool,
-) -> Result<(), Vec<nanatype_theme::SkinDiagnostic>> {
-    apply_skin_preview(ui, PreviewJob::new(ui, id, play).run(registry))
 }
 
 /// A character's name, or "Character n" while it has none.

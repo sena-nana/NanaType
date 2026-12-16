@@ -31,19 +31,8 @@ impl AvatarApp {
         }
     }
 
-    fn settings_mut(self, s: &mut Settings) -> &mut nanatype_settings::AvatarBridgeSettings {
-        match self {
-            Self::Vts => &mut s.integrations.vts,
-            Self::NanaLive => &mut s.integrations.nanalive,
-        }
-    }
-
     fn expressions(self, s: &Settings) -> &BTreeMap<String, String> {
         &self.settings(s).expressions
-    }
-
-    fn expressions_mut(self, s: &mut Settings) -> &mut BTreeMap<String, String> {
-        &mut self.settings_mut(s).expressions
     }
 
     fn has_token(self, s: &Settings) -> bool {
@@ -152,14 +141,11 @@ pub(super) fn vts_map_row(ui: Ui, app: AvatarApp, key: String, options: Vec<Sele
                     }
                 })
                 .on_cx(move |_, e: &SelectChanged, cx| {
-                    let (k, id) = (set_key.clone(), e.value.to_string());
-                    cx.dispatch_program_all(edit(move |s| {
-                        let map = app.expressions_mut(s);
-                        if id.is_empty() {
-                            map.remove(&k);
-                        } else {
-                            map.insert(k, id);
-                        }
+                    let (key, hotkey_id) = (set_key.clone(), e.value.to_string());
+                    cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetAvatarExpressionMap {
+                        sink: app.sink(),
+                        key,
+                        hotkey_id,
                     }))
                 }),
             ),
@@ -314,6 +300,7 @@ fn reset_options(ui: Ui) -> Vec<(String, String)> {
 }
 
 fn avatar_section(ui: Ui, app: AvatarApp) -> AnyView {
+    let sink = app.sink();
     let (title_key, hint_key, mouth_placeholder, mouth_hint_key) = app.section_meta();
     toggled_section(
         ui,
@@ -326,7 +313,7 @@ fn avatar_section(ui: Ui, app: AvatarApp) -> AnyView {
             switch(
                 ui,
                 move |s| app.settings(s).enabled,
-                move |s, v| app.settings_mut(s).enabled = v,
+                move |enabled| SettingsMsg::SetAvatarEnabled { sink, enabled },
             ),
         ),
         move |s| app.settings(s).enabled,
@@ -338,7 +325,7 @@ fn avatar_section(ui: Ui, app: AvatarApp) -> AnyView {
                 port(
                     ui,
                     move |s| app.settings(s).port,
-                    move |s, v| app.settings_mut(s).port = v,
+                    move |port| SettingsMsg::SetAvatarPort { sink, port },
                 ),
             ),
             vts_mapping(ui, app),
@@ -349,7 +336,7 @@ fn avatar_section(ui: Ui, app: AvatarApp) -> AnyView {
                 switch(
                     ui,
                     move |s| app.settings(s).lip_sync,
-                    move |s, v| app.settings_mut(s).lip_sync = v,
+                    move |enabled| SettingsMsg::SetAvatarLipSync { sink, enabled },
                 ),
             ),
             row(
@@ -361,7 +348,7 @@ fn avatar_section(ui: Ui, app: AvatarApp) -> AnyView {
                     mouth_placeholder.into(),
                     field::SM,
                     move |s| app.settings(s).mouth_param.clone(),
-                    move |s, v| app.settings_mut(s).mouth_param = v,
+                    move |param| SettingsMsg::SetAvatarMouthParam { sink, param },
                 ),
             ),
             row(
@@ -373,7 +360,10 @@ fn avatar_section(ui: Ui, app: AvatarApp) -> AnyView {
                     (0.1, 1.0, 0.05),
                     "",
                     move |s| f64::from(app.settings(s).mouth_amp),
-                    move |s, v| app.settings_mut(s).mouth_amp = v as f32,
+                    move |v| SettingsMsg::SetAvatarMouthAmp {
+                        sink,
+                        amp: v as f32,
+                    },
                 ),
             ),
             row(
@@ -384,9 +374,9 @@ fn avatar_section(ui: Ui, app: AvatarApp) -> AnyView {
                     ui,
                     reset_options(ui),
                     move |s| app.settings(s).reset_expressions.key().into(),
-                    move |s, v| {
-                        app.settings_mut(s).reset_expressions =
-                            VtsReset::from_key(v).unwrap_or_default()
+                    move |v| SettingsMsg::SetAvatarResetExpressions {
+                        sink,
+                        reset: VtsReset::from_key(v).unwrap_or_default(),
                     },
                 ),
             ),
@@ -414,7 +404,7 @@ pub(super) fn integrations_advanced(ui: Ui) -> AnyView {
                 switch(
                     ui,
                     |s| s.integrations.osc.enabled,
-                    |s, v| s.integrations.osc.enabled = v,
+                    SettingsMsg::SetOscEnabled,
                 ),
             ),
             |s| s.integrations.osc.enabled,
@@ -425,14 +415,8 @@ pub(super) fn integrations_advanced(ui: Ui) -> AnyView {
                     None,
                     address(
                         ui,
-                        (
-                            |s| s.integrations.osc.host.clone(),
-                            |s, v| s.integrations.osc.host = v,
-                        ),
-                        (
-                            |s| s.integrations.osc.port,
-                            |s, v| s.integrations.osc.port = v,
-                        ),
+                        (|s| s.integrations.osc.host.clone(), SettingsMsg::SetOscHost),
+                        (|s| s.integrations.osc.port, SettingsMsg::SetOscPort),
                     ),
                 ),
                 row(
@@ -444,7 +428,7 @@ pub(super) fn integrations_advanced(ui: Ui) -> AnyView {
                         "/nanatype".into(),
                         field::SM,
                         |s| s.integrations.osc.prefix.clone(),
-                        |s, v| s.integrations.osc.prefix = v,
+                        SettingsMsg::SetOscPrefix,
                     ),
                 ),
             ],
@@ -460,7 +444,7 @@ pub(super) fn integrations_advanced(ui: Ui) -> AnyView {
                 switch(
                     ui,
                     |s| s.integrations.websocket.enabled,
-                    |s, v| s.integrations.websocket.enabled = v,
+                    SettingsMsg::SetWebsocketEnabled,
                 ),
             ),
             |s| s.integrations.websocket.enabled,
@@ -471,12 +455,7 @@ pub(super) fn integrations_advanced(ui: Ui) -> AnyView {
                 port(
                     ui,
                     |s| s.integrations.websocket.port,
-                    |s, v| {
-                        // Below 1024 needs admin rights; keep the last good port.
-                        if v >= 1024 {
-                            s.integrations.websocket.port = v;
-                        }
-                    },
+                    SettingsMsg::SetWebsocketPort,
                 ),
             )],
         ),

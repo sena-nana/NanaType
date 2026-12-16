@@ -13,14 +13,7 @@ fn add_folder(ui: Ui) -> AnyView {
 /// "Add phrase", which appends an empty quick phrase.
 fn add_phrase(ui: Ui) -> AnyView {
     tool(ui, ti::PLUS, "assets-phrase-add", || {
-        edit(|s| {
-            s.assets.phrases.push(QuickPhrase {
-                label: String::new(),
-                markup: String::new(),
-                send: false,
-                hotkey: None,
-            })
-        })
+        Msg::Settings(SettingsMsg::AddQuickPhrase)
     })
 }
 
@@ -36,11 +29,11 @@ fn sticker_size(ui: Ui) -> Row {
             (f64::from(min), f64::from(max), 0.1),
             "×",
             |s| f64::from(s.assets.sticker_scale),
-            |s, v| {
+            |v| {
                 // Whole tenths, so the reading does not drift off the step.
                 let v = ((v * 10.0).round() / 10.0) as f32;
                 let (min, max) = nanatype_settings::STICKER_SCALE;
-                s.assets.sticker_scale = v.clamp(min, max);
+                SettingsMsg::SetStickerScale(v.clamp(min, max))
             },
         ),
     )
@@ -162,12 +155,10 @@ pub(super) fn assets(ui: Ui) -> AnyView {
                                     .placeholder(ui.now_t("assets-phrase-label")),
                             )
                             .on_cx(move |_, e: &TextChanged, cx| {
-                                let v = e.value.to_string();
-                                cx.dispatch_program_all(edit(move |s| {
-                                    if let Some(p) = s.assets.phrases.get_mut(i) {
-                                        p.label = v;
-                                    }
-                                }))
+                                let label = e.value.to_string();
+                                cx.dispatch_program_all(Msg::Settings(
+                                    SettingsMsg::SetQuickPhraseLabel { index: i, label },
+                                ))
                             }),
                         ),
                         hotkey_control(ui, action),
@@ -187,12 +178,10 @@ pub(super) fn assets(ui: Ui) -> AnyView {
                                 .with(|s| s.assets.phrases.get(i).is_some_and(|p| p.send))
                         })
                         .on_cx(move |_, e: &ToggleChanged, cx| {
-                            let v = e.checked;
-                            cx.dispatch_program_all(edit(move |s| {
-                                if let Some(p) = s.assets.phrases.get_mut(i) {
-                                    p.send = v;
-                                }
-                            }))
+                            let send = e.checked;
+                            cx.dispatch_program_all(Msg::Settings(
+                                SettingsMsg::SetQuickPhraseSend { index: i, send },
+                            ))
                         }),
                         confirm_icon(
                             *ui,
@@ -200,13 +189,7 @@ pub(super) fn assets(ui: Ui) -> AnyView {
                             ui.now_t("assets-remove"),
                             ui.now_t("assets-phrase-remove-confirm"),
                             ui.now_t("assets-remove"),
-                            move || {
-                                edit(move |s| {
-                                    if i < s.assets.phrases.len() {
-                                        s.assets.phrases.remove(i);
-                                    }
-                                })
-                            },
+                            move || Msg::Settings(SettingsMsg::RemoveQuickPhrase(i)),
                         ),
                     ));
                     // Markup source, in the mono role.
@@ -216,12 +199,10 @@ pub(super) fn assets(ui: Ui) -> AnyView {
                             .placeholder(ui.now_t("assets-phrase-markup"));
                         crate::ui::mono(Arc::make_mut(&mut input.style.layout));
                         widget(input).on_cx(move |_, e: &TextChanged, cx| {
-                            let v = e.value.to_string();
-                            cx.dispatch_program_all(edit(move |s| {
-                                if let Some(p) = s.assets.phrases.get_mut(i) {
-                                    p.markup = v;
-                                }
-                            }))
+                            let markup = e.value.to_string();
+                            cx.dispatch_program_all(Msg::Settings(
+                                SettingsMsg::SetQuickPhraseMarkup { index: i, markup },
+                            ))
                         })
                     };
                     Row::inset(

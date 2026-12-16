@@ -186,11 +186,11 @@ fn stroke_maps_build_in_the_background_and_keep_the_reveal_clock() {
     // Font and width changes replace the map, preserving playback progress.
     let original = ui.skin.get_untracked();
     let mut changed = (*ui.settings.get_untracked()).clone();
+    changed.overlays.display.size = Some([300., 300.]);
     changed.skin.personalizations.insert(
         "nanatype.love_letter".into(),
         nanatype_settings::SkinPersonalization {
             display: nanatype_settings::SurfacePersonalization {
-                size: Some([300., 300.]),
                 text_size: Some(48.),
                 ..Default::default()
             },

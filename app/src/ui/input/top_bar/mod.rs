@@ -17,7 +17,7 @@ use nana_ui_core::{
 use nanatype_settings::{InputMode, Settings};
 
 use super::Ui;
-use crate::msg::{GlobalAction, Msg, ProfileMsg, WindowMsg};
+use crate::msg::{GlobalAction, Msg, ProfileMsg, SettingsMsg, WindowMsg};
 use crate::ui::kit::{self, FramePaint, Tone, Type, gap, icon, inset};
 use crate::ui::settings::{Page, controls};
 use crate::ui::{I18N, InputPopupPanel, LinkState};
@@ -102,11 +102,7 @@ pub(super) fn unlock_badge_button(ui: Ui) -> AnyView {
         .key("input-status-unlock")
         .visible(move || ui.settings.with(|s| any_overlay_locked(s)))
         .on_cx(|_, _: &Activate, cx| {
-            cx.dispatch_program_all(controls::edit(|s| {
-                if s.overlays.any_locked() {
-                    s.overlays.toggle_lock();
-                }
-            }));
+            cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetOverlaysLockAll(false)));
         })
         .into_any()
 }

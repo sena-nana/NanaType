@@ -106,7 +106,7 @@ pub(super) fn panel(ui: Ui) -> AnyView {
                 )
                 .children((insert_image, open_settings))
                 .into_any();
-                return crate::ui::empty_state::card_with_action_view(
+                return crate::ui::kit::empty_card_with_action_view(
                     ui,
                     ti::STICKER,
                     "wb-stickers-empty-title",

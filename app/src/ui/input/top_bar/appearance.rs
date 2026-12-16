@@ -158,7 +158,7 @@ pub(in crate::ui::input) fn appearance_card(ui: Ui) -> AnyView {
                                 return;
                             }
                             let id = id.clone();
-                            cx.dispatch_program_all(controls::edit(move |s| s.skin.id = id));
+                            cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetSkin(id)));
                         });
 
                     widget(Stack::column(0.0).with_layout(move |l| {
@@ -208,7 +208,7 @@ pub(in crate::ui::input) fn appearance_card(ui: Ui) -> AnyView {
             ui.now_t("skins-single-line"),
             "input-single-line-toggle",
             move || ui.settings.with(|s| s.skin.single_line),
-            |v| controls::edit(move |s| s.skin.single_line = v),
+            |v| Msg::Settings(SettingsMsg::SetSkinSingleLine(v)),
         ));
 
     let body = widget(
@@ -393,12 +393,7 @@ pub(in crate::ui::input) fn character_card(ui: Ui) -> AnyView {
         })
         .on_cx(|_, e: &TextChanged, cx| {
             let v = e.value.to_string();
-            cx.dispatch_program_all(controls::edit(move |s| {
-                let i = s.general.character;
-                if let Some(c) = s.general.characters.get_mut(i) {
-                    c.name = v;
-                }
-            }));
+            cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetActiveCharacterName(v)));
         }),
         widget(
             Stack::row(0.0)
@@ -649,7 +644,7 @@ pub(in crate::ui::input) fn mode_card(ui: Ui) -> AnyView {
                 )
                 .on_cx(move |_, _: &Activate, cx| {
                     InputPopupPanel::None.show(cx);
-                    cx.dispatch_program_all(controls::edit(move |s| s.general.input_mode = mode));
+                    cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetInputMode(mode)));
                     if mode == InputMode::Script {
                         cx.dispatch_program_all(Msg::Window(WindowMsg::Show(WindowKind::Script)));
                     }

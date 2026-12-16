@@ -178,7 +178,7 @@ pub(super) fn phrases(ui: Ui) -> AnyView {
                             cx.dispatch_program_all(open_assets_settings());
                         })
                         .into_any();
-                        return crate::ui::empty_state::card_with_action_view(
+                        return crate::ui::kit::empty_card_with_action_view(
                             ui,
                             ti::QUOTE,
                             "empty-phrases",
@@ -198,7 +198,7 @@ pub(super) fn phrases(ui: Ui) -> AnyView {
                         .map(|(i, p)| phrase_card(ui, i, p))
                         .collect();
                     if cards.is_empty() {
-                        return crate::ui::empty_state::card(
+                        return crate::ui::kit::empty_card(
                             ui,
                             ti::SEARCH,
                             "wb-phrases-search-empty",
@@ -427,17 +427,19 @@ fn mode_status_capsule(ui: Ui, compact: bool) -> AnyView {
 /// Bottom action row inside the floating IM composer card: generous left/center
 /// status/reply slot, and right-aligned mode capsule, character button, and Send.
 pub(super) fn footer(ui: Ui) -> AnyView {
+    let editor = ui.editor_stage();
+    let chrome = ui.chrome_stage();
     dynamic(
-        move || (ui.locale.get(), ui.input.width.get() < COMPACT_MODE_BELOW),
+        move || (chrome.locale.get(), ui.input.width.get() < COMPACT_MODE_BELOW),
         move |(_, compact_mode)| {
             let compact_mode = *compact_mode;
-            let initial_mode = ui.settings.with_untracked(|s| s.general.input_mode);
+            let initial_mode = chrome.settings.with_untracked(|s| s.general.input_mode);
             let initial_send_key = if initial_mode == InputMode::Mirror {
                 "tb-send-mirror"
             } else {
                 "tb-send"
             };
-            let send_btn_raw = Button::new(ui.now_t(initial_send_key))
+            let send_btn_raw = Button::new(chrome.now_t(initial_send_key))
                 .icon(ti::SEND)
                 .kind(ButtonKind::Primary)
                 .size(ControlSize::Small);
@@ -445,14 +447,14 @@ pub(super) fn footer(ui: Ui) -> AnyView {
             let send_btn = widget(send_btn_raw)
                 .key("input-footer-send")
                 .bind(move |b: &mut Button| {
-                    b.disabled = !ui.composing.get() && ui.draft.with(|d| d.is_blank());
-                    let mode = ui.settings.with(|s| s.general.input_mode);
+                    b.disabled = !editor.composing.get() && editor.draft.with(|d| d.is_blank());
+                    let mode = chrome.settings.with(|s| s.general.input_mode);
                     let send_key = if mode == InputMode::Mirror {
                         "tb-send-mirror"
                     } else {
                         "tb-send"
                     };
-                    let label = ui.now_t(send_key);
+                    let label = chrome.now_t(send_key);
                     if b.label != label {
                         b.label = label;
                     }

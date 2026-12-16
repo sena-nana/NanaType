@@ -1,7 +1,7 @@
 use super::controls::{block, code_text, row, row_text, row_tip, section_with, shown_if};
 use crate::ui::kit::{self, Type, field, gap};
 use crate::{
-    msg::{Msg, StickerMsg},
+    msg::{Msg, SettingsMsg, StickerMsg},
     stickers::telegram::{Command, Phase},
     ui::Ui,
 };
@@ -253,7 +253,7 @@ pub(super) fn panel(ui: Ui) -> AnyView {
                                 String::new()
                             }
                         },
-                        |s, value| s.assets.telegram.api_id = value.parse().unwrap_or(0),
+                        |value| SettingsMsg::SetTelegramApiId(value.parse().unwrap_or(0)),
                     ),
                 ),
                 at(ui, Phase::Offline),
@@ -362,7 +362,7 @@ pub(super) fn advanced_section(ui: Ui) -> AnyView {
                 "socks5://127.0.0.1:7890".into(),
                 field::MD,
                 |s| s.assets.telegram.proxy.clone(),
-                |s, value| s.assets.telegram.proxy = value,
+                SettingsMsg::SetTelegramProxy,
             ),
         )],
     )

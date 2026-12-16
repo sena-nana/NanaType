@@ -22,13 +22,14 @@ pub(super) fn chat_panel(ui: Ui) -> AnyView {
                 chat_filter_chips(
                     ui,
                     |s| &s.integrations.chat.panel,
-                    |s| &mut s.integrations.chat.panel,
+                    crate::msg::ChatFilterTarget::Panel,
                 ),
             ),
             toggle_row!(
                 ui,
                 "int-chat-quote-display",
-                integrations.chat.quote_on_display
+                integrations.chat.quote_on_display,
+                SettingsMsg::SetChatQuoteOnDisplay
             ),
         ],
     )

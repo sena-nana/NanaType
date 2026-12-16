@@ -207,48 +207,76 @@ pub fn commands(root: PathBuf, context: RuntimeProgramContext<Msg>, state: Arc<M
             for file in files {
                 let v: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
                 let op = v["op"].as_str().unwrap();
-                let message = match op {
+                let messages: Vec<Msg> = match op {
                     "skin" => {
                         let id = v["id"].as_str().unwrap().to_owned();
-                        Msg::Edit(Box::new(move |s| s.skin.id = id))
+                        vec![Msg::Settings(nanatype::msg::SettingsMsg::SetSkin(id))]
                     }
-                    "send" => Msg::Core(Cmd::SendMarkup(v["text"].as_str().unwrap().to_owned())),
-                    "skip" => Msg::Core(Cmd::Skip),
-                    "clear" => Msg::Core(Cmd::ClearDisplay),
+                    "send" => vec![Msg::Core(Cmd::SendMarkup(
+                        v["text"].as_str().unwrap().to_owned(),
+                    ))],
+                    "skip" => vec![Msg::Core(Cmd::Skip)],
+                    "clear" => vec![Msg::Core(Cmd::ClearDisplay)],
                     "outputs" => {
                         let enabled = v["enabled"].as_bool().unwrap();
-                        Msg::Edit(Box::new(move |s| {
-                            s.output.display.enabled = enabled;
-                            s.output.history.enabled = enabled;
-                        }))
+                        vec![
+                            Msg::Settings(nanatype::msg::SettingsMsg::SetOutputEnabled {
+                                target: nanatype::windows::OverlayId::Display,
+                                enabled,
+                            }),
+                            Msg::Settings(nanatype::msg::SettingsMsg::SetOutputEnabled {
+                                target: nanatype::windows::OverlayId::History,
+                                enabled,
+                            }),
+                        ]
                     }
                     "visible" => {
                         let visible = v["visible"].as_bool().unwrap();
-                        Msg::Edit(Box::new(move |s| {
-                            s.overlays.display.visible = visible;
-                            s.overlays.history.visible = visible;
-                        }))
+                        vec![
+                            Msg::Settings(nanatype::msg::SettingsMsg::SetOverlayVisible {
+                                target: nanatype::windows::OverlayId::Display,
+                                visible,
+                            }),
+                            Msg::Settings(nanatype::msg::SettingsMsg::SetOverlayVisible {
+                                target: nanatype::windows::OverlayId::History,
+                                visible,
+                            }),
+                        ]
                     }
                     "all_visible" => {
                         let visible = v["visible"].as_bool().unwrap();
-                        Msg::Edit(Box::new(move |s| {
-                            s.overlays.input.visible = visible;
-                            s.overlays.display.visible = visible;
-                            s.overlays.history.visible = visible;
-                        }))
+                        vec![
+                            Msg::Settings(nanatype::msg::SettingsMsg::SetInputVisible(visible)),
+                            Msg::Settings(nanatype::msg::SettingsMsg::SetOverlayVisible {
+                                target: nanatype::windows::OverlayId::Display,
+                                visible,
+                            }),
+                            Msg::Settings(nanatype::msg::SettingsMsg::SetOverlayVisible {
+                                target: nanatype::windows::OverlayId::History,
+                                visible,
+                            }),
+                        ]
                     }
                     "motion" => {
                         let enabled = v["enabled"].as_bool().unwrap();
-                        Msg::Edit(Box::new(move |s| s.skin.advanced_effects = enabled))
+                        vec![Msg::Settings(
+                            nanatype::msg::SettingsMsg::SetSkinAdvancedEffects(enabled),
+                        )]
                     }
                     "size" => {
                         let width = v["width"].as_u64().unwrap() as u32;
-                        Msg::Edit(Box::new(move |s| {
-                            s.output.display.size = Some([width, 320]);
-                            s.output.history.size = Some([width, 360]);
-                        }))
+                        vec![
+                            Msg::Settings(nanatype::msg::SettingsMsg::SetOutputSize {
+                                target: nanatype::windows::OverlayId::Display,
+                                size: Some([width, 320]),
+                            }),
+                            Msg::Settings(nanatype::msg::SettingsMsg::SetOutputSize {
+                                target: nanatype::windows::OverlayId::History,
+                                size: Some([width, 360]),
+                            }),
+                        ]
                     }
-                    "quit" => Msg::Quit,
+                    "quit" => vec![Msg::Quit],
                     _ => panic!("unknown probe command"),
                 };
                 {
@@ -256,7 +284,9 @@ pub fn commands(root: PathBuf, context: RuntimeProgramContext<Msg>, state: Arc<M
                     let ms = s.start.elapsed().as_millis();
                     s.actions.push(json!({"ms":ms,"command":v}));
                 }
-                context.dispatch(message);
+                for message in messages {
+                    context.dispatch(message);
+                }
                 std::fs::rename(&file, file.with_extension("done")).unwrap();
             }
             std::thread::sleep(Duration::from_millis(20));

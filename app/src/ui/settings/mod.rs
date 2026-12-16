@@ -1,6 +1,6 @@
 //! The settings window: a sidebar of pages and a scrolling page body.
 //! Every control reads the settings signal and writes back through
-//! [`Msg::Edit`], so the program stays the only owner of state.
+//! [`SettingsMsg`], so the program stays the only owner of state.
 
 pub(crate) mod controls;
 mod pages;
@@ -22,7 +22,7 @@ use nana_ui_core::ControlSize;
 use nana_ui_core::{LengthSpec, SemanticColorRole};
 
 use super::Ui;
-use crate::msg::{Msg, WindowMsg};
+use crate::msg::{Msg, SettingsMsg, WindowMsg};
 use crate::ui::kit::{PAGE_HEADER_H, PAGE_MAX_W, SIDEBAR_W, Type, gap, icon, inset};
 
 /// The panel and settings page use the same persisted style control.
@@ -42,11 +42,11 @@ pub(crate) fn chat_panel_style(ui: Ui) -> AnyView {
             ChatPanelStyle::Compact => "compact".into(),
             ChatPanelStyle::History => "history".into(),
         },
-        |s, v| {
-            s.integrations.chat.panel_style = match v {
+        |v| {
+            SettingsMsg::SetChatPanelStyle(match v {
                 "history" => ChatPanelStyle::History,
                 _ => ChatPanelStyle::Compact,
-            }
+            })
         },
     )
 }
@@ -271,13 +271,11 @@ fn theme_toggle(ui: Ui) -> AnyView {
     })
     .on_cx(move |_, _: &Activate, cx| {
         let dark = ui.chrome_dark.get_untracked();
-        cx.dispatch_program_all(controls::edit(move |s| {
-            s.accessibility.chrome = if dark {
-                nanatype_settings::ChromeMode::Light
-            } else {
-                nanatype_settings::ChromeMode::Dark
-            };
-        }));
+        cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetChromeMode(if dark {
+            nanatype_settings::ChromeMode::Light
+        } else {
+            nanatype_settings::ChromeMode::Dark
+        })));
     })
     .into_any()
 }

@@ -66,7 +66,7 @@ fn heavy_plugin_views_render_within_frame_budget() {
     let skin = registry.load("nanatype.halo").unwrap().skin;
     let root = Ui::new(Arc::new(Default::default()), skin, Locale::ZhCn);
     let first = vm.take_initial_dispatch().unwrap().update;
-    first.validate().unwrap();
+    assert!(!first.canvases.is_empty());
     apply_update(root, "example.heavy", first);
     let template = Arc::new(compiled.spec);
     let input = SceneInput {
@@ -84,14 +84,16 @@ fn heavy_plugin_views_render_within_frame_budget() {
         is_vertical: signal(false),
         dialogue_source: nanatype::ui::dialogue::Source::Display,
         script_package: Some("example.heavy".into()),
+        force_universal: false,
     };
     let mut session = common::session()
         .themed(false)
         .mount(340, 1400, move || render_scene(input.clone()));
     session.set_clear(Some([0.; 4]));
     let _ = session.screenshot_rgba().unwrap();
-    let (mut changed, mut idle, mut validate) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut changed, mut idle, mut dispatch) = (Vec::new(), Vec::new(), Vec::new());
     for _ in 0..60 {
+        let started = Instant::now();
         let update = vm
             .event(&HostEvent::LineStart {
                 id: 1,
@@ -100,9 +102,8 @@ fn heavy_plugin_views_render_within_frame_budget() {
                 speaker: String::new(),
             })
             .unwrap();
-        let started = Instant::now();
-        update.validate().unwrap();
-        validate.push(started.elapsed().as_secs_f64() * 1000.);
+        dispatch.push(started.elapsed().as_secs_f64() * 1000.);
+        assert!(!update.canvases.is_empty());
         let started = Instant::now();
         apply_update(root, "example.heavy", update);
         let _ = session.screenshot_rgba().unwrap();
@@ -117,8 +118,8 @@ fn heavy_plugin_views_render_within_frame_budget() {
             "measure": "heavy_plugin_view",
             "draw_commands": 2047,
             "text_nodes": 60,
-            "host_validate_p50_ms": ms(&mut validate, 0.5),
-            "host_validate_max_ms": ms(&mut validate, 1.0),
+            "host_dispatch_p50_ms": ms(&mut dispatch, 0.5),
+            "host_dispatch_max_ms": ms(&mut dispatch, 1.0),
             "changed_frame_p50_ms": ms(&mut changed, 0.5),
             "changed_frame_p95_ms": ms(&mut changed, 0.95),
             "idle_frame_p50_ms": ms(&mut idle, 0.5),

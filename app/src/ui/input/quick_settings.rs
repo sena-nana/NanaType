@@ -9,7 +9,7 @@ use nanatype_core::Cmd;
 
 use super::Ui;
 use super::top_bar::overlay_card_shell_with_footer;
-use crate::msg::{Msg, WindowMsg};
+use crate::msg::{Msg, SettingsMsg, WindowMsg};
 use crate::ui::InputPopupPanel;
 use crate::ui::kit::{self, Type, gap, inset};
 use crate::ui::settings::controls;
@@ -50,26 +50,23 @@ pub(super) fn card(ui: Ui) -> AnyView {
         (0.25, 3.0, 0.05),
         "×",
         |s| f64::from(1.0 / s.playback.speed_scale.max(0.01)),
-        |s, v| s.playback.speed_scale = (1.0 / v.max(0.01)) as f32,
+        |v| SettingsMsg::SetPlaybackSpeedScale((1.0 / v.max(0.01)) as f32),
     );
-    let volume_slider = controls::percent(
-        ui,
-        |s| f64::from(s.sound.master),
-        |s, v| s.sound.master = v as f32,
-    );
+    let volume_slider =
+        controls::percent(ui, |s| f64::from(s.sound.master), SettingsMsg::SetSoundMaster);
     let keystroke_switch =
-        controls::switch(ui, |s| s.sound.keystroke, |s, v| s.sound.keystroke = v);
+        controls::switch(ui, |s| s.sound.keystroke, SettingsMsg::SetSoundKeystroke);
     let opacity_slider = controls::percent_range(
         ui,
         OPACITY_MIN_PCT,
         OPACITY_MAX_PCT,
         |s| f64::from(s.general.input_opacity),
-        |s, v| s.general.input_opacity = v as f32,
+        SettingsMsg::SetInputOpacity,
     );
     let edge_snap_switch = controls::switch(
         ui,
         |s| s.general.input_edge_snap,
-        |s, v| s.general.input_edge_snap = v,
+        SettingsMsg::SetInputEdgeSnap,
     );
 
     let main_card = kit::section_titled(

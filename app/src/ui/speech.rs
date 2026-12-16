@@ -29,12 +29,12 @@ pub(crate) fn mode(ui: Ui) -> AnyView {
                 "manual".into()
             }
         },
-        |s, v| {
-            s.speech.mode = if v == "auto" {
+        |v| {
+            crate::msg::SettingsMsg::SetSpeechMode(if v == "auto" {
                 SpeechMode::Auto
             } else {
                 SpeechMode::Manual
-            }
+            })
         },
     )
 }

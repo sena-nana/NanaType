@@ -27,16 +27,9 @@ fn provider_order_row(
             .accessible_name(ui.now_t(provider_label_key(provider))),
     )
     .on_cx(move |_, e: &ToggleChanged, cx| {
-        let on = e.checked;
-        cx.dispatch_program_all(edit(move |s| {
-            let list = &mut s.lyrics.providers;
-            if on {
-                if !list.contains(&provider) {
-                    list.push(provider);
-                }
-            } else {
-                list.retain(|p| *p != provider);
-            }
+        cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetLyricsProviderEnabled {
+            provider,
+            enabled: e.checked,
         }));
     });
 
@@ -45,12 +38,9 @@ fn provider_order_row(
         ui.now_t("lyrics-provider-move-up"),
         enabled && idx.is_some_and(|i| i > 0),
         move || {
-            edit(move |s| {
-                if let Some(pos) = s.lyrics.providers.iter().position(|p| *p == provider)
-                    && pos > 0
-                {
-                    s.lyrics.providers.swap(pos - 1, pos);
-                }
+            Msg::Settings(SettingsMsg::MoveLyricsProvider {
+                provider,
+                delta: -1,
             })
         },
     );
@@ -59,15 +49,7 @@ fn provider_order_row(
         ti::ARROW_DOWN,
         ui.now_t("lyrics-provider-move-down"),
         enabled && idx.is_some_and(|i| i + 1 < len),
-        move || {
-            edit(move |s| {
-                if let Some(pos) = s.lyrics.providers.iter().position(|p| *p == provider)
-                    && pos + 1 < s.lyrics.providers.len()
-                {
-                    s.lyrics.providers.swap(pos, pos + 1);
-                }
-            })
-        },
+        move || Msg::Settings(SettingsMsg::MoveLyricsProvider { provider, delta: 1 }),
     );
 
     let controls = widget(
@@ -151,7 +133,7 @@ fn local_dir_row(ui: Ui) -> Row {
         )
         .visible(move || ui.settings.with(|s| s.lyrics.local_dir.is_some()))
         .on_cx(|_, _: &Activate, cx| {
-            cx.dispatch_program_all(edit(|s| s.lyrics.local_dir = None));
+            cx.dispatch_program_all(Msg::Settings(SettingsMsg::SetLyricsLocalDir(None)));
         }),
     ))
     .into_any();
@@ -198,12 +180,9 @@ fn blocked_apps_rows(ui: Ui) -> Vec<Row> {
                                 ui.now_t("lyrics-blocked-remove"),
                                 true,
                                 move || {
-                                    let target = id_clone.clone();
-                                    edit(move |s| {
-                                        s.lyrics
-                                            .blocked_apps
-                                            .retain(|item| !item.eq_ignore_ascii_case(&target));
-                                    })
+                                    Msg::Settings(SettingsMsg::RemoveLyricsBlockedApp(
+                                        id_clone.clone(),
+                                    ))
                                 },
                             ),
                         ))
@@ -258,15 +237,9 @@ fn blocked_apps_rows(ui: Ui) -> Vec<Row> {
             let trimmed = draft.get_untracked().trim().to_owned();
             if !trimmed.is_empty() {
                 draft.set(String::new());
-                cx.dispatch_program_all(edit(move |s| {
-                    if !s
-                        .lyrics
-                        .blocked_apps
-                        .iter()
-                        .any(|a| a.eq_ignore_ascii_case(&trimmed))
-                    {
-                        s.lyrics.blocked_apps.push(trimmed);
-                    }
+                cx.dispatch_program_all(Msg::Settings(SettingsMsg::AddLyricsBlockedApp {
+                    app_id: trimmed,
+                    clear_pinned_if_match: false,
                 }));
             }
         }),
@@ -289,22 +262,9 @@ fn blocked_apps_rows(ui: Ui) -> Vec<Row> {
         })
         .on_cx(move |_, _: &Activate, cx| {
             if let Some(app_id) = ui.media.lyrics.with_untracked(|st| st.app_id.clone()) {
-                cx.dispatch_program_all(edit(move |s| {
-                    if !s
-                        .lyrics
-                        .blocked_apps
-                        .iter()
-                        .any(|b| b.eq_ignore_ascii_case(&app_id))
-                    {
-                        s.lyrics.blocked_apps.push(app_id.clone());
-                    }
-                    if s.lyrics
-                        .pinned_app
-                        .as_deref()
-                        .is_some_and(|p| p.eq_ignore_ascii_case(&app_id))
-                    {
-                        s.lyrics.pinned_app = None;
-                    }
+                cx.dispatch_program_all(Msg::Settings(SettingsMsg::AddLyricsBlockedApp {
+                    app_id,
+                    clear_pinned_if_match: true,
                 }));
             }
         }),
@@ -417,7 +377,10 @@ pub(super) fn lyrics(ui: Ui) -> AnyView {
                 switch(
                     ui,
                     |s| s.overlays.lyrics.visible,
-                    |s, v| s.overlays.lyrics.visible = v,
+                    |visible| SettingsMsg::SetOverlayVisible {
+                        target: crate::windows::OverlayId::Lyrics,
+                        visible,
+                    },
                 ),
             ),
             row(
@@ -427,7 +390,10 @@ pub(super) fn lyrics(ui: Ui) -> AnyView {
                 switch(
                     ui,
                     |s| s.output.lyrics.enabled,
-                    |s, v| s.output.lyrics.enabled = v,
+                    |enabled| SettingsMsg::SetOutputEnabled {
+                        target: crate::windows::OverlayId::Lyrics,
+                        enabled,
+                    },
                 ),
             ),
         ],
@@ -517,9 +483,12 @@ pub(super) fn lyrics(ui: Ui) -> AnyView {
                                 return;
                             }
                         }
-                        cx.dispatch_program_all(edit(move |s| {
-                            s.overlays.lyrics.skin = (!v.is_empty()).then(|| v.to_owned());
-                        }));
+                        cx.dispatch_program_all(Msg::Settings(
+                            SettingsMsg::SetOverlaySkinOverride {
+                                target: crate::windows::OverlayId::Lyrics,
+                                skin: (!v.is_empty()).then(|| v.to_owned()),
+                            },
+                        ));
                     }),
                 )
                 .into_any()
@@ -572,17 +541,11 @@ pub(super) fn lyrics(ui: Ui) -> AnyView {
                         display_mode_opts,
                         |s| match s.overlays.lyrics.template.as_deref() {
                             None | Some("") => "classic".to_owned(),
-                            Some("now_playing") => nanatype_theme::TEMPLATE_NOW_PLAYING.to_owned(),
-                            Some("lyrics") => nanatype_theme::TEMPLATE_LYRICS.to_owned(),
                             Some(id) => id.to_owned(),
                         },
-                        |s, v| {
-                            let template = (v != "classic").then(|| v.to_owned());
-                            if s.overlays.lyrics.template != template {
-                                s.overlays.lyrics.template = template;
-                                // Another template's params mean nothing here.
-                                s.overlays.lyrics.template_params.clear();
-                            }
+                        |v| SettingsMsg::SetOverlayTemplate {
+                            target: crate::windows::OverlayId::Lyrics,
+                            template: (v != "classic").then(|| v.to_owned()),
                         },
                     ),
                 ),
@@ -606,7 +569,10 @@ pub(super) fn lyrics(ui: Ui) -> AnyView {
                     switch(
                         ui,
                         |s| s.overlays.lyrics.force_universal_template,
-                        |s, v| s.overlays.lyrics.force_universal_template = v,
+                        |force| SettingsMsg::SetOverlayForceUniversal {
+                            target: crate::windows::OverlayId::Lyrics,
+                            force,
+                        },
                     ),
                 ),
                 None,
@@ -621,10 +587,10 @@ pub(super) fn lyrics(ui: Ui) -> AnyView {
                         ui,
                         single_line_opts,
                         |s| s.lyrics.single_line.key().to_owned(),
-                        |s, v| {
-                            if let Some(m) = LyricsSingleLineMode::from_key(v) {
-                                s.lyrics.single_line = m;
-                            }
+                        |v| {
+                            SettingsMsg::SetLyricsSingleLine(
+                                LyricsSingleLineMode::from_key(v).unwrap_or_default(),
+                            )
                         },
                     ),
                 ),
@@ -638,7 +604,7 @@ pub(super) fn lyrics(ui: Ui) -> AnyView {
                     switch(
                         ui,
                         |s| s.lyrics.show_nameplate,
-                        |s, v| s.lyrics.show_nameplate = v,
+                        SettingsMsg::SetLyricsShowNameplate,
                     ),
                 ),
                 None,
@@ -652,10 +618,10 @@ pub(super) fn lyrics(ui: Ui) -> AnyView {
                         ui,
                         secondary_opts,
                         |s| s.lyrics.secondary_line.key().to_owned(),
-                        |s, v| {
-                            if let Some(mode) = LyricsSecondaryLine::from_key(v) {
-                                s.lyrics.secondary_line = mode;
-                            }
+                        |v| {
+                            SettingsMsg::SetLyricsSecondaryLine(
+                                LyricsSecondaryLine::from_key(v).unwrap_or_default(),
+                            )
                         },
                     ),
                 ),
@@ -676,10 +642,10 @@ pub(super) fn lyrics(ui: Ui) -> AnyView {
                     ui,
                     reveal_opts,
                     |s| s.lyrics.reveal_mode.key().to_owned(),
-                    |s, v| {
-                        if let Some(mode) = LyricsRevealMode::from_key(v) {
-                            s.lyrics.reveal_mode = mode;
-                        }
+                    |v| {
+                        SettingsMsg::SetLyricsRevealMode(
+                            LyricsRevealMode::from_key(v).unwrap_or_default(),
+                        )
                     },
                 ),
             ),
@@ -692,7 +658,7 @@ pub(super) fn lyrics(ui: Ui) -> AnyView {
                     (0.0, 60.0),
                     "unit-seconds",
                     |s| f64::from(s.lyrics.pause_hide_secs),
-                    |s, v| s.lyrics.pause_hide_secs = v.round().clamp(0.0, 60.0) as u16,
+                    |v| SettingsMsg::SetLyricsPauseHideSecs(v.round().clamp(0.0, 60.0) as u16),
                 ),
             ),
             row(
@@ -703,10 +669,10 @@ pub(super) fn lyrics(ui: Ui) -> AnyView {
                     ui,
                     no_lyrics_opts,
                     |s| s.lyrics.no_lyrics.key().to_owned(),
-                    |s, v| {
-                        if let Some(b) = LyricsNoLyricsBehavior::from_key(v) {
-                            s.lyrics.no_lyrics = b;
-                        }
+                    |v| {
+                        SettingsMsg::SetLyricsNoLyrics(
+                            LyricsNoLyricsBehavior::from_key(v).unwrap_or_default(),
+                        )
                     },
                 ),
             ),
@@ -718,10 +684,10 @@ pub(super) fn lyrics(ui: Ui) -> AnyView {
                     ui,
                     interlude_opts,
                     |s| s.lyrics.interlude.key().to_owned(),
-                    |s, v| {
-                        if let Some(b) = LyricsInterludeBehavior::from_key(v) {
-                            s.lyrics.interlude = b;
-                        }
+                    |v| {
+                        SettingsMsg::SetLyricsInterlude(
+                            LyricsInterludeBehavior::from_key(v).unwrap_or_default(),
+                        )
                     },
                 ),
             ),
@@ -734,9 +700,10 @@ pub(super) fn lyrics(ui: Ui) -> AnyView {
                     (2.0, 30.0),
                     "unit-seconds",
                     |s| f64::from(s.lyrics.interlude_gap_ms) / 1000.0,
-                    |s, v| {
-                        s.lyrics.interlude_gap_ms =
-                            (v.round().clamp(2.0, 30.0) as u32).saturating_mul(1000);
+                    |v| {
+                        SettingsMsg::SetLyricsInterludeGapMs(
+                            (v.round().clamp(2.0, 30.0) as u32).saturating_mul(1000),
+                        )
                     },
                 ),
             ),
@@ -768,7 +735,7 @@ pub(super) fn lyrics(ui: Ui) -> AnyView {
             switch(
                 ui,
                 |s| s.lyrics.filter_browsers,
-                |s, v| s.lyrics.filter_browsers = v,
+                SettingsMsg::SetLyricsFilterBrowsers,
             ),
         ),
         row(
@@ -785,9 +752,9 @@ pub(super) fn lyrics(ui: Ui) -> AnyView {
                     })
                 },
                 |s| s.lyrics.pinned_app.clone().unwrap_or_default(),
-                |s, v| {
+                |v| {
                     let trimmed = v.trim();
-                    s.lyrics.pinned_app = (!trimmed.is_empty()).then(|| trimmed.to_owned());
+                    SettingsMsg::SetLyricsPinnedApp((!trimmed.is_empty()).then(|| trimmed.to_owned()))
                 },
             ),
         ),
