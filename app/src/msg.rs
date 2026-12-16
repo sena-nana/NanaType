@@ -258,7 +258,6 @@ pub enum SettingsMsg {
         index: usize,
         send: bool,
     },
-    SetTelegramApiId(i32),
     SetTelegramProxy(String),
 
     SetTextMatchAlert(bool),

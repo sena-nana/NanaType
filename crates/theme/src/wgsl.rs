@@ -315,32 +315,49 @@ fn spawn_validator_worker() -> Result<mpsc::Sender<ValidatorJob>, String> {
 
 /// Runs a naga pass on the single lazy reusable 32 MiB validator worker thread,
 /// isolating caller stacks and catching panics per shader.
-fn run_on_validator<T: Send + 'static>(
+fn run_on_validator_slot<T: Send + 'static>(
+    slot: &Mutex<Option<mpsc::Sender<ValidatorJob>>>,
     f: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
     let (reply_tx, reply_rx) = mpsc::sync_channel::<Result<T, String>>(1);
-    let make_job = |f: Box<dyn FnOnce() -> Result<T, String> + Send + 'static>| -> ValidatorJob {
-        Box::new(move || {
-            let res = catch_unwind(AssertUnwindSafe(f))
-                .unwrap_or_else(|_| Err("WGSL validator failed".into()));
-            let _ = reply_tx.send(res);
-        })
+    let job: ValidatorJob = Box::new(move || {
+        let res = catch_unwind(AssertUnwindSafe(f))
+            .unwrap_or_else(|_| Err("WGSL validator failed".into()));
+        let _ = reply_tx.send(res);
+    });
+
+    let tx = {
+        let mut guard = slot.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.is_none() {
+            *guard = Some(spawn_validator_worker()?);
+        }
+        guard.as_ref().expect("worker spawned").clone()
     };
 
-    let mut guard = VALIDATOR_TX.lock().unwrap_or_else(|e| e.into_inner());
-    if guard.is_none() {
-        *guard = Some(spawn_validator_worker()?);
-    }
-    let tx = guard.as_ref().expect("worker spawned").clone();
-    drop(guard);
-
-    if tx.send(make_job(Box::new(f))).is_err() {
-        // Worker died unexpectedly; respawn once.
-        return Err("WGSL validator failed".into());
+    if let Err(mpsc::SendError(job)) = tx.send(job) {
+        // Worker died unexpectedly; clear cached sender, respawn once, and retry.
+        let fresh_tx = {
+            let mut guard = slot.lock().unwrap_or_else(|e| e.into_inner());
+            *guard = None;
+            let fresh = spawn_validator_worker()?;
+            *guard = Some(fresh.clone());
+            fresh
+        };
+        if fresh_tx.send(job).is_err() {
+            let mut guard = slot.lock().unwrap_or_else(|e| e.into_inner());
+            *guard = None;
+            return Err("WGSL validator failed".into());
+        }
     }
     reply_rx
         .recv()
         .unwrap_or_else(|_| Err("WGSL validator failed".into()))
+}
+
+fn run_on_validator<T: Send + 'static>(
+    f: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    run_on_validator_slot(&VALIDATOR_TX, f)
 }
 
 /// Lexical pre-check of the author's source (comments are skipped). It only
@@ -1554,5 +1571,18 @@ mod tests {
         assert!(err.contains("validator failed"), "{err}");
         // Subsequent validation on the same reusable worker still succeeds.
         assert!(validate_shader(OK).is_ok());
+    }
+
+    #[test]
+    fn dead_validator_channel_clears_respawns_and_retries() {
+        let (dead_tx, dead_rx) = mpsc::channel();
+        drop(dead_rx);
+        let slot = Mutex::new(Some(dead_tx));
+
+        let out = run_on_validator_slot(&slot, || Ok(42)).unwrap();
+        assert_eq!(out, 42);
+        // The respawned worker remains live for subsequent calls.
+        let out2 = run_on_validator_slot(&slot, || Ok(99)).unwrap();
+        assert_eq!(out2, 99);
     }
 }

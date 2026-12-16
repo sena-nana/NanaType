@@ -39,7 +39,7 @@ use crate::locale_of;
 use nana_ui::{RuntimeProgramContext, RuntimeProgramUpdate};
 use nana_ui_core::{FileDialogKind, FileDialogRequest, FileFilter};
 use nana_ui_platform::host::WindowCommand;
-use nanatype_core::{Cmd, Core};
+use nanatype_core::Cmd;
 use nanatype_markup::serialize;
 use nanatype_model::{AssetRef, Document, Inline};
 use nanatype_settings::{GeometryStore, InputKeys, InputPresence, LoadNote, Settings};
@@ -191,7 +191,7 @@ impl App {
         let ui = startup::ui(ctx, &settings, &skin, locale, &geometry, system_dark);
 
         let workers = startup::Workers::start(&paths, &settings, post.clone());
-        let mut core = Core::from_settings(&settings, &skin);
+        let mut core = crate::core_bridge::core_from_settings(&settings, &skin);
         core.handle(
             Cmd::SetReducedMotion(settings.playback.reduced_motion),
             clock::now_ms(),
@@ -782,7 +782,7 @@ impl App {
             self.refresh_external_template_owners();
             self.apply_saved_sizes();
         }
-        if sections.contains(SettingsSections::CUSTOM_OVERLAYS) {
+        if sections.contains(SettingsSections::CUSTOM_OVERLAY_STRUCTURE) {
             self.sync_custom_overlay_skins();
             self.refresh_external_template_owners();
             self.apply_saved_sizes();
@@ -791,7 +791,7 @@ impl App {
         if sections.any(
             SettingsSections::SKIN_LOOK
                 | SettingsSections::SKIN_PROFILE
-                | SettingsSections::CUSTOM_OVERLAYS,
+                | SettingsSections::CUSTOM_OVERLAY_STRUCTURE,
         ) && self.integrations.plugins.has_running()
         {
             self.integrations
@@ -1549,26 +1549,44 @@ impl App {
         self.scene_tick();
     }
 
-    pub(crate) fn custom_overlay_template(
-        &self,
-        id: &str,
-    ) -> Option<nanatype_theme::TemplateSpec> {
+    pub(crate) fn custom_overlay_template(&self, id: &str) -> Option<nanatype_theme::TemplateSpec> {
         let cfg = self.settings.overlays.custom.iter().find(|c| c.id == id)?;
-        let eff_skin = self
-            .appearance
-            .overlay_skins
-            .get(id)
-            .map(|entry| entry.skin.as_ref())
-            .unwrap_or(&self.appearance.skin);
         self.ui.external_templates.with_untracked(|ext| {
-            crate::canvas::resolve_overlay_template(
-                &cfg.template,
-                eff_skin,
-                Some(ext),
-                cfg.overlay.force_universal_template,
+            Self::resolve_custom_overlay_template(
+                cfg,
+                &self.settings,
+                &self.appearance.skin,
+                &self.appearance.overlay_skins,
+                ext,
             )
-            .map(|r| r.spec.clone())
         })
+    }
+
+    fn resolve_custom_overlay_template(
+        cfg: &nanatype_settings::SceneOverlayConfig,
+        settings: &nanatype_settings::Settings,
+        active_skin: &nanatype_theme::Skin,
+        overlay_skins: &HashMap<String, appearance::PreparedOverlaySkin>,
+        external: &std::collections::BTreeMap<String, nanatype_theme::TemplateSpec>,
+    ) -> Option<nanatype_theme::TemplateSpec> {
+        let eff_skin = cfg
+            .overlay
+            .skin
+            .as_deref()
+            .map(str::trim)
+            .filter(|skin_id| !skin_id.is_empty())
+            .filter(|skin_id| !settings.disabled_packages.iter().any(|p| p == *skin_id))
+            .filter(|skin_id| *skin_id != settings.skin.id)
+            .and_then(|skin_id| overlay_skins.get(skin_id))
+            .map(|entry| entry.skin.as_ref())
+            .unwrap_or(active_skin);
+        crate::canvas::resolve_overlay_template(
+            &cfg.template,
+            eff_skin,
+            Some(external),
+            cfg.overlay.force_universal_template,
+        )
+        .map(|r| r.spec.clone())
     }
 
     pub(crate) fn custom_overlay_active(&self, id: &str) -> bool {
@@ -2485,7 +2503,7 @@ pub fn mutate_settings(
                     sections.insert(SettingsSections::OVERLAY_LOCKED_NEWLY);
                 }
                 if settings.overlays.custom != before_custom {
-                    sections.insert(SettingsSections::CUSTOM_OVERLAYS);
+                    sections.insert(SettingsSections::CUSTOM_OVERLAY_GEOMETRY);
                 }
                 true
             }
@@ -2530,7 +2548,7 @@ pub fn mutate_settings(
                         sections.insert(SettingsSections::OVERLAY_LOCKED_NEWLY);
                     }
                     if settings.overlays.custom != before_custom {
-                        sections.insert(SettingsSections::CUSTOM_OVERLAYS);
+                        sections.insert(SettingsSections::CUSTOM_OVERLAY_GEOMETRY);
                     }
                     true
                 }
@@ -2583,7 +2601,7 @@ pub fn mutate_settings(
             match target {
                 crate::windows::OverlayId::Lyrics => sections.insert(SettingsSections::OUTPUT),
                 crate::windows::OverlayId::Custom(_) => {
-                    sections.insert(SettingsSections::CUSTOM_OVERLAYS)
+                    sections.insert(SettingsSections::CUSTOM_OVERLAY_GEOMETRY)
                 }
                 _ => {}
             }
@@ -2595,9 +2613,6 @@ pub fn mutate_settings(
             };
             o.vertical_text = !o.vertical_text;
             settings.sanitize();
-            if matches!(target, crate::windows::OverlayId::Custom(_)) {
-                sections.insert(SettingsSections::CUSTOM_OVERLAYS);
-            }
             true
         }
         SettingsMsg::SetOverlayVerticalText { target, vertical } => {
@@ -2609,9 +2624,6 @@ pub fn mutate_settings(
             }
             o.vertical_text = vertical;
             settings.sanitize();
-            if matches!(target, crate::windows::OverlayId::Custom(_)) {
-                sections.insert(SettingsSections::CUSTOM_OVERLAYS);
-            }
             true
         }
         SettingsMsg::SetOverlayVerticalNameSide { target, side } => {
@@ -2623,9 +2635,6 @@ pub fn mutate_settings(
             }
             o.vertical_name_side = side;
             settings.sanitize();
-            if matches!(target, crate::windows::OverlayId::Custom(_)) {
-                sections.insert(SettingsSections::CUSTOM_OVERLAYS);
-            }
             true
         }
         SettingsMsg::ToggleOverlayOnTop(target) => {
@@ -2635,7 +2644,7 @@ pub fn mutate_settings(
             o.always_on_top = !o.always_on_top;
             settings.sanitize();
             if matches!(target, crate::windows::OverlayId::Custom(_)) {
-                sections.insert(SettingsSections::CUSTOM_OVERLAYS);
+                sections.insert(SettingsSections::CUSTOM_OVERLAY_GEOMETRY);
             }
             true
         }
@@ -2649,7 +2658,7 @@ pub fn mutate_settings(
             o.always_on_top = on_top;
             settings.sanitize();
             if matches!(target, crate::windows::OverlayId::Custom(_)) {
-                sections.insert(SettingsSections::CUSTOM_OVERLAYS);
+                sections.insert(SettingsSections::CUSTOM_OVERLAY_GEOMETRY);
             }
             true
         }
@@ -2667,7 +2676,7 @@ pub fn mutate_settings(
                 sections.insert(SettingsSections::OVERLAY_LOCKED_NEWLY);
             }
             if matches!(target, crate::windows::OverlayId::Custom(_)) {
-                sections.insert(SettingsSections::CUSTOM_OVERLAYS);
+                sections.insert(SettingsSections::CUSTOM_OVERLAY_GEOMETRY);
             }
             true
         }
@@ -2681,7 +2690,7 @@ pub fn mutate_settings(
             o.force_universal_template = force;
             settings.sanitize();
             if matches!(target, crate::windows::OverlayId::Custom(_)) {
-                sections.insert(SettingsSections::CUSTOM_OVERLAYS);
+                sections.insert(SettingsSections::CUSTOM_OVERLAY_STRUCTURE);
             }
             true
         }
@@ -2694,9 +2703,6 @@ pub fn mutate_settings(
             }
             o.background = background;
             settings.sanitize();
-            if matches!(target, crate::windows::OverlayId::Custom(_)) {
-                sections.insert(SettingsSections::CUSTOM_OVERLAYS);
-            }
             true
         }
         SettingsMsg::SetOverlayChromaColor { target, color } => {
@@ -2709,12 +2715,23 @@ pub fn mutate_settings(
             }
             o.background = next;
             settings.sanitize();
-            if matches!(target, crate::windows::OverlayId::Custom(_)) {
-                sections.insert(SettingsSections::CUSTOM_OVERLAYS);
-            }
             true
         }
         SettingsMsg::SetOverlaySkin { target, skin_id } => match &target {
+            crate::windows::OverlayId::Lyrics => {
+                if settings.overlays.lyrics.skin.as_deref() == Some(skin_id.as_str()) {
+                    return None;
+                }
+                let before = settings.overlays.lyrics.skin.clone();
+                settings.overlays.lyrics.skin = Some(skin_id);
+                settings.sanitize();
+                if settings.overlays.lyrics.skin == before {
+                    false
+                } else {
+                    sections.insert(SettingsSections::LYRICS_SKIN);
+                    true
+                }
+            }
             crate::windows::OverlayId::Custom(cid) => {
                 let Some(cfg) = settings.overlays.custom.iter_mut().find(|c| c.id == *cid) else {
                     return None;
@@ -2724,7 +2741,7 @@ pub fn mutate_settings(
                 }
                 cfg.overlay.skin = Some(skin_id);
                 settings.sanitize();
-                sections.insert(SettingsSections::CUSTOM_OVERLAYS);
+                sections.insert(SettingsSections::CUSTOM_OVERLAY_STRUCTURE);
                 true
             }
             _ => {
@@ -2767,7 +2784,7 @@ pub fn mutate_settings(
                 }
                 cfg.overlay.skin = skin;
                 settings.sanitize();
-                sections.insert(SettingsSections::CUSTOM_OVERLAYS);
+                sections.insert(SettingsSections::CUSTOM_OVERLAY_STRUCTURE);
                 true
             }
             _ => false,
@@ -2798,8 +2815,9 @@ pub fn mutate_settings(
                     return None;
                 }
                 cfg.template = template;
+                cfg.overlay.template_params.clear();
                 settings.sanitize();
-                sections.insert(SettingsSections::CUSTOM_OVERLAYS);
+                sections.insert(SettingsSections::CUSTOM_OVERLAY_STRUCTURE);
                 true
             }
             _ => false,
@@ -2814,7 +2832,7 @@ pub fn mutate_settings(
             o.template_params = params;
             settings.sanitize();
             if matches!(target, crate::windows::OverlayId::Custom(_)) {
-                sections.insert(SettingsSections::CUSTOM_OVERLAYS);
+                sections.insert(SettingsSections::CUSTOM_OVERLAY_STRUCTURE);
             }
             true
         }
@@ -2832,7 +2850,7 @@ pub fn mutate_settings(
                 false
             } else {
                 if matches!(target, crate::windows::OverlayId::Custom(_)) {
-                    sections.insert(SettingsSections::CUSTOM_OVERLAYS);
+                    sections.insert(SettingsSections::CUSTOM_OVERLAY_GEOMETRY);
                 }
                 true
             }
@@ -2896,7 +2914,7 @@ pub fn mutate_settings(
                 false
             } else {
                 sections.insert(
-                    SettingsSections::CUSTOM_OVERLAYS
+                    SettingsSections::CUSTOM_OVERLAY_STRUCTURE
                         | SettingsSections::OUTPUT
                         | SettingsSections::OBS,
                 );
@@ -2912,7 +2930,7 @@ pub fn mutate_settings(
                 false
             } else {
                 sections.insert(
-                    SettingsSections::CUSTOM_OVERLAYS
+                    SettingsSections::CUSTOM_OVERLAY_STRUCTURE
                         | SettingsSections::OUTPUT
                         | SettingsSections::OBS,
                 );
@@ -3571,12 +3589,6 @@ pub fn mutate_settings(
                 sections.insert(SettingsSections::HOTKEYS);
                 true
             }
-        }
-        SettingsMsg::SetTelegramApiId(api_id) => {
-            let before = settings.assets.telegram.api_id;
-            settings.assets.telegram.api_id = api_id;
-            settings.sanitize();
-            settings.assets.telegram.api_id != before
         }
         SettingsMsg::SetTelegramProxy(proxy) => {
             let before = settings.assets.telegram.proxy.clone();
@@ -4849,8 +4861,23 @@ mod tests {
                 skin_id: "nanatype.night".into(),
             },
             SettingsMsg::SetOverlaySkin {
+                target: OverlayId::Lyrics,
+                skin_id: "nanatype.night".into(),
+            },
+            SettingsMsg::SetOverlaySkin {
                 target: OverlayId::Custom("scene-1".into()),
                 skin_id: "nanatype.night".into(),
+            },
+            SettingsMsg::SetOverlayLock {
+                target: OverlayId::Custom("scene-1".into()),
+                lock: Lock::Locked,
+            },
+            SettingsMsg::SetOverlayTemplateParams {
+                target: OverlayId::Custom("scene-1".into()),
+                params: std::collections::BTreeMap::from([(
+                    "accent".into(),
+                    nanatype_model::ParamValue::Bool(true),
+                )]),
             },
             SettingsMsg::SetOverlaySize {
                 target: OverlayId::Display,
@@ -4910,6 +4937,10 @@ mod tests {
                 target: OverlayId::Display,
                 side: nanatype_settings::NameSide::Left,
             },
+            SettingsMsg::SetOverlayVerticalNameSide {
+                target: OverlayId::Custom("scene-1".into()),
+                side: nanatype_settings::NameSide::Left,
+            },
             SettingsMsg::SetOverlayOnTop {
                 target: OverlayId::Custom("scene-1".into()),
                 on_top: false,
@@ -4926,6 +4957,10 @@ mod tests {
             },
             SettingsMsg::SetOverlayChromaColor {
                 target: OverlayId::Display,
+                color: nanatype_model::Rgba8::rgb(0, 0, 255),
+            },
+            SettingsMsg::SetOverlayChromaColor {
+                target: OverlayId::Custom("scene-1".into()),
                 color: nanatype_model::Rgba8::rgb(0, 0, 255),
             },
             SettingsMsg::SetOverlaySkinOverride {
@@ -5016,7 +5051,6 @@ mod tests {
             SettingsMsg::SetSoundPreventOverlap(!base.sound.prevent_overlap),
             SettingsMsg::SetStickerScale(1.5),
             SettingsMsg::AddQuickPhrase,
-            SettingsMsg::SetTelegramApiId(12345),
             SettingsMsg::SetTelegramProxy("socks5://127.0.0.1:7890".into()),
             SettingsMsg::SetTextMatchAlert(!base.text_match.alert),
             SettingsMsg::SetTextMatchSkipSymbols(!base.text_match.skip_symbols),
@@ -5169,7 +5203,8 @@ mod tests {
 
         let sections = mutate_settings(&mut settings, SettingsMsg::SetOverlaysLockAll(true))
             .expect("partial lock must still lock remaining overlays");
-        assert!(sections.contains(SettingsSections::CUSTOM_OVERLAYS));
+        assert!(sections.contains(SettingsSections::CUSTOM_OVERLAY_GEOMETRY));
+        assert!(!sections.contains(SettingsSections::CUSTOM_OVERLAY_STRUCTURE));
         assert_eq!(settings.overlays.display.lock, nanatype_settings::Lock::Locked);
         assert_eq!(settings.overlays.history.lock, nanatype_settings::Lock::Locked);
         assert_eq!(settings.overlays.danmaku.lock, nanatype_settings::Lock::Locked);
@@ -5192,7 +5227,8 @@ mod tests {
 
         let unlocked = mutate_settings(&mut settings, SettingsMsg::SetOverlaysLockAll(false))
             .expect("unlock all must unlock every overlay");
-        assert!(unlocked.contains(SettingsSections::CUSTOM_OVERLAYS));
+        assert!(unlocked.contains(SettingsSections::CUSTOM_OVERLAY_GEOMETRY));
+        assert!(!unlocked.contains(SettingsSections::CUSTOM_OVERLAY_STRUCTURE));
         assert!(!settings.overlays.any_locked());
     }
 
@@ -5265,5 +5301,193 @@ mod tests {
             )),
             "expected SetBounds for built-in Display overlay, got: {cmds:?}"
         );
+    }
+
+    #[test]
+    fn custom_overlay_resize_and_lock_emit_geometry_only() {
+        let mut settings = Settings::default();
+        let cid = settings
+            .overlays
+            .add_custom(nanatype_theme::TEMPLATE_NOW_PLAYING)
+            .unwrap();
+        // Pre-lock display so locking the custom overlay does not also set OVERLAY_LOCKED_NEWLY.
+        settings.overlays.display.lock = Lock::Locked;
+
+        let resize_sections = mutate_settings(
+            &mut settings,
+            SettingsMsg::SetOverlaySize {
+                target: OverlayId::Custom(cid.clone()),
+                size: Some([512.0, 192.0]),
+            },
+        )
+        .expect("resize must mutate");
+        assert_eq!(resize_sections, SettingsSections::CUSTOM_OVERLAY_GEOMETRY);
+
+        let lock_sections = mutate_settings(
+            &mut settings,
+            SettingsMsg::SetOverlayLock {
+                target: OverlayId::Custom(cid.clone()),
+                lock: Lock::Locked,
+            },
+        )
+        .expect("lock must mutate");
+        assert_eq!(lock_sections, SettingsSections::CUSTOM_OVERLAY_GEOMETRY);
+
+        let vis_sections = mutate_settings(
+            &mut settings,
+            SettingsMsg::SetOverlayVisible {
+                target: OverlayId::Custom(cid.clone()),
+                visible: false,
+            },
+        )
+        .expect("visibility toggle must mutate");
+        assert_eq!(vis_sections, SettingsSections::CUSTOM_OVERLAY_GEOMETRY);
+
+        let top_sections = mutate_settings(
+            &mut settings,
+            SettingsMsg::SetOverlayOnTop {
+                target: OverlayId::Custom(cid),
+                on_top: false,
+            },
+        )
+        .expect("always_on_top must mutate");
+        assert_eq!(top_sections, SettingsSections::CUSTOM_OVERLAY_GEOMETRY);
+    }
+
+    #[test]
+    fn custom_overlay_template_looks_up_skin_package_id_not_overlay_id() {
+        use std::collections::{BTreeMap, HashMap};
+        use std::sync::Arc;
+
+        let mut settings = Settings::default();
+        let cid = settings
+            .overlays
+            .add_custom(nanatype_theme::TEMPLATE_NOW_PLAYING)
+            .unwrap();
+        settings.overlays.custom[0].overlay.skin = Some("skin.override".into());
+
+        let mut main_skin = nanatype_theme::Skin::default();
+        main_skin.meta.id = settings.skin.id.clone();
+
+        let mut override_skin = nanatype_theme::Skin::default();
+        override_skin.meta.id = "skin.override".into();
+        let custom_spec = nanatype_theme::TemplateSpec {
+            id: "override.now_playing".into(),
+            overrides: Some(nanatype_theme::TEMPLATE_NOW_PLAYING.into()),
+            default_size: [777.0, 222.0],
+            ..Default::default()
+        };
+        override_skin
+            .templates
+            .insert("override.now_playing".into(), custom_spec);
+
+        let mut bogus_by_overlay_id = nanatype_theme::Skin::default();
+        let bogus_spec = nanatype_theme::TemplateSpec {
+            id: "bogus.now_playing".into(),
+            overrides: Some(nanatype_theme::TEMPLATE_NOW_PLAYING.into()),
+            default_size: [999.0, 111.0],
+            ..Default::default()
+        };
+        bogus_by_overlay_id
+            .templates
+            .insert("bogus.now_playing".into(), bogus_spec);
+
+        let mut overlay_skins = HashMap::new();
+        overlay_skins.insert(
+            "skin.override".into(),
+            super::appearance::PreparedOverlaySkin {
+                skin: Arc::new(override_skin),
+                urls: Arc::new(HashMap::new()),
+                default_overflow: nanatype_model::Overflow::Scroll,
+                _fonts: nana_ui::HostFontScope::new(),
+            },
+        );
+        overlay_skins.insert(
+            cid.clone(),
+            super::appearance::PreparedOverlaySkin {
+                skin: Arc::new(bogus_by_overlay_id),
+                urls: Arc::new(HashMap::new()),
+                default_overflow: nanatype_model::Overflow::Scroll,
+                _fonts: nana_ui::HostFontScope::new(),
+            },
+        );
+
+        let ext = BTreeMap::new();
+        let resolved = App::resolve_custom_overlay_template(
+            &settings.overlays.custom[0],
+            &settings,
+            &main_skin,
+            &overlay_skins,
+            &ext,
+        )
+        .expect("template resolves");
+        assert_eq!(resolved.id, "override.now_playing");
+        assert_eq!(resolved.default_size, [777.0, 222.0]);
+
+        // Clearing the skin override falls back to main_skin even if `overlay_skins` contains `cid`.
+        settings.overlays.custom[0].overlay.skin = None;
+        let fallback = App::resolve_custom_overlay_template(
+            &settings.overlays.custom[0],
+            &settings,
+            &main_skin,
+            &overlay_skins,
+            &ext,
+        )
+        .expect("fallback template resolves");
+        assert_eq!(fallback.id, nanatype_theme::TEMPLATE_NOW_PLAYING);
+    }
+
+    #[test]
+    fn set_overlay_skin_for_lyrics_updates_override_without_changing_global_skin() {
+        let mut settings = Settings::default();
+        let global_before = settings.skin.id.clone();
+        let sections = mutate_settings(
+            &mut settings,
+            SettingsMsg::SetOverlaySkin {
+                target: OverlayId::Lyrics,
+                skin_id: "nanatype.night".into(),
+            },
+        )
+        .expect("lyrics skin override must mutate");
+        assert_eq!(settings.skin.id, global_before);
+        assert_eq!(
+            settings.overlays.lyrics.skin.as_deref(),
+            Some("nanatype.night")
+        );
+        assert!(sections.contains(SettingsSections::LYRICS_SKIN));
+        assert!(!sections.contains(SettingsSections::SKIN));
+    }
+
+    #[test]
+    fn set_overlay_template_for_custom_clears_stale_template_params() {
+        let mut settings = Settings::default();
+        let cid = settings
+            .overlays
+            .add_custom(nanatype_theme::TEMPLATE_NOW_PLAYING)
+            .unwrap();
+        settings.overlays.custom[0]
+            .overlay
+            .template_params
+            .insert("old_param".into(), nanatype_model::ParamValue::Bool(true));
+
+        let sections = mutate_settings(
+            &mut settings,
+            SettingsMsg::SetOverlayTemplate {
+                target: OverlayId::Custom(cid),
+                template: Some(nanatype_theme::TEMPLATE_CLOCK.into()),
+            },
+        )
+        .expect("custom template change must mutate");
+        assert_eq!(
+            settings.overlays.custom[0].template,
+            nanatype_theme::TEMPLATE_CLOCK
+        );
+        assert!(
+            settings.overlays.custom[0]
+                .overlay
+                .template_params
+                .is_empty()
+        );
+        assert_eq!(sections, SettingsSections::CUSTOM_OVERLAY_STRUCTURE);
     }
 }

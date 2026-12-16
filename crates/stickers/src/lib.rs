@@ -4,7 +4,6 @@ pub mod definition;
 pub mod diag;
 mod formats;
 mod literal;
-#[cfg(feature = "telegram")]
 pub mod telegram;
 pub mod util;
 

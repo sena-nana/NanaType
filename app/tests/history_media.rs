@@ -13,7 +13,7 @@ use std::sync::Arc;
 use nana_ui::runtime::view::IntoView;
 use nanatype::i18n::Locale;
 use nanatype::ui::Ui;
-use nanatype_core::{Cmd, Core};
+use nanatype_core::Cmd;
 use nanatype_settings::Settings;
 
 fn pixels_matching(image: &[u8], color: [u8; 3]) -> usize {
@@ -57,7 +57,7 @@ fn history_renders_yen_emoji_and_inline_picture() {
     // Keep the text in a saturated colour so a missing fallback glyph cannot
     // be mistaken for a successful render merely because the row is present.
     let markup = "[color=#d00050]¥100 😀[/color] [img=blob:history-red alt=red]";
-    let mut core = Core::from_settings(&settings, &skin);
+    let mut core = nanatype::core_bridge::core_from_settings(&settings, &skin);
     core.handle(Cmd::SendMarkup(markup.into()), 0);
     core.handle(Cmd::Skip, 1);
     assert_eq!(core.history().len(), 1, "the line should enter history");

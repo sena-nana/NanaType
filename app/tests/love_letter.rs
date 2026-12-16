@@ -3,7 +3,7 @@ mod common;
 use nana_ui_devtools::agent::AgentSession;
 use nanatype::i18n::Locale;
 use nanatype::ui::{Ui, dialogue, pipeline, sweep};
-use nanatype_core::{Cmd, Core};
+use nanatype_core::Cmd;
 use nanatype_settings::Settings;
 use std::sync::Arc;
 
@@ -51,7 +51,7 @@ fn love_letter_retains_font_geometry_writes_overlapping_strokes_and_dissolves_to
         settings.playback.typing = typing;
         let ui = Ui::new(Arc::new(settings.clone()), skin.clone(), Locale::ZhCn);
         ui.reduced_motion.set(reduced);
-        let mut core = Core::from_settings(&settings, &skin);
+        let mut core = nanatype::core_bridge::core_from_settings(&settings, &skin);
         let base = 100_000;
         core.handle(Cmd::SendMarkup("[speed=90ms]情书写给你，喜欢你的心，永远温柔。\n[b]想念[/b] Love ♡ [color=#A96077]喜欢[/color] 龘🙂[/speed]".into()),base);
         ui.display.set(Arc::new(core.display().clone()));

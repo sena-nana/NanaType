@@ -69,7 +69,7 @@ fn setup(
     }
     edit(&mut s);
     let ui = scene.ui;
-    let core = Core::from_settings(&s, &scene.skin);
+    let core = nanatype::core_bridge::core_from_settings(&s, &scene.skin);
     ui.settings.set(Arc::new(s));
     ui.history.set(Arc::new(Vec::new()));
     ui.display.set(Arc::new(core.display().clone()));
@@ -491,7 +491,8 @@ fn backdrops(registry: &SkinRegistry, out: &Path, work: &Path, locale: Locale) {
         let mut skin = scene.ui.skin.get_untracked();
         Arc::make_mut(&mut skin).dialogue.region = [960.0, 540.0];
         scene.ui.skin.set(skin.clone());
-        let core = Core::from_settings(&scene.ui.settings.get_untracked(), &skin);
+        let core =
+            nanatype::core_bridge::core_from_settings(&scene.ui.settings.get_untracked(), &skin);
         let short: &'static str =
             Box::leak(format!("bg-{}", id.trim_start_matches("nanatype.")).into());
         let mut rig = Rig::new("backdrop", out, scene.ui, core, scene.theme.clone());
@@ -576,33 +577,21 @@ fn complete(scene: Scene, core: Core, out: &Path, l: &Lines) {
     });
 }
 
-/// Telegram sticker search in the settings: a query, the packs found, one downloading.
+/// Telegram sticker import in the settings: pasting a pack link and downloading.
 fn telegram(scene: Scene, core: Core, out: &Path, l: &Lines) {
-    use nanatype::stickers::telegram::{Pack, Phase, State};
+    use nanatype::stickers::telegram::State;
     let ui = scene.ui;
     ui.settings_ui.page.set(settings::Page::AssetsVoice);
     ui.settings_ui.subtab.set(0);
-    let (query, packs) = l.telegram;
-    let state = |busy: bool, results: bool, progress: Option<(usize, usize)>| State {
-        phase: Phase::Ready,
+    let (_, packs) = l.telegram;
+    let pack_url = format!("https://t.me/addstickers/{}", packs[0].0);
+    let state = |busy: bool, progress: Option<(usize, usize)>| State {
+        token_saved: true,
         busy,
-        results: if results {
-            packs
-                .iter()
-                .map(|(name, title, count)| Pack {
-                    name: (*name).into(),
-                    title: (*title).into(),
-                    count: *count,
-                })
-                .collect()
-        } else {
-            Vec::new()
-        },
-        searched: results,
         progress,
         error: None,
     };
-    ui.media.telegram.set(Arc::new(state(false, false, None)));
+    ui.media.telegram.set(Arc::new(state(false, None)));
     let mut rig = Rig::new("telegram", out, ui, core, scene.theme.clone());
     // The assets page down to the Telegram panel, at 2x: the trailer crops to the panel.
     let page = rig.mount("settings", (920, 680), 2.0, false, move || {
@@ -612,16 +601,8 @@ fn telegram(scene: Scene, core: Core, out: &Path, l: &Lines) {
     rig.run(100, |r, f| {
         match f {
             6 => {
-                r.event(f, "type", "telegram-query");
-                r.type_into(page, "telegram-query-input", query, ms(f));
-            }
-            16 => {
-                r.event(f, "click", "telegram-search");
-                ui.media.telegram.set(Arc::new(state(true, false, None)));
-            }
-            26 => {
-                r.event(f, "show", "telegram-results");
-                ui.media.telegram.set(Arc::new(state(false, true, None)));
+                r.event(f, "type", "telegram-pack");
+                r.type_into(page, "telegram-pack-input", &pack_url, ms(f));
             }
             44 => r.event(f, "click", "telegram-download"),
             _ => {}
@@ -630,7 +611,6 @@ fn telegram(scene: Scene, core: Core, out: &Path, l: &Lines) {
             let done = ((f - 44) as usize * total / 36).min(total);
             ui.media.telegram.set(Arc::new(state(
                 f < 80,
-                true,
                 (f < 80).then_some((done, total)),
             )));
             if f == 80 {

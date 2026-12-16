@@ -5,7 +5,6 @@ use nanatype_playback::{ExitStyle, PacingParams, PlaybackProfile, TypingSoundRul
 use nanatype_settings::{
     Character, HistorySync, InputMode, InputPresence, PlaybackSettings, Settings,
 };
-use nanatype_theme::Skin;
 
 /// Click variants the host provides when a skin has no typing sounds.
 pub const DEFAULT_TYPING_VARIANTS: u8 = 3;
@@ -133,8 +132,8 @@ impl CoreConfig {
             && doc.entrance().is_none()
             && let Some(scramble_ms) = skin.scramble_intro_ms
         {
-            // Substitution, then the glyph's brief flash (text_scramble.rs).
-            ms = ms.max(u32::from(scramble_ms) + 45);
+            // Substitution, then the glyph's brief flash.
+            ms = ms.max(u32::from(scramble_ms) + u32::from(skin.scramble_flash_ms));
         }
         ms
     }
@@ -167,7 +166,7 @@ impl CoreConfig {
     }
 }
 
-/// Narrow projection of [`Skin`] containing only the capabilities [`crate::Core`] observes.
+/// Capabilities of the active skin observed by [`crate::Core`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct SkinCapabilities {
     pub pacing: PacingParams,
@@ -180,40 +179,30 @@ pub struct SkinCapabilities {
     pub default_entrance: Entrance,
     pub exit_ms: Option<u16>,
     pub scramble_intro_ms: Option<u16>,
+    pub scramble_flash_ms: u16,
 }
 
-impl From<&Skin> for SkinCapabilities {
-    fn from(skin: &Skin) -> Self {
-        let mut typing_sound = skin.sounds.typing.rule(true);
-        if skin.sounds.typing.files.is_empty() {
-            typing_sound.variants = DEFAULT_TYPING_VARIANTS;
-        }
-        let r = &skin.dialogue.reveal;
-        let exit_ms = r.scramble.as_ref().map(|s| s.exit_ms).or_else(|| {
-            r.exit
-                .as_ref()
-                .filter(|e| e.ms > 0)
-                .filter(|e| {
-                    e.material
-                        .as_ref()
-                        .is_some_and(|m| skin.material_programs.contains_key(m))
-                })
-                .map(|e| e.ms)
-        });
+impl Default for SkinCapabilities {
+    fn default() -> Self {
+        let typing_sound = TypingSoundRule {
+            variants: DEFAULT_TYPING_VARIANTS,
+            ..TypingSoundRule::default()
+        };
         Self {
-            pacing: skin.pacing(1.0, true, true),
+            pacing: PacingParams::default(),
             typing_sound,
-            has_open_sound: skin.sounds.open.is_some(),
-            has_advance_sound: skin.sounds.advance.is_some(),
-            portrait_variants: skin.dialogue.portrait.variants.keys().cloned().collect(),
-            overflow: skin.dialogue.overflow,
-            overflow_auto_ms: skin.dialogue.overflow_auto_ms,
+            has_open_sound: false,
+            has_advance_sound: false,
+            portrait_variants: BTreeSet::new(),
+            overflow: Overflow::default(),
+            overflow_auto_ms: None,
             default_entrance: Entrance {
-                kind: r.entrance.kind,
-                ms: r.entrance.ms,
+                kind: EntranceKind::None,
+                ms: 0,
             },
-            exit_ms,
-            scramble_intro_ms: r.scramble.as_ref().map(|s| s.entrance_ms),
+            exit_ms: None,
+            scramble_intro_ms: None,
+            scramble_flash_ms: 0,
         }
     }
 }

@@ -10,7 +10,7 @@ use nanatype::assets;
 use nanatype::i18n::Locale;
 use nanatype::skin_fonts::{BuiltinFontSet, register_with_nana_ui};
 use nanatype::ui::{Ui, sweep};
-use nanatype_core::{Cmd, Core};
+use nanatype_core::Cmd;
 use nanatype_model::{ChatRef, ChatUser, SourceKind};
 use nanatype_settings::Settings;
 use std::sync::Arc;
@@ -65,7 +65,7 @@ fn every_builtin_dialogue_box_renders_its_layouts() {
             }
             let ui = Ui::new(Arc::new(settings.clone()), skin.clone(), Locale::ZhCn);
             ui.asset_urls.set(urls.clone());
-            let mut core = Core::from_settings(&settings, &skin);
+            let mut core = nanatype::core_bridge::core_from_settings(&settings, &skin);
             let start = 100_000;
             core.handle(
                 Cmd::SendMarkup("今晚的星星很亮，[b]一起看看[/b]吧 Stars ♡".into()),

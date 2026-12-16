@@ -224,13 +224,7 @@ pub fn review_digests(
 ) -> Vec<(String, u64, Result<String, String>)> {
     targets
         .iter()
-        .map(|(id, generation)| {
-            (
-                id.clone(),
-                *generation,
-                review(registry, id).map(|r| r.digest),
-            )
-        })
+        .map(|(id, generation)| (id.clone(), *generation, verify_digest(registry, id)))
         .collect()
 }
 

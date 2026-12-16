@@ -12,7 +12,7 @@ use nanatype::app::script::{LineView as ScriptLineView, View as ScriptView};
 use nanatype::i18n::Locale;
 use nanatype::ui::{danmaku, settings};
 use nanatype_core::script::LineState;
-use nanatype_core::{Cmd, Core, DisplayView, Reveal, SegmentReveal};
+use nanatype_core::{Cmd, DisplayView, Reveal, SegmentReveal};
 use nanatype_model::{Document, Entrance, Inline, Paragraph, Rgba8, Size, Speaker, Style, TextRun};
 use nanatype_settings::InputMode;
 use nanatype_theme::SkinRegistry;
@@ -373,7 +373,7 @@ impl CaptureAdapter for NanaTypeCaptureAdapter {
             ));
             scene.ui.settings.set(Arc::new(settings.clone()));
             scene.ui.skin.set(prepared.clone());
-            core = Core::from_settings(&settings, &prepared);
+            core = nanatype::core_bridge::core_from_settings(&settings, &prepared);
             scene.ui.display.set(Arc::new(core.display().clone()));
             prepared
         } else {

@@ -10,8 +10,7 @@ use nanatype_playback::{
     QueuePolicy, TypingClickFilter, TypingSoundRule, WakeReason, compile, mirror_delta_slices,
     mirror_matches_slices, mirror_offsets,
 };
-use nanatype_settings::{HistorySync, InputMode, InputPresence, Settings};
-use nanatype_theme::Skin;
+use nanatype_settings::{HistorySync, InputMode, InputPresence};
 
 use crate::Millis;
 use crate::config::{CoreConfig, SkinCapabilities};
@@ -234,10 +233,6 @@ impl Core {
             speaker_override: None,
             last_sent: None,
         }
-    }
-
-    pub fn from_settings(settings: &Settings, skin: &Skin) -> Self {
-        Self::new(CoreConfig::from(settings), SkinCapabilities::from(skin))
     }
 
     pub fn config(&self) -> &CoreConfig {

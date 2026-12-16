@@ -804,6 +804,11 @@ fn play_history(
     });
 }
 
+#[cfg(test)]
+thread_local! {
+    static SAMPLE_BOTH_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Display and history from one prepared skin, on one private stage.
 fn sample_both(
     preview: PreviewStage,
@@ -813,6 +818,8 @@ fn sample_both(
     draft: &Draft,
     urls: Arc<HashMap<String, String>>,
 ) -> Option<(AnyView, AnyView, [f32; 2], [f32; 2])> {
+    #[cfg(test)]
+    SAMPLE_BOTH_BUILDS.with(|c| c.set(c.get() + 1));
     let mut ready = sample_stage(preview, chrome, base, id, draft, urls)?;
     play_history(
         &mut ready.preview,
@@ -1166,7 +1173,10 @@ fn size_caption([w, h]: [f32; 2], scale: f32) -> String {
 
 /// Resolution and scale. It sits in the flow above its render, so the sample
 /// can move down instead of being covered.
-fn metrics_badge(key: &'static str, caption: String) -> AnyView {
+fn metrics_badge(
+    key: &'static str,
+    caption: impl Fn() -> String + Send + Sync + 'static,
+) -> AnyView {
     let mut style = super::kit::Type::Micro.style();
     let layout = Arc::make_mut(&mut style.layout);
     layout.white_space = nana_ui_core::WhiteSpaceSpec::Nowrap;
@@ -1181,7 +1191,14 @@ fn metrics_badge(key: &'static str, caption: String) -> AnyView {
             }),
     )
     .key(key)
-    .children(widget(Text::new(caption).style(style)))
+    .children(
+        widget(Text::new("").style(style)).bind(move |t: &mut Text| {
+            let val = caption();
+            if t.value != val {
+                t.value = val;
+            }
+        }),
+    )
     .into_any()
 }
 
@@ -1189,7 +1206,7 @@ fn metrics_badge(key: &'static str, caption: String) -> AnyView {
 fn labeled_preview(
     dark: bool,
     metrics_key: &'static str,
-    caption: String,
+    caption: impl Fn() -> String + Send + Sync + 'static,
     stage: impl IntoView,
 ) -> AnyView {
     widget(
@@ -1213,19 +1230,26 @@ fn scaled_stage(
     content_key: &'static str,
     view: AnyView,
     size: [f32; 2],
-    scale: f32,
+    scale: impl Fn() -> f32 + Copy + Send + Sync + 'static,
 ) -> AnyView {
     let [w, h] = size;
     widget(
         Stack::column(0.0)
-            .width(LengthSpec::Px(w * scale))
-            .height(LengthSpec::Px(h * scale))
+            .width(LengthSpec::Px(w))
+            .height(LengthSpec::Px(h))
             .with_layout(|l| {
                 l.position = PositionSpec::Relative;
                 l.overflow_x = OverflowSpec::Hidden;
                 l.overflow_y = OverflowSpec::Hidden;
             }),
     )
+    .bind(move |s: &mut Stack| {
+        let sc = scale();
+        crate::ui::restyle(s, |l| {
+            l.width = Some(LengthSpec::Px(w * sc));
+            l.height = Some(LengthSpec::Px(h * sc));
+        });
+    })
     .key(box_key)
     .children((widget(
         Stack::column(0.0)
@@ -1236,13 +1260,18 @@ fn scaled_stage(
                 l.offset_left = Some(LengthSpec::Px(0.0));
                 l.offset_top = Some(LengthSpec::Px(0.0));
                 l.pointer_events = Some(PointerEventsSpec::None);
-                l.transforms.transform = Some(super::surface::affine(0.0, 0.0, 0.0, scale));
                 l.transforms.origin = Some(TransformOrigin {
                     x: LengthSpec::Px(0.0),
                     y: LengthSpec::Px(0.0),
                 });
             }),
     )
+    .bind(move |s: &mut Stack| {
+        let sc = scale();
+        crate::ui::restyle(s, |l| {
+            l.transforms.transform = Some(super::surface::affine(0.0, 0.0, 0.0, sc));
+        });
+    })
     .key(canvas_key)
     .children(
         widget(
@@ -1284,7 +1313,6 @@ pub fn stage_pair(
         move || {
             (
                 draft_in(preview, chrome, &sample_id),
-                width.get(),
                 chrome.chrome_dark.get(),
                 chrome.shader_preview.get(),
                 chrome
@@ -1292,7 +1320,7 @@ pub fn stage_pair(
                     .with(|s| (s.skin.single_line, s.skin.overrides.clone())),
             )
         },
-        move |(draft, available, dark, _, _)| {
+        move |(draft, dark, _, _)| {
             assets.pick_families(&[&draft.display.font, &draft.history.font]);
             let Some((display, history_view, display_size, history_size)) = sample_both(
                 preview,
@@ -1304,8 +1332,8 @@ pub fn stage_pair(
             ) else {
                 return hint(chrome.now_t("skin-edit-invalid"));
             };
-            let display_scale = fit(*available, display_size);
-            let history_scale = fill_width(*available, history_size[0]);
+            let display_scale = move || fit(width.get(), display_size);
+            let history_scale = move || fill_width(width.get(), history_size[0]);
             widget(
                 Stack::column(0.0)
                     .gap_step(gap::step::GROUP)
@@ -1315,7 +1343,7 @@ pub fn stage_pair(
                 labeled_preview(
                     *dark,
                     "skin-preview-display-metrics",
-                    size_caption(display_size, display_scale),
+                    move || size_caption(display_size, display_scale()),
                     scaled_stage(
                         "skin-preview-display-box",
                         "skin-preview-canvas",
@@ -1328,7 +1356,7 @@ pub fn stage_pair(
                 labeled_preview(
                     *dark,
                     "skin-preview-history-metrics",
-                    size_caption(history_size, history_scale),
+                    move || size_caption(history_size, history_scale()),
                     scaled_stage(
                         "skin-preview-history-box",
                         "skin-preview-history-canvas",
@@ -1380,7 +1408,7 @@ pub fn stage_pair_placeholder(ui: Stage, skin: &Skin, width: Signal<f32>) -> Any
                 labeled_preview(
                     *dark,
                     "skin-preview-display-metrics",
-                    size_caption(display, display_scale),
+                    move || size_caption(display, display_scale),
                     widget(
                         Stack::column(0.0)
                             .width(LengthSpec::Px(display[0] * display_scale))
@@ -1393,7 +1421,7 @@ pub fn stage_pair_placeholder(ui: Stage, skin: &Skin, width: Signal<f32>) -> Any
                 labeled_preview(
                     *dark,
                     "skin-preview-history-metrics",
-                    size_caption(history, history_scale),
+                    move || size_caption(history, history_scale),
                     history_box,
                 ),
             ))
@@ -1568,5 +1596,106 @@ mod tests {
 
         ui.shader_preview.set(false);
         assert!(tick_sample_playback(ui, end + 10_000).is_none());
+    }
+
+    #[test]
+    fn stage_pair_width_resize_updates_scale_without_rebuilding_stage() {
+        use nana_ui::runtime::{DocumentId, RuntimeDocument, StableNodeId};
+        use nana_ui_devtools::agent::RuntimeAgentSession;
+
+        let halo = skin("nanatype.halo");
+        let display_size = default_size(&halo, false);
+        let ui = Stage::new(
+            Arc::new(nanatype_settings::Settings::default()),
+            Arc::new(halo.clone()),
+            crate::i18n::Locale::ZhCn,
+        );
+        let assets = Arc::new(StageAssets::prepare(halo, |_| None, "zh-CN"));
+        let width = signal(520.0_f32);
+
+        SAMPLE_BOTH_BUILDS.with(|c| c.set(0));
+        let id = DocumentId::new(1).unwrap();
+        let mut doc = RuntimeDocument::new(id);
+        doc.context_mut()
+            .mount_view_root(id, move || {
+                stage_pair(ui, assets.clone(), Default::default(), width)
+            })
+            .unwrap();
+        let mut session = RuntimeAgentSession::new(doc, 600, 900).unwrap();
+        session.flush().unwrap();
+
+        assert_eq!(SAMPLE_BOTH_BUILDS.with(|c| c.get()), 1);
+
+        let find_id = |session: &RuntimeAgentSession, suffix: &str| -> StableNodeId {
+            let raw = session
+                .accessibility_dump()
+                .into_iter()
+                .find(|n| n.agent_path.as_deref().is_some_and(|p| p.ends_with(suffix)))
+                .unwrap_or_else(|| panic!("missing node ending with `{suffix}`"))
+                .id;
+            StableNodeId::new(raw).unwrap()
+        };
+
+        let display_box = find_id(&session, "skin-preview-display-box");
+        let display_canvas = find_id(&session, "skin-preview-canvas");
+        let display_content = find_id(&session, "skin-preview-display");
+        let history_box = find_id(&session, "skin-preview-history-box");
+        let display_child = session
+            .document()
+            .context()
+            .world()
+            .node(display_content)
+            .and_then(|n| n.children.first().copied())
+            .expect("display stage child mounted");
+
+        // Trigger multiple 1px and large width changes; Stage must NOT rebuild or remount children.
+        for next_w in [519.0_f32, 420.0, 320.0, 321.0] {
+            width.set(next_w);
+            session.flush().unwrap();
+
+            assert_eq!(
+                SAMPLE_BOTH_BUILDS.with(|c| c.get()),
+                1,
+                "width resize to {next_w} must not rebuild Stage via sample_both"
+            );
+            assert_eq!(find_id(&session, "skin-preview-display-box"), display_box);
+            assert_eq!(find_id(&session, "skin-preview-canvas"), display_canvas);
+            assert_eq!(find_id(&session, "skin-preview-display"), display_content);
+            assert_eq!(find_id(&session, "skin-preview-history-box"), history_box);
+
+            let world = session.document().context().world();
+            let current_child = world
+                .node(display_content)
+                .and_then(|n| n.children.first().copied());
+            assert_eq!(
+                current_child,
+                Some(display_child),
+                "display content children must not remount on width={next_w}"
+            );
+
+            let expected_scale = fit(next_w, display_size);
+            let box_layout = world.layout_box(display_box).unwrap();
+            assert!(
+                (box_layout.width - display_size[0] * expected_scale).abs() < 1.0,
+                "expected scaled width {} at {next_w}, got {}",
+                display_size[0] * expected_scale,
+                box_layout.width
+            );
+            let canvas_transform = world
+                .node_style(display_canvas)
+                .unwrap()
+                .layout
+                .transforms
+                .transform;
+            assert_eq!(
+                canvas_transform,
+                Some(crate::ui::surface::affine(0.0, 0.0, 0.0, expected_scale))
+            );
+        }
+
+        // Changing a structural setting (chrome_dark) must still trigger a rebuild.
+        ui.chrome_dark.set(!ui.chrome_dark.get_untracked());
+        session.flush().unwrap();
+        assert_eq!(SAMPLE_BOTH_BUILDS.with(|c| c.get()), 2);
     }
 }

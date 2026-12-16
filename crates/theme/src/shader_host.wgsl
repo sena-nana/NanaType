@@ -23,6 +23,6 @@ struct FxVertex { @builtin(position) position: vec4<f32>, @location(0) uv: vec2<
         fx_p.base, fx_p.accent, fx_p.border, fx_p.text, fx_p.params0, fx_p.params1,
         fx_p.idle.x, fx_p.idle.y, fx_p.idle.z);
     let color = clamp(effect(input), vec4(0.), vec4(1.));
-    let alpha = color.a * textureSampleLevel(fx_mask, fx_sampler, uv, 0.).a * fx_p.extent.z * inside;
+    let alpha = color.a * textureSampleLevel(fx_mask, fx_sampler, uv, 0.).r * fx_p.extent.z * inside;
     return vec4(color.rgb * alpha, alpha);
 }

@@ -124,6 +124,7 @@ pub fn compile_template(
     }
 
     let root_path = vec![NodeStep::Root];
+    let diags_before = ctx.diags.len();
     let compiled_roots = compile_sibling_list(&raw_nodes, None, &root_path, false, &mut ctx);
 
     let root = match compiled_roots.len() {
@@ -141,8 +142,10 @@ pub fn compile_template(
         }
         1 => compiled_roots.into_iter().next().unwrap(),
         _ => {
-            // Multiple root nodes: re-compile under a Column root so NodeStep paths stay exact.
+            // Multiple root nodes: re-compile under a Column root so NodeStep paths stay exact,
+            // discarding the first pass's ParamSites and diagnostics to avoid duplicates.
             ctx.sites.clear();
+            ctx.diags.truncate(diags_before);
             let children = compile_sibling_list(&raw_nodes, None, &root_path, true, &mut ctx);
             TemplateNode::Column {
                 id: None,
@@ -1312,7 +1315,7 @@ fn compile_slot_children(
     loop_alias: Option<&LoopAlias>,
     parent_path: &[NodeStep],
     slot_name: &str,
-    _start_idx: usize,
+    start_idx: usize,
     ctx: &mut CompileCtx<'_>,
 ) -> Vec<TemplateNode> {
     // Compile siblings with KitSlot path tracking
@@ -1326,7 +1329,7 @@ fn compile_slot_children(
         if let Some(NodeStep::Child(idx)) = site.path.get(base_depth).cloned() {
             site.path[base_depth] = NodeStep::KitSlot {
                 slot: slot_name.to_owned(),
-                index: idx,
+                index: start_idx + idx,
             };
         }
     }
@@ -2131,5 +2134,120 @@ fn dummy_column(when: Option<Condition>) -> TemplateNode {
         align: AxisAlign::Start,
         justify: JustifyContent::Start,
         children: Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::vue_sfc::compile_sfc;
+    use crate::{TemplateNode, validate_template};
+    use nanatype_model::ParamValue;
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn slot_children_param_sites_offset_by_start_idx_across_fragments() {
+        let sfc = r#"<script setup>
+defineMeta({ name: "SlotOffset", default_size: [300, 120] });
+defineParams({
+  second_size: { type: "number", default: 14, min: 10, max: 32 },
+});
+</script>
+<template>
+  <NanaCard>
+    <template #default>
+      <Text>First</Text>
+    </template>
+    <template #default>
+      <Text :size="param.second_size">Second</Text>
+    </template>
+  </NanaCard>
+</template>
+"#;
+        let compiled = compile_sfc("slot_offset.vue", sfc).expect("slot template compiles");
+        let binding = compiled
+            .spec
+            .typed_param_binding
+            .as_ref()
+            .expect("param binding recorded");
+        assert_eq!(binding.sites.len(), 1);
+        assert_eq!(
+            binding.sites[0].path,
+            vec![
+                super::NodeStep::Root,
+                super::NodeStep::KitSlot {
+                    slot: "default".into(),
+                    index: 1,
+                }
+            ]
+        );
+
+        let patched = binding
+            .apply(
+                &compiled.spec,
+                &BTreeMap::from([("second_size".into(), ParamValue::Number(24.0))]),
+            )
+            .expect("patched spec is valid");
+        let TemplateNode::KitComponent { slots, .. } = &patched.root else {
+            panic!("expected KitComponent root");
+        };
+        let default_slot = &slots["default"];
+        assert_eq!(default_slot.len(), 2);
+        assert!(matches!(
+            default_slot[0],
+            TemplateNode::Text { size: None, .. }
+        ));
+        assert!(matches!(
+            default_slot[1],
+            TemplateNode::Text {
+                size: Some(s),
+                ..
+            } if (s - 24.0).abs() < f32::EPSILON
+        ));
+    }
+
+    #[test]
+    fn multi_root_template_does_not_duplicate_diagnostics() {
+        let sfc = r#"<script setup>
+defineMeta({ name: "MultiRootErr", default_size: [300, 120] });
+</script>
+<template>
+  <UnknownFirst />
+  <UnknownSecond />
+</template>
+"#;
+        let diags = compile_sfc("multi_root.vue", sfc).unwrap_err();
+        let tag_errs: Vec<_> = diags.iter().filter(|d| d.field == "template.tag").collect();
+        assert_eq!(
+            tag_errs.len(),
+            2,
+            "expected one diagnostic per invalid root node, got {tag_errs:?}"
+        );
+
+        // Multi-root valid template also retains exact Root -> Child(i) ParamSite paths.
+        let valid_sfc = r#"<script setup>
+defineMeta({ name: "MultiRootOk", default_size: [300, 120] });
+defineParams({
+  tail_size: { type: "number", default: 16, min: 10, max: 40 },
+});
+</script>
+<template>
+  <Text>First</Text>
+  <Text :size="param.tail_size">Second</Text>
+</template>
+"#;
+        let compiled = compile_sfc("multi_ok.vue", valid_sfc).expect("multi-root compiles");
+        let mut val_diags = Vec::new();
+        validate_template("multi_ok", &compiled.spec, &BTreeMap::new(), &mut val_diags);
+        assert!(val_diags.is_empty(), "{val_diags:?}");
+        let binding = compiled
+            .spec
+            .typed_param_binding
+            .as_ref()
+            .expect("typed binding");
+        assert_eq!(binding.sites.len(), 1);
+        assert_eq!(
+            binding.sites[0].path,
+            vec![super::NodeStep::Root, super::NodeStep::Child(1)]
+        );
     }
 }

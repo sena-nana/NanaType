@@ -555,7 +555,6 @@ mod tests {
         assert_eq!(p.files, original);
     }
 
-    #[cfg(feature = "ts-export")]
     #[test]
     fn export_strips_typescript_so_installed_ntpkg_compiles_without_lang_ts() {
         let ts_vue = br#"<script setup lang="ts">

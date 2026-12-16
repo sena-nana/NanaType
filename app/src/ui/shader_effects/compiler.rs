@@ -87,12 +87,8 @@ fn compile(
                 uniform_bgl_entry(5, wgpu::ShaderStages::FRAGMENT, Some(SLOT_BYTES as u64)),
             ],
         });
-        // `fx_mask` is uploaded as R8Unorm (1 byte/texel); sample its `.r` channel.
-        let wrapper = nanatype_theme::SHADER_WRAPPER.replace(
-            "textureSampleLevel(fx_mask, fx_sampler, uv, 0.).a",
-            "textureSampleLevel(fx_mask, fx_sampler, uv, 0.).r",
-        );
-        let source = format!("{}\n{}", program.source, wrapper);
+        // `fx_mask` is uploaded as R8Unorm (1 byte/texel); `SHADER_WRAPPER` samples `.r`.
+        let source = format!("{}\n{}", program.source, nanatype_theme::SHADER_WRAPPER);
         let pipeline = create_premultiplied_pipeline(
             device,
             "validated skin shader",
@@ -173,5 +169,22 @@ pub(super) fn blit_pipeline(device: &wgpu::Device, format: GpuTextureFormat) -> 
         pipeline,
         layout,
         sampler,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn shader_wrapper_samples_r_channel_from_r8_mask() {
+        assert!(
+            nanatype_theme::SHADER_WRAPPER
+                .contains("textureSampleLevel(fx_mask, fx_sampler, uv, 0.).r"),
+            "SHADER_WRAPPER must sample `.r` from R8Unorm fx_mask"
+        );
+        assert!(
+            !nanatype_theme::SHADER_WRAPPER
+                .contains("textureSampleLevel(fx_mask, fx_sampler, uv, 0.).a"),
+            "SHADER_WRAPPER must not sample `.a` from R8Unorm fx_mask"
+        );
     }
 }

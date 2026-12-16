@@ -6,9 +6,15 @@ mod renderer;
 
 use super::effects::{CustomGpuHandle, custom_gpu_view};
 use super::{Stage, dialogue::Source, surface::Surface};
+use crate::canvas::{Canvas, resolve_overlay_template};
 use nana_ui::runtime::view::{AnyView, IntoView, Signal, widget};
 use nanatype_core::DisplayView;
-use nanatype_theme::{ShaderActive, ShaderProgram, ShaderSpec, ShaderTarget, Skin};
+use nanatype_theme::{
+    BindingNamespace, DesignSystem, KitComponent, KitComponentStyle, ShaderActive, ShaderProgram,
+    ShaderSpec, ShaderTarget, Skin, TemplateNode, TemplateSpec, check_skin_template_compat,
+    resolve_base_kit_component, resolve_kit_style,
+};
+use std::collections::BTreeMap;
 use std::sync::{
     Arc, LazyLock, Mutex, Weak,
     atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -131,61 +137,390 @@ pub fn wake(ui: Stage) -> Wake {
     if warming(ui, Source::Display) {
         return Wake::Continuous;
     }
-    if !enabled(ui) || ui.display.with_untracked(|d| d.empty) {
+    if !enabled(ui) {
         return Wake::Idle;
     }
     let now = crate::clock::frame_ms();
-    ui.skin.with_untracked(|s| {
+    let settings = ui.settings.get_untracked();
+    let external = ui.external_templates.get_untracked();
+
+    let mut wake = ui.skin.with_untracked(|s| {
         let size = super::dialogue::canvas_size(ui, s);
-        display_shaders(s, size, |ids| {
-            let mut events = None;
-            ids.iter()
-                .filter(|id| runnable(s, id))
-                .fold(Wake::Idle, |wake, id| {
-                    let spec = &s.shaders[id];
-                    // Line state only for programs that wait on it.
-                    let moving = always(spec)
-                        || active(
-                            spec,
-                            *events.get_or_insert_with(|| event_values(ui, Source::Display, now)),
-                        );
-                    if moving {
-                        wake.or(next_frame(spec, now))
-                    } else {
-                        wake
-                    }
-                })
-        })
-    })
-}
+        let display_empty = ui.display.with_untracked(|d| d.empty);
+        let overlay = ui.display_canvas.overlay(&settings);
+        let resolved = ui.display_canvas.template(&settings, s, Some(&*external));
+        let scope = ShaderCacheScope::Canvas(ui.display_canvas);
+        let key = ShaderCacheQuery {
+            scope,
+            skin: s,
+            external: &external,
+            template_id: overlay.template.as_deref(),
+            force_universal: overlay.force_universal_template,
+            size,
+        };
+        cached_overlay_shaders(
+            key,
+            || resolve_template_shaders(s, resolved.spec, size, overlay.force_universal_template),
+            |dialogue_ids, kit_ids| {
+                wake_for_resolved_ids(ui, s, dialogue_ids, kit_ids, display_empty, now)
+            },
+        )
+    });
 
-type ResolvedShaders = (Weak<Skin>, [u32; 2], Vec<String>);
-thread_local! {
-    /// The shaders of the display's dialogue as resolved for its size, for
-    /// one skin. Resolving clones the whole skin, and frame scheduling asks
-    /// several times per window per loop turn. A layout changes only the
-    /// dialogue, so `runnable` can still read the skin's own programs.
-    static DISPLAY_SHADERS: std::cell::RefCell<Option<ResolvedShaders>> =
-        const { std::cell::RefCell::new(None) };
-}
-
-fn display_shaders<R>(skin: &Arc<Skin>, size: [f32; 2], f: impl FnOnce(&[String]) -> R) -> R {
-    let key = size.map(f32::to_bits);
-    DISPLAY_SHADERS.with_borrow_mut(|cache| {
-        let fresh = cache.as_ref().is_some_and(|(cached, at, _)| {
-            *at == key && cached.upgrade().is_some_and(|c| Arc::ptr_eq(&c, skin))
-        });
-        if !fresh {
-            let d = skin.resolve_dialogue((size[0], size[1])).dialogue;
-            let ids = d
-                .shader_effects
-                .into_iter()
-                .map(|e| e.shader)
-                .chain(d.decor.into_iter().filter_map(|d| d.shader))
-                .collect();
-            *cache = Some((Arc::downgrade(skin), key, ids));
+    if matches!(ui.display_canvas, Canvas::Display | Canvas::Lyrics)
+        && !settings.overlays.custom.is_empty()
+    {
+        for cfg in &settings.overlays.custom {
+            let active = cfg.overlay.visible
+                || settings
+                    .output
+                    .custom
+                    .get(&cfg.id)
+                    .is_some_and(|o| o.enabled);
+            if !active {
+                continue;
+            }
+            let custom_skin = ui
+                .custom_overlay_skins
+                .with_untracked(|map| map.get(&cfg.id).map(|(sk, _)| Arc::clone(sk)))
+                .unwrap_or_else(|| ui.skin.get_untracked());
+            let Some(resolved) = resolve_overlay_template(
+                &cfg.template,
+                &custom_skin,
+                Some(&*external),
+                cfg.overlay.force_universal_template,
+            ) else {
+                continue;
+            };
+            let is_lyrics = uses_lyrics_stream(&resolved.id, resolved.spec);
+            if ui.display_canvas == Canvas::Lyrics && !is_lyrics {
+                continue;
+            }
+            let stream_stage = if is_lyrics && ui.display_canvas != Canvas::Lyrics {
+                ui.lyrics_display()
+            } else {
+                ui
+            };
+            let stream_empty = stream_stage.display.with_untracked(|d| d.empty);
+            let size = ui
+                .custom_overlay_sizes
+                .with_untracked(|m| m.get(&cfg.id).copied())
+                .or(cfg.overlay.size)
+                .unwrap_or_else(|| {
+                    let pad = resolved.spec.overscan * 2.0;
+                    [
+                        resolved.spec.default_size[0] + pad,
+                        resolved.spec.default_size[1] + pad,
+                    ]
+                });
+            let scope = ShaderCacheScope::Custom(cfg.id.clone());
+            let key = ShaderCacheQuery {
+                scope,
+                skin: &custom_skin,
+                external: &external,
+                template_id: Some(cfg.template.as_str()),
+                force_universal: cfg.overlay.force_universal_template,
+                size,
+            };
+            let custom_wake = cached_overlay_shaders(
+                key,
+                || {
+                    resolve_template_shaders(
+                        &custom_skin,
+                        resolved.spec,
+                        size,
+                        cfg.overlay.force_universal_template,
+                    )
+                },
+                |dialogue_ids, kit_ids| {
+                    wake_for_resolved_ids(
+                        stream_stage,
+                        &custom_skin,
+                        dialogue_ids,
+                        kit_ids,
+                        stream_empty,
+                        now,
+                    )
+                },
+            );
+            wake = wake.or(custom_wake);
         }
-        f(&cache.as_ref().expect("just filled").2)
+    }
+
+    wake
+}
+
+fn wake_for_resolved_ids(
+    ui: Stage,
+    skin: &Skin,
+    dialogue_ids: &[String],
+    kit_ids: &[String],
+    display_empty: bool,
+    now: u64,
+) -> Wake {
+    let mut events = None;
+    let kit_wake = eval_ids(ui, skin, kit_ids, &mut events, display_empty, now);
+    if display_empty {
+        kit_wake
+    } else {
+        kit_wake.or(eval_ids(
+            ui,
+            skin,
+            dialogue_ids,
+            &mut events,
+            display_empty,
+            now,
+        ))
+    }
+}
+
+fn eval_ids(
+    ui: Stage,
+    skin: &Skin,
+    ids: &[String],
+    events: &mut Option<[f32; 4]>,
+    display_empty: bool,
+    now: u64,
+) -> Wake {
+    ids.iter()
+        .filter(|id| runnable(skin, id))
+        .fold(Wake::Idle, |wake, id| {
+            let spec = &skin.shaders[id];
+            // Line state only for programs that wait on it (never synthesize
+            // live dialogue events while the display stream is empty).
+            let moving = always(spec)
+                || active(
+                    spec,
+                    *events.get_or_insert_with(|| {
+                        if display_empty {
+                            REST_EVENTS
+                        } else {
+                            event_values(ui, Source::Display, now)
+                        }
+                    }),
+                );
+            if moving {
+                wake.or(next_frame(spec, now))
+            } else {
+                wake
+            }
+        })
+}
+
+fn uses_lyrics_stream(tmpl_id: &str, spec: &TemplateSpec) -> bool {
+    tmpl_id == nanatype_theme::TEMPLATE_LYRICS
+        || tmpl_id == nanatype_theme::TEMPLATE_NOW_PLAYING
+        || spec.overrides.as_deref() == Some(nanatype_theme::TEMPLATE_LYRICS)
+        || spec.overrides.as_deref() == Some(nanatype_theme::TEMPLATE_NOW_PLAYING)
+        || spec.used_namespaces.contains(&BindingNamespace::Lyrics)
+}
+
+fn collect_node_kit_shaders(
+    node: &TemplateNode,
+    skin: &Skin,
+    ds: &DesignSystem,
+    force_universal: bool,
+    uses_dialogue: &mut bool,
+    kit_ids: &mut Vec<String>,
+) {
+    match node {
+        TemplateNode::Box { children, .. }
+        | TemplateNode::Row { children, .. }
+        | TemplateNode::Column { children, .. }
+        | TemplateNode::Marquee { children, .. } => {
+            for child in children {
+                collect_node_kit_shaders(child, skin, ds, force_universal, uses_dialogue, kit_ids);
+            }
+        }
+        TemplateNode::List { item, .. } => {
+            collect_node_kit_shaders(item, skin, ds, force_universal, uses_dialogue, kit_ids);
+        }
+        TemplateNode::KitComponent {
+            component,
+            variant,
+            density,
+            slots,
+            ..
+        } => {
+            if *component == KitComponent::NanaDialogue {
+                *uses_dialogue = true;
+            } else if *component != KitComponent::NanaLog {
+                let base = skin
+                    .provided_components
+                    .get(component)
+                    .cloned()
+                    .unwrap_or_else(|| {
+                        if force_universal {
+                            resolve_base_kit_component(ds, *component)
+                        } else {
+                            KitComponentStyle::default()
+                        }
+                    });
+                let resolved = resolve_kit_style(
+                    ds,
+                    *component,
+                    &base,
+                    variant.as_deref(),
+                    Some(density.unwrap_or_default()),
+                );
+                for fx in &resolved.surface.shader_effects {
+                    if !matches!(fx.target, ShaderTarget::Artwork) && !kit_ids.contains(&fx.shader)
+                    {
+                        kit_ids.push(fx.shader.clone());
+                    }
+                }
+            }
+            for slot_children in slots.values() {
+                for child in slot_children {
+                    collect_node_kit_shaders(
+                        child,
+                        skin,
+                        ds,
+                        force_universal,
+                        uses_dialogue,
+                        kit_ids,
+                    );
+                }
+            }
+        }
+        TemplateNode::Text { .. } | TemplateNode::RichText { .. } | TemplateNode::Image { .. } => {}
+    }
+}
+
+fn resolve_template_shaders(
+    skin: &Skin,
+    tmpl: &TemplateSpec,
+    size: [f32; 2],
+    force_universal: bool,
+) -> (Vec<String>, Vec<String>) {
+    let is_builtin_dialogue = tmpl.id == nanatype_theme::TEMPLATE_DIALOGUE;
+    let compat = check_skin_template_compat(skin, &tmpl.used_components);
+    let can_render_kit = compat.compatible || force_universal;
+    if !can_render_kit && !is_builtin_dialogue {
+        return (Vec::new(), Vec::new());
+    }
+    let ds = skin.effective_design_system();
+    let mut uses_dialogue = is_builtin_dialogue;
+    let mut kit_ids = Vec::new();
+    if can_render_kit {
+        collect_node_kit_shaders(
+            &tmpl.root,
+            skin,
+            ds,
+            force_universal,
+            &mut uses_dialogue,
+            &mut kit_ids,
+        );
+    }
+    let dialogue_ids = if uses_dialogue {
+        let d = skin.resolve_dialogue((size[0], size[1])).dialogue;
+        d.shader_effects
+            .into_iter()
+            .map(|e| e.shader)
+            .chain(d.decor.into_iter().filter_map(|d| d.shader))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    (dialogue_ids, kit_ids)
+}
+
+#[derive(Clone, PartialEq, Eq)]
+enum ShaderCacheScope {
+    Canvas(Canvas),
+    Custom(String),
+}
+
+struct CachedOverlayShaders {
+    scope: ShaderCacheScope,
+    skin: Weak<Skin>,
+    ext_ptr: usize,
+    template_id: Option<String>,
+    force_universal: bool,
+    size_bits: [u32; 2],
+    dialogue_ids: Vec<String>,
+    kit_ids: Vec<String>,
+}
+
+const MAX_SHADER_CACHE_ENTRIES: usize = 16;
+
+#[cfg(test)]
+static SHADER_CACHE_MISSES: AtomicUsize = AtomicUsize::new(0);
+
+thread_local! {
+    /// Resolved shaders per `(scope, skin, external_templates, template, force_universal, size)`.
+    /// Keyed across canvases and custom overlays so Display and Lyrics stop
+    /// thrashing a single slot every loop turn.
+    static DISPLAY_SHADERS: std::cell::RefCell<Vec<CachedOverlayShaders>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+struct ShaderCacheQuery<'a> {
+    scope: ShaderCacheScope,
+    skin: &'a Arc<Skin>,
+    external: &'a Arc<BTreeMap<String, TemplateSpec>>,
+    template_id: Option<&'a str>,
+    force_universal: bool,
+    size: [f32; 2],
+}
+
+fn cached_overlay_shaders<R>(
+    query: ShaderCacheQuery<'_>,
+    build: impl FnOnce() -> (Vec<String>, Vec<String>),
+    f: impl FnOnce(&[String], &[String]) -> R,
+) -> R {
+    let ShaderCacheQuery {
+        scope,
+        skin,
+        external,
+        template_id,
+        force_universal,
+        size,
+    } = query;
+    let ext_ptr = Arc::as_ptr(external) as usize;
+    let size_bits = size.map(f32::to_bits);
+    let mut f = Some(f);
+    let hit = DISPLAY_SHADERS.with_borrow(|cache| {
+        cache
+            .iter()
+            .position(|e| {
+                e.scope == scope
+                    && e.ext_ptr == ext_ptr
+                    && e.force_universal == force_universal
+                    && e.size_bits == size_bits
+                    && e.template_id.as_deref() == template_id
+                    && e.skin.upgrade().is_some_and(|c| Arc::ptr_eq(&c, skin))
+            })
+            .map(|pos| {
+                f.take().expect("called once")(&cache[pos].dialogue_ids, &cache[pos].kit_ids)
+            })
+    });
+    if let Some(res) = hit {
+        return res;
+    }
+    #[cfg(test)]
+    SHADER_CACHE_MISSES.fetch_add(1, Ordering::Relaxed);
+    let (dialogue_ids, kit_ids) = build();
+    DISPLAY_SHADERS.with_borrow_mut(|cache| {
+        cache.retain(|e| {
+            e.skin.strong_count() > 0
+                && !(e.scope == scope && e.skin.upgrade().is_some_and(|c| Arc::ptr_eq(&c, skin)))
+        });
+        if cache.len() >= MAX_SHADER_CACHE_ENTRIES {
+            cache.remove(0);
+        }
+        cache.push(CachedOverlayShaders {
+            scope,
+            skin: Arc::downgrade(skin),
+            ext_ptr,
+            template_id: template_id.map(str::to_owned),
+            force_universal,
+            size_bits,
+            dialogue_ids,
+            kit_ids,
+        });
+        let entry = cache.last().expect("just pushed");
+        f.take().expect("called once")(&entry.dialogue_ids, &entry.kit_ids)
     })
 }
 
@@ -470,8 +805,10 @@ pub fn view(
 
 /// Build a scene-level shader view with optional dynamic runtime textures (e.g. album art)
 /// and optional template-level `active` schedule override.
+#[allow(clippy::too_many_arguments)]
 pub fn scene_shader_view(
     ui: Stage,
+    source: Source,
     skin: &Skin,
     id: &str,
     surface: Surface,
@@ -488,7 +825,7 @@ pub fn scene_shader_view(
     ];
     build_shader_view(
         ui,
-        Source::Display,
+        source,
         skin,
         id,
         surface,
@@ -1042,5 +1379,137 @@ mod tests {
                 assert_eq!(animating(ui), name != "crayon", "{name} {size:?}");
             }
         }
+    }
+
+    #[test]
+    fn skinkit_card_and_custom_overlay_wake_when_display_empty_without_thrashing_display_and_lyrics()
+     {
+        use nanatype_settings::SceneOverlayConfig;
+        use nanatype_theme::{ShaderEffect, TemplateSpec};
+
+        let ui = ui();
+        let registry = nanatype_theme::SkinRegistry::new(None, env!("CARGO_PKG_VERSION"));
+        let mut skin = (*registry.load("nanatype.tidal").unwrap().skin).clone();
+        // Pick an existing animated non-Artwork shader program from tidal, or synthesize one.
+        let shader_id = skin
+            .shaders
+            .iter()
+            .find(|(_, spec)| spec.animated && spec.intensity > 0.0)
+            .map(|(id, _)| id.clone())
+            .expect("tidal ships an animated shader");
+        skin.shaders.get_mut(&shader_id).unwrap().active.clear();
+        skin.shaders.get_mut(&shader_id).unwrap().cadence = 0.0;
+        let card_fx = ShaderEffect {
+            shader: shader_id,
+            target: ShaderTarget::Border,
+        };
+        let mut card_style = nanatype_theme::resolve_base_kit_component(
+            skin.effective_design_system(),
+            KitComponent::NanaCard,
+        );
+        card_style.surface.shader_effects = vec![card_fx];
+        Arc::make_mut(&mut skin.provided_components).insert(KitComponent::NanaCard, card_style);
+
+        let custom_tmpl_id = "test.animated_card".to_owned();
+        let custom_tmpl = TemplateSpec {
+            id: custom_tmpl_id.clone(),
+            root: TemplateNode::KitComponent {
+                id: Some("card".into()),
+                when: None,
+                layout: Default::default(),
+                component: KitComponent::NanaCard,
+                variant: None,
+                density: None,
+                props: Default::default(),
+                slots: Default::default(),
+                actions: Default::default(),
+            },
+            used_components: vec![KitComponent::NanaCard],
+            ..TemplateSpec::default()
+        };
+        skin.templates.insert(custom_tmpl_id.clone(), custom_tmpl);
+        let shared_skin = Arc::new(skin);
+        ui.skin.set(shared_skin.clone());
+        ui.lyrics_skin.set(shared_skin);
+
+        // Baseline: Display uses default TEMPLATE_DIALOGUE while ui.display.empty == true -> Idle.
+        assert_eq!(wake(ui), Wake::Idle);
+
+        // Enable custom overlay rendering the SkinKit card while display.empty == true.
+        ui.settings.update(|s| {
+            let s = Arc::make_mut(s);
+            let mut cfg = SceneOverlayConfig {
+                id: "card_overlay".into(),
+                label: "Card".into(),
+                template: custom_tmpl_id.clone(),
+                overlay: Default::default(),
+            };
+            cfg.overlay.visible = true;
+            s.overlays.custom.push(cfg);
+        });
+        assert_eq!(
+            wake(ui),
+            Wake::Continuous,
+            "animated SkinKit card in visible custom overlay must schedule frames even when display is empty"
+        );
+
+        // Clear cache and verify alternating Display and Lyrics queries hit separate cache slots.
+        DISPLAY_SHADERS.with_borrow_mut(|c| c.clear());
+        let before = SHADER_CACHE_MISSES.load(Ordering::Relaxed);
+        let _ = wake(ui);
+        let _ = wake(ui.lyrics_display());
+        let after_warm = SHADER_CACHE_MISSES.load(Ordering::Relaxed);
+        // Display + custom overlay + Lyrics = 3 initial misses.
+        let warm_misses = after_warm - before;
+        assert!(
+            warm_misses >= 2,
+            "expected distinct Display and Lyrics cache entries"
+        );
+
+        for _ in 0..5 {
+            let _ = wake(ui);
+            let _ = wake(ui.lyrics_display());
+        }
+        let after_loop = SHADER_CACHE_MISSES.load(Ordering::Relaxed);
+        assert_eq!(
+            after_loop, after_warm,
+            "alternating Display and Lyrics must not thrash DISPLAY_SHADERS"
+        );
+
+        // Switching Display itself onto the SkinKit card template also wakes while empty.
+        ui.settings.update(|s| {
+            let s = Arc::make_mut(s);
+            s.overlays.custom.clear();
+            s.overlays.display.template = Some(custom_tmpl_id.clone());
+        });
+        assert_eq!(wake(ui), Wake::Continuous);
+
+        // Unfinalized Skin::default() (empty provided_components) on TEMPLATE_DIALOGUE still wakes
+        // its dialogue shaders when display is non-empty (matches `shader_protection` test harness).
+        let mut raw_skin = Skin::default();
+        let program = nanatype_theme::validate_shader(
+            "fn effect(i: EffectInput) -> vec4<f32> { return vec4(1., 0., 0., 1.); }",
+        )
+        .unwrap();
+        raw_skin.shader_programs.insert("p".into(), Arc::new(program));
+        raw_skin.shaders.insert(
+            "p".into(),
+            ShaderSpec {
+                intensity: 1.,
+                ..Default::default()
+            },
+        );
+        raw_skin.dialogue.shader_effects.push(ShaderEffect {
+            shader: "p".into(),
+            target: ShaderTarget::Background,
+        });
+        let raw_ui = Stage::new(
+            Arc::new(nanatype_settings::Settings::default()),
+            Arc::new(raw_skin),
+            crate::i18n::Locale::ZhCn,
+        );
+        assert_eq!(wake(raw_ui), Wake::Idle);
+        raw_ui.display.update(|v| Arc::make_mut(v).empty = false);
+        assert_eq!(wake(raw_ui), Wake::Continuous);
     }
 }

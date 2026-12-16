@@ -3,7 +3,7 @@ mod common;
 use nana_ui_devtools::agent::AgentSession;
 use nanatype::i18n::Locale;
 use nanatype::ui::{Ui, dialogue, sweep, text_light};
-use nanatype_core::{Cmd, Core};
+use nanatype_core::Cmd;
 use nanatype_settings::Settings;
 use std::sync::Arc;
 
@@ -57,7 +57,7 @@ fn sonnet_renders_finite_glyph_light_and_synchronized_retirement() {
         settings.playback.punctuation_pauses = false;
         let ui = Ui::new(Arc::new(settings.clone()), skin.clone(), Locale::ZhCn);
         ui.reduced_motion.set(reduced);
-        let mut core = Core::from_settings(&settings, &skin);
+        let mut core = nanatype::core_bridge::core_from_settings(&settings, &skin);
         core.handle(
             Cmd::SendMarkup("[speed=50ms]瞬息已是夜晚 A sonnet\n星光写成了诗 Light[/speed]".into()),
             base,
@@ -216,7 +216,7 @@ fn sonnet_scrolling_reuses_glyph_masks_and_layout_during_retirement() {
     let skin = common::skin("nanatype.sonnet");
     let settings = Settings::default();
     let ui = Ui::new(Arc::new(settings.clone()), skin.clone(), Locale::ZhCn);
-    let mut core = Core::from_settings(&settings, &skin);
+    let mut core = nanatype::core_bridge::core_from_settings(&settings, &skin);
     core.handle(
         Cmd::SendMarkup("窗外星光写成诗句。 A sonnet.\n".repeat(14)),
         100_000,

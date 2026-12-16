@@ -334,16 +334,18 @@ impl PluginStage {
         sig.set_if_changed(value);
     }
 
-    /// Reset and prune all reactive `state.*` entries belonging to `package`.
+    /// Reset all reactive `state.*` entries belonging to `package` in place.
+    ///
+    /// Keeps existing `Signal` handles in the map so already-mounted overlays
+    /// continue receiving updates if the plugin restarts.
     pub fn clear_state(&self, package: &str) {
         let signals: Vec<Signal<super::scene::BindingValue>> = self.state.with(|map| {
-            let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
-            let keys: Vec<(String, String)> = guard
-                .keys()
-                .filter(|(pkg, _)| pkg == package)
-                .cloned()
-                .collect();
-            keys.into_iter().filter_map(|k| guard.remove(&k)).collect()
+            let guard = map.lock().unwrap_or_else(|e| e.into_inner());
+            guard
+                .iter()
+                .filter(|((pkg, _), _)| pkg == package)
+                .map(|(_, sig)| *sig)
+                .collect()
         });
         for sig in signals {
             sig.set_if_changed(super::scene::BindingValue::None);
@@ -377,9 +379,47 @@ impl PluginStage {
         sig.set_if_changed(Arc::new(buffer));
     }
 
-    /// Reset and prune all `NanaCanvas` draw command buffers belonging to `package`.
+    /// Reset all `NanaCanvas` draw command buffers belonging to `package` in place.
+    ///
+    /// Keeps existing `Signal` handles in the map so already-mounted overlays
+    /// continue receiving updates if the plugin restarts.
     pub fn clear_canvases(&self, package: &str) {
         let entries: Vec<(String, Signal<Arc<nanatype_plugins::CanvasBuffer>>)> =
+            self.canvases.with(|map| {
+                let guard = map.lock().unwrap_or_else(|e| e.into_inner());
+                guard
+                    .iter()
+                    .filter(|((pkg, _), _)| pkg == package)
+                    .map(|((_, id), sig)| (id.clone(), *sig))
+                    .collect()
+            });
+        for (id, sig) in entries {
+            sig.set_if_changed(Arc::new(nanatype_plugins::CanvasBuffer {
+                id,
+                width: 0.0,
+                height: 0.0,
+                commands: Vec::new(),
+            }));
+        }
+    }
+
+    /// Reset and remove all `state.*`, `NanaCanvas`, and command entries belonging
+    /// to `package` when the package is uninstalled or removed.
+    pub fn prune_package(&self, package: &str) {
+        let state_signals: Vec<Signal<super::scene::BindingValue>> = self.state.with(|map| {
+            let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
+            let keys: Vec<(String, String)> = guard
+                .keys()
+                .filter(|(pkg, _)| pkg == package)
+                .cloned()
+                .collect();
+            keys.into_iter().filter_map(|k| guard.remove(&k)).collect()
+        });
+        for sig in state_signals {
+            sig.set_if_changed(super::scene::BindingValue::None);
+        }
+
+        let canvas_entries: Vec<(String, Signal<Arc<nanatype_plugins::CanvasBuffer>>)> =
             self.canvases.with(|map| {
                 let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
                 let keys: Vec<(String, String)> = guard
@@ -394,7 +434,7 @@ impl PluginStage {
                     })
                     .collect()
             });
-        for (id, sig) in entries {
+        for (id, sig) in canvas_entries {
             sig.set_if_changed(Arc::new(nanatype_plugins::CanvasBuffer {
                 id,
                 width: 0.0,
@@ -402,6 +442,10 @@ impl PluginStage {
                 commands: Vec::new(),
             }));
         }
+
+        super::EditShared::edit(&self.commands, |cmds| {
+            cmds.remove(package);
+        });
     }
 }
 
@@ -721,6 +765,7 @@ impl Stage {
             danmaku_height: signal(0.0),
             danmaku_search: signal(None),
             danmaku_search_field: node_ref(),
+            track: super::dialogue::DisplayTrackState::new(self.display.get_untracked()),
             text_node: node_ref(),
             text_port: node_ref(),
             text_scroll: signal(super::overflow::Scroll::default()),
@@ -785,7 +830,7 @@ impl Stage {
         self.plugin_stage().set_state(package, key, value);
     }
 
-    /// Reset and prune all reactive `state.*` entries belonging to `package`.
+    /// Reset all reactive `state.*` entries belonging to `package` in place.
     pub fn clear_plugin_state(&self, package: &str) {
         self.plugin_stage().clear_state(package);
     }
@@ -804,7 +849,7 @@ impl Stage {
         self.plugin_stage().set_canvas(package, buffer);
     }
 
-    /// Reset and prune all `NanaCanvas` draw command buffers belonging to `package`.
+    /// Reset all `NanaCanvas` draw command buffers belonging to `package` in place.
     pub fn clear_plugin_canvases(&self, package: &str) {
         self.plugin_stage().clear_canvases(package);
     }
@@ -830,4 +875,185 @@ pub fn settle_effects() -> Vec<String> {
 /// Release GPU resources of every custom effect whose material is gone.
 pub fn collect_effect_garbage() {
     super::effects::collect_garbage();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui::scene::BindingValue;
+    use nanatype_plugins::{CanvasBuffer, DrawCommand};
+
+    fn test_stage() -> Stage {
+        Stage::new(
+            Arc::new(Settings::default()),
+            Arc::new(Skin::default()),
+            Locale::EnUs,
+        )
+    }
+
+    #[test]
+    fn clear_state_retains_existing_signals_across_restart() {
+        let stage = test_stage();
+        let plugins = stage.plugin_stage();
+        let count_sig = plugins.state_signal("pkg.a", "count");
+        let other_sig = plugins.state_signal("pkg.b", "count");
+
+        plugins.set_state("pkg.a", "count", BindingValue::Number(1.0));
+        plugins.set_state("pkg.b", "count", BindingValue::Number(9.0));
+        assert_eq!(count_sig.get_untracked(), BindingValue::Number(1.0));
+
+        plugins.clear_state("pkg.a");
+        assert_eq!(count_sig.get_untracked(), BindingValue::None);
+        assert_eq!(other_sig.get_untracked(), BindingValue::Number(9.0));
+
+        plugins.set_state("pkg.a", "count", BindingValue::Number(42.0));
+        assert_eq!(count_sig.get_untracked(), BindingValue::Number(42.0));
+    }
+
+    #[test]
+    fn clear_canvases_retains_existing_signals_across_restart() {
+        let stage = test_stage();
+        let plugins = stage.plugin_stage();
+        let canvas_sig = plugins.canvas_signal("pkg.a", "viz");
+        let other_sig = plugins.canvas_signal("pkg.b", "viz");
+
+        plugins.set_canvas(
+            "pkg.a",
+            CanvasBuffer {
+                id: "viz".into(),
+                width: 120.0,
+                height: 60.0,
+                commands: vec![DrawCommand::Clear {
+                    color: [1, 2, 3, 255],
+                }],
+            },
+        );
+        plugins.set_canvas(
+            "pkg.b",
+            CanvasBuffer {
+                id: "viz".into(),
+                width: 80.0,
+                height: 40.0,
+                commands: vec![DrawCommand::Clear {
+                    color: [9, 9, 9, 255],
+                }],
+            },
+        );
+        assert_eq!(canvas_sig.get_untracked().commands.len(), 1);
+
+        plugins.clear_canvases("pkg.a");
+        let cleared = canvas_sig.get_untracked();
+        assert_eq!(cleared.id, "viz");
+        assert_eq!(cleared.width, 0.0);
+        assert_eq!(cleared.height, 0.0);
+        assert!(cleared.commands.is_empty());
+        assert_eq!(other_sig.get_untracked().commands.len(), 1);
+
+        plugins.set_canvas(
+            "pkg.a",
+            CanvasBuffer {
+                id: "viz".into(),
+                width: 240.0,
+                height: 120.0,
+                commands: vec![DrawCommand::Circle {
+                    center: [10.0, 10.0],
+                    radius: 5.0,
+                    color: [255, 0, 0, 255],
+                }],
+            },
+        );
+        let restarted = canvas_sig.get_untracked();
+        assert_eq!(restarted.width, 240.0);
+        assert_eq!(restarted.commands.len(), 1);
+    }
+
+    #[test]
+    fn prune_package_removes_entries_and_resets_signals() {
+        let stage = test_stage();
+        let plugins = stage.plugin_stage();
+        let old_state = plugins.state_signal("pkg.a", "status");
+        let old_canvas = plugins.canvas_signal("pkg.a", "viz");
+        let keep_state = plugins.state_signal("pkg.b", "status");
+
+        plugins.set_state("pkg.a", "status", BindingValue::String("on".into()));
+        plugins.set_state("pkg.b", "status", BindingValue::String("keep".into()));
+        plugins.set_canvas(
+            "pkg.a",
+            CanvasBuffer {
+                id: "viz".into(),
+                width: 100.0,
+                height: 50.0,
+                commands: vec![DrawCommand::Clear {
+                    color: [0, 0, 0, 255],
+                }],
+            },
+        );
+
+        plugins.prune_package("pkg.a");
+
+        assert_eq!(old_state.get_untracked(), BindingValue::None);
+        assert!(old_canvas.get_untracked().commands.is_empty());
+        assert_eq!(
+            keep_state.get_untracked(),
+            BindingValue::String("keep".into())
+        );
+
+        plugins.set_state(
+            "pkg.a",
+            "status",
+            BindingValue::String("reinstalled".into()),
+        );
+        plugins.set_canvas(
+            "pkg.a",
+            CanvasBuffer {
+                id: "viz".into(),
+                width: 64.0,
+                height: 32.0,
+                commands: vec![DrawCommand::Clear {
+                    color: [1, 1, 1, 255],
+                }],
+            },
+        );
+        assert_eq!(old_state.get_untracked(), BindingValue::None);
+        assert!(old_canvas.get_untracked().commands.is_empty());
+        assert_eq!(
+            plugins.state_signal("pkg.a", "status").get_untracked(),
+            BindingValue::String("reinstalled".into())
+        );
+        assert_eq!(
+            plugins.canvas_signal("pkg.a", "viz").get_untracked().width,
+            64.0
+        );
+    }
+
+    #[test]
+    fn mirror_has_independent_display_track_state() {
+        let stage = test_stage();
+        let mut live = DisplayView::empty(Entrance {
+            kind: EntranceKind::None,
+            ms: 0,
+        });
+        live.empty = false;
+        live.doc = Arc::new(Document::plain("hello main"));
+        let live = Arc::new(live);
+
+        stage.display.set(live.clone());
+        stage.track.see(live.clone(), 100);
+        assert_eq!(stage.track.drawn_untracked().doc.plain_text(), "hello main");
+
+        let mirror = stage.mirror();
+        let mut custom = DisplayView::empty(Entrance {
+            kind: EntranceKind::None,
+            ms: 0,
+        });
+        custom.empty = false;
+        custom.doc = Arc::new(Document::plain("mirror replacement"));
+        mirror.track.see(Arc::new(custom), 200);
+
+        assert_eq!(stage.track.drawn_untracked().doc.plain_text(), "hello main");
+        assert_eq!(
+            mirror.track.drawn_untracked().doc.plain_text(),
+            "mirror replacement"
+        );
+    }
 }

@@ -3,7 +3,7 @@ mod common;
 use nana_ui_devtools::agent::AgentSession;
 use nanatype::i18n::Locale;
 use nanatype::ui::{Ui, dialogue, sweep, text_scramble};
-use nanatype_core::{Cmd, Core};
+use nanatype_core::Cmd;
 use nanatype_settings::Settings;
 use std::sync::Arc;
 
@@ -47,7 +47,7 @@ fn scramble_renders_locks_and_retires_without_relayout() {
                 "lib:ml/test".into(),
                 picture_url.clone(),
             )])));
-        let mut core = Core::from_settings(&settings, &skin);
+        let mut core = nanatype::core_bridge::core_from_settings(&settings, &skin);
         core.handle(
             Cmd::SendMarkup(
                 "[speed=15ms]模型正在学习 ML 2026\n[ruby=しゅうそく]收敛[/ruby] é 👩‍💻 [sticker=ml/test h=1] [at=1 name=奈奈][/speed]"
@@ -276,7 +276,7 @@ fn portrait_long_names_keep_their_own_rail_and_history_keeps_the_same_frame() {
         let name = "奈奈 / Machine Learning · 一个很长的姓名";
         settings.general.characters[0].name = name.into();
         let ui = Ui::new(Arc::new(settings.clone()), skin.clone(), Locale::ZhCn);
-        let mut core = Core::from_settings(&settings, &skin);
+        let mut core = nanatype::core_bridge::core_from_settings(&settings, &skin);
         core.handle(
             Cmd::SendMarkup("模型正在学习，文字保持清晰。".into()),
             100_000,
@@ -380,7 +380,7 @@ fn clipped_mirror_middle_edits_leave_the_unchanged_suffix_visible() {
     let mut settings = Settings::default();
     settings.general.input_mode = nanatype_settings::InputMode::Mirror;
     let ui = Ui::new(Arc::new(settings.clone()), skin.clone(), Locale::ZhCn);
-    let mut core = Core::from_settings(&settings, &skin);
+    let mut core = nanatype::core_bridge::core_from_settings(&settings, &skin);
     core.handle(
         Cmd::DraftChanged(nanatype_model::Document::plain("11111")),
         100_000,

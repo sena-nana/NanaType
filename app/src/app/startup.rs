@@ -83,6 +83,7 @@ impl Workers {
             ),
             telegram: crate::stickers::telegram::Service::new(
                 paths.data.clone(),
+                paths.config.clone(),
                 forward(&post, |e| Msg::Sticker(StickerMsg::TelegramEvent(e))),
             ),
             #[cfg(feature = "updates")]

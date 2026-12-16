@@ -576,10 +576,10 @@ impl<P: Protocol> Client<P> {
     }
 
     fn is_active(&self) -> bool {
-        !self.authenticated()
-            || self.avatar.speaking.is_some()
-            || self.avatar.close_mouth
-            || !self.avatar.holds.is_empty()
+        self.authenticated()
+            && (self.avatar.speaking.is_some()
+                || self.avatar.close_mouth
+                || !self.avatar.holds.is_empty())
     }
 
     fn read_timeout(&self) -> Duration {
@@ -865,5 +865,104 @@ mod tests {
     fn mapping_keys_fold_case_and_spaces() {
         assert_eq!(mapping_key(" Big  Grin "), "big__grin");
         assert_eq!(mapping_key("smile"), "smile");
+    }
+
+    #[test]
+    fn unauthenticated_client_is_inactive_while_waiting_for_auth_approval() {
+        struct DummyProtocol;
+        impl Protocol for DummyProtocol {
+            const SINK: Sink = Sink::Vts;
+            const THREAD: &'static str = "dummy";
+            fn connect(_: u16) -> Result<AvatarSocket, LinkFault> {
+                unreachable!()
+            }
+            fn frame(_: &str, _: &str, _: Value) -> Message {
+                unreachable!()
+            }
+            fn parse(_: Message) -> Option<Value> {
+                None
+            }
+            fn authenticate(_: &str) -> Call {
+                unreachable!()
+            }
+            fn request_token() -> Call {
+                unreachable!()
+            }
+            fn list_hotkeys() -> Call {
+                unreachable!()
+            }
+            fn subscriptions() -> Vec<Call> {
+                Vec::new()
+            }
+            fn hotkey(_: &str) -> Call {
+                unreachable!()
+            }
+            fn expression(_: &str, _: bool, _: Option<f32>) -> Call {
+                unreachable!()
+            }
+            fn inject(_: &mut Vec<u8>, _: &str, _: Option<(&str, f32)>, _: &[Hold]) -> Message {
+                unreachable!()
+            }
+            fn reply(_: &Value, _: Option<&str>) -> Reply {
+                Reply::Ignore
+            }
+        }
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let _ws = nanatype_net::ws::tungstenite::accept(stream).unwrap();
+        });
+        let ws = nanatype_net::ws::tungstenite::connect(format!("ws://{addr}"))
+            .unwrap()
+            .0;
+        let client_stream = match ws.get_ref() {
+            nanatype_net::ws::tungstenite::stream::MaybeTlsStream::Plain(s) => s,
+            _ => unreachable!(),
+        };
+        client_stream.set_nonblocking(true).unwrap();
+        let ws = nanatype_net::ws::WebSocket::from_raw_socket(
+            MaybeTlsStream::Plain(client_stream.try_clone().unwrap()),
+            nanatype_net::ws::tungstenite::protocol::Role::Client,
+            None,
+        );
+        let poller = WsPoller::new().unwrap();
+        let polled = poller.attach(ws).unwrap();
+
+        let mut client = Client::<DummyProtocol>::new(
+            AvatarConfig {
+                port: addr.port(),
+                token: None,
+                expressions: BTreeMap::new(),
+                lip_sync: None,
+                reset: VtsReset::Off,
+            },
+            Arc::new(|_| {}),
+            StopSignal::new(),
+        );
+        client.session = Some(Session {
+            socket: polled,
+            authenticated: false,
+            hotkeys: Vec::new(),
+        });
+
+        assert!(
+            !client.is_active(),
+            "idle unauthenticated session must not busy-spin waiting for auth approval"
+        );
+        client.avatar.speaking = Some(Instant::now());
+        assert!(
+            !client.is_active(),
+            "unauthenticated session cannot inject parameters so must remain inactive"
+        );
+
+        client.session.as_mut().unwrap().authenticated = true;
+        assert!(client.is_active());
+        client.avatar.speaking = None;
+        assert!(!client.is_active());
+
+        drop(client);
+        let _ = server.join();
     }
 }

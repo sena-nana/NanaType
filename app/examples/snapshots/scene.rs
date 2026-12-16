@@ -3,7 +3,7 @@
 use super::fixtures::{assert_consistent, sample_chat, sample_stickers};
 use nanatype::i18n::Locale;
 use nanatype::ui::{Ui, dialogue};
-use nanatype_core::{Cmd, Core};
+use nanatype_core::Cmd;
 use nanatype_markup::parse;
 use nanatype_settings::Settings;
 use nanatype_theme::SkinRegistry;
@@ -148,7 +148,7 @@ impl Scene {
             ));
         }
 
-        let mut core = Core::from_settings(&settings, &skin);
+        let mut core = nanatype::core_bridge::core_from_settings(&settings, &skin);
         for line in [
             "大家好！今天也来[b]打字[/b]啦～",
             "[color=#e8505b]红色[/color]、[wave]波浪[/wave]和[ruby=かんじ]漢字[/ruby]注音。[stroke=#e86a92,3][color=#ffffff]描边文字[/color][/stroke][shadow=#0876d0,0,0,8]发光[/shadow]",

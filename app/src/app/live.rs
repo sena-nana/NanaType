@@ -282,7 +282,7 @@ mod tests {
     fn a_confirmed_line_skips_echo_and_deletes_already_pushed_twitch_row() {
         let mut settings = Settings::default();
         settings.history.chat.separate = true;
-        let mut core = Core::from_settings(&settings, &test_skin());
+        let mut core = crate::core_bridge::core_from_settings(&settings, &test_skin());
         let mut live = LiveChat::default();
         let tw = chat_msg(Platform::Twitch, "chan", 1, "m1", ChatKind::Text, "hi");
         let bl = chat_msg(Platform::Blivechat, "", 2, "m1", ChatKind::Text, "hi");
@@ -321,7 +321,7 @@ mod tests {
         for separate in [false, true] {
             let mut settings = Settings::default();
             settings.history.chat.separate = separate;
-            let mut core = Core::from_settings(&settings, &test_skin());
+            let mut core = crate::core_bridge::core_from_settings(&settings, &test_skin());
             let mut scene = ChatSceneTracker::default();
             let mut panel = VecDeque::new();
 

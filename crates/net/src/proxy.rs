@@ -1,4 +1,4 @@
-//! Proxy/mirror input classification and Windows system proxy detection.
+//! Proxy/mirror input classification and OS system proxy detection.
 
 /// Classified user-entered proxy or mirror prefix.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -14,48 +14,52 @@ pub struct NetworkProxy {
     pub custom_mirror_prefix: Option<String>,
 }
 
-/// Resolve the first valid proxy/mirror from `inputs`, falling back to
-/// environment variables (`HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY`) and then
-/// Windows system proxy settings.
+/// Resolve user proxy/mirror settings from `inputs`, collecting both the first
+/// valid GitHub mirror prefix and the first valid transport proxy without
+/// returning early. If no explicit transport proxy is found in `inputs`, falls
+/// back to environment variables (`HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY`) and
+/// then OS system proxy settings (Windows registry / macOS `scutil --proxy`).
 pub fn resolve_network_proxy(inputs: &[&str]) -> NetworkProxy {
+    resolve_network_proxy_with(inputs, ureq::Proxy::try_from_env, || {
+        detect_system_proxy().and_then(|sys_url| ureq::Proxy::new(&sys_url).ok())
+    })
+}
+
+fn resolve_network_proxy_with(
+    inputs: &[&str],
+    env_proxy: impl FnOnce() -> Option<ureq::Proxy>,
+    system_proxy: impl FnOnce() -> Option<ureq::Proxy>,
+) -> NetworkProxy {
+    let mut custom_mirror_prefix = None;
+    let mut transport_proxy = None;
+
     for raw in inputs {
         if let Some(input) = classify_proxy_or_mirror(raw) {
             match input {
                 ProxyInput::MirrorPrefix(prefix) => {
-                    return NetworkProxy {
-                        transport_proxy: None,
-                        custom_mirror_prefix: Some(prefix),
-                    };
+                    if custom_mirror_prefix.is_none() {
+                        custom_mirror_prefix = Some(prefix);
+                    }
                 }
                 ProxyInput::Transport(url) => {
-                    if let Ok(proxy) = ureq::Proxy::new(&url) {
-                        return NetworkProxy {
-                            transport_proxy: Some(proxy),
-                            custom_mirror_prefix: None,
-                        };
+                    if transport_proxy.is_none()
+                        && let Ok(proxy) = ureq::Proxy::new(&url)
+                    {
+                        transport_proxy = Some(proxy);
                     }
                 }
             }
         }
     }
 
-    if let Some(env_proxy) = ureq::Proxy::try_from_env() {
-        return NetworkProxy {
-            transport_proxy: Some(env_proxy),
-            custom_mirror_prefix: None,
-        };
+    if transport_proxy.is_none() {
+        transport_proxy = env_proxy().or_else(system_proxy);
     }
 
-    if let Some(sys_url) = detect_windows_system_proxy()
-        && let Ok(proxy) = ureq::Proxy::new(&sys_url)
-    {
-        return NetworkProxy {
-            transport_proxy: Some(proxy),
-            custom_mirror_prefix: None,
-        };
+    NetworkProxy {
+        transport_proxy,
+        custom_mirror_prefix,
     }
-
-    NetworkProxy::default()
 }
 
 /// Validate and normalize a user-supplied GitHub mirror prefix (`https://...`
@@ -261,6 +265,109 @@ pub fn detect_windows_system_proxy() -> Option<String> {
     None
 }
 
+fn format_macos_proxy(scheme: &str, host: Option<&str>, port: Option<u16>) -> Option<String> {
+    let host = host?.trim();
+    if host.is_empty() {
+        return None;
+    }
+    if host.contains("://") {
+        return Some(host.to_owned());
+    }
+    let port = port?;
+    if host.contains(':') && !host.starts_with('[') {
+        Some(format!("{scheme}://[{host}]:{port}"))
+    } else {
+        Some(format!("{scheme}://{host}:{port}"))
+    }
+}
+
+/// Parse `scutil --proxy` dictionary output into a proxy URL (`http://...` or
+/// `socks5://...`), preferring HTTPS, then HTTP, then SOCKS.
+pub fn parse_macos_scutil_proxy(raw: &str) -> Option<String> {
+    let mut depth = 0usize;
+    let mut https_enable = false;
+    let mut https_proxy = None;
+    let mut https_port = None;
+    let mut http_enable = false;
+    let mut http_proxy = None;
+    let mut http_port = None;
+    let mut socks_enable = false;
+    let mut socks_proxy = None;
+    let mut socks_port = None;
+
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if trimmed == "}" {
+            depth = depth.saturating_sub(1);
+            continue;
+        }
+        if trimmed.ends_with('{') {
+            depth += 1;
+            continue;
+        }
+        if depth != 1 {
+            continue;
+        }
+        let Some((key, val)) = trimmed.split_once(':') else {
+            continue;
+        };
+        let key = key.trim();
+        let val = val.trim();
+        let non_empty = (!val.is_empty()).then_some(val);
+        let port = val.parse::<u16>().ok().filter(|&p| p > 0);
+        match key {
+            "HTTPSEnable" => https_enable = val == "1",
+            "HTTPSProxy" => https_proxy = non_empty,
+            "HTTPSPort" => https_port = port,
+            "HTTPEnable" => http_enable = val == "1",
+            "HTTPProxy" => http_proxy = non_empty,
+            "HTTPPort" => http_port = port,
+            "SOCKSEnable" => socks_enable = val == "1",
+            "SOCKSProxy" => socks_proxy = non_empty,
+            "SOCKSPort" => socks_port = port,
+            _ => {}
+        }
+    }
+
+    if https_enable && let Some(url) = format_macos_proxy("http", https_proxy, https_port) {
+        return Some(url);
+    }
+    if http_enable && let Some(url) = format_macos_proxy("http", http_proxy, http_port) {
+        return Some(url);
+    }
+    if socks_enable && let Some(url) = format_macos_proxy("socks5", socks_proxy, socks_port) {
+        return Some(url);
+    }
+    None
+}
+
+/// Read the active macOS system proxy from `scutil --proxy`.
+/// Returns `None` on non-macOS platforms.
+#[cfg(target_os = "macos")]
+pub fn detect_macos_system_proxy() -> Option<String> {
+    let output = std::process::Command::new("scutil")
+        .arg("--proxy")
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    parse_macos_scutil_proxy(&stdout)
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn detect_macos_system_proxy() -> Option<String> {
+    None
+}
+
+fn detect_system_proxy() -> Option<String> {
+    detect_windows_system_proxy().or_else(detect_macos_system_proxy)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -313,5 +420,114 @@ mod tests {
         );
         assert!(validate_socks5_proxy("http://127.0.0.1:8080").is_err());
         assert!(validate_socks5_proxy("socks5://127.0.0.1:1080/path").is_err());
+    }
+
+    #[test]
+    fn resolve_network_proxy_collects_mirror_and_fallback_transport_together() {
+        // Mirror first, explicit fallback transport second.
+        let net = resolve_network_proxy_with(
+            &["https://gh-proxy.com", "socks5://127.0.0.1:7890"],
+            || None,
+            || None,
+        );
+        assert_eq!(
+            net.custom_mirror_prefix.as_deref(),
+            Some("https://gh-proxy.com/")
+        );
+        assert!(net.transport_proxy.is_some());
+
+        // Transport first, mirror second.
+        let net = resolve_network_proxy_with(
+            &["http://127.0.0.1:8080", "https://ghfast.top/"],
+            || None,
+            || None,
+        );
+        assert_eq!(
+            net.custom_mirror_prefix.as_deref(),
+            Some("https://ghfast.top/")
+        );
+        assert!(net.transport_proxy.is_some());
+
+        // Mirror with no explicit transport falls back to env proxy while keeping mirror.
+        let net = resolve_network_proxy_with(
+            &["https://gh-proxy.com/"],
+            || ureq::Proxy::new("http://127.0.0.1:8888").ok(),
+            || None,
+        );
+        assert_eq!(
+            net.custom_mirror_prefix.as_deref(),
+            Some("https://gh-proxy.com/")
+        );
+        assert!(net.transport_proxy.is_some());
+
+        // Mirror with no explicit/env transport falls back to OS system proxy while keeping mirror.
+        let net = resolve_network_proxy_with(
+            &["https://gh-proxy.com/"],
+            || None,
+            || ureq::Proxy::new("socks5://127.0.0.1:1080").ok(),
+        );
+        assert_eq!(
+            net.custom_mirror_prefix.as_deref(),
+            Some("https://gh-proxy.com/")
+        );
+        assert!(net.transport_proxy.is_some());
+
+        // Public resolve_network_proxy collects mirror + explicit fallback together.
+        let net = resolve_network_proxy(&["https://gh-proxy.com/", "http://127.0.0.1:7890"]);
+        assert_eq!(
+            net.custom_mirror_prefix.as_deref(),
+            Some("https://gh-proxy.com/")
+        );
+        assert!(net.transport_proxy.is_some());
+    }
+
+    #[test]
+    fn parses_macos_scutil_proxy_output() {
+        let https_and_http = "\
+<dictionary> {
+  ExceptionsList : <array> {
+    0 : *.local
+    1 : 169.254/16
+  }
+  HTTPEnable : 1
+  HTTPPort : 7890
+  HTTPProxy : 127.0.0.1
+  HTTPSEnable : 1
+  HTTPSPort : 7891
+  HTTPSProxy : 127.0.0.1
+  SOCKSEnable : 1
+  SOCKSPort : 7892
+  SOCKSProxy : 127.0.0.1
+}
+";
+        assert_eq!(
+            parse_macos_scutil_proxy(https_and_http).as_deref(),
+            Some("http://127.0.0.1:7891")
+        );
+
+        let socks_only = "\
+<dictionary> {
+  HTTPEnable : 0
+  HTTPPort : 7890
+  HTTPProxy : 127.0.0.1
+  HTTPSEnable : 0
+  SOCKSEnable : 1
+  SOCKSPort : 1080
+  SOCKSProxy : ::1
+}
+";
+        assert_eq!(
+            parse_macos_scutil_proxy(socks_only).as_deref(),
+            Some("socks5://[::1]:1080")
+        );
+
+        let disabled = "\
+<dictionary> {
+  HTTPEnable : 0
+  HTTPSEnable : 0
+  SOCKSEnable : 0
+}
+";
+        assert_eq!(parse_macos_scutil_proxy(disabled), None);
     }
 }

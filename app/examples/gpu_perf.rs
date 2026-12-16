@@ -14,7 +14,7 @@ use nanatype::{
     clock,
     ui::{Ui, danmaku, dialogue},
 };
-use nanatype_core::{Cmd, Core};
+use nanatype_core::Cmd;
 use nanatype_settings::Settings;
 use nanatype_theme::SkinRegistry;
 use std::{
@@ -69,7 +69,7 @@ fn session(registry: &SkinRegistry, name: &'static str, track: usize) -> (Ui, Ru
             ),
             _ => "渲染效率 Rendering workload".into(),
         };
-        let mut core = Core::from_settings(&settings, &skin);
+        let mut core = nanatype::core_bridge::core_from_settings(&settings, &skin);
         for _ in 0..if name == "chat_1000" { 1000 } else { 1 } {
             core.handle(Cmd::SendMarkup(text.clone()), 0);
             if !name.starts_with("reveal") {

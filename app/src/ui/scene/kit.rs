@@ -29,9 +29,9 @@ use nanatype_theme::{
 
 use super::super::avatar::{asset_avatar_with_fg, reactive_picture};
 use super::super::dialogue::{self, Source as DialogueSource};
-use super::super::{Stage, c, restyle, tnum};
 use super::super::shader_effects;
-use super::super::surface::{Surface, apply_text_style};
+use super::super::surface::{Surface, apply_text_style, restyle_surface};
+use super::super::{Stage, c, restyle, tnum};
 use super::context::BindingValue;
 use super::renderer::{RingPainter, apply_node_layout};
 
@@ -438,6 +438,7 @@ fn shader_overlay_views(
         .filter_map(|fx| {
             shader_effects::scene_shader_view(
                 stage,
+                ctx.dialogue_source,
                 &ctx.skin,
                 &fx.shader,
                 surf.clone(),
@@ -569,9 +570,7 @@ fn build_surface_container(
                     ctx_eval.dynamic_accent = reader.accent();
                 }
                 let surf = surface_from_spec(&ctx_eval, &resolved.surface);
-                restyle(s, |l| {
-                    surf.apply(l);
-                });
+                restyle_surface(s, &surf);
             });
         }
     }
@@ -1081,11 +1080,11 @@ pub fn render_nana_progress(ctx: &KitContext, props: &KitProps, slots: KitSlots)
                     } else {
                         None
                     };
+                    if let Some(ref surf) = next_surf {
+                        restyle_surface(s, surf);
+                    }
                     restyle(s, |l| {
                         l.width = Some(next_width);
-                        if let Some(ref surf) = next_surf {
-                            surf.apply(l);
-                        }
                     });
                 });
             }
@@ -1130,9 +1129,7 @@ pub fn render_nana_progress(ctx: &KitContext, props: &KitProps, slots: KitSlots)
                         ctx_eval.dynamic_accent = reader.accent();
                     }
                     let surf = surface_from_spec(&ctx_eval, &resolved.surface);
-                    restyle(s, |l| {
-                        surf.apply(l);
-                    });
+                    restyle_surface(s, &surf);
                 });
             }
             if !has_overlay {
@@ -2307,7 +2304,7 @@ pub fn render_nana_log(ctx: &KitContext, props: &KitProps, slots: KitSlots) -> A
     }
     build_surface_container(
         ctx,
-        KitComponent::NanaDialogue,
+        KitComponent::NanaLog,
         &resolved,
         Stack::column(resolved.gap),
         props,
@@ -2695,6 +2692,87 @@ mod tests {
                 .iter()
                 .any(|&(w, h)| (w - 60.0).abs() < 0.5 && (h - 20.0).abs() < 0.5),
             "NanaCanvas should respect caller bounds 60x20, got {boxes:?}"
+        );
+    }
+
+    #[test]
+    fn render_nana_log_and_dialogue_static_fallbacks_pass_their_own_component() {
+        use nana_ui::runtime::{DocumentId, RuntimeDocument};
+        use nana_ui_devtools::agent::RuntimeAgentSession;
+
+        let mut skin = Skin::default();
+        let mut log_style =
+            resolve_base_kit_component(skin.effective_design_system(), KitComponent::NanaLog);
+        log_style.surface.border_width = 7.0;
+        let mut dlg_style =
+            resolve_base_kit_component(skin.effective_design_system(), KitComponent::NanaDialogue);
+        dlg_style.surface.border_width = 5.0;
+        Arc::make_mut(&mut skin.provided_components).insert(KitComponent::NanaLog, log_style);
+        Arc::make_mut(&mut skin.provided_components).insert(KitComponent::NanaDialogue, dlg_style);
+
+        let ctx = KitContext::new(Arc::new(skin));
+        let has_border = |view: AnyView, expected_width: f32| -> bool {
+            let id = DocumentId::new(1).unwrap();
+            let mut doc = RuntimeDocument::new(id);
+            doc.context_mut().mount_view_root(id, move || view).unwrap();
+            let mut session = RuntimeAgentSession::new(doc, 400, 200).unwrap();
+            session.screenshot_rgba().unwrap();
+            let dump = session.accessibility_dump();
+            let world = session.document().context().world();
+            let mut root = nana_ui::runtime::StableNodeId::new(dump[0].id).unwrap();
+            while let Some(snap) = world.node(root) {
+                let Some(parent) = snap.parent else { break };
+                root = parent;
+            }
+            let mut stack = vec![root];
+            while let Some(nid) = stack.pop() {
+                if world
+                    .node_style(nid)
+                    .is_some_and(|st| st.layout.border_sides.top_width == Some(expected_width))
+                {
+                    return true;
+                }
+                if let Some(snap) = world.node(nid) {
+                    stack.extend(snap.children);
+                }
+            }
+            false
+        };
+
+        let reactive_props = KitProps {
+            reactive: Some(KitPropReader::new(
+                |name| (name == "variant").then(|| BindingValue::String("default".into())),
+                || None,
+                |name| name == "variant",
+                false,
+            )),
+            ..Default::default()
+        };
+
+        let log_view = render_nana_log(
+            &ctx,
+            &reactive_props,
+            KitSlots {
+                default: vec![widget(Text::new("Log row")).into_any()],
+                ..Default::default()
+            },
+        );
+        assert!(
+            has_border(log_view, 7.0),
+            "render_nana_log static fallback should pass KitComponent::NanaLog"
+        );
+
+        let dlg_view = render_nana_dialogue(
+            &ctx,
+            &reactive_props,
+            KitSlots {
+                default: vec![widget(Text::new("Dialogue row")).into_any()],
+                ..Default::default()
+            },
+        );
+        assert!(
+            has_border(dlg_view, 5.0),
+            "render_nana_dialogue static fallback should pass KitComponent::NanaDialogue"
         );
     }
 }

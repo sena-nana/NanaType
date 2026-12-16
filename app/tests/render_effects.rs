@@ -15,7 +15,7 @@ use common::pixel;
 fn combined_effects_keep_ruby_objects_and_animation_without_layout() {
     use nanatype::i18n::Locale;
     use nanatype::ui::Ui;
-    use nanatype_core::{Cmd, Core};
+    use nanatype_core::Cmd;
     use nanatype_settings::Settings;
     let markup = "[wave][rainbow][pulse][flicker]中文 [ruby=かんじ]漢字[/ruby] [sticker=cats/hi h=1.2] [at=1 name=奈奈][/flicker][/pulse][/rainbow][/wave]";
     let parsed = nanatype_markup::parse(markup);
@@ -27,7 +27,7 @@ fn combined_effects_keep_ruby_objects_and_animation_without_layout() {
     let skin = common::skin("nanatype.vanilla");
     let settings = Settings::default();
     let ui = Ui::new(Arc::new(settings.clone()), skin.clone(), Locale::ZhCn);
-    let mut core = Core::from_settings(&settings, &skin);
+    let mut core = nanatype::core_bridge::core_from_settings(&settings, &skin);
     core.handle(Cmd::SendMarkup(markup.into()), 0);
     core.handle(Cmd::Skip, 1);
     ui.display.set(Arc::new(core.display().clone()));
@@ -54,7 +54,7 @@ fn combined_effects_keep_ruby_objects_and_animation_without_layout() {
 fn finite_reveals_and_history_presence_stop_requesting_frames() {
     use nanatype::i18n::Locale;
     use nanatype::ui::Ui;
-    use nanatype_core::{Cmd, Core};
+    use nanatype_core::Cmd;
     use nanatype_settings::Settings;
     for (markup, reduced) in [
         ("[speed=20ms]节奏 Only pacing[/speed]", false),
@@ -68,7 +68,7 @@ fn finite_reveals_and_history_presence_stop_requesting_frames() {
             let settings = Settings::default();
             let ui = Ui::new(Arc::new(settings.clone()), skin.clone(), Locale::ZhCn);
             ui.reduced_motion.set(reduced);
-            let mut core = Core::from_settings(&settings, &skin);
+            let mut core = nanatype::core_bridge::core_from_settings(&settings, &skin);
             core.handle(Cmd::SendMarkup(markup.into()), 0);
             ui.display.set(Arc::new(core.display().clone()));
             ui.history
@@ -105,13 +105,13 @@ fn finite_reveals_and_history_presence_stop_requesting_frames() {
 fn ornaments_animate_without_runtime_work_and_stop_when_reduced_or_cleared() {
     use nanatype::i18n::Locale;
     use nanatype::ui::{Ui, shader_effects};
-    use nanatype_core::{Cmd, Core, DisplayView};
+    use nanatype_core::{Cmd, DisplayView};
     use nanatype_settings::Settings;
     let registry = common::registry();
     let skin = registry.load("nanatype.sakura").unwrap().skin;
     let settings = Settings::default();
     let ui = Ui::new(Arc::new(settings.clone()), skin.clone(), Locale::ZhCn);
-    let mut core = Core::from_settings(&settings, &skin);
+    let mut core = nanatype::core_bridge::core_from_settings(&settings, &skin);
     core.handle(Cmd::SendMarkup("静止台词，装饰仍在动".into()), 0);
     core.handle(Cmd::Skip, 1);
     ui.display.set(Arc::new(core.display().clone()));
@@ -171,13 +171,13 @@ fn ornaments_animate_without_runtime_work_and_stop_when_reduced_or_cleared() {
 fn chat_materializes_the_viewport_and_keeps_scrolling_available() {
     use nanatype::i18n::Locale;
     use nanatype::ui::{Ui, danmaku};
-    use nanatype_core::{Cmd, Core};
+    use nanatype_core::Cmd;
     use nanatype_settings::Settings;
     let skin = common::skin("nanatype.halo");
     let mut settings = Settings::default();
     settings.history.max_items = 1000;
     let ui = Ui::new(Arc::new(settings.clone()), skin.clone(), Locale::ZhCn);
-    let mut core = Core::from_settings(&settings, &skin);
+    let mut core = nanatype::core_bridge::core_from_settings(&settings, &skin);
     for i in 0..1000 {
         core.handle(
             Cmd::SendMarkup(format!("消息 {i} {}", "长文本 ".repeat(i % 6 + 1))),

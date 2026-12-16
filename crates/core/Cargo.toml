@@ -11,7 +11,6 @@ nanatype-model.workspace = true
 nanatype-markup.workspace = true
 nanatype-playback.workspace = true
 nanatype-settings.workspace = true
-nanatype-theme.workspace = true
 serde.workspace = true
 
 [dev-dependencies]

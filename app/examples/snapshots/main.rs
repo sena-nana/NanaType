@@ -47,7 +47,7 @@ use nanatype::ui::{
     BliveFeedKind, BliveFeedState, LinkState, Ui, danmaku, dialogue, input, link_text, settings,
 };
 use nanatype_bridge::{BridgeStatus, Sink};
-use nanatype_core::{Cmd, Core};
+use nanatype_core::Cmd;
 use nanatype_markup::parse;
 use nanatype_model::Document;
 use nanatype_theme::SkinRegistry;

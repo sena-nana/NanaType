@@ -1,7 +1,7 @@
 use nanatype_model::Rgba8;
 use serde::{Deserialize, Serialize};
 
-use super::{Hotkey, clamp_f32, clamp_ord, set_if, trim_take};
+use super::{Hotkey, clamp_f32, set_if, trim_take};
 
 /// Most characters a profile keeps.
 pub const MAX_CHARACTERS: usize = 32;
@@ -434,7 +434,6 @@ impl AssetSettings {
             STICKER_SCALE.1,
             &mut dirty,
         );
-        clamp_ord(&mut self.telegram.api_id, 0, i32::MAX, &mut dirty);
         trim_take(&mut self.telegram.proxy, 2048, &mut dirty);
         dirty
     }
@@ -443,10 +442,10 @@ impl AssetSettings {
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TelegramSettings {
-    pub api_id: i32,
-    /// SOCKS5 URL. Login codes, API hashes and account passwords are never
-    /// settings; a proxy's own `user:password@` part is, so the hint tells
-    /// users to prefer an unauthenticated local proxy.
+    /// Optional HTTP/SOCKS5 proxy URL for Telegram Bot API downloads. Bot
+    /// tokens live in `nanatype-secrets`, never in settings; a proxy's own
+    /// `user:password@` part does, so the hint tells users to prefer an
+    /// unauthenticated local proxy or leave empty to use the system proxy.
     pub proxy: String,
 }
 

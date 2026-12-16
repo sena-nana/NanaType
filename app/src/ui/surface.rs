@@ -1112,6 +1112,18 @@ pub fn len(l: nanatype_theme::Len) -> LengthSpec {
     }
 }
 
+/// Update `stack` layout and vector [`SurfacePainter`] together on reactive restyles.
+pub fn restyle_surface(stack: &mut nana_ui::runtime::Stack, surf: &Surface) {
+    let mut style = stack.node_style();
+    surf.apply(std::sync::Arc::make_mut(&mut style.layout));
+    let had_painter = style.painter.is_some();
+    let needs_painter = surf.is_vector();
+    if needs_painter || had_painter {
+        style.painter = needs_painter.then(|| SurfacePainter::new(surf.clone()).into());
+    }
+    *stack = stack.clone().style(style);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1419,5 +1431,60 @@ mod tests {
         assert!(surface.contour_path([100.0, 50.0]).is_some());
         surface.contour = None;
         assert!(matches!(surface.kind(), SurfaceKind::StyledBox));
+    }
+
+    #[test]
+    fn restyle_surface_updates_painter_across_color_and_route_changes() {
+        let mut stack = nana_ui::runtime::Stack::column(0.0);
+
+        let box_surf = Surface {
+            fill: Some([0.1, 0.2, 0.3, 1.0]),
+            ..Default::default()
+        };
+        restyle_surface(&mut stack, &box_surf);
+        assert!(stack.node_style().painter.is_none());
+
+        let cloud_a = Surface {
+            contour: Some(nanatype_theme::ContourPreset::Cloud),
+            fill: Some([0.8, 0.1, 0.1, 1.0]),
+            ..Default::default()
+        };
+        restyle_surface(&mut stack, &cloud_a);
+        let key_a = stack
+            .node_style()
+            .painter
+            .as_ref()
+            .expect("vector surface must attach SurfacePainter")
+            .painter()
+            .paint_key();
+
+        let cloud_b = Surface {
+            contour: Some(nanatype_theme::ContourPreset::Cloud),
+            fill: Some([0.1, 0.8, 0.2, 1.0]),
+            ..Default::default()
+        };
+        restyle_surface(&mut stack, &cloud_b);
+        let key_b = stack
+            .node_style()
+            .painter
+            .as_ref()
+            .expect("vector surface must retain SurfacePainter")
+            .painter()
+            .paint_key();
+        assert_ne!(
+            key_a, key_b,
+            "reactive color change must update SurfacePainter paint_key"
+        );
+
+        let plain_box = Surface {
+            fill: Some([0.4, 0.5, 0.6, 1.0]),
+            ..Default::default()
+        };
+        restyle_surface(&mut stack, &plain_box);
+        assert!(
+            stack.node_style().painter.is_none(),
+            "switching from vector back to plain box must detach SurfacePainter"
+        );
+        assert!(stack.node_style().layout.paint_colors.background.is_some());
     }
 }

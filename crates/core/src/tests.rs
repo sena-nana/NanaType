@@ -1,18 +1,29 @@
-use std::sync::Arc;
-
 use nanatype_markup::parse;
-use nanatype_model::{AfterLine, Document};
+use nanatype_model::{AfterLine, Document, Entrance, EntranceKind};
 use nanatype_playback::{CueKind, Phase, QueuePolicy, WakeReason};
 use nanatype_settings::{HistorySync, InputMode, InputPresence, Settings};
-use nanatype_theme::SkinRegistry;
 
 use crate::*;
 
-fn skin() -> Arc<nanatype_theme::Skin> {
-    SkinRegistry::new(None, "1.0.0")
-        .load("nanatype.halo")
-        .unwrap()
-        .skin
+fn skin() -> SkinCapabilities {
+    SkinCapabilities {
+        default_entrance: Entrance {
+            kind: EntranceKind::Fade,
+            ms: 140,
+        },
+        ..SkinCapabilities::default()
+    }
+}
+
+fn crayon_skin() -> SkinCapabilities {
+    SkinCapabilities {
+        default_entrance: Entrance {
+            kind: EntranceKind::Fade,
+            ms: 180,
+        },
+        exit_ms: Some(320),
+        ..SkinCapabilities::default()
+    }
 }
 
 fn core_with(f: impl FnOnce(&mut Settings)) -> Core {
@@ -20,7 +31,7 @@ fn core_with(f: impl FnOnce(&mut Settings)) -> Core {
     s.playback.punctuation_pauses = false;
     s.general.characters[0].name = "奈奈".into();
     f(&mut s);
-    Core::from_settings(&s, &skin())
+    Core::new(CoreConfig::from(&s), skin())
 }
 
 fn type_and_send(core: &mut Core, markup: &str, now: Millis) -> Effects {
@@ -754,10 +765,10 @@ fn typed_line_headers_reach_the_sent_line() {
 fn paged_core(overflow: nanatype_model::Overflow) -> Core {
     let mut s = Settings::default();
     s.playback.punctuation_pauses = false;
-    let mut skin = (*skin()).clone();
-    skin.dialogue.overflow = overflow;
-    skin.dialogue.overflow_auto_ms = None;
-    Core::from_settings(&s, &skin)
+    let mut caps = skin();
+    caps.overflow = overflow;
+    caps.overflow_auto_ms = None;
+    Core::new(CoreConfig::from(&s), caps)
 }
 
 fn started_line(fx: &Effects) -> nanatype_model::LineId {
@@ -816,11 +827,7 @@ fn page_breaks_need_the_page_overflow() {
 }
 
 fn crayon_core() -> Core {
-    let skin = SkinRegistry::new(None, "1.0.0")
-        .load("nanatype.crayon")
-        .unwrap()
-        .skin;
-    Core::from_settings(&Settings::default(), &skin)
+    Core::new(CoreConfig::from(&Settings::default()), crayon_skin())
 }
 fn retire_wake(fx: &Effects) -> Wake {
     *fx.wakes
@@ -1014,11 +1021,7 @@ fn crayon_queue_does_not_replace_the_line_already_waiting_for_erasure() {
     let mut settings = Settings::default();
     settings.playback.queue = QueuePolicy::Queue;
     settings.history.sync = HistorySync::OnSubmit;
-    let skin = SkinRegistry::new(None, "1.0.0")
-        .load("nanatype.crayon")
-        .unwrap()
-        .skin;
-    let mut core = Core::from_settings(&settings, &skin);
+    let mut core = Core::new(CoreConfig::from(&settings), crayon_skin());
     type_and_send(&mut core, "甲", 1000);
     core.handle(Cmd::Skip, 1010);
     let fx = type_and_send(&mut core, "乙", 1100);
@@ -1041,11 +1044,7 @@ fn crayon_queue_does_not_replace_the_line_already_waiting_for_erasure() {
 fn crayon_mirror_edit_cancels_old_retirement_and_deletes_immediately() {
     let mut settings = Settings::default();
     settings.general.input_mode = InputMode::Mirror;
-    let skin = SkinRegistry::new(None, "1.0.0")
-        .load("nanatype.crayon")
-        .unwrap()
-        .skin;
-    let mut core = Core::from_settings(&settings, &skin);
+    let mut core = Core::new(CoreConfig::from(&settings), crayon_skin());
     core.handle(Cmd::DraftChanged(parse("蜡笔文字").doc), 1000);
     let fx = core.handle(Cmd::ClearDisplay, 1100);
     let wake = retire_wake(&fx);
@@ -1087,12 +1086,7 @@ fn saving_skin_typography_and_dimensions_preserves_playback_progress() {
         !fx.display_changed,
         "unrelated skin personalization edit must not bump revision"
     );
-    let mut modified_skin = (*skin()).clone();
-    modified_skin.dialogue.text.size = 48.0;
-    let fx = core.handle(
-        Cmd::SetSkin(Box::new(SkinCapabilities::from(&modified_skin))),
-        1010,
-    );
+    let fx = core.handle(Cmd::SetSkin(Box::new(skin())), 1010);
     assert!(
         !fx.display_changed,
         "unchanged SkinCapabilities must not bump revision"
@@ -1391,7 +1385,7 @@ fn separate_danmaku_routes_external_rows_and_isolates_max_items() {
     settings.history.sync = HistorySync::OnSubmit;
     settings.history.max_items = 3;
     settings.history.chat.separate = true;
-    let mut core = Core::from_settings(&settings, &skin());
+    let mut core = Core::new(CoreConfig::from(&settings), skin());
 
     type_and_send(&mut core, "host-1", 0);
     type_and_send(&mut core, "host-2", 1);
@@ -1456,7 +1450,7 @@ fn toggling_separate_danmaku_migrates_rows_and_preserves_keys() {
     let mut settings = Settings::default();
     settings.history.sync = HistorySync::OnSubmit;
     settings.history.chat.separate = false;
-    let mut core = Core::from_settings(&settings, &skin());
+    let mut core = Core::new(CoreConfig::from(&settings), skin());
 
     type_and_send(&mut core, "host-1", 0);
     core.handle(Cmd::External(ExternalItem::bare(chat_item("chat-1", 1))), 1);
@@ -1607,7 +1601,7 @@ fn replay_while_another_replay_is_revealing_keeps_both_out_of_history() {
 
 #[test]
 fn mirror_slice_reuse_preserves_reveal_and_typing_cues_in_normal_and_scramble_modes() {
-    let mut caps = SkinCapabilities::from(&*skin());
+    let mut caps = skin();
     caps.typing_sound.enabled = true;
     caps.typing_sound.every_n = 1;
     caps.typing_sound.min_interval_ms = 0;
@@ -1666,7 +1660,7 @@ fn external_feed_index_stays_bounded_at_cap_and_handles_clears_scopes_and_duplic
     settings.history.sync = HistorySync::OnSubmit;
     settings.history.max_items = 200;
     settings.history.chat.separate = true;
-    let mut core = Core::from_settings(&settings, &skin());
+    let mut core = Core::new(CoreConfig::from(&settings), skin());
 
     let local_fx = type_and_send(&mut core, "host", 0);
     assert!(local_fx.history_changed);

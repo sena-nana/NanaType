@@ -356,7 +356,7 @@ mod tests {
                 .load(nanatype_theme::DEFAULT_SKIN)
                 .unwrap()
                 .skin;
-            let mut core = nanatype_core::Core::from_settings(&settings, &skin);
+            let mut core = crate::core_bridge::core_from_settings(&settings, &skin);
             for _ in 0..20 {
                 core.handle(
                     nanatype_core::Cmd::SendMarkup("测试台词 Test line".into()),

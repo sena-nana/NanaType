@@ -70,7 +70,7 @@ impl SettingsSections {
     pub const LYRICS: Self = Self(1 << 24);
     pub const REDUCED_MOTION: Self = Self(1 << 25);
     pub const LYRICS_SKIN: Self = Self(1 << 26);
-    pub const CUSTOM_OVERLAYS: Self = Self(1 << 27);
+    pub const CUSTOM_OVERLAY_STRUCTURE: Self = Self(1 << 27);
     pub const INTERACTION: Self = Self(1 << 28);
     pub const SPEECH_STYLE_LIMITS: Self = Self(1 << 29);
     pub const INPUT_PRESENCE: Self = Self(1 << 30);
@@ -79,6 +79,7 @@ impl SettingsSections {
     pub const ONBOARDING_DONE: Self = Self(1 << 33);
     pub const ONBOARDING_STEP: Self = Self(1 << 34);
     pub const OVERLAY_LOCKED_NEWLY: Self = Self(1 << 35);
+    pub const CUSTOM_OVERLAY_GEOMETRY: Self = Self(1 << 36);
 
     pub fn contains(self, other: Self) -> bool {
         (self.0 & other.0) == other.0
@@ -109,8 +110,36 @@ impl SettingsSections {
         {
             s.insert(Self::LYRICS_SKIN);
         }
-        if prev.overlays.custom != next.overlays.custom {
-            s.insert(Self::CUSTOM_OVERLAYS);
+        let custom_structure_changed = prev.overlays.custom.len() != next.overlays.custom.len()
+            || prev
+                .overlays
+                .custom
+                .iter()
+                .zip(&next.overlays.custom)
+                .any(|(a, b)| {
+                    a.id != b.id
+                        || a.template != b.template
+                        || a.overlay.skin != b.overlay.skin
+                        || a.overlay.force_universal_template != b.overlay.force_universal_template
+                        || a.overlay.template_params != b.overlay.template_params
+                });
+        if custom_structure_changed {
+            s.insert(Self::CUSTOM_OVERLAY_STRUCTURE);
+        }
+        let custom_geometry_changed = next.overlays.custom.iter().any(|b| {
+            prev.overlays
+                .custom
+                .iter()
+                .find(|a| a.id == b.id)
+                .is_some_and(|a| {
+                    a.overlay.size != b.overlay.size
+                        || a.overlay.visible != b.overlay.visible
+                        || a.overlay.lock != b.overlay.lock
+                        || a.overlay.always_on_top != b.overlay.always_on_top
+                })
+        });
+        if custom_geometry_changed {
+            s.insert(Self::CUSTOM_OVERLAY_GEOMETRY);
         }
         if prev.skin.personalizations.get(&next.skin.id)
             != next.skin.personalizations.get(&next.skin.id)
@@ -353,9 +382,16 @@ mod tests {
             },
         );
         let custom_diff = SettingsSections::diff(&prev, &next);
-        assert!(custom_diff.contains(SettingsSections::CUSTOM_OVERLAYS));
+        assert!(custom_diff.contains(SettingsSections::CUSTOM_OVERLAY_STRUCTURE));
+        assert!(!custom_diff.contains(SettingsSections::CUSTOM_OVERLAY_GEOMETRY));
         assert!(custom_diff.contains(SettingsSections::OUTPUT));
         assert!(custom_diff.contains(SettingsSections::OBS));
+
+        let mut geom_next = next.clone();
+        geom_next.overlays.custom[0].overlay.size = Some([480.0, 200.0]);
+        let geom_diff = SettingsSections::diff(&next, &geom_next);
+        assert!(geom_diff.contains(SettingsSections::CUSTOM_OVERLAY_GEOMETRY));
+        assert!(!geom_diff.contains(SettingsSections::CUSTOM_OVERLAY_STRUCTURE));
 
         // Non-CoreConfig settings edits must not trigger CORE_CONFIG.
         let mut next = prev.clone();

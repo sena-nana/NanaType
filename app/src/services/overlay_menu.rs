@@ -128,15 +128,25 @@ impl Snapshot {
             Action::Skin(id) => self.skins.iter().any(|skin| {
                 skin.id == *id
                     && skin.error.is_none()
-                    && (matches!(self.target, OverlayId::Custom(_))
-                        || skin.skin.as_deref().is_none_or(|sk| {
+                    && match &self.target {
+                        OverlayId::Custom(_) => true,
+                        OverlayId::Lyrics => skin.skin.as_deref().is_none_or(|sk| {
+                            let resolved = crate::canvas::Canvas::Lyrics.template(
+                                &self.settings,
+                                sk,
+                                Some(&*self.external_templates),
+                            );
+                            crate::ui::scene::check_skin_template(sk, resolved.spec).compatible
+                        }),
+                        _ => skin.skin.as_deref().is_none_or(|sk| {
                             crate::ui::scene::check_skin_against_active_overlays(
                                 sk,
                                 &self.settings,
                                 Some(&*self.external_templates),
                             )
                             .is_empty()
-                        }))
+                        }),
+                    }
             }),
             Action::Continue | Action::Skip => {
                 self.target == OverlayId::Display
@@ -161,17 +171,11 @@ impl Snapshot {
     }
 
     fn active_skin_id(&self) -> &str {
-        match &self.target {
-            OverlayId::Custom(cid) => self
-                .settings
-                .overlays
-                .custom
-                .iter()
-                .find(|c| c.id == *cid)
-                .and_then(|c| c.overlay.skin.as_deref())
-                .unwrap_or(&self.settings.skin.id),
-            _ => &self.settings.skin.id,
-        }
+        self.target
+            .window_config(&self.settings)
+            .and_then(|o| o.skin.as_deref())
+            .filter(|id| !self.settings.disabled_packages.iter().any(|p| p == *id))
+            .unwrap_or(&self.settings.skin.id)
     }
 
     fn item(
@@ -368,7 +372,7 @@ mod tests {
                 },
                 ..Default::default()
             });
-        let mut core = nanatype_core::Core::from_settings(&settings, &skin);
+        let mut core = crate::core_bridge::core_from_settings(&settings, &skin);
         core.handle(Cmd::SendMarkup("History".into()), 0);
         let ui = Ui::new(Arc::new(settings), skin, Locale::ZhCn);
         ui.history
@@ -489,8 +493,11 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn native_menus_localize_checkmarks_skins_and_clear_confirmation() {
-        use crate::services::tray::registered_action;
+        use crate::services::tray::{MENU_ACTIONS_TEST_LOCK, registered_action};
         use tray_icon::menu::MenuItemKind;
+        let _guard = MENU_ACTIONS_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let ui = fixture();
         for locale in Locale::ALL {
             ui.locale.set(locale);
@@ -517,6 +524,58 @@ mod tests {
                     matches!(id, OverlayId::Display | OverlayId::Lyrics)
                 );
             }
+        }
+    }
+
+    #[test]
+    fn lyrics_skin_menu_tracks_lyrics_override_and_targets_lyrics_overlay() {
+        let ui = fixture();
+        ui.settings.update(|s| {
+            Arc::make_mut(s).overlays.lyrics.skin = Some("nanatype.night".into());
+        });
+        let snap = Snapshot::new(OverlayId::Lyrics, ui).unwrap();
+        assert_eq!(snap.active_skin_id(), "nanatype.night");
+        assert!(matches!(
+            Action::Skin("nanatype.night".into()).message(OverlayId::Lyrics),
+            Msg::Settings(crate::msg::SettingsMsg::SetOverlaySkin {
+                target: OverlayId::Lyrics,
+                skin_id,
+            }) if skin_id == "nanatype.night"
+        ));
+        #[cfg(windows)]
+        {
+            use crate::services::tray::{MENU_ACTIONS_TEST_LOCK, registered_action};
+            use tray_icon::menu::MenuItemKind;
+            let _guard = MENU_ACTIONS_TEST_LOCK
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            let menu = snap.native().unwrap();
+            let leaves: Vec<_> = menu
+                .items()
+                .iter()
+                .filter_map(|i| i.as_submenu())
+                .flat_map(|s| s.items())
+                .collect();
+            assert!(leaves.iter().any(|i| matches!(
+                i,
+                MenuItemKind::Check(item)
+                    if registered_action(item.id())
+                        == Some(MenuAction::Overlay {
+                            id: OverlayId::Lyrics,
+                            action: Action::Skin("nanatype.night".into()),
+                        })
+                        && item.is_checked()
+            )));
+            assert!(leaves.iter().any(|i| matches!(
+                i,
+                MenuItemKind::Check(item)
+                    if registered_action(item.id())
+                        == Some(MenuAction::Overlay {
+                            id: OverlayId::Lyrics,
+                            action: Action::Skin(nanatype_theme::DEFAULT_SKIN.into()),
+                        })
+                        && !item.is_checked()
+            )));
         }
     }
 }

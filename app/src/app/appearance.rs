@@ -9,6 +9,7 @@ use nanatype_theme::{LoadedSkin, Skin, SkinRegistry};
 pub struct PreparedOverlaySkin {
     pub skin: Arc<Skin>,
     pub urls: Arc<HashMap<String, String>>,
+    pub default_overflow: nanatype_model::Overflow,
     pub _fonts: nana_ui::HostFontScope,
 }
 
@@ -344,7 +345,7 @@ impl super::App {
 
         self.ui.skin.set(skin.clone());
         let fx = self.session.core.handle(
-            nanatype_core::Cmd::SetSkin(Box::new(nanatype_core::SkinCapabilities::from(&*skin))),
+            nanatype_core::Cmd::SetSkin(Box::new(crate::core_bridge::skin_capabilities(&skin))),
             crate::clock::now_ms(),
         );
         self.apply_effects(fx);
@@ -357,7 +358,11 @@ impl super::App {
     pub(super) fn resolve_overlay_skin(
         &mut self,
         skin_id: Option<&str>,
-    ) -> (Arc<Skin>, Arc<HashMap<String, String>>) {
+    ) -> (
+        Arc<Skin>,
+        Arc<HashMap<String, String>>,
+        nanatype_model::Overflow,
+    ) {
         let Some(override_id) = skin_id
             .map(str::trim)
             .filter(|id| !id.is_empty())
@@ -367,15 +372,21 @@ impl super::App {
             return (
                 self.appearance.skin.clone(),
                 self.ui.asset_urls.get_untracked(),
+                self.appearance.loaded.skin.dialogue.overflow,
             );
         };
         if let Some(cached) = self.appearance.overlay_skins.get(override_id) {
-            return (cached.skin.clone(), cached.urls.clone());
+            return (
+                cached.skin.clone(),
+                cached.urls.clone(),
+                cached.default_overflow,
+            );
         }
         let Ok(loaded) = self.appearance.registry.load(override_id) else {
             return (
                 self.appearance.skin.clone(),
                 self.ui.asset_urls.get_untracked(),
+                self.appearance.loaded.skin.dialogue.overflow,
             );
         };
         let mut fonts = nana_ui::HostFontScope::new();
@@ -406,15 +417,17 @@ impl super::App {
             &*loaded.files,
         ));
         let urls = Arc::new(urls);
+        let default_overflow = loaded.skin.dialogue.overflow;
         self.appearance.overlay_skins.insert(
             override_id.to_owned(),
             PreparedOverlaySkin {
                 skin: skin.clone(),
                 urls: urls.clone(),
+                default_overflow,
                 _fonts: fonts,
             },
         );
-        (skin, urls)
+        (skin, urls, default_overflow)
     }
 
     pub(super) fn apply_lyrics_skin(&mut self) {
@@ -424,22 +437,15 @@ impl super::App {
             .single_line
             .resolve(self.settings.skin.single_line);
         let override_id = self.settings.overlays.lyrics.skin.clone();
-        let (base_skin, base_urls) = self.resolve_overlay_skin(override_id.as_deref());
-        let skin = if single_line == self.settings.skin.single_line {
-            base_skin
-        } else {
-            let mut next = (*base_skin).clone();
-            next.dialogue.overflow = if single_line {
-                nanatype_model::Overflow::Ticker
-            } else {
-                self.settings
-                    .skin
-                    .overrides
-                    .overflow
-                    .unwrap_or(self.appearance.loaded.skin.dialogue.overflow)
-            };
-            Arc::new(next)
-        };
+        let (base_skin, base_urls, default_overflow) =
+            self.resolve_overlay_skin(override_id.as_deref());
+        let skin = resolve_lyrics_overflow_skin(
+            base_skin,
+            self.settings.skin.single_line,
+            single_line,
+            self.settings.skin.overrides.overflow,
+            default_overflow,
+        );
         if skin.as_ref() != self.appearance.lyrics_skin.as_ref() {
             self.appearance.lyrics_skin = skin.clone();
             self.ui.lyrics_skin.set(skin);
@@ -451,8 +457,8 @@ impl super::App {
         let custom = self.settings.overlays.custom.clone();
         let mut map = HashMap::with_capacity(custom.len());
         for cfg in custom {
-            let resolved = self.resolve_overlay_skin(cfg.overlay.skin.as_deref());
-            map.insert(cfg.id, resolved);
+            let (skin, urls, _) = self.resolve_overlay_skin(cfg.overlay.skin.as_deref());
+            map.insert(cfg.id, (skin, urls));
         }
         self.ui.custom_overlay_skins.set(Arc::new(map));
     }
@@ -653,4 +659,62 @@ fn register_skin_fonts(
         latin,
         errors,
     )
+}
+
+fn resolve_lyrics_overflow_skin(
+    base_skin: Arc<Skin>,
+    global_single_line: bool,
+    lyrics_single_line: bool,
+    overflow_override: Option<nanatype_model::Overflow>,
+    default_overflow: nanatype_model::Overflow,
+) -> Arc<Skin> {
+    if lyrics_single_line == global_single_line {
+        return base_skin;
+    }
+    let mut next = (*base_skin).clone();
+    next.dialogue.overflow = if lyrics_single_line {
+        nanatype_model::Overflow::Ticker
+    } else {
+        overflow_override.unwrap_or(default_overflow)
+    };
+    Arc::new(next)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nanatype_model::Overflow;
+
+    #[test]
+    fn lyrics_overflow_fallback_uses_override_skin_default_overflow() {
+        let mut override_skin = Skin::default();
+        override_skin.dialogue.overflow = Overflow::Ticker;
+        let base_skin = Arc::new(override_skin);
+
+        // Global single_line=true forced Ticker on base_skin, while lyrics wants multi-line
+        // and the override skin's own default_overflow is Scroll (not main skin's Wrap).
+        let resolved =
+            resolve_lyrics_overflow_skin(base_skin.clone(), true, false, None, Overflow::Scroll);
+        assert_eq!(resolved.dialogue.overflow, Overflow::Scroll);
+
+        // Explicit user overflow override still takes precedence over default_overflow.
+        let with_user_override = resolve_lyrics_overflow_skin(
+            base_skin.clone(),
+            true,
+            false,
+            Some(Overflow::Page),
+            Overflow::Scroll,
+        );
+        assert_eq!(with_user_override.dialogue.overflow, Overflow::Page);
+
+        // When lyrics wants single_line=true while global is false, it resolves to Ticker.
+        let forced_ticker = resolve_lyrics_overflow_skin(
+            base_skin,
+            false,
+            true,
+            Some(Overflow::Page),
+            Overflow::Scroll,
+        );
+        assert_eq!(forced_ticker.dialogue.overflow, Overflow::Ticker);
+    }
 }

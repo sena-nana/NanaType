@@ -52,6 +52,9 @@ impl MenuAction {
 static MENU_ACTIONS: LazyLock<Mutex<HashMap<MenuId, MenuAction>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
+#[cfg(test)]
+pub(super) static MENU_ACTIONS_TEST_LOCK: Mutex<()> = Mutex::new(());
+
 pub(super) fn register_menu_action(id: &MenuId, action: MenuAction) {
     MENU_ACTIONS.lock().unwrap().insert(id.clone(), action);
 }
@@ -477,6 +480,9 @@ mod tests {
 
     #[test]
     fn shared_handler_keeps_tray_and_overlay_targets_separate() {
+        let _guard = MENU_ACTIONS_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let id_input = MenuId::new("test.input");
         let id_display = MenuId::new("test.display");
         let id_lock = MenuId::new("test.lock");

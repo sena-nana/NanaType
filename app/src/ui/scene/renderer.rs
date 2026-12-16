@@ -31,7 +31,7 @@ use nanatype_theme::{
 use super::super::I18N;
 use super::super::dialogue::Source as DialogueSource;
 use super::super::rich::{Env, Look, MentionLook, RevealPlan, to_rich_with_palette};
-use super::super::surface::{Surface, affine, apply_text_style, calc};
+use super::super::surface::{Surface, affine, apply_text_style, calc, restyle_surface};
 use super::super::{ChromeStage, DisplayStage, PluginStage, SceneStage, Stage, c, restyle};
 use super::context::{
     BindingValue, LazyScene, ListItemOwned, LyricsSceneState, MediaSceneState, SceneEvalCtx,
@@ -887,8 +887,8 @@ fn render_box_node(node: &TemplateNode, ctx: &RenderCtx) -> AnyView {
         el = el.bind(move |s: &mut Stack| {
             let accent = media_sig.with(|m| m.cover_accent);
             let surf = build_surface(accent);
+            restyle_surface(s, &surf);
             restyle(s, |l| {
-                surf.apply(l);
                 apply_node_layout(l, &nl);
             });
         });

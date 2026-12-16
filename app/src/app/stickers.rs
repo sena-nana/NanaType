@@ -8,7 +8,12 @@ impl App {
     pub(super) fn sticker_msg(&mut self, msg: StickerMsg) {
         match msg {
             StickerMsg::ImportFolders(paths) => self.import_sticker_folders(paths),
-            StickerMsg::Telegram(command) => {
+            StickerMsg::Telegram(mut command) => {
+                if let crate::stickers::telegram::Command::Download { proxy, .. } = &mut command
+                    && proxy.trim().is_empty()
+                {
+                    *proxy = self.settings.assets.telegram.proxy.clone();
+                }
                 if matches!(command, crate::stickers::telegram::Command::Cancel) {
                     let _ = self.media.telegram.send(command);
                 } else if !self.ui.media.telegram.with_untracked(|s| s.busy) {

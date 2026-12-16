@@ -32,14 +32,15 @@ pub(crate) fn spawn(
 ) -> Result<ReaderHandle, ()> {
     let cancel = StopSignal::new();
     let worker_cancel = Arc::clone(&cancel);
+    let spawn_epoch = epoch.load(Ordering::Acquire);
     thread::Builder::new()
         .name("nanatype-twitch-chat".into())
         .spawn(move || {
-            receive(
+            receive_with_epoch(
                 &endpoint,
                 &channel,
                 &worker_cancel,
-                &epoch,
+                spawn_epoch,
                 &deliver,
                 &on_room,
             )
@@ -48,6 +49,7 @@ pub(crate) fn spawn(
     Ok(ReaderHandle { cancel })
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn receive(
     endpoint: &str,
     channel: &str,
@@ -56,9 +58,21 @@ pub(crate) fn receive(
     deliver: &Deliver,
     on_room: &dyn Fn(Room),
 ) {
+    let spawn_epoch = epoch.load(Ordering::Acquire);
+    receive_with_epoch(endpoint, channel, cancel, spawn_epoch, deliver, on_room);
+}
+
+fn receive_with_epoch(
+    endpoint: &str,
+    channel: &str,
+    cancel: &StopSignal,
+    spawn_epoch: u64,
+    deliver: &Deliver,
+    on_room: &dyn Fn(Room),
+) {
     let emit = |event| {
         deliver(SessionEvent {
-            epoch: epoch.load(Ordering::Acquire),
+            epoch: spawn_epoch,
             event,
         })
     };
@@ -198,5 +212,64 @@ mod tests {
         };
         assert_eq!(event.id, "m1");
         assert_eq!(*joined_room.lock().unwrap(), Some(room));
+    }
+
+    #[test]
+    fn worker_events_keep_spawn_epoch_after_channel_switch() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let (allow_chat_tx, allow_chat_rx) = unbounded();
+        let server = thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut ws = tungstenite::accept(stream).unwrap();
+            let mut said = 0;
+            while said < 3 {
+                if let Message::Text(_) = ws.read().unwrap() {
+                    said += 1;
+                }
+            }
+            ws.send(Message::text(
+                ":tmi.twitch.tv CAP * ACK :twitch.tv/tags\r\n@room-id=1337 :tmi.twitch.tv ROOMSTATE #nana\r\n",
+            ))
+            .unwrap();
+            allow_chat_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+            ws.send(Message::text(
+                "@id=late;user-id=2;display-name=B :b!b@b PRIVMSG #nana :stale\r\n",
+            ))
+            .unwrap();
+            let _ = ws.close(None);
+        });
+        let (tx, rx) = unbounded();
+        let epoch = Arc::new(AtomicU64::new(7));
+        let epoch_for_room = Arc::clone(&epoch);
+        let handle = spawn(
+            format!("ws://{address}"),
+            "nana".into(),
+            Arc::clone(&epoch),
+            Arc::new(move |e| {
+                let _ = tx.send(e);
+            }),
+            move |_| {
+                // Simulate an immediate channel switch / epoch bump while this worker is running.
+                epoch_for_room.store(8, Ordering::Release);
+                let _ = allow_chat_tx.send(());
+            },
+        )
+        .unwrap();
+        let mut saw_chat = false;
+        while let Ok(event) = rx.recv_timeout(Duration::from_secs(5)) {
+            assert_eq!(
+                event.epoch, 7,
+                "events from prior worker must stay on spawn epoch 7, got {:?}",
+                event.event
+            );
+            if matches!(event.event, Event::Chat { .. }) {
+                saw_chat = true;
+                break;
+            }
+        }
+        assert!(saw_chat);
+        drop(handle);
+        server.join().unwrap();
     }
 }

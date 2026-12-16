@@ -11,12 +11,6 @@ description = "NanaType skin packages: manifest, inheritance, validation, instal
 # Off: no font is read and those roles fall back to their `families`.
 default = ["builtin-fonts"]
 builtin-fonts = []
-# Enable `oxc` TypeScript-to-JavaScript stripping for `.vue` export tooling.
-ts-export = [
-    "dep:oxc_codegen",
-    "dep:oxc_semantic",
-    "dep:oxc_transformer",
-]
 
 [dependencies]
 nana-ui-core.workspace = true
@@ -34,18 +28,15 @@ naga = { workspace = true, features = ["wgsl-in"] }
 blake3.workspace = true
 ed25519-dalek.workspace = true
 getrandom.workspace = true
-tempfile.workspace = true
 image = { workspace = true, features = ["png", "jpeg", "gif", "webp"] }
 oxc_allocator.workspace = true
 oxc_ast.workspace = true
-oxc_codegen = { workspace = true, optional = true }
 oxc_parser.workspace = true
-oxc_semantic = { workspace = true, optional = true }
 oxc_span.workspace = true
-oxc_transformer = { workspace = true, optional = true }
 
 [dev-dependencies]
 proptest.workspace = true
+tempfile.workspace = true
 # Noto Sans SC (OFL-1.1), already in every build through NanaUI: the test
 # font for the `builtin:` font table.
 nana-ui-core = { workspace = true, features = ["bundled-font-regular"] }

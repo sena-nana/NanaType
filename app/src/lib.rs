@@ -16,6 +16,8 @@ pub(crate) mod canvas;
 pub mod chat;
 pub mod clock;
 pub mod completion;
+#[doc(hidden)]
+pub mod core_bridge;
 pub mod diag;
 pub mod domain;
 pub(crate) mod fonts;

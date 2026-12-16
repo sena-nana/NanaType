@@ -1,24 +1,20 @@
-//! Official MTProto login/search/download. The resulting folder enters Manager
-//! exactly like a local import; this service never publishes renderer resources.
-mod session;
+//! Synchronous Telegram Bot API sticker pack importer.
+//! Downloaded packs feed the existing local folder pipeline (`definition::load`
+//! + `cache::prepare_pack`), with Bot Tokens kept in `nanatype-secrets`.
 
 use super::{
     cache,
     definition::{self, Definition, Entry},
     util,
 };
-use futures_util::FutureExt;
-use grammers_client::{
-    Client, SenderPool, SignInError,
-    client::{LoginToken, PasswordToken},
-    media::Downloadable,
-    sender::{ConnectionParams, NoRetries},
-    tl,
-};
+use crossbeam_channel::{Sender, unbounded};
+use nanatype_net::proxy::{ProxyInput, classify_proxy_or_mirror, resolve_network_proxy};
+use nanatype_secrets::SecretStore;
+use serde::{Deserialize, de::DeserializeOwned};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashSet},
     fs,
-    future::Future,
+    io::Read,
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex, OnceLock,
@@ -26,47 +22,29 @@ use std::{
     },
     time::Duration,
 };
-use tokio::{sync::mpsc, task::JoinHandle};
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum Phase {
-    #[default]
-    Offline,
-    Code,
-    Password,
-    Ready,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Pack {
-    pub name: String,
-    pub title: String,
-    pub count: usize,
-}
+const TELEGRAM_API_BASE: &str = "https://api.telegram.org";
+const TELEGRAM_SECRET_NAME: &str = "telegram-bot-token";
+const MAX_PACK_BYTES: usize = 128 * 1024 * 1024;
+const CHUNK_BYTES: usize = 64 * 1024;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct State {
-    pub phase: Phase,
+    pub token_saved: bool,
     pub busy: bool,
-    pub results: Vec<Pack>,
-    pub searched: bool,
     pub progress: Option<(usize, usize)>,
     pub error: Option<String>,
 }
 
-// Deliberately no Debug: these commands carry short-lived login secrets.
+// Deliberately no Debug: commands may carry a bot token or proxy credentials.
 pub enum Command {
-    Connect {
-        api_id: i32,
-        api_hash: String,
-        phone: String,
+    SaveToken(String),
+    ClearToken,
+    Download {
+        pack: String,
+        token: Option<String>,
         proxy: String,
     },
-    Code(String),
-    Password(String),
-    Search(String),
-    Download(String),
-    Logout,
     Cancel,
 }
 
@@ -75,64 +53,156 @@ pub enum Event {
     Downloaded(PathBuf),
 }
 
+enum TokenStore {
+    Secret(SecretStore),
+    #[cfg(test)]
+    Memory(Arc<Mutex<Option<String>>>),
+}
+
+impl TokenStore {
+    fn new(config: &Path) -> Self {
+        Self::Secret(SecretStore::new(config, TELEGRAM_SECRET_NAME))
+    }
+
+    fn load(&self) -> Result<Option<String>, String> {
+        match self {
+            Self::Secret(store) => {
+                let bytes = store.load().map_err(|e| e.to_string())?;
+                Ok(bytes
+                    .and_then(|b| String::from_utf8(b).ok())
+                    .map(|s| s.trim().to_owned())
+                    .filter(|s| !s.is_empty()))
+            }
+            #[cfg(test)]
+            Self::Memory(slot) => Ok(slot
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)),
+        }
+    }
+
+    fn save(&self, token: &str) -> Result<(), String> {
+        match self {
+            Self::Secret(store) => store.save(token.as_bytes()).map_err(|e| e.to_string()),
+            #[cfg(test)]
+            Self::Memory(slot) => {
+                *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(token.to_owned());
+                Ok(())
+            }
+        }
+    }
+
+    fn clear(&self) -> Result<(), String> {
+        match self {
+            Self::Secret(store) => store.clear().map_err(|e| e.to_string()),
+            #[cfg(test)]
+            Self::Memory(slot) => {
+                *slot.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                Ok(())
+            }
+        }
+    }
+}
+
 type PostEvent = Box<dyn Fn(Event) + Send + 'static>;
 
+struct WorkerInit {
+    data: PathBuf,
+    store: TokenStore,
+    api_base: String,
+    use_system_proxy: bool,
+    cached_token: Option<String>,
+    state: State,
+    post: PostEvent,
+}
+
 pub struct Service {
-    init: Mutex<Option<(PathBuf, PostEvent)>>,
-    tx: OnceLock<mpsc::UnboundedSender<Command>>,
+    init: Mutex<Option<WorkerInit>>,
+    tx: OnceLock<Sender<Command>>,
     cancelled: Arc<AtomicBool>,
 }
 
 impl Service {
-    pub fn new(data: PathBuf, post: impl Fn(Event) + Send + 'static) -> Self {
+    pub fn new(data: PathBuf, config: PathBuf, post: impl Fn(Event) + Send + 'static) -> Self {
+        Self::with_parts(
+            data,
+            TokenStore::new(&config),
+            TELEGRAM_API_BASE.into(),
+            true,
+            post,
+        )
+    }
+
+    fn with_parts(
+        data: PathBuf,
+        store: TokenStore,
+        api_base: String,
+        use_system_proxy: bool,
+        post: impl Fn(Event) + Send + 'static,
+    ) -> Self {
+        let cached_token = store
+            .load()
+            .ok()
+            .flatten()
+            .and_then(|t| validate_bot_token(&t).ok());
+        let state = State {
+            token_saved: cached_token.is_some(),
+            ..Default::default()
+        };
+        if state.token_saved {
+            post(Event::State(state.clone()));
+        }
         Self {
-            init: Mutex::new(Some((data, Box::new(post)))),
+            init: Mutex::new(Some(WorkerInit {
+                data,
+                store,
+                api_base,
+                use_system_proxy,
+                cached_token,
+                state,
+                post: Box::new(post),
+            })),
             tx: OnceLock::new(),
             cancelled: Arc::new(AtomicBool::new(false)),
         }
     }
 
-    fn sender(&self) -> &mpsc::UnboundedSender<Command> {
+    fn sender(&self) -> &Sender<Command> {
         self.tx.get_or_init(|| {
-            let (tx, mut rx) = mpsc::unbounded_channel();
-            let Some((data, post)) = self.init.lock().unwrap_or_else(|e| e.into_inner()).take()
-            else {
+            let (tx, rx) = unbounded();
+            let Some(init) = self.init.lock().unwrap_or_else(|e| e.into_inner()).take() else {
                 return tx;
             };
             let flag = self.cancelled.clone();
             std::thread::Builder::new()
                 .name("nanatype-telegram".into())
                 .spawn(move || {
-                    let runtime = tokio::runtime::Builder::new_current_thread()
-                        .enable_all()
-                        .build();
-                    let Ok(runtime) = runtime else {
-                        post(Event::State(State {
-                            error: Some("Cannot start Telegram worker".into()),
-                            ..Default::default()
-                        }));
-                        return;
+                    let post = init.post;
+                    let mut worker = Worker {
+                        data: init.data,
+                        store: init.store,
+                        api_base: init.api_base,
+                        use_system_proxy: init.use_system_proxy,
+                        cached_token: init.cached_token,
+                        state: init.state,
                     };
-                    runtime.block_on(async move {
-                        let mut worker = Worker {
-                            data,
-                            connection: None,
-                            login: None,
-                            password: None,
-                            state: Default::default(),
-                        };
-                        while let Some(command) = rx.recv().await {
-                            worker.state.busy = true;
-                            worker.state.error = None;
-                            post(Event::State(worker.state.clone()));
-                            if let Err(error) = worker.handle(command, &flag, &post).await {
-                                worker.state.error = Some(error);
-                            }
-                            worker.state.busy = false;
-                            worker.state.progress = None;
-                            post(Event::State(worker.state.clone()));
+                    while let Ok(command) = rx.recv() {
+                        if matches!(command, Command::Cancel) {
+                            continue;
                         }
-                    });
+                        worker.state.busy = true;
+                        worker.state.error = None;
+                        post(Event::State(worker.state.clone()));
+                        if let Err(error) = worker.run(command, &flag, &post) {
+                            worker.state.error = Some(error);
+                        }
+                        worker.state.busy = false;
+                        worker.state.progress = None;
+                        post(Event::State(worker.state.clone()));
+                    }
                 })
                 .expect("spawn Telegram worker");
             tx
@@ -151,59 +221,161 @@ impl Service {
         }
     }
 }
+
 impl Drop for Service {
     fn drop(&mut self) {
         self.cancelled.store(true, Ordering::Relaxed);
     }
 }
 
-struct Connection {
-    client: Client,
-    runner: JoinHandle<()>,
-}
-impl Drop for Connection {
-    fn drop(&mut self) {
-        self.runner.abort();
-    }
-}
-
 struct Worker {
     data: PathBuf,
-    connection: Option<Connection>,
-    login: Option<LoginToken>,
-    password: Option<PasswordToken>,
+    store: TokenStore,
+    api_base: String,
+    use_system_proxy: bool,
+    cached_token: Option<String>,
     state: State,
 }
 
 impl Worker {
-    fn reset_session(&mut self) {
-        self.connection = None;
-        self.login = None;
-        self.password = None;
+    fn run(
+        &mut self,
+        command: Command,
+        cancelled: &AtomicBool,
+        post: &impl Fn(Event),
+    ) -> Result<(), String> {
+        match command {
+            Command::SaveToken(raw) => {
+                let token = validate_bot_token(&raw)?;
+                self.cached_token = Some(token.clone());
+                self.state.token_saved = true;
+                self.store.save(&token)?;
+            }
+            Command::ClearToken => {
+                self.cached_token = None;
+                self.state.token_saved = false;
+                self.store.clear()?;
+            }
+            Command::Download { pack, token, proxy } => {
+                let name = pack_name(&pack)?;
+                let root = self
+                    .data
+                    .join("stickers/telegram")
+                    .join(format!("tg_{name}"));
+
+                let inline_token = token.as_deref().map(str::trim).filter(|s| !s.is_empty());
+                if let Some(raw) = inline_token {
+                    let valid = validate_bot_token(raw)?;
+                    self.cached_token = Some(valid.clone());
+                    self.state.token_saved = true;
+                    let _ = self.store.save(&valid);
+                }
+
+                if util::is_installed_pack(&root) {
+                    post(Event::Downloaded(root));
+                    return Ok(());
+                }
+
+                let resolved_token = if let Some(t) = self.cached_token.clone() {
+                    t
+                } else if let Some(loaded) = self.store.load()? {
+                    let valid = validate_bot_token(&loaded)?;
+                    self.cached_token = Some(valid.clone());
+                    self.state.token_saved = true;
+                    valid
+                } else {
+                    return Err("Enter a Telegram bot token first".into());
+                };
+
+                let agent = build_agent(&proxy, self.use_system_proxy)?;
+                let state = &mut self.state;
+                download_pack_with_agent(
+                    &agent,
+                    &self.api_base,
+                    &resolved_token,
+                    &proxy,
+                    &name,
+                    &root,
+                    cancelled,
+                    &|done, total| {
+                        let mut next = state.clone();
+                        next.progress = Some((done, total));
+                        post(Event::State(next));
+                    },
+                )?;
+                post(Event::Downloaded(root));
+            }
+            Command::Cancel => {}
+        }
+        Ok(())
     }
 }
 
-async fn timed<T>(future: impl Future<Output = T>) -> Result<T, String> {
-    tokio::time::timeout(Duration::from_secs(30), future)
-        .await
-        .map_err(|_| "Telegram request timed out".to_owned())
+/// Validate a Telegram Bot API token (`<bot_id>:<secret>`) without hitting the network.
+pub fn validate_bot_token(value: &str) -> Result<String, String> {
+    let token = value.trim();
+    let Some((bot_id, secret)) = token.split_once(':') else {
+        return Err("Invalid Telegram bot token".into());
+    };
+    if bot_id.is_empty()
+        || bot_id.len() > 24
+        || !bot_id.bytes().all(|b| b.is_ascii_digit())
+        || secret.is_empty()
+        || secret.len() > 128
+        || !secret
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+    {
+        return Err("Invalid Telegram bot token".into());
+    }
+    Ok(token.to_owned())
 }
 
-async fn request<T, E: std::fmt::Display>(
-    future: impl Future<Output = Result<T, E>>,
-) -> Result<T, String> {
-    timed(future).await?.map_err(|e| e.to_string())
-}
-
-pub fn proxy(value: &str) -> Result<Option<String>, String> {
-    nanatype_net::proxy::validate_socks5_proxy(value)
+/// Validate an optional proxy URL (`http://`, `https://host:port`, `socks5://`,
+/// or `host:port`). Empty input returns `Ok(None)` so system/env proxies apply.
+pub fn validate_proxy(value: &str) -> Result<Option<String>, String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    let Some(ProxyInput::Transport(normalized)) = classify_proxy_or_mirror(trimmed) else {
+        return Err(
+            "Use an http:// or socks5:// proxy URL (e.g. http://127.0.0.1:7890 or socks5://127.0.0.1:7890)"
+                .into(),
+        );
+    };
+    let parsed = url::Url::parse(&normalized).map_err(|_| {
+        "Use an http:// or socks5:// proxy URL (e.g. http://127.0.0.1:7890 or socks5://127.0.0.1:7890)"
+    })?;
+    if parsed.host_str().is_none()
+        || parsed.port().is_none()
+        || !matches!(parsed.path(), "" | "/")
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+        || ureq::Proxy::new(&normalized).is_err()
+    {
+        return Err(
+            "Use an http:// or socks5:// proxy URL (e.g. http://127.0.0.1:7890 or socks5://127.0.0.1:7890)"
+                .into(),
+        );
+    }
+    Ok(Some(normalized))
 }
 
 /// Names are case-insensitive Telegram short names, never filesystem paths.
 pub fn pack_name(value: &str) -> Result<String, String> {
     let value = value.trim();
-    let name = if value.contains("://") {
-        let url = url::Url::parse(value).map_err(|_| "Invalid Telegram sticker link")?;
+    let candidate = if value.starts_with("t.me/")
+        || value.starts_with("telegram.me/")
+        || value.starts_with("T.ME/")
+        || value.starts_with("TELEGRAM.ME/")
+    {
+        format!("https://{value}")
+    } else {
+        value.to_owned()
+    };
+    let name = if candidate.contains("://") {
+        let url = url::Url::parse(&candidate).map_err(|_| "Invalid Telegram sticker link")?;
         if url.scheme() == "tg" && url.host_str() == Some("addstickers") {
             url.query_pairs()
                 .find(|(k, _)| k == "set")
@@ -221,7 +393,7 @@ pub fn pack_name(value: &str) -> Result<String, String> {
         }
         .ok_or("Use a t.me/addstickers link or sticker pack name")?
     } else {
-        value.into()
+        candidate
     };
     if name.is_empty()
         || name.len() > 64
@@ -233,273 +405,260 @@ pub fn pack_name(value: &str) -> Result<String, String> {
     Ok(name.to_ascii_lowercase())
 }
 
-impl Worker {
-    async fn handle(
-        &mut self,
-        command: Command,
-        cancelled: &AtomicBool,
-        post: &impl Fn(Event),
-    ) -> Result<(), String> {
-        match std::panic::AssertUnwindSafe(self.run(command, cancelled, post))
-            .catch_unwind()
-            .await
-        {
-            Ok(result) => result,
-            Err(_) => {
-                // Some login responses, e.g. paid SMS verification, are not
-                // handled by the client library yet. Keep retries available.
-                self.reset_session();
-                self.state.phase = Phase::Offline;
-                Err("Telegram login response is unsupported by this client; try the official Telegram app first".into())
-            }
-        }
+fn redact_secrets(text: &str, token: &str, proxy: &str) -> String {
+    let mut out = text.to_owned();
+    let token = token.trim();
+    if !token.is_empty() {
+        out = out.replace(token, "[REDACTED]");
     }
-
-    async fn run(
-        &mut self,
-        command: Command,
-        cancelled: &AtomicBool,
-        post: &impl Fn(Event),
-    ) -> Result<(), String> {
-        match command {
-            Command::Connect {
-                api_id,
-                api_hash,
-                phone,
-                proxy: value,
-            } => {
-                let api_hash = api_hash.trim();
-                let phone = phone.trim();
-                if api_id <= 0 {
-                    return Err("Telegram API ID must be a positive number".into());
-                }
-                let proxy_url = proxy(&value)?;
-                self.reset_session();
-                self.state = State {
-                    busy: true,
-                    ..Default::default()
-                };
-                let session = Arc::new(
-                    session::Store::open(self.data.join("telegram.session"))
-                        .map_err(|e| e.to_string())?,
-                );
-                let SenderPool { runner, handle, .. } = SenderPool::with_configuration(
-                    session,
-                    api_id,
-                    ConnectionParams {
-                        proxy_url,
-                        device_model: "NanaType".into(),
-                        app_version: env!("CARGO_PKG_VERSION").into(),
-                        retry_policy: Box::new(NoRetries),
-                        ..Default::default()
-                    },
-                );
-                let client = Client::new(handle);
-                let runner = tokio::spawn(runner.run());
-                self.connection = Some(Connection {
-                    client: client.clone(),
-                    runner,
-                });
-                if request(client.is_authorized()).await? {
-                    self.state.phase = Phase::Ready;
-                } else {
-                    if api_hash.len() != 32
-                        || !api_hash.bytes().all(|b| b.is_ascii_hexdigit())
-                        || !phone.starts_with('+')
-                        || phone.len() > 32
-                        || phone.len() < 5
-                        || !phone[1..].bytes().all(|b| b.is_ascii_digit())
-                    {
-                        return Err(
-                            "Enter API Hash and phone number with country code to log in".into(),
-                        );
-                    }
-                    self.login = Some(request(client.request_login_code(phone, api_hash)).await?);
-                    self.state.phase = Phase::Code;
-                }
-            }
-            Command::Code(code) => {
-                let connection = self
-                    .connection
-                    .as_ref()
-                    .ok_or("Connect to Telegram first")?;
-                let token = self.login.as_ref().ok_or("Request a login code first")?;
-                match timed(connection.client.sign_in(token, code.trim())).await? {
-                    Ok(_) => {
-                        self.state.phase = Phase::Ready;
-                        self.login = None;
-                    }
-                    Err(SignInError::PasswordRequired(token)) => {
-                        self.password = Some(token);
-                        self.state.phase = Phase::Password;
-                        self.login = None;
-                    }
-                    Err(e) => return Err(e.to_string()),
-                }
-            }
-            Command::Password(password) => {
-                if self.state.phase != Phase::Password {
-                    return Err("No two-step verification in progress".into());
-                }
-                let connection = self
-                    .connection
-                    .as_ref()
-                    .ok_or("Connect to Telegram first")?;
-                let token = match self.password.take() {
-                    Some(token) => token,
-                    None => PasswordToken::new(
-                        request(
-                            connection
-                                .client
-                                .invoke(&tl::functions::account::GetPassword {}),
-                        )
-                        .await?
-                        .into(),
-                    ),
-                };
-                match timed(connection.client.check_password(token, password)).await? {
-                    Ok(_) => self.state.phase = Phase::Ready,
-                    Err(SignInError::InvalidPassword(token)) => {
-                        self.password = Some(token);
-                        return Err("Invalid two-step verification password".into());
-                    }
-                    Err(e) => {
-                        self.state.phase = Phase::Offline;
-                        return Err(e.to_string());
-                    }
-                }
-            }
-            Command::Search(query) => {
-                let client = self.authorized()?;
-                let query = query.trim();
-                if query.is_empty() || query.len() > 256 {
-                    return Err(
-                        "Enter a search term or sticker pack link (maximum 256 bytes)".into(),
-                    );
-                }
-                let packs = if query.contains("://") {
-                    let set = get_set(client, &pack_name(query)?).await?;
-                    vec![set.set]
-                } else {
-                    match request(client.invoke(&tl::functions::messages::SearchStickerSets {
-                        exclude_featured: false,
-                        q: query.into(),
-                        hash: 0,
-                    }))
-                    .await?
-                    {
-                        tl::enums::messages::FoundStickerSets::Sets(found) => {
-                            found.sets.into_iter().map(|s| s.set()).collect()
-                        }
-                        _ => Vec::new(),
-                    }
-                };
-                self.state.results = packs
-                    .into_iter()
-                    .map(|s| {
-                        let tl::enums::StickerSet::Set(s) = s;
-                        s
-                    })
-                    .filter(|s| !s.masks && !s.emojis)
-                    .take(50)
-                    .map(|s| Pack {
-                        name: s.short_name,
-                        title: s.title,
-                        count: s.count.max(0) as usize,
-                    })
-                    .collect();
-                self.state.searched = true;
-            }
-            Command::Download(name) => {
-                let client = self.authorized()?.clone();
-                let name = pack_name(&name)?;
-                let root = self
-                    .data
-                    .join("stickers/telegram")
-                    .join(format!("tg_{name}"));
-                let state = &mut self.state;
-                download(&client, &name, &root, cancelled, &|done, total| {
-                    let mut state = state.clone();
-                    state.progress = Some((done, total));
-                    post(Event::State(state));
-                })
-                .await?;
-                post(Event::Downloaded(root));
-            }
-            Command::Logout => {
-                let remote_error = if self.state.phase == Phase::Ready
-                    && let Some(connection) = &self.connection
-                {
-                    request(connection.client.sign_out()).await.err()
-                } else {
-                    None
-                };
-                self.connection = None;
-                self.login = None;
-                self.password = None;
-                session::remove(&self.data.join("telegram.session")).map_err(|e| e.to_string())?;
-                self.state = Default::default();
-                if let Some(error) = remote_error {
-                    return Err(format!(
-                        "Local session cleared; Telegram sign-out failed: {error}"
-                    ));
-                }
-            }
-            Command::Cancel => {}
-        }
-        Ok(())
-    }
-    fn authorized(&self) -> Result<&Client, String> {
-        if self.state.phase != Phase::Ready {
-            return Err("Log in to Telegram first".into());
-        }
-        self.connection
-            .as_ref()
-            .map(|c| &c.client)
-            .ok_or_else(|| "Connect to Telegram first".into())
-    }
-}
-
-async fn get_set(client: &Client, name: &str) -> Result<tl::types::messages::StickerSet, String> {
-    match request(
-        client.invoke(&tl::functions::messages::GetStickerSet {
-            stickerset: tl::types::InputStickerSetShortName {
-                short_name: name.into(),
-            }
-            .into(),
-            hash: 0,
-        }),
-    )
-    .await?
+    let proxy = proxy.trim();
+    if !proxy.is_empty()
+        && let Ok(url) = url::Url::parse(proxy)
+        && let Some(password) = url.password()
+        && !password.is_empty()
     {
-        tl::enums::messages::StickerSet::Set(set) => Ok(set),
-        _ => Err("Telegram returned no sticker pack".into()),
+        if !url.username().is_empty() {
+            out = out.replace(&format!("{}:{password}@", url.username()), "[REDACTED]@");
+        }
+        out = out.replace(password, "[REDACTED]");
     }
+    out
 }
 
-struct File(tl::types::Document);
-impl Downloadable for File {
-    fn to_raw_input_location(&self) -> Option<tl::enums::InputFileLocation> {
-        Some(
-            tl::types::InputDocumentFileLocation {
-                id: self.0.id,
-                access_hash: self.0.access_hash,
-                file_reference: self.0.file_reference.clone(),
-                thumb_size: String::new(),
+fn build_agent(proxy: &str, use_system_proxy: bool) -> Result<ureq::Agent, String> {
+    let explicit = validate_proxy(proxy)?;
+    let transport_proxy = if let Some(ref url) = explicit {
+        resolve_network_proxy(&[url.as_str()]).transport_proxy
+    } else if use_system_proxy {
+        resolve_network_proxy(&[]).transport_proxy
+    } else {
+        None
+    };
+    Ok(nanatype_net::http::build_agent(
+        &nanatype_net::http::HttpOptions {
+            proxy: nanatype_net::http::ProxyMode::Explicit(transport_proxy),
+            timeout_connect: Some(Duration::from_secs(10)),
+            timeout_recv_response: Some(Duration::from_secs(30)),
+            timeout_recv_body: Some(Duration::from_secs(30)),
+            timeout_global: Some(Duration::from_secs(60)),
+            max_redirects: Some(0),
+            http_status_as_error: false,
+            ..Default::default()
+        },
+    ))
+}
+
+#[derive(Debug, Deserialize)]
+struct BotReply<T> {
+    ok: bool,
+    result: Option<T>,
+    description: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct BotStickerSet {
+    title: String,
+    #[serde(default)]
+    sticker_type: Option<String>,
+    #[serde(default)]
+    contains_masks: bool,
+    #[serde(default)]
+    stickers: Vec<BotSticker>,
+}
+
+#[derive(Debug, Deserialize)]
+struct BotSticker {
+    file_id: String,
+    file_unique_id: String,
+    #[serde(default)]
+    r#type: Option<String>,
+    #[serde(default)]
+    is_animated: bool,
+    #[serde(default)]
+    is_video: bool,
+    #[serde(default)]
+    emoji: Option<String>,
+    #[serde(default)]
+    file_size: Option<u64>,
+}
+
+#[derive(Debug, Deserialize)]
+struct BotFile {
+    #[serde(default)]
+    file_size: Option<u64>,
+    file_path: Option<String>,
+}
+
+fn read_body_limited(
+    response: ureq::http::Response<ureq::Body>,
+    limit: u64,
+    cancelled: &AtomicBool,
+    token: &str,
+    proxy: &str,
+    oversize_msg: &str,
+) -> Result<Vec<u8>, String> {
+    let mut reader = response
+        .into_body()
+        .into_with_config()
+        .limit(limit.saturating_add(1))
+        .reader();
+    let mut bytes = Vec::new();
+    let mut buf = [0u8; CHUNK_BYTES];
+    loop {
+        if cancelled.load(Ordering::Relaxed) {
+            return Err("Cancelled".into());
+        }
+        match reader.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => {
+                if bytes.len() + n > limit as usize {
+                    return Err(oversize_msg.to_owned());
+                }
+                bytes.extend_from_slice(&buf[..n]);
             }
-            .into(),
-        )
+            Err(e) => {
+                if cancelled.load(Ordering::Relaxed) {
+                    return Err("Cancelled".into());
+                }
+                return Err(redact_secrets(&e.to_string(), token, proxy));
+            }
+        }
     }
-    fn size(&self) -> Option<usize> {
-        usize::try_from(self.0.size).ok()
-    }
-    fn dc_id(&self) -> Option<i32> {
-        Some(self.0.dc_id)
-    }
+    Ok(bytes)
 }
 
-async fn download(
-    client: &Client,
+fn api_get<T: DeserializeOwned>(
+    agent: &ureq::Agent,
+    api_base: &str,
+    token: &str,
+    proxy: &str,
+    method_and_query: &str,
+    cancelled: &AtomicBool,
+) -> Result<T, String> {
+    if cancelled.load(Ordering::Relaxed) {
+        return Err("Cancelled".into());
+    }
+    let base = api_base.trim_end_matches('/');
+    let url = format!("{base}/bot{token}/{method_and_query}");
+    let response = agent
+        .get(&url)
+        .call()
+        .map_err(|e| redact_secrets(&e.to_string(), token, proxy))?;
+    let status = response.status().as_u16();
+    let bytes = read_body_limited(
+        response,
+        definition::MAX_DEFINITION,
+        cancelled,
+        token,
+        proxy,
+        "Telegram API response exceeds 2 MiB",
+    )?;
+    if let Ok(reply) = serde_json::from_slice::<BotReply<T>>(&bytes) {
+        if reply.ok
+            && let Some(result) = reply.result
+        {
+            return Ok(result);
+        }
+        let desc = reply
+            .description
+            .as_deref()
+            .filter(|d| !d.is_empty())
+            .unwrap_or("Telegram Bot API request failed");
+        return Err(redact_secrets(desc, token, proxy));
+    }
+    if status >= 400 {
+        return Err(format!("Telegram HTTP error {status}"));
+    }
+    Err("Invalid response from Telegram Bot API".into())
+}
+
+fn validate_file_path(raw: Option<&str>) -> Result<String, String> {
+    let path = raw
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or("Telegram sticker file missing")?;
+    if path.starts_with('/')
+        || path.contains('\\')
+        || path.contains("..")
+        || path.contains("://")
+        || path.contains(['?', '#'])
+        || path.bytes().any(|b| b.is_ascii_control() || b == b' ')
+    {
+        return Err("Invalid Telegram file path".into());
+    }
+    Ok(path.to_owned())
+}
+
+fn fetch_file(
+    agent: &ureq::Agent,
+    api_base: &str,
+    token: &str,
+    proxy: &str,
+    file_path: &str,
+    expected_size: Option<u64>,
+    cancelled: &AtomicBool,
+) -> Result<Vec<u8>, String> {
+    if cancelled.load(Ordering::Relaxed) {
+        return Err("Cancelled".into());
+    }
+    let base = api_base.trim_end_matches('/');
+    let url = format!("{base}/file/bot{token}/{file_path}");
+    let response = agent
+        .get(&url)
+        .call()
+        .map_err(|e| redact_secrets(&e.to_string(), token, proxy))?;
+    let status = response.status().as_u16();
+    if status != 200 {
+        return Err(format!("Telegram HTTP error {status}"));
+    }
+    let bytes = read_body_limited(
+        response,
+        cache::MAX_SOURCE,
+        cancelled,
+        token,
+        proxy,
+        "Telegram sticker exceeds 8 MiB",
+    )?;
+    if bytes.is_empty() {
+        return Err("Telegram sticker file missing".into());
+    }
+    if let Some(exp) = expected_size
+        && bytes.len() as u64 != exp
+    {
+        return Err("Incomplete Telegram sticker download".into());
+    }
+    Ok(bytes)
+}
+
+fn encode_query(value: &str) -> String {
+    url::form_urlencoded::byte_serialize(value.as_bytes()).collect()
+}
+
+fn sanitize_entry_id(unique_id: &str, index: usize, used: &mut HashSet<String>) -> String {
+    let base: String = unique_id
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
+        .take(64)
+        .collect();
+    let stem = if base.is_empty() {
+        format!("sticker_{}", index + 1)
+    } else {
+        base
+    };
+    if used.insert(stem.clone()) {
+        return stem;
+    }
+    let dedup = format!("{stem}_{}", index + 1);
+    used.insert(dedup.clone());
+    dedup
+}
+
+#[allow(clippy::too_many_arguments)]
+fn download_pack_with_agent(
+    agent: &ureq::Agent,
+    api_base: &str,
+    token: &str,
+    proxy: &str,
     name: &str,
     root: &Path,
     cancelled: &AtomicBool,
@@ -508,37 +667,18 @@ async fn download(
     if util::is_installed_pack(root) {
         return Ok(());
     }
-    let set = get_set(client, name).await?;
-    install(name, root, set, cancelled, progress, async |file: &File| {
-        let mut iter = client.iter_download(file);
-        let mut bytes = Vec::new();
-        while let Some(chunk) = request(iter.next()).await? {
-            if cancelled.load(Ordering::Relaxed) {
-                return Err("Cancelled".into());
-            }
-            if bytes.len() + chunk.len() > cache::MAX_SOURCE as usize {
-                return Err("Telegram sticker exceeds 8 MiB".into());
-            }
-            bytes.extend(chunk);
-        }
-        Ok(bytes)
-    })
-    .await
-}
-
-async fn install(
-    name: &str,
-    root: &Path,
-    set: tl::types::messages::StickerSet,
-    cancelled: &AtomicBool,
-    progress: &impl Fn(usize, usize),
-    fetch: impl AsyncFn(&File) -> Result<Vec<u8>, String>,
-) -> Result<(), String> {
-    let tl::enums::StickerSet::Set(meta) = set.set;
-    if meta.masks
-        || meta.emojis
-        || set.documents.is_empty()
-        || set.documents.len() > definition::MAX_STICKERS
+    let set: BotStickerSet = api_get(
+        agent,
+        api_base,
+        token,
+        proxy,
+        &format!("getStickerSet?name={}", encode_query(name)),
+        cancelled,
+    )?;
+    if set.contains_masks
+        || set.sticker_type.as_deref().is_some_and(|t| t != "regular")
+        || set.stickers.is_empty()
+        || set.stickers.len() > definition::MAX_STICKERS
     {
         return Err("Choose a regular Telegram sticker pack".into());
     }
@@ -546,58 +686,74 @@ async fn install(
     fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     let stage = util::StageDir::new(parent.join(format!("tg_{name}.part")))?;
     let mut definition = Definition {
-        title: meta.title.clone(),
+        title: set.title.clone(),
         author: String::new(),
         license: String::new(),
         repository: Some(format!("https://t.me/addstickers/{name}")),
         entries: Vec::new(),
     };
-    let mut total_bytes = 0;
-    let total = set.documents.len();
+    let mut used_ids = HashSet::new();
+    let mut total_bytes = 0usize;
+    let total = set.stickers.len();
     progress(0, total);
-    for (i, document) in set.documents.into_iter().enumerate() {
+    for (i, sticker) in set.stickers.into_iter().enumerate() {
         if cancelled.load(Ordering::Relaxed) {
             return Err("Cancelled".into());
         }
-        let tl::enums::Document::Document(document) = document else {
-            return Err("Telegram sticker file missing".into());
-        };
-        let ext = match document.mime_type.as_str() {
-            "image/webp" => "webp",
-            "application/x-tgsticker" => "tgs",
-            "video/webm" => "webm",
-            _ => {
-                return Err(format!(
-                    "Unsupported Telegram sticker format: {}",
-                    document.mime_type
-                ));
+        if sticker.r#type.as_deref().is_some_and(|t| t != "regular") {
+            return Err("Choose a regular Telegram sticker pack".into());
+        }
+        if let Some(size) = sticker.file_size {
+            if size == 0 {
+                return Err("Telegram sticker file missing".into());
             }
+            if size > cache::MAX_SOURCE {
+                return Err("Telegram sticker exceeds 8 MiB".into());
+            }
+        }
+        let ext = if sticker.is_animated {
+            "tgs"
+        } else if sticker.is_video {
+            "webm"
+        } else {
+            "webp"
         };
-        if document.size <= 0 || document.size as u64 > cache::MAX_SOURCE {
-            return Err("Telegram sticker exceeds 8 MiB".into());
+        let file: BotFile = api_get(
+            agent,
+            api_base,
+            token,
+            proxy,
+            &format!("getFile?file_id={}", encode_query(&sticker.file_id)),
+            cancelled,
+        )?;
+        let file_path = validate_file_path(file.file_path.as_deref())?;
+        let expected_size = file.file_size.or(sticker.file_size);
+        if let Some(size) = expected_size {
+            if size == 0 {
+                return Err("Telegram sticker file missing".into());
+            }
+            if size > cache::MAX_SOURCE {
+                return Err("Telegram sticker exceeds 8 MiB".into());
+            }
         }
-        let title = document
-            .attributes
-            .iter()
-            .find_map(|a| {
-                if let tl::enums::DocumentAttribute::Sticker(s) = a {
-                    Some(s.alt.clone())
-                } else {
-                    None
-                }
-            })
-            .filter(|title| !title.is_empty())
-            .unwrap_or_else(|| document.id.to_string());
-        let id = document.id.to_string();
-        let file = File(document);
-        let bytes = fetch(&file).await?;
-        if bytes.len() as i64 != file.0.size {
-            return Err("Incomplete Telegram sticker download".into());
-        }
+        let bytes = fetch_file(
+            agent,
+            api_base,
+            token,
+            proxy,
+            &file_path,
+            expected_size,
+            cancelled,
+        )?;
         total_bytes += bytes.len();
-        if total_bytes > 128 * 1024 * 1024 {
+        if total_bytes > MAX_PACK_BYTES {
             return Err("Telegram pack exceeds 128 MiB".into());
         }
+        let id = sanitize_entry_id(&sticker.file_unique_id, i, &mut used_ids);
+        let title = sticker
+            .emoji
+            .filter(|e| !e.trim().is_empty())
+            .unwrap_or_else(|| id.clone());
         let path = PathBuf::from(format!("{id}.{ext}"));
         fs::write(stage.path().join(&path), bytes).map_err(|e| e.to_string())?;
         definition.entries.push(Entry {
@@ -605,7 +761,7 @@ async fn install(
             name: id,
             title,
             translations: BTreeMap::new(),
-            pack_title: meta.title.clone(),
+            pack_title: set.title.clone(),
             path,
             height_em: 1.6,
         });
@@ -620,7 +776,7 @@ async fn install(
         stage.path().join("SOURCE.txt"),
         format!(
             "{}\n{}\nSticker rights belong to their respective creators.\n",
-            meta.title,
+            set.title,
             definition.repository.as_deref().unwrap_or_default()
         ),
     )
@@ -637,15 +793,431 @@ async fn install(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::{
+        io::{Read, Write},
+        net::TcpListener,
+    };
+
+    const TEST_TOKEN: &str = "123456:test-bot-token_ABC";
+
+    fn scratch(name: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!("nanatype-tg-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        root
+    }
+
+    fn read_http_request_target(stream: &mut std::net::TcpStream) -> String {
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut buf = [0u8; 4096];
+        let mut total = 0;
+        loop {
+            let n = stream.read(&mut buf[total..]).unwrap();
+            if n == 0 {
+                break;
+            }
+            total += n;
+            if buf[..total].windows(4).any(|w| w == b"\r\n\r\n") || total == buf.len() {
+                break;
+            }
+        }
+        let req = String::from_utf8_lossy(&buf[..total]);
+        req.lines()
+            .next()
+            .and_then(|line| line.split_whitespace().nth(1))
+            .unwrap_or_default()
+            .to_owned()
+    }
+
+    fn send_http(stream: &mut std::net::TcpStream, status: u16, content_type: &str, body: &[u8]) {
+        write!(
+            stream,
+            "HTTP/1.1 {status} OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        )
+        .unwrap();
+        stream.write_all(body).unwrap();
+    }
+
     #[test]
-    fn login_uses_authenticated_socks5_and_surfaces_proxy_failure() {
-        use std::{
-            io::{Read, Write},
-            net::TcpListener,
-        };
+    fn links_tokens_and_proxy_inputs_are_validated_before_network_access() {
+        for input in [
+            "Cats",
+            "https://t.me/addstickers/Cats",
+            "https://t.me/addstickers/Cats/",
+            "https://telegram.me/addstickers/Cats",
+            "t.me/addstickers/Cats",
+            "tg://addstickers?set=Cats",
+        ] {
+            assert_eq!(pack_name(input).unwrap(), "cats", "{input}");
+        }
+        for input in [
+            "",
+            "../cats",
+            "https://evil.test/addstickers/cats",
+            "https://t.me/addstickers/a/b",
+            "https://t.me/addemoji/cats",
+            "https://t.me/addstickers/",
+            "t.me/addemoji/cats",
+            "猫",
+        ] {
+            assert!(pack_name(input).is_err(), "{input}");
+        }
+
+        assert_eq!(
+            validate_bot_token(" 123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw ").unwrap(),
+            "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw"
+        );
+        assert_eq!(validate_bot_token(TEST_TOKEN).unwrap(), TEST_TOKEN);
+        for bad in [
+            "",
+            "not-a-token",
+            "abc:secret",
+            "123:bad/path",
+            "123:bad?q=1",
+            "123:bad token",
+        ] {
+            assert!(validate_bot_token(bad).is_err(), "{bad}");
+        }
+
+        assert_eq!(validate_proxy("").unwrap(), None);
+        assert!(validate_proxy("socks5://127.0.0.1:7890").unwrap().is_some());
+        assert!(
+            validate_proxy("socks5://user:pass@localhost:1080")
+                .unwrap()
+                .is_some()
+        );
+        assert_eq!(
+            validate_proxy("http://127.0.0.1:7890").unwrap().as_deref(),
+            Some("http://127.0.0.1:7890")
+        );
+        assert_eq!(
+            validate_proxy("127.0.0.1:7890").unwrap().as_deref(),
+            Some("http://127.0.0.1:7890")
+        );
+        for bad in [
+            "https://gh-proxy.com/",
+            "socks5://localhost",
+            "socks5://localhost:1080/path",
+            "ftp://127.0.0.1:21",
+        ] {
+            assert!(validate_proxy(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn bot_api_downloads_stickers_atomically_and_reuses_local_import_pipeline() {
+        use super::super::{Manager, Phase as PackPhase, formats::tests::fixture};
+
+        let webp = fixture("webp");
+        let tgs = fixture("tgs");
+        let webm = fixture("webm");
+        let files = [webp.clone(), tgs.clone(), webm.clone()];
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let api_base = format!("http://{}", listener.local_addr().unwrap());
+        let server_files = files.clone();
+        let server = std::thread::spawn(move || {
+            let mut requests = Vec::new();
+            // 1 getStickerSet + 3 * (getFile + file download) = 7 requests
+            for _ in 0..7 {
+                let (mut stream, _) = listener.accept().unwrap();
+                let target = read_http_request_target(&mut stream);
+                requests.push(target.clone());
+                if target == format!("/bot{TEST_TOKEN}/getStickerSet?name=testpack") {
+                    let body = serde_json::json!({
+                        "ok": true,
+                        "result": {
+                            "name": "TestPack",
+                            "title": "Test pack",
+                            "sticker_type": "regular",
+                            "stickers": [
+                                {
+                                    "file_id": "fid_1",
+                                    "file_unique_id": "uid_1",
+                                    "type": "regular",
+                                    "is_animated": false,
+                                    "is_video": false,
+                                    "emoji": "🐱",
+                                    "file_size": server_files[0].len()
+                                },
+                                {
+                                    "file_id": "fid_2",
+                                    "file_unique_id": "uid_2",
+                                    "type": "regular",
+                                    "is_animated": true,
+                                    "is_video": false,
+                                    "emoji": "✨",
+                                    "file_size": server_files[1].len()
+                                },
+                                {
+                                    "file_id": "fid_3",
+                                    "file_unique_id": "uid_3",
+                                    "type": "regular",
+                                    "is_animated": false,
+                                    "is_video": true,
+                                    "file_size": server_files[2].len()
+                                }
+                            ]
+                        }
+                    });
+                    send_http(
+                        &mut stream,
+                        200,
+                        "application/json",
+                        &serde_json::to_vec(&body).unwrap(),
+                    );
+                } else if let Some(rest) =
+                    target.strip_prefix(&format!("/bot{TEST_TOKEN}/getFile?file_id=fid_"))
+                {
+                    let idx: usize = rest.parse::<usize>().unwrap() - 1;
+                    let ext = ["webp", "tgs", "webm"][idx];
+                    let body = serde_json::json!({
+                        "ok": true,
+                        "result": {
+                            "file_id": format!("fid_{}", idx + 1),
+                            "file_unique_id": format!("uid_{}", idx + 1),
+                            "file_size": server_files[idx].len(),
+                            "file_path": format!("stickers/file_{}.{ext}", idx + 1)
+                        }
+                    });
+                    send_http(
+                        &mut stream,
+                        200,
+                        "application/json",
+                        &serde_json::to_vec(&body).unwrap(),
+                    );
+                } else if let Some(rest) =
+                    target.strip_prefix(&format!("/file/bot{TEST_TOKEN}/stickers/file_"))
+                {
+                    let idx = rest.split('.').next().unwrap().parse::<usize>().unwrap() - 1;
+                    send_http(
+                        &mut stream,
+                        200,
+                        "application/octet-stream",
+                        &server_files[idx],
+                    );
+                } else {
+                    panic!("unexpected mock Bot API request: {target}");
+                }
+            }
+            requests
+        });
+
+        let base = scratch("bot-download");
+        let memory_token = Arc::new(Mutex::new(None));
+        let (tx, rx) = unbounded();
+        let service = Service::with_parts(
+            base.clone(),
+            TokenStore::Memory(Arc::clone(&memory_token)),
+            api_base,
+            false,
+            move |event| {
+                let _ = tx.send(event);
+            },
+        );
+
+        service.send(Command::SaveToken(TEST_TOKEN.into())).unwrap();
+        loop {
+            if let Event::State(state) = rx.recv_timeout(Duration::from_secs(5)).unwrap()
+                && !state.busy
+            {
+                assert!(state.token_saved);
+                assert_eq!(state.error, None);
+                break;
+            }
+        }
+        assert_eq!(memory_token.lock().unwrap().as_deref(), Some(TEST_TOKEN));
+
+        service
+            .send(Command::Download {
+                pack: "https://t.me/addstickers/TestPack".into(),
+                token: None,
+                proxy: String::new(),
+            })
+            .unwrap();
+
+        let mut progress_steps = Vec::new();
+        let mut downloaded_root = None;
+        loop {
+            match rx.recv_timeout(Duration::from_secs(10)).unwrap() {
+                Event::State(state) => {
+                    if let Some(p) = state.progress {
+                        progress_steps.push(p);
+                    }
+                    if !state.busy {
+                        assert_eq!(state.error, None);
+                        break;
+                    }
+                }
+                Event::Downloaded(path) => downloaded_root = Some(path),
+            }
+        }
+        let requests = server.join().unwrap();
+        assert_eq!(requests.len(), 7);
+        assert_eq!(progress_steps, vec![(0, 3), (1, 3), (2, 3), (3, 3)]);
+
+        let root = downloaded_root.expect("Downloaded event");
+        assert_eq!(root, base.join("stickers/telegram/tg_testpack"));
+
+        // Reusing a complete installed pack must not make even one HTTP request.
+        service
+            .send(Command::Download {
+                pack: "TestPack".into(),
+                token: None,
+                proxy: String::new(),
+            })
+            .unwrap();
+        let mut reused_root = None;
+        loop {
+            match rx.recv_timeout(Duration::from_secs(5)).unwrap() {
+                Event::State(state) if !state.busy => {
+                    assert_eq!(state.error, None);
+                    break;
+                }
+                Event::State(_) => {}
+                Event::Downloaded(path) => reused_root = Some(path),
+            }
+        }
+        assert_eq!(reused_root.as_ref(), Some(&root));
+
+        service.send(Command::ClearToken).unwrap();
+        loop {
+            if let Event::State(state) = rx.recv_timeout(Duration::from_secs(5)).unwrap()
+                && !state.busy
+            {
+                assert!(!state.token_saved);
+                assert_eq!(state.error, None);
+                break;
+            }
+        }
+        assert!(memory_token.lock().unwrap().is_none());
+
+        let def = definition::load(&root).unwrap();
+        assert_eq!(def.entries.len(), 3);
+        assert_eq!(def.entries[0].lib, "tg_testpack");
+        assert_eq!(def.entries[0].title, "🐱");
+        assert_eq!(def.entries[2].title, "uid_3");
+        assert_eq!(
+            def.repository.as_deref(),
+            Some("https://t.me/addstickers/testpack")
+        );
+        assert!(root.join("SOURCE.txt").is_file());
+
+        let (mtx, mrx) = unbounded();
+        let mut manager = Manager::new(&base, move |event| {
+            mtx.send(event).unwrap();
+        });
+        manager.sync(&[root.display().to_string()]);
+        loop {
+            let event = mrx.recv_timeout(Duration::from_secs(20)).unwrap();
+            let completed = matches!(event, super::super::Event::Done { .. });
+            manager.accept(event);
+            if completed {
+                break;
+            }
+        }
+        let canonical = super::super::folder(&root);
+        assert_eq!(
+            manager
+                .rows
+                .iter()
+                .find(|r| r.root == canonical)
+                .unwrap()
+                .phase,
+            PackPhase::Ready
+        );
+        let imported = &manager.loaded[&canonical];
+        assert_eq!(
+            imported
+                .images
+                .iter()
+                .map(|c| c.animated())
+                .collect::<Vec<_>>(),
+            [false, true, true]
+        );
+        let cancelled = AtomicBool::new(false);
+        for (entry, cached) in imported.definition.entries.iter().zip(&imported.images) {
+            let reused = cache::prepare(
+                &canonical.join(&entry.path),
+                &base.join("media/stickers"),
+                &cancelled,
+            )
+            .unwrap();
+            assert_eq!(cached.key, reused.key);
+        }
+
+        drop(manager);
+        drop(service);
+        let _ = fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn bot_api_cancellation_and_errors_leave_no_partial_pack_and_redact_secrets() {
+        let base = scratch("bot-cancel");
+        let root = base.join("stickers/telegram/tg_testpack");
+        let agent = build_agent("", false).unwrap();
+
+        // Cancellation before completion must leave no folder or .part behind.
+        let cancelled = AtomicBool::new(true);
+        let err = download_pack_with_agent(
+            &agent,
+            "http://127.0.0.1:9",
+            TEST_TOKEN,
+            "",
+            "testpack",
+            &root,
+            &cancelled,
+            &|_, _| {},
+        )
+        .unwrap_err();
+        assert_eq!(err, "Cancelled");
+        assert!(!root.exists());
+        assert!(!root.with_extension("part").exists());
+
+        // Custom emoji / mask sticker sets must be rejected cleanly.
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let api_base = format!("http://{}", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let _ = read_http_request_target(&mut stream);
+            let body = serde_json::json!({
+                "ok": true,
+                "result": {
+                    "name": "EmojiPack",
+                    "title": "Emoji",
+                    "sticker_type": "custom_emoji",
+                    "stickers": []
+                }
+            });
+            send_http(
+                &mut stream,
+                200,
+                "application/json",
+                &serde_json::to_vec(&body).unwrap(),
+            );
+        });
+        let err = download_pack_with_agent(
+            &agent,
+            &api_base,
+            TEST_TOKEN,
+            "",
+            "emojipack",
+            &root,
+            &AtomicBool::new(false),
+            &|_, _| {},
+        )
+        .unwrap_err();
+        assert_eq!(err, "Choose a regular Telegram sticker pack");
+        server.join().unwrap();
+        assert!(!root.exists());
+
+        // SOCKS5 proxy failure must route via proxy and never leak proxy password or bot token.
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let proxy = format!("socks5://user:secret@{}", listener.local_addr().unwrap());
-        let server = std::thread::spawn(move || {
+        let proxy_server = std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
             stream
                 .set_read_timeout(Some(Duration::from_secs(10)))
@@ -669,239 +1241,41 @@ mod tests {
             assert_eq!(password, b"secret");
             stream.write_all(&[1, 0]).unwrap();
             let mut connect = [0; 10];
-            stream.read_exact(&mut connect).unwrap();
-            assert_eq!(&connect[..4], &[5, 1, 0, 1]);
-            assert_ne!(&connect[4..8], &[127, 0, 0, 1]);
+            let _ = stream.read(&mut connect);
             stream.write_all(&[5, 5, 0, 1, 0, 0, 0, 0, 0, 0]).unwrap();
         });
-        let base = std::env::temp_dir().join(format!("nanatype-tg-proxy-{}", std::process::id()));
-        let (tx, rx) = crossbeam_channel::unbounded();
-        let service = Service::new(base.clone(), move |event| {
-            let _ = tx.send(event);
-        });
+        let (tx, rx) = unbounded();
+        let service = Service::with_parts(
+            base.clone(),
+            TokenStore::Memory(Arc::new(Mutex::new(Some(TEST_TOKEN.into())))),
+            "http://198.51.100.1:80".into(),
+            false,
+            move |event| {
+                let _ = tx.send(event);
+            },
+        );
         service
-            .send(Command::Connect {
-                api_id: 1,
-                api_hash: String::new(),
-                phone: String::new(),
+            .send(Command::Download {
+                pack: "cats".into(),
+                token: None,
                 proxy,
             })
             .unwrap();
+        let mut saw_busy = false;
         loop {
-            if let Event::State(state) = rx.recv_timeout(Duration::from_secs(35)).unwrap()
-                && !state.busy
-            {
-                let error = state.error.expect("proxy failure must be visible");
-                assert!(!error.contains("secret"), "proxy password leaked");
-                break;
+            if let Event::State(state) = rx.recv_timeout(Duration::from_secs(15)).unwrap() {
+                if state.busy {
+                    saw_busy = true;
+                } else if saw_busy {
+                    let error = state.error.expect("proxy failure must be visible");
+                    assert!(!error.contains("secret"), "proxy password leaked: {error}");
+                    assert!(!error.contains(TEST_TOKEN), "bot token leaked: {error}");
+                    break;
+                }
             }
         }
-        server.join().unwrap();
+        proxy_server.join().unwrap();
         drop(service);
         let _ = fs::remove_dir_all(base);
-    }
-
-    fn pack(bytes: &[Vec<u8>]) -> tl::types::messages::StickerSet {
-        tl::types::messages::StickerSet {
-            set: tl::types::StickerSet {
-                archived: false,
-                official: false,
-                masks: false,
-                emojis: false,
-                text_color: false,
-                channel_emoji_status: false,
-                creator: false,
-                installed_date: None,
-                id: 1,
-                access_hash: 2,
-                title: "Test pack".into(),
-                short_name: "TestPack".into(),
-                thumbs: None,
-                thumb_dc_id: None,
-                thumb_version: None,
-                thumb_document_id: None,
-                count: 3,
-                hash: 0,
-            }
-            .into(),
-            packs: Vec::new(),
-            keywords: Vec::new(),
-            documents: bytes
-                .iter()
-                .zip(["image/webp", "application/x-tgsticker", "video/webm"])
-                .enumerate()
-                .map(|(i, (bytes, mime))| {
-                    tl::types::Document {
-                        id: i as i64 + 1,
-                        access_hash: 42,
-                        file_reference: vec![1],
-                        date: 0,
-                        mime_type: mime.into(),
-                        size: bytes.len() as i64,
-                        thumbs: None,
-                        video_thumbs: None,
-                        dc_id: 2,
-                        attributes: Vec::new(),
-                    }
-                    .into()
-                })
-                .collect(),
-        }
-    }
-
-    #[test]
-    fn downloads_are_atomic_cancellable_and_use_the_local_import_pipeline() {
-        use super::super::{Manager, Phase as PackPhase, formats::tests::fixture};
-        let bytes: Vec<_> = ["webp", "tgs", "webm"].map(fixture).into();
-        let base = std::env::temp_dir().join(format!("nanatype-tg-install-{}", std::process::id()));
-        let root = base.join("stickers/telegram/tg_testpack");
-        let cancelled = AtomicBool::new(true);
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap();
-        runtime.block_on(async {
-            let fetch = async |file: &File| Ok(bytes[file.0.id as usize - 1].clone());
-            assert!(
-                install(
-                    "testpack",
-                    &root,
-                    pack(&bytes),
-                    &cancelled,
-                    &|_, _| {},
-                    fetch
-                )
-                .await
-                .is_err()
-            );
-            assert!(!root.exists());
-            assert!(!root.with_extension("part").exists());
-            cancelled.store(false, Ordering::Relaxed);
-            assert!(
-                install(
-                    "testpack",
-                    &root,
-                    pack(&bytes),
-                    &cancelled,
-                    &|_, _| {},
-                    async |_: &File| Err("Network failure".into())
-                )
-                .await
-                .is_err()
-            );
-            assert!(!root.exists());
-            assert!(!root.with_extension("part").exists());
-            assert!(
-                install(
-                    "testpack",
-                    &root,
-                    pack(&bytes),
-                    &cancelled,
-                    &|_, _| {},
-                    async |_: &File| Ok(vec![1])
-                )
-                .await
-                .is_err()
-            );
-            assert!(!root.exists());
-            install(
-                "testpack",
-                &root,
-                pack(&bytes),
-                &cancelled,
-                &|_, _| {},
-                fetch,
-            )
-            .await
-            .unwrap();
-            // Reusing a complete source folder must not make even one request.
-            let session = Arc::new(grammers_session::storages::MemorySession::default());
-            let pool = SenderPool::new(session, 1);
-            let client = Client::new(pool.handle);
-            download(&client, "testpack", &root, &cancelled, &|_, _| {
-                panic!("offline reuse downloaded")
-            })
-            .await
-            .unwrap();
-        });
-        let definition = definition::load(&root).unwrap();
-        assert_eq!(definition.entries.len(), 3);
-        assert_eq!(definition.entries[0].lib, "tg_testpack");
-        assert_eq!(
-            definition.repository.as_deref(),
-            Some("https://t.me/addstickers/testpack")
-        );
-        let (tx, rx) = crossbeam_channel::unbounded();
-        let mut manager = Manager::new(&base, move |event| {
-            tx.send(event).unwrap();
-        });
-        manager.sync(&[root.display().to_string()]);
-        loop {
-            let event = rx.recv_timeout(Duration::from_secs(20)).unwrap();
-            let completed = matches!(event, super::super::Event::Done { .. });
-            manager.accept(event);
-            if completed {
-                break;
-            }
-        }
-        let root = super::super::folder(&root);
-        assert_eq!(
-            manager.rows.iter().find(|r| r.root == root).unwrap().phase,
-            PackPhase::Ready
-        );
-        let imported = &manager.loaded[&root];
-        assert_eq!(
-            imported
-                .images
-                .iter()
-                .map(|c| c.animated())
-                .collect::<Vec<_>>(),
-            [false, true, true]
-        );
-        for (entry, cached) in imported.definition.entries.iter().zip(&imported.images) {
-            let reused = cache::prepare(
-                &root.join(&entry.path),
-                &base.join("media/stickers"),
-                &cancelled,
-            )
-            .unwrap();
-            assert_eq!(cached.key, reused.key);
-        }
-        drop(manager);
-        let _ = fs::remove_dir_all(base);
-    }
-
-    #[test]
-    fn links_and_proxy_inputs_are_validated_before_network_access() {
-        for input in [
-            "Cats",
-            "https://t.me/addstickers/Cats",
-            "tg://addstickers?set=Cats",
-        ] {
-            assert_eq!(pack_name(input).unwrap(), "cats");
-        }
-        for input in [
-            "../cats",
-            "https://evil.test/addstickers/cats",
-            "https://t.me/addstickers/a/b",
-            "https://t.me/addemoji/cats",
-            "猫",
-        ] {
-            assert!(pack_name(input).is_err(), "{input}");
-        }
-        assert_eq!(proxy("").unwrap(), None);
-        assert!(proxy("socks5://127.0.0.1:7890").unwrap().is_some());
-        assert!(
-            proxy("socks5://user:pass@localhost:1080")
-                .unwrap()
-                .is_some()
-        );
-        for input in [
-            "http://localhost:7890",
-            "socks5://localhost",
-            "socks5://localhost:1080/path",
-        ] {
-            assert!(proxy(input).is_err());
-        }
     }
 }

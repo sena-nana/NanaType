@@ -15,7 +15,7 @@ use nanatype::{
     clock,
     ui::{Ui, dialogue, effects, shader_effects, sweep},
 };
-use nanatype_core::{Cmd, Core};
+use nanatype_core::Cmd;
 use nanatype_theme::SkinRegistry;
 use std::{
     sync::Arc,
@@ -325,7 +325,7 @@ fn main() {
     let base = registry.load("nanatype.halo").unwrap();
     let settings = Arc::new(nanatype_settings::Settings::default());
     let ui = Ui::new(settings.clone(), base.skin.clone(), Locale::ZhCn);
-    let mut core = Core::from_settings(&settings, &base.skin);
+    let mut core = nanatype::core_bridge::core_from_settings(&settings, &base.skin);
     core.handle(
         Cmd::SendMarkup("切换与多输出压力测试 Rendering stress".into()),
         0,

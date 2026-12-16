@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use nana_ui_devtools::agent::RuntimeAgentSession;
 use nanatype::i18n::Locale;
 use nanatype::ui::{Ui, dialogue};
-use nanatype_core::{Cmd, Core};
+use nanatype_core::Cmd;
 use nanatype_settings::Settings;
 use nanatype_theme::SkinRegistry;
 
@@ -75,7 +75,7 @@ fn main() {
         let settings = Arc::new(settings);
         let ui = Ui::new(settings.clone(), skin.clone(), Locale::ZhCn);
         ui.reduced_motion.set(reduced);
-        let mut core = Core::from_settings(&settings, &skin);
+        let mut core = nanatype::core_bridge::core_from_settings(&settings, &skin);
         for _ in 0..history_rows.max(1) {
             core.handle(Cmd::SendMarkup(text.into()), 0);
             if name != "reveal" {
