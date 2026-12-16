@@ -403,7 +403,7 @@ impl HideLatest {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct HistoryArchive {
-    /// Save the streamer's own lines and a co-op partner's.
+    /// Save the streamer's own lines.
     pub enabled: bool,
     /// Also save viewer chat that joins the history (off: it is other
     /// people's words).

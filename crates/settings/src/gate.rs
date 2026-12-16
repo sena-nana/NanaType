@@ -17,7 +17,11 @@ pub enum SchemaError {
 /// names no schema is a hand-written one and reads as the current schema.
 pub fn check_schema(value: &Value) -> Result<(), SchemaError> {
     let obj = value.as_object().ok_or(SchemaError::NotAnObject)?;
-    match obj.get("schema").and_then(Value::as_u64).map(|v| v as u32) {
+    match obj
+        .get("schema")
+        .and_then(Value::as_u64)
+        .map(|v| u32::try_from(v).unwrap_or(u32::MAX))
+    {
         None => Ok(()),
         Some(schema) if schema == SETTINGS_SCHEMA => Ok(()),
         Some(schema) if schema > SETTINGS_SCHEMA => Err(SchemaError::TooNew(schema)),

@@ -4,7 +4,6 @@
 //! never silently replaced by defaults.
 
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -43,31 +42,21 @@ fn sibling_path(path: &Path, suffix: &str) -> PathBuf {
     path.with_file_name(name)
 }
 
-fn write_atomic_inner(path: &Path, bytes: &[u8], backup: bool) -> std::io::Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let tmp = sibling_path(path, ".tmp");
-    {
-        let mut file = fs::File::create(&tmp)?;
-        file.write_all(bytes)?;
-        file.sync_all()?;
-    }
-    if backup && path.exists() {
-        let _ = fs::copy(path, sibling_path(path, ".bak"));
-    }
-    fs::rename(&tmp, path)
-}
-
-/// Write `bytes` to `path` through `<name>.tmp`, keeping the previous file
+/// Write `bytes` to `path` atomically, keeping the previous file
 /// as `<name>.bak`: a crash mid-write leaves the old file whole.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    write_atomic_inner(path, bytes, true)
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        fs::create_dir_all(parent)?;
+    }
+    if path.exists() {
+        let _ = fs::copy(path, sibling_path(path, ".bak"));
+    }
+    nanatype_model::write_atomic_to(path, bytes)
 }
 
-/// Write `bytes` to `path` through `<name>.tmp` without creating a `.bak` copy.
+/// Write `bytes` to `path` atomically without creating a `.bak` copy.
 pub fn write_atomic_no_backup(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    write_atomic_inner(path, bytes, false)
+    nanatype_model::write_atomic_to(path, bytes)
 }
 
 pub fn save_json<T: Serialize>(path: &Path, value: &T) -> std::io::Result<()> {

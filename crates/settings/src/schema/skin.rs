@@ -4,7 +4,7 @@ use nanatype_model::{Overflow, ParamValue, Rgba8, valid_param_id};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{clamp_f32, clamp_f32_opt, finite_or, set_if};
+use super::{clamp_f32_opt, finite_or, set_if};
 
 pub const DEFAULT_SKIN: &str = "nanatype.halo";
 /// Skin loop rates the settings offer; the first is the default.
@@ -33,8 +33,6 @@ pub struct SurfacePersonalization {
     pub text_size: Option<f32>,
     pub line_height: Option<f32>,
     pub text_color: Option<Rgba8>,
-    /// Native client size, including the skin's overscan.
-    pub size: Option<[f32; 2]>,
 }
 
 impl SurfacePersonalization {
@@ -44,12 +42,6 @@ impl SurfacePersonalization {
             && self
                 .line_height
                 .is_none_or(|v| v.is_finite() && (1.0..=3.0).contains(&v))
-            && self.size.is_none_or(|[w, h]| {
-                w.is_finite()
-                    && h.is_finite()
-                    && (160.0..=8192.0).contains(&w)
-                    && (96.0..=8192.0).contains(&h)
-            })
             && self
                 .font_family
                 .as_ref()
@@ -60,10 +52,6 @@ impl SurfacePersonalization {
         let mut dirty = false;
         clamp_f32_opt(&mut self.text_size, 28.0, 8.0, 200.0, &mut dirty);
         clamp_f32_opt(&mut self.line_height, 1.4, 1.0, 3.0, &mut dirty);
-        if let Some([w, h]) = &mut self.size {
-            clamp_f32(w, 760.0, 160.0, 8192.0, &mut dirty);
-            clamp_f32(h, 200.0, 96.0, 8192.0, &mut dirty);
-        }
         if let Some(v) = &self.font_family {
             let mut trimmed: String = v.trim().chars().take(256).collect();
             while trimmed.len() > 256 {
@@ -240,11 +228,6 @@ impl SkinSettings {
             self.frame_rate = SKIN_FRAME_RATES[0];
             dirty = true;
         }
-        if self.overrides.overflow == Some(Overflow::Ticker) {
-            self.single_line = true;
-            self.overrides.overflow = None;
-            dirty = true;
-        }
         for profile in self.personalizations.values_mut() {
             dirty |= profile.sanitize();
         }
@@ -263,7 +246,6 @@ pub enum Lock {
     Locked,
     /// Drag anywhere to move; use the wheel to scale the window.
     #[default]
-    #[serde(alias = "edit_layout")]
     Interactive,
 }
 
@@ -362,6 +344,23 @@ pub enum NameSide {
     Left,
 }
 
+/// Input window state (not a broadcast overlay).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct InputWindowSettings {
+    pub visible: bool,
+    pub always_on_top: bool,
+}
+
+impl Default for InputWindowSettings {
+    fn default() -> Self {
+        Self {
+            visible: true,
+            always_on_top: false,
+        }
+    }
+}
+
 /// User-configured independent scene overlay backed by any template ID.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -371,7 +370,6 @@ pub struct SceneOverlayConfig {
     pub template: String,
     #[serde(flatten)]
     pub overlay: OverlayWindowConfig,
-    pub output: SpoutOutput,
 }
 
 impl Default for SceneOverlayConfig {
@@ -381,19 +379,7 @@ impl Default for SceneOverlayConfig {
             label: String::new(),
             template: "nanatype.now_playing".into(),
             overlay: OverlayWindowConfig::default(),
-            output: SpoutOutput::default(),
         }
-    }
-}
-
-fn default_input_overlay() -> OverlaySettings {
-    OverlaySettings {
-        window: OverlayWindowConfig {
-            visible: true,
-            always_on_top: false,
-            ..OverlayWindowConfig::default()
-        },
-        template: None,
     }
 }
 
@@ -410,8 +396,7 @@ fn default_display_overlay() -> OverlaySettings {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Overlays {
-    #[serde(default = "default_input_overlay")]
-    pub input: OverlaySettings,
+    pub input: InputWindowSettings,
     #[serde(default = "default_display_overlay")]
     pub display: OverlaySettings,
     pub history: OverlaySettings,
@@ -424,7 +409,7 @@ pub struct Overlays {
 impl Default for Overlays {
     fn default() -> Self {
         Self {
-            input: default_input_overlay(),
+            input: InputWindowSettings::default(),
             display: default_display_overlay(),
             history: OverlaySettings::default(),
             danmaku: OverlaySettings::default(),
@@ -451,22 +436,10 @@ fn valid_template_id(id: &str) -> bool {
         })
 }
 
-fn normalize_template_id(template: &mut String, dirty: &mut bool) {
-    let normalized = match template.as_str() {
-        "now_playing" => Some("nanatype.now_playing"),
-        "lyrics" => Some("nanatype.lyrics"),
-        _ => None,
-    };
-    if let Some(norm) = normalized {
-        *template = norm.to_owned();
-        *dirty = true;
-    }
-}
-
 fn sanitize_overlay_window(o: &mut OverlayWindowConfig, dirty: &mut bool) {
     if let Some([w, h]) = o.size.as_mut() {
-        clamp_f32(w, 760.0, 160.0, 8192.0, dirty);
-        clamp_f32(h, 200.0, 60.0, 8192.0, dirty);
+        super::clamp_f32(w, 760.0, 160.0, 8192.0, dirty);
+        super::clamp_f32(h, 200.0, 60.0, 8192.0, dirty);
     }
     if o.skin
         .as_ref()
@@ -488,9 +461,6 @@ fn sanitize_overlay(o: &mut OverlaySettings, dirty: &mut bool) {
     if o.template.as_ref().is_some_and(|t| !valid_template_id(t)) {
         o.template = None;
         *dirty = true;
-    }
-    if let Some(t) = o.template.as_mut() {
-        normalize_template_id(t, dirty);
     }
 }
 
@@ -559,7 +529,6 @@ impl Overlays {
     pub(crate) fn sanitize(&mut self) -> bool {
         let mut dirty = false;
         for o in [
-            &mut self.input,
             &mut self.display,
             &mut self.history,
             &mut self.danmaku,
@@ -578,9 +547,7 @@ impl Overlays {
         dirty |= self.custom.len() != before;
         for c in &mut self.custom {
             super::trim_take(&mut c.label, 64, &mut dirty);
-            normalize_template_id(&mut c.template, &mut dirty);
             sanitize_overlay_window(&mut c.overlay, &mut dirty);
-            c.output.sanitize(&mut dirty);
         }
         dirty
     }
@@ -707,6 +674,8 @@ pub struct OutputSettings {
     pub danmaku: SpoutOutput,
     #[serde(default = "default_lyrics_output")]
     pub lyrics: SpoutOutput,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub custom: BTreeMap<String, SpoutOutput>,
     pub obs: ObsLink,
 }
 
@@ -725,6 +694,7 @@ impl Default for OutputSettings {
             },
             danmaku: default_danmaku_output(),
             lyrics: default_lyrics_output(),
+            custom: BTreeMap::new(),
             obs: ObsLink::default(),
         }
     }
@@ -739,6 +709,12 @@ impl OutputSettings {
             &mut self.danmaku,
             &mut self.lyrics,
         ] {
+            out.sanitize(&mut dirty);
+        }
+        let before_custom = self.custom.len();
+        self.custom.retain(|id, _| valid_overlay_id(id));
+        dirty |= self.custom.len() != before_custom;
+        for out in self.custom.values_mut() {
             out.sanitize(&mut dirty);
         }
         if self.danmaku.name.is_empty() {
@@ -770,27 +746,4 @@ impl OutputSettings {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use crate::Settings;
 
-    #[test]
-    fn sanitize_normalizes_legacy_lyrics_template_ids() {
-        let mut settings = Settings::default();
-        settings.overlays.lyrics.template = Some("now_playing".into());
-        assert!(settings.sanitize());
-        assert_eq!(
-            settings.overlays.lyrics.template.as_deref(),
-            Some("nanatype.now_playing")
-        );
-
-        settings.overlays.lyrics.template = Some("lyrics".into());
-        assert!(settings.sanitize());
-        assert_eq!(
-            settings.overlays.lyrics.template.as_deref(),
-            Some("nanatype.lyrics")
-        );
-
-        assert!(!settings.sanitize());
-    }
-}

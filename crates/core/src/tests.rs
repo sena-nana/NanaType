@@ -1074,8 +1074,8 @@ fn saving_skin_typography_and_dimensions_preserves_playback_progress() {
     let mut settings = Settings::default();
     settings.playback.punctuation_pauses = false;
     settings.general.characters[0].name = "奈奈".into();
+    settings.overlays.display.size = Some([160.0, 96.0]);
     let mut profile = nanatype_settings::SkinPersonalization::default();
-    profile.display.size = Some([160.0, 96.0]);
     profile.display.text_size = Some(48.0);
     profile.history.line_height = Some(2.0);
     settings

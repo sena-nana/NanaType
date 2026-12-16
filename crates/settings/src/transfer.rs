@@ -2,7 +2,7 @@
 //! them (profiles).
 //!
 //! An export is a JSON envelope (see [`Envelope`]) around the settings
-//! document, so an import goes through the same migrations as
+//! document, so an import goes through the same schema check as
 //! `settings.json`. Secrets live in the system's secret store and never
 //! reach settings.json; the few credentials that do (VTube Studio's plugin
 //! token, the 彗星号 page token, a proxy's `user:password@`) are left out of
@@ -16,12 +16,16 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use base64::Engine;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::gate::{SchemaError, check_schema};
 use crate::geometry::GeometryStore;
-use crate::schema::{MAX_CHARACTERS, SETTINGS_SCHEMA, Settings};
+use crate::schema::{
+    Character, HistorySettings, MAX_CHARACTERS, Overlays, PlaybackSettings, QuickPhrase,
+    SETTINGS_SCHEMA, Settings, SkinSettings, SoundSettings,
+};
 
 /// The `app` of every export.
 pub const EXPORT_APP: &str = "NanaType";
@@ -38,33 +42,22 @@ pub const PREVIOUS_FILE: &str = "settings.previous.json";
 /// sit in settings.json, and what belongs to this computer (plugin consent,
 /// devices, GPU and log choices, update reminders, sticker folders on its
 /// disks, the profiles here: the active one and their hotkeys).
-const LOCAL: &[&str] = &[
-    "/enabled_plugins",
-    "/disabled_packages",
-    "/plugin_approvals",
-    "/integrations/vts/token",
-    "/integrations/nanalive/token",
-    "/update/skipped_version",
-    "/update/last_check",
-    "/diagnostics",
-    "/performance",
-    "/sound/device",
-    "/speech/device",
-    "/general/profile",
-    "/hotkeys/profiles",
-    "/assets/sticker_dirs",
-    "/lyrics/local_dir",
-];
-
-/// Integration services, their hosts, ports and channels: kept from this
-/// install when a file from an earlier version left them out.
-const INTEGRATIONS: &[&str] = &["/integrations", "/output/obs", "/assets/telegram"];
-
-/// Proxies whose `user:password@` is dropped from exports.
-const PROXIES: &[&str] = &[
-    "/update/proxy",
-    "/assets/telegram/proxy",
-    "/speech/download_proxy",
+const LOCAL_PATHS: &[&[&str]] = &[
+    &["enabled_plugins"],
+    &["disabled_packages"],
+    &["plugin_approvals"],
+    &["integrations", "vts", "token"],
+    &["integrations", "nanalive", "token"],
+    &["update", "skipped_version"],
+    &["update", "last_check"],
+    &["diagnostics"],
+    &["performance"],
+    &["sound", "device"],
+    &["speech", "device"],
+    &["general", "profile"],
+    &["hotkeys", "profiles"],
+    &["assets", "sticker_dirs"],
+    &["lyrics", "local_dir"],
 ];
 
 /// What a profile holds: how a stream looks, sounds and reads — the
@@ -72,8 +65,9 @@ const PROXIES: &[&str] = &[
 /// windows (visibility, lock, size; not their positions on screen), the
 /// history overlay and the quick phrases. Everything else is global: the
 /// language, hotkeys, input behaviour, integrations and their endpoints,
-/// outputs, speech input and text to speech (each character's voice
-/// travels with the characters), updates, plugins and devices.
+/// outputs (including custom overlay Spout outputs), speech input and text
+/// to speech (each character's voice travels with the characters), updates,
+/// plugins and devices.
 pub const PROFILE_SCOPE: &[&str] = &[
     "/general/characters",
     "/general/character",
@@ -84,10 +78,6 @@ pub const PROFILE_SCOPE: &[&str] = &[
     "/history",
     "/assets/phrases",
 ];
-
-/// Inside [`PROFILE_SCOPE`] but global all the same: the output device, the
-/// saved history and skin hot reload.
-const PROFILE_EXCEPT: &[&str] = &["/sound/device", "/history/archive", "/skin/hot_reload"];
 
 /// What an export carries besides the settings themselves. Every export
 /// carries integrations and avatars and no window positions
@@ -160,15 +150,16 @@ pub struct Exported {
 /// `settings` as an export file: everything but credentials and what only
 /// fits this computer, with the characters' avatars read into it.
 pub fn export(settings: &Settings, version: &str, now: u64) -> Exported {
-    let mut doc = to_value(settings);
-    for path in LOCAL {
-        remove(&mut doc, path);
+    let mut scrubbed = settings.clone();
+    scrubbed.update.proxy = without_userinfo(&scrubbed.update.proxy);
+    scrubbed.assets.telegram.proxy = without_userinfo(&scrubbed.assets.telegram.proxy);
+    scrubbed.speech.download_proxy = without_userinfo(&scrubbed.speech.download_proxy);
+
+    let mut doc = to_object(&scrubbed);
+    for path in LOCAL_PATHS {
+        remove_path(&mut doc, path);
     }
-    for path in PROXIES {
-        if let Some(Value::String(url)) = doc.pointer_mut(path) {
-            *url = without_userinfo(url);
-        }
-    }
+
     let mut avatars = BTreeMap::new();
     let mut missing_avatars = 0;
     for (i, c) in settings.general.characters.iter().enumerate() {
@@ -199,7 +190,7 @@ pub fn export(settings: &Settings, version: &str, now: u64) -> Exported {
             version: version.into(),
             exported_at: now,
             includes: ExportOptions::default(),
-            settings: doc,
+            settings: Value::Object(doc),
             geometry: None,
             avatars,
         },
@@ -277,12 +268,22 @@ pub fn parse_import(text: &str) -> Result<Incoming, ImportError> {
         if obj.get("app").and_then(Value::as_str) != Some(EXPORT_APP) {
             return Err(ImportError::NotSettings);
         }
-        let format = obj.get("format").and_then(Value::as_u64).unwrap_or(0) as u32;
+        let format = obj
+            .get("format")
+            .and_then(Value::as_u64)
+            .and_then(|v| u32::try_from(v).ok())
+            .unwrap_or(0);
         if format > EXPORT_FORMAT {
             return Err(ImportError::FormatTooNew(format));
         }
         let envelope: Envelope =
             serde_json::from_value(value).map_err(|e| ImportError::Unreadable(e.to_string()))?;
+        if envelope.schema < SETTINGS_SCHEMA {
+            return Err(ImportError::TooOld(envelope.schema));
+        }
+        if envelope.schema > SETTINGS_SCHEMA {
+            return Err(ImportError::TooNew(envelope.schema));
+        }
         if !envelope.settings.is_object() {
             return Err(ImportError::NotSettings);
         }
@@ -321,59 +322,80 @@ impl Incoming {
     /// The settings after the import, by `mode`, keeping this install's
     /// credentials and computer-bound state, and its integrations when the
     /// file has none.
-    pub fn apply(&self, current: &Settings, mode: ImportMode) -> Applied {
-        let here = to_value(current);
+    pub fn apply(&self, current: &Settings, mode: ImportMode) -> Result<Applied, ImportError> {
         let (mut next, slots) = match mode {
             ImportMode::Replace => {
-                let n = self
-                    .settings
-                    .pointer("/general/characters")
-                    .and_then(Value::as_array)
-                    .map_or(0, Vec::len);
-                (self.settings.clone(), (0..n).map(|i| (i, i)).collect())
+                let next: Settings = serde_json::from_value(self.settings.clone())
+                    .map_err(|e| ImportError::Unreadable(e.to_string()))?;
+                let slots = (0..next.general.characters.len()).map(|i| (i, i)).collect();
+                (next, slots)
             }
-            ImportMode::Merge => self.merged(&here),
+            ImportMode::Merge => self.merged(current)?,
         };
-        for path in LOCAL {
-            graft(&mut next, &here, path);
-        }
+        restore_local_fields(&mut next, current);
         if !self.includes.integrations {
-            for path in INTEGRATIONS {
-                graft(&mut next, &here, path);
-            }
+            next.integrations = current.integrations.clone();
+            next.output.obs = current.output.obs.clone();
+            next.assets.telegram = current.assets.telegram.clone();
         }
-        Applied {
-            settings: from_value(next),
+        next.sanitize();
+        next.schema = SETTINGS_SCHEMA;
+        Ok(Applied {
+            settings: next,
             slots,
-        }
+        })
     }
 
-    /// The file over `here`, its lists joined to the ones here.
-    fn merged(&self, here: &Value) -> (Value, BTreeMap<usize, usize>) {
-        let mut file = self.settings.clone();
-        let characters = take(&mut file, "/general/characters");
-        let phrases = take(&mut file, "/assets/phrases");
+    /// The file over `current`, its lists joined to the ones here.
+    fn merged(&self, current: &Settings) -> Result<(Settings, BTreeMap<usize, usize>), ImportError> {
+        let mut file = self
+            .settings
+            .as_object()
+            .cloned()
+            .ok_or(ImportError::NotSettings)?;
+
+        let characters = take_typed::<Vec<Character>>(&mut file, "general", "characters")?;
         // The active character stays the one here: the file's index is
         // into its own list.
-        remove(&mut file, "/general/character");
-        let mut next = here.clone();
-        overlay(&mut next, file.clone());
-        if serde_json::from_value::<Settings>(next.clone()).is_err() {
-            // A value whose shape differs between the two (an enum's
-            // fields, say) does not merge: each section the file has comes
-            // whole from it instead.
-            next = here.clone();
-            if let (Value::Object(next), Value::Object(file)) = (&mut next, file) {
-                next.extend(file);
+        if let Some(Value::Object(general)) = file.get_mut("general") {
+            general.remove("character");
+        }
+        let phrases = take_typed::<Vec<QuickPhrase>>(&mut file, "assets", "phrases")?;
+
+        let here = to_object(current);
+        let mut merged_map = here.clone();
+        overlay_maps(&mut merged_map, file.clone());
+        let mut next = match serde_json::from_value::<Settings>(Value::Object(merged_map)) {
+            Ok(s) => s,
+            Err(_) => {
+                // A value whose shape differs between the two (an enum's
+                // fields, say) does not merge: each section the file has comes
+                // whole from it instead.
+                let mut fallback = here;
+                fallback.extend(file);
+                serde_json::from_value::<Settings>(Value::Object(fallback))
+                    .map_err(|e| ImportError::Unreadable(e.to_string()))?
             }
+        };
+
+        let slots = match characters {
+            Some(incoming) => join_by_key(
+                &mut next.general.characters,
+                incoming,
+                |c| c.name.trim().to_owned(),
+                MAX_CHARACTERS,
+            ),
+            None => BTreeMap::new(),
+        };
+        if let Some(incoming) = phrases {
+            join_by_key(
+                &mut next.assets.phrases,
+                incoming,
+                |p| p.label.trim().to_owned(),
+                usize::MAX,
+            );
         }
-        let slots = characters
-            .map(|c| join_list(&mut next, "/general/characters", c, "name", MAX_CHARACTERS))
-            .unwrap_or_default();
-        if let Some(p) = phrases {
-            join_list(&mut next, "/assets/phrases", p, "label", usize::MAX);
-        }
-        (next, slots)
+        Ok((next, slots))
     }
 
     /// Write the embedded avatars into `dir` and point their characters in
@@ -413,6 +435,24 @@ impl Incoming {
         }
         Ok(written)
     }
+}
+
+fn restore_local_fields(next: &mut Settings, current: &Settings) {
+    next.enabled_plugins = current.enabled_plugins.clone();
+    next.disabled_packages = current.disabled_packages.clone();
+    next.plugin_approvals = current.plugin_approvals.clone();
+    next.integrations.vts.token = current.integrations.vts.token.clone();
+    next.integrations.nanalive.token = current.integrations.nanalive.token.clone();
+    next.update.skipped_version = current.update.skipped_version.clone();
+    next.update.last_check = current.update.last_check;
+    next.diagnostics = current.diagnostics.clone();
+    next.performance = current.performance.clone();
+    next.sound.device = current.sound.device.clone();
+    next.speech.device = current.speech.device.clone();
+    next.general.profile = current.general.profile.clone();
+    next.hotkeys.profiles = current.hotkeys.profiles.clone();
+    next.assets.sticker_dirs = current.assets.sticker_dirs.clone();
+    next.lyrics.local_dir = current.lyrics.local_dir.clone();
 }
 
 /// The settings sections that differ, by their key in settings.json.
@@ -481,6 +521,9 @@ pub fn changed_sections(before: &Settings, after: &Settings) -> Vec<&'static str
     if before.disabled_packages != after.disabled_packages {
         sections.push("disabled_packages");
     }
+    if before.plugin_approvals != after.plugin_approvals {
+        sections.push("plugin_approvals");
+    }
     sections
 }
 
@@ -530,16 +573,55 @@ impl Profile {
     }
 
     /// `current` with this profile's sections.
-    pub fn apply(&self, current: &Settings) -> Settings {
-        let here = to_value(current);
-        let mut next = here.clone();
-        for path in PROFILE_SCOPE {
-            graft(&mut next, &self.settings, path);
+    pub fn apply(&self, current: &Settings) -> Result<Settings, ImportError> {
+        let obj = self.settings.as_object().ok_or(ImportError::NotSettings)?;
+
+        #[derive(Default, Deserialize)]
+        #[serde(default)]
+        struct ProfileGeneral {
+            characters: Vec<Character>,
+            character: usize,
         }
-        for path in PROFILE_EXCEPT {
-            graft(&mut next, &here, path);
+
+        #[derive(Default, Deserialize)]
+        #[serde(default)]
+        struct ProfileAssets {
+            phrases: Vec<QuickPhrase>,
         }
-        from_value(next)
+
+        let mut next = current.clone();
+        if let Some(general) = parse_opt::<ProfileGeneral>(obj.get("general"))? {
+            next.general.characters = general.characters;
+            next.general.character = general.character;
+        } else {
+            next.general.characters = Settings::default().general.characters;
+            next.general.character = 0;
+        }
+        next.playback = parse_opt::<PlaybackSettings>(obj.get("playback"))?.unwrap_or_default();
+
+        let saved_device = current.sound.device.clone();
+        next.sound = parse_opt::<SoundSettings>(obj.get("sound"))?.unwrap_or_default();
+        next.sound.device = saved_device;
+
+        let saved_hot_reload = current.skin.hot_reload;
+        next.skin = parse_opt::<SkinSettings>(obj.get("skin"))?.unwrap_or_default();
+        next.skin.hot_reload = saved_hot_reload;
+
+        next.overlays = parse_opt::<Overlays>(obj.get("overlays"))?.unwrap_or_default();
+
+        let saved_archive = current.history.archive.clone();
+        next.history = parse_opt::<HistorySettings>(obj.get("history"))?.unwrap_or_default();
+        next.history.archive = saved_archive;
+
+        if let Some(assets) = parse_opt::<ProfileAssets>(obj.get("assets"))? {
+            next.assets.phrases = assets.phrases;
+        } else {
+            next.assets.phrases.clear();
+        }
+
+        next.sanitize();
+        next.schema = SETTINGS_SCHEMA;
+        Ok(next)
     }
 
     pub fn file(&self, now: u64) -> ProfileFile {
@@ -555,18 +637,43 @@ impl Profile {
     }
 }
 
+fn parse_opt<T: DeserializeOwned>(value: Option<&Value>) -> Result<Option<T>, ImportError> {
+    value
+        .map(|v| serde_json::from_value(v.clone()).map_err(|e| ImportError::Unreadable(e.to_string())))
+        .transpose()
+}
+
 /// The profile-scoped part of `settings`, with its schema.
 pub fn profile_sections(settings: &Settings) -> Value {
-    let here = to_value(settings);
-    let mut out = Value::Object(Map::new());
-    out["schema"] = SETTINGS_SCHEMA.into();
-    for path in PROFILE_SCOPE {
-        graft(&mut out, &here, path);
-    }
-    for path in PROFILE_EXCEPT {
-        remove(&mut out, path);
-    }
-    out
+    let mut out = Map::new();
+    out.insert("schema".into(), SETTINGS_SCHEMA.into());
+
+    let mut general = Map::new();
+    general.insert("characters".into(), to_value(&settings.general.characters));
+    general.insert("character".into(), settings.general.character.into());
+    out.insert("general".into(), Value::Object(general));
+
+    out.insert("playback".into(), to_value(&settings.playback));
+
+    let mut sound = to_map(&settings.sound);
+    sound.remove("device");
+    out.insert("sound".into(), Value::Object(sound));
+
+    let mut skin = to_map(&settings.skin);
+    skin.remove("hot_reload");
+    out.insert("skin".into(), Value::Object(skin));
+
+    out.insert("overlays".into(), to_value(&settings.overlays));
+
+    let mut history = to_map(&settings.history);
+    history.remove("archive");
+    out.insert("history".into(), Value::Object(history));
+
+    let mut assets = Map::new();
+    assets.insert("phrases".into(), to_value(&settings.assets.phrases));
+    out.insert("assets".into(), Value::Object(assets));
+
+    Value::Object(out)
 }
 
 /// The profiles in `dir`, by name. A damaged file, or one from a newer
@@ -630,105 +737,78 @@ pub fn new_profile_id(now: u64, taken: impl Fn(&str) -> bool) -> String {
         .expect("an unused id")
 }
 
-fn to_value(s: &Settings) -> Value {
-    serde_json::to_value(s).unwrap_or_else(|_| Value::Object(Map::new()))
+fn to_value<T: Serialize>(value: &T) -> Value {
+    serde_json::to_value(value).expect("settings types always serialize to JSON")
 }
 
-/// Settings from a document known to deserialize, sanitized.
-fn from_value(v: Value) -> Settings {
-    let mut s: Settings = serde_json::from_value(v).unwrap_or_default();
-    s.sanitize();
-    s.schema = SETTINGS_SCHEMA;
-    s
-}
-
-/// Make `dst` at `pointer` what `src` has there: copied when present,
-/// removed when not.
-fn graft(dst: &mut Value, src: &Value, pointer: &str) {
-    match src.pointer(pointer) {
-        Some(v) => set(dst, pointer, v.clone()),
-        None => remove(dst, pointer),
+fn to_map<T: Serialize>(value: &T) -> Map<String, Value> {
+    match to_value(value) {
+        Value::Object(map) => map,
+        _ => panic!("settings section must serialize as a JSON object"),
     }
 }
 
-fn set(dst: &mut Value, pointer: &str, value: Value) {
-    let mut at = dst;
-    let mut keys = pointer.split('/').skip(1).peekable();
-    while let Some(key) = keys.next() {
-        if !at.is_object() {
-            *at = Value::Object(Map::new());
-        }
-        let obj = at.as_object_mut().expect("an object");
-        if keys.peek().is_none() {
-            obj.insert(key.to_owned(), value);
-            return;
-        }
-        at = obj.entry(key).or_insert_with(|| Value::Object(Map::new()));
+fn to_object(s: &Settings) -> Map<String, Value> {
+    to_map(s)
+}
+
+fn remove_path(map: &mut Map<String, Value>, path: &[&str]) {
+    let Some((&first, rest)) = path.split_first() else {
+        return;
+    };
+    if rest.is_empty() {
+        map.remove(first);
+    } else if let Some(Value::Object(child)) = map.get_mut(first) {
+        remove_path(child, rest);
     }
 }
 
-fn remove(dst: &mut Value, pointer: &str) {
-    let _ = take(dst, pointer);
-}
-
-/// The value at `pointer`, taken out of `dst`.
-fn take(dst: &mut Value, pointer: &str) -> Option<Value> {
-    let (parent, key) = pointer.rsplit_once('/')?;
-    match dst.pointer_mut(parent)? {
-        Value::Object(obj) => obj.remove(key),
-        _ => None,
-    }
+fn take_typed<T: DeserializeOwned>(
+    root: &mut Map<String, Value>,
+    section: &str,
+    field: &str,
+) -> Result<Option<T>, ImportError> {
+    let Some(Value::Object(sec)) = root.get_mut(section) else {
+        return Ok(None);
+    };
+    let Some(raw) = sec.remove(field) else {
+        return Ok(None);
+    };
+    serde_json::from_value(raw)
+        .map(Some)
+        .map_err(|e| ImportError::Unreadable(e.to_string()))
 }
 
 /// `src` over `dst`: objects key by key, anything else replaced.
-fn overlay(dst: &mut Value, src: Value) {
-    match (dst, src) {
-        (Value::Object(dst), Value::Object(src)) => {
-            for (key, value) in src {
-                match dst.get_mut(&key) {
-                    Some(slot) => overlay(slot, value),
-                    None => {
-                        dst.insert(key, value);
-                    }
-                }
+fn overlay_maps(dst: &mut Map<String, Value>, src: Map<String, Value>) {
+    for (key, value) in src {
+        match (dst.get_mut(&key), value) {
+            (Some(Value::Object(dst_child)), Value::Object(src_child)) => {
+                overlay_maps(dst_child, src_child);
+            }
+            (_, value) => {
+                dst.insert(key, value);
             }
         }
-        (dst, src) => *dst = src,
     }
 }
 
-/// Join `incoming`'s items to the list at `pointer`: one whose `key` (a
-/// string, trimmed) matches an item there takes its place, the rest go at
-/// the end while the list is shorter than `cap`. Returns where each
-/// incoming item went, by its index.
-fn join_list(
-    doc: &mut Value,
-    pointer: &str,
-    incoming: Value,
-    key: &str,
+/// Join `incoming`'s items to `list`: one whose key matches an item there
+/// takes its place, the rest go at the end while the list is shorter than
+/// `cap`. Returns where each incoming item went, by its index.
+fn join_by_key<T>(
+    list: &mut Vec<T>,
+    incoming: Vec<T>,
+    key_of: impl Fn(&T) -> String,
     cap: usize,
 ) -> BTreeMap<usize, usize> {
-    let Value::Array(incoming) = incoming else {
-        return BTreeMap::new();
-    };
-    if !doc.pointer(pointer).is_some_and(Value::is_array) {
-        set(doc, pointer, Value::Array(Vec::new()));
-    }
-    let Some(Value::Array(list)) = doc.pointer_mut(pointer) else {
-        return BTreeMap::new();
-    };
-    let name = |v: &Value| {
-        v.get(key)
-            .and_then(Value::as_str)
-            .map(|s| s.trim().to_owned())
-    };
     // Each item here is matched at most once, so two of one name in the
     // file both arrive.
     let mut claimed = vec![false; list.len()];
     let mut slots = BTreeMap::new();
     for (i, item) in incoming.into_iter().enumerate() {
-        let wanted = name(&item);
-        let found = (0..list.len()).find(|&j| !claimed[j] && name(&list[j]) == wanted);
+        let wanted = key_of(&item);
+        let found = (0..list.len()).find(|&j| !claimed[j] && key_of(&list[j]) == wanted);
         let slot = match found {
             Some(j) => {
                 list[j] = item;

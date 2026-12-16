@@ -51,7 +51,6 @@ pub enum InputMode {
 pub enum ChromeMode {
     /// Application chrome follows the OS, independently of the skin.
     #[default]
-    #[serde(alias = "skin")]
     System,
     Light,
     Dark,
@@ -80,7 +79,7 @@ pub enum ContrastMode {
 }
 
 /// How the application's own windows read: settings, the input window and
-/// the editor. Nothing here reaches the display, partner or history output.
+/// the editor. Nothing here reaches the display or history output.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AccessibilitySettings {

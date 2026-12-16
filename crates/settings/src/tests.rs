@@ -79,40 +79,24 @@ fn overlays_default_to_interactive_and_preserve_explicit_locks() {
 }
 
 #[test]
-fn retired_layout_mode_loads_as_interactive_and_saves_without_the_old_mode() {
+fn input_window_settings_round_trip_and_default_cleanly() {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("settings.json");
-    let mut overlays = serde_json::Map::new();
-    for key in ["input", "display", "history"] {
-        overlays.insert(
-            key.into(),
-            serde_json::json!({
-                "lock": "edit_layout", "size": [900.0, 300.0], "visible": false
-            }),
-        );
-    }
-    fs::write(
-        &path,
-        serde_json::to_vec(&serde_json::json!({
-            "schema": SETTINGS_SCHEMA, "overlays": overlays,
-            "general": {"characters": [{"name": "Nana"}]}
-        }))
-        .unwrap(),
-    )
-    .unwrap();
-    let s = load_settings(&path).value;
-    assert_eq!(s.general.active_character().name, "Nana");
-    for o in [&s.overlays.input, &s.overlays.display, &s.overlays.history] {
-        assert_eq!(o.lock, Lock::Interactive);
-        assert_eq!(o.size, Some([900.0, 300.0]));
-        assert!(!o.visible);
-    }
+    let mut s = Settings::default();
+    s.overlays.input.visible = false;
+    s.overlays.input.always_on_top = false;
+    s.general.characters[0].name = "Nana".into();
     save_json(&path, &s).unwrap();
+    let loaded = load_settings(&path).value;
+    assert_eq!(loaded.general.active_character().name, "Nana");
+    assert!(!loaded.overlays.input.visible);
+    assert!(!loaded.overlays.input.always_on_top);
     let saved: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
-    for key in ["input", "display", "history"] {
-        assert_eq!(saved["overlays"][key]["lock"], "interactive");
-    }
+    assert_eq!(saved["overlays"]["input"]["visible"], false);
+    assert_eq!(saved["overlays"]["input"]["always_on_top"], false);
+    assert!(saved["overlays"]["input"].get("lock").is_none());
+    assert!(saved["overlays"]["input"].get("size").is_none());
 }
 
 #[test]
@@ -269,17 +253,24 @@ fn corrupt_files_are_quarantined_not_overwritten() {
 }
 
 #[test]
-fn newer_schemas_load_read_only() {
+fn older_schemas_are_rejected_and_interaction_defaults_are_locale_neutral() {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("settings.json");
     fs::write(
         &path,
-        r#"{ "schema": 99, "general": { "characters": [{ "name": "z" }] } }"#,
+        r#"{ "schema": 14, "general": { "characters": [{ "name": "z" }] } }"#,
     )
     .unwrap();
     let loaded = load_settings(&path);
-    assert!(matches!(loaded.note, LoadNote::TooNew { schema: 99 }));
-    assert_eq!(loaded.value.general.active_character().name, "z");
+    assert!(matches!(
+        loaded.note,
+        LoadNote::Quarantined { ref reason, .. } if reason.contains("schema 14")
+    ));
+
+    let interaction = InteractionSettings::default();
+    assert!(interaction.song_keyword.is_empty());
+    assert!(interaction.song_cancel_keyword.is_empty());
+    assert!(interaction.counter_label.is_empty());
 }
 
 #[test]
@@ -492,47 +483,17 @@ fn geometry_restores_per_layout_and_falls_back_to_a_connected_monitor() {
 }
 
 #[test]
-fn old_settings_preserve_local_output_and_drop_retired_partner_fields() {
-    let mut s: Settings = serde_json::from_str(
-        r#"{
-        "schema": 14,
-        "output": {
-            "display": {"enabled": true, "name": "My Display", "size": [1280, 720]},
-            "history": {"obs_size": [800, 600]},
-            "partners": [{"enabled": true, "name": "Only"}]
-        },
-        "overlays": {
-            "display": {"size": [900, 300]},
-            "peer_display": {"visible": true, "size": [500, 200]}
-        },
-        "tts": {"partners": true},
-        "peer_display": {"visible": true},
-        "partners": [],
-        "partner_output": {},
-        "obs_size": [800, 600],
-        "future_unknown": 42
-    }"#,
+fn newer_schemas_load_read_only() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("settings.json");
+    fs::write(
+        &path,
+        r#"{ "schema": 99, "general": { "characters": [{ "name": "z" }] } }"#,
     )
     .unwrap();
-    assert!(s.output.display.enabled);
-    assert_eq!(s.output.display.name, "My Display");
-    assert_eq!(s.output.display.size, Some([1280, 720]));
-    assert_eq!(s.overlays.display.size, Some([900.0, 300.0]));
-    assert!(s.sanitize());
-    assert!(s.unknown.contains_key("future_unknown"));
-    for k in ["peer_display", "partners", "partner_output", "obs_size"] {
-        assert!(!s.unknown.contains_key(k), "retired key {k} survived");
-    }
-    let json = serde_json::to_value(&s).unwrap();
-    assert!(json["overlays"].get("peer_display").is_none());
-    assert!(json["output"].get("partners").is_none());
-    assert!(json["output"]["history"].get("obs_size").is_none());
-    assert!(json["tts"].get("partners").is_none());
-    assert!(json.get("peer_display").is_none());
-    assert!(json.get("partners").is_none());
-    assert!(json.get("partner_output").is_none());
-    assert!(json.get("obs_size").is_none());
-    assert_eq!(json["future_unknown"], 42);
+    let loaded = load_settings(&path);
+    assert!(matches!(loaded.note, LoadNote::TooNew { schema: 99 }));
+    assert_eq!(loaded.value.general.active_character().name, "z");
 }
 
 #[test]
@@ -586,7 +547,6 @@ fn per_skin_personalizations_survive_restart() {
     let mut p = SkinPersonalization::default();
     p.display.font_family = Some("Consolas".into());
     p.display.text_size = Some(42.0);
-    p.display.size = Some([300.0, 120.0]);
     p.history.text_size = Some(18.0);
     p.history.line_height = Some(1.7);
     s.skin
@@ -605,7 +565,6 @@ fn personalization_rejects_invalid_inputs_and_sanitizes_hand_edited_files() {
     let p = SurfacePersonalization {
         text_size: Some(f32::NAN),
         line_height: Some(9.0),
-        size: Some([1.0, f32::INFINITY]),
         font_family: Some("  ".into()),
         ..Default::default()
     };
@@ -621,7 +580,6 @@ fn personalization_rejects_invalid_inputs_and_sanitizes_hand_edited_files() {
     assert!(s.sanitize());
     let p = &s.skin.personalizations["test"].display;
     assert!(p.valid());
-    assert_eq!(p.size, Some([160.0, 200.0]));
     assert_eq!(p.line_height, Some(3.0));
     assert_eq!(p.font_family, None);
 }
@@ -884,7 +842,7 @@ fn character_voices_switch_with_profiles_and_tts_stays_global() {
 
     let mut here = base.clone();
     here.tts.enabled = true;
-    let switched = profile.apply(&here);
+    let switched = profile.apply(&here).unwrap();
     assert_eq!(
         switched.general.characters[0].voice.as_deref(),
         Some("singer")
@@ -1103,7 +1061,7 @@ fn export_then_import_round_trips_without_credentials() {
     let mut other = Settings::default();
     other.integrations.vts.token = Some("theirs".into());
     other.integrations.nanalive.token = Some("their-nanalive".into());
-    let merged = incoming.apply(&other, ImportMode::Replace).settings;
+    let merged = incoming.apply(&other, ImportMode::Replace).unwrap().settings;
     assert_eq!(merged.playback, s.playback);
     assert_eq!(merged.skin, s.skin);
     assert_eq!(merged.hotkeys, s.hotkeys);
@@ -1120,7 +1078,7 @@ fn export_then_import_round_trips_without_credentials() {
     let mut same = s.clone();
     same.update.proxy = "http://proxy.example:8080/".into();
     for mode in [ImportMode::Replace, ImportMode::Merge] {
-        assert_eq!(incoming.apply(&s, mode).settings, same, "{mode:?}");
+        assert_eq!(incoming.apply(&s, mode).unwrap().settings, same, "{mode:?}");
     }
     assert_eq!(changed_sections(&s, &same), vec!["update"]);
 }
@@ -1151,7 +1109,7 @@ fn exports_carry_everything_but_what_fits_only_this_computer() {
     let mut here = Settings::default();
     here.assets.sticker_dirs = vec!["E:/mine".into()];
     for mode in [ImportMode::Replace, ImportMode::Merge] {
-        let next = incoming.apply(&here, mode).settings;
+        let next = incoming.apply(&here, mode).unwrap().settings;
         assert_eq!(
             next.assets.sticker_dirs, here.assets.sticker_dirs,
             "{mode:?}"
@@ -1180,7 +1138,7 @@ fn an_earlier_file_without_integrations_keeps_these() {
     assert_eq!(incoming.geometry, Some(geometry));
     let mut here = Settings::default();
     here.integrations.twitch.channel = "mine".into();
-    let merged = incoming.apply(&here, ImportMode::Replace).settings;
+    let merged = incoming.apply(&here, ImportMode::Replace).unwrap().settings;
     assert_eq!(
         merged.integrations, here.integrations,
         "kept when not carried"
@@ -1217,7 +1175,7 @@ fn merge_keeps_what_the_file_lacks_and_joins_characters_and_phrases() {
     here.sound.master = 0.3;
     let incoming = parse_import(&serde_json::to_string(&envelope).unwrap()).unwrap();
 
-    let merged = incoming.apply(&here, ImportMode::Merge);
+    let merged = incoming.apply(&here, ImportMode::Merge).unwrap();
     let names: Vec<_> = merged
         .settings
         .general
@@ -1245,7 +1203,7 @@ fn merge_keeps_what_the_file_lacks_and_joins_characters_and_phrases() {
     assert_eq!(merged.settings.playback.speed_scale, 1.5);
     assert_eq!(merged.settings.sound.master, 0.3, "not in the file: kept");
 
-    let replaced = incoming.apply(&here, ImportMode::Replace).settings;
+    let replaced = incoming.apply(&here, ImportMode::Replace).unwrap().settings;
     assert_eq!(replaced.general.characters, theirs.general.characters);
     assert_eq!(replaced.general.character, 1);
     assert_eq!(replaced.assets.phrases, theirs.assets.phrases);
@@ -1271,7 +1229,7 @@ fn merged_avatars_land_on_their_characters() {
     let incoming = parse_import(&text).unwrap();
     let mut here = Settings::default();
     here.general.characters[0].name = "Mio".into();
-    let mut applied = incoming.apply(&here, ImportMode::Merge);
+    let mut applied = incoming.apply(&here, ImportMode::Merge).unwrap();
     let dir = tmp.path().join("avatars");
     assert_eq!(incoming.unpack_avatars(&dir, &mut applied, 9).unwrap(), 1);
     let characters = &applied.settings.general.characters;
@@ -1298,7 +1256,7 @@ fn avatars_travel_inside_the_export() {
     assert_eq!(exported.missing_avatars, 1);
     let text = serde_json::to_string(&exported.envelope).unwrap();
     let incoming = parse_import(&text).unwrap();
-    let mut applied = incoming.apply(&Settings::default(), ImportMode::Replace);
+    let mut applied = incoming.apply(&Settings::default(), ImportMode::Replace).unwrap();
     let dir = tmp.path().join("avatars");
     assert_eq!(incoming.unpack_avatars(&dir, &mut applied, 9).unwrap(), 1);
     let placed = applied.settings.general.characters[0]
@@ -1383,7 +1341,7 @@ fn switching_profiles_changes_only_profile_sections() {
     here.sound.device = Some("Headset".into());
     here.history.archive.keep_days = 3;
     here.accessibility.chrome = ChromeMode::Dark;
-    let switched = profile.apply(&here);
+    let switched = profile.apply(&here).unwrap();
     assert_eq!(switched.skin.id, "nanatype.parchment");
     assert_eq!(switched.playback.speed_scale, 0.5);
     assert_eq!(switched.sound.master, 0.9);
@@ -1528,7 +1486,7 @@ fn accessibility_changes_are_reported_by_changed_sections_and_preserved_on_impor
     let text = serde_json::to_string(&exported.envelope).unwrap();
     let incoming = parse_import(&text).unwrap();
     let current = Settings::default();
-    let merged = incoming.apply(&current, ImportMode::Merge).settings;
+    let merged = incoming.apply(&current, ImportMode::Merge).unwrap().settings;
     assert_eq!(merged.accessibility, imported.accessibility);
     assert_eq!(changed_sections(&current, &merged), vec!["accessibility"]);
 }
@@ -1873,25 +1831,30 @@ fn force_universal_template_defaults_false_and_round_trips() {
 #[test]
 fn custom_overlay_template_serializes_once_and_round_trips_with_output() {
     let mut s = Settings::default();
-    let id = s.overlays.add_custom("now_playing").unwrap();
+    let id = s.overlays.add_custom("nanatype.now_playing").unwrap();
     let custom = s.overlays.custom.iter_mut().find(|c| c.id == id).unwrap();
     custom.label = "  My Scene  ".into();
     custom.overlay.size = Some([10.0, 99999.0]);
     custom.overlay.background = CaptureBackground::Chroma {
         color: nanatype_model::Rgba8::rgb(0, 177, 64),
     };
-    custom.output.enabled = true;
-    custom.output.name = "  Custom Spout  ".into();
-    custom.output.obs_source = "OBS Custom".into();
-    custom.output.size = Some([3840, 2160]);
+    let custom_out = SpoutOutput {
+        enabled: true,
+        name: "  Custom Spout  ".into(),
+        obs_source: "OBS Custom".into(),
+        size: Some([3840, 2160]),
+        ..Default::default()
+    };
+    s.output.custom.insert(id.clone(), custom_out);
     assert!(s.sanitize());
 
     let custom = &s.overlays.custom[0];
     assert_eq!(custom.template, "nanatype.now_playing");
     assert_eq!(custom.label, "My Scene");
     assert_eq!(custom.overlay.size, Some([160.0, 8192.0]));
-    assert_eq!(custom.output.name, "Custom Spout");
-    assert_eq!(custom.output.size, Some([1920, 1080]));
+    let sanitized_out = &s.output.custom[&id];
+    assert_eq!(sanitized_out.name, "Custom Spout");
+    assert_eq!(sanitized_out.size, Some([1920, 1080]));
 
     let raw = serde_json::to_string(&s).unwrap();
     assert_eq!(
@@ -1901,6 +1864,49 @@ fn custom_overlay_template_serializes_once_and_round_trips_with_output() {
     );
     let back: Settings = serde_json::from_str(&raw).unwrap();
     assert_eq!(back, s);
+}
+
+#[test]
+fn profile_switch_preserves_local_custom_output_and_malformed_transfer_fails_explicitly() {
+    let profile = Profile::capture("p1".into(), "Clean".into(), &Settings::default());
+    let mut here = Settings::default();
+    let id = here.overlays.add_custom("nanatype.now_playing").unwrap();
+    here.output.custom.insert(
+        id.clone(),
+        SpoutOutput {
+            enabled: true,
+            name: "Local Custom".into(),
+            ..Default::default()
+        },
+    );
+    let switched = profile.apply(&here).unwrap();
+    assert_eq!(
+        switched.output.custom.get(&id).map(|o| o.name.as_str()),
+        Some("Local Custom")
+    );
+
+    let bad_profile = Profile {
+        id: "bad".into(),
+        name: "Bad".into(),
+        settings: serde_json::json!({ "playback": "not-an-object" }),
+    };
+    assert!(matches!(
+        bad_profile.apply(&here),
+        Err(ImportError::Unreadable(_))
+    ));
+
+    let bad_import = Incoming {
+        exported_at: None,
+        version: String::new(),
+        includes: ExportOptions::default(),
+        settings: serde_json::json!({ "sound": 123 }),
+        geometry: None,
+        avatars: Default::default(),
+    };
+    assert!(matches!(
+        bad_import.apply(&here, ImportMode::Replace),
+        Err(ImportError::Unreadable(_))
+    ));
 }
 
 #[test]
@@ -1926,4 +1932,42 @@ fn changed_sections_covers_lyrics_interaction_text_match_diagnostics_and_perform
     let mut s = base.clone();
     s.performance.gpu_high = !base.performance.gpu_high;
     assert_eq!(changed_sections(&base, &s), vec!["performance"]);
+
+    let mut s = base.clone();
+    s.plugin_approvals.insert(
+        "acme.plugin".into(),
+        PluginApproval {
+            digest: "a".repeat(64),
+            trusted_source: true,
+            policy: PLUGIN_CONSENT_POLICY,
+        },
+    );
+    assert_eq!(changed_sections(&base, &s), vec!["plugin_approvals"]);
+}
+
+#[test]
+fn parse_import_rejects_mismatched_envelope_schema_even_when_inner_settings_omits_schema() {
+    let older = serde_json::json!({
+        "app": EXPORT_APP,
+        "format": EXPORT_FORMAT,
+        "schema": SETTINGS_SCHEMA - 1,
+        "settings": { "general": {} }
+    })
+    .to_string();
+    assert_eq!(
+        parse_import(&older).unwrap_err(),
+        ImportError::TooOld(SETTINGS_SCHEMA - 1)
+    );
+
+    let newer = serde_json::json!({
+        "app": EXPORT_APP,
+        "format": EXPORT_FORMAT,
+        "schema": SETTINGS_SCHEMA + 1,
+        "settings": { "general": {} }
+    })
+    .to_string();
+    assert_eq!(
+        parse_import(&newer).unwrap_err(),
+        ImportError::TooNew(SETTINGS_SCHEMA + 1)
+    );
 }

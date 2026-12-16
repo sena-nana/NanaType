@@ -1,36 +1,12 @@
 use std::collections::BTreeSet;
 
+pub use nanatype_model::LyricsProvider;
 use serde::{Deserialize, Serialize};
 
 use super::clamp_ord;
 
 /// Maximum blocked player app identifiers retained in settings.
 pub const MAX_LYRICS_BLOCKED_APPS: usize = 64;
-
-/// Supported online lyrics sources in priority order.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum LyricsProvider {
-    Lrclib,
-    Netease,
-    QqMusic,
-}
-
-impl LyricsProvider {
-    pub const ALL: [Self; 3] = [Self::Lrclib, Self::Netease, Self::QqMusic];
-
-    pub fn key(self) -> &'static str {
-        match self {
-            Self::Lrclib => "lrclib",
-            Self::Netease => "netease",
-            Self::QqMusic => "qq_music",
-        }
-    }
-
-    pub fn from_key(key: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|p| p.key() == key)
-    }
-}
 
 /// How the lyrics window decides whether to render as a single-line subtitle bar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

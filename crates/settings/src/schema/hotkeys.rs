@@ -10,7 +10,7 @@ pub struct Hotkey {
     #[serde(default)]
     pub alt: bool,
     /// Windows key / Command.
-    #[serde(default, alias = "win")]
+    #[serde(default)]
     pub meta: bool,
     pub key: String,
 }
